@@ -301,6 +301,58 @@ bool check_dequant() {
     return nbad == 0;
 }
 
+bool check_pair_g8(const Data& d) {
+    constexpr int NH8 = 16;
+    bool ok = true;
+    for (const Case c : {Case{Sel::Random, 2060, 64, false, 41}, Case{Sel::Drift, 2051, 63, false, 42},
+                         Case{Sel::Drift, 9000, 100, false, 43}, Case{Sel::Repeat, 33000, 40, false, 44}}) {
+        std::vector<int32_t> cells, nc;
+        build_cells(c, cells, nc);
+        const size_t n = (size_t)c.tokens * NH8 * HD;
+        DeviceBuffer q(n * 4), gate(n * 4), dc(cells.size() * 4), dnc(nc.size() * 4), o(n * 2);
+        const auto qh = randoms(n, c.seed + 1, 1.0f), gh = randoms(n, c.seed + 2, 2.0f);
+        CHECK(hipMemcpy(q.get(), qh.data(), n * 4, hipMemcpyHostToDevice));
+        CHECK(hipMemcpy(gate.get(), gh.data(), n * 4, hipMemcpyHostToDevice));
+        CHECK(hipMemcpy(dc.get(), cells.data(), cells.size() * 4, hipMemcpyHostToDevice));
+        CHECK(hipMemcpy(dnc.get(), nc.data(), nc.size() * 4, hipMemcpyHostToDevice));
+        const gpu::AttnWmmaArgs a{q.get<float>(),
+                                  d.kv,
+                                  ROW,
+                                  dc.get<int32_t>(),
+                                  dnc.get<int32_t>(),
+                                  gate.get<float>(),
+                                  o.get<_Float16>(),
+                                  c.pos0,
+                                  NH8,
+                                  NKV,
+                                  BLK,
+                                  TOPK,
+                                  1.0f / 16.0f,
+                                  false};
+        std::vector<_Float16> ref(n), got(n);
+        CHECK(hipMemset(o.get(), 0xAB, n * 2));
+        gpu::launch_attn_wmma_gather(a, c.tokens, nullptr, 2);
+        CHECK(hipDeviceSynchronize());
+        CHECK(hipMemcpy(ref.data(), o.get(), n * 2, hipMemcpyDeviceToHost));
+        CHECK(hipMemset(o.get(), 0xAB, n * 2));
+        gpu::launch_attn_wmma(a, c.tokens, nullptr);
+        CHECK(hipDeviceSynchronize());
+        CHECK(hipMemcpy(got.data(), o.get(), n * 2, hipMemcpyDeviceToHost));
+        float max_d = 0;
+        size_t bad = 0, worst = 0;
+        for (size_t i = 0; i < n; i++) {
+            const float diff = fabsf((float)ref[i] - (float)got[i]);
+            if (diff > max_d) max_d = diff, worst = i;
+            if (diff > 2e-3f || std::isnan((float)got[i])) bad++;
+        }
+        printf("pair g8 %-7s pos0 %6lld x %3d: max_diff=%.6g bad=%zu (worst at t=%zu h=%zu d=%zu: ref=%.6g got=%.6g)\n",
+               name_of(c.sel), (long long)c.pos0, c.tokens, max_d, bad, worst / (NH8 * HD), (worst / HD) % NH8,
+               worst % HD, (float)ref[worst], (float)got[worst]);
+        if (bad > 0) ok = false;
+    }
+    return ok;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -315,6 +367,7 @@ int main(int argc, char** argv) {
     for (bool host : {false, true}) {
         Data d;
         d.alloc(rows, host, host ? 11 : 12);
+        if (!host) ok = check_pair_g8(d) && ok;
         const Case cases[] = {
             {Sel::Dense, 0, 40, host, 1},       {Sel::Dense, 100, 70, host, 2},      {Sel::Dense, 2000, 40, host, 3},
             {Sel::Random, 2060, 64, host, 4},   {Sel::Drift, 2051, 130, host, 5},    {Sel::Drift, 9000, 100, host, 6},

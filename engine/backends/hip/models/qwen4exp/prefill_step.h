@@ -23,6 +23,8 @@ private:
     // prefill_residual.cpp: the gated residual with its open combine; pend_inj_ (the combine that waits until it is
     // known whether a norm follows) lives in the run's architecture state and survives from layer to layer
     void gated_residual(const PfGR& G, float* inj);
+    bool can_fuse_hc_fp8(const PfGR& G, bool has_inj) const;
+    const _Float16* pack_inj_weight(const PfW& inject);
     void combine(const float* inj);
     void flush();
     // Down and inject (same input) in one GEMM when they fit, else two (TONA_PF_PAIR=0)

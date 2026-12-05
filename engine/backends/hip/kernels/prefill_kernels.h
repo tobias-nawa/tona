@@ -32,6 +32,25 @@ struct Norm16Args {
 };
 void launch_norm16(const Norm16Args& a, int n_tokens, hipStream_t st);
 
+// Pack [4 x cols] f16 inject weights into [cols x 4] half4 for coalesced 64-bit loads in k_norm_fp8_inj
+void launch_pack_inj4(const _Float16* src, _Float16* dst, int cols, hipStream_t st);
+
+// Fused (optional combine) + RMSNorm + E4M3 FP8 quantize + optional 4-row inject dot for hc == 4, d <= 3072, d % 4 == 0
+struct NormFp8InjArgs {
+    float* R;
+    const float* y;  // null: norm only; non-null: R += y * 2 * sigm(inj_in / 4) first
+    const float* inj_in;
+    const float* w;
+    uint8_t* x8;
+    float* sx;
+    float* sc;
+    const _Float16* winj4;  // packed [4*d x 4] half4, null to skip inject dot
+    float* inj_out;
+    int d;
+    float eps;
+};
+void launch_norm_fp8_inj(const NormFp8InjArgs& a, int n_tokens, hipStream_t st);
+
 // MTP input, block per (token i, stream g) of a part from t0 on: x16 = [enorm(e_i) | hnorm(h_g)] with h = R at
 // t0 + i - 1 (hc * d per token), for t0 + i = 0 hfirst (null: 0)
 struct MtpIn16Args {
@@ -164,6 +183,19 @@ struct DnWaveArgs {
     int n, nk, nv, kd, ch;
 };
 void launch_dn_wave(const DnWaveArgs& a, hipStream_t st);
+
+// Chunked WY/UT WMMA DeltaNet over nc full 64-token chunks (scratch reuses the dead qkv buffer)
+struct DnWyArgs {
+    const float* conv;
+    const float* ba;
+    const float* dt_bias;
+    const float* A;
+    float* state;
+    float* raw;
+    void* scratch;
+    int nc, nk, nv, kd, ch;
+};
+void launch_dn_wy(const DnWyArgs& a, hipStream_t st);
 
 // Norm per V head * w * sigmoid(z) to f16 (the Coder), wave per (token, head)
 struct DnNormArgs {
@@ -355,6 +387,19 @@ struct MoeSumArgs {
     int n, d, ne;
 };
 void launch_moe_sum(const MoeSumArgs& a, hipStream_t st);
+
+// Fused MoE weighted sum + HC stream combine: computes y in registers and updates R[t][g*d+k] += y * 2*sigm(inj[g]/hc)
+struct MoeSumCombineArgs {
+    const float* out;
+    const int32_t* rowmap;
+    const float* sw;
+    const float* sho;
+    const float* shi;
+    float* R;
+    const float* inj;
+    int n, d, ne, hc;
+};
+void launch_moe_sum_combine(const MoeSumCombineArgs& a, hipStream_t st);
 
 // PLE (prefill_ple.hip)
 

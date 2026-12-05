@@ -46,6 +46,65 @@ __global__ void k_dn_conv_l2(DnConvArgs a) {
     for (int k = 0; k < 4; k++) a.out[t * a.ch + (int64_t)r * DS + lane + 32 * k] = v[k] * scale;
 }
 
+__device__ __forceinline__ float dn_qkv_at(const DnConvArgs& a, int64_t pos, int64_t c, int64_t R) {
+    return pos >= a.pos0 ? a.qkv[(pos - a.pos0) * a.ch + c] : pos >= 0 ? a.ring[(pos % R) * a.ch + c] : 0.0f;
+}
+
+// K = 4 sliding-window form of k_dn_conv_l2: each wave processes 4 consecutive tokens, loading the 4 conv weights once
+// as float4 and keeping the 3-tap history in registers (2.3x fewer qkv loads, 4x fewer weight loads, bit-identical).
+__global__ void k_dn_conv_l2_k4(DnConvArgs a) {
+    constexpr int TB = 4;
+    const int64_t u = ((int64_t)blockIdx.x * TPB + threadIdx.x) / WAVE;
+    const int lane = threadIdx.x % WAVE;
+    const int vw = (a.ch - a.heads * DS) / WAVE, per = a.heads + vw;
+    const int m = a.m < 0 ? a.n : a.m;
+    const int nb = (m + TB - 1) / TB;
+    if (u >= (int64_t)nb * per) return;
+    const int64_t t_base = a.t0 + (u / per) * TB;
+    const int dt_max = min(TB, (int)(a.t0 + m - t_base));
+    const int r = (int)(u % per);
+    const int64_t R = 3 + BMAX;
+    if (r >= a.heads) {
+        const int64_t c = (int64_t)a.heads * DS + (r - a.heads) * WAVE + lane;
+        const float4 w = *reinterpret_cast<const float4*>(a.w + c * 4);
+        const int64_t p0 = a.pos0 + t_base;
+        float x0 = dn_qkv_at(a, p0 - 3, c, R), x1 = dn_qkv_at(a, p0 - 2, c, R), x2 = dn_qkv_at(a, p0 - 1, c, R);
+        for (int dt = 0; dt < dt_max; dt++) {
+            const float x3 = a.qkv[(t_base + dt) * a.ch + c];
+            const float acc = ((w.x * x0 + w.y * x1) + w.z * x2) + w.w * x3;
+            a.out[(t_base + dt) * a.ch + c] = silu_f(acc);
+            x0 = x1, x1 = x2, x2 = x3;
+        }
+        return;
+    }
+    float4 w[4];
+    float x0[4], x1[4], x2[4];
+    const int64_t p0 = a.pos0 + t_base;
+#pragma unroll
+    for (int k = 0; k < 4; k++) {
+        const int64_t c = (int64_t)r * DS + lane + 32 * k;
+        w[k] = *reinterpret_cast<const float4*>(a.w + c * 4);
+        x0[k] = dn_qkv_at(a, p0 - 3, c, R);
+        x1[k] = dn_qkv_at(a, p0 - 2, c, R);
+        x2[k] = dn_qkv_at(a, p0 - 1, c, R);
+    }
+    for (int dt = 0; dt < dt_max; dt++) {
+        const int64_t row = (t_base + dt) * a.ch + (int64_t)r * DS + lane;
+        float v[4], ss = 0;
+#pragma unroll
+        for (int k = 0; k < 4; k++) {
+            const float x3 = a.qkv[row + 32 * k];
+            const float acc = ((w[k].x * x0[k] + w[k].y * x1[k]) + w[k].z * x2[k]) + w[k].w * x3;
+            v[k] = silu_f(acc);
+            ss += v[k] * v[k];
+            x0[k] = x1[k], x1[k] = x2[k], x2[k] = x3;
+        }
+        const float scale = rsqrtf(wave_sum(ss) / DS + a.eps / DS) * rsqrtf((float)DS);
+#pragma unroll
+        for (int k = 0; k < 4; k++) a.out[row + 32 * k] = v[k] * scale;
+    }
+}
+
 // Position of a thread in the state: V head j, K head kh, v column vi, wave w (rows 16w ... 16w + 15)
 struct DnPos {
     int j, kh, vi, w;
@@ -255,7 +314,12 @@ void launch_dn_conv_l2(const DnConvArgs& a, hipStream_t st) {
     for_row_pieces(a.n, [&](int t0, int m) {
         DnConvArgs b = a;
         b.t0 = t0, b.m = m;
-        k_dn_conv_l2<<<blocks_for((int64_t)m * per * WAVE), TPB, 0, st>>>(b);
+        if (a.K == 4) {
+            const int64_t nb = (m + 3) / 4;
+            k_dn_conv_l2_k4<<<blocks_for(nb * per * WAVE), TPB, 0, st>>>(b);
+        } else {
+            k_dn_conv_l2<<<blocks_for((int64_t)m * per * WAVE), TPB, 0, st>>>(b);
+        }
     });
 }
 void launch_dn_recur(const DnRecurArgs& a, hipStream_t st) { k_dn_recur<<<dim3(a.nv, DS / 32), TPB, 0, st>>>(a); }
