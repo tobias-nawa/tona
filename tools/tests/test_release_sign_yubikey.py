@@ -147,3 +147,90 @@ def test_cli_pubkey_and_sign_and_errors(tmp_path, monkeypatch, capsys) -> None:
     monkeypatch.setattr("sys.argv", ["release_sign_yubikey.py", "pubkey", "--pem", str(tmp_path / "missing.pem")])
     assert yk.main() == 1
     assert "release_sign_yubikey:" in capsys.readouterr().err
+
+
+def _install_fake_piv_modules(monkeypatch, devices: list, card_raw: bytes, key_type: str = "ED25519") -> None:
+    import sys
+    import types
+
+    class FakePubKey:
+        def public_bytes(self, _enc, _fmt) -> bytes:
+            return card_raw
+
+    class FakeConn:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_a):
+            return False
+
+    class FakeDev:
+        def open_connection(self, _cls):
+            return FakeConn()
+
+    class FakePivSession:
+        def __init__(self, _conn):
+            self.pin_ok = False
+
+        def get_slot_metadata(self, _slot):
+            return types.SimpleNamespace(key_type=key_type, public_key=FakePubKey())
+
+        def verify_pin(self, pin: str) -> None:
+            assert pin == "123456"
+            self.pin_ok = True
+
+        def sign(self, _slot, _alg, payload: bytes, _hash_alg) -> bytes:
+            assert self.pin_ok
+            return hashlib.sha512(payload).digest()
+
+    mod_map = {
+        "cryptography": types.ModuleType("cryptography"),
+        "cryptography.hazmat": types.ModuleType("cryptography.hazmat"),
+        "cryptography.hazmat.primitives": types.ModuleType("cryptography.hazmat.primitives"),
+        "cryptography.hazmat.primitives.asymmetric": types.ModuleType("cryptography.hazmat.primitives.asymmetric"),
+        "cryptography.hazmat.primitives.asymmetric.ed25519": types.SimpleNamespace(Ed25519PublicKey=FakePubKey),
+        "cryptography.hazmat.primitives.serialization": types.SimpleNamespace(
+            Encoding=types.SimpleNamespace(Raw="raw"),
+            PublicFormat=types.SimpleNamespace(Raw="raw"),
+        ),
+        "ykman": types.ModuleType("ykman"),
+        "ykman.device": types.SimpleNamespace(list_all_devices=lambda: [(FakeDev(), None) for _ in devices]),
+        "yubikit": types.ModuleType("yubikit"),
+        "yubikit.core": types.ModuleType("yubikit.core"),
+        "yubikit.core.smartcard": types.SimpleNamespace(SmartCardConnection=object),
+        "yubikit.piv": types.SimpleNamespace(
+            KEY_TYPE=types.SimpleNamespace(ED25519="ED25519"),
+            SLOT=types.SimpleNamespace(SIGNATURE=0x9C),
+            PivSession=FakePivSession,
+        ),
+    }
+    for name, mod in mod_map.items():
+        monkeypatch.setitem(sys.modules, name, mod)
+
+
+def test_piv_device_and_signing_paths(monkeypatch) -> None:
+    raw = bytes(range(32))
+    pid = yk.derive_public_id(raw)
+
+    _install_fake_piv_modules(monkeypatch, [], raw)
+    with pytest.raises(yk.YubiSignError, match="no YubiKey"):
+        yk.read_card_public_key()
+
+    _install_fake_piv_modules(monkeypatch, [1, 2], raw)
+    with pytest.raises(yk.YubiSignError, match="multiple YubiKeys"):
+        yk.read_card_public_key()
+
+    _install_fake_piv_modules(monkeypatch, [1], raw, key_type="RSA2048")
+    with pytest.raises(yk.YubiSignError, match="Ed25519"):
+        yk.read_card_public_key()
+    with pytest.raises(yk.YubiSignError, match="Ed25519"):
+        yk._sign_with_piv(b"hello", pid, raw, "tona schema=1 seq=1 version=1.0.0")
+
+    _install_fake_piv_modules(monkeypatch, [1], raw)
+    assert yk.read_card_public_key() == raw
+    with pytest.raises(yk.YubiSignError, match="does not match"):
+        yk._sign_with_piv(b"hello", pid, bytes(32), "tona schema=1 seq=1 version=1.0.0")
+
+    monkeypatch.setattr("getpass.getpass", lambda _prompt: "123456")
+    sig_doc = yk._sign_with_piv(b"hello", pid, raw, "tona schema=1 seq=1 version=1.0.0")
+    assert len(sig_doc.splitlines()) == 4
