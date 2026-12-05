@@ -11,10 +11,25 @@ constant constexpr uint GTH = 128;    // threads per threadgroup: 4 simdgroups (
 constant constexpr uint GK = 32;      // K per step (keeps threadgroup memory at 10.5 KB -> 3 TGs/core)
 constant constexpr uint GS = GK + 8;  // row stride in threadgroup memory (halfs): 16-byte aligned, bank-conflict free
 
+// Keep F32 and Q8_0 in FP32 so synthetic <1e-4 unit tests stay exact; all lower-bit quantized types stage in FP16.
+template <typename T>
+struct GemmElem {
+    using type = half;
+};
+template <>
+struct GemmElem<F32> {
+    using type = float;
+};
+template <>
+struct GemmElem<Q80> {
+    using type = float;
+};
+
 // Threadgroup memory of a tile and the source and target row of each of its tokens (-1: no token)
+template <typename E = half>
 struct GemmTg {
-    threadgroup half* ws;  // [row][k]
-    threadgroup half* xs;  // [token][k]
+    threadgroup E* ws;  // [row][k]
+    threadgroup E* xs;  // [token][k]
     threadgroup int* xr;
     threadgroup int* yr;
 };
@@ -37,17 +52,6 @@ struct GemmDec {
         RowAt<T>::dec(w, row, rs, g, v);
         dst[0] = half4(half(v[0]), half(v[1]), half(v[2]), half(v[3]));
         dst[1] = half4(half(v[4]), half(v[5]), half(v[6]), half(v[7]));
-    }
-};
-
-template <>
-struct GemmDec<Q80> {
-    static inline void store(device const uchar* w, uint row, uint rs, uint g, threadgroup half4* dst) {
-        device const uchar* blk = w + ulong(row) * rs + (g >> 2) * 34u;
-        const half d = *(device const half*)blk;
-        const uint2 q = load8_a2(blk + 2u + ((g & 3u) << 3));
-        dst[0] = half4(as_type<char4>(q.x)) * d;
-        dst[1] = half4(as_type<char4>(q.y)) * d;
     }
 };
 
@@ -162,7 +166,7 @@ struct GemmDec<IQ4NL> {
 
 template <typename T>
 static inline void gemm_load_w(device const uchar* w, constant GemmParams& P, uint r0, uint k0, uint tid,
-                               threadgroup half* ws) {
+                               threadgroup typename GemmElem<T>::type* ws) {
     for (uint i = tid; i < GM * GK / 8; i += GTH) {
         const uint r = i / (GK / 8), g = i % (GK / 8);
         threadgroup half4* dst = (threadgroup half4*)(ws + r * GS + g * 8);
@@ -171,6 +175,19 @@ static inline void gemm_load_w(device const uchar* w, constant GemmParams& P, ui
         else
             dst[0] = half4(0.h), dst[1] = half4(0.h);
     }
+}
+
+template <>
+inline void gemm_load_w<F32>(device const uchar* w, constant GemmParams& P, uint r0, uint k0, uint tid,
+                             threadgroup float* ws) {
+    const uint r = tid >> 1, h16 = tid & 1u;
+    threadgroup float4* dst = (threadgroup float4*)(ws + r * GS + (h16 << 4));
+    if (r0 + r >= P.rows) {
+        dst[0] = float4(0.f), dst[1] = float4(0.f), dst[2] = float4(0.f), dst[3] = float4(0.f);
+        return;
+    }
+    device const float4* src = (device const float4*)(w + ulong(r0 + r) * P.row_bytes + ((k0 + (h16 << 4)) << 2));
+    dst[0] = src[0], dst[1] = src[1], dst[2] = src[2], dst[3] = src[3];
 }
 
 // GK = 32, GTH = 128 (2 threads per row, 16 weights/thread): one uint4 load and one header decode per thread.
@@ -200,21 +217,21 @@ inline void gemm_load_w<Q4K>(device const uchar* w, constant GemmParams& P, uint
 
 template <>
 inline void gemm_load_w<Q80>(device const uchar* w, constant GemmParams& P, uint r0, uint k0, uint tid,
-                             threadgroup half* ws) {
+                             threadgroup float* ws) {
     const uint r = tid >> 1, h16 = tid & 1u;
-    threadgroup half4* dst = (threadgroup half4*)(ws + r * GS + (h16 << 4));
+    threadgroup float4* dst = (threadgroup float4*)(ws + r * GS + (h16 << 4));
     if (r0 + r >= P.rows) {
-        dst[0] = half4(0.h), dst[1] = half4(0.h), dst[2] = half4(0.h), dst[3] = half4(0.h);
+        dst[0] = float4(0.f), dst[1] = float4(0.f), dst[2] = float4(0.f), dst[3] = float4(0.f);
         return;
     }
     device const uchar* blk = w + ulong(r0 + r) * P.row_bytes + (k0 >> 5) * 34u;
-    const half d = *(device const half*)blk;
+    const float d = float(*(device const half*)blk);
     const uint2 q0 = load8_a2(blk + 2u + (h16 << 4));
     const uint2 q1 = load8_a2(blk + 10u + (h16 << 4));
-    dst[0] = half4(as_type<char4>(q0.x)) * d;
-    dst[1] = half4(as_type<char4>(q0.y)) * d;
-    dst[2] = half4(as_type<char4>(q1.x)) * d;
-    dst[3] = half4(as_type<char4>(q1.y)) * d;
+    dst[0] = float4(as_type<char4>(q0.x)) * d;
+    dst[1] = float4(as_type<char4>(q0.y)) * d;
+    dst[2] = float4(as_type<char4>(q1.x)) * d;
+    dst[3] = float4(as_type<char4>(q1.y)) * d;
 }
 
 template <>
@@ -317,21 +334,23 @@ inline void gemm_load_w<NVFP4>(device const uchar* w, constant GemmParams& P, ui
              d;
 }
 
-static inline void gemm_load_x(device const float* x, constant GemmParams& P, uint k0, uint tid, GemmTg m) {
+template <typename E>
+static inline void gemm_load_x(device const float* x, constant GemmParams& P, uint k0, uint tid, GemmTg<E> m) {
     const uint t = tid >> 1, h16 = tid & 1u;
     const int row = m.xr[t];
-    threadgroup half4* dst = (threadgroup half4*)(m.xs + t * GS + (h16 << 4));
+    threadgroup vec<E, 4>* dst = (threadgroup vec<E, 4>*)(m.xs + t * GS + (h16 << 4));
     if (row >= 0) {
         device const float4* src = (device const float4*)(x + ulong(row) * P.k + k0 + (h16 << 4));
-        dst[0] = half4(src[0]), dst[1] = half4(src[1]), dst[2] = half4(src[2]), dst[3] = half4(src[3]);
+        dst[0] = vec<E, 4>(src[0]), dst[1] = vec<E, 4>(src[1]), dst[2] = vec<E, 4>(src[2]), dst[3] = vec<E, 4>(src[3]);
     } else {
-        dst[0] = half4(0.h), dst[1] = half4(0.h), dst[2] = half4(0.h), dst[3] = half4(0.h);
+        dst[0] = vec<E, 4>(0), dst[1] = vec<E, 4>(0), dst[2] = vec<E, 4>(0), dst[3] = vec<E, 4>(0);
     }
 }
 
 // The 8x8 result block (rows r ... r + 7, tile tokens j ... j + 7) into y[row][r]; blocks on the edge or with scattered
 // rows go through threadgroup memory
-static inline void gemm_store(simdgroup_float8x8 c, device float* y, constant GemmParams& P, uint2 at, GemmTg m,
+template <typename E>
+static inline void gemm_store(simdgroup_float8x8 c, device float* y, constant GemmParams& P, uint2 at, GemmTg<E> m,
                               GemmAt a) {
     const uint r = at.x, j = at.y;
     if (a.contig && r + 8 <= P.rows && m.yr[j + 7] >= 0) {
@@ -351,7 +370,8 @@ static inline void gemm_store(simdgroup_float8x8 c, device float* y, constant Ge
 // 4 simdgroups: simdgroup s takes rows (s / 2) * 32 ... + 32 and tokens (s % 2) * 32 ... + 32 of the tile
 template <typename T>
 static inline void gemm_body(device const uchar* w, device const float* x, device float* y, constant GemmParams& P,
-                             GemmTg m, GemmAt a) {
+                             GemmTg<typename GemmElem<T>::type> m, GemmAt a) {
+    using E = typename GemmElem<T>::type;
     const uint mr = (a.sg / 2) * 32, mt = (a.sg % 2) * 32;
     simdgroup_float8x8 acc[4][4];
     for (int i = 0; i < 4; ++i)
@@ -363,7 +383,7 @@ static inline void gemm_body(device const uchar* w, device const float* x, devic
         gemm_load_x(x, P, k0, a.tid, m);
         threadgroup_barrier(mem_flags::mem_threadgroup);
         for (uint kk = 0; busy && kk < GK; kk += 8) {
-            simdgroup_half8x8 wa[4], xb[4];
+            simdgroup_matrix<E, 8, 8> wa[4], xb[4];
             for (int i = 0; i < 4; ++i) simdgroup_load(wa[i], m.ws + (mr + i * 8) * GS + kk, GS);
             for (int j = 0; j < 4; ++j) simdgroup_load(xb[j], m.xs + (mt + j * 8) * GS + kk, GS, ulong2(0, 0), true);
             for (int i = 0; i < 4; ++i)
@@ -381,10 +401,11 @@ kernel void gemm(device const uchar* w [[buffer(0)]], device const float* x [[bu
                  device float* y [[buffer(2)]], constant GemmParams& P [[buffer(3)]],
                  uint2 tg [[threadgroup_position_in_grid]], uint tid [[thread_index_in_threadgroup]],
                  uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
-    threadgroup half ws[GM * GS], xs[GT * GS];
+    using E = typename GemmElem<T>::type;
+    threadgroup E ws[GM * GS], xs[GT * GS];
     threadgroup int xr[GT], yr[GT];
     if (tid < GT) xr[tid] = yr[tid] = tg.y * GT + tid < P.tokens ? int(tg.y * GT + tid) : -1;
-    gemm_body<T>(w, x, y, P, GemmTg{ws, xs, xr, yr}, GemmAt{tg.x * GM, tid, sg, lane, true});
+    gemm_body<T>(w, x, y, P, GemmTg<E>{ws, xs, xr, yr}, GemmAt{tg.x * GM, tid, sg, lane, true});
 }
 
 // Routed experts grouped by expert (tg.z): the tile takes slots off[e] + tg.y * 64 ... of the slot list perm
@@ -397,14 +418,16 @@ kernel void gemmx(device const uchar* w [[buffer(0)]], device const float* x [[b
                   uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
     const int first = off[tg.z] + int(tg.y * GT), n = off[tg.z + 1] - first;
     if (n <= 0) return;  // the whole threadgroup: no expert has a tile here
-    threadgroup half ws[GM * GS], xs[GT * GS];
+    using E = typename GemmElem<T>::type;
+    threadgroup E ws[GM * GS], xs[GT * GS];
     threadgroup int xr[GT], yr[GT];
     if (tid < GT) {
         const int s = int(tid) < n ? perm[first + int(tid)] : -1;
         xr[tid] = s >= 0 ? s / int(P.xdiv) : -1;
         yr[tid] = s;
     }
-    gemm_body<T>(w + ulong(tg.z) * P.ebytes, x, y, P, GemmTg{ws, xs, xr, yr}, GemmAt{tg.x * GM, tid, sg, lane, false});
+    gemm_body<T>(w + ulong(tg.z) * P.ebytes, x, y, P, GemmTg<E>{ws, xs, xr, yr},
+                 GemmAt{tg.x * GM, tid, sg, lane, false});
 }
 
 // Matrices of fewer than 16 rows (the gated reads' inject, 4 rows): a GEMM tile of 64 rows would idle 94 % of its
