@@ -151,7 +151,7 @@ void Mega::warm_experts() {
         progress::begin("Expert cache in VRAM", h_.n_layer);
         prefill_cache();
     }
-    if (cpu_mode_) {
+    if (cpu_mode_ || (!fake_experts() && (uint32_t)slots_ < experts_.max_experts())) {
         progress::begin("Pinning experts in RAM", h_.n_layer);
         pin_experts();
     }

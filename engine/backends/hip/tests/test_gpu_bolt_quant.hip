@@ -66,7 +66,16 @@ Weights random_weights(uint32_t type, int64_t in, int64_t rows, uint32_t seed) {
     for (auto& b : w.bytes) b = (uint8_t)rng();
     const int blk = tona::ggml_type_info(type)->block_bytes;
     for (size_t o = 0; o + blk <= w.bytes.size(); o += blk) {
-        if (type != 40) {
+        if (type == 29) {
+            const _Float16 d = (_Float16)(0.002f + 0.01f * (float)(rng() % 100) / 100.0f);
+            const uint16_t d16 = std::bit_cast<uint16_t>(d);
+            for (int j = 0; j < 4; j++) {
+                uint16_t sc = 0;
+                std::memcpy(&sc, &w.bytes[o + 48 + 2 * j], 2);
+                sc = (uint16_t)((sc & 0x0fffu) | (((d16 >> (4 * j)) & 0xfu) << 12));
+                std::memcpy(&w.bytes[o + 48 + 2 * j], &sc, 2);
+            }
+        } else if (type != 40) {
             const _Float16 d = (_Float16)(0.002f + 0.01f * (float)(rng() % 100) / 100.0f);
             std::memcpy(&w.bytes[o], &d, 2);
         } else {
@@ -81,7 +90,7 @@ std::vector<Weights> real_weights(const tona::Gguf& g, int64_t max_rows) {
     std::vector<Weights> out;
 #ifdef TONA_INKLING_QUANT
     // The first expert tensor of each type; the file's tensors are [in, rows, experts], expert 0 comes first
-    for (uint32_t type : {16u, 17u, 19u})
+    for (uint32_t type : {16u, 17u, 19u, 29u})
         for (const auto& t : g.tensors()) {
             if (t.type != type || !has_sub(t.name, "_exps")) continue;
             Weights w{t.name, type, (int64_t)t.dims[0], std::min<int64_t>(max_rows, (int64_t)t.dims[1]), {}};
@@ -347,7 +356,7 @@ int main() try {
 #ifdef TONA_INKLING_QUANT
     Rig rig(tona::gpu::probe::inkling_quant_kernels());
     std::vector<Weights> all;
-    for (const uint32_t type : {16u, 17u, 19u}) {
+    for (const uint32_t type : {16u, 17u, 19u, 29u}) {
         all.push_back(random_weights(type, 1024, 517, 2 + type));
         all.push_back(random_weights(type, 2560, 301, 3 + type));
     }

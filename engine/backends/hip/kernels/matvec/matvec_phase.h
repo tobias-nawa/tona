@@ -33,7 +33,8 @@ enum class Q6Layout { kPlain, kBoth };
 // as Q6Layout: a loop that no task of the program uses must not exist in the kernel. A kernel with kNvfp4Iq2xxs calls
 // load_iq2xxs_lds() once per block (matvec_tables.h).
 // kInkling: IQ2_XXS, IQ2_XS and IQ1_S (types 16, 17, 19) and the same LDS grid.
-enum class ExtraQuants { kNone, kNvfp4Iq2xxs, kInkling };
+// kKolibri: IQ2_XXS, IQ2_XS, IQ1_S and IQ1_M (types 16, 17, 19, 29) for the compact Kolibri 1.1 IQ2_XS quant.
+enum class ExtraQuants { kNone, kNvfp4Iq2xxs, kInkling, kKolibri };
 
 // The formats of ExtraQuants (nothing for kNone: the call is empty and the kernel is the one without them)
 template <ExtraQuants X>
@@ -42,10 +43,13 @@ __device__ __forceinline__ void dispatch_wide_extra(const DevTask& t, int64_t r,
         if (t.type == 16) wide_loop<16>(t, r, wc.W, wc.lane, wc.tb, bt);
         if (t.type == 40) wide_loop<40>(t, r, wc.W, wc.lane, wc.tb, bt);
     }
-    if constexpr (X == ExtraQuants::kInkling) {
+    if constexpr (X == ExtraQuants::kInkling || X == ExtraQuants::kKolibri) {
         if (t.type == 16) wide_loop<16>(t, r, wc.W, wc.lane, wc.tb, bt);
         if (t.type == 17) wide_loop<17>(t, r, wc.W, wc.lane, wc.tb, bt);
         if (t.type == 19) wide_loop<19>(t, r, wc.W, wc.lane, wc.tb, bt);
+    }
+    if constexpr (X == ExtraQuants::kKolibri) {
+        if (t.type == 29) wide_loop<29>(t, r, wc.W, wc.lane, wc.tb, bt);
     }
 }
 
@@ -55,10 +59,13 @@ __device__ __forceinline__ void dispatch_q8_extra(const DevTask& t, int64_t r, c
         if (t.type == 16) units_loop_q8<16, NB, LX>(t, r, wc.W, wc.lane, wc.tb, bt);
         if (t.type == 40) units_loop_q8<40, NB, LX>(t, r, wc.W, wc.lane, wc.tb, bt);
     }
-    if constexpr (X == ExtraQuants::kInkling) {
+    if constexpr (X == ExtraQuants::kInkling || X == ExtraQuants::kKolibri) {
         if (t.type == 16) units_loop_q8<16, NB, LX>(t, r, wc.W, wc.lane, wc.tb, bt);
         if (t.type == 17) units_loop_q8<17, NB, LX>(t, r, wc.W, wc.lane, wc.tb, bt);
         if (t.type == 19) units_loop_q8<19, NB, LX>(t, r, wc.W, wc.lane, wc.tb, bt);
+    }
+    if constexpr (X == ExtraQuants::kKolibri) {
+        if (t.type == 29) units_loop_q8<29, NB, LX>(t, r, wc.W, wc.lane, wc.tb, bt);
     }
 }
 

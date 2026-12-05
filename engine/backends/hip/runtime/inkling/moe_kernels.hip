@@ -66,6 +66,27 @@ __global__ void k_situ(const float* gu, float* act, int ff, int rows, float beta
     act[i] = a * (lb > 0.0f ? lb * tanhf(u / lb) : u);
 }
 
+struct Half4 {
+    _Float16 x, y, z, w;
+};
+
+__device__ __forceinline__ _Float16 situ_val(float g, float u, float beta, float lb) {
+    const float a = beta * tanhf(g / beta) * sigmoid_f(g);
+    return (_Float16)(a * (lb > 0.0f ? lb * tanhf(u / lb) : u));
+}
+
+__global__ void k_situ_f16_v4(const float* gu, _Float16* act, int ff, int rows, float beta, float lb) {
+    const int ff4 = ff >> 2;
+    const int64_t j4 = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
+    const int r = (int)blockIdx.y;
+    if (j4 >= ff4 || r >= rows) return;
+    const float4* const row4 = reinterpret_cast<const float4*>(gu + (int64_t)r * 2 * ff);
+    const float4 gv = row4[j4], uv = row4[ff4 + j4];
+    reinterpret_cast<Half4*>(act + (int64_t)r * ff)[j4] = {
+        situ_val(gv.x, uv.x, beta, lb), situ_val(gv.y, uv.y, beta, lb), situ_val(gv.z, uv.z, beta, lb),
+        situ_val(gv.w, uv.w, beta, lb)};
+}
+
 __global__ void k_situ_f16(const float* gu, _Float16* act, int ff, int rows, float beta, float lb) {
     const int64_t i = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= (int64_t)rows * ff) return;
@@ -75,9 +96,34 @@ __global__ void k_situ_f16(const float* gu, _Float16* act, int ff, int rows, flo
     act[i] = (_Float16)(a * (lb > 0.0f ? lb * tanhf(u / lb) : u));
 }
 
+__global__ void k_gather_f16_v4(const float* x, const int32_t* tok, _Float16* out, int d) {
+    const int d4 = d >> 2;
+    const float4* const src = reinterpret_cast<const float4*>(x + (int64_t)tok[blockIdx.x] * d);
+    Half4* const dst = reinterpret_cast<Half4*>(out + (int64_t)blockIdx.x * d);
+    for (int i = (int)threadIdx.x; i < d4; i += blockDim.x) {
+        const float4 v = src[i];
+        dst[i] = {(_Float16)v.x, (_Float16)v.y, (_Float16)v.z, (_Float16)v.w};
+    }
+}
+
 __global__ void k_gather_f16(const float* x, const int32_t* tok, _Float16* out, int d) {
     const float* src = x + (int64_t)tok[blockIdx.x] * d;
     for (int i = threadIdx.x; i < d; i += blockDim.x) out[(int64_t)blockIdx.x * d + i] = (_Float16)src[i];
+}
+
+__global__ void k_combine_rows_v4(float* acc, const float* y, const int32_t* pair, const float* w, int n_used, int d) {
+    const int d4 = d >> 2;
+    const int k4 = (int)(blockIdx.y * blockDim.x + threadIdx.x);
+    if (k4 >= d4) return;
+    const float4* const y4 = reinterpret_cast<const float4*>(y);
+    float4 sum = {0.0f, 0.0f, 0.0f, 0.0f};
+    for (int i = 0; i < n_used; i++) {
+        const int p = pair[blockIdx.x * n_used + i];
+        const float wt = w[p];
+        const float4 v = y4[(int64_t)p * d4 + k4];
+        sum.x += wt * v.x, sum.y += wt * v.y, sum.z += wt * v.z, sum.w += wt * v.w;
+    }
+    reinterpret_cast<float4*>(acc + (int64_t)blockIdx.x * d)[k4] = sum;
 }
 
 // Block (token, chunk of 256 channels): one channel per thread, so the n_used loads of a thread are in flight together
@@ -202,13 +248,29 @@ void situ(const Situ& a, hipStream_t s) {
                        a.beta, a.lb);
 }
 void situ_f16(const Situ& a, _Float16* out, hipStream_t s) {
+    if ((a.ff & 3) == 0) {
+        hipLaunchKernelGGL(k_situ_f16_v4, dim3((unsigned)blocks(a.ff >> 2), (unsigned)a.rows), dim3(kThreads), 0, s,
+                           a.gu, out, a.ff, a.rows, a.beta, a.lb);
+        return;
+    }
     hipLaunchKernelGGL(k_situ_f16, dim3(blocks((int64_t)a.rows * a.ff)), dim3(kThreads), 0, s, a.gu, out, a.ff, a.rows,
                        a.beta, a.lb);
 }
 void gather_f16(const float* x, const int32_t* tok, _Float16* out, int rows, int d, hipStream_t s) {
-    if (rows > 0) hipLaunchKernelGGL(k_gather_f16, dim3(rows), dim3(kThreads), 0, s, x, tok, out, d);
+    if (rows <= 0) return;
+    if ((d & 3) == 0) {
+        hipLaunchKernelGGL(k_gather_f16_v4, dim3(rows), dim3(kThreads), 0, s, x, tok, out, d);
+        return;
+    }
+    hipLaunchKernelGGL(k_gather_f16, dim3(rows), dim3(kThreads), 0, s, x, tok, out, d);
 }
 void combine_rows(const CombineRows& a, hipStream_t s) {
+    if ((a.d & 3) == 0) {
+        const int d4 = a.d >> 2;
+        hipLaunchKernelGGL(k_combine_rows_v4, dim3((unsigned)a.tokens, (unsigned)((d4 + kThreads - 1) / kThreads)),
+                           dim3(kThreads), 0, s, a.acc, a.y, a.pair, a.w, a.n_used, a.d);
+        return;
+    }
     hipLaunchKernelGGL(k_combine_rows, dim3(a.tokens, (a.d + kThreads - 1) / kThreads), dim3(kThreads), 0, s, a.acc,
                        a.y, a.pair, a.w, a.n_used, a.d);
 }

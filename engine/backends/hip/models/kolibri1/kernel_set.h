@@ -6,5 +6,6 @@
 namespace tona::gpu {
 
 const KernelSet& kolibri1_kernels();
+const KernelSet& kolibri1_iq_kernels();
 
 }  // namespace tona::gpu

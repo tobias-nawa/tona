@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <stdexcept>
 #include <tuple>
 #include <vector>
@@ -228,6 +229,7 @@ const PrefillSequence& prefill_sequence(const ModelBase& m);
 class PrefillRun {
 public:
     PrefillRun(Mega& m, const PfJob& job);
+    ~PrefillRun();
     void run();
     // The prompt group by group; set_base(i) is called with the first token of each group
     static void run_groups(Mega& m, const PfJob& all, const std::function<void(int)>& set_base);
@@ -321,6 +323,8 @@ private:
     void run_batch(uint32_t l, const MoeBufs& b, const std::vector<int>& used, const BatchPlan& bp,
                    const ExpertBatch& eb);
     void issue_layer(uint32_t l);
+    void wait_layer(uint32_t l);
+    void start_layer_loader();
     bool is_tail(uint32_t l) const;
     // prefill_mtp.cpp: LM head check, MTP entries, bookkeeping at the end
     void head(int j);
@@ -351,9 +355,11 @@ private:
     PfBufs B;
     size_t max_sb = 0;
     std::vector<float*> Rp, Fp;
+    struct LayerLoader;
     std::vector<const uint8_t*> res[2];  // per layer buffer: expert -> weights (slot in the cache or layer buffer)
     std::vector<uint8_t*> lbuf[2];       // places of the layer buffers per expert
-    std::any arch_run_;                  // the architecture's state across the layers of one run (Step's constructor)
+    std::shared_ptr<LayerLoader> loader_;
+    std::any arch_run_;  // the architecture's state across the layers of one run (Step's constructor)
     std::chrono::steady_clock::time_point t_mtp;
 };
 

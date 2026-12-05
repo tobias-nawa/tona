@@ -37,6 +37,7 @@ if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
         ${CMAKE_CURRENT_LIST_DIR}/runtime/inkling/visit.hip
         ${CMAKE_CURRENT_LIST_DIR}/runtime/inkling/backend.hip
         ${CMAKE_CURRENT_LIST_DIR}/models/ministral3/kernels.hip
+        ${CMAKE_CURRENT_LIST_DIR}/models/ministral3/prefill_fattn.hip
         ${CMAKE_CURRENT_LIST_DIR}/models/ministral3/forward.hip
         ${CMAKE_CURRENT_LIST_DIR}/models/ministral3/backend.hip
         ${CMAKE_CURRENT_LIST_DIR}/models/inkling/gemm_dequant_inkling.hip
@@ -143,6 +144,7 @@ if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
     # Kolibri 1.1 (kolibri1): sandwich norms, sliding-window ring, NVFP4 sparse attention, raw-logit sigmoid MoE
     target_sources(tona_gpu PRIVATE ${CMAKE_CURRENT_LIST_DIR}/models/kolibri1/kernel.hip
         ${CMAKE_CURRENT_LIST_DIR}/models/kolibri1/prefill_kernels.hip
+        ${CMAKE_CURRENT_LIST_DIR}/models/kolibri1/prefill_attn_wmma.hip
         ${CMAKE_CURRENT_LIST_DIR}/models/kolibri1/program.cpp ${CMAKE_CURRENT_LIST_DIR}/models/kolibri1/buffers.cpp
         ${CMAKE_CURRENT_LIST_DIR}/models/kolibri1/layers.cpp ${CMAKE_CURRENT_LIST_DIR}/models/kolibri1/moe.cpp
         ${CMAKE_CURRENT_LIST_DIR}/models/kolibri1/prefill_layer.cpp)

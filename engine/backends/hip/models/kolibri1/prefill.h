@@ -79,6 +79,9 @@ struct KolibriMoeSumPfArgs {
 void launch_kolibri_sandwich16(const KolibriSandwichPfArgs& a, int n, hipStream_t st);
 void launch_kolibri_sliding_prefill(const KolibriSlidingPfArgs& a, hipStream_t st);
 void launch_kolibri_sparse_prefill(const KolibriSparsePfArgs& a, hipStream_t st);
+bool launch_kolibri_sliding_wmma(const KolibriSlidingPfArgs& a, hipStream_t st);
+bool launch_kolibri_sparse_score_wmma(const KolibriSparsePfArgs& a, hipStream_t st);
+bool launch_kolibri_sparse_attn_wmma(const KolibriSparsePfArgs& a, hipStream_t st);
 void launch_kolibri_route_raw(const KolibriRoutePfArgs& a, hipStream_t st);
 void launch_kolibri_moe_sum(const KolibriMoeSumPfArgs& a, hipStream_t st);
 

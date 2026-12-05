@@ -13,14 +13,17 @@ namespace {
 
 using MegaKernel = void (*)(const MegaOp*, const DevTask*, MegaParams*, unsigned*, unsigned long long*, MegaScalars);
 
-template <int NB>
+template <int NB, ExtraQuants X>
 MegaKernel kernel_of(KernelTraits traits) {
-    return traits.q6_tile ? k_mega<NB, Kolibri1Profile<Q6Layout::kBoth>>
-                          : k_mega<NB, Kolibri1Profile<Q6Layout::kPlain>>;
+    return traits.q6_tile ? k_mega<NB, Kolibri1Profile<Q6Layout::kBoth, X>>
+                          : k_mega<NB, Kolibri1Profile<Q6Layout::kPlain, X>>;
 }
 
+template <ExtraQuants X>
 MegaKernel kernel_ptr(int width_class, KernelTraits traits) {
-    return width_class == 0 ? kernel_of<1>(traits) : width_class == 1 ? kernel_of<4>(traits) : kernel_of<8>(traits);
+    return width_class == 0   ? kernel_of<1, X>(traits)
+           : width_class == 1 ? kernel_of<4, X>(traits)
+                              : kernel_of<8, X>(traits);
 }
 
 void init_tables(const rope::YarnTable& yarn) {
@@ -29,8 +32,9 @@ void init_tables(const rope::YarnTable& yarn) {
     check_yarn(yarn, "backends/hip/models/kolibri1/kernel.hip");
 }
 
-KernelProbe probe(int width_class, KernelTraits traits) {
-    const void* kernel = reinterpret_cast<const void*>(kernel_ptr(width_class, traits));
+template <ExtraQuants X>
+KernelProbe probe_x(int width_class, KernelTraits traits) {
+    const void* kernel = reinterpret_cast<const void*>(kernel_ptr<X>(width_class, traits));
     hipFuncAttributes fa{};
     HIPCHECK(hipFuncGetAttributes(&fa, kernel));
     KernelProbe p;
@@ -40,8 +44,9 @@ KernelProbe probe(int width_class, KernelTraits traits) {
     return p;
 }
 
-void launch(int width_class, KernelTraits traits, const KernelArgs& a) {
-    hipLaunchKernelGGL(kernel_ptr(width_class, traits), dim3(a.blocks), dim3(THREADS), 0, 0,
+template <ExtraQuants X>
+void launch_x(int width_class, KernelTraits traits, const KernelArgs& a) {
+    hipLaunchKernelGGL(kernel_ptr<X>(width_class, traits), dim3(a.blocks), dim3(THREADS), 0, 0,
                        static_cast<const MegaOp*>(a.ops), static_cast<const DevTask*>(a.tasks), a.dparams, a.bar,
                        a.prof, a.scalars);
 }
@@ -49,7 +54,12 @@ void launch(int width_class, KernelTraits traits, const KernelArgs& a) {
 }  // namespace
 
 const KernelSet& kolibri1_kernels() {
-    static constexpr KernelSet set{init_tables, probe, launch};
+    static constexpr KernelSet set{init_tables, probe_x<ExtraQuants::kNone>, launch_x<ExtraQuants::kNone>};
+    return set;
+}
+
+const KernelSet& kolibri1_iq_kernels() {
+    static constexpr KernelSet set{init_tables, probe_x<ExtraQuants::kKolibri>, launch_x<ExtraQuants::kKolibri>};
     return set;
 }
 

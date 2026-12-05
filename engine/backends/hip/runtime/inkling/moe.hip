@@ -105,6 +105,15 @@ std::vector<GemmQSeg> build_segments(const std::vector<int>& first, const _Float
     return segs;
 }
 
+void run_partitioned_gemm(uint32_t type, const std::vector<GemmQSeg>& segs, hipStream_t st) {
+    std::vector<GemmQSeg> hi, lo;
+    hi.reserve(segs.size());
+    lo.reserve(segs.size());
+    for (const GemmQSeg& s : segs) (s.t >= 96 ? hi : lo).push_back(s);
+    if (!hi.empty()) gemm_q(type, hi.data(), (int)hi.size(), st);
+    if (!lo.empty()) gemm_q(type, lo.data(), (int)lo.size(), st);
+}
+
 }  // namespace
 
 void Forward::moe_decode(const DevLayer& L) {
@@ -136,10 +145,10 @@ void Forward::moe_batch(const DevLayer& L) {
     HIPCHECK(hipMemcpyAsync(wt_dev_, moe_w_pin_, pairs * sizeof(float), hipMemcpyHostToDevice, st_));
     gather_f16(y_, tok_dev_, xg_, pairs, d, st_);
     const std::vector<GemmQSeg> gate = build_segments(first, xg_, d, L.gate_up, gu_, 2 * ff);
-    gemm_q(L.gate_up.type, gate.data(), (int)gate.size(), st_);
+    run_partitioned_gemm(L.gate_up.type, gate, st_);
     situ_f16({gu_, nullptr, ff, pairs, h_.situ_gate, h_.situ_up}, xg_, st_);
     const std::vector<GemmQSeg> down = build_segments(first, xg_, ff, L.down, eout_, d);
-    gemm_q(L.down.type, down.data(), (int)down.size(), st_);
+    run_partitioned_gemm(L.down.type, down, st_);
     combine_rows({acc_, eout_, pair_dev_, wt_dev_, T, n, d}, st_);
 }
 
