@@ -8,6 +8,7 @@
 
 #include "backends/hip/kernels/matvec/matvec_dev.h"
 #include "backends/hip/kernels/mega_dev.h"
+#include "backends/hip/models/nemotron_h/lilicorr_linear.h"
 #include "backends/hip/runtime/lilicorr_gpu.h"
 
 namespace tona::gpu::lc {
@@ -17,18 +18,6 @@ namespace {
 constexpr int kTopkTpb = 128;
 constexpr int kMaxTopK = 16;
 constexpr float kFeatureNormEps = 1.0e-5f;
-
-// NVFP4 E2M1 doubled codes (matches model/quant.cpp kFp4Doubled)
-__device__ constexpr float kFp4Doubled[16] = {0.0f, 1.0f,  2.0f,  3.0f,  4.0f,  6.0f,  8.0f,  12.0f,
-                                              0.0f, -1.0f, -2.0f, -3.0f, -4.0f, -6.0f, -8.0f, -12.0f};
-
-// UE4M3 scale byte halved (exact match to model/quant.cpp ue4m3_half and matvec_q8_nvfp4.h)
-__device__ __forceinline__ float lc_ue4m3_half(uint32_t x) {
-    const int e = (x >> 3) & 0xF, m = x & 7;
-    const float sub = (float)m * 0x1p-10f;
-    const float nrm = (float)(8 + m) * __uint_as_float((uint32_t)(e - 11 + 127) << 23);
-    return x == 0x7F ? 0.0f : (e == 0 ? sub : nrm);
-}
 
 struct TopkItem {
     float val;
@@ -87,23 +76,54 @@ __global__ void __launch_bounds__(256) k_lc_feat_pack(FeatPackArgs a) {
     a.feat[i] = a.taps[((int64_t)k * a.bmax + b) * a.d + c];
 }
 
-// Scans contiguous vocab chunk [v0, v1) per thread with scalar cutoff skip; returns NaN count
+__device__ __forceinline__ uint32_t topk_visit(float raw, int32_t id, int K, TopkItem* loc, float& cut_val,
+                                               int32_t& cut_id) {
+    const uint32_t nan = raw != raw ? 1u : 0u;
+    const float val = logit_clamp(raw);
+    if (val > cut_val || (val == cut_val && id < cut_id)) {
+        topk_insert(loc, K, {val, id});
+        cut_val = loc[K - 1].val;
+        cut_id = loc[K - 1].id;
+    }
+    return nan;
+}
+
+// Scans contiguous vocab chunk [v0, v1) per thread with float4 coalesced loads and scalar cutoff skip; returns NaN
+// count.
 __device__ __forceinline__ uint32_t topk_scan_chunk(const float* lg, int64_t v0, int64_t v1, int K, TopkItem* loc) {
     for (int i = 0; i < K; i++) loc[i] = {-__FLT_MAX__, INT32_MAX};
     float cut_val = -__FLT_MAX__;
     int32_t cut_id = INT32_MAX;
     uint32_t nans = 0;
-    for (int64_t v = v0 + threadIdx.x; v < v1; v += kTopkTpb) {
-        const float raw = lg[v];
-        if (raw != raw) nans++;
-        const float val = logit_clamp(raw);
-        if (val > cut_val || (val == cut_val && (int32_t)v < cut_id)) {
-            topk_insert(loc, K, {val, (int32_t)v});
-            cut_val = loc[K - 1].val;
-            cut_id = loc[K - 1].id;
-        }
+    const int64_t v0_a = (v0 + 3) & ~3LL;
+    const int64_t v1_a = v1 & ~3LL;
+    for (int64_t v = v0 + threadIdx.x; v < min(v0_a, v1); v += kTopkTpb)
+        nans += topk_visit(lg[v], (int32_t)v, K, loc, cut_val, cut_id);
+    for (int64_t v = v0_a + (int64_t)threadIdx.x * 4; v < v1_a; v += (int64_t)kTopkTpb * 4) {
+        const float4 r = *reinterpret_cast<const float4*>(lg + v);
+        nans += topk_visit(r.x, (int32_t)v, K, loc, cut_val, cut_id);
+        nans += topk_visit(r.y, (int32_t)(v + 1), K, loc, cut_val, cut_id);
+        nans += topk_visit(r.z, (int32_t)(v + 2), K, loc, cut_val, cut_id);
+        nans += topk_visit(r.w, (int32_t)(v + 3), K, loc, cut_val, cut_id);
     }
+    for (int64_t v = max(v0, v1_a) + threadIdx.x; v < v1; v += kTopkTpb)
+        nans += topk_visit(lg[v], (int32_t)v, K, loc, cut_val, cut_id);
     return nans;
+}
+
+// Fast FP32 __expf sum over [v0, v1) with float4 coalesced loads (FP64 exp() runs at 1/32 rate on RDNA4).
+__device__ __forceinline__ double topk_sum_exp(const float* lg, int64_t v0, int64_t v1, float mx) {
+    float z = 0.0f;
+    const int64_t v0_a = (v0 + 3) & ~3LL;
+    const int64_t v1_a = v1 & ~3LL;
+    for (int64_t v = v0 + threadIdx.x; v < min(v0_a, v1); v += kTopkTpb) z += __expf(logit_clamp(lg[v]) - mx);
+    for (int64_t v = v0_a + (int64_t)threadIdx.x * 4; v < v1_a; v += (int64_t)kTopkTpb * 4) {
+        const float4 r = *reinterpret_cast<const float4*>(lg + v);
+        z += __expf(logit_clamp(r.x) - mx) + __expf(logit_clamp(r.y) - mx) + __expf(logit_clamp(r.z) - mx) +
+             __expf(logit_clamp(r.w) - mx);
+    }
+    for (int64_t v = max(v0, v1_a) + threadIdx.x; v < v1; v += kTopkTpb) z += __expf(logit_clamp(lg[v]) - mx);
+    return (double)z;
 }
 
 // Stage 1: kTopkSplits blocks per slot scan contiguous vocab slices in parallel with scalar cutoff filtering
@@ -126,10 +146,8 @@ __global__ void __launch_bounds__(kTopkTpb) k_lc_topk_part(TopkArgs a) {
     }
 
     const int slot_p = s * kTopkSplits + p;
-    const double mx = v0 < v1 ? (double)sh_top[0][0].val : -INFINITY;
-    double z_part = 0.0;
-    for (int64_t v = v0 + tid; v < v1; v += kTopkTpb) z_part += exp((double)logit_clamp(lg[v]) - mx);
-    sh_z[tid] = z_part;
+    const float mx_f = v0 < v1 ? sh_top[0][0].val : -INFINITY;
+    sh_z[tid] = v0 < v1 ? topk_sum_exp(lg, v0, v1, mx_f) : 0.0;
     __syncthreads();
     for (int step = kTopkTpb / 2; step > 0; step /= 2) {
         if (tid < step) sh_z[tid] += sh_z[tid + step];
@@ -139,7 +157,7 @@ __global__ void __launch_bounds__(kTopkTpb) k_lc_topk_part(TopkArgs a) {
         a.part_val[(int64_t)slot_p * K + tid] = sh_top[0][tid].val;
         a.part_id[(int64_t)slot_p * K + tid] = sh_top[0][tid].id;
     }
-    if (tid == 0) a.part_mx[slot_p] = mx, a.part_z[slot_p] = sh_z[0];
+    if (tid == 0) a.part_mx[slot_p] = (double)mx_f, a.part_z[slot_p] = sh_z[0];
 }
 
 // Stage 2: 1 wave per slot merges the kTopkSplits partial top-K lists and double-precision logsumexp
@@ -177,127 +195,6 @@ __global__ void __launch_bounds__(WAVE) k_lc_topk_finish(TopkArgs a) {
         a.cands[node] = sh_top[0][tid].id;
         write_norm_feat(a.feats + node * 5, lp, -log_z, tid, K, a);
     }
-}
-
-// Loads a 64x32 tile of X into transposed As[32][68] (float4 coalesced when in % 4 == 0)
-__device__ __forceinline__ void load_x_tile(const float* x, int nb, int64_t in, int64_t m0, int64_t k0,
-                                            float (&As)[32][68]) {
-    const int tid = threadIdx.y * 8 + threadIdx.x;
-    if ((in & 3) == 0 && k0 + 32 <= in) {
-#pragma unroll
-        for (int q = 0; q < 4; q++) {
-            const int idx = tid + q * 128, r = idx >> 3, c = (idx & 7) << 2;
-            const float4 v =
-                m0 + r < nb ? *reinterpret_cast<const float4*>(x + (m0 + r) * in + k0 + c) : make_float4(0, 0, 0, 0);
-            As[c + 0][r] = v.x, As[c + 1][r] = v.y, As[c + 2][r] = v.z, As[c + 3][r] = v.w;
-        }
-        return;
-    }
-    for (int i = tid; i < 64 * 32; i += 128) {
-        const int r = i >> 5, c = i & 31;
-        As[c][r] = (m0 + r < nb && k0 + c < in) ? x[(m0 + r) * in + k0 + c] : 0.0f;
-    }
-}
-
-// Loads a 32x32 F32 tile of W into transposed Bs[32][36] (float4 coalesced when in % 4 == 0)
-__device__ __forceinline__ void load_w_f32(const Linear& L, int64_t n0, int64_t k0, int tid, float (&Bs)[32][36]) {
-    const auto* wf = static_cast<const float*>(L.w);
-    if ((L.in & 3) == 0 && k0 + 32 <= L.in) {
-#pragma unroll
-        for (int q = 0; q < 2; q++) {
-            const int idx = tid + q * 128, r = idx >> 3, c = (idx & 7) << 2;
-            const float4 v = n0 + r < L.out ? *reinterpret_cast<const float4*>(wf + (n0 + r) * L.in + k0 + c)
-                                            : make_float4(0, 0, 0, 0);
-            Bs[c + 0][r] = v.x, Bs[c + 1][r] = v.y, Bs[c + 2][r] = v.z, Bs[c + 3][r] = v.w;
-        }
-        return;
-    }
-    for (int i = tid; i < 32 * 32; i += 128) {
-        const int r = i >> 5, c = i & 31;
-        Bs[c][r] = (n0 + r < L.out && k0 + c < L.in) ? wf[(n0 + r) * L.in + k0 + c] : 0.0f;
-    }
-}
-
-// Loads a 32x32 NVFP4 tile of W into transposed Bs[32][36] (128 threads = 32 rows x 2 sub-blocks x 2 halves)
-__device__ __forceinline__ void load_w_nvfp4(const Linear& L, int64_t n0, int64_t k0, int tid, float (&Bs)[32][36]) {
-    const int r = tid >> 2, g = tid & 3, sb_loc = g >> 1, h = g & 1;
-    const int64_t row = n0 + r;
-    const int c0 = sb_loc * 16 + h * 4;
-    if (row >= L.out) {
-        for (int j = 0; j < 4; j++) Bs[c0 + j][r] = 0.0f, Bs[c0 + j + 8][r] = 0.0f;
-        return;
-    }
-    const int sb = (int)((k0 >> 4) & 2) + sb_loc;
-    const int64_t row_bytes = (L.in / 64) * 36;
-    const uint8_t* blk = static_cast<const uint8_t*>(L.w) + row * row_bytes + (k0 / 64) * 36;
-    const float d = lc_ue4m3_half(blk[sb]);
-    const uint8_t* qs = blk + 4 + sb * 8 + h * 4;
-#pragma unroll
-    for (int j = 0; j < 4; j++) {
-        const uint8_t q = qs[j];
-        Bs[c0 + j][r] = kFp4Doubled[q & 0x0F] * d;
-        Bs[c0 + j + 8][r] = kFp4Doubled[q >> 4] * d;
-    }
-}
-
-__device__ __forceinline__ void store_linear_tile(const LinearArgs& a, int64_t m0, int64_t n0,
-                                                  const float (&acc)[4][4]) {
-    const int mr = threadIdx.y * 4, nc = threadIdx.x * 4;
-    float b[4];
-#pragma unroll
-    for (int j = 0; j < 4; j++) b[j] = (a.L.bias && n0 + nc + j < a.L.out) ? a.L.bias[n0 + nc + j] : 0.0f;
-#pragma unroll
-    for (int i = 0; i < 4; i++) {
-        const int64_t row = m0 + mr + i;
-        if (row >= a.nb) continue;
-#pragma unroll
-        for (int j = 0; j < 4; j++) {
-            const int64_t col = n0 + nc + j;
-            if (col >= a.L.out) continue;
-            float v = acc[i][j] * a.L.scale + b[j];
-            if (a.silu) v = silu_f(v);
-            if (a.add_res)
-                a.y[row * a.L.out + col] += v;
-            else
-                a.y[row * a.L.out + col] = v;
-        }
-    }
-}
-
-// Register-tiled FP32 GEMM: Y[nb][out] = X[nb][in] * W[out][in]^T * scale + bias (optional SiLU, residual).
-// Block (8, 16) = 128 threads computes BM=64 x BN=32, BK=32 (4x4 per thread, 13.3 KB LDS): all N <= 64 lattice
-// nodes share a single read of each weight matrix (grid.y = 1).
-__global__ void __launch_bounds__(128) k_lc_linear(LinearArgs a) {
-    __shared__ __attribute__((aligned(16))) float As[32][68];
-    __shared__ __attribute__((aligned(16))) float Bs[32][36];
-    const int tx = threadIdx.x, ty = threadIdx.y, tid = ty * 8 + tx;
-    const int64_t n0 = (int64_t)blockIdx.x * 32, m0 = (int64_t)blockIdx.y * 64;
-    const int mr = ty * 4, nc = tx * 4;
-    float acc[4][4] = {};
-    for (int64_t k0 = 0; k0 < a.L.in; k0 += 32) {
-        load_x_tile(a.x, a.nb, a.L.in, m0, k0, As);
-        if (a.L.type == 0)
-            load_w_f32(a.L, n0, k0, tid, Bs);
-        else
-            load_w_nvfp4(a.L, n0, k0, tid, Bs);
-        __syncthreads();
-        const int kend = (int)min<int64_t>(32, a.L.in - k0);
-#pragma unroll 4
-        for (int k = 0; k < kend; k++) {
-            const float4 av = *reinterpret_cast<const float4*>(&As[k][mr]);
-            const float4 bv = *reinterpret_cast<const float4*>(&Bs[k][nc]);
-            acc[0][0] = fmaf(av.x, bv.x, acc[0][0]), acc[0][1] = fmaf(av.x, bv.y, acc[0][1]);
-            acc[0][2] = fmaf(av.x, bv.z, acc[0][2]), acc[0][3] = fmaf(av.x, bv.w, acc[0][3]);
-            acc[1][0] = fmaf(av.y, bv.x, acc[1][0]), acc[1][1] = fmaf(av.y, bv.y, acc[1][1]);
-            acc[1][2] = fmaf(av.y, bv.z, acc[1][2]), acc[1][3] = fmaf(av.y, bv.w, acc[1][3]);
-            acc[2][0] = fmaf(av.z, bv.x, acc[2][0]), acc[2][1] = fmaf(av.z, bv.y, acc[2][1]);
-            acc[2][2] = fmaf(av.z, bv.z, acc[2][2]), acc[2][3] = fmaf(av.z, bv.w, acc[2][3]);
-            acc[3][0] = fmaf(av.w, bv.x, acc[3][0]), acc[3][1] = fmaf(av.w, bv.y, acc[3][1]);
-            acc[3][2] = fmaf(av.w, bv.z, acc[3][2]), acc[3][3] = fmaf(av.w, bv.w, acc[3][3]);
-        }
-        __syncthreads();
-    }
-    store_linear_tile(a, m0, n0, acc);
 }
 
 // 4-stream node sum: x[s, r] += pass_states[s] + feat_out[s, r] + slot_emb[s] + rank_emb[r]
@@ -354,7 +251,7 @@ __global__ void __launch_bounds__(128) k_lc_attn(AttnArgs a) {
     __builtin_amdgcn_wave_barrier();
     float sum = 0.0f;
     for (int ki = lane; ki < a.nodes; ki += WAVE) {
-        const float e = expf(sc[ki] - mx);
+        const float e = __expf(sc[ki] - mx);
         sc[ki] = e;
         sum += e;
     }
@@ -440,8 +337,8 @@ void launch_topk_feat(const TopkArgs& a, hipStream_t st) {
 }
 
 void launch_linear(const LinearArgs& a, hipStream_t st) {
-    const dim3 grid((unsigned)((a.L.out + 31) / 32), (unsigned)((a.nb + 63) / 64));
-    k_lc_linear<<<grid, dim3(8, 16), 0, st>>>(a);
+    const dim3 grid((unsigned)((a.L.out + kLcBn - 1) / kLcBn), (unsigned)((a.nb + kLcBm - 1) / kLcBm));
+    k_lc_linear<<<grid, 128, 0, st>>>(a);
 }
 
 void launch_combine(const CombineArgs& a, hipStream_t st) {
