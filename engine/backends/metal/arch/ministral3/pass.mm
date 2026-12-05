@@ -138,8 +138,7 @@ void Pass::mv(Dispatch& d, const Mat& w, const Buf& x, const Buf& y, int nb) {
     if (!gemm_ && nb <= 4 && w.k % 256 == 0 && (w.kernel_type == "Q4K" || w.kernel_type == "Q6K")) {
         const bool q4 = w.kernel_type == "Q4K";
         const std::string kn = (q4 ? "m3_mv_q4k_b" : "m3_mv_q6k_b") + std::to_string(nb);
-        d.run(kn, {w.w, x, y}, M3MvParams{w.rows, w.k, w.row_bytes}, n1(ceil_div(w.rows, q4 ? 4 : 16)),
-              n1(q4 ? 64 : 128));
+        d.run(kn, {w.w, x, y}, M3MvParams{w.rows, w.k, w.row_bytes}, n1(ceil_div(w.rows, 16)), n1(128));
         return;
     }
     metal::mv(d, mv_config(), w, x, y, nb);
@@ -235,7 +234,7 @@ void Pass::attention(Dispatch& d, const Mistral3Layer& L, uint32_t l, State& st,
         const uint32_t total = mq.rows + mk.rows + (has_v ? mv_w.rows : 0u);
         const M3QkvParams pqkv{mq.rows, mk.rows, mq.k, mq.row_bytes, has_v ? 1u : 0u};
         d.run("m3_mv_qkv_q4k_b" + std::to_string(nb), {mq.w, mk.w, has_v ? mv_w.w : mk.w, xn_, q_, k_, v_}, pqkv,
-              n1(ceil_div(total, 4)), n1(64));
+              n1(ceil_div(total, 16)), n1(128));
         if (!has_v) mv(d, mv_w, xn_, v_, nb);
     } else {
         mv(d, mq, xn_, q_, nb);
@@ -266,7 +265,7 @@ void Pass::ffn(Dispatch& d, const Mistral3Layer& L, int nb) {
     if (!gemm_ && nb <= 4 && mg.kernel_type == "Q4K" && mu.kernel_type == "Q4K" && mg.rows == mu.rows &&
         mg.k % 256 == 0) {
         const M3SwigluParams ps{mg.rows, mg.k, mg.row_bytes};
-        d.run("m3_mv_swiglu_q4k_b" + std::to_string(nb), {mg.w, mu.w, xn_, g_}, ps, n1(ceil_div(mg.rows, 2)), n1(64));
+        d.run("m3_mv_swiglu_q4k_b" + std::to_string(nb), {mg.w, mu.w, xn_, g_}, ps, n1(ceil_div(mg.rows, 8)), n1(128));
     } else {
         mv(d, mg, xn_, g_, nb);
         mv(d, mu, xn_, u_, nb);
