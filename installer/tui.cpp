@@ -356,6 +356,7 @@ bool Wizard::on_event(const Event& e) {
 }
 
 int Wizard::run() {
+    interactive_ = true;
     auto ui_component =
         Renderer([this] { return render(); }) | CatchEvent([this](const Event& e) { return on_event(e); });
     screen_.Loop(ui_component);

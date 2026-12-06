@@ -29,6 +29,15 @@ def test_floor_value_is_the_measurement_cut_to_one_decimal_minus_the_margin():
     assert coverage_gate.floor_value(31.83) == 31.3
 
 
+def test_cpp_excludes_skip_avx512_only_expert_kernels():
+    for pattern in (
+        r"engine/cpu/experts/experts\.cpp$",
+        r"engine/cpu/experts/experts_decode\.h$",
+        r"engine/cpu/experts/experts_decode_vbmi\.h$",
+    ):
+        assert pattern in coverage_gate.CPP_EXCLUDES
+
+
 def test_read_floor():
     assert coverage_gate.read_floor(json.dumps(FLOOR)) == {"cpp": 40.0, "python": 70.0}
 

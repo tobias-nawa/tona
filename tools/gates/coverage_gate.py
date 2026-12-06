@@ -34,8 +34,18 @@ PATCH_MIN = 80.0
 FLOOR_MARGIN = 0.5
 RAISE_HINT_MARGIN = 1.5  # points above the floor at which the job asks to raise it (a full point above the margin)
 CPP_FILTER = "engine/"
-# gcovr regular expressions: shared test helpers, every module's tests, vendored code, the HIP backend
-CPP_EXCLUDES = ("engine/testing/", "engine/(.+/)?tests/", "engine/third_party/", "engine/backends/hip/")
+# gcovr regular expressions: shared test helpers, every module's tests, vendored code, the HIP backend, and
+# AVX-512-only CPU expert kernels (compiled with -mavx512* for runtime Zen 5 dispatch, never executed on the
+# x86-64-v3 CI coverage runner; the AVX2 path is covered via engine/cpu/experts/experts_avx2.cpp)
+CPP_EXCLUDES = (
+    "engine/testing/",
+    "engine/(.+/)?tests/",
+    "engine/third_party/",
+    "engine/backends/hip/",
+    "engine/cpu/experts/experts\\.cpp$",
+    "engine/cpu/experts/experts_decode\\.h$",
+    "engine/cpu/experts/experts_decode_vbmi\\.h$",
+)
 # The CPU target of the coverage build equals the CI one, so that local and CI numbers are the same
 CPP_CMAKE_ARGS = (
     "-DCMAKE_BUILD_TYPE=Debug",
