@@ -6,7 +6,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/tobias-nawa/tona)](https://github.com/tobias-nawa/tona/releases/latest)
-[![CI](https://github.com/tobias-nawa/tona/actions/workflows/check.yml/badge.svg)](https://github.com/tobias-nawa/tona/actions/workflows/check.yml)
+[![CI](https://github.com/tobias-nawa/tona/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/tobias-nawa/tona/actions/workflows/check.yml?query=branch%3Amain)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/tobias-nawa/tona/badge)](https://scorecard.dev/viewer/?uri=github.com/tobias-nawa/tona)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17556/badge)](https://www.bestpractices.dev/projects/17556)
 
