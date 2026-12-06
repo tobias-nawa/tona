@@ -54,7 +54,7 @@ records, CPU code. The maintainer runs what needs the GPU; run `python3 tools/se
 
 - Fork, one branch per topic, **one topic per pull request**; new contributors have one open pull request at a time.
 - **Every pull request adds a standalone, usable benefit:** a working feature, a fix, a measured speed-up, a test, a tool, a research record, or a complete, tested building block with a stable interface. Keep work-in-progress that is not yet usable on its own on your branch (merging `origin/main` regularly) until it delivers a complete benefit.
-- English everywhere; comments say why.
+- US English everywhere; comments say why. All docs, READMEs, and PR descriptions must follow [docs/contribute/style.md](docs/contribute/style.md) (including the anti-slop checklist: no em dashes, hype adjectives, emoji bullet storms, or prose duplicating tables).
 - **The pull request title is the commit** (squash), a [Conventional Commit](https://www.conventionalcommits.org/):
   `type(scope)!: subject (#n)`. Types: `feat fix perf docs test refactor build ci chore revert`. Scopes: `engine`,
   `backend`, `gpu`, `cpu`, `io`, `model`, `models`, `offer`, `server`, `client`, `spec`, `update`, `installer`, `tona`,
