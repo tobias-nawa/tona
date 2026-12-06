@@ -1,8 +1,7 @@
-// What the planner assumes a CPU expert costs. Normally the fixed base (60 us, measured at 6 threads on the 9600X,
-// research/measurements/2026-10-25-cpu-experts). When other processes take the CPU the experts run 10x slower
-// (research/measurements/2026-11-01-slow-decode.md) and the GPU waits for them in the kernel, so the estimate follows
-// the measured time and the planner sends the misses to the GPU instead (pinned experts can be read directly; the
-// result is bit-identical, checked there).
+// What the planner assumes a CPU expert costs. Calibrated at start (us per expert at nb = 1 plus extra us per
+// additional token in the pass) or set from the fallback base (60 us). Under CPU load the estimate follows the
+// measured time upward (above kDead * base); on a faster CPU or kernel it can also adapt below 1.0 down to kMin.
+// Placement is bit-identical (fixed-point sum in op_moe_sum).
 #pragma once
 
 #include <algorithm>
@@ -14,39 +13,54 @@ namespace tona::backend {
 // it.
 class CpuCost {
 public:
-    // Measured cost per expert in the normal state is 76-80 us against the base of 60: below kDead times the base
-    // the estimate stays at the base, so that the plan without load is the one measured before.
+    // Normal runtime jitter is up to ~1.5x base: below kDead times the base the upward estimate stays at the base so
+    // the plan does not flap without real load. When the CPU runs faster than base, ratio_ can fall below 1.0 down to
+    // kMin so a faster CPU or kernel takes its fair share of misses.
     static constexpr double kDead = 2.0;
-    static constexpr double kMax = 32;          // ratio cap: all pinned misses are on the GPU long before
+    static constexpr double kMin = 0.15;        // lower ratio floor: prevents collapsing to zero cost
+    static constexpr double kMax = 32;          // upper ratio cap: all pinned misses are on the GPU long before
     static constexpr double kRise = 1.0 / 16;   // weight of a sample, about one pass of layers
     static constexpr double kFall = 1.0 / 160;  // decay per skipped layer: the CPU is probed again after ~5 passes
 
     CpuCost() = default;
-    CpuCost(double base_us, bool adaptive) : base_(base_us), adaptive_(adaptive) {}
+    CpuCost(double base_us, bool adaptive, double per_tok_us = 0.0)
+        : base_(base_us), per_tok_(std::max(0.0, per_tok_us)), adaptive_(adaptive) {}
 
-    // Cost of one CPU expert for the planner (us)
-    double us() const { return base_ * std::max(1.0, ratio_ / kDead); }
+    // Unscaled base cost of one CPU expert at nb tokens per pass (us)
+    double base_for(int nb) const { return base_ + per_tok_ * std::max(0, nb - 1); }
 
-    // A layer's CPU experts took elapsed_us for n experts
-    void observe(int n, double elapsed_us) {
-        if (!adaptive_ || n <= 0 || base_ <= 0) return;
-        const double sample = std::min(kMax * kDead, elapsed_us / n / base_);
-        ratio_ += kRise * (sample - ratio_);
-        ratio_ = std::max(ratio_, 1.0);
+    // Cost of one CPU expert for the planner (us) at nb tokens per pass
+    double us(int nb = 1) const {
+        const double b = base_for(nb);
+        if (ratio_ < 1.0) return b * std::max(kMin, ratio_);
+        return b * std::max(1.0, ratio_ / kDead);
     }
 
-    // The planner had pinned misses but sent none to the CPU: without samples the estimate would never come back
+    // A layer's CPU experts took elapsed_us for n experts at nb tokens per pass
+    void observe(int n, double elapsed_us, int nb = 1) {
+        const double b = base_for(nb);
+        if (!adaptive_ || n <= 0 || b <= 0) return;
+        const double sample = std::clamp(elapsed_us / n / b, kMin, kMax * kDead);
+        ratio_ += kRise * (sample - ratio_);
+        ratio_ = std::clamp(ratio_, kMin, kMax * kDead);
+    }
+
+    // The planner had pinned misses but sent none to the CPU: decay upward load spikes back toward 1.0 so the CPU is
+    // probed again, without erasing a sub-1.0 speedup ratio.
     void skipped() {
         if (!adaptive_) return;
-        ratio_ = std::max(1.0, ratio_ - kFall * (ratio_ - 1.0));
+        if (ratio_ > 1.0) ratio_ = std::max(1.0, ratio_ - kFall * (ratio_ - 1.0));
     }
 
     double ratio() const { return ratio_; }
+    double base() const { return base_; }
+    double per_tok() const { return per_tok_; }
 
 private:
     double base_ = 60;
+    double per_tok_ = 0;
     bool adaptive_ = false;
-    double ratio_ = 1;  // measured / base, as a moving average
+    double ratio_ = 1;  // measured / base_for(nb), as a moving average
 };
 
 // Round robin of the planner: the next pinned miss goes to the GPU if that side would finish no later than the CPU

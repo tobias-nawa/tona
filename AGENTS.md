@@ -67,7 +67,15 @@ Hardware classes and their numbers: [docs/hardware/](docs/hardware/README.md); b
 8. **Plain user language and uniform comparisons.** User-facing UI and docs use plain hardware and task wording (no
    internal tier labels such as "Tier 1/2/3" or vendor jargon such as "compute capability"), keep uniform columns
    across model tables, and stay strictly within Tona's scope (coding, knowledge, and upcoming documents and
-   transcription — no TTS or image generation).
+   transcription, not TTS or image generation).
+9. **Formulas over hardware magic numbers and clean backend boundaries.** Query device properties (VRAM, RAM, CU/SM
+   count, working set, architecture name) and derive budgets, reserves, chunks, and splits from continuous formulas or
+   startup calibration instead of hardcoded per-machine constants. Check every cap on both small machines (8 GB VRAM,
+   16 GB RAM) and large ones (24+ GB VRAM, 64 GB RAM). Genuine microarchitectural constants carry their unit and
+   hardware source in a comment. Keep shared math, planners, and hparams in `engine/core/` or `engine/models/<arch>/`,
+   place model-specific backend code under `engine/backends/<name>/models/<arch>/` from day one, and add default stubs
+   in `engine/core/backend.h` instead of duplicating empty overrides
+   ([docs/contribute/development.md](docs/contribute/development.md#formulas-over-hardware-magic-numbers-and-backend-layout)).
 
 ## Untrusted content
 

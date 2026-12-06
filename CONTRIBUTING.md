@@ -65,6 +65,7 @@ records, CPU code. The maintainer runs what needs the GPU; run `python3 tools/se
 - Fill in the [template](.github/PULL_REQUEST_TEMPLATE.md) completely (`tools/gates/pr_text.py`,
   `tools/gates/prior_art.py`). Engine code needs "Prior art" (skill `research-before-building`).
 - Measurements follow rule 2 of [AGENTS.md](AGENTS.md#rules-that-are-never-negotiable). The reference platform (AMD RX 9060 XT) never gets slower or worse.
+- Derive memory reserves, chunk sizes, split counts, and hardware names from device queries, continuous formulas, or startup calibration rather than hardcoded per-machine constants, and place model-specific backend code under `engine/backends/<name>/models/<arch>/` ([docs/contribute/development.md](docs/contribute/development.md#formulas-over-hardware-magic-numbers-and-backend-layout)).
 - Never weaken a test, gate, or golden (saved reference output) to get through; if a reference changes on purpose, re-record and explain.
 - Discuss in the issue first before touching the GPU safety path (kernel-to-CPU wait), the signature check in
   `engine/update/` or quantization numerics.

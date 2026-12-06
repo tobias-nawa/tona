@@ -133,3 +133,27 @@ applies ([prompt-cache.md](../use/prompt-cache.md)).
 | `server/`, `apps/` | API and generator; program mains |
 | `client/`, `update/`, `offer/` | the program `tona`, its updater and offer data |
 | `testing/` | helpers and fixtures shared by the tests (`data/`, `fuzz/`) |
+
+## Formulas over hardware magic numbers and backend layout
+
+Tona runs across diverse AMD, NVIDIA, and Apple Silicon machines (from 8 GB VRAM / 16 GB RAM laptops to 24+ GB VRAM / 64+ GB RAM workstations). Hardcoding a number tuned on one reference machine silently breaks or under-utilizes other hardware.
+
+### Hardware constants and budgets
+
+1. **Query the device or calibrate at startup.** Read VRAM, system RAM, CU/SM count, unified working set, PCIe link width, and GPU architecture name from runtime APIs (`hipDeviceProp_t`, `cudaDeviceProp`, `MTLDevice`, OS memory queries). Use startup probes or online adaptation (such as `CpuCost` or `PassCostModel`) for hardware-dependent timings, keeping them frozen under `TONA_DETERMINISTIC=1`.
+2. **Use continuous formulas with small-machine and large-machine bounds.** Check every reserve, cap, and split on 8 GB VRAM / 16 GB RAM as well as 24+ GB VRAM / 64 GB RAM so a constant tuned for a workstation cannot starve a smaller machine or waste capacity on a larger one.
+3. **Document genuine microarchitectural constants.** Constants tied to an ISA feature (warp or wavefront width, L1/SMEM tile bytes, register-pressure limits) are allowed when they state their physical unit and hardware source in a comment.
+
+| Avoid | Prefer | Why |
+|---|---|---|
+| `free_ram - (34LL << 30)` | `free_ram - max(4 GiB, 0.15 * total_ram)` | A fixed 34 GiB subtraction disables expert pinning on every 16 to 32 GB RAM PC. |
+| `info_.name = "hip-gfx1200"` | Query `hipDeviceProp_t::gcnArchName` | Other AMD GPUs (RDNA 3, Strix Halo, R9700) must report their real target name. |
+| Fixed `512` expert slot capacity | Read `cache.n_expert()` from model metadata | Models with more or fewer experts either waste memory or overflow fixed tables. |
+| Uncapped `max_ctx * batch` scratch (`2 GiB` at 256K ctx) | `min(32 MiB, 0.02 * working_set)` with token sub-slicing | Prevents OOM spikes at long context on 16 to 32 GB unified-memory Macs. |
+
+### Shared vs. backend code placement
+
+- **Shared (`engine/core/`, `engine/models/<arch>/`):** Pure math, VRAM/RAM planners (such as expert placement planners), GGUF metadata, model hparams, and scheduling formulas live in shared code so they are tested once and reused by every backend.
+- **Backend-specific (`engine/backends/<name>/`):** ISA kernels, device memory transfers, and runtime launches stay isolated inside each backend.
+- **Per-model folders from day one:** Place model-specific backend files under `engine/backends/<name>/models/<arch>/`, never flat in the backend root. This keeps every directory well below the 60-file gate and lets `engine/layers.toml` enforce cross-model isolation.
+- **Default stubs on `Backend`:** Optional methods in `engine/core/backend.h` should provide default no-op implementations rather than requiring copy-pasted empty overrides in every backend or model class.
