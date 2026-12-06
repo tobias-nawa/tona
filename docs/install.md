@@ -117,8 +117,7 @@ Invoke-WebRequest https://github.com/tobias-nawa/tona/releases/latest/download/w
 
 `tona.exe` runs the guided setup ([installer.md](use/installer.md)): it checks the signed release, installs it into
 `%LOCALAPPDATA%\tona`, installs the Microsoft Visual C++ runtime if it is missing (Windows asks for administrator rights),
-downloads the model and, with "At login" in the Options step, starts the server as a background process of your user now and at every login (else `tona start`). The program is not signed with a
-Windows certificate: SmartScreen asks once. Details: [windows.md](use/windows.md#install).
+downloads the model and, with "At login" in the Options step, starts the server as a background process of your user now and at every login (else `tona start`). Official Windows releases are Authenticode-signed via Microsoft Azure Artifact Signing ([CODE_SIGNING_POLICY.md](../CODE_SIGNING_POLICY.md)). Details: [windows.md](use/windows.md#install).
 
 ## Build from source
 
