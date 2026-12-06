@@ -409,7 +409,6 @@ void Pass::attend_decode_one(Dispatch& d, int i, const AttnSlice& s) {
     }
 }
 
-// Per token over its positions 0 .. pos + t, split into parts of ATTN_PART (flash-decoding, as attend_part)
 void Pass::attend_decode(Dispatch& d, int i, State& st, const PassIn& in) {
     if (in.n_batch == 0) return attend_decode_one(d, i, {&st, in.pos, in.nb, qfull_, o_});
     const uint64_t nq = (uint64_t)h_.n_head * h_.head_dim;
@@ -421,7 +420,6 @@ void Pass::attend_decode(Dispatch& d, int i, State& st, const PassIn& in) {
     }
 }
 
-// Tiled dense causal prefill attention (attend_prefill_256_g), or fallback attend_t when TONA_METAL_PREFILL_TILED=0
 void Pass::attend_prefill(Dispatch& d, int i, State& st, const PassIn& in) {
     const uint32_t hd = h_.head_dim, nq = h_.n_head * hd, group = h_.n_head / h_.n_head_kv;
     if (prefill_tiled_ || kv_fp16_) {
@@ -438,9 +436,17 @@ void Pass::attend_prefill(Dispatch& d, int i, State& st, const PassIn& in) {
         }
         return;
     }
-    AttnTParams p{};
-    p.n_head = h_.n_head, p.n_head_kv = h_.n_head_kv, p.head_dim = hd, p.q_stride = 2 * nq, p.o_stride = nq;
-    p.block = DENSE_BLOCK, p.pos = (uint32_t)in.pos, p.nb = (uint32_t)in.nb, p.scale = 1.0f / std::sqrt((float)hd);
+    AttnTParams p{h_.n_head,
+                  h_.n_head_kv,
+                  hd,
+                  2 * nq,
+                  nq,
+                  DENSE_BLOCK,
+                  (uint32_t)in.pos,
+                  (uint32_t)in.nb,
+                  0,
+                  0,
+                  1.0f / std::sqrt((float)hd)};
     for (uint32_t t = 0; t < (uint32_t)in.nb;) {
         const uint32_t sl = attn_sizer_.next((uint64_t)in.pos + t, (uint32_t)in.nb - t);
         attend_pos = (uint64_t)in.pos + t, attend_tok = sl, part(d, "attend");
@@ -451,7 +457,6 @@ void Pass::attend_prefill(Dispatch& d, int i, State& st, const PassIn& in) {
     }
 }
 
-// Routed experts, shared expert, and weighted sum.
 void Pass::moe(Dispatch& d, const MoeWeights& w, int nb) {
     const Mat router = w_.mat(w.router);
     const uint32_t used = h_.n_expert_used, slots = used * nb, n_expert = router.rows;
