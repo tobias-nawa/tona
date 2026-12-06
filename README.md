@@ -134,7 +134,7 @@ Six launch models, all running across AMD HIP, NVIDIA CUDA, and Apple Metal. Mod
 - [How it works](docs/how-it-works.md) and [all features](docs/use/features.md)
 - [Control center](docs/use/client.md), [browser app](app/README.md), and [settings](docs/use/environment.md)
 - [Install and build from source](docs/install.md), [development setup](docs/contribute/development.md)
-- [Contributing](CONTRIBUTING.md), [security](SECURITY.md), [privacy](PRIVACY.md), [code signing policy](CODE_SIGNING_POLICY.md)
+- [Contributing](CONTRIBUTING.md), [governance](GOVERNANCE.md), [roadmap](docs/roadmap.md), [security](SECURITY.md), [privacy](PRIVACY.md), [code signing policy](CODE_SIGNING_POLICY.md)
 - [Full index](docs/README.md)
 
 Tona never sends prompts to external servers. It downloads only the models you choose and checks for updates only if enabled ([PRIVACY.md](PRIVACY.md), [docs/use/update.md](docs/use/update.md)).
