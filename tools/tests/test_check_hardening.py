@@ -96,3 +96,8 @@ def test_one_input_without_the_property_note_fails_the_program(tmp_path):
     subprocess.run(["objcopy", "--remove-section", ".note.gnu.property", str(obj)], check=True)
     subprocess.run(["gcc", "-pie", str(obj), "-o", str(exe)], check=True, capture_output=True)
     assert any("IBT and SHSTK" in m for m in check_hardening.check(exe))
+    # Explicit waiver for vendor static archives (e.g. libcudart_static.a) still requires endbr64 and all other flags
+    assert not [m for m in check_hardening.check(exe, allow_no_cet_note=True) if "IBT and SHSTK" in m]
+    plain_dir = tmp_path / "plain"
+    plain_dir.mkdir()
+    assert check_hardening.main(["--allow-no-cet-note", str(build(plain_dir, PLAIN))]) == 1

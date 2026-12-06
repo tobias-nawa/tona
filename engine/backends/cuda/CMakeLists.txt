@@ -127,6 +127,7 @@ target_link_libraries(test_cuda_moe_tc_types PRIVATE tona_backend_cuda)
 set_target_properties(test_cuda_moe_tc_types PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
 add_test(NAME cuda_moe_tc_types COMMAND test_cuda_moe_tc_types)
 set_tests_properties(cuda_matvec PROPERTIES LABELS gpu)
+set_tests_properties(cuda_deltanet PROPERTIES LABELS gpu)
 
 # The own tensor-core GEMMs of the prefill (dense matrices and grouped experts) against a host computation; need the GPU
 foreach(t ik_gemm ik_expert_gemm dense_gemm)
