@@ -35,9 +35,11 @@ ServerView fetch_server_view(const std::string& url) {
 }
 
 bool is_command(const std::string& word) {
-    return word == "status" || word == "api" || word == "models" || word == "licence" || word == "license" ||
-           word == "accept" || word == "use" || word == "config" || word == "doctor" || word == "detect" ||
-           word == "help" || word == "--help" || word == "-h";
+    static constexpr const char* kWords[] = {
+        "status", "api",    "models", "licence",     "license", "accept", "use",
+        "config", "doctor", "detect", "completions", "help",    "--help", "-h",
+    };
+    return std::any_of(std::begin(kWords), std::end(kWords), [&](const char* w) { return word == w; });
 }
 
 std::string usage_text() {
@@ -79,6 +81,8 @@ std::string usage_text() {
            "  tona uninstall [--yes] [--models]\n"
            "                               stop, remove the service and the install directory; the models stay\n"
            "                               unless you say so\n"
+           "  tona completions bash|zsh|fish|powershell\n"
+           "                               print shell tab-completion script to stdout\n"
            "  tona --version               version, platform, backend\n"
            "\n"
            "exit codes: 0 ok, 1 failed, 2 usage, 3 server down (status), 4 a question and no terminal to ask on (use, "
@@ -261,6 +265,7 @@ int dispatch_more(const std::string& word, const std::vector<std::string>& rest,
     if (word == "config") return run_config(rest, env, svc, io);
     if (word == "doctor") return run_doctor(rest, env, svc, io);
     if (word == "detect") return run_detect(env, rest, io);
+    if (word == "completions") return run_completions(rest, io);
     *io.err << "tona: unknown command '" << word << "'\n" << usage_text();
     return kExitUsage;
 }

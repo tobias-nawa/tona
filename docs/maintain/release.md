@@ -214,6 +214,13 @@ computed from the log since the last `vX.Y.Z` tag.
    `scripts/release_sign_yubikey.py`), verifies against the key compiled into `tona` with `minisign -V -H`, uploads,
    asks again, publishes and verifies the published files.
 7. **Afterwards**, on a second machine: `tona` shows the update, or by hand the commands below.
+8. **Package managers (optional):** generate the Homebrew Tap formula (`tobias-nawa/homebrew-tap`) and WinGet manifests (`microsoft/winget-pkgs`) directly from the published `SHA256SUMS`:
+
+   ```sh
+   python3 scripts/release-packaging.py --version X.Y.Z --sums SHA256SUMS --out work/tmp/pkg
+   ```
+
+   This writes `homebrew/Formula/tona.rb` (with automatic shell completion install via `tona completions`) and `winget/manifests/t/tobias-nawa/tona/X.Y.Z/tobias-nawa.tona*.yaml`.
 
 Signature: minisign prehashed (`ED`, BLAKE2b-512); trusted comment exactly `tona schema=1 seq=<seq> version=<version>`.
 Hardware keys: `release/main.pub` (primary YubiKey 5 PIV `slot 9c`) and `release/backup.pub` (backup YubiKey 5 PIV

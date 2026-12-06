@@ -13,6 +13,7 @@ int run_config(std::vector<std::string> args, const Env& env, Services& svc, Io&
 int run_models_get(std::vector<std::string> args, const Env& env, Services& svc, Io& io);
 int run_doctor(std::vector<std::string> args, const Env& env, Services& svc, Io& io);
 int run_api(std::vector<std::string> args, const Env& env, Services& svc, Io& io);
+int run_completions(const std::vector<std::string>& args, Io& io);
 
 // Model id from what the user typed: the id itself or the display name, any case ("" if no model matches)
 std::string resolve_model(const Offer& offer, const std::string& typed);
