@@ -24,14 +24,17 @@ using wh8 = _Float16 __attribute__((ext_vector_type(8)));
 using wh2 = _Float16 __attribute__((ext_vector_type(2)));
 using wf8 = float __attribute__((ext_vector_type(8)));
 
-template <bool US>
+template <bool US, bool HAS_BIAS>
 __device__ __forceinline__ void wide_cvt4(uint32_t wd, wh2 sc, wh2 bo, _Float16* o) {
     if (!US) wd ^= 0x80808080u;
     const uint32_t p0 = __builtin_amdgcn_perm(0x64646464u, wd, 0x04010400u);
     const uint32_t p1 = __builtin_amdgcn_perm(0x64646464u, wd, 0x04030402u);
     const wh2 off = {(_Float16)(US ? 1024.0f : 1152.0f), (_Float16)(US ? 1024.0f : 1152.0f)};
     wh2 h0 = __builtin_bit_cast(wh2, p0) - off, h1 = __builtin_bit_cast(wh2, p1) - off;
-    h0 = h0 * sc + bo, h1 = h1 * sc + bo;
+    if constexpr (HAS_BIAS)
+        h0 = h0 * sc + bo, h1 = h1 * sc + bo;
+    else
+        h0 = h0 * sc, h1 = h1 * sc;
     o[0] = h0[0], o[1] = h0[1], o[2] = h1[0], o[3] = h1[1];
 }
 
@@ -54,7 +57,8 @@ __device__ __forceinline__ void wide_store(const DevTask& t, const wf8& acc, int
 template <uint32_t T>
 __device__ __forceinline__ void wide_loop(const DevTask& t, int64_t u0, int64_t W, int lane, const Tabs& tb,
                                           const Batch& bt) {
-    constexpr bool US = q8_unsigned<T>();
+    constexpr bool US = q8_unsigned<T>(), HAS_BIAS = q8_bias<T>();
+    constexpr int NS = HAS_BIAS ? 4 : 2;
     const int r = lane & 15, g = lane >> 4, nb = bt.nb;
     const float* xr = t.x + (int64_t)min(r, nb - 1) * t.xb + 8 * g;
     const int subs = t.in / 32;
@@ -78,9 +82,9 @@ __device__ __forceinline__ void wide_loop(const DevTask& t, int64_t u0, int64_t 
                 got[k] = (uint32_t)__builtin_amdgcn_permlanex16((int)snd[k], (int)snd[k], 0x76543210, 0xfedcba98, false,
                                                                 false);
             const float sc4[4] = {o.s_lo, o.s_hi, o.b_lo, o.b_hi};
-            float gs[4];
+            float gs[4] = {};
 #pragma unroll
-            for (int k = 0; k < 4; k++)
+            for (int k = 0; k < NS; k++)
                 gs[k] = __builtin_bit_cast(float, __builtin_amdgcn_permlanex16(__builtin_bit_cast(int, sc4[k]),
                                                                                __builtin_bit_cast(int, sc4[k]),
                                                                                0x76543210, 0xfedcba98, false, false));
@@ -92,10 +96,10 @@ __device__ __forceinline__ void wide_loop(const DevTask& t, int64_t u0, int64_t 
                 const wh2 sl = {(_Float16)sv[0], (_Float16)sv[0]}, bl = {(_Float16)sv[2], (_Float16)sv[2]};
                 const wh2 sh = {(_Float16)sv[1], (_Float16)sv[1]}, bh = {(_Float16)sv[3], (_Float16)sv[3]};
                 _Float16 v[16];
-                wide_cvt4<US>(wv[0], sl, bl, v);
-                wide_cvt4<US>(wv[1], sl, bl, v + 4);
-                wide_cvt4<US>(wv[2], sh, bh, v + 8);
-                wide_cvt4<US>(wv[3], sh, bh, v + 12);
+                wide_cvt4<US, HAS_BIAS>(wv[0], sl, bl, v);
+                wide_cvt4<US, HAS_BIAS>(wv[1], sl, bl, v + 4);
+                wide_cvt4<US, HAS_BIAS>(wv[2], sh, bh, v + 8);
+                wide_cvt4<US, HAS_BIAS>(wv[3], sh, bh, v + 12);
                 wh8 b0, b1;
 #pragma unroll
                 for (int j = 0; j < 8; j++) b0[j] = v[j], b1[j] = v[8 + j];
