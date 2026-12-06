@@ -56,6 +56,7 @@ Other hardware: tell your coding agent "optimize Tona for my hardware" ([docs/co
 | `tona update` | check for a new release, install it, restart, or roll back |
 | `tona autostart on` / `off` / `status` | start the server at login |
 | `tona uninstall` | remove Tona (keeps downloaded models unless you ask to remove them) |
+| `tona completions bash\|zsh\|fish\|powershell` | print shell tab-completion script |
 | `tona --version` | version, platform, backend |
 
 Tona serves both the OpenAI and Anthropic APIs on `http://127.0.0.1:8662` (run `tona api` for endpoints and the masked key, or `tona api --show-key` to reveal it). For local chat and Markdown notes, run `tona app` ([app/README.md](app/README.md)):

@@ -42,7 +42,7 @@ constexpr const char* kUsage =
     "       tona app [--no-open] [url] [app options]\n"
     "       tona setup | status | api | models | licence | accept | use | config | doctor | detect ... (tona help)\n"
     "       tona claude|opencode|junie|pi [folder] [agent options]\n"
-    "       tona start | stop | restart | update | autostart on|off|status | uninstall | --version\n";
+    "       tona start | stop | restart | update | autostart on|off|status | uninstall | completions | --version\n";
 
 bool has_terminal() {
 #ifdef _WIN32
@@ -155,8 +155,8 @@ int run_app(int argc, char** argv) {
                      "licence | tona accept | "
                   << "tona use | tona config | tona doctor | tona detect | tona claude | tona opencode | tona junie | "
                      "tona pi | tona "
-                  << "start | tona stop | tona restart | tona update | tona autostart | tona uninstall | tona "
-                  << "--version\n";
+                  << "start | tona stop | tona restart | tona update | tona autostart | tona uninstall | "
+                  << "tona completions | tona --version\n";
         return 2;
     }
     if (const std::string err = layout_error(env); !err.empty()) return std::cerr << "tona: " << err << "\n", 1;

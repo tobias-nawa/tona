@@ -68,6 +68,7 @@ Plain text without a terminal, `--json` for data. `tona` without a terminal prin
 | `tona setup [options]` | the guided setup again; every option of [installer.md](installer.md#commands-without-a-screen) works here (`--yes`, `--models`, `--print`, `--json`, `--dry-run`) |
 | `tona update [--yes] [--rollback]` | the update of key `u` without the screen: check, show version and size, ask, install, restart; goes back by itself when the new version does not start ([update.md](update.md)) |
 | `tona uninstall [--yes] [--models]` | stop the server, turn autostart off, remove the unit or LaunchAgent, the `tona` link, the settings and the install directory after one question; the models directory after a second one |
+| `tona completions bash\|zsh\|fish\|powershell` | print shell tab-completion script to stdout |
 | `tona --version` | version, platform, backend |
 
 | Exit code | Meaning |
@@ -78,6 +79,27 @@ Plain text without a terminal, `--json` for data. `tona` without a terminal prin
 | 3 | `status`: the server does not answer |
 | 4 | `use`, `models get`, `config set agents\|context`, `update`, `uninstall`: a question and neither `--yes` nor a terminal or "yes" to answer it |
 | 5 | `doctor`: at least one check is `warn` |
+
+## Shell completions
+
+Enable tab completion for commands and options:
+
+```sh
+# bash (~/.bashrc)
+eval "$(tona completions bash)"
+
+# zsh (~/.zshrc)
+eval "$(tona completions zsh)"
+
+# fish
+tona completions fish > ~/.config/fish/completions/tona.fish
+```
+
+PowerShell (`$PROFILE`):
+
+```powershell
+tona completions powershell | Out-String | Invoke-Expression
+```
 
 ## Where things are
 
