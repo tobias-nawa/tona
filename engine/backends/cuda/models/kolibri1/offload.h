@@ -30,6 +30,7 @@ public:
     void copy_cpu_fix_h2d(int nb, const LayerWorkPlan& plan, cudaStream_t compute_st);
     void schedule_fills(uint32_t l, const LayerWorkPlan& plan, cudaStream_t compute_st);
     void sync_copies();
+    int lookup_slot(int moe_ord, int e) const { return caches_[moe_ord].lookup(e); }
 
     const int* d_tok_map() const { return d_work_.as<int>(); }
     const int* d_gpu_slots() const { return d_work_.as<int>() + work_cap_; }

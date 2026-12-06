@@ -33,7 +33,7 @@ struct LayerWeights {
 
 class Forward {
 public:
-    Forward(const Mistral3Model& m, int64_t max_ctx);
+    Forward(const Mistral3Model& m, int64_t max_ctx, int prefill_chunk = kM3PrefillChunk, bool use_fp8 = false);
     ~Forward();
     Forward(const Forward&) = delete;
     Forward& operator=(const Forward&) = delete;
@@ -42,6 +42,7 @@ public:
     void set_pos(int64_t p) { pos_ = p; }
     int64_t pos() const { return pos_; }
     int64_t max_ctx() const { return max_ctx_; }
+    int prefill_chunk() const { return prefill_chunk_; }
     size_t vram_bytes() const { return vram_bytes_; }
     size_t kv_row_bytes() const { return kv_row_bytes(h_); }
 
@@ -62,10 +63,13 @@ private:
     void run_wide(const int32_t* tokens, int n, int n_logits, float* logits_out);
     void mv(const WeightView& w, const float* xf, float* y, int nb);
     void gemm_wide(const WeightView& w, const __half* x16, float* y, int nt);
+    void gemm_wide_fp8(const WeightView& w, const uint8_t* x8, const float* sx, float* y, int nt);
 
     const Mistral3Model& m_;
     const Mistral3Hparams& h_;
     int64_t max_ctx_ = 0;
+    int prefill_chunk_ = kM3PrefillChunk;
+    bool use_fp8_ = false;
     int64_t pos_ = 0;
     size_t vram_bytes_ = 0;
     bool wide_types_ok_ = false;
@@ -78,6 +82,7 @@ private:
     DevBuf pos_dev_;
     DevBuf x_, xn_, q_, k_, v_, attn_o_, g_, u_, act_, logits_;
     DevBuf x16_, xq_, xq_meta_;
+    DevBuf w_scratch_, w_scale_, x8_, x_scale_;
     DevBuf part_o_, part_m_, part_s_;
     PinnedBuf host_emb_, host_pos_, host_logits_;
 

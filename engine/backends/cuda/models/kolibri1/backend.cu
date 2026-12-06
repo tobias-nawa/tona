@@ -97,6 +97,12 @@ public:
 
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
         if (n <= 0) return;
+        if (n >= backend::BMAX && run_->prefill_chunk() > 0) {
+            run_->prefill(tokens, n, nll);
+            stats_.launches += (n + run_->prefill_chunk() - 1) / run_->prefill_chunk();
+            sync_stats();
+            return;
+        }
         const int s = run_->slot();
         if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
         for (int i = 0; i < n; i += backend::BMAX) {
@@ -111,7 +117,7 @@ public:
         sync_stats();
     }
 
-    int prefill_chunk() const override { return 0; }
+    int prefill_chunk() const override { return run_->prefill_chunk(); }
     void reset() override { run_->reset(); }
     void recover() override { run_->recover(); }
     int64_t pos() const override { return run_->cur().pos; }

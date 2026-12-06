@@ -11,6 +11,7 @@
 #include "backends/cuda/models/kolibri1/kernels_sliding.h"
 #include "backends/cuda/models/kolibri1/kernels_sparse.h"
 #include "backends/cuda/models/kolibri1/runner.h"
+#include "base/env.h"
 
 namespace tona::cuda::kolibri {
 
@@ -30,45 +31,51 @@ size_t KolibriRunner::alloc_scratch() {
     const size_t akv = static_cast<size_t>(h_.n_head_kv) * h_.head_dim;
     const size_t nu = B * h_.n_expert_used;
     size_t n = 0;
-    n += alloc_buf(sc_.step, sizeof(kern::StepParams));
-    n += alloc_buf(sc_.r, B * d * sizeof(float));
-    n += alloc_buf(sc_.xn, B * d * sizeof(float));
-    n += alloc_buf(sc_.y, B * d * sizeof(float));
-    n += alloc_buf(sc_.xq, B * d);
-    n += alloc_buf(sc_.xm, B * (d / 32) * sizeof(kern::Q8Meta));
-    n += alloc_buf(sc_.t_q, B * aq * sizeof(float));
-    n += alloc_buf(sc_.t_k, B * akv * sizeof(float));
-    n += alloc_buf(sc_.t_v, B * akv * sizeof(float));
-    n += alloc_buf(sc_.t_o, B * aq * sizeof(float));
-    n += alloc_buf(sc_.qo_q, B * aq);
-    n += alloc_buf(sc_.qo_m, B * (aq / 32) * sizeof(kern::Q8Meta));
-    n += alloc_buf(sc_.q_route, B * kKolibriRouteMax * kNvfp4HeadBytes);
-    n += alloc_buf(sc_.pool_mask, B * layout_.max_blk);
-    n += alloc_buf(sc_.scores, B * static_cast<size_t>(max_ctx_) * sizeof(float));
-    n += alloc_buf(sc_.cells, B * kKolibriMaxCells * sizeof(int32_t));
-    n += alloc_buf(sc_.n_cells, B * sizeof(int32_t));
-    n += alloc_buf(sc_.dg, B * h_.dense_ff * sizeof(float));
-    n += alloc_buf(sc_.du, B * h_.dense_ff * sizeof(float));
-    n += alloc_buf(sc_.dact, B * h_.dense_ff * sizeof(float));
-    n += alloc_buf(sc_.dq_q, B * h_.dense_ff);
-    n += alloc_buf(sc_.dq_m, B * (h_.dense_ff / 32) * sizeof(kern::Q8Meta));
-    n += alloc_buf(sc_.router_logits, B * h_.n_expert * sizeof(float));
-    n += alloc_buf(sc_.exp_ids, nu * sizeof(int));
-    n += alloc_buf(sc_.exp_w, nu * sizeof(float));
-    n += alloc_buf(sc_.nan_rows, sizeof(int));
-    n += alloc_buf(sc_.eg, nu * h_.expert_ff * sizeof(float));
-    n += alloc_buf(sc_.eu, nu * h_.expert_ff * sizeof(float));
-    n += alloc_buf(sc_.eact, nu * h_.expert_ff * sizeof(float));
-    n += alloc_buf(sc_.eq_q, nu * h_.expert_ff);
-    n += alloc_buf(sc_.eq_m, nu * (h_.expert_ff / 32) * sizeof(kern::Q8Meta));
-    n += alloc_buf(sc_.ed, nu * d * sizeof(float));
-    n += alloc_buf(sc_.sh_g, B * h_.shexp_ff * sizeof(float));
-    n += alloc_buf(sc_.sh_u, B * h_.shexp_ff * sizeof(float));
-    n += alloc_buf(sc_.sh_act, B * h_.shexp_ff * sizeof(float));
-    n += alloc_buf(sc_.sh_q, B * h_.shexp_ff);
-    n += alloc_buf(sc_.sh_m, B * (h_.shexp_ff / 32) * sizeof(kern::Q8Meta));
-    n += alloc_buf(sc_.sh_d, B * d * sizeof(float));
-    n += alloc_buf(sc_.logits, B * h_.vocab * sizeof(float));
+    const std::pair<DevBuf*, size_t> spec[] = {
+        {&sc_.step, sizeof(kern::StepParams)},
+        {&sc_.r, B * d * sizeof(float)},
+        {&sc_.xn, B * d * sizeof(float)},
+        {&sc_.y, B * d * sizeof(float)},
+        {&sc_.xq, B * d},
+        {&sc_.xm, B * (d / 32) * sizeof(kern::Q8Meta)},
+        {&sc_.t_q, B * aq * sizeof(float)},
+        {&sc_.t_k, B * akv * sizeof(float)},
+        {&sc_.t_v, B * akv * sizeof(float)},
+        {&sc_.t_o, B * aq * sizeof(float)},
+        {&sc_.part_o, B * aq * kKolibriAttnSplits * sizeof(float)},
+        {&sc_.part_m, B * h_.n_head * kKolibriAttnSplits * sizeof(float)},
+        {&sc_.part_l, B * h_.n_head * kKolibriAttnSplits * sizeof(float)},
+        {&sc_.qo_q, B * aq},
+        {&sc_.qo_m, B * (aq / 32) * sizeof(kern::Q8Meta)},
+        {&sc_.q_route, B * kKolibriRouteMax * kNvfp4HeadBytes},
+        {&sc_.pool_mask, B * layout_.max_blk},
+        {&sc_.scores, B * static_cast<size_t>(max_ctx_) * sizeof(float)},
+        {&sc_.cells, B * kKolibriMaxCells * sizeof(int32_t)},
+        {&sc_.n_cells, B * sizeof(int32_t)},
+        {&sc_.dg, B * h_.dense_ff * sizeof(float)},
+        {&sc_.du, B * h_.dense_ff * sizeof(float)},
+        {&sc_.dact, B * h_.dense_ff * sizeof(float)},
+        {&sc_.dq_q, B * h_.dense_ff},
+        {&sc_.dq_m, B * (h_.dense_ff / 32) * sizeof(kern::Q8Meta)},
+        {&sc_.router_logits, B * h_.n_expert * sizeof(float)},
+        {&sc_.exp_ids, nu * sizeof(int)},
+        {&sc_.exp_w, nu * sizeof(float)},
+        {&sc_.nan_rows, sizeof(int)},
+        {&sc_.eg, nu * h_.expert_ff * sizeof(float)},
+        {&sc_.eu, nu * h_.expert_ff * sizeof(float)},
+        {&sc_.eact, nu * h_.expert_ff * sizeof(float)},
+        {&sc_.eq_q, nu * h_.expert_ff},
+        {&sc_.eq_m, nu * (h_.expert_ff / 32) * sizeof(kern::Q8Meta)},
+        {&sc_.ed, nu * d * sizeof(float)},
+        {&sc_.sh_g, B * h_.shexp_ff * sizeof(float)},
+        {&sc_.sh_u, B * h_.shexp_ff * sizeof(float)},
+        {&sc_.sh_act, B * h_.shexp_ff * sizeof(float)},
+        {&sc_.sh_q, B * h_.shexp_ff},
+        {&sc_.sh_m, B * (h_.shexp_ff / 32) * sizeof(kern::Q8Meta)},
+        {&sc_.sh_d, B * d * sizeof(float)},
+        {&sc_.logits, B * h_.vocab * sizeof(float)},
+    };
+    for (const auto& [buf, bytes] : spec) n += alloc_buf(*buf, bytes);
     return n;
 }
 
@@ -86,9 +93,23 @@ KolibriRunner::KolibriRunner(const DeviceInfo& dev, const KolibriWeights& w, con
         offload_ = std::make_unique<KolibriOffload>(w_, h_);
         alloc_bytes_ += offload_->allocated_bytes();
     }
+    prefill_ = std::make_unique<KolibriPrefillEngine>(dev_, w_, h_, layout_, max_ctx_);
+    alloc_bytes_ += prefill_->allocated_bytes();
     h_logits_.alloc(static_cast<size_t>(backend::BMAX) * h_.vocab * sizeof(float));
     h_nan_.alloc(sizeof(int));
+    h_step_.alloc(sizeof(kern::StepParams));
+    graphs_.resize(slots_.size());
+    for (auto& row : graphs_) row.fill(nullptr);
+    use_graph_ = w_.resident() && !env::flag("TONA_CUDA_NO_GRAPH");
     stream_.sync();
+}
+
+KolibriRunner::~KolibriRunner() {
+    for (auto& row : graphs_) {
+        for (cudaGraphExec_t& g : row) {
+            if (g) cudaGraphExecDestroy(g);
+        }
+    }
 }
 
 void KolibriRunner::launch_dense_mv(const DevMat& mat, const float* xf, const int8_t* xq, const void* xm, float* y,
@@ -132,6 +153,9 @@ void KolibriRunner::run_sliding(KolibriSeqState& st, const KolibriDevLayer& dl, 
 
     const SlidingAttnArgs aa{sc_.t_q.as<float>(),
                              st.ring[l],
+                             sc_.part_o.as<float>(),
+                             sc_.part_m.as<float>(),
+                             sc_.part_l.as<float>(),
                              sc_.t_o.as<float>(),
                              sc_.step.as<kern::StepParams>(),
                              nh,
@@ -139,7 +163,9 @@ void KolibriRunner::run_sliding(KolibriSeqState& st, const KolibriDevLayer& dl, 
                              static_cast<int>(h_.window),
                              layout_.ring_cap,
                              1.0f / std::sqrt(static_cast<float>(h_.head_dim))};
-    k_kolibri_sliding_attn<<<dim3(nh, nb), 32, 0, s>>>(aa);
+    k_kolibri_sliding_attn_s1<<<dim3(nkv, nb, kKolibriAttnSplits), 384, 0, s>>>(aa);
+    k_kolibri_attn_split_s2<<<dim3(nh, nb), 128, 0, s>>>(sc_.part_o.as<float>(), sc_.part_m.as<float>(),
+                                                         sc_.part_l.as<float>(), sc_.t_o.as<float>(), nh);
     const int aq = nh * static_cast<int>(h_.head_dim);
     kern::launch_quantize_q8(sc_.t_o.as<float>(), sc_.qo_q.as<int8_t>(), sc_.qo_m.as<kern::Q8Meta>(), aq, nb, s);
     launch_dense_mv(dl.attn.o, sc_.t_o.as<float>(), sc_.qo_q.as<int8_t>(), sc_.qo_m.raw(), sc_.y.as<float>(), nb);
@@ -195,17 +221,23 @@ void KolibriRunner::run_sparse(KolibriSeqState& st, const KolibriDevLayer& dl, u
                              layout_.max_blk,
                              static_cast<int>(max_ctx_),
                              layout_.raw_cap};
-    k_kolibri_sparse_score<<<nb, 256, 0, s>>>(sa);
+    launch_kolibri_sparse_score(sa, nb, s);
 
     const SparseAttnArgs aa{sc_.t_q.as<float>(),
                             st.kv[l],
                             sc_.cells.as<int32_t>(),
                             sc_.n_cells.as<int32_t>(),
+                            sc_.part_o.as<float>(),
+                            sc_.part_m.as<float>(),
+                            sc_.part_l.as<float>(),
                             sc_.t_o.as<float>(),
                             nh,
                             nkv,
+                            kKolibriAttnSplits,
                             1.0f / std::sqrt(static_cast<float>(h_.head_dim))};
-    k_kolibri_sparse_attn<<<dim3(nh, nb), 32, 0, s>>>(aa);
+    k_kolibri_sparse_attn_s1<<<dim3(nkv, nb, kKolibriAttnSplits), 384, 0, s>>>(aa);
+    k_kolibri_attn_split_s2<<<dim3(nh, nb), 128, 0, s>>>(sc_.part_o.as<float>(), sc_.part_m.as<float>(),
+                                                         sc_.part_l.as<float>(), sc_.t_o.as<float>(), nh);
     const int aq = nh * static_cast<int>(h_.head_dim);
     kern::launch_quantize_q8(sc_.t_o.as<float>(), sc_.qo_q.as<int8_t>(), sc_.qo_m.as<kern::Q8Meta>(), aq, nb, s);
     launch_dense_mv(dl.attn.o, sc_.t_o.as<float>(), sc_.qo_q.as<int8_t>(), sc_.qo_m.raw(), sc_.y.as<float>(), nb);
@@ -357,19 +389,9 @@ void KolibriRunner::run_layer(KolibriSeqState& st, uint32_t l, int nb) {
     k_kolibri_sandwich_norm<<<nb, 256, 0, s>>>(post_ffn);
 }
 
-void KolibriRunner::run_slot(int slot_idx, const int32_t* tokens, int nb, float* host_logits) {
-    KolibriSeqState& st = slots_[slot_idx];
-    if (st.pos + nb > max_ctx_) throw std::runtime_error("CUDA kolibri1: context length exceeded");
-    st.pending.assign(tokens, tokens + nb);
-
+void KolibriRunner::run_slot_kernels(KolibriSeqState& st, int nb) {
     const cudaStream_t s = stream_.get();
-    kern::StepParams sp{};
-    for (int i = 0; i < nb; ++i) sp.tokens[i] = tokens[i];
-    sp.pos = static_cast<int32_t>(st.pos);
-    sp.nb = nb;
-    cuda_check(cudaMemcpyAsync(sc_.step.raw(), &sp, sizeof(sp), cudaMemcpyHostToDevice, s), "kolibri step h2d");
     cuda_check(cudaMemsetAsync(sc_.nan_rows.raw(), 0, sizeof(int), s), "kolibri nan zero");
-
     const int d = static_cast<int>(h_.d);
     const DevMat& emb = w_.tok_embd();
     kern::k_embed<<<dim3((d + 255) / 256, nb), 256, 0, s>>>(emb.ptr(), emb.type, emb.row_bytes, d,
@@ -385,10 +407,38 @@ void KolibriRunner::run_slot(int slot_idx, const int32_t* tokens, int nb, float*
                                  d,
                                  h_.rms_eps};
     k_kolibri_sandwich_norm<<<nb, 256, 0, s>>>(first);
-
     for (uint32_t l = 0; l < h_.n_layer; ++l) run_layer(st, l, nb);
-
     launch_dense_mv(w_.output(), sc_.xn.as<float>(), sc_.xq.as<int8_t>(), sc_.xm.raw(), sc_.logits.as<float>(), nb);
+}
+
+void KolibriRunner::run_slot(int slot_idx, const int32_t* tokens, int nb, float* host_logits) {
+    KolibriSeqState& st = slots_[slot_idx];
+    if (st.pos + nb > max_ctx_) throw std::runtime_error("CUDA kolibri1: context length exceeded");
+    st.pending.assign(tokens, tokens + nb);
+
+    const cudaStream_t s = stream_.get();
+    auto* sp = h_step_.as<kern::StepParams>();
+    std::memset(sp, 0, sizeof(*sp));
+    for (int i = 0; i < nb; ++i) sp->tokens[i] = tokens[i];
+    sp->pos = static_cast<int32_t>(st.pos);
+    sp->nb = nb;
+    cuda_check(cudaMemcpyAsync(sc_.step.raw(), sp, sizeof(*sp), cudaMemcpyHostToDevice, s), "kolibri step h2d");
+
+    if (use_graph_) {
+        cudaGraphExec_t& exec = graphs_[slot_idx][nb];
+        if (!exec) {
+            cudaGraph_t g = nullptr;
+            cuda_check(cudaStreamBeginCapture(s, cudaStreamCaptureModeRelaxed), "kolibri graph begin");
+            run_slot_kernels(st, nb);
+            cuda_check(cudaStreamEndCapture(s, &g), "kolibri graph end");
+            cuda_check(cudaGraphInstantiate(&exec, g, nullptr, nullptr, 0), "kolibri graph inst");
+            cudaGraphDestroy(g);
+        }
+        cuda_check(cudaGraphLaunch(exec, s), "kolibri graph launch");
+    } else {
+        run_slot_kernels(st, nb);
+    }
+
     const size_t lg_bytes = static_cast<size_t>(nb) * h_.vocab * sizeof(float);
     cuda_check(cudaMemcpyAsync(host_logits, sc_.logits.raw(), lg_bytes, cudaMemcpyDeviceToHost, s), "kolibri lg d2h");
     cuda_check(cudaMemcpyAsync(h_nan_.as<void>(), sc_.nan_rows.raw(), sizeof(int), cudaMemcpyDeviceToHost, s),
@@ -411,6 +461,12 @@ const float* KolibriRunner::forward(const int* slots, const int* n, int k, const
     return h_logits_.as<float>();
 }
 
+void KolibriRunner::prefill(const int32_t* tokens, int n, std::vector<float>* nll) {
+    if (n <= 0) return;
+    if (offload_) offload_->sync_copies();
+    prefill_->prefill(slots_[cur_slot_], offload_.get(), tokens, n, nll, stream_.get());
+}
+
 void KolibriRunner::commit(int m) {
     KolibriSeqState& st = slots_[cur_slot_];
     if (m < 0 || m > static_cast<int>(st.pending.size())) throw std::logic_error("CUDA kolibri1: commit out of range");
@@ -429,24 +485,6 @@ void KolibriRunner::recover() {
     if (offload_) offload_->sync_copies();
     stream_.sync();
 }
-
-void KolibriRunner::save_state() {
-    slots_[cur_slot_].save_state(stream_.get());
-    stream_.sync();
-}
-
-void KolibriRunner::load_state() {
-    slots_[cur_slot_].load_state(stream_.get());
-    stream_.sync();
-}
-
-void KolibriRunner::stash(backend::HostSnap& out) const { slots_[cur_slot_].stash(layout_, out, stream_.get()); }
-size_t KolibriRunner::stash_bytes() const { return slots_[cur_slot_].stash_bytes(layout_); }
-void KolibriRunner::unstash(const backend::HostSnap& in) {
-    slots_[cur_slot_].unstash(layout_, in, stream_.get());
-    stream_.sync();
-}
-bool KolibriRunner::snap_fits(const backend::HostSnap& in) const { return slots_[cur_slot_].snap_fits(layout_, in); }
 
 void KolibriRunner::use_slot(int s) {
     if (s < 0 || s >= static_cast<int>(slots_.size())) throw std::out_of_range("CUDA kolibri1: slot out of range");

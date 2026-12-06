@@ -35,7 +35,7 @@ const TypeInfo kTypes[] = {
     {8, "Q8_0", 34, {0}},     {12, "Q4_K", 144, {0, 2}}, {13, "Q5_K", 176, {0, 2}}, {14, "Q6_K", 210, {208}},
     {16, "IQ2_XXS", 66, {0}}, {17, "IQ2_XS", 74, {0}},   {18, "IQ3_XXS", 98, {0}},  {19, "IQ1_S", 50, {0}},
     {20, "IQ4_NL", 18, {0}},  {21, "IQ3_S", 110, {0}},   {22, "IQ2_S", 82, {0}},    {23, "IQ4_XS", 136, {0}},
-    {42, "Q2_0", 18, {0}},
+    {29, "IQ1_M", 56, {}},    {42, "Q2_0", 18, {0}},
 };
 
 uint16_t f16_bits(float v) {
@@ -51,11 +51,21 @@ std::vector<uint8_t> random_rows(const TypeInfo& ti, int64_t rows, int k) {
     std::uniform_int_distribution<int> byte(0, 255);
     std::uniform_real_distribution<float> d(0.001f, 0.02f);
     for (auto& v : w) v = (uint8_t)byte(rng);
-    for (size_t b = 0; b * ti.block_bytes < w.size(); ++b)
+    for (size_t b = 0; b * ti.block_bytes < w.size(); ++b) {
         for (int off : ti.half_offsets) {
             const uint16_t h = f16_bits(d(rng));
             std::memcpy(&w[b * ti.block_bytes + off], &h, 2);
         }
+        if (ti.type == 29) {
+            const uint16_t h = f16_bits(d(rng));
+            for (int s = 0; s < 4; ++s) {
+                uint16_t sc = 0;
+                std::memcpy(&sc, &w[b * 56 + 48 + 2 * s], 2);
+                sc = (uint16_t)((sc & 0x0FFFu) | (((h >> (4 * s)) & 0xFu) << 12));
+                std::memcpy(&w[b * 56 + 48 + 2 * s], &sc, 2);
+            }
+        }
+    }
     return w;
 }
 

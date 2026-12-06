@@ -25,25 +25,11 @@ struct IkGemmTask {
 
 // The types the GEMM runs (the ones whose decode gives int8 sub-blocks)
 inline bool ik_gemm_supported(uint32_t type) {
-    switch (type) {
-        case 8:
-        case 12:
-        case 13:
-        case 14:
-        case 16:
-        case 17:
-        case 18:
-        case 19:
-        case 20:
-        case 21:
-        case 22:
-        case 23:
-        case 40:
-        case 42:
-            return true;
-        default:
-            return false;
+    constexpr uint32_t kTypes[] = {8, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 29, 40, 42};
+    for (uint32_t t : kTypes) {
+        if (t == type) return true;
     }
+    return false;
 }
 
 // Groups the (token, expert) pairs by expert: one block, one thread per expert. pairs gets the pair ids of expert e
@@ -419,7 +405,8 @@ inline bool ik_gemm_launch_any(uint32_t type, const IkGemmArgs& a, int grid_task
 
 template <int BM, int BN = kIkGemmBn>
 inline bool ik_gemm_launch(uint32_t type, const IkGemmArgs& a, int grid_tasks, cudaStream_t s) {
-    return ik_gemm_launch_any<BM, BN, 8, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 40, 42>(type, a, grid_tasks, s);
+    return ik_gemm_launch_any<BM, BN, 8, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 29, 40, 42>(type, a, grid_tasks,
+                                                                                                 s);
 }
 
 }  // namespace tona::cuda

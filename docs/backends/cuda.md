@@ -66,6 +66,8 @@ compute peaks.
 | `TONA_ROUTE_TRACE` | off | File that gets one line per layer pass: routed experts with hit or miss, then the candidates (diagnostic, set `TONA_CUDA_PREFETCH=0` and `TONA_CUDA_LOOKAHEAD=1` to see the unhidden misses) |
 | `TONA_ROUTE_WAIT` | off | `1` prints the host wait on the route event of a layer (microseconds per layer plan, every 4000 plans; diagnostic) |
 | `TONA_CUDA_LOOKAHEAD` | off | `1` computes the candidates without copying (for the two diagnostics above) |
+| `TONA_CUDA_FP8` | `1` on `sm_89+` | Ada/Blackwell FP8 E4M3 tensor-core dense prefill (`m16n8k32`, FP32 accum) on Ministral 3, Nemotron Bolt 74B, and Inkling 2 Mini; `0` forces FP16-F32 for Rule 3 NLL checks |
+| `TONA_CUDA_NO_GRAPH` | off | `1` disables resident CUDA Graph decode capture on Kolibri 1.1 (diagnostic) |
 
 The split of the misses between CPU and copies follows the load of the CPU while the engine runs: the measured time of the CPU expert calls against the calibrated one scales the CPU prices (a factor of 2 for 3 calls in a row moves it; while it is high one miss per 200 layer plans goes to the CPU as a probe), so a load that starts after the start-up calibration moves the misses to the copies, and the CPU takes them back when the load ends.
 
