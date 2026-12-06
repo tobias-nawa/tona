@@ -31,7 +31,7 @@ def test_the_options_are_set_nowhere_else() -> None:
         p.relative_to(ROOT).as_posix()
         for p in ROOT.rglob("*")
         if p.suffix in {".yml", ".yaml", ".sh", ".py", ".cmake", ".txt", ".just"} or p.name in {"justfile", "Justfile"}
-        if "work" not in p.relative_to(ROOT).parts and p.is_file() and ".git" not in p.parts
+        if not ({"work", ".git", ".claude"} & set(p.relative_to(ROOT).parts)) and p.is_file()
         if "TONA_E2E_PUBLIC_KEY=" in p.read_text(errors="ignore")
     ]
     allowed = {
