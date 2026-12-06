@@ -75,6 +75,7 @@ def test_job_name_parser():
         "commits",
         "agent-config",
         "installer",
+        "dependency-review",
         "check-ok",
         "main-health",
     ]
