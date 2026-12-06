@@ -88,10 +88,10 @@ DevMat Weights::mat_small(const TensorInfo* t) {
     return {p, 30, (int64_t)t->dims[0], (int64_t)t->dims[1]};
 }
 
-DevExperts Weights::experts(const TensorInfo* t) {
+DevExperts Weights::experts(const TensorInfo* t, int vram_n) {
     const size_t ebytes = bytes_per_expert(t);
     const int E = (int)t->dims[2];
-    const int vram_n = std::clamp(vram_experts, 0, E);
+    vram_n = std::clamp(vram_n, 0, E);
     if (vram_n >= E) {
         const DevMat m = mat(t);
         return {static_cast<const uint8_t*>(m.w), nullptr, nullptr, t->type, m.in, m.rows, ebytes};
@@ -149,17 +149,24 @@ void Weights::layer(const Inkling2LoopModel& m, uint32_t il) {
     L.post_conv = f32(S.post_conv), L.ffn_post_conv = f32(S.ffn_post_conv);
     L.attn_res_query = f32(S.attn_res_query), L.ffn_res_query = f32(S.ffn_res_query), L.ffn_norm = f32(S.ffn_norm);
     L.router = mat_small(S.moe.router), L.router_bias = f32(S.moe.router_bias);
-    L.gate_up = experts(S.moe.gate_exps), L.down = experts(S.moe.down_exps);
+    const int vram_n = il < vram_experts_per_layer.size() ? vram_experts_per_layer[il] : (int)m.hp().n_expert;
+    L.gate_up = experts(S.moe.gate_exps, vram_n), L.down = experts(S.moe.down_exps, vram_n);
     if (!S.loop.msg_query) return;
     L.msg_query = f32(S.loop.msg_query);
     for (int c = 0; c < 4; c++)
         L.ctrl[c] = {mat_small(S.loop.down[c]), mat_small(S.loop.gain[c]), mat_small(S.loop.forget[c])};
 }
 
-Weights::Weights(const Inkling2LoopModel& m, int vram_experts_per_layer, bool fp8_core_cache)
+Weights::Weights(const Inkling2LoopModel& m, std::vector<int> vram_experts_by_layer, bool fp8_core_cache)
     : layers(m.layers().size()),
-      vram_experts(vram_experts_per_layer < 0 ? (int)m.hp().n_expert : vram_experts_per_layer),
+      vram_experts_per_layer(vram_experts_by_layer.empty() ? std::vector<int>(m.layers().size(), (int)m.hp().n_expert)
+                                                           : std::move(vram_experts_by_layer)),
       fp8_core_(fp8_core_cache) {
+    if (vram_experts_per_layer.size() != layers.size())
+        vram_experts_per_layer.resize(layers.size(), (int)m.hp().n_expert);
+    int64_t sum = 0;
+    for (int v : vram_experts_per_layer) sum += std::clamp(v, 0, (int)m.hp().n_expert);
+    vram_experts = layers.empty() ? 0 : (int)(sum / (int64_t)layers.size());
     try {
         host_ptr_tables.reserve(layers.size() * 2);
         for (uint32_t il = 0; il < layers.size(); il++) layer(m, il);
@@ -169,9 +176,17 @@ Weights::Weights(const Inkling2LoopModel& m, int vram_experts_per_layer, bool fp
         output_res_query = f32(m.output_res_query());
         output = mat(m.output());
         tok_embd = m.tok_embd()->data;
-        if (host_bytes > 0)
-            std::fprintf(stderr, "inkling offload: %d/%d experts/layer in VRAM (%.2f GB total), %.2f GB in host RAM\n",
-                         vram_experts, (int)m.hp().n_expert, vram / 1e9, host_bytes / 1e9);
+        if (host_bytes > 0) {
+            const uint32_t cs = m.hp().loop_start, ce = m.hp().loop_end;
+            const int core_e = cs < vram_experts_per_layer.size() ? vram_experts_per_layer[cs] : vram_experts;
+            const int outer_e = cs > 0
+                                    ? vram_experts_per_layer[0]
+                                    : (ce < vram_experts_per_layer.size() ? vram_experts_per_layer[ce] : vram_experts);
+            std::fprintf(stderr,
+                         "inkling offload: core %d/%d, outer %d/%d experts/layer in VRAM (%.2f GB total), %.2f GB in "
+                         "host RAM\n",
+                         core_e, (int)m.hp().n_expert, outer_e, (int)m.hp().n_expert, vram / 1e9, host_bytes / 1e9);
+        }
     } catch (...) {
         release_all();
         throw;

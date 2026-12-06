@@ -39,11 +39,11 @@ public:
     // l_out, result_norm) and the visit slot, for the last token of a call; only when set
     using Tap = std::function<void(const char* name, uint32_t slot, const std::vector<float>& values)>;
 
-    // max_ctx: positions of the global layers' caches; drafter: optional DSpark GGUF; vram_experts: experts per layer
-    // kept in VRAM (-1: all experts in VRAM, fast path); chunk: prompt chunk width (1024 or 2048); fp8_core: cache
-    // looped core dense weights in FP8 for prefill
-    Forward(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafter = nullptr, int vram_experts = -1,
-            int chunk = kChunk, bool fp8_core = false);
+    // max_ctx: positions of the global layers' caches; drafter: optional DSpark GGUF; vram_experts: per-layer count of
+    // experts kept in VRAM (empty: all experts in VRAM, fast path); chunk: prompt chunk width (1024 or 2048);
+    // fp8_core: cache looped core dense weights in FP8 for prefill
+    Forward(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafter = nullptr,
+            std::vector<int> vram_experts = {}, int chunk = kChunk, bool fp8_core = false);
     ~Forward();
     Forward(const Forward&) = delete;
     Forward& operator=(const Forward&) = delete;

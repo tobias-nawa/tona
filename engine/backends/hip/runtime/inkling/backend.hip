@@ -57,8 +57,9 @@ InitPlan make_init_plan(const Inkling2LoopModel& m, int64_t wanted, const Gguf* 
     const int64_t fixed_1024 = Forward::fixed_bytes(m, Forward::kChunk);
     const int64_t kv_per_pos = Forward::bytes_per_position(m);
     InitPlan out{};
-    out.vram = plan_vram({free_vram, reserve, total_w - exp_w, exp_w, fixed_1024, drf, kv_per_pos, wanted,
-                          (int)m.hp().n_expert, free_host});
+    out.vram =
+        plan_vram({free_vram, reserve, total_w - exp_w, exp_w, fixed_1024, drf, kv_per_pos, wanted,
+                   (int)m.hp().n_expert, free_host, (int)m.hp().n_layer, (int)m.hp().loop_start, (int)m.hp().loop_end});
     if (!out.vram.offload()) {
         const int64_t spare = (free_vram - reserve) - (total_w + fixed_1024 + drf + out.vram.max_ctx * kv_per_pos);
         choose_prefill_extras(m, drafter, fixed_1024, spare, out);
@@ -71,7 +72,7 @@ InitPlan make_init_plan(const Inkling2LoopModel& m, int64_t wanted, const Gguf* 
 Backend::Backend(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafter) : m_(m), max_ctx_(0) {
     const InitPlan plan = make_init_plan(m, max_ctx, drafter);
     max_ctx_ = plan.vram.max_ctx;
-    fwd_ = std::make_unique<Forward>(m, max_ctx_, drafter, plan.vram.vram_experts_per_layer, plan.chunk, plan.fp8_core);
+    fwd_ = std::make_unique<Forward>(m, max_ctx_, drafter, plan.vram.vram_experts, plan.chunk, plan.fp8_core);
     logits_.resize((size_t)backend::BMAX * m.hp().vocab_real);
     kv_row_ = Forward::bytes_per_position(m);
 }

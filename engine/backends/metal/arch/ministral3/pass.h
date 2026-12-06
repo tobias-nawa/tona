@@ -7,6 +7,7 @@
 #include <functional>
 #include <vector>
 
+#include "backends/metal/attn_slice.h"
 #include "backends/metal/device.h"
 #include "backends/metal/matmul.h"
 #include "backends/metal/weights.h"
@@ -52,6 +53,9 @@ public:
     bool kv_fp16() const { return kv_fp16_; }
     std::function<id<MTLComputeCommandEncoder>(const char*)> split;
     bool concurrent = false;
+    uint64_t attend_pos = 0;
+    uint32_t attend_tok = 0;
+    AttnSliceSizer& attn_sizer() { return attn_sizer_; }
 
 private:
     struct AttnSlice {
@@ -90,6 +94,7 @@ private:
     bool attn_multi_ = true;
     int attn_mb_ = 4;
     MvConfig mvc_;
+    AttnSliceSizer attn_sizer_;
     std::vector<double> inv_freq_;
 
     // Scratch buffers [cap][...]

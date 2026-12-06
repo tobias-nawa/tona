@@ -153,23 +153,26 @@ void Pass::attention(Dispatch& d, const NemotronLayer& L, int i, State& st, cons
     const float scale = 1.0f / std::sqrt((float)hd);
     attention_kv(d, L, i, st, in);
     mv(d, w_.mat(w.q), xn_, q_, nb);
-    part(d, "attend");
     if (gemm_ && (prefill_tiled_ || kv_fp16_)) {
         const uint32_t group = nh / nkv;
         AttnPParams p{nh, nkv, hd, nq, nq, (uint32_t)in.pos, 0, nb, scale};
         const std::string kn = kv_fp16_ ? "attend_prefill_128_f16" : "attend_prefill_128";
-        for (uint32_t t = 0; t < nb; t += ATTN_SLICE) {
-            if (t > 0) part(d, "attend");
+        for (uint32_t t = 0; t < nb;) {
+            const uint32_t sl = attn_sizer_.next((uint64_t)in.pos + t, nb - t);
+            attend_pos = (uint64_t)in.pos + t, attend_tok = sl, part(d, "attend");
             p.t_base = t;
-            d.run(kn, {q_, st.kv_k[i], st.kv_v[i], o_}, p,
-                  MTLSizeMake(ceil_div(std::min(ATTN_SLICE, nb - t), 8), nkv, ceil_div(group, 8)), n1(256));
+            d.run(kn, {q_, st.kv_k[i], st.kv_v[i], o_}, p, MTLSizeMake(ceil_div(sl, 8), nkv, ceil_div(group, 8)),
+                  n1(256));
+            t += sl;
         }
     } else if (gemm_) {
-        for (uint32_t t = 0; t < nb; t += ATTN_SLICE) {
-            if (t > 0) part(d, "attend");
+        for (uint32_t t = 0; t < nb;) {
+            const uint32_t sl = attn_sizer_.next((uint64_t)in.pos + t, nb - t);
+            attend_pos = (uint64_t)in.pos + t, attend_tok = sl, part(d, "attend");
             const AttnFParams p{nh, nkv, hd, (uint32_t)in.pos, t, nb, scale};
-            d.run("attend_flat", {q_, st.kv_k[i], st.kv_v[i], o_}, p, MTLSizeMake(std::min(ATTN_SLICE, nb - t), nkv, 1),
+            d.run("attend_flat", {q_, st.kv_k[i], st.kv_v[i], o_}, p, MTLSizeMake(sl, nkv, 1),
                   n1(uint64_t{32} * (nh / nkv)));
+            t += sl;
         }
     } else {
         attend_decode(d, nkv, i, st, in);
