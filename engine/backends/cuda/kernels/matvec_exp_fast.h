@@ -169,6 +169,101 @@ __device__ __forceinline__ void q6k_exp_smem_body(const MatvecArgs& a) {
 
 static __global__ void k_q6k_exp_smem(MatvecArgs a) { q6k_exp_smem_body(a); }
 
+// Bit-exact 2-row-per-warp SMEM Q6_K expert kernel: eliminates 50% idle warp lanes in k_q6k_exp_smem
+// (g = 0,1 decode row0; g = 2,3 decode row1 in parallel; exact L = 8 sequential fmaf order).
+static __global__ void k_q6k_exp_smem_2r(MatvecArgs a) {
+    __shared__ uint32_t s_buf[4][2][108];
+    const int warp = threadIdx.x >> 5;
+    const int lane = threadIdx.x & 31;
+    const int r_loc = lane >> 4;
+    const int g_loc = (lane >> 3) & 1;
+    const int j = lane & 7;
+    const int row0 = (blockIdx.x * 4 + warp) * 2;
+    if (row0 >= a.out_rows) return;
+    const int work_idx = blockIdx.y;
+    const int exp_id = a.exp_ids[work_idx];
+    const int x_idx = a.work_x_idx ? a.work_x_idx[work_idx] : (work_idx / a.x_div);
+    const uint8_t* base = exp_base(a, exp_id);
+    const uint8_t* rp0 = base + static_cast<int64_t>(row0) * a.row_bytes;
+    const uint8_t* rp1 = base + static_cast<int64_t>(min(row0 + 1, a.out_rows - 1)) * a.row_bytes;
+    const int n_sb = a.k >> 8;
+    const int8_t* xb = a.xq + static_cast<int64_t>(x_idx) * a.k;
+    const Q8Meta* mb = a.meta + static_cast<int64_t>(x_idx) * (a.k >> 5);
+    uint32_t* sw0 = s_buf[warp][0];
+    uint32_t* sw1 = s_buf[warp][1];
+    float acc = 0.0f;
+    for (int sb0 = 0; sb0 < n_sb; sb0 += 2) {
+        const uint32_t* s0 = reinterpret_cast<const uint32_t*>(rp0 + sb0 * 210);
+        const uint32_t* s1 = reinterpret_cast<const uint32_t*>(rp1 + sb0 * 210);
+        sw0[lane] = __ldg(&s0[lane]);
+        sw0[lane + 32] = __ldg(&s0[lane + 32]);
+        sw0[lane + 64] = __ldg(&s0[lane + 64]);
+        if (lane < 9) sw0[lane + 96] = __ldg(&s0[lane + 96]);
+        sw1[lane] = __ldg(&s1[lane]);
+        sw1[lane + 32] = __ldg(&s1[lane + 32]);
+        sw1[lane + 64] = __ldg(&s1[lane + 64]);
+        if (lane < 9) sw1[lane + 96] = __ldg(&s1[lane + 96]);
+        __syncwarp();
+        const int sub = (sb0 + g_loc) * 8 + j;
+        Dec32 o{};
+        decode_sub_q8<14>(reinterpret_cast<const uint8_t*>(s_buf[warp][r_loc]), g_loc * 8 + j, o);
+        int32_t xi[8];
+        load_x_sub(xb, sub, xi);
+        const Q8Meta m = mb[sub];
+        const float r = sub_dot_r<14>(o, xi, m);
+        const float r0 = __shfl_sync(0xFFFFFFFFu, r, r_loc * 16 + j);
+        const float d0 = __shfl_sync(0xFFFFFFFFu, m.d, r_loc * 16 + j);
+        const float r1 = __shfl_sync(0xFFFFFFFFu, r, r_loc * 16 + 8 + j);
+        const float d1 = __shfl_sync(0xFFFFFFFFu, m.d, r_loc * 16 + 8 + j);
+        if (g_loc == 0) {
+            acc = fmaf(d0, r0, acc);
+            acc = fmaf(d1, r1, acc);
+        }
+        __syncwarp();
+    }
+    if (g_loc == 0) {
+        const unsigned mask = r_loc ? 0x00FF0000u : 0x000000FFu;
+#pragma unroll
+        for (int off = 4; off > 0; off >>= 1) acc += __shfl_xor_sync(mask, acc, off);
+        if (j == 0 && row0 + r_loc < a.out_rows) a.y[static_cast<int64_t>(work_idx) * a.out_rows + row0 + r_loc] = acc;
+    }
+}
+
+// Bit-exact multi-row L = 8 expert matvec for 32/64-weight block formats (IQ4_NL type 20, Q2_0 type 42):
+// shares xq/meta across R rows and keeps R row reads in flight; exact same fmaf order as k_matvec_q8_exp<T, 8>.
+template <uint32_t T, int R>
+__global__ void k_matvec_q8_exp_l8_rows(MatvecArgs a) {
+    const int lane = threadIdx.x & 31, j = lane & 7;
+    const int row0 = ((blockIdx.x * (blockDim.x / 32) + (threadIdx.x / 32)) * 4 + (lane >> 3)) * R;
+    if (row0 >= a.out_rows) return;
+    const int work_idx = blockIdx.y;
+    const int x_idx = a.work_x_idx ? a.work_x_idx[work_idx] : (work_idx / a.x_div);
+    const uint8_t* base = exp_base(a, a.exp_ids[work_idx]);
+    const uint8_t* rp[R];
+#pragma unroll
+    for (int r = 0; r < R; ++r) rp[r] = base + static_cast<int64_t>(min(row0 + r, a.out_rows - 1)) * a.row_bytes;
+    const int subs = a.k / 32;
+    const int8_t* xb = a.xq + static_cast<int64_t>(x_idx) * a.k;
+    const Q8Meta* mb = a.meta + static_cast<int64_t>(x_idx) * subs;
+    float acc[R] = {};
+    for (int sub = j; sub < subs; sub += 8) {
+        Dec32 o[R];
+#pragma unroll
+        for (int r = 0; r < R; ++r) decode_sub_q8<T>(rp[r], sub, o[r]);
+        int32_t xi[8];
+        load_x_sub(xb, sub, xi);
+        const Q8Meta m = mb[sub];
+#pragma unroll
+        for (int r = 0; r < R; ++r) acc[r] = apply_sub_q8<T>(o[r], xi, m, acc[r]);
+    }
+#pragma unroll
+    for (int r = 0; r < R; ++r) {
+#pragma unroll
+        for (int off = 4; off > 0; off >>= 1) acc[r] += __shfl_xor_sync(0xFFFFFFFFu, acc[r], off);
+        if (j == 0 && row0 + r < a.out_rows) a.y[static_cast<int64_t>(work_idx) * a.out_rows + row0 + r] = acc[r];
+    }
+}
+
 // Bit-exact 1-warp-per-row expert matvec for 256-elem super-block formats (exact L = 8 sequential fmaf order).
 template <uint32_t T>
 __global__ void k_matvec_q8_exp_w32(MatvecArgs a) {
@@ -176,7 +271,7 @@ __global__ void k_matvec_q8_exp_w32(MatvecArgs a) {
     const int g = lane >> 3;
     const int j = lane & 7;
     const int row = blockIdx.x * (blockDim.x / 32) + (threadIdx.x / 32);
-    const uint64_t* grid = stage_iq2xxs_grid<T>();
+    const void* grid = stage_iq2xxs_grid<T>();
     if (row >= a.out_rows) return;
     const int work_idx = blockIdx.y;
     const int exp_id = a.exp_ids[work_idx];
@@ -232,7 +327,7 @@ template <uint32_t T, int R>
 __global__ void k_matvec_q8_exp_w32_rows(MatvecArgs a) {
     const int lane = threadIdx.x & 31, g = lane >> 3, j = lane & 7;
     const int row0 = (blockIdx.x * (blockDim.x / 32) + (threadIdx.x / 32)) * R;
-    const uint64_t* grid = stage_iq2xxs_grid<T>();
+    const void* grid = stage_iq_grid<T>();
     if (row0 >= a.out_rows) return;
     const int work_idx = blockIdx.y;
     const int x_idx = a.work_x_idx ? a.work_x_idx[work_idx] : (work_idx / a.x_div);
@@ -286,7 +381,7 @@ template <uint32_t T>
 __global__ void k_matvec_q8_exp_w32_pair(ExpPairArgs p) {
     const int lane = threadIdx.x & 31, g = lane >> 3, j = lane & 7;
     const int row = blockIdx.x * (blockDim.x / 32) + (threadIdx.x / 32);
-    const uint64_t* grid = stage_iq2xxs_grid<T>();
+    const void* grid = stage_iq_grid<T>();
     const uint8_t* w = p.a0.w;
     float* y = p.a0.y;
     int64_t rb = p.a0.row_bytes;

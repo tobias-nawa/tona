@@ -43,15 +43,6 @@ __device__ __forceinline__ int32_t dp4a_u8s8(int32_t a_u8, int32_t b_s8, int32_t
     return out;
 }
 
-__device__ __forceinline__ int32_t apply_sign_mask(uint32_t g, uint32_t m) {
-    return static_cast<int32_t>((g ^ m) + (m & 0x01010101u));
-}
-
-__device__ __forceinline__ uint32_t sign_mask4(uint32_t s) {
-    const uint32_t b = ((s & 0xFu) * 0x00204081u) & 0x01010101u;
-    return b * 0xFFu;
-}
-
 __device__ __forceinline__ int32_t lut16_s8(uint32_t q4, uint32_t t0, uint32_t t1, uint32_t t2, uint32_t t3) {
     const uint32_t s0 =
         (q4 & 0x7u) | (((q4 >> 8) & 0x7u) << 4) | (((q4 >> 16) & 0x7u) << 8) | (((q4 >> 24) & 0x7u) << 12);
@@ -173,8 +164,7 @@ __device__ __forceinline__ void decode_sub_q8<14>(const uint8_t* row, int sub, D
 template <>
 __device__ __forceinline__ void decode_sub_q8<20>(const uint8_t* row, int sub, Dec32& o) {
     const uint8_t* b = row + sub * 18;
-    const uint32_t* t = reinterpret_cast<const uint32_t*>(c_kvalues.v);
-    const uint4 tt = make_uint4(t[0], t[1], t[2], t[3]);
+    const uint4 tt = iq4nl_lut();
 #pragma unroll
     for (int k = 0; k < 4; ++k) {
         const uint32_t q = ld_u32_a2(b + 2 + 4 * k);
@@ -192,8 +182,7 @@ __device__ __forceinline__ void decode_sub_q8<23>(const uint8_t* row, int sub, D
     const int ib = sub & 7;
     const uint16_t sh = ld_u16(b + 2);
     const int ls = ((b[4 + ib / 2] >> (4 * (ib & 1))) & 0xF) | (((sh >> (2 * ib)) & 3) << 4);
-    const uint32_t* t = reinterpret_cast<const uint32_t*>(c_kvalues.v);
-    const uint4 tt = make_uint4(t[0], t[1], t[2], t[3]);
+    const uint4 tt = iq4nl_lut();
     const uint32_t* qs = reinterpret_cast<const uint32_t*>(b + 8 + 16 * ib);
 #pragma unroll
     for (int k = 0; k < 4; ++k) {
@@ -207,7 +196,7 @@ __device__ __forceinline__ void decode_sub_q8<23>(const uint8_t* row, int sub, D
 }
 
 // IQ2_XXS signs from ALU instead of c_kmask3: ksigns_iq2xs[i] is i with its parity in bit 7. The grid comes from
-// global memory or, in kernels that stage it, from shared memory (stage_iq2xxs_grid): a divergent 8-byte gather costs
+// global memory or, in kernels that stage it, from shared memory (stage_iq_grid): a divergent 8-byte gather costs
 // one L1 wavefront per distinct line, in shared memory about one per bank conflict
 // (research/measurements/2026-11-29-cuda-drafter-kernels-3090ti.md).
 __device__ __forceinline__ void decode_iq2xxs(const uint8_t* row, int sub, Dec32& o, const uint64_t* grid) {
@@ -218,10 +207,8 @@ __device__ __forceinline__ void decode_iq2xxs(const uint8_t* row, int sub, Dec32
 #pragma unroll
     for (int l = 0; l < 4; ++l) {
         const uint64_t g = grid[(q4 >> (8 * l)) & 0xFFu];
-        const uint32_t s7 = (aux >> (7 * l)) & 127u;
-        const uint32_t s = s7 | ((__popc(s7) & 1u) << 7);
-        o.w[2 * l] = apply_sign_mask(static_cast<uint32_t>(g), sign_mask4(s));
-        o.w[2 * l + 1] = apply_sign_mask(static_cast<uint32_t>(g >> 32), sign_mask4(s >> 4));
+        apply_sign7_pair(static_cast<uint32_t>(g), static_cast<uint32_t>(g >> 32), (aux >> (7 * l)) & 127u, o.w[2 * l],
+                         o.w[2 * l + 1]);
     }
     o.s_lo = o.s_hi = __fmul_rn(__fmul_rn(fp16_bits_to_f32(ld_u16(b)), 0.125f),
                                 static_cast<float>(1 + 2 * static_cast<int>(aux >> 28)));
@@ -232,8 +219,8 @@ __device__ __forceinline__ void decode_sub_q8<16>(const uint8_t* row, int sub, D
     decode_iq2xxs(row, sub, o, c_iq2xxs_grid.v);
 }
 
-template <>
-__device__ __forceinline__ void decode_sub_q8<22>(const uint8_t* row, int sub, Dec32& o) {
+template <bool Staged = false>
+__device__ __forceinline__ void decode_iq2s(const uint8_t* row, int sub, Dec32& o, const uint64_t* grid) {
     const uint8_t* b = row + (sub >> 3) * 82;
     const int ib = sub & 7;
     const uint32_t qs4 = ld_u32_a2(b + 2 + 4 * ib);
@@ -243,7 +230,7 @@ __device__ __forceinline__ void decode_sub_q8<22>(const uint8_t* row, int sub, D
 #pragma unroll
     for (int l = 0; l < 4; ++l) {
         const int idx = static_cast<int>((qs4 >> (8 * l)) & 0xFFu) | ((qh << (8 - 2 * l)) & 0x300);
-        const uint64_t g = __ldg(&c_iq2s_grid.v[idx]);
+        const uint64_t g = ld_iq64<Staged>(grid, idx);
         const uint32_t sb = (sg4 >> (8 * l)) & 0xFFu;
         o.w[2 * l] = apply_sign_mask(static_cast<uint32_t>(g), sign_mask4(sb));
         o.w[2 * l + 1] = apply_sign_mask(static_cast<uint32_t>(g >> 32), sign_mask4(sb >> 4));
@@ -254,7 +241,12 @@ __device__ __forceinline__ void decode_sub_q8<22>(const uint8_t* row, int sub, D
 }
 
 template <>
-__device__ __forceinline__ void decode_sub_q8<18>(const uint8_t* row, int sub, Dec32& o) {
+__device__ __forceinline__ void decode_sub_q8<22>(const uint8_t* row, int sub, Dec32& o) {
+    decode_iq2s<false>(row, sub, o, c_iq2s_grid.v);
+}
+
+template <bool Staged = false>
+__device__ __forceinline__ void decode_iq3xxs(const uint8_t* row, int sub, Dec32& o, const uint32_t* grid) {
     const uint8_t* b = row + (sub >> 3) * 98;
     const int ib = sub & 7;
     const uint8_t* qs = b + 2 + 8 * ib;
@@ -265,17 +257,20 @@ __device__ __forceinline__ void decode_sub_q8<18>(const uint8_t* row, int sub, D
     for (int l = 0; l < 4; ++l) {
         const uint32_t qq = (l < 2) ? q0 : q1;
         const int sh = 16 * (l & 1);
-        const uint32_t g1 = __ldg(&c_iq3xxs_grid.v[(qq >> sh) & 0xFFu]);
-        const uint32_t g2 = __ldg(&c_iq3xxs_grid.v[(qq >> (sh + 8)) & 0xFFu]);
-        const uint64_t mk = __ldg(&c_kmask3.v[(aux >> (7 * l)) & 127u]);
-        o.w[2 * l] = apply_sign_mask(g1, static_cast<uint32_t>(mk));
-        o.w[2 * l + 1] = apply_sign_mask(g2, static_cast<uint32_t>(mk >> 32));
+        const uint32_t g1 = ld_iq32<Staged>(grid, static_cast<int>((qq >> sh) & 0xFFu));
+        const uint32_t g2 = ld_iq32<Staged>(grid, static_cast<int>((qq >> (sh + 8)) & 0xFFu));
+        apply_sign7_pair(g1, g2, (aux >> (7 * l)) & 127u, o.w[2 * l], o.w[2 * l + 1]);
     }
     o.s_lo = o.s_hi = fp16_bits_to_f32(ld_u16(b)) * 0.25f * static_cast<float>(1 + 2 * static_cast<int>(aux >> 28));
 }
 
 template <>
-__device__ __forceinline__ void decode_sub_q8<21>(const uint8_t* row, int sub, Dec32& o) {
+__device__ __forceinline__ void decode_sub_q8<18>(const uint8_t* row, int sub, Dec32& o) {
+    decode_iq3xxs<false>(row, sub, o, c_iq3xxs_grid.v);
+}
+
+template <bool Staged = false>
+__device__ __forceinline__ void decode_iq3s(const uint8_t* row, int sub, Dec32& o, const uint32_t* grid) {
     const uint8_t* b = row + (sub >> 3) * 110;
     const int ib = sub & 7;
     const uint8_t* qs = b + 2 + 8 * ib;
@@ -291,10 +286,15 @@ __device__ __forceinline__ void decode_sub_q8<21>(const uint8_t* row, int sub, D
         const int i1 = static_cast<int>((qq >> sh) & 0xFFu) | ((qh << (8 - 2 * l)) & 256);
         const int i2 = static_cast<int>((qq >> (sh + 8)) & 0xFFu) | ((qh << (7 - 2 * l)) & 256);
         const uint32_t sb = (sg4 >> (8 * l)) & 0xFFu;
-        o.w[2 * l] = apply_sign_mask(__ldg(&c_iq3s_grid.v[i1]), sign_mask4(sb));
-        o.w[2 * l + 1] = apply_sign_mask(__ldg(&c_iq3s_grid.v[i2]), sign_mask4(sb >> 4));
+        o.w[2 * l] = apply_sign_mask(ld_iq32<Staged>(grid, i1), sign_mask4(sb));
+        o.w[2 * l + 1] = apply_sign_mask(ld_iq32<Staged>(grid, i2), sign_mask4(sb >> 4));
     }
     o.s_lo = o.s_hi = fp16_bits_to_f32(ld_u16(b)) * static_cast<float>(1 + 2 * sc);
+}
+
+template <>
+__device__ __forceinline__ void decode_sub_q8<21>(const uint8_t* row, int sub, Dec32& o) {
+    decode_iq3s<false>(row, sub, o, c_iq3s_grid.v);
 }
 
 // NVFP4 (type 40): 64 weights = 4 sub-blocks of 16; one 32-weight sub maps to 2 sub-blocks (s_lo, s_hi).
