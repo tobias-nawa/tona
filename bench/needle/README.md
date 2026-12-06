@@ -7,7 +7,7 @@ section 4), whose hit rate moved by +-5 of 24 from text to text.
 ## What it measures
 
 A document of source files (a pool, shuffled per text) holds 40 needles `# NOTE: the access code for vault <name> is
-<6 digits>.`, eight in each of five depth bins: 1-10 %, 22-28 %, 47-53 %, 72-78 % and 90-99 %. The first user message
+<6 digits>.`, eight in each of five depth bins: 1-10%, 22-28%, 47-53%, 72-78% and 90-99%. The first user message
 holds the document and the first question. Greedy, thinking off:
 
 - **single**: 20 needles, one question each as further turns of the same conversation ("What is the access code for
@@ -29,18 +29,18 @@ adds what a retrieval-limited model fails on:
 - **Lookalike key.** `vault <name>-b` has a revision 3 with another code.
 - **Many needles** (40 real, 120 decoy lines per text), asked one by one and as a block of 20.
 
-With `off` (4 texts up to 250K, 3 above): 64K 51 %, 128K 50 %, 250K 43 %, 512K 39 %, 1M 39 % of 160 / 160 / 160 / 120 /
-120 needles. The hit rate falls with depth (250K: 91 % in the first 10 %, 3 % in the last 10 %; not examined).
+With `off` (4 texts up to 250K, 3 above): 64K 51%, 128K 50%, 250K 43%, 512K 39%, 1M 39% of 160 / 160 / 160 / 120 /
+120 needles. The hit rate falls with depth (250K: 91% in the first 10%, 3% in the last 10%; not examined).
 
-89 to 100 % of the missed single questions answer with the code of a decoy line of the asked vault (stale revision, less
+89 to 100% of the missed single questions answer with the code of a decoy line of the asked vault (stale revision, less
 often the lookalike); none answers without a code. The vault is found and the wrong revision picked, so the hard test
 measures disambiguation more than finding. It does not replace the easy test as a check that a needle is found (99 to
-100 % up to 512K, 97.5 % at 1M).
+100% up to 512K, 97.5% at 1M).
 
 ## How many needles
 
 McNemar's exact test on paired outcomes. With a share psi of discordant pairs, a difference d needs
-`n = (1.96 sqrt(psi) + 0.84 sqrt(psi - d^2))^2 / d^2` pairs for 80 % power (`report.py plan`):
+`n = (1.96 sqrt(psi) + 0.84 sqrt(psi - d^2))^2 / d^2` pairs for 80% power (`report.py plan`):
 
 | psi | d = 10 pp | 15 pp | 20 pp |
 |---|---|---|---|
@@ -68,7 +68,7 @@ bench/needle/report.py compare --a topk2048 --b topk4092 work/needle/*.jsonl
 bench/needle/report.py plan --pairs 120
 ```
 
-`--length` is the token count of the first message, found with `/v1/messages/count_tokens` to within 0.3 %.
+`--length` is the token count of the first message, found with `/v1/messages/count_tokens` to within 0.3%.
 `--require-cache` stops when a later turn computes the document again. A finished text is skipped on a second call, so an
 interrupted run resumes.
 

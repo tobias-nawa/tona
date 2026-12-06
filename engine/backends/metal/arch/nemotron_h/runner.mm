@@ -211,13 +211,23 @@ void Runner::commit(int m) {
 // A command buffer per part: the embedding, each layer up to its attention slices and its routed experts, the end;
 // a prefill layer of 512 tokens stays near 0.1 s (metal/AGENTS.md: every command buffer at most 0.5 s)
 void Runner::by_layer(State& st, const PassIn& in) {
-    std::vector<id<MTLCommandBuffer>> cbs;
+    struct TimedCb {
+        id<MTLCommandBuffer> cb;
+        uint64_t pos = 0;
+        uint32_t tok = 0;
+    };
+    std::vector<TimedCb> cbs;
     id<MTLCommandBuffer> cb = nil;
     id<MTLComputeCommandEncoder> enc = nil;
-    pass_.split = [&](const char*) {
+    uint64_t cur_pos = 0;
+    uint32_t cur_tok = 0;
+    pass_.split = [&](const char* name) {
         [enc endEncoding];
         [cb commit];
-        cbs.push_back(cb);
+        cbs.push_back({cb, cur_pos, cur_tok});
+        const bool is_att = std::strcmp(name, "attend") == 0;
+        cur_pos = is_att ? pass_.attend_pos : 0;
+        cur_tok = is_att ? pass_.attend_tok : 0;
         cb = [dev_.queue() commandBuffer];
         return enc = [cb computeCommandEncoder];
     };
@@ -225,6 +235,7 @@ void Runner::by_layer(State& st, const PassIn& in) {
     for (uint32_t part = 0; part < layers + 2; part++) {
         cb = [dev_.queue() commandBuffer];
         enc = [cb computeCommandEncoder];
+        cur_pos = 0, cur_tok = 0;
         if (part == 0)
             pass_.begin(enc, in);
         else if (part <= layers)
@@ -233,12 +244,18 @@ void Runner::by_layer(State& st, const PassIn& in) {
             pass_.finish(enc, in);
         [enc endEncoding];
         [cb commit];
-        cbs.push_back(cb);
+        cbs.push_back({cb, cur_pos, cur_tok});
     }
     pass_.split = nullptr;
-    for (id<MTLCommandBuffer> c : cbs) {
-        [c waitUntilCompleted];
-        if (c.error) throw std::runtime_error(std::string("Metal: prefill failed: ") + c.error.description.UTF8String);
+    for (const TimedCb& c : cbs) {
+        [c.cb waitUntilCompleted];
+        if (c.cb.error)
+            throw std::runtime_error(std::string("Metal: prefill failed: ") + c.cb.error.description.UTF8String);
+        if (c.tok > 0) {
+            double sec = c.cb.GPUEndTime - c.cb.GPUStartTime;
+            if (sec <= 0.0) sec = c.cb.kernelEndTime - c.cb.kernelStartTime;
+            pass_.attn_sizer().observe(c.pos, c.tok, sec);
+        }
     }
 }
 

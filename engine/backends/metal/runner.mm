@@ -326,8 +326,10 @@ void Runner::wait_chunk(const std::vector<id<MTLCommandBuffer>>& cbs, const std:
         [cb waitUntilCompleted];
         if (cb.error)
             throw std::runtime_error(std::string("Metal: prefill failed: ") + cb.error.description.UTF8String);
-        longest = std::max(longest, cb.GPUEndTime - cb.GPUStartTime);
-        by_kind[kinds[c]] += cb.GPUEndTime - cb.GPUStartTime;
+        const double dur = cb.GPUEndTime - cb.GPUStartTime;
+        longest = std::max(longest, dur);
+        by_kind[kinds[c]] += dur;
+        if (kinds[c] == 1 && dur > 0.0) pass_.attn_sizer().observe(pass_.attend_pos, pass_.attend_tok, dur);
         if (prev_end > 0)
             idle += std::max(0.0, cb.GPUStartTime - prev_end), gap = std::max(gap, cb.GPUStartTime - prev_end);
         prev_end = cb.GPUEndTime;

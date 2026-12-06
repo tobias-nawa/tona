@@ -24,13 +24,13 @@ Classes: [mac-chips.md](../hardware/mac-chips.md), [mac-16-24gb.md](../hardware/
 
 | Finding | Value | Mark |
 |---|---|---|
-| GPU read bandwidth, M1 Max | 334 GB/s, 82 % of the peak 409.6 | [M] |
+| GPU read bandwidth, M1 Max | 334 GB/s, 82% of the peak 409.6 | [M] |
 | Dependent dispatch | 1.7 to 2.0 us; command buffer round trip 170 us, pipelined 23 us | [M] |
 | CPU signal to a waiting GPU (`MTLSharedEvent`) | 55 us median, p99 about 230 us | [M] |
 | Event wait limit | 4.5 s completes, 5 s aborts (`kIOGPUCommandBufferCallbackErrorTimeout`); one timeout leaves the queue usable | [M] |
 | GPU clock after idle | 3.3 times slower for about 16 ms after an idle of 30 ms or more; no loss below 10 ms | [M] |
-| GPU slowdown while the SSD reads | 11 to 15 % of the read window | [M] |
-| Expert kernels, untuned, 48 layers x 10 experts | 10.2 ms (29 % of the bound) | [M] |
+| GPU slowdown while the SSD reads | 11 to 15% of the read window | [M] |
+| Expert kernels, untuned, 48 layers x 10 experts | 10.2 ms (29% of the bound) | [M] |
 | Megakernel | not used: Metal gives no forward-progress guarantee between threadgroups; one paper measured a fused MoE block 1.8 times slower than separate dispatches on an M4 Pro (arXiv 2610.31479) | [S] |
 
 Design of the proposal (check the state of each decision before relying on it): own MSL kernels, one command buffer per

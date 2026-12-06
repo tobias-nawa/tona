@@ -55,8 +55,10 @@ Hardware classes and their numbers: [docs/hardware/](docs/hardware/README.md); b
 3. **Bit-exact or measured.** A refactor of compute code must produce identical tokens (`TONA_DETERMINISTIC=1`). A
    change that alters numbers needs the quality check in [docs/backends/README.md](docs/backends/README.md#checks).
 4. **All gates green** before you ask for review (`just lint` and `just test`, or `just ready`; [Code gates](#code-gates)). There are no exception lists.
-5. **Everything in English**: code, comments, identifiers, docs, commit messages. Every text follows
-   [docs/contribute/style.md](docs/contribute/style.md): short, action first, no fluff.
+5. **Plain US English, no AI slop**: code, comments, identifiers, docs, commit messages. Every text follows
+   [docs/contribute/style.md](docs/contribute/style.md) (including its anti-slop checklist: US spelling, `91.1%` without a
+   space, no em dashes, no marketing adjectives, no filler openers or trailing participle clauses, no decorative bolding,
+   and no duplicating tables in prose). Keep literal CLI names (`tona licence`) and existing file paths unchanged.
 6. **Symmetric model evaluations.** Any model recommendation or language-strength label in `data/modeldb/offer.json`,
    `README.md`, or the UI must come from measurements across all compared models and languages on the same benchmark
    set — never one-sided or guessed labels.

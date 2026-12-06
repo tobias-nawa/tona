@@ -20,10 +20,10 @@ Choose the decode and prefill execution model by platform and op density rather 
 
 | Workload and platform | Default architecture | Why |
 |---|---|---|
-| **HIP / CUDA decode and verify**, high op density (MoE, hybrid SSM, or looped models with >= ~400 small ops/pass: Qwen, Kolibri, Bolt, Inkling) | **Persistent megakernel** | Eliminates ~3–5 us launch and L2-drain bubbles per op (4–6 ms/pass on ~960 launches) via ~0.5 us grid barriers and keeps activations hot in L2/L3. |
-| **HIP / CUDA decode**, simple dense transformers (~8 ops/layer, >90 % time in large matvecs: e.g. Ministral 3) | **HIP / CUDA graph** (megakernel only if profiler shows >5 % launch overhead) | Matches megakernel speed without cross-op VGPR/LDS pressure or watchdog complexity. |
-| **Apple Metal (M1–M4)** | **Single command encoder + op fusion** (no persistent megakernel) | Metal lacks portable device-wide grid barriers and intra-encoder dispatches cost <1 us. |
-| **Prefill (all backends, `T >= 16`)** | **Separate tiled/WMMA GEMMs + FlashAttention** | Compute-bound; needs flexible grid scaling rather than a fixed persistent CU grid. |
+| HIP / CUDA decode and verify, high op density (MoE, hybrid SSM, or looped models with >= ~400 small ops/pass: Qwen, Kolibri, Bolt, Inkling) | Persistent megakernel | Eliminates ~3–5 us launch and L2-drain bubbles per op (4–6 ms/pass on ~960 launches) via ~0.5 us grid barriers and keeps activations hot in L2/L3. |
+| HIP / CUDA decode, simple dense transformers (~8 ops/layer, >90% time in large matvecs: e.g. Ministral 3) | HIP / CUDA graph (megakernel only if profiler shows >5% launch overhead) | Matches megakernel speed without cross-op VGPR/LDS pressure or watchdog complexity. |
+| Apple Metal (M1–M4) | Single command encoder + op fusion (no persistent megakernel) | Metal lacks portable device-wide grid barriers and intra-encoder dispatches cost <1 us. |
+| Prefill (all backends, `T >= 16`) | Separate tiled/WMMA GEMMs + FlashAttention | Compute-bound; needs flexible grid scaling rather than a fixed persistent CU grid. |
 
 ## Phases
 
@@ -35,10 +35,10 @@ Every phase ends with a gate; do not start the next before it is met and written
 | Phase | Work | Gate |
 |---|---|---|
 | 0 Inventory | the table below, one file per question under `research/measurements/<date>-<name>-<topic>.md`; ceiling written as "the ceiling is X, we are at Y, the next step is Z" | every row has a file or a stated reason it does not apply; watchdog limit and behavior after a timeout measured or cited |
-| P Proposal | `research/<nn>-<name>-backend-proposal.md`, modeled on `research/40-mac-backend-proposal.md`: a decision table (proposal, disadvantage), measured starting point, order of work, expected rates, risks | **the human decides**; the agent stops after the proposal and its PR text |
+| P Proposal | `research/<nn>-<name>-backend-proposal.md`, modeled on `research/40-mac-backend-proposal.md`: a decision table (proposal, disadvantage), measured starting point, order of work, expected rates, risks | the human decides; the agent stops after the proposal and its PR text |
 | M0 Kernels | throwaway benchmarks in `bench/<name>/`: expert matvec per quant type at B = 1, 2, 4, 8; dense matvec at B = 1 to 8; (linear-)attention step at short and long context; dequant bit-exact against `engine/gguf/quant.cpp` | every kernel has a measured time and share of bandwidth; the resident-pass estimate is rewritten from measured parts |
 | M1 Resident | the `Backend` implementation (`forward`, `commit`, `reset`, `recover`, slots, `save_state`/`load_state`, `stash`/`unstash`; `prefill` through `forward` first; MTP and DFlash may throw, [contract](README.md#drafts-optional)) on a model that fits resident | checks 1 to 3 below pass; decode measured with spread against the M0 estimate; the reference untouched or measured before and after (`isa-diff`, `bench-set`) |
-| M2 Offload | only where the class file says memory is short: expert slots, pinned RAM, SSD (pin rules of `engine/core/memory/budget.h`), a miss path (CPU compute or GPU wait, with a **cap** and **recovery**), prediction only after measuring its recall (`tools/cache_sim/`); cache size by measurement under background load (a larger Mac cache cut decode from 13.9 to 2.3 tok/s, `research/38-moe-on-mac.md`) | tokens identical to the resident run (`TONA_DETERMINISTIC=1`); no aborted pass or watchdog event in R8 (20 requests under pressure, `TONA_DIAG=1`, [measurement.md](../contribute/measurement.md#recipes), rule of three for zero events); rates with spread against the estimate |
+| M2 Offload | only where the class file says memory is short: expert slots, pinned RAM, SSD (pin rules of `engine/core/memory/budget.h`), a miss path (CPU compute or GPU wait, with a cap and recovery), prediction only after measuring its recall (`tools/cache_sim/`); cache size by measurement under background load (a larger Mac cache cut decode from 13.9 to 2.3 tok/s, `research/38-moe-on-mac.md`) | tokens identical to the resident run (`TONA_DETERMINISTIC=1`); no aborted pass or watchdog event in R8 (20 requests under pressure, `TONA_DIAG=1`, [measurement.md](../contribute/measurement.md#recipes), rule of three for zero events); rates with spread against the estimate |
 | M3 Speculation, prefill | MTP head (`has_mtp`, `mtp_fill`, `mtp_step`) at B = 2 to 8; prefill with `prefill_chunk() > 0` and its own matrix-unit path | bit-identity at all widths including drafts; a path that rounds differently only without the switch and with the Δ-NLL result; tokens per pass (code and text separately), decode and prefill rates with spread |
 | M4 More models | the backend reads shapes from the GGUF; license check ([research/42-model-licenses.md](../../research/42-model-licenses.md)); update the tier list in [docs/hardware/](../hardware/README.md) | M1 checks per model; a BENCHMARKS.md row per model and rate |
 
@@ -55,7 +55,7 @@ the text and hands it to the human ([step 12](../contribute/optimize-for-your-ha
 | Dispatch / launch cost, back to back and with a sync | us per dependent launch, per round trip (megakernel or many launches) |
 | In-kernel sync (grid barrier, CPU to GPU flag in host memory) | us per barrier; forward progress guaranteed? |
 | GPU clock after an idle gap of 0.1 to 30 ms | kernel time against gap (Mac: 3.3x slower for ~16 ms after 30 ms idle) |
-| **Watchdog and timeout** | limit in s, what happens, whether the queue survives ([watchdogs](#gpu-watchdogs-and-timeouts)) |
+| Watchdog and timeout | limit in s, what happens, whether the queue survives ([watchdogs](#gpu-watchdogs-and-timeouts)) |
 | Host link, pinned against pageable copies | GB/s per direction and both together |
 | CPU memory bandwidth and ISA (AVX-512, AVX2, NEON) | GB/s (reference: 72 on two CCDs, 58 on one) |
 | SSD: sequential, random 2 MB at queue depth 1 and 16 | GB/s, latency (method of `research/measurements/2026-11-11-mac-ssd.md`) |
@@ -67,9 +67,9 @@ Estimates follow [docs/hardware/README.md](../hardware/README.md#how-the-files-e
 1. `tona-check MODEL.gguf "PROMPT" -n N --backend NAME` against `cpu/ref_*.cpp` (f32): top-1 and logit deviation per step.
 2. `TONA_DETERMINISTIC=1`: every pass width 1 to `BMAX` gives bit-identical logits for a token alone, in a speculative pass and next
    to another slot ([Bit-identity](#bit-identity-and-quality)).
-3. `tona-hip-gen --multi-check` with `TONA_MULTI_DUMP` and `scripts/nll-compare.py`: upper end of the 95 % interval of the mean
+3. `tona-hip-gen --multi-check` with `TONA_MULTI_DUMP` and `scripts/nll-compare.py`: upper end of the 95% interval of the mean
    Δ-NLL below 0.01 nats.
-4. Speed: decode at least 70 % of the bandwidth bound of the pass; if lower, say what limits it with a measurement.
+4. Speed: decode at least 70% of the bandwidth bound of the pass; if lower, say what limits it with a measurement.
 
 ## Layout
 
@@ -151,7 +151,7 @@ Rule 1 of [AGENTS.md](../../AGENTS.md). Anything per pass or per token is measur
   verifies drafts by comparing: fixed reduction order (no atomic float add in a reduction that feeds logits), the same dot format
   at every width.
 - Without the switch a wide pass may round differently, but the quality check applies ([backends/README.md](README.md#checks)): Δ(-log p)
-  with the 95 % interval rule, KL and top-1, the task benchmark once for a new kind of change.
+  with the 95% interval rule, KL and top-1, the task benchmark once for a new kind of change.
 - Disagreement with `cpu/ref_*.cpp` (f32, `--check N`) beyond the format's quant noise is a bug.
 - A deliberate change of numbers (lower precision attention, a lossy approximation) is a lossy lever: [ASK](#where-to-ask-the-human).
 
@@ -166,7 +166,7 @@ backend's `AGENTS.md`.
 | AMD, Linux (reference) | `lockup_timeout` 2 s per drm job; KFD user queues are no drm job; KFD and MES have own timeouts (queue preemption 9 s, MES fence 2.1 s), then queues are reset | a reset takes the desktop with it; the megakernel pauses after 100 ms (`TONA_MEGA_YIELD_MS`); `research/23-waiting-in-kernel.md`, `research/09-gpu-reset.md` | from kernel source, not measured |
 | macOS, Metal | an event wait of 4.5 s completes, 5 s aborts with `kIOGPUCommandBufferCallbackErrorTimeout`; waiting counts as running | one timeout leaves the queue usable; repeated ones can end in `accessRevoked`; `2026-11-11-mac-timeout.md` | measured |
 | Windows, any API | TDR 2 s for a task the scheduler cannot preempt; five hangs in a minute bug-check | GPU reset, video memory purged, applications recreate the device | [V] [Microsoft Learn](https://learn.microsoft.com/en-us/windows-hardware/drivers/display/timeout-detection-and-recovery) |
-| NVIDIA, Linux, display on the same GPU | old notes: a few seconds with a display, none without; `cudaDevAttrKernelExecTimeout` reports it | Wayland on current drivers **unchecked**; query the attribute and test | [S] forum threads; [V] [CUDA runtime types](https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__TYPES.html) |
+| NVIDIA, Linux, display on the same GPU | old notes: a few seconds with a display, none without; `cudaDevAttrKernelExecTimeout` reports it | Wayland on current drivers unchecked; query the attribute and test | [S] forum threads; [V] [CUDA runtime types](https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__TYPES.html) |
 
 Rules for every platform:
 1. **No blocking call while the GPU waits on the CPU** (any synchronize, allocation or copy that needs the queue to drain); list
@@ -199,7 +199,7 @@ Rules for every platform:
 
 Decide by measurement in this order: (1) all experts resident; (2) hot ones resident, the rest on the CPU (host bandwidth: DDR5 72
 GB/s on the RX 9060 XT machine, 58 on one CCD, DDR4 about 40 [K]); (3) the rest streamed over the link or from the SSD. The hit-rate curve
-(33 % resident about 85 % hits, 67 % about 94 %) is a provisional llama.cpp anchor, unchecked below 33 %; replace it with the cache
+(33% resident about 85% hits, 67% about 94%) is a provisional llama.cpp anchor, unchecked below 33%; replace it with the cache
 simulation on your route traces (`tools/cache_sim/`). Dropping or substituting an expert on a miss (`TONA_MISS_DROP`) is a lossy lever.
 
 ### Quant formats

@@ -7,10 +7,10 @@ results: [research/measurements/2026-11-30-retrieval-yardstick.md](../../researc
 
 | File | What |
 |---|---|
-| `make_queries.py` | generates the query set from git at one commit: commit subjects, doc comments of definitions, identifiers, Markdown headings; 20 % held out by hash |
+| `make_queries.py` | generates the query set from git at one commit: commit subjects, doc comments of definitions, identifiers, Markdown headings; 20% held out by hash |
 | `paraphrase.py` | the paraphrase query set: samples items for offline writers, filters their queries by tf-idf overlap with the answer file, assembles `data/paraphrase-queries.jsonl` |
 | `data/` | the paraphrase set and what it is made of: writer outputs (`out-r1.json`, `out-r2.json`), item lists, writer instructions, the filter report, the corpus commit (`commit.txt`) |
-| `run_all.sh` | **one call on a fresh machine: venv, models, every arm, both query sets** (below) |
+| `run_all.sh` | one call on a fresh machine: venv, models, every arm, both query sets (below) |
 | `rcorpus.py` | the text files of a commit, cut into chunks by a token count (plain pieces by default, a model tokenizer for dense arms) |
 | `rlexical.py` | arms in plain Python: `grep`, `grep-rare`, own BM25, SQLite FTS5 (trigram, unicode61) |
 | `dense_arms.py` | `dense:`, `hybrid:`, `rerank:`, `late:` arms through sentence-transformers and transformers (venv below) |

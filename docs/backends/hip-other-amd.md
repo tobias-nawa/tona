@@ -18,7 +18,7 @@ From the [ROCm support page](https://rocm.docs.amd.com/en/latest/release/gpu_os_
 | gfx1100 | RX 7900 XTX, 7900 XT, 7900 GRE; PRO W7900 and W7800 | |
 | gfx1101 | RX 7800 XT, 7700 XT, 7700; PRO W7700, V710 (V710 only on Ubuntu) | |
 | gfx1102 | none | RX 7600 and relatives |
-| gfx1030 | PRO W6800 and V620 (V620 on Ubuntu only) | **every Radeon RX 6000 card** |
+| gfx1030 | PRO W6800 and V620 (V620 on Ubuntu only) | every Radeon RX 6000 card |
 
 "Not listed" is unofficial: it may run (`HSA_OVERRIDE_GFX_VERSION`, [K]) without a support promise. The reference
 toolchain is ROCm 10.1 under `work/rocm-10.1` ([reference-platform.md](reference-platform.md)); check which targets it
@@ -28,7 +28,7 @@ builds for before choosing a toolchain, and ask before a download above 5 GB.
 
 | Topic | RDNA4 gfx1200 (reference) | RDNA3 gfx110x | RDNA2 gfx103x |
 |---|---|---|---|
-| Matrix instructions | WMMA f16, bf16, fp8, int8, int4 (measured 93, 97, 186 TFLOPS, 183, 341 TOPS) | WMMA 16x16x16 f16, bf16, int8, int4, wave32 and wave64 [V] ([LLVM PR 164036](https://lists.llvm.org/pipermail/llvm-commits/Week-of-Mon-20251013/1756969.html)); **no FP8**; lower throughput per CU (not measured) | **none**; dot products through `v_dot4` / `sdot4` [K]; prefill on vector units |
+| Matrix instructions | WMMA f16, bf16, fp8, int8, int4 (measured 93, 97, 186 TFLOPS, 183, 341 TOPS) | WMMA 16x16x16 f16, bf16, int8, int4, wave32 and wave64 [V] ([LLVM PR 164036](https://lists.llvm.org/pipermail/llvm-commits/Week-of-Mon-20251013/1756969.html)); no FP8; lower throughput per CU (not measured) | none; dot products through `v_dot4` / `sdot4` [K]; prefill on vector units |
 | FP8 | yes | no | no |
 | Infinity Cache | 32 MiB on the 9060 XT | 32 to 96 MB [K] | 32 to 128 MB [K] |
 | PCIe | 5.0 x16 | 4.0 x16 (half the streaming rate) | 4.0 x16 |
@@ -48,7 +48,7 @@ generation, ROCm leads prompt processing ([discussions 15021](https://github.com
 
 | Technique | RDNA3 / RDNA2 |
 |---|---|
-| Megakernel with grid barrier and host flag | in principle yes (same HIP model); the risk is the same as on gfx1200: MES and KFD queue handling and the desktop sharing the GPU. Read `research/09-gpu-reset.md` and `research/23-waiting-in-kernel.md` before the first CPU wait; they are gfx1200 findings, **unchecked on other ISAs**, and many gfx1101 and gfx1030 reset reports exist ([S], `research/09-gpu-reset.md`) |
+| Megakernel with grid barrier and host flag | in principle yes (same HIP model); the risk is the same as on gfx1200: MES and KFD queue handling and the desktop sharing the GPU. Read `research/09-gpu-reset.md` and `research/23-waiting-in-kernel.md` before the first CPU wait; they are gfx1200 findings, unchecked on other ISAs, and many gfx1101 and gfx1030 reset reports exist ([S], `research/09-gpu-reset.md`) |
 | Expert pinning, slots, CPU AVX-512 path, budget rules | yes, shared |
 | Pinned-buffer rule (allocate once, no re-registering) | yes; it fixed most aborts on gfx1200 |
 | int8 dense path | maps to RDNA3 WMMA int8; not to gfx103x |
