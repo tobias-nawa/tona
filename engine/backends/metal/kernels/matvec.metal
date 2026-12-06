@@ -88,7 +88,10 @@ template <int B, int R>
 struct MvgDot<Q4K, B, R> {
     static inline void run(device const uchar* row, uint rs, thread const XRow (&xs)[B], uint k, uint lane,
                            thread float (&acc)[R][B]) {
-        rows_dot_fast32<Q4K, B, R>(row, 0u, rs, xs, k, lane, acc);
+        if (k >= 1024u)
+            rows_dot_q4k<B, R>(row, 0u, rs, xs, k, lane, acc);
+        else
+            rows_dot_fast32<Q4K, B, R>(row, 0u, rs, xs, k, lane, acc);
     }
 };
 
@@ -103,9 +106,45 @@ kernel void mve_q4k(device const uchar* w [[buffer(0)]], device const float* x [
     device const uchar* ws = mv_weights(w, ids, P, tg.y);
     XRow xs[1] = {x + (tg.y / P.xdiv) * P.xstride};
     float a[R][1];
-    rows_dot_fast32<Q4K, 1, R>(ws, r0, P.row_bytes, xs, P.k, lane, a);
+    if (P.k >= 1024u)
+        rows_dot_q4k<1, R>(ws, r0, P.row_bytes, xs, P.k, lane, a);
+    else
+        rows_dot_fast32<Q4K, 1, R>(ws, r0, P.row_bytes, xs, P.k, lane, a);
     if (lane == 0)
         for (int r = 0; r < R; ++r) y[tg.y * P.rows + r0 + r] = a[r][0];
+}
+
+// Fused gate + up + SwiGLU routed-expert Q4K matvec for B = 1, k >= 1024 (2 output rows = 4 weight rows/simdgroup).
+// Uses q4k_dot32_b1 (identical arithmetic to rows_dot_q4k + swiglu_v4) so B = 1 stays bit-identical to mvg_Q4K.
+kernel void mve_swiglu_q4k(device const uchar* wg [[buffer(0)]], device const uchar* wu [[buffer(1)]],
+                           device const float* x [[buffer(2)]], device float* y [[buffer(3)]],
+                           device const int* ids [[buffer(4)]], constant MvParams& P [[buffer(5)]],
+                           uint2 tg [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]],
+                           uint nsg [[simdgroups_per_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
+    const uint r0 = (tg.x * nsg + sg) * 2u;
+    if (r0 >= P.rows) return;
+    const ulong eoff = ulong(ids[tg.y]) * P.ebytes;
+    device const uchar* pg = wg + eoff + ulong(r0) * P.row_bytes;
+    device const uchar* pu = wu + eoff + ulong(r0) * P.row_bytes;
+    device const float* xs = x + (tg.y / P.xdiv) * P.xstride;
+    const uint sb0 = lane >> 3, l8 = lane & 7u, c = l8 >> 1, hc = l8 & 1u, n_sb = P.k >> 8;
+    const uint q_off = 16u + (c << 5) + (hc << 4), x_lo = (c << 6) + (hc << 4);
+    float ga[2] = {0.f, 0.f}, ua[2] = {0.f, 0.f};
+    for (uint sb = sb0; sb < n_sb; sb += 4u) {
+        const Q4kX32 xv = load_q4k_x32(xs + (sb << 8) + x_lo);
+        const ulong bo = ulong(sb) * 144u;
+        for (int r = 0; r < 2; ++r) {
+            if (r0 + uint(r) < P.rows) {
+                ga[r] += q4k_dot32_b1(pg + ulong(r) * P.row_bytes + bo, c, q_off, xv);
+                ua[r] += q4k_dot32_b1(pu + ulong(r) * P.row_bytes + bo, c, q_off, xv);
+            }
+        }
+    }
+    for (int r = 0; r < 2; ++r) {
+        if (r0 + uint(r) >= P.rows) break;
+        const float gv = simd_sum(ga[r]), uv = simd_sum(ua[r]);
+        if (lane == 0u) y[tg.y * P.rows + r0 + uint(r)] = (gv / (1.0f + exp(-gv))) * uv;
+    }
 }
 
 // The buffers of one expert's slots: its matrix, the inputs and outputs of all slots, the slot list
