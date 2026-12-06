@@ -1,4 +1,8 @@
-# Tona
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/tona-logo-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/brand/tona-logo-light.svg">
+  <img alt="Tona" src="docs/brand/tona-logo-light.svg" width="260">
+</picture>
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/tobias-nawa/tona)](https://github.com/tobias-nawa/tona/releases/latest)
