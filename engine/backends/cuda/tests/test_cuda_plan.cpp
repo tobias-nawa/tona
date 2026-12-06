@@ -313,6 +313,42 @@ void test_q4_plan() {
     EXPECT(!uma.pin_experts && !uma.host_embd && !uma.borrow_prefill_scratch);
 }
 
+void test_q4_resident_mtp_plan() {
+    // 24 GB GPU (RTX 4090) + Qwen4-35B-A3B Q4_K_M + MTP: maps tok_embd to host RAM so 256/256 experts + MTP stay
+    // resident with sweep_chunks = 1 instead of silently dropping MTP.
+    tona::Hparams q4_35 = coder_hp();
+    q4_35.n_layer = 40;
+    q4_35.d = 2048;
+    q4_35.hc_rank = 256;
+    q4_35.idx_heads = 4;
+    q4_35.idx_block = 4;
+    q4_35.n_expert = 256;
+    q4_35.n_expert_used = 8;
+    q4_35.expert_ff = 512;
+    q4_35.shexp_ff = 512;
+    const Q4SeqLayout sl35 = compute_q4_seq_layout(q4_35);
+    WeightPlan wp35;
+    wp35.embedding = 540ull * 1024 * 1024;
+    wp35.dense = 2500ull * 1024 * 1024;
+    wp35.dense_lm_head = 540ull * 1024 * 1024;
+    wp35.expert_bytes = 1769472ull;
+    wp35.experts = wp35.expert_bytes * 40 * 256;
+    OffloadLimits lim4090;
+    lim4090.max_ctx = 32768;
+    lim4090.seqs = 1;
+    lim4090.free_vram = 24100ull * 1024 * 1024;
+    lim4090.free_ram_bytes = 44ull * 1024 * 1024 * 1024;
+    const OffloadPlan r4090 = plan_q4_offload_vram(wp35, q4_35, sl35, lim4090, 930ull * 1024 * 1024);
+    EXPECT(r4090.dense_fits && r4090.resident && r4090.mtp_enabled);
+    EXPECT(r4090.slots_per_layer == 256 && r4090.sweep_chunks == 1);
+    lim4090.free_vram = 23200ull * 1024 * 1024;
+    const OffloadPlan tight = plan_q4_offload_vram(wp35, q4_35, sl35, lim4090, 930ull * 1024 * 1024);
+    EXPECT(tight.dense_fits && tight.resident && tight.mtp_enabled && tight.host_embd);
+    const tona::backend::PassCosts pc_off = cuda_pass_costs_qwen4exp();
+    const tona::backend::PassCosts pc_res = cuda_pass_costs_qwen4exp(true, 1008.0);
+    EXPECT(pc_res.pass[1] < pc_off.pass[1] && pc_res.fill < pc_off.fill);
+}
+
 void test_nh_plan() {
     tona::NemotronHparams h;
     h.n_layer = 88;
@@ -446,6 +482,7 @@ int main() {
         test_lru_cache();
         test_mtp_and_prefill_plan();
         test_q4_plan();
+        test_q4_resident_mtp_plan();
         test_nh_plan();
     });
 }

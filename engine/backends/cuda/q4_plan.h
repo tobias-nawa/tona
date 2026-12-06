@@ -164,12 +164,20 @@ inline OffloadPlan plan_q4_offload_vram(const WeightPlan& wp, const Hparams& h, 
     p.usable_vram_bytes = usable;
 
     p.prefill_chunk = choose_q4_prefill_chunk(lim.max_ctx, usable, lim.requested_prefill_chunk);
+    const size_t pf_res =
+        (p.prefill_chunk > 0) ? estimate_q4_prefill_pool_bytes(h, p.prefill_chunk, lim.max_ctx, wp.expert_bytes, 1) : 0;
+    const size_t mtp_b = lim.enable_mtp ? estimate_q4_mtp_vram(mtp_weights_bytes, wp, h, sl, lim.seqs, lim.max_ctx) : 0;
+    // Resident prefill never copies experts over PCIe, so sweep = 1 avoids dead multi-chunk lane/stage VRAM.
+    if (try_plan_resident(wp, state_kv, pf_res, mtp_b, lim, p)) {
+        p.sweep_chunks = 1;
+        p.prefill_pool_bytes = pf_res;
+        return p;
+    }
+
     p.sweep_chunks = choose_q4_sweep(h, p.prefill_chunk, usable, lim.max_ctx, lim.sweep_override);
     p.prefill_pool_bytes =
         estimate_q4_prefill_pool_bytes(h, p.prefill_chunk, lim.max_ctx, wp.expert_bytes, p.sweep_chunks);
     const size_t static_pf = (p.prefill_chunk > 0) ? p.prefill_pool_bytes : 0;
-    const size_t mtp_b = lim.enable_mtp ? estimate_q4_mtp_vram(mtp_weights_bytes, wp, h, sl, lim.seqs, lim.max_ctx) : 0;
-    if (try_plan_resident(wp, state_kv, static_pf, mtp_b, lim, p)) return p;
 
     plan_host_tier(wp, lim, p);
     const size_t emb_vram = p.host_embd ? 0 : wp.embedding;
@@ -200,10 +208,22 @@ inline OffloadPlan plan_q4_offload_vram(const WeightPlan& wp, const Hparams& h, 
     return p;
 }
 
-// Calibrated RTX 5060 Ti 16 GB cost table (ms) for 58 GB Coder IQ1_M + external mtp-q8_0.
-inline backend::PassCosts cuda_pass_costs_qwen4exp() {
+// Calibrated NVIDIA speculative cost table (ms) for qwen4exp + external mtp-q8_0.
+// Offload: RTX 5060 Ti 16 GB (58 GB Coder IQ1_M). Resident: RTX 4090 24 GB (Qwen4-35B-A3B Q4_K_M), scaled by BW.
+inline backend::PassCosts cuda_pass_costs_qwen4exp(bool resident = false, double bw_gbps = 1008.0) {
     backend::PassCosts c{};
     c.dflash_gate = true;
+    if (resident) {
+        const double scale = std::clamp(1008.0 / std::max(100.0, bw_gbps), 0.5, 4.0);
+        const double p[backend::BMAX + 1] = {0.0, 6.2, 7.1, 7.9, 8.7, 9.6, 10.5, 11.4, 12.3};
+        for (int i = 0; i <= backend::BMAX; ++i) {
+            c.pass[i] = p[i] * scale;
+            c.multi[i] = p[i] * scale;
+        }
+        c.fill = 0.9 * scale;
+        c.step = 0.7 * scale;
+        return c;
+    }
     const double p[backend::BMAX + 1] = {0.0, 34.0, 41.2, 47.2, 58.0, 65.0, 70.0, 81.0, 90.8};
     for (int i = 0; i <= backend::BMAX; ++i) {
         c.pass[i] = p[i];

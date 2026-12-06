@@ -65,7 +65,7 @@ public:
             pf_ = std::make_unique<Q4PrefillEngine>(m, *w_, op.prefill_chunk, max_ctx_, run_->stream(),
                                                     Q4PfPlan{op.ring_depth, op.ring_experts, op.sweep_chunks});
         }
-        pass_costs_ = cuda_pass_costs_qwen4exp();
+        pass_costs_ = cuda_pass_costs_qwen4exp(w_->resident(), dev_.bw_gbps);
         info_.name = dev_.arch_name;
         info_.vram_bytes = w_->total_bytes() + run_->allocated_bytes() + (pf_ ? pf_->allocated_bytes() : 0);
         info_.pinned_bytes = w_->pinned_bytes();

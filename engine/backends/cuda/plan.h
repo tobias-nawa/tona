@@ -250,18 +250,41 @@ inline int compute_vram_slots(size_t usable, size_t fixed, size_t per_slot, int 
 
 inline bool try_plan_resident(const WeightPlan& wp, size_t state_kv, size_t static_pf, size_t mtp_b,
                               const OffloadLimits& lim, OffloadPlan& p) {
+    if (lim.forced_slots >= 0) return false;
     const size_t base = wp.embedding + wp.dense + state_kv + kDecodeScratchBytes + static_pf;
-    const bool res_mtp = (mtp_b > 0 && base + mtp_b + wp.experts <= p.usable_vram_bytes);
-    if (lim.forced_slots >= 0 || base + (res_mtp ? mtp_b : 0) + wp.experts > p.usable_vram_bytes) return false;
-    p.mtp_enabled = res_mtp;
-    p.mtp_vram_bytes = res_mtp ? mtp_b : 0;
-    p.prefill_scratch_bytes = static_pf;
-    p.fixed_vram_bytes = base + p.mtp_vram_bytes;
-    p.dense_fits = true;
-    p.slots_per_layer = p.n_expert;
-    p.expert_vram_bytes = wp.experts;
-    p.resident = true;
-    return true;
+    if (base + mtp_b + wp.experts <= p.usable_vram_bytes) {
+        p.mtp_enabled = (mtp_b > 0);
+        p.mtp_vram_bytes = mtp_b;
+        p.prefill_scratch_bytes = static_pf;
+        p.fixed_vram_bytes = base + mtp_b;
+        p.dense_fits = true;
+        p.slots_per_layer = p.n_expert;
+        p.expert_vram_bytes = wp.experts;
+        p.resident = true;
+        return true;
+    }
+    // When a requested MTP drafter barely pushes all-resident weights over VRAM (e.g. Qwen4-35B-A3B Q4_K_M + MTP on
+    // 24 GB), map tok_embd (~500 MB, read once per token) in zero-copy host RAM so all experts + MTP stay resident.
+    constexpr size_t kHostHeadroom = 4500ull * 1000 * 1000;
+    size_t avail_ram = lim.free_ram_bytes;
+    if (lim.ram_cap_bytes > 0) avail_ram = std::min(avail_ram, lim.ram_cap_bytes);
+    const bool map_emb = mtp_b > 0 && lim.can_map_host && wp.embedding > 0 && avail_ram > kHostHeadroom &&
+                         wp.embedding <= avail_ram - kHostHeadroom;
+    const size_t base_he = wp.dense + state_kv + kDecodeScratchBytes + static_pf;
+    if (map_emb && base_he + mtp_b + wp.experts <= p.usable_vram_bytes) {
+        p.host_embd = true;
+        p.pinned_ram_bytes = wp.embedding;
+        p.mtp_enabled = true;
+        p.mtp_vram_bytes = mtp_b;
+        p.prefill_scratch_bytes = static_pf;
+        p.fixed_vram_bytes = base_he + mtp_b;
+        p.dense_fits = true;
+        p.slots_per_layer = p.n_expert;
+        p.expert_vram_bytes = wp.experts;
+        p.resident = true;
+        return true;
+    }
+    return false;
 }
 
 inline void resolve_borrow_and_slots(const WeightPlan& wp, const Qwen35Hparams& h, size_t base_fixed,

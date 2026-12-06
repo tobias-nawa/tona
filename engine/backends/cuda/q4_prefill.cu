@@ -8,6 +8,7 @@
 #include "backends/cuda/kernels/ops.h"
 #include "backends/cuda/kernels/prefill_ops.h"
 #include "backends/cuda/kernels/q4_ops.h"
+#include "backends/cuda/kernels/q4_qsa_score.h"
 #include "backends/cuda/q4_prefill.h"
 #include "base/env.h"
 #include "core/host_logits.h"
@@ -310,8 +311,7 @@ void Q4PrefillEngine::run_deltanet_layer(Q4SeqState& seq, uint32_t l, uint32_t d
     const int dn_n = n_tok * vd;
     kern::k_f32_to_f16<<<(dn_n + 255) / 256, 256, 0, st>>>(dn_out, m_.a_f16, dn_n);
     gemm_mat(dn.ssm_out, m_.a_f16, m_.dn_qkv, n_tok, st);
-    kern::k_hc_combine<<<dim3((h_.d + 255) / 256, n_tok), 256, 0, st>>>(
-        m_.R, m_.dn_qkv, m_.inject, static_cast<int>(h_.d), static_cast<int>(h_.n_hc), n_tok);
+    kern::launch_hc_combine({m_.R, m_.dn_qkv, m_.inject, static_cast<int>(h_.d), static_cast<int>(h_.n_hc), n_tok}, st);
 }
 
 void Q4PrefillEngine::run_qsa_sparse_attn(Q4SeqState& seq, const DevQsa& qsa, uint32_t qsa_idx, int n_tok, int64_t pos0,
@@ -399,7 +399,7 @@ void Q4PrefillEngine::run_qsa_layer(Q4SeqState& seq, uint32_t l, uint32_t qsa_id
                               static_cast<int>(h_.rope_dims),
                               w_.rope_mscale(),
                               h_.rms_eps};
-    kern::k_qsa_idx_update<<<1, std::max<int>(128, static_cast<int>(h_.idx_dim)), 0, st>>>(ua);
+    kern::launch_qsa_idx_update_batch(ua, pos0, n_tok, st);
 
     kern::AttnPrepArgs pa{m_.at_qfull,
                           m_.at_k,
@@ -446,8 +446,7 @@ void Q4PrefillEngine::run_qsa_layer(Q4SeqState& seq, uint32_t l, uint32_t qsa_id
     kern::k_attn_gate<<<(an + 255) / 256, 256, 0, st>>>(attn_out, m_.at_gate, an);
     kern::k_f32_to_f16<<<(an + 255) / 256, 256, 0, st>>>(attn_out, m_.a_f16, an);
     gemm_mat(qsa.o, m_.a_f16, m_.at_q, n_tok, st);
-    kern::k_hc_combine<<<dim3((h_.d + 255) / 256, n_tok), 256, 0, st>>>(
-        m_.R, m_.at_q, m_.inject, static_cast<int>(h_.d), static_cast<int>(h_.n_hc), n_tok);
+    kern::launch_hc_combine({m_.R, m_.at_q, m_.inject, static_cast<int>(h_.d), static_cast<int>(h_.n_hc), n_tok}, st);
 }
 
 }  // namespace tona::cuda
