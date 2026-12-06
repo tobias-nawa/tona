@@ -16,6 +16,8 @@ namespace {
 template <uint32_t T>
 __global__ void __launch_bounds__(WAVE* ROWS_PER_BLOCK) k_expert_mv(ExpertMv a, int64_t row_bytes, int L) {
     if constexpr (T == 16) load_iq2xxs_lds();  // before the barrier in TABS_DECL
+    if constexpr (T == 17) load_iq2xs_lds();
+    if constexpr (T == 19 || T == 29) load_iq1s_lds();
     TABS_DECL;
     const int slot = blockIdx.y;
     const int xi = a.x_div > 1 ? slot / a.x_div : slot;
@@ -42,6 +44,8 @@ void launch(const ExpertMv& a, hipStream_t st) {
 template <uint32_t T, int NB>
 __global__ void __launch_bounds__(WAVE* ROWS_PER_BLOCK) k_batch_mv(BatchMv a, int64_t row_bytes, int L) {
     if constexpr (T == 16) load_iq2xxs_lds();
+    if constexpr (T == 17) load_iq2xs_lds();
+    if constexpr (T == 19 || T == 29) load_iq1s_lds();
     TABS_DECL;
     const int lane = threadIdx.x % WAVE, per_wave = WAVE / L;
     const int64_t r = ((int64_t)blockIdx.x * ROWS_PER_BLOCK + threadIdx.x / WAVE) * per_wave + lane / L;
@@ -149,6 +153,8 @@ __global__ void __launch_bounds__(WAVE* ROWS_PER_BLOCK) k_expert_mv_uniq(ExpertM
     const int u = blockIdx.y;
     if (u >= a.grp->n_uniq) return;
     if constexpr (T == 16) load_iq2xxs_lds();
+    if constexpr (T == 17) load_iq2xs_lds();
+    if constexpr (T == 19 || T == 29) load_iq1s_lds();
     TABS_DECL;
     const int lane = threadIdx.x % WAVE, per_wave = WAVE / L;
     const int64_t r = ((int64_t)blockIdx.x * ROWS_PER_BLOCK + threadIdx.x / WAVE) * per_wave + lane / L;

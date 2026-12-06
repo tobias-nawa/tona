@@ -40,11 +40,11 @@ __device__ __forceinline__ int dot4_signed_mask(int g, int m, int x) { return do
 
 // Tables of the grid formats: in the kernels from LDS (see k_matvec_q8), otherwise from device memory
 struct Tabs {
-    const uint64_t* iq2s;
-    const uint32_t* iq3xxs;
-    const uint32_t* iq3s;
-    const uint64_t* m8;
-    const uint64_t* m3;
+    const uint64_t* iq2s = nullptr;
+    const uint32_t* iq3xxs = nullptr;
+    const uint32_t* iq3s = nullptr;
+    const uint64_t* m8 = nullptr;
+    const uint64_t* m3 = nullptr;
 };
 
 // Sub-block sub (32 values) unpacked: 8 words of 4 int8 weights (unsigned if q8_unsigned<T>), a scale per 16-value

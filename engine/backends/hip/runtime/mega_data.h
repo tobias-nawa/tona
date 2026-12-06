@@ -45,6 +45,14 @@ struct MegaExpertData {
     // upload, Mega::drop_page_cache); the routing policies point into these
     std::vector<std::unique_ptr<std::vector<float>>> route_bias_;
     int elastic_steps_ = 0, elastic_k_ = 4;  // generations planned, slots per layer in one
+    // GPU-side all-hit bypass (TONA_GPU_HIT_BYPASS): VRAM mirror of cache_[l].where (slot index or -1)
+    int32_t* slot_map_dev_ = nullptr;
+    std::vector<int32_t> slot_map_host_;
+    std::vector<std::unordered_map<int, int>> slot_owner_;
+    std::vector<std::pair<uint32_t, int>> bypass_misses_;
+    bool gpu_hit_bypass_ = false;
+    bool slot_map_dirty_ = true;
+    bool bypass_pass_ = false;
 };
 
 // MTP head: the third program, its buffers and the truncated vocabulary head

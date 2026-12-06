@@ -1,6 +1,7 @@
 // Mega::build(): the op programs and everything they point to.
 #include "backends/hip/runtime/mega_build.h"
 
+#include "backends/hip/kernels/mega_ops.h"
 #include "backends/hip/runtime/arch_registry.h"
 #include "backends/hip/runtime/mega_dump.h"
 #include "backends/hip/runtime/mega_util.h"
@@ -31,6 +32,12 @@ void ProgramBuilder::run(ArchProgram& arch) {
     setup_host_io();
     g_.init_kv_dynamic();
     arch.build_target();
+    if (g_.gpu_hit_bypass_) {
+        bool used = false;
+        for (const MegaOp& op : g_.ops_)
+            if (op.kind == OP_HOST_WAIT && op.p[4]) used = true;
+        if (!used) g_.gpu_hit_bypass_ = false;
+    }
     if (g_.mtp_on_) arch.build_mtp();
     setup_diagnostics();
     if (g_.drafter_) arch.build_drafter();
