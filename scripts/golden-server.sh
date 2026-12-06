@@ -95,7 +95,7 @@ start_server() {
     pid=$!
     for _ in $(seq 1 900); do
         kill -0 "$pid" 2>/dev/null || { echo "server exited early, see $out/server.log"; exit 1; }
-        if curl -fs "http://127.0.0.1:$port/status" 2>/dev/null | python3 -I -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("ready") else 1)' 2>/dev/null; then
+        if python3 -I -c 'import json,sys,urllib.request; sys.exit(0 if json.loads(urllib.request.urlopen(sys.argv[1], timeout=2).read()).get("ready") else 1)' "http://127.0.0.1:$port/status" 2>/dev/null; then
             return 0
         fi
         sleep 1

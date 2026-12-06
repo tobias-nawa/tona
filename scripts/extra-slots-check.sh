@@ -72,7 +72,7 @@ run_arm() { # NAME EXTRA(0|1)
     pid=$!
     for _ in $(seq 1 120); do
         kill -0 "$pid" 2>/dev/null || { echo "server exited early, see $out/$name.log"; exit 1; }
-        if curl -fs "http://127.0.0.1:$port/status" 2>/dev/null | python3 -I -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("ready") else 1)' 2>/dev/null; then break; fi
+        if python3 -I -c 'import json,sys,urllib.request; sys.exit(0 if json.loads(urllib.request.urlopen(sys.argv[1], timeout=2).read()).get("ready") else 1)' "http://127.0.0.1:$port/status" 2>/dev/null; then break; fi
         sleep 1
     done
     python3 -I "$client" "http://127.0.0.1:$port" "$out/$name.json" >"$out/$name.stats"

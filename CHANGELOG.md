@@ -105,3 +105,7 @@ under `research/`, the code of the engine, and measured speeds.
 - Supported: AMD Radeon RX 9060 XT (16 GB) with 64 GB of DDR5 on Linux. Apple silicon with macOS 15 or newer is
   experimental (see above): Coder only, one agent. Other hardware is not supported yet.
 - Not built yet, no date promised: reading documents and images, audio to text, reading aloud, image generation.
+
+[Unreleased]: https://github.com/tobias-nawa/tona/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/tobias-nawa/tona/compare/v0.1.0...v1.0.0
+[0.1.0]: https://github.com/tobias-nawa/tona/releases/tag/v0.1.0

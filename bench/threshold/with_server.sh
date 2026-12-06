@@ -26,7 +26,7 @@ systemd-run --user --scope -q -p "MemoryMax=$limit" -p MemorySwapMax=0 env OMP_N
 spid=$!
 for _ in $(seq 1 300); do
   kill -0 "$spid" 2>/dev/null || { echo "server exited, see $log" >&2; exit 1; }
-  curl -fs http://127.0.0.1:"$port"/status 2>/dev/null | python3 -I -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("ready") else 1)' 2>/dev/null && break
+  python3 -I -c 'import json,sys,urllib.request; sys.exit(0 if json.loads(urllib.request.urlopen(sys.argv[1], timeout=2).read()).get("ready") else 1)' "http://127.0.0.1:$port/status" 2>/dev/null && break
   sleep 2
 done
 PORT=$port "$@"

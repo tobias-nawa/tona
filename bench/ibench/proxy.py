@@ -55,7 +55,9 @@ def make_handler(upstream: str, out_path: str):
             self.send_response(resp.status)
             for k, v in resp.getheaders():
                 if k.lower() not in HOP:
-                    self.send_header(k, v)
+                    clean_k = k.replace("\r", "").replace("\n", "")
+                    clean_v = v.replace("\r", "").replace("\n", "")
+                    self.send_header(clean_k, clean_v)
             self.end_headers()
             while chunk := resp.read1(65536):
                 self.wfile.write(chunk)

@@ -41,3 +41,29 @@ updates:
     groups:
       hooks:
         patterns: ["*"]
+
+  - package-ecosystem: gomod
+    directory: /app
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build
+      include: scope
+    cooldown:
+      default-days: 7
+    groups:
+      go:
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: /bench/polyglot/ts
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build
+      include: scope
+    cooldown:
+      default-days: 7
+    groups:
+      npm:
+        patterns: ["*"]

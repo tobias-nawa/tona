@@ -1,5 +1,10 @@
 # Tona
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/tobias-nawa/tona)](https://github.com/tobias-nawa/tona/releases/latest)
+[![CI](https://github.com/tobias-nawa/tona/actions/workflows/check.yml/badge.svg)](https://github.com/tobias-nawa/tona/actions/workflows/check.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/tobias-nawa/tona/badge)](https://scorecard.dev/viewer/?uri=github.com/tobias-nawa/tona)
+
 Your local AI Assistant for the Desktop PC.
 
 No single local model fits every task and every machine. Pick what you do — coding with agents, research, or multilingual knowledge — and Tona recommends models that fit your exact GPU memory and system RAM continuously, spreading large models across GPU memory, system RAM, and SSD so they run fast from 8 GB / 12 GB desktop GPUs and 16 GB+ Macs up to flagship workstations.
