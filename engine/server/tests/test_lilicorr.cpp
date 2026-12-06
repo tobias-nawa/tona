@@ -342,6 +342,63 @@ void test_gpu_lilicorr_wiring(const tona::test::TempDir& dir) {
     tona::test::unset_env("TONA_LILICORR_CHECK");
 }
 
+// Verifies DFlash2 PickFn early-exit / greedy parity and Generator sampled + greedy wiring with a DFlash2 drafter.
+void test_dflash2_sampled_walk(const tona::test::TempDir& dir) {
+    const auto base = tona::load_model(write_tiny_bolt(dir, "bolt_d2_smp.gguf"));
+    tona::Tokenizer tok(base->gguf());
+    const tona::server::ChatFormat& chat = tona::server::chat_format(base->chat_family());
+
+    DraftCfg c;
+    c.block_size = 4, c.lilicorr = false, c.sel_rank = 4, c.sel_topk = 4, c.with_sinks = false, c.with_scales = false;
+    const auto dr = tona::server::make_drafters(*base, write_draft(dir, "d2_smp.gguf", c), "");
+    EXPECT(dr.dflash && !dr.dflash->has_lilicorr());
+
+    std::vector<float> lg((size_t)3 * VOCAB, -1.0f), gate((size_t)3 * 4, 0.25f);
+    for (size_t s = 0; s < 3; s++) {
+        lg[s * VOCAB + 2] = 3.0f;
+        lg[s * VOCAB + 3] = 2.0f;
+        lg[s * VOCAB + 4] = 1.0f;
+        lg[s * VOCAB + 5] = 0.5f;
+    }
+    const auto greedy = dr.dflash->select(1, lg.data(), gate.data(), 4);
+    const auto via_pick = dr.dflash->select(1, lg.data(), gate.data(), 4, nullptr,
+                                            [](const std::vector<int32_t>&, const std::vector<float>& sc) {
+                                                return (int)(std::max_element(sc.begin(), sc.end()) - sc.begin());
+                                            });
+    EXPECT(greedy == via_pick);
+    // Negative return -(r + 1) emits candidate r and stops drafting subsequent slots
+    int calls = 0;
+    const auto stopped = dr.dflash->select(1, lg.data(), gate.data(), 4, nullptr,
+                                           [&](const std::vector<int32_t>&, const std::vector<float>&) {
+                                               return ++calls == 2 ? -2 : 0;  // stop on slot 1 after picking rank 1
+                                           });
+    EXPECT(calls == 2 && stopped.size() == 2);
+
+    // Generator greedy (T=0) is deterministic; sampled (T=0.7, top_p=0.85, watermark on) runs cleanly end-to-end
+    auto run_gen = [&](const tona::server::Sampling& smp) {
+        MockBackend mg(VOCAB, D, 4);
+        tona::server::Generator gen(*base, mg, dr.dflash.get(), tok, chat);
+        gen.prefill({1, 2, 3});
+        std::vector<int32_t> out;
+        gen.generate(
+            6,
+            [&](int32_t t) {
+                out.push_back(t);
+                return out.size() < 6;
+            },
+            smp);
+        return out;
+    };
+    tona::server::Sampling g_smp;
+    g_smp.temperature = 0.0f;
+    EXPECT(run_gen(g_smp) == run_gen(g_smp));
+    tona::server::Sampling s_smp;
+    s_smp.temperature = 0.7f, s_smp.top_p = 0.85f, s_smp.top_k = 4, s_smp.seed = 42, s_smp.mark = true;
+    const auto s1 = run_gen(s_smp);
+    const auto s2 = run_gen(s_smp);
+    EXPECT(s1.size() == 6 && s1 == s2);
+}
+
 }  // namespace
 
 int main() {
@@ -355,5 +412,6 @@ int main() {
         test_dflash2_and_refusals(dir);
         test_server_wiring(dir);
         test_gpu_lilicorr_wiring(dir);
+        test_dflash2_sampled_walk(dir);
     });
 }

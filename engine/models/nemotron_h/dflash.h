@@ -10,6 +10,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -41,9 +42,12 @@ public:
     // [n - 1][vocab] and gates [n - 1][rank], and LiLiCorr head over logits, pass_hidden [slots][d] and anchor [d]
     int32_t mask_token() const { return mask_token_; }
     void embed(int32_t token, float* out) const;
+    // Optional picker for sampled speculative drafting: receives top-k candidate token IDs and their bigram-adjusted
+    // logits for one slot, returning the chosen candidate index in [0, top_k). When empty, walks greedily (argmax).
+    using PickFn = std::function<int(const std::vector<int32_t>& cand, const std::vector<float>& scores)>;
     // probs (optional): softmax of the scores at the chosen candidate per position, estimate of acceptance
     std::vector<int32_t> select(int32_t last, const float* logits, const float* gate, int n,
-                                std::vector<float>* probs = nullptr) const;
+                                std::vector<float>* probs = nullptr, const PickFn& pick = {}) const;
     std::vector<int32_t> select_lilicorr(const float* logits, const float* pass_hidden, const float* anchor_ctx,
                                          std::vector<float>* probs = nullptr, LiLiCorrLattice* lattice = nullptr) const;
 
