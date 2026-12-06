@@ -95,7 +95,7 @@ package or repository declares (PyPI metadata, GitHub licence field).
 | Homebrew `openssl@3` | same, linked statically into the macOS `tona` | Apache-2.0 (`licenses/openssl-LICENSE.txt`) |
 | ccache 4.14.4 (distribution package on Linux; Windows release zip, SHA-256 pinned) | CI jobs of `.github/workflows/tests.yml` that compile: caches compiler output, runs only in CI, not shipped | GPL-3.0-or-later (run as a separate program; the output of the compiler is not affected) |
 | OpenSSL 4.1.0 (release tarball, SHA-256 pinned) | `scripts/ci-openssl4.sh`, CI job `engine-openssl4`: built in the job to test the updater against the 4.x series, not shipped | Apache-2.0 (`licenses/openssl-LICENSE.txt`) |
-| actions/checkout, actions/setup-python, actions/cache, actions/attest, actions/upload-artifact, actions/download-artifact | `.github/workflows/` | MIT |
+| actions/checkout, actions/setup-python, actions/cache, actions/attest, actions/attest-sbom, actions/upload-artifact, actions/download-artifact | `.github/workflows/` | MIT |
 | azure/login, azure/artifact-signing-action | `.github/workflows/release.yml` (Windows Authenticode signing via OIDC) | MIT |
 | github/codeql-action | `.github/workflows/codeql.yml`, `scorecard.yml` | MIT |
 | ossf/scorecard-action | `.github/workflows/scorecard.yml` | Apache-2.0 |
