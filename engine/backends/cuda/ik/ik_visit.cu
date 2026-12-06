@@ -206,7 +206,7 @@ void IkForward::Impl::attention(const Inkling2Visit& v, float* in[3], float* out
     prof.mark(kPartOproj);
 }
 
-void IkForward::Impl::moe(const Inkling2Layer& L, float* y, float* out) {
+void IkForward::Impl::moe(uint32_t layer, const Inkling2Layer& L, float* y, float* out) {
     const int d = (int)h.d, ff = (int)h.expert_ff, nu = (int)h.n_used, nw = nt * nu;  // nw: (token, expert) pairs
     const MoeWeights& w = L.moe;
     // Wide passes fused F16 conversion into run_visit; narrow passes run parallel 72-SM Q8 quantize here
@@ -233,7 +233,7 @@ void IkForward::Impl::moe(const Inkling2Layer& L, float* y, float* out) {
     kern::MatvecArgs a{};
     a.xq = qx_y.xq.as<int8_t>(), a.meta = qx_y.meta.as<kern::Q8Meta>(), a.exp_ids = ids, a.n_used = nu, a.n_work = nw;
     a.nb = 1, a.x_div = nu, a.k = d, a.out_rows = 2 * ff;
-    a.exp_ptrs = exp_ptrs(*w.gate_exps);
+    a.exp_ptrs = exp_ptrs(layer, *w.gate_exps);
     a.w = a.exp_ptrs ? nullptr : raw(*w.gate_exps).as<uint8_t>();
     a.y = sc("gu", (size_t)nw * 2 * ff);
     a.row_bytes = type_row_bytes(w.gate_exps->type, d), a.exp_bytes = a.row_bytes * 2 * ff;
@@ -248,7 +248,7 @@ void IkForward::Impl::moe(const Inkling2Layer& L, float* y, float* out) {
     prof.mark(kKindMisc);
     kern::MatvecArgs b = a;
     b.xq = qx_act.xq.as<int8_t>(), b.meta = qx_act.meta.as<kern::Q8Meta>(), b.x_div = 1, b.k = ff, b.out_rows = d;
-    b.exp_ptrs = exp_ptrs(*w.down_exps);
+    b.exp_ptrs = exp_ptrs(layer, *w.down_exps);
     b.w = b.exp_ptrs ? nullptr : raw(*w.down_exps).as<uint8_t>();
     b.y = sc("ey", (size_t)nw * d);
     b.row_bytes = type_row_bytes(w.down_exps->type, ff), b.exp_bytes = b.row_bytes * d;
@@ -308,7 +308,7 @@ void IkForward::Impl::run_visit(const Inkling2Visit& v) {
     }
     prof.mark(kPartResid);
     if (!trace) {  // combine, convolution and residual add in one kernel
-        moe(L, y, nullptr);
+        moe(v.layer, L, y, nullptr);
         IkConvArgs ca = conv_args(slots[v.slot].hist_f, nullptr, w32(*L.ffn_post_conv), cur, nullptr, (int)h.d);
         ca.ey = sc("ey", 0), ca.wts = sc("wts", 0), ca.n_used = (int)h.n_used;
         ca.add = x + (size_t)tok_off * h.d;
@@ -319,7 +319,7 @@ void IkForward::Impl::run_visit(const Inkling2Visit& v) {
         return;
     }
     float* f = sc("f", d);
-    moe(L, y, f);
+    moe(v.layer, L, y, f);
     float* fc = sc("fc", d);
     conv(slots[v.slot].hist_f, f, w32(*L.ffn_post_conv), fc, nullptr, (int)h.d);
     note("ffn_out", v.slot, fc, d);
