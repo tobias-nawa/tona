@@ -42,6 +42,8 @@ PRE_COMMIT_REPO = re.compile(r"^\s*-\s+repo:\s*(\S+)")
 PRE_COMMIT_REV = re.compile(r"^\s*rev:\s*(\S+)")
 PRE_COMMIT_DEPS = re.compile(r"additional_dependencies:\s*\[(.*)\]")
 USES = re.compile(r"^\s*(?:-\s+)?uses:\s*([^\s#]+)")
+CONTAINER_IMAGE = re.compile(r"^\s*(?:container|image):\s*[\"']?([^\s#\"']+)[\"']?")
+FROM_IMAGE = re.compile(r"^\s*FROM(?:\s+--\S+)*\s+(\S+)", re.IGNORECASE)
 
 
 def normal(name: str) -> str:
@@ -102,6 +104,12 @@ def pre_commit_file(name: str, text: str) -> tuple[list[str], list[str]]:
 def workflow_file(name: str, text: str) -> tuple[list[str], list[str]]:
     names, problems = [], []
     for number, line in enumerate(text.splitlines(), start=1):
+        img = CONTAINER_IMAGE.match(line)
+        if img:
+            image = img.group(1)
+            if not image.startswith("${{") and "@sha256:" not in image:
+                problems.append(f"{name}:{number}: container image `{image}` is not pinned to a `@sha256:` digest")
+            continue
         match = USES.match(line)
         if not match or match.group(1).startswith("./"):
             continue
@@ -115,6 +123,46 @@ def workflow_file(name: str, text: str) -> tuple[list[str], list[str]]:
         if not SHA40.match(pinned):
             problems.append(f"{name}:{number}: `{ref}` is not pinned to a full commit SHA")
     return names, problems
+
+
+def containerfile(name: str, text: str) -> tuple[list[str], list[str]]:
+    problems = []
+    for number, line in enumerate(text.splitlines(), start=1):
+        match = FROM_IMAGE.match(line)
+        if not match:
+            continue
+        image = match.group(1)
+        if image.lower() != "scratch" and "@sha256:" not in image:
+            problems.append(f"{name}:{number}: base image `{image}` is not pinned to a `@sha256:` digest")
+    return [], problems
+
+
+def pdfium_file(name: str, text: str) -> tuple[list[str], list[str]]:
+    data = tomllib.loads(text).get("pdfium", {})
+    problems = []
+    if not SHA40.match(str(data.get("commit", ""))):
+        problems.append(f"{name}: [pdfium] `commit` is not a full commit SHA")
+    if not str(data.get("license", "")).strip():
+        problems.append(f"{name}: [pdfium] has no `license`")
+    sums = data.get("sha256", {})
+    if not sums:
+        problems.append(f"{name}: [pdfium.sha256] lists no archive")
+    for archive, digest in sums.items():
+        if not SHA256.match(str(digest)):
+            problems.append(f"{name}: `{archive}` has no 64-digit sha256")
+    return ["PDFium"], problems
+
+
+def browser_lock_file(name: str, text: str) -> tuple[list[str], list[str]]:
+    data = tomllib.loads(text)
+    problems = []
+    if not TAG.match(str(data.get("version", ""))):
+        problems.append(f"{name}: `version` is not a release number")
+    if not SHA256.match(str(data.get("sha256", ""))):
+        problems.append(f"{name}: `sha256` is not 64 hex digits")
+    if not isinstance(data.get("size"), int) or data["size"] <= 0:
+        problems.append(f"{name}: `size` must be a positive integer")
+    return ["Chrome for Testing"], problems
 
 
 def cmake_file(name: str, text: str) -> tuple[list[str], list[str]]:
@@ -210,6 +258,11 @@ def is_requirement_file(path: str) -> bool:
     return ("requirements" in base and base.endswith(".txt")) or base.endswith(".lock")
 
 
+def is_containerfile(path: str) -> bool:
+    base = Path(path).name
+    return base == "Containerfile" or base.startswith("Containerfile.")
+
+
 def handler(path: str):
     """The parser for a tracked file, or None when it is no dependency source."""
     if is_requirement_file(path):
@@ -220,17 +273,25 @@ def handler(path: str):
         return workflow_file
     if path.endswith(("CMakeLists.txt", ".cmake")):
         return cmake_file
-    if path == "toolchain/models.toml":
+    if path in ("toolchain/models.toml", "tools/coder_requant/sources.toml"):
         return models_file
     if path == "toolchain/go.toml":
         return go_toolchain_file
+    if path == "toolchain/pdfium.toml":
+        return pdfium_file
+    if path == "app/uitest/browser.lock.toml":
+        return browser_lock_file
+    if is_containerfile(path):
+        return containerfile
     return None
 
 
 def collect(root: Path) -> tuple[list[str], list[str]]:
     names: list[str] = []
     problems: list[str] = []
-    for path in tracked_files((".txt", ".lock", ".yml", ".yaml", ".cmake", ".toml", "go.mod")):
+    files = set(tracked_files((".txt", ".lock", ".yml", ".yaml", ".cmake", ".toml", "go.mod")))
+    files.update(f for f in tracked_files(("",)) if is_containerfile(f))
+    for path in sorted(files):
         text = (root / path).read_text(encoding="utf-8", errors="replace")
         if path.endswith("go.mod"):
             found, bad = go_mod_file(path, text, root)

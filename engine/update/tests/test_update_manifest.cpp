@@ -161,7 +161,12 @@ void test_top_level_fields() {
     rejects("version with slash", [](json& m) { m["version"] = "../1.0.0"; }, "version");
     rejects("version two parts", [](json& m) { m["version"] = "1.0"; }, "version");
     rejects("version suffix", [](json& m) { m["version"] = "1.0.0-rc1"; }, "version");
+    rejects("version rc zero", [](json& m) { m["version"] = "1.0.0-rc.0"; }, "version");
+    rejects("version beta suffix", [](json& m) { m["version"] = "1.0.0-beta.1"; }, "version");
     rejects("version empty part", [](json& m) { m["version"] = "1..0"; }, "version");
+    json rc = base();
+    rc["version"] = "1.1.0-rc.1";
+    EXPECT(parse(rc).ok && parse(rc).manifest.version == "1.1.0-rc.1");
     rejects("seq zero", [](json& m) { m["seq"] = 0; }, "out of range");
     rejects("seq huge", [](json& m) { m["seq"] = (1ull << 60); }, "out of range");
     rejects("seq string", [](json& m) { m["seq"] = "3"; }, "non-negative");

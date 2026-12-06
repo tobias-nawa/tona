@@ -34,6 +34,8 @@ def test_section_of_a_version():
     assert rn.notes_of(CHANGELOG, "0.1.0") == "### Added\n\n- First release."
     with_links = CHANGELOG + "\n[0.1.0]: https://example.com/releases/tag/v0.1.0\n"
     assert rn.notes_of(with_links, "0.1.0") == "### Added\n\n- First release."
+    rc_log = "## [1.1.0-rc.1] - 2026-12-10\n\n### Added\n\n- RC test.\n"
+    assert rn.notes_of(rc_log, "1.1.0-rc.1") == "### Added\n\n- RC test."
 
 
 def test_missing_or_empty_section_fails():

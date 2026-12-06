@@ -84,10 +84,20 @@ bool valid_name(std::string_view s) {
     return !s.empty() && s.size() <= kMaxNameLength && s[0] != '.' && std::all_of(s.begin(), s.end(), name_char);
 }
 
+bool valid_rc_suffix(std::string_view suffix) {
+    if (!suffix.starts_with("-rc.")) return false;
+    const std::string_view num = suffix.substr(4);
+    if (num.empty() || num.size() > 6 || num[0] == '0') return false;
+    return std::all_of(num.begin(), num.end(), [](char c) { return c >= '0' && c <= '9'; });
+}
+
 bool valid_version(std::string_view v) {
+    const size_t dash = v.find('-');
+    const std::string_view core = dash == std::string_view::npos ? v : v.substr(0, dash);
+    if (dash != std::string_view::npos && !valid_rc_suffix(v.substr(dash))) return false;
     int groups = 1;
     size_t digits = 0;
-    for (const char c : v) {
+    for (const char c : core) {
         if (c == '.') {
             if (digits == 0) return false;
             groups++;

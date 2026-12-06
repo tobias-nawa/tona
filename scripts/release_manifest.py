@@ -45,7 +45,7 @@ MAX_FILES = 256
 MAX_TOTAL = 4 << 30
 MAX_MANIFEST = 1 << 20
 SEGMENT = re.compile(r"[A-Za-z0-9._+-]+")
-VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
+VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[1-9][0-9]*)?")
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 
 

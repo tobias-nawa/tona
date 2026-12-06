@@ -132,11 +132,26 @@ jobs:
       - run: cmake --build build/installer
       - run: ctest --test-dir build/installer --output-on-failure
 
+  dependency-review:
+    # Block PRs introducing high-severity CVEs or disallowed copyleft licences in Go/npm/Python/Action manifests.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+          deny-licenses: GPL-2.0, GPL-3.0, AGPL-3.0, SSPL-1.0
+
   check-ok:
     # The one check the ruleset requires for this workflow: skipped jobs count as fine, failed or cancelled ones do not.
     name: check-ok
     if: always()
-    needs: [changes, installer, gates, commits, agent-config]
+    needs: [changes, installer, gates, commits, agent-config, dependency-review]
     runs-on: ubuntu-24.04
     permissions: {}
     steps:
