@@ -23,32 +23,32 @@ No third-party task data is stored in this repository. Each run fetches it into 
 variables in `bench/agent/suites.py`. Pin what you fetch (git commit or dataset revision) and write the pin into the
 measurement file.
 
-| Data | Source | Licence status |
+| Data | Source | License status |
 |---|---|---|
 | Exercism tracks | `git clone https://github.com/exercism/<track>` (`python`, `go`, `rust`, `javascript`, `cpp`, `java`, `csharp`, `php`, `typescript`, `dart`, `bash`) | MIT, see the table below |
-| Aider polyglot exercise list | `git clone https://github.com/Aider-AI/polyglot-benchmark` | no licence file in the repository; used to read the exercise list and the Java and C++ exercises (derived from Exercism, MIT) |
-| SWE-bench Verified | `princeton-nlp/SWE-bench_Verified` on Hugging Face, fetched by `mini-extra swebench --subset verified` | the dataset card names no licence; only instance ids are written into result files |
+| Aider polyglot exercise list | `git clone https://github.com/Aider-AI/polyglot-benchmark` | no license file in the repository; used to read the exercise list and the Java and C++ exercises (derived from Exercism, MIT) |
+| SWE-bench Verified | `princeton-nlp/SWE-bench_Verified` on Hugging Face, fetched by `mini-extra swebench --subset verified` | the dataset card names no license; only instance ids are written into result files |
 
 Adding a downloader to the repository needs a new pinned dependency, so the commands stay documentation until an issue
 accepts one.
 
-## Licences of what the suites use (checked 2026-11-18, GitHub repository metadata)
+## Licenses of what the suites use (checked 2026-11-18, GitHub repository metadata)
 
 Nothing below is stored in this repository; the data is fetched into `/var/tmp/claude/139/` at run time.
 
-| Source | Licence | Used for |
+| Source | License | Used for |
 |---|---|---|
 | exercism/cpp, go, java, javascript, python, rust | MIT (all six repositories) | exercises of `polyglot` |
 | exercism/php, typescript, dart, bash | MIT (GitHub metadata; `LICENSE` read), commits in `research/measurements/2026-11-19-polyglot-languages.md` | exercises of the five new suites |
 | bats-core (test runner of `bash`) | MIT | container only |
 | exercism/csharp | MIT (`LICENSE` of the repository, read 2026-11-18, commit f4e2411) | exercises of `csharp` |
-| Aider-AI/polyglot-benchmark (the curated copy of those exercises) | no licence in the repository metadata; its README names the Exercism tracks as the source, so the MIT terms of the tracks apply to the exercises. Only the JavaScript exercises carry their own `LICENSE` file (MIT) in the copy | exercise files |
+| Aider-AI/polyglot-benchmark (the curated copy of those exercises) | no license in the repository metadata; its README names the Exercism tracks as the source, so the MIT terms of the tracks apply to the exercises. Only the JavaScript exercises carry their own `LICENSE` file (MIT) in the copy | exercise files |
 | Aider-AI/aider (method: two attempts, test output fed back) | Apache-2.0 | method only, no code copied |
 | SWE-bench/SWE-bench (grading code `swebench`) | MIT | `swe` grading |
 | SWE-agent/mini-swe-agent | MIT | `swe` agent |
-| SWE-bench Verified dataset (princeton-nlp/SWE-bench_Verified on Hugging Face) | the dataset card names no licence (no `license` field, no licence text, read 2026-11-18); the content is issues, tests and patches of the task repositories, which keep their own licences (next table) | `swe`; only instance ids are written into files |
+| SWE-bench Verified dataset (princeton-nlp/SWE-bench_Verified on Hugging Face) | the dataset card names no license (no `license` field, no license text, read 2026-11-18); the content is issues, tests and patches of the task repositories, which keep their own licenses (next table) | `swe`; only instance ids are written into files |
 
-Licences of the five task repositories of the 17 `swe` tasks (11 django, 2 xarray, 2 sphinx, 1 pytest, 1 sympy;
+Licenses of the five task repositories of the 17 `swe` tasks (11 django, 2 xarray, 2 sphinx, 1 pytest, 1 sympy;
 `bench/swe/subset.txt`): django BSD-3-Clause and pytest MIT, xarray Apache-2.0 (GitHub metadata); sphinx two-clause BSD and
 sympy BSD (the GitHub metadata says `NOASSERTION`; the first lines of `LICENSE.rst` and `LICENSE` were read, sympy's
 clause count was not). The images the harness pulls (`swebench/sweb.eval.*`) are third-party images, not redistributed here.
@@ -67,7 +67,7 @@ are separate suites since then, below). Per Exercism track, each track repositor
 | C++ | exercism/cpp | 26 | 26 (own suite `cpp`) |
 | Java | exercism/java | 47 | 47 (own suite `java`) |
 
-The curated copy is `Aider-AI/polyglot-benchmark` (no licence field; its README lists the six tracks above as the source
+The curated copy is `Aider-AI/polyglot-benchmark` (no license field; its README lists the six tracks above as the source
 and these are the exercises of those tracks, so the MIT terms of the tracks apply). Open: an exercise may name another
 upstream source in its `.meta/config.json`; those were not read one by one.
 

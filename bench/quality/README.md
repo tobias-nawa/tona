@@ -4,14 +4,14 @@ Symmetric 440-item evaluation across German (`de`), English (`en`), French (`fr`
 
 ## Pillars
 
-1. **Knowledge (240 items, 60/lang — `CohereLabs/Global-MMLU` `test`, identical `sample_id`s across DE/EN/FR/ES):**
+1. **Knowledge (240 items, 60/lang; `CohereLabs/Global-MMLU` `test`, identical `sample_id`s across DE/EN/FR/ES):**
    - European history (`high_school_european_history`, 28)
    - Asian history (`high_school_world_history` Asian subset, 28)
    - American history (`high_school_us_history`, 24)
    - STEM & CS (`college_computer_science`, `high_school_physics`, `high_school_chemistry`, 48)
    - Professional domains (`professional_law`, `professional_medicine`, `high_school_macroeconomics`, 64)
    - Culturally sensitive (`cultural_sensitivity_label == "CS"`, 48)
-2. **Math reasoning (80 items, 20/lang — `juletxara/mgsm` `test`, paired indices across DE/EN/FR/ES).**
+2. **Math reasoning (80 items, 20/lang; `juletxara/mgsm` `test`, paired indices across DE/EN/FR/ES).**
 3. **`web_search` calibration, grounded QA & hallucination trap (80 items, 20/lang):**
    - Must-search live/volatile queries (20): pass = invokes `web_search(query)` tool.
    - Direct timeless facts (20): pass = answers accurately without unnecessary `web_search`.
@@ -29,7 +29,7 @@ python3 bench/quality/build_suite.py
 # 2. Evaluate any OpenAI-compatible server (resumable)
 python3 bench/quality/run.py --url http://127.0.0.1:8662 --out work/bench/quality/model_a.jsonl
 
-# 3. Compare two models with paired 95 % block-bootstrap CI
+# 3. Compare two models with paired 95% block-bootstrap CI
 python3 bench/quality/run.py --compare work/bench/quality/model_a.jsonl work/bench/quality/model_b.jsonl
 
 # 4. Run unit tests (no GPU, no network)

@@ -1,6 +1,6 @@
-# The control centre: `tona`
+# The control center: `tona`
 
-`tona` is one program for everything: the guided setup, the terminal control centre (four pages, 80 x 24), non-interactive commands, coding agents, background server control, and updates. Everything a page does is also available as a command.
+`tona` is one program for everything: the guided setup, the terminal control center (four pages, 80 x 24), non-interactive commands, coding agents, background server control, and updates. Everything a page does is also available as a command.
 
 ## Pages
 
@@ -13,7 +13,7 @@
 
 Keys: `Enter` main action, `↑↓` or `j k` move, `←→` change a value, `Space` on/off, `Esc` or `⌫` back, `Tab` between form
 fields, `1`-`4` pages, `?` help, `q` close (asks whether the server stops too, unless saved under Settings), `w` switch
-model. Below 80 x 24 only `q` works. `NO_COLOR` is honoured. Tona never
+model. Below 80 x 24 only `q` works. `NO_COLOR` is honored. Tona never
 switches the model by itself; the Agents page only suggests.
 
 ### Switching the model, restarts and updates
@@ -54,9 +54,9 @@ Plain text without a terminal, `--json` for data. `tona` without a terminal prin
 | `tona app [--no-open] [url] [options]` | open the local browser chat and notes app (`tona-app`), launching the browser automatically (`--no-open` skips opening the browser; `url` prints the sign-in link; [app/README.md](../../app/README.md)) |
 | `tona status [--json]` | server state, model, conversations, decode rate, memory |
 | `tona api [--show-key] [--json]` | OpenAI and Anthropic endpoints, active model, API key file, masked API key (`--show-key` reveals it), and agent quick-start |
-| `tona models get <model> [--yes] [--json]` | download one model (and its drafter) without a screen: shows size and licence, asks (`--yes` skips the question; without a terminal and without `--yes` nothing is fetched, exit 4) |
-| `tona licence <model>` | the licence of a model: name, link, condition, and the licence text stored next to its files after the download (`TONA-LICENCE.txt`) |
-| `tona accept <model>` | the use policy of a model in full, with the licence and the known limitations; asks, then records the acceptance. The control centre asks the same in its download dialog. Neither the download nor a start of the server goes ahead before the current text is accepted |
+| `tona models get <model> [--yes] [--json]` | download one model (and its drafter) without a screen: shows size and license, asks (`--yes` skips the question; without a terminal and without `--yes` nothing is fetched, exit 4) |
+| `tona licence <model>` | the license of a model: name, link, condition, and the license text stored next to its files after the download (`TONA-LICENCE.txt`) |
+| `tona accept <model>` | the use policy of a model in full, with the license and the known limitations; asks, then records the acceptance. The control center asks the same in its download dialog. Neither the download nor a start of the server goes ahead before the current text is accepted |
 | `tona models [--task ID] [--json]` | the offer with its state: `loaded`, `installed`, `to_download`, `coming` (a task without a model is one `coming` row, exit 0; `--json` has `status` and `coming_note`) |
 | `tona use <model> [--yes] [--no-restart]` | write the model into the settings and restart; with running conversations it asks (or needs `--yes`) |
 | `tona config get <key>`, `set <key> <value>`, `list` | the settings table; values are checked |
@@ -103,7 +103,7 @@ tona completions powershell | Out-String | Invoke-Expression
 
 ## Where things are
 
-- Settings: `work/tona.conf` (checkout) or `~/.config/tona/tona.conf` (release); `tona start` reads this file so every setting stays in one place. `TONA_USE` and `TONA_CLOSE` control client behaviour; `TONA_PRIORITY` controls how much memory Tona keeps free for your other apps and how quickly idle conversations park to free memory ([environment.md](environment.md#tools)).
+- Settings: `work/tona.conf` (checkout) or `~/.config/tona/tona.conf` (release); `tona start` reads this file so every setting stays in one place. `TONA_USE` and `TONA_CLOSE` control client behavior; `TONA_PRIORITY` controls how much memory Tona keeps free for your other apps and how quickly idle conversations park to free memory ([environment.md](environment.md#tools)).
 - Recently started agents: `launches.json` in `work/tona/` (checkout) or `~/.local/state/tona/` (release).
 - Machine-readable downloads: `tona models get <model> --json` streams one JSON object per line (`licence`, `progress`, then `done`, `error`, or `needs_confirm`; an already-installed model returns `done` with `already_installed`).
 

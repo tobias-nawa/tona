@@ -11,7 +11,7 @@ tickets are in the git history of this page.
 | HIP builder split, one kernel translation unit per architecture | built: `engine/backends/hip/models/{qwen4exp,qwen35moe,nemotron_h,inkling,kolibri1,ministral3}/` |
 | CPU reference per architecture | built: `engine/models/<arch>/ref/` (registered in `engine/backends/cpu/register.cpp`) |
 | Isolation gate | built: `tools/gates/arch_isolation.py` |
-| Ornith, Bolt (NVFP4, IQ2_XXS, Mamba-2 with replay commit, latent MoE, tokenizer, chat) | built, supported, catalogued as tested (`toolchain/models.toml`) |
+| Ornith, Bolt (NVFP4, IQ2_XXS, Mamba-2 with replay commit, latent MoE, tokenizer, chat) | built, supported, cataloged as tested (`toolchain/models.toml`) |
 | Bolt DFlash drafter with LiLiCorr | built on HIP, CUDA, and Metal (separate GGUF, arch `dflash`) |
 | Inkling-2-Mini (`inkling2_loop`, IQ3_S file) | built on HIP (`engine/backends/hip/models/inkling/`), CUDA, and Metal with DSpark drafter, conversation stash, and zero-copy MoE host-RAM expert offload; checked against `ref::Inkling2Oracle` |
 | Ministral 3 14B (`mistral3`) and Kolibri 1.1 (`kolibri1`) | built on HIP, CUDA, and Metal |
@@ -55,7 +55,7 @@ Bolt has at most 496 experts per layer (240 in the smallest), pruned unevenly. S
 3. **In the HIP backend the architecture is a compile-time unit:** its own program builder (host, cold) and its own kernel
    translation unit with `k_mega<NB, Profile>`. The Coder's unit includes no op of another architecture, so its machine code stays
    identical (`scripts/isa-diff.py`).
-4. **Architectures are compositions of block builders** (DeltaNet, gated attention, Mamba-2, MoE), shared where the maths is shared.
+4. **Architectures are compositions of block builders** (DeltaNet, gated attention, Mamba-2, MoE), shared where the math is shared.
 5. **Order:** bit-exact refactor of the Coder, then shared blocks, then Ornith and Bolt. Server, tokenizer, chat and installer follow
    the model's family through the model layer, never `if (arch == ..)` in shared code.
 6. **Alternatives rejected:** one generic `Hparams` with flags (cross-model branches in hot kernels, 2 ms per pass for an unused
@@ -93,8 +93,8 @@ tensor without a kernel. The downcast lives in each architecture's factory, neve
 - **Kernel profile.** `k_mega<int NB, class Profile>`; the profile carries op families, the Q6_K layout, head sizes and LDS floats;
   `run_op` composes the dispatch with `if constexpr`. Each architecture has `arch/<name>/kernel.hip` with NB 1, 4, 8 and a
   `KernelSet`; `Mega::start_kernel` calls `KernelSet::pick(nb, program_traits)` (one indirect call per pass).
-- **Why a separate translation unit.** The two tile cases of `matvec_phase.h` cost every pass 2.1 ms at 1 token (+9 %) although no
-  task ran them (SGPR spills of `k_mega<8>` 147 to 163, code size +8 %,
+- **Why a separate translation unit.** The two tile cases of `matvec_phase.h` cost every pass 2.1 ms at 1 token (+9%) although no
+  task ran them (SGPR spills of `k_mega<8>` 147 to 163, code size +8%,
   `research/measurements/2026-11-15-pc-q6k-tile-spills.md`). A model must not carry op families it does not run.
 - **Resource contract per kernel:** at most 192 VGPRs and two blocks of 16 waves per WGP (above that barriers hang, `mega_kernel.h`);
   LDS not above `SM_FLOATS` (64 + 256 + 4096 floats); `scripts/kernel-regs.py` output in the measurement file.
@@ -127,7 +127,7 @@ of Mamba. The prompt-cache key adds `ModelBase::fingerprint`.
 - **Server.** `ServerContext::model` is `std::unique_ptr<ModelBase>`; tools needing Coder specifics (`tona-check`, `tona`) use
   `model_as<Model>`. `ChatFamily` (`Qwen3Coder`, `Nemotron`) selects a `ChatFormat` (renderer, parser, thinking close text, sampling
   from `general.sampling.*`); gate `tests/chat_vs_jinja.py` (byte-equal to the GGUF's Jinja template). Installer:
-  `toolchain/models.toml` entries have `arch`; `tona setup` filters by the backend's `ArchSupport` and hardware class; catalogue
+  `toolchain/models.toml` entries have `arch`; `tona setup` filters by the backend's `ArchSupport` and hardware class; catalog
   entries are added after the model runs, with the license check of `research/42-model-licenses.md`.
 
 ### 3.9 New building blocks
@@ -136,7 +136,7 @@ Each ticket starts with the skill `research-before-building` and measures its bl
 
 | Block | For | What it is | Start from |
 |---|---|---|---|
-| Plain residual ops (`OP_RES_NORM`) | Ornith, Bolt | `R' = R + y`, `xn = rmsnorm(R') * w`, int8; the Coder's ops assume 4 gated streams | the maths; fill `b_.mixed`/`b_.qmix` directly so the DeltaNet builder is reused |
+| Plain residual ops (`OP_RES_NORM`) | Ornith, Bolt | `R' = R + y`, `xn = rmsnorm(R') * w`, int8; the Coder's ops assume 4 gated streams | the math; fill `b_.mixed`/`b_.qmix` directly so the DeltaNet builder is reused |
 | Full-context attention, decode | Ornith (HD 256, group 8, gate, QK norm), Bolt (HD 128, group 16) | split-K over all cached positions, online softmax, two-level merge, no indexer, partial buffer `max_ctx / chunk` | QSA `OP_ATTN_WMMA`; flash-decoding merges at 262,144 positions; int8 KV |
 | Full-context attention, prefill | Ornith, Bolt | causal chunked attention over the prefix | `research/34-prefill-attention-kernel.md` |
 | Partial RoPE with sections | Ornith | `rope.dimension_count` 64 of 256, sections [11, 11, 10, 0]; for text one RoPE (unchecked against llama.cpp) | llama.cpp `qwen35moe` |
@@ -194,14 +194,14 @@ op headers only the new translation unit includes cannot change the Coder, so C1
 
 Done except B8: baseline, then wave 1 (bit-exact Coder refactor: model layer, registry, server, builder split, kernel profile, core
 generalization, CPU reference split, isolation gate, Mac step), wave 2 (full-context attention, plain residual ops, routing
-policies), wave 3 (Ornith: module, CPU experts, HIP module, MTP, catalogue; Bolt: module, NVFP4, IQ2_XXS, Mamba-2, latent MoE,
-HIP module, tokenizer and chat, DFlash, catalogue). The conflict points between lines are `gpu/matvec_phase.h` (one owner for NVFP4
+policies), wave 3 (Ornith: module, CPU experts, HIP module, MTP, catalog; Bolt: module, NVFP4, IQ2_XXS, Mamba-2, latent MoE,
+HIP module, tokenizer and chat, DFlash, catalog). The conflict points between lines are `gpu/matvec_phase.h` (one owner for NVFP4
 and IQ2_XXS), `toolchain/models.toml`, `BENCHMARKS.md` and the registries.
 
 ## 8. Decisions
 
 1. Ornith and Bolt are supported on the reference backend.
-2. Whether to offer a model through the installer is decided after symmetric benchmarks and a licence check (`docs/contribute/licence-policy.md`).
+2. Whether to offer a model through the installer is decided after symmetric benchmarks and a license check (`docs/contribute/licence-policy.md`).
 3. Kernels of all architectures ship in every binary, with a CMake option to drop some if size or build time matters.
 4. `Model` is renamed `Qwen4ExpModel`.
 5. The Bolt DFlash/LiLiCorr drafter is a separate GGUF (`arch = dflash`), optional alongside server suffix speculation.

@@ -99,7 +99,7 @@ conversation). Without it a backend may round wide passes differently; quality i
 2. **Quality over long texts:** `tona-hip-gen --multi-check` with `TONA_MULTI_DUMP=FILE`, 10,000 tokens each of code and
    shell, then `scripts/nll-compare.py REFERENCE.txt VARIANT.txt` (method `research/measurements/2026-10-26-oea.md`;
    for long-context changes also the teacher-forced tail at 32K, `2026-10-29-indexcache.md`). Report KL and top-1.
-   Rule on the 95 % interval of the mean Δ(-log p), per text:
+   Rule on the 95% interval of the mean Δ(-log p), per text:
    - upper end below 0.01 nats: pass;
    - mean below 0.01, upper end at or above: undecided; more tokens or the task benchmark (`bench/threshold/`);
    - mean at or above 0.01 nats: fail.

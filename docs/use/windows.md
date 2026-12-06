@@ -1,11 +1,10 @@
 # Windows
 
-Tona runs natively on Windows 11 x64 with an NVIDIA RTX 30, 40, or 50 series GPU — no Git, Visual Studio, or CUDA Toolkit required.
+Tona runs natively on Windows 11 x64 with an NVIDIA RTX 30, 40, or 50 series GPU, with no Git, Visual Studio, or CUDA Toolkit required.
 
 ## Install
 
-Needs a Windows 11 x64 PC with an NVIDIA RTX 30 series or newer GPU and a current display driver. No Git,
-no Visual Studio, no CUDA Toolkit.
+Requires a current NVIDIA display driver.
 
 ```powershell
 irm https://github.com/tobias-nawa/tona/releases/latest/download/install.ps1 | iex
@@ -30,11 +29,11 @@ and can also be verified by hand with Tona's minisign signature and GitHub build
    (`tona start` otherwise).
 
 Then `tona app`, `tona status`, `tona start`, `tona stop`, `tona update`, `tona uninstall` ([commands below](#install-and-run-user-path)).
-Open a new terminal afterwards: `tona` is then on your `PATH`.
+Open a new terminal afterward: `tona` is then on your `PATH`.
 
 ## Build from source
 
-The core engine (`tona-server.exe`, `tona-check.exe`, `tona-bench.exe`, CPU reference), updater, guided setup, and control centre (`tona.exe`) build natively with MSVC and pass their unit tests (CI jobs `engine-windows` and `engine-windows-cuda` in `.github/workflows/tests.yml`).
+The core engine (`tona-server.exe`, `tona-check.exe`, `tona-bench.exe`, CPU reference), updater, guided setup, and control center (`tona.exe`) build natively with MSVC and pass their unit tests (CI jobs `engine-windows` and `engine-windows-cuda` in `.github/workflows/tests.yml`).
 
 Requirements (native Windows, no WSL):
 
@@ -141,7 +140,7 @@ WSL2 runs through the Windows WDDM driver (`/dev/dxg`) and Hyper-V memory/I/O vi
 | Page prefetch (`engine/models/qwen4exp/ple_prefetch.h`) | `madvise` | `PrefetchVirtualMemory` |
 | Install root and config | `~/.local/share/tona`, `~/.config/tona` | `%LOCALAPPDATA%\tona` |
 | Updater `current` link (`engine/update/fsutil_win32.cpp`) | symlink | unprivileged NTFS directory junction (`IO_REPARSE_TAG_MOUNT_POINT`) |
-| Control centre and process launch (`tona.exe`) | POSIX termios, `fork`/`exec` | Win32 console VT mode, `CreateProcess` (`engine/client/views/term.cpp`, `engine/client/agents/agent_launch.cpp`, `engine/update/proc_win32.cpp`) |
+| Control center and process launch (`tona.exe`) | POSIX termios, `fork`/`exec` | Win32 console VT mode, `CreateProcess` (`engine/client/views/term.cpp`, `engine/client/agents/agent_launch.cpp`, `engine/update/proc_win32.cpp`) |
 | Installer hardware probe (`installer/core/hw/hw_win32.cpp`) | `/proc`, `/sys`, `kfd` | CPUID, `GlobalMemoryStatusEx`, registry, `nvidia-smi` |
 | Hardware and quiet probes | `/proc`, `/sys`, `kfd` | `tools/hw_win32.py` (`winreg`, `GlobalMemoryStatusEx`, `GetSystemTimes`, `nvidia-smi`) |
 | Background runs (20+ min) | `nohup`, `systemd-run --user` | PowerShell `Start-Process` redirecting output into `work\` |
@@ -155,7 +154,7 @@ as on Linux:
 
 | Path | Content |
 |---|---|
-| `versions\<v>\bin\` | `tona.exe`, `tona-server.exe`, `tona-app.exe`, the licence texts |
+| `versions\<v>\bin\` | `tona.exe`, `tona-server.exe`, `tona-app.exe`, the license texts |
 | `current` | directory junction to the active version (no administrator needed); `current\bin` is the folder of the command |
 | `models\`, `prompt-cache\`, `profiles\` | models, checkpoints, expert profiles |
 | `config\` | `tona.conf` and `api-key` |

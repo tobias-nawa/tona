@@ -65,7 +65,7 @@ server uses port 8662 (8080 clashes with other dev servers); `just run` and `jus
 | every day | `just test-gpu` | all tests with GPU and model, then the API test (agent round through both APIs) against its own server on a free port |
 | every day | `just ready` | before review: `lint`, `test`, `test-gpu` when GPU and model are here, and the checks `tools/select_checks.py` names |
 | run | `just run [options]` | server from the build in the foreground, 256K context (KV cache then in RAM), free port; options go to `tona-server`; smaller: `just ctx=65536 run` |
-| run | `just tona` | the control centre ([client.md](../use/client.md)); starts the server if none runs |
+| run | `just tona` | the control center ([client.md](../use/client.md)); starts the server if none runs |
 | run | `just ask "question" [n]` | one answer without a server |
 | app | `just app`, `just app-run [options]` | build [tona-app](../../app/README.md) with the pinned Go (`scripts/go.sh`); build and start it |
 | measure | `just bench [runs]`, `just bench-pass` | decode measurement, median and range; verify pass without reloading |
@@ -73,7 +73,7 @@ server uses port 8662 (8080 clashes with other dev servers); `just run` and `jus
 | measure | `just baseline [target]` | measure the yardsticks (llama.cpp HIP, Vulkan) |
 | deep | `just sanitize` | the unit tests with ASan and UBSan |
 | deep | `just fuzz [seconds] [targets]` | fuzz the parsers (`api`, `gguf`, `minisig`; CI: `fuzz.yml`, 60 s per pull request, 30 min per night); one folder per target under `work/fuzz`, crashes in `<target>/findings` |
-| deep | `just coverage [base]` | coverage with floor check; with a base ref also 80 % on changed lines |
+| deep | `just coverage [base]` | coverage with floor check; with a base ref also 80% on changed lines |
 | deep | `just cross-check` | compare the GPU path with the CPU reference (top-1 and logit deviation) |
 | deep | `just lint-all` | the gates on every file and the whole history |
 | machine | `just mem` | show RAM, page cache and VRAM use |
