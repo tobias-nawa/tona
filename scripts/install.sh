@@ -30,7 +30,7 @@ bin="$tmp/tona"
 curl -fL --proto '=https' --tlsv1.2 -o "$bin" "$url"
 chmod 0755 "$bin"
 
-if [ ! -t 0 ] && [ -r /dev/tty ]; then
+if [ ! -t 0 ] && (exec </dev/tty) 2>/dev/null; then
     "$bin" "$@" </dev/tty
 else
     "$bin" "$@"
