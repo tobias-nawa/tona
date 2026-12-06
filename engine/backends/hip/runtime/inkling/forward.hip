@@ -99,11 +99,11 @@ void Forward::alloc_slots(int64_t max_ctx) {
     }
 }
 
-Forward::Forward(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafter, int vram_experts, int chunk,
-                 bool fp8_core)
+Forward::Forward(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafter, std::vector<int> vram_experts,
+                 int chunk, bool fp8_core)
     : m_(m),
       h_(m.hp()),
-      w_(m, vram_experts, fp8_core),
+      w_(m, std::move(vram_experts), fp8_core),
       max_ctx_(max_ctx),
       chunk_(std::max(1, chunk)),
       prof_(std::make_unique<Prof>()),
