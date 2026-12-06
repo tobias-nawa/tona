@@ -90,6 +90,12 @@ Official release signing, build provenance, and key revocation are documented in
 [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md). Network activity and local data handling are documented in
 [PRIVACY.md](PRIVACY.md).
 
+**Cryptographic agility and post-quantum posture:**
+
+- **Transport (TLS):** Releases link OpenSSL 3.5+, which supports hybrid post-quantum `X25519MLKEM768` key exchange when negotiated with the remote server.
+- **Integrity hashes:** Artifact `SHA-256` digests and minisign `BLAKE2b-512` pre-hashes retain >= 128-bit post-quantum security margin.
+- **Offline release signatures:** Current releases are signed with Ed25519 keys stored on YubiKey 5 PIV hardware tokens; the versioned manifest (`schema=1`) allows transitioning to hybrid `Ed25519 + ML-DSA-65` dual signatures once hardware tokens and upstream tooling support ML-DSA.
+
 ## Supported versions
 
 Only the latest release.
