@@ -8,9 +8,10 @@ Needs a Windows 11 x64 PC with an NVIDIA RTX 30 series or newer GPU and a curren
 no Visual Studio, no CUDA Toolkit.
 
 ```powershell
-Invoke-WebRequest https://github.com/tobias-nawa/tona/releases/latest/download/windows-x86_64-tona.exe -OutFile tona.exe
-.\tona.exe
+irm https://github.com/tobias-nawa/tona/releases/latest/download/install.ps1 | iex
 ```
+
+Or download `windows-x86_64-tona.exe` directly from [GitHub Releases](https://github.com/tobias-nawa/tona/releases/latest) without a script and run it.
 
 `tona.exe` is the installer and the program in one (`tona setup`; [installer.md](installer.md)). Official Windows
 releases are Authenticode-signed via Microsoft Azure Artifact Signing ([CODE_SIGNING_POLICY.md](../../CODE_SIGNING_POLICY.md))

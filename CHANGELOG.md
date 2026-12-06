@@ -49,7 +49,7 @@ under `research/`, the code of the engine, and measured speeds.
 - **Symmetric multilingual quality benchmark (`bench/quality/`):** 440 paired DE/EN/FR/ES items across knowledge, math, web-search calibration/hallucination traps, and instruction following.
 - **Continuous hardware fit:** `tona setup` sizes models continuously to your actual GPU VRAM and system RAM (from 8 GB / 12 GB desktop GPUs and 16 GB+ Apple silicon Macs up to 24 GB+ GPUs and 64 GB+ workstations) instead of fixed hardware buckets.
 - **Streamlined 4-step Setup Wizard (`tona setup`):** Tasks & Languages, Models (unified calm single-list view), Options, and Review — automatically skipping the hardware screen when your GPU and driver checks pass.
-- **Unified single download per OS:** one `linux-x86_64-tona` download for Linux (auto-detecting AMD Radeon and NVIDIA GeForce), one `windows-x86_64-tona.exe` for Windows 11, and `macos-arm64-tona` for Apple silicon Macs.
+- **One-line install per OS:** `install.sh` for Linux (auto-detecting AMD Radeon and NVIDIA GeForce) and Apple silicon macOS, plus `install.ps1` for Windows 11 — shipped inside each signed release, launching the signed `tona` binary from a temporary folder and cleaning up automatically.
 - **OpenAI & Anthropic APIs, coding agents, and local app:** OpenAI (`/v1/chat/completions`) and Anthropic (`/v1/messages`) endpoints on `http://127.0.0.1:8662`, `tona api` quick-start, launchers for `tona claude`, `tona opencode`, `tona junie`, and `tona pi`, and the local browser app `tona-app` for chat and Markdown notes.
 - **Stepped Dynamic KV & single-pass async caching:** lower idle VRAM footprint and faster cold starts across backends.
 

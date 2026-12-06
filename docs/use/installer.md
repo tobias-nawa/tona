@@ -1,6 +1,6 @@
 # Setup (`tona setup`)
 
-`tona` starts the guided setup when nothing is installed yet; `tona setup` runs it again. On Linux, the single `linux-x86_64-tona` download detects AMD or NVIDIA GPUs and installs the matching signed backend automatically. Setup detects your hardware, recommends models that fit your GPU memory and RAM with estimated speeds, and downloads and verifies only what you choose. Four pre-filled steps (**Tasks & Languages**, **Models**, **Options**, **Review**), so pressing Enter alone gives a working setup; nothing large is downloaded unasked. Every step also works from the command line. Install guide: [docs/install.md](../install.md), [README](../../README.md#install).
+`tona` starts the guided setup when nothing is installed yet; `tona setup` runs it again. On Linux, `install.sh` downloads `tona` into a temporary directory, detects AMD or NVIDIA GPUs, installs the matching signed backend automatically, and cleans up on exit. Setup detects your hardware, recommends models that fit your GPU memory and RAM with estimated speeds, and downloads and verifies only what you choose. Four pre-filled steps (**Tasks & Languages**, **Models**, **Options**, **Review**), so pressing Enter alone gives a working setup; nothing large is downloaded unasked. Every step also works from the command line. Install guide: [docs/install.md](../install.md), [README](../../README.md#install).
 
 ## The four steps
 

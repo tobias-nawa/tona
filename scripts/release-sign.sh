@@ -97,17 +97,20 @@ if tagged=$(git -C "$repo" rev-parse -q --verify "refs/tags/$tag^{commit}" 2>/de
 else
     echo "note: tag $tag is not in this clone, the commit $commit is not compared with it" >&2
 fi
-python3 -I - "$draft" <<'PY'
+python3 -I - "$draft" "$repo" <<'PY'
 import filecmp, json, os, sys
 manifest = json.load(open(sys.argv[1], encoding="utf-8"))
+repo = sys.argv[2]
 assets = {entry["asset"] for entry in manifest["files"]}
 expected = assets | {"manifest.json", "manifest.draft.json", "SHA256SUMS"}
-# linux-x86_64-tona is the unified Linux entry-point download alias of linux-x86_64-cuda-tona (Ubuntu 24.04 glibc 2.39)
-if "linux-x86_64-cuda-tona" in assets:
-    expected.add("linux-x86_64-tona")
-    if os.path.isfile("linux-x86_64-tona") and os.path.isfile("linux-x86_64-cuda-tona"):
-        if not filecmp.cmp("linux-x86_64-tona", "linux-x86_64-cuda-tona", shallow=False):
-            sys.exit("linux-x86_64-tona differs from linux-x86_64-cuda-tona")
+# Merged releases ship install.sh and install.ps1; verify they match the repository byte for byte.
+has_installers = bool(assets & {"linux-x86_64-cuda-tona", "macos-arm64-tona", "windows-x86_64-tona.exe"})
+for script in ("install.sh", "install.ps1"):
+    if has_installers or os.path.isfile(script):
+        expected.add(script)
+        src = os.path.join(repo, "scripts", script)
+        if os.path.isfile(script) and not filecmp.cmp(script, src, shallow=False):
+            sys.exit(f"{script} differs from scripts/{script}")
 present = set(os.listdir("."))
 extra, missing = present - expected, expected - present
 if extra or missing:

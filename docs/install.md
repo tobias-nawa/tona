@@ -32,11 +32,13 @@ Every release program checks the maintainer's signature and the SHA-256 of every
 
 ### Linux (AMD and NVIDIA)
 
-One Linux download works for both AMD and NVIDIA GPUs: `tona` detects your GPU during setup and fetches the matching signed server and runtime automatically (no CUDA Toolkit or ROCm install needed).
+One command works for both AMD and NVIDIA GPUs: `install.sh` downloads the signed `tona` binary into a temporary directory, starts the guided setup (which detects your GPU and fetches the matching signed server and runtime automatically — no CUDA Toolkit or ROCm install needed), and cleans up on exit.
 
 ```sh
-curl -fL -o tona https://github.com/tobias-nawa/tona/releases/latest/download/linux-x86_64-tona && chmod +x tona && ./tona
+curl -fsSL https://github.com/tobias-nawa/tona/releases/latest/download/install.sh | sh
 ```
+
+Prefer a direct binary download without a script? Download `linux-x86_64-cuda-tona` from [GitHub Releases](https://github.com/tobias-nawa/tona/releases/latest) (it links neither ROCm nor CUDA and auto-detects AMD or NVIDIA during setup), run `chmod +x linux-x86_64-cuda-tona && ./linux-x86_64-cuda-tona`, then delete the downloaded file afterwards.
 
 The guided setup has four pre-filled steps (Tasks & Languages, Models, Options, Review), so Enter alone gives a working setup. Nothing large downloads unasked.
 Details: [installer.md](use/installer.md).
@@ -86,10 +88,10 @@ Runs natively on Apple silicon via Metal ([macos.md](use/macos.md)).
 | Software | none: no Homebrew, no Xcode |
 
 ```sh
-curl -fL -o tona https://github.com/tobias-nawa/tona/releases/latest/download/macos-arm64-tona && chmod +x tona && ./tona
+curl -fsSL https://github.com/tobias-nawa/tona/releases/latest/download/install.sh | sh
 ```
 
-Official macOS releases are Developer ID signed and notarized.
+Prefer a direct binary download without a script? Download `macos-arm64-tona` from [GitHub Releases](https://github.com/tobias-nawa/tona/releases/latest) and run `chmod +x macos-arm64-tona && ./macos-arm64-tona`. Official macOS releases are Developer ID signed and notarized.
 
 The setup is the same as on Linux ([installer.md](use/installer.md)). The server runs as a background process (log
 `~/.local/state/tona/server.log`); start at login is a LaunchAgent and off unless you choose it.
@@ -112,8 +114,10 @@ Runs natively on Windows 11 x64 via CUDA ([windows.md](use/windows.md)).
 | Disk | 8 GB to 58 GB depending on the models chosen |
 
 ```powershell
-Invoke-WebRequest https://github.com/tobias-nawa/tona/releases/latest/download/windows-x86_64-tona.exe -OutFile tona.exe; .\tona.exe
+irm https://github.com/tobias-nawa/tona/releases/latest/download/install.ps1 | iex
 ```
+
+Prefer a direct binary download without a script? Download `windows-x86_64-tona.exe` from [GitHub Releases](https://github.com/tobias-nawa/tona/releases/latest) and run it directly.
 
 `tona.exe` runs the guided setup ([installer.md](use/installer.md)): it checks the signed release, installs it into
 `%LOCALAPPDATA%\tona`, installs the Microsoft Visual C++ runtime if it is missing (Windows asks for administrator rights),

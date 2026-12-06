@@ -184,17 +184,20 @@ def test_sign_accepts_matching_proof(proof_env) -> None:
     assert "FAKE-GH-REACHED-ATTESTATION" in r.stderr
 
 
-def add_cuda_tona_alias(p: dict, alias_bytes: bytes | None) -> None:
-    """Adds linux-x86_64-cuda-tona to the draft manifest and optionally writes linux-x86_64-tona."""
+def add_install_scripts(p: dict, sh_bytes: bytes | None, ps1_bytes: bytes | None) -> None:
+    """Adds linux-x86_64-cuda-tona to the draft manifest and optionally writes install.sh and install.ps1."""
+    for name in ("install.sh", "install.ps1"):
+        (p["repo"] / "scripts" / name).write_bytes((ROOT / "scripts" / name).read_bytes())
     cuda_bytes = b"ubuntu-24.04-tona\n"
     (p["draft"] / "linux-x86_64-cuda-tona").write_bytes(cuda_bytes)
     lines = [
         SUMS,
         f"{hashlib.sha256(cuda_bytes).hexdigest()}  linux-x86_64-cuda-tona\n",
     ]
-    if alias_bytes is not None:
-        (p["draft"] / "linux-x86_64-tona").write_bytes(alias_bytes)
-        lines.append(f"{hashlib.sha256(alias_bytes).hexdigest()}  linux-x86_64-tona\n")
+    for name, content in (("install.sh", sh_bytes), ("install.ps1", ps1_bytes)):
+        if content is not None:
+            (p["draft"] / name).write_bytes(content)
+            lines.append(f"{hashlib.sha256(content).hexdigest()}  {name}\n")
     (p["draft"] / "SHA256SUMS").write_text("".join(sorted(lines, key=lambda s: s.split()[1])))
     (p["draft"] / "manifest.json").write_text(
         json.dumps(
@@ -207,25 +210,29 @@ def add_cuda_tona_alias(p: dict, alias_bytes: bytes | None) -> None:
     )
 
 
-def test_sign_accepts_matching_unified_linux_alias(proof_env) -> None:
-    add_cuda_tona_alias(proof_env, b"ubuntu-24.04-tona\n")
+def test_sign_accepts_matching_install_scripts(proof_env) -> None:
+    add_install_scripts(
+        proof_env,
+        (ROOT / "scripts/install.sh").read_bytes(),
+        (ROOT / "scripts/install.ps1").read_bytes(),
+    )
     assert verify(proof_env).returncode == 0
     r = sign(proof_env)
     assert "ok: rebuilt locally" in r.stdout
     assert "FAKE-GH-REACHED-ATTESTATION" in r.stderr
 
 
-def test_sign_refuses_tampered_unified_linux_alias(proof_env) -> None:
-    add_cuda_tona_alias(proof_env, b"tampered-tona\n")
+def test_sign_refuses_tampered_install_script(proof_env) -> None:
+    add_install_scripts(proof_env, b"#!/bin/sh\necho tampered\n", (ROOT / "scripts/install.ps1").read_bytes())
     assert verify(proof_env).returncode == 0
     r = sign(proof_env)
     assert r.returncode != 0
-    assert "linux-x86_64-tona differs from linux-x86_64-cuda-tona" in r.stderr
+    assert "install.sh differs from scripts/install.sh" in r.stderr
 
 
-def test_sign_refuses_missing_unified_linux_alias(proof_env) -> None:
-    add_cuda_tona_alias(proof_env, None)
+def test_sign_refuses_missing_install_script(proof_env) -> None:
+    add_install_scripts(proof_env, None, (ROOT / "scripts/install.ps1").read_bytes())
     assert verify(proof_env).returncode == 0
     r = sign(proof_env)
     assert r.returncode != 0
-    assert "linux-x86_64-tona" in r.stderr
+    assert "install.sh" in r.stderr

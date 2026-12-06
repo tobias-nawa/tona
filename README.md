@@ -8,25 +8,19 @@ No single local model fits every task and every machine. Pick what you do — co
 
 ## Install
 
-Linux (AMD Radeon & NVIDIA GeForce — auto-detects your GPU):
+Linux (AMD Radeon & NVIDIA GeForce) and macOS (Apple Silicon):
 
 ```sh
-curl -fL -o tona https://github.com/tobias-nawa/tona/releases/latest/download/linux-x86_64-tona && chmod +x tona && ./tona
+curl -fsSL https://github.com/tobias-nawa/tona/releases/latest/download/install.sh | sh
 ```
 
-macOS (Apple Silicon, 16 GB+ unified memory):
-
-```sh
-curl -fL -o tona https://github.com/tobias-nawa/tona/releases/latest/download/macos-arm64-tona && chmod +x tona && ./tona
-```
-
-Windows (NVIDIA RTX 30 / 40 / 50 series):
+Windows (NVIDIA RTX 30 / 40 / 50 series, PowerShell):
 
 ```powershell
-Invoke-WebRequest https://github.com/tobias-nawa/tona/releases/latest/download/windows-x86_64-tona.exe -OutFile tona.exe; .\tona.exe
+irm https://github.com/tobias-nawa/tona/releases/latest/download/install.ps1 | iex
 ```
 
-`tona` asks what you want to do, picks models that fit your machine, verifies release signatures before installing, and downloads only the models you choose. Every platform, update, uninstall, and building from source: [docs/install.md](docs/install.md). Setup details: [docs/use/installer.md](docs/use/installer.md).
+Both scripts come from the signed GitHub Release, download the matching `tona` binary into a temporary folder, start the guided setup, and remove the temporary folder on exit. `tona` installs per-user (`~/.local/bin/tona` on Linux/macOS, `%LOCALAPPDATA%\tona` on Windows — no `sudo` or admin rights), verifies release signatures before installing, and downloads only the models you choose. Direct binary downloads without a script, update, uninstall, and building from source: [docs/install.md](docs/install.md). Setup details: [docs/use/installer.md](docs/use/installer.md).
 
 ## Hardware
 
