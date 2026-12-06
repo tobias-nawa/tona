@@ -31,6 +31,8 @@ SKILL.md                                   @tobias-nawa
 /installer/                                @tobias-nawa
 /toolchain/                                @tobias-nawa
 /scripts/release*                          @tobias-nawa
+/scripts/install.sh                        @tobias-nawa
+/scripts/install.ps1                       @tobias-nawa
 /scripts/github-setup.sh                   @tobias-nawa
 /scripts/setup.sh                          @tobias-nawa
 /scripts/go.sh                             @tobias-nawa

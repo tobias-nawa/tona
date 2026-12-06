@@ -10,10 +10,10 @@ Prebuilt programs for macOS 15 or newer on Apple silicon; no Homebrew or Xcode n
 signed and notarized.
 
 ```sh
-curl -fL -o tona https://github.com/tobias-nawa/tona/releases/latest/download/macos-arm64-tona
-chmod +x tona
-./tona
+curl -fsSL https://github.com/tobias-nawa/tona/releases/latest/download/install.sh | sh
 ```
+
+Or download `macos-arm64-tona` directly from [GitHub Releases](https://github.com/tobias-nawa/tona/releases/latest) without a script (`chmod +x macos-arm64-tona && ./macos-arm64-tona`).
 
 Local unsigned dry-run builds (built without `TONA_REQUIRE_SIGNING=1`) use ad-hoc signing; if Gatekeeper quarantines a
 locally built binary, clear the attribute once with `xattr -d com.apple.quarantine ./tona`. To verify an official

@@ -31,9 +31,9 @@ Linux CUDA (`linux-x86_64-cuda`, built on Ubuntu 24.04 `glibc 2.39` by `scripts/
 | Asset | Path in the manifest | Notes |
 |---|---|---|
 | `linux-x86_64-cuda-tona-server` | `bin/tona-server` | CUDA backend, fatbinary for `sm_80`, `sm_86`, `sm_89`, `sm_120`, `cudart_static` linked in |
-| `linux-x86_64-cuda-tona` | `bin/tona` | installed `tona` binary for NVIDIA CUDA (`tona update` stays on `linux-x86_64-cuda`) |
+| `linux-x86_64-cuda-tona` | `bin/tona` | installed `tona` binary for NVIDIA CUDA (Ubuntu 24.04 `glibc 2.39`, links neither ROCm nor CUDA; also fetched by `install.sh` on Linux) |
 | `linux-x86_64-cuda-tona-app` | `bin/tona-app` | local browser chat and notes app (Go static PIE) |
-| `linux-x86_64-tona` | (not in the manifest) | unified Linux entry-point download for AMD and NVIDIA (byte-identical copy of `linux-x86_64-cuda-tona`, built on Ubuntu 24.04 `glibc 2.39`, links neither ROCm nor CUDA; attested, hashed in `SHA256SUMS`, and checked byte-equal in `scripts/release-sign.sh`) |
+| `install.sh`, `install.ps1` | (not in the manifest) | minimal bootstrap scripts copied from `scripts/` by `scripts/release-merge.sh` (attested, hashed in `SHA256SUMS`, and checked byte-equal to `scripts/` in `scripts/release-sign.sh`) |
 | `linux-x86_64-cuda-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, and the NVIDIA CUDA runtime notice |
 
 macOS (Apple silicon, macOS 15+): prefix `macos-arm64-`, built by `scripts/release-build-macos.sh`.
