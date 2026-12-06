@@ -478,12 +478,18 @@ void Pass::moe(Dispatch& d, const MoeWeights& w, int nb) {
     }
     const Groups g{goff_, perm_, glist_};
     const MvConfig c = mv_config();
-    mv_experts(d, c, w_.mat(w.gate_exps), xn_, g_, {{slots, ids_, h_.d, used, grouped, {}}, g});
-    mv_experts(d, c, w_.mat(w.up_exps), xn_, u_, {{slots, ids_, h_.d, used, grouped, {}}, g});
+    const Slots sl_in{slots, ids_, h_.d, used, grouped, {}};
+    const bool fused = !gemm_ && mv_experts_swiglu(d, w_.mat(w.gate_exps), w_.mat(w.up_exps), xn_, g_, sl_in);
+    if (!fused) {
+        mv_experts(d, c, w_.mat(w.gate_exps), xn_, g_, {sl_in, g});
+        mv_experts(d, c, w_.mat(w.up_exps), xn_, u_, {sl_in, g});
+    }
     mv(d, w_.mat(w.shexp_down), sg_, so_, nb);
     bar(d);
-    swiglu(d, g_, u_, slots * h_.expert_ff);
-    bar(d);
+    if (!fused) {
+        swiglu(d, g_, u_, slots * h_.expert_ff);
+        bar(d);
+    }
     mv_experts(d, c, w_.mat(w.down_exps), g_, eout_, {{slots, ids_, h_.expert_ff, 1, grouped, {}}, g});
     bar(d);
     d.run("moe_sum", {eout_, ew_, so_, gd_, y_}, SumParams{h_.d, used, (uint32_t)nb},
