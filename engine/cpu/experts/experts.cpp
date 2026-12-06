@@ -10,6 +10,7 @@
 #include "cpu/detmath.h"
 #include "cpu/experts/experts_act.h"
 #include "cpu/experts/experts_decode.h"
+#include "cpu/experts/experts_decode_vbmi.h"
 #include "cpu/experts/experts_internal.h"
 #include "cpu/team_pool.h"
 
@@ -44,57 +45,109 @@ struct RowJob {
     int64_t ys;
 };
 
-// One group of 2 * NCH sub-blocks from s0 (NCH = 4 except at the end of a row) for R rows and NB tokens; NCH is
-// fixed so the unpacked weights stay in registers
-template <uint32_t T, int R, int NB, int NCH>
-[[gnu::always_inline]] inline void group_step(const RowJob& j, int64_t s0, int64_t r, __m256 (&acc)[R][NB]) {
+template <int NB>
+struct XGroup {
+    __m256 xd[NB];
+    __m256 xs0[NB];
+    __m256 xs1[NB];
+};
+
+// One row's dot-product and scale accumulation for 2 * NCH sub-blocks from s0.
+template <uint32_t T, int NB, int NCH>
+[[gnu::always_inline]] inline void accum_row_scales(const RowJob& j, int64_t s0, const Dec (&o)[NCH],
+                                                    const XGroup<NB>& xg, const __m256 (&sc)[4], __m256 (&acc)[NB]) {
     const __m512i zero = _mm512_setzero_si512();
     // Lane s of the group: lo of sub-block s (even: zmm s/2 group 0, odd: zmm (s-1)/2 group 2), then hi
     const __m512i perm = _mm512_setr_epi32(0, 8, 1, 9, 2, 10, 3, 11, 4, 12, 5, 13, 6, 14, 7, 15);
     constexpr __mmask8 lanes = (__mmask8)((1u << (2 * NCH)) - 1);
-    __m256 xd[NB], xs0[NB], xs1[NB];
 #pragma GCC unroll 4
     for (int b = 0; b < NB; b++) {
-        xd[b] = _mm256_loadu_ps(j.xm[b].d + s0);
+        __m512i dot[4] = {zero, zero, zero, zero};
+#pragma GCC unroll 4
+        for (int64_t c = 0; c < NCH; c++) {
+            const __m512i x = _mm512_loadu_si512(j.xq + b * j.xs + (s0 + 2 * c) * 32);
+            dot[c] = _mm512_dpbusd_epi32(zero, o[c].u, _mm512_mask_sub_epi8(x, o[c].neg, zero, x));
+        }
+        const __m512i lh = _mm512_permutexvar_epi32(perm, fold4(dot[0], dot[1], dot[2], dot[3]));
+        const __m256 lo = _mm256_cvtepi32_ps(_mm512_castsi512_si256(lh));
+        const __m256 hi = _mm256_cvtepi32_ps(_mm512_extracti32x8_epi32(lh, 1));
+        __m256 rr = _mm256_fmadd_ps(sc[1], hi, _mm256_mul_ps(sc[0], lo));
+        if constexpr (T == 42) {
+            const __m256 nb_ = _mm256_sub_ps(_mm256_setzero_ps(), sc[0]);  // b_lo = b_hi = -s
+            rr = _mm256_fmadd_ps(nb_, xg.xs0[b], rr);
+            rr = _mm256_fmadd_ps(nb_, xg.xs1[b], rr);
+        } else if constexpr (kOffsetFormat<T>) {
+            rr = _mm256_fmadd_ps(sc[2], xg.xs0[b], rr);
+            rr = _mm256_fmadd_ps(sc[3], xg.xs1[b], rr);
+        }
+        if constexpr (NCH == 4)
+            acc[b] = _mm256_fmadd_ps(xg.xd[b], rr, acc[b]);
+        else
+            acc[b] = _mm256_mask3_fmadd_ps(xg.xd[b], rr, acc[b], lanes);
+    }
+}
+
+template <uint32_t T, int NB, int NCH>
+[[gnu::always_inline]] inline void accum_row(const RowJob& j, int64_t s0, const uint8_t* row, const Dec (&o)[NCH],
+                                             const XGroup<NB>& xg, __m256 (&acc)[NB]) {
+    __m256 sc[4];
+    if constexpr (kOffsetFormat<T>)
+        scales_bias8<T>(row, s0, sc[0], sc[1], sc[2], sc[3]);
+    else
+        scales8<T>(row, s0, 2 * NCH, sc[0], sc[1]);
+    accum_row_scales<T, NB, NCH>(j, s0, o, xg, sc, acc);
+}
+
+template <uint32_t T, int R, int NB>
+[[gnu::always_inline]] inline void group_step_pair(const RowJob& j, int64_t s0, int64_t r, const XGroup<NB>& xg,
+                                                   __m256 (&acc)[R][NB]) {
+#pragma GCC unroll 2
+    for (int i = 0; i < R; i += 2) {
+        const uint8_t* row0 = j.w + (r + i) * j.row_bytes;
+        const uint8_t* row1 = j.w + (r + i + 1) * j.row_bytes;
+        vbmi::Iq2Pair pair;
+        vbmi::decode_pair<T>(row0, row1, s0, pair);
+#pragma GCC unroll 2
+        for (int k = 0; k < 2; k++) {
+            const uint8_t* row = k == 0 ? row0 : row1;
+            Dec o[4];
+            vbmi::unpack_pair_row<T>(pair, k, row, s0, o);
+            if constexpr (T == 16) {
+                const __m256 sc[4] = {pair.sl[k], pair.sl[k], _mm256_setzero_ps(), _mm256_setzero_ps()};
+                accum_row_scales<T, NB, 4>(j, s0, o, xg, sc, acc[i + k]);
+            } else {
+                accum_row<T, NB, 4>(j, s0, row, o, xg, acc[i + k]);
+            }
+        }
+    }
+}
+
+// One group of 2 * NCH sub-blocks from s0 (NCH = 4 except at the end of a row) for R rows and NB tokens; NCH is
+// fixed so the unpacked weights stay in registers
+template <uint32_t T, int R, int NB, int NCH>
+[[gnu::always_inline]] inline void group_step(const RowJob& j, int64_t s0, int64_t r, __m256 (&acc)[R][NB]) {
+    XGroup<NB> xg;
+#pragma GCC unroll 4
+    for (int b = 0; b < NB; b++) {
+        xg.xd[b] = _mm256_loadu_ps(j.xm[b].d + s0);
         if constexpr (T == 42 || kOffsetFormat<T>)
-            xs0[b] = _mm256_loadu_ps(j.xm[b].s0 + s0), xs1[b] = _mm256_loadu_ps(j.xm[b].s1 + s0);
+            xg.xs0[b] = _mm256_loadu_ps(j.xm[b].s0 + s0), xg.xs1[b] = _mm256_loadu_ps(j.xm[b].s1 + s0);
+    }
+    if constexpr (NCH == 4 && vbmi::kHasVbmiPair<T> && R % 2 == 0) {
+        group_step_pair<T, R, NB>(j, s0, r, xg, acc);
+        return;
     }
 #pragma GCC unroll 4
     for (int i = 0; i < R; i++) {
         const uint8_t* row = j.w + (r + i) * j.row_bytes;
         Dec o[NCH];
+        if constexpr (NCH == 4 && vbmi::kHasVbmiSingle<T>) {
+            vbmi::decode4<T>(row, s0, o);
+        } else {
 #pragma GCC unroll 4
-        for (int64_t c = 0; c < NCH; c++) decode<T>(row, s0 + 2 * c, o[c]);
-        __m256 SL, SH, BL, BH;
-        if constexpr (kOffsetFormat<T>)
-            scales_bias8<T>(row, s0, SL, SH, BL, BH);
-        else
-            scales8<T>(row, s0, 2 * NCH, SL, SH);
-#pragma GCC unroll 4
-        for (int b = 0; b < NB; b++) {
-            __m512i dot[4] = {zero, zero, zero, zero};
-#pragma GCC unroll 4
-            for (int64_t c = 0; c < NCH; c++) {
-                const __m512i x = _mm512_loadu_si512(j.xq + b * j.xs + (s0 + 2 * c) * 32);
-                dot[c] = _mm512_dpbusd_epi32(zero, o[c].u, _mm512_mask_sub_epi8(x, o[c].neg, zero, x));
-            }
-            const __m512i lh = _mm512_permutexvar_epi32(perm, fold4(dot[0], dot[1], dot[2], dot[3]));
-            const __m256 lo = _mm256_cvtepi32_ps(_mm512_castsi512_si256(lh));
-            const __m256 hi = _mm256_cvtepi32_ps(_mm512_extracti32x8_epi32(lh, 1));
-            __m256 rr = _mm256_fmadd_ps(SH, hi, _mm256_mul_ps(SL, lo));
-            if constexpr (T == 42) {
-                const __m256 nb_ = _mm256_sub_ps(_mm256_setzero_ps(), SL);  // b_lo = b_hi = -s
-                rr = _mm256_fmadd_ps(nb_, xs0[b], rr);
-                rr = _mm256_fmadd_ps(nb_, xs1[b], rr);
-            } else if constexpr (kOffsetFormat<T>) {
-                rr = _mm256_fmadd_ps(BL, xs0[b], rr);
-                rr = _mm256_fmadd_ps(BH, xs1[b], rr);
-            }
-            if constexpr (NCH == 4)
-                acc[i][b] = _mm256_fmadd_ps(xd[b], rr, acc[i][b]);
-            else
-                acc[i][b] = _mm256_mask3_fmadd_ps(xd[b], rr, acc[i][b], lanes);
+            for (int64_t c = 0; c < NCH; c++) decode<T>(row, s0 + 2 * c, o[c]);
         }
+        accum_row<T, NB, NCH>(j, s0, row, o, xg, acc[i]);
     }
 }
 
@@ -106,18 +159,21 @@ inline void rows_r(const RowJob& j, int64_t r) {
         for (int b = 0; b < NB; b++) acc[i][b] = _mm256_setzero_ps();
     int64_t s0 = 0;
     for (; s0 + 8 <= j.subs; s0 += 8) group_step<T, R, NB, 4>(j, s0, r, acc);
-    switch ((j.subs - s0) / 2) {  // subs is even (row length is a multiple of 64)
-        case 1:
-            group_step<T, R, NB, 1>(j, s0, r, acc);
-            break;
-        case 2:
-            group_step<T, R, NB, 2>(j, s0, r, acc);
-            break;
-        case 3:
-            group_step<T, R, NB, 3>(j, s0, r, acc);
-            break;
-        default:
-            break;
+    // Only 32/64-element block formats (IQ4_NL, Q2_0) can have non-multiple-of-8 sub-block tails.
+    if constexpr (T == 20 || T == 42) {
+        switch ((j.subs - s0) / 2) {  // subs is even (row length is a multiple of 64)
+            case 1:
+                group_step<T, R, NB, 1>(j, s0, r, acc);
+                break;
+            case 2:
+                group_step<T, R, NB, 2>(j, s0, r, acc);
+                break;
+            case 3:
+                group_step<T, R, NB, 3>(j, s0, r, acc);
+                break;
+            default:
+                break;
+        }
     }
     for (int i = 0; i < R; i++)
         for (int b = 0; b < NB; b++) {
