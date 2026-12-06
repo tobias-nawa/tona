@@ -333,8 +333,8 @@ std::vector<std::string> proposed_models(const Selection& sel, const HwBudget& b
         auto add_if_fits = [&](const std::string& id) {
             if (!contains(out, id) && contains(know, id)) out.push_back(id);
         };
-        if (contains(sel.knowledge_languages, "en")) add_if_fits("nemotron-bolt-74b-a9b-24gb");
-        if (contains(sel.knowledge_languages, "de")) add_if_fits("kolibri-1.1-q4_k_m");
+        if (contains(sel.knowledge_languages, "en")) add_if_fits("ornith-1.5-35b-a3b");
+        if (contains(sel.knowledge_languages, "de")) add_if_fits("kolibri-1.1-iq2_xs");
         if (contains(sel.knowledge_languages, "fr") || contains(sel.knowledge_languages, "es"))
             add_if_fits("ministral-3-14b");
     }

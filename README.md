@@ -69,12 +69,12 @@ Six launch models, all running across AMD HIP, NVIDIA CUDA, and Apple Metal. Mod
 
 | Model | Size | Best for |
 |---|---|---|
-| **Inkling 2 Mini** | 11.9 GB | Best overall coding and agent tool calls; runs from 8 GB VRAM |
-| **Ornith 1.5 35B-A3B** | 21.7 GB | Fastest coding and quick agent turns; runs from 8 GB VRAM |
+| **Inkling 2 Mini** | 11.9 GB | Best overall coding and agent tool calls; strong STEM/math; runs from 8 GB VRAM |
+| **Ornith 1.5 35B-A3B** | 21.7 GB | Best overall multilingual knowledge & web search (DE/EN/FR/ES) and fastest coding turns; runs from 8 GB VRAM |
 | **Qwen Coder** | 62.5 GB | Large coding model for 64 GB RAM PCs; strong in C#, Python, and JavaScript; fast direct answers on 16–24 GB GPUs |
-| **Ministral 3 14B Instruct** | 8.2 GB | Compact multilingual assistant (EN, FR, ES, DE+); fits in 12 GB VRAM & 16 GB Macs |
-| **Nemotron 3.5 Bolt 74B** | 23.0 GB | Deep English knowledge, research, and long documents |
-| **Kolibri 1.1** | 45.5 GB | German and English reasoning and RAG (64 GB RAM / Mac) |
+| **Ministral 3 14B Instruct** | 8.2 GB | Compact multilingual assistant (EN, FR, ES, DE; 100 % web-search discipline); fits in 12 GB VRAM & 16 GB Macs |
+| **Nemotron 3.5 Bolt 74B** | 23.0 GB | High closed-book knowledge (strong EU history, FR/ES) and strict instruction following |
+| **Kolibri 1.1 (`IQ2_XS`)** | 21.3 GB | Fast Apache-2.0 German & English assistant with strong web search & RAG; fits 32 GB RAM / 32 GB Macs |
 
 ## Benchmarks
 
@@ -87,7 +87,7 @@ Six launch models, all running across AMD HIP, NVIDIA CUDA, and Apple Metal. Mod
 | **Qwen Coder** | — | — | 74 tok/s | 183 tok/s | 10 tok/s |
 | **Ministral 3 14B Instruct** | — | 54 tok/s | 35 tok/s | 101 tok/s | 15 tok/s |
 | **Nemotron 3.5 Bolt 74B** | — | 61 tok/s | 49 tok/s | 214 tok/s | 22 tok/s |
-| **Kolibri 1.1** | — | — | 72 tok/s | 73 tok/s | — |
+| **Kolibri 1.1** | — | — | 77 tok/s | 73 tok/s | — |
 
 *`—`: not measured on that test machine (exceeds its tested RAM/VRAM budget or not part of that run); `tona setup` checks your actual GPU and RAM automatically.*
 
@@ -100,9 +100,9 @@ Six launch models, all running across AMD HIP, NVIDIA CUDA, and Apple Metal. Mod
 | **Qwen Coder** | — | — | 2,428 tok/s | 2,198 tok/s | 173 tok/s |
 | **Ministral 3 14B Instruct** | — | 1,292 tok/s | 2,304 tok/s | 2,651 tok/s | 124 tok/s |
 | **Nemotron 3.5 Bolt 74B** | — | 444 tok/s | 2,158 tok/s | 4,271 tok/s | 171 tok/s |
-| **Kolibri 1.1** | — | — | 2,871 tok/s | 77 tok/s | — |
+| **Kolibri 1.1** | — | — | 3,843 tok/s | 77 tok/s | — |
 
-*4K prompt (~4,096 tokens; Kolibri 1.1 row is Q4_K_M 45.5 GB — the compact 21.3 GB IQ2_XS file reaches 3,843 tok/s prefill and 77 tok/s decode on RX 9060 XT). `—`: not measured on that test machine.*
+*4K prompt (~4,096 tokens; Kolibri 1.1 RX 9060 XT row is the recommended 21.3 GB `IQ2_XS` file — the 45.5 GB `Q4_K_M` file reaches 2,871 tok/s prefill and 72 tok/s decode on RX 9060 XT, and 73 / 77 tok/s on RTX 4090). `—`: not measured on that test machine.*
 
 ### Coding quality (same 78 Exercism tasks + 32 tool-call checks, default settings)
 
@@ -113,6 +113,19 @@ Six launch models, all running across AMD HIP, NVIDIA CUDA, and Apple Metal. Mod
 | **Ornith 1.5 35B-A3B** | 32/32 | 5/18 | 8/20 | 7/10 | 5/10 | 2/10 | 8/10 | Direct answers (fastest; strong C#/TS, handles Rust) |
 
 *Note: Qwen Coder and Ornith 1.5 were evaluated with thinking off (fast direct replies); Inkling 2 Mini uses native reasoning tokens by default.*
+
+### Multilingual knowledge & web-search quality (same 440 paired DE/EN/FR/ES items, default settings)
+
+| Model | Size | Overall (440) | Knowledge (240) | Math (80) | Web search (80) | Instruction (40) | DE / EN / FR / ES |
+|---|---:|---:|---:|---:|---:|---:|---|
+| **Ornith 1.5 35B-A3B** | 21.7 GB | **91.1 %** | **88.3 %** | 91.2 % | 98.8 % | 92.5 % | 91.8 / 92.7 / 88.2 / 91.8 % |
+| **Inkling 2 Mini** | 11.9 GB | 88.0 % | 81.2 % | **92.5 %** | 98.8 % | **97.5 %** | 87.3 / 86.4 / 88.2 / 90.0 % |
+| **Kolibri 1.1 (`Q4_K_M`)** | 45.5 GB | 88.0 % | 82.1 % | **92.5 %** | 98.8 % | 92.5 % | 89.1 / 90.0 / 85.5 / 87.3 % |
+| **Nemotron 3.5 Bolt 74B** | 23.0 GB | 87.7 % | 84.2 % | **92.5 %** | 88.8 % | **97.5 %** | 83.6 / 88.2 / 89.1 / 90.0 % |
+| **Kolibri 1.1 (`IQ2_XS`)** | 21.3 GB | 85.2 % | 77.5 % | **92.5 %** | 98.8 % | 90.0 % | 87.3 / 89.1 / 80.9 / 83.6 % |
+| **Ministral 3 14B** | 8.2 GB | 83.2 % | 77.5 % | 91.2 % | **100.0 %** | 67.5 % | 82.7 / 84.5 / 81.8 / 83.6 % |
+
+*Evaluated symmetrically with [`bench/quality/`](bench/quality/README.md) (`Global-MMLU`, `MGSM`, deterministic mock `web_search` calibration/QA/hallucination trap, and verifiable instruction following + language purity; full report in [2026-12-05-multilingual-quality-6models-9060xt.md](research/measurements/2026-12-05-multilingual-quality-6models-9060xt.md)). `Kolibri 1.1 IQ2_XS` stays within 2.7 pp of `Q4_K_M` (95 % CI `[−5.5, 0.0]` pp) while using 2.1× less memory and running 1.9× faster.*
 
 Full methodology, prefill speeds, and individual run reports: [BENCHMARKS.md](BENCHMARKS.md).
 

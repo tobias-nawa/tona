@@ -1,0 +1,5 @@
+date: 2026-12-05
+question: Symmetric 7-model multilingual quality evaluation (DE/EN/FR/ES: 240 Global-MMLU, 80 MGSM, 80 mock web_search calibration/QA/trap, 40 M-IFEval + language purity) across Ornith 1.5, Qwen4-35B-A3B (PR #425), Bolt 74B, Inkling 2 Mini, Kolibri 1.1 Q4_K_M vs IQ2_XS, and Ministral 3 14B on RX 9060 XT
+setup: RX 9060 XT (gfx1200, 16 GB VRAM, 64 GB RAM), Wave C tona-server (6 launch models) + PR #425/prefill server (Qwen4-35B-A3B), --ctx 8192, temperature=0, default drafters, 440 paired items x 7 models (bench/quality/)
+result: Ornith 1.5 #1 at 91.1% (401/440, knowledge 88.3%, web_search 98.8%, DE 91.8%/EN 92.7%/ES 91.8%, 119.9 tok/s); Qwen4-35B-A3B tied #1 at 90.5% (-0.68 pp [-3.64, +2.27], #1 knowledge 89.2% / STEM 97.9% / FR 91.8%, web_search 92.5%, 91.0 tok/s); Inkling 88.0%; Kolibri Q4_K_M 88.0% (21.3 min) vs Kolibri IQ2_XS 85.2% (-2.73 pp [-5.45, +0.00], 98.8% web_search, 92.5% math, 11.2 min / 21.3 GB -> 1.90x faster & 2.14x smaller); Bolt 74B 87.7% (88.8% web_search); Ministral 3 14B 83.2% (100% web_search in 8.2 GB)
+file: research/measurements/2026-12-05-multilingual-quality-6models-9060xt.md
