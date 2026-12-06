@@ -2,6 +2,7 @@
 // phase staged in LDS, and the dependency tables that replace the barrier after dn.in.
 #include <algorithm>
 #include <bit>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 
@@ -242,7 +243,8 @@ bool ProgramUploader::dn_conv_deps(const DevTask& D, const MegaOp& prod, const M
     }
     for (const auto& t : tab) out.stride = std::max(out.stride, (int)t.size());
     out.flat.assign((size_t)out.stride * MEGA_BMAX, 0);
-    for (int k = 0; k < MEGA_BMAX; k++) std::copy(tab[k].begin(), tab[k].end(), out.flat.begin() + k * out.stride);
+    for (int k = 0; k < MEGA_BMAX; k++)
+        std::copy(tab[k].begin(), tab[k].end(), out.flat.begin() + static_cast<std::ptrdiff_t>(k) * out.stride);
     return true;
 }
 

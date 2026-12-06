@@ -33,7 +33,7 @@ def notes_of(text: str, version: str) -> str:
         raise NotesError(f"CHANGELOG.md has no section '## [{version}] - YYYY-MM-DD'")
     body = []
     for line in lines[start + 1 :]:
-        if line.startswith("## "):
+        if line.startswith("## ") or re.match(r"^\[[^]]+\]:[ \t]+https?://", line):
             break
         body.append(line)
     notes = "\n".join(body).strip("\n")
