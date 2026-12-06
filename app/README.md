@@ -1,6 +1,6 @@
 # tona-app
 
-A local browser app for chatting with your Tona models, writing and linking Markdown notes, searching across chats and notes, and starting or stopping Tona — all served strictly from your own computer.
+A local browser app for chatting with your Tona models, writing and linking Markdown notes, searching across chats and notes, and starting or stopping Tona, served locally from your own computer.
 
 ```sh
 tona app                    # start on http://127.0.0.1:8667 and open the browser
@@ -34,7 +34,7 @@ Technical details: one local SQLite index (`<data-dir>/index.db`, mode 0600, `se
 | Matching | two FTS5 tables (the trigram table only for queries of up to 6 words) over the same chunks: trigram (any part of a word, identifiers, `"quoted phrases"`) and porter (word forms, the last word also as a prefix); words under 3 letters are matched in the text; the two lists are fused by reciprocal rank (k = 60); a page or chat shows once, with its best chunk |
 | Chunks | notes by heading, chats by message, at most 1500 characters; a page without text is found by its name |
 | Kept current | after every change through the app, at start, and every 30 seconds for changes made outside it; a page or chat deleted while the app was stopped is removed at start |
-| Delete | removes the text at once and purges the index (merge, truncate the log): the text is in no file of the index afterwards; an edit starts the same purge in the background (one at a time, a search never waits for it), so its old text is out of the files within the purge time, about 0.3 s at 10,000 chunks; one purge also runs at start, in case the app died with one pending |
+| Delete | removes the text at once and purges the index (merge, truncate the log): the text is in no file of the index afterward; an edit starts the same purge in the background (one at a time, a search never waits for it), so its old text is out of the files within the purge time, about 0.3 s at 10,000 chunks; one purge also runs at start, in case the app died with one pending |
 | Rebuilt | the file is derived: it is built again when missing, damaged or of another schema version |
 | Chat about the notes | `search_notes` is served from the same index |
 | Speed | queries as typed: p95 under 45 ms on 10,000 chunks; a pasted sentence (more than 6 words) is answered by the word arm alone: p95 under 90 ms at 18,000 chunks ([measurement](../research/measurements/2026-11-30-search-lexical-latency.md)) |
@@ -45,7 +45,7 @@ Notes are Markdown files in `<data-dir>/notes/`: `Page.md` and a folder `Page/` 
 
 | Part | Rule |
 |---|---|
-| Names | 1 to 80 letters, digits, spaces and `- _ . , ( ) '`; no case-only twins, no Windows device names, no `.md` ending |
+| Names | 1 to 80 letters, digits, spaces and `- _ . , ( ) '`; no case-only twins, Windows device names, or `.md` endings |
 | Limits | 256 KiB per page, 5000 pages, 8 levels, 200 versions per page, 200 operations in the journal |
 | Links | relative Markdown links, `[text](../Other/Page.md#part)`; a rename or move rewrites every link that points into or out of the moved pages |
 | Backlinks | computed from the files, also after edits outside tona-app |
@@ -59,7 +59,7 @@ The right column of the notes view is a chat with the model about the notes. The
 
 | Part | Rule |
 |---|---|
-| Functions | list, search (text), read, create, write, append, rename, move, link, delete; no command, no file outside the notes, no network |
+| Functions | list, search (text), read, create, write, append, rename, move, link, delete; no commands, files outside the notes, or network access |
 | One task | all changes of one request carry one task id in the journal; "Undo this task" takes them all back, across pages, as long as no later change exists |
 | Marked | a page the model changed says "Changed by tona: <request>" with an Undo |
 | Asks first | deleting child pages, more than 2000 bytes of text or the third page of a task, and a rewrite that cuts a long page by half, wait for Allow or Don't allow; no answer in 10 minutes, a closed request or a refusal is a no |
@@ -88,7 +88,7 @@ The routes behind "install a model from the chat" (the chat card follows). tona-
 | Route | Rule |
 |---|---|
 | `GET /api/models` | the offer without announced models, with the state of each (`installed`, `to_download`), and the last job |
-| `POST /api/models/install` | `{"id": "...", "confirm": false}` runs `tona models get <id> --json`: it shows the licence and size and ends in `needs_confirm`; `{"id": "...", "confirm": true}` adds `--yes` and downloads, but only when the last job for that id ended in `needs_confirm` within 15 minutes (else 409 `licence_first`) and a fresh preview still shows the same licence and size (else 409 `licence_changed`): no client can skip the licence. Unknown fields are refused |
+| `POST /api/models/install` | `{"id": "...", "confirm": false}` runs `tona models get <id> --json`: it shows the license and size and ends in `needs_confirm`; `{"id": "...", "confirm": true}` adds `--yes` and downloads, but only when the last job for that id ended in `needs_confirm` within 15 minutes (else 409 `licence_first`) and a fresh preview still shows the same license and size (else 409 `licence_changed`): no client can skip the license. Unknown fields are refused |
 | `GET /api/models/install` | the last job: `running`, `needs_confirm` (with `licence` and `size_gb`), `ok` or `failed` (with `message`), the last progress line |
 | Id | the id must match `[a-z0-9][a-z0-9._-]{0,79}` and be a model that `tona models --json` lists as `to_download`; never text from the browser reaches a command line |
 | One job | a second request answers 409 until the first has ended; no program, no control (`--engine-control off`, remote engine): 404 `control_off` |
@@ -126,7 +126,7 @@ Technical controls:
 | Note text | drawn by an own renderer into DOM nodes; links only to other notes or `https:` (shown as text plus an "open" link for a new tab, no credentials in the address); images are text |
 | Model functions | arguments are checked in tona-app and every path goes through the same name and path checks as the notes routes; page text reaches the model only as function results, and the instruction calls it data; no function reaches the network or runs a command; big deletes ask the user |
 | Engine control | the browser sends no command, argument, path or environment: the routes take `{}` or `{"confirm":true}` and unknown fields are refused; the program is fixed at start; the same Host, Origin, Fetch Metadata, header and session checks as every route |
-| Model install | the same Host, Origin, Fetch Metadata, header and session checks as every route; the program is the one enginectl checked; the id is a pattern-checked model that tona itself listed, the arguments are fixed; the download needs a second, explicit request, and the server itself requires that the licence of that model was shown (preview) shortly before and has not changed; output shown to the user is stripped of control characters and cut |
+| Model install | the same Host, Origin, Fetch Metadata, header and session checks as every route; the program is the one enginectl checked; the id is a pattern-checked model that tona itself listed, the arguments are fixed; the download needs a second, explicit request, and the server itself requires that the license of that model was shown (preview) shortly before and has not changed; output shown to the user is stripped of control characters and cut |
 | Engine key | read from its file, sent only to the engine, never to the browser; never through a proxy |
 
 ## Code
@@ -137,7 +137,7 @@ Technical controls:
 | `internal/server` | HTTP routes, Host/Origin/Fetch Metadata checks, CSP, token and sessions, SSE to the browser |
 | `internal/engine` | client of the engine API: health, streamed chat |
 | `internal/enginectl` | runs `tona start` and `tona stop` in the background, one job at a time |
-| `internal/modelctl` | runs `tona models --json` and `tona models get` in the background, one job at a time; two steps (licence, then download) |
+| `internal/modelctl` | runs `tona models --json` and `tona models get` in the background, one job at a time; two steps (license, then download) |
 | `internal/chats` | the chat files |
 | `internal/notes` | the note files: name and path checks, link scanner and rewriter, versions, journal |
 | `web/` | HTML, CSS and JavaScript without a build tool, embedded into the program; fonts under the SIL OFL 1.1 |

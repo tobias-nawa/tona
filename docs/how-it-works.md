@@ -1,6 +1,6 @@
 # How Tona works
 
-**In short:** Modern AI models are often too large to fit inside a desktop graphics card's memory (VRAM) alone. Tona keeps the parts every word needs on your GPU, spreads the specialist parts (experts) across GPU memory, system RAM, and SSD, and lets the CPU help compute whichever parts are not currently on the GPU. That way, large Mixture-of-Experts models run quickly on ordinary desktop PCs and Macs without needing server hardware.
+Modern AI models are often too large to fit inside a desktop graphics card's memory (VRAM) alone. Tona keeps the parts every word needs on your GPU, spreads the specialist parts (experts) across GPU memory, system RAM, and SSD, and uses the CPU to compute parts not currently on the GPU. Large Mixture-of-Experts models run on desktop PCs and Macs without server hardware.
 
 The rest of this page covers the engine internals. Settings: [environment.md](use/environment.md); terms: [glossary.md](glossary.md); prompt cache: [prompt-cache.md](use/prompt-cache.md); benchmarks: [BENCHMARKS.md](../BENCHMARKS.md).
 
@@ -18,7 +18,7 @@ The rest of this page covers the engine internals. Settings: [environment.md](us
 | GGUF architecture | `inkling2_loop` | `qwen35moe` | `qwen4exp` | `mistral3` | `nemotron_h_moe` | `kolibri1` |
 | File size | 11.9 GB | 21.7 GB | 62.5 GB (2 parts) | 8.2 GB | 23.0 GB | 45.5 GB |
 | Structure | 24 stored layers looped 48x, 128 experts (8 active) | 40 blocks (30 DeltaNet, 10 attention), 256 experts (8 active) | 48 blocks (36 DeltaNet, 12 sparse attention), 256 experts (10 active), 4 gated streams | 40 dense attention layers | 88 blocks (40 Mamba-2, 8 attention, 40 latent MoE), 240–496 experts (9 active) | Dense hybrid reasoning architecture |
-| Extras | Sliding-window + global attention | Built-in vision (`--mmproj`) | 28.8 GB n-gram table (PLE), vision (`--mmproj`) | Dense, fits 100 % in 12 GB VRAM / 16 GB Mac | Pixtral pre-tokenizer | 262K context |
+| Extras | Sliding-window + global attention | Built-in vision (`--mmproj`) | 28.8 GB n-gram table (PLE), vision (`--mmproj`) | Dense, fits 100% in 12 GB VRAM / 16 GB Mac | Pixtral pre-tokenizer | 262K context |
 | Drafter | DSpark drafter | Built-in MTP layer (`blk.40`) | External MTP head or DFlash2 | History drafts | LiLiCorr + history drafts | History drafts |
 
 Sources: `engine/models/`, `engine/backends/builtin.h`, `toolchain/models.toml`, and [BENCHMARKS.md](../BENCHMARKS.md). Coder: experts 25.15 GB (2.05 MB per expert and layer), dense weights 4.11 GB ([reference-platform.md](backends/reference-platform.md)).
@@ -31,12 +31,12 @@ Sources: `engine/models/`, `engine/backends/builtin.h`, `toolchain/models.toml`,
 - **Megakernel:** one persistent kernel per pass, 16 waves per CU with a grid barrier with a time limit; one translation
   unit of `k_mega` per architecture.
 - **Prefill:** ordinary kernels in chunks of 2,048 tokens (`TONA_PREFILL_CHUNK`, up to 8,192), WMMA matmuls. Large dense
-  weights use an FP8 GEMM (E4M3, factor per row and token): prefill +3 %, not bit-identical, quality cost 0.005-0.009 nats
+  weights use an FP8 GEMM (E4M3, factor per row and token): prefill +3%, not bit-identical, quality cost 0.005-0.009 nats
   ([measurement](../research/measurements/2026-11-03-prefill-fp8-quality.md)); `TONA_PREFILL_FP8=0` returns to f16.
   Output projections, router, indexer, MTP head and hyper-connection matrices stay f16.
 - **Layer by layer prefill:** from more than one chunk (`TONA_PF_LAYERED_MIN`) each layer runs for all chunks and its
-  experts cross PCIe once; the prefill borrows the slots of the last layers and refills them afterwards. Coder 13K prefill
-  +7-11 %, bit-identical; Ornith from 640 tokens; Bolt stays chunk by chunk.
+  experts cross PCIe once; the prefill borrows the slots of the last layers and refills them afterward. Coder 13K prefill
+  +7-11%, bit-identical; Ornith from 640 tokens; Bolt stays chunk by chunk.
 - **Experts:** at every router the kernel reports through a host mailbox; the CPU picks experts and returns the VRAM hits.
   The CPU computes misses (`engine/cpu/experts/`, AVX-512 `vpdpbusd`); the GPU waits only before `moe.sum`. `TONA_CPU_EXPERTS=0`
   reads and uploads misses instead.
@@ -46,8 +46,8 @@ Sources: `engine/models/`, `engine/backends/builtin.h`, `toolchain/models.toml`,
 - **PLE rows (Coder):** one io_uring read of up to 256 requests per pass (cold 105 instead of 400 ms per chunk).
 - **Coder decode techniques:** preloading of the 8 likeliest next-layer experts (`TONA_PREFETCH`, arXiv 2511.05814);
   radix block selection for the QSA indexer; IndexCache (arXiv 2603.12201, not bit-identical, `TONA_IDX_SHARE=all` undoes it);
-  hyper-connections fused into GEMM epilogues; fine-grained step dependencies (`TONA_DEPS`). A pass takes 38 to 43 ms: experts 35 %,
-  dense matvecs about 40 %, the rest small steps ([measurement](../research/measurements/2026-11-20-coder-decode.md)).
+  hyper-connections fused into GEMM epilogues; fine-grained step dependencies (`TONA_DEPS`). A pass takes 38 to 43 ms: experts 35%,
+  dense matvecs about 40%, the rest small steps ([measurement](../research/measurements/2026-11-20-coder-decode.md)).
 
 ### Speculation and drafts
 
@@ -81,7 +81,7 @@ Sources: `engine/models/`, `engine/backends/builtin.h`, `toolchain/models.toml`,
   (`TONA_MEGA_YIELD_MS`), because amdgpu aborts desktop jobs after 2 s. Driver eviction time is credited from the KFD
   counter (at most 30 s). A copy to or from RAM stalled for 60 s makes the server exit with code 75 and the service restarts it.
 - **Several conversations** (`TONA_SEQS`, default 2, up to 4): one slot each (state, KV, indexer pool, checkpoint), computed
-  in one bit-identical pass. The second slot costs about 0.7 % decode when alone; MTP chains share a pass; queue priority is
+  in one bit-identical pass. The second slot costs about 0.7% decode when alone; MTP chains share a pass; queue priority is
   auto-mode checker, then main conversation, then subagent (project from `X-Tona-Project`).
 - **Prefill slices:** a long prompt next to a running conversation computes in slices of 4,096 tokens.
 - **Warm-up:** `max_tokens: 0` stores a prompt's checkpoints on the SSD at the lowest priority; a new project's first request
@@ -102,9 +102,9 @@ Sources: `engine/models/`, `engine/backends/builtin.h`, `toolchain/models.toml`,
   the page cache after upload (`TONA_KEEP_CACHE=1` keeps them).
 - **Limits (`engine/core/memory/budget.h`):** `TONA_RAM_GB` is the engine's whole RAM including page cache (the service sets
   `MemoryMax` to it). All experts are pinned if 4.5 GB remain (from about 31.6 GB). With an expert profile
-  (`TONA_EXPERT_PROFILE`, shipped in `toolchain/profiles/`) and at least 70 % of experts fitting (`TONA_TIERS`), the most
+  (`TONA_EXPERT_PROFILE`, shipped in `toolchain/profiles/`) and at least 70% of experts fitting (`TONA_TIERS`), the most
   used are pinned by one ranking over all layers with 1.5 GB of page cache beside them: at the 26 GB class decode +40 to
-  +100 %, prefill +70 to +90 % ([measurement](../research/measurements/2026-11-15-expert-tiers.md)). Below 70 % nothing is
+  +100%, prefill +70 to +90% ([measurement](../research/measurements/2026-11-15-expert-tiers.md)). Below 70% nothing is
   pinned. Stored conversations get the rest, at most a quarter of the limit (1-12 GB). Pinned tier: `TONA_PIN_GB`, else
   MemTotal minus 34 GiB.
 - **Planner:** the GPU reads pinned experts over PCIe (about 13 µs each); a planner splits misses per layer so GPU and CPU
@@ -129,13 +129,13 @@ Sources: `engine/models/`, `engine/backends/builtin.h`, `toolchain/models.toml`,
   model per file, dir 0700, files 0600.
 - **Images (Coder and Ornith):** `--mmproj` loads the vision tower (streamed layer by layer from host memory, about 100 MB VRAM workspace, no permanent VRAM). Image rows use M-RoPE positions (t, row, column); the indexer and the pooled keys rotate at the same positions, and the n-gram embeddings hash an image token id. A pass with an image runs its own `k_mega` instantiation, so text passes run the unchanged kernel. Limits: the 512-expert variant refuses images; MTP drafts use the trunk's positions.
 - **Context:** int8 KV cache, in pinned RAM from 0.4 GiB (`TONA_KV_HOST`); `just run` uses 256K positions. Ornith and Bolt
-  keep the first 128,000 cells per attention layer in VRAM (`TONA_KV_VRAM_GB`, at most 13.5 % of free VRAM): decode at 256K
-  context +52 % (Ornith after 16K) to +187 % (after 128K), Bolt +22 % after 64K. Up to 1M positions run with `TONA_SEQS=1`
-  (Coder: decode 56.5, prefill 1,073 tok/s at 1M); retrieval of the latest of several revisions of a fact is 51 % at 64K and
-  39 % at 1M, a model limit that YaRN (off) and a larger indexer top-k do not fix. The layer-by-layer prefill stages the KV
+  keep the first 128,000 cells per attention layer in VRAM (`TONA_KV_VRAM_GB`, at most 13.5% of free VRAM): decode at 256K
+  context +52% (Ornith after 16K) to +187% (after 128K), Bolt +22% after 64K. Up to 1M positions run with `TONA_SEQS=1`
+  (Coder: decode 56.5, prefill 1,073 tok/s at 1M); retrieval of the latest of several revisions of a fact is 51% at 64K and
+  39% at 1M, a model limit that YaRN (off) and a larger indexer top-k do not fix. The layer-by-layer prefill stages the KV
   of the running layer in borrowed slots (`TONA_KV_STAGE`).
 - **Desktop on the same GPU:** at most 32 KB LDS per block (55 KB hung). `TONA_FREE_CUS` frees compute units: 4 CUs give a
-  98 % canary frame rate at decode -4.4 %, prefill -6.0 %.
+  98% canary frame rate at decode -4.4%, prefill -6.0%.
 - **int8 rounding:** with and without speculation the output is equal in float, in int8 not always bit-identical.
 - unverified: the cost of the megakernel's time limits on the 9950X was measured on the 9600X.
 
@@ -189,7 +189,7 @@ holding 3.0 to 3.5 GiB VRAM. Spread and setup: [BENCHMARKS.md](../BENCHMARKS.md)
 | Coder, MTP | 2K | 70.6 | not measured | 2026-11-20-coder-decode.md, 2 rounds |
 | Coder, MTP | 16K | 67.8 | 1,835 | same |
 | Coder, MTP | 64K | 74.1 | 1,869 | same |
-| Ornith, MTP | 2K | 114.3 | 2,582 | 2026-11-20-ornith-bolt-clean-state.md, 3 rounds, spread under 0.2 % |
+| Ornith, MTP | 2K | 114.3 | 2,582 | 2026-11-20-ornith-bolt-clean-state.md, 3 rounds, spread under 0.2% |
 | Ornith, MTP | 16K | 95.5 | 4,082 | same |
 | Ornith, MTP | 64K | 64.7 | 2,964 | same |
 | Ornith, MTP | 128K | 47.5 | 2,192 | same (not in the offer data) |
@@ -218,7 +218,7 @@ Tona's 111 / 77.9 / 66.1. The bandwidth ceiling is about 21 ms per pass (3.5 GB 
 
 `data/modeldb/offer.json` feeds the installer ([installer.md](use/installer.md)) and the client ([client.md](use/client.md)):
 generated into `engine/offer/` by `tools/gen_offer_data.py`, checked by `tools/gates/offer.py`, records in
-`data/modeldb/models/`. It holds tasks, continuous hardware fit profiles, strengths, weaknesses, licences, and measured
+`data/modeldb/models/`. It holds tasks, continuous hardware fit profiles, strengths, weaknesses, licenses, and measured
 rates at 2K, 16K, and 64K across all six launch models, each with a basis word (`measured`, `provisional`, `vendor`,
 `independent`, `open`) and a source file. Sizes come from `toolchain/models.toml`. Two tasks are live today (coding with
 agents, knowledge and research) and two more are listed as coming (documents and images, speech to text). `TONA_PRIORITY`

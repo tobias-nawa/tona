@@ -35,15 +35,15 @@ There is no switch to turn it off. The mark says only that Tona generated the te
 ## How reliable detection is
 
 The mark is a bias in the choice between likely words, so its strength depends on how much choice the model has (its
-entropy per token, measured in nats — a measure of word variety). Share of marked texts that `tona detect` finds (p at most 1e-6), from a simulation of the scheme that
-matches the measurement on the reference model (about 0.3 nats per token at the default sampling; 24 % found at 500
-tokens measured, 17 % simulated):
+entropy per token, measured in nats, a measure of word variety). Share of marked texts that `tona detect` finds (p at most 1e-6), from a simulation of the scheme that
+matches the measurement on the reference model (about 0.3 nats per token at the default sampling; 24% found at 500
+tokens measured, 17% simulated):
 
 | Entropy per token | 200 tokens | 500 | 1000 | 1500 |
 |---|---|---|---|---|
-| 0.3 nats (reference model, default sampling) | 1 % | 17 % | 69 % | 96 % |
-| 0.6 nats | 55 % | 100 % | 100 % | 100 % |
-| 1.0 nats | 100 % | 100 % | 100 % | 100 % |
+| 0.3 nats (reference model, default sampling) | 1% | 17% | 69% | 96% |
+| 0.6 nats | 55% | 100% | 100% | 100% |
+| 1.0 nats | 100% | 100% | 100% | 100% |
 
 Short answers of a focused model are rarely detectable; long free-form text is. Unmarked text is flagged in about one in a
 million tests by construction (0 of 350 texts in the check). Higher detection would need a mark that changes the

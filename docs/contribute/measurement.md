@@ -25,7 +25,7 @@ quality checks: [backends/README.md](../backends/README.md#checks). Every measur
 10. **Build first:** do not measure code that is about to be rebuilt heavily, unless its numbers are a baseline that
     cannot be recreated later; build, then measure the new version.
 11. **Check a score before reading it:** an automatic quality score (string or needle match, a single judge) is
-    compared with blind judgement on a sample first (two judges, arms hidden, agreement as kappa per class). A score
+    compared with blind judgment on a sample first (two judges, arms hidden, agreement as kappa per class). A score
     that disagrees is fixed or replaced before any result from it is reported.
 
 ## Models
@@ -94,13 +94,13 @@ Compare memory policies (`TONA_PRIORITY`) interleaved per pair, never one series
 ## How many rounds
 
 **Rates (tok/s):** `scripts/ab.py` alternates the builds and stops when every rate is decided (faster, slower, equal
-within the 0.5 % margin; a stability fix may cost up to 2 %). With known noise (`bench/noise.toml`) one round may decide
+within the 0.5% margin; a stability fix may cost up to 2%). With known noise (`bench/noise.toml`) one round may decide
 if it lies inside the plan's expectation; otherwise 2 to 6 rounds; "undecided" after six is reported. Details:
 [testing.md](testing.md#speed-comparison-scriptsabpy).
 
-**Counts (slow requests, faults, aborts):** zero events in *n* trials bound the rate below 3/*n* at 95 % (0 in 20: below
-15 %; 0 in 40: 7.5 %; 0 in 100: 3 %). To show a fix lowers a rate from *p*₀ to *p*₁, state *n* in the plan so the
-expected counts differ clearly. A rate near 1 % is not hunted with repetitions; `TONA_DIAG=1` and scale runs catch it.
+**Counts (slow requests, faults, aborts):** zero events in *n* trials bound the rate below 3/*n* at 95% (0 in 20: below
+15%; 0 in 40: 7.5%; 0 in 100: 3%). To show a fix lowers a rate from *p*₀ to *p*₁, state *n* in the plan so the
+expected counts differ clearly. A rate near 1% is not hunted with repetitions; `TONA_DIAG=1` and scale runs catch it.
 
 ## Size of a run
 
@@ -127,7 +127,7 @@ all four steps, done in this order and recorded in the measurement file:
 
 1. **Cause measured:** why the gain is small or missing where it is missing (profiler, counters, a targeted run), not
    guessed.
-2. **Cost attacked:** at least one variant that removes the measured cause (for example a different synchronisation,
+2. **Cost attacked:** at least one variant that removes the measured cause (for example a different synchronization,
    a larger cut, a different block shape), measured like the first.
 3. **Fresh search:** papers, PRs and issues for this exact pattern (`tools/papers/scan.py`,
    [research/papers.md](../../research/papers.md)), with date, topics and window.

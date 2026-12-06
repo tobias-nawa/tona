@@ -152,7 +152,7 @@ When the queue exceeds the budget, pull these levers in order and announce each 
 5. Pull requests for collaborators only (Settings, pull request access).
 
 Conduct ([CODE_OF_CONDUCT.md](../../CODE_OF_CONDUCT.md)): a first incident gets a written correction, hostile or repeated
-behavior a ban; reports by e-mail only.
+behavior a ban; reports by email only.
 
 ## Saved replies
 

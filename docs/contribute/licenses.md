@@ -1,10 +1,10 @@
-# Licences
+# Licenses
 
 ## Tona
 
 [MIT](../../LICENSE). Exceptions:
 
-- `bench/corpus/python-stdlib-3.14.txt` comes from CPython and is under the PSF licence
+- `bench/corpus/python-stdlib-3.14.txt` comes from CPython and is under the PSF license
   ([bench/corpus/LICENSE-python.txt](../../bench/corpus/LICENSE-python.txt)).
 - The vendored and ported code in [engine/third_party/](../../engine/third_party/README.md) (cpp-httplib, nlohmann/json,
   parts of llama.cpp/ggml) is MIT under its own copyright.
@@ -12,33 +12,33 @@
   [google/fonts](https://github.com/google/fonts) at commit `5026800714d07231937d92eb4cceabf06e05d74e` under the SIL
   Open Font License 1.1, with its texts next to them; `app/web/web_test.go` checks their SHA-256.
 
-Releases ship these texts as `tona-LICENSES.txt`. The shipped ROCm libraries are unmodified AMD binaries; their licence
+Releases ship these texts as `tona-LICENSES.txt`. The shipped ROCm libraries are unmodified AMD binaries; their license
 texts are in `LICENSES.txt` next to them. AMD, Radeon and ROCm are trademarks of Advanced Micro Devices, Inc.
 
 ## Models
 
 **Models are not part of Tona.** `tona setup` and `tools/get_model.py` download them from Hugging Face under the
-model's own licence. The installer shows it in the model details (key `i`); records with evidence:
+model's own license. The installer shows it in the model details (key `i`); records with evidence:
 `data/modeldb/models/`.
 
 - **Coder.** The weights in [toolchain/models.toml](../../toolchain/models.toml) derive from
   [Qwen3.8-Flash-Next](https://huggingface.co/Qwen/Qwen3.8-Flash-Next) under the **Qwen Community License 1.0**: free
-  use, but a company running a model-as-a-service or "AI work assistant" business needs a separate Qwen licence. The
-  quantized repositories label themselves differently (ISTA-DASLab: Apache-2.0 tag, text says the base licence is
+  use, but a company running a model-as-a-service or "AI work assistant" business needs a separate Qwen license. The
+  quantized repositories label themselves differently (ISTA-DASLab: Apache-2.0 tag, text says the base license is
   inherited; ggml-org: "other"; DFlash2 source: Apache-2.0): read the model cards before commercial use.
-  The optional vision tower (`coder-iq1_m-mmproj`, same repository and commit) falls under the same licence.
-- **Ornith.** MIT as declared by the publisher; the licence file is missing on Hugging Face
+  The optional vision tower (`coder-iq1_m-mmproj`, same repository and commit) falls under the same license.
+- **Ornith.** MIT as declared by the publisher; the license file is missing on Hugging Face
   ([evidence](../../research/2026-11-25-ornith-license.md)).
 - **Bolt.** OpenMDW-1.1.
 - **Inkling-2-Mini.** Weights under Apache-2.0 (card and GGUF header), plus the binding
   [Model Acceptable Use Policy](https://thinkingmachines.ai/model-acceptable-use-policy/) of the publisher. Source of the
   GGUF files: [ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF](https://huggingface.co/ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF);
-  neither repository carries a licence file. The policy text was read and pinned by SHA-256 in `data/modeldb/offer.json`
+  neither repository carries a license file. The policy text was read and pinned by SHA-256 in `data/modeldb/offer.json`
   (`use_policy`, verified `2026-11-30`), and the installer requires the user to accept it before weights are fetched.
 - **Ministral 3 14B Instruct.** Apache-2.0 (`mistralai/Ministral-3-14B-Instruct-2512-GGUF`, first-party GGUF).
 - **Kolibri 1.1.** Apache-2.0 (official GGUF weights).
 - **Swift (`swift-iq2_xs`).** Swift Open License 1.0 and Qwen Community License 1.0 (pinned in `toolchain/models.toml`, not part of the default six launch models).
-- **Mini-model headers.** [data/mini-models/](../../data/mini-models/README.md) holds header-only GGUF metadata (tokenizer, chat template and tensor directory, no weights) for `coder`, `coder-mtp`, `ornith` and `bolt` under their own licences, with the licence texts next to them.
+- **Mini-model headers.** [data/mini-models/](../../data/mini-models/README.md) holds header-only GGUF metadata (tokenizer, chat template and tensor directory, no weights) for `coder`, `coder-mtp`, `ornith` and `bolt` under their own licenses, with the license texts next to them.
 
 ## Expert profiles
 
@@ -47,14 +47,14 @@ The files in `toolchain/profiles/` are counts of how often each expert of a mode
 
 ## Dependencies of the build, tests, gates and CI
 
-Shipped in releases (with full licence texts in `*-tona-LICENSES.txt` and `rocm-*-LICENSES.txt`, checked by `tools/tests/test_release_licenses.py`): Tona (MIT), vendored/ported C++ headers (`cpp-httplib`, `nlohmann/json`, `stb_image.h`, `llama.cpp/ggml` tables/ports), `FTXUI`, embedded OFL fonts (`Schibsted Grotesk`, `JetBrains Mono`), Go stdlib and compiled Go modules in `tona-app` (`licenses/go-app-LICENSES.txt`), `ROCm 10.1` libraries (Linux ROCm), `libomp.dylib` (macOS), static `OpenSSL 3` (macOS and Windows, `licenses/openssl-LICENSE.txt`), and static `cudart_static` (Linux CUDA and Windows CUDA). Every name a requirement file, `.pre-commit-config.yaml`, a workflow or a CMake file pulls in must stand here with its licence and be pinned by hash, SHA or exact tag (`tools/gates/dependencies.py`, [docs/contribute/github.md](github.md#dependencies)). Licences are those the package or repository declares (PyPI metadata, GitHub licence field).
+Shipped in releases (with full license texts in `*-tona-LICENSES.txt` and `rocm-*-LICENSES.txt`, checked by `tools/tests/test_release_licenses.py`): Tona (MIT), vendored/ported C++ headers (`cpp-httplib`, `nlohmann/json`, `stb_image.h`, `llama.cpp/ggml` tables/ports), `FTXUI`, embedded OFL fonts (`Schibsted Grotesk`, `JetBrains Mono`), Go stdlib and compiled Go modules in `tona-app` (`licenses/go-app-LICENSES.txt`), `ROCm 10.1` libraries (Linux ROCm), `libomp.dylib` (macOS), static `OpenSSL 3` (macOS and Windows, `licenses/openssl-LICENSE.txt`), and static `cudart_static` (Linux CUDA and Windows CUDA). Every name a requirement file, `.pre-commit-config.yaml`, a workflow or a CMake file pulls in must stand here with its license and be pinned by hash, SHA or exact tag (`tools/gates/dependencies.py`, [docs/contribute/github.md](github.md#dependencies)). Licenses are those the package or repository declares (PyPI metadata, GitHub license field).
 
-| Name | Where | Licence |
+| Name | Where | License |
 |---|---|---|
 | FTXUI (`ftxui`, `LICENSE-ftxui`) | FetchContent in `installer/setup.cmake` | MIT |
 | cpp-httplib (`LICENSE-httplib`), nlohmann/json (`LICENSE-nlohmann-json`), llama.cpp / ggml (`LICENSE-ggml`) | vendored in `engine/third_party/` | MIT |
 | stb_image (`stb_image.h`, `LICENSE-stb`) | vendored in `engine/third_party/`, v2.34 at commit `6b5799bae8a1fe3792691ef4b72ae26434c3e799` | MIT or public domain (the file offers both) |
-| rocm, rocm-profiler, rocm-sdk-core, rocm-sdk-devel, rocm-sdk-device-gfx1200, rocm-sdk-libraries | `toolchain/rocm-10.1.lock` (AMD wheels) | many open-source licences per component; texts in `LICENSES.txt` next to the libraries (not read per package) |
+| rocm, rocm-profiler, rocm-sdk-core, rocm-sdk-devel, rocm-sdk-device-gfx1200, rocm-sdk-libraries | `toolchain/rocm-10.1.lock` (AMD wheels) | many open-source licenses per component; texts in `LICENSES.txt` next to the libraries (not read per package) |
 | CUDA Toolkit (nvcc, cudart) | system install, minimum 12.6 (`find_package(CUDAToolkit 12.6 REQUIRED)` in `engine/backends/cuda/CMakeLists.txt`; [docs/backends/cuda.md](../backends/cuda.md)) | NVIDIA CUDA Toolkit EULA, system install, not shipped |
 | CUDA Toolkit 13.5.0 redistributable archives (cuda_nvcc 13.5.37, libnvvm 13.5.37, cuda_cudart 13.5.37, cccl 13.3.5.0.6, cuda_crt 13.5.37, cuda_profiler_api 13.5.25, `windows-x86_64` and `linux-x86_64`) | CI jobs `engine-windows-cuda`, `build-windows`, and `build-linux-cuda` (`scripts/ci-windows-toolchain.ps1`, `scripts/ci-linux-cuda-toolchain.sh`): downloaded from NVIDIA's `redist` server, sha256 of each archive pinned (from `redistrib_13.5.0.json`), build only, no GPU, not shipped (issues #128, #314) | NVIDIA CUDA Toolkit EULA |
 | pre-commit, cfgv, identify, nodeenv, platformdirs, python-discovery, virtualenv, filelock, pyyaml | `tools/gates/requirements.txt` | MIT (nodeenv: BSD) |
@@ -71,7 +71,7 @@ Shipped in releases (with full licence texts in `*-tona-LICENSES.txt` and `rocm-
 | pyte | `scripts/screenshot-requirements.txt` | LGPL-3.0 (used by a script, not shipped) |
 | playwright (Python package; the wheel carries its Node.js driver) | `app/uitest/requirements.txt` (browser tests of tona-app, run in CI job `ui-app`, not shipped) | Apache-2.0 (the bundled Node.js driver and its modules: MIT, ISC, BSD, Apache-2.0; `ThirdPartyNotices.txt` in the wheel) |
 | greenlet | same | MIT and PSF-2.0 |
-| Chrome for Testing 159.0.8154.6, headless shell (Chromium build named by playwright 1.65.2, v1255) | `app/uitest/browser.lock.toml`, `app/uitest/setup_browser.py`: downloaded once, SHA-256 checked, run by the browser tests only, not shipped | BSD-3-Clause (Chromium); bundled third-party code under its own permissive licences (listed in the Chromium credits, `chrome://credits` of the full browser) |
+| Chrome for Testing 159.0.8154.6, headless shell (Chromium build named by playwright 1.65.2, v1255) | `app/uitest/browser.lock.toml`, `app/uitest/setup_browser.py`: downloaded once, SHA-256 checked, run by the browser tests only, not shipped | BSD-3-Clause (Chromium); bundled third-party code under its own permissive licenses (listed in the Chromium credits, `chrome://credits` of the full browser) |
 | sentence-transformers, transformers, pillow and torchvision (the image and video processors of the EmbeddingGemma 2 configuration) | `bench/retrieval/venv.sh`: a venv under `work/` for the retrieval yardstick (a research tool, pinned by version there, not shipped, not in CI) | Apache-2.0 (pillow: MIT-CMU, torchvision: BSD-3-Clause) |
 | torch | same | Apache-2.0, BSD-2-Clause, BSD-3-Clause, BSL-1.0, ISC, MIT, Zlib, LLVM exception (PyPI metadata) |
 | clang-tidy | `tools/gates/requirements-tidy-macos.txt` | Apache-2.0 with LLVM exception (PyPI says "Apache 2.0") |
@@ -85,14 +85,14 @@ Shipped in releases (with full licence texts in `*-tona-LICENSES.txt` and `rocm-
 | go (the Go toolchain) | `toolchain/go.toml`, `scripts/go.sh`: builds and tests `tona-app`; its standard library is linked into it | BSD-3-Clause |
 | modernc.org/sqlite v1.63.0 (SQLite 3.54.1 with FTS5, transpiled to Go, no cgo) and the modules it links: modernc.org/libc v1.80.1 (incl. transpiled musl libc, go-netdb, NixOS/nixpkgs notices), modernc.org/mathutil v1.7.1, modernc.org/memory v1.12.1, golang.org/x/sys v0.49.0, github.com/dustin/go-humanize v1.1.0, github.com/google/uuid v1.6.0, github.com/remyoudompheng/bigfft, github.com/mattn/go-isatty v0.0.24, github.com/ncruces/go-strftime v1.1.0 | `app/go.mod` and `app/go.sum` (pinned by `h1:` hash), linked into `tona-app` (`licenses/go-app-LICENSES.txt`): the search index of #48 (`app/internal/index`) | BSD-3-Clause (modernc.org modules, golang.org/x/sys, uuid, bigfft); MIT (musl libc, go-netdb, NixOS/nixpkgs, go-humanize, go-isatty, go-strftime; sqlite-vec is not compiled in); SQLite itself is public domain |
 | golang.org/x/vuln/cmd/govulncheck | `toolchain/go.toml`, hook `govulncheck` (`go run` of this module path) | BSD-3-Clause |
-| PDFium, native build of bblanchon/pdfium-binaries (release `chromium/8152`) | `toolchain/pdfium.toml`, `scripts/pdfium.sh`: `libpdfium.so` next to `tona-parse` (`app/parse/`), linked through cgo and run only inside its sandbox. The build scripts of the project are MIT, the archive ships the licence of every bundled library in `licenses/` | BSD-3-Clause (PDFium); bundled: Apache-2.0 (abseil, highway, llvm-libc), BSD-style (FreeType project licence, libjpeg-turbo IJG/BSD/zlib, libpng, OpenJPEG BSD-2-Clause, zlib, AGG), MIT (fast_float, simdutf, HarfBuzz, Little CMS), Unicode-3.0 (ICU), Boost (dragonbox); no copyleft |
+| PDFium, native build of bblanchon/pdfium-binaries (release `chromium/8152`) | `toolchain/pdfium.toml`, `scripts/pdfium.sh`: `libpdfium.so` next to `tona-parse` (`app/parse/`), linked through cgo and run only inside its sandbox. The build scripts of the project are MIT, the archive ships the license of every bundled library in `licenses/` | BSD-3-Clause (PDFium); bundled: Apache-2.0 (abseil, highway, llvm-libc), BSD-style (FreeType project license, libjpeg-turbo IJG/BSD/zlib, libpng, OpenJPEG BSD-2-Clause, zlib, AGG), MIT (fast_float, simdutf, HarfBuzz, Little CMS), Unicode-3.0 (ICU), Boost (dragonbox); no copyleft |
 | Homebrew `libomp` (LLVM OpenMP runtime) | `scripts/release-build-macos.sh`, shipped as `libomp.dylib` in the macOS release | Apache-2.0 with LLVM exception (`licenses/llvm-LICENSE.TXT`) |
-| OpenSSL 3.5.10 (LTS release tarball, SHA-256 pinned in `scripts/ci-openssl-windows.sh`, built static with `/MT` in the Windows release jobs) | linked statically into the Windows `tona.exe` by `scripts/release-build-windows.sh`; the release licence file carries `licenses/openssl-LICENSE.txt` | Apache-2.0 (`licenses/openssl-LICENSE.txt`) |
+| OpenSSL 3.5.10 (LTS release tarball, SHA-256 pinned in `scripts/ci-openssl-windows.sh`, built static with `/MT` in the Windows release jobs) | linked statically into the Windows `tona.exe` by `scripts/release-build-windows.sh`; the release license file carries `licenses/openssl-LICENSE.txt` | Apache-2.0 (`licenses/openssl-LICENSE.txt`) |
 | `cudart_static.lib` / `libcudart_static.a` of the pinned `cuda_cudart` archive (above) | linked into the Windows `tona-server.exe` and Linux CUDA `tona-server`; no CUDA shared library ships | Attachment A of the NVIDIA CUDA Toolkit EULA lists it as distributable |
 | Homebrew `openssl@3` | `scripts/release-build-macos.sh`, linked statically into the macOS `tona` | Apache-2.0 (`licenses/openssl-LICENSE.txt`) |
 | ccache 4.14.4 (distribution package on Linux; Windows release zip, SHA-256 pinned) | CI jobs of `.github/workflows/tests.yml` that compile: caches compiler output, runs only in CI, not shipped | GPL-3.0-or-later (run as a separate program; the output of the compiler is not affected) |
 | casey/just 1.43.0 (release tarball, SHA-256 pinned) | `.github/workflows/tests.yml` (CI task runner, not shipped) | CC0-1.0 |
-| CI container base images (`ubuntu:24.04`, `fedora:44`, pinned by `@sha256:` digest) | `.github/workflows/release.yml`, `tests.yml`, `fuzz.yml`, `scripts/release-verify-build.sh` (build/test environments, not shipped) | distribution open-source licences (not shipped) |
+| CI container base images (`ubuntu:24.04`, `fedora:44`, pinned by `@sha256:` digest) | `.github/workflows/release.yml`, `tests.yml`, `fuzz.yml`, `scripts/release-verify-build.sh` (build/test environments, not shipped) | distribution open-source licenses (not shipped) |
 | Benchmark container images & test harnesses (`bench/polyglot/`, `bench/threshold/`: `jest`, `typescript`, `ts-jest`, `typing_extensions`, `bats-core`, `gradle`, `phpunit`, `junit`, `assertj`, `rxjava`, `org.json`) | local/offline evaluation containers only, never in CI or releases | MIT, ISC, Apache-2.0, BSD-2/3-Clause, PSF-2.0, EPL-2.0 (`org.json` in `java-prep/build.gradle`: JSON License, benchmark-only) |
 | OpenSSL 4.1.0 (release tarball, SHA-256 pinned) | `scripts/ci-openssl4.sh`, CI job `engine-openssl4`: built in the job to test the updater against the 4.x series, not shipped | Apache-2.0 (`licenses/openssl-LICENSE.txt`) |
 | actions/checkout, actions/setup-python, actions/cache, actions/attest, actions/attest-sbom, actions/upload-artifact, actions/download-artifact, actions/dependency-review-action | `.github/workflows/` | MIT |

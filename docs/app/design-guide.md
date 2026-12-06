@@ -1,4 +1,4 @@
-# Tona App Design Guide
+# Tona app design guide
 
 Visual rules for `tona-app` (`app/web/`): a calm, single-theme light workspace grounded in deep Petrol `#0f3b3e`,
 crisp white, `Schibsted Grotesk`, and `JetBrains Mono`.
