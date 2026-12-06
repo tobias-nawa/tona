@@ -6,6 +6,7 @@
 #include <string>
 
 #include "backends/metal/kernels/params.h"
+#include "base/env.h"
 
 namespace tona::metal {
 
@@ -31,11 +32,34 @@ bool use_mma(const MvConfig& c, const Mat& w, int nb) {
            types.contains(w.kernel_type);
 }
 
+bool use_dequant_gemm(const Mat& w, int nb) {
+    static const bool enabled = env::integer("TONA_METAL_DEQUANT_GEMM", 1) != 0;
+    static const std::set<std::string> qtypes = {"Q4K",     "Q5K",   "Q6K",  "Q6KT", "IQ4XS", "IQ4NL",
+                                                 "IQ2XXS",  "IQ2XS", "IQ2S", "IQ1S", "IQ1M",  "IQ3XXS",
+                                                 "IQ3XXSR", "IQ3S",  "Q20",  "NVFP4"};
+    const uint64_t bytes = (uint64_t)w.rows * w.k * 2;
+    // Keep FP16 scratch L2-friendly: fast Q4K stays fused above 36 MB (avoids 42-168 MB DRAM spills on dense 14B),
+    // while heavier IQ*/NVFP4/Q5K/Q6K decoders still win up to 80 MB.
+    const uint64_t limit = w.kernel_type == "Q4K" ? (36ull << 20) : (80ull << 20);
+    return enabled && nb >= 256 && w.rows >= 64 && bytes <= limit && qtypes.contains(w.kernel_type);
+}
+
 void gemm(Dispatch& d, const Mat& w, const Buf& x, const Buf& y, int nb) {
     if (w.k % 32) throw std::runtime_error("Metal: GEMM needs K a multiple of 32");
     if (w.rows < 16) {  // a simdgroup per row (kernels/gemm.metal, gemv_narrow)
         d.run("gemv_narrow_" + w.kernel_type, {w.w, x, y}, GemmParams{w.rows, w.k, w.row_bytes, (uint32_t)nb, 0, 1},
               n1(nb), n1(32ull * w.rows));
+        return;
+    }
+    if (use_dequant_gemm(w, nb)) {
+        const bool conc = d.enc.dispatchType == MTLDispatchTypeConcurrent;
+        if (conc) [d.enc memoryBarrierWithScope:MTLBarrierScopeBuffers];
+        const Buf& scratch = d.dev.dequant_scratch((uint64_t)w.rows * w.k * 2);
+        d.run("dequant_f16_" + w.kernel_type, {w.w, scratch}, GemmParams{w.rows, w.k, w.row_bytes, 0, 0, 1},
+              MTLSizeMake(w.k / 32, ceil_div(w.rows, 64), 1), n1(128));
+        if (conc) [d.enc memoryBarrierWithScope:MTLBarrierScopeBuffers];
+        d.run("gemm_F16", {scratch, x, y}, GemmParams{w.rows, w.k, w.k * 2, (uint32_t)nb, 0, 1},
+              MTLSizeMake(ceil_div(w.rows, 64), ceil_div(nb, 64), 1), n1(128));
         return;
     }
     d.run("gemm_" + w.kernel_type, {w.w, x, y}, GemmParams{w.rows, w.k, w.row_bytes, (uint32_t)nb, 0, 1},

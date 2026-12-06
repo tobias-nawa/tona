@@ -278,8 +278,14 @@ void Pass::dn_recur(Dispatch& d, const DeltaNetWeights& w, int i, const Recurren
     bar(d);
     d.run("dn_l2", {conv_}, p, n1(ceil_div(2ull * h_.dn_k_heads * in.nb, 4)), n1(128));
     bar(d);
-    d.run("dn_step", {r_in.state[i], r_out.state[i], conv_, in.alpha, in.beta, w_.vec(w.dt_bias), w_.vec(w.a), in.out},
-          p, MTLSizeMake(2, nv, 1), n1(256));
+    if (env::integer("TONA_METAL_DN_SUB8", 1) != 0)
+        d.run(in.nb <= 8 ? "dn_step_sub8_dec" : "dn_step_sub8",
+              {r_in.state[i], r_out.state[i], conv_, in.alpha, in.beta, w_.vec(w.dt_bias), w_.vec(w.a), in.out}, p,
+              MTLSizeMake(8, nv, 1), n1(128));
+    else
+        d.run("dn_step",
+              {r_in.state[i], r_out.state[i], conv_, in.alpha, in.beta, w_.vec(w.dt_bias), w_.vec(w.a), in.out}, p,
+              MTLSizeMake(2, nv, 1), n1(256));
 }
 
 void Pass::replay_dn(id<MTLComputeCommandEncoder> enc, State& st, int m) {
