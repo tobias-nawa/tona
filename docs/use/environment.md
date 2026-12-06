@@ -200,6 +200,7 @@ Single-kernel path (`engine/backends/hip/kernels/matvec/matvec.hip`, `forward*.h
 | `TONA_PREFILL_MIN` | integer | 32 | A prompt with more new tokens than this uses the prefill kernels. |
 | `TONA_PREFILL_SLICE` | integer | 4096 | Tokens per slice when a long prompt computes next to running conversations. |
 | `TONA_PREFILL_YIELD_MS` | number | 1000 | Decode time for other conversations between slices (0: one go). |
+| `TONA_WARMUP` | integer | 1 (HIP), 0 (other) | Run one discarded short prompt (~350 tokens + 8 decoded) right after model load so the first request skips one-time initialization; `0` turns it off, `1` turns it on for other backends. |
 | `TONA_SUFFIX_MIN` | integer | 8 | Minimum match length for a history draft (0: off). |
 | `TONA_DRAFT_N` | integer | 7 | Most drafts per pass (1-7); 3 with `TONA_DETERMINISTIC`. |
 | `TONA_SPEC_OFF` | flag | off | No speculation, one token per pass: the baseline for "what is speculation worth" ([testing.md](../contribute/testing.md#speed-comparison-scriptsabpy)). |
