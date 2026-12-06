@@ -95,7 +95,7 @@ Shipped in releases (with full licence texts in `*-tona-LICENSES.txt` and `rocm-
 | CI container base images (`ubuntu:24.04`, `fedora:44`, pinned by `@sha256:` digest) | `.github/workflows/release.yml`, `tests.yml`, `fuzz.yml`, `scripts/release-verify-build.sh` (build/test environments, not shipped) | distribution open-source licences (not shipped) |
 | Benchmark container images & test harnesses (`bench/polyglot/`, `bench/threshold/`: `jest`, `typescript`, `ts-jest`, `typing_extensions`, `bats-core`, `gradle`, `phpunit`, `junit`, `assertj`, `rxjava`, `org.json`) | local/offline evaluation containers only, never in CI or releases | MIT, ISC, Apache-2.0, BSD-2/3-Clause, PSF-2.0, EPL-2.0 (`org.json` in `java-prep/build.gradle`: JSON License, benchmark-only) |
 | OpenSSL 4.1.0 (release tarball, SHA-256 pinned) | `scripts/ci-openssl4.sh`, CI job `engine-openssl4`: built in the job to test the updater against the 4.x series, not shipped | Apache-2.0 (`licenses/openssl-LICENSE.txt`) |
-| actions/checkout, actions/setup-python, actions/cache, actions/attest, actions/attest-sbom, actions/upload-artifact, actions/download-artifact | `.github/workflows/` | MIT |
+| actions/checkout, actions/setup-python, actions/cache, actions/attest, actions/attest-sbom, actions/upload-artifact, actions/download-artifact, actions/dependency-review-action | `.github/workflows/` | MIT |
 | azure/login, azure/artifact-signing-action | `.github/workflows/release.yml` (Windows Authenticode signing via OIDC) | MIT |
 | github/codeql-action | `.github/workflows/codeql.yml`, `scorecard.yml` | MIT |
 | ossf/scorecard-action | `.github/workflows/scorecard.yml` | Apache-2.0 |

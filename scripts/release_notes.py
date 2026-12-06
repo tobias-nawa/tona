@@ -16,7 +16,7 @@ from pathlib import Path
 
 # kMaxChangelogBytes in engine/update/manifest.cpp
 MAX_BYTES = 16384
-VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
+VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[1-9][0-9]*)?")
 
 
 class NotesError(Exception):

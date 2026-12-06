@@ -62,7 +62,7 @@ if (-not $NoOpenSSL) {
 
   $openssl = Find-OpenSSL
   if (-not $openssl) {
-    choco install openssl -y --no-progress
+    choco install openssl --version=4.1.1 -y --no-progress
     if ($LASTEXITCODE -ne 0) { throw "choco install openssl failed ($LASTEXITCODE)" }
     $openssl = Find-OpenSSL
   }

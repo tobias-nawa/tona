@@ -189,7 +189,10 @@ if [ "$yes" != 1 ]; then
     read -r -p "Publish $tag (seq $seq, expires in $expires_days days)? A published release cannot be changed. [y/N] " answer
     [ "$answer" = y ] || die "not published; the draft keeps the signed manifest"
 fi
-gh release edit "$tag" -R "$TONA_RELEASE_REPO" --draft=false --latest
+case "$tag" in
+    *-rc.*) gh release edit "$tag" -R "$TONA_RELEASE_REPO" --draft=false --prerelease --latest=false ;;
+    *) gh release edit "$tag" -R "$TONA_RELEASE_REPO" --draft=false --prerelease=false --latest ;;
+esac
 
 step "8. Check the published files"
 check=$(mktemp -d /var/tmp/tona-release-check.XXXXXX)

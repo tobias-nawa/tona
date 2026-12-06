@@ -10,7 +10,6 @@ if "$venv/bin/python" -c "import sentence_transformers, transformers, torch" 2>/
     exit 0
 fi
 python3 -m venv "$venv"
-"$venv/bin/pip" install --quiet --upgrade pip
 if [ -n "${TORCH_INDEX:-}" ]; then
     "$venv/bin/pip" install --quiet --index-url "$TORCH_INDEX" torch==2.15.0
 elif command -v nvidia-smi >/dev/null 2>&1; then

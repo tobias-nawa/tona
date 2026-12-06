@@ -10,7 +10,7 @@ exclude: ^engine/third_party/
 
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.6
+    rev: 9026c9127e153371d7a78dfcb0c45ae2046a3d10 # v0.17.6
     hooks:
       - id: ruff-check
       - id: ruff-format
@@ -22,12 +22,12 @@ repos:
         stages: [manual]
 
   - repo: https://github.com/shellcheck-py/shellcheck-py
-    rev: v0.11.0.1
+    rev: 745eface02aef23e168a8afb6b5737818efbea95 # v0.11.0.1
     hooks:
       - id: shellcheck
 
   - repo: https://github.com/rhysd/actionlint
-    rev: v1.7.12
+    rev: 914e7df21a07ef503a81201c76d2b11c789d3fca # v1.7.12
     hooks:
       - id: actionlint
 
@@ -118,7 +118,7 @@ repos:
         language: python
         entry: python tools/gates/dependencies.py
         pass_filenames: false
-        files: ^(.*requirements.*\.txt|.*\.lock|\.pre-commit-config\.yaml|\.github/workflows/.*|.*CMakeLists\.txt|.*\.cmake|toolchain/(models|go)\.toml|app/go\.(mod|sum)|engine/third_party/.*|docs/contribute/licenses\.md)$
+        files: ^(.*requirements.*\.txt|.*\.lock|\.pre-commit-config\.yaml|\.github/workflows/.*|.*CMakeLists\.txt|.*\.cmake|toolchain/(models|go|pdfium)\.toml|app/uitest/browser\.lock\.toml|tools/coder_requant/sources\.toml|.*go\.(mod|sum)|bench/.*Containerfile.*|engine/third_party/.*|docs/contribute/licenses\.md)$
 
       # The paths that steer agents and run code stay with the maintainer in .github/CODEOWNERS (tools/gates/codeowners.py).
       - id: codeowners
@@ -193,7 +193,7 @@ repos:
       - id: functions
         name: function size, complexity, parameters (lizard)
         language: python
-        additional_dependencies: ["lizard==1.24.3"]
+        additional_dependencies: ["lizard==1.26.1"]
         entry: python tools/gates/functions.py
         files: \.(cpp|h|hpp|hip|cu|mm|metal|py|go|js)$
 

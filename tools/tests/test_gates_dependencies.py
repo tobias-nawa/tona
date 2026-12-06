@@ -169,3 +169,18 @@ def test_go_modules_need_their_go_sum_hash(tmp_path):
     assert problems == ["app/go.mod: `example.com/b v1.2.3` has no hash in go.sum"]
     names, problems = dependencies.go_mod_file("app/go.mod", "module x/app\n\ngo 1.27.0\n", tmp_path)
     assert names == [] and problems == []
+
+
+def test_pdfium_browser_container_and_workflow_images():
+    pdf = f'[pdfium]\ncommit = "{SHA}"\nlicense = "BSD-3-Clause"\n[pdfium.sha256]\n"a.tgz" = "{HASH}"\n'
+    assert dependencies.pdfium_file("toolchain/pdfium.toml", pdf) == (["PDFium"], [])
+    assert dependencies.pdfium_file("toolchain/pdfium.toml", pdf.replace(SHA, "bad"))[1]
+
+    br = f'version = "159.0.8154.6"\nsha256 = "{HASH}"\nsize = 1234\n'
+    assert dependencies.browser_lock_file("app/uitest/browser.lock.toml", br) == (["Chrome for Testing"], [])
+    assert dependencies.browser_lock_file("app/uitest/browser.lock.toml", br.replace(HASH, "bad"))[1]
+
+    assert dependencies.containerfile("bench/Containerfile", f"FROM debian:trixie@sha256:{HASH}\n") == ([], [])
+    assert dependencies.containerfile("bench/Containerfile", "FROM debian:trixie\n")[1]
+    assert dependencies.workflow_file("ci.yml", f"  container:\n    image: ubuntu:24.04@sha256:{HASH}\n") == ([], [])
+    assert dependencies.workflow_file("ci.yml", "  container: ubuntu:24.04\n")[1]

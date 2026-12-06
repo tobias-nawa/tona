@@ -179,6 +179,14 @@ On every ROCm version change (new `toolchain/rocm-*.lock`):
 - [ ] Check `licenses/rocm-sysdeps.txt` against the recipes of the new tag.
 - [ ] `release-build.sh`, read the top of `LICENSES.txt`; `just test` passes.
 
+## Release branches and release candidates
+
+Tona follows **trunk-based development with on-demand release branches** (`release/X.Y`) and optional **release candidates** (`vX.Y.Z-rc.N`):
+
+- **`main` stays releasable:** normal releases cut directly from `main`.
+- **Stabilization or hotfix branch (`release/X.Y`):** cut on demand (`git checkout -b release/1.0 v1.0.0` for a patch while `main` moves to `1.1`, or from `main` for a multi-day multi-platform stabilization window). Always merge fixes to `main` first, then `git cherry-pick` onto `release/X.Y` so no fix is lost in the next minor release. Delete `release/X.Y` once the next minor release ships (only the latest release is supported).
+- **Release candidates (`vX.Y.Z-rc.N`):** tag `v1.1.0-rc.1` (with a `## [1.1.0-rc.1] - YYYY-MM-DD` section in `CHANGELOG.md`) before model, quant, template, or large backend changes. `scripts/release-sign.sh` publishes `*-rc.*` tags with `--prerelease --latest=false`, so `/releases/latest` and default `tona update` users stay on the stable release while opt-in testers install with `TONA_VERSION=v1.1.0-rc.1`.
+
 ## The release build
 
 `scripts/release-build.sh OUTDIR` builds HEAD from `git archive` with `-DTONA_RELEASE=ON`: `RUNPATH` `$ORIGIN/../lib`
