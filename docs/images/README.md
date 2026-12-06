@@ -19,7 +19,7 @@ memory and free disk are those of the machine that makes the picture. The stub s
 `engine/client/tests/data/status-decode.json` through `scripts/status-stub.py`; the number after "last" in the write-rate
 line varies by one token per second.
 
-## The control centre against the real server
+## The control center against the real server
 
 ```sh
 PORT=8662 scripts/make-screenshots.sh client-live       # writes docs/images/tona-start.svg; OUT=file for another name

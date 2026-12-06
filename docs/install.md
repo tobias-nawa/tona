@@ -32,13 +32,13 @@ Every release program checks the maintainer's signature and the SHA-256 of every
 
 ### Linux (AMD and NVIDIA)
 
-One command works for both AMD and NVIDIA GPUs: `install.sh` downloads the signed `tona` binary into a temporary directory, starts the guided setup (which detects your GPU and fetches the matching signed server and runtime automatically — no CUDA Toolkit or ROCm install needed), and cleans up on exit.
+One command works for both AMD and NVIDIA GPUs: `install.sh` downloads the signed `tona` binary into a temporary directory, starts the guided setup (which detects your GPU and fetches the matching signed server and runtime automatically, with no CUDA Toolkit or ROCm install needed), and cleans up on exit.
 
 ```sh
 curl -fsSL https://github.com/tobias-nawa/tona/releases/latest/download/install.sh | sh
 ```
 
-Prefer a direct binary download without a script? Download `linux-x86_64-cuda-tona` from [GitHub Releases](https://github.com/tobias-nawa/tona/releases/latest) (it links neither ROCm nor CUDA and auto-detects AMD or NVIDIA during setup), run `chmod +x linux-x86_64-cuda-tona && ./linux-x86_64-cuda-tona`, then delete the downloaded file afterwards.
+Prefer a direct binary download without a script? Download `linux-x86_64-cuda-tona` from [GitHub Releases](https://github.com/tobias-nawa/tona/releases/latest) (it links neither ROCm nor CUDA and auto-detects AMD or NVIDIA during setup), run `chmod +x linux-x86_64-cuda-tona && ./linux-x86_64-cuda-tona`, then delete the downloaded file afterward.
 
 The guided setup has four pre-filled steps (Tasks & Languages, Models, Options, Review), so Enter alone gives a working setup. Nothing large downloads unasked.
 Details: [installer.md](use/installer.md).
@@ -110,7 +110,7 @@ Runs natively on Windows 11 x64 via CUDA ([windows.md](use/windows.md)).
 | Need | Value |
 |---|---|
 | GPU | NVIDIA RTX 30 / 40 / 50 series (8 GB VRAM or more, 12–16 GB+ recommended), current display driver |
-| System | Windows 11 x64; no Git, no Visual Studio, no CUDA Toolkit |
+| System | Windows 11 x64; requires no Git, Visual Studio, or CUDA Toolkit |
 | Disk | 8 GB to 58 GB depending on the models chosen |
 
 ```powershell
@@ -315,7 +315,7 @@ with a model: `work/build/mtl/tona-check MODEL.gguf "PROMPT" -n 200`. More: [mac
 
 ### tona app (browser chat)
 
-Bundled in releases on Linux, macOS, and Windows — launch it with `tona app` ([app/README.md](../app/README.md)). Building from source uses the pinned Go
+Bundled in releases on Linux, macOS, and Windows. Launch it with `tona app` ([app/README.md](../app/README.md)). Building from source uses the pinned Go
 (`toolchain/go.toml`, fetched and SHA-256 checked into `work/go/` by `scripts/go.sh`).
 
 | Platform | Needs | Commands |

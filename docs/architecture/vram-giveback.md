@@ -12,8 +12,8 @@ source read, [V-local] measured here, [unchecked].
 | E0 (GTT headroom), E1 (KFD SMI log) | done: [2026-11-16-gtt-headroom.md](../../research/measurements/2026-11-16-gtt-headroom.md): 1.15 GB GTT headroom, desktop's own GTT use 35 MB, no `ttm` eviction in normal operation |
 | E5 (many small BOs in one range) | done, below |
 | E2, E3 (iGPU), E6 (root `amdgpu_gem_info`) | not run |
-| (a) slots as chunks in one range | behind `TONA_SLOTS_CHUNKED` (off); fixed 32 MiB chunk ([expert-tiers.md](expert-tiers.md) section 5c). A/B: tokens identical, decode -0.05 to -0.6 % ([2026-11-18-vram-chunks-gtt-r3.md](../../research/measurements/2026-11-18-vram-chunks-gtt-r3.md)) |
-| (b) GTT headroom | `TONA_GTT_MARGIN_MB` (default 1024; 3072 measured: tokens identical, decode +0.1 to +0.3 %, eviction risk untested) and `TONA_PIN_OVERFLOW`; `ttm.pages_limit` untouched |
+| (a) slots as chunks in one range | behind `TONA_SLOTS_CHUNKED` (off); fixed 32 MiB chunk ([expert-tiers.md](expert-tiers.md) section 5c). A/B: tokens identical, decode -0.05 to -0.6% ([2026-11-18-vram-chunks-gtt-r3.md](../../research/measurements/2026-11-18-vram-chunks-gtt-r3.md)) |
+| (b) GTT headroom | `TONA_GTT_MARGIN_MB` (default 1024; 3072 measured: tokens identical, decode +0.1 to +0.3%, eviction risk untested) and `TONA_PIN_OVERFLOW`; `ttm.pages_limit` untouched |
 | (c) KFD SMI events | logger built (`TONA_KFD_SMI_LOG`, `engine/backends/hip/platform/kfd_smi.*`), not the trigger; the reaction is the VRAM governor (`TONA_VRAM_GOVERNOR`, off), polling sysfs every 250 ms ([expert-tiers.md](expert-tiers.md) section 5a) |
 | (d) dmem protection | not built, not planned |
 | Compositor survival test | level 0 ran ([2026-11-18-vram-level0.md](../../research/measurements/2026-11-18-vram-level0.md)): no eviction, no verdict on (a) or (b); level 1 (card to full) not approved |

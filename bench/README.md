@@ -89,8 +89,8 @@ steps, none between runs.
 
 ## Corpus
 
-`bench/corpus/python-stdlib-3.14.txt`: five CPython 3.14 standard library files, 405 KB, licence in
+`bench/corpus/python-stdlib-3.14.txt`: five CPython 3.14 standard library files, 405 KB, license in
 `bench/corpus/LICENSE-python.txt`. Do not change it; old measurements would no longer compare. Changes against
-CPython (PSF licence, clause 3): `Lib/argparse.py`, `Lib/subprocess.py`, `Lib/logging/__init__.py`,
+CPython (PSF license, clause 3): `Lib/argparse.py`, `Lib/subprocess.py`, `Lib/logging/__init__.py`,
 `Lib/asyncio/base_events.py` and `Lib/asyncio/tasks.py` joined into one file, each after a line
 `# ==== file: <path> ====`; their copyright lines stay.

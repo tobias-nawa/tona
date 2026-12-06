@@ -21,8 +21,8 @@ Linux ROCm (`linux-x86_64-gfx1200`, built by `scripts/release-build.sh`):
 | `linux-x86_64-gfx1200-tona` | `bin/tona` | installed `tona` binary for AMD ROCm (`tona update` stays on `linux-x86_64-gfx1200`) |
 | `linux-x86_64-gfx1200-tona-app` | `bin/tona-app` | local browser chat and notes app (Go static PIE) |
 | `rocm-<lockhash12>-<lib>` | `runtime/<lib>` | ROCm libraries from the wheels of `toolchain/rocm-10.1.lock` (`<lockhash12>` = first 12 hex of its SHA-256) |
-| `rocm-<lockhash12>-LICENSES.txt` | `runtime/LICENSES.txt` | licence texts of the shipped ROCm parts |
-| `tona-LICENSES.txt` | `runtime/tona-LICENSES.txt` | MIT licence of Tona and compiled-in code (cpp-httplib, nlohmann/json, ports from llama.cpp/ggml) |
+| `rocm-<lockhash12>-LICENSES.txt` | `runtime/LICENSES.txt` | license texts of the shipped ROCm parts |
+| `tona-LICENSES.txt` | `runtime/tona-LICENSES.txt` | MIT license of Tona and compiled-in code (cpp-httplib, nlohmann/json, ports from llama.cpp/ggml) |
 | `SHA256SUMS` | (not in the manifest) | all assets except `manifest.json` |
 | `manifest.json`, `manifest.json.minisig` | (not in the manifest) | the signed manifest; the draft carries an unsigned one |
 
@@ -46,7 +46,7 @@ macOS (Apple silicon, macOS 15+): prefix `macos-arm64-`, built by `scripts/relea
 | `macos-arm64-libomp.dylib` | `bin/libomp.dylib` | Homebrew OpenMP, install name `@loader_path/libomp.dylib`, Developer ID signed and notarized |
 | `macos-arm64-tona` | `bin/tona` | OpenSSL linked statically |
 | `macos-arm64-tona-app` | `bin/tona-app` | local browser chat and notes app (Go static PIE) |
-| `macos-arm64-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, libomp, OpenSSL, embedded font licences |
+| `macos-arm64-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, libomp, OpenSSL, embedded font licenses |
 
 Windows (x86-64, NVIDIA CUDA, compute capability 8.0+): prefixes `windows-x86_64-` (unified entry-point and CPU build) and `windows-x86_64-cuda-` (CUDA server), built by `scripts/release-build-windows.sh` (Git Bash on a Windows runner).
 
@@ -55,11 +55,11 @@ Windows (x86-64, NVIDIA CUDA, compute capability 8.0+): prefixes `windows-x86_64
 | `windows-x86_64-tona.exe` | `bin/tona.exe` | unified Windows entry-point download (auto-detects NVIDIA GPU and installs `windows-x86_64-cuda`); OpenSSL linked statically |
 | `windows-x86_64-tona-server.exe` | `bin/tona-server.exe` | CPU reference server (`windows-x86_64`) |
 | `windows-x86_64-tona-app.exe` | `bin/tona-app.exe` | local browser chat and notes app (Go static PIE) |
-| `windows-x86_64-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, OpenSSL, embedded font licences, and Visual C++ runtime notice |
+| `windows-x86_64-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, OpenSSL, embedded font licenses, and Visual C++ runtime notice |
 | `windows-x86_64-cuda-tona-server.exe` | `bin/tona-server.exe` | CUDA backend, fatbinary for `sm_80`, `sm_86`, `sm_89`, `sm_120`; the manifest check requires this name |
 | `windows-x86_64-cuda-tona.exe` | `bin/tona.exe` | installed `tona.exe` for NVIDIA CUDA; OpenSSL linked statically |
 | `windows-x86_64-cuda-tona-app.exe` | `bin/tona-app.exe` | local browser chat and notes app (byte-identical copy of `windows-x86_64-tona-app.exe`) |
-| `windows-x86_64-cuda-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, OpenSSL, embedded font licences, notes on the CUDA runtime and the Visual C++ runtime |
+| `windows-x86_64-cuda-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, OpenSSL, embedded font licenses, notes on the CUDA runtime and the Visual C++ runtime |
 
 The Mac has no `runtime/`, and neither has Windows. Official macOS release binaries are Developer ID signed and notarized
 (local dry-runs without `TONA_REQUIRE_SIGNING=1` still use ad-hoc signing). Homebrew packages are unpinned, so the attestation is the proof there
@@ -96,7 +96,7 @@ Both `build-macos` and `build-windows` are bound to the protected GitHub Actions
 
 No DLL ships. Linked in: the C runtime (`/MT`, `CMAKE_MSVC_RUNTIME_LIBRARY` in the `TONA_RELEASE` block of
 `engine/CMakeLists.txt`), the CUDA runtime (`CUDA::cudart_static`, listed in Attachment A of the CUDA Toolkit EULA) and
-OpenSSL 3.5.10 (static libraries from the pinned tarball, `scripts/ci-openssl-windows.sh`; `licenses/openssl-LICENSE.txt` goes into the licence asset). Still imported, and not shipped:
+OpenSSL 3.5.10 (static libraries from the pinned tarball, `scripts/ci-openssl-windows.sh`; `licenses/openssl-LICENSE.txt` goes into the license asset). Still imported, and not shipped:
 
 | Import | From | What happens without it |
 |---|---|---|
@@ -105,7 +105,7 @@ OpenSSL 3.5.10 (static libraries from the pinned tarball, `scripts/ci-openssl-wi
 | `vcomp140.dll` (OpenMP) | Visual C++ Redistributable | `tona.exe` installs it from Microsoft (`installer/core/vcredist.cpp`: signature check, then run, administrator rights asked by Windows) |
 
 The build runs `dumpbin /dependents` on all three programs (`tona-server.exe`, `tona.exe`, `tona-app.exe`) through `scripts/release_imports.py` and fails on any other DLL.
-A file that may ship later (after its licence is cleared) is added in two places: `RELEASE_DLLS` in
+A file that may ship later (after its license is cleared) is added in two places: `RELEASE_DLLS` in
 `scripts/release_imports.py` and `WINDOWS_RUNTIME_FILES` in `scripts/release-build-windows.sh`; it then ships as
 `bin/<name>` next to the programs. All shipped `.exe` binaries are Authenticode-signed and RFC 3161 timestamped via Azure Artifact Signing.
 
@@ -150,14 +150,14 @@ Source: AMD TheRock tag `therock-10.1`, <https://github.com/ROCm/TheRock/tree/th
 `third-party/sysdeps/linux/elfutils/` and `.../numactl/`; tarballs
 <https://sourceware.org/elfutils/ftp/0.195/elfutils-0.195.tar.bz2> and
 <https://github.com/numactl/numactl/releases/download/v2.0.19/numactl-2.0.19.tar.gz>; AMD mirror
-`https://rocm-third-party-deps.s3.us-east-2.amazonaws.com/`). Versions and licences of all bundled libraries:
+`https://rocm-third-party-deps.s3.us-east-2.amazonaws.com/`). Versions and licenses of all bundled libraries:
 `licenses/rocm-sysdeps.txt`.
 
 `libgomp.so.1` / `libomp.so` (one file, SONAME `libomp.so`) ships under both names; the system `libgomp` lacks
 `__kmpc_*`. `scripts/release-build.sh` fails through `scripts/release_needed.py` when `tona-server` needs a library that
 is neither shipped nor base system (libc, libm, libstdc++, libgcc_s, loader); test `tools/tests/test_release_needed.py`.
 
-## Licence texts
+## License texts
 
 `licenses/` holds checked-in texts with a pinned source URL (commit) in each header; nothing is downloaded at build time.
 Pins: ROCm/llvm-project `d6f6cb69...`, ROCm/rocm-systems `7da43026...` (submodules of the TheRock tag). Research:
@@ -167,14 +167,14 @@ On every ROCm version change (new `toolchain/rocm-*.lock`):
 
 - [ ] Read the new pins from the TheRock tag (`compiler/amd-llvm`, `rocm-systems`, glog and fmt submodules of
   `projects/rocprofiler-register/external`); update the header URLs.
-- [ ] Diff licence files at the new pins against `licenses/` (`llvm/LICENSE.TXT`, `libhsakmt/LICENSE.md`, glog
+- [ ] Diff license files at the new pins against `licenses/` (`llvm/LICENSE.TXT`, `libhsakmt/LICENSE.md`, glog
   `COPYING`, fmt `LICENSE`, `amd/device-libs/LICENSE.TXT`, `COPYRIGHT.regex`, `BLAKE3/LICENSE`) and the excerpts
   (xxhash.cpp, regcomp.c, ConvertUTF.cpp, UnicodeNameToCodepointGenerated.cpp, MD5.cpp, elfio.hpp, topology.c,
   virtgpu_drm.h); check line ranges.
 - [ ] `grep -rL 'Part of the LLVM Project'` in llvm/lib and clang/lib for new third-party code.
 - [ ] `strings` and `nm -D` on every shipped library for `hsaKmt`, `GLOG_`, `fmt::`, `ELFIO`, `__ockl_`, new vendor
   names; compare `ldd` with the previous list.
-- [ ] Compare the wheels' licence files (`share/doc/hip`, `amd_comgr`, `rocr`, `rocprofiler-register`) with upstream at
+- [ ] Compare the wheels' license files (`share/doc/hip`, `amd_comgr`, `rocr`, `rocprofiler-register`) with upstream at
   the pins; `hip/LICENSE.md` must still be there.
 - [ ] Check `licenses/rocm-sysdeps.txt` against the recipes of the new tag.
 - [ ] `release-build.sh`, read the top of `LICENSES.txt`; `just test` passes.
@@ -197,7 +197,7 @@ unchanged. Builds from different directories are identical; `work/`'s toolchain 
 
 ## Release steps
 
-The first release prints `0.1.0` (`release-next.py --first-version`) with hand-written notes; afterwards the version is
+The first release prints `0.1.0` (`release-next.py --first-version`) with hand-written notes; afterward the version is
 computed from the log since the last `vX.Y.Z` tag.
 
 1. **Prepare.** `main` green, `BENCHMARKS.md` current. `scripts/release-next.py` reads `git log <last tag>..HEAD` (PR
@@ -222,7 +222,7 @@ computed from the log since the last `vX.Y.Z` tag.
    writes `manifest.json`, signs on the YubiKey 5 PIV Ed25519 key (`slot 9c`, PIN + two hardware touches via
    `scripts/release_sign_yubikey.py`), verifies against the key compiled into `tona` with `minisign -V -H`, uploads,
    asks again, publishes and verifies the published files.
-7. **Afterwards**, on a second machine: `tona` shows the update, or by hand the commands below.
+7. **Afterward**, on a second machine: `tona` shows the update, or by hand the commands below.
 8. **Package managers (optional):** generate the Homebrew Tap formula (`tobias-nawa/homebrew-tap`) and WinGet manifests (`microsoft/winget-pkgs`) directly from the published `SHA256SUMS`:
 
    ```sh
@@ -288,7 +288,7 @@ chmod 600 ~/.minisign/tona-*.key
 
 ### Back them up (offline)
 
-1. Copy each `*.key` to two labelled USB sticks in two places.
+1. Copy each `*.key` to two labeled USB sticks in two places.
 2. The **backup key** lives only on the sticks: delete it from `~/.minisign/`.
 3. Passwords: password manager plus paper in a sealed envelope next to the sticks, never beside the key in one cloud
    account.
@@ -318,7 +318,7 @@ since the theft as suspect (`research/27-updates-signing.md`, "Decision").
 
 ## When something goes wrong
 
-- **`build-windows` fails on `release_imports`:** a program imports a DLL that does not ship; link it statically or clear its licence and use the hook above.
+- **`build-windows` fails on `release_imports`:** a program imports a DLL that does not ship; link it statically or clear its license and use the hook above.
 - **Workflow fails on disk space:** the runner needs about 20 GB ("Free disk space" prints `df`).
 - **`release-verify-build.sh` differs:** do not sign; build twice locally with two `--work` directories; if those differ,
   a path or time slipped into `engine/CMakeLists.txt`.

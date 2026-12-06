@@ -24,42 +24,42 @@ ROCm support list: <https://rocm.docs.amd.com/en/latest/release/gpu_os_support.h
 | VRAM usable with a desktop on the card | about 9.6 GB (12 GB minus 1.4 GB desktop, minus 1.0 GB `TONA_VRAM_RESERVE_MB`) | derived from reference-platform.md |
 | VRAM usable on a headless or iGPU-driven machine | about 11.3 GB | derived |
 | Large model: fixed VRAM | 3.52 GB dense (4.11 GB in the GGUF, hyper-connection weights as Q8_0), 1.5 GB KV and buffers (estimate) | [M] gguf_info; KV estimate |
-| Large model: VRAM left for experts | about 4.6 GB = 18 % of 25.15 GB | derived |
+| Large model: VRAM left for experts | about 4.6 GB = 18% of 25.15 GB | derived |
 | RAM | as in [pc-16gb-vram.md](pc-16gb-vram.md#budget): 1.93 GB fixed, 25.15 GB if all experts are pinned | [M] ram-limit |
 
 ## Model tier
 
 | RAM | Large (58.4 GB) | Medium | Small |
 |---|---|---|---|
-| 64 GB | yes, all pinned, 18 % of experts in VRAM | not needed | not needed |
-| 32 GB | page cache plus NVMe, slow | Gyro-Coder (21.4 GB): 10 GB VRAM plus 12 GB RAM; 27B IQ3_XXS (10.1 GB) only at 32K context or less (KV 1.07 GB) | **Groot-19B IQ4_XS** (10.9 GB) with 2 GB in RAM; Ornith IQ3_XXS (15.3 GB) with 5 GB in RAM |
-| 16 GB | not recommended | Gyro-Coder possible with 10 GB in RAM | **recommended**: Groot IQ4_XS; Ornith IQ3_XXS |
+| 64 GB | yes, all pinned, 18% of experts in VRAM | not needed | not needed |
+| 32 GB | page cache plus NVMe, slow | Gyro-Coder (21.4 GB): 10 GB VRAM plus 12 GB RAM; 27B IQ3_XXS (10.1 GB) only at 32K context or less (KV 1.07 GB) | Groot-19B IQ4_XS (10.9 GB) with 2 GB in RAM; Ornith IQ3_XXS (15.3 GB) with 5 GB in RAM |
+| 16 GB | not recommended | Gyro-Coder possible with 10 GB in RAM | recommended: Groot IQ4_XS; Ornith IQ3_XXS |
 
 Measured on RTX 4070 12 GB ([2026-12-03-cuda-rtx4070-12gb-suite.md](../../research/measurements/2026-12-03-cuda-rtx4070-12gb-suite.md), [2026-12-03-cuda-rtx4070-12gb-inkling-offload.md](../../research/measurements/2026-12-03-cuda-rtx4070-12gb-inkling-offload.md)): Ornith 1.5 (113 tok/s), Inkling 2 Mini with host-RAM offload (81 tok/s), Nemotron 3.5 Bolt (61 tok/s), and Ministral 3 14B (54 tok/s, resident) all run on 12 GB cards. On 8 GB cards, Ornith 1.5 runs via MoE offload (39 tok/s on RTX 4060 Ti 8 GB, [2026-12-03-cuda-rtx4060ti-8gb.md](../../research/measurements/2026-12-03-cuda-rtx4060ti-8gb.md)).
 
 ## Expert strategy
 
-- **Large, 64 GB:** all experts pinned in RAM, 18 % in VRAM slots. Almost one expert in three is computed by the CPU.
-- **Large, 16/32 GB:** page cache and NVMe; hit rates below 33 % of experts are not covered by our curve.
+- **Large, 64 GB:** all experts pinned in RAM, 18% in VRAM slots. Almost one expert in three is computed by the CPU.
+- **Large, 16/32 GB:** page cache and NVMe; hit rates below 33% of experts are not covered by our curve.
 - **Small and medium:** shared experts and dense weights in VRAM, routed experts split between VRAM and pinned RAM with
   the same slot and miss machinery (llama.cpp's `--n-cpu-moe` is the static version).
 
 ## Estimates
 
-Method: hit rate at 18 % of experts cached extrapolated to about 70 % (curve anchored at 33 %, unchecked below), CPU path
+Method: hit rate at 18% of experts cached extrapolated to about 70% (curve anchored at 33%, unchecked below), CPU path
 58 GB/s, calibration 0.58 and 2.5 tokens per pass ([README](README.md#how-the-files-estimate)).
 
 | Case | GPU part | CPU part | Passes/s | Decode (estimate) |
 |---|---|---|---:|---:|
-| RX 9060 XT with 12 GB limit (emulation), 64 GB RAM | (3.52 + 0.69) / 315 = 13.4 ms | 0.29 GB / 58 = 5.1 ms | 54 | **about 78 tok/s** |
+| RX 9060 XT with 12 GB limit (emulation), 64 GB RAM | (3.52 + 0.69) / 315 = 13.4 ms | 0.29 GB / 58 = 5.1 ms | 54 | about 78 tok/s |
 | RTX 3060, 64 GB DDR5 | 11.7 ms | 5.1 ms | 60 | about 86 |
 | RTX 3060, 64 GB DDR4-3200 (about 40 GB/s [K]) | 11.7 ms | 7.4 ms | 52 | about 76 |
 | RTX 4070 | 8.4 ms | 5.1 ms | 74 | about 108, upper bound |
-| 32 GB RAM, 9060 XT limit | 13.4 ms | CPU 5 ms plus SSD about 23 ms | 24 | **about 30 to 40** |
-| 16 GB RAM, 9060 XT limit | 13.4 ms | CPU 5 ms plus SSD about 66 ms | 12 | **about 12 to 20** |
+| 32 GB RAM, 9060 XT limit | 13.4 ms | CPU 5 ms plus SSD about 23 ms | 24 | about 30 to 40 |
+| 16 GB RAM, 9060 XT limit | 13.4 ms | CPU 5 ms plus SSD about 66 ms | 12 | about 12 to 20 |
 
-SSD terms: at 32 GB RAM about 20 of 25 GB of experts stay cached, so 20 % of the 0.29 GB missed per token (0.06 GB) is
-read at 2.65 GB/s; at 16 GB about 10 GB stay cached and 60 % (0.17 GB) is read. The RX 9060 XT machine measured 39.7 and 50.3 tok/s
+SSD terms: at 32 GB RAM about 20 of 25 GB of experts stay cached, so 20% of the 0.29 GB missed per token (0.06 GB) is
+read at 2.65 GB/s; at 16 GB about 10 GB stay cached and 60% (0.17 GB) is read. The RX 9060 XT machine measured 39.7 and 50.3 tok/s
 at 20 and 26 GB limits with 16 GB VRAM ([M] 2026-10-27-ram-limit), which anchors the 32 GB row; the 16 GB row is below
 every measurement.
 

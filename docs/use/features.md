@@ -1,12 +1,12 @@
 # What Tona can do today
 
-A concise list of what Tona supports today. `partial`: works in part; `planned`: not built yet. Measured speeds are **decode** (writing tokens) or **prefill** (reading your prompt); full numbers across AMD HIP, NVIDIA CUDA, and Apple Metal are in [BENCHMARKS.md](../../BENCHMARKS.md). Supported platforms: Linux (AMD Radeon and NVIDIA GeForce), Windows 11 (NVIDIA GeForce), and macOS (Apple silicon); details in [install.md](../install.md).
+`partial`: works in part; `planned`: not built yet. Measured speeds are **decode** (writing tokens) or **prefill** (reading your prompt); full numbers across AMD HIP, NVIDIA CUDA, and Apple Metal are in [BENCHMARKS.md](../../BENCHMARKS.md). Supported platforms: Linux (AMD Radeon and NVIDIA GeForce), Windows 11 (NVIDIA GeForce), and macOS (Apple silicon); details in [install.md](../install.md).
 
 ## Models and tasks
 
 - Six launch models across AMD HIP, NVIDIA CUDA, and Apple Metal: **Inkling 2 Mini** (11.9 GB, top coding and tool-calling model), **Ornith 1.5 35B-A3B** (21.7 GB, fast coding and image understanding), **Coder** (62.5 GB, large-repository coding for 64 GB RAM machines), **Ministral 3 14B Instruct** (8.2 GB, compact multilingual knowledge), **Nemotron 3.5 Bolt 74B** (23.0 GB, deep English knowledge and research), and **Kolibri 1.1** (45.5 GB, German and English reasoning). Details: [how-it-works.md](../how-it-works.md#the-models).
-- Models are downloaded directly from Hugging Face at a pinned revision, checked with SHA-256, and keep their own licence ([licenses.md](../contribute/licenses.md#models)).
-- Setup and the control centre share one model catalog with strengths, weaknesses, licences, and measured speeds.
+- Models are downloaded directly from Hugging Face at a pinned revision, checked with SHA-256, and keep their own license ([licenses.md](../contribute/licenses.md#models)).
+- Setup and the control center share one model catalog with strengths, weaknesses, licenses, and measured speeds.
 - Two tasks work today: **coding with agents**, and **knowledge and research**. Two more are planned: documents and images, and speech to text.
 
 ## Setup (`tona setup`)
@@ -20,7 +20,7 @@ A concise list of what Tona supports today. `partial`: works in part; `planned`:
 
 ## Client (`tona`)
 
-- A control centre with four pages (Start, Models, Agents, Settings) and commands `status`, `models`, `use`, `config`,
+- A control center with four pages (Start, Models, Agents, Settings) and commands `status`, `models`, `use`, `config`,
   `doctor` with `--json` and fixed exit codes ([client.md](client.md)).
 - `tona use <model>` restarts the server on another model; it asks first. Switching without cutting running answers is
   `planned` ([client.md](client.md#switching-the-model-restarts-and-updates)).
