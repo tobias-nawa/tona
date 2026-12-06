@@ -115,46 +115,77 @@ __device__ __noinline__ void op_fattn_prep(const MegaOp& op, const Ctx& c) {
     }
 }
 
-// Partial result of one task: q rows of the KV group, one chunk. part: hd + 2 floats per (token, head, chunk): the
-// unnormalized sum of p V, then the maximum and the sum of p.
-struct FattnTask {
-    int b, kvh, nh, nkv, s;
-};
+__device__ __forceinline__ int fattn_tstep(const Ctx& c, int g, int& g_sh) {
+    const bool pow2_g = g > 0 && (g & (g - 1)) == 0;
+    g_sh = pow2_g ? __ffs(g) - 1 : 0;
+    const int max_t = pow2_g ? (16 >> g_sh) : 1;
+    const bool pack = max_t >= 2 && c.nb >= 2 && fa_chunk(c.pos + 1) == fa_chunk(c.pos + c.nb);
+    return pack ? std::min(max_t, c.nb) : 1;
+}
 
 template <int HD>
-__device__ __forceinline__ void fattn_store(const FattnTask t, const fa::Lds<HD> l, const fa::float8& acc, float* part,
-                                            int lane) {
-    const int w = threadIdx.x / WAVE, r16 = lane & 15, kh = (lane >> 4) * 8, g = t.nh / t.nkv;
+__device__ __forceinline__ void fattn_store(const MegaOp& op, const Ctx& c, int it, const fa::Lds<HD> l,
+                                            const fa::float8& acc, int lane) {
+    const int nh = op.i[0], nkv = op.i[1], g = nh / nkv;
+    int g_sh = 0;
+    const int t_step = fattn_tstep(c, g, g_sh);
+    const int b0 = (it / FA_SPL / nkv) * t_step;
+    const int nt = std::min(t_step, c.nb - b0);
+    const int kvh = it / FA_SPL % nkv, s = it % FA_SPL;
+    float* part = (float*)op.p[2];
+    const int w = threadIdx.x / WAVE, r16 = lane & 15, kh = (lane >> 4) * 8;
+    const int rows = nt * g, g_mask = g - 1;
     if (w < fa::Geo<HD>::OUT_WAVES) {
 #pragma unroll
-        for (int e = 0; e < 8; e++)
-            if (kh + e < g)
-                part[(((int64_t)t.b * t.nh + t.kvh * g + kh + e) * FA_SPL + t.s) * (HD + 2) + w * 16 + r16] = acc[e];
+        for (int e = 0; e < 8; e++) {
+            const int row = kh + e;
+            if (row < rows) {
+                const int b = nt > 1 ? b0 + (row >> g_sh) : b0;
+                const int gh = nt > 1 ? (row & g_mask) : row;
+                part[(((int64_t)b * nh + kvh * g + gh) * FA_SPL + s) * (HD + 2) + w * 16 + r16] = acc[e];
+            }
+        }
     }
-    if ((int)threadIdx.x < g) {
-        float* dst = part + (((int64_t)t.b * t.nh + t.kvh * g + threadIdx.x) * FA_SPL + t.s) * (HD + 2);
+    if ((int)threadIdx.x < rows) {
+        const int b = nt > 1 ? b0 + ((int)threadIdx.x >> g_sh) : b0;
+        const int gh = nt > 1 ? ((int)threadIdx.x & g_mask) : (int)threadIdx.x;
+        float* dst = part + (((int64_t)b * nh + kvh * g + gh) * FA_SPL + s) * (HD + 2);
         dst[HD] = l.mrow[threadIdx.x], dst[HD + 1] = l.lrow[threadIdx.x];
     }
 }
 
 // op: p[0] q [nb][nh][hd], p[1] int8 cache, p[2] partials, p[3] its pinned part from the cell i[5] on (null: not
-// split); i[0] nh, i[1] nkv, i[4] cache row bytes; f[0] scale. The group of q heads of a KV head (up to 16) fills the
-// rows of the tile: K and V are read once per group.
+// split); i[0] nh, i[1] nkv, i[4] cache row bytes; f[0] scale. Packs up to 16 / g tokens into the 16-row WMMA tile
+// when g is a power of two <= 8 and all tokens share the same chunk size, reading K and V once per packed group
+// (bit-identical to width 1). Task indices are recomputed at store time so zero extra VGPRs stay live across fa::step.
 template <FattnCfg Cfg>
 __device__ __noinline__ void op_fattn_split(const MegaOp& op, const Ctx& c) {
     constexpr int HD = Cfg.hd;
     const int nh = op.i[0], nkv = op.i[1], g = nh / nkv;
+    int g_sh = 0;
+    const int t_step = fattn_tstep(c, g, g_sh);
+    const int n_groups = t_step > 1 ? (c.nb + t_step - 1) / t_step : c.nb;
     const fa::Lds<HD> l = fa::lds_of<HD>(c.sm);
-    const int lane = c.lane, r16 = lane & 15;
-    for (int it = blockIdx.x; it < c.nb * nkv * FA_SPL; it += gridDim.x) {
-        const FattnTask t{it / FA_SPL / nkv, it / FA_SPL % nkv, nh, nkv, it % FA_SPL};
-        const int64_t n_cells = c.pos + t.b + 1;
-        const int ch = fa_chunk(n_cells);
-        const int64_t cs = (int64_t)t.s * ch;
-        if (cs >= n_cells) continue;
-        const int64_t ce = std::min<int64_t>(n_cells, cs + ch);
+    const int lane = c.lane;
+    for (int it = blockIdx.x; it < n_groups * nkv * FA_SPL; it += gridDim.x) {
+        const int b0 = (it / FA_SPL / nkv) * t_step;
+        const int nt = std::min(t_step, c.nb - b0);
+        const int kvh_i = it / FA_SPL % nkv, s = it % FA_SPL;
+        const int64_t n_cells_max = c.pos + b0 + nt;
+        const int ch = fa_chunk(c.pos + b0 + 1);
+        const int64_t cs = (int64_t)s * ch;
+        if (cs >= n_cells_max) continue;
+        const int64_t ce = std::min<int64_t>(n_cells_max, cs + ch);
+        const int r16 = lane & 15;
+        const int r_tb = nt > 1 ? (r16 >> g_sh) : 0;
+        const int r_gh = nt > 1 ? (r16 & (g - 1)) : r16;
+        const float* qr = (r_tb < nt && r_gh < g)
+                              ? (const float*)op.p[0] + ((int64_t)(b0 + r_tb) * nh + kvh_i * g + r_gh) * HD
+                              : nullptr;
+        const int w_tb = nt > 1 ? ((int)(threadIdx.x >> 5) >> g_sh) : 0;
+        const int tail_sub =
+            __builtin_amdgcn_readfirstlane(w_tb >= nt ? (1 << 29) : (ce == n_cells_max ? (nt - 1 - w_tb) : 0));
         fa::half8 qa[fa::Geo<HD>::STEPS] = {};
-        const float* qr = r16 < g ? (const float*)op.p[0] + ((int64_t)t.b * nh + t.kvh * g + r16) * HD : nullptr;
         fa::load_q<HD>(qr, op.f[0], qa, lane);
         lds_sync();  // the LDS of the previous task is free
         fa::reset_rows(l.mrow, l.lrow);
@@ -162,15 +193,17 @@ __device__ __noinline__ void op_fattn_split(const MegaOp& op, const Ctx& c) {
         const fa::KvHead kvh{(const uint8_t*)op.p[1],
                              op.i[4],
                              nkv,
-                             t.kvh,
+                             kvh_i,
                              (const uint8_t*)op.p[3],
                              op.p[3] ? (int64_t)op.i[5] : INT64_MAX};
         const fa::Tile<HD> tile{kvh, l, lane};
         for (int64_t c0 = cs; c0 < ce; c0 += fa::CC) {
-            const int cn = (int)std::min<int64_t>(fa::CC, ce - c0);
-            fa::step<HD>(tile, qa, acc, c0, cn, cn);
+            const int rem = (int)(ce - c0);
+            const int cn = std::min(fa::CC, rem);
+            const int valid_w = tail_sub ? std::max(0, std::min(cn, rem - tail_sub)) : cn;
+            fa::step<HD>(tile, qa, acc, c0, cn, valid_w);
         }
-        fattn_store<HD>(t, l, acc, (float*)op.p[2], lane);
+        fattn_store<HD>(op, c, it, l, acc, lane);
     }
 }
 
