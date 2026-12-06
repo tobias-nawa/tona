@@ -33,6 +33,7 @@ done
 install -m 0644 "$here/install.sh" "$out/install.sh"
 install -m 0644 "$here/install.ps1" "$out/install.ps1"
 python3 -I "$here/release_manifest.py" merge --output "$out/manifest.json" "${manifests[@]}"
+python3 -I "$here/release_sbom.py" --manifest "$out/manifest.json" --repo-root "$here/.." --output "$out/tona-sbom.spdx.json"
 # computed before the file exists, so that it does not list itself
 # No find -printf: BSD find on macOS has none
 sums=$(cd "$out" && find . -maxdepth 1 -type f ! -name manifest.json | sed 's|^\./||' | sort | xargs sha256sum)
