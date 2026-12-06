@@ -86,8 +86,9 @@ kernel void inkling_ctrl_apply(device float* cur [[buffer(0)]], device const flo
     cur[i] = (c - tanh(forget[i]) * c) + tanh(gain[i]) * msg[i];
 }
 
-// Causal short convolution with optional per-head dynamic taps; reads p < pos0 from hist ring
-kernel void inkling_short_conv(device const float* x [[buffer(0)]], device const float* hist [[buffer(1)]],
+// Causal short convolution with optional per-head dynamic taps; reads p < pos0 from hist ring.
+// When nb <= hcap (decode/verify), writes x into the disjoint [pos0..pos0+nb) ring slots in the same dispatch.
+kernel void inkling_short_conv(device const float* x [[buffer(0)]], device float* hist [[buffer(1)]],
                                device const float* w [[buffer(2)]], device const float* dyn [[buffer(3)]],
                                device float* y [[buffer(4)]], constant InklingConvParams& P [[buffer(5)]],
                                uint idx [[thread_position_in_grid]]) {
@@ -114,7 +115,9 @@ kernel void inkling_short_conv(device const float* x [[buffer(0)]], device const
             acc += v * dh[lag];
         }
     }
-    y[idx] = (x[idx] + acc) * P.scale;
+    const float x0 = x[idx];
+    y[idx] = (x0 + acc) * P.scale;
+    if (P.nb <= P.hcap) hist[ulong((P.pos0 + b) % P.hcap) * P.ch + c] = x0;
 }
 
 // Commit the last min(nb, hcap) tokens of x into the zero-rollback short-conv history ring
@@ -186,6 +189,7 @@ kernel void inkling_attend_part(device const float* q [[buffer(0)]], device cons
     const float4 q0 = ((device const float4*)(q + (ulong(b) * P.nh + h) * 128u))[lane];
     const float rh = lane < P.rel ? r[(ulong(b) * P.nh + h) * P.rel + lane] : 0.0f;
     const float sink_h = sink[ulong(b) * P.nh + h];
+    constexpr float LOG2E = 1.4426950408889634f;
     float m = -INFINITY, l = 0.0f;
     float4 a0 = float4(0.0f);
     for (uint p = p0; p < p1; ++p) {
@@ -194,7 +198,8 @@ kernel void inkling_attend_part(device const float* q [[buffer(0)]], device cons
         const float bias = simd_sum(rb_v);
         const InkKv4 kv4 = ink_load_kv4({kv, k_buf, v_buf}, P, p, kvh, lane);
         const float s = simd_sum(dot(q0, kv4.k)) * P.scale + (bias - sink_h);
-        const float mn = max(m, s), corr = exp(m - mn), w = exp(s - mn);
+        const float mn = max(m, s);
+        const float corr = fast::exp2((m - mn) * LOG2E), w = fast::exp2((s - mn) * LOG2E);
         l = l * corr + w;
         a0 = a0 * corr + w * kv4.v;
         m = mn;
@@ -212,11 +217,12 @@ kernel void inkling_attend_join(device const float* part [[buffer(0)]], device f
     const uint c0 = (P.local && pos + 1u > P.win) ? (pos + 1u - P.win) : 0u;
     const uint n = pos - c0 + 1u, ps = ink_attn_part_size(n), parts = (n + ps - 1u) / ps;
     device const float* ph = part + (ulong(b) * P.nh + h) * P.parts * 130u;
+    constexpr float LOG2E = 1.4426950408889634f;
     float mx = 0.0f;
     for (uint p = 0; p < parts; ++p) mx = max(mx, ph[p * 130u + 128u]);
-    float sum = exp(0.0f - mx), acc = 0.0f;
+    float sum = fast::exp2((0.0f - mx) * LOG2E), acc = 0.0f;
     for (uint p = 0; p < parts; ++p) {
-        const float w = exp(ph[p * 130u + 128u] - mx);
+        const float w = fast::exp2((ph[p * 130u + 128u] - mx) * LOG2E);
         sum += w * ph[p * 130u + 129u];
         acc += w * ph[p * 130u + d];
     }
@@ -236,6 +242,7 @@ kernel void inkling_attend_128(device const float* q [[buffer(0)]], device const
     const float rh = lane < P.rel ? r[(ulong(b) * P.nh + h) * P.rel + lane] : 0.0f;
     const float sink_h = sink[ulong(b) * P.nh + h];
     const float4 q0 = ((device const float4*)(q + (ulong(b) * P.nh + h) * 128u))[lane];
+    constexpr float LOG2E = 1.4426950408889634f;
     float m = 0.0f, l = 1.0f;
     float4 a0 = float4(0.0f);
     for (uint p = c0; p <= pos; ++p) {
@@ -244,7 +251,8 @@ kernel void inkling_attend_128(device const float* q [[buffer(0)]], device const
         const float bias = simd_sum(rb_v);
         const InkKv4 kv4 = ink_load_kv4({kv, k_buf, v_buf}, P, p, kvh, lane);
         const float s = simd_sum(dot(q0, kv4.k)) * P.scale + (bias - sink_h);
-        const float mn = max(m, s), corr = exp(m - mn), w = exp(s - mn);
+        const float mn = max(m, s);
+        const float corr = fast::exp2((m - mn) * LOG2E), w = fast::exp2((s - mn) * LOG2E);
         l = l * corr + w;
         a0 = a0 * corr + w * kv4.v;
         m = mn;
@@ -389,6 +397,16 @@ kernel void inkling_add(device const float* a [[buffer(0)]], device const float*
 kernel void inkling_copy(device const float* src [[buffer(0)]], device float* dst [[buffer(1)]],
                          constant uint& n [[buffer(2)]], uint i [[thread_position_in_grid]]) {
     if (i < n) dst[i] = src[i];
+}
+
+kernel void inkling_copy2(device const float* src [[buffer(0)]], device float* dst1 [[buffer(1)]],
+                          device float* dst2 [[buffer(2)]], constant uint& n [[buffer(3)]],
+                          uint i [[thread_position_in_grid]]) {
+    if (i < n) {
+        const float v = src[i];
+        dst1[i] = v;
+        dst2[i] = v;
+    }
 }
 
 // Softcap and pack [nb][vocab] padded LM-head logits into [nb][vocab_real] unpadded output (in-place when vocab ==

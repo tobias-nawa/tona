@@ -82,18 +82,22 @@ static inline void store_tok_acc_dyn(device float* out, thread const AttnTokAcc&
     if (lane == 0) out[hd] = st.m, out[hd + 1] = st.l;
 }
 
-// 4-cell blocked online softmax step for B tokens on aligned cells [c_blk, c_blk + 4) (identical for B = 1 and B > 1)
+// 4-cell blocked online softmax step for B tokens on aligned cells [c_blk, c_blk + 4) (identical for B = 1 and B > 1).
+// Preloads all 4 K rows and all 4 V rows into registers before reduction/accumulation for 4x memory-level parallelism.
 template <int B, bool TWO, bool FP16>
 static inline void attend_bk4(thread AttnTokAcc (&st)[B], device const void* kc, device const void* vc,
                               constant AttnGParams& P, uint3 c_kvh_lane) {
     const uint c_blk = c_kvh_lane.x, kvh = c_kvh_lane.y, lane = c_kvh_lane.z;
+    float4 k0[4], k1[4];
+    for (uint k = 0; k < 4; ++k) {
+        k1[k] = float4(0.f);
+        load_kv_half<FP16, TWO>(kc, (ulong(c_blk + k) * P.nkv + kvh) * P.hd, lane, k0[k], k1[k]);
+    }
     float sc[B][4];
     for (uint k = 0; k < 4; ++k) {
-        float4 k0, k1 = float4(0.f);
-        load_kv_half<FP16, TWO>(kc, (ulong(c_blk + k) * P.nkv + kvh) * P.hd, lane, k0, k1);
         for (int b = 0; b < B; ++b) {
-            float d = dot(st[b].q0, k0);
-            if (TWO) d += dot(st[b].q1, k1);
+            float d = dot(st[b].q0, k0[k]);
+            if (TWO) d += dot(st[b].q1, k1[k]);
             sc[b][k] = simd_sum(d);
         }
     }
@@ -113,12 +117,15 @@ static inline void attend_bk4(thread AttnTokAcc (&st)[B], device const void* kc,
             st[b].l += pk;
         }
     }
+    float4 v0[4], v1[4];
     for (uint k = 0; k < 4; ++k) {
-        float4 v0, v1 = float4(0.f);
-        load_kv_half<FP16, TWO>(vc, (ulong(c_blk + k) * P.nkv + kvh) * P.hd, lane, v0, v1);
+        v1[k] = float4(0.f);
+        load_kv_half<FP16, TWO>(vc, (ulong(c_blk + k) * P.nkv + kvh) * P.hd, lane, v0[k], v1[k]);
+    }
+    for (uint k = 0; k < 4; ++k) {
         for (int b = 0; b < B; ++b) {
-            st[b].a0 += p4[b][k] * v0;
-            if (TWO) st[b].a1 += p4[b][k] * v1;
+            st[b].a0 += p4[b][k] * v0[k];
+            if (TWO) st[b].a1 += p4[b][k] * v1[k];
         }
     }
 }
@@ -201,22 +208,39 @@ kernel void attend_gpart(device const float* q [[buffer(0)]], device const void*
     store_tok_acc_dyn<TWO>(out, st[0], P.hd, lane);
 }
 
-// The parts of Q head tg.x of token tg.y, scaled to the common maximum, times sigmoid(gate) when G (as attend_djoin)
+static inline float attn_tg_max(float v, threadgroup float* tmp, uint sg, uint lane) {
+    v = simd_max(v);
+    if (lane == 0) tmp[sg] = v;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    float m = tmp[0];
+    for (uint i = 1; i < 8; ++i) m = max(m, tmp[i]);
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    return m;
+}
+
+// The parts of Q head tg.x of token tg.y, scaled to the common maximum, times sigmoid(gate) when G (as attend_djoin).
+// Computes per-part weights once in parallel across threads and caches them in threadgroup memory (eliminating
+// redundant per-thread exp() calls and metadata loads inside the head-dim accumulation loop).
 template <bool G>
 kernel void attend_gjoin(device const float* q [[buffer(0)]], device const float* part [[buffer(1)]],
                          device float* o [[buffer(2)]], constant AttnGParams& P [[buffer(3)]],
-                         uint2 tg [[threadgroup_position_in_grid]], uint tid [[thread_index_in_threadgroup]]) {
+                         uint2 tg [[threadgroup_position_in_grid]], uint tid [[thread_index_in_threadgroup]],
+                         uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
+    threadgroup float sm_w[ATTN_GPARTS], sm_tmp[8];
     const uint h = tg.x, t = tg.y, n = P.ncells + t, ps = attn_gpart_size(n), parts = (n + ps - 1) / ps;
-    device const float* ph = part + (ulong(t) * P.nh + h) * P.parts * (P.hd + 2);
-    float mx = -INFINITY;
-    for (uint p = 0; p < parts; ++p) mx = max(mx, ph[p * (P.hd + 2) + P.hd]);
-    float sum = 0.f;
-    for (uint p = 0; p < parts; ++p) sum += exp(ph[p * (P.hd + 2) + P.hd] - mx) * ph[p * (P.hd + 2) + P.hd + 1];
+    const uint stride = P.hd + 2;
+    device const float* ph = part + (ulong(t) * P.nh + h) * P.parts * stride;
+    const float m_p = tid < parts ? ph[tid * stride + P.hd] : -INFINITY;
+    const float mx = attn_tg_max(m_p, sm_tmp, sg, lane);
+    const float w_p = (tid < parts && m_p > -INFINITY) ? fast::exp2((m_p - mx) * ATTN_LOG2E) : 0.f;
+    if (tid < parts) sm_w[tid] = w_p;
+    const float sum = tg_sum(tid < parts ? w_p * ph[tid * stride + P.hd + 1] : 0.f, sm_tmp, tid, sg, lane);
+    const float inv_sum = 1.0f / sum;
     device const float* gate = q + t * P.qstride + h * 2 * P.hd + P.hd;
     for (uint i = tid; i < P.hd; i += 256) {
         float acc = 0.f;
-        for (uint p = 0; p < parts; ++p) acc += exp(ph[p * (P.hd + 2) + P.hd] - mx) * ph[p * (P.hd + 2) + i];
-        o[(ulong(t) * P.nh + h) * P.hd + i] = G ? acc / sum * sigmoidf(gate[i]) : acc / sum;
+        for (uint p = 0; p < parts; ++p) acc += sm_w[p] * ph[p * stride + i];
+        o[(ulong(t) * P.nh + h) * P.hd + i] = G ? acc * inv_sum * sigmoidf(gate[i]) : acc * inv_sum;
     }
 }
 
@@ -281,7 +305,7 @@ kernel void attend_gpart_m(device const float* q [[buffer(0)]], device const voi
         device const float*, device const void*, device const void*, device float*, constant AttnGParams&, uint3, \
         uint, uint); \
     template [[host_name("attend_gjoin" SUFFIX)]] kernel void attend_gjoin<G>(device const float*, device const float*, \
-        device float*, constant AttnGParams&, uint2, uint);
+        device float*, constant AttnGParams&, uint2, uint, uint, uint);
 #define ATTEND_GM(G, TWO, SUFFIX, B) \
     template [[host_name("attend_gpart" SUFFIX "_m" #B)]] kernel void attend_gpart_m<G, TWO, B, false, true>( \
         device const float*, device const void*, device const void*, device float*, constant AttnGParams&, uint3, \

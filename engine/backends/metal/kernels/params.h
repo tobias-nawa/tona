@@ -117,7 +117,7 @@ struct AttnDParams {
 // Decode attention per (part, KV head, token) with a simdgroup per Q head (kernels/attend_group.metal): ncells of
 // token 0 (token t sees ncells + t), parts the stride of the part buffer per (token, head) = ATTN_GPARTS, qstride the
 // floats of q per token. The part size of a token with n cells: at least 32 cells, at most ATTN_GPARTS parts
-TONA_CONST uint ATTN_GPARTS = 256;
+TONA_CONST uint ATTN_GPARTS = 64;
 static inline uint attn_gpart_size(uint n) {
     const uint s = ((n + ATTN_GPARTS - 1) / ATTN_GPARTS + 31) / 32 * 32;
     return s > 32 ? s : 32;
@@ -246,7 +246,7 @@ struct KolibriNormParams {
 };
 
 struct KolibriSlideParams {
-    uint nh, nkv, hd, win, rcap, pos0, nb;
+    uint nh, nkv, hd, win, rcap, pos0, nb, parts;
     float scale;
 };
 
@@ -255,8 +255,12 @@ struct KolibriKvPackParams {
 };
 
 struct KolibriSparseParams {
-    uint nh, nkv, n_route, pos0, nb, topk, pblk, pblks, max_blk, max_ctx, max_cells;
+    uint nh, nkv, n_route, pos0, nb, topk, pblk, pblks, max_blk, max_ctx, max_cells, parts;
     float inv, scale;
+};
+
+struct KolibriJoinParams {
+    uint nh, nb, parts;
 };
 
 // Inkling-2-Mini (inkling2_loop) kernels (kernels/inkling.metal)
@@ -303,6 +307,11 @@ struct InklingSoftcapParams {
 
 // Inkling-2-Mini DSpark speculative drafter kernels (kernels/dspark.metal)
 TONA_CONST uint DSPARK_PICK_BLOCKS = 256;
+TONA_CONST uint DSPARK_ATTN_PARTS = 64;
+static inline uint dspark_attn_part_size(uint n) {
+    const uint s = ((n + DSPARK_ATTN_PARTS - 1) / DSPARK_ATTN_PARTS + 31) / 32 * 32;
+    return s > 32 ? s : 32;
+}
 
 struct DsparkMixParams {
     uint n, feat_stride, d;
@@ -324,7 +333,7 @@ struct DsparkInputParams {
 };
 
 struct DsparkAttnParams {
-    uint nh, nkv, hd, nb, pos, win, ring;
+    uint nh, nkv, hd, nb, pos, win, ring, parts;
     float scale;
 };
 
@@ -333,13 +342,25 @@ struct DsparkMarkovInParams {
 };
 
 struct DsparkPickParams {
-    uint vocab, has_bias;
+    uint vocab, has_bias, rank;
     float softcap;
 };
 
 // Ministral 3 kernels (kernels/ministral3.metal): NORM interleaved YaRN RoPE + Llama-4 query scale + KV store
 struct M3RopeParams {
     uint nh, nkv, hd, n_rot, nb;
+};
+
+struct M3SwigluParams {
+    uint rows, k, row_bytes;
+};
+
+struct M3QkvParams {
+    uint nq, nkv, k, row_bytes, has_v;
+};
+
+struct M3MvParams {
+    uint rows, k, row_bytes;
 };
 
 TONA_METAL_END

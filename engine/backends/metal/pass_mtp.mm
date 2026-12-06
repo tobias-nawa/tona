@@ -52,11 +52,9 @@ void Pass::mtp(id<MTLComputeCommandEncoder> enc, SeqState& st, const MtpPassIn& 
         return;
     }
     qsa(d, S, mb_.slot, st, pin);
-    hc_combine(d, in.nb);
-    hc_mix(d, S.gr_ffn, true, in.nb);
+    hc_combine_mix(d, S.gr_ffn, true, in.nb);
     moe(d, S, in.nb);
-    hc_combine(d, in.nb);
-    hc_mix(d, M.gr_head, false, in.nb);
+    hc_combine_mix(d, M.gr_head, false, in.nb);
     mv(d, mb_.head, s_.mixed.at((uint64_t)(in.nb - 1) * D * 4), mb_.logits, 1);
     if (mb_.pick_out.b) {
         const uint32_t rows = mb_.head.rows, per = std::max<uint32_t>(1024, (rows + 255) / 256);

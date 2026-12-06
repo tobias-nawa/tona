@@ -194,6 +194,7 @@ private:
         Buf xn, lo, gate, mixed;
     };
     void hc_mix_to(Dispatch& d, const GatedResidual& gr, int nb, const HcOut& o);
+    void hc_combine_mix(Dispatch& d, const GatedResidual& gr, bool inject, int nb);
     void hc_combine(Dispatch& d, int nb);
     void copy_f32(Dispatch& d, const Buf& src, const Buf& dst, uint32_t n);
     void ple(Dispatch& d, const Layer& L, SeqState& st, const PassIn& in);

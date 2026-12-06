@@ -91,8 +91,12 @@ public:
     const Buf& residual() const { return R_; }  // the target's h of each token of the last pass, before the final norm
     // Called before each long part ("attend" slice, "experts") of a prefill: returns the encoder to go on with
     std::function<id<MTLComputeCommandEncoder>(const char*)> split;
+    bool concurrent = false;
 
 private:
+    void bar(Dispatch& d) const {
+        if (concurrent) [d.enc memoryBarrierWithScope:MTLBarrierScopeBuffers];
+    }
     struct DnIn {
         Buf qkv, alpha, beta;
         int nb = 0;
@@ -122,7 +126,6 @@ private:
     void attend_decode_one(Dispatch& d, int i, const AttnSlice& s);
     void attend_prefill(Dispatch& d, int i, State& st, const PassIn& in);
     void moe(Dispatch& d, const MoeWeights& w, int nb);
-    void shared_expert(Dispatch& d, const MoeWeights& w, int nb);
     void write_positions(int64_t pos, int nb, int row0 = 0);
     void part(Dispatch& d, const char* name) const {
         if (split) d.enc = split(name);

@@ -6,6 +6,7 @@
 
 #include "backends/metal/arch/kolibri1/pass.h"
 #include "backends/metal/pass.h"
+#include "backends/metal/profile.h"
 #include "core/backend.h"
 
 namespace tona::metal::kol {
@@ -54,6 +55,7 @@ private:
     void check_idle(const char* what) const;
     void run(Slot& s, const int32_t* tok, int nb, const Buf& logits);
     void run_batch(const int* slots, const int* n, int k, const int32_t* tok);
+    void profiled(State& st, const PassIn& in);
     void by_layer(State& st, const PassIn& in);
     void prefill_chunk(Slot& s, const int32_t* tok, int nb, std::vector<float>* nll, size_t at, int64_t total);
     void nll_of(const int32_t* next, int t0, int n, float* out);
@@ -67,6 +69,7 @@ private:
     int chunk_;
     bool batch_multi_ = batch_multi_from_env();
     Buf logits_, head_;
+    std::unique_ptr<Profiler> prof_;
     std::vector<std::unique_ptr<Slot>> slots_;
     int cur_ = 0;
     uint64_t nans_ = 0;

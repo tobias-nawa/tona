@@ -183,8 +183,9 @@ void Pass::attention(Dispatch& d, const NemotronLayer& L, int i, State& st, cons
 void Pass::moe(Dispatch& d, const NemotronLayer& L, int nb) {
     const MoeWeights& w = L.moe;
     mv(d, w_.mat(w.router), xn_, rlogits_, nb);
+    const uint32_t rtg = L.n_expert <= 256 ? 256u : 1024u;
     d.run("route_sig", {rlogits_, w_.vec(w.router_bias), ids_, ew_, nan_},
-          RouteSParams{L.n_expert, L.n_used, h_.expert_scale}, n1(nb), n1(1024));
+          RouteSParams{L.n_expert, L.n_used, h_.expert_scale}, n1(nb), n1(rtg));
     mv(d, w_.mat(w.latent_down), xn_, lat_, nb);
     part(d, "experts");
     experts(d, L, nb);
@@ -212,8 +213,13 @@ void Pass::experts(Dispatch& d, const NemotronLayer& L, int nb) {
     mv_experts(d, c, w_.mat(w.up_exps), lat_, u_, {{slots, ids_, lat, used, grouped, {}}, g});
     relu_sq(d, u_, slots * L.expert_ff);
     mv_experts(d, c, w_.mat(w.down_exps), u_, eout_, {{slots, ids_, L.expert_ff, 1, grouped, {}}, g});
-    d.run("moe_wsum", {eout_, ew_, mixed_}, SumParams{lat, used, (uint32_t)nb}, n1(ceil_div((uint64_t)lat * nb, 256)),
-          n1(256));
+    if (lat % 4 == 0) {
+        const uint32_t n4 = (lat / 4) * (uint32_t)nb;
+        d.run("moe_wsum_v4", {eout_, ew_, mixed_}, SumParams{lat, used, (uint32_t)nb}, n1(ceil_div(n4, 256)), n1(256));
+    } else {
+        d.run("moe_wsum", {eout_, ew_, mixed_}, SumParams{lat, used, (uint32_t)nb},
+              n1(ceil_div((uint64_t)lat * nb, 256)), n1(256));
+    }
 }
 
 }  // namespace tona::metal::nh
