@@ -7,6 +7,7 @@ import io
 import json
 import sys
 import urllib.error
+import urllib.parse
 
 import make_prose_corpus as mpc
 import pytest
@@ -78,9 +79,10 @@ def test_wikisource_documents_and_main(tmp_path, monkeypatch, capsys):
 
     def fake_fetch(url: str) -> bytes:
         seen_urls.append(url)
-        if "en.wikisource.org" in url:
+        host = urllib.parse.urlparse(url).hostname
+        if host == "en.wikisource.org":
             return json.dumps({"parse": {"revid": 111, "text": {"*": en_html}}}).encode()
-        if "err.wikisource.org" in url:
+        if host == "err.wikisource.org":
             return json.dumps({"error": {"info": "missing page"}}).encode()
         return json.dumps({"parse": {"revid": 222, "text": {"*": de_html}}}).encode()
 
