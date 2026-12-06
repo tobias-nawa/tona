@@ -262,36 +262,6 @@ static inline void rows_dot_q6k_16(device const uchar* w, uint r0, uint rs, thre
         for (int b = 0; b < B; ++b) acc[r][b] = simd_sum(acc[r][b]);
 }
 
-// 2-lanes-per-block (16 weights/lane, 16 blocks = 544 B/SG-iter) for Q80: factored scale, hoisted x, zero xsum.
-template <int B, int R>
-static inline void rows_dot_q80(device const uchar* w, uint r0, uint rs, thread const XRow (&xs)[B], uint k, uint lane,
-                                thread float (&acc)[R][B]) {
-    for (int r = 0; r < R; ++r)
-        for (int b = 0; b < B; ++b) acc[r][b] = 0.f;
-    const uint blk0 = lane >> 1, half_b = lane & 1u, n_blk = k >> 5;
-    const uint q_off = 2u + (half_b << 4), x_off = half_b << 4;
-    for (uint bi = blk0; bi < n_blk; bi += 16u) {
-        const uint xbase = (bi << 5) + x_off;
-        float4 x0[B], x1[B], x2[B], x3[B];
-        for (int b = 0; b < B; ++b) {
-            device const float4* px = (device const float4*)(xs[b] + xbase);
-            x0[b] = px[0], x1[b] = px[1], x2[b] = px[2], x3[b] = px[3];
-        }
-        for (int r = 0; r < R; ++r) {
-            device const uchar* blk = w + ulong(r0 + uint(r)) * rs + bi * 34u;
-            const float d = h2f(blk);
-            const uint2 q0 = load8_a2(blk + q_off), q1 = load8_a2(blk + q_off + 8u);
-            const float4 w0 = float4(as_type<char4>(q0.x)), w1 = float4(as_type<char4>(q0.y));
-            const float4 w2 = float4(as_type<char4>(q1.x)), w3 = float4(as_type<char4>(q1.y));
-            for (int b = 0; b < B; ++b) {
-                acc[r][b] += d * ((dot(w0, x0[b]) + dot(w1, x1[b])) + (dot(w2, x2[b]) + dot(w3, x3[b])));
-            }
-        }
-    }
-    for (int r = 0; r < R; ++r)
-        for (int b = 0; b < B; ++b) acc[r][b] = simd_sum(acc[r][b]);
-}
-
 // Direct float4 F32 dot loop (8 floats/lane, hoisted x, zero v[8] staging, zero xsum).
 template <int B, int R>
 static inline void rows_dot_f32(device const uchar* w, uint r0, uint rs, thread const XRow (&xs)[B], uint k, uint lane,
@@ -374,17 +344,6 @@ struct RowsDotFast<Q6KT, B, R> {
     static inline void run(device const uchar* w, uint r0, uint rs, thread const XRow (&xs)[B], uint k, uint lane,
                            thread float (&acc)[R][B]) {
         rows_dot<Q6KT, B, R>(w, r0, rs, xs[0], k, lane, acc);
-    }
-};
-
-template <int B, int R>
-struct RowsDotFast<Q80, B, R> {
-    static inline void run(device const uchar* w, uint r0, uint rs, thread const XRow (&xs)[B], uint k, uint lane,
-                           thread float (&acc)[R][B]) {
-        if (k >= 512u)
-            rows_dot_q80<B, R>(w, r0, rs, xs, k, lane, acc);
-        else
-            rows_dot_fast32<Q80, B, R>(w, r0, rs, xs, k, lane, acc);
     }
 };
 

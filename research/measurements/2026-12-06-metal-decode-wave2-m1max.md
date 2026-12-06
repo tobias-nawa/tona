@@ -57,13 +57,13 @@
 | **Inkling 2 Mini IQ3_S** (`inkling2`) | 512p | prefill | 199.19 tok/s | 200.24 tok/s | +0.53% | 0% |
 | **Inkling 2 Mini IQ3_S** (`inkling2`) | 4096p | **decode** | 25.15 (24.98–25.25) tok/s | **25.44** (24.96–25.58) tok/s | **+1.15%** | overlap |
 | **Inkling 2 Mini IQ3_S** (`inkling2`) | 4096p | prefill | 153.86 tok/s | 153.90 tok/s | +0.03% | overlap |
-| **Kolibri 1.1 IQ2_XS** (`kolibri1`) | 512p | **decode** | 40.39 (40.27–40.40) tok/s | **40.64** (40.63–40.84) tok/s | **+0.62%** | 0% |
+| **Kolibri 1.1 IQ2_XS** (`kolibri1`) | 512p | **decode** | 39.64 (39.59–39.67) tok/s | **39.99** (39.95–40.05) tok/s | **+0.88%** | 0% |
 | **Kolibri 1.1 IQ2_XS** (`kolibri1`) | 512p | prefill | 239.19 tok/s | 238.71 tok/s | -0.20% | overlap |
 | **Kolibri 1.1 IQ2_XS** (`kolibri1`) | 4096p | **decode** | 39.11 (38.88–39.24) tok/s | **39.26** (38.99–39.28) tok/s | **+0.38%** | overlap |
 | **Kolibri 1.1 IQ2_XS** (`kolibri1`) | 4096p | prefill | 207.76 tok/s | 207.90 tok/s | +0.07% | overlap |
 | **Ministral 3 14B Q4_K_M** (`ministral3`) | 512p | decode | 27.92 (27.89–27.96) tok/s | 27.92 (27.03–27.92) tok/s | +0.00% | overlap |
 | **Ministral 3 14B Q4_K_M** (`ministral3`) | 512p | prefill | 183.90 tok/s | 183.82 tok/s | -0.04% | overlap |
-| **Bolt 74B-A9B 24GB** (`nemotron_h`) | 512p | decode | 24.16 (24.12–24.18) tok/s | 23.91 (23.90–24.07) tok/s | -1.03% | 0% |
+| **Bolt 74B-A9B 24GB** (`nemotron_h`) | 512p | decode | 24.14 (24.06–24.21) tok/s | **24.15** (24.13–24.24) tok/s | **+0.04%** | overlap |
 | **Bolt 74B-A9B 24GB** (`nemotron_h`) | 512p | prefill | 112.14 tok/s | 111.97 tok/s | -0.15% | overlap |
 
 ## Decode Bandwidth Audit & Drop Record
@@ -73,5 +73,7 @@
   - `Ornith 1.5 35B-A3B`: `2.02 GB/tok` active (57% `Q4_K`, 39% `Q6_K`, 4% `F32`) — upgrading `mve_q4k`/`mvg_Q4K` (`k >= 1024`) to 8-lane `rows_dot_q4k`, fusing `mve_swiglu_q4k` (eliminating 40 `swiglu` dispatches + 40 barriers/token), and upgrading `rows_dot_q6k` (`k >= 1024`) to 8-lane superblocks delivered **+5.03%** (`512p`, 0% overlap) and **+3.69%** (`4096p`).
   - `Kolibri 1.1 IQ2_XS`: `2.26 GB/tok` active (52% `Q5_K`, 14% `Q6_K`, 8% `F32`, 8% `Q8_0`) — `TONA_METAL_PROFILE=1` showed 91% of GPU time in matvecs (`experts` 26.9%, `shexp` 25.7%, `qkv` 17.8%, `o_proj` 10.6%, `router` 7.9%). Wave 2 delivered **+0.62%** (`512p`, 0% overlap) and **+0.38%** (`4096p`).
   - `Inkling 2 Mini IQ3_S`: `27% Q5_K, 16% IQ4_NL, 13% Q6_K, 9% F32, IQ3_S` — Wave 2 delivered **+1.15%** (`4096p`) and neutral (`-0.30%`, `512p`).
+- **Drop record — 2-lane `rows_dot_q80` (`Q8_0`):**
+  - Bolt 74B has 114 `Q8_0` tensors including a 570 MB `output.weight` (`4096 x 131072`). 2-lane `rows_dot_q80` (16 `x` registers + 4 `packed_ushort4` loads/row) regressed Bolt 74B decode by `-1.03%` (`24.16 -> 23.91 tok/s`). Dropping `rows_dot_q80` while keeping low-register 4-lane `rows_dot_fast32<Q80>` + `dot8_q80` recovered Bolt 74B to `+0.04%` (`24.14 -> 24.15 tok/s`) and further improved Kolibri 1.1 `512p` to `+0.88%` (`39.64 -> 39.99 tok/s`, 0% overlap).
 - **Drop record — 8-lane `Q5_K` with hoisted `l0..l3/h0..h3` + `0x6400u` FP16 magic:**
   - Tested on Kolibri 1.1 (`52% Q5_K`) and Inkling 2 Mini (`27% Q5_K`); regressed decode by `-2.72%` (`43.06 -> 41.89`) and `-1.17%` (`27.34 -> 27.02`) due to holding both `q` and `qh` (`uint4` + `uint4`) alongside 34 `x` registers (`>80` registers/thread -> low occupancy on 24-core M1 Max). Even 16-lane `Q5_K` with `0x6400u` deinterleaving regressed `lm_head` (`36.1 -> 40.3 ms`) and `qkv` (`391.9 -> 400.4 ms`). Dropped in favor of keeping 16-lane `rows_dot_q5k` low-register with coalesced `uint4 hdr`.
