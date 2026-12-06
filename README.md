@@ -82,12 +82,12 @@ Six launch models, all running across AMD HIP, NVIDIA CUDA, and Apple Metal. Mod
 
 | Model | RTX 4060 Ti (8 GB / 32 GB RAM) | RTX 4070 (12 GB / 32 GB RAM) | RX 9060 XT (16 GB / 64 GB RAM) | RTX 4090 (24 GB / 64 GB RAM) | Apple M1 Max (32 GB unified) |
 |---|---:|---:|---:|---:|---:|
-| **Inkling 2 Mini** | 9 tok/s | 81 tok/s | 92 tok/s | 145 tok/s | 25 tok/s |
-| **Ornith 1.5 35B-A3B** | 39 tok/s | 113 tok/s | 147 tok/s | 370 tok/s | 43 tok/s |
+| **Inkling 2 Mini** | 9 tok/s | 81 tok/s | 92 tok/s | 145 tok/s | 27 tok/s |
+| **Ornith 1.5 35B-A3B** | 39 tok/s | 113 tok/s | 162 tok/s | 370 tok/s | 62 tok/s |
 | **Qwen Coder** | — | — | 74 tok/s | 183 tok/s | 10 tok/s |
-| **Ministral 3 14B Instruct** | — | 54 tok/s | 35 tok/s | 101 tok/s | 15 tok/s |
-| **Nemotron 3.5 Bolt 74B** | — | 61 tok/s | 49 tok/s | 214 tok/s | 22 tok/s |
-| **Kolibri 1.1** | — | — | 77 tok/s | 73 tok/s | — |
+| **Ministral 3 14B Instruct** | — | 54 tok/s | 35 tok/s | 101 tok/s | 28 tok/s |
+| **Nemotron 3.5 Bolt 74B** | — | 61 tok/s | 72 tok/s | 214 tok/s | 25 tok/s |
+| **Kolibri 1.1** | — | — | 77 tok/s | 152 tok/s | 40 tok/s |
 
 *`—`: not measured on that test machine (exceeds its tested RAM/VRAM budget or not part of that run); `tona setup` checks your actual GPU and RAM automatically.*
 
@@ -95,14 +95,14 @@ Six launch models, all running across AMD HIP, NVIDIA CUDA, and Apple Metal. Mod
 
 | Model | RTX 4060 Ti (8 GB / 32 GB RAM) | RTX 4070 (12 GB / 32 GB RAM) | RX 9060 XT (16 GB / 64 GB RAM) | RTX 4090 (24 GB / 64 GB RAM) | Apple M1 Max (32 GB unified) |
 |---|---:|---:|---:|---:|---:|
-| **Inkling 2 Mini** | 50 tok/s | 497 tok/s | 2,369 tok/s | 3,712 tok/s | 158 tok/s |
-| **Ornith 1.5 35B-A3B** | 303 tok/s | 590 tok/s | 5,311 tok/s | 8,352 tok/s | 491 tok/s |
-| **Qwen Coder** | — | — | 2,428 tok/s | 2,198 tok/s | 173 tok/s |
-| **Ministral 3 14B Instruct** | — | 1,292 tok/s | 2,304 tok/s | 2,651 tok/s | 124 tok/s |
-| **Nemotron 3.5 Bolt 74B** | — | 444 tok/s | 2,158 tok/s | 4,271 tok/s | 171 tok/s |
-| **Kolibri 1.1** | — | — | 3,843 tok/s | 77 tok/s | — |
+| **Inkling 2 Mini** | 50 tok/s | 497 tok/s | 2,369 tok/s | 5,988 tok/s | 189 tok/s |
+| **Ornith 1.5 35B-A3B** | 303 tok/s | 590 tok/s | 5,311 tok/s | 8,352 tok/s | 614 tok/s |
+| **Qwen Coder** | — | — | 2,453 tok/s | 2,198 tok/s | 173 tok/s |
+| **Ministral 3 14B Instruct** | — | 1,292 tok/s | 2,304 tok/s | 6,033 tok/s | 171 tok/s |
+| **Nemotron 3.5 Bolt 74B** | — | 444 tok/s | 2,208 tok/s | 5,763 tok/s | 192 tok/s |
+| **Kolibri 1.1** | — | — | 3,843 tok/s | 3,681 tok/s | 269 tok/s |
 
-*4K prompt (~4,096 tokens; Kolibri 1.1 RX 9060 XT row is the recommended 21.3 GB `IQ2_XS` file — the 45.5 GB `Q4_K_M` file reaches 2,871 tok/s prefill and 72 tok/s decode on RX 9060 XT, and 73 / 77 tok/s on RTX 4090). `—`: not measured on that test machine.*
+*4K prompt (~4,096 tokens; Kolibri 1.1 uses the recommended 21.3 GB `IQ2_XS` file across RX 9060 XT, RTX 4090, and Apple M1 Max). `—`: not measured on that test machine.*
 
 ### Coding quality (same 78 Exercism tasks + 32 tool-call checks, default settings)
 
@@ -147,4 +147,4 @@ One maintainer. A first reply to issues and pull requests within 14 days, to sec
 
 Tona is free and open source ([MIT](LICENSE)). No paid features, no accounts, no telemetry, no hosted service.
 
-Third-party code: [docs/contribute/licenses.md](docs/contribute/licenses.md). Rules for code, dependencies, models and data: [docs/contribute/licence-policy.md](docs/contribute/licence-policy.md). Code signing: [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) (signed releases via offline minisign, Apple Developer ID + notarization on macOS, and Azure Artifact Signing on Windows).
+Third-party code: [docs/contribute/licenses.md](docs/contribute/licenses.md). Rules for code, dependencies, models and data: [docs/contribute/licence-policy.md](docs/contribute/licence-policy.md). Code signing: [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) (signed releases via hardware-backed YubiKey 5 PIV minisign, Apple Developer ID + notarization on macOS, and Azure Artifact Signing on Windows).

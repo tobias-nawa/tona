@@ -30,7 +30,7 @@ under `research/`, the code of the engine, and measured speeds.
 
 ## [Unreleased]
 
-## [1.0.0] - 2026-12-04
+## [1.0.0] - 2026-12-06
 
 ### Added
 
@@ -39,19 +39,32 @@ under `research/`, the code of the engine, and measured speeds.
   - **Ornith 1.5 35B-A3B** (21.7 GB, built-in MTP drafter & vision) — fastest coding and quick agent turns, running from 8 GB VRAM.
   - **Coder** (62.5 GB, MTP / DFlash2 drafter & vision) — large coding model for 64 GB RAM PCs.
   - **Ministral 3 14B Instruct** (8.2 GB) — compact multilingual assistant fitting completely inside 12 GB VRAM or a 16 GB Mac.
-  - **Nemotron 3.5 Bolt 74B** (23.0 GB, LiLiCorr drafter) — deep English knowledge, research, and long documents.
-  - **Kolibri 1.1** (45.5 GB) — German and English reasoning and RAG.
+  - **Nemotron 3.5 Bolt 74B** (23.0 GB, LiLiCorr drafter) — deep knowledge, research, and long documents.
+  - **Kolibri 1.1 (`IQ2_XS`)** (21.3 GB) — fast Apache-2.0 German and English assistant with strong web search & RAG, fitting 32 GB RAM PCs and 32 GB Macs.
+- **Roofline optimizations across all three GPU backends:**
+  - **AMD HIP (`gfx1200`):** Waves A–D prefill and decode kernels (WMMA attention, LDS IQ LUTs, zero-drain async MoE routing, compact Q8_0 routers, GPU-direct bypass, NVFP4 `Raw<40>` matvec, and WMMA FP16 LiLiCorr scorer).
+  - **NVIDIA CUDA (`sm_89+`):** FP8 E4M3 prefill, `IQ1_M` support, batched Kolibri 1.1 prefill/GQA-12/CUDA Graph, and Ministral 3 GQA-4/FP8 kernels (up to 47.8x faster Kolibri 1.1 prefill on RTX 4090).
+  - **Apple Silicon Metal:** Superblock-coalesced matvec, 4-simdgroup FP16 prefill GEMM, GQA-4 FlashAttention-2, DeltaNet chunked prefill, `IQ1_M` / `IQ*` vectorized matvec, and `MTLDispatchTypeConcurrent` encoding across all architectures.
+  - **Qwen4-35B-A3B** architecture support (`Qwen4Format`, HIP and Metal kernels).
+- **Symmetric multilingual quality benchmark (`bench/quality/`):** 440 paired DE/EN/FR/ES items across knowledge, math, web-search calibration/hallucination traps, and instruction following.
 - **Continuous hardware fit:** `tona setup` sizes models continuously to your actual GPU VRAM and system RAM (from 8 GB / 12 GB desktop GPUs and 16 GB+ Apple silicon Macs up to 24 GB+ GPUs and 64 GB+ workstations) instead of fixed hardware buckets.
 - **Streamlined 4-step Setup Wizard (`tona setup`):** Tasks & Languages, Models (unified calm single-list view), Options, and Review — automatically skipping the hardware screen when your GPU and driver checks pass.
 - **Unified single download per OS:** one `linux-x86_64-tona` download for Linux (auto-detecting AMD Radeon and NVIDIA GeForce), one `windows-x86_64-tona.exe` for Windows 11, and `macos-arm64-tona` for Apple silicon Macs.
 - **OpenAI & Anthropic APIs, coding agents, and local app:** OpenAI (`/v1/chat/completions`) and Anthropic (`/v1/messages`) endpoints on `http://127.0.0.1:8662`, `tona api` quick-start, launchers for `tona claude`, `tona opencode`, `tona junie`, and `tona pi`, and the local browser app `tona-app` for chat and Markdown notes.
 - **Stepped Dynamic KV & single-pass async caching:** lower idle VRAM footprint and faster cold starts across backends.
 
+### Security
+
+- **Hardware-backed release signing:** Offline minisign release keys (`release/main.pub`, backup `release/backup.pub`) moved to YubiKey 5 PIV Ed25519 hardware tokens (`scripts/release_sign_yubikey.py`).
+- **Native OS code signing:** Apple Developer ID + notarization on macOS (`macos-arm64-*`) and Authenticode via Microsoft Azure Artifact Signing on Windows (`windows-x86_64-*`, `windows-x86_64-cuda-*`).
+- **Supply-chain & MitM documentation:** Published full defense matrix and 3-command user verification instructions in `SECURITY.md` and `CODE_SIGNING_POLICY.md`.
+
 ### Changed
 
+- Switched default Kolibri 1.1 recommendation from `Q4_K_M` (45.5 GB) to `IQ2_XS` (21.3 GB) based on symmetric 440-item multilingual quality evaluation (2.1x less memory, 1.9x faster, within 2.7 pp of `Q4_K_M`).
 - Persisted the installed server platform in `state.json` so `tona update` and `tona --version` always follow the active GPU backend.
 - Rewrote user-facing documentation in plain English and aligned all model/platform tables to v1.0.0.
-- Linux release builds run inside a pinned Ubuntu 24.04 container (`glibc 2.39`, `g++-14`) matching `scripts/release-verify-build.sh`.
+- Linux release builds run inside a pinned Ubuntu 24.04 container (`glibc 2.39`, `g++-14`) matching `scripts/release-verify-build.sh` (with rootless Podman SELinux compatibility).
 
 ## [0.1.0] - 2026-11-27
 
