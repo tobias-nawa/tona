@@ -58,6 +58,7 @@ Pass::Pass(Device& dev, Weights& w, const Qwen35MoeModel& m, int64_t max_ctx, in
     attn_mb_ = attn_mb_from_env(2, 2);
     fuse_add_ = fuse_add_from_env();
     prefill_tiled_ = prefill_tiled_from_env();
+    attn_sizer_ = AttnSliceSizer(attn_slice_from_env());
     parts_cap_ = (uint32_t)ceil_div(max_ctx, ATTN_PART);
     // The old kernel's parts of one token, or ATTN_GPARTS per token of a pass for attend_gpart
     attn_part_ = dev.floats((uint64_t)h.n_head * std::max<uint64_t>(parts_cap_, (uint64_t)BMAX * ATTN_GPARTS) *
@@ -303,7 +304,6 @@ void Pass::attention(Dispatch& d, const Qwen35Layer& L, int i, State& st, const 
           NormRopeParams{hd, 2 * hd, h_.rope_dims, h_.n_head, 2 * nq, h_.rms_eps}, n1((uint64_t)h_.n_head * nb),
           n1(256));
     bar(d);
-    part(d, "attend");
     if (gemm_)
         attend_prefill(d, i, st, in);
     else
@@ -428,12 +428,13 @@ void Pass::attend_prefill(Dispatch& d, int i, State& st, const PassIn& in) {
         AttnPParams p{
             h_.n_head, h_.n_head_kv, hd, 2 * nq, nq, (uint32_t)in.pos, 0, (uint32_t)in.nb, 1.0f / std::sqrt((float)hd)};
         const std::string kn = kv_fp16_ ? "attend_prefill_256_g_f16" : "attend_prefill_256_g";
-        for (uint32_t t = 0; t < (uint32_t)in.nb; t += ATTN_SLICE) {
-            if (t > 0) part(d, "attend");
+        for (uint32_t t = 0; t < (uint32_t)in.nb;) {
+            const uint32_t sl = attn_sizer_.next((uint64_t)in.pos + t, (uint32_t)in.nb - t);
+            attend_pos = (uint64_t)in.pos + t, attend_tok = sl, part(d, "attend");
             p.t_base = t;
             d.run(kn, {qfull_, st.kv_k[i], st.kv_v[i], o_}, p,
-                  MTLSizeMake(ceil_div(std::min<uint32_t>(ATTN_SLICE, in.nb - t), 8), h_.n_head_kv, ceil_div(group, 8)),
-                  n1(512));
+                  MTLSizeMake(ceil_div(sl, 8), h_.n_head_kv, ceil_div(group, 8)), n1(512));
+            t += sl;
         }
         return;
     }
@@ -448,11 +449,13 @@ void Pass::attend_prefill(Dispatch& d, int i, State& st, const PassIn& in) {
                   0,
                   0,
                   1.0f / std::sqrt((float)hd)};
-    for (uint32_t t = 0; t < (uint32_t)in.nb; t += ATTN_SLICE) {
-        if (t > 0) part(d, "attend");
+    for (uint32_t t = 0; t < (uint32_t)in.nb;) {
+        const uint32_t sl = attn_sizer_.next((uint64_t)in.pos + t, (uint32_t)in.nb - t);
+        attend_pos = (uint64_t)in.pos + t, attend_tok = sl, part(d, "attend");
         p.t_base = t;
         d.run("attend_t", {qfull_, st.kv_k[i], st.kv_v[i], bits_, o_}, p,
-              MTLSizeMake(ceil_div(std::min<uint32_t>(ATTN_SLICE, in.nb - t), 8), h_.n_head_kv, group), n1(128));
+              MTLSizeMake(ceil_div(sl, 8), h_.n_head_kv, group), n1(128));
+        t += sl;
     }
 }
 

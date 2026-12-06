@@ -1,0 +1,69 @@
+// Adaptive prefill attention slice sizer for Metal (#179): sizes each attention command-buffer slice from measured
+// GPU command-buffer duration (MTLCommandBuffer.GPUEndTime - GPUStartTime) so shallow contexts avoid redundant
+// command-buffer splits while deep contexts stay below the 0.5 s macOS throttling threshold (metal/AGENTS.md).
+#pragma once
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+
+namespace tona::metal {
+
+class AttnSliceSizer {
+public:
+    static constexpr double kTargetSec = 0.25;  // half of the 0.5 s command-buffer ceiling (metal/AGENTS.md)
+    static constexpr double kSafetySec = 0.40;  // immediate shrink threshold
+    static constexpr uint32_t kMinSlice = 64;   // multiple of 16 (covers bq=8 and bq=16 prefill tiles)
+    static constexpr uint32_t kMaxSlice = 2048;
+    static constexpr uint32_t kAlign = 16;
+
+    explicit AttnSliceSizer(uint32_t fixed_override = 0) : fixed_(fixed_override) {}
+
+    // Next slice token count for prefill starting at position `pos` with `rem` tokens left in the chunk.
+    uint32_t next(uint64_t pos, uint32_t rem) const {
+        if (rem == 0) return 0;
+        if (fixed_ > 0) return std::min(rem, fixed_);
+        if (!has_sample_) return std::min(rem, initial_slice(pos, rem));
+        const double ctx = std::max<double>((double)pos + 256.0, 512.0);
+        const double desired = kTargetSec / (sec_per_tok_ctx_ * ctx);
+        return std::min(rem, clamp_align(desired));
+    }
+
+    // Record the measured GPU time (seconds) of an attention command buffer covering `tokens` starting at `pos`.
+    void observe(uint64_t pos, uint32_t tokens, double gpu_sec) {
+        if (fixed_ > 0 || tokens == 0 || !std::isfinite(gpu_sec) || gpu_sec <= 0.0) return;
+        const double ctx = std::max<double>((double)pos + 0.5 * (double)tokens, 256.0);
+        const double rate = gpu_sec / ((double)tokens * ctx);
+        if (!has_sample_) {
+            sec_per_tok_ctx_ = rate;
+            has_sample_ = true;
+            return;
+        }
+        if (gpu_sec > kSafetySec)
+            sec_per_tok_ctx_ = std::max(sec_per_tok_ctx_, rate);
+        else
+            sec_per_tok_ctx_ = 0.7 * sec_per_tok_ctx_ + 0.3 * rate;
+    }
+
+    bool has_sample() const { return has_sample_; }
+    double rate() const { return sec_per_tok_ctx_; }
+
+private:
+    static uint32_t initial_slice(uint64_t pos, uint32_t rem) {
+        const uint64_t end = pos + rem;
+        if (end <= 4096) return kMaxSlice;
+        if (end <= 16384) return 512;
+        return 256;
+    }
+
+    static uint32_t clamp_align(double desired) {
+        const double clamped = std::clamp(desired, (double)kMinSlice, (double)kMaxSlice);
+        const uint32_t aligned = ((uint32_t)clamped / kAlign) * kAlign;
+        return std::max(kMinSlice, aligned);
+    }
+
+    uint32_t fixed_ = 0;
+    bool has_sample_ = false;
+    double sec_per_tok_ctx_ = 0.0;
+};
+
+}  // namespace tona::metal
