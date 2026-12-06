@@ -117,7 +117,7 @@ write_licenses() { # PLATFORM OUTFILE
     {
         printf '==== LICENSE (Tona) ====\n\n'
         cat "$src/LICENSE"
-        for f in "$src"/engine/third_party/LICENSE-* "$src"/app/web/fonts/OFL-*.txt; do
+        for f in "$src"/engine/third_party/LICENSE-* "$src"/app/web/fonts/OFL-*.txt "$src/licenses/go-app-LICENSES.txt"; do
             printf '\n==== %s ====\n\n' "${f#"$src"/}"
             cat "$f"
         done
@@ -125,7 +125,8 @@ write_licenses() { # PLATFORM OUTFILE
         cat "$src/licenses/openssl-LICENSE.txt"
         if [ "$p" = windows-x86_64-cuda ]; then
             printf '\n==== NVIDIA CUDA runtime ====\n\n'
-            printf '%s\n' "tona-server.exe links the CUDA runtime statically (cudart_static.lib), which Attachment A of the NVIDIA CUDA" \
+            printf '%s\n' "Copyright (c) NVIDIA Corporation." \
+                "tona-server.exe links the CUDA runtime statically (cudart_static.lib), which Attachment A of the NVIDIA CUDA" \
                 "Toolkit EULA lists as distributable: https://docs.nvidia.com/cuda/eula/index.html. The NVIDIA display driver" \
                 "supplies nvcuda.dll."
         fi

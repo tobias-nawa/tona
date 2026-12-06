@@ -120,12 +120,13 @@ own=$p-tona-LICENSES.txt
 {
     printf '==== LICENSE (Tona) ====\n\n'
     cat "$src/LICENSE"
-    for f in "$src"/engine/third_party/LICENSE-* "$src"/app/web/fonts/OFL-*.txt; do
+    for f in "$src"/engine/third_party/LICENSE-* "$src"/app/web/fonts/OFL-*.txt "$src/licenses/go-app-LICENSES.txt"; do
         printf '\n==== %s ====\n\n' "${f#"$src"/}"
         cat "$f"
     done
     printf '\n==== NVIDIA CUDA runtime ====\n\n'
-    printf '%s\n' "tona-server links the CUDA runtime statically (libcudart_static.a), which Attachment A of the NVIDIA CUDA" \
+    printf '%s\n' "Copyright (c) NVIDIA Corporation." \
+        "tona-server links the CUDA runtime statically (libcudart_static.a), which Attachment A of the NVIDIA CUDA" \
         "Toolkit EULA lists as distributable: https://docs.nvidia.com/cuda/eula/index.html. No cuBLASLt library is" \
         "shipped or loaded. The NVIDIA driver on the system supplies libcuda.so.1."
 } >"$out/$own"

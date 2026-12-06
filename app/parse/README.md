@@ -1,7 +1,7 @@
 # tona-parse
 
 Reads one document from standard input and writes its text as one JSON document to standard output. `tona-app` starts
-one process per file (`app/internal/parseclient`). It is its own Go module: `tona-app` stays standard-library only.
+one process per file (`app/internal/parseclient`). It is its own Go module so `tona-app` stays cgo-free without linking PDFium.
 
 ```sh
 just parse                                            # work/build/parse/tona-parse and libpdfium.so

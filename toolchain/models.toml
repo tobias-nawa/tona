@@ -81,7 +81,7 @@ files = [
 
 # Inkling 2 Mini, GSQ-RCO IQ3_S (ISTA-DASLab, commit of 2026-11-26, read from the Hugging Face API on 2026-11-30). The
 # model file only: not the mmproj (vision); the DSpark drafter is its own entry below. The publisher's use policy is
-# accepted by the user before the download (data/modeldb/policies/thinkingmachines-model-aup.txt).
+# accepted by the user before the download (data/modeldb/offer.json `use_policy`, enforced by installer/core/policy/use_policy.h).
 [inkling-2-mini-iq3_s]
 title = "Inkling 2 Mini, GSQ-RCO IQ3_S (ISTA-DASLab quantization of Thinking Machines Lab)"
 kind = "model"

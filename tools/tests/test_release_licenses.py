@@ -1,4 +1,4 @@
-"""licenses/ and the licence section of scripts/release-build.sh: what the release's LICENSES.txt must contain."""
+"""licenses/ and all four release-build scripts: what every platform's LICENSES.txt must contain."""
 
 import hashlib
 import re
@@ -9,9 +9,15 @@ from conftest import ROOT
 LICENSES = ROOT / "licenses"
 # Vendored in the order release-build.sh concatenates them (after overview.txt)
 VENDORED = ["llvm-LICENSE.TXT", "llvm-third-party.txt", "rocm-extra.txt", "rocm-sysdeps.txt"]
-SCRIPT = (ROOT / "scripts/release-build.sh").read_text()
+SCRIPT = (ROOT / "scripts/release-build.sh").read_text(encoding="utf-8")
+ALL_RELEASE_SCRIPTS = [
+    "scripts/release-build.sh",
+    "scripts/release-build-linux-cuda.sh",
+    "scripts/release-build-macos.sh",
+    "scripts/release-build-windows.sh",
+]
 
-# One marker per licence that the shipped binaries make mandatory
+# One marker per licence that the shipped ROCm runtime binaries make mandatory
 MARKERS = [
     "Apache License",
     "LLVM Exceptions",
@@ -27,8 +33,8 @@ MARKERS = [
 
 
 def assembled() -> str:
-    """The part of LICENSES.txt that comes from the repository (the wheel files follow it in the release)."""
-    return "\n".join((LICENSES / name).read_text() for name in ["overview.txt", *VENDORED])
+    """The part of rocm-*-LICENSES.txt that comes from the repository (the wheel files follow it in the release)."""
+    return "\n".join((LICENSES / name).read_text(encoding="utf-8") for name in ["overview.txt", *VENDORED])
 
 
 @pytest.mark.parametrize("marker", MARKERS)
@@ -36,10 +42,16 @@ def test_marker_present(marker):
     assert marker in assembled()
 
 
-def test_no_gpl3_text():
-    text = assembled()
-    assert "GNU GENERAL PUBLIC LICENSE\n                       Version 3" not in text
-    assert not re.search(r"GNU GENERAL PUBLIC LICENSE\s+Version 3", text)
+def test_lgpl3_carries_gpl3_and_self_contained_source_offer():
+    """LGPL-3.0 section 4(b) requires accompanying GPL-3.0 text, and source offers must not point to repo-only paths."""
+    sysdeps = (LICENSES / "rocm-sysdeps.txt").read_text(encoding="utf-8")
+    assert "GNU LESSER GENERAL PUBLIC LICENSE" in sysdeps
+    assert re.search(r"GNU GENERAL PUBLIC LICENSE\s+Version 3", sysdeps)
+    assert "Written offer" in sysdeps
+    assert "docs/maintain/release.md" not in sysdeps
+    # Guard against stray packages from AMD's omnibus NOTICES.txt
+    for forbidden in ("rocgdb", "GNU Bash", "binutils"):
+        assert forbidden not in assembled()
 
 
 def test_llvm_license_is_the_upstream_file():
@@ -47,19 +59,51 @@ def test_llvm_license_is_the_upstream_file():
     assert digest == "8d85c1057d742e597985c7d4e6320b015a9139385cff4cbae06ffc0ebe89afee"
 
 
+def test_openssl_license_has_full_apache2_text():
+    """Windows and macOS link OpenSSL 3 statically; Apache-2.0 section 4(a) requires the full licence text."""
+    ossl = (LICENSES / "openssl-LICENSE.txt").read_text(encoding="utf-8")
+    assert "The OpenSSL Project Authors" in ossl
+    assert "Apache License" in ossl
+    assert "Version 2.0, January 2004" in ossl
+    assert "END OF TERMS AND CONDITIONS" in ossl
+    assert "LLVM OpenMP" not in ossl
+
+
+def test_go_app_licenses_cover_stdlib_and_compiled_modules():
+    """tona-app ships on all four platforms and statically compiles Go stdlib + third-party modules."""
+    go_lic = (LICENSES / "go-app-LICENSES.txt").read_text(encoding="utf-8")
+    required = [
+        "Go standard library",
+        "The Go Authors",
+        "modernc.org/sqlite",
+        "modernc.org/libc",
+        "musl",
+        "go-netdb",
+        "modernc.org/mathutil",
+        "modernc.org/memory",
+        "golang.org/x/sys",
+        "github.com/dustin/go-humanize",
+        "github.com/google/uuid",
+        "github.com/remyoudompheng/bigfft",
+    ]
+    for marker in required:
+        assert marker in go_lic, f"missing Go notice for {marker!r}"
+
+
 def test_every_excerpt_names_source_and_pin():
     for name in ("llvm-third-party.txt", "rocm-extra.txt"):
-        text = (LICENSES / name).read_text()
+        text = (LICENSES / name).read_text(encoding="utf-8")
         for header in re.findall(r"^Source: (.+)$", text, re.M):
             assert re.match(r"https://raw\.githubusercontent\.com/.+/[0-9a-f]{40}/", header), header
         assert text.count("Source: ") == text.count("Included in: ") > 0
 
 
 def test_overview_names_every_vendored_file():
-    overview = (LICENSES / "overview.txt").read_text()
+    overview = (LICENSES / "overview.txt").read_text(encoding="utf-8")
     for name in VENDORED[:-1]:
         assert f"licenses/{name}" in overview
     assert "licenses/rocm-sysdeps.txt" in overview
+    assert "libomp.so" in overview and "libgomp.so.1" in overview
 
 
 def test_script_uses_vendored_files_and_not_the_wheel_notices():
@@ -70,3 +114,18 @@ def test_script_uses_vendored_files_and_not_the_wheel_notices():
     assert "NOTICES.txt" not in section
     assert "llvm/Support/LICENSE.TXT" not in section
     assert "curl" not in SCRIPT
+
+
+@pytest.mark.parametrize("rel_path", ALL_RELEASE_SCRIPTS)
+def test_all_four_release_scripts_ship_complete_tona_licenses(rel_path):
+    text = (ROOT / rel_path).read_text(encoding="utf-8")
+    assert '"$src/LICENSE"' in text
+    assert '"$src"/engine/third_party/LICENSE-*' in text
+    assert '"$src"/app/web/fonts/OFL-*.txt' in text
+    assert '"$src/licenses/go-app-LICENSES.txt"' in text
+    if "macos" in rel_path or "windows" in rel_path:
+        assert '"$src/licenses/openssl-LICENSE.txt"' in text
+    if "macos" in rel_path:
+        assert '"$src/licenses/llvm-LICENSE.TXT"' in text
+    if "cuda" in rel_path or "windows" in rel_path:
+        assert "Copyright (c) NVIDIA Corporation." in text
