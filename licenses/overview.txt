@@ -28,6 +28,8 @@ Library -> contained components -> licence -> where the text is in this file
     MD5 (Alexander Peslyak)                        public domain / permissive   licenses/llvm-third-party.txt
     BLAKE3                                         CC0-1.0 or Apache-2.0        licenses/llvm-third-party.txt
     SHA1, SHA256, rpmalloc, SipHash                public domain / MIT / LLVM   named in licenses/llvm-third-party.txt
+  libomp.so, libgomp.so.1
+    LLVM OpenMP runtime                            Apache-2.0 WITH LLVM-exception               licenses/llvm-LICENSE.TXT
   librocprofiler-register.so.0
     rocprofiler-register (AMD)                     MIT                          rocprofiler-register/LICENSE.md
     glog (Google Inc.)                             BSD 3-Clause                 licenses/rocm-extra.txt

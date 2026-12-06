@@ -177,7 +177,7 @@ own=tona-LICENSES.txt
 {
     printf '==== LICENSE (Tona) ====\n\n'
     cat "$src/LICENSE"
-    for f in "$src"/engine/third_party/LICENSE-* "$src"/app/web/fonts/OFL-*.txt; do
+    for f in "$src"/engine/third_party/LICENSE-* "$src"/app/web/fonts/OFL-*.txt "$src/licenses/go-app-LICENSES.txt"; do
         printf '\n==== %s ====\n\n' "${f#"$src"/}"
         cat "$f"
     done

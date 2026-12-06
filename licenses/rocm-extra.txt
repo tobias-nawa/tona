@@ -64,7 +64,7 @@ SUCH DAMAGE.
 ==============================================================================
 libhsakmt, source files by Raptor Engineering (MIT): notice of src/topology.c
 Source: https://raw.githubusercontent.com/ROCm/rocm-systems/7da43026e4f2ef7600433c38c820732f7a205d22/projects/rocr-runtime/libhsakmt/src/topology.c
-Lines: 1-23 (verbatim)
+Lines: 1-24 (verbatim)
 Included in: libhsa-runtime64.so.1 (libhsakmt is linked in statically)
 ==============================================================================
 
@@ -91,6 +91,8 @@ Included in: libhsa-runtime64.so.1 (libhsakmt is linked in statically)
  * HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
  * WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+ * DEALINGS IN THE SOFTWARE.
+ */
 
 ==============================================================================
 libhsakmt, source file by Red Hat (MIT): notice of src/virtio/include/linux/virtgpu_drm.h
