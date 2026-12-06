@@ -38,6 +38,8 @@ void test_16gb_full_vram() {
     const VramPlan p = tona::gpu::inkling::plan_vram(inkling_budget(15.5, 1.07, 16384, true));
     expect(!p.offload(), "16 GB + DSpark stays 100 % VRAM resident");
     expect(p.vram_experts_per_layer == 128, "16 GB keeps all 128 experts/layer in VRAM");
+    expect(p.vram_experts.size() == 24, "16 GB populates all 24 layer counts");
+    for (int v : p.vram_experts) expect(v == 128, "16 GB keeps every layer at 128/128");
     expect(p.host_expert_bytes == 0, "16 GB uses 0 host expert bytes");
     expect(p.max_ctx == 16384, "16 GB honors full 16384 context");
 }
@@ -46,7 +48,15 @@ void test_12gb_offload_dspark() {
     const VramPlan p = tona::gpu::inkling::plan_vram(inkling_budget(12.0, 1.07, 16384, true));
     expect(p.offload(), "12 GB + DSpark enables MoE host-RAM offload");
     expect(p.vram_experts_per_layer >= 90 && p.vram_experts_per_layer < 128,
-           "12 GB keeps ~100/128 experts/layer in VRAM");
+           "12 GB keeps ~100/128 experts/layer average in VRAM");
+    expect(p.vram_experts.size() == 24, "12 GB populates all 24 layer counts");
+    for (int il = 6; il < 18; il++) expect(p.vram_experts[(size_t)il] == 128, "12 GB keeps looped core 100 % in VRAM");
+    for (int il = 0; il < 6; il++)
+        expect(p.vram_experts[(size_t)il] > 50 && p.vram_experts[(size_t)il] < 128,
+               "12 GB splits remaining VRAM onto prelude");
+    for (int il = 18; il < 24; il++)
+        expect(p.vram_experts[(size_t)il] > 50 && p.vram_experts[(size_t)il] < 128,
+               "12 GB splits remaining VRAM onto coda");
     expect(p.host_expert_bytes > 0 && p.vram_expert_bytes > 0, "12 GB splits experts across VRAM and host RAM");
     expect(p.max_ctx == 16384, "12 GB honors 16384 context (KV is only 384 MB)");
 }
@@ -55,13 +65,19 @@ void test_8gb_offload_dspark() {
     const VramPlan p = tona::gpu::inkling::plan_vram(inkling_budget(8.0, 1.07, 8192, true));
     expect(p.offload(), "8 GB + DSpark enables MoE host-RAM offload");
     expect(p.vram_experts_per_layer >= 40 && p.vram_experts_per_layer <= 65,
-           "8 GB keeps ~50/128 experts/layer in VRAM");
+           "8 GB keeps ~50/128 experts/layer average in VRAM");
+    for (int il = 6; il < 18; il++)
+        expect(p.vram_experts[(size_t)il] >= 90 && p.vram_experts[(size_t)il] <= 128,
+               "8 GB concentrates VRAM into looped core [6..17]");
+    for (int il = 0; il < 6; il++) expect(p.vram_experts[(size_t)il] == 0, "8 GB offloads prelude before core");
+    for (int il = 18; il < 24; il++) expect(p.vram_experts[(size_t)il] == 0, "8 GB offloads coda before core");
     expect(p.max_ctx == 8192, "8 GB honors 8192 context");
 
     // Huge requested context on 8 GB is capped to <= 25 % of post-base VRAM so experts keep >= 75 %
     const VramPlan p_huge = tona::gpu::inkling::plan_vram(inkling_budget(8.0, 1.07, 262144, true));
     expect(p_huge.max_ctx < 262144 && p_huge.max_ctx >= 4096, "8 GB caps huge context to protect expert VRAM");
     expect(p_huge.vram_experts_per_layer >= 35, "8 GB retains >= 35 expert slots/layer even with huge ctx request");
+    expect(p_huge.vram_experts[6] >= 70 && p_huge.vram_experts[0] == 0, "8 GB huge ctx still prioritizes looped core");
 }
 
 void test_insufficient_vram_throws() {
