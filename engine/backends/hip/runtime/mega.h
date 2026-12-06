@@ -417,7 +417,7 @@ private:
     uint32_t pred_layer_ = UINT32_MAX;
     double pred_hit_[4] = {}, pred_n_ = 0;    // top 10 of the real choice among the top 10/16/24/32 of the prediction
     double pred_ms_hit_ = 0, pred_ms_n_ = 0;  // misses of the union that were in the top-24 prediction
-    void predict_next(uint32_t l, int nb);
+    void predict_next(uint32_t l, int nb), calibrate_cpu_cost();
     // Prefetching (TONA_PREFETCH = at most this many per layer, 0: off): at layer l the router of l + 1 (on the GPU in
     // the same matvec) predicts experts; pinned misses are copied by a stream of their own via DMA into slots of l + 1
     // while l computes
@@ -458,11 +458,10 @@ private:
     bool kv_host_ = false;  // in pinned RAM instead of VRAM (with kv_split_: from some cell on)
     KvSplit kv_split_;      // by position, when planned (kv_place.h)
     size_t pin_bytes_ = 0;
-    // Cost per expert for the planner (us): CPU (the base; cpu_cost_ follows the measured time under CPU load, not with
-    // TONA_DETERMINISTIC, TONA_PLAN, TONA_CPU_ADAPT=0), GPU directly from RAM, hit in VRAM. A learned CPU time without
-    // a dead zone was slower (research/measurements/2026-10-24-planner); 80 -> 60 with the 512-bit kernels
-    // (2026-10-25-cpu-experts); c_gd_us_: PCIe 5.0 x16, scaled to the GPU's link (gpu/pcie_link.h)
-    double c_cpu_us_ = 60, c_gd_us_ = 15, c_hit_us_ = 12;
+    // Cost per expert for the planner (us): CPU (calibrated at start, falls back to 60 us; adapts under load and below
+    // base, not with TONA_DETERMINISTIC, TONA_PLAN, TONA_CPU_ADAPT=0), GPU direct from RAM (30 us on PCIe 5.0 x16,
+    // scaled to link via gpu/pcie_link.h; 2026-12-06-cpu-cost-calibrate.md), hit in VRAM.
+    double c_cpu_us_ = 60, c_gd_us_ = 30, c_hit_us_ = 12;
     backend::CpuCost cpu_cost_;
     int gd_experts_ = 0;  // GPU directly from pinned RAM, in the running layer
     std::vector<void*> allocs_;

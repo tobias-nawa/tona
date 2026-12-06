@@ -75,7 +75,7 @@ int ExpertSelect::install_pending(std::unordered_set<int>& keep) {
 void ExpertSelect::split_misses(backend::CpuPlan& P) {
     static const char* plan = env::text("TONA_PLAN");  // "gpu": all pinned ones to the GPU, "cpu": all to the CPU
     const PinLayer* pin = g_.pin_.empty() ? nullptr : &g_.pin_[l_];
-    const backend::SplitCost cost{g_.c_hit_us_, g_.c_gd_us_, g_.cpu_cost_.us(), plan};
+    const backend::SplitCost cost{g_.c_hit_us_, g_.c_gd_us_, g_.cpu_cost_.us(nb_), plan};
     backend::split_misses(P, {uni_, nb_, MEGA_UMAX}, cost, [&](int e) { return pin && pin->idx[e] >= 0; });
     if (P.cost_skipped) g_.cpu_cost_.skipped();
 }
