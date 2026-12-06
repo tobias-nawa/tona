@@ -16,6 +16,7 @@ struct ResNorm16Args {
     _Float16* xn;
     int d;
     float eps;
+    const float* y2 = nullptr;  // optional second addend fused into R += y + y2 (Bolt MoE shared output)
 };
 void launch_res_norm16(const ResNorm16Args& a, int n_tokens, hipStream_t st);
 

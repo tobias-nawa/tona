@@ -70,7 +70,7 @@ void LatentMoe::alloc_buffers() {
     b_.yl = g_.alloc_b(mx_.lat);
     b_.q_yl = g_.alloc_q8_b(mx_.lat);
     b_.y_up = g_.alloc_b(d);
-    router_dev_.assign(m_.count(BoltBlockKind::Moe), nullptr);
+    router_dev_.assign(m_.count(BoltBlockKind::Moe), {nullptr, 0u});
 }
 
 // The selection bias is read by the host every pass. The file holds it as F32, but its mapping is released after the
@@ -84,8 +84,8 @@ void LatentMoe::route_policy(uint32_t i, const NemotronLayer& L) {
     g_.cache_[i].route = {backend::Gate::Sigmoid, m_.hp().expert_scale, g_.route_bias_.back()->data()};
 }
 
-const void* LatentMoe::router_weights(const TensorInfo& t, uint32_t i) {
-    if (!router_dev_[i]) router_dev_[i] = g_.upload(t);
+std::pair<const void*, uint32_t> LatentMoe::router_weights(const TensorInfo& t, uint32_t i) {
+    if (!router_dev_[i].first) router_dev_[i] = pb_.upload_router(t);
     return router_dev_[i];
 }
 
@@ -93,10 +93,12 @@ const void* LatentMoe::router_weights(const TensorInfo& t, uint32_t i) {
 void LatentMoe::router_and_latent(uint32_t i, const LatentGeom& G, const MoeWeights& S, const Io& io) {
     PfMoe& F = g_.pf_[m_.moe_layer(i)].moe;
     const void* w_down = g_.upload(*S.latent_down);
-    F.router = pb_.pw(*S.router, router_weights(*S.router, i));
+    const auto [rw, rtype] = router_weights(*S.router, i);
+    const int64_t rin = (int64_t)S.router->dims[0], rrows = (int64_t)S.router->elements() / rin;
+    F.router = PfW{rtype, rin, rrows, rw};
     F.lat_down = pb_.pw(*S.latent_down, w_down);
     pb_.mv_begin();
-    pb_.addw(*S.router, router_weights(*S.router, i), io.xn, io.qxn, b_.router_out);
+    pb_.add({rtype, rin, rrows, rw, io.xn, io.qxn, b_.router_out});
     pb_.addw(*S.latent_down, w_down, io.xn, io.qxn, b_.xl);
     pb_.mv_end("router");
     pb_.op(OP_QUANT_LAT, {b_.xl, b_.qxl.q, b_.qxl.meta}, {G.lat});

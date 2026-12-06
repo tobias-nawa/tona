@@ -166,6 +166,7 @@ private:
         HIPCHECK(hipMemcpyAsync(M.pf_hostc_, b.cnt_d, E * sizeof(int32_t), hipMemcpyDeviceToHost, st));
         HIPCHECK(hipMemcpyAsync(M.pf_hostc_ + route_nan_word(D.max_e), b.cnt_d + route_nan_word(D.max_e),
                                 sizeof(int32_t), hipMemcpyDeviceToHost, st));
+        r_.route_finish(b, E);
         r_.share_x8(true);
         r_.gemmq(F.moe.sh_gate, B.mixed16, D.d, b.sg, D.sff, n);
         r_.gemmq(F.moe.sh_up, B.mixed16, D.d, b.su, D.sff, n);
