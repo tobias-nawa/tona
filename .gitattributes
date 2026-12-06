@@ -10,3 +10,12 @@ app/web/fonts/** -text
 *.go text eol=lf
 go.mod text eol=lf
 go.sum text eol=lf
+# GitHub Linguist classification: keep language stats focused on Tona's implementation code.
+*.inc linguist-language=C++
+engine/models/qwen4exp/data/mtp_vocab*.inc linguist-generated
+engine/third_party/** linguist-vendored
+bench/** linguist-vendored
+licenses/** linguist-vendored
+LICENSES/** linguist-vendored
+data/** linguist-vendored
+research/** linguist-documentation
