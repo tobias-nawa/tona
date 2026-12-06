@@ -16,6 +16,16 @@ struct Q8ToQ2 {
 };
 void launch_q8_to_q2(const Q8ToQ2& a);
 
+// F16 -> Q2_0 on the GPU, one thread per block of 64 values (for compressing non-Q8 MTP experts on load)
+struct F16ToQ2 {
+    const _Float16* src;
+    int64_t nblk;
+    int in, rows, e0;
+    uint8_t* dst;
+    int64_t ebytes, rb;
+};
+void launch_f16_to_q2(const F16ToQ2& a);
+
 // Rows r0 ... r0 + count of the truncated MTP head, copied from the full LM head in VRAM (token per row from map)
 void launch_mtp_rows(const uint8_t* head, uint8_t* dst, const int32_t* map, int64_t r0, int row_bytes, unsigned count);
 

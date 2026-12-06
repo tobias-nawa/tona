@@ -289,20 +289,31 @@ __global__ void __launch_bounds__(kHeadDim) k_attend_gqa_reduce(AttendRel a, int
     a.out[((int64_t)tok * a.nh + h) * kHeadDim + i] = acc / l;
 }
 
+bool attend_split_k(const AttendRel& a, hipStream_t s) {
+    static const bool verify_wmma = tona::env::integer("TONA_INKLING_VERIFY_WMMA", 1) != 0;
+    if (verify_wmma && attend_verify_wmma_supported(a)) {
+        const int splits = (a.window > 0 && a.window <= 1024) ? 4 : 8;
+        attend_verify_wmma_split(a, splits, s);
+        hipLaunchKernelGGL(k_attend_gqa_reduce, dim3(a.nh, a.tokens), dim3(kHeadDim), 0, s, a, splits);
+        return true;
+    }
+    if (a.tokens <= 8 && a.scratch && a.nh == kGqaGroup * a.nkv && a.hd == kHeadDim && a.rel <= kMaxRel) {
+        hipLaunchKernelGGL(k_attend_gqa_split, dim3(a.nkv, kAttnSplits, a.tokens), dim3(kGqaThreads), 0, s, a,
+                           kAttnSplits);
+        hipLaunchKernelGGL(k_attend_gqa_reduce, dim3(a.nh, a.tokens), dim3(kHeadDim), 0, s, a, kAttnSplits);
+        return true;
+    }
+    return false;
+}
+
 }  // namespace
 
 void attend_rel(const AttendRel& a, hipStream_t s) {
     static const int mode =
-        (int)tona::env::integer("TONA_INKLING_ATTN", 3);  // 0: basic, 1: wave, 2: tiled, 3: + decode GQA split-K
+        (int)tona::env::integer("TONA_INKLING_ATTN", 3);  // 0: basic, 1: wave, 2: tiled, 3: + decode/verify split-K
     if (mode >= 2 && attend_tile_supported(a)) return attend_tile(a, s);
-    if (mode >= 3 && a.tokens <= 8 && a.scratch && a.nh == kGqaGroup * a.nkv && a.hd == kHeadDim && a.rel <= kMaxRel) {
-        hipLaunchKernelGGL(k_attend_gqa_split, dim3(a.nkv, kAttnSplits, a.tokens), dim3(kGqaThreads), 0, s, a,
-                           kAttnSplits);
-        hipLaunchKernelGGL(k_attend_gqa_reduce, dim3(a.nh, a.tokens), dim3(kHeadDim), 0, s, a, kAttnSplits);
-        return;
-    }
-    const bool wave_kernel = mode != 0;
-    if (wave_kernel && a.hd == kHeadDim && a.rel <= kMaxRel) {
+    if (mode >= 3 && attend_split_k(a, s)) return;
+    if (mode != 0 && a.hd == kHeadDim && a.rel <= kMaxRel) {
         hipLaunchKernelGGL(k_attend_wave, dim3(a.nh, a.tokens), dim3(kWaves * kWave), 0, s, a);
         return;
     }

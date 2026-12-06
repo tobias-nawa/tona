@@ -71,34 +71,54 @@ __global__ void __launch_bounds__(kThreads) k_ctl_mix(CtlFused a) {
 }
 
 __global__ void __launch_bounds__(kThreads) k_ctl_gate_batch(CtlBatch a) {
-    const int j = blockIdx.y, d = a.d;
-    const float *cur = a.cur[j], *msg = a.msg[j];
-    float ss_a = 0, ss_b = 0;
-    for (int i = threadIdx.x; i < d; i += kThreads) ss_a += cur[i] * cur[i], ss_b += msg[i] * msg[i];
-    const float fa = 1.0f / sqrtf(block_sum(ss_a) / d + a.eps), fb = 1.0f / sqrtf(block_sum(ss_b) / d + a.eps);
+    const int j = blockIdx.y, d = a.d, T = a.tokens;
+    const int64_t cs = a.cur_stride ? a.cur_stride : d, ms = a.msg_stride ? a.msg_stride : d;
+    float fa[8], fb[8], dot[8] = {};
+    for (int t = 0; t < T; t++) {
+        const float* cur = a.cur[j] + (int64_t)t * cs;
+        const float* msg = a.msg[j] + (int64_t)t * ms;
+        float ss_a = 0, ss_b = 0;
+        for (int i = threadIdx.x; i < d; i += kThreads) ss_a += cur[i] * cur[i], ss_b += msg[i] * msg[i];
+        fa[t] = 1.0f / sqrtf(block_sum(ss_a) / d + a.eps);
+        fb[t] = 1.0f / sqrtf(block_sum(ss_b) / d + a.eps);
+    }
     const uint16_t* w = a.down[j] + (int64_t)blockIdx.x * 2 * d;
-    float dot = 0;
-    for (int i = threadIdx.x; i < d; i += kThreads)
-        dot += bf16_to_f32(w[i]) * (cur[i] * fa) + bf16_to_f32(w[d + i]) * (msg[i] * fb);
-    const float sum = block_sum(dot);
-    if (threadIdx.x == 0) a.gate[(int64_t)j * a.rank + blockIdx.x] = sum;
+    for (int i = threadIdx.x; i < d; i += kThreads) {
+        const float wa = bf16_to_f32(w[i]), wb = bf16_to_f32(w[d + i]);
+        for (int t = 0; t < T; t++)
+            dot[t] += wa * (a.cur[j][(int64_t)t * cs + i] * fa[t]) + wb * (a.msg[j][(int64_t)t * ms + i] * fb[t]);
+    }
+    for (int t = 0; t < T; t++) {
+        const float sum = block_sum(dot[t]);
+        if (threadIdx.x == 0) a.gate[((int64_t)j * T + t) * a.rank + blockIdx.x] = sum;
+    }
 }
 
 __global__ void __launch_bounds__(kThreads) k_ctl_mix_batch(CtlBatch a) {
-    __shared__ float gate[kMaxRank];
-    const int j = blockIdx.y;
-    const float* gsrc = a.gate + (int64_t)j * a.rank;
-    for (int r = threadIdx.x; r < a.rank; r += kThreads) gate[r] = gsrc[r];
+    __shared__ float gate[8 * kMaxRank];
+    const int j = blockIdx.y, T = a.tokens, rank = a.rank;
+    const int64_t cs = a.cur_stride ? a.cur_stride : a.d, ms = a.msg_stride ? a.msg_stride : a.d;
+    const float* gsrc = a.gate + (int64_t)j * T * rank;
+    for (int r = threadIdx.x; r < T * rank; r += kThreads) gate[r] = gsrc[r];
     __syncthreads();
     const int lane = threadIdx.x % kWave, i = blockIdx.x * (kThreads / kWave) + threadIdx.x / kWave;
     if (i >= a.d) return;
-    const uint16_t *wg = a.gain[j] + (int64_t)i * a.rank, *wf = a.forget[j] + (int64_t)i * a.rank;
-    float g = 0, f = 0;
-    for (int r = lane; r < a.rank; r += kWave) g += bf16_to_f32(wg[r]) * gate[r], f += bf16_to_f32(wf[r]) * gate[r];
-    for (int off = kWave / 2; off > 0; off /= 2) g += __shfl_xor(g, off, kWave), f += __shfl_xor(f, off, kWave);
-    if (lane == 0) {
-        const float c = a.cur[j][i];
-        a.out[j][i] = (c - tanhf(f) * c) + tanhf(g) * a.msg[j][i];
+    const uint16_t *wg = a.gain[j] + (int64_t)i * rank, *wf = a.forget[j] + (int64_t)i * rank;
+    float g[8] = {}, f[8] = {};
+    for (int r = lane; r < rank; r += kWave) {
+        const float wgv = bf16_to_f32(wg[r]), wfv = bf16_to_f32(wf[r]);
+        for (int t = 0; t < T; t++) {
+            const float gv = gate[t * rank + r];
+            g[t] += wgv * gv, f[t] += wfv * gv;
+        }
+    }
+    for (int t = 0; t < T; t++) {
+        float gt = g[t], ft = f[t];
+        for (int off = kWave / 2; off > 0; off /= 2) gt += __shfl_xor(gt, off, kWave), ft += __shfl_xor(ft, off, kWave);
+        if (lane == 0) {
+            const float c = a.cur[j][(int64_t)t * cs + i];
+            a.out[j][(int64_t)t * a.d + i] = (c - tanhf(ft) * c) + tanhf(gt) * a.msg[j][(int64_t)t * ms + i];
+        }
     }
 }
 

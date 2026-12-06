@@ -7,6 +7,7 @@
 #include "backends/hip/runtime/inkling/backend.h"
 #include "backends/hip/runtime/inkling/dspark.h"
 #include "backends/hip/runtime/inkling/vram_plan.h"
+#include "base/env.h"
 #include "core/memory/budget.h"
 #include "core/memory/priority.h"
 
@@ -14,12 +15,38 @@ namespace tona::gpu::inkling {
 
 namespace {
 
-VramPlan make_vram_plan(const Inkling2LoopModel& m, int64_t wanted, const Gguf* drafter) {
+struct InitPlan {
+    VramPlan vram;
+    int chunk = Forward::kChunk;
+    bool fp8_core = false;
+};
+
+void choose_prefill_extras(const Inkling2LoopModel& m, const Gguf* drafter, int64_t fixed_1024, int64_t spare,
+                           InitPlan& out) {
+    const int64_t env_chunk = env::integer("TONA_INKLING_CHUNK", 0);
+    const int want_chunk = env_chunk > 0 ? (int)std::clamp<int64_t>(env_chunk, 256, 2048) : 2048;
+    const int64_t extra_chunk = Forward::fixed_bytes(m, want_chunk) - fixed_1024 +
+                                (drafter ? (int64_t)(want_chunk - Forward::kChunk) * (int64_t)m.hp().d * 32 : 0);
+    if (want_chunk > Forward::kChunk && spare >= extra_chunk + (128ll << 20)) {
+        out.chunk = want_chunk;
+        spare -= extra_chunk;
+    } else if (env_chunk > 0 && env_chunk <= Forward::kChunk) {
+        out.chunk = (int)env_chunk;
+    }
+    hipDeviceProp_t prop{};
+    const bool has_fp8 = hipGetDeviceProperties(&prop, 0) == hipSuccess && prop.major >= 12;
+    const int64_t fp8_bytes = Forward::fp8_core_bytes(m);
+    if (has_fp8 && env::integer("TONA_INKLING_PF_FP8", 1) != 0 && spare >= fp8_bytes + (128ll << 20))
+        out.fp8_core = true;
+}
+
+InitPlan make_init_plan(const Inkling2LoopModel& m, int64_t wanted, const Gguf* drafter) {
     size_t free_b = 0, total = 0;
     HIPCHECK(hipMemGetInfo(&free_b, &total));
     int64_t free_vram = (int64_t)free_b;
     const double cap_gb = backend::vram_limit_gb();
     if (cap_gb > 0.0) free_vram = std::min(free_vram, (int64_t)(cap_gb * 1e9));
+    const int64_t reserve = backend::vram_reserve_bytes(backend::priority());
     const int64_t total_w = (int64_t)Forward::weight_bytes(m);
     const int64_t exp_w = (int64_t)Forward::expert_weight_bytes(m);
     const int64_t drf = drafter ? (int64_t)DSpark::estimate_bytes(*drafter, wanted) : 0;
@@ -27,17 +54,24 @@ VramPlan make_vram_plan(const Inkling2LoopModel& m, int64_t wanted, const Gguf* 
     if (const double ram_cap = backend::ram_limit_gb(); ram_cap > 0.0) host_ram = std::min(host_ram, ram_cap * 1e9);
     const int64_t headroom = 1024ll << 20;
     const int64_t free_host = host_ram > (double)headroom ? (int64_t)host_ram - headroom : 1;
-    return plan_vram({free_vram, backend::vram_reserve_bytes(backend::priority()), total_w - exp_w, exp_w,
-                      Forward::fixed_bytes(m), drf, Forward::bytes_per_position(m), wanted, (int)m.hp().n_expert,
-                      free_host});
+    const int64_t fixed_1024 = Forward::fixed_bytes(m, Forward::kChunk);
+    const int64_t kv_per_pos = Forward::bytes_per_position(m);
+    InitPlan out{};
+    out.vram = plan_vram({free_vram, reserve, total_w - exp_w, exp_w, fixed_1024, drf, kv_per_pos, wanted,
+                          (int)m.hp().n_expert, free_host});
+    if (!out.vram.offload()) {
+        const int64_t spare = (free_vram - reserve) - (total_w + fixed_1024 + drf + out.vram.max_ctx * kv_per_pos);
+        choose_prefill_extras(m, drafter, fixed_1024, spare, out);
+    }
+    return out;
 }
 
 }  // namespace
 
 Backend::Backend(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafter) : m_(m), max_ctx_(0) {
-    const VramPlan plan = make_vram_plan(m, max_ctx, drafter);
-    max_ctx_ = plan.max_ctx;
-    fwd_ = std::make_unique<Forward>(m, max_ctx_, drafter, plan.vram_experts_per_layer);
+    const InitPlan plan = make_init_plan(m, max_ctx, drafter);
+    max_ctx_ = plan.vram.max_ctx;
+    fwd_ = std::make_unique<Forward>(m, max_ctx_, drafter, plan.vram.vram_experts_per_layer, plan.chunk, plan.fp8_core);
     logits_.resize((size_t)backend::BMAX * m.hp().vocab_real);
     kv_row_ = Forward::bytes_per_position(m);
 }
@@ -97,10 +131,10 @@ const backend::PassCosts* Backend::pass_costs() const {
     if (!fwd_->has_dspark()) return nullptr;
     static const backend::PassCosts kCosts = [] {
         backend::PassCosts c;
-        // Measured on gfx1200 with DSpark Q8_0: decode(1) ~16 ms, verify(4) ~34 ms, verify(8) ~50 ms, draft(4) ~4.2 ms
-        const double dp[] = {0.0, 16.0, 24.0, 29.0, 34.0, 38.0, 42.0, 46.0, 50.0};
+        // Measured on gfx1200 with DSpark Q8_0 (Wave C): decode(1) ~14 ms, verify(5) ~28.5 ms, draft(4) ~3.5 ms
+        const double dp[] = {0.0, 14.0, 20.0, 23.5, 26.5, 29.0, 32.5, 36.0, 39.5};
         for (int i = 0; i <= std::min(backend::BMAX, 8); i++) c.dflash_pass[i] = dp[i];
-        c.dflash_drf = 4.2;
+        c.dflash_drf = 3.5;
         c.dflash_gate = false;
         return c;
     }();

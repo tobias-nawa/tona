@@ -235,6 +235,36 @@ __global__ void k_split_sum(SmallGemm a, int splits) {
     a.y[(i / a.rows) * a.ldy + i % a.rows] = sum;
 }
 
+__global__ void __launch_bounds__(kThreads)
+    k_moe_count_prefix(const int32_t* idx, int pairs, int n_expert, int32_t* off, int32_t* fill) {
+    __shared__ int32_t cnt[256];
+    const int tid = (int)threadIdx.x;
+    if (tid < n_expert) cnt[tid] = 0;
+    __syncthreads();
+    for (int i = tid; i < pairs; i += kThreads) atomicAdd(&cnt[idx[i]], 1);
+    __syncthreads();
+    if (tid == 0) {
+        int32_t sum = 0;
+        for (int e = 0; e < n_expert; e++) {
+            off[e] = sum;
+            fill[e] = 0;
+            sum += cnt[e];
+        }
+        off[n_expert] = sum;
+    }
+}
+
+__global__ void __launch_bounds__(kThreads) k_moe_scatter(MoeScatter a) {
+    const int pairs = a.tokens * a.n_used;
+    const int p = (int)blockIdx.x * kThreads + (int)threadIdx.x;
+    if (p >= pairs) return;
+    const int e = a.idx[p];
+    const int at = a.off[e] + atomicAdd(&a.fill[e], 1);
+    a.tok[at] = p / a.n_used;
+    a.wt[at] = a.w[p];
+    a.pair[p] = at;
+}
+
 int blocks(int64_t n) { return (int)((n + kThreads - 1) / kThreads); }
 
 }  // namespace
@@ -242,6 +272,11 @@ int blocks(int64_t n) { return (int)((n + kThreads - 1) / kThreads); }
 void route(const Route& a, hipStream_t s) {
     const int threads = (a.n_expert + kWave - 1) / kWave * kWave;
     hipLaunchKernelGGL(k_route, dim3(a.tokens), dim3(threads), 0, s, a);
+}
+void moe_scatter(const MoeScatter& a, hipStream_t s) {
+    const int pairs = a.tokens * a.n_used;
+    hipLaunchKernelGGL(k_moe_count_prefix, dim3(1), dim3(kThreads), 0, s, a.idx, pairs, a.n_expert, a.off, a.fill);
+    hipLaunchKernelGGL(k_moe_scatter, dim3(blocks(pairs)), dim3(kThreads), 0, s, a);
 }
 void situ(const Situ& a, hipStream_t s) {
     hipLaunchKernelGGL(k_situ, dim3(blocks((int64_t)a.rows * a.ff)), dim3(kThreads), 0, s, a.gu, a.act, a.ff, a.rows,

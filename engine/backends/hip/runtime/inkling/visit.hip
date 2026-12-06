@@ -102,7 +102,7 @@ void Forward::mixed_inputs(const DevLayer& L) {
         mix.norm[0] = L.attn_norm;
     else
         mix.norm[0] = L.q_inp_norm, mix.norm[1] = L.k_inp_norm, mix.norm[2] = L.v_inp_norm;
-    if (qa_ && decoding_ && (fuse_ & kFuseTurbo)) {
+    if (qa_ && (decoding_ || verifying_) && (fuse_ & kFuseTurbo)) {
         for (int j = 0; j < nq; j++) mix.q8_q[j] = qa_q_[j], mix.q8_m[j] = qa_m_[j];
         qa_done_ = true;
     }
@@ -111,13 +111,14 @@ void Forward::mixed_inputs(const DevLayer& L) {
     prof_->mark("mix_attn");
 }
 
-// Decode with messages: depth mix, 3 batched controllers (2 launches), and 3 batched norms + Q8 (1 launch)
+// Decode/verify with messages: depth mix, 3 batched controllers (2 launches), and 3 batched norms + Q8 (1 launch)
 void Forward::attention_inputs_msg_fast(const DevLayer& L) {
     const int d = (int)h_.d, nq = L.local ? 1 : 3;
-    depth_mix_batched({blocks_, cur_, L.attn_res_query, mixed_, (int)nb_, nq, d, 1, (int64_t)kRingLimit * d}, st_);
+    depth_mix_batched({blocks_, cur_, L.attn_res_query, mixed_, (int)nb_, nq, d, T_, (int64_t)kRingLimit * d}, st_);
     prof_->mark("mix_attn");
     CtlBatch cb{};
     cb.gate = ctl_gate_, cb.n_ctl = 3, cb.d = d, cb.rank = (int)h_.gate_rank, cb.eps = kCtrlEps;
+    cb.tokens = T_, cb.cur_stride = (int64_t)nq * d, cb.msg_stride = (int64_t)4 * d;
     for (int j = 0; j < 3; j++) {
         cb.cur[j] = mixed_ + (L.local ? 0 : (size_t)j * d);
         cb.msg[j] = msgs_ + (size_t)j * d;
@@ -129,7 +130,7 @@ void Forward::attention_inputs_msg_fast(const DevLayer& L) {
     ctl_fused_batch(cb, st_);
     prof_->mark("c_fused");
     RmsQ8Batch rb{};
-    rb.n_rows = 3, rb.d = d, rb.eps = h_.rms_eps;
+    rb.n_rows = 3, rb.d = d, rb.eps = h_.rms_eps, rb.tokens = T_;
     const float* norms[3] = {L.q_inp_norm, L.k_inp_norm, L.v_inp_norm};
     for (int j = 0; j < 3; j++) {
         rb.x[j] = in_[j], rb.w[j] = L.local ? L.attn_norm : norms[j];
@@ -161,7 +162,7 @@ void Forward::attention_inputs(uint32_t ip, bool messages) {
     qa_done_ = false;
     const bool mix_fast = decoding_ ? (fuse_ & kFuseMix) != 0 : L.local;
     if (mix_fast && !messages && L.attn_res_query) return mixed_inputs(L);
-    if (decoding_ && (fuse_ & kFuseTurbo) && messages && can_batch_ctrls(L, (int)h_.gate_rank))
+    if (messages && (fuse_ & kFuseTurbo) && T_ <= 8 && can_batch_ctrls(L, (int)h_.gate_rank))
         return attention_inputs_msg_fast(L);
     if (L.attn_res_query)
         depth_mix({blocks_, cur_, L.attn_res_query, mixed_, (int)nb_, nq, d, T_, (int64_t)kRingLimit * d}, st_);
@@ -175,11 +176,11 @@ void Forward::attention_inputs(uint32_t ip, bool messages) {
 }
 
 bool Forward::try_small_mv_batch(const DevLayer& L) {
-    if (!decoding_ || !(fuse_ & kFuseTurbo)) return false;
+    if ((!decoding_ && !verifying_) || !(fuse_ & kFuseTurbo)) return false;
     if (!is_f32_or_bf16(L.rel.type) || !is_f32_or_bf16(L.sink.type)) return false;
     if (!L.local && (!is_f32_or_bf16(L.k_conv_proj.type) || !is_f32_or_bf16(L.v_conv_proj.type))) return false;
     SmallMvBatch sb{};
-    sb.in = (int)h_.d;
+    sb.in = (int)h_.d, sb.tokens = T_;
     sb.w[0] = L.rel.w, sb.type[0] = L.rel.type, sb.x[0] = in_ptr_[0], sb.y[0] = r_, sb.rows[0] = (int)L.rel.rows;
     sb.w[1] = L.sink.w, sb.type[1] = L.sink.type, sb.x[1] = in_ptr_[0], sb.y[1] = sink_, sb.rows[1] = (int)L.sink.rows;
     sb.n_mats = 2;
@@ -215,7 +216,7 @@ void Forward::qkv_matvecs(const DevLayer& L) {
 }
 
 void Forward::attention_qkvr_fused(const DevLayer& L, Slot& S) {
-    const int64_t ring = L.local ? h_.window + kChunk : 0;
+    const int64_t ring = L.local ? h_.window + chunk_ : 0;
     qkvr_fused({q_,
                 r_,
                 S.hist_k,
@@ -243,7 +244,11 @@ void Forward::attention_qkvr_fused(const DevLayer& L, Slot& S) {
                 h_.rms_eps,
                 h_.log_alpha,
                 (float)h_.log_floor,
-                L.local},
+                L.local,
+                T_,
+                hist_step_ptr(S.hist_k),
+                hist_step_ptr(S.hist_v),
+                (int64_t)hist_floats_},
                st_);
     prof_->mark("conv_kv");
 }
@@ -254,8 +259,8 @@ void Forward::attention_qkvr(const DevLayer& L, Slot& S, uint32_t slot) {
     const int taps = (int)h_.conv, rel = (int)h_.rel, T = T_;
     qkv_matvecs(L);
     prof_->mark("mv_qkv");
-    const int64_t ring = L.local ? h_.window + kChunk : 0;
-    if (decoding_ && (fuse_ & kFuseTurbo) && !tap_ && hd == 128) return attention_qkvr_fused(L, S);
+    const int64_t ring = L.local ? h_.window + chunk_ : 0;
+    if ((decoding_ || verifying_) && (fuse_ & kFuseTurbo) && !tap_ && hd == 128) return attention_qkvr_fused(L, S);
     const bool rows = decoding_ && (fuse_ & kFuseRows);  // fewer launches, the same arithmetic per element
     const ShortConv conv_k{S.hist_k,
                            k_,
@@ -318,14 +323,14 @@ void Forward::attention(uint32_t slot, uint32_t ip) {
     attention_qkvr(L, S, slot);
     const int nh = (int)h_.n_head, nkv = (int)h_.n_head_kv, hd = (int)h_.head_dim, T = T_;
     attend_rel({q_, r_, sink_, L.rel_bias, S.K, S.V, o_, nh, nkv, hd, (int)h_.rel, (int)h_.rel_extent, T, pos_,
-                L.local ? (int64_t)h_.window : 0, L.local ? (int64_t)h_.window + kChunk : 0, posp(), attn_scratch_},
+                L.local ? (int64_t)h_.window : 0, L.local ? (int64_t)h_.window + chunk_ : 0, posp(), attn_scratch_},
                st_);
     prof_->mark("attend");
     mmq(L.gate, in_ptr_[0], g_, 0);
     prof_->mark("mv_gate");
-    const bool turbo = decoding_ && (fuse_ & kFuseTurbo) && !tap_;
+    const bool turbo = (decoding_ || verifying_) && (fuse_ & kFuseTurbo) && !tap_;
     if (turbo) {
-        mulsig_q8(o_, g_, nh * hd, qa_ ? qa_q_[3] : nullptr, qa_ ? qa_m_[3] : nullptr, st_);
+        mulsig_q8(o_, g_, T * nh * hd, qa_ ? qa_q_[3] : nullptr, qa_ ? qa_m_[3] : nullptr, st_);
     } else {
         mul_sigmoid(o_, g_, T * nh * hd, st_);
         if (qa_ && (decoding_ || verifying_)) qa_quantize(o_, T * nh * hd, 3);
@@ -377,7 +382,8 @@ void Forward::layer_ffn_prep(const DevLayer& L, bool messages, bool turbo) {
                       {xm_, nullptr, nullptr},
                       1,
                       d,
-                      h_.rms_eps},
+                      h_.rms_eps,
+                      T_},
                      st_);
         ffn_q8_done_ = true;
     } else {
@@ -390,7 +396,7 @@ void Forward::layer_ffn_prep(const DevLayer& L, bool messages, bool turbo) {
 void Forward::layer(uint32_t slot, uint32_t ip, bool messages) {
     const DevLayer& L = w_.layers[ip];
     const int d = (int)h_.d;
-    const bool turbo = decoding_ && (fuse_ & kFuseTurbo) && !tap_;
+    const bool turbo = (decoding_ || verifying_) && (fuse_ & kFuseTurbo) && !tap_;
     if (dspark_) capture_feat(visit_idx_, cur_);
     visit_idx_++;
     messages_ = messages;
@@ -398,8 +404,9 @@ void Forward::layer(uint32_t slot, uint32_t ip, bool messages) {
     attention(slot, ip);
     if (turbo) {
         const bool push = ip % h_.res_block == 0;
-        conv_resid1(
-            {slots_[slot].hist_o, blocks_, ffn_inp_, oproj_, L.post_conv, cur_, d, (int)h_.conv, (int)nb_, push}, st_);
+        conv_resid1({slots_[slot].hist_o, blocks_, ffn_inp_, oproj_, L.post_conv, cur_, d, (int)h_.conv, (int)nb_, push,
+                     T_, (int64_t)kRingLimit * d, hist_step_ptr(slots_[slot].hist_o), (int64_t)hist_floats_},
+                    st_);
         if (push) nb_++;
         prof_->mark("resid1");
     } else {
@@ -415,9 +422,9 @@ void Forward::layer(uint32_t slot, uint32_t ip, bool messages) {
     layer_ffn_prep(L, messages, turbo);
     moe(L, slot);
     if (turbo) {
-        combine_conv_resid2(
-            {slots_[slot].hist_f, cur_, eout_, w_dev_, L.ffn_post_conv, ffn_inp_, (int)h_.n_used, d, (int)h_.conv},
-            st_);
+        combine_conv_resid2({slots_[slot].hist_f, cur_, eout_, w_dev_, L.ffn_post_conv, ffn_inp_, (int)h_.n_used, d,
+                             (int)h_.conv, T_, hist_step_ptr(slots_[slot].hist_f), (int64_t)hist_floats_},
+                            st_);
         prof_->mark("resid2");
         return;
     }

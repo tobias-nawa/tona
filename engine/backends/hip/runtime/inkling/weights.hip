@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "backends/hip/kernels/forward_util.h"
+#include "backends/hip/kernels/gemm/gemm.h"
 #include "backends/hip/platform/gtt.h"
 #include "backends/hip/runtime/inkling/weights.h"
 #include "base/env.h"
@@ -55,11 +56,18 @@ void Weights::release_all() noexcept {
 
 Weights::~Weights() { release_all(); }
 
-DevMat Weights::mat(const TensorInfo* t) {
+DevMat Weights::mat(const TensorInfo* t, bool cache_fp8) {
     if (!t) return {};
     void* p = device(t->bytes);
     HIPCHECK(hipMemcpy(p, t->data, t->bytes, hipMemcpyHostToDevice));
-    return {p, t->type, (int64_t)t->dims[0], (int64_t)t->dims[1]};
+    DevMat dm{p, t->type, (int64_t)t->dims[0], (int64_t)t->dims[1]};
+    if (cache_fp8 && (dm.in % 64) == 0 && dm.in <= 8192 && dequant_f16_supported(dm.type)) {
+        auto* w8 = static_cast<uint8_t*>(device((size_t)dm.rows * (size_t)dm.in));
+        auto* sw8 = static_cast<float*>(device((size_t)dm.rows * sizeof(float)));
+        dequant_fp8({dm.type, dm.rows, dm.in, dm.in}, dm.w, w8, sw8, nullptr);
+        dm.w8 = w8, dm.sw8 = sw8;
+    }
+    return dm;
 }
 
 // An F32 matrix of the file that is a widened BF16 matrix (the low 16 bits of every value are zero: the checkpoint
@@ -129,8 +137,9 @@ const float* Weights::f32(const TensorInfo* t) {
 void Weights::layer(const Inkling2LoopModel& m, uint32_t il) {
     const Inkling2Layer& S = m.layers()[il];
     DevLayer& L = layers[il];
+    const bool fp8 = fp8_core_ && il >= m.hp().loop_start && il < m.hp().loop_end;
     L.local = S.local;
-    L.q = mat(S.q), L.k = mat(S.k), L.v = mat(S.v), L.o = mat(S.o), L.gate = mat(S.gate);
+    L.q = mat(S.q, fp8), L.k = mat(S.k, fp8), L.v = mat(S.v, fp8), L.o = mat(S.o, fp8), L.gate = mat(S.gate, fp8);
     L.rel = mat_small(S.rel), L.sink = mat_small(S.sink);
     L.k_conv_proj = mat_small(S.k_conv_proj), L.v_conv_proj = mat_small(S.v_conv_proj);
     L.attn_norm = f32(S.attn_norm), L.q_inp_norm = f32(S.q_inp_norm);
@@ -147,12 +156,14 @@ void Weights::layer(const Inkling2LoopModel& m, uint32_t il) {
         L.ctrl[c] = {mat_small(S.loop.down[c]), mat_small(S.loop.gain[c]), mat_small(S.loop.forget[c])};
 }
 
-Weights::Weights(const Inkling2LoopModel& m, int vram_experts_per_layer)
+Weights::Weights(const Inkling2LoopModel& m, int vram_experts_per_layer, bool fp8_core_cache)
     : layers(m.layers().size()),
-      vram_experts(vram_experts_per_layer < 0 ? (int)m.hp().n_expert : vram_experts_per_layer) {
+      vram_experts(vram_experts_per_layer < 0 ? (int)m.hp().n_expert : vram_experts_per_layer),
+      fp8_core_(fp8_core_cache) {
     try {
         host_ptr_tables.reserve(layers.size() * 2);
         for (uint32_t il = 0; il < layers.size(); il++) layer(m, il);
+        if (fp8_core_) HIPCHECK(hipDeviceSynchronize());
         tok_norm = f32(m.tok_embd_norm());
         output_norm = f32(m.output_norm());
         output_res_query = f32(m.output_res_query());
