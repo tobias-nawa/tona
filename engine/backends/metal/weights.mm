@@ -14,9 +14,9 @@ namespace tona::metal {
 
 const std::map<uint32_t, std::string>& kernel_types() {
     static const std::map<uint32_t, std::string> names = {
-        {0, "F32"},    {1, "F16"},     {8, "Q80"},   {12, "Q4K"},       {13, "Q5K"},   {14, "Q6K"},  {16, "IQ2XXS"},
-        {17, "IQ2XS"}, {18, "IQ3XXS"}, {19, "IQ1S"}, {20, "IQ4NL"},     {21, "IQ3S"},  {22, "IQ2S"}, {23, "IQ4XS"},
-        {30, "BF16"},  {40, "NVFP4"},  {42, "Q20"},  {1018, "IQ3XXSR"}, {1019, "Q6KT"}};
+        {0, "F32"},    {1, "F16"},     {8, "Q80"},    {12, "Q4K"},   {13, "Q5K"},       {14, "Q6K"},   {16, "IQ2XXS"},
+        {17, "IQ2XS"}, {18, "IQ3XXS"}, {19, "IQ1S"},  {20, "IQ4NL"}, {21, "IQ3S"},      {22, "IQ2S"},  {23, "IQ4XS"},
+        {29, "IQ1M"},  {30, "BF16"},   {40, "NVFP4"}, {42, "Q20"},   {1018, "IQ3XXSR"}, {1019, "Q6KT"}};
     return names;
 }
 
@@ -56,7 +56,8 @@ void Weights::add(const Gguf& g, const std::vector<std::string>& skip) {
         if (ts.empty()) continue;
         std::ranges::sort(ts, {}, &TensorInfo::offset);  // file order (all tensors of ts share a file)
         const uint64_t limit = window_limit(dev.dev().maxBufferLength) / page * page;
-        for (const Window& w : windows(ts, limit, page, arena_ ? page : UINT64_MAX)) {
+        // Never bridge across a skipped host_ tensor (e.g. Qwen4's 11.52 GiB per_layer_token_embd inside a shard)
+        for (const Window& w : windows(ts, limit, page, (arena_ || host_) ? page : UINT64_MAX)) {
             // The mapping covers whole pages, so a window may end past the end of the file inside its last page
             id<MTLBuffer> b = [dev.dev() newBufferWithBytesNoCopy:(void*)w.base
                                                            length:w.bytes

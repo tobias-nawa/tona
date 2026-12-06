@@ -22,12 +22,12 @@ int mv_chunk(const MvConfig& c, int n) {
     return (n + chunks - 1) / chunks;
 }
 
-// The half MMA kernel: at least 4 tokens left, a wide matrix of whole 8-row tiles, a type it has an instance for
+// The half MMA kernel: at least 3 tokens left, a matrix of whole 8-row tiles, a type it has an instance for
 bool use_mma(const MvConfig& c, const Mat& w, int nb) {
     static const std::set<std::string> types = {"F16", "BF16", "Q80",   "Q4K",   "Q5K",
                                                 "Q6K", "Q6KT", "IQ4XS", "IQ4NL", "NVFP4"};
     // not the LM head: its 151k rows ran 2.0 ms slower per pass (research/measurements/2026-11-12-mac-q6k-tile.md)
-    return c.mma && nb >= 4 && w.rows >= c.mma_min_rows && w.rows < c.vocab && w.rows % 8 == 0 &&
+    return c.mma && nb >= 3 && w.rows >= c.mma_min_rows && w.rows < c.vocab && w.rows % 8 == 0 &&
            types.contains(w.kernel_type);
 }
 
@@ -39,7 +39,7 @@ void gemm(Dispatch& d, const Mat& w, const Buf& x, const Buf& y, int nb) {
         return;
     }
     d.run("gemm_" + w.kernel_type, {w.w, x, y}, GemmParams{w.rows, w.k, w.row_bytes, (uint32_t)nb, 0, 1},
-          MTLSizeMake(ceil_div(w.rows, 64), ceil_div(nb, 64), 1), n1(256));
+          MTLSizeMake(ceil_div(w.rows, 64), ceil_div(nb, 64), 1), n1(128));
 }
 
 }  // namespace
@@ -73,11 +73,17 @@ void mv_experts(Dispatch& d, const MvConfig& c, const Mat& w, const Buf& x, cons
     if (c.gemm) {  // a tile column per expert; an expert has at most one slot per token
         if (w.k % 32) throw std::runtime_error("Metal: GEMM needs K a multiple of 32");
         const GemmParams p{w.rows, w.k, w.row_bytes, sl.n, (uint32_t)w.expert_bytes, sl.xdiv};
+        if (c.gemm_glist && !sl.tab.b) {
+            const uint32_t max_g = std::min<uint32_t>(sl.n, w.experts + sl.n / 64u);
+            d.run("gemmxg_" + w.kernel_type, {w.w, x, y, g.goff, g.perm, g.glist}, p,
+                  MTLSizeMake(ceil_div(w.rows, 64), max_g, 1), n1(128));
+            return;
+        }
         const MTLSize grid = MTLSizeMake(ceil_div(w.rows, 64), ceil_div(sl.n / c.n_used, 64), w.experts);
         if (sl.tab.b)
-            d.run("gemmxt_" + w.kernel_type, {x, y, g.goff, g.perm, sl.tab}, p, grid, n1(256));
+            d.run("gemmxt_" + w.kernel_type, {x, y, g.goff, g.perm, sl.tab}, p, grid, n1(128));
         else
-            d.run("gemmx_" + w.kernel_type, {w.w, x, y, g.goff, g.perm}, p, grid, n1(256));
+            d.run("gemmx_" + w.kernel_type, {w.w, x, y, g.goff, g.perm}, p, grid, n1(128));
         return;
     }
     // Grouped by expert: a threadgroup row per expert the pass uses, at most one per slot. One token: a row per slot
@@ -89,6 +95,8 @@ void mv_experts(Dispatch& d, const MvConfig& c, const Mat& w, const Buf& x, cons
     if (!sl.grouped) {
         if (sl.tab.b)
             d.run("mvt_" + tr, {x, y, sl.ids, sl.tab}, p, grid, n1(128));
+        else if (w.kernel_type == "Q4K")
+            d.run("mve_Q4K_r" + std::to_string(R), {w.w, x, y, sl.ids}, p, grid, n1(128));
         else
             d.run("mv_" + tr + "_b1", {w.w, x, y, sl.ids}, p, grid, n1(128));
         return;

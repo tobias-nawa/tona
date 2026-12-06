@@ -18,8 +18,15 @@ kernel void mv(device const uchar* w [[buffer(0)]], device const float* x [[buff
     uint r0 = (tg.x * nsg + sg) * R;
     if (r0 >= P.rows) return;
     device const uchar* ws = mv_weights(w, ids, P, tg.y);
+    device const float* xs = x + (tg.y / P.xdiv) * P.xstride;
     float a[R][B];
-    rows_dot<T, B, R>(ws, r0, P.row_bytes, x + (tg.y / P.xdiv) * P.xstride, P.k, lane, a);
+    if (RowsDotIq<T, B, R>::enabled() && (P.k & 255u) == 0u) {
+        XRow xp[B];
+        for (int b = 0; b < B; ++b) xp[b] = xs + ulong(b) * P.k;
+        RowsDotIq<T, B, R>::run({ws, r0, P.row_bytes, P.k}, xp, lane, a);
+    } else {
+        rows_dot_fast<T, B, R>(ws, r0, P.row_bytes, xs, P.k, lane, a);
+    }
     if (lane == 0)
         for (int r = 0; r < R; ++r)
             for (int b = 0; b < B; ++b) y[(tg.y + b) * P.rows + r0 + r] = a[r][b];
@@ -38,20 +45,15 @@ kernel void mvs(device const uchar* w [[buffer(0)]], device const float* x [[buf
     float acc[R][B];
     for (int r = 0; r < R; ++r)
         for (int b = 0; b < B; ++b) acc[r][b] = 0.f;
-    const Rows<T, R> rows{ws, r0, P.row_bytes, P.k};
     for (uint g = sg * 32 + lane; g < P.k / 8; g += NS * 32) {
         float4 xa[B], xc[B];
+        float xsum[B];
         for (int b = 0; b < B; ++b) {
             device const float4* xv = (device const float4*)(xs + b * P.k + g * 8);
             xa[b] = xv[0], xc[b] = xv[1];
+            xsum[b] = (xa[b].x + xa[b].y) + (xa[b].z + xa[b].w) + (xc[b].x + xc[b].y) + (xc[b].z + xc[b].w);
         }
-        const auto f = rows.load(g);
-        for (int r = 0; r < R; ++r) {
-            float wv[8];
-            rows.dec(f, r, wv);
-            float4 wa = float4(wv[0], wv[1], wv[2], wv[3]), wc = float4(wv[4], wv[5], wv[6], wv[7]);
-            for (int b = 0; b < B; ++b) acc[r][b] += dot(wa, xa[b]) + dot(wc, xc[b]);
-        }
+        for (int r = 0; r < R; ++r) FastDot<T, B>::add(ws, r0 + uint(r), P.row_bytes, g, xa, xc, xsum, acc[r]);
     }
     for (int r = 0; r < R; ++r)
         for (int b = 0; b < B; ++b) {
@@ -67,29 +69,43 @@ kernel void mvs(device const uchar* w [[buffer(0)]], device const float* x [[buf
     }
 }
 
-// rows_dot with the input of token b at xs[b]: the same loop and order, so a row and token get the same bits
-using XRow = device const float*;
-
+// rows_dot with the input of token b at xs[b]: shares RowsDotIq / RowsDotFast with mv so every width gets identical
+// bits. For Q4K routed experts (mvg and mve), use 32-lane dot8_q4k so k = 512 keeps all 32 lanes active and MB = 4
+// does not spill registers, while keeping b = 1 (mve_Q4K) and b > 1 (mvg_Q4K) bit-identical.
 template <typename T, int B, int R>
-static inline void rows_dot_at(device const uchar* row, uint rs, thread const XRow (&xs)[B], uint k, uint lane,
-                               thread float (&acc)[R][B]) {
-    for (int r = 0; r < R; ++r)
-        for (int b = 0; b < B; ++b) acc[r][b] = 0.f;
-    for (uint g = lane; g < k / 8; g += 32) {
-        float4 xa[B], xc[B];
-        for (int b = 0; b < B; ++b) {
-            device const float4* xv = (device const float4*)(xs[b] + g * 8);
-            xa[b] = xv[0], xc[b] = xv[1];
+struct MvgDot {
+    static inline void run(device const uchar* row, uint rs, thread const XRow (&xs)[B], uint k, uint lane,
+                           thread float (&acc)[R][B]) {
+        if (RowsDotIq<T, B, R>::enabled() && (k & 255u) == 0u) {
+            RowsDotIq<T, B, R>::run({row, 0u, rs, k}, xs, lane, acc);
+            return;
         }
-        for (int r = 0; r < R; ++r) {
-            float w[8];
-            T::dec(row + r * rs, g, w);
-            float4 wa = float4(w[0], w[1], w[2], w[3]), wc = float4(w[4], w[5], w[6], w[7]);
-            for (int b = 0; b < B; ++b) acc[r][b] += dot(wa, xa[b]) + dot(wc, xc[b]);
-        }
+        rows_dot_fast_at<T, B, R>(row, 0u, rs, xs, k, lane, acc);
     }
-    for (int r = 0; r < R; ++r)
-        for (int b = 0; b < B; ++b) acc[r][b] = simd_sum(acc[r][b]);
+};
+
+template <int B, int R>
+struct MvgDot<Q4K, B, R> {
+    static inline void run(device const uchar* row, uint rs, thread const XRow (&xs)[B], uint k, uint lane,
+                           thread float (&acc)[R][B]) {
+        rows_dot_fast32<Q4K, B, R>(row, 0u, rs, xs, k, lane, acc);
+    }
+};
+
+template <int R>
+kernel void mve_q4k(device const uchar* w [[buffer(0)]], device const float* x [[buffer(1)]],
+                    device float* y [[buffer(2)]], device const int* ids [[buffer(3)]],
+                    constant MvParams& P [[buffer(4)]], uint2 tg [[threadgroup_position_in_grid]],
+                    uint sg [[simdgroup_index_in_threadgroup]], uint nsg [[simdgroups_per_threadgroup]],
+                    uint lane [[thread_index_in_simdgroup]]) {
+    const uint r0 = (tg.x * nsg + sg) * R;
+    if (r0 >= P.rows) return;
+    device const uchar* ws = mv_weights(w, ids, P, tg.y);
+    XRow xs[1] = {x + (tg.y / P.xdiv) * P.xstride};
+    float a[R][1];
+    rows_dot_fast32<Q4K, 1, R>(ws, r0, P.row_bytes, xs, P.k, lane, a);
+    if (lane == 0)
+        for (int r = 0; r < R; ++r) y[tg.y * P.rows + r0 + r] = a[r][0];
 }
 
 // The buffers of one expert's slots: its matrix, the inputs and outputs of all slots, the slot list
@@ -106,7 +122,7 @@ static inline void mvg_slots(thread const MvgIo& io, int at, uint r0, constant M
     XRow xs[B];
     for (int b = 0; b < B; ++b) xs[b] = io.x + uint(io.perm[at + b]) / P.xdiv * P.xstride;
     float a[R][B];
-    rows_dot_at<T, B, R>(io.ws + ulong(r0) * P.row_bytes, P.row_bytes, xs, P.k, lane, a);
+    MvgDot<T, B, R>::run(io.ws + ulong(r0) * P.row_bytes, P.row_bytes, xs, P.k, lane, a);
     if (lane == 0)
         for (int b = 0; b < B; ++b)
             for (int r = 0; r < R; ++r) io.y[uint(io.perm[at + b]) * P.rows + r0 + r] = a[r][b];
@@ -166,12 +182,19 @@ MV_TYPE(IQ2XXS)
 MV_TYPE(IQ2XS)
 MV_TYPE(IQ2S)
 MV_TYPE(IQ1S)
+MV_TYPE(IQ1M)
 MV_TYPE(IQ3XXS)
 MV_TYPE(IQ3XXSR)
 MV_DENSE(Q6KT)  // tile type: dense matrices only (rows a multiple of 8, so R = 4)
 MV_TYPE(IQ3S)
 MV_TYPE(Q20)
 MV_TYPE(NVFP4)
+template [[host_name("mve_Q4K_r1")]] kernel void mve_q4k<1>(device const uchar*, device const float*, device float*,
+                                                            device const int*, constant MvParams&, uint2, uint, uint,
+                                                            uint);
+template [[host_name("mve_Q4K_r4")]] kernel void mve_q4k<4>(device const uchar*, device const float*, device float*,
+                                                            device const int*, constant MvParams&, uint2, uint, uint,
+                                                            uint);
 
 // Rows of a weight table into f32 (embedding row, n-gram rows): row r of the output is table row idx[r], written
 // `copies` times one after the other (output row r * copies + c). One thread per group of 8.
@@ -203,6 +226,7 @@ GATHER(IQ2XXS)
 GATHER(IQ2XS)
 GATHER(IQ2S)
 GATHER(IQ1S)
+GATHER(IQ1M)
 GATHER(IQ3XXS)
 GATHER(IQ3XXSR)
 GATHER(IQ3S)

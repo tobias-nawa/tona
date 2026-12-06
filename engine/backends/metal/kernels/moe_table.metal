@@ -52,14 +52,15 @@ kernel void gemmxt(device const float* x [[buffer(0)]], device float* y [[buffer
                    uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
     const int first = off[tg.z] + int(tg.y * GT), n = off[tg.z + 1] - first;
     if (n <= 0) return;
-    threadgroup float ws[GM * GS], xs[GK * XS];
+    using E = typename GemmElem<T>::type;
+    threadgroup E ws[GM * GS], xs[GT * GS];
     threadgroup int xr[GT], yr[GT];
     if (tid < GT) {
         const int s = int(tid) < n ? perm[first + int(tid)] : -1;
         xr[tid] = s >= 0 ? s / int(P.xdiv) : -1;
         yr[tid] = s;
     }
-    gemm_body<T>(tab[tg.z].p, x, y, P, GemmTg{ws, xs, xr, yr}, GemmAt{tg.x * GM, tid, sg, lane, false});
+    gemm_body<T>(tab[tg.z].p, x, y, P, GemmTg<E>{ws, xs, xr, yr}, GemmAt{tg.x * GM, tid, sg, lane, false});
 }
 
 // clang-format off

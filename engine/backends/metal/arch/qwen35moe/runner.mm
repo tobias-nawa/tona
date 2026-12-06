@@ -85,11 +85,13 @@ void Runner::run(Slot& s, const int32_t* tok, int nb, const Buf& logits, bool ba
     @autoreleasepool {
         id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
         if (backup && !split) blit_all(cb, s.st.live, s.st.backup);
-        id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+        id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
+        pass_.concurrent = true;
         const PassIn in{tok, nb, s.pos, logits, false, nullptr, 0, split};
         pass_.begin(enc, in);
         for (uint32_t l = 0; l < pass_.layers(); l++) pass_.layer(enc, s.st, in, l);
         pass_.finish(enc, in);
+        pass_.concurrent = false;
         [enc endEncoding];
         finish(cb);
     }
@@ -120,11 +122,13 @@ void Runner::run_batch(const int* slots, const int* n, int k, const int32_t* tok
         if (backup && !split)
             for (int i = 0; i < k; i++)
                 if (n[i] > 1) blit_all(cb, batch[i].st->live, batch[i].st->backup);
-        id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+        id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
+        pass_.concurrent = true;
         const PassIn in{tok, total, 0, logits_, false, batch, k, split};
         pass_.begin(enc, in);
         for (uint32_t l = 0; l < pass_.layers(); l++) pass_.layer(enc, *batch[0].st, in, l);
         pass_.finish(enc, in);
+        pass_.concurrent = false;
         [enc endEncoding];
         finish(cb);
     }
@@ -205,12 +209,13 @@ void Runner::by_layer(State& st, const PassIn& in) {
         [cb commit];
         cbs.push_back(cb);
         cb = [dev_.queue() commandBuffer];
-        return enc = [cb computeCommandEncoder];
+        return enc = [cb computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
     };
+    pass_.concurrent = true;
     const uint32_t layers = pass_.layers();
     for (uint32_t part = 0; part < layers + 2; part++) {
         cb = [dev_.queue() commandBuffer];
-        enc = [cb computeCommandEncoder];
+        enc = [cb computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
         if (part == 0)
             pass_.begin(enc, in);
         else if (part <= layers)
@@ -221,6 +226,7 @@ void Runner::by_layer(State& st, const PassIn& in) {
         [cb commit];
         cbs.push_back(cb);
     }
+    pass_.concurrent = false;
     pass_.split = nullptr;
     for (id<MTLCommandBuffer> c : cbs) {
         [c waitUntilCompleted];

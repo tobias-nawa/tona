@@ -16,6 +16,11 @@ namespace {
 MTLSize n1(uint64_t n) { return MTLSizeMake(n, 1, 1); }
 uint64_t ceil_div(uint64_t a, uint64_t b) { return (a + b - 1) / b; }
 
+bool can_fuse_qkv(bool gemm, int nb, const Mat& mq, const Mat& mk) {
+    return !gemm && nb <= 4 && mq.kernel_type == "Q4K" && mk.kernel_type == "Q4K" && mq.rows % 16 == 0 &&
+           mk.rows % 16 == 0 && mq.k % 256 == 0;
+}
+
 void check_shapes(const Mistral3Hparams& h) {
     if (h.head_dim != 128) throw std::runtime_error("Metal: mistral3 attention needs head dim 128");
     if (h.n_head % h.n_head_kv != 0) throw std::runtime_error("Metal: Q heads not a multiple of KV heads");
@@ -100,7 +105,9 @@ void Pass::begin(id<MTLComputeCommandEncoder> enc, const PassIn& in) {
     const Mat te = w_.mat(m_.tok_embd());
     d.run("gather_" + te.kernel_type, {te.w, tok_, R_}, GatherParams{h_.d, te.row_bytes, 1},
           MTLSizeMake(ceil_div(h_.d / 8, 64), in.nb, 1), n1(64));
+    bar(d);
     rms_norm(d, R_, m_.layers()[0].attn_norm, xn_, in.nb);
+    bar(d);
 }
 
 void Pass::layer(id<MTLComputeCommandEncoder> enc, State& st, const PassIn& in, uint32_t l) {
@@ -129,7 +136,15 @@ MvConfig Pass::mv_config() const {
     return c;
 }
 
-void Pass::mv(Dispatch& d, const Mat& w, const Buf& x, const Buf& y, int nb) { metal::mv(d, mv_config(), w, x, y, nb); }
+void Pass::mv(Dispatch& d, const Mat& w, const Buf& x, const Buf& y, int nb) {
+    if (!gemm_ && nb <= 4 && w.k % 256 == 0 && (w.kernel_type == "Q4K" || w.kernel_type == "Q6K")) {
+        const bool q4 = w.kernel_type == "Q4K";
+        const std::string kn = (q4 ? "m3_mv_q4k_b" : "m3_mv_q6k_b") + std::to_string(nb);
+        d.run(kn, {w.w, x, y}, M3MvParams{w.rows, w.k, w.row_bytes}, n1(ceil_div(w.rows, 16)), n1(128));
+        return;
+    }
+    metal::mv(d, mv_config(), w, x, y, nb);
+}
 
 void Pass::rms_norm(Dispatch& d, const Buf& x, T w, const Buf& y, int nb) {
     const NormParams p{h_.d, h_.d, h_.d, h_.d, 1u, 1u, h_.rms_eps, 1.0f};
@@ -139,6 +154,7 @@ void Pass::rms_norm(Dispatch& d, const Buf& x, T w, const Buf& y, int nb) {
 void Pass::add_rms_norm(Dispatch& d, const Buf& a, T w, const Buf& y, int nb) {
     const NormParams p{h_.d, h_.d, h_.d, h_.d, 1u, 1u, h_.rms_eps, 1.0f};
     d.run("add_rms_rows", {R_, a, y, w_.vec(w)}, p, n1(nb), n1(256));
+    bar(d);
 }
 
 void Pass::swiglu(Dispatch& d, const Buf& g, const Buf& u, uint32_t n) {
@@ -153,23 +169,29 @@ void Pass::swiglu(Dispatch& d, const Buf& g, const Buf& u, uint32_t n) {
 void Pass::rope_and_kv(Dispatch& d, uint32_t l, State& st, const PassIn& in) {
     const uint32_t nh = h_.n_head, nkv = h_.n_head_kv, hd = h_.head_dim, n_rot = h_.n_rot;
     const uint32_t threads = (hd + 1) / 2;
-    const M3RopeParams pq{nh, nkv, hd, n_rot, (uint32_t)in.nb};
-    d.run("m3_rope_norm_q", {q_, cs_q_, qscale_}, pq, MTLSizeMake(nh, in.nb, 1), n1(threads));
-
     const uint64_t row_elems = (uint64_t)nkv * hd;
     const uint64_t elem_b = kv_fp16_ ? 2 : 4;
+    if (in.n_batch == 0) {
+        const M3RopeParams p{nh, nkv, hd, n_rot, (uint32_t)in.nb};
+        const std::string kn = kv_fp16_ ? "m3_rope_norm_qkv_f16" : "m3_rope_norm_qkv_f32";
+        const Buf kc = st.kv_k[l].at((uint64_t)in.pos * row_elems * elem_b);
+        const Buf vc = st.kv_v[l].at((uint64_t)in.pos * row_elems * elem_b);
+        d.run(kn, {q_, k_, v_, cs_q_, cs_k_, qscale_, kc, vc}, p, MTLSizeMake(nh + nkv, in.nb, 1), n1(threads));
+        return;
+    }
+    const M3RopeParams pq{nh, nkv, hd, n_rot, (uint32_t)in.nb};
+    d.run("m3_rope_norm_q", {q_, cs_q_, qscale_}, pq, MTLSizeMake(nh, in.nb, 1), n1(threads));
     const std::string kn = kv_fp16_ ? "m3_rope_norm_kv_f16" : "m3_rope_norm_kv_f32";
-    auto store = [&](State& dst, int64_t pos, int row0, int cnt) {
-        const M3RopeParams pk{nh, nkv, hd, n_rot, (uint32_t)cnt};
-        const Buf ks = k_.at((uint64_t)row0 * row_elems * 4);
-        const Buf vs = v_.at((uint64_t)row0 * row_elems * 4);
-        const Buf cs = cs_k_.at((uint64_t)row0 * n_rot * 4);
-        const Buf kc = dst.kv_k[l].at((uint64_t)pos * row_elems * elem_b);
-        const Buf vc = dst.kv_v[l].at((uint64_t)pos * row_elems * elem_b);
-        d.run(kn, {ks, vs, cs, kc, vc}, pk, MTLSizeMake(nkv, cnt, 1), n1(threads));
-    };
-    if (in.n_batch == 0) return store(st, in.pos, 0, in.nb);
-    for (int j = 0; j < in.n_batch; j++) store(*in.batch[j].st, in.batch[j].pos, in.batch[j].row0, in.batch[j].nb);
+    for (int j = 0; j < in.n_batch; j++) {
+        const BatchSlot& b = in.batch[j];
+        const M3RopeParams pk{nh, nkv, hd, n_rot, (uint32_t)b.nb};
+        const Buf ks = k_.at((uint64_t)b.row0 * row_elems * 4);
+        const Buf vs = v_.at((uint64_t)b.row0 * row_elems * 4);
+        const Buf cs = cs_k_.at((uint64_t)b.row0 * n_rot * 4);
+        const Buf kc = b.st->kv_k[l].at((uint64_t)b.pos * row_elems * elem_b);
+        const Buf vc = b.st->kv_v[l].at((uint64_t)b.pos * row_elems * elem_b);
+        d.run(kn, {ks, vs, cs, kc, vc}, pk, MTLSizeMake(nkv, b.nb, 1), n1(threads));
+    }
 }
 
 void Pass::attend_decode_one(Dispatch& d, uint32_t l, const AttnSlice& s) {
@@ -194,7 +216,9 @@ void Pass::attend_decode_one(Dispatch& d, uint32_t l, const AttnSlice& s) {
         d.run(base, {s.q, s.st->kv_k[l], s.st->kv_v[l], attn_part_}, p, MTLSizeMake(attn_gparts_of(p), nkv, s.nb),
               n1(32ull * (nh / nkv)));
     }
+    bar(d);
     d.run("attend_gjoin_plain", {s.q, attn_part_, s.o}, p, MTLSizeMake(nh, s.nb, 1), n1(256));
+    bar(d);
 }
 
 void Pass::attend_decode(Dispatch& d, uint32_t l, State& st, const PassIn& in) {
@@ -209,33 +233,59 @@ void Pass::attend_decode(Dispatch& d, uint32_t l, State& st, const PassIn& in) {
 
 void Pass::attention(Dispatch& d, const Mistral3Layer& L, uint32_t l, State& st, const PassIn& in) {
     const uint32_t nh = h_.n_head, nkv = h_.n_head_kv, hd = h_.head_dim, nq = nh * hd, nb = in.nb;
-    mv(d, w_.mat(L.attn_q), xn_, q_, nb);
-    mv(d, w_.mat(L.attn_k), xn_, k_, nb);
-    mv(d, w_.mat(L.attn_v), xn_, v_, nb);
+    const Mat mq = w_.mat(L.attn_q), mk = w_.mat(L.attn_k), mv_w = w_.mat(L.attn_v);
+    if (can_fuse_qkv(gemm_, nb, mq, mk)) {
+        const bool has_v = mv_w.kernel_type == "Q4K" && mv_w.rows == mk.rows;
+        const uint32_t total = mq.rows + mk.rows + (has_v ? mv_w.rows : 0u);
+        const M3QkvParams pqkv{mq.rows, mk.rows, mq.k, mq.row_bytes, has_v ? 1u : 0u};
+        d.run("m3_mv_qkv_q4k_b" + std::to_string(nb), {mq.w, mk.w, has_v ? mv_w.w : mk.w, xn_, q_, k_, v_}, pqkv,
+              n1(ceil_div(total, 16)), n1(128));
+        if (!has_v) mv(d, mv_w, xn_, v_, nb);
+    } else {
+        mv(d, mq, xn_, q_, nb);
+        mv(d, mk, xn_, k_, nb);
+        mv(d, mv_w, xn_, v_, nb);
+    }
+    bar(d);
     rope_and_kv(d, l, st, in);
+    bar(d);
     part(d, "attend");
     if (gemm_) {
-        const uint32_t group = nh / nkv;
+        const uint32_t group = nh / nkv, h_tile = group <= 4 ? 4u : 8u, bq = h_tile == 4u ? 16u : 8u;
         const float scale = 1.0f / std::sqrt((float)hd);
         AttnPParams p{nh, nkv, hd, nq, nq, (uint32_t)in.pos, 0, nb, scale};
-        const std::string kn = kv_fp16_ ? "attend_prefill_128_f16" : "attend_prefill_128";
+        const std::string kn =
+            (h_tile == 4u ? "attend_prefill_128_g4" : "attend_prefill_128") + std::string(kv_fp16_ ? "_f16" : "");
         for (uint32_t t = 0; t < nb; t += ATTN_SLICE) {
             if (t > 0) part(d, "attend");
             p.t_base = t;
             d.run(kn, {q_, st.kv_k[l], st.kv_v[l], o_}, p,
-                  MTLSizeMake(ceil_div(std::min(ATTN_SLICE, nb - t), 8), nkv, ceil_div(group, 8)), n1(256));
+                  MTLSizeMake(ceil_div(std::min(ATTN_SLICE, nb - t), bq), nkv, ceil_div(group, h_tile)), n1(256));
         }
+        bar(d);
     } else {
         attend_decode(d, l, st, in);
     }
     mv(d, w_.mat(L.attn_output), o_, y_, nb);
+    bar(d);
 }
 
 void Pass::ffn(Dispatch& d, const Mistral3Layer& L, int nb) {
-    mv(d, w_.mat(L.ffn_gate), xn_, g_, nb);
-    mv(d, w_.mat(L.ffn_up), xn_, u_, nb);
-    swiglu(d, g_, u_, h_.d_ff * (uint32_t)nb);
+    const Mat mg = w_.mat(L.ffn_gate), mu = w_.mat(L.ffn_up);
+    if (!gemm_ && nb <= 4 && mg.kernel_type == "Q4K" && mu.kernel_type == "Q4K" && mg.rows == mu.rows &&
+        mg.k % 256 == 0) {
+        const M3SwigluParams ps{mg.rows, mg.k, mg.row_bytes};
+        d.run("m3_mv_swiglu_q4k_b" + std::to_string(nb), {mg.w, mu.w, xn_, g_}, ps, n1(ceil_div(mg.rows, 8)), n1(128));
+        bar(d);
+    } else {
+        mv(d, mg, xn_, g_, nb);
+        mv(d, mu, xn_, u_, nb);
+        bar(d);
+        swiglu(d, g_, u_, h_.d_ff * (uint32_t)nb);
+        bar(d);
+    }
     mv(d, w_.mat(L.ffn_down), g_, y_, nb);
+    bar(d);
 }
 
 }  // namespace tona::metal::m3

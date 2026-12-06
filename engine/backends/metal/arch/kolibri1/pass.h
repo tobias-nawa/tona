@@ -62,6 +62,8 @@ public:
     uint32_t max_blk() const { return max_blk_; }
     uint32_t router_nans() const { return (uint32_t)nan_.i32()[0]; }
     std::function<id<MTLComputeCommandEncoder>(const char*)> split;
+    bool prof_parts = false;
+    bool concurrent = false;
 
 private:
     struct AttnSlice {
@@ -85,6 +87,12 @@ private:
     void part(Dispatch& d, const char* name) const {
         if (split) d.enc = split(name);
     }
+    void ppart(Dispatch& d, const char* name) const {
+        if (prof_parts && split) d.enc = split(name);
+    }
+    void bar(Dispatch& d) const {
+        if (concurrent) [d.enc memoryBarrierWithScope:MTLBarrierScopeBuffers];
+    }
 
     Device& dev_;
     Weights& w_;
@@ -104,8 +112,9 @@ private:
     Buf dg_, du_;
     Buf rlogits_, ids_, ew_, g_, u_, eout_, sg_, su_, so_;
     Buf tok_, cs_pos_, nan_, goff_, perm_, glist_;
-    // Sparse indexer scratch [cap][...]
-    Buf q_route_, pool_mask_, scores_, cells_, n_cells_;
+    // Sparse indexer scratch [cap][...] and split-K decode attention scratch [BMAX][nh][max_parts][130]
+    Buf q_route_, pool_mask_, scores_, cells_, n_cells_, attn_part_;
+    uint32_t slide_parts_ = 1, sparse_parts_ = 1;
 };
 
 }  // namespace tona::metal::kol

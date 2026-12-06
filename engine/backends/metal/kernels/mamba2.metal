@@ -162,3 +162,14 @@ kernel void moe_wsum(device const float* out [[buffer(0)]], device const float* 
     for (uint s = 0; s < P.n_used; ++s) acc += weights[t * P.n_used + s] * out[(t * P.n_used + s) * P.d + j];
     y[i] = acc;
 }
+
+kernel void moe_wsum_v4(device const float4* out [[buffer(0)]], device const float* weights [[buffer(1)]],
+                        device float4* y [[buffer(2)]], constant SumParams& P [[buffer(3)]],
+                        uint i [[thread_position_in_grid]]) {
+    const uint d4 = P.d >> 2;
+    if (i >= d4 * P.nb) return;
+    const uint t = i / d4, j = i % d4;
+    float4 acc = float4(0.f);
+    for (uint s = 0; s < P.n_used; ++s) acc += weights[t * P.n_used + s] * out[(t * P.n_used + s) * d4 + j];
+    y[i] = acc;
+}

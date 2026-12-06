@@ -84,7 +84,7 @@ void Pass::deltanet(Dispatch& d, const Layer& L, int i, SeqState& st, const Pass
             dn_recur(d, L, i, b.st->live, {sq, sa, sb, b.nb}, s_.o.at((uint64_t)b.row0 * vd * 4));
         }
     }
-    d.run("dn_out", {s_.o, s_.z, w_.vec(L.ssm_norm)}, p, n1((uint64_t)nv * nb), n1(256));
+    d.run("dn_out", {s_.o, s_.z, w_.vec(L.ssm_norm)}, p, n1(ceil_div((uint64_t)nv * nb, 4)), n1(128));
     part(d, "dn_proj");
     mv(d, w_.mat(L.ssm_out), s_.o, s_.y, nb);
 }
@@ -94,12 +94,18 @@ void Pass::dn_recur(Dispatch& d, const Layer& L, int i, Recurrent& r, const DnIn
     const Hparams& h = h_;
     const uint32_t nv = h.dn_v_heads;
     const DnParams p{2 * h.dn_k_dim() + h.dn_v_dim(), h.dn_conv, h.dn_k_heads, nv, (uint32_t)in.nb, h.rms_eps};
-    d.run("dn_conv", {in.qkv, r.dn_win[i], r.dn_win[i], w_.vec(L.conv1d), s_.conv}, p, n1(ceil_div(p.ch, 256)),
-          n1(256));
-    d.run("dn_l2", {s_.conv}, p, n1(2ull * h.dn_k_heads * in.nb), n1(256));
-    // 4 simdgroups of 8 state rows each per threadgroup: 128 rows in 4 threadgroups per V head
+    if (in.nb > 32) {
+        d.run("dn_conv_prefill", {in.qkv, r.dn_win[i], w_.vec(L.conv1d), s_.conv}, p,
+              MTLSizeMake(ceil_div(p.ch, 256), ceil_div(p.nb, 32), 1), n1(256));
+        d.run("dn_conv_win", {in.qkv, r.dn_win[i], r.dn_win[i]}, p, n1(ceil_div(p.ch, 256)), n1(256));
+    } else {
+        d.run("dn_conv", {in.qkv, r.dn_win[i], r.dn_win[i], w_.vec(L.conv1d), s_.conv}, p, n1(ceil_div(p.ch, 256)),
+              n1(256));
+    }
+    d.run("dn_l2", {s_.conv}, p, n1(ceil_div(2ull * h.dn_k_heads * in.nb, 4)), n1(128));
+    // 8 simdgroups of 8 state rows each per threadgroup: 128 rows in 2 threadgroups per V head
     d.run("dn_step", {r.dn_state[i], r.dn_state[i], s_.conv, in.alpha, in.beta, w_.vec(L.dt_bias), w_.vec(L.a), out}, p,
-          MTLSizeMake(4, nv, 1), n1(128));
+          MTLSizeMake(2, nv, 1), n1(256));
 }
 
 void Pass::replay_dn(id<MTLComputeCommandEncoder> enc, SeqState& st, int m) {

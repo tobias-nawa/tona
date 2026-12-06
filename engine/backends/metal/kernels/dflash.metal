@@ -71,8 +71,11 @@ kernel void dflash_attn_part_128(device const float* q [[buffer(0)]], device con
             kv = ((device const float4*)(bk + row))[lane];
             vv = ((device const float4*)(bv + row))[lane];
         }
+        constexpr float LOG2E = 1.4426950408889634f;
         const float s = simd_sum(dot(qv, kv)) * P.scale;
-        const float mn = max(m, s), corr = exp(m - mn), pv = exp(s - mn);
+        const float mn = max(m, s);
+        const float corr = (m == -INFINITY) ? 0.f : fast::exp2((m - mn) * LOG2E);
+        const float pv = fast::exp2((s - mn) * LOG2E);
         l = l * corr + pv;
         acc = acc * corr + pv * vv;
         m = mn;
@@ -127,13 +130,20 @@ kernel void dflash_attn_join(device const float* part [[buffer(0)]], device cons
     const uint ps = dflash_part_size(n_tot), n_parts = (n_tot + ps - 1) / ps;
     const uint stride = P.hd + 2;
     device const float* ph = part + (ulong(t) * P.nh + h) * P.parts * stride;
+    constexpr float LOG2E = 1.4426950408889634f;
     float mx = P.has_sinks ? sinks[h] : -INFINITY;
     for (uint p = 0; p < n_parts; ++p) mx = max(mx, ph[p * stride + P.hd]);
-    float sum = P.has_sinks ? exp(sinks[h] - mx) : 0.f;
-    for (uint p = 0; p < n_parts; ++p) sum += exp(ph[p * stride + P.hd] - mx) * ph[p * stride + P.hd + 1];
+    float sum = P.has_sinks ? fast::exp2((sinks[h] - mx) * LOG2E) : 0.f;
+    for (uint p = 0; p < n_parts; ++p) {
+        const float pm = ph[p * stride + P.hd];
+        if (pm != -INFINITY) sum += fast::exp2((pm - mx) * LOG2E) * ph[p * stride + P.hd + 1];
+    }
     for (uint i = tid; i < P.hd; i += 256) {
         float acc = 0.f;
-        for (uint p = 0; p < n_parts; ++p) acc += exp(ph[p * stride + P.hd] - mx) * ph[p * stride + i];
+        for (uint p = 0; p < n_parts; ++p) {
+            const float pm = ph[p * stride + P.hd];
+            if (pm != -INFINITY) acc += fast::exp2((pm - mx) * LOG2E) * ph[p * stride + i];
+        }
         o[(ulong(t) * P.nh + h) * P.hd + i] = acc / sum;
     }
 }
