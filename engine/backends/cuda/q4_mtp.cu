@@ -157,11 +157,12 @@ void Q4MtpEngine::encode_qsa_proj(int slot, int nb, bool kv_only, cudaStream_t s
                          h_.rms_eps};
     kern::k_q4_mtp_in<<<dim3(hc, nb), 256, 0, st>>>(ia);
     kern::launch_quantize_q8(m_mx_.as<float>(), m_mq_.as<int8_t>(), m_mmeta_.as<kern::Q8Meta>(), 2 * d, nb * hc, st);
-    for (int b = 0; b < nb; ++b) {
-        kern::MatvecArgs eha = q4_mtp_mv(mtp.eh_proj, sc_, m_mx_.as<float>() + static_cast<int64_t>(b) * hc * 2 * d,
-                                         m_mr_.as<float>() + static_cast<int64_t>(b) * hc * d, hc);
-        eha.xq = m_mq_.as<int8_t>() + static_cast<int64_t>(b) * hc * 2 * d;
-        eha.meta = m_mmeta_.as<kern::Q8Meta>() + static_cast<int64_t>(b) * hc * (2 * d / 32);
+    for (int r0 = 0; r0 < nb * hc; r0 += backend::BMAX) {
+        const int cnt = std::min(backend::BMAX, nb * hc - r0);
+        kern::MatvecArgs eha = q4_mtp_mv(mtp.eh_proj, sc_, m_mx_.as<float>() + static_cast<int64_t>(r0) * 2 * d,
+                                         m_mr_.as<float>() + static_cast<int64_t>(r0) * d, cnt);
+        eha.xq = m_mq_.as<int8_t>() + static_cast<int64_t>(r0) * 2 * d;
+        eha.meta = m_mmeta_.as<kern::Q8Meta>() + static_cast<int64_t>(r0) * (2 * d / 32);
         kern::launch_matvec(mtp.eh_proj.type, eha, st);
     }
 

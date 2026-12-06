@@ -44,5 +44,6 @@ struct Route {
 
 void mv(Dispatch& d, const MvConfig& c, const Mat& w, const Buf& x, const Buf& y, int nb);
 void mv_experts(Dispatch& d, const MvConfig& c, const Mat& w, const Buf& x, const Buf& y, const Route& r);
+bool mv_experts_swiglu(Dispatch& d, const Mat& wg, const Mat& wu, const Buf& x, const Buf& y, const Slots& sl);
 
 }  // namespace tona::metal

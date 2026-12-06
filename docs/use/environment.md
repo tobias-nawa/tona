@@ -33,7 +33,7 @@ and not `0`. Measurement switches and test hooks are listed at the end ([Diagnos
 **Stored conversations (`engine/core/memory/priority.h`, `engine/server/prompt_cache.cpp`).** A conversation is stored only if its copy
 (`stash_bytes`) is at most `TONA_PROMPT_RAM_GB` and, plus a reserve of 8 GB (`TONA_PRIORITY` balanced; work 10, tona 6), fits the free RAM: the
 smaller of MemAvailable and, per cgroup up to the root, `memory.max` minus anonymous, shared and kernel memory (page cache
-does not count; a `systemd-run -p MemoryMax=...` scope is honoured). Older conversations are dropped first. Otherwise the
+does not count; a `systemd-run -p MemoryMax=...` scope is honored). Older conversations are dropped first. Otherwise the
 log says "not stashed: needs ... GB, budget ... GB, free RAM ... GB" and the next request computes from scratch; nothing goes
 to the SSD either. So **a 1M conversation (16.8 GB) is never stored with the default budget**. The reserve exists because
 of a 48-minute stash hang ([measurement](../../research/measurements/2026-11-01-stash-hang.md)).
@@ -50,7 +50,7 @@ anew); otherwise the server logs `FATAL: stalled ...` and exits with code 75, an
 | `TONA_FREE_CUS` | integer | 0 | Compute units left to the desktop (fewer blocks, `HSA_CU_MASK` set to match); costs decode and prefill ([research/63](../../research/63-desktop-latency.md)). |
 | `HSA_CU_MASK` | text (ROCm) | unset | Read to detect an existing CU mask before `TONA_FREE_CUS` applies its own. |
 | `TONA_EXPERT_SLOTS` | integer | unset | Fixed expert slots per layer where the caller gives none (server; tests). |
-| `TONA_VRAM_RESERVE_MB` | integer | 1024 | VRAM kept free for the desktop when slots are sized automatically, on top of the desktop's use at start; costs about 0.6 % decode against 640 ([measurement](../../research/measurements/2026-11-15-expert-tiers.md)). |
+| `TONA_VRAM_RESERVE_MB` | integer | 1024 | VRAM kept free for the desktop when slots are sized automatically, on top of the desktop's use at start; costs about 0.6% decode against 640 ([measurement](../../research/measurements/2026-11-15-expert-tiers.md)). |
 | `TONA_KV_VRAM_GB` | number | unset | Fixed VRAM budget of the KV cache; unset: free VRAM minus the reserve. |
 | `TONA_SLOTS_CHUNKED` | flag | off | Build the slots' core and prefill workspace from 32 MiB chunks so the kernel can take back a chunk. |
 | `TONA_VRAM_GOVERNOR` | flag | off | Last slots are elastic: given back between passes when free VRAM falls below half the reserve, regrown after 30 s of calm ([expert-tiers.md](../architecture/expert-tiers.md), 5a). Needs `TONA_VRAM_RESERVE_MB`. |
@@ -59,9 +59,9 @@ anew); otherwise the server logs `FATAL: stalled ...` and exits with code 75, an
 | `TONA_VRAM_VA_GB` | integer | 512 | With the governor: address space reserved for new generations (never reused, ROCm/TheRock #8744). |
 | `TONA_PIN_GB` | number | unset | Pinned expert stage in GB; unset: from `TONA_RAM_GB`, else MemTotal minus 34 GiB. |
 | `TONA_GTT_MARGIN_MB` | integer | 1024 | GTT kept free when sizing pins, for the desktop's fallback placements ([research/61](../../research/61-desktop-vram-reserve.md)). |
-| `TONA_PIN_OVERFLOW` | text | `register` | Pins beyond the GTT (`mem_info_gtt_total`): `register` maps them as userptr; `cap` lowers the pin budget (prefill -20 to -27 %, decode -9 %). |
-| `TONA_QUEUE_SPACERS` | integer | 2 | Idle HIP streams (0 to 8) created at load; with 2, 2,000-token prefill is 7-8 % faster, cause unknown ([measurement](../../research/measurements/2026-11-12-prefill-bimodal.md)). |
-| `TONA_USERPTR_THP` | integer | 1 | Align userptr pins to 2 MB and madvise huge pages, so page migration stops fewer queues ([measurement](../../research/measurements/2026-11-11-evict.md)); 0: 4 KB pages. Needs THP `madvise` or `always`; the start log warns below 90 % on huge pages. |
+| `TONA_PIN_OVERFLOW` | text | `register` | Pins beyond the GTT (`mem_info_gtt_total`): `register` maps them as userptr; `cap` lowers the pin budget (prefill -20 to -27%, decode -9%). |
+| `TONA_QUEUE_SPACERS` | integer | 2 | Idle HIP streams (0 to 8) created at load; with 2, 2,000-token prefill is 7-8% faster, cause unknown ([measurement](../../research/measurements/2026-11-12-prefill-bimodal.md)). |
+| `TONA_USERPTR_THP` | integer | 1 | Align userptr pins to 2 MB and madvise huge pages, so page migration stops fewer queues ([measurement](../../research/measurements/2026-11-11-evict.md)); 0: 4 KB pages. Needs THP `madvise` or `always`; the start log warns below 90% on huge pages. |
 | `TONA_KEEP_CACHE` | flag | off | Keep the page cache and file mappings of the dense weights after upload. |
 | `TONA_CTX_AUTO` | flag | 1 | Written and read by the installer and `tona config` only: 1 means `TONA_CTX` was chosen by "auto" and is recomputed when agents or the RAM limit change. The server reads `--ctx`. |
 | `TONA_SEQS` | integer | 2 | Sequence slots (1 to the compile-time maximum); forced to 1 with a drafter or `TONA_STATE_HOST`. Metal and CUDA: default 1, at most 4. |
@@ -80,9 +80,9 @@ anew); otherwise the server logs `FATAL: stalled ...` and exits with code 75, an
 | `TONA_WIDE_DRAFT_MIN` | integer | `TONA_WIDE_MIN` | Threshold of the drafter program. |
 | `TONA_MEGA_BUDGET_MS` | integer | 1500 | Time one pass may run before the kernel yields to check the CPU. |
 | `TONA_MEGA_YIELD_MS` | integer | 100 | Router wait before the kernel yields. |
-| `TONA_MEGA_FREEZE_US` | integer | 2000 | A poll gap this long means the wave did not run (evicted); it does not count towards wait limit and deadline; 0: count all. |
+| `TONA_MEGA_FREEZE_US` | integer | 2000 | A poll gap this long means the wave did not run (evicted); it does not count toward wait limit and deadline; 0: count all. |
 | `TONA_MEGA_WAIT_CAP_MS` | integer | 5000 | Longest wall time one wait may last. |
-| `TONA_EVICT_CREDIT` | flag | on | Queue eviction time (KFD `evicted_ms`, `/sys/class/kfd/kfd/proc/<pid>/stats_<gpu_id>/`) does not count towards the pass deadline (at most the wall time and 30 s); no answer in 50 ms or no counter: the deadline aborts as before. |
+| `TONA_EVICT_CREDIT` | flag | on | Queue eviction time (KFD `evicted_ms`, `/sys/class/kfd/kfd/proc/<pid>/stats_<gpu_id>/`) does not count toward the pass deadline (at most the wall time and 30 s); no answer in 50 ms or no counter: the deadline aborts as before. |
 | `TONA_MEGA_TIMEOUT_MS` | integer | 1000 | Barrier time limit; on expiry the pass aborts and is reported. |
 | `TONA_Q6_K_TILE` | integer | 0 | 1 tiles the 128 Q6_K layer matrices into type 1019 ([tona-types.md](tona-types.md)) at upload; same logits, but the tile-loop kernel makes the 1-token pass 2.0 ms slower. A file with type 1019 uses that kernel anyway. |
 | `TONA_MEGA_LANES_EXP` | integer | 8 | Lanes per row for expert matvecs. |
@@ -106,7 +106,7 @@ anew); otherwise the server logs `FATAL: stalled ...` and exits with code 75, an
 | `TONA_SHARE_WAIT` | integer | 1 | 0 computes the shared expert in moe.gate_up instead of during the host wait. |
 | `TONA_EXPERT_PROFILE` | text | unset | File with per-expert use counts; seeds the VRAM cache and pinned set. |
 | `TONA_EXPERT_PROFILE_OUT` | text | unset | File for the accumulated counts at exit. Metal: arena only (`TONA_METAL_ARENA_GB=auto`); SIGINT/SIGTERM write it and end the server. |
-| `TONA_TIERS` | integer | 1 | With a profile and `TONA_RAM_GB`: pin the most used experts when at least 70 % of expert bytes fit; below that nothing is pinned. 0: off ([expert-tiers.md](../architecture/expert-tiers.md)). |
+| `TONA_TIERS` | integer | 1 | With a profile and `TONA_RAM_GB`: pin the most used experts when at least 70% of expert bytes fit; below that nothing is pinned. 0: off ([expert-tiers.md](../architecture/expert-tiers.md)). |
 | `TONA_TIERS_MIN_FRACTION` | number | 0.7 | Smallest share of expert bytes worth pinning in part. |
 | `TONA_TIERS_CACHE_GB` | number | 1.5 | Page-cache floor kept next to the pins. |
 | `TONA_MTP_VOCAB` | text | unset | `full`: the target's whole LM head for MTP; else a truncated head from this vocabulary file. |
@@ -159,7 +159,7 @@ Single-kernel path (`engine/backends/hip/kernels/matvec/matvec.hip`, `forward*.h
 | Variable | Type | Default | Meaning |
 |---|---|---|---|
 | `TONA_Q8_LANES` | integer | 0 | Lanes per row for the int8 single kernels (power of two up to 32); 0: the largest that divides the row's sub-blocks. |
-| `TONA_GPU_LOCK` | text | `work/gpu.lock` of the checkout | Lock file serialising every GPU script and `scripts/ab.py` (`scripts/gpu-lock.sh`); set one path when the GPU is shared beyond worktrees. |
+| `TONA_GPU_LOCK` | text | `work/gpu.lock` of the checkout | Lock file serializing every GPU script and `scripts/ab.py` (`scripts/gpu-lock.sh`); set one path when the GPU is shared beyond worktrees. |
 
 ## gpu (prefill, gemm)
 
@@ -173,8 +173,8 @@ Single-kernel path (`engine/backends/hip/kernels/matvec/matvec.hip`, `forward*.h
 | `TONA_PF_LOAN_PCT` | integer | 50 | Percent of the layers (from the back, 1-90) whose slots the layer-by-layer prefill may borrow. |
 | `TONA_PF_MIX` | integer | 1 | 0: up GEMM and gated-residual mix as two kernels (not with FP8). |
 | `TONA_PF_PAIR` | integer | 1 | 0: no GEMM for two weights with the same input (down, inject). |
-| `TONA_PREFILL_FP8` | integer | 1 | Large dense weights (at least 512 rows; not router, indexer, position embeddings, MTP head, hyper-connection matrices) through the FP8 GEMM: prefill +1.6 to +3.2 %, not bit-identical ([quality](../../research/measurements/2026-11-03-prefill-fp8-quality.md)). `0`: f16. `TONA_FP8_V1=1`: first-generation kernel. |
-| `TONA_PF_FP8_OUT` | flag | off | The layers' output projections (`ssm_out`, `attn_output`) also through FP8; off because they carry about 70 % of the FP8 loss ([measurement](../../research/measurements/2026-11-10-fp8-quality.md)). |
+| `TONA_PREFILL_FP8` | integer | 1 | Large dense weights (at least 512 rows; not router, indexer, position embeddings, MTP head, hyper-connection matrices) through the FP8 GEMM: prefill +1.6 to +3.2%, not bit-identical ([quality](../../research/measurements/2026-11-03-prefill-fp8-quality.md)). `0`: f16. `TONA_FP8_V1=1`: first-generation kernel. |
+| `TONA_PF_FP8_OUT` | flag | off | The layers' output projections (`ssm_out`, `attn_output`) also through FP8; off because they carry about 70% of the FP8 loss ([measurement](../../research/measurements/2026-11-10-fp8-quality.md)). |
 | `TONA_PLE_IO` | text | unset | `mmap`: read the n-gram table through the file mapping instead of io_uring. |
 
 ## cpu
@@ -269,7 +269,7 @@ Read by the programs in `engine/apps/`.
 | Variable | Type | Default | Meaning |
 |---|---|---|---|
 | `TONA_PORT` | text | 8662 | `tona`: server port (also a settings key; this variable wins), unless `--url` is given. |
-| `TONA_USE`, `TONA_PRIORITY`, `TONA_CLOSE` | text | desktop, balanced, ask | Control-centre keys of `tona.conf` ([client.md](client.md)): `tona config set use\|priority\|close`. The engine does not read `TONA_USE`. On the HIP reference backend, `TONA_PRIORITY` sets the RAM reserve of stashes (work 10, balanced 8, tona 6 GB) and, under `work`, short VRAM (below half the VRAM reserve) parks the least recently used idle conversation to RAM, never a running stream (`/status` `kv_pool.idle_parked`; `TONA_DIAG` logs it). On the Metal backend without `TONA_RAM_GB`, `tona` leaves the 1.5 GB `TIERED_CACHE_MIN_GB` out of the arena reserve (`engine/core/memory/priority.h`). `TONA_CLOSE` (ask, keep, stop) is what `q` does with the server. |
+| `TONA_USE`, `TONA_PRIORITY`, `TONA_CLOSE` | text | desktop, balanced, ask | Control-center keys of `tona.conf` ([client.md](client.md)): `tona config set use\|priority\|close`. The engine does not read `TONA_USE`. On the HIP reference backend, `TONA_PRIORITY` sets the RAM reserve of stashes (work 10, balanced 8, tona 6 GB) and, under `work`, short VRAM (below half the VRAM reserve) parks the least recently used idle conversation to RAM, never a running stream (`/status` `kv_pool.idle_parked`; `TONA_DIAG` logs it). On the Metal backend without `TONA_RAM_GB`, `tona` leaves the 1.5 GB `TIERED_CACHE_MIN_GB` out of the arena reserve (`engine/core/memory/priority.h`). `TONA_CLOSE` (ask, keep, stop) is what `q` does with the server. |
 | `TONA_START_CMD` | text | `just start` in a checkout, else `systemctl --user start tona-server` | Command `tona` uses to start the server (`s` key, `--start`, agent commands). |
 
 ## release scripts
@@ -318,7 +318,7 @@ Megakernel and GPU:
 - `TONA_ROUTE_LOG`, `TONA_ROUTE_TRACE`, `TONA_ROUTE_TRACE_P` files: chosen experts, expert unions, router logits. `TONA_PREDICT_STATS`: next-layer router prediction quality. `TONA_CPU_COST_LOG` file: one line per CPU-experts call. `TONA_OEA_ALL`: OEA on single-sequence passes too.
 - `TONA_MTP_PROF`: time the MTP program. `TONA_MTP_MULTI_CHECK`: recompute each multi-sequence MTP slot alone and compare. `TONA_MTP_TAIL`: cut the last layer short even with MTP. `TONA_MTP_PF_MEGA`: MTP prompt entries through megakernel passes instead of GEMMs. `TONA_HOST_TRACE` file: host-side timestamps of a decode cycle (`tools/host_trace_report.py`). `TONA_HEARTBEAT` file: one-line heartbeat read by `scripts/gpu-watch.sh`.
 - `TONA_DECODE_DIAG`: counter differences after each request log line. `TONA_COPY_PROF`: one line per stash and unstash. `TONA_PF_DEBUG`: prefill timing per prompt. `TONA_PF_CHECK`: check MoE experts and scatter rows against the counts (three syncs per step). `TONA_PF_HASH`: FNV-1a hash of each chunk's residual stream per layer (about 3 x slower; the first differing line of two runs names the layer).
-- `TONA_PF_UNFUSED`: combine and norm as two kernels. `TONA_PF_FULL`: also compute the last layer's unread output. `TONA_PF_FP8_SKIP` (`rows:in[:type][,...]`): keep these shapes on f16. `TONA_PF_FP8_STATS`: FP8 conversion error stats (synchronises). `TONA_PREFILL_IDX_SCALAR`, `TONA_PREFILL_ATTN_SCALAR`: scalar instead of WMMA kernels. `TONA_DN_KERNEL=old`: block-synchronized DeltaNet kernel. `TONA_GEMM_V1`, `TONA_GEMMQ_V1`: first-generation GEMMs. `TONA_GEMM_LOG`: log every f16 GEMM launch. `TONA_MATVEC_V1`: generic BF16/Q6_K matvec. `TONA_GPU_INT8`: `gpu::Forward` int8 matvecs.
+- `TONA_PF_UNFUSED`: combine and norm as two kernels. `TONA_PF_FULL`: also compute the last layer's unread output. `TONA_PF_FP8_SKIP` (`rows:in[:type][,...]`): keep these shapes on f16. `TONA_PF_FP8_STATS`: FP8 conversion error stats (synchronizes). `TONA_PREFILL_IDX_SCALAR`, `TONA_PREFILL_ATTN_SCALAR`: scalar instead of WMMA kernels. `TONA_DN_KERNEL=old`: block-synchronized DeltaNet kernel. `TONA_GEMM_V1`, `TONA_GEMMQ_V1`: first-generation GEMMs. `TONA_GEMM_LOG`: log every f16 GEMM launch. `TONA_MATVEC_V1`: generic BF16/Q6_K matvec. `TONA_GPU_INT8`: `gpu::Forward` int8 matvecs.
 - `TONA_DRAFT_LOG`, `TONA_TOKEN_LOG` files: per-pass draft log; context and accepted tokens per request. `TONA_DUMP_DIR`: write every `/v1/messages` body there.
 - `TONA_ALLOC_TRACE` file (`%p` = PID): one line per device or pinned allocation, free and borrowed range (`tools/alloc_trace_lookup.py TRACE ADDRESS` maps a fault address to its buffer). `TONA_KFD_SMI_LOG` file (`%p` = PID): KFD events of this process (eviction with trigger, restore, unmap, migration, GPU reset, VM fault), no root needed; set by `TONA_DIAG` ([research/58](../../research/58-vram-instant-giveback.md)).
 

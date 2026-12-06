@@ -20,7 +20,7 @@ Requirements: [docs/contribute/development.md](docs/contribute/development.md). 
 - `feat` or `perf`: an issue with the label `accepted` first; CI checks it. Undiscussed work may be closed.
 - A clear bug fix: an issue, or `Fixes #n` in the text. The title ends in `(#n)` and the text has `Closes #n`; CI checks both.
 - Docs, a typo, a broken link: open the pull request directly.
-- Issues labelled `good first issue`: write the solution yourself, no AI-generated one.
+- Issues labeled `good first issue`: write the solution yourself, no AI-generated one.
 
 ## Pick a path
 
@@ -40,31 +40,32 @@ with the missing details any time.
 **Hardware:** tell your agent "optimize Tona for my hardware"; it hands you a finished pull request text.
 
 **A new model:** follow [docs/contribute/add-a-model.md](docs/contribute/add-a-model.md). The proposal gives purpose,
-licence (link), size and formats, and why it beats the current offer (`data/modeldb/offer.json`), with sources. The pull
+license (link), size and formats, and why it beats the current offer (`data/modeldb/offer.json`), with sources. The pull
 request brings the record in `data/modeldb/models/` ([README](data/modeldb/README.md)), the pin in
 `toolchain/models.toml`, the built-in model path with measurements, and an offer card. Say in the issue who builds it
 in; a model that is only "downloaded and run" does not belong here.
 
 ## What you can verify without a supported GPU
 
-Gates, `just test`, `just coverage origin/main` (80 % of changed lines), docs, tools, installer, model
+Gates, `just test`, `just coverage origin/main` (80% of changed lines), docs, tools, installer, model
 records, CPU code. The maintainer runs what needs the GPU; run `python3 tools/select_checks.py` (which lists the checks and hardware profiles your diff affects) and note the result in your pull request. The `maintainer-verify` status stays pending until a maintainer reviews the pull request (and runs GPU checks when engine code changes). Other hardware: you bring the evidence ([docs/backends/README.md](docs/backends/README.md#tiers)).
 
 ## Commits and pull requests
 
 - Fork, one branch per topic, **one topic per pull request**; new contributors have one open pull request at a time.
 - **Every pull request adds a standalone, usable benefit:** a working feature, a fix, a measured speed-up, a test, a tool, a research record, or a complete, tested building block with a stable interface. Keep work-in-progress that is not yet usable on its own on your branch (merging `origin/main` regularly) until it delivers a complete benefit.
-- English everywhere; comments say why.
+- US English everywhere; comments say why. All docs, READMEs, and PR descriptions must follow [docs/contribute/style.md](docs/contribute/style.md) (including the anti-slop checklist: no em dashes, hype adjectives, emoji bullet storms, or prose duplicating tables).
 - **The pull request title is the commit** (squash), a [Conventional Commit](https://www.conventionalcommits.org/):
   `type(scope)!: subject (#n)`. Types: `feat fix perf docs test refactor build ci chore revert`. Scopes: `engine`,
   `backend`, `gpu`, `cpu`, `io`, `model`, `models`, `offer`, `server`, `client`, `spec`, `update`, `installer`, `tona`,
-  `app`, `tools`, `scripts`, `bench`, `docs`, `research`, `ci`, `release`, `deps`, `toolchain`. Lower-case subject, no full stop.
+  `app`, `tools`, `scripts`, `bench`, `docs`, `research`, `ci`, `release`, `deps`, `toolchain`. Lower-case subject, no period.
   `(#n)` (the accepted issue) is required for `feat`, `fix`, `perf` and breaking changes; a breaking change has `!` or a
   `BREAKING CHANGE: <what to do>` paragraph. Example: `fix(server): stop the stall on a full prompt cache (#123)`. The
   version follows the titles ([SemVer](CHANGELOG.md#versioning)); CI checks them (`tools/gates/pr_title.py`).
 - Fill in the [template](.github/PULL_REQUEST_TEMPLATE.md) completely (`tools/gates/pr_text.py`,
   `tools/gates/prior_art.py`). Engine code needs "Prior art" (skill `research-before-building`).
 - Measurements follow rule 2 of [AGENTS.md](AGENTS.md#rules-that-are-never-negotiable). The reference platform (AMD RX 9060 XT) never gets slower or worse.
+- Derive memory reserves, chunk sizes, split counts, and hardware names from device queries, continuous formulas, or startup calibration rather than hardcoded per-machine constants, and place model-specific backend code under `engine/backends/<name>/models/<arch>/` ([docs/contribute/development.md](docs/contribute/development.md#formulas-over-hardware-magic-numbers-and-backend-layout)).
 - Never weaken a test, gate, or golden (saved reference output) to get through; if a reference changes on purpose, re-record and explain.
 - Discuss in the issue first before touching the GPU safety path (kernel-to-CPU wait), the signature check in
   `engine/update/` or quantization numerics.
@@ -85,8 +86,8 @@ Allowed. You take responsibility for the change, verified by the required gates,
 
 ## Rights and dependencies
 
-You need the right to contribute under the project licence ([MIT](LICENSE)). Do not submit tool output that reproduces
-foreign code or a licence you cannot comply with ([Linux Foundation guidance](https://www.linuxfoundation.org/legal/generative-ai)),
+You need the right to contribute under the project license ([MIT](LICENSE)). Do not submit tool output that reproduces
+foreign code or a license you cannot comply with ([Linux Foundation guidance](https://www.linuxfoundation.org/legal/generative-ai)),
 and check that your tool's terms allow MIT. No DCO, no CLA: opening the pull request confirms the template's statement
 (GitHub Terms of Service D.6). The squash merge copies the pull request text, with that statement and the `Assisted-by:`
 lines, into the commit.

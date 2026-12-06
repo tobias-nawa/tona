@@ -107,6 +107,7 @@ Mega::Mega(const ModelBase& m, MegaOptions opt)
     with_gtt_hint([&] { build(); });
     dump_.reset();
     with_gtt_hint([&] { warm_experts(); });
+    calibrate_cpu_cost();
     drop_page_cache(opt.release_maps);
     init_barrier();
 }

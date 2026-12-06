@@ -51,8 +51,8 @@ __device__ __forceinline__ float2 q4k_sb_r_exact(const Q4kSbCtx& ctx, int sb, bo
     return make_float2(fmaf(bias, static_cast<float>(m.s1), fmaf(bias, static_cast<float>(m.s0), r)), m.d);
 }
 
-// Bit-exact coalesced Q4_K expert (L = 8, 4 rows/warp): best for short K = 512.
-static __global__ void k_q4k_exp_l8_coal(MatvecArgs a) {
+// Bit-exact coalesced Q4_K expert body (L = 8, 4 rows/warp): best for short K = 512.
+__device__ __forceinline__ void q4k_exp_l8_coal_body(const MatvecArgs& a) {
     const int lane = threadIdx.x & 31;
     const int j = lane & 7;
     const int row = (blockIdx.x * (blockDim.x / 32) + (threadIdx.x / 32)) * 4 + (lane >> 3);
@@ -76,8 +76,10 @@ static __global__ void k_q4k_exp_l8_coal(MatvecArgs a) {
     if (valid_row && j == 0) a.y[static_cast<int64_t>(work_idx) * a.out_rows + row] = acc;
 }
 
-// Bit-exact 1-warp-per-row coalesced Q4_K expert (4 super-blocks/iter, exact L = 8 sequential fmaf order).
-static __global__ void k_q4k_exp_w32_coal(MatvecArgs a) {
+static __global__ void k_q4k_exp_l8_coal(MatvecArgs a) { q4k_exp_l8_coal_body(a); }
+
+// Bit-exact 1-warp-per-row coalesced Q4_K expert body (4 super-blocks/iter, exact L = 8 sequential fmaf order).
+__device__ __forceinline__ void q4k_exp_w32_coal_body(const MatvecArgs& a) {
     const int lane = threadIdx.x & 31;
     const int g = lane >> 3;
     const int j = lane & 7;
@@ -109,8 +111,10 @@ static __global__ void k_q4k_exp_w32_coal(MatvecArgs a) {
     }
 }
 
-// Bit-exact warp-staged SMEM Q6_K expert (zero LDG.U16, exact L = 8 sequential fmaf order).
-static __global__ void k_q6k_exp_smem(MatvecArgs a) {
+static __global__ void k_q4k_exp_w32_coal(MatvecArgs a) { q4k_exp_w32_coal_body(a); }
+
+// Bit-exact warp-staged SMEM Q6_K expert body (zero LDG.U16, exact L = 8 sequential fmaf order).
+__device__ __forceinline__ void q6k_exp_smem_body(const MatvecArgs& a) {
     __shared__ uint32_t s_buf[4][108];
     const int warp = threadIdx.x >> 5;
     const int lane = threadIdx.x & 31;
@@ -162,6 +166,8 @@ static __global__ void k_q6k_exp_smem(MatvecArgs a) {
         if (j == 0) a.y[static_cast<int64_t>(work_idx) * a.out_rows + row] = acc;
     }
 }
+
+static __global__ void k_q6k_exp_smem(MatvecArgs a) { q6k_exp_smem_body(a); }
 
 // Bit-exact 2-row-per-warp SMEM Q6_K expert kernel: eliminates 50% idle warp lanes in k_q6k_exp_smem
 // (g = 0,1 decode row0; g = 2,3 decode row1 in parallel; exact L = 8 sequential fmaf order).

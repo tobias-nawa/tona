@@ -7,6 +7,7 @@
 #include <functional>
 #include <vector>
 
+#include "backends/metal/attn_slice.h"
 #include "backends/metal/device.h"
 #include "backends/metal/matmul.h"
 #include "backends/metal/seq.h"
@@ -42,6 +43,11 @@ inline bool fuse_add_from_env() { return env::integer("TONA_METAL_FUSE_ADD", 1) 
 // TONA_METAL_PREFILL_TILED=0: dense prefill attention through attend_t (Ornith) and attend_flat (Bolt) instead of the
 // tiled FlashAttention kernel (kernels/attend_prefill.metal); for A/B and quality checks
 inline bool prefill_tiled_from_env() { return env::integer("TONA_METAL_PREFILL_TILED", 1) != 0; }
+// TONA_METAL_ATTN_SLICE: 0 (default) sizes prefill attention slices from measured GPU buffer time (#179); > 0 fixes
+// the slice token count (e.g. 512 for A/B against the old fixed split).
+inline uint32_t attn_slice_from_env() {
+    return (uint32_t)std::clamp<int64_t>(env::integer("TONA_METAL_ATTN_SLICE", 0), 0, AttnSliceSizer::kMaxSlice);
+}
 // TONA_METAL_KV_FP16=1: store Ornith and Bolt KV caches in IEEE FP16 (half4) instead of f32 (half the cache memory and
 // read bytes with hardware half4->float4 widening on Apple silicon; off by default pending Rule 3 and speed A/B)
 inline bool kv_fp16_from_env() { return env::integer("TONA_METAL_KV_FP16", 0) != 0; }
@@ -164,6 +170,9 @@ public:
     int cap() const { return cap_; }
     // Profiling (profile.h): called at every part boundary, returns the encoder of the next part
     std::function<id<MTLComputeCommandEncoder>(const char*)> split;
+    uint64_t attend_pos = 0;
+    uint32_t attend_tok = 0;
+    AttnSliceSizer& attn_sizer() { return attn_sizer_; }
     uint32_t layers() const { return h_.n_layer; }
     // MTP (pass_mtp.mm): its buffers, written by the caller before mtp()
     MtpBufs& mtp_bufs() { return mb_; }
@@ -230,12 +239,13 @@ private:
     int mma_tokens_ = mma_tokens_from_env();     // most tokens of one MMA dispatch
     bool mv5_ = mv5_from_env();                  // TONA_METAL_MV5
     uint32_t mvg_split_ = mvg_split_from_env();  // TONA_METAL_MVG_SPLIT
-    uint32_t cell_cap_;                          // indexer cells one token can have
-    Buf attn_part_;                              // decode attention: [head][part][hd | max | sum] (attend_part)
-    uint32_t pool_cap_;                          // indexer blocks one token can have, rounded up to whole tiles of 32
-    Mat ple_;                                    // the n-gram table, read on the host
-    backend::PleStats ple_stats_;                // TONA_PLE_STATS
-    double rows_s_ = 0, positions_s_ = 0;        // TONA_GPU_GAPS
+    AttnSliceSizer attn_sizer_{attn_slice_from_env()};
+    uint32_t cell_cap_;                    // indexer cells one token can have
+    Buf attn_part_;                        // decode attention: [head][part][hd | max | sum] (attend_part)
+    uint32_t pool_cap_;                    // indexer blocks one token can have, rounded up to whole tiles of 32
+    Mat ple_;                              // the n-gram table, read on the host
+    backend::PleStats ple_stats_;          // TONA_PLE_STATS
+    double rows_s_ = 0, positions_s_ = 0;  // TONA_GPU_GAPS
     Scratch s_;
     struct BlockDone {
         int slot = 0;
