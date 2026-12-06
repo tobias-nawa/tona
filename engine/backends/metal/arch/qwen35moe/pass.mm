@@ -409,7 +409,6 @@ void Pass::attend_decode_one(Dispatch& d, int i, const AttnSlice& s) {
     }
 }
 
-// Per token over its positions 0 .. pos + t, split into parts of ATTN_PART (flash-decoding, as attend_part)
 void Pass::attend_decode(Dispatch& d, int i, State& st, const PassIn& in) {
     if (in.n_batch == 0) return attend_decode_one(d, i, {&st, in.pos, in.nb, qfull_, o_});
     const uint64_t nq = (uint64_t)h_.n_head * h_.head_dim;
@@ -421,7 +420,6 @@ void Pass::attend_decode(Dispatch& d, int i, State& st, const PassIn& in) {
     }
 }
 
-// Tiled dense causal prefill attention (attend_prefill_256_g), or fallback attend_t when TONA_METAL_PREFILL_TILED=0
 void Pass::attend_prefill(Dispatch& d, int i, State& st, const PassIn& in) {
     const uint32_t hd = h_.head_dim, nq = h_.n_head * hd, group = h_.n_head / h_.n_head_kv;
     if (prefill_tiled_ || kv_fp16_) {
@@ -459,8 +457,6 @@ void Pass::attend_prefill(Dispatch& d, int i, State& st, const PassIn& in) {
     }
 }
 
-// Routed experts, one slot per (token, chosen expert), then the shared expert and the weighted sum (as the Coder's
-// Pass::moe without the arena: Ornith's 21.7 GB fit the working set)
 void Pass::moe(Dispatch& d, const MoeWeights& w, int nb) {
     const Mat router = w_.mat(w.router);
     const uint32_t used = h_.n_expert_used, slots = used * nb, n_expert = router.rows;
@@ -481,12 +477,18 @@ void Pass::moe(Dispatch& d, const MoeWeights& w, int nb) {
     }
     const Groups g{goff_, perm_, glist_};
     const MvConfig c = mv_config();
-    mv_experts(d, c, w_.mat(w.gate_exps), xn_, g_, {{slots, ids_, h_.d, used, grouped, {}}, g});
-    mv_experts(d, c, w_.mat(w.up_exps), xn_, u_, {{slots, ids_, h_.d, used, grouped, {}}, g});
+    const Slots sl_in{slots, ids_, h_.d, used, grouped, {}};
+    const bool fused = !gemm_ && mv_experts_swiglu(d, w_.mat(w.gate_exps), w_.mat(w.up_exps), xn_, g_, sl_in);
+    if (!fused) {
+        mv_experts(d, c, w_.mat(w.gate_exps), xn_, g_, {sl_in, g});
+        mv_experts(d, c, w_.mat(w.up_exps), xn_, u_, {sl_in, g});
+    }
     mv(d, w_.mat(w.shexp_down), sg_, so_, nb);
     bar(d);
-    swiglu(d, g_, u_, slots * h_.expert_ff);
-    bar(d);
+    if (!fused) {
+        swiglu(d, g_, u_, slots * h_.expert_ff);
+        bar(d);
+    }
     mv_experts(d, c, w_.mat(w.down_exps), g_, eout_, {{slots, ids_, h_.expert_ff, 1, grouped, {}}, g});
     bar(d);
     d.run("moe_sum", {eout_, ew_, so_, gd_, y_}, SumParams{h_.d, used, (uint32_t)nb},

@@ -17,7 +17,11 @@ __device__ __forceinline__ void matvec_q8_warp(const MatvecArgs& a, int gwarp, i
     constexpr int kRowsPerWarp = 32 / L;
     const int j = lane & (L - 1);
     const int row = gwarp * kRowsPerWarp + (lane / L);
-    const uint64_t* grid = stage_iq2xxs_grid<T>();
+    const void* grid = nullptr;
+    if constexpr (NB > 1)
+        grid = stage_iq_grid<T>();
+    else
+        grid = stage_iq2xxs_grid<T>();
     if (row >= a.out_rows) return;
     const uint8_t* row_ptr = a.w + static_cast<int64_t>(row) * a.row_bytes;
     const int subs = a.k / 32;

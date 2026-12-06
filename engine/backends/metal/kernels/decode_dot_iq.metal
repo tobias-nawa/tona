@@ -160,6 +160,33 @@ static inline void rows_dot_iq2xxs(IqRowMat M, thread const XRow (&xs)[B], uint 
         for (int b = 0; b < B; ++b) acc[r][b] = simd_sum(acc[r][b]);
 }
 
+template <int B, int R>
+static inline void rows_dot_iq3s(IqRowMat M, thread const XRow (&xs)[B], uint lane, thread float (&acc)[R][B]) {
+    for (int r = 0; r < R; ++r)
+        for (int b = 0; b < B; ++b) acc[r][b] = 0.f;
+    const uint ib = lane >> 2, l = lane & 3u;
+    for (uint g = lane; g < M.k / 8u; g += 32u) {
+        float4 xa[B], xc[B];
+        iq_load_x_nosum<B>(xs, g, xa, xc);
+        const uint sb_off = (g >> 5) * 110u;
+        for (int r = 0; r < R; ++r) {
+            device const uchar* blk = M.w + ulong(M.r0 + uint(r)) * M.rs + sb_off;
+            const uchar sc = blk[106u + (ib >> 1)];
+            const float db = h2f(blk) * float(1u + 2u * ((ib & 1u) ? (sc >> 4) : (sc & 0xFu)));
+            const uint qh = blk[66u + ib];
+            const uint ix = uint(*(device const ushort*)(blk + 2u + (ib << 3) + (l << 1)));
+            const uint i1 = (ix & 0xFFu) | ((qh << (8u - (l << 1))) & 256u);
+            const uint i2 = (ix >> 8) | ((qh << (7u - (l << 1))) & 256u);
+            const uchar s = blk[74u + (ib << 2) + l];
+            const float4 wa = iq_apply_sign4(float4(as_type<uchar4>(iq3s_grid[i1])), s, uint4(1u, 2u, 4u, 8u));
+            const float4 wc = iq_apply_sign4(float4(as_type<uchar4>(iq3s_grid[i2])), s, uint4(16u, 32u, 64u, 128u));
+            for (int b = 0; b < B; ++b) acc[r][b] += db * (dot(wa, xa[b]) + dot(wc, xc[b]));
+        }
+    }
+    for (int r = 0; r < R; ++r)
+        for (int b = 0; b < B; ++b) acc[r][b] = simd_sum(acc[r][b]);
+}
+
 template <typename T, int B, int R>
 struct RowsDotIq {
     static inline bool enabled() { return false; }
@@ -180,3 +207,4 @@ ROWS_DOT_IQ(IQ1M, rows_dot_iq1m)
 ROWS_DOT_IQ(IQ2XS, rows_dot_iq2xs)
 ROWS_DOT_IQ(IQ2S, rows_dot_iq2s)
 ROWS_DOT_IQ(IQ2XXS, rows_dot_iq2xxs)
+ROWS_DOT_IQ(IQ3S, rows_dot_iq3s)

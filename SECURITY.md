@@ -84,6 +84,33 @@ sha256sum -c SHA256SUMS --ignore-missing
 
 Full verification steps and platform signature checks (`codesign`, `spctl`, `Get-AuthenticodeSignature`): [docs/maintain/release.md](docs/maintain/release.md#check-a-release-by-hand-users).
 
+## Assurance case
+
+Tona's security requirements are defined by the threat model and trust boundaries above. The architecture is documented in [docs/how-it-works.md](docs/how-it-works.md) and [docs/architecture/](docs/architecture/model-architectures.md).
+
+### Secure design principles
+
+| Principle | How Tona applies it |
+|---|---|
+| Fail-safe defaults | `tona-server` and `tona-app` bind to `127.0.0.1` only by default, updates are off by default, non-loopback binds refuse to start without an API key unless `--allow-no-auth` is passed, and unknown GGUF architectures fail closed at load |
+| Complete mediation | Every `/v1/*` request (and `/status` on non-loopback binds) checks the API key with constant-time comparison; every `tona-app` `/api/*` request checks `Host`, `Origin`, Fetch Metadata, and an `HttpOnly` `SameSite=Strict` session cookie |
+| Least privilege | Installations run per-user with no root or administrator privileges (`engine/update/install.cpp` refuses root); API keys (`~/.config/tona/api-key`) and app tokens (`~/.config/tona/app-token`) are stored separately from config and logs with mode `0600` and can be rotated without recompiling |
+| Economy of mechanism | Chat templates run as compiled C++ per model family instead of executing arbitrary Jinja code from GGUF files; the updater parses a minimal JSON manifest only after verifying an offline Ed25519 minisign signature |
+| Defense in depth | Release downloads require HTTPS with TLS 1.2+ certificate verification, offline YubiKey 5 PIV minisign signatures, double SHA-256 verification, sequence rollback checks, GitHub build provenance attestations, and native OS code signing |
+
+### Countering common implementation weaknesses
+
+| Weakness class | Mitigations in Tona |
+|---|---|
+| Memory corruption and undefined behavior | C++23 compiled with `-Wall -Wextra -Werror` (`/W4` on MSVC), `clang-tidy` (`cert`, `bugprone`, `clang-analyzer`), CodeQL, ASan + UBSan unit tests (`engine-sanitizers`), libFuzzer + ASan + UBSan on API, GGUF, chat, image, and update parsers (`scripts/fuzz.sh`), and release hardening (`FORTIFY_SOURCE=3`, stack protector, CET, PIE, full RELRO, no executable stack verified by `tools/check_hardening.py`) |
+| Invalid or untrusted inputs | Allowlist validation for URLs (`https://` only outside loopback tests in `engine/update/url.cpp`), `Host`/`Origin` headers, GGUF header and tensor bounds, image formats (`STBI_ONLY_PNG`/`JPEG`/`GIF` with dimension caps), and API parameters |
+| Web and cross-site attacks (`tona-app`) | Strict response headers (`Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` in `app/internal/server/guard.go`), cross-site Fetch Metadata rejection, and random in-memory session IDs |
+| Supply-chain and credential leaks | Hash/SHA-pinned dependencies (`tools/gates/dependencies.py`), weekly Dependabot monitoring (`.github/dependabot.yml`), `gitleaks` secret scanning on commits and full history, `actionlint` + `zizmor` workflow checks, and hardware FIDO2 2FA |
+
+### Security reviews
+
+A threat-model and trust-boundary security review was completed prior to v1.0.0 across the server, updater, installer, GPU backends, and `tona-app` (covering shutdown/cancel races, non-loopback authentication enforcement, GGUF bounds checks, credential file permissions, Windows argument quoting and atomic writes, and hardware-backed release signing in pull requests `#354`, `#394`, `#395`, `#397`, `#398`, and `#409`).
+
 ## Code signing
 
 Official release signing, build provenance, and key revocation are documented in
@@ -118,5 +145,7 @@ You get:
 - Coordinated disclosure: fix and advisory public within 90 days by default (sooner if the fix is ready or the flaw is
   exploited), date agreed with you. 90 days is not a promise of a fix.
 - A CVE through GitHub ([repository security advisories](https://docs.github.com/en/code-security/security-advisories/working-with-repository-security-advisories/about-repository-security-advisories))
-  and credit if you want it.
+  and public credit in the published advisory and release notes unless you request anonymity.
 - Severity judged by this threat model.
+
+The step-by-step maintainer response runbook (triage, private fork fix, regression test, disclosure timeline, and `--severity security` release) is documented in [docs/maintain/maintainer.md](docs/maintain/maintainer.md#3-security-report). Resolved advisories and reporter credits are published in the repository's [Security advisories](https://github.com/tobias-nawa/tona/security/advisories).

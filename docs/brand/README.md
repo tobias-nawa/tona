@@ -1,0 +1,45 @@
+# Brand assets
+
+Use these files unmodified when writing about or linking to Tona.
+
+## Files
+
+| File | Format | Use |
+|---|---|---|
+| [tona-mark.svg](tona-mark.svg) | SVG (`32x32`) | App icon, favicon, small square avatars |
+| [tona-logo-dark.svg](tona-logo-dark.svg) | SVG (`320x96`) | Horizontal lockup on dark backgrounds |
+| [tona-logo-light.svg](tona-logo-light.svg) | SVG (`320x96`) | Horizontal lockup on light backgrounds |
+| [tona-social-preview.png](tona-social-preview.png) | PNG (`1280x640`) | GitHub social preview and link cards |
+
+## Colors
+
+| Name | Hex | Role |
+|---|---|---|
+| Petrol | `#0f3b3e` | Icon tile, desktop sidebar, light-mode wordmark |
+| Signal Teal | `#0e7c7b` | Borders, focus rings, light-mode cursor and tuna dorsal |
+| Cyan | `#28b9e6` | Dark-mode and icon tuna dorsal |
+| Mint | `#34d399` | Live local indicator, dark-mode cursor |
+
+Do not use orange, amber, or yellow with the Tona mark. Full UI color tokens: [docs/app/design-guide.md](../app/design-guide.md).
+
+## Fonts
+
+- UI and prose: `Schibsted Grotesk` (SIL OFL 1.1)
+- Wordmark and technical readouts: `JetBrains Mono` (SIL OFL 1.1)
+
+## Terminal mark
+
+The tuna mark uses a `20x10` pixel grid. In a terminal, two pixel rows pack into one Unicode half-block line:
+
+```text
+ ▄      ▄██
+  ▀█▄ █▄██████▄▄
+    ██████████████▄
+  ▄█▀ ▀███████████▀▀
+ ▀       ▀█ ▀▀▀▀
+```
+
+## Screenshots
+
+- Control center: [tona-start.png](../images/tona-start.png)
+- Browser chat and notes (`tona app`): [tona-app-chat.png](../images/tona-app-chat.png)

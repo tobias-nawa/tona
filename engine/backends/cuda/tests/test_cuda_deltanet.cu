@@ -55,18 +55,51 @@ Inputs make_inputs(int nb) {
             random_vec((size_t)kVHeads * kS * kS, -0.2f, 0.2f)};
 }
 
-// Runs the one-block kernel (split 1) or the split kernels; returns output and state
+struct RunOut {
+    std::vector<float> out, state;
+    std::vector<int8_t> xq, xq_ref;
+    std::vector<Q8Meta> meta, meta_ref;
+};
+
+// Runs the one-block kernel (split 1) or the split kernels; returns output, state, and fused Q8_1 buffers
 template <int NB, bool SO>
-void run(const Inputs& in, int split, bool sigmoid, std::vector<float>& out, std::vector<float>& state) {
+RunOut run(const Inputs& in, int split, bool sigmoid) {
     float* d[10];
     const std::vector<float>* src[10] = {&in.q,     &in.k,       &in.v,     &in.z,      &in.beta,
                                          &in.alpha, &in.dt_bias, &in.a_log, &in.norm_w, &in.state};
     for (int i = 0; i < 10; ++i) d[i] = to_device(*src[i]);
+    const size_t n_out = (size_t)NB * kVHeads * kS;
+    const size_t n_sub = n_out / 32;
     float* dout = nullptr;
-    cudaMalloc(&dout, (size_t)NB * kVHeads * kS * 4);
-    cudaMemset(dout, 0, (size_t)NB * kVHeads * kS * 4);
-    DeltaNetArgs a{d[0], d[1], d[2],    d[3],    d[4], d[5], d[6],  d[7],   d[8],
-                   d[9], dout, kKHeads, kVHeads, kS,   NB,   1e-6f, sigmoid};
+    int8_t *dxq = nullptr, *dxq_ref = nullptr;
+    Q8Meta *dmeta = nullptr, *dmeta_ref = nullptr;
+    cudaMalloc(&dout, n_out * 4);
+    cudaMalloc(&dxq, n_out);
+    cudaMalloc(&dxq_ref, n_out);
+    cudaMalloc(&dmeta, n_sub * sizeof(Q8Meta));
+    cudaMalloc(&dmeta_ref, n_sub * sizeof(Q8Meta));
+    cudaMemset(dout, 0, n_out * 4);
+    cudaMemset(dxq, 0, n_out);
+    cudaMemset(dmeta, 0, n_sub * sizeof(Q8Meta));
+    DeltaNetArgs a{d[0],
+                   d[1],
+                   d[2],
+                   d[3],
+                   d[4],
+                   d[5],
+                   d[6],
+                   d[7],
+                   d[8],
+                   d[9],
+                   dout,
+                   kKHeads,
+                   kVHeads,
+                   kS,
+                   NB,
+                   1e-6f,
+                   sigmoid,
+                   SO ? nullptr : dxq,
+                   SO ? nullptr : dmeta};
     if (split == 1)
         k_deltanet_128<NB, SO><<<kVHeads, 256>>>(a);
     else if (split == 2)
@@ -75,30 +108,52 @@ void run(const Inputs& in, int split, bool sigmoid, std::vector<float>& out, std
         launch_deltanet_split<NB, SO, 4>(a, nullptr);
     else
         launch_deltanet_split<NB, SO, 8>(a, nullptr);
+    if constexpr (!SO) launch_quantize_q8(dout, dxq_ref, dmeta_ref, kVHeads * kS, NB, nullptr);
     cudaDeviceSynchronize();
-    out.assign((size_t)NB * kVHeads * kS, 0);
-    state.assign(in.state.size(), 0);
-    cudaMemcpy(out.data(), dout, out.size() * 4, cudaMemcpyDeviceToHost);
-    cudaMemcpy(state.data(), d[9], state.size() * 4, cudaMemcpyDeviceToHost);
+    RunOut r;
+    r.out.assign(n_out, 0);
+    r.state.assign(in.state.size(), 0);
+    r.xq.assign(n_out, 0);
+    r.xq_ref.assign(n_out, 0);
+    r.meta.assign(n_sub, {});
+    r.meta_ref.assign(n_sub, {});
+    cudaMemcpy(r.out.data(), dout, n_out * 4, cudaMemcpyDeviceToHost);
+    cudaMemcpy(r.state.data(), d[9], r.state.size() * 4, cudaMemcpyDeviceToHost);
+    if constexpr (!SO) {
+        cudaMemcpy(r.xq.data(), dxq, n_out, cudaMemcpyDeviceToHost);
+        cudaMemcpy(r.xq_ref.data(), dxq_ref, n_out, cudaMemcpyDeviceToHost);
+        cudaMemcpy(r.meta.data(), dmeta, n_sub * sizeof(Q8Meta), cudaMemcpyDeviceToHost);
+        cudaMemcpy(r.meta_ref.data(), dmeta_ref, n_sub * sizeof(Q8Meta), cudaMemcpyDeviceToHost);
+    }
     for (float* p : d) cudaFree(p);
     cudaFree(dout);
+    cudaFree(dxq);
+    cudaFree(dxq_ref);
+    cudaFree(dmeta);
+    cudaFree(dmeta_ref);
+    return r;
+}
+
+bool q8_eq(const RunOut& r) {
+    return std::memcmp(r.xq.data(), r.xq_ref.data(), r.xq.size()) == 0 &&
+           std::memcmp(r.meta.data(), r.meta_ref.data(), r.meta.size() * sizeof(Q8Meta)) == 0;
 }
 
 template <int NB, bool SO>
 int check(bool sigmoid) {
     const Inputs in = make_inputs(NB);
-    std::vector<float> o1, s1, o, s;
-    run<NB, SO>(in, 1, sigmoid, o1, s1);
-    int fails = 0;
+    const RunOut r1 = run<NB, SO>(in, 1, sigmoid);
+    int fails = (!SO && !q8_eq(r1)) ? 1 : 0;
+    if (fails) std::printf("NB %d split 1 fused q8 DIFFERS\n", NB);
     for (const int split : {2, 4, 8}) {
-        run<NB, SO>(in, split, sigmoid, o, s);
-        const bool same_state = std::memcmp(s.data(), s1.data(), s.size() * 4) == 0;
-        const bool same_out = SO || std::memcmp(o.data(), o1.data(), o.size() * 4) == 0;
-        fails += !(same_state && same_out);
-        if (!(same_state && same_out))
-            std::printf("NB %d state_only %d gate %s split %d: state %s, output %s\n", NB, SO,
-                        sigmoid ? "sigmoid" : "silu", split, same_state ? "equal" : "DIFFERS",
-                        same_out ? "equal" : "DIFFERS");
+        const RunOut r = run<NB, SO>(in, split, sigmoid);
+        const bool same_state = std::memcmp(r.state.data(), r1.state.data(), r.state.size() * 4) == 0;
+        const bool same_out = SO || std::memcmp(r.out.data(), r1.out.data(), r.out.size() * 4) == 0;
+        const bool same_q8 = SO || q8_eq(r);
+        if (same_state && same_out && same_q8) continue;
+        ++fails;
+        std::printf("NB %d state_only %d gate %s split %d: state %d output %d q8 %d\n", NB, SO,
+                    sigmoid ? "sigmoid" : "silu", split, same_state, same_out, same_q8);
     }
     return fails;
 }

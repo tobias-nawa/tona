@@ -14,12 +14,14 @@ namespace {
 constexpr int kBlockPool = 16, kBankPool = 8;
 }
 
-IkForward::Impl::Impl(const Inkling2LoopModel& model, int64_t max_ctx_, int max_pass_, int vram_experts_)
+IkForward::Impl::Impl(const Inkling2LoopModel& model, int64_t max_ctx_, int max_pass_, int vram_experts_,
+                      std::vector<int> by_layer)
     : m(model),
       h(model.hp()),
       sched(model.hp().schedule()),
       max_ctx(max_ctx_),
       vram_experts(vram_experts_),
+      vram_experts_by_layer(std::move(by_layer)),
       max_pass(max_pass_) {
     cuda_check(cudaStreamCreate(&st), "stream");
     cuda_check(cudaEventCreateWithFlags(&ev_fork, cudaEventDisableTiming), "event");
@@ -31,7 +33,7 @@ IkForward::Impl::Impl(const Inkling2LoopModel& model, int64_t max_ctx_, int max_
     row_part_buf.alloc(4 * kIkRowPartFloats * sizeof(float));
     use_graph = !env::flag("TONA_IK_GRAPH_OFF");
     max_pass = (int)std::clamp<int64_t>(env::integer("TONA_IK_MAX_PASS", max_pass), 8, kIkWidestPass);  // test switch
-    use_fp8_dense = dense_fp8_enabled() && (vram_experts < 0 || vram_experts >= (int)h.n_expert);
+    use_fp8_dense = dense_fp8_enabled() && all_experts_resident();
     if (use_fp8_dense) {
         fp8_max_k_ = std::max<size_t>(h.d, static_cast<size_t>(h.n_head) * h.head_dim);
         fp8_x8_.alloc(4 * static_cast<size_t>(max_pass) * fp8_max_k_);
@@ -475,8 +477,9 @@ std::vector<float> IkForward::Impl::step(int32_t token, ref::Trace* tr) {
     return logits;
 }
 
-IkForward::IkForward(const Inkling2LoopModel& m, int64_t max_ctx, int max_pass, int vram_experts)
-    : p_(std::make_unique<Impl>(m, max_ctx, max_pass, vram_experts)) {}
+IkForward::IkForward(const Inkling2LoopModel& m, int64_t max_ctx, int max_pass, int vram_experts,
+                     std::vector<int> vram_experts_by_layer)
+    : p_(std::make_unique<Impl>(m, max_ctx, max_pass, vram_experts, std::move(vram_experts_by_layer))) {}
 int IkForward::max_pass() const { return p_->max_pass; }
 IkForward::~IkForward() = default;
 std::vector<float> IkForward::step(int32_t token, ref::Trace* trace) { return p_->step(token, trace); }
