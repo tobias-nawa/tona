@@ -67,8 +67,110 @@ void Mega::compute_cpu_experts(uint32_t l, int nb) {
     const double dt = seconds_since<std::chrono::steady_clock>(t0);
     stats_.cpu_s += dt;
     // Experts that are read from the page cache would count their page faults as slowness of the CPU
-    if (!fake_cpu && n_pinned == (int)E.size()) cpu_cost_.observe(n_pinned, dt * 1e6);
+    if (!fake_cpu && n_pinned == (int)E.size()) cpu_cost_.observe(n_pinned, dt * 1e6, nb);
     log_cpu_cost(E.size(), dt * 1e6, cpu_cost_.ratio());
+}
+
+namespace {
+
+struct ProbeBufs {
+    std::vector<int8_t> xq;
+    std::vector<cpu::Q8Meta> xm;
+    std::vector<float> w;
+    std::vector<int64_t> y;
+    bool warmed = false;
+
+    double time_us(const std::vector<cpu::ExpertW>& E, int64_t d, int64_t ff, int nb, cpu::ExpertScratch& scratch) {
+        const size_t n = E.size();
+        const size_t nd = (size_t)nb * (size_t)d;
+        if (xq.size() < nd) xq.assign(nd, 0);
+        if (xm.size() < nd / 32) xm.assign(nd / 32, {0.01f, 0, 0});
+        if (w.size() < (size_t)nb * n) w.assign((size_t)nb * n, 0.25f);
+        if (y.size() < nd) y.assign(nd, 0);
+        const cpu::FfnArgs args{E, d, ff, xq.data(), xm.data(), nb, w.data()};
+        const auto t0 = std::chrono::steady_clock::now();
+        cpu::experts_ffn_fix(args, y.data(), scratch);
+        return seconds_since<std::chrono::steady_clock>(t0) * 1e6 / (double)n;
+    }
+
+    bool probe_layer(const MoeWeights& S, const LayerCache& C, const PinLayer& P, cpu::ExpertScratch& scratch,
+                     std::pair<double, double>& out);
+};
+
+std::vector<cpu::ExpertW> pick_pinned_batch(const MoeWeights& S, const LayerCache& C, const PinLayer& P, size_t skip,
+                                            size_t want) {
+    std::vector<cpu::ExpertW> E;
+    const TensorInfo* gate = S.gate_exps;
+    const uint32_t t_gate = gate ? gate->type : 0;
+    size_t seen = 0;
+    for (size_t e = 0; e < P.idx.size() && E.size() < want; e++) {
+        const int j = P.idx[e];
+        if (j < 0) continue;
+        if (seen++ < skip) continue;
+        const uint8_t* b = P.host + (size_t)j * C.slot_bytes;
+        E.push_back({t_gate, S.up_exps->type, S.down_exps->type, gate ? b : nullptr, b + C.off_up, b + C.off_down});
+    }
+    return E;
+}
+
+bool should_calibrate_cpu_cost() {
+    if (env::text("TONA_CPU_US") || env::text("TONA_PLAN") || env::text("TONA_CPU_FAKE")) return false;
+    const int64_t adapt = env::integer("TONA_CPU_ADAPT", 1);
+    return adapt == 2 || (adapt != 0 && !backend::deterministic());
+}
+
+bool ProbeBufs::probe_layer(const MoeWeights& S, const LayerCache& C, const PinLayer& P, cpu::ExpertScratch& scratch,
+                            std::pair<double, double>& out) {
+    const int64_t d = (int64_t)S.up_exps->dims[0], ff = (int64_t)S.up_exps->dims[1];
+    if (!warmed) {
+        const auto Ew = pick_pinned_batch(S, C, P, 0, 4);
+        if (!Ew.empty()) {
+            time_us(Ew, d, ff, 1, scratch);
+            time_us(Ew, d, ff, 4, scratch);
+            warmed = true;
+        }
+    }
+    auto E1 = pick_pinned_batch(S, C, P, 4, 4);
+    if (E1.empty()) E1 = pick_pinned_batch(S, C, P, 0, 4);
+    if (E1.empty()) return false;
+    auto E4 = pick_pinned_batch(S, C, P, 8, 4);
+    if (E4.empty()) E4 = E1;
+    const double u1 = time_us(E1, d, ff, 1, scratch);
+    const double u4 = time_us(E4, d, ff, 4, scratch);
+    out = {u1, std::max(0.0, (u4 - u1) / 3.0)};
+    return true;
+}
+
+}  // namespace
+
+// Startup CPU expert probe across evenly spaced MoE layers using distinct pinned host experts per call (cold from RAM,
+// no L3 cache reuse and no page faults) to replace the stale 60 us constant with this machine's real cost at nb = 1
+// and per-token slope (Issues #176, #98).
+void Mega::calibrate_cpu_cost() {
+    if (!cpu_mode_ || fake_experts() || pin_.empty() || !cpu_scratch_ || !should_calibrate_cpu_cost()) return;
+    const auto t0 = std::chrono::steady_clock::now();
+    const uint32_t nl = h_.n_layer;
+    constexpr int kSamples = 5;
+    std::vector<double> u1s, slopes;
+    ProbeBufs bufs;
+    for (int s = 0; s < kSamples; s++) {
+        const uint32_t l = (uint32_t)((size_t)s * nl / kSamples);
+        if (l >= nl || !pin_[l].host) continue;
+        std::pair<double, double> sample;
+        if (bufs.probe_layer(m_.moe_weights(l), cache_[l], pin_[l], *cpu_scratch_, sample))
+            u1s.push_back(sample.first), slopes.push_back(sample.second);
+    }
+    if (u1s.empty()) return;
+    std::sort(u1s.begin(), u1s.end());
+    std::sort(slopes.begin(), slopes.end());
+    c_cpu_us_ = std::clamp(u1s[u1s.size() / 2], 5.0, 500.0);
+    const double per_tok = std::clamp(slopes[slopes.size() / 2], 0.0, 200.0);
+    cpu_cost_ = backend::CpuCost(c_cpu_us_, true, per_tok);
+    const double ms = seconds_since<std::chrono::steady_clock>(t0) * 1e3;
+    std::fprintf(stderr,
+                 "CPU expert calibration: %.1f us/expert (+%.1f us/extra token) across %zu layer(s) in %.1f ms "
+                 "(TONA_CPU_US overrides)\n",
+                 c_cpu_us_, per_tok, u1s.size(), ms);
 }
 
 // Refill while the GPU finishes the layer; entered in the next pass
