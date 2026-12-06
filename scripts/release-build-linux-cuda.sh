@@ -108,7 +108,14 @@ python3 "$src/scripts/release_needed.py" --runpath-only "$out/$p-tona-app" ||
     die "tona-app has a RUNPATH entry that is not relative to \$ORIGIN (see above)"
 
 [ "${#binaries[@]}" -gt 0 ] || die "no compiled program among the release assets"
-python3 -I "$src/tools/check_hardening.py" "${binaries[@]}" || die "a release program is not hardened (see above)"
+# tona links no CUDA archive and must carry the full CET property note; tona-server statically links NVIDIA's
+# libcudart_static.a(cudart_static.o), which ships without .note.gnu.property (forcing -z ibt would crash on CET CPUs),
+# so check_hardening.py waives only the ELF-wide CET note while still verifying PIE, full RELRO, NX, canary, FORTIFY,
+# and endbr64 CET instrumentation across all Tona code.
+python3 -I "$src/tools/check_hardening.py" "$out/$p-tona" ||
+    die "tona is not hardened (see above)"
+python3 -I "$src/tools/check_hardening.py" --allow-no-cet-note "$out/$p-tona-server" ||
+    die "tona-server is not hardened (see above)"
 
 # tona-server links cudart_static; only base-system libraries and GCC's libgomp.so.1 may appear in DT_NEEDED.
 python3 "$src/scripts/release_needed.py" "$out/$p-tona-server" libgomp.so.1 ||

@@ -1,7 +1,7 @@
 #!/usr/bin/python3 -I
 """Proves on finished programs that the hardening of engine/cmake/hardening.cmake is in them (a checksec in 100 lines).
 
-Usage: check_hardening.py PROGRAM...
+Usage: check_hardening.py [--allow-no-cet-note] PROGRAM...
 
 Reads the ELF files with readelf (binutils) and fails, naming program and property, when one is missing:
 - PIE: the file is a position-independent executable (ASLR for the image);
@@ -38,7 +38,7 @@ def machine(header: str) -> str:
     return m.group(1).strip() if m else ""
 
 
-def check(path: Path) -> list[str]:
+def check(path: Path, *, allow_no_cet_note: bool = False) -> list[str]:
     """What is missing in the program, as short phrases; empty when it is hardened."""
     header = readelf("-h", str(path))
     segments = readelf("-l", str(path))
@@ -63,16 +63,16 @@ def check(path: Path) -> list[str]:
         missing.append("no stack protector (__stack_chk_fail not imported)")
     if not re.search(r"\b__\w+_chk\b", symbols):
         missing.append("no FORTIFY_SOURCE (no __*_chk import)")
-    missing += check_cpu_marks(path, machine(header), notes)
+    missing += check_cpu_marks(path, machine(header), notes, allow_no_cet_note=allow_no_cet_note)
     return missing
 
 
-def check_cpu_marks(path: Path, arch: str, notes: str) -> list[str]:
+def check_cpu_marks(path: Path, arch: str, notes: str, *, allow_no_cet_note: bool = False) -> list[str]:
     """The CET (x86-64) or BTI (arm64) findings of one program."""
     missing = []
     if "X86-64" in arch and not has_endbr(path):
         missing.append("no CET instrumentation (no endbr64 in the code)")
-    if "X86-64" in arch and not ("IBT" in notes and "SHSTK" in notes):
+    if "X86-64" in arch and not allow_no_cet_note and not ("IBT" in notes and "SHSTK" in notes):
         missing.append("the GNU property note does not mark IBT and SHSTK (an input of the link lacks it)")
     if "AArch64" in arch and "BTI" not in notes:
         missing.append("no BTI marking")
@@ -97,22 +97,28 @@ def has_endbr(path: Path) -> bool:
 
 
 def main(argv: list[str]) -> int:
-    if not argv:
+    allow_no_cet_note = False
+    files = list(argv)
+    if files and files[0] == "--allow-no-cet-note":
+        allow_no_cet_note = True
+        files = files[1:]
+    if not files:
         print(__doc__, file=sys.stderr)
         return 2
     failed = 0
-    for name in argv:
+    for name in files:
         path = Path(name)
         if not path.is_file():
             print(f"{name}: not found", file=sys.stderr)
             failed += 1
             continue
-        missing = check(path)
+        missing = check(path, allow_no_cet_note=allow_no_cet_note)
         if missing:
             failed += 1
             print(f"{name}: NOT hardened: " + "; ".join(missing), file=sys.stderr)
         else:
-            print(f"{name}: hardened (PIE, full RELRO, NX, canary, FORTIFY, CET instrumentation)")
+            note = " (GNU CET note waived for vendor static archive)" if allow_no_cet_note else ""
+            print(f"{name}: hardened (PIE, full RELRO, NX, canary, FORTIFY, CET instrumentation){note}")
     return 1 if failed else 0
 
 
