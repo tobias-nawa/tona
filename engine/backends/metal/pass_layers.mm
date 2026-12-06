@@ -243,13 +243,16 @@ void Pass::attend_tiles(Dispatch& d, int i, SeqState& st, const PassIn& in) {
                   pool_cap_ / 32,
                   0,
                   1.0f / std::sqrt((float)hd)};
-    // Slices of ATTN_SLICE tokens, each a part of its own: in a prefill each gets its own command buffer
-    for (uint32_t t = 0; t < (uint32_t)in.nb; t += ATTN_SLICE) {
+    // Adaptive slices sized by GPU command-buffer time (#179), each its own command buffer in prefill
+    for (uint32_t t = 0; t < (uint32_t)in.nb;) {
+        const uint32_t sl = attn_sizer_.next((uint64_t)in.pos + t, (uint32_t)in.nb - t);
+        attend_pos = (uint64_t)in.pos + t, attend_tok = sl;
         if (t > 0) part(d, "attend");
         p.t_base = t;
         // One query head per threadgroup (qsa_prefill.metal)
         d.run("attend_t", {s_.qfull, st.kv_k[i], st.kv_v[i], s_.bits, s_.o}, p,
-              MTLSizeMake(ceil_div(std::min<uint32_t>(ATTN_SLICE, in.nb - t), 8), h.n_head_kv, group), n1(128));
+              MTLSizeMake(ceil_div(sl, 8), h.n_head_kv, group), n1(128));
+        t += sl;
     }
 }
 

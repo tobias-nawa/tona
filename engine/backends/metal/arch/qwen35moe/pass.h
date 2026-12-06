@@ -8,6 +8,7 @@
 #include <functional>
 #include <vector>
 
+#include "backends/metal/attn_slice.h"
 #include "backends/metal/device.h"
 #include "backends/metal/matmul.h"
 #include "backends/metal/weights.h"
@@ -92,6 +93,9 @@ public:
     // Called before each long part ("attend" slice, "experts") of a prefill: returns the encoder to go on with
     std::function<id<MTLComputeCommandEncoder>(const char*)> split;
     bool concurrent = false;
+    uint64_t attend_pos = 0;
+    uint32_t attend_tok = 0;
+    AttnSliceSizer& attn_sizer() { return attn_sizer_; }
 
 private:
     void bar(Dispatch& d) const {
@@ -137,8 +141,9 @@ private:
     const Qwen35Hparams& h_;
     int64_t max_ctx_;
     int cap_;
-    bool gemm_ = false;               // the pass being encoded is a prefill
-    MvConfig mvc_;                    // the switches of the Coder's path (pass.h), read once
+    bool gemm_ = false;  // the pass being encoded is a prefill
+    MvConfig mvc_;       // the switches of the Coder's path (pass.h), read once
+    AttnSliceSizer attn_sizer_;
     std::vector<int> slot_of_layer_;  // index into the DeltaNet or the attention buffers of a State
     // Scratch [cap][...] per token
     Buf R_, xn_, y_, qkv_, z_, alpha_, beta_, conv_, o_, qfull_, k_tmp_, v_tmp_;
