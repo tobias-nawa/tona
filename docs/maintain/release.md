@@ -208,13 +208,17 @@ computed from the log since the last `vX.Y.Z` tag.
 5. **Test.** Install the draft into a scratch `~/.local/share/tona`, start `tona-server`, run `scripts/golden.sh compare`.
    On a Mac: `macos-arm64-tona`, `tona start`, one request (Metal library found, no Homebrew path left). On Windows (clean
    user, no CUDA Toolkit): `windows-x86_64-tona.exe`, setup, `tona start`, one request, `tona status`.
-6. **Sign and publish:** `scripts/release-sign.sh vX.Y.Z --seq N` (`--expires-days D` default 180, `--severity
-   security`). It checks attestations, hashes and `seq`, writes `manifest.json`, asks for the key password, verifies
-   against the key compiled into `tona`, uploads, asks again, publishes and verifies the published files.
+6. **Sign and publish:** `scripts/release-sign.sh vX.Y.Z --seq N --yubikey` (`--expires-days D` default 180, `--severity
+   security`, or `--pubkey release/backup.pub` with the backup YubiKey). It checks attestations, hashes and `seq`,
+   writes `manifest.json`, signs on the YubiKey 5 PIV Ed25519 key (`slot 9c`, PIN + two hardware touches via
+   `scripts/release_sign_yubikey.py`), verifies against the key compiled into `tona` with `minisign -V -H`, uploads,
+   asks again, publishes and verifies the published files.
 7. **Afterwards**, on a second machine: `tona` shows the update, or by hand the commands below.
 
 Signature: minisign prehashed (`ED`, BLAKE2b-512); trusted comment exactly `tona schema=1 seq=<seq> version=<version>`.
-Sign: `minisign -S -s <key> -m manifest.json -t "<trusted comment>"`.
+Hardware keys: `release/main.pub` (primary YubiKey 5 PIV `slot 9c`) and `release/backup.pub` (backup YubiKey 5 PIV
+`slot 9c`), both generated on-chip (`--algorithm ED25519 --pin-policy ONCE --touch-policy ALWAYS`) and compiled into
+`engine/update/keys.h`. File-key fallback (tests/dry-runs): `minisign -S -s <key> -m manifest.json -t "<trusted comment>"`.
 
 ### Check a release by hand (users)
 
