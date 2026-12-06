@@ -121,13 +121,14 @@ inline int choose_q4_sweep(const Hparams& h, int chunk, size_t usable, int64_t m
     if (override_chunks > 0) return static_cast<int>(std::min<int64_t>(override_chunks, need));
     if (!kQ4SweepAuto) return 1;
     const size_t per = static_cast<size_t>(chunk) * h.n_hc * h.d * sizeof(float);
-    return static_cast<int>(std::clamp<int64_t>(static_cast<int64_t>(usable / 128 / per), 1, need));
+    const int64_t cap = std::min<int64_t>(4, need);
+    return static_cast<int>(std::clamp<int64_t>(static_cast<int64_t>(usable / 64 / per), 1, cap));
 }
 
 inline int choose_q4_prefill_chunk(int64_t max_ctx, size_t usable, int req_ch) {
     if (req_ch < 0) return 0;
     const int64_t cap = std::max<int64_t>(64, std::min<int64_t>(4096, max_ctx));
-    const int64_t auto_sz = (usable >= (48ull << 30)) ? 2048 : (usable >= (12ull << 30) ? 1024 : 512);
+    const int64_t auto_sz = (usable >= (48ull << 30)) ? 2048 : (usable >= (8ull << 30) ? 1024 : 512);
     const int64_t want = (req_ch > 0) ? req_ch : auto_sz;
     return static_cast<int>(std::clamp<int64_t>(want, 64, cap));
 }
@@ -143,12 +144,19 @@ inline void try_plan_q4_borrow(const Hparams& h, size_t expert_bytes, int slots,
     }
 }
 
-// The ring holds the experts outside the slots of a layer (plus a margin: layers differ), inside the prefill pool
+// The ring holds the experts outside the slots of a layer (plus a margin: layers differ), inside the prefill pool.
+// In auto mode (lim.ring_depth < 0) skip the ring when it costs more than one full layer of resident experts: batch-
+// major moe_tail already shares host-expert copies across sweep chunks inside the ~56 MiB double-buffered stage.
 inline void plan_q4_ring(const WeightPlan& wp, const OffloadLimits& lim, int slots, OffloadPlan& p) {
-    if (lim.ring_depth <= 0 || p.prefill_pool_bytes == 0 || slots >= p.n_expert) return;
-    p.ring_depth = lim.ring_depth;
-    p.ring_experts = std::min(p.n_expert, p.n_expert - slots + 8);
-    p.prefill_pool_bytes += static_cast<size_t>(p.ring_depth) * p.ring_experts * q4_ring_expert_bytes(wp.expert_bytes);
+    if (lim.ring_depth == 0 || p.prefill_pool_bytes == 0 || slots >= p.n_expert) return;
+    const int depth = (lim.ring_depth < 0) ? 3 : lim.ring_depth;
+    const int experts = std::min(p.n_expert, p.n_expert - slots + 8);
+    const size_t ring_bytes = static_cast<size_t>(depth) * experts * q4_ring_expert_bytes(wp.expert_bytes);
+    const size_t one_layer = static_cast<size_t>(slots) * wp.expert_bytes;
+    if (lim.ring_depth < 0 && (one_layer == 0 || ring_bytes > one_layer)) return;
+    p.ring_depth = depth;
+    p.ring_experts = experts;
+    p.prefill_pool_bytes += ring_bytes;
 }
 
 inline OffloadPlan plan_q4_offload_vram(const WeightPlan& wp, const Hparams& h, const Q4SeqLayout& sl,

@@ -117,7 +117,7 @@ struct OffloadLimits {
     int requested_prefill_chunk = 0;  // 0 = auto, < 0 = disable chunked prefill
     bool can_map_host = true;         // zero-copy pinned host tok_embd when offloaded
     int sweep_override = 0;           // chunks per sweep, 0 = by the VRAM budget
-    int ring_depth = 0;               // layer buffers of the prefill's expert prefetch ring, 0 = off
+    int ring_depth = -1;              // expert prefetch ring: < 0 = auto, 0 = off, > 0 = forced depth
 };
 
 struct OffloadPlan {
@@ -405,6 +405,7 @@ public:
         slot_stamp_[slot] = ++stamp_;
     }
 
+    int n_expert() const { return n_expert_; }
     int n_slots() const { return n_slots_; }
     bool has_empty() const { return empty_count_ > 0; }
     int slot_expert(int slot) const { return slot_to_exp_[slot]; }

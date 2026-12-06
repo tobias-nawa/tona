@@ -173,6 +173,7 @@ void test_resident_and_offload_plan() {
 
 void test_lru_cache() {
     LruCache c(8, 3);
+    EXPECT(c.n_expert() == 8 && c.n_slots() == 3);
     EXPECT(c.lookup(0) == 0 && c.lookup(1) == 1 && c.lookup(2) == 2 && c.lookup(3) == -1 && !c.has_empty());
     c.touch_slot(0);  // order now: 1 (LRU), 2, 0 (MRU)
     std::vector<uint8_t> pinned(8, 0);
@@ -344,6 +345,12 @@ void test_q4_resident_mtp_plan() {
     lim4090.free_vram = 23200ull * 1024 * 1024;
     const OffloadPlan tight = plan_q4_offload_vram(wp35, q4_35, sl35, lim4090, 930ull * 1024 * 1024);
     EXPECT(tight.dense_fits && tight.resident && tight.mtp_enabled && tight.host_embd);
+    // 12 GB offload: chunk 1024 + 4-chunk sweep, ring skipped in auto mode so borrow_layers stays <= 3
+    lim4090.free_vram = 12000ull * 1024 * 1024;
+    lim4090.max_ctx = 16384;
+    const OffloadPlan off12 = plan_q4_offload_vram(wp35, q4_35, sl35, lim4090, 0);
+    EXPECT(off12.dense_fits && !off12.resident && off12.prefill_chunk == 1024 && off12.sweep_chunks == 4);
+    EXPECT(off12.ring_depth == 0 && off12.borrow_prefill_scratch && off12.borrow_layers <= 3);
     const tona::backend::PassCosts pc_off = cuda_pass_costs_qwen4exp();
     const tona::backend::PassCosts pc_res = cuda_pass_costs_qwen4exp(true, 1008.0);
     EXPECT(pc_res.pass[1] < pc_off.pass[1] && pc_res.fill < pc_off.fill);
@@ -467,6 +474,8 @@ void test_split_pick() {
     // RTX 5060 Ti, Ornith: the best is 64, the model says 128 (9 % off); the timing at start corrects it
     EXPECT(split_formula(AttnModel{36, 448.0, 16, 2, 256}, c4, 3) == 128);
     EXPECT(split_formula(AttnModel{36, 448.0, 32, 4, 256}, c4, 3) == 64);  // four KV heads: the best is 32 (5 % off)
+    EXPECT(m3_attn_splits(128, 1008.0, 32, 8, 128) >= 16 && m3_attn_splits(0, 0.0, 32, 8, 128) == 16);
+    EXPECT(m3_attn_splits(24, 256.0, 32, 8, 128) <= m3_attn_splits(128, 1008.0, 32, 8, 128));
 }
 
 int main() {

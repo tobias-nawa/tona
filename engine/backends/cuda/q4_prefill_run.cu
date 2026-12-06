@@ -72,7 +72,8 @@ void Q4PrefillEngine::run_sweep(const Q4PrefillReq& req, int s0, cudaStream_t st
 // layer whose host experts exceed a ring buffer stages them once for all chunks (moe_tail)
 void Q4PrefillEngine::sweep_layer(const Q4PrefillReq& req, uint32_t l, bool pipe, cudaStream_t st) {
     ring_step(st);
-    const bool tail = pipe && ring_on_ && ring_.oversize(l) && !env::integer("TONA_CUDA_PF_NOTAIL", 0);
+    const bool tail = pipe && (!ring_on_ || ring_.oversize(l)) && !env::integer("TONA_CUDA_PF_NOTAIL", 0);
+    if (tail) tail_prefetch(l, req.offload);
     for (int c = 0; c < sw_.n_chunks; ++c) {
         sweep_attn(req, l, c, st);
         if (env::integer("TONA_PF_DEBUG_SYNC", 0)) cuda_check(cudaStreamSynchronize(st), "dbg");

@@ -13,6 +13,7 @@
 #include "backends/cuda/ik/ik_draft.h"
 #include "backends/cuda/ik/ik_forward.h"
 #include "backends/cuda/ik/ik_vram_plan.h"
+#include "backends/cuda/plan.h"
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
 
@@ -62,7 +63,9 @@ IkVramPlan ik_make_plan(const Inkling2LoopModel& m, const DeviceInfo& dev, int64
                         bool has_drafter = false) {
     const Inkling2Hparams& h = m.hp();
     const int64_t res_mb = env::integer("TONA_VRAM_RESERVE_MB", cuda_default_reserve_mb(dev.has_watchdog));
-    size_t usable = dev.free_vram;
+    double host_ram = backend::free_ram_bytes();
+    const size_t free_ram_b = static_cast<size_t>(std::max(0.0, host_ram));
+    size_t usable = effective_free_vram(dev.free_vram, dev.total_vram, free_ram_b, dev.integrated);
     const double cap_gb = backend::vram_limit_gb();
     if (cap_gb > 0.0) usable = std::min(usable, (size_t)(cap_gb * 1e9));
     const size_t total_w = ik_weight_bytes(m);
@@ -79,7 +82,6 @@ IkVramPlan ik_make_plan(const Inkling2LoopModel& m, const DeviceInfo& dev, int64
     b.native_ctx = (int64_t)h.native_context;
     b.n_expert = (int)h.n_expert;
     b.can_map_host = dev.can_map_host;
-    double host_ram = backend::free_ram_bytes();
     if (const double ram_cap = backend::ram_limit_gb(); ram_cap > 0.0) host_ram = std::min(host_ram, ram_cap * 1e9);
     const int64_t headroom = 1024ll << 20;
     b.free_host_ram = host_ram > (double)headroom ? (int64_t)host_ram - headroom : 1;

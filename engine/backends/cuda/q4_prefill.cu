@@ -49,8 +49,7 @@ Q4PrefillEngine::Q4PrefillEngine(const Qwen4ExpModel& model, const Q4Weights& w,
         }
     }
     if (!available()) return;
-    pipelined_ =
-        ring_plan_.depth > 0 && ring_plan_.sweep > 1 && !w_.resident() && !env::integer("TONA_CUDA_PF_NOPIPE", 0);
+    pipelined_ = ring_plan_.sweep > 1 && !w_.resident() && !env::integer("TONA_CUDA_PF_NOPIPE", 0);
     lane_.resize(pipelined_ ? static_cast<size_t>(std::max(2, ring_plan_.sweep)) : 1);
     for (int i = 0; i < 2; ++i) {
         cuda_check(cudaEventCreateWithFlags(&ev_stage_[i], cudaEventDisableTiming), "q4 pf ev_stage");
