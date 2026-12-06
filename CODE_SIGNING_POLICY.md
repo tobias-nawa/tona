@@ -10,7 +10,7 @@ Official release assets published on GitHub Releases are protected as follows:
 |---|---|---|---|
 | All platforms | `manifest.json` (covers every asset's size and SHA-256) and all release assets | Offline minisign (`release/main.pub`, backup `release/backup.pub`) and GitHub build attestations (`actions/attest`) | Active |
 | macOS (`macos-arm64-*`) | `tona`, `tona-server`, `tona-app`, `libomp.dylib` | Apple Developer ID Application signing and Apple notarization | Active |
-| Windows (`windows-x86_64-*`, `windows-x86_64-cuda-*`) | `tona.exe`, `tona-server.exe`, `tona-app.exe` | Authenticode via [SignPath Foundation](https://signpath.org/) Open Source program | Application pending |
+| Windows (`windows-x86_64-*`, `windows-x86_64-cuda-*`) | `tona.exe`, `tona-server.exe`, `tona-app.exe` | Authenticode via Microsoft [Azure Artifact Signing](https://learn.microsoft.com/azure/artifact-signing/) (`CN=Tobias Nawa, O=Tobias Nawa, L=Puchheim, S=Bavaria, C=DE`, RFC 3161 timestamped) | Active |
 
 Third-party system and driver DLLs on Windows (`nvcuda.dll`, `vcomp140.dll`) are not shipped. The NVIDIA CUDA runtime (`cudart_static.lib`) is statically linked under NVIDIA CUDA Toolkit EULA Attachment A. Every shipped binary's runtime imports are checked during the release build (`scripts/release_imports.py`, `scripts/release_needed.py`).
 
@@ -19,7 +19,7 @@ Third-party system and driver DLLs on Windows (`nvcuda.dll`, `vcomp140.dll`) are
 - Official release artifacts are built exclusively on GitHub-hosted runners from signed `v*` tags via [.github/workflows/release.yml](.github/workflows/release.yml).
 - All GitHub Actions are pinned to full commit SHAs.
 - GitHub immutable releases are enabled. Creating `v*` tags is restricted to repository administrators.
-- The `build-macos` job runs in the protected GitHub `release` environment with required reviewers and a `v*` deployment tag rule.
+- The `build-macos` and `build-windows` jobs run in the protected GitHub `release` environment with a `v*` deployment tag rule (and fail closed if signing credentials are absent).
 - Linux binaries are locally rebuilt and SHA-256 verified against the CI draft before signing (`scripts/release-verify-build.sh`).
 - No developer-built local binaries are signed or published.
 
@@ -48,7 +48,7 @@ If a signing key, certificate, or release credential is suspected of compromise:
 
 1. Halt all signing and release publishing immediately.
 2. Revoke affected credentials and GitHub Actions `release` environment secrets.
-3. Request immediate certificate revocation from the issuing authority (Apple Developer or SignPath Foundation).
+3. Request immediate certificate revocation from the issuing authority (Apple Developer or Microsoft Azure Artifact Signing).
 4. Rotate the minisign release key using the offline backup key (`release/backup.pub`) as documented in [docs/maintain/release.md](docs/maintain/release.md#replace-the-main-key-lost-leaked-or-old).
 5. Publish a GitHub Security Advisory detailing the affected versions, revoked certificates or keys, and user remediation steps.
 

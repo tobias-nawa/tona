@@ -134,4 +134,4 @@ One maintainer. A first reply to issues and pull requests within 14 days, to sec
 
 Tona is free and open source ([MIT](LICENSE)). No paid features, no accounts, no telemetry, no hosted service.
 
-Third-party code: [docs/contribute/licenses.md](docs/contribute/licenses.md). Rules for code, dependencies, models and data: [docs/contribute/licence-policy.md](docs/contribute/licence-policy.md). Code signing: [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) (Windows Authenticode signing via SignPath Foundation pending approval).
+Third-party code: [docs/contribute/licenses.md](docs/contribute/licenses.md). Rules for code, dependencies, models and data: [docs/contribute/licence-policy.md](docs/contribute/licence-policy.md). Code signing: [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) (signed releases via offline minisign, Apple Developer ID + notarization on macOS, and Azure Artifact Signing on Windows).

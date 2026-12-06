@@ -305,3 +305,16 @@ def test_windows_release_names_its_server_with_the_extension(tmp_path):
         wrong = ["--file", f"cpu-server.exe:bin/tona-server:0755:{platform}"]
         with pytest.raises(rm.ManifestError, match=r"bin/tona-server\.exe"):
             run(create_args(assets, out, wrong))
+
+
+def test_refresh_updates_hashes_and_sizes(created):
+    assets, out, _ = created
+    target = assets / "tona"
+    before = json.loads(out.read_text())
+    target.write_bytes(b"signed client binary with authenticode payload\n")
+    run(["refresh", "--dir", str(assets), "--manifest", str(out), "--output", str(out)])
+    after = json.loads(out.read_text())
+    assert [e["asset"] for e in after["files"]] == [e["asset"] for e in before["files"]]
+    entry = next(e for e in after["files"] if e["asset"] == "tona")
+    assert entry["size"] == target.stat().st_size
+    assert entry["sha256"] == rm.sha256_of(target)
