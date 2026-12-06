@@ -8,34 +8,59 @@
 
 namespace tona::gpu {
 
+void Qwen4ExpProgram::gr_down(const GatedResidual& S, float* inject_out, bool fuse_gr, PfGR* rec) {
+    const int64_t r_in = (int64_t)S.down->dims[0], r_out = (int64_t)S.down->elements() / r_in;
+    const void* wdown = hc8_ ? g_.upload_q8_0(*S.down) : g_.upload(*S.down);
+    const bool fast_down = hc8_ && fuse_gr && r_in % 64 == 0 && r_in >= 2048;
+    const int64_t n_inj = S.inject ? (int64_t)S.inject->elements() / r_in : 0;
+    const void* winj = S.inject ? (fast_down ? g_.upload_q8_0(*S.inject) : g_.upload(*S.inject)) : nullptr;
+    if (fast_down) {
+        pb_.op(OP_GR_DOWN, {(void*)wdown, (void*)winj, b_.qxn.q, b_.qxn.meta, b_.lo, inject_out},
+               {(int)r_in, (int)r_out, (int)n_inj}, {1.0f / dm_.hc});
+    } else {
+        pb_.mv_begin();
+        if (hc8_)
+            pb_.add({8, r_in, r_out, wdown, b_.xn, &b_.qxn, b_.lo}, {-1, 0, 1.0f / dm_.hc});
+        else
+            pb_.addw(*S.down, wdown, b_.xn, nullptr, b_.lo, 1.0f / dm_.hc);
+        if (S.inject) pb_.addw(*S.inject, winj, b_.xn, nullptr, inject_out);
+        pb_.mv_end("gr.down");
+    }
+    rec->down = {hc8_ ? 8u : S.down->type, r_in, r_out, wdown};
+    if (S.inject) rec->inject = fast_down ? PfW{8u, r_in, n_inj, winj} : pb_.pw(*S.inject, winj);
+}
+
+void Qwen4ExpProgram::gr_up(const GatedResidual& S, int64_t r_out, bool fuse_gr, PfGR* rec) {
+    const int64_t u_out = (int64_t)S.up->elements() / r_out;
+    const void* wup = hc8_ ? g_.upload_q8_0(*S.up) : g_.upload(*S.up);
+    const int64_t lds_need = MEGA_BMAX * (r_out + r_out / 32 * (int64_t)sizeof(Q8Meta) + 32 * (int64_t)sizeof(float));
+    const bool fast_up =
+        hc8_ && fuse_gr && dm_.hc == 4 && dm_.d % 32 == 0 && r_out % 32 == 0 && lds_need <= XSTAGE_BYTES;
+    if (fast_up) {
+        pb_.op(OP_GR_UP_MIX, {(void*)wup, b_.lo, b_.xn, b_.mixed, b_.qmix.q, b_.qmix.meta},
+               {dm_.hc, dm_.d, (int)r_out});
+    } else {
+        // quantization of lo while gr.up loads it (TONA_FUSE_QUANT=0: a step of its own)
+        static const bool fuse_q = env::integer("TONA_FUSE_QUANT", 1) != 0;
+        if (hc8_ && !fuse_q) pb_.op(OP_QUANT, {b_.lo, b_.qlo.q, b_.qlo.meta}, {(int)r_out});
+        pb_.mv_begin();
+        if (hc8_)
+            pb_.add({8, r_out, u_out, wup, b_.lo, &b_.qlo, b_.gate});
+        else
+            pb_.addw(*S.up, wup, b_.lo, nullptr, b_.gate);
+        pb_.mv_end("gr.up");
+        if (hc8_ && fuse_q) pb_.program().ops->back().i[6] = (int)r_out, pb_.program().ops->back().p[2] = b_.lo;
+        pb_.op(OP_HC_MIX_QUANT, {b_.xn, b_.gate, b_.mixed, b_.qmix.q, b_.qmix.meta}, {dm_.hc, dm_.d});
+    }
+    rec->up = {hc8_ ? 8u : S.up->type, r_out, u_out, wup};
+}
+
 // Gated residual: xn is ready -> down (with silu(./hc)) and inject, up, mix + int8
 void Qwen4ExpProgram::gr(const GatedResidual& S, float* inject_out, PfGR* rec) {
-    const int64_t r_in = (int64_t)S.down->dims[0], r_out = (int64_t)S.down->elements() / r_in;
-    const int64_t u_out = (int64_t)S.up->elements() / r_out;
-    const void* wdown = hc8_ ? g_.upload_q8_0(*S.down) : g_.upload(*S.down);
-    const void* winj = S.inject ? g_.upload(*S.inject) : nullptr;
-    pb_.mv_begin();
-    if (hc8_)
-        pb_.add({8, r_in, r_out, wdown, b_.xn, &b_.qxn, b_.lo}, {-1, 0, 1.0f / dm_.hc});
-    else
-        pb_.addw(*S.down, wdown, b_.xn, nullptr, b_.lo, 1.0f / dm_.hc);
-    if (S.inject) pb_.addw(*S.inject, winj, b_.xn, nullptr, inject_out);
-    pb_.mv_end("gr.down");
-    // quantization of lo while gr.up loads it (TONA_FUSE_QUANT=0: a step of its own)
-    static const bool fuse_q = env::integer("TONA_FUSE_QUANT", 1) != 0;
-    if (hc8_ && !fuse_q) pb_.op(OP_QUANT, {b_.lo, b_.qlo.q, b_.qlo.meta}, {(int)r_out});
-    const void* wup = hc8_ ? g_.upload_q8_0(*S.up) : g_.upload(*S.up);
-    pb_.mv_begin();
-    if (hc8_)
-        pb_.add({8, r_out, u_out, wup, b_.lo, &b_.qlo, b_.gate});
-    else
-        pb_.addw(*S.up, wup, b_.lo, nullptr, b_.gate);
-    pb_.mv_end("gr.up");
-    if (hc8_ && fuse_q) pb_.program().ops->back().i[6] = (int)r_out, pb_.program().ops->back().p[2] = b_.lo;
-    pb_.op(OP_HC_MIX_QUANT, {b_.xn, b_.gate, b_.mixed, b_.qmix.q, b_.qmix.meta}, {dm_.hc, dm_.d});
-    rec->down = {hc8_ ? 8u : S.down->type, r_in, r_out, wdown};
-    rec->up = {hc8_ ? 8u : S.up->type, r_out, u_out, wup};
-    if (S.inject) rec->inject = pb_.pw(*S.inject, winj);
+    static const bool fuse_gr = !env::flag("TONA_MEGA_NO_FUSE_GR");
+    const int64_t r_out = (int64_t)S.down->elements() / (int64_t)S.down->dims[0];
+    gr_down(S, inject_out, fuse_gr, rec);
+    gr_up(S, r_out, fuse_gr, rec);
     rec->norm = g_.upload_f32(*S.norm);
 }
 

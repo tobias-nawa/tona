@@ -83,6 +83,8 @@ private:
     void alloc_moe_buffers();
 
     // --- gated residual and attention steps (residual.cpp)
+    void gr_down(const GatedResidual& S, float* inject_out, bool fuse_gr, PfGR* rec);
+    void gr_up(const GatedResidual& S, int64_t r_out, bool fuse_gr, PfGR* rec);
     void gr(const GatedResidual& S, float* inject_out, PfGR* rec);
     void combine(const float* yy, const float* inj, const GatedResidual* next);
     void feat(uint32_t l);
