@@ -8,6 +8,7 @@
 #include <string>
 
 #include "core/registry.h"
+#include "models/granite_docling/granite_docling.h"
 #include "models/inkling/inkling2_loop.h"
 #include "models/kolibri1/kolibri1.h"
 #include "models/ministral3/ministral3.h"
@@ -26,6 +27,7 @@ std::unique_ptr<backend::Backend> create(const NemotronHMoeModel& m, const backe
 std::unique_ptr<backend::Backend> create(const Inkling2LoopModel& m, const backend::CreateOptions& o);
 std::unique_ptr<backend::Backend> create(const Kolibri1Model& m, const backend::CreateOptions& o);
 std::unique_ptr<backend::Backend> create(const Mistral3Model& m, const backend::CreateOptions& o);
+std::unique_ptr<backend::Backend> create(const GraniteDoclingModel& m, const backend::CreateOptions& o);
 std::unique_ptr<backend::Backend> create_any(const ModelBase& m, const backend::CreateOptions& o);
 std::unique_ptr<qwen3_embed::Embedder> create_qwen3_embed(const qwen3_embed::Model& m, int device);
 

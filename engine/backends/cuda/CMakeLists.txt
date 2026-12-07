@@ -68,6 +68,10 @@ add_library(tona_backend_cuda STATIC
     models/kolibri1/backend.cu
     models/ministral3/forward.cu
     models/ministral3/backend.cu
+    models/granite_docling/vision.cu
+    models/granite_docling/forward.cu
+    models/granite_docling/forward_vision.cu
+    models/granite_docling/backend.cu
     models/qwen3_embed/embedder.cu
     register.cpp)
 # --fmad=false: a multiply and an add stay two roundings, as in the CPU reference; the kernels write fmaf where the
@@ -211,3 +215,11 @@ else()
 endif()
 add_test(NAME qwen3_embed_cuda COMMAND test_qwen3_embed_cuda)
 set_tests_properties(qwen3_embed_cuda PROPERTIES LABELS gpu)
+
+# Granite Docling V2 (500M and 2B shapes) CUDA forward + SigLIP2 vision + DeepStack vs CPU oracle; needs a CUDA GPU
+add_executable(test_cuda_granite_docling tests/test_cuda_granite_docling.cu)
+target_include_directories(test_cuda_granite_docling PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_cuda_granite_docling PRIVATE tona_backend_cuda)
+set_target_properties(test_cuda_granite_docling PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+add_test(NAME cuda_granite_docling COMMAND test_cuda_granite_docling)
+set_tests_properties(cuda_granite_docling PROPERTIES LABELS gpu)
