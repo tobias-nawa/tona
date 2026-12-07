@@ -1,27 +1,27 @@
 # Hardware classes
 
 Tona sizes models continuously to your GPU memory and system RAM from **8 GB VRAM** on PC and **16 GB unified memory** on
-Mac (no fixed hardware buckets). Each backend is optimized for its own platform; the numbers of the AMD reference
+Mac (no fixed hardware buckets). Each backend is optimized for its own platform; the measured hardware numbers of the AMD RX 9060 XT test
 machine are in [reference-platform.md](../backends/reference-platform.md). Classes marked concept below are a **concept**
 for a contributor who owns that hardware: its rates are estimates with the derivation shown.
 
 ## Classes and status
 
-**measured** = verified on real hardware (see linked report). **emulated** = a limit of the reference machine reproduces
+**measured** = verified on real hardware (see linked report). **emulated** = a memory cap on a larger test machine reproduces
 the memory budget (not the bandwidth). **concept only** = needs other hardware or another backend.
 
 | Class | File | Status | Backend |
 |---|---|---|---|
-| PC, 16 GB VRAM, 64 GB RAM (RX 9060 XT) | [pc-16gb-vram.md](pc-16gb-vram.md#64-gb-ram) | measured | `hip-gfx1200` |
+| PC, 16 GB VRAM, 64 GB RAM (RX 9060 XT) | [pc-16gb-vram.md](pc-16gb-vram.md#64-gb-ram) | measured ([RX 9060 XT 7-model sweep](../../research/measurements/2026-12-07-final-sweep-rx9060xt.md)) | `hip-gfx1200` |
 | PC, 16 GB VRAM, 32 GB RAM | [pc-16gb-vram.md](pc-16gb-vram.md#32-gb-ram) | emulated (`MemoryMax`), measured on RX 9060 XT | `hip-gfx1200` |
 | PC, 16 GB VRAM, 16 GB RAM | [pc-16gb-vram.md](pc-16gb-vram.md#16-gb-ram) | emulated | `hip-gfx1200` |
-| PC, 16 GB VRAM, other cards (RDNA3/RDNA4 gfx1201, NVIDIA) | [pc-16gb-vram.md](pc-16gb-vram.md#other-16-gb-cards) | measured (RTX 5060 Ti 16 GB, `cuda`); other AMD via `TONA_HIP_ARCHS` | `cuda` (experimental), `hip` |
+| PC, 16 GB VRAM, other cards (RDNA3/RDNA4 gfx1201, NVIDIA) | [pc-16gb-vram.md](pc-16gb-vram.md#other-16-gb-cards) | measured (RTX 5060 Ti 16 GB, `cuda`); other AMD via `TONA_HIP_ARCHS` | `cuda`, `hip` |
 | PC, 8–12 GB VRAM, 16 / 32 / 64 GB RAM | [pc-12gb-vram.md](pc-12gb-vram.md) | measured ([RTX 4060 Ti 8 GB](../../research/measurements/2026-12-03-cuda-rtx4060ti-8gb.md), [RTX 4070 12 GB](../../research/measurements/2026-12-03-cuda-rtx4070-12gb-suite.md), [HIP 8/12 GB offload](../../research/measurements/2026-12-03-inkling-offload-hip.md)) | `cuda`, `hip` |
-| PC, 24 / 32 GB VRAM, 96 / 128 GB RAM | [pc-24gb-and-larger.md](pc-24gb-and-larger.md) | measured ([RTX 4090 24 GB](../../research/measurements/2026-12-02-v1-rtx4090-suite.md)) | `cuda` (experimental); `hip` (`gfx1100` / `gfx1201`) |
-| Apple silicon, M1 to M6 | [mac-chips.md](mac-chips.md) | reference data for the Mac files | |
-| Mac, 32 GB (M1 Max) | [mac-32gb.md](mac-32gb.md) | measured ([M1 Max 32 GB v1.0 suite](../../research/measurements/2026-12-03-metal-m1max-v1-suite.md)) | `metal` (experimental) |
-| Mac, 16 / 24 GB | [mac-16-24gb.md](mac-16-24gb.md) | continuous fit from 16 GB unified memory | `metal` (experimental) |
-| Mac, 64 GB and larger | [mac-64gb-and-larger.md](mac-64gb-and-larger.md) | continuous fit (resident large models) | `metal` (experimental) |
+| PC, 24 / 32 GB VRAM, 96 / 128 GB RAM | [pc-24gb-and-larger.md](pc-24gb-and-larger.md) | measured ([RTX 4090 24 GB 6-model sweep](../../research/measurements/2026-12-07-cuda-final-sweep-rtx4090.md)) | `cuda`; `hip` (`gfx1100` / `gfx1201`) |
+| Apple silicon, M1 to M6 | [mac-chips.md](mac-chips.md) | chip specs for the Mac files | |
+| Mac, 32 GB (M1 Max) | [mac-32gb.md](mac-32gb.md) | measured ([M1 Max 32 GB 6-model sweep](../../research/measurements/2026-12-07-final-sweep-m1max.md)) | `metal` |
+| Mac, 16 / 24 GB | [mac-16-24gb.md](mac-16-24gb.md) | continuous fit from 16 GB unified memory | `metal` |
+| Mac, 64 GB and larger | [mac-64gb-and-larger.md](mac-64gb-and-larger.md) | continuous fit (resident large models) | `metal` |
 
 A class that needs a new backend: start with [blueprint.md](../backends/blueprint.md) and the page of your
 platform ([CUDA](../backends/cuda.md), [other AMD](../backends/hip-other-amd.md), [Metal](../backends/metal.md),

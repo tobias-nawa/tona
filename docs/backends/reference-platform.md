@@ -24,7 +24,7 @@ column).
   the VRAM budget comes from `/sys/class/drm/card*/device/mem_info_vram_used`. A GPU reset takes the desktop with it.
 - Several agent sessions and the desktop use RAM; the engine runs under `systemd-run -p MemoryMax=` (`TONA_RAM_GB`).
 - **Transparent huge pages must be `madvise` or `always`** (`/sys/kernel/mm/transparent_hugepage/enabled`; `defrag` the
-  same). The reference PC has `enabled=madvise`, `defrag=madvise`. The pinned experts that do not fit the GTT (32.5 GB, half of the RAM; about 4 GB at the service default
+  same). This test PC has `enabled=madvise`, `defrag=madvise`. The pinned experts that do not fit the GTT (32.5 GB, half of the RAM; about 4 GB at the service default
   `--ctx 262144`) are registered memory backed with huge pages; with `never`, or without free 2 MB pages, page-cache
   pressure stalls the GPU queues for seconds per request (idle server, 4.1 GB: 29.6 s of evicted time per 120 s of
   pressure with 4 KB pages, 1.8 s with huge pages, `research/measurements/2026-11-11-evict.md`). The start log names the

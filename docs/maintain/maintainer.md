@@ -40,7 +40,7 @@ Weekly, 45 minutes. Start with the filter `is:open no:label`.
 2. Template incomplete: `needs-info` and S1.
 3. Duplicate: close with the link to the first issue.
 4. Question or idea: move it to Discussions (S2). A feature is built only after a proposal is accepted (S3, `accepted`).
-5. Bug on a supported / reference backend: reproduce it on a machine of that profile, then `confirmed`, or `cannot-repro` with what you ran. No
+5. Bug on a supported backend: reproduce it on a machine of that profile, then `confirmed`, or `cannot-repro` with what you ran. No
    repro from the reporter: `needs-repro`.
 6. Bug on another backend: `backend` plus that backend's label, mention its owner, do not reproduce it. No owner:
    `owner-needed` and S6.
