@@ -270,6 +270,7 @@ function startsBlock(line) {
 function fenced(lines, i) {
   const m = FENCE.exec(lines[i]);
   const mark = m[1];
+  const lang = lines[i].slice(m[0].length).trim().split(/\s+/)[0] || "";
   const body = [];
   let j = i + 1;
   while (j < lines.length) {
@@ -280,9 +281,29 @@ function fenced(lines, i) {
     body.push(lines[j]);
     j++;
   }
+  const text = body.join("\n");
+  const wrap = el("div", "code-block");
+  const head = el("div", "code-head");
+  head.append(el("span", "code-lang", lang || "code"));
+  const copy = el("button", "code-copy", "Copy");
+  copy.type = "button";
+  copy.addEventListener("click", () => {
+    if (!navigator.clipboard || !navigator.clipboard.writeText) {
+      return;
+    }
+    navigator.clipboard.writeText(text).then(() => {
+      copy.textContent = "Copied";
+      clearTimeout(copy._timer);
+      copy._timer = setTimeout(() => {
+        copy.textContent = "Copy";
+      }, 1400);
+    }).catch(() => null);
+  });
+  head.append(copy);
   const pre = el("pre");
-  pre.append(el("code", "", body.join("\n")));
-  return { node: pre, next: j + 1 };
+  pre.append(el("code", "", text));
+  wrap.append(head, pre);
+  return { node: wrap, next: j + 1 };
 }
 
 function quote(lines, i, ctx, depth) {

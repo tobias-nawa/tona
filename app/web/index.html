@@ -10,15 +10,6 @@
 <script type="module" src="/js/main.js"></script>
 </head>
 <body>
-<header class="bar">
-  <img class="brand-mark" src="/icon.svg" alt="" width="22" height="22">
-  <span class="word">tona</span>
-  <span class="local">Runs on this PC</span>
-  <button id="scheduled-open" class="plain" type="button" hidden>Scheduled <span id="scheduled-count" class="sched-count" hidden></span></button>
-  <button id="search-open" class="plain" type="button" aria-keyshortcuts="Control+K" hidden>Search <kbd>Ctrl K</kbd></button>
-  <button id="settings-open" class="plain" type="button" hidden>Settings</button>
-</header>
-
 <div id="reminder-banners" class="rbanners" hidden>
   <div id="catchup-banner" class="rbanner catchup" role="status" hidden>
     <span id="catchup-text" class="rbanner-text"></span>
@@ -41,71 +32,152 @@
 </div>
 
 <main id="signin" class="signin" hidden>
+  <svg class="signin-logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 276 96" role="img" aria-label="tona">
+    <g fill="#0e7c7b"><rect x="58" y="18" width="5" height="5" rx="1.2"/><rect x="64" y="18" width="5" height="5" rx="1.2"/><rect x="10" y="24" width="5" height="5" rx="1.2"/><rect x="52" y="24" width="5" height="5" rx="1.2"/><rect x="58" y="24" width="5" height="5" rx="1.2"/><rect x="16" y="30" width="5" height="5" rx="1.2"/><rect x="22" y="30" width="5" height="5" rx="1.2"/><rect x="40" y="30" width="5" height="5" rx="1.2"/><rect x="52" y="30" width="5" height="5" rx="1.2"/><rect x="58" y="30" width="5" height="5" rx="1.2"/><rect x="64" y="30" width="5" height="5" rx="1.2"/><rect x="70" y="30" width="5" height="5" rx="1.2"/><rect x="76" y="30" width="5" height="5" rx="1.2"/><rect x="22" y="36" width="5" height="5" rx="1.2"/><rect x="28" y="36" width="5" height="5" rx="1.2"/><rect x="40" y="36" width="5" height="5" rx="1.2"/><rect x="46" y="36" width="5" height="5" rx="1.2"/><rect x="52" y="36" width="5" height="5" rx="1.2"/><rect x="58" y="36" width="5" height="5" rx="1.2"/><rect x="64" y="36" width="5" height="5" rx="1.2"/><rect x="70" y="36" width="5" height="5" rx="1.2"/><rect x="76" y="36" width="5" height="5" rx="1.2"/><rect x="82" y="36" width="5" height="5" rx="1.2"/><rect x="88" y="36" width="5" height="5" rx="1.2"/><rect x="94" y="36" width="5" height="5" rx="1.2"/><rect x="28" y="42" width="5" height="5" rx="1.2"/><rect x="34" y="42" width="5" height="5" rx="1.2"/><rect x="40" y="42" width="5" height="5" rx="1.2"/><rect x="46" y="42" width="5" height="5" rx="1.2"/><rect x="52" y="42" width="5" height="5" rx="1.2"/><rect x="58" y="42" width="5" height="5" rx="1.2"/><rect x="64" y="42" width="5" height="5" rx="1.2"/><rect x="70" y="42" width="5" height="5" rx="1.2"/><rect x="76" y="42" width="5" height="5" rx="1.2"/><rect x="82" y="42" width="5" height="5" rx="1.2"/><rect x="88" y="42" width="5" height="5" rx="1.2"/><rect x="94" y="42" width="5" height="5" rx="1.2"/><rect x="100" y="42" width="5" height="5" rx="1.2"/></g>
+    <g fill="#0f3b3e"><rect x="64" y="24" width="5" height="5" rx="1.2"/><rect x="82" y="30" width="5" height="5" rx="1.2"/><rect x="106" y="42" width="5" height="5" rx="1.2"/><rect x="28" y="48" width="5" height="5" rx="1.2"/><rect x="34" y="48" width="5" height="5" rx="1.2"/><rect x="40" y="48" width="5" height="5" rx="1.2"/><rect x="46" y="48" width="5" height="5" rx="1.2"/><rect x="52" y="48" width="5" height="5" rx="1.2"/><rect x="58" y="48" width="5" height="5" rx="1.2"/><rect x="64" y="48" width="5" height="5" rx="1.2"/><rect x="70" y="48" width="5" height="5" rx="1.2"/><rect x="76" y="48" width="5" height="5" rx="1.2"/><rect x="82" y="48" width="5" height="5" rx="1.2"/><rect x="88" y="48" width="5" height="5" rx="1.2"/><rect x="94" y="48" width="5" height="5" rx="1.2"/><rect x="100" y="48" width="5" height="5" rx="1.2"/><rect x="112" y="48" width="5" height="5" rx="1.2"/><rect x="22" y="54" width="5" height="5" rx="1.2"/><rect x="28" y="54" width="5" height="5" rx="1.2"/><rect x="118" y="54" width="5" height="5" rx="1.2"/><rect x="16" y="60" width="5" height="5" rx="1.2"/><rect x="22" y="60" width="5" height="5" rx="1.2"/><rect x="10" y="66" width="5" height="5" rx="1.2"/><rect x="58" y="66" width="5" height="5" rx="1.2"/><rect x="64" y="66" width="5" height="5" rx="1.2"/><rect x="64" y="72" width="5" height="5" rx="1.2"/></g>
+    <g fill="#0a2a2d"><rect x="40" y="54" width="5" height="5" rx="1.2"/><rect x="46" y="54" width="5" height="5" rx="1.2"/><rect x="52" y="54" width="5" height="5" rx="1.2"/><rect x="58" y="54" width="5" height="5" rx="1.2"/><rect x="46" y="60" width="5" height="5" rx="1.2"/><rect x="52" y="60" width="5" height="5" rx="1.2"/><rect x="58" y="60" width="5" height="5" rx="1.2"/></g>
+    <g fill="#5ea6a7"><rect x="64" y="54" width="5" height="5" rx="1.2"/><rect x="70" y="54" width="5" height="5" rx="1.2"/><rect x="76" y="54" width="5" height="5" rx="1.2"/><rect x="82" y="54" width="5" height="5" rx="1.2"/><rect x="88" y="54" width="5" height="5" rx="1.2"/><rect x="94" y="54" width="5" height="5" rx="1.2"/><rect x="100" y="54" width="5" height="5" rx="1.2"/><rect x="106" y="54" width="5" height="5" rx="1.2"/><rect x="112" y="54" width="5" height="5" rx="1.2"/><rect x="64" y="60" width="5" height="5" rx="1.2"/><rect x="70" y="60" width="5" height="5" rx="1.2"/><rect x="76" y="60" width="5" height="5" rx="1.2"/><rect x="82" y="60" width="5" height="5" rx="1.2"/><rect x="88" y="60" width="5" height="5" rx="1.2"/><rect x="94" y="60" width="5" height="5" rx="1.2"/><rect x="100" y="60" width="5" height="5" rx="1.2"/><rect x="106" y="60" width="5" height="5" rx="1.2"/><rect x="76" y="66" width="5" height="5" rx="1.2"/><rect x="82" y="66" width="5" height="5" rx="1.2"/><rect x="88" y="66" width="5" height="5" rx="1.2"/><rect x="94" y="66" width="5" height="5" rx="1.2"/></g>
+    <g fill="#34d399"><rect x="106" y="48" width="5" height="5" rx="1.2"/></g>
+    <text x="140" y="64" font-family="JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="50" font-weight="700" letter-spacing="-1" fill="#0f3b3e">tona</text>
+  </svg>
   <h1>Sign in to tona</h1>
   <p id="signin-text">Open the link that tona-app printed when it started.</p>
   <p class="muted">To print it again: <code>tona-app url</code></p>
 </main>
 
-<main id="app" class="cols" data-screen="chat" hidden>
-  <nav class="side" aria-label="Chats, notes and sources">
-    <div class="tabs" role="tablist" aria-label="Sections">
-      <button id="tab-chats" class="tab" role="tab" type="button" aria-selected="true" aria-controls="panel-chats">Chats</button>
-      <button id="tab-notes" class="tab" role="tab" type="button" aria-selected="false" aria-controls="panel-notes" tabindex="-1">Notes</button>
-      <button id="tab-sources" class="tab" role="tab" type="button" aria-selected="false" aria-controls="panel-sources" tabindex="-1">Sources</button>
+<main id="app" class="cols" data-screen="chat" data-section="chats" hidden>
+  <nav id="rail" class="side" aria-label="Chats, notes and sources">
+    <div class="rail-head">
+      <svg class="brand-logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 276 96" role="img" aria-label="tona">
+        <g fill="#0e7c7b"><rect x="58" y="18" width="5" height="5" rx="1.2"/><rect x="64" y="18" width="5" height="5" rx="1.2"/><rect x="10" y="24" width="5" height="5" rx="1.2"/><rect x="52" y="24" width="5" height="5" rx="1.2"/><rect x="58" y="24" width="5" height="5" rx="1.2"/><rect x="16" y="30" width="5" height="5" rx="1.2"/><rect x="22" y="30" width="5" height="5" rx="1.2"/><rect x="40" y="30" width="5" height="5" rx="1.2"/><rect x="52" y="30" width="5" height="5" rx="1.2"/><rect x="58" y="30" width="5" height="5" rx="1.2"/><rect x="64" y="30" width="5" height="5" rx="1.2"/><rect x="70" y="30" width="5" height="5" rx="1.2"/><rect x="76" y="30" width="5" height="5" rx="1.2"/><rect x="22" y="36" width="5" height="5" rx="1.2"/><rect x="28" y="36" width="5" height="5" rx="1.2"/><rect x="40" y="36" width="5" height="5" rx="1.2"/><rect x="46" y="36" width="5" height="5" rx="1.2"/><rect x="52" y="36" width="5" height="5" rx="1.2"/><rect x="58" y="36" width="5" height="5" rx="1.2"/><rect x="64" y="36" width="5" height="5" rx="1.2"/><rect x="70" y="36" width="5" height="5" rx="1.2"/><rect x="76" y="36" width="5" height="5" rx="1.2"/><rect x="82" y="36" width="5" height="5" rx="1.2"/><rect x="88" y="36" width="5" height="5" rx="1.2"/><rect x="94" y="36" width="5" height="5" rx="1.2"/><rect x="28" y="42" width="5" height="5" rx="1.2"/><rect x="34" y="42" width="5" height="5" rx="1.2"/><rect x="40" y="42" width="5" height="5" rx="1.2"/><rect x="46" y="42" width="5" height="5" rx="1.2"/><rect x="52" y="42" width="5" height="5" rx="1.2"/><rect x="58" y="42" width="5" height="5" rx="1.2"/><rect x="64" y="42" width="5" height="5" rx="1.2"/><rect x="70" y="42" width="5" height="5" rx="1.2"/><rect x="76" y="42" width="5" height="5" rx="1.2"/><rect x="82" y="42" width="5" height="5" rx="1.2"/><rect x="88" y="42" width="5" height="5" rx="1.2"/><rect x="94" y="42" width="5" height="5" rx="1.2"/><rect x="100" y="42" width="5" height="5" rx="1.2"/></g>
+        <g fill="#0f3b3e"><rect x="64" y="24" width="5" height="5" rx="1.2"/><rect x="82" y="30" width="5" height="5" rx="1.2"/><rect x="106" y="42" width="5" height="5" rx="1.2"/><rect x="28" y="48" width="5" height="5" rx="1.2"/><rect x="34" y="48" width="5" height="5" rx="1.2"/><rect x="40" y="48" width="5" height="5" rx="1.2"/><rect x="46" y="48" width="5" height="5" rx="1.2"/><rect x="52" y="48" width="5" height="5" rx="1.2"/><rect x="58" y="48" width="5" height="5" rx="1.2"/><rect x="64" y="48" width="5" height="5" rx="1.2"/><rect x="70" y="48" width="5" height="5" rx="1.2"/><rect x="76" y="48" width="5" height="5" rx="1.2"/><rect x="82" y="48" width="5" height="5" rx="1.2"/><rect x="88" y="48" width="5" height="5" rx="1.2"/><rect x="94" y="48" width="5" height="5" rx="1.2"/><rect x="100" y="48" width="5" height="5" rx="1.2"/><rect x="112" y="48" width="5" height="5" rx="1.2"/><rect x="22" y="54" width="5" height="5" rx="1.2"/><rect x="28" y="54" width="5" height="5" rx="1.2"/><rect x="118" y="54" width="5" height="5" rx="1.2"/><rect x="16" y="60" width="5" height="5" rx="1.2"/><rect x="22" y="60" width="5" height="5" rx="1.2"/><rect x="10" y="66" width="5" height="5" rx="1.2"/><rect x="58" y="66" width="5" height="5" rx="1.2"/><rect x="64" y="66" width="5" height="5" rx="1.2"/><rect x="64" y="72" width="5" height="5" rx="1.2"/></g>
+        <g fill="#0a2a2d"><rect x="40" y="54" width="5" height="5" rx="1.2"/><rect x="46" y="54" width="5" height="5" rx="1.2"/><rect x="52" y="54" width="5" height="5" rx="1.2"/><rect x="58" y="54" width="5" height="5" rx="1.2"/><rect x="46" y="60" width="5" height="5" rx="1.2"/><rect x="52" y="60" width="5" height="5" rx="1.2"/><rect x="58" y="60" width="5" height="5" rx="1.2"/></g>
+        <g fill="#5ea6a7"><rect x="64" y="54" width="5" height="5" rx="1.2"/><rect x="70" y="54" width="5" height="5" rx="1.2"/><rect x="76" y="54" width="5" height="5" rx="1.2"/><rect x="82" y="54" width="5" height="5" rx="1.2"/><rect x="88" y="54" width="5" height="5" rx="1.2"/><rect x="94" y="54" width="5" height="5" rx="1.2"/><rect x="100" y="54" width="5" height="5" rx="1.2"/><rect x="106" y="54" width="5" height="5" rx="1.2"/><rect x="112" y="54" width="5" height="5" rx="1.2"/><rect x="64" y="60" width="5" height="5" rx="1.2"/><rect x="70" y="60" width="5" height="5" rx="1.2"/><rect x="76" y="60" width="5" height="5" rx="1.2"/><rect x="82" y="60" width="5" height="5" rx="1.2"/><rect x="88" y="60" width="5" height="5" rx="1.2"/><rect x="94" y="60" width="5" height="5" rx="1.2"/><rect x="100" y="60" width="5" height="5" rx="1.2"/><rect x="106" y="60" width="5" height="5" rx="1.2"/><rect x="76" y="66" width="5" height="5" rx="1.2"/><rect x="82" y="66" width="5" height="5" rx="1.2"/><rect x="88" y="66" width="5" height="5" rx="1.2"/><rect x="94" y="66" width="5" height="5" rx="1.2"/></g>
+        <g fill="#34d399"><rect x="106" y="48" width="5" height="5" rx="1.2"/></g>
+        <text x="140" y="64" font-family="JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="50" font-weight="700" letter-spacing="-1" fill="#0f3b3e">tona</text>
+      </svg>
+      <button id="rail-toggle" class="icon-btn desk" type="button" title="Collapse sidebar" aria-label="Collapse sidebar" aria-expanded="true">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+      </button>
+      <button id="rail-close" class="icon-btn phone" type="button" title="Back to chat" aria-label="Back to chat">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
     </div>
-    <section id="panel-chats" class="panel" role="tabpanel" aria-labelledby="tab-chats">
-      <div class="panel-head phone">
-        <h2>Chats</h2>
-        <div class="panel-head-acts">
-          <button id="scheduled-open-phone" class="plain" type="button">Scheduled <span class="sched-count-phone" hidden></span></button>
-          <button id="search-open-phone" class="plain" type="button">Search</button>
-          <button id="settings-open-phone" class="plain" type="button">Settings</button>
+
+    <div class="rail-nav">
+      <button id="new-chat" class="nav-row nav-new" type="button">
+        <svg class="ic ic-teal" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        <span class="nav-label">New chat</span>
+      </button>
+      <button id="search-open" class="nav-row desk" type="button" aria-keyshortcuts="Control+K" hidden>
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <span class="nav-label">Search</span>
+        <kbd class="nav-kbd">Ctrl K</kbd>
+      </button>
+      <div class="tabs" role="tablist" aria-label="Sections">
+        <button id="tab-chats" class="nav-row tab" role="tab" type="button" aria-selected="true" aria-controls="panel-chats">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span class="nav-label">Chats</span>
+        </button>
+        <button id="tab-notes" class="nav-row tab" role="tab" type="button" aria-selected="false" aria-controls="panel-notes" tabindex="-1">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
+          <span class="nav-label">Notes</span>
+        </button>
+        <button id="tab-sources" class="nav-row tab" role="tab" type="button" aria-selected="false" aria-controls="panel-sources" tabindex="-1">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+          <span class="nav-label">Sources</span>
+        </button>
+      </div>
+      <button id="scheduled-open" class="nav-row desk" type="button" hidden>
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        <span class="nav-label">Scheduled</span>
+        <span id="scheduled-count" class="sched-count" hidden></span>
+      </button>
+    </div>
+
+    <div class="rail-body">
+      <section id="panel-chats" class="panel" role="tabpanel" aria-labelledby="tab-chats">
+        <div class="panel-head phone">
+          <h2>Chats</h2>
+          <div class="panel-head-acts">
+            <button id="scheduled-open-phone" class="plain" type="button">Scheduled <span class="sched-count-phone" hidden></span></button>
+            <button id="search-open-phone" class="plain" type="button">Search</button>
+            <button id="settings-open-phone" class="plain" type="button">Settings</button>
+          </div>
         </div>
-      </div>
-      <button id="new-chat" class="newbtn" type="button">New chat</button>
-      <ul id="chat-list" class="list"></ul>
-    </section>
-    <section id="panel-notes" class="panel" role="tabpanel" aria-labelledby="tab-notes" hidden>
-      <div class="panel-head phone">
-        <h2>Notes</h2>
-        <div class="panel-head-acts">
-          <button id="scheduled-open-notes" class="plain" type="button">Scheduled <span class="sched-count-phone" hidden></span></button>
-          <button id="search-open-notes" class="plain" type="button">Search</button>
-          <button id="settings-open-notes" class="plain" type="button">Settings</button>
+        <div class="rail-label desk">Recents</div>
+        <ul id="chat-list" class="list"></ul>
+      </section>
+      <section id="panel-notes" class="panel" role="tabpanel" aria-labelledby="tab-notes" hidden>
+        <div class="panel-head phone">
+          <h2>Notes</h2>
+          <div class="panel-head-acts">
+            <button id="scheduled-open-notes" class="plain" type="button">Scheduled <span class="sched-count-phone" hidden></span></button>
+            <button id="search-open-notes" class="plain" type="button">Search</button>
+            <button id="settings-open-notes" class="plain" type="button">Settings</button>
+          </div>
         </div>
-      </div>
-      <label for="note-search" class="sr">Search notes</label>
-      <input id="note-search" class="search" type="search" placeholder="Search notes" autocomplete="off" maxlength="80">
-      <nav id="note-tree" class="treebox" aria-label="Pages"></nav>
-      <button id="note-new" class="pg newpg" type="button"><span class="tw">+</span>New page</button>
-      <p id="note-tree-empty" class="coming" hidden>No pages yet. Notes are Markdown files in a folder on this PC.</p>
-      <p id="notes-skipped" class="coming" hidden></p>
-      <div class="tree-foot">
-        <button id="note-undo" class="plain" type="button">Undo</button>
-        <button id="note-history" class="plain" type="button">Changes</button>
-      </div>
-    </section>
-    <section id="panel-sources" class="panel" role="tabpanel" aria-labelledby="tab-sources" hidden>
-      <div class="panel-head phone">
-        <h2>Sources</h2>
-        <button id="search-open-sources" class="plain" type="button">Search</button>
-        <button id="settings-open-sources" class="plain" type="button">Settings</button>
-      </div>
-      <p class="coming"><b>Coming:</b> every file and page the AI has read, with where it came from.</p>
-    </section>
+        <label for="note-search" class="sr">Search notes</label>
+        <input id="note-search" class="search" type="search" placeholder="Search notes" autocomplete="off" maxlength="80">
+        <nav id="note-tree" class="treebox" aria-label="Pages"></nav>
+        <button id="note-new" class="pg newpg" type="button"><span class="tw">+</span>New page</button>
+        <p id="note-tree-empty" class="coming" hidden>No pages yet. Notes are Markdown files in a folder on this PC.</p>
+        <p id="notes-skipped" class="coming" hidden></p>
+        <div class="tree-foot">
+          <button id="note-undo" class="plain" type="button">Undo</button>
+          <button id="note-history" class="plain" type="button">Changes</button>
+        </div>
+      </section>
+      <section id="panel-sources" class="panel" role="tabpanel" aria-labelledby="tab-sources" hidden>
+        <div class="panel-head phone">
+          <h2>Sources</h2>
+          <div class="panel-head-acts">
+            <button id="search-open-sources" class="plain" type="button">Search</button>
+            <button id="settings-open-sources" class="plain" type="button">Settings</button>
+          </div>
+        </div>
+        <p class="coming">Files and web pages read during your chats will appear here.</p>
+      </section>
+    </div>
+
+    <div class="rail-foot desk">
+      <button id="settings-open" class="nav-row rail-settings" type="button" hidden>
+        <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <span>Settings</span>
+      </button>
+      <span class="local-status" title="Runs locally on this PC">
+        <span class="local-dot" aria-hidden="true"></span>
+        <span>Local</span>
+      </span>
+    </div>
   </nav>
 
   <section class="chat" aria-labelledby="chat-title">
-    <div class="chat-head">
-      <button id="back" class="pback phone" type="button">Chats</button>
-      <h2 id="chat-title">New chat</h2>
-      <div class="actions">
-        <button id="rename" class="plain desk" type="button" disabled>Rename</button>
-        <button id="delete" class="plain desk" type="button" disabled>Delete</button>
-        <button id="canvas-open" class="cv phone" type="button">Canvas</button>
-        <button id="more" class="cv phone" type="button" aria-label="Chat options" disabled>More</button>
+    <header class="chat-head">
+      <div class="chat-head-left">
+        <button id="rail-expand" class="icon-btn rail-expand" type="button" title="Open sidebar" aria-label="Open sidebar">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+        </button>
+        <button id="back" class="icon-btn phone" type="button" title="Menu" aria-label="Menu">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+        </button>
+        <h2 id="chat-title">New chat</h2>
       </div>
-    </div>
+      <div class="actions">
+        <button id="rename" class="quiet-btn desk" type="button" disabled>Rename</button>
+        <button id="delete" class="quiet-btn desk" type="button" disabled>Delete</button>
+        <button id="canvas-toggle" class="quiet-btn canvas-btn desk" type="button" aria-expanded="false" aria-controls="canvas-pane">
+          <svg class="ic ic-teal" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
+          <span>Canvas</span>
+        </button>
+        <button id="canvas-open" class="icon-btn phone" type="button" title="Canvas" aria-label="Canvas">
+          <svg class="ic ic-teal" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
+        </button>
+        <button id="more" class="icon-btn phone" type="button" aria-label="Chat options" title="Chat options" disabled>
+          <svg class="ic ic-fill" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="18" cy="12" r="1.5"/></svg>
+        </button>
+      </div>
+    </header>
     <div id="engine-banner" class="notice" role="status" hidden>
       <span id="engine-banner-text"></span>
       <button id="engine-start" class="send sm" type="button" hidden>Start</button>
@@ -114,13 +186,21 @@
     <p id="notice" class="notice" role="alert" hidden></p>
     <ol id="messages" class="msgs" aria-label="Messages"></ol>
     <p id="status" class="sr" role="status"></p>
-    <form id="compose" class="compose">
-      <label for="input" class="sr">Message</label>
-      <textarea id="input" rows="1" placeholder="Message" autocomplete="off"></textarea>
-      <button id="stop" class="ghost" type="button" hidden>Stop</button>
-      <button id="send" class="send" type="submit">Send</button>
-      <button id="mic" class="mic phone" type="button" disabled aria-label="Dictation is coming" title="Dictation is coming"></button>
-    </form>
+    <div class="compose-wrap">
+      <form id="compose" class="compose">
+        <label for="input" class="sr">Message</label>
+        <textarea id="input" rows="1" placeholder="Ask anything..." autocomplete="off"></textarea>
+        <div class="compose-foot">
+          <span class="compose-hint desk">Runs on this PC</span>
+          <div class="compose-acts">
+            <button id="stop" class="ghost sm" type="button" hidden>Stop</button>
+            <button id="send" class="send-icon" type="submit" aria-label="Send" title="Send">
+              <svg class="ic ic-send" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
   </section>
 
   <section id="note-main" class="notes-main" aria-label="Page">
@@ -181,17 +261,26 @@
       <button class="textlink" type="button" data-prompt="Turn this page into a checklist.">turn notes into a checklist</button>,
       <button class="textlink" type="button" data-prompt="Suggest a better name for this page and rename it.">rename a page</button>
     </p>
-    <form id="note-chat-form" class="compose">
+    <form id="note-chat-form" class="compose compose-inline">
       <label for="note-chat-input" class="sr">Message</label>
       <textarea id="note-chat-input" rows="1" placeholder="Ask or tell tona what to do" autocomplete="off"></textarea>
-      <button id="note-chat-stop" class="ghost" type="button" hidden>Stop</button>
-      <button id="note-chat-send" class="send" type="submit">Send</button>
+      <button id="note-chat-stop" class="ghost sm" type="button" hidden>Stop</button>
+      <button id="note-chat-send" class="send sm" type="submit">Send</button>
     </form>
   </aside>
 
-  <aside class="canvas" aria-label="Canvas">
-    <div class="chead"><h3>Canvas</h3><span>Empty</span></div>
-    <p class="add">Results of this chat will appear here.</p>
+  <aside id="canvas-pane" class="canvas" aria-label="Canvas">
+    <div class="chead">
+      <div class="chead-left">
+        <h3>Canvas</h3>
+      </div>
+      <button id="canvas-close" class="icon-btn" type="button" title="Close canvas" aria-label="Close canvas">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="canvas-body">
+      <p class="add">Documents and artifacts from this chat will appear here.</p>
+    </div>
   </aside>
 
   <section id="scheduled-main" class="sched-main" aria-labelledby="sched-heading">
@@ -240,7 +329,6 @@
     <button id="engine-start-settings" class="ghost" type="button">Start engine</button>
     <button id="engine-stop" class="ghost" type="button">Stop engine</button>
   </div>
-  <p class="muted">More settings are coming.</p>
   <div class="btns">
     <button id="signout" class="ghost" type="button">Sign out</button>
     <button id="settings-close" class="send" type="button">Close</button>
@@ -296,6 +384,7 @@
     <button class="danger" type="button" id="delete-confirm">Delete</button>
   </div>
 </dialog>
+
 <dialog id="note-name-dialog" aria-labelledby="note-name-title">
   <form id="note-name-form" method="dialog">
     <h2 id="note-name-title">New page</h2>

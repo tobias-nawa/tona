@@ -14,9 +14,13 @@ const $ = (id) => document.getElementById(id);
 let current = null; // id of the open chat, or null for a new one
 const list = new ChatList(open);
 const notes = new Notes(screen);
+let selectTab = null;
 let pickSection = null;
 const scheduled = new Scheduled({
   onOpenView: () => {
+    if (selectTab) {
+      selectTab("chats");
+    }
     $("app").dataset.section = "scheduled";
     screen("scheduled");
   },
@@ -47,6 +51,7 @@ const view = new ChatView({
   },
   reload: (id) => (id === current ? open(id) : null),
   engineDown: () => checkEngine(),
+  noteSaved: () => (notes.loaded ? notes.loadTree() : null),
 });
 
 // signIn sends the token of the link once and removes it from the address bar and the history entry.
@@ -92,7 +97,11 @@ async function open(id) {
     current = id;
     list.select(id);
     view.show(chat);
-    $("app").dataset.section = "chats";
+    if (selectTab) {
+      selectTab("chats");
+    } else {
+      $("app").dataset.section = "chats";
+    }
     screen("chat");
   } catch (err) {
     view.notice(err.message);
@@ -104,7 +113,11 @@ function newChat() {
   list.select(null);
   view.show(null);
   view.notice("");
-  $("app").dataset.section = "chats";
+  if (selectTab) {
+    selectTab("chats");
+  } else {
+    $("app").dataset.section = "chats";
+  }
   screen("chat");
   $("input").focus();
 }
@@ -127,8 +140,7 @@ async function openHit(hit, pick) {
 
 function tabs() {
   const all = ["chats", "notes", "sources"];
-  const pick = (name) => {
-    screen(name === "chats" ? "list" : name);
+  const setTab = (name) => {
     $("app").dataset.section = name;
     if (name === "notes") {
       notes.show();
@@ -140,14 +152,20 @@ function tabs() {
       $(`panel-${t}`).hidden = !on;
     }
   };
+  const pick = (name) => {
+    setTab(name);
+    screen(name === "chats" ? "list" : name);
+  };
+  selectTab = setTab;
   pickSection = pick;
   new Search((hit) => openHit(hit, pick));
   all.forEach((t, i) => {
     const tab = $(`tab-${t}`);
     tab.addEventListener("click", () => pick(t));
     tab.addEventListener("keydown", (ev) => {
-      const step = { ArrowRight: 1, ArrowLeft: -1 }[ev.key];
+      const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 1, ArrowUp: -1 }[ev.key];
       if (step) {
+        ev.preventDefault();
         const next = all[(i + step + all.length) % all.length];
         pick(next);
         $(`tab-${next}`).focus();
@@ -156,13 +174,36 @@ function tabs() {
   });
 }
 
+function setCanvas(openPane) {
+  if (openPane) {
+    $("app").dataset.canvas = "open";
+  } else {
+    delete $("app").dataset.canvas;
+  }
+  $("canvas-toggle").setAttribute("aria-expanded", String(openPane));
+}
+
+function setRail(openRail) {
+  if (openRail) {
+    delete $("app").dataset.rail;
+  } else {
+    $("app").dataset.rail = "closed";
+  }
+  $("rail-toggle").setAttribute("aria-expanded", String(openRail));
+}
+
 function openSettings() {
   checkEngine();
   $("settings").showModal();
 }
 
-// phone adds the controls of the phone layout: back to the list, the canvas and chat options as sheets.
-function phone() {
+// chrome wires desktop collapsible rail/canvas and phone drawer/sheet controls.
+function chrome() {
+  $("rail-toggle").addEventListener("click", () => setRail(false));
+  $("rail-expand").addEventListener("click", () => setRail(true));
+  $("rail-close").addEventListener("click", () => screen("chat"));
+  $("canvas-toggle").addEventListener("click", () => setCanvas($("app").dataset.canvas !== "open"));
+  $("canvas-close").addEventListener("click", () => setCanvas(false));
   $("back").addEventListener("click", () => screen("list"));
   $("scheduled-open-phone").addEventListener("click", () => scheduled.openView(""));
   $("scheduled-open-notes").addEventListener("click", () => scheduled.openView(""));
@@ -231,8 +272,20 @@ async function start() {
   $("scheduled-open").addEventListener("click", () => scheduled.openView(""));
   tabs();
   dialogs();
-  phone();
+  chrome();
   $("new-chat").addEventListener("click", newChat);
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && !document.querySelector("dialog[open]")) {
+      if (view.stop()) {
+        ev.preventDefault();
+      }
+    } else if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === "n") {
+      if (!document.querySelector("dialog[open]")) {
+        ev.preventDefault();
+        newChat();
+      }
+    }
+  });
   const { chats } = await api.chats();
   list.set(chats);
   newChat();

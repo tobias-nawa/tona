@@ -14,7 +14,7 @@ def test_sources(env: Env) -> None:
     env.to_list(page)
     page.click("#tab-sources")
     page.wait_for_selector("#panel-sources:not([hidden])", timeout=WAIT)
-    expect("Coming" in page.inner_text("#panel-sources"), "Sources says it is coming")
+    expect("Files and web pages" in page.inner_text("#panel-sources"), "Sources shows its empty state")
     env.shot(page, "sources")
 
 
@@ -24,7 +24,8 @@ def test_canvas(env: Env) -> None:
         page.click("#canvas-open")
         page.wait_for_selector("#canvas-sheet[open]", timeout=WAIT)
     else:
-        expect(page.locator(".canvas").is_visible(), "the canvas column shows at 1280 px")
+        page.click("#canvas-toggle")
+        expect(page.locator(".canvas").is_visible(), "the canvas column opens on click at 1280 px")
     env.shot(page, "canvas")
 
 
