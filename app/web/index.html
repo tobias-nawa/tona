@@ -187,6 +187,13 @@
     <ol id="messages" class="msgs" aria-label="Messages"></ol>
     <p id="status" class="sr" role="status"></p>
     <div class="compose-wrap">
+      <div id="compact-recovery" class="recovery-bar" role="status" aria-live="polite" hidden>
+        <span id="recovery-dot" class="recovery-dot" aria-hidden="true" hidden></span>
+        <span id="recovery-text" class="recovery-text"></span>
+        <div id="recovery-acts" class="recovery-acts" hidden>
+          <button id="compact-new" class="ghost sm" type="button">Start new chat</button>
+        </div>
+      </div>
       <div id="queue-bar" class="queue-bar" role="status" aria-live="polite" hidden>
         <span class="queue-tag">Queued</span>
         <span id="queue-text" class="queue-text"></span>

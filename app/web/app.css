@@ -276,6 +276,43 @@ pre code { background: none; padding: 0; color: inherit; border-radius: 0; }
 .welcome { margin: auto; color: var(--muted); text-align: center; max-width: 30em; font-size: 15px; padding: 24px 0; }
 .welcome-title { margin: 0 0 6px; font-size: 22px; font-weight: 600; letter-spacing: -0.02em; color: var(--ink); }
 .welcome-sub { margin: 0; font-size: 14px; color: var(--muted); }
+.msg.archived { opacity: 0.72; }
+.msg.compact { list-style: none; padding: 4px 0; }
+.compact-divider { width: 100%; }
+.compact-summary {
+  list-style: none; display: flex; align-items: center; gap: 12px; cursor: pointer;
+  color: var(--muted); font-size: 12px; font-weight: 500; user-select: none;
+  transition: color 110ms ease;
+}
+.compact-summary::-webkit-details-marker { display: none; }
+.compact-summary:hover { color: var(--ink); }
+.compact-line { flex: 1; height: 1px; background: var(--line); }
+.compact-label {
+  flex: none; display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 6px; border-radius: 6px; font-variant-numeric: tabular-nums;
+}
+.compact-chev { flex: none; transition: transform 130ms ease; }
+.compact-divider[open] .compact-label { color: var(--petrol); }
+.compact-divider[open] .compact-chev { transform: rotate(180deg); }
+.compact-body {
+  margin-top: 10px; padding: 12px 16px; border-radius: 10px;
+  background: var(--rail); border: 1px solid var(--line);
+  font-size: 13.5px; line-height: 1.6; color: var(--ink-soft);
+}
+.compact-body ul { list-style-type: disc; }
+.recovery-bar {
+  width: 100%; max-width: 680px; margin: 0 auto 8px; padding: 10px 14px;
+  border-radius: 10px; background: var(--rail); border: 1px solid var(--line-strong);
+  border-left: 3px solid var(--teal);
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 10px;
+  font-size: 13.5px; color: var(--ink);
+}
+.recovery-dot {
+  width: 7px; height: 7px; border-radius: 50%; flex: none;
+  background: var(--teal); animation: tona-pulse 1.4s ease-in-out infinite;
+}
+.recovery-text { flex: 1 1 240px; min-width: 0; }
+.recovery-acts { display: flex; align-items: center; gap: 8px; flex: none; }
 
 /* Floating composer and queued strip */
 .compose-wrap { padding: 6px 24px 22px; flex: none; }
@@ -692,6 +729,8 @@ dialog.sheet[open] { display: grid; gap: 10px; }
   .msg, .bot, .you { font-size: 16px; }
   .notice { margin: 10px 16px 0; }
   .compose-wrap { padding: 6px 12px max(10px, env(safe-area-inset-bottom)); }
+  .recovery-bar { padding: 10px 12px; }
+  .recovery-acts { width: 100%; justify-content: flex-end; }
   .queue-bar { padding: 4px 6px 4px 12px; gap: 6px; }
   .queue-now { min-height: 44px; min-width: 44px; padding: 0 10px; font-size: 13.5px; }
   .queue-cancel { width: 44px; height: 44px; }

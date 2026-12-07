@@ -1,108 +1,16 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// The chat in the middle: messages, live streaming, prefill indicator, and non-blocking message queue.
+// The chat in the middle: messages, live streaming, prefill indicator, compaction, and non-blocking message queue.
 // Text is set with textContent only, so model output can never become markup.
-import { notesApi, send } from "./api.js";
-import { assistantActions, userActions, welcomeScreen } from "./chat-actions.js";
+import { api, notesApi, send } from "./api.js";
+import { welcomeScreen } from "./chat-actions.js";
+import { CompactRecovery, compactDivider } from "./chat-compact.js";
 import { MessageQueue } from "./chat-queue.js";
-import { ComposerAttachments, renderSentChips } from "./composer-attach.js";
-import { renderMarkdown } from "./markdown.js";
+import { messageNode, noteNameFrom, thinkingBlock } from "./chat-render.js";
+import { ComposerAttachments } from "./composer-attach.js";
 import { buildModelCard } from "./model-card.js";
 
 const $ = (id) => document.getElementById(id);
-const EMPTY_LINKS = new Map();
-
-function el(tag, cls, text) {
-  const node = document.createElement(tag);
-  if (cls) {
-    node.className = cls;
-  }
-  if (text !== undefined) {
-    node.textContent = text;
-  }
-  return node;
-}
-
-function thinkingBlock(text, open = false, label = "Thought") {
-  const box = el("details", "thinking");
-  box.open = open;
-  box.append(el("summary", "", label), el("div", "", text));
-  return box;
-}
-
-function prefillDots() {
-  const wrap = el("div", "prefill-dots");
-  wrap.setAttribute("aria-label", "Preparing answer");
-  wrap.append(el("span"), el("span"), el("span"));
-  return wrap;
-}
-
-function noteNameFrom(title, content) {
-  const base = (title && title !== "New chat" ? title : content.split("\n")[0] || "Chat note")
-    .replace(/[/\\:*?"<>|#`]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 60);
-  return base || "Chat note";
-}
-
-function messageBody(m, streaming) {
-  if (m.role === "assistant" && !streaming) {
-    const body = el("div", "md");
-    body.append(renderMarkdown(m.content || "", EMPTY_LINKS, () => {}));
-    return body;
-  }
-  if (m.role === "user") {
-    const bubble = el("div", "user-bubble");
-    if (m.attachments && m.attachments.length > 0) {
-      bubble.append(renderSentChips(m.attachments));
-    }
-    if (m.content) {
-      bubble.append(el("span", "", m.content));
-    }
-    return bubble;
-  }
-  return el("span", streaming ? "stream-text" : "", m.content || "");
-}
-
-function messageActionRow(m, opts) {
-  if (opts.streaming) {
-    return null;
-  }
-  if (m.role === "assistant" && m.content) {
-    return assistantActions(m.content, opts);
-  }
-  if (m.role === "user" && opts.isLastUser && opts.onEdit) {
-    return userActions(m.content || "", opts.onEdit);
-  }
-  return null;
-}
-
-// messageNode builds one message; the answer node keeps references to update it while it streams.
-function messageNode(m, opts = {}) {
-  const li = el("li", `msg ${m.role}`);
-  const streaming = Boolean(opts.streaming);
-  const parts = { li, thinking: null, prefill: null, text: messageBody(m, streaming) };
-  if (m.reasoning) {
-    const label = opts.thinkLabel || (streaming ? "Thinking..." : "Thought");
-    parts.thinking = thinkingBlock(m.reasoning, streaming, label);
-    li.append(parts.thinking);
-  }
-  if (streaming && m.role === "assistant" && !m.content && !m.reasoning) {
-    li.classList.add("is-prefilling");
-    parts.prefill = prefillDots();
-    li.append(parts.prefill);
-  }
-  li.append(parts.text);
-  if (m.stopped) {
-    li.append(el("span", "cut", "Stopped before the end."));
-  }
-  const actions = messageActionRow(m, opts);
-  if (actions) {
-    li.append(actions);
-  }
-  return parts;
-}
 
 export class ChatView {
   constructor(callbacks) {
@@ -126,6 +34,10 @@ export class ChatView {
       onSendNow: () => this.sendNow(),
       onCancel: () => this.cancelQueued(),
     });
+    this.recovery = new CompactRecovery({
+      onNewChat: () => this.cb.onNewChat?.(),
+    });
+    this.compacting = false;
     this.wire();
   }
 
@@ -173,10 +85,43 @@ export class ChatView {
   // cancelForSwitch clears any queued message and stops an active stream when switching to another chat.
   cancelForSwitch() {
     this.queue.clear();
+    this.recovery.hide();
     if (this.controller) {
       this.abortedByUser = true;
       this.sendQueuedNow = false;
       this.controller.abort();
+    }
+  }
+
+  // autoSummarizeAndRetry summarizes earlier turns in the background once and retries the pending message.
+  async autoSummarizeAndRetry(pending) {
+    if (this.compacting || this.activeChatId !== pending.id) {
+      return;
+    }
+    this.compacting = true;
+    this.notice("");
+    this.recovery.showSummarizing();
+    this.cb.onStreaming?.(true);
+    try {
+      await api.compact(pending.id);
+      if (this.activeChatId !== pending.id) {
+        return;
+      }
+      await this.cb.reload(pending.id);
+      this.recovery.hide();
+      this.compacting = false;
+      await this.sendContent(pending.content, pending.attachments, { autoSummarized: true });
+    } catch {
+      this.compacting = false;
+      this.cb.onStreaming?.(false);
+      if (this.activeChatId === pending.id) {
+        this.recovery.showTooLong();
+      }
+    } finally {
+      if (this.compacting) {
+        this.compacting = false;
+        this.cb.onStreaming?.(false);
+      }
     }
   }
 
@@ -232,10 +177,44 @@ export class ChatView {
     }
   }
 
+  renderHistory(chat, msgs) {
+    let lastCompactIdx = -1;
+    let lastUserIdx = -1;
+    let lastAsstIdx = -1;
+    msgs.forEach((m, idx) => {
+      if (m.role === "compact") {
+        lastCompactIdx = idx;
+      } else if (m.role === "user") {
+        lastUserIdx = idx;
+      } else if (m.role === "assistant") {
+        lastAsstIdx = idx;
+      }
+    });
+    this.lastUserPrompt = lastUserIdx >= 0 ? msgs[lastUserIdx].content || "" : "";
+    return msgs.map((m, idx) => {
+      if (m.role === "compact") {
+        return compactDivider(m);
+      }
+      const node = messageNode(m, {
+        isLastUser: idx === lastUserIdx,
+        canRegenerate: idx === lastAsstIdx && Boolean(this.lastUserPrompt),
+        thinkLabel: chat ? this.thinkLabels.get(`${chat.id}:${idx}`) : undefined,
+        onEdit: (text) => this.editPrompt(text),
+        onRegenerate: () => this.regenerate(),
+        onSaveNote: (text) => this.saveToNotes(text),
+      }).li;
+      if (lastCompactIdx >= 0 && idx < lastCompactIdx) {
+        node.classList.add("archived");
+      }
+      return node;
+    });
+  }
+
   show(chat) {
     const nextId = chat ? chat.id : null;
     if (nextId !== this.activeChatId) {
       this.queue.clear();
+      this.recovery.hide();
       this.activeChatId = nextId;
     }
     this.chatTitle = chat ? chat.title : "New chat";
@@ -243,27 +222,7 @@ export class ChatView {
     $("rename").disabled = !chat;
     $("delete").disabled = !chat;
     $("more").disabled = !chat;
-    const msgs = chat?.messages || [];
-    let lastUserIdx = -1;
-    let lastAsstIdx = -1;
-    msgs.forEach((m, idx) => {
-      if (m.role === "user") {
-        lastUserIdx = idx;
-      } else if (m.role === "assistant") {
-        lastAsstIdx = idx;
-      }
-    });
-    this.lastUserPrompt = lastUserIdx >= 0 ? msgs[lastUserIdx].content || "" : "";
-    const nodes = msgs.map((m, idx) =>
-      messageNode(m, {
-        isLastUser: idx === lastUserIdx,
-        canRegenerate: idx === lastAsstIdx && Boolean(this.lastUserPrompt),
-        thinkLabel: chat ? this.thinkLabels.get(`${chat.id}:${idx}`) : undefined,
-        onEdit: (text) => this.editPrompt(text),
-        onRegenerate: () => this.regenerate(),
-        onSaveNote: (text) => this.saveToNotes(text),
-      }).li,
-    );
+    const nodes = this.renderHistory(chat, chat?.messages || []);
     if (nodes.length === 0) {
       nodes.push(welcomeScreen());
     }
@@ -308,15 +267,16 @@ export class ChatView {
     const attachments = this.attach.take();
     this.input.value = "";
     this.grow();
-    if (this.controller || this.starting) {
+    if (this.controller || this.starting || this.compacting) {
       this.queue.push({ content, attachments });
       return;
     }
     await this.sendContent(content, attachments);
   }
 
-  async sendContent(content, attachments = []) {
+  async sendContent(content, attachments = [], opts = {}) {
     this.notice("");
+    this.recovery.hide();
     let id;
     // A second Enter while the chat is being created queues cleanly instead of creating a second chat
     this.starting = true;
@@ -335,11 +295,12 @@ export class ChatView {
     this.pinned = true;
     this.list.querySelector(".welcome")?.remove();
     const display = content.trim() !== "" ? content : (attachments[0]?.name || "");
-    this.list.append(messageNode({ role: "user", content: display, attachments }).li);
-    await this.stream(id, content, attachments);
+    const userNode = messageNode({ role: "user", content: display, attachments }).li;
+    this.list.append(userNode);
+    await this.stream(id, content, attachments, userNode, opts);
   }
 
-  async stream(id, content, attachments = []) {
+  async stream(id, content, attachments = [], userNode = null, opts = {}) {
     const answer = messageNode({ role: "assistant", content: "" }, { streaming: true });
     answer.li.setAttribute("aria-busy", "true");
     this.list.append(answer.li);
@@ -348,7 +309,21 @@ export class ChatView {
     this.abortedByUser = false;
     this.sendQueuedNow = false;
     this.busy(true);
-    const state = { id, idx: this.list.children.length - 1, answer, text: "", reasoning: "", keepCard: false, thinkStart: 0, thinkDone: false };
+    const state = {
+      id,
+      idx: this.list.children.length - 1,
+      answer,
+      userNode,
+      promptContent: content,
+      promptAttachments: attachments,
+      autoSummarized: Boolean(opts.autoSummarized),
+      autoSummarize: null,
+      text: "",
+      reasoning: "",
+      keepCard: false,
+      thinkStart: 0,
+      thinkDone: false,
+    };
     try {
       await send(id, content, this.controller.signal, (name, data) => this.event(state, name, data), attachments);
     } catch (err) {
@@ -372,6 +347,10 @@ export class ChatView {
     this.abortedByUser = false;
     this.sendQueuedNow = false;
     this.busy(false);
+    if (state.autoSummarize && this.activeChatId === id) {
+      await this.autoSummarizeAndRetry(state.autoSummarize);
+      return;
+    }
     if (!state.keepCard && this.activeChatId === id) {
       await this.cb.reload(id);
     }
@@ -424,11 +403,27 @@ export class ChatView {
       this.cb.updated(data);
     } else if (name === "delta") {
       this.delta(state, data);
+    } else if (name === "context_too_long") {
+      this.handleContextTooLong(state);
     } else if (name === "model_missing" && data?.model) {
       this.showModelCard(state, data.model, data.task || "");
     } else if (name === "error") {
       this.notice(data.message);
     }
+  }
+
+  handleContextTooLong(state) {
+    state.keepCard = true;
+    state.userNode?.remove();
+    if (state.autoSummarized) {
+      this.recovery.showTooLong();
+      return;
+    }
+    state.autoSummarize = {
+      id: state.id,
+      content: state.promptContent,
+      attachments: state.promptAttachments,
+    };
   }
 
   showModelCard(state, model, task) {
@@ -465,6 +460,10 @@ export class ChatView {
 
   failed(state, err) {
     if (err.name === "AbortError") {
+      return;
+    }
+    if (err.code === "context_too_long") {
+      this.handleContextTooLong(state);
       return;
     }
     if (err.code === "model_missing" && err.data?.model) {

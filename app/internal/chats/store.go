@@ -49,14 +49,15 @@ type Attachment struct {
 	Size int    `json:"size,omitempty"`
 }
 
-// Message is one turn. Stopped marks an answer cut short (stop button, engine error).
+// Message is one turn or a persisted compaction boundary (Role == "compact").
 type Message struct {
-	Role        string       `json:"role"`
-	Content     string       `json:"content"`
-	Reasoning   string       `json:"reasoning,omitempty"`
-	Attachments []Attachment `json:"attachments,omitempty"`
-	Time        time.Time    `json:"time"`
-	Stopped     bool         `json:"stopped,omitempty"`
+	Role           string       `json:"role"`
+	Content        string       `json:"content"`
+	Reasoning      string       `json:"reasoning,omitempty"`
+	Attachments    []Attachment `json:"attachments,omitempty"`
+	CompactedCount int          `json:"compacted_count,omitempty"`
+	Time           time.Time    `json:"time"`
+	Stopped        bool         `json:"stopped,omitempty"`
 }
 
 // Meta is what the chat list shows.
