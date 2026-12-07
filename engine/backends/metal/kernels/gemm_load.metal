@@ -163,10 +163,10 @@ inline void gemm_load_w<Q4K>(device const uchar* w, constant GemmParams& P, uint
     }
     const uint sb = k0 >> 8, j32 = (k0 >> 5) & 7u, c = j32 >> 1, h = j32 & 1u;
     device const uchar* blk = w + ulong(r0 + r) * P.row_bytes + sb * 144u;
-    const half2 dm = *(device const half2*)blk;
+    const uint4 hdr = *(device const uint4*)blk;
+    const half2 dm = as_type<half2>(hdr.x);
     uint sc, mn;
-    gemm_k4_sc_mn(j32, *(device const uint*)(blk + 4u), *(device const uint*)(blk + 8u),
-                  *(device const uint*)(blk + 12u), sc, mn);
+    gemm_k4_sc_mn(j32, hdr.y, hdr.z, hdr.w, sc, mn);
     const half dl = dm.x * half(sc), ml = -dm.y * half(mn);
     const uint4 q = *(device const uint4*)(blk + 16u + (c << 5) + (h16 << 4));
     const uint s4 = h << 2;
@@ -294,3 +294,5 @@ inline void gemm_load_w<NVFP4>(device const uchar* w, constant GemmParams& P, ui
                    kfp4_doubled[(q1 >> 28) & 15u]) *
              d;
 }
+
+#include "gemm_load_iq.metal"

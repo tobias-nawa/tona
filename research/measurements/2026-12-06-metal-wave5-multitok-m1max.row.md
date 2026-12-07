@@ -1,0 +1,5 @@
+date: 2026-12-06
+question: Metal Wave 5 — multi-token verify (`mvg2` at `b=2` + fused `mvg_swiglu_q4k` with single-load `q4k_dot32_b2` at `b>=3`) on Apple M1 Max
+setup: Apple M1 Max 32 GB (24-core GPU, battery power), 3-round interleaved A/B (`tona-bench`, `512p` `b=1/2/4`, Qwen4-35B-A3B+MTP, Ornith 1.5, Ministral 3 14B) + `tona-server` E2E (`code`/`prose`, 256 tok) + 9/9 Metal `ctest` + `TONA_DETERMINISTIC=1 tona-check --widths 42`
+result: 9/9 `ctest`, 100% bit-identical across all widths (`b=1..8`); Qwen4+MTP `b=4` **+12.56%** (`59.56 -> 67.04 tok/s`, pass `60.26 -> 52.86 ms`, 0% overlap), `b=2` +0.79%, `b=1` +0.20%; Ornith 1.5 `b=4` **+17.94%** (`69.90 -> 82.44 tok/s`, pass `57.22 -> 48.52 ms`, 0% overlap), `b=2` **+0.90%** (0% overlap), `b=1` +0.62%; Ministral 3 `b=1` -0.04% (0% reg); E2E `tona-server` Qwen4+MTP **+2.95%** `code` (`48.07 -> 49.49 tok/s`, 0% overlap) / **+2.89%** `prose` (`47.71 -> 49.09 tok/s`, 0% overlap)
+file: research/measurements/2026-12-06-metal-wave5-multitok-m1max.md

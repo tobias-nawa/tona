@@ -2,6 +2,7 @@
 // The server is a fake; nothing listens, so any port above 8670 will do (8662 is never used).
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <thread>
 
 #include "client/app.h"
@@ -43,8 +44,19 @@ struct CenterProbe {
         wait_idle_and_drain(c);
     }
     static bool quit(const Center& c) { return c.quit_; }
+    static bool stop_on_exit(const Center& c) { return c.stop_on_exit_; }
+    static bool show_log(const Center& c) { return c.show_log_; }
     static const std::vector<std::string>& argv(const Center& c) { return c.exec_.argv; }
+    static const ExecRequest& exec(const Center& c) { return c.exec_; }
     static const Env& env(const Center& c) { return c.env_; }
+    static void apply(Center& c, const Action& a) { c.apply(a); }
+    static void tick(Center& c) { c.tick(); }
+    static void refresh_loaded(Center& c) { c.refresh_loaded(); }
+    static void refresh_update(Center& c) { c.refresh_update(); }
+    static void set_busy(Center& c, bool on) { c.busy_ = on; }
+    static void background(Center& c, const std::string& w, std::function<std::string()> fn) {
+        c.background(w, std::move(fn));
+    }
 };
 
 }  // namespace tona::client
@@ -54,15 +66,17 @@ namespace {
 constexpr int kOldPort = 8680, kNewPort = 8681;
 
 struct FakeControl : Control {
-    std::string start_error;
-    std::vector<std::string> downloads;
-    std::string start() override { return start_error; }
-    std::string stop() override { return ""; }
-    std::string restart() override { return ""; }
-    std::string download(const std::string& id, const std::string&, const LineFn&) override {
+    std::string start_error, stop_error, restart_error, remove_error;
+    int starts = 0, stops = 0, restarts = 0;
+    std::vector<std::string> downloads, removes;
+    std::string start() override { return starts++, start_error; }
+    std::string stop() override { return stops++, stop_error; }
+    std::string restart() override { return restarts++, restart_error; }
+    std::string download(const std::string& id, const std::string&, const LineFn& on_line) override {
+        if (on_line) on_line("fetching " + id);
         return downloads.push_back(id), "";
     }
-    std::string remove(const std::string&) override { return ""; }
+    std::string remove(const std::string& id) override { return removes.push_back(id), remove_error; }
 };
 
 Env checkout_on(const TempDir& dir) {
@@ -163,6 +177,132 @@ void test_policy_stops_start_and_switch() {
     EXPECT(has(prepare_switch(env, {info(id, "model.gguf", true)}, id), "tona accept " + id));
 }
 
+// Constructor tab / effort / API-key loading (from env var and from tona.conf) and tick/refresh helpers
+void test_constructor_options_and_refresh() {
+    TempDir dir("center-opts");
+    const fs::path key_path = dir.path() / "my-key";
+    std::ofstream(key_path) << "secret-token-value\r\n";
+    Env env = checkout_on(dir);
+    std::ofstream(env.conf) << "TONA_API_KEY=1\nTONA_EFFORT=high\nTONA_API_KEY_FILE=" << key_path.string() << "\n";
+
+    CenterOptions o = remote();
+    o.tab = "models";
+    Center c_models(env, o, std::make_unique<FakeControl>());
+    EXPECT(CenterProbe::ui(c_models).tab == Tab::Models);
+    EXPECT(CenterProbe::ui(c_models).agents.effort == 2);
+    EXPECT(CenterProbe::ui(c_models).api_key == "secret-token-value");
+
+    set_env("TONA_API_KEY_FILE", key_path.string().c_str());
+    CenterOptions o2 = remote();
+    o2.tab = "agents";
+    Center c_agents(env, o2, std::make_unique<FakeControl>());
+    unset_env("TONA_API_KEY_FILE");
+    EXPECT(CenterProbe::ui(c_agents).tab == Tab::Agents && CenterProbe::ui(c_agents).api_key == "secret-token-value");
+
+    CenterOptions o3 = remote();
+    o3.tab = "settings";
+    Center c_set(env, o3, std::make_unique<FakeControl>());
+    EXPECT(CenterProbe::ui(c_set).tab == Tab::Settings);
+
+    // tick(), refresh_update(), and refresh_loaded() clear switching state once target model is ready
+    UiState& ui = CenterProbe::ui(c_set);
+    CenterProbe::tick(c_set);
+    CenterProbe::refresh_update(c_set);
+    ui.catalog = {info("m-a", "a.gguf", true), info("m-b", "b.gguf", true)};
+    ui.switching_from = "m-a", ui.switching_to = "m-b";
+    ui.server.up = true, ui.server.ready = true, ui.server.model_file = "b.gguf";
+    CenterProbe::refresh_loaded(c_set);
+    EXPECT(ui.loaded_id == "m-b" && ui.switching_to.empty() && ui.switching_from.empty());
+}
+
+// Server and model background actions: Start, Restart, Stop, Download, DownloadRecommended, Remove, Switch, busy guard
+void test_server_and_model_actions() {
+    TempDir dir("center-actions");
+    auto control = std::make_unique<FakeControl>();
+    FakeControl* fake = control.get();
+    Center c(checkout_on(dir), remote(), std::move(control));
+
+    CenterProbe::apply(c, {ActionKind::None, ""});
+    CenterProbe::apply(c, {ActionKind::StartServer, ""});
+    CenterProbe::wait_idle_and_drain(c);
+    CenterProbe::apply(c, {ActionKind::RestartServer, ""});
+    CenterProbe::wait_idle_and_drain(c);
+    CenterProbe::apply(c, {ActionKind::StopServer, ""});
+    CenterProbe::wait_idle_and_drain(c);
+    EXPECT(fake->starts == 1 && fake->restarts == 1 && fake->stops == 1);
+
+    // Download, DownloadRecommended, Remove (with error surfaced in ui.message)
+    const std::string id = policy_model();
+    UiState& ui = CenterProbe::ui(c);
+    ModelCard card;
+    card.id = id, card.name = "Test";
+    ui.offer.cards.push_back(card);
+    CenterProbe::apply(c, {ActionKind::DownloadRecommended, ""});
+    CenterProbe::wait_idle_and_drain(c);
+    fake->remove_error = "cannot delete";
+    CenterProbe::apply(c, {ActionKind::Remove, id});
+    CenterProbe::wait_idle_and_drain(c);
+    EXPECT(fake->downloads.size() == 1 && fake->removes.size() == 1 && has(ui.message, "cannot delete"));
+
+    // Busy guard blocks concurrent background job and SwitchModel
+    CenterProbe::set_busy(c, true);
+    CenterProbe::background(c, "extra", [] { return std::string(); });
+    EXPECT(!ui.message.empty());
+    ui.message.clear();
+    CenterProbe::apply(c, {ActionKind::SwitchModel, "other-id"});
+    EXPECT(!ui.message.empty());
+    CenterProbe::set_busy(c, false);
+
+    // SwitchModel: already-loaded guard, normal switch (fails cleanly on missing catalog entry), and cancel switch
+    ui.loaded_id = "cur-id";
+    CenterProbe::apply(c, {ActionKind::SwitchModel, "cur-id"});
+    EXPECT(!ui.message.empty());
+    CenterProbe::apply(c, {ActionKind::SwitchModel, "missing-id"});
+    CenterProbe::wait_idle_and_drain(c);
+    EXPECT(ui.switching_to.empty() && !ui.message.empty());
+    ui.switching_from = "cur-id", ui.switching_to = "other-id";
+    CenterProbe::apply(c, {ActionKind::SwitchModel, "cur-id"});
+    CenterProbe::wait_idle_and_drain(c);
+}
+
+// Page actions: ToggleLog, UpdateKey, SaveConfig, ApplyRecommendation, ProjectChanged, LaunchAgent, RunInstaller, Quit
+void test_page_and_quit_actions() {
+    TempDir dir("center-page");
+    Center c(checkout_on(dir), remote(), std::make_unique<FakeControl>());
+    UiState& ui = CenterProbe::ui(c);
+
+    CenterProbe::apply(c, {ActionKind::ToggleLog, ""});
+    EXPECT(CenterProbe::show_log(c));
+    CenterProbe::apply(c, {ActionKind::UpdateKey, "r"});
+    ui.settings.dirty = true;
+    CenterProbe::apply(c, {ActionKind::SaveConfig, ""});
+    EXPECT(!ui.settings.dirty);
+    CenterProbe::apply(c, {ActionKind::ApplyRecommendation, ""});
+    EXPECT(!ui.message.empty());
+
+    // LaunchAgent: rejects nonexistent project dir, then succeeds on existing dir with lean tools + effort
+    ui.agents.project = (dir.path() / "missing-proj").string();
+    CenterProbe::apply(c, {ActionKind::LaunchAgent, ""});
+    EXPECT(!CenterProbe::quit(c) && !ui.message.empty());
+    ui.agents.project = dir.path().string();
+    ui.agents.all_tools = false, ui.agents.effort = 0;
+    CenterProbe::apply(c, {ActionKind::ProjectChanged, ""});
+    CenterProbe::apply(c, {ActionKind::LaunchAgent, ""});
+    EXPECT(CenterProbe::quit(c) && CenterProbe::exec(c).chdir == dir.path().string() &&
+           CenterProbe::exec(c).argv.size() == 2);
+
+    // RunInstaller and Quit/QuitAndStop with remember="1"
+    Center c2(checkout_on(dir), remote(), std::make_unique<FakeControl>());
+    CenterProbe::apply(c2, {ActionKind::RunInstaller, ""});
+    EXPECT(CenterProbe::quit(c2) && CenterProbe::argv(c2).size() == 2 && CenterProbe::argv(c2)[1] == "setup");
+    Center c3(checkout_on(dir), remote(), std::make_unique<FakeControl>());
+    CenterProbe::apply(c3, {ActionKind::QuitAndStop, "1"});
+    EXPECT(CenterProbe::quit(c3) && CenterProbe::stop_on_exit(c3));
+    Center c4(checkout_on(dir), remote(), std::make_unique<FakeControl>());
+    CenterProbe::apply(c4, {ActionKind::Quit, "1"});
+    EXPECT(CenterProbe::quit(c4) && !CenterProbe::stop_on_exit(c4));
+}
+
 }  // namespace
 
 int main() {
@@ -171,5 +311,8 @@ int main() {
         test_failed_start_does_not_restart();
         test_policy_accept_records_and_downloads();
         test_policy_stops_start_and_switch();
+        test_constructor_options_and_refresh();
+        test_server_and_model_actions();
+        test_page_and_quit_actions();
     });
 }

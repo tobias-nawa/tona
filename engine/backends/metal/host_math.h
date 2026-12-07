@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "models/qwen4exp/ple.h"
@@ -88,11 +89,44 @@ inline int64_t arena_auto_budget(const MemNow& m) {
         {left(m.ram, m.taken + m.mapped + m.keep), left(m.working_set, m.gpu + m.slack), (int64_t)m.max_buffer});
 }
 
+// Cap Kolibri sparse-attention score scratch to min(32 MiB, 2% of recommendedMaxWorkingSetSize), matching CUDA
+// kScoreBufCap, so 256K-context runs cannot allocate 2 GiB for one scratch buffer.
+inline uint32_t kolibri_score_batch(uint64_t max_ctx, uint32_t cap, uint64_t working_set) {
+    constexpr uint64_t kScoreBufCap = 32ull << 20;
+    const uint64_t limit = working_set > 0 ? std::min(kScoreBufCap, working_set / 50u) : kScoreBufCap;
+    const uint64_t row_bytes = std::max<uint64_t>(1u, max_ctx) * 4u;
+    return (uint32_t)std::clamp<uint64_t>(limit / row_bytes, 1u, std::max<uint32_t>(1u, cap));
+}
+
 // With the governor the start budget only sets where planning ends: the fill (backend::fill_step) and the governor's
 // growth go on while free RAM stays above the reserve, so the arena is planned up to what the GPU's working set
 // leaves. Its blocks (at most 32 MB each) lift the one-buffer limit
 inline int64_t arena_ceiling(const MemNow& m) {
     return m.working_set > m.gpu + m.slack ? (int64_t)(m.working_set - m.gpu - m.slack) : 0;
+}
+
+// Continuous prefill chunk sizing from MTLDevice.recommendedMaxWorkingSetSize (~12 MiB per chunk token, aligned to 32,
+// clamped to [256, cap_default]). Yields 2048 on >= 24 GiB working sets (M1 Max 26.8 GiB), ~896 on 16 GB Macs, and
+// ~448 on 8 GB Macs, avoiding 0.9+ GB prefill scratch pressure on smaller unified-memory Macs.
+inline int metal_prefill_chunk(uint64_t working_set, int cap_default = 2048) {
+    const int hi = std::max(256, cap_default);
+    if (working_set == 0) return hi;
+    const uint64_t raw = (working_set / (12ull << 20)) / 32u * 32u;
+    return (int)std::clamp<uint64_t>(raw, 256u, (uint64_t)hi);
+}
+
+// Select mvg2_ (MB=2) over mvg_ (MB=4) for grouped routed experts: avoids B=3..4 register spills in 8/16-lane Q6K and
+// wide Q4K (k >= 1024), and halves register pressure for all types at b = 2 (slots <= 2 * n_used, max 2 slots/expert).
+inline bool mvg_use_mb2(const std::string& kernel_type, uint32_t k, uint32_t slots, uint32_t n_used,
+                        uint32_t mvg_split) {
+    if (mvg_split == 1u || mvg_split == 2u) return true;
+    if (kernel_type == "Q6K" || (kernel_type == "Q4K" && k >= 1024u)) return true;
+    return slots <= 2u * std::max(1u, n_used);
+}
+
+// Compacted MoE prefill GEMM tile width: use GT=16 (gemmxg16) when average tokens/expert <= 24, else GT=64 (gemmxg).
+inline uint32_t gemm_moe_split(uint32_t slots, uint32_t n_expert) {
+    return slots <= 24u * std::max(1u, n_expert) ? 16u : 64u;
 }
 
 }  // namespace tona::metal

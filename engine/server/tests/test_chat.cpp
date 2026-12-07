@@ -282,6 +282,73 @@ static void test_nemotron_render() {
         p->feed("think</think>\n<tool_call>\n<function=f>\n<parameter=a>\n1\n</parameter>\n</function>\n</tool_call>");
     expect("nemotron parser",
            ev.size() == 2 && ev[1].kind == tona::server::OutputParser::Event::tool_call && ev[1].call.name == "f");
+    bool empty_threw = false;
+    try {
+        (void)n.render_pieces({}, json::array(), true, "");
+    } catch (const std::exception&) {
+        empty_threw = true;
+    }
+    expect("nemotron empty throws", empty_threw);
+}
+
+// Covers Nemotron tool definitions, Python repr quoting/escaping, extra keys, truncated history, and tool turns
+static void test_nemotron_render_tools_and_history() {
+    const auto& n = tona::server::chat_format(tona::ChatFamily::Nemotron);
+    const json tools = json::parse(R"([
+        {
+            "type": "function",
+            "function": {
+                "name": "search",
+                "description": "  find docs  ",
+                "extra_fn": {"k": [null, true, false, 7, "a'b", "c\"d'\\\n\r\t\u0007"]},
+                "parameters": {
+                    "type": "object",
+                    "required": ["query"],
+                    "extra_p": true,
+                    "properties": {
+                        "query": {
+                            "type": ["string", null, true, false, 7, {"k": "a'b", "q": "c\"d'\\\n\r\t\u0007"}],
+                            "description": "  search text  ",
+                            "enum": ["a", "b"],
+                            "default": "it's"
+                        }
+                    }
+                }
+            }
+        },
+        {"name": "bare_fn", "parameters": {"type": "object"}}
+    ])");
+    tona::server::Message sys, t0, u1, a1, a2, a3, t1, t2, u2, a4;
+    sys.role = "system", sys.content = "You are helpful.";
+    t0.role = "tool", t0.content = "leading tool";
+    u1.role = "user", u1.content = "start";
+    a1.role = "assistant", a1.reasoning = "hidden plan", a1.content = "answer 1";
+    a2.role = "assistant", a2.content = "<think>drop me</think>call now";
+    a2.calls.push_back({"c1", "search", json::parse(R"({"query":"x","flag":false,"arr":[1,null],"obj":{"a":"b"}})")});
+    a3.role = "assistant", a3.content = "prefix<think>unclosed";
+    a3.calls.push_back({"c2", "bare_fn", json::object()});
+    t1.role = "tool", t1.content = "res1";
+    t2.role = "tool", t2.content = "res2";
+    u2.role = "user", u2.content = "follow up";
+    a4.role = "assistant", a4.reasoning = "kept plan", a4.content = "final";
+
+    const std::string out = tona::server::render_chat(n, {sys, t0, u1, a1, a2, a3, t1, t2, u2, a4}, tools, true, "low");
+    expect("nemotron sys+tools",
+           out.contains("<|im_start|>system\nYou are helpful.\n\n# Tools") &&
+               out.contains("<function>\n<name>search</name>\n<description>find docs</description>") &&
+               out.contains(R"(<enum>["a", "b"]</enum>)") && out.contains("<default>it's</default>") &&
+               out.contains("<extra_p>True</extra_p>") && out.contains(R"(<required>["query"]</required>)") &&
+               out.contains("<name>bare_fn</name>"));
+    expect("nemotron py_quote/repr", out.contains("<extra_fn>") && out.contains("None") && out.contains("False") &&
+                                         out.contains("True") && out.contains("\\x07"));
+    expect("nemotron truncates history thinking",
+           out.contains("<|im_start|>assistant\n<think></think>answer 1<|im_end|>\n") && !out.contains("hidden plan") &&
+               !out.contains("drop me") && out.contains("<|im_start|>assistant\n<think></think>prefix\n<tool_call>"));
+    expect("nemotron tool grouping", out.contains("<|im_start|>user\n<tool_response>\nres1\n</tool_response>\n"
+                                                  "<tool_response>\nres2\n</tool_response>\n<|im_end|>\n"));
+    expect("nemotron keeps last assistant reasoning",
+           out.contains("<|im_start|>user\nfollow up\n\n{reasoning effort: efficient}<|im_end|>\n") &&
+               out.contains("<|im_start|>assistant\n<think>\nkept plan</think>final<|im_end|>\n"));
 }
 
 static void test_stray_im_start_in_tool_call() {
@@ -342,6 +409,7 @@ static void test_qwen4_render() {
 static void run_all() {
     test_format_facts();
     test_nemotron_render();
+    test_nemotron_render_tools_and_history();
     test_qwen4_render();
     test_thinking_and_call();
     test_stray_im_start_in_tool_call();

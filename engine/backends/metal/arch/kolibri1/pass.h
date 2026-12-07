@@ -112,9 +112,9 @@ private:
     Buf dg_, du_;
     Buf rlogits_, ids_, ew_, g_, u_, eout_, sg_, su_, so_;
     Buf tok_, cs_pos_, nan_, goff_, perm_, glist_;
-    // Sparse indexer scratch [cap][...] and split-K decode attention scratch [BMAX][nh][max_parts][130]
+    // Sparse indexer scratch [cap][...] (scores_ capped to [score_batch_][max_ctx_]) and split-K decode attention
     Buf q_route_, pool_mask_, scores_, cells_, n_cells_, attn_part_;
-    uint32_t slide_parts_ = 1, sparse_parts_ = 1;
+    uint32_t slide_parts_ = 1, sparse_parts_ = 1, score_batch_ = 1;
 };
 
 }  // namespace tona::metal::kol

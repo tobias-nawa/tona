@@ -203,8 +203,10 @@ private:
         Buf xn, lo, gate, mixed;
     };
     void hc_mix_to(Dispatch& d, const GatedResidual& gr, int nb, const HcOut& o);
+    void hc_mix_tail(Dispatch& d, const GatedResidual& gr, bool inject, int nb, const HcOut& o);
     void hc_combine_mix(Dispatch& d, const GatedResidual& gr, bool inject, int nb);
     void hc_combine(Dispatch& d, int nb);
+    void swiglu(Dispatch& d, const Buf& g, const Buf& u, uint32_t n);
     void copy_f32(Dispatch& d, const Buf& src, const Buf& dst, uint32_t n);
     void ple(Dispatch& d, const Layer& L, SeqState& st, const PassIn& in);
     // i: index of the layer's buffers in the SeqState (DeltaNet or QSA)
@@ -235,6 +237,8 @@ private:
     int64_t max_ctx_;
     int cap_;
     bool gemm_ = false;  // the pass being encoded is a prefill
+    uint32_t gemm_split_ = 0;
+    bool pending_combine_ = false;
     bool mma_ = mma_from_env();
     int mma_tokens_ = mma_tokens_from_env();     // most tokens of one MMA dispatch
     bool mv5_ = mv5_from_env();                  // TONA_METAL_MV5

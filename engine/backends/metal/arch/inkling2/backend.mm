@@ -6,6 +6,7 @@
 #include <string>
 
 #include "backends/metal/arch/inkling2/runner.h"
+#include "backends/metal/host_math.h"
 #include "backends/metal/metal.h"
 #include "backends/metal/pass.h"
 #include "base/env.h"
@@ -28,7 +29,10 @@ std::string device_name(id<MTLDevice> dev) {
 }
 
 int seqs_from_env() { return (int)std::clamp<int64_t>(env::integer("TONA_SEQS", 1), 1, backend::SMAX); }
-int chunk_from_env() { return (int)std::clamp<int64_t>(env::integer("TONA_PREFILL_CHUNK", 512) / 32 * 32, 0, 4096); }
+int chunk_from_env(uint64_t working_set) {
+    const int def = metal_prefill_chunk(working_set, 2048);
+    return (int)std::clamp<int64_t>(env::integer("TONA_PREFILL_CHUNK", def) / 32 * 32, 0, 4096);
+}
 
 const backend::PassCosts& inkling_dspark_costs() {
     static const backend::PassCosts c = [] {
@@ -47,7 +51,9 @@ class Inkling2Backend final : public backend::Backend {
 public:
     Inkling2Backend(const Inkling2LoopModel& m, const backend::CreateOptions& o)
         : w_(dev_, m.gguf()),
-          run_(dev_, w_, m, {o.max_ctx > 0 ? o.max_ctx : 8192, seqs_from_env(), chunk_from_env(), o.drafter}),
+          run_(dev_, w_, m,
+               {o.max_ctx > 0 ? o.max_ctx : 8192, seqs_from_env(),
+                chunk_from_env(dev_.dev().recommendedMaxWorkingSetSize), o.drafter}),
           max_ctx_(o.max_ctx > 0 ? o.max_ctx : 8192),
           vocab_(m.hp().vocab_real) {
         if (o.mtp) unsupported("an MTP head file");

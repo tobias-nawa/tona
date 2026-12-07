@@ -10,6 +10,7 @@
 #include <stdexcept>
 
 #include "backends/metal/device.h"
+#include "backends/metal/host_math.h"
 #include "backends/metal/metal.h"
 #include "backends/metal/runner.h"
 #include "backends/metal/weights.h"
@@ -38,7 +39,10 @@ int seqs_from_env() { return (int)std::clamp<int64_t>(env::integer("TONA_SEQS", 
 // TONA_PREFILL_CHUNK tokens per prefill pass, a multiple of 32 (whole tiles of the scratch), 0 ... 4096; 0: prefill
 // through forward. Default 2048: 190 tok/s against 135 with 512 at a 2048-token prompt, for 0.9 GB more scratch
 // (research/measurements/2026-11-11-mac-prefill-gemm64.md).
-int chunk_from_env() { return (int)std::clamp<int64_t>(env::integer("TONA_PREFILL_CHUNK", 2048) / 32 * 32, 0, 4096); }
+int chunk_from_env(uint64_t working_set) {
+    const int def = metal_prefill_chunk(working_set, 2048);
+    return (int)std::clamp<int64_t>(env::integer("TONA_PREFILL_CHUNK", def) / 32 * 32, 0, 4096);
+}
 
 // Pass costs on the M1 Max with the Coder (variant DM) and the head cut to 164 experts, 512 tokens of context, with
 // the routed experts grouped by expert (research/measurements/2026-11-12-mac-moe-grouped.md; step and fill from
@@ -105,7 +109,9 @@ class MetalBackend final : public backend::Backend {
 public:
     MetalBackend(const Qwen4ExpModel& m, const backend::CreateOptions& o)
         : w_(weights(dev_, m, o.mtp)),
-          run_(dev_, w_, m, RunnerOptions{o.max_ctx, seqs_from_env(), chunk_from_env(), o.mtp}),
+          run_(dev_, w_, m,
+               RunnerOptions{o.max_ctx, seqs_from_env(), chunk_from_env(dev_.dev().recommendedMaxWorkingSetSize),
+                             o.mtp}),
           max_ctx_(o.max_ctx),
           vocab_(m.hp().vocab),
           costs_(metal_pass_costs(m, has_tiles(m), w_.arena() == nullptr)) {

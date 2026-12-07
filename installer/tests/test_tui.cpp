@@ -366,6 +366,46 @@ void test_advanced_context() {
     EXPECT(w->settings().ctx_auto && w->settings().ctx >= 65536);
 }
 
+// Interactive TTY welcome screen shows the canonical 5-line 20x10 Tuna mark; non-interactive omits it
+void test_welcome_tuna_mark() {
+    in::Start st;
+    st.h = ref_pc();
+    st.module = in::find_module(st.h);
+    st.match = in::match_hw_class(st.h);
+    st.recommended = st.module->recommend(st.h);
+    st.selection = in::default_selection(st.match.cls);
+    st.settings = in::apply_selection(st.recommended, st.selection);
+    in::Wizard w(std::move(st), in::Options{},
+                 in::release_target((fs::temp_directory_path() / "tona-test-tuna").string()));
+
+    // Default (non-interactive): no Tuna mark
+    EXPECT(!w.screen_text().contains("▄      ▄██"));
+
+    // Interactive TTY at 80x24 and 120x32: shows Tuna mark without clipping any task or language section
+    w.set_interactive(true);
+    for (const auto& [cols, rows] : {std::pair{80, 24}, std::pair{120, 32}}) {
+        w.set_size(cols, rows);
+        const std::string colored = w.screen_text();
+        EXPECT(line_count(colored) == static_cast<size_t>(rows) && lines_fit(colored, cols));
+        EXPECT(colored.contains("What do you want to do?") && colored.contains("Coding languages") &&
+               colored.contains("Knowledge languages"));
+        set_env("NO_COLOR", "1");
+        const std::string mono = w.screen_text();
+        EXPECT(mono.contains(" ▄      ▄██") && mono.contains("  ▀█▄ █▄██████▄▄") &&
+               mono.contains("    ██████████████▄") && mono.contains("  ▄█▀ ▀███████████▀▀") &&
+               mono.contains(" ▀       ▀█ ▀▀▀▀"));
+        const ftxui::Screen s = w.screen_image();
+        bool any_color = false;
+        for (int y = 0; y < s.dimy(); y++)
+            for (int x = 0; x < s.dimx(); x++) {
+                const ftxui::Cell& p = s.PixelAt(x, y);
+                any_color |= p.foreground_color != ftxui::Color::Default || p.background_color != ftxui::Color::Default;
+            }
+        unset_env("NO_COLOR");
+        EXPECT(!any_color);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -378,6 +418,7 @@ int main() {
         test_models_keys();
         test_models_132x32();
         test_models_no_color();
+        test_welcome_tuna_mark();
         test_pages("tok/s");
         return 0;
     });
