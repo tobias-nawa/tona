@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string_view>
 
 #ifdef __HIPCC__
 #define TONA_PF_HD __host__ __device__
@@ -46,6 +47,17 @@ inline bool pf_counts_ok(const int32_t* cnt, int E, int64_t rows) {
         acc += cnt[e];
     }
     return acc == rows;
+}
+
+// Chunked BT=32 WY DeltaNet depends on the prefill start offset, breaking checkpoint hit==cold cut invariance under
+// TONA_DETERMINISTIC=1. Fall back to token-sequential launch_dn_wave when deterministic unless TONA_DN_KERNEL=wy.
+inline bool pf_dn_use_wy(const char* dn_kernel_env, bool deterministic) {
+    if (dn_kernel_env != nullptr) {
+        const std::string_view v(dn_kernel_env);
+        if (v == "wave") return false;
+        if (v == "wy") return true;
+    }
+    return !deterministic;
 }
 
 }  // namespace tona::gpu
