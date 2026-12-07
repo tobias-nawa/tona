@@ -31,15 +31,21 @@ public:
     int on_call(const int64_t* arrival, const std::vector<bool>& active) {
         times_.clear();
         int last = -1;
-        for (size_t i = 0; i < late_.size(); ++i) {
+        int64_t last_time = 0;
+        const size_t limit = std::min(late_.size(), active.size());
+        for (size_t i = 0; i < limit; ++i) {
             if (!active[i]) continue;
-            times_.push_back(arrival[i]);
-            if (last < 0 || arrival[i] > arrival[last]) last = static_cast<int>(i);
+            const int64_t t = arrival[i];
+            times_.push_back(t);
+            if (last < 0 || t > last_time) {
+                last = static_cast<int>(i);
+                last_time = t;
+            }
         }
         const int team = static_cast<int>(times_.size());
-        if (team < 2) return -1;
+        if (team < 2 || last < 0) return -1;
         std::nth_element(times_.begin(), times_.begin() + team / 2, times_.end());
-        if (arrival[last] - times_[static_cast<size_t>(team / 2)] >= p_.min_lag_ns) {
+        if (last_time - times_[static_cast<size_t>(team / 2)] >= p_.min_lag_ns) {
             ++late_[static_cast<size_t>(last)];
             ++total_late_;
         }
@@ -76,8 +82,8 @@ private:
     std::vector<int64_t> times_;
     int total_late_ = 0;
     int window_calls_ = 0;
-    bool excluded_ = false;
     int since_exclusion_ = 0;
+    bool excluded_ = false;
 };
 
 }  // namespace tona::cpu

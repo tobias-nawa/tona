@@ -133,33 +133,33 @@ private:
     // all workers, so a parked team is woken by a single futex call instead of one per worker, and on uniform CPUs a
     // worker knows from the word alone whether the call is its own.
     WaitFlag go_;
-    uint32_t gen_ = 0;
-    std::mutex mu_;
     TeamShared shared_;
+    uint64_t next_power_ns_ = 0;
+    void* ctx_ = nullptr;
+    Fn fn_ = nullptr;
+    std::vector<std::thread> threads_;
+    StragglerParams straggler_params_;
+    std::mutex mu_;
+    std::vector<bool> active_;
+    StragglerDetector detector_{1};
+    // Per worker slot (indexed by worker tid): upper 32 bits = gen_id, lower 32 bits = active rank; 0 when excluded.
+    // Touched only when hybrid_ is true; uniform CPUs never read or write this array.
+    std::array<std::atomic<uint64_t>, kMaxTeam> assign_{};
+    uint32_t gen_ = 0;
+    int calls_excluded_ = 0;
+    int detector_members_ = 0;
+    int mode_ = 0;  // 0 adaptive, 1 passive, 2 spin (TONA_CPU_WAIT, measurement override)
     WaitParams params_;
     WaitController ctrl_;
+    std::array<int, kMaxTeam> rank_tid_{};
     bool class_ok_ = false;
     bool on_battery_ = false;
     bool pure_passive_ = false;  // TONA_CPU_WAIT=passive: no spin anywhere (measurement override)
     bool frozen_ = false;        // force_mode(Spin or Passive): the controller leaves the budget alone
-    uint64_t next_power_ns_ = 0;
     const bool hybrid_ = false;  // hybrid P/E CPU: stragglers are watched and excluded
-    StragglerParams straggler_params_;
-    // Per worker slot (indexed by worker tid): upper 32 bits = gen_id, lower 32 bits = active rank; 0 when excluded.
-    // Touched only when hybrid_ is true; uniform CPUs never read or write this array.
-    std::array<std::atomic<uint64_t>, kMaxTeam> assign_{};
-    std::array<bool, kMaxTeam> excluded_{};
-    std::array<int, kMaxTeam> rank_tid_{};
-    std::vector<bool> active_;
     bool any_excluded_ = false;
-    int calls_excluded_ = 0;
-    StragglerDetector detector_{1};
-    int detector_members_ = 0;
-    std::vector<std::thread> threads_;
-    void* ctx_ = nullptr;
-    Fn fn_ = nullptr;
     std::atomic<bool> stop_{false};
-    int mode_ = 0;  // 0 adaptive, 1 passive, 2 spin (TONA_CPU_WAIT, measurement override)
+    std::array<bool, kMaxTeam> excluded_{};
 };
 
 }  // namespace tona::cpu

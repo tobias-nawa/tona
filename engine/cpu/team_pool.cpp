@@ -115,7 +115,7 @@ std::unique_ptr<TeamPool> TeamPool::create_for_test(bool hybrid, StragglerParams
 TeamPool::TeamPool() : TeamPool(core_layout::detect_performance_cores() > 0, StragglerParams{}) {}
 
 // TONA_CPU_WAIT=passive|spin|adaptive forces a mode (measurement override); otherwise the class table decides
-TeamPool::TeamPool(bool hybrid, StragglerParams straggler) : hybrid_(hybrid), straggler_params_(straggler) {
+TeamPool::TeamPool(bool hybrid, StragglerParams straggler) : straggler_params_(straggler), hybrid_(hybrid) {
     for (auto& a : assign_) a.store(0, std::memory_order_relaxed);
     const char* forced = env::text("TONA_CPU_WAIT");
     class_ok_ = adaptive_wait_allowed(detect_cpu_id(), false);
