@@ -185,11 +185,10 @@ Color tuna_rgb(char c) {
         case 'C':
             return Color::RGB(0x28, 0xb9, 0xe6);  // Cyan
         case 'T':
-            return Color::RGB(0x15, 0x99, 0x97);  // Teal
-        case 'P':
-            return Color::RGB(0x1c, 0x6f, 0x74);  // Petrol
         case 'S':
-            return Color::RGB(0xdc, 0xf2, 0xf2);  // Silver
+            return Color::RGB(0x15, 0x99, 0x97);  // Teal (calm 2-tone body/belly for Dark, Blue, and Light themes)
+        case 'P':
+            return Color::RGB(0x14, 0x7a, 0x7e);  // Petrol depth
         case 'E':
             return Color::RGB(0x0a, 0x2a, 0x2d);  // Eye
         default:
@@ -202,8 +201,9 @@ Element tuna_cell(char top, char bot, bool colored) {
     if (!t && !b) return text(" ");
     if (!colored) return text(t && b ? "█" : t ? "▀" : "▄");
     if (t && b) {
-        if (top == bot) return text("█") | color(tuna_rgb(top));
-        return text("▀") | color(tuna_rgb(top)) | bgcolor(tuna_rgb(bot));
+        const Color ct = tuna_rgb(top), cb = tuna_rgb(bot);
+        if (ct == cb) return text("█") | color(ct);
+        return text("▀") | color(ct) | bgcolor(cb);
     }
     return t ? (text("▀") | color(tuna_rgb(top))) : (text("▄") | color(tuna_rgb(bot)));
 }
