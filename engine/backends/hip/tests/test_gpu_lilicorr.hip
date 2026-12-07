@@ -70,7 +70,11 @@ void push_nvfp4(std::vector<RawTensor>& ts, const std::string& name, uint64_t in
     ts.push_back({name + ".scale", {1}, 0, std::move(sraw)});
 }
 
-void compare_lattices(const tona::ref::LiLiCorrLattice& gpu, const tona::ref::LiLiCorrLattice& cpu, float tol) {
+struct Tol {
+    float score, prob;
+};
+
+void compare_lattices(const tona::ref::LiLiCorrLattice& gpu, const tona::ref::LiLiCorrLattice& cpu, Tol tol) {
     EXPECT(gpu.slots == cpu.slots && gpu.top_k == cpu.top_k);
     EXPECT(gpu.candidates == cpu.candidates);
     EXPECT(gpu.tokens == cpu.tokens);
@@ -78,10 +82,10 @@ void compare_lattices(const tona::ref::LiLiCorrLattice& gpu, const tona::ref::Li
     EXPECT(gpu.trans_scores.size() == cpu.trans_scores.size());
     EXPECT(gpu.probs.size() == cpu.probs.size());
     for (size_t i = 0; i < gpu.first_scores.size(); i++)
-        EXPECT(std::fabs(gpu.first_scores[i] - cpu.first_scores[i]) < tol);
+        EXPECT(std::fabs(gpu.first_scores[i] - cpu.first_scores[i]) < tol.score);
     for (size_t i = 0; i < gpu.trans_scores.size(); i++)
-        EXPECT(std::fabs(gpu.trans_scores[i] - cpu.trans_scores[i]) < tol);
-    for (size_t i = 0; i < gpu.probs.size(); i++) EXPECT(std::fabs(gpu.probs[i] - cpu.probs[i]) < tol);
+        EXPECT(std::fabs(gpu.trans_scores[i] - cpu.trans_scores[i]) < tol.score);
+    for (size_t i = 0; i < gpu.probs.size(); i++) EXPECT(std::fabs(gpu.probs[i] - cpu.probs[i]) < tol.prob);
 }
 
 float* upload_dev_vec(const std::vector<float>& v) {
@@ -92,7 +96,7 @@ float* upload_dev_vec(const std::vector<float>& v) {
 }
 
 void run_case(const tona::ModelBase& base, const tona::Gguf& gd, const std::vector<float>& logits,
-              const std::vector<float>& hidden, const std::vector<float>& anchor, float tol) {
+              const std::vector<float>& hidden, const std::vector<float>& anchor, Tol tol) {
     tona::ref::DFlash cpu_dfl(gd, base);
     const auto cpu_lat = cpu_dfl.lilicorr()->evaluate(logits.data(), hidden.data(), anchor.data());
 
@@ -126,7 +130,8 @@ void test_f32_and_nan(const tona::test::TempDir& dir) {
     for (size_t i = 0; i < hidden.size(); i++) hidden[i] = 0.1f * std::cos((float)(i + 3));
     for (size_t i = 0; i < anchor.size(); i++) anchor[i] = 0.2f * std::sin((float)(i + 5));
 
-    run_case(*base, gd, logits, hidden, anchor, 1e-4f);
+    // GPU LiLiCorr stores dense linear weights as FP16 and runs FP16 WMMA (#429); scores scaled by logit_scale=8.0
+    run_case(*base, gd, logits, hidden, anchor, {3e-3f, 1e-3f});
 }
 
 std::string write_nvfp4_draft(const tona::test::TempDir& dir) {
@@ -283,7 +288,7 @@ void test_nvfp4(const tona::test::TempDir& dir) {
     for (size_t i = 0; i < logits.size(); i++) logits[i] = 0.4f * std::sin((float)(i + 2) * 0.61f);
     for (size_t i = 0; i < hidden.size(); i++) hidden[i] = 0.1f * std::cos((float)(i + 1) * 0.19f);
     for (size_t i = 0; i < anchor.size(); i++) anchor[i] = 0.15f * std::sin((float)(i + 7) * 0.31f);
-    run_case(*base, gd, logits, hidden, anchor, 1e-4f);
+    run_case(*base, gd, logits, hidden, anchor, {2e-2f, 1e-3f});
 }
 
 }  // namespace

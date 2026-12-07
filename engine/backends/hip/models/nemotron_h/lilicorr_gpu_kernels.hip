@@ -92,37 +92,43 @@ __device__ __forceinline__ uint32_t topk_visit(float raw, int32_t id, int K, Top
 // count.
 __device__ __forceinline__ uint32_t topk_scan_chunk(const float* lg, int64_t v0, int64_t v1, int K, TopkItem* loc) {
     for (int i = 0; i < K; i++) loc[i] = {-__FLT_MAX__, INT32_MAX};
+    if (v0 >= v1) return 0;
     float cut_val = -__FLT_MAX__;
     int32_t cut_id = INT32_MAX;
     uint32_t nans = 0;
     const int64_t v0_a = (v0 + 3) & ~3LL;
     const int64_t v1_a = v1 & ~3LL;
-    for (int64_t v = v0 + threadIdx.x; v < min(v0_a, v1); v += kTopkTpb)
+    const int64_t mid_beg = min(v0_a, v1);
+    const int64_t mid_end = max(mid_beg, v1_a);
+    for (int64_t v = v0 + threadIdx.x; v < mid_beg; v += kTopkTpb)
         nans += topk_visit(lg[v], (int32_t)v, K, loc, cut_val, cut_id);
-    for (int64_t v = v0_a + (int64_t)threadIdx.x * 4; v < v1_a; v += (int64_t)kTopkTpb * 4) {
+    for (int64_t v = mid_beg + (int64_t)threadIdx.x * 4; v < mid_end; v += (int64_t)kTopkTpb * 4) {
         const float4 r = *reinterpret_cast<const float4*>(lg + v);
         nans += topk_visit(r.x, (int32_t)v, K, loc, cut_val, cut_id);
         nans += topk_visit(r.y, (int32_t)(v + 1), K, loc, cut_val, cut_id);
         nans += topk_visit(r.z, (int32_t)(v + 2), K, loc, cut_val, cut_id);
         nans += topk_visit(r.w, (int32_t)(v + 3), K, loc, cut_val, cut_id);
     }
-    for (int64_t v = max(v0, v1_a) + threadIdx.x; v < v1; v += kTopkTpb)
+    for (int64_t v = mid_end + threadIdx.x; v < v1; v += kTopkTpb)
         nans += topk_visit(lg[v], (int32_t)v, K, loc, cut_val, cut_id);
     return nans;
 }
 
 // Fast FP32 __expf sum over [v0, v1) with float4 coalesced loads (FP64 exp() runs at 1/32 rate on RDNA4).
 __device__ __forceinline__ double topk_sum_exp(const float* lg, int64_t v0, int64_t v1, float mx) {
+    if (v0 >= v1) return 0.0;
     float z = 0.0f;
     const int64_t v0_a = (v0 + 3) & ~3LL;
     const int64_t v1_a = v1 & ~3LL;
-    for (int64_t v = v0 + threadIdx.x; v < min(v0_a, v1); v += kTopkTpb) z += __expf(logit_clamp(lg[v]) - mx);
-    for (int64_t v = v0_a + (int64_t)threadIdx.x * 4; v < v1_a; v += (int64_t)kTopkTpb * 4) {
+    const int64_t mid_beg = min(v0_a, v1);
+    const int64_t mid_end = max(mid_beg, v1_a);
+    for (int64_t v = v0 + threadIdx.x; v < mid_beg; v += kTopkTpb) z += __expf(logit_clamp(lg[v]) - mx);
+    for (int64_t v = mid_beg + (int64_t)threadIdx.x * 4; v < mid_end; v += (int64_t)kTopkTpb * 4) {
         const float4 r = *reinterpret_cast<const float4*>(lg + v);
         z += __expf(logit_clamp(r.x) - mx) + __expf(logit_clamp(r.y) - mx) + __expf(logit_clamp(r.z) - mx) +
              __expf(logit_clamp(r.w) - mx);
     }
-    for (int64_t v = max(v0, v1_a) + threadIdx.x; v < v1; v += kTopkTpb) z += __expf(logit_clamp(lg[v]) - mx);
+    for (int64_t v = mid_end + threadIdx.x; v < v1; v += kTopkTpb) z += __expf(logit_clamp(lg[v]) - mx);
     return (double)z;
 }
 

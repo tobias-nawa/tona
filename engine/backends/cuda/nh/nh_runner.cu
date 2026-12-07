@@ -108,6 +108,7 @@ void NhRunner::encode_mamba(int slot_idx, uint32_t l, uint32_t m_idx, int nb) {
                            sm.in_scale};
     kern::launch_mamba_scan(sa, false, st);
 
+    const bool fuse_q8 = ((inner / static_cast<int>(m.groups)) & 31) == 0;
     kern::MambaGateNormArgs ga{sc_.ssm_y.as<float>(),
                                sc_.zxbcdt.as<float>(),
                                sm.norm.as<float>(),
@@ -116,9 +117,13 @@ void NhRunner::encode_mamba(int slot_idx, uint32_t l, uint32_t m_idx, int nb) {
                                static_cast<int>(m.groups),
                                in_dim,
                                h_.rms_eps,
-                               sm.in_scale};
+                               sm.in_scale,
+                               fuse_q8 ? sc_.xq.as<int8_t>() : nullptr,
+                               fuse_q8 ? sc_.xmeta.as<kern::Q8Meta>() : nullptr};
     kern::k_mamba_gate_gnorm<<<dim3(m.groups, nb), 256, 0, st>>>(ga);
-    kern::launch_quantize_q8(sc_.ssm_y.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.as<kern::Q8Meta>(), inner, nb, st);
+    if (!fuse_q8)
+        kern::launch_quantize_q8(sc_.ssm_y.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.as<kern::Q8Meta>(), inner, nb,
+                                 st);
     kern::launch_matvec(sm.out_proj.type, nh_dense_mv(sm.out_proj, sc_, sc_.ssm_y.as<float>(), sc_.y.as<float>(), nb),
                         st);
     kern::k_add_scaled<<<(nb * d + 255) / 256, 256, 0, st>>>(sc_.R.as<float>(), sc_.y.as<float>(), sm.out_scale,

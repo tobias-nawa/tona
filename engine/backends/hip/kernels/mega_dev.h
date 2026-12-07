@@ -36,13 +36,19 @@ __device__ __forceinline__ void rope_pair(float& x0, float& x1, int i, int n_rot
     x1 = a * s + b * c;
 }
 
+// Explicit FMA order for RoPE rotation so token-shared LDS (k_qsa_prep), M-RoPE (k_qsa_prep_mrope), and megakernel
+// (k_mega) always emit the exact same rounding regardless of whether (c, s) came from LDS or registers.
+__device__ __forceinline__ void rope_rotate_cs(float& x0, float& x1, float c, float s) {
+    const float a = x0, b = x1;
+    x0 = fmaf(a, c, -(b * s));
+    x1 = fmaf(a, s, b * c);
+}
+
 // The same for the 64 rotated dimensions of the QSA layers and the MTP layer, with the YaRN table (gpu/yarn_dev.h)
 __device__ __forceinline__ void rope_pair_yarn(float& x0, float& x1, int i, int64_t pos, float base) {
     float c, s;
     rope_cs(i, 64, pos, base, c, s);
-    const float a = x0, b = x1;
-    x0 = a * c - b * s;
-    x1 = a * s + b * c;
+    rope_rotate_cs(x0, x1, c, s);
 }
 
 // M-RoPE (interleaved, sections 11, 11, 10): pair i rotates by the time position for i % 3 == 0, the height for 1 and

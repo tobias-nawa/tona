@@ -4,6 +4,7 @@
 #include <random>
 #include <vector>
 
+#include "server/draft_walk.h"
 #include "server/sampling.h"
 #include "testing/test_support.h"
 
@@ -109,6 +110,78 @@ void test_residual_draw() {
     EXPECT(zero > 100 && zero < 300);
 }
 
+// Verifies that pick_cand_sampled + Leviathan rejection sampling preserves the exact target distribution D even when
+// Q is truncated by top_k / top_p and differs from D, and beats greedy acceptance D(argmax).
+void test_nucleus_walk_distribution_identity() {
+    const float target_lg[6] = {2.1f, 1.9f, 1.4f, 0.7f, 0.1f, -2.0f};
+    const float draft_lg[6] = {2.0f, 1.85f, 1.55f, 0.5f, -0.3f, -2.5f};
+    const int32_t cand[6] = {0, 1, 2, 3, 4, 5};
+    const Sampling target_s = smp(0.8f, 5, 0.95f);
+    const Sampling draft_s = smp(0.8f, 4, 0.85f);
+    const Dist D = tona::server::make_dist(target_lg, 6, target_s);
+    const Dist Q_ref = tona::server::make_dist_rows(draft_lg, 6, [&](size_t j) { return cand[j]; }, draft_s);
+    EXPECT(Q_ref.tok.size() <= 4 && Q_ref.prob(5) == 0.0);
+
+    std::mt19937_64 rng(2026);
+    std::uniform_real_distribution<double> uni(0.0, 1.0);
+    int counts[6] = {};
+    int accepted = 0;
+    constexpr int N = 50000;
+    for (int i = 0; i < N; i++) {
+        std::vector<Dist> qd;
+        std::vector<float> probs;
+        tona::server::SampleWalkCtx ctx{draft_s, rng, {}, {}, qd, probs};
+        const int r = tona::server::pick_cand_sampled(cand, draft_lg, 6, ctx);
+        const int32_t x = cand[r];
+        const Dist& Q = qd.back();
+        int32_t out = x;
+        if (uni(rng) * Q.prob(x) < D.prob(x))
+            accepted++;
+        else
+            out = tona::server::sample_residual(D, rng, Q);
+        counts[out]++;
+    }
+    double expected_acc = 0.0;
+    for (int t = 0; t < 6; t++) {
+        EXPECT(near(counts[t] / (double)N, D.prob(t), 0.015));
+        expected_acc += std::min(D.prob(t), Q_ref.prob(t));
+    }
+    EXPECT(near(accepted / (double)N, expected_acc, 0.015));
+    EXPECT(expected_acc > D.prob(cand[0]) + 0.25);
+}
+
+// Verifies watermark reweighting preserves unwatermarked peak mass in ctx.probs and tracks non-mode draws in branched.
+void test_nucleus_walk_watermark_and_branch() {
+    const float sc[3] = {2.0f, 1.5f, -5.0f};
+    const int32_t cand[3] = {10, 20, 30};
+    const Sampling s = smp(1.0f, 3, 0.95f);
+    const Dist raw = tona::server::make_dist_rows(sc, 3, [&](size_t j) { return cand[j]; }, s);
+    std::mt19937_64 rng(77);
+    std::vector<Dist> qd;
+    std::vector<float> probs;
+    int32_t seen_after = -1;
+    // Simulate a watermark that zeros the top-1 token (cand[0] == 10), forcing a draw of cand[1] == 20.
+    tona::server::SampleWalkCtx ctx{
+        s,
+        rng,
+        [](Dist& q) {
+            q.p[0] = 0.0;
+            q.p[1] = 1.0;
+            if (q.p.size() > 2) q.p[2] = 0.0;
+        },
+        [&](int32_t tok) { seen_after = tok; },
+        qd,
+        probs,
+    };
+    const int r = tona::server::pick_cand_sampled(cand, sc, 3, ctx);
+    EXPECT(r == 1 && seen_after == 20 && ctx.branched);
+    EXPECT(probs.size() == 1 && near(probs[0], raw.p[0], 1e-6) && probs[0] > 0.5f);
+    EXPECT(qd.size() == 1 && near(qd[0].prob(20), 1.0) && near(qd[0].prob(10), 0.0));
+    // Subsequent slot after a branch point discounts the peak mass by 0.5 for parallel-drafter width planning
+    (void)tona::server::pick_cand_sampled(cand, sc, 3, ctx);
+    EXPECT(probs.size() == 2 && near(probs[1], 0.5 * raw.p[0], 1e-6));
+}
+
 }  // namespace
 
 int main() {
@@ -120,5 +193,7 @@ int main() {
         test_sample_follows_the_distribution();
         test_sample_skips_a_token();
         test_residual_draw();
+        test_nucleus_walk_distribution_identity();
+        test_nucleus_walk_watermark_and_branch();
     });
 }
