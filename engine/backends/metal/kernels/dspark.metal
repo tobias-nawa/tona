@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Inkling-2-Mini DSpark 3-layer speculative drafter and BF16 Markov RNN head Metal kernels.
 // Needs ops.metal and inkling.metal.
 

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The kolibri1 model module on a tiny hand-written F32 GGUF: hyperparameter and layer binding (window, indexed pool
 // source, and KV-sharing layers; dense prefix + MoE), weight plan, CPU reference oracle with trace and reset, sparse
 // key/pool selection, IQ1_M dequantization, and Gguf::get_bool_array error paths.

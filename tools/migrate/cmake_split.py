@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """R7 for open branches: lines that a branch added to the old engine/CMakeLists.txt go into the module files.
 
 The branch's file is compared with the one it started from (BASE), command by command. Each added command is rewritten

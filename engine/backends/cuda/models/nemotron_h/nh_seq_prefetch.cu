@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // NhOffloadEngine: the experts that the lookahead predicts for the next MoE block are copied ahead (placement only)
 #include "backends/cuda/models/nemotron_h/nh_seq.h"
 

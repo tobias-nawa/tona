@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // GEMM for the small matrices of the wide passes (the router, the controller down projections and the BF16 projections
 // of the relative bias, the sink and the convolution gates: a few hundred rows against thousands of tokens): y[t][r] =
 // sum_k w[r][k] x[t][k] with F32 inputs and F32 sums, on the tensor cores (k_ik_rowgemm_tc), split along k into parts

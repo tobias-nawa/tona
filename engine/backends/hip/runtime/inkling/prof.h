@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Section timing of the Inkling forward pass for the speed work (TONA_INKLING_PROF=1): a hipEvent after every named
 // section of a decode call; the time since the previous event is added to the section, so the launch gaps of the host
 // count too. A call ends with a synchronous copy, then the events are read. The table goes to stderr at exit.

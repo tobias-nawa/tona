@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Decode kernels for mistral3 (Ministral 3 14B Instruct): GQA-shared tiled Wave32 Split-K FlashDecoding on FP16 KV
 // caches (eliminating G-fold KV read amplification and per-token barriers), plus fused residual-add/RMSNorm/Q8,
 // SwiGLU/Q8, and Split-K-reduce/Q8 kernels for single-token HIP graph decode.

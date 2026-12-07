@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Bolt's block code as a specialization of PrefillRun::Step (see prefill_run.h): one plain residual stream, then per
 // block a Mamba-2, an attention or a latent MoE. Blocks are indexed 0 ... 87; the MoE blocks are the driver's "layers"
 // of the expert caches under their ordinal among the MoE blocks (NemotronPfRes::ordinal).

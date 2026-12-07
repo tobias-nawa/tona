@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The Finish screen between the installation and "What next": the tasks that change things outside Tona's own folders
 // (the shell profiles) or switch a background job (the update checks). Each one is ticked by the user; nothing here
 // runs before Enter.

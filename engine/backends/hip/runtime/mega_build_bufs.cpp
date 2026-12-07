@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Buffers of the op programs, the layout of the expert caches and the host buffers for the CPU experts.
 #include <algorithm>
 #include <cctype>

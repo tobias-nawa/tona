@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Mock server with a precisely timed SSE stream, for testing the measurement logic."""
 
 import json

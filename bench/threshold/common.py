@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Shared constants and helpers of the threshold benchmark.
 
 Foreign code is only ever read here (ast.parse) or run inside the sandbox (sandbox.py); nothing is imported.

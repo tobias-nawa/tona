@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // One-pass dequantization into a scratch FP16 matrix for Pre-M3 Apple Silicon prefill GEMMs (nb >= 256,
 // ml-explore/mlx #5057): dequantizes W once using the exact same gemm_load_w<T> math as fused gemm<T>, then feeds
 // gemm_F16 (using gemm_load_w<F16> from gemm_load_iq.metal) so large prefill chunks avoid redundant dequant ALU.

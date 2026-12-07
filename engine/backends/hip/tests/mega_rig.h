@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Test rig for steps of the megakernel: a program of steps on the device, launched through a KernelSet of the probe
 // kernels (gpu/probe/probe_kernels.h: the real k_mega with a test-only profile) with the barrier machinery as in
 // production (grid barrier with time limit, abort word). The steps are tested as the kernel runs them, not as

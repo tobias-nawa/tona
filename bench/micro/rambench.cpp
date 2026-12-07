@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // CPU RAM bandwidth with AVX-512: read, write (streaming), copy, over 1..N threads.
 // Output: one JSON line per single measurement. Evaluation: bench/micro/run.py
 // Usage: rambench [MiB per buffer, default 2048] [repetitions] [pin: compact (default) | spread]

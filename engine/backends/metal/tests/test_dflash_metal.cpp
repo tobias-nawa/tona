@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // GPU-vs-CPU oracle cross-check for Metal DFlash + LiLiCorr on Nemotron-H (Bolt):
 // - Default (no args): builds a synthetic Bolt (d=256, hd=128, ssm_state=128) + LiLiCorr (SWA=16, block_size=8,
 //   lc_hidden=128, topk=8) and checks DFlash backbone (anchor, hidden, logits) vs ref::DFlash after decode, prefill

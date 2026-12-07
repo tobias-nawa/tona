@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // backend/slot_patch.h: canonical SeqPtrPatch recording/application and lazy slot lifecycle tracking.
 #include <array>
 #include <cstdint>

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // tona setup without a screen: --print, --dry-run, --json, --yes, --config. It builds the plan from the same start
 // and the same choices as the pages (core/start.h) and runs the steps one by one.
 #include "headless.h"

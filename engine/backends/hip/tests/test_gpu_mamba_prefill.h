@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The prefill half of tests/test_gpu_mamba.hip: the kernels of gpu/prefill_mamba.hip against the oracle, cut invariance
 // and the same bits as the decode path.
 #pragma once

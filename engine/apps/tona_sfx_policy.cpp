@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Simulates the server's suffix rule (server/suffix, Generator::generate) on the agent corpus
 // (tools/agent_corpus.py): a draft from the history once TONA_SUFFIX_MIN tokens match, else the drafter. How many
 // tokens do passes from the history bring with at most K draft tokens (today 3, passes up to 4 tokens)?

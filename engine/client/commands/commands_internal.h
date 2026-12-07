@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The commands of commands_more.cpp, called by run_command
 #pragma once
 

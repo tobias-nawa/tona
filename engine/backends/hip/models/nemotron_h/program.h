@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Bolt (nemotron_h_moe) as a program: one plain residual stream, 88 blocks of three kinds (Mamba-2, full-context
 // attention without gate, QK norm and RoPE, latent MoE), each behind its own norm. The toolbox (ops, slots, upload) is
 // ProgramBuilder; this class owns the Mamba-2 and attention blocks and the flow of the trunk, the latent MoE block is

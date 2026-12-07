@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Split-K FlashDecoding GQA attention on Tona int8 KV layout, plus fused RMSNorm+RoPE and SiLU-mul kernels.
 #pragma once
 #include <cuda_runtime.h>

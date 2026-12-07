@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Bolt's DFlash / LiLiCorr drafter as a second megakernel program (running on NemotronHDraftProfile). Feeding
 // (steps with cond 1, over the m accepted tokens): features -> fc (* fc.scale) -> enc.output_norm (also saved into the
 // anchor ring for LiLiCorr) -> K, V per layer into the SWA ring. Then the noise block at pos through the 5-layer

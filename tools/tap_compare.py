@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Compare the GPU's per-layer tap (TONA_TAP_OUT, gpu/mega_tap.h) with the oracle's (TONA_REF_TRACE_OUT of tona-check).
 
 Both files hold, per pass, int32 {slots, d, nb, pos} and then slots x nb x d float32; slot 2l follows the mixer of layer

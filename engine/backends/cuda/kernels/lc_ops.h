@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // LiLiCorr scorer kernels (2-layer lattice transformer over 56 candidate nodes): register-tiled FP32 GEMM with F32 or
 // NVFP4 weights, bidirectional attention with a shared bias, norms, cosine scores. Math follows cpu/lilicorr.cpp.
 #pragma once

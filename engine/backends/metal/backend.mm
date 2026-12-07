@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The Backend of the Metal path: passes of up to BMAX tokens, TONA_SEQS slots, save points and stashes, prefill in
 // chunks, the MTP head. What it cannot do yet throws, as the interface allows
 // (docs/backends/README.md#interface-contract): DFlash.

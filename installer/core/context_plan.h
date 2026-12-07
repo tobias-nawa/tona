@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Parallel agents and context per agent: "auto" keeps the RAM for the experts to stay pinned and gives every agent the
 // largest context that fits in what is left.
 #pragma once

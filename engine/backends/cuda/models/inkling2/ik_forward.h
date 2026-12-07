@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Forward pass of Inkling-2-Mini on the CUDA backend: one token at a time through the visit list of the model module
 // (Inkling2Hparams::schedule), every block a kernel of kernels/ik_*.h. Built for correctness first: all launches on the
 // default stream, no CUDA graphs, the weights uploaded on first use, F16 KV cache. Returns the logits like the CPU

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include <cmath>
 
 #include "backends/hip/runtime/inkling/kernels.h"

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include "client/app.h"
 
 #include "core/policy/use_policy.h"

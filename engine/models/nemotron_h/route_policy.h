@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // How the router logits of a layer become experts and weights. One header for the host (backend/expert_route.h, the CPU
 // side of the selection) and for the GPU (the routing step of the megakernel, the prefill routing kernel): the rules of
 // the policies are defined here once, so the sides cannot drift apart.

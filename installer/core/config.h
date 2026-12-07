@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Configuration of the installation: work/tona.conf in the repository, lines KEY=value. Read by just (dotenv),
 // scripts/tona-service.sh and the client; the service gets it as EnvironmentFile. Environment variables win.
 #pragma once

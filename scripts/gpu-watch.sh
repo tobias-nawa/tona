@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Watchdog for tona-server or tona-hip-gen: logs a heartbeat and the GPU state to disk every second and steps in when
 # the engine hangs.
 # Usage: scripts/gpu-watch.sh PID HEARTBEAT-FILE [limit in s, default 15]

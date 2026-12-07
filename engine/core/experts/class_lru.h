@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // ClassLRU replacement order of one layer's expert cache (TONA_EXPERT_POLICY=classlru), after llama.cpp PR 31233 and
 // tools/cache_sim/classlru.py: every expert has a combined recency/frequency value (CRF, uses decayed by half every
 // `half_life` tokens, kept across evictions); the class is floor(log2(CRF)) at its last use; each class is an LRU

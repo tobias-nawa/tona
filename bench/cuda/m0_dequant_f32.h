@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Shared CUDA quant lookup tables and bit-exact F32 dequantization kernels matching engine/model/quant.cpp.
 // Explicit __fmul_rn / __fsub_rn prevent NVCC FMA contraction from diverging from -ffp-contract=off on CPU.
 #pragma once

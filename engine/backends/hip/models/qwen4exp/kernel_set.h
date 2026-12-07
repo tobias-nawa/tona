@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The megakernel of the Coder (qwen4exp), as the host sees it: defined in gpu/arch/qwen4exp/kernel.hip.
 #pragma once
 

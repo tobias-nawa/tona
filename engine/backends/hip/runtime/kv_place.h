@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Where the KV cache of the full-attention layers lives when it is split between VRAM and pinned RAM (Ornith, Bolt).
 // The decode attention reads every cached position of every attention layer once per pass: over PCIe from RAM
 // (18 to 24 GB/s), from VRAM at the memory bandwidth. A VRAM budget therefore holds the first `hot` positions of ALL

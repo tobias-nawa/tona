@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Texts and number formats of the client: no empty text, no duplicate keys, number format
 #include <set>
 

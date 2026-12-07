@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include "backends/hip/kernels/wmma_f16.h"
 // Frozen copy of k_attn_wmma as it was before the gather pipeline (commit 75f85ac). test_gpu_attn_wmma compares
 // the production kernel with it byte for byte; do not change this file when the kernel changes.

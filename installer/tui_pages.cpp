@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The first four pages: machine, tasks, languages, models, and the details of a model.
 #include <algorithm>
 #include <cmath>

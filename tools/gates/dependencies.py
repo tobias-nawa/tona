@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Dependency gate: nothing is pulled in that is not pinned and listed with its licence.
 
 Usage: dependencies.py   (reads the repository; no arguments)

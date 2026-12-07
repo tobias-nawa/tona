@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The routed experts of one visit in gpu::inkling::Forward. One token (decode): the router's picks run through matvec
 // one expert after the other. A chunk: the tokens are grouped by expert and every expert's tokens go through one GEMM
 // segment (gate and up, SITU, down), the weighted rows added back per token.

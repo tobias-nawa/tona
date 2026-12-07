@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The Inkling output parser: output fed in steps of any size (as when streaming) gives the same result as in one piece;
 // thinking, text, tool calls, a truncated call, and the format's constants.
 #include <cstdio>

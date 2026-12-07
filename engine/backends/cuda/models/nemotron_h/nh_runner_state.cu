@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // NhRunner constructor, CUDA Graph capture helpers, fast Mamba-2 rollback, and sequence lifecycle for nemotron_h_moe.
 #include <algorithm>
 #include <chrono>

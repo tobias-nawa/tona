@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Pull request text gate: the `AI use:` line of the template and the trailer rules.
 
 Usage: pr_text.py [--body-file FILE] [--title TEXT] [--online]

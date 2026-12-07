@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // NaN and infinity in logits that choose something (an expert, a token, a block). Every comparison with NaN is false,
 // so a maximum or a sort over a row with NaN either keeps its start index (an index far outside the array) or
 // breaks the strict weak order that std::partial_sort needs (undefined behaviour). The rules:

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The updater as tona drives it: checks only when switched on, once per start, in the background, install and
 // switch, failures reported without touching the installed version.
 #include <cstdlib>

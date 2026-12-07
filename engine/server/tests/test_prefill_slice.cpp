@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Time-budgeted prefill slices (#175) and slice-boundary request admission (#184).
 #include <atomic>
 #include <chrono>

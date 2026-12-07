@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """The suites of bench/agent: each runs the model through a harness that ends in pass or fail and returns one record per
 task: {"task": id, "ok": bool, ...}. A suite talks to a server that the job has started (url), never starts one itself.
 

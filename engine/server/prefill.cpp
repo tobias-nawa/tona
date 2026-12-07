@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Prompt processing: pick the best source to continue from, compute the rest, create intermediate checkpoints
 #include <algorithm>
 #include <array>

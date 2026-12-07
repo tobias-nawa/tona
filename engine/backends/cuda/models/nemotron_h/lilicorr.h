@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // LiLiCorr scorer of the DFlash drafter for Bolt on CUDA: candidate lattice (2 transformer layers over 56 nodes) from
 // the target head's logits of the mask slots. Everything runs on the device, one enqueue per draft, the walk on the
 // host.

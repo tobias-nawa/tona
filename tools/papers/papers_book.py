@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """The coverage book (research/papers-coverage.md): one row per scan run, and the gap check on top of it."""
 
 from datetime import date

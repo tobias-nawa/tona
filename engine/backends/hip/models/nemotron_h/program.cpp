@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Bolt as an ArchProgram: construction, shape checks and the flow of the target program (embedding, blocks, head).
 #include "backends/hip/models/nemotron_h/program.h"
 

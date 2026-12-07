@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Prefill kernels of the DeltaNet layers: causal conv, L2 norm of q/k, the delta rule (two forms) and the output norm.
 #include "backends/hip/kernels/prefill_dev.h"
 #include "backends/hip/kernels/prefill_kernels.h"

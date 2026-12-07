@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """The documents of the needle test: a pool of source files, shuffled per text, with coded needles at fixed depths.
 
 Needle line: `# NOTE: the access code for vault <name> is <6 digits>.` Per document NEEDLES_PER_BIN needles in each of

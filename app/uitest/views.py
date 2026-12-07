@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """The views of tona-app in a browser: what a person sees and does at a desktop and at a phone width. Each test gets
 a fresh fixture (same seeded chats and pages) and one browser page; `phone` says which width."""
 

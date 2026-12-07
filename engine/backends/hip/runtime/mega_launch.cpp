@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Host side of the megakernel launch: the kernel's resources, the barrier buffer, the limits of the waits, and the
 // start and restart of a pass. The kernels themselves are in the architecture's translation unit
 // (gpu/arch/<name>/kernel.hip) and reached through the KernelSet.

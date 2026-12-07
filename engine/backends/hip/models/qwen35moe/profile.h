@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Kernel profile of Ornith (qwen35moe): the op families its program runs, in the order the kernel tries them, and the
 // Q6_K layouts of its kernel instantiation (see KernelProfile in gpu/mega_kernel.h). One plain residual stream (no
 // hyper-connections, no PLE, no indexer), DeltaNet with a silu readout gate, full-context gated attention, MoE with a

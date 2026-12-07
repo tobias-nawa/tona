@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Unit tests for the co-activation predictors, mixer, experiment suite, and CLI."""
 
 import json

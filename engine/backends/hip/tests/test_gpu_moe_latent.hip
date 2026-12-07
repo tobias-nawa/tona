@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The steps of the latent MoE (gpu/mega_op_moe_latent.h, run inside the real k_mega with a test-only profile,
 // gpu/probe/ and tests/mega_rig.h) and the prefill kernels (gpu/prefill_moe_latent.hip) against the formulas of the
 // oracle (NemotronHOracle::moe): relu(u)^2 bit for bit with the int8 within half a quantization step, the fixed-point

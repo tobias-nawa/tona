@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Buffers of Bolt's blocks: the residual stream, the Mamba-2 and attention steps, the latent MoE, logits and the KV
 // geometry.
 #include <algorithm>

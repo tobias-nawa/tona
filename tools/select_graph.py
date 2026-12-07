@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """The build graph behind tools/select_checks.py: which source files go into which binary, and which ctest test runs
 which binary. Ninja knows every input of a binary, headers included (from its dependency log), so the graph decides
 what a change can reach; no hand-kept path list does."""

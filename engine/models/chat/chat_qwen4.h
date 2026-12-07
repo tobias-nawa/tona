@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Chat format of the Qwen4 family (ChatML turns, leading "Reasoning effort is set to <effort>." system block,
 // compact <think></think> tags, XML tool calls, native <|im_start|>tool turns). Part of chat_format.h; the GGUF's
 // tokenizer.chat_template is the reference.

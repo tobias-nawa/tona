@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Tensor-Core FlashAttention-2 (mma.sync.aligned.m16n8k16) for plain GQA with HD = 128 (24 KiB smem, 4 blocks/SM).
 // Architecture-agnostic pure math (no ArchId or model headers); included by kernels/nh_ops.h.
 #pragma once

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Prompt cache: stashed conversations in RAM and checkpoint files on the SSD
 
 #include <algorithm>

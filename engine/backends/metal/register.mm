@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The Metal backend's entry in the backend registry (core/registry.h); register_builtin() (generated from
 // backend/register_all.cpp.in) calls it when the build links this backend
 #include "backends/metal/metal.h"

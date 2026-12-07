@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Image decoding for the API image parts: base64, data URIs, PNG/JPEG/GIF, limits and refusals, SHA-256 vectors.
 #include <string>
 

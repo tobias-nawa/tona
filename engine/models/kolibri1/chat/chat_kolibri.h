@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Chat format of Kolibri 1.1: ChatML turns, a system block that always ends in a "# Reasoning effort" sentence, tools
 // as JSON in <tools>, tool calls as {"name": .., "arguments": ..} inside <tool_call>. Thinking is on by default and
 // the model opens <think> itself; with thinking off the prompt closes an empty block. Part of chat_format.h; the GGUF's

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Package doc holds what tona-parse writes: the result, its limits and the budget that enforces them.
 package doc
 

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include "backends/metal/arch/qwen35moe/pass.h"
 
 #include <algorithm>

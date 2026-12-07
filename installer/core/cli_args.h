@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The command line of tona setup. The options that name a choice (--task, --lang, --models) mean what the same
 // choice on the pages means (flow.h).
 #pragma once

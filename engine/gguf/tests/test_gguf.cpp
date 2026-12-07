@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Tests for the GGUF loader with hand-written files: values, tensors, split files, broken files.
 #include <cstdio>
 #include <cstring>

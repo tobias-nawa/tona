@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The pages of the centre as text: 80 x 24 exactly, the words of the design, NO_COLOR, the states, the
 // feed from a recorded-shape /status document. TONA_DUMP_SCREENS=1 prints every page (for the review of the design).
 #include <cstdlib>

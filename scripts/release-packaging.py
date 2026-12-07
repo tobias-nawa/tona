@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Generate Homebrew Tap formula and WinGet manifests from a release SHA256SUMS file.
 
     scripts/release-packaging.py --version X.Y.Z --sums path/to/SHA256SUMS --out dir

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Kolibri chat format: the system block, the generation prompt, history without thinking, and the parser (the model's
 // own <think>, JSON tool calls) fed in one piece and character by character. The byte-equal check against the GGUF's
 // template is tests/chat_vs_jinja.py.

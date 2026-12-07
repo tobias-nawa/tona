@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Chat template without a model: cases (JSON file, messages in OpenAI format) -> rendered prompts as a JSON list.
 // For tests/chat_vs_jinja.py. Usage: tona-chat CASES.json
 // Render a recorded request: tona-chat --anthropic|--openai REQUEST.json [MODEL.gguf] -> prompt on stdout, with a

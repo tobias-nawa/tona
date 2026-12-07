@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The activations between the up and the down matvec of the CPU experts, quantized to int8 per 32 values the way
 // wave_q8 does on the GPU (bit-identical): silu(gate) * up for the gated experts of the Coder and Ornith, relu(up)^2
 // for the ungated experts of Bolt. Internal to cpu/.

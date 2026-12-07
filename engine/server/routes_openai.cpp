@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // OpenAI API: POST /v1/chat/completions (plain and streamed)
 #include <chrono>
 #include <format>

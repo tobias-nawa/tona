@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Grid barrier of the persistent chain kernels. Part of matvec_dev.h; do not include on its own.
 #pragma once
 

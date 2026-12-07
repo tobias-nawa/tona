@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // `tona update`: check, show, ask, install, restart, and the way back, against a fake release server and a fake status
 // endpoint (the same kit as the updater tests); plus the pieces of `tona start --foreground` that need no process.
 #include <algorithm>

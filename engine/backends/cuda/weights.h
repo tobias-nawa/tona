@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // GPU weight storage and host expert tier (pinned RAM or GGUF mmap) for qwen35moe on CUDA.
 #pragma once
 #include <cstddef>

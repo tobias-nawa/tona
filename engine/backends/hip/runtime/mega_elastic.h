@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The elastic part of the expert slot pool (TONA_VRAM_GOVERNOR=1, docs/architecture/expert-tiers.md section 5a): slots
 // that live in blocks of virtual memory, so that the pool can return VRAM to the driver between two passes when other
 // programs need it, and take it again when it is free. The core slots and the prefill workspace stay one mapping.

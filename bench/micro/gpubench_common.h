@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Helpers shared by the GPU micro-benchmarks: error check, JSON emitter, event timer.
 #pragma once
 #include <hip/hip_runtime.h>

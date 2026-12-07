@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Can data in MADV_FREE memory be trusted after a copy? Needed for the stash design of
 // docs/architecture/expert-tiers.md section 5b: the kernel may replace a lazily freed page by a zero page at any time
 // without notice. The rule tested: COPY the page first, then look at the magic word of the SOURCE page; a freed page

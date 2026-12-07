@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // A small Markdown renderer that builds DOM nodes and never markup: every piece of text goes in with textContent, so
 // note text cannot become HTML. Links go only to other notes (a button that opens the page) or to https: addresses
 // (shown as text, with a separate "open" link that opens a new tab). Nothing else becomes a link; images show as text.

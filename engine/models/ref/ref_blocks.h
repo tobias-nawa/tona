@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Layer blocks of the CPU reference that more than one architecture uses, composed from ref_ops.h: the Coder's oracle
 // and Ornith's call the same code, so a reading of the maths is made (and checked) once. Weights come as the structs
 // of model/blocks.h. Same arithmetic order as the Coder's oracle had inline: results are bit-identical.

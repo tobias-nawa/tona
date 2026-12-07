@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Active HIP device properties (cached once per process): target arch name ("hip-<gcnArchName>") and CU count.
 #pragma once
 

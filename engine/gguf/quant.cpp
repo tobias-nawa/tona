@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Ported from ggml/src/ggml-quants.c (llama.cpp b11822, MIT). Expressions keep the order used there; compiled with
 // -ffp-contract=off, otherwise the compiler fuses a*b-c into an FMA and the last bit differs.
 #include "gguf/quant.h"
@@ -12,11 +14,8 @@
 #include "gguf/quant_tables.h"
 
 namespace tona {
-
 using namespace tables;
-
 namespace {
-
 constexpr int QK_K = 256;
 
 struct BlockQ8_0 {

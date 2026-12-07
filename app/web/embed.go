@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Package web holds the UI files. They are compiled into tona-app, so the browser loads nothing from elsewhere.
 package web
 

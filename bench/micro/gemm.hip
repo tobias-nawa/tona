@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // f16 GEMM with WMMA (gfx12, wave32) for prefill: Y[T x N] = X[T x K] * W[N x K]^T, X and W in f16, Y in f32.
 // W is row-major as in the GGUF (one output per row, K contiguous), X row-major per token.
 // Measures TFLOPS for the shapes of the model and checks samples against a CPU reference.

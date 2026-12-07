@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Detector of the text mark (mark.h): needs the tokens of the text and nothing else, no model weights and no key beyond
 // the public one compiled in. The score of a token is the number of its layer bits that are set; unmarked text gives
 // fair coin flips, so the sum is binomial and the p-value exact. Each context counts once (the sampler leaves a

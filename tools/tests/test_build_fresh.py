@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """scripts/build-fresh.sh: a golden check refuses a build that is older than what it is built from. No GPU.
 
 The cases that need ninja's graph use a tiny real CMake/ninja project and are skipped without cmake, ninja and a C++

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // A KV cache split by position (gpu/kv_place.h) must give the bits of the flat one: the decode steps with their K and V
 // writes (p[13] / i[7] of the prepare step, p[3] / i[5] of the split step), and the prefill kernel (kv_cold, kv_hot of
 // FattnPrefillArgs). The split is at cell T, not a multiple of a tile, and the passes cross it. Included by

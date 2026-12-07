@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // File-system primitives for the installer. Everything is relative to a directory descriptor and refuses symlinks
 // (O_NOFOLLOW), so nothing a download or a stale directory contains can redirect a write.
 #pragma once

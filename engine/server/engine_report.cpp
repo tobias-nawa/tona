@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // What the engine reports about requests: the /status state, the per-request log line and the recent-request record
 #include <algorithm>
 #include <ctime>

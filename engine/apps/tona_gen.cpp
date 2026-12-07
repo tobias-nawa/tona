@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Greedy generation through the Backend interface, for any backend and architecture the program links: the prompt
 // through the backend's prefill, then N tokens decoded one per pass from the argmax. Prints the text on stdout and the
 // token ids, the prefill and decode rates on stderr. Backend-specific probes (expert slots, verify widths, drafters)

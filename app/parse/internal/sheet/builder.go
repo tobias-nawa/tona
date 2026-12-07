@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 package sheet
 
 import "github.com/tobias-nawa/tona/parse/internal/doc"

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The order in which a prefill runs the layers over the chunks of a group, and where a step does not follow its own
 // chunk's previous layer. Pure host logic, so a test can check it without a GPU (tests/test_prefill_order.cpp).
 #pragma once

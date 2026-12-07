@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Parsers for system text (core/parse.h) on invented machines: cpuinfo, os-release, meminfo, mountinfo, KFD node
 // properties and nvidia-smi output.
 #include <cstdio>

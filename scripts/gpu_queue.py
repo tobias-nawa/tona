@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """First come, first served in front of the GPU lock, with three kinds of jobs.
 
     scripts/gpu_queue.py [--kind K] [--label NAME] -- COMMAND [ARGS...]   wait for your turn, then run COMMAND

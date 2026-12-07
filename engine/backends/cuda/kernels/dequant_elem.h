@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Constant-memory quant lookup tables and bit-exact per-element F32 dequantizers for CUDA embedding lookup.
 // Explicit __fmul_rn / __fsub_rn / __fadd_rn keep rounding identical to engine/model/quant.cpp (-ffp-contract=off).
 #pragma once

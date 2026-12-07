@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Generates the C++ source with the offer data (data/modeldb/offer.json) for engine/offer/offer.h.
 
 The installer and the client (tona) link the same library, so both show the same tasks, recommendations, language

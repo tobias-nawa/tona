@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The MTP head as a pass (engine/backends/hip/runtime/mega_build_mtp.cpp, same order): per (entry, stream) x =
 // [enorm(e) | hnorm(h)], eh_proj into the head's own residual streams, then a QSA block with its own KV and an MoE like
 // a layer of the target, its own gated read and the truncated LM head of the target. The head runs as a decode pass of

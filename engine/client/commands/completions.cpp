@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // tona completions bash|zsh|fish|powershell: print shell tab-completion scripts to stdout.
 #include <ostream>
 #include <string>

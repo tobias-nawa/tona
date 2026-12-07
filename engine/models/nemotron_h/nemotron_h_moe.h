@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Model description for nemotron_h_moe (Nemotron 3.5 Bolt 74B-A9B, the Nemotron-H family with a latent MoE) read from a
 // GGUF: hyperparameters, the kind and the tensors of each block with checked shapes, and the weight plan. A block is
 // one of three kinds, each with its own attn_norm in front: Mamba-2, attention (no gate, no QK norm, no RoPE) or a

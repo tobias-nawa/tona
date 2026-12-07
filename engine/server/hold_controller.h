@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Clock hold of the server (TONA_CLOCK_HOLD=1 or 2, off by default): when the last request has finished and nothing is
 // queued, the backend keeps the GPU clock up for as long as the rule of hold_policy.h says, and stops at the next
 // request. The next request's prefill then starts at full clock instead of paying the ramp.

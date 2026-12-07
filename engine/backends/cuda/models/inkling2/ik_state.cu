@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // State of an IkForward sequence outside a pass: save point, host export and import, rollback of the convolution
 // histories, warm-up. The state is the convolution histories of every visit slot and the rings of the local layers;
 // the global caches hold one row per position and are only ever appended, so going back is a position.

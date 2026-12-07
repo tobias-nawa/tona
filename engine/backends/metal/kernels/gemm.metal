@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Matrix products of the prefill: Y[t][r] = sum_k W[r][k] X[t][k] for T tokens over any decoded weight type, on the
 // 8x8 matrix units (simdgroup_half8x8 inputs with simdgroup_float8x8 accumulation). Storing the 64x32 weight and token
 // tiles in half cuts threadgroup memory from 18.4 KB to 9.5 KB (allowing 3 threadgroups per Apple GPU core instead of

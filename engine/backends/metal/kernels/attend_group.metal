@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Decode attention per (part, KV head, token of the pass): a simdgroup per Q head of the KV head, all of them walking
 // the part's cells together, so each K and V row comes from memory once and from the cache for the other Q heads.
 // Online softmax per simdgroup; each lane holds hd / 32 elements of the output. The part size depends on the token's

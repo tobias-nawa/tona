@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Shared helpers for CUDA Phase 0 microbenchmarks: error checking, JSON emission, event timing.
 #pragma once
 #include <cuda_runtime.h>

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Dynamic per-slot KV memory (Stage 2b, #32):
 // - Stepped GTT-backed RAM KV (16K -> 32K -> 64K -> 128K -> 256K): grows geometrically on demand, copies only the
 //   active prefix [0..live_pos), and repatches all MegaOp and host pointers via canonical SeqPtrPatch.

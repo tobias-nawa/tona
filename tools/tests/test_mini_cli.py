@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """The command lines of make_mini_model, mini_token_check and get_model, with fakes: no big model, no engine."""
 
 import json

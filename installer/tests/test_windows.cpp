@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The Windows user path in the installer: the CUDA module on an invented RTX PRO 6000 machine (the one of
 // research/measurements/2026-11-30-cuda-windows-rtxpro6000.md), the class of a machine far above the classes, the plan
 // without a backend, the GPU line and the paths of the platform. Pure text and structs: no GPU, no network.

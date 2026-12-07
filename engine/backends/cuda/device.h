@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // RAII CUDA resource wrappers (device memory, pinned host memory, stream, graph) and device query helpers.
 #pragma once
 #include <cuda_runtime.h>

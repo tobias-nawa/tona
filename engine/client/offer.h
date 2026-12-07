@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // What Tona offers, as the client reads it: tasks and model cards. The numbers and verdicts come from the shared offer
 // library (engine/offer/, data/modeldb/offer.json): `build_offer` copies them into these view types in the language of
 // the user. Nothing is added here: a value the data does not know stays "open", never a guess.

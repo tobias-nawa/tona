@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // int8 path: unpacking of NVFP4 (type 40) into a Dec. A block of 64 weights is 36 bytes: four UE4M3 scale bytes, one
 // per sub-block of 16, then 32 bytes of 4-bit E2M1 codes. In a sub-block of 16, byte j holds weight j in its low and
 // weight j + 8 in its high nibble. The codes are the E2M1 values doubled (0, 1, 2, 3, 4, 6, 8, 12 and their negatives,

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The qwen35moe model module and its CPU oracle on a tiny hand-written file (random F32 weights): binding, refusals of
 // a wrong shape, an unknown tensor and a changed layer pattern, and the oracle's basic behaviour (finite logits, state
 // and cache in use, the trace). The real file is checked by tona-model and tona-ref, see the measurement notes.

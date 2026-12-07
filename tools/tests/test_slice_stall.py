@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Unit tests for scripts/slice_stall.py streaming, solo, concurrent, and CLI paths."""
 
 from __future__ import annotations

@@ -1,4 +1,6 @@
 #!/bin/bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # diag-clean.sh DIR: keep the disk of a diagnostic directory (TONA_DIAG=1) bounded. Shared by toolchain/env.sh and
 # scripts/tona-service.sh. A GPU dump is about 45 GB, so only the newest gpucore-*.core stays; traces are small (one
 # line per allocation) and go after 7 days, which is longer than a fault takes to be noticed.

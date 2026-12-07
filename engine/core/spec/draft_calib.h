@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Calibrated acceptance probabilities of the drafter's drafts, online without training (like vLLM PR 52228,
 // vllm.ai/blog/2026-10-14-adaptive-verification-online-estimator): p_i = sigmoid(omega * logit(q_i) + beta_i) with
 // q_i the drafter's probability for its draft at position i, one slope omega for all positions, one intercept beta_i

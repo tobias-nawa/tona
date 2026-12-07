@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The part of the program builder that belongs to one model architecture. ProgramBuilder (mega_build.h) is the toolbox
 // (ops, matvec phases, allocation, slots, upload, diagnostics) and calls these steps in a fixed order; an architecture
 // owns its buffers, its layer pattern and the ops of its blocks. Host and cold path only.

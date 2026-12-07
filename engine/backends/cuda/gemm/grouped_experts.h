@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The experts of a batched MoE prefill as grouped tensor-core GEMMs (kernels/ik_expert_gemm.h): the tokens of each
 // expert in tiles of 32 or 64, all tiles of a matrix kind in one launch. One class for the three prefill engines; the
 // same kernels run for experts in VRAM slots and for staged (streamed) ones, so a result does not depend on residency.

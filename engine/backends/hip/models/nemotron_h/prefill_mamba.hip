@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Prefill kernels of the Mamba-2 layers (prefill_mamba.h). The scan runs the tokens one after the other with the state
 // of 8 rows in the registers of a wave (the form of the decode step), not as the chunked matrix form of the SSD paper:
 // the sequential form gives the same bits for any cut of the prompt and for the decode path

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Snapshots of the pages that show speed and steps: the model page, its details and the Go page, on
 // an invented reference PC (the dump of the Wizard at 80 x 24). Usage: test_tui
 #include <filesystem>

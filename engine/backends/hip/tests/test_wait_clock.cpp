@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Tests for the time limits of the waits in the megakernel (gpu/wait_clock.h): gaps between polls, cap, deadline
 #include <cstdio>
 

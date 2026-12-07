@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The elastic slot pool follows the free VRAM (TONA_VRAM_GOVERNOR=1, docs/architecture/expert-tiers.md section 5a).
 // Runs on the engine thread at the start of a pass, when no kernel is in flight: hipMemUnmap waits until the device is
 // idle, so it must never be called while k_mega runs or waits for the CPU.

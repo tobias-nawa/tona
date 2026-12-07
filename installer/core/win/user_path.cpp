@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include "core/win/user_path.h"
 
 #ifdef _WIN32

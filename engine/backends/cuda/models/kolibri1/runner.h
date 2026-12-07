@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // CUDA forward pass runner for Kolibri 1.1 (kolibri1): 40 sliding-window + 10 NVFP4 indexed sparse layers,
 // 2 dense SwiGLU + 48 MoE (384 experts, top-6 Gate::SigmoidRaw, ungated shared expert), resident & offloaded.
 #pragma once

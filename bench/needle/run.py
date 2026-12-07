@@ -1,4 +1,6 @@
 #!/usr/bin/env python3 -I
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Greedy needle test in the chat format against a running server.
 
 One conversation per text: the first user message holds the document and the first question, every further question

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // CUDA forward pass for mistral3 (Ministral 3 14B Instruct): single-arena VRAM weights, per-layer FP16 KV cache,
 // CUDA-Graph-captured single-token decode, width-invariant batched decode (nb = 1..8), and Tensor-Core FlashAttention-2
 // + on-the-fly quantized Tensor-Core GEMM prefill.

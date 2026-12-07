@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Direct __constant__/L1-cache IQ grid decoder for RDNA4 TT=128 k_gemm_q2_swiz on IQ3_XXS/IQ3_S/IQ1_M: avoids the
 // 2-4 KB LDS lookup table so sa + sb stays at 32 KB (2 WG/CU instead of 1 WG/CU). Bit-identical to decode_q8<TY>.
 // IQ2_XXS (16) and IQ2_XS (17) keep LDS tables (L1-const regressed Bolt -5.5% / neutral on Kolibri). Included by

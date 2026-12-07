@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The grouped tensor-core expert call reads the quant types of the layer it runs for, in the resident and the staged
 // route. Two layers with different types (Q4_K/Q6_K and Q8_0): taking the types of layer 0 for layer 1 decoded the
 // experts with the wrong kernel (#87). Needs no device and no model file.

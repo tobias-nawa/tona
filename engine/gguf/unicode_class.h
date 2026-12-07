@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Unicode class of one code point as the pre-tokenizers need it (flags of llama.cpp's unicode_cpt_flags plus
 // whitespace), shared by the splitters of model/tokenizer.cpp and model/pretok_pixtral.cpp.
 #pragma once

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Copies between VRAM and host RAM that never wait without a time limit. A blocking hipMemcpy stood for 48 min
 // when the host ran short of memory (research/measurements/2026-11-01-stash-hang.md).
 //

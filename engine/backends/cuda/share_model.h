@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Host-only model of how many misses of a layer the CPU should keep: see measure_share in miss_promote.h. No CUDA, so
 // the host unit test covers it.
 #pragma once

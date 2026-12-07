@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Bounds of the expert-grouped MoE buffers (xg, G, U, O hold one row per (token, rank) assignment, grouped by expert).
 // Shared by the TONA_PF_CHECK kernel and the CPU unit test.
 #pragma once

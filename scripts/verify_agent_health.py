@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """E2E agent-health verifier for tona-server: prefix-cache parity, anti-loop, and tool-call anti-stall."""
 
 from __future__ import annotations

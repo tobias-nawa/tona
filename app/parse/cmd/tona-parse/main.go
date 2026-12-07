@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Command tona-parse reads one document from standard input and writes its text as one JSON document to standard
 // output: `tona-parse --kind pdf|xlsx|ods|csv`. tona-app starts one process per file. Before it reads the first byte
 // the process has given up the file system, the network, new processes and most system calls (package sandbox); a

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Kolibri 1.1 CUDA token-level indexed sparse attention kernels (NoPE, QK RMSNorm, NVFP4 K/V, ReLU-sum indexer,
 // block-16 pool summaries, top-2048 + 8 sinks + 128 recent gather attention).
 #pragma once

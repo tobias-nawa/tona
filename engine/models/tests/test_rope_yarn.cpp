@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // backend/rope_yarn.h against reference values computed by tools/gen_yarn_ref.py (the formula of transformers
 // `_compute_yarn_parameters`, independent of the multiplier form of the header), and the environment switch.
 #include <algorithm>

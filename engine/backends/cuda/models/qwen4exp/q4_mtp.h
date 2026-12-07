@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // External MtpHead speculative drafter for qwen4exp (Coder IQ1_M + mtp-q8_0) on CUDA.
 #pragma once
 #include <cuda_fp16.h>

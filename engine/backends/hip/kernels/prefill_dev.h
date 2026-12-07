@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Constants and block-level helpers shared by the prefill kernels (prefill_*.hip). Included by every translation unit
 // that holds prefill kernels; there is no -fgpu-rdc, so this is the only way to share device code.
 #pragma once

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Sets up everything the engine needs to build and measure. No sudo, changes nothing on the system.
 # Everything ends up in work/ (git-ignored). Safe to run repeatedly.
 #

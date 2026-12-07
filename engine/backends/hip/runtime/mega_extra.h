@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Extra expert slots in the prefill workspace. A chunk-by-chunk prefill needs the workspace only while it runs (912 MB
 // for chunks of 2,048 tokens), so between prefills the memory holds more slots of the expert cache. The workspace lies
 // behind the slots in the same allocation: the extra slots get indices above the base slots, the kernels address them

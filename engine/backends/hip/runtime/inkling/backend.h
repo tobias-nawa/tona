@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // backend::Backend for Inkling-2-Mini over gpu::inkling::Forward: what the generator and the server need to serve a
 // chat. One sequence with optional DSpark drafter. A pass of several tokens saves the convolution states and rolls back
 // on commit(m) < nb; save_state/load_state keep the prompt-end conv histories and local KV rings in host RAM (zero

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Installing a verified release next to the running one. Any failure leaves the installed versions untouched: all
 // work happens in a private staging directory, and the release becomes visible only through two atomic renames.
 #pragma once

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The wizard of `tona setup` operated by keys, end to end in the process: what a person sees after each key. One group
 // per flow (model list, settings, confirm, cancel, the error pages, other machines). Usage: test_tui_flows
 #include <future>

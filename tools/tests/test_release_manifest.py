@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """scripts/release_manifest.py: the manifest it writes is what tona's strict parser reads (schema 1)."""
 
 import json

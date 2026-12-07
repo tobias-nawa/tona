@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Size plan, resize and normalisation of images for the tower, against hand-computed values of the Qwen smart_resize.
 #include "media/image/preprocess.h"
 #include "testing/test_support.h"

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Parameter structs of the Metal kernels, shared by the kernels (MSL) and the host encoders (C++), so both sides
 // always agree on the layout.
 #pragma once

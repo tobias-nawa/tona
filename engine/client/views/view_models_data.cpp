@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The Models page as data: the cards of the offer as items of the shared list (core/model_list.h), with the words the
 // page shows for them. The page itself is in view_models.cpp.
 #include <algorithm>

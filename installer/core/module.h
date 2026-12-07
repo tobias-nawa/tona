@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Backend module of the installer, one per platform backend (docs/backends/README.md). It detects its GPU, recommends
 // settings, estimates the speed and names the extra packages it needs. A new backend brings its module and adds it to
 // modules() (modules/registry.cpp).

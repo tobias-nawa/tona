@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Coalesced FP32 dot-product specializations for NVFP4 (8 lanes/block, pure register-ALU E2M1 + factored scale)
 // and IQ2_XXS (8 lanes/superblock, 32 weights/lane), targeting Nemotron 3.5 Bolt 74B and IQ2_XXS MoE models.
 // Shared by mv, mvs, and mvg via FastDot / RowsDotFast so decode and grouped MoE keep width bit-identity.

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 package server
 
 // Flows across features, with the real UI files of app/web served by the real handler: what the page loads, what its

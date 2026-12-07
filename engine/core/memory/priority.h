@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // TONA_PRIORITY: the user's answer to "who goes first when memory is short" (work, balanced, tona; alias speed),
 // written by the installer and by `tona config set priority`. Read by the Metal backend's reserve and by the
 // HIP backend's unified KvPool, VRAM reserve, elastic governor, and preemption quantum.

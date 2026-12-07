@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // QSA of a prefill chunk: the indexer scores of all tokens as matrix products, a top-k select per token in O(n) into
 // a block bitmap, and attention per tile of 8 tokens. Each token's result depends on its own selection only, never on
 // which tokens share its tile or where the chunk starts (docs/use/prompt-cache.md): matrix products reduce every output

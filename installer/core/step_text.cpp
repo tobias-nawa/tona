@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The step titles are English identifiers of the plan (--print, --json, the tests); the pages show them with the model
 // names of the model page.
 #include <algorithm>

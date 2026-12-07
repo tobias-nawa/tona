@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Device code shared by the megakernel (gpu/arch/*/kernel.hip) and prefill (gpu/prefill.hip): activations, RoPE with
 // norm, int8 of the KV cache. Both must compute the same here (KV cache and indexer pass from prefill to the decode
 // path). Include after gpu/matvec_dev.h (WAVE, wave_sum).

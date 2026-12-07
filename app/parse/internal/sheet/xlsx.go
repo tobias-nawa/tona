@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Package sheet reads spreadsheets (XLSX, ODS, CSV) into rows of text. The readers stream, count what they produce
 // against a doc.Budget and never touch the file system.
 package sheet

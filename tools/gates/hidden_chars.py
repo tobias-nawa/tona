@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Hidden-content gate: text a reviewer cannot see but an agent reads, in the files that agents load as instructions.
 
 Usage: hidden_chars.py [FILE...]  (no arguments: every tracked agent-facing file)

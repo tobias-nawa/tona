@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The host side of the prefill: one PrefillRun executes the layers for the chunks of one Mega::prefill call. The class
 // is a friend of Mega (it reads weights, caches and buffers) and is spread over prefill_*.cpp by topic.
 #pragma once

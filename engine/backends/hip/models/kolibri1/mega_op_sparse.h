@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Kolibri 1.1 token-level indexed sparse attention ops for the megakernel (models/kolibri1/kernel.hip):
 //   OP_KOLIBRI_SPARSE_PREP:   per-head QK RMSNorm (NoPE) + NVFP4 K/V store + q_route pack + blk_sum flush
 //   OP_KOLIBRI_POOL_SCORE:    all-GPU parallel block-summary scoring (or pool_mask=1 when n <= 16K)

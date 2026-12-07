@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // state.json: the highest accepted seq (rollback protection) and whether update checks are on
 #pragma once
 

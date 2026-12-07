@@ -1,4 +1,6 @@
 #!/usr/bin/python3 -I
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Measurements of the text mark (research/88-text-watermark.md): detection by length and after edits, the
 false-positive rate on text without the mark, and the quality check on the model's own probabilities.
 

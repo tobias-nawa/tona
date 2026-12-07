@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Sources of the updater library. Included by engine/CMakeLists.txt and installer/CMakeLists.txt (tona setup does the
 # first installation with the same code, so there is one signature check and one download path).
 set(TONA_UPDATE_SOURCES)

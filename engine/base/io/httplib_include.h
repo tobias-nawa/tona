@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #pragma once
 // The one way to include the vendored httplib.h. With OpenSSL 4.1 the header's calls to X509_check_host,
 // X509_check_ip_asc and ASN1_STRING_length are deprecated (still present; -Werror would stop the build). The warning is

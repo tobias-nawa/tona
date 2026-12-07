@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // GGUF reader: header, metadata, tensor directory, split files. Files are only mapped (mmap, read-only);
 // tensors point straight into the mapping, nothing is copied.
 #pragma once

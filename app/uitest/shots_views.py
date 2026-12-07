@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Views that only the screenshot recipe (`just app-shots`) takes: the views that have no baseline in CI yet. A view
 that is built gets a content test in views.py and a baseline; a view that is only "coming" shows up here."""
 

@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Watchdog of the VRAM balloon (research/62 stop rule 6): a process of its own, so that a hung balloon or a dead
 job cannot keep the memory.
 

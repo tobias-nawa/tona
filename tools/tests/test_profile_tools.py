@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """The arithmetic of scripts/expert_bw.py and tools/prefill_breakdown.py (no GPU, no model)."""
 
 import expert_bw

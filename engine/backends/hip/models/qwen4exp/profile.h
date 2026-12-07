@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Kernel profile of the Coder (qwen4exp): the op families its program runs, in the order the kernel tries them, and
 // the Q6_K layouts of its kernel instantiation (see KernelProfile in gpu/mega_kernel.h). Only this architecture's
 // kernel translation unit includes it, and with it the op headers of these families.

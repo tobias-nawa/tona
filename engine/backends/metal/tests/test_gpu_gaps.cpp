@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The GPU gap probe: a gap between two command buffers splits into wake, backend, outside, inputs and submit, and
 // command buffers outside the recorded calls or across a long pause make no gap
 #include <cmath>

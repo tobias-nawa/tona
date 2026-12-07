@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """tools/fit_attn_splits.py on a synthetic sweep whose times come from the model itself."""
 
 import fit_attn_splits as F

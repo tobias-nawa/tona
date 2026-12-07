@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // FP8 GEMM (E4M3, WMMA fp8, gfx12) and the f16 -> E4M3 conversion of its operands.
 #include "backends/hip/kernels/gemm/gemm_dev.h"
 #include "base/env.h"

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #pragma once
 // 2-token parallel block-union sparse FlashAttention on WMMA (HD = 256, G = nh / nkv <= 8, blk == 4, topk <= 2048):
 // Packs two consecutive sparse tokens (t0, t1) into one 16-row WMMA tile (rows 0..g-1 = t0, rows 8..8+g-1 = t1).

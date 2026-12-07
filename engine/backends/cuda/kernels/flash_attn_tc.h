@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Tensor-Core FlashAttention-2 prefill kernel (mma.sync.aligned.m16n8k16, f16->f32) for HD = 256.
 // Uses 48 KiB static shared memory (2 blocks/SM on sm_120) with 16-byte XOR swizzle for zero bank conflicts,
 // direct register-to-register P->FP16 packing, causal tile skipping, and branchless interior tiles.

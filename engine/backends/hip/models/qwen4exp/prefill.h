@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The Coder's prefill sequence (arch/qwen4exp/prefill_*.cpp), registered in register.cpp (runtime/arch_registry.h), and
 // the phase buffers only it uses: quantized self-attention, PLE, the MTP entries of the prompt.
 #pragma once

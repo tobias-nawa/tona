@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Isolation gate: shared code stays free of per-architecture branches.
 
 Usage: arch_isolation.py [FILE...]  (no arguments: all tracked files)

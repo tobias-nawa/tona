@@ -1,4 +1,6 @@
 #!/bin/bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # with_server.sh LOG CTX CMD...: start the engine server on port 8092 under a memory limit, run CMD (PORT is set in its
 # environment), stop the server. Hold the GPU lock around the whole call: flock $TONA_GPU_LOCK with_server.sh ...
 # Environment: BUILD (default engine, a directory under work/build), DRAFT (mtp or dflash, default mtp), TONA_* (passed on),

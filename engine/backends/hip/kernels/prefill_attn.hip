@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Prefill kernels of the attention over the KV cache (int8): a scalar form and a flash-attention form with WMMA.
 #include "backends/hip/kernels/attn_wmma1.h"
 #include "backends/hip/kernels/attn_wmma2.h"

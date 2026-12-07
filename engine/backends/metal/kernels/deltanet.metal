@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Gated DeltaNet of nb consecutive tokens, as engine/models/qwen4exp/ref/ref_qwen4exp.cpp Qwen4ExpOracle::deltanet once
 // per token, in order. Needs ops.metal (sigmoidf, siluf, softplusf). Head dim 128 (checked on the host).
 // Prefill uses 2D-parallel conv1d (dn_conv_prefill + dn_conv_win, bit-exact with dn_conv).

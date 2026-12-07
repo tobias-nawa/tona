@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Kernel sets for tests: the real megakernel (k_mega) with a test-only profile that runs only the steps under test, as
 // a KernelSet like an architecture's (gpu/kernel_set.h), so a test launches it through the same table as Mega does and
 // the steps run with the barrier machinery of production. They are built into tona_gpu_probes, which only tests link.

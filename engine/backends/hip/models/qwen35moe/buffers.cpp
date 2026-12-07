@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Buffers of Ornith's blocks: the residual stream, DeltaNet and attention steps, MoE, logits and the KV geometry.
 #include <algorithm>
 #include <cstdio>

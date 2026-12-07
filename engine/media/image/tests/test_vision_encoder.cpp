@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // CPU reference encoder on the tiny hand-written tower: shapes, the parts that can be computed by hand, determinism.
 #include <cmath>
 

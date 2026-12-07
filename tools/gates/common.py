@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Shared helpers for the code gates: which files count as source, and how a gate fails."""
 
 import os

@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """The mini Bolt (GGUF architecture nemotron_h_moe): shapes, key overrides and tensor list.
 
 Same idea as the other mini models: the real file's tokenizer, chat template and quant type per tensor role (Mamba-2

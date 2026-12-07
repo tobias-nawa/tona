@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Host-side unit tests for Kolibri 1.1 CUDA primitives (run in ctest -L unit even with -DTONA_BACKEND_CUDA=OFF):
 //   1. kolibri::nvfp4_pack_head / nvfp4_read_val / nvfp4_dot128 against tona::ref::nvfp4_round (bit-exact)
 //   2. kolibri::compute_kolibri_seq_layout and kolibri::plan_kolibri_offload_vram (16 GB, 24 GB, 128 GB UMA, caps)

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Shared pieces of tona: JSON and ANSI helpers, the terminal, the state fed by the status poller and the updater
 // keys. The pages themselves are in engine/client/. Terminal output is drawn with ANSI sequences only (no library).
 #pragma once

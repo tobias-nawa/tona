@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // CPU reference of the forward pass: one token at a time, weights dequantized row by row, math in F32 (dot products in
 // double). Slow and simple; the oracle for the GPU kernels. One Oracle per architecture (ref_<arch>.cpp), each
 // composing the operations of ref_ops.h: the operations are shared, the layer sequence is the architecture's own.

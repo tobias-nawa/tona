@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Unit tests for `tona app`: binary discovery, argument forwarding (`--open`/`--no-open`/`url`/`--help`), and launch.
 #include <filesystem>
 #include <fstream>

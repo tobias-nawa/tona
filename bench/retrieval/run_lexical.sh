@@ -1,4 +1,6 @@
 #!/bin/sh
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # The recorded CPU-only run of the retrieval yardstick (plan: research/measurements/2026-11-30-retrieval-yardstick.md).
 # Queue it as a cpu job:  scripts/gpu_queue.py --kind cpu --label retrieval-lexical -- bench/retrieval/run_lexical.sh
 # Needs no GPU, no venv and no network (standard library only). Output: work/retrieval/<date>-lexical/.

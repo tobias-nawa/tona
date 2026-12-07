@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include "backends/hip/kernels/wmma_f16.h"
 // Chunked WY/UT Gated DeltaNet prefill on WMMA (BT = 32, DS = 128).
 // Based on Gated DeltaNet (arXiv:2412.06464), Gated DeltaNet-2 (arXiv:2605.22791), and FlashQLA:

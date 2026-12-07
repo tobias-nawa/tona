@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include "update/crypto.h"
 
 #include <openssl/evp.h>

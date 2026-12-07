@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // 32-lane-per-superblock factored-scale FP32 dot-product specializations for IQ1_S, IQ1_M, IQ2_XS, IQ2_S, and IQ2_XXS.
 // Every lane handles 1 group of 8 weights (100% lane utilization on both k = 512 and k = 2560), loads x and computes
 // xsum once across all R rows, and factors the group scale out of the 8-element dot product without float w[8] staging.

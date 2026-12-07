@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Where the misses of a layer are computed when the CPU takes part (CPU mode): hits stay with the GPU, misses pinned in
 // host RAM go round robin to the side that would finish earlier (the GPU reading them over the link, or the CPU), the
 // others to the CPU; and which misses are read into the cache afterwards. Decisions on plain arrays; the mailbox, the

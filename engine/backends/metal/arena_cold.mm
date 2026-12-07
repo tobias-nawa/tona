@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The arena's cold path: the cache of recently read experts, the lookahead and the reads at a layer's stop
 #include <dispatch/dispatch.h>
 

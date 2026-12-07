@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The arithmetic of the time limits of a wait in the megakernel (matvec_barrier.h, mega_op_wait.h), free of the GPU so
 // a unit test can run it on the CPU (tests/test_wait_clock.cpp).
 #pragma once

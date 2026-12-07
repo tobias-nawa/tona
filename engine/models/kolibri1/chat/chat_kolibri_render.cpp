@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Chat template rendering of Kolibri 1.1: the GGUF's template reimplemented as pieces. Every deviation is a bug
 // (tests/chat_vs_jinja.py compares byte for byte), so its quirks stay: content is never trimmed (assistant content
 // loses leading newlines, reasoning loses surrounding newlines), the system block is always written, a role it does not

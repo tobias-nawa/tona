@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // NaN and inf in the logits of the CPU selections: backend/nan_guard.h and the sampler (server/sampling.h).
 // Rows of NaN, one NaN, +-inf and all +inf must give valid tokens and finite distributions; finite rows must give what
 // the code before the change gave (the old argmax and make_dist are copied below).

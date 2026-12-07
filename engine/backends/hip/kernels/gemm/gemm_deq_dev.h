@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Dequantization of one 32-value sub-block of a weight row to float, here for the unquantized formats (the rest is
 // in gemm_dequant.hip). Same formulas as dot_sub in matvec_dev.h, without x. Shared by gemm_dequant.hip and gemm_q.hip.
 #pragma once

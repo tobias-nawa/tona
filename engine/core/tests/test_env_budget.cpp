@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // backend/env.h (typed TONA_* variables), backend/idx_share.h (TONA_IDX_SHARE) and backend/budget.h (RAM and VRAM
 // limits). The limits are read once per process, so the program takes the scenario as its argument: `limited`
 // (TONA_RAM_GB=20, TONA_VRAM_GB=9.5) or `unlimited`.

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Test-only profiles of the full-attention steps and of the QSA attention (probe_kernels.h).
 #include "backends/hip/kernels/ops/mega_op_attn.h"
 #include "backends/hip/kernels/ops/mega_op_fattn.h"

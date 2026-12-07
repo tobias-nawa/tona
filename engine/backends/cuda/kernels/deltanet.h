@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Gated DeltaNet recurrent step (S = 128 fast path + arbitrary S fallback) matching engine/cpu/ref_ops.cpp.
 // Keeps state rows in registers across nb tokens (1..8) for bit-identity between B = 1 and B = 2..8.
 #pragma once

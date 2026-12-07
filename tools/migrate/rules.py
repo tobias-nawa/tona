@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Path mapping of the layout migration: loads `layout.toml` and maps old repository paths to new ones."""
 
 from __future__ import annotations

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Shared types and runtime-dispatch declarations for cpu/experts (AVX-512 and AVX2 implementations). Internal to cpu/.
 #pragma once
 

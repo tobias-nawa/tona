@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Shared by the updater tests: a test signing key (the same seed as data/update/generate.py), a builder for signed
 // fake releases, and a local HTTP server on 127.0.0.1 that serves them. Test keys live only here, never in a release.
 #pragma once

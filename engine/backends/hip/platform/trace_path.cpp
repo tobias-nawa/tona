@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include "backends/hip/platform/trace_path.h"
 
 namespace tona::gpu::trace {

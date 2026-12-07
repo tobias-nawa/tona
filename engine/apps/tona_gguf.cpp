@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Prints the tensor directory of a GGUF file as JSON lines (or the metadata with --kv). Cross-check for
 // tools/gguf_info.py.
 // Usage: tona-gguf FILE.gguf [--kv]

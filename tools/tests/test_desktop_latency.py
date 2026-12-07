@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """The numbers and orchestration of the desktop latency sweep without a GPU (tools/desktop_latency.py)."""
 
 import argparse

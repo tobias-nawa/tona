@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // `tona start | stop | restart | autostart`: the server in the background. A checkout does it through `just` (the same
 // recipes a developer uses), a release installation through the systemd user unit tona-server that tona setup wrote
 // (macOS: a background process of `tona start --foreground`). The output of the underlying command is shown as it

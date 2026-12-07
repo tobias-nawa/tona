@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Bolt (nemotron_h_moe) in the HIP backend: its program, megakernel, shape check and prefill sequence
 // (runtime/arch_registry.h)
 #include <memory>

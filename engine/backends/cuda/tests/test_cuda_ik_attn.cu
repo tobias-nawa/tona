@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Inkling attention kernels (kernels/ik_attn.h) against the CPU reference at the model's shapes (24 Q heads, 8 KV
 // heads, head dim 128, rank-16 bias over 1024 distances): the clips of Q, K, V, R, and the attention with sink over a
 // window (ring cache, local layers) and over all positions (global layers, with tau). K and V are F16 in the cache, the

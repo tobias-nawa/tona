@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // CPU reference of Nemotron 3.5 Bolt (nemotron_h_moe), see ref.h for the interface. Structure follows llama.cpp b11822
 // src/models/nemotron-h.cpp: one residual stream, an RMSNorm in front of every block, then a Mamba-2, an attention or
 // a latent-MoE block per layer, final norm and LM head. Trace: `residual` has one entry per block, `experts` one per

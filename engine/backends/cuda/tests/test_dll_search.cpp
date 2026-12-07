@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Search order and refusals of the cuBLASLt path choice on Windows (backends/cuda/win/dll_search.h).
 #include "backends/cuda/win/dll_search.h"
 #include "testing/test_support.h"

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Per-request options derived from the parsed request and the environment
 #pragma once
 

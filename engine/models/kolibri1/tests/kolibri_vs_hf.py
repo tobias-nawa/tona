@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Mini Kolibri: Transformers (Kolibri1_1ForCausalLM, random weights) against the CPU reference of tona-ref-dump.
 
 Usage: engine/tests/kolibri_vs_hf.py TONA_REF_DUMP WORKDIR [--lengths 100,200,600] [--seed 1]

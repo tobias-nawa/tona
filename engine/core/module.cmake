@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Backend-neutral runtime (core/): the registry (tona_backend), suffix speculation (tona_spec) and the tests of the
 # memory, expert and speculation logic
 # Backend selection (core/registry.h): every program that creates a backend links this and registers its backends

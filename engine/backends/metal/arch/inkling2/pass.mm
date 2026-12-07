@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include "backends/metal/arch/inkling2/pass.h"
 
 #include <algorithm>

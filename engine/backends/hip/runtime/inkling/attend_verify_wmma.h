@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Multi-token split-K WMMA verify attention for Inkling-2-Mini (2 <= tokens <= 8): 5 tokens x 3 GQA heads = 15 rows
 // fit in a single 16-row WMMA tile, so all verify tokens share one KV read per KV head (4-5x less KV HBM traffic than
 // k_attend_gqa_split). Uses Ccb = 32 (18.5 KB LDS -> 3 blocks/WGP) with 2 waves/block and merges partials in LDS before

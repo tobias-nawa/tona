@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """scripts/ab.py without GPU: parsers, rounds with a fake measurement, report, lock, process handling, corpus."""
 
 import fcntl

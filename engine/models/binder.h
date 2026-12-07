@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Shape-checked tensor binding shared by every architecture module. Rule of the engine: an unknown tensor or a wrong
 // shape stops the load, so a model that is not fully understood never runs.
 #pragma once

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Bit-exact warp-coalesced CUDA expert decode matvec kernels (exact L = 8 sequential sub-block fmaf order).
 // Matches tona::cpu::experts_ffn_fix bit-for-bit across all K for placement-invariant resident/offloaded decode.
 #pragma once

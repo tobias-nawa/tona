@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The public keys the updater trusts. Keys are selected by the id inside a signature, never tried one by one.
 #pragma once
 

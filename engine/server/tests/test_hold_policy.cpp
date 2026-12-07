@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The hold rule (server/hold_policy.h) and background hold controller (server/hold_controller.h)
 #include <atomic>
 #include <chrono>

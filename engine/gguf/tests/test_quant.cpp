@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Dequantization against fixed vectors. A block is filled with the byte pattern (i * 37 + 11) & 0xFF and the scales
 // are set to fixed fp16 values (d = 0.5, dmin = 0.0625). The expected hash, sum and values are the output of
 // model/quant.cpp on 2026-10-28 (IQ2_XXS: 2026-11-11), which matched ggml (llama.cpp b11822, ggml_get_type_traits

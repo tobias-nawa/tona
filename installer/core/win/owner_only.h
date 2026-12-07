@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Files that only the user's own account may read (the API key). POSIX has the file mode 0600; Windows has no such mode
 // and a file in the profile folder inherits the rights of the folder, so the key file gets an explicit protected ACL
 // with one entry: full access for the account that runs the program.

@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """scripts/build-lock.sh: one build at a time per build directory, other directories run side by side."""
 
 import shutil

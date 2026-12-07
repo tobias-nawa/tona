@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Drawing helpers of the client views: bars and the sparkline in characters that carry the value without colour
 // (NO_COLOR is honoured once, at the output edge: client/screen.h).
 #pragma once

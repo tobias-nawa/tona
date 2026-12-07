@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Whether this machine has a GPU the HIP backend can run on, without starting the HIP runtime: the kernel driver's
 // device node and topology in sysfs (the same source as gpu/cu_mask.h), compared with the targets this build has code
 // for. Plain C++ so the check is unit-tested on any machine.

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Dense-part kernels for timing (M1): a generic mat-vec over any decoded type and the DeltaNet state step.
 // First cut, not the backend's kernels. The host prepends the IQ tables and decode.metal.
 

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The MTP check of tona-check. A golden file (text) holds the token sequence (prompt, then the trunk's greedy
 // continuation) and per MTP call its pick and top 5 (token, logit); OUT.f32 holds the full logit rows of the first
 // calls (vocab floats each, NaN for tokens outside a truncated head). A replay feeds the golden tokens and picks, so

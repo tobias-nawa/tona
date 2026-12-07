@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """OpenMP gate: every source with a `#pragma omp` is compiled with OpenMP.
 
 Usage: openmp.py DB_DIR [DB_DIR...]

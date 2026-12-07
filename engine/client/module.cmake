@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # The program `tona` and its library (client/)
 # The program `tona`: control centre (ANSI, no UI library), the guided setup (FTXUI), commands without a screen, coding
 # agents, background server. It reads and writes the settings with the installer's core (installer/core.cmake), so one

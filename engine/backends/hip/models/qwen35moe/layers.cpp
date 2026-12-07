@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Ornith's two mixers: gated DeltaNet (silu readout gate) and full-context gated attention.
 #include <algorithm>
 #include <cmath>

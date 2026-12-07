@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Mixture of experts in gpu::Forward: routing, the VRAM expert cache and the expert matvecs.
 #include <algorithm>
 #include <cmath>

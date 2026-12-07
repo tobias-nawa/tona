@@ -1,4 +1,6 @@
 #!/usr/bin/python3 -I
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Pair runs against a reference run and print markdown tables (accuracy, flips, McNemar, Newcombe, time, power).
 
 Usage: analyze.py REF_RUN RUN... [--select FILE] [--families A,B]

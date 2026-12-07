@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Backend selection: "auto" takes the usable backend with the best tier for the architecture, then the first in the
 // auto order (never the registration order), a name takes only that backend, an unsupported architecture or weight type
 // is refused with the reason, and every failure names the candidates

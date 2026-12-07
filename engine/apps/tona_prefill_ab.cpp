@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Quality of a prefill variant (docs/backends/README.md#checks, item 2): texts prefilled in one call, then a tail of
 // tokens teacher-forced in passes of one token, once with environment A and once with environment B. The tail rows of A
 // are kept in memory; per tail token one line in the format of TONA_MULTI_DUMP, so scripts/nll-compare.py applies the

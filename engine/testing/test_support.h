@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Shared by the unit tests: expectations, a temporary directory and a hand-written GGUF writer that is independent of
 // the loader under test.
 #pragma once

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Number parsing for command-line options of the tools. A value that is not a number is an error, not a silent 0.
 #pragma once
 

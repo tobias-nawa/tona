@@ -1,4 +1,6 @@
 #!/usr/bin/python3 -I
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Proves on finished programs that the hardening of engine/cmake/hardening.cmake is in them (a checksec in 100 lines).
 
 Usage: check_hardening.py [--allow-no-cet-note] PROGRAM...

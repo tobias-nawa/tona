@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Data members of the Mega class that belong to one topic, split off to keep gpu/mega.h short. Mega inherits them
 // privately; the code that uses them is in mega_mtp.cpp, arch/qwen4exp/mtp.cpp and gpu/prefill.hip.
 #pragma once

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Batched prefill CUDA kernels: full-bandwidth quantized->FP16 dequant, fused RMSNorm->FP16,
 // 128-block register-resident DeltaNet prefill, tiled causal GQA FlashAttention, and MoE gather/scatter.
 #pragma once

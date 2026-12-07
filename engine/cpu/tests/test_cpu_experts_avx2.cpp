@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Unit test of the portable AVX2 CPU expert path across all 11 supported quant formats, gated and ungated FFNs,
 // verified against dequantize_row and (on AVX-512 CPUs) bit-for-bit against the AVX-512 path. No model, no GPU.
 #include <cmath>

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The Coder (qwen4exp) as a program: 4 gated residual streams, DeltaNet and QSA layers, MoE with a shared expert, PLE,
 // the MTP head and the DFlash2 drafter. The toolbox (ops, slots, upload) is ProgramBuilder; this class owns everything
 // that only this architecture has. One instance lives for one Mega::build().

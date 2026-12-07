@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // OpenAI /v1/chat/completions request -> Request
 #include "server/api.h"
 #include "server/api_internal.h"

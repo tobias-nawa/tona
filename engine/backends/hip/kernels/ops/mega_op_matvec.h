@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The matvec step of the megakernel program: stage x in LDS where the phase allows it, then run the tasks of the phase.
 // Part of the kernel translation unit (arch/<name>/kernel.hip, no -fgpu-rdc); do not include elsewhere.
 #pragma once

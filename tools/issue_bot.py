@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Issue bot: asks for missing form sections and reminds or closes issues that wait for an answer.
 
 Usage:

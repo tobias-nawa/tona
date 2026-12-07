@@ -1,4 +1,6 @@
 #!/bin/bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # pilot.sh: the pilot runs, each variant under its own hold of the GPU lock (README.md, "Run").
 # Usage: pilot.sh LABEL [VAR=value ...] -- extra run.py arguments
 set -u

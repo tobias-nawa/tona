@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // CUDA M2 expert offload coordinator: per-layer LRU cache, overlapped CPU miss compute (tona::cpu::experts_ffn_fix),
 // and asynchronous PCIe H2D slot refills on a dedicated non-blocking copy stream.
 #pragma once

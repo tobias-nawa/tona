@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Metrics of the retrieval yardstick: file-level ranking, hit@k, MRR, nDCG, paired bootstrap."""
 
 import math

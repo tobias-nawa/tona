@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // tona: the one program of the user. It opens the control centre, runs the guided setup, answers the commands without a
 // screen, starts the coding agents against the server and runs the server in the background (docs/use/client.md):
 //   tona [top] [--url URL] [--tab start|models|agents|settings]

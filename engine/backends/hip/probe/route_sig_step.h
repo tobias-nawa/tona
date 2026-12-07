@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The sigmoid routing step of the megakernel (gpu/mega_op_route_sig.h) as a kernel of its own for
 // tests/test_gpu_route_sig: one block runs the step on the given op and pass parameters. Built into
 // tona_gpu_probe_route, which only tests link.

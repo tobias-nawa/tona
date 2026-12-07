@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Matvec for NB = 1..8 activation rows on int8 Tensor Cores (mma.sync m16n8k16 s8): a block computes TM 16-row
 // weight tiles for all NB rows from one read of the weights, where k_matvec_q8 re-reads the activations per row and is
 // bound by L1 traffic at NB = 8 (research/measurements/2026-11-29-cuda-drafter-kernels-3090ti.md). One tile per block

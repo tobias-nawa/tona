@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # usage: scripts/build-lock.sh BUILD_DIR COMMAND [ARGS...]
 # Runs COMMAND while holding an exclusive lock on BUILD_DIR/.tona-build.lock, so two cmake or ninja runs in one build
 # directory never overlap: with two `cpu` jobs side by side in the GPU queue (#154), two builds of one tree rewrote the same

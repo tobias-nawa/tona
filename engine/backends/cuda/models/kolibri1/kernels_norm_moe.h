@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Kolibri 1.1 CUDA kernels: fused sandwich RMSNorm + Q8 quantize, Gate::SigmoidRaw router, ungated MoE fixed-point sum.
 #pragma once
 

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The latent MoE block of Bolt (nemotron_h_moe) as a building block of the architecture's program: per-layer geometry,
 // the buffers shared by all MoE blocks, and the ops of one block in the decode program (router, latent down, shared
 // expert, experts, latent up). The architecture's program (B6) calls it once per MoE block with the block's input

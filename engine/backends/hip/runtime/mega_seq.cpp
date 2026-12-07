@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Several sequences side by side: canonical per-slot buffer table, lazy slot activation/deactivation, switching the
 // active slot via index-based pointer rebinding, and the multi-sequence program that runs stateful steps per slot.
 #include <algorithm>

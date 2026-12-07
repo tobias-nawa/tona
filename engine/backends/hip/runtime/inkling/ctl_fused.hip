@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The loop controller of one token in two launches instead of five (norm, down, gain and forget, mix). The ops are
 // 8 to 9 us each whatever their bytes (research/measurements: per-op profile of a decode pass), so the count is the
 // cost. Kernel 1 (block = one row of the down matrix) norms both inputs itself, which costs each block a read of 2 d

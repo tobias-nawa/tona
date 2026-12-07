@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // PLE n-gram table lookup, host side: the context of a token and the table rows its hashed n-grams select. The one
 // definition for every backend; only what is done with a row (dequantize, gather, copy from the mapping) differs.
 // Pure integer code: the rows are bit-identical wherever it is called from.

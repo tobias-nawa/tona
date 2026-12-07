@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The rest of the shared expert policy against literal copies of the code the reference had before the move: the CPU
 // split (classify, planner, fill choice, backend/expert_split.h), the slot assignment of a pass
 // (backend/expert_order.h) and the profile file with the order of experts by count (backend/expert_profile.h).

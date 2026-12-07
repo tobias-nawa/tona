@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Dynamic rows of the MTP draft head: a low-rank scorer ranks every token outside the static list, the best rows of
 // each partition get exact logits (they are copied from the LM head of the target into a buffer the matvec of the
 // head reads). Three steps: project x, score and select, gather the rows.

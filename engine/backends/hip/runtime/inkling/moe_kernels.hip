@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The router, the activation and the gather and combine of the experts, and the small F32 matrices of runtime/inkling.
 #include <cmath>
 

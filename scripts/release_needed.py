@@ -1,4 +1,6 @@
 #!/usr/bin/python3 -I
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Release check: every shared library a program needs is shipped or belongs to the base system.
 
 release_needed.py PROGRAM SHIPPED_NAME...

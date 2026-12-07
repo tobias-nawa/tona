@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """arXiv export API: one query per topic and date window, paginated until totalResults is reached."""
 
 import time

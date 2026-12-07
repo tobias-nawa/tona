@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """The keys compiled into tona (engine/update/keys.h) are the ones in release/*.pub.
 
 A change to one side alone fails here, in the pull request, not first when a release is signed (release-sign.sh).

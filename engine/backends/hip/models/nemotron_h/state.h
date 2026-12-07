@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // State of the Mamba-2 layers of Bolt in the GPU backend. Per layer: the SSM state [heads][head_dim][128] (the only
 // state that needs a commit), the ring of the last conv inputs (no commit: positions past a rollback are overwritten,
 // see op_mamba_conv) and the inputs of the last pass for the replay (design: docs/architecture/model-architectures.md

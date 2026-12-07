@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Measurement suites: TOML files with cases. A case becomes a sequence of request bodies per run."""
 
 import copy

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The chat in the middle: messages, the streaming answer, the compose box. Text is set with textContent only, so model
 // output can never become markup.
 import { send } from "./api.js";

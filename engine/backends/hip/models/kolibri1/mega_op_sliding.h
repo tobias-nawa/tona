@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Kolibri 1.1 sliding-window attention ops for the megakernel (models/kolibri1/kernel.hip):
 //   OP_KOLIBRI_SLIDING_PREP: per-head QK RMSNorm + full 128-dim NeoX RoPE (fast range-reduced sincosf) + f16 ring store
 //   OP_KOLIBRI_SLIDING_ATTN: Split-K RDNA4 WMMA GQA-12 sliding-window decode attention over f16 ring

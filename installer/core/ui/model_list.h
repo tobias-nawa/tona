@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The model list of both terminal programs: `tona setup` (what to download) and `tona` (what to start). It decides
 // everything about the list except how a cell is drawn: groups with counts, one score for sort and search, the cursor
 // (by model id, so it stays on its model when the order changes), the window of rows around the cursor, the scrollbar

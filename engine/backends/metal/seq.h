@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // State of one sequence (slot) on the GPU and its copies. The recurrent part (DeltaNet state and conv window, PLE ring)
 // exists three times: live, a backup taken before every pass of more than one token (commit(m < nb) restores it and
 // replays the DeltaNet recurrence of the m tokens from their kept inputs), and the save point (save_state /

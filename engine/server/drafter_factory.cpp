@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include "server/drafter_factory.h"
 
 #include <stdexcept>

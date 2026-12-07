@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // What each agent module makes of a context: program, arguments, environment and the files it writes. No process, no
 // server (the launcher with a fake agent is test_agent_launch.cpp).
 #include <algorithm>

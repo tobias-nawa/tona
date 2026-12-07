@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include "backends/hip/kernels/wmma_f16.h"
 // Chunked state-space duality (SSD, Dao and Gu, arXiv 2405.21060) form of the Mamba-2 prefill scan on the matrix units
 // (prefill_mamba.h, launch_mamba_ssd). The prompt is cut into chunks of SQ = 64 tokens on a grid of absolute positions

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Prefill residual step of models with one plain residual stream (Ornith, Bolt): R += y, xn = RMSNorm(R) * w as f16 for
 // the next GEMM. The counterpart of OP_RES_NORM of the megakernel (mega_op_resnorm.h); the Coder's k_combine_norm16 has
 // four gated streams. Host-visible arguments and launcher; the kernel is in prefill_res.hip.

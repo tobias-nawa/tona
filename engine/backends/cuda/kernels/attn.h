@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Split-K FlashDecoding GQA attention on F16 KV cache reading dynamic step->pos on GPU for CUDA Graph execution.
 // Fixed split count guarantees bit-identical attention output for position p regardless of pass width nb = 1..8.
 #pragma once

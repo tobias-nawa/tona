@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Golden output check for refactors: greedy text of fixed prompts in deterministic mode, compared byte for byte.
 # Usage: scripts/golden.sh record|compare [build dir, default work/build/engine]
 # The prompts of a variant run in one tona-hip-gen process (--prompts-file, state reset between them).

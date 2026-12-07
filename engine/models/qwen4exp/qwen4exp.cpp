@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include "models/qwen4exp/qwen4exp.h"
 
 #include <algorithm>

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The server as a background process of the user (client/background.h, the Windows way): start, a second start, stop,
 // a pid file that names another program, and the process helpers it stands on (installer/core/sys.h). The fake tona is
 // a script that becomes a copy of a fake server of ours (tests/fake_server.cpp) named tona-server, so the process

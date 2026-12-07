@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Step functions of the Mamba-2 layers (Bolt): causal conv with SiLU, selective scan with the replay commit, gated
 // group norm. The in-projection and out-projection are ordinary matvec phases around them. Part of the kernel
 // translation unit (arch/<name>/kernel.hip, no -fgpu-rdc); only the profiles of architectures with Mamba-2 include it.

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Chunked HIP VMM arena for VRAM-resident KV caches and QSA indexer pools (vAttention, arXiv:2405.04437).
 // Each buffer reserves a contiguous VA slice up to max_ctx (0 physical VRAM) from one monotonic arena and physically
 // backs 2 MiB chunks on demand as pos grows, keeping its VA base fixed (zero pointer re-patching during growth).

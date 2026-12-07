@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """The named workloads of scripts/ab.py (docs/contribute/measurement.md, "Workloads") and the jobs they turn into.
 
 A job is one server start (one `--ctx`, some environment) with the requests that run in it. Workloads that share

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Compares logit dumps of one token sequence (tona-logits-dump, llama-logits-dump) position by position.
 
 Usage: logits_compare.py REF.bin OTHER.bin [OTHER.bin ...]

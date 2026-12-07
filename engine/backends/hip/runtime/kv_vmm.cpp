@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // HIP VMM wrapper for chunked VRAM KV and indexer pools (gpu/kv_vmm.h).
 #include "backends/hip/runtime/kv_vmm.h"
 

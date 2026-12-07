@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 //go:build linux && cgo
 
 // Package integration runs the built tona-parse as a hostile document would behave. It is its own package because a

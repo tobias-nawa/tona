@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Upload of an op program: the matvec tasks in the form the device wants (units per phase, lanes per row), x of a
 // phase staged in LDS, and the dependency tables that replace the barrier after dn.in.
 #include <algorithm>

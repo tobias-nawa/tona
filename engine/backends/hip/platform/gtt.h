@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // What kind of memory does hipHostMalloc give, and how much GTT is left (details in gpu/gtt_budget.h).
 #pragma once
 

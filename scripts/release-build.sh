@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Build the release assets from a clean copy of HEAD (git archive, never the working tree) and write them flat into
 # OUTDIR: the programs, the ROCm runtime libraries, the licence texts, SHA256SUMS and an unsigned manifest.json.
 # The same script runs in CI (.github/workflows/release.yml) and on the maintainer's machine (release-verify-build.sh),

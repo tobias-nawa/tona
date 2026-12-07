@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The whole expert block of test_cuda_ik_moe.cu: quantize x, fused gate+up matvec over the routed experts, SITU,
 // quantize the activation, down matvec, weighted sum (kept apart to stay under the file length limit)
 namespace {

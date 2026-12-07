@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Programming tasks for bench-effort.py: (signature, description, tests) per task name."""
 
 TASKS = {

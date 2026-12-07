@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // int8 path: TONA_Q6_K_T (type 1019, docs/use/tona-types.md), Q6_K matrices stored as tiles of 8 rows. Part of
 // matvec_dev.h; do not include on its own.
 //

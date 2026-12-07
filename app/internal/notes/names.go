@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Package notes keeps the notes of tona-app as plain Markdown files: Page.md plus a folder Page/ for its child pages.
 // Every path that reaches the disk goes through ParsePath and an os.Root, so nothing outside the notes folder is ever
 // opened.

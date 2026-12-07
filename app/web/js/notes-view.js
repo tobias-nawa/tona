@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Pieces of the notes screen that only build DOM nodes from data: the tree, the backlinks, the version list and the
 // journal. All text goes in with textContent.
 

@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Tests of the file formats, quantization and the tokenizer (gguf/; the sources are part of tona_model), and the
 # cross-check against ggml of the pinned llama.cpp build
 add_executable(test_gguf ${CMAKE_CURRENT_LIST_DIR}/tests/test_gguf.cpp)

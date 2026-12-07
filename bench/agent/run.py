@@ -1,4 +1,6 @@
 #!/usr/bin/env python3 -I
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Paired agentic comparison of two server variants (arms A and B), overnight-sized, through scripts/gpu_queue.py.
 
     run.py compare --out DIR --a 'NAME|MODEL|BUILD|KEY=VAL,...' --b '...' [--suites S,...] [--repeats N]

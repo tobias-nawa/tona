@@ -1,4 +1,6 @@
 #!/usr/bin/env python3 -I
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Writes a pool of source files for run.py from source trees: corpus.py OUT ROOT [ROOT ...] [--max-mb N] [--force].
 Each file becomes a unit '// ===== path =====' + content. 6 MB of code are about 1.9 M tokens."""
 

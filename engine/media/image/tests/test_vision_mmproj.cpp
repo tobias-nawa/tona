@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The mmproj loader: a tower written by hand, shape and projector checks, refusals that name the problem.
 #include <string>
 

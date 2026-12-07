@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // CPU reference encoder on one image: tona-vision-ref MMPROJ IMAGE OUT.f32 [MAX_TOKENS]
 // Writes the rows for the language model (tokens x proj_dim floats), the decoded pixels as OUT.rgb (w, h as two int32,
 // then RGB8) so another encoder gets exactly the same pixels, and prints the plan and the time.

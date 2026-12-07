@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Maintainer, required before release-sign.sh: rebuild a tag on this machine and compare every asset of the draft
 # release with the local result (SHA-256). A difference means the CI build and this build disagree: do not sign.
 # On success it writes the proof file (tag, commit, SHA-256 of the draft's SHA256SUMS) that release-sign.sh checks; on a

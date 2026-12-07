@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Bytes one decode token reads per layer of a GGUF model, from the tensor directory only (no weights loaded).
 
 Per layer: dense bytes (attention or DeltaNet, hyper-connection, router, shared expert) and the bytes of one routed

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // When the expert prefetch does not pay, two tests. (1) The copy of one expert costs more than kRatio of the time one
 // layer takes at this pass width. Then a prefetched expert occupies the link for a good part of the layer it should
 // hide behind, and the copies of the misses that the layer needs wait behind it. Measured

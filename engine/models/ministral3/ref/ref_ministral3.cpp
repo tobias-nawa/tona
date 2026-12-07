@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include "models/ministral3/ref/ref_ministral3.h"
 
 #include <algorithm>

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Offline acceptance of a layer-skip draft, on the CPU reference. The full model generates greedily; every
 // STRIDE tokens the draft pass of each mask in MASKS drafts DEPTH tokens from there, with the true tokens as prefix,
 // and the tool records whether each drafted token equals the full model's: the accepted length of a self-speculative

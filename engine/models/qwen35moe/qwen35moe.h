@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Model description for qwen35moe (Ornith 1.5 35B-A3B, the Qwen3.5/3.6 MoE family) read from a GGUF: hyperparameters,
 // the tensors of each layer with checked shapes, the embedded MTP layer and the weight plan. Layer pattern: gated
 // DeltaNet with a full-context gated attention layer at every full_attention_interval-th position, each followed by a

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Reader for the agent corpus written by tools/agent_corpus.py, used by the simulators tona-spec-sim and
 // tona-sfx-policy. Format: "C <name>" starts a session; "S <role> <bytes>" is followed by that many bytes of text (role
 // "out" is model output, anything else is context).

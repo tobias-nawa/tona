@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // libFuzzer: requests of both APIs → Request → rendered chat, and model output → OutputParser.
 // The first byte picks the path. Errors as std::exception are allowed (the server answers 400), anything else
 // (crash, ASan, UBSan, other exceptions) is a finding. Build and run: scripts/fuzz.sh

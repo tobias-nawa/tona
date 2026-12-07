@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The plain residual step OP_RES_NORM of the megakernel (gpu/mega_op_resnorm.h, run inside the real k_mega with a
 // test-only profile, gpu/probe/ and tests/mega_rig.h) and the prefill kernel (gpu/prefill_res.hip) against float64: R'
 // = R + y bit for bit, xn = RMSNorm(R') * w within float rounding (rsqrtf), int8 within half a quantization step. Also:

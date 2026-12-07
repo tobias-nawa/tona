@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Lexical arms in plain Python: BM25 over chunks and two models of an agent that greps.
 
 BM25 splits identifiers (`snake_case`, `camelCase`, digits) and also keeps the whole identifier, because code

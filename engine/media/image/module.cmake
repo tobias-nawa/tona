@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Media input (media/): images in the API and the vision tower of the mmproj file. Host code, no GPU, no architecture
 # identifiers; the HIP encoder lives in backends/hip/vision/
 add_library(tona_vision ${CMAKE_CURRENT_LIST_DIR}/sha256.cpp ${CMAKE_CURRENT_LIST_DIR}/image_decode.cpp

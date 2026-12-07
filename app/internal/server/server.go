@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Package server is the HTTP side of tona-app: the embedded UI, the chat API and the checks in front of both.
 package server
 

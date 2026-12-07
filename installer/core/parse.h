@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Parsers for the text the installer reads from the system (/proc, /sys, /etc/os-release, nvidia-smi). They take the
 // text, not a path, so that tests can feed them invented machines; the callers in hw.cpp and disk.cpp read the files.
 #pragma once

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Fused decode-and-dot specializations for Metal mat-vec kernels (mv, mvs, mvg).
 // Uses 8-lanes-per-superblock (4 superblocks = 1024 weights per simdgroup iteration) for K-quants and IQ3 types,
 // and 2-lanes-per-block (16 weights per lane, both nibbles of one load) for IQ4_NL. Every token b in 0..B-1 executes

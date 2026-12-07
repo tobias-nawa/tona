@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include "models/chat/chat_tokens.h"
 #include "server/http_util.h"
 #include "server/prompt_images.h"

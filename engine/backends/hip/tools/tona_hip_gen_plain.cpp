@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Plain greedy generation without speculation, optionally checked step by step against the CPU reference (--check N).
 // The generated text goes to stdout, the statistics to stderr.
 #include <cstdio>

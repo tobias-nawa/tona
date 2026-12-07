@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // PrefillRun: the MoE part of a layer. Router and grouping of the tokens by expert, then the experts in batches: their
 // weights come from the cache, a layer buffer, the pinned RAM (copied while the previous batch computes) or the file.
 #include <algorithm>

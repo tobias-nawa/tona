@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // backend/stall.h: the time limits of the stash copy.
 #include <type_traits>
 

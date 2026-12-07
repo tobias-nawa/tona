@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Text of the pull request comment (.github/workflows/pr-bot.yml): how to fix failed text gates, which checks the
 change needs, a welcome for first contributions.
 

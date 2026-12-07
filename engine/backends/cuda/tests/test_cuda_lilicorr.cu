@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // CUDA cross-check of the LiLiCorr scorer (backend/cuda/lilicorr.h) against the CPU reference (cpu/lilicorr.h):
 // verifies exact candidate IDs (including ties and NaN cleaning), scaled cosine lattice scores, and greedy-walked
 // tokens/probabilities on both F32 and NVFP4-quantized weights. Needs the GPU, no model file.

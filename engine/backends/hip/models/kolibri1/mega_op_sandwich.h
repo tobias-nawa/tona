@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Kolibri 1.1 fused sandwich RMSNorm and ungated MoE sum ops for the megakernel (models/kolibri1/kernel.hip).
 // OP_SANDWICH_NORM: y' = rmsnorm(y) * w_post; R' = R + y'; xn = rmsnorm(R') * w_next (+ int8 quant).
 // Without y (y == nullptr): R' = R; xn = rmsnorm(R') * w_next (first embedding norm or final output norm).

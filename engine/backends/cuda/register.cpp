@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The CUDA backend's entry in the backend registry (core/registry.h); register_builtin() (generated from
 // backends/register_all.cpp.in) calls it when the build links this backend
 #include "backends/cuda/cuda.h"

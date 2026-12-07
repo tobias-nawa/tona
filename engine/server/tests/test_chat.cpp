@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // OutputParser: output fed character by character (as when streaming) and in one piece must give the same result
 #include <cstdio>
 #include <string>

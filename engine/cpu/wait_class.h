@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Which machines get the adaptive wait of the CPU expert threads (#100): only CPU classes with a measurement (passive,
 // spin and adaptive, without load and with the load arms). Every other machine, and every machine on battery, parks
 // (the passive wait). The classes are data; each row names the measurement it rests on.

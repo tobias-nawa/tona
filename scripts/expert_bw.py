@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Achieved bandwidth of the expert matvec steps per quant type and pass width.
 
 Reads the log of `tona-hip-gen MODEL PROMPT --mega --batch-bench N` run with TONA_MEGA_PROF=1 TONA_PROF_LAYERS=1

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Maintainer only, on the maintainer's machine: check a draft release, sign its manifest with minisign and publish.
 # The CI never has the signing key; this script is the only place where a release becomes installable.
 #

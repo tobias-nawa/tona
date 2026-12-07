@@ -1,4 +1,6 @@
 #!/bin/bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # pilot_all.sh: the pilot from one build (BUILD, default w76). The strong variant (layer 0 only) runs right after
 # the first reference and must differ from it, otherwise the whole pilot stops.
 set -eu

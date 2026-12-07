@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Wide superblock/block fused decode-and-dot loops for Metal mat-vec kernels (mv, mvg, mve).
 // Splits K-quant (Q4K, Q5K, Q6K), Q80, and F32 multi-row loops out of decode_dot.metal.
 // Uses 8-lanes-per-superblock (4 superblocks = 1024 weights/SG-iter) when k >= 1024 and 16-lanes-per-superblock

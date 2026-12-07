@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Per-sequence GPU state (DeltaNet live/backup/saved recurrent state + F16 KV cache) and HostSnap stash/unstash.
 #pragma once
 #include <cuda_fp16.h>

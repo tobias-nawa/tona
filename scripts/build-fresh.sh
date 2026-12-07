@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Usage: scripts/build-fresh.sh BUILD_DIR BINARY...
 # Exit 0 if every BINARY in BUILD_DIR is newer than everything it is built from, else exit 2 with the reason. The
 # golden checks call it: a reference recorded or compared with a stale binary says nothing about the sources (the

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Lookup table of IQ1_S, taken unchanged from llama.cpp b11822
 // (ggml/src/ggml-common.h).
 // llama.cpp/ggml: MIT license, Copyright (c) 2023-2026 The ggml authors.

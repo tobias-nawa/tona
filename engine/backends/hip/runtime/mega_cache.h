@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The expert cache of one layer in VRAM and the experts pinned in host RAM.
 #pragma once
 

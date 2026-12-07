@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // One translation unit per epilogue of kernels/ik_expert_gemm.h: the instances of all quant types of one kind build in
 // parallel with the others.
 #include "backends/cuda/gemm/grouped_experts.h"

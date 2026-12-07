@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Compares the tokenizer against llama-tokenize (llama.cpp b11822, b12828 for inkling2):
 corpus, special cases, random texts.
 

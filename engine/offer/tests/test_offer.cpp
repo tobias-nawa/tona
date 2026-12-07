@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The offer data (data/modeldb/offer.json as embedded by tools/gen_offer_data.py): lookups and the invariants the UI
 // relies on. The values checked here are the facts of the three models of the first release; a change of the data that
 // breaks one of them is a decision, not a refactor.

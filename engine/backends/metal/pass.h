@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // One forward pass of nb consecutive tokens (1 <= nb <= BMAX) of one sequence, encoded into a command buffer: layer by
 // layer, mat-vecs over all nb tokens at once, the recurrent parts token by token inside their kernels. Every token is
 // computed with the same arithmetic whatever nb is, so all pass widths give bit-identical logits. The order of

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // HIP tower encoder: see encoder_hip.h. Kernels in encoder_hip_kernels.h.
 #include <format>
 #include <stdexcept>

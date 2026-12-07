@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Qwen3CoderParser: splits the model output into thinking, text and tool calls while it streams
 #include <cctype>
 #include <string_view>

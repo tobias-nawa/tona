@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Prints the directory of the pinned native PDFium (include/ and lib/) for tona-parse, fetching it on first use.
 # The archive comes from the release in toolchain/pdfium.toml, is checked against its SHA-256 there and unpacked into
 # work/pdfium/<release>/<asset>/ once. `scripts/pdfium.sh env` prints the CGO variables for `go build`/`go test`.

@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """scripts/ab_load.py: the load beside each server start, split into ours, system and other, without names."""
 
 import ab_load

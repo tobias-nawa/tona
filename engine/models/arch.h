@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Which model architecture a GGUF holds (general.architecture), what each one needs from a backend, and which ggml
 // weight types a file uses. Design: docs/architecture/model-architectures.md section 3.1.
 #pragma once

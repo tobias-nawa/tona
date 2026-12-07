@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Memory limits of the engine, the same for all backends. TONA_RAM_GB: how much RAM the engine may hold (pinned
 // experts, KV in RAM, sequence buffers, stashed sequences; not the page cache of the model file, which the kernel
 // releases when needed). TONA_VRAM_GB: how much VRAM it may use (instead of "everything except TONA_VRAM_RESERVE_MB").

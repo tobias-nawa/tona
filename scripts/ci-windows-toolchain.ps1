@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # The Windows build environment of the CI jobs that build with MSVC (tests.yml: engine-windows, engine-windows-cuda,
 # release-build-windows; release.yml: build-windows): MSVC (vcvars64) and OpenSSL put into the environment of the following
 # steps through GITHUB_ENV and GITHUB_PATH, and with -Cuda the pinned CUDA toolkit 13.5.0. One place for the pins.

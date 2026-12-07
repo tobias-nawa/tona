@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // What the server reports, as typed values: GET /status parsed once, so the screens and the commands without a screen
 // read the same fields. Pure: no terminal, no network.
 #pragma once

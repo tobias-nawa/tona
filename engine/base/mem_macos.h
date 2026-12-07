@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // macOS counterparts of the /proc reads in backend/budget.h (docs/use/macos.md). Mach statistics, no privileges needed.
 #pragma once
 

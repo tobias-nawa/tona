@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #pragma once
 #include <hip/hip_runtime.h>
 

@@ -1,4 +1,6 @@
 #!/usr/bin/python3 -I
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Write the shared context of a repo: the planned files with the bodies of the chosen functions replaced by `...`.
 
 Usage: build.py REPO     (needs WORK/ctx/REPO-holes.json from holes.py)

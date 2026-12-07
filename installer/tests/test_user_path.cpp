@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The string rules of the user PATH on Windows (core/win/user_path.h) and the plan step. The registry is not touched.
 #include <string>
 #include <vector>

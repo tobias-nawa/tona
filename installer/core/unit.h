@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The systemd user unit of a release installation and the command line of the server. The unit holds one line that
 // matters: `<root>/current/bin/tona start --foreground`. That command reads the settings from tona.conf and execs
 // tona-server (server_launch), so the unit never changes with a setting or a version, and macOS runs the same start

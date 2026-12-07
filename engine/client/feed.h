@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The data feed of the centre: the poller thread of tona (client/poller.cpp) keeps a `Shared` current; this
 // turns what it holds into the typed fields of the UI state. Separate from the poller so the screens are tested with a
 // hand-filled Shared and a recorded /status JSON, and from the views so they never see the lock.

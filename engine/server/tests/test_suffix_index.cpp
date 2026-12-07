@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // server/SuffixIndex (drafts from the history in the server) against a plain search over the whole history
 #include <cstdio>
 #include <random>

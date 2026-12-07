@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The architectures the HIP backend serves. Each model module adds its entry (models/<arch>/register.cpp); CMake
 // generates register_models() from the model list of backends/hip/module.cmake (models/register_models.cpp.in), and the
 // first lookup calls it. Adding a model touches no file of the runtime. Host and cold path only.

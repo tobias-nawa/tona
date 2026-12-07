@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """GGUF reading (raw key-value spans) and writing, standard library only.
 
 The mini model copies the tokenizer and chat template byte for byte from the real model, so values are kept as raw

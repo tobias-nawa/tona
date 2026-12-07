@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The key file is readable only by the user's account (an explicit ACL on Windows, mode 0600 elsewhere), and the paths
 // in the plan are written in the separators of the platform. Nothing leaves the temporary folder.
 #include <algorithm>

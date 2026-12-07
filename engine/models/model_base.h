@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Architecture-neutral view of a loaded model: what code that serves every architecture may ask (docs/architecture/
 // model-architectures.md section 3.1). Cold path only (load, status, cache key); the per-token code works with the
 // concrete model, resolved once with model_as<M>(). Nothing here is a superset of the architectures' hyperparameters.

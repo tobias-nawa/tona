@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Builds a corpus for speculation simulations from Claude Code transcripts (~/.claude/projects/**/*.jsonl).
 
 Each session becomes a sequence of segments: context (user, tool results) and output (text and tool calls of the

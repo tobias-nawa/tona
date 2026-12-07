@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """The corpus of the retrieval yardstick: the text files of one commit, cut into chunks.
 
 Everything here reads git only; nothing is written. The token counter is a parameter so that a dense arm can cut

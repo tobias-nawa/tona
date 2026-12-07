@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // k_matvec_q8 with R rows per lane group: the activation loads of a sub serve R rows. At NB = 8 the one-row kernel
 // loads 8 x 40 bytes of activations per 18 bytes of NVFP4 weights and is bound by L1
 // (research/measurements/2026-11-29-cuda-drafter-kernels-3090ti.md). Bit-identical to k_matvec_q8<T, L, NB>: every

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Speed of a model on a machine, as a range scaled from one measured anchor. Decode of the MoE models is bound by the
 // bytes read per token: dense weights and the experts in GPU memory at its bandwidth, the experts in RAM at the RAM
 // bandwidth, the experts left on the drive at its speed. The anchor is a machine where the rate was measured; this

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Package schedule stores and ticks tona-app's scheduled reminders, agent jobs and document deadlines in a standalone
 // SQLite database so tona-agent (#289) can open the same file later.
 package schedule

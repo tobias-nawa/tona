@@ -1,4 +1,6 @@
 #!/usr/bin/python3 -I
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Choose the functions whose bodies are removed from the context (family B), by tests and position only.
 
 Usage: holes.py REPO

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // int8 path: unpacking of the byte-oriented and K-quant formats (Q8_0, Q2_0, Q4_K, Q5_K, Q6_K, IQ4_NL, IQ4_XS) into
 // a Dec. Part of matvec_dev.h; do not include on its own.
 #pragma once

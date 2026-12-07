@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Unit loops of a task: one loop per format, run by the waves of a block over the units of the task. Part of
 // matvec_dev.h; do not include on its own.
 #pragma once

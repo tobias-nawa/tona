@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include "backends/hip/kernels/wmma_f16.h"
 // Second form of the QSA prefill attention kernel (see attn_wmma1.h for the shape): the same arithmetic in the same
 // order, so the output is byte-equal to attn_wmma1.h (tests/test_gpu_attn_wmma.hip), with fewer instructions per 32

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // `tona uninstall [--yes] [--models]` and `tona --version`: what the user does to the installation as a whole.
 #pragma once
 

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Fits the split-count model of the CUDA decode attention (engine/backends/cuda/split_pick.h, AttnModel) on one GPU's
 sweep and judges it on another's. Input: CSV files of `tona-attn-sweep` (one per GPU).
 

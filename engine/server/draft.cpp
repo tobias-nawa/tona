@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Drafting: the block for the next pass (forced tokens, history, MTP head chain or DFlash2) and its sharing across
 // conversations
 #include <algorithm>

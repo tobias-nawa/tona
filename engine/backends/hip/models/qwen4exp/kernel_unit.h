@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The functions that launch and probe the k_mega instantiations of one profile of qwen4exp, for the kernel
 // translation units kernel.hip (Coder, 256 experts) and kernel_512.hip (512 experts). Each unit includes this header
 // and names its profile once: the units are separate because noinline helpers with LDS variables (op_host_wait) are

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // HIP encoder of the Qwen3-VL tower on the reference GPU (gfx1200): the same computation as encode_ref (encoder_ref.h),
 // with F32 activations and the weights in their stored type (F32, F16 or BF16). Patch embedding and position rows come
 // from the CPU functions of the reference (a few GFLOP at most); everything from the first LayerNorm on runs on the

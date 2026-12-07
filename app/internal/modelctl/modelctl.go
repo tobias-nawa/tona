@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Package modelctl installs models for the app. Like enginectl it runs one fixed program, the `tona` command of the
 // installation, and never lets the browser reach a command line: the program is fixed, the arguments are `models
 // --json` (the list) and `models get <id> --json [--yes]`, and <id> is a model that tona itself just listed as

@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # CPU part (cpu/): the shared expert kernels and the f32 oracles of the models (tona_cpu); included by
 # engine/CMakeLists.txt after OpenMP is found.
 # CPU experts must round bit-identically to the GPU (cpu/detmath.h): explicit fma only

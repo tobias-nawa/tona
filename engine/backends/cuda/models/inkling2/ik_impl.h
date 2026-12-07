@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Internal state of IkForward (ik_forward.cu, ik_visit.cu): weights on the device, the state of every visit slot, the
 // block list of the depth attention and the scratch vectors of one token.
 #pragma once

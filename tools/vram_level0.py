@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Level 0 of the compositor survival test (research/62): Tona decodes while a polite foreign GPU program takes
 VRAM in 64 MiB steps and never takes the card below 1.5 GiB free. One arm per call.
 

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The Start page: what tona showed (running requests, write rate, memory, recent requests, update) in the layout of
 // the design; plus the load progress, the log and the per-project view
 #include <algorithm>

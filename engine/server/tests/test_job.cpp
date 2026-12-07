@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Job origin: headers and the working directory in the system prompt decide project, session and role.
 #include <deque>
 #include <memory>

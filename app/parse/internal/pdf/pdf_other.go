@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 //go:build !(linux && cgo)
 
 // Package pdf extracts the text of a PDF page by page. On this system there is no PDF reader yet.

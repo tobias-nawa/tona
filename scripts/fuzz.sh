@@ -1,4 +1,6 @@
 #!/bin/bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Fuzzing of the server inputs (API parsing, chat rendering, output parser, image decoding), the GGUF loader and the update signature and manifest parsers with libFuzzer, ASan and UBSan; and of the document readers of tona-parse (XLSX, ODS, CSV, PDF) with Go's fuzzer.
 # Usage: scripts/fuzz.sh [seconds per target, default 300] [target...]   (targets: api gguf minisig image parse; default all)
 # Every target has its own folder $FUZZ_OUT/<target>/ (default work/fuzz) with the fuzzer, its corpus and its findings,

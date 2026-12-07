@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Memory balloon for the RAM governor test (docs/architecture/expert-tiers.md section 5): anonymous memory that
 grows at a set rate to a target, holds, and is released, in cycles, like a build or containers started next to the
 server. It displaces other programs' memory on purpose: run it only with the maintainer's consent.

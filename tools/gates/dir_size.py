@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Directory-size gate: no source directory of the engine or the installer holds more than 60 files.
 
 Usage: dir_size.py [FILE...]  (no arguments: every directory; with files: the directories they lie in)

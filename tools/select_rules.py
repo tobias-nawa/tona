@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Path rules of tools/select_checks.py: what the build graph cannot know. Files that steer the build or the golden
 runs trigger everything, documents trigger only the gates, and every engine file gets a change class of
 docs/contribute/measurement.md. An unknown case is never settled downwards: it triggers everything."""

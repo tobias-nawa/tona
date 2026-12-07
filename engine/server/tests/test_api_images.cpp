@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Image parts of both APIs: OpenAI image_url, Anthropic image blocks (also inside tool_result), refusals and the marks
 // that request_pieces turns into image pieces.
 #include <string>

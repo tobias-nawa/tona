@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # The state of main after a push run: `red` opens one issue per workflow, labelled main-red (or comments on the open
 # one), `green` closes it. The last job of tests.yml and check.yml calls it on a push to main, so a break after a merge
 # is seen at once (docs/contribute/testing.md#ci-tiers).

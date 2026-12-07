@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Does a pool that grows by mapping more handles behind the ones already mapped (never remapping an address) work on
 // this stack, also at the smallest granule? Reproduces the sequence of llama.cpp #32350 (RX 9060 XT, ROCm 7.1.1: the
 // first mapping is one granule, the next hipMemSetAccess on a sub-range at a nonzero offset fails with

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // In-kernel sync (cooperative grid.sync, atomic barrier, host flag round-trip) and idle clock ramp.
 #pragma once
 #include <cooperative_groups.h>

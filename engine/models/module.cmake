@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Model layer (models/), file formats (gguf/) and the platform utilities (base/) in one library, tona_model; included by
 # engine/CMakeLists.txt. Paths: ${CMAKE_CURRENT_LIST_DIR} is this module, ${PROJECT_SOURCE_DIR} is engine/.
 add_library(tona_model ${PROJECT_SOURCE_DIR}/gguf/gguf.cpp ${PROJECT_SOURCE_DIR}/gguf/quant.cpp

@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """The checks the ruleset of `main` requires must be named like jobs of the workflows (a wrong name locks every PR)."""
 
 import re

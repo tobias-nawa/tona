@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Hardware detection on macOS (Apple silicon): sysctl and the Mach VM statistics, no root, no Metal. The GPU shares
 // the RAM; how much of it Metal lets a process keep resident is estimated here, the engine reads the exact value
 // (MTLDevice.recommendedMaxWorkingSetSize) at start.

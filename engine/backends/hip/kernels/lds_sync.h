@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Workgroup barrier for the sites that protect only LDS. __syncthreads() is a release/acquire fence over all address
 // spaces plus a barrier; in the default WGP mode the fences make every wave wait for its in-flight global loads
 // (s_wait_loadcnt 0) and invalidate the L0 cache (global_inv scope:SCOPE_SE), so a prefetch issued before the barrier

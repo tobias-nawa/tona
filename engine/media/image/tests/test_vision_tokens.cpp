@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Virtual ids of image rows and M-RoPE positions of a prompt with an image block.
 #include <set>
 

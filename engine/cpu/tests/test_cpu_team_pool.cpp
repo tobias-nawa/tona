@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The team pool (cpu/team_pool.h): coverage of the work-sharing loops, many barriers and runs, a change of the team
 // size. Real threads, wide bounds, no timing assertions.
 #include <atomic>

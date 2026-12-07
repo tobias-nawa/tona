@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Where the Windows build looks for the optional cuBLASLt library. No bare file name goes to LoadLibrary: that would
 // search the current directory and PATH, where another program's file could stand in for NVIDIA's. Only absolute paths
 // in the folder of the application and in %CUDA_PATH%\bin are tried, one at a time. Plain C++ so that a test without

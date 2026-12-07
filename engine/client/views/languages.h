@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Programming languages of a project folder, found by file extension and weighted by file size. The Agents page shows
 // them and checks them against the strengths of the models (Tona only suggests, it never switches on its own).
 #pragma once

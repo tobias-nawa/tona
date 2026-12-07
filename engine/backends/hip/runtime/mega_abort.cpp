@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // What the CPU reports about an abort of the kernel beyond the step: the cause the aborting block recorded (note_abort)
 // and, with TONA_MEGA_ABORT_TRACE, which blocks had reached the barrier of that step (research/measurements/
 // 2026-10-30-barrier-aborts.md).

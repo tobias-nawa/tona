@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // CUDA pass runner for qwen4exp (Coder IQ1_M + external mtp-q8_0): resident & offloaded CUDA-Graph decode.
 #pragma once
 #include <cstdint>

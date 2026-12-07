@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Typed access to TONA_* environment variables. Callers read once (function-local static) and keep the result.
 // An unreadable value never becomes 0 silently: it warns on stderr and yields the fallback.
 #pragma once

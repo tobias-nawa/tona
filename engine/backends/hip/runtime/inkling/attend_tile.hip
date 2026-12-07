@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Query-tiled attention for the prompt chunks and verify passes of Inkling-2-Mini: one block takes 8 consecutive
 // tokens and the 3 query heads of one KV head (24 rows), loads the keys and values in tiles of 32 into the LDS once and
 // uses each tile for all 24 rows. The one-block-per-(head, token) kernels re-read the whole key range from the L2 for

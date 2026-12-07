@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Checkpoint files of the prompt cache: write and read back, and what a
 // damaged, foreign or truncated file must do.
 #ifndef _WIN32

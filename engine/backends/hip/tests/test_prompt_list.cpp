@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // tools/tona_prompt_list.h: the prompt list of tona-hip-gen --prompts-file.
 #include "backends/hip/tools/tona_prompt_list.h"
 #include "testing/test_support.h"

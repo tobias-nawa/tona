@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Bolt's prefill sequence for one block of one chunk: one plain residual stream (R += y, then the RMSNorm of the next
 // consumer in one kernel), Mamba-2 (the scan runs token by token, so the state is the decode path's whatever the
 // chunking), attention over the whole prefix without gate, QK norm and RoPE, and the latent MoE (shared with the

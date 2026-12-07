@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Sign a release manifest in standard minisign (prehashed ED) format using a YubiKey 5 PIV Ed25519 key.
 
 Subcommands:

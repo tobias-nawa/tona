@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The only file that sees PDFium's headers; pdf_cgo.go calls these wrappers with plain C types. The input is copied
 // into C memory because FPDF_LoadMemDocument64 keeps the pointer until the document is closed.
 #include <stdlib.h>

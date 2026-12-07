@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Plans and writes GGUF files as byte ranges of source files: expert slices, imatrix slices, the final assembly.
 
 Every per-expert tensor keeps its experts on the slowest axis (ggml ne[last]), so one expert is one contiguous byte

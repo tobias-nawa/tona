@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Row-wise prefill launches in pieces. A kernel that runs 1 ms or longer is followed by a stall of about 280 us before
 // the next queued kernel starts (research/measurements/2026-11-16-prefill-idle-gaps.md: 0 % of the kernels below 1 ms,
 // 78 % of those from 1 ms on). The kernels split here work per token row, so a piece is the same kernel on shifted row

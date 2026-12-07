@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Real Kolibri weights: single layers of Transformers against the CPU reference, on the reference's own hidden states.
 
 Usage: engine/tests/kolibri_layers_vs_hf.py MODEL.gguf IDS.txt TRACE.bin [--layers 0,2,4,9]

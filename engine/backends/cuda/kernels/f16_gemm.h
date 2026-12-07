@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // F16 tensor-core GEMM with F16 weights: y[n_tok][out_rows] = x[n_tok][k] * W[out_rows][k]^T in F32, the tile loop and
 // the epilogue of kernels/ik_gemm.h, the weight tile arriving by cp.async like the activations. For the dense matrices
 // of a wide pass the weights are decoded to F16 once per matrix (launch_dequant_to_f16), then every token tile reads

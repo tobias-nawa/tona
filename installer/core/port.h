@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Is a TCP port of this machine free for the server? The same check `tona doctor` makes: ask /status first (a Tona
 // server of ours counts as free: a new setup over an existing installation keeps its port), then try to bind.
 #pragma once

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Installs the pinned browser of the UI tests into work/browsers (or $PLAYWRIGHT_BROWSERS_PATH), in the layout that
 playwright looks for. Downloads the one file of browser.lock.toml and checks its SHA-256 before it unpacks anything.
 

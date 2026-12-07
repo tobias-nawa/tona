@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Links of the "Prior art" section: do they have a valid form, and (online, in CI only) do they exist.
 
 Used by prior_art.py. A coding agent invents citations from memory: an arXiv number that was never assigned, a pull

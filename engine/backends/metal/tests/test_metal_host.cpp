@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Host parts of the Metal pass without a GPU: RoPE table, n-gram rows and indexer cells (backend/metal/host_math.h)
 #include <cmath>
 #include <cstdio>

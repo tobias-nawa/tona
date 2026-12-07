@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Bolt's two mixers: Mamba-2 (conv, selective scan with the replay commit, gated group norm between two matvec phases)
 // and full-context attention without gate, QK norm or RoPE. The latent MoE block is moe.cpp.
 #include <algorithm>

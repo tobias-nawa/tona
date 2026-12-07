@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // int8 unpackers of IQ2_XS (type 17) and IQ1_S (type 19), the Inkling expert formats beyond IQ2_XXS; the
 // specializations of decode_sub_q8 (dequant_q8.h) that the matvec and dequantization dispatch of these two types
 // instantiate.

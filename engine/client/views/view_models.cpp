@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The Models page: filter, the shared list (core/model_list.h) with groups, search and sort, and the model under the
 // cursor as one detail line below the list, or as a pane beside it on a wide terminal
 #include <algorithm>

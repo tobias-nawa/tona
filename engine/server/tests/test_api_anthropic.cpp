@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Anthropic /v1/messages requests -> Request: valid bodies and the errors a malformed one must raise.
 #include <climits>
 #include <stdexcept>

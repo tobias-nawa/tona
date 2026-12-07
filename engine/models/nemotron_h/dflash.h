@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // CPU reference of the DFlash drafter (DFlash2 for Qwen3.8-Flash-Next and LiLiCorr for Nemotron 3.5 Bolt): oracle for
 // GPU backends and for measuring acceptance rate. Structure follows llama.cpp d9ee007 src/models/dflash.cpp and
 // common/speculative.cpp.

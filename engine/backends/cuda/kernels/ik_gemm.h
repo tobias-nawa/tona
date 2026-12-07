@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // F16 tensor-core GEMM for the wide passes (prefill) of the Inkling forward: the weights decode with decode_sub_q8 (the
 // decoder of the matvec kernels) and are scaled to F16 in shared memory, the activations are F16, the sums are F32
 // (mma.m16n8k16). The activations are not rounded to int8 here, so a wide pass differs from the narrow ones in the

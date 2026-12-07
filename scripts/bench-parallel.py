@@ -1,4 +1,6 @@
 #!/usr/bin/python3 -I
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Several conversations at the same time: P clients send the code prompts of bench-set.py, each in a different
 order, greedy, up to 400 tokens each. Measures decode overall (sum of tokens / wall clock of the decode phases) and
 per client (sum of its tokens / sum of its decode times, server-reported).

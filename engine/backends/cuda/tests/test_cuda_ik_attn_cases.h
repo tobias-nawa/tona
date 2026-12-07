@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The attention cases of test_cuda_ik_attn.cu (kept apart to stay under the file length limit)
 namespace {
 

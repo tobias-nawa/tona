@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Start: sign in with the token from the link, then wire the panels, the chat and the dialogs.
 import { api } from "./api.js";
 import { ChatView } from "./chat.js";

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The server as a background process of the user, for platforms without a service manager: Windows (the same design as
 // macOS, which does it through sh). `tona start` runs `tona start --foreground` detached, with its output in
 // server.log; that process writes the pid file and the server is its child, so ending it ends the server.

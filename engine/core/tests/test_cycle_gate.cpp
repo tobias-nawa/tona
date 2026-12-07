@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Tests for the gate that decides whether a cycle drafts
 #include <cstdio>
 

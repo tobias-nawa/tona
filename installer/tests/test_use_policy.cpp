@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The use policy of a model: accepted, declined, changed text and an unreachable publisher decide whether the download
 // may start, and what is recorded next to the model files.
 #include <filesystem>

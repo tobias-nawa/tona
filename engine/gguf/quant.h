@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // CPU reference for dequantization: GGUF block to float, bit-exact with ggml (checked in tests/).
 // Slow and simple; it is the oracle for the GPU kernels, not part of the hot path.
 #pragma once

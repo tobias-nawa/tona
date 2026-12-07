@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 //go:build linux && cgo
 
 // Package sandbox is the restriction tona-parse puts on itself on Linux. The work is done in C, in a constructor that

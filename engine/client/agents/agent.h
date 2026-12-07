@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The coding agents `tona claude|opencode|junie|pi` start against the server. One module per agent (agent_claude.cpp
 // and the others) turns a context (port, context size, key, model, project) into the command to run: program,
 // arguments and the environment of this one invocation. The modules never start a process, so each is tested without

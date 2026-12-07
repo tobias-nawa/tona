@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Row reads through io_uring (the PLE table). Exit code 77 (skipped) where the kernel or the sandbox has no io_uring.
 #include <cstring>
 #include <fstream>

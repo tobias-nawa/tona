@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """The sequential decision rule of scripts/ab.py: stops early on clear effects, keeps its error budget."""
 
 import random

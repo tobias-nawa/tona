@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Making the new version run: wait until the server is idle, restart it, check that it comes up, and go back to the
 // previous version if it does not. No HIP call and nothing blocking on the GPU: the server is only asked over HTTP.
 #pragma once

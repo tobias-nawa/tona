@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Prefill kernels of the latent MoE (Bolt): squared-ReLU activation of the ungated experts, the weighted sum of the
 // experts' outputs in the latent space, and two small element-wise steps around the latent projections. The routing
 // is launch_route_sig (prefill_route_sig.h), the scatter and the expert GEMMs are the shared MoE streaming's.

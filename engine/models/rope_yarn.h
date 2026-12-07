@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // YaRN for the RoPE of the QSA layers and the MTP layer (TONA_ROPE_YARN=off|<factor>, TONA_YARN_MSCALE=<value>).
 //
 // Formula: YaRN (arXiv 2309.00071) as in transformers `_compute_yarn_parameters` (modeling_rope_utils.py) and llama.cpp

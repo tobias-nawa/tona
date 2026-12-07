@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """scripts/ci-main-health.sh: one main-red issue per workflow, opened on a failed push run, closed by a passing one."""
 
 import json

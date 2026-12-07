@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Sequences (slots) and their passes: the pass width nb, commit with rollback, the save point and stashes in RAM.
 // commit(m < nb) restores the recurrent state from the backup taken before the pass and computes the m accepted tokens
 // again without the LM head; KV rows behind the position are simply overwritten later.

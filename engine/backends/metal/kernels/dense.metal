@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Kernels of the models with one residual stream and full-context attention (qwen35moe, arch/qwen35moe): the plain
 // residual add, the DeltaNet readout with a silu gate, and decode attention over every cached position.
 

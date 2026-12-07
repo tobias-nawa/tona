@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The commands without a screen: output, JSON, exit codes, the confirmation of `tona use`, the settings file
 #include <filesystem>
 #include <fstream>
@@ -17,9 +19,7 @@ using namespace tona::test;
 namespace fs = std::filesystem;
 
 namespace {
-
 std::string g_data;
-
 struct FakeControl : Control {
     std::vector<std::string> calls;
     std::string start() override { return calls.emplace_back("start"), ""; }

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The control centre as a program: the terminal loop that joins the feed, the state, the keys and the views, and runs
 // the actions the keys ask for (in background threads: nothing here blocks the screen).
 #pragma once

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // HIP kernels for mistral3 (Ministral 3 14B Instruct): RMSNorm, NORM YaRN RoPE + Llama-4 query scaling + FP16 KV
 // store, Split-K GQA FlashDecoding, causal GQA prefill attention, SwiGLU, and residual add.
 #pragma once

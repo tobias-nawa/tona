@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The expert profile: how often each expert of each layer was used (TONA_EXPERT_PROFILE), the file that stores it, and
 // the order of a layer's experts by it that every backend uses to fill its fast memory first.
 #pragma once

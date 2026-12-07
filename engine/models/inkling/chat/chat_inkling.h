@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Chat format of the Inkling family (Inkling-2-Mini): a turn is a list of blocks, each opened by a role token and a
 // content token and closed by <|end_message|>. The thinking effort is a number in a system message, tools are one JSON
 // block, a call is JSON with the name and the arguments. Part of chat_format.h; the GGUF's own template is the

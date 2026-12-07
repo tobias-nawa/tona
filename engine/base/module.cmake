@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Tests of the environment, platform and IO utilities (base/; the sources are part of tona_model)
 tona_unit_test(runtime_env SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_runtime_env.cpp)
 tona_unit_test(omp_guard SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_omp_guard.cpp LIBS OpenMP::OpenMP_CXX)

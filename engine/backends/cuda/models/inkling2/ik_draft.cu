@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Inkling-2-Mini DSpark speculative drafter on CUDA: weights, draft KV caches, target feature injection, 3-layer
 // non-causal GQA backbone, and single-pass GPU RNN Markov head.
 #include <algorithm>

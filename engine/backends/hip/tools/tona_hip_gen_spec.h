@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Speculative decoding run of tona-hip-gen (--dflash): drafter proposes, the target model verifies. The loop is in
 // tona_gpu_gen_spec.cpp, the stderr report in tona_gpu_gen_spec_report.cpp.
 #pragma once

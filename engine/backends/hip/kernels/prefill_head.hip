@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Prefill kernels of the LM head check (negative log-likelihood of the next token) and a fill helper.
 #include "backends/hip/kernels/prefill_dev.h"
 #include "backends/hip/kernels/prefill_kernels.h"

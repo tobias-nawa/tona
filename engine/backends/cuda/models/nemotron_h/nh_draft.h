@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // DFlash / LiLiCorr drafter of Bolt on CUDA. Context: the target's feature taps (inputs of layers dflash.target_layers)
 // -> fc -> RMSNorm give K, V of 5 drafter layers in sliding-window rings (and the anchor ring for LiLiCorr). Draft: one
 // block [last, mask x 7] through the 5 layers (non-causal attention over ring and block), the target's LM head on the

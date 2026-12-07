@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Expert placement at start-up: the expert profile, the initial contents of the VRAM cache and the pinned stage in
 // host RAM.
 #include <algorithm>

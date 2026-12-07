@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Text rewriting of the layout migration: includes, CMake paths, Markdown links and plain `engine/...` paths.
 
 All resolution happens in OLD coordinates (`origin` gives a file's old path, the identity when it has not moved); the

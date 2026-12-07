@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Protection against outliers in one-round decisions: a round outside the plan or an outlier needs another round."""
 
 import random

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Sequence lifecycle, Runner constructor, checkpoint/stash, and MTP forwarding methods of Runner.
 #include <stdexcept>
 

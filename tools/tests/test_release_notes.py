@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """scripts/release_notes.py: the notes of a version come from CHANGELOG.md, a missing section stops the release."""
 
 import json

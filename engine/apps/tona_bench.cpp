@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Speed of a backend through the Backend interface alone, without server, sampling or tokenizer: per round a reset,
 // a prefill of P tokens (the backend's own prefill), then D decoded tokens in passes of width B, each pass committing
 // all B (the time of a pass whose B tokens are all accepted). Tokens are the argmax of the previous pass, so the

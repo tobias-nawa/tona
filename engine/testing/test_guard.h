@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // main() of a test program without an uncaught exception: bugprone-exception-escape checks main. Kept apart from
 // test_support.h for the tests that bring their own EXPECT.
 #pragma once

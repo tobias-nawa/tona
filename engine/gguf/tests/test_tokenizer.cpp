@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Tokenizer on a tiny synthetic vocabulary written as GGUF in the test: byte-level BPE, the qwen35 word splitter,
 // special tokens, invalid UTF-8 and the errors of an unsupported vocabulary. The comparison with llama.cpp on the
 // real vocabulary is tests/tokenizer_vs_llamacpp.py (needs the model).

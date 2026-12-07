@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The models page with many models: the window, the scrollbar, search and sort, the wide layout and NO_COLOR.
 #include "client/tests/client_testkit.h"
 #include "client/tests/client_viewkit.h"

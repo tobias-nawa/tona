@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Probe (TONA_PLE_STATS=1): how long the host copy of a pass's n-gram rows takes and how many pages it reads back from
 // disk. The table is a file mapping far larger than the RAM (28.8 GB in the Coder); a token reads 16 rows of 90 bytes
 // on 16 random pages, so a row whose page was dropped stalls the pass on the SSD before the GPU can start.

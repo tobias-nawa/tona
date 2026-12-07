@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // IQ4_NL quantizer (ggml type 20) for host code that builds a truncated copy of a weight, e.g. the MTP head's rows.
 // Header-only on purpose: it takes the floating-point contraction flags of the translation unit that includes it, as
 // the copy it replaced did. No backend dependency.

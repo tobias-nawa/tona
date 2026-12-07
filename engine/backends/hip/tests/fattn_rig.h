@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // A random int8 KV cache in VRAM for the tests of full attention (the layout of mega_op_fattn.h and of the QSA
 // attention) and the kernel that fills it. The launch machinery is in mega_rig.h.
 #pragma once

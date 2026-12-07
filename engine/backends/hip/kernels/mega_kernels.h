@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Kernel launches that must stay in gpu/mega_weight_kernels.hip (there is no -fgpu-rdc: a launch needs the kernel in
 // the same translation unit). The host code in the other files calls these wrappers.
 #pragma once

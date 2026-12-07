@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Settings read once from the environment, shared by the generator's translation units
 #pragma once
 

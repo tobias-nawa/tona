@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """The MTP head cut to a list of experts: a byte copy of the kept experts and router rows, expert_count set.
 
 The head has one layer with experts (blk.<n_layer>, 512 experts in the ggml-org file). The keep list comes from the

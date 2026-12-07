@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Host side of the dynamic rows of the MTP draft head at run time (see mega_mtp_dyn.h).
 #include "backends/hip/runtime/mega_mtp_dyn.h"
 

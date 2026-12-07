@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Unit tests for tools/mem_balloon.py with tiny mappings and mocked clocks."""
 
 from __future__ import annotations

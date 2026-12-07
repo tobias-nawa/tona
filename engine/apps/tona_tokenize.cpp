@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Tokenizes a file (or stdin) and prints the ids, one per line. Cross-check for llama-tokenize.
 // Usage: tona-tokenize MODEL.gguf [FILE] [--no-special] [--decode]
 //        tona-tokenize MODEL.gguf --json CASES.json [--no-special]: CASES is a JSON list of strings, the output a JSON

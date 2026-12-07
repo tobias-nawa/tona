@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Device code of the matvec kernels: row functions (float and int8 path), tables, chain phases and the grid barrier.
 // Included by gpu/matvec.hip, the kernel units of the architectures (gpu/arch/*/kernel.hip), gpu/gemm.hip and
 // gpu/prefill.hip. Everything is in the anonymous namespace: every translation unit has its own copies of the tables in

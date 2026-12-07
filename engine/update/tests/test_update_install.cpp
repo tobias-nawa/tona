@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Installing a release: the resulting layout, and that every failure leaves the installed versions and the state alone.
 #ifdef _WIN32
 #include <windows.h>

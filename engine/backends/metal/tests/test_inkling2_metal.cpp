@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // End-to-end Metal GPU verification for Inkling-2-Mini (ArchId::Inkling2Loop):
 //   1. Synthesizes a mini 8-layer looped Inkling2 GGUF (local + global + dynamic conv + 3 core passes + non-empty bank
 //      + depth attention + SITU MoE + softcap + vocab_real padding + tau > 1 for pos >= 8)

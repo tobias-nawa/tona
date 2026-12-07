@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Thin wrappers over OpenSSL 3 (EVP) for the updater: SHA-256, BLAKE2b-512, Ed25519 verification, strict Base64 and
 // hex. OpenSSL is already needed for HTTPS, so no second crypto library comes with the updater.
 #pragma once

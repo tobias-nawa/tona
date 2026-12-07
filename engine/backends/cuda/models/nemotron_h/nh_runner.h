@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // CUDA pass runner for nemotron_h_moe (Bolt 74B: Mamba-2 + GQA + uneven Latent MoE), resident & offloaded.
 #pragma once
 #include <cstdint>

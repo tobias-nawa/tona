@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Quality of a lossy pass or kernel variant through the Backend interface (docs/backends/README.md#checks, item 2):
 // texts teacher-forced through two backends. Default: A runs passes of 1 token and B runs passes of W tokens after
 // setting --env NAME=VALUE, both live at once. --same-width runs A at width W as well (for comparing two kernels under

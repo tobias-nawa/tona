@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Hardware detection on Windows: CPUID, GlobalMemoryStatusEx, registry OS version, DXGI AMD GPUs, and nvidia-smi.
 #ifdef _WIN32
 #include <dxgi.h>

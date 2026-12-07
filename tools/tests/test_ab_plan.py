@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """The plan duty of scripts/ab.py: no start without an expectation, plan block, check against the expectation."""
 
 import subprocess

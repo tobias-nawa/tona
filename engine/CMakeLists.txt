@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Tona engine. One CMake file per module (<module>/module.cmake), included below in dependency order. Build:
 #   cmake -S engine -B work/build/engine -G Ninja && cmake --build work/build/engine && ctest --test-dir work/build/engine
 # The GPU part needs the toolchain: `source toolchain/env.sh` first.

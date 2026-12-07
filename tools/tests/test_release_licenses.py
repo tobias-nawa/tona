@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """licenses/ and all four release-build scripts: what every platform's LICENSES.txt must contain."""
 
 import hashlib

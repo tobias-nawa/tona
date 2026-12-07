@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # The cpu backend: plain C++ on top of the CPU reference, linked into the programs on every platform through
 # tona_backends (backends/module.cmake); "auto" never takes it
 add_library(tona_backend_cpu STATIC cpu_backend.cpp register.cpp)

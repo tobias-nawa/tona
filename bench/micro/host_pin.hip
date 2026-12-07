@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // What does pinned host memory allow? For docs/architecture/expert-tiers.md section 5b: (a) is a hipHostRegister of a
 // file-backed mmap range accepted, and do its pages then leave the reclaimable set (MADV_PAGEOUT, mincore,
 // /proc/meminfo); (b) what do register and unregister of a 32 MB piece cost; (c) can a hipHostMalloc piece be freed on

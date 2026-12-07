@@ -1,4 +1,6 @@
 #!/usr/bin/python3 -I
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Turn two TONA_TEACHER_NLL files ("pos nll" per line, tona-hip-gen --teacher --prefill) into the dump format of
 scripts/nll-compare.py, so that the same paired block bootstrap applies to prefill settings.
 

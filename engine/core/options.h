@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // What the server tells a backend when it creates it: the backend-neutral part of the reference's MegaOptions. A
 // backend maps it to its own options; fields it cannot serve (e.g. no DFlash drafter) make its constructor throw.
 #pragma once

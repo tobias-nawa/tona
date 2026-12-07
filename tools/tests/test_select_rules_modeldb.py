@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """data/modeldb (model records, offer data and schemas) feeds tona_offer and the offer gate, not an engine binary with a
 golden check: unit and installer tests, no GPU verification."""
 

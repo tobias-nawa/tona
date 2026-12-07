@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Whether a decode cycle drafts at all. A cycle with a block drafter costs the drafter (injection, block, scorer) plus
 // a verify pass of the width; a cycle without drafts costs one plain pass. Where the acceptance is low the speculative
 // cycle is the slower one (Bolt on the RTX 3090 Ti, code at 2K: 2.3 tokens per cycle of 25 ms against 11.1 ms per

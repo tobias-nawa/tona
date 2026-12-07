@@ -1,4 +1,6 @@
 #!/usr/bin/python3 -I
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Download the foreign repositories at their pinned commits into WORK/src (never into this repository).
 
 Usage: fetch.py [NAME ...]    (default: all)

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Start calibration of the split count of the decode attention (#136): the engine times its own attention kernel for a
 // few counts on private buffers, before the scratch is sized, and takes the fastest. One count per kernel family and
 // process, the same for every pass width and context, so the attention output of a position never depends on the width.

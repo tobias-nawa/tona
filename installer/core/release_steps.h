@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The steps of a release installation: no checkout, no just, no toolchain. The signed release comes through the same
 // code tona updates with (engine/update/: signature, hashes, layout, `current`); the models come from the signed
 // catalog (catalog.h); the systemd user unit starts <root>/current/bin/tona-server (unit.h).

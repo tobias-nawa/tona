@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The warm-up after the load must leave the state of a fresh generator: with TONA_DETERMINISTIC the calibration,
 // the probe counter and the block size carry from one request to the next, so what the warm-up leaves behind would
 // change the draft widths (and with sampling the draws) of the first real request.

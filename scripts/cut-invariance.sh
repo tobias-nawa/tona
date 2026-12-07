@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Cut invariance of the prefill: a prompt prefilled in one call and in random pieces must leave byte-equal states (recurrent
 # state, KV; docs/use/prompt-cache.md rests on it). Runs `tona-check --prefill` with TONA_DETERMINISTIC=1 on the first
 # CUT_CHARS characters of scripts/bench-long-code.txt and exits 1 if any round reports "state DIFFERS".

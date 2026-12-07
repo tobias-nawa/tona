@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Forward pass on the GPU, version 1: one kernel per step, activations in F32, decode token by token.
 // Dense weights fixed in VRAM, experts in an LRU cache in VRAM (misses reloaded from the mapped file), embedding and
 // n-gram rows read on the CPU. Same computation as cpu/ref.cpp.

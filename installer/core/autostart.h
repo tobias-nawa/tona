@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Start of the server at login: optional, off unless the user turns it on (tona setup's "At login", or
 // `tona autostart on`). Linux enables the systemd user unit tona-server that tona setup wrote. macOS has no systemd:
 // a launchd LaunchAgent runs `<root>/current/bin/tona start --foreground` at login, the start the unit runs on Linux;

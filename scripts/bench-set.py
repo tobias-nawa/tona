@@ -1,4 +1,6 @@
 #!/usr/bin/python3 -I
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Decode over many prompts (11 code, 3 text), greedy, up to 400 tokens each. For changes that shift the rounding
 and with it the text: the drafter then hits more or less by chance per prompt, which is noise over 3 prompts.
 Sum of tokens / sum of time per group. The same prompts as the offline calibration of the drafter priors (apart

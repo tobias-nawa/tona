@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Stand-in for cpu/experts.cpp on CPUs without AVX-512 (e.g. Apple silicon): experts.cpp is written in Zen 5
 // intrinsics and does not compile there. Every entry point throws, so a caller fails loudly instead of computing
 // wrong experts. The CPU expert path of a non-x86 backend is decided with that backend (research/21-backends.md).

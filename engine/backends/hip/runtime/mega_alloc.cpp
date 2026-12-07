@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Device and pinned allocations of the Mega backend and the upload of weights.
 #include <algorithm>
 #include <cmath>

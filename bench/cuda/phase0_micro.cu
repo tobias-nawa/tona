@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // CUDA Phase 0 microbenchmarks: device query, VRAM/L2 bandwidth, launch/graph, PCIe, sync, compute, clock ramp.
 // Build: nvcc -O3 -std=c++17 -gencode arch=compute_120a,code=sm_120a bench/cuda/phase0_micro.cu -ldl -o phase0_micro
 // Run:   CUDA_VISIBLE_DEVICES=0 ./phase0_micro [vram|pcie|launch|persist|compute|ramp|all] [reps]

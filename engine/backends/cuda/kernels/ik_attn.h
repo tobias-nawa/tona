@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Inkling attention without RoPE (block 2): the L2 clips and the rank-16 relative bias replace the positions, a sink
 // joins the softmax as a key of logit 0 without a value, the 20 local layers see a window, the 4 global layers a
 // log-scaled tau. Three kernels: clip Q, K, R and norm V; attention in fixed key splits (partial softmax per split);

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Repeat-and-scan mode of test_gpu_fattn (--stress N): the same pass N times on the same inputs, every output compared
 // bit for bit with the first run and scanned for NaN and infinity. It answers the report of llama.cpp #32178, where the
 // HIP flash attention of gfx1200 gave different bits for identical inputs and NaNs where the CPU was finite, in

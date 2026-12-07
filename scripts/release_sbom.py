@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Generate a deterministic SPDX 2.3 JSON SBOM for a Tona release.
 
     scripts/release_sbom.py --manifest manifest.json --repo-root . --output tona-sbom.spdx.json

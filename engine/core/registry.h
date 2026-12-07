@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Backend selection at start (docs/backends/README.md#selection): every backend compiled into a program registers here,
 // explicitly from main through register_builtin() (no static initializers, so the linker drops nothing). "auto" takes,
 // among the backends whose probe accepts this machine and which serve the model's architecture, the one with the best

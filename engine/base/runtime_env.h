@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Environment of the process that has to be set before the libraries load, so main() restarts itself once with it.
 //
 // OMP_WAIT_POLICY: libgomp reads it when the library loads. With the default policy, threads waiting at a barrier spin

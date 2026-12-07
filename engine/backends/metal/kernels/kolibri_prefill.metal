@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // FP16 BK=32 FlashAttention-2 sliding-window prefill for Kolibri 1.1 (HD = 128, BQ = 8, BK = 32,
 // 10.5 KB TG memory -> 3 TGs/core, fast::exp2, pure simdgroup acc[16]).
 // Needs attend_prefill_f16.metal and kolibri_attn.metal (KSlideTileIn).

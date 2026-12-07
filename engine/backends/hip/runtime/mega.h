@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The HIP backend: forward pass as a megakernel. One persistent kernel per pass (instead of ~4,000 single
 // kernels), int8 matvecs, own grid barrier with a time limit. The program is a list of steps (ops) that all blocks
 // run together, with a barrier in between. At every router the kernel reports through a mailbox in host memory; the
@@ -495,5 +497,4 @@ private:
     int hb_fd_ = -1;                     // heartbeat for scripts/gpu-watch.sh: TONA_HEARTBEAT=file, one line per layer
     void beat(const char* phase, int layer);
 };
-
 }  // namespace tona::gpu

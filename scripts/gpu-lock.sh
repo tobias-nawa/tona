@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # shellcheck shell=bash
 # Source this at the top of a script that uses the GPU, before `cd` and before the arguments are consumed:
 #   source "$(dirname "$0")/gpu-lock.sh"

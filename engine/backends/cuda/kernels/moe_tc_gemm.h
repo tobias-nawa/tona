@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // 1-launch Grouped Tensor-Core (mma.sync.aligned.m16n8k16, f16->f32) MoE prefill GEMMs for quantized VRAM experts.
 // Eliminates per-expert host launches (2 launches/layer vs 2,300+) and global F16 weight/gather/scatter round-trips.
 // Tile: BM = 32, BN = 64, BK = 256 (48 KiB static smem, 128 threads = 4 warps, 100 % coalesced 256-weight superblocks).

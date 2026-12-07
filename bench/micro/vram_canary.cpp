@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Stand-in for a compositor in the VRAM pressure test (research/62-compositor-survival-test-plan.md): a
 // headless Vulkan client that keeps one 64 MiB device-local buffer and one recorded command buffer, submits a fill of
 // the buffer every 100 ms and waits for it. The command submission needs the buffer resident, the path that failed

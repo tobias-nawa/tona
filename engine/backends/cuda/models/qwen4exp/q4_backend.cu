@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // CUDA Backend implementation of tona::backend::Backend for qwen4exp (Coder IQ1_M + external mtp-q8_0).
 #include <algorithm>
 #include <stdexcept>

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Small building blocks of the terminal pages: lines in a few styles, padding to columns, bars made of characters.
 // Nothing here knows a page. Colors are only a second signal: every state also has a word or a character, and NO_COLOR
 // switches the colors off.

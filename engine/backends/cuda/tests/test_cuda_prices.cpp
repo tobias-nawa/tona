@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The CPU prices of the CUDA split (share_model.h, price_track.h): the parked, hot and spinning prices, and the scale
 // that follows the load of the CPU at run time. Host only.
 #include <cstdlib>

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The pre-tokenizers of tokenizer.ggml.pre = "pixtral" (and "tekken": Mistral's Tekken vocabulary, used by Nemotron 3.5
 // Bolt). Same contract as the other splitters of model/tokenizer.cpp: the length of every word in code points.
 #pragma once

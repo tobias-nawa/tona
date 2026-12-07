@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """The mini Ornith (GGUF architecture qwen35moe): shapes, key overrides and tensor list.
 
 Same idea as the Coder's mini model (shapes.py, tensors.py): the real file's tokenizer, chat template and quant type per

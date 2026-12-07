@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Builds the op programs of the megakernel and allocates their buffers. One ProgramBuilder lives for one
 // Mega::build(). It is the toolbox shared by all architectures; what is specific to a model (buffers, layer pattern,
 // MTP head, drafter) is an ArchProgram (arch_program.h, one directory per architecture under arch/). The programs are

@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Random tensor data in the quantized layouts of the engine (engine/gguf/quant.cpp, tools/gguf_info.py).
 
 Quant payloads are random bytes; only the scale fields are set, so that the weights have a known size and no

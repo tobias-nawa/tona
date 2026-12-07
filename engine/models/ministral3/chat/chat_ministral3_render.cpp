@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include <string_view>
 
 #include "models/ministral3/chat/chat_ministral3.h"

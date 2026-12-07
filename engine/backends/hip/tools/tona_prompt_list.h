@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The prompt list of `tona-hip-gen --prompts-file` (scripts/golden.sh): several prompts in one process, so the model
 // loads once (18 s) instead of once per prompt.
 #pragma once

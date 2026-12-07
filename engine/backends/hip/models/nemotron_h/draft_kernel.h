@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Host interface to Bolt's separate DFlash/LiLiCorr drafter megakernel translation unit (draft_kernel.hip).
 // Keeps NemotronHProfile's translation unit (kernel.hip) byte-identical to main.
 #pragma once

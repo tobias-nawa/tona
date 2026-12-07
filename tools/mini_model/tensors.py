@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Tensor list of the mini model: names and shape rules of engine/models/qwen4exp/qwen4exp.cpp, types from the source
 file.
 

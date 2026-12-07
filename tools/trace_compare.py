@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Compares the intermediate tensors of two engines at the same positions, tensor by tensor.
 
 Usage: trace_compare.py REF.bin OTHER.bin [--vs NOISE.bin]

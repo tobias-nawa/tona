@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """R8 pressure series (docs/contribute/measurement.md): pairs of a 30K and a 130K prompt, every second under pressure.
 
     scripts/r8_pressure.py --build w163o --pressure-files '/path/to/big/*.gguf' [--pairs 10] [--port 8091]

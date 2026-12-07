@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Checks for release workflow fail-closed macOS signing/notarization and .github/labels.tsv constraints."""
 
 import re

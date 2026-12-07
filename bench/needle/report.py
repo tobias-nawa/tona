@@ -1,4 +1,6 @@
 #!/usr/bin/env python3 -I
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Tables of the needle test.
 
 report.py summary FILE.jsonl ...                       hit rate with Wilson interval per variant and length

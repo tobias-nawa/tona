@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Inkling-2-Mini (inkling2_loop, arch/inkling2) Metal kernels:
 //   - Depth attention over residual block states (inkling_depth_mix)
 //   - Cross-pass loop controller input norm + tanh gain/forget blend (inkling_ctrl_in, inkling_ctrl_apply)

@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """How long a desktop-like GPU submission waits while Tona runs (research/63-desktop-latency.md).
 One arm per call.
 

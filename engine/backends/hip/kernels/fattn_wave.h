@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include "backends/hip/kernels/wmma_f16.h"
 // Prefill attention with one 16-row tile per wave (prefill_fattn.hip): the work of fattn_tile.h without the split of
 // the head dimension over waves. The tile computes S^T = K Q^T (cells x rows) instead of S = Q K^T, so the WMMA result

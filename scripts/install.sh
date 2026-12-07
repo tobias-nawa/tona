@@ -1,4 +1,6 @@
 #!/bin/sh
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Downloads Tona for Linux (x86-64) or macOS (Apple silicon) into a temporary directory, runs the guided setup
 # (`tona`), and removes the temporary directory on exit. All setup logic lives in the signed `tona` binary.
 set -eu

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Inkling-2-Mini DSpark 3-layer drafter loader, context injection, and block drafting on HIP.
 #include <algorithm>
 #include <cstring>

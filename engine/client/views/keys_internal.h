@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Shared between keys.cpp (keys of every page, dialogs) and keys_pages.cpp (the keys of each page)
 #pragma once
 

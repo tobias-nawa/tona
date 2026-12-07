@@ -1,4 +1,6 @@
 #!/usr/bin/python3 -I
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Plausibility check of a variant run: it must differ from the reference run, else the switch did nothing.
 
 Usage: check_differs.py REF_RUN VARIANT_RUN   (exit 1 when every reply is identical)

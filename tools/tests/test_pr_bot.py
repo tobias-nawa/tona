@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """tools/pr_bot.py: the text of the pull request comment is fixed, complete and safe against outsider text."""
 
 import pr_bot

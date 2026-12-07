@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Checkpoint files of the prompt cache on the SSD: format, writing, and reading with validation. The generator
 // (server/prompt_cache.cpp) decides when to write and what to fetch; this file only knows the bytes.
 #pragma once

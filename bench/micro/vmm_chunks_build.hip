@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The whole slot range from 32 MB chunks instead of one hipMalloc (docs/architecture/vram-giveback.md): is every
 // hipMemCreate its own allocation (VRAM used grows by one chunk per create and falls by one chunk when a handle is
 // released), what do 260 of them cost at build time against one hipMalloc of the same size, and does one kernel read

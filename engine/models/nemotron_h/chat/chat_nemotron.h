@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Chat format of the Nemotron family (Nemotron 3.5 Bolt): ChatML turns with an always present system block, tools as
 // XML (<tools><function><name>..), <think> blocks, and tool calls in the same XML form as the Qwen3 family. Part of
 // chat_format.h; the GGUF's own template is the reference (tests/chat_vs_jinja.py, byte-equal).

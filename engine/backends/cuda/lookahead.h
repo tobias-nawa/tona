@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Router lookahead of an offloaded MoE layer: the router of layer l + 1 applied to the input of layer l predicts the
 // experts of the next layer (65 % of the top 10 with 10 candidates, 92 % with 32 on the Coder,
 // research/measurements/2026-10-24-expert-prediction.md). The GPU leaves kK candidates per token; the host reads them

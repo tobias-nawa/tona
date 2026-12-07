@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The text mark inside the generator (server/verify.cpp, draft.cpp): greedy output does not change, sampled output
 // carries the mark, the exemptions hold, and speculation does not break it. Mock backend with flat logits.
 #include <memory>

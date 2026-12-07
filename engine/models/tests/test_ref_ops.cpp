@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The shared operations of the CPU reference (cpu/ref_ops.h) on small hand-computed cases: no model, no GPU.
 #include <algorithm>
 #include <cmath>

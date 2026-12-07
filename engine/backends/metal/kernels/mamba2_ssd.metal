@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Chunked Mamba-2 SSD prefill (arXiv:2405.21060, Q = 16, N = 128, D % 64 == 0, nb % 16 == 0):
 //   - State S[8 x 128] per simdgroup stays in pure simdgroup_float8x8 registers across all chunks (zero spills).
 //   - Intra-chunk M = L * (C @ B^T), y_intra = M @ X_dt, y_inter = exp(L_cs) * (S @ C^T)^T, and state update

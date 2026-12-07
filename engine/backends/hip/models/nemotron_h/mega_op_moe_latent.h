@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Step functions of the latent MoE (Nemotron-H / Bolt): the experts are ungated (up and down, squared ReLU) and work in
 // a latent space; routing (mega_op_route_sig.h), the matvecs (latent down and up, expert groups, shared expert) and the
 // expert copies are the shared steps. Four steps are new:

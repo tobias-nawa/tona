@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Terminal wizard of the installer (FTXUI): four steps (Tasks & Languages, Models, Options, Review) plus an automatic
 // Machine screen on preflight failure, pre-filled so that Enter alone gives a good setup, 80 x 24, the same keys on
 // every page. The advanced settings (drafter, context, conversations, key, service, command) sit behind the key `e`,

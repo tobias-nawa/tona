@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Model description for inkling2_loop (Inkling-2-Mini, a looped sparse MoE with attention residuals) read from a GGUF:
 // hyperparameters, the tensors of each physical layer with checked shapes, the visit list of the loop and the weight
 // plan. 24 physical layers, the core [loop_start, loop_end) runs loop_count times (48 visits per token). A layer has

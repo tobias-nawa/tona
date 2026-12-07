@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Elementwise, norm, conv1d, RoPE, KV-store, routing, and MoE combine CUDA kernels for qwen35moe.
 // All dynamic per-pass inputs (tokens, pos) are read from device-side StepParams so CUDA Graphs need zero re-capture.
 #pragma once

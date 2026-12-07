@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Paper scan: pagination, window splitting, matching against known entries, gap detection. No network."""
 
 import itertools

@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Windows hardware and load probes for hw_report.py and quiet_check.py.
 
 Standard library only (ctypes, winreg, json, re, platform, time). Pure parsers are split out so Linux CI tests them.

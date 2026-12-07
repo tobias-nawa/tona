@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // What the server needs from an image encoder: rows for the language model from the resized pixels and their plan.
 // Implemented by the HIP tower encoder (encoder_hip.h) and by the CPU reference (CpuEncoder, used by tests).
 #pragma once

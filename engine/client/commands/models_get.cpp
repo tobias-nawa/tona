@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // tona models get <model>: the download of one model without a screen, for scripts and for tona-app
 #include <algorithm>
 #include <ostream>

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Routes that carry no generation: gate, /status, /health, /v1/models, error handling and the request log
 #include <cstdio>
 #include <cstdlib>

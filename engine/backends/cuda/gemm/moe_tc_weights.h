@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The weights one grouped tensor-core expert call reads: the arrays, the strides and the quant types of one layer.
 // The types come from the layer's own DevMoe: layers of one model may use different quant types for the same tensor.
 #pragma once

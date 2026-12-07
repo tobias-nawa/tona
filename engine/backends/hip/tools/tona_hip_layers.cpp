@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // N2c for Bolt: every block of the GPU program against the CPU oracle. The GPU program copies the residual stream after
 // each of the 88 blocks into a buffer of its own (TONA_BOLT_TAP, set by this tool); the oracle's trace holds the same
 // residual per block. Usage: tona-hip-layers MODEL.gguf IDS.txt [--n N] [--width W]

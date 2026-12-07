@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // CUDA kernels for embedded MTP head (qwen35moe blk.<n_layer>): input norm/concat, KV-only prep, dynamic head row
 // copy, and 2-phase GPU argmax + softmax probability pick.
 #pragma once

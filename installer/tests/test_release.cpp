@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Release installation without a checkout: the systemd unit, the embedded catalog, model download with resume and
 // checks, and the first installation of a signed release against a local server. Nothing here touches the real
 // ~/.config or calls systemctl: HOME and every directory are below a temporary folder.

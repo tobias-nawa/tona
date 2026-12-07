@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Keeps the GPU clock up between requests (TONA_CLOCK_HOLD): after 0.5 s without work the firmware drops the clock to
 // 1.8 GHz and the next prefill pays about 190 ms before the clock is back at 3.1 GHz. A one-block kernel that keeps the
 // engine busy for about 1 s before the request removes 91 % of that, at +27 W while it runs

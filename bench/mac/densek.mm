@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Time of the dense part of one Coder pass on the M1 Max GPU at B = 1 to 4 tokens: every non-expert weight matrix
 // of the pinned Coder file (737 mat-vecs in file order, real types and shapes, synthetic blocks) and the DeltaNet
 // state step of the 36 DeltaNet layers. Outputs are checked against engine/gguf/quant.cpp (mat-vecs) and the

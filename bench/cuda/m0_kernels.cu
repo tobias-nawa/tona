@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // M0 Kernels benchmark and verification driver for NVIDIA CUDA (#40).
 // Build: g++ -O3 -std=c++20 -ffp-contract=off -Iengine -c engine/model/quant.cpp -o quant.o
 //        nvcc -O3 -std=c++20 -arch=sm_120 -Iengine -Ibench/cuda bench/cuda/m0_kernels.cu quant.o -o m0_kernels

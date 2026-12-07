@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Bit-exactness CPU vs GPU for the experts: per expert format one matrix of a real expert through
 // gpu::matvec_q8 (8 lanes per row like the expert groups in the megakernel) and cpu::matvec_q8; also det::silu and
 // the int8 rounding on both sides. Reports the first deviating place. Usage: tona-hip-expert-check MODEL.gguf

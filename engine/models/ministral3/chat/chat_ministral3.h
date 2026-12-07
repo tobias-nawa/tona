@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Chat format of Ministral 3 (mistral3): <s>, [SYSTEM_PROMPT]...[/SYSTEM_PROMPT],
 // [AVAILABLE_TOOLS]...[/AVAILABLE_TOOLS], [INST]...[/INST], assistant text + [TOOL_CALLS]name[ARGS]{...} + </s>,
 // [TOOL_RESULTS]...[/TOOL_RESULTS].

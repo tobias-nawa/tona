@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The class table of the adaptive wait (cpu/wait_class.h): only measured classes spin, a battery always parks.
 #include <cstdio>
 

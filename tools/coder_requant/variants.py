@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """The variants of equal trunk size (~20 GB) and their llama-quantize arguments.
 
 Sizes per expert (3 x 2560 x 640 weights): IQ2_XXS 2.06, IQ2_S 2.56, IQ3_XXS 3.06, Q2_0 2.25 bits per weight;

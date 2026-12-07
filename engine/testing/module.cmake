@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Fuzz entries (scripts/fuzz.sh builds the fuzzers with clang; object targets only, so the gates see the files) and
 # the tests that need a model file under work/models/ (skipped when it is missing)
 # Fuzz entry (scripts/fuzz.sh builds the fuzzer with clang): an object target only, so the gates see the file

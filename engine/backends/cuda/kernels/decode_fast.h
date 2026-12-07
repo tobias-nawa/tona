@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Fused decode Q8 activations (SiLU*mul+Q8, attn-gate+Q8) and paired matvecs (gate+up, K+V, beta+alpha) for high SM
 // occupancy on 128-SM GPUs. Bit-identical per-row reduction and Q8_1 quantization to the standalone kernels.
 #pragma once

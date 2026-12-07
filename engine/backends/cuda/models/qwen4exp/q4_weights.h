@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // GPU weight storage, host expert tier, and optional external MtpHead upload for qwen4exp on CUDA.
 #pragma once
 #include <cstddef>

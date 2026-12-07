@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Directory layout of a release installation (see docs/use/update.md)
 #pragma once
 

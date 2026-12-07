@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """The pure-Python Ed25519 and minisign signer of tools/minisign_py.py: RFC 8032 vectors and the format of the
 signature file."""
 

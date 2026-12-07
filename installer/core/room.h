@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // How much memory Tona takes and how much stays for the user's own programs (page "Platz"). Three proposals come from
 // the hardware, one per answer to "who has priority in a shortage". The engine side of the priority (temporary
 // throttling of the other side) is not built yet: the answer is stored in the settings and the page says so.

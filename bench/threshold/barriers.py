@@ -1,4 +1,6 @@
 #!/usr/bin/python3 -I
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """List the barrier aborts of the server logs of a main run with the request before them.
 
 Usage: barriers.py LABEL...   (logs: WORK/logs/LABEL-server.log)

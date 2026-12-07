@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Extra expert slots in the prefill workspace: the tokens of a conversation must not depend on them. Two servers on
 # the mini model with few slots (TONA_EXPERT_SLOTS) and deterministic mode, one with the extra slots and one without
 # (TONA_PF_EXTRA_SLOTS=0), get the same requests: a long prompt (chunk-by-chunk prefill) between short ones, so that the

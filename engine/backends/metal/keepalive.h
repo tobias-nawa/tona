@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // TONA_METAL_KEEPALIVE_MS=N (default 500 on macOS, 0 off): after every pass, for TONA_METAL_KEEPALIVE_S seconds
 // (default 180), one command buffer every N ms on a queue of its own that reads 16 bytes of every weight buffer. After
 // a pause of 1 to 2 s or more the first command buffer of an agent's tool step waited 330 to 380 ms for the GPU to

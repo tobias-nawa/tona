@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Weights of the model on the GPU. Matrices stay in the GGUF mapping: every file becomes one no-copy Metal buffer
 // (unified memory, nothing is copied). Small tensors the kernels read as plain floats (norm weights, conv weights,
 // biases) are dequantized once into f32 buffers.

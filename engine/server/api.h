@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Requests of the Anthropic and OpenAI APIs -> messages in the chat template's format (server/chat)
 #pragma once
 

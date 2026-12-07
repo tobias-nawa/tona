@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Windows counterparts of the /proc reads in backend/budget.h. Win32 kernel32 calls, no extra libraries needed.
 #pragma once
 

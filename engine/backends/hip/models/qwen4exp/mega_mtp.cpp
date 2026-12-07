@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The MTP head at run time: entries for the tokens of the context, drafting steps for one sequence or several, and
 // the truncated head with its rows loaded on demand.
 #include <algorithm>

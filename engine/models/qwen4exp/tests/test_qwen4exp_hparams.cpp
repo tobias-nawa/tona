@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The hyperparameters of qwen4exp from the metadata alone (no tensors): the M-RoPE sections and the image token id of
 // the PLE hash reach the Hparams and the MoeShape, and a file without sections leaves them 0.
 #include <string>

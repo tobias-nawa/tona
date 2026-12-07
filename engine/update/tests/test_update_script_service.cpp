@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The updater's restart without systemd (macOS): stop the server named by the pid file, start
 // `<root>/current/bin/tona start --foreground` in the background, and the whole update against a local release server:
 // 0.0.1, then 0.0.2, then a 0.0.3 whose server does not start and is rolled back, with the user's way back in between.

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // What the centre does when a key asks for something: each action runs in a background thread when it can take long, so
 // the screen keeps drawing
 #include <filesystem>

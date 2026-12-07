@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Matrix products of a pass, shared by the architectures: dense matrices over nb tokens and routed experts over their
 // slots. The kernel and its shape depend on the matrix (and the pass kind) alone, never on nb, so every width gives
 // bit-identical rows (pass.h).

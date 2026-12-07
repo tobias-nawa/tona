@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The cpu module of the installer (tona setup --backend cpu): see test_cpu_backend. Nothing here touches the real
 // ~/.config: HOME and every directory are below a temporary folder.
 #include <filesystem>

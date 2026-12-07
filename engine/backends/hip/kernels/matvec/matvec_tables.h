@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Constants, lookup tables in device memory and small helpers shared by all matvec device code, plus the host-side
 // upload of the tables. Part of matvec_dev.h; do not include on its own.
 #pragma once

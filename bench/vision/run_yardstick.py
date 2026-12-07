@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Run the vision yardstick against an OpenAI-compatible server (llama-server --mmproj).
 
 Per image and round: answer, correctness, prompt tokens with and without the image, prefill and decode

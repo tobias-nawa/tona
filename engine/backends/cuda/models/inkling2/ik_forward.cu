@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -488,9 +490,7 @@ void IkForward::forward(const int32_t* tokens, int n, int n_log, float* out) {
 }
 int64_t IkForward::pos() const { return p_->pos; }
 void IkForward::reset() { p_->reset(); }
-
 void IkForward::prof_clear() { p_->prof.clear(); }
-
 void IkForward::set_feat_taps(std::vector<int64_t> taps) { p_->feat_taps = std::move(taps); }
 const float* IkForward::feat_dev() const { return p_->feat_buf.as<float>(); }
 const void* IkForward::lm_head_buf() const { return &p_->raw(*p_->m.output()); }

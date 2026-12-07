@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """scripts/tona-service.sh `alive` and `log`: the trial run of tona setup stops polling when the server is gone.
 
 The script runs as the background-process variant (Windows, macOS: `uname` says MINGW64) from a throw-away copy of

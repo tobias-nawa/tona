@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The Options step (how much Tona may take) and the advanced settings behind the key `e`.
 #include <algorithm>
 #include <chrono>

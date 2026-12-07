@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # OpenMP on macOS (docs/use/macos.md): Apple clang understands -fopenmp only behind -Xpreprocessor and ships no runtime, so
 # FindOpenMP needs the flags and Homebrew's libomp spelled out. HOMEBREW_PREFIX covers both Apple silicon
 # (/opt/homebrew) and Intel (/usr/local) installs.

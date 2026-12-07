@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The sigmoid routing policy on the GPU (backend/route_policy.h): the step of the megakernel (gpu/mega_op_route_sig.h)
 // and the prefill kernel (gpu/prefill_route_sig.hip) against the CPU side (backend::ExpertRoute) bit for bit (experts,
 // order, weights as float bits: both sides call the same functions), and against the float64 reference of

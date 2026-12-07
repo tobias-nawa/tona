@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // libFuzzer: untrusted bytes of the update path -> signature parser, manifest parser, URL and time parsers.
 // Input layout: two bytes length of the signature part, the signature file text, then the manifest text. A rejected
 // input is the expected result; crashes, sanitizer reports and escaping exceptions are findings.

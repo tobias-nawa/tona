@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Unit tests for scripts/bench-effort.py (no network, no GPU)."""
 
 from __future__ import annotations

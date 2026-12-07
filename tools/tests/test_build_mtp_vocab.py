@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Unit tests for scripts/build-mtp-vocab.py using temporary corpora and mocked tokenizer."""
 
 from __future__ import annotations

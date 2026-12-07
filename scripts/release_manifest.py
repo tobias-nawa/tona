@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Create and re-seal the release manifest (schema 1, docs/maintain/release.md).
 
 create   build the unsigned manifest of a freshly built asset directory (scripts/release-build.sh)

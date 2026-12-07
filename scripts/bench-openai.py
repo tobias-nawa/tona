@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Decode measurement against an OpenAI-compatible server (e.g. llama.cpp) with the same three prompts as
 scripts/bench-decode.sh: /v1/chat/completions, thinking off (chat_template_kwargs), 200 tokens, greedy.
 Decode rate from the server's timings (predicted_per_second, llama.cpp format).

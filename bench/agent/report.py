@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Paired comparison of two arms from the result files of bench/agent/run.py (standard library only).
 
 Every record is one (task, repeat) outcome per arm. Per suite and pooled: pass rates with Wilson intervals, the paired

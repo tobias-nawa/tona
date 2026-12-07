@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Model-free speculation after SuffixDecoding (arXiv 2411.04975): suffix tries over token sequences, from which
 // continuations of the current context are proposed as a draft. One trie per request (prompt and output so far) and
 // one global trie over earlier outputs.

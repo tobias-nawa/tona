@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Layer gate: every `#include "..."` of the engine follows the module table engine/layers.toml.
 
 Usage: layers.py [FILE...]  (no arguments: all tracked files)

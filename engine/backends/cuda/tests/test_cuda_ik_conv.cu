@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Inkling short convolution (kernels/ik_conv.h) against ref::short_conv at the shapes of the model (K and V 1024
 // channels with 8 heads, attention and MoE output 2304 channels), token by token and in calls of several tokens, with
 // and without input-dependent taps. Needs the GPU, no model file. The kernel avoids fma, while the CPU reference is

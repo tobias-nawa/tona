@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Settings, recommendation and estimate of the installer. A backend module (module.h) recommends values for its
 // hardware and estimates the speed; the front ends (TUI, --yes) only show them and let the user change them.
 #pragma once

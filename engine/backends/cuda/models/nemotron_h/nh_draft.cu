@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // NhDrafter: weights, buffers, state (see nh_draft.h); the passes are in nh_draft_pass.cu.
 #include <cstring>
 #include <format>

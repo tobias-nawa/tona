@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // gpu/trace_path.h: the PID in the TONA_ALLOC_TRACE path.
 #include "backends/hip/platform/trace_path.h"
 #include "testing/test_support.h"

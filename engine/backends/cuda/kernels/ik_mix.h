@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Inkling depth attention and loop controller (block 3). The depth attention mixes the RMS-normed block states of the
 // residual stream with learned queries (one query per use: three in global layers before attention, one before the MoE
 // and at the output); the controller of a core layer in passes 2 and 3 blends the current state with the message:

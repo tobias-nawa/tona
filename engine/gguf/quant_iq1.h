@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // CPU dequantization of IQ1_S, IQ1_M and IQ2_XS, the types that quant.cpp does not carry.
 #pragma once
 

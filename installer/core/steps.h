@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Installation steps. In a checkout almost every step is a shell command in the repository, so --dry-run shows exactly
 // what will happen and each step can be repeated by hand. The commands use the engine's scripts (scripts/, tools/,
 // just); the installer reimplements none of them. It writes only its own files directly (work/tona.conf, the link for

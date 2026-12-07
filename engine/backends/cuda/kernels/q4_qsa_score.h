@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Prefill scoring of the QSA indexer: for every token and pooled key block, the sum over the indexer heads of
 // relu(q . k) / sqrt(dim). A register-tiled FP32 kernel; the per-token kernel of q4_qsa_ops.h accumulates every product
 // in double, which a 4090 runs at 1/64 of the FP32 rate (research/measurements/2026-12-02-cuda-prefill-qsa-score.md).

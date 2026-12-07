@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Unit tests of the HIP backend's host code that build without the toolchain (KFD parsing, clocks, plans). Included
 # before backends/hip/module.cmake: the targets exist before the HIP language is enabled, as their compile commands
 # require.

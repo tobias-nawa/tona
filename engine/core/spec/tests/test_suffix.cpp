@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Tests for the suffix trie and draft building (SuffixDecoding)
 #include <cstdio>
 #include <vector>

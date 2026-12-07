@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Golden output check for the HTTP server: fixed requests against both APIs, greedy or seeded, deterministic mode,
 # content only (text, tool calls, stop reason, token counts), compared byte for byte.
 # Usage: scripts/golden-server.sh record|compare [build dir, default work/build/engine]

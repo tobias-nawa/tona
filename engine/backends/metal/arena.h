@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The expert arena: for a model whose routed experts do not fit the GPU's working set (the Coder, 25.1 GB of experts
 // on the M1 Max 32 GB). Without it the experts stay in the file mapping and the page cache re-reads 23 to 43 GB per
 // pass (research/measurements/2026-11-15-mac-coder-baseline.md, run 2b). The arena is memory of the process's own in

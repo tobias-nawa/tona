@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """A stand-in for the engine's /status: serves a recorded document so the control centre can be run, and photographed
 (scripts/screenshot-tui.py), without a server and a GPU.
 

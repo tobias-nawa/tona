@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Inkling RMS norm and head (kernels/ik_head.h) against the CPU reference: ref::rms_norm with and without weight, and
 // the LM head (Q5_K over the 200,058 real rows of the 201,024 padded ones, soft cap 30, padding -inf) against a double
 // dot of the dequantized rows with the int8 form of the normed state. Needs the GPU, no model file.

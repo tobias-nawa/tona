@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Kernels that prepare weights on the GPU, with their launch wrappers (gpu/mega_kernels.h). They are no part of the
 // megakernel: a launch needs the kernel in the same translation unit (no -fgpu-rdc), so they live in a unit of their
 // own, apart from the architectures' kernels.

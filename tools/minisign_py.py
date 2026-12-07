@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Minisign key and signature in pure Python (standard library only), for the throw-away key of the end-to-end test
 (tools/e2e_cpu.py). Ed25519 follows RFC 8032 section 6 (the reference code, not constant time: the key lives for one
 test run and never leaves the machine). The signature file format is that of engine/update/minisig.h: the BLAKE2b-512

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // gpu/device_probe.h: the gfx target of a KFD node and the check against the build's targets, on a fake topology
 #include <filesystem>
 #include <fstream>

@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """The Go version of tona-app is one number: toolchain/go.toml (what scripts/go.sh downloads) and app/go.mod."""
 
 import re

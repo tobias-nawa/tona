@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // High-bandwidth prefill kernels: warp-coalesced Q4_K/Q6_K -> FP16 dequant, parallel conv1d+SiLU,
 // 256-block BT=8 batched-smem DeltaNet prefill, and bit-exact atomic int64 MoE scatter-add.
 #pragma once

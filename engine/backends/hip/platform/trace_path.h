@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // TONA_ALLOC_TRACE path expansion. Plain C++ (no HIP) so a unit test can run it.
 #pragma once
 

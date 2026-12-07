@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The control centre without a terminal: the start on a free port ends in a restart of the program on the new port.
 // The server is a fake; nothing listens, so any port above 8670 will do (8662 is never used).
 #include <chrono>

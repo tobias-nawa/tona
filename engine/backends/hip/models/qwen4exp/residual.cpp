@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Building blocks of the Coder's program: the gated residual (hyper-connection) and the QSA attention steps.
 #include <cmath>
 

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Tests for `tona api` (--show-key, --json, masked output, api_key off, missing key file, usage/help).
 #include <cstdlib>
 #include <exception>

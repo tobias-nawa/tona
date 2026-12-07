@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The Settings page: groups on the left, the rows of the chosen group on the right
 #include <algorithm>
 #include <format>

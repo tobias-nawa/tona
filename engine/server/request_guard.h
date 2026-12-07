@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Checks of the browser-controlled request headers for a local server: Host (DNS rebinding) and Origin (cross-site
 // requests). A page the user visits can send requests to 127.0.0.1; with a rebound DNS name it can also read the
 // answers, the class of Ollama CVE-2024-28224 (NCC Group advisory, 2024-04-08). Non-browser clients send no Origin.

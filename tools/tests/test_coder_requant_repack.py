@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """tools/coder_requant/repack.py: IQ3_XXS experts to TONA_IQ3_XXS_R on a copy of the file."""
 
 import struct

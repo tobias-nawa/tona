@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Known noise of the workloads (bench/noise.toml) and how a run adds to it.
 
 An entry is the standard deviation, in percent, of the paired difference B against A between two measurements of the

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Checks the prefill building blocks (gpu/gemm): unpacking to f16 against the CPU reference (model/quant) for every
 // format of the model, the GEMM with odd shapes against a sum in double, the GEMM that unpacks in LDS against
 // unpack + f16 GEMM, and the fp8 GEMM against the f16 GEMM. Also measures the unpack throughput.

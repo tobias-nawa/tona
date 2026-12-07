@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Test-only profile of the latent MoE steps (probe_kernels.h): the steps of mega_op_moe_latent.h and the sigmoid
 // routing.
 #include "backends/hip/models/nemotron_h/mega_op_moe_latent.h"

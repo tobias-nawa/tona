@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Fused decode kernels for Inkling-2-Mini (T == 1): collapse adjacent small-op chains into single launches with
 // identical per-element arithmetic (bit-exact against the separate kernels).
 #include <algorithm>

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // WMMA FP16 linear projection kernel for the standalone GPU LiLiCorr scorer (lilicorr_gpu_kernels.hip).
 // Tile: BM=64 x BN=16 x BK=32 with 4 waves (128 threads, 16x16 per wave, 6.4 KB LDS), so out=1024 launches 64
 // workgroups (2 WGs/CU on RX 9060 XT) and feeds RDNA3/RDNA4 16x16x16 FP16 WMMA units directly.

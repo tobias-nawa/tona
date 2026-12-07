@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // End-to-end Metal backend verification for Kolibri 1.1 (arch/kolibri1): synthesizes a valid 5-layer mini Kolibri1
 // GGUF covering every op (sandwich RMSNorm, sliding-window f16 ring with NeoX RoPE wraparound, shared NVFP4 sparse
 // attention with exact raw-mean block summaries, pool + top-k selection, dense SwiGLU FFN, raw-logit sigmoid+bias MoE

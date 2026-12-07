@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Server side of scripts/ab.py: start and stop tona-server safely, ask it, parse its answers.
 
 Safety rules (AGENTS.md, GPU safety): the server runs in a systemd scope with a memory limit and no swap, so a leak

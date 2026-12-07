@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Ornith's layer code as a specialization of PrefillRun::Step (see prefill_run.h): one plain residual stream, gated
 // DeltaNet and full-context gated attention layers, then the shared MoE.
 #pragma once

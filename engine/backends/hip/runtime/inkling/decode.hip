@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The decode pass of gpu::inkling::Forward without a host synchronization inside it, and its replay as a HIP graph. The
 // first call runs the pass eagerly (the lazy setup of the kernels happens there), the second captures it, every later
 // call replays the graph: a visit is about 45 launches, 48 visits a token, and the launch cost of the eager pass was

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Prefill A/B on the Mac: tona-bench processes with alternating TONA_PREFILL_CHUNK arms (A B A B ...), the thermal
 state (pmset -g therm) and free memory before and after each process, one JSON line per process into OUT.
 

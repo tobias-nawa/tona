@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """The experiment suite of the co-activation replay: stability across workloads, tables updated online with
 decay, and table sizes. The plan with the questions and thresholds is in
 research/measurements/2026-11-15-expert-coactivation.md.

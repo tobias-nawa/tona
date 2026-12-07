@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Evaluation of an expert trace of tona-ref --experts: int16 [tokens][layers][active].
 
 - union of the experts over b consecutive tokens (cost of a verification batch)

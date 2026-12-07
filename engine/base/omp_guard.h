@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // An exception must not leave an OpenMP region (the program would terminate): the body of each iteration runs inside
 // run(), the first exception is kept, and rethrow() raises it after the region. A failing pread of an expert in the
 // decode pass then returns an error to the request instead of ending the server. The iterations that follow a failure

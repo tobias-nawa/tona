@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """tools/gates/pr_title.py: the pull request title is a Conventional Commit, the commit that main gets."""
 
 import pr_title

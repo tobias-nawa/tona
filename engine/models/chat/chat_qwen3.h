@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Chat format of the Qwen3 family (Coder, and Ornith: ChatML turns, <think>, XML tool calls). Part of chat_format.h.
 #pragma once
 

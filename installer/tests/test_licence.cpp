@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The licence of a model before its download and next to its files: the screen text per licence class, the refusal of
 // a gated repository (401 and 403), the bearer token that never leaves the first origin, and the stored text.
 #include <filesystem>

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // CPU reference of the Qwen3-VL tower (qwen3vl_merger): the ground truth the HIP and CUDA encoders are checked against,
 // and the fallback where no GPU encoder exists. Plain F32 arithmetic, deterministic (every output element is computed
 // by one thread in a fixed order). The structure follows llama.cpp tools/mtmd/models/qwen3vl.cpp, the yardstick.

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The Coder in the HIP backend: its program, megakernel, shape check and prefill sequence (runtime/arch_registry.h)
 #include <memory>
 

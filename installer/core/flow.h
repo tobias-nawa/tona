@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The flow of the installer without a screen: which page follows which, what is pre-selected per task, language and
 // hardware class, and what a choice means for the settings. The terminal pages (tui*.cpp) and the commands without a
 // screen (cli.h) both call this, so a choice on a page and the same choice on the command line give the same plan.

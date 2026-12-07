@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Sequence state (Mamba-2 SSM/conv + plain F16 KV), decode scratch, and uneven-MoE offload engine for nemotron_h_moe.
 #pragma once
 #include <cuda_runtime.h>

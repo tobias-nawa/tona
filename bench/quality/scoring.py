@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Deterministic parsers, instruction verifiers, language-purity check, and paired bootstrap."""
 
 import json

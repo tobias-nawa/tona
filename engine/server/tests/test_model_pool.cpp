@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Unit tests for ModelPool multi-model routing, request "model" parsing, and the vision encoder registry hook.
 #include <cstdio>
 #include <memory>

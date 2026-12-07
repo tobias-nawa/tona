@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Determinism check of the Bolt (or Ornith) prefill and decode: the same prompt must give the same logits and the same
 # tokens under TONA_DETERMINISTIC=1 in every prefill plan and in every repeat (the expert cache state carries over from one
 # repeat to the next). Plans: the default one, chunk by chunk (TONA_PF_LAYERED=0), layer by layer at two loan sizes

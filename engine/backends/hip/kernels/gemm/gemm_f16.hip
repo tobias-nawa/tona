@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // f16 GEMM with WMMA (gfx12): two kernel generations and the host entry points gemm_f16 / gemm_f16_mix.
 // Y[T x N] = X[T x K] * W[N x K]^T. Measurement: research/measurements/2026-10-23-gemm-wmma.md.
 #include <cstdio>

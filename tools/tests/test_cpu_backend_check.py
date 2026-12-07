@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """tools/cpu_backend_check.py: the verdict follows the exit code of tona-check, and the script runs it on every mini
 model (a stand-in for tona-check here; the real run is the ctest `cpu_backend`)."""
 

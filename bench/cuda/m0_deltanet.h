@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Gated DeltaNet recurrent step (B = 1, 4, 8) matching engine/cpu/ref_ops.cpp::deltanet_recurrence.
 // Keeps state rows in registers across B tokens to reduce GDDR7/L2 state traffic by Bx while staying exact.
 #pragma once

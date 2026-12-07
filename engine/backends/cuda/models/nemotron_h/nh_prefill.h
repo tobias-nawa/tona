@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Chunked Tensor-Core cuBLASLt prefill engine for nemotron_h_moe (Bolt 74B: Mamba-2 + TC FA2 + uneven Latent MoE).
 #pragma once
 #include <cuda_fp16.h>

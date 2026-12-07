@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // int8 path, shared parts: dot4 instructions, unpacked sub-block (Dec), grid tables and the multiply-accumulate of
 // an unpacked sub-block with x. Part of matvec_dev.h; do not include on its own.
 #pragma once

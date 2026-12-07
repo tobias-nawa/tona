@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // E5 of research/58 (docs/architecture/vram-giveback.md): is every hipMemCreate chunk its own kernel BO, and what do
 // ~260 chunks of 32 MB mapped into one contiguous range cost? Run under `strace -f -e trace=ioctl` and count the KFD
 // ALLOC_MEMORY_OF_GPU / MAP_MEMORY_TO_GPU ioctls with and without chunks (bench/micro/vmm_chunks.sh). Needs the card

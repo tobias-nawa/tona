@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Build the Windows release assets from a clean copy of HEAD (git archive) and write them flat into OUTDIR with a
 # manifest part (manifest.json) for windows-x86_64 (CPU backend), windows-x86_64-cuda (CUDA fatbinary), or both. The
 # Linux build (release-build.sh) and the macOS build (release-build-macos.sh) write their own parts; scripts/release-merge.sh

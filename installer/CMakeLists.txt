@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # The code of `tona setup` (the program is built by engine/client/module.cmake) and its tests: a project of its own, so the
 # tests need a C++ compiler, CMake, Python 3 and the OpenSSL development files and no HIP. Build and test:
 #   cmake -S installer -B work/build/installer -G Ninja && cmake --build work/build/installer && ctest --test-dir work/build/installer

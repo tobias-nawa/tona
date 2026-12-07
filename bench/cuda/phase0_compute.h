@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Compute peak microbenchmarks: vector FMA, PTX mma.sync (f16, bf16, int8, int4, fp8, fp4), cuBLASLt GEMM.
 #pragma once
 #include <cuda_bf16.h>

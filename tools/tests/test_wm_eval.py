@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Tests for scripts/wm_eval.py."""
 
 import argparse

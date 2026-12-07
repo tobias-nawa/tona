@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """scripts/ab.py: the discarded start per arm and round (macOS default) and decisions that the interval of all rounds
 contradicts."""
 

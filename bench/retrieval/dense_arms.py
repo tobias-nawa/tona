@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Dense, hybrid, rerank and late-interaction arms through the reference implementations of the models.
 
 Needs the venv of README.md (sentence-transformers, transformers, torch, numpy); evaluate.py imports this file only when

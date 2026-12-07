@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The Coder's layer code as a specialization of PrefillRun::Step (see prefill_run.h): one object per layer call, built
 // from the driver's state, plus the head input and the MTP entries of the prompt. Members are spread over
 // prefill_layer.cpp (layers), prefill_mtp.cpp (MTP entries) and prefill_residual.cpp (the gated residual).

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // PrefillRun: matmuls on the dense weights (unpack to f16, then GEMM; optionally FP8) and the gated residual.
 #include <algorithm>
 #include <cmath>

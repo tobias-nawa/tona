@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The folder of the command tona on the user PATH of Windows (`%LOCALAPPDATA%\tona\current\bin`): setup adds it to the
 // value Path of HKCU\Environment (type REG_EXPAND_SZ, written without expanding the %variables in it), `tona uninstall`
 // removes it, and running programs are told through WM_SETTINGCHANGE. The string rules are plain C++ and tested on

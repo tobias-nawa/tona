@@ -1,4 +1,6 @@
 #!/usr/bin/python3 -I
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Ask the tasks of one or more repos to a running server (greedy) and write one JSONL line per task.
 
 Usage: run.py URL LABEL REPOS [--limit N] [--families A,B] [--closed-book] [--shuffle SEED]

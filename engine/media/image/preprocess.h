@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Image -> input of the tower: size plan (Qwen "smart_resize": multiples of patch * merge, within a token budget),
 // Pillow-compatible bicubic resize and normalisation to planar float. Ported from llama.cpp tools/mtmd (MIT, see
 // engine/third_party/README.md), which is the yardstick for the tower's input.

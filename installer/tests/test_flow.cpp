@@ -1,5 +1,6 @@
-// The flow of the installer without a screen: pages, pre-selection per task, language and hardware class, tasks that
-// are only coming, room proposals, space options, the command line and the exit codes. No network, no model files.
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// Headless installer flow tests: pages, model pre-selection, space options, CLI, and exit codes (no network/models).
 #ifdef _WIN32
 #include <process.h>
 #include <windows.h>

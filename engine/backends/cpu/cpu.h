@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The `cpu` backend: the Backend interface on top of the CPU reference (cpu/ref.h), on every platform. It exists so
 // that the whole path (setup, start, chat, stop) runs without a GPU in CI and on any developer machine; speed is
 // secondary. It is never chosen by "auto": a user names it (--backend cpu).

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include "models/chat/chat_format.h"
 
 #include <stdexcept>

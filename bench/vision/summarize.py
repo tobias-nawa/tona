@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Aggregate run_yardstick.py output: per run mean and spread over rounds (round 0 is the warm-up and dropped)."""
 
 import json

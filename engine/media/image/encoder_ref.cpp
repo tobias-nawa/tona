@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include "media/image/encoder_ref.h"
 
 #include <algorithm>

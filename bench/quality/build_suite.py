@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Build the frozen 440-item DE/EN/FR/ES suite from Global-MMLU, MGSM, and local specs."""
 
 import argparse

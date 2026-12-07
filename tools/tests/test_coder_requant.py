@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Logic of tools/coder_requant: router index match, expert slicing on a mini GGUF, selection, override list."""
 
 import json

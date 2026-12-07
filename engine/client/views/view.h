@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The views: state in, lines of text out. Colour is only added as ANSI sequences; the characters and words carry the
 // meaning on their own, and screen.h strips the colour when NO_COLOR is set.
 #pragma once

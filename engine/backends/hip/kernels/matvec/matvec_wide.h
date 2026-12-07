@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include "backends/hip/kernels/wmma_f16.h"
 // Wide passes: a wave computes 16 rows at once with f16 WMMA 16x16x16. B = weights, unpacked straight into registers
 // (decode_q8; 4 bytes at a time by v_perm into the mantissa of 1024, packed -1024 and fma with scale/offset in f16),

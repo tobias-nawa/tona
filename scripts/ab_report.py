@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Report of scripts/ab.py: a Markdown table for the measurement file and the raw data as JSON."""
 
 import json

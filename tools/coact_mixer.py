@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """A fitted mixer of the lookahead and the co-activation predictors at d = 1: per (token, candidate expert) a
 logistic regression over the features below, one weight vector for all layers, fitted on the counting set only with
 cross-fitting (the tables and the ridge that give a training row's features never saw that row).

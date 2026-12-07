@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // CUDA forward pass runner implementation for Kolibri 1.1 (kolibri1), resident and offloaded MoE.
 #include <algorithm>
 #include <cmath>
@@ -495,5 +497,4 @@ void KolibriRunner::use_slot(int s) {
     if (s < 0 || s >= static_cast<int>(slots_.size())) throw std::out_of_range("CUDA kolibri1: slot out of range");
     cur_slot_ = s;
 }
-
 }  // namespace tona::cuda::kolibri

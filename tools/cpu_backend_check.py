@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """The cpu backend against the CPU reference on the three mini models (built from the committed headers, nothing is
 downloaded): tona-check compares every step's logits with cpu/ref (same top-1), then runs the same tokens in passes of
 random width with partial commits, a save point and a stash round trip on two slots, and every row must equal the

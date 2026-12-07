@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // NhDrafter passes: context injection of committed features, the draft block, and the head.
 #include <algorithm>
 #include <chrono>

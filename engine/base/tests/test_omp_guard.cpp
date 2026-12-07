@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // OmpErrors: an exception thrown inside an OpenMP region reaches the caller after the region instead of ending the
 // program; the first one is kept, the iterations after a failure are skipped, a region without failure is unchanged.
 #include <cstdio>

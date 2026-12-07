@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // AVX2+FMA+BMI2+F16C (x86-64-v3) fallback for CPU experts on CPUs without AVX-512 VNNI+VBMI (e.g. Zen 2/3,
 // Intel 12th-15th gen). Uses the exact same 8-lane summation order and detmath steps so outputs are bit-identical
 // to the AVX-512 path and the GPU megakernel.

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Fast CUDA int8/dp4a sub-block unpackers for Tona quant formats and Q8_1 activation quantization.
 #pragma once
 #include <cuda_runtime.h>

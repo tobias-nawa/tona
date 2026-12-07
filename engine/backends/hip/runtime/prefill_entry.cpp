@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Mega::prefill: checks, chunk plan, the embedding of the next chunk on a CPU thread, and the loop over the groups.
 // Also the CPU side embedding (embed_tokens) and the injection of the drafter's features.
 #include <algorithm>

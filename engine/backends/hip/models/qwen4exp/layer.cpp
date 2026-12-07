@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The target program: embedding, the layers (QSA attention or DeltaNet, then router), PLE and the head.
 #include "backends/hip/kernels/mega_ops.h"
 #include "backends/hip/models/qwen4exp/prefill.h"

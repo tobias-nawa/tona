@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Generation for the server: megakernel with speculation (greedy or sampled), prompt in passes of 4 tokens.
 // Reuse across requests:
 // - if the new prompt continues the accepted tokens, generation continues there;

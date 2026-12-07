@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // k_attn_wmma (gpu/prefill_attn.hip), both gathers (direct and pipelined), against its frozen predecessor
 // (tests/attn_wmma_ref.h), byte for byte: the gather must not change a single bit of the output. Random int8 KV cache
 // in VRAM or in pinned host memory, selections of every shape (random, drifting like neighbouring tokens, repeated,

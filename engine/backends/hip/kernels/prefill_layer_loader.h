@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Background loader for layered prefill when some experts are not pinned in RAM: overlaps parallel GGUF reads into a
 // cacheable non-coherent pinned bounce buffer and async H2D copies into lbuf[l & 1] with GPU compute on the previous
 // layer. Included only by prefill_moe_run.cpp.

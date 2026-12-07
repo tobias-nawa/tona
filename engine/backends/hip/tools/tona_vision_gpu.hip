@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // HIP encoder against the CPU reference on one image: tona-vision-gpu MMPROJ IMAGE [MAX_TOKENS] [--stream]
 // Prints the plan, the time of the encoders, the row cosine (min, mean) and the relative error (mean, max) of the rows.
 #include <chrono>

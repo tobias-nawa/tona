@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Manifest parsing of the updater: a valid manifest, and each way the schema, the paths, the limits or the context
 // (platform, seq, expiry, trusted comment) can be violated.
 #include <functional>

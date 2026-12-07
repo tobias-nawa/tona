@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // A second process that takes VRAM step by step, holds it and gives it back, to see what another GPU program does to
 // the server (docs/architecture/expert-tiers.md, VRAM resilience). Prints one line per event with the sums of sysfs
 // (VRAM used and total of the card, in MiB); no memset and no kernel, so it adds no GPU work of its own.

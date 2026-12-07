@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Intervals, the paired exact test and the sample size of the needle test (standard library only)."""
 
 import math

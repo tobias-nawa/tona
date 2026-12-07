@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Builds OpenSSL 3 from the pinned release tarball as static libraries for the static C runtime (/MT) and installs it
 # under PREFIX: the OpenSSL of the Windows release (scripts/release-build-windows.sh, jobs build-windows of release.yml and
 # release-build-windows of tests.yml). Runs in Git Bash from a Visual Studio x64 environment (nmake, cl on PATH) with the

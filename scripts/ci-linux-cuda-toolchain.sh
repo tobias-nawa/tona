@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Fetch and verify the pinned NVIDIA CUDA 13.5.0 redistributable archives for linux-x86_64 into DEST.
 # Mirrors scripts/ci-windows-toolchain.ps1 -Cuda (same redistrib_13.5.0.json pins, SHA-256 checked; NVIDIA CUDA Toolkit
 # EULA applies, docs/contribute/licenses.md).

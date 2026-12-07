@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // backend/ram_governor.h: states, step bounds, calm time and its doubling, and a balloon trace without oscillation
 #include <algorithm>
 #include <cstdint>

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // SHA-256 (FIPS 180-4) for the pixel hash of image spans in prompt-cache keys. A 64-bit hash would let a crafted image
 // collide with another one and take over its cache entry; the digest here is collision resistant.
 #pragma once

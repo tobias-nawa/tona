@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Formatting, ANSI drawing and terminal handling of tona.
 #include "client/views/term.h"
 

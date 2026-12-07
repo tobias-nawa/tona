@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // gpu/pcie_link.h: link speed parsing, the link of a device from a fake sysfs tree, and the GPU-direct price
 #include <cmath>
 #include <filesystem>

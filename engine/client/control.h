@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // What the client does to the machine: start, stop and restart the server, fetch and remove models, switch the model.
 // Behind an interface so the screens and the commands are tested with a fake; `system_control` is the real one.
 #pragma once

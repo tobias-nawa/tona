@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Greedy generation with the CPU reference. Slow (seconds per token), for checking the arithmetic.
 // Usage: tona-ref MODEL.gguf "PROMPT" [-n TOKENS] [--top 5] [--hash]
 //   --hash: print an FNV-1a hash of the logits bits of every step to stderr ("ref-hash STEP HASH"); two builds that

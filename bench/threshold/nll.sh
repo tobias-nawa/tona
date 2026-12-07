@@ -1,4 +1,6 @@
 #!/bin/bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # nll.sh TEXT PREFILL TAIL TAG [VAR=value ...]: prefill PREFILL tokens of TEXT, then TAIL tokens teacher-forced through the
 # megakernel (the decode path; method: research/measurements/2026-10-29-indexcache.md). TAG=ref writes the logits dump
 # (TONA_TEACHER_DUMP, 1 MB per token); any other tag compares against the dump of the same text, prefill and tail

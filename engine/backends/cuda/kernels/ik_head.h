@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Inkling norms and head (block 5): RMS norm with an optional weight (token embedding, attention and MoE inputs,
 // output) and the soft cap of the logits; the output depth mix is k_ik_depth_mix with one query and the LM head is
 // launch_matvec (Q5_K) on the int8-quantized normed state over the rows of the real vocabulary. Same sums as the CPU

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Kolibri 1.1 (kolibri1) in the HIP backend: program, megakernel, shape check and prefill sequence.
 #include <memory>
 

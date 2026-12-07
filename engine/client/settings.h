@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The settings the client shows and `tona config get|set` changes: one table, one set of get/set functions, so the
 // Settings page and the command can never disagree. Values live in Settings (what the installer decides, written
 // through the installer's config code) or, for keys the installer does not own, as extra lines of the same file.

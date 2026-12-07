@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // --multi-check N (--mega, TONA_SEQS >= 2): two conversations in separate slots, each first alone, then together in
 // shared passes (OEA: experts both need are shared). Compares the logits row by row, also with swapped slots, and
 // reports how much sharing costs in quality.

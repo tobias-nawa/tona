@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Command uifixture is tona-app with everything around it made up, for the browser tests (app/uitest): the real server
 // and the embedded UI, a data folder with a few chats and pages, a fake engine whose state a test switches over a
 // second port, and a fake `tona` program that makes the engine start. It is no part of a release.

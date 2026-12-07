@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Pull request title gate: Conventional Commits, because the title is the commit and the commit decides the version.
 
 Usage: pr_title.py [--title TEXT] [--body-file FILE]

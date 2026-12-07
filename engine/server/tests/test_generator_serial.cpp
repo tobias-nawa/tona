@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Generator::advance with PassCosts::serial_multi false (shared BMAX pass, reference) against true (one BMAX pass per
 // slot, Metal, #5): verifies that serial_multi lets each slot plan its own draft width up to BMAX while keeping single-
 // stream behavior and generated tokens identical.

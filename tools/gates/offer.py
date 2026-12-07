@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Offer gate: data/modeldb/offer.json is valid, every source exists and every model id is in the catalog.
 
 Usage: offer.py [--root DIR]

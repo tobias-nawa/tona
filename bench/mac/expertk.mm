@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Time of the expert mat-vecs of one layer (10 experts) for the Coder's expert types at B = 1 to 4 tokens, per type
 // and for a whole token with the Coder's per-layer type mix. Weights are synthetic blocks in the real formats;
 // outputs are checked against the CPU reference (engine/gguf/quant.cpp) before timing.

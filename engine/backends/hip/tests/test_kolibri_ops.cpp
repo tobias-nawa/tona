@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Host unit tests for Kolibri 1.1 HIP primitives:
 //   1. kolibri::nvfp4_pack_head / nvfp4_read_val / nvfp4_dot128 against tona::ref::nvfp4_round (bit-exact)
 //   2. backend::ExpertRoute with Gate::SigmoidRaw (raw-logit + bias selection, unrenormalized sigmoid weights)

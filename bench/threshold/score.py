@@ -1,4 +1,6 @@
 #!/usr/bin/python3 -I
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Score family B: put the generated body into the real file and run the repo's tests in the sandbox.
 
 Usage: score.py LABEL            adds `correct` (and `why`) to the family B lines of WORK/runs/LABEL.jsonl

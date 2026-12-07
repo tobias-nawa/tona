@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // When the wait at an arena stop gives up (runner_cold.mm). A wall-clock deadline of 4 s failed passes that were only
 // slow: the process held by a profiler, and first passes under memory pressure
 // (research/measurements/2026-11-16-mac-arena-fill-steps.md). Under pressure the engine must get slower, not fail. A

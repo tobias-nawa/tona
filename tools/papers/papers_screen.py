@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Screened book (research/papers-screened.tsv) and the watch list of open PRs (research/papers-watch.tsv)."""
 
 import json

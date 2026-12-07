@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The grouped expert GEMMs of the MoE prefill (GroupedExperts) against a double-precision host computation, for every
 // weight type of the grouped tensor-core kernels and both tile heights: gate/up with silu (and the single-matrix relu^2
 // form), then the down matrix with the weighted fixed-point scatter. Also: the result of a token does not depend on the

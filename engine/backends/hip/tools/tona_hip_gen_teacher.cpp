@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // --teacher: teacher-forced pass over a text file, reports negative log-likelihood and top-1 hit rate.
 // TONA_TEACHER_NB=k (--mega): k tokens per pass, all accepted (the verify pass as in speculation).
 // TONA_TEACHER_NLL=FILE with --prefill: one line "pos nll" per position (-log p of the next token) for paired

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // NVFP4 (E2M1 + UE4M3 block-16) pack, unpack and 128-dim dot product for Kolibri 1.1 CUDA kernels and host tests.
 // Matches tona::ref::nvfp4_round bit-for-bit: max(|x|) / 6 -> nearest E4M3 scale (ties to even), then each element
 // x / scale -> nearest E2M1 value (ties to even). Layout per 128-dim head (72 bytes): 64 nibble bytes + 8 E4M3 scales.

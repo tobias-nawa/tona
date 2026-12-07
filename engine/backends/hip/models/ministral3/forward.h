@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // HIP forward engine for mistral3 (Ministral 3 14B Instruct): resident weights in one VRAM arena, FP16 KV caches,
 // int8-quantized matvec decode, and WMMA gemm_q wide prefill.
 #pragma once

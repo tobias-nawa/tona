@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The per-wave part of the sigmoid routing policy (backend/route_policy.h), shared by the megakernel step
 // (mega_op_route_sig.h) and the prefill kernel (prefill_route_sig.hip): scores and choice keys of one token's logits in
 // the registers of a wave and the pick of the best remaining expert. The rules are route_policy.h's, the functions

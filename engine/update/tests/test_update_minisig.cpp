@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Signature check of the updater: the vectors under data/update (made by generate.py and by the real minisign), and
 // every way a signature file or a signed file can be wrong.
 #include <string>

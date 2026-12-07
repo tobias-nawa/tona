@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Module of the Metal backend: Apple silicon Macs. Recommendations come from measurements on an M1 Max 32 GB
 // (research/measurements/2026-11-12-mac-dmt-server-ab.md, 2026-11-11-mac-decode-attn.md); the speeds are those
 // measurements scaled to other chips by the bandwidth model of core/speed.h.

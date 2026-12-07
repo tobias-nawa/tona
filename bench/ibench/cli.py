@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Command line: run, compare, proxy, env."""
 
 import argparse

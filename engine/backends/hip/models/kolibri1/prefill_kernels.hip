@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Kolibri 1.1 prefill GPU kernels: sandwich RMSNorm, sliding-window ring attention, NVFP4 token-level sparse
 // attention, raw-logit sigmoid+bias routing, and ungated MoE sum.
 #include <hip/hip_runtime.h>

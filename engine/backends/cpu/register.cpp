@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The cpu backend's entry in the backend registry (core/registry.h). Never taken by "auto" (auto_pick false): only
 // --backend cpu names it, so it is not in backends/auto_order.txt
 #include "backends/cpu/cpu.h"

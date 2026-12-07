@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // GEMM with IQ2_XS and IQ1_S weights, the part of gemm_q (gpu/gemm.h) that lives in its own unit
 // (gemm_q_inkling.hip). IQ2_XXS of the same model stays in the Bolt unit (gemm_q_bolt.h).
 #pragma once

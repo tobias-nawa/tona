@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The wizard on an invented machine in a real terminal, for the pseudo-terminal test (test_tui_pty.py): the real event
 // loop and the real parsing of the keys, no download. Usage: tui_main amd|mac|nvidia HOME
 #include <cstdio>

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Text generation without a server, on the GPU forward pass; optionally checked against the CPU reference.
 // Usage: tona-hip-gen MODEL.gguf "PROMPT" [-n TOKENS] [--slots N] [--ctx N] [--check N] [--ignore-eos]
 //                   [--mega [--blocks N]]

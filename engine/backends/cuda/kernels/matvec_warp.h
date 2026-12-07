@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Dense matvec kernels as a per-warp device body plus a thin __global__ wrapper. The body takes the warp index over the
 // whole grid, so a fused kernel with another block shape (nh_router_fused.h) runs the same arithmetic per row.
 #pragma once

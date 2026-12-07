@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Probe (TONA_GPU_GAPS=1): where the GPU waits between the command buffers of decode. Every decode command buffer is
 // recorded with the host time it was prepared from, committed and waited on, and its GPU start and end (Metal's
 // GPUStartTime/GPUEndTime share the host clock); each gap between two command buffers is split into

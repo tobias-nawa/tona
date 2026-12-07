@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """scripts/release_sign_yubikey.py: YubiKey PIV Ed25519 output matches standard prehashed minisign format."""
 
 import base64

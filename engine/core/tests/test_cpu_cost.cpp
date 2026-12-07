@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // backend/cpu_cost.h: the planner's estimate of a CPU expert follows a slowdown of the CPU, stays at the base without
 // one, comes back when the load ends and does not flap in between.
 #include <vector>

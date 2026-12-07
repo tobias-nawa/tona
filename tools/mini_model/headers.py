@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Committed headers of the real models: what the mini model needs from them, xz-compressed (data/mini-models/).
 
 A header is the key-value block (tokenizer, chat template, metadata) and the tensor directory of the real model, as a

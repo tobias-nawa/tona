@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Kernels of the DFlash drafter on Metal (arch/nemotron_h/dflash.mm): feature tap from target layers, f16 SWA KV ring
 // store, kernel-2 group convolution, and non-causal SWA GQA attention with attention sinks.
 

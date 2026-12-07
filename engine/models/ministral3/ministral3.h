@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Model description for mistral3 (Ministral 3 14B Instruct 2512): 40-layer pure dense GQA transformer with SwiGLU FFN,
 // RMSNorm, YaRN RoPE (NORM interleaved pairs, factor 16, orig_ctx 16384, theta 1e9, beta_fast 32, beta_slow 1,
 // mscale = 1.0) and Llama-4-style attention temperature scaling (1 + beta * log(1 + floor(pos / orig_ctx))).

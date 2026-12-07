@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Tiled dense causal prefill attention (FlashAttention-2 style) for Ornith (attend_prefill_256_g: G = true, HD = 256,
 // BK = 16, 8 Q heads × 2 D-halves = 16 simdgroups / 512 threads), Bolt (attend_prefill_128: G = false, HD = 128,
 // BK = 16, 8 Q heads = 8 simdgroups / 256 threads, 14.5 KB TG memory), and Ministral 3 (attend_prefill_128_g4:

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Run retrieval arms over the query set and write rankings, metrics and timings.
 
     python3 bench/retrieval/evaluate.py --rev origin/main --queries work/retrieval/queries.jsonl \\

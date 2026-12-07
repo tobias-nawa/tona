@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Prior-art gate: a pull request that changes engine code must show that its author looked for existing work.
 
 Usage: prior_art.py [--base REF] [--body-file FILE] [--files FILE...] [--online]

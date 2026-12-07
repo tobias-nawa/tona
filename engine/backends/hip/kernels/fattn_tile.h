@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include "backends/hip/kernels/wmma_f16.h"
 // One 16-row tile of full-context attention on WMMA, shared by the decode step (mega_op_fattn.h) and the prefill kernel
 // (prefill_fattn.hip): both read the same int8 KV cache and must round the same way, so they share the tile code. A

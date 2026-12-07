@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The experts of one decode visit through the int8 matvec with the expert chosen on the device: one launch for all
 // picked experts of a tensor instead of one launch per expert after a read-back of the router's picks, so a visit
 // needs no host synchronization and a graph can capture it.

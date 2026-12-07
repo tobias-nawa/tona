@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Expert cache policies of one layer, simulated on the unions of a trace.
 
 Preloading is the one of the server (mega_prefetch.cpp): the candidates of layer l go into layer l + 1 at the back of

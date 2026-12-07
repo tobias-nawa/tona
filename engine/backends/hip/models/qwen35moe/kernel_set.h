@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The megakernel of Ornith (qwen35moe), as the host sees it: defined in gpu/arch/qwen35moe/kernel.hip.
 #pragma once
 

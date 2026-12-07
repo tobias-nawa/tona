@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Read-only logger of the GPU memory counters around a run (research/58-vram-instant-giveback.md, experiment E0).
 
     python3 tools/vram_watch.py --out work/vram-watch/run1 -- COMMAND [ARGS...]

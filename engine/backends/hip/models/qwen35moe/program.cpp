@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Ornith as an ArchProgram: construction, shape checks and the flow of the target program (embedding, layers, head).
 #include "backends/hip/models/qwen35moe/program.h"
 

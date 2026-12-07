@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Sampling distributions: temperature, top_k, top_p, the window below the maximum, draws and the residual draw of
 // speculative sampling (server/sampling.h).
 #include <cmath>

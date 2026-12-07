@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Samples VRAM, RAM, swap, GPU load, power, temperature and clock in the background."""
 
 import glob

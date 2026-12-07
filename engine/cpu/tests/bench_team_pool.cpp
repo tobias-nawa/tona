@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Microbench of the empty expert call (fork, two inner barriers, join) on the team pool against an OpenMP region:
 // microseconds per call for 8, 16 and 26 threads with gaps between the calls. Not a ctest; read by hand.
 #include <omp.h>

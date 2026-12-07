@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Chat template rendering of the Inkling family: the GGUF's template reimplemented as pieces (byte-equal to the
 // template, tests/chat_vs_jinja.py). Quirks kept on purpose: the effort message comes before the first message that is
 // no system message (or at the end if there is none), an assistant message with only reasoning or calls writes no empty

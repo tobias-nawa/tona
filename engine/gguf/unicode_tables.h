@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Unicode categories (category bits only) and whitespace, taken unchanged from llama.cpp b11822
 // (src/unicode-data.cpp).
 // llama.cpp/ggml: MIT license, Copyright (c) 2023-2026 The ggml authors.

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // QSA layer of one token, as engine/models/qwen4exp/ref/ref_qwen4exp.cpp Qwen4ExpOracle::qsa: the indexer pools raw
 // keys per block, scores the blocks, and attention runs over the top blocks plus the block in progress. Needs
 // ops.metal.

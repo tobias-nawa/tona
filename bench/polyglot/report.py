@@ -1,4 +1,6 @@
 #!/usr/bin/env python3 -I
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Pass rates with 95 % Wilson intervals per run file, paired exact McNemar tests between runs, tokens and time.
 
     report.py NAME=FILE.jsonl [NAME=FILE.jsonl ...]   (the first run is the reference of the paired tests)

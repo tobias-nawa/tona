@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // A stand-in for tona-server's /status endpoint on 127.0.0.1, for the switch and updater tests
 #pragma once
 

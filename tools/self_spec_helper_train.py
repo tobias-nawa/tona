@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Distils the draft-side helper FFNs of the layer-skip drafter: per layer one SwiGLU FFN d -> h -> d that
 approximates the routed experts
 (variant A) or the whole MoE block (variant B) of the Coder from the data `tona-layer-skip --moe-dump` writes.

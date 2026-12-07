@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Sizes of the mini model and the key-value overrides they imply.
 
 Every value is bound by a fixed assumption of the kernels (engine/models/qwen4exp/qwen4exp.cpp,

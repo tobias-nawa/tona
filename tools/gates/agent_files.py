@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Agent files: generates the copies of the shared skill and the per-directory CLAUDE.md, or checks that they match.
 
 Usage: agent_files.py [--check]

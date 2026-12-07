@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Builds and runs the micro-benchmarks and writes a report to research/measurements/.
 
 Usage (after `source toolchain/env.sh`): bench/micro/run.py [--reps 7] [--only vram,pcie,launch,wmma,gemm,ram]

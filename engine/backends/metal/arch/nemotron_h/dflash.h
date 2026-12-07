@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Metal DFlash drafter backbone for nemotron_h_moe (Bolt): feature inject (fc -> enc.output_norm -> per-slot g_p
 // anchor ring + per-slot f16 SWA KV ring), 5-layer non-causal SWA GQA backbone with attention sinks and NVFP4 scales,
 // and target LM head over mask slots 1..nb-1. Structure mirrors engine/cpu/dflash.cpp.

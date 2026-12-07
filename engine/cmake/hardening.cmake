@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Hardening of the host code of the release programs (tona-server, tona). Included by
 # engine/CMakeLists.txt (TONA_RELEASE or TONA_HARDEN) and installer/CMakeLists.txt (TONA_HARDEN); without the option
 # no compiler or linker command changes, so the reference development build stays as it is (AGENTS.md rule 1).

@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """scripts/ci-changes.sh: which CI areas a pull request touches, and which jobs of the workflows read them."""
 
 import os

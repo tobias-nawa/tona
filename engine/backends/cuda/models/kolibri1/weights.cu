@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Contiguous VRAM arena weight upload and host expert tier for Kolibri 1.1 on CUDA.
 #include <cstring>
 #include <stdexcept>

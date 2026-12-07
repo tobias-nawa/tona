@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Offload coordinator for Kolibri 1.1 MoE layers on CUDA: per-layer LRU cache, bit-exact CPU miss compute
 // (tona::cpu::experts_ffn_fix), and asynchronous PCIe H2D slot refills on a dedicated copy stream.
 #pragma once

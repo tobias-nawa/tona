@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // backend/kv_dynamic.h and backend/slot_patch.h Stage 2b dynamic KV primitives:
 // stepped RAM KV sizing, multi-layer row-major prefix copy preservation, monotonic VMM VA ledger state machine,
 // and stepped/VMM cold-slot GTT and VRAM headroom accounting.

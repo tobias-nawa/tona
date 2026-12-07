@@ -1,4 +1,6 @@
 #!/bin/bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # nll_all.sh: delta-NLL, KL and top-1 per stage (method: research/measurements/2026-10-29-indexcache.md) on py / cpp /
 # sh at 32K and on the tail of the two benchmark contexts. One stage per hold of the GPU lock, two minutes of room for
 # other workers in between.

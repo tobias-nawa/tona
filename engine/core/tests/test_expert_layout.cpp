@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The expert layout (experts per layer, backend/expert_layout.h) and the profile file in both versions. The version 1
 // bytes are written here by hand, independent of the writer, so that a profile made by an older build must still load.
 #include <cstdint>

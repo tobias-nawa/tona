@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // K and V of a chunk into the int8 KV cache without norm or RoPE (Bolt's attention has neither): the counterpart of
 // OP_FATTN_PREP's K and V units with all three flags off, with the same rounding, so a prompt cached by the prefill is
 // the cache the decode passes would have written.

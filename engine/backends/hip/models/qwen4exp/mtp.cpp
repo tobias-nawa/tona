@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The MTP head as a third program for the same kernel: input (embedding of the token, h of the target or of the last
 // MTP step) -> eh_proj per stream -> QSA block with its own KV -> MoE with all experts in VRAM and routing on the GPU
 // -> its own head mixer -> LM head of the target. Intermediate buffers are those of the target (the programs run one

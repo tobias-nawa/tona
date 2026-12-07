@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Kolibri 1.1 CUDA batched prefill kernels: fused sandwich RMSNorm->FP16, contiguous sliding-window KV staging +
 // GQA-12 shared-KV sliding attention, and GQA-12 shared-KV NVFP4 sparse attention + block-16 flush.
 #pragma once

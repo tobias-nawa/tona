@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // How a stretch of a prompt is split between the prefill and forward: the rule that makes a hit on a checkpoint
 // compute the same tokens as a cold run of the whole prompt.
 #include "server/run_split.h"

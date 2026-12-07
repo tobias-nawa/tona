@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Graph capture and the RMSNorm helpers of the Qwen MoE runner (runner.cu).
 #pragma once
 #include <cuda_runtime.h>

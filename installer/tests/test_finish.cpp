@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The Finish screen after the installation: the rows that show, Space, Enter, and what lands in the profile and on
 // "What next". HOME and every folder are below a temporary folder. Usage: test_finish
 #include <filesystem>

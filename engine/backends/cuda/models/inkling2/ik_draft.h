@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Inkling-2-Mini DSpark speculative drafter on CUDA (3-layer non-causal GQA backbone with per-layer target feature
 // mixing + RNN Markov head). Shares the target model's token embedding (host lookup) and LM head (Q5_K in VRAM).
 #pragma once

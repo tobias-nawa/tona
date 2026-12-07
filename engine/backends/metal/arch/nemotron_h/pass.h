@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // One forward pass of nb tokens of one nemotron_h_moe sequence (Bolt 74B-A9B), encoded into a command buffer: one
 // residual stream, per block a norm, then Mamba-2, attention over every cached position (no RoPE, no gate) or the
 // latent MoE with its shared expert, then the residual add. The order of operations follows

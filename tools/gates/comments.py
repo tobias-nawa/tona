@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Comment gate: the mechanical part of the comment rules in AGENTS.md ("Comments").
 
 Usage: comments.py [FILE...]  (no arguments: every tracked C++/HIP/Go/JavaScript/Python/shell file)

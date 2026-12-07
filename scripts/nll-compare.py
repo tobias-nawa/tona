@@ -1,4 +1,6 @@
 #!/usr/bin/python3 -I
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Paired comparison of runs of `tona-hip-gen --multi-check` with TONA_MULTI_DUMP.
 
 Usage: nll-compare.py REFERENCE.txt [VARIANT.txt ...]

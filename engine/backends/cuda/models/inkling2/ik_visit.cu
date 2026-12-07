@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // One visit of the Inkling forward (IkForward::Impl): the inputs of the attention (depth mix, controllers, norms), the
 // attention with its convolutions, clips, bias and sink, the residual rule of the blocks, the MoE and its convolution.
 #include <algorithm>

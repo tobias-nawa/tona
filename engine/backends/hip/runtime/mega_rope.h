@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // M-RoPE state of the backend (backend/image_rows.h). Text carries one position on all three axes, so after an image
 // the RoPE position and the cache index of a token part ways by a constant: `delta`. The prefill rotates every token of
 // an image request by its own (t, h, w) triple; the decode steps rotate at cache index + delta.

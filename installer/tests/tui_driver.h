@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Drives the wizard of `tona setup` with keys, as a person at the terminal would, and reads the screen as text. The
 // keys are the ones of scripts/screenshot-tui.py: enter tab btab esc space backspace up down left right, ctrl-<letter>,
 // text:<characters>, or one character. In-process: no terminal, no thread but the installation's own.

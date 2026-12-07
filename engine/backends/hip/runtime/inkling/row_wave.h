@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // One-wave-per-row clip and RMSNorm kernels for Inkling-2-Mini (n <= 128, n % 4 == 0): replaces 256-thread blocks
 // where 87-98 % of threads sat idle during prefill Q/K/V/R clip and V RMSNorm. Included by runtime/inkling/kernels.hip.
 #pragma once

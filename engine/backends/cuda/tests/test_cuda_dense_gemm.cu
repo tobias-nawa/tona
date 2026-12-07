@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // dense_gemm (the batched prefill's matrix product, F16 tensor cores with F32 accumulate) against a
 // double dot product, for F16 and F32 matrices over odd shapes (rows or k no multiple of the tile, k no multiple of 8),
 // and the property the prompt cache needs: a token's row is the same bits whatever number of tokens the call has. Needs

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The latent MoE block of Bolt in the decode program. One block, in the order of the ops:
 //   mv router + lat_down   (both read the block's normed input; the router on the full width)
 //   quant.lat              latent input to int8 for the expert matvecs

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // DFlash drafter backbone kernels for Bolt on CUDA: gated conv1d (kernel 2), QK-norm + RoPE + sliding-window KV ring,
 // non-causal attention over ring and block with per-head sinks. Math follows cpu/dflash.cpp. Dynamic inputs (the
 // position) come from device memory, so CUDA Graphs are captured once per width.

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Latent MoE prefill bucketing, double-buffered PCIe expert streaming, and tiled NLL for nemotron_h_moe.
 #include <algorithm>
 #include <cstring>

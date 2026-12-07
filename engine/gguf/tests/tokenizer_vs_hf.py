@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Compares the tokenizer against the model's own tokenizer.json (Hugging Face `tokenizers`): fixed texts, random texts.
 
 Usage: engine/gguf/tests/tokenizer_vs_hf.py TONA_TOKENIZE MODEL.gguf TOKENIZER.json CORPUS [--fuzz N] [--write-golden F]

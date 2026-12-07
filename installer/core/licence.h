@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The licence of a model, shown before its download and kept next to its files. Models are not part of Tona: they come
 // from their publisher under the publisher's licence (docs/contribute/licence-policy.md, section 4). The name and the
 // link come from the offer data (data/modeldb/offer.json) and for a model outside it from the catalog and the hub page.

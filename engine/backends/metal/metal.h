@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Metal backend (Apple silicon): entry points for the registry (backend/registry.h). Plain C++; the implementation
 // is Objective-C++ (backend.mm).
 #pragma once

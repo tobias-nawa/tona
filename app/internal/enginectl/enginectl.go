@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Package enginectl starts and stops the Tona engine for the app. It runs one fixed program, the `tona` command of
 // the installation, with one of two fixed arguments. Nothing the browser sends reaches a command line, an environment
 // variable or a path: `tona start` knows how the engine is installed (user service of a release, recipe of a

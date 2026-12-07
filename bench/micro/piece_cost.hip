@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Cost of giving back and taking a piece of pinned host memory (expert tiers, docs/architecture/expert-tiers.md):
 // hipHostMalloc (GTT) + hipHostFree, and mmap(huge pages) + hipHostRegister + hipHostUnregister + munmap, of 32 MB
 // pieces, while a second thread runs short kernels on its own stream and records the longest gap between them (a stall
