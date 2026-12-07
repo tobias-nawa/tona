@@ -180,8 +180,7 @@ Element Wizard::step2_download_line(const std::string& dir) const {
 Element Wizard::review_body() {
     if (installing_) return finishing() ? finish_body() : step_rows();
     const std::vector<SetupRec> rows = step2_rows();
-    const std::string speed_note = st_.h.os == "macos" ? "Estimated for this Mac" : "Estimated for this PC";
-    Elements l = {ui::spread("Recommended", speed_note, cols_)};
+    Elements l = {ui::spread("Recommended", "Estimated for this machine", cols_)};
     const int role_w = std::max(20, cols_ - 6 - 16 - 10 - 13);
     bool drew_more = false;
     for (size_t i = 0; i < rows.size(); i++) {

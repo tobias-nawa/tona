@@ -98,23 +98,37 @@ void test_step1_page(const std::string& step1) {
         EXPECT(step1.contains(s));
     EXPECT(!step1.contains("Other"));
     EXPECT(!step1.contains("Matched for your setup"));
+    EXPECT(!step1.contains("Local AI models"));
+    EXPECT(count(step1, std::regex("Set up tona")) == 1);
     EXPECT(!step1.contains("free"));  // disk space belongs on Step 2 next to Download size, not Step 1
 }
 
 void test_step2_page(const std::string& step2) {
-    EXPECT(step2.contains("Set up tona") && step2.contains("2 / 2"));
-    EXPECT(step2.contains("Recommended") && step2.contains("── More models"));
-    // All 7 supported models visible directly on Step 2 with no ellipsis clipping
-    EXPECT(step2.contains("[x] Inkling Mini") && step2.contains("[x] Ornith"));
-    EXPECT(step2.contains("[ ] Coder") && step2.contains("[ ] Qwen4 35B") && step2.contains("[ ] Kolibri 1.1") &&
-           step2.contains("[ ] Ministral 3 14B") && step2.contains("[ ] Bolt"));
+    // All 7 supported models visible directly on Step 2 with write/read detail line and no ellipsis clipping
+    for (const char* s : {"Set up tona",
+                          "2 / 2",
+                          "Recommended",
+                          "Estimated for this machine",
+                          "── More models",
+                          "[x] Inkling Mini",
+                          "[x] Ornith",
+                          "[ ] Coder",
+                          "[ ] Qwen4 35B",
+                          "[ ] Kolibri 1.1",
+                          "[ ] Ministral 3 14B",
+                          "[ ] Bolt",
+                          "tok/s write",
+                          "tok/s read",
+                          "Download: ",
+                          "500.0 GB free",
+                          "OpenAI & Anthropic API",
+                          "Enter install & start",
+                          "Space toggle",
+                          "o options",
+                          "Esc back"})
+        EXPECT(step2.contains(s));
     EXPECT(!step2.contains("…"));
-    // Focused model detail line shows write (decode) and read (prefill) speeds cleanly
-    EXPECT(step2.contains("tok/s write") && step2.contains("tok/s read"));
-    EXPECT(step2.contains("Download: ") && step2.contains("500.0 GB free") && step2.contains("OpenAI & Anthropic API"));
     EXPECT(!step2.contains("Local only") && !step2.contains("c all models"));
-    EXPECT(step2.contains("Enter install & start") && step2.contains("Space toggle") && step2.contains("o options") &&
-           step2.contains("Esc back"));
 }
 
 void test_details_page(const std::string& details, const std::string& unit) {

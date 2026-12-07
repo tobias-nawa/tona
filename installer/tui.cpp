@@ -70,8 +70,10 @@ Element Wizard::frame(const Element& content, Element keys) {
     const std::vector<Page> order = page_order(st_.selection, show_machine_);
     const auto at = std::find(order.begin(), order.end(), page_);
     const std::string step = std::format("{} / {}", at - order.begin() + 1, order.size());
-    return vbox({ui::spread("Set up tona", "tona setup  " + step, cols_), ui::rule(),
-                 content | size(HEIGHT, EQUAL, rows_ - 4), ui::rule(), std::move(keys)});
+    const bool step1 = page_ == Page::Tasks && view_ == View::Pages;
+    Element top =
+        step1 ? ui::spread("tona setup", step, cols_) : ui::spread("Set up tona", "tona setup  " + step, cols_);
+    return vbox({std::move(top), ui::rule(), content | size(HEIGHT, EQUAL, rows_ - 4), ui::rule(), std::move(keys)});
 }
 
 Element Wizard::too_small(int w, int h) {
