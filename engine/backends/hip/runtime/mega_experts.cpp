@@ -3,12 +3,12 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
-#include <fstream>
 #include <numeric>
 #include <string>
 #include <string_view>
 
 #include "backends/hip/platform/gtt.h"
+#include "backends/hip/platform/gtt_budget.h"
 #include "backends/hip/runtime/expert_parts.h"
 #include "backends/hip/runtime/mega.h"
 #include "backends/hip/runtime/mega_util.h"
@@ -122,7 +122,7 @@ int64_t Mega::pin_budget_from_limit() const {
 }
 
 // Pinned stage: as many experts as RAM is left (TONA_PIN_GB; otherwise with TONA_RAM_GB all or none, otherwise
-// MemTotal - 34 GiB), at most what is left of the GTT if the host memory is GTT (gpu/gtt.h)
+// free RAM minus max(4 GiB, 15 % of total RAM)), at most what is left of the GTT if the host memory is GTT (gpu/gtt.h)
 namespace {
 // TONA_PIN_OVERFLOW: "register" (default): the pinned experts that do not fit the GTT are registered anonymous
 // memory (userptr); "cap": the pinned experts are capped to the GTT (the rest is read from the page cache)
@@ -146,11 +146,9 @@ int64_t Mega::pin_budget() const {
     const double gb = env::number("TONA_PIN_GB", -1.0);
     if (gb >= 0) return pin_overflow_cap((int64_t)(gb * 1e9), cold_pin);
     if (backend::ram_limit_gb() >= 0) return pin_overflow_cap(pin_budget_from_limit(), cold_pin);
-    std::ifstream in("/proc/meminfo");
-    std::string key;
-    long long kb = 0;
-    if (!(in >> key >> kb)) kb = 0;  // "MemTotal: <n> kB"
-    return pin_overflow_cap(kb * 1024 - (34LL << 30), cold_pin);
+    const auto free_ram = static_cast<int64_t>(backend::free_ram_bytes());
+    const auto total_ram = static_cast<int64_t>(backend::total_ram_bytes());
+    return pin_overflow_cap(default_pin_budget_bytes(free_ram, total_ram), cold_pin);
 }
 
 // Which experts per layer fit `budget` bytes: by usage over all layers with TONA_TIERS and a profile when only part of

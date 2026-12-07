@@ -298,9 +298,9 @@ bool attend_split_k(const AttendRel& a, hipStream_t s) {
         return true;
     }
     if (a.tokens <= 8 && a.scratch && a.nh == kGqaGroup * a.nkv && a.hd == kHeadDim && a.rel <= kMaxRel) {
-        hipLaunchKernelGGL(k_attend_gqa_split, dim3(a.nkv, kAttnSplits, a.tokens), dim3(kGqaThreads), 0, s, a,
-                           kAttnSplits);
-        hipLaunchKernelGGL(k_attend_gqa_reduce, dim3(a.nh, a.tokens), dim3(kHeadDim), 0, s, a, kAttnSplits);
+        const int sp = a.splits > 0 ? a.splits : kAttnSplits;
+        hipLaunchKernelGGL(k_attend_gqa_split, dim3(a.nkv, sp, a.tokens), dim3(kGqaThreads), 0, s, a, sp);
+        hipLaunchKernelGGL(k_attend_gqa_reduce, dim3(a.nh, a.tokens), dim3(kHeadDim), 0, s, a, sp);
         return true;
     }
     return false;
