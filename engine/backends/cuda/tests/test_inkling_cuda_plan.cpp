@@ -175,6 +175,28 @@ void test_prefill_step_chunk() {
            "deterministic NLL prefill keeps wide kernel under test");
 }
 
+void test_drafter_core_residency_guard() {
+    // 8 GB: DSpark evicts looped core experts (< 128/128), so the guard skips DSpark to protect core residency.
+    const auto b8w = inkling_budget(7.5, 512, 16384, true);
+    const auto b8n = inkling_budget(7.5, 512, 16384, false);
+    const auto p8w = tona::cuda::plan_ik_vram(b8w);
+    const auto p8n = tona::cuda::plan_ik_vram(b8n);
+    expect(tona::cuda::ik_should_skip_drafter(b8w, p8w, p8n),
+           "8 GB skips DSpark when drafter evicts looped core experts");
+
+    // 12 GB: looped core stays 128/128 even with DSpark, so DSpark remains enabled.
+    const auto b12w = inkling_budget(11.5, 512, 16384, true);
+    const auto b12n = inkling_budget(11.5, 512, 16384, false);
+    expect(!tona::cuda::ik_should_skip_drafter(b12w, tona::cuda::plan_ik_vram(b12w), tona::cuda::plan_ik_vram(b12n)),
+           "12 GB keeps DSpark when looped core stays 128/128 resident");
+
+    // 16 GB: 100 % resident with DSpark, so DSpark remains enabled.
+    const auto b16w = inkling_budget(15.5, 512, 16384, true);
+    const auto b16n = inkling_budget(15.5, 512, 16384, false);
+    expect(!tona::cuda::ik_should_skip_drafter(b16w, tona::cuda::plan_ik_vram(b16w), tona::cuda::plan_ik_vram(b16n)),
+           "16 GB resident keeps DSpark");
+}
+
 }  // namespace
 
 int main() {
@@ -186,6 +208,7 @@ int main() {
         test_host_offload_guards();
         test_loop_core_first_placement();
         test_prefill_step_chunk();
+        test_drafter_core_residency_guard();
     } catch (const std::exception& e) {
         std::fprintf(stderr, "test_inkling_cuda_plan: unexpected exception: %s\n", e.what());
         return 1;

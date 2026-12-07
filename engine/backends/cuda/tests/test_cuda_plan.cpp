@@ -414,6 +414,28 @@ void test_split_pick() {
     EXPECT(kolibri_attn_splits(128, 1008.0, 48, 4, 128) == 32 && kolibri_attn_splits(0, 0.0, 48, 4, 128) == 16);
 }
 
+void test_ornith_8gb_borrow_plan() {
+    Qwen35Hparams hp = ornith_hp();
+    hp.n_mtp = 1;
+    const SeqLayout l = compute_seq_layout(hp);
+    WeightPlan wp;
+    wp.embedding = 300ull * 1024 * 1024;
+    wp.dense = 1400ull * 1024 * 1024;
+    wp.dense_lm_head = 417ull * 1024 * 1024;
+    wp.mtp = 530ull * 1024 * 1024;
+    wp.expert_bytes = 2039808ull;
+    wp.experts = wp.expert_bytes * 40 * 256;
+    OffloadLimits lim;
+    lim.max_ctx = 16384;
+    lim.seqs = 1;
+    lim.free_vram = 8000ull * 1024 * 1024;
+    lim.free_ram_bytes = 64ull * 1024 * 1024 * 1024;
+    const OffloadPlan op = plan_offload_vram(wp, hp, l, lim);
+    EXPECT(op.dense_fits && !op.resident);
+    EXPECT(op.prefill_chunk == 2048 && op.borrow_prefill_scratch && op.prefill_scratch_bytes == 0);
+    EXPECT(op.borrow_layers >= 1 && op.borrow_layers <= 10 && op.slots_per_layer >= 40);
+}
+
 int main() {
     return tona::test::run("cuda plan", [] {
         test_arch_and_types();
@@ -426,6 +448,7 @@ int main() {
         test_resident_and_offload_plan();
         test_lru_cache();
         test_mtp_and_prefill_plan();
+        test_ornith_8gb_borrow_plan();
         test_q4_plan();
         test_q4_resident_mtp_plan();
         test_plan_nh::test_nh_plan();

@@ -137,11 +137,10 @@ inline void nh_assign_slots(std::vector<NhMoeLayerPlan>& moe, size_t avail, int 
 
 inline void nh_try_borrow(const std::vector<NhMoeLayerPlan>& moe, OffloadPlan& p) {
     if (p.prefill_pool_bytes == 0 || moe.empty()) return;
-    const int max_b = std::max(1, static_cast<int>(moe.size() / 4));
     size_t sum = 0;
     int bl = 0;
-    for (int i = static_cast<int>(moe.size()) - 1; i >= 0 && bl < max_b; --i) {
-        if (moe[i].slots < 8) break;
+    for (int i = static_cast<int>(moe.size()) - 1; i >= 0; --i) {
+        if (moe[i].slots < 4) break;
         sum += static_cast<size_t>(moe[i].slots) * moe[i].one_exp_bytes;
         ++bl;
         if (sum >= p.prefill_pool_bytes) {
@@ -180,6 +179,33 @@ inline void nh_finalize_residency(NhOffloadPlan& out) {
     out.base.slots_per_layer = min_s;
 }
 
+inline void nh_resolve_borrow_chunk(const NemotronHparams& h, uint32_t max_nkv, const OffloadLimits& lim,
+                                    NhOffloadPlan& out) {
+    OffloadPlan& p = out.base;
+    if (p.resident || p.prefill_pool_bytes == 0) return;
+    if (lim.requested_prefill_chunk != 0) {
+        nh_try_borrow(out.moe, p);
+        return;
+    }
+    // Auto mode: pick the largest chunk whose pool fits inside borrowable MoE expert VRAM without reducing decode
+    // slots.
+    const int64_t cap = std::max<int64_t>(64, std::min<int64_t>(2048, lim.max_ctx));
+    for (const int cand : {2048, 1024, 512}) {
+        const int ch = static_cast<int>(std::min<int64_t>(cand, cap));
+        OffloadPlan trial = p;
+        trial.prefill_chunk = ch;
+        trial.prefill_pool_bytes =
+            estimate_nh_prefill_pool_bytes(h, ch, out.max_exp_bytes, out.max_expert_ff, out.max_n_used, max_nkv);
+        trial.borrow_prefill_scratch = false;
+        trial.borrow_layers = 0;
+        nh_try_borrow(out.moe, trial);
+        if (trial.borrow_prefill_scratch) {
+            p = trial;
+            return;
+        }
+    }
+}
+
 inline NhOffloadPlan plan_nh_offload_vram(const WeightPlan& wp, const NemotronHparams& h,
                                           const std::vector<NemotronLayer>& layers, const NhSeqLayout& sl,
                                           const OffloadLimits& lim) {
@@ -215,9 +241,9 @@ inline NhOffloadPlan plan_nh_offload_vram(const WeightPlan& wp, const NemotronHp
     nh_finalize_residency(out);
     // Borrowing overwrites tail expert VRAM during chunked prefill and relies on the offload engine to evict and
     // refill those slots; never borrow when all experts are resident (offload_ is absent).
-    if (!p.resident) nh_try_borrow(out.moe, p);
+    nh_resolve_borrow_chunk(h, max_nkv, lim, out);
     if (p.prefill_pool_bytes > 0 && !p.borrow_prefill_scratch) {
-        p.prefill_scratch_bytes = static_pf;
+        p.prefill_scratch_bytes = p.prefill_pool_bytes;
         p.fixed_vram_bytes = base_fixed + p.prefill_pool_bytes;
         p.dense_fits = p.fixed_vram_bytes <= usable;
         if (!p.dense_fits) return out;

@@ -159,4 +159,24 @@ inline int ik_prefill_step_chunk(int chunk, bool want_nll, bool deterministic, i
     return chunk;
 }
 
+// Minimum VRAM expert slots across looped core layers [loop_start, loop_end), or vram_experts_per_layer if unlooped.
+inline int ik_loop_core_min_slots(const IkVramBudget& b, const IkVramPlan& p) {
+    if (p.vram_experts_by_layer.empty() || b.loop_count <= 1 || b.loop_start < 0 || b.loop_end <= b.loop_start ||
+        b.loop_end > (int)p.vram_experts_by_layer.size())
+        return p.vram_experts_per_layer;
+    int m = b.n_expert;
+    for (int l = b.loop_start; l < b.loop_end; ++l) m = std::min(m, p.vram_experts_by_layer[(size_t)l]);
+    return m;
+}
+
+// True when reserving VRAM for the optional DSpark drafter evicts looped core experts from VRAM. Looped core layers
+// execute loop_count (4x) per token, so spilling core experts to host RAM costs more PCIe latency than DSpark recovers
+// on 8 GB GPUs (research/measurements/2026-12-07-cuda-final-sweep-rtx4060ti.md).
+inline bool ik_should_skip_drafter(const IkVramBudget& b, const IkVramPlan& with_dr, const IkVramPlan& without_dr) {
+    if (b.drafter_vram <= 0 || b.n_expert <= 0 || b.loop_count <= 1) return false;
+    const int c_with = ik_loop_core_min_slots(b, with_dr);
+    const int c_without = ik_loop_core_min_slots(b, without_dr);
+    return c_with < b.n_expert && c_with < c_without;
+}
+
 }  // namespace tona::cuda

@@ -291,21 +291,43 @@ inline bool try_plan_resident(const WeightPlan& wp, size_t state_kv, size_t stat
     return false;
 }
 
-inline void resolve_borrow_and_slots(const WeightPlan& wp, const Qwen35Hparams& h, size_t base_fixed,
-                                     const OffloadLimits& lim, OffloadPlan& p) {
-    const size_t per_slot = static_cast<size_t>(h.n_layer) * wp.expert_bytes;
-    int slots = compute_vram_slots(p.usable_vram_bytes, p.fixed_vram_bytes, per_slot, p.n_expert, lim.forced_slots);
+inline void try_borrow_prefill_pool(const WeightPlan& wp, const Qwen35Hparams& h, const OffloadLimits& lim, int slots,
+                                    OffloadPlan& p) {
     const size_t one_layer = static_cast<size_t>(slots) * wp.expert_bytes;
     const int max_borrow = std::max(1, static_cast<int>(h.n_layer / 4));
-    // Borrowing overwrites tail expert VRAM during chunked prefill and relies on the offload engine to evict and
-    // refill those slots; never borrow when all experts are resident (offload_ is absent).
-    if (p.prefill_pool_bytes > 0 && slots < p.n_expert && slots >= 16 && one_layer > 0) {
+    if (p.prefill_pool_bytes == 0 || slots >= p.n_expert || slots < 16 || one_layer == 0) return;
+    if (lim.requested_prefill_chunk != 0) {
         const int bl = static_cast<int>((p.prefill_pool_bytes + one_layer - 1) / one_layer);
         if (bl <= max_borrow) {
             p.borrow_prefill_scratch = true;
             p.borrow_layers = bl;
         }
+        return;
     }
+    // Auto mode: pick the largest chunk whose aliased pool fits inside borrowable tail expert VRAM so 8 GB GPUs
+    // get 2048-token prefill sweeps without losing any decode expert slots.
+    const int64_t cap = std::max<int64_t>(64, std::min<int64_t>(4096, lim.max_ctx));
+    for (const int cand : {2048, 1024, 512}) {
+        const int ch = static_cast<int>(std::min<int64_t>(cand, cap));
+        const size_t pool = estimate_prefill_pool_bytes(h, ch, wp.expert_bytes);
+        const int bl = static_cast<int>((pool + one_layer - 1) / one_layer);
+        if (bl <= max_borrow) {
+            p.prefill_chunk = ch;
+            p.prefill_pool_bytes = pool;
+            p.borrow_prefill_scratch = true;
+            p.borrow_layers = bl;
+            return;
+        }
+    }
+}
+
+inline void resolve_borrow_and_slots(const WeightPlan& wp, const Qwen35Hparams& h, size_t base_fixed,
+                                     const OffloadLimits& lim, OffloadPlan& p) {
+    const size_t per_slot = static_cast<size_t>(h.n_layer) * wp.expert_bytes;
+    int slots = compute_vram_slots(p.usable_vram_bytes, p.fixed_vram_bytes, per_slot, p.n_expert, lim.forced_slots);
+    // Borrowing overwrites tail expert VRAM during chunked prefill and relies on the offload engine to evict and
+    // refill those slots; never borrow when all experts are resident (offload_ is absent).
+    try_borrow_prefill_pool(wp, h, lim, slots, p);
     if (p.prefill_pool_bytes > 0 && !p.borrow_prefill_scratch) {
         p.prefill_scratch_bytes = p.prefill_pool_bytes;
         p.fixed_vram_bytes = base_fixed + p.prefill_pool_bytes + p.mtp_vram_bytes;
