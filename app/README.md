@@ -21,8 +21,8 @@ Releases bundle `tona-app` next to `tona` and `tona-server` on Linux, macOS, and
 | Notes | page tree, links, backlinks, versions, undo, mic dictation in edit mode; works without the engine ([Notes](#notes)) |
 | Search | one field for notes and chats ([Search](#search)) |
 | Documents | upload PDF or text documents, Inbox review with extracted fields and source highlight, File, Saved views, automatic filing toggle; works without the engine ([Documents](#documents)) |
-| Sources | upload (button or drop), list with search and filters, detail, delete as purge, forget after 90 days; works without the engine ([Sources](#sources)) |
-| Canvas | versioned blocks per chat (text, table, image, audio, transcript, key points), chat functions, audio time marks ([Canvas](#canvas)) |
+| Sources | upload (button or drop), list with search and filters, detail, parsed Markdown tables for `.xlsx`/`.csv`/`.tsv`, delete as purge, forget after 90 days; works without the engine ([Sources](#sources)) |
+| Canvas | versioned blocks per chat (text, table, chart from spreadsheets, image, audio, transcript, key points), chat functions, SVG/PNG chart export, insert into note, audio time marks ([Canvas](#canvas)) |
 | Engine | Start in the chat banner, Start and Stop in Settings; progress while the model loads; the output and the log tail when a start fails ([Engine control](#engine-control)) |
 | Settings | engine address and state, appearance (`System`, `Light`, `Dark`), forgetting of unused sources, sign out |
 
@@ -90,7 +90,7 @@ Uploaded files are kept in `<data-dir>/sources/<id>/`: `original`, `text.md` (wh
 | Part | Rule |
 |---|---|
 | Upload | file picker or drag and drop on the Sources tab; 50 MiB per file, 2000 sources; the display name is never used as a path (the ID is 128 random bits) |
-| Text version | `.md`, `.markdown`, and `.txt` files (valid UTF-8 only) store a Markdown text version; binary files such as PDFs keep the original |
+| Text version | `.md`, `.markdown`, and `.txt` files (valid UTF-8 only) store a Markdown text version; `.xlsx`, `.xlsm`, `.csv`, and `.tsv` spreadsheets store parsed Markdown tables next to the original; binary files such as PDFs keep the original |
 | Search | matches name, origin, and text version; filters All, Uploaded, Fetched, and Web |
 | Detail | origin, size, added date, Open original, Text (.md), Keep forever, Delete, and Used in |
 | Open original | always served as a download with a neutral type, never rendered on this origin |
@@ -103,10 +103,11 @@ Each chat has a collapsible canvas pane on desktop (and a bottom sheet on phones
 
 | Part | Rule |
 |---|---|
-| Blocks | text (Markdown), table (up to 12 columns, 200 rows), image and audio (from Sources), transcript (lines with timestamps), and key points (optional timestamps); up to 100 blocks per chat |
+| Blocks | text (Markdown), table (up to 12 columns, 200 rows), chart (bar, line, horizontal bar computed deterministically in Go from spreadsheets), image and audio (from Sources), transcript (lines with timestamps), and key points (optional timestamps); up to 100 blocks per chat |
+| Charts | attach `.xlsx`, `.csv`, or `.tsv` in chat or Sources; the model supplies only the chart specification (sheet, columns, kind, filters, colors), `tona-app` computes every value with exact rational arithmetic (`math/big.Rat`), tracks file and sheet attribution, versions follow-up changes, exports SVG and PNG, and inserts into a note |
 | Attribution | every block shows "added by you" or "added by tona"; version history records who edited it |
 | Editing | edit, reorder up/down, delete, restore deleted blocks, and restore earlier versions (up to 50 versions per block) |
-| Chat functions | list/add/edit/delete blocks and list/read sources with the same limits as notes chat (10 steps, 30 calls, 16 KiB per result); calls show above the answer |
+| Chat functions | list/add/edit/delete blocks, inspect spreadsheets, create/update charts, and list/read sources with the same limits as notes chat (10 steps, 30 calls, 16 KiB per result); calls show above the answer |
 | Time marks | timestamps such as `12:31` in answers jump to the matching audio position and highlight the transcript line when audio or a transcript exists on the canvas |
 | Media | `/media/<source id>` serves only png, jpeg, gif, webp, and common audio types with `nosniff`, sandbox CSP, and range seeking (never SVG) |
 
@@ -183,6 +184,7 @@ Technical controls:
 | `internal/enginectl` | runs `tona start` and `tona stop` in the background, one job at a time |
 | `internal/modelctl` | runs `tona models --json` and `tona models get` in the background, one job at a time; two steps (license, then download) |
 | `internal/chats` | the chat files |
+| `internal/charts` | pure-Go `.xlsx`/`.csv`/`.tsv` reader, exact `big.Rat` aggregation and filtering, and SVG/PNG renderers |
 | `internal/notes` | the note files: name and path checks, link scanner and rewriter, versions, journal |
 | `web/` | HTML, CSS and JavaScript without a build tool, embedded into the program; fonts under the SIL OFL 1.1 |
 

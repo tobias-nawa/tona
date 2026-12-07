@@ -2,22 +2,24 @@
 // SPDX-License-Identifier: MIT
 // Canvas pane controller: loads versioned blocks for the open chat, handles edit/move/delete/history, and audio jump marks.
 import { canvasApi as api, sourcesApi } from "./api.js";
+import { ChartDialogHelper, chartSlug, currentTheme } from "./canvas-chart-dialog.js";
 import { HINTS, decode, encode } from "./canvas-codec.js";
 import { bodyNode, el, header, typeName } from "./canvas-view.js";
 
 const $ = (id) => document.getElementById(id);
 const AUDIO = /\.(mp3|wav|ogg|oga|opus|m4a|aac|flac)$/i;
 const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
-const TYPES = ["text", "table", "image", "audio", "transcript", "keypoints"];
+const TYPES = ["text", "table", "chart", "image", "audio", "transcript", "keypoints"];
 
 export class Canvas {
   constructor(callbacks = {}) {
-    this.cb = callbacks; // onOpen(): opens canvas column on desktop when needed
+    this.cb = callbacks; // onOpen(), onNoteInserted(path, openNow)
     this.chat = null;
     this.title = "";
     this.blocks = [];
     this.deleted = [];
     this.editing = null;
+    this.chartHelper = new ChartDialogHelper();
     this.wire();
   }
 
@@ -115,8 +117,30 @@ export class Canvas {
       actions.push(["Down", () => this.move(b, i + 1)]);
     }
     actions.push(["Delete", () => this.remove(b)]);
-    box.append(header(b, actions), bodyNode(b, (t, source) => this.jump(t, source)));
+    const chartHandlers = {
+      onExportSVG: (blk) => this.exportChart(blk, "svg"),
+      onExportPNG: (blk) => this.exportChart(blk, "png"),
+      onInsertNote: (blk) => this.insertChartNote(blk),
+    };
+    box.append(header(b, actions), bodyNode(b, (t, source) => this.jump(t, source), chartHandlers));
     return box;
+  }
+
+  async exportChart(b, ext) {
+    await this.act(async () => {
+      const filename = `${chartSlug(b.title)}.${ext}`;
+      await api.exportChart(this.chat, b.id, ext, filename, currentTheme());
+    });
+  }
+
+  async insertChartNote(b) {
+    await this.chartHelper.openInsertNote(this.chat, b, async (res) => {
+      if ($("canvas-sheet").open) {
+        $("canvas-sheet").close();
+      }
+      this.notice(`Inserted "${b.title}" into note ${res.path}.`);
+      await this.cb.onNoteInserted?.(res.path, true);
+    });
   }
 
   canJump() {
@@ -162,10 +186,18 @@ export class Canvas {
   fields() {
     const type = $("blk-type").value;
     const media = type === "image" || type === "audio";
-    $("blk-body-row").hidden = media;
-    $("blk-source-row").hidden = !(media || type === "transcript");
+    const isChart = type === "chart";
+    $("blk-body-row").hidden = media || isChart;
+    $("blk-source-row").hidden = !(media || isChart || type === "transcript");
     $("blk-caption-row").hidden = !media;
-    $("blk-hint").textContent = HINTS[type] || "Choose a file from Sources.";
+    $("blk-chart-fields").hidden = !isChart;
+    $("blk-hint").textContent = isChart
+      ? "Choose a spreadsheet from Sources; tona-app computes every value directly."
+      : HINTS[type] || "Choose a file from Sources.";
+    if (isChart) {
+      this.chartHelper.loadSources(this.editing);
+      return;
+    }
     this.sources(type);
   }
 
@@ -217,12 +249,21 @@ export class Canvas {
   async save() {
     const type = $("blk-type").value;
     try {
-      const content = this.content(type);
       const title = $("blk-title").value.trim();
-      if (this.editing) {
-        await api.edit(this.chat, this.editing.id, { title, content, rev: this.editing.rev });
+      if (type === "chart") {
+        const spec = this.chartHelper.readSpec(this.editing);
+        if (this.editing) {
+          await api.updateChart(this.chat, this.editing.id, { title, spec, rev: this.editing.rev });
+        } else {
+          await api.createChart(this.chat, { title, spec, after: "" });
+        }
       } else {
-        await api.add(this.chat, { type, title, content, after: "" });
+        const content = this.content(type);
+        if (this.editing) {
+          await api.edit(this.chat, this.editing.id, { title, content, rev: this.editing.rev });
+        } else {
+          await api.add(this.chat, { type, title, content, after: "" });
+        }
       }
       $("blk-dialog").close();
       await this.reload();

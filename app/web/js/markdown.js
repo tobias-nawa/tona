@@ -208,6 +208,16 @@ function inline(text, ctx, depth) {
   return out;
 }
 
+function imageNodes(link, ctx, depth) {
+  if (/^\/media\/[0-9a-f]{32}$/.test(link.dest)) {
+    const img = el("img", "note-img");
+    img.src = link.dest;
+    img.alt = link.label || "Chart";
+    return [img];
+  }
+  return [...inline(link.label, ctx, depth + 1), el("span", "muted", " (image)")];
+}
+
 // inlineAt handles the construct at text[i]: nodes for a construct, or plain text to keep.
 function inlineAt(text, i, ctx, depth, failed) {
   const c = text[i];
@@ -222,7 +232,7 @@ function inlineAt(text, i, ctx, depth, failed) {
     const at = c === "!" ? i + 1 : i;
     const link = linkAt(text, at);
     if (link) {
-      const nodes = c === "!" ? [...inline(link.label, ctx, depth + 1), el("span", "muted", " (image)")] : linkNode(link, ctx, depth);
+      const nodes = c === "!" ? imageNodes(link, ctx, depth) : linkNode(link, ctx, depth);
       return { nodes, end: link.end };
     }
   }

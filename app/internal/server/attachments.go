@@ -7,12 +7,15 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"path"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/tobias-nawa/tona/app/internal/charts"
 	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/engine"
+	"github.com/tobias-nawa/tona/app/internal/sources"
 )
 
 const (
@@ -25,17 +28,19 @@ const (
 )
 
 type rawAttachment struct {
-	Name    string `json:"name"`
-	Kind    string `json:"kind"` // "image" or "text"
-	Mime    string `json:"mime"`
-	DataURL string `json:"data_url,omitempty"`
-	Text    string `json:"text,omitempty"`
+	Name     string `json:"name"`
+	Kind     string `json:"kind"` // "image", "text", or "spreadsheet"
+	Mime     string `json:"mime"`
+	DataURL  string `json:"data_url,omitempty"`
+	Text     string `json:"text,omitempty"`
+	SourceID string `json:"source_id,omitempty"`
 }
 
 type validatedAttachments struct {
 	meta      []chats.Attachment
 	imageURLs []string
 	textNotes []string
+	sourceIDs []string
 }
 
 var allowedImageMimes = map[string]bool{
@@ -44,7 +49,7 @@ var allowedImageMimes = map[string]bool{
 	"image/gif":  true,
 }
 
-func validateAttachments(items []rawAttachment) (validatedAttachments, error) {
+func validateAttachments(items []rawAttachment, srcStore *sources.Store) (validatedAttachments, error) {
 	if len(items) > maxAttachments {
 		return validatedAttachments{}, fmt.Errorf("at most %d attachments per message", maxAttachments)
 	}
@@ -65,11 +70,60 @@ func validateAttachments(items []rawAttachment) (validatedAttachments, error) {
 			}
 			out.meta = append(out.meta, meta)
 			out.textNotes = append(out.textNotes, note)
+		case "spreadsheet":
+			meta, note, err := validateSpreadsheet(it, srcStore)
+			if err != nil {
+				return validatedAttachments{}, err
+			}
+			out.meta = append(out.meta, meta)
+			out.textNotes = append(out.textNotes, note)
+			if meta.SourceID != "" {
+				out.sourceIDs = append(out.sourceIDs, meta.SourceID)
+			}
 		default:
 			return validatedAttachments{}, errors.New("unsupported attachment kind")
 		}
 	}
 	return out, nil
+}
+
+func validateSpreadsheet(it rawAttachment, srcStore *sources.Store) (chats.Attachment, string, error) {
+	if srcStore == nil {
+		return chats.Attachment{}, "", errors.New("sources store is required for spreadsheet attachments")
+	}
+	id := strings.TrimSpace(it.SourceID)
+	if id == "" {
+		return chats.Attachment{}, "", errors.New("spreadsheet attachment requires a source_id from Sources")
+	}
+	f, src, err := srcStore.Original(id)
+	if err != nil {
+		return chats.Attachment{}, "", errors.New("attached spreadsheet was not found in Sources")
+	}
+	defer f.Close()
+	if !charts.IsSpreadsheet(src.Name) {
+		return chats.Attachment{}, "", errors.New("attached source is not a spreadsheet (.xlsx, .csv, or .tsv)")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, sources.MaxFileBytes+1))
+	if err != nil {
+		return chats.Attachment{}, "", errors.New("could not read attached spreadsheet")
+	}
+	wb, err := charts.ParseWorkbook(src.Name, data)
+	if err != nil {
+		return chats.Attachment{}, "", fmt.Errorf("could not parse spreadsheet %s: %w", src.Name, err)
+	}
+	note := fmt.Sprintf(
+		"Attached spreadsheet `%s` (source_id: `%s`, stored in Sources):\n%s\n"+
+			"Use create_chart or update_chart with source=%q; tona-app computes all values exactly.",
+		src.Name, src.ID, wb.Summary(3), src.ID,
+	)
+	meta := chats.Attachment{
+		Name:     src.Name,
+		Kind:     "spreadsheet",
+		Mime:     cleanMime(it.Mime),
+		Size:     int(src.Size),
+		SourceID: src.ID,
+	}
+	return meta, note, nil
 }
 
 func validateImage(it rawAttachment) (chats.Attachment, string, error) {
