@@ -91,10 +91,13 @@ PLATFORM_ONLY = {
         "engine/cpu/experts/experts_decode_avx2.h",
         "engine/cpu/experts/experts_dispatch.cpp",
         "engine/cpu/experts/experts_internal.h",
+        "engine/client/window/window_linux.cpp",
+        "engine/client/window/window_linux_internal.h",
         "engine/gguf/tests/test_dequant_ggml.cpp",
     ),
     "Darwin": (
         "engine/backends/metal/",
+        "engine/client/window/window_macos.mm",
         "engine/cpu/experts/experts_unsupported.cpp",
         "engine/base/io/uring_pread.cpp",
         "engine/apps/tona_bench.cpp",
@@ -103,6 +106,7 @@ PLATFORM_ONLY = {
     "Windows": (
         "engine/base/mem_win32.h",
         "engine/base/io/uring_win32.cpp",
+        "engine/client/window/window_win.cpp",
         "engine/update/fsutil_win32.cpp",
         "engine/update/proc_win32.cpp",
         "installer/core/hw/hw_win32.cpp",

@@ -1,0 +1,136 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// Platform-independent helpers for the native `tona app` window: URL allowlist, sizing, and launch mode.
+#include "client/window/window.h"
+
+#include <algorithm>
+#include <cstdlib>
+#include <string_view>
+
+namespace tona::client::window {
+
+namespace {
+
+bool has_control_or_space(std::string_view s) {
+    for (const char c : s) {
+        const auto uc = static_cast<unsigned char>(c);
+        if (uc <= 0x20 || uc == 0x7f) return true;
+    }
+    return false;
+}
+
+bool parse_port(std::string_view tail, size_t& digits_end) {
+    size_t i = 0;
+    int value = 0;
+    while (i < tail.size() && tail[i] >= '0' && tail[i] <= '9') {
+        if (i >= 5) return false;
+        value = value * 10 + (tail[i] - '0');
+        i++;
+    }
+    if (i == 0 || value < 1 || value > 65535) return false;
+    digits_end = i;
+    return true;
+}
+
+bool env_non_empty(const char* name) {
+    const char* v = std::getenv(name);
+    return v != nullptr && v[0] != '\0';
+}
+
+bool env_truthy(const char* name) {
+    const char* v = std::getenv(name);
+    if (v == nullptr) return false;
+    const std::string_view sv(v);
+    return sv == "1" || sv == "true" || sv == "TRUE" || sv == "yes" || sv == "YES";
+}
+
+bool is_help_flag(std::string_view arg) { return arg == "--help" || arg == "-h" || arg == "-help"; }
+
+bool is_no_open_flag(std::string_view arg) {
+    return arg == "--no-open" || arg == "-no-open" || arg == "--open=false" || arg == "-open=false";
+}
+
+bool is_browser_flag(std::string_view arg) {
+    return arg == "--browser" || arg == "-browser" || arg == "--open" || arg == "-open" || arg.starts_with("--open=") ||
+           arg.starts_with("-open=");
+}
+
+}  // namespace
+
+bool is_allowed_loopback_url(std::string_view url) {
+    if (url.empty() || has_control_or_space(url)) return false;
+    constexpr std::string_view kIpv4Prefix = "http://127.0.0.1:";
+    constexpr std::string_view kHostPrefix = "http://localhost:";
+    std::string_view tail;
+    if (url.starts_with(kIpv4Prefix)) {
+        tail = url.substr(kIpv4Prefix.size());
+    } else if (url.starts_with(kHostPrefix)) {
+        tail = url.substr(kHostPrefix.size());
+    } else {
+        return false;
+    }
+    size_t port_end = 0;
+    if (!parse_port(tail, port_end)) return false;
+    if (port_end == tail.size()) return true;
+    const char next = tail[port_end];
+    return next == '/' || next == '?' || next == '#';
+}
+
+Spec clamp_spec(Spec spec) {
+    if (spec.title.empty()) spec.title = "tona";
+    spec.min_width = std::clamp(spec.min_width, kMinWindowWidth, kMaxWindowWidth);
+    spec.min_height = std::clamp(spec.min_height, kMinWindowHeight, kMaxWindowHeight);
+    spec.width = std::clamp(spec.width, spec.min_width, kMaxWindowWidth);
+    spec.height = std::clamp(spec.height, spec.min_height, kMaxWindowHeight);
+    return spec;
+}
+
+DisplayEnv current_display_env() {
+    DisplayEnv env;
+#if defined(__linux__)
+    env.is_linux = true;
+#endif
+    env.has_display = env_non_empty("DISPLAY");
+    env.has_wayland = env_non_empty("WAYLAND_DISPLAY");
+    env.no_window_env = env_truthy("TONA_APP_NO_WINDOW");
+    return env;
+}
+
+bool can_open_native(const DisplayEnv& env) {
+    if (env.no_window_env) return false;
+    if (env.is_linux) return env.has_display || env.has_wayland;
+    return true;
+}
+
+LaunchMode select_launch_mode(const std::vector<std::string>& args, const DisplayEnv& env) {
+    if (!args.empty() && args[0] == "url") return LaunchMode::UrlOnly;
+    bool want_headless = false;
+    bool want_browser = false;
+    for (const std::string& arg : args) {
+        if (is_help_flag(arg)) return LaunchMode::Passthrough;
+        if (is_no_open_flag(arg)) {
+            want_headless = true;
+            want_browser = false;
+        } else if (is_browser_flag(arg)) {
+            want_browser = true;
+            want_headless = false;
+        }
+    }
+    if (want_headless) return LaunchMode::Headless;
+    if (want_browser) return LaunchMode::Browser;
+    return can_open_native(env) ? LaunchMode::Native : LaunchMode::Browser;
+}
+
+std::optional<std::string> parse_sign_in_line(std::string_view line) {
+    while (!line.empty() && (line.back() == '\r' || line.back() == '\n' || line.back() == ' ' || line.back() == '\t')) {
+        line.remove_suffix(1);
+    }
+    constexpr std::string_view kPrefix = "Sign in:";
+    if (!line.starts_with(kPrefix)) return std::nullopt;
+    std::string_view url = line.substr(kPrefix.size());
+    while (!url.empty() && (url.front() == ' ' || url.front() == '\t')) url.remove_prefix(1);
+    if (!is_allowed_loopback_url(url)) return std::nullopt;
+    return std::string(url);
+}
+
+}  // namespace tona::client::window

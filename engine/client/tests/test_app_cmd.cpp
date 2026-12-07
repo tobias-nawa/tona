@@ -1,6 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Unit tests for `tona app`: binary discovery, argument forwarding (`--open`/`--no-open`/`url`/`--help`), and launch.
+// Unit tests for `tona app`: binary discovery, argument forwarding, native window lifecycle, and browser fallback.
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -66,6 +66,8 @@ void test_find_app_binary() {
 void test_build_app_args() {
     EXPECT((build_app_args({}) == std::vector<std::string>{"--open"}));
     EXPECT((build_app_args({"--port", "8668"}) == std::vector<std::string>{"--open", "--port", "8668"}));
+    EXPECT((build_app_args({"--browser", "--port", "8668"}) == std::vector<std::string>{"--open", "--port", "8668"}));
+    EXPECT((build_app_args({"-browser"}) == std::vector<std::string>{"--open"}));
     EXPECT(build_app_args({"--no-open"}).empty());
     EXPECT((build_app_args({"--no-open", "--port", "8668"}) == std::vector<std::string>{"--port", "8668"}));
     EXPECT((build_app_args({"--port", "8668", "-no-open"}) == std::vector<std::string>{"--port", "8668"}));
@@ -79,6 +81,12 @@ void test_build_app_args() {
     EXPECT((build_app_args({"-h"}) == std::vector<std::string>{"-h"}));
     EXPECT((build_app_args({"-help"}) == std::vector<std::string>{"-help"}));
     EXPECT((build_app_args({"--port", "8668", "--help"}) == std::vector<std::string>{"--port", "8668", "--help"}));
+
+    EXPECT((build_app_args({}, window::LaunchMode::Native) == std::vector<std::string>{"--print-url"}));
+    EXPECT((build_app_args({"--port", "8668"}, window::LaunchMode::Native) ==
+            std::vector<std::string>{"--print-url", "--port", "8668"}));
+    EXPECT((build_app_args({"--print-url", "--port", "8668"}, window::LaunchMode::Native) ==
+            std::vector<std::string>{"--print-url", "--port", "8668"}));
 }
 
 void test_run_app_command_missing() {
@@ -107,20 +115,106 @@ void test_run_app_command_posix_exec() {
     fs::permissions(app_exe, fs::perms::owner_all);
 
     const Env env = Env::for_release(dir.path().string());
+    AppRuntime headless;
+    headless.display = window::DisplayEnv{.is_linux = true};
     std::ostringstream err;
-    EXPECT(run_app_command(env, {"--port", "8668"}, err, self_exe) == 0);
+
+    EXPECT(run_app_command_with(env, {"--port", "8668"}, err, self_exe, headless) == 0);
     EXPECT(read_text(log_file.string()) == "--open --port 8668\n");
 
-    EXPECT(run_app_command(env, {"--no-open", "--port", "8668"}, err, self_exe) == 0);
+    EXPECT(run_app_command_with(env, {"--browser", "--port", "8668"}, err, self_exe,
+                                AppRuntime{.display = window::DisplayEnv{.is_linux = true, .has_display = true}}) == 0);
+    EXPECT(read_text(log_file.string()) == "--open --port 8668\n");
+
+    EXPECT(run_app_command_with(env, {"--no-open", "--port", "8668"}, err, self_exe, headless) == 0);
     EXPECT(read_text(log_file.string()) == "--port 8668\n");
 
-    EXPECT(run_app_command(env, {"url"}, err, self_exe) == 0);
+    EXPECT(run_app_command_with(env, {"url"}, err, self_exe, headless) == 0);
     EXPECT(read_text(log_file.string()) == "url\n");
 
     // Propagates non-zero exit code from tona-app
     touch_file(app_exe, "#!/bin/sh\nexit 42\n");
     fs::permissions(app_exe, fs::perms::owner_all);
-    EXPECT(run_app_command(env, {}, err, self_exe) == 42);
+    EXPECT(run_app_command_with(env, {}, err, self_exe, headless) == 42);
+}
+
+void test_run_app_command_native_lifecycle() {
+    TempDir dir("app-cmd-native");
+    const fs::path bin_dir = dir.path() / "bin";
+    const fs::path self_exe = bin_dir / "tona";
+    const fs::path app_exe = bin_dir / "tona-app";
+    const fs::path log_file = dir.path() / "args.log";
+    const fs::path term_file = dir.path() / "term.log";
+    touch_file(app_exe,
+               "#!/bin/sh\n"
+               "trap 'kill $pid 2>/dev/null; echo term > \"" +
+                   term_file.string() +
+                   "\"; exit 0' TERM\n"
+                   "echo \"$*\" > \"" +
+                   log_file.string() +
+                   "\"\n"
+                   "echo 'tona-app on http://127.0.0.1:8668, engine http://127.0.0.1:8662'\n"
+                   "echo 'Sign in: http://127.0.0.1:8668/#token=deadbeef'\n"
+                   "sleep 10 >/dev/null 2>&1 &\n"
+                   "pid=$!\n"
+                   "wait $pid\n");
+    fs::permissions(app_exe, fs::perms::owner_all);
+
+    const Env env = Env::for_release(dir.path().string());
+    std::string seen_url;
+    AppRuntime rt;
+    rt.display = window::DisplayEnv{.is_linux = true, .has_display = true};
+    rt.open_window = [&](const window::Spec& spec, std::string&) {
+        seen_url = spec.url;
+        return window::Result::Closed;
+    };
+
+    std::ostringstream err;
+    EXPECT(run_app_command_with(env, {"--port", "8668"}, err, self_exe, rt) == 0);
+    EXPECT(seen_url == "http://127.0.0.1:8668/#token=deadbeef");
+    EXPECT(read_text(log_file.string()) == "--print-url --port 8668\n");
+    EXPECT(read_text(term_file.string()) == "term\n");
+
+    // Window Unavailable falls back to browser opener and waits for child exit
+    touch_file(app_exe,
+               "#!/bin/sh\n"
+               "echo 'Sign in: http://127.0.0.1:8668/#token=cafebabe'\n"
+               "exit 0\n");
+    fs::permissions(app_exe, fs::perms::owner_all);
+    std::string browser_url;
+    rt.open_window = [](const window::Spec&, std::string& reason) {
+        reason = "WebKitGTK missing";
+        return window::Result::Unavailable;
+    };
+    rt.open_browser = [&](const std::string& u) {
+        browser_url = u;
+        return true;
+    };
+    err.str("");
+    EXPECT(run_app_command_with(env, {}, err, self_exe, rt) == 0);
+    EXPECT(browser_url == "http://127.0.0.1:8668/#token=cafebabe");
+    EXPECT(has(err.str(), "native window unavailable") && has(err.str(), "opening in browser"));
+
+    // Window Failed reports error and returns 1
+    rt.open_window = [](const window::Spec&, std::string& reason) {
+        reason = "window init failed";
+        return window::Result::Failed;
+    };
+    err.str("");
+    EXPECT(run_app_command_with(env, {}, err, self_exe, rt) == 1);
+    EXPECT(has(err.str(), "native window failed"));
+
+    // Refuses non-loopback sign-in URL
+    touch_file(app_exe, "#!/bin/sh\necho 'Sign in: https://evil.example/#token=bad'\nexec sleep 10\n");
+    fs::permissions(app_exe, fs::perms::owner_all);
+    err.str("");
+    EXPECT(run_app_command_with(env, {}, err, self_exe, rt) == 1);
+    EXPECT(has(err.str(), "refused non-loopback"));
+
+    // Child exiting before printing a URL propagates its exit code
+    touch_file(app_exe, "#!/bin/sh\nexit 42\n");
+    fs::permissions(app_exe, fs::perms::owner_all);
+    EXPECT(run_app_command_with(env, {}, err, self_exe, rt) == 42);
 }
 #endif
 
@@ -133,6 +227,7 @@ int main() {
         test_run_app_command_missing();
 #ifndef _WIN32
         test_run_app_command_posix_exec();
+        test_run_app_command_native_lifecycle();
 #endif
     });
 }
