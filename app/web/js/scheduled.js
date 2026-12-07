@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Scheduled view, quick-add plain-words preview, edit dialog and in-app due/catch-up banners (#290).
 import { scheduledApi } from "./api.js";
+import { openRunHistoryDialog } from "./scheduled-approval.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -136,6 +137,8 @@ export class Scheduled {
       this.due = data.due || [];
       this.activeCount = data.active_count || 0;
       this.catchUp = data.catch_up || null;
+      this.dailyRunsUsed = data.daily_runs_used || 0;
+      this.dailyRunsLimit = data.daily_runs_limit || 20;
       this.renderCounts();
       this.renderBanners();
       this.renderList();
@@ -273,6 +276,9 @@ export class Scheduled {
     if (byDoc > 0) {
       parts.push(`${byDoc} from documents`);
     }
+    if (this.dailyRunsUsed > 0) {
+      parts.push(`${this.dailyRunsUsed}/${this.dailyRunsLimit} agent runs today`);
+    }
     $("sched-summary").textContent = parts.length > 0 ? parts.join(" · ") : "No active entries";
   }
 
@@ -338,6 +344,15 @@ export class Scheduled {
     const acts = el("div", "sched-acts");
     const who = el("span", item.creator === "agent" ? "sched-who agent" : "sched-who", item.creator_label);
     acts.append(who);
+    if (item.kind === "agent") {
+      const runBtn = el("button", "ghost sm", "Run now");
+      runBtn.type = "button";
+      runBtn.addEventListener("click", () => this.runJobNow(item, runBtn));
+      const histBtn = el("button", "ghost sm", "History");
+      histBtn.type = "button";
+      histBtn.addEventListener("click", () => this.openHistory(item));
+      acts.append(runBtn, histBtn);
+    }
     const pauseBtn = el("button", "ghost sm", item.paused ? "Resume" : "Pause");
     pauseBtn.type = "button";
     pauseBtn.addEventListener("click", () => this.togglePause(item));
@@ -349,6 +364,26 @@ export class Scheduled {
     doneBtn.addEventListener("click", () => this.markDone(item));
     acts.append(pauseBtn, editBtn, doneBtn);
     return acts;
+  }
+
+  async runJobNow(item, btn) {
+    this.notice("");
+    btn.disabled = true;
+    try {
+      await scheduledApi.runNow(item.id);
+      await this.refresh();
+    } catch (err) {
+      this.notice(err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  openHistory(item) {
+    openRunHistoryDialog(item, {
+      onChanged: () => this.refresh(),
+      onOpenNote: (ref) => this.onOpenNote(ref),
+    });
   }
 
   async togglePause(item) {

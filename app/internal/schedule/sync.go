@@ -102,13 +102,14 @@ type scanner interface {
 
 func scanJob(sc scanner) (Job, error) {
 	var j Job
-	var dtstart, dueAt, snoozed, lastRun, created, updated string
+	var dtstart, dueAt, snoozed, lastRun, permsJSON, created, updated string
 	var paused, done int
 	err := sc.Scan(
 		&j.ID, &j.Title, &j.Details, &j.Kind, &j.Creator, &j.RRule, &j.TZ,
 		&dtstart, &dueAt, &j.MissedPolicy, &paused, &done, &snoozed,
 		&lastRun, &j.LastRunSummary, &j.LastRunDurationMS, &j.LastRunResultRef,
-		&j.LastRunStatus, &j.SourceRef, &created, &updated,
+		&j.LastRunStatus, &j.SourceRef, &j.Prompt, &j.Model, &permsJSON,
+		&j.ExpectedDurationSec, &created, &updated,
 	)
 	if err != nil {
 		return Job{}, err
@@ -119,6 +120,7 @@ func scanJob(sc scanner) (Job, error) {
 	j.DueAt = parseTime(dueAt)
 	j.SnoozedUntil = parseTime(snoozed)
 	j.LastRunAt = parseTime(lastRun)
+	j.Permissions = parsePermissions(permsJSON)
 	j.CreatedAt = parseTime(created)
 	j.UpdatedAt = parseTime(updated)
 	return j, nil
@@ -148,6 +150,25 @@ func cleanText(s string, maxRunes int, allowEmpty bool) (string, error) {
 		return "", ErrInvalid
 	}
 	for _, r := range s {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			return "", ErrInvalid
+		}
+	}
+	return s, nil
+}
+
+func cleanMultiline(s string, maxRunes int) (string, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return "", nil
+	}
+	if !utf8.ValidString(s) || utf8.RuneCountInString(s) > maxRunes {
+		return "", ErrInvalid
+	}
+	for _, r := range s {
+		if r == '\n' || r == '\t' {
+			continue
+		}
 		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
 			return "", ErrInvalid
 		}

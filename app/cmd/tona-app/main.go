@@ -187,21 +187,12 @@ func run(o options) error {
 	if err != nil {
 		return err
 	}
-	ix, err := index.Open(filepath.Join(o.dataDir, "index.db"))
+	ix, syncer, stopIndex, err := openIndex(o.dataDir, eng, st)
 	if err != nil {
 		return err
 	}
-	defer ix.Close()
-	st.docs.Index = ix
-	st.docs.Extractor = &documents.ModelExtractor{Client: eng}
-	st.docs.QueryPlanner = &documents.ModelQueryPlanner{Client: eng}
-	st.docs.OCR = &documents.ModelOCR{Client: eng}
-	syncer := index.NewSyncer(ix, st.notes, st.chats)
-	syncer.SetDocuments(docIndexSource{st.docs})
-	ctx, stop := context.WithCancel(context.Background())
-	synced := make(chan struct{})
-	go func() { syncer.Run(ctx, searchSyncEvery); close(synced) }()
-	defer func() { stop(); <-synced }() // before ix.Close: no pass runs on a closed index
+	defer stopIndex()
+	_ = ix
 	runner := &agent.Runner{Engine: eng, Notes: st.notes, Find: syncer.FindNotes, History: hist, Confirms: &agent.Confirms{}}
 	ctl, err := openControl(o, eng.URL())
 	if err != nil {
@@ -213,7 +204,7 @@ func run(o options) error {
 		models = modelctl.New(ctl.Bin())
 		defer models.Close()
 	}
-	sched, clk, stopSched, err := openSchedule(o.dataDir)
+	sched, clk, exec, stopSched, err := openSchedule(o.dataDir, eng, st.notes, st.docs, docTextSearcher{syncer})
 	if err != nil {
 		return err
 	}
@@ -223,26 +214,57 @@ func run(o options) error {
 	if err != nil {
 		return err
 	}
+	schedApprovals := &schedule.Approvals{}
 	srv := server.NewHTTPServer(server.New(server.Config{
 		Port: o.port, Token: token, Engine: eng, Chats: st.chats, Notes: st.notes, Sources: st.sources,
 		Canvas: st.canvas, Documents: st.docs,
-		ChatAgent: &agent.ChatRunner{Engine: eng, Canvas: st.canvas, Sources: st.sources, Documents: st.docs, DocSearch: docTextSearcher{syncer}, Web: webSvc},
-		WebSearch: webSvc,
-		Schedule:  sched, Clock: clk, Control: ctl, Models: models, Agent: runner, Search: syncer, Web: ui,
+		ChatAgent: &agent.ChatRunner{
+			Engine: eng, Canvas: st.canvas, Sources: st.sources, Documents: st.docs,
+			DocSearch: docTextSearcher{syncer}, Web: webSvc, Schedule: sched, ScheduleApprovals: schedApprovals,
+		},
+		WebSearch: webSvc, Schedule: sched, Clock: clk, ScheduleApprovals: schedApprovals, JobExecutor: exec,
+		Control: ctl, Models: models, Agent: runner, Search: syncer, Web: ui,
 	}))
 	announce(o, token)
 	return serve(srv, ln)
 }
 
-func openSchedule(dataDir string) (*schedule.Store, *schedule.Clock, func(), error) {
-	sched, err := schedule.Open(filepath.Join(dataDir, "scheduled.db"))
+func openIndex(dataDir string, eng *engine.Client, st appStores) (*index.Index, *index.Syncer, func(), error) {
+	ix, err := index.Open(filepath.Join(dataDir, "index.db"))
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	clk := schedule.NewClock(sched, nil)
+	st.docs.Index = ix
+	st.docs.Extractor = &documents.ModelExtractor{Client: eng}
+	st.docs.QueryPlanner = &documents.ModelQueryPlanner{Client: eng}
+	st.docs.OCR = &documents.ModelOCR{Client: eng}
+	syncer := index.NewSyncer(ix, st.notes, st.chats)
+	syncer.SetDocuments(docIndexSource{st.docs})
+	ctx, stop := context.WithCancel(context.Background())
+	synced := make(chan struct{})
+	go func() { syncer.Run(ctx, searchSyncEvery); close(synced) }()
+	cleanup := func() {
+		stop()
+		<-synced // before ix.Close: no pass runs on a closed index
+		_ = ix.Close()
+	}
+	return ix, syncer, cleanup, nil
+}
+
+func openSchedule(dataDir string, eng *engine.Client, pages *notes.Store, docs *documents.Store, docSearch documents.TextSearcher) (*schedule.Store, *schedule.Clock, *schedule.Executor, func(), error) {
+	sched, err := schedule.Open(filepath.Join(dataDir, "scheduled.db"))
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	exec := &schedule.Executor{Store: sched, Engine: eng, Notes: pages, Documents: docs, DocSearch: docSearch}
+	clk := schedule.NewClock(sched, func(ctx context.Context, job schedule.Job) {
+		if _, _, err := exec.RunJob(ctx, job); err != nil {
+			log.Printf("scheduled job %s (%q): %v", job.ID, job.Title, err)
+		}
+	})
 	if _, err := clk.CatchUp(context.Background()); err != nil {
 		_ = sched.Close()
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -252,7 +274,7 @@ func openSchedule(dataDir string) (*schedule.Store, *schedule.Clock, func(), err
 		<-done
 		_ = sched.Close()
 	}
-	return sched, clk, cleanup, nil
+	return sched, clk, exec, cleanup, nil
 }
 
 // announce prints the sign-in link only to a terminal or when --print-url is set: a service log keeps no token.

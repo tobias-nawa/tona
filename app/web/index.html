@@ -14,6 +14,7 @@
 <link rel="stylesheet" href="/audio.css">
 <link rel="stylesheet" href="/charts.css">
 <link rel="stylesheet" href="/web-search.css">
+<link rel="stylesheet" href="/scheduled-jobs.css">
 <script type="module" src="/js/main.js"></script>
 </head>
 <body>
@@ -859,6 +860,17 @@
       <button class="send" type="submit" id="sched-edit-save">Save</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="sched-history-dialog" class="wide" aria-labelledby="sched-history-title">
+  <h2 id="sched-history-title">Run history</h2>
+  <p id="sched-history-meta" class="sched-hist-meta"></p>
+  <p id="sched-history-notice" class="notice" role="alert" hidden></p>
+  <ul id="sched-history-list" class="sched-runs-list"></ul>
+  <p id="sched-history-empty" class="muted small" hidden>No runs recorded yet.</p>
+  <div class="btns">
+    <button class="send" type="button" id="sched-history-close" data-close>Close</button>
+  </div>
 </dialog>
 </body>
 </html>

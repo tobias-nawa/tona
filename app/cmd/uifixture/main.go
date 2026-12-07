@@ -86,6 +86,8 @@ func (e *fakeEngine) set(state string) error {
 			return
 		} else if handleWebChat(w, r) {
 			return
+		} else if handleScheduleChat(w, r) {
+			return
 		} else {
 			w.Header().Set("Content-Type", "text/event-stream")
 			_, _ = w.Write([]byte(answer))
@@ -236,10 +238,13 @@ func run(dir, port, ctlPort, enginePort string) error {
 	if err != nil {
 		return err
 	}
-	chatAgent := &agent.ChatRunner{Engine: client, Canvas: sheets, Sources: files, Web: webSvc}
+	schedApprovals := &schedule.Approvals{}
+	jobExec := &schedule.Executor{Store: sched, Engine: client, Notes: pages, Documents: docs}
+	chatAgent := &agent.ChatRunner{Engine: client, Canvas: sheets, Sources: files, Web: webSvc, Schedule: sched, ScheduleApprovals: schedApprovals}
 	runner := &agent.Runner{Engine: client, Notes: pages, Find: syncer.FindNotes, History: hist, Confirms: &agent.Confirms{}}
 	app := server.NewHTTPServer(server.New(server.Config{Port: port, Token: token, Engine: client, Chats: store, Notes: pages,
-		Sources: files, Canvas: sheets, Documents: docs, ChatAgent: chatAgent, WebSearch: webSvc, Schedule: sched, Clock: clk, Search: syncer, Control: ctl, Models: models, Agent: runner, Web: web.Files}))
+		Sources: files, Canvas: sheets, Documents: docs, ChatAgent: chatAgent, WebSearch: webSvc, Schedule: sched, Clock: clk,
+		ScheduleApprovals: schedApprovals, JobExecutor: jobExec, Search: syncer, Control: ctl, Models: models, Agent: runner, Web: web.Files}))
 	app.Addr = "127.0.0.1:" + port
 	control := controlServer(ctlPort, stateFile, eng)
 	go func() { log.Println(control.ListenAndServe()) }()
@@ -376,49 +381,6 @@ func seedDocuments(docs *documents.Store) error {
 		return err
 	}
 	return nil
-}
-
-// seedSchedule fills the Scheduled list with upcoming entries matching the design draft (none overdue at startup).
-func seedSchedule(dir string) (*schedule.Store, error) {
-	s, err := schedule.Open(filepath.Join(dir, "scheduled.db"))
-	if err != nil {
-		return nil, err
-	}
-	base := time.Now().Add(48 * time.Hour).Truncate(time.Hour)
-	weekly, err := s.Create(schedule.CreateInput{
-		Title: "Weekly deadlines", Details: "Coder small · reads Documents, writes the note Home",
-		Kind: schedule.KindAgent, Creator: schedule.CreatorAgent,
-		RRule: "FREQ=WEEKLY;BYDAY=FR", DTStart: base, DueAt: base,
-	})
-	if err != nil {
-		return nil, err
-	}
-	if _, err := s.RecordRun(weekly.ID, schedule.RunResult{
-		At: time.Now().Add(-7 * 24 * time.Hour), Summary: "3 deadlines found, 41 s, model unloaded after",
-		DurationMS: 41000, ResultRef: "Home.md", Status: "ok",
-	}); err != nil {
-		return nil, err
-	}
-	if _, err := s.UpsertDocumentDeadline(schedule.DocumentDeadline{
-		SourceRef: "doc:electricity-dec-2025:debit",
-		Title:     "Electricity direct debit 87.40 EUR",
-		Details:   "From the document Electricity bill December 2025",
-		DueAt:     base.Add(5 * 24 * time.Hour),
-	}); err != nil {
-		return nil, err
-	}
-	for _, in := range []schedule.CreateInput{
-		{Title: "Tax objection: decide", Details: "deadline 2 Jan 2027", DueAt: base.Add(10 * 24 * time.Hour)},
-		{Title: "Send invoices", RRule: "FREQ=MONTHLY;BYDAY=1MO", DTStart: base.Add(14 * 24 * time.Hour), DueAt: base.Add(14 * 24 * time.Hour)},
-		{Title: "AWS bill: add to costs", Details: "waits for the invoice in Documents, then updates the chart",
-			Kind: schedule.KindAgent, Creator: schedule.CreatorAgent,
-			RRule: "FREQ=MONTHLY;BYMONTHDAY=1", DTStart: base.Add(20 * 24 * time.Hour), DueAt: base.Add(20 * 24 * time.Hour)},
-	} {
-		if _, err := s.Create(in); err != nil {
-			return nil, err
-		}
-	}
-	return s, nil
 }
 
 // seedSources fills the Sources store with a Markdown text source and a binary PDF original for browser tests.

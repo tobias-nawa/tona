@@ -26,12 +26,13 @@ const (
 
 // Result is what one call gives back: Text for the model, Summary for the page.
 type Result struct {
-	Text         string
-	Summary      string
-	Failed       bool
-	Changed      bool
-	AutoApproved bool
-	Sources      []chats.WebSource
+	Text            string
+	Summary         string
+	Failed          bool
+	Changed         bool
+	AutoApproved    bool
+	ScheduleChanged bool
+	Sources         []chats.WebSource
 }
 
 // Asker puts a question to the user and returns the answer; false also when nobody answers.

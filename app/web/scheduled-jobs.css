@@ -1,0 +1,76 @@
+/* Copyright the Tona contributors. */
+/* SPDX-License-Identifier: MIT */
+/* In-chat "Schedule these?" approval card and Scheduled run history / 1-click Undo dialog (#287, #292). */
+
+.sched-card {
+  width: 100%; max-width: 560px; padding: 16px 18px; border-radius: 12px;
+  background: var(--canvas); border: 1px solid var(--line-strong);
+  border-left: 3px solid var(--petrol); white-space: normal;
+  display: grid; gap: 12px; margin: 4px 0 10px;
+}
+.sched-card.resolved { gap: 6px; padding: 12px 16px; border-left-color: var(--line-strong); }
+
+.sched-card-head { display: grid; gap: 2px; }
+.sched-card-eyebrow { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--teal); }
+.sched-card-title { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: -0.015em; color: var(--ink); }
+
+.sched-card-items { display: grid; gap: 12px; }
+.sched-card-item { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+.sched-card-item:first-child { padding-top: 0; border-top: 0; }
+.sched-card-item-name { margin: 0; font-size: 14.5px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+
+.sched-facts {
+  display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px;
+  margin: 0; font-size: 13px;
+}
+.sched-facts dt { color: var(--muted); }
+.sched-facts dd { margin: 0; color: var(--ink-soft); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.sched-facts dd.mono { font-family: var(--mono); font-size: 12.5px; }
+
+.sched-card-prompt {
+  margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--rail);
+  border: 1px solid var(--line); font-size: 13px; color: var(--ink-soft); overflow-wrap: anywhere;
+}
+.sched-card-acts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; align-items: center; }
+.sched-card-status { margin: 0; font-size: 13px; color: var(--muted); }
+
+/* Run history dialog */
+.sched-hist-meta {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 6px 12px; margin: -4px 0 12px; font-size: 13px; color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.sched-runs-list { list-style: none; margin: 0 0 16px; padding: 0; display: grid; }
+.sched-run-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 14px; align-items: center;
+  padding: 10px 0; border-top: 1px solid var(--line);
+}
+.sched-run-row:first-child { border-top: 0; padding-top: 2px; }
+.sched-run-main { display: grid; gap: 3px; min-width: 0; }
+.sched-run-top {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px;
+  font-size: 13.5px; font-variant-numeric: tabular-nums;
+}
+.sched-run-top b { color: var(--ink); font-weight: 600; }
+.sched-run-top span { color: var(--muted); font-size: 12.5px; }
+.sched-run-summary { margin: 0; font-size: 13px; color: var(--ink-soft); overflow-wrap: anywhere; }
+.sched-run-acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; }
+.sched-run-tag { font-size: 12px; font-weight: 500; color: var(--muted); }
+.sched-run-tag.warn { color: var(--danger); }
+
+:root[data-theme="dark"] .sched-card { background: var(--compose-bg); }
+:root[data-theme="dark"] .sched-card-prompt { background: var(--surface); }
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .sched-card { background: var(--compose-bg); }
+  :root:not([data-theme="light"]) .sched-card-prompt { background: var(--surface); }
+}
+
+@media (max-width: 760px) {
+  .sched-card { max-width: 100%; padding: 14px; }
+  .sched-card-acts { display: grid; grid-template-columns: 1fr 1fr; }
+  .sched-card-acts button { min-height: 44px; width: 100%; }
+  .sched-run-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .sched-run-acts { justify-content: flex-start; }
+  .sched-run-acts button { min-height: 44px; min-width: 44px; }
+}

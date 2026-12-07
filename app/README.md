@@ -24,6 +24,7 @@ Releases bundle `tona-app` next to `tona` and `tona-server` on Linux, macOS, and
 | Sources | upload (button or drop), list with search and filters, detail, parsed Markdown tables for `.xlsx`/`.csv`/`.tsv`, delete as purge, forget after 90 days; works without the engine ([Sources](#sources)) |
 | Web search | editable query approval card, automatic privacy guard against local notes and documents, unchanged result-link fetching, arbitrary URL approval, and citable web sources ([Web search](#web-search)) |
 | Canvas | versioned blocks per chat (text, table, chart from spreadsheets, image, audio, transcript, key points), chat functions, SVG/PNG chart export, insert into note, audio time marks ([Canvas](#canvas)) |
+| Scheduled | one-off and recurring reminders, document deadlines, scheduled agent jobs with chat approval, 20-runs/day cap, run history, and 1-click Undo ([Scheduled](#scheduled)) |
 | Engine | Start in the chat banner, Start and Stop in Settings; progress while the model loads; the output and the log tail when a start fails ([Engine control](#engine-control)) |
 | Settings | engine address and state, appearance (`System`, `Light`, `Dark`), forgetting of unused sources, sign out |
 
@@ -124,6 +125,17 @@ Each chat has a collapsible canvas pane on desktop (and a bottom sheet on phones
 | Chat functions | list/add/edit/delete blocks, inspect spreadsheets, create/update charts, and list/read sources with the same limits as notes chat (10 steps, 30 calls, 16 KiB per result); calls show above the answer |
 | Time marks | timestamps such as `12:31` in answers jump to the matching audio position and highlight the transcript line when audio or a transcript exists on the canvas |
 | Media | `/media/<source id>` serves only png, jpeg, gif, webp, and common audio types with `nosniff`, sandbox CSP, and range seeking (never SVG) |
+
+## Scheduled
+
+Reminders, scheduled agent jobs, and document deadlines share one SQLite store (`<data-dir>/scheduled.db`, mode 0600, RFC 5545 RRULE subset) designed so `tona-agent` (#289) can open the same file later without migration.
+
+| Part | Rule |
+|---|---|
+| Unified list | User reminders, agent jobs, and document deadlines (#280) appear in one list with creator labels (`you`, `agent, approved by you`, `document`) and due/missed-while-closed catch-up banners (`While tona was closed: N reminders`). |
+| Agent tool `schedule` | Supports `add`, `list`, `pause`, and `delete`. A simple one-off reminder is created directly; anything recurring or loading a model pauses and shows an inline `Schedule these?` approval card (reads, writes, model, expected duration). Declining leaves zero rows in SQLite. |
+| Safety caps | At most 20 agent job runs per UTC day, at most 10 active agent jobs, and at most 5 items per chat proposal. Running jobs cannot create new scheduled jobs, see only granted permissions, and pause when web search approval is needed. |
+| Run history and undo | Every agent job run is stored in `schedule_runs` with timestamp, model, duration, summary, and a pre-write snapshot; History opens from the job row and offers 1-click Undo to revert note edits cleanly. |
 
 ## Engine control
 

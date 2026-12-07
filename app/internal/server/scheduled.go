@@ -22,6 +22,7 @@ func (s *api) scheduledRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/scheduled/{id}/later", s.sessions.require(s.laterScheduled))
 	mux.HandleFunc("POST /api/scheduled/{id}/pause", s.sessions.require(s.pauseScheduled))
 	mux.HandleFunc("POST /api/scheduled/catch-up/dismiss", s.sessions.require(s.dismissCatchUp))
+	s.scheduledRunRoutes(mux)
 }
 
 type scheduledItemDTO struct {
@@ -46,6 +47,9 @@ type scheduledItemDTO struct {
 	LastRunResultRef  string `json:"last_run_result_ref,omitempty"`
 	LastRunStatus     string `json:"last_run_status,omitempty"`
 	SourceRef         string `json:"source_ref,omitempty"`
+	Model             string `json:"model,omitempty"`
+	Reads             string `json:"reads,omitempty"`
+	Writes            string `json:"writes,omitempty"`
 }
 
 func toScheduledDTO(j schedule.Job, now time.Time) scheduledItemDTO {
@@ -75,6 +79,9 @@ func toScheduledDTO(j schedule.Job, now time.Time) scheduledItemDTO {
 		LastRunResultRef:  j.LastRunResultRef,
 		LastRunStatus:     j.LastRunStatus,
 		SourceRef:         j.SourceRef,
+		Model:             j.Model,
+		Reads:             j.Permissions.ReadsSummary(),
+		Writes:            j.Permissions.WritesSummary(),
 	}
 	if !j.DueAt.IsZero() {
 		dto.DueAt = j.DueAt.UTC().Format(time.RFC3339)
@@ -124,12 +131,15 @@ func (s *api) listScheduled(w http.ResponseWriter, _ *http.Request) {
 	if s.cfg.Clock != nil {
 		catchUp = s.cfg.Clock.CatchUpSummary()
 	}
+	usedToday, _ := s.cfg.Schedule.CountAgentRunsOnDay(now)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"items":        items,
-		"due":          due,
-		"due_count":    len(due),
-		"active_count": activeCount,
-		"catch_up":     catchUp,
+		"items":            items,
+		"due":              due,
+		"due_count":        len(due),
+		"active_count":     activeCount,
+		"catch_up":         catchUp,
+		"daily_runs_used":  usedToday,
+		"daily_runs_limit": schedule.MaxAgentRunsPerDay,
 	})
 }
 

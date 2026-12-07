@@ -105,6 +105,7 @@ const view = new ChatView({
     await sources.show();
     await sources.pick(id);
   },
+  onScheduleChanged: () => scheduled.refresh(),
 });
 audioPanel = new AudioTranscriptPanel({
   onInsertChat: (text) => {

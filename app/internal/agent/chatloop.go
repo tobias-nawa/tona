@@ -12,26 +12,32 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/documents"
 	"github.com/tobias-nawa/tona/app/internal/engine"
+	"github.com/tobias-nawa/tona/app/internal/schedule"
 	"github.com/tobias-nawa/tona/app/internal/sources"
 	"github.com/tobias-nawa/tona/app/internal/websearch"
 )
 
-// ChatRunner answers a chat message with the canvas, document query, and web search functions: the same loop and
-// limits as the notes chat (at most MaxSteps requests and MaxCalls calls, results cut), with the function calls kept
-// for this request only. What is stored is the answer, one line per call, and citable web sources.
+// ChatRunner answers a chat message with the canvas, document query, web search, and schedule functions: the same loop
+// and limits as the notes chat (at most MaxSteps requests and MaxCalls calls, results cut), with the function calls
+// kept for this request only. What is stored is the answer, one line per call, and citable web sources.
 type ChatRunner struct {
-	Engine    *engine.Client
-	Canvas    *canvas.Store
-	Sources   *sources.Store
-	Documents *documents.Store       // optional: exposes query_documents (#281)
-	DocSearch documents.TextSearcher // optional: full-text document search for query_documents
-	Web       *websearch.Service     // optional: exposes web_search and web_fetch with approval (#106)
+	Engine            *engine.Client
+	Canvas            *canvas.Store
+	Sources           *sources.Store
+	Documents         *documents.Store       // optional: exposes query_documents (#281)
+	DocSearch         documents.TextSearcher // optional: full-text document search for query_documents
+	Web               *websearch.Service     // optional: exposes web_search and web_fetch with approval (#106)
+	Schedule          *schedule.Store        // optional: exposes schedule tool (#292)
+	ScheduleApprovals *schedule.Approvals    // optional: "Schedule these?" approval broker (#292)
 }
 
 // Run asks the engine with the history and runs the calls it makes. It returns an error only before anything was
 // sent to the browser (the engine did not answer); later failures are "error" events and a Stopped answer.
 func (r *ChatRunner) Run(ctx context.Context, chat string, history []engine.Message, emit Emit) (chats.Message, error) {
-	tools := &Canvas{Store: r.Canvas, Sources: r.Sources, Documents: r.Documents, DocSearch: r.DocSearch, Web: r.Web, Chat: chat}
+	tools := &Canvas{
+		Store: r.Canvas, Sources: r.Sources, Documents: r.Documents, DocSearch: r.DocSearch,
+		Web: r.Web, Schedule: r.Schedule, ScheduleApprovals: r.ScheduleApprovals, Chat: chat,
+	}
 	convo := append([]engine.Message{{Role: "system", Content: ChatSystem()}}, history...)
 	var text, reasoning strings.Builder
 	var ran []chats.Ran
@@ -94,6 +100,9 @@ func runChatTool(ctx context.Context, tools *Canvas, c engine.ToolCall, calls in
 	}
 	if len(res.Sources) > 0 {
 		payload["sources"] = res.Sources
+	}
+	if res.ScheduleChanged {
+		payload["schedule_changed"] = true
 	}
 	emit("tool", payload)
 	return res

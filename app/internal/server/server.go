@@ -34,24 +34,26 @@ const maxBody = chats.MaxContent + 4<<10
 
 // Config is everything the server needs; the caller opens the stores and reads the secrets.
 type Config struct {
-	Port      string // the port it listens on; the Host and Origin checks are built from it
-	Token     string // the app token from LoadToken
-	Engine    *engine.Client
-	Chats     *chats.Store
-	Notes     *notes.Store
-	Sources   *sources.Store        // nil: sources routes answer unavailable
-	Canvas    *canvas.Store         // nil: canvas routes answer unavailable
-	Documents *documents.Store      // nil: documents routes answer unavailable
-	Parser    documents.Parser      // nil: documents use plain-text fallback
-	Schedule  *schedule.Store       // nil: scheduled routes answer unavailable
-	Clock     *schedule.Clock       // nil: no startup catch-up summary
-	Search    Searcher              // nil: the search route answers that it is not available
-	Agent     *agent.Runner         // the chat about the notes
-	ChatAgent *agent.ChatRunner     // the chats, with the functions for their canvas
-	WebSearch *websearch.Service    // nil: web search routes answer unavailable (#106)
-	Control   *enginectl.Controller // nil: the app cannot start or stop the engine
-	Models    *modelctl.Controller  // nil: the app cannot install models
-	Web       fs.FS                 // the UI files, index.html at the root
+	Port              string // the port it listens on; the Host and Origin checks are built from it
+	Token             string // the app token from LoadToken
+	Engine            *engine.Client
+	Chats             *chats.Store
+	Notes             *notes.Store
+	Sources           *sources.Store        // nil: sources routes answer unavailable
+	Canvas            *canvas.Store         // nil: canvas routes answer unavailable
+	Documents         *documents.Store      // nil: documents routes answer unavailable
+	Parser            documents.Parser      // nil: documents use plain-text fallback
+	Schedule          *schedule.Store       // nil: scheduled routes answer unavailable
+	Clock             *schedule.Clock       // nil: no startup catch-up summary
+	ScheduleApprovals *schedule.Approvals   // nil: schedule approval routes answer not found (#292)
+	JobExecutor       *schedule.Executor    // nil: on-demand scheduled job runs unavailable (#292)
+	Search            Searcher              // nil: the search route answers that it is not available
+	Agent             *agent.Runner         // the chat about the notes
+	ChatAgent         *agent.ChatRunner     // the chats, with the functions for their canvas
+	WebSearch         *websearch.Service    // nil: web search routes answer unavailable (#106)
+	Control           *enginectl.Controller // nil: the app cannot start or stop the engine
+	Models            *modelctl.Controller  // nil: the app cannot install models
+	Web               fs.FS                 // the UI files, index.html at the root
 }
 
 // New returns the handler with every check in front of every route.

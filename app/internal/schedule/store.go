@@ -15,16 +15,20 @@ var idPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 // CreateInput holds the fields for a new scheduled entry.
 type CreateInput struct {
-	Title        string
-	Details      string
-	Kind         string // default: KindReminder
-	Creator      string // default: CreatorYou
-	RRule        string
-	TZ           string
-	DTStart      time.Time
-	DueAt        time.Time
-	MissedPolicy string // default: MissedCatchUp
-	SourceRef    string
+	Title               string
+	Details             string
+	Kind                string // default: KindReminder
+	Creator             string // default: CreatorYou
+	RRule               string
+	TZ                  string
+	DTStart             time.Time
+	DueAt               time.Time
+	MissedPolicy        string // default: MissedCatchUp
+	SourceRef           string
+	Prompt              string
+	Model               string
+	Permissions         Permissions
+	ExpectedDurationSec int
 }
 
 // UpdateInput holds editable fields for an existing scheduled entry.
@@ -36,20 +40,28 @@ type UpdateInput struct {
 	DueAt        *time.Time
 	MissedPolicy *string
 	Paused       *bool
+	Prompt       *string
+	Model        *string
+	Permissions  *Permissions
 }
 
 // RunResult records the outcome of one agent job execution (#292).
 type RunResult struct {
-	At         time.Time
-	Summary    string
-	DurationMS int64
-	ResultRef  string
-	Status     string // "ok", "error", "skipped"
+	At               time.Time
+	StartedAt        time.Time
+	Model            string
+	Summary          string
+	DurationMS       int64
+	ResultRef        string
+	Status           string // "ok", "error", "skipped", "capped", "needs_approval"
+	TaskID           string
+	UndoSnapshotJSON string
 }
 
 const selectCols = `id, title, details, kind, creator, rrule, tz, dtstart, due_at, missed_policy,
 	paused, done, snoozed_until, last_run_at, last_run_summary, last_run_duration_ms,
-	last_run_result_ref, last_run_status, source_ref, created_at, updated_at`
+	last_run_result_ref, last_run_status, source_ref, prompt, model, permissions_json,
+	expected_duration_sec, created_at, updated_at`
 
 // List returns all non-done entries (plus paused entries), ordered by next due time ascending.
 func (s *Store) List() ([]Job, error) {
@@ -90,10 +102,33 @@ func (s *Store) Create(in CreateInput) (Job, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.checkCapsLocked(j.Kind); err != nil {
+		return Job{}, err
+	}
 	if err := s.insertLocked(j); err != nil {
 		return Job{}, err
 	}
 	return j, nil
+}
+
+func (s *Store) checkCapsLocked(kind string) error {
+	var total int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM jobs WHERE done = 0`).Scan(&total); err != nil {
+		return err
+	}
+	if total >= MaxActiveJobs {
+		return fmt.Errorf("%w: limit %d active entries", ErrJobCap, MaxActiveJobs)
+	}
+	if kind == KindAgent {
+		var agents int
+		if err := s.db.QueryRow(`SELECT COUNT(*) FROM jobs WHERE done = 0 AND kind = ?`, KindAgent).Scan(&agents); err != nil {
+			return err
+		}
+		if agents >= MaxActiveAgentJobs {
+			return fmt.Errorf("%w: limit %d active agent jobs", ErrJobCap, MaxActiveAgentJobs)
+		}
+	}
+	return nil
 }
 
 func (s *Store) buildJob(in CreateInput) (Job, error) {
@@ -105,19 +140,23 @@ func (s *Store) buildJob(in CreateInput) (Job, error) {
 	if err != nil {
 		return Job{}, err
 	}
+	prompt, err := cleanMultiline(in.Prompt, MaxPrompt)
+	if err != nil {
+		return Job{}, err
+	}
+	model, err := cleanText(in.Model, MaxModel, true)
+	if err != nil {
+		return Job{}, err
+	}
 	kind := defaultIfEmpty(in.Kind, KindReminder)
 	creator := defaultIfEmpty(in.Creator, CreatorYou)
 	policy := defaultIfEmpty(in.MissedPolicy, MissedCatchUp)
 	if !validKind(kind) || !validCreator(creator) || !validPolicy(policy) {
 		return Job{}, ErrInvalid
 	}
-	rrule := strings.TrimSpace(in.RRule)
-	if rrule != "" {
-		r, err := ParseRule(rrule)
-		if err != nil {
-			return Job{}, err
-		}
-		rrule = r.String()
+	rrule, err := normalizeRRule(in.RRule)
+	if err != nil {
+		return Job{}, err
 	}
 	if in.DueAt.IsZero() {
 		return Job{}, fmt.Errorf("%w: due_at is required", ErrInvalid)
@@ -132,30 +171,47 @@ func (s *Store) buildJob(in CreateInput) (Job, error) {
 	}
 	now := s.now()
 	return Job{
-		ID:           id,
-		Title:        title,
-		Details:      details,
-		Kind:         kind,
-		Creator:      creator,
-		RRule:        rrule,
-		TZ:           defaultIfEmpty(in.TZ, "Local"),
-		DTStart:      dtstart.UTC(),
-		DueAt:        in.DueAt.UTC(),
-		MissedPolicy: policy,
-		SourceRef:    strings.TrimSpace(in.SourceRef),
-		CreatedAt:    now,
-		UpdatedAt:    now,
+		ID:                  id,
+		Title:               title,
+		Details:             details,
+		Kind:                kind,
+		Creator:             creator,
+		RRule:               rrule,
+		TZ:                  defaultIfEmpty(in.TZ, "Local"),
+		DTStart:             dtstart.UTC(),
+		DueAt:               in.DueAt.UTC(),
+		MissedPolicy:        policy,
+		SourceRef:           strings.TrimSpace(in.SourceRef),
+		Prompt:              prompt,
+		Model:               model,
+		Permissions:         in.Permissions,
+		ExpectedDurationSec: max(0, in.ExpectedDurationSec),
+		CreatedAt:           now,
+		UpdatedAt:           now,
 	}, nil
+}
+
+func normalizeRRule(raw string) (string, error) {
+	rrule := strings.TrimSpace(raw)
+	if rrule == "" {
+		return "", nil
+	}
+	r, err := ParseRule(rrule)
+	if err != nil {
+		return "", err
+	}
+	return r.String(), nil
 }
 
 func (s *Store) insertLocked(j Job) error {
 	_, err := s.db.Exec(`INSERT INTO jobs (`+selectCols+`)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		j.ID, j.Title, j.Details, j.Kind, j.Creator, j.RRule, j.TZ,
 		fmtTime(j.DTStart), fmtTime(j.DueAt), j.MissedPolicy,
 		boolInt(j.Paused), boolInt(j.Done), fmtTime(j.SnoozedUntil),
 		fmtTime(j.LastRunAt), j.LastRunSummary, j.LastRunDurationMS,
 		j.LastRunResultRef, j.LastRunStatus, j.SourceRef,
+		j.Prompt, j.Model, marshalPermissions(j.Permissions), j.ExpectedDurationSec,
 		fmtTime(j.CreatedAt), fmtTime(j.UpdatedAt))
 	return err
 }
@@ -225,6 +281,27 @@ func applyUpdate(j *Job, in UpdateInput) error {
 	}
 	if in.Paused != nil {
 		j.Paused = *in.Paused
+	}
+	return applyJobAgentFields(j, in)
+}
+
+func applyJobAgentFields(j *Job, in UpdateInput) error {
+	if in.Prompt != nil {
+		p, err := cleanMultiline(*in.Prompt, MaxPrompt)
+		if err != nil {
+			return err
+		}
+		j.Prompt = p
+	}
+	if in.Model != nil {
+		m, err := cleanText(*in.Model, MaxModel, true)
+		if err != nil {
+			return err
+		}
+		j.Model = m
+	}
+	if in.Permissions != nil {
+		j.Permissions = *in.Permissions
 	}
 	return nil
 }
@@ -324,42 +401,27 @@ func (s *Store) SetPaused(id string, paused bool) (Job, error) {
 	return s.Update(id, UpdateInput{Paused: &paused})
 }
 
-// RecordRun saves the latest execution summary/duration/result for an agent job and advances it to the next run.
+// RecordRun saves the latest execution summary/duration/result for an agent job, records run history, and advances
+// the job to its next occurrence.
 func (s *Store) RecordRun(id string, res RunResult) (Job, error) {
-	if !idPattern.MatchString(id) {
-		return Job{}, ErrNotFound
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	j, err := s.getLocked(id)
-	if err != nil {
-		return Job{}, err
-	}
-	j.LastRunAt = res.At.UTC()
-	j.LastRunSummary = res.Summary
-	j.LastRunDurationMS = res.DurationMS
-	j.LastRunResultRef = res.ResultRef
-	j.LastRunStatus = res.Status
-	advanceOrComplete(&j, res.At)
-	j.UpdatedAt = s.now()
-	if err := s.saveLocked(j); err != nil {
-		return Job{}, err
-	}
-	return j, nil
+	j, _, err := s.RecordRunHistory(id, res)
+	return j, err
 }
 
 func (s *Store) saveLocked(j Job) error {
 	_, err := s.db.Exec(`UPDATE jobs SET
 		title=?, details=?, kind=?, creator=?, rrule=?, tz=?, dtstart=?, due_at=?, missed_policy=?,
 		paused=?, done=?, snoozed_until=?, last_run_at=?, last_run_summary=?, last_run_duration_ms=?,
-		last_run_result_ref=?, last_run_status=?, source_ref=?, updated_at=?
+		last_run_result_ref=?, last_run_status=?, source_ref=?, prompt=?, model=?, permissions_json=?,
+		expected_duration_sec=?, updated_at=?
 		WHERE id=?`,
 		j.Title, j.Details, j.Kind, j.Creator, j.RRule, j.TZ,
 		fmtTime(j.DTStart), fmtTime(j.DueAt), j.MissedPolicy,
 		boolInt(j.Paused), boolInt(j.Done), fmtTime(j.SnoozedUntil),
 		fmtTime(j.LastRunAt), j.LastRunSummary, j.LastRunDurationMS,
-		j.LastRunResultRef, j.LastRunStatus, j.SourceRef, fmtTime(j.UpdatedAt),
-		j.ID)
+		j.LastRunResultRef, j.LastRunStatus, j.SourceRef,
+		j.Prompt, j.Model, marshalPermissions(j.Permissions), j.ExpectedDurationSec,
+		fmtTime(j.UpdatedAt), j.ID)
 	return err
 }
 

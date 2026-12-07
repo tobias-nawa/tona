@@ -3,13 +3,14 @@
 // The chat in the middle: messages, live streaming, prefill indicator, compaction, and non-blocking message queue.
 // Text is set with textContent only, so model output can never become markup.
 import { api, notesApi, send } from "./api.js";
-import { welcomeScreen } from "./chat-actions.js";
+import { saveChatNote, welcomeScreen } from "./chat-actions.js";
 import { CompactRecovery, compactDivider } from "./chat-compact.js";
 import { MessageQueue } from "./chat-queue.js";
 import { messageNode, noteNameFrom, ranLine, thinkingBlock } from "./chat-render.js";
 import { ComposerAttachments } from "./composer-attach.js";
 import { buildModelCard } from "./model-card.js";
 import { buildWebApprovalCard, decorateAutoRanLine } from "./web-approval.js";
+import { buildScheduleApprovalCard } from "./scheduled-approval.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -156,27 +157,8 @@ export class ChatView {
     this.input.style.height = `${this.input.scrollHeight}px`;
   }
 
-  async saveToNotes(content) {
-    const base = noteNameFrom(this.chatTitle, content);
-    try {
-      await notesApi.create("", base, content);
-      this.cb.noteSaved?.();
-      return true;
-    } catch (err) {
-      if (err.status === 409) {
-        const stamp = new Date().toISOString().slice(11, 19).replaceAll(":", "");
-        try {
-          await notesApi.create("", `${base} ${stamp}`, content);
-          this.cb.noteSaved?.();
-          return true;
-        } catch (err2) {
-          this.notice(err2.message);
-          return false;
-        }
-      }
-      this.notice(err.message);
-      return false;
-    }
+  saveToNotes(content) {
+    return saveChatNote(notesApi, noteNameFrom(this.chatTitle, content), content, this.cb.noteSaved, (m) => this.notice(m));
   }
 
   renderHistory(chat, msgs) {
@@ -410,18 +392,11 @@ export class ChatView {
     } else if (name === "delta") {
       this.delta(state, data);
     } else if (name === "tool") {
-      this.clearPrefill(state);
-      const line = ranLine(data.summary, data.failed);
-      if (data.auto_approved) decorateAutoRanLine(line, () => this.cb.onWebSettings?.(), (m) => this.notice(m));
-      state.answer.li.insertBefore(line, state.answer.text);
-      if (data.changed) this.cb.canvas?.changed();
-      if (data.sources?.length) this.cb.onWebSources?.();
-      this.scroll();
+      this.handleToolEvent(state, data);
     } else if (name === "web_approval") {
-      this.clearPrefill(state);
-      const card = buildWebApprovalCard(data, { onResolved: () => this.scroll(), onSettingsChanged: () => this.cb.onWebSettings?.(), onError: (m) => this.notice(m) });
-      state.answer.li.insertBefore(card, state.answer.text);
-      this.scroll(true);
+      this.insertApprovalCard(state, buildWebApprovalCard(data, { onResolved: () => this.scroll(), onSettingsChanged: () => this.cb.onWebSettings?.(), onError: (m) => this.notice(m) }));
+    } else if (name === "schedule_approval") {
+      this.insertApprovalCard(state, buildScheduleApprovalCard(data, { onResolved: () => this.scroll(), onError: (m) => this.notice(m) }));
     } else if (name === "context_too_long") {
       this.handleContextTooLong(state);
     } else if (name === "model_missing" && data?.model) {
@@ -429,6 +404,23 @@ export class ChatView {
     } else if (name === "error") {
       this.notice(data.message);
     }
+  }
+
+  handleToolEvent(state, data) {
+    this.clearPrefill(state);
+    const line = ranLine(data.summary, data.failed);
+    if (data.auto_approved) decorateAutoRanLine(line, () => this.cb.onWebSettings?.(), (m) => this.notice(m));
+    state.answer.li.insertBefore(line, state.answer.text);
+    if (data.changed) this.cb.canvas?.changed();
+    if (data.sources?.length) this.cb.onWebSources?.();
+    if (data.schedule_changed) this.cb.onScheduleChanged?.();
+    this.scroll();
+  }
+
+  insertApprovalCard(state, card) {
+    this.clearPrefill(state);
+    state.answer.li.insertBefore(card, state.answer.text);
+    this.scroll(true);
   }
 
   handleContextTooLong(state) {
