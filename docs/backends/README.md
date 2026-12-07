@@ -1,12 +1,12 @@
 # Contributing a backend
 
-Interface and rules. Phases for a new GPU backend: [blueprint.md](blueprint.md). Reference platform:
+Interface and rules. Phases for a new GPU backend: [blueprint.md](blueprint.md). AMD RX 9060 XT hardware profile:
 [reference-platform.md](reference-platform.md). A backend computes the whole forward pass with its own kernels and
 expert strategy; the rest is shared.
 
 ## Ground rules
 
-1. **The reference never gets worse**; it takes no consideration for other backends.
+1. **No supported backend gets worse**; each backend optimizes for its own hardware without compromising others.
 2. **One call, one whole pass**: no single ops (matmul, attention) in the interface.
 3. **Measure, do not guess**: several runs with spread, one file per run under `research/measurements/`.
 
@@ -19,8 +19,8 @@ expert strategy; the rest is shared.
 | `models/<arch>/ref/`: f32 reference | state, slots, checkpoints |
 | `tools/`, `scripts/`, benchmarks | memory plan, expert cache, kernels |
 
-Interface: `engine/core/backend.h` (`tona::backend::Backend`). Reference backend: `engine/backends/hip/` (`gpu::Mega`). New
-backends: `engine/backends/<name>/`, one library each.
+Interface: `engine/core/backend.h` (`tona::backend::Backend`). Existing GPU backends: `engine/backends/hip/`,
+`engine/backends/cuda/`, `engine/backends/metal/`. New backends: `engine/backends/<name>/`, one library each.
 
 ## Selection
 
@@ -46,7 +46,7 @@ Virtual calls cost about 30 per pass of 20-60 ms: not measurable.
 ## The `cpu` backend
 
 `engine/backends/cpu/`: the interface on top of the CPU reference (`cpu/ref.h`), registered on every platform, never taken
-by `auto` (`--backend cpu`). It computes every architecture the reference does, one token after the other, without a
+by `auto` (`--backend cpu`). It computes every supported architecture, one token after the other, without a
 drafter. Its purpose is the whole path without a GPU: `tools/cpu_backend_check.py` (tokens and logits against the
 reference, bit-identical passes of any width) and `tools/e2e_cpu.py` (install, start, chat, stop, uninstall on Linux,
 macOS and Windows; CI jobs `e2e-cpu`, `engine-macos`, `engine-windows`). Speed is not a goal.
@@ -120,15 +120,15 @@ registry; `tona-hip-gen` and the other `tona-hip-*` tools run the HIP backend on
 Evidence (goldens, quality check, benchmarks) is per model: a pull request names the model(s) it measured, the rest are
 "not measured" and can be taken over in the issue.
 
-- **Supported (reference / maintained):** maintainers own the hardware (or a named maintainer provides public CI on their
-  hardware); release-blocking for the reference platform; all gates, goldens and benchmarks pass.
+- **Supported:** maintainers own the hardware (or a named maintainer provides public CI on their
+  hardware); release-blocking for supported profiles with maintainer hardware or public CI; all gates, goldens and benchmarks pass.
 - **Experimental:** a named maintainer and docs, off by default (build option), no release guarantee; removed without a
   maintainer.
 - **Not supported:** no GPU backend for this hardware yet.
 
 ### Time limits
 
-Procedure: [maintainer.md](../maintain/maintainer.md#4-backend-contribution). A broken backend never blocks a reference release.
+Procedure: [maintainer.md](../maintain/maintainer.md#4-backend-contribution). An experimental backend never blocks a release.
 
 | Step | Limit |
 |---|---|
