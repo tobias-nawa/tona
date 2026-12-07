@@ -49,10 +49,10 @@ func TestSendMessageWithImageAndTextAttachments(t *testing.T) {
 	}
 
 	msgs, _ := seen["messages"].([]any)
-	if len(msgs) != 1 {
-		t.Fatalf("expected 1 engine message, got %d", len(msgs))
+	if len(msgs) != 2 {
+		t.Fatalf("expected 2 engine messages (system + user), got %d", len(msgs))
 	}
-	turn, _ := msgs[0].(map[string]any)
+	turn, _ := msgs[1].(map[string]any)
 	parts, ok := turn["content"].([]any)
 	if !ok || len(parts) != 2 {
 		t.Fatalf("expected multimodal content parts array of length 2, got %#v", turn["content"])

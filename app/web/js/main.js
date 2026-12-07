@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Start: sign in with the token from the link, then wire the panels, the chat and the dialogs.
 import { api } from "./api.js";
+import { Canvas } from "./canvas.js";
 import { ChatView } from "./chat.js";
 import { ModelSwitcher } from "./composer-models.js";
 import { ChatList } from "./list.js";
@@ -16,6 +17,7 @@ const $ = (id) => document.getElementById(id);
 let current = null; // id of the open chat, or null for a new one
 const list = new ChatList(open);
 const notes = new Notes(screen);
+const canvas = new Canvas({ onOpen: () => setCanvas(true) });
 const sources = new Sources(screen);
 let selectTab = null;
 let pickSection = null;
@@ -49,9 +51,18 @@ const engine = new EngineControl(() => {
 });
 const view = new ChatView({
   ensureChat,
+  canvas: {
+    can: () => canvas.canJump(),
+    jump: (t) => canvas.jump(t),
+    changed: () => {
+      canvas.reload();
+      setCanvas(true);
+    },
+  },
   updated: (meta) => {
     list.upsert(meta);
     $("chat-title").textContent = meta.title;
+    canvas.setTitle(meta.title);
   },
   reload: (id) => (id === current ? open(id, true) : null),
   engineDown: () => checkEngine(),
@@ -93,6 +104,7 @@ async function ensureChat() {
   list.upsert(chat);
   list.select(chat.id);
   view.show(chat);
+  await canvas.open(chat.id, chat.title);
   return chat.id;
 }
 
@@ -109,6 +121,7 @@ async function open(id, isReload = false) {
     const chat = await api.chat(id);
     current = id;
     list.select(id);
+    await canvas.open(id, chat.title);
     view.show(chat);
     if (selectTab) {
       selectTab("chats");
@@ -125,6 +138,7 @@ function newChat() {
   view.cancelForSwitch();
   current = null;
   list.select(null);
+  canvas.open(null, "");
   view.show(null);
   view.notice("");
   if (selectTab) {

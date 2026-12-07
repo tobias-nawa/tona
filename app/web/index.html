@@ -344,14 +344,19 @@
   <aside id="canvas-pane" class="canvas" aria-label="Canvas">
     <div class="chead">
       <div class="chead-left">
-        <h3>Canvas</h3>
+        <h3 id="cv-title">Canvas</h3>
+        <span id="cv-count" class="canvas-state"></span>
       </div>
       <button id="canvas-close" class="icon-btn" type="button" title="Close canvas" aria-label="Close canvas">
         <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
       </button>
     </div>
     <div class="canvas-body">
-      <p class="add">Documents and artifacts from this chat will appear here.</p>
+      <p id="cv-notice" class="notice" role="alert" hidden></p>
+      <div id="cv-blocks" class="cvblocks"></div>
+      <p id="cv-empty" class="muted small">Documents and artifacts from this chat will appear here.</p>
+      <button id="cv-add" class="add" type="button" disabled>+ Add text, table, image, or audio</button>
+      <button id="cv-deleted" class="textlink small cv-del" type="button" hidden>Deleted blocks</button>
     </div>
   </aside>
 
@@ -441,10 +446,51 @@
   </div>
 </dialog>
 
-<dialog id="canvas-sheet" class="sheet" aria-labelledby="canvas-title">
-  <h2 id="canvas-title">Canvas</h2>
-  <p class="muted">Results of this chat will appear here.</p>
+<dialog id="canvas-sheet" class="sheet" aria-labelledby="cv-title-sheet">
+  <div class="chead chead-sheet">
+    <h2 id="cv-title-sheet">Canvas</h2>
+    <span id="cv-count-sheet" class="canvas-state"></span>
+  </div>
+  <p id="cv-notice-sheet" class="notice" role="alert" hidden></p>
+  <div id="cv-blocks-sheet" class="cvblocks"></div>
+  <p id="cv-empty-sheet" class="muted small">Documents and artifacts from this chat will appear here.</p>
+  <button id="cv-add-sheet" class="add" type="button" disabled>+ Add text, table, image, or audio</button>
+  <button id="cv-deleted-sheet" class="textlink small cv-del" type="button" hidden>Deleted blocks</button>
   <button class="bigbtn ghost" type="button" data-close>Close</button>
+</dialog>
+
+<dialog id="blk-dialog" class="wide" aria-labelledby="blk-heading">
+  <form id="blk-form">
+    <h2 id="blk-heading">Add a block</h2>
+    <p id="blk-error" class="notice" role="alert" hidden></p>
+    <label class="lbl" for="blk-type">Type</label>
+    <select id="blk-type"></select>
+    <label class="lbl" for="blk-title">Title</label>
+    <input id="blk-title" type="text" maxlength="120" autocomplete="off" required>
+    <div id="blk-body-row">
+      <label class="lbl" for="blk-body">Content</label>
+      <textarea id="blk-body" class="editor" rows="8" spellcheck="true" maxlength="65536"></textarea>
+    </div>
+    <div id="blk-source-row" hidden>
+      <label class="lbl" for="blk-source">File from Sources</label>
+      <select id="blk-source"></select>
+    </div>
+    <div id="blk-caption-row" hidden>
+      <label class="lbl" for="blk-caption">Caption</label>
+      <input id="blk-caption" type="text" maxlength="500" autocomplete="off">
+    </div>
+    <p id="blk-hint" class="muted small"></p>
+    <div class="btns">
+      <button class="ghost" type="button" id="blk-cancel">Cancel</button>
+      <button class="send" type="submit">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="blk-history" class="wide" aria-labelledby="blk-history-title">
+  <h2 id="blk-history-title">History</h2>
+  <ul id="blk-history-list" class="plainlist"></ul>
+  <div class="btns"><button class="send" type="button" id="blk-history-close">Close</button></div>
 </dialog>
 
 <dialog id="chat-sheet" class="sheet" aria-labelledby="chat-sheet-title">

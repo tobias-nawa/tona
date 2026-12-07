@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/tobias-nawa/tona/app/internal/agent"
+	"github.com/tobias-nawa/tona/app/internal/canvas"
 	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/enginectl"
@@ -31,19 +32,21 @@ const maxBody = chats.MaxContent + 4<<10
 
 // Config is everything the server needs; the caller opens the stores and reads the secrets.
 type Config struct {
-	Port     string // the port it listens on; the Host and Origin checks are built from it
-	Token    string // the app token from LoadToken
-	Engine   *engine.Client
-	Chats    *chats.Store
-	Notes    *notes.Store
-	Sources  *sources.Store        // nil: sources routes answer unavailable
-	Schedule *schedule.Store       // nil: scheduled routes answer unavailable
-	Clock    *schedule.Clock       // nil: no startup catch-up summary
-	Search   Searcher              // nil: the search route answers that it is not available
-	Agent    *agent.Runner         // the chat about the notes
-	Control  *enginectl.Controller // nil: the app cannot start or stop the engine
-	Models   *modelctl.Controller  // nil: the app cannot install models
-	Web      fs.FS                 // the UI files, index.html at the root
+	Port      string // the port it listens on; the Host and Origin checks are built from it
+	Token     string // the app token from LoadToken
+	Engine    *engine.Client
+	Chats     *chats.Store
+	Notes     *notes.Store
+	Sources   *sources.Store        // nil: sources routes answer unavailable
+	Canvas    *canvas.Store         // nil: canvas routes answer unavailable
+	Schedule  *schedule.Store       // nil: scheduled routes answer unavailable
+	Clock     *schedule.Clock       // nil: no startup catch-up summary
+	Search    Searcher              // nil: the search route answers that it is not available
+	Agent     *agent.Runner         // the chat about the notes
+	ChatAgent *agent.ChatRunner     // the chats, with the functions for their canvas
+	Control   *enginectl.Controller // nil: the app cannot start or stop the engine
+	Models    *modelctl.Controller  // nil: the app cannot install models
+	Web       fs.FS                 // the UI files, index.html at the root
 }
 
 // New returns the handler with every check in front of every route.
@@ -74,6 +77,7 @@ func New(cfg Config) http.Handler {
 	s.noteChatRoutes(mux)
 	s.scheduledRoutes(mux)
 	s.sourceRoutes(mux)
+	s.canvasRoutes(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "No such API route.")
 	})

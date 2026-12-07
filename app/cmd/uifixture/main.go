@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/tobias-nawa/tona/app/internal/agent"
+	"github.com/tobias-nawa/tona/app/internal/canvas"
 	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/enginectl"
@@ -208,9 +209,14 @@ func run(dir, port, ctlPort, enginePort string) error {
 	if err != nil {
 		return err
 	}
+	sheets, err := seedCanvas(dir, store, files)
+	if err != nil {
+		return err
+	}
+	chatAgent := &agent.ChatRunner{Engine: client, Canvas: sheets, Sources: files}
 	runner := &agent.Runner{Engine: client, Notes: pages, Find: syncer.FindNotes, History: hist, Confirms: &agent.Confirms{}}
 	app := server.NewHTTPServer(server.New(server.Config{Port: port, Token: token, Engine: client, Chats: store, Notes: pages,
-		Sources: files, Schedule: sched, Clock: clk, Search: syncer, Control: ctl, Models: models, Agent: runner, Web: web.Files}))
+		Sources: files, Canvas: sheets, ChatAgent: chatAgent, Schedule: sched, Clock: clk, Search: syncer, Control: ctl, Models: models, Agent: runner, Web: web.Files}))
 	app.Addr = "127.0.0.1:" + port
 	control := &http.Server{Addr: "127.0.0.1:" + ctlPort, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/models" {
@@ -376,4 +382,40 @@ func seedSources(dir string) (*sources.Store, error) {
 		}
 	}
 	return files, nil
+}
+
+// seedCanvas opens the canvas store and adds sample blocks to the "Rust lifetimes" chat for browser tests.
+func seedCanvas(dir string, store *chats.Store, files *sources.Store) (*canvas.Store, error) {
+	sheets, err := canvas.Open(filepath.Join(dir, "canvas"), func(id, kind string) bool {
+		src, err := files.Get(id)
+		if err != nil {
+			return false
+		}
+		have, _ := sources.MediaType(src.Name)
+		return have == kind
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range store.List() {
+		if m.Title != "Rust lifetimes" {
+			continue
+		}
+		if _, err := sheets.Add(m.ID, canvas.Model, canvas.KeyPoints, "Borrow checker summary", canvas.Content{
+			Points: []canvas.Point{
+				{Text: "Each value has one owner."},
+				{Text: "References must not outlive their owner."},
+			},
+		}, ""); err != nil {
+			return nil, err
+		}
+		if _, err := sheets.Add(m.ID, canvas.Model, canvas.Table, "Lifetime rules", canvas.Content{
+			Columns: []string{"Case", "Fix"},
+			Rows:    [][]string{{"Dangling ref", "Move value to outer scope"}, {"Mutable alias", "Shorten borrow scope"}},
+		}, ""); err != nil {
+			return nil, err
+		}
+		break
+	}
+	return sheets, nil
 }

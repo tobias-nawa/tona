@@ -55,9 +55,16 @@ type Message struct {
 	Content        string       `json:"content"`
 	Reasoning      string       `json:"reasoning,omitempty"`
 	Attachments    []Attachment `json:"attachments,omitempty"`
+	Ran            []Ran        `json:"ran,omitempty"` // what the chat did on the canvas for this answer
 	CompactedCount int          `json:"compacted_count,omitempty"`
 	Time           time.Time    `json:"time"`
 	Stopped        bool         `json:"stopped,omitempty"`
+}
+
+// Ran is one line of what the model did while it answered, such as "Added Key points to the canvas".
+type Ran struct {
+	Text   string `json:"text"`
+	Failed bool   `json:"failed,omitempty"`
 }
 
 // Meta is what the chat list shows.
@@ -160,6 +167,14 @@ func (s *Store) Get(id string) (Chat, error) {
 		return Chat{}, ErrNotFound
 	}
 	return s.read(id)
+}
+
+// Has reports whether a chat with this id exists.
+func (s *Store) Has(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.metas[id]
+	return ok
 }
 
 // Rename sets a new title.

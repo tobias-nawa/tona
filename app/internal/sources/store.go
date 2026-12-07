@@ -454,3 +454,32 @@ func (s *Store) purge(id string) error {
 	}
 	return nil
 }
+
+var mediaTypes = map[string][2]string{
+	".png": {"image", "image/png"}, ".jpg": {"image", "image/jpeg"}, ".jpeg": {"image", "image/jpeg"},
+	".gif": {"image", "image/gif"}, ".webp": {"image", "image/webp"},
+	".mp3": {"audio", "audio/mpeg"}, ".wav": {"audio", "audio/wav"}, ".ogg": {"audio", "audio/ogg"},
+	".oga": {"audio", "audio/ogg"}, ".opus": {"audio", "audio/ogg"}, ".m4a": {"audio", "audio/mp4"},
+	".aac": {"audio", "audio/aac"}, ".flac": {"audio", "audio/flac"},
+}
+
+// MediaType says whether a file name is an image or audio the page may show or play, and its content type. The list
+// is short on purpose: no SVG (it can carry script), nothing else.
+func MediaType(name string) (kind, mime string) {
+	m := mediaTypes[strings.ToLower(filepath.Ext(name))]
+	return m[0], m[1]
+}
+
+// Media opens the stored file to play or show it, without counting a use: a player asks for the same file in many
+// ranges.
+func (s *Store) Media(id string) (*os.File, Source, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	src, err := s.meta(id)
+	if err != nil {
+		return nil, Source{}, err
+	}
+	p, _ := s.path(id, "original")
+	f, err := os.Open(p)
+	return f, src, err
+}

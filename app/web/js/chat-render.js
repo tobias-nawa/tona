@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // DOM node builders for chat turns, thinking blocks, and prefill indicators (strict CSP, DOM only).
 import { assistantActions, userActions } from "./chat-actions.js";
+import { linkTimeMarks } from "./chat-marks.js";
 import { renderSentChips } from "./composer-attach.js";
 import { renderMarkdown } from "./markdown.js";
 
@@ -41,10 +42,21 @@ export function noteNameFrom(title, content) {
   return base || "Chat note";
 }
 
-function messageBody(m, streaming) {
+// ranLine renders a quiet summary of a tool call above an assistant answer.
+export function ranLine(summary, failed) {
+  const line = el("div", failed ? "ran-line failed" : "ran-line");
+  const [verb, ...rest] = summary.split(" ");
+  line.append(el("b", "", verb), ` ${rest.join(" ")}`);
+  return line;
+}
+
+function messageBody(m, streaming, marks) {
   if (m.role === "assistant" && !streaming) {
     const body = el("div", "md");
     body.append(renderMarkdown(m.content || "", EMPTY_LINKS, () => {}));
+    if (marks && marks.can()) {
+      linkTimeMarks(body, marks.jump);
+    }
     return body;
   }
   if (m.role === "user") {
@@ -77,11 +89,14 @@ function messageActionRow(m, opts) {
 export function messageNode(m, opts = {}) {
   const li = el("li", `msg ${m.role}`);
   const streaming = Boolean(opts.streaming);
-  const parts = { li, thinking: null, prefill: null, text: messageBody(m, streaming) };
+  const parts = { li, thinking: null, prefill: null, text: messageBody(m, streaming, opts.marks) };
   if (m.reasoning) {
     const label = opts.thinkLabel || (streaming ? "Thinking..." : "Thought");
     parts.thinking = thinkingBlock(m.reasoning, streaming, label);
     li.append(parts.thinking);
+  }
+  for (const r of m.ran || []) {
+    li.append(ranLine(r.text, r.failed));
   }
   if (streaming && m.role === "assistant" && !m.content && !m.reasoning) {
     li.classList.add("is-prefilling");

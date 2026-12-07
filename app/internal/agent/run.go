@@ -93,7 +93,7 @@ func (r *Runner) loop(ctx context.Context, env *Env, page, task string, emit Emi
 			emit("error", map[string]string{"error": "engine_error", "message": "The engine did not answer: " + err.Error()})
 			return nil
 		}
-		msg, err := r.collect(ctx, stream, emit)
+		msg, err := collect(ctx, stream, emit)
 		stream.Close()
 		msg.Task = task
 		if err != nil || len(msg.Calls) == 0 {
@@ -114,7 +114,7 @@ func (r *Runner) loop(ctx context.Context, env *Env, page, task string, emit Emi
 }
 
 // collect reads one answer: it relays the text to the browser and returns the message with its function calls.
-func (r *Runner) collect(ctx context.Context, s *engine.Stream, emit Emit) (Msg, error) {
+func collect(ctx context.Context, s *engine.Stream, emit Emit) (Msg, error) {
 	var text, reasoning strings.Builder
 	msg := Msg{Role: "assistant"}
 	var err error
