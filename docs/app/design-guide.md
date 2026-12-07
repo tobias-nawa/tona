@@ -8,8 +8,9 @@ surfaces, the canonical light-mode Tuna logo (`docs/brand/tona-logo-light.svg`),
 
 1. **One full-height sidebar, no global topbar.** On desktop (`>= 768px`), a `244px` neutral `#f7f7f8` rail runs from
    top to bottom with a `1px` `#e9e9ec` edge. It holds the Tuna logo at the top, a single borderless navigation list
-   (`New chat`, `Search`, `Notes`, `Sources`, `Scheduled`), the `Recents` list, and a quiet `Settings` + `Local` dot
-   footer. Never stack a global topbar across the top of the app over per-column headers.
+   (`New chat`, `Search`, `Notes`, `Sources`, `Scheduled`), the `Recents` list, and a quiet `Settings` footer (show
+   connection status only when the engine is offline or needs action). Never stack a global topbar across the top of
+   the app over per-column headers.
 2. **Maximum white reading space.** The main column is `#ffffff` with a quiet, borderless `48px` header (title, `...`
    menu for secondary actions like Rename and Delete, and a single canvas toggle when a document is attached). Keep
    reading prose centered around `680px` max width at `15px` (`1.65` line height).
@@ -50,12 +51,12 @@ surfaces, the canonical light-mode Tuna logo (`docs/brand/tona-logo-light.svg`),
 ## Anti-AI-slop rules
 
 - **No washed-out pastel tinting** across neutral surfaces or borders.
-- **No neon mint or emerald status dots** (`#34d399`, Tailwind `emerald-400`) on white or light surfaces. Show local
-  status with quiet plain text or grounded Signal Teal `#0e7c7b`.
+- **No neon mint or emerald status dots** (`#34d399`, Tailwind `emerald-400`) on white or light surfaces. Do not show
+  permanent healthy-state indicators; surface status only when something is offline or needs attention.
 - **No bordered button chrome bars** (`[Search] [Scheduled] [Settings]` boxes in a topbar). Use borderless nav rows
   with `1.5px` monoline SVG icons.
-- **No decorative pills, vanity badges, or card-in-card nesting** (no `Private`, `v3 saved`, or colored status dots
-  next to document titles).
+- **No decorative pills, vanity badges, or card-in-card nesting** (no `Local`, `Runs on this PC`, `Private`, `v3 saved`,
+  or colored status dots next to document titles). Users already know Tona runs locally.
 - **No emoji as UI icons**, no purple gradients, no glassmorphism, no decorative drop shadows on flat cards.
 - **Code copy buttons never overlap code:** place the language label and `Copy` control in their own quiet top row
   inside the code block, never `position: absolute` over `<pre>` lines.

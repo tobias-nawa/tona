@@ -24,12 +24,13 @@ Reject any draft that contains any of the following:
 
 - Washed-out pastel tinting across neutral backgrounds, borders, or cards (such as pale teal `#eef6f6` washes
   everywhere). Neutral surfaces stay achromatic; brand color stays bold and deliberate.
-- Neon mint or emerald status dots (`#34d399` / Tailwind `emerald-400`) on light surfaces. Use grounded Signal Teal
-  `#0e7c7b` or plain text instead.
+- Neon mint or emerald status dots (`#34d399` / Tailwind `emerald-400`) on light surfaces, or permanent healthy-state
+  dots when everything is working normally. Show status only when the engine is offline or needs user action.
 - Two competing dark primary blocks stacked together (for example a dark `New chat` button directly above a dark active
   chat row).
 - Global topbars filled with bordered buttons stacked on top of per-column headers.
-- Decorative pills, vanity badges, marketing copy inside app chrome, or colored status dots next to document titles.
+- Decorative pills, vanity badges, marketing copy inside app chrome (such as `Local`, `Runs on this PC`, or `Private`),
+  or colored status dots next to document titles.
 - Emojis used as UI icons (always use crisp `1.5px` monoline SVGs), purple gradients, glassmorphism, or cards nested
   inside cards.
 - Absolutely positioned `Copy` buttons overlapping `<pre>` code lines on narrow viewports.
