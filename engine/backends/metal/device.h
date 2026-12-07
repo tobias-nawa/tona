@@ -41,6 +41,13 @@ public:
     void keepalive_reads(const std::vector<id<MTLBuffer>>& bufs) {
         if (keep_) keep_->reads(bufs);
     }
+    Buf& dequant_scratch(uint64_t bytes) {
+        if (!deq_.b || deq_.b.length < bytes) {
+            if (deq_.b) release(deq_);
+            deq_ = floats((bytes + 3) / 4);
+        }
+        return deq_;
+    }
 
 private:
     id<MTLDevice> dev_ = nil;
@@ -48,6 +55,7 @@ private:
     id<MTLLibrary> lib_ = nil;
     std::map<std::string, id<MTLComputePipelineState>> pipes_;
     uint64_t allocated_ = 0;
+    Buf deq_;
     // Probe (TONA_METAL_PIN_OWN=1): every buffer of floats() in a residency set on the queue, so pages the GPU has not
     // used for a while (decode's during a long prefill) stay resident;
     // research/measurements/2026-11-15-mac-cold-submit.log

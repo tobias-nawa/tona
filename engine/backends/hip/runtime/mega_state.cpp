@@ -266,6 +266,8 @@ void Mega::reset() {
     awaiting_commit_ = false;
     mtrk_.on_reset();
     trunk_ok_ = false;
+    snap_valid_ = false;
+    snap_tokens_.clear();
     stats_.nan_reported = false;  // one warning per request
     shrink_slot_kv(cur_slot_);
 }

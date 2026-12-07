@@ -11,7 +11,8 @@
 
 namespace tona::cuda::ministral3 {
 
-constexpr int kM3AttnSplits = 16;
+constexpr int kM3AttnSplitsDefault = 16;
+constexpr int kM3AttnSplitsMax = 64;
 
 struct RmsNormF16Args {
     const float* x;

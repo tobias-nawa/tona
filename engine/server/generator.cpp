@@ -91,7 +91,10 @@ void Generator::reset_calib() {
         return;
     }
     calib_[0] = spec::DraftCalib<7>({0.758, 0.065, -0.253, -0.522, -0.023, -0.533, -0.808, -1.099});
-    calib_[1] = spec::DraftCalib<7>({0.582, -0.694, -0.436, -0.552, 0.203, -0.178, -0.054, -0.141});
+    static const bool dfl_sample = tona::env::integer("TONA_DFLASH_SAMPLE", 1) != 0;
+    calib_[1] = (dfl_sample && dfl_ && !dfl_->has_dspark())
+                    ? spec::DraftCalib<7>()
+                    : spec::DraftCalib<7>({0.582, -0.694, -0.436, -0.552, 0.203, -0.178, -0.054, -0.141});
 }
 
 Stop Generator::generate(int max_tokens, const std::function<bool(int32_t)>& on_token, const Sampling& smp) {

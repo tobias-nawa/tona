@@ -279,8 +279,14 @@ void Pass::dn_recur(Dispatch& d, const DeltaNetWeights& w, int i, const Recurren
     bar(d);
     d.run("dn_l2", {conv_}, p, n1(ceil_div(2ull * h_.dn_k_heads * in.nb, 4)), n1(128));
     bar(d);
-    d.run("dn_step", {r_in.state[i], r_out.state[i], conv_, in.alpha, in.beta, w_.vec(w.dt_bias), w_.vec(w.a), in.out},
-          p, MTLSizeMake(2, nv, 1), n1(256));
+    if (env::integer("TONA_METAL_DN_SUB8", 1) != 0)
+        d.run(in.nb <= 8 ? "dn_step_sub8_dec" : "dn_step_sub8",
+              {r_in.state[i], r_out.state[i], conv_, in.alpha, in.beta, w_.vec(w.dt_bias), w_.vec(w.a), in.out}, p,
+              MTLSizeMake(8, nv, 1), n1(128));
+    else
+        d.run("dn_step",
+              {r_in.state[i], r_out.state[i], conv_, in.alpha, in.beta, w_.vec(w.dt_bias), w_.vec(w.a), in.out}, p,
+              MTLSizeMake(2, nv, 1), n1(256));
 }
 
 void Pass::replay_dn(id<MTLComputeCommandEncoder> enc, State& st, int m) {
@@ -436,17 +442,8 @@ void Pass::attend_prefill(Dispatch& d, int i, State& st, const PassIn& in) {
         }
         return;
     }
-    AttnTParams p{h_.n_head,
-                  h_.n_head_kv,
-                  hd,
-                  2 * nq,
-                  nq,
-                  DENSE_BLOCK,
-                  (uint32_t)in.pos,
-                  (uint32_t)in.nb,
-                  0,
-                  0,
-                  1.0f / std::sqrt((float)hd)};
+    const float inv = 1.0f / std::sqrt((float)hd);
+    AttnTParams p{h_.n_head, h_.n_head_kv, hd, 2 * nq, nq, DENSE_BLOCK, (uint32_t)in.pos, (uint32_t)in.nb, 0, 0, inv};
     for (uint32_t t = 0; t < (uint32_t)in.nb;) {
         const uint32_t sl = attn_sizer_.next((uint64_t)in.pos + t, (uint32_t)in.nb - t);
         attend_pos = (uint64_t)in.pos + t, attend_tok = sl, part(d, "attend");

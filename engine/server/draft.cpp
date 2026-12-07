@@ -7,6 +7,7 @@
 #include <cstdlib>
 
 #include "base/env.h"
+#include "server/draft_walk.h"
 #include "server/generator.h"
 #include "server/generator_env.h"
 
@@ -68,13 +69,17 @@ void Generator::chain_draw(Stream& s) {
     if (!s.qs) return;
     Dist q = make_dist_rows(
         backend_.mtp_logits(), backend_.mtp_rows(), [&](size_t r) { return backend_.mtp_token(r); }, s.smp);
+    // Capture unwatermarked mode mass before mark_dist reweights q: under Leviathan rejection sampling, min(1, D/Q)
+    // tracks model alignment rather than Q(x_sampled), so using q.p[0] avoids cutting the chain on valid tail draws.
+    const double peak = q.p.empty() ? 0.0 : q.p[0];
     if (s.wm) {  // the draft comes from the marked distribution too, so it keeps its chance of being accepted
         watermark::Cursor c = s.wm_base;
         for (const int32_t t : s.blk) c.advance(wm_tables_, t);
         mark_dist(s, c, q, false);
     }
     s.qd.push_back(std::move(q));
-    s.ch_pk.token = sample(s.qd.back(), s.rng), s.ch_pk.q = s.qd.back().prob(s.ch_pk.token);
+    s.ch_pk.token = sample(s.qd.back(), s.rng);
+    s.ch_pk.q = peak;
 }
 
 void Generator::chain_begin(Stream& s, bool multi, int n_o, double e_o) {
@@ -161,6 +166,40 @@ void Generator::draft_dflash_gated(Stream& s, int n_max) {
     s.raw_q.clear(), s.probs.clear();
 }
 
+std::vector<int32_t> Generator::select_dflash_tokens(Stream& s) {
+    // TONA_DFLASH_SAMPLE=0: greedy draft as before (only DFlash2 uses target-scale logits; LiLiCorr cosine scores and
+    // GPU-only DSpark stay on their existing greedy walk)
+    static const bool dfl_sample = tona::env::integer("TONA_DFLASH_SAMPLE", 1) != 0;
+    if (dfl_->has_lilicorr() || dfl_->has_dspark()) {
+        std::vector<int32_t> picked;
+        if (backend_.draft_lilicorr_result(picked, s.probs))
+            check_lilicorr_gpu(*dfl_, backend_, picked, s.probs);
+        else
+            picked = dfl_->select_lilicorr(backend_.draft_logits(), backend_.draft_hidden(), backend_.draft_anchor(),
+                                           &s.probs);
+        return picked;
+    }
+    if (!dfl_sample || s.greedy)
+        return dfl_->select(s.last, backend_.draft_logits(), backend_.draft_gate(), s.nd + 1, &s.probs);
+    s.probs.clear();
+    watermark::Cursor wm_cur = s.wm_base;
+    if (s.wm) wm_cur.advance(wm_tables_, s.last);
+    SampleWalkCtx ctx{
+        s.smp,
+        s.rng,
+        s.wm ? std::function<void(Dist&)>([&](Dist& q) { mark_dist(s, wm_cur, q, false); })
+             : std::function<void(Dist&)>{},
+        s.wm ? std::function<void(int32_t)>([&](int32_t tok) { wm_cur.advance(wm_tables_, tok); })
+             : std::function<void(int32_t)>{},
+        s.qd,
+        s.probs,
+    };
+    return dfl_->select(s.last, backend_.draft_logits(), backend_.draft_gate(), s.nd + 1, nullptr,
+                        [&](const std::vector<int32_t>& cand, const std::vector<float>& sc) {
+                            return pick_cand_sampled(cand.data(), sc.data(), cand.size(), ctx);
+                        });
+}
+
 void Generator::draft_dflash(Stream& s, int n_max) {
     const int64_t d = m_.dims().d_model;
     std::vector<float> emb((size_t)(s.nd + 1) * d);
@@ -169,18 +208,9 @@ void Generator::draft_dflash(Stream& s, int n_max) {
     backend_.set_draft_anchor(s.last);
     backend_.draft(pending_, emb.data(), s.nd + 1);
     pending_ = 0;
-    std::vector<int32_t> picked;
-    if (dfl_->has_lilicorr() || dfl_->has_dspark()) {
-        if (backend_.draft_lilicorr_result(picked, s.probs))
-            check_lilicorr_gpu(*dfl_, backend_, picked, s.probs);
-        else
-            picked = dfl_->select_lilicorr(backend_.draft_logits(), backend_.draft_hidden(), backend_.draft_anchor(),
-                                           &s.probs);
-    } else {
-        picked = dfl_->select(s.last, backend_.draft_logits(), backend_.draft_gate(), s.nd + 1, &s.probs);
-    }
+    const std::vector<int32_t> picked = select_dflash_tokens(s);
     for (int32_t t : picked) s.blk.push_back(t);
-    const int nd_keep = std::min(s.nd, n_max);
+    const int nd_keep = std::min({s.nd, n_max, (int)picked.size()});
     // Calibrated: p_i = sigmoid(w * logit(q_i) + b_i), fitted to the acceptances so far
     static const bool calib = tona::env::integer("TONA_DRAFT_CALIB", 1) != 0;
     s.raw_q.assign(s.probs.begin(), s.probs.begin() + nd_keep);
@@ -200,6 +230,7 @@ void Generator::draft_dflash(Stream& s, int n_max) {
     if (calib && ++s.probe % 32 == 0) best = nd_keep;
     const int fixed_k = forced_draft_width();
     s.blk.resize(1 + (fixed_k > 0 ? std::min(fixed_k, nd_keep) : full ? nd_keep : best));
+    if (s.qd.size() > s.blk.size() - 1) s.qd.resize(s.blk.size() - 1);
 }
 
 // Block for the next pass: last and drafts (thinking close, history, MTP head or DFlash2), at most cap tokens.
@@ -237,6 +268,7 @@ bool Generator::draft(Stream& s, int cap, bool multi, int n_o, double e_o, bool 
     }
     // Do not draft past max_tokens
     s.blk.resize(std::min<size_t>(s.blk.size(), (size_t)(s.max_tokens - s.n + 1)));
+    if (s.qd.size() > s.blk.size() - 1) s.qd.resize(s.blk.size() - 1);
     return true;
 }
 

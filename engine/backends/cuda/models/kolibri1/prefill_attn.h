@@ -90,9 +90,10 @@ struct SlidePrepPfArgs {
     const float* v;
     __half* pf_k;
     __half* pf_v;
+    const double* inv_freq;
     int64_t pos0;
     int prev, nh, nkv;
-    float eps, base;
+    float eps;
 };
 
 // RMSNorm + NeoX RoPE for sliding prefill: Q in-place, K/V -> pf_k/pf_v[prev + b]. Grid: (nh + nkv, n), 128 thr.
@@ -102,14 +103,14 @@ static __global__ void k_kolibri_sliding_prep_pf(SlidePrepPfArgs a) {
     __shared__ float s_x[128];
     if (blk < a.nh) {
         float* qh = a.q + (static_cast<int64_t>(b) * a.nh + blk) * 128;
-        head_rmsnorm_neox_128(qh, a.q_norm, s_x, pos, a.eps, a.base);
+        head_rmsnorm_neox_128(qh, a.q_norm, s_x, pos, a.eps, a.inv_freq);
         qh[tid] = s_x[tid];
         return;
     }
     const int kh = blk - a.nh;
     const float* kin = a.k + (static_cast<int64_t>(b) * a.nkv + kh) * 128;
     const float* vin = a.v + (static_cast<int64_t>(b) * a.nkv + kh) * 128;
-    head_rmsnorm_neox_128(kin, a.k_norm, s_x, pos, a.eps, a.base);
+    head_rmsnorm_neox_128(kin, a.k_norm, s_x, pos, a.eps, a.inv_freq);
     const int64_t dst = (static_cast<int64_t>(a.prev + b) * a.nkv + kh) * 128;
     a.pf_k[dst + tid] = __float2half_rn(s_x[tid]);
     a.pf_v[dst + tid] = __float2half_rn(vin[tid]);
@@ -290,9 +291,10 @@ struct SparseAttnPfArgs {
     float scale;
 };
 
-// GQA-12 shared-KV NVFP4 sparse attention -> FP16 output: 12 warps unpack each NVFP4 K/V head ONCE into smem.
+// GQA-12 shared-KV tiled NVFP4 sparse attention -> FP16 output: 12 warps unpack 12 KV cells in parallel into smem.
 // Grid: (nkv, n), blockDim = 384 (12 warps).
 static __global__ void k_kolibri_sparse_attn_pf(SparseAttnPfArgs a) {
+    constexpr int kTile = 12;
     const int kvh = blockIdx.x, b = blockIdx.y;
     const int warp = threadIdx.x >> 5, lane = threadIdx.x & 31;
     const int gqa = a.nh / a.nkv, qh = kvh * gqa + warp;
@@ -307,28 +309,34 @@ static __global__ void k_kolibri_sparse_attn_pf(SparseAttnPfArgs a) {
             *reinterpret_cast<const float4*>(a.q + (static_cast<int64_t>(b) * a.nh + qh) * 128 + lane * 4);
         qr[0] = q4.x * a.scale, qr[1] = q4.y * a.scale, qr[2] = q4.z * a.scale, qr[3] = q4.w * a.scale;
     }
-    __shared__ float s_k[128], s_v[128];
+    __shared__ float s_k[kTile][128], s_v[kTile][128];
     float m_max = -INFINITY, l_sum = 0.0f;
-    for (int i = 0; i < nc; ++i) {
-        const uint8_t* row = a.kv + static_cast<int64_t>(cl[i]) * kv_stride;
-        if (threadIdx.x < 128) {
-            s_k[threadIdx.x] = nvfp4_read_val(row + static_cast<int64_t>(kvh) * kNvfp4HeadBytes, threadIdx.x);
-            s_v[threadIdx.x] = nvfp4_read_val(row + static_cast<int64_t>(a.nkv + kvh) * kNvfp4HeadBytes, threadIdx.x);
+    for (int i = 0; i < nc; i += kTile) {
+        const int cnt = min(kTile, nc - i);
+        if (warp < cnt) {
+            const uint8_t* row = a.kv + static_cast<int64_t>(cl[i + warp]) * kv_stride;
+            if (lane < 16) {
+                nvfp4_unpack_warp_128(row + static_cast<int64_t>(kvh) * kNvfp4HeadBytes, s_k[warp], lane);
+            } else {
+                nvfp4_unpack_warp_128(row + static_cast<int64_t>(a.nkv + kvh) * kNvfp4HeadBytes, s_v[warp], lane - 16);
+            }
         }
         __syncthreads();
         if (valid_h) {
-            const float4 k4 = *reinterpret_cast<const float4*>(s_k + lane * 4);
-            float dot = fmaf(qr[0], k4.x, fmaf(qr[1], k4.y, fmaf(qr[2], k4.z, qr[3] * k4.w)));
+            for (int r = 0; r < cnt; ++r) {
+                const float4 k4 = *reinterpret_cast<const float4*>(s_k[r] + lane * 4);
+                float dot = fmaf(qr[0], k4.x, fmaf(qr[1], k4.y, fmaf(qr[2], k4.z, qr[3] * k4.w)));
 #pragma unroll
-            for (int off = 16; off > 0; off >>= 1) dot += __shfl_xor_sync(0xFFFFFFFFu, dot, off);
-            const float nm = fmaxf(m_max, dot);
-            const float al = (m_max == -INFINITY) ? 0.0f : __expf(m_max - nm);
-            const float pw = __expf(dot - nm);
-            l_sum = l_sum * al + pw;
-            m_max = nm;
-            const float4 v4 = *reinterpret_cast<const float4*>(s_v + lane * 4);
-            acc[0] = fmaf(pw, v4.x, acc[0] * al), acc[1] = fmaf(pw, v4.y, acc[1] * al);
-            acc[2] = fmaf(pw, v4.z, acc[2] * al), acc[3] = fmaf(pw, v4.w, acc[3] * al);
+                for (int off = 16; off > 0; off >>= 1) dot += __shfl_xor_sync(0xFFFFFFFFu, dot, off);
+                const float nm = fmaxf(m_max, dot);
+                const float al = (m_max == -INFINITY) ? 0.0f : __expf(m_max - nm);
+                const float pw = __expf(dot - nm);
+                l_sum = l_sum * al + pw;
+                m_max = nm;
+                const float4 v4 = *reinterpret_cast<const float4*>(s_v[r] + lane * 4);
+                acc[0] = fmaf(pw, v4.x, acc[0] * al), acc[1] = fmaf(pw, v4.y, acc[1] * al);
+                acc[2] = fmaf(pw, v4.z, acc[2] * al), acc[3] = fmaf(pw, v4.w, acc[3] * al);
+            }
         }
         __syncthreads();
     }
@@ -343,6 +351,107 @@ static __global__ void k_kolibri_sparse_attn_pf(SparseAttnPfArgs a) {
 static __global__ void k_kolibri_moe_fix_add(const int64_t* acc, const float* sh_d, float* y, int n) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < n) y[i] = kern::det_from_fix(acc[i]) + sh_d[i];
+}
+
+struct QTileScoreCtx {
+    const int32_t (*s_qm)[kKolibriRouteMax][32];
+    const float (*s_qs)[kKolibriRouteMax][8];
+    const uint8_t* k0;
+    int cnt;
+    int n_route;
+    uint8_t active;
+};
+
+__device__ __forceinline__ void score_key_qtile(const QTileScoreCtx& c, float (&acc)[4][kKolibriRouteMax]) {
+    for (int q = 0; q < c.cnt; ++q)
+        for (int h = 0; h < c.n_route; ++h) acc[q][h] = 0.0f;
+    for (int blk = 0; blk < 8; ++blk) {
+        const float sb = e4m3_decode(c.k0[64 + blk]);
+        if (sb == 0.0f) continue;
+        const uint2 raw = *reinterpret_cast<const uint2*>(c.k0 + blk * 8);
+        const int32_t kb0 = pack4_e2m1_i8_x2(raw.x & 0xFFu, (raw.x >> 8) & 0xFFu);
+        const int32_t kb1 = pack4_e2m1_i8_x2((raw.x >> 16) & 0xFFu, (raw.x >> 24) & 0xFFu);
+        const int32_t kb2 = pack4_e2m1_i8_x2(raw.y & 0xFFu, (raw.y >> 8) & 0xFFu);
+        const int32_t kb3 = pack4_e2m1_i8_x2((raw.y >> 16) & 0xFFu, (raw.y >> 24) & 0xFFu);
+        for (int q = 0; q < c.cnt; ++q) {
+            if (!(c.active & (1u << q))) continue;
+            for (int h = 0; h < c.n_route; ++h) {
+                const float sc = c.s_qs[q][h][blk] * sb;
+                if (sc == 0.0f) continue;
+                const int32_t* qm = &c.s_qm[q][h][blk * 4];
+                int32_t dp = __dp4a(qm[0], kb0, 0);
+                dp = __dp4a(qm[1], kb1, dp);
+                dp = __dp4a(qm[2], kb2, dp);
+                dp = __dp4a(qm[3], kb3, dp);
+                acc[q][h] = fmaf(sc, static_cast<float>(dp) * 0.25f, acc[q][h]);
+            }
+        }
+    }
+}
+
+__device__ __forceinline__ uint8_t qtile_active_mask(const SparseScoreArgs& a, int b0, int cnt, int j, int thresh_ctx) {
+    uint8_t active = 0;
+    const int blk_idx = j / a.pblk;
+    for (int q = 0; q < cnt; ++q) {
+        const int ctx = a.step->pos + b0 + q + 1;
+        if (ctx <= thresh_ctx || j >= ctx - kKolibriRecent) continue;
+        const uint8_t* pm = a.pool_mask ? (a.pool_mask + static_cast<int64_t>(b0 + q) * a.max_blk) : nullptr;
+        if (pm && !pm[blk_idx]) {
+            a.scores[static_cast<int64_t>(b0 + q) * a.max_ctx + j] = -INFINITY;
+        } else {
+            active |= static_cast<uint8_t>(1u << q);
+        }
+    }
+    return active;
+}
+
+// 4-query tiled prefill key scorer: reads each NVFP4 K0 key once from DRAM and scores up to 4 query tokens in parallel.
+// Grid: (n_tiles, (nb + 3) / 4), blockDim = 256. Bit-exact to k_kolibri_sparse_score_keys.
+static __global__ void k_kolibri_sparse_score_keys_pf(SparseScoreArgs a, int nb) {
+    constexpr int kQT = 4;
+    const int b0 = blockIdx.y * kQT, cnt = min(kQT, nb - b0);
+    const int n_route = min(a.nh / a.nkv, kKolibriRouteMax);
+    const float inv = 1.0f / (static_cast<float>(n_route) * sqrtf(128.0f));
+    const int thresh_ctx = a.topk + kKolibriSink + kKolibriRecent;
+    int max_mid = 0;
+    for (int q = 0; q < cnt; ++q) {
+        const int ctx = a.step->pos + b0 + q + 1;
+        if (ctx > thresh_ctx) max_mid = max(max_mid, ctx - kKolibriRecent);
+    }
+    if (max_mid <= kKolibriSink) return;
+
+    __shared__ int32_t s_qm[kQT][kKolibriRouteMax][32];
+    __shared__ float s_qs[kQT][kKolibriRouteMax][8];
+    for (int q = 0; q < cnt; ++q) {
+        const uint8_t* qr = a.q_route + static_cast<int64_t>(b0 + q) * kKolibriRouteMax * kNvfp4HeadBytes;
+        load_q_route_smem(qr, n_route, s_qm[q], s_qs[q]);
+    }
+    const int64_t kv_stride = static_cast<int64_t>(2) * a.nkv * kNvfp4HeadBytes;
+    const int stride = gridDim.x * blockDim.x;
+    for (int j = kKolibriSink + blockIdx.x * blockDim.x + threadIdx.x; j < max_mid; j += stride) {
+        const uint8_t active = qtile_active_mask(a, b0, cnt, j, thresh_ctx);
+        if (!active) continue;
+        float acc[kQT][kKolibriRouteMax];
+        score_key_qtile({s_qm, s_qs, a.kv + static_cast<int64_t>(j) * kv_stride, cnt, n_route, active}, acc);
+        for (int q = 0; q < cnt; ++q) {
+            if (!(active & (1u << q))) continue;
+            float tot = 0.0f;
+            for (int h = 0; h < n_route; ++h)
+                if (acc[q][h] > 0.0f) tot += acc[q][h];
+            a.scores[static_cast<int64_t>(b0 + q) * a.max_ctx + j] = tot * inv;
+        }
+    }
+}
+
+inline void launch_kolibri_sparse_score_pf(const SparseScoreArgs& sa, int nb, cudaStream_t s) {
+    k_kolibri_sparse_score_pool<<<nb, 256, 0, s>>>(sa);
+    if (nb >= 4) {
+        const int tiles = (nb >= 64) ? 8 : 16;
+        k_kolibri_sparse_score_keys_pf<<<dim3(tiles, (nb + 3) / 4), 256, 0, s>>>(sa, nb);
+    } else {
+        k_kolibri_sparse_score_keys<<<dim3(64, nb), 256, 0, s>>>(sa);
+    }
+    k_kolibri_sparse_score_select<<<nb, 256, 0, s>>>(sa);
 }
 
 }  // namespace tona::cuda::kolibri

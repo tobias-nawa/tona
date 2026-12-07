@@ -21,10 +21,12 @@ inline bool wide_mv_enabled() {
     return on;
 }
 
-// f(std::integral_constant<int, nb>) for nb = 2..8
+// f(std::integral_constant<int, nb>) for nb = 1..8
 template <typename F>
 inline void by_nb(int nb, F&& f) {
     switch (nb) {
+        case 1:
+            return f(std::integral_constant<int, 1>{});
         case 2:
             return f(std::integral_constant<int, 2>{});
         case 3:
@@ -47,53 +49,69 @@ inline void launch_rows(const MatvecArgs& a, cudaStream_t st) {
     by_nb(a.nb, [&](auto n) { dispatch_q8_rows<T, decltype(n)::value, R>(a, st); });
 }
 
-// NVFP4: R rows per lane group up to 4 tokens (one weight read per R rows, no Tensor-Core padding to 8 columns), on the
-// 18560-row SSM input up to 7; Tensor Cores above. The 2- and 4-tile Tensor-Core kernel leads in the matvec bench from
-// 3 tokens (4096x8192 at 4 tokens 610 against 478 GB/s), but a pass at width 3, 6 and 7 was 2 to 3 % slower with that
-// dispatch (research/measurements/2026-11-29-cuda-w20c-3090ti.md, section 7)
+// NVFP4: R rows per lane group (one weight read per R rows, no Tensor-Core padding to 8 columns). For out_rows >= 8192
+// (Bolt ssm_in 18560x4096 and Q/K/V 12288x4096), multi-row beats staged MMA up to nb = 8; smaller out_rows <= 4096
+// keep one-row at nb = 1 and staged MMA at nb = 5..8.
 inline bool launch_wide_nvfp4(const MatvecArgs& a, cudaStream_t st) {
-    if (a.k > 512 && (a.nb <= 4 || (a.nb <= 7 && a.out_rows >= 16384))) {
-        if (a.nb == 2)
+    if (a.nb < 2) return false;
+    if (a.k > 512) {
+        if (a.nb == 2 || (a.nb == 8 && a.out_rows >= 8192)) {
             launch_rows<40, 2>(a, st);
-        else
+            return true;
+        }
+        if (a.nb <= 4 || (a.nb <= 7 && a.out_rows >= 8192)) {
             launch_rows<40, 4>(a, st);
-        return true;
+            return true;
+        }
     }
     if (!mma::staged_usable<40>(a)) return false;
     mma::launch_staged<40>(a, st);
     return true;
 }
 
-// Q8_0: rows for short rows (k <= 1024: Tensor-Core tiles of 16 rows starve, 480 GB/s), for the LM head and up to
-// 3 tokens; Tensor Cores for the 4096-wide projections from 4 tokens (640 to 710 against 470 to 630 GB/s)
+// Q8_0: rows for short rows (k <= 1024), LM head, and out_rows >= 4096 (beats staged MMA by +76%..+133% on sm_89);
+// Tensor Cores for tall-narrow projections (out_rows < 4096, k > 1024) at nb >= 2.
 inline bool launch_wide_q8_0(const MatvecArgs& a, cudaStream_t st) {
-    const bool rows = a.k <= 1024 || a.out_rows >= 65536 || (a.nb <= 3 && a.out_rows >= 4096);
-    if (rows || !mma::staged_usable<8>(a))
+    if (a.nb < 2) return false;
+    if (a.k <= 1024 || a.out_rows >= 65536) {
         launch_rows<8, 4>(a, st);
-    else
-        mma::launch_staged<8>(a, st);
+        return true;
+    }
+    if (a.out_rows >= 4096) {
+        if (a.nb <= 6)
+            launch_rows<8, 2>(a, st);
+        else
+            launch_rows<8, 4>(a, st);
+        return true;
+    }
+    if (!mma::staged_usable<8>(a)) {
+        launch_rows<8, 4>(a, st);
+        return true;
+    }
+    mma::launch_staged<8>(a, st);
     return true;
 }
 
-// IQ2_XXS: R = 4 has the better even widths, R = 2 the odd ones (register allocation)
-inline bool launch_wide_iq2xxs(const MatvecArgs& a, cudaStream_t st) {
-    if ((a.k & 255) != 0) return false;
+// IQ2_XXS / IQ2_XS: SMEM-staged grid + R rows per lane group for nb = 2..8 (nb == 1 keeps 2 rows/warp for 128-SM fill)
+template <uint32_t T>
+inline bool launch_wide_iq2(const MatvecArgs& a, cudaStream_t st) {
+    if (a.nb < 2 || (a.k & 255) != 0) return false;
     if (a.nb == 6 || a.nb == 8)
-        launch_rows<16, 4>(a, st);
+        launch_rows<T, 4>(a, st);
     else
-        launch_rows<16, 2>(a, st);
+        launch_rows<T, 2>(a, st);
     return true;
 }
 
-// BF16/F16: the one-row kernel is as fast up to 4 tokens on rows above 256
+// BF16/F16: vectorized multi-token kernel reads weights once for nb = 2..8
 template <bool IsBf16>
 inline bool launch_wide_f16(const MatvecArgs& a, cudaStream_t st) {
-    if (!is_f16_v8_aligned(a) || (a.nb <= 4 && a.out_rows > 256)) return false;
+    if (a.nb < 2 || !is_f16_v8_aligned(a)) return false;
     by_nb(a.nb, [&](auto n) { dispatch_f16_v8_rows<IsBf16, decltype(n)::value>(a, st); });
     return true;
 }
 
-// true: the matvec ran on a wide kernel
+// true: the matvec ran on a wide or multi-row kernel
 inline bool launch_matvec_wide(uint32_t type, const MatvecArgs& a, cudaStream_t st) {
     if (a.exp_ids || a.nb < 2 || a.nb > 8 || !wide_mv_enabled()) return false;
     switch (type) {
@@ -102,7 +120,9 @@ inline bool launch_matvec_wide(uint32_t type, const MatvecArgs& a, cudaStream_t 
         case 8:
             return launch_wide_q8_0(a, st);
         case 16:
-            return launch_wide_iq2xxs(a, st);
+            return launch_wide_iq2<16>(a, st);
+        case 17:
+            return launch_wide_iq2<17>(a, st);
         case 30:
             return launch_wide_f16<true>(a, st);
         case 1:

@@ -383,8 +383,40 @@ std::vector<int32_t> DFlash::select_lilicorr(const float* logits, const float* p
     return lilicorr_->select(logits, pass_hidden, anchor_ctx, probs, lattice);
 }
 
+namespace {
+
+// Top-k in one pass (like partial_sort with ties going to the smaller index, only without sorting all V):
+// indices ascend, so on a tie the earlier insertion wins; the list is sorted descending.
+std::vector<int32_t> top_k_candidates(const float* lg, int64_t V, int64_t top_k) {
+    std::vector<int32_t> cand;
+    cand.reserve((size_t)top_k + 1);
+    for (int64_t c = 0; c < V; c++) {
+        if ((int64_t)cand.size() == top_k && !(lg[c] > lg[cand.back()])) continue;
+        auto at =
+            std::upper_bound(cand.begin(), cand.end(), (int32_t)c, [&](int32_t a, int32_t b) { return lg[a] > lg[b]; });
+        cand.insert(at, (int32_t)c);
+        if ((int64_t)cand.size() > top_k) cand.pop_back();
+    }
+    return cand;
+}
+
+float greedy_top_prob(const std::vector<double>& sc, double best_s) {
+    double z = 0.0;
+    for (double v : sc) z += std::exp(v - best_s);
+    return (float)(1.0 / z);
+}
+
+int argmax_index(const std::vector<double>& sc) {
+    int best = 0;
+    for (size_t i = 1; i < sc.size(); i++)
+        if (sc[i] > sc[(size_t)best]) best = (int)i;
+    return best;
+}
+
+}  // namespace
+
 std::vector<int32_t> DFlash::select(int32_t last, const float* logits, const float* gate, int n,
-                                    std::vector<float>* probs) const {
+                                    std::vector<float>* probs, const PickFn& pick) const {
     if (lilicorr_) throw std::runtime_error("DFlash: select called on a LiLiCorr drafter; use select_lilicorr");
     if (probs) probs->clear();
     const int64_t V = (int64_t)target_.lm_head()->dims[1];
@@ -395,42 +427,36 @@ std::vector<int32_t> DFlash::select(int32_t last, const float* logits, const flo
         return out;
     };
     // Selector: top-k per position, score(p -> s) = logit(s) + sum over r of next[s]_r * prev[p]_r * gate_r; walk
-    // greedily
+    // greedily unless a sampled picker callback is provided
     std::vector<int32_t> out, prev_cand{last};
+    std::vector<double> sc((size_t)top_k_);
+    std::vector<float> sc_f32((size_t)top_k_);
     int prev_k = 0;
     for (int i = 1; i < n; i++) {
-        const float* lg = logits + (i - 1) * V;
         std::vector<float> clean_row;
-        lg = nan_free_row(lg, V, clean_row, i - 1);
-        // Top-k in one pass (like partial_sort with ties going to the smaller index, only without sorting all V):
-        // indices ascend, so on a tie the earlier insertion wins; the list is sorted descending
-        std::vector<int32_t> cand;
-        cand.reserve((size_t)top_k_ + 1);
-        for (int64_t c = 0; c < V; c++) {
-            if ((int64_t)cand.size() == top_k_ && !(lg[c] > lg[cand.back()])) continue;
-            auto at = std::upper_bound(cand.begin(), cand.end(), (int32_t)c,
-                                       [&](int32_t a, int32_t b) { return lg[a] > lg[b]; });
-            cand.insert(at, (int32_t)c);
-            if ((int64_t)cand.size() > top_k_) cand.pop_back();
-        }
+        const float* lg = nan_free_row(logits + (i - 1) * V, V, clean_row, i - 1);
+        const std::vector<int32_t> cand = top_k_candidates(lg, V, top_k_);
         const auto pr = row(*sel_prev_, prev_cand[(size_t)prev_k]);
         const float* gi = gate + (i - 1) * rank_;
-        int best = 0;
-        double best_s = -INFINITY;
-        std::vector<double> sc((size_t)top_k_);
         for (int64_t kk = 0; kk < top_k_; kk++) {
             const auto nx = row(*sel_next_, cand[(size_t)kk]);
             double s = lg[cand[(size_t)kk]];
             for (int64_t r = 0; r < rank_; r++) s += (double)nx[(size_t)r] * pr[(size_t)r] * gi[r];
             sc[(size_t)kk] = s;
-            if (s > best_s) best_s = s, best = (int)kk;
+            sc_f32[(size_t)kk] = (float)s;
         }
-        if (probs) {
-            double z = 0;
-            for (double v : sc) z += std::exp(v - best_s);
-            probs->push_back((float)(1.0 / z));
+        int best = 0;
+        bool stop = false;
+        if (pick) {
+            const int r = pick(cand, sc_f32);
+            stop = r < 0;
+            best = std::clamp(stop ? (-r - 1) : r, 0, (int)top_k_ - 1);
+        } else {
+            best = argmax_index(sc);
+            if (probs) probs->push_back(greedy_top_prob(sc, sc[(size_t)best]));
         }
         out.push_back(cand[(size_t)best]);
+        if (stop) break;
         prev_cand = cand, prev_k = best;
     }
     return out;
