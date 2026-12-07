@@ -49,7 +49,7 @@ Other hardware: tell your coding agent "optimize Tona for my hardware" ([docs/co
 | Command | Does |
 |---|---|
 | `tona` | open the control center (starts setup on first run) |
-| `tona app` | open the local browser chat and Markdown notes (`--no-open`, `url`) |
+| `tona app` | open the local chat and Markdown notes app in a native window (`--browser`, `--no-open`, `url`) |
 | `tona api` | print OpenAI and Anthropic API endpoints (`http://127.0.0.1:8662`) and masked key (`--show-key`) |
 | `tona setup` | run the guided setup again (tasks, languages, models, options) |
 | `tona start` / `stop` / `restart` | start, stop, or restart the local server |

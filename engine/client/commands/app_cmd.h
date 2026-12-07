@@ -1,28 +1,42 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// `tona app [args...]`: launch the local browser chat and notes app (`tona-app`), opening the browser by default.
+// `tona app [args...]`: launch `tona-app` in a native OS WebView window by default, or in the browser (`--browser`).
 #pragma once
 
 #include <filesystem>
+#include <functional>
 #include <iosfwd>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "client/env.h"
+#include "client/window/window.h"
 
 namespace tona::client {
+
+struct AppRuntime {
+    window::DisplayEnv display = window::current_display_env();
+    std::function<window::Result(const window::Spec&, std::string&)> open_window = window::open_native;
+    std::function<bool(const std::string&)> open_browser{};
+};
 
 // Locate the `tona-app` binary: sibling of `self_exe`, else `<root>/current/bin/tona-app` (release) or
 // `<repo>/work/build/app/tona-app` (checkout). Returns nullopt when not found.
 std::optional<std::filesystem::path> find_app_binary(const Env& env, const std::filesystem::path& self_exe);
 
-// Prepare arguments for `tona-app`: prepends `--open` unless `--no-open` (stripped), `--open`/`-open`, `url`, or
-// `--help`/`-h`/`-help` is present.
+// Prepare arguments for `tona-app` for a specific launch mode.
+std::vector<std::string> build_app_args(const std::vector<std::string>& args, window::LaunchMode mode);
+
+// Prepare browser/passthrough arguments for `tona-app` (defaults to `--open` unless `--no-open`, `url`, or `--help`).
 std::vector<std::string> build_app_args(const std::vector<std::string>& args);
 
-// Find and run `tona-app` with `args` (everything after `app`). Returns `tona-app`'s exit code, or 1 on error.
+// Find and run `tona-app` with `args` (everything after `app`), using default platform window/browser behavior.
 int run_app_command(const Env& env, const std::vector<std::string>& args, std::ostream& err,
                     const std::filesystem::path& self_exe = {});
+
+// Same as run_app_command with injectable display, window, and browser hooks for tests.
+int run_app_command_with(const Env& env, const std::vector<std::string>& args, std::ostream& err,
+                         const std::filesystem::path& self_exe, const AppRuntime& runtime);
 
 }  // namespace tona::client

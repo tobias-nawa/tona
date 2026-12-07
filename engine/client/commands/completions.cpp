@@ -32,7 +32,7 @@ _tona_completions() {
             COMPREPLY=( $(compgen -W "--url --tab --start" -- "${cur}") )
             ;;
         app)
-            COMPREPLY=( $(compgen -W "--no-open url" -- "${cur}") )
+            COMPREPLY=( $(compgen -W "--browser --no-open url" -- "${cur}") )
             ;;
         setup)
             COMPREPLY=( $(compgen -W "--yes --models --print --json --dry-run --help" -- "${cur}") )
@@ -81,7 +81,7 @@ _tona() {
     local -a commands
     commands=(
         'top:open the terminal control centre'
-        'app:open the local chat and notes browser app'
+        'app:open the local chat and notes app'
         'setup:run the guided setup'
         'start:start the local server'
         'stop:stop the local server'
@@ -113,7 +113,7 @@ _tona() {
 
     case "$words[2]" in
         top) _arguments '--url[server URL]:url:' '--tab[initial tab]:tab:(start models agents settings)' '--start[start server if down]' ;;
-        app) _arguments '--no-open[do not open the browser]' '1:action:(url)' ;;
+        app) _arguments '--browser[open in the web browser]' '--no-open[do not open a window or browser]' '1:action:(url)' ;;
         setup) _arguments '--yes[accept defaults]' '--models[model ids]:models:' '--print[print plan]' '--json[JSON output]' '--dry-run[no changes]' '--help[show help]' ;;
         status|doctor) _arguments '--json[JSON output]' ;;
         api) _arguments '--show-key[reveal API key]' '--json[JSON output]' ;;
@@ -137,7 +137,7 @@ fi
 constexpr const char* kFish = R"(# fish completion for tona
 complete -c tona -f
 complete -c tona -n "__fish_use_subcommand" -a top -d 'Open the terminal control centre'
-complete -c tona -n "__fish_use_subcommand" -a app -d 'Open the local chat and notes browser app'
+complete -c tona -n "__fish_use_subcommand" -a app -d 'Open the local chat and notes app'
 complete -c tona -n "__fish_use_subcommand" -a setup -d 'Run the guided setup'
 complete -c tona -n "__fish_use_subcommand" -a start -d 'Start the local server'
 complete -c tona -n "__fish_use_subcommand" -a stop -d 'Stop the local server'
@@ -163,7 +163,8 @@ complete -c tona -n "__fish_use_subcommand" -a help -d 'Show command usage'
 complete -c tona -n "__fish_use_subcommand" -l version -d 'Show version, platform and backend'
 complete -c tona -n "__fish_seen_subcommand_from status doctor api models detect setup" -l json -d 'Machine-readable JSON output'
 complete -c tona -n "__fish_seen_subcommand_from api" -l show-key -d 'Reveal the API key'
-complete -c tona -n "__fish_seen_subcommand_from app" -l no-open -d 'Do not open the browser'
+complete -c tona -n "__fish_seen_subcommand_from app" -l browser -d 'Open in the web browser'
+complete -c tona -n "__fish_seen_subcommand_from app" -l no-open -d 'Do not open a window or browser'
 complete -c tona -n "__fish_seen_subcommand_from app" -a url -d 'Print the sign-in URL'
 complete -c tona -n "__fish_seen_subcommand_from models" -a get -d 'Download a model'
 complete -c tona -n "__fish_seen_subcommand_from models" -l task -d 'Filter models by task'
@@ -192,7 +193,7 @@ Register-ArgumentCompleter -Native -CommandName tona -ScriptBlock {
         $sub = $elements[1].Extent.Text
         $pool = switch ($sub) {
             'top'         { @('--url', '--tab', '--start') }
-            'app'         { @('--no-open', 'url') }
+            'app'         { @('--browser', '--no-open', 'url') }
             'setup'       { @('--yes', '--models', '--print', '--json', '--dry-run', '--help') }
             'status'      { @('--json') }
             'doctor'      { @('--json') }

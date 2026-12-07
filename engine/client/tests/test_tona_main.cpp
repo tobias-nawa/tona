@@ -122,6 +122,7 @@ struct Rig {
             "TONA_INSTALL_DIR=" + root_dir.string(),
             "XDG_STATE_HOME=" + (dir.path() / "state").string(),
             "TONA_PORT=" + std::to_string(kPort),
+            "TONA_APP_NO_WINDOW=1",
             std::string("SystemRoot=") + (sysroot ? sysroot : "C:\\Windows"),
         };
         std::vector<char> env_block;
@@ -159,6 +160,7 @@ struct Rig {
                                          "TONA_INSTALL_DIR=" + root_dir.string(),
                                          "XDG_STATE_HOME=" + (dir.path() / "state").string(),
                                          "TONA_PORT=" + std::to_string(kPort),
+                                         "TONA_APP_NO_WINDOW=1",
                                          target.string()};
         std::istringstream words(args);
         argv.insert(argv.end(), std::istream_iterator<std::string>(words), std::istream_iterator<std::string>());
@@ -371,6 +373,8 @@ void test_app_command() {
     fs::permissions(fake_app, fs::perms::owner_all);
     const Result bare = rig.run("app");
     EXPECT(bare.code == 0 && bare.out == "app:--open\n");
+    const Result browser = rig.run("app --browser");
+    EXPECT(browser.code == 0 && browser.out == "app:--open\n");
     const Result no_open = rig.run("app --no-open --port 8669");
     EXPECT(no_open.code == 0 && no_open.out == "app:--port 8669\n");
     const Result url = rig.run("app url");

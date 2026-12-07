@@ -33,10 +33,24 @@ set(TONA_CLIENT_SOURCES ${CMAKE_CURRENT_LIST_DIR}/views/text.cpp ${CMAKE_CURRENT
     ${CMAKE_CURRENT_LIST_DIR}/commands/manage_cmd.cpp
     ${CMAKE_CURRENT_LIST_DIR}/commands/app_cmd.cpp
     ${CMAKE_CURRENT_LIST_DIR}/commands/completions.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/detect_cmd.cpp)
+    ${CMAKE_CURRENT_LIST_DIR}/detect_cmd.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/window/window.cpp)
+if(APPLE)
+    enable_language(OBJCXX)
+    set(CMAKE_OBJCXX_STANDARD 23)
+    list(APPEND TONA_CLIENT_SOURCES ${CMAKE_CURRENT_LIST_DIR}/window/window_macos.mm)
+    set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/window/window_macos.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    set(TONA_WINDOW_LIBS "-framework Cocoa" "-framework WebKit")
+elseif(WIN32)
+    list(APPEND TONA_CLIENT_SOURCES ${CMAKE_CURRENT_LIST_DIR}/window/window_win.cpp)
+    set(TONA_WINDOW_LIBS user32 ole32 advapi32 shell32 uuid)
+else()
+    list(APPEND TONA_CLIENT_SOURCES ${CMAKE_CURRENT_LIST_DIR}/window/window_linux.cpp)
+    set(TONA_WINDOW_LIBS ${CMAKE_DL_LIBS})
+endif()
 add_library(tona_client STATIC ${TONA_CLIENT_SOURCES})
 target_include_directories(tona_client PUBLIC ${PROJECT_SOURCE_DIR})
-target_link_libraries(tona_client PUBLIC tona_install_core tona_update tona_watermark ${TONA_THREAD_LIB} ${TONA_NET_LIB})
+target_link_libraries(tona_client PUBLIC tona_install_core tona_update tona_watermark ${TONA_THREAD_LIB} ${TONA_NET_LIB} ${TONA_WINDOW_LIBS})
 add_executable(tona ${PROJECT_SOURCE_DIR}/apps/tona.cpp)
 target_link_libraries(tona PRIVATE tona_client tona_setup)
 if(MSVC)
@@ -71,3 +85,4 @@ tona_unit_test(client_detect SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client
 tona_unit_test(client_api SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_api.cpp LIBS tona_client)
 tona_unit_test(client_completions SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_completions.cpp LIBS tona_client)
 tona_unit_test(app_cmd SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_app_cmd.cpp LIBS tona_client)
+tona_unit_test(client_window SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_window.cpp LIBS tona_client)

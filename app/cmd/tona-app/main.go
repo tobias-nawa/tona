@@ -42,7 +42,7 @@ const scheduleTickEvery = 15 * time.Second
 type options struct {
 	port, engineURL, keyFile, dataDir, tokenFile string
 	engineControl, engineLog                     string
-	newToken, open                               bool
+	newToken, open, printURL                     bool
 }
 
 func main() {
@@ -83,6 +83,7 @@ func parseFlags(args []string) (options, error) {
 	fl.StringVar(&o.engineLog, "engine-log", "", "engine log file whose tail explains a failed start (Linux: the journal of the user service)")
 	fl.BoolVar(&o.newToken, "new-token", false, "replace the sign-in token; every browser signs in again")
 	fl.BoolVar(&o.open, "open", false, "open the sign-in link in the browser")
+	fl.BoolVar(&o.printURL, "print-url", false, "print the sign-in link even when stdout is not a terminal")
 	if err := fl.Parse(args); err != nil {
 		return o, err
 	}
@@ -201,11 +202,11 @@ func openSchedule(dataDir string) (*schedule.Store, *schedule.Clock, func(), err
 	return sched, clk, cleanup, nil
 }
 
-// announce prints the sign-in link only to a terminal: a service log would keep the token.
+// announce prints the sign-in link only to a terminal or when --print-url is set: a service log keeps no token.
 func announce(o options, token string) {
 	fmt.Printf("tona-app on http://127.0.0.1:%s, engine %s\n", o.port, o.engineURL)
 	link := signInURL(o.port, token)
-	if isTerminal(os.Stdout) {
+	if o.printURL || isTerminal(os.Stdout) {
 		fmt.Printf("Sign in: %s\n", link)
 	} else {
 		fmt.Println("Sign-in link: run `tona app url`")
