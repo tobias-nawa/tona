@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
-"""Resumable runner and paired comparator for the 440-item DE/EN/FR/ES quality suite."""
+"""Resumable runner and paired comparator for the 550-item DE/EN/FR/ES/IT quality suite."""
 
 import argparse
 import json
@@ -13,7 +13,7 @@ import urllib.request
 from collections import defaultdict
 from pathlib import Path
 
-from prompts import SEARCH_SYS, WEB_SEARCH_TOOL
+from prompts import LANGS, SEARCH_SYS, WEB_SEARCH_TOOL
 from scoring import (
     REFUSAL_RE,
     check_ifeval,
@@ -203,11 +203,11 @@ def summarize(rows: list[dict], title: str) -> None:
         "By pillar: "
         + " | ".join(f"{k}: {pct(by_p[k]):.1f}% ({sum(x['passed'] for x in by_p[k])}/{len(by_p[k])})" for k in pillars)
     )
+    langs = [k for k in LANGS if by_l[k]] or list(LANGS)
     print(
         "By lang:   "
         + " | ".join(
-            f"{k.upper()}: {pct(by_l[k]):.1f}% ({sum(x['passed'] for x in by_l[k])}/{len(by_l[k])})"
-            for k in ("de", "en", "fr", "es")
+            f"{k.upper()}: {pct(by_l[k]):.1f}% ({sum(x['passed'] for x in by_l[k])}/{len(by_l[k])})" for k in langs
         )
     )
     decs = [
@@ -243,8 +243,10 @@ def _load_jsonl(path: Path) -> list[dict]:
     return [json.loads(ln) for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()]
 
 
-def run_suite(url: str, suite_path: Path, out_path: Path, extra: dict) -> None:
+def run_suite(url: str, suite_path: Path, out_path: Path, extra: dict, langs: set[str] | None = None) -> None:
     items = _load_jsonl(suite_path)
+    if langs:
+        items = [it for it in items if it["lang"] in langs]
     out_path.parent.mkdir(parents=True, exist_ok=True)
     done = {r["id"]: r for r in _load_jsonl(out_path)} if out_path.exists() else {}
     t0 = time.perf_counter()
@@ -256,20 +258,22 @@ def run_suite(url: str, suite_path: Path, out_path: Path, extra: dict) -> None:
         with out_path.open("a", encoding="utf-8") as f:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
         if idx % 20 == 0 or idx == len(items):
-            ok = sum(1 for x in done.values() if x["passed"])
+            ran = [done[x["id"]] for x in items if x["id"] in done]
+            ok = sum(1 for x in ran if x["passed"])
             print(
-                f"[{len(done)}/{len(items)}] pass={ok}/{len(done)} "
-                f"({100 * ok / len(done):.1f}%) elapsed={time.perf_counter() - t0:.0f}s",
+                f"[{len(ran)}/{len(items)}] pass={ok}/{len(ran)} "
+                f"({100 * ok / len(ran):.1f}%) elapsed={time.perf_counter() - t0:.0f}s",
                 flush=True,
             )
     summarize([done[it["id"]] for it in items], out_path.stem)
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Run or compare the 440-item DE/EN/FR/ES quality suite.")
+    ap = argparse.ArgumentParser(description="Run or compare the 550-item DE/EN/FR/ES/IT quality suite.")
     ap.add_argument("--url", help="OpenAI-compatible server base URL")
     ap.add_argument("--suite", default="work/bench/quality/suite.jsonl")
     ap.add_argument("--out", help="Output JSONL path (resumable)")
+    ap.add_argument("--langs", help="Optional comma-separated language filter (e.g. it or de,en)")
     ap.add_argument("--extra", default="{}", help="Extra JSON fields for chat completions")
     ap.add_argument("--compare", nargs=2, metavar=("A", "B"))
     ap.add_argument("--summary")
@@ -281,7 +285,8 @@ def main() -> int:
     if args.summary:
         summarize(_load_jsonl(Path(args.summary)), Path(args.summary).stem)
         return 0
-    run_suite(args.url, Path(args.suite), Path(args.out), json.loads(args.extra))
+    lang_set = {x.strip().lower() for x in args.langs.split(",") if x.strip()} if args.langs else None
+    run_suite(args.url, Path(args.suite), Path(args.out), json.loads(args.extra), lang_set)
     return 0
 
 
