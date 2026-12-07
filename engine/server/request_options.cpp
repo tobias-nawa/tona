@@ -86,6 +86,8 @@ void configure_job(Job& job, const Request& q, const ChatFormat* chat) {
     // The text mark (watermark/mark.h) rides on sampling: greedy output has no draw to carry it. There is no switch for
     // it in the request, the code and tool call exemptions are inside the sampler (research/88-text-watermark.md).
     job.smp.mark = job.smp.temperature > 0, job.smp.start_in_think = q.thinking;
+    job.smp.schema = q.response_schema;
+    job.smp.schema_prefill = q.prefill;
     job.thinking = q.thinking, job.effort = q.effort;
     job.smp.think_budget = !q.thinking ? -1 : q.think_budget >= 0 ? q.think_budget : think_budget_of(q.effort);
     job.stops = q.stops;

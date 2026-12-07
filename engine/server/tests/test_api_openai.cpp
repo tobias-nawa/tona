@@ -148,6 +148,55 @@ void test_prefill_from_last_assistant_message() {
     EXPECT(q.prefill == "Sure," && q.msgs.size() == 1 && !q.thinking);
 }
 
+void test_response_format() {
+    EXPECT(with(R"("response_format": null)").response_format == tona::server::ResponseFormatKind::text);
+    const Request txt = with(R"("response_format": {"type": "text"})");
+    EXPECT(txt.response_format == tona::server::ResponseFormatKind::text && !txt.response_schema);
+    const Request obj = with(R"("response_format": {"type": "json_object"})");
+    EXPECT(obj.response_format == tona::server::ResponseFormatKind::json_object && obj.response_schema != nullptr);
+    const Request js = with(R"("response_format": {"type": "json_schema", "json_schema": {
+        "name": "invoice", "strict": true,
+        "schema": {"type": "object", "additionalProperties": false, "required": ["sender"],
+                   "properties": {"sender": {"type": "string"}}}}})");
+    EXPECT(js.response_format == tona::server::ResponseFormatKind::json_schema &&
+           js.response_schema_name == "invoice" && js.response_schema_strict && js.response_schema != nullptr);
+    // Valid assistant prefill matching the schema is accepted
+    const Request pf = from_openai(
+        J(R"({"messages": [{"role": "user", "content": "x"}, {"role": "assistant", "content": "{\"sender\":\""}],
+              "response_format": {"type": "json_schema", "json_schema": {
+                  "name": "inv", "strict": true,
+                  "schema": {"type": "object", "additionalProperties": false, "required": ["sender"],
+                             "properties": {"sender": {"type": "string"}}}}}})"),
+        false);
+    EXPECT(pf.prefill == R"({"sender":")" && pf.response_schema != nullptr);
+    // Malformed response_format or unsupported schemas must throw (HTTP 400 invalid_request_error)
+    EXPECT(throws([] { with(R"("response_format": "json")"); }));
+    EXPECT(throws([] { with(R"("response_format": {})"); }));
+    EXPECT(throws([] { with(R"("response_format": {"type": "xml"})"); }));
+    EXPECT(throws([] { with(R"("response_format": {"type": "json_schema"})"); }));
+    EXPECT(throws([] { with(R"("response_format": {"type": "json_schema", "json_schema": {"schema": {}}})"); }));
+    EXPECT(throws([] {
+        with(
+            R"("response_format": {"type": "json_schema", "json_schema": {"name": "x", "strict": "yes", "schema": {}}})");
+    }));
+    EXPECT(throws([] { with(R"("response_format": {"type": "json_schema", "json_schema": {"name": "x"}})"); }));
+    EXPECT(throws([] {
+        with(R"("response_format": {"type": "json_schema", "json_schema": {
+            "name": "x", "schema": {"type": "string", "pattern": "^a+$"}}})");
+    }));
+    // Forced tool_choice conflicts with response_format
+    EXPECT(throws([] {
+        with(R"("tools": [{"type": "function", "function": {"name": "f", "parameters": {}}}],
+                "tool_choice": "required", "response_format": {"type": "json_object"})");
+    }));
+    // Assistant prefill violating the schema is rejected
+    EXPECT(throws([] {
+        from_openai(J(R"({"messages": [{"role": "user", "content": "x"}, {"role": "assistant", "content": "not json"}],
+                          "response_format": {"type": "json_object"}})"),
+                    false);
+    }));
+}
+
 void test_malformed_requests_throw() {
     EXPECT(throws([] { from_openai(J(R"({})"), false); }));
     EXPECT(throws([] { from_openai(J(R"({"messages": [{"content": "x"}]})"), false); }));
@@ -173,6 +222,7 @@ int main() {
         test_thinking_settings();
         test_tool_choice();
         test_prefill_from_last_assistant_message();
+        test_response_format();
         test_malformed_requests_throw();
     });
 }

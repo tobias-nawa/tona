@@ -12,6 +12,12 @@
 
 namespace tona::server {
 
+namespace schema {
+struct CompiledSchema;
+}
+
+enum class ResponseFormatKind { text, json_object, json_schema };
+
 // Image of a request: decoded pixels (shared, a Request is copied) and the token budget the client asked for
 struct ImagePart {
     std::shared_ptr<const vision::Image> img;
@@ -19,31 +25,39 @@ struct ImagePart {
 };
 
 struct Request {
-    std::string model;  // requested model id (empty or "default" -> active default slot in ModelPool)
+    // 8-byte aligned fields first to avoid excessive padding (clang-analyzer-optin.performance.Padding)
+    uint64_t seed = 0;  // 0: random
+    json tools = json::array();
+    // OpenAI response_format (text, json_object, json_schema): compiled at parse time so invalid schemas return 400
+    std::shared_ptr<const schema::CompiledSchema> response_schema;
     std::vector<Message> msgs;
     // Images in the order they appear; a message's content refers to image i by the mark image_mark(i)
     std::vector<ImagePart> images;
-    json tools = json::array();
-    bool thinking = false;
+    std::vector<std::string> stops;
+    std::string model;  // requested model id (empty or "default" -> active default slot in ModelPool)
     // Effort as in Anthropic: low, medium, high, xhigh, max (OpenAI: reasoning_effort). It acts through the line in
     // the template (chat_qwen3_render.cpp) and the thinking budget per level (tona-server, TONA_THINK_BUDGET)
     std::string effort = "high";
-    int think_budget = -1;  // explicit: thinking {type: enabled, budget_tokens} (-1: from the effort level)
-    int max_tokens = 4096;
-    // max_tokens 0: warm-up. Compute the prompt and store its checkpoints, sample nothing (set by check_max_tokens)
-    bool warm = false;
-    float temperature = -1, top_p = 1;  // -1: not given (server default TONA_TEMPERATURE)
-    int top_k = 0;
-    uint64_t seed = 0;  // 0: random
-    std::vector<std::string> stops;
-    bool stream = false;
     // Start of the answer that is already given: forced from tool_choice (scaffold, "<tool_call>\n<function=..."),
     // prefill from a last assistant message (content). The answer contains neither; the parser is told (prime).
     std::string forced, prefill;
+    std::string force_name;
+    std::string response_schema_name;
+    // 4-byte fields
+    int think_budget = -1;  // explicit: thinking {type: enabled, budget_tokens} (-1: from the effort level)
+    int max_tokens = 4096;
+    float temperature = -1, top_p = 1;  // -1: not given (server default TONA_TEMPERATURE)
+    int top_k = 0;
+    ResponseFormatKind response_format = ResponseFormatKind::text;
+    // 1-byte fields
+    bool thinking = false;
+    // max_tokens 0: warm-up. Compute the prompt and store its checkpoints, sample nothing (set by check_max_tokens)
+    bool warm = false;
+    bool stream = false;
     // forced came from tool_choice (name empty: any tool): the text is the format's (forced_text), forced holds the
     // default text
     bool force_tool = false;
-    std::string force_name;
+    bool response_schema_strict = false;
 };
 
 // Prompt of the request in pieces: chat template, then forced and prefill

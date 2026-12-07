@@ -3,6 +3,7 @@
 // OpenAI /v1/chat/completions request -> Request
 #include "server/api.h"
 #include "server/api_internal.h"
+#include "server/schema/json_schema.h"
 
 namespace tona::server {
 
@@ -57,6 +58,50 @@ void read_stops(Request& q, const json& r) {
         for (const auto& s : r["stop"]) q.stops.push_back(s);
 }
 
+void read_json_schema_format(Request& q, const json& rf) {
+    if (!rf.contains("json_schema") || !rf["json_schema"].is_object())
+        throw std::invalid_argument("response_format.json_schema: expected an object");
+    const json& js = rf["json_schema"];
+    if (!js.contains("name") || !js["name"].is_string() || js["name"].get<std::string>().empty())
+        throw std::invalid_argument("response_format.json_schema.name: expected a non-empty string");
+    if (js.contains("strict") && !js["strict"].is_null()) {
+        if (!js["strict"].is_boolean())
+            throw std::invalid_argument("response_format.json_schema.strict: expected a boolean");
+        q.response_schema_strict = js["strict"].get<bool>();
+    }
+    if (!js.contains("schema") || !js["schema"].is_object())
+        throw std::invalid_argument("response_format.json_schema.schema: expected an object");
+    q.response_format = ResponseFormatKind::json_schema;
+    q.response_schema_name = js["name"].get<std::string>();
+    q.response_schema = schema::compile_json_schema(js["schema"]);
+}
+
+void read_response_format(Request& q, const json& r) {
+    if (!r.contains("response_format") || r["response_format"].is_null()) return;
+    const json& rf = r["response_format"];
+    if (!rf.is_object()) throw std::invalid_argument("response_format: expected an object");
+    if (!rf.contains("type") || !rf["type"].is_string())
+        throw std::invalid_argument("response_format.type: expected a string");
+    const std::string type = rf["type"].get<std::string>();
+    if (type == "text") {
+        q.response_format = ResponseFormatKind::text;
+    } else if (type == "json_object") {
+        q.response_format = ResponseFormatKind::json_object;
+        q.response_schema = schema::compile_json_object();
+    } else if (type == "json_schema") {
+        read_json_schema_format(q, rf);
+    } else {
+        throw std::invalid_argument("response_format.type: unsupported type '" + type + "'");
+    }
+}
+
+void check_response_format_compat(const Request& q) {
+    if (!q.response_schema) return;
+    if (q.force_tool) throw std::invalid_argument("response_format: cannot combine with forced tool_choice");
+    if (!q.prefill.empty() && !schema::JsonSchemaConstrainer(q.response_schema).can_accept(q.prefill))
+        throw std::invalid_argument("response_format: assistant prefill does not match schema");
+}
+
 }  // namespace
 
 Request from_openai(const json& r, bool think_default) {
@@ -76,6 +121,7 @@ Request from_openai(const json& r, bool think_default) {
     q.max_tokens = opt(r, "max_completion_tokens", opt(r, "max_tokens", std::numeric_limits<int>::max()));
     read_sampling(q, r);
     read_stops(q, r);
+    read_response_format(q, r);
     std::string choice = "auto", name;
     if (r.contains("tool_choice")) {
         const json& c = r["tool_choice"];
@@ -85,6 +131,7 @@ Request from_openai(const json& r, bool think_default) {
             choice = "function", name = c["function"].value("name", "");
     }
     finish_request(q, choice, name);
+    check_response_format_compat(q);
     check_max_tokens(q);
     return q;
 }

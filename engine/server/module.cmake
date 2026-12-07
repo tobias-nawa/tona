@@ -30,7 +30,9 @@ add_library(tona_chat_lib ${PROJECT_SOURCE_DIR}/models/chat/chat.cpp ${PROJECT_S
     ${PROJECT_SOURCE_DIR}/models/ministral3/chat/chat_ministral3_render.cpp
     ${PROJECT_SOURCE_DIR}/models/granite_docling/chat/chat_granite_docling.cpp ${CMAKE_CURRENT_LIST_DIR}/api.cpp
     ${CMAKE_CURRENT_LIST_DIR}/api_anthropic.cpp ${CMAKE_CURRENT_LIST_DIR}/api_openai.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/api_image.cpp ${CMAKE_CURRENT_LIST_DIR}/prompt_images.cpp)
+    ${CMAKE_CURRENT_LIST_DIR}/api_image.cpp ${CMAKE_CURRENT_LIST_DIR}/prompt_images.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/schema/schema_compile.cpp ${CMAKE_CURRENT_LIST_DIR}/schema/schema_automaton.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/schema/schema_mask.cpp)
 target_include_directories(tona_chat_lib PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(tona_chat_lib PUBLIC tona_vision tona_watermark)
 add_executable(test_chat ${CMAKE_CURRENT_LIST_DIR}/tests/test_chat.cpp)
@@ -100,6 +102,16 @@ tona_unit_test(chat_inkling SOURCES ${PROJECT_SOURCE_DIR}/models/inkling/tests/t
 tona_unit_test(chat_kolibri SOURCES ${PROJECT_SOURCE_DIR}/models/kolibri1/tests/test_chat_kolibri.cpp LIBS tona_chat_lib)
 tona_unit_test(api_anthropic SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_api_anthropic.cpp LIBS tona_chat_lib)
 tona_unit_test(api_openai SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_api_openai.cpp LIBS tona_chat_lib)
+tona_unit_test(json_schema SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_json_schema.cpp LIBS tona_chat_lib)
+tona_unit_test(json_schema_gen
+               SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_json_schema_gen.cpp ${CMAKE_CURRENT_LIST_DIR}/generator.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/prefill.cpp ${CMAKE_CURRENT_LIST_DIR}/prefill_warm.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/prompt_cache.cpp ${CMAKE_CURRENT_LIST_DIR}/disk_writer.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp ${CMAKE_CURRENT_LIST_DIR}/draft.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/verify.cpp ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp
+               LIBS tona_cpu tona_chat_lib ${TONA_THREAD_LIB})
+target_link_options(test_json_schema_gen PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
 tona_unit_test(api_common SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_api_common.cpp LIBS tona_chat_lib)
 tona_unit_test(api_images SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_api_images.cpp LIBS tona_chat_lib)
 tona_unit_test(image_prompt SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_image_prompt.cpp

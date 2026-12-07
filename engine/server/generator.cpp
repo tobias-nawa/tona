@@ -39,7 +39,7 @@ double ms_since(std::chrono::steady_clock::time_point t) {
 
 Generator::Generator(const ModelBase& m, backend::Backend& be, ref::DFlash* dfl, const Tokenizer& tok,
                      const ChatFormat& chat)
-    : m_(m), backend_(be), dfl_(dfl), max_ctx_(be.max_ctx()), last_logits_(m.dims().vocab) {
+    : m_(m), backend_(be), dfl_(dfl), tok_(tok), max_ctx_(be.max_ctx()), last_logits_(m.dims().vocab) {
     init_stop_tokens(tok, chat);
     read_env();
     reset_calib();
@@ -108,9 +108,22 @@ Stop Generator::generate(int max_tokens, const std::function<bool(int32_t)>& on_
     return s->why;
 }
 
+int32_t Generator::init_stream_first_token(Stream& s) {
+    const size_t V = m_.dims().vocab;
+    if (s.smp.schema) {
+        ensure_schema_vocab();
+        s.schema_cur.emplace(s.smp.schema);
+        s.schema_in_think = s.smp.start_in_think && think_end_ >= 0;
+        if (!s.schema_in_think && !s.smp.schema_prefill.empty()) s.schema_cur->advance(s.smp.schema_prefill);
+    }
+    if (s.schema_cur && !s.schema_in_think)
+        return s.greedy ? pick_constrained_greedy(s, *s.schema_cur, last_logits_.data())
+                        : sample(make_constrained_dist(s, *s.schema_cur, last_logits_.data()), s.rng);
+    return s.greedy ? argmax(last_logits_.data(), V) : sample(make_dist(last_logits_.data(), V, s.smp), s.rng);
+}
+
 std::unique_ptr<Stream> Generator::begin(int max_tokens, std::function<bool(int32_t)> on_token, const Sampling& smp,
                                          double weight) {
-    const size_t V = m_.dims().vocab;
     auto sp = std::make_unique<Stream>();
     Stream& s = *sp;
     s.slot = backend_.slot(), s.max_tokens = max_tokens, s.on_token = std::move(on_token), s.smp = smp,
@@ -126,7 +139,7 @@ std::unique_ptr<Stream> Generator::begin(int max_tokens, std::function<bool(int3
     // Text mark: sampled prose only. The first token has no context and is drawn as before.
     s.wm = smp.mark && !s.greedy;
     s.wm_base.in_think = smp.start_in_think;
-    s.last = s.greedy ? argmax(last_logits_.data(), V) : sample(make_dist(last_logits_.data(), V, smp), s.rng);
+    s.last = init_stream_first_token(s);
     // Thinking budget: count tokens in the <think> block; when it runs out, think_force_ follows in passes of at most
     // n_draft + 1 tokens. The check is per accepted token, so a pass overshoots by at most 8 tokens (in SGLang drafts
     // slipped past the logit processor: budget 200, ~1400 tokens, SGLang issue 25536)
