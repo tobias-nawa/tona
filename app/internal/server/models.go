@@ -19,6 +19,7 @@ func (s *api) modelRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/models/recommend", s.sessions.require(s.modelRecommend))
 	mux.HandleFunc("GET /api/models/install", s.sessions.require(s.modelJob))
 	mux.HandleFunc("POST /api/models/install", s.sessions.require(s.modelInstall))
+	mux.HandleFunc("POST /api/models/use", s.sessions.require(s.modelUse))
 }
 
 // controlOff answers when this tona-app was started without a tona program: the CLI is the way then.
@@ -113,6 +114,34 @@ func (s *api) modelInstall(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "unknown_model", "No such model to download.")
 	case err != nil:
 		log.Printf("models get %q: %v", body.ID, err)
+		writeError(w, http.StatusInternalServerError, "control", "tona-app could not run tona.")
+	default:
+		writeJSON(w, http.StatusAccepted, job)
+	}
+}
+
+// modelUse switches the engine to an already-installed model via `tona use <id> --yes`.
+func (s *api) modelUse(w http.ResponseWriter, r *http.Request) {
+	c := s.models(w)
+	if c == nil {
+		return
+	}
+	var body struct {
+		ID string `json:"id"`
+	}
+	if !readJSONMax(w, r, &body, 1<<10) {
+		return
+	}
+	job, err := c.Use(r.Context(), body.ID)
+	switch {
+	case errors.Is(err, modelctl.ErrBusy):
+		writeError(w, http.StatusConflict, "busy", "Another model job is still running.")
+	case errors.Is(err, modelctl.ErrID):
+		writeError(w, http.StatusBadRequest, "bad_id", "That is not a model id.")
+	case errors.Is(err, modelctl.ErrNotInstalled):
+		writeError(w, http.StatusNotFound, "not_installed", "That model is not installed on this PC.")
+	case err != nil:
+		log.Printf("models use %q: %v", body.ID, err)
 		writeError(w, http.StatusInternalServerError, "control", "tona-app could not run tona.")
 	default:
 		writeJSON(w, http.StatusAccepted, job)
