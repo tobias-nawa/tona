@@ -182,3 +182,183 @@ def test_capture_is_refused_when_the_screen_shows_the_home(tmp_path):
     check=False,
     )  # fmt: skip
     assert r.returncode == 2 and "refused" in r.stderr and not out.exists()
+
+
+class _FakeAttrs:
+    def __init__(self, fg="default"):
+        self.fg = fg
+
+    def _replace(self, **kw):
+        return _FakeAttrs(kw.get("fg", self.fg))
+
+
+class _FakeChar:
+    def __init__(self, data=" ", fg="default", bg="default", reverse=False):
+        self.data, self.fg, self.bg, self.reverse = data, fg, bg, reverse
+        self.bold = self.italics = self.underscore = self.strikethrough = False
+
+
+def _make_fake_pyte(initial_text="hello"):
+    class FakeCursor:
+        def __init__(self):
+            self.attrs = _FakeAttrs()
+
+    class FakeScreen:
+        def __init__(self, cols, lines):
+            self.columns, self.lines = cols, lines
+            self.cursor = FakeCursor()
+            self.sgr_calls = []
+            self.drawn = []
+            self.buffer = {y: {x: _FakeChar() for x in range(cols)} for y in range(lines)}
+            for x, ch in enumerate(initial_text[:cols]):
+                self.buffer[0][x] = _FakeChar(ch)
+
+        def select_graphic_rendition(self, *attrs, **kwargs):
+            self.sgr_calls.append(attrs)
+
+        def draw(self, data):
+            self.drawn.append((data, self.cursor.attrs.fg))
+
+    class FakeByteStream:
+        def __init__(self, screen):
+            self.screen = screen
+            self.chunks = []
+
+        def feed(self, data):
+            self.chunks.append(data)
+
+    class FakePyte:
+        Screen = FakeScreen
+        ByteStream = FakeByteStream
+
+    return FakePyte
+
+
+def test_cell_width_styles_forbidden_words_and_to_cell():
+    assert S.cell_width("a") == 1 and S.cell_width("中") == 2
+    svg = S.render_svg([row("hi", italic=True, strike=True, underline=True)])
+    assert 'font-style="italic"' in svg and 'text-decoration="underline line-through"' in svg
+    words = S.forbidden_words("/var/tmp/fake-home-123")
+    assert "/var/tmp/fake-home-123" in words
+
+    ch = _FakeChar("X", fg=S.FAINT + "red", bg="default", reverse=True)
+    cell = S.to_cell(ch)
+    assert cell.faint and cell.fg == S.DEFAULT_BG and cell.bg == S.PALETTE["red"]
+
+
+def test_faint_screen_and_load_pyte(monkeypatch):
+    fake_pyte = _make_fake_pyte()
+    scr_cls = S.faint_screen(fake_pyte)
+    scr = scr_cls(10, 2)
+    scr.select_graphic_rendition()
+    scr.select_graphic_rendition(2, 38, 5, 196, 48, 2, 1, 2, 3)
+    assert scr.faint is True
+    scr.draw("a")
+    assert scr.drawn[-1] == ("a", S.FAINT + "default")
+    scr.select_graphic_rendition(22)
+    assert scr.faint is False
+    scr.draw("b")
+    assert scr.drawn[-1] == ("b", "default")
+
+    # load_pyte exits cleanly when pyte is absent
+    monkeypatch.setitem(sys.modules, "pyte", None)
+    with pytest.raises(SystemExit, match="pyte is missing"):
+        S.load_pyte()
+
+
+class _FakePtyProc:
+    def __init__(self, timeout=False):
+        self._timeout = timeout
+        self._alive = True
+        self.killed = False
+
+    def poll(self):
+        return None if self._alive else 0
+
+    def send_signal(self, _sig):
+        if not self._timeout:
+            self._alive = False
+
+    def wait(self, timeout=None):
+        if self._timeout and not self.killed:
+            raise subprocess.TimeoutExpired("p", timeout or 1)
+        return 0
+
+    def kill(self):
+        self.killed = True
+        self._alive = False
+
+
+def _patch_fake_pty(monkeypatch, text="clean output"):
+    monkeypatch.setattr(S, "load_pyte", lambda: _make_fake_pyte(text))
+    monkeypatch.setattr(S.os, "openpty", lambda: (101, 102))
+    monkeypatch.setattr(S.fcntl, "ioctl", lambda *_a: 0)
+    closed, written = [], []
+    monkeypatch.setattr(S.os, "close", closed.append)
+    monkeypatch.setattr(S.os, "write", lambda fd, data: written.append((fd, data)) or len(data))
+    monkeypatch.setattr(S.select, "select", lambda r, *_a: (r, [], []))
+    return closed, written
+
+
+def test_session_with_fake_pty(tmp_path, monkeypatch):
+    closed, written = _patch_fake_pty(monkeypatch)
+    reads = [b"hello", b""]
+    monkeypatch.setattr(S.os, "read", lambda _fd, _n: reads.pop(0) if reads else b"")
+    monkeypatch.setattr(S.subprocess, "Popen", lambda *_a, **_k: _FakePtyProc(timeout=True))
+
+    sess = S.Session(["echo", "hi"], (20, 4), {"PATH": "/bin"}, str(tmp_path))
+    sess.screen.write_process_input("ok")
+    sess.send("x")
+    sess.drain(0.05, limit=0.2)
+    reads.extend([b"chunk", OSError("eof")])
+
+    def fake_read(_fd, _n):
+        nxt = reads.pop(0) if reads else b""
+        if isinstance(nxt, Exception):
+            raise nxt
+        return nxt
+
+    monkeypatch.setattr(S.os, "read", fake_read)
+    sess.pump(0.05)
+    cells = sess.cells()
+    assert len(cells) == 4 and len(cells[0]) == 20 and written
+    sess.close()
+    assert sess.proc.killed and 101 in closed and 102 in closed
+
+
+def test_main_with_fake_pty(tmp_path, monkeypatch, capsys):
+    _patch_fake_pty(monkeypatch)
+    monkeypatch.setattr(S.subprocess, "Popen", lambda *_a, **_k: _FakePtyProc(timeout=False))
+    monkeypatch.setattr(S.os, "read", lambda _fd, _n: b"")
+
+    out_svg = tmp_path / "shot.svg"
+    rc = S.main(
+        [
+            "--out",
+            str(out_svg),
+            "--size",
+            "20x4",
+            "--keys",
+            "enter wait:0.01",
+            "--pause",
+            "0.01",
+            "--settle",
+            "0.01",
+            "--squeeze",
+            "1",
+            "--show",
+            "--env",
+            "A=1",
+            "--home-parent",
+            str(tmp_path),
+            "--",
+            "./prog",
+            "{home}/cfg",
+        ]
+    )
+    assert rc == 0 and out_svg.exists() and "clean output" in capsys.readouterr().out
+
+    monkeypatch.setattr(S, "check_privacy", lambda _rows, _words: ["secret-host"])
+    out_svg2 = tmp_path / "refused.svg"
+    rc2 = S.main(["--out", str(out_svg2), "--settle", "0.01", "--home-parent", str(tmp_path), "--", "prog"])
+    assert rc2 == 2 and not out_svg2.exists() and "refused" in capsys.readouterr().err
