@@ -31,6 +31,21 @@ inline void test_nh_resident_never_borrows(const tona::WeightPlan& wp, const ton
     }
 }
 
+inline void test_nh_8gb_borrow(const tona::WeightPlan& wp, const tona::NemotronHparams& h,
+                               const std::vector<tona::NemotronLayer>& layers, const NhSeqLayout& sl) {
+    tona::WeightPlan wp8 = wp;
+    wp8.dense = 5500ull * 1024 * 1024;
+    OffloadLimits lim;
+    lim.max_ctx = 16384;
+    lim.seqs = 1;
+    lim.free_vram = 8000ull * 1024 * 1024;
+    lim.free_ram_bytes = 64ull * 1024 * 1024 * 1024;
+    const NhOffloadPlan op = plan_nh_offload_vram(wp8, h, layers, sl, lim);
+    EXPECT(op.base.dense_fits && !op.base.resident);
+    EXPECT(op.base.prefill_chunk == 2048 && op.base.borrow_prefill_scratch && op.base.prefill_scratch_bytes == 0);
+    EXPECT(op.base.borrow_layers >= 1 && op.base.borrow_layers <= 40);
+}
+
 inline void test_nh_plan() {
     tona::NemotronHparams h;
     h.n_layer = 88;
@@ -86,6 +101,7 @@ inline void test_nh_plan() {
     EXPECT(op16.base.dense_fits && !op16.base.resident);
     EXPECT(op16.base.borrow_prefill_scratch && op16.base.borrow_layers >= 1);
     EXPECT(op16.moe.size() == 40 && op16.base.slots_per_layer > 32);
+    test_nh_8gb_borrow(wp, h, layers, sl);
 
     lim.free_vram = 24000ull * 1024 * 1024;
     const NhOffloadPlan op24 = plan_nh_offload_vram(wp, h, layers, sl, lim);

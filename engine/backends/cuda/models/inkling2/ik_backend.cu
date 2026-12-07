@@ -61,8 +61,8 @@ size_t ik_expert_weight_bytes(const Inkling2LoopModel& m) {
     return n;
 }
 
-IkVramPlan ik_make_plan(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_t wanted, int pass,
-                        bool has_drafter = false) {
+IkVramBudget ik_make_budget(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_t wanted, int pass,
+                            bool has_drafter = false) {
     const Inkling2Hparams& h = m.hp();
     const int64_t res_mb = env::integer("TONA_VRAM_RESERVE_MB", cuda_default_reserve_mb(dev.has_watchdog));
     double host_ram = backend::free_ram_bytes();
@@ -98,7 +98,36 @@ IkVramPlan ik_make_plan(const Inkling2LoopModel& m, const DeviceInfo& dev, int64
     if (const double ram_cap = backend::ram_limit_gb(); ram_cap > 0.0) host_ram = std::min(host_ram, ram_cap * 1e9);
     const int64_t headroom = 1024ll << 20;
     b.free_host_ram = host_ram > (double)headroom ? (int64_t)host_ram - headroom : 1;
-    return plan_ik_vram(b);
+    return b;
+}
+
+IkVramPlan ik_make_plan(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_t wanted, int pass,
+                        bool has_drafter = false) {
+    return plan_ik_vram(ik_make_budget(m, dev, wanted, pass, has_drafter));
+}
+
+bool ik_enable_drafter(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_t wanted, bool requested) {
+    if (!requested || env::flag("TONA_CUDA_FORCE_DRAFTER")) return requested;
+    const IkVramBudget bw = ik_make_budget(m, dev, wanted, kIkMaxPass, true);
+    const IkVramBudget bn = ik_make_budget(m, dev, wanted, kIkMaxPass, false);
+    try {
+        const IkVramPlan pn = plan_ik_vram(bn);
+        const IkVramPlan pw = plan_ik_vram(bw);
+        if (!ik_should_skip_drafter(bw, pw, pn)) return true;
+        std::fprintf(stderr,
+                     "inkling offload: skipping DSpark on tight VRAM (would drop loop-core experts from %d/%d to "
+                     "%d/%d; set TONA_CUDA_FORCE_DRAFTER=1 to force)\n",
+                     ik_loop_core_min_slots(bn, pn), bw.n_expert, ik_loop_core_min_slots(bw, pw), bw.n_expert);
+        return false;
+    } catch (const std::runtime_error&) {
+        try {
+            (void)plan_ik_vram(bn);
+            std::fprintf(stderr, "inkling offload: skipping DSpark on tight VRAM (dense + drafter exceeds budget)\n");
+            return false;
+        } catch (const std::runtime_error&) {
+            return true;
+        }
+    }
 }
 
 // The prefill chunk (the widest pass). Measured on a 4,096-token prompt (research/measurements/
@@ -132,13 +161,15 @@ public:
     IkCudaBackend(const Inkling2LoopModel& m, const backend::CreateOptions& o)
         : dev_(init_device()),
           h_(m.hp()),
-          chunk_(ik_choose_pass(m, dev_, o.max_ctx, o.drafter != nullptr)),
-          plan_(ik_make_plan(m, dev_, o.max_ctx, chunk_, o.drafter != nullptr)),
+          use_drafter_(ik_enable_drafter(m, dev_, o.max_ctx, o.drafter != nullptr)),
+          drafter_skipped_(o.drafter != nullptr && !use_drafter_),
+          chunk_(ik_choose_pass(m, dev_, o.max_ctx, use_drafter_)),
+          plan_(ik_make_plan(m, dev_, o.max_ctx, chunk_, use_drafter_)),
           max_ctx_(plan_.max_ctx) {
         if (o.mtp) throw std::runtime_error("CUDA inkling2_loop: an MTP head is not supported");
         fw_ =
             std::make_unique<IkForward>(m, max_ctx_, chunk_, plan_.vram_experts_per_layer, plan_.vram_experts_by_layer);
-        if (o.drafter) {
+        if (use_drafter_ && o.drafter) {
             dr_ = std::make_unique<IkDrafter>(*o.drafter, m, max_ctx_);
             fw_->set_feat_taps(dr_->target_layers());
         }
@@ -292,11 +323,14 @@ public:
     void set_draft_anchor(int32_t tok) override { draft_anchor_ = tok; }
 
     void draft(int m, const float*, int nb) override {
-        if (!dr_) unsupported("the DFlash drafter");
-        auto st = static_cast<cudaStream_t>(fw_->stream_raw());
-        if (m > 0) dr_->inject(fw_->feat_dev(), m, last_pos_, st);
         draft_toks_.clear();
         draft_probs_.clear();
+        if (!dr_) {
+            if (drafter_skipped_) return;
+            unsupported("the DFlash drafter");
+        }
+        auto st = static_cast<cudaStream_t>(fw_->stream_raw());
+        if (m > 0) dr_->inject(fw_->feat_dev(), m, last_pos_, st);
         if (nb > 1) {
             dr_->draft(
                 {draft_anchor_, pos(), nb - 1, static_cast<const DevBuf*>(fw_->lm_head_buf()), fw_->lm_head_type()},
@@ -305,6 +339,11 @@ public:
     }
 
     bool draft_lilicorr_result(std::vector<int32_t>& tokens, std::vector<float>& probs) const override {
+        if (drafter_skipped_) {
+            tokens.clear();
+            probs.clear();
+            return true;
+        }
         if (!dr_ || draft_toks_.empty()) return false;
         tokens = draft_toks_;
         probs = draft_probs_;
@@ -344,6 +383,8 @@ private:
 
     DeviceInfo dev_;
     const Inkling2Hparams& h_;
+    bool use_drafter_ = false;
+    bool drafter_skipped_ = false;
     int chunk_ = kIkMaxPass;  // tokens per prefill pass (the widest pass of the forward)
     IkVramPlan plan_{};
     int64_t max_ctx_ = 0;
