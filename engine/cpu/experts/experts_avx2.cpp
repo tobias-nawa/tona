@@ -200,6 +200,8 @@ void matvec_x(const MatvecJob& a) {
             return rows<17>(a);
         case 19:
             return rows<19>(a);
+        case 29:
+            return rows<29>(a);
         case 22:
             return rows<22>(a);
         case 18:

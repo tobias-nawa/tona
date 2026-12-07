@@ -95,7 +95,8 @@ inline size_t estimate_nh_prefill_pool_bytes(const NemotronHparams& h, int chunk
 inline int choose_nh_prefill_chunk(int64_t max_ctx, size_t usable, int req_ch) {
     if (req_ch < 0) return 0;
     const int64_t cap = std::max<int64_t>(64, std::min<int64_t>(req_ch > 0 ? 4096 : 2048, max_ctx));
-    const int64_t auto_sz = (usable >= (12ull << 30)) ? 2048 : 512;
+    // 9 GiB usable covers 12 GB GPUs (12,282 MiB physical minus reserve) while keeping 8 GB GPUs at 512.
+    const int64_t auto_sz = (usable >= (9ull << 30)) ? 2048 : 512;
     const int64_t want = (req_ch > 0) ? req_ch : auto_sz;
     return static_cast<int>(std::clamp<int64_t>(want, 64, cap));
 }

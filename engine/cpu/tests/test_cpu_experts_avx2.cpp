@@ -42,6 +42,14 @@ std::vector<uint8_t> random_weights(std::mt19937& gen, uint32_t type, int64_t ro
             set_fp16(&w[off + 2], scale());
         } else if (type == 14) {
             set_fp16(&w[off + 208], scale());
+        } else if (type == 29) {
+            // IQ1_M packs the FP16 super-scale across the top 4 bits of each uint16_t in scales[0..3]
+            const uint16_t h = tona::fp32_to_fp16(scale());
+            uint16_t sc[4];
+            std::memcpy(sc, &w[off + 48], 8);
+            for (int k = 0; k < 4; k++)
+                sc[k] = static_cast<uint16_t>((sc[k] & 0x0fffu) | (((h >> (4 * k)) & 0xfu) << 12));
+            std::memcpy(&w[off + 48], sc, 8);
         } else {
             set_fp16(&w[off], scale());
         }
@@ -150,17 +158,18 @@ int main() {
     try {
 #if defined(__x86_64__) || defined(_M_X64)
         std::mt19937 gen(42);
-        for (uint32_t type : {16u, 17u, 19u, 22u, 18u, 21u, 23u, 20u, 42u, 12u, 14u}) {
+        for (uint32_t type : {16u, 17u, 19u, 29u, 22u, 18u, 21u, 23u, 20u, 42u, 12u, 14u}) {
             expect(tona::cpu::expert_type_supported(type), "type supported");
             check_format(gen, type, 256);
         }
         // Tail cases (subs % 8 != 0) for formats with 32/64-element blocks
         for (uint32_t type : {20u, 42u})
             for (int64_t in : {64, 128, 192, 320, 384, 448}) check_format(gen, type, in);
-        for (uint32_t type : {16u, 17u, 18u, 19u, 21u, 22u})
+        for (uint32_t type : {16u, 17u, 18u, 19u, 29u, 21u, 22u})
             for (int64_t in : {512, 768}) check_format(gen, type, in);
-        // Sweep enough rows/blocks of IQ2/IQ3 (1024 cols -> 4 super-blocks/row x 15 rows) to exercise all grid indices
-        for (uint32_t type : {16u, 17u, 18u, 21u, 22u}) check_format(gen, type, 1024);
+        // Sweep enough rows/blocks of IQ2/IQ3/IQ1_M (1024 cols -> 4 super-blocks/row x 15 rows) to exercise all grid
+        // indices
+        for (uint32_t type : {16u, 17u, 18u, 21u, 22u, 29u}) check_format(gen, type, 1024);
         check_ffn_bitexact(gen, true);
         check_ffn_bitexact(gen, false);
         if (fails) return 1;

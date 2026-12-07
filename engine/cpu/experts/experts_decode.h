@@ -122,6 +122,31 @@ template <>
     o.neg = _mm512_movepi8_mask(w);
 }
 
+// IQ1_M, 56 bytes per 256: 8 * (grid[j] +- 0.125) = 8 * grid[j] +- 1 in {-9, -7, -1, 1, 7, 9} with exact 0.125 scale
+// factor folded into scales8<29>, avoiding a per-8-value bias term.
+template <>
+[[gnu::always_inline]] inline void decode<29>(const uint8_t* row, int64_t sub, Dec& o) {
+    const uint8_t* b = row + (sub / 8) * 56;
+    const int64_t ib = sub % 8;
+    long long g[8], d8[8];
+    for (int k = 0; k < 2; k++) {
+        const uint8_t* qs = b + 4 * (ib + k);
+        const uint8_t* qh = b + 32 + 2 * (ib + k);
+        for (int l = 0; l < 4; l++) {
+            const uint8_t h = qh[l >> 1];
+            const int sh = (l & 1) ? 4 : 0;
+            g[4 * k + l] = static_cast<long long>(iq1s_grid[qs[l] | (((h >> sh) & 7) << 8)]);
+            d8[4 * k + l] = ((h >> (sh + 3)) & 1) ? -1LL : 0x0101010101010101LL;
+        }
+    }
+    const __m512i gv = _mm512_set_epi64(g[7], g[6], g[5], g[4], g[3], g[2], g[1], g[0]);
+    const __m512i dv = _mm512_set_epi64(d8[7], d8[6], d8[5], d8[4], d8[3], d8[2], d8[1], d8[0]);
+    const __m512i g8 = _mm512_and_si512(_mm512_slli_epi16(gv, 3), _mm512_set1_epi8(static_cast<char>(0xf8)));
+    const __m512i w = _mm512_add_epi8(g8, dv);
+    o.u = _mm512_abs_epi8(w);
+    o.neg = _mm512_movepi8_mask(w);
+}
+
 template <>
 [[gnu::always_inline]] inline void decode<18>(const uint8_t* row, int64_t sub, Dec& o) {  // IQ3_XXS, 98 bytes per 256
     const uint8_t* b = row + (sub / 8) * 98;
@@ -257,6 +282,25 @@ template <>
     const float d = fp16(b) * 0.125f;
     SL = odd_scale(_mm256_and_si256(v, _mm256_set1_epi32(0xf)), d);
     SH = odd_scale(_mm256_srli_epi32(v, 4), d);
+}
+template <>
+[[gnu::always_inline]] inline void scales8<29>(const uint8_t* row, int64_t s0, int, __m256& SL, __m256& SH) {
+    const uint8_t* b = row + (s0 / 8) * 56;
+    uint16_t sc[4];
+    std::memcpy(sc, b + 48, 8);
+    const uint16_t s16 =
+        static_cast<uint16_t>((sc[0] >> 12) | ((sc[1] >> 8) & 0x00f0) | ((sc[2] >> 4) & 0x0f00) | (sc[3] & 0xf000));
+    uint8_t sb[2];
+    std::memcpy(sb, &s16, 2);
+    const float d = fp16(sb) * 0.125f;
+    int kl[8], kh[8];
+    for (int i = 0; i < 8; i++) {
+        const uint16_t v = sc[i >> 1] >> (6 * (i & 1));
+        kl[i] = v & 7;
+        kh[i] = (v >> 3) & 7;
+    }
+    SL = odd_scale(_mm256_setr_epi32(kl[0], kl[1], kl[2], kl[3], kl[4], kl[5], kl[6], kl[7]), d);
+    SH = odd_scale(_mm256_setr_epi32(kh[0], kh[1], kh[2], kh[3], kh[4], kh[5], kh[6], kh[7]), d);
 }
 template <>
 [[gnu::always_inline]] inline void scales8<16>(const uint8_t* row, int64_t s0, int, __m256& SL, __m256& SH) {
