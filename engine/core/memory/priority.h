@@ -90,11 +90,22 @@ inline double pass_room_gb(Priority p) { return p == Priority::Tona && ram_limit
 // free, no kernel message; research/measurements/2026-10-31-long-context-topk.md). The cause is not established;
 // 8 GB is twice the 4 GB first guess, which the hang case (5.0 GB left) would still have passed.
 // The reserve is the priority policy's ram_reserve_gb (work 10, balanced 8, tona 6 GB): one source of truth.
-// TONA_TEST_STASH_RESERVE_GB lowers the reserve to reproduce the stash-copy hang; not for production
-inline double stash_reserve_gb_for(Priority p) {
-    const double test = env_gb("TONA_TEST_STASH_RESERVE_GB");
-    return test >= 0 ? test : priority_policy(p).ram_reserve_gb;
+// Proportional RAM reserve: caps the fixed policy reserve (work 10, balanced 8, tona 6 GB) at 20 % of total RAM
+// (minimum 2 GB floor) so 16-32 GB machines scale smoothly instead of losing stashing to a 64 GB desktop reserve; on
+// machines with >= 50 GB RAM (e.g. 60.5 GiB reference desktop), 0.20 * total >= 10, so all three policies stay exact.
+inline double effective_ram_reserve_gb(Priority p, double total_ram_gb) {
+    const double policy_gb = priority_policy(p).ram_reserve_gb;
+    if (total_ram_gb <= 0.0) return policy_gb;
+    return std::min(policy_gb, std::max(2.0, 0.20 * total_ram_gb));
 }
+
+// TONA_TEST_STASH_RESERVE_GB lowers the reserve to reproduce the stash-copy hang; not for production
+inline double stash_reserve_gb_for(Priority p, double total_ram_gb) {
+    const double test = env_gb("TONA_TEST_STASH_RESERVE_GB");
+    return test >= 0 ? test : effective_ram_reserve_gb(p, total_ram_gb);
+}
+
+inline double stash_reserve_gb_for(Priority p) { return stash_reserve_gb_for(p, total_ram_bytes() / 1e9); }
 
 inline double stash_reserve_gb() {
     static const double v = stash_reserve_gb_for(priority());
@@ -102,12 +113,16 @@ inline double stash_reserve_gb() {
 }
 
 // Does a stash of `bytes` fit? Only if it fits the budget alone (`cap_gb`, TONA_PROMPT_RAM_GB or derived) and the free
-// RAM leaves stash_reserve_gb() after the copy, counting `evictable` bytes of older stashes that would be dropped
-// first. Pinned memory (shmem in the cgroup) is never free: free_ram_bytes counts it as used. Without the check the
-// copy was made first and trimmed afterwards: a 1M conversation (16.8 GB) on top of 45 GB of pinned memory was
-// OOM-killed although TONA_PROMPT_RAM_GB=0.
+// RAM leaves reserve_gb after the copy, counting `evictable` bytes of older stashes that would be dropped first. Pinned
+// memory (shmem in the cgroup) is never free: free_ram_bytes counts it as used. Without the check the copy was made
+// first and trimmed afterwards: a 1M conversation (16.8 GB) on top of 45 GB of pinned memory was OOM-killed although
+// TONA_PROMPT_RAM_GB=0.
+inline bool stash_fits(double bytes, double cap_gb, double free_bytes, double evictable, double reserve_gb) {
+    return bytes <= cap_gb * 1e9 && bytes + reserve_gb * 1e9 <= free_bytes + evictable;
+}
+
 inline bool stash_fits(double bytes, double cap_gb, double free_bytes, double evictable) {
-    return bytes <= cap_gb * 1e9 && bytes + stash_reserve_gb() * 1e9 <= free_bytes + evictable;
+    return stash_fits(bytes, cap_gb, free_bytes, evictable, stash_reserve_gb());
 }
 
 }  // namespace tona::backend

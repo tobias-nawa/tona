@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -170,7 +171,7 @@ public:
     virtual void commit(int m) = 0;
     // Prompt: n tokens from pos() in chunks (prefill_chunk() > 0: own path; 0: forward only); nll: -log p per token
     virtual void prefill(const int32_t* tokens, int n, std::vector<float>* nll = nullptr) = 0;
-    virtual int prefill_chunk() const = 0;
+    virtual int prefill_chunk() const { return 0; }
     // Rows of the images in the next prefill (for the virtual ids in its tokens, backend/image_rows.h); nullptr clears.
     // A backend that cannot take images returns false and the server refuses image requests for it
     virtual bool set_image_rows(const ImageRows* rows) {
@@ -183,32 +184,37 @@ public:
     // True once after the backend asked to park an idle conversation (KvPool request_park under Work priority); the
     // caller parks one and the request is cleared
     virtual bool take_park_request() { return false; }
-    virtual void reset() = 0;    // back to position 0
-    virtual void recover() = 0;  // after an error in a pass: make the state usable again
+    virtual void reset() = 0;            // back to position 0
+    virtual void recover() { reset(); }  // after an error in a pass: make the state usable again
     virtual int64_t pos() const = 0;
     virtual int64_t max_ctx() const = 0;
     virtual const std::vector<int32_t>& tokens() const = 0;  // accepted tokens up to pos()
 
-    // Save point in the backend and stashed sequences in RAM
-    virtual void save_state() = 0;
-    virtual void load_state() = 0;
-    virtual bool has_state() const = 0;
-    virtual const std::vector<int32_t>& snap_tokens() const = 0;
-    virtual const std::vector<int32_t>& snap_tokens_of(int slot) const = 0;
-    virtual void stash(HostSnap& s) const = 0;
+    // Save point in the backend and stashed sequences in RAM (optional: defaults report no state/stash support)
+    virtual void save_state() {}
+    virtual void load_state() { throw std::runtime_error("backend: load_state is not supported"); }
+    virtual bool has_state() const { return false; }
+    virtual const std::vector<int32_t>& snap_tokens() const {
+        static const std::vector<int32_t> empty;
+        return empty;
+    }
+    virtual const std::vector<int32_t>& snap_tokens_of(int) const { return snap_tokens(); }
+    virtual void stash(HostSnap&) const { throw std::runtime_error("backend: stash is not supported"); }
     // Bytes stash() will allocate for the current restore point (0 without one); lets the caller decide before the copy
-    virtual size_t stash_bytes() const = 0;
-    virtual void unstash(const HostSnap& s) = 0;
-    virtual bool snap_fits(const HostSnap& s) const = 0;
-    virtual size_t state_bytes() const = 0;
-    virtual size_t dring_bytes() const = 0;
-    virtual size_t kv_row_bytes() const = 0;
+    virtual size_t stash_bytes() const { return 0; }
+    virtual void unstash(const HostSnap&) { throw std::runtime_error("backend: unstash is not supported"); }
+    virtual bool snap_fits(const HostSnap&) const { return false; }
+    virtual size_t state_bytes() const { return 0; }
+    virtual size_t dring_bytes() const { return 0; }
+    virtual size_t kv_row_bytes() const { return 0; }
 
-    // Slots
-    virtual int seqs() const = 0;
-    virtual int slot() const = 0;
+    // Slots (defaults represent a single-sequence backend)
+    virtual int seqs() const { return 1; }
+    virtual int slot() const { return 0; }
     virtual bool slot_active(int) const { return true; }
-    virtual void use_slot(int s) = 0;
+    virtual void use_slot(int s) {
+        if (s != 0) throw std::logic_error("backend: one sequence only");
+    }
     virtual bool deactivate_slot(int) { return false; }
     // Unified dynamic KV memory pool telemetry (VRAM VMM, stepped GTT, slot counts, priority mode)
     virtual KvPoolStats kv_pool_stats() const {
@@ -222,9 +228,9 @@ public:
 
     // DFlash drafter: catch up m committed features, draft a block of nb with emb
     virtual void set_draft_anchor(int32_t) {}
-    virtual void draft(int m, const float* emb, int nb) = 0;
-    virtual const float* draft_logits() const = 0;
-    virtual const float* draft_gate() const = 0;
+    virtual void draft(int, const float*, int) { throw std::runtime_error("backend: DFlash draft is not supported"); }
+    virtual const float* draft_logits() const { return nullptr; }
+    virtual const float* draft_gate() const { return nullptr; }
     // LiLiCorr drafter outputs (null when unused): post-output_norm hidden states [nb - 1][d] and anchor context
     // g_{pos-1} [d]
     virtual const float* draft_hidden() const { return nullptr; }
@@ -239,15 +245,17 @@ public:
 
     // MTP head: fill catches up the entries to pos() - 1, with next >= 0 also next (proposal behind it);
     // step: tok behind the last entry; step_multi: one per slot, in one pass
-    virtual bool has_mtp() const = 0;
+    virtual bool has_mtp() const { return false; }
     virtual const PassCosts* pass_costs() const { return nullptr; }
-    virtual MtpPick mtp_fill(int32_t next) = 0;
-    virtual MtpPick mtp_step(int32_t tok) = 0;
-    virtual void mtp_step_multi(const int* slots, const int32_t* toks, int k, MtpPick* out) = 0;
-    virtual void mtp_keep_logits(bool on) = 0;  // proposal logits to the host (sampling)
-    virtual const float* mtp_logits() const = 0;
-    virtual size_t mtp_rows() const = 0;
-    virtual int32_t mtp_token(size_t r) const = 0;  // token of row r of mtp_logits (< 0: free)
+    virtual MtpPick mtp_fill(int32_t) { throw std::runtime_error("backend: MTP is not supported"); }
+    virtual MtpPick mtp_step(int32_t) { throw std::runtime_error("backend: MTP is not supported"); }
+    virtual void mtp_step_multi(const int*, const int32_t*, int, MtpPick*) {
+        throw std::runtime_error("backend: MTP is not supported");
+    }
+    virtual void mtp_keep_logits(bool) {}  // proposal logits to the host (sampling)
+    virtual const float* mtp_logits() const { return nullptr; }
+    virtual size_t mtp_rows() const { return 0; }
+    virtual int32_t mtp_token(size_t) const { return -1; }  // token of row r of mtp_logits (< 0: free)
 
     // The server is idle and expects a request soon (on), or a request is coming (off; returns when the hold has
     // stopped). A backend whose GPU needs no help to keep its clock ignores it (server/hold_controller.h)

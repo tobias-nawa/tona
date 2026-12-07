@@ -157,34 +157,61 @@ void test_priority(bool limited) {
     tona::test::unset_env("TONA_PRIORITY");
 }
 
+// Proportional RAM reserve: caps fixed 10/8/6 GB policy reserves at 20 % of total RAM (2 GB floor)
+void test_proportional_ram_reserve() {
+    using tona::backend::effective_ram_reserve_gb;
+    using tona::backend::Priority;
+    EXPECT(tona::backend::total_ram_bytes() > 0);
+    // 8 GB: hits 2 GB floor for all policies
+    EXPECT(effective_ram_reserve_gb(Priority::Work, 8.0) == 2.0);
+    EXPECT(effective_ram_reserve_gb(Priority::Balanced, 8.0) == 2.0);
+    EXPECT(effective_ram_reserve_gb(Priority::Tona, 8.0) == 2.0);
+    // 16 GB: 0.20 * 16 = 3.2 GB caps all three policies
+    EXPECT(effective_ram_reserve_gb(Priority::Work, 16.0) == 3.2);
+    EXPECT(effective_ram_reserve_gb(Priority::Balanced, 16.0) == 3.2);
+    EXPECT(effective_ram_reserve_gb(Priority::Tona, 16.0) == 3.2);
+    // 32 GB: 0.20 * 32 = 6.4 GB caps Work/Balanced; Tona stays 6.0 GB
+    EXPECT(effective_ram_reserve_gb(Priority::Work, 32.0) == 6.4);
+    EXPECT(effective_ram_reserve_gb(Priority::Balanced, 32.0) == 6.4);
+    EXPECT(effective_ram_reserve_gb(Priority::Tona, 32.0) == 6.0);
+    // 60.5 GB / 64 GB: 0.20 * total >= 10, so Work 10 / Balanced 8 / Tona 6 GB are preserved identically
+    EXPECT(effective_ram_reserve_gb(Priority::Work, 60.5) == 10.0);
+    EXPECT(effective_ram_reserve_gb(Priority::Balanced, 60.5) == 8.0);
+    EXPECT(effective_ram_reserve_gb(Priority::Tona, 60.5) == 6.0);
+    EXPECT(effective_ram_reserve_gb(Priority::Work, 64.0) == 10.0);
+    EXPECT(effective_ram_reserve_gb(Priority::Balanced, 0.0) == 8.0);
+}
+
 // The stash rule: it must fit the budget alone and the free RAM (plus what eviction frees), with the slack left over
 void test_stash_fits() {
     constexpr double GB = 1e9;
+    const double res = tona::backend::stash_reserve_gb();
     EXPECT(tona::backend::stash_fits(1 * GB, 12, 40 * GB, 0));
-    EXPECT(!tona::backend::stash_fits(1, 0, 40 * GB, 0));            // TONA_PROMPT_RAM_GB=0: nothing is stashed
-    EXPECT(!tona::backend::stash_fits(14.5 * GB, 12, 40 * GB, 0));   // larger than the budget, plenty of RAM
-    EXPECT(!tona::backend::stash_fits(7 * GB, 12, 10 * GB, 0));      // within the budget, but the reserve is missing
-    EXPECT(tona::backend::stash_fits(7 * GB, 12, 10 * GB, 6 * GB));  // eviction of older ones makes room
-    const double edge = 20 * GB - tona::backend::stash_reserve_gb() * GB;
+    EXPECT(!tona::backend::stash_fits(1, 0, 40 * GB, 0));           // TONA_PROMPT_RAM_GB=0: nothing is stashed
+    EXPECT(!tona::backend::stash_fits(14.5 * GB, 12, 40 * GB, 0));  // larger than the budget, plenty of RAM
+    EXPECT(!tona::backend::stash_fits(7 * GB, 12, (7 + res - 0.5) * GB, 0));      // reserve is missing
+    EXPECT(tona::backend::stash_fits(7 * GB, 12, (7 + res - 0.5) * GB, 2 * GB));  // eviction makes room
+    const double edge = 20 * GB - res * GB;
     EXPECT(tona::backend::stash_fits(edge, 12, 20 * GB, 0) && !tona::backend::stash_fits(edge + 1, 12, 20 * GB, 0));
 }
 
-// The server that hung for 48 min in the stash (512K, 2 slots, MemoryMax 54G): the numbers of the cgroup and the
-// host before and after the copy of 7.6 GB. Neither state may allow it.
+// The server that hung for 48 min in the stash (512K, 2 slots, MemoryMax 54G on a 64 GB host): the numbers of the
+// cgroup and the host before and after the copy of 7.6 GB. Neither state may allow it.
 void test_hang_case() {
     namespace fs = std::filesystem;
     // One folder per process: ctest -j runs env_budget and env_budget_unlimited (the same binary) at the same time
     const fs::path dir = fs::temp_directory_path() / ("tona-test-hang-" + std::to_string(tona::test::pid()));
     fs::create_directories(dir);
+    const double res64 = tona::backend::stash_reserve_gb_for(tona::backend::Priority::Balanced, 64.0);
     std::ofstream(dir / "memory.max") << "57982058496\n";
     std::ofstream(dir / "memory.stat") << "anon 2000000000\nfile 43171000320\nshmem 43170516992\nkernel 214003712\n";
     const double before = tona::backend::cgroup_headroom_bytes(dir.string());  // 12.6 GB; host MemAvailable then ~12.7
     EXPECT(before > 12.5e9 && before < 12.7e9);
-    EXPECT(!tona::backend::stash_fits(7.6e9, 12, std::min(before, 12.7e9), 0));
+    EXPECT(!tona::backend::stash_fits(7.6e9, 12, std::min(before, 12.7e9), 0, res64));
     std::ofstream(dir / "memory.stat") << "anon 9502650368\nfile 43171000320\nshmem 43170516992\nkernel 214003712\n";
     const double after = tona::backend::cgroup_headroom_bytes(dir.string());  // 5.1 GB
     EXPECT(after > 5.0e9 && after < 5.2e9);
-    EXPECT(!tona::backend::stash_fits(7.6e9, 12, std::min(after, 5.0e9), 0));
+    EXPECT(!tona::backend::stash_fits(7.6e9, 12, std::min(after, 5.0e9), 0, res64));
     fs::remove_all(dir);
 }
 
@@ -216,6 +243,7 @@ int main(int argc, char** argv) {
         test_number();
         test_idx_share();
         test_ram_held();
+        test_proportional_ram_reserve();
         test_stash_fits();
         test_priority(limited);
         test_hang_case();

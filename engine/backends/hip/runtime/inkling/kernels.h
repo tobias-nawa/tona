@@ -304,7 +304,8 @@ struct AttendRel {
     int nh, nkv, hd, rel, extent, tokens;
     int64_t pos0, window, ring;
     const int64_t* pos_dev = nullptr;  // as TauScale
-    float* scratch = nullptr;          // optional split-K scratch for decode GQA [nh * kAttnSplits * (hd + 2)]
+    float* scratch = nullptr;          // optional split-K scratch for decode GQA [nh * splits * (hd + 2)]
+    int splits = 16;                   // decode GQA split-K count (defaults to kAttnSplits)
 };
 constexpr int kAttnSplits = 16;
 void attend_rel(const AttendRel& a, hipStream_t s);

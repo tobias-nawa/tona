@@ -19,5 +19,12 @@ int main() {
     EXPECT(classify_host_memory(5 * G, 5 * G, P) == HostMemory::Userptr);
     EXPECT(classify_host_memory(5 * G, 5 * G - P, P) == HostMemory::Userptr);  // another process freed memory
     EXPECT(classify_host_memory(5 * G, 5 * G + P / 2, P) == HostMemory::Unknown);
+
+    // Proportional pin budget: no 34 GiB cliff on 16-32 GB machines; reserve = max(4 GiB, 15 % of total)
+    EXPECT(default_pin_budget_bytes(6 * G, 8 * G) == 2 * G);    // 8 GiB: 4 GiB floor
+    EXPECT(default_pin_budget_bytes(12 * G, 16 * G) == 8 * G);  // 16 GiB: 4 GiB floor (was 0!)
+    EXPECT(default_pin_budget_bytes(26 * G, 32 * G) == 26 * G - (int64_t)(32 * G * 0.15));  // 32 GiB: 4.8 GiB reserve
+    EXPECT(default_pin_budget_bytes(54 * G, 64 * G) == 54 * G - (int64_t)(64 * G * 0.15));  // 64 GiB: 9.6 GiB reserve
+    EXPECT(default_pin_budget_bytes(3 * G, 16 * G) == 0);                                   // low free RAM clamps to 0
     return tona::test::finish("gtt_budget");
 }

@@ -161,6 +161,82 @@ void test_named_only_backend() {
     EXPECT(reg::pick("named", ArchId::Qwen4Exp).name == "named");
 }
 
+// Minimal Backend subclass implementing only core required methods: optional stubs provide safe defaults/throws.
+class MinimalBackend final : public tona::backend::Backend {
+public:
+    tona::backend::Info info() const override { return {"minimal", 0, 0, 0, false, 0}; }
+    const tona::backend::Stats& stats() const override { return st_; }
+    const float* forward(const int32_t*, int) override { return nullptr; }
+    const float* forward_multi(const int*, const int*, int, const int32_t*) override { return nullptr; }
+    void commit(int) override {}
+    void prefill(const int32_t*, int, std::vector<float>*) override {}
+    void reset() override { resets++; }
+    int64_t pos() const override { return 0; }
+    int64_t max_ctx() const override { return 128; }
+    const std::vector<int32_t>& tokens() const override { return toks_; }
+    int resets = 0;
+
+private:
+    tona::backend::Stats st_;
+    std::vector<int32_t> toks_;
+};
+
+template <class Fn>
+bool throws_runtime(Fn&& fn) {
+    try {
+        fn();
+        return false;
+    } catch (const std::runtime_error&) {
+        return true;
+    }
+}
+
+void test_backend_optional_throws(MinimalBackend& b) {
+    tona::backend::HostSnap snap;
+    EXPECT(throws_runtime([&] { b.load_state(); }));
+    EXPECT(throws_runtime([&] { b.stash(snap); }));
+    EXPECT(throws_runtime([&] { b.unstash(snap); }));
+    EXPECT(throws_runtime([&] { b.draft(0, nullptr, 1); }));
+    EXPECT(throws_runtime([&] { (void)b.mtp_fill(0); }));
+    EXPECT(throws_runtime([&] { (void)b.mtp_step(0); }));
+    EXPECT(throws_runtime([&] { b.mtp_step_multi(nullptr, nullptr, 0, nullptr); }));
+    bool slot_threw = false;
+    try {
+        b.use_slot(1);
+    } catch (const std::logic_error&) {
+        slot_threw = true;
+    }
+    EXPECT(slot_threw);
+}
+
+void test_backend_optional_defaults() {
+    MinimalBackend b;
+    tona::backend::HostSnap snap;
+    EXPECT(b.prefill_chunk() == 0);
+    EXPECT(!b.has_state());
+    EXPECT(b.snap_tokens().empty());
+    EXPECT(b.snap_tokens_of(0).empty());
+    EXPECT(b.stash_bytes() == 0);
+    EXPECT(!b.snap_fits(snap));
+    EXPECT(b.state_bytes() == 0);
+    EXPECT(b.dring_bytes() == 0);
+    EXPECT(b.kv_row_bytes() == 0);
+    EXPECT(b.seqs() == 1);
+    EXPECT(b.slot() == 0);
+    EXPECT(!b.has_mtp());
+    EXPECT(b.draft_logits() == nullptr);
+    EXPECT(b.draft_gate() == nullptr);
+    EXPECT(b.mtp_logits() == nullptr);
+    EXPECT(b.mtp_rows() == 0);
+    EXPECT(b.mtp_token(0) == -1);
+    b.save_state();
+    b.mtp_keep_logits(true);
+    b.use_slot(0);
+    b.recover();
+    EXPECT(b.resets == 1);
+    test_backend_optional_throws(b);
+}
+
 }  // namespace
 
 int main() {
@@ -174,6 +250,7 @@ int main() {
         test_quant_set_from_a_table();
         test_support_matrix();
         test_named_only_backend();
+        test_backend_optional_defaults();
         test_tier_before_order();  // last: it leaves a backend behind that is missing from the auto order
     });
 }
