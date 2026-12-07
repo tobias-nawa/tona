@@ -63,6 +63,8 @@ Other hardware: tell your coding agent "optimize Tona for my hardware" ([docs/co
 | `tona uninstall` | remove Tona (keeps downloaded models unless requested) |
 | `tona --version` | print version, platform, and backend |
 
+## App (optional)
+
 Local chat and Markdown notes via `tona app` ([app/README.md](app/README.md)):
 
 ![tona-app local chat and notes](docs/images/tona-app-chat.png)
@@ -95,7 +97,7 @@ Seven supported models across AMD HIP, NVIDIA CUDA, and Apple Metal, downloaded 
 | Nemotron 3.5 Bolt 74B | - | 61 | 90 | 333 | 32 |
 | Kolibri 1.1 | - | - | 82 | 310 | 42 |
 
-*Server decode with default drafters. `-`: not measured on that hardware. `tona setup` estimates speeds for your GPU and RAM.*
+*`-`: not measured on that hardware.*
 
 ### Prefill (4K prompt, tok/s)
 
@@ -108,8 +110,6 @@ Seven supported models across AMD HIP, NVIDIA CUDA, and Apple Metal, downloaded 
 | Ministral 3 14B Instruct | - | 1,292 | 2,490 | 6,088 | 176 |
 | Nemotron 3.5 Bolt 74B | - | 444 | 2,394 | 5,820 | 214 |
 | Kolibri 1.1 | - | - | 3,770 | 4,867 | 300 |
-
-*4K prompt (~4,096 tokens).*
 
 ### Coding (78 Exercism tasks + 32 tool-call checks)
 
