@@ -27,9 +27,37 @@ void require(bool cond, const char* expr) {
 
 #define CHECK(expr) require((expr), #expr)
 
+void set_env_var(const char* key, const char* val) {
+#ifdef _WIN32
+    _putenv_s(key, val ? val : "");
+#else
+    if (val) {
+        setenv(key, val, 1);
+    } else {
+        unsetenv(key);
+    }
+#endif
+}
+
+struct EnvGuard {
+    std::string key;
+    std::string old_val;
+    bool had_old = false;
+    EnvGuard(std::string k, const char* val) : key(std::move(k)) {
+        if (const char* cur = std::getenv(key.c_str())) {
+            had_old = true;
+            old_val = cur;
+        }
+        set_env_var(key.c_str(), val);
+    }
+    ~EnvGuard() { set_env_var(key.c_str(), had_old ? old_val.c_str() : nullptr); }
+    EnvGuard(const EnvGuard&) = delete;
+    EnvGuard& operator=(const EnvGuard&) = delete;
+};
+
 void test_mode_parsing() {
-    CHECK(parse_lookback_mode(nullptr) == LookbackMode::Off);
-    CHECK(parse_lookback_mode("") == LookbackMode::Off);
+    CHECK(parse_lookback_mode(nullptr) == LookbackMode::Auto);
+    CHECK(parse_lookback_mode("") == LookbackMode::Auto);
     CHECK(parse_lookback_mode("0") == LookbackMode::Off);
     CHECK(parse_lookback_mode("off") == LookbackMode::Off);
     CHECK(parse_lookback_mode("auto") == LookbackMode::Auto);
@@ -39,8 +67,44 @@ void test_mode_parsing() {
     CHECK(std::string(lookback_mode_name(LookbackMode::Off)) == "off");
     CHECK(std::string(lookback_mode_name(LookbackMode::Auto)) == "auto");
     CHECK(std::string(lookback_mode_name(LookbackMode::On)) == "on");
-    const auto env_s = ContextSettings::from_env(16384);
-    CHECK(env_s.params.n_ctx == 16384);
+
+    // Production default: Auto + persist + mask_tools when TONA_DETERMINISTIC is unset.
+    {
+        const EnvGuard g_det("TONA_DETERMINISTIC", nullptr);
+        const EnvGuard g_lb("TONA_LOOKBACK", nullptr);
+        const EnvGuard g_per("TONA_LOOKBACK_PERSIST", nullptr);
+        const EnvGuard g_msk("TONA_LOOKBACK_MASK_TOOLS", nullptr);
+        const auto s = ContextSettings::from_env(16384);
+        CHECK(s.params.n_ctx == 16384);
+        CHECK(s.mode == LookbackMode::Auto);
+        CHECK(s.enabled());
+        CHECK(s.persist);
+        CHECK(s.params.mask_tools);
+    }
+
+    // Golden safety guard: TONA_DETERMINISTIC=1 keeps unset TONA_LOOKBACK inactive and persist off.
+    {
+        const EnvGuard g_det("TONA_DETERMINISTIC", "1");
+        const EnvGuard g_lb("TONA_LOOKBACK", nullptr);
+        const EnvGuard g_per("TONA_LOOKBACK_PERSIST", nullptr);
+        const auto s = ContextSettings::from_env(16384);
+        CHECK(s.mode == LookbackMode::Off);
+        CHECK(!s.enabled());
+        CHECK(!s.persist);
+    }
+
+    // Explicit TONA_LOOKBACK=on overrides the deterministic guard.
+    {
+        const EnvGuard g_det("TONA_DETERMINISTIC", "1");
+        const EnvGuard g_lb("TONA_LOOKBACK", "on");
+        const EnvGuard g_per("TONA_LOOKBACK_PERSIST", "1");
+        const EnvGuard g_msk("TONA_LOOKBACK_MASK_TOOLS", "0");
+        const auto s = ContextSettings::from_env(16384);
+        CHECK(s.mode == LookbackMode::On);
+        CHECK(s.enabled());
+        CHECK(s.persist);
+        CHECK(!s.params.mask_tools);
+    }
 }
 
 void test_never_wakes_unloaded_model() {
@@ -53,6 +117,7 @@ void test_never_wakes_unloaded_model() {
     ContextSettings set;
     set.mode = LookbackMode::Auto;
     set.idle_s = 0.0;
+    set.persist = false;
     set.params.n_ctx = 4096;
     ContextHook hook(ctx, set);
 
@@ -68,6 +133,7 @@ void test_yields_on_foreground_and_cancel() {
     set.mode = LookbackMode::On;
     set.idle_s = 0.0;
     set.summaries = false;
+    set.persist = false;
     set.params.n_ctx = 4096;
     ContextHook hook(ctx, set);
 
@@ -102,6 +168,7 @@ void test_yields_when_unload_pending() {
     ContextSettings set;
     set.mode = LookbackMode::On;
     set.idle_s = 0.0;
+    set.persist = false;
     set.params.n_ctx = 4096;
     ContextHook hook(ctx, set);
 
@@ -118,6 +185,7 @@ void test_rewrite_and_status() {
     ContextSettings set;
     set.mode = LookbackMode::On;
     set.summaries = false;
+    set.persist = false;
     set.params.n_ctx = 2000;
     set.params.trigger = 0.50;
     set.params.summary_frac = 0.30;

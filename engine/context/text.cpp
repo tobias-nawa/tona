@@ -52,6 +52,7 @@ bool looks_like_anchor(std::string_view tok) {
     if (!s.has_alpha) return false;
     if (s.has_path || s.has_under || s.has_upper_mid) return true;
     if (tok.starts_with("--")) return true;
+    if (s.has_digit && tok.contains('-')) return true;
     return tok.contains('.') && (s.has_digit || tok.rfind('.') + 2 <= tok.size());
 }
 
@@ -120,8 +121,19 @@ std::string trim(std::string_view s) {
 
 std::string to_lower(std::string_view s) {
     std::string out(s);
-    std::transform(out.begin(), out.end(), out.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    for (size_t i = 0; i < out.size(); i++) {
+        const unsigned char c = static_cast<unsigned char>(out[i]);
+        if (c == 0xC3U && i + 1 < out.size()) {
+            // Fold UTF-8 Latin-1 uppercase letters (U+00C0..U+00DE, excluding U+00D7) to lowercase for DE/FR/ES/IT.
+            const unsigned char next = static_cast<unsigned char>(out[i + 1]);
+            if (next >= 0x80U && next <= 0x9EU && next != 0x97U) {
+                out[i + 1] = static_cast<char>(next + 0x20U);
+                i++;
+                continue;
+            }
+        }
+        out[i] = static_cast<char>(std::tolower(c));
+    }
     return out;
 }
 

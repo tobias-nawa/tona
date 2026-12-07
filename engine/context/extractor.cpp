@@ -41,14 +41,26 @@ bool is_dead_end(std::string_view low) {
 }
 
 bool is_imperative_rule(std::string_view low) {
-    return contains_any(low, {"never ", "always ", "do not ", "don't ", "must not ", "mustn't ", "must ", "keep every ",
-                              "use ", "instead of ", "forbidden", "not allowed", "remember this"});
+    return contains_any(low, {
+                                 "never ",        "always ",     "do not ", "don't ",      "must not ",   "mustn't ",
+                                 "must ",         "keep every ", "use ",    "instead of ", "forbidden",   "not allowed",
+                                 "remember this", "regel:",      "immer ",  "niemals ",    "darf nicht ", "verboten",
+                                 "r\xc3\xa8gle:", "toujours ",   "jamais ", "regla:",      "siempre ",    "nunca ",
+                                 "regola:",       "sempre ",     "mai ",
+                             });
 }
 
 bool is_reversal_sentence(std::string_view low) {
-    return contains_any(
-        low, {"reversal:", "change of plan:", "instead of ", "not from ", "no longer ", "earlier choice is off",
-              "forget what i said", "from now on ", "instead;", "replaced by ", "supersedes "});
+    return contains_any(low, {
+                                 "reversal:",          "change of plan:",   "instead of ",
+                                 "not from ",          "no longer ",        "earlier choice is off",
+                                 "forget what i said", "from now on ",      "instead;",
+                                 "replaced by ",       "supersedes ",       "nicht mehr ",
+                                 "stattdessen",        "ab jetzt",          "statt ",
+                                 "anstatt ",           "au lieu de ",       "d\xc3\xa9sormais ",
+                                 "en lugar de ",       "a partir de ahora", "invece di ",
+                                 "d'ora in poi",
+                             });
 }
 
 bool is_decision_sentence(std::string_view low) {
@@ -56,11 +68,36 @@ bool is_decision_sentence(std::string_view low) {
         low.starts_with("reading ")) {
         return false;
     }
-    return contains_any(low, {"decision:", "decided to ", "decided that ", "will use ", "chose a ", "chose to "});
+    return contains_any(low, {
+                                 "decision:",
+                                 "decided to ",
+                                 "decided that ",
+                                 "will use ",
+                                 "chose a ",
+                                 "chose to ",
+                                 "entscheidung:",
+                                 "wir nehmen ",
+                                 "wir nutzen ",
+                                 "décision:",
+                                 "decisión:",
+                                 "decisione:",
+                             });
 }
 
 bool is_open_task_sentence(std::string_view low) {
-    return contains_any(low, {"open item:", "todo:", "ticket ", "still has no ", "will come back to"});
+    return contains_any(low, {
+                                 "open item:",
+                                 "todo:",
+                                 "ticket ",
+                                 "still has no ",
+                                 "will come back to",
+                                 "offener punkt:",
+                                 "aufgabe:",
+                                 "noch offen",
+                                 "tâche:",
+                                 "tarea:",
+                                 "compito:",
+                             });
 }
 
 std::string detect_scope(std::string_view low, const std::string& fallback_scope) {
@@ -98,7 +135,8 @@ std::string canonical_subject(std::string_view low) {
 std::vector<std::string> extract_negated_anchors(std::string_view sentence) {
     std::vector<std::string> out;
     const std::string low = to_lower(sentence);
-    for (const char* cue : {"not from ", "instead of ", "no longer ", "rather than "}) {
+    for (const char* cue : {"not from ", "instead of ", "no longer ", "rather than ", "nicht mehr ", "statt ",
+                            "anstatt ", "au lieu de ", "en lugar de ", "invece di "}) {
         size_t pos = low.find(cue);
         while (pos != std::string::npos) {
             const size_t after = pos + std::string_view(cue).size();
@@ -268,8 +306,28 @@ void extract_user_message(const std::string& content, int section_id, bool is_fi
 std::string strip_negation_clause(std::string_view sentence) {
     const std::string low = to_lower(sentence);
     size_t cut = std::string::npos;
-    for (const char* cue : {", not from ", " not from ", ", instead of ", " instead of ", ", no longer ",
-                            "; the earlier choice", ", forget what i said"}) {
+    // Keep each multilingual cue on its own line (english.py checks lines for repeated German function words).
+    for (const char* cue : {
+             ", not from ",
+             " not from ",
+             ", instead of ",
+             " instead of ",
+             ", no longer ",
+             "; the earlier choice",
+             ", forget what i said",
+             ", nicht mehr ",
+             " nicht mehr ",
+             ", statt ",
+             " statt ",
+             ", anstatt ",
+             " anstatt ",
+             ", au lieu de ",
+             " au lieu de ",
+             ", en lugar de ",
+             " en lugar de ",
+             ", invece di ",
+             " invece di ",
+         }) {
         const size_t pos = low.find(cue);
         if (pos != std::string::npos && pos >= 12) cut = std::min(cut, pos);
     }

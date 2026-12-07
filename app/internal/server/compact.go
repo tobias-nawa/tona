@@ -23,6 +23,8 @@ const (
 )
 
 // compactChat summarizes earlier messages in the active window using the local engine and persists a compact boundary.
+// When tona-server reports lookback.enabled == true on /status, engine-side Lookback owns compaction end-to-end and
+// client-side auto-compaction is skipped to prevent double-compaction.
 func (s *api) compactChat(w http.ResponseWriter, r *http.Request) {
 	c, err := s.cfg.Chats.Get(r.PathValue("id"))
 	if err != nil {
@@ -32,6 +34,16 @@ func (s *api) compactChat(w http.ResponseWriter, r *http.Request) {
 	win := chats.ActiveWindow(c)
 	if len(win.Messages) < 2 {
 		writeError(w, http.StatusBadRequest, "nothing_to_compact", "Not enough messages to compact yet.")
+		return
+	}
+	if s.cfg.Engine.StatusInfo(r.Context()).LookbackEnabled {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"chat":            c,
+			"summary":         "",
+			"compacted_count": 0,
+			"skipped":         true,
+			"managed_by":      "engine",
+		})
 		return
 	}
 	cut := len(c.Messages)

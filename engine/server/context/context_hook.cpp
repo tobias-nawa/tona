@@ -7,6 +7,7 @@
 
 #include "base/env.h"
 #include "context/ledger.h"
+#include "context/persist.h"
 #include "context/summary.h"
 #include "server/http_util.h"
 #include "server/request_options.h"
@@ -22,6 +23,14 @@ std::string lower_str(const char* raw) {
     std::string s(raw);
     std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return s;
+}
+
+std::shared_ptr<context::PersistStore> make_persist_store(const ContextSettings& s) {
+    if (!s.persist) return nullptr;
+    context::PersistConfig cfg;
+    cfg.enabled = true;
+    if (!s.cache_dir.empty()) cfg.dir = s.cache_dir;
+    return std::make_shared<context::PersistStore>(std::move(cfg));
 }
 
 }  // namespace
@@ -40,14 +49,22 @@ const char* lookback_mode_name(LookbackMode m) {
 
 LookbackMode parse_lookback_mode(const char* raw) {
     const std::string v = lower_str(raw);
+    if (v.empty() || v == "auto") return LookbackMode::Auto;
+    if (v == "off" || v == "0" || v == "false" || v == "no") return LookbackMode::Off;
     if (v == "on" || v == "1" || v == "true" || v == "yes") return LookbackMode::On;
-    if (v == "auto") return LookbackMode::Auto;
-    return LookbackMode::Off;
+    return LookbackMode::Auto;
 }
 
 ContextSettings ContextSettings::from_env(int64_t n_ctx) {
     ContextSettings s;
-    s.mode = parse_lookback_mode(tona::env::text("TONA_LOOKBACK"));
+    const bool deterministic = tona::env::flag("TONA_DETERMINISTIC");
+    if (const char* raw = tona::env::text("TONA_LOOKBACK")) {
+        s.mode = parse_lookback_mode(raw);
+    } else {
+        // Default Auto in production, but stay inactive under TONA_DETERMINISTIC=1 unless explicitly requested so
+        // golden token checks remain bit-identical.
+        s.mode = deterministic ? LookbackMode::Off : LookbackMode::Auto;
+    }
     auto& p = s.params;
     p.n_ctx = static_cast<size_t>(std::max<int64_t>(0, n_ctx));
     p.trigger = tona::env::number("TONA_LOOKBACK_AT", p.trigger);
@@ -56,9 +73,16 @@ ContextSettings ContextSettings::from_env(int64_t n_ctx) {
     p.ranking = tona::env::integer("TONA_LOOKBACK_RANK", 1) != 0;
     p.recall = tona::env::integer("TONA_LOOKBACK_RECALL", 1) != 0;
     p.recall_cover = tona::env::number("TONA_LOOKBACK_RECALL_COVER", p.recall_cover);
+    p.mask_tools = tona::env::integer("TONA_LOOKBACK_MASK_TOOLS", 1) != 0;
     s.step_tokens = static_cast<size_t>(std::max<int64_t>(512, tona::env::integer("TONA_LOOKBACK_STEP_TOKENS", 6000)));
     s.idle_s = std::max(0.0, tona::env::number("TONA_LOOKBACK_IDLE_S", s.idle_s));
     s.summaries = tona::env::integer("TONA_LOOKBACK_SUMMARIES", 1) != 0;
+    if (tona::env::text("TONA_LOOKBACK_PERSIST") != nullptr) {
+        s.persist = tona::env::integer("TONA_LOOKBACK_PERSIST", 1) != 0;
+    } else {
+        s.persist = !deterministic;
+    }
+    if (const char* dir = tona::env::text("TONA_LOOKBACK_CACHE_DIR")) s.cache_dir = dir;
     return s;
 }
 
@@ -90,7 +114,10 @@ ContextHook::ForegroundGuard::~ForegroundGuard() {
 }
 
 ContextHook::ContextHook(ServerContext& ctx, ContextSettings s)
-    : ctx_(ctx), set_(s), store_(8, set_.step_tokens), th_([this] { loop(); }) {}
+    : ctx_(ctx),
+      set_(std::move(s)),
+      store_(8, set_.step_tokens, context::default_archive_cap(), make_persist_store(set_)),
+      th_([this] { loop(); }) {}
 
 ContextHook::~ContextHook() {
     cancel_background();
@@ -176,6 +203,7 @@ void ContextHook::rewrite(const ModelSlot& slot, Request& q) {
         fprintf(stderr, "%s Lookback v2 compacted: %zu old sections, %zu kept, prompt ~%zu tokens\n", hms().c_str(),
                 c.sections_old, c.sections_kept, c.prompt_tokens);
     }
+    if (c.masked_tools > 0) masked_tools_ += static_cast<int64_t>(c.masked_tools);
     if (!c.rewritten) return;
     rewritten_++;
     q.msgs = std::move(c.msgs);
@@ -184,6 +212,9 @@ void ContextHook::rewrite(const ModelSlot& slot, Request& q) {
 json ContextHook::status() const {
     return {{"mode", lookback_mode_name(set_.mode)},
             {"enabled", set_.enabled()},
+            {"persist", set_.persist},
+            {"mask_tools", set_.params.mask_tools},
+            {"archive_cap_bytes", store_.archive_cap()},
             {"sessions", store_.sessions()},
             {"pending_sections", store_.pending_sections()},
             {"compactions", compactions_.load()},
@@ -192,7 +223,8 @@ json ContextHook::status() const {
             {"digests", digests_.load()},
             {"idle_jobs", idle_jobs_.load()},
             {"idle_cancelled", idle_cancelled_.load()},
-            {"recalls", recalls_.load()}};
+            {"recalls", recalls_.load()},
+            {"masked_tools", masked_tools_.load()}};
 }
 
 void ContextHook::loop() {

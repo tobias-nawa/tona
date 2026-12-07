@@ -29,17 +29,20 @@ const char* lookback_mode_name(LookbackMode m);
 LookbackMode parse_lookback_mode(const char* raw);
 
 struct ContextSettings {
-    LookbackMode mode = LookbackMode::Off;
+    LookbackMode mode = LookbackMode::Auto;
     context::CompactParams params;
     size_t step_tokens = 6000;
     double idle_s = 5.0;
     bool summaries = true;
+    bool persist = true;
+    std::string cache_dir;  // empty: default platform data dir (or TONA_LOOKBACK_CACHE_DIR)
     size_t min_model_tokens = 300;
     size_t transcript_chars = 12000;
     size_t ledger_cap_chars = 12000;
 
     bool enabled() const { return mode != LookbackMode::Off; }
-    // Reads TONA_LOOKBACK (off|auto|on|0|1), _AT, _HEAD, _TAIL, _STEP_TOKENS, _IDLE_S, _RANK, _SUMMARIES, _RECALL.
+    // Reads TONA_LOOKBACK (default auto; inactive under TONA_DETERMINISTIC=1 when unset), _AT, _HEAD, _TAIL,
+    // _STEP_TOKENS, _IDLE_S, _RANK, _SUMMARIES, _RECALL, _MASK_TOOLS, _PERSIST, _CACHE_DIR.
     static ContextSettings from_env(int64_t n_ctx);
 };
 
@@ -107,6 +110,7 @@ private:
     std::atomic<int64_t> idle_jobs_{0};
     std::atomic<int64_t> idle_cancelled_{0};
     std::atomic<int64_t> recalls_{0};
+    std::atomic<int64_t> masked_tools_{0};
 
     mutable std::mutex fg_mu_;
     int active_fg_ = 0;

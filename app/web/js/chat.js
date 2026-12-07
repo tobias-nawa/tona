@@ -399,7 +399,7 @@ export class ChatView {
     } else if (name === "schedule_approval") {
       this.insertApprovalCard(state, buildScheduleApprovalCard(data, { onResolved: () => this.scroll(), onError: (m) => this.notice(m) }));
     } else if (name === "context_too_long") {
-      this.handleContextTooLong(state);
+      this.handleContextTooLong(state, data);
     } else if (name === "model_missing" && data?.model) {
       this.showModelCard(state, data.model, data.task || "");
     } else if (name === "error") {
@@ -424,10 +424,10 @@ export class ChatView {
     this.scroll(true);
   }
 
-  handleContextTooLong(state) {
+  handleContextTooLong(state, data = null) {
     state.keepCard = true;
     state.userNode?.remove();
-    if (state.autoSummarized) {
+    if (state.autoSummarized || data?.lookback_enabled) {
       this.recovery.showTooLong();
       return;
     }

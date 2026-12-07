@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Structured JSON diff schema and parser for Lookback v2 Ledger (#74, #278).
+#include <charconv>
 #include <unordered_set>
 
 #include "context/ledger.h"
@@ -228,6 +229,76 @@ DiffResult Ledger::apply_json_diff(const std::string& raw, int section_id, const
         }
     }
     apply_fallback_lines(raw, section_id, default_scope, out);
+    return out;
+}
+
+json Ledger::to_json() const {
+    json items_arr = json::array();
+    for (const auto& it : items_) {
+        items_arr.push_back({{"id", it.id},
+                             {"kind", ledger_kind_name(it.kind)},
+                             {"subject", it.subject},
+                             {"text", it.text},
+                             {"anchors", it.anchors},
+                             {"scope", it.scope},
+                             {"status", ledger_status_name(it.status)},
+                             {"section_id", it.section_id},
+                             {"t_invalid", it.t_invalid},
+                             {"superseded_by", it.superseded_by},
+                             {"reason", it.reason},
+                             {"pinned", it.pinned},
+                             {"model_added", it.model_added}});
+    }
+    json cnt = json::object();
+    for (const auto& [k, v] : counters_) cnt[std::to_string(k)] = v;
+    return {{"items", std::move(items_arr)}, {"counters", std::move(cnt)}};
+}
+
+namespace {
+
+bool parse_ledger_item(const json& e, LedgerItem& item) {
+    if (!e.is_object()) return false;
+    LedgerKind kind = LedgerKind::Fact;
+    if (!parse_ledger_kind(e.value("kind", ""), kind)) return false;
+    item.id = e.value("id", "");
+    if (item.id.empty()) return false;
+    item.kind = kind;
+    item.subject = e.value("subject", "");
+    item.text = e.value("text", "");
+    item.anchors = read_string_array(e, "anchors");
+    item.scope = e.value("scope", "");
+    const std::string st = e.value("status", "active");
+    item.status = st == "superseded" ? LedgerStatus::Superseded
+                  : st == "resolved" ? LedgerStatus::Resolved
+                                     : LedgerStatus::Active;
+    item.section_id = e.value("section_id", 0);
+    item.t_invalid = e.value("t_invalid", 0);
+    item.superseded_by = e.value("superseded_by", "");
+    item.reason = e.value("reason", "");
+    item.pinned = e.value("pinned", false);
+    item.model_added = e.value("model_added", false);
+    return true;
+}
+
+}  // namespace
+
+Ledger Ledger::from_json(const json& doc) {
+    Ledger out;
+    if (!doc.is_object()) return out;
+    if (doc.contains("counters") && doc["counters"].is_object()) {
+        for (const auto& [k, v] : doc["counters"].items()) {
+            int key = 0;
+            const auto res = std::from_chars(k.data(), k.data() + k.size(), key);
+            if (res.ec == std::errc{} && res.ptr == k.data() + k.size() && v.is_number_integer()) {
+                out.counters_[key] = v.get<int>();
+            }
+        }
+    }
+    if (!doc.contains("items") || !doc["items"].is_array()) return out;
+    for (const auto& e : doc["items"]) {
+        LedgerItem item;
+        if (parse_ledger_item(e, item)) out.items_.push_back(std::move(item));
+    }
     return out;
 }
 

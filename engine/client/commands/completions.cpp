@@ -20,7 +20,7 @@ _tona_completions() {
     prev="${COMP_WORDS[COMP_CWORD-1]}"
     cmd="${COMP_WORDS[1]}"
 
-    local commands="top app setup start stop restart status api models licence accept use config doctor detect transcribe claude opencode junie pi update autostart uninstall completions help"
+    local commands="top app setup start stop restart status api models licence accept use config doctor detect transcribe cache claude opencode junie pi update autostart uninstall completions help"
 
     if [[ ${COMP_CWORD} -eq 1 ]]; then
         COMPREPLY=( $(compgen -W "${commands} --help --version" -- "${cur}") )
@@ -62,6 +62,9 @@ _tona_completions() {
         transcribe)
             COMPREPLY=( $(compgen -W "--model --language --format --diarize --max-speakers --out --url" -- "${cur}") )
             ;;
+        cache)
+            COMPREPLY=( $(compgen -W "clear status --json" -- "${cur}") )
+            ;;
         update)
             COMPREPLY=( $(compgen -W "--yes --rollback" -- "${cur}") )
             ;;
@@ -99,6 +102,7 @@ _tona() {
         'doctor:check GPU drivers, permissions and setup'
         'detect:check whether text carries the Tona mark'
         'transcribe:transcribe audio to text locally'
+        'cache:inspect or clear Lookback session cache'
         'claude:launch Claude Code against the local server'
         'opencode:launch OpenCode against the local server'
         'junie:launch Junie against the local server'
@@ -126,6 +130,7 @@ _tona() {
         config) _arguments '1:action:(get set list)' '--yes[skip confirmation]' '--no-restart[do not restart server]' ;;
         detect) _arguments '--model[model GGUF]:file:_files' '--first[tokens to check]:count:' '--json[JSON output]' '*:file:_files' ;;
         transcribe) _arguments '--model[speech model]:model:' '--language[language code]:lang:' '--format[output format]:format:(text json verbose_json srt vtt)' '--diarize[add speaker labels]' '--max-speakers[speaker cap]:count:' '--out[output file]:file:_files' '--url[server URL]:url:' '1:file:_files' ;;
+        cache) _arguments '1:action:(clear status)' '--json[JSON output]' ;;
         update) _arguments '--yes[skip confirmation]' '--rollback[roll back to previous version]' ;;
         autostart) _values 'state' on off status ;;
         uninstall) _arguments '--yes[skip confirmation]' '--models[also remove downloaded models]' ;;
@@ -157,6 +162,7 @@ complete -c tona -n "__fish_use_subcommand" -a config -d 'Read or update setting
 complete -c tona -n "__fish_use_subcommand" -a doctor -d 'Check GPU drivers, permissions and setup'
 complete -c tona -n "__fish_use_subcommand" -a detect -d 'Check whether text carries the Tona mark'
 complete -c tona -n "__fish_use_subcommand" -a transcribe -d 'Transcribe audio to text locally'
+complete -c tona -n "__fish_use_subcommand" -a cache -d 'Inspect or clear Lookback session cache'
 complete -c tona -n "__fish_use_subcommand" -a claude -d 'Launch Claude Code against the local server'
 complete -c tona -n "__fish_use_subcommand" -a opencode -d 'Launch OpenCode against the local server'
 complete -c tona -n "__fish_use_subcommand" -a junie -d 'Launch Junie against the local server'
@@ -188,6 +194,8 @@ complete -c tona -n "__fish_seen_subcommand_from transcribe" -l diarize -d 'Labe
 complete -c tona -n "__fish_seen_subcommand_from transcribe" -l max-speakers -d 'Maximum speakers (1-8)'
 complete -c tona -n "__fish_seen_subcommand_from transcribe" -l out -d 'Write output to file'
 complete -c tona -n "__fish_seen_subcommand_from transcribe" -l url -d 'Server URL'
+complete -c tona -n "__fish_seen_subcommand_from cache" -a 'clear status'
+complete -c tona -n "__fish_seen_subcommand_from cache" -l json -d 'Machine-readable JSON output'
 )";
 
 constexpr const char* kPowerShell = R"(# PowerShell completion for tona
@@ -196,7 +204,7 @@ Register-ArgumentCompleter -Native -CommandName tona -ScriptBlock {
     $elements = $commandAst.CommandElements
     $commands = @(
         'top', 'app', 'setup', 'start', 'stop', 'restart', 'status', 'api',
-        'models', 'licence', 'accept', 'use', 'config', 'doctor', 'detect', 'transcribe',
+        'models', 'licence', 'accept', 'use', 'config', 'doctor', 'detect', 'transcribe', 'cache',
         'claude', 'opencode', 'junie', 'pi', 'update', 'autostart',
         'uninstall', 'completions', 'help', '--version', '--help'
     )
@@ -216,6 +224,7 @@ Register-ArgumentCompleter -Native -CommandName tona -ScriptBlock {
             'config'      { @('get', 'set', 'list', '--yes', '--no-restart') }
             'detect'      { @('--model', '--first', '--json') }
             'transcribe'  { @('--model', '--language', '--format', '--diarize', '--max-speakers', '--out', '--url') }
+            'cache'       { @('clear', 'status', '--json') }
             'update'      { @('--yes', '--rollback') }
             'autostart'   { @('on', 'off', 'status') }
             'uninstall'   { @('--yes', '--models') }

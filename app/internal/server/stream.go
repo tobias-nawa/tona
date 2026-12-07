@@ -130,10 +130,12 @@ func (s *api) streamPlain(ctx context.Context, msgs []engine.Message, emit func(
 func (s *api) handleSendError(w http.ResponseWriter, r *http.Request, c chats.Chat, out *sse, err error) {
 	if errors.Is(err, engine.ErrContextTooLong) {
 		_ = s.cfg.Chats.DropLast(c.ID, "user")
+		lookback := s.cfg.Engine.StatusInfo(r.Context()).LookbackEnabled
 		w.WriteHeader(http.StatusOK)
-		out.send("context_too_long", map[string]string{
-			"error":   "context_too_long",
-			"message": err.Error(),
+		out.send("context_too_long", map[string]any{
+			"error":            "context_too_long",
+			"message":          err.Error(),
+			"lookback_enabled": lookback,
 		})
 		return
 	}
