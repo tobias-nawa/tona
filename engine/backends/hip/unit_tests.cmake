@@ -32,3 +32,5 @@ tona_unit_test(trace_path SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_trace_pat
 tona_unit_test(prompt_list SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_prompt_list.cpp
     ${CMAKE_CURRENT_LIST_DIR}/tools/tona_prompt_list.cpp)
 tona_unit_test(kolibri_ops SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_kolibri_ops.cpp LIBS tona_cpu)
+tona_unit_test(granite_docling_hip_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_granite_docling_hip_plan.cpp
+    LIBS tona_model)
