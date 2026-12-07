@@ -5,6 +5,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -65,6 +66,12 @@ struct Job {
 // The job to admit next: best priority first, in order within a level. A warm-up is taken only when `busy` is false
 // (nothing else runs), so it never costs a running request a slice pause. q.end() if there is none.
 std::deque<std::shared_ptr<Job>>::iterator next_job(std::deque<std::shared_ptr<Job>>& q, bool busy);
+
+// Next waiting non-warm job eligible to enter a free slot at a prefill slice boundary: cancelled jobs, requests that
+// outrank both the prefilling job and every active stream, or jobs whose new tokens satisfy short_enough.
+std::deque<std::shared_ptr<Job>>::iterator next_slice_job(std::deque<std::shared_ptr<Job>>& q, int prefilling_prio,
+                                                          int best_act_prio,
+                                                          const std::function<bool(const Job&)>& short_enough);
 
 // Origin from headers (Claude Code: x-claude-code-session-id, -agent-id, with CLAUDE_CODE_GATEWAY_HINT_HEADERS=1
 // -request-class) and project from X-Tona-Project, otherwise from "Primary working directory:" in the system prompt
