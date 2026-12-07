@@ -18,6 +18,7 @@ using namespace metal;
 #include "matvec.metal"
 #include "matvec_mma.metal"
 #include "gemm.metal"
+#include "dequant_f16.metal"
 #include "moe_table.metal"
 #include "ops.metal"
 #include "deltanet.metal"
