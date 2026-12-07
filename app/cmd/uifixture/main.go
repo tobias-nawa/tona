@@ -118,7 +118,13 @@ func streamSlow(w http.ResponseWriter, r *http.Request) {
 	}
 	_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"Answer \"}}]}\n\n"))
 	_ = rc.Flush()
-	if !waitCtx(r.Context(), 700*time.Millisecond) {
+	tailWait := 700 * time.Millisecond
+	if strings.Contains(body, "Another slow prompt") {
+		tailWait = 5 * time.Second // aborted by Send now; avoids CI timing flake
+	} else if strings.Contains(body, "First slow question") {
+		tailWait = 1200 * time.Millisecond
+	}
+	if !waitCtx(r.Context(), tailWait) {
 		return
 	}
 	_, _ = fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"content\":%q}}]}\n\ndata: [DONE]\n\n", reply)
