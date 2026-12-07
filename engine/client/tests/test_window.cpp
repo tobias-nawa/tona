@@ -175,6 +175,8 @@ struct FakeGtkState {
     bool fail_window = false;
     bool fail_view = false;
     std::string title;
+    std::string icon_name;
+    std::string prgname;
     int width = 0;
     int height = 0;
     int min_width = 0;
@@ -192,6 +194,8 @@ FakeGtkState* g_fake = nullptr;
 int fake_gtk_init_check(int*, char***) { return g_fake->init_result; }
 void* fake_gtk_window_new(int) { return g_fake->fail_window ? nullptr : &g_fake->dummy_win; }
 void fake_gtk_window_set_title(void*, const char* title) { g_fake->title = title; }
+void fake_gtk_window_set_icon_name(void*, const char* name) { g_fake->icon_name = name; }
+void fake_g_set_prgname(const char* name) { g_fake->prgname = name; }
 void fake_gtk_window_set_default_size(void*, int w, int h) {
     g_fake->width = w;
     g_fake->height = h;
@@ -216,11 +220,13 @@ struct FakeDlState {
     bool allow_webkit41 = true;
     bool allow_webkit40 = true;
     bool allow_gobject = true;
+    bool allow_glib = true;
     std::string missing_sym{};
     int closes = 0;
     int h_gtk = 1;
     int h_webkit = 2;
     int h_gobject = 3;
+    int h_glib = 4;
 };
 
 FakeDlState* g_dl = nullptr;
@@ -231,24 +237,36 @@ void* fake_open_lib(const char* name) {
     if (sv == "libwebkit2gtk-4.1.so.0") return g_dl->allow_webkit41 ? &g_dl->h_webkit : nullptr;
     if (sv == "libwebkit2gtk-4.0.so.37") return g_dl->allow_webkit40 ? &g_dl->h_webkit : nullptr;
     if (sv == "libgobject-2.0.so.0") return g_dl->allow_gobject ? &g_dl->h_gobject : nullptr;
+    if (sv == "libglib-2.0.so.0") return g_dl->allow_glib ? &g_dl->h_glib : nullptr;
     return nullptr;
 }
 
 void* fake_find_sym(void*, const char* name) {
     const std::string_view sv(name);
     if (sv == g_dl->missing_sym) return nullptr;
-    if (sv == "gtk_init_check") return reinterpret_cast<void*>(&fake_gtk_init_check);
-    if (sv == "gtk_window_new") return reinterpret_cast<void*>(&fake_gtk_window_new);
-    if (sv == "gtk_window_set_title") return reinterpret_cast<void*>(&fake_gtk_window_set_title);
-    if (sv == "gtk_window_set_default_size") return reinterpret_cast<void*>(&fake_gtk_window_set_default_size);
-    if (sv == "gtk_widget_set_size_request") return reinterpret_cast<void*>(&fake_gtk_widget_set_size_request);
-    if (sv == "gtk_container_add") return reinterpret_cast<void*>(&fake_gtk_container_add);
-    if (sv == "gtk_widget_show_all") return reinterpret_cast<void*>(&fake_gtk_widget_show_all);
-    if (sv == "gtk_main") return reinterpret_cast<void*>(&fake_gtk_main);
-    if (sv == "gtk_main_quit") return reinterpret_cast<void*>(&fake_gtk_main_quit);
-    if (sv == "webkit_web_view_new") return reinterpret_cast<void*>(&fake_webkit_web_view_new);
-    if (sv == "webkit_web_view_load_uri") return reinterpret_cast<void*>(&fake_webkit_web_view_load_uri);
-    if (sv == "g_signal_connect_data") return reinterpret_cast<void*>(&fake_g_signal_connect_data);
+    struct SymEntry {
+        std::string_view name;
+        void* fn;
+    };
+    static const SymEntry kSyms[] = {
+        {"gtk_init_check", reinterpret_cast<void*>(&fake_gtk_init_check)},
+        {"gtk_window_new", reinterpret_cast<void*>(&fake_gtk_window_new)},
+        {"gtk_window_set_title", reinterpret_cast<void*>(&fake_gtk_window_set_title)},
+        {"gtk_window_set_icon_name", reinterpret_cast<void*>(&fake_gtk_window_set_icon_name)},
+        {"gtk_window_set_default_size", reinterpret_cast<void*>(&fake_gtk_window_set_default_size)},
+        {"gtk_widget_set_size_request", reinterpret_cast<void*>(&fake_gtk_widget_set_size_request)},
+        {"gtk_container_add", reinterpret_cast<void*>(&fake_gtk_container_add)},
+        {"gtk_widget_show_all", reinterpret_cast<void*>(&fake_gtk_widget_show_all)},
+        {"gtk_main", reinterpret_cast<void*>(&fake_gtk_main)},
+        {"gtk_main_quit", reinterpret_cast<void*>(&fake_gtk_main_quit)},
+        {"webkit_web_view_new", reinterpret_cast<void*>(&fake_webkit_web_view_new)},
+        {"webkit_web_view_load_uri", reinterpret_cast<void*>(&fake_webkit_web_view_load_uri)},
+        {"g_signal_connect_data", reinterpret_cast<void*>(&fake_g_signal_connect_data)},
+        {"g_set_prgname", reinterpret_cast<void*>(&fake_g_set_prgname)},
+    };
+    for (const SymEntry& e : kSyms) {
+        if (e.name == sv) return e.fn;
+    }
     return nullptr;
 }
 
@@ -271,8 +289,9 @@ void test_linux_loader_paths() {
     EXPECT(!detail::load_gtk_webkit(loader, loaded, reason));
     EXPECT(reason.contains("WebKitGTK") && dl.closes == 1);
 
-    // Fallback to libwebkit2gtk-4.0.so.37 and g_signal_connect_data from gtk_handle when libgobject is absent
-    dl = FakeDlState{.allow_webkit41 = false, .allow_gobject = false};
+    // Fallback to libwebkit2gtk-4.0.so.37 and g_signal_connect_data/g_set_prgname from gtk_handle when gobject/glib
+    // absent
+    dl = FakeDlState{.allow_webkit41 = false, .allow_gobject = false, .allow_glib = false};
     EXPECT(detail::load_gtk_webkit(loader, loaded, reason));
     loaded.close();
     EXPECT(dl.closes == 2);
@@ -280,7 +299,7 @@ void test_linux_loader_paths() {
     // Missing symbol fails cleanly and closes all opened handles
     dl = FakeDlState{.missing_sym = "webkit_web_view_load_uri"};
     EXPECT(!detail::load_gtk_webkit(loader, loaded, reason));
-    EXPECT(reason.contains("webkit_web_view_load_uri") && dl.closes == 3);
+    EXPECT(reason.contains("webkit_web_view_load_uri") && dl.closes == 4);
 
     // Full load + fake GTK lifecycle
     dl = FakeDlState{};
@@ -304,7 +323,8 @@ void test_linux_loader_paths() {
     gtk.fail_view = false;
     EXPECT(detail::run_gtk_window(loaded.api, Spec{.url = "http://127.0.0.1:8667/#token=xyz"}, reason) ==
            Result::Closed);
-    EXPECT(gtk.title == "tona" && gtk.width == 1200 && gtk.height == 800);
+    EXPECT(gtk.title == "tona" && gtk.icon_name == "tona" && gtk.prgname == "tona");
+    EXPECT(gtk.width == 1200 && gtk.height == 800);
     EXPECT(gtk.min_width == 420 && gtk.min_height == 560);
     EXPECT(gtk.uri == "http://127.0.0.1:8667/#token=xyz" && gtk.signal == "destroy");
     EXPECT(gtk.showed && gtk.ran_main);

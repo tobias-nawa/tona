@@ -314,6 +314,12 @@ void test_uninstall_removes_the_installation_only() {
     fs::create_symlink(rig.root / "current/bin/tona", home / ".local/bin/tona");
     std::ofstream(config_dir_of(home) / "tona.conf") << "TONA_PORT=1\n";
     std::ofstream(home / ".config/systemd/user/tona-server.service") << "[Unit]\n";
+    fs::create_directories(home / ".local/share/applications");
+    fs::create_directories(home / ".local/share/icons/hicolor/scalable/apps");
+    std::ofstream(home / ".local/share/applications/tona.desktop") << "[Desktop Entry]\nStartupWMClass=tona\n";
+    std::ofstream(home / ".local/share/icons/hicolor/scalable/apps/tona.svg") << "<svg/>\n";
+    fs::create_directories(home / "Applications/tona.app/Contents");
+    std::ofstream(home / "Applications/tona.app/Contents/Info.plist") << "<string>dev.tona.app</string>\n";
     std::ofstream(home / "mine.txt") << "keep";
     // the PATH block of setup goes with the installation, the rest of the profile stays
     std::ofstream(home / ".zshrc") << "# mine\n\n# >>> tona >>>\nexport PATH=x\n# <<< tona <<<\n";
@@ -328,12 +334,15 @@ void test_uninstall_removes_the_installation_only() {
     EXPECT(std::string(std::istreambuf_iterator<char>(std::ifstream(home / ".zshrc").rdbuf()), {}) == "# mine\n" &&
            has(r.out, "removed the PATH block from"));
 #ifdef __APPLE__
-    // The LaunchAgent is removed; there is no unit and no systemctl
+    // The LaunchAgent and ~/Applications/tona.app are removed; there is no unit and no systemctl
     EXPECT(!fs::exists(home / "Library/LaunchAgents/com.tobiasnawa.tona.plist"));
+    EXPECT(!fs::exists(home / "Applications/tona.app"));
     EXPECT(!has(rig.calls(), "systemctl"));
     EXPECT(fs::exists(home / ".config/systemd/user/tona-server.service"));  // not ours on a Mac: left alone
 #else
     EXPECT(!fs::exists(home / ".config/systemd/user/tona-server.service"));
+    EXPECT(!fs::exists(home / ".local/share/applications/tona.desktop"));
+    EXPECT(!fs::exists(home / ".local/share/icons/hicolor/scalable/apps/tona.svg"));
     EXPECT(has(rig.calls(), "systemctl --user stop tona-server") && has(rig.calls(), "systemctl --user disable"));
     EXPECT(fs::exists(home / "Library/LaunchAgents/com.tobiasnawa.tona.plist"));  // not ours on Linux: left alone
 #endif

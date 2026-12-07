@@ -27,6 +27,7 @@ and can also be verified by hand with Tona's minisign signature and GitHub build
 4. Downloads and verifies the models, writes the settings and the API key.
 5. With "At login": registers `tona start` in the `Run` key of your user and starts the server in the background now
    (`tona start` otherwise).
+6. Installs a per-user `tona` Start Menu shortcut (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\tona.lnk`) and icon (`%LOCALAPPDATA%\tona\tona.ico`), both removed by `tona uninstall`.
 
 Then `tona app`, `tona status`, `tona start`, `tona stop`, `tona update`, `tona uninstall` ([commands below](#install-and-run-user-path)).
 Open a new terminal afterward: `tona` is then on your `PATH`.
@@ -165,7 +166,7 @@ keep "command tona" ticked on the last page); `tona uninstall` removes the entry
 
 | Command | What it does on Windows |
 |---|---|
-| `tona app` | opens the local browser chat and notes app (`tona-app.exe`) |
+| `tona app` | opens the local chat and notes app (`tona-app.exe`) in a native desktop window (or from the Start Menu `tona` shortcut) |
 | `tona setup` | detects the NVIDIA GPU (`nvidia-smi`: name, memory, compute capability), picks the CUDA module, installs the models |
 | `tona start` | runs `tona start --foreground` as a detached background process of your user, output in `state\server.log`; the server is its child in a job object, so ending it ends the server |
 | `tona stop` | ends the process named by `state\server.pid` if it is still a `tona` or `tona-server`, else says "not running" |

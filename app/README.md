@@ -10,7 +10,7 @@ tona app url                # print the sign-in link again
 ```
 
 From a checkout, build with `just app` (or build and run directly with `just app-run`). The engine listens on `http://127.0.0.1:8662` (`tona start`); without it the chat says so and keeps your message.
-Releases bundle `tona-app` next to `tona` and `tona-server` on Linux, macOS, and Windows; start it through `tona app`.
+Releases bundle `tona-app` next to `tona` and `tona-server` on Linux, macOS, and Windows. Start it with `tona app` or from the per-user `tona` desktop launcher installed by setup (Linux application menu, macOS `~/Applications/tona.app` and Spotlight, or Windows Start Menu); `tona uninstall` removes the launcher.
 
 ## What works
 

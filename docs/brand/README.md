@@ -7,6 +7,7 @@ Use these files unmodified when writing about or linking to Tona.
 | File | Format | Use |
 |---|---|---|
 | [tona-mark.svg](tona-mark.svg) | SVG (`32x32`) | App icon, favicon, small square avatars |
+| [tona-icon-256.png](tona-icon-256.png) | PNG (`256x256`) | Raster app icon generated from `tona-mark.svg` (`tools/gen_app_icons.py`) |
 | [tona-logo-dark.svg](tona-logo-dark.svg) | SVG (`320x96`) | Horizontal lockup on dark backgrounds |
 | [tona-logo-light.svg](tona-logo-light.svg) | SVG (`320x96`) | Horizontal lockup on light backgrounds |
 | [tona-social-preview.png](tona-social-preview.png) | PNG (`1280x640`) | GitHub social preview and link cards |

@@ -21,6 +21,7 @@
 
 #include "core/autostart.h"
 #include "core/catalog.h"
+#include "core/desktop/launcher.h"
 #include "core/flow.h"
 #include "core/module.h"
 #include "core/shell_path.h"
@@ -245,6 +246,19 @@ Step links_step(const Target& t) {
             }};
 }
 
+// Per-user desktop launcher (Linux .desktop, macOS ~/Applications/tona.app, Windows Start Menu shortcut).
+Step desktop_launcher_step(const Target& t) {
+    const std::string detail = t.windows ? "(Start Menu shortcut tona.lnk and icon)"
+                               : t.macos ? "(~/Applications/tona.app)"
+                                         : "(~/.local/share/applications/tona.desktop and icon)";
+    return {"Desktop app launcher (tona)", detail, false, [t = t](const LineFn& out) {
+                const LauncherPaths paths = default_launcher_paths(t.root, t.macos, t.windows);
+                const std::string err = install_desktop_launcher(paths, out);
+                if (!err.empty() && out) out("desktop launcher skipped: " + err);
+                return 0;
+            }};
+}
+
 Step conf_step(const Settings& s) {
     const std::string path = native_path(config_dir() + "/tona.conf");
     return {"Settings for the command tona", "(" + path + ")", false, [s = s, path = path](const LineFn& out) {
@@ -457,6 +471,7 @@ std::vector<Step> plan_release_steps(const Hardware& h, const Settings& s, const
     if (t.windows && !vc_runtime_present()) st.push_back(vcredist_step(t));
     if (s.unit) st.push_back(t.windows ? run_key_step(s, t) : t.macos ? login_agent_step(s, t) : unit_step(s, t));
     if (s.shell && !t.windows) st.push_back(links_step(t));
+    st.push_back(desktop_launcher_step(t));
     return st;
 }
 

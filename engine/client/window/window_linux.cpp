@@ -23,16 +23,24 @@ bool resolve_sym(const DynLoader& loader, void* handle, const char* name, Fn& ds
     return true;
 }
 
+template <typename Fn>
+void resolve_optional_sym(const DynLoader& loader, void* handle, const char* name, Fn& dst) {
+    if (handle == nullptr) return;
+    if (void* sym = loader.find_sym(handle, name)) dst = reinterpret_cast<Fn>(sym);
+}
+
 bool load_gtk_symbols(const DynLoader& loader, void* gtk, GtkWebKitApi& api, std::string& reason) {
-    return resolve_sym(loader, gtk, "gtk_init_check", api.gtk_init_check, reason) &&
-           resolve_sym(loader, gtk, "gtk_window_new", api.gtk_window_new, reason) &&
-           resolve_sym(loader, gtk, "gtk_window_set_title", api.gtk_window_set_title, reason) &&
-           resolve_sym(loader, gtk, "gtk_window_set_default_size", api.gtk_window_set_default_size, reason) &&
-           resolve_sym(loader, gtk, "gtk_widget_set_size_request", api.gtk_widget_set_size_request, reason) &&
-           resolve_sym(loader, gtk, "gtk_container_add", api.gtk_container_add, reason) &&
-           resolve_sym(loader, gtk, "gtk_widget_show_all", api.gtk_widget_show_all, reason) &&
-           resolve_sym(loader, gtk, "gtk_main", api.gtk_main, reason) &&
-           resolve_sym(loader, gtk, "gtk_main_quit", api.gtk_main_quit, reason);
+    const bool ok = resolve_sym(loader, gtk, "gtk_init_check", api.gtk_init_check, reason) &&
+                    resolve_sym(loader, gtk, "gtk_window_new", api.gtk_window_new, reason) &&
+                    resolve_sym(loader, gtk, "gtk_window_set_title", api.gtk_window_set_title, reason) &&
+                    resolve_sym(loader, gtk, "gtk_window_set_default_size", api.gtk_window_set_default_size, reason) &&
+                    resolve_sym(loader, gtk, "gtk_widget_set_size_request", api.gtk_widget_set_size_request, reason) &&
+                    resolve_sym(loader, gtk, "gtk_container_add", api.gtk_container_add, reason) &&
+                    resolve_sym(loader, gtk, "gtk_widget_show_all", api.gtk_widget_show_all, reason) &&
+                    resolve_sym(loader, gtk, "gtk_main", api.gtk_main, reason) &&
+                    resolve_sym(loader, gtk, "gtk_main_quit", api.gtk_main_quit, reason);
+    if (ok) resolve_optional_sym(loader, gtk, "gtk_window_set_icon_name", api.gtk_window_set_icon_name);
+    return ok;
 }
 
 bool load_webkit_symbols(const DynLoader& loader, LoadedGtkWebKit& out, std::string& reason) {
@@ -56,6 +64,10 @@ void dl_close_lib(void* handle) { ::dlclose(handle); }
 
 void LoadedGtkWebKit::close() {
     if (loader.close_lib == nullptr) return;
+    if (glib_handle != nullptr) {
+        loader.close_lib(glib_handle);
+        glib_handle = nullptr;
+    }
     if (gobject_handle != nullptr) {
         loader.close_lib(gobject_handle);
         gobject_handle = nullptr;
@@ -92,10 +104,13 @@ bool load_gtk_webkit(const DynLoader& loader, LoadedGtkWebKit& out, std::string&
         return false;
     }
     out.gobject_handle = loader.open_lib("libgobject-2.0.so.0");
+    out.glib_handle = loader.open_lib("libglib-2.0.so.0");
     if (!load_gtk_symbols(loader, out.gtk_handle, out.api, reason) || !load_webkit_symbols(loader, out, reason)) {
         out.close();
         return false;
     }
+    void* glib_src = out.glib_handle != nullptr ? out.glib_handle : out.gtk_handle;
+    resolve_optional_sym(loader, glib_src, "g_set_prgname", out.api.g_set_prgname);
     return true;
 }
 
@@ -105,6 +120,8 @@ Result run_gtk_window(const GtkWebKitApi& api, const Spec& spec, std::string& re
         return Result::Failed;
     }
     const Spec s = clamp_spec(spec);
+    // Match StartupWMClass=tona in tona.desktop on both X11 and Wayland.
+    if (api.g_set_prgname != nullptr) api.g_set_prgname("tona");
     if (api.gtk_init_check(nullptr, nullptr) == 0) {
         reason = "GTK could not connect to the display";
         return Result::Unavailable;
@@ -116,6 +133,7 @@ Result run_gtk_window(const GtkWebKitApi& api, const Spec& spec, std::string& re
         return Result::Failed;
     }
     api.gtk_window_set_title(win, s.title.c_str());
+    if (api.gtk_window_set_icon_name != nullptr) api.gtk_window_set_icon_name(win, "tona");
     api.gtk_window_set_default_size(win, s.width, s.height);
     api.gtk_widget_set_size_request(win, s.min_width, s.min_height);
     GtkWidget* view = api.webkit_web_view_new();
