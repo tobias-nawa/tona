@@ -331,7 +331,10 @@ void KolibriPrefillEngine::run_host_experts(const KolibriDevMoe& dm, const std::
                            dm.down_exps.row_bytes,
                            static_cast<int64_t>(down_stride),
                            he.t_gate,
-                           he.t_down};
+                           he.t_down,
+                           dm.up_exps.row_bytes,
+                           static_cast<int64_t>(stage_exp_stride_),
+                           he.t_up};
         const GxCall call{
             gw,          shape,   x16_.as<__half>(), all_idx_.as<int32_t>(), all_w_.as<float>(), moe_acc_.as<int64_t>(),
             &batch_exps, &counts, &offsets};
@@ -377,7 +380,8 @@ void KolibriPrefillEngine::run_moe(const KolibriDevLayer& dl, KolibriOffload* of
     if (!vram_exps.empty()) {
         const GxWeights gw{dm.gate_exps.ptr(),     dm.up_exps.ptr(),       dm.down_exps.ptr(),
                            dm.gate_exps.row_bytes, dm.gate_exps.exp_bytes, dm.down_exps.row_bytes,
-                           dm.down_exps.exp_bytes, dm.gate_exps.type,      dm.down_exps.type};
+                           dm.down_exps.exp_bytes, dm.gate_exps.type,      dm.down_exps.type,
+                           dm.up_exps.row_bytes,   dm.up_exps.exp_bytes,   dm.up_exps.type};
         const GxCall call{
             gw,         shape,   x16_.as<__half>(), all_idx_.as<int32_t>(), all_w_.as<float>(), moe_acc_.as<int64_t>(),
             &vram_exps, &counts, &offsets};
@@ -399,8 +403,9 @@ void KolibriPrefillEngine::compute_nll(const int32_t* tokens, int n, int off, in
     for (int t0 = 0; t0 < need; t0 += kNllSub) {
         const int cnt = std::min(kNllSub, need - t0);
         const __half* xb = x16_.as<__half>() + static_cast<int64_t>(t0) * h_.d;
+        // Pass null scratch: vocab * d exceeds w_sc_, and cnt <= kNllSub <= 64 runs fused sequential-K ik_gemm.
         dense_gemm({out.type, out.ptr(), out.row_bytes, static_cast<int>(out.out_rows), static_cast<int>(out.k)}, xb,
-                   logits_.as<float>(), cnt, s, w_sc_.as<__half>());
+                   logits_.as<float>(), cnt, s, nullptr);
         const size_t bytes = static_cast<size_t>(cnt) * vocab * sizeof(float);
         cuda_check(cudaMemcpyAsync(h_logits_.as<float>(), logits_.raw(), bytes, cudaMemcpyDeviceToHost, s),
                    "kolibri pf nll d2h");

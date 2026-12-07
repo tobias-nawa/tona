@@ -85,20 +85,18 @@ inline void launch_f16_tile(const IkGemmArgs& a, int n_tok, cudaStream_t st) {
         f16_gemm_launch<128, 64, 2, 4, 4>(a, st);
 }
 
-// scratch: room for out_rows * k halves (the F16 copy of the matrix for the tall case or an odd shape; not used for
-// an F16 matrix).
+// scratch: room for out_rows * k halves (the F16 copy of the matrix for any quantised type; not used for an F16
+// matrix). Every token count takes the same dequant and sequential-K GEMM path so prompt cuts stay bit-identical.
+// A null scratch on a small quantised matrix (e.g. LM head NLL slices) falls back to fused sequential-K ik_gemm.
 inline void dense_gemm(const DenseMat& m, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st,
                        __half* scratch) {
     if (n_tok <= 0 || m.out_rows <= 0 || m.k <= 0) return;
     IkGemmArgs a{};
     a.xh = x_f16, a.y = y_f32, a.exp_bytes = 0, a.k = m.k, a.out_rows = m.out_rows, a.x_div = 1, a.dense_n = n_tok;
-    // the fused kernel decodes 64-wide chunks and stores pairs of columns
-    if (ik_gemm_supported(m.type) && n_tok <= kDenseFusedMaxTokens && m.k % kIkGemmBk == 0 && m.out_rows % 2 == 0) {
+    if (!scratch && m.type != 1 && ik_gemm_supported(m.type) && n_tok <= kDenseFusedMaxTokens && m.k % kIkGemmBk == 0 &&
+        m.out_rows % 2 == 0) {
         a.w = m.w, a.row_bytes = m.row_bytes, a.n_tasks = 1;
-        if (n_tok <= 32)
-            ik_gemm_launch<32>(m.type, a, a.n_tasks, st);
-        else
-            ik_gemm_launch<64>(m.type, a, a.n_tasks, st);
+        ik_gemm_launch<64>(m.type, a, a.n_tasks, st);
         return;
     }
     a.row_bytes = static_cast<int64_t>(m.k) * 2;

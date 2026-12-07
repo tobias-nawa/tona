@@ -99,7 +99,7 @@ public:
 
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
         if (n <= 0) return;
-        if (n >= backend::BMAX && run_->prefill_chunk() > 0) {
+        if (run_->prefill_chunk() > 0) {
             run_->prefill(tokens, n, nll);
             stats_.launches += (n + run_->prefill_chunk() - 1) / run_->prefill_chunk();
             sync_stats();

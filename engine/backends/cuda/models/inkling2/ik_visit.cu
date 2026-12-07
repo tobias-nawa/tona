@@ -230,7 +230,7 @@ void IkForward::Impl::moe(uint32_t layer, const Inkling2Layer& L, float* y, floa
                    h.expert_scale,
                    rb};
     launch_ik_route(ra, sc("route_score", (size_t)h.n_expert * nt), sc("route_key", (size_t)h.n_expert * nt),
-                    row_part(st), st);
+                    row_part(st), st, wide_pass);
     prof.mark(kPartRoute);
     kern::MatvecArgs a{};
     a.xq = qx_y.xq.as<int8_t>(), a.meta = qx_y.meta.as<kern::Q8Meta>(), a.exp_ids = ids, a.n_used = nu, a.n_work = nw;
@@ -239,7 +239,7 @@ void IkForward::Impl::moe(uint32_t layer, const Inkling2Layer& L, float* y, floa
     a.w = a.exp_ptrs ? nullptr : raw(*w.gate_exps).as<uint8_t>();
     a.y = sc("gu", (size_t)nw * 2 * ff);
     a.row_bytes = type_row_bytes(w.gate_exps->type, d), a.exp_bytes = a.row_bytes * 2 * ff;
-    if (nt > 8) group_experts(ids, nw);
+    if (wide_pass) group_experts(ids, nw);
     launch_experts(w.gate_exps->type, a, qx_y.xh.bytes() ? qx_y.xh.as<__half>() : nullptr);
     prof.mark(kKindMv);
     qx_act.ensure((size_t)nw * ff);
@@ -294,7 +294,7 @@ void IkForward::Impl::run_visit(const Inkling2Visit& v) {
     const int n_all = nt;
     if (tail_only) {
         const int tail = (int)h.conv - 1;
-        tok_off = n_all - tail, nt = tail, wide_pass = false;
+        tok_off = n_all - tail, nt = tail;
     }
     float* y = sc("y", (size_t)nt * h.d);
     const TensorInfo* ffn_norm[3] = {L.ffn_norm, nullptr, nullptr};
@@ -316,7 +316,7 @@ void IkForward::Impl::run_visit(const Inkling2Visit& v) {
         ca.add = x + (size_t)tok_off * h.d;
         if (!wide_pass) ca.trail = slots[v.slot].trail_f.as<float>();
         run_conv(ca);
-        if (tail_only) nt = n_all, tok_off = 0, wide_pass = n_all > 8;
+        if (tail_only) nt = n_all, tok_off = 0;
         prof.mark(kPartFfnConv);
         return;
     }

@@ -105,6 +105,15 @@ int check_fp8(int n_tok, int rows, int k) {
     cuda_check(cudaDeviceSynchronize(), "fp8_gemm");
     std::vector<float> y(static_cast<size_t>(n_tok) * rows);
     cuda_check(cudaMemcpy(y.data(), dy.raw(), y.size() * 4, cudaMemcpyDeviceToHost), "fp8 dl");
+    // Repeat on poisoned output buffer to catch any cp.async pipeline race on the final K chunk (ST = 3).
+    cuda_check(cudaMemset(dy.raw(), 0xFF, dy.bytes()), "fp8 poison");
+    launch_fp8_gemm(
+        {dx8.as<uint8_t>(), dsx.as<float>(), dw8.as<uint8_t>(), dsw.as<float>(), dy.as<float>(), n_tok, rows, k},
+        nullptr);
+    cuda_check(cudaDeviceSynchronize(), "fp8_gemm repeat");
+    std::vector<float> y2(static_cast<size_t>(n_tok) * rows);
+    cuda_check(cudaMemcpy(y2.data(), dy.raw(), y2.size() * 4, cudaMemcpyDeviceToHost), "fp8 dl2");
+    const bool det = std::memcmp(y.data(), y2.data(), y.size() * 4) == 0;
     double worst = 0;
     for (int t = 0; t < n_tok; ++t)
         for (int r = 0; r < rows; ++r) {
@@ -116,9 +125,46 @@ int check_fp8(int n_tok, int rows, int k) {
             }
             worst = std::max(worst, std::fabs(y[static_cast<size_t>(t) * rows + r] - acc) / (mag + 1e-30));
         }
-    const bool ok = worst < 0.03;
-    std::printf("fp8 tokens %3d rows %3d k %3d: worst rel %.2e%s\n", n_tok, rows, k, worst, ok ? "" : "  FAILED");
+    const bool ok = det && worst < 0.03;
+    std::printf("fp8 tokens %3d rows %3d k %3d: worst rel %.2e, repeat %s%s\n", n_tok, rows, k, worst,
+                det ? "identical" : "DIFFERS", ok ? "" : "  FAILED");
     return !ok;
+}
+
+int check_q8_cut() {
+    constexpr int kN = 80, kR = 128, kK = 256;
+    const int64_t rb = (kK / 32) * 34;  // GGML_TYPE_Q8_0: 2-byte f16 scale + 32 int8 per block
+    std::vector<uint8_t> w(static_cast<size_t>(kR) * rb);
+    std::uniform_int_distribution<int> id(-64, 64);
+    for (int r = 0; r < kR; ++r) {
+        for (int b = 0; b < kK / 32; ++b) {
+            uint8_t* blk = w.data() + static_cast<size_t>(r) * rb + static_cast<size_t>(b) * 34;
+            const __half d = __float2half(0.01f * (1 + ((r + b) % 7)));
+            std::memcpy(blk, &d, 2);
+            for (int j = 0; j < 32; ++j) blk[2 + j] = static_cast<uint8_t>(static_cast<int8_t>(id(rng)));
+        }
+    }
+    std::normal_distribution<float> nd(0.f, 1.f);
+    std::vector<__half> xh(static_cast<size_t>(kN) * kK);
+    for (__half& v : xh) v = __float2half(nd(rng));
+    DevBuf dw = upload(w), dx = upload(xh), sc(static_cast<size_t>(kR) * kK * 2);
+    auto eval = [&](int nt) {
+        DevBuf dy(static_cast<size_t>(nt) * kR * 4);
+        dense_gemm({8u, dw.as<uint8_t>(), rb, kR, kK}, dx.as<__half>(), dy.as<float>(), nt, nullptr, sc.as<__half>());
+        cuda_check(cudaDeviceSynchronize(), "q8_cut");
+        std::vector<float> y(static_cast<size_t>(nt) * kR);
+        cuda_check(cudaMemcpy(y.data(), dy.raw(), y.size() * 4, cudaMemcpyDeviceToHost), "q8_cut dl");
+        return y;
+    };
+    const std::vector<float> full = eval(kN);
+    int moved = 0;
+    for (const int n2 : {1, 23, 33, 64}) {
+        const std::vector<float> part = eval(n2);
+        moved += std::memcmp(part.data(), full.data(), part.size() * 4) != 0;
+    }
+    std::printf("type 8 tokens %3d rows %3d k %3d: cut %s%s\n", kN, kR, kK, moved ? "CHANGES BITS" : "identical",
+                moved ? "  FAILED" : "");
+    return moved ? 1 : 0;
 }
 
 }  // namespace
@@ -130,7 +176,9 @@ int main() {
                              Case{type, 33, 130, 64}, Case{type, 64, 96, 1024}, Case{type, 65, 65, 192},
                              Case{type, 130, 257, 320}, Case{type, 300, 96, 1000}, Case{type, 19, 41, 100}})
             fails += check(c);
-    for (const Case c : {Case{1, 32, 64, 128}, Case{1, 130, 257, 256}, Case{1, 256, 512, 512}})
+    fails += check_q8_cut();
+    for (const Case c : {Case{1, 24, 512, 1024}, Case{1, 32, 64, 128}, Case{1, 96, 512, 1024}, Case{1, 130, 257, 256},
+                         Case{1, 256, 512, 512}})
         fails += check_fp8(c.n_tok, c.rows, c.k);
     std::printf(fails ? "test_cuda_dense_gemm: %d FAILED\n" : "test_cuda_dense_gemm: ok\n", fails);
     return fails ? 1 : 0;

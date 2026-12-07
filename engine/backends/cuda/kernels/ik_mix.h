@@ -344,7 +344,7 @@ static __global__ void k_ik_ctl_up_blend(IkCtlArgs a) {
     }
 }
 
-inline bool ik_ctl_wide(const IkCtlArgs& a) { return a.n_tok > 8 && a.xn && a.rank % kIkRowK == 0; }
+inline bool ik_ctl_wide(const IkCtlArgs& a) { return a.xn && a.rank % kIkRowK == 0; }
 
 inline void launch_ik_controller_wide(const IkCtlArgs& a, cudaStream_t s) {
     k_ik_ctl_norm_cat<<<dim3(a.n_tok, 2), 128, 0, s>>>(a);

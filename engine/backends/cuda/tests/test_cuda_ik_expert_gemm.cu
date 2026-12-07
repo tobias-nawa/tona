@@ -32,8 +32,9 @@ struct TypeInfo {
 
 const TypeInfo kTypes[] = {
     {8, "Q8_0", 34, {0}},     {12, "Q4_K", 144, {0, 2}}, {13, "Q5_K", 176, {0, 2}}, {14, "Q6_K", 210, {208}},
-    {16, "IQ2_XXS", 66, {0}}, {18, "IQ3_XXS", 98, {0}},  {20, "IQ4_NL", 18, {0}},   {21, "IQ3_S", 110, {0}},
-    {22, "IQ2_S", 82, {0}},   {23, "IQ4_XS", 136, {0}},  {42, "Q2_0", 18, {0}},
+    {16, "IQ2_XXS", 66, {0}}, {17, "IQ2_XS", 74, {0}},   {18, "IQ3_XXS", 98, {0}},  {19, "IQ1_S", 50, {0}},
+    {20, "IQ4_NL", 18, {0}},  {21, "IQ3_S", 110, {0}},   {22, "IQ2_S", 82, {0}},    {23, "IQ4_XS", 136, {0}},
+    {42, "Q2_0", 18, {0}},
 };
 
 std::vector<uint8_t> random_rows(const TypeInfo& ti, int64_t rows, int k) {
@@ -174,6 +175,61 @@ bool run_case(const TypeInfo& ti, bool gated, int bm, std::vector<double>& out, 
     return true;
 }
 
+// Mixed gate != up quant types (e.g. Kolibri 1.1 IQ1_S / IQ2_XXS / IQ2_XS layers): separate silu + mul_act path.
+bool run_mixed_case(const TypeInfo& tg, const TypeInfo& tu, const TypeInfo& td, int bm, std::vector<double>& out,
+                    double& worst) {
+    rng.seed(17);
+    const Case c = route();
+    const auto wg = random_rows(tg, (int64_t)kExp * kEff, kD), wu = random_rows(tu, (int64_t)kExp * kEff, kD);
+    const auto wd = random_rows(td, (int64_t)kExp * kD, kEff);
+    std::vector<float> fg((size_t)kExp * kEff * kD), fu(fg.size()), fd((size_t)kExp * kD * kEff);
+    tona::dequantize_rows(tg.type, wg.data(), 0, kExp * kEff, kD, fg.data());
+    tona::dequantize_rows(tu.type, wu.data(), 0, kExp * kEff, kD, fu.data());
+    tona::dequantize_rows(td.type, wd.data(), 0, kExp * kD, kEff, fd.data());
+    for (auto* f : {&fg, &fu, &fd})
+        for (float& v : *f) v = __half2float(__float2half(v));
+    std::vector<__half> xh((size_t)kTok * kD);
+    std::vector<float> xr(xh.size());
+    std::normal_distribution<float> nd(0.0f, 1.0f);
+    for (size_t i = 0; i < xh.size(); ++i) xh[i] = __float2half(nd(rng)), xr[i] = __half2float(xh[i]);
+
+    DevBuf dg = upload(wg), du = upload(wu), dd = upload(wd), dx = upload(xh), di = upload(c.idx), dw = upload(c.w);
+    DevBuf dacc((size_t)kTok * kD * 8);
+    cuda_check(cudaMemset(dacc.raw(), 0, dacc.bytes()), "acc");
+    GroupedExperts gx;
+    gx.init(c.idx.size(), kEff, kExp);
+    std::vector<std::pair<int, int>> experts;
+    for (int e = 0; e < kExp; ++e) experts.emplace_back(e, e);
+    const int64_t rg = tona::type_row_bytes(tg.type, kD), ru = tona::type_row_bytes(tu.type, kD);
+    const int64_t rd = tona::type_row_bytes(td.type, kEff);
+    const GxWeights gw{dg.as<uint8_t>(), du.as<uint8_t>(), dd.as<uint8_t>(), rg, rg * kEff, rd,
+                       rd * kD,          tg.type,          td.type,          ru, ru * kEff, tu.type};
+    const GxCall call{gw,
+                      {kD, kEff, kD},
+                      dx.as<__half>(),
+                      di.as<int32_t>(),
+                      dw.as<float>(),
+                      dacc.as<int64_t>(),
+                      &experts,
+                      &c.counts,
+                      &c.offsets,
+                      bm};
+    if (!gx.run(call, nullptr)) return false;
+    cuda_check(cudaDeviceSynchronize(), "gx mixed");
+    std::vector<int64_t> acc((size_t)kTok * kD);
+    cuda_check(cudaMemcpy(acc.data(), dacc.raw(), acc.size() * 8, cudaMemcpyDeviceToHost), "dl");
+    out.assign(acc.size(), 0);
+    for (size_t i = 0; i < acc.size(); ++i) out[i] = (double)acc[i] * std::ldexp(1.0, -36);
+    std::vector<double> ref, mag;
+    host_reference({fg, fu, fd, xr}, c, true, ref, mag);
+    worst = 0;
+    for (size_t i = 0; i < ref.size(); ++i) {
+        const double e = std::fabs(out[i] - ref[i]) / (mag[i] + 1e-30);
+        worst = std::isfinite(e) && std::isfinite(mag[i]) ? std::max(worst, e) : 1.0;
+    }
+    return true;
+}
+
 }  // namespace
 
 // --bench: the three kernels at the size of the Coder (2,560 wide, experts of 640, 256 experts, 2,048 tokens times 10
@@ -231,8 +287,13 @@ void bench() {
     }
 }
 
-int main(int argc, char** argv) {
-    if (argc > 1) return bench(), 0;
+const TypeInfo& find_type_info(uint32_t t) {
+    for (const TypeInfo& ti : kTypes)
+        if (ti.type == t) return ti;
+    return kTypes[0];
+}
+
+int run_same_type_cases() {
     int fails = 0;
     for (const TypeInfo& ti : kTypes)
         for (const bool gated : {true, false}) {
@@ -245,6 +306,29 @@ int main(int argc, char** argv) {
                         w32, w64, same ? "bit-identical" : "DIFFERENT", pass ? "ok" : "FAILED");
             fails += !pass;
         }
+    return fails;
+}
+
+int run_mixed_type_cases() {
+    int fails = 0;
+    const std::tuple<uint32_t, uint32_t, uint32_t> mixed_cases[] = {{19u, 16u, 17u}, {16u, 19u, 16u}, {12u, 14u, 8u}};
+    for (const auto& [tg, tu, td] : mixed_cases) {
+        const TypeInfo &ig = find_type_info(tg), &iu = find_type_info(tu), &id = find_type_info(td);
+        std::vector<double> o32, o64;
+        double w32 = 0, w64 = 0;
+        const bool ok = run_mixed_case(ig, iu, id, 32, o32, w32) && run_mixed_case(ig, iu, id, 64, o64, w64);
+        const bool same = ok && o32 == o64;
+        const bool pass = same && w32 < 4e-3 && w64 < 4e-3;
+        std::printf("mixed %s/%s/%s: worst %.2e (BM 32) %.2e (BM 64), %s, %s\n", ig.name, iu.name, id.name, w32, w64,
+                    same ? "bit-identical" : "DIFFERENT", pass ? "ok" : "FAILED");
+        fails += !pass;
+    }
+    return fails;
+}
+
+int main(int argc, char** argv) {
+    if (argc > 1) return bench(), 0;
+    const int fails = run_same_type_cases() + run_mixed_type_cases();
     std::printf(fails ? "test_cuda_ik_expert_gemm: %d FAILED\n" : "test_cuda_ik_expert_gemm: ok\n", fails);
     return fails ? 1 : 0;
 }

@@ -167,8 +167,12 @@ static __global__ __launch_bounds__(Fp8Shape<BM, BN, MTW, NTW>::THREADS) void k_
     for (int i = 0; i < prime; ++i) load_chunk(i, i);
     float acc[MTW][NTW][4] = {};
     for (int i = 0; i < n_chunks; ++i) {
-        if (i + ST - 1 < n_chunks) load_chunk(i + ST - 1, (i + ST - 1) % ST);
-        asm volatile("cp.async.wait_group %0;\n" : : "n"(ST - 2));
+        if (i + ST - 1 < n_chunks) {
+            load_chunk(i + ST - 1, (i + ST - 1) % ST);
+            asm volatile("cp.async.wait_group %0;\n" : : "n"(ST - 1));
+        } else {
+            asm volatile("cp.async.wait_all;\n");
+        }
         __syncthreads();
         const int cur = i % ST;
         fp8_mma_tile<BM, BN, MTW, NTW>(sa + cur * A_ELEMS, sw + cur * W_ELEMS, acc);

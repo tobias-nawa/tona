@@ -29,8 +29,10 @@ void GroupedExperts::init(size_t max_entries, size_t max_eff, size_t n_expert, v
 }
 
 bool GroupedExperts::supported(const GxWeights& w, const GxShape& s) {
-    const int cols_gu = w.gate ? 32 : 64;
-    return ik_gemm_supported(w.type_gu) && ik_gemm_supported(w.type_d) && s.d_in % kIkGemmBk == 0 &&
+    const bool mixed = gx_mixed_up(w);
+    const int cols_gu = (w.gate && !mixed) ? 32 : 64;
+    const bool up_ok = !mixed || ik_gemm_supported(w.type_u);
+    return ik_gemm_supported(w.type_gu) && up_ok && ik_gemm_supported(w.type_d) && s.d_in % kIkGemmBk == 0 &&
            s.eff % kIkGemmBk == 0 && s.eff % cols_gu == 0 && s.d_out % 64 == 0;
 }
 
@@ -45,6 +47,21 @@ bool GroupedExperts::build_tasks(const GxCall& c, int bm, IkGemmTask* tasks, siz
     }
     return true;
 }
+
+namespace {
+
+bool launch_gate_up(const GxCall& c, const IkxArgs& a, int bm, int nt, cudaStream_t st) {
+    if (c.w.gate && gx_mixed_up(c.w)) {
+        IkxArgs au = a;
+        au.w = c.w.up, au.w2 = nullptr;
+        au.row_bytes = c.w.row_u > 0 ? c.w.row_u : c.w.row_gu;
+        au.exp_bytes = c.w.eb_u > 0 ? c.w.eb_u : c.w.eb_gu;
+        return ikx_launch_silu_only(c.w.type_gu, bm, a, nt, st) && ikx_launch_mul_act(c.w.type_u, bm, au, nt, st);
+    }
+    return c.w.gate ? ikx_launch_silu(c.w.type_gu, bm, a, nt, st) : ikx_launch_relu2(c.w.type_gu, bm, a, nt, st);
+}
+
+}  // namespace
 
 bool GroupedExperts::run(const GxCall& c, cudaStream_t st) {
     if (!ready() || !supported(c.w, c.shape)) return false;
@@ -78,8 +95,7 @@ bool GroupedExperts::run(const GxCall& c, cudaStream_t st) {
     a.w = c.w.gate ? c.w.gate : c.w.up, a.w2 = c.w.up, a.row_bytes = c.w.row_gu, a.exp_bytes = c.w.eb_gu;
     a.k = s.d_in, a.out_rows = s.eff;
     const int nt = static_cast<int>(n);
-    const bool ok1 =
-        c.w.gate ? ikx_launch_silu(c.w.type_gu, bm, a, nt, st) : ikx_launch_relu2(c.w.type_gu, bm, a, nt, st);
+    const bool ok1 = launch_gate_up(c, a, bm, nt, st);
     IkxArgs b{};
     b.w = c.w.down, b.x = act_.as<__half>(), b.tasks = a.tasks, b.row_bytes = c.w.row_d;
     b.exp_bytes = c.w.eb_d, b.k = s.eff, b.out_rows = s.d_out, b.acc = c.moe_acc, b.weight = c.all_w;
