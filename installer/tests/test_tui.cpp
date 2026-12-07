@@ -130,6 +130,15 @@ void test_step2_page(const std::string& step2) {
         EXPECT(step2.contains(s));
     EXPECT(!step2.contains("…"));
     EXPECT(!step2.contains("Local only") && !step2.contains("c all models"));
+    // Unified More models ranking: strong knowledge runner-ups (Kolibri / Qwen4) appear before smaller unmeasured
+    // models
+    const size_t divider = step2.find("── More models");
+    EXPECT(divider != std::string::npos);
+    const size_t pos_kolibri = step2.find("Kolibri 1.1", divider);
+    const size_t pos_qwen4 = step2.find("Qwen4 35B", divider);
+    const size_t pos_ministral = step2.find("Ministral 3 14B", divider);
+    EXPECT(pos_kolibri != std::string::npos && pos_qwen4 != std::string::npos && pos_ministral != std::string::npos);
+    EXPECT(pos_kolibri < pos_ministral && pos_qwen4 < pos_ministral);
 }
 
 void test_details_page(const std::string& details, const std::string& unit) {

@@ -19,7 +19,7 @@ namespace {
 struct CardSpec {
     std::string id = {};
     std::string name = {};
-    uint64_t size_gb = 12;
+    double size_gb = 12.0;
     std::vector<std::string> tasks = {};
     std::vector<tona::offer::LanguageVerdict> langs = {};
     std::vector<tona::offer::Remark> strengths = {};
@@ -29,7 +29,8 @@ struct CardSpec {
 
 tona::offer::ModelCard make_card(CardSpec spec) {
     tona::offer::ModelCard c;
-    c.id = std::move(spec.id), c.name = std::move(spec.name), c.size_bytes = spec.size_gb * 1'000'000'000ULL;
+    c.id = std::move(spec.id), c.name = std::move(spec.name);
+    c.size_bytes = static_cast<uint64_t>(spec.size_gb * 1e9);
     c.listed = true, c.tasks = std::move(spec.tasks), c.languages = std::move(spec.langs);
     c.strengths = std::move(spec.strengths), c.weaknesses = std::move(spec.weaknesses);
     c.rates.push_back({16384, spec.decode_tps, 2000.0, tona::offer::Basis::Measured, "", ""});
@@ -110,11 +111,26 @@ void test_real_catalog_mapping() {
     const auto r_know_small = in::recommend_for_setup(know_only, pc16);
     EXPECT(!r_know_small.empty() && has_rec(r_know_small, "ministral-3-14b", true));
 
-    // DE + EN + FR + ES + IT on 64 GB PC: Ornith covers all cleanly (wins EN, ES, IT), narrow-margin Qwen4 optional [ ]
+    // DE + EN + FR + ES + IT on 64 GB PC: Ornith covers all cleanly within the 3 pp statistical tie band (0.7 pp
+    // delta to Qwen4 does not emit a redundant specialist), while Qwen4 ranks first in More models.
     know_only.knowledge_languages = {"en", "de", "fr", "es", "it"};
     const auto r_eu = in::recommend_for_setup(know_only, pc64);
-    EXPECT(has_rec(r_eu, "ornith-1.5-35b-a3b", true));
-    EXPECT(has_rec(r_eu, "qwen4-35b-a3b", false));
+    EXPECT(r_eu.size() == 1 && has_rec(r_eu, "ornith-1.5-35b-a3b", true));
+    const auto more_eu = in::rank_more_models(know_only, pc64, {"ornith-1.5-35b-a3b"});
+    EXPECT(!more_eu.empty() && more_eu.front()->id == "qwen4-35b-a3b");
+    EXPECT(more_eu.back()->id == "coder-iq1_m");  // coding-only model ranks after knowledge-matching models
+
+    // Compact 16 GB PC: fitting models precede TooLarge models, and TooLarge models sort ascending by size
+    const auto more_small = in::rank_more_models(know_only, pc16, {"ministral-3-14b"});
+    EXPECT(!more_small.empty() && more_small.front()->id == "inkling-2-mini-iq3_s");
+    bool saw_too_large = false;
+    uint64_t prev_large_sz = 0;
+    for (const auto* c : more_small) {
+        const bool too_large = in::model_fit(*c, pc16) == in::list::Fit::TooLarge;
+        EXPECT(!saw_too_large || too_large);
+        if (too_large) EXPECT(c->size_bytes >= prev_large_sz), prev_large_sz = c->size_bytes, saw_too_large = true;
+    }
+    EXPECT(saw_too_large);
 
     // Global "+ More" language (Polski / Japanese): avoids narrow DE/EN-only regional models, picks broad multilingual
     know_only.knowledge_languages = {"en", "pl"};
@@ -247,6 +263,186 @@ void test_multi_gpu_and_gfx1101() {
     }
 }
 
+void test_model_contention() {
+    const in::HwBudget pc8_32{8.0, 32.0, false, true};
+    const in::HwBudget pc16_64 = in::budget_for_class("pc-16gb-vram-64gb-ram");
+    const in::HwBudget pc32_64{32.0, 64.0, false, true};
+    const in::HwBudget mac32 = in::budget_for_class("mac-32gb");
+    const in::HwBudget mac64 = in::budget_for_class("mac-64gb");
+
+    const auto c12 = make_card({.id = "m12", .size_gb = 11.9});
+    const auto c22 = make_card({.id = "m22", .size_gb = 21.7});
+    const auto c23 = make_card({.id = "m23", .size_gb = 23.0});
+    const auto c35 = make_card({.id = "m35", .size_gb = 34.9});
+
+    // Comfort clamp: 0.0 when model fits with ample headroom
+    EXPECT(in::model_contention(c12, pc16_64) == 0.0);
+    EXPECT(in::model_contention(c23, pc32_64) == 0.0);
+    EXPECT(in::model_contention(c22, mac64) == 0.0);
+    EXPECT(in::model_contention(c23, mac64) == 0.0);
+
+    // Continuous pressure grows monotonically with size and shrinks with memory
+    EXPECT(in::model_contention(c22, pc16_64) > 0.2 && in::model_contention(c22, pc16_64) < 0.35);
+    EXPECT(in::model_contention(c35, pc16_64) > in::model_contention(c22, pc16_64));
+    EXPECT(in::model_contention(c12, mac32) > 0.35 && in::model_contention(c22, mac32) > 0.70);
+    EXPECT(in::model_contention(c35, mac64) > 0.50);
+
+    // Heavy spill on 32 GB Mac (exceeds 78% wired pool) and 8 GB PC / 32 GB RAM
+    EXPECT(in::model_contention(c35, mac32) > 1.2);
+    EXPECT(in::model_contention(c35, pc8_32) > 1.2);
+    EXPECT(in::model_contention(c12, pc8_32) > 0.3);
+
+    // Degenerate zero-size / zero-RAM inputs stay finite
+    const auto c0 = make_card({.id = "m0", .size_gb = 0.0});
+    EXPECT(in::model_contention(c0, in::HwBudget{0.0, 0.0, false, false}) == 0.0);
+}
+
+std::vector<std::string> card_ids(const std::vector<const tona::offer::ModelCard*>& cards) {
+    std::vector<std::string> out;
+    out.reserve(cards.size());
+    for (const auto* c : cards) out.push_back(c->id);
+    return out;
+}
+
+void test_italian_top_band_and_more_ranking() {
+    using tona::offer::Basis;
+    const std::vector<tona::offer::ModelCard> cards = {
+        make_card({.id = "mid-23g",
+                   .name = "Mid23",
+                   .size_gb = 23.0,
+                   .tasks = {"knowledge"},
+                   .strengths = {{"Strong IT (90.9% IT)", Basis::Measured, "", "IT"}},
+                   .decode_tps = 90.0}),
+        make_card({.id = "big-35g",
+                   .name = "Big35",
+                   .size_gb = 34.9,
+                   .tasks = {"knowledge"},
+                   .strengths = {{"Strong IT (89.1% IT)", Basis::Measured, "", "IT"}},
+                   .decode_tps = 95.0}),
+        make_card({.id = "compact-12g",
+                   .name = "Compact12",
+                   .size_gb = 11.9,
+                   .tasks = {"knowledge"},
+                   .strengths = {{"Strong IT (88.2% IT)", Basis::Measured, "", "IT"}},
+                   .decode_tps = 74.0}),
+        make_card({.id = "tiny-8g",
+                   .name = "Tiny8",
+                   .size_gb = 8.2,
+                   .tasks = {"knowledge"},
+                   .strengths = {{"Basic IT (75.0% IT)", Basis::Measured, "", "IT"}},
+                   .decode_tps = 34.0}),
+        make_card({.id = "coder-15g", .name = "Coder15", .size_gb = 15.0, .tasks = {"coding"}, .decode_tps = 85.0}),
+    };
+    in::Selection sel;
+    sel.tasks = {"knowledge"};
+    sel.knowledge_languages = {"it"};
+
+    // 16 GB PC / 64 GB RAM: compact 88.2% model wins via 0.0 contention; 90.9% runner-up tops More models
+    const in::HwBudget pc16_64 = in::budget_for_class("pc-16gb-vram-64gb-ram");
+    const auto r_pc16 = in::recommend_for_setup(sel, pc16_64, cards);
+    EXPECT(r_pc16.size() == 1 && has_rec(r_pc16, "compact-12g", true));
+    EXPECT(card_ids(in::rank_more_models(sel, pc16_64, {"compact-12g"}, cards)) ==
+           (std::vector<std::string>{"mid-23g", "big-35g", "tiny-8g", "coder-15g"}));
+
+    // 32 GB Mac: compact 88.2% wins; 90.9% runner-up tops More models; 34.9 GB TooLarge sits last
+    const in::HwBudget mac32 = in::budget_for_class("mac-32gb");
+    const auto r_mac32 = in::recommend_for_setup(sel, mac32, cards);
+    EXPECT(r_mac32.size() == 1 && has_rec(r_mac32, "compact-12g", true));
+    EXPECT(card_ids(in::rank_more_models(sel, mac32, {"compact-12g"}, cards)) ==
+           (std::vector<std::string>{"mid-23g", "tiny-8g", "coder-15g", "big-35g"}));
+
+    // 32 GB RTX / 64 GB RAM and 64 GB Mac: both 23 GB and 11.9 GB have 0.0 contention -> faster 90.9% wins
+    for (const in::HwBudget& big : {in::HwBudget{32.0, 64.0, false, true}, in::budget_for_class("mac-64gb")}) {
+        const auto r = in::recommend_for_setup(sel, big, cards);
+        EXPECT(r.size() == 1 && has_rec(r, "mid-23g", true));
+        EXPECT(card_ids(in::rank_more_models(sel, big, {"mid-23g"}, cards)) ==
+               (std::vector<std::string>{"compact-12g", "big-35g", "tiny-8g", "coder-15g"}));
+    }
+}
+
+void test_specialist_margin() {
+    using tona::offer::Basis;
+    using tona::offer::Level;
+    const in::HwBudget pc32_64{32.0, 64.0, false, true};
+    in::Selection know;
+    know.tasks = {"knowledge"};
+    know.knowledge_languages = {"en", "it"};
+
+    // 1.8 pp difference: inside 3.0 pp statistical tie band -> no redundant optional specialist emitted
+    const auto gen = make_card({.id = "gen",
+                                .size_gb = 20.0,
+                                .tasks = {"knowledge"},
+                                .strengths = {{"92.0% EN, 88.2% IT", Basis::Measured, "", "EN, IT"}},
+                                .decode_tps = 90.0});
+    const auto r_noise =
+        in::recommend_for_setup(know, pc32_64,
+                                {gen, make_card({.id = "spec-noise",
+                                                 .size_gb = 20.0,
+                                                 .tasks = {"knowledge"},
+                                                 .strengths = {{"90.0% IT", Basis::Measured, "", "IT"}},
+                                                 .decode_tps = 100.0})});
+    EXPECT(r_noise.size() == 1 && has_rec(r_noise, "gen", true));
+
+    // 4.5 pp knowledge advantage (3.0 < 4.5 <= 5.0): generalist covers cleanly, optional [ ] specialist emitted
+    const auto r_opt = in::recommend_for_setup(know, pc32_64,
+                                               {gen, make_card({.id = "spec-45",
+                                                                .size_gb = 20.0,
+                                                                .tasks = {"knowledge"},
+                                                                .strengths = {{"92.7% IT", Basis::Measured, "", "IT"}},
+                                                                .decode_tps = 100.0})});
+    EXPECT(r_opt.size() == 2 && has_rec(r_opt, "gen", true) && has_rec(r_opt, "spec-45", false));
+
+    // 6.0 pp knowledge advantage (> 5.0): generalist cannot cover cleanly -> specialist preselected
+    const auto r_big = in::recommend_for_setup(know, pc32_64,
+                                               {gen, make_card({.id = "spec-60",
+                                                                .size_gb = 20.0,
+                                                                .tasks = {"knowledge"},
+                                                                .strengths = {{"94.2% IT", Basis::Measured, "", "IT"}},
+                                                                .decode_tps = 100.0})});
+    EXPECT(r_big.size() == 2 && has_rec(r_big, "gen", true) && has_rec(r_big, "spec-60", true));
+
+    // 6.25 pp coding 1-task advantage (16/16 vs 15/16): generalist covers via within-1-task, optional [ ] emitted
+    in::Selection code;
+    code.tasks = {"coding"};
+    code.languages = {"python", "rust"};
+    const std::vector<tona::offer::ModelCard> code_cards = {
+        make_card({.id = "all-coder",
+                   .size_gb = 12.0,
+                   .tasks = {"coding"},
+                   .langs = {{"python", Level::Strong, Basis::Measured, "16 of 16 exercises", ""},
+                             {"rust", Level::Strong, Basis::Measured, "15 of 16 exercises", ""}}}),
+        make_card({.id = "rust-spec",
+                   .size_gb = 20.0,
+                   .tasks = {"coding"},
+                   .langs = {{"python", Level::Weak, Basis::Measured, "4 of 16 exercises", ""},
+                             {"rust", Level::Strong, Basis::Measured, "16 of 16 exercises", ""}}}),
+    };
+    const auto r_code = in::recommend_for_setup(code, pc32_64, code_cards);
+    EXPECT(r_code.size() == 2 && has_rec(r_code, "all-coder", true) && has_rec(r_code, "rust-spec", false));
+}
+
+void test_cover_tie_prefers_lower_contention() {
+    using tona::offer::Basis;
+    const in::HwBudget pc16_64 = in::budget_for_class("pc-16gb-vram-64gb-ram");
+    in::Selection know;
+    know.tasks = {"knowledge"};
+    know.knowledge_languages = {"en", "it"};
+    const std::vector<tona::offer::ModelCard> cover_tie = {
+        make_card({.id = "heavy-cov",
+                   .size_gb = 34.9,
+                   .tasks = {"knowledge"},
+                   .strengths = {{"90.5% EN, 90.5% IT", Basis::Measured, "", "EN, IT"}},
+                   .decode_tps = 95.0}),
+        make_card({.id = "light-cov",
+                   .size_gb = 11.9,
+                   .tasks = {"knowledge"},
+                   .strengths = {{"89.0% EN, 89.0% IT", Basis::Measured, "", "EN, IT"}},
+                   .decode_tps = 74.0}),
+    };
+    const auto r_cov = in::recommend_for_setup(know, pc16_64, cover_tie);
+    EXPECT(r_cov.size() == 1 && has_rec(r_cov, "light-cov", true));
+}
+
 }  // namespace
 
 int main() {
@@ -257,6 +453,10 @@ int main() {
         test_diverging_coding_winners();
         test_diverging_knowledge_winners();
         test_multi_gpu_and_gfx1101();
+        test_model_contention();
+        test_italian_top_band_and_more_ranking();
+        test_specialist_margin();
+        test_cover_tie_prefers_lower_contention();
         return 0;
     });
 }
