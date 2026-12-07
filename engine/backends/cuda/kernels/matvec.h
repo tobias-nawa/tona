@@ -449,7 +449,8 @@ inline void launch_matvec(uint32_t type, const MatvecArgs& a, cudaStream_t st) {
 
 inline void launch_f16_matvec_pair(uint32_t ta, const MatvecArgs& a, uint32_t tb, const MatvecArgs& b,
                                    cudaStream_t st) {
-    if (ta == tb && (ta == 1 || ta == 30) && a.k == b.k && a.nb == b.nb && a.xf == b.xf && a.nb == 1 &&
+    const bool small_nb = (a.nb == 1) || (a.nb <= 4 && (a.out_rows <= 256 || b.out_rows <= 256));
+    if (ta == tb && (ta == 1 || ta == 30) && a.k == b.k && a.nb == b.nb && a.xf == b.xf && small_nb &&
         is_f16_v8_aligned(a) && is_f16_v8_aligned(b)) {
         const F16PairArgs p{a, b.w, b.y, b.out_rows, b.row_bytes};
         if (ta == 30) {

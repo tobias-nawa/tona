@@ -103,6 +103,8 @@ public:
         s.kv.clear();
         s.pending_tok.clear();
         s.mtp_pending = 0;
+        s.snap_valid = false;
+        s.snap_tokens.clear();
     }
 
     void recover() override { reset(); }

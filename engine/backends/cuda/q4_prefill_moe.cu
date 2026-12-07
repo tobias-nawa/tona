@@ -7,6 +7,7 @@
 #include "backends/cuda/kernels/ops.h"
 #include "backends/cuda/kernels/prefill_ops.h"
 #include "backends/cuda/kernels/q4_ops.h"
+#include "backends/cuda/kernels/q4_qsa_score.h"
 #include "backends/cuda/moe_tc_weights.h"
 #include "backends/cuda/q4_prefill.h"
 #include "core/host_logits.h"
@@ -196,7 +197,6 @@ void Q4PrefillEngine::build_buckets(uint32_t l, int n_tok, Q4OffloadEngine* offl
 
 // Router and shared expert; the routing result goes to the host and an event marks it
 void Q4PrefillEngine::moe_route(const DevMoe& moe, int n_tok, cudaStream_t st) {
-    const int d = static_cast<int>(h_.d);
     const int n_used = static_cast<int>(h_.n_expert_used);
     const int sff = static_cast<int>(h_.shexp_ff);
     gemm_mat(moe.router, m_.mixed16, m_.router, n_tok, st);
@@ -363,7 +363,7 @@ void Q4PrefillEngine::run_mtp_kv_batch(int slot, int n_tok, int64_t pos0, Q4MtpE
                                   static_cast<int>(h_.rope_dims),
                                   dm.rope_mscale,
                                   h_.rms_eps};
-        kern::k_qsa_idx_update<<<1, std::max<int>(128, static_cast<int>(h_.idx_dim)), 0, st>>>(ua);
+        kern::launch_qsa_idx_update_batch(ua, pos0 + t0, sub, st);
         kern::AttnPrepArgs pa{nullptr,
                               mtp_k,
                               mtp_v,

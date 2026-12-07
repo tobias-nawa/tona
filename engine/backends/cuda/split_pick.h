@@ -55,4 +55,11 @@ inline int split_formula(const AttnModel& m, const int* counts, int n) {
     return best;
 }
 
+// Continuous SM- and bandwidth-based decode attention split count for Mistral 3 GQA FlashDecoding.
+inline int m3_attn_splits(int sm_count, double bw_gbps, int n_head, int n_kv, int head_dim) {
+    constexpr int kCands[] = {8, 16, 32};
+    if (sm_count <= 0 || bw_gbps <= 0.0 || n_head <= 0 || n_kv <= 0 || head_dim <= 0) return 16;
+    return split_formula(AttnModel{sm_count, bw_gbps, n_head, n_kv, head_dim}, kCands, 3);
+}
+
 }  // namespace tona::cuda

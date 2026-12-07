@@ -8,30 +8,52 @@
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
 #include "backends/cuda/models/ministral3/forward.h"
+#include "backends/cuda/models/ministral3/kernels.h"
+#include "backends/cuda/plan.h"
+#include "backends/cuda/split_pick.h"
 #include "base/env.h"
 #include "core/host_logits.h"
+#include "core/memory/budget.h"
+#include "core/memory/priority.h"
 
 namespace tona::cuda {
 
 namespace {
 
-constexpr int64_t kReserveBytes = 1024LL << 20;  // runtime + desktop headroom
-constexpr int64_t kScratchBytes = 512LL << 20;   // prefill activation buffers (chunk = 1024)
+constexpr int64_t kScratchBytes = 512LL << 20;  // prefill activation buffers (chunk = 1024)
 
-int choose_m3_chunk(const DeviceInfo& dev) {
+size_t m3_usable_vram(const DeviceInfo& dev) {
+    const size_t free_ram = static_cast<size_t>(std::max(0.0, backend::free_ram_bytes()));
+    size_t free_v = effective_free_vram(dev.free_vram, dev.total_vram, free_ram, dev.integrated);
+    const double cap_gb = backend::vram_limit_gb();
+    if (cap_gb > 0.0) free_v = std::min(free_v, static_cast<size_t>(cap_gb * 1e9));
+    const size_t reserve = static_cast<size_t>(backend::vram_reserve_bytes(backend::priority()));
+    return (free_v > reserve) ? (free_v - reserve) : 0;
+}
+
+int choose_m3_chunk(size_t usable_vram) {
     const int64_t ov = env::integer("TONA_CUDA_PREFILL_CHUNK", 0);
     if (ov >= 64) return static_cast<int>(std::min<int64_t>(ov, 4096));
-    return dev.free_vram >= (16ULL << 30) ? 2048 : ministral3::kM3PrefillChunk;
+    return usable_vram >= (15ULL << 30) ? 2048 : ministral3::kM3PrefillChunk;
+}
+
+int choose_m3_splits(const DeviceInfo& dev, const Mistral3Hparams& h) {
+    const int64_t ov = env::integer("TONA_CUDA_M3_SPLITS", 0);
+    if (ov > 0) return static_cast<int>(std::clamp<int64_t>(ov, 1, ministral3::kM3AttnSplitsMax));
+    int sms = 0;
+    if (cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, dev.device) != cudaSuccess) sms = 0;
+    return m3_attn_splits(sms, dev.bw_gbps, static_cast<int>(h.n_head), static_cast<int>(h.n_head_kv),
+                          static_cast<int>(h.head_dim));
 }
 
 bool choose_m3_fp8(const DeviceInfo& dev) {
     return (dev.major * 10 + dev.minor >= 89) && (env::integer("TONA_CUDA_FP8", 1) != 0);
 }
 
-int64_t fit_context(const DeviceInfo& dev, const Mistral3Model& m, int64_t wanted, int chunk) {
+int64_t fit_context(size_t usable_vram, const Mistral3Model& m, int64_t wanted, int chunk) {
     const int64_t scratch = kScratchBytes * (chunk > ministral3::kM3PrefillChunk ? 2 : 1) + (160LL << 20);
-    const int64_t fixed = static_cast<int64_t>(ministral3::Forward::weight_bytes(m)) + scratch + kReserveBytes;
-    const int64_t avail = static_cast<int64_t>(dev.free_vram) - fixed;
+    const int64_t fixed = static_cast<int64_t>(ministral3::Forward::weight_bytes(m)) + scratch;
+    const int64_t avail = static_cast<int64_t>(usable_vram) - fixed;
     const int64_t row = static_cast<int64_t>(ministral3::Forward::kv_row_bytes(m.hp()));
     const int64_t fit = avail > 0 ? avail / row : 0;
     if (fit < 256) throw std::runtime_error("CUDA mistral3: insufficient VRAM for weights and minimum context");
@@ -44,9 +66,11 @@ public:
     Mistral3CudaBackend(const Mistral3Model& m, int64_t max_ctx)
         : dev_(init_device()),
           h_(m.hp()),
-          chunk_(choose_m3_chunk(dev_)),
-          max_ctx_(fit_context(dev_, m, max_ctx, chunk_)),
-          fw_(std::make_unique<ministral3::Forward>(m, max_ctx_, chunk_, choose_m3_fp8(dev_))) {
+          usable_vram_(m3_usable_vram(dev_)),
+          chunk_(choose_m3_chunk(usable_vram_)),
+          max_ctx_(fit_context(usable_vram_, m, max_ctx, chunk_)),
+          fw_(std::make_unique<ministral3::Forward>(m, max_ctx_, chunk_, choose_m3_fp8(dev_),
+                                                    choose_m3_splits(dev_, h_))) {
         logits_.resize(static_cast<size_t>(backend::BMAX) * h_.vocab);
         info_.name = dev_.arch_name;
         info_.vram_bytes = fw_->vram_bytes();
@@ -58,6 +82,7 @@ public:
 
     const float* forward(const int32_t* tokens, int nb) override {
         if (nb < 1 || nb > backend::BMAX) throw std::logic_error("CUDA mistral3: pass width out of range");
+        if (pos() + nb > max_ctx_) throw std::runtime_error("CUDA mistral3: context length exceeded");
         if (!pending_.empty()) {
             fw_->set_pos(static_cast<int64_t>(tokens_.size()));
             pending_.clear();
@@ -86,6 +111,7 @@ public:
 
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
         if (n <= 0) return;
+        if (pos() + n > max_ctx_) throw std::runtime_error("CUDA mistral3: context length exceeded");
         if (!pending_.empty()) {
             fw_->set_pos(static_cast<int64_t>(tokens_.size()));
             pending_.clear();
@@ -185,6 +211,7 @@ private:
 
     DeviceInfo dev_;
     const Mistral3Hparams& h_;
+    size_t usable_vram_ = 0;
     int chunk_ = ministral3::kM3PrefillChunk;
     int64_t max_ctx_ = 0;
     std::unique_ptr<ministral3::Forward> fw_;

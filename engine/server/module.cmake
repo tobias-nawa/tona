@@ -15,7 +15,8 @@ set(TONA_SERVER_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/disk_writer.cpp
     ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp ${CMAKE_CURRENT_LIST_DIR}/draft.cpp
     ${CMAKE_CURRENT_LIST_DIR}/verify.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp)
+    ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp ${CMAKE_CURRENT_LIST_DIR}/warm_up.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/warm_up_text.cpp)
 add_library(tona_chat_lib ${PROJECT_SOURCE_DIR}/models/chat/chat.cpp ${PROJECT_SOURCE_DIR}/models/chat/chat_format.cpp
     ${PROJECT_SOURCE_DIR}/models/chat/chat_qwen3_render.cpp ${PROJECT_SOURCE_DIR}/models/chat/chat_qwen3_parser.cpp
     ${PROJECT_SOURCE_DIR}/models/chat/chat_qwen4.cpp
@@ -49,6 +50,20 @@ tona_unit_test(preempt
                        ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp
                LIBS tona_cpu tona_chat_lib ${TONA_THREAD_LIB} ${TONA_NET_LIB})
 target_link_options(test_preempt PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
+tona_unit_test(draft_state
+               SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_draft_state.cpp ${CMAKE_CURRENT_LIST_DIR}/engine.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/image_rows.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/engine_report.cpp ${CMAKE_CURRENT_LIST_DIR}/hold_controller.cpp
+                       ${CMAKE_CURRENT_LIST_DIR}/http_util.cpp ${CMAKE_CURRENT_LIST_DIR}/job.cpp
+                       ${CMAKE_CURRENT_LIST_DIR}/generator.cpp ${CMAKE_CURRENT_LIST_DIR}/prefill.cpp
+                       ${CMAKE_CURRENT_LIST_DIR}/prefill_warm.cpp ${CMAKE_CURRENT_LIST_DIR}/prompt_cache.cpp
+                       ${CMAKE_CURRENT_LIST_DIR}/disk_writer.cpp
+                       ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp ${CMAKE_CURRENT_LIST_DIR}/draft.cpp
+                       ${CMAKE_CURRENT_LIST_DIR}/verify.cpp ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp
+                       ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp ${CMAKE_CURRENT_LIST_DIR}/warm_up.cpp
+                       ${CMAKE_CURRENT_LIST_DIR}/warm_up_text.cpp
+               LIBS tona_cpu tona_chat_lib ${TONA_THREAD_LIB} ${TONA_NET_LIB})
+target_link_options(test_draft_state PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
 tona_unit_test(watermark SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_watermark.cpp ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp
                LIBS tona_watermark ARGS ${PROJECT_SOURCE_DIR}/testing/data/public_domain_prose.txt)
 tona_unit_test(watermark_gen
@@ -94,6 +109,8 @@ tona_unit_test(request_guard SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_reques
     ${CMAKE_CURRENT_LIST_DIR}/request_guard.cpp)
 tona_unit_test(hold_policy SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_hold_policy.cpp
     ${CMAKE_CURRENT_LIST_DIR}/hold_controller.cpp LIBS ${TONA_THREAD_LIB})
+tona_unit_test(warm_up SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_warm_up.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/warm_up_text.cpp)
 tona_unit_test(lifecycle SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_lifecycle.cpp
     ${CMAKE_CURRENT_LIST_DIR}/lifecycle.cpp LIBS ${TONA_THREAD_LIB})
 tona_unit_test(model_pool SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_model_pool.cpp
