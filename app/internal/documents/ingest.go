@@ -5,7 +5,6 @@ package documents
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -17,8 +16,9 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/parseclient"
 )
 
-// Ingest stores the original untouched file in Inbox/, extracts text with page positions, proposes fields, and
-// transitions to needs_you, filed (only if auto_file_when_sure is on and nothing is uncertain), or failed.
+// Ingest stores the original untouched file in Inbox/, extracts text with page positions, proposes fields,
+// runs deterministic grounding, deadline calculation, learned rules, and duplicate checks, and transitions to
+// needs_you, filed (only if auto_file_when_sure is on and nothing is uncertain or duplicated), or failed.
 func (s *Store) Ingest(ctx context.Context, origName string, data []byte, parser Parser) (Document, error) {
 	cleanName := filepath.Base(strings.TrimSpace(origName))
 	if cleanName == "" || cleanName == "." || cleanName == string(filepath.Separator) {
@@ -80,7 +80,9 @@ func (s *Store) process(ctx context.Context, d Document, data []byte, parser Par
 		return s.failDoc(d, err)
 	}
 	d.Pages = pages
-	s.applyExtraction(ctx, &d)
+	fullText := joinPageText(pages)
+	d.textSimHash, _ = TextSimHash(fullText)
+	s.applyExtraction(ctx, &d, fullText)
 	d.State = StateNeedsYou
 	d.ErrorReason = ""
 	d.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
@@ -95,8 +97,12 @@ func (s *Store) process(ctx context.Context, d Document, data []byte, parser Par
 	}
 	s.gen.Add(1)
 	s.indexDoc(d)
+	s.syncDeadlineReminder(d)
+	if policies, err := s.RetentionPolicies(); err == nil {
+		applyRetention(&d, policies, time.Now().UTC())
+	}
 	st, err := s.Settings()
-	if err == nil && st.AutoFileWhenSure && len(d.Uncertain) == 0 && allFieldsGrounded(d.Fields) {
+	if err == nil && st.AutoFileWhenSure && len(d.Uncertain) == 0 && d.DuplicateOf == "" && allFieldsGrounded(d.Fields) {
 		return s.File(d.ID, "model")
 	}
 	return d, nil
@@ -114,42 +120,23 @@ func (s *Store) failDoc(d Document, err error) (Document, error) {
 	return d, nil
 }
 
-func (s *Store) applyExtraction(ctx context.Context, d *Document) {
+func (s *Store) applyExtraction(ctx context.Context, d *Document, fullText string) {
 	schemas, _ := s.Schemas()
 	prop := proposeFields(d.OrigName, d.Pages)
-	raw := heuristicRawFields(prop, joinPageText(d.Pages))
+	raw := heuristicRawFields(prop, fullText)
 	source := "heuristic"
 
-	d.Title = prop.title
-	d.DocType = prop.docType
-	d.DocDate = prop.docDate
-	d.Sender = prop.sender
-	d.Amount = prop.amount
-	d.Currency = prop.currency
-	d.Deadline = prop.deadline
-	d.Tags = prop.tags
+	d.Title, d.DocType, d.DocDate = prop.title, prop.docType, prop.docDate
+	d.Sender, d.Amount, d.Currency, d.Deadline, d.Tags = prop.sender, prop.amount, prop.currency, prop.deadline, prop.tags
+	d.DeadlineCalc = ""
+	d.DuplicateOf, d.DuplicateKind, d.DuplicateScore = "", "", 0
 
-	if s.Extractor != nil && strings.TrimSpace(joinPageText(d.Pages)) != "" {
-		resp, err := s.Extractor.Extract(ctx, ExtractRequest{
-			OrigName:     d.OrigName,
-			Pages:        d.Pages,
-			Schemas:      schemas,
-			KnownSenders: s.KnownSenders(20),
-		})
-		if err == nil {
+	if s.Extractor != nil && strings.TrimSpace(fullText) != "" {
+		if resp, err := s.Extractor.Extract(ctx, ExtractRequest{
+			OrigName: d.OrigName, Pages: d.Pages, Schemas: schemas, KnownSenders: s.KnownSenders(20),
+		}); err == nil {
 			source = "model"
-			if resp.DocType != "" {
-				d.DocType = resp.DocType
-			}
-			if resp.Title != "" {
-				d.Title = resp.Title
-			}
-			if len(resp.Tags) > 0 {
-				d.Tags = resp.Tags
-			}
-			if len(resp.Fields) > 0 {
-				raw = resp.Fields
-			}
+			applyModelResponse(d, resp, &raw)
 		}
 	}
 	if d.DocType == "Other" {
@@ -157,16 +144,78 @@ func (s *Store) applyExtraction(ctx context.Context, d *Document) {
 			d.DocType = suggested
 		}
 	}
+	s.applyLearnedRules(d, raw, fullText)
+
+	calc, hasCalc := ComputeDeadline(d.DocType, firstNonEmpty(raw["date"], raw["start_date"], d.DocDate), fullText)
+	if hasCalc {
+		d.DeadlineCalc = calc.Calculation
+		if calc.Rule != "explicit_date" || d.Deadline == "" {
+			d.Deadline = calc.Date
+			setDeadlineInRaw(d.DocType, raw, calc.Date)
+		}
+	}
 	fields, uncert := GroundFields(d.DocType, schemas, raw, d.Pages, source)
+	if hasCalc && calc.Rule != "explicit_date" {
+		markRuleDeadlineGrounded(fields, &uncert, calc.Rule)
+	}
 	d.Fields = fields
 	syncTopLevelFromFields(d, fields)
+	finalizeUncertain(s, d, fullText, &uncert)
+}
+
+func applyModelResponse(d *Document, resp ExtractResponse, raw *map[string]string) {
+	if resp.DocType != "" {
+		d.DocType = resp.DocType
+	}
+	if resp.Title != "" {
+		d.Title = resp.Title
+	}
+	if len(resp.Tags) > 0 {
+		d.Tags = resp.Tags
+	}
+	if len(resp.Fields) > 0 {
+		*raw = resp.Fields
+	}
+}
+
+func setDeadlineInRaw(docType string, raw map[string]string, iso string) {
+	switch strings.ToLower(docType) {
+	case "tax":
+		raw["objection_deadline"] = iso
+	case "invoice":
+		raw["due_date"] = iso
+	default:
+		raw["deadline"] = iso
+	}
+}
+
+func markRuleDeadlineGrounded(fields []FieldValue, uncert *[]string, rule string) {
+	for i := range fields {
+		switch fields[i].Key {
+		case "due_date", "objection_deadline", "deadline":
+			fields[i].Grounded = true
+			fields[i].NeedsReview = false
+			fields[i].Source = "rule:" + rule
+			*uncert = removeItem(*uncert, fields[i].Key)
+			*uncert = removeItem(*uncert, "deadline")
+		}
+	}
+}
+
+func finalizeUncertain(s *Store, d *Document, fullText string, uncert *[]string) {
 	if d.DocType == "Other" {
-		uncert = append(uncert, "doc_type")
+		*uncert = append(*uncert, "doc_type")
 	}
-	if strings.TrimSpace(joinPageText(d.Pages)) == "" {
-		uncert = append(uncert, "title")
+	if strings.TrimSpace(fullText) == "" {
+		*uncert = append(*uncert, "title")
 	}
-	d.Uncertain = cleanList(uncert)
+	if dup, ok := s.findDuplicate(d.ID, d.SHA256, fullText); ok {
+		d.DuplicateOf = dup.DocID
+		d.DuplicateKind = dup.Kind
+		d.DuplicateScore = dup.Score
+		*uncert = append(*uncert, "duplicate")
+	}
+	d.Uncertain = cleanList(*uncert)
 }
 
 func syncTopLevelFromFields(d *Document, fields []FieldValue) {
@@ -225,12 +274,13 @@ func (s *Store) indexDoc(d Document) {
 	_ = s.Index.IndexDocument(d.ID, rev, title, pageStrings(d.Pages))
 }
 
-// UpdateFields applies user or model edits, bumps the version, syncs document_fields and search, and records undo.
+// UpdateFields applies user or model edits, learns rules from user corrections, bumps version, and syncs fields/search.
 func (s *Store) UpdateFields(id string, patch FieldPatch, actor string) (Document, error) {
 	d, err := s.Get(id)
 	if err != nil {
 		return Document{}, err
 	}
+	prev := d
 	if actor == "" {
 		actor = "user"
 	}
@@ -247,8 +297,15 @@ func (s *Store) UpdateFields(id string, patch FieldPatch, actor string) (Documen
 	if err := s.recordVersion(d, actor, "Edited fields"); err != nil {
 		return Document{}, err
 	}
+	if actor == "user" {
+		s.learnRuleFromCorrection(prev, d)
+	}
 	s.gen.Add(1)
 	s.indexDoc(d)
+	s.syncDeadlineReminder(d)
+	if policies, err := s.RetentionPolicies(); err == nil {
+		applyRetention(&d, policies, time.Now().UTC())
+	}
 	return d, nil
 }
 
@@ -275,22 +332,12 @@ func (s *Store) syncPatchedFields(d *Document, patch FieldPatch, actor string) {
 func applyTopLevelToRaw(d *Document, raw map[string]string) {
 	switch strings.ToLower(d.DocType) {
 	case "tax":
-		raw["office"] = d.Sender
-		raw["amount"] = d.Amount
-		raw["currency"] = d.Currency
-		raw["objection_deadline"] = d.Deadline
+		raw["office"], raw["amount"], raw["currency"], raw["objection_deadline"] = d.Sender, d.Amount, d.Currency, d.Deadline
 	case "contract":
-		raw["party"] = d.Sender
-		raw["start_date"] = d.DocDate
-		raw["monthly_amount"] = d.Amount
-		raw["currency"] = d.Currency
+		raw["party"], raw["start_date"], raw["monthly_amount"], raw["currency"] = d.Sender, d.DocDate, d.Amount, d.Currency
 	default:
-		raw["sender"] = d.Sender
-		raw["date"] = d.DocDate
-		raw["amount"] = d.Amount
-		raw["currency"] = d.Currency
-		raw["due_date"] = d.Deadline
-		raw["deadline"] = d.Deadline
+		raw["sender"], raw["date"], raw["amount"], raw["currency"] = d.Sender, d.DocDate, d.Amount, d.Currency
+		raw["due_date"], raw["deadline"] = d.Deadline, d.Deadline
 	}
 }
 
@@ -360,6 +407,7 @@ func (s *Store) Undo(id string) (Document, error) {
 		return Document{}, err
 	}
 	prev.Pages = cur.Pages
+	prev.textSimHash = cur.textSimHash
 	if prev.RelPath != cur.RelPath {
 		movedRel, err := s.moveFile(cur.RelPath, prev.RelPath)
 		if err != nil {
@@ -440,46 +488,4 @@ func extractPages(ctx context.Context, origName string, data []byte, parser Pars
 		return res.Pages, nil
 	}
 	return parseclient.PagesFromPlainText(res.Markdown()), nil
-}
-
-func (s *Store) insertDoc(d Document) error {
-	tags, uncert, pages := marshalMeta(d)
-	_, err := s.db.Exec(`INSERT INTO documents(
-		id, state, error_reason, orig_name, rel_path, sha256, size_bytes, mime,
-		title, sender, doc_type, doc_date, amount, currency, deadline,
-		tags_json, uncertain_json, pages_json, version, created_at, updated_at
-	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		d.ID, d.State, d.ErrorReason, d.OrigName, d.RelPath, d.SHA256, d.SizeBytes, d.Mime,
-		d.Title, d.Sender, d.DocType, d.DocDate, d.Amount, d.Currency, d.Deadline,
-		tags, uncert, pages, d.Version, d.CreatedAt, d.UpdatedAt)
-	return err
-}
-
-func (s *Store) saveDoc(d Document) error {
-	tags, uncert, pages := marshalMeta(d)
-	res, err := s.db.Exec(`UPDATE documents SET
-		state=?, error_reason=?, rel_path=?, title=?, sender=?, doc_type=?, doc_date=?,
-		amount=?, currency=?, deadline=?, tags_json=?, uncertain_json=?, pages_json=?,
-		version=?, updated_at=? WHERE id=?`,
-		d.State, d.ErrorReason, d.RelPath, d.Title, d.Sender, d.DocType, d.DocDate,
-		d.Amount, d.Currency, d.Deadline, tags, uncert, pages, d.Version, d.UpdatedAt, d.ID)
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return sql.ErrNoRows
-	}
-	return nil
-}
-
-func (s *Store) recordVersion(d Document, actor, summary string) error {
-	copyDoc := d
-	copyDoc.Pages = nil // pages live in documents; snapshots stay small and fast
-	raw, err := json.Marshal(copyDoc)
-	if err != nil {
-		return err
-	}
-	_, err = s.db.Exec(`INSERT INTO document_versions(doc_id, version, actor, summary, snapshot_json, created_at)
-		VALUES(?,?,?,?,?,?)`, d.ID, d.Version, actor, summary, string(raw), d.UpdatedAt)
-	return err
 }
