@@ -22,6 +22,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/notes"
 	"github.com/tobias-nawa/tona/app/internal/schedule"
 	"github.com/tobias-nawa/tona/app/internal/sources"
+	"github.com/tobias-nawa/tona/app/internal/websearch"
 )
 
 // DefaultPort of tona-app: next to the engine's 8662, clear of 8663 (the engine's fallback port) and of the test
@@ -47,6 +48,7 @@ type Config struct {
 	Search    Searcher              // nil: the search route answers that it is not available
 	Agent     *agent.Runner         // the chat about the notes
 	ChatAgent *agent.ChatRunner     // the chats, with the functions for their canvas
+	WebSearch *websearch.Service    // nil: web search routes answer unavailable (#106)
 	Control   *enginectl.Controller // nil: the app cannot start or stop the engine
 	Models    *modelctl.Controller  // nil: the app cannot install models
 	Web       fs.FS                 // the UI files, index.html at the root
@@ -84,6 +86,7 @@ func New(cfg Config) http.Handler {
 	s.scheduledRoutes(mux)
 	s.sourceRoutes(mux)
 	s.canvasRoutes(mux)
+	s.webSearchRoutes(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "No such API route.")
 	})

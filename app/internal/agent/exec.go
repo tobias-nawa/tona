@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/notes"
 )
 
@@ -25,10 +26,12 @@ const (
 
 // Result is what one call gives back: Text for the model, Summary for the page.
 type Result struct {
-	Text    string
-	Summary string
-	Failed  bool
-	Changed bool
+	Text         string
+	Summary      string
+	Failed       bool
+	Changed      bool
+	AutoApproved bool
+	Sources      []chats.WebSource
 }
 
 // Asker puts a question to the user and returns the answer; false also when nobody answers.

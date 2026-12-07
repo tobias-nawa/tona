@@ -9,6 +9,7 @@ import { MessageQueue } from "./chat-queue.js";
 import { messageNode, noteNameFrom, ranLine, thinkingBlock } from "./chat-render.js";
 import { ComposerAttachments } from "./composer-attach.js";
 import { buildModelCard } from "./model-card.js";
+import { buildWebApprovalCard, decorateAutoRanLine } from "./web-approval.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -204,6 +205,9 @@ export class ChatView {
         onEdit: (text) => this.editPrompt(text),
         onRegenerate: () => this.regenerate(),
         onSaveNote: (text) => this.saveToNotes(text),
+        onOpenSource: (id) => this.cb.openSource?.(id),
+        onWebSettings: () => this.cb.onWebSettings?.(),
+        onNotice: (m) => this.notice(m),
       }).li;
       if (lastCompactIdx >= 0 && idx < lastCompactIdx) {
         node.classList.add("archived");
@@ -407,11 +411,17 @@ export class ChatView {
       this.delta(state, data);
     } else if (name === "tool") {
       this.clearPrefill(state);
-      state.answer.li.insertBefore(ranLine(data.summary, data.failed), state.answer.text);
-      if (data.changed) {
-        this.cb.canvas?.changed();
-      }
+      const line = ranLine(data.summary, data.failed);
+      if (data.auto_approved) decorateAutoRanLine(line, () => this.cb.onWebSettings?.(), (m) => this.notice(m));
+      state.answer.li.insertBefore(line, state.answer.text);
+      if (data.changed) this.cb.canvas?.changed();
+      if (data.sources?.length) this.cb.onWebSources?.();
       this.scroll();
+    } else if (name === "web_approval") {
+      this.clearPrefill(state);
+      const card = buildWebApprovalCard(data, { onResolved: () => this.scroll(), onSettingsChanged: () => this.cb.onWebSettings?.(), onError: (m) => this.notice(m) });
+      state.answer.li.insertBefore(card, state.answer.text);
+      this.scroll(true);
     } else if (name === "context_too_long") {
       this.handleContextTooLong(state);
     } else if (name === "model_missing" && data?.model) {

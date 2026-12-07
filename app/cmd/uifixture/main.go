@@ -84,6 +84,8 @@ func (e *fakeEngine) set(state string) error {
 			streamOverflow(w, r, state == "overflow-hard")
 		} else if e.handleChartChat(w, r) {
 			return
+		} else if handleWebChat(w, r) {
+			return
 		} else {
 			w.Header().Set("Content-Type", "text/event-stream")
 			_, _ = w.Write([]byte(answer))
@@ -230,15 +232,29 @@ func run(dir, port, ctlPort, enginePort string) error {
 	if err := seedChartData(files, sheets, store); err != nil {
 		return err
 	}
-	chatAgent := &agent.ChatRunner{Engine: client, Canvas: sheets, Sources: files}
+	webSvc, err := newFixtureWebSearch(dir, files, store, syncer)
+	if err != nil {
+		return err
+	}
+	chatAgent := &agent.ChatRunner{Engine: client, Canvas: sheets, Sources: files, Web: webSvc}
 	runner := &agent.Runner{Engine: client, Notes: pages, Find: syncer.FindNotes, History: hist, Confirms: &agent.Confirms{}}
 	app := server.NewHTTPServer(server.New(server.Config{Port: port, Token: token, Engine: client, Chats: store, Notes: pages,
-		Sources: files, Canvas: sheets, Documents: docs, ChatAgent: chatAgent, Schedule: sched, Clock: clk, Search: syncer, Control: ctl, Models: models, Agent: runner, Web: web.Files}))
+		Sources: files, Canvas: sheets, Documents: docs, ChatAgent: chatAgent, WebSearch: webSvc, Schedule: sched, Clock: clk, Search: syncer, Control: ctl, Models: models, Agent: runner, Web: web.Files}))
 	app.Addr = "127.0.0.1:" + port
-	control := &http.Server{Addr: "127.0.0.1:" + ctlPort, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	control := controlServer(ctlPort, stateFile, eng)
+	go func() { log.Println(control.ListenAndServe()) }()
+	go func() { log.Println(app.ListenAndServe()) }()
+	fmt.Printf("ready http://127.0.0.1:%s/#token=%s\n", port, token)
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt)
+	<-sig
+	return nil
+}
+
+func controlServer(ctlPort, stateFile string, eng *fakeEngine) *http.Server {
+	return &http.Server{Addr: "127.0.0.1:" + ctlPort, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/models" {
-			st := r.URL.Query().Get("state")
-			if err := os.WriteFile(stateFile, []byte(st), 0o600); err != nil {
+			if err := os.WriteFile(stateFile, []byte(r.URL.Query().Get("state")), 0o600); err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 			}
 			return
@@ -247,13 +263,6 @@ func run(dir, port, ctlPort, enginePort string) error {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
 	})}
-	go func() { log.Println(control.ListenAndServe()) }()
-	go func() { log.Println(app.ListenAndServe()) }()
-	fmt.Printf("ready http://127.0.0.1:%s/#token=%s\n", port, token)
-	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, os.Interrupt)
-	<-sig
-	return nil
 }
 
 // fakeTona writes a program that simulates `tona start/stop`, `tona models`, and `tona use` for browser tests.

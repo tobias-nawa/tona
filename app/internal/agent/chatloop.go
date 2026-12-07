@@ -13,26 +13,29 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/documents"
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/sources"
+	"github.com/tobias-nawa/tona/app/internal/websearch"
 )
 
-// ChatRunner answers a chat message with the canvas and document query functions: the same loop and limits as the
-// notes chat (at most MaxSteps requests and MaxCalls calls, results cut), with the function calls kept for this
-// request only. What is stored is the answer and one line per call.
+// ChatRunner answers a chat message with the canvas, document query, and web search functions: the same loop and
+// limits as the notes chat (at most MaxSteps requests and MaxCalls calls, results cut), with the function calls kept
+// for this request only. What is stored is the answer, one line per call, and citable web sources.
 type ChatRunner struct {
 	Engine    *engine.Client
 	Canvas    *canvas.Store
 	Sources   *sources.Store
 	Documents *documents.Store       // optional: exposes query_documents (#281)
 	DocSearch documents.TextSearcher // optional: full-text document search for query_documents
+	Web       *websearch.Service     // optional: exposes web_search and web_fetch with approval (#106)
 }
 
 // Run asks the engine with the history and runs the calls it makes. It returns an error only before anything was
 // sent to the browser (the engine did not answer); later failures are "error" events and a Stopped answer.
 func (r *ChatRunner) Run(ctx context.Context, chat string, history []engine.Message, emit Emit) (chats.Message, error) {
-	tools := &Canvas{Store: r.Canvas, Sources: r.Sources, Documents: r.Documents, DocSearch: r.DocSearch, Chat: chat}
+	tools := &Canvas{Store: r.Canvas, Sources: r.Sources, Documents: r.Documents, DocSearch: r.DocSearch, Web: r.Web, Chat: chat}
 	convo := append([]engine.Message{{Role: "system", Content: ChatSystem()}}, history...)
 	var text, reasoning strings.Builder
 	var ran []chats.Ran
+	var webSources []chats.WebSource
 	answer := chats.Message{Role: "assistant"}
 	calls := 0
 	for step := 0; step < MaxSteps; step++ {
@@ -59,26 +62,56 @@ func (r *ChatRunner) Run(ctx context.Context, chat string, history []engine.Mess
 		convo = append(convo, engine.Message{Role: "assistant", Content: msg.Content, ToolCalls: msg.Calls})
 		for _, c := range msg.Calls {
 			calls++
-			res := Result{Text: "Too many function calls in this request.", Summary: "Stopped: too many calls", Failed: true}
-			if calls <= MaxCalls {
-				res = tools.Call(c.Function.Name, c.Function.Arguments)
-			}
-			if len(res.Text) > maxResult {
-				res.Text = res.Text[:maxResult] + "\n[cut]"
-			}
+			res := runChatTool(ctx, tools, c, calls, emit)
 			convo = append(convo, engine.Message{Role: "tool", Content: res.Text, ToolCallID: c.ID})
-			ran = append(ran, chats.Ran{Text: res.Summary, Failed: res.Failed})
-			emit("tool", map[string]any{"summary": res.Summary, "failed": res.Failed, "changed": res.Changed})
+			ran = append(ran, chats.Ran{Text: res.Summary, Failed: res.Failed, AutoApproved: res.AutoApproved})
+			webSources = appendUniqueSources(webSources, res.Sources)
 		}
 		if step == MaxSteps-1 {
 			answer.Stopped = true
 			text.WriteString(fmt.Sprintf("\n\nI stopped after %d steps.", MaxSteps))
 		}
 	}
-	answer.Content, answer.Reasoning, answer.Ran = text.String(), reasoning.String(), ran
+	answer.Content, answer.Reasoning, answer.Ran, answer.Sources = text.String(), reasoning.String(), ran, webSources
 	if len(answer.Content) > chats.MaxContent {
 		answer.Content = answer.Content[:chats.MaxContent]
 		answer.Stopped = true
 	}
 	return answer, nil
+}
+
+func runChatTool(ctx context.Context, tools *Canvas, c engine.ToolCall, calls int, emit Emit) Result {
+	res := Result{Text: "Too many function calls in this request.", Summary: "Stopped: too many calls", Failed: true}
+	if calls <= MaxCalls {
+		res = tools.CallWithContext(ctx, c.Function.Name, c.Function.Arguments, emit)
+	}
+	if len(res.Text) > maxResult {
+		res.Text = res.Text[:maxResult] + "\n[cut]"
+	}
+	payload := map[string]any{"summary": res.Summary, "failed": res.Failed, "changed": res.Changed}
+	if res.AutoApproved {
+		payload["auto_approved"] = true
+	}
+	if len(res.Sources) > 0 {
+		payload["sources"] = res.Sources
+	}
+	emit("tool", payload)
+	return res
+}
+
+func appendUniqueSources(dst, add []chats.WebSource) []chats.WebSource {
+	if len(add) == 0 {
+		return dst
+	}
+	seen := make(map[string]bool, len(dst))
+	for _, s := range dst {
+		seen[s.URL] = true
+	}
+	for _, s := range add {
+		if s.URL != "" && !seen[s.URL] {
+			seen[s.URL] = true
+			dst = append(dst, s)
+		}
+	}
+	return dst
 }

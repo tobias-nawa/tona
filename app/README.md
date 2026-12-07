@@ -22,6 +22,7 @@ Releases bundle `tona-app` next to `tona` and `tona-server` on Linux, macOS, and
 | Search | one field for notes and chats ([Search](#search)) |
 | Documents | upload PDF or text documents, Inbox review with extracted fields and source highlight, File, Saved views, automatic filing toggle; works without the engine ([Documents](#documents)) |
 | Sources | upload (button or drop), list with search and filters, detail, parsed Markdown tables for `.xlsx`/`.csv`/`.tsv`, delete as purge, forget after 90 days; works without the engine ([Sources](#sources)) |
+| Web search | editable query approval card, automatic privacy guard against local notes and documents, unchanged result-link fetching, arbitrary URL approval, and citable web sources ([Web search](#web-search)) |
 | Canvas | versioned blocks per chat (text, table, chart from spreadsheets, image, audio, transcript, key points), chat functions, SVG/PNG chart export, insert into note, audio time marks ([Canvas](#canvas)) |
 | Engine | Start in the chat banner, Start and Stop in Settings; progress while the model loads; the output and the log tail when a start fails ([Engine control](#engine-control)) |
 | Settings | engine address and state, appearance (`System`, `Light`, `Dark`), forgetting of unused sources, sign out |
@@ -97,6 +98,18 @@ Uploaded files are kept in `<data-dir>/sources/<id>/`: `original`, `text.md` (wh
 | Open original | always served as a download with a neutral type, never rendered on this origin |
 | Delete | removes the entire source folder (original, text version, metadata) and notifies the search index (`sources.Index`) |
 | Forgetting | Settings: forget sources unused for 90 days (off by default); Keep forever exempts a source; one week before deletion, items appear under Forgotten soon |
+
+## Web search
+
+Only `tona-app` sends approved web searches and page fetches. The engine server has no network access.
+
+| Part | Rule |
+|---|---|
+| Query approval | `web_search` pauses the turn and shows the proposed queries in an editable list (edit, remove, add, `Search`, `Don't search`). `tona-app` sends only the approved list and sends nothing on cancel, decline, or timeout. |
+| Result links vs other URLs | Links returned unchanged by an approved search in the same chat can be fetched via `web_fetch` without a second prompt. Any other URL (such as a direct PDF link or a modified query string) pauses for explicit URL approval first. |
+| Always skip and privacy guard | The approval card and the Sources panel offer "Always skip this step" (`<data-dir>/web-search.json`, mode 0600). Before skipping, `tona-app` checks every query against the local notes and documents index and for encoded high-entropy blobs; a match forces manual approval and names the local note or document. |
+| Egress checks | GET only, no cookies, no credentials in URLs, ports 80 and 443 only, connect-time IP checks blocking loopback, RFC 1918, link-local, CGNAT, and ULA addresses, redirect re-checks (up to 5 hops), and a 2 MiB size cap. |
+| Sources and citations | Fetched web pages are stored in Sources (`web` as `.md` text, binary files such as PDFs as `fetched`), linked to the chat in `Used in`, and shown as clickable citations below the answer. |
 
 ## Canvas
 
@@ -187,6 +200,7 @@ Technical controls:
 | `internal/chats` | the chat files |
 | `internal/charts` | pure-Go `.xlsx`/`.csv`/`.tsv` reader, exact `big.Rat` aggregation and filtering, and SVG/PNG renderers |
 | `internal/notes` | the note files: name and path checks, link scanner and rewriter, versions, journal |
+| `internal/websearch` | approved web search provider, SSRF-checked page fetcher, local notes and documents privacy guard, approval broker, and settings |
 | `web/` | HTML, CSS and JavaScript without a build tool, embedded into the program; fonts under the SIL OFL 1.1 |
 
 Go version: `toolchain/go.toml` and the `toolchain` line of `go.mod`; `scripts/go.sh` downloads that Go into `work/go`

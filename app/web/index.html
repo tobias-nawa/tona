@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="/dark.css">
 <link rel="stylesheet" href="/audio.css">
 <link rel="stylesheet" href="/charts.css">
+<link rel="stylesheet" href="/web-search.css">
 <script type="module" src="/js/main.js"></script>
 </head>
 <body>
@@ -187,6 +188,12 @@
         </div>
         <div id="src-list" class="srclist" aria-label="Sources"></div>
         <p id="src-empty-list" class="coming" hidden></p>
+        <div class="src-auto">
+          <span>Skip web search approval</span>
+          <button id="web-auto-approve" class="toggle" type="button" role="switch" aria-checked="false" aria-label="Skip web search approval when no note or document matches">
+            <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
+          </button>
+        </div>
         <div class="tree-foot">
           <button id="src-add" class="plain" type="button">+ Add file</button>
           <span id="src-status" class="muted small" role="status"></span>

@@ -96,6 +96,15 @@ const view = new ChatView({
   onStreaming: (on) => engine.setStreaming(on),
   onNewChat: () => newChat(),
   onAudioFile: (file) => audioPanel?.openFile(file),
+  onWebSources: () => sources.load(),
+  onWebSettings: () => sources.loadWebAuto(),
+  openSource: async (id) => {
+    if (pickSection) {
+      pickSection("sources");
+    }
+    await sources.show();
+    await sources.pick(id);
+  },
 });
 audioPanel = new AudioTranscriptPanel({
   onInsertChat: (text) => {

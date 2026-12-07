@@ -56,16 +56,27 @@ type Message struct {
 	Content        string       `json:"content"`
 	Reasoning      string       `json:"reasoning,omitempty"`
 	Attachments    []Attachment `json:"attachments,omitempty"`
-	Ran            []Ran        `json:"ran,omitempty"` // what the chat did on the canvas for this answer
+	Ran            []Ran        `json:"ran,omitempty"`     // what the chat did on the canvas or web for this answer
+	Sources        []WebSource  `json:"sources,omitempty"` // citable web sources fetched for this answer (#106)
 	CompactedCount int          `json:"compacted_count,omitempty"`
 	Time           time.Time    `json:"time"`
 	Stopped        bool         `json:"stopped,omitempty"`
 }
 
+// WebSource records a web page or fetched file stored in Sources and cited by an assistant turn.
+type WebSource struct {
+	ID    string `json:"id,omitempty"`
+	Title string `json:"title"`
+	URL   string `json:"url"`
+	Host  string `json:"host"`
+	Kind  string `json:"kind"`
+}
+
 // Ran is one line of what the model did while it answered, such as "Added Key points to the canvas".
 type Ran struct {
-	Text   string `json:"text"`
-	Failed bool   `json:"failed,omitempty"`
+	Text         string `json:"text"`
+	Failed       bool   `json:"failed,omitempty"`
+	AutoApproved bool   `json:"auto_approved,omitempty"`
 }
 
 // Meta is what the chat list shows.
