@@ -24,7 +24,7 @@ Releases bundle `tona-app` next to `tona` and `tona-server` on Linux, macOS, and
 | Sources | upload (button or drop), list with search and filters, detail, delete as purge, forget after 90 days; works without the engine ([Sources](#sources)) |
 | Canvas | versioned blocks per chat (text, table, image, audio, transcript, key points), chat functions, audio time marks ([Canvas](#canvas)) |
 | Engine | Start in the chat banner, Start and Stop in Settings; progress while the model loads; the output and the log tail when a start fails ([Engine control](#engine-control)) |
-| Settings | engine address and state, forgetting of unused sources, sign out |
+| Settings | engine address and state, appearance (`System`, `Light`, `Dark`), forgetting of unused sources, sign out |
 
 ## Search
 

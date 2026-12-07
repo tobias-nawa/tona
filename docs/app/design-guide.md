@@ -48,6 +48,14 @@ surfaces, the canonical light-mode Tuna logo (`docs/brand/tona-logo-light.svg`),
 | `--teal` | `#0e7c7b` | Focus rings (`rgba(14, 124, 123, 0.12)` halo), links, icons, status |
 | `--danger` | `#c42b23` | Destructive actions and errors |
 
+## Dark theme (Calm Studio Dark)
+
+Dark mode (`app/web/dark.css`) uses matte graphite neutrals (`#111317` canvas, `#171a20` rail, `#14171d` secondary panes, `#181c23` and `#1c2028` elevated surfaces) paired with `rgba(255, 255, 255, 0.08)` hairlines, `#eef1f4` primary text, `#9aa3ae` secondary copy, and maritime accents harmonized with the `D1 Deep Navy` mark (`#1c6e8c` primary CTA with `#ffffff` labels, `#38bdf8` and `#5ec8e5` active highlights).
+
+- **Appearance switcher:** Settings provides a three-way `System | Light | Dark` control persisted under `localStorage` key `tona_theme` (default `System`, tracking `prefers-color-scheme: dark` live).
+- **Zero white flash under strict CSP:** An external synchronous script (`/js/theme-init.js`) sets `data-theme` on `<html>` before stylesheets paint, paired with native `@media (prefers-color-scheme: dark)` rules and zero inline scripts.
+- **Adaptive favicon and wordmark:** `/icon.svg` (`E2 Nordic Mist Crisp`) and `/icon-dark.svg` (`D1 Deep Navy`) switch via `<link rel="icon" media="(prefers-color-scheme: dark)">`, and the sidebar/sign-in SVG wordmark adapts through CSS classes.
+
 ## Anti-AI-slop rules
 
 - **No washed-out pastel tinting** across neutral surfaces or borders.
