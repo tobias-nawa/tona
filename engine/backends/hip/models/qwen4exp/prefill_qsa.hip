@@ -27,9 +27,7 @@ __device__ __forceinline__ void wave_norm_rope_cs(const float* src, float* dst, 
     const float scale = rsqrtf(wave_sum(ss) / (NV * 32) + eps);
 #pragma unroll
     for (int k = 0; k < NV; k++) v[k] *= scale * w[lane + 32 * k];
-    const float a = v[0], b = v[1];
-    v[0] = a * c - b * s;
-    v[1] = a * s + b * c;
+    rope_rotate_cs(v[0], v[1], c, s);
 #pragma unroll
     for (int k = 0; k < NV; k++) dst[lane + 32 * k] = v[k];
 }
