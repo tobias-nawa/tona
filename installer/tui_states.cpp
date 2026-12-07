@@ -115,26 +115,22 @@ Elements Wizard::plan_rows() const {
     return l;
 }
 
-// All listed models for Step 2: Recommended (preselected) first, then optional narrow-margin specialists,
-// then the remaining supported models (fitting before too-large).
+// All listed models for Step 2: Recommended (preselected) first, then optional specialists,
+// then remaining models ranked by the same top-band and contention formula (fitting before too-large).
 std::vector<SetupRec> Wizard::step2_rows() const {
     std::vector<SetupRec> rows;
-    auto has_id = [&](const std::string& id) {
-        return std::any_of(rows.begin(), rows.end(), [&](const SetupRec& r) { return r.model_id == id; });
+    std::vector<std::string> excluded;
+    auto add = [&](const SetupRec& r) {
+        if (contains(excluded, r.model_id)) return;
+        excluded.push_back(r.model_id);
+        rows.push_back(r);
     };
     for (const SetupRec& r : recs_)
-        if (r.preselected && !has_id(r.model_id)) rows.push_back(r);
+        if (r.preselected) add(r);
     for (const SetupRec& r : recs_)
-        if (!r.preselected && !has_id(r.model_id)) rows.push_back(r);
-    std::vector<const offer::ModelCard*> rest;
-    for (const offer::ModelCard& c : offer::model_cards())
-        if (c.listed && !has_id(c.id)) rest.push_back(&c);
-    std::stable_sort(rest.begin(), rest.end(), [&](const offer::ModelCard* a, const offer::ModelCard* b) {
-        const bool fa = model_fit(*a, st_.match.budget) != list::Fit::TooLarge;
-        const bool fb = model_fit(*b, st_.match.budget) != list::Fit::TooLarge;
-        return fa != fb ? fa : a->size_bytes < b->size_bytes;
-    });
-    for (const offer::ModelCard* c : rest) rows.push_back({c->id, short_role_of(*c, 32), false});
+        if (!r.preselected) add(r);
+    for (const offer::ModelCard* c : rank_more_models(st_.selection, st_.match.budget, excluded))
+        rows.push_back({c->id, short_role_of(*c, 32), false});
     return rows;
 }
 

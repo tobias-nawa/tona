@@ -37,6 +37,10 @@ std::vector<size_t> visible_spoken_indices(const Selection& sel, bool expanded);
 bool has_spoken_strength(const offer::ModelCard& c);
 double measured_knowledge_pct(const offer::ModelCard& c);
 
+// Continuous desktop interference ("contention") score for a model on a machine budget.
+// Returns 0.0 when the model fits with comfortable desktop headroom; grows with RAM pressure and spill.
+double model_contention(const offer::ModelCard& card, const HwBudget& budget);
+
 // One recommended (or optional narrow-margin specialist) model for Step 2.
 struct SetupRec {
     std::string model_id;
@@ -52,5 +56,13 @@ std::vector<SetupRec> recommend_for_setup(const Selection& sel, const HwBudget& 
 
 // Apply `recommend_for_setup` to `sel.models` (keeping only pre-selected recommendations).
 std::vector<std::string> recommended_model_ids(const Selection& sel, const HwBudget& budget);
+
+// Rank listed models not in `excluded_ids` for Step 2's "More models" list using the same top-band and
+// contention formula as `recommend_for_setup`. Fitting models always precede TooLarge models.
+std::vector<const offer::ModelCard*> rank_more_models(const Selection& sel, const HwBudget& budget,
+                                                      const std::vector<std::string>& excluded_ids,
+                                                      const std::vector<offer::ModelCard>& cards);
+std::vector<const offer::ModelCard*> rank_more_models(const Selection& sel, const HwBudget& budget,
+                                                      const std::vector<std::string>& excluded_ids);
 
 }  // namespace tona::install
