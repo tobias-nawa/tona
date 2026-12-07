@@ -75,7 +75,7 @@ DevMat Weights::upload_exps_slice(const TensorInfo& t, int slots, uint8_t* dst) 
 }
 
 void Weights::alloc_borrow_arena(const Qwen35MoeModel& m, const OffloadPlan& plan) {
-    if (!plan.borrow_prefill_scratch || plan.borrow_layers <= 0 || plan.slots_per_layer <= 0) return;
+    if (!plan.borrow_prefill_scratch || plan.borrow_layers <= 0 || plan.slots_per_layer <= 0 || plan.resident) return;
     const uint32_t nl = m.hp().n_layer;
     borrow_layers_ = std::min<int>(plan.borrow_layers, static_cast<int>(nl));
     size_t total = 0;

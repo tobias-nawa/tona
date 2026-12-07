@@ -11,6 +11,7 @@
 #include "backends/cuda/q4_plan.h"
 #include "backends/cuda/share_model.h"
 #include "backends/cuda/split_pick.h"
+#include "backends/cuda/tests/test_cuda_plan_nh.h"
 #include "testing/test_support.h"
 
 namespace {
@@ -354,78 +355,7 @@ void test_q4_resident_mtp_plan() {
     const tona::backend::PassCosts pc_off = cuda_pass_costs_qwen4exp();
     const tona::backend::PassCosts pc_res = cuda_pass_costs_qwen4exp(true, 1008.0);
     EXPECT(pc_res.pass[1] < pc_off.pass[1] && pc_res.fill < pc_off.fill);
-}
-
-void test_nh_plan() {
-    tona::NemotronHparams h;
-    h.n_layer = 88;
-    h.d = 4096;
-    h.vocab = 131072;
-    h.n_head = 32;
-    h.head_dim = 128;
-    h.ssm_inner = 8192;
-    h.ssm_heads = 128;
-    h.ssm_state = 128;
-    h.ssm_groups = 8;
-    h.ssm_conv = 4;
-    h.latent = 1024;
-    h.shexp_ff = 5376;
-    h.n_expert_max = 496;
-    h.expert_scale = 5.0f;
-
-    tona::TensorInfo up_t{}, down_t{};
-    up_t.bytes = 256ull * 1024 * 1024;
-    down_t.bytes = 256ull * 1024 * 1024;
-    std::vector<tona::NemotronLayer> layers(88);
-    for (uint32_t l = 0; l < 88; ++l) {
-        if (l < 40) {
-            layers[l].kind = tona::BoltBlockKind::Mamba2;
-        } else if (l < 48) {
-            layers[l].kind = tona::BoltBlockKind::Attention;
-            layers[l].n_kv = 2;
-        } else {
-            layers[l].kind = tona::BoltBlockKind::Moe;
-            layers[l].n_expert = (l % 2 == 0) ? 256 : 496;
-            layers[l].n_used = 16;
-            layers[l].expert_ff = 2048;
-            layers[l].moe.up_exps = &up_t;
-            layers[l].moe.down_exps = &down_t;
-        }
-    }
-    const NhSeqLayout sl = compute_nh_seq_layout(h, layers);
-    EXPECT(sl.n_mamba == 40 && sl.n_attn == 8 && sl.n_moe == 40);
-    EXPECT(sl.kv_row_bytes == 8ull * 2 * 2 * 128 * 2);
-
-    WeightPlan wp;
-    wp.embedding = 570ull * 1024 * 1024;
-    wp.dense = 7200ull * 1024 * 1024;
-    wp.dense_lm_head = 570ull * 1024 * 1024;
-    wp.experts = 14000ull * 1024 * 1024;
-
-    OffloadLimits lim;
-    lim.max_ctx = 16384;
-    lim.seqs = 1;
-    lim.free_vram = 15850ull * 1024 * 1024;
-    lim.free_ram_bytes = 64ull * 1024 * 1024 * 1024;
-    const NhOffloadPlan op16 = plan_nh_offload_vram(wp, h, layers, sl, lim);
-    EXPECT(op16.base.dense_fits && !op16.base.resident);
-    EXPECT(op16.base.borrow_prefill_scratch && op16.base.borrow_layers >= 1);
-    EXPECT(op16.moe.size() == 40 && op16.base.slots_per_layer > 32);
-
-    lim.free_vram = 24000ull * 1024 * 1024;
-    const NhOffloadPlan op24 = plan_nh_offload_vram(wp, h, layers, sl, lim);
-    EXPECT(op24.base.dense_fits && op24.base.resident);
-
-    const tona::backend::PassCosts pc = cuda_pass_costs_nemotron_h();
-    for (int i = 1; i < tona::backend::BMAX; ++i) EXPECT(pc.pass[i + 1] > pc.pass[i]);
-
-    // Offloaded with every miss promoted over PCIe: the gate is off (drafting wins at every width) and a wide verify
-    // pass costs less than two plain passes, which the CPU path did not allow
-    const tona::backend::PassCosts pp = cuda_pass_costs_nemotron_h(427.0, false, true);
-    EXPECT(!pp.dflash_gate);
-    EXPECT(pp.dflash_pass[4] < 2.0 * pp.dflash_pass[1]);
-    for (int i = 1; i < tona::backend::BMAX; ++i) EXPECT(pp.dflash_pass[i + 1] > pp.dflash_pass[i]);
-    EXPECT(cuda_pass_costs_nemotron_h(427.0, false, false).dflash_gate);
+    test_plan_nh::test_resident_never_borrows(ornith_hp(), q4_35);
 }
 
 // The prefetch pauses where a copy costs more than 0.3 layers (copy / layer 0.49 on the 5060 Ti loses 6 to 8 %, 0.07 to
@@ -493,6 +423,6 @@ int main() {
         test_mtp_and_prefill_plan();
         test_q4_plan();
         test_q4_resident_mtp_plan();
-        test_nh_plan();
+        test_plan_nh::test_nh_plan();
     });
 }

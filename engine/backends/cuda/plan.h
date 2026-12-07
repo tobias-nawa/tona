@@ -263,18 +263,19 @@ inline bool try_plan_resident(const WeightPlan& wp, size_t state_kv, size_t stat
         p.resident = true;
         return true;
     }
-    // When a requested MTP drafter barely pushes all-resident weights over VRAM (e.g. Qwen4-35B-A3B Q4_K_M + MTP on
-    // 24 GB), map tok_embd (~500 MB, read once per token) in zero-copy host RAM so all experts + MTP stay resident.
+    // When a drafter or prefill pool barely pushes all-resident weights over VRAM (e.g. Qwen4-35B-A3B + MTP or
+    // Bolt 74B + LiLiCorr on 24 GB), map tok_embd (~500-600 MB, read once per token) in zero-copy host RAM so all
+    // experts and dedicated prefill scratch stay resident without borrowing tail expert VRAM.
     constexpr size_t kHostHeadroom = 4500ull * 1000 * 1000;
     size_t avail_ram = lim.free_ram_bytes;
     if (lim.ram_cap_bytes > 0) avail_ram = std::min(avail_ram, lim.ram_cap_bytes);
-    const bool map_emb = mtp_b > 0 && lim.can_map_host && wp.embedding > 0 && avail_ram > kHostHeadroom &&
-                         wp.embedding <= avail_ram - kHostHeadroom;
+    const bool map_emb =
+        lim.can_map_host && wp.embedding > 0 && avail_ram > kHostHeadroom && wp.embedding <= avail_ram - kHostHeadroom;
     const size_t base_he = wp.dense + state_kv + kDecodeScratchBytes + static_pf;
     if (map_emb && base_he + mtp_b + wp.experts <= p.usable_vram_bytes) {
         p.host_embd = true;
         p.pinned_ram_bytes = wp.embedding;
-        p.mtp_enabled = true;
+        p.mtp_enabled = (mtp_b > 0);
         p.mtp_vram_bytes = mtp_b;
         p.prefill_scratch_bytes = static_pf;
         p.fixed_vram_bytes = base_he + mtp_b;
@@ -293,7 +294,9 @@ inline void resolve_borrow_and_slots(const WeightPlan& wp, const Qwen35Hparams& 
     int slots = compute_vram_slots(p.usable_vram_bytes, p.fixed_vram_bytes, per_slot, p.n_expert, lim.forced_slots);
     const size_t one_layer = static_cast<size_t>(slots) * wp.expert_bytes;
     const int max_borrow = std::max(1, static_cast<int>(h.n_layer / 4));
-    if (p.prefill_pool_bytes > 0 && slots >= 16 && one_layer > 0) {
+    // Borrowing overwrites tail expert VRAM during chunked prefill and relies on the offload engine to evict and
+    // refill those slots; never borrow when all experts are resident (offload_ is absent).
+    if (p.prefill_pool_bytes > 0 && slots < p.n_expert && slots >= 16 && one_layer > 0) {
         const int bl = static_cast<int>((p.prefill_pool_bytes + one_layer - 1) / one_layer);
         if (bl <= max_borrow) {
             p.borrow_prefill_scratch = true;
