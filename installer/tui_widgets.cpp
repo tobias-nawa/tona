@@ -178,56 +178,6 @@ Element progress_bar(int pct, int width) {
 
 Element swatch(const std::string& glyph, bool accent) { return accent ? styled(glyph, Role::Accent) : dim(glyph); }
 
-namespace {
-
-Color tuna_rgb(char c) {
-    switch (c) {
-        case 'C':
-            return Color::RGB(0x28, 0xb9, 0xe6);  // Cyan
-        case 'T':
-            return Color::RGB(0x15, 0x99, 0x97);  // Teal
-        case 'P':
-            return Color::RGB(0x1c, 0x6f, 0x74);  // Petrol
-        case 'S':
-            return Color::RGB(0xdc, 0xf2, 0xf2);  // Silver
-        case 'E':
-            return Color::RGB(0x0a, 0x2a, 0x2d);  // Eye
-        default:
-            return Color::Default;
-    }
-}
-
-Element tuna_cell(char top, char bot, bool colored) {
-    const bool t = top != '.', b = bot != '.';
-    if (!t && !b) return text(" ");
-    if (!colored) return text(t && b ? "█" : t ? "▀" : "▄");
-    if (t && b) {
-        const Color ct = tuna_rgb(top), cb = tuna_rgb(bot);
-        if (ct == cb) return text("█") | color(ct);
-        return text("▀") | color(ct) | bgcolor(cb);
-    }
-    return t ? (text("▀") | color(tuna_rgb(top))) : (text("▄") | color(tuna_rgb(bot)));
-}
-
-}  // namespace
-
-Element tuna_mark() {
-    // Compact 13x6 half-block tuna mark (3 terminal lines tall) for the right side of the Step 1 header
-    static constexpr const char* kGrid[6] = {
-        ".....CC......", "C..CCCCCC....", ".CCCCCCCCCC..", ".TTTTTTTTTET.", "T..PPSSSSSS..", ".....TT......",
-    };
-    const bool colored = use_color();
-    Elements rows;
-    rows.reserve(3);
-    for (int r = 0; r < 6; r += 2) {
-        Elements cols;
-        cols.reserve(13);
-        for (int c = 0; c < 13; c++) cols.push_back(tuna_cell(kGrid[r][c], kGrid[r + 1][c], colored));
-        rows.push_back(hbox(std::move(cols)));
-    }
-    return vbox(std::move(rows));
-}
-
 bool is_back(const Event& e) { return e == Event::Escape || e == Event::Backspace; }
 bool is_space(const Event& e) { return e == Event::Character(' '); }
 bool is_up(const Event& e) { return e == Event::ArrowUp || e == Event::Character('k'); }

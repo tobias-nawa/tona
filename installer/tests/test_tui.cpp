@@ -285,7 +285,7 @@ void test_options_and_advanced_tuning() {
     EXPECT(w->screen_text().contains("── More models"));
 }
 
-void test_welcome_tuna_mark() {
+void test_step1_sizes_and_no_color() {
     in::Start st;
     st.h = ref_pc();
     st.module = in::find_module(st.h);
@@ -294,7 +294,7 @@ void test_welcome_tuna_mark() {
     st.selection = in::default_selection(st.match.cls);
     st.settings = in::apply_selection(st.recommended, st.selection);
     in::Wizard w(std::move(st), in::Options{},
-                 in::release_target((fs::temp_directory_path() / "tona-test-tuna").string()));
+                 in::release_target((fs::temp_directory_path() / "tona-test-step1").string()));
 
     for (const auto& [cols, rows] : {std::pair{80, 24}, std::pair{120, 32}}) {
         w.set_size(cols, rows);
@@ -304,7 +304,7 @@ void test_welcome_tuna_mark() {
                colored.contains("Coding languages"));
         set_env("NO_COLOR", "1");
         const std::string mono = w.screen_text();
-        EXPECT(mono.contains("▄  ▄▄██▄▄") && mono.contains(" ██████████▄") && mono.contains("▀  ▀▀██▀▀▀▀"));
+        EXPECT(mono == colored);
         const ftxui::Screen s = w.screen_image();
         bool any_color = false;
         for (int y = 0; y < s.dimy(); y++)
@@ -337,7 +337,7 @@ int main() {
         test_options_and_advanced_tuning();
         test_step2_detail_line_and_no_color();
         test_low_disk_shows_all_models_and_warns();
-        test_welcome_tuna_mark();
+        test_step1_sizes_and_no_color();
         test_pages("tok/s");
         return 0;
     });

@@ -60,10 +60,6 @@ std::string model_names_of(const HwBudget& budget) {
     return out;
 }
 
-Element welcome_banner(Element hw_strip) {
-    return hbox({vbox({ui::title("Set up tona"), std::move(hw_strip), ui::blank()}), filler(), ui::tuna_mark()});
-}
-
 void append_spoken_chips(Elements& l, const Selection& sel, bool expanded, int cursor, int max_w) {
     l.push_back(ui::title("Spoken languages"));
     const auto& klangs = knowledge_languages();
@@ -153,7 +149,7 @@ Element Wizard::hardware_strip() const {
     const std::string summary =
         h.os == "macos" ? std::format("{} · {:.0f} GB unified", gpu_label(g), nominal_ram_gb(h))
                         : std::format("{} ({:.0f} GB VRAM) · {:.0f} GB RAM", gpu_label(g), vram_gb, nominal_ram_gb(h));
-    const int max_w = std::max(10, cols_ - 18);
+    const int max_w = std::max(10, cols_ - 4);
     return hbox({show_machine_ ? ui::warn("! ") : ui::good("✓ "), ui::plain(ui::fit(summary, max_w))});
 }
 
@@ -180,7 +176,8 @@ Element Wizard::machine_body() {
 Element Wizard::tasks_body() {
     const int n_spoken = static_cast<int>(visible_spoken_indices(st_.selection, more_languages_).size()) + 1;
     Elements l;
-    l.push_back(welcome_banner(hardware_strip()));
+    l.push_back(ui::title("Set up tona"));
+    l.push_back(hardware_strip());
     l.push_back(ui::blank());
     append_spoken_chips(l, st_.selection, more_languages_, cursor_, cols_);
     l.push_back(ui::blank());
