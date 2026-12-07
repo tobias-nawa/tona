@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # One GPU job: start a server for one model, run one phase, stop the server. Run it under scripts/gpu_queue.py.
 # Usage: bench/polyglot/model_job.sh MODEL PHASE [LIMIT]
 #   MODEL  ornith | bolt | coder-tona | dm-tona | flash512-tona

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The host-only part of the split calibration (attn_calib.h): which candidate wins, and the formula that stands in when
 // nothing could be timed. No CUDA, so the host unit test covers it.
 #pragma once

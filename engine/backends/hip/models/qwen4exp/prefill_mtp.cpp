@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The Coder's MTP entries of the prompt (QSA head over the four streams) and the input of the LM head for the check.
 #include <algorithm>
 

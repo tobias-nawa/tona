@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Progress of startup and running work for /status. Thread-safe; the engine reports, the server reads.
 #pragma once
 

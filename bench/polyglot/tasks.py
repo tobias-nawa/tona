@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Exercises of the Aider polyglot benchmark (Exercism practice exercises): discovery, prompt, reply parsing.
 
 Source: the Aider-AI/polyglot-benchmark repository (MIT, Exercism content CC BY-SA 4.0 / MIT per exercise), unpacked

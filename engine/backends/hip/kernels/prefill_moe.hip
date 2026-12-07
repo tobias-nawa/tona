@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Prefill kernels of the MoE layers: routing, grouping of the tokens by expert, SwiGLU and the weighted sum.
 #include "backends/hip/kernels/prefill_check.h"
 #include "backends/hip/kernels/prefill_dev.h"

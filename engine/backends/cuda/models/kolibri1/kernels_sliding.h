@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Kolibri 1.1 CUDA sliding-window attention kernels (window 513, full 128-dim NeoX RoPE, f16 ring KV).
 #pragma once
 

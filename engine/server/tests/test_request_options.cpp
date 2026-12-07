@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Per-request options: sampling defaults, thinking budgets per effort level and role efforts from the environment.
 // The environment is read once per process, so the program takes the scenario as its argument: `defaults` (only
 // TONA_THINK_BUDGET and TONA_ROLE_EFFORT set) or `temperature` (TONA_TEMPERATURE=0 as well).

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Exact O(N) 3-pass 11-bit parallel radix-select with wave-ballot emit for Kolibri 1.1 on HIP.
 // Shared by the decode megakernel (512 threads, reusing c.sm LDS) and the prefill sparse selector (256 threads).
 #pragma once

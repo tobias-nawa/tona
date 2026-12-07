@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """scripts/gpu-lock.sh: a GPU script takes the shared lock itself, once, and says so when it has to wait."""
 
 import fcntl

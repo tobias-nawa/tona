@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Extra expert slots in the prefill workspace (gpu/mega_extra.h): layout on the slot grid inside the workspace,
 // rank-wise interleaving, giving the slots up for a prefill and getting them back, and the checks that reject a layout
 // that does not fit.

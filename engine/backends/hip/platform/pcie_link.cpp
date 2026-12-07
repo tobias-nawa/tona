@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include "backends/hip/platform/pcie_link.h"
 
 #include <algorithm>

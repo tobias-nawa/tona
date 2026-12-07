@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // n-gram embedding (PLE) of nb consecutive tokens after the lookup and the key/value mat-vecs, as
 // engine/models/qwen4exp/ref/ref_qwen4exp.cpp Qwen4ExpOracle::ple_gated and Qwen4ExpOracle::ple. Needs ops.metal.
 

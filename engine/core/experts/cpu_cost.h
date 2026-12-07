@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // What the planner assumes a CPU expert costs. Calibrated at start (us per expert at nb = 1 plus extra us per
 // additional token in the pass) or set from the fallback base (60 us). Under CPU load the estimate follows the
 // measured time upward (above kDead * base); on a faster CPU or kernel it can also adapt below 1.0 down to kMin.

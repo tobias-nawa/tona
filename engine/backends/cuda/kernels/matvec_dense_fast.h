@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // High-bandwidth vectorized and warp-coalesced CUDA dense decode matvec kernels (NB = 1..8).
 // Dense kernels keep fixed per-lane reduction order across NB = 1..8 for bit-exact width determinism.
 #pragma once

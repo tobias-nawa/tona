@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """parse_reply of bench/polyglot: FILE blocks, and the fallback for a reply without a FILE line."""
 
 import sys

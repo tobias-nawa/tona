@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Runs INSIDE the container (python -c, code and payload come from the host, see sandbox.py).
 
 Reads one JSON payload from stdin: pythonpath, test_args, overrides {relative path: new content}, timeout, coverage,

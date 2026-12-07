@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """scripts/release-next.py: the next version and the CHANGELOG draft come from the subjects since the last tag."""
 
 from conftest import commit_all, git, load_script, write

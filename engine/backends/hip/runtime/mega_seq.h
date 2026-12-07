@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // State of the sequences (slots) the Mega backend serves side by side.
 #pragma once
 

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Shared by the client tests: an offer and a catalog like the real ones (Coder, Ornith, Bolt and one model that is
 // coming), recorded-shape /status documents, and a UI state built from them. No terminal, no server.
 #pragma once

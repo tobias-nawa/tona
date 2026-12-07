@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The name of the mailbox type and the expert limit it is sized for, without the struct (gpu/mega_types.h), so that
 // headers that only pass a pointer need nothing else.
 #pragma once

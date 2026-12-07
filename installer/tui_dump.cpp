@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Every page and state of the guided setup as text at 80 x 24 (tona setup --dump-pages): for the documentation and
 // for a look at the pages without a terminal. The states that need a special machine are staged on the real one.
 #include <cstdio>

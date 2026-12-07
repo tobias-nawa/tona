@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // A persistent team of threads for the CPU experts: the calling thread is worker 0, the others wait between calls,
 // spin for the budget of the WaitController (cpu/wait_budget.h) and then park (std::atomic::wait: futex, WaitOnAddress,
 // __ulock). Replaces the OpenMP region of experts_ffn_fix, whose wait policy (passive or spinning) is fixed when the

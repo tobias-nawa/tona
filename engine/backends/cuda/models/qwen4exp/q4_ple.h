@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Host-side PLE n-gram row collection, parallel read-ahead (madvise MADV_WILLNEED), and dequantization.
 // The 28.8 GB PLE table is file-mapped; faulting 16 rows serially stalls decode by ~3.5 ms/token on the 4090 VM
 // (research/measurements/2026-12-02-cuda-decode-4090.md). Issuing MADV_WILLNEED for all rows together and

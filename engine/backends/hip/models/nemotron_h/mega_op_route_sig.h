@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Routing on the GPU with the sigmoid policy (backend/route_policy.h): sigmoid of the router logits, the n_used largest
 // score + bias, weights = score / sum of the chosen scores * scale, union over the tokens into MegaParams. The rules
 // come from route_policy.h, the same functions the CPU side (backend/expert_route.h) calls, so both sides compute the

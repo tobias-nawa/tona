@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The server side of an image request on the tiny tower: prompt ids with virtual rows (encode_prompt) and the row
 // cache that encodes each image once (ImageRowCache).
 #include <memory>

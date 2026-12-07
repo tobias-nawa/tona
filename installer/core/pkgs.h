@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Packages that building and running need: find them, check the version, name the command that installs the missing
 // ones on the detected distribution. The installer itself only installs what needs no root (the toolchain to work/).
 #pragma once

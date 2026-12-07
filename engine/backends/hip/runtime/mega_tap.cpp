@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Host side of the per-layer tap (gpu/mega_tap.h): after a pass, the tapped residuals go to the file.
 #include "backends/hip/runtime/mega_tap.h"
 

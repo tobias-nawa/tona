@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Dynamic rows of the MTP draft head (TONA_MTP_SCORER = rank of the scorer, device code in mega_op_mtp_dyn.h): every
 // token outside the static list is scored with a low-rank copy of the LM head, the best rows of each partition get
 // exact logits. The scorer is made from the head at the first start and kept next to the model (backend/mtp_scorer.h,

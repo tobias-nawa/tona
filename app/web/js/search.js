@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // One search field for everything (Ctrl+K): notes and chats now, sources and code later. Hits show while typing, a few
 // per group; Enter opens the first one. The server answers from its index, so a hit is never older than the last save.
 import { api } from "./api.js";

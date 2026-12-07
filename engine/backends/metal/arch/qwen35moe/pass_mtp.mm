@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The MTP layer as a pass, in the reference's order (engine/backends/hip/models/qwen35moe/mtp.cpp): x = [enorm(e) |
 // hnorm(h)], eh_proj into the layer's own residual stream, then the layer as a target layer (gated attention with its
 // own K and V, the MoE with its shared expert), shared_head_norm and the truncated LM head of the target. The layer

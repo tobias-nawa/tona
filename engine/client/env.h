@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Where this installation lives: a checkout (the program built in work/build/engine/, a justfile and engine/ above it,
 // settings in work/tona.conf, server through `just`) or a release installation (<root>/versions/<v>/bin/, settings in
 // ~/.config/tona/tona.conf (Windows: %LOCALAPPDATA%\\tona\\config), server is the systemd user unit that runs `tona

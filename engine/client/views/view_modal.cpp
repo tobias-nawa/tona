@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The dialogs drawn over a page: ask before switching, restarting or updating (and say which conversations are
 // affected), and the Close dialog
 #include <algorithm>

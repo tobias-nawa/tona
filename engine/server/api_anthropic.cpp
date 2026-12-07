@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Anthropic /v1/messages request -> Request
 #include "server/api.h"
 #include "server/api_internal.h"

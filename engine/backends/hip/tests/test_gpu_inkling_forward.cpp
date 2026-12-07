@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // gpu::inkling::Forward against the CPU oracle (ref::Inkling2Oracle) on the real Inkling-2-Mini file: the same tokens
 // through both, every named intermediate of every visit (Qcur, Kcur, Vcur, Rcur, attn_out, ffn_inp, ffn_out, l_out,
 // result_norm, the picked experts) and the logits. Needs the GPU and the model.

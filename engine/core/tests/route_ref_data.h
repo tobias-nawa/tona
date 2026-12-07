@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The reference cases of the routing policies (tests/data/route_ref.txt, written by tools/gen_route_ref.py in float64)
 // and the generator of their inputs: logits and bias are not stored, both languages derive them from the seed of the
 // case with the same xorshift64* and exact scaling, so every value is the same float.

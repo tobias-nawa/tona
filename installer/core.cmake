@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # The installer core (detection, catalog, config, steps, models), a library without a UI. Included by
 # installer/CMakeLists.txt (the tests) and engine/CMakeLists.txt (the client tona uses the same config, catalog
 # and model download, so there is one parser and one download path). The including project defines `tona_update` first

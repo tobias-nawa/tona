@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // What the chosen models take from the drive and how long loading takes, and what the user can do when the drive is
 // too small. The numbers come from the pinned catalog (sizes of the files), nothing is guessed.
 #pragma once

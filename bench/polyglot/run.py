@@ -1,4 +1,6 @@
 #!/usr/bin/env python3 -I
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Polyglot coding exercises against an OpenAI-compatible server (Aider polyglot method, own harness).
 
     run.py reference --data DIR --valid FILE            run every reference solution in the sandbox, write the valid ids

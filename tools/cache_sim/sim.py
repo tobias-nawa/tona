@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Hit rate of a cache policy on an TONA_ROUTE_TRACE_P trace, as in research/measurements/2026-10-25-cache-policy.md:
 hits over the unions of the experts per layer and pass, counted from `warm` of the run."""
 

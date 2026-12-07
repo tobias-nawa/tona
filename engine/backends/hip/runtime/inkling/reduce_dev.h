@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Block reductions for the kernels of runtime/inkling (wave32; blockDim.x a multiple of 32, at most 1024). Every thread
 // of the block must call them.
 #pragma once

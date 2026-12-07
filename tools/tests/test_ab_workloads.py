@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Named workloads of scripts/ab.py (docs/contribute/measurement.md): values, server-start groups, metric names."""
 
 import ab_workloads as w

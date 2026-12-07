@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Sanity check of a final variant: each requantized expert resembles the Coder expert it claims to be.
 
 Dequantizes ffn_gate_exps of sampled (layer, expert) pairs from the final file and from the Coder (keep[layer][j]) and

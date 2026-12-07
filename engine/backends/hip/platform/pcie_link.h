@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The PCIe link of the GPU from sysfs, and the planner's price of an expert that the GPU reads from pinned RAM over it.
 // Parsing and arithmetic are pure (unit-tested without a GPU); read_pcie_link takes the sysfs directory of the device.
 #pragma once

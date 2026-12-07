@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """tools/vram_watch.py: the scrubbing of program names, the card choice and the summary."""
 
 import vram_watch as vw

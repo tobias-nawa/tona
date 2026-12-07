@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Megakernel experiment: all matvecs of one token (real weights, 10 experts per layer) in three ways: one kernel
 // per matvec, one kernel per phase, one persistent kernel for everything (own barrier with a time limit). Small
 // steps (norms, DeltaNet, attention) are missing; the phases follow the dependencies of the real forward pass.

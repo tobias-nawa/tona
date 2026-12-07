@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The cpu backend: one oracle (cpu/ref.h) per slot. A pass runs its tokens one after the other; commit(m) of fewer
 // tokens than the pass rewinds to the state before it. A save point is a snapshot of the oracle where it has one (the
 // Coder), else the tokens: the state is then rebuilt by running them again. Not supported: DFlash and MTP (the

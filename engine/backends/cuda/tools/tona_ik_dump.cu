@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Runs the Inkling forward on the CUDA backend (IkForward) for a fixed token sequence, teacher-forced, and writes the
 // logits and the named intermediate tensors in the formats of tona-logits-dump, so that tools/logits_compare.py and
 // tools/trace_compare.py compare it with the CPU oracle or llama.cpp. Usage:

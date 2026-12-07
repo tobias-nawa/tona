@@ -1,4 +1,6 @@
 #!/usr/bin/python3 -I
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Stall and admission latency under concurrent long prefill (issues #175, #184).
 
 scripts/slice_stall.py PORT [--rounds N] [--long-chars C] [--salt S] [--solo] [--out FILE.jsonl]

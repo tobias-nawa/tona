@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # The offer library (tona_offer): tasks, recommendations and model cards, generated from data/modeldb/offer.json and
 # toolchain/models.toml. Included by engine/CMakeLists.txt and installer/CMakeLists.txt, so tona setup and the client
 # link the same code and show the same numbers. The including project needs Python 3 (find_package(Python3 REQUIRED

@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Shared fixtures: the gate scripts are plain modules next to each other, the others have no package either."""
 
 import importlib.util

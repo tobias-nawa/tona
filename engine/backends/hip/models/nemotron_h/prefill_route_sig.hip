@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Prefill routing with the sigmoid policy (prefill_route_sig.h).
 #include "backends/hip/models/nemotron_h/prefill_route_sig.h"
 #include "backends/hip/models/nemotron_h/route_sig_dev.h"

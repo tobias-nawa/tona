@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // CUDA Backend implementation of tona::backend::Backend for Kolibri 1.1 (kolibri1).
 #include <algorithm>
 #include <stdexcept>

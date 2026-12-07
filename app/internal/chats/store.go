@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Package chats keeps the conversations on this PC: one JSON file per chat in the data directory.
 package chats
 

@@ -1,4 +1,6 @@
 #!/usr/bin/python3 -I
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Family B: write the removed body of a function; the repo's own tests decide (score.py runs them in the sandbox).
 
 Usage: gen_b.py REPO   -> WORK/tasks/REPO-B.jsonl   (one task per hole of the shared context)

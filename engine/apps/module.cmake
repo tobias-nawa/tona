@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Program mains (apps/): tools without a backend, the programs that create one through the registry (tona-server,
 # tona-check, tona-gen, tona-logits-dump; per platform), and the commit stamp next to tona-server
 add_executable(tona-ple-io ${CMAKE_CURRENT_LIST_DIR}/tona_ple_io.cpp)

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # The pictures of docs/images/ (scripts/screenshot-tui.py), one command each; every picture is written as SVG and as
 # PNG (the SVG rasterized with ImageMagick's RSVG delegate at 192 dpi):
 #   scripts/make-screenshots.sh installer       installer-<page>.svg for the pages machine, tasks, languages,

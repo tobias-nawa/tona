@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Create an expert profile: how often each layer picks which expert, over coding prompts and one Claude Code
 # request (tool use). At start the engine puts the most frequent experts into VRAM and pins the next ones in RAM.
 # Regenerate per model version: the expert numbers only hold for one GGUF.

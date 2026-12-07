@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // backend/runtime_env.h: when does the process restart itself, and with which variables?
 #include "base/runtime_env.h"
 #include "testing/test_support.h"

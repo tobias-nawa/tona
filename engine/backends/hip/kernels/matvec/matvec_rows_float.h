@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Row functions of the float path: one wave computes the dot product of one row with x, the result is in all lanes.
 // The single kernels and the chain use the same functions so that both compute bit-identically.
 // Part of matvec_dev.h; do not include on its own.

@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Unit tests: no model, no GPU, no network. The label `unit` is what CI and `just coverage` run (ctest -L unit).
 function(tona_unit_test name)
     cmake_parse_arguments(T "" "" "SOURCES;LIBS;ARGS" ${ARGN})

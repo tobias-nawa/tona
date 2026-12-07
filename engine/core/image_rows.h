@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Rows of the vision encoder for the prefill. A prompt with images carries virtual token ids (vision/image_tokens.h)
 // at the image rows; the embedding step of a backend replaces the table lookup of such an id with the row from here.
 // An id from kVirtualIdBase on is never a vocabulary id: it must not reach the embedding table, and a backend that

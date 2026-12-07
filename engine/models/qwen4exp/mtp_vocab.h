@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The truncated LM head of the MTP head, the part every backend shares: the token list (built in or from a file),
 // and the ring of rows that tokens of the context outside the list get on demand. Only the row copy differs per
 // platform (a copy inside VRAM, a conversion to IQ4_NL, a memcpy from the mapping), so it is a callback of sync().

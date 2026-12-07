@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Routed experts read through a table of addresses instead of w + expert * ebytes: expert e of the matrix lies at
 // tab[e].p. For a model whose experts do not all fit the GPU's working set (the arena, arena.h): the used ones are in
 // blocks of their own, the others are read from the SSD into staging slots before the layer runs; a block can be freed

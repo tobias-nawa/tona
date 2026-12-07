@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // `tona detect`: arguments, exit codes, output for a text the mark never touched (tiny model with a real tokenizer)
 #include <fstream>
 #include <sstream>

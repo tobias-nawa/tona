@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Helpers shared by the translation units of gpu::Forward (forward.hip, forward_moe.hip).
 #pragma once
 

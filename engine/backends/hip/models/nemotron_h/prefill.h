@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Bolt's prefill sequence (arch/nemotron_h/prefill_*.cpp), registered in register.cpp (runtime/arch_registry.h), and
 // the phase buffers only it uses.
 #pragma once

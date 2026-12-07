@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Run the vision yardstick against tona-server (OpenAI API): one request per image and question, greedy.
 
 Writes one JSON line per request: answer, correctness, prompt tokens with and without the image, wall time.

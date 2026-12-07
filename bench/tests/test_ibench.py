@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Tests of the measurement harness; no GPU needed."""
 
 import http.client

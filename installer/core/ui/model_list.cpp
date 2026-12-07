@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include "core/ui/model_list.h"
 
 #include <algorithm>

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The Mac in the installer: the Metal module on an invented Apple silicon machine, the Mac's catalog entries (a file
 // that comes from another repository under the name the split loader needs, an entry not yet published is refused)
 // and the drafter that follows the model. Against a local server; nothing leaves the machine. Usage: test_mac REPO

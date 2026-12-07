@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // `tona start --foreground`: the one way the server starts. The systemd unit and the macOS LaunchAgent run exactly this
 // command, so the settings live in one place (tona.conf) and a change takes effect at the next start. It reads them,
 // then becomes tona-server (exec): the pid stays the same, so the unit, the pid file and the updater track the server.

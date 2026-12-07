@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // HTTP server with the Anthropic (/v1/messages) and OpenAI API (/v1/chat/completions), streaming over SSE.
 // One engine thread works through the queue (engine.h), the HTTP threads read the output.
 // Usage: tona-server MODEL.gguf (--dflash DRAFTER.gguf | --mtp MTP.gguf) [--host 127.0.0.1] [--port 8662] [--ctx 16384]

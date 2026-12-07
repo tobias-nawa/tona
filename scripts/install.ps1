@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Downloads Tona for Windows (x86-64) into a temporary folder, runs the guided setup (`tona.exe`), and removes the
 # temporary folder on exit. All setup logic lives in the Authenticode-signed `tona.exe` binary.
 $ErrorActionPreference = 'Stop'

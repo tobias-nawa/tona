@@ -1,4 +1,6 @@
 #!/usr/bin/python3 -I
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Effort versus quality: programming tasks with tests via /v1/messages, per level or thinking budget.
 
 Usage: bench-effort.py URL LEVELS [TASKS]

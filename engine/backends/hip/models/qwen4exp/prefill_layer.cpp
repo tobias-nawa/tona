@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The Coder's prefill sequence for one layer of one chunk: embedding, features for the drafter, PLE, and the two kinds
 // of attention layers (quantized self-attention and DeltaNet). The MoE part is shared (prefill_moe_run.cpp).
 #include <algorithm>

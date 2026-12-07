@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // What the host knows about the megakernel of one architecture: the kernels of its translation unit
 // (gpu/arch/<name>/kernel.hip) behind a table of functions. A launch needs the kernel in the launching translation
 // unit (no -fgpu-rdc), so the launch function sits in that unit and `Mega` reaches it through this table, one

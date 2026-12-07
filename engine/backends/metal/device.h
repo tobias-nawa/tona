@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Metal device, queue, kernel library and the helpers the pass encoders share. Objective-C++ only (included by .mm).
 #pragma once
 #import <Metal/Metal.h>

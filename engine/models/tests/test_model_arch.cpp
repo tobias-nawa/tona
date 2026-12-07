@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Tests for the architecture-neutral model layer: architecture detection, weight types, the shape-checked binder, the
 // shared block binders (with tiny hand-written files) and the model registry's refusals.
 #include <cstring>

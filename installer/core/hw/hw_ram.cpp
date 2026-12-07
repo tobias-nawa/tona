@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // RAM read bandwidth for the speed estimate (hw.h).
 #include <algorithm>
 #include <chrono>

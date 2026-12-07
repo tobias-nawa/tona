@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Speed of a model on the GPU backend through the generic backend interface (the tona-hip-gen of the other
 // architectures is written for one model family): the prompt through the prefill, then greedy decode in passes of one
 // token, both timed, with the counters of the expert tiers and, with TONA_MEGA_PROF=1, the time per step of a pass.

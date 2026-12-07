@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Matvec on the GPU for the GGUF formats of the model: y = W x, W quantized row by row in VRAM, unpacked while
 // reading. Decode path (width 1), memory-bound; the yardstick is 315 GB/s.
 #pragma once

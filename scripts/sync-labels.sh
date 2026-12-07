@@ -1,4 +1,6 @@
 #!/bin/bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Creates or updates the labels of .github/labels.tsv (name, colour, description). Additive: a label that is not in the
 # file is left alone, nothing is deleted. Used by scripts/github-setup.sh and by .github/workflows/labels.yml.
 #

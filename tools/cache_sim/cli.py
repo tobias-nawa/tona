@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """python3 tools/cache_sim/cli.py --slots 90 --grid trace1.bin trace2.bin
 
 Prints the hit rate (%) of each policy on each trace. With --grid, ClassLRU settings are added and the tuning is

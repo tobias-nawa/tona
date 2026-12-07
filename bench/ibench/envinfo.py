@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Snapshot of the environment so a measurement can be traced later."""
 
 import http.client

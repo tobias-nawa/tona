@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """The co-activation replay on a synthetic trace with a planted dependency between layers."""
 
 import json

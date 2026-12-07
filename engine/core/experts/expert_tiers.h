@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Which experts to pin in RAM when the budget holds only part of them (docs/architecture/expert-tiers.md). Pure
 // function of the usage profile, so every backend that pins can use it and a unit test can check it.
 #pragma once

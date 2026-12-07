@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Writes the mini model: the architecture and tensor names of the reference, random weights, a few layers and
 experts. Tokenizer and chat template are copied byte for byte from the real model, the quant type of every tensor
 role from its tensor directory. Same seed, same bytes. For host logic, determinism, stash and API tests, never for

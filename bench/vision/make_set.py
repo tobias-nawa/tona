@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Regenerate the 20 vision yardstick screenshots (needs chromium and matplotlib)."""
 
 import pathlib

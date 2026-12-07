@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Workflow gate: the patterns in .github/workflows/ that zizmor does not reject.
 
 Usage: workflows.py [FILE...]  (no arguments: all tracked workflow files)

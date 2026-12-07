@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // stderr report of the speculative run. scripts/bench-decode.sh greps "tokens per pass", "Experts:", "Misses per pass"
 // and "per pass, N tok/s" from it; change a line and the pattern in the same commit.
 #include <cstdio>

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The slot of an expert (gpu/expert_parts.h): layout per layer from the layer's own tensors (a gated layer as the
 // Coder's, an ungated latent layer of Bolt with its own width and expert count), the parts in slot order, and the
 // size class of the router rows for 496 experts. Host only, the tensors are descriptions without data.

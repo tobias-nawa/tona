@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // TONA_METAL_ARENA_PURGEABLE: the arena's pin blocks as memory the system may take back at once, instead of a free-RAM
 // reserve (research/53-mac-purgeable-arena.md). A block is volatile while no pass reads it; macOS purges volatile
 // blocks before it compresses anything, in the order they were marked (a 10 GB balloon took 1.5 GB of them within a

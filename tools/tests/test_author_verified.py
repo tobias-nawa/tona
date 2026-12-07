@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """The checkbox parser of the author-verified labeler (tools/author_verified.py)."""
 
 import author_verified as av

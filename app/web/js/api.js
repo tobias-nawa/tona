@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Calls to tona-app. Every request carries the X-Tona-App header the server demands; the session is an HttpOnly
 // cookie, so no script ever holds a secret.
 

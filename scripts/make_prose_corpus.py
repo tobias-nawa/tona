@@ -1,4 +1,6 @@
 #!/usr/bin/python3 -I
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Builds the prose corpus (English and German, public-domain text) that the prose workloads of scripts/ab.py cut
 their prompts from: the knowledge-and-research workload of the Bolt model (encyclopedia articles, a long report).
 

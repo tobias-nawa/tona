@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Rates of the layer-skip draft model: hand-computed cases."""
 
 import json

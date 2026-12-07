@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """scripts/pr-base.sh: the base of a pull request is the merged base tip, not the stale SHA of the event (#293)."""
 
 import os

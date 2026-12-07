@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // One forward pass of nb tokens of one kolibri1 sequence (Kolibri 1.1, 75B-A3.4B), encoded into a command buffer:
 // sandwich RMSNorm around every attention and FFN/MoE block, 40 sliding-window (513) RoPE attention layers over f16
 // ring caches, 10 NoPE token-level indexed sparse attention layers over shared NVFP4 K/V caches with exact raw-mean

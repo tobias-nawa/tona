@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Commands without a screen (see main.cpp for which options lead here)
 #pragma once
 

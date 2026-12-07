@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The scorer cache of the dynamic MTP rows: fingerprint of the head, rejection of a file of another head, of another
 // rank and of a truncated one, no temporary file left behind (host only, no model, no GPU).
 #ifdef _WIN32

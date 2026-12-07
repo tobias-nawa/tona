@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // HTTPS download with hard limits: certificate and host name are verified, redirects are bounded and may only lead to
 // https (plain http only to 127.0.0.1 in tests), the body is cut off at the size the signed manifest promised and is
 // hashed while it arrives. Nothing is sent except the request itself and, when one is given, a bearer token to the

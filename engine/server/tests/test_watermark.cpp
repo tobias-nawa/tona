@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The text mark (watermark/mark.h, detect.h): the distribution of a step stays the model's, marked text is found,
 // text without the mark is not, the gates (reasoning, tool call, code fence) switch it off, edits weaken it gradually.
 #include <cmath>

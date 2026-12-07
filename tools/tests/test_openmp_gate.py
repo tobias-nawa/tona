@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """The OpenMP gate: a pragma without -fopenmp fails; with the flag, without a pragma, or vendored it passes."""
 
 import sys

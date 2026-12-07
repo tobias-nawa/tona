@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // TONA_ROUTE_TRACE=file: one line per layer of a pass, "pass layer nb slots id:h|m ...", every routed expert of every
 // token with its state in the layer cache when the plan starts (h resident, m miss). For the offline study of the
 // expert cache (research/measurements/2026-11-30-cuda-expert-cache-4090.md); the pass counter rises when the layer

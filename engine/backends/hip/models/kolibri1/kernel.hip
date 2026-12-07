@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The megakernel of Kolibri 1.1 (kolibri1): instantiations of k_mega with Kolibri1Profile.
 #include "backends/hip/kernels/matvec/matvec_dev.h"
 #include "backends/hip/kernels/mega_dev.h"

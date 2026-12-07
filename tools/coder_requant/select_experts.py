@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Which experts a smaller variant keeps: score each (layer, expert) on coding traffic, keep the best per layer.
 
 Score, stage 1 of the REAP criterion (arXiv 2510.13999): the summed gate weight a token gives an expert (softmax over

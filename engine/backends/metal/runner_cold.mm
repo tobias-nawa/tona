@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Passes with the expert arena (arena.h): after each arena layer's router the GPU stops until the CPU has read the
 // layer's cold experts into the staging slots.
 #include <mach/mach.h>

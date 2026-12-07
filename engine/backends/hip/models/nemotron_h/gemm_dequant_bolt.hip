@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Unpacking of NVFP4 and IQ2_XXS weights to f16 and E4M3 (Bolt); a unit of its own so that the machine code of the
 // units of the other architectures does not move (kernels: gpu/gemm_dequant_dev.h). The unpackers of the other formats
 // stay unused in this unit

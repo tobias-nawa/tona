@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // MoE steps of an Ornith layer: router, the union of the experts of all tokens (UMAX places, a mask per token), the
 // shared expert with its scalar gate, and the sum.
 #include "backends/hip/kernels/mega_ops.h"

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // int8 path: row function. L lanes of a wave share one row, 32/L rows per wave. Part of matvec_dev.h; do not
 // include on its own.
 #pragma once

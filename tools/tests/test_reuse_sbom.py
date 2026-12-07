@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """REUSE 3.3 SPDX coverage (REUSE.toml + LICENSES/) and deterministic SPDX 2.3 release SBOM."""
 
 import json

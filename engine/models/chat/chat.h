@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Types of the chat layer: messages, rendered pieces and the parser of the model's output. The format of a model family
 // (the GGUF's tokenizer.chat_template, reimplemented in C++ instead of running Jinja) is a ChatFormat (chat_format.h);
 // tests/chat_vs_jinja.py compares each against its template via jinja2.

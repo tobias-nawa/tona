@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The shared model list without a terminal: score, groups, order, cursor, window, scrollbar, search and sort, on 50
 // synthetic models. Usage: test_model_list
 #include <algorithm>

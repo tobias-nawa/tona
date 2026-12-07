@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Unified dynamic KV memory pool accounting and pressure policy (Stage 3, #32):
 // Tracks active VRAM VMM chunks, stepped GTT pinned KV bytes, reserved VRAM headroom, active/cold/parked slots, and
 // elastic expert generations under one priority-aware state machine. Pure host header: unit-tested without a GPU.

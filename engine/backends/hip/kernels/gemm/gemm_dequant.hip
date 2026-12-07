@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Unpacking of weights from the GGUF formats to f16, formats of the Coder and Ornith (kernels: gpu/gemm_dequant_dev.h).
 #include "backends/hip/kernels/gemm/gemm_dequant_dev.h"
 #include "backends/hip/kernels/gemm/gemm_q_bolt.h"

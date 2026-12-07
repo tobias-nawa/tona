@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Prefill residual step of the plain residual stream (prefill_res.h).
 #include "backends/hip/kernels/prefill_dev.h"
 #include "backends/hip/kernels/prefill_res.h"

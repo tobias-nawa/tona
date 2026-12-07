@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Generic kernel: one wave (32 lanes) per row, each lane unpacks sub-blocks of 32 values and forms the dot product
 // with x. Unpacking as in model/quant.cpp (from ggml-quants.c), only per sub-block.
 // x is read straight from memory (L1/L2). The first version copied x into LDS per block: with 8 rows per block that

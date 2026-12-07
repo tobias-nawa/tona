@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Offline replay of expert co-activation predictors over a route trace (research/55-expert-coactivation.md).
 
 Reads TONA_ROUTE_TRACE_P (and, to cut requests into workload groups, TONA_ROUTE_LOG with the request list of

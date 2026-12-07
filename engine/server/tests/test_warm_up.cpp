@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The text and switch of the warm-up after the load (server/warm_up.h)
 #include <cstdio>
 

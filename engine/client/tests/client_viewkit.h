@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Shared by the page tests of the centre: the text of a page as a person sees it, the size check, the screen dump
 #pragma once
 #include <cstdlib>

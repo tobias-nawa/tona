@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Package engine talks to the Tona engine over its OpenAI-compatible HTTP API.
 package engine
 

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The launcher with a fake agent on PATH that writes down its arguments, working directory and environment, against a
 // stub server on port 8676 (the test port of this work; the server on 8662 is never touched). The terminal of the exit
 // question is a function.

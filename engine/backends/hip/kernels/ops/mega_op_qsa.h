@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Step functions of the QSA layers: prepare (norm, RoPE, KV cache, indexer pool), attention of one block (the block
 // score is in mega_op_idx.h, the top-k in mega_op_topk.h). Part of the kernel translation unit (arch/<name>/kernel.hip,
 // no -fgpu-rdc); do not include elsewhere.

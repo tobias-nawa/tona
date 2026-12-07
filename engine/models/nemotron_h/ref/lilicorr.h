@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // CPU reference of the LiLiCorr DFlash speculative decoding head (Nemotron 3.5 Bolt 74B-A9B): oracle for GPU backends
 // and unit tests. Structure follows llama.cpp d9ee007 src/models/dflash.cpp and common/speculative.cpp.
 #pragma once

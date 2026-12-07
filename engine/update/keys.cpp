@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include "update/keys.h"
 
 #if defined(TONA_E2E_PUBLIC_KEY) && defined(TONA_RELEASE_BUILD)

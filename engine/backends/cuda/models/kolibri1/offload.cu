@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Offload coordinator implementation for Kolibri 1.1 MoE layers on CUDA.
 #include <algorithm>
 #include <chrono>

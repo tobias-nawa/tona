@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // `tona completions`: shell completion scripts for bash, zsh, fish and PowerShell, plus usage errors.
 #include <sstream>
 #include <string>

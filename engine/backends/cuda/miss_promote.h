@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Misses of an offloaded MoE layer that the GPU computes after a PCIe copy instead of the CPU: shared by the three
 // offload engines (offload.cu, q4_seq.cu, nh_seq.cu), which differ only in how an expert is copied.
 #pragma once

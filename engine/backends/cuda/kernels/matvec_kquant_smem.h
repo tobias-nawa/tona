@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Bit-exact warp-staged SMEM dense matvec kernel for odd-super-block Q6_K (type 14, e.g. k = 2304).
 // Matches k_matvec_q8<14, 16, NB> bit-for-bit across NB = 1..8 (zero LDG.U16).
 #pragma once

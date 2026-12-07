@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Shared helpers of the paper scan: topics, date windows, known entries, pacing."""
 
 import re

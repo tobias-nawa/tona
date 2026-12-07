@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // CPU reference of Kolibri 1.1 (kolibri1), see ref.h for the interface. Structure follows Transformers
 // modeling_kolibri1_1.py (5.24.1) and llama.cpp PR 32891: one residual stream, sandwich norms (attention output and
 // FFN output are normalized before they join the residual), window attention with RoPE in 40 layers, indexed

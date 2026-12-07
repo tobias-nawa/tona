@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Slots and passes of nemotron_h_moe on Metal: pass width, commit with rollback (backup and Mamba-2 replay, as the
 // Coder's Runner), prefill in chunks with a command buffer per layer part, the save point and stashes in RAM.
 #pragma once

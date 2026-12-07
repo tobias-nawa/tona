@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The latent MoE of Bolt in the prefill, around the shared streaming of the experts (prefill_moe_run.cpp): the router
 // on the full-width input chooses by sigmoid with a selection bias, the experts work on lat_down(x) in the latent space
 // (ungated, squared ReLU), their weighted sum goes through lat_up, and the shared expert (full width, no gate) is

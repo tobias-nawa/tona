@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """The parts of tools/e2e_cpu.py that need no build: the catalog, the signed release, the servers, the checks of the
 running server and the order of the steps. The two programs and the model are replaced by small stand-ins; the real
 run is the CI job `e2e-cpu` (and the steps in engine-macos and engine-windows)."""

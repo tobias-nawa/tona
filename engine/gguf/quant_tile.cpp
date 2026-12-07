@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Rows of Tona's tile types (docs/use/tona-types.md) and dequantize_rows, the row access that works for every type.
 #include <cstring>
 #include <format>

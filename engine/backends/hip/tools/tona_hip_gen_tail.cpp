@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // --teacher with TONA_TEACHER_TAIL=N (--mega): the text goes through the prefill path except for its last N tokens,
 // which run through the megakernel (decode path) teacher-forced. A paired comparison of two builds or settings of the
 // decode program (e.g. TONA_IDX_SHARE) needs the logits of the reference run:

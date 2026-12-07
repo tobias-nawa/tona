@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // A phase of the matvec chain: the waves of the grid work through the tasks of the phase and pick the unit loop of
 // each task by format and path. Part of matvec_dev.h; do not include on its own.
 #pragma once

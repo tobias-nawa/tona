@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Unit tests for lifecycle HTTP routes (/status, /health, /v1/models, /admin/load, /admin/unload) and
 // acquire_request_lease() in routes_common.cpp.
 #include <atomic>

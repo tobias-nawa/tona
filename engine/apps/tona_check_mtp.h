@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // tona-check --mtp: the MTP head of a backend, through the backend interface only (mtp_fill, mtp_step, mtp_logits),
 // so the same tool runs against every backend. --dump OUT writes a golden file, --golden FILE replays one and compares.
 #pragma once

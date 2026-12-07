@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Dense Q3_K, Q4_0 and Q5_0 tensors to the types Tona has kernels for (Q6_K, Q8_0), without loss.
 
 The 512-expert Flash-Next files mix these three types into the dense part (embedding, attention, shared experts). The

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Compute the next version from the commit subjects, draft its CHANGELOG.md section (docs/maintain/release.md, step 1).
 
     release-next.py [--repo DIR] [--ref HEAD] [--since TAG] [--date YYYY-MM-DD] [--first-version 0.1.0] [--write]

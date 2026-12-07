@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Stands in for tona-server in the updater's end-to-end test (test_update_script_service): a process named
 // tona-server that answers /status as a loaded, idle server on --port. Ends itself after two minutes, so a test that
 // dies never leaves it behind for long.

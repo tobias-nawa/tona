@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Which base experts the Coder kept: match each Coder router row (BF16) to a base router row (F32).
 
 The Coder is an expert selection of the base model with the router rows of the kept experts, so each Coder row

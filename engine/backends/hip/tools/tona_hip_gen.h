@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Shared pieces of tona-hip-gen: options, the loaded model with its forward pass, and the numeric helpers the modes
 // use. Each mode lives in its own tona_gpu_gen_<mode>.cpp and returns the process exit code.
 #pragma once

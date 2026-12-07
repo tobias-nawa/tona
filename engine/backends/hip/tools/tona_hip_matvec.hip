@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Checks and measures gpu::matvec on real weights: per format all tensors with the most common row length merged
 // into one large matrix (up to --cap MB, so the 32 MiB Infinity Cache does not distort the timing), result against
 // the CPU reference (dequantization bit-exact, dot product in double).

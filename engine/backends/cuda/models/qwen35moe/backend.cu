@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // CUDA Backend implementation of tona::backend::Backend for resident and offloaded qwen35moe (M1 + M2).
 #include <algorithm>
 #include <cstdio>

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // GPU micro-benchmarks: VRAM and cache bandwidth, PCIe, kernel launch cost, WMMA and FMA peak.
 // Output: one JSON line per single measurement. Evaluation: bench/micro/run.py
 // Usage: gpubench [vram|pcie|launch|persist|wmma|fma|all] [repetitions]

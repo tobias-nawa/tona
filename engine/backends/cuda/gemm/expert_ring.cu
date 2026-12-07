@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include <algorithm>
 
 #include "backends/cuda/gemm/expert_ring.h"

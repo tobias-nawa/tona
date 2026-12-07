@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Parser of the Inkling output: blocks of  <|message_model|> [NAME] <|content_...|> body <|end_message|>  with the
 // content kinds thinking, text (also tool error and text call) and invoke_tool_json, then
 // <|content_model_end_sampling|>. Block bodies are not trimmed (the model card's response template says strip: false).

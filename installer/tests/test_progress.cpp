@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Progress of the download and the check (sizes, rate, remaining time, the sink) and the final page "What next"
 // (fixed columns, PATH hint). No network, no model files. Usage: test_progress
 #ifndef _WIN32

@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Multilingual prompt templates and paired search tasks for the 440-item DE/EN/FR/ES quality suite."""
 
 from prompts_ifeval import IFEVAL_SPECS

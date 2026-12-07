@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Prefill time per kernel family from a rocprofv3 rocpd database, against the ceiling of each family.
 
 Usage: tools/prefill_breakdown.py TRACE.db --tokens 1933,29913,129769 [--gap 1.5]

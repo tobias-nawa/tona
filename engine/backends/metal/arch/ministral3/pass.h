@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // One forward pass of nb tokens of one mistral3 (Ministral 3 14B Instruct) sequence, encoded into a command buffer:
 // 40-layer pure dense GQA transformer with RMSNorm (fused with residual add), NORM interleaved YaRN RoPE + Llama-4
 // query temperature scaling, FP16 (or FP32) linear KV cache, grouped decode attention, tiled prefill attention, and

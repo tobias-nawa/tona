@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Context assembly: which files enter the 64K context, where functions sit, how a body is replaced by `...`.
 
 Foreign source is only parsed with ast (never executed or imported).

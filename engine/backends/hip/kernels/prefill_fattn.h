@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Prefill attention over the whole prefix (Ornith, Bolt): causal, every cached position, no indexer. Host-visible
 // arguments and launcher; the kernel is in prefill_fattn.hip.
 #pragma once

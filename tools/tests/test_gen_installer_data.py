@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """The data tona carries (model catalog, expert profiles) is generated from the files in toolchain/."""
 
 import sys

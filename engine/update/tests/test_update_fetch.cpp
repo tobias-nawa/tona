@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Download limits of the updater against a local server: size, truncation, redirects, schemes, certificates, timeouts.
 #include <string>
 

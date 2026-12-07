@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The engine thread: takes jobs from the queue, runs up to seqs() conversations at once (one per slot) and hands the
 // output to the HTTP threads piece by piece
 #pragma once

@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Recording proxy: sits in front of a server, passes requests through and writes completion requests as trace lines."""
 
 import contextlib

@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """What a change of the CMake files does to the golden binaries. A new test target must not trigger the golden
 checks, a changed compiler flag of the server must trigger the server golden only. So base and head are configured
 (not built) in scratch directories and the commands that build `tona-hip-gen` and `tona-server` are compared, with the

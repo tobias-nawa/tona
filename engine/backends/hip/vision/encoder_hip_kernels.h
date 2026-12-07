@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Device kernels of the HIP tower encoder (included by encoder_hip.hip only).
 #pragma once
 

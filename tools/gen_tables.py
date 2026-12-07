@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Generates engine/gguf/{quant,unicode}_tables.h from the pinned llama.cpp sources (MIT).
 
 Usage: tools/gen_tables.py [LLAMA_CPP_SRC]   (default: work/src/llama.cpp, see scripts/build-llamacpp.sh)

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Dense mat-vec for 4 to 8 tokens (P.tokens) on the 8x8 simdgroup matrix units, half inputs and weights, float
 // accumulators. Not bit-identical with the f32 kernels, so only for chunks of 4 or more tokens and behind
 // TONA_METAL_MMA and TONA_METAL_MMA_WIDE (pass.mm, pass.h); the 1-token kernel stays f32 (maintainer decision

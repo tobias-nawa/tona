@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Hardware support status and end-user preflight checklist for `tona setup`. Plain words only (supported,
 // experimental, untested, not supported); no tier jargon.
 #pragma once

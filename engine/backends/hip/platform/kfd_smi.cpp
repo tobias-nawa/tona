@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #ifdef _WIN32
 #include "backends/hip/platform/kfd_smi.h"
 namespace tona::gpu::smi {

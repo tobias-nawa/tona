@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Predictors of the co-activation replay beyond the plain count chain, each adapted from another field
 (docs in research/55-expert-coactivation.md). All return a score per expert of the target layer, (n, 256).
 """

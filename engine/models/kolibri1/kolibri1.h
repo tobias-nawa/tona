@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Model description for kolibri1 (Kolibri 1.1, 75B-A3.4B, German and English) read from a GGUF: hyperparameters, the
 // tensors of each layer with checked shapes and the weight plan. Layers 0 and 1 have a dense SwiGLU FFN, the other 48 a
 // routed MoE (384 experts, top 6, sigmoid router with a selection bias, weights not renormalized) plus a shared expert

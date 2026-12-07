@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Agent-configuration gate: a pull request from outside the maintainer team does not touch files that run code or
 instruct an agent on the machine of whoever checks the change out.
 

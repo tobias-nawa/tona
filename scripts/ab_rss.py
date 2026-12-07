@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Memory limit of the server under scripts/ab.py where systemd-run is missing (macOS).
 
 Linux runs the server in a systemd scope with MemoryMax and MemorySwapMax=0 (ab_server.server_command). macOS has

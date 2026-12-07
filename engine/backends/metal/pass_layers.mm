@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Encoders of the layer parts for nb tokens: n-gram embedding, DeltaNet, QSA and MoE
 // (engine/models/qwen4exp/ref/ref_qwen4exp.cpp, same names)
 #include <cmath>

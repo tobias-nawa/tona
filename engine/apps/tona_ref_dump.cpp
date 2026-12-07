@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Logits of the CPU reference for a fixed token sequence, teacher-forced, in the file format of tona-logits-dump
 // (uint32 vocab, uint32 count, then per position int32 index and vocab float32). Needs no GPU. With TRACE.bin the
 // residual after every layer is written too: per position n_layer rows of float32 (the width follows from the size).

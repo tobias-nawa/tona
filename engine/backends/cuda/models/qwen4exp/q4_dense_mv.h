@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The dense matvec arguments and shared fused gated-residual launch for Q4Runner and Q4MtpEngine.
 #pragma once
 #include "backends/cuda/kernels/decode_fast.h"

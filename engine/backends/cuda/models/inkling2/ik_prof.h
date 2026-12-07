@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Per-part GPU time of the Inkling forward with CUDA events (TONA_IK_PROF=1). The rented containers give no GPU
 // counters, so each part of a visit is bracketed by events on the stream; the table is printed when the forward ends.
 #pragma once

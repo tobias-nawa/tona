@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Time of the CUDA decode attention kernels over split count, context, pass width and head layout, as CSV on stdout:
 // the data the split formula is fitted on one GPU and checked on another
 // (research/measurements/2026-12-01-cuda-attn-splits-calibration.md). Usage: tona-attn-sweep [--max-ctx N]   (no model:

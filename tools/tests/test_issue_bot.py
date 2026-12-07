@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """tools/issue_bot.py: template check, reminder and close decisions."""
 
 from datetime import UTC, datetime, timedelta

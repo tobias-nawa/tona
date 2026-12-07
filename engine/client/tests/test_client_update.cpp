@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The update keys of tona (c, u and r with their confirmations). The terminal itself is not involved; the function
 // takes the state and returns the message. What the pages show about an update is tested in test_client_views.cpp.
 #include <string>

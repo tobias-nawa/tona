@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Prefill routing with the sigmoid policy (backend/route_policy.h): one wave per token, the n_used largest score +
 // bias, weights = score / sum of the chosen scores * scale. The counterpart of k_route (softmax) for architectures that
 // route by sigmoid; the rules are the CPU side's (route_policy.h), so the selection and the weights are the same bits.

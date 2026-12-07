@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // k_route with NaN, +inf and mixed logit rows: every chosen expert must lie in [0, E), the counts must add up to
 // n * ne, and the count of rows with a NaN logit (cnt[route_nan_word]) must be exact. Rows without NaN must choose the
 // ne largest logits. Needs the GPU, no model.

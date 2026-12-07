@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Fetching a model at its pinned revision, with the same checks as tools/get_model.py: every file has the size and the
 // SHA-256 of the signed catalog (catalog.h), a download is resumed from its .part file, a file is hashed once and then
 // carries a verification mark next to it (same JSON as get_model.py, so both tools accept each other's files).

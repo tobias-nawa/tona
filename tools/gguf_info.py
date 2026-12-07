@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Reads the header and tensor directory of a GGUF file without loading the weights. Standard library only.
 
 Usage: tools/gguf_info.py FILE.gguf [--json] [--tensors]

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // CPU experts and prefetching: after the router message the CPU computes the experts the GPU does not, copies pinned
 // experts of the next layer into VRAM ahead of time, and refills the cache.
 #include <algorithm>

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The plan of an installation as data and as text: what the commands without a screen print (--dry-run, --print,
 // --json), made from the same choices as the pages. Nothing here changes the machine.
 #pragma once

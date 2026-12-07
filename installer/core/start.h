@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Where every run of the installer starts: the detected machine, the settings it recommends, an existing configuration
 // laid over them, the choices named on the command line, and the selection that results. The pages and the commands
 // without a screen both begin here, so they begin from the same state.

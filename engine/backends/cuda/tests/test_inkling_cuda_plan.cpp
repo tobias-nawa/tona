@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Unit tests for CUDA Inkling-2-Mini VRAM planner (ik_vram_plan.h): 24 GB / 16 GB full VRAM, 12 GB & 8 GB offload.
 #include <cstdio>
 #include <exception>

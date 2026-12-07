@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include <algorithm>
 #include <cstring>
 #include <stdexcept>
@@ -14,9 +16,7 @@
 #include "gguf/quant.h"
 
 namespace tona::cuda {
-
 namespace {
-
 constexpr int kPickBlocks = 64;
 
 kern::MatvecArgs mtp_mv(const DevMat& m, const Scratch& sc, const float* xf, float* y, int nb) {

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Detects the barrier stall of the expert threads on a host that takes vCPUs away, and says when to switch to fewer
 // threads (backend/runtime_env.h vm_threads has the measurement). Judged on a window of at least kWindowMs: several
 // calls above kSlowMs, steal above kStealFloor of all CPU time, and no major page fault. Bare metal and WSL2 see no

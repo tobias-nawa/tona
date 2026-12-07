@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Device code of the Mamba-2 state update shared by the megakernel step (mega_op_mamba.h) and the prefill kernels
 // (prefill_mamba.hip): both must compute the same bits for the same token, wherever it sits in a pass or a chunk (the
 // decode path continues a prefilled state and a rolled-back pass is replayed from stored inputs).

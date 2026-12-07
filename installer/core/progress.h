@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Progress of a running step (model download, SHA-256 check) for the screen: structured numbers instead of text lines,
 // a moving-average rate and the remaining time. The producers (model_fetch.cpp) report through a sink that the
 // screen sets for its worker thread; without a sink (command line, tests) nothing happens and the text lines stay.

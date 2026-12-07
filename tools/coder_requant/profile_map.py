@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Carry an expert profile from one Coder GGUF to a cut of it (DM, DM-T) by the router rows.
 
 A cut keeps a subset of the Coder's experts with their router rows unchanged, so a cut expert's row equals one row of

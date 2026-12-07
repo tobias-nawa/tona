@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Compare tona-chat (C++) with the GGUF chat template, run with jinja2 as in transformers.
 Usage: chat_vs_jinja.py TONA_CHAT MODEL.gguf CASES.json (tona-chat takes the chat family from the model)"""
 

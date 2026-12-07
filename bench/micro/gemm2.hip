@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Variants of the f16 GEMM (WMMA, gfx12) for prefill, compared: Y[T x N] = X[T x K] * W[N x K]^T.
 // Shapes as in prefill (T = 2,048). Checks each variant against the first one (the same summation order in K per
 // tile is not guaranteed, so the tolerance is relative).

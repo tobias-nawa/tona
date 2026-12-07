@@ -1,4 +1,6 @@
 #!/usr/bin/python3 -I
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Token ID list for the truncated LM head of the MTP drafts -> engine/models/qwen4exp/data/mtp_vocab.inc.
 
 Corpus: real source code and text on this machine per language (Python, Rust, JS/TS, C/C++, Go, C#, shell, Markdown,

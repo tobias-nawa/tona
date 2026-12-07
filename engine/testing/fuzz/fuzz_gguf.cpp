@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // libFuzzer: bytes of a GGUF file -> Gguf loader (header, metadata, tensor directory).
 // The loader maps a file, so every input is written to one small file first. A std::runtime_error is the loader
 // rejecting a bad file and is allowed; anything else (crash, ASan, UBSan, other exceptions) is a finding.

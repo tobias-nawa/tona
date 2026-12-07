@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include "client/commands/manage_cmd.h"
 
 #include <filesystem>

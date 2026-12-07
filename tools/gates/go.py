@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Go gates of tona-app (app/), with the pinned toolchain of scripts/go.sh (toolchain/go.toml).
 
 Usage: go.py fmt [FILE...]   gofmt: every given .go file under app/ is formatted (no files: all of them)

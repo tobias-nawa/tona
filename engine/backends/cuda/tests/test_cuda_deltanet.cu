@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The split DeltaNet state update (k_deltanet_128_rows + k_dn_norm_gate_128) against the one-block kernel
 // (k_deltanet_128), bit for bit: state and output, NB = 1..8, with and without the output, 2, 4 and 8 blocks per V
 // head. Needs the GPU, no model file.

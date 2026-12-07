@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Prefill kernels of the Mamba-2 layers (Bolt), the counterparts of OP_MAMBA_CONV, OP_MAMBA_SCAN and OP_MAMBA_NORM of
 // the megakernel (mega_op_mamba.h): same layout of the in-projection output, same arithmetic per token (mamba_dev.h),
 // so a prompt cut anywhere ends in the same state, and a state continued by the decode path is the same too. The

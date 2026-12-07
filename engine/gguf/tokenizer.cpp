@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include "gguf/tokenizer.h"
 
 #include <algorithm>

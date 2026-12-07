@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The spin budget controller (cpu/wait_budget.h): exact steps with injected call statistics, no threads, no clock.
 #include <cstdio>
 

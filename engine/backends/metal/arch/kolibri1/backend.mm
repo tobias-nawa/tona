@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The Backend of kolibri1 (Kolibri 1.1, 75B-A3.4B) on Metal: passes of up to BMAX tokens, TONA_SEQS slots, save
 // points and stashes, chunked prefill. No MTP or DFlash drafter (Kolibri 1.1 has none).
 #include <algorithm>

@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Unit tests of the pure parts (no model, no GPU, no foreign code).
 
 Run: python3 -m unittest discover -s bench/threshold

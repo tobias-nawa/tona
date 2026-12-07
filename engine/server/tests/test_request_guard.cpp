@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Host and Origin checks of the local server (DNS rebinding, cross-site requests)
 #include "server/request_guard.h"
 #include "testing/test_support.h"

@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """HTML sources of the vision yardstick screenshots (all content invented for this set)."""
 
 BASE = (

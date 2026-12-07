@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // cpu/experts against a reference: rows of real expert tensors (TONA_MODEL=<part 1 of the GGUF>) unpacked with
 // dequantize_row and multiplied in double with the dequantized int8 x. Also the time for a whole expert.
 #include <chrono>

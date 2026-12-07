@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Background SSD writer for prompt-cache checkpoints: owns the on-disk index and writes/prunes checkpoint files
 // off the engine thread so multi-hundred-MB SSD writes never stall active decode or prefill passes.
 #pragma once

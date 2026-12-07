@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // BF16/F16 dense matvec for NB = 2..8 with R rows per block: the activation loads of an iteration serve R rows. The
 // one-row k_matvec_f16_v8 loads NB x 32 bytes of activations per 16 bytes of weights and is bound by L1 at NB = 8
 // (research/measurements/2026-11-29-cuda-drafter-kernels-3090ti.md). Bit-identical to k_matvec_f16_v8<IsBf16, THREADS,

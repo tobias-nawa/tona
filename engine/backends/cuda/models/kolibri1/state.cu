@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Per-sequence state allocation, save/load, and host stash/unstash for Kolibri 1.1 on CUDA.
 #include <stdexcept>
 

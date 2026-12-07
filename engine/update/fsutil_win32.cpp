@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Windows implementation of update/fsutil.h: reparse-safe directory operations, CREATE_NEW writes, and NTFS
 // directory junctions (IO_REPARSE_TAG_MOUNT_POINT) so unprivileged users work without Admin or Developer Mode.
 #include <windows.h>

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Kolibri 1.1 ArchProgram: shape checks, target program build (embedding, 50 layers, LM head).
 #include "backends/hip/models/kolibri1/program.h"
 

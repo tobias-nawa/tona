@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include "backends/hip/kernels/wmma_f16.h"
 // Extended drafter ops for drafter-only profiles (attention sinks, NVFP4 per-tensor scales, anchor ring persistence).
 // Kept separate from mega_op_draft.h / mega_op_dattn.h so Qwen4Exp kernels keep byte-identical ISA.

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The color roles of both terminal programs (tona setup and tona). A page names a role, never a color; this file maps
 // the role to one of the 16 ANSI colors, so every terminal has it. A role is only a second signal: a glyph or a word
 // always stands next to it, and without color (NO_COLOR) only bold, dim and inverse are left.

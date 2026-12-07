@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include "backends/hip/platform/clock_hold.h"
 
 #include <hip/hip_runtime.h>

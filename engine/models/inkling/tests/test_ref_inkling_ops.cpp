@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The operations of the Inkling oracle (cpu/ref_inkling_ops.h) on small hand-computed cases: no model, no GPU.
 #include <cmath>
 #include <vector>

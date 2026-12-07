@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Float path: dot product of one 32-value sub-block of a row with x, per format. The sub-blocks are unpacked the
 // way model/quant.cpp does it (from ggml-quants.c), only per sub-block. Part of matvec_dev.h; do not include on its
 // own.

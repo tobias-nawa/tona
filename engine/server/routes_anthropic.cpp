@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Anthropic API: POST /v1/messages (plain and streamed) and /v1/messages/count_tokens
 #include <atomic>
 #include <format>

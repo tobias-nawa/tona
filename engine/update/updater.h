@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The updater as tona uses it: one background worker at a time, a snapshot for drawing, nothing blocking in the
 // calling (UI) thread.
 #pragma once

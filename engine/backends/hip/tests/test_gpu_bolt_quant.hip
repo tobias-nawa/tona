@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include <string_view>
 // Built twice: as test_gpu_bolt_quant (NVFP4 and IQ2_XXS) and, with TONA_INKLING_QUANT, as test_gpu_inkling_quant
 // (IQ2_XXS, IQ2_XS and IQ1_S, types 16, 17, 19; the probe kernel set of the Inkling loops, TONA_MODEL = the Inkling

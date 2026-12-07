@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The arena under memory pressure: a monitor samples free RAM every 250 ms and listens to the dispatch memory-pressure
 // source (macOS's counterpart of PSI, research/44-memory-priority.md); backend::RamGovernor turns that into a byte
 // delta; blocks are freed, the cache's last slots first, then the least used pins, and read again when RAM is free.

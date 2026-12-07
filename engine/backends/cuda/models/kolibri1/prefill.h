@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Batched Tensor-Core prefill engine for Kolibri 1.1 (kolibri1) on CUDA:
 // sm_89+ FP8 / sm_80+ FP16 dense projections, GQA-12 shared-KV sliding & NVFP4 sparse attention,
 // and GroupedExperts resident/offloaded MoE prefill.

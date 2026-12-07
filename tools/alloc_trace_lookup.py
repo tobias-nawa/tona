@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Assign a fault address to the buffer of an TONA_ALLOC_TRACE file.
 
 Usage: alloc_trace_lookup.py TRACE ADDRESS [SLACK_MB]

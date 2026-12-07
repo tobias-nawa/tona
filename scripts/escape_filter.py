@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Stateful filter stripping terminal escape sequences pyte does not understand.
 
 FTXUI queries the terminal with DCS strings such as DECRQSS (ESC P $ q SP q ESC \\) and private CSI

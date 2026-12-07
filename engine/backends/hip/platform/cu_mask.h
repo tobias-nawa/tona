@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The CU count of the GPU before the HIP runtime starts, and the HSA_CU_MASK for TONA_FREE_CUS. The mask has to be set
 // before hipInit, so the count cannot come from hipDeviceGetAttribute; the kernel driver's topology in sysfs has it.
 // The functions that parse and format are pure (unit-tested without a GPU); the sysfs side is gpu/cu_mask.cpp.

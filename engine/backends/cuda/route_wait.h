@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Diagnostic (TONA_ROUTE_WAIT=1): how long the host waits for the route event of a layer, the part of the layer the
 // host cannot overlap. One line on stderr per 4000 layer plans.
 #pragma once

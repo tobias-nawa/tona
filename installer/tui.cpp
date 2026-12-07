@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Wizard core: the frame around the pages, navigation and the keys that mean the same everywhere. The pages are in
 // tui_pages.cpp, tui_room.cpp and tui_states.cpp, the installation thread in tui_install.cpp.
 #include "tui.h"

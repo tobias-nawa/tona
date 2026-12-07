@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Runs the process list of research/measurements/2026-11-11-mac-synth.md: tona-bench per row, a pause between rows,
 free memory and swap before and after each, one JSON line per process (rounds, warmup, memory) into OUT.
 

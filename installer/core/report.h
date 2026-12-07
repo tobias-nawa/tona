@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Text for the terminal and --print: hardware, settings, estimate, packages, steps.
 #pragma once
 

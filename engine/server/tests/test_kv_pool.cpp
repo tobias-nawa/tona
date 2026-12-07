@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Stage 3 (#32) unit tests: unified KvPool accounting, TONA_PRIORITY policy (work / balanced / tona|speed),
 // pressure shrink/expand/park decisions, and live /status kv_pool JSON telemetry.
 #include <atomic>

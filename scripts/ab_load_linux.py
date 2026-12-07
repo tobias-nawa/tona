@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Linux load snapshot for scripts/ab_load.py (same result fields as the macOS one), from /proc and /sys, no root.
 
 Processes: `/proc/<pid>/stat` (ppid, utime + stime). "System" on Linux: a process of another uid, one whose

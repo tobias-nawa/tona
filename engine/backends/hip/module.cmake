@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # HIP backend (backends/hip/): the library tona_gpu, its tools (tona-hip-*) and GPU tests. Only with the toolchain
 # active (source toolchain/env.sh). The programs that link it are in apps/module.cmake.
 if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})

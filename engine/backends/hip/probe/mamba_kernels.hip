@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Test-only profile of the Mamba-2 steps (probe_kernels.h).
 #include "backends/hip/models/nemotron_h/mega_op_mamba.h"
 #include "backends/hip/probe/probe_kernels.h"

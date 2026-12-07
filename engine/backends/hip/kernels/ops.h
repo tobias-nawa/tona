@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Small GPU operations of the forward pass (version 1: one kernel per step, activations in F32).
 // Same computation as cpu/ref.cpp; the layouts of the states may differ (see each).
 // Operations with many parameters take them as a struct; the stream is always the last argument.

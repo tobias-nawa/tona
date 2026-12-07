@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """GitHub search through `gh api search/issues`: created-windows that are split until each holds at most 1000 hits."""
 
 import json

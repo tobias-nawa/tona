@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include "server/checkpoint_file.h"
 
 #ifdef _WIN32

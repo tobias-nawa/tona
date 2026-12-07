@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Pure host primitives for Stage 2b dynamic KV memory:
 // 1. Geometric stepped sizing (16K -> 32K -> 64K -> 128K -> 256K) and row-major prefix copy math for RAM KV buffers
 //    across all supported architectures (qwen4exp, qwen35moe, nemotron_h).

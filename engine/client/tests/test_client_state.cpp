@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The state of the centre without a terminal: keys, dialogs, filters, the settings table, languages of a folder, the
 // launch history
 #include <filesystem>

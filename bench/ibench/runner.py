@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Runs the cases of a suite against a target and computes the metrics."""
 
 import hashlib

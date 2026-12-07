@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Diagnostic: TONA_MEGA_DUMP_PROGRAM=<file> writes every op program Mega::build() produced as text. Pointers are
 // printed as "<region>+<offset>" (region = allocation order index), so the dumps of two builds of the engine
 // compare equal with cmp when the programs are the same.

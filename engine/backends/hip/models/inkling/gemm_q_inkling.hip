@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // GEMM with the weights in IQ2_XS and IQ1_S (Inkling); a unit of its own so that the machine code of the units of the
 // other architectures does not move (kernels: gpu/gemm_q_dev.h).
 #include "backends/hip/kernels/gemm/gemm_q_inkling.h"

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Kolibri 1.1 (kolibri1) as an ArchProgram: sandwich RMSNorm, 40 sliding-window ring-KV layers (full 128-dim NeoX
 // RoPE), 10 token-level NVFP4 indexed sparse layers (NoPE, shared KV from layers 4/19/24/29), 2 leading dense SwiGLU
 // layers and 48 MoE layers (384 experts, top-6 raw-logit sigmoid+bias unrenormalized, ungated shared expert).

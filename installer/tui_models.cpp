@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The model page and the details of a model: the shared list (core/model_list.h) with the purposes above it, a detail
 // line below it at 80 columns or a detail pane beside it on a wide terminal, and the sums of what is loaded.
 #include <algorithm>

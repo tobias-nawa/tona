@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """scripts/release_imports.py: what a Windows release program may import."""
 
 import pytest

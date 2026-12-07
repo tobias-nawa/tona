@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // State shared by the HTTP routes and the startup code
 #pragma once
 

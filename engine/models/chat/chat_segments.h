@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Builder of the pieces of a rendered chat (server/chat.h, ChatPiece): scaffold text and foreign values are added one
 // after the other; the pieces split at the special tokens of the format. Foreign content is encoded without special
 // tokens, so a piece boundary is only needed at these; everything between two of them is one piece, which keeps the

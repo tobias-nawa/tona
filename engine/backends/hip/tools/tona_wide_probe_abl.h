@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Ablation kernels of tona-hip-wide-probe --abl: the row loop of an expert matvec (L = 8 lanes per row, 4 rows per
 // wave, 32 blocks x 16 waves as k_mega) with parts left out, to see which part limits the bandwidth of a format:
 //   mode 0  the loads of the decode only (same addresses and widths, XOR of the words)

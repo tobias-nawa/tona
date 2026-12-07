@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // op_mtp_pick and op_route of the megakernel (gpu/mega_op_mtp.h, gpu/mega_op_moe.h) with NaN and inf logits.
 // A row of NaN, one NaN, +inf, -inf and all +inf must give a row / experts inside their range, a finite sum, and a
 // NaN count that is exact in the pick buffer; rows without NaN must give what the code before the change gave (the old

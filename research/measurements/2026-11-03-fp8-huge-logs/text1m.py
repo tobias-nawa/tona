@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """curve.py with the answer text stored (#104): wraps ab_server.parse_completion."""
 import sys
 from pathlib import Path

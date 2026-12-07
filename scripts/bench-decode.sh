@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Decode measurement of the engine: three prompts (code, code, explanation), RUNS runs each, speculation with the
 # DFlash2 drafter, everything automatic (slots from VRAM, pinned experts from RAM, profile if present).
 # Usage: scripts/bench-decode.sh [runs, default 3] [more environment variables, e.g. TONA_PLAN=cpu]

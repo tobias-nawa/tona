@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Kolibri 1.1 (kolibri1, arch/kolibri1) Metal kernels:
 //   - NVFP4 (E2M1 + per-16 E4M3 scale) pack/unpack/dot matching tona::ref::nvfp4_round bit-for-bit
 //   - Fused sandwich RMSNorm (y' = rmsnorm(y) * w_post; R += y'; xn = rmsnorm(R) * w_next)

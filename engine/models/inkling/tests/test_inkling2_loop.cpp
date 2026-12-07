@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The inkling2_loop model module on a tiny hand-written file (F32 weights): binding of local and global layers and of
 // the loop controllers, the visit list, the weight plan, and refusals of a wrong shape, an unknown tensor, a loop that
 // does not fit the blocks and a model with RoPE. The real file is checked by tona-model, see the measurement notes.

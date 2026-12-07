@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // CUDA pass runner: resident single-graph decode (M1) and offloaded per-layer overlapped CPU-miss decode (M2).
 #pragma once
 #include <cstdint>

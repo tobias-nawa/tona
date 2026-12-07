@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Chat template rendering of the Nemotron family: the GGUF's template reimplemented as pieces. Every deviation from the
 // template is a bug (tests/chat_vs_jinja.py compares byte for byte), so the quirks are kept on purpose: the system
 // block is always written, content is never trimmed (except where the template trims), a tool message at the very

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // gpu/cu_mask.h: CU count from the KFD topology and the HSA_CU_MASK string, on the CPU with a fake topology
 #include <filesystem>
 #include <fstream>

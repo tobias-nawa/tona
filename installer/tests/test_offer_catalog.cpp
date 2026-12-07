@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The offer data against the embedded catalog: every model the offer names can be fetched (pinned) and its size is the
 // size of the pinned files, so the UI never offers what the installer cannot download.
 #include <cstdio>

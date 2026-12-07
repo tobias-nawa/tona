@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // End-to-end Metal backend verification for mistral3 (Ministral 3 14B Instruct): synthesizes a 2-layer mini mistral3
 // GGUF (head_dim=128, 8Q/2KV heads, YaRN factor=16, orig_ctx=16, llama_4_scaling beta=0.1 so pos>=16 exercises query
 // temperature scaling) and verifies against CPU Mistral3Oracle, width bit-identity (1..8 + rollback + save/stash),

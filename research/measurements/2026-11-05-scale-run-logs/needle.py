@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Needle driver of the scale run 2026-11-05 (as /var/tmp/claude/w83/needle1m.py of 2026-11-02). Usage: needle.py LABEL LENGTH CTX [ENV=V ...]"""
 import json, os, subprocess, sys, threading, time, urllib.request
 ROOT = "<worktree>"; M = "<repo>"

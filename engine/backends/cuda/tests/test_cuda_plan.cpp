@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Host-side unit tests for CUDA backend planning, offload budgeting, LRU slot cache, and watchdog stall rules.
 #include <cmath>
 #include <cstdint>

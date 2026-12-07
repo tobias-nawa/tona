@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // K and V of a chunk of tokens into a KV cache split by position (kv_place.h). The write kernels address a flat cache
 // (`kv + pos * row`); the tokens before the split go to the VRAM part, the others to the pinned part through a base
 // pointer chosen so that the same arithmetic lands in it. Two launches of the unchanged kernels, no new device code:

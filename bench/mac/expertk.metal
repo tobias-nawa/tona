@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Expert mat-vec kernels for the Coder's expert types, first cut for timing (M0), not the backend's kernels.
 // The host prepends the IQ tables from engine/gguf/quant_tables.h (converted to MSL) and decode.metal (the group
 // decoders and rows_dot) before compiling.

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Running passes: forward and forward_multi, serving the mailbox while the kernel waits at the routers, yields, aborts
 // and their diagnostics.
 #include <algorithm>

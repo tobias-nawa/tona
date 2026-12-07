@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The Coder's residual in the prefill: four gated streams. Gated residual (norm of the streams, down, up, mix) and the
 // combine of the previous sublayer, which waits until it is known whether a norm follows.
 #include "backends/hip/kernels/matvec/matvec_dev.h"

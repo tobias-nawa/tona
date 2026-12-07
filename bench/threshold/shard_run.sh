@@ -1,4 +1,6 @@
 #!/bin/bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # shard_run.sh: the task benchmark on two shards of the same model (old pin and the shard of 2026-10-19), one build,
 # the same tasks, no variant switches. Each run holds the GPU lock on its own (pilot.sh); finished labels are skipped.
 # Environment: BUILD (default engine), W76_PORT (default 8091), W76_WORK, TONA_GPU_LOCK.

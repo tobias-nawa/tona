@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The generic drafter check (server/drafter_options.h): it compares the options with what a model declares and knows
 // no architecture.
 #include <string>

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // When the elastic slot pool gives VRAM back and takes it again (docs/architecture/expert-tiers.md, section 5a). Pure
 // state machine: free VRAM and the time in, a number of steps out; the engine applies a step between two passes. A step
 // is the same number of slots in every layer.

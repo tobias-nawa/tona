@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Async SSD prompt-cache writer: background write, dedup, prefix lookup, pruning, erase, and drain on shutdown.
 #include <chrono>
 #include <filesystem>

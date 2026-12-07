@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // tona-hip-wide-probe --tile: Q6_K matrices in GGUF order against TONA_Q6_K_T (tile order, docs/use/tona-types.md) on
 // the two dense paths of a pass, the int8 row kernel (L lanes per row, as row_q8) and the WMMA kernel (k_wide). Same
 // weights, same x, outputs compared bit for bit. Included once into tona_wide_probe.hip after

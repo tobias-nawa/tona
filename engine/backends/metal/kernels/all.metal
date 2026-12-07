@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The one translation unit of the Metal kernels. Order matters: tables, decoders, then the ops that use them. The
 // build compiles this file with xcrun metal; TONA_METAL_SOURCES expands the includes at run time (device.mm).
 // Both compile without fast math: with it, the compiler contracts and reorders the sums of the batched mat-vecs

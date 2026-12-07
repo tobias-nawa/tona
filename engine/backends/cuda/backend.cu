@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // CUDA backend entry points: device probe, supported quant set, and model dispatch.
 #include <cuda_runtime.h>
 

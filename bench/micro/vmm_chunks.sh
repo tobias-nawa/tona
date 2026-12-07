@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # E5 (docs/architecture/vram-giveback.md): count the KFD allocation ioctls of vmm_chunks with 0 and N chunks.
 # Usage (inside the GPU queue, after `source toolchain/env.sh`): bench/micro/vmm_chunks.sh OUTDIR [CHUNKS, default 260]
 set -euo pipefail

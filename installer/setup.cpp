@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // `tona setup`: guided setup of Tona. Detects the hardware, asks what the user wants to do, recommends one model per
 // task with its measured speed, checks packages and fetches models (SHA-256). In a checkout (developers) it then
 // builds, measures a trial run and, on request, sets up the service and the command tona. Without a checkout (users)

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Prefill attention over the whole prefix on WMMA (prefill_fattn.h): the tile of the decode step (fattn_tile.h) with
 // rows = tokens x heads of one KV head and a causal mask per row.
 #include "backends/hip/kernels/fattn_tile.h"

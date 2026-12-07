@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Markdown link gate: every relative link and every `#anchor` in a tracked Markdown file must resolve.
 
 Usage: md_links.py [FILE...]  (no arguments: all tracked Markdown files)

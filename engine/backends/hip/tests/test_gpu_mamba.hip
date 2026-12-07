@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The Mamba-2 steps of the megakernel (gpu/mega_op_mamba.h, run inside the real k_mega with a test-only profile, see
 // gpu/probe/ and tests/mega_rig.h) and the prefill kernels (gpu/prefill_mamba.hip) at the dimensions of Bolt (128 heads
 // of 64 rows, state 128, 8 groups, conv 4) against the CPU oracle's state-space step (cpu/ref_mamba2.h), N2 and N4 of

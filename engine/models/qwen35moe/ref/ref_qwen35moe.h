@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // CPU reference of Ornith (qwen35moe), see ref.h for the interface. Structure follows llama.cpp b11822
 // src/models/qwen35moe.cpp: one residual stream, RMSNorm before the mixer and before the MoE, gated DeltaNet and
 // gated full-context attention, softmax-routed MoE with a gated shared expert, final norm and LM head.

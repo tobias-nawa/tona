@@ -1,4 +1,6 @@
 #!/bin/bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Switches on the GitHub repository settings that exist only as API settings (rulesets, security features, Actions
 # policy). Everything that can live in files is under .github/. See docs/contribute/github.md.
 #

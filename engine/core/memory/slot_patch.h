@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Canonical per-slot buffer table, pointer-patch records (SeqPtrPatch), and lazy slot activation state.
 // Replaces runtime pointer-range translation with index-based patching from slot 0's canonical templates,
 // so slots 1..n_seqs-1 can start Cold (unallocated) and be activated or deactivated on demand.

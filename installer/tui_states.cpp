@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The last page and the states of the design: no suitable graphics card, too little space, download failed, help.
 #include <format>
 

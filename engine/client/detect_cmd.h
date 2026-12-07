@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // `tona detect [--model FILE.gguf] [--first N] [--json] <file|->...`: does a text carry the Tona mark
 // (watermark/mark.h)? Reads the text, tokenizes it with the tokenizer of each installed model (or the one named by
 // --model), counts the mark bits and prints the score, the token count and a plain verdict with the false-positive

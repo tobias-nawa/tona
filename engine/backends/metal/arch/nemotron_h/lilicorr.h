@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // GPU LiLiCorr speculative scorer on Metal (arch/nemotron_h): mirrors engine/cpu/lilicorr.cpp on the GPU using
 // gemm/mv + lilicorr.metal kernels, then runs LiLiCorr::greedy_walk on the tiny 7x8 lattice on CPU.
 #pragma once

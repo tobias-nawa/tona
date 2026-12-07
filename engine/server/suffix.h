@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Drafts from the history (SuffixDecoding, arXiv 2411.04975; Baseten: a long suffix match overrides the model
 // draft). Agents repeat files, diffs and paths from the prompt: if the end of the text already occurred in the
 // history, what followed there is a good draft without running the drafter.

@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """What the browser tests of tona-app stand on: the fixture program (the real server and UI, a fake engine), a browser
 page per viewport, and the comparison of a screenshot with its committed baseline.
 

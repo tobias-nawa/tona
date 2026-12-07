@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // k_qsa_prep with M-RoPE (gpu/prefill_qsa.hip): a triple (p, p, p) per token and a delta of 0 are bit-identical to the
 // plain RoPE; a delta shifts q and K like the position it adds; a triple (t, h, w) rotates pair i by the axis i % 3
 // (the interleaved sections 11, 11, 10). Needs the GPU, no model.

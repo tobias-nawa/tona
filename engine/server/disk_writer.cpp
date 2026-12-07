@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Background SSD writer for prompt-cache checkpoints
 #include "server/disk_writer.h"
 

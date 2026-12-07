@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Weights and state the prefill (gpu/prefill.hip) uses, recorded while the decode program is built: the same copies
 // in VRAM serve the matvecs and the GEMMs.
 #pragma once

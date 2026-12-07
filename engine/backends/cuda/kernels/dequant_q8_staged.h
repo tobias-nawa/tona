@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // IQ grids staged in shared memory for matvec and GEMM kernels (decode_iq2xxs in dequant_q8.h says why).
 #pragma once
 #include <cuda_runtime.h>

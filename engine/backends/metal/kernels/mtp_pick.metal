@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The pick of the MTP head's truncated LM head on the GPU, as the reference
 // (engine/backends/hip/kernels/ops/mega_op_mtp.h, op_mtp_pick): each threadgroup reduces its slice of the rows to
 // {row, max, sum of exp(l - max), NaN count}; the threadgroup that finishes last merges all slices in index order (one

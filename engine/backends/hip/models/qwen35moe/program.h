@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Ornith (qwen35moe) as a program: one plain residual stream, gated DeltaNet and full-context gated attention layers,
 // MoE with a shared expert, no PLE and no hyper-connections. The toolbox (ops, slots, upload) is ProgramBuilder; this
 // class owns what only this architecture has. One instance lives for one Mega::build(). No drafter. The prompt

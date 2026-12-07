@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // ClassLRU order of the expert cache (backend/class_lru.h through gpu/mega_cache.h) and the unchanged LRU order:
 // classes by CRF, victim by age / 2^class, preloaded experts leave first, kept experts stay, and the same hit count as
 // the simulation tools/cache_sim/classlru.py on a scripted trace.

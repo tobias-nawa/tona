@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Driving the kolibri1 Pass across slots, decode passes with commit, chunked prefill, save points and stashes.
 #pragma once
 #include <cstdint>

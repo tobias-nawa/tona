@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """The reference file of the routing policies is what gen_route_ref.py writes; the references obey the rules."""
 
 import contextlib

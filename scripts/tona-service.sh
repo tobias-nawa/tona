@@ -1,4 +1,6 @@
 #!/bin/bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # tona-server as a systemd user service (macOS: a background process, no service yet). Called through just (hidden recipes start, stop, install-service) by tona and the installer
 #   start      one is already running: nothing; installed service: systemctl --user start; otherwise a transient
 #              service (systemd-run) that disappears with stop

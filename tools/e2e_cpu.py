@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """End to end without a GPU, on Linux, macOS and Windows: install, start, chat, stop, uninstall, with the cpu backend
 and the mini Ornith model (built from a committed header; nothing is downloaded from the internet).
 

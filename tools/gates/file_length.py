@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """File gate: no source file over 500 lines.
 
 Usage: file_length.py [FILE...]  (no arguments: all tracked files)

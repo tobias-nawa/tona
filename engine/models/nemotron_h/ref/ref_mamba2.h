@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Mamba-2 for the CPU reference (Nemotron-H): the state-space step and the block around it, composed from ref_ops.h.
 // One token at a time, which is the SSD recurrence in its sequential form (Dao and Gu, arXiv 2405.21060, section 6);
 // the chunked matrix form of the prefill kernels computes the same numbers. Structure and order of operations follow

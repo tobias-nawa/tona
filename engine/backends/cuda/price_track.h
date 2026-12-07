@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The CPU price of a miss while the engine runs. The share model (share_model.h) calibrates it once at start, on an
 // idle machine; when other programs load the cores later, a CPU expert call takes 10 ms instead of 0.1 and the model
 // keeps sending every miss to the CPU (adaptive wait on the RTX 4090 VM with 26 busy loops: 7 tok/s against 20

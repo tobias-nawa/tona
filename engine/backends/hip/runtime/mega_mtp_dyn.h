@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Host state of the dynamic rows of the MTP draft head (TONA_MTP_SCORER, device code in mega_op_mtp_dyn.h): which
 // tokens the scorer must not offer (they already have a row in the truncated head), and the selected tokens for the
 // sampling path.

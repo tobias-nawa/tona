@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The commands without a screen: tona status | models | use | config | doctor. Plain text when nothing else is asked,
 // --json for data; the exit codes are fixed (below). They work over SSH and in scripts and share the logic of the
 // screens: the same ServerView, offer, settings table and checks.

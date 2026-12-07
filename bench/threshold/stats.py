@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Paired comparison of two runs over the same tasks: McNemar exact test, Newcombe interval, power."""
 
 import math

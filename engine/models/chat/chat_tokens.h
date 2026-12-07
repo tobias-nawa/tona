@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Encode a rendered chat: scaffold with special tokens, foreign content without (server/chat.h, ChatPiece)
 #pragma once
 

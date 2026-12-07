@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // What the server needs from the chat format of a model family: render the conversation, parse the output, and the
 // texts of the special tokens the engine looks up in the vocabulary. One implementation per ChatFamily
 // (model/arch.h), chosen once at load from ModelBase::chat_family(); shared server code never tests the family itself.

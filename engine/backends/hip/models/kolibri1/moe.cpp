@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Kolibri 1.1 MoE layers: raw-logit sigmoid+bias router (no renormalization, scale 1.0), SwiGLU routed experts
 // through Mega's expert cache / CPU experts, and ungated shared expert.
 #include <cmath>

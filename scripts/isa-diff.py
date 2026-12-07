@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Compare the gfx1200 machine code of two engine builds kernel by kernel.
 
 A refactor that only moves or renames host code must leave every GPU kernel unchanged. This collects all kernels from

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // GPU kernels for the Inkling-2-Mini DSpark 3-layer drafter and Markov RNN head.
 #include <cmath>
 

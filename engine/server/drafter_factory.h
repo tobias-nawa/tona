@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Builds the drafter of the model's architecture from the command line's files. The drafter classes are written for one
 // architecture's model type; the downcast to it lives in drafter_factory.cpp (the architecture mapping), not in the
 // startup code.

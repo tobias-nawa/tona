@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Q4Runner constructor, sequence lifecycle, checkpoint/stash, and MTP forwarding methods for qwen4exp.
 #include <algorithm>
 #include <chrono>

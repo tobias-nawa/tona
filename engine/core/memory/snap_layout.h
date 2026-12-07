@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Size arithmetic of a stashed snapshot (HostSnap): what the indexer pool and the KV rows of a position take, the
 // total, and the checks a snapshot must pass before it is loaded. Only sizes: the copies stay per platform.
 #pragma once

@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Reader for TONA_ROUTE_TRACE_P files (engine/backends/hip/runtime/mega_select.cpp).
 
 A record is one layer of one pass: layer (u8), nb (u8, tokens), then per token the router logits of this layer and the

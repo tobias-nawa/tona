@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Join the outputs of the per-platform release builds (release-build.sh, release-build-macos.sh) into one asset
 # directory with one manifest.json and one SHA256SUMS. The release workflow runs this in a job without write rights;
 # release-sign.sh later reseals this manifest and signs it (docs/maintain/release.md).

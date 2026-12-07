@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Does a deleted document leave bytes behind in a SQLite FTS5 index? (#66: purge at once)
 
     python3 bench/retrieval/purge_probe.py --dir work/retrieval/purge --rev origin/main

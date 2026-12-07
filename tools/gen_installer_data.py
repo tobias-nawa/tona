@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Generates the C++ source with the data that tona carries: the model catalog (toolchain/models.toml) and the
 expert profiles (toolchain/profiles/*.bin).
 

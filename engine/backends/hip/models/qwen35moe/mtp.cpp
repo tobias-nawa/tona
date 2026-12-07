@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Ornith's MTP head (blk.<n_layer> of the model file) as a third program for the same kernel: input (embedding of the
 // token, h of the target or of the last MTP step) -> eh_proj -> one gated-attention layer with its own KV -> MoE with
 // all experts in VRAM and routing on the GPU -> shared_head_norm -> the LM head of the target. One residual stream, so

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Kolibri 1.1 prefill sequence: sandwich RMSNorm, sliding-window ring attention, NVFP4 sparse attention, leading
 // dense SwiGLU FFN, and raw-logit sigmoid+bias MoE with ungated shared expert.
 #include <algorithm>

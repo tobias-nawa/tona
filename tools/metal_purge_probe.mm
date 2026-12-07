@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Probe: volatile MTLBuffers under memory pressure. N blocks of 32 MB, the first half in a committed residency set,
 // the second half not; all volatile. Prints the cost of the state calls, then every 0.5 s for T s how many blocks of
 // each half are empty and the VM counters (purgeable, purgeable wired, compressor, purges, compressions).

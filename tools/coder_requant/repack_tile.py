@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Q6_K layer matrices to TONA_Q6_K_T (docs/use/tona-types.md), in place on a copy of a GGUF file.
 
 The tile type interleaves 8 rows in simdgroup MMA fragment order, so a Metal lane reads its 8 weights as one 32-bit

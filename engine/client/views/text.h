@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Texts of the client, English only, and the number format. Commands, keys and file names are the same everywhere.
 #pragma once
 

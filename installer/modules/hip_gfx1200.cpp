@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Module of the HIP backend: RX 9060 XT (gfx1200) with HIP, megakernel, experts in RAM for the CPU.
 // Speeds are the rates on the models' cards in the offer data (measured on the reference PC,
 // docs/backends/reference-platform.md), scaled to this machine by the bandwidth model of core/speed.h.

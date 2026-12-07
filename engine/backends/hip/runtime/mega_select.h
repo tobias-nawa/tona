@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Expert selection of one layer in one pass, done by the CPU while the kernel waits at the router. The decision
 // (softmax and top-k per token, the union over the tokens, optionally narrowed by OEA) is backend::ExpertRoute; this
 // class feeds it, applies it to the cache and the device (slots, in CPU mode the split of the misses between the CPU

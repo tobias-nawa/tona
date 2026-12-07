@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Multi-stream hyper-connection (HC), per-layer embedding (PLE), and MTP input kernels.
 // Architecture-agnostic pure math kernels (no ArchId or model headers).
 #pragma once

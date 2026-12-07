@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Resumable runner and paired comparator for the 440-item DE/EN/FR/ES quality suite."""
 
 import argparse

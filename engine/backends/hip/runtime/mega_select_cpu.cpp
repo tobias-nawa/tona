@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // CPU mode of the expert selection: hits are computed by the GPU, experts refilled in the previous pass enter their
 // slots first, the other misses go to the CPU or, if pinned in RAM, to the GPU reading them over PCIe.
 #include <algorithm>

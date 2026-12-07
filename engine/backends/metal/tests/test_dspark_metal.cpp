@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // End-to-end Metal GPU verification for Inkling-2-Mini + DSpark speculative drafter:
 // Synthesizes a mini 8-layer looped Inkling2 model (16 visits) and a matching 3-layer Q8_0 + BF16 Markov RNN DSpark
 // drafter, then verifies Plain == DSpark 100 % bit-exact under TONA_DETERMINISTIC=1 across prefill, draft, verify,

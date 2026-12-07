@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // tona doctor: what is wrong, with the fix for each line. `gather_facts` looks at the machine, `run_checks` is a pure
 // function of the facts (unit-tested); the screen "server not running" shows the same lines.
 #pragma once

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Warm-up prefill (max_tokens 0): compute a prompt like a request would, store the checkpoints, generate nothing
 #include <chrono>
 #include <format>

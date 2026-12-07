@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include "backends/hip/kernels/wmma_f16.h"
 // Kernels of tona-hip-wide-probe: the megakernel's int8 matvec phase (k_probe) and the wide-pass candidate that unpacks
 // into f16 and uses WMMA (k_wide). Included once into tona_wide_probe.hip.

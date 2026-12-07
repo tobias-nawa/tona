@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Optimized Kolibri 1.1 attention kernels:
 //   - Split-K sliding-window decode (kolibri_sliding_part) + FlashAttention-2 MMA prefill (kolibri_sliding_prefill)
 //   - Cooperative NVFP4-decode + simdgroup_float8x8 MMA sparse attention (kolibri_sparse_attn, single-pass or split-K)

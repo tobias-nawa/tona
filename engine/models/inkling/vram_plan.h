@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Pure VRAM and MoE host-RAM expert offload planner for Inkling-2-Mini (shared across GPU backends):
 // - Preserves the 100 % VRAM fast path whenever all routed experts + dense weights + DSpark + KV + reserve fit.
 // - On tighter GPUs (8 GB / 12 GB VRAM), keeps dense weights + DSpark + KV in VRAM and fills looped core layers

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Inkling MoE (block 4) around the quantized expert matvecs: the sigmoid router with a choice bias and eps 1e-20, the
 // SITU activation of the fused gate+up output, and the weighted sum of the expert outputs in routing order. The expert
 // matvecs themselves are launch_matvec (kernels/matvec.h) on the stacked tensors; x is quantized to int8 per 32 values

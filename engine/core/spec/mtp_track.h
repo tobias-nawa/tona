@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Bookkeeping of the MTP head of one slot, the part every backend shares: which entries are computed, where the
 // target's h of a position can be read, in which chunks the head catches up, and what happens to the integers on
 // save, load and reset. The backend executes: it reads h from its own memory and runs the chunks.

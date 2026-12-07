@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // MoE prefill bucketing, VRAM expert Tensor-Core GEMMs, and double-buffered async PCIe expert streaming.
 #include <algorithm>
 #include <cstring>

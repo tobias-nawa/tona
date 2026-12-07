@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """CPU token check on the mini models: builds them from the committed headers, runs the CPU reference (tona-ref) and
 compares token ids and the logits of every step with data/mini-models/expected/cpu.json.
 

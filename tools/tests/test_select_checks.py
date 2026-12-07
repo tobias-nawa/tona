@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 import json
 import shutil
 import subprocess
@@ -10,11 +12,8 @@ import select_graph as sg
 import select_rules as rules
 from conftest import ROOT, commit_all, git, write
 
-# The status script runs with PATH=/usr/bin:/bin, its environment on the Linux GPU machine. macOS has bash 3.2 there
-# (no mapfile) and Python 3.9, and the script is a tool of the reference GPU only (docs/use/macos.md)
-needs_status_shell = pytest.mark.skipif(
-    not shutil.which("bash") or sys.platform == "darwin", reason="bash of the Linux GPU machine"
-)
+# Status script runs with Linux PATH=/usr/bin:/bin (macOS ships bash 3.2 without mapfile; docs/use/macos.md)
+needs_status_shell = pytest.mark.skipif(not shutil.which("bash") or sys.platform == "darwin", reason="Linux bash")
 
 ALL = ["gpu", "cpu plan", "prefill", "prefill dflash", "server"]
 GEN = ["gpu", "cpu plan", "prefill", "prefill dflash"]

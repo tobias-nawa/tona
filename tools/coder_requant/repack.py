@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """IQ3_XXS tensors to TONA_IQ3_XXS_R (docs/use/tona-types.md), in place on a copy of a GGUF file.
 
 The new type keeps the bytes of IQ3_XXS and only moves them: two 98-byte blocks become one 196-byte super-block with

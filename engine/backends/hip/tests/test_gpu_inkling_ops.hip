@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The small kernels of the Inkling forward pass (runtime/inkling/kernels.h) against the CPU oracle's primitives
 // (cpu/ref_inkling_ops.h, cpu/ref_ops.h) on random data at the real shapes: RMS norm, L2 clip, depth attention,
 // short convolution (static and with dynamic taps, over several steps), SITU, sigmoid router (with ties), soft cap and

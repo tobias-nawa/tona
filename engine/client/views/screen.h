@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The edge between the views and the terminal: NO_COLOR is honoured here, once, and the frame is put together. The
 // views add colour freely because everything they say is also in characters and words (█ ▒ ░, "measured").
 #pragma once

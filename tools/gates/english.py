@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """English-only gate: no German text outside the allow list, on the changed files.
 
 Usage: english.py [FILE...]  (no arguments: every tracked file)

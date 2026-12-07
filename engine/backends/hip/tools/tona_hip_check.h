@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Small helpers shared by the HIP check and probe tools: error check and an owning device buffer.
 #pragma once
 

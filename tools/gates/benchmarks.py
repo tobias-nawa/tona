@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Benchmark table generator and gate: one row file per measurement, BENCHMARKS.md generated.
 
 Usage: benchmarks.py [--check]

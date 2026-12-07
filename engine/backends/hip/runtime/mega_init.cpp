@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include <string_view>
 // Construction and destruction of the Mega backend.
 #ifndef _WIN32

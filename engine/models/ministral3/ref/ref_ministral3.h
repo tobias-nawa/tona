@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // CPU f32 reference oracle for mistral3 (Ministral 3 14B Instruct 2512).
 #pragma once
 

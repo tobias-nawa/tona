@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Pure host-side VRAM/RAM planning for nemotron_h_moe (Bolt 74B: Mamba-2 + GQA + uneven Latent MoE) on CUDA.
 // No CUDA runtime headers so it compiles and is unit-tested under ctest -L unit even with -DTONA_BACKEND_CUDA=OFF.
 #pragma once

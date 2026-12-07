@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """CLI and orchestration tests for tools/papers/scan.py (no network)."""
 
 from __future__ import annotations

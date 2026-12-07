@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Interface of a backend: everything the generator and the server need from a forward pass. One call computes a
 // whole pass (no single ops), so every backend can exploit its platform (megakernel on gfx1200, Metal, CUDA, ...).
 // No backend gets an abstraction in its hot path: one indirect call per pass (checked on gpu::Mega with bench-set

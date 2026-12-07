@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The int8 tensor-core GEMM of the Inkling prefill against a double dot product of the dequantized rows with the
 // activations as the GPU quantizes them, for every weight type of the IQ3_S file: dense (all tokens in one tile) and
 // grouped by expert (tokens picked by a pair list, an expert slot per task). Random blocks with finite scales. Needs

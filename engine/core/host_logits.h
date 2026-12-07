@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Host-side numbers of a logit row that every backend needs the same way.
 #pragma once
 

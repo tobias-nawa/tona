@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Softmax and ranking of the router logits of one token, on the CPU while the kernel waits at the router. Part of
 // ExpertSelect (mega_select.cpp); a header of its own so that a unit test can hold it against the plain version.
 #pragma once

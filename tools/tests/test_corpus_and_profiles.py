@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Unit tests for tools/agent_corpus.py, tools/expert_stats.py, and scripts/make_expert_profile.py."""
 
 from __future__ import annotations

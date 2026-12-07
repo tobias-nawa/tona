@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Build the Linux (x86-64, NVIDIA CUDA) release assets from a clean copy of HEAD (git archive) and write them flat into
 # OUTDIR with a manifest part (manifest.json: the files of linux-x86_64-cuda only). The ROCm build (release-build.sh),
 # macOS build (release-build-macos.sh) and Windows build (release-build-windows.sh) write their own parts;

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // What the installer (tona setup) and the client (tona) offer: tasks, the recommendation per task and hardware class,
 // and the card of every model (language verdicts, rates, strengths, license). One source: data/modeldb/offer.json,
 // turned into C++ by tools/gen_offer_data.py at build time, so both programs show the same numbers, each with its

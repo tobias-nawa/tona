@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Switching to a new version and back: idle wait, restart, health check, automatic and manual rollback, and the
 // command runner. The server and systemctl are replaced; no process is started except `true`, `false` and `sleep`.
 #include <filesystem>

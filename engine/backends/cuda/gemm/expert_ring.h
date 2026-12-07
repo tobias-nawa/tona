@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Prefetch ring of the batched prefill: the experts of a layer that are not in VRAM slots are copied to the GPU on the
 // copy stream while earlier layers compute, before the router has said which of them a chunk uses. A chunk of 1,024
 // tokens uses 87 % of them, so the extra bytes are small and nothing waits for the routing result

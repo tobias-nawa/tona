@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Unit tests for hardware support notices and end-user preflight checks. Usage: test_preflight
 #include <algorithm>
 #include <cctype>

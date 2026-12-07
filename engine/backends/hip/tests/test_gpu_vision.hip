@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // HIP tower encoder against the CPU reference on the tiny hand-written tower (F32 weights): resident and streamed
 // placement, two image sizes. Row cosine and relative error stay far below the thresholds of the real tower because
 // both sides compute in F32; the gap is the order of summation. Needs the GPU, no model.

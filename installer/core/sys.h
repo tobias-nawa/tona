@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Small helpers for the installer: read files, find programs, run commands.
 #pragma once
 

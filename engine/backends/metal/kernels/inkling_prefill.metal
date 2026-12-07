@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Tiled FP16 FlashAttention-2 prefill for Inkling 2 Mini (HD = 128, BQ = 16, BK = 32, H = 3 ->
 // 6 simdgroups / 192 threads, 10.0 KB TG memory -> 3 TGs/core, pure simdgroup acc[16]).
 // Supports relative-position bias + sink key (m=0, l=1).

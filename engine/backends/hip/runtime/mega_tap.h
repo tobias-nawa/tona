@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // TONA_TAP_OUT=file (Ornith): the residual stream of the decode pass after every mixer and after every layer, copied by
 // plain OP_RES_NORM steps (no norm, no sum: a copy, so the pass's numbers do not change) into buffers that the host
 // writes to a file after the pass. tools/tap_compare.py reads it next to the oracle's trace (TONA_REF_TRACE_OUT of

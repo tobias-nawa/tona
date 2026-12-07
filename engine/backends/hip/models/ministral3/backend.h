@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // HIP Backend wrapper for mistral3 (Ministral 3 14B Instruct).
 #pragma once
 

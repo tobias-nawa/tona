@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Unit tests for the offline expert tier simulator (tools/expert_tier_sim.py)."""
 
 import struct

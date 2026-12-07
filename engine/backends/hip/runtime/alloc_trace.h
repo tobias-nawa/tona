@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // TONA_ALLOC_TRACE=<file> ("%p" in the path becomes the PID): one line per device or pinned allocation, free and
 // borrowed range of the Mega backend, so a fault address can be assigned to a buffer afterwards
 // (tools/alloc_trace_lookup.py). Without the variable the wrappers are the plain HIP calls plus one load of a static

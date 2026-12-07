@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The state of the engine: a banner above the chat, and Start and Stop in Settings. tona-app asks the server, which
 // runs the fixed `tona start` or `tona stop` of the installation; nothing here names a command. While a job runs or
 // the model loads, the page asks every 2 seconds, else every 15.

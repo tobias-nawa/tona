@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Windows implementations of process control for update/switch.h and update/script_service.h.
 #include <windows.h>
 

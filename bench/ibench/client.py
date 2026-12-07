@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """One streamed request against an OpenAI- or Anthropic-compatible API, with timestamps."""
 
 import http.client

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Keys: bytes from the terminal to Key values, and the reducer for the keys that work on every page and in the dialogs.
 // The pages' own keys are in keys_pages.cpp.
 #include <algorithm>

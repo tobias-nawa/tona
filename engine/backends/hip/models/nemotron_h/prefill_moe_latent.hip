@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Prefill kernels of the latent MoE (prefill_moe_latent.h).
 #include "backends/hip/kernels/prefill_dev.h"
 #include "backends/hip/kernels/prefill_split.h"

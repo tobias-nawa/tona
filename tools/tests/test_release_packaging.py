@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """scripts/release-packaging.py: deterministic Homebrew Tap formula and WinGet manifests from SHA256SUMS."""
 
 import pytest

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // macOS stand-in for io/uring.cpp behind the same interface (DirectRows): macOS has no io_uring, so every row is one
 // pread. Synchronous, one request at a time; enough for the unit test and the shared tools. The Mac backend decides
 // its own read path (research/21-backends.md).

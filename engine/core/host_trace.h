@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // TONA_HOST_TRACE=<file>: timestamps of the host side of a decode cycle (draft steps, launches, the wait for the GPU at
 // each router, selection, logits, verification), one line "<ns> <mark> <arg>" each. For the breakdown of the cycle that
 // the GPU profile (TONA_MEGA_PROF) does not show: what the CPU does between two GPU steps. tools/host_trace_report.py

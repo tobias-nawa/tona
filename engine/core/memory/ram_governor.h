@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // How much RAM the warm expert tier (the PC's pinned experts, the Mac's arena) may hold while other programs grow and
 // shrink next to the engine: a pure state machine, docs/architecture/expert-tiers.md section 5 and
 // research/44-memory-priority.md. Input every sample: free RAM, the time, whether a pass runs, an OS pressure signal

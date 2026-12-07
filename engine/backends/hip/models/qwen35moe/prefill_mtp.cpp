@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Ornith's MTP entries of the prompt: the KV of the MTP layer per GEMM instead of one megakernel pass per 8 tokens.
 // Only K and V of the entries matter for later drafts (the q, the MoE and the head of an entry are never read), so a
 // part is: [enorm(e) | hnorm(h)] -> eh_proj -> norm -> K and V -> preparation into the MTP cache.

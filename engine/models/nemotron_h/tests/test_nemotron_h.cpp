@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The nemotron_h_moe model module and its CPU oracle on a tiny hand-written file (random F32 weights): binding with
 // uneven blocks (different expert counts, widths and top-k per layer), refusals of a wrong shape, an unknown tensor, a
 // changed layer pattern and a wrong routing rule, the oracle's basic behaviour, and the Mamba-2 step against numbers

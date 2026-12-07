@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Does the virtual-memory API (hipMemAddressReserve / hipMemCreate / hipMemMap / hipMemUnmap) work on this stack, what
 // does a map and an unmap of a chunk cost, and does an unmap give VRAM back to the card (sysfs mem_info_vram_used)?
 // Needed to decide how the expert slot pool can return VRAM (docs/architecture/expert-tiers.md). Standalone: allocates

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Small ops of the pass, as engine/models/qwen4exp/ref/ref_qwen4exp.cpp computes them (sums in float instead of
 // double). One threadgroup of 256 threads per row where a row needs a reduction.
 

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // --dflash: speculation with the DFlash2 drafter on the GPU (or as CPU reference), greedy, N draft tokens per pass.
 // Prints the generated text on stdout, statistics on stderr.
 // Variables: see SpecEnv in tona_gpu_gen_spec.h. The draft length per pass follows the expected tokens per time

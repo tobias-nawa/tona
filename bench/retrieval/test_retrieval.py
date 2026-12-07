@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Tests of the retrieval yardstick: chunking, lexical arms, metrics, query generation on a throwaway repository."""
 
 import json

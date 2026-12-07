@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Requantize the Coder's experts from the base Q8_0, optionally with fewer experts (variants A, B, C).
 
 Steps (each a subcommand; all paths are arguments):

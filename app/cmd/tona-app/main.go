@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // tona-app serves the Tona chat UI on 127.0.0.1 and talks to the engine over its API.
 //
 //	tona-app [flags]        start; prints the sign-in link when started from a terminal

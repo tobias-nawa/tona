@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Dense matvecs of NB = 2..8 rows (verify passes, drafter blocks) on the kernels that read the weights once for all
 // rows: int8 Tensor Cores (NVFP4, Q8_0) or R rows per lane group (all quantized types, BF16/F16). All are
 // bit-identical to the one-row kernels, so the choice per shape and width is free; it follows the times of

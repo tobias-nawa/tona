@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The agents the user started from the Agents page (shown under "started recently"). A small JSON file in the state
 // folder; a missing or damaged file is an empty history, never an error.
 #pragma once

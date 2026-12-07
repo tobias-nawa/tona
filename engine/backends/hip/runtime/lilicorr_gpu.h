@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Standalone GPU scorer for LiLiCorr DFlash (Nemotron 3.5 Bolt 74B-A9B): runs outside k_mega (zero VGPR impact on
 // the target megakernel), eliminates the 3.6 MB logits D2H copy, and keeps token_embd in host RAM (56 candidate rows
 // dequantized on CPU, saving ~570 MB VRAM). Host-includable header; kernels live in gpu/lilicorr_gpu_kernels.hip.

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The MTP head of a slot (engine/backends/hip/models/qwen4exp/mega_mtp.cpp, same semantics): entry p takes the
 // embedding of token p and the target's h at p - 1 and proposes token p + 1. fill catches the entries up to pos - 1 (KV
 // only) and, with next, computes the entry at pos; step chains one entry behind the last with the head's own h. The

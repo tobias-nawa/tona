@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Pure host-side VRAM/RAM planning for qwen4exp (Coder IQ1_M + external mtp-q8_0) on CUDA.
 // No CUDA runtime headers so it compiles and is unit-tested under ctest -L unit even with -DTONA_BACKEND_CUDA=OFF.
 #pragma once

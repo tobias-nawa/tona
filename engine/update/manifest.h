@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The signed release manifest (schema 1). Parsed only after the signature check; every deviation from the schema is an
 // error: unknown or duplicate keys, wrong types, bad paths, sizes beyond the limits.
 #pragma once

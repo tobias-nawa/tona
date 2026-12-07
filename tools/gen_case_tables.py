@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Generates engine/gguf/unicode_case_tables.h: the code points of \\p{Lu}+\\p{Lt} and of \\p{Ll} as ranges.
 
 The Tekken pre-tokenizer regex (model/pretok_pixtral.cpp) needs the two classes apart. The data is the Unicode version

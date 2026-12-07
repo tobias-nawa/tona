@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // op_idx_score of the megakernel (gpu/mega_op_idx.h) against the loop it replaced (one wave per token and pool block,
 // the pool read once per token): every score must match bit for bit, because the top-k reads them as integers.
 // Needs the GPU, no model.

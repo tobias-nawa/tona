@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Grouped expert GEMMs of the batched MoE prefill, grown from the tiles of kernels/ik_gemm.h (same decode, same F16
 // shared-memory tile, same mma): one launch per matrix kind and layer instead of one call per expert. What differs from
 // k_ik_gemm is the row addressing and the epilogue: the activation rows are read through the token list of the router

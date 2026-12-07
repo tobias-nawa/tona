@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The host side of the eviction credit (protocol and arithmetic in gpu/wait_clock.h): reads the KFD counter
 // evicted_ms of this process and this GPU and answers the questions of waiting blocks.
 #pragma once

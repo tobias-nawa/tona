@@ -1,4 +1,6 @@
 #!/usr/bin/python3 -I
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Coding load for the routing statistics of the MTP head: tasks x languages, greedy, up to 400 tokens each, against a
 tona-server started with --mtp and TONA_MTP_ROUTE_STATS. Runs until the server has decoded --tokens tokens.
 

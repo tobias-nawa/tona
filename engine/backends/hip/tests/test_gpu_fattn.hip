@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Full-context attention (gpu/mega_op_fattn.h, gpu/prefill_fattn.hip) against the CPU primitives of the oracle
 // (cpu/ref_ops.h: rms_norm, rope, attend_cells) on a random int8 cache, at the real layer dimensions of Ornith (hd 256,
 // 16 q heads, 2 KV heads, gate, QK norm, RoPE) and Bolt (hd 128, 32 q heads, 2 KV heads, none of them). The decode

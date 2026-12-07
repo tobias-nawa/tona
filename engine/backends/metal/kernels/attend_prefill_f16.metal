@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Shared FP16 BK=32 FlashAttention-2 helpers for Inkling 2 Mini (inkling_prefill.metal) and Kolibri 1.1
 // (kolibri_prefill.metal):
 //   - KV tiles staged in threadgroup half (BK = 32, 10.0-11.9 KB TG memory -> 2-3 TGs/core).

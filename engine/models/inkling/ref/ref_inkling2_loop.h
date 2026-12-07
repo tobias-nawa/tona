@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // CPU reference of Inkling-2-Mini (inkling2_loop), see ref.h for the interface. Structure follows llama.cpp b12828
 // src/models/inkling2.cpp and inkling2-loop.cpp: 24 layers with depth attention over residual blocks, the core of
 // layers [loop_start, loop_end) visited loop_count times (every pass starts from the prelude output; later passes get

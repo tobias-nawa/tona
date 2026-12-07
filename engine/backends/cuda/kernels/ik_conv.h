@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Inkling short convolution (K, V, attention output and MoE output): a causal depthwise convolution with a residual,
 // per channel one thread that walks the tokens of the call in order. The last taps-1 inputs live in a register window,
 // so the result of a token never depends on how many tokens share the call (width bit-identity). Plain multiplies and

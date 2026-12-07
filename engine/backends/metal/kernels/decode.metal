@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Group decoders of the GGUF weight types, shared by the Metal backend and the benchmarks in bench/mac. Each dec()
 // decodes group g (8 consecutive weights) of a row starting at p, following engine/gguf/quant.cpp. The IQ tables
 // come first: engine/gguf/quant_tables.h converted to MSL (shaders.mm).

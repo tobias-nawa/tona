@@ -1,4 +1,6 @@
 #!/usr/bin/python3 -I
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Per-segment means of a TONA_HOST_TRACE file (engine/core/host_trace.h).
 
 host_trace_report.py TRACE [--skip N]

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Radix selection of the n_top best scores of one token by one block of TK threads: the shared device code of the QSA
 // block selection in prefill (prefill_topk.hip) and decode (op_topk of the megakernel). Both produce the same cells
 // byte for byte (threshold = n_top-th largest score as an unsigned integer, ties go to the earlier block); the

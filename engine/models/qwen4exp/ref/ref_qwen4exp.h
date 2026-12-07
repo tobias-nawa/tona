@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // CPU reference of the Coder (qwen4exp), see ref.h for the interface. Structure follows llama.cpp b11822
 // src/models/qwen4exp.cpp and research/06.
 #pragma once

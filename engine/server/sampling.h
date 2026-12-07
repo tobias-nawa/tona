@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Sampling distributions for the generator. Drafts (drafter argmax, history) are fixed tokens, which makes
 // speculative sampling exact and simple: accept a draft d with probability p(d), otherwise draw from p without d
 // (Leviathan et al., arXiv 2211.17192, with q as a point mass). The output distribution stays the model's.

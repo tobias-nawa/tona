@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The cells of the model list: rows in fixed columns, group headers, the search line, the scrollbar and the detail
 // pane. Only the rows inside the window are formatted.
 #include <algorithm>

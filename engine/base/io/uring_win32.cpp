@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Windows stand-in for io/uring.cpp behind the same interface (DirectRows): positional ReadFile with OVERLAPPED.
 // Synchronous, one request at a time; enough for the unit test and the shared tools. The ring fields of io/uring.h
 // stay unused here (sq_ptr_ holds the Win32 HANDLE), so the header remains the Linux one unchanged.

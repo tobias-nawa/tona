@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Ornith's prefill sequence for one layer of one chunk: one plain residual stream (R += y, then the RMSNorm of the next
 // consumer in one kernel), gated DeltaNet with a silu readout gate, full-context gated attention (preparation as the
 // quantized attention's without the indexer, then the attention over the whole prefix on WMMA). The MoE is shared

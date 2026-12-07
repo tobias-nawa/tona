@@ -1,4 +1,6 @@
 #!/usr/bin/python3 -I
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Keep list for the cut of the MTP head from its routing on coding load.
 
 Reads the log of TONA_MTP_ROUTE_STATS (Metal backend: one line per MTP entry, "expert:weight" for each of the

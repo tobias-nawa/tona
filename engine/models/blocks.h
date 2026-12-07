@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Weight structs and shape-checked binders of the blocks that more than one architecture uses (docs/architecture/
 // model-architectures.md section 3.1). A binder reads the tensors of one block under a name prefix ("blk.3.") and
 // checks every shape; an architecture module calls them and keeps the pointers where its own layer struct wants them.

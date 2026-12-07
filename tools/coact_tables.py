@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Count tables, predictors and the evaluation of the co-activation replay. Everything works on token rows of a
 coact_trace.Trace; a predictor returns a score per expert (n, 256) for the target layer, the evaluation ranks them.
 """

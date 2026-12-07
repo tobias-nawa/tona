@@ -1,4 +1,6 @@
 #!/bin/sh
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Create the venv of the dense arms under work/ (a research tool; not a dependency of Tona, no recipe installs it).
 # torch: with an NVIDIA GPU (nvidia-smi) the default PyPI build (CUDA libraries inside), otherwise the CPU wheel.
 # TORCH_INDEX=<url> overrides. An existing venv with the pinned packages is left alone.

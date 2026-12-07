@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """A picture of a terminal program as SVG: the program runs in a pseudo-terminal, keys are sent, the screen is read
 with its colours and written as a small, crisp vector file.
 

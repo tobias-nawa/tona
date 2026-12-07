@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // A throw-away self-signed certificate for 127.0.0.1, made with the OpenSSL API at test time, so no private key
 // has to be kept in the repository.
 #pragma once

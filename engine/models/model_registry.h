@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Opens a model file as the module of its architecture. This and the backend registries are the only places that
 // switch over ArchId (tools/gates/arch_isolation.py).
 #pragma once

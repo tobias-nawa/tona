@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include "backends/hip/runtime/alloc_trace.h"
 
 #ifdef _WIN32

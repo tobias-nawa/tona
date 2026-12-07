@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Run a foreign repository's tests in a rootless Podman container (the only place foreign code is executed).
 
 Container: no network, read-only root, tmpfs for /tmp, only the one repository directory mounted (read-only),

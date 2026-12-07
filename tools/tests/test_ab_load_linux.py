@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """scripts/ab_load_linux.py on a fake /proc and /sys tree."""
 
 import os

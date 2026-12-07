@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Image parts of the API: data URI, base64, decoding to RGB8. Every error is a std::invalid_argument whose text goes to
 // the client as HTTP 400 (it says what to change); nothing here reads a file or opens a network connection.
 #pragma once

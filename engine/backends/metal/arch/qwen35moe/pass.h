@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // One forward pass of nb tokens of one qwen35moe sequence (Ornith 1.5 35B-A3B), encoded into a command buffer: one
 // residual stream; per layer a norm, gated DeltaNet or gated attention over every cached position, the residual add,
 // a norm, the routed MoE with its gated shared expert and the residual add. The order of operations follows

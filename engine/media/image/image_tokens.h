@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Image spans in the prompt. An image of n rows becomes <start> n x <row> <end> in the token ids, but the row ids are
 // not the pad token: each one is a "virtual" id derived from the SHA-256 of the image's pixels, its grid and the row
 // number. Everything that compares or stores token ids (prefix match of the prompt cache, checkpoints in RAM and on

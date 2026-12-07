@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Smoke test for tona-server: an agent round (question -> tool call -> tool result -> answer) through the Anthropic
 and the OpenAI API, each with and without streaming. Standard library only.
 Usage: tools/server_smoke.py [http://127.0.0.1:8662]"""

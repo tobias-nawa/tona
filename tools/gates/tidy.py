@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Lint gate: clang-tidy (.clang-tidy) on the C++/HIP/Objective-C++ files changed against a base.
 
 Usage: tidy.py [--all] [--base REF] [--engine-db DIR] [--installer-db DIR] [-j N] [FILE...]

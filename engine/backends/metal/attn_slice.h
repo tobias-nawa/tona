@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Adaptive prefill attention slice sizer for Metal (#179): sizes each attention command-buffer slice from measured
 // GPU command-buffer duration (MTLCommandBuffer.GPUEndTime - GPUStartTime) so shallow contexts avoid redundant
 // command-buffer splits while deep contexts stay below the 0.5 s macOS throttling threshold (metal/AGENTS.md).

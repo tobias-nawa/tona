@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Full-context attention of the megakernel (Ornith, Bolt): every cached position is attended, no indexer, no top-k.
 // Three steps: prepare (split q and gate, optional QK norm and RoPE, K and V into the int8 cache), split-K partial
 // results per (token, KV head, chunk of positions) on WMMA, merge of the partials with the optional sigmoid gate. The

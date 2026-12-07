@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Unpacking of the expert weight formats for the CPU kernels in experts.cpp: one decode<T> per format (signs and
 // magnitudes of 64 values in a zmm) and scales8<T> (the scales of 8 sub-blocks); the K-quants Q4_K and Q6_K, which
 // store unsigned values with an offset, take scales_bias8<T> (scales and offsets). Internal to cpu/.

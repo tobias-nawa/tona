@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // A tiny Qwen3-VL style tower as an mmproj GGUF with deterministic pseudo-random F32 weights, written by hand
 // (independent of the loader under test). Shapes: 1 layer, hidden 8, 2 heads (head size 4), patch 2, merge 2, 3 x 3
 // position grid.

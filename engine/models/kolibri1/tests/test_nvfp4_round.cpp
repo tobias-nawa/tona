@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // NVFP4 round trip of the Kolibri 1.1 reference: E2M1 values with one E4M3 scale per 16, ties to even
 #include <cmath>
 #include <cstdio>

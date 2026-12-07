@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Module of the CUDA backend (engine/backends/cuda/): NVIDIA GPUs with compute capability 8.0 or newer, built for
 // sm_80, sm_86, sm_89 and sm_120. Speeds are scaled from the measured RTX 4090 24 GiB suite
 // (research/measurements/2026-12-02-v1-rtx4090-suite.md).

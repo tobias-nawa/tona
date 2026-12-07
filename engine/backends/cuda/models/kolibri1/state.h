@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Per-sequence GPU state for Kolibri 1.1 on CUDA: 40 sliding f16 rings, 4 NVFP4 KV caches + raw K0 + block summaries.
 #pragma once
 

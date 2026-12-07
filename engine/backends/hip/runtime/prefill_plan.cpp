@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Prefill sizing: widest dense weights, the workspace layout shared by the measurement and the run, and the slots the
 // layer-by-layer prefill borrows from the expert cache.
 #include <algorithm>

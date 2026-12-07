@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Runs the tests of one exercise in a rootless Podman container: no network, read-only root file system, tmpfs for
 caches, all capabilities dropped, memory, CPU, process and time limits (same hardening as bench/threshold/sandbox.py).
 

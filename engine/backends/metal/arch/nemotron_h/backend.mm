@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The Backend of nemotron_h_moe (Bolt) on Metal: passes of up to BMAX tokens, TONA_SEQS slots, save points and
 // stashes, prefill in chunks, and DFlash + LiLiCorr speculative drafting. Bolt has no MTP layer (throws, as the
 // interface allows, docs/backends/README.md#interface-contract). The structure follows arch/qwen35moe/backend.mm.

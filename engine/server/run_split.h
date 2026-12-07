@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // How a stretch of a prompt is computed: how many of its tokens go through the prefill kernels and whether the last one
 // goes through forward. Kept apart from the generator so a unit test can state the rule without a GPU.
 #pragma once

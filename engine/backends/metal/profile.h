@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // TONA_METAL_PROFILE=1: GPU time per part of a pass. Every part (embedding, PLE, gated reads, mixer, experts, ...)
 // gets its own command buffer, and the GPU start and end of each buffer are summed per part name; Apple7 GPUs cannot
 // take timestamps between dispatches, only at command buffer boundaries. The split adds ~25 µs per part

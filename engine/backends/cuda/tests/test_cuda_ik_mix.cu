@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Inkling depth attention and loop controller (kernels/ik_mix.h) against the CPU reference at the model's shapes
 // (d = 2304, up to 9 block states, 1 and 3 queries, rank 64). The controller runs against the real ref::controller on
 // synthetic F32 tensors; the tensors of the model follow with the oracle traces. A token alone and in a call of 4 must

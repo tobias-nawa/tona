@@ -1,4 +1,6 @@
 #!/usr/bin/python3 -I
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Dose-response: accuracy loss per stage against the quality metrics (the analysis fixed before the stage runs).
 
 Usage: curve.py REF_RUN STAGES.json [--select FILE]

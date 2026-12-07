@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The dense matrices of the batched prefill (the Coder, Gemma and Nemotron-H engines) through the F16 tensor-core GEMM
 // of kernels/ik_gemm.h: the quantised weights are decoded in the kernel, with no F16 copy of the matrix. The tile rows
 // follow the token count (a tile taller than the tokens wastes its rows); the k loop is sequential, so the sum order of

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The expert part of an offloaded layer in the order "resident hits, then the promoted experts", shared by the three
 // offload engines (Coder q4_seq.cu, Bolt nh_seq.cu, Ornith offload.cu): the hits run during the PCIe copies of the
 // promoted experts instead of after them (research/measurements/2026-11-30-cuda-coder-offload-4090.md, +5 % decode).

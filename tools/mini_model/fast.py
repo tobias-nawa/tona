@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Random tensor data for models in full size, at C speed with the standard library only.
 
 The per-block fields of blocks.quant_bytes (scales) are written with strided slices instead of a loop over the

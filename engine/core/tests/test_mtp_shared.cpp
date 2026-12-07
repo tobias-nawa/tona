@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The MTP host code every backend shares (backend/mtp_vocab.h, backend/mtp_track.h) against literal copies of the code
 // the reference and the Metal backend had before the move. Token streams are replayed through both and the rows, the
 // order of the row changes, the chunks of the catch-up and the integers after save, load and reset must be equal.

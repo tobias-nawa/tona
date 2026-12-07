@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Exact NVFP4 (E2M1 values, per-16 E4M3 scale) pack/unpack for Kolibri 1.1 indexed KV cache and routing queries.
 // Matches tona::ref::nvfp4_round (models/ref/ref_ops.cpp) bit-for-bit, including tie-to-even midpoints.
 // Layout of one 128-dim head (72 bytes, 8-byte aligned): 64 bytes of packed nibble pairs [low=even, high=odd],

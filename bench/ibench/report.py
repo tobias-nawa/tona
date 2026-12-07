@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Report as JSON (raw data) and Markdown (for research/measurements/), plus the comparison of two runs."""
 
 import json

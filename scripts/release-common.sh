@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # shellcheck shell=bash
 # Shared by release-sign.sh and release-verify-build.sh (source it).
 

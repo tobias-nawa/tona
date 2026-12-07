@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include "client/commands/update_cmd.h"
 
 #include <algorithm>

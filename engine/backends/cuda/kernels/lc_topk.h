@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // LiLiCorr candidate selection on the GPU: top-K of every mask slot's logits plus the log-softmax features of the K
 // candidates (5 values, LayerNorm'ed), in two kernels (partial scan, merge). Ties go to the smaller token id like
 // ref::LiLiCorr (cpu/lilicorr.cpp); NaN counts as the smallest value and +-inf as the finite extremes

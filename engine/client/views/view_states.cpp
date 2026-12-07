@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The pages that replace the Start page in special states: server not running, first start with nothing installed;
 // and the help page and the "terminal too small" page
 #include <algorithm>

@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Unit tests for scripts/verify_agent_health.py loop, premature-stall, and cache-parity checks."""
 
 from __future__ import annotations

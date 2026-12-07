@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Checks the drafter options of the command line against what the model declares (ModelBase::drafters). The server
 // knows no architecture: a new model declares its own support and needs no change here.
 #pragma once

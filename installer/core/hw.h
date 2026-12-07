@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Hardware detection for the installer, without root and without ROCm: Linux, macOS (hw_macos.cpp) and Windows
 // (hw_win32.cpp); other platforms come with their backends (docs/backends/README.md).
 #pragma once

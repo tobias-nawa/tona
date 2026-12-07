@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // KFD SMI events of this process (research/58-vram-instant-giveback.md, section 3.4): the kernel tells a process
 // when its queues are evicted and restored, one text line per event. Plain C++ (no HIP) so the parsing is unit-tested;
 // the thread that reads the device is gpu/kfd_smi.cpp. Diagnostics only: nothing in the engine reacts to an event yet.

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Inline chat card to download a missing model: shows size, licence and rate from the offer data,
 // runs the server's two-step licence-first flow, and lets the user choose Download or Not now (#244).
 import { modelsApi } from "./api.js";

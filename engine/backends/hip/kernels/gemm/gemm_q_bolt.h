@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // GEMM with NVFP4 and IQ2_XXS weights, the part of gemm_q (gpu/gemm.h) that lives in its own unit (gemm_q_bolt.hip).
 #pragma once
 

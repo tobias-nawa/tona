@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Load of every server start of scripts/ab.py, split into ours, the system's and other programs' (macOS, Linux).
 
 A desktop machine is never idle: a backup, an index run or an update can take the CPU, the GPU or the page cache in

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Switching between installed versions: the `current` and `previous` links and the clean-up of old versions
 #pragma once
 

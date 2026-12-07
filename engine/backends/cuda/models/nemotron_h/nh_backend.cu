@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // CUDA Backend implementation of tona::backend::Backend for nemotron_h_moe (Bolt 74B).
 #include <algorithm>
 #include <cstring>

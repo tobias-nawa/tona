@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // libFuzzer: the image parts of the API. The first byte picks the path: bytes -> decoder (PNG, JPEG, GIF), or text ->
 // data URI and base64. std::invalid_argument is the allowed answer (HTTP 400); crashes, sanitizer findings and other
 // exceptions are findings. Build and run: scripts/fuzz.sh

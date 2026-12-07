@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Package parseclient starts tona-parse, the sandboxed document reader (app/parse), once per file and returns what
 // it read. The process gets the file on standard input and nothing else: no arguments but the kind, an empty
 // environment. It is killed when it runs too long or writes too much, and its answer is checked before it is used.

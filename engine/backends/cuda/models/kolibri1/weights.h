@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // GPU and host expert weight storage for Kolibri 1.1 (kolibri1) on CUDA using a contiguous VRAM arena.
 #pragma once
 

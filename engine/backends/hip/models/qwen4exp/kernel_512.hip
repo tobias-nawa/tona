@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The megakernel of the 512-expert Flash-Next (qwen4exp, 512 experts per layer): the instantiations of k_mega with
 // its profile, in a unit of its own (see kernel_unit.h).
 

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // gpu/prefill_order.h: the layer order of the layer-by-layer prefill and the steps that must remake the layer input.
 // The Bolt and Ornith prefill write the norm of the next layer's input into one buffer shared by all chunks; in the
 // layer-by-layer order that norm belongs to another chunk at every step but the ones that follow their own chunk's

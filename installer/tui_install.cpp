@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The installation thread of the wizard and the rows that show its progress.
 #include <algorithm>
 #include <chrono>

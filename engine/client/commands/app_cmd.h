@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // `tona app [args...]`: launch the local browser chat and notes app (`tona-app`), opening the browser by default.
 #pragma once
 

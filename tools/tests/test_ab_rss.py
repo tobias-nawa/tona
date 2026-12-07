@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """scripts/ab.py on Linux (systemd scope) and macOS (resident-size guard), both branches on any host."""
 
 import shutil

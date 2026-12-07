@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Deterministic CUDA dense and GPU-indexed expert matvec kernels (NB = 1..8) for all 14 supported GGUF types.
 // Dense kernels keep fixed per-lane sub-block stride and butterfly reduction for bit-identity across NB = 1..8.
 // Indexed-expert kernels read expert IDs directly from GPU memory so CUDA Graphs never re-capture as routing changes.

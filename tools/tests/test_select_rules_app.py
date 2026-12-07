@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """tona-app (app/) and its Go pins are no engine code: gates and `just test`, no golden, no prior-art search."""
 
 import prior_art

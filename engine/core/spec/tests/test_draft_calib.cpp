@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Tests for the online calibration of the drafter probabilities
 #include <cmath>
 #include <cstdio>

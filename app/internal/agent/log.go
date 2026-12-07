@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Package agent lets the chat work on the notes: the model asks for functions, tona-app runs them against the notes
 // store (never the browser), and every change of one request is one task that one click takes back.
 package agent

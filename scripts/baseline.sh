@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Baseline measurement: start a server, measure a suite, stop the server.
 # Usage: scripts/baseline.sh <llamacpp-hip|llamacpp-vulkan> [arguments for bench/run run ...]
 # Example: scripts/baseline.sh llamacpp-hip -c short-code,needle-10k -n 3 -l first-test

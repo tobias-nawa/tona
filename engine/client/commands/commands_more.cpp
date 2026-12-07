@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // tona use, tona config, tona doctor and the real services
 #include <algorithm>
 #include <cctype>

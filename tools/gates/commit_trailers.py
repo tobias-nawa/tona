@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Commit trailer gate: the trailer rules of AGENTS.md and CONTRIBUTING.md, checked instead of read.
 
 Usage: commit_trailers.py MSGFILE...        (the commit-msg hook: pre-commit passes the message file)

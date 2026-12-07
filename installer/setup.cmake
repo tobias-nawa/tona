@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # The guided setup of `tona setup`: the pages (FTXUI), the commands without a screen and the entry point run_setup().
 # Included by engine/CMakeLists.txt (the program tona) and installer/CMakeLists.txt (the tests), after core.cmake. FTXUI
 # is pinned through FetchContent (v7.0.3).

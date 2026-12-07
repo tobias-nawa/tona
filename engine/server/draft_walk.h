@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Sampled nucleus walk over parallel-drafter candidate slots (DFlash2): applies the request's temperature, top_k,
 // top_p, and optional watermark at each slot so speculative verification uses exact Leviathan rejection sampling
 // min(1, p(x) / q(x)) + residual draw instead of greedy-draft acceptance p(x) (vLLM #71419).

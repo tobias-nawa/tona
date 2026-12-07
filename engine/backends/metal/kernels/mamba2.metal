@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Kernels of nemotron_h_moe (Bolt, arch/nemotron_h): the Mamba-2 block as engine/models/nemotron_h/ref/ref_mamba2.cpp
 // computes it, attention without gate for the prefill, sigmoid routing with a selection bias, the squared ReLU and the
 // latent expert sum. Needs ops.metal and moe.metal. Every token runs the same arithmetic whatever the width of its

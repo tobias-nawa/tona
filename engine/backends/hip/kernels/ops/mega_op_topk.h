@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Step function of the QSA block selection (OP_TOPK). A header of its own so that tests/test_gpu_topk.hip can run it
 // without the rest of the QSA steps. Part of the kernel translation unit (arch/<name>/kernel.hip, no -fgpu-rdc); do not
 // include elsewhere.

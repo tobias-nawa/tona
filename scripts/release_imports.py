@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Check what a Windows release program imports (the counterpart of release_needed.py for Linux).
 
     dumpbin /dependents tona-server.exe | python3 -I scripts/release_imports.py tona-server.exe

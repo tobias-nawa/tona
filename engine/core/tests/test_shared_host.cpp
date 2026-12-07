@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Host code every backend shares: PLE rows (model/ple.h), snapshot sizes (backend/snap_layout.h), -log p
 // (backend/host_logits.h), the IQ4_NL quantizer (model/quant_iq4.h), the RoPE pair (backend/rope_yarn.h), indexer cells
 // and row sizes. The PLE test compares against a literal copy of the code the backends had before the move, so that a

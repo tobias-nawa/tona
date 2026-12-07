@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Router matvec, sigmoid top-k routing and the latent-down matvec of a MoE layer in one kernel at one token, without
 // any wait: the last block to finish its rows runs the top-k ("last block done", the threadFenceReduction pattern),
 // so no block spins, no residency of the whole grid is needed and nothing can hang

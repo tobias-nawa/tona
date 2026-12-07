@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Exit codes of tona setup. Fixed: scripts rely on them, docs/use/installer.md and --help list them.
 #pragma once
 

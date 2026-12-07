@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // YaRN table of the RoPE of the QSA layers in constant memory (backend/rope_yarn.h). Constant memory is per translation
 // unit: every .hip file that rotates (the kernel unit of the architecture, prefill_qsa.hip, ops.hip) uploads the table
 // itself. Constant memory, not a kernel argument: the table is 264 bytes and the rotation sits in ~12 call sites of ops

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The wide passes of the Inkling forward (IkForward::Impl): dense matrices and the experts through the F16 tensor-core
 // GEMM of kernels/ik_gemm.h, with the experts grouped so that each one is read once per pass.
 #include "backends/cuda/gemm/dense_gemm.h"

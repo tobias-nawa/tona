@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Reads the AI-use checkbox of an issue form and says which author label applies.
 
 Usage: author_verified.py state FILE     prints `verified`, `unverified` or `none` for the issue body in FILE

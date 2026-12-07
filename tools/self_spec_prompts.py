@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Writes the prompts of scripts/bench-set.py as the model sees them (chat markers, no thinking), one file per prompt,
 for tona-layer-skip. The lists are read from the script's source, so the set stays the one the drafter is
 tuned on.

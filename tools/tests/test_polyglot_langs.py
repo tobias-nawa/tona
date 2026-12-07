@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Plumbing of the five polyglot languages added later (java, cpp, php, typescript, dart): which files the model may
 edit, the prompt, the test commands, enabling skipped tests, the reference solution, the slug selection; and that the
 five existing languages (python, go, rust, javascript, csharp) are untouched."""

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // GPU and pinned host weight storage for nemotron_h_moe (Bolt 74B) using two contiguous VRAM arenas.
 #pragma once
 #include <cstddef>

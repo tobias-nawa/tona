@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Operations of the CPU reference that only the Inkling loop uses: L2 clipping, depth attention over the block states,
 // the short convolution, the loop controller, the SITU activation, the sigmoid router with its own eps and the
 // relative-bias attention with sink. Pure functions on vectors, F32 with double dot products. Structure and order

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Prepare the machine for hunting GPU hangs (once, with sudo). Undo: sudo scripts/debug-setup.sh --off
 #
 # - umr: reads the wave state straight from the GPU on a hang (scripts/gpu-watch.sh calls it)

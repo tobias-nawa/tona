@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Prefetch ring and diagnostics of the batched Coder prefill (the schedule of the host-to-device expert copies,
 // research/measurements/2026-12-01-cuda-prefill-copies.md)
 #include <chrono>

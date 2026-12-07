@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """The local rebuild proof: release-verify-build.sh writes it, release-sign.sh refuses to sign without it."""
 
 import hashlib

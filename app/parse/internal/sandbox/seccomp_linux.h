@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The seccomp filter of tona-parse (included by sandbox_linux.c). Every syscall is looked up in these lists; a call
 // in none of them ends the process (SECCOMP_RET_KILL_PROCESS). The lists come from `strace -f` runs of tona-parse on
 // every document kind plus the Go runtime's needs; keep them as short as the tests allow.

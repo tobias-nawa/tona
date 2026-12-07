@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The three block kinds of a nemotron_h_moe pass: Mamba-2, attention and the latent MoE (pass.h)
 #include <algorithm>
 #include <cmath>

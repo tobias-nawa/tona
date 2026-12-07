@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Builds llama.cpp as a yardstick: pinned tag, ROCm 10.1 from toolchain/env.sh, and Vulkan.
 # Result: work/build/llama.cpp-{hip,vulkan}/bin/{llama-server,llama-bench}
 # Usage: scripts/build-llamacpp.sh [hip|vulkan|all]

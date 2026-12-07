@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The sandbox of tona-parse; see sandbox_linux.go for what it does and why it runs in a constructor.
 #define _GNU_SOURCE
 #include <errno.h>

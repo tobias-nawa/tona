@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Helper distillation: dump layout, error metric, helper file layout, and that training learns a SwiGLU target."""
 
 import struct

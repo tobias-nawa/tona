@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // `tona setup`: the guided setup and its commands without a screen (see setup.cpp). The program `tona` calls it.
 #pragma once
 

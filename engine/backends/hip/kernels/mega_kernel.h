@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The megakernel: every block runs the ops of the program one after the other, with a grid barrier (or a dependency
 // wait) behind each. The architecture is a template parameter, the kernel profile (see KernelProfile): it names the
 // op families of the model, so this header includes none of them. Part of the architecture's kernel translation unit

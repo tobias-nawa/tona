@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // CPU memory bandwidth on Apple silicon with NEON: read, write, copy over 1..N threads. Each thread works on its own
 // slice of one buffer. Output: one JSON line per point (median, min, max of the repetitions).
 // Plan and evaluation: research/measurements/2026-11-11-mac-bandwidth.md

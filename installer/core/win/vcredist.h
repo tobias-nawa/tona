@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The Microsoft Visual C++ runtime on Windows. The release programs link the C runtime statically, but OpenMP (the
 // threads of the CPU parts) lives in vcomp140.dll of the Visual C++ Redistributable, which Tona does not ship. If it is
 // missing, the setup downloads vc_redist.x64.exe from Microsoft, checks its Authenticode signature (valid, signed by

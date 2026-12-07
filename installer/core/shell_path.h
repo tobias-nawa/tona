@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Puts the folder of the command tona (~/.local/bin) on PATH: one marked block in the profile of each shell the user
 // has. The block is added once, found again by its markers, and removed by `tona uninstall`. Nothing else in a profile
 // is read or changed.

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Random PLE row reads: mmap (6 threads) against O_DIRECT through io_uring.
 // Usage: tona-ple-io <gguf> [rows] [depth]
 #include <omp.h>

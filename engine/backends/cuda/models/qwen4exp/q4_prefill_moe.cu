@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // MoE prefill bucketing, double-buffered PCIe expert streaming, batched MTP KV prefill, and NLL for qwen4exp.
 #include <algorithm>
 #include <chrono>

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The never-remap ledger and the VRAM governor state machine (backend/va_ledger.h, backend/vram_governor.h).
 #include <cstdint>
 

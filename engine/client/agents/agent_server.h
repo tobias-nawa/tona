@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // What the agent launcher asks the running server: is it up, what model and context does it have, is it idle. Plain
 // HTTP on 127.0.0.1 with short timeouts (a server that does not answer within a second counts as not running).
 #pragma once

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Bounds of the expert-grouped MoE rows (gpu/prefill_check.h): a CPU model of k_route/k_scatter fills the rowmap, every
 // row must lie in the range of its expert and inside the C * ne rows that carve_moe gives b.O.
 #include <cmath>

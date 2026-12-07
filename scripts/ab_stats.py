@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Sequential decision rule of scripts/ab.py: when is a paired A/B measurement clear enough to stop?
 
 Looking at the data after every round and stopping at the first clear result inflates the false-positive rate

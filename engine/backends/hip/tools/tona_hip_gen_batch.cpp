@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // --batch-bench N: time per pass of the verify pass at widths 1 to 4, all tokens accepted.
 // --batch-check N: the verify pass against single steps (deviation, then bitwise).
 // TONA_BENCH_NB=k: bench only width k (up to MEGA_BMAX); TONA_BENCH_WIDTHS=1,2,4,8: these widths in turn, the list

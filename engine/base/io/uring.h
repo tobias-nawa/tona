@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #pragma once
 // Small random reads through io_uring (without liburing): many requests to the NVMe at once. Used for the PLE n-gram
 // table (28.8 GB, 16 rows of 90 bytes per token). direct: O_DIRECT (bypasses the page cache, 4 KiB sectors);

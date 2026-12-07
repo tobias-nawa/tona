@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Regenerate the harder vision set (needs chromium and matplotlib): small text, dense pages, charts, several images in
 one prompt and a question in the turn after the image. All content is invented; the answers are computed from the data
 that draws the image, so `hard_questions.jsonl` is written by this script as well.

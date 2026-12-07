@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The questions of the notes screen, as promises. They are dialogs in the page, never confirm() or prompt().
 import { parentOptions } from "./notes-view.js";
 

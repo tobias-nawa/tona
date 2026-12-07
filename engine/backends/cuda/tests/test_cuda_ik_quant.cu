@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Weight types of the Inkling file on the GPU against the CPU: the element dequantizer bit for bit against
 // tona::dequantize_rows, and the dense and the expert-indexed matvec against a double dot product of the dequantized
 // rows with the activation as the GPU quantizes it (int8 per 32 values). Covers every type of the IQ3_S file (Q8_0,

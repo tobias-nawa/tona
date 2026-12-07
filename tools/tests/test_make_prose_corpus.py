@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Unit tests for scripts/make_prose_corpus.py (no network)."""
 
 from __future__ import annotations

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // `tona update [--yes] [--rollback]`: the update of key `u` without the screen. Check, show the version and the size,
 // ask, install, restart the server, and go back by itself when the new version does not come up. `--rollback` goes back
 // to the previous version on purpose. The same Updater as the centre uses, so both do the same.

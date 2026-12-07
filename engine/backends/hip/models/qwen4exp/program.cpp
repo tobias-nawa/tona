@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The Coder as an ArchProgram: construction.
 #include "backends/hip/models/qwen4exp/program.h"
 

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Per-sequence GPU state, scratch buffers, PLE host lookup, and offload coordinator for qwen4exp on CUDA.
 #pragma once
 #include <cuda_fp16.h>

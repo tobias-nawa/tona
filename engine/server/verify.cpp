@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Verify pass: accept or reject the drafts against the target model's logits, commit, emit tokens
 #include <algorithm>
 #include <cmath>

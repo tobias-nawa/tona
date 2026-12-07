@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """tools/coder_requant/dense_repack.py: Q3_K to Q6_K, Q4_0 and Q5_0 to Q8_0 without loss."""
 
 import struct

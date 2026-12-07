@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # The backends a build links: Metal and CUDA as their own CMake project directory, and register_builtin() of the programs that
 # create a backend (backends/builtin.h), generated from the backends that registered themselves above
 option(TONA_BACKEND_METAL "Metal backend for Apple silicon (tier 3, engine/backends/metal/AGENTS.md)" OFF)

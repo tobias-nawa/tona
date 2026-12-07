@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Unit tests for scripts/replay_hold.py against a local stub HTTP server and fake hwmon."""
 
 from __future__ import annotations

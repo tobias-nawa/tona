@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Wave-per-16-row WMMA FlashAttention for mistral3 FP16 KV caches: reuses fattn_wave.h's register-resident
 // S^T = K Q^T / online softmax / O^T = V^T P^T pipeline, staging FP16 K and V^T directly with half8 loads.
 #include <algorithm>

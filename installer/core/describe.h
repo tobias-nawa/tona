@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Words for the numbers of the offer data, shared by the terminal pages and the plan on the command line. Every number
 // is shown with its context and its basis word (measured, provisional, vendor claim), never bare.
 #pragma once

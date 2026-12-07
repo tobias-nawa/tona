@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Image blocks of both APIs -> decoded images of the request (vision/image_decode.h). Base64 data URIs only: the server
 // never opens a connection or a file because of a request.
 #include <stdexcept>

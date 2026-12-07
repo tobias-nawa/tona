@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // GPU DSpark 3-layer drafter for Inkling-2-Mini (Q8_0 backbone + BF16 Markov RNN head + FP16 draft KV cache).
 #pragma once
 

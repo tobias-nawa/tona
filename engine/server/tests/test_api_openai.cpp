@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // OpenAI /v1/chat/completions requests -> Request: valid bodies and the errors a malformed one must raise.
 #include <climits>
 #include <string>

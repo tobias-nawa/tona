@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """scripts/screenshot-tui.py and scripts/status-stub.py: what needs no terminal (colours, keys, the SVG), plus
 one run in a pseudo-terminal when pyte is installed."""
 

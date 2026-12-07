@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """tools/coder_requant/repack_tile.py: Q6_K layer matrices to TONA_Q6_K_T, and the tensors it must refuse."""
 
 import random

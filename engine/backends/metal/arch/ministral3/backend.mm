@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The Backend of mistral3 (Ministral 3 14B Instruct) on Metal: passes of up to BMAX tokens, TONA_SEQS slots, save
 // points and stashes, chunked prefill. Pure dense GQA transformer with no MTP or DFlash drafter.
 #include <algorithm>

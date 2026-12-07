@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // int8 path: unpacking of the grid formats (IQ2_XXS, IQ2_S, IQ3_XXS, IQ3_S) into a Dec. Magnitudes come from the grid
 // tables (Tabs), the signs from a byte mask. Part of matvec_dev.h; do not include on its own.
 #pragma once

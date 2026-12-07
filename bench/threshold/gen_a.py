@@ -1,4 +1,6 @@
 #!/usr/bin/python3 -I
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Family A: retrieval questions with exact answers, generated from the AST of the context (nothing is executed).
 
 Usage: gen_a.py REPO COUNT [LOCAL_SHARE]   -> WORK/tasks/REPO-A.jsonl

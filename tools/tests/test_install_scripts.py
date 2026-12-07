@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Tests for the minimal release bootstrap scripts (scripts/install.sh and scripts/install.ps1)."""
 
 import os

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The program itself, as a user runs it: the built `tona` copied into a release layout in a temporary directory,
 // started with its own HOME, PATH and install folder, against a stub server on port 8677 (the test port of this work;
 // the server on 8662 is never touched). stdin and stdout are no terminal, so the control centre falls back to its text.

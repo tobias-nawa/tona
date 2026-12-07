@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """A release build never trusts the throw-away key of the end-to-end test: CMake refuses the test options together with
 TONA_RELEASE (engine/CMakeLists.txt), and tools/e2e_cpu.py is the only place that sets them."""
 

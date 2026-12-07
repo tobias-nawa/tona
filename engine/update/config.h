@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Where releases come from and where they are installed. The repository is named in one place only.
 #pragma once
 

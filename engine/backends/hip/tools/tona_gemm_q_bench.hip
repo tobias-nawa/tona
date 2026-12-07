@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Times and hashes the expert GEMM that unpacks in the LDS (gpu/gemm_q, k_gemm_q2) per expert format of the model:
 // TONA_CHECK_E experts (default 32, the segment limit of one launch) of TONA_CHECK_T tokens each (default 48; the real
 // prefill sees about 27 per expert and pass, research/measurements/2026-11-02-prefill-int8.md). The hash of the

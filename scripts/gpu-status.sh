@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Runs the local golden checks that need the GPU and the model, and reports the result to GitHub as the commit status
 # `maintainer-verify` (a required check of the rulesets; only users with write access can set a status, so a fork cannot fake
 # it). GitHub runners have no RDNA4 GPU, so this is the maintainer's step before merging a pull request.

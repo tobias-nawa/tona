@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Block selection of the QSA prefill: the n_top best pool blocks of a token, cells ascending, then the tail. The result
 // is bit-identical to op_topk of the megakernel (threshold = n_top-th largest score as an unsigned integer, ties go to
 // the earlier block); the attention reads the cells in this order, so a different order would change its numbers.

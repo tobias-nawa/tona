@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The server as a background process of the user, started as `tona start` starts it (`<root>/current/bin/tona start
 // --foreground`): the restart of the updater on macOS, which has no systemd. It uses the same files as `tona start` and
 // `tona stop` (client/env.cpp): the pid in <state>/server.pid, the output appended to <state>/server.log.

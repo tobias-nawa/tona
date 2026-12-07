@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Unit tests for mistral3 (Ministral 3 14B Instruct): synthetic GGUF binding, YaRN + Llama-4 scaling, CPU reference
 // oracle (step/reset/trace), and Mistral 3 chat rendering + streaming tool-call parser.
 #include <cmath>

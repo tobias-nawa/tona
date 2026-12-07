@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Helpers shared by both request parsers: content text, merging, effort levels, the prompt pieces of a request.
 #include <string>
 

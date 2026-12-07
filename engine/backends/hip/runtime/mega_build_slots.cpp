@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include <string_view>
 // Memory that is sized last: the per-sequence buffers, the prefill workspace, the restore point and the expert slots
 // (they get all VRAM that is left), and the optional diagnostics of the programs.

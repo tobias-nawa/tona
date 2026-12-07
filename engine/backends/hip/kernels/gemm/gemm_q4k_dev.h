@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Dedicated Q4_K (GGML type 12) GEMM for RDNA4 (gfx12), bit-identical to k_gemm_q2<12>:
 // - 32 KB XOR-swizzled LDS (no row padding -> 2 workgroups/CU at TT = 128, zero bank conflicts)
 // - 16-byte superblock header loaded once per 256 K-elements by even lanes and shared via shfl (8x less)

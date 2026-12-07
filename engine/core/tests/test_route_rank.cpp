@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // route_softmax and route_top (backend/route_rank.h) against the version they replaced: softmax, then partial_sort of
 // all indices by p descending and index ascending. Bit-identical probabilities and the same experts in the same order,
 // also with ties (equal logits, underflow to 0) and extreme values.

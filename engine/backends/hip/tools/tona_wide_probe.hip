@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Wide verify passes: time of a dense matvec with nb = 1 ... 8 tokens on real weights, the megakernel's int8 path
 // (row_q8, x in LDS, 32 blocks x 16 waves like k_mega) against f16 WMMA with unpacking in LDS (gemm_q of the
 // prefill) and the k_wide candidate. Per format the tensors with row length d are joined into one matrix up to

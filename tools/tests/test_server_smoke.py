@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Unit tests for tools/server_smoke.py against a local stub HTTP server (no network, no GPU)."""
 
 from __future__ import annotations

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // FP16 KV cache (TONA_METAL_KV_FP16) and lazy BK=4 decode attention (TONA_METAL_ATTN_LAZY): verifies f32_to_f16_v4
 // rounding (clamping finite overflow to +-65504, preserving NaN and +-inf), bitwise equality between FP16 kernels and
 // their f32 twins over widened values, bitwise width-identity between B=1 and B=2..4 across part/BK=4 boundaries, and

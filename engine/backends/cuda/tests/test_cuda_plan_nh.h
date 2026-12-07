@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #pragma once
 // Nemotron-H (Bolt 74B) planner tests and resident/borrow mutual-exclusion invariants across all CUDA MoE planners.
 #include <cstdint>

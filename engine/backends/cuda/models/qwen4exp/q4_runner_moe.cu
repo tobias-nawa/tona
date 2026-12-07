@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The expert part of a layer of the offloaded Coder: GPU experts of a range of the work list, combine
 #include "backends/cuda/kernels/decode_fast.h"
 #include "backends/cuda/kernels/matvec.h"

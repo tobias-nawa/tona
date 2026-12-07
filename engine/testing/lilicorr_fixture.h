@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Shared synthetic GGUF builders and mock Backend for test_lilicorr.cpp.
 #pragma once
 

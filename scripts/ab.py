@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """A/B speed measurement of two server variants that stops as soon as the result is statistically clear.
 
     source toolchain/env.sh
@@ -11,13 +13,10 @@ faster", "B slower", "equal" (within +-margin) or "open". The run ends when ever
 after --max-rounds. No round is dropped, with one exception: a round during which a system backup ran is repeated
 (each start waits for a running backup to end first); the report lists it as discarded. See docs/contribute/testing.md.
 
-The whole measurement holds the GPU lock (TONA_GPU_LOCK, default work/gpu.lock). Under an outer `flock`
-pass --no-lock (or TONA_GPU_LOCK_HELD=1, which scripts/gpu-lock.sh sets), locks must not nest. Workloads:
-  short, ctx, mid, long, set, huge
-             the named workloads of docs/contribute/measurement.md (ab_workloads.py): prompts from the fixed corpus
-             (scripts/make_corpus.py) and scripts/bench-set.py; Prefill tok/s, Decode tok/s, SHA of the text
-  server     own sizes: --targets TOKENS[:DECODE],... and --ctx N[,N...]
-  bench-set  scripts/bench-set.py at --ctx
+The whole measurement holds the GPU lock (TONA_GPU_LOCK, default work/gpu.lock). Under an outer `flock` pass --no-lock
+(or TONA_GPU_LOCK_HELD=1 via scripts/gpu-lock.sh). Workloads:
+  short, ctx, mid, long, set, huge: named workloads (docs/contribute/measurement.md, ab_workloads.py)
+  server: own sizes (--targets TOKENS[:DECODE],... and --ctx N[,N...]); bench-set: scripts/bench-set.py at --ctx
 """
 
 import argparse

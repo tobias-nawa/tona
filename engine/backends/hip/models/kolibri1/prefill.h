@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Kolibri 1.1 prefill sequence and GPU kernel launchers (models/kolibri1/prefill_layer.cpp, prefill_kernels.hip).
 #pragma once
 

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Regenerates the signature test vectors of the updater tests (engine/update/tests/test_update_*.cpp).
 
 The keys are TEST keys derived from fixed seeds (deterministic, public on purpose); they must never be built into a

@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """GGUF header with tensor offsets and sizes, standard library only.
 
 The header parser of tools/mini_model keeps no offsets; slicing and merging need them, and the data start, to copy

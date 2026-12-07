@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Pinned source files: header and byte-range reads from a local file or over HTTP, download with SHA-256 check.
 
 Range reads let the router match run before any of the 188 GB is downloaded (routers are ~5 MB per layer).

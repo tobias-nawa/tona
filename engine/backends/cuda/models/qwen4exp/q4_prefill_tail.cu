@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The expert phase of a layer whose host experts do not fit a ring buffer (the borrowed tail layers or tight-VRAM
 // offload without a ring), batch-major over the chunks of a sweep: one copy of an expert batch serves every chunk,
 // where on-demand staging copied the layer again for each chunk

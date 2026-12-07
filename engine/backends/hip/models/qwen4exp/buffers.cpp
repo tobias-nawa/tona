@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Buffers of the Coder's blocks: residual streams, DeltaNet and QSA steps, MoE and PLE, logits.
 #include <algorithm>
 #include <cstring>

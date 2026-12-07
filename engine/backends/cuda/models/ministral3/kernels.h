@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // CUDA kernels for mistral3 (Ministral 3 14B Instruct): RMSNorm->F16, NORM YaRN RoPE + Llama-4 query scaling +
 // FP16 KV store, Split-K GQA FlashDecoding (fixed split count for width bit-identity), SwiGLU, residual add, and
 // F32->F16 cast.

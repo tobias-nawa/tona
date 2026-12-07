@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // How long the expert threads spin before they park, following the load of the machine (#100). The budget is a time in
 // microseconds. A spin helps while the machine is free (no futex wake per barrier: 5 us against 30 to 250 us per call,
 // research/measurements/2026-11-30-cpu-expert-call-floor-4090.md) and costs 22 to 94 % of the decode when other

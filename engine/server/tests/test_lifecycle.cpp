@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Unit tests for ModelLifecycle (server/lifecycle.h): on-demand load, idle unload, idle exit, and concurrency races.
 #include <atomic>
 #include <chrono>

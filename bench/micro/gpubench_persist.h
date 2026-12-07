@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Persistent kernel: synchronization without a relaunch (part of gpubench.hip, included there: a kernel launch must
 // sit in the same translation unit as the kernel).
 //

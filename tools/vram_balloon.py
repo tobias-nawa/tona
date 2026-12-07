@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """A polite second GPU program: takes VRAM in small steps, holds it, gives it back (level 0 of research/62).
 
     python3 tools/vram_balloon.py --run-dir DIR [--hold-s 20] [--pause-s 2]

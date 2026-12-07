@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Simulates SuffixDecoding on an agent corpus (tools/agent_corpus.py): how many tokens would a verify pass deliver
 // on average if the model produced exactly the recorded output?
 // Usage: tona-spec-sim MODEL.gguf CORPUS [--test N] [--global-sessions N] [--depth D] [--pattern P]

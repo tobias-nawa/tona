@@ -1,5 +1,6 @@
-// Stage 2c (#32) unit tests: auto-preemption via stash/SSD, MTP pre-park drain, SuffixIndex preservation,
-// SSE : parked keepalive, parked disconnect cleanup, and TONA_AUTO_PREEMPT=0 kill-switch.
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// Stage 2c (#32) unit tests: auto-preemption stash/SSD, MTP drain, SuffixIndex, SSE parked keepalive, kill-switch.
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
@@ -29,7 +30,6 @@ using tona::test::lc::write_tiny_bolt;
 using tona::test::preempt::PreemptBackend;
 
 namespace {
-
 struct EnvGuard {
     std::string key, old_val;
     bool had = false;

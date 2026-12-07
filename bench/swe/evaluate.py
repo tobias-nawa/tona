@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Grades mini-swe-agent patches on SWE-bench Verified in rootless Podman (the official docker client of the
 swebench harness needs a docker socket; this applies the same steps through the podman command line).
 

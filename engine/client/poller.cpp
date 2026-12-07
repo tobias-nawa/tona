@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Data source of tona: polls GET /status of the server and derives the decode-rate history.
 #include <algorithm>
 #include <chrono>

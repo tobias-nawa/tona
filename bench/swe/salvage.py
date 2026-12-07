@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Rebuilds preds.json from mini-swe-agent trajectories when the submit marker was not recognised.
 
     salvage.py RESULT_DIR OUT_PREDS.json

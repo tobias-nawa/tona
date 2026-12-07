@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Small-M MoE prefill GEMM (GT = 16 tokens, GM = 64 rows, 4 simdgroups x 16 rows = 100% active SGs, only 4
 // simdgroup_float8x8 accumulators, 6.4 KB TG memory). Included from gemm.metal right after gemm_body.
 // Bit-identical to gemm_body (same K step GK = 32 and kk += 8 accumulation order).

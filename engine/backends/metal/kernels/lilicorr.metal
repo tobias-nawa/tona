@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Kernels of the LiLiCorr GPU scorer on Metal (arch/nemotron_h/lilicorr.mm): scale+bias, exact two-stage top-K with
 // 5-dim feature extraction, LayerNorm+feature MLP, 4-stream node sum, biased multi-head attention, factor concat,
 // L2 norm with vector_eps clamp, and scaled cosine lattice scoring.

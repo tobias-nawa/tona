@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Scoring of family A answers (exact match after normalisation) and extraction of family B code."""
 
 import ast

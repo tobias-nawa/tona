@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Read-ahead of a pass's n-gram rows (TONA_PLE_PREFETCH, on by default on macOS, off elsewhere). The table is a
 // file mapping larger than the RAM; copying its rows one after the other faults each uncached page in turn, one SSD
 // read at queue depth 1 (5.4 ms per decode pass in slow server starts on an M1 Max,

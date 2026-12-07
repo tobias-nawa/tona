@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Batched Tensor-Core prefill engine for Kolibri 1.1 (kolibri1) on CUDA.
 #include <algorithm>
 #include <cmath>

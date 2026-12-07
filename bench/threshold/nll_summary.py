@@ -1,4 +1,6 @@
 #!/usr/bin/python3 -I
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Summarise the delta-NLL runs of nll_all.sh: per stage and text, pooled over py / cpp / sh, and over the two
 benchmark contexts. Writes WORK/nll/stages.json for curve.py and prints markdown tables.
 

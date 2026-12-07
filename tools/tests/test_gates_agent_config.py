@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 import agent_config
 import pytest
 from conftest import commit_all, git, write

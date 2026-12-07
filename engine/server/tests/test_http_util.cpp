@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Helpers of the HTTP routes: ids, server-sent events, error bodies, and the waits that watch a job.
 #include <atomic>
 #include <chrono>

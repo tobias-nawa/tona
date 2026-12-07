@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // int8 path: unpacking of IQ2_XS, IQ1_S, and IQ1_M into a Dec, with 4 KB LDS-resident lookup tables (2-bit-packed
 // ternary grid shrinks d_iq1s_grid from 16 KB to 4 KB so both fit alongside k_mega and 2-WG/CU gemm_q2_swiz).
 // Part of matvec_dev.h; do not include on its own.

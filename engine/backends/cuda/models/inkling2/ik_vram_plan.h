@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Pure host VRAM budget planner for CUDA Inkling-2-Mini (inkling2_loop): decides context length and how many routed
 // experts per layer reside in VRAM vs zero-copy mapped host RAM. Keeps the 100 % VRAM fast path on 16+ GB GPUs.
 #pragma once

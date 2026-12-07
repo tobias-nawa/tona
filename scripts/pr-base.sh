@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # The base of a pull request for `git diff BASE...HEAD` and `BASE..PR_HEAD` in CI: prints one commit, or nothing when
 # EVENT is not pull_request (a push has no base).
 # usage: scripts/pr-base.sh EVENT BASE_REF

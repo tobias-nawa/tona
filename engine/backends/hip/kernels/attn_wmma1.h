@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include "backends/hip/kernels/wmma_f16.h"
 // The flash-attention kernel with WMMA over the sparse selection (QSA prefill), first form: see k_attn_wmma below.
 // Device code only, included by prefill_attn.hip (there is no -fgpu-rdc). Kept unchanged as the byte-for-byte

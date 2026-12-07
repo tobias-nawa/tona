@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // backend/expert_route.h (softmax, top-k, OEA, union) against a literal copy of the code ExpertSelect had before the
 // move: random router logits with ties, NaN and infinity, one to eight tokens, OEA on and off. Argument "variants" runs
 // the other OEA settings (the config is read from the environment once, so a second process).

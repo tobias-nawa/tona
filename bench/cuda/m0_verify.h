@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Host verification helpers for M0: bit-exact dequant, matvec determinism/accuracy, GQA and DeltaNet CPU oracles.
 #pragma once
 #include <cmath>

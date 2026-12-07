@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // WMMA prefill attention and sparse-indexer scoring for Kolibri 1.1 (head_dim = 128, G = nh/nkv <= 16):
 // 1. k_kolibri_sliding_wmma: 8 waves/block (1 token x G heads per wave), staging 64 FP16 KV cells in LDS.
 // 2. k_kolibri_sparse_score_wmma: 8 waves/block, staging 64 NVFP4 keys as exact FP16 in LDS for WMMA scoring.

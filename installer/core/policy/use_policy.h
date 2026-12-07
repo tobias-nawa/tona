@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // A use policy that a publisher sets beside the licence of a model and that binds on download or use (Inkling: the
 // Model Acceptable Use Policy). The licence needs no click of its own (licence.h); a policy does: the download does not
 // start before the user has read its text and accepted it, and the acceptance is recorded next to the model files.

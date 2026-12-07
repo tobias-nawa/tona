@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The pin selection of backend/expert_tiers.h: budget respected, global ranking, determinism, the VRAM seed weight.
 #include <cstdint>
 #include <vector>

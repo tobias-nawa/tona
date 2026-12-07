@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """The wizard of `tona setup` in a real pseudo-terminal: raw key bytes in (as a terminal sends them), the text it draws
 out. Covers what the in-process tests cannot: the event loop, the parsing of escape sequences, the exit code.
 Standard library only (Linux and macOS). Usage: test_tui_pty.py PATH-OF-tui_main"""

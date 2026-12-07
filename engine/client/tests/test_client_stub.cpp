@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The feed against a stub HTTP server with a recorded-shape /status: the poller thread of tona, the typed view and
 // the Start page, and what the screen shows when the server goes away. Port 8673 is the test port of this work; the
 // server on 8662 is never touched.

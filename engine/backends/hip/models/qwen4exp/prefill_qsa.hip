@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include "backends/hip/kernels/wmma_f16.h"
 // Prefill kernels of the quantized self-attention (QSA) layers before the attention itself: preparation of q/K/V and
 // the indexer, scoring of the pool blocks and the top-k selection.

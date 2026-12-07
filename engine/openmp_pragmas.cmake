@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # OpenMP for the host code of sources compiled as HIP language.
 #
 # find_package(OpenMP) adds -fopenmp for C++ sources only. A source that is compiled as HIP (set_source_files_properties

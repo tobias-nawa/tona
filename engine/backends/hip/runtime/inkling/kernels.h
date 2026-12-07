@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Small GPU operations of the Inkling-2-Mini forward pass (runtime/inkling/forward.h): one kernel per step, activations
 // in F32, same arithmetic as the CPU oracle's primitives (cpu/ref_inkling_ops.h). Every operation works on `tokens`
 // consecutive tokens (decode: 1; prefill: a chunk), laid out [token][...]. Operations with many parameters take them as

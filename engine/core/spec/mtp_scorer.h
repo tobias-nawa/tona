@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Low-rank scorer of the LM head for the dynamic rows of the MTP draft head (host side, no GPU): basis B = the top
 // right singular vectors of the head W (subspace iteration on W^T W, as in vLLM 59740 and llama.cpp 30380), scorer
 // row i = W_i B as int8 with a scale per row. Built once per model and kept in a file next to it.

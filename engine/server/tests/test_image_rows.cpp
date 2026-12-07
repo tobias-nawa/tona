@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // A virtual token id never reaches an embedding table: the row lookup of the backends either serves it from the
 // encoder's rows or throws.
 #include <vector>

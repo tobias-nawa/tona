@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Forward pass of Inkling-2-Mini (model/inkling2_loop.h) on the GPU, version 1: one kernel per step, activations in
 // F32 (F16 inputs of the GEMMs in a chunk), KV caches in F32, all weights resident in VRAM (the embedding stays on the
 // host). Decode runs one token per call, the prompt a chunk of tokens per call, layer by layer: a visit's operations

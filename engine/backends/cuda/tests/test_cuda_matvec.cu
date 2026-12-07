@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Tensor-Core and multi-row matvecs (kernels/matvec_mma.h, matvec_q8_rows.h, matvec_rows.h) and the production
 // dispatch (launch_matvec) against the kernels they replace, bit for bit, for NVFP4, Q8_0, IQ2_XXS and BF16 at
 // NB = 1..8, on random weights. Needs the GPU, no model file. With --bench: GB/s of every variant on the Bolt shapes.

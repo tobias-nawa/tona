@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Structs and limits the host shares with the megakernel (gpu/mega_kernel.h): one step of the program, the per-pass
 // parameters and the mailbox in host memory.
 #pragma once

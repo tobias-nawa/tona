@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Print the register profile of the gfx1200 kernels of an engine build.
 
 Spills decide how fast the persistent megakernel runs, so this lists VGPRs, SGPRs, spills and scratch per kernel from

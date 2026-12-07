@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Checks that the machine is quiet before (and after) a measurement.
 
     python3 tools/quiet_check.py --json > work/quiet-before.json   # before the run

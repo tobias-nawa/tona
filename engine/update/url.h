@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Minimal absolute-URL splitting for the fetcher (http and https only)
 #pragma once
 

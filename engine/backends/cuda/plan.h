@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Pure host-side planning helpers for the CUDA backend (VRAM budget, offload slot arena, LRU cache, watchdog).
 // Has no CUDA runtime headers so it compiles and is unit-tested under ctest -L unit even with -DTONA_BACKEND_CUDA=OFF.
 #pragma once

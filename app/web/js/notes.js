@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The Notes tab: the page tree on the left, the editor and the rendered page in the middle, backlinks and versions
 // under the page. Everything works without the engine. Page text only ever reaches the screen through the renderer
 // of markdown.js (DOM nodes) or as the value of the textarea.

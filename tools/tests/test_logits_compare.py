@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """tools/logits_compare.py: a dump padded beyond the tokenizer vocabulary is cut to the common width."""
 
 import logits_compare

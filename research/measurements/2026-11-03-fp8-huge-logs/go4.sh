@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 S=/var/tmp/claude/fp8text; R=/var/tmp/claude/fp8huge/run.sh
 for arm in on off; do
   extra=()

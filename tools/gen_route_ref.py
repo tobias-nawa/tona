@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Reference values of the two routing policies for engine/core/tests/test_route_policy.cpp and test_gpu_route_sig.hip.
 
 Written from the definitions of the policies in float64 and independent of engine/models/nemotron_h/route_policy.h:

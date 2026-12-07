@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Moves the repository to the target layout and rewrites every reference, on a branch or on main.
 
 Usage:

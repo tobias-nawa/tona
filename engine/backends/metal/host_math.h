@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Host-side numbers of a pass that depend only on the position and the token history, as
 // engine/models/qwen4exp/ref/ref_qwen4exp.cpp computes them: the RoPE table, the n-gram rows of the PLE lookup and the
 // cell counts of the QSA indexer; and the buffer windows over the weight files. Plain C++, tested without a GPU

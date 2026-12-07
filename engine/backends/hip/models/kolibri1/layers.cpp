@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Kolibri 1.1 attention layers (sliding-window ring + NVFP4 token-level indexed sparse) and leading dense FFN.
 #include <cmath>
 #include <cstdint>

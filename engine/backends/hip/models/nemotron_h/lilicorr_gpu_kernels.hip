@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Standalone HIP kernels for the LiLiCorr DFlash speculative decoding scorer (gpu/lilicorr_gpu.h).
 // Compiled in its own translation unit outside k_mega, so target megakernel VGPRs are completely unaffected.
 #include <hip/hip_runtime.h>

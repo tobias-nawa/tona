@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The KernelSet of a megakernel with a test-only profile (probe_kernels.h): one instantiation of k_mega per width
 // class, the probe of its resources and the launch, in the translation unit of the profile (no -fgpu-rdc).
 #pragma once

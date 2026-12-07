@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Tests for the eviction credit: the protocol between a waiting block and the host (gpu/wait_clock.h,
 // evict_extend) and the host's answer (gpu/evict_counter.h), on the CPU. The host is simulated inside sleep().
 #include <cstdio>

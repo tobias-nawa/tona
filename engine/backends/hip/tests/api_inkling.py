@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Inkling-2-Mini through the real tona-server: two chat requests over the OpenAI route, greedy.
 
 Usage: api_inkling.py TONA_SERVER MODEL.gguf

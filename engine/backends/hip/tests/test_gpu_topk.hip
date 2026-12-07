@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // k_topk (gpu/prefill_topk.hip) and op_topk of the megakernel (gpu/mega_op_topk.h) against a CPU reference of the
 // selection rule: the n_top best pool blocks, ties go to the earlier block, cells ascending, then the tail of the not
 // yet pooled positions. cells and ncells must match byte for byte for every input, because the attention reads the

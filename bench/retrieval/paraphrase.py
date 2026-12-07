@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """The paraphrase query set: items for offline writers, the overlap filter, the assembled set.
 
     python3 bench/retrieval/paraphrase.py items  --rev <commit> --out work/retrieval/para      # sample, write batches

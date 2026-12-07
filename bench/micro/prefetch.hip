@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Prefetch into the Infinity Cache: read 10 MB cold (after 256 MB of other data), warm (twice), after s_prefetch_data
 // and after a read kernel used as prefetch. Build: hipcc -O3 --offload-arch=gfx1200 prefetch.hip -o prefetch
 #include <hip/hip_runtime.h>

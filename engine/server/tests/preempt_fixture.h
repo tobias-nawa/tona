@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Multi-slot stateful mock Backend for Stage 2c preemption and park/resume unit tests.
 #pragma once
 

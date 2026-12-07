@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // What does hipMemUnmap cost when the GPU is idle and when a persistent kernel is running, does one call over many
 // chunks cost less than one call per chunk, how long does a kernel that reads the kept chunks stall while others are
 // unmapped, and does remapping the same virtual address with a new handle corrupt data (ROCm/TheRock #8744)? Needed for

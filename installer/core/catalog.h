@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The models and expert profiles that tona carries. tools/gen_installer_data.py turns toolchain/models.toml
 // and toolchain/profiles/ into C++ at build time, so revision, size and SHA-256 of every file are part of the signed
 // program: nothing about what gets downloaded is read from the machine or a server.

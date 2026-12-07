@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Multi-query depth mix for Inkling-2-Mini prefill (nq in 2..4): one block per token reads each state once for all nq
 // queries (3-4x less HBM traffic than launching dim3(nq, tokens)), with optional fused post-RMSNorm.
 // Included by runtime/inkling/kernels.hip.

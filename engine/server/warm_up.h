@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Warm-up after the load, before the server reports ready: one short prompt and a few tokens through the full path.
 // The first request of a server start runs its 2K prefill at about 1,200 tok/s, the same request after any earlier one
 // at about 1,430 (+18.5 %, 12 of 12 starts against 1 of 12; research/measurements/2026-12-01-coder-prefill-states.md):

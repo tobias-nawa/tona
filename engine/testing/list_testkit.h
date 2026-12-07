@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Shared by the tests of the model list (installer and client): n synthetic models over six purposes, in every state
 // the list knows, and the purposes with coding and knowledge on.
 #pragma once

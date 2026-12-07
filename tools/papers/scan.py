@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Paper scan: arXiv and GitHub by date window, complete pagination, coverage book. See README.md."""
 
 import argparse

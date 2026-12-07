@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Key selection of the indexed layers of Kolibri 1.1, written straight from the rules of research/77-kolibri-port.md
 // section 2.2 (Transformers Kolibri1_1Indexer is the reference): a pool of candidate keys, then the best keys of the
 // pool plus the sinks and the recent keys. One query at a time, the plain way: no cache of block summaries.

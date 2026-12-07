@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """tools/gates/go.py starts scripts/go.sh through Git Bash on Windows and directly elsewhere."""
 
 from pathlib import Path

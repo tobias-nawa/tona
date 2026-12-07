@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Math that CPU and GPU must execute bit-identically (an expert is computed by one side or the other depending on
 // the cache state). Only basic IEEE operations in a fixed order, fma explicit; nothing may be contracted (GPU: the
 // pragma below, CPU: -ffp-contract=off for the including file). The vector version in cpu/experts.cpp performs the

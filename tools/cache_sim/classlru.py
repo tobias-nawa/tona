@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """ClassLRU of llama.cpp #31233 (src/llama-moe-cache.cpp at the head commit), optionally with the CRF admission of
 #31286: one LRU list per class, class = floor(log2(CRF)) at the last use, victim = the list head with the largest
 age / 2^class, never an expert the current batch selects."""

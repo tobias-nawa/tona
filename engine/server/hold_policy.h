@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // How long the GPU clock is held after a response: derived from the pauses this server has seen, not a fixed time
 // (TONA_CLOCK_HOLD, research/60-gpu-clock-ramp.md). Free of the GPU and of threads so a unit test runs it.
 #pragma once

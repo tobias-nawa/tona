@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The helper file of the draft pass: per layer one SwiGLU FFN d -> h -> d.
 // Layout, little endian: "TONAHLP1", u32 n_layer, u32 d, u32 h, u32 whole, then per layer F32 gate[h][d], up[h][d],
 // down[d][h].

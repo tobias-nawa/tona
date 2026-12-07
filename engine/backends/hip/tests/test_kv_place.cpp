@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // gpu/kv_place.h: how much of the KV cache sits in VRAM, by position, for a budget
 #include "backends/hip/runtime/kv_place.h"
 #include "testing/test_support.h"

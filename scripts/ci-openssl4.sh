@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Builds OpenSSL 4 from the pinned release tarball and installs it under PREFIX (CI job engine-openssl4; also runs
 # on a developer machine: nothing outside PREFIX and WORKDIR is touched). Tona uses only the EVP, PEM, BIO and X509
 # interfaces; the job checks that the updater and its tests still build and pass against the 4.x series.

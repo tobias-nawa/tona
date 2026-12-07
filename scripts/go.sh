@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Runs the pinned Go toolchain of tona-app: `scripts/go.sh ARGS` is `go ARGS`, `scripts/go.sh gofmt ARGS` is gofmt.
 # The archive comes from go.dev/dl, is checked against its SHA-256 in toolchain/go.toml and unpacked into
 # work/go/<version>/ once. On Windows it runs in Git Bash (Git for Windows). A distribution's Go is never used: its version and its settings (Fedora sets

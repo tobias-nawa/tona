@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // `tona claude|opencode|junie|pi [folder] [agent options]`: makes sure a server runs, runs the agent in the folder
 // with the settings of this one invocation (agent.h) and, if it started the server itself, asks on exit whether to
 // stop it again (about 25 GB RAM pinned, almost all of the VRAM).

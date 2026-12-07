@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Pool of loaded/loadable model slots keyed by model ID, each with its own ModelLifecycle.
 // Single-model servers register one default slot; multi-model servers can register additional slots and route
 // OpenAI/Anthropic requests by the requested "model" field.

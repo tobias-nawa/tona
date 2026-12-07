@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Host memory as GTT buffers (HSA_USERPTR_FOR_PAGED_MEM=0, backend/runtime_env.h): the kernel limits their sum
 // (mem_info_gtt_total, half of the RAM by default: 32.5 GB on the reference PC), userptr memory is not limited by it.
 // Pure functions, so they are unit-tested without a GPU; the sysfs and HIP side is gpu/gtt.cpp.

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Checks a GGUF against the description of its architecture (every tensor bound and shape-checked) and shows the
 // weight plan; for the Coder also the VRAM budget of this machine.
 // Usage: tona-model FILE.gguf [--ctx TOKENS]

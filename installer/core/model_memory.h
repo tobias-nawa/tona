@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Model-derived VRAM and RAM footprint profiles for the installer modules (hip_gfx1200, cuda_nvidia).
 // Replaces per-module hardcoded Coder constants (VRAM_BASE_GB=6.3, PIN_ALL_GB=31.6) with a single table keyed by
 // catalog model ID, falling back to the Coder profile when a model ID is unknown.

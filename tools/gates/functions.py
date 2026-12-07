@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Function gate (lizard): per function at most 80 lines, cyclomatic complexity 15, 6 parameters.
 
 Languages: C++ (also .hip, .cu, .mm, .metal), Python, and Go and JavaScript of tona-app (app/).

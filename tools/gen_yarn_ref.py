@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Reference values of the YaRN frequencies for engine/models/tests/test_rope_yarn.cpp.
 
 The code follows transformers `_compute_yarn_parameters` (modeling_rope_utils.py) line by line, in float64 and without

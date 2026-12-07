@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Residual step of models with one plain residual stream (Ornith, Bolt): R' = R + y, xn = RMSNorm(R') * w, int8 for the
 // next matvec. The Coder's steps (OP_COMBINE_NORM, OP_HC_MIX_QUANT in mega_op_norm.h) assume four gated streams and a
 // per-stream sigmoid; this one has none of that. Without y it is the norm of the embedding or of the last residual

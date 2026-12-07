@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Updater (update/) and its tests
 # Updater (docs/use/update.md): signature check, download, install. Needs OpenSSL for HTTPS and Ed25519; only `tona` and
 # the update tests link it, so no other program of the reference build gains the dependency. The httplib macro is

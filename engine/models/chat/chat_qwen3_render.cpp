@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Chat template rendering of the Qwen3 family: the layout (system block with tools, user/assistant/tool turns) as
 // pieces
 #include <stdexcept>

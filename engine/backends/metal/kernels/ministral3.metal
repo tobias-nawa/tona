@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Kernels for mistral3 (Ministral 3 14B Instruct): NORM (interleaved) YaRN RoPE with precomputed double-precision
 // cos/sin tables from the host (including Llama-4 query temperature scaling), fused with KV cache store, plus
 // decode-fused Q4_K gate+up+SwiGLU and Q+K+V projections (8-lanes-per-superblock Q4_K dot product, 100 % width

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The keepalive's window (keepalive.h): nothing before the first pass, nothing while passes come faster than the
 // interval, due inside the window after a pass, not after
 #include "backends/metal/keepalive.h"

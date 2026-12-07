@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # shellcheck shell=bash
 # Activate the engine toolchain: source toolchain/env.sh
 # Puts ROCm 10.1 from work/rocm-10.1 (scripts/setup.sh) ahead of everything from the system.

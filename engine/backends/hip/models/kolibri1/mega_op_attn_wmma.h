@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Unified RDNA4 WMMA Split-K GQA-12 decode attention for Kolibri 1.1 (both f16 sliding ring and NVFP4 sparse gather).
 // Reuses fa::Tile<128> (fattn_tile.h) inside c.sm with zero extra LDS bytes.
 #pragma once

@@ -1,4 +1,6 @@
 #!/usr/bin/python3 -I
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Selection rule, fixed before the first variant run (README.md): by reference behaviour only, never by variants.
 
 Usage: select_tasks.py SELECTION_RUN CLOSED_BOOK_RUN -> WORK/tasks/selected-<SELECTION_RUN>.json

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Unit tests for Inkling-2-Mini VRAM and MoE host-RAM expert offload planning (models/inkling/vram_plan.h).
 #include <cstdio>
 #include <exception>

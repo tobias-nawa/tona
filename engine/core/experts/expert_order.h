@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Which experts a layer's cache holds and in which order they are replaced: plain LRU or ClassLRU. Host code only, the
 // same for every backend that keeps experts in fast memory; a slot is an index, what lives behind it (VRAM, a buffer)
 // is the backend's.

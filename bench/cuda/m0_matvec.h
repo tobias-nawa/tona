@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Deterministic CUDA dense and batched-expert matvec kernels (B = 1, 2, 4, 8) for all 12 Tona quant formats.
 // Fixed per-lane sub-block stride and fixed butterfly reduction ensure bit-identity between B = 1 and B = 2, 4, 8.
 #pragma once

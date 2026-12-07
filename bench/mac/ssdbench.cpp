@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // SSD reads on macOS for expert-sized blocks: pread from N threads (queue depth = threads, one request each),
 // random offsets aligned to the block size or sequential, with or without the page cache (F_NOCACHE).
 // Output: one JSON line per point. Plan and evaluation: research/measurements/2026-11-11-mac-ssd.md

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Building blocks of the prefill: unpack weights from the GGUF format to f16, and the f16 GEMM with WMMA (gfx12).
 // Y[T x N] = X[T x K] * W[N x K]^T, W row by row as in the GGUF (one output per row), X one row per token.
 // Kernel measurement: research/measurements/2026-10-23-gemm-wmma.md (36-52 TFLOPS at T = 4096).

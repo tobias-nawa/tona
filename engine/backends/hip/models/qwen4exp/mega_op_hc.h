@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Fused hyper-connection (gated residual) ops for qwen4exp:
 // 1. OP_GR_DOWN: intra-block split-K=2 Q8_0 down projection with interleaved sub-blocks (keeps all 512 waves busy and
 //    keeps the active qxn window L0-resident across waves) plus split-K=16 Q8_0 inject rows (blocks 0..n_inj-1).

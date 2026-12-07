@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Checks a backend against the CPU reference (cpu/ref.cpp, f32) step by step: every prompt token and then greedy
 // continuation from the backend's own top-1, comparing the logits of each step (largest absolute difference, relative
 // to the largest reference logit, and top-1). Backend-neutral: takes any backend the program links (--backend).

@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Offline comparison of Tona's expert cache policies with the reuse-distance predictor and the cache-aware routing of
 CECAR (arXiv 2611.20119), on a TONA_ROUTE_TRACE_P file (router logits per token, layer and pass).
 

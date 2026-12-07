@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Test-only profile of the matvec phase with the IQ2_XXS, IQ2_XS and IQ1_S loops of Inkling (probe_kernels.h): k_mega
 // runs OP_MATVEC steps only, as it does for a model whose profile names ExtraQuants::kInkling.
 #include "backends/hip/probe/probe_kernels.h"

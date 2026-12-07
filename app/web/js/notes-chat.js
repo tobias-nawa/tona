@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The chat about the notes, in the right column of the notes view. The model works on the notes through functions that
 // tona-app runs; this file only shows the conversation, the questions before big deletes and the undo of a task. All
 // text goes in with textContent.

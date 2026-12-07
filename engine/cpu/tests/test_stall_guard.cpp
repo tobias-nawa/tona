@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // cpu/stall_guard.h: a stall needs several slow calls in a window, steal in it, and no major fault.
 #include "cpu/stall_guard.h"
 #include "testing/test_support.h"

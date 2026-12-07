@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Model description for qwen4exp (Qwen3.8-Flash-Next) read from a GGUF: hyperparameters, the tensors of each layer
 // with checked shapes, and the weight plan (what is read per token, what lives where).
 // Structure and formulas: research/06-qwen38-architecture.md.

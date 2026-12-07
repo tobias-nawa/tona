@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Ada/Blackwell (sm_89+) FP8 E4M3 tensor-core GEMM with F32 accumulation and per-row dynamic scaling:
 // y[n_tok][out_rows] = (x8[n_tok][k] * W8[out_rows][k]^T) * sx[t] * sw[n].
 // Uses mma.sync.aligned.m16n8k32.row.col.f32.e4m3.e4m3.f32 (2x GeForce FP16-F32 rate, zero FP16 overflow)

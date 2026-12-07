@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Prompt token ids of a request with images: scaffold and text as encode_chat, an image piece as <|vision_start|>, its
 // rows (virtual ids, vision/image_tokens.h) and <|vision_end|>.
 #pragma once

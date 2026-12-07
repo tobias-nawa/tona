@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Coalesced 2-thread/row, 16-weight/thread FP16 GEMM weight loaders for F16, Q5K, Q6K, IQ4NL, IQ2XXS, IQ2XS, IQ2S,
 // IQ1S, IQ1M, and IQ3XXS (included from gemm_load.metal). Eliminates the generic 8-weight float v[8] -> half fallback.
 

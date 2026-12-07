@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // CUDA kernels for the Inkling-2-Mini DSpark drafter (3-layer non-causal GQA backbone with per-layer target feature
 // mixing + RNN Markov head). All sums in FP32; single-pass GPU argmax + softmax max-prob over the 200K vocab.
 #pragma once

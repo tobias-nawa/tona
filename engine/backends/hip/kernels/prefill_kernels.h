@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Arguments and launchers of the prefill kernels. A kernel takes one struct by value (the argument buffer is the same
 // as with separate parameters: same order, same alignment); the launcher next to the kernel computes the grid. The
 // host code in prefill_*.cpp only sees this header, because a kernel can only be launched from its own .hip file.

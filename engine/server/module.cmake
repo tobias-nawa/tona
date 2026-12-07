@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Server (server/): the chat and API library (tona_chat_lib), the source list of tona-server (TONA_SERVER_SOURCES;
 # the program is defined in apps/module.cmake) and the tests that compile server sources
 set(TONA_SERVER_SOURCES

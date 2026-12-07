@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Unpacking of weights from the GGUF formats to f16 (one thread per matrix row and 32-value sub-block): the kernels,
 // launchers and the launch loops. gemm_dequant.hip and gemm_dequant_bolt.hip name the formats they instantiate.
 #pragma once

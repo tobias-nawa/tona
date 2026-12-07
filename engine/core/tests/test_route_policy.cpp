@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The routing policies of backend/route_policy.h as the CPU side runs them (backend/expert_route.h): both policies
 // against the float64 reference of tools/gen_route_ref.py (experts exactly, weights within float rounding), the rules
 // of the sigmoid policy one by one (clean logits, bias decides the choice only, scale, floor of the sum, ties), the

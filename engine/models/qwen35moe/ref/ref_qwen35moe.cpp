@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include "models/qwen35moe/ref/ref_qwen35moe.h"
 
 #include <format>

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Buffer allocations and KV geometry for Kolibri 1.1 (models/kolibri1/program.h).
 #include <algorithm>
 #include <cstdint>

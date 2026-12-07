@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Mamba-2 SSM kernels: causal conv1d+bias+SiLU, coalesced decode scan, register-resident prefill scan,
 // and fused SiLU-gated group RMSNorm. Architecture-agnostic pure math (no ArchId or model headers).
 #pragma once

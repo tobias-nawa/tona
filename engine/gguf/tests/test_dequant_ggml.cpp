@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Dequantization against ggml (llama.cpp b11822): random blocks of all types and, with TONA_MODEL=<part 1 of the GGUF>,
 // real rows of every tensor. Compared bit by bit.
 #include <cstdio>

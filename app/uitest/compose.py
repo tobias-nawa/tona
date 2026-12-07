@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Our picture and the design draft's picture of the same view, side by side in one file (<view>-compare.png). The
 draw runs in the browser (canvas), so no image library is needed. Draft pictures are named like ours:
 `<view>-<desktop|phone>.png`; a view without a draft picture is listed and skipped."""

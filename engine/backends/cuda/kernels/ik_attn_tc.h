@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Inkling attention for wide passes on tensor cores (FlashAttention-2 style, mma.sync m16n8k16, F16 in, F32 out):
 // a block takes the query heads that share one KV head (up to 4) and 32 consecutive queries and walks the keys in tiles
 // of 32; the K and V tiles are loaded once for all the heads. The rank-16 relative bias

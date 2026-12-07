@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Chunked Tensor-Core prefill engine for qwen4exp (HC + PLE + DeltaNet + QSA TC/sparse + double-buffered PCIe MoE).
 #pragma once
 #include <cuda_fp16.h>

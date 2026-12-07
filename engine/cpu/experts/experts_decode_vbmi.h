@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // AVX-512 VBMI super-block unpacking for IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS and IQ3_S.
 // Packs the grid tables at compile time (2 bits/weight for IQ2, 4 bits/weight for IQ3) so 64 lookups run in parallel
 // via vpermi2b without scalar table loads, and computes even-parity signs via vpermi2b on ksigns_iq2xs[128].

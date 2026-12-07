@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """tools/migrate_paths.py on a small repository: moves, include rewrite, idempotence, two-commit flow, check mode."""
 
 import contextlib

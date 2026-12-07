@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Step kinds of the megakernel program and the limits the kernel (gpu/mega_kernel.h) and the host code agree on.
 #pragma once
 

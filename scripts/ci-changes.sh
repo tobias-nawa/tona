@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Which areas a change touches, as `name=true|false` lines (appended to $GITHUB_OUTPUT when set).
 # usage: scripts/ci-changes.sh EVENT BASE HEAD
 # The jobs of tests.yml, fuzz.yml and check.yml read these lines (the `changes` job of each workflow; the table of

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // One visit of a layer in gpu::inkling::Forward for the T_ tokens of a call: depth mix and controllers, attention, the
 // residual rule of the blocks, the MoE. Order and arithmetic as ref::Inkling2Oracle::layer.
 #include <algorithm>

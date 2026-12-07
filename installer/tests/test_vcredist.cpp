@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The Visual C++ runtime step of the Windows install: what the script does before it runs Microsoft's installer, and
 // that the plan carries the step on Windows only. Nothing is downloaded or run.
 #include <algorithm>

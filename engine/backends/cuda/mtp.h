@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Embedded MTP speculative drafter for qwen35moe (blk.<n_layer>) on CUDA with truncated LM head and CUDA Graph steps.
 #pragma once
 #include <cuda_runtime.h>

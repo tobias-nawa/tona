@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Fetches a pinned model from toolchain/models.toml into work/models/<name>/ and verifies the SHA-256.
 
 Existing files (e.g. from another engine's model directory) are linked after verification instead of downloaded:

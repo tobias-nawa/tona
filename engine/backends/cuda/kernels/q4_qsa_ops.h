@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // QSA sparse indexer, exact O(N) radix top-K block selector, and sparse-cell GQA kernels.
 // Architecture-agnostic pure math kernels (no ArchId or model headers).
 #pragma once

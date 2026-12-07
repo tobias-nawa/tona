@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // On-demand model lifecycle: loads the model on first request, unloads it after an idle timeout (or on request) to
 // free VRAM, and exits the server process when nothing is loaded. Free of the GPU and GGUF so unit tests exercise
 // every transition and race directly.

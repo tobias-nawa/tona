@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The drive under work/: which device, which kind, how fast. With little RAM the engine reads experts and, for every
 // token, rows of the n-gram table (PLE, 28.8 GB) at random offsets from it; then the drive decides the speed.
 #pragma once

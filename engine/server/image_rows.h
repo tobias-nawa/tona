@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Rows of the images of one request for the prefill: finds the image behind a virtual id and encodes it on first use
 // (an image whose rows lie in a cached prefix is never encoded). The last few images stay encoded between requests,
 // so a conversation that keeps a screenshot in its history pays for it once.

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The tensors of one expert in the order they lie in a cache slot, and where. A gated layer (the Coder, Ornith) has
 // gate | up | down; an ungated one (Bolt: up and down only) has up | down, so its up part starts at the slot's start.
 // The slot layout itself is set once per layer in ProgramBuilder::init_cache_layout; everything that copies experts

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Deterministic MoE expert activation, fixed-point placement-invariant combine, and bounded host-flag wait.
 // Bit-exact match to engine/cpu/detmath.h so GPU resident experts and CPU offloaded experts sum identically.
 #pragma once

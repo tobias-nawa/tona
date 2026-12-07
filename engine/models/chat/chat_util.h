@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // String helpers shared by the chat renderer and the output parser
 #pragma once
 

@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """The release check of the needed libraries: a library that is neither shipped nor of the base system is reported."""
 
 import sys

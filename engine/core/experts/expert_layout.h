@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // How many experts each layer has. The Coder has the same number in every layer; models with pruned or unevenly sized
 // layers have a different one per layer. Every table that is indexed by [layer][expert] (the usage counts, the profile
 // file) is stored flat, with offset(l) as the first entry of layer l, so that no code assumes `layers * experts`.

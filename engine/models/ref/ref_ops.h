@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Operations of the CPU reference as pure functions on spans and tensors, shared by the oracles of every architecture
 // (docs/architecture/model-architectures.md section 3.6). Math in F32, dot products in double, weights dequantized row
 // by row: slow and simple, the arithmetic the GPU kernels are checked against. An oracle composes these; it adds no

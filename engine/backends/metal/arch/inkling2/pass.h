@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // One forward pass of Inkling-2-Mini (inkling2_loop) on Metal, encoded onto a command encoder. Runs the visit list of
 // Inkling2Hparams::schedule() (prelude, loop_count core passes with cross-pass controllers, postlude).
 #pragma once

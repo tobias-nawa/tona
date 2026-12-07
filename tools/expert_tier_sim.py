@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Offline replay of a TONA_ROUTE_TRACE file over the expert tiers (docs/architecture/expert-tiers.md).
 
 The trace holds, per layer and pass, the union of the experts the pass needs

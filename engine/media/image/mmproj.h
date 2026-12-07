@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The vision tower of a model: the published `mmproj` GGUF (general.architecture "clip"). One projector family per
 // loader variant; this one reads `qwen3vl_merger` (Qwen3.5 / Qwen3.8 ViT: patch 16, 2 x 2 merge, learned positions,
 // 2D rotary attention). A tower of another family fails at load with its projector name; it does not guess.

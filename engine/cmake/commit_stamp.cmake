@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Writes `git describe` of the source tree to a stamp file next to tona-server, when tona-server is (re)linked.
 # scripts/ab_plan.py reads it, so a measurement names the commit that was built, not the HEAD at run time.
 # Run as: cmake -DSRC=<source dir> -DOUT=<stamp file> -P commit_stamp.cmake

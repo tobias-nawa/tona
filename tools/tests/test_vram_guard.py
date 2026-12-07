@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """The VRAM safety rules without a GPU (tools/vram_guard.py, tools/vram_balloon.py ladder)."""
 
 import time

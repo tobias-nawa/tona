@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Dumps the logits of a model for a fixed token sequence, teacher-forced, so another engine's logits on the same ids
 // can be compared with them (tools/logits_compare.py). Works for every architecture with a backend or an oracle. Usage:
 // tona-logits-dump MODEL.gguf IDS.txt OUT.bin [--last K] [--width W] [--ctx N] [--oracle] [--max N] [--prefill]

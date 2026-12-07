@@ -1,4 +1,6 @@
 #!/usr/bin/env python3 -I
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Asks the fixed chat prompts (bench/chat/prompts.txt) once each and stores the answers.
 
     run.py URL OUT.jsonl [SAMPLING_JSON]

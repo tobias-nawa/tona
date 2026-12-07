@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // PrefillRun: the LM head check (negative log-likelihood), the MTP entries of the prompt, and what the prefill leaves
 // behind for the decode path (tokens, MTP state, drafter features, returned slots).
 #include <algorithm>

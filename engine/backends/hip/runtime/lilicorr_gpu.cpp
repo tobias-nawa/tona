@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Host orchestration for the standalone GPU LiLiCorr scorer (gpu/lilicorr_gpu.h) and Mega::fetch_draft dispatch.
 #include "backends/hip/runtime/lilicorr_gpu.h"
 

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Finding and verifying a release: fetch the signed manifest, check signature and schema, compare seq.
 #pragma once
 

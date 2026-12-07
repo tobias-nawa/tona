@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Device-side pieces shared by the GEMM kernels (gemm_f16.hip, gemm_q.hip, gemm_fp8.hip): vector types, tile
 // geometry, mapping of a block to its tile, the WMMA step and the epilogue that writes an accumulator tile.
 // Everything is inlined into the kernels; there is no -fgpu-rdc, so a header is the only way to share it.

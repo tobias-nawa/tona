@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Separate megakernel translation unit for Bolt's DFlash / LiLiCorr drafter (NemotronHDraftProfile).
 // Isolated from arch/nemotron_h/kernel.hip so MegaKernel(&k_mega<NemotronHProfile>) compiles with identical ISA and
 // VGPR budget.

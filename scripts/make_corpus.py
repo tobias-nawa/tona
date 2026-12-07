@@ -1,4 +1,6 @@
 #!/usr/bin/python3 -I
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Builds the code corpus that scripts/ab.py cuts its long prompts from, out of one fixed git commit.
 
 Usage: scripts/make_corpus.py [--commit SHA] [--out FILE]

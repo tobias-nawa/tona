@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // One request on its way through the server: filled by the route, worked on by the engine thread, read by the
 // route's HTTP thread
 #pragma once

@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Coverage gates: measure host C++ and Python, enforce the floor and the patch threshold.
 
 Usage:

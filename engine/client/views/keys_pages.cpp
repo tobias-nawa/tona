@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The keys of each page of the control centre
 #include <algorithm>
 

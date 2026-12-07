@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Unpacking of IQ2_XS and IQ1_S weights to f16 and E4M3 (Inkling); a unit of its own so that the machine code of the
 // Bolt units does not move (kernels: gpu/gemm_dequant_dev.h). The unpackers of the other formats stay unused in this
 // unit

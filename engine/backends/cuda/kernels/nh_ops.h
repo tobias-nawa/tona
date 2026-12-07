@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Sigmoid+bias MoE router, squared-ReLU, latent fixed-point MoE combine, and plain GQA (HD=128 TC FA2 + decode)
 // kernels. Architecture-agnostic pure math (no ArchId or model headers).
 #pragma once

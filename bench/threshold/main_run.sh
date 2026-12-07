@@ -1,4 +1,6 @@
 #!/bin/bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # main_run.sh: the stage runs of part 2 from one build (BUILD, default w76). Each run holds the GPU lock on its own;
 # afterwards two minutes of waiting give other workers room for short runs. Resumable: finished labels are skipped.
 set -u

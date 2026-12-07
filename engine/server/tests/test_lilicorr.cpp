@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Unit tests for LiLiCorr DFlash (cpu/lilicorr, cpu/dflash, server/drafter_factory, server/draft): hand-verified
 // math (attention sinks, NVFP4 scales, asymmetric attention bias, L2 norm clamping, greedy walk), end-to-end tiny
 // NemotronHMoe + LiLiCorr / DFlash2 drafters, refusals, and server Generator fixed-block wiring.

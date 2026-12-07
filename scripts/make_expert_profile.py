@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Count which experts a model uses on a mix of code and prose and write its expert profile.
 
 The profile (engine/core/experts/expert_profile.h) seeds the VRAM expert cache and ranks the pinned experts at start, so

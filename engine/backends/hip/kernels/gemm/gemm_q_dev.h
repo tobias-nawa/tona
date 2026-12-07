@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // GEMM with the weights in GGUF format: each block unpacks the 128 rows of its output tile into the LDS per K step,
 // without an f16 copy in memory. For experts with few tokens per chunk. The kernels and the launch planning are
 // here; gemm_q.hip and gemm_q_bolt.hip each name the formats they instantiate (a format of one architecture does

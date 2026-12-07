@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Restore points and stashed state: save and load the state in VRAM, stash it to and from the host, reset.
 #include <chrono>
 #include <cstring>

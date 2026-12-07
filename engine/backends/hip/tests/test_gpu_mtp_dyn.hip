@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The steps of the dynamic MTP head rows (gpu/mega_op_mtp_dyn.h) against a CPU reference: projection, scores and
 // selection per partition (valid, unique, not excluded rows; every row clearly above the boundary is in) and the
 // rows copied for the selected tokens. Needs the GPU, no model.

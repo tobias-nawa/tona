@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 package notes
 
 // A task is what one chat request did: every change it made carries the same task id, and one undo takes them all

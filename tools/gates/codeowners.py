@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """CODEOWNERS gate: the paths that decide what agents read and what runs on a machine stay with the maintainer.
 
 Usage: codeowners.py   (reads .github/CODEOWNERS and the tracked files; no arguments)

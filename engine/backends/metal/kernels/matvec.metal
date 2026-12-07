@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Mat-vecs y = W x over any decoded weight type for B tokens at once (x [B][k], y [B][rows]); every token is computed
 // with the same arithmetic as alone (rows_dot keeps the tokens apart), so all widths give bit-identical results.
 // Dense matrices run with one slot; routed experts with one slot per chosen expert and B = 1: slot s reads expert

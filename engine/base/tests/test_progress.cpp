@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Startup progress and the prefill counters behind /status.
 #include <thread>
 #include <vector>

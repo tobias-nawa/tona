@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Prefill attention kernels against each other (test_gpu_fattn --prefill-cmp and --prefill-bench): the wave kernel
 // (gpu/fattn_wave.h) and the tile kernels must give the same bits for every group size and ragged token count; the
 // bench times them in one process and reports the TFLOPS of the causal pairs against the WMMA peak. Included by

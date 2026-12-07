@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Known noise: table, use in the stop rule (one round may decide), simulation, proposal of updates."""
 
 import random

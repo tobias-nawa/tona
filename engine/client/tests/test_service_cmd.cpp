@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // tona start | stop | restart | autostart with a fake systemctl, launchctl and just on PATH
 // that write down their arguments: what a release installation and a checkout run, what is shown, and what fails.
 #ifdef _WIN32

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Replays stored agent requests at their original arrival times against a running server and records what the clock
 hold (TONA_CLOCK_HOLD) changes: time to first token, prefill rate, and the GPU energy over the run.
 

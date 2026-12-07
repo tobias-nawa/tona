@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // gpu/kfd_smi.h: parsing of the KFD SMI event lines, on the CPU. The lines are the formats of KFD_EVENT_FMT_* in
 // include/uapi/linux/kfd_ioctl.h, with the event number and a space in front (kfd_smi_event_add).
 #include "backends/hip/platform/kfd_smi.h"

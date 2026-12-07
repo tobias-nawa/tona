@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // GEMM with the weights in GGUF format, formats of the Coder and Ornith (kernels: gpu/gemm_q_dev.h).
 #include "backends/hip/kernels/gemm/gemm_q_bolt.h"
 #include "backends/hip/kernels/gemm/gemm_q_dev.h"

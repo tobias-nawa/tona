@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Keep GPU jobs away from a desktop someone is using.
 
 The display runs on the same GPU as Tona. On 2026-11-17 a queued measurement planned 13.6 of 16.3 GB VRAM while the

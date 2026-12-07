@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 #include "core/hw.h"
 
 #if !defined(__APPLE__) && !defined(_WIN32)

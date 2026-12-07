@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Which experts a pass uses in one layer, the part every backend shares: softmax and top-k of the router logits per
 // token, OEA (fewer different experts in passes of several sequences), and the union over the tokens with the weight of
 // each token for each expert. Pure host code on arrays: the router logits come in, the union and the weights go out;

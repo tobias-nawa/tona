@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Safety rules of the VRAM pressure tools (research/62-compositor-survival-test-plan.md).
 
 The display runs on the same GPU as Tona. On 2026-11-15 a second program that took VRAM ended the desktop session, so

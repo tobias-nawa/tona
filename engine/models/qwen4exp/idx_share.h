@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // TONA_IDX_SHARE=<list of full QSA layers> (IndexCache, arXiv 2603.12201): the listed QSA layers (index among the QSA
 // layers, 0 = first) run their own indexer; every other QSA layer reuses the block selection of the nearest full
 // layer before it. Unset or empty: every second QSA layer (0, 2, 4, ...); "all": every layer, bit-identical to the

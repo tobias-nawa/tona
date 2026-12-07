@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // AVX2+FMA+BMI2+F16C (x86-64-v3) unpacking of expert weight formats for cpu/experts_avx2.cpp.
 // Produces the exact same magnitudes, sign masks and scales as experts_decode.h so AVX2 and AVX-512 stay bit-identical.
 #pragma once

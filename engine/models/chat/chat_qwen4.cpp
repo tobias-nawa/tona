@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Chat template rendering of the Qwen4 family (matching Qwen/Qwen4-35B-A3B tokenizer.chat_template byte-for-byte).
 #include "models/chat/chat_qwen4.h"
 

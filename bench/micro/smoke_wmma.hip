@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Toolchain smoke test: one WMMA instruction (gfx12, wave32) against a CPU reference.
 // Build and run: scripts/setup.sh (after `source toolchain/env.sh`: $TONA_HIPCXX $TONA_HIPFLAGS ...)
 #include <hip/hip_runtime.h>

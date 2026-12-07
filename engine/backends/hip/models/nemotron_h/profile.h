@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Kernel profile of Bolt (nemotron_h_moe): the op families its program runs, in the order the kernel tries them (see
 // KernelProfile in gpu/mega_kernel.h). One plain residual stream, Mamba-2, full-context attention without gate, QK
 // norm and RoPE (head size 128, 32 q heads over 2 KV heads), the latent MoE with the CPU's routing (no GPU router), and

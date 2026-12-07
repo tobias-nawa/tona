@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Drives Inkling-2-Mini (inkling2_loop) passes on Metal: multi-slot state, decode, prefill, rollback, snapshots, NLL.
 #pragma once
 #include <cstdint>

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Module of the cpu backend (engine/backend/cpu): the processor alone, on every platform, for tests of the whole path
 // (install, start, chat, stop) without a GPU. The hardware never picks it (pick returns nothing): only
 // `tona setup --backend cpu` does. It recommends the model the build's catalog names for it and nothing else: a build

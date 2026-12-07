@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Tests of the installer core without hardware: recommendation and checks for invented machines, the configuration
 // there and back. Usage: test_install REPO
 #include <algorithm>

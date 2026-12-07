@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Writes a synthetic model in full size: the shapes of the Coder (Qwen3.8-Flash-Next) with random weights, for speed
 measurements of a backend before the real model of a variant exists. Types per role as in the Coder, except the
 routed experts, which take the types of the variant. Differences to the real model, to keep it resident beside other

@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Plan of a measurement run (AGENTS.md rule 2: plan every run before it starts) and the check against it.
 
 The plan block is printed and saved before the first server starts, so the expectation is on record before there is

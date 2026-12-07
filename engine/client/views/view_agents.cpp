@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The Agents page: choose agent, project, tools and thinking effort; shows the command that Enter runs
 #include <algorithm>
 

@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Package index is the one local search index of tona-app (#48): SQLite with two FTS5 tables over the same chunks, a
 // trigram table for substrings, identifiers and quoted phrases and a porter table for words in prose. The index is
 // derived data: it is rebuilt from the notes and chats whenever it is missing or its schema version differs.

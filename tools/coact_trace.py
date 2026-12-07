@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Reader for the co-activation replay: TONA_ROUTE_TRACE_P (router logits and the lookahead per token and layer)
 and, if given, TONA_ROUTE_LOG plus the request list of tools/coactivation_drive.py (to cut the tokens into requests).
 

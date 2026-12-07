@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Unit tests for tools/vram_level0.py and tools/vram_balloon.py without a GPU."""
 
 from __future__ import annotations

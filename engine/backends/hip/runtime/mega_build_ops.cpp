@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Building blocks of the op programs that every architecture uses: matvec phases and ops.
 #include <algorithm>
 #include <cmath>

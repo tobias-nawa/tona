@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Ornith's prefill sequence (arch/qwen35moe/prefill_layer.cpp), registered in register.cpp (runtime/arch_registry.h),
 // and the phase buffers only it uses.
 #pragma once

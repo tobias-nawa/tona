@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The truncated LM head of the MTP head: the rows of a fixed token list (scripts/build-mtp-vocab.py, 41,489 ids)
 // copied from the target's LM head, then TONA_MTP_DYN (8192) rows for context tokens outside the list, filled round
 // robin. List, ring and map are shared with the reference (backend/mtp_vocab.h); this class copies the rows from the

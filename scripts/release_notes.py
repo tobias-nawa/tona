@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Print the notes of one version from CHANGELOG.md (docs/maintain/release.md).
 
     release_notes.py X.Y.Z [--file CHANGELOG.md | --file -]

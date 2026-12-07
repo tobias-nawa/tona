@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Unit tests for bench/quality scoring, verifiers, language purity, and prompt integrity."""
 
 import sys

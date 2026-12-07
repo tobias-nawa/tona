@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """tools/coder_requant/profile_map.py: router rows of a cut matched to the source, the profile file round trip."""
 
 import sys

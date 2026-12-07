@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // PrefillRun: setup of the workspace and the borrowed slots, the order of the layers over the chunks, and the
 // progress report.
 #include "backends/hip/kernels/prefill_run.h"

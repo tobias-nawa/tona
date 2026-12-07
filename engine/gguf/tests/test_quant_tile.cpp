@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // dequantize_rows against dequantize_row for every type, and TONA_Q6_K_T (docs/use/tona-types.md) against the Q6_K
 // rows it was packed from, bit for bit.
 #include <bit>

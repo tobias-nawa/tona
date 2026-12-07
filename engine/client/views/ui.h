@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // State of the control centre (tona) and what its keys do. No terminal in here: `handle_key` takes a key and the state
 // and returns what the program has to do (an Action); the views (view_*.cpp) turn the state into lines of text. Both
 // are tested without a terminal.

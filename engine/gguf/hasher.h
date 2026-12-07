@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // FNV-1a 64 over bytes: the hash of the prompt-cache key. Same function as server::fnv, so a fingerprint that is
 // built from model parts stays equal to the one built before the split (the disk caches of users stay valid).
 #pragma once

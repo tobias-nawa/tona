@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Prints the "Test conditions" block for pull requests and measurement files.
 
     python3 tools/hw_report.py                       # Markdown

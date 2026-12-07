@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Chunked Tensor-Core prefill engine (cuBLASLt FP16 + Tensor-Core FlashAttention-2 + double-buffered PCIe MoE).
 // Aliases non-overlapping phase buffers into a single pool that borrows tail expert-arena VRAM during prefill.
 #pragma once

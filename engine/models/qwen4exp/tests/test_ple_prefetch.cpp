@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Read-ahead of the n-gram rows: the page ranges a pass's rows touch (rounded to pages, each page once, neighbours
 // merged), and the hint itself on a real file mapping
 #ifdef _WIN32

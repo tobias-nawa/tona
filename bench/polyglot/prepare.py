@@ -1,4 +1,6 @@
 #!/usr/bin/env python3 -I
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Builds the data directory of one new polyglot language from an unpacked Exercism track repository.
 
     prepare.py --aider DIR --track DIR --lang LANG --out DIR

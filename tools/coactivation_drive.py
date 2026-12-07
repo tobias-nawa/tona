@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Workload driver for the co-activation traces: sends the prompts of four groups to a running server, one
 request at a time, greedy, and writes one JSON line per request (group, prompt length, tokens, draft counters) in the
 order the requests ran, so that the route log of the server can be cut into requests and groups.

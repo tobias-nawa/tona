@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The 'inkling2' tokenizer on the real vocabulary against token ids from the model's own tokenizer.json (Hugging Face
 // `tokenizers`, written by tests/tokenizer_vs_hf.py --write-golden): code, German, emoji, contractions, digit groups,
 // the chat tokens. Usage: test_inkling_tokens MODEL.gguf GOLDEN.json

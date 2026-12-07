@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // GPU clock ramp probe: does a warm-up strategy raise the clock before the first real kernel after an idle pause?
 // Build: hipcc -O2 --offload-arch=gfx1200 clock_ramp.hip -o clock_ramp
 // Run:   clock_ramp <strategy: none|spin|ping|queues> <lead_ms or ping period ms> <hold_ms> <trials> <hwmon dir>

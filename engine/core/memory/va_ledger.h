@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The never-remap rule of the elastic slot pool (docs/architecture/expert-tiers.md, section 5a): an address range that
 // has been unmapped is never mapped again, because the GPU may still hold a translation for it and then writes into
 // pages that were given back to the driver (ROCm/TheRock #8744, reproduced on this machine: 29 of 400 chunks wrong).

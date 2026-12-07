@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Time limits of the copies between VRAM and the host RAM of a stashed sequence, and the exceptions that report
 // them. Pure arithmetic, so it is tested without a GPU (tests/test_stall.cpp).
 #pragma once

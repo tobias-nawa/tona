@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Verification of minisign signatures (https://jedisct1.github.io/minisign/), prehashed format only.
 // Strict on purpose: exactly four lines, exact lengths, algorithm `ED` (BLAKE2b-512 of the file) and nothing else.
 #pragma once

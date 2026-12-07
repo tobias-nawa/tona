@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Inkling MoE pieces (kernels/ik_moe.h and the expert matvecs of kernels/matvec.h) against the CPU reference at the
 // model's shapes (d 2304, 128 experts, 8 used, expert width 1152, fused gate+up): the router against
 // ref::route_sigmoid_eps (with a forced tie), SITU against ref::situ, and the whole expert block with the weight types

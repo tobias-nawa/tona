@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // The drafter (DFlash2, cpu/dflash) as a second program for the same kernel. Feeding (steps with cond 1, over the m
 // accepted tokens): features -> fc -> norm -> K, V per layer. Then the block at pos.
 #include <cmath>

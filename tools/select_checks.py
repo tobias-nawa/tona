@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Names the checks a change needs, from the build graph, and its change class of docs/contribute/measurement.md.
 
 Usage: tools/select_checks.py [--base REF] [--head REF] [--build DIR] [--json]

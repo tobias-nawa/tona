@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Mega::build(): the op programs and everything they point to.
 #include "backends/hip/runtime/mega_build.h"
 

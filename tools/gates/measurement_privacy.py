@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Privacy gate: no process lists in measurement logs, no private home paths in research and docs.
 
 Usage: measurement_privacy.py [FILE...]  (no arguments: all tracked files)

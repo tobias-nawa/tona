@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Experts on the CPU (AVX-512, Zen 5): the CPU computes missing experts straight from RAM, in parallel with the GPU,
 // instead of pushing their weights (1.66 MB) over PCIe. As on the GPU: x as int8 with a scale per 32 values (same
 // rounding as wave_q8), weights unpacked per 32-value sub-block (magnitude u8, sign applied to x) and multiplied

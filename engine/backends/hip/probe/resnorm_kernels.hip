@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Test-only profile of the plain residual step (probe_kernels.h).
 #include "backends/hip/kernels/ops/mega_op_resnorm.h"
 #include "backends/hip/probe/probe_kernels.h"

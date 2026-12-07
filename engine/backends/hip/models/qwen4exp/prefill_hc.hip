@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Prefill kernels for the residual streams (hyper-connections) and the gated residual: broadcast, norm, mix, combine,
 // conversions and the ring store.
 #include "backends/hip/kernels/prefill_dev.h"

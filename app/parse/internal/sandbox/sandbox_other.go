@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 //go:build !(linux && cgo)
 
 // Package sandbox reports the restrictions tona-parse put on itself. This system has none yet, so tona-parse

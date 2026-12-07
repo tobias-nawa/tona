@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // PATH in the shell profiles: which files, one block, no second block, symlinked and read-only files, ZDOTDIR, and the
 // removal of exactly the block. HOME and every file are below a temporary folder. Usage: test_shell_path
 #ifndef _WIN32

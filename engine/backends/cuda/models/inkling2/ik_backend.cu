@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // CUDA Backend for inkling2_loop (Inkling-2-Mini): IkForward behind the Backend interface. One sequence (seqs() == 1),
 // no drafter and no MTP head. A pass of nb tokens runs the tokens one after the other; commit(m < nb) rolls the
 // convolution histories back and replays m tokens (the caches need nothing: global rows are appended, the rings of the

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Generate the retrieval query set from the repository itself, reproducibly at one commit.
 
     python3 bench/retrieval/make_queries.py --rev origin/main --out work/retrieval/queries.jsonl

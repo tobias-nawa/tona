@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Browser tests of tona-app: the real server and UI with a fake engine (cmd/uifixture), a headless Chromium at 1280 and
 400 px, content assertions and screenshots against app/uitest/baselines.
 

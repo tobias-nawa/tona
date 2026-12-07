@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // Kernel profile of Kolibri 1.1 (kolibri1): sandwich RMSNorm, sliding-window ring attention, token-level NVFP4
 // indexed sparse attention, and ungated SwiGLU MoE (384 experts -> MEGA_MAX_EXPERTS_WIDE).
 #pragma once

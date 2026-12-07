@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """Tokens per ms of a layer-skip draft, alone and behind the MTP head, from the offline acceptance of tona-layer-skip
 and the pass costs of the engine.
 

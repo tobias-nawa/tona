@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # Build the macOS (Apple silicon) release assets from a clean copy of HEAD (git archive) and write them flat into
 # OUTDIR with a manifest part (manifest.json: the files of macos-arm64 only). The Linux build (release-build.sh) writes
 # its own part; scripts/release-merge.sh joins both into the manifest that gets signed (docs/maintain/release.md).

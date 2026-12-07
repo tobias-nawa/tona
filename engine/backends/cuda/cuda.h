@@ -1,3 +1,5 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
 // CUDA backend entry point for engine/backend/builtin.h (NVIDIA Ampere sm_80, Ada sm_89, Blackwell sm_120).
 #pragma once
 #include <cstdint>

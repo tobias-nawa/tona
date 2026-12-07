@@ -1,4 +1,6 @@
 #!/bin/sh
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 # One call from a fresh checkout: every arm of the retrieval yardstick on the dev split, both query sets.
 #
 #   bench/retrieval/run_all.sh                 # all arms, quoting and paraphrase queries

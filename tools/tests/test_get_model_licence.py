@@ -1,3 +1,5 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
 """The licence side of get_model.py: the lines shown before a download, the stored text, the refusal of a gated repo."""
 
 import io
