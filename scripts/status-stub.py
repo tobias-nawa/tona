@@ -56,13 +56,15 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--port", type=int, default=8674)
     ap.add_argument("--file", default=str(ROOT / "engine/client/tests/data/status-decode.json"))
-    ap.add_argument("--speed", type=float, default=96.0, help="tokens per second of the first running request")
+    ap.add_argument("--speed", type=float, default=None, help="tokens per second of the first running request")
     a = ap.parse_args(argv)
     if a.port == REAL_PORT:
         print("port 8662 is the real server's", file=sys.stderr)
         return 2
     doc = json.loads(Path(a.file).read_text(encoding="utf-8"))
-    HTTPServer(("127.0.0.1", a.port), make_handler(doc, a.speed)).serve_forever()
+    active = doc.get("engine", {}).get("active", [])
+    speed = a.speed if a.speed is not None else float(active[0].get("tok_s", 96.0) if active else 96.0)
+    HTTPServer(("127.0.0.1", a.port), make_handler(doc, speed)).serve_forever()
     return 0
 
 

@@ -98,13 +98,14 @@ void test_status() {
     Rig r("cmd-status");
     EXPECT(r.run({"status"}) == kExitOk);
     EXPECT(has(r.out.str(), "Server: running (http://127.0.0.1:8662)") &&
-           has(r.out.str(), "Model: Qwen3.8-Flash-Next-GSQ-RCO-IQ1_M"));
-    EXPECT(has(r.out.str(), "Conversations: 2 (writes 96 tokens/s)"));
-    EXPECT(has(r.out.str(), "Graphics memory 15.1 of 17 GB, Tona in main memory 35 GB"));
+           has(r.out.str(), "Model: Ornith-1.5-35B-Q4_K_M"));
+    EXPECT(has(r.out.str(), "Conversations: 2 (writes 116 tokens/s)"));
+    EXPECT(has(r.out.str(), "Graphics memory 14.2 of 16 GB, Tona in main memory 22 GB"));
     EXPECT(r.run({"status", "--json"}) == kExitOk);
     const nlohmann::json j = nlohmann::json::parse(r.out.str());
-    EXPECT(j["server"]["state"] == "running" && j["model"]["id"] == "coder-iq1_m" && j["conversations"].size() == 3);
-    EXPECT(j["decode_tok_s"] == 96 && j["memory_bytes"]["ram_tona"] == 35e9);
+    EXPECT(j["server"]["state"] == "running" && j["model"]["id"] == "ornith-1.5-35b-a3b" &&
+           j["conversations"].size() == 3);
+    EXPECT(j["decode_tok_s"] == 116 && j["memory_bytes"]["ram_tona"] == 22e9);
     r.server_up = false;
     EXPECT(r.run({"status"}) == kExitServerDown && has(r.out.str(), "not running") &&
            has(r.out.str(), "connection refused"));
@@ -116,7 +117,7 @@ void test_status() {
 void test_models() {
     Rig r("cmd-models");
     EXPECT(r.run({"models"}) == kExitOk);
-    EXPECT(has(r.out.str(), "coder-iq1_m\tloaded\t55 GB") && has(r.out.str(), "ornith-1.5-35b-a3b\tinstalled\t21 GB"));
+    EXPECT(has(r.out.str(), "ornith-1.5-35b-a3b\tloaded\t21 GB") && has(r.out.str(), "coder-iq1_m\tinstalled\t55 GB"));
     EXPECT(has(r.out.str(), "nemotron-bolt-74b-a9b-24gb\tto download") && has(r.out.str(), "Qwen3.8 27B\tcoming"));
     EXPECT(r.run({"models", "--task", "knowledge", "--json"}) == kExitOk);
     const nlohmann::json j = nlohmann::json::parse(r.out.str());
@@ -144,8 +145,7 @@ void test_use() {
     Rig r("cmd-use");
     // Two conversations run and nobody can be asked: exit 4, nothing written, nothing restarted
     EXPECT(r.run({"use", "ornith"}) == kExitNeedsConfirm);
-    EXPECT(has(r.err.str(), "2 conversations are running") && has(r.err.str(), "claude") &&
-           has(r.err.str(), "Use --yes"));
+    EXPECT(has(r.err.str(), "2 conversations are running") && has(r.err.str(), "pi") && has(r.err.str(), "Use --yes"));
     EXPECT(r.control.calls.empty() && !fs::exists(r.env.conf));
     // A terminal that is asked and says no
     r.ask_with("n");

@@ -68,11 +68,11 @@ inline in::ModelInfo info(const std::string& id, const std::string& file, bool p
 
 inline std::vector<in::ModelInfo> test_catalog() {
     return {info("coder-iq1_m", "Qwen3.8-Flash-Next-GSQ-RCO-IQ1_M-00001-of-00002.gguf", true),
-            info("ornith-1.5-35b-a3b", "ornith.gguf", true), info("nemotron-bolt-74b-a9b-24gb", "bolt.gguf", false),
-            info("mtp-q8_0", "mtp.gguf", true, "drafter")};
+            info("ornith-1.5-35b-a3b", "Ornith-1.5-35B-Q4_K_M.gguf", true),
+            info("nemotron-bolt-74b-a9b-24gb", "bolt.gguf", false), info("mtp-q8_0", "mtp.gguf", true, "drafter")};
 }
 
-// A state like the Start page of the design: Coder running with two conversations
+// A state like the Start page of the design: Ornith running with two conversations
 inline cl::UiState test_state(const std::string& status_file, const std::string& dir) {
     cl::UiState s;
     s.offer = test_offer(), s.catalog = test_catalog();
@@ -80,12 +80,12 @@ inline cl::UiState test_state(const std::string& status_file, const std::string&
     s.server = cl::parse_status(status, true, "");
     s.loaded_id = "coder-iq1_m";
     s.ram_total_gb = 64, s.vram_total_gb = 16;
-    s.rates = {0, 20, 60, 90, 96, 96, 80, 96, 40, 96};
-    s.projects = {"tona", "shop"};
+    s.rates = {0, 114, 116, 116, 118, 116, 116, 117, 115, 116};
+    s.projects = {"api-core", "shop"};
     s.agents.project = "~/projects/sensor-daemon";
     s.languages = {{"Rust", 0.81}, {"Shell", 0.12}};
     s.now = 1763925000;
-    s.launches = {{"claude", "~/tona", "Coder", 1763924000}};
+    s.launches = {{"pi", "~/api-core", "Ornith", 1763924000}};
     return s;
 }
 
