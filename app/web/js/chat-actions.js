@@ -114,3 +114,26 @@ export function welcomeScreen() {
   li.append(h, p);
   return li;
 }
+
+// saveChatNote persists an assistant answer into Notes, adding a time suffix on name collision.
+export async function saveChatNote(notesApi, base, content, onSaved, onError) {
+  try {
+    await notesApi.create("", base, content);
+    onSaved?.();
+    return true;
+  } catch (err) {
+    if (err.status === 409) {
+      const stamp = new Date().toISOString().slice(11, 19).replaceAll(":", "");
+      try {
+        await notesApi.create("", `${base} ${stamp}`, content);
+        onSaved?.();
+        return true;
+      } catch (err2) {
+        onError(err2.message);
+        return false;
+      }
+    }
+    onError(err.message);
+    return false;
+  }
+}

@@ -1,0 +1,360 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+package schedule
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"time"
+
+	"github.com/tobias-nawa/tona/app/internal/documents"
+	"github.com/tobias-nawa/tona/app/internal/engine"
+	"github.com/tobias-nawa/tona/app/internal/notes"
+)
+
+const (
+	jobMaxSteps  = 6
+	jobMaxCalls  = 16
+	jobMaxResult = 16 << 10
+)
+
+// Executor runs scheduled agent jobs with strict permission scoping, daily caps, loop prevention, and undo snapshots.
+type Executor struct {
+	Store     *Store
+	Engine    *engine.Client
+	Notes     *notes.Store
+	Documents *documents.Store
+	DocSearch documents.TextSearcher
+}
+
+// RunJob executes one scheduled agent job now, records run history + undo snapshot, and advances the job schedule.
+func (e *Executor) RunJob(ctx context.Context, job Job) (Job, RunRecord, error) {
+	if job.Kind != KindAgent {
+		return Job{}, RunRecord{}, ErrInvalid
+	}
+	started := time.Now().UTC()
+	allowed, used, err := e.Store.CanRunAgentJob(started)
+	if err != nil {
+		return Job{}, RunRecord{}, err
+	}
+	if !allowed {
+		res := RunResult{
+			StartedAt: started,
+			At:        time.Now().UTC(),
+			Model:     job.Model,
+			Status:    "capped",
+			Summary:   fmt.Sprintf("Daily limit reached (%d/%d agent job runs today).", used, MaxAgentRunsPerDay),
+		}
+		j, rec, _ := e.Store.RecordRunHistory(job.ID, res)
+		return j, rec, ErrDailyCap
+	}
+	if e.Engine == nil {
+		return Job{}, RunRecord{}, errors.New("schedule executor: engine client is not configured")
+	}
+	return e.executeModelJob(ctx, job, started)
+}
+
+func (e *Executor) executeModelJob(ctx context.Context, job Job, started time.Time) (Job, RunRecord, error) {
+	taskID, err := newID()
+	if err != nil {
+		return Job{}, RunRecord{}, err
+	}
+	runCtx := &jobRunState{
+		exec:    e,
+		job:     job,
+		actor:   notes.Actor{By: "model", Task: taskID, Label: "Scheduled: " + job.Title},
+		snap:    UndoSnapshot{TaskID: taskID},
+		seenRec: map[string]bool{},
+	}
+	summary, status, resultRef := runCtx.loop(ctx)
+	finished := time.Now().UTC()
+	snapJSON := ""
+	if len(runCtx.snap.Notes) > 0 {
+		if b, err := json.Marshal(runCtx.snap); err == nil {
+			snapJSON = string(b)
+		}
+	} else {
+		taskID = "" // no reversible writes occurred
+	}
+	return e.Store.RecordRunHistory(job.ID, RunResult{
+		StartedAt:        started,
+		At:               finished,
+		Model:            job.Model,
+		DurationMS:       max(1, finished.Sub(started).Milliseconds()),
+		Status:           status,
+		Summary:          summary,
+		ResultRef:        resultRef,
+		TaskID:           taskID,
+		UndoSnapshotJSON: snapJSON,
+	})
+}
+
+type jobRunState struct {
+	exec         *Executor
+	job          Job
+	actor        notes.Actor
+	snap         UndoSnapshot
+	seenRec      map[string]bool
+	lastNotePath string
+	pausedWeb    bool
+}
+
+func (r *jobRunState) loop(ctx context.Context) (summary, status, resultRef string) {
+	tools := r.allowedTools()
+	prompt := r.job.Prompt
+	if strings.TrimSpace(prompt) == "" {
+		prompt = r.job.Title + ". " + r.job.Details
+	}
+	convo := []engine.Message{
+		{Role: "system", Content: jobSystemPrompt(r.job)},
+		{Role: "user", Content: prompt},
+	}
+	var final strings.Builder
+	calls := 0
+	for step := 0; step < jobMaxSteps; step++ {
+		stream, err := r.exec.Engine.ChatTools(ctx, convo, tools)
+		if err != nil {
+			return "Engine error: " + err.Error(), "error", r.lastNotePath
+		}
+		text, toolCalls, err := collectJobStream(stream)
+		stream.Close()
+		if text != "" {
+			final.WriteString(text)
+		}
+		if err != nil {
+			return "Run interrupted: " + err.Error(), "error", r.lastNotePath
+		}
+		if len(toolCalls) == 0 {
+			break
+		}
+		convo = append(convo, engine.Message{Role: "assistant", Content: text, ToolCalls: toolCalls})
+		for _, tc := range toolCalls {
+			calls++
+			out := "Too many tool calls in this scheduled run."
+			if calls <= jobMaxCalls {
+				out = r.runTool(tc.Function.Name, tc.Function.Arguments)
+			}
+			if len(out) > jobMaxResult {
+				out = out[:jobMaxResult] + "\n[cut]"
+			}
+			convo = append(convo, engine.Message{Role: "tool", Content: out, ToolCallID: tc.ID})
+		}
+		if r.pausedWeb {
+			return "Paused: web search requires your approval (#106).", "needs_approval", r.lastNotePath
+		}
+	}
+	msg := strings.TrimSpace(final.String())
+	if msg == "" {
+		msg = "Completed scheduled job."
+	}
+	if len([]rune(msg)) > 240 {
+		msg = string([]rune(msg)[:240]) + "..."
+	}
+	return msg, "ok", r.lastNotePath
+}
+
+func collectJobStream(s *engine.Stream) (string, []engine.ToolCall, error) {
+	var text strings.Builder
+	for {
+		d, err := s.Next()
+		if errors.Is(err, io.EOF) {
+			return text.String(), s.Calls(), nil
+		}
+		if err != nil {
+			return text.String(), nil, err
+		}
+		text.WriteString(d.Text)
+	}
+}
+
+func jobSystemPrompt(job Job) string {
+	return fmt.Sprintf(
+		"You are running a scheduled background job (%q). "+
+			"Granted permissions: reads=%s, writes=%s. "+
+			"Never attempt to schedule new jobs or loops. "+
+			"Finish with a concise one-line summary of what you found or wrote.",
+		job.Title, job.Permissions.ReadsSummary(), job.Permissions.WritesSummary(),
+	)
+}
+
+func (r *jobRunState) allowedTools() []engine.Tool {
+	var out []engine.Tool
+	if r.job.Permissions.ReadDocuments && r.exec.Documents != nil {
+		out = append(out, engine.Tool{
+			Type: "function",
+			Function: engine.ToolDef{
+				Name:        "query_documents",
+				Description: "Query the user's documents (invoices, deadlines, totals).",
+				Parameters:  documents.BuildQueryPlanJSONSchema(),
+			},
+		})
+	}
+	if r.job.Permissions.ReadNotes && r.exec.Notes != nil {
+		out = append(out,
+			makeTool("list_pages", "List note page paths.", `{"type":"object","properties":{}}`),
+			makeTool("read_page", "Read a note page.", `{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}`),
+		)
+	}
+	if r.job.Permissions.WriteNotes && r.exec.Notes != nil {
+		out = append(out,
+			makeTool("write_page", "Write a note page.", `{"type":"object","properties":{"path":{"type":"string"},"text":{"type":"string"}},"required":["path","text"]}`),
+			makeTool("append_to_page", "Append Markdown text to a note page.", `{"type":"object","properties":{"path":{"type":"string"},"text":{"type":"string"}},"required":["path","text"]}`),
+		)
+	}
+	return out
+}
+
+func makeTool(name, desc, params string) engine.Tool {
+	return engine.Tool{Type: "function", Function: engine.ToolDef{Name: name, Description: desc, Parameters: json.RawMessage(params)}}
+}
+
+func (r *jobRunState) runTool(name, raw string) string {
+	switch name {
+	case "schedule":
+		return "Error: scheduled jobs cannot create or modify scheduled jobs without user approval."
+	case "web_search", "web_fetch":
+		r.pausedWeb = true
+		return "Error: web search and fetch require interactive user approval (#106)."
+	case "query_documents":
+		return r.runQueryDocuments(raw)
+	case "list_pages":
+		return r.runListPages()
+	case "read_page":
+		return r.runReadPage(raw)
+	case "write_page":
+		return r.runWritePage(raw, false)
+	case "append_to_page":
+		return r.runWritePage(raw, true)
+	default:
+		return "Error: tool " + name + " is not permitted for this scheduled job."
+	}
+}
+
+func (r *jobRunState) runQueryDocuments(raw string) string {
+	if !r.job.Permissions.ReadDocuments || r.exec.Documents == nil {
+		return "Error: document reading is not granted to this scheduled job."
+	}
+	var plan documents.QueryPlan
+	if json.Unmarshal([]byte(raw), &plan) != nil {
+		return "Error: invalid QueryPlan JSON."
+	}
+	res, err := r.exec.Documents.ExecuteQueryPlan(plan, r.exec.DocSearch)
+	if err != nil {
+		return "Error: " + err.Error()
+	}
+	return res.Summary
+}
+
+func (r *jobRunState) runListPages() string {
+	if !r.job.Permissions.ReadNotes || r.exec.Notes == nil {
+		return "Error: note reading is not granted to this scheduled job."
+	}
+	paths, err := r.exec.Notes.Paths(200)
+	if err != nil {
+		return "Error: " + err.Error()
+	}
+	if len(paths) == 0 {
+		return "No notes."
+	}
+	return strings.Join(paths, "\n")
+}
+
+func (r *jobRunState) runReadPage(raw string) string {
+	if !r.job.Permissions.ReadNotes || r.exec.Notes == nil {
+		return "Error: note reading is not granted to this scheduled job."
+	}
+	var a struct{ Path string }
+	if json.Unmarshal([]byte(raw), &a) != nil || strings.TrimSpace(a.Path) == "" {
+		return "Error: path is required."
+	}
+	text, err := r.exec.Notes.Text(strings.TrimSuffix(strings.TrimSpace(a.Path), ".md"))
+	if err != nil {
+		return "Error: " + err.Error()
+	}
+	return text
+}
+
+func (r *jobRunState) runWritePage(raw string, appendMode bool) string {
+	if !r.job.Permissions.WriteNotes || r.exec.Notes == nil {
+		return "Error: note writing is not granted to this scheduled job."
+	}
+	var a struct{ Path, Text string }
+	if json.Unmarshal([]byte(raw), &a) != nil || strings.TrimSpace(a.Path) == "" {
+		return "Error: path and text are required."
+	}
+	p := strings.TrimSuffix(strings.TrimSpace(a.Path), ".md")
+	cur, err := r.exec.Notes.Page(p)
+	existed := err == nil
+	if !r.seenRec[p] {
+		r.seenRec[p] = true
+		r.snap.Notes = append(r.snap.Notes, NoteChange{
+			Path:          p,
+			ExistedBefore: existed,
+			PreviousText:  cur.Text,
+		})
+	}
+	if !existed {
+		parent, name := splitNotePath(p)
+		if _, err := r.exec.Notes.CreateAs(r.actor, parent, name, a.Text); err != nil {
+			return "Error: " + err.Error()
+		}
+		r.lastNotePath = p
+		return "Created note " + p
+	}
+	nextText := a.Text
+	if appendMode {
+		nextText = cur.Text + "\n" + a.Text
+	}
+	if _, err := r.exec.Notes.SaveAs(r.actor, p, nextText, cur.Rev); err != nil {
+		return "Error: " + err.Error()
+	}
+	r.lastNotePath = p
+	return "Updated note " + p
+}
+
+func splitNotePath(p string) (parent, name string) {
+	if i := strings.LastIndex(p, "/"); i >= 0 {
+		return p[:i], p[i+1:]
+	}
+	return "", p
+}
+
+// UndoNoteChanges restores notes modified during a scheduled agent run back to their exact pre-run state (#292).
+func UndoNoteChanges(store *notes.Store, snap UndoSnapshot) error {
+	if store == nil {
+		return nil
+	}
+	if snap.TaskID != "" {
+		if n, err := store.UndoTask(snap.TaskID); err == nil && n > 0 {
+			return nil
+		}
+	}
+	for i := len(snap.Notes) - 1; i >= 0; i-- {
+		ch := snap.Notes[i]
+		if !ch.ExistedBefore {
+			if _, err := store.Delete(ch.Path, false); err != nil && !errors.Is(err, notes.ErrNotFound) {
+				return err
+			}
+			continue
+		}
+		cur, err := store.Page(ch.Path)
+		if errors.Is(err, notes.ErrNotFound) {
+			parent, name := splitNotePath(ch.Path)
+			if _, err := store.Create(parent, name, ch.PreviousText); err != nil {
+				return err
+			}
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := store.Save(ch.Path, ch.PreviousText, cur.Rev); err != nil {
+			return err
+		}
+	}
+	return nil
+}

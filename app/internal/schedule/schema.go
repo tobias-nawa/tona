@@ -6,24 +6,31 @@ package schedule
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
 	_ "modernc.org/sqlite" // registers the sqlite driver
 )
 
-const schemaVersion = 1
+const schemaVersion = 2
 
-// Limits for user-supplied fields.
+// Limits for user-supplied fields and daily safety caps (#287, #292).
 const (
-	MaxTitle   = 120 // runes
-	MaxDetails = 500 // runes
-	MaxRRule   = 256 // bytes
+	MaxTitle           = 120  // runes
+	MaxDetails         = 500  // runes
+	MaxPrompt          = 4000 // runes
+	MaxModel           = 80   // runes
+	MaxRRule           = 256  // bytes
+	MaxAgentRunsPerDay = 20   // hard safety cap per UTC day (#287, #292)
+	MaxActiveAgentJobs = 10   // cap against loop/spam job creation (#292)
+	MaxActiveJobs      = 100  // total active scheduled entries cap
 )
 
 // Kind identifies what a scheduled entry is.
@@ -51,7 +58,62 @@ var (
 	ErrNotFound = errors.New("scheduled entry not found")
 	// ErrInvalid is returned for an invalid title, kind, creator, policy or schedule rule.
 	ErrInvalid = errors.New("invalid scheduled entry")
+	// ErrDailyCap is returned when MaxAgentRunsPerDay has already been reached today.
+	ErrDailyCap = errors.New("daily limit of 20 agent job runs reached")
+	// ErrJobCap is returned when active scheduled jobs exceed the safety limit.
+	ErrJobCap = errors.New("too many active scheduled jobs")
+	// ErrAlreadyUndone is returned when a run's changes were already reverted.
+	ErrAlreadyUndone = errors.New("run changes were already undone")
+	// ErrNotUndoable is returned when a run has no recorded changes to revert.
+	ErrNotUndoable = errors.New("run has no recorded changes to undo")
 )
+
+// Permissions controls what data and tools a scheduled agent job may touch (#292).
+type Permissions struct {
+	ReadDocuments bool `json:"read_documents,omitempty"`
+	ReadNotes     bool `json:"read_notes,omitempty"`
+	WriteNotes    bool `json:"write_notes,omitempty"`
+	WebSearch     bool `json:"web_search,omitempty"` // pauses for #106 approval; never sends unattended
+}
+
+// ReadsSummary describes the read permissions shown on the "Schedule these?" approval card.
+func (p Permissions) ReadsSummary() string {
+	switch {
+	case p.ReadDocuments && p.ReadNotes:
+		return "Documents and notes"
+	case p.ReadDocuments:
+		return "Documents only"
+	case p.ReadNotes:
+		return "Notes only"
+	default:
+		return "No local files"
+	}
+}
+
+// WritesSummary describes the write permissions shown on the "Schedule these?" approval card.
+func (p Permissions) WritesSummary() string {
+	if p.WriteNotes {
+		return "Notes"
+	}
+	return "None"
+}
+
+func marshalPermissions(p Permissions) string {
+	b, err := json.Marshal(p)
+	if err != nil {
+		return "{}"
+	}
+	return string(b)
+}
+
+func parsePermissions(raw string) Permissions {
+	var p Permissions
+	if strings.TrimSpace(raw) == "" {
+		return p
+	}
+	_ = json.Unmarshal([]byte(raw), &p)
+	return p
+}
 
 const ddl = `
 CREATE TABLE IF NOT EXISTS jobs (
@@ -74,40 +136,87 @@ CREATE TABLE IF NOT EXISTS jobs (
   last_run_result_ref TEXT NOT NULL DEFAULT '',
   last_run_status TEXT NOT NULL DEFAULT '',
   source_ref TEXT NOT NULL DEFAULT '',
+  prompt TEXT NOT NULL DEFAULT '',
+  model TEXT NOT NULL DEFAULT '',
+  permissions_json TEXT NOT NULL DEFAULT '{}',
+  expected_duration_sec INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS jobs_due ON jobs(done, paused, due_at);
 CREATE UNIQUE INDEX IF NOT EXISTS jobs_source_ref ON jobs(source_ref) WHERE source_ref != '';
+CREATE TABLE IF NOT EXISTS schedule_runs (
+  run_id TEXT PRIMARY KEY,
+  job_id TEXT NOT NULL,
+  started_at TEXT NOT NULL,
+  finished_at TEXT NOT NULL,
+  model TEXT NOT NULL DEFAULT '',
+  duration_ms INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL,
+  summary TEXT NOT NULL DEFAULT '',
+  result_ref TEXT NOT NULL DEFAULT '',
+  task_id TEXT NOT NULL DEFAULT '',
+  undo_snapshot_json TEXT NOT NULL DEFAULT '',
+  undone_at TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS schedule_runs_job ON schedule_runs(job_id, started_at DESC);
+CREATE INDEX IF NOT EXISTS schedule_runs_day ON schedule_runs(started_at);
 CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 ) WITHOUT ROWID;
 `
 
+const migrateV1ToV2 = `
+ALTER TABLE jobs ADD COLUMN prompt TEXT NOT NULL DEFAULT '';
+ALTER TABLE jobs ADD COLUMN model TEXT NOT NULL DEFAULT '';
+ALTER TABLE jobs ADD COLUMN permissions_json TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE jobs ADD COLUMN expected_duration_sec INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS schedule_runs (
+  run_id TEXT PRIMARY KEY,
+  job_id TEXT NOT NULL,
+  started_at TEXT NOT NULL,
+  finished_at TEXT NOT NULL,
+  model TEXT NOT NULL DEFAULT '',
+  duration_ms INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL,
+  summary TEXT NOT NULL DEFAULT '',
+  result_ref TEXT NOT NULL DEFAULT '',
+  task_id TEXT NOT NULL DEFAULT '',
+  undo_snapshot_json TEXT NOT NULL DEFAULT '',
+  undone_at TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS schedule_runs_job ON schedule_runs(job_id, started_at DESC);
+CREATE INDEX IF NOT EXISTS schedule_runs_day ON schedule_runs(started_at);
+`
+
 // Job is one entry in the Scheduled list.
 type Job struct {
-	ID                string    `json:"id"`
-	Title             string    `json:"title"`
-	Details           string    `json:"details,omitempty"`
-	Kind              string    `json:"kind"`
-	Creator           string    `json:"creator"`
-	RRule             string    `json:"rrule,omitempty"`
-	TZ                string    `json:"tz,omitempty"`
-	DTStart           time.Time `json:"dtstart,omitzero"`
-	DueAt             time.Time `json:"due_at,omitzero"`
-	MissedPolicy      string    `json:"missed_policy"`
-	Paused            bool      `json:"paused"`
-	Done              bool      `json:"done"`
-	SnoozedUntil      time.Time `json:"snoozed_until,omitzero"`
-	LastRunAt         time.Time `json:"last_run_at,omitzero"`
-	LastRunSummary    string    `json:"last_run_summary,omitempty"`
-	LastRunDurationMS int64     `json:"last_run_duration_ms,omitempty"`
-	LastRunResultRef  string    `json:"last_run_result_ref,omitempty"`
-	LastRunStatus     string    `json:"last_run_status,omitempty"`
-	SourceRef         string    `json:"source_ref,omitempty"`
-	CreatedAt         time.Time `json:"created_at"`
-	UpdatedAt         time.Time `json:"updated_at"`
+	ID                  string      `json:"id"`
+	Title               string      `json:"title"`
+	Details             string      `json:"details,omitempty"`
+	Kind                string      `json:"kind"`
+	Creator             string      `json:"creator"`
+	RRule               string      `json:"rrule,omitempty"`
+	TZ                  string      `json:"tz,omitempty"`
+	DTStart             time.Time   `json:"dtstart,omitzero"`
+	DueAt               time.Time   `json:"due_at,omitzero"`
+	MissedPolicy        string      `json:"missed_policy"`
+	Paused              bool        `json:"paused"`
+	Done                bool        `json:"done"`
+	SnoozedUntil        time.Time   `json:"snoozed_until,omitzero"`
+	LastRunAt           time.Time   `json:"last_run_at,omitzero"`
+	LastRunSummary      string      `json:"last_run_summary,omitempty"`
+	LastRunDurationMS   int64       `json:"last_run_duration_ms,omitempty"`
+	LastRunResultRef    string      `json:"last_run_result_ref,omitempty"`
+	LastRunStatus       string      `json:"last_run_status,omitempty"`
+	SourceRef           string      `json:"source_ref,omitempty"`
+	Prompt              string      `json:"prompt,omitempty"`
+	Model               string      `json:"model,omitempty"`
+	Permissions         Permissions `json:"permissions,omitzero"`
+	ExpectedDurationSec int         `json:"expected_duration_sec,omitempty"`
+	CreatedAt           time.Time   `json:"created_at"`
+	UpdatedAt           time.Time   `json:"updated_at"`
 }
 
 // CreatorLabel returns the human-readable creator tag shown in the Scheduled list.
@@ -206,21 +315,27 @@ func (s *Store) prepare() error {
 	case schemaVersion:
 		return nil
 	case 0:
-		tx, err := s.db.Begin()
-		if err != nil {
-			return fmt.Errorf("schedule schema tx: %w", err)
-		}
-		defer func() { _ = tx.Rollback() }()
-		if _, err := tx.Exec(ddl); err != nil {
-			return fmt.Errorf("schedule schema: %w", err)
-		}
-		if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", schemaVersion)); err != nil {
-			return fmt.Errorf("schedule schema version: %w", err)
-		}
-		return tx.Commit()
+		return s.execMigration(ddl)
+	case 1:
+		return s.execMigration(migrateV1ToV2)
 	default:
 		return fmt.Errorf("schedule schema version %d, want %d", v, schemaVersion)
 	}
+}
+
+func (s *Store) execMigration(sqlText string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("schedule schema tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(sqlText); err != nil {
+		return fmt.Errorf("schedule schema: %w", err)
+	}
+	if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", schemaVersion)); err != nil {
+		return fmt.Errorf("schedule schema version: %w", err)
+	}
+	return tx.Commit()
 }
 
 func uriPath(path string) string {

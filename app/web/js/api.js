@@ -92,6 +92,10 @@ export const scheduledApi = {
   later: (id, minutes = 60) => json("POST", `/api/scheduled/${encodeURIComponent(id)}/later`, { minutes }),
   pause: (id, paused) => json("POST", `/api/scheduled/${encodeURIComponent(id)}/pause`, { paused }),
   dismissCatchUp: () => json("POST", "/api/scheduled/catch-up/dismiss", {}),
+  resolveApproval: (id, allow) => json("POST", "/api/scheduled/approval", { id, allow }),
+  runs: (id) => json("GET", `/api/scheduled/${encodeURIComponent(id)}/runs`),
+  runNow: (id) => json("POST", `/api/scheduled/${encodeURIComponent(id)}/run`, {}),
+  undoRun: (id, runId) => json("POST", `/api/scheduled/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}/undo`, {}),
 };
 
 // Documents inbox, filing, versions, deadlines, retention, duplicates, and learned rules (#276-#283).

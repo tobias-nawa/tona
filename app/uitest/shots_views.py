@@ -151,6 +151,46 @@ def test_web_search_shots(env: Env) -> None:
     page.emulate_media(color_scheme="light")
 
 
+def test_scheduled_jobs_shots(env: Env) -> None:
+    """Capture Light and Dark screenshots of Schedule these? approval card, Scheduled list, and Run History."""
+    page = env.open()
+    page.fill("#input", "Set up a weekly job for invoices")
+    page.click("#send")
+    page.wait_for_selector(".sched-card", timeout=WAIT)
+    settle()
+    env.shot(page, "sched-approval")
+    page.emulate_media(color_scheme="dark")
+    settle()
+    env.shot(page, "sched-approval-dark")
+    page.emulate_media(color_scheme="light")
+
+    page.locator(".sched-card .sched-card-acts .send").click()
+    wait_text(page, "#messages", "Scheduled Weekly invoice audit")
+    if env.phone:
+        env.to_list(page)
+        page.click("#scheduled-open-phone")
+    else:
+        page.click("#scheduled-open")
+    page.wait_for_selector("#sched-list li", timeout=WAIT)
+    settle()
+    env.shot(page, "sched-list")
+    page.emulate_media(color_scheme="dark")
+    settle()
+    env.shot(page, "sched-list-dark")
+    page.emulate_media(color_scheme="light")
+
+    row = page.locator("#sched-list .sched-job", has_text="Weekly deadlines").first
+    row.locator("button", has_text="History").click()
+    page.wait_for_selector("#sched-history-dialog[open]", timeout=WAIT)
+    wait_text(page, "#sched-history-list", "3 deadlines found")
+    settle()
+    env.shot(page, "sched-history")
+    page.emulate_media(color_scheme="dark")
+    settle()
+    env.shot(page, "sched-history-dark")
+    page.emulate_media(color_scheme="light")
+
+
 ALL = [
     test_sources,
     test_canvas,
@@ -161,4 +201,5 @@ ALL = [
     test_note_new,
     test_notes_chat,
     test_web_search_shots,
+    test_scheduled_jobs_shots,
 ]

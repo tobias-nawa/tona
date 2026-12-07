@@ -39,6 +39,10 @@ func ParseWhen(raw string, now time.Time) (ParsedWhen, error) {
 	if strings.HasPrefix(strings.ToUpper(s), "RRULE:") || strings.HasPrefix(strings.ToUpper(s), "FREQ=") {
 		return parseRawRRule(s, now)
 	}
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		local := t.In(now.Location())
+		return buildParsed(local, local, "", "Once, "+FormatWhenDate(local, now)+" "+formatClock(local), now), nil
+	}
 	if p, ok := parseRelativeIn(s, now); ok {
 		return p, nil
 	}
