@@ -135,4 +135,14 @@ void mv_experts(Dispatch& d, const MvConfig& c, const Mat& w, const Buf& x, cons
     d.run(kind + tr, {w.w, x, y, g.goff, g.perm, g.glist}, pg, grid, n1(128));
 }
 
+bool mv_experts_swiglu(Dispatch& d, const Mat& wg, const Mat& wu, const Buf& x, const Buf& y, const Slots& sl) {
+    if (sl.grouped || sl.tab.b || wg.kernel_type != "Q4K" || wu.kernel_type != "Q4K" || wg.rows != wu.rows ||
+        wg.k != wu.k || wg.k < 1024u || wg.k % 256u != 0u || wg.row_bytes != wu.row_bytes ||
+        wg.expert_bytes != wu.expert_bytes)
+        return false;
+    const MvParams p{wg.rows, wg.k, wg.row_bytes, (uint32_t)wg.expert_bytes, sl.xstride, 1, sl.xdiv, 0};
+    d.run("mve_swiglu_q4k", {wg.w, wu.w, x, y, sl.ids}, p, MTLSizeMake(ceil_div(wg.rows, 8), sl.n, 1), n1(128));
+    return true;
+}
+
 }  // namespace tona::metal

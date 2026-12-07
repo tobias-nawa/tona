@@ -19,7 +19,7 @@ __global__ void k_matvec_q8_rows(MatvecArgs a) {
     const int lane = threadIdx.x & 31;
     const int j = lane & (L - 1);
     const int row0 = ((blockIdx.x * (blockDim.x / 32) + (threadIdx.x / 32)) * kGroups + (lane / L)) * R;
-    const uint64_t* grid = stage_iq2xxs_grid<T>();
+    const void* grid = stage_iq_grid<T>();
     if (row0 >= a.out_rows) return;
     const uint8_t* rp[R];
 #pragma unroll

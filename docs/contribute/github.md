@@ -11,10 +11,10 @@ What protects the repository on GitHub and what to check by hand.
 | `.github/workflows/pr-bot.yml`, `tools/pr_bot.py` | one comment per pull request, updated in place: how to fix the failed text gates, which checks the change needs, a welcome for first contributions. Fixed text, no model |
 | `.github/workflows/codeql.yml`, `.github/codeql/codeql-config.yml` | CodeQL for C/C++, Python, workflows; every PR, `main`, weekly; `engine/third_party/` ignored |
 | `.github/workflows/scorecard.yml` | OpenSSF Scorecard (SARIF, public score) |
-| `.github/workflows/release.yml` | tag `v*`: builds, signs and notarizes macOS, attests, creates a **draft**; requires `APPLE_*` secrets only ([docs/maintain/release.md](../maintain/release.md)) |
+| `.github/workflows/release.yml` | tag `v*`: builds, signs and notarizes macOS, attests, creates a draft; requires `APPLE_*` secrets only ([docs/maintain/release.md](../maintain/release.md)) |
 | `.github/dependabot.yml` | weekly grouped updates for `github-actions`, `pip`, `pre-commit`, 7-day cooldown |
 | `.github/CODEOWNERS` | maintainer owns instruction files, CI, gates, updater, release scripts, `engine/core/`; a backend owner owns the folder but not its `AGENTS.md` |
-| `SECURITY.md` | private reporting first, e-mail second; latest release only; reply within 7 days |
+| `SECURITY.md` | private reporting first, email second; latest release only; reply within 7 days |
 | `scripts/github-setup.sh` | settings that exist only in the API |
 
 Every workflow (zizmor): `permissions: {}` at the top, least privilege per job; `persist-credentials: false`; actions
@@ -90,7 +90,7 @@ need not be up to date with `main` (the push run on `main` checks each merged co
 
 ## First day
 
-1. **Create** the empty public repository `tobias-nawa/tona` (no README, licence or `.gitignore`). Turn on Discussions.
+1. **Create** the empty public repository `tobias-nawa/tona` (no README, license or `.gitignore`). Turn on Discussions.
 2. **Push** `main`: `git remote add origin git@github.com:tobias-nawa/tona.git && git push -u origin main` (starts `check`,
    `tests`, `codeql`, `scorecard`).
 3. **Dry run** `scripts/github-setup.sh tobias-nawa/tona`, then `--apply` with `ENFORCEMENT=evaluate` (may need a paid
@@ -118,7 +118,7 @@ need not be up to date with `main` (the push run on `main` checks each merged co
 
 ## What CodeQL does not see
 
-GPU code (`.hip`, `.cu` are no supported extensions, so the `.hip` files of `engine/backends/hip/` are unanalysed; device code in `.h` is read as
+GPU code (`.hip`, `.cu` are no supported extensions, so the `.hip` files of `engine/backends/hip/` are unanalyzed; device code in `.h` is read as
 C++), generated code, `engine/third_party/`, logic and numerics (golden and quality checks,
 [verification.md](verification.md)). clang-tidy and the fuzzers (`scripts/fuzz.sh`) overlap with it. Not used: Semgrep,
 cppcheck, Codacy, DeepSource, GitHub Advanced Security (`research/25-security-scanners.md`); gitleaks replaces paid

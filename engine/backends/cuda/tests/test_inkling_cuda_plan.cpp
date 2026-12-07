@@ -33,6 +33,10 @@ tona::cuda::IkVramBudget inkling_budget(double free_gib, double reserve_mib, int
     b.wanted_ctx = wanted_ctx;
     b.native_ctx = 131072;
     b.n_expert = 128;
+    b.n_layer = 24;
+    b.loop_start = 6;
+    b.loop_end = 18;
+    b.loop_count = 3;
     return b;
 }
 
@@ -122,6 +126,43 @@ void test_host_offload_guards() {
     expect(threw_map, "offload on GPU without mapped host memory throws actionable error");
 }
 
+void test_loop_core_first_placement() {
+    // 12 GB + DSpark: all 12 core layers [6..17] fill 128/128 in VRAM first; remainder spills from prelude/coda.
+    const auto p12 = tona::cuda::plan_ik_vram(inkling_budget(11.4, 512, 8192, true));
+    expect(p12.vram_experts_by_layer.size() == 24, "12 GB plan returns 24 per-layer expert counts");
+    for (int l = 6; l < 18; ++l)
+        expect(p12.vram_experts_by_layer[(size_t)l] == 128, "12 GB keeps looped core layer 128/128 in VRAM");
+    expect(p12.vram_experts_by_layer[0] > 0 && p12.vram_experts_by_layer[0] < 128,
+           "12 GB partially offloads prelude/coda layers");
+
+    // 8 GB + DSpark: ~4.5 GiB expert room goes into core layers [6..17] (~110+/128), prelude/coda fully in host RAM.
+    const auto p8 = tona::cuda::plan_ik_vram(inkling_budget(7.5, 512, 8192, true));
+    expect(p8.vram_experts_by_layer.size() == 24, "8 GB plan returns 24 per-layer expert counts");
+    for (int l = 6; l < 18; ++l)
+        expect(p8.vram_experts_by_layer[(size_t)l] >= 95, "8 GB concentrates >= 95/128 experts in looped core layers");
+    for (int l = 0; l < 6; ++l)
+        expect(p8.vram_experts_by_layer[(size_t)l] == 0, "8 GB spills prelude layers first before touching core");
+    for (int l = 18; l < 24; ++l)
+        expect(p8.vram_experts_by_layer[(size_t)l] == 0, "8 GB spills coda layers first before touching core");
+
+    // Mixed-bpw GSQ-RCO test: heavier core layers (450 MiB each) vs lighter prelude/coda (360 MiB each) must never
+    // exceed the remaining VRAM budget.
+    auto bm = inkling_budget(7.5, 512, 8192, true);
+    bm.layer_expert_bytes.resize(24);
+    int64_t total_m = 0;
+    for (int l = 0; l < 24; ++l) {
+        bm.layer_expert_bytes[(size_t)l] = (l >= 6 && l < 18 ? 450 : 360) * kMiB;
+        total_m += bm.layer_expert_bytes[(size_t)l];
+    }
+    bm.expert_weights = total_m;
+    const auto pm = tona::cuda::plan_ik_vram(bm);
+    const int64_t room_m =
+        bm.free_vram - bm.reserve - bm.dense_weights - bm.state_and_work - bm.drafter_vram - pm.max_ctx * bm.kv_per_pos;
+    expect(pm.vram_expert_bytes <= room_m, "mixed-bpw core-first placement never exceeds VRAM expert room");
+    expect(pm.vram_experts_by_layer[6] > 90 && pm.vram_experts_by_layer[0] == 0,
+           "mixed-bpw 8 GB fills heavier core layers first while staying inside budget");
+}
+
 }  // namespace
 
 int main() {
@@ -131,6 +172,7 @@ int main() {
         test_8gb_offload_dspark();
         test_insufficient_vram_throws();
         test_host_offload_guards();
+        test_loop_core_first_placement();
     } catch (const std::exception& e) {
         std::fprintf(stderr, "test_inkling_cuda_plan: unexpected exception: %s\n", e.what());
         return 1;

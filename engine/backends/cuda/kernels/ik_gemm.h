@@ -14,6 +14,7 @@
 
 #include "backends/cuda/kernels/dequant_q8.h"
 #include "backends/cuda/kernels/dequant_q8_iq1.h"
+#include "backends/cuda/kernels/dequant_q8_staged.h"
 #include "backends/cuda/kernels/flash_attn_tc.h"
 
 namespace tona::cuda {
@@ -107,10 +108,17 @@ struct IkGemmSmem {
     __half w[BN * kIkGemmBk];
 };
 
+template <uint32_t T>
+constexpr size_t iq_gemm_grid_bytes() {
+    if constexpr (T == 16 || T == 21) return 2048;
+    if constexpr (T == 18) return 1024;
+    return 0;
+}
+
 // Blocks per SM that the shared memory allows (about 100 KiB per SM, 1 KiB reserved per block)
-template <int BM, int BN>
+template <int BM, int BN, uint32_t T = 0>
 constexpr int ik_gemm_min_blocks() {
-    return (int)((100 * 1024) / (sizeof(IkGemmSmem<BM, BN>) + 1024));
+    return (int)((100 * 1024) / (sizeof(IkGemmSmem<BM, BN>) + iq_gemm_grid_bytes<T>() + 1024));
 }
 
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
@@ -158,10 +166,20 @@ __device__ __forceinline__ void ik_h_store_scaled(const kern::Dec32& dec, __half
     }
 }
 
+// Stages compact 1..2 KiB IQ grids (IQ2_XXS, IQ3_XXS, IQ3_S) into SMEM so k_ik_gemm_split keeps 5 blocks/SM.
+template <uint32_t T>
+__device__ __forceinline__ const void* stage_ik_gemm_grid() {
+    if constexpr (T == 16 || T == 18 || T == 21)
+        return kern::stage_iq_grid<T>();
+    else
+        return nullptr;
+}
+
 // The 32 weights of one row and one sub-block (one per thread) of the K chunk at k0, decoded to int8 and scales in
 // registers
 template <uint32_t T>
-__device__ __forceinline__ kern::Dec32 ik_h_fetch(const IkGemmArgs& a, const IkGemmTask& tk, int n0, int k0) {
+__device__ __forceinline__ kern::Dec32 ik_h_fetch(const IkGemmArgs& a, const IkGemmTask& tk, int n0, int k0,
+                                                  const void* grid = nullptr) {
     const int r = threadIdx.x >> 1, sb = threadIdx.x & 1;
     kern::Dec32 dec{};
     if (n0 + r < a.out_rows) {
@@ -174,7 +192,10 @@ __device__ __forceinline__ kern::Dec32 ik_h_fetch(const IkGemmArgs& a, const IkG
             const int64_t bytes256 = a.row_bytes * 256 / a.k;
             for (int64_t o = 0; o < bytes256; o += 64) asm volatile("prefetch.global.L2 [%0];" ::"l"(next + o));
         }
-        kern::decode_sub_q8<T>(row, (k0 >> 5) + sb, dec);
+        if (grid)
+            kern::decode_sub_g<T>(row, (k0 >> 5) + sb, dec, grid);
+        else
+            kern::decode_sub_q8<T>(row, (k0 >> 5) + sb, dec);
     }
     return dec;
 }
@@ -269,8 +290,9 @@ static __global__ void k_ik_to_half(const float* x, __half* y, int64_t n) {
 
 // grid (ceil(out_rows / BN), tasks), BN * 2 threads
 template <uint32_t T, int BM, int BN>
-static __global__ void __launch_bounds__(BN * 2, ik_gemm_min_blocks<BM, BN>()) k_ik_gemm(IkGemmArgs a) {
+static __global__ void __launch_bounds__(BN * 2, ik_gemm_min_blocks<BM, BN, T>()) k_ik_gemm(IkGemmArgs a) {
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+    const void* grid = stage_ik_gemm_grid<T>();
     if ((int)blockIdx.y >= (a.n_tasks_dev ? *a.n_tasks_dev : a.n_tasks)) return;
     constexpr int MT = IkGemmShape<BM, BN>::MT, NT = IkGemmShape<BM, BN>::NT;
     __shared__ IkGemmSmem<BM, BN> s;
@@ -282,7 +304,7 @@ static __global__ void __launch_bounds__(BN * 2, ik_gemm_min_blocks<BM, BN>()) k
     const int n_chunks = a.k / kIkGemmBk;
     ik_h_load_a<BM>(a, tk, 0, s.a[0]);
     asm volatile("cp.async.commit_group;\n");
-    ik_h_put<T>(ik_h_fetch<T>(a, tk, n0, 0), s.w);
+    ik_h_put<T>(ik_h_fetch<T>(a, tk, n0, 0, grid), s.w);
     asm volatile("cp.async.wait_all;\n");
     __syncthreads();
     for (int i = 0; i < n_chunks; ++i) {
@@ -291,7 +313,7 @@ static __global__ void __launch_bounds__(BN * 2, ik_gemm_min_blocks<BM, BN>()) k
         if (i + 1 < n_chunks) {
             ik_h_load_a<BM>(a, tk, (i + 1) * kIkGemmBk, s.a[nxt]);
             asm volatile("cp.async.commit_group;\n");
-            dec = ik_h_fetch<T>(a, tk, n0, (i + 1) * kIkGemmBk);
+            dec = ik_h_fetch<T>(a, tk, n0, (i + 1) * kIkGemmBk, grid);
         }
         ik_h_mma<BM, BN>(s.a[cur], s.w, acc);
         asm volatile("cp.async.wait_all;\n");
@@ -335,6 +357,7 @@ struct IkSplitSmem {
 template <uint32_t T>
 static __global__ void __launch_bounds__(128, 5) k_ik_gemm_split(IkGemmArgs a) {
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+    const void* grid = stage_ik_gemm_grid<T>();
     if ((int)blockIdx.y >= (a.n_tasks_dev ? *a.n_tasks_dev : a.n_tasks)) return;
     __shared__ IkSplitSmem s;
     const IkGemmTask tk = ik_gemm_task(a, 32);
@@ -343,7 +366,7 @@ static __global__ void __launch_bounds__(128, 5) k_ik_gemm_split(IkGemmArgs a) {
     const int n_chunks = a.k / kIkGemmBk;
     ik_h_load_a<32>(a, tk, 0, s.a[0]);
     asm volatile("cp.async.commit_group;\n");
-    ik_h_put<T>(ik_h_fetch<T>(a, tk, n0, 0), s.w);
+    ik_h_put<T>(ik_h_fetch<T>(a, tk, n0, 0, grid), s.w);
     asm volatile("cp.async.wait_all;\n");
     __syncthreads();
     for (int i = 0; i < n_chunks; ++i) {
@@ -352,7 +375,7 @@ static __global__ void __launch_bounds__(128, 5) k_ik_gemm_split(IkGemmArgs a) {
         if (i + 1 < n_chunks) {
             ik_h_load_a<32>(a, tk, (i + 1) * kIkGemmBk, s.a[nxt]);
             asm volatile("cp.async.commit_group;\n");
-            dec = ik_h_fetch<T>(a, tk, n0, (i + 1) * kIkGemmBk);
+            dec = ik_h_fetch<T>(a, tk, n0, (i + 1) * kIkGemmBk, grid);
         }
         ik_hs_mma(s.a[cur], s.w, acc);
         asm volatile("cp.async.wait_all;\n");

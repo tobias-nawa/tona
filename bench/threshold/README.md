@@ -12,18 +12,18 @@ so the number of tasks): `research/measurements/2026-10-30-threshold-pilot.md`.
   once. Whole files in a fixed order until the budget, the last one cut at a top-level statement. Token counts from
   `tona-tokenize`.
 - **Family B (code, tests)**: 30 function bodies per repo are replaced by `...` in the shared context (`holes.py`: at
-  least 80 % covered by the suite, 3 to 35 body lines, a test fails when the body is `raise NotImplementedError`, spread
+  least 80% covered by the suite, 3 to 35 body lines, a test fails when the body is `raise NotImplementedError`, spread
   evenly). Task: write the function. Check: the reply's body replaces the original in a copy of the repo (other holes
   keep their bodies) and the **whole test suite** must pass in the sandbox.
 - **Family A (retrieval, exact answer)**: generated from the AST of the holed context (`gen_a.py`): default value of a
   parameter, module-level constant, first base class, the one function that calls X, function by docstring start,
-  return annotation. Exact match after normalisation (`answers.py`). Each source lies at least 2,400 tokens before the
-  end (QSA selects nothing below 2,051 positions); about 10 % are local controls with the source in the last 2,000 tokens.
+  return annotation. Exact match after normalization (`answers.py`). Each source lies at least 2,400 tokens before the
+  end (QSA selects nothing below 2,051 positions); about 10% are local controls with the source in the last 2,000 tokens.
 - Greedy, thinking off, one JSONL line per task (`run.py`).
 
 ## Selection rule (fixed before the first variant run)
 
-By reference behaviour only (`select_tasks.py`): a task is kept when the **selection run** (a reference run) solved it
+By reference behavior only (`select_tasks.py`): a task is kept when the **selection run** (a reference run) solved it
 and, for family A only, the **closed-book run** (repository removed from the prompt) did not. The first drops tasks a
 variant cannot lose, the second tasks solvable without the long context. The runs the variants are paired against are
 another reference run (avoids regression to the mean). f0 is computed on all tasks.
@@ -32,7 +32,7 @@ another reference run (avoids regression to the mean). f0 is computed on all tas
 
 Per run and family, paired against the reference: `b` tasks lost, `c` gained, f = (b + c) / n, exact McNemar test,
 Newcombe score interval (method 10) for the paired accuracy difference, median seconds per task. Smallest detectable
-difference at 80 % power, alpha 0.05: d = 2.8 sqrt(f / n) (research/31, section 3.4).
+difference at 80% power, alpha 0.05: d = 2.8 sqrt(f / n) (research/31, section 3.4).
 
 ## Sandbox: foreign code runs only here
 
@@ -75,20 +75,20 @@ ref2 (`TONA_DRAFT_N=1`: the server has no mode without a drafter), d8.
 ## Main run (part 2)
 
 - Tasks: 300 questions A per repo; family B = **every** qualifying function (116 in pydash, 176 in boltons), all holes of
-  the one shared context (about 62.3K tokens, below 64K). Reply limit for B: 2,000 tokens (700 cut 37 % of the pilot
+  the one shared context (about 62.3K tokens, below 64K). Reply limit for B: 2,000 tokens (700 cut 37% of the pilot
   replies).
 - Runs (`main_run.sh`, one build): `ref1`, `ref2` (`TONA_DRAFT_N=1`, f0), then stages in `TONA_IDX_SHARE` with 8, 6, 5, 4,
   2, 1 full layers (12 is `ref1`); layer 0 is always full, the rest spread over the 12 QSA layers: 8 = 0,1,3,4,6,7,9,10
   (as in `research/measurements/2026-10-29-indexcache.md`), 6 = 0,2,4,6,8,10, 5 = 0,2,5,7,10, 4 = 0,3,6,9, 2 = 0,6, 1 = 0.
   Stages 6 and 4 once more with `--shuffle` (other task order, other cache history). Every variant must differ from
   `ref1` (`check_differs.py`).
-- **Primary analysis: all tasks, unselected**, paired against `ref1` (`curve.py`): loss in pp with the 95 % Newcombe
+- **Primary analysis: all tasks, unselected**, paired against `ref1` (`curve.py`): loss in pp with the 95% Newcombe
   interval and exact McNemar test per stage and family. A stage is *damage* when the upper bound of the difference is
   below 0, *safe* when the lower bound is above the equivalence margin (A -3 pp, B -5 pp), else *open*. Six stages are six
   tests: one isolated hit is weak, the trend counts (Spearman).
 - Secondary: the selection rule on the same runs (selection run `ref2`; B without closed-book). The pilot showed it
   leaves few B tasks; it is reported next to the primary.
-- Quality axes per stage: delta-NLL (mean, 95 % block bootstrap), KL and top-1 from `TONA_TEACHER_TAIL=4096` runs on
+- Quality axes per stage: delta-NLL (mean, 95% block bootstrap), KL and top-1 from `TONA_TEACHER_TAIL=4096` runs on
   py / cpp / sh at 32K (`nll.sh`, `nll_summary.py`) and on the tail of both contexts. The curve is loss against pooled
   delta-NLL and against KL; the answer is the first *damage* stage and its delta-NLL relative to 0.01. If the curve only
   resolves "between x and y", report that.

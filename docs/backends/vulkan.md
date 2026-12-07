@@ -23,7 +23,7 @@ take it on. Nothing here has been run by us. Marks: [V] read, [S] search result 
   vendors [S]). Grid barrier, megakernel and CPU flag in host memory cannot be assumed; the pass becomes many dispatches
   with a launch cost to measure (the HIP backend's 2.1 us per kernel is a HIP figure).
 - **Slower on the hot path by design:** about 1,000 dependent steps per token as dispatch boundaries; the Mac plan
-  estimated 13 % of a resident pass at 2 us each (`research/40-mac-backend-proposal.md`).
+  estimated 13% of a resident pass at 2 us each (`research/40-mac-backend-proposal.md`).
 - **Quant formats:** int8/fp8 dot paths and bit-exact dequant need vendor-dependent extensions
   (`VK_KHR_shader_integer_dot_product`, float8 [K]); check each.
 - **Watchdogs:** Windows TDR 2 s [V]; Linux amdgpu `lockup_timeout` 2 s on gfx jobs (a Vulkan compute job is one and can
@@ -42,7 +42,7 @@ of one card can test for everyone**, and only if the maintainers or a named owne
 ## Open questions
 
 1. Dispatch and dependent-step cost per vendor driver: the phase 0 table of the blueprint, on at least two vendors.
-2. Can the MoE expert matvec reach 70 % of bandwidth with IQ and K-quant formats in GLSL or Slang on each vendor? Compare
+2. Can the MoE expert matvec reach 70% of bandwidth with IQ and K-quant formats in GLSL or Slang on each vendor? Compare
    llama.cpp's Vulkan shaders.
 3. Which integer-dot and float8 extensions exist on the 12 and 16 GB class cards?
 4. Does a compute job on the graphics queue next to the desktop stay under the 2 s limit with a 100 ms wait cap?

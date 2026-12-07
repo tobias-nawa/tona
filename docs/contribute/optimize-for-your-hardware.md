@@ -66,7 +66,7 @@ A new backend is a directory `engine/backends/<b>/` with `register.cpp` (one `re
    tools/quiet_check.py --ask`, and tell the user free RAM and VRAM, the biggest consumers and a recommendation; the
    user decides what to close. Only the user's own programs are proposed; system tools stay running. Example:
 
-   > Agent: Right now 21 GiB RAM and 13.2 GiB VRAM are free, the CPU is 6 % busy. The biggest programs of yours:
+   > Agent: Right now 21 GiB RAM and 13.2 GiB VRAM are free, the CPU is 6% busy. The biggest programs of yours:
    > RAM: a browser (6.1 GiB), a game launcher (2.0 GiB); VRAM: the browser (1.1 GiB). I recommend closing browsers, games and
    > similar programs for the measurement and leaving the computer alone for the next 20 minutes. You decide what you
    > close; virus scanners and system tools can keep running. Answer "ok" when you are done, or "measure" to go ahead

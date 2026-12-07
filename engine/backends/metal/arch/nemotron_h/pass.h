@@ -8,6 +8,7 @@
 #include <functional>
 #include <vector>
 
+#include "backends/metal/attn_slice.h"
 #include "backends/metal/device.h"
 #include "backends/metal/matmul.h"
 #include "backends/metal/weights.h"
@@ -78,6 +79,9 @@ public:
     uint32_t router_nans() const { return (uint32_t)nan_.i32()[0]; }
     // Called before each long part ("attend" slice, "experts") of a prefill: returns the encoder to go on with
     std::function<id<MTLComputeCommandEncoder>(const char*)> split;
+    uint64_t attend_pos = 0;
+    uint32_t attend_tok = 0;
+    AttnSliceSizer& attn_sizer() { return attn_sizer_; }
 
 private:
     MvConfig mv_config() const;
@@ -119,8 +123,9 @@ private:
     int64_t max_ctx_;
     int cap_;
     uint32_t in_dim_ = 0, conv_dim_ = 0, ff_max_ = 0;
-    bool gemm_ = false;               // the pass being encoded is a prefill
-    MvConfig mvc_;                    // the switches of the Coder's path (pass.h), read once
+    bool gemm_ = false;  // the pass being encoded is a prefill
+    MvConfig mvc_;       // the switches of the Coder's path (pass.h), read once
+    AttnSliceSizer attn_sizer_;
     std::vector<int> slot_of_layer_;  // index into the Mamba-2 or the attention buffers of a State
     // Scratch [cap][...] per token
     Buf R_, xn_, y_, zx_, xbc_, ys_, q_, o_;

@@ -135,13 +135,29 @@ void IkForward::commit_hist(int m) {
     }
 }
 
-const uint8_t* const* IkForward::Impl::exp_ptrs(const TensorInfo& t) {
+int IkForward::Impl::vram_experts_for(uint32_t layer) const {
     const int E = (int)h.n_expert;
-    if (vram_experts < 0 || vram_experts >= E) return nullptr;
+    if (layer < vram_experts_by_layer.size()) return std::clamp(vram_experts_by_layer[layer], 0, E);
+    return vram_experts < 0 ? E : std::clamp(vram_experts, 0, E);
+}
+
+bool IkForward::Impl::all_experts_resident() const {
+    const int E = (int)h.n_expert;
+    if (!vram_experts_by_layer.empty()) {
+        for (const int n : vram_experts_by_layer)
+            if (n < E) return false;
+        return true;
+    }
+    return vram_experts < 0 || vram_experts >= E;
+}
+
+const uint8_t* const* IkForward::Impl::exp_ptrs(uint32_t layer, const TensorInfo& t) {
+    const int E = (int)h.n_expert;
+    const int vram_n = vram_experts_for(layer);
+    if (vram_n >= E) return nullptr;
     auto it = off_exp_.find(&t);
     if (it != off_exp_.end()) return it->second.ptrs.as<const uint8_t*>();
     const size_t ebytes = t.bytes / (size_t)E;
-    const int vram_n = std::clamp(vram_experts, 0, E);
     const size_t vb = (size_t)vram_n * ebytes;
     const size_t hb = t.bytes - vb;
     IkOffloadExp ox;

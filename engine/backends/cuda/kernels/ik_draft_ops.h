@@ -191,13 +191,32 @@ static __global__ void k_ik_dspark_joint_cat(IkDraftJointArgs a) {
         a.dst[i] = a.f_rnn[i - 2 * a.rank - a.d];
 }
 
+__device__ __forceinline__ float ik_bf16x8_dot(uint4 u, float4 ma, float4 mb) {
+    const float2 b0 = __bfloat1622float2(*reinterpret_cast<const __nv_bfloat162*>(&u.x));
+    const float2 b1 = __bfloat1622float2(*reinterpret_cast<const __nv_bfloat162*>(&u.y));
+    const float2 b2 = __bfloat1622float2(*reinterpret_cast<const __nv_bfloat162*>(&u.z));
+    const float2 b3 = __bfloat1622float2(*reinterpret_cast<const __nv_bfloat162*>(&u.w));
+    return fmaf(
+        b0.x, ma.x,
+        fmaf(b0.y, ma.y,
+             fmaf(b1.x, ma.z, fmaf(b1.y, ma.w, fmaf(b2.x, mb.x, fmaf(b2.y, mb.y, fmaf(b3.x, mb.z, b3.y * mb.w)))))));
+}
+
 // joint_proj (BF16 [768][5120]) * joint_in [5120] + bias [768] -> joint_out [768]. grid 768, 128 threads
 static __global__ void k_ik_dspark_joint_mv(const __nv_bfloat16* w, const float* b, const float* x, float* y, int in) {
     __shared__ float red[4];
     const int row = blockIdx.x;
     const __nv_bfloat16* wr = w + (int64_t)row * in;
     float acc = 0.0f;
-    for (int i = threadIdx.x; i < in; i += blockDim.x) acc += __bfloat162float(wr[i]) * x[i];
+    if ((in & 7) == 0) {
+        const uint4* w4 = reinterpret_cast<const uint4*>(wr);
+        const float4* x4 = reinterpret_cast<const float4*>(x);
+        const int n8 = in >> 3;
+        for (int i = threadIdx.x; i < n8; i += blockDim.x)
+            acc += ik_bf16x8_dot(__ldg(&w4[i]), __ldg(&x4[2 * i]), __ldg(&x4[2 * i + 1]));
+    } else {
+        for (int i = threadIdx.x; i < in; i += blockDim.x) acc += __bfloat162float(wr[i]) * x[i];
+    }
     const float sum = ik_block_sum_f(acc, red);
     if (threadIdx.x == 0) y[row] = sum + b[row];
 }
@@ -230,41 +249,20 @@ struct IkMarkovPickArgs {
     float softcap;
 };
 
-// Stage 1: single pass over vocab rows; computes softcap(base + w2*markov + b) and reduces (best_val, best_id,
-// sum_exp) per block. grid kIkDraftMarkovBlocks, 256 threads
-static __global__ void k_ik_dspark_markov_s1(IkMarkovPickArgs a) {
-    __shared__ float mv[256];
+__device__ __forceinline__ void ik_markov_merge_one(float lg, int32_t v, float& best_v, float& sum_e,
+                                                    int32_t& best_id) {
+    if (lg > best_v) {
+        sum_e = sum_e * expf(best_v - lg) + 1.0f;
+        best_v = lg, best_id = v;
+    } else {
+        sum_e += expf(lg - best_v);
+    }
+}
+
+__device__ __forceinline__ void ik_markov_reduce_block(const IkMarkovPickArgs& a, float best_v, float sum_e,
+                                                       int32_t best_id) {
     __shared__ float sm_max[8], sm_sum[8];
     __shared__ int32_t sm_id[8];
-    if (threadIdx.x < a.rank) mv[threadIdx.x] = a.markov[threadIdx.x];
-    __syncthreads();
-    const int tid = blockIdx.x * blockDim.x + threadIdx.x;
-    const int stride = gridDim.x * blockDim.x;
-    float best_v = -INFINITY, sum_e = 0.0f;
-    int32_t best_id = 0;
-    for (int v = tid; v < a.vocab; v += stride) {
-        const uint4* wp = reinterpret_cast<const uint4*>(a.w2 + (int64_t)v * a.rank);
-        float dot = 0.0f;
-        for (int k = 0; k < a.rank; k += 8) {
-            const uint4 u = wp[k >> 3];
-            const __nv_bfloat162 b0 = *reinterpret_cast<const __nv_bfloat162*>(&u.x);
-            const __nv_bfloat162 b1 = *reinterpret_cast<const __nv_bfloat162*>(&u.y);
-            const __nv_bfloat162 b2 = *reinterpret_cast<const __nv_bfloat162*>(&u.z);
-            const __nv_bfloat162 b3 = *reinterpret_cast<const __nv_bfloat162*>(&u.w);
-            dot += __bfloat162float(b0.x) * mv[k] + __bfloat162float(b0.y) * mv[k + 1] +
-                   __bfloat162float(b1.x) * mv[k + 2] + __bfloat162float(b1.y) * mv[k + 3] +
-                   __bfloat162float(b2.x) * mv[k + 4] + __bfloat162float(b2.y) * mv[k + 5] +
-                   __bfloat162float(b3.x) * mv[k + 6] + __bfloat162float(b3.y) * mv[k + 7];
-        }
-        float lg = a.base_logits[v] + dot + a.w2_b[v];
-        if (a.softcap > 0.0f) lg = a.softcap * tanhf(lg / a.softcap);
-        if (lg > best_v) {
-            sum_e = sum_e * expf(best_v - lg) + 1.0f;
-            best_v = lg, best_id = v;
-        } else {
-            sum_e += expf(lg - best_v);
-        }
-    }
     for (int o = 16; o > 0; o >>= 1) {
         const float ov = __shfl_down_sync(0xffffffffu, best_v, o);
         const float os = __shfl_down_sync(0xffffffffu, sum_e, o);
@@ -292,6 +290,78 @@ static __global__ void k_ik_dspark_markov_s1(IkMarkovPickArgs a) {
         }
         a.parts[blockIdx.x] = {bv, se, bi};
     }
+}
+
+__device__ __forceinline__ float ik_markov_chunk32(const __nv_bfloat16* w2, int v0, int lim, int lane, float4 ma,
+                                                   float4 mb) {
+    float my_dot = 0.0f;
+    if (lim == 32) {
+        for (int r0 = 0; r0 < 32; r0 += 4) {
+            const uint4* w0 = reinterpret_cast<const uint4*>(w2 + (int64_t)(v0 + r0) * 256);
+            float d[4] = {ik_bf16x8_dot(__ldg(&w0[lane]), ma, mb), ik_bf16x8_dot(__ldg(&w0[32 + lane]), ma, mb),
+                          ik_bf16x8_dot(__ldg(&w0[64 + lane]), ma, mb), ik_bf16x8_dot(__ldg(&w0[96 + lane]), ma, mb)};
+#pragma unroll
+            for (int k = 0; k < 4; ++k) {
+#pragma unroll
+                for (int o = 16; o > 0; o >>= 1) d[k] += __shfl_xor_sync(0xffffffffu, d[k], o);
+                if (lane == r0 + k) my_dot = d[k];
+            }
+        }
+        return my_dot;
+    }
+    for (int r = 0; r < lim; ++r) {
+        const uint4* wp = reinterpret_cast<const uint4*>(w2 + (int64_t)(v0 + r) * 256);
+        float d = ik_bf16x8_dot(__ldg(&wp[lane]), ma, mb);
+#pragma unroll
+        for (int o = 16; o > 0; o >>= 1) d += __shfl_xor_sync(0xffffffffu, d, o);
+        if (lane == r) my_dot = d;
+    }
+    return my_dot;
+}
+
+// Stage 1: single pass over vocab rows; for rank == 256 each warp processes 32-row chunks with 100% coalesced 512 B
+// w2 bursts (1 uint4/lane, markov vector held in registers), then all 32 lanes run softcap + online softmax in
+// parallel. grid kIkDraftMarkovBlocks, 256 threads
+static __global__ void k_ik_dspark_markov_s1(IkMarkovPickArgs a) {
+    float best_v = -INFINITY, sum_e = 0.0f;
+    int32_t best_id = 0;
+    if (a.rank == 256) {
+        const int lane = threadIdx.x & 31;
+        const int wid = blockIdx.x * 8 + (threadIdx.x >> 5);
+        const int wstride = gridDim.x * 8;
+        const float4 ma = reinterpret_cast<const float4*>(a.markov)[lane * 2];
+        const float4 mb = reinterpret_cast<const float4*>(a.markov)[lane * 2 + 1];
+        for (int v0 = wid * 32; v0 < a.vocab; v0 += wstride * 32) {
+            const int lim = min(32, a.vocab - v0);
+            const float my_dot = ik_markov_chunk32(a.w2, v0, lim, lane, ma, mb);
+            if (lane < lim) {
+                const int v = v0 + lane;
+                float lg = a.base_logits[v] + my_dot + a.w2_b[v];
+                if (a.softcap > 0.0f) lg = a.softcap * tanhf(lg / a.softcap);
+                ik_markov_merge_one(lg, v, best_v, sum_e, best_id);
+            }
+        }
+        ik_markov_reduce_block(a, best_v, sum_e, best_id);
+        return;
+    }
+    __shared__ float mv[256];
+    if (threadIdx.x < a.rank) mv[threadIdx.x] = a.markov[threadIdx.x];
+    __syncthreads();
+    const int tid = blockIdx.x * blockDim.x + threadIdx.x;
+    const int stride = gridDim.x * blockDim.x;
+    for (int v = tid; v < a.vocab; v += stride) {
+        const uint4* wp = reinterpret_cast<const uint4*>(a.w2 + (int64_t)v * a.rank);
+        float dot = 0.0f;
+        for (int k = 0; k < a.rank; k += 8) {
+            const float4 ma{mv[k], mv[k + 1], mv[k + 2], mv[k + 3]};
+            const float4 mb{mv[k + 4], mv[k + 5], mv[k + 6], mv[k + 7]};
+            dot += ik_bf16x8_dot(wp[k >> 3], ma, mb);
+        }
+        float lg = a.base_logits[v] + dot + a.w2_b[v];
+        if (a.softcap > 0.0f) lg = a.softcap * tanhf(lg / a.softcap);
+        ik_markov_merge_one(lg, v, best_v, sum_e, best_id);
+    }
+    ik_markov_reduce_block(a, best_v, sum_e, best_id);
 }
 
 // Stage 2: merges kIkDraftMarkovBlocks partials -> writes out_tok, out_prob, prev_tok. grid 1, 256 threads

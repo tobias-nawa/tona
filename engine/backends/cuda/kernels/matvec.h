@@ -14,6 +14,7 @@
 #include "backends/cuda/kernels/dequant_q8_iq1.h"
 #include "backends/cuda/kernels/dequant_q8_staged.h"
 #include "backends/cuda/kernels/matvec_exp_fast.h"
+#include "backends/cuda/kernels/matvec_kquant_smem.h"
 #include "backends/cuda/kernels/matvec_warp.h"
 #include "backends/cuda/kernels/matvec_wide.h"
 
@@ -162,35 +163,54 @@ constexpr bool is_sb256_exp_w32() {
     return T == 13 || T == 16 || T == 17 || T == 18 || T == 19 || T == 21 || T == 22 || T == 23 || T == 29;
 }
 
-constexpr int kExpRows = 4;  // rows per warp of the IQ2_XXS experts (test_cuda_matvec --bench)
+template <uint32_t T>
+constexpr int exp_w32_rows() {
+    if constexpr (T == 16 || T == 17 || T == 18 || T == 19 || T == 22 || T == 29) return 4;
+    if constexpr (T == 21 || T == 13 || T == 23) return 2;
+    return 1;
+}
 
 template <uint32_t T>
-inline void dispatch_q8_exp(const MatvecArgs& a, int nw, cudaStream_t st) {
+inline bool dispatch_q8_exp_fast(const MatvecArgs& a, int nw, cudaStream_t st) {
     if constexpr (T == 12) {
-        if (is_q4k_aligned(a)) {
-            if (a.k >= 1024) {
-                k_q4k_exp_w32_coal<<<dim3((a.out_rows + 3) / 4, nw), 128, 0, st>>>(a);
-                return;
-            }
-            if (a.k >= 256) {
-                k_q4k_exp_l8_coal<<<dim3((a.out_rows + 15) / 16, nw), 128, 0, st>>>(a);
-                return;
-            }
+        if (!is_q4k_aligned(a)) return false;
+        if (a.k >= 1024) {
+            k_q4k_exp_w32_coal<<<dim3((a.out_rows + 3) / 4, nw), 128, 0, st>>>(a);
+            return true;
+        }
+        if (a.k >= 256) {
+            k_q4k_exp_l8_coal<<<dim3((a.out_rows + 15) / 16, nw), 128, 0, st>>>(a);
+            return true;
         }
     }
     if constexpr (T == 14) {
-        if (is_q6k_aligned(a)) {
+        if (!is_q6k_aligned(a)) return false;
+        if (wide_mv_enabled())
+            k_q6k_exp_smem_2r<<<dim3((a.out_rows + 7) / 8, nw), 128, 0, st>>>(a);
+        else
             k_q6k_exp_smem<<<dim3((a.out_rows + 3) / 4, nw), 128, 0, st>>>(a);
+        return true;
+    }
+    return false;
+}
+
+template <uint32_t T>
+inline void dispatch_q8_exp(const MatvecArgs& a, int nw, cudaStream_t st) {
+    if (dispatch_q8_exp_fast<T>(a, nw, st)) return;
+    if constexpr (is_sb256_exp_w32<T>()) {
+        if ((a.k & 255) == 0 && a.k >= 1024) {
+            constexpr int R = exp_w32_rows<T>();
+            if (R > 1 && (T == 16 || nw > 8) && wide_mv_enabled())
+                k_matvec_q8_exp_w32_rows<T, R><<<dim3((a.out_rows + 4 * R - 1) / (4 * R), nw), 128, 0, st>>>(a);
+            else
+                k_matvec_q8_exp_w32<T><<<dim3((a.out_rows + 3) / 4, nw), 128, 0, st>>>(a);
             return;
         }
     }
-    if constexpr (is_sb256_exp_w32<T>()) {
-        if ((a.k & 255) == 0 && a.k >= 1024) {
-            if (T == 16 && wide_mv_enabled())
-                k_matvec_q8_exp_w32_rows<T, kExpRows>
-                    <<<dim3((a.out_rows + 4 * kExpRows - 1) / (4 * kExpRows), nw), 128, 0, st>>>(a);
-            else
-                k_matvec_q8_exp_w32<T><<<dim3((a.out_rows + 3) / 4, nw), 128, 0, st>>>(a);
+    if constexpr (T == 42) {
+        if (wide_mv_enabled() && nw > 8) {
+            constexpr int R = 4;
+            k_matvec_q8_exp_l8_rows<42, R><<<dim3((a.out_rows + 16 * R - 1) / (16 * R), nw), 128, 0, st>>>(a);
             return;
         }
     }
@@ -212,6 +232,10 @@ inline bool dispatch_q8_dense_fast(const MatvecArgs& a, cudaStream_t st) {
     if constexpr (T == 14) {
         if (is_q6k_aligned(a)) {
             dispatch_q6k_dense(a, st);
+            return true;
+        }
+        if (wide_mv_enabled() && a.nb > 1 && is_q6k_l16_smem_aligned(a)) {
+            dispatch_q6k_dense_l16_smem(a, st);
             return true;
         }
     }
@@ -425,7 +449,8 @@ inline void launch_matvec(uint32_t type, const MatvecArgs& a, cudaStream_t st) {
 
 inline void launch_f16_matvec_pair(uint32_t ta, const MatvecArgs& a, uint32_t tb, const MatvecArgs& b,
                                    cudaStream_t st) {
-    if (ta == tb && (ta == 1 || ta == 30) && a.k == b.k && a.nb == b.nb && a.xf == b.xf && a.nb == 1 &&
+    const bool small_nb = (a.nb == 1) || (a.nb <= 4 && (a.out_rows <= 256 || b.out_rows <= 256));
+    if (ta == tb && (ta == 1 || ta == 30) && a.k == b.k && a.nb == b.nb && a.xf == b.xf && small_nb &&
         is_f16_v8_aligned(a) && is_f16_v8_aligned(b)) {
         const F16PairArgs p{a, b.w, b.y, b.out_rows, b.row_bytes};
         if (ta == 30) {
