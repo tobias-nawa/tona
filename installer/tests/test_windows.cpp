@@ -121,12 +121,14 @@ void test_text() {
     const in::PlanDoc plan = in::make_plan(none, nullptr, {}, {}, true, "models");
     const std::string text = in::plan_text(plan);
     EXPECT(has(text, "ERROR: no backend runs on this hardware") && !has(text, "Download:") && !has(text, "Models:"));
-    // the hint of the optional Claude Code is the Windows one
+    // Windows checkout packages use winget hints (not bash pipes) and do not hardcode a single coding agent
     const std::vector<in::Package> pk = in::check_packages(h, {}, false);
-    bool hint = false;
-    for (const in::Package& p : pk)
-        if (p.id == "claude") hint = has(p.hint, "install.ps1") && !has(p.hint, "| bash");
-    EXPECT(hint);
+    bool has_winget = false, has_single_agent = false;
+    for (const in::Package& p : pk) {
+        has_winget |= has(p.hint, "winget install") && !has(p.hint, "| bash");
+        has_single_agent |= p.id == "claude";
+    }
+    EXPECT(has_winget && !has_single_agent);
 }
 
 void test_release_platform_selection() {

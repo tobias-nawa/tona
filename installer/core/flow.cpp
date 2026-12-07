@@ -9,14 +9,9 @@
 #include <utility>
 
 #include "core/exit_codes.h"
+#include "core/setup/recommend.h"
 
 namespace tona::install {
-
-const std::vector<KnowledgeLanguage>& knowledge_languages() {
-    static const std::vector<KnowledgeLanguage> langs = {
-        {"en", "English"}, {"de", "German"}, {"fr", "French"}, {"es", "Spanish"}};
-    return langs;
-}
 
 namespace {
 
@@ -76,10 +71,39 @@ int strong_count(const offer::ModelCard& c) {
     return n;
 }
 
-bool is_primary_offer_for(const std::string& task, const std::string& model_id) {
-    for (const offer::Offer& o : offer::offers())
-        if (o.task == task && o.recommended == model_id) return true;
-    return false;
+// the system reports a bit less than the installed memory (reserved ranges): 10% slack
+bool discrete_class_fits(int v, int r, const HwBudget& budget, int best_vram, int best_ram) {
+    if (v > budget.vram_gb * 1.1 || r > budget.ram_gb * 1.1) return false;
+    return v > best_vram || (v == best_vram && r >= best_ram);
+}
+
+HwMatch match_budget_class(const HwBudget& budget) {
+    if (!budget.has_gpu) return {"", false, !budget.one_memory, budget};  // #132: no discrete GPU -> no class
+    HwMatch best;
+    best.budget = budget;
+    int best_vram = 0, best_ram = 0;
+    for (const offer::HwClass& c : offer::hw_classes()) {
+        int v = 0, r = 0;
+        if (budget.one_memory) {
+            if (!parse_mac_class(c.id, r) || r > budget.ram_gb * 1.1 || r < best_ram) continue;
+            best = {c.id, true, false, budget}, best_ram = r;
+        } else if (parse_class(c.id, v, r) && discrete_class_fits(v, r, budget, best_vram, best_ram)) {
+            best = {c.id, true, false, budget}, best_vram = v, best_ram = r;
+        }
+    }
+    if (!budget.one_memory && best.exact)
+        best.exact = budget.vram_gb <= best_vram * kClassSlackVram && budget.ram_gb <= best_ram * kClassSlackRam;
+    return best;
+}
+
+bool is_primary_offer_for(const std::string& task, const std::string& hw_class, const std::string& model_id) {
+    const offer::Offer* o = hw_class.empty() ? nullptr : offer::offer_for(task, hw_class);
+    return o && o->recommended == model_id;
+}
+
+double decode_rate_of(const offer::ModelCard& c) {
+    const offer::Rate* r = c.rate_at(16384);
+    return (r && r->decode_tps) ? *r->decode_tps : 0.0;
 }
 
 // Order of the offer data: tasks as listed, fitting models in ranked order, then other listed chosen models
@@ -121,40 +145,6 @@ offer::Level level_of(const std::string& model, const std::string& language) {
     return v ? v->level : offer::Level::Open;
 }
 
-HwMatch match_mac_class(const Hardware& h, const HwBudget& budget) {
-    const double ram = h.ram_total / GIB;
-    HwMatch best;
-    best.budget = budget;
-    int best_ram = 0;
-    for (const offer::HwClass& c : offer::hw_classes()) {
-        int r = 0;
-        if (!parse_mac_class(c.id, r)) continue;
-        if (r <= ram * 1.1 && r >= best_ram) best = {c.id, true, false, budget}, best_ram = r;
-    }
-    return best;
-}
-
-HwMatch match_pc_class(const HwBudget& budget) {
-    if (!budget.has_gpu) return {"", false, true, budget};  // #132: no discrete GPU of known VRAM -> no class
-    const double vram = budget.vram_gb, ram = budget.ram_gb;
-    HwMatch best;
-    best.budget = budget;
-    int best_vram = 0, best_ram = 0;
-    for (const offer::HwClass& c : offer::hw_classes()) {
-        int v = 0, r = 0;
-        if (!parse_class(c.id, v, r)) continue;
-        // the system reports a bit less than the installed memory (reserved ranges): 10 % slack
-        if (v > vram * 1.1 || r > ram * 1.1 || v < best_vram || (v == best_vram && r < best_ram)) continue;
-        best = {c.id, true, false, budget}, best_vram = v, best_ram = r;
-    }
-    if (best.exact) {
-        best.exact = vram <= best_vram * kClassSlackVram && ram <= best_ram * kClassSlackRam;
-        return best;
-    }
-    // Below all reference classes: never fall back to a larger class (would recommend OOM models, #350).
-    return {"", false, false, budget};
-}
-
 }  // namespace
 
 bool contains(const std::vector<std::string>& v, const std::string& id) {
@@ -177,36 +167,47 @@ HwBudget budget_for_class(const std::string& cls) {
     return {};
 }
 
-HwMatch match_hw_class(const Hardware& h) {
-    const HwBudget budget = budget_of(h);
-    return is_mac(h) ? match_mac_class(h, budget) : match_pc_class(budget);
-}
+HwMatch match_hw_class(const Hardware& h) { return match_budget_class(budget_of(h)); }
 
 list::Fit model_fit(const offer::ModelCard& card, const HwBudget& budget) {
     if (!budget.has_gpu) return list::Fit::TooLarge;
     return list::fit_for(card.size_gb(), budget.ram_gb, budget.vram_gb, budget.one_memory, false);
 }
 
+int compare_task_quality(const std::string& task, const offer::ModelCard& a, const offer::ModelCard& b) {
+    if (task == "coding") {
+        const int sa = strong_count(a), sb = strong_count(b);
+        return sa != sb ? (sa > sb ? -1 : 1) : 0;
+    }
+    if (task == "knowledge") {
+        const bool la = has_spoken_strength(a), lb = has_spoken_strength(b);
+        if (la != lb) return la ? -1 : 1;
+        const double ka = measured_knowledge_pct(a), kb = measured_knowledge_pct(b);
+        if (std::abs(ka - kb) > 1e-6) return ka > kb ? -1 : 1;
+    }
+    return 0;
+}
+
+bool better_for_task(const std::string& task, const std::string& hw_class, const HwBudget& budget,
+                     const offer::ModelCard& a, const offer::ModelCard& b) {
+    if (const int q = compare_task_quality(task, a, b); q != 0) return q < 0;
+    const bool pa = is_primary_offer_for(task, hw_class, a.id), pb = is_primary_offer_for(task, hw_class, b.id);
+    if (pa != pb) return pa;
+    const int fa = static_cast<int>(model_fit(a, budget)), fb = static_cast<int>(model_fit(b, budget));
+    if (fa != fb) return fa < fb;
+    const double ra = decode_rate_of(a), rb = decode_rate_of(b);
+    return std::abs(ra - rb) > 1e-6 ? ra > rb : a.size_bytes < b.size_bytes;
+}
+
 std::vector<std::string> fitting_models(const std::string& task, const HwBudget& budget) {
     const offer::Task* t = offer::find_task(task);
     if (!t || !t->available || !budget.has_gpu) return {};
+    const std::string hw_class = match_budget_class(budget).cls;
     std::vector<const offer::ModelCard*> fit;
-    for (const offer::ModelCard& c : offer::model_cards()) {
-        if (!c.listed || !contains(c.tasks, task)) continue;
-        if (model_fit(c, budget) != list::Fit::TooLarge) fit.push_back(&c);
-    }
+    for (const offer::ModelCard& c : offer::model_cards())
+        if (c.listed && contains(c.tasks, task) && model_fit(c, budget) != list::Fit::TooLarge) fit.push_back(&c);
     std::stable_sort(fit.begin(), fit.end(), [&](const offer::ModelCard* a, const offer::ModelCard* b) {
-        if (task == "coding") {
-            const int sa = strong_count(*a), sb = strong_count(*b);
-            if (sa != sb) return sa > sb;
-        }
-        const bool pa = is_primary_offer_for(task, a->id), pb = is_primary_offer_for(task, b->id);
-        if (pa != pb) return pa;
-        if (task != "coding") {
-            const bool da = !contains(a->tasks, "coding"), db = !contains(b->tasks, "coding");
-            if (da != db) return da;
-        }
-        return a->size_bytes > b->size_bytes;
+        return better_for_task(task, hw_class, budget, *a, *b);
     });
     std::vector<std::string> out;
     out.reserve(fit.size());
@@ -287,7 +288,7 @@ bool needs_languages(const Selection& sel) { return contains(sel.tasks, "coding"
 std::vector<Page> page_order(const Selection&, bool show_machine) {
     std::vector<Page> p;
     if (show_machine) p.push_back(Page::Machine);
-    for (Page x : {Page::Tasks, Page::Models, Page::Options, Page::Review}) p.push_back(x);
+    for (Page x : {Page::Tasks, Page::Review}) p.push_back(x);
     return p;
 }
 Page next_page(Page from, const Selection& sel, bool show_machine) {
@@ -327,20 +328,10 @@ std::vector<LanguageProposal> language_proposals(const Selection& sel, const std
     return language_proposals(sel, budget_for_class(cls));
 }
 std::vector<std::string> proposed_models(const Selection& sel, const HwBudget& budget) {
-    std::vector<std::string> out;
-    for (const LanguageProposal& p : language_proposals(sel, budget))
-        if (!contains(out, p.model) && offered_by_chosen_task(sel, p.model, budget)) out.push_back(p.model);
-    if (contains(sel.tasks, "knowledge")) {
-        const std::vector<std::string> know = fitting_models("knowledge", budget);
-        auto add_if_fits = [&](const std::string& id) {
-            if (!contains(out, id) && contains(know, id)) out.push_back(id);
-        };
-        if (contains(sel.knowledge_languages, "en")) add_if_fits("ornith-1.5-35b-a3b");
-        if (contains(sel.knowledge_languages, "de")) add_if_fits("kolibri-1.1-iq2_xs");
-        if (contains(sel.knowledge_languages, "fr") || contains(sel.knowledge_languages, "es"))
-            add_if_fits("ministral-3-14b");
-    }
-    return out;
+    if (sel.tasks.empty()) return {};
+    Selection active = sel;
+    if (!contains(active.tasks, "knowledge")) active.knowledge_languages.clear();
+    return recommended_model_ids(active, budget);
 }
 
 std::vector<std::string> proposed_models(const Selection& sel, const std::string& cls) {

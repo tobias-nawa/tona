@@ -10,7 +10,7 @@ Every picture is written as SVG and as PNG (rasterized at 192 dpi with ImageMagi
 
 | Picture | Command |
 |---|---|
-| `installer-<page>.svg`: machine, tasks, languages, models, details, help, room, go | `scripts/make-screenshots.sh installer` |
+| `installer-<page>.svg`: setup, models, details, help, room | `scripts/make-screenshots.sh installer` |
 | `tona-<page>.svg`: start, models, agents, settings, help (stub, port 8674) | `scripts/make-screenshots.sh client-stub` |
 
 Each picture also exists as PNG. Not photographed: "server cannot be reached" (shows machine paths) and "update"

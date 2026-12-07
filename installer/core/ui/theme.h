@@ -30,8 +30,15 @@ struct Style {
     bool operator==(const Style&) const = default;
 };
 
-// `color` false (NO_COLOR): no foreground or background, `Selected` becomes inverse
-Style style_of(Role r, bool color = true);
+// True on classic Windows conhost.exe / PowerShell Blue (#012456), where blue selection bars blend into the background,
+// or when NO_COLOR is set. The parameterized overload is pure for deterministic cross-platform tests.
+bool use_inverted_selection(bool is_windows, const char* wt_session, const char* term_program,
+                            const char* no_color = nullptr);
+bool use_inverted_selection();
+
+// `color` false (NO_COLOR): no foreground or background, `Selected` becomes inverse.
+// `inverted_selection` true: `Selected` and `Active` use reverse video instead of a blue background.
+Style style_of(Role r, bool color = true, bool inverted_selection = false);
 
 // The SGR sequence of a style ("\x1b[1;36m"), empty for a plain style
 std::string sgr_of(const Style& s);

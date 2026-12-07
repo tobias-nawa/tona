@@ -3,8 +3,8 @@
 # SPDX-License-Identifier: MIT
 # The pictures of docs/images/ (scripts/screenshot-tui.py), one command each; every picture is written as SVG and as
 # PNG (the SVG rasterized with ImageMagick's RSVG delegate at 192 dpi):
-#   scripts/make-screenshots.sh installer       installer-<page>.svg for the pages machine, tasks, languages,
-#                                               models, details, help, room, go
+#   scripts/make-screenshots.sh installer       installer-<page>.svg for setup (Step 1), models (Step 2),
+#                                               details, room, help (2-step setup flow + overlays)
 #   scripts/make-screenshots.sh client-stub     tona-<page>.svg for the pages start, models, agents, settings,
 #                                               help, from the recorded /status
 #                                               (scripts/status-stub.py, port 8674)
@@ -36,12 +36,11 @@ png() {
 }
 
 installer() {
-    # Enter x2: Machine -> Tasks (coding and knowledge are on) -> Languages; Space, right, Space: Python and TypeScript;
-    # Enter: the page of the models
-    local models="enter enter space right space enter"
-    local -A keys=([machine]="" [tasks]="enter" [languages]="enter enter" [models]="$models" [details]="$models i"
-        [help]="$models ?" [room]="$models enter" [go]="$models enter enter")
-    for page in machine tasks languages models details help room go; do
+    # 2-step flow: Step 1 (installer-setup: Languages & Coding) -> down+space selects Python -> Enter goes to Step 2
+    # (installer-models: Recommended + More models inline); `i` opens details, `o` opens options, `?` opens help.
+    local step2="down space enter"
+    local -A keys=([setup]="" [models]="$step2" [details]="$step2 i" [help]="$step2 ?" [room]="$step2 o")
+    for page in setup models details help room; do
         "${shot[@]}" --lang en_US.UTF-8 --keys "${keys[$page]}" --out "$out/installer-$page.svg" \
             -- "$install_bin" setup --release --install-dir '{home}/tona'
         png "$out/installer-$page.svg"

@@ -35,8 +35,10 @@ ForegroundPlan plan_foreground(const Env& env) {
     const install::Settings s = load_settings(env);
     const install::UnitSpec spec = install::unit_spec(s, env.target());
     if (spec.model_file.empty() || !fs::exists(spec.model_file)) {
-        p.error = (spec.model_file.empty() ? "unknown model " + s.model : "model file missing: " + spec.model_file) +
-                  "; run tona setup";
+        const std::string why = s.model.empty()           ? "no model configured"
+                                : spec.model_file.empty() ? "unknown model " + s.model
+                                                          : "model file missing: " + spec.model_file;
+        p.error = why + "; run tona setup";
         return p;
     }
     p.launch = install::server_launch(spec, env.macos, env.windows);

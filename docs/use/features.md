@@ -11,7 +11,7 @@
 
 ## Setup (`tona setup`)
 
-- Detects your hardware and tells you plainly if no GPU backend is available (exit code 3). Four pre-filled steps (**Tasks & Languages**, **Models**, **Options**, **Review**), so pressing Enter alone gives a working setup ([installer.md](installer.md#the-four-steps)).
+- Detects your hardware and tells you plainly if no GPU backend is available (exit code 3). Two pre-filled steps (**Languages & Coding** and **Recommended** with all models inline, plus optional **Options** behind `o`), so pressing Enter twice gives a working setup ([installer.md](installer.md#the-two-steps)).
 - Everything also works from the command line without an interactive screen: `--task`, `--lang`, `--models`, `--dry-run`, `--json`, `--yes`, and fixed exit codes ([installer.md](installer.md#commands-without-a-screen)).
 - Downloads are verified by SHA-256 and automatically resume if interrupted.
 - Release installation installs a signed release into your user folder (no administrator or root rights needed) and puts `tona` on your `PATH`. Building from source: [development.md](../contribute/development.md#first-build).

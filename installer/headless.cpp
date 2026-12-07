@@ -45,12 +45,13 @@ std::string done_text(bool release, bool macos, bool has_app) {
     const std::string app = has_app ? "Chat app: tona app, " : "";
     if (release && macos)
         return "\nDone. " + app +
-               "control centre: tona, API & key: tona api, server: tona start (stop: tona stop). Start at login: tona "
+               "control center: tona, API & key: tona api, server: tona start (stop: tona stop). Start at login: tona "
                "autostart on.\n";
     return release ? "\nDone. " + app +
-                         "control centre: tona (also updates), API & key: tona api, server: tona start. Start at "
+                         "control center: tona (also updates), API & key: tona api, server: tona start. Start at "
                          "login: tona autostart on.\n"
-                   : "\nDone. " + app + "control centre: tona, API & key: tona api, agent: tona claude\n";
+                   : "\nDone. " + app +
+                         "control center: tona, API & key: tona api, agents: tona claude | opencode | junie | pi\n";
 }
 
 }  // namespace

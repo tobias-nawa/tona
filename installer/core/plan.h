@@ -19,15 +19,15 @@ constexpr int64_t kDefaultIdleUnloadS = 300;
 
 // everything the installer decides; written to work/tona.conf (config.h)
 struct Settings {
-    double ram_gb = 0;                  // RAM the engine may use, page cache included (TONA_RAM_GB, MemoryMax)
-    double vram_gb = 0;                 // VRAM the engine may use (TONA_VRAM_GB)
-    double prompt_cache_gb = 16;        // checkpoints on the SSD (TONA_PROMPT_CACHE_GB)
-    std::string model = "coder-iq1_m";  // entry of toolchain/models.toml
-    std::string drafter = "mtp";        // mtp, dflash or none
-    std::string backend;                // backend the server starts with (--backend); empty: the one it picks itself
-    std::string effort = "medium";      // thinking effort tona starts Claude Code with
-    std::string role_effort;            // effort per role (TONA_ROLE_EFFORT), empty: off
-    std::string model_from;             // existing download to verify and link instead of downloading (not saved)
+    double ram_gb = 0;              // RAM the engine may use, page cache included (TONA_RAM_GB, MemoryMax)
+    double vram_gb = 0;             // VRAM the engine may use (TONA_VRAM_GB)
+    double prompt_cache_gb = 16;    // checkpoints on the SSD (TONA_PROMPT_CACHE_GB)
+    std::string model;              // entry of toolchain/models.toml (chosen dynamically from hardware fit)
+    std::string drafter = "none";   // mtp, dflash or none
+    std::string backend;            // backend the server starts with (--backend); empty: the one it picks itself
+    std::string effort = "medium";  // default thinking effort
+    std::string role_effort;        // effort per role (TONA_ROLE_EFFORT), empty: off
+    std::string model_from;         // existing download to verify and link instead of downloading (not saved)
     // What the user chose on the pages (flow.h). `model` stays the one the server starts with; `models` are all that
     // are downloaded (empty: only `model`).
     std::vector<std::string> models, languages, knowledge_languages;

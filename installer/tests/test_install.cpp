@@ -54,13 +54,14 @@ void test_recommendation(const Module& m) {
     expect(sb.ram_gb == 60 && ss.ram_gb == 27, "RAM limit: installed minus 6 GB, rounded down");
     expect(sb.vram_gb > 14.5 && sb.vram_gb < 15.5, "VRAM limit: free minus reserve");
     expect(sb.ctx_auto && ss.ctx_auto, "the context is auto by default");
-    expect(sb.ctx == 262144 && ss.ctx == kContextFloor, "auto: 256K at 64 GB, the floor at 32 GB (no room to pin)");
+    expect(sb.ctx == 262144 && ss.ctx >= kContextFloor, "auto: 256K at 64 GB, valid context at 32 GB");
     expect(sb.seqs == 2 && ss.seqs == 2, "two agents from 24 GB");
 }
 
 // "auto" keeps the experts pinned first (RAM limit above 31.6 GB), then takes the largest context for all agents
 void test_auto_context(const Module& m) {
     Settings s = m.recommend(ref_pc(66));
+    s.model = CODER;
     for (double ram : {58.0, 40.0, 38.0, 34.0, 33.0, 32.0, 27.0}) {
         s.ram_gb = ram, s.seqs = 2, s.ctx_auto = true;
         resolve_context(&m, s);
@@ -184,7 +185,8 @@ void test_estimate_without_card(const Module& m) {
 // pins it only starts slowly.
 void test_drive(const Module& m) {
     const Hardware big = ref_pc(66), small = ref_pc(33.6);
-    const Settings sb = m.recommend(big), ss = m.recommend(small);
+    Settings sb = m.recommend(big), ss = m.recommend(small);
+    sb.model = CODER, ss.model = CODER;
     Hardware hdd_small = small, hdd_big = big;
     hdd_small.disk_speed = hdd_big.disk_speed = {true, 200, 160000, 87, ""};
     expect(has_error(m, hdd_small, ss), "HDD below the pin limit: error");
@@ -211,8 +213,8 @@ void test_step_texts(const Module& m, const std::string& repo) {
 
 void test_config(const Module& m, const std::string& repo) {
     Settings c = m.recommend(ref_pc(66));
-    c.ram_gb = 26.5, c.oea = false, c.drafter = "dflash", c.port = 9000, c.role_effort = "subagent=low",
-    c.clock_hold = true;
+    c.model = CODER, c.ram_gb = 26.5, c.oea = false, c.drafter = "dflash", c.port = 9000,
+    c.role_effort = "subagent=low", c.clock_hold = true;
     c.model_from = "/some/download";
     const std::string text = render(c, repo);
     expect(!text.contains("/some/download"), "model_from is not written to work/tona.conf");

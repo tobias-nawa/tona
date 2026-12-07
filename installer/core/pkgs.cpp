@@ -27,7 +27,7 @@ bool at_least(const std::string& v, int major, int minor) {
     return a > major || (a == major && b >= minor);
 }
 
-std::vector<Package> common(const Hardware& h) {
+std::vector<Package> common() {
     // C++23 with <format>: GCC 13 or newer; CMake 3.28 or newer (engine/CMakeLists.txt)
     auto same = [](const char* id, const char* purpose) {
         return Package{.id = id, .purpose = purpose, .dnf = id, .apt = id, .pacman = id, .brew = id};
@@ -55,11 +55,6 @@ std::vector<Package> common(const Hardware& h) {
         same("curl", "the trial run and downloads (just, scripts)"),
         same("jq", "the trial run reads the server status"),
         same("just", "engine commands (just lint, just test, just run …)"),
-        {.id = "claude",
-         .purpose = "Claude Code, with the engine through the command tona claude",
-         .required = false,
-         .hint = h.os == "windows" ? "irm https://claude.ai/install.ps1 | iex   (PowerShell)"
-                                   : "curl -fsSL https://claude.ai/install.sh | bash"},
     };
 }
 
@@ -82,10 +77,6 @@ std::vector<Package> common_windows() {
          .purpose = "runs the setup steps (bash.exe of Git for Windows)",
          .hint = "winget install Git.Git"},
         {.id = "just", .purpose = "engine commands (just build, just start ...)", .hint = "winget install Casey.Just"},
-        {.id = "claude",
-         .purpose = "Claude Code, with the engine through the command tona claude",
-         .required = false,
-         .hint = "irm https://claude.ai/install.ps1 | iex   (PowerShell)"},
     };
 }
 
@@ -112,7 +103,7 @@ std::string version_problem(const Package& p) {
 
 std::vector<Package> check_packages(const Hardware& h, std::vector<Package> extra, bool release) {
     const bool windows = h.os == "windows";
-    std::vector<Package> all = windows ? common_windows() : common(h);
+    std::vector<Package> all = windows ? common_windows() : common();
     if (release) std::erase_if(all, [](const Package& p) { return p.required; });
     for (Package& p : extra) all.push_back(std::move(p));
     for (Package& p : all) {

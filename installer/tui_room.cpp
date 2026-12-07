@@ -1,6 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// The Options step (how much Tona may take) and the advanced settings behind the key `e`.
+// The Options overlay behind `o` (agents, context, room, directory, server) and advanced engine tuning behind `e`.
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -60,9 +60,6 @@ void cycle(T& v, const std::vector<T>& options, int dir) {
     v = options[static_cast<size_t>((i + dir + static_cast<int>(options.size())) % static_cast<int>(options.size()))];
 }
 
-// The context choices: 0 is auto, then the sizes in ascending order, as far as the backend offers them. A size the
-// settings hold that is no choice (a configuration written by hand) is listed too, so the radios always mark the
-// current choice.
 std::vector<int> context_options(const Settings& s, const Limits& l) {
     std::vector<int> o;
     if (l.auto_context) o.push_back(0);
@@ -93,7 +90,19 @@ int context_choice(const Settings& s, const std::vector<int>& options) {
     return at == options.end() ? 0 : static_cast<int>(at - options.begin());
 }
 
-std::string on_off(bool b) { return b ? ui::box(true) + " " + "on" : ui::box(false) + " " + "off"; }
+std::string on_off(bool b) { return b ? ui::box(true) + " on" : ui::box(false) + " off"; }
+
+void change_context(Settings& s, const Limits& l, int dir) {
+    const std::vector<int> o = context_options(s, l);
+    const int n = static_cast<int>(o.size());
+    const int next = o[static_cast<size_t>((context_choice(s, o) + dir + n) % n)];
+    s.ctx_auto = next == 0;
+    if (next > 0) s.ctx = next;
+}
+
+int priority_index(Priority p) { return p == Priority::Work ? 0 : p == Priority::Balanced ? 1 : 2; }
+
+Priority priority_at(int i) { return i == 0 ? Priority::Work : i == 1 ? Priority::Balanced : Priority::Tona; }
 
 }  // namespace
 
@@ -104,28 +113,40 @@ void Wizard::options_changed() {
     resolve_context(st_.module, s());
 }
 
-// The five options in the order of the page
-enum class Row { Login, IdleUnload, Access, Port, ApiKey };
+// Options in display order behind `o`
+enum class OptRow { Agents, Context, Room, Directory, Login, IdleUnload, Access, Port, ApiKey };
 
-std::vector<Row> option_rows_order() { return {Row::Login, Row::IdleUnload, Row::Access, Row::Port, Row::ApiKey}; }
+namespace {
 
-std::string option_help(Row row) {
+std::vector<OptRow> option_rows_order() {
+    return {OptRow::Agents,     OptRow::Context, OptRow::Room, OptRow::Directory, OptRow::Login,
+            OptRow::IdleUnload, OptRow::Access,  OptRow::Port, OptRow::ApiKey};
+}
+
+std::string option_help(OptRow row) {
     switch (row) {
-        case Row::Login:
+        case OptRow::Agents:
+            return "Each agent gets its own context; idle sessions park in RAM or SSD automatically.";
+        case OptRow::Context:
+            return "auto picks the largest context that keeps experts pinned in RAM.";
+        case OptRow::Room:
+            return "Controls how much RAM tona leaves for your other programs.";
+        case OptRow::Directory:
+            return "Folder where tona stores downloaded models and configuration.";
+        case OptRow::Login:
             return "Off by default; tona and tona app start the server automatically when needed.";
-        case Row::IdleUnload:
+        case OptRow::IdleUnload:
             return "Frees VRAM after idle. Off keeps the model warm for instant replies.";
-        case Row::Access:
-            return "Local only binds 127.0.0.1. Network / LAN binds 0.0.0.0 and requires an API key.";
-        case Row::Port:
+        case OptRow::Access:
+            return "This PC binds 127.0.0.1. Network / LAN binds 0.0.0.0 and requires an API key.";
+        case OptRow::Port:
             return "Type digits or use the arrows; default 8662.";
-        case Row::ApiKey:
+        case OptRow::ApiKey:
             break;
     }
     return "Local API key saved in ~/.config/tona/api-key. Required when Network / LAN is enabled.";
 }
 
-// Cached port probe so key presses do not stall for a second on an unresponsive port
 PortState cached_port_state(int port) {
     static int last_port = 0;
     static std::chrono::steady_clock::time_point at;
@@ -135,7 +156,6 @@ PortState cached_port_state(int port) {
     return state;
 }
 
-// "8662  free", "8662  yours (running)" or "8662  in use -> 8663"
 Element port_value_el(int port, bool here) {
     const PortState state = cached_port_state(port);
     const std::string num = std::format("{}  ", port);
@@ -146,8 +166,6 @@ Element port_value_el(int port, bool here) {
     return hbox({ui::plain(num), state == PortState::Busy ? ui::warn(status) : ui::good(status)});
 }
 
-// Digits type a port, Backspace deletes, Esc drops it, any other key keeps it and does its own work (Enter, `e`, the
-// arrows); true if the key was used up
 bool port_key(const Event& e, bool& editing, std::string& edit, int& port) {
     const bool digit =
         e.is_character() && e.character().find_first_of("0123456789") != std::string::npos && e.character().size() == 1;
@@ -158,59 +176,71 @@ bool port_key(const Event& e, bool& editing, std::string& edit, int& port) {
     if (digit) return edit.size() < 5 ? (edit += e.character(), true) : true;
     if (const long n = std::strtol(edit.c_str(), nullptr, 10); n >= 1024 && n <= 65535) port = static_cast<int>(n);
     editing = false;
-    return e == Event::Return;  // Enter only keeps the number; other keys go on to their own work
+    return e == Event::Return;
 }
 
+}  // namespace
+
 Element Wizard::options_body() {
-    const std::vector<Row> rows = option_rows_order();
-    const auto is_at = [&](Row id) { return rows[static_cast<size_t>(cursor_)] == id; };
-    const auto row_el = [&](Row id, const std::string& label, Element val) {
+    const Limits lim = st_.module ? st_.module->limits() : Limits{};
+    const std::vector<int> ctx = context_options(s(), lim);
+    const std::vector<OptRow> rows = option_rows_order();
+    const auto is_at = [&](OptRow id) { return rows[static_cast<size_t>(cursor_)] == id; };
+    const auto row_el = [&](OptRow id, const std::string& label, Element val) {
         const bool here = is_at(id);
         return ui::highlight(hbox({ui::plain(ui::cursor(here) + ui::pad(label, 20)), std::move(val)}), here);
     };
-    const auto toggle_val = [&](Row id, bool on, const std::string& note) {
+    const auto toggle_val = [&](OptRow id, bool on, const std::string& note) {
         const std::string head = on_off(on) + "  ";
         return is_at(id) ? ui::plain(head + note) : hbox({ui::plain(head), ui::dim(note)});
     };
-    Elements l = {ui::title("Options — safe defaults pre-selected (press Enter to keep)"), ui::blank()};
-    l.push_back(row_el(Row::Login, "Start at login",
-                       toggle_val(Row::Login, s().service, "starts automatically when you run tona or tona app")));
-    l.push_back(row_el(Row::IdleUnload, "Unload when idle",
-                       toggle_val(Row::IdleUnload, s().idle_unload, "frees VRAM after idle (off = stays warm)")));
-    l.push_back(ui::blank());
-    l.push_back(row_el(Row::Access, "Server access",
-                       ui::plain(radios({"Local only (127.0.0.1)", "Network / LAN (0.0.0.0)"}, s().network ? 1 : 0))));
+    Elements l = {ui::title("Options (defaults pre-selected, Esc to return)"), ui::blank()};
     l.push_back(
-        row_el(Row::Port, "Port", editing_ ? ui::plain(edit_ + "_") : port_value_el(s().port, is_at(Row::Port))));
-    const std::string key_note = s().network ? "required for Network access" : "local key in ~/.config/tona/api-key";
-    l.push_back(row_el(Row::ApiKey, "API key", toggle_val(Row::ApiKey, s().api_key || s().network, key_note)));
+        row_el(OptRow::Agents, "Parallel agents", ui::plain(radios(agent_labels(lim.max_agents), s().seqs - 1))));
+    l.push_back(
+        row_el(OptRow::Context, "Context per agent", ui::plain(radios(context_labels(ctx), context_choice(s(), ctx)))));
+    l.push_back(row_el(OptRow::Room, "Room",
+                       ui::plain(radios({"work first", "balanced", "tona first"}, priority_index(priority_)))));
+    l.push_back(row_el(OptRow::Directory, "Directory", ui::plain(ui::fit(ui::short_path(models_dir_of(target_)), 54))));
+    l.push_back(row_el(OptRow::Login, "Start at login", toggle_val(OptRow::Login, s().service, "background service")));
+    l.push_back(row_el(OptRow::IdleUnload, "Unload when idle",
+                       toggle_val(OptRow::IdleUnload, s().idle_unload, "frees VRAM after idle")));
+    l.push_back(row_el(OptRow::Access, "Server access",
+                       ui::plain(radios({"This PC (127.0.0.1)", "Network / LAN (0.0.0.0)"}, s().network ? 1 : 0))));
+    l.push_back(
+        row_el(OptRow::Port, "Port", editing_ ? ui::plain(edit_ + "_") : port_value_el(s().port, is_at(OptRow::Port))));
+    const std::string key_note = s().network ? "required for LAN" : "saved in ~/.config/tona/api-key";
+    l.push_back(row_el(OptRow::ApiKey, "API key", toggle_val(OptRow::ApiKey, s().api_key || s().network, key_note)));
     l.push_back(ui::blank());
     l.push_back(ui::dim(option_help(rows[static_cast<size_t>(cursor_)])));
-    l.push_back(ui::dim("Press e for advanced engine tuning (RAM, VRAM, context, agents)."));
+    l.push_back(ui::dim("Press e for more engine tuning (RAM, VRAM, drafter, effort)."));
     if (!message_.empty()) l.push_back(ui::warn(message_));
     return vbox(l);
 }
 
-// The sizes in a ring; the Mac has one
-static void change_context(Settings& s, const Limits& l, int dir) {
-    const std::vector<int> o = context_options(s, l);
-    const int n = static_cast<int>(o.size());
-    const int next = o[static_cast<size_t>((context_choice(s, o) + dir + n) % n)];
-    s.ctx_auto = next == 0;
-    if (next > 0) s.ctx = next;
-}
-
-// The left and right arrows (dir) and the space bar change the answer of the row under the cursor
 void Wizard::change_option_row(int dir) {
     message_.clear();
+    const Limits lim = st_.module ? st_.module->limits() : Limits{};
     switch (option_rows_order()[static_cast<size_t>(cursor_)]) {
-        case Row::Login:
+        case OptRow::Agents:
+            s().seqs = (s().seqs - 1 + dir + lim.max_agents) % lim.max_agents + 1;
+            break;
+        case OptRow::Context:
+            change_context(s(), lim, dir);
+            break;
+        case OptRow::Room:
+            priority_ = priority_at((priority_index(priority_) + dir + 3) % 3);
+            break;
+        case OptRow::Directory:
+            message_ = "Change install directory with --install-dir <path>.";
+            break;
+        case OptRow::Login:
             s().service = !s().service;
             break;
-        case Row::IdleUnload:
+        case OptRow::IdleUnload:
             s().idle_unload = !s().idle_unload;
             break;
-        case Row::Access:
+        case OptRow::Access:
             if (target_.release) {
                 s().network = !s().network;
                 if (s().network) s().api_key = true;
@@ -218,10 +248,10 @@ void Wizard::change_option_row(int dir) {
                 message_ = "Network / LAN: only with the installed release, not in a checkout.";
             }
             break;
-        case Row::Port:
+        case OptRow::Port:
             s().port = std::clamp(s().port + dir, 1024, 65535);
             break;
-        case Row::ApiKey:
+        case OptRow::ApiKey:
             if (s().network && s().api_key)
                 message_ = "API key is required when Network access is enabled.";
             else
@@ -232,14 +262,14 @@ void Wizard::change_option_row(int dir) {
 }
 
 bool Wizard::key_options(const Event& e) {
-    const std::vector<Row> rows = option_rows_order();
-    if (rows[static_cast<size_t>(cursor_)] == Row::Port && port_key(e, editing_, edit_, s().port)) return true;
+    const std::vector<OptRow> rows = option_rows_order();
+    if (rows[static_cast<size_t>(cursor_)] == OptRow::Port && port_key(e, editing_, edit_, s().port)) return true;
     if (ui::is_down(e) && cursor_ + 1 < static_cast<int>(rows.size())) return ++cursor_, true;
     if (ui::is_up(e) && cursor_ > 0) return --cursor_, true;
     if (ui::is_left(e) || ui::is_right(e) || ui::is_space(e)) return change_option_row(ui::is_left(e) ? -1 : 1), true;
-    if (e == Event::Character('e')) return view_ = View::Advanced, adv_cursor_ = 0, true;
-    if (e == Event::Return) return forward(), true;
-    if (ui::is_back(e)) return back(), true;
+    if (e == Event::Character('e'))
+        return before_advanced_ = View::Options, view_ = View::Advanced, adv_cursor_ = 0, true;
+    if (e == Event::Return || ui::is_back(e)) return view_ = View::Pages, cursor_ = 0, message_.clear(), true;
     return true;
 }
 
@@ -256,7 +286,6 @@ std::vector<std::string> drafter_choices(const std::string& model) {
 }
 
 std::vector<AdvRow> engine_rows(Settings& s, const Limits& lim) {
-    // Static, not captured: a lambda holding a copy of a const vector copies it again when the row is moved
     static const std::vector<std::string> efforts = {"low", "medium", "high"};
     const std::vector<std::string> drafters = drafter_choices(s.model);
     const bool has_drafter = drafters.size() > 1;
@@ -292,7 +321,7 @@ std::vector<AdvRow> engine_rows(Settings& s, const Limits& lim) {
              if (opts.size() > 1) cycle(s.drafter, opts, d);
          },
          {}},
-        {"Effort for Claude Code",
+        {"Default thinking effort",
          "medium solved 21 of 23 tasks in 8 min, high 20 of 23 in 38 min "
          "(research/measurements/2026-10-26-effort.md).",
          s.effort,
@@ -305,7 +334,7 @@ std::vector<AdvRow> option_rows(Settings& s, bool windows) {
     const auto toggle = [](bool& b) { return [&b](int) { b = !b; }; };
     return {
         {"Shared experts (OEA)",
-         "+4–8 % speed with two conversations, quality within noise. Off only if every output must be independent.",
+         "+4–8% speed with two conversations, quality within noise. Off only if every output must be independent.",
          on_off(s.oea),
          toggle(s.oea),
          {}},
@@ -344,6 +373,27 @@ std::vector<AdvRow> option_rows(Settings& s, bool windows) {
     };
 }
 
+bool edit_key(const Event& e, bool& editing, std::string& edit, const AdvRow& row) {
+    if (e == Event::Return) {
+        std::replace(edit.begin(), edit.end(), ',', '.');
+        if (!edit.empty()) row.number(std::strtod(edit.c_str(), nullptr));
+        return editing = false, true;
+    }
+    if (e == Event::Escape) return editing = false, true;
+    if (e == Event::Backspace) return edit.empty() ? (editing = false, true) : (edit.pop_back(), true);
+    if (e.is_character() && e.character().find_first_of("0123456789.,") != std::string::npos)
+        return edit += e.character(), true;
+    return true;
+}
+
+bool row_key(const Event& e, const AdvRow& row, bool& editing, std::string& edit) {
+    const bool change_key = ui::is_left(e) || ui::is_right(e) || ui::is_space(e);
+    if (row.change && change_key) return row.change(ui::is_left(e) ? -1 : 1), true;
+    const bool digit = e.is_character() && e.character().find_first_of("0123456789") != std::string::npos;
+    if (row.number && digit) return editing = true, edit = e.character(), true;
+    return false;
+}
+
 }  // namespace
 
 int Wizard::advanced_rows() const { return 13; }
@@ -364,37 +414,6 @@ Element Wizard::advanced_body() {
     return vbox(l);
 }
 
-namespace {
-
-// A digit starts typing a number into a number row; Enter keeps it, Esc drops it
-bool edit_key(const Event& e, bool& editing, std::string& edit, const AdvRow& row) {
-    if (e == Event::Return) {
-        std::replace(edit.begin(), edit.end(), ',', '.');
-        if (!edit.empty()) row.number(std::strtod(edit.c_str(), nullptr));
-        return editing = false, true;
-    }
-    if (e == Event::Escape) return editing = false, true;
-    if (e == Event::Backspace) return edit.empty() ? (editing = false, true) : (edit.pop_back(), true);
-    if (e.is_character() && e.character().find_first_of("0123456789.,") != std::string::npos)
-        return edit += e.character(), true;
-    return true;
-}
-
-}  // namespace
-
-namespace {
-
-// Arrows and space change a row, a digit starts typing into a number row; true if the key was used
-bool row_key(const Event& e, const AdvRow& row, bool& editing, std::string& edit) {
-    const bool change_key = ui::is_left(e) || ui::is_right(e) || ui::is_space(e);
-    if (row.change && change_key) return row.change(ui::is_left(e) ? -1 : 1), true;
-    const bool digit = e.is_character() && e.character().find_first_of("0123456789") != std::string::npos;
-    if (row.number && digit) return editing = true, edit = e.character(), true;
-    return false;
-}
-
-}  // namespace
-
 bool Wizard::key_advanced(const Event& e) {
     const bool used = key_advanced_row(e);
     resolve_context(st_.module, s());  // RAM limit or agent count moves the context of "auto"
@@ -409,7 +428,7 @@ bool Wizard::key_advanced_row(const Event& e) {
     if (ui::is_down(e) && adv_cursor_ + 1 < static_cast<int>(rows.size())) return ++adv_cursor_, true;
     if (ui::is_up(e) && adv_cursor_ > 0) return --adv_cursor_, true;
     if (row_key(e, rows[adv_cursor_], editing_, edit_)) return true;
-    if (ui::is_back(e) || e == Event::Return) return view_ = View::Pages, true;
+    if (ui::is_back(e) || e == Event::Return) return view_ = before_advanced_, true;
     return true;
 }
 

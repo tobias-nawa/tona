@@ -17,8 +17,8 @@
 namespace tona::install::ui {
 
 constexpr int kWidth = 80, kHeight = 24;
-// Rows of the content area: the frame takes title, steps, two rules and the key line
-constexpr int kBody = 19;
+// Rows of the content area: the frame takes title, two rules and the key line
+constexpr int kBody = 20;
 
 bool use_color();  // false when NO_COLOR is set to anything non-empty (no-color.org)
 

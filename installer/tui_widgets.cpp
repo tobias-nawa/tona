@@ -26,7 +26,9 @@ Element with_style(Element e, const Style& st) {
     return e;
 }
 
-Element styled(const std::string& s, Role r) { return with_style(text(s), style_of(r, use_color())); }
+Element styled(const std::string& s, Role r) {
+    return with_style(text(s), style_of(r, use_color(), use_inverted_selection()));
+}
 
 }  // namespace
 
@@ -43,17 +45,18 @@ Element good(const std::string& s) { return styled(s, Role::Ok); }
 Element warn(const std::string& s) { return styled(s, Role::Tight); }
 Element bad(const std::string& s) { return styled(s, Role::Bad); }
 Element blank() { return text(""); }
-Element rule() { return with_style(separator(), style_of(Role::Dim, use_color())); }
+Element rule() { return with_style(separator(), style_of(Role::Dim, use_color(), use_inverted_selection())); }
 
 Element pill(const std::string& s) { return styled(" " + s + " ", Role::Active); }
 
 Element highlight(Element e, bool on) {
-    if (!on || !use_color()) return e;
-    return with_style(hbox({std::move(e), filler()}), style_of(Role::Selected));
+    if (!on) return e;
+    const Style st = style_of(Role::Selected, use_color(), use_inverted_selection());
+    return with_style(hbox({std::move(e), filler()}), st);
 }
 
 Element highlight_cell(const std::string& s, bool on) {
-    if (!on || !use_color()) return plain(s);
+    if (!on) return plain(s);
     return styled(s, Role::Selected);
 }
 

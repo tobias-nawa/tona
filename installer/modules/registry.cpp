@@ -10,10 +10,16 @@ const std::vector<const Module*>& modules() {
     return all;
 }
 
+// Neutral multi-GPU selection: pick the supported module whose chosen GPU has the largest VRAM.
 const Module* find_module(const Hardware& h) {
-    for (const Module* m : modules())
-        if (m->pick(h)) return m;
-    return nullptr;
+    const Module* best_mod = nullptr;
+    int64_t best_vram = -1;
+    for (const Module* m : modules()) {
+        const Gpu* g = m->pick(h);
+        if (!g) continue;
+        if (!best_mod || g->vram_total > best_vram) best_mod = m, best_vram = g->vram_total;
+    }
+    return best_mod;
 }
 
 const Module* find_module_named(const std::string& name) {

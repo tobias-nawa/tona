@@ -213,7 +213,7 @@ void test_detail() {
     list::Item m = in.items[0];
     m.facts = {{"Why", "Best measured agent", Role::Plain}};
     const std::vector<list::Line> d = list::detail(m, in, 40);
-    EXPECT(joined(d[0]) == "Model 000" && joined(d[1]) == "Our pick for coding label");
+    EXPECT(joined(d[0]) == "Model 000" && joined(d[1]) == "Recommended for coding label");
     bool why = false, fit = false;
     for (const list::Line& l : d) {
         why |= joined(l).starts_with("Why       Best");
@@ -234,6 +234,17 @@ void test_theme() {
                           Role::Bad,   Role::Star,  Role::New,    Role::Selected, Role::Active};
     for (const Role r : roles) EXPECT(style_of(r, false).fg < 0 && style_of(r, false).bg < 0);
     EXPECT(style_of(Role::Selected, false).inverse && style_of(Role::Bad, false).bold);
+    // Classic Windows PowerShell Blue (#012456): WT_SESSION and TERM_PROGRAM unset -> reverse video selection
+    EXPECT(use_inverted_selection(true, nullptr, nullptr));
+    EXPECT(use_inverted_selection(true, "", ""));
+    EXPECT(!use_inverted_selection(true, "wt-session-guid", nullptr));
+    EXPECT(!use_inverted_selection(true, nullptr, "vscode"));
+    EXPECT(!use_inverted_selection(false, nullptr, nullptr));
+    EXPECT(use_inverted_selection(false, nullptr, nullptr, "1"));
+    const Style ps_sel = style_of(Role::Selected, true, true);
+    const Style ps_act = style_of(Role::Active, true, true);
+    EXPECT(ps_sel.inverse && ps_sel.fg < 0 && ps_sel.bg < 0 && sgr_of(ps_sel) == "\x1b[7m");
+    EXPECT(ps_act.inverse && ps_act.bold && ps_act.fg < 0 && ps_act.bg < 0 && sgr_of(ps_act) == "\x1b[1;7m");
 }
 
 void test_calm_one_list_view() {
