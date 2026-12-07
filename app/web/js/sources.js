@@ -1,7 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Sources tab: upload, search, filter, detail view, keep forever, purge delete, and 90-day forgetting setting.
-import { saveBlob, sourcesApi as api } from "./api.js";
+import { saveBlob, sourcesApi as api, webSearchApi } from "./api.js";
 import { renderMarkdown } from "./markdown.js";
 import { day, facts, listNodes, pathText, usedNodes } from "./sources-view.js";
 
@@ -56,6 +56,10 @@ export class Sources {
       const next = $("src-forget").getAttribute("aria-checked") !== "true";
       this.setForget(next);
     });
+    $("web-auto-approve")?.addEventListener("click", () => {
+      const next = $("web-auto-approve").getAttribute("aria-checked") !== "true";
+      this.setWebAuto(next);
+    });
     this.wireDrop();
   }
 
@@ -109,7 +113,7 @@ export class Sources {
   }
 
   async show() {
-    await this.load();
+    await Promise.all([this.load(), this.loadWebAuto()]);
   }
 
   async load() {
@@ -256,6 +260,34 @@ export class Sources {
       this.forgetDays = st.forget_days;
       btn.setAttribute("aria-checked", String(st.forget_days > 0));
       await this.load();
+    } catch (err) {
+      btn.setAttribute("aria-checked", String(!on));
+      this.status(err.message);
+    }
+  }
+
+  async loadWebAuto() {
+    const btn = $("web-auto-approve");
+    if (!btn) {
+      return;
+    }
+    try {
+      const st = await webSearchApi.settings();
+      btn.setAttribute("aria-checked", String(Boolean(st.auto_approve_search)));
+    } catch {
+      // Web search settings may be unavailable in minimal test fixtures
+    }
+  }
+
+  async setWebAuto(on) {
+    const btn = $("web-auto-approve");
+    if (!btn) {
+      return;
+    }
+    btn.setAttribute("aria-checked", String(on));
+    try {
+      const st = await webSearchApi.setSettings(on);
+      btn.setAttribute("aria-checked", String(Boolean(st.auto_approve_search)));
     } catch (err) {
       btn.setAttribute("aria-checked", String(!on));
       this.status(err.message);

@@ -105,6 +105,52 @@ def test_canvas_charts_shots(env: Env) -> None:
     env.shot(page, "canvas-charts-dark")
 
 
+def test_web_search_shots(env: Env) -> None:
+    """Capture Light and Dark screenshots of search approval, privacy guard, URL fetch approval, and citations."""
+    page = env.open()
+    page.fill("#input", "Run a web search about quokkas")
+    page.click("#send")
+    page.wait_for_selector('.web-card[data-approval-kind="search"]', timeout=WAIT)
+    settle()
+    env.shot(page, "web-search-approval")
+    page.emulate_media(color_scheme="dark")
+    settle()
+    env.shot(page, "web-search-approval-dark")
+    page.emulate_media(color_scheme="light")
+
+    page.locator('.web-card[data-approval-kind="search"] .web-actions .send').first.click()
+    wait_text(page, "#messages", "Rottnest Island")
+    page.wait_for_selector(".web-sources .web-src-chip", timeout=WAIT)
+    settle()
+    env.shot(page, "web-search-cited")
+    page.emulate_media(color_scheme="dark")
+    settle()
+    env.shot(page, "web-search-cited-dark")
+    page.emulate_media(color_scheme="light")
+
+    page.fill("#input", "Please fetch pdf report")
+    page.click("#send")
+    page.wait_for_selector('.web-card[data-approval-kind="fetch"]', timeout=WAIT)
+    settle()
+    env.shot(page, "web-fetch-approval")
+    page.emulate_media(color_scheme="dark")
+    settle()
+    env.shot(page, "web-fetch-approval-dark")
+    page.emulate_media(color_scheme="light")
+    page.locator('.web-card[data-approval-kind="fetch"] .web-actions .ghost').first.click()
+    wait_text(page, "#messages", "did not open that external link")
+
+    page.fill("#input", "Run leak check on my invoice")
+    page.click("#send")
+    page.wait_for_selector(".web-card.has-guard", timeout=WAIT)
+    settle()
+    env.shot(page, "web-search-guard")
+    page.emulate_media(color_scheme="dark")
+    settle()
+    env.shot(page, "web-search-guard-dark")
+    page.emulate_media(color_scheme="light")
+
+
 ALL = [
     test_sources,
     test_canvas,
@@ -114,4 +160,5 @@ ALL = [
     test_note_history,
     test_note_new,
     test_notes_chat,
+    test_web_search_shots,
 ]

@@ -13,6 +13,7 @@ from harness import Checker, expect, settle, shot, wait_until
 from live_views import LIVE
 from sources_views import SOURCES
 from theme_views import THEME
+from web_search_views import WEB_SEARCH
 
 WAIT = 15000  # ms: a view that does not appear in this time is broken
 
@@ -449,4 +450,5 @@ ALL = [
     *CANVAS,
     *CHARTS,
     *AUDIO,
+    *WEB_SEARCH,
 ]

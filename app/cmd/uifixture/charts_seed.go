@@ -175,6 +175,7 @@ func (e *fakeEngine) handleChartChat(w http.ResponseWriter, r *http.Request) boo
 		return false
 	}
 	raw, _ := io.ReadAll(io.LimitReader(r.Body, 256<<10))
+	r.Body = io.NopCloser(strings.NewReader(string(raw)))
 	var req struct {
 		Messages []struct {
 			Role    string `json:"role"`

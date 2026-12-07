@@ -5,6 +5,7 @@ import { assistantActions, userActions } from "./chat-actions.js";
 import { linkTimeMarks } from "./chat-marks.js";
 import { renderSentChips } from "./composer-attach.js";
 import { renderMarkdown } from "./markdown.js";
+import { decorateAutoRanLine, renderWebSources } from "./web-approval.js";
 
 const EMPTY_LINKS = new Map();
 
@@ -85,6 +86,16 @@ function messageActionRow(m, opts) {
   return null;
 }
 
+function appendRanLines(li, ran, opts) {
+  for (const r of ran || []) {
+    const line = ranLine(r.text, r.failed);
+    if (r.auto_approved) {
+      decorateAutoRanLine(line, opts.onWebSettings, opts.onNotice);
+    }
+    li.append(line);
+  }
+}
+
 // messageNode builds one message; the answer node keeps references to update it while it streams.
 export function messageNode(m, opts = {}) {
   const li = el("li", `msg ${m.role}`);
@@ -95,15 +106,16 @@ export function messageNode(m, opts = {}) {
     parts.thinking = thinkingBlock(m.reasoning, streaming, label);
     li.append(parts.thinking);
   }
-  for (const r of m.ran || []) {
-    li.append(ranLine(r.text, r.failed));
-  }
+  appendRanLines(li, m.ran, opts);
   if (streaming && m.role === "assistant" && !m.content && !m.reasoning) {
     li.classList.add("is-prefilling");
     parts.prefill = prefillDots();
     li.append(parts.prefill);
   }
   li.append(parts.text);
+  if (m.sources?.length && !streaming) {
+    li.append(renderWebSources(m.sources, opts.onOpenSource));
+  }
   if (m.stopped) {
     li.append(el("span", "cut", "Stopped before the end."));
   }

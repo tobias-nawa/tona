@@ -33,6 +33,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/schedule"
 	"github.com/tobias-nawa/tona/app/internal/server"
 	"github.com/tobias-nawa/tona/app/internal/sources"
+	"github.com/tobias-nawa/tona/app/internal/websearch"
 	"github.com/tobias-nawa/tona/app/web"
 )
 
@@ -217,10 +218,15 @@ func run(o options) error {
 	}
 	defer stopSched()
 	st.docs.DeadlinesSink = scheduleDeadlineSink{sched}
+	webSvc, err := openWebSearch(o.dataDir, st.sources, st.chats, syncer)
+	if err != nil {
+		return err
+	}
 	srv := server.NewHTTPServer(server.New(server.Config{
 		Port: o.port, Token: token, Engine: eng, Chats: st.chats, Notes: st.notes, Sources: st.sources,
 		Canvas: st.canvas, Documents: st.docs,
-		ChatAgent: &agent.ChatRunner{Engine: eng, Canvas: st.canvas, Sources: st.sources, Documents: st.docs, DocSearch: docTextSearcher{syncer}},
+		ChatAgent: &agent.ChatRunner{Engine: eng, Canvas: st.canvas, Sources: st.sources, Documents: st.docs, DocSearch: docTextSearcher{syncer}, Web: webSvc},
+		WebSearch: webSvc,
 		Schedule:  sched, Clock: clk, Control: ctl, Models: models, Agent: runner, Search: syncer, Web: ui,
 	}))
 	announce(o, token)
@@ -365,6 +371,41 @@ func (d docTextSearcher) SearchDocuments(query string, limit int) ([]documents.T
 	out := make([]documents.TextHit, len(hits))
 	for i, h := range hits {
 		out[i] = documents.TextHit{DocID: h.Src, Title: h.Title, Page: h.Page, Snippet: h.Snippet}
+	}
+	return out, nil
+}
+
+func openWebSearch(dataDir string, files *sources.Store, store *chats.Store, syncer *index.Syncer) (*websearch.Service, error) {
+	settings, err := websearch.OpenSettings(filepath.Join(dataDir, "web-search.json"))
+	if err != nil {
+		return nil, err
+	}
+	return &websearch.Service{
+		Provider:  &websearch.DDGProvider{},
+		Fetcher:   &websearch.HTTPFetcher{},
+		Guard:     &websearch.PrivacyGuard{Local: localPrivacySearcher{syncer}},
+		Approvals: &websearch.Approvals{},
+		Settings:  settings,
+		Sources:   files,
+		ChatTitle: func(id string) string {
+			if c, err := store.Get(id); err == nil {
+				return c.Title
+			}
+			return "Chat"
+		},
+	}, nil
+}
+
+type localPrivacySearcher struct{ s *index.Syncer }
+
+func (l localPrivacySearcher) SearchLocal(query string, limit int) ([]websearch.LocalHit, error) {
+	hits, err := l.s.Search(query, index.Options{Kinds: []string{index.KindNote, index.KindDocument}, Limit: limit})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]websearch.LocalHit, len(hits))
+	for i, h := range hits {
+		out[i] = websearch.LocalHit{Kind: h.Kind, Src: h.Src, Title: h.Title, Text: h.Snippet, Snippet: h.Snippet}
 	}
 	return out, nil
 }

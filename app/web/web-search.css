@@ -1,0 +1,131 @@
+/* Copyright the Tona contributors. */
+/* SPDX-License-Identifier: MIT */
+/* Web search and URL fetch approval cards, citable source links, and auto-skip switch (#106). */
+
+.web-card {
+  width: 100%; max-width: 560px; padding: 16px 18px; border-radius: 12px;
+  background: var(--canvas); border: 1px solid var(--line-strong);
+  border-left: 3px solid var(--petrol); white-space: normal;
+  display: grid; gap: 12px; margin: 4px 0 10px;
+}
+.web-card.has-guard { border-left-color: var(--danger); }
+.web-card.resolved { gap: 6px; padding: 12px 16px; border-left-color: var(--line-strong); }
+
+.web-head { display: grid; gap: 2px; }
+.web-eyebrow { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--teal); }
+.web-card.has-guard .web-eyebrow { color: var(--danger); }
+.web-title { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: -0.015em; color: var(--ink); }
+.web-meta { margin: 0; font-size: 12.5px; color: var(--muted); }
+.web-meta code { font-family: var(--mono); font-size: 12px; color: var(--ink-soft); background: transparent; padding: 0; border-radius: 0; }
+
+.web-guard {
+  padding: 8px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+  display: grid; gap: 3px; font-size: 13px; color: var(--ink);
+}
+.web-guard b { color: var(--danger); font-weight: 600; font-size: 12.5px; }
+.web-guard span { color: var(--ink-soft); overflow-wrap: anywhere; }
+
+.web-q-list { display: grid; gap: 8px; }
+.web-q-row { display: flex; align-items: center; gap: 6px; }
+.web-q-input {
+  flex: 1 1 auto; min-width: 0; padding: 8px 11px; border-radius: 8px;
+  border: 1px solid var(--line-strong); background: var(--input-bg);
+  color: var(--ink); font-size: 14px; line-height: 1.4;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+.web-q-input:focus {
+  outline: none; border-color: var(--teal); box-shadow: 0 0 0 3px var(--teal-ring);
+}
+.web-q-rm {
+  flex: none; width: 34px; height: 34px; border-radius: 7px;
+  border: 1px solid var(--line); background: transparent; color: var(--muted);
+  display: inline-flex; align-items: center; justify-content: center;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.web-q-rm:hover:not(:disabled) { background: var(--hover); color: var(--danger); border-color: var(--line-strong); }
+.web-q-rm:focus-visible { outline: 2px solid var(--teal); outline-offset: 1px; }
+
+.web-add-q {
+  justify-self: start; border: 0; background: transparent; padding: 4px 6px;
+  border-radius: 7px; font-size: 13px; font-weight: 500; color: var(--teal);
+  display: inline-flex; align-items: center; gap: 5px;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.web-add-q:hover:not(:disabled) { background: var(--hover); }
+.web-add-q:focus-visible { outline: 2px solid var(--teal); outline-offset: 1px; }
+
+.web-url-box {
+  margin: 0; padding: 9px 11px; border-radius: 8px; background: var(--rail);
+  border: 1px solid var(--line); font-family: var(--mono); font-size: 12.5px;
+  line-height: 1.5; color: var(--ink); overflow-wrap: anywhere;
+}
+.web-reason { margin: 0; font-size: 13px; color: var(--ink-soft); }
+
+.web-skip {
+  display: flex; align-items: flex-start; gap: 8px; cursor: pointer;
+  font-size: 13px; color: var(--ink-soft); user-select: none;
+}
+.web-skip input { margin: 3px 0 0; width: 16px; height: 16px; accent-color: var(--cta); flex: none; }
+.web-skip-copy { display: grid; gap: 2px; }
+.web-skip-copy b { font-weight: 500; color: var(--ink); }
+.web-skip-copy span { font-size: 12px; color: var(--muted); }
+
+.web-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; align-items: center; }
+.web-status { margin: 0; font-size: 13px; color: var(--muted); }
+.web-sent-list {
+  margin: 0; padding: 0 0 0 18px; display: grid; gap: 2px;
+  font-size: 13px; color: var(--ink-soft); overflow-wrap: anywhere;
+}
+
+.ran-line .ran-action {
+  margin-left: 8px; padding: 0; border: 0; background: transparent;
+  font-size: 12.5px; color: var(--teal); text-decoration: underline; text-underline-offset: 2px;
+}
+.ran-line .ran-action:hover { color: var(--ink); }
+
+.web-sources {
+  margin: 10px 0 4px; padding-top: 8px; border-top: 1px solid var(--line);
+  display: grid; gap: 6px;
+}
+.web-sources-label { font-size: 12px; font-weight: 600; color: var(--muted); letter-spacing: 0.01em; }
+.web-sources-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.web-src-chip {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%;
+  padding: 5px 9px; border-radius: 7px; border: 1px solid var(--line);
+  background: var(--rail); color: var(--ink); font-size: 12.5px; text-decoration: none;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.web-src-chip:hover { background: var(--hover); border-color: var(--line-strong); }
+.web-src-chip:focus-visible { outline: 2px solid var(--teal); outline-offset: 1px; }
+.web-src-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 240px; font-weight: 500; }
+.web-src-host { font-family: var(--mono); font-size: 11.5px; color: var(--muted); flex: none; }
+
+.src-auto {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 8px 10px; border-top: 1px solid var(--line); font-size: 13px; color: var(--ink-soft);
+}
+
+:root[data-theme="dark"] .web-card { background: var(--compose-bg); }
+:root[data-theme="dark"] .web-url-box,
+:root[data-theme="dark"] .web-src-chip { background: var(--surface); }
+:root[data-theme="dark"] .web-q-input { background: var(--input-bg); }
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .web-card { background: var(--compose-bg); }
+  :root:not([data-theme="light"]) .web-url-box,
+  :root:not([data-theme="light"]) .web-src-chip { background: var(--surface); }
+  :root:not([data-theme="light"]) .web-q-input { background: var(--input-bg); }
+}
+
+@media (max-width: 760px) {
+  .web-card { max-width: 100%; padding: 14px; }
+  .web-q-input { font-size: 16px; min-height: 44px; }
+  .web-q-rm { width: 44px; height: 44px; }
+  .web-add-q { min-height: 44px; padding: 0 8px; }
+  .web-skip { min-height: 44px; align-items: center; }
+  .web-skip input { width: 20px; height: 20px; margin-top: 0; }
+  .web-actions { display: grid; grid-template-columns: 1fr 1fr; }
+  .web-actions button { min-height: 44px; width: 100%; }
+  .web-src-chip { min-height: 36px; }
+  .web-src-title { max-width: 180px; }
+}
