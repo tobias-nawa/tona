@@ -13,6 +13,7 @@
 #include "backends/cuda/ik/ik_draft.h"
 #include "backends/cuda/ik/ik_forward.h"
 #include "backends/cuda/ik/ik_vram_plan.h"
+#include "backends/cuda/plan.h"
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
 
@@ -62,7 +63,9 @@ IkVramPlan ik_make_plan(const Inkling2LoopModel& m, const DeviceInfo& dev, int64
                         bool has_drafter = false) {
     const Inkling2Hparams& h = m.hp();
     const int64_t res_mb = env::integer("TONA_VRAM_RESERVE_MB", cuda_default_reserve_mb(dev.has_watchdog));
-    size_t usable = dev.free_vram;
+    double host_ram = backend::free_ram_bytes();
+    const size_t free_ram_b = static_cast<size_t>(std::max(0.0, host_ram));
+    size_t usable = effective_free_vram(dev.free_vram, dev.total_vram, free_ram_b, dev.integrated);
     const double cap_gb = backend::vram_limit_gb();
     if (cap_gb > 0.0) usable = std::min(usable, (size_t)(cap_gb * 1e9));
     const size_t total_w = ik_weight_bytes(m);
@@ -78,8 +81,18 @@ IkVramPlan ik_make_plan(const Inkling2LoopModel& m, const DeviceInfo& dev, int64
     b.wanted_ctx = wanted;
     b.native_ctx = (int64_t)h.native_context;
     b.n_expert = (int)h.n_expert;
+    b.n_layer = (int)h.n_layer;
+    b.loop_start = (int)h.loop_start;
+    b.loop_end = (int)h.loop_end;
+    b.loop_count = (int)h.loop_count;
+    b.layer_expert_bytes.reserve(h.n_layer);
+    for (const Inkling2Layer& L : m.layers()) {
+        int64_t lb = 0;
+        if (L.moe.gate_exps) lb += (int64_t)L.moe.gate_exps->bytes;
+        if (L.moe.down_exps) lb += (int64_t)L.moe.down_exps->bytes;
+        b.layer_expert_bytes.push_back(lb);
+    }
     b.can_map_host = dev.can_map_host;
-    double host_ram = backend::free_ram_bytes();
     if (const double ram_cap = backend::ram_limit_gb(); ram_cap > 0.0) host_ram = std::min(host_ram, ram_cap * 1e9);
     const int64_t headroom = 1024ll << 20;
     b.free_host_ram = host_ram > (double)headroom ? (int64_t)host_ram - headroom : 1;
@@ -121,7 +134,8 @@ public:
           plan_(ik_make_plan(m, dev_, o.max_ctx, chunk_, o.drafter != nullptr)),
           max_ctx_(plan_.max_ctx) {
         if (o.mtp) throw std::runtime_error("CUDA inkling2_loop: an MTP head is not supported");
-        fw_ = std::make_unique<IkForward>(m, max_ctx_, chunk_, plan_.vram_experts_per_layer);
+        fw_ =
+            std::make_unique<IkForward>(m, max_ctx_, chunk_, plan_.vram_experts_per_layer, plan_.vram_experts_by_layer);
         if (o.drafter) {
             dr_ = std::make_unique<IkDrafter>(*o.drafter, m, max_ctx_);
             fw_->set_feat_taps(dr_->target_layers());
@@ -136,8 +150,16 @@ public:
         info_.kv_bytes = (size_t)max_ctx_ * ik_kv_row_bytes(h_);
         info_.expert_slots = fw_->vram_experts();
         if (host_b > 0) {
-            std::fprintf(stderr, "inkling offload: %d/%d experts/layer in VRAM (%.2f GB total), %.2f GB in host RAM\n",
-                         fw_->vram_experts(), (int)h_.n_expert, (double)info_.vram_bytes / 1e9, (double)host_b / 1e9);
+            const int core_e = (h_.loop_start < plan_.vram_experts_by_layer.size())
+                                   ? plan_.vram_experts_by_layer[h_.loop_start]
+                                   : fw_->vram_experts();
+            const int outer_e =
+                !plan_.vram_experts_by_layer.empty() ? plan_.vram_experts_by_layer[0] : fw_->vram_experts();
+            std::fprintf(stderr,
+                         "inkling offload: core %d/%d, outer %d/%d experts/layer in VRAM (avg %d, %.2f GB total), %.2f "
+                         "GB in host RAM\n",
+                         core_e, (int)h_.n_expert, outer_e, (int)h_.n_expert, fw_->vram_experts(),
+                         (double)info_.vram_bytes / 1e9, (double)host_b / 1e9);
         }
     }
 

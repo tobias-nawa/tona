@@ -117,10 +117,14 @@ void Runner::encode_deltanet(int slot_idx, uint32_t l, uint32_t dn_idx, int nb) 
                           vh,
                           static_cast<int>(h_.dn_head_dim),
                           nb,
-                          h_.rms_eps};
+                          h_.rms_eps,
+                          false,
+                          sc_.xq.as<int8_t>(),
+                          sc_.xmeta.as<kern::Q8Meta>()};
     kern::launch_deltanet(da, st);
 
-    kern::launch_quantize_q8(sc_.dn_out.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.as<kern::Q8Meta>(), vd, nb, st);
+    if (h_.dn_head_dim != 128)
+        kern::launch_quantize_q8(sc_.dn_out.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.as<kern::Q8Meta>(), vd, nb, st);
     kern::launch_matvec(dn.ssm_out.type, dense_mv(dn.ssm_out, sc_, sc_.dn_out.as<float>(), sc_.y.as<float>(), nb), st);
 }
 

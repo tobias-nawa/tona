@@ -11,7 +11,7 @@ release notes. Readers give a text a few seconds. Write for that.
    Never the same reason on two pages: link instead.
 4. **Cut, do not add.** If a sentence can go without the reader doing anything wrong, it goes.
 5. **Numbers, not adjectives.** "68 tok/s decode", not "fast". Name every rate: decode or prefill.
-6. **Plain English.** Short words. Sentence-case headings.
+6. **Plain US English.** Short words, sentence-case headings, US spelling (`center`, `license`, `optimize`, `notarization`), and no space before `%` (`91.1%`, not `91.1 %`). Keep literal CLI subcommands (`tona licence`) and existing file paths (`licence-policy.md`) unchanged.
 
 ## Pages
 
@@ -38,18 +38,26 @@ title, one sentence, install commands, a few usage commands, short tables, links
 - Short keywords, never a cut-off sentence: "strong: browsing, agents, 256K context".
 - Screens are English only.
 
-## Words to drop
+## Avoiding AI-generated prose (anti-slop)
 
-| Drop | Use |
-|---|---|
-| robust, seamless, powerful, comprehensive, crucial, key, leverage, delve, showcase, boasts | a number or nothing |
-| ensure, enables, serves as, allows you to | is, has, does, can |
-| it is worth noting, note that, simply, just, in order to, it is important | nothing |
-| Moreover, Furthermore, Overall, In short | nothing |
-| "not X but Y", "not just", "no X, no Y, just Z", three adjectives for rhythm | the plain fact |
-| "..., ensuring ...", "..., making ..." | two sentences |
-| em dashes, semicolon chains, parenthetical asides | a new sentence, or drop it |
-| "vendor:", "basis:", source labels on screens | the fact; the source goes in details |
+Most contributors and agents draft docs with LLMs. Unedited LLM prose triggers immediate distrust among developers. Edit every doc, README, and PR description against this checklist before committing:
+
+| Pattern to remove | Why it reads like AI slop | Fix |
+|---|---|---|
+| Em dashes (`—`) in prose | Formulaic LLM cadence; substitutes for normal punctuation | Split into two sentences, or use a comma or parentheses |
+| Formulaic openers ("No single X fits...", "In today's...", "Welcome to...") | Generic marketing throat-clearing | Start with what the tool does and what problem it solves |
+| Contrast clichés ("It's not just X, it's Y", "Not X, but Y") | Pseudo-profound LLM rhythm | State the plain fact directly |
+| Trailing participle clauses ("..., ensuring...", "..., spreading...", "..., enabling...") | Inflates sentences and pads outcomes | End the sentence and start a new one, or cut the tail |
+| Anaphoric lists ("No paid features, no accounts, no telemetry, no hosted service.") | Artificial three/four-part cadence | Write one plain clause ("runs locally without accounts, telemetry, or paid tiers") |
+| Hype adjectives (`robust`, `seamless`, `powerful`, `comprehensive`, `crucial`, `key`, `flagship`, `best overall`, `leverage`, `delve`, `showcase`, `boasts`) | Empty claims with no measurement | Replace with a measured number or delete |
+| Filler verbs and hedges (`ensure`, `enables`, `serves as`, `allows you to`, `it is worth noting`, `note that`, `simply`, `just`, `in order to`, `moreover`, `furthermore`, `overall`, `in short`) | Wordy padding | Use `is`, `has`, `does`, `can`, or delete |
+| Emoji bullet-point storms | Signature of unedited agent READMEs | Use plain Markdown bullets or tables |
+| Decorative bolding inside tables or headings | Visual noise; buries real warnings | Bold only real warnings or table headers |
+| Table + prose duplication | Repeating a command or URL in prose below a table | Put each command once in the table with its flags and endpoint |
+| Mixed UK/US spelling or spaced percentages (`centre` + `notarization`, `100 %`) | Inconsistent machine edits across files | Use US English (`center`, `license`, `100%`) everywhere except literal CLI flags and filenames |
+| Missing "why" | Mechanical feature list without context | State the concrete constraint or engineering reason in 1–2 sentences |
+
+Drop "vendor:", "basis:", and source labels on UI screens; put the source in details.
 
 Bold only for a real warning.
 

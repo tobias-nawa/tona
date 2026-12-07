@@ -1,13 +1,12 @@
 # macOS
 
-Tona runs natively on Apple silicon Macs (M1–M5, 16 GB+ unified memory, macOS 15 or newer) using Apple Metal — no Homebrew or Xcode required.
+Tona runs natively on Apple silicon Macs (M1–M5, 16 GB+ unified memory, macOS 15 or newer) using Apple Metal, with no Homebrew or Xcode required.
 
 ## Install from a release
 
 Overview of all platforms: [install.md](../install.md).
 
-Prebuilt programs for macOS 15 or newer on Apple silicon; no Homebrew or Xcode needed. Official releases are Developer ID
-signed and notarized.
+Official releases are Developer ID signed and notarized.
 
 ```sh
 curl -fsSL https://github.com/tobias-nawa/tona/releases/latest/download/install.sh | sh
@@ -24,7 +23,7 @@ Setup sizes all six launch models (**Inkling 2 Mini**, **Ornith 1.5 35B-A3B**, *
 
 The setup verifies the maintainer's signature and every SHA-256 first, then:
 
-- installs `tona-server`, `tona.metallib`, `libomp.dylib`, `tona`, `tona-app` and the licence texts into
+- installs `tona-server`, `tona.metallib`, `libomp.dylib`, `tona`, `tona-app` and the license texts into
   `~/.local/share/tona/versions/<version>/bin/` and activates the new version;
 - downloads your chosen models, writes the API key and `~/.config/tona/tona.conf`;
 - links `tona` into `~/.local/bin` and offers to add that folder to `PATH` ([Finish](installer.md#finish)); launch the browser app with `tona app`.

@@ -38,7 +38,7 @@ into `work/diag` (no measurable cost; up to ~45 GB per fault; newest dump kept, 
 Per area and job: the table at the top of `.github/workflows/tests.yml`. `fuzz.yml` (also for shared code) and CodeQL
 keep their own triggers.
 
-- **Red main first.** A failed push run on `main` opens an issue labelled `main-red` (`scripts/ci-main-health.sh`, one
+- **Red main first.** A failed push run on `main` opens an issue labeled `main-red` (`scripts/ci-main-health.sh`, one
   per workflow; the next passing run closes it). It is fixed or reverted before anything else merges; the fix goes in
   as its own pull request.
 - **Decision: more than two red push runs on `main` in a week moves the heavy jobs into a merge queue**, because then
@@ -85,7 +85,7 @@ compared with a committed screenshot in `app/uitest/baselines/`. CI runs it as t
 | Part | Where |
 |---|---|
 | fixture: the real server with seeded chats and notes, a fake engine switched over a second port, a fake `tona` that starts it | `app/cmd/uifixture/` |
-| tests and screenshot comparison (in the browser, canvas: a pixel counts when a channel differs by more than 24, a picture passes at 0.1 % differing pixels) | `app/uitest/views.py`, `harness.py`, `run.py` |
+| tests and screenshot comparison (in the browser, canvas: a pixel counts when a channel differs by more than 24, a picture passes at 0.1% differing pixels) | `app/uitest/views.py`, `harness.py`, `run.py` |
 | packages: playwright 1.65.2 and greenlet, hash-pinned (`pip --require-hashes`) | `app/uitest/requirements.txt` |
 | browser: Chrome for Testing headless shell 159.0.8154.6, one file with its SHA-256 | `app/uitest/browser.lock.toml`, `setup_browser.py` (into `work/browsers`) |
 
@@ -103,7 +103,7 @@ DRAFT=<folder> just app-shots      # also <view>-<size>-compare.png: ours left, 
 ```
 
 `DRAFT` is a folder with the draft's pictures named like ours (`chat-open-phone.png`); a view without one is listed and
-skipped. Look at the pictures, fix every deviation from the draft (colours and type are in `app/web/app.css`) or name
+skipped. Look at the pictures, fix every deviation from the draft (colors and type are in `app/web/app.css`) or name
 it in the pull request, and list the files there.
 
 - The baselines belong to the CI image (`app/uitest/baselines/PLATFORM`, now ubuntu-24.04): text is drawn a little
@@ -129,7 +129,7 @@ and server code that needs ROCm. Python: `tools/` and `scripts/`.
 
 | Gate | Rule |
 |---|---|
-| changed lines | at least 80 % of new and changed lines covered (diff-cover against the PR base) |
+| changed lines | at least 80% of new and changed lines covered (diff-cover against the PR base) |
 | total (ratchet) | C++ and Python line coverage not below `tools/gates/coverage-floor.json` |
 | floor | a PR must not lower a value in `coverage-floor.json` |
 
@@ -155,7 +155,7 @@ scripts/ab.py --a merged --b w88 --b-env TONA_DIAG=1 --workload short,long,set \
 | `--expect`, `--expect-source` | mandatory for every metric: the plan (saved as `<out>-plan.md`) and the check "within / OUTSIDE the expectation: finding" |
 | `--why-size` | mandatory: why these lengths answer the question |
 | `--min-rounds` / `--max-rounds` | 2 / 6; order alternates AB, BA; no round is dropped |
-| `--margin` | 0.5 % band for "equal" |
+| `--margin` | 0.5% band for "equal" |
 | `--alpha` | 0.05 error budget over the planned looks |
 | `--primary decode` | only the named metrics decide the stop |
 | `--no-warmup`, `--round-warmup auto\|on\|off` | the discarded start before round 1 / before each measured start (on by default on macOS) |
@@ -231,7 +231,7 @@ python3 tools/mini_token_check.py compare --build work/build/cpu   # CPU token c
 ```
 
 The mini models are built from the headers in `data/mini-models/` (tokenizer, template, metadata and tensor
-directory of the real models, 1.6 to 2.3 MB each, xz, under the models' own licences: [README](../../data/mini-models/README.md)), so no big model is needed. Building the four files takes 4 s;
+directory of the real models, 1.6 to 2.3 MB each, xz, under the models' own licenses: [README](../../data/mini-models/README.md)), so no big model is needed. Building the four files takes 4 s;
 the same seed gives the same bytes.
 
 **Token check.** `just test` builds `tona-ref`, builds the mini models and compares the greedy token ids and the
@@ -274,7 +274,7 @@ variant (`--variant a`; `--experts` default 128, 12.4 GB; about a minute). For s
 before a real file exists, not for quality or expert reuse. On macOS `tona-bench` measures it.
 
 **Forcing expert misses:** `tona-hip-gen --slots N` (N at least 10) or `TONA_VRAM_GB` limits the slots per layer (10
-slots: 71 % hits); `TONA_PLAN=cpu` runs pinned experts on the CPU; tokens stay equal. For the server the limit is the
+slots: 71% hits); `TONA_PLAN=cpu` runs pinned experts on the CPU; tokens stay equal. For the server the limit is the
 VRAM in use plus 0.5 MB per slot plus about 3 MB; `TONA_VRAM_LOG=1` prints the slots. Stash and restore need one slot
 (`TONA_SEQS=1`).
 

@@ -65,9 +65,14 @@ size_t Forward::weight_bytes(const Mistral3Model& m) {
     return total;
 }
 
-Forward::Forward(const Mistral3Model& m, int64_t max_ctx, int prefill_chunk, bool use_fp8)
-    : m_(m), h_(m.hp()), max_ctx_(max_ctx), prefill_chunk_(prefill_chunk), use_fp8_(use_fp8) {
-    cuda_check(cudaStreamCreate(&st_), "cudaStreamCreate");
+Forward::Forward(const Mistral3Model& m, int64_t max_ctx, int prefill_chunk, bool use_fp8, int attn_splits)
+    : m_(m),
+      h_(m.hp()),
+      max_ctx_(max_ctx),
+      prefill_chunk_(prefill_chunk),
+      use_fp8_(use_fp8),
+      attn_splits_(std::clamp(attn_splits, 1, kM3AttnSplitsMax)) {
+    cuda_check(cudaStreamCreateWithFlags(&st_, cudaStreamNonBlocking), "cudaStreamCreateWithFlags");
     alloc_and_upload_weights();
     alloc_buffers();
     cuda_check(cudaStreamSynchronize(st_), "init sync");
@@ -155,9 +160,9 @@ void Forward::alloc_buffers() {
         alloc_dev(x8_, nc * max_in * sizeof(uint8_t));
         alloc_dev(x_scale_, nc * sizeof(float));
     }
-    alloc_dev(part_o_, static_cast<size_t>(backend::BMAX) * h_.n_head * kM3AttnSplits * h_.head_dim * sizeof(float));
-    alloc_dev(part_m_, static_cast<size_t>(backend::BMAX) * h_.n_head * kM3AttnSplits * sizeof(float));
-    alloc_dev(part_s_, static_cast<size_t>(backend::BMAX) * h_.n_head * kM3AttnSplits * sizeof(float));
+    alloc_dev(part_o_, static_cast<size_t>(backend::BMAX) * h_.n_head * attn_splits_ * h_.head_dim * sizeof(float));
+    alloc_dev(part_m_, static_cast<size_t>(backend::BMAX) * h_.n_head * attn_splits_ * sizeof(float));
+    alloc_dev(part_s_, static_cast<size_t>(backend::BMAX) * h_.n_head * attn_splits_ * sizeof(float));
 
     host_emb_.alloc(nc * h_.d * sizeof(float));
     host_pos_.alloc(sizeof(int64_t));
@@ -213,7 +218,7 @@ void Forward::emit_decode_step(int nb, const int64_t* pos_dev, int64_t pos0, int
              nkv, hd, nrot, nb, pos0, static_cast<int64_t>(h_.yarn_orig_ctx), h_.attn_temp_scale},
             st_);
         launch_attn_decode({q_.as<float>(), kc_[l], vc_[l], part_o_.as<float>(), part_m_.as<float>(),
-                            part_s_.as<float>(), attn_o_.as<float>(), pos_dev, nh, nkv, hd, nb, kM3AttnSplits, pos0},
+                            part_s_.as<float>(), attn_o_.as<float>(), pos_dev, nh, nkv, hd, nb, attn_splits_, pos0},
                            st_);
         kern::launch_quantize_q8(attn_o_.as<float>(), xqd, md, nh * hd, nb, st_);
         mv(L.o, attn_o_.as<float>(), xnd, nb);

@@ -62,9 +62,10 @@ void check_format(std::mt19937& gen, uint32_t type, int64_t in) {
     for (int64_t i = 0; i < NB * in; i++) dq[i] = xq[i] * xm[i / 32].d;
 
     std::vector<float> row(static_cast<size_t>(in));
-    for (uint32_t mask : {0b1111u, 0b1011u, 0b0001u}) {
+    for (uint32_t mask : {0b1111u, 0b0111u, 0b0011u, 0b1011u, 0b0001u}) {
         std::vector<float> y2(static_cast<size_t>(NB * out), -7.0f);
-        const tona::cpu::MatvecArgs a2{type,      w.data(), rb, in,   2,         out - 1, xq.data(),
+        // r0 = 2, r1 = out - 2 gives 15 rows (3x4 + 3x1) so both R=4 pair/quad and R=1 tail paths run
+        const tona::cpu::MatvecArgs a2{type,      w.data(), rb, in,   2,         out - 2, xq.data(),
                                        xm.data(), in,       NB, mask, y2.data(), out};
         tona::cpu::detail::avx2::matvec_q8(a2);
 #if !defined(_MSC_VER) || defined(__clang__)
@@ -78,7 +79,7 @@ void check_format(std::mt19937& gen, uint32_t type, int64_t in) {
         }
 #endif
         double worst = 0;
-        for (int64_t r = 2; r < out - 1; r++) {
+        for (int64_t r = 2; r < out - 2; r++) {
             tona::dequantize_row(type, w.data() + r * rb, row.data(), in);
             for (int b = 0; b < NB; b++) {
                 if (!(mask >> b & 1)) continue;
@@ -156,8 +157,10 @@ int main() {
         // Tail cases (subs % 8 != 0) for formats with 32/64-element blocks
         for (uint32_t type : {20u, 42u})
             for (int64_t in : {64, 128, 192, 320, 384, 448}) check_format(gen, type, in);
-        for (uint32_t type : {17u, 19u})
+        for (uint32_t type : {16u, 17u, 18u, 19u, 21u, 22u})
             for (int64_t in : {512, 768}) check_format(gen, type, in);
+        // Sweep enough rows/blocks of IQ2/IQ3 (1024 cols -> 4 super-blocks/row x 15 rows) to exercise all grid indices
+        for (uint32_t type : {16u, 17u, 18u, 21u, 22u}) check_format(gen, type, 1024);
         check_ffn_bitexact(gen, true);
         check_ffn_bitexact(gen, false);
         if (fails) return 1;

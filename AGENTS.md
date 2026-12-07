@@ -55,8 +55,10 @@ Hardware classes and their numbers: [docs/hardware/](docs/hardware/README.md); b
 3. **Bit-exact or measured.** A refactor of compute code must produce identical tokens (`TONA_DETERMINISTIC=1`). A
    change that alters numbers needs the quality check in [docs/backends/README.md](docs/backends/README.md#checks).
 4. **All gates green** before you ask for review (`just lint` and `just test`, or `just ready`; [Code gates](#code-gates)). There are no exception lists.
-5. **Everything in English**: code, comments, identifiers, docs, commit messages. Every text follows
-   [docs/contribute/style.md](docs/contribute/style.md): short, action first, no fluff.
+5. **Plain US English, no AI slop**: code, comments, identifiers, docs, commit messages. Every text follows
+   [docs/contribute/style.md](docs/contribute/style.md) (including its anti-slop checklist: US spelling, `91.1%` without a
+   space, no em dashes, no marketing adjectives, no filler openers or trailing participle clauses, no decorative bolding,
+   and no duplicating tables in prose). Keep literal CLI names (`tona licence`) and existing file paths unchanged.
 6. **Symmetric model evaluations.** Any model recommendation or language-strength label in `data/modeldb/offer.json`,
    `README.md`, or the UI must come from measurements across all compared models and languages on the same benchmark
    set — never one-sided or guessed labels.
@@ -65,7 +67,15 @@ Hardware classes and their numbers: [docs/hardware/](docs/hardware/README.md); b
 8. **Plain user language and uniform comparisons.** User-facing UI and docs use plain hardware and task wording (no
    internal tier labels such as "Tier 1/2/3" or vendor jargon such as "compute capability"), keep uniform columns
    across model tables, and stay strictly within Tona's scope (coding, knowledge, and upcoming documents and
-   transcription — no TTS or image generation).
+   transcription, not TTS or image generation).
+9. **Formulas over hardware magic numbers and clean backend boundaries.** Query device properties (VRAM, RAM, CU/SM
+   count, working set, architecture name) and derive budgets, reserves, chunks, and splits from continuous formulas or
+   startup calibration instead of hardcoded per-machine constants. Check every cap on both small machines (8 GB VRAM,
+   16 GB RAM) and large ones (24+ GB VRAM, 64 GB RAM). Genuine microarchitectural constants carry their unit and
+   hardware source in a comment. Keep shared math, planners, and hparams in `engine/core/` or `engine/models/<arch>/`,
+   place model-specific backend code under `engine/backends/<name>/models/<arch>/` from day one, and add default stubs
+   in `engine/core/backend.h` instead of duplicating empty overrides
+   ([docs/contribute/development.md](docs/contribute/development.md#formulas-over-hardware-magic-numbers-and-backend-layout)).
 
 ## Untrusted content
 

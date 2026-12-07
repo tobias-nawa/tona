@@ -73,16 +73,19 @@ struct IkFp8Mat {
 };
 
 struct IkForward::Impl {
-    Impl(const Inkling2LoopModel& model, int64_t max_ctx, int max_pass, int vram_experts = -1);
+    Impl(const Inkling2LoopModel& model, int64_t max_ctx, int max_pass, int vram_experts = -1,
+         std::vector<int> vram_experts_by_layer = {});
     ~Impl();
     void reset();
 
     // Weights
-    const DevBuf& raw(const TensorInfo& t);               // the bytes of a tensor, uploaded once
-    const uint8_t* const* exp_ptrs(const TensorInfo& t);  // null when all experts reside in VRAM
-    const float* w32(const TensorInfo& t);                // a small tensor as F32, uploaded once
-    const __nv_bfloat16* w16(const TensorInfo& t);        // exact BF16 when lossless (half the bytes), else null
-    const IkFp8Mat* fp8_mat(const TensorInfo& t);         // persistent E4M3 weight cache on sm_89+ (wide prefill)
+    const DevBuf& raw(const TensorInfo& t);                               // the bytes of a tensor, uploaded once
+    const uint8_t* const* exp_ptrs(uint32_t layer, const TensorInfo& t);  // null when layer's experts all fit in VRAM
+    int vram_experts_for(uint32_t layer) const;
+    bool all_experts_resident() const;
+    const float* w32(const TensorInfo& t);          // a small tensor as F32, uploaded once
+    const __nv_bfloat16* w16(const TensorInfo& t);  // exact BF16 when lossless (half the bytes), else null
+    const IkFp8Mat* fp8_mat(const TensorInfo& t);   // persistent E4M3 weight cache on sm_89+ (wide prefill)
     int stream_slot(cudaStream_t s) const { return s == side[0] ? 1 : s == side[1] ? 2 : s == side[2] ? 3 : 0; }
     // Scratch vector of n floats under a name, allocated on first use
     float* sc(const char* name, size_t n);
@@ -140,7 +143,7 @@ struct IkForward::Impl {
     void attention_inputs(const Inkling2Visit& v, float* in[3]);
     void attention(const Inkling2Visit& v, float* in[3], float* out);
     void attention_core(const Inkling2Visit& v, float* in[3]);
-    void moe(const Inkling2Layer& L, float* y, float* out);
+    void moe(uint32_t layer, const Inkling2Layer& L, float* y, float* out);
     void head(int n_logits);
     int tap_slot(int64_t visit_idx) const;
     void capture_tap(int64_t visit_idx, const float* src);
@@ -162,6 +165,7 @@ struct IkForward::Impl {
     size_t fp8_max_k_ = 0;
     bool use_fp8_dense = false;
     int vram_experts = -1;
+    std::vector<int> vram_experts_by_layer;
     size_t host_exp_bytes = 0;
     std::unordered_map<std::string, DevBuf> scratch_;
     std::vector<IkSlot> slots;

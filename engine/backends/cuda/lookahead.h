@@ -138,7 +138,7 @@ private:
         miss_ += n_miss;
         if (++plans_ % 4000 == 0) print();
     }
-    static size_t cache_n(const LruCache&) { return 512; }
+    static size_t cache_n(const LruCache& c) { return static_cast<size_t>(std::max(1, c.n_expert())); }
 
     void print() const {
         std::fprintf(stderr, "LASTATS plans %lld: per layer-pass %.1f experts, %.2f misses;",

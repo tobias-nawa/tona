@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <exception>
 
+#include "backends/metal/attn_slice.h"
 #include "backends/metal/host_math.h"
 #include "backends/metal/stop_wait.h"
 
@@ -137,6 +138,30 @@ void arena_budget() {
     EXPECT(arena_ceiling(m) == 0);
 }
 
+void attn_slice_sizer() {
+    using tona::metal::AttnSliceSizer;
+    AttnSliceSizer fixed(512);
+    EXPECT(fixed.next(0, 2048) == 512);
+    fixed.observe(0, 512, 0.9);
+    EXPECT(!fixed.has_sample());
+    EXPECT(fixed.next(32768, 2048) == 512);
+
+    AttnSliceSizer s;
+    EXPECT(s.next(0, 2048) == AttnSliceSizer::kMaxSlice);
+    EXPECT(s.next(8192, 2048) == 512);
+    EXPECT(s.next(32768, 2048) == 256);
+
+    s.observe(2048, 2048, 0.08);
+    EXPECT(s.has_sample());
+    EXPECT(s.next(2048, 2048) == AttnSliceSizer::kMaxSlice);
+    const uint32_t deep = s.next(32768, 2048);
+    EXPECT(deep >= AttnSliceSizer::kMinSlice && deep < 2048 && deep % AttnSliceSizer::kAlign == 0);
+
+    s.observe(32768, deep, 0.48);
+    const uint32_t shrunk = s.next(32768, 2048);
+    EXPECT(shrunk < deep && shrunk >= AttnSliceSizer::kMinSlice);
+}
+
 }  // namespace
 
 int main() {
@@ -148,6 +173,7 @@ int main() {
         buffer_windows_gap();
         arena_budget();
         stop_waits();
+        attn_slice_sizer();
     } catch (const std::exception& e) {
         printf("metal host: %s\n", e.what());
         return 1;

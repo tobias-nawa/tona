@@ -8,7 +8,7 @@ Typical machines (from memory [K]): 16 GB: M1, M2, M3, M4, M5 base, M1 Pro, M2 P
 
 ## Budget
 
-The working set was measured on the 32 GB machine only (26.8 GB, 78 %, [M]); the table uses reported two thirds to three
+The working set was measured on the 32 GB machine only (26.8 GB, 78%, [M]); the table uses reported two thirds to three
 quarters of RAM ([S], sources disagree).
 
 | | 16 GB (17.2 GB) | 24 GB (25.8 GB) |
@@ -18,7 +18,7 @@ quarters of RAM ([S], sources disagree).
 | Left for macOS and apps | 4 to 6 GB | 6.5 to 8.5 GB |
 | With `iogpu.wired_limit_mb` raised (unsupported, reset at reboot) | about 12 to 13 GB, leaves macOS 4 GB | about 20 to 21 GB |
 
-Do not size the cache to the limit: on an M5 Pro 24 GB decode fell from 13.9 tok/s at a 35 % expert cache to 2.3 at 50 %
+Do not size the cache to the limit: on an M5 Pro 24 GB decode fell from 13.9 tok/s at a 35% expert cache to 2.3 at 50%
 when macOS began compressing and paging (MawForge, arXiv 2607.09686, research/38 [V]). llama.cpp issue 19825 (M4 Pro 24 GB,
 Qwen3-Next 80B): a full RAM degrades into swap up to a kernel panic, even with `--n-cpu-moe` and a raised wired limit [V].
 
@@ -26,7 +26,7 @@ Qwen3-Next 80B): a full RAM degrades into swap up to a kernel panic, even with `
 
 | Tier | 24 GB | 16 GB |
 |---|---|---|
-| Large (ISTA Coder IQ1_M, 58.4 GB) | **not recommended**: arena 7 to 9 GB = 28 to 36 % of the experts | no |
+| Large (ISTA Coder IQ1_M, 58.4 GB) | not recommended: arena 7 to 9 GB = 28 to 36% of the experts | no |
 | Small: Ministral 3 14B Instruct (`Q4_K_M`, 8.2 GB) | yes, resident | yes, resident (15 tok/s measured on M1 Max, [2026-12-03-ministral3-metal.md](../../research/measurements/2026-12-03-ministral3-metal.md)) |
 | Small: Inkling 2 Mini (`IQ3_S`, 11.9 GB) | yes, resident | tight (fits at short context with offload) |
 | Medium: Gyro-Coder 21.4 GB (23.5 GB at 128K) | no; with a raised limit at short context only | no |
@@ -43,7 +43,7 @@ reduced context; no quality figures from us.
 - **Small, 16 GB:** resident at short context; otherwise stream only cold experts from the SSD with the arena design of
   [mac-32gb.md](mac-32gb.md). TurboFieldfare (16-slot LFU per layer, Gemma 4 26B-A4B 4-bit): 5.1 to 6.3 tok/s on an M2 Air
   8 GB, 31 to 35 on an M5 Pro 24 GB (research/39 [V]).
-- **Large, 24 GB (concept only):** 4.1 GB dense plus a 7 to 9 GB arena, hit rate about 80 to 85 %, so 72 to 96 expert
+- **Large, 24 GB (concept only):** 4.1 GB dense plus a 7 to 9 GB arena, hit rate about 80 to 85%, so 72 to 96 expert
   reads of 2 MB = 150 to 200 MB per token. At the 5 GB/s of M4 Pro and M1 Pro SSDs [S] that is 30 to 40 ms on top of the
   resident pass: about **12 to 15 passes/s** at best (our M1 Max pass time; optimistic for chips with fewer GPU cores).
   External: ik_llama.cpp `--cpu-moe` about 10 tok/s on an M4 Pro 24 GB, Qwen3-Next 80B (research/21 [V]); DeepInfer-Mac,
@@ -51,9 +51,9 @@ reduced context; no quality figures from us.
 
 ## Estimates (decode, passes per second, memory bound)
 
-Bound = 0.82 x peak bandwidth / bytes per pass (82 % measured on the M1 Max, unchecked elsewhere); bytes per pass
+Bound = 0.82 x peak bandwidth / bytes per pass (82% measured on the M1 Max, unchecked elsewhere); bytes per pass
 (research/21): Groot or Ornith 1.8 GB plus KV read (0.34 GB at 32K), 27B dense 9.6 GB plus KV. Real rates are lower by the
-kernel efficiency (29 to 57 % on the M1 Max, untuned); drafts can give more than one token per pass.
+kernel efficiency (29 to 57% on the M1 Max, untuned); drafts can give more than one token per pass.
 
 | Chip | Bandwidth | Small, 32K context | 27B IQ3_XXS, 32K |
 |---|---:|---:|---:|

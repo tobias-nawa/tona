@@ -41,6 +41,7 @@ Pass::Pass(Device& dev, Weights& w, const Mistral3Model& m, int64_t max_ctx, int
       kv_fp16_(env::integer("TONA_METAL_KV_FP16", 1) != 0),
       attn_multi_(attn_multi_from_env()),
       attn_mb_(attn_mb_from_env(4, 4)),
+      attn_sizer_(attn_slice_from_env()),
       inv_freq_(h_.yarn_inv_freqs()) {
     const Mistral3Hparams& h = h_;
     check_shapes(h);
@@ -249,18 +250,20 @@ void Pass::attention(Dispatch& d, const Mistral3Layer& L, uint32_t l, State& st,
     bar(d);
     rope_and_kv(d, l, st, in);
     bar(d);
-    part(d, "attend");
     if (gemm_) {
         const uint32_t group = nh / nkv, h_tile = group <= 4 ? 4u : 8u, bq = h_tile == 4u ? 16u : 8u;
         const float scale = 1.0f / std::sqrt((float)hd);
         AttnPParams p{nh, nkv, hd, nq, nq, (uint32_t)in.pos, 0, nb, scale};
         const std::string kn =
             (h_tile == 4u ? "attend_prefill_128_g4" : "attend_prefill_128") + std::string(kv_fp16_ ? "_f16" : "");
-        for (uint32_t t = 0; t < nb; t += ATTN_SLICE) {
-            if (t > 0) part(d, "attend");
+        for (uint32_t t = 0; t < nb;) {
+            const uint32_t sl = attn_sizer_.next((uint64_t)in.pos + t, nb - t);
+            attend_pos = (uint64_t)in.pos + t, attend_tok = sl;
+            part(d, "attend");
             p.t_base = t;
-            d.run(kn, {q_, st.kv_k[l], st.kv_v[l], o_}, p,
-                  MTLSizeMake(ceil_div(std::min(ATTN_SLICE, nb - t), bq), nkv, ceil_div(group, h_tile)), n1(256));
+            d.run(kn, {q_, st.kv_k[l], st.kv_v[l], o_}, p, MTLSizeMake(ceil_div(sl, bq), nkv, ceil_div(group, h_tile)),
+                  n1(256));
+            t += sl;
         }
         bar(d);
     } else {

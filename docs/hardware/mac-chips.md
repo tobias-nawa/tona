@@ -13,7 +13,7 @@ and M5 Max: Apple newsroom 2026-03-03 [V]; M5: Apple newsroom 2025-10-15 via out
 |---|---:|---|---:|---|
 | M1 | 68.3 GB/s | 7 or 8 | 16 GB | |
 | M1 Pro | 204.8 GB/s | 14 or 16 | 32 GB | |
-| M1 Max | 409.6 GB/s | 24 or 32 | 64 GB | **maintainers' machine (32 GB, 32-core)**; 334 GB/s GPU read measured [M] |
+| M1 Max | 409.6 GB/s | 24 or 32 | 64 GB | maintainers' machine (32 GB, 32-core); 334 GB/s GPU read measured [M] |
 | M1 Ultra | 819.2 GB/s | 48 or 64 | 128 GB | two M1 Max dies |
 | M2 | 102.4 GB/s | 8 to 10 | 24 GB | |
 | M2 Pro | 204.8 GB/s | 16 to 19 | 32 GB | |
@@ -29,7 +29,7 @@ and M5 Max: Apple newsroom 2026-03-03 [V]; M5: Apple newsroom 2025-10-15 via out
 | M5 | 153 GB/s | 10, one neural accelerator per core | 32 GB | [S] |
 | M5 Pro | 307 GB/s | up to 20 | 64 GB | [V] |
 | M5 Max | 460 GB/s (32 cores) [S], 614 GB/s (40 cores) [V] | up to 40 | 128 GB | [V] |
-| M6 | **unchecked**: reports of about 200 GB/s, up to 12 GPU cores | unchecked | unchecked | not released; Bloomberg (June 2026) via MacRumors and 9to5Mac: no Pro, Max or Ultra of M6, higher chips in an M7 generation in 2027 [S] |
+| M6 | unchecked: reports of about 200 GB/s, up to 12 GPU cores | unchecked | unchecked | not released; Bloomberg (June 2026) via MacRumors and 9to5Mac: no Pro, Max or Ultra of M6, higher chips in an M7 generation in 2027 [S] |
 
 M6 sources are secondary and unopened (<https://www.macrumors.com/2026/06/25/m6-macbook-pro-2026/>,
 <https://9to5mac.com/2026/06/25/apple-will-skip-m6-pro-and-m6-max-chips-new-report-says/>); treat M6 as unchecked.
@@ -39,9 +39,9 @@ Shipped configurations are not every combination of the table: M3 Pro 18 and 36 
 
 ## Bandwidth the GPU actually reads
 
-**334 GB/s on the M1 Max, 82 % of its 409.6 GB/s peak**, shared and private buffers alike, median of 5 runs ([M]
+**334 GB/s on the M1 Max, 82% of its 409.6 GB/s peak**, shared and private buffers alike, median of 5 runs ([M]
 research/measurements/2026-11-11-mac-bandwidth.md). The CPU reads 115 GB/s with 8 to 10 threads, 58 GB/s with one. Other
-chips are scaled with the same 82 %; unchecked.
+chips are scaled with the same 82%; unchecked.
 
 ## SSD read throughput
 
@@ -51,20 +51,20 @@ and 512 GB models) and read pattern.
 | Chip / machine | Read | Source |
 |---|---:|---|
 | M1 Max MacBook Pro 1 TB (ours), 16 MiB sequential | 7.0 to 8.1 GB/s | [M] 2026-11-11-mac-ssd.md |
-| same, 2.046 MB random reads at depth 16 | **13.0 GB/s**; 0.68 MB blocks 7 GB/s; QD 1 3.5 GB/s | [M] same |
+| same, 2.046 MB random reads at depth 16 | 13.0 GB/s; 0.68 MB blocks 7 GB/s; QD 1 3.5 GB/s | [M] same |
 | M1 Max Mac Studio 512 GB / 1 TB, Blackmagic | 5.2 / 5.5 GB/s (user posts) | [S] Apple Community |
 | M1 Pro, M4 Pro 512 GB, Blackmagic | 5.0 / 5.1 GB/s (one user's comparison) | [S] Apple Community |
 | M4 MacBook Pro base, M5 MacBook Pro base 512 GB, Blackmagic | 2.0 / 6.3 GB/s | [S] Max Tech via Tom's Hardware, 9to5Mac (2025-10) |
 | M5 Max MacBook Pro 4 TB | about 12.8 to 13 GB/s read | [S] review |
-| M2, M3 generations | **unchecked** | no source found |
+| M2, M3 generations | unchecked | no source found |
 
 Blackmagic figures are sequential; our 13 GB/s for scattered 2 MB blocks beats every published figure for the same SSD.
 For other chips, measure with `bench/mac/ssdbench.cpp`.
 
 ## GPU memory limit
 
-`recommendedMaxWorkingSetSize` on our 32 GB M1 Max reads **26.8 GB, 78 % of RAM** ([M] mac-bandwidth.md). Other sizes: about
-75 %, 8 to 16 GB left to macOS ([S], sources disagree). `sudo sysctl iogpu.wired_limit_mb=<MB>` raises it until reboot;
+`recommendedMaxWorkingSetSize` on our 32 GB M1 Max reads **26.8 GB, 78% of RAM** ([M] mac-bandwidth.md). Other sizes: about
+75%, 8 to 16 GB left to macOS ([S], sources disagree). `sudo sysctl iogpu.wired_limit_mb=<MB>` raises it until reboot;
 unsupported, macOS may swap or panic (llama.cpp issue 19825, M4 Pro 24 GB, research/21-backends.md). The class files
 assume the default limit.
 

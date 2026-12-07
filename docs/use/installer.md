@@ -11,11 +11,11 @@ When your hardware is ready, setup skips straight to step 1 with a one-line hard
 | 1. Tasks & Languages | what you want to do (coding, knowledge) and your coding and spoken languages | coding and knowledge |
 | 2. Models | models ranked for your hardware in one list (recommended, also fits, too large) with size, estimated decode speed, and fit; total download at the bottom | the recommendations |
 | 3. Options | memory Tona may use, priority when sharing the PC, who may connect, start at login | balanced, this PC only, no autostart |
-| 4. Review | download list, licences, steps, progress, and next commands | |
+| 4. Review | download list, licenses, steps, progress, and next commands | |
 
 **Keys:** Enter main action, arrows or `j` `k` move, Space on/off, Esc or Backspace back, `?` help, `q` quit (not while a
 step runs), `/` search, `s` sort (recommended, size, speed, newest, name), `h` hide too large, `1`-`6` purposes, `i` model details, `e` advanced settings, `p` recheck free space, `l` log. Below 80 x 24 only a "too small"
-notice shows. From 110 columns the model page shows a detail pane beside the list. `NO_COLOR` switches colours off.
+notice shows. From 110 columns the model page shows a detail pane beside the list. `NO_COLOR` switches colors off.
 
 A language without measurement says "still open". Download time assumes 100 Mbit/s. Speeds are ranges:
 [speed estimate](#speed-estimate).
@@ -77,8 +77,8 @@ setup's own drive probe measures on the anchor machine (Mac: expert-style reads,
 estimate on the anchor's hardware is the anchor's rate.
 The band widens by 15 points for more than one agent and for a context more than 4 times away from the anchor's.
 
-**Width:** plus or minus 15 % for the anchor's class (same GPU and VRAM size, as much RAM, RAM bandwidth within 20 %;
-M1 Max with 32 GB or more), plus or minus 30 % for another GPU or chip of the backend. Each input the detection did not
+**Width:** plus or minus 15% for the anchor's class (same GPU and VRAM size, as much RAM, RAM bandwidth within 20%;
+M1 Max with 32 GB or more), plus or minus 30% for another GPU or chip of the backend. Each input the detection did not
 find adds 15 points (60 at most) and is named in the details; without the GPU bandwidth there is no estimate. Prefill
 adds 10 points. A model without a measurement on the backend has no estimate (the Mac has two). The split of
 experts and dense weights of Ornith and Bolt is derived from their parameter counts, not read from the files.
@@ -176,19 +176,19 @@ Installer unit tests run without a GPU, network, or model files; see [testing.md
 
 ## Licence and gated models
 
-The page "Ready to set up" names the licence of every model it downloads, with the link to its text, in the same
-page as the size and Enter. A licence with a condition (Qwen Community, Gemma, Llama, NVIDIA Open Model, CC-BY-NC) adds
+The page "Ready to set up" names the license of every model it downloads, with the link to its text, in the same
+page as the size and Enter. A license with a condition (Qwen Community, Gemma, Llama, NVIDIA Open Model, CC-BY-NC) adds
 one plain line with the main condition. Enter is the confirmation; Tona asks no second question. `tona setup --dry-run`
-and `--json` print the same (`licences`). The control centre asks before a download (key `d`) with the same lines.
+and `--json` print the same (`licences`). The control center asks before a download (key `d`) with the same lines.
 
 After the download, the hub's LICENSE file (or the link) is stored as `TONA-LICENCE.txt` next to the model files;
 `tona licence <model>` prints it.
 
 ## Use policies
 
-Some publishers set a use policy beside the licence (Inkling: the Model Acceptable Use Policy). It binds you directly;
+Some publishers set a use policy beside the license (Inkling: the Model Acceptable Use Policy). It binds you directly;
 Tona does not host the weights and is not a party. A model with a policy is not downloaded before you have read its
-current text and accepted it. In the control centre, Enter on the download dialog opens the policy step: Tona fetches the
+current text and accepted it. In the control center, Enter on the download dialog opens the policy step: Tona fetches the
 publisher's page and shows the statements (the weights come from the publisher via Hugging Face, you pass the policy on
 when you open the API to others), the known limitations and the live text. Arrow keys and Space scroll, Enter accepts,
 Esc declines and records nothing. If the page cannot be fetched there is nothing to accept and no download.
