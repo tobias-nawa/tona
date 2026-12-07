@@ -16,6 +16,7 @@
 #include "base/net.h"
 #include "media/audio/service.h"
 #include "server/api.h"
+#include "server/context/context_hook.h"
 #include "server/model_pool.h"
 
 namespace tona::server {
@@ -100,6 +101,8 @@ struct ServerContext {
     CodingActivity coding;
     // Optional callback invoked by POST /admin/models/refresh; returns count of newly registered slots
     std::function<size_t()> refresh_models;
+    // Declared after pool so the Lookback thread joins and cancels background jobs before slots tear down
+    std::unique_ptr<ContextHook> context;
 
     ModelSlot& active() { return pool.active(); }
     const ModelSlot& active() const { return pool.active(); }

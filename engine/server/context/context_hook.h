@@ -1,0 +1,124 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// Cooperative server-side hook for Lookback v2 (#74).
+// Rewrites eligible histories via engine/context/ and runs cancellable idle summarization without ever waking an
+// unloaded model (#311) or blocking live model hot-swap (#522) or foreground requests.
+#pragma once
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <thread>
+
+#include "context/compactor.h"
+#include "server/api.h"
+#include "server/job.h"
+
+namespace tona::server {
+
+struct ModelSlot;
+struct ServerContext;
+
+enum class LookbackMode { Off, Auto, On };
+
+const char* lookback_mode_name(LookbackMode m);
+LookbackMode parse_lookback_mode(const char* raw);
+
+struct ContextSettings {
+    LookbackMode mode = LookbackMode::Off;
+    context::CompactParams params;
+    size_t step_tokens = 6000;
+    double idle_s = 5.0;
+    bool summaries = true;
+    size_t min_model_tokens = 300;
+    size_t transcript_chars = 12000;
+    size_t ledger_cap_chars = 12000;
+
+    bool enabled() const { return mode != LookbackMode::Off; }
+    // Reads TONA_LOOKBACK (off|auto|on|0|1), _AT, _HEAD, _TAIL, _STEP_TOKENS, _IDLE_S, _RANK, _SUMMARIES, _RECALL.
+    static ContextSettings from_env(int64_t n_ctx);
+};
+
+class ContextHook {
+public:
+    // RAII guard held by foreground /v1/* requests; immediately cancels any running idle job on construction and
+    // records foreground completion time on destruction.
+    class ForegroundGuard {
+    public:
+        ForegroundGuard() = default;
+        explicit ForegroundGuard(ContextHook* owner);
+        ForegroundGuard(ForegroundGuard&& other) noexcept;
+        ForegroundGuard& operator=(ForegroundGuard&& other) noexcept;
+        ForegroundGuard(const ForegroundGuard&) = delete;
+        ForegroundGuard& operator=(const ForegroundGuard&) = delete;
+        ~ForegroundGuard();
+
+    private:
+        ContextHook* owner_ = nullptr;
+    };
+
+    ContextHook(ServerContext& ctx, ContextSettings s);
+    ~ContextHook();
+    ContextHook(const ContextHook&) = delete;
+    ContextHook& operator=(const ContextHook&) = delete;
+
+    // Signals foreground request start/end (cancels any active background Lookback job immediately).
+    ForegroundGuard enter_foreground();
+
+    // Immediately cancels any in-flight or queued background job (called on /admin/unload, /admin/switch, or shutdown).
+    void cancel_background();
+
+    // Rewrites q.msgs when the session has a frozen head or exceeds the trigger threshold. Thread-safe.
+    void rewrite(const ModelSlot& slot, Request& q);
+
+    // True only when no foreground request is active, idle pause has elapsed, and the slot is already Loaded without a
+    // pending unload. Never triggers an on-demand model load.
+    bool can_run_background(const ModelSlot& slot) const;
+
+    // Registers an active background job so cancel_background() / enter_foreground() can abort it immediately.
+    void track_bg_job(std::shared_ptr<Job> job);
+    void clear_bg_job();
+
+    // Builds the internal greedy, non-thinking idle summary request constrained by #540's ledger_diff JSON Schema.
+    static Request make_idle_request(std::vector<Message> msgs, int max_tokens);
+
+    int64_t foreground_idle_ms() const;
+    json status() const;
+
+private:
+    void leave_foreground();
+    void loop();
+    bool summarize_one();
+    bool run_idle_job(ModelSlot& slot, std::vector<Message> msgs, int max_tokens, std::string& out);
+    static context::TokenCounter counter_of(const ModelSlot& slot);
+
+    ServerContext& ctx_;
+    ContextSettings set_;
+    context::SessionStore store_;
+
+    std::atomic<int64_t> compactions_{0};
+    std::atomic<int64_t> rewritten_{0};
+    std::atomic<int64_t> sections_summarized_{0};
+    std::atomic<int64_t> digests_{0};
+    std::atomic<int64_t> idle_jobs_{0};
+    std::atomic<int64_t> idle_cancelled_{0};
+    std::atomic<int64_t> recalls_{0};
+
+    mutable std::mutex fg_mu_;
+    int active_fg_ = 0;
+    std::chrono::steady_clock::time_point last_fg_end_ = std::chrono::steady_clock::now();
+
+    std::mutex bg_mu_;
+    std::shared_ptr<Job> active_bg_job_;
+
+    std::mutex mu_;
+    std::condition_variable cv_;
+    std::atomic<bool> quit_{false};
+    std::thread th_;
+};
+
+}  // namespace tona::server

@@ -1,0 +1,62 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// Section ranking (BM25, recency, demand events, staleness, refetchability), value-per-token MMR selection, and
+// IDF-weighted topic recall for Lookback v2 (#74).
+#pragma once
+
+#include <string>
+#include <vector>
+
+#include "context/features.h"
+
+namespace tona::context {
+
+struct RankWeights {
+    double relevance = 0.25;
+    double age = 0.15;
+    double trending = 0.20;
+    double importance = 0.25;
+    double stale = 0.55;  // strong penalty for sections whose items were superseded
+    double refetch = 0.10;
+    double open = 0.10;
+    double sticky = 0.05;
+    double mmr = 0.45;
+    double age_half_life = 8.0;
+    double event_half_life = 6.0;
+    bool knapsack = true;
+};
+
+struct Candidate {
+    size_t section = 0;
+    std::string summary;
+    size_t tokens = 0;
+    std::vector<std::string> items;
+    SectionFeatures f;
+    bool was_selected = false;
+};
+
+struct RankedSection {
+    size_t section = 0;
+    double score = 0.0;
+    double relevance = 0.0;
+    double age = 0.0;
+    double trending = 0.0;
+    SectionFeatures f;
+};
+
+struct RecallHit {
+    size_t cand = 0;
+    double cover = 0.0;
+    size_t matched = 0;
+};
+
+std::vector<double> bm25(const std::vector<std::string>& docs, const std::string& query);
+std::vector<RankedSection> rank_sections(const std::vector<Message>& msgs, const std::vector<Section>& sections,
+                                         const std::vector<Candidate>& cands, const std::string& query,
+                                         const RankWeights& w);
+std::vector<size_t> select_by_value(const std::vector<RankedSection>& ranked, const std::vector<Candidate>& cands,
+                                    size_t budget, const RankWeights& w);
+std::vector<RecallHit> recall_hits(const std::vector<const std::vector<std::string>*>& docs, const std::string& query,
+                                   double min_cover, size_t min_terms);
+
+}  // namespace tona::context

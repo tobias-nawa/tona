@@ -1,0 +1,5 @@
+date: 2026-12-07
+question: Does Lookback v2.3 (#74) with typed Evergreen Ledger, bi-temporal invalidation, and #540 json_schema diffs beat the client-side compaction baseline on B3 blind-judge recall across 4K, 8K, and 16K budgets?
+setup: RX 9060 XT 16 GB (`gfx1200`), Ryzen 9 9950X, 64 GB RAM; Coder IQ1_M (`Qwen3.8-Flash-Next-GSQ-RCO-IQ1_M`) + DFlash Q8_0, `--ctx 131072`, `--thinking off`, `TONA_DETERMINISTIC=1`; `tools/compaction/run_b3_ab.py --seeds 1,2,3 --budgets 4000,8000,16000 --paraphrase --scoped --json-schema` (396 blind-judge verdicts)
+result: **Needle recall (all 3 budgets)**: Lookback v2.3 `keep` 1.00 (39/39), `superseded` 1.00 (18/18), `stale` 0.00, `paraphrase superseded` 1.00 (9/9), `paraphrase stale` 0.00; **Blind judge**: Lookback v2.3 `keep` 0.90 across 4K/8K/16K vs fair `harness` 0.62 / 0.62 / 0.54 (+28 to +36 pp; +59 pp over v1's 0.31), `superseded` 1.00 (81/81) with 0.00 stale leaks vs `harness` 0.96 / 0.93 / 0.78 (0.04 to 0.11 stale); **Idle background summary**: 3.1 s/section mean (89.4% valid JSON, 224 B median) vs 33.7 to 45.0 s foreground blocking stall for `harness`
+file: research/measurements/2026-12-07-lookback-v2-b3-ab.md

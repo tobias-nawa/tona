@@ -321,6 +321,7 @@ void load_all(ServerContext& ctx, ModelSlot& c) {
 
 // Tears down the engine, backend and model in reverse order so VRAM and pinned host memory drop to zero (#291)
 void unload_all(ServerContext& c, ModelSlot& slot) {
+    if (c.context) c.context->cancel_background();
     c.ready = false;
     slot.reset_runtime();
     {
@@ -405,6 +406,11 @@ static int run(int argc, char** argv) {
 #endif
     tona::server::setup_server_pool(ctx, argv[1], [&ctx](ModelSlot& s, bool lazy) { attach_lifecycle(ctx, s, lazy); });
     register_routes(ctx, argv[1]);
+    if (!ctx.embedding) {
+        if (const auto cs = tona::server::ContextSettings::from_env(opt.ctx); cs.enabled()) {
+            ctx.context = std::make_unique<tona::server::ContextHook>(ctx, cs);
+        }
+    }
     if (const int rc = check_bind_auth(opt)) return rc;
     if (!ctx.svr.bind_to_port(opt.host, opt.port)) {
         fprintf(stderr, "Error: cannot listen on %s:%d\n", opt.host.c_str(), opt.port);

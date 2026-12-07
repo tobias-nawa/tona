@@ -13,8 +13,8 @@ include_roots = ["engine", "installer"]
 
 # Top-level directories of engine/ in the target layout; a directory below engine/ that is in neither list is reported.
 new_roots = [
-    "apps", "backends", "base", "client", "cmake", "core", "cpu", "gguf", "media", "models", "offer", "server",
-    "testing", "third_party", "update", "watermark",
+    "apps", "backends", "base", "client", "cmake", "context", "core", "cpu", "gguf", "media", "models", "offer",
+    "server", "testing", "third_party", "update", "watermark",
 ]
 old_roots = ["backend", "gpu", "io", "model", "spec", "tests", "tools"]
 
