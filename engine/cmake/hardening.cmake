@@ -36,7 +36,9 @@ endif()
 foreach(flag IN LISTS TONA_HARDEN_COMPILE)
     add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:${flag}>" "$<$<COMPILE_LANGUAGE:HIP>:SHELL:-Xarch_host ${flag}>")
 endforeach()
-add_link_options(-pie LINKER:-z,relro LINKER:-z,now LINKER:-z,noexecstack)
+# -pie applies only to executables; shared libraries are already PIC and passing -pie after -shared makes GCC link Scrt1.o
+add_link_options("$<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:-pie>" LINKER:-z,relro LINKER:-z,now
+                 LINKER:-z,noexecstack)
 # The ROCm clang links its startup objects (clang_rt.crtbegin/crtend) from compiler-rt for a HIP link; they carry no GNU
 # property note, so the linker drops IBT and SHSTK from the whole program (`ld -z cet-report=warning` names exactly
 # these two files). GCC's runtime objects carry the note, and libgcc has the builtins the HIP package asked compiler-rt
