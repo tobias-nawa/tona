@@ -1,0 +1,243 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// Image paste (Ctrl+V), file drag-and-drop, and attachment chips for the chat composer (strict CSP, DOM only).
+
+const $ = (id) => document.getElementById(id);
+const SVG_NS = "http://www.w3.org/2000/svg";
+const MAX_FILES = 4;
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const MAX_TEXT_BYTES = 64 * 1024;
+const IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/gif"]);
+const TEXT_EXTS = /\.(txt|md|markdown|json|csv|ya?ml|toml|xml|go|rs|py|jsx?|tsx?|c|h|cpp|hpp|sh|sql|html|css)$/i;
+
+function makeIcon(paths, cls = "ic ic-xs") {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", cls);
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  for (const [tag, attrs] of paths) {
+    const node = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      node.setAttribute(k, v);
+    }
+    svg.append(node);
+  }
+  return svg;
+}
+
+function kindIcon(kind) {
+  if (kind === "image") {
+    return makeIcon([
+      ["rect", { x: "3", y: "3", width: "18", height: "18", rx: "2" }],
+      ["circle", { cx: "8.5", cy: "8.5", r: "1.5" }],
+      ["path", { d: "m21 15-5-5L5 21" }],
+    ]);
+  }
+  return makeIcon([
+    ["path", { d: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" }],
+    ["path", { d: "M14 2v6h6" }],
+  ]);
+}
+
+function closeIcon() {
+  return makeIcon([["path", { d: "M18 6 6 18M6 6l12 12" }]]);
+}
+
+function formatBytes(n) {
+  if (!n || n <= 0) {
+    return "";
+  }
+  if (n < 1024) {
+    return `${n} B`;
+  }
+  if (n < 1024 * 1024) {
+    return `${Math.round(n / 1024)} KB`;
+  }
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function readDataURL(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error(`Could not read ${file.name || "image"}.`));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function readImageFile(file, mime) {
+  if (file.size === 0 || file.size > MAX_IMAGE_BYTES) {
+    throw new Error(`${file.name || "Image"} exceeds the 8 MB limit.`);
+  }
+  const data_url = await readDataURL(file);
+  const ext = mime.split("/")[1] || "png";
+  return { name: file.name || `pasted-image.${ext}`, kind: "image", mime, size: file.size, data_url };
+}
+
+async function readTextFile(file, mime) {
+  if (file.size === 0 || file.size > MAX_TEXT_BYTES) {
+    throw new Error(`${file.name || "File"} is empty or exceeds the 64 KB limit.`);
+  }
+  const text = await file.text();
+  if (text.includes("\0")) {
+    throw new Error(`${file.name || "File"} is not plain UTF-8 text.`);
+  }
+  return { name: file.name || "attachment.txt", kind: "text", mime: mime || "text/plain", size: file.size, text };
+}
+
+async function readAttachment(file) {
+  const mime = (file.type || "").toLowerCase();
+  if (IMAGE_MIMES.has(mime)) {
+    return readImageFile(file, mime);
+  }
+  if (mime.startsWith("text/") || mime === "application/json" || TEXT_EXTS.test(file.name || "")) {
+    return readTextFile(file, mime);
+  }
+  throw new Error(`Unsupported file type: ${file.name || mime || "unknown"}. Use PNG, JPEG, GIF, or plain text.`);
+}
+
+export function renderSentChips(attachments) {
+  const wrap = document.createElement("div");
+  wrap.className = "msg-chips";
+  for (const att of attachments) {
+    const chip = document.createElement("span");
+    chip.className = "attach-chip sent";
+    chip.append(kindIcon(att.kind));
+    const name = document.createElement("span");
+    name.className = "attach-name";
+    name.textContent = att.name;
+    chip.append(name);
+    wrap.append(chip);
+  }
+  return wrap;
+}
+
+export class ComposerAttachments {
+  constructor({ onChange, onError }) {
+    this.onChange = onChange;
+    this.onError = onError;
+    this.items = [];
+    this.chips = $("attach-chips");
+    this.compose = $("compose");
+    this.input = $("attach-input");
+    this.dragDepth = 0;
+    this.wire();
+  }
+
+  wire() {
+    $("attach-btn").addEventListener("click", () => this.input.click());
+    this.input.addEventListener("change", () => {
+      const files = [...(this.input.files || [])];
+      this.input.value = "";
+      this.addFiles(files);
+    });
+    $("input").addEventListener("paste", (ev) => this.onPaste(ev));
+    const zone = this.compose.closest(".chat") || this.compose;
+    zone.addEventListener("dragenter", (ev) => this.onDrag(ev, 1));
+    zone.addEventListener("dragover", (ev) => {
+      if (this.hasFiles(ev.dataTransfer)) {
+        ev.preventDefault();
+        this.compose.classList.add("drop-active");
+      }
+    });
+    zone.addEventListener("dragleave", (ev) => this.onDrag(ev, -1));
+    zone.addEventListener("drop", (ev) => this.onDrop(ev));
+  }
+
+  hasFiles(dt) {
+    return Boolean(dt && Array.from(dt.types || []).includes("Files"));
+  }
+
+  onDrag(ev, delta) {
+    if (!this.hasFiles(ev.dataTransfer)) {
+      return;
+    }
+    ev.preventDefault();
+    this.dragDepth = Math.max(0, this.dragDepth + delta);
+    this.compose.classList.toggle("drop-active", this.dragDepth > 0);
+  }
+
+  onDrop(ev) {
+    if (!this.hasFiles(ev.dataTransfer)) {
+      return;
+    }
+    ev.preventDefault();
+    this.dragDepth = 0;
+    this.compose.classList.remove("drop-active");
+    this.addFiles([...(ev.dataTransfer.files || [])]);
+  }
+
+  onPaste(ev) {
+    const items = [...(ev.clipboardData?.items || [])];
+    const imgs = items.filter((it) => it.kind === "file" && IMAGE_MIMES.has((it.type || "").toLowerCase()));
+    if (imgs.length === 0) {
+      return;
+    }
+    ev.preventDefault();
+    const files = imgs.map((it) => it.getAsFile()).filter(Boolean);
+    this.addFiles(files);
+  }
+
+  async addFiles(files) {
+    for (const file of files) {
+      if (this.items.length >= MAX_FILES) {
+        this.onError?.(`You can attach at most ${MAX_FILES} files per message.`);
+        break;
+      }
+      try {
+        this.items.push(await readAttachment(file));
+      } catch (err) {
+        this.onError?.(err.message);
+      }
+    }
+    this.render();
+  }
+
+  hasItems() {
+    return this.items.length > 0;
+  }
+
+  take() {
+    const out = this.items.map(({ name, kind, mime, data_url, text }) =>
+      kind === "image" ? { name, kind, mime, data_url } : { name, kind, mime, text },
+    );
+    this.items = [];
+    this.render();
+    return out;
+  }
+
+  clear() {
+    this.items = [];
+    this.render();
+  }
+
+  render() {
+    this.chips.hidden = this.items.length === 0;
+    const nodes = this.items.map((att, idx) => {
+      const chip = document.createElement("span");
+      chip.className = "attach-chip";
+      chip.append(kindIcon(att.kind));
+      const name = document.createElement("span");
+      name.className = "attach-name";
+      name.textContent = att.name;
+      name.title = att.name;
+      const size = document.createElement("span");
+      size.className = "attach-size";
+      size.textContent = formatBytes(att.size);
+      const rm = document.createElement("button");
+      rm.type = "button";
+      rm.className = "attach-remove";
+      rm.setAttribute("aria-label", `Remove ${att.name}`);
+      rm.title = `Remove ${att.name}`;
+      rm.append(closeIcon());
+      rm.addEventListener("click", () => {
+        this.items.splice(idx, 1);
+        this.render();
+      });
+      chip.append(name, size, rm);
+      return chip;
+    });
+    this.chips.replaceChildren(...nodes);
+    this.onChange?.();
+  }
+}

@@ -21,21 +21,33 @@ import (
 // `start` (the chat's meta), `delta` ({text, reasoning}), then `done` (the stored answer) or `error` ({error, message}).
 func (s *api) sendMessage(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Content string `json:"content"`
+		Content     string          `json:"content"`
+		Attachments []rawAttachment `json:"attachments,omitempty"`
 	}
-	if !readJSON(w, r, &body) {
+	if !readJSONMax(w, r, &body, maxMessageBody) {
 		return
 	}
-	if strings.TrimSpace(body.Content) == "" {
+	att, err := validateAttachments(body.Attachments)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_attachment", err.Error())
+		return
+	}
+	if strings.TrimSpace(body.Content) == "" && len(att.meta) == 0 {
 		writeError(w, http.StatusBadRequest, "empty", "Write a message first.")
 		return
 	}
-	c, err := s.cfg.Chats.Append(r.PathValue("id"), chats.Message{Role: "user", Content: body.Content, Time: now()})
+	stored := body.Content
+	if strings.TrimSpace(stored) == "" && len(att.meta) > 0 {
+		stored = att.meta[0].Name
+	}
+	c, err := s.cfg.Chats.Append(r.PathValue("id"), chats.Message{
+		Role: "user", Content: stored, Attachments: att.meta, Time: now(),
+	})
 	if err != nil {
 		storeError(w, err)
 		return
 	}
-	stream, err := s.cfg.Engine.Chat(r.Context(), history(c))
+	stream, err := s.cfg.Engine.Chat(r.Context(), composeEngineHistory(c, att))
 	if err != nil {
 		if errors.Is(err, engine.ErrNotRunning) {
 			if m, ok := s.missingModel(r.Context(), ""); ok {

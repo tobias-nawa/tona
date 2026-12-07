@@ -166,10 +166,14 @@ func run(dir, port, ctlPort, enginePort string) error {
 	return nil
 }
 
-// fakeTona writes a program that simulates `tona start/stop` and `tona models` for browser tests.
+// fakeTona writes a program that simulates `tona start/stop`, `tona models`, and `tona use` for browser tests.
 func fakeTona(dir, ctlPort string) (*enginectl.Controller, *modelctl.Controller, string, error) {
 	stateFile := filepath.Join(dir, "model-state")
 	if err := os.WriteFile(stateFile, []byte("installed"), 0o600); err != nil {
+		return nil, nil, "", err
+	}
+	activeFile := filepath.Join(dir, "active-model")
+	if err := os.WriteFile(activeFile, []byte("ornith-35b"), 0o600); err != nil {
 		return nil, nil, "", err
 	}
 	set := "curl -s -m 5 -X POST 'http://127.0.0.1:" + ctlPort + "/engine?state="
@@ -177,11 +181,19 @@ func fakeTona(dir, ctlPort string) (*enginectl.Controller, *modelctl.Controller,
 		"case \"$1\" in\n" +
 		"start) " + set + "loading'; sleep 2; " + set + "up'; echo 'started on port 8662';;\n" +
 		"stop) " + set + "down'; echo stopped;;\n" +
+		"use)\n" +
+		"  echo \"$2\" > '" + activeFile + "'\n" +
+		"  echo \"switched to $2\";;\n" +
 		"models)\n" +
 		"  if [ \"$2\" = \"--json\" ]; then\n" +
 		"    st=$(cat '" + stateFile + "' 2>/dev/null || echo installed)\n" +
-		"    if [ \"$st\" = \"missing\" ]; then mstate=to_download; else mstate=installed; fi\n" +
-		"    printf '[{\"id\":\"coder-iq1_m\",\"name\":\"Coder\",\"state\":\"%s\",\"size_gb\":41.2,\"tasks\":[\"coding\"],\"decode_tok_s\":55,\"decode_tok_s_high\":72,\"speed_basis\":\"measured\"}]\\n' \"$mstate\"\n" +
+		"    if [ \"$st\" = \"missing\" ]; then\n" +
+		"      printf '[{\"id\":\"coder-iq1_m\",\"name\":\"Coder\",\"state\":\"to_download\",\"size_gb\":41.2,\"tasks\":[\"coding\"],\"decode_tok_s\":55,\"decode_tok_s_high\":72,\"speed_basis\":\"measured\"}]\\n'\n" +
+		"    else\n" +
+		"      act=$(cat '" + activeFile + "' 2>/dev/null || echo ornith-35b)\n" +
+		"      if [ \"$act\" = \"coder-iq1_m\" ]; then os=installed; cs=loaded; else os=loaded; cs=installed; fi\n" +
+		"      printf '[{\"id\":\"ornith-35b\",\"name\":\"Ornith 1.5 35B\",\"state\":\"%s\",\"size_gb\":21.7,\"tasks\":[\"coding\",\"vision\"],\"decode_tok_s\":114,\"speed_basis\":\"measured\"},{\"id\":\"coder-iq1_m\",\"name\":\"Coder\",\"state\":\"%s\",\"size_gb\":41.2,\"tasks\":[\"coding\"],\"decode_tok_s\":55,\"decode_tok_s_high\":72,\"speed_basis\":\"measured\"}]\\n' \"$os\" \"$cs\"\n" +
+		"    fi\n" +
 		"  elif [ \"$2\" = \"get\" ]; then\n" +
 		"    case \"$*\" in\n" +
 		"      *--yes*) echo '{\"event\":\"progress\",\"line\":\"100 % (41.2 / 41.2 GB)\"}'; echo installed > '" + stateFile + "'; echo '{\"event\":\"done\"}';;\n" +

@@ -4,6 +4,7 @@
 // output can never become markup.
 import { notesApi, send } from "./api.js";
 import { assistantActions, userActions, welcomeScreen } from "./chat-actions.js";
+import { ComposerAttachments, renderSentChips } from "./composer-attach.js";
 import { renderMarkdown } from "./markdown.js";
 import { buildModelCard } from "./model-card.js";
 
@@ -44,7 +45,14 @@ function messageBody(m, streaming) {
     return body;
   }
   if (m.role === "user") {
-    return el("div", "user-bubble", m.content || "");
+    const bubble = el("div", "user-bubble");
+    if (m.attachments && m.attachments.length > 0) {
+      bubble.append(renderSentChips(m.attachments));
+    }
+    if (m.content) {
+      bubble.append(el("span", "", m.content));
+    }
+    return bubble;
   }
   return el("span", streaming ? "stream-text" : "", m.content || "");
 }
@@ -93,6 +101,10 @@ export class ChatView {
     this.lastUserPrompt = "";
     this.chatTitle = "New chat";
     this.thinkLabels = new Map();
+    this.attach = new ComposerAttachments({
+      onChange: () => this.grow(),
+      onError: (msg) => this.notice(msg),
+    });
     $("compose").addEventListener("submit", (ev) => {
       ev.preventDefault();
       this.submit();
@@ -132,7 +144,7 @@ export class ChatView {
   }
 
   grow() {
-    $("compose").classList.toggle("has-text", this.input.value !== "");
+    $("compose").classList.toggle("has-text", this.input.value !== "" || this.attach.hasItems());
     this.input.style.height = "auto";
     this.input.style.height = `${this.input.scrollHeight}px`;
   }
@@ -226,15 +238,17 @@ export class ChatView {
 
   async submit() {
     const content = this.input.value;
-    if (this.controller || this.starting || content.trim() === "") {
+    const hasAttach = this.attach.hasItems();
+    if (this.controller || this.starting || (content.trim() === "" && !hasAttach)) {
       return;
     }
+    const attachments = this.attach.take();
     this.input.value = "";
     this.grow();
-    await this.sendContent(content);
+    await this.sendContent(content, attachments);
   }
 
-  async sendContent(content) {
+  async sendContent(content, attachments = []) {
     this.notice("");
     let id;
     // A second Enter while the chat is being created must not create a second chat
@@ -247,14 +261,17 @@ export class ChatView {
     } finally {
       this.starting = false;
     }
-    this.lastUserPrompt = content;
+    if (content.trim() !== "") {
+      this.lastUserPrompt = content;
+    }
     this.pinned = true;
     this.list.querySelector(".welcome")?.remove();
-    this.list.append(messageNode({ role: "user", content }).li);
-    await this.stream(id, content);
+    const display = content.trim() !== "" ? content : (attachments[0]?.name || "");
+    this.list.append(messageNode({ role: "user", content: display, attachments }).li);
+    await this.stream(id, content, attachments);
   }
 
-  async stream(id, content) {
+  async stream(id, content, attachments = []) {
     const answer = messageNode({ role: "assistant", content: "" }, { streaming: true });
     answer.li.setAttribute("aria-busy", "true");
     this.list.append(answer.li);
@@ -263,7 +280,7 @@ export class ChatView {
     this.busy(true);
     const state = { id, idx: this.list.children.length - 1, answer, text: "", reasoning: "", keepCard: false, thinkStart: 0, thinkDone: false };
     try {
-      await send(id, content, this.controller.signal, (name, data) => this.event(state, name, data));
+      await send(id, content, this.controller.signal, (name, data) => this.event(state, name, data), attachments);
     } catch (err) {
       this.failed(state, err);
     } finally {
