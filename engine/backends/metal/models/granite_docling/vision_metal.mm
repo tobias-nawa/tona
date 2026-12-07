@@ -16,6 +16,9 @@ namespace tona::metal::gd {
 
 namespace {
 
+constexpr uint32_t kGgmlTypeF32 = 0;  // ggml_type::GGML_TYPE_F32 (engine/gguf/gguf.cpp)
+constexpr uint32_t kGgmlTypeF16 = 1;  // ggml_type::GGML_TYPE_F16 (engine/gguf/gguf.cpp)
+
 MTLSize n1(uint64_t n) { return MTLSizeMake(n, 1, 1); }
 uint64_t ceil_div(uint64_t a, uint64_t b) { return (a + b - 1) / b; }
 
@@ -170,7 +173,7 @@ VitWeight VisionForward::upload_mat(T t, uint32_t out_d, uint32_t in_d) {
     VitWeight w{};
     w.out_d = out_d;
     w.in_d = in_d;
-    if (t->type == GGML_TYPE_F32) {
+    if (t->type == kGgmlTypeF32) {
         w.is_f32 = true;
         w.buf = dev_.floats(elems);
         std::memcpy(w.buf.f32(), t->data, static_cast<size_t>(elems) * sizeof(float));
@@ -179,7 +182,7 @@ VitWeight VisionForward::upload_mat(T t, uint32_t out_d, uint32_t in_d) {
     }
     w.is_f32 = false;
     w.buf = dev_.floats(ceil_div(elems, 2));
-    if (t->type == GGML_TYPE_F16) {
+    if (t->type == kGgmlTypeF16) {
         std::memcpy(w.buf.b.contents, t->data, static_cast<size_t>(elems) * sizeof(uint16_t));
     } else {
         const std::vector<float> f = tensor_to_f32(*t);
