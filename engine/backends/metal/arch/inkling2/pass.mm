@@ -195,10 +195,28 @@ void Pass::conv_all(Dispatch& d, State& st, const PassIn& in, const ConvOp& op) 
     conv_commit(d, st, in, op);
 }
 
+namespace {
+bool use_ink_tiled_prefill(bool gemm, const Inkling2Hparams& h, bool mma) {
+    return gemm && h.head_dim == 128u && h.n_head / h.n_head_kv == 3u && mma;
+}
+
+void run_ink_attend_kernel(Dispatch& d, std::initializer_list<Buf> bufs, const InklingAttnParams& p,
+                           bool tiled_prefill) {
+    const uint32_t nh = p.nh, nkv = p.nkv, hd = p.hd;
+    if (tiled_prefill) {
+        d.run("inkling_attend_prefill_128", bufs, p, MTLSizeMake(ceil_div((uint64_t)p.nb, 16), nkv, 1), n1(192));
+    } else {
+        d.run(hd == 128u ? "inkling_attend_128" : "inkling_attend", bufs, p, MTLSizeMake(p.nb, nkv, 1),
+              n1(32ull * (nh / nkv)));
+    }
+}
+}  // namespace
+
 void Pass::attend_all(Dispatch& d, State& st, const PassIn& in, const Inkling2Layer& L, uint32_t slot) {
     const uint32_t nh = h_.n_head, nkv = h_.n_head_kv, hd = h_.head_dim;
     const int kvi = kv_idx_[slot];
     const Buf rb = w_.vec(L.rel_bias);
+    const bool tiled_pf = use_ink_tiled_prefill(gemm_, h_, mvc_.mma);
     auto run_one = [&](const Slice& s) {
         const Buf qb = q_.at((uint64_t)s.row0 * nh * hd * 4), ob = o_.at((uint64_t)s.row0 * nh * hd * 4);
         const Buf kb = k_.at((uint64_t)s.row0 * nkv * hd * 4), vb = v_.at((uint64_t)s.row0 * nkv * hd * 4);
@@ -226,8 +244,7 @@ void Pass::attend_all(Dispatch& d, State& st, const PassIn& in, const Inkling2La
             bar(d);
             d.run("inkling_attend_join", {attn_part_, ob}, p, MTLSizeMake(nh, s.nb, 1), n1(128));
         } else {
-            d.run(hd == 128u ? "inkling_attend_128" : "inkling_attend", {qb, r_b, sb, rb, kvb, kb, vb, ob}, p,
-                  MTLSizeMake(s.nb, nkv, 1), n1(32ull * (nh / nkv)));
+            run_ink_attend_kernel(d, {qb, r_b, sb, rb, kvb, kb, vb, ob}, p, tiled_pf);
             bar(d);
         }
         const uint32_t nw = L.local ? std::min<uint32_t>((uint32_t)s.nb, rcap_) : (uint32_t)s.nb;
