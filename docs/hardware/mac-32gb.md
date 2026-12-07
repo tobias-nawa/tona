@@ -1,8 +1,7 @@
 # Mac with 32 GB
 
-**Status: emulated.** The maintainers own a MacBook Pro with an M1 Max, 32 GB, 32 GPU cores; every measured number comes
-from it. Method: [README.md](README.md#how-the-files-estimate); chip data: [mac-chips.md](mac-chips.md). The backend
-(`metal`) is experimental; [M] rates below include early kernel measurements, see [offer.json](../../data/modeldb/offer.json) for current server rates.
+**Status: measured.** The maintainers own a MacBook Pro with an M1 Max, 32 GB, 24-core GPU (400 GB/s unified memory); every measured number comes
+from it. Method: [README.md](README.md#how-the-files-estimate); chip data: [mac-chips.md](mac-chips.md). Current 6-model server and bench rates: [2026-12-07-final-sweep-m1max.md](../../research/measurements/2026-12-07-final-sweep-m1max.md) and [offer.json](../../data/modeldb/offer.json).
 
 Other 32 GB chips (M1 Pro, M2 Pro, M2 Max, M4 and M5 base) have the same budget; rates scale as in "Other chips with 32 GB".
 
@@ -29,7 +28,7 @@ pressure, not to the limit.
 | Large | ISTA Coder IQ1_M, 58.4 GB (29.6 GB trunk plus 28.8 GB n-gram table) | no: experts stream from the SSD | trunk does not fit beside KV and arena |
 | Medium | Gyro-Coder TQ2_0 noPLE, 21.4 GB (23.5 GB resident at 128K) | yes, about 3 GB headroom | needs the trellis dequant kernel; no quality figures by us |
 | Medium | Qwen3.8-27B IQ3_XXS, 10.1 GB (14.5 GB at 128K) | yes | dense, 9.6 GB read per token |
-| Small | Ornith-1.5-35B-A3B Q4_K_M (21.7 GB), Ministral 3 14B Instruct (8.2 GB), Inkling 2 Mini (11.9 GB) | yes | all six launch architectures run on the Metal backend ([M1 Max v1.0 suite](../../research/measurements/2026-12-03-metal-m1max-v1-suite.md), [Ministral 3 Metal](../../research/measurements/2026-12-03-ministral3-metal.md)) |
+| Small | Ornith-1.5-35B-A3B Q4_K_M (21.7 GB), Qwen4-35B-A3B Q4_K_M (34.9 GB with MTP, 8K ctx), Kolibri 1.1 IQ2_XS (21.3 GB), Bolt 74B IQ2_XXS (23.0 GB), Inkling 2 Mini (11.9 GB), Ministral 3 14B Instruct (8.2 GB) | yes | all 7 launch architectures run on Metal ([2026-12-07-final-sweep-m1max.md](../../research/measurements/2026-12-07-final-sweep-m1max.md)); Qwen4 35B-A3B fits at 8K context (16K exceeds 32 GiB) |
 
 Sizes: research/21-backends.md, "Model tiers" (quality numbers are vendor claims).
 
@@ -41,6 +40,20 @@ Sizes: research/21-backends.md, "Model tiers" (quality numbers are vendor claims
   table stays on the SSD (16 rows of 90 bytes per token, about 0.2 ms). 0.68 MB blocks (the GGUF layout) reach only 7 GB/s
   and buffered reads lose 40% ([M] mac-ssd.md).
 - **Medium and small:** everything resident, no SSD in the decode loop.
+
+## Measured M1 Max 32 GB (Metal)
+
+Measured on AC power in [2026-12-07-final-sweep-m1max.md](../../research/measurements/2026-12-07-final-sweep-m1max.md) (3 rounds each, `--ctx 8192` for 4K prefill and E2E, `--ctx 20480` for 16K prefill; Qwen Coder 58B is from the earlier 32K Metal sweep):
+
+| Model + drafter | Raw decode `b=1` (tok/s) | E2E decode (tok/s) | 4K prefill (tok/s) | 16K prefill (tok/s) | Startup (s) |
+|---|---:|---:|---:|---:|---:|
+| Ornith 1.5 35B-A3B (embedded MTP) | 62.7 | 58.0 | 617.3 | 501.8 | 0.55 |
+| Qwen4 35B-A3B (`mtp-Q8_0`) | 42.9 | 49.6 | 422.3 | - (>32 GiB) | 0.52 |
+| Kolibri 1.1 (`IQ2_XS`, direct) | 40.5 | 42.1 | 299.8 | 270.3 | 0.26 |
+| Nemotron Bolt 74B (`LiLiCorr`) | 24.1 | 32.1 | 214.3 | 202.4 | 0.53 |
+| Ministral 3 14B (direct) | 27.8 | 27.3 | 175.5 | 132.8 | 0.26 |
+| Inkling 2 Mini (`DSpark`) | 26.5 | 25.7 | 305.3 | 279.5 | 0.53 |
+| Qwen Coder 58B (`mtp-Q8_0`) | 10.0 | - | 173.0 | - | - |
 
 ## Estimates (decode, one token per pass, no MTP multiplier)
 

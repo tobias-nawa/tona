@@ -1,7 +1,7 @@
 {
   "$schema": "./offer.schema.json",
   "version": 1,
-  "updated": "2026-12-05",
+  "updated": "2026-12-07",
   "hw_classes": [
     {
       "id": "pc-16gb-vram-64gb-ram",
@@ -19,7 +19,7 @@
       "id": "mac-32gb",
       "label": "Mac, 32 GB",
       "doc": "docs/hardware/mac-32gb.md",
-      "measured": false
+      "measured": true
     },
     {
       "id": "mac-64gb",
@@ -124,23 +124,23 @@
       "hw_class": "mac-32gb",
       "recommended": "coder-iq1_m",
       "alternative": "ornith-1.5-35b-a3b",
-      "reason": "Coder: best measured agent for C#, JavaScript and Python. Ornith: better at Rust and faster on Metal; speeds estimated from the M1 Max 32 GB measurements.",
-      "source": "research/measurements/2026-11-27-mac-attend-group.md"
+      "reason": "Coder: strong agent for C#, JavaScript, and Python. Ornith: faster on Metal (63 tok/s decode, 617 tok/s 4K prefill on M1 Max 32 GB) and stronger at Rust.",
+      "source": "research/measurements/2026-12-07-final-sweep-m1max.md"
     },
     {
       "task": "coding",
       "hw_class": "mac-64gb",
       "recommended": "coder-iq1_m",
       "alternative": "ornith-1.5-35b-a3b",
-      "reason": "Coder: best measured agent for C#, JavaScript and Python. Ornith: better at Rust and faster on Metal; speeds estimated from the M1 Max 32 GB measurements.",
-      "source": "research/measurements/2026-11-27-mac-attend-group.md"
+      "reason": "Coder: strong agent for C#, JavaScript, and Python. Ornith: faster on Metal and stronger at Rust; rates scaled from M1 Max 32 GB measurements.",
+      "source": "research/measurements/2026-12-07-final-sweep-m1max.md"
     },
     {
       "task": "knowledge",
       "hw_class": "pc-16gb-vram-64gb-ram",
       "recommended": "ornith-1.5-35b-a3b",
       "alternative": "kolibri-1.1-iq2_xs",
-      "reason": "Ornith 1.5: highest measured multilingual score (91.1 % across DE/EN/FR/ES, 98.8 % web search, 120 tok/s). Kolibri 1.1 IQ2_XS: compact 21.3 GB Apache-2.0 German/English alternative (85.2 %, 98.8 % web search).",
+      "reason": "Ornith 1.5: highest measured multilingual score (91.1% across DE/EN/FR/ES, 98.8% web search, 126 tok/s decode). Kolibri 1.1 IQ2_XS: 21.3 GB Apache-2.0 German/English alternative (85.2%, 98.8% web search).",
       "source": "research/measurements/2026-12-05-multilingual-quality-6models-9060xt.md"
     },
     {
@@ -148,7 +148,7 @@
       "hw_class": "pc-16gb-vram-32gb-ram",
       "recommended": "ornith-1.5-35b-a3b",
       "alternative": "kolibri-1.1-iq2_xs",
-      "reason": "Ornith 1.5: highest measured multilingual score (91.1 % across DE/EN/FR/ES) and fits 32 GB RAM. Kolibri 1.1 IQ2_XS: 21.3 GB Apache-2.0 German/English alternative.",
+      "reason": "Ornith 1.5: highest measured multilingual score (91.1% across DE/EN/FR/ES) and fits 32 GB RAM. Kolibri 1.1 IQ2_XS: 21.3 GB Apache-2.0 German/English alternative.",
       "source": "research/measurements/2026-12-05-multilingual-quality-6models-9060xt.md"
     },
     {
@@ -156,15 +156,15 @@
       "hw_class": "mac-32gb",
       "recommended": "ornith-1.5-35b-a3b",
       "alternative": "kolibri-1.1-iq2_xs",
-      "reason": "Ornith 1.5: highest measured multilingual score (91.1 % across DE/EN/FR/ES, 21.7 GB) and fastest on 32 GB unified memory. Kolibri 1.1 IQ2_XS: 21.3 GB Apache-2.0 German/English alternative.",
-      "source": "research/measurements/2026-12-05-multilingual-quality-6models-9060xt.md"
+      "reason": "Ornith 1.5: highest measured multilingual score (91.1% across DE/EN/FR/ES, 21.7 GB) and fastest on 32 GB unified memory (63 tok/s decode). Kolibri 1.1 IQ2_XS: 21.3 GB Apache-2.0 German/English alternative (42 tok/s decode).",
+      "source": "research/measurements/2026-12-07-final-sweep-m1max.md"
     },
     {
       "task": "knowledge",
       "hw_class": "mac-64gb",
       "recommended": "ornith-1.5-35b-a3b",
       "alternative": "kolibri-1.1-iq2_xs",
-      "reason": "Ornith 1.5: highest measured multilingual score (91.1 % across DE/EN/FR/ES, 98.8 % web search). Kolibri 1.1 IQ2_XS: 21.3 GB Apache-2.0 German/English alternative.",
+      "reason": "Ornith 1.5: highest measured multilingual score (91.1% across DE/EN/FR/ES, 98.8% web search). Kolibri 1.1 IQ2_XS: 21.3 GB Apache-2.0 German/English alternative.",
       "source": "research/measurements/2026-12-05-multilingual-quality-6models-9060xt.md"
     }
   ],
@@ -267,19 +267,20 @@
       ],
       "rates": [
         {
-          "context_tokens": 2000,
-          "decode_tps": 70.6,
+          "context_tokens": 4096,
+          "decode_tps": 95.1,
+          "prefill_tps": 2435,
           "basis": "measured",
-          "note": "code, with the MTP drafter",
-          "source": "research/measurements/2026-11-20-coder-decode.md"
+          "note": "RX 9060 XT 16 GB + 64 GB RAM, with the MTP drafter",
+          "source": "research/measurements/2026-12-07-final-sweep-rx9060xt.md"
         },
         {
           "context_tokens": 16000,
-          "decode_tps": 67.8,
-          "prefill_tps": 1835,
+          "decode_tps": 95.1,
+          "prefill_tps": 2482,
           "basis": "measured",
-          "note": "code, with the MTP drafter",
-          "source": "research/measurements/2026-11-20-coder-decode.md"
+          "note": "RX 9060 XT 16 GB + 64 GB RAM, with the MTP drafter",
+          "source": "research/measurements/2026-12-07-final-sweep-rx9060xt.md"
         },
         {
           "context_tokens": 64000,
@@ -377,16 +378,16 @@
       },
       "strengths": [
         {
-          "text": "Highest measured multilingual score (91.1 % across DE/EN/FR/ES, 88.3 % knowledge, 98.8 % web search)",
+          "text": "Highest measured multilingual score (91.1% across DE/EN/FR/ES, 88.3% knowledge, 98.8% web search)",
           "brief": "DE/EN/FR/ES, web search",
           "basis": "measured",
           "source": "research/measurements/2026-12-05-multilingual-quality-6models-9060xt.md"
         },
         {
-          "text": "fastest decode across all GPUs (147 tok/s RX 9060 XT, 370 tok/s RTX 4090, 42.5 tok/s M1 Max) and 32/32 tool calls",
+          "text": "fastest decode across all GPUs (126 tok/s RX 9060 XT, 391 tok/s RTX 4090, 63 tok/s M1 Max) and 32/32 tool calls",
           "brief": "fastest decode",
           "basis": "measured",
-          "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md"
+          "source": "research/measurements/2026-12-07-final-sweep-rx9060xt.md"
         },
         {
           "text": "C# (8/10) and TypeScript (7/10)",
@@ -405,20 +406,20 @@
       ],
       "rates": [
         {
-          "context_tokens": 2000,
-          "decode_tps": 114.3,
-          "prefill_tps": 2582,
+          "context_tokens": 4096,
+          "decode_tps": 126.3,
+          "prefill_tps": 5085,
           "basis": "measured",
-          "note": "code, with the MTP drafter",
-          "source": "research/measurements/2026-11-20-ornith-bolt-clean-state.md"
+          "note": "RX 9060 XT 16 GB + 64 GB RAM, embedded MTP",
+          "source": "research/measurements/2026-12-07-final-sweep-rx9060xt.md"
         },
         {
           "context_tokens": 16000,
-          "decode_tps": 95.5,
-          "prefill_tps": 4082,
+          "decode_tps": 126.3,
+          "prefill_tps": 5023,
           "basis": "measured",
-          "note": "code, with the MTP drafter",
-          "source": "research/measurements/2026-11-20-ornith-bolt-clean-state.md"
+          "note": "RX 9060 XT 16 GB + 64 GB RAM, embedded MTP",
+          "source": "research/measurements/2026-12-07-final-sweep-rx9060xt.md"
         },
         {
           "context_tokens": 64000,
@@ -436,6 +437,130 @@
         "name": "MIT",
         "url": "https://github.com/ornith-ai/Ornith-1",
         "text_url": "https://raw.githubusercontent.com/ornith-ai/Ornith-1/main/LICENSE"
+      }
+    },
+    "qwen4-35b-a3b": {
+      "name": "Qwen4 35B",
+      "tasks": [
+        "coding",
+        "knowledge"
+      ],
+      "modeldb": "qwen4-35b-a3b",
+      "languages": {
+        "python": {
+          "level": "weak",
+          "basis": "measured",
+          "detail": "7 of 18 exercises within 4 attempts",
+          "source": "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md"
+        },
+        "typescript": {
+          "level": "strong",
+          "basis": "measured",
+          "detail": "8 of 10 exercises within 4 attempts",
+          "source": "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md"
+        },
+        "javascript": {
+          "level": "weak",
+          "basis": "measured",
+          "detail": "7 of 20 exercises within 4 attempts",
+          "source": "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md"
+        },
+        "rust": {
+          "level": "strong",
+          "basis": "measured",
+          "detail": "6 of 10 exercises within 4 attempts",
+          "source": "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md"
+        },
+        "csharp": {
+          "level": "strong",
+          "basis": "measured",
+          "detail": "9 of 10 exercises within 4 attempts",
+          "source": "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md"
+        },
+        "go": {
+          "level": "weak",
+          "basis": "measured",
+          "detail": "5 of 10 exercises within 4 attempts",
+          "source": "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md"
+        },
+        "java": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/qwen4-35b-a3b.json"
+        },
+        "cpp": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/qwen4-35b-a3b.json"
+        },
+        "php": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/qwen4-35b-a3b.json"
+        },
+        "dart": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/qwen4-35b-a3b.json"
+        },
+        "bash": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/qwen4-35b-a3b.json"
+        }
+      },
+      "strengths": [
+        {
+          "text": "Highest closed-book knowledge (89.2% Global-MMLU, 97.9% STEM/CS) and 90.5% overall on DE/EN/FR/ES (91.8% DE and FR)",
+          "brief": "knowledge, STEM/CS, DE/FR",
+          "basis": "measured",
+          "source": "research/measurements/2026-12-05-multilingual-quality-6models-9060xt.md"
+        },
+        {
+          "text": "C# (9/10), TypeScript (8/10), Rust (6/10), 32/32 tool calls, and 1M native context",
+          "brief": "C#, TS, Rust, 1M ctx",
+          "basis": "measured",
+          "source": "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md"
+        }
+      ],
+      "weaknesses": [
+        {
+          "text": "34.9 GB total with MTP (needs 32 GB+ host RAM on 16 GB PCs or 32 GB+ Macs); Python (7/18) and JavaScript (7/20) with thinking off",
+          "brief": "34.9 GB, Python/JS",
+          "basis": "measured",
+          "source": "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md"
+        }
+      ],
+      "rates": [
+        {
+          "context_tokens": 4096,
+          "decode_tps": 94.8,
+          "prefill_tps": 4229,
+          "basis": "measured",
+          "note": "RX 9060 XT 16 GB + 64 GB RAM, with the MTP drafter",
+          "source": "research/measurements/2026-12-07-final-sweep-rx9060xt.md"
+        },
+        {
+          "context_tokens": 16384,
+          "decode_tps": 94.8,
+          "prefill_tps": 4424,
+          "basis": "measured",
+          "note": "RX 9060 XT 16 GB + 64 GB RAM, with the MTP drafter",
+          "source": "research/measurements/2026-12-07-final-sweep-rx9060xt.md"
+        }
+      ],
+      "license": {
+        "text": "Apache-2.0: free for private and commercial use",
+        "verified": true,
+        "source": "data/modeldb/models/qwen4-35b-a3b.json",
+        "name": "Apache-2.0",
+        "url": "https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/main/LICENSE",
+        "text_url": "https://huggingface.co/Qwen/Qwen4-35B-A3B/raw/main/LICENSE"
       }
     },
     "nemotron-bolt-74b-a9b-24gb": {
@@ -514,7 +639,7 @@
       },
       "strengths": [
         {
-          "text": "Strong closed-book knowledge (84.2 % Global-MMLU, #1 EU history 89.3 %), FR/ES (89.1/90.0 %), and instruction following (97.5 %)",
+          "text": "Strong closed-book knowledge (84.2% Global-MMLU, #1 EU history 89.3%), FR/ES (89.1/90.0%), and instruction following (97.5%)",
           "brief": "knowledge, FR/ES, instructions",
           "basis": "measured",
           "source": "research/measurements/2026-12-05-multilingual-quality-6models-9060xt.md"
@@ -522,7 +647,7 @@
       ],
       "weaknesses": [
         {
-          "text": "Under-triggers web_search on live and unanswerable queries (88.8 % vs 98.8-100 % for Ornith/Kolibri/Ministral 3)",
+          "text": "Under-triggers web_search on live and unanswerable queries (88.8% vs 98.8-100% for Ornith/Kolibri/Ministral 3)",
           "brief": "web search recall",
           "basis": "measured",
           "source": "research/measurements/2026-12-05-multilingual-quality-6models-9060xt.md"
@@ -534,28 +659,28 @@
           "source": "data/modeldb/models/nemotron-3.5-bolt-74b-a9b-24gb.json"
         },
         {
-          "text": "slower than the Coder and Ornith",
+          "text": "slower than Ornith on 16 GB GPUs",
           "brief": "slower",
           "basis": "measured",
-          "source": "research/measurements/2026-11-20-ornith-bolt-clean-state.md"
+          "source": "research/measurements/2026-12-07-final-sweep-rx9060xt.md"
         }
       ],
       "rates": [
         {
-          "context_tokens": 2000,
-          "decode_tps": 40.1,
-          "prefill_tps": 1415,
+          "context_tokens": 4096,
+          "decode_tps": 90.0,
+          "prefill_tps": 2394,
           "basis": "measured",
-          "note": "code, no drafter",
-          "source": "research/measurements/2026-11-20-ornith-bolt-clean-state.md"
+          "note": "RX 9060 XT 16 GB + 64 GB RAM, with the LiLiCorr drafter",
+          "source": "research/measurements/2026-12-07-final-sweep-rx9060xt.md"
         },
         {
           "context_tokens": 16000,
-          "decode_tps": 38.6,
-          "prefill_tps": 1578,
+          "decode_tps": 90.0,
+          "prefill_tps": 2292,
           "basis": "measured",
-          "note": "code, no drafter",
-          "source": "research/measurements/2026-11-20-ornith-bolt-clean-state.md"
+          "note": "RX 9060 XT 16 GB + 64 GB RAM, with the LiLiCorr drafter",
+          "source": "research/measurements/2026-12-07-final-sweep-rx9060xt.md"
         },
         {
           "context_tokens": 64000,
@@ -658,10 +783,10 @@
           "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md"
         },
         {
-          "text": "11.4 GB + 0.5 GB DSpark runs from 8 GB VRAM via host-RAM expert offload (43.2 / 59.6 / 69.4 tok/s on 8 / 12 / 16 GB HIP)",
+          "text": "11.4 GB + 0.5 GB DSpark runs from 8 GB VRAM via host-RAM expert offload (67.2 / 73.9 tok/s on 12 / 16 GB HIP)",
           "brief": "fits 8-16 GB VRAM",
           "basis": "measured",
-          "source": "research/measurements/2026-12-03-inkling-offload-hip.md"
+          "source": "research/measurements/2026-12-07-final-sweep-rx9060xt.md"
         }
       ],
       "weaknesses": [
@@ -681,19 +806,27 @@
       "rates": [
         {
           "context_tokens": 512,
-          "decode_tps": 66.9,
-          "prefill_tps": 884.6,
+          "decode_tps": 73.9,
+          "prefill_tps": 2017,
           "basis": "measured",
-          "note": "with the DSpark drafter",
-          "source": "research/measurements/2026-12-02-inkling-dspark-hip.md"
+          "note": "RX 9060 XT 16 GB, with the DSpark drafter",
+          "source": "research/measurements/2026-12-07-final-sweep-rx9060xt.md"
         },
         {
           "context_tokens": 4096,
-          "decode_tps": 69.7,
-          "prefill_tps": 1239.1,
+          "decode_tps": 73.9,
+          "prefill_tps": 2466,
           "basis": "measured",
-          "note": "with the DSpark drafter",
-          "source": "research/measurements/2026-12-02-inkling-dspark-hip.md"
+          "note": "RX 9060 XT 16 GB, with the DSpark drafter",
+          "source": "research/measurements/2026-12-07-final-sweep-rx9060xt.md"
+        },
+        {
+          "context_tokens": 16384,
+          "decode_tps": 73.9,
+          "prefill_tps": 2285,
+          "basis": "measured",
+          "note": "RX 9060 XT 16 GB, with the DSpark drafter",
+          "source": "research/measurements/2026-12-07-final-sweep-rx9060xt.md"
         }
       ],
       "license": {
@@ -788,7 +921,7 @@
       },
       "strengths": [
         {
-          "text": "Strong German and English assistant (87.3 % DE, 89.1 % EN) with 98.8 % web-search discipline and 92.5 % math",
+          "text": "Strong German and English assistant (87.3% DE, 89.1% EN) with 98.8% web-search discipline and 92.5% math",
           "brief": "DE/EN, web search, math",
           "basis": "measured",
           "source": "research/measurements/2026-12-05-multilingual-quality-6models-9060xt.md"
@@ -802,7 +935,7 @@
       ],
       "weaknesses": [
         {
-          "text": "Lower closed-book specialist recall than Ornith 1.5 (77.5 % vs 88.3 % Global-MMLU); weaker in FR/ES than DE/EN",
+          "text": "Lower closed-book specialist recall than Ornith 1.5 (77.5% vs 88.3% Global-MMLU); weaker in FR/ES than DE/EN",
           "brief": "FR/ES, closed-book recall",
           "basis": "measured",
           "source": "research/measurements/2026-12-05-multilingual-quality-6models-9060xt.md"
@@ -811,11 +944,19 @@
       "rates": [
         {
           "context_tokens": 4096,
-          "decode_tps": 77.4,
-          "prefill_tps": 3843,
+          "decode_tps": 82.3,
+          "prefill_tps": 3770,
           "basis": "measured",
           "note": "RX 9060 XT 16 GB + 64 GB RAM, no drafter",
-          "source": "research/measurements/2026-12-05-hip-roofline-wave-b-9060xt.md"
+          "source": "research/measurements/2026-12-07-final-sweep-rx9060xt.md"
+        },
+        {
+          "context_tokens": 16384,
+          "decode_tps": 82.3,
+          "prefill_tps": 3248,
+          "basis": "measured",
+          "note": "RX 9060 XT 16 GB + 64 GB RAM, no drafter",
+          "source": "research/measurements/2026-12-07-final-sweep-rx9060xt.md"
         }
       ],
       "license": {
@@ -925,20 +1066,28 @@
       ],
       "rates": [
         {
-          "context_tokens": 561,
-          "decode_tps": 31.2,
-          "prefill_tps": 801.0,
+          "context_tokens": 512,
+          "decode_tps": 34.2,
+          "prefill_tps": 1795,
           "basis": "measured",
           "note": "RX 9060 XT 16 GB, 100% VRAM resident, no drafter",
-          "source": "research/measurements/2026-12-03-ministral3-hip.md"
+          "source": "research/measurements/2026-12-07-final-sweep-rx9060xt.md"
         },
         {
-          "context_tokens": 4462,
-          "decode_tps": 20.8,
-          "prefill_tps": 149.0,
+          "context_tokens": 4096,
+          "decode_tps": 34.2,
+          "prefill_tps": 2490,
           "basis": "measured",
           "note": "RX 9060 XT 16 GB, 100% VRAM resident, no drafter",
-          "source": "research/measurements/2026-12-03-ministral3-hip.md"
+          "source": "research/measurements/2026-12-07-final-sweep-rx9060xt.md"
+        },
+        {
+          "context_tokens": 16384,
+          "decode_tps": 34.2,
+          "prefill_tps": 2057,
+          "basis": "measured",
+          "note": "RX 9060 XT 16 GB, 100% VRAM resident, no drafter",
+          "source": "research/measurements/2026-12-07-final-sweep-rx9060xt.md"
         }
       ],
       "license": {

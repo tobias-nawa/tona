@@ -263,9 +263,10 @@ void test_audit_modules_and_room() {
         const Settings cs = cm->recommend(nv);
         const Estimate ce = cm->estimate(nv, cs, "ornith-1.5-35b-a3b");
         expect(ce.decode.hi > 100 && ce.setup.empty(), "CUDA estimate uses measured RTX 4090 anchors");
+        expect(cm->estimate(nv, cs, "qwen4-35b-a3b").decode.hi > 100, "CUDA estimates Qwen4 35B-A3B");
     }
 
-    // Metal module estimates Inkling-2-Mini and Kolibri 1.1
+    // Metal module estimates Inkling-2-Mini, Kolibri 1.1, and Qwen4 35B-A3B
     Hardware mac = ref_pc(66);
     mac.os = "macos", mac.cpu = "Apple M1 Max";
     mac.gpus = {Gpu{0, 0, "Apple", "Apple M1 Max", "apple-m1-max", static_cast<int64_t>(50e9), 0, false}};
@@ -275,6 +276,7 @@ void test_audit_modules_and_room() {
         const Settings ms = mm->recommend(mac);
         expect(mm->estimate(mac, ms, "inkling-2-mini-iq3_s").decode.hi > 0, "Metal estimates Inkling-2-Mini");
         expect(mm->estimate(mac, ms, "kolibri-1.1-iq2_xs").decode.hi > 0, "Metal estimates Kolibri 1.1 IQ2_XS");
+        expect(mm->estimate(mac, ms, "qwen4-35b-a3b").decode.hi > 0, "Metal estimates Qwen4 35B-A3B");
     }
 
     // server_launch forwards gpu_index, omp_threads, and TONA_BACKEND

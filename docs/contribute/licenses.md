@@ -29,6 +29,7 @@ model's own license. The installer shows it in the model details (key `i`); reco
   The optional vision tower (`coder-iq1_m-mmproj`, same repository and commit) falls under the same license.
 - **Ornith.** MIT as declared by the publisher; the license file is missing on Hugging Face
   ([evidence](../../research/2026-11-25-ornith-license.md)).
+- **Qwen4 35B-A3B.** Apache-2.0 (`Qwen/Qwen4-35B-A3B` official LICENSE file; GGUF conversion and Q8_0 MTP drafter from `ggml-org/Qwen4-35B-A3B-GGUF`).
 - **Bolt.** OpenMDW-1.1.
 - **Inkling-2-Mini.** Weights under Apache-2.0 (card and GGUF header), plus the binding
   [Model Acceptable Use Policy](https://thinkingmachines.ai/model-acceptable-use-policy/) of the publisher. Source of the
@@ -37,7 +38,7 @@ model's own license. The installer shows it in the model details (key `i`); reco
   (`use_policy`, verified `2026-11-30`), and the installer requires the user to accept it before weights are fetched.
 - **Ministral 3 14B Instruct.** Apache-2.0 (`mistralai/Ministral-3-14B-Instruct-2512-GGUF`, first-party GGUF).
 - **Kolibri 1.1.** Apache-2.0 (official GGUF weights).
-- **Swift (`swift-iq2_xs`).** Swift Open License 1.0 and Qwen Community License 1.0 (pinned in `toolchain/models.toml`, not part of the default six launch models).
+- **Swift (`swift-iq2_xs`).** Swift Open License 1.0 and Qwen Community License 1.0 (pinned in `toolchain/models.toml`, not part of the default seven launch models).
 - **Mini-model headers.** [data/mini-models/](../../data/mini-models/README.md) holds header-only GGUF metadata (tokenizer, chat template and tensor directory, no weights) for `coder`, `coder-mtp`, `ornith` and `bolt` under their own licenses, with the license texts next to them.
 
 ## Expert profiles

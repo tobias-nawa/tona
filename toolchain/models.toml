@@ -50,6 +50,35 @@ files = [
   { path = "Ornith-1.5-35B-Q4_K_M.gguf", size = 21713463040, sha256 = "42739874cc2ccfdb8523b23fbe52e29b2a7555c8176737ca9ca0b5d59859d41f" },
 ]
 
+# Qwen4 35B-A3B, Q4_K_M 3-part GGUF (ggml-org conversion of Qwen/Qwen4-35B-A3B, commit 06c1bf24; sizes and SHA-256
+# verified against the Hugging Face API and local files). Apache-2.0. Separate Q8_0 MTP drafter entry below.
+[qwen4-35b-a3b]
+title = "Qwen4 35B-A3B, Q4_K_M (ggml-org)"
+kind = "model"
+tested = true      # runs on HIP, CUDA, and Metal (research/measurements/2026-12-07-final-sweep-rx9060xt.md)
+license = "Apache-2.0 (LICENSE file in Qwen/Qwen4-35B-A3B, data/modeldb/models/qwen4-35b-a3b.json)"
+quality = "90.5% on 440-item DE/EN/FR/ES suite (89.2% closed-book knowledge, 97.9% STEM/CS), 42/78 coding and 32/32 tool calls"
+repo = "ggml-org/Qwen4-35B-A3B-GGUF"
+revision = "06c1bf24df22f0045948928730f4ac8169a81f30"
+mtp = "mtp-qwen4-35b-a3b-q8_0"
+files = [
+  { path = "Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf", size = 10948032, sha256 = "3541f3a49fa532033534566924d059f408365636fb0bb7e43743e3a1868e972c" },
+  { path = "Qwen4-35B-A3B-Q4_K_M-00002-of-00003.gguf", size = 27989660224, sha256 = "5adee87dac6970b651dae0221d822f8ffbe99f3dbd49b9f654c750ae091a0634" },
+  { path = "Qwen4-35B-A3B-Q4_K_M-00003-of-00003.gguf", size = 4897230240, sha256 = "70d8ede707bb6c36bdd91c3d728b76378e61a991177cdcc7b65bee70dde5f5e7" },
+]
+
+[mtp-qwen4-35b-a3b-q8_0]
+title = "MTP head of Qwen4 35B-A3B, Q8_0 (default drafter)"
+kind = "drafter"
+tested = true
+license = "Apache-2.0 (LICENSE file in Qwen/Qwen4-35B-A3B, data/modeldb/models/qwen4-35b-a3b.json)"
+quality = "default drafter for qwen4-35b-a3b (94.8 tok/s RX 9060 XT, 265.8 tok/s RTX 4090, 49.6 tok/s M1 Max)"
+repo = "ggml-org/Qwen4-35B-A3B-GGUF"
+revision = "06c1bf24df22f0045948928730f4ac8169a81f30"
+files = [
+  { path = "mtp-Qwen4-35B-A3B-Q8_0.gguf", size = 2006806176, sha256 = "665a2bdff3350c3fece326cb27c93d181ef1a24eeaf7490cc07b9127714ab0e4" },
+]
+
 # Nemotron 3.5 Bolt 74B-A9B for 24 GB machines (NVIDIA, commit of 2026-10-15, read from the Hugging Face API on
 # 2026-11-24). The model file only: no mmproj (vision is not in Tona); the LiLiCorr drafter is its own entry below.
 [nemotron-bolt-74b-a9b-24gb]

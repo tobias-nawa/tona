@@ -41,13 +41,20 @@ offers is in [data/modeldb/offer.json](../../data/modeldb/offer.json) ([how the 
 
 ## 64 GB RAM
 
-**Status: measured.** All 25.15 GB of experts are pinned in RAM; VRAM holds the dense weights and about a third of the
-experts as slots; the CPU computes missing experts with AVX-512; PCIe 5.0 x16 moves experts for prefill.
+**Status: measured.** All 7 launch models run on RX 9060 XT 16 GB + Ryzen 9 9950X 64 GB (`hip-gfx1200`, [2026-12-07-final-sweep-rx9060xt.md](../../research/measurements/2026-12-07-final-sweep-rx9060xt.md)). MoE experts stay pinned in host RAM with hot experts resident in VRAM slots; the CPU computes missing experts with AVX-512 VNNI/VBMI, and PCIe 5.0 x16 streams experts during prefill.
 
-- Decode: **89.2 tok/s** (bench-set code, with MTP), 64.6 on text, 62.9 after a 13K prompt [M]
-  (research/measurements/2026-10-27-ram-limit.md).
-- Prefill: **1,741 tok/s** (13K prompt) [M].
-- Ceiling: about 70 passes/s at 315 GB/s (3.52 GB dense + 0.98 GB experts), about 175 tok/s with MTP.
+| Model + drafter | VRAM (GB) | Pinned RAM (GB) | 4K prefill (tok/s) | 16K prefill (tok/s) | E2E greedy decode (tok/s) | Load (s) |
+|---|---:|---:|---:|---:|---:|---:|
+| Ornith 1.5 35B-A3B (embedded MTP) | 11.60 | 19.5 | 5,085 | 5,023 | 126.3 | 7.1 |
+| Qwen4 35B-A3B (`mtp-Q8_0`) | 12.69 | 18.1 | 4,229 | 4,424 | 94.8 | 8.0 |
+| Qwen Coder 58B (`mtp-Q8_0`) | 12.64 | 25.1 | 2,435 | 2,482 | 95.1 | 20.2 |
+| Nemotron Bolt 74B (`LiLiCorr`) | 12.97 | 17.1 | 2,394 | 2,292 | 90.0 | 8.7 |
+| Kolibri 1.1 (`IQ2_XS`, direct) | 13.15 | 19.2 | 3,770 | 3,248 | 82.3 | 8.8 |
+| Inkling 2 Mini (`DSpark`) | 14.07 | 0.0 | 2,466 | 2,285 | 73.9 | 2.7 |
+| Ministral 3 14B (direct) | 13.81 | 0.0 | 2,490 | 2,057 | 34.2 | 2.5 |
+
+- Early Coder baseline (2026-10-27): 89.2 tok/s decode on code, 1,741 tok/s 13K prefill [M] (`research/measurements/2026-10-27-ram-limit.md`).
+- Coder ceiling: about 70 passes/s at 315 GB/s (3.52 GB dense + 0.98 GB experts), about 175 tok/s with MTP.
 - Estimate check: hit rate 86%, 13.8 ms GPU (3.52 GB dense plus 0.84 GB experts at 315 GB/s) plus 2.4 ms CPU misses,
   62 passes/s, times 2.5 tokens times 0.58 = 89 tok/s. This is the calibration, so it agrees by construction.
 

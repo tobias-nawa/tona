@@ -143,8 +143,10 @@ void test_ornith_bolt_estimates() {
     const in::Settings s = m->recommend(h);
     const in::Estimate orn = m->estimate(h, s, "ornith-1.5-35b-a3b");
     const in::Estimate bolt = m->estimate(h, s, "nemotron-bolt-74b-a9b-24gb");
-    EXPECT(holds(orn.decode, 32.4) && holds(orn.prefill, 370.9) && orn.context_tokens == 16000);
-    EXPECT(holds(bolt.decode, 17.9) && holds(bolt.prefill, 156.3) && bolt.context_tokens == 16000);
+    const in::Estimate qwen4 = m->estimate(h, s, "qwen4-35b-a3b");
+    EXPECT(holds(orn.decode, 62.7) && holds(orn.prefill, 617.3) && orn.context_tokens == 4096);
+    EXPECT(holds(bolt.decode, 32.1) && holds(bolt.prefill, 214.3) && bolt.context_tokens == 4096);
+    EXPECT(holds(qwen4.decode, 49.6) && holds(qwen4.prefill, 422.3) && qwen4.context_tokens == 4096);
     in::Settings s64 = s;
     s64.ctx = 65536;
     EXPECT(m->estimate(h, s64, "ornith-1.5-35b-a3b").per_agent.hi < orn.per_agent.hi);

@@ -126,10 +126,10 @@ void test_options_page(const std::string& options, const std::string& advanced) 
 void test_follows_languages(const std::string& models) {
     EXPECT(models.contains("[x] Inkling Mini") && models.contains("[x] Ornith"));
     EXPECT(models.contains("Coder") && models.contains("Bolt") && models.contains("Kolibri 1.1") &&
-           models.contains("Ministral 3 14B"));
+           models.contains("Ministral 3 14B") && models.contains("Qwen4 35B"));
     EXPECT(!models.contains("is stronger in your languages") && !models.contains("is off"));
     EXPECT(models.contains("To download ") && models.contains("Free ") && models.contains("Mbit/s"));
-    EXPECT(models.contains("1 of 6"));
+    EXPECT(models.contains("1 of 7"));
     EXPECT(models.contains("/ search") && models.contains("sort recommended ▼"));
 }
 
@@ -210,7 +210,7 @@ void test_models_keys() {
     w->press(Event::Character(' '));
     EXPECT(w->screen_text().contains("[ ] Inkling Mini"));
     w->press(Event::Character(' '));
-    EXPECT(w->screen_text().contains("1 of 6") && w->screen_text().contains("Ministral 3 14B"));
+    EXPECT(w->screen_text().contains("1 of 7") && w->screen_text().contains("Ministral 3 14B"));
     w->press(Event::End);
     w->press(Event::Character('i'));
     EXPECT(w->screen_text().contains("GB"));
