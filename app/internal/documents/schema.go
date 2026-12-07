@@ -49,6 +49,7 @@ func DefaultSchemas() []TypeSchema {
 				{Key: "invoice_number", Label: "Invoice number", Kind: KindText},
 				{Key: "due_date", Label: "Due date", Kind: KindDate},
 				{Key: "customer_number", Label: "Customer number", Kind: KindText},
+				{Key: "iban", Label: "IBAN", Kind: KindText},
 			},
 		},
 		{

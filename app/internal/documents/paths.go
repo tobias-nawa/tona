@@ -125,7 +125,7 @@ func (s *Store) safeJoin(rel string) (string, error) {
 func marshalMeta(d Document) (string, string, string) {
 	tags, _ := json.Marshal(nonNil(d.Tags))
 	uncert, _ := json.Marshal(nonNil(d.Uncertain))
-	pages, _ := json.Marshal(d.Pages)
+	pages, _ := json.Marshal(stripPageImages(d.Pages))
 	return string(tags), string(uncert), string(pages)
 }
 
@@ -232,8 +232,8 @@ func extractPages(ctx context.Context, origName string, data []byte, parser Pars
 	case ".txt", ".md":
 		return parseclient.PagesFromPlainText(string(data)), nil
 	case ".png", ".jpg", ".jpeg", ".webp":
-		// Scans/photos wait for the local OCR model (#275); keep as an inspectable single page for manual tagging.
-		return []parseclient.Page{{N: 1, Text: ""}}, nil
+		// Scanned images run through Granite Docling V2 OCR when available, or degrade cleanly to needs_you.
+		return []parseclient.Page{{N: 1, Width: 595, Height: 842, NeedsOCR: true}}, nil
 	}
 	kind, ok := parseclient.KindOf(origName)
 	if !ok {

@@ -111,3 +111,30 @@ unsigned short *tona_pdf_page_text(struct tona_pdf *h, int i, int *units) {
     FPDF_ClosePage(page);
     return out;
 }
+
+// tona_pdf_render_page renders page i onto an opaque white BGRA bitmap (4 bytes/pixel, tightly packed, free with
+// tona_free). Returns NULL when the page cannot be loaded or dimensions are outside [1, 2048].
+unsigned char *tona_pdf_render_page(struct tona_pdf *h, int i, int width, int height) {
+    if (width <= 0 || height <= 0 || width > 2048 || height > 2048) return NULL;
+    FPDF_PAGE page = FPDF_LoadPage(h->doc, i);
+    if (page == NULL) return NULL;
+    FPDF_BITMAP bmp = FPDFBitmap_Create(width, height, 0);
+    if (bmp == NULL) {
+        FPDF_ClosePage(page);
+        return NULL;
+    }
+    FPDFBitmap_FillRect(bmp, 0, 0, width, height, 0xFFFFFFFF);
+    FPDF_RenderPageBitmap(bmp, page, 0, 0, width, height, 0, FPDF_ANNOT | FPDF_PRINTING);
+    const unsigned char *src = (const unsigned char *)FPDFBitmap_GetBuffer(bmp);
+    int stride = FPDFBitmap_GetStride(bmp);
+    size_t row_bytes = (size_t)width * 4U;
+    unsigned char *out = NULL;
+    if (src != NULL && stride >= (int)row_bytes && (out = malloc(row_bytes * (size_t)height)) != NULL) {
+        for (int y = 0; y < height; y++) {
+            memcpy(out + (size_t)y * row_bytes, src + (size_t)y * (size_t)stride, row_bytes);
+        }
+    }
+    FPDFBitmap_Destroy(bmp);
+    FPDF_ClosePage(page);
+    return out;
+}

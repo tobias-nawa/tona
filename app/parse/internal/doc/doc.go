@@ -9,9 +9,13 @@ import "errors"
 const (
 	// MaxInput is the largest file tona-parse reads (the Sources upload cap of tona-app).
 	MaxInput = 50 << 20
-	// MaxText is the most text bytes one result carries; JSON adds escapes, so the 16 MiB read cap of the client
+	// MaxText is the most text bytes one result carries; JSON adds escapes, so the read cap of the client
 	// is never reached by a valid result.
 	MaxText = 12 << 20
+	// MaxPageImageBytes caps one rendered or extracted scanned PDF page image (raw bytes before base64).
+	MaxPageImageBytes = 2 << 20
+	// MaxImageBytes caps total raw scanned-page image bytes across one PDF result (base64 stays within the 16 MiB client cap).
+	MaxImageBytes = 6 << 20
 	// MaxCells is the most spreadsheet cells (empty padding included) one result carries.
 	MaxCells = 1_000_000
 	// MaxWords is the most positioned words across all PDF pages in one result.
@@ -43,12 +47,17 @@ type Word struct {
 }
 
 // Page is the text of one PDF page; N counts from 1. Width and Height are in PDF points when known.
+// When a page appears scanned (little or no extractable text), NeedsOCR is true and ImageBase64 carries
+// a rendered or extracted page image (PNG or JPEG) within MaxPageImageBytes.
 type Page struct {
-	N      int     `json:"n"`
-	Text   string  `json:"text"`
-	Width  float64 `json:"width,omitempty"`
-	Height float64 `json:"height,omitempty"`
-	Words  []Word  `json:"words,omitempty"`
+	N           int     `json:"n"`
+	Text        string  `json:"text"`
+	Width       float64 `json:"width,omitempty"`
+	Height      float64 `json:"height,omitempty"`
+	Words       []Word  `json:"words,omitempty"`
+	NeedsOCR    bool    `json:"needs_ocr,omitempty"`
+	ImageMime   string  `json:"image_mime,omitempty"`
+	ImageBase64 string  `json:"image_base64,omitempty"`
 }
 
 // Sheet is one worksheet. Rows hold the cell texts left to right; empty rows are dropped, trailing empty cells too.
@@ -61,9 +70,9 @@ type Sheet struct {
 // ErrBudget is returned by a Budget that has run out; the caller keeps what it has and sets Truncated.
 var ErrBudget = errors.New("size limit reached")
 
-// Budget counts the text bytes, words and cells of one run.
+// Budget counts the text bytes, words, cells and scanned page image bytes of one run.
 type Budget struct {
-	text, cells, words int
+	text, cells, words, images int
 }
 
 // Text charges n bytes of text.
@@ -90,6 +99,15 @@ func (b *Budget) Words(n int) error {
 	if b.words > MaxWords {
 		return ErrBudget
 	}
+	return nil
+}
+
+// Image charges n raw image bytes for a scanned page.
+func (b *Budget) Image(n int) error {
+	if n > MaxPageImageBytes || b.images+n > MaxImageBytes {
+		return ErrBudget
+	}
+	b.images += n
 	return nil
 }
 

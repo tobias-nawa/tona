@@ -194,6 +194,7 @@ func run(o options) error {
 	st.docs.Index = ix
 	st.docs.Extractor = &documents.ModelExtractor{Client: eng}
 	st.docs.QueryPlanner = &documents.ModelQueryPlanner{Client: eng}
+	st.docs.OCR = &documents.ModelOCR{Client: eng}
 	syncer := index.NewSyncer(ix, st.notes, st.chats)
 	syncer.SetDocuments(docIndexSource{st.docs})
 	ctx, stop := context.WithCancel(context.Background())

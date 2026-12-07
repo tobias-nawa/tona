@@ -3,7 +3,10 @@
 package parseclient
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"math"
+	"strings"
 	"testing"
 )
 
@@ -53,5 +56,56 @@ func TestPagesFromPlainText(t *testing.T) {
 	}
 	if pages[0].Words[2].Text != "Total:" || pages[0].Words[2].Y <= pages[0].Words[0].Y {
 		t.Fatalf("expected second line word below first line: %+v", pages[0].Words)
+	}
+}
+
+func TestDecodeScannedPageImageValidation(t *testing.T) {
+	valid, err := json.Marshal(Result{
+		Kind: "pdf",
+		Pages: []Page{{
+			N:           1,
+			Text:        "",
+			Width:       595,
+			Height:      842,
+			NeedsOCR:    true,
+			ImageMime:   "image/png",
+			ImageBase64: base64.StdEncoding.EncodeToString([]byte("png-bytes")),
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := decode(PDF, valid)
+	if err != nil {
+		t.Fatalf("valid scanned page rejected: %v", err)
+	}
+	if !res.Pages[0].NeedsOCR || res.Pages[0].ImageMime != "image/png" {
+		t.Fatalf("unexpected decoded page: %+v", res.Pages[0])
+	}
+
+	badMime, _ := json.Marshal(Result{
+		Kind: "pdf",
+		Pages: []Page{{
+			N:           1,
+			NeedsOCR:    true,
+			ImageMime:   "image/svg+xml",
+			ImageBase64: "abcd",
+		}},
+	})
+	if _, err := decode(PDF, badMime); err == nil {
+		t.Fatal("expected unsupported image_mime to be rejected")
+	}
+
+	oversized, _ := json.Marshal(Result{
+		Kind: "pdf",
+		Pages: []Page{{
+			N:           1,
+			NeedsOCR:    true,
+			ImageMime:   "image/png",
+			ImageBase64: strings.Repeat("A", maxPageImageB64+1),
+		}},
+	})
+	if _, err := decode(PDF, oversized); err == nil {
+		t.Fatal("expected oversized page image to be rejected")
 	}
 }

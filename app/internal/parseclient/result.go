@@ -12,10 +12,12 @@ import (
 // Limits the client enforces on what tona-parse says: the process is sandboxed, but a bug in it must not turn
 // into a huge or odd value in tona-app.
 const (
-	maxPages = 200_000
-	maxSheet = 1_000
-	maxCells = 1_500_000
-	maxWords = 250_000
+	maxPages         = 200_000
+	maxSheet         = 1_000
+	maxCells         = 1_500_000
+	maxWords         = 250_000
+	maxPageImageB64  = 3 << 20
+	maxTotalImageB64 = 9 << 20
 )
 
 // Result is what tona-parse writes. Every string is untrusted data from a document: show it, search it, give it to
@@ -40,12 +42,16 @@ type Word struct {
 }
 
 // Page is the text of one PDF page; N counts from 1. Width and Height are in PDF points when known.
+// Scanned pages set NeedsOCR and optionally carry a capped base64 PNG/JPEG rendering in ImageBase64.
 type Page struct {
-	N      int     `json:"n"`
-	Text   string  `json:"text"`
-	Width  float64 `json:"width,omitempty"`
-	Height float64 `json:"height,omitempty"`
-	Words  []Word  `json:"words,omitempty"`
+	N           int     `json:"n"`
+	Text        string  `json:"text"`
+	Width       float64 `json:"width,omitempty"`
+	Height      float64 `json:"height,omitempty"`
+	Words       []Word  `json:"words,omitempty"`
+	NeedsOCR    bool    `json:"needs_ocr,omitempty"`
+	ImageMime   string  `json:"image_mime,omitempty"`
+	ImageBase64 string  `json:"image_base64,omitempty"`
 }
 
 // Sheet is one worksheet: rows of cell texts, empty rows dropped.
@@ -64,6 +70,7 @@ func (r *Result) validate(kind Kind) error {
 		return fmt.Errorf("answer has %d pages and %d sheets", len(r.Pages), len(r.Sheets))
 	}
 	words := 0
+	imgB64 := 0
 	for i, p := range r.Pages {
 		if p.N != i+1 {
 			return fmt.Errorf("page %d is numbered %d", i+1, p.N)
@@ -74,10 +81,17 @@ func (r *Result) validate(kind Kind) error {
 		if err := validateWords(i+1, p.Words); err != nil {
 			return err
 		}
+		if err := validatePageImage(i+1, p.ImageMime, p.ImageBase64); err != nil {
+			return err
+		}
 		words += len(p.Words)
+		imgB64 += len(p.ImageBase64)
 	}
 	if words > maxWords {
 		return fmt.Errorf("answer has %d words", words)
+	}
+	if imgB64 > maxTotalImageB64 {
+		return fmt.Errorf("answer has %d bytes of page images", imgB64)
 	}
 	cells := 0
 	for _, s := range r.Sheets {
@@ -142,6 +156,22 @@ func validateWords(pageN int, words []Word) error {
 		if !finite(w.X) || !finite(w.Y) || !finite(w.W) || !finite(w.H) || w.W < 0 || w.H < 0 {
 			return fmt.Errorf("page %d has invalid word box", pageN)
 		}
+	}
+	return nil
+}
+
+func validatePageImage(pageN int, mime, b64 string) error {
+	if len(b64) > maxPageImageB64 {
+		return fmt.Errorf("page %d image exceeds size limit", pageN)
+	}
+	if mime == "" && b64 == "" {
+		return nil
+	}
+	if mime != "image/png" && mime != "image/jpeg" {
+		return fmt.Errorf("page %d has unsupported image mime %q", pageN, mime)
+	}
+	if b64 != "" && !utf8.ValidString(b64) {
+		return fmt.Errorf("page %d image is not UTF-8", pageN)
 	}
 	return nil
 }

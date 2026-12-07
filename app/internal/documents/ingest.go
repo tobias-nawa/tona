@@ -81,44 +81,65 @@ func (s *Store) process(ctx context.Context, d Document, data []byte, parser Par
 	if err != nil {
 		return s.failDoc(d, err)
 	}
-	d.Pages = pages
-	fullText := joinPageText(pages)
+	ocrDegraded := s.runOCRStep(ctx, &d, data, pages)
+	fullText := joinPageText(d.Pages)
 	d.textSimHash, _ = TextSimHash(fullText)
 	s.applyExtraction(ctx, &d, fullText)
+	if ocrDegraded {
+		d.Uncertain = cleanList(append(d.Uncertain, "ocr"))
+	}
 	items := ExtractLineItemsFromPages(d.Pages, d.Currency)
 	if len(items) > 0 {
-		sc := CheckLineItemsSum(items, d.Amount, d.Currency)
-		applySumCheck(&d, sc)
+		applySumCheck(&d, CheckLineItemsSum(items, d.Amount, d.Currency))
 		d.LineItems = items
 	}
-	d.State = StateNeedsYou
-	d.ErrorReason = ""
-	d.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
-	if err := s.saveDoc(d); err != nil {
+	if err := s.persistProcessed(&d, items, summary); err != nil {
 		return Document{}, err
 	}
-	if err := s.saveFields(d.ID, d.DocType, d.Sender, d.Fields); err != nil {
-		return Document{}, err
-	}
-	if len(items) > 0 {
-		if err := s.SaveLineItems(d.ID, items); err != nil {
-			return Document{}, err
-		}
-	}
-	if err := s.recordVersion(d, "model", summary); err != nil {
-		return Document{}, err
-	}
-	s.gen.Add(1)
-	s.indexDoc(d)
-	s.syncDeadlineReminder(d)
-	if policies, err := s.RetentionPolicies(); err == nil {
-		applyRetention(&d, policies, time.Now().UTC())
-	}
-	st, err := s.Settings()
-	if err == nil && st.AutoFileWhenSure && len(d.Uncertain) == 0 && d.DuplicateOf == "" && d.LineSumError == "" && allFieldsGrounded(d.Fields) {
+	if s.shouldAutoFile(d) {
 		return s.File(d.ID, "model")
 	}
 	return d, nil
+}
+
+func (s *Store) runOCRStep(ctx context.Context, d *Document, data []byte, pages []parseclient.Page) bool {
+	pages, status, degraded := s.applyOCR(ctx, d.OrigName, data, pages)
+	d.OCRStatus = status
+	d.Pages = pages
+	return degraded
+}
+
+func (s *Store) persistProcessed(d *Document, items []LineItem, summary string) error {
+	d.State = StateNeedsYou
+	d.ErrorReason = ""
+	d.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	if err := s.saveDoc(*d); err != nil {
+		return err
+	}
+	if err := s.saveFields(d.ID, d.DocType, d.Sender, d.Fields); err != nil {
+		return err
+	}
+	if len(items) > 0 {
+		if err := s.SaveLineItems(d.ID, items); err != nil {
+			return err
+		}
+	}
+	if err := s.recordVersion(*d, "model", summary); err != nil {
+		return err
+	}
+	s.gen.Add(1)
+	s.indexDoc(*d)
+	s.syncDeadlineReminder(*d)
+	if policies, err := s.RetentionPolicies(); err == nil {
+		applyRetention(d, policies, time.Now().UTC())
+	}
+	return nil
+}
+
+func (s *Store) shouldAutoFile(d Document) bool {
+	st, err := s.Settings()
+	return err == nil && st.AutoFileWhenSure && len(d.Uncertain) == 0 &&
+		d.DuplicateOf == "" && d.LineSumError == "" && allFieldsGrounded(d.Fields)
 }
 
 func (s *Store) failDoc(d Document, err error) (Document, error) {
