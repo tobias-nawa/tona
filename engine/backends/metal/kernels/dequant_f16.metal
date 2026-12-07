@@ -1,20 +1,6 @@
 // One-pass dequantization into a scratch FP16 matrix for Pre-M3 Apple Silicon prefill GEMMs (nb >= 256,
 // ml-explore/mlx #5057): dequantizes W once using the exact same gemm_load_w<T> math as fused gemm<T>, then feeds
-// gemm_F16 so large prefill chunks (up to 32 token tiles at nb = 2048) avoid 32x redundant dequant ALU while staying
-// bit-identical to fused gemm<T>.
-
-template <>
-inline void gemm_load_w<F16>(device const uchar* w, constant GemmParams& P, uint r0, uint k0, uint tid,
-                             threadgroup half* ws) {
-    const uint r = tid >> 1, h16 = tid & 1u;
-    threadgroup half4* dst = (threadgroup half4*)(ws + r * GS + (h16 << 4));
-    if (r0 + r >= P.rows) {
-        dst[0] = half4(0.h), dst[1] = half4(0.h), dst[2] = half4(0.h), dst[3] = half4(0.h);
-        return;
-    }
-    device const half4* src = (device const half4*)(w + ulong(r0 + r) * P.row_bytes + ((k0 + (h16 << 4)) << 1));
-    dst[0] = src[0], dst[1] = src[1], dst[2] = src[2], dst[3] = src[3];
-}
+// gemm_F16 (using gemm_load_w<F16> from gemm_load_iq.metal) so large prefill chunks avoid redundant dequant ALU.
 
 template <typename T>
 kernel void dequant_f16(device const uchar* w [[buffer(0)]], device half* out [[buffer(1)]],
