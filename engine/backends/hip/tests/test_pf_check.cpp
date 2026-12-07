@@ -79,6 +79,19 @@ void test_nan_logit_is_cleaned() {
     EXPECT(pf_clean_logit(1.5f) == 1.5f && pf_clean_logit(-0.0f) == 0.0f);
 }
 
+void test_dn_wy_policy() {
+    EXPECT(pf_dn_use_wy(nullptr, false));
+    EXPECT(!pf_dn_use_wy(nullptr, true));
+    EXPECT(!pf_dn_use_wy("wave", false));
+    EXPECT(!pf_dn_use_wy("wave", true));
+    EXPECT(pf_dn_use_wy("wy", false));
+    EXPECT(pf_dn_use_wy("wy", true));
+    EXPECT(pf_dn_use_wy("old", false));
+    EXPECT(!pf_dn_use_wy("old", true));
+    EXPECT(pf_dn_use_wy("", false));
+    EXPECT(!pf_dn_use_wy("", true));
+}
+
 }  // namespace
 
 int main() {
@@ -87,5 +100,6 @@ int main() {
         test_every_row_in_its_expert_range();
         test_violations_are_found();
         test_nan_logit_is_cleaned();
+        test_dn_wy_policy();
     });
 }

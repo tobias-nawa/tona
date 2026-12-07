@@ -32,6 +32,7 @@ const PfFlags& pf_flags() {
                            tona::env::flag("TONA_PF_FULL"),
                            tona::env::text("TONA_MTP_TAIL") != nullptr,
                            tona::env::text("TONA_DN_KERNEL") && std::string(tona::env::text("TONA_DN_KERNEL")) == "old",
+                           pf_dn_use_wy(tona::env::text("TONA_DN_KERNEL"), backend::deterministic()),
                            tona::env::text("TONA_MTP_PF_MEGA") != nullptr,
                            tona::env::flag("TONA_PREFILL_IDX_SCALAR"),
                            tona::env::flag("TONA_PREFILL_ATTN_SCALAR"),

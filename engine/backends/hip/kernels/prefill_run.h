@@ -68,7 +68,7 @@ struct PfDims {
 // Environment switches, read once
 struct PfFlags {
     int fp8_env;  // TONA_PREFILL_FP8: -1 unset (the architecture's default), 0 off, else on
-    bool full, mtp_tail, dn_old, mtp_mega, idx_scalar, attn_scalar, check, fp8_out, wcache;
+    bool full, mtp_tail, dn_old, dn_wy, mtp_mega, idx_scalar, attn_scalar, check, fp8_out, wcache;
 };
 const PfFlags& pf_flags();
 class PrefillSequence;

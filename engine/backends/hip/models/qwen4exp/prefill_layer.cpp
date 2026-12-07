@@ -189,9 +189,9 @@ void PrefillRun::Step<Qwen4ExpPrefillTag>::dn_layer(const PfLayer& F, int pendin
             commit.n = 0;
             launch_dn_recur(commit, st);
         }
-        static const bool dn_wave_only =
-            tona::env::text("TONA_DN_KERNEL") && std::string(tona::env::text("TONA_DN_KERNEL")) == "wave";
-        const int nc = !dn_wave_only ? n / 32 : 0;
+        // BT=32 chunk boundaries depend on prefill start offset, breaking checkpoint hit==cold cut invariance under
+        // TONA_DETERMINISTIC=1; flags_.dn_wy falls back to launch_dn_wave unless TONA_DN_KERNEL=wy.
+        const int nc = flags_.dn_wy ? n / 32 : 0;
         const size_t wy_need = (size_t)nc * 32 * nv * (6 * 128 + 64 + 4);
         if (nc > 0 && wy_need <= (size_t)C * ch * sizeof(float)) {
             launch_dn_wy({b.conv, b.ba, F.dn.dt_bias, F.dn.A, F.dn.state, b.raw, b.qkv, nc, D.nk, nv, D.kd, ch}, st);
