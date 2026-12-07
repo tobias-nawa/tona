@@ -467,19 +467,19 @@ void Pass::moe(Dispatch& d, const MoeWeights& w, int nb) {
     bar(d);
     part(d, "experts");
     const bool grouped = gemm_ || nb > 1;  // a single token has one slot per expert
+    const uint32_t gsplit = gemm_ ? gemm_moe_split(slots, n_expert) : 0u;
     if (grouped) {
         d.run(moe_group_fast_ ? "moe_group_fast" : "moe_group", {ids_, goff_, perm_, glist_},
-              GroupParams{n_expert, slots, gemm_ ? 0u : mvc_.mvg_split}, n1(1), n1(1024));
+              GroupParams{n_expert, slots, gemm_ ? gsplit : mvc_.mvg_split}, n1(1), n1(1024));
         bar(d);
     }
     const Groups g{goff_, perm_, glist_};
-    const MvConfig c = mv_config();
+    MvConfig c = mv_config();
+    c.gemm_split = gsplit;
     const Slots sl_in{slots, ids_, h_.d, used, grouped, {}};
-    const bool fused = !gemm_ && mv_experts_swiglu(d, w_.mat(w.gate_exps), w_.mat(w.up_exps), xn_, g_, sl_in);
-    if (!fused) {
-        mv_experts(d, c, w_.mat(w.gate_exps), xn_, g_, {sl_in, g});
-        mv_experts(d, c, w_.mat(w.up_exps), xn_, u_, {sl_in, g});
-    }
+    const bool fused = mv_experts_swiglu(d, c, {w_.mat(w.gate_exps), w_.mat(w.up_exps)}, xn_, g_, {sl_in, g});
+    if (!fused) mv_experts(d, c, w_.mat(w.gate_exps), xn_, g_, {sl_in, g});
+    if (!fused) mv_experts(d, c, w_.mat(w.up_exps), xn_, u_, {sl_in, g});
     mv(d, w_.mat(w.shexp_down), sg_, so_, nb);
     bar(d);
     if (!fused) {

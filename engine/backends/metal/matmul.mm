@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "backends/metal/host_math.h"
 #include "backends/metal/kernels/params.h"
 #include "base/env.h"
 
@@ -97,9 +98,11 @@ void mv_experts(Dispatch& d, const MvConfig& c, const Mat& w, const Buf& x, cons
     if (c.gemm) {  // a tile column per expert; an expert has at most one slot per token
         if (w.k % 32) throw std::runtime_error("Metal: GEMM needs K a multiple of 32");
         const GemmParams p{w.rows, w.k, w.row_bytes, sl.n, (uint32_t)w.expert_bytes, sl.xdiv};
-        if (c.gemm_glist && !sl.tab.b) {
-            const uint32_t max_g = std::min<uint32_t>(sl.n, w.experts + sl.n / 64u);
-            d.run("gemmxg_" + w.kernel_type, {w.w, x, y, g.goff, g.perm, g.glist}, p,
+        if (c.gemm_split > 0 && !sl.tab.b) {
+            const uint32_t sp = c.gemm_split;
+            const uint32_t max_g = std::min<uint32_t>(sl.n, w.experts + sl.n / sp);
+            const std::string kname = sp == 16u ? "gemmxg16_" : "gemmxg_";
+            d.run(kname + w.kernel_type, {w.w, x, y, g.goff, g.perm, g.glist}, p,
                   MTLSizeMake(ceil_div(w.rows, 64), max_g, 1), n1(128));
             return;
         }
@@ -131,17 +134,30 @@ void mv_experts(Dispatch& d, const MvConfig& c, const Mat& w, const Buf& x, cons
         d.run("mvgt_" + tr, {x, y, g.goff, g.perm, g.glist, sl.tab}, pg, grid, n1(128));
         return;
     }
-    const std::string kind = c.mvg_split == 1 || c.mvg_split == 2 ? "mvg2_" : "mvg_";
+    const bool use_mvg2 = mvg_use_mb2(w.kernel_type, w.k, sl.n, c.n_used, c.mvg_split);
+    const std::string kind = use_mvg2 ? "mvg2_" : "mvg_";
     d.run(kind + tr, {w.w, x, y, g.goff, g.perm, g.glist}, pg, grid, n1(128));
 }
 
-bool mv_experts_swiglu(Dispatch& d, const Mat& wg, const Mat& wu, const Buf& x, const Buf& y, const Slots& sl) {
-    if (sl.grouped || sl.tab.b || wg.kernel_type != "Q4K" || wu.kernel_type != "Q4K" || wg.rows != wu.rows ||
+bool mv_experts_swiglu(Dispatch& d, const MvConfig& c, const MatPair& w, const Buf& x, const Buf& y, const Route& r) {
+    const Mat& wg = w.g;
+    const Mat& wu = w.u;
+    const Slots& sl = r.sl;
+    if (c.gemm || sl.tab.b || wg.kernel_type != "Q4K" || wu.kernel_type != "Q4K" || wg.rows != wu.rows ||
         wg.k != wu.k || wg.k < 1024u || wg.k % 256u != 0u || wg.row_bytes != wu.row_bytes ||
         wg.expert_bytes != wu.expert_bytes)
         return false;
-    const MvParams p{wg.rows, wg.k, wg.row_bytes, (uint32_t)wg.expert_bytes, sl.xstride, 1, sl.xdiv, 0};
-    d.run("mve_swiglu_q4k", {wg.w, wu.w, x, y, sl.ids}, p, MTLSizeMake(ceil_div(wg.rows, 8), sl.n, 1), n1(128));
+    const MTLSize grid = MTLSizeMake(ceil_div(wg.rows, 8), sl.n, 1);
+    if (!sl.grouped) {
+        const MvParams p{wg.rows, wg.k, wg.row_bytes, (uint32_t)wg.expert_bytes, sl.xstride, 1, sl.xdiv, 0};
+        d.run("mve_swiglu_q4k", {wg.w, wu.w, x, y, sl.ids}, p, grid, n1(128));
+        return true;
+    }
+    // At b = 2 (<= 2 slots/expert), mvg2_Q4K_r4 (4 rows/SG) beats 2-row mvg_swiglu_q4k; at b >= 3, mvg_swiglu_q4k
+    // avoids mvg_Q4K_r4's B=3..4 register spills and eliminates the second dispatch + swiglu_v4 pass.
+    if (sl.xdiv == 0 || sl.n < 3u * sl.xdiv) return false;
+    const MvParams pg{wg.rows, wg.k, wg.row_bytes, (uint32_t)wg.expert_bytes, sl.xstride, c.mvg_split, sl.xdiv, 0};
+    d.run("mvg_swiglu_q4k", {wg.w, wu.w, x, y, r.g.goff, r.g.perm, r.g.glist}, pg, grid, n1(128));
     return true;
 }
 

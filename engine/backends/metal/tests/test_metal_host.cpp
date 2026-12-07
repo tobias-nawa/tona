@@ -162,6 +162,52 @@ void attn_slice_sizer() {
     EXPECT(shrunk < deep && shrunk >= AttnSliceSizer::kMinSlice);
 }
 
+void kolibri_score_batch_cap() {
+    using tona::metal::kolibri_score_batch;
+    const uint64_t ws32 = 32ull << 30;
+    // 256K ctx * 4 B = 1 MiB/row -> 32 MiB cap yields 32 tokens/sub-slice (not 2048 -> 2 GiB)
+    EXPECT(kolibri_score_batch(262144, 2048, ws32) == 32);
+    // Small 4K ctx * 4 B = 16 KiB/row -> full cap fits under 32 MiB
+    EXPECT(kolibri_score_batch(4096, 2048, ws32) == 2048);
+    // Tight working set (512 MiB -> 2% = 10.24 MiB) caps below 32 MiB
+    EXPECT(kolibri_score_batch(262144, 2048, 512ull << 20) == 10);
+    // Extreme ctx always yields at least 1 token per sub-slice
+    EXPECT(kolibri_score_batch(16ull << 20, 2048, ws32) == 1);
+    EXPECT(kolibri_score_batch(262144, 2048, 0) == 32);
+}
+
+void prefill_chunk_sizing() {
+    using tona::metal::metal_prefill_chunk;
+    // M1 Max 32 GB (~26.8 GiB working set): full 2048 default
+    EXPECT(metal_prefill_chunk(26800ull << 20) == 2048);
+    // 16 GB Mac (~10.6 GiB working set): ~896 tokens (aligned to 32)
+    const int c16 = metal_prefill_chunk(10854ull << 20);
+    EXPECT(c16 >= 512 && c16 <= 1024 && c16 % 32 == 0);
+    // 8 GB Mac (~5.3 GiB working set): ~448 tokens (aligned to 32)
+    const int c8 = metal_prefill_chunk(5427ull << 20);
+    EXPECT(c8 >= 256 && c8 < c16 && c8 % 32 == 0);
+    // Tiny working set clamps to floor 256; unknown (0) returns cap_default
+    EXPECT(metal_prefill_chunk(1024ull << 20) == 256);
+    EXPECT(metal_prefill_chunk(0, 2048) == 2048);
+}
+
+void mvg_mb2_policy() {
+    using tona::metal::mvg_use_mb2;
+    // High-register Q6K and wide Q4K (k >= 1024) always use MB=2 to avoid B=3..4 spills
+    EXPECT(mvg_use_mb2("Q6K", 512, 32, 8, 0));
+    EXPECT(mvg_use_mb2("Q6K", 2048, 32, 8, 0));
+    EXPECT(mvg_use_mb2("Q4K", 2048, 32, 8, 0));
+    // Narrow Q4K / IQ* / Q80 use MB=2 at b=2 (slots <= 2 * n_used) and MB=4 at b=4
+    EXPECT(mvg_use_mb2("Q4K", 512, 16, 8, 0));
+    EXPECT(!mvg_use_mb2("Q4K", 512, 32, 8, 0));
+    EXPECT(mvg_use_mb2("IQ2XXS", 2048, 12, 6, 0));
+    EXPECT(!mvg_use_mb2("IQ2XXS", 2048, 24, 6, 0));
+    EXPECT(mvg_use_mb2("IQ3S", 1024, 16, 8, 0));
+    EXPECT(!mvg_use_mb2("IQ3S", 1024, 32, 8, 0));
+    // Explicit mvg_split 1 or 2 always selects MB=2
+    EXPECT(mvg_use_mb2("IQ2XXS", 2048, 24, 6, 2));
+}
+
 }  // namespace
 
 int main() {
@@ -174,6 +220,9 @@ int main() {
         arena_budget();
         stop_waits();
         attn_slice_sizer();
+        kolibri_score_batch_cap();
+        prefill_chunk_sizing();
+        mvg_mb2_policy();
     } catch (const std::exception& e) {
         printf("metal host: %s\n", e.what());
         return 1;

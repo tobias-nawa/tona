@@ -180,6 +180,7 @@ void Pass::begin(id<MTLComputeCommandEncoder> enc, const PassIn& in) {
         throw std::runtime_error("Metal: context full");
     }
     gemm_ = in.prefill;
+    pending_combine_ = false;
     write_inputs(in);
     Dispatch d{enc, dev_};
     const Mat te = w_.mat(m_.tok_embd());
@@ -191,9 +192,17 @@ void Pass::layer(id<MTLComputeCommandEncoder> enc, SeqState& st, const PassIn& i
     Dispatch d{enc, dev_};
     const Layer& L = m_.layers()[l];
     const int nb = in.nb;
-    if (l == h_.ple_layer) part(d, "ple"), ple(d, L, st, in);
+    if (l == h_.ple_layer) {
+        if (pending_combine_) hc_combine(d, nb), pending_combine_ = false;
+        part(d, "ple"), ple(d, L, st, in);
+    }
     part(d, "gated_read");
-    hc_mix(d, L.gr_attn, true, nb);
+    if (pending_combine_) {
+        pending_combine_ = false;
+        hc_combine_mix(d, L.gr_attn, true, nb);
+    } else {
+        hc_mix(d, L.gr_attn, true, nb);
+    }
     if (h_.is_qsa(l))
         qsa(d, L, slot_of_layer_[l], st, in);
     else
@@ -201,8 +210,7 @@ void Pass::layer(id<MTLComputeCommandEncoder> enc, SeqState& st, const PassIn& i
     part(d, "gated_read");
     hc_combine_mix(d, L.gr_ffn, true, nb);
     moe(d, L, nb);
-    part(d, "gated_read");
-    hc_combine(d, nb);
+    pending_combine_ = true;
 }
 
 void Pass::finish(id<MTLComputeCommandEncoder> enc, SeqState& st, const PassIn& in) {
@@ -212,10 +220,18 @@ void Pass::finish(id<MTLComputeCommandEncoder> enc, SeqState& st, const PassIn& 
             in.batch[j].st->live.start = (in.batch[j].st->live.start + in.batch[j].nb) % hist;
     else
         st.live.start = (st.live.start + in.nb) % hist;
-    if (!in.logits.b && !in.mix_head) return;
     Dispatch d{enc, dev_};
+    if (!in.logits.b && !in.mix_head) {
+        if (pending_combine_) part(d, "gated_read"), hc_combine(d, in.nb), pending_combine_ = false;
+        return;
+    }
     part(d, "head");
-    hc_mix(d, m_.gr_head(), false, in.nb);
+    if (pending_combine_) {
+        pending_combine_ = false;
+        hc_combine_mix(d, m_.gr_head(), false, in.nb);
+    } else {
+        hc_mix(d, m_.gr_head(), false, in.nb);
+    }
     if (in.logits.b) mv(d, w_.mat(m_.output()), s_.mixed, in.logits, in.nb);
 }
 
@@ -231,7 +247,9 @@ void Pass::encode(id<MTLComputeCommandEncoder> enc, SeqState& st, const PassIn& 
 }
 
 // The products as matmul.h encodes them, with this pass's kind and switches
-MvConfig Pass::mv_config() const { return {gemm_, mma_, mma_tokens_, mv5_, mvg_split_, h_.vocab, h_.n_expert_used}; }
+MvConfig Pass::mv_config() const {
+    return {gemm_, mma_, mma_tokens_, mv5_, mvg_split_, h_.vocab, h_.n_expert_used, 256, gemm_ ? gemm_split_ : 0u};
+}
 
 void Pass::mv(Dispatch& d, const Mat& w, const Buf& x, const Buf& y, int nb) { metal::mv(d, mv_config(), w, x, y, nb); }
 
@@ -247,14 +265,19 @@ void Pass::norm_rows(Dispatch& d, const Buf& w, uint32_t rows, uint32_t w_rows, 
 
 // Gated residual read (ref.cpp hc_mix): norm per stream, low-rank gate, mean of the gated streams
 void Pass::hc_mix(Dispatch& d, const GatedResidual& gr, bool inject, int nb) {
-    hc_mix_to(d, gr, nb, {s_.xn, s_.lo, s_.gate, s_.mixed});
-    if (inject) mv(d, w_.mat(gr.inject), s_.xn, s_.inject, nb);
+    norm_rows(d, w_.vec(gr.norm), h_.n_hc * nb, h_.n_hc, s_.xn);
+    hc_mix_tail(d, gr, inject, nb, {s_.xn, s_.lo, s_.gate, s_.mixed});
 }
 
 void Pass::hc_mix_to(Dispatch& d, const GatedResidual& gr, int nb, const HcOut& o) {
+    norm_rows(d, w_.vec(gr.norm), h_.n_hc * nb, h_.n_hc, o.xn);
+    hc_mix_tail(d, gr, false, nb, o);
+}
+
+void Pass::hc_mix_tail(Dispatch& d, const GatedResidual& gr, bool inject, int nb, const HcOut& o) {
     const uint32_t D = h_.d, hc = h_.n_hc, rank = h_.hc_rank * nb;
-    norm_rows(d, w_.vec(gr.norm), hc * nb, hc, o.xn);
     mv(d, w_.mat(gr.down), o.xn, o.lo, nb);
+    if (inject) mv(d, w_.mat(gr.inject), o.xn, s_.inject, nb);
     d.run("silu_scale", {o.lo}, ScaleParams{rank, 1.0f / (float)hc}, n1(ceil_div(rank, 256)), n1(256));
     mv(d, w_.mat(gr.up), o.lo, o.gate, nb);
     if (D % 4 == 0) {
@@ -267,20 +290,10 @@ void Pass::hc_mix_to(Dispatch& d, const GatedResidual& gr, int nb, const HcOut& 
 }
 
 void Pass::hc_combine_mix(Dispatch& d, const GatedResidual& gr, bool inject, int nb) {
-    const uint32_t D = h_.d, hc = h_.n_hc, rank = h_.hc_rank * nb;
+    const uint32_t D = h_.d, hc = h_.n_hc;
     d.run("hc_combine_rms", {s_.R, s_.y, s_.inject, w_.vec(gr.norm), s_.xn},
           NormParams{D, D, D, D, 1, hc, h_.rms_eps, 1.0f}, n1((uint64_t)hc * nb), n1(256));
-    mv(d, w_.mat(gr.down), s_.xn, s_.lo, nb);
-    d.run("silu_scale", {s_.lo}, ScaleParams{rank, 1.0f / (float)hc}, n1(ceil_div(rank, 256)), n1(256));
-    mv(d, w_.mat(gr.up), s_.lo, s_.gate, nb);
-    if (D % 4 == 0) {
-        const uint32_t n4 = (D / 4) * (uint32_t)nb;
-        d.run("hc_mixed_v4", {s_.xn, s_.gate, s_.mixed}, HcParams{D, hc, (uint32_t)nb}, n1(ceil_div(n4, 256)), n1(256));
-    } else {
-        d.run("hc_mixed", {s_.xn, s_.gate, s_.mixed}, HcParams{D, hc, (uint32_t)nb},
-              n1(ceil_div((uint64_t)D * nb, 256)), n1(256));
-    }
-    if (inject) mv(d, w_.mat(gr.inject), s_.xn, s_.inject, nb);
+    hc_mix_tail(d, gr, inject, nb, {s_.xn, s_.lo, s_.gate, s_.mixed});
 }
 
 void Pass::hc_combine(Dispatch& d, int nb) {

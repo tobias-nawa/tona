@@ -29,8 +29,22 @@ TokSlot token_slot(const PassIn& in, SeqState& st, int t) {
 
 }  // namespace
 
+void Pass::swiglu(Dispatch& d, const Buf& g, const Buf& u, uint32_t n) {
+    if (n % 4 == 0 && g.off % 16 == 0 && u.off % 16 == 0) {
+        const uint32_t n4 = n / 4;
+        d.run("swiglu_v4", {g, u}, n4, n1(ceil_div(n4, 256)), n1(256));
+    } else {
+        d.run("swiglu", {g, u}, n, n1(ceil_div(n, 256)), n1(256));
+    }
+}
+
 void Pass::copy_f32(Dispatch& d, const Buf& src, const Buf& dst, uint32_t n) {
-    d.run("copy_f32", {src, dst}, n, n1(ceil_div(n, 256)), n1(256));
+    if (n % 4 == 0 && src.off % 16 == 0 && dst.off % 16 == 0) {
+        const uint32_t n4 = n / 4;
+        d.run("copy_f32_v4", {src, dst}, n4, n1(ceil_div(n4, 256)), n1(256));
+    } else {
+        d.run("copy_f32", {src, dst}, n, n1(ceil_div(n, 256)), n1(256));
+    }
 }
 
 void Pass::ple(Dispatch& d, const Layer& L, SeqState& st, const PassIn& in) {
@@ -138,10 +152,15 @@ void Pass::qsa_kv(Dispatch& d, const Layer& L, int i, SeqState& st, const PassIn
                      (uint32_t)b.nb * idim);
         }
     }
-    for (size_t j = 0; j < blocks_.size(); j++) {
-        SeqState& bs = in.n_batch > 0 ? *in.batch[blocks_[j].slot].st : st;
-        d.run("idx_pool", {bs.idx_raw[i], bs.idx_pool[i], w_.vec(L.idx_k_norm), s_.cs_blk.at(j * h.rope_dims * 4)},
-              PoolParams{idim, blk, (uint32_t)blocks_[j].pos, h.rope_dims, h.rms_eps}, n1(1), n1(256));
+    if (in.n_batch == 0 && blocks_.size() > 1) {
+        d.run("idx_pool_batch", {st.idx_raw[i], st.idx_pool[i], w_.vec(L.idx_k_norm), s_.cs_blk},
+              PoolParams{idim, blk, (uint32_t)blocks_[0].pos, h.rope_dims, h.rms_eps}, n1(blocks_.size()), n1(256));
+    } else {
+        for (size_t j = 0; j < blocks_.size(); j++) {
+            SeqState& bs = in.n_batch > 0 ? *in.batch[blocks_[j].slot].st : st;
+            d.run("idx_pool", {bs.idx_raw[i], bs.idx_pool[i], w_.vec(L.idx_k_norm), s_.cs_blk.at(j * h.rope_dims * 4)},
+                  PoolParams{idim, blk, (uint32_t)blocks_[j].pos, h.rope_dims, h.rms_eps}, n1(1), n1(256));
+        }
     }
     part(d, "attn_proj");
     if (in.n_batch == 0) {
@@ -295,10 +314,13 @@ void Pass::moe(Dispatch& d, const Layer& L, int nb) {
         return Weights::shape(*t);  // the table holds the addresses
     };
     const auto tab = [&](T t) { return arena ? ar->table(t) : Buf{}; };
-    mv_experts(d, mat(L.gate_exps), s_.mixed, s_.g, {slots, s_.ids, h.d, used, grouped, tab(L.gate_exps)});
-    mv_experts(d, mat(L.up_exps), s_.mixed, s_.u, {slots, s_.ids, h.d, used, grouped, tab(L.up_exps)});
-    const uint32_t n = slots * h.expert_ff;
-    d.run("swiglu", {s_.g, s_.u}, n, n1(ceil_div(n, 256)), n1(256));
+    const Slots sl_in{slots, s_.ids, h.d, used, grouped, tab(L.gate_exps)};
+    const Route rt_in{sl_in, {s_.goff, s_.perm, s_.glist}};
+    if (!mv_experts_swiglu(d, mv_config(), {mat(L.gate_exps), mat(L.up_exps)}, s_.mixed, s_.g, rt_in)) {
+        mv_experts(d, mat(L.gate_exps), s_.mixed, s_.g, sl_in);
+        mv_experts(d, mat(L.up_exps), s_.mixed, s_.u, {slots, s_.ids, h.d, used, grouped, tab(L.up_exps)});
+        swiglu(d, s_.g, s_.u, slots * h.expert_ff);
+    }
     part(d, "experts_down");
     mv_experts(d, mat(L.down_exps), s_.g, s_.eout, {slots, s_.ids, h.expert_ff, 1, grouped, tab(L.down_exps)});
     if (!arena) shared_expert(d, L, nb);
@@ -320,16 +342,16 @@ void Pass::predict(Dispatch& d, uint32_t l, int nb) {
 }
 
 void Pass::group(Dispatch& d, uint32_t n_expert, uint32_t slots) {
-    d.run("moe_group", {s_.ids, s_.goff, s_.perm, s_.glist}, GroupParams{n_expert, slots, gemm_ ? 0u : mvg_split_},
-          n1(1), n1(1024));
+    gemm_split_ = gemm_ ? gemm_moe_split(slots, n_expert) : 0u;
+    d.run("moe_group_fast", {s_.ids, s_.goff, s_.perm, s_.glist},
+          GroupParams{n_expert, slots, gemm_ ? gemm_split_ : mvg_split_}, n1(1), n1(1024));
 }
 
 void Pass::shared_expert(Dispatch& d, const Layer& L, int nb) {
     part(d, "shared_exp");
     mv(d, w_.mat(L.shexp_gate), s_.mixed, s_.sg, nb);
     mv(d, w_.mat(L.shexp_up), s_.mixed, s_.su, nb);
-    const uint32_t ns = h_.shexp_ff * nb;
-    d.run("swiglu", {s_.sg, s_.su}, ns, n1(ceil_div(ns, 256)), n1(256));
+    swiglu(d, s_.sg, s_.su, h_.shexp_ff * nb);
     mv(d, w_.mat(L.shexp_down), s_.sg, s_.so, nb);
     mv(d, w_.mat(L.shexp_gate_inp), s_.mixed, s_.gd, nb);
 }

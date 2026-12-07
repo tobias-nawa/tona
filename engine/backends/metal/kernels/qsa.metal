@@ -43,6 +43,39 @@ kernel void idx_pool(device const float* raw [[buffer(0)]], device float* pool [
     for (uint i = tid; i < P.idim; i += 256) out[i] = v[i];
 }
 
+// Batched prefill idx_pool: threadgroup tg pools block P.b0 + tg * P.blk using cs + tg * P.rope_dims.
+kernel void idx_pool_batch(device const float* raw [[buffer(0)]], device float* pool [[buffer(1)]],
+                           device const float* w [[buffer(2)]], device const float* cs [[buffer(3)]],
+                           constant PoolParams& P [[buffer(4)]], uint tg [[threadgroup_position_in_grid]],
+                           uint tid [[thread_index_in_threadgroup]], uint sg [[simdgroup_index_in_threadgroup]],
+                           uint lane [[thread_index_in_simdgroup]]) {
+    threadgroup float tmp[8];
+    threadgroup float v[512];
+    const uint b0 = P.b0 + tg * P.blk;
+    device const float* cst = cs + ulong(tg) * P.rope_dims;
+    for (uint i = tid; i < P.idim; i += 256) {
+        float s = 0.f;
+        for (uint m = 0; m < P.blk; ++m) s += raw[(b0 + m) * P.idim + i];
+        v[i] = s * (1.0f / float(P.blk));
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    float ss = 0.f;
+    for (uint i = tid; i < P.idim; i += 256) ss += v[i] * v[i];
+    ss = tg_sum(ss, tmp, tid, sg, lane);
+    const float scale = 1.0f / sqrt(ss / float(P.idim) + P.eps);
+    for (uint i = tid; i < P.idim; i += 256) v[i] = v[i] * scale * w[i];
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    const uint h = P.rope_dims / 2;
+    if (tid < h) {
+        const float c = cst[tid], s = cst[h + tid], x0 = v[tid], x1 = v[tid + h];
+        v[tid] = x0 * c - x1 * s;
+        v[tid + h] = x0 * s + x1 * c;
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    device float* out = pool + (b0 / P.blk) * P.idim;
+    for (uint i = tid; i < P.idim; i += 256) out[i] = v[i];
+}
+
 // score[b] = sum over heads of ReLU(q_h . k_b) / sqrt(idim); NaN becomes -FLT_MAX (backend/nan_guard.h). One
 // simdgroup per block.
 kernel void idx_score(device const float* q [[buffer(0)]], device const float* pool [[buffer(1)]],
