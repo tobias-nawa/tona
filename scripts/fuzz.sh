@@ -37,6 +37,7 @@ fuzz() {
 }
 
 [ -z "${CXX:-}" ] || fuzz api engine/server/{api,api_anthropic,api_openai,api_image}.cpp \
+    engine/server/schema/{schema_compile,schema_automaton}.cpp \
     engine/models/inkling/chat/{chat_inkling_render,chat_inkling_parser}.cpp \
     engine/models/kolibri1/chat/chat_kolibri_render.cpp \
     engine/models/ministral3/chat/chat_ministral3_render.cpp \
