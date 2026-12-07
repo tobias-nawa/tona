@@ -102,9 +102,13 @@ json Engine::status() const {
                                {"observed_other_bytes", kp.vram_observed_other_bytes},
                                {"effective_reserve_bytes", kp.vram_effective_reserve_bytes},
                                {"adaptive", kp.vram_reserve_adaptive}};
+    const StashStats ps = gen_.stash_stats();
+    const json prompt_cache = {
+        {"stashed", ps.entries},       {"on_disk", gen_.on_disk()},         {"shared_segments", ps.shared_segments},
+        {"held_bytes", ps.held_bytes}, {"logical_bytes", ps.logical_bytes}, {"saved_bytes", ps.saved_bytes}};
     std::lock_guard lk(st_mu_);
-    return {
-        {"engine", e}, {"kv_pool", kv_pool}, {"vram_reserve", vram_reserve}, {"totals", totals_}, {"recent", recent_}};
+    return {{"engine", e},       {"kv_pool", kv_pool}, {"vram_reserve", vram_reserve}, {"prompt_cache", prompt_cache},
+            {"totals", totals_}, {"recent", recent_}};
 }
 
 // TONA_DECODE_DIAG=1: what the CPU and the expert cache did during this decode (counter differences), to tell a slow
@@ -188,12 +192,15 @@ void Engine::record(const Job& j, double tpp) {
     recent_.push_back(r);
     if (recent_.size() > 64) recent_.erase(recent_.begin());
     const int64_t n = totals_.value("requests", (int64_t)0) + 1;
+    const StashStats ps = gen_.stash_stats();
     totals_ = {{"requests", n},
                {"passes", gen_.passes()},
                {"gen_tokens", gen_.gen_tokens()},
                {"tokens_per_pass", gen_.tokens_per_pass()},
                {"stashed", gen_.stashed()},
                {"on_disk", gen_.on_disk()},
+               {"stash_shared_segments", ps.shared_segments},
+               {"stash_saved_bytes", ps.saved_bytes},
                {"expert_hits", ms.expert_hits},
                {"expert_misses", ms.expert_misses},
                {"early_hits", ms.early_hits},

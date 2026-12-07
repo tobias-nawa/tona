@@ -44,9 +44,9 @@ size_t Generator::slice_floor() const {
 size_t Generator::estimated_new_tokens(const std::vector<int32_t>& prompt, const std::vector<int>& busy) const {
     size_t best = 0;
     for (const Stashed& e : stash_)
-        if (e.snap.tokens.size() > best && prefix_of(e.snap.tokens, prompt) &&
-            usable(e.snap.tokens.size(), !e.logits.empty(), prompt))
-            best = e.snap.tokens.size();
+        if (e.tokens().size() > best && prefix_of(e.tokens(), prompt) &&
+            usable(e.tokens().size(), !e.logits.empty(), prompt))
+            best = e.tokens().size();
     for (int s = 0; s < backend_.seqs(); s++) {
         if (std::find(busy.begin(), busy.end(), s) != busy.end() || !backend_.slot_active(s)) continue;
         const auto& snap = backend_.snap_tokens_of(s);
@@ -169,9 +169,9 @@ Generator::Source Generator::find_source(const std::vector<int32_t>& prompt) con
         usable(snap_len, !snap_logits_[backend_.slot()].empty(), prompt))
         src.pick = 1, src.len = snap_len;
     for (size_t i = 0; i < stash_.size(); i++)
-        if (stash_[i].snap.tokens.size() > src.len && prefix_of(stash_[i].snap.tokens, prompt) &&
-            usable(stash_[i].snap.tokens.size(), !stash_[i].logits.empty(), prompt))
-            src.pick = 2, src.len = stash_[i].snap.tokens.size(), src.stash = i;
+        if (stash_[i].tokens().size() > src.len && prefix_of(stash_[i].tokens(), prompt) &&
+            usable(stash_[i].tokens().size(), !stash_[i].logits.empty(), prompt))
+            src.pick = 2, src.len = stash_[i].tokens().size(), src.stash = i;
     return src;
 }
 
@@ -191,7 +191,7 @@ Generator::CheckpointPlan Generator::plan_checkpoints(const std::vector<int32_t>
         const size_t l = std::mismatch(t.begin(), t.begin() + n, prompt.begin()).first - t.begin();
         if (l > lcp && l < t.size()) lcp = l, tail = t.size() - l;
     };
-    for (const Stashed& e : stash_) consider(e.snap.tokens);
+    for (const Stashed& e : stash_) consider(e.tokens());
     for (int s = 0; s < backend_.seqs(); s++)
         consider(backend_.snap_tokens_of(s));  // also conversations in other slots
     constexpr size_t margin = 16;              // tokens at the seam can be merged differently
@@ -210,11 +210,16 @@ void Generator::load_disk_checkpoint(const std::vector<int32_t>& prompt, Source&
     if (!od) return;
     src.len = od->tokens.size();
     const auto ts = Clock::now();
-    make_room(static_cast<double>(backend_.stash_bytes()));
-    Stashed got;
-    if (disk_read(*od, got)) {
+    make_room_for(od->tokens, static_cast<double>(backend_.stash_bytes()));
+    backend::HostSnap raw;
+    std::vector<float> logits;
+    if (disk_read(*od, raw, logits)) {
+        Stashed got;
+        got.snap = dedup_insert(std::move(raw), stash_peers(), backend_.snap_layout(), fingerprint_);
+        got.logits = std::move(logits);
         got.ckpt = true, got.used = ++clock_;
         stash_.push_back(std::move(got));
+        sync_stash_stats();
         src.pick = 2, src.stash = stash_.size() - 1;
         info.disk_ms = ms_since(ts);
         return;
@@ -255,7 +260,12 @@ size_t Generator::restore_chosen(const Source& src, PrefillInfo& info) {
         stash_current();
         const Stashed& got =
             *std::find_if(stash_.begin(), stash_.end(), [&](const Stashed& s) { return s.used == keep_; });
-        backend_.unstash(got.snap);
+        if (got.snap.shared()) {
+            const backend::HostSnap full = materialize_snap(got.snap, backend_.snap_layout());
+            backend_.unstash(full);
+        } else {
+            backend_.unstash(got.snap.local);
+        }
         snap_logits() = got.logits;
         keep_ = 0;
         trim_stash();
@@ -300,7 +310,7 @@ size_t Generator::checkpoint_at(const std::vector<int32_t>& prompt, size_t from,
     stash_current(true, tail);
     if (!tail)  // the one before the fixed end moves with every request, it does not go to the SSD
         for (const Stashed& e : stash_)
-            if (e.ckpt && e.snap.tokens.size() == at) disk_write(e);
+            if (e.ckpt && e.tokens().size() == at) disk_write(e);
     trim_stash();
     info.swap_ms += ms_since(ts);
     info.ckpt = at;

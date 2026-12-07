@@ -46,6 +46,7 @@ Generator::Generator(const ModelBase& m, backend::Backend& be, ref::DFlash* dfl,
     ram_gb_ = backend::prompt_ram_gb();
     im_start_ = tok.find(std::string(chat.turn_start()));
     wm_tables_ = watermark::gate_tables(tok);
+    init_fingerprint();
     if (!disk_dir_.empty()) progress::begin("Checkpoints from the SSD"), disk_scan();
 }
 

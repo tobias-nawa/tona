@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
+#include <format>
+#include <unordered_map>
 #include <utility>
 
 #include "server/checkpoint_file.h"
@@ -18,16 +20,70 @@ bool is_prefix(const std::vector<int32_t>& prefix, const std::vector<int32_t>& f
     return prefix.size() <= full.size() && std::equal(prefix.begin(), prefix.end(), full.begin());
 }
 
+struct BinFile {
+    std::filesystem::file_time_type mtime;
+    std::string path;
+    uintmax_t size = 0;
+    std::vector<std::string> seg_paths;
+};
+
+struct DiskInventory {
+    std::vector<BinFile> bins;
+    std::unordered_map<std::string, uintmax_t> seg_sizes;
+    std::unordered_map<std::string, int> seg_refs;
+    uintmax_t total = 0;
+};
+
+DiskInventory scan_disk_inventory(const std::string& dir, uint64_t fp) {
+    DiskInventory inv;
+    const std::string fp_prefix = std::format("{:016x}-", fp);
+    std::error_code ec;
+    for (const auto& f : std::filesystem::directory_iterator(dir, ec)) {
+        const auto ext = f.path().extension();
+        if (ext != ".bin" && ext != ".seg") continue;
+        std::error_code fec;
+        const auto sz = f.file_size(fec);
+        if (fec) continue;
+        const std::string p = f.path().string();
+        inv.total += sz;
+        if (ext == ".seg") {
+            if (f.path().filename().string().starts_with(fp_prefix)) inv.seg_sizes[p] = sz;
+            continue;
+        }
+        const auto mtime = f.last_write_time(fec);
+        if (fec) continue;
+        BinFile bf{mtime, p, sz, {}};
+        std::vector<SegHash> ids;
+        if (read_checkpoint_seg_refs(p, fp, ids)) {
+            for (const SegHash& id : ids) {
+                const std::string sp = segment_path(dir, fp, id);
+                bf.seg_paths.push_back(sp);
+                inv.seg_refs[sp]++;
+            }
+        }
+        inv.bins.push_back(std::move(bf));
+    }
+    return inv;
+}
+
+void drop_file_and_account(const std::string& path, uintmax_t sz, uintmax_t& total) {
+    std::error_code rec;
+    if (std::filesystem::remove(path, rec) && !rec) total = total >= sz ? total - sz : 0;
+}
+
 }  // namespace
 
 DiskCacheWriter::~DiskCacheWriter() { stop(false); }
 
-void DiskCacheWriter::start(std::string dir, uint64_t fingerprint, double disk_gb, std::vector<OnDisk> initial) {
+void DiskCacheWriter::start(std::string dir, uint64_t fingerprint, double disk_gb, std::vector<OnDisk> initial,
+                            backend::SnapLayout layout, size_t min_prefix_tokens) {
     stop(false);
     std::lock_guard<std::mutex> lock(mu_);
     dir_ = std::move(dir);
     fingerprint_ = fingerprint;
     disk_gb_ = disk_gb;
+    layout_ = std::move(layout);
+    min_prefix_tokens_ = min_prefix_tokens;
     entries_ = std::move(initial);
     pending_.clear();
     queue_.clear();
@@ -76,14 +132,20 @@ bool DiskCacheWriter::has_or_pending(const std::vector<int32_t>& tokens) const {
 }
 
 bool DiskCacheWriter::enqueue(backend::HostSnap snap, std::vector<float> logits) {
+    SharedSnap sh;
+    sh.local = std::move(snap);
+    return enqueue_shared(std::move(sh), std::move(logits));
+}
+
+bool DiskCacheWriter::enqueue_shared(SharedSnap snap, std::vector<float> logits) {
     std::lock_guard<std::mutex> lock(mu_);
     if (!running_ || stop_ || dir_.empty()) return false;
-    const std::string path = checkpoint_path(dir_, fingerprint_, snap.tokens);
+    const std::string path = checkpoint_path(dir_, fingerprint_, snap.local.tokens);
     // The name is a 64-bit hash of the tokens: an existing valid or pending file under it is the same prompt
     // (nothing to do) or a collision (must not be overwritten, a client could aim at another prompt's checkpoint).
-    if (has_locked(path, snap.tokens)) return false;
+    if (has_locked(path, snap.local.tokens)) return false;
     if (queue_.size() >= MAX_QUEUED) return false;
-    pending_.push_back({path, snap.tokens});
+    pending_.push_back({path, snap.local.tokens});
     queue_.push_back({path, std::move(snap), std::move(logits)});
     cv_.notify_one();
     return true;
@@ -135,9 +197,35 @@ void DiskCacheWriter::worker_loop() {
     }
 }
 
+bool DiskCacheWriter::write_segments(const SharedSnap& snap) const {
+    for (const auto& seg : snap.segments) {
+        const std::string sp = segment_path(dir_, fingerprint_, seg->id);
+        if (valid_segment_file(sp, fingerprint_, *seg, layout_)) continue;
+        const std::string tmp = sp + ".tmp";
+        if (!write_segment_file(tmp, fingerprint_, *seg, layout_)) {
+            std::error_code ec;
+            std::filesystem::remove(tmp, ec);
+            return false;
+        }
+        std::error_code rc;
+        std::filesystem::rename(tmp, sp, rc);
+        if (rc) {
+            std::filesystem::remove(tmp, rc);
+            return false;
+        }
+    }
+    return true;
+}
+
 void DiskCacheWriter::process_job(Job& job) {
     const std::string tmp = job.path + ".tmp";
-    if (!write_checkpoint(tmp, fingerprint_, job.logits, job.snap)) {
+    if (layout_.splittable()) promote_suffix_to_segment(job.snap, layout_, fingerprint_, min_prefix_tokens_);
+    bool ok = false;
+    if (job.snap.shared() && layout_.splittable())
+        ok = write_segments(job.snap) && write_shared_checkpoint(tmp, fingerprint_, job.logits, job.snap, layout_);
+    else
+        ok = write_checkpoint(tmp, fingerprint_, job.logits, materialize_snap(job.snap, layout_));
+    if (!ok) {
         fprintf(stderr, "Checkpoint not written: %s\n", job.path.c_str());
         std::error_code ec;
         std::filesystem::remove(tmp, ec);
@@ -152,37 +240,31 @@ void DiskCacheWriter::process_job(Job& job) {
     }
     const std::vector<std::string> removed = prune_files(job.path);
     std::lock_guard<std::mutex> lock(mu_);
-    entries_.push_back({job.path, std::move(job.snap.tokens), !job.logits.empty()});
+    entries_.push_back({job.path, std::move(job.snap.local.tokens), !job.logits.empty()});
     for (const std::string& p : removed) std::erase_if(entries_, [&](const OnDisk& d) { return d.path == p; });
 }
 
-// Makes room: deletes the longest unused files (modification time, renewed on read) until the limit holds
+// Makes room: deletes orphaned .seg files first, then the longest unused .bin files (modification time, renewed on
+// read) along with any .seg files whose on-disk refcount drops to zero, until the deduplicated limit holds.
 std::vector<std::string> DiskCacheWriter::prune_files(const std::string& keep_path) const {
-    std::vector<std::pair<std::filesystem::file_time_type, std::string>> files;
-    uintmax_t total = 0;
-    std::error_code ec;
-    for (const auto& f : std::filesystem::directory_iterator(dir_, ec)) {
-        if (f.path().extension() != ".bin") continue;
-        std::error_code fec;
-        const auto mtime = f.last_write_time(fec);
-        const auto sz = f.file_size(fec);
-        if (!fec) {
-            files.emplace_back(mtime, f.path().string());
-            total += sz;
-        }
+    DiskInventory inv = scan_disk_inventory(dir_, fingerprint_);
+    for (const auto& [sp, sz] : inv.seg_sizes) {
+        if (inv.seg_refs[sp] == 0) drop_file_and_account(sp, sz, inv.total);
     }
-    std::sort(files.begin(), files.end());
+    std::sort(inv.bins.begin(), inv.bins.end(), [](const BinFile& a, const BinFile& b) { return a.mtime < b.mtime; });
     std::vector<std::string> removed;
-    for (const auto& [t, p] : files) {
-        if (static_cast<double>(total) <= disk_gb_ * 1e9) break;
-        if (p == keep_path) continue;
-        std::error_code sec;
-        const auto sz = std::filesystem::file_size(p, sec);
+    for (const BinFile& bf : inv.bins) {
+        if (static_cast<double>(inv.total) <= disk_gb_ * 1e9) break;
+        if (bf.path == keep_path) continue;
         std::error_code rec;
-        std::filesystem::remove(p, rec);
-        if (!rec) {
-            if (!sec && total >= sz) total -= sz;
-            removed.push_back(p);
+        if (!std::filesystem::remove(bf.path, rec) || rec) continue;
+        inv.total = inv.total >= bf.size ? inv.total - bf.size : 0;
+        removed.push_back(bf.path);
+        for (const std::string& sp : bf.seg_paths) {
+            if (--inv.seg_refs[sp] == 0) {
+                const auto it = inv.seg_sizes.find(sp);
+                drop_file_and_account(sp, it != inv.seg_sizes.end() ? it->second : 0, inv.total);
+            }
         }
     }
     return removed;

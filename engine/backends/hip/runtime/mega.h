@@ -114,9 +114,8 @@ public:
     }
     size_t stash_bytes() const override;
     void unstash(const HostSnap& s) override;  // throws on foreign sizes (snap_fits)
-    // does the stash fit this model and context (sizes of state, KV, pool, drafter ring, position)?
     bool snap_fits(const HostSnap& s) const override;
-    // bytes per position in the KV cache: part of the fingerprint of the restore points on the SSD
+    backend::SnapLayout snap_layout() const override;
     size_t kv_row_bytes() const override { return kv_row_; }
     const std::vector<int32_t>& tokens() const override { return tokens_; }  // accepted tokens up to pos()
     // after forward: inputs of feat_layers per token of the pass, [nb][feat_layers * d]

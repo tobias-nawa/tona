@@ -194,6 +194,8 @@ public:
                in.kv.size() == (size_t)in.pos * sizeof(uint64_t) && in.tokens.size() == (size_t)in.pos;
     }
 
+    tona::backend::SnapLayout snap_layout() const override { return {{sizeof(uint64_t)}, 0, 0, 0}; }
+
     size_t state_bytes() const override { return sizeof(uint64_t); }
     size_t dring_bytes() const override { return 0; }
     size_t kv_row_bytes() const override { return sizeof(uint64_t); }

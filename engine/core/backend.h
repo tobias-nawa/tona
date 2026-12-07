@@ -125,6 +125,26 @@ struct HostSnap {
     size_t bytes() const { return state.size() + kv.size() + pool.size() + dring.size(); }
 };
 
+// Plane layout of HostSnap::kv and HostSnap::pool for prefix sharing across checkpoints.
+// HostSnap::kv holds kv_plane_bytes.size() contiguous planes; plane i holds pos * kv_plane_bytes[i] bytes.
+// HostSnap::pool (when pool_planes > 0) holds pool_planes contiguous planes of pool_row_bytes per row, where the
+// first (prefix_tokens / pool_block) rows depend only on tokens [0 .. prefix_tokens).
+// Empty kv_plane_bytes means the backend keeps an opaque layout (stash stores whole buffers).
+struct SnapLayout {
+    std::vector<size_t> kv_plane_bytes;
+    size_t pool_planes = 0;
+    size_t pool_row_bytes = 0;
+    uint32_t pool_block = 0;
+
+    bool splittable() const { return !kv_plane_bytes.empty(); }
+    size_t kv_bytes_per_token() const {
+        size_t s = 0;
+        for (size_t b : kv_plane_bytes) s += b;
+        return s;
+    }
+    bool operator==(const SnapLayout&) const = default;
+};
+
 // Memory and layout for /status and the log
 struct Info {
     std::string name;  // e.g. "hip-gfx1200"
@@ -221,6 +241,7 @@ public:
     virtual size_t stash_bytes() const { return 0; }
     virtual void unstash(const HostSnap&) { throw std::runtime_error("backend: unstash is not supported"); }
     virtual bool snap_fits(const HostSnap&) const { return false; }
+    virtual SnapLayout snap_layout() const { return {}; }
     virtual size_t state_bytes() const { return 0; }
     virtual size_t dring_bytes() const { return 0; }
     virtual size_t kv_row_bytes() const { return 0; }
