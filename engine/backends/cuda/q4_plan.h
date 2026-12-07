@@ -136,7 +136,8 @@ inline int choose_q4_prefill_chunk(int64_t max_ctx, size_t usable, int req_ch) {
 inline void try_plan_q4_borrow(const Hparams& h, size_t expert_bytes, int slots, OffloadPlan& p) {
     const size_t one_layer = static_cast<size_t>(slots) * expert_bytes;
     const int max_borrow = std::max(1, static_cast<int>(h.n_layer / 4));
-    if (p.prefill_pool_bytes == 0 || slots < 16 || one_layer == 0) return;
+    // Never borrow when all experts are resident: resident runners have no offload engine to evict/refill tail layers.
+    if (p.prefill_pool_bytes == 0 || slots >= p.n_expert || slots < 16 || one_layer == 0) return;
     const int bl = static_cast<int>((p.prefill_pool_bytes + one_layer - 1) / one_layer);
     if (bl <= max_borrow) {
         p.borrow_prefill_scratch = true;

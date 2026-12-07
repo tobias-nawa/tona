@@ -160,6 +160,76 @@ DSpark::~DSpark() {
 
 void DSpark::reset_state() {}
 
+size_t DSpark::state_bytes() const {
+    const size_t kvd = (size_t)(nkv_ * hd_) * sizeof(_Float16);
+    size_t bytes = (size_t)d_ * sizeof(float);  // f_rnn_
+    for (int l = 0; l < kLayers; l++)
+        if (layers_[l].is_swa) bytes += 2 * (size_t)layers_[l].ring * kvd;
+    return bytes;
+}
+
+size_t DSpark::kv_row_bytes() const {
+    const size_t kvd = (size_t)(nkv_ * hd_) * sizeof(_Float16);
+    size_t bytes = 0;
+    for (int l = 0; l < kLayers; l++)
+        if (!layers_[l].is_swa) bytes += 2 * kvd;
+    return bytes;
+}
+
+void DSpark::export_state(uint8_t* host, hipStream_t st) const {
+    const size_t fb = (size_t)d_ * sizeof(float);
+    const size_t kvd = (size_t)(nkv_ * hd_) * sizeof(_Float16);
+    HIPCHECK(hipMemcpyAsync(host, f_rnn_, fb, hipMemcpyDeviceToHost, st));
+    host += fb;
+    for (int l = 0; l < kLayers; l++) {
+        if (!layers_[l].is_swa) continue;
+        const size_t rb = (size_t)layers_[l].ring * kvd;
+        HIPCHECK(hipMemcpyAsync(host, layers_[l].K_cache, rb, hipMemcpyDeviceToHost, st));
+        host += rb;
+        HIPCHECK(hipMemcpyAsync(host, layers_[l].V_cache, rb, hipMemcpyDeviceToHost, st));
+        host += rb;
+    }
+}
+
+void DSpark::import_state(const uint8_t* host, hipStream_t st) {
+    const size_t fb = (size_t)d_ * sizeof(float);
+    const size_t kvd = (size_t)(nkv_ * hd_) * sizeof(_Float16);
+    HIPCHECK(hipMemcpyAsync(f_rnn_, host, fb, hipMemcpyHostToDevice, st));
+    host += fb;
+    for (int l = 0; l < kLayers; l++) {
+        if (!layers_[l].is_swa) continue;
+        const size_t rb = (size_t)layers_[l].ring * kvd;
+        HIPCHECK(hipMemcpyAsync(layers_[l].K_cache, host, rb, hipMemcpyHostToDevice, st));
+        host += rb;
+        HIPCHECK(hipMemcpyAsync(layers_[l].V_cache, host, rb, hipMemcpyHostToDevice, st));
+        host += rb;
+    }
+}
+
+void DSpark::export_kv(uint8_t* host, int64_t n_pos, hipStream_t st) const {
+    if (n_pos <= 0) return;
+    const size_t nb = (size_t)n_pos * (size_t)(nkv_ * hd_) * sizeof(_Float16);
+    for (int l = 0; l < kLayers; l++) {
+        if (layers_[l].is_swa) continue;
+        HIPCHECK(hipMemcpyAsync(host, layers_[l].K_cache, nb, hipMemcpyDeviceToHost, st));
+        host += nb;
+        HIPCHECK(hipMemcpyAsync(host, layers_[l].V_cache, nb, hipMemcpyDeviceToHost, st));
+        host += nb;
+    }
+}
+
+void DSpark::import_kv(const uint8_t* host, int64_t n_pos, hipStream_t st) {
+    if (n_pos <= 0) return;
+    const size_t nb = (size_t)n_pos * (size_t)(nkv_ * hd_) * sizeof(_Float16);
+    for (int l = 0; l < kLayers; l++) {
+        if (layers_[l].is_swa) continue;
+        HIPCHECK(hipMemcpyAsync(layers_[l].K_cache, host, nb, hipMemcpyHostToDevice, st));
+        host += nb;
+        HIPCHECK(hipMemcpyAsync(layers_[l].V_cache, host, nb, hipMemcpyHostToDevice, st));
+        host += nb;
+    }
+}
+
 void DSpark::mm_q(const DevMat& m, const float* x, float* y, int rows, hipStream_t st, bool pre_quant) {
     if (rows <= kMaxBlock && matvec_q8_supported(m.type)) {
         if (!pre_quant) quantize_q8(x, (int64_t)rows * m.in, {xq_, xm_}, st);
