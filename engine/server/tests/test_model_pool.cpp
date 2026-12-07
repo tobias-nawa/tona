@@ -1,9 +1,19 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Unit tests for ModelPool multi-model routing, request "model" parsing, and the vision encoder registry hook.
+// Unit tests for ModelPool multi-model routing, exclusive GPU hot-swap serialization, model catalog loading/scanning,
+// request "model" parsing, and the vision encoder registry hook.
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <memory>
+#include <mutex>
+#include <stdexcept>
 #include <string>
+#include <thread>
+#include <vector>
 
 #include "media/image/image_encoder.h"
 #include "server/api.h"
@@ -11,8 +21,34 @@
 #include "testing/test_support.h"
 
 using namespace tona::server;
+namespace fs = std::filesystem;
 
 namespace {
+
+struct Gate {
+    std::mutex mu;
+    std::condition_variable cv;
+    bool entered = false;
+    bool open = false;
+
+    void enter_and_wait() {
+        std::unique_lock lk(mu);
+        entered = true;
+        cv.notify_all();
+        cv.wait(lk, [&] { return open; });
+    }
+    void wait_entered() {
+        std::unique_lock lk(mu);
+        cv.wait(lk, [&] { return entered; });
+    }
+    void release() {
+        {
+            std::lock_guard lk(mu);
+            open = true;
+        }
+        cv.notify_all();
+    }
+};
 
 void test_single_slot_pool() {
     ModelPool pool;
@@ -28,32 +64,215 @@ void test_single_slot_pool() {
     EXPECT(&pool.active() == pool.resolve("tona-coder"));
 }
 
-void test_multi_slot_routing() {
+void test_multi_slot_routing_and_claude_alias() {
     ModelPool pool;
-    pool.set_default_identity("coder", "Coder");
-    ModelSlot& second = pool.add("ornith");
+    pool.set_default_identity("coder-iq1_m", "Coder");
+    pool.add_alias(pool.active(), "qwen3.8-flash-next-coder");
+    ModelSlot& second = pool.add("ornith-1.5-35b-a3b");
+    pool.set_slot_identity(second, "ornith-1.5-35b", "Ornith 1.5");
     EXPECT(pool.size() == 2);
     EXPECT(pool.resolve("") == &pool.active());
     EXPECT(pool.resolve("default") == &pool.active());
-    EXPECT(pool.resolve("coder") == &pool.active());
-    EXPECT(pool.resolve("ornith") == &second);
-    // Multi-model pool rejects unknown model IDs instead of silently misrouting
+    EXPECT(pool.resolve("coder-iq1_m") == &pool.active());
+    EXPECT(pool.resolve("qwen3.8-flash-next-coder") == &pool.active());
+    EXPECT(pool.resolve("ornith-1.5-35b-a3b") == &second);
+    EXPECT(pool.resolve("ornith-1.5-35b") == &second);
+    // Claude Code subagent aliases fall back cleanly to the active slot even in multi-slot mode
+    EXPECT(pool.resolve("claude-sonnet-4-5") == &pool.active());
+    EXPECT(pool.resolve("claude-haiku-4-5") == &pool.active());
+    EXPECT(pool.find("claude-sonnet-4-5") == nullptr);
+    // Unknown non-claude model IDs still return nullptr (404)
     EXPECT(pool.resolve("nonexistent") == nullptr);
     // Adding an existing ID returns the same slot and can promote it to default
-    EXPECT(&pool.add("ornith", true) == &second);
+    EXPECT(&pool.add("ornith-1.5-35b-a3b", true) == &second);
     EXPECT(&pool.active() == &second);
+    EXPECT(pool.is_active(second));
+    EXPECT(pool.resolve("claude-sonnet-4-5") == &second);
     EXPECT(pool.all().size() == 2);
 
     const ModelPool& cpool = pool;
     EXPECT(&cpool.active() == &second);
-    EXPECT(cpool.resolve("ornith") == &second);
+    EXPECT(cpool.resolve("ornith-1.5-35b-a3b") == &second);
     EXPECT(cpool.resolve("nonexistent") == nullptr);
+    EXPECT(cpool.find("ornith-1.5-35b-a3b") == &second);
+    EXPECT(cpool.find("nonexistent") == nullptr);
     const SlotIdentity id = cpool.identity_of(second);
-    EXPECT(id.id == "ornith");
+    EXPECT(id.id == "ornith-1.5-35b-a3b" && id.display_name == "Ornith 1.5");
 
     second.vision_encoder = true;
     second.reset_runtime();
     EXPECT(!second.vision_encoder && second.model == nullptr);
+}
+
+void test_exclusive_swap_drains_before_loading() {
+    ModelPool pool;
+    pool.set_default_identity("model-a", "Model A");
+    ModelSlot& a = pool.active();
+    ModelSlot& b = pool.add("model-b");
+
+    std::mutex ev_mu;
+    std::vector<std::string> events;
+    std::atomic<int> loaded_now{0}, max_loaded{0}, exits{0};
+    auto record = [&](const std::string& e) {
+        std::lock_guard lk(ev_mu);
+        events.push_back(e);
+    };
+    auto on_load = [&](const std::string& name) {
+        const int cur = loaded_now.fetch_add(1) + 1;
+        int prev = max_loaded.load();
+        while (cur > prev && !max_loaded.compare_exchange_weak(prev, cur)) {
+        }
+        record("load:" + name);
+    };
+    auto on_unload = [&](const std::string& name) {
+        loaded_now.fetch_sub(1);
+        record("unload:" + name);
+    };
+
+    LifecycleConfig cfg;
+    cfg.lazy_load = true;
+    cfg.idle_exit = std::chrono::milliseconds(0);  // swap eviction must NOT trigger idle exit
+    a.lifecycle =
+        std::make_unique<ModelLifecycle>(cfg, [&] { on_load("a"); }, [&] { on_unload("a"); }, [&] { exits++; });
+    b.lifecycle =
+        std::make_unique<ModelLifecycle>(cfg, [&] { on_load("b"); }, [&] { on_unload("b"); }, [&] { exits++; });
+
+    // Load A and hold an active request lease on A
+    auto lease_a = pool.acquire_lease(a);
+    EXPECT(static_cast<bool>(lease_a) && a.lifecycle->state() == ModelState::Loaded);
+
+    // Concurrently request B: must wait until lease_a drops, unload A, then load B
+    std::atomic<bool> b_got{false};
+    std::thread req_b([&] {
+        auto res = pool.acquire_lease(b);
+        b_got = static_cast<bool>(res);
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(25));
+    EXPECT(!b_got && a.lifecycle->state() == ModelState::Loaded && b.lifecycle->state() == ModelState::Unloaded);
+
+    // Release lease on A -> swap completes
+    lease_a.lease.release();
+    req_b.join();
+
+    EXPECT(b_got && a.lifecycle->state() == ModelState::Unloaded && b.lifecycle->state() == ModelState::Loaded);
+    EXPECT(&pool.active() == &b);
+    EXPECT(max_loaded.load() == 1);  // never two models in VRAM simultaneously
+    EXPECT(exits.load() == 0);       // swap eviction never triggers idle-exit
+    EXPECT((events == std::vector<std::string>{"load:a", "unload:a", "load:b"}));
+
+    // switch_to back to A drains B and loads A cleanly
+    const SwitchResult sw = pool.switch_to("model-a");
+    EXPECT(sw.found && sw.ok && sw.slot == &a && &pool.active() == &a);
+    EXPECT(a.lifecycle->state() == ModelState::Loaded && b.lifecycle->state() == ModelState::Unloaded);
+    EXPECT(max_loaded.load() == 1);
+    EXPECT(!pool.switch_to("missing").found);
+    pool.shutdown_all();
+}
+
+void test_concurrent_requests_serialize_swap() {
+    ModelPool pool;
+    pool.set_default_identity("model-a", "Model A");
+    ModelSlot& a = pool.active();
+    ModelSlot& b = pool.add("model-b");
+
+    Gate load_b_gate;
+    std::atomic<int> loads_a{0}, unloads_a{0}, loads_b{0}, loaded_now{0}, max_loaded{0}, ok{0};
+    auto track_load = [&](std::atomic<int>& counter) {
+        const int cur = loaded_now.fetch_add(1) + 1;
+        int prev = max_loaded.load();
+        while (cur > prev && !max_loaded.compare_exchange_weak(prev, cur)) {
+        }
+        counter++;
+    };
+    LifecycleConfig cfg;
+    cfg.lazy_load = true;
+    a.lifecycle = std::make_unique<ModelLifecycle>(
+        cfg, [&] { track_load(loads_a); },
+        [&] {
+            loaded_now.fetch_sub(1);
+            unloads_a++;
+        });
+    b.lifecycle = std::make_unique<ModelLifecycle>(
+        cfg,
+        [&] {
+            track_load(loads_b);
+            load_b_gate.enter_and_wait();
+        },
+        [&] { loaded_now.fetch_sub(1); });
+
+    EXPECT(a.lifecycle->load_now().empty());
+    constexpr int kThreads = 6;
+    std::vector<std::thread> threads;
+    threads.reserve(kThreads);
+    for (int i = 0; i < kThreads; i++) {
+        threads.emplace_back([&] {
+            auto res = pool.acquire_lease(b);
+            if (res) ok++;
+        });
+    }
+    load_b_gate.wait_entered();
+    EXPECT(a.lifecycle->state() == ModelState::Unloaded);
+    load_b_gate.release();
+    for (auto& t : threads) t.join();
+
+    EXPECT(ok == kThreads && loads_a == 1 && unloads_a == 1 && loads_b == 1 && max_loaded == 1);
+    pool.shutdown_all();
+}
+
+void test_model_catalog_file_and_dir_scan() {
+    tona::test::TempDir dir("model_catalog");
+    const fs::path models = dir.path() / "models";
+    fs::create_directories(models / "coder-iq1_m");
+    fs::create_directories(models / "ornith-1.5-35b-a3b");
+    fs::create_directories(models / "mtp-q8_0");
+    fs::create_directories(models / "coder-iq1_m-mmproj");
+    fs::create_directories(models / ".hidden");
+
+    const fs::path coder1 = models / "coder-iq1_m" / "Coder-00001-of-00002.gguf";
+    const fs::path coder2 = models / "coder-iq1_m" / "Coder-00002-of-00002.gguf";
+    const fs::path mmproj = models / "coder-iq1_m" / "mmproj-coder.gguf";
+    const fs::path ornith = models / "ornith-1.5-35b-a3b" / "Ornith.gguf";
+    std::ofstream(coder1) << "x";
+    std::ofstream(coder2) << "y";
+    std::ofstream(mmproj) << "m";
+    std::ofstream(ornith) << "o";
+    std::ofstream(models / "mtp-q8_0" / "mtp.gguf") << "d";
+    std::ofstream(models / "coder-iq1_m-mmproj" / "mmproj.gguf") << "v";
+
+    // Directory scan picks shard-1, skips mmproj, drafter dirs, and hidden dirs
+    const auto scanned = scan_models_dir(models.string());
+    EXPECT(scanned.size() == 2);
+    EXPECT(scanned[0].id == "coder-iq1_m" && scanned[0].spec.model_path == coder1.string());
+    EXPECT(scanned[1].id == "ornith-1.5-35b-a3b" && scanned[1].spec.model_path == ornith.string());
+
+    // JSON catalog file loads existing entries and skips missing files
+    const fs::path cat_path = dir.path() / "catalog.json";
+    const json doc = {{"models",
+                       {{{"id", "coder-iq1_m"},
+                         {"display_name", "Coder IQ1_M"},
+                         {"model_path", coder1.string()},
+                         {"drafter_flag", "--mtp"},
+                         {"drafter_path", (models / "mtp-q8_0" / "mtp.gguf").string()},
+                         {"n_ctx", 262144}},
+                        {{"id", "ornith-1.5-35b-a3b"},
+                         {"display_name", "Ornith 1.5"},
+                         {"model_path", ornith.string()},
+                         {"n_ctx", 131072}},
+                        {{"id", "missing-model"}, {"model_path", (models / "missing.gguf").string()}}}}};
+    std::ofstream(cat_path) << doc.dump();
+    const auto loaded = load_model_catalog_file(cat_path.string());
+    EXPECT(loaded.size() == 2 && loaded[0].spec.drafter_flag == "--mtp" && loaded[1].spec.n_ctx == 131072);
+
+    // register_catalog_entries renames the default slot matching primary_path and adds secondary slots lazily
+    ModelPool pool;
+    int new_slots = 0;
+    const size_t added = register_catalog_entries(pool, loaded, coder1.string(), [&](ModelSlot&) { new_slots++; });
+    EXPECT(added == 1 && new_slots == 1 && pool.size() == 2);
+    EXPECT(pool.active().id == "coder-iq1_m" && pool.active().display_name == "Coder IQ1_M");
+    EXPECT(pool.find("ornith-1.5-35b-a3b") != nullptr);
+    // Re-running refresh is idempotent
+    EXPECT(register_catalog_entries(pool, loaded, coder1.string(), [&](ModelSlot&) { new_slots++; }) == 0);
+    EXPECT(new_slots == 1);
 }
 
 void test_request_model_field() {
@@ -77,7 +296,10 @@ void test_encoder_registry_hook() {
 int main() {
     return tona::test::run("model_pool", [] {
         test_single_slot_pool();
-        test_multi_slot_routing();
+        test_multi_slot_routing_and_claude_alias();
+        test_exclusive_swap_drains_before_loading();
+        test_concurrent_requests_serialize_swap();
+        test_model_catalog_file_and_dir_scan();
         test_request_model_field();
         test_encoder_registry_hook();
     });

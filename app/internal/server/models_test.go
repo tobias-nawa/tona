@@ -4,6 +4,7 @@ package server
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/modelctl"
 )
 
@@ -169,5 +171,65 @@ func TestModelRecommendAndChatMissing(t *testing.T) {
 	}
 	if rm, _ := res["model"].(map[string]any); rm == nil || rm["id"] != "bolt" {
 		t.Fatalf("expected model payload in model_missing: %v", res)
+	}
+}
+
+func TestModelUseLiveAndFallback(t *testing.T) {
+	status := http.StatusOK
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/admin/switch" {
+			http.NotFound(w, r)
+			return
+		}
+		w.WriteHeader(status)
+		if status == http.StatusOK {
+			_, _ = w.Write([]byte(`{"status":"switched","model":"coder","display_name":"Coder","n_ctx":131072,"loaded":true}`))
+		} else {
+			_, _ = w.Write([]byte(`{"error":"cannot load"}`))
+		}
+	}))
+	defer srv.Close()
+
+	m, rec := fakeSwitchModels(t)
+	defer m.Close()
+	eng, err := engine.New(srv.URL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newFixture(t, srv.URL, "")
+	f.cfg.Engine = eng
+	f.cfg.Models = m
+	f.h = New(f.cfg)
+	f.login(t)
+
+	// Invalid model id rejected before hitting engine or CLI
+	if e := noteCall(t, f, "POST", "/api/models/use", `{"id":"--bad"}`, http.StatusBadRequest); e["error"] != "bad_id" {
+		t.Fatalf("bad id: %v", e)
+	}
+
+	// Live switch via /admin/switch succeeds immediately and persists with --no-restart
+	res := noteCall(t, f, "POST", "/api/models/use", `{"id":"coder"}`, http.StatusAccepted)
+	if res["live"] != true || res["state"] != "ok" || res["action"] != "use" || res["id"] != "coder" {
+		t.Fatalf("live switch: %v", res)
+	}
+	if got, _ := os.ReadFile(rec); !strings.Contains(string(got), "use coder --no-restart\n") {
+		t.Errorf("expected --no-restart persist, got: %q", got)
+	}
+
+	// 404 from /admin/switch falls back to `tona use <id> --yes` background job
+	status = http.StatusNotFound
+	noteCall(t, f, "POST", "/api/models/use", `{"id":"ornith"}`, http.StatusAccepted)
+	done := waitModelJob(t, f, "ok")
+	if done["id"] != "ornith" || done["action"] != "use" {
+		t.Fatalf("fallback switch job: %v", done)
+	}
+	if got, _ := os.ReadFile(rec); !strings.Contains(string(got), "use ornith --yes\n") {
+		t.Errorf("expected --yes fallback, got: %q", got)
+	}
+
+	// 503 load error surfaces directly without falling back to restart
+	status = http.StatusServiceUnavailable
+	if e := noteCall(t, f, "POST", "/api/models/use", `{"id":"coder"}`, http.StatusServiceUnavailable); e["error"] != "switch_failed" {
+		t.Fatalf("503 switch error: %v", e)
 	}
 }

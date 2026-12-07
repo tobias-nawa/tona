@@ -56,9 +56,13 @@ if [ "$use_hip" = 1 ]; then
     envs=("ROCR_VISIBLE_DEVICES=${ROCR_VISIBLE_DEVICES:-0}" "${envs[@]}")
 fi
 for k in TONA_SEQS TONA_RAM_GB TONA_VRAM_GB TONA_OEA_K0 TONA_ROLE_EFFORT TONA_CLOCK_HOLD TONA_PROMPT_CACHE_GB \
-         TONA_PREFILL_FP8 TONA_DUMP_DIR TONA_PRIORITY TONA_BACKEND TONA_IDLE_UNLOAD_S TONA_IDLE_EXIT_S TONA_LAZY_LOAD; do
+         TONA_PREFILL_FP8 TONA_DUMP_DIR TONA_PRIORITY TONA_BACKEND TONA_IDLE_UNLOAD_S TONA_IDLE_EXIT_S TONA_LAZY_LOAD \
+         TONA_MODELS_CATALOG TONA_MODELS_DIR; do
     [ -n "${!k:-}" ] && envs+=("$k=${!k}")
 done
+if [ -z "${TONA_MODELS_CATALOG:-}" ] && [ -z "${TONA_MODELS_DIR:-}" ] && [ -d "$repo/work/models" ]; then
+    envs+=("TONA_MODELS_DIR=$repo/work/models")
+fi
 # A rare fault can only be assigned to a buffer with the trace of the run that crashed and the GPU dump, so
 # both are on for every start (research/measurements/2026-10-31-moe-sum-fault.md). The trace costs one line per
 # allocation, one file per PID, so no start overwrites another's; the dump (tens of GB) is written only at a crash

@@ -125,7 +125,8 @@ func (s *api) modelInstall(w http.ResponseWriter, r *http.Request) {
 }
 
 // modelUse switches the active model in-process via POST /admin/switch when supported (returning 409 coding_active
-// if a coding agent is active and force is false), and falls back to `tona use <id> --yes` on older servers.
+// if a coding agent is active and force is false) and persists the setting with `tona use <id> --no-restart`,
+// falling back to `tona use <id> --yes` on older servers or when the server is not running.
 func (s *api) modelUse(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		ID    string `json:"id"`
@@ -185,8 +186,14 @@ func (s *api) checkInstalled(w http.ResponseWriter, r *http.Request, id string) 
 func (s *api) tryLiveSwitch(w http.ResponseWriter, r *http.Request, id string, force bool) bool {
 	err := s.cfg.Engine.SwitchModel(r.Context(), id, force)
 	var ce *engine.CodingActiveError
+	var he *engine.HTTPError
 	switch {
 	case err == nil:
+		if s.cfg.Models != nil {
+			if perr := s.cfg.Models.PersistUse(r.Context(), id); perr != nil {
+				log.Printf("models use persist %q: %v", id, perr)
+			}
+		}
 		writeJSON(w, http.StatusAccepted, map[string]any{
 			"action": "use",
 			"id":     id,
@@ -211,6 +218,10 @@ func (s *api) tryLiveSwitch(w http.ResponseWriter, r *http.Request, id string, f
 		return true
 	case errors.Is(err, engine.ErrSwitchUnsupported), errors.Is(err, engine.ErrNotRunning):
 		return false
+	case errors.As(err, &he) && he.Status == http.StatusServiceUnavailable:
+		log.Printf("live switch %q: %v", id, err)
+		writeError(w, http.StatusServiceUnavailable, "switch_failed", he.Message)
+		return true
 	default:
 		log.Printf("live switch %q: %v", id, err)
 		return false

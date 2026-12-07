@@ -22,8 +22,7 @@
 
 - A control center with four pages (Start, Models, Agents, Settings) and commands `status`, `models`, `use`, `config`,
   `doctor` with `--json` and fixed exit codes ([client.md](client.md)).
-- `tona use <model>` restarts the server on another model; it asks first. Switching without cutting running answers is
-  `planned` ([client.md](client.md#switching-the-model-restarts-and-updates)).
+- `tona use <model>` switches the active model live in-process via `POST /admin/switch` when only the model changes, draining active requests before unloading the old model and loading the new one; falls back to a server restart when context or agent count changes ([client.md](client.md#switching-the-model-restarts-and-updates)).
 - Suggests another installed model when the project's languages fit it better; never switches by itself.
 - `TONA_USE` is stored for the client; `TONA_PRIORITY` sets the stash RAM reserve and idle-slot parking on the HIP
   backend, and the arena reserve on Metal when `TONA_RAM_GB` is unset

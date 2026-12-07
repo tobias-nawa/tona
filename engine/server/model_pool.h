@@ -1,10 +1,13 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Pool of loaded/loadable model slots keyed by model ID, each with its own ModelLifecycle.
-// Single-model servers register one default slot; multi-model servers can register additional slots and route
-// OpenAI/Anthropic requests by the requested "model" field.
+// Single-model servers register one default slot; multi-model servers register all installed slots and perform
+// serialized exclusive GPU hot-swaps so at most one model holds VRAM at a time.
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -26,9 +29,20 @@
 
 namespace tona::server {
 
+struct ModelSlotSpec {
+    std::string model_path;
+    std::string drafter_flag;  // "--mtp", "--dflash", or ""
+    std::string drafter_path;
+    std::string mmproj_path;
+    std::string profile_path;
+    int64_t n_ctx = 0;  // 0: inherit ServerOptions::ctx
+};
+
 struct ModelSlot {
     std::string id;
     std::string display_name;
+    std::vector<std::string> aliases;
+    ModelSlotSpec spec;
     // Declaration order is reverse destruction order: lifecycle stops first, then engine/gen/backend/model
     std::unique_ptr<tona::ModelBase> model;
     const ChatFormat* chat = nullptr;
@@ -69,6 +83,13 @@ struct SlotIdentity {
     std::string display_name;
 };
 
+struct SwitchResult {
+    bool found = false;
+    bool ok = false;
+    std::string error;
+    ModelSlot* slot = nullptr;
+};
+
 class ModelPool {
 public:
     ModelPool();
@@ -78,18 +99,41 @@ public:
 
     // Adds a new model slot (or returns an existing slot with the same id).
     ModelSlot& add(std::string id, bool make_default = false);
+    void add_alias(ModelSlot& slot, std::string alias);
     // Updates the default slot's identity once GGUF metadata is loaded.
     void set_default_identity(std::string id, std::string display_name);
-    // Thread-safe snapshot of a slot's identity fields (avoids concurrent reads while set_default_identity runs).
+    // Updates a slot's identity from GGUF metadata: replaces "default" id, else keeps the registered catalog id and
+    // records the GGUF id as an alias so either name routes to the same slot.
+    void set_slot_identity(ModelSlot& slot, std::string id, std::string display_name);
+    // Thread-safe snapshot of a slot's identity fields (avoids concurrent reads while identity updates run).
     SlotIdentity identity_of(const ModelSlot& slot) const;
 
+    void set_active(const ModelSlot& slot);
+    bool is_active(const ModelSlot& slot) const;
+
+    // Exact match on slot id or aliases (no fallback).
+    ModelSlot* find(const std::string& id);
+    const ModelSlot* find(const std::string& id) const;
+
     // Resolves requested_model to a slot:
-    // - empty or "default" -> default slot
-    // - exact id match -> that slot
-    // - single-slot pool -> default slot (preserves Claude Code / OpenAI client compatibility)
+    // - empty or "default" -> active default slot
+    // - exact id or alias match -> that slot
+    // - single-slot pool -> default slot
+    // - multi-slot pool with "claude-*" alias (Claude Code subagents) -> active default slot
     // - multi-slot pool with unknown id -> nullptr
     ModelSlot* resolve(const std::string& requested_model);
     const ModelSlot* resolve(const std::string& requested_model) const;
+
+    // Acquires a lifecycle lease on target, draining and unloading any other loaded slot under swap_mu_ first so at
+    // most one model is loaded in VRAM at once.
+    ModelLifecycle::LeaseResult acquire_lease(ModelSlot& target);
+
+    // Switches the active default slot to id live in-process: drains and unloads any other loaded slot, marks id
+    // active, and loads it synchronously.
+    SwitchResult switch_to(const std::string& id);
+
+    // Shuts down every registered slot's lifecycle thread cleanly.
+    void shutdown_all();
 
     ModelSlot& active();
     const ModelSlot& active() const;
@@ -97,11 +141,35 @@ public:
     size_t size() const;
 
 private:
+    ModelSlot* find_locked(const std::string& id) const;
     ModelSlot* resolve_locked(const std::string& requested_model) const;
+    bool drain_others_locked(const ModelSlot& keep);
 
     mutable std::mutex mu_;
+    std::mutex swap_mu_;  // serializes exclusive unload-then-load transitions across slots
     std::vector<std::unique_ptr<ModelSlot>> slots_;
     size_t default_idx_ = 0;
 };
+
+struct ModelCatalogEntry {
+    std::string id;
+    std::string display_name;
+    ModelSlotSpec spec;
+};
+
+// Reads a JSON catalog file written by tona (either {"models": [...]} or a top-level array).
+// Entries whose model_path does not exist on disk are skipped.
+std::vector<ModelCatalogEntry> load_model_catalog_file(const std::string& path);
+
+// Scans immediate subdirectories of dir (<dir>/<model_id>/*.gguf), skipping drafter/mmproj-only directories and
+// preferring shard 1 (-00001-of-) for split GGUF models.
+std::vector<ModelCatalogEntry> scan_models_dir(const std::string& dir);
+
+// Registers catalog entries into pool. If an entry matches primary_path while the active slot still has the
+// placeholder id "default", renames that slot to the catalog id and fills missing metadata. For every newly added
+// slot, invokes on_new_slot so the caller can attach a ModelLifecycle. Returns the count of newly added slots.
+using SlotInitFn = std::function<void(ModelSlot&)>;
+size_t register_catalog_entries(ModelPool& pool, const std::vector<ModelCatalogEntry>& entries,
+                                const std::string& primary_path, const SlotInitFn& on_new_slot);
 
 }  // namespace tona::server

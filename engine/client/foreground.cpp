@@ -19,12 +19,48 @@
 #include <sstream>
 #include <vector>
 
+#include "core/catalog.h"
+#include "core/flow.h"
 #include "core/release_steps.h"
 #include "core/sys.h"
+#include "third_party/nlohmann/json.hpp"
 
 namespace fs = std::filesystem;
 
 namespace tona::client {
+
+namespace {
+
+// Writes a JSON catalog of every installed model for live hot-swapping in tona-server; returns the path or "".
+std::string write_models_catalog(const Env& env, const install::Settings& s) {
+    nlohmann::json models = nlohmann::json::array();
+    std::error_code ec;
+    for (const install::CatalogEntry& e : install::embedded_catalog()) {
+        if (e.kind != "model" || e.files.empty() || e.id.ends_with("-mmproj")) continue;
+        const fs::path model_file = install::model_dir(env.models_dir, e) / e.files[0].name();
+        if (!fs::is_regular_file(model_file, ec)) continue;
+        nlohmann::json item = {{"id", e.id},
+                               {"display_name", e.title},
+                               {"model_path", model_file.string()},
+                               {"profile_path", env.root + "/profiles/" + e.id + ".bin"},
+                               {"n_ctx", s.ctx}};
+        const std::string kind = e.id == s.model ? s.drafter : install::default_drafter(e.id, s);
+        if (const install::CatalogEntry* d = install::find_entry(install::drafter_entry_id(kind, e.id))) {
+            const fs::path df = install::model_dir(env.models_dir, *d) / d->files[0].name();
+            if (fs::is_regular_file(df, ec)) {
+                item["drafter_flag"] = "--" + kind;
+                item["drafter_path"] = df.string();
+            }
+        }
+        models.push_back(std::move(item));
+    }
+    if (models.empty() || env.state_dir.empty()) return {};
+    const fs::path dest = fs::path(env.state_dir) / "models-catalog.json";
+    const nlohmann::json doc = {{"models", std::move(models)}};
+    return install::write_atomic(dest, doc.dump(2) + "\n", 0644).empty() ? dest.string() : std::string{};
+}
+
+}  // namespace
 
 ForegroundPlan plan_foreground(const Env& env) {
     ForegroundPlan p;
@@ -33,7 +69,7 @@ ForegroundPlan plan_foreground(const Env& env) {
         return p;
     }
     const install::Settings s = load_settings(env);
-    const install::UnitSpec spec = install::unit_spec(s, env.target());
+    install::UnitSpec spec = install::unit_spec(s, env.target());
     if (spec.model_file.empty() || !fs::exists(spec.model_file)) {
         const std::string why = s.model.empty()           ? "no model configured"
                                 : spec.model_file.empty() ? "unknown model " + s.model
@@ -41,6 +77,7 @@ ForegroundPlan plan_foreground(const Env& env) {
         p.error = why + "; run tona setup";
         return p;
     }
+    spec.models_catalog = write_models_catalog(env, s);
     p.launch = install::server_launch(spec, env.macos, env.windows);
     p.ram_gb = spec.ram_gb;
     return p;

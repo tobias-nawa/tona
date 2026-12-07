@@ -1,0 +1,189 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// Unit tests for live model switching (`tona use` via POST /admin/switch + restart fallback), live_switch_model HTTP
+// client, server_models multi-model discovery, and plan_foreground models-catalog generation.
+#include <atomic>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <thread>
+
+#include "base/io/httplib_include.h"
+#include "client/agents/agent_server.h"
+#include "client/commands/commands.h"
+#include "client/foreground.h"
+#include "client/tests/client_testkit.h"
+#include "core/catalog.h"
+#include "core/config.h"
+#include "core/unit.h"
+
+using namespace tona::client;
+using namespace tona::test;
+namespace fs = std::filesystem;
+using nlohmann::json;
+
+namespace {
+
+struct FakeControl : Control {
+    std::vector<std::string> calls;
+    std::string start() override { return calls.emplace_back("start"), ""; }
+    std::string stop() override { return calls.emplace_back("stop"), ""; }
+    std::string restart() override { return calls.emplace_back("restart"), ""; }
+    std::string download(const std::string&, const std::string&, const LineFn&) override { return ""; }
+    std::string remove(const std::string&) override { return ""; }
+};
+
+void test_use_live_switch_and_fallback(const std::string& data_dir) {
+    TempDir dir("live-use");
+    fs::create_directories(dir.path() / "work");
+    Env env = Env::for_checkout(dir.path().string());
+    FakeControl control;
+    Services svc;
+    svc.control = &control;
+    svc.status = [&] { return parse_status(json::parse(read_text(data_dir + "/status-decode.json")), true, ""); };
+    svc.catalog = [] { return test_catalog(); };
+    svc.offer = [] { return test_offer(); };
+    std::ostringstream out, err;
+    Io io{&out, &err, nullptr};
+
+    // Write initial config with explicit ctx (so only the model changes)
+    tona::install::Settings init = load_settings(env);
+    init.ctx_auto = false;
+    init.ctx = 131072;
+    init.seqs = 2;
+    EXPECT(save_settings(env, init).empty());
+
+    // Live switch succeeds even while conversations are running: zero restart, settings persisted
+    std::vector<std::string> live_calls;
+    svc.live_switch = [&](const std::string& id) {
+        live_calls.push_back(id);
+        return LiveSwitchResult{LiveSwitchStatus::Switched, {}};
+    };
+    EXPECT(run_command({"use", "ornith"}, env, svc, io) == kExitOk);
+    EXPECT(live_calls == std::vector<std::string>{"ornith-1.5-35b-a3b"});
+    EXPECT(control.calls.empty());
+    EXPECT(has(out.str(), "Switched to ornith-1.5-35b-a3b live (no server restart)."));
+    EXPECT(tona::install::read_values(env.conf).contains("TONA_MODEL"));
+
+    // Live switch failure returns kExitFailed without restarting
+    out.str(""), err.str("");
+    svc.live_switch = [](const std::string&) { return LiveSwitchResult{LiveSwitchStatus::Failed, "load failed"}; };
+    EXPECT(run_command({"use", "coder-iq1_m"}, env, svc, io) == kExitFailed);
+    EXPECT(has(err.str(), "load failed") && control.calls.empty());
+
+    // Unsupported live switch falls back cleanly to restart confirmation / restart
+    out.str(""), err.str("");
+    svc.live_switch = [](const std::string&) { return LiveSwitchResult{LiveSwitchStatus::Unsupported, {}}; };
+    EXPECT(run_command({"use", "coder-iq1_m"}, env, svc, io) == kExitNeedsConfirm);
+    EXPECT(control.calls.empty());
+    out.str(""), err.str("");
+    EXPECT(run_command({"use", "coder-iq1_m", "--yes"}, env, svc, io) == kExitOk);
+    EXPECT(control.calls == std::vector<std::string>{"restart"});
+    EXPECT(has(out.str(), "Switched to coder-iq1_m, the server restarts."));
+}
+
+void test_live_switch_http_and_server_models() {
+    httplib::Server svr;
+    std::atomic<int> mode{0};
+    std::string got_auth;
+    svr.Post("/admin/switch", [&](const httplib::Request& req, httplib::Response& res) {
+        got_auth = req.get_header_value("Authorization");
+        const int m = mode.load();
+        if (m == 0) {
+            res.status = 200;
+            res.set_content(R"({"status":"switched","model":"ornith-1.5-35b-a3b","loaded":true})", "application/json");
+        } else if (m == 1) {
+            res.status = 404;
+            res.set_content(R"({"error":"model not found"})", "application/json");
+        } else {
+            res.status = 503;
+            res.set_content(R"({"error":"out of vram"})", "application/json");
+        }
+    });
+    svr.Get("/v1/models", [](const httplib::Request&, httplib::Response& res) {
+        res.set_content(
+            R"({"object":"list","data":[
+                {"id":"coder-iq1_m","display_name":"Coder","loaded":false,"active":false,"meta":{"n_ctx":262144},"vision":{"encoder":true}},
+                {"id":"ornith-1.5-35b-a3b","display_name":"Ornith 1.5","loaded":true,"active":true,"meta":{"n_ctx":131072},"vision":{"encoder":false}}
+            ]})",
+            "application/json");
+    });
+    const int port = svr.bind_to_any_port("127.0.0.1");
+    std::thread th([&] { svr.listen_after_bind(); });
+    svr.wait_until_ready();
+
+    TempDir dir("live-http");
+    const fs::path key_file = dir.path() / "api-key";
+    std::ofstream(key_file) << "test-secret-key-12345\n";
+    Env env = Env::for_checkout(dir.path().string());
+    env.port = port;
+    fs::create_directories(fs::path(env.conf).parent_path());
+    std::ofstream(env.conf) << "TONA_API_KEY_FILE=" << key_file.string() << "\n";
+
+    const LiveSwitchResult r0 = live_switch_model(env, "ornith-1.5-35b-a3b");
+    EXPECT(r0.status == LiveSwitchStatus::Switched && got_auth == "Bearer test-secret-key-12345");
+    mode = 1;
+    EXPECT(live_switch_model(env, "missing").status == LiveSwitchStatus::Unsupported);
+    mode = 2;
+    const LiveSwitchResult r2 = live_switch_model(env, "ornith-1.5-35b-a3b");
+    EXPECT(r2.status == LiveSwitchStatus::Failed && r2.error == "out of vram");
+
+    // server_models returns all registered models and server_model_names picks the active one
+    const std::vector<AgentModel> models = server_models(port, "test-secret-key-12345");
+    EXPECT(models.size() == 2);
+    EXPECT(models[0].id == "coder-iq1_m" && models[0].n_ctx == 262144 && models[0].vision && !models[0].active);
+    EXPECT(models[1].id == "ornith-1.5-35b-a3b" && models[1].n_ctx == 131072 && !models[1].vision && models[1].active);
+    std::string active_id, active_name;
+    server_model_names(port, "test-secret-key-12345", active_id, active_name);
+    EXPECT(active_id == "ornith-1.5-35b-a3b" && active_name == "Ornith 1.5");
+    EXPECT(!server_reads_images(port, "test-secret-key-12345"));
+
+    svr.stop();
+    th.join();
+}
+
+void test_plan_foreground_writes_models_catalog() {
+    TempDir dir("fg-catalog");
+    Env rel = Env::for_release((dir.path() / "root").string());
+    rel.conf = (dir.path() / "tona.conf").string();
+    rel.state_dir = (dir.path() / "state").string();
+
+    const tona::install::CatalogEntry* coder = tona::install::find_entry("coder-iq1_m");
+    const tona::install::CatalogEntry* ornith = tona::install::find_entry("ornith-1.5-35b-a3b");
+    EXPECT(coder != nullptr && ornith != nullptr);
+    const fs::path coder_file = tona::install::model_dir(rel.models_dir, *coder) / coder->files[0].name();
+    const fs::path ornith_file = tona::install::model_dir(rel.models_dir, *ornith) / ornith->files[0].name();
+    fs::create_directories(coder_file.parent_path());
+    fs::create_directories(ornith_file.parent_path());
+    std::ofstream(coder_file) << "a";
+    std::ofstream(ornith_file) << "b";
+
+    tona::install::Settings s;
+    s.model = "coder-iq1_m";
+    EXPECT(save_settings(rel, s).empty());
+
+    const ForegroundPlan p = plan_foreground(rel);
+    EXPECT(p.error.empty());
+    bool found_flag = false;
+    std::string cat_path;
+    for (size_t i = 0; i + 1 < p.launch.argv.size(); i++) {
+        if (p.launch.argv[i] == "--models-catalog") {
+            found_flag = true;
+            cat_path = p.launch.argv[i + 1];
+        }
+    }
+    EXPECT(found_flag && fs::exists(cat_path));
+    const json doc = json::parse(read_text(cat_path));
+    EXPECT(doc["models"].size() == 2);
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    const std::string data_dir = argc > 1 ? argv[1] : "";
+    return run("live_switch", [&] {
+        test_use_live_switch_and_fallback(data_dir);
+        test_live_switch_http_and_server_models();
+        test_plan_foreground_writes_models_catalog();
+    });
+}

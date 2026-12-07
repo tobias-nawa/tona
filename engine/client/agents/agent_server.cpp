@@ -53,6 +53,14 @@ void print_journal(std::ostream& err) {
 #endif
 }
 
+const AgentModel* pick_active_model(const std::vector<AgentModel>& list) {
+    for (const AgentModel& m : list)
+        if (m.active) return &m;
+    for (const AgentModel& m : list)
+        if (m.loaded) return &m;
+    return list.empty() ? nullptr : &list.front();
+}
+
 }  // namespace
 
 bool server_answers(int port) {
@@ -72,22 +80,41 @@ int64_t server_context_size(int port) {
     return health.is_object() && health.value("n_ctx", json()).is_number() ? health["n_ctx"].get<int64_t>() : 0;
 }
 
-void server_model_names(int port, const std::string& key, std::string& id, std::string& name) {
+std::vector<AgentModel> server_models(int port, const std::string& key) {
+    std::vector<AgentModel> out;
     const json models = get_json(port, "/v1/models", {{"Authorization", "Bearer " + key}}, 2);
-    if (!models.is_object() || !models.value("data", json()).is_array() || models["data"].empty()) return;
-    const json& first = models["data"][0];
-    if (!first.is_object() || !first.value("id", json()).is_string() || first["id"].get<std::string>().empty()) return;
-    id = first["id"].get<std::string>();
-    const json& display = first.value("display_name", json());
-    name = display.is_string() && !display.get<std::string>().empty() ? display.get<std::string>() : id;
+    if (!models.is_object() || !models.value("data", json()).is_array()) return out;
+    for (const json& item : models["data"]) {
+        if (!item.is_object() || !item.value("id", json()).is_string()) continue;
+        const std::string id = item["id"].get<std::string>();
+        if (id.empty()) continue;
+        AgentModel m;
+        m.id = id;
+        const json& display = item.value("display_name", json());
+        m.name = display.is_string() && !display.get<std::string>().empty() ? display.get<std::string>() : id;
+        const json meta = item.value("meta", json());
+        if (meta.is_object() && meta.value("n_ctx", json()).is_number()) m.n_ctx = meta["n_ctx"].get<int64_t>();
+        const json vision = item.value("vision", json());
+        m.vision = vision.is_object() && vision.value("encoder", false);
+        m.active = item.value("active", false);
+        m.loaded = item.value("loaded", false);
+        out.push_back(std::move(m));
+    }
+    return out;
+}
+
+void server_model_names(int port, const std::string& key, std::string& id, std::string& name) {
+    const std::vector<AgentModel> list = server_models(port, key);
+    if (const AgentModel* active = pick_active_model(list)) {
+        id = active->id;
+        name = active->name;
+    }
 }
 
 bool server_reads_images(int port, const std::string& key) {
-    const json models = get_json(port, "/v1/models", {{"Authorization", "Bearer " + key}}, 2);
-    if (!models.is_object() || !models.value("data", json()).is_array() || models["data"].empty()) return false;
-    const json& first = models["data"][0];
-    const json vision = first.is_object() ? first.value("vision", json()) : json();
-    return vision.is_object() && vision.value("encoder", false);
+    const std::vector<AgentModel> list = server_models(port, key);
+    const AgentModel* active = pick_active_model(list);
+    return active != nullptr && active->vision;
 }
 
 bool wait_until_ready(int port, int wait_s, std::ostream& out, std::ostream& err) {

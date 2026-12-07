@@ -1,6 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Routes that carry no generation: gate, /status, /health, /v1/models, error handling and the request log
+// Routes that carry no generation: gate, /status, /health, /v1/models, /admin/*, error handling and the request log
 #include <cstdio>
 #include <cstdlib>
 
@@ -44,6 +44,19 @@ json lifecycle_json(const ServerContext& ctx, const LifecycleSnapshot& snap) {
             {"idle_exit_s", ctx.opt.idle_exit_s}};
 }
 
+bool json_bool(const json& obj, const char* key) {
+    return obj.contains(key) && obj[key].is_boolean() && obj[key].get<bool>();
+}
+
+void add_coding_fields(const ServerContext& ctx, const std::string& fallback_model, json& out) {
+    const bool coding = ctx.coding.active();
+    out["coding_active"] = coding;
+    if (coding) {
+        const std::string cm = ctx.coding.model();
+        out["coding_model"] = cm.empty() ? fallback_model : cm;
+    }
+}
+
 json status_body(ServerContext& ctx) {
     json ph = json::array();
     for (const auto& p : tona::progress::phases())
@@ -55,7 +68,11 @@ json status_body(ServerContext& ctx) {
     ModelSlot& slot = ctx.active();
     const auto lease = slot.lifecycle ? slot.lifecycle->try_lease() : ModelLifecycle::Lease{};
     const bool loaded = slot.lifecycle ? static_cast<bool>(lease) : ctx.ready.load();
-    json out = {{"ready", loaded}, {"uptime", tona::progress::now()}, {"phases", ph}, {"system", system_status()}};
+    json out = {{"ready", loaded},
+                {"model_id", slot_model_id(ctx, slot)},
+                {"uptime", tona::progress::now()},
+                {"phases", ph},
+                {"system", system_status()}};
     if (slot.lifecycle) {
         const LifecycleSnapshot snap = slot.lifecycle->snapshot();
         out["state"] = model_state_name(snap.state);
@@ -68,6 +85,7 @@ json status_body(ServerContext& ctx) {
     }
     if (loaded && slot.engine) out.update(slot.engine->status());
     out["vision"] = loaded ? vision_json(slot) : json{{"loaded", false}};
+    add_coding_fields(ctx, slot_model_id(ctx, slot), out);
     return out;
 }
 
@@ -89,37 +107,46 @@ bool browser_guard(const ServerContext& ctx, const httplib::Request& req, httpli
     return false;
 }
 
-int64_t context_of(const ServerContext& ctx, const ModelSlot& slot, bool loaded) {
+int64_t slot_n_ctx(const ServerContext& ctx, const ModelSlot& slot, bool loaded) {
     if (loaded && slot.engine) return slot.engine->max_ctx();
     if (ctx.embedding) return (int64_t)tona::qwen3_embed::kMaxSeqTokens;
-    return ctx.opt.ctx;
+    return slot.spec.n_ctx > 0 ? slot.spec.n_ctx : ctx.opt.ctx;
 }
 
 void handle_health(ServerContext& ctx, httplib::Response& res) {
     ModelSlot& slot = ctx.active();
+    const std::string active_id = slot_model_id(ctx, slot);
     const auto lease = slot.lifecycle ? slot.lifecycle->try_lease() : ModelLifecycle::Lease{};
     if (slot.lifecycle && !lease) {
         const ModelState st = slot.lifecycle->state();
+        const int64_t n_ctx = slot_n_ctx(ctx, slot, false);
         if (st == ModelState::Unloaded) {
             res.set_content(
-                json({{"status", "idle"}, {"state", "unloaded"}, {"n_ctx", context_of(ctx, slot, false)}}).dump(),
+                json({{"status", "idle"}, {"state", "unloaded"}, {"model", active_id}, {"n_ctx", n_ctx}}).dump(),
                 "application/json");
             return;
         }
         res.status = 503;
         res.set_header("Retry-After", "5");
-        res.set_content(json({{"status", model_state_name(st)}}).dump(), "application/json");
+        res.set_content(
+            json({{"status", model_state_name(st)}, {"state", model_state_name(st)}, {"model", active_id}}).dump(),
+            "application/json");
         return;
     }
-    res.set_content(json({{"status", "ok"}, {"n_ctx", context_of(ctx, slot, true)}}).dump(), "application/json");
+    const int64_t n_ctx = slot_n_ctx(ctx, slot, true);
+    json body = {{"status", "ok"}, {"state", "loaded"}, {"model", active_id}, {"n_ctx", n_ctx}};
+    add_coding_fields(ctx, active_id, body);
+    res.set_content(body.dump(), "application/json");
 }
 
-json model_entry_json(const ServerContext& ctx, const ModelSlot& slot, bool loaded) {
-    const int64_t n_ctx = context_of(ctx, slot, loaded);
+json model_entry_json(const ServerContext& ctx, const ModelSlot& slot, bool loaded, const char* state_name) {
+    const int64_t n_ctx = slot_n_ctx(ctx, slot, loaded);
     const bool has_vision = loaded && slot.tower && slot.vision_encoder;
     const SlotIdentity ident = ctx.pool.identity_of(slot);
     const std::string id = (ident.id.empty() || ident.id == "default") ? model_id() : ident.id;
-    const std::string display = ident.display_name.empty() ? model_display_name() : ident.display_name;
+    const std::string display = ident.display_name.empty()
+                                    ? (ident.id.empty() || ident.id == "default" ? model_display_name() : id)
+                                    : ident.display_name;
     // Both shapes in one: OpenAI (object) and Anthropic (type, display_name)
     return {{"id", id},
             {"object", "model"},
@@ -127,6 +154,9 @@ json model_entry_json(const ServerContext& ctx, const ModelSlot& slot, bool load
             {"owned_by", "local"},
             {"display_name", display},
             {"created_at", "2026-10-23T00:00:00Z"},
+            {"loaded", loaded},
+            {"active", ctx.pool.is_active(slot)},
+            {"state", state_name},
             {"meta", {{"n_ctx", n_ctx}}},
             // llama.cpp's and OpenRouter's way of saying what a model reads, for clients that detect it
             {"architecture",
@@ -136,17 +166,19 @@ json model_entry_json(const ServerContext& ctx, const ModelSlot& slot, bool load
 }
 
 void handle_models(ServerContext& ctx, httplib::Response& res) {
+    const std::vector<ModelSlot*> slots = ctx.pool.all();
     json list = json::array();
-    for (ModelSlot* slot : ctx.pool.all()) {
+    for (ModelSlot* slot : slots) {
         const auto lease = slot->lifecycle ? slot->lifecycle->try_lease() : ModelLifecycle::Lease{};
-        if (slot->lifecycle && !lease && slot->lifecycle->state() != ModelState::Unloaded) {
+        const ModelState st = slot->lifecycle ? slot->lifecycle->state() : ModelState::Loaded;
+        if (slots.size() == 1 && slot->lifecycle && !lease && st != ModelState::Unloaded) {
             res.status = 503;
             res.set_header("Retry-After", "5");
-            res.set_content(json({{"status", model_state_name(slot->lifecycle->state())}}).dump(), "application/json");
+            res.set_content(json({{"status", model_state_name(st)}}).dump(), "application/json");
             return;
         }
         const bool loaded = !slot->lifecycle || static_cast<bool>(lease);
-        list.push_back(model_entry_json(ctx, *slot, loaded));
+        list.push_back(model_entry_json(ctx, *slot, loaded, model_state_name(loaded ? ModelState::Loaded : st)));
     }
     res.set_content(json({{"object", "list"}, {"data", list}, {"has_more", false}}).dump(), "application/json");
 }
@@ -165,6 +197,41 @@ void handle_admin_unload(ServerContext& ctx, httplib::Response& res) {
     const bool done = slot.lifecycle->request_unload();
     res.status = done ? 200 : 202;
     res.set_content(json({{"status", done ? "unloaded" : "unloading_when_idle"}}).dump(), "application/json");
+}
+
+void handle_admin_switch(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
+    const json body = json::parse(req.body, nullptr, false);
+    const std::string want =
+        body.is_object() && body.contains("model") && body["model"].is_string() ? body["model"].get<std::string>() : "";
+    if (want.empty()) return send_error(res, 400, {{"error", R"(POST {"model": "<id>"})"}});
+    if (json_bool(body, "if_idle") && !json_bool(body, "force") && ctx.coding.active()) {
+        const std::string cm = ctx.coding.model();
+        return send_error(res, 409,
+                          {{"error", "coding_active"}, {"model", cm.empty() ? slot_model_id(ctx, ctx.active()) : cm}});
+    }
+    const SwitchResult sw = ctx.pool.switch_to(want);
+    if (!sw.found) return send_error(res, 404, {{"error", sw.error}});
+    if (!sw.ok) return send_error(res, 503, {{"status", "error"}, {"error", sw.error}});
+    const ModelSlot& slot = *sw.slot;
+    const auto lease = slot.lifecycle ? slot.lifecycle->try_lease() : ModelLifecycle::Lease{};
+    const bool loaded = !slot.lifecycle || static_cast<bool>(lease);
+    const SlotIdentity ident = ctx.pool.identity_of(slot);
+    const std::string id = slot_model_id(ctx, slot);
+    const std::string display = ident.display_name.empty() ? id : ident.display_name;
+    res.set_content(json({{"status", "switched"},
+                          {"model", id},
+                          {"display_name", display},
+                          {"loaded", loaded},
+                          {"state", loaded ? "loaded" : "unloaded"},
+                          {"n_ctx", slot_n_ctx(ctx, slot, loaded)}})
+                        .dump(),
+                    "application/json");
+}
+
+void handle_admin_refresh(ServerContext& ctx, httplib::Response& res) {
+    if (!ctx.refresh_models) return send_error(res, 501, {{"error", "model catalog not configured"}});
+    const size_t added = ctx.refresh_models();
+    res.set_content(json({{"status", "ok"}, {"added", added}, {"total", ctx.pool.size()}}).dump(), "application/json");
 }
 
 }  // namespace
@@ -220,7 +287,7 @@ void detect_route(ServerContext& ctx, const httplib::Request& req, httplib::Resp
     ModelSlot& slot = ctx.active();
     std::shared_ptr<ModelLifecycle::Lease> lease;
     if (slot.lifecycle) {
-        lease = acquire_request_lease(slot, res, false);
+        lease = acquire_request_lease(ctx, slot, res, false);
         if (!lease) return;
     }
     if (!ctx.ready || !slot.tok) {
@@ -257,6 +324,10 @@ void register_status_routes(ServerContext& ctx) {
                  [&ctx](const httplib::Request&, httplib::Response& res) { handle_admin_load(ctx, res); });
     ctx.svr.Post("/admin/unload",
                  [&ctx](const httplib::Request&, httplib::Response& res) { handle_admin_unload(ctx, res); });
+    ctx.svr.Post("/admin/switch",
+                 [&ctx](const httplib::Request& req, httplib::Response& res) { handle_admin_switch(ctx, req, res); });
+    ctx.svr.Post("/admin/models/refresh",
+                 [&ctx](const httplib::Request&, httplib::Response& res) { handle_admin_refresh(ctx, res); });
     // An exception in a handler goes to the log and to the client as an error in the API's format, instead of an empty
     // 500
     ctx.svr.set_exception_handler([](const httplib::Request& req, httplib::Response& res, std::exception_ptr ep) {

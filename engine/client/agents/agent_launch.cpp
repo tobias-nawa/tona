@@ -286,6 +286,26 @@ int spawn_agent(const AgentCommand& cmd, const std::string& cwd, std::ostream& e
 #endif
 }
 
+namespace {
+
+void populate_server_models(int port, AgentContext& c) {
+    c.models = server_models(port, c.key);
+    if (c.models.empty()) {
+        server_model_names(port, c.key, c.model_id, c.model_name);
+        c.vision = server_reads_images(port, c.key);
+        return;
+    }
+    const AgentModel* active = &c.models.front();
+    for (const AgentModel& m : c.models)
+        if (m.active) active = &m;
+    c.model_id = active->id;
+    c.model_name = active->name;
+    c.vision = active->vision;
+    if (c.n_ctx == 0 && active->n_ctx > 0) c.n_ctx = active->n_ctx;
+}
+
+}  // namespace
+
 int run_agent(const Env& env, Control& control, const std::vector<std::string>& args, LaunchIo& io,
               const LaunchOptions& options) {
     const std::string agent = args.empty() ? "" : args[0];
@@ -310,8 +330,7 @@ int run_agent(const Env& env, Control& control, const std::vector<std::string>& 
     c.port = env.port;
     c.key = read_key(env);
     c.n_ctx = server_context_size(env.port);
-    server_model_names(env.port, c.key, c.model_id, c.model_name);
-    c.vision = server_reads_images(env.port, c.key);
+    populate_server_models(env.port, c);
     c.project = project_of(cwd);
     c.state_dir = env.state_dir;
     c.hint_file = env.state_dir + "/agent-hint.md";

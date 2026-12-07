@@ -6,6 +6,8 @@
 #include <filesystem>
 #include <format>
 
+#include "base/env.h"
+#include "base/io/httplib_include.h"
 #include "client/settings.h"
 #include "core/catalog.h"
 #include "core/config.h"
@@ -14,6 +16,7 @@
 #include "core/policy/use_policy.h"
 #include "core/space.h"
 #include "core/sys.h"
+#include "third_party/nlohmann/json.hpp"
 
 namespace fs = std::filesystem;
 
@@ -121,7 +124,49 @@ const install::ModelInfo* find_model(const std::vector<install::ModelInfo>& cata
     return nullptr;
 }
 
+std::string read_switch_api_key(const Env& env) {
+    const install::Values conf = install::read_values(env.conf);
+    const char* env_file = tona::env::text("TONA_API_KEY_FILE");
+    std::string file;
+    if (env_file && *env_file) {
+        file = env_file;
+    } else if (const auto it = conf.find("TONA_API_KEY_FILE"); it != conf.end() && !it->second.empty()) {
+        file = it->second;
+    } else {
+        file = install::config_dir() + "/api-key";
+    }
+    if (file.empty() || file == "none") return {};
+    std::string key = install::read_file(file);
+    while (!key.empty() && (key.back() == '\n' || key.back() == '\r')) key.pop_back();
+    return key;
+}
+
+std::string extract_switch_error(const std::string& body, int status) {
+    const nlohmann::json j = nlohmann::json::parse(body, nullptr, false);
+    if (j.is_object() && j.contains("error")) {
+        if (j["error"].is_string()) return j["error"].get<std::string>();
+        if (j["error"].is_object() && j["error"].contains("message") && j["error"]["message"].is_string())
+            return j["error"]["message"].get<std::string>();
+    }
+    return "server answered " + std::to_string(status);
+}
+
 }  // namespace
+
+LiveSwitchResult live_switch_model(const Env& env, const std::string& model_id) {
+    httplib::Client cli("http://127.0.0.1:" + std::to_string(env.port));
+    cli.set_connection_timeout(2, 0);
+    cli.set_read_timeout(180, 0);
+    httplib::Headers headers;
+    if (const std::string key = read_switch_api_key(env); !key.empty())
+        headers.emplace("Authorization", "Bearer " + key);
+    const std::string payload = nlohmann::json({{"model", model_id}}).dump();
+    const auto res = cli.Post("/admin/switch", headers, payload, "application/json");
+    if (!res) return {LiveSwitchStatus::Unsupported, {}};
+    if (res->status == 200) return {LiveSwitchStatus::Switched, {}};
+    if (res->status == 404 || res->status == 405 || res->status == 501) return {LiveSwitchStatus::Unsupported, {}};
+    return {LiveSwitchStatus::Failed, extract_switch_error(res->body, res->status)};
+}
 
 std::string space_error(const std::string& what, uint64_t need, uint64_t free_bytes) {
     if (need == 0 || free_bytes >= need + install::kBufferBytes) return {};
@@ -141,8 +186,8 @@ std::string model_id_of_file(const std::vector<install::ModelInfo>& catalog, con
     return {};
 }
 
-std::string prepare_switch(const Env& env, const std::vector<install::ModelInfo>& catalog,
-                           const std::string& model_id) {
+std::string plan_switch_settings(const Env& env, const std::vector<install::ModelInfo>& catalog,
+                                 const std::string& model_id, install::Settings& out) {
     const install::ModelInfo* m = find_model(catalog, model_id);
     if (!m || m->kind != "model") return "unknown model: " + model_id;
     install::Settings s = load_settings(env);
@@ -163,6 +208,14 @@ std::string prepare_switch(const Env& env, const std::vector<install::ModelInfo>
     s.drafter = drafter_kind;
     // "auto" is planned per model (its own pinning limit): the context of the old model does not carry over
     if (s.ctx_auto) local_resolver(env)(s);
+    out = std::move(s);
+    return {};
+}
+
+std::string prepare_switch(const Env& env, const std::vector<install::ModelInfo>& catalog,
+                           const std::string& model_id) {
+    install::Settings s;
+    if (const std::string err = plan_switch_settings(env, catalog, model_id, s); !err.empty()) return err;
     return save_settings(env, s);
 }
 

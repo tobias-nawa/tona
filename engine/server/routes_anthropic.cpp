@@ -67,7 +67,13 @@ struct Collector {
     }
 };
 
-void respond_plain(Job& job, const Request& q, const std::string& id, const ChatFormat& fmt,
+struct ReplyMeta {
+    std::string id;
+    std::string model;
+    std::shared_ptr<CodingActivity::Guard> coding;
+};
+
+void respond_plain(Job& job, const Request& q, const ReplyMeta& meta, const ChatFormat& fmt,
                    const httplib::Request& req, httplib::Response& res) {
     Collector col(fmt, q);
     drain(
@@ -86,10 +92,11 @@ void respond_plain(Job& job, const Request& q, const std::string& id, const Chat
         content.insert(content.begin(), json{{"type", "thinking"}, {"thinking", col.thinking}, {"signature", "tona"}});
     bool tools = false;
     for (const auto& b : content) tools = tools || b["type"] == "tool_use";
-    json out = {{"id", id},
+    if (tools && meta.coding) meta.coding->mark_tool_use();
+    json out = {{"id", meta.id},
                 {"type", "message"},
                 {"role", "assistant"},
-                {"model", model_id()},
+                {"model", meta.model},
                 {"content", content},
                 {"stop_reason", stop_reason(job, tools)},
                 {"stop_sequence", stop_sequence(job)},
@@ -169,16 +176,21 @@ struct EventStream {
     }
 };
 
-void stream_message(Job& job, const Request& q, const std::string& id, const ChatFormat& fmt, httplib::DataSink& sink) {
+void finish_stream(httplib::DataSink& sink, const std::shared_ptr<CodingActivity::Guard>& coding) {
+    if (coding) coding->release();
+    sink.done();
+}
+
+void stream_message(Job& job, const Request& q, const ReplyMeta& meta, const ChatFormat& fmt, httplib::DataSink& sink) {
     EventStream es(sink);
     // message_start right away, so the client sees bytes during the prefill; the split into computed and reused
     // tokens follows in message_delta
     es.put("message_start", {{"type", "message_start"},
                              {"message",
-                              {{"id", id},
+                              {{"id", meta.id},
                                {"type", "message"},
                                {"role", "assistant"},
-                               {"model", model_id()},
+                               {"model", meta.model},
                                {"content", json::array()},
                                {"stop_reason", nullptr},
                                {"stop_sequence", nullptr},
@@ -188,7 +200,7 @@ void stream_message(Job& job, const Request& q, const std::string& id, const Cha
                                  {"cache_creation_input_tokens", 0},
                                  {"output_tokens", 0}}}}}});
     if (!wait_started(job, [&] { return es.put("ping", {{"type", "ping"}}); })) {
-        sink.done();
+        finish_stream(sink, meta.coding);
         return;
     }
     std::string early;  // error before the first token; job.error is only final once done, and read under mu
@@ -198,7 +210,7 @@ void stream_message(Job& job, const Request& q, const std::string& id, const Cha
     }
     if (!early.empty()) {
         es.put("error", anthropic_error("api_error", early));
-        sink.done();
+        finish_stream(sink, meta.coding);
         return;
     }
     const auto parser = fmt.make_parser(q.thinking, q.tools);
@@ -212,11 +224,12 @@ void stream_message(Job& job, const Request& q, const std::string& id, const Cha
         },
         [&] { return sink.is_writable(); }, [&] { return sink.write(kParkedSse.data(), kParkedSse.size()); });
     if (job.cancel.load()) {
-        sink.done();
+        finish_stream(sink, meta.coding);
         return;
     }
     es.emit(p.finish());
     es.close();
+    if (es.tools && meta.coding) meta.coding->mark_tool_use();
     if (!job.error.empty()) es.put("error", anthropic_error("api_error", job.error));
     es.put("message_delta",
            {{"type", "message_delta"},
@@ -226,14 +239,14 @@ void stream_message(Job& job, const Request& q, const std::string& id, const Cha
               {"cache_read_input_tokens", job.info.reused},
               {"output_tokens", job.out_tokens}}}});
     es.put("message_stop", {{"type", "message_stop"}});
-    sink.done();
+    finish_stream(sink, meta.coding);
 }
 
 void handle_messages(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
     dump_request(req);
     ModelSlot* slot = resolve_request_slot(ctx, req.body, res, false);
     if (!slot) return;
-    const auto lease = acquire_request_lease(*slot, res, false);
+    const auto lease = acquire_request_lease(ctx, *slot, res, false);
     if (!lease) return;
     Request q;
     auto job = std::make_shared<Job>();
@@ -246,14 +259,17 @@ void handle_messages(ServerContext& ctx, const httplib::Request& req, httplib::R
                                                                  job->prompt.size() + 8, slot->engine->max_ctx())));
     configure_job(*job, q, slot->chat);
     slot->engine->submit(job);
-    const std::string id = rand_id("msg_");
-    if (!q.stream) return respond_plain(*job, q, id, *slot->chat, req, res);
+    const std::string smodel = slot_model_id(ctx, *slot);
+    std::shared_ptr<CodingActivity::Guard> coding;
+    if (is_coding_agent_request(req)) coding = std::make_shared<CodingActivity::Guard>(ctx.coding.enter(smodel));
+    const ReplyMeta meta{rand_id("msg_"), smodel, std::move(coding)};
+    if (!q.stream) return respond_plain(*job, q, meta, *slot->chat, req, res);
     res.set_header("Cache-Control", "no-cache");
-    res.set_chunked_content_provider("text/event-stream",
-                                     [job, lease, q = q, id = id, fmt = slot->chat](size_t, httplib::DataSink& sink) {
-                                         stream_message(*job, q, id, *fmt, sink);
-                                         return true;
-                                     });
+    res.set_chunked_content_provider(
+        "text/event-stream", [job, lease, q = q, meta = meta, fmt = slot->chat](size_t, httplib::DataSink& sink) {
+            stream_message(*job, q, meta, *fmt, sink);
+            return true;
+        });
 }
 
 }  // namespace
@@ -262,7 +278,7 @@ void register_anthropic_routes(ServerContext& ctx) {
     ctx.svr.Post("/v1/messages/count_tokens", [&ctx](const httplib::Request& req, httplib::Response& res) {
         ModelSlot* slot = resolve_request_slot(ctx, req.body, res, false);
         if (!slot) return;
-        const auto lease = acquire_request_lease(*slot, res, false);
+        const auto lease = acquire_request_lease(ctx, *slot, res, false);
         if (!lease) return;
         try {
             const Request q = from_anthropic(json::parse(req.body), ctx.opt.think_default);

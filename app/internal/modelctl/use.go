@@ -5,6 +5,7 @@ package modelctl
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -69,4 +70,17 @@ func (c *Controller) workUse(id string) {
 		c.job.State = "ok"
 	}
 	c.job.Finished = c.now()
+}
+
+// PersistUse saves id as the active model via `tona use <id> --no-restart` after a live /admin/switch.
+func (c *Controller) PersistUse(ctx context.Context, id string) error {
+	if !idPattern.MatchString(id) {
+		return ErrID
+	}
+	ctx, cancel := context.WithTimeout(ctx, previewLimit)
+	defer cancel()
+	if _, err := c.run(ctx, c.bin, "use", id, "--no-restart"); err != nil {
+		return fmt.Errorf("tona use --no-restart: %w", err)
+	}
+	return nil
 }

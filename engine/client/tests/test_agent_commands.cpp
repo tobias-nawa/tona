@@ -177,6 +177,37 @@ void test_pi_creates_its_directory_and_file() {
     EXPECT(json::parse(read_text(c.settings.pi_dir + "/models.json"))["providers"].contains("tona"));
 }
 
+void test_pi_and_opencode_expose_all_installed_models() {
+    TempDir dir("agent-multi");
+    AgentContext c = context(dir.path().string());
+    c.model_id = "ornith-1.5-35b-a3b";
+    c.model_name = "Ornith 1.5";
+    c.models = {
+        {"coder-iq1_m", "Qwen3.8 Coder", 262144, true, true, false, false},
+        {"ornith-1.5-35b-a3b", "Ornith 1.5", 131072, true, false, true, true},
+        {"qwen4-35b-a3b", "Qwen4 35B", 0, true, false, false, false},
+    };
+    AgentCommand pi_cmd;
+    EXPECT(pi_command(c, {}, pi_cmd).empty());
+    const json doc = json::parse(read_text(c.settings.pi_dir + "/models.json"));
+    const json& models = doc["providers"]["tona"]["models"];
+    EXPECT(models.size() == 3);
+    EXPECT(models[0]["id"] == "coder-iq1_m" && models[0]["name"] == "Qwen3.8 Coder" && models[0]["reasoning"] == true &&
+           models[0]["contextWindow"] == 262144);
+    EXPECT(models[1]["id"] == "ornith-1.5-35b-a3b" && models[1]["contextWindow"] == 131072);
+    EXPECT(models[2]["id"] == "qwen4-35b-a3b" && models[2]["contextWindow"] == c.n_ctx);
+    EXPECT(pi_cmd.args[0] == "--model" && pi_cmd.args[1] == "tona/ornith-1.5-35b-a3b");
+
+    AgentCommand oc_cmd;
+    EXPECT(opencode_command(c, {}, oc_cmd).empty());
+    const json oc = json::parse(env_of(oc_cmd, "OPENCODE_CONFIG_CONTENT"));
+    const json& om = oc["provider"]["tona"]["models"];
+    EXPECT(om.size() == 3 && om.contains("coder-iq1_m") && om.contains("ornith-1.5-35b-a3b") &&
+           om.contains("qwen4-35b-a3b"));
+    EXPECT(om["coder-iq1_m"]["attachment"] == true && !om["ornith-1.5-35b-a3b"].contains("attachment"));
+    EXPECT(oc["model"] == "tona/ornith-1.5-35b-a3b");
+}
+
 void test_files_that_cannot_be_written_are_errors() {
     TempDir dir("agent-write");
     const std::string d = dir.path().string();
@@ -214,6 +245,7 @@ int main() {
         test_junie_writes_its_model_profile();
         test_pi_keeps_the_other_providers();
         test_pi_creates_its_directory_and_file();
+        test_pi_and_opencode_expose_all_installed_models();
         test_files_that_cannot_be_written_are_errors();
         test_launcher_program_by_layout();
         test_agent_names();

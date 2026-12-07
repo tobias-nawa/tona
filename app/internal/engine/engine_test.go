@@ -284,3 +284,26 @@ func TestCompleteJSONSendsResponseFormatSchema(t *testing.T) {
 		}
 	}
 }
+
+func TestSwitchModelCallsAdminSwitch(t *testing.T) {
+	var gotPath, gotBody, gotAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotAuth = r.Header.Get("Authorization")
+		b, _ := io.ReadAll(r.Body)
+		gotBody = string(b)
+		_, _ = io.WriteString(w, `{"status":"switched","model":"qwen4-35b-a3b","display_name":"Qwen4 35B","state":"loaded","n_ctx":131072,"loaded":true}`)
+	}))
+	defer srv.Close()
+	c, err := New(srv.URL, "secret-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SwitchModel(context.Background(), "qwen4-35b-a3b", true); err != nil {
+		t.Fatal(err)
+	}
+	if gotPath != "/admin/switch" || gotAuth != "Bearer secret-key" ||
+		!strings.Contains(gotBody, `"qwen4-35b-a3b"`) || !strings.Contains(gotBody, `"force":true`) {
+		t.Fatalf("unexpected request: path=%q auth=%q body=%q", gotPath, gotAuth, gotBody)
+	}
+}
