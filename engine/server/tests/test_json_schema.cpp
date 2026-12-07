@@ -355,14 +355,24 @@ VocabIndex make_adversarial_vocab(int32_t& eos_id) {
     return VocabIndex::from_pieces(pieces, {eos_id});
 }
 
-void verify_adversarial_json(std::string_view name, const json& parsed) {
+// Verifies a parsed JSON number has no decimal or exponent (nlohmann::json promotes >64-bit integers to float).
+bool raw_field_is_integer(std::string_view raw, std::string_view key) {
+    const size_t k = raw.find(key);
+    const size_t c = k == std::string_view::npos ? std::string_view::npos : raw.find(':', k + key.size());
+    const size_t s = c == std::string_view::npos ? std::string_view::npos : raw.find_first_not_of(" \t\n\r", c + 1);
+    if (s == std::string_view::npos) return false;
+    const size_t e = raw.find_first_of(",}] \t\n\r", s);
+    return raw.substr(s, e - s).find_first_of(".eE") == std::string_view::npos;
+}
+
+void verify_adversarial_json(std::string_view name, std::string_view raw, const json& parsed) {
     EXPECT(parsed.is_object());
     if (name == "invoice") {
         EXPECT(parsed.size() == 7 && parsed.at("sender").is_string() && parsed.at("amount").is_number());
         const std::string cur = parsed.at("currency").get<std::string>();
         EXPECT(cur == "EUR" || cur == "USD" || cur == "CHF");
     } else if (name == "tax") {
-        EXPECT(parsed.size() == 5 && parsed.at("tax_year").is_number_integer());
+        EXPECT(parsed.size() == 5 && parsed.at("tax_year").is_number() && raw_field_is_integer(raw, "\"tax_year\""));
         const std::string dir = parsed.at("direction").get<std::string>();
         EXPECT(dir == "refund" || dir == "payment");
     } else if (name == "contract") {
@@ -403,7 +413,7 @@ void run_adversarial_trial(const VocabIndex& vocab, int32_t eos_id, std::string_
         generated.append(piece);
     }
     EXPECT(hit_eos && c.is_complete());
-    verify_adversarial_json(name, json::parse(generated));
+    verify_adversarial_json(name, generated, json::parse(generated));
 }
 
 void test_adversarial_logit_simulation() {
@@ -441,37 +451,29 @@ void test_150k_vocab_mask_latency() {
     const auto cs = compile_json_schema(invoice_schema());
     JsonSchemaConstrainer c(cs);
     std::vector<uint8_t> mask;
-    const std::vector<std::string> trace = {"{",
-                                            R"("amount":)",
-                                            "12",
-                                            ".",
-                                            "50",
-                                            ",",
-                                            R"("currency":)",
-                                            R"("EUR",)",
-                                            R"("customer_number":)",
-                                            "null,",
-                                            R"("date":)",
-                                            R"("2026-11-01",)",
-                                            R"("due_date":)",
-                                            "null,",
-                                            R"("invoice_number":)",
-                                            R"("INV-1",)",
-                                            R"("sender":")",
-                                            "Stadtwerke ",
-                                            "München",
-                                            R"("})"};
+    const std::string_view trace_joined[] = {"{",
+                                             R"("amount":)",
+                                             "12.50,",
+                                             R"("currency":"EUR",)",
+                                             R"("customer_number":null,)",
+                                             R"("date":"2026-11-01",)",
+                                             R"("due_date":null,)",
+                                             R"("invoice_number":"INV-1",)",
+                                             R"("sender":")",
+                                             "Stadtwerke ",
+                                             "München",
+                                             R"("})"};
 
     const auto t0 = std::chrono::steady_clock::now();
-    for (const std::string& step : trace) {
+    for (const std::string_view step : trace_joined) {
         c.compute_mask(vocab, mask);
         EXPECT(c.advance(step));
     }
     c.compute_mask(vocab, mask);
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-    const double per_step = ms / static_cast<double>(trace.size() + 1);
+    const double per_step = ms / static_cast<double>(std::size(trace_joined) + 1);
     std::printf("150k vocab mask latency: %.3f ms/step (total %.2f ms over %zu steps)\n", per_step, ms,
-                trace.size() + 1);
+                std::size(trace_joined) + 1);
     EXPECT(c.is_complete() && mask[static_cast<size_t>(eos_id)] == 1);
 #ifdef NDEBUG
     EXPECT(per_step < 5.0);
