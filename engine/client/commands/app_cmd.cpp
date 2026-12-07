@@ -3,8 +3,10 @@
 #include "client/commands/app_cmd.h"
 
 #ifdef _WIN32
-#include <shellapi.h>
 #include <windows.h>
+
+// Keep <windows.h> above <shellapi.h> so clang-format does not reorder them
+#include <shellapi.h>
 #else
 #ifdef __linux__
 #include <sys/prctl.h>
@@ -15,6 +17,7 @@
 
 #include <cerrno>
 #include <csignal>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <ostream>

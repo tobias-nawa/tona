@@ -1,9 +1,11 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Windows native WebView window: Win32 window hosting the pre-installed Microsoft Edge WebView2 Runtime.
+#include <windows.h>
+
+// Keep <windows.h> above COM headers so clang-format does not reorder them
 #include <objbase.h>
 #include <unknwn.h>
-#include <windows.h>
 
 #include <cstdint>
 #include <string>
@@ -331,7 +333,7 @@ HWND create_host_window(const Spec& s, WindowState& state) {
     wc.lpfnWndProc = window_proc;
     wc.hInstance = inst;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
+    wc.hbrBackground = reinterpret_cast<HBRUSH>(static_cast<INT_PTR>(COLOR_WINDOW + 1));
     wc.lpszClassName = kClassName;
     RegisterClassExW(&wc);
     const std::wstring title = utf8_to_wide(s.title);
