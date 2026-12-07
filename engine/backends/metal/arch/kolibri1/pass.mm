@@ -193,8 +193,9 @@ void Pass::sliding_one(Dispatch& d, int slot_i, const AttnSlice& s) {
     const KolibriSlideParams p{
         nh, nkv, hd, h_.window, rcap_, (uint32_t)s.pos, (uint32_t)s.nb, parts, 1.0f / std::sqrt((float)hd)};
     if (use_fa2) {
-        d.run("kolibri_sliding_prefill", {qb, s.st->live.slide_ring[slot_i], kb, vb, ob}, p,
-              MTLSizeMake(ceil_div((uint64_t)s.nb, 8), nkv, 1), n1(32ull * gqa));
+        d.run(mvc_.mma ? "kolibri_sliding_prefill_f16" : "kolibri_sliding_prefill",
+              {qb, s.st->live.slide_ring[slot_i], kb, vb, ob}, p, MTLSizeMake(ceil_div((uint64_t)s.nb, 8), nkv, 1),
+              n1(32ull * gqa));
     } else if (parts > 1u) {
         d.run("kolibri_sliding_part", {qb, s.st->live.slide_ring[slot_i], kb, vb, attn_part_}, p,
               MTLSizeMake(s.nb, nkv, parts), n1(32ull * gqa));

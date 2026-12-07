@@ -12,6 +12,7 @@
 #include "backends/hip/kernels/mega_ops.h"
 #include "backends/hip/platform/cu_mask.h"
 #include "backends/hip/platform/gtt.h"
+#include "backends/hip/platform/hip_device.h"
 #include "backends/hip/runtime/arch_program.h"
 #include "backends/hip/runtime/lilicorr_gpu.h"
 #include "backends/hip/runtime/mega.h"
@@ -285,5 +286,7 @@ void Mega::release_host() {
                     static_cast<void*>(mparams_host_), static_cast<void*>(mtp_in_host_)})
         if (p) (void)trace::host_free(p);
 }
+
+backend::Info Mega::info() const { return {hip_arch_name(), vram_, pin_bytes_, kv_bytes_, kv_host_, slots_}; }
 
 }  // namespace tona::gpu

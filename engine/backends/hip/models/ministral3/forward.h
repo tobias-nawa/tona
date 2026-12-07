@@ -4,6 +4,7 @@
 
 #include <hip/hip_runtime.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -46,9 +47,24 @@ public:
     void import_kv(const uint8_t* src, int64_t n_pos);
     size_t kv_row_bytes() const;
     size_t vram_bytes() const { return vram_bytes_; }
+    int prefill_chunk() const { return prefill_chunk_; }
 
     static size_t weight_bytes(const Mistral3Model& m);
     static size_t kv_row_bytes(const Mistral3Hparams& h);
+    static size_t fp8_weight_scratch_bytes(const Mistral3Hparams& h) {
+        const size_t qd = (size_t)h.n_head * h.head_dim;
+        const size_t kvd = (size_t)h.n_head_kv * h.head_dim;
+        return std::max<size_t>({(size_t)h.d * h.d_ff, (size_t)h.d * qd, (size_t)h.d * 2 * kvd});
+    }
+    static size_t scratch_per_token_bytes(const Mistral3Hparams& h, bool fp8) {
+        const size_t qd = (size_t)h.n_head * h.head_dim;
+        const size_t kvd = (size_t)h.n_head_kv * h.head_dim;
+        const size_t max_in = std::max<size_t>({h.d, qd, h.d_ff});
+        return (2 * h.d + qd + 2 * kvd + 2 * h.d_ff) * 4 + max_in * (sizeof(_Float16) + (fp8 ? 1 : 0)) + (fp8 ? 4 : 0);
+    }
+    static size_t scratch_bytes(const Mistral3Hparams& h, int chunk, bool fp8) {
+        return (size_t)std::max(1, chunk) * scratch_per_token_bytes(h, fp8) + (fp8 ? fp8_weight_scratch_bytes(h) : 0);
+    }
 
 private:
     void upload_weights();
@@ -75,6 +91,7 @@ private:
     size_t vram_bytes_ = 0;
     hipStream_t st_ = nullptr;
     int prefill_chunk_ = kM3PrefillChunk;
+    int attn_splits_ = 32;
     bool fp8_on_ = false;
     bool fp8_out_ = false;
     bool graph_on_ = false;

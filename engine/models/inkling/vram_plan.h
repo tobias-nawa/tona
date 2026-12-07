@@ -1,18 +1,20 @@
-// Pure VRAM and MoE host-RAM expert offload planner for Inkling-2-Mini (HIP backend):
+// Pure VRAM and MoE host-RAM expert offload planner for Inkling-2-Mini (shared across GPU backends):
 // - Preserves the 100 % VRAM fast path whenever all routed experts + dense weights + DSpark + KV + reserve fit.
 // - On tighter GPUs (8 GB / 12 GB VRAM), keeps dense weights + DSpark + KV in VRAM and fills looped core layers
 //   [loop_start..loop_end) to 100 % VRAM first (visited 3x/token = 75 % of MoE expert traffic; ik_llama.cpp #3077),
-//   then distributes remaining VRAM expert slots evenly across prelude and coda layers.
+//   then distributes remaining VRAM expert slots across prelude and coda layers using exact per-layer byte sizes so
+//   mixed-bpw GSQ-RCO checkpoints never overshoot the VRAM budget.
 #pragma once
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <numeric>
 #include <stdexcept>
 #include <vector>
 
-namespace tona::gpu::inkling {
+namespace tona::inkling {
 
 struct VramBudget {
     int64_t free_vram = 0;           // free VRAM bytes (already capped by TONA_VRAM_GB if set)
@@ -28,6 +30,10 @@ struct VramBudget {
     int n_layer = 24;                // total physical MoE layers
     int loop_start = 6;              // first looped core layer (inclusive)
     int loop_end = 18;               // last looped core layer (exclusive)
+    // Optional exact total expert weight bytes per physical layer (length == n_layer). When populated, planning uses
+    // per-layer expert costs directly so mixed-bpw GSQ-RCO layers never exceed exp_avail. When empty, falls back to a
+    // uniform per-layer split of expert_weights.
+    std::vector<int64_t> layer_expert_bytes;
 };
 
 struct VramPlan {
@@ -54,8 +60,9 @@ inline void check_host_ram(size_t host_bytes, int64_t free_host_ram) {
     }
 }
 
-// Distribute fit_slots individual expert slots across L physical layers: looped core [core_start..core_end) fills to E
-// first (3x traffic per token), then remaining slots split evenly across prelude and coda layers.
+// Distribute fit_slots individual expert slots across L physical layers (uniform expert size): looped core
+// [core_start..core_end) fills to E first (3x traffic per token), then remaining slots split evenly across outer
+// layers.
 inline std::vector<int> allocate_core_first(int L, int E, int core_start, int core_end, int64_t fit_slots) {
     std::vector<int> out((size_t)L, 0);
     const int cs = std::clamp(core_start, 0, L);
@@ -83,12 +90,70 @@ inline std::vector<int> allocate_core_first(int L, int E, int core_start, int co
     return out;
 }
 
+namespace detail {
+
+inline void fill_group_exact(const std::vector<int>& group, int E, const std::vector<int64_t>& per_exp,
+                             int64_t& rem_bytes, std::vector<int>& out) {
+    bool progressed = true;
+    while (progressed) {
+        progressed = false;
+        for (int il : group) {
+            if (out[(size_t)il] >= E) continue;
+            const int64_t cost = per_exp[(size_t)il];
+            if (cost <= rem_bytes) {
+                out[(size_t)il]++;
+                rem_bytes -= cost;
+                progressed = true;
+            }
+        }
+    }
+}
+
+inline std::vector<int64_t> resolve_per_expert_bytes(const VramBudget& b, int L) {
+    std::vector<int64_t> per((size_t)L, 0);
+    if ((int)b.layer_expert_bytes.size() == L) {
+        for (int il = 0; il < L; il++) {
+            const int64_t lb = std::max<int64_t>(0, b.layer_expert_bytes[(size_t)il]);
+            per[(size_t)il] = b.n_expert > 0 ? (lb + b.n_expert - 1) / b.n_expert : 0;
+        }
+        return per;
+    }
+    const int64_t total_slots = (int64_t)L * b.n_expert;
+    const int64_t uniform = total_slots > 0 ? (b.expert_weights + total_slots - 1) / total_slots : 0;
+    per.assign((size_t)L, uniform);
+    return per;
+}
+
+}  // namespace detail
+
+// Exact-byte core-first placement: fills looped core [core_start..core_end) evenly up to E within budget_bytes, then
+// fills outer layers with whatever bytes remain. Guarantees sum_l(out[l] * per_exp[l]) <= budget_bytes.
+inline std::vector<int> allocate_core_first_bytes(int L, int E, int core_start, int core_end,
+                                                  const std::vector<int64_t>& per_exp, int64_t budget_bytes) {
+    std::vector<int> out((size_t)L, 0);
+    if (L <= 0 || E <= 0 || budget_bytes <= 0) return out;
+    const int cs = std::clamp(core_start, 0, L);
+    const int ce = std::clamp(core_end, cs, L);
+    std::vector<int> core, outer;
+    core.reserve((size_t)(ce - cs));
+    outer.reserve((size_t)(L - (ce - cs)));
+    for (int il = 0; il < L; il++) (il >= cs && il < ce ? core : outer).push_back(il);
+    int64_t rem = budget_bytes;
+    detail::fill_group_exact(core, E, per_exp, rem, out);
+    detail::fill_group_exact(outer, E, per_exp, rem, out);
+    return out;
+}
+
 inline VramPlan plan_vram(const VramBudget& b) {
     const int L = std::max(1, b.n_layer);
+    const int64_t exp_total =
+        (int)b.layer_expert_bytes.size() == L
+            ? std::accumulate(b.layer_expert_bytes.begin(), b.layer_expert_bytes.end(), int64_t{0})
+            : b.expert_weights;
     const int64_t min_ctx = std::min<int64_t>(b.wanted_ctx, 256);
     const int64_t usable = b.free_vram - b.reserve;
     const int64_t base_no_exp = b.non_expert_weights + b.fixed_buffers + b.drafter_bytes;
-    const int64_t avail_full = usable - base_no_exp - b.expert_weights;
+    const int64_t avail_full = usable - base_no_exp - exp_total;
     const int64_t fit_full = b.bytes_per_pos > 0 ? avail_full / b.bytes_per_pos : b.wanted_ctx;
     const int64_t full_min = std::min<int64_t>(b.wanted_ctx, 2048);
 
@@ -99,7 +164,7 @@ inline VramPlan plan_vram(const VramBudget& b) {
         p.vram_experts_per_layer = b.n_expert;
         p.vram_experts.assign((size_t)L, b.n_expert);
         p.n_expert = b.n_expert;
-        p.vram_expert_bytes = (size_t)std::max<int64_t>(0, b.expert_weights);
+        p.vram_expert_bytes = (size_t)std::max<int64_t>(0, exp_total);
         p.host_expert_bytes = 0;
         return p;
     }
@@ -107,7 +172,7 @@ inline VramPlan plan_vram(const VramBudget& b) {
     // Offload path: dense weights + fixed buffers + drafter + minimum KV must fit in VRAM
     const int64_t avail_offload = usable - base_no_exp;
     const int64_t fit_max = b.bytes_per_pos > 0 ? avail_offload / b.bytes_per_pos : b.wanted_ctx;
-    if (fit_max < min_ctx || b.n_expert <= 0 || b.expert_weights <= 0) {
+    if (fit_max < min_ctx || b.n_expert <= 0 || exp_total <= 0) {
         throw std::runtime_error(
             std::format("Inkling: {:.1f} GiB of VRAM free, not enough for the dense weights and state",
                         b.free_vram / 1073741824.0));
@@ -122,23 +187,23 @@ inline VramPlan plan_vram(const VramBudget& b) {
     }
     const int64_t kv_bytes = ctx * b.bytes_per_pos;
     const int64_t exp_avail = std::max<int64_t>(0, avail_offload - kv_bytes);
-    const int64_t total_slots = (int64_t)L * b.n_expert;
-    const int64_t bytes_per_one = (b.expert_weights + total_slots - 1) / total_slots;
-    const int64_t fit_slots =
-        bytes_per_one > 0 ? std::clamp<int64_t>(exp_avail / bytes_per_one, 0, total_slots) : total_slots;
+    const std::vector<int64_t> per_exp = detail::resolve_per_expert_bytes(b, L);
 
     VramPlan p;
     p.max_ctx = ctx;
-    p.vram_experts = allocate_core_first(L, b.n_expert, b.loop_start, b.loop_end, fit_slots);
-    p.vram_experts_per_layer = (int)(fit_slots / L);
+    p.vram_experts = allocate_core_first_bytes(L, b.n_expert, b.loop_start, b.loop_end, per_exp, exp_avail);
     p.n_expert = b.n_expert;
-    const auto q = static_cast<uint64_t>(b.expert_weights / total_slots);
-    const auto r = static_cast<uint64_t>(b.expert_weights % total_slots);
-    const auto ufit = static_cast<uint64_t>(fit_slots);
-    p.vram_expert_bytes = static_cast<size_t>(q * ufit + (r * ufit) / static_cast<uint64_t>(total_slots));
-    p.host_expert_bytes = (size_t)b.expert_weights - p.vram_expert_bytes;
+    int64_t total_vram_slots = 0;
+    int64_t vram_bytes = 0;
+    for (int il = 0; il < L; il++) {
+        total_vram_slots += p.vram_experts[(size_t)il];
+        vram_bytes += (int64_t)p.vram_experts[(size_t)il] * per_exp[(size_t)il];
+    }
+    p.vram_experts_per_layer = (int)(total_vram_slots / L);
+    p.vram_expert_bytes = (size_t)std::min(vram_bytes, exp_total);
+    p.host_expert_bytes = (size_t)std::max<int64_t>(0, exp_total - (int64_t)p.vram_expert_bytes);
     check_host_ram(p.host_expert_bytes, b.free_host_ram);
     return p;
 }
 
-}  // namespace tona::gpu::inkling
+}  // namespace tona::inkling

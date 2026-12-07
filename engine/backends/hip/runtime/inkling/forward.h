@@ -84,6 +84,7 @@ public:
     // context (window rings, states, chunk buffers), and the bytes per position of the global layers' caches
     static size_t weight_bytes(const Inkling2LoopModel& m);
     static size_t expert_weight_bytes(const Inkling2LoopModel& m);
+    static std::vector<int64_t> layer_expert_weight_bytes(const Inkling2LoopModel& m);
     static int64_t fixed_bytes(const Inkling2LoopModel& m, int chunk = kChunk);
     static int64_t fp8_core_bytes(const Inkling2LoopModel& m);
     static int64_t bytes_per_position(const Inkling2LoopModel& m);
@@ -195,6 +196,7 @@ private:
     // int8 like the experts do; slot 0..2 the three inputs of a visit, slot 3 the attention output
     float* gemm_scratch_ = nullptr;  // partial sums of the split small GEMM
     float* attn_scratch_ = nullptr;  // split-K partials of decode GQA attention
+    int attn_splits_ = 16;
     bool qa_ = false;
     int8_t* qa_q_[4] = {};
     tona::gpu::Q8Meta* qa_m_[4] = {};

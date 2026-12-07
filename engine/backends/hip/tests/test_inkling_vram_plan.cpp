@@ -1,9 +1,9 @@
-// Unit tests for Inkling-2-Mini VRAM and MoE host-RAM expert offload planning (runtime/inkling/vram_plan.h).
+// Unit tests for Inkling-2-Mini VRAM and MoE host-RAM expert offload planning (models/inkling/vram_plan.h).
 #include <cstdio>
 #include <exception>
 #include <stdexcept>
 
-#include "backends/hip/runtime/inkling/vram_plan.h"
+#include "models/inkling/vram_plan.h"
 
 namespace {
 
@@ -16,8 +16,9 @@ void expect(bool ok, const char* what) {
     }
 }
 
-using tona::gpu::inkling::VramBudget;
-using tona::gpu::inkling::VramPlan;
+using tona::inkling::plan_vram;
+using tona::inkling::VramBudget;
+using tona::inkling::VramPlan;
 
 // Inkling-2-Mini IQ3_S realistic geometry (11.43 GB total: ~1.5 GB dense + ~9.5 GB experts, 24 KB/pos global KV)
 VramBudget inkling_budget(double free_gb, double reserve_gb, int64_t wanted_ctx, bool drafter) {
@@ -35,7 +36,7 @@ VramBudget inkling_budget(double free_gb, double reserve_gb, int64_t wanted_ctx,
 }
 
 void test_16gb_full_vram() {
-    const VramPlan p = tona::gpu::inkling::plan_vram(inkling_budget(15.5, 1.07, 16384, true));
+    const VramPlan p = plan_vram(inkling_budget(15.5, 1.07, 16384, true));
     expect(!p.offload(), "16 GB + DSpark stays 100 % VRAM resident");
     expect(p.vram_experts_per_layer == 128, "16 GB keeps all 128 experts/layer in VRAM");
     expect(p.vram_experts.size() == 24, "16 GB populates all 24 layer counts");
@@ -45,7 +46,7 @@ void test_16gb_full_vram() {
 }
 
 void test_12gb_offload_dspark() {
-    const VramPlan p = tona::gpu::inkling::plan_vram(inkling_budget(12.0, 1.07, 16384, true));
+    const VramPlan p = plan_vram(inkling_budget(12.0, 1.07, 16384, true));
     expect(p.offload(), "12 GB + DSpark enables MoE host-RAM offload");
     expect(p.vram_experts_per_layer >= 90 && p.vram_experts_per_layer < 128,
            "12 GB keeps ~100/128 experts/layer average in VRAM");
@@ -62,7 +63,7 @@ void test_12gb_offload_dspark() {
 }
 
 void test_8gb_offload_dspark() {
-    const VramPlan p = tona::gpu::inkling::plan_vram(inkling_budget(8.0, 1.07, 8192, true));
+    const VramPlan p = plan_vram(inkling_budget(8.0, 1.07, 8192, true));
     expect(p.offload(), "8 GB + DSpark enables MoE host-RAM offload");
     expect(p.vram_experts_per_layer >= 40 && p.vram_experts_per_layer <= 65,
            "8 GB keeps ~50/128 experts/layer average in VRAM");
@@ -74,7 +75,7 @@ void test_8gb_offload_dspark() {
     expect(p.max_ctx == 8192, "8 GB honors 8192 context");
 
     // Huge requested context on 8 GB is capped to <= 25 % of post-base VRAM so experts keep >= 75 %
-    const VramPlan p_huge = tona::gpu::inkling::plan_vram(inkling_budget(8.0, 1.07, 262144, true));
+    const VramPlan p_huge = plan_vram(inkling_budget(8.0, 1.07, 262144, true));
     expect(p_huge.max_ctx < 262144 && p_huge.max_ctx >= 4096, "8 GB caps huge context to protect expert VRAM");
     expect(p_huge.vram_experts_per_layer >= 35, "8 GB retains >= 35 expert slots/layer even with huge ctx request");
     expect(p_huge.vram_experts[6] >= 70 && p_huge.vram_experts[0] == 0, "8 GB huge ctx still prioritizes looped core");
@@ -83,7 +84,7 @@ void test_8gb_offload_dspark() {
 void test_insufficient_vram_throws() {
     bool threw = false;
     try {
-        (void)tona::gpu::inkling::plan_vram(inkling_budget(2.5, 1.07, 4096, true));
+        (void)plan_vram(inkling_budget(2.5, 1.07, 4096, true));
     } catch (const std::runtime_error&) {
         threw = true;
     }
@@ -93,18 +94,47 @@ void test_insufficient_vram_throws() {
 void test_host_ram_budget() {
     auto b_ok = inkling_budget(8.0, 1.07, 8192, true);
     b_ok.free_host_ram = 12ll * 1024 * 1024 * 1024;
-    const VramPlan p = tona::gpu::inkling::plan_vram(b_ok);
+    const VramPlan p = plan_vram(b_ok);
     expect(p.offload() && (int64_t)p.host_expert_bytes <= b_ok.free_host_ram, "8 GB + 12 GiB free host RAM succeeds");
 
     bool threw = false;
     try {
         auto b_low = inkling_budget(8.0, 1.07, 8192, true);
         b_low.free_host_ram = 1ll * 1024 * 1024 * 1024;
-        (void)tona::gpu::inkling::plan_vram(b_low);
+        (void)plan_vram(b_low);
     } catch (const std::runtime_error&) {
         threw = true;
     }
     expect(threw, "8 GB with insufficient host RAM throws actionable error");
+}
+
+// Mixed-bpw GSQ-RCO: core layers [6..17] hold higher-bit quants (~480 MB/layer) than prelude/coda (~312 MB/layer).
+// Exact per-layer accounting must never overshoot the 8 GB or 12 GB VRAM cap (old uniform slot math overshot ~0.45 GB).
+void check_mixed_bpw_cap(double free_gb, int64_t wanted_ctx) {
+    VramBudget b = inkling_budget(free_gb, 1.07, wanted_ctx, true);
+    b.layer_expert_bytes.resize(24);
+    int64_t total_exp = 0;
+    for (int il = 0; il < 24; il++) {
+        const int64_t per_e = (il >= 6 && il < 18) ? 3932160LL : 2555904LL;  // 3.75 MiB core vs 2.44 MiB outer
+        b.layer_expert_bytes[(size_t)il] = per_e * 128;
+        total_exp += b.layer_expert_bytes[(size_t)il];
+    }
+    b.expert_weights = total_exp;
+    const VramPlan p = plan_vram(b);
+    int64_t actual_vram_exp = 0;
+    for (int il = 0; il < 24; il++)
+        actual_vram_exp += (int64_t)p.vram_experts[(size_t)il] * (b.layer_expert_bytes[(size_t)il] / 128);
+    const int64_t exp_cap = (b.free_vram - b.reserve) -
+                            (b.non_expert_weights + b.fixed_buffers + b.drafter_bytes + p.max_ctx * b.bytes_per_pos);
+    expect(actual_vram_exp <= exp_cap, "mixed-bpw GSQ-RCO never overshoots VRAM cap");
+    expect((size_t)actual_vram_exp == p.vram_expert_bytes, "vram_expert_bytes matches exact per-layer sum");
+    expect(p.vram_expert_bytes + p.host_expert_bytes == (size_t)total_exp, "vram + host expert bytes equal total");
+    expect(p.vram_experts[6] >= p.vram_experts[0], "mixed-bpw GSQ-RCO prioritizes looped core over prelude/coda");
+}
+
+void test_mixed_bpw_gsq_rco_exact_cap() {
+    check_mixed_bpw_cap(12.0, 16384);
+    check_mixed_bpw_cap(8.0, 8192);
 }
 
 }  // namespace
@@ -116,6 +146,7 @@ int main() {
         test_8gb_offload_dspark();
         test_insufficient_vram_throws();
         test_host_ram_budget();
+        test_mixed_bpw_gsq_rco_exact_cap();
     } catch (const std::exception& e) {
         std::fprintf(stderr, "test_inkling_vram_plan: unexpected exception: %s\n", e.what());
         return 1;

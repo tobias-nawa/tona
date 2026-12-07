@@ -4,19 +4,20 @@
 #include <stdexcept>
 
 #include "backends/hip/kernels/forward_util.h"
+#include "backends/hip/platform/hip_device.h"
 #include "backends/hip/runtime/inkling/backend.h"
 #include "backends/hip/runtime/inkling/dspark.h"
-#include "backends/hip/runtime/inkling/vram_plan.h"
 #include "base/env.h"
 #include "core/memory/budget.h"
 #include "core/memory/priority.h"
+#include "models/inkling/vram_plan.h"
 
 namespace tona::gpu::inkling {
 
 namespace {
 
 struct InitPlan {
-    VramPlan vram;
+    tona::inkling::VramPlan vram;
     int chunk = Forward::kChunk;
     bool fp8_core = false;
 };
@@ -58,8 +59,9 @@ InitPlan make_init_plan(const Inkling2LoopModel& m, int64_t wanted, const Gguf* 
     const int64_t kv_per_pos = Forward::bytes_per_position(m);
     InitPlan out{};
     out.vram =
-        plan_vram({free_vram, reserve, total_w - exp_w, exp_w, fixed_1024, drf, kv_per_pos, wanted,
-                   (int)m.hp().n_expert, free_host, (int)m.hp().n_layer, (int)m.hp().loop_start, (int)m.hp().loop_end});
+        tona::inkling::plan_vram({free_vram, reserve, total_w - exp_w, exp_w, fixed_1024, drf, kv_per_pos, wanted,
+                                  (int)m.hp().n_expert, free_host, (int)m.hp().n_layer, (int)m.hp().loop_start,
+                                  (int)m.hp().loop_end, Forward::layer_expert_weight_bytes(m)});
     if (!out.vram.offload()) {
         const int64_t spare = (free_vram - reserve) - (total_w + fixed_1024 + drf + out.vram.max_ctx * kv_per_pos);
         choose_prefill_extras(m, drafter, fixed_1024, spare, out);
@@ -83,16 +85,12 @@ void Backend::unsupported(const char* what) {
 
 backend::Info Backend::info() const {
     backend::Info i;
-    i.name = "hip-gfx1200";
+    i.name = hip_arch_name();
     i.vram_bytes = fwd_->vram_bytes();
     i.pinned_bytes = fwd_->host_bytes();
     i.kv_bytes = (size_t)max_ctx_ * kv_row_;
     i.expert_slots = fwd_->vram_experts();
     return i;
-}
-
-void Backend::use_slot(int s) {
-    if (s != 0) unsupported("a second sequence");
 }
 
 // One token: decode. Several (a draft from the history to verify): one pass with the logits of every token; the state

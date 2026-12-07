@@ -7,20 +7,25 @@
 #include "backends/hip/kernels/forward_util.h"
 #include "backends/hip/models/ministral3/backend.h"
 #include "backends/hip/models/ministral3/forward.h"
+#include "backends/hip/platform/hip_device.h"
 #include "core/host_logits.h"
+#include "core/memory/budget.h"
+#include "core/memory/priority.h"
 
 namespace tona::gpu::ministral3 {
 
 namespace {
 
-constexpr int64_t kReserveBytes = 1536LL << 20;  // desktop + runtime headroom
-constexpr int64_t kScratchBytes = 192LL << 20;   // scratch + Q8 + prefill f16 buffers
-
 int64_t fit_context(const Mistral3Model& m, int64_t wanted) {
     size_t free_b = 0, total = 0;
     HIPCHECK(hipMemGetInfo(&free_b, &total));
-    const int64_t fixed = (int64_t)Forward::weight_bytes(m) + kScratchBytes + kReserveBytes;
-    const int64_t avail = (int64_t)free_b - fixed;
+    int64_t free_vram = (int64_t)free_b;
+    if (const double cap_gb = backend::vram_limit_gb(); cap_gb > 0.0)
+        free_vram = std::min(free_vram, (int64_t)(cap_gb * 1e9));
+    const int64_t reserve = backend::vram_reserve_bytes(backend::priority());
+    const int64_t scratch = (int64_t)Forward::scratch_bytes(m.hp(), 512, true);
+    const int64_t fixed = (int64_t)Forward::weight_bytes(m) + scratch + reserve;
+    const int64_t avail = free_vram - fixed;
     const int64_t row = (int64_t)Forward::kv_row_bytes(m.hp());
     const int64_t fit = avail > 0 ? avail / row : 0;
     if (fit < 256) throw std::runtime_error("HIP mistral3: insufficient VRAM for weights and minimum context");
@@ -33,7 +38,7 @@ public:
     Mistral3HipBackend(const Mistral3Model& m, int64_t max_ctx)
         : h_(m.hp()), max_ctx_(fit_context(m, max_ctx)), fw_(std::make_unique<Forward>(m, max_ctx_)) {
         logits_.resize((size_t)backend::BMAX * h_.vocab);
-        info_.name = "hip-gfx1200";
+        info_.name = hip_arch_name();
         info_.vram_bytes = fw_->vram_bytes();
         info_.kv_bytes = (size_t)max_ctx_ * fw_->kv_row_bytes();
     }
@@ -67,7 +72,7 @@ public:
         if (n <= 0) return;
         if (pos() + n > max_ctx_) throw std::runtime_error("HIP mistral3: context length exceeded");
         if (nll) nll->assign((size_t)n - 1, 0.0f);
-        const int chunk = nll ? 64 : kM3PrefillChunk;
+        const int chunk = nll ? 64 : fw_->prefill_chunk();
         std::vector<float> buf;
         if (nll) buf.resize((size_t)chunk * h_.vocab);
         for (int i = 0; i < n; i += chunk) {
@@ -81,7 +86,7 @@ public:
         }
     }
 
-    int prefill_chunk() const override { return kM3PrefillChunk; }
+    int prefill_chunk() const override { return fw_->prefill_chunk(); }
 
     void reset() override {
         (*fw_).reset();
@@ -90,7 +95,6 @@ public:
         has_saved_ = false;
         snap_tokens_.clear();
     }
-    void recover() override { reset(); }
     int64_t pos() const override { return (int64_t)tokens_.size(); }
     int64_t max_ctx() const override { return max_ctx_; }
     const std::vector<int32_t>& tokens() const override { return tokens_; }
@@ -132,33 +136,9 @@ public:
         return s.pos >= 0 && s.pos <= max_ctx_ && s.tokens.size() == (size_t)s.pos && s.state.empty() &&
                s.kv.size() == (size_t)s.pos * fw_->kv_row_bytes();
     }
-    size_t state_bytes() const override { return 0; }
-    size_t dring_bytes() const override { return 0; }
     size_t kv_row_bytes() const override { return fw_->kv_row_bytes(); }
 
-    int seqs() const override { return 1; }
-    int slot() const override { return 0; }
-    void use_slot(int s) override {
-        if (s != 0) throw std::logic_error("HIP mistral3: one sequence only");
-    }
-
-    void draft(int, const float*, int) override { unsupported("DFlash"); }
-    const float* draft_logits() const override { return nullptr; }
-    const float* draft_gate() const override { return nullptr; }
-    bool has_mtp() const override { return false; }
-    backend::MtpPick mtp_fill(int32_t) override { unsupported("MTP"); }
-    backend::MtpPick mtp_step(int32_t) override { unsupported("MTP"); }
-    void mtp_step_multi(const int*, const int32_t*, int, backend::MtpPick*) override { unsupported("MTP"); }
-    void mtp_keep_logits(bool) override {}
-    const float* mtp_logits() const override { return nullptr; }
-    size_t mtp_rows() const override { return 0; }
-    int32_t mtp_token(size_t) const override { return -1; }
-
 private:
-    [[noreturn]] static void unsupported(const char* what) {
-        throw std::runtime_error(std::string("HIP mistral3: ") + what + " is not supported");
-    }
-
     const Mistral3Hparams& h_;
     int64_t max_ctx_ = 0;
     std::unique_ptr<Forward> fw_;

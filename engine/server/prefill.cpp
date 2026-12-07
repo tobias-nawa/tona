@@ -34,19 +34,58 @@ bool strict_prefix_of(const std::vector<int32_t>& p, const std::vector<int32_t>&
 
 }  // namespace
 
+// Tokens of one slice at least: below it an interrupted warm-up is not worth a checkpoint
+size_t Generator::slice_floor() const {
+    return pf_slice_ > 0 ? (size_t)pf_slice_ : (size_t)std::max(1, backend_.prefill_chunk());
+}
+
+size_t Generator::estimated_new_tokens(const std::vector<int32_t>& prompt, const std::vector<int>& busy) const {
+    size_t best = 0;
+    for (const Stashed& e : stash_)
+        if (e.snap.tokens.size() > best && prefix_of(e.snap.tokens, prompt) &&
+            usable(e.snap.tokens.size(), !e.logits.empty(), prompt))
+            best = e.snap.tokens.size();
+    for (int s = 0; s < backend_.seqs(); s++) {
+        if (std::find(busy.begin(), busy.end(), s) != busy.end() || !backend_.slot_active(s)) continue;
+        const auto& snap = backend_.snap_tokens_of(s);
+        if (snap.size() > best && prefix_of(snap, prompt) && usable(snap.size(), !snap_logits_[s].empty(), prompt))
+            best = snap.size();
+    }
+    if (const std::optional<OnDisk> od = disk_writer_.find_best(prompt, best)) best = od->tokens.size();
+    return prompt.size() > best ? prompt.size() - best : 0;
+}
+
 // The first m tokens through the prefill kernels, in slices when other work waits (yield_) or a warm-up may give way
-// (abort_); returns how many it computed (fewer only when abort_ stopped it)
+// (abort_); returns how many it computed (fewer only when abort_ stopped it). Slices take about slice_budget_ms_ each
+// (SlicePlan): whole kernel chunks, so the chunks are those of one call and the tokens do not change
 size_t Generator::prefill_slices(const int32_t* ids, size_t m) {
-    const size_t slice = (yield_ || abort_) && pf_slice_ > 0 ? (size_t)pf_slice_ : m;
+    const bool sliced = yield_ || abort_;
+    static const bool dbg = tona::env::flag("TONA_PF_DEBUG");
+    SlicePlan plan(slice_budget_ms_, (size_t)std::max(1, backend_.prefill_chunk()), (size_t)std::max(0, pf_slice_));
+    const auto now_ms = [&] {
+        return slice_clock_ ? slice_clock_()
+                            : std::chrono::duration<double, std::milli>(Clock::now().time_since_epoch()).count();
+    };
     size_t i = 0;
     while (i < m) {
-        const size_t k = std::min(slice, m - i);
+        const size_t k = sliced ? plan.next(m - i) : m;
+        const double t0 = now_ms();
         backend_.prefill(ids + i, (int)k);
+        const double took = now_ms() - t0;
+        plan.done(k, took);
+        if (dbg)
+            std::fprintf(stderr, "prefill slice: %zu tokens %.0f ms = %.2f tok/ms, next %zu\n", k, took,
+                         plan.rate_tok_per_ms(), plan.next(m - i - k));
         i += k;
         if (i < m && yield_) {
             const int s = backend_.slot();
-            yield_();
+            const double y0 = now_ms();
+            // Copy yield_ locally: nested slice-boundary admission saves and clears yield_ on this generator
+            const auto cb = yield_;
+            // The others get as long as the slice took (even shares); a fixed slice keeps the engine's window
+            cb(pf_slice_ > 0 ? 0 : took);
             backend_.use_slot(s);
+            if (dbg) std::fprintf(stderr, "prefill yield: others ran %.0f ms\n", now_ms() - y0);
         }
         // A warm-up gives way at a slice boundary
         if (i < m && abort_ && abort_()) {

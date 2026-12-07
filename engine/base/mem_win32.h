@@ -25,4 +25,11 @@ inline double available_bytes() {
     return static_cast<double>(ms.ullAvailPhys);
 }
 
+inline double total_bytes() {
+    MEMORYSTATUSEX ms{};
+    ms.dwLength = sizeof ms;
+    if (!GlobalMemoryStatusEx(&ms)) return 0;
+    return static_cast<double>(ms.ullTotalPhys);
+}
+
 }  // namespace tona::backend::win32

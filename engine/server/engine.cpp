@@ -33,7 +33,9 @@ Engine::Engine(Generator& gen, const tona::Tokenizer& tok)
     : gen_(gen),
       tok_(tok),
       quantum_ms_(backend::effective_preempt_quantum_ms(backend::priority())),
+      yield_ms_(tona::env::number("TONA_PREFILL_YIELD_MS", kPrefillYieldMs)),
       auto_preempt_(tona::env::integer("TONA_AUTO_PREEMPT", 1) != 0),
+      slice_admit_(tona::env::integer("TONA_PREFILL_SLICE_ADMIT", 1) != 0),
       hold_(HoldController::from_env(gen.backend())),
       th_([this] { loop(); }) {}
 
@@ -60,6 +62,14 @@ std::vector<Stream*> Engine::live_streams() const {
     live.reserve(act_.size());
     for (const auto& a : act_) live.push_back(a->st.get());
     return live;
+}
+
+std::vector<int> Engine::busy_slots() const {
+    std::vector<int> busy;
+    busy.reserve(act_.size() + prefilling_slots_.size());
+    for (const auto& a : act_) busy.push_back(a->st->slot);
+    busy.insert(busy.end(), prefilling_slots_.begin(), prefilling_slots_.end());
+    return busy;
 }
 
 void Engine::prune_cancelled_parked() {
@@ -133,9 +143,7 @@ bool Engine::resume_parked(size_t idx) {
         std::lock_guard lk(mu_);
         parked_n_ = (int)parked_.size();
     }
-    std::vector<int> busy;
-    busy.reserve(act_.size());
-    for (const auto& a : act_) busy.push_back(a->st->slot);
+    const std::vector<int> busy = busy_slots();
     try {
         if (!gen_.resume_stream(*p.act->st, p.snap, busy)) {
             p.act->job->error = "unable to resume parked stream";
@@ -239,12 +247,7 @@ void Engine::loop() {
             cv_.wait(lk, ready);
             if (quit_) break;
         }
-        {
-            std::vector<int> busy;
-            busy.reserve(act_.size());
-            for (const auto& a : act_) busy.push_back(a->st->slot);
-            gen_.park_idle_if_requested(busy);
-        }
+        gen_.park_idle_if_requested(busy_slots());
         // Admit/resume while slots are free, or preempt a lower-priority/expired active slot when full
         while (admit_or_resume()) {
             std::lock_guard lk(mu_);
@@ -308,17 +311,53 @@ void Engine::close(Job& j) {
     j.cv.notify_all();
 }
 
-// A long prompt next to running conversations: in slices, in between up to TONA_PREFILL_YIELD_MS (default 1000) of
-// decode for the others. A request that outranks all running ones (the auto-mode reviewer) computes in one go.
+std::shared_ptr<Job> Engine::pop_slice_admit(const Job& prefilling, int best_act_prio) {
+    const std::vector<int> busy = busy_slots();
+    const size_t limit = gen_.slice_floor();
+    std::lock_guard lk(mu_);
+    if (quit_ || q_.empty()) return nullptr;
+    auto it = next_slice_job(q_, prefilling.prio(), best_act_prio,
+                             [&](const Job& c) { return gen_.estimated_new_tokens(c.prompt, busy) <= limit; });
+    if (it == q_.end()) return nullptr;
+    std::shared_ptr<Job> j = *it;
+    q_.erase(it), cur_.push_back(j);
+    return j;
+}
+
+void Engine::admit_at_slice_boundary(const Job& prefilling) {
+    if (prefilling_slots_.size() != 1 || !prefilling.spans.empty()) return;
+    while ((int)act_.size() + (int)prefilling_slots_.size() < gen_.seqs()) {
+        int best = 3;
+        for (const auto& a : act_) best = std::min(best, a->job->prio());
+        std::shared_ptr<Job> j = pop_slice_admit(prefilling, best);
+        if (!j) break;
+        admit(std::move(j));
+    }
+}
+
+void Engine::yield_slice(const Job& j, double window_ms) {
+    if (slice_admit_) admit_at_slice_boundary(j);
+    if (act_.empty()) return;
+    const double until_ms = window_ms > 0 ? window_ms : yield_ms_;
+    const auto t0 = std::chrono::steady_clock::now();
+    while (!act_.empty() &&
+           std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() < until_ms)
+        step(live_streams());
+}
+
+// A long prompt next to running conversations (or when another real request already waits on a multi-slot server):
+// in slices of about TONA_PREFILL_YIELD_MS (default 1000, kPrefillYieldMs), with decode and slice-boundary admission
+// in between. A truly solo prompt runs in one go so single-client layered prefill keeps full speed.
 void Engine::install_yield(const Job& j, int best_prio) {
-    static const double yield_ms = tona::env::number("TONA_PREFILL_YIELD_MS", 1000);
-    if (act_.empty() || j.prio() < best_prio || yield_ms <= 0) return;
-    gen_.set_yield([this] {
-        const auto t0 = std::chrono::steady_clock::now();
-        while (!act_.empty() &&
-               std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() < yield_ms)
-            step(live_streams());
-    });
+    if (!prefilling_slots_.empty() || yield_ms_ <= 0) return;
+    const bool has_active = !act_.empty() && j.prio() >= best_prio;
+    bool has_waiting = false;
+    if (act_.empty() && slice_admit_ && !j.warm && gen_.seqs() > 1 && j.spans.empty() && j.prio() > 0) {
+        std::lock_guard lk(mu_);
+        has_waiting = std::any_of(q_.begin(), q_.end(), [](const auto& q) { return !q->warm; });
+    }
+    if (!has_active && !has_waiting) return;
+    gen_.set_yield([this, &j](double window_ms) { yield_slice(j, window_ms); });
 }
 
 // A warm-up gives way when its client is gone or a real request waits (checked at every prefill slice)
@@ -354,19 +393,24 @@ void Engine::set_image_encoder(std::shared_ptr<vision::ImageEncoder> enc, int wi
 // Pick a slot and compute the prompt; on an error once more from scratch, then report it. false: the job is closed.
 bool Engine::prefill_job(Job& j, const std::vector<int>& busy) {
     for (;; j.attempt++) {
+        struct SlotGuard {
+            std::vector<int>& slots;
+            int slot = -1;
+            ~SlotGuard() {
+                if (slot >= 0) std::erase(slots, slot);
+            }
+        } guard{prefilling_slots_};
         try {
             gen_.select_slot(j.prompt, busy);
-            j.live_t0 = tona::progress::now();
-            tona::progress::prefill(0, 0);
-            j.live_state = 1;
+            prefilling_slots_.push_back(guard.slot = gen_.backend().slot());
+            j.live_t0 = tona::progress::now(), tona::progress::prefill(0, 0), j.live_state = 1;
             j.info = prefill_with_images(j);
             return true;
         } catch (const std::exception& e) {
             fprintf(stderr, "%s Request failed: %s\n", hms().c_str(), e.what());
-            gen_.recover();
+            if (guard.slot >= 0) gen_.recover();
             if (j.attempt == 0 && !j.cancel) continue;
-            j.error = e.what();
-            close(j);
+            j.error = e.what(), close(j);
             return false;
         }
     }
@@ -375,19 +419,16 @@ bool Engine::prefill_job(Job& j, const std::vector<int>& busy) {
 void Engine::admit(std::shared_ptr<Job> jp) {
     Job& j = *jp;
     // Cancelled in the queue: nothing was touched, so no recover (it would discard the running conversation)
-    if (j.cancel) {
-        j.error = "cancelled";
-        close(j);
-        return;
-    }
-    std::vector<int> busy;
+    if (j.cancel) return j.error = "cancelled", close(j);
+    const std::vector<int> busy = busy_slots();
     int best = 3;
-    for (const auto& a : act_) busy.push_back(a->st->slot), best = std::min(best, a->job->prio());
-    install_yield(j, best);
-    struct Unset {
+    for (const auto& a : act_) best = std::min(best, a->job->prio());
+    struct RestoreYield {
         Generator& g;
-        ~Unset() { g.set_yield(nullptr); }
-    } unset{gen_};
+        std::function<void(double)> prev;
+        ~RestoreYield() { g.set_yield(std::move(prev)); }
+    } restore{gen_, gen_.take_yield()};
+    install_yield(j, best);
     if (!prefill_job(j, busy)) return;
     if (j.warm) return finish_warm(j);
     start_generation(std::move(jp));

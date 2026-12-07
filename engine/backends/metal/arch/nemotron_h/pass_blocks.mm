@@ -52,6 +52,24 @@ void Pass::ssm_recur(Dispatch& d, const Mamba2Weights& w, int i, const Recurrent
                      h_.ssm_state, h_.ssm_groups, h_.ssm_conv, (uint32_t)in.nb, h_.rms_eps};
     d.run("m2_conv", {in.zx, r_in.win[i], r_out.win[i], w_.vec(w.conv1d), w_.vec(w.conv1d_bias), xbc_}, p,
           n1(ceil_div(conv_dim_, 256)), n1(256));
+    const uint32_t full = ((uint32_t)in.nb / 16u) * 16u;
+    if (gemm_ && mvc_.mma && full >= 32u && h_.ssm_state == 128u && h_.ssm_head_dim() % 64u == 0u) {
+        M2Params ps = p;
+        ps.nb = full;
+        d.run("m2_ssd_prefill",
+              {r_in.state[i], r_out.state[i], xbc_, in.zx, w_.vec(w.dt_bias), w_.vec(w.a), w_.vec(w.dskip), in.out}, ps,
+              MTLSizeMake(h_.ssm_head_dim() / 64u, h_.ssm_heads, 1), n1(256));
+        if (full < (uint32_t)in.nb) {
+            M2Params pt = p;
+            pt.nb = (uint32_t)in.nb - full;
+            d.run("m2_scan",
+                  {r_out.state[i], r_out.state[i], xbc_.at((uint64_t)full * conv_dim_ * 4),
+                   in.zx.at((uint64_t)full * in_dim_ * 4), w_.vec(w.dt_bias), w_.vec(w.a), w_.vec(w.dskip),
+                   in.out.at((uint64_t)full * h_.ssm_inner * 4)},
+                  pt, MTLSizeMake(h_.ssm_head_dim() / 8, h_.ssm_heads, 1), n1(256));
+        }
+        return;
+    }
     d.run("m2_scan",
           {r_in.state[i], r_out.state[i], xbc_, in.zx, w_.vec(w.dt_bias), w_.vec(w.a), w_.vec(w.dskip), in.out}, p,
           MTLSizeMake(h_.ssm_head_dim() / 8, h_.ssm_heads, 1), n1(256));

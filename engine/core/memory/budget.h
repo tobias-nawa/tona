@@ -138,4 +138,15 @@ inline double free_ram_bytes() {
 #endif
 }
 
+// Total physical RAM of the machine in bytes (0 if unreadable)
+inline double total_ram_bytes() {
+#if defined(__APPLE__)
+    return macos::total_bytes();
+#elif defined(_WIN32)
+    return win32::total_bytes();
+#else
+    return std::max(0LL, stat_value(read_text("/proc/meminfo"), "MemTotal:")) * 1024.0;
+#endif
+}
+
 }  // namespace tona::backend

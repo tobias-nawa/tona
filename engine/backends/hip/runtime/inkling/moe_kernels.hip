@@ -1,6 +1,7 @@
 // The router, the activation and the gather and combine of the experts, and the small F32 matrices of runtime/inkling.
 #include <cmath>
 
+#include "backends/hip/platform/hip_device.h"
 #include "backends/hip/runtime/inkling/kernels.h"
 #include "backends/hip/runtime/inkling/reduce_dev.h"
 
@@ -314,7 +315,7 @@ void small_gemm(const SmallGemm& a, hipStream_t s) {
         // Few rows over a long input (the controllers' down matrix: 64 rows of 4608): 8 blocks would walk 144 tiles
         // each
         const int row_tiles = (a.rows + kTile - 1) / kTile, tok_tiles = (a.tokens + kTile - 1) / kTile;
-        const int splits = a.scratch && row_tiles * tok_tiles < 32 && a.in >= 1024 ? kSplitK : 1;
+        const int splits = a.scratch && row_tiles * tok_tiles < 2 * hip_mp_count() && a.in >= 1024 ? kSplitK : 1;
         hipLaunchKernelGGL(k_small_gemm_tiled, dim3(row_tiles, tok_tiles, splits), dim3(256), 0, s, a);
         if (splits > 1)
             hipLaunchKernelGGL(k_split_sum, dim3(blocks((int64_t)a.tokens * a.rows)), dim3(kThreads), 0, s, a, splits);
