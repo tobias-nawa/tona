@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: MIT
 // The chat in the middle: messages, the streaming answer, the compose box. Text is set with textContent only, so model
 // output can never become markup.
-import { send } from "./api.js";
+import { notesApi, send } from "./api.js";
+import { assistantActions, userActions, welcomeScreen } from "./chat-actions.js";
+import { renderMarkdown } from "./markdown.js";
 import { buildModelCard } from "./model-card.js";
 
 const $ = (id) => document.getElementById(id);
+const EMPTY_LINKS = new Map();
 
 function el(tag, cls, text) {
   const node = document.createElement(tag);
@@ -18,65 +21,178 @@ function el(tag, cls, text) {
   return node;
 }
 
-function thinkingBlock(text) {
+function thinkingBlock(text, open = false, label = "Thought") {
   const box = el("details", "thinking");
-  box.append(el("summary", "", "Thinking"), el("div", "", text));
+  box.open = open;
+  box.append(el("summary", "", label), el("div", "", text));
   return box;
 }
 
+function noteNameFrom(title, content) {
+  const base = (title && title !== "New chat" ? title : content.split("\n")[0] || "Chat note")
+    .replace(/[/\\:*?"<>|#`]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 60);
+  return base || "Chat note";
+}
+
+function messageBody(m, streaming) {
+  if (m.role === "assistant" && !streaming) {
+    const body = el("div", "md");
+    body.append(renderMarkdown(m.content || "", EMPTY_LINKS, () => {}));
+    return body;
+  }
+  if (m.role === "user") {
+    return el("div", "user-bubble", m.content || "");
+  }
+  return el("span", streaming ? "stream-text" : "", m.content || "");
+}
+
+function messageActionRow(m, opts) {
+  if (opts.streaming) {
+    return null;
+  }
+  if (m.role === "assistant" && m.content) {
+    return assistantActions(m.content, opts);
+  }
+  if (m.role === "user" && opts.isLastUser && opts.onEdit) {
+    return userActions(m.content || "", opts.onEdit);
+  }
+  return null;
+}
+
 // messageNode builds one message; the answer node keeps references to update it while it streams.
-function messageNode(m) {
+function messageNode(m, opts = {}) {
   const li = el("li", `msg ${m.role}`);
-  const parts = { li, thinking: null, text: el("span", "", m.content || "") };
+  const streaming = Boolean(opts.streaming);
+  const parts = { li, thinking: null, text: messageBody(m, streaming) };
   if (m.reasoning) {
-    parts.thinking = thinkingBlock(m.reasoning);
+    const label = opts.thinkLabel || (streaming ? "Thinking..." : "Thought");
+    parts.thinking = thinkingBlock(m.reasoning, streaming, label);
     li.append(parts.thinking);
   }
   li.append(parts.text);
   if (m.stopped) {
     li.append(el("span", "cut", "Stopped before the end."));
   }
+  const actions = messageActionRow(m, opts);
+  if (actions) {
+    li.append(actions);
+  }
   return parts;
 }
 
 export class ChatView {
   constructor(callbacks) {
-    this.cb = callbacks; // ensureChat(): Promise<id>, updated(meta), reload(id), engineDown()
+    this.cb = callbacks; // ensureChat(): Promise<id>, updated(meta), reload(id), engineDown(), noteSaved()
     this.list = $("messages");
     this.input = $("input");
     this.controller = null;
+    this.pinned = true;
+    this.lastUserPrompt = "";
+    this.chatTitle = "New chat";
+    this.thinkLabels = new Map();
     $("compose").addEventListener("submit", (ev) => {
       ev.preventDefault();
       this.submit();
     });
-    this.input.addEventListener("keydown", (ev) => {
-      if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) {
-        ev.preventDefault();
-        this.submit();
-      }
-    });
+    this.input.addEventListener("keydown", (ev) => this.onKey(ev));
     this.input.addEventListener("input", () => this.grow());
+    this.list.addEventListener("scroll", () => {
+      const gap = this.list.scrollHeight - this.list.scrollTop - this.list.clientHeight;
+      this.pinned = gap < 48;
+    });
     $("stop").addEventListener("click", () => this.controller?.abort());
   }
 
+  onKey(ev) {
+    if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) {
+      ev.preventDefault();
+      this.submit();
+    } else if (ev.key === "ArrowUp" && this.input.value === "" && this.lastUserPrompt && !this.controller) {
+      ev.preventDefault();
+      this.editPrompt(this.lastUserPrompt);
+    }
+  }
+
+  editPrompt(text) {
+    this.input.value = text;
+    this.grow();
+    this.input.focus();
+    this.input.setSelectionRange(text.length, text.length);
+  }
+
+  stop() {
+    if (this.controller) {
+      this.controller.abort();
+      return true;
+    }
+    return false;
+  }
+
   grow() {
-    // On a phone the mic stands where Send is until there is text
     $("compose").classList.toggle("has-text", this.input.value !== "");
     this.input.style.height = "auto";
     this.input.style.height = `${this.input.scrollHeight}px`;
   }
 
+  async saveToNotes(content) {
+    const base = noteNameFrom(this.chatTitle, content);
+    try {
+      await notesApi.create("", base, content);
+      this.cb.noteSaved?.();
+      return true;
+    } catch (err) {
+      if (err.status === 409) {
+        const stamp = new Date().toISOString().slice(11, 19).replaceAll(":", "");
+        try {
+          await notesApi.create("", `${base} ${stamp}`, content);
+          this.cb.noteSaved?.();
+          return true;
+        } catch (err2) {
+          this.notice(err2.message);
+          return false;
+        }
+      }
+      this.notice(err.message);
+      return false;
+    }
+  }
+
   show(chat) {
-    $("chat-title").textContent = chat ? chat.title : "New chat";
+    this.chatTitle = chat ? chat.title : "New chat";
+    $("chat-title").textContent = this.chatTitle;
     $("rename").disabled = !chat;
     $("delete").disabled = !chat;
     $("more").disabled = !chat;
-    const nodes = (chat?.messages || []).map((m) => messageNode(m).li);
+    const msgs = chat?.messages || [];
+    let lastUserIdx = -1;
+    let lastAsstIdx = -1;
+    msgs.forEach((m, idx) => {
+      if (m.role === "user") {
+        lastUserIdx = idx;
+      } else if (m.role === "assistant") {
+        lastAsstIdx = idx;
+      }
+    });
+    this.lastUserPrompt = lastUserIdx >= 0 ? msgs[lastUserIdx].content || "" : "";
+    const nodes = msgs.map((m, idx) =>
+      messageNode(m, {
+        isLastUser: idx === lastUserIdx,
+        canRegenerate: idx === lastAsstIdx && Boolean(this.lastUserPrompt),
+        thinkLabel: chat ? this.thinkLabels.get(`${chat.id}:${idx}`) : undefined,
+        onEdit: (text) => this.editPrompt(text),
+        onRegenerate: () => this.regenerate(),
+        onSaveNote: (text) => this.saveToNotes(text),
+      }).li,
+    );
     if (nodes.length === 0) {
-      nodes.push(el("li", "welcome", "Ask anything. Chats stay on this PC."));
+      nodes.push(welcomeScreen());
     }
     this.list.replaceChildren(...nodes);
-    this.scroll();
+    this.pinned = true;
+    this.scroll(true);
   }
 
   // notice shows one line above the messages; kind "engine" lets the engine check clear its own line later.
@@ -86,8 +202,10 @@ export class ChatView {
     $("notice").hidden = !text;
   }
 
-  scroll() {
-    this.list.scrollTop = this.list.scrollHeight;
+  scroll(force = false) {
+    if (force || this.pinned) {
+      this.list.scrollTop = this.list.scrollHeight;
+    }
   }
 
   busy(on) {
@@ -99,11 +217,24 @@ export class ChatView {
     }
   }
 
+  async regenerate() {
+    if (!this.lastUserPrompt || this.controller || this.starting) {
+      return;
+    }
+    await this.sendContent(this.lastUserPrompt);
+  }
+
   async submit() {
     const content = this.input.value;
     if (this.controller || this.starting || content.trim() === "") {
       return;
     }
+    this.input.value = "";
+    this.grow();
+    await this.sendContent(content);
+  }
+
+  async sendContent(content) {
     this.notice("");
     let id;
     // A second Enter while the chat is being created must not create a second chat
@@ -116,26 +247,27 @@ export class ChatView {
     } finally {
       this.starting = false;
     }
+    this.lastUserPrompt = content;
+    this.pinned = true;
     this.list.querySelector(".welcome")?.remove();
     this.list.append(messageNode({ role: "user", content }).li);
-    this.input.value = "";
-    this.grow();
     await this.stream(id, content);
   }
 
   async stream(id, content) {
-    const answer = messageNode({ role: "assistant", content: "" });
+    const answer = messageNode({ role: "assistant", content: "" }, { streaming: true });
     answer.li.setAttribute("aria-busy", "true");
     this.list.append(answer.li);
-    this.scroll();
+    this.scroll(true);
     this.controller = new AbortController();
     this.busy(true);
-    const state = { answer, text: "", reasoning: "", keepCard: false };
+    const state = { id, idx: this.list.children.length - 1, answer, text: "", reasoning: "", keepCard: false, thinkStart: 0, thinkDone: false };
     try {
       await send(id, content, this.controller.signal, (name, data) => this.event(state, name, data));
     } catch (err) {
       this.failed(state, err);
     } finally {
+      this.finishThinking(state);
       answer.li.removeAttribute("aria-busy");
       if (!state.text && !state.reasoning) {
         answer.li.remove();
@@ -146,6 +278,20 @@ export class ChatView {
       if (!state.keepCard) {
         this.cb.reload(id);
       }
+    }
+  }
+
+  finishThinking(state) {
+    if (!state.answer.thinking || state.thinkDone) {
+      return;
+    }
+    state.thinkDone = true;
+    const sec = Math.max(0.1, (performance.now() - state.thinkStart) / 1000).toFixed(1);
+    const label = `Thought for ${sec}s`;
+    state.answer.thinking.firstChild.textContent = label;
+    state.answer.thinking.open = false;
+    if (state.id) {
+      this.thinkLabels.set(`${state.id}:${state.idx}`, label);
     }
   }
 
@@ -169,19 +315,21 @@ export class ChatView {
       onInstalled: () => this.cb.engineDown(),
     });
     this.list.append(card);
-    this.scroll();
+    this.scroll(true);
   }
 
   delta(state, data) {
     if (data.reasoning) {
       state.reasoning += data.reasoning;
       if (!state.answer.thinking) {
-        state.answer.thinking = thinkingBlock("");
+        state.thinkStart = performance.now();
+        state.answer.thinking = thinkingBlock("", true, "Thinking...");
         state.answer.li.prepend(state.answer.thinking);
       }
       state.answer.thinking.lastChild.textContent = state.reasoning;
     }
     if (data.text) {
+      this.finishThinking(state);
       state.text += data.text;
       state.answer.text.textContent = state.text;
     }
