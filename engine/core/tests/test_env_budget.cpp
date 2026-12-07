@@ -191,8 +191,9 @@ void test_stash_fits() {
     EXPECT(!tona::backend::stash_fits(14.5 * GB, 12, 40 * GB, 0));  // larger than the budget, plenty of RAM
     EXPECT(!tona::backend::stash_fits(7 * GB, 12, (7 + res - 0.5) * GB, 0));      // reserve is missing
     EXPECT(tona::backend::stash_fits(7 * GB, 12, (7 + res - 0.5) * GB, 2 * GB));  // eviction makes room
-    const double edge = 20 * GB - res * GB;
-    EXPECT(tona::backend::stash_fits(edge, 12, 20 * GB, 0) && !tona::backend::stash_fits(edge + 1, 12, 20 * GB, 0));
+    const double edge = 10 * GB;
+    const double free_edge = (10 + res) * GB;
+    EXPECT(tona::backend::stash_fits(edge, 12, free_edge, 0) && !tona::backend::stash_fits(edge + 1, 12, free_edge, 0));
 }
 
 // The server that hung for 48 min in the stash (512K, 2 slots, MemoryMax 54G on a 64 GB host): the numbers of the
