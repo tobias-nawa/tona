@@ -24,7 +24,7 @@
 
 namespace tona::cuda {
 
-enum IkxEpi : int { kIkxSiluGateUp = 0, kIkxRelu2 = 1, kIkxScatter = 2 };
+enum IkxEpi : int { kIkxSiluGateUp = 0, kIkxRelu2 = 1, kIkxScatter = 2, kIkxSilu = 3, kIkxMulAct = 4 };
 
 struct IkxArgs {
     const uint8_t* w;     // expert `slot` at w + slot * exp_bytes (kIkxSiluGateUp: the gate matrix)
@@ -92,6 +92,10 @@ __device__ __forceinline__ void ikx_store2(const IkxArgs& a, int e, int col, flo
         auto* dst = reinterpret_cast<unsigned long long*>(a.acc + (int64_t)__ldg(&a.tok[e]) * a.out_rows + col);
         atomicAdd(dst, (unsigned long long)kern::det_to_fix(v0 * w));
         atomicAdd(dst + 1, (unsigned long long)kern::det_to_fix(v1 * w));
+    } else if constexpr (EPI == kIkxMulAct) {
+        auto* dst = reinterpret_cast<__half2*>(a.act + (int64_t)e * a.out_rows + col);
+        const float2 g = __half22float2(*dst);
+        *dst = __floats2half2_rn(g.x * v0, g.y * v1);
     } else {
         *reinterpret_cast<__half2*>(a.act + (int64_t)e * a.out_rows + col) = __floats2half2_rn(v0, v1);
     }
@@ -153,6 +157,9 @@ __device__ __forceinline__ void ikx_epilogue_tile(const IkxArgs& a, const IkGemm
                                     kern::op_silu(g1) * u1);
                 } else if constexpr (EPI == kIkxRelu2) {
                     ikx_store2<EPI>(a, e, n0 + tc, ikx_relu2(acc[mt][nt][r * 2]), ikx_relu2(acc[mt][nt][r * 2 + 1]));
+                } else if constexpr (EPI == kIkxSilu) {
+                    ikx_store2<EPI>(a, e, n0 + tc, kern::op_silu(acc[mt][nt][r * 2]),
+                                    kern::op_silu(acc[mt][nt][r * 2 + 1]));
                 } else {
                     ikx_store2<EPI>(a, e, n0 + tc, acc[mt][nt][r * 2], acc[mt][nt][r * 2 + 1]);
                 }

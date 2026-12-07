@@ -202,12 +202,14 @@ public:
         if (n <= 0) return;
         if (pos() + n > max_ctx_) throw std::runtime_error("CUDA inkling2_loop: context length exceeded");
         if (nll) nll->assign((size_t)n - 1, 0.0f);
-        const int chunk = ik_prefill_step_chunk(chunk_, nll != nullptr, env::flag("TONA_DETERMINISTIC"), backend::BMAX);
+        const bool det = env::flag("TONA_DETERMINISTIC");
+        const int chunk = ik_prefill_step_chunk(chunk_, nll != nullptr, det, backend::BMAX);
+        const bool force_wide = nll != nullptr || !det;
         for (int i = 0; i < n; i += chunk) {
             const int c = std::min(chunk, n - i);
             const int64_t p0 = pos();
             padded_.resize((size_t)c * h_.vocab);
-            fw_->forward(tokens + i, c, nll ? c : 0, padded_.data());
+            fw_->forward(tokens + i, c, nll ? c : 0, padded_.data(), force_wide);
             if (dr_) dr_->inject(fw_->feat_dev(), c, p0, static_cast<cudaStream_t>(fw_->stream_raw()));
             for (int t = 0; nll && t < c && i + t + 1 < n; ++t)
                 (*nll)[(size_t)(i + t)] =

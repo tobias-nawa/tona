@@ -118,7 +118,7 @@ struct IkForward::Impl {
     void copy(float* dst, const float* src, size_t n);
 
     std::vector<float> step(int32_t token, ref::Trace* tr);
-    void run(const int32_t* tokens, int n, int n_log, float* out, ref::Trace* tr);
+    void run(const int32_t* tokens, int n, int n_log, float* out, ref::Trace* tr, bool force_wide = false);
     void warm_up();
     struct TokSpan {
         int first, n;  // tokens of the pass
@@ -192,8 +192,7 @@ struct IkForward::Impl {
     std::vector<int64_t> feat_taps;
     DevBuf feat_buf;  // [max_pass][feat_taps.size()][d] floats on device
     bool can_tail_only(const Inkling2Visit& v) const {
-        return v.slot == h.n_visits() - 1 && !trace && n_logits == 0 && feat_taps.empty() &&
-               !backend::deterministic() && nt > (int)h.conv;
+        return v.index == h.n_visits() - 1 && !trace && n_logits == 0 && feat_taps.empty() && nt > (int)h.conv;
     }
     IkProf prof;
     IkQuantX qx_in, qx_o, qx_y, qx_act, qx_head;

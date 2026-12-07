@@ -21,6 +21,7 @@ add_library(tona_backend_cuda STATIC
     gemm/grouped_experts.cu
     gemm/expert_ring.cu
     gemm/ikx_gate_up.cu
+    gemm/ikx_mixed.cu
     gemm/ikx_relu2.cu
     gemm/ikx_down.cu
     models/qwen35moe/runner.cu

@@ -5,6 +5,7 @@
 // experts with the wrong kernel (#87). Needs no device and no model file.
 #include <cstdio>
 
+#include "backends/cuda/gemm/grouped_experts.h"
 #include "backends/cuda/gemm/moe_tc_weights.h"
 
 namespace {
@@ -51,6 +52,11 @@ int main() {
     const TcWeights a = tc_weights_staged(l0, arena, 4096, 1024, 2048);
     const TcWeights b = tc_weights_staged(l1, arena, 4096, 1024, 2048);
     expect(a.type_d != b.type_d, "two layers keep their own down type");
+    const GxWeights same_gu{arena, arena, arena, 500, 500 * 512, 500, 500 * 2560, 19, 19, 500, 500 * 512, 19};
+    const GxWeights diff_gu{arena, arena, arena, 500, 500 * 512, 660, 660 * 2560, 19, 16, 660, 660 * 512, 16};
+    expect(!gx_mixed_up(same_gu), "equal gate/up stays on fused path");
+    expect(gx_mixed_up(diff_gu), "different gate/up selects mixed path");
+    expect(GroupedExperts::supported(diff_gu, {2560, 512, 2560}), "mixed IQ1_S/IQ2_XXS supported");
     if (failures == 0) std::printf("moe tc types: ok\n");
     return failures == 0 ? 0 : 1;
 }

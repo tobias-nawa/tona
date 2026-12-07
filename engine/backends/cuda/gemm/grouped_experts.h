@@ -18,16 +18,25 @@
 namespace tona::cuda {
 
 bool ikx_launch_silu(uint32_t type, int bm, const IkxArgs& a, int n_tasks, cudaStream_t st);
+bool ikx_launch_silu_only(uint32_t type, int bm, const IkxArgs& a, int n_tasks, cudaStream_t st);
+bool ikx_launch_mul_act(uint32_t type, int bm, const IkxArgs& a, int n_tasks, cudaStream_t st);
 bool ikx_launch_relu2(uint32_t type, int bm, const IkxArgs& a, int n_tasks, cudaStream_t st);
 bool ikx_launch_scatter(uint32_t type, int bm, const IkxArgs& a, int n_tasks, cudaStream_t st);
 
 // The weights of one layer's experts: expert slot s at ptr + s * eb. gate == nullptr: one up matrix, relu^2
-// (Nemotron-H)
+// (Nemotron-H). Optional row_u/eb_u/type_u describe `up` when gate and up use different quant types or strides.
 struct GxWeights {
     const uint8_t *gate, *up, *down;
     int64_t row_gu, eb_gu, row_d, eb_d;
     uint32_t type_gu, type_d;
+    int64_t row_u = 0, eb_u = 0;
+    uint32_t type_u = 0;
 };
+
+inline bool gx_mixed_up(const GxWeights& w) {
+    if (!w.gate || !w.type_u) return false;
+    return w.type_u != w.type_gu || (w.row_u > 0 && w.row_u != w.row_gu) || (w.eb_u > 0 && w.eb_u != w.eb_gu);
+}
 
 // d_in: width of the activations (and of the gate and up inputs), eff: expert width, d_out: width of the output
 struct GxShape {

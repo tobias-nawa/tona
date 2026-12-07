@@ -30,6 +30,21 @@ std::vector<IkSlot*> IkForward::Impl::global_slots() {
     return v;
 }
 
+void IkForward::Impl::reset() {
+    pos = 0;
+    prof.clear();
+    n_blocks = n_bank = prelude_blocks = 0;
+    for (IkSlot& s : slots) {
+        for (DevBuf* b : {&s.hist_k, &s.hist_v, &s.hist_o, &s.hist_f})
+            cuda_check(cudaMemset(b->raw(), 0, b->bytes()), "memset");
+        // Local KV rings are exported in full by state_bufs(); zero them so prior sequences cannot leak into HostSnap.
+        if (s.local) {
+            cuda_check(cudaMemset(s.kc.raw(), 0, s.kc.bytes()), "memset local kc");
+            cuda_check(cudaMemset(s.vc.raw(), 0, s.vc.bytes()), "memset local vc");
+        }
+    }
+}
+
 namespace {
 
 size_t total_bytes(const std::vector<DevBuf*>& bufs) {

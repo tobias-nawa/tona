@@ -90,14 +90,7 @@ IkForward::Impl::~Impl() {
     if (st) cudaStreamDestroy(st);
 }
 
-void IkForward::Impl::reset() {
-    pos = 0;
-    prof.clear();
-    n_blocks = n_bank = prelude_blocks = 0;
-    for (IkSlot& s : slots)
-        for (DevBuf* b : {&s.hist_k, &s.hist_v, &s.hist_o, &s.hist_f})
-            cuda_check(cudaMemset(b->raw(), 0, b->bytes()), "memset");
-}
+// Impl::reset() lives in ik_state.cu alongside state_bufs().
 
 const DevBuf& IkForward::Impl::raw(const TensorInfo& t) {
     auto it = raw_.find(&t);
@@ -436,17 +429,17 @@ void IkForward::Impl::fetch_logits(int n_log, float* out) {
 // The graph of a pass shape: narrow passes (1..8 tokens, decode & speculative verify), or a power-of-two prefill chunk
 // without logits; null: the launches one by one
 cudaGraphExec_t* IkForward::Impl::graph_for(int n, int n_log) {
-    if (n <= 8 && !trace) return &graph_narrow.try_emplace(n * 16 + n_log, nullptr).first->second;
+    if (!wide_pass && n <= 8 && !trace) return &graph_narrow.try_emplace(n * 16 + n_log, nullptr).first->second;
     if (n_log == 0 && n >= 128 && (n & (n - 1)) == 0) return &graph_wide.try_emplace(n, nullptr).first->second;
     return nullptr;
 }
 
 // A pass of n tokens; the logits of the last n_log tokens end up in out [n_log][vocab] (host)
-void IkForward::Impl::run(const int32_t* tokens, int n, int n_log, float* out, ref::Trace* tr) {
+void IkForward::Impl::run(const int32_t* tokens, int n, int n_log, float* out, ref::Trace* tr, bool force_wide) {
     if (n < 1 || n > max_pass || n_log < 0 || n_log > n) throw std::logic_error("IkForward: pass width out of range");
     if (pos + n > max_ctx) throw std::runtime_error("IkForward: context length exceeded");
     trace = tr && tr->want_named && n == 1 ? tr : nullptr;  // a trace copies to the host: no graph for it
-    nt = n, n_logits = n_log, tok_off = 0, wide_pass = n > 8;
+    nt = n, n_logits = n_log, tok_off = 0, wide_pass = force_wide || n > 8;
     upload_inputs(tokens, n);
     // The graphs: narrow passes (decode + verify), and full chunks without logits (prefill)
     launch_pass(graph_for(n, n_log));
@@ -485,8 +478,8 @@ IkForward::IkForward(const Inkling2LoopModel& m, int64_t max_ctx, int max_pass, 
 int IkForward::max_pass() const { return p_->max_pass; }
 IkForward::~IkForward() = default;
 std::vector<float> IkForward::step(int32_t token, ref::Trace* trace) { return p_->step(token, trace); }
-void IkForward::forward(const int32_t* tokens, int n, int n_log, float* out) {
-    p_->run(tokens, n, n_log, out, nullptr);
+void IkForward::forward(const int32_t* tokens, int n, int n_log, float* out, bool force_wide) {
+    p_->run(tokens, n, n_log, out, nullptr, force_wide);
 }
 int64_t IkForward::pos() const { return p_->pos; }
 void IkForward::reset() { p_->reset(); }
