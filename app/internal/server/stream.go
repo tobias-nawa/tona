@@ -47,79 +47,95 @@ func (s *api) sendMessage(w http.ResponseWriter, r *http.Request) {
 		storeError(w, err)
 		return
 	}
-	stream, err := s.cfg.Engine.Chat(r.Context(), composeEngineHistory(c, att))
-	if err != nil {
-		if errors.Is(err, engine.ErrContextTooLong) {
-			_ = s.cfg.Chats.DropLast(c.ID, "user")
-			w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	out := &sse{w: w, rc: http.NewResponseController(w), ok: true}
+	started := false
+	emit := func(event string, v any) {
+		if !started {
+			started = true
 			w.WriteHeader(http.StatusOK)
-			out := &sse{w: w, rc: http.NewResponseController(w), ok: true}
-			out.send("context_too_long", map[string]string{
-				"error":   "context_too_long",
-				"message": err.Error(),
-			})
-			return
+			out.send("start", c.Meta)
 		}
-		if errors.Is(err, engine.ErrNotRunning) {
-			if m, ok := s.missingModel(r.Context(), ""); ok {
-				writeJSON(w, http.StatusServiceUnavailable, map[string]any{
-					"error":   "model_missing",
-					"message": "No model is installed yet. Download the recommended model to answer.",
-					"model":   m,
-				})
-				return
-			}
-		}
-		engineError(w, err)
+		out.send(event, v)
+	}
+	msgs := composeEngineHistory(c, att)
+	var answer chats.Message
+	if s.cfg.ChatAgent != nil {
+		answer, err = s.cfg.ChatAgent.Run(r.Context(), c.ID, msgs, emit)
+	} else {
+		answer, err = s.streamPlain(r.Context(), msgs, emit)
+	}
+	if err != nil {
+		s.handleSendError(w, r, c, out, err)
 		return
 	}
-	defer stream.Close()
-	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
-	w.WriteHeader(http.StatusOK)
-	out := &sse{w: w, rc: http.NewResponseController(w), ok: true}
-	out.send("start", c.Meta)
-	answer := relay(r.Context(), stream, out)
-	if answer.Content == "" && answer.Reasoning == "" {
+	answer.Time = now()
+	if answer.Content == "" && answer.Reasoning == "" && len(answer.Ran) == 0 {
+		if !started {
+			w.WriteHeader(http.StatusOK)
+		}
 		return
 	}
 	// Stored even when the browser went away: the user sees the part that was written when they come back
 	if _, err := s.cfg.Chats.Append(c.ID, answer); err != nil {
 		log.Printf("chat store: %v", err)
-		out.send("error", map[string]string{"error": "store", "message": "tona-app could not save the answer."})
+		emit("error", map[string]string{"error": "store", "message": "tona-app could not save the answer."})
 		return
 	}
-	out.send("done", answer)
+	emit("done", answer)
 }
 
-// relay copies the deltas to the browser until the engine ends, fails, or the answer reaches the size limit.
-func relay(ctx context.Context, stream *engine.Stream, out *sse) chats.Message {
+func (s *api) streamPlain(ctx context.Context, msgs []engine.Message, emit func(string, any)) (chats.Message, error) {
+	stream, err := s.cfg.Engine.Chat(ctx, msgs)
+	if err != nil {
+		return chats.Message{}, err
+	}
+	defer stream.Close()
 	var text, reasoning strings.Builder
-	msg := chats.Message{Role: "assistant"}
+	var stopped bool
 	for {
 		d, err := stream.Next()
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
-			msg.Stopped = true
-			// A closed browser tab or the stop button cancels the context; that is no engine failure
-			if ctx.Err() == nil {
-				log.Printf("engine stream: %v", err)
-				out.send("error", map[string]string{"error": "engine_error", "message": "The engine stopped: " + err.Error()})
+			stopped = true
+			if !errors.Is(err, context.Canceled) {
+				emit("error", map[string]string{"error": "engine_error", "message": "The engine stopped: " + err.Error()})
 			}
 			break
 		}
-		if text.Len()+reasoning.Len()+len(d.Text)+len(d.Reasoning) > chats.MaxContent {
-			msg.Stopped = true
-			out.send("error", map[string]string{"error": "too_large", "message": "The answer reached the size limit."})
-			break
+		if d.Text != "" || d.Reasoning != "" {
+			text.WriteString(d.Text)
+			reasoning.WriteString(d.Reasoning)
+			emit("delta", map[string]string{"text": d.Text, "reasoning": d.Reasoning})
 		}
-		text.WriteString(d.Text)
-		reasoning.WriteString(d.Reasoning)
-		out.send("delta", map[string]string{"text": d.Text, "reasoning": d.Reasoning})
 	}
-	msg.Content, msg.Reasoning, msg.Time = text.String(), reasoning.String(), now()
-	return msg
+	return chats.Message{Role: "assistant", Content: text.String(), Reasoning: reasoning.String(), Stopped: stopped}, nil
+}
+
+func (s *api) handleSendError(w http.ResponseWriter, r *http.Request, c chats.Chat, out *sse, err error) {
+	if errors.Is(err, engine.ErrContextTooLong) {
+		_ = s.cfg.Chats.DropLast(c.ID, "user")
+		w.WriteHeader(http.StatusOK)
+		out.send("context_too_long", map[string]string{
+			"error":   "context_too_long",
+			"message": err.Error(),
+		})
+		return
+	}
+	w.Header().Del("Content-Type")
+	if errors.Is(err, engine.ErrNotRunning) {
+		if m, ok := s.missingModel(r.Context(), ""); ok {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+				"error":   "model_missing",
+				"message": "No model is installed yet. Download the recommended model to answer.",
+				"model":   m,
+			})
+			return
+		}
+	}
+	engineError(w, err)
 }
 
 // history builds the active LLM prompt window starting from the latest compact summary (if any) plus later turns.

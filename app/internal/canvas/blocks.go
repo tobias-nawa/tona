@@ -1,0 +1,170 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// Package canvas keeps the canvas of a chat: blocks of text, tables, images, audio, transcripts and key points that
+// the user or the model adds, changes, moves and deletes. Every change is a version; a deleted block can come back.
+// The canvas of a chat is one file; nothing here takes a path from the user or the model.
+package canvas
+
+import (
+	"errors"
+	"strings"
+	"unicode/utf8"
+)
+
+// Block types.
+const (
+	Text       = "text"
+	Table      = "table"
+	Image      = "image"
+	Audio      = "audio"
+	Transcript = "transcript"
+	KeyPoints  = "keypoints"
+)
+
+// Who made a change.
+const (
+	You   = "you"
+	Model = "model"
+)
+
+// Limits of one block and of one canvas.
+const (
+	MaxBlocks     = 100
+	MaxVersions   = 50 // per block; the oldest go first
+	MaxTitle      = 120
+	MaxText       = 64 << 10
+	MaxCols       = 12
+	MaxRows       = 200
+	MaxCell       = 500
+	MaxLines      = 5000
+	MaxPoints     = 30
+	MaxLineText   = 2000
+	MaxWho        = 80
+	MaxFileBytes  = 8 << 20
+	maxTimeSecond = 100 * 3600
+)
+
+// Errors the server maps to answers.
+var (
+	ErrNotFound = errors.New("canvas: no such block")
+	ErrInvalid  = errors.New("canvas: invalid block")
+	ErrConflict = errors.New("canvas: the block changed meanwhile")
+	ErrFull     = errors.New("canvas: too many blocks")
+	ErrSource   = errors.New("canvas: no such image or audio source")
+)
+
+// Line is one line of a transcript: T is the second it starts at.
+type Line struct {
+	T    int    `json:"t"`
+	Who  string `json:"who,omitempty"`
+	Text string `json:"text"`
+}
+
+// Point is one key point; T, when set, is the second in the audio it comes from.
+type Point struct {
+	Text string `json:"text"`
+	T    *int   `json:"t,omitempty"`
+}
+
+// Content holds what a block shows; the fields that count depend on the block's type.
+type Content struct {
+	Text    string     `json:"text,omitempty"`    // text
+	Columns []string   `json:"columns,omitempty"` // table
+	Rows    [][]string `json:"rows,omitempty"`    // table
+	Source  string     `json:"source,omitempty"`  // image, audio; transcript: the audio the times refer to
+	Caption string     `json:"caption,omitempty"` // image, audio
+	Lines   []Line     `json:"lines,omitempty"`   // transcript
+	Points  []Point    `json:"points,omitempty"`  // key points
+}
+
+func clip(s string, max int) string {
+	s = strings.ToValidUTF8(s, "")
+	if utf8.RuneCountInString(s) > max {
+		s = string([]rune(s)[:max])
+	}
+	return s
+}
+
+func cleanLine(s string, max int) string {
+	return strings.TrimSpace(strings.Map(func(r rune) rune {
+		if r < ' ' && r != '\t' || r == 0x7f {
+			return -1
+		}
+		return r
+	}, clip(s, max)))
+}
+
+// clean checks content for a type and returns it cut to the limits. SourceKind is "image" or "audio" for the types
+// that name a source; check is told the source id and kind and says whether it exists as such.
+func clean(typ string, c Content, check func(id, kind string) bool) (Content, error) {
+	switch typ {
+	case Text:
+		if strings.TrimSpace(c.Text) == "" || len(c.Text) > MaxText {
+			return Content{}, ErrInvalid
+		}
+		return Content{Text: strings.ToValidUTF8(c.Text, "")}, nil
+	case Table:
+		return cleanTable(c)
+	case Image, Audio:
+		if !check(c.Source, typ) {
+			return Content{}, ErrSource
+		}
+		return Content{Source: c.Source, Caption: cleanLine(c.Caption, MaxCell)}, nil
+	case Transcript:
+		return cleanTranscript(c, check)
+	case KeyPoints:
+		return cleanPoints(c)
+	}
+	return Content{}, ErrInvalid
+}
+
+func cleanTable(c Content) (Content, error) {
+	if len(c.Columns) == 0 || len(c.Columns) > MaxCols || len(c.Rows) > MaxRows {
+		return Content{}, ErrInvalid
+	}
+	out := Content{Columns: make([]string, len(c.Columns)), Rows: make([][]string, 0, len(c.Rows))}
+	for i, col := range c.Columns {
+		out.Columns[i] = cleanLine(col, MaxCell)
+	}
+	for _, row := range c.Rows {
+		if len(row) > len(c.Columns) {
+			return Content{}, ErrInvalid
+		}
+		cells := make([]string, len(c.Columns)) // short rows are padded
+		for i, cell := range row {
+			cells[i] = cleanLine(cell, MaxCell)
+		}
+		out.Rows = append(out.Rows, cells)
+	}
+	return out, nil
+}
+
+func cleanTranscript(c Content, check func(id, kind string) bool) (Content, error) {
+	if len(c.Lines) == 0 || len(c.Lines) > MaxLines || (c.Source != "" && !check(c.Source, Audio)) {
+		return Content{}, ErrInvalid
+	}
+	out := Content{Source: c.Source, Lines: make([]Line, 0, len(c.Lines))}
+	for _, l := range c.Lines {
+		text := cleanLine(l.Text, MaxLineText)
+		if l.T < 0 || l.T > maxTimeSecond || text == "" {
+			return Content{}, ErrInvalid
+		}
+		out.Lines = append(out.Lines, Line{T: l.T, Who: cleanLine(l.Who, MaxWho), Text: text})
+	}
+	return out, nil
+}
+
+func cleanPoints(c Content) (Content, error) {
+	if len(c.Points) == 0 || len(c.Points) > MaxPoints {
+		return Content{}, ErrInvalid
+	}
+	out := Content{Points: make([]Point, 0, len(c.Points))}
+	for _, p := range c.Points {
+		text := cleanLine(p.Text, MaxLineText)
+		if text == "" || (p.T != nil && (*p.T < 0 || *p.T > maxTimeSecond)) {
+			return Content{}, ErrInvalid
+		}
+		out.Points = append(out.Points, Point{Text: text, T: p.T})
+	}
+	return out, nil
+}

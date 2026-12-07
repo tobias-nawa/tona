@@ -21,7 +21,7 @@ Releases bundle `tona-app` next to `tona` and `tona-server` on Linux, macOS, and
 | Notes | page tree, links, backlinks, versions, undo; works without the engine ([Notes](#notes)) |
 | Search | one field for notes and chats ([Search](#search)) |
 | Sources | upload (button or drop), list with search and filters, detail, delete as purge, forget after 90 days; works without the engine ([Sources](#sources)) |
-| Canvas | shown as coming |
+| Canvas | versioned blocks per chat (text, table, image, audio, transcript, key points), chat functions, audio time marks ([Canvas](#canvas)) |
 | Engine | Start in the chat banner, Start and Stop in Settings; progress while the model loads; the output and the log tail when a start fails ([Engine control](#engine-control)) |
 | Settings | engine address and state, forgetting of unused sources, sign out |
 
@@ -83,6 +83,19 @@ Uploaded files are kept in `<data-dir>/sources/<id>/`: `original`, `text.md` (wh
 | Open original | always served as a download with a neutral type, never rendered on this origin |
 | Delete | removes the entire source folder (original, text version, metadata) and notifies the search index (`sources.Index`) |
 | Forgetting | Settings: forget sources unused for 90 days (off by default); Keep forever exempts a source; one week before deletion, items appear under Forgotten soon |
+
+## Canvas
+
+Each chat has a collapsible canvas pane on desktop (and a bottom sheet on phones) holding versioned blocks added by the user or the model. Stored as one JSON file per chat in `<data-dir>/canvas/`.
+
+| Part | Rule |
+|---|---|
+| Blocks | text (Markdown), table (up to 12 columns, 200 rows), image and audio (from Sources), transcript (lines with timestamps), and key points (optional timestamps); up to 100 blocks per chat |
+| Attribution | every block shows "added by you" or "added by tona"; version history records who edited it |
+| Editing | edit, reorder up/down, delete, restore deleted blocks, and restore earlier versions (up to 50 versions per block) |
+| Chat functions | list/add/edit/delete blocks and list/read sources with the same limits as notes chat (10 steps, 30 calls, 16 KiB per result); calls show above the answer |
+| Time marks | timestamps such as `12:31` in answers jump to the matching audio position and highlight the transcript line when audio or a transcript exists on the canvas |
+| Media | `/media/<source id>` serves only png, jpeg, gif, webp, and common audio types with `nosniff`, sandbox CSP, and range seeking (never SVG) |
 
 ## Engine control
 

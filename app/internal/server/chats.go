@@ -54,9 +54,13 @@ func (s *api) renameChat(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *api) deleteChat(w http.ResponseWriter, r *http.Request) {
-	if err := s.cfg.Chats.Delete(r.PathValue("id")); err != nil {
+	id := r.PathValue("id")
+	if err := s.cfg.Chats.Delete(id); err != nil {
 		storeError(w, err)
 		return
+	}
+	if err := s.cfg.Canvas.DeleteChat(id); err != nil {
+		log.Printf("canvas: %v", err) // the chat is gone; its canvas file stays harmlessly
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

@@ -5,6 +5,7 @@ a fresh fixture (same seeded chats and pages) and one browser page; `phone` says
 
 from __future__ import annotations
 
+from canvas_views import CANVAS
 from compact_views import COMPACT
 from harness import Checker, expect, settle, shot, wait_until
 from live_views import LIVE
@@ -415,4 +416,5 @@ ALL = [
     *LIVE,
     *COMPACT,
     *SOURCES,
+    *CANVAS,
 ]

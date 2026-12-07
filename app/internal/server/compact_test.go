@@ -79,14 +79,14 @@ func TestCompactEndpointAndPromptWindowSlicing(t *testing.T) {
 	if msgRes.Code != http.StatusOK {
 		t.Fatalf("post-compact message failed: %d %s", msgRes.Code, msgRes.Body.String())
 	}
-	if len(seenMsgs) != 4 {
-		t.Fatalf("expected 4 messages in LLM payload (1 system summary + 2 kept + 1 new), got %d: %#v", len(seenMsgs), seenMsgs)
+	if len(seenMsgs) != 5 {
+		t.Fatalf("expected 5 messages in LLM payload (chat system + summary + 2 kept + 1 new), got %d: %#v", len(seenMsgs), seenMsgs)
 	}
-	if seenMsgs[0]["role"] != "system" || !strings.Contains(seenMsgs[0]["content"].(string), "Decided on Rust") {
-		t.Errorf("expected summary system message first, got %#v", seenMsgs[0])
+	if seenMsgs[1]["role"] != "system" || !strings.Contains(seenMsgs[1]["content"].(string), "Decided on Rust") {
+		t.Errorf("expected summary system message second, got %#v", seenMsgs[1])
 	}
-	if seenMsgs[1]["content"] != "Turn user C" {
-		t.Errorf("expected pre-compact turns A/B excluded, got %#v", seenMsgs[1])
+	if seenMsgs[2]["content"] != "Turn user C" {
+		t.Errorf("expected pre-compact turns A/B excluded, got %#v", seenMsgs[2])
 	}
 }
 

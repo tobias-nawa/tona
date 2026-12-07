@@ -6,7 +6,7 @@ import { api, notesApi, send } from "./api.js";
 import { welcomeScreen } from "./chat-actions.js";
 import { CompactRecovery, compactDivider } from "./chat-compact.js";
 import { MessageQueue } from "./chat-queue.js";
-import { messageNode, noteNameFrom, thinkingBlock } from "./chat-render.js";
+import { messageNode, noteNameFrom, ranLine, thinkingBlock } from "./chat-render.js";
 import { ComposerAttachments } from "./composer-attach.js";
 import { buildModelCard } from "./model-card.js";
 
@@ -199,6 +199,7 @@ export class ChatView {
         isLastUser: idx === lastUserIdx,
         canRegenerate: idx === lastAsstIdx && Boolean(this.lastUserPrompt),
         thinkLabel: chat ? this.thinkLabels.get(`${chat.id}:${idx}`) : undefined,
+        marks: this.cb.canvas,
         onEdit: (text) => this.editPrompt(text),
         onRegenerate: () => this.regenerate(),
         onSaveNote: (text) => this.saveToNotes(text),
@@ -403,6 +404,13 @@ export class ChatView {
       this.cb.updated(data);
     } else if (name === "delta") {
       this.delta(state, data);
+    } else if (name === "tool") {
+      this.clearPrefill(state);
+      state.answer.li.insertBefore(ranLine(data.summary, data.failed), state.answer.text);
+      if (data.changed) {
+        this.cb.canvas?.changed();
+      }
+      this.scroll();
     } else if (name === "context_too_long") {
       this.handleContextTooLong(state);
     } else if (name === "model_missing" && data?.model) {

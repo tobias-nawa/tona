@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/tobias-nawa/tona/app/internal/agent"
+	"github.com/tobias-nawa/tona/app/internal/canvas"
 	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/index"
@@ -112,6 +113,40 @@ func showURL(o options) error {
 	return nil
 }
 
+type appStores struct {
+	chats   *chats.Store
+	notes   *notes.Store
+	sources *sources.Store
+	canvas  *canvas.Store
+}
+
+func openStores(dataDir string) (appStores, error) {
+	store, err := chats.Open(filepath.Join(dataDir, "chats"))
+	if err != nil {
+		return appStores{}, err
+	}
+	for _, s := range store.Skipped {
+		log.Printf("skipped a chat file: %s", s)
+	}
+	pages, err := notes.Open(filepath.Join(dataDir, "notes"))
+	if err != nil {
+		return appStores{}, err
+	}
+	files, err := sources.Open(filepath.Join(dataDir, "sources"))
+	if err != nil {
+		_ = pages.Close()
+		return appStores{}, err
+	}
+	sheets, err := canvas.Open(filepath.Join(dataDir, "canvas"), mediaCheck(files))
+	if err != nil {
+		_ = pages.Close()
+		return appStores{}, err
+	}
+	sheets.Used = func(chat, source string) { recordCanvasUse(files, store, chat, source) }
+	go forgetLoop(files)
+	return appStores{chats: store, notes: pages, sources: files, canvas: sheets}, nil
+}
+
 func run(o options) error {
 	token, err := server.LoadToken(o.tokenFile, o.newToken)
 	if err != nil {
@@ -125,23 +160,11 @@ func run(o options) error {
 	if err != nil {
 		return err
 	}
-	store, err := chats.Open(filepath.Join(o.dataDir, "chats"))
+	st, err := openStores(o.dataDir)
 	if err != nil {
 		return err
 	}
-	for _, s := range store.Skipped {
-		log.Printf("skipped a chat file: %s", s)
-	}
-	pages, err := notes.Open(filepath.Join(o.dataDir, "notes"))
-	if err != nil {
-		return err
-	}
-	defer pages.Close()
-	files, err := sources.Open(filepath.Join(o.dataDir, "sources"))
-	if err != nil {
-		return err
-	}
-	go forgetLoop(files)
+	defer st.notes.Close()
 	ui, err := fs.Sub(web.Files, ".")
 	if err != nil {
 		return err
@@ -160,12 +183,12 @@ func run(o options) error {
 		return err
 	}
 	defer ix.Close()
-	syncer := index.NewSyncer(ix, pages, store)
+	syncer := index.NewSyncer(ix, st.notes, st.chats)
 	ctx, stop := context.WithCancel(context.Background())
 	synced := make(chan struct{})
 	go func() { syncer.Run(ctx, searchSyncEvery); close(synced) }()
 	defer func() { stop(); <-synced }() // before ix.Close: no pass runs on a closed index
-	runner := &agent.Runner{Engine: eng, Notes: pages, Find: syncer.FindNotes, History: hist, Confirms: &agent.Confirms{}}
+	runner := &agent.Runner{Engine: eng, Notes: st.notes, Find: syncer.FindNotes, History: hist, Confirms: &agent.Confirms{}}
 	ctl, err := openControl(o, eng.URL())
 	if err != nil {
 		return err
@@ -181,8 +204,11 @@ func run(o options) error {
 		return err
 	}
 	defer stopSched()
-	srv := server.NewHTTPServer(server.New(server.Config{Port: o.port, Token: token, Engine: eng, Chats: store, Notes: pages,
-		Sources: files, Schedule: sched, Clock: clk, Control: ctl, Models: models, Agent: runner, Search: syncer, Web: ui}))
+	srv := server.NewHTTPServer(server.New(server.Config{
+		Port: o.port, Token: token, Engine: eng, Chats: st.chats, Notes: st.notes, Sources: st.sources,
+		Canvas: st.canvas, ChatAgent: &agent.ChatRunner{Engine: eng, Canvas: st.canvas, Sources: st.sources},
+		Schedule: sched, Clock: clk, Control: ctl, Models: models, Agent: runner, Search: syncer, Web: ui,
+	}))
 	announce(o, token)
 	return serve(srv, ln)
 }
@@ -260,5 +286,28 @@ func forgetLoop(files *sources.Store) {
 			log.Printf("sources: forgot %d sources not used for 90 days", n)
 		}
 		time.Sleep(time.Hour)
+	}
+}
+
+// mediaCheck says whether a source id names an image or audio file of the kind a block asks for.
+func mediaCheck(files *sources.Store) canvas.SourceCheck {
+	return func(id, kind string) bool {
+		src, err := files.Get(id)
+		if err != nil {
+			return false
+		}
+		have, _ := sources.MediaType(src.Name)
+		return have == kind
+	}
+}
+
+// recordCanvasUse tells Sources that a chat's canvas shows a source.
+func recordCanvasUse(files *sources.Store, store *chats.Store, chat, source string) {
+	title := "Chat"
+	if c, err := store.Get(chat); err == nil {
+		title = c.Title
+	}
+	if err := files.RecordUse(source, sources.Use{Kind: "chat", Ref: chat, Title: title}); err != nil {
+		log.Printf("sources: %v", err)
 	}
 }
