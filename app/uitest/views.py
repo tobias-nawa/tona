@@ -6,6 +6,7 @@ a fresh fixture (same seeded chats and pages) and one browser page; `phone` says
 from __future__ import annotations
 
 from harness import Checker, expect, settle, shot, wait_until
+from live_views import LIVE
 
 WAIT = 15000  # ms: a view that does not appear in this time is broken
 
@@ -409,4 +410,5 @@ ALL = [
     test_scheduled,
     test_model_download_card,
     test_light_only,
+    *LIVE,
 ]
