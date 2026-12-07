@@ -16,9 +16,9 @@ Releases bundle `tona-app` next to `tona` and `tona-server` on Linux, macOS, and
 
 | Part | State |
 |---|---|
-| Chats | new, list, rename, delete; one JSON file per chat |
+| Chats | new, list, rename, delete; one JSON file per chat; mic dictation, audio recording transcription with optional speaker labels, and live model switching |
 | Answers | streamed from the engine's `/v1/chat/completions`, thinking shown folded, Stop keeps the part written |
-| Notes | page tree, links, backlinks, versions, undo; works without the engine ([Notes](#notes)) |
+| Notes | page tree, links, backlinks, versions, undo, mic dictation in edit mode; works without the engine ([Notes](#notes)) |
 | Search | one field for notes and chats ([Search](#search)) |
 | Documents | upload PDF or text documents, Inbox review with extracted fields and source highlight, File, Saved views, automatic filing toggle; works without the engine ([Documents](#documents)) |
 | Sources | upload (button or drop), list with search and filters, detail, delete as purge, forget after 90 days; works without the engine ([Sources](#sources)) |

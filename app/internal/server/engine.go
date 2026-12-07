@@ -10,10 +10,21 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/enginectl"
 )
 
-// engineStatus answers the engine's health and, when the app may start and stop the engine, the last job.
+// engineStatus answers the engine's health/status (including coding_active) and, when available, the last job.
 func (s *api) engineStatus(w http.ResponseWriter, r *http.Request) {
-	st := s.cfg.Engine.Health(r.Context())
-	out := map[string]any{"url": s.cfg.Engine.URL(), "status": st, "control": false}
+	st := s.cfg.Engine.StatusInfo(r.Context())
+	out := map[string]any{
+		"url":           s.cfg.Engine.URL(),
+		"status":        st,
+		"coding_active": st.CodingActive,
+		"control":       false,
+	}
+	if st.CodingModel != "" {
+		out["coding_model"] = st.CodingModel
+	}
+	if st.CodingProject != "" {
+		out["coding_project"] = st.CodingProject
+	}
 	if c := s.cfg.Control; c != nil {
 		out["control"] = true
 		out["job"] = c.Job()

@@ -1,7 +1,8 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Quiet model switcher inside the composer footer: backed by GET /api/models and POST /api/models/use.
-import { modelsApi } from "./api.js";
+import { ApiError, modelsApi } from "./api.js";
+import { choose } from "./notes-dialogs.js";
 
 const $ = (id) => document.getElementById(id);
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -135,7 +136,7 @@ export class ModelSwitcher {
     this.btn.setAttribute("aria-expanded", "false");
   }
 
-  async choose(model) {
+  async choose(model, force = false) {
     this.close();
     if (this.switching || (this.active && model.id === this.active.id)) {
       return;
@@ -143,7 +144,7 @@ export class ModelSwitcher {
     this.switching = true;
     this.paint();
     try {
-      const job = await modelsApi.use(model.id);
+      const job = await modelsApi.use(model.id, force);
       if (job.state === "ok") {
         await this.finish();
         return;
@@ -152,7 +153,25 @@ export class ModelSwitcher {
     } catch (err) {
       this.switching = false;
       this.paint();
+      if (!force && err instanceof ApiError && err.status === 409 && err.code === "coding_active") {
+        await this.confirmCodingSwitch(model, err.data || {});
+        return;
+      }
       this.onError?.(err.message);
+    }
+  }
+
+  async confirmCodingSwitch(model, info) {
+    const dlg = $("switch-confirm-dialog");
+    const msg = $("switch-confirm-text");
+    if (!dlg || !msg) {
+      return;
+    }
+    const proj = info.coding_project ? ` on ${info.coding_project}` : "";
+    msg.textContent = `A coding agent is active${proj}. Wait for it to finish, or switch now?`;
+    const yes = await choose(dlg, { "switch-confirm-ok": true, "switch-confirm-cancel": false });
+    if (yes) {
+      await this.choose(model, true);
     }
   }
 

@@ -9,10 +9,14 @@ import (
 	"net/http"
 	"regexp"
 
+	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/modelctl"
 )
 
-var taskPattern = regexp.MustCompile(`^[a-z0-9_-]{0,40}$`)
+var (
+	taskPattern  = regexp.MustCompile(`^[a-z0-9_-]{0,40}$`)
+	modelPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,79}$`)
+)
 
 func (s *api) modelRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/models", s.sessions.require(s.modelList))
@@ -120,19 +124,101 @@ func (s *api) modelInstall(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// modelUse switches the engine to an already-installed model via `tona use <id> --yes`.
+// modelUse switches the active model in-process via POST /admin/switch when supported (returning 409 coding_active
+// if a coding agent is active and force is false), and falls back to `tona use <id> --yes` on older servers.
 func (s *api) modelUse(w http.ResponseWriter, r *http.Request) {
-	c := s.models(w)
-	if c == nil {
-		return
-	}
 	var body struct {
-		ID string `json:"id"`
+		ID    string `json:"id"`
+		Model string `json:"model"`
+		Force bool   `json:"force"`
 	}
 	if !readJSONMax(w, r, &body, 1<<10) {
 		return
 	}
-	job, err := c.Use(r.Context(), body.ID)
+	id := body.ID
+	if id == "" {
+		id = body.Model
+	}
+	if !modelPattern.MatchString(id) {
+		if s.cfg.Models == nil && s.cfg.Engine == nil {
+			s.models(w)
+			return
+		}
+		writeError(w, http.StatusBadRequest, "bad_id", "That is not a model id.")
+		return
+	}
+	if s.cfg.Models != nil {
+		if handled := s.checkInstalled(w, r, id); handled {
+			return
+		}
+	}
+	if s.cfg.Engine != nil {
+		if handled := s.tryLiveSwitch(w, r, id, body.Force); handled {
+			return
+		}
+	}
+	c := s.models(w)
+	if c == nil {
+		return
+	}
+	s.finishUseCLI(w, r, c, id)
+}
+
+func (s *api) checkInstalled(w http.ResponseWriter, r *http.Request, id string) bool {
+	list, err := s.cfg.Models.List(r.Context())
+	if err != nil {
+		return false
+	}
+	for _, m := range list {
+		if m.ID == id {
+			if m.State == "loaded" || m.State == "installed" {
+				return false
+			}
+			writeError(w, http.StatusNotFound, "not_installed", "That model is not installed on this PC.")
+			return true
+		}
+	}
+	writeError(w, http.StatusNotFound, "not_installed", "That model is not installed on this PC.")
+	return true
+}
+
+func (s *api) tryLiveSwitch(w http.ResponseWriter, r *http.Request, id string, force bool) bool {
+	err := s.cfg.Engine.SwitchModel(r.Context(), id, force)
+	var ce *engine.CodingActiveError
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusAccepted, map[string]any{
+			"action": "use",
+			"id":     id,
+			"model":  id,
+			"state":  "ok",
+			"live":   true,
+		})
+		return true
+	case errors.As(err, &ce):
+		resp := map[string]any{
+			"error":         "coding_active",
+			"message":       "A coding agent is active. Wait for it to finish, or switch now?",
+			"coding_active": true,
+		}
+		if ce.Model != "" {
+			resp["coding_model"] = ce.Model
+		}
+		if ce.Project != "" {
+			resp["coding_project"] = ce.Project
+		}
+		writeJSON(w, http.StatusConflict, resp)
+		return true
+	case errors.Is(err, engine.ErrSwitchUnsupported), errors.Is(err, engine.ErrNotRunning):
+		return false
+	default:
+		log.Printf("live switch %q: %v", id, err)
+		return false
+	}
+}
+
+func (s *api) finishUseCLI(w http.ResponseWriter, r *http.Request, c *modelctl.Controller, id string) {
+	job, err := c.Use(r.Context(), id)
 	switch {
 	case errors.Is(err, modelctl.ErrBusy):
 		writeError(w, http.StatusConflict, "busy", "Another model job is still running.")
@@ -141,7 +227,7 @@ func (s *api) modelUse(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, modelctl.ErrNotInstalled):
 		writeError(w, http.StatusNotFound, "not_installed", "That model is not installed on this PC.")
 	case err != nil:
-		log.Printf("models use %q: %v", body.ID, err)
+		log.Printf("models use %q: %v", id, err)
 		writeError(w, http.StatusInternalServerError, "control", "tona-app could not run tona.")
 	default:
 		writeJSON(w, http.StatusAccepted, job)

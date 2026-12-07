@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 // Start: sign in with the token from the link, then wire the panels, the chat and the dialogs.
 import { api } from "./api.js";
+import { DictationController, insertAtCursor } from "./audio-dictate.js";
+import { AudioTranscriptPanel } from "./audio-transcript.js";
 import { Canvas } from "./canvas.js";
 import { ChatView } from "./chat.js";
 import { ModelSwitcher } from "./composer-models.js";
@@ -18,7 +20,14 @@ const $ = (id) => document.getElementById(id);
 
 let current = null; // id of the open chat, or null for a new one
 const list = new ChatList(open);
-const notes = new Notes(screen);
+let audioPanel = null;
+const notes = new Notes(screen, (file) => {
+  if (selectTab) {
+    selectTab("chats");
+  }
+  screen("chat");
+  audioPanel?.openFile(file);
+});
 const canvas = new Canvas({ onOpen: () => setCanvas(true) });
 const docs = new Documents(screen);
 const sources = new Sources(screen);
@@ -72,6 +81,31 @@ const view = new ChatView({
   noteSaved: () => (notes.loaded ? notes.loadTree() : null),
   onStreaming: (on) => engine.setStreaming(on),
   onNewChat: () => newChat(),
+  onAudioFile: (file) => audioPanel?.openFile(file),
+});
+audioPanel = new AudioTranscriptPanel({
+  onInsertChat: (text) => {
+    insertAtCursor($("input"), text);
+    view.grow();
+  },
+  onSavedNote: async (path) => {
+    audioPanel.clear();
+    if (pickSection) {
+      pickSection("notes");
+    }
+    await notes.loadTree();
+    await notes.open(path);
+  },
+  onError: (msg) => view.notice(msg),
+});
+new DictationController({
+  button: $("mic-btn"),
+  bar: $("rec-bar"),
+  statusEl: $("rec-status"),
+  stopBtn: $("rec-stop"),
+  cancelBtn: $("rec-cancel"),
+  target: $("input"),
+  onError: (msg) => view.notice(msg),
 });
 const models = new ModelSwitcher({
   onSwitched: () => checkEngine(),
