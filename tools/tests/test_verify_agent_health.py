@@ -36,6 +36,18 @@ def test_find_ngram_loop_passes_varied_prose() -> None:
     assert vah.check_non_empty_long(prose) is None
 
 
+def test_find_ngram_loop_ignores_ascii_borders() -> None:
+    diagram = (
+        "Ring buffer layout:\n"
+        + ("─" * 40 + "\n") * 5
+        + ("=" * 40 + "\n") * 5
+        + ("+---" * 12 + "+\n") * 5
+        + "Each page maps a contiguous slice of positions cleanly."
+    )
+    assert vah.find_ngram_loop(diagram) is None
+    assert vah.check_non_empty_long(diagram) is None
+
+
 def test_check_non_empty_long_rejects_short_or_empty() -> None:
     assert vah.check_non_empty_long("") is not None
     assert vah.check_non_empty_long("   short reply   ") is not None

@@ -243,7 +243,7 @@ void Q4Weights::setup_host_exps(const MoeWeights& src, HostLayerExps& dst, bool 
 }
 
 void Q4Weights::alloc_borrow_arena(const Qwen4ExpModel& m, const OffloadPlan& plan) {
-    if (!plan.borrow_prefill_scratch || plan.borrow_layers <= 0 || plan.slots_per_layer <= 0) return;
+    if (!plan.borrow_prefill_scratch || plan.borrow_layers <= 0 || plan.slots_per_layer <= 0 || plan.resident) return;
     const uint32_t nl = m.hp().n_layer;
     const int max_bl = std::max(1, static_cast<int>(nl / 2));
     borrow_layers_ = std::min<int>(plan.borrow_layers, max_bl);

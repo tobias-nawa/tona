@@ -76,7 +76,7 @@ Backend::Backend(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafte
     max_ctx_ = plan.vram.max_ctx;
     fwd_ = std::make_unique<Forward>(m, max_ctx_, drafter, plan.vram.vram_experts, plan.chunk, plan.fp8_core);
     logits_.resize((size_t)backend::BMAX * m.hp().vocab_real);
-    kv_row_ = Forward::bytes_per_position(m);
+    kv_row_ = fwd_->kv_row_bytes();
 }
 
 void Backend::unsupported(const char* what) {
@@ -162,8 +162,151 @@ void Backend::prefill(const int32_t* tokens, int n, std::vector<float>* nll) {
 void Backend::reset() {
     (*fwd_).reset();
     tokens_.clear();
+    snap_tokens_.clear();
+    saved_state_.clear();
     last_tokens_.clear();
+    draft_toks_.clear();
+    draft_probs_.clear();
     pending_ = 0;
+    has_saved_ = false;
+}
+
+void Backend::save_state() {
+    if (pending_ != 0) throw std::logic_error("Inkling backend: save_state before commit");
+    saved_state_.resize(fwd_->state_bytes());
+    fwd_->export_state(saved_state_.data());
+    snap_tokens_ = tokens_;
+    has_saved_ = true;
+}
+
+void Backend::load_state() {
+    if (!has_saved_) throw std::logic_error("Inkling backend: load_state without save_state");
+    if (pending_ != 0) throw std::logic_error("Inkling backend: load_state before commit");
+    fwd_->import_state(saved_state_.data());
+    tokens_ = snap_tokens_;
+    fwd_->set_pos((int64_t)tokens_.size());
+    last_tokens_.clear();
+    draft_toks_.clear();
+    draft_probs_.clear();
+}
+
+void Backend::stash(backend::HostSnap& s) const {
+    if (!has_saved_) throw std::logic_error("Inkling backend: stash without save_state");
+    s.pos = (int64_t)snap_tokens_.size();
+    s.tokens = snap_tokens_;
+    s.state = saved_state_;
+    s.kv.resize((size_t)s.pos * kv_row_);
+    fwd_->export_kv(s.kv.data(), s.pos);
+    s.dring.clear();
+    s.pool.clear();
+}
+
+size_t Backend::stash_bytes() const { return has_saved_ ? saved_state_.size() + snap_tokens_.size() * kv_row_ : 0; }
+
+void Backend::unstash(const backend::HostSnap& s) {
+    if (!snap_fits(s)) throw std::runtime_error("Inkling backend: incompatible snapshot");
+    saved_state_ = s.state;
+    fwd_->import_state(saved_state_.data());
+    fwd_->import_kv(s.kv.data(), s.pos);
+    tokens_ = snap_tokens_ = s.tokens;
+    fwd_->set_pos(s.pos);
+    has_saved_ = true;
+    last_tokens_.clear();
+    draft_toks_.clear();
+    draft_probs_.clear();
+    pending_ = 0;
+}
+
+bool Backend::snap_fits(const backend::HostSnap& s) const {
+    return s.pos >= 0 && s.pos <= max_ctx_ && s.tokens.size() == (size_t)s.pos &&
+           s.state.size() == fwd_->state_bytes() && s.kv.size() == (size_t)s.pos * kv_row_;
+}
+
+size_t Backend::state_bytes() const { return fwd_->state_bytes(); }
+
+size_t Forward::state_bytes() const {
+    const uint32_t n_core = h_.loop_end - h_.loop_start;
+    const size_t kv = (size_t)h_.n_head_kv * h_.head_dim * sizeof(_Float16);
+    const size_t ring_bytes = (h_.window + (size_t)chunk_) * kv;
+    size_t bytes = hist_floats_ * sizeof(float);
+    for (uint32_t slot = 0; slot < slots_.size(); slot++) {
+        const uint32_t il = slot < h_.n_layer ? slot : h_.loop_start + (slot - h_.n_layer) % n_core;
+        if (h_.is_local(il)) bytes += 2 * ring_bytes;
+    }
+    if (dspark_) bytes += dspark_->state_bytes();
+    return bytes;
+}
+
+size_t Forward::kv_row_bytes() const {
+    return (size_t)bytes_per_position(m_) + (dspark_ ? dspark_->kv_row_bytes() : 0);
+}
+
+void Forward::export_state(uint8_t* host) const {
+    const uint32_t n_core = h_.loop_end - h_.loop_start;
+    const size_t hb = hist_floats_ * sizeof(float);
+    const size_t ring_bytes = (h_.window + (size_t)chunk_) * (size_t)h_.n_head_kv * h_.head_dim * sizeof(_Float16);
+    HIPCHECK(hipMemcpyAsync(host, hist_, hb, hipMemcpyDeviceToHost, st_));
+    host += hb;
+    for (uint32_t slot = 0; slot < slots_.size(); slot++) {
+        const uint32_t il = slot < h_.n_layer ? slot : h_.loop_start + (slot - h_.n_layer) % n_core;
+        if (!h_.is_local(il)) continue;
+        HIPCHECK(hipMemcpyAsync(host, slots_[slot].K, ring_bytes, hipMemcpyDeviceToHost, st_));
+        host += ring_bytes;
+        HIPCHECK(hipMemcpyAsync(host, slots_[slot].V, ring_bytes, hipMemcpyDeviceToHost, st_));
+        host += ring_bytes;
+    }
+    if (dspark_) dspark_->export_state(host, st_);
+    HIPCHECK(hipStreamSynchronize(st_));
+}
+
+void Forward::import_state(const uint8_t* host) {
+    const uint32_t n_core = h_.loop_end - h_.loop_start;
+    const size_t hb = hist_floats_ * sizeof(float);
+    const size_t ring_bytes = (h_.window + (size_t)chunk_) * (size_t)h_.n_head_kv * h_.head_dim * sizeof(_Float16);
+    HIPCHECK(hipMemcpyAsync(hist_, host, hb, hipMemcpyHostToDevice, st_));
+    host += hb;
+    for (uint32_t slot = 0; slot < slots_.size(); slot++) {
+        const uint32_t il = slot < h_.n_layer ? slot : h_.loop_start + (slot - h_.n_layer) % n_core;
+        if (!h_.is_local(il)) continue;
+        HIPCHECK(hipMemcpyAsync(slots_[slot].K, host, ring_bytes, hipMemcpyHostToDevice, st_));
+        host += ring_bytes;
+        HIPCHECK(hipMemcpyAsync(slots_[slot].V, host, ring_bytes, hipMemcpyHostToDevice, st_));
+        host += ring_bytes;
+    }
+    if (dspark_) dspark_->import_state(host, st_);
+    HIPCHECK(hipStreamSynchronize(st_));
+}
+
+void Forward::export_kv(uint8_t* host, int64_t n_pos) const {
+    if (n_pos <= 0) return;
+    const uint32_t n_core = h_.loop_end - h_.loop_start;
+    const size_t nb = (size_t)n_pos * (size_t)h_.n_head_kv * h_.head_dim * sizeof(_Float16);
+    for (uint32_t slot = 0; slot < slots_.size(); slot++) {
+        const uint32_t il = slot < h_.n_layer ? slot : h_.loop_start + (slot - h_.n_layer) % n_core;
+        if (h_.is_local(il)) continue;
+        HIPCHECK(hipMemcpyAsync(host, slots_[slot].K, nb, hipMemcpyDeviceToHost, st_));
+        host += nb;
+        HIPCHECK(hipMemcpyAsync(host, slots_[slot].V, nb, hipMemcpyDeviceToHost, st_));
+        host += nb;
+    }
+    if (dspark_) dspark_->export_kv(host, n_pos, st_);
+    HIPCHECK(hipStreamSynchronize(st_));
+}
+
+void Forward::import_kv(const uint8_t* host, int64_t n_pos) {
+    if (n_pos <= 0) return;
+    const uint32_t n_core = h_.loop_end - h_.loop_start;
+    const size_t nb = (size_t)n_pos * (size_t)h_.n_head_kv * h_.head_dim * sizeof(_Float16);
+    for (uint32_t slot = 0; slot < slots_.size(); slot++) {
+        const uint32_t il = slot < h_.n_layer ? slot : h_.loop_start + (slot - h_.n_layer) % n_core;
+        if (h_.is_local(il)) continue;
+        HIPCHECK(hipMemcpyAsync(slots_[slot].K, host, nb, hipMemcpyHostToDevice, st_));
+        host += nb;
+        HIPCHECK(hipMemcpyAsync(slots_[slot].V, host, nb, hipMemcpyHostToDevice, st_));
+        host += nb;
+    }
+    if (dspark_) dspark_->import_kv(host, n_pos, st_);
+    HIPCHECK(hipStreamSynchronize(st_));
 }
 
 }  // namespace tona::gpu::inkling

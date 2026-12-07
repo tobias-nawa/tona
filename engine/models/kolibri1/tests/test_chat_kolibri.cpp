@@ -34,6 +34,12 @@ static void test_render() {
     const std::string off = render({{"user", "Hallo", "", {}}}, false);
     expect("thinking off closes an empty block", off.ends_with("<|im_start|>assistant\n<think>\n\n</think>\n\n"));
     expect("thinking off says so", off.contains("Reasoning is disabled."));
+    const std::string_view suf = fmt().ephemeral_suffix();
+    expect("ephemeral suffix matches empty think block", suf == "<think>\n\n</think>\n\n");
+    const std::string turn2_off =
+        render({{"user", "Hallo", "", {}}, {"assistant", "OK", "", {}}, {"user", "Next", "", {}}}, false);
+    expect("turn 1 minus ephemeral suffix is exact prefix of turn 2",
+           turn2_off.starts_with(off.substr(0, off.size() - suf.size())));
     expect("low effort", render({{"user", "x", "", {}}}, true, "low").contains("effort is set to low."));
     const std::string hist =
         render({{"user", "a", "", {}}, {"assistant", "\n\nB", "denken", {}}, {"user", "c", "", {}}}, true);

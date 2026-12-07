@@ -116,6 +116,12 @@ public:
                hipStream_t st);
 
     void reset_state();
+    size_t state_bytes() const;
+    size_t kv_row_bytes() const;
+    void export_state(uint8_t* host, hipStream_t st) const;
+    void import_state(const uint8_t* host, hipStream_t st);
+    void export_kv(uint8_t* host, int64_t n_pos, hipStream_t st) const;
+    void import_kv(const uint8_t* host, int64_t n_pos, hipStream_t st);
     const std::vector<int64_t>& target_layers() const { return target_layers_; }
     size_t vram_bytes() const { return vram_; }
     static size_t estimate_bytes(const Gguf& g, int64_t max_ctx);

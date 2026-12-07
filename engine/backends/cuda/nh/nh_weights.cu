@@ -121,7 +121,7 @@ size_t NhWeights::measure_weight_arena(const NemotronHMoeModel& m) const {
 }
 
 void NhWeights::alloc_borrow_arena(const NemotronHMoeModel& m) {
-    if (!plan_.base.borrow_prefill_scratch || plan_.base.borrow_layers <= 0) return;
+    if (!plan_.base.borrow_prefill_scratch || plan_.base.borrow_layers <= 0 || plan_.base.resident) return;
     const int n_moe = static_cast<int>(plan_.moe.size());
     int bl = std::min(plan_.base.borrow_layers, n_moe);
     auto tail_bytes = [&](int k) {
