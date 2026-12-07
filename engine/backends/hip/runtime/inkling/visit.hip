@@ -323,7 +323,8 @@ void Forward::attention(uint32_t slot, uint32_t ip) {
     attention_qkvr(L, S, slot);
     const int nh = (int)h_.n_head, nkv = (int)h_.n_head_kv, hd = (int)h_.head_dim, T = T_;
     attend_rel({q_, r_, sink_, L.rel_bias, S.K, S.V, o_, nh, nkv, hd, (int)h_.rel, (int)h_.rel_extent, T, pos_,
-                L.local ? (int64_t)h_.window : 0, L.local ? (int64_t)h_.window + chunk_ : 0, posp(), attn_scratch_},
+                L.local ? (int64_t)h_.window : 0, L.local ? (int64_t)h_.window + chunk_ : 0, posp(), attn_scratch_,
+                attn_splits_},
                st_);
     prof_->mark("attend");
     mmq(L.gate, in_ptr_[0], g_, 0);

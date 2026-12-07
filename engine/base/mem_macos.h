@@ -28,4 +28,12 @@ inline double available_bytes() {
     return static_cast<double>(vm.free_count + vm.inactive_count + vm.purgeable_count) * static_cast<double>(page);
 }
 
+inline double total_bytes() {
+    host_basic_info_data_t info{};
+    mach_msg_type_number_t count = HOST_BASIC_INFO_COUNT;
+    if (host_info(mach_host_self(), HOST_BASIC_INFO, reinterpret_cast<host_info_t>(&info), &count) != KERN_SUCCESS)
+        return 0;
+    return static_cast<double>(info.max_mem);
+}
+
 }  // namespace tona::backend::macos

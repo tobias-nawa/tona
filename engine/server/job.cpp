@@ -40,6 +40,20 @@ std::deque<std::shared_ptr<Job>>::iterator next_job(std::deque<std::shared_ptr<J
     return it != q.end() && (*it)->warm && busy ? q.end() : it;
 }
 
+std::deque<std::shared_ptr<Job>>::iterator next_slice_job(std::deque<std::shared_ptr<Job>>& q, int prefilling_prio,
+                                                          int best_act_prio,
+                                                          const std::function<bool(const Job&)>& short_enough) {
+    auto best = q.end();
+    for (auto it = q.begin(); it != q.end(); ++it) {
+        const Job& c = **it;
+        if (c.warm) continue;
+        const bool outranks = c.prio() < prefilling_prio && c.prio() < best_act_prio;
+        if (!c.cancel && !outranks && !short_enough(c)) continue;
+        if (best == q.end() || c.prio() < (*best)->prio()) best = it;
+    }
+    return best;
+}
+
 void tag_origin(Job& j, const httplib::Request& req, const json& body) {
     j.session = req.get_header_value("x-claude-code-session-id");
     j.agent = req.get_header_value("x-claude-code-agent-id");

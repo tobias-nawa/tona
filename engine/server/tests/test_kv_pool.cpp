@@ -207,17 +207,18 @@ void test_engine_status_exports_kv_pool() {
     EXPECT(kp["headroom_mb"].get<double>() > 2000.0);
 }
 
-// The policy's ram_reserve_gb is the stash reserve (one source of truth); balanced stays 8 GB
+// The policy's ram_reserve_gb (capped at 20 % of total RAM, min 2 GB) is the stash reserve
 void test_stash_reserve_follows_policy() {
     EnvGuard g("TONA_TEST_STASH_RESERVE_GB", nullptr);
     using tona::backend::stash_reserve_gb_for;
-    EXPECT(stash_reserve_gb_for(Priority::Balanced) == 8.0);
-    EXPECT(stash_reserve_gb_for(Priority::Work) == 10.0);
-    EXPECT(stash_reserve_gb_for(Priority::Tona) == 6.0);
-    EXPECT(tona::backend::stash_reserve_gb() ==
-           tona::backend::priority_policy(tona::backend::priority()).ram_reserve_gb);
+    EXPECT(stash_reserve_gb_for(Priority::Balanced, 64.0) == 8.0);
+    EXPECT(stash_reserve_gb_for(Priority::Work, 64.0) == 10.0);
+    EXPECT(stash_reserve_gb_for(Priority::Tona, 64.0) == 6.0);
+    EXPECT(stash_reserve_gb_for(Priority::Balanced, 32.0) == 6.4);
+    EXPECT(stash_reserve_gb_for(Priority::Balanced, 16.0) == 3.2);
+    EXPECT(tona::backend::stash_reserve_gb() == stash_reserve_gb_for(tona::backend::priority()));
     EnvGuard t("TONA_TEST_STASH_RESERVE_GB", "1.5");
-    EXPECT(stash_reserve_gb_for(Priority::Work) == 1.5);
+    EXPECT(stash_reserve_gb_for(Priority::Work, 64.0) == 1.5);
 }
 
 // A park request parks one idle conversation (least recently used), never a slot a stream runs on

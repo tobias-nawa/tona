@@ -22,6 +22,26 @@ void test_target_names() {
     EXPECT(kfd_gfx_target("gfx_target_version 90010\n") == "gfx90a");  // minor and stepping are hex digits
     EXPECT(kfd_gfx_target("cpu_cores_count 16\ngfx_target_version 0\n").empty());
     EXPECT(kfd_gfx_target("").empty());
+    EXPECT(format_hip_arch_name("gfx1200") == "hip-gfx1200");
+    EXPECT(format_hip_arch_name("gfx1200:xnack-") == "hip-gfx1200");
+    EXPECT(format_hip_arch_name("gfx1101:sramecc+:xnack-") == "hip-gfx1101");
+    EXPECT(format_hip_arch_name("gfx1151") == "hip-gfx1151");
+    EXPECT(format_hip_arch_name("") == "hip");
+}
+
+void test_cu_and_chunk_formulas() {
+    EXPECT(hip_ministral3_attn_splits(0) == 32 && hip_ministral3_attn_splits(4) == 16);
+    EXPECT(hip_ministral3_attn_splits(16) == 32 && hip_ministral3_attn_splits(32) == 64);
+    EXPECT(hip_ministral3_attn_splits(128) == 128);
+    EXPECT(hip_inkling_attn_splits(0) == 16 && hip_inkling_attn_splits(4) == 8);
+    EXPECT(hip_inkling_attn_splits(16) == 16 && hip_inkling_attn_splits(32) == 32);
+    EXPECT(hip_inkling_attn_splits(128) == 64);
+    constexpr size_t kPerTok = 240ULL * 1024;
+    constexpr size_t kW8 = 80ULL << 20;
+    EXPECT(hip_ministral3_prefill_chunk(2LL << 30, kPerTok, kW8) == 2048);
+    EXPECT(hip_ministral3_prefill_chunk(650LL << 20, kPerTok, kW8) == 1024);
+    EXPECT(hip_ministral3_prefill_chunk(460LL << 20, kPerTok, kW8) == 512);
+    EXPECT(hip_ministral3_prefill_chunk(200LL << 20, kPerTok, kW8) == 256);
 }
 
 void test_build_targets(const tona::test::TempDir& dir) {
@@ -44,6 +64,7 @@ int main() {
     return tona::test::run("hip probe", [] {
         const tona::test::TempDir dir("hip-probe");
         test_target_names();
+        test_cu_and_chunk_formulas();
         test_build_targets(dir);
     });
 }

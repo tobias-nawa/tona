@@ -7,7 +7,10 @@
 #include "backends/hip/kernels/gemm/gemm.h"
 #include "backends/hip/models/ministral3/forward.h"
 #include "backends/hip/models/ministral3/kernels.h"
+#include "backends/hip/platform/hip_device.h"
 #include "base/env.h"
+#include "core/memory/budget.h"
+#include "core/memory/priority.h"
 #include "models/ref/ref_ops.h"
 
 namespace tona::gpu::ministral3 {
@@ -139,13 +142,19 @@ void Forward::alloc_kv_and_scratch() {
         kc_[l] = kv_buf_ + (size_t)(2 * l) * one_kv;
         vc_[l] = kv_buf_ + (size_t)(2 * l + 1) * one_kv;
     }
+    attn_splits_ = hip_ministral3_attn_splits(hip_mp_count());
     const int64_t env_chunk = env::integer("TONA_M3_CHUNK", 0);
     if (env_chunk > 0) {
         prefill_chunk_ = (int)std::clamp<int64_t>(env_chunk, 256, 4096);
     } else {
         size_t free_b = 0, tot_b = 0;
         const bool ok = hipMemGetInfo(&free_b, &tot_b) == hipSuccess;
-        prefill_chunk_ = (ok && free_b > (size_t)2048 * 1024 * 1024) ? kM3PrefillChunk : 1024;
+        int64_t free_vram = ok ? (int64_t)free_b : 0;
+        if (const double cap_gb = backend::vram_limit_gb(); cap_gb > 0.0)
+            free_vram = std::min(free_vram, std::max<int64_t>(0, (int64_t)(cap_gb * 1e9) - (int64_t)vram_bytes_));
+        const int64_t spare = std::max<int64_t>(0, free_vram - backend::vram_reserve_bytes(backend::priority()));
+        const size_t w8_need = fp8_on_ ? fp8_weight_scratch_bytes(h_) : 0;
+        prefill_chunk_ = ok ? hip_ministral3_prefill_chunk(spare, scratch_per_token_bytes(h_, fp8_on_), w8_need) : 1024;
     }
     const size_t T = (size_t)prefill_chunk_;
     const size_t qd = (size_t)h_.n_head * h_.head_dim;
@@ -162,12 +171,12 @@ void Forward::alloc_kv_and_scratch() {
     u_ = static_cast<float*>(alloc_dev(T * h_.d_ff * 4, vram_bytes_));
     act_ = static_cast<float*>(alloc_dev(h_.d_ff * 4, vram_bytes_));
     logits_ = static_cast<float*>(alloc_dev((size_t)h_.vocab * 4, vram_bytes_));
-    part_o_ = static_cast<float*>(alloc_dev((size_t)h_.n_head * kM3AttnSplits * h_.head_dim * 4, vram_bytes_));
-    part_m_ = static_cast<float*>(alloc_dev((size_t)h_.n_head * kM3AttnSplits * 4, vram_bytes_));
-    part_s_ = static_cast<float*>(alloc_dev((size_t)h_.n_head * kM3AttnSplits * 4, vram_bytes_));
+    part_o_ = static_cast<float*>(alloc_dev((size_t)h_.n_head * attn_splits_ * h_.head_dim * 4, vram_bytes_));
+    part_m_ = static_cast<float*>(alloc_dev((size_t)h_.n_head * attn_splits_ * 4, vram_bytes_));
+    part_s_ = static_cast<float*>(alloc_dev((size_t)h_.n_head * attn_splits_ * 4, vram_bytes_));
     x16_ = static_cast<_Float16*>(alloc_dev(T * max_in * sizeof(_Float16), vram_bytes_));
     if (fp8_on_) {
-        w8_bytes_ = 80ULL * 1024 * 1024;  // 80 MB: holds 16384x5120 gate/up or 5120x16384 down in one unsliced launch
+        w8_bytes_ = fp8_weight_scratch_bytes(h_);
         x8_ = static_cast<uint8_t*>(alloc_dev(T * max_in, vram_bytes_));
         sx_ = static_cast<float*>(alloc_dev(T * sizeof(float), vram_bytes_));
         w8_ = static_cast<uint8_t*>(alloc_dev(w8_bytes_, vram_bytes_));
@@ -248,7 +257,7 @@ void Forward::proj_prefill(const WeightView& w, float* y, int nt, bool allow_fp8
 
 void Forward::record_decode_step(int64_t cur_pos, const int64_t* pos_dev, bool with_logits) {
     const int d = (int)h_.d, ff = (int)h_.d_ff, nh = (int)h_.n_head, nkv = (int)h_.n_head_kv, hd = (int)h_.head_dim;
-    const int splits = pos_dev ? kM3AttnSplits : ((cur_pos + 1 >= 64) ? kM3AttnSplits : 1);
+    const int splits = pos_dev ? attn_splits_ : ((cur_pos + 1 >= 64) ? attn_splits_ : 1);
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
         const LayerWeights& L = layers_[l];
         const bool qkv_q8 =
@@ -333,7 +342,7 @@ void Forward::run_decode_one(int32_t token, float* logits_out) {
 
 void Forward::run_narrow_legacy(int64_t cur_pos, bool want_logits) {
     const int d = (int)h_.d, ff = (int)h_.d_ff, nh = (int)h_.n_head, nkv = (int)h_.n_head_kv, hd = (int)h_.head_dim;
-    const int splits = (cur_pos + 1 >= 256) ? kM3AttnSplits : 1;
+    const int splits = (cur_pos + 1 >= 256) ? attn_splits_ : 1;
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
         const LayerWeights& L = layers_[l];
         launch_rmsnorm({x_, L.attn_norm, xn_, nullptr, d, 1, h_.rms_eps}, st_);

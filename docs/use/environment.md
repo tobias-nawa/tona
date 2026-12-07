@@ -198,8 +198,9 @@ Single-kernel path (`engine/backends/hip/kernels/matvec/matvec.hip`, `forward*.h
 | `TONA_PROMPT_CACHE` | text | unset | Directory for SSD checkpoints that survive a restart; unset: RAM only. Created 0700, files 0600; an existing directory is tightened if yours and holding only checkpoints; if others can write into it and it cannot be tightened, the SSD cache is switched off with an error. Warm-up checkpoints go here. |
 | `TONA_PROMPT_CACHE_GB` | number | 16 | Size limit of that directory; the longest unused files go first. |
 | `TONA_PREFILL_MIN` | integer | 32 | A prompt with more new tokens than this uses the prefill kernels. |
-| `TONA_PREFILL_SLICE` | integer | 4096 | Tokens per slice when a long prompt computes next to running conversations. |
-| `TONA_PREFILL_YIELD_MS` | number | 1000 | Decode time for other conversations between slices (0: one go). |
+| `TONA_PREFILL_SLICE` | integer | 0 | Tokens per slice when a long prompt computes in slices. 0: a slice takes about `TONA_PREFILL_YIELD_MS`, sized from the measured prefill rate (whole kernel chunks). |
+| `TONA_PREFILL_YIELD_MS` | number | 1000 | Decode time for other conversations between slices (0: one go); also the target time for one slice. |
+| `TONA_PREFILL_SLICE_ADMIT` | number | 1 | Admit eligible waiting requests (short, cache-hit, or higher priority) into free slots at prefill slice boundaries (0: wait for the current prefill to finish). |
 | `TONA_WARMUP` | integer | 1 (HIP), 0 (other) | Run one discarded short prompt (~350 tokens + 8 decoded) right after model load so the first request skips one-time initialization; `0` turns it off, `1` turns it on for other backends. |
 | `TONA_SUFFIX_MIN` | integer | 8 | Minimum match length for a history draft (0: off). |
 | `TONA_DRAFT_N` | integer | 7 | Most drafts per pass (1-7); 3 with `TONA_DETERMINISTIC`. |
@@ -234,8 +235,8 @@ prompt, stores its checkpoints and samples nothing; the next request starting wi
 - **Checkpoints:** at the head, 16 tokens before the end of the last message's text (margin for differently merged words),
   and at the prompt's end. With `TONA_PROMPT_CACHE` they go to the SSD only, else into the RAM stash. Prompts under 1,024
   tokens store nothing.
-- **Class `warm`:** lowest priority, below `subagent`; starts only when nothing else runs, computes in `TONA_PREFILL_SLICE`
-  slices, and a real request or closed connection stops it at the next slice (at most about 2.7 s). Progress of at least one
+- **Class `warm`:** lowest priority, below `subagent`; starts only when nothing else runs, computes in slices of
+  about `TONA_PREFILL_YIELD_MS`, and a real request or closed connection stops it at the next slice (about that long). Progress of at least one
   slice is stored; a later warm-up continues there.
 - **Same output:** nothing is generated or drafted; the follow-up answer equals the cold one byte for byte with
   `TONA_DETERMINISTIC=1` ([prompt-cache.md](prompt-cache.md)).

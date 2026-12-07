@@ -172,7 +172,7 @@ public:
     bool set_image_rows(const backend::ImageRows* rows) override;
     int64_t max_ctx() const override { return max_ctx_; }
     const MegaStats& stats() const override { return stats_; }
-    backend::Info info() const override { return {"hip-gfx1200", vram_, pin_bytes_, kv_bytes_, kv_host_, slots_}; }
+    backend::Info info() const override;
     backend::KvPoolStats kv_pool_stats() const override;
     size_t vram_bytes() const { return vram_; }
     int ops() const { return (int)ops_.size(); }
