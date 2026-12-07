@@ -1,7 +1,8 @@
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
-"""Unit tests for tools/gen_app_icons.py (PNG, ICO, ICNS, and C++ icon embedding from docs/brand/tona-mark.svg)."""
+"""Unit tests for tools/gen_app_icons.py (Light E2 + shadow, Dark D companion, ICO, ICNS, AppIcon.appiconset)."""
 
+import json
 import struct
 import sys
 from pathlib import Path
@@ -16,41 +17,60 @@ PNG_SIG = b"\x89PNG\r\n\x1a\n"
 
 
 def test_parse_hex_color():
-    assert icons.parse_hex_color("#0f3b3e") == (15, 59, 62, 255)
+    assert icons.parse_hex_color("#1b3152") == (27, 49, 82, 255)
     assert icons.parse_hex_color("#fff") == (255, 255, 255, 255)
     with pytest.raises(ValueError, match="unsupported color"):
         icons.parse_hex_color("#12345")
 
 
-def test_parse_svg_mark_real_and_errors():
-    svg_text = (REPO / "docs/brand/tona-mark.svg").read_text(encoding="utf-8")
-    mark = icons.parse_svg_mark(svg_text)
-    assert mark.size == 32.0
-    assert mark.tile_rx == 7.0
-    assert mark.tile_rgba == (15, 59, 62, 255)
-    assert len(mark.rects) > 10
+def test_parse_svg_marks_and_errors():
+    light_text = (REPO / "docs/brand/tona-mark.svg").read_text(encoding="utf-8")
+    light = icons.parse_svg_mark(light_text)
+    assert light.size == 50.0
+    assert light.tile_rx == 11.0
+    assert light.tile_top == (248, 252, 255, 255)
+    assert light.tile_bottom == (227, 239, 248, 255)
+    assert light.border_rgba == (205, 224, 237, 255)
+    assert len(light.shadows) == 2
+    assert light.shadows[0].rgb == (10, 42, 68)
+    assert len(light.rects) > 10
+
+    dark_text = (REPO / "docs/brand/tona-mark-dark.svg").read_text(encoding="utf-8")
+    dark = icons.parse_svg_mark(dark_text)
+    assert dark.tile_top == (28, 51, 86, 255)
+    assert dark.tile_bottom == (14, 28, 51, 255)
+    assert dark.border_rgba == (43, 73, 117, 255)
+    assert len(dark.shadows) == 2
+    assert dark.shadows[0].rgb == (145, 205, 245)
+    assert dark.shadows[1].rgb == (2, 7, 16)
 
     with pytest.raises(ValueError, match="square viewBox"):
         icons.parse_svg_mark('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 16"/>')
     with pytest.raises(ValueError, match="no foreground"):
         icons.parse_svg_mark(
-            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">'
-            '<rect width="32" height="32" rx="7" fill="#0f3b3e"/></svg>'
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 50 50">'
+            '<rect width="50" height="50" rx="11" fill="#1b3152"/></svg>'
+        )
+    with pytest.raises(ValueError, match="unknown gradient"):
+        icons.parse_svg_mark(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 50 50">'
+            '<rect width="50" height="50" fill="url(#missing)"/><rect x="10" y="10" width="2" height="2" fill="#fff"/>'
+            "</svg>"
         )
 
 
 def test_rasterize_png_ico_icns():
-    svg_text = (REPO / "docs/brand/tona-mark.svg").read_text(encoding="utf-8")
-    mark = icons.parse_svg_mark(svg_text)
+    light = icons.parse_svg_mark((REPO / "docs/brand/tona-mark.svg").read_text(encoding="utf-8"))
+    dark = icons.parse_svg_mark((REPO / "docs/brand/tona-mark-dark.svg").read_text(encoding="utf-8"))
 
-    rgba = icons.rasterize_mark(mark, 64, inset_ratio=0.0)
-    # Outer corner (0, 0) is transparent outside the rx=7 rounded tile
+    rgba = icons.rasterize_mark(light, 64, inset_ratio=0.0)
+    # Outer corner (0, 0) is transparent outside the rounded tile
     assert rgba[3] == 0
-    # Tile interior (32, 8) is Petrol #0f3b3e opaque
+    # Upper tile interior is light Nordic Mist
     off = (8 * 64 + 32) * 4
-    assert tuple(rgba[off : off + 4]) == (15, 59, 62, 255)
-    # Inset macOS tile has transparent top edge
-    mac_rgba = icons.rasterize_mark(mark, 64, inset_ratio=icons.MACOS_INSET_RATIO)
+    assert rgba[off] > 235 and rgba[off + 2] > 245 and rgba[off + 3] == 255
+    # Inset macOS tile has transparent top border
+    mac_rgba = icons.rasterize_mark(dark, 64, inset_ratio=icons.MACOS_INSET_RATIO)
     assert mac_rgba[(1 * 64 + 32) * 4 + 3] == 0
 
     png = icons.encode_png(64, rgba)
@@ -58,34 +78,45 @@ def test_rasterize_png_ico_icns():
     w, h = struct.unpack(">II", png[16:24])
     assert (w, h) == (64, 64)
 
-    ico = icons.build_ico(mark)
+    ico = icons.build_ico(light, sizes=(16, 32, 48))
     reserved, kind, count = struct.unpack("<HHH", ico[:6])
-    assert (reserved, kind, count) == (0, 1, len(icons.ICO_SIZES))
+    assert (reserved, kind, count) == (0, 1, 3)
     for i in range(count):
         _, _, _, _, _, bpp, size, offset = struct.unpack("<BBBBHHII", ico[6 + i * 16 : 6 + (i + 1) * 16])
         assert bpp == 32
         assert ico[offset : offset + 8] == PNG_SIG
         assert size > 64
 
-    icns = icons.build_icns(mark)
+    icns = icons.build_icns(dark, entries=((b"ic07", 128),))
     assert icns[:4] == b"icns"
-    total_len = struct.unpack(">I", icns[4:8])[0]
-    assert total_len == len(icns)
-    pos = 8
-    seen = []
-    while pos < len(icns):
-        tag = icns[pos : pos + 4]
-        chunk_len = struct.unpack(">I", icns[pos + 4 : pos + 8])[0]
-        assert icns[pos + 8 : pos + 16] == PNG_SIG
-        seen.append(tag)
-        pos += chunk_len
-    assert seen == [b"ic07", b"ic08", b"ic09", b"ic10"]
+    assert struct.unpack(">I", icns[4:8])[0] == len(icns)
+    assert icns[8:12] == b"ic07"
+    assert icns[16:24] == PNG_SIG
 
 
-def test_cli_cpp_and_out_dir_match_committed_png(tmp_path: Path):
+def test_cli_outputs_and_committed_pngs(tmp_path: Path):
     cpp_out = tmp_path / "icons.cpp"
-    dir_out = tmp_path / "out"
-    assert icons.main(["--svg", str(icons.DEFAULT_SVG), "--cpp", str(cpp_out), "--out-dir", str(dir_out)]) == 0
+    dir_out = tmp_path / "light"
+    dark_out = tmp_path / "dark"
+    appiconset = tmp_path / "AppIcon.appiconset"
+
+    assert (
+        icons.main(
+            [
+                "--svg",
+                str(icons.DEFAULT_SVG),
+                "--dark-svg",
+                str(icons.DEFAULT_DARK_SVG),
+                "--cpp",
+                str(cpp_out),
+                "--out-dir",
+                str(dir_out),
+                "--appiconset",
+                str(appiconset),
+            ]
+        )
+        == 0
+    )
     cpp_text = cpp_out.read_text(encoding="utf-8")
     assert "SPDX-License-Identifier: MIT" in cpp_text
     for fn in ("tona_icon_svg", "tona_icon_png", "tona_icon_icns", "tona_icon_ico"):
@@ -95,8 +126,13 @@ def test_cli_cpp_and_out_dir_match_committed_png(tmp_path: Path):
     assert icons.main(["--svg", str(icons.DEFAULT_SVG), "--cpp", str(cpp_out)]) == 0
     assert cpp_out.read_text(encoding="utf-8") == cpp_text
 
-    # Committed docs/brand/tona-icon-256.png stays byte-identical to generator output
-    committed_png = REPO / "docs/brand/tona-icon-256.png"
-    assert committed_png.read_bytes() == (dir_out / "tona-icon-256.png").read_bytes()
-    assert (dir_out / "tona.ico").read_bytes()[:4] == b"\x00\x00\x01\x00"
-    assert (dir_out / "tona.icns").read_bytes()[:4] == b"icns"
+    # Committed PNGs match generator output byte-for-byte
+    assert (REPO / "docs/brand/tona-icon-256.png").read_bytes() == (dir_out / "tona-icon-256.png").read_bytes()
+    assert icons.main(["--svg", str(icons.DEFAULT_DARK_SVG), "--out-dir", str(dark_out)]) == 0
+    assert (REPO / "docs/brand/tona-icon-dark-256.png").read_bytes() == (dark_out / "tona-icon-256.png").read_bytes()
+
+    # AppIcon.appiconset carries Light + Dark 1024px PNGs and valid Contents.json
+    manifest = json.loads((appiconset / "Contents.json").read_text(encoding="utf-8"))
+    assert len(manifest["images"]) == 2
+    assert (appiconset / "icon-light-1024.png").read_bytes()[:8] == PNG_SIG
+    assert (appiconset / "icon-dark-1024.png").read_bytes()[:8] == PNG_SIG

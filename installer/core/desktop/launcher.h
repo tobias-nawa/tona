@@ -26,7 +26,7 @@ LauncherPaths default_launcher_paths(const std::string& root, bool macos, bool w
 
 // Pure file-content renderers (testable on every OS).
 std::string render_desktop_entry(const std::string& tona_bin);
-std::string render_macos_info_plist();
+std::string render_macos_info_plist(bool has_assets_car = false);
 std::string render_macos_launcher_script(const std::string& tona_bin);
 
 // Per-OS target paths (pure helpers).

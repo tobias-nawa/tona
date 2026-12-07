@@ -101,12 +101,21 @@ void test_macos_install_and_uninstall() {
     const fs::path exec_file = bundle / "Contents/MacOS/tona-gui";
     EXPECT(fs::is_regular_file(plist) && fs::is_regular_file(icns) && fs::is_regular_file(exec_file));
     EXPECT(in::read_file(plist.string()).contains("dev.tona.app"));
+    EXPECT(!in::read_file(plist.string()).contains("CFBundleIconName"));
     EXPECT(fs::file_size(icns) == in::tona_icon_icns().size());
     EXPECT(in::read_file(exec_file.string()).contains("exec "));
 #ifndef _WIN32
     const auto perms = fs::status(exec_file).permissions();
     EXPECT((perms & fs::perms::owner_exec) != fs::perms::none);
 #endif
+
+    // Optional Assets.car next to tona enables macOS Light/Dark auto-switch (CFBundleIconName = AppIcon)
+    const fs::path assets_src = fs::path(p.tona_bin).parent_path() / "Assets.car";
+    fs::create_directories(assets_src.parent_path());
+    std::ofstream(assets_src, std::ios::binary) << "CARDATA";
+    EXPECT(in::install_desktop_launcher(p, sink).empty());
+    EXPECT(fs::is_regular_file(bundle / "Contents/Resources/Assets.car"));
+    EXPECT(in::read_file(plist.string()).contains("<key>CFBundleIconName</key>\n  <string>AppIcon</string>"));
 
     in::remove_desktop_launcher(p, sink);
     EXPECT(!fs::exists(bundle));
@@ -146,7 +155,7 @@ void test_windows_install_and_uninstall() {
 
 void test_release_plan_includes_launcher_step() {
     TempDir dir("launcher-plan");
-    for (const auto [mac, win] : std::vector<std::pair<bool, bool>>{{false, false}, {true, false}, {false, true}}) {
+    for (const auto& [mac, win] : std::vector<std::pair<bool, bool>>{{false, false}, {true, false}, {false, true}}) {
         in::Target t = in::release_target((dir.path() / "root").string());
         t.macos = mac;
         t.windows = win;

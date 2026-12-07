@@ -137,7 +137,8 @@ std::string render_desktop_entry(const std::string& tona_bin) {
            "StartupWMClass=tona\n";
 }
 
-std::string render_macos_info_plist() {
+std::string render_macos_info_plist(bool has_assets_car) {
+    const std::string icon_name = has_assets_car ? "  <key>CFBundleIconName</key>\n  <string>AppIcon</string>\n" : "";
     return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
            "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
            "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
@@ -150,7 +151,8 @@ std::string render_macos_info_plist() {
            "  <key>CFBundleExecutable</key>\n"
            "  <string>tona-gui</string>\n"
            "  <key>CFBundleIconFile</key>\n"
-           "  <string>tona.icns</string>\n"
+           "  <string>tona.icns</string>\n" +
+           icon_name +
            "  <key>CFBundleIdentifier</key>\n"
            "  <string>dev.tona.app</string>\n"
            "  <key>CFBundleInfoDictionaryVersion</key>\n"
@@ -217,11 +219,31 @@ std::string install_linux_launcher(const LauncherPaths& paths, const LineFn& out
     return "";
 }
 
+fs::path find_macos_assets_car(const LauncherPaths& paths) {
+    std::error_code ec;
+    fs::path sibling = fs::path(paths.tona_bin).parent_path() / "Assets.car";
+    if (!paths.tona_bin.empty() && fs::is_regular_file(sibling, ec)) return sibling;
+    if (!paths.root.empty()) {
+        fs::path shared = fs::path(paths.root) / "current" / "share" / "tona" / "Assets.car";
+        if (fs::is_regular_file(shared, ec)) return shared;
+    }
+    return {};
+}
+
 std::string install_macos_launcher(const LauncherPaths& paths, const LineFn& out) {
     const fs::path bundle = macos_app_bundle(paths);
     if (bundle.empty() || paths.tona_bin.empty()) return "missing home or tona binary path";
     const fs::path contents = bundle / "Contents";
-    if (const std::string err = write_atomic(contents / "Info.plist", render_macos_info_plist(), 0644); !err.empty()) {
+    const fs::path assets_src = find_macos_assets_car(paths);
+    bool has_assets_car = false;
+    if (!assets_src.empty()) {
+        const std::string data = read_file(assets_src.string());
+        if (!data.empty() && write_atomic(contents / "Resources" / "Assets.car", data, 0644).empty()) {
+            has_assets_car = true;
+        }
+    }
+    if (const std::string err = write_atomic(contents / "Info.plist", render_macos_info_plist(has_assets_car), 0644);
+        !err.empty()) {
         return err;
     }
     if (const std::string err = write_bytes(contents / "Resources" / "tona.icns", tona_icon_icns(), 0644);
