@@ -215,6 +215,7 @@ func run(o options) error {
 		return err
 	}
 	defer stopSched()
+	st.docs.DeadlinesSink = scheduleDeadlineSink{sched}
 	srv := server.NewHTTPServer(server.New(server.Config{
 		Port: o.port, Token: token, Engine: eng, Chats: st.chats, Notes: st.notes, Sources: st.sources,
 		Canvas: st.canvas, Documents: st.docs, ChatAgent: &agent.ChatRunner{Engine: eng, Canvas: st.canvas, Sources: st.sources},
@@ -339,3 +340,15 @@ func (d docIndexSource) DocStamps() ([]index.DocStamp, error) {
 
 func (d docIndexSource) PageTexts(id string) ([]string, error) { return d.s.PageTexts(id) }
 func (d docIndexSource) Gen() uint64                           { return d.s.Gen() }
+
+type scheduleDeadlineSink struct{ s *schedule.Store }
+
+func (k scheduleDeadlineSink) SyncDocumentDeadline(docID, title, details string, dueDate time.Time) error {
+	_, err := k.s.UpsertDocumentDeadline(schedule.DocumentDeadline{
+		SourceRef: "doc:" + docID,
+		Title:     title,
+		Details:   details,
+		DueAt:     dueDate,
+	})
+	return err
+}

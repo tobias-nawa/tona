@@ -93,7 +93,7 @@ export const scheduledApi = {
   dismissCatchUp: () => json("POST", "/api/scheduled/catch-up/dismiss", {}),
 };
 
-// Documents inbox, filing, versions, and page positions (#276, #277).
+// Documents inbox, filing, versions, deadlines, retention, duplicates, and learned rules (#276-#283).
 export const docsApi = {
   list: (view, type) => {
     const params = {};
@@ -110,6 +110,18 @@ export const docsApi = {
   undo: (id) => json("POST", `/api/documents/${encodeURIComponent(id)}/undo`, {}),
   remove: (id) => json("DELETE", `/api/documents/${encodeURIComponent(id)}`),
   updateSettings: (settings) => json("PATCH", "/api/documents/settings", settings),
+  deadlines: () => json("GET", "/api/documents/deadlines"),
+  async exportICS() {
+    const res = await call("GET", "/api/documents/deadlines.ics");
+    saveBlob(await res.blob(), "tona-deadlines.ics");
+  },
+  retention: () => json("GET", "/api/documents/retention"),
+  updateRetention: (policies) => json("PUT", "/api/documents/retention", { policies }),
+  resolveDuplicate: (id, action) => json("POST", `/api/documents/${encodeURIComponent(id)}/resolve-duplicate`, { action }),
+  rules: () => json("GET", "/api/documents/rules"),
+  createRule: (rule) => json("POST", "/api/documents/rules", rule),
+  updateRule: (id, rule) => json("PUT", `/api/documents/rules/${encodeURIComponent(id)}`, rule),
+  deleteRule: (id) => json("DELETE", `/api/documents/rules/${encodeURIComponent(id)}`),
 };
 
 // Model offer and two-step licence-first download (#245, #244).

@@ -154,6 +154,7 @@
         <ul class="doc-nav" aria-label="Saved views">
           <li><button class="doc-nav-btn" type="button" data-doc-view="unpaid_month"><span>Unpaid this month</span></button></li>
           <li><button class="doc-nav-btn" type="button" data-doc-view="tax_2025"><span>Tax 2025</span></button></li>
+          <li><button class="doc-nav-btn" type="button" data-doc-view="past_retention"><span>Past retention</span><span id="doc-count-retention" class="doc-count">0</span></button></li>
         </ul>
         <div class="doc-auto">
           <span>Auto-file when sure</span>
@@ -161,6 +162,7 @@
             <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
           </button>
         </div>
+        <button id="doc-rules-open" class="doc-nav-btn" type="button"><span>Rules &amp; retention</span></button>
       </section>
       <section id="panel-sources" class="panel" role="tabpanel" aria-labelledby="tab-sources" hidden>
         <div class="panel-head phone">
@@ -378,6 +380,7 @@
   <section id="doc-list-main" class="doc-main" aria-label="Documents inbox">
     <div class="doc-head">
       <h2 id="doc-list-title">Inbox</h2>
+      <button id="doc-export-ics" class="doc-btn" type="button" hidden>Export .ics</button>
     </div>
     <p id="doc-notice" class="notice" role="alert" hidden></p>
     <div id="doc-drop" class="doc-drop">Drop PDFs, text files, or scans here, or click Add document.</div>
@@ -395,6 +398,14 @@
       </div>
       <p id="doc-detail-path" class="doc-path"></p>
       <p id="doc-detail-error" class="doc-err" hidden></p>
+      <div id="doc-dup-banner" class="doc-dup-banner" hidden>
+        <p id="doc-dup-text" class="doc-dup-text"></p>
+        <div class="doc-row-actions">
+          <button id="doc-dup-keep-new" class="doc-btn primary" type="button">Keep this</button>
+          <button id="doc-dup-keep-existing" class="doc-btn" type="button">Keep existing</button>
+          <button id="doc-dup-keep-both" class="doc-btn" type="button">Keep both</button>
+        </div>
+      </div>
       <form id="doc-form" class="doc-form">
         <div class="doc-field full"><label id="doc-l-title" for="doc-f-title">Title</label><input id="doc-f-title" autocomplete="off"></div>
         <div class="doc-field"><label id="doc-l-sender" for="doc-f-sender">Sender</label><input id="doc-f-sender" autocomplete="off"></div>
@@ -403,6 +414,8 @@
         <div class="doc-field"><label id="doc-l-amount" for="doc-f-amount">Amount</label><input id="doc-f-amount" placeholder="0.00" autocomplete="off"></div>
         <div class="doc-field"><label id="doc-l-deadline" for="doc-f-deadline">Deadline</label><input id="doc-f-deadline" placeholder="YYYY-MM-DD" autocomplete="off"></div>
         <div class="doc-field"><label for="doc-f-tags">Tags</label><input id="doc-f-tags" placeholder="comma separated" autocomplete="off"></div>
+        <p id="doc-deadline-calc" class="doc-calc full" hidden></p>
+        <p id="doc-retain-note" class="doc-calc full" hidden></p>
         <div class="doc-form-actions">
           <button id="doc-detail-save" class="doc-btn" type="submit">Save</button>
           <button id="doc-detail-file" class="doc-btn primary" type="button">File</button>
@@ -493,6 +506,31 @@
     <button id="signout" class="ghost" type="button">Sign out</button>
     <button id="settings-close" class="send" type="button">Close</button>
   </div>
+</dialog>
+
+<dialog id="doc-rules-dialog" class="doc-rules-dialog" aria-labelledby="doc-rules-title">
+  <h2 id="doc-rules-title">Document rules &amp; retention</h2>
+  <p id="doc-rules-notice" class="notice" role="alert" hidden></p>
+  <section class="doc-dialog-sec">
+    <h3>Learned rules</h3>
+    <p class="muted small">When you correct a document's sender, type, or tags, Tona saves a rule and proposes it next time.</p>
+    <ul id="doc-rules-list" class="doc-rules-list"></ul>
+    <form id="doc-rule-form" class="doc-rule-form">
+      <input id="doc-rule-match" placeholder="Match sender (e.g. Stadtwerke)" autocomplete="off">
+      <select id="doc-rule-type" aria-label="Rule document type"></select>
+      <input id="doc-rule-tags" placeholder="Tags (comma separated)" autocomplete="off">
+      <button class="doc-btn primary" type="submit">Add rule</button>
+    </form>
+  </section>
+  <section class="doc-dialog-sec">
+    <h3>Retention per type</h3>
+    <p class="muted small">Defaults are suggestions only (0 = keep). Tona never deletes documents automatically.</p>
+    <div id="doc-retention-list" class="doc-retention-list"></div>
+    <div class="btns">
+      <button id="doc-retention-save" class="doc-btn primary" type="button">Save retention</button>
+      <button id="doc-rules-close" class="doc-btn" type="button">Close</button>
+    </div>
+  </section>
 </dialog>
 
 <dialog id="src-delete-dialog" aria-labelledby="src-delete-title">

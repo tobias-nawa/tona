@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Documents tab & inbox: list, side views, file upload/drop, inline File/Edit/Retry/Undo, and page-position highlight.
 import { docsApi } from "./api.js";
+import { DocRulesDialog } from "./documents-meta.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -43,6 +44,7 @@ export class Documents {
     this.versions = [];
     this.highlight = "";
     this.loaded = false;
+    this.rulesDialog = new DocRulesDialog(() => this.refresh());
     this.wire();
   }
 
@@ -58,6 +60,10 @@ export class Documents {
     $("doc-detail-file").addEventListener("click", () => this.fileDoc(this.selected?.id));
     $("doc-detail-undo").addEventListener("click", () => this.undoDoc(this.selected?.id));
     $("doc-detail-retry").addEventListener("click", () => this.retryDoc(this.selected?.id));
+    $("doc-export-ics").addEventListener("click", () => docsApi.exportICS().catch((err) => this.notice(err.message)));
+    $("doc-dup-keep-new").addEventListener("click", () => this.resolveDuplicate("keep_new"));
+    $("doc-dup-keep-existing").addEventListener("click", () => this.resolveDuplicate("keep_existing"));
+    $("doc-dup-keep-both").addEventListener("click", () => this.resolveDuplicate("keep_both"));
     for (const btn of document.querySelectorAll("[data-doc-view]")) {
       btn.addEventListener("click", () => {
         this.view = btn.dataset.docView;
@@ -126,14 +132,17 @@ export class Documents {
       all: "All documents",
       unpaid_month: "Unpaid this month",
       tax_2025: "Tax 2025",
+      past_retention: "Past retention",
     };
     $("doc-list-title").textContent = this.docType || labels[this.view] || "Documents";
+    $("doc-export-ics").hidden = this.view !== "deadlines";
   }
 
   renderCounts(counts) {
     $("doc-count-inbox").textContent = String(counts.inbox || 0);
     $("doc-count-deadlines").textContent = String(counts.deadlines || 0);
     $("doc-count-all").textContent = String(counts.all || 0);
+    $("doc-count-retention").textContent = String(counts.past_retention || 0);
     for (const btn of document.querySelectorAll("[data-doc-view]")) {
       const active = !this.docType && btn.dataset.docView === this.view;
       btn.setAttribute("aria-current", active ? "true" : "false");
@@ -197,7 +206,14 @@ export class Documents {
     addMeta("Type", d.doc_type, "doc_type");
     addMeta("Date", d.doc_date, "doc_date");
     addMeta("Amount", d.amount ? `${d.amount} ${d.currency || ""}`.trim() : "", "amount");
-    if (d.deadline) addMeta("Deadline", d.deadline, "deadline");
+    if (d.deadline) {
+      addMeta("Deadline", d.deadline, "deadline");
+      const days = Math.floor((Date.parse(`${d.deadline}T00:00:00Z`) - Date.now()) / 86400000);
+      if (days < 0) meta.append(el("span", "doc-badge-overdue", "Overdue"));
+      else if (days <= 14) meta.append(el("span", "doc-badge-soon", "Soon"));
+    }
+    if (d.duplicate_of) meta.append(el("span", "doc-badge-soon", "Duplicate"));
+    if (d.past_retention) meta.append(el("span", "doc-badge-soon", "Past retention"));
     if ((d.tags || []).length) meta.append(el("span", "", `Tags: ${d.tags.join(", ")}`));
     return meta;
   }
@@ -267,6 +283,7 @@ export class Documents {
     const errEl = $("doc-detail-error");
     errEl.textContent = d.error_reason || "";
     errEl.hidden = !d.error_reason;
+    this.renderDetailNotes(d);
 
     const uncert = new Set(d.uncertain || []);
     const setField = (id, labelId, baseLabel, val, key) => {
@@ -300,6 +317,28 @@ export class Documents {
     $("doc-detail-undo").disabled = this.versions.length < 2;
     $("doc-detail-ver").textContent = `v${d.version} (${this.versions.length} saved)`;
     this.renderPages();
+  }
+
+  renderDetailNotes(d) {
+    const dupBanner = $("doc-dup-banner");
+    dupBanner.hidden = !d.duplicate_of;
+    if (d.duplicate_of) {
+      const kind = d.duplicate_kind === "exact_hash" ? "Exact content duplicate" : "Near-duplicate text";
+      $("doc-dup-text").textContent = `${kind} of ${d.duplicate_of}. Choose which version stays.`;
+    }
+    const calcEl = $("doc-deadline-calc");
+    calcEl.textContent = d.deadline_calc ? `Deadline calculation: ${d.deadline_calc}` : "";
+    calcEl.hidden = !d.deadline_calc;
+    const retEl = $("doc-retain-note");
+    if (!d.retain_until) {
+      retEl.textContent = "";
+      retEl.hidden = true;
+      return;
+    }
+    retEl.textContent = d.past_retention
+      ? `Past suggested retention (${d.retain_until}). Tona never auto-deletes.`
+      : `Suggested retention until ${d.retain_until}.`;
+    retEl.hidden = false;
   }
 
   setHighlight(term) {
@@ -421,6 +460,18 @@ export class Documents {
       await docsApi.updateSettings({ auto_file_when_sure: next, watch_folders: [] });
     } catch (err) {
       btn.setAttribute("aria-checked", String(!next));
+      this.notice(err.message);
+    }
+  }
+
+  async resolveDuplicate(action) {
+    if (!this.selected) return;
+    try {
+      this.notice("");
+      const res = await docsApi.resolveDuplicate(this.selected.id, action);
+      this.selected = res.document || null;
+      await this.refresh();
+    } catch (err) {
       this.notice(err.message);
     }
   }

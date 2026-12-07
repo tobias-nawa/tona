@@ -1,0 +1,218 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+package documents
+
+import (
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+)
+
+const schemaSQL = `
+CREATE TABLE IF NOT EXISTS documents (
+	id TEXT PRIMARY KEY,
+	state TEXT NOT NULL,
+	error_reason TEXT NOT NULL DEFAULT '',
+	orig_name TEXT NOT NULL,
+	rel_path TEXT NOT NULL,
+	sha256 TEXT NOT NULL,
+	size_bytes INTEGER NOT NULL,
+	mime TEXT NOT NULL,
+	title TEXT NOT NULL DEFAULT '',
+	sender TEXT NOT NULL DEFAULT '',
+	doc_type TEXT NOT NULL DEFAULT 'Other',
+	doc_date TEXT NOT NULL DEFAULT '',
+	amount TEXT NOT NULL DEFAULT '',
+	currency TEXT NOT NULL DEFAULT '',
+	deadline TEXT NOT NULL DEFAULT '',
+	deadline_calc TEXT NOT NULL DEFAULT '',
+	duplicate_of TEXT NOT NULL DEFAULT '',
+	duplicate_kind TEXT NOT NULL DEFAULT '',
+	duplicate_score REAL NOT NULL DEFAULT 0,
+	text_simhash TEXT NOT NULL DEFAULT '',
+	tags_json TEXT NOT NULL DEFAULT '[]',
+	uncertain_json TEXT NOT NULL DEFAULT '[]',
+	pages_json TEXT NOT NULL DEFAULT '[]',
+	version INTEGER NOT NULL DEFAULT 1,
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS document_versions (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	doc_id TEXT NOT NULL,
+	version INTEGER NOT NULL,
+	actor TEXT NOT NULL,
+	summary TEXT NOT NULL,
+	snapshot_json TEXT NOT NULL,
+	created_at TEXT NOT NULL,
+	FOREIGN KEY(doc_id) REFERENCES documents(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_doc_versions_doc ON document_versions(doc_id, version);
+CREATE TABLE IF NOT EXISTS document_settings (
+	k TEXT PRIMARY KEY,
+	v TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS document_fields (
+	doc_id TEXT NOT NULL,
+	doc_type TEXT NOT NULL DEFAULT 'Other',
+	sender TEXT NOT NULL DEFAULT '',
+	field_key TEXT NOT NULL,
+	field_kind TEXT NOT NULL DEFAULT 'text',
+	value_text TEXT NOT NULL DEFAULT '',
+	raw_value TEXT NOT NULL DEFAULT '',
+	value_num REAL,
+	currency TEXT NOT NULL DEFAULT '',
+	date_iso TEXT NOT NULL DEFAULT '',
+	grounded INTEGER NOT NULL DEFAULT 0,
+	needs_review INTEGER NOT NULL DEFAULT 0,
+	page INTEGER NOT NULL DEFAULT 0,
+	span_start INTEGER NOT NULL DEFAULT -1,
+	span_end INTEGER NOT NULL DEFAULT -1,
+	box_x REAL NOT NULL DEFAULT 0,
+	box_y REAL NOT NULL DEFAULT 0,
+	box_w REAL NOT NULL DEFAULT 0,
+	box_h REAL NOT NULL DEFAULT 0,
+	source TEXT NOT NULL DEFAULT 'heuristic',
+	PRIMARY KEY(doc_id, field_key),
+	FOREIGN KEY(doc_id) REFERENCES documents(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_doc_fields_type_key ON document_fields(doc_type, field_key);
+CREATE INDEX IF NOT EXISTS idx_doc_fields_key_text ON document_fields(field_key, value_text);
+CREATE INDEX IF NOT EXISTS idx_doc_fields_key_num ON document_fields(field_key, value_num);
+CREATE INDEX IF NOT EXISTS idx_doc_fields_key_date ON document_fields(field_key, date_iso);
+CREATE INDEX IF NOT EXISTS idx_doc_fields_sender ON document_fields(sender);
+CREATE INDEX IF NOT EXISTS idx_doc_fields_date ON document_fields(date_iso) WHERE date_iso != '';
+CREATE TABLE IF NOT EXISTS document_line_items (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	doc_id TEXT NOT NULL,
+	line_no INTEGER NOT NULL DEFAULT 0,
+	service TEXT NOT NULL DEFAULT '',
+	region TEXT NOT NULL DEFAULT '',
+	cost_type TEXT NOT NULL DEFAULT '',
+	quantity REAL,
+	unit TEXT NOT NULL DEFAULT '',
+	amount REAL NOT NULL DEFAULT 0,
+	currency TEXT NOT NULL DEFAULT '',
+	page INTEGER NOT NULL DEFAULT 0,
+	FOREIGN KEY(doc_id) REFERENCES documents(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_doc_lines_doc ON document_line_items(doc_id, line_no);
+CREATE INDEX IF NOT EXISTS idx_doc_lines_service ON document_line_items(service, region, cost_type);
+CREATE TABLE IF NOT EXISTS document_rules (
+	id TEXT PRIMARY KEY,
+	match_sender TEXT NOT NULL DEFAULT '',
+	match_text TEXT NOT NULL DEFAULT '',
+	set_doc_type TEXT NOT NULL DEFAULT '',
+	set_sender TEXT NOT NULL DEFAULT '',
+	add_tags_json TEXT NOT NULL DEFAULT '[]',
+	hit_count INTEGER NOT NULL DEFAULT 0,
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_doc_rules_sender ON document_rules(match_sender);
+`
+
+// ensureDocumentColumns safely upgrades existing documents.db files created before Stage 3a.
+func ensureDocumentColumns(db *sql.DB) error {
+	have := map[string]bool{}
+	rows, err := db.Query(`PRAGMA table_info(documents)`)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var cid int
+		var name, ctype string
+		var notnull, pk int
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err == nil {
+			have[name] = true
+		}
+	}
+	_ = rows.Close()
+	extras := [][2]string{
+		{"deadline_calc", "TEXT NOT NULL DEFAULT ''"},
+		{"duplicate_of", "TEXT NOT NULL DEFAULT ''"},
+		{"duplicate_kind", "TEXT NOT NULL DEFAULT ''"},
+		{"duplicate_score", "REAL NOT NULL DEFAULT 0"},
+		{"text_simhash", "TEXT NOT NULL DEFAULT ''"},
+	}
+	for _, col := range extras {
+		if !have[col[0]] {
+			if _, err := db.Exec(`ALTER TABLE documents ADD COLUMN ` + col[0] + ` ` + col[1]); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (s *Store) insertDoc(d Document) error {
+	tags, uncert, pages := marshalMeta(d)
+	_, err := s.db.Exec(`INSERT INTO documents(
+		id, state, error_reason, orig_name, rel_path, sha256, size_bytes, mime,
+		title, sender, doc_type, doc_date, amount, currency, deadline, deadline_calc,
+		duplicate_of, duplicate_kind, duplicate_score, text_simhash,
+		tags_json, uncertain_json, pages_json, version, created_at, updated_at
+	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		d.ID, d.State, d.ErrorReason, d.OrigName, d.RelPath, d.SHA256, d.SizeBytes, d.Mime,
+		d.Title, d.Sender, d.DocType, d.DocDate, d.Amount, d.Currency, d.Deadline, d.DeadlineCalc,
+		d.DuplicateOf, d.DuplicateKind, d.DuplicateScore, d.textSimHash,
+		tags, uncert, pages, d.Version, d.CreatedAt, d.UpdatedAt)
+	return err
+}
+
+func (s *Store) saveDoc(d Document) error {
+	tags, uncert, pages := marshalMeta(d)
+	res, err := s.db.Exec(`UPDATE documents SET
+		state=?, error_reason=?, rel_path=?, title=?, sender=?, doc_type=?, doc_date=?,
+		amount=?, currency=?, deadline=?, deadline_calc=?,
+		duplicate_of=?, duplicate_kind=?, duplicate_score=?, text_simhash=?,
+		tags_json=?, uncertain_json=?, pages_json=?, version=?, updated_at=? WHERE id=?`,
+		d.State, d.ErrorReason, d.RelPath, d.Title, d.Sender, d.DocType, d.DocDate,
+		d.Amount, d.Currency, d.Deadline, d.DeadlineCalc,
+		d.DuplicateOf, d.DuplicateKind, d.DuplicateScore, d.textSimHash,
+		tags, uncert, pages, d.Version, d.UpdatedAt, d.ID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
+}
+
+func (s *Store) recordVersion(d Document, actor, summary string) error {
+	copyDoc := d
+	copyDoc.Pages = nil // pages live in documents; snapshots stay small and fast
+	raw, err := json.Marshal(copyDoc)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`INSERT INTO document_versions(doc_id, version, actor, summary, snapshot_json, created_at)
+		VALUES(?,?,?,?,?,?)`, d.ID, d.Version, actor, summary, string(raw), d.UpdatedAt)
+	return err
+}
+
+func (s *Store) syncDeadlineReminder(d Document) {
+	if s.DeadlinesSink == nil || strings.TrimSpace(d.Deadline) == "" {
+		return
+	}
+	due, err := time.Parse("2006-01-02", d.Deadline)
+	if err != nil {
+		return
+	}
+	title := d.Title
+	if title == "" {
+		title = d.OrigName
+	}
+	if d.Amount != "" {
+		title = fmt.Sprintf("%s (%s %s)", title, d.Amount, strings.TrimSpace(d.Currency))
+	}
+	details := "From document " + d.OrigName
+	if d.DeadlineCalc != "" {
+		details = d.DeadlineCalc
+	}
+	_ = s.DeadlinesSink.SyncDocumentDeadline(d.ID, strings.TrimSpace(title), details, due.Add(9*time.Hour))
+}

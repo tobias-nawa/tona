@@ -49,28 +49,35 @@ type SearchIndex interface {
 
 // Document is one user document with its proposed or confirmed fields and extracted page positions.
 type Document struct {
-	ID          string             `json:"id"`
-	State       string             `json:"state"`
-	ErrorReason string             `json:"error_reason,omitempty"`
-	OrigName    string             `json:"orig_name"`
-	RelPath     string             `json:"rel_path"`
-	SHA256      string             `json:"sha256"`
-	SizeBytes   int64              `json:"size_bytes"`
-	Mime        string             `json:"mime"`
-	Title       string             `json:"title"`
-	Sender      string             `json:"sender"`
-	DocType     string             `json:"doc_type"`
-	DocDate     string             `json:"doc_date"`
-	Amount      string             `json:"amount"`
-	Currency    string             `json:"currency"`
-	Deadline    string             `json:"deadline"`
-	Tags        []string           `json:"tags"`
-	Uncertain   []string           `json:"uncertain"`
-	Fields      []FieldValue       `json:"fields,omitempty"`
-	Pages       []parseclient.Page `json:"pages,omitempty"`
-	Version     int                `json:"version"`
-	CreatedAt   string             `json:"created_at"`
-	UpdatedAt   string             `json:"updated_at"`
+	ID             string             `json:"id"`
+	State          string             `json:"state"`
+	ErrorReason    string             `json:"error_reason,omitempty"`
+	OrigName       string             `json:"orig_name"`
+	RelPath        string             `json:"rel_path"`
+	SHA256         string             `json:"sha256"`
+	SizeBytes      int64              `json:"size_bytes"`
+	Mime           string             `json:"mime"`
+	Title          string             `json:"title"`
+	Sender         string             `json:"sender"`
+	DocType        string             `json:"doc_type"`
+	DocDate        string             `json:"doc_date"`
+	Amount         string             `json:"amount"`
+	Currency       string             `json:"currency"`
+	Deadline       string             `json:"deadline"`
+	DeadlineCalc   string             `json:"deadline_calc,omitempty"`
+	RetainUntil    string             `json:"retain_until,omitempty"`
+	PastRetention  bool               `json:"past_retention,omitempty"`
+	DuplicateOf    string             `json:"duplicate_of,omitempty"`
+	DuplicateKind  string             `json:"duplicate_kind,omitempty"`
+	DuplicateScore float64            `json:"duplicate_score,omitempty"`
+	Tags           []string           `json:"tags"`
+	Uncertain      []string           `json:"uncertain"`
+	Fields         []FieldValue       `json:"fields,omitempty"`
+	Pages          []parseclient.Page `json:"pages,omitempty"`
+	Version        int                `json:"version"`
+	CreatedAt      string             `json:"created_at"`
+	UpdatedAt      string             `json:"updated_at"`
+	textSimHash    string
 }
 
 // Version records one immutable snapshot of a document's fields and path so any change can be undone.
@@ -83,12 +90,14 @@ type Version struct {
 	CreatedAt string `json:"created_at"`
 }
 
-// Counts feeds the sidebar navigation (Inbox, Deadlines, All documents, and types with counts).
+// Counts feeds the sidebar navigation (Inbox, Deadlines, All documents, retention, duplicates, and types).
 type Counts struct {
-	Inbox     int            `json:"inbox"`
-	Deadlines int            `json:"deadlines"`
-	All       int            `json:"all"`
-	ByType    map[string]int `json:"by_type"`
+	Inbox         int            `json:"inbox"`
+	Deadlines     int            `json:"deadlines"`
+	All           int            `json:"all"`
+	PastRetention int            `json:"past_retention"`
+	Duplicates    int            `json:"duplicates"`
+	ByType        map[string]int `json:"by_type"`
 }
 
 // Settings holds user preferences for the Documents tab. AutoFileWhenSure is off by default.
@@ -99,7 +108,7 @@ type Settings struct {
 
 // Filter narrows List results by sidebar view or document type.
 type Filter struct {
-	View    string // "inbox", "deadlines", "all", "unpaid_month", "tax_2025"
+	View    string // "inbox", "deadlines", "all", "unpaid_month", "tax_2025", "past_retention", "duplicates"
 	DocType string
 	Now     time.Time // optional clock override for deterministic tests
 }
@@ -122,99 +131,13 @@ type FieldPatch struct {
 
 // Store owns the documents folder and its .tona/documents.db database.
 type Store struct {
-	root      string
-	db        *sql.DB
-	gen       atomic.Uint64
-	Extractor Extractor   // optional LLM field extractor (#278); falls back to heuristics when nil
-	Index     SearchIndex // optional shared search index (#279)
+	root          string
+	db            *sql.DB
+	gen           atomic.Uint64
+	Extractor     Extractor    // optional LLM field extractor (#278); falls back to heuristics when nil
+	Index         SearchIndex  // optional shared search index (#279)
+	DeadlinesSink DeadlineSink // optional reminder sink into schedule.Store (#280)
 }
-
-const schemaSQL = `
-CREATE TABLE IF NOT EXISTS documents (
-	id TEXT PRIMARY KEY,
-	state TEXT NOT NULL,
-	error_reason TEXT NOT NULL DEFAULT '',
-	orig_name TEXT NOT NULL,
-	rel_path TEXT NOT NULL,
-	sha256 TEXT NOT NULL,
-	size_bytes INTEGER NOT NULL,
-	mime TEXT NOT NULL,
-	title TEXT NOT NULL DEFAULT '',
-	sender TEXT NOT NULL DEFAULT '',
-	doc_type TEXT NOT NULL DEFAULT 'Other',
-	doc_date TEXT NOT NULL DEFAULT '',
-	amount TEXT NOT NULL DEFAULT '',
-	currency TEXT NOT NULL DEFAULT '',
-	deadline TEXT NOT NULL DEFAULT '',
-	tags_json TEXT NOT NULL DEFAULT '[]',
-	uncertain_json TEXT NOT NULL DEFAULT '[]',
-	pages_json TEXT NOT NULL DEFAULT '[]',
-	version INTEGER NOT NULL DEFAULT 1,
-	created_at TEXT NOT NULL,
-	updated_at TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS document_versions (
-	id INTEGER PRIMARY KEY AUTOINCREMENT,
-	doc_id TEXT NOT NULL,
-	version INTEGER NOT NULL,
-	actor TEXT NOT NULL,
-	summary TEXT NOT NULL,
-	snapshot_json TEXT NOT NULL,
-	created_at TEXT NOT NULL,
-	FOREIGN KEY(doc_id) REFERENCES documents(id) ON DELETE CASCADE
-);
-CREATE INDEX IF NOT EXISTS idx_doc_versions_doc ON document_versions(doc_id, version);
-CREATE TABLE IF NOT EXISTS document_settings (
-	k TEXT PRIMARY KEY,
-	v TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS document_fields (
-	doc_id TEXT NOT NULL,
-	doc_type TEXT NOT NULL DEFAULT 'Other',
-	sender TEXT NOT NULL DEFAULT '',
-	field_key TEXT NOT NULL,
-	field_kind TEXT NOT NULL DEFAULT 'text',
-	value_text TEXT NOT NULL DEFAULT '',
-	raw_value TEXT NOT NULL DEFAULT '',
-	value_num REAL,
-	currency TEXT NOT NULL DEFAULT '',
-	date_iso TEXT NOT NULL DEFAULT '',
-	grounded INTEGER NOT NULL DEFAULT 0,
-	needs_review INTEGER NOT NULL DEFAULT 0,
-	page INTEGER NOT NULL DEFAULT 0,
-	span_start INTEGER NOT NULL DEFAULT -1,
-	span_end INTEGER NOT NULL DEFAULT -1,
-	box_x REAL NOT NULL DEFAULT 0,
-	box_y REAL NOT NULL DEFAULT 0,
-	box_w REAL NOT NULL DEFAULT 0,
-	box_h REAL NOT NULL DEFAULT 0,
-	source TEXT NOT NULL DEFAULT 'heuristic',
-	PRIMARY KEY(doc_id, field_key),
-	FOREIGN KEY(doc_id) REFERENCES documents(id) ON DELETE CASCADE
-);
-CREATE INDEX IF NOT EXISTS idx_doc_fields_type_key ON document_fields(doc_type, field_key);
-CREATE INDEX IF NOT EXISTS idx_doc_fields_key_text ON document_fields(field_key, value_text);
-CREATE INDEX IF NOT EXISTS idx_doc_fields_key_num ON document_fields(field_key, value_num);
-CREATE INDEX IF NOT EXISTS idx_doc_fields_key_date ON document_fields(field_key, date_iso);
-CREATE INDEX IF NOT EXISTS idx_doc_fields_sender ON document_fields(sender);
-CREATE INDEX IF NOT EXISTS idx_doc_fields_date ON document_fields(date_iso) WHERE date_iso != '';
-CREATE TABLE IF NOT EXISTS document_line_items (
-	id INTEGER PRIMARY KEY AUTOINCREMENT,
-	doc_id TEXT NOT NULL,
-	line_no INTEGER NOT NULL DEFAULT 0,
-	service TEXT NOT NULL DEFAULT '',
-	region TEXT NOT NULL DEFAULT '',
-	cost_type TEXT NOT NULL DEFAULT '',
-	quantity REAL,
-	unit TEXT NOT NULL DEFAULT '',
-	amount REAL NOT NULL DEFAULT 0,
-	currency TEXT NOT NULL DEFAULT '',
-	page INTEGER NOT NULL DEFAULT 0,
-	FOREIGN KEY(doc_id) REFERENCES documents(id) ON DELETE CASCADE
-);
-CREATE INDEX IF NOT EXISTS idx_doc_lines_doc ON document_line_items(doc_id, line_no);
-CREATE INDEX IF NOT EXISTS idx_doc_lines_service ON document_line_items(service, region, cost_type);
-`
 
 // Open initializes the documents directory, Inbox/, .tona/, and .tona/documents.db.
 func Open(root string) (*Store, error) {
@@ -236,6 +159,10 @@ func Open(root string) (*Store, error) {
 	if _, err := db.Exec(schemaSQL); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("init documents schema: %w", err)
+	}
+	if err := ensureDocumentColumns(db); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("upgrade documents schema: %w", err)
 	}
 	return &Store{root: abs, db: db}, nil
 }
@@ -299,11 +226,12 @@ func (s *Store) UpdateSettings(st Settings) (Settings, error) {
 	return st, nil
 }
 
-// Get loads one document by id, including its per-page text, word boxes, and grounded schema fields.
+// Get loads one document by id, including its per-page text, word boxes, grounded fields, and retention date.
 func (s *Store) Get(id string) (Document, error) {
 	row := s.db.QueryRow(`SELECT id, state, error_reason, orig_name, rel_path, sha256, size_bytes, mime,
-		title, sender, doc_type, doc_date, amount, currency, deadline, tags_json, uncertain_json, pages_json,
-		version, created_at, updated_at FROM documents WHERE id = ?`, id)
+		title, sender, doc_type, doc_date, amount, currency, deadline, deadline_calc,
+		duplicate_of, duplicate_kind, duplicate_score, text_simhash,
+		tags_json, uncertain_json, pages_json, version, created_at, updated_at FROM documents WHERE id = ?`, id)
 	d, err := scanDoc(row, true)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Document{}, ErrNotFound
@@ -313,6 +241,9 @@ func (s *Store) Get(id string) (Document, error) {
 	}
 	if fields, err := s.Fields(id); err == nil {
 		d.Fields = fields
+	}
+	if policies, err := s.RetentionPolicies(); err == nil {
+		applyRetention(&d, policies, time.Now().UTC())
 	}
 	return d, nil
 }
@@ -338,9 +269,16 @@ func (s *Store) Versions(id string) ([]Version, error) {
 
 // List returns documents matching filter (without heavy page word boxes) and sidebar counts.
 func (s *Store) List(f Filter) ([]Document, Counts, error) {
+	now := f.Now
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	policies, _ := s.RetentionPolicies()
 	rows, err := s.db.Query(`SELECT id, state, error_reason, orig_name, rel_path, sha256, size_bytes, mime,
-		title, sender, doc_type, doc_date, amount, currency, deadline, tags_json, uncertain_json, '[]',
-		version, created_at, updated_at FROM documents ORDER BY updated_at DESC, id DESC`)
+		title, sender, doc_type, doc_date, amount, currency, deadline, deadline_calc,
+		duplicate_of, duplicate_kind, duplicate_score, text_simhash,
+		tags_json, uncertain_json, '[]', version, created_at, updated_at
+		FROM documents ORDER BY updated_at DESC, id DESC`)
 	if err != nil {
 		return nil, Counts{}, err
 	}
@@ -351,16 +289,13 @@ func (s *Store) List(f Filter) ([]Document, Counts, error) {
 		if err != nil {
 			return nil, Counts{}, err
 		}
+		applyRetention(&d, policies, now)
 		all = append(all, d)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, Counts{}, err
 	}
 	counts := computeCounts(all)
-	now := f.Now
-	if now.IsZero() {
-		now = time.Now().UTC()
-	}
 	out := []Document{}
 	for _, d := range all {
 		if matchesFilter(d, f, now) {
@@ -404,6 +339,11 @@ func (s *Store) FileBytes(id string) ([]byte, Document, error) {
 	return data, d, err
 }
 
+func applyRetention(d *Document, policies []RetentionPolicy, now time.Time) {
+	d.RetainUntil = RetainUntil(d.DocType, d.DocDate, policies)
+	d.PastRetention = IsPastRetention(d.RetainUntil, now)
+}
+
 func computeCounts(all []Document) Counts {
 	c := Counts{All: len(all), ByType: map[string]int{}}
 	for _, d := range all {
@@ -412,6 +352,12 @@ func computeCounts(all []Document) Counts {
 		}
 		if d.Deadline != "" {
 			c.Deadlines++
+		}
+		if d.PastRetention {
+			c.PastRetention++
+		}
+		if d.DuplicateOf != "" {
+			c.Duplicates++
 		}
 		t := d.DocType
 		if t == "" {
@@ -431,6 +377,10 @@ func matchesFilter(d Document, f Filter, now time.Time) bool {
 		return d.State != StateFiled
 	case "deadlines":
 		return d.Deadline != ""
+	case "past_retention":
+		return d.PastRetention
+	case "duplicates":
+		return d.DuplicateOf != ""
 	case "all":
 		return true
 	case "unpaid_month":
@@ -449,7 +399,8 @@ func scanDoc(sc scanner, withPages bool) (Document, error) {
 	var d Document
 	var tagsJSON, uncertJSON, pagesJSON string
 	err := sc.Scan(&d.ID, &d.State, &d.ErrorReason, &d.OrigName, &d.RelPath, &d.SHA256, &d.SizeBytes, &d.Mime,
-		&d.Title, &d.Sender, &d.DocType, &d.DocDate, &d.Amount, &d.Currency, &d.Deadline,
+		&d.Title, &d.Sender, &d.DocType, &d.DocDate, &d.Amount, &d.Currency, &d.Deadline, &d.DeadlineCalc,
+		&d.DuplicateOf, &d.DuplicateKind, &d.DuplicateScore, &d.textSimHash,
 		&tagsJSON, &uncertJSON, &pagesJSON, &d.Version, &d.CreatedAt, &d.UpdatedAt)
 	if err != nil {
 		return Document{}, err
