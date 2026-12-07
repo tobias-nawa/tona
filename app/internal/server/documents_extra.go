@@ -115,7 +115,7 @@ func (s *api) createDocumentRule(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"rule": saved})
 }
 
-func (s *api) updateDocumentRule(w http.ResponseWriter, r *http.Request) {
+func (s *api) updateDocumentRule(w http.ResponseWriter, r *http.Request, id string) {
 	if !s.requireDocuments(w) {
 		return
 	}
@@ -123,7 +123,7 @@ func (s *api) updateDocumentRule(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &body) {
 		return
 	}
-	body.ID = r.PathValue("id")
+	body.ID = id
 	saved, err := s.cfg.Documents.SaveRule(body)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())

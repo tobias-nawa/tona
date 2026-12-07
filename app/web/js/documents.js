@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Documents tab & inbox: list, side views, file upload/drop, inline File/Edit/Retry/Undo, and page-position highlight.
 import { docsApi } from "./api.js";
-import { DocRulesDialog } from "./documents-meta.js";
+import { DocRulesDialog, renderLineItems } from "./documents-meta.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -320,6 +320,7 @@ export class Documents {
   }
 
   renderDetailNotes(d) {
+    renderLineItems(d);
     const dupBanner = $("doc-dup-banner");
     dupBanner.hidden = !d.duplicate_of;
     if (d.duplicate_of) {

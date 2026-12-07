@@ -122,6 +122,9 @@ export const docsApi = {
   createRule: (rule) => json("POST", "/api/documents/rules", rule),
   updateRule: (id, rule) => json("PUT", `/api/documents/rules/${encodeURIComponent(id)}`, rule),
   deleteRule: (id) => json("DELETE", `/api/documents/rules/${encodeURIComponent(id)}`),
+  lineItems: (id) => json("GET", `/api/documents/${encodeURIComponent(id)}/line-items`),
+  updateLineItems: (id, items) => json("PUT", `/api/documents/${encodeURIComponent(id)}/line-items`, { line_items: items }),
+  query: (body) => json("POST", "/api/documents/query", body),
 };
 
 // Model offer and two-step licence-first download (#245, #244).

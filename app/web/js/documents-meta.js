@@ -144,3 +144,60 @@ export class DocRulesDialog {
     }
   }
 }
+
+export function renderLineItems(doc) {
+  const errEl = $("doc-line-sum-err");
+  errEl.textContent = doc.line_sum_error || "";
+  errEl.hidden = !doc.line_sum_error;
+  const box = $("doc-line-items");
+  const items = doc.line_items || [];
+  if (!items.length) {
+    box.replaceChildren();
+    box.hidden = true;
+    return;
+  }
+  box.hidden = false;
+  box.replaceChildren();
+  const head = document.createElement("div");
+  head.className = "doc-lines-head";
+  const label = document.createElement("span");
+  label.textContent = `Line items (${items.length})`;
+  const badge = document.createElement("span");
+  badge.className = doc.line_sum_error ? "doc-sum-err" : "doc-sum-ok";
+  badge.textContent = doc.line_sum_error ? "Sum mismatch" : "Sum verified";
+  head.append(label, badge);
+  box.append(head, buildLineItemsTable(items));
+}
+
+function buildLineItemsTable(items) {
+  const tbl = document.createElement("table");
+  tbl.className = "doc-lines-table";
+  const thead = document.createElement("thead");
+  const hr = document.createElement("tr");
+  for (const [txt, cls] of [["Service", ""], ["Region", ""], ["Type", ""], ["Amount", "num"], ["Page", "num"]]) {
+    const th = document.createElement("th");
+    th.textContent = txt;
+    if (cls) th.className = cls;
+    hr.append(th);
+  }
+  thead.append(hr);
+  const tbody = document.createElement("tbody");
+  for (const it of items.slice(0, 100)) {
+    tbody.append(buildLineItemRow(it));
+  }
+  tbl.append(thead, tbody);
+  return tbl;
+}
+
+function buildLineItemRow(it) {
+  const tr = document.createElement("tr");
+  const amt = `${Number(it.amount || 0).toFixed(2)} ${it.currency || ""}`.trim();
+  const cells = [[it.service || "", ""], [it.region || "", ""], [it.cost_type || "", ""], [amt, "num"], [`p.${it.page || 1}`, "num"]];
+  for (const [val, cls] of cells) {
+    const td = document.createElement("td");
+    td.textContent = val;
+    if (cls) td.className = cls;
+    tr.append(td);
+  }
+  return tr;
+}

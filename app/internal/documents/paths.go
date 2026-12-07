@@ -3,7 +3,9 @@
 package documents
 
 import (
+	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -12,6 +14,8 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode"
+
+	"github.com/tobias-nawa/tona/app/internal/parseclient"
 )
 
 func (s *Store) filedRelPath(d Document) string {
@@ -204,6 +208,8 @@ func mimeOf(name string) string {
 		return "text/markdown"
 	case ".csv", ".tsv":
 		return "text/csv"
+	case ".xlsx":
+		return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 	case ".png":
 		return "image/png"
 	case ".jpg", ".jpeg":
@@ -213,4 +219,38 @@ func mimeOf(name string) string {
 	default:
 		return "application/octet-stream"
 	}
+}
+
+func sha256Hex(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+func extractPages(ctx context.Context, origName string, data []byte, parser Parser) ([]parseclient.Page, error) {
+	ext := strings.ToLower(filepath.Ext(origName))
+	switch ext {
+	case ".txt", ".md":
+		return parseclient.PagesFromPlainText(string(data)), nil
+	case ".png", ".jpg", ".jpeg", ".webp":
+		// Scans/photos wait for the local OCR model (#275); keep as an inspectable single page for manual tagging.
+		return []parseclient.Page{{N: 1, Text: ""}}, nil
+	}
+	kind, ok := parseclient.KindOf(origName)
+	if !ok {
+		return nil, fmt.Errorf("unsupported file type %q", ext)
+	}
+	if parser == nil {
+		if ext == ".csv" || ext == ".tsv" {
+			return parseclient.PagesFromPlainText(string(data)), nil
+		}
+		return nil, errors.New("document reader (tona-parse) is not available")
+	}
+	res, err := parser.Parse(ctx, kind, data)
+	if err != nil {
+		return nil, err
+	}
+	if len(res.Pages) > 0 {
+		return res.Pages, nil
+	}
+	return parseclient.PagesFromPlainText(res.Markdown()), nil
 }

@@ -4,8 +4,6 @@ package documents
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -30,8 +28,12 @@ func (s *Store) Ingest(ctx context.Context, origName string, data []byte, parser
 	if len(data) > MaxFileBytes {
 		return Document{}, fmt.Errorf("file is larger than %d MiB", MaxFileBytes>>20)
 	}
+	if isTabularExt(cleanName) {
+		if doc, handled, err := s.ingestTabular(cleanName, data); handled {
+			return doc, err
+		}
+	}
 	id := newID()
-	sum := sha256.Sum256(data)
 	relPath, err := s.writeUnique("Inbox", safeBaseName(cleanName), data)
 	if err != nil {
 		return Document{}, err
@@ -42,7 +44,7 @@ func (s *Store) Ingest(ctx context.Context, origName string, data []byte, parser
 		State:     StateReading,
 		OrigName:  cleanName,
 		RelPath:   relPath,
-		SHA256:    hex.EncodeToString(sum[:]),
+		SHA256:    sha256Hex(data),
 		SizeBytes: int64(len(data)),
 		Mime:      mimeOf(cleanName),
 		Title:     firstTitle(cleanName, ""),
@@ -83,6 +85,12 @@ func (s *Store) process(ctx context.Context, d Document, data []byte, parser Par
 	fullText := joinPageText(pages)
 	d.textSimHash, _ = TextSimHash(fullText)
 	s.applyExtraction(ctx, &d, fullText)
+	items := ExtractLineItemsFromPages(d.Pages, d.Currency)
+	if len(items) > 0 {
+		sc := CheckLineItemsSum(items, d.Amount, d.Currency)
+		applySumCheck(&d, sc)
+		d.LineItems = items
+	}
 	d.State = StateNeedsYou
 	d.ErrorReason = ""
 	d.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
@@ -91,6 +99,11 @@ func (s *Store) process(ctx context.Context, d Document, data []byte, parser Par
 	}
 	if err := s.saveFields(d.ID, d.DocType, d.Sender, d.Fields); err != nil {
 		return Document{}, err
+	}
+	if len(items) > 0 {
+		if err := s.SaveLineItems(d.ID, items); err != nil {
+			return Document{}, err
+		}
 	}
 	if err := s.recordVersion(d, "model", summary); err != nil {
 		return Document{}, err
@@ -102,7 +115,7 @@ func (s *Store) process(ctx context.Context, d Document, data []byte, parser Par
 		applyRetention(&d, policies, time.Now().UTC())
 	}
 	st, err := s.Settings()
-	if err == nil && st.AutoFileWhenSure && len(d.Uncertain) == 0 && d.DuplicateOf == "" && allFieldsGrounded(d.Fields) {
+	if err == nil && st.AutoFileWhenSure && len(d.Uncertain) == 0 && d.DuplicateOf == "" && d.LineSumError == "" && allFieldsGrounded(d.Fields) {
 		return s.File(d.ID, "model")
 	}
 	return d, nil
@@ -459,33 +472,4 @@ func applyPatch(d *Document, p FieldPatch) {
 	if p.HasUncert {
 		d.Uncertain = cleanList(p.Uncertain)
 	}
-}
-
-func extractPages(ctx context.Context, origName string, data []byte, parser Parser) ([]parseclient.Page, error) {
-	ext := strings.ToLower(filepath.Ext(origName))
-	switch ext {
-	case ".txt", ".md":
-		return parseclient.PagesFromPlainText(string(data)), nil
-	case ".png", ".jpg", ".jpeg", ".webp":
-		// Scans/photos wait for the local OCR model (#275); keep as an inspectable single page for manual tagging.
-		return []parseclient.Page{{N: 1, Text: ""}}, nil
-	}
-	kind, ok := parseclient.KindOf(origName)
-	if !ok {
-		return nil, fmt.Errorf("unsupported file type %q", ext)
-	}
-	if parser == nil {
-		if ext == ".csv" || ext == ".tsv" {
-			return parseclient.PagesFromPlainText(string(data)), nil
-		}
-		return nil, errors.New("document reader (tona-parse) is not available")
-	}
-	res, err := parser.Parse(ctx, kind, data)
-	if err != nil {
-		return nil, err
-	}
-	if len(res.Pages) > 0 {
-		return res.Pages, nil
-	}
-	return parseclient.PagesFromPlainText(res.Markdown()), nil
 }
