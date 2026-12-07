@@ -209,15 +209,18 @@ inline NhOffloadPlan plan_nh_offload_vram(const WeightPlan& wp, const NemotronHp
     if (!p.dense_fits) return out;
 
     nh_assign_slots(out.moe, usable - p.fixed_vram_bytes, lim.forced_slots, p.expert_vram_bytes);
-    nh_try_borrow(out.moe, p);
+    nh_finalize_residency(out);
+    // Borrowing overwrites tail expert VRAM during chunked prefill and relies on the offload engine to evict and
+    // refill those slots; never borrow when all experts are resident (offload_ is absent).
+    if (!p.resident) nh_try_borrow(out.moe, p);
     if (p.prefill_pool_bytes > 0 && !p.borrow_prefill_scratch) {
         p.prefill_scratch_bytes = static_pf;
         p.fixed_vram_bytes = base_fixed + p.prefill_pool_bytes;
         p.dense_fits = p.fixed_vram_bytes <= usable;
         if (!p.dense_fits) return out;
         nh_assign_slots(out.moe, usable - p.fixed_vram_bytes, lim.forced_slots, p.expert_vram_bytes);
+        nh_finalize_residency(out);
     }
-    nh_finalize_residency(out);
     return out;
 }
 

@@ -33,20 +33,21 @@ inline bool ik_gemm_supported(uint32_t type) {
     return false;
 }
 
-// Groups the (token, expert) pairs by expert: one block, one thread per expert. pairs gets the pair ids of expert e
-// contiguously in ascending order (so the result does not depend on scheduling); tasks get BM entries each.
-// n_tasks_out[0] = number of tasks. ids [n_pairs] expert of each pair.
+// Groups (token, expert) pairs by expert in O(n_pairs / blockDim.x) using parallel histogram + scatter.
+// Each pair writes an independent output row y[pair], so GEMM output is bit-exact regardless of intra-expert order.
 template <int BM>
 static __global__ void k_ik_group(const int* ids, int n_pairs, int n_expert, int32_t* pairs, IkGemmTask* tasks,
                                   int* n_tasks_out) {
     __shared__ int cnt[256], off[256];
-    const int e = threadIdx.x;
-    int c = 0;
-    if (e < n_expert)
-        for (int i = 0; i < n_pairs; ++i) c += ids[i] == e;
-    cnt[e] = c;
+    const int tid = threadIdx.x;
+    cnt[tid] = 0;
     __syncthreads();
-    if (e == 0) {
+    for (int i = tid; i < n_pairs; i += blockDim.x) {
+        const int e = ids[i];
+        if (e >= 0 && e < n_expert) atomicAdd(&cnt[e], 1);
+    }
+    __syncthreads();
+    if (tid == 0) {
         int o = 0, nt = 0;
         for (int x = 0; x < n_expert; ++x) {
             off[x] = o;
@@ -56,10 +57,10 @@ static __global__ void k_ik_group(const int* ids, int n_pairs, int n_expert, int
         *n_tasks_out = nt;
     }
     __syncthreads();
-    if (e >= n_expert) return;
-    int w = off[e];
-    for (int i = 0; i < n_pairs; ++i)
-        if (ids[i] == e) pairs[w++] = i;
+    for (int i = tid; i < n_pairs; i += blockDim.x) {
+        const int e = ids[i];
+        if (e >= 0 && e < n_expert) pairs[atomicAdd(&off[e], 1)] = i;
+    }
 }
 
 struct IkGemmArgs {
