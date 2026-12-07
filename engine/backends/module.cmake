@@ -12,7 +12,7 @@ add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/cpu)
 
 # CUDA (NVIDIA): off by default; its host-only plan test always runs
 option(TONA_BACKEND_CUDA "CUDA backend for NVIDIA GPUs (engine/backends/cuda/AGENTS.md)" OFF)
-tona_unit_test(cuda_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_plan.cpp LIBS tona_model)
+tona_unit_test(cuda_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_plan.cpp LIBS tona_backend tona_model)
 tona_unit_test(inkling_cuda_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_inkling_cuda_plan.cpp LIBS tona_model)
 tona_unit_test(cuda_kolibri_ops SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_kolibri_ops.cpp LIBS tona_cpu tona_backend)
 tona_unit_test(cuda_dll_search SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_dll_search.cpp LIBS tona_model)

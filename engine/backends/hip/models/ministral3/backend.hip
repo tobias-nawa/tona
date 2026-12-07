@@ -13,6 +13,7 @@
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
 #include "core/memory/priority.h"
+#include "core/memory/vram_reserve.h"
 
 namespace tona::gpu::ministral3 {
 
@@ -24,7 +25,8 @@ int64_t fit_context(const Mistral3Model& m, int64_t wanted) {
     int64_t free_vram = (int64_t)free_b;
     if (const double cap_gb = backend::vram_limit_gb(); cap_gb > 0.0)
         free_vram = std::min(free_vram, (int64_t)(cap_gb * 1e9));
-    const int64_t reserve = backend::vram_reserve_bytes(backend::priority());
+    const auto rcfg = backend::VramReserveConfig::from_env(backend::priority(), (int64_t)total);
+    const int64_t reserve = backend::startup_vram_reserve_bytes(rcfg, (int64_t)free_b, 0);
     const int64_t scratch = (int64_t)Forward::scratch_bytes(m.hp(), 512, true);
     const int64_t fixed = (int64_t)Forward::weight_bytes(m) + scratch + reserve;
     const int64_t avail = free_vram - fixed;

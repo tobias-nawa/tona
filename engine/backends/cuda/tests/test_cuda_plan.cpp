@@ -436,6 +436,28 @@ void test_ornith_8gb_borrow_plan() {
     EXPECT(op.borrow_layers >= 1 && op.borrow_layers <= 10 && op.slots_per_layer >= 40);
 }
 
+void test_cuda_adaptive_startup_reserve() {
+    constexpr size_t MiB = 1ull << 20;
+    constexpr size_t GiB = 1ull << 30;
+    tona::test::unset_env("TONA_VRAM_RESERVE_MB");
+    tona::test::unset_env("TONA_VRAM_RESERVE_ADAPTIVE");
+    tona::test::unset_env("TONA_DETERMINISTIC");
+
+    // 8 GB display card with 5 GiB desktop use: capped at 50% (4 GiB).
+    EXPECT(cuda_startup_reserve_bytes(3 * GiB, 8 * GiB, true, false) == 4 * GiB);
+    // 32 GB display card with 6 GiB desktop use: grows to 6 GiB + 512 MiB.
+    EXPECT(cuda_startup_reserve_bytes(26 * GiB, 32 * GiB, true, false) == 6 * GiB + 512 * MiB);
+    // Quiet headless card: keeps 768 MiB floor.
+    EXPECT(cuda_startup_reserve_bytes(16 * GiB, 16 * GiB, false, false) == 768 * MiB);
+    // Integrated Unified Memory (GB10): passes through at floor even when free << total.
+    const auto gb10 = cuda_startup_reserve(40 * GiB, 128 * GiB, false, true);
+    EXPECT(!gb10.adaptive && gb10.effective_reserve_bytes == static_cast<int64_t>(768 * MiB));
+    // TONA_DETERMINISTIC=1 freezes reserve at floor.
+    tona::test::set_env("TONA_DETERMINISTIC", "1");
+    EXPECT(cuda_startup_reserve_bytes(20 * GiB, 32 * GiB, true, false) == 1024 * MiB);
+    tona::test::unset_env("TONA_DETERMINISTIC");
+}
+
 int main() {
     return tona::test::run("cuda plan", [] {
         test_arch_and_types();
@@ -452,5 +474,6 @@ int main() {
         test_q4_plan();
         test_q4_resident_mtp_plan();
         test_plan_nh::test_nh_plan();
+        test_cuda_adaptive_startup_reserve();
     });
 }

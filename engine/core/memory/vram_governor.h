@@ -63,6 +63,7 @@ public:
         if (!seen_) {
             seen_ = true;
             if (free_bytes < shrink_below(m_)) {
+                rebase_offset_ = m_.reserve - free_bytes;
                 m_.reserve = free_bytes, rebased_ = true;
                 gov_ = RamGovernor(vram_config(m_));
             }
@@ -84,9 +85,19 @@ public:
         if (steps > 0) budget_ -= steps;
     }
 
+    // Update the reserve target R at runtime (from AdaptiveVramReserve) while preserving any first-sample rebase
+    // offset and active calm/tight hysteresis timers.
+    void set_reserve(int64_t reserve_bytes) {
+        const int64_t next = std::max<int64_t>(0, reserve_bytes - rebase_offset_);
+        if (next == m_.reserve) return;
+        m_.reserve = next;
+        gov_.update_config(vram_config(m_));
+    }
+
     // The pool could not grow (address space used up or refused): no more tries
     void no_budget() { budget_ = 0; }
     bool rebased() const { return rebased_; }
+    int64_t reserve_bytes() const { return m_.reserve; }
     int alive() const { return alive_; }
     int budget() const { return budget_; }
     double calm_s() const { return gov_.calm_wait_s(); }
@@ -95,6 +106,7 @@ private:
     VramMarks m_;
     RamGovernor gov_;
     int alive_, floor_, budget_, ceiling_;
+    int64_t rebase_offset_ = 0;
     bool seen_ = false, rebased_ = false;
 };
 

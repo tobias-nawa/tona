@@ -19,8 +19,19 @@ bool Mega::vram_tick() {
     // A pass, a prefill loan or an uncommitted pass in flight: not now (the next tick is 250 ms later). hipStreamQuery
     // does not block. The stream is the one k_mega runs on.
     if (!pf_loans_.empty() || awaiting_commit_ || hipStreamQuery(nullptr) != hipSuccess) return true;
-    const int64_t free_bytes = P.fake_on() ? P.fake_free(now) : vram_free_sysfs();
+    int64_t free_bytes = 0;
     backend::VramGovernor& gov = P.governor();
+    if (P.fake_on()) {
+        free_bytes = P.fake_free(now);
+    } else {
+        const VramSysfs vm = vram_info_sysfs();
+        free_bytes = vm.free;
+        const int64_t eff = vram_reserve_.observe({vm.total, vm.free, static_cast<int64_t>(vram_), now});
+        const auto rsnap = vram_reserve_.snapshot();
+        kv_pool_.set_vram_reserve_bytes(static_cast<size_t>(eff), static_cast<size_t>(rsnap.floor_bytes),
+                                        static_cast<size_t>(rsnap.observed_other_bytes), rsnap.adaptive);
+        gov.set_reserve(eff);
+    }
     const int n = gov.sample(free_bytes, now, false);
     static bool logged = false;
     if (gov.rebased() && !logged) {

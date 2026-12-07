@@ -64,17 +64,17 @@ size_t ik_expert_weight_bytes(const Inkling2LoopModel& m) {
 IkVramBudget ik_make_budget(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_t wanted, int pass,
                             bool has_drafter = false) {
     const Inkling2Hparams& h = m.hp();
-    const int64_t res_mb = env::integer("TONA_VRAM_RESERVE_MB", cuda_default_reserve_mb(dev.has_watchdog));
     double host_ram = backend::free_ram_bytes();
     const size_t free_ram_b = static_cast<size_t>(std::max(0.0, host_ram));
     size_t usable = effective_free_vram(dev.free_vram, dev.total_vram, free_ram_b, dev.integrated);
+    const size_t reserve = cuda_startup_reserve_bytes(usable, dev.total_vram, dev.has_watchdog, dev.integrated);
     const double cap_gb = backend::vram_limit_gb();
     if (cap_gb > 0.0) usable = std::min(usable, (size_t)(cap_gb * 1e9));
     const size_t total_w = ik_weight_bytes(m);
     const size_t exp_w = ik_expert_weight_bytes(m);
     IkVramBudget b{};
     b.free_vram = (int64_t)usable;
-    b.reserve = (int64_t)std::max<int64_t>(128, res_mb) << 20;
+    b.reserve = (int64_t)reserve;
     b.dense_weights = (int64_t)(total_w - exp_w);
     b.expert_weights = (int64_t)exp_w;
     b.state_and_work = (int64_t)(2 * ik_state_bytes(h, pass) + kWorkspace);

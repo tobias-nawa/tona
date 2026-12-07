@@ -3,7 +3,7 @@
 # Backend-neutral runtime (core/): the registry (tona_backend), suffix speculation (tona_spec) and the tests of the
 # memory, expert and speculation logic
 # Backend selection (core/registry.h): every program that creates a backend links this and registers its backends
-add_library(tona_backend ${CMAKE_CURRENT_LIST_DIR}/registry.cpp)
+add_library(tona_backend ${CMAKE_CURRENT_LIST_DIR}/registry.cpp ${CMAKE_CURRENT_LIST_DIR}/memory/vram_reserve.cpp)
 target_include_directories(tona_backend PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(tona_backend PUBLIC tona_model)
 tona_unit_test(backend_registry SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_backend_registry.cpp LIBS tona_backend)
@@ -35,6 +35,7 @@ set_tests_properties(expert_route_variants PROPERTIES LABELS unit)
 tona_unit_test(expert_host SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_expert_host.cpp)
 tona_unit_test(expert_tiers SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_expert_tiers.cpp)
 tona_unit_test(vram_governor SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_vram_governor.cpp)
+tona_unit_test(vram_reserve SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_vram_reserve.cpp LIBS tona_backend)
 tona_unit_test(env_budget SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_env_budget.cpp ARGS limited)
 add_test(NAME env_budget_unlimited COMMAND test_env_budget unlimited)
 tona_unit_test(ram_governor SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_ram_governor.cpp)

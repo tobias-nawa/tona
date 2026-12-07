@@ -98,8 +98,13 @@ json Engine::status() const {
                           {"elastic_live", kp.elastic_live},
                           {"elastic_total", kp.elastic_total},
                           {"priority", backend::priority_name(kp.priority)}};
+    const json vram_reserve = {{"floor_bytes", kp.vram_reserve_floor_bytes},
+                               {"observed_other_bytes", kp.vram_observed_other_bytes},
+                               {"effective_reserve_bytes", kp.vram_effective_reserve_bytes},
+                               {"adaptive", kp.vram_reserve_adaptive}};
     std::lock_guard lk(st_mu_);
-    return {{"engine", e}, {"kv_pool", kv_pool}, {"totals", totals_}, {"recent", recent_}};
+    return {
+        {"engine", e}, {"kv_pool", kv_pool}, {"vram_reserve", vram_reserve}, {"totals", totals_}, {"recent", recent_}};
 }
 
 // TONA_DECODE_DIAG=1: what the CPU and the expert cache did during this decode (counter differences), to tell a slow

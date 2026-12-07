@@ -411,8 +411,10 @@ void test_old_server_view() {
 
 void test_start_page_kv_pool_and_parked() {
     nlohmann::json doc = nlohmann::json::parse(read_text(g_data + "/status-decode.json"));
-    doc["kv_pool"] = {{"vram_kv_mb", 46.1}, {"gtt_kv_mb", 274.0}, {"slots_active", 2},
+    doc["kv_pool"] = {{"vram_kv_mb", 46.1}, {"gtt_kv_mb", 274.0}, {"headroom_mb", 2560.0}, {"slots_active", 2},
                       {"slots_cold", 2},    {"slots_parked", 1},  {"priority", "work"}};
+    doc["vram_reserve"] = nlohmann::json::parse(
+        R"({"floor_bytes":2147483648,"observed_other_bytes":2306867200,"effective_reserve_bytes":2684354560,"adaptive":true})");
     doc["engine"]["active"].push_back({{"id", 99},
                                        {"state", "parked"},
                                        {"elapsed", 4.0},
@@ -422,8 +424,9 @@ void test_start_page_kv_pool_and_parked() {
                                        {"origin", {{"agent", "codex"}, {"project", "tona"}, {"role", "subagent"}}}});
     UiState s = state("status-decode.json");
     s.server = parse_status(doc, true, "");
-    EXPECT(s.server.kv_pool.present && s.server.kv_pool.slots_active == 2 && s.server.kv_pool.slots_cold == 2 &&
-           s.server.kv_pool.slots_parked == 1 && s.server.kv_pool.priority == "work");
+    const KvPoolView& kv = s.server.kv_pool;
+    EXPECT(kv.present && kv.slots_active == 2 && kv.slots_cold == 2 && kv.slots_parked == 1 && kv.priority == "work" &&
+           kv.reserve_adaptive && kv.effective_reserve_bytes > kv.reserve_floor_bytes);
     const Lines lines = render(s);
     expect_fits(lines, 80, 24);
     const std::string t = plain(lines);

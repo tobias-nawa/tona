@@ -207,6 +207,13 @@ void test_engine_status_exports_kv_pool() {
     EXPECT(kp["slots_active"] == 1 && kp["slots_cold"] == 3 && kp["slots_parked"] == 0);
     EXPECT(kp["priority"] == "work" && kp["idle_parked"] == 0);
     EXPECT(kp["headroom_mb"].get<double>() > 2000.0);
+    EXPECT(st.contains("vram_reserve") && st["vram_reserve"].is_object());
+    const auto& vr = st["vram_reserve"];
+    const size_t work_floor = 2048ull << 20;
+    EXPECT(vr["floor_bytes"].get<size_t>() == work_floor);
+    EXPECT(vr["effective_reserve_bytes"].get<size_t>() == work_floor);
+    EXPECT(vr["observed_other_bytes"].get<size_t>() == 0);
+    EXPECT(!vr["adaptive"].get<bool>());
 }
 
 // The policy's ram_reserve_gb (capped at 20 % of total RAM, min 2 GB) is the stash reserve

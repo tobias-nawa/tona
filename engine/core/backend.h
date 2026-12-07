@@ -225,6 +225,8 @@ public:
         for (int i = 0; i < seqs(); i++) (slot_active(i) ? st.slots_active : st.slots_cold)++;
         st.priority = priority();
         st.headroom_bytes = static_cast<size_t>(effective_vram_reserve_mb(st.priority)) << 20;
+        st.vram_reserve_floor_bytes = st.headroom_bytes;
+        st.vram_effective_reserve_bytes = st.headroom_bytes;
         return st;
     }
 

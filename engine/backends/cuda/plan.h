@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "core/backend.h"
+#include "core/memory/vram_reserve.h"
 #include "models/model_base.h"
 #include "models/qwen35moe/qwen35moe.h"
 
@@ -104,6 +105,25 @@ inline VramPlan plan_resident_vram(const WeightPlan& wp, const SeqLayout& sl, in
 // research/measurements/2026-11-29-cuda-5060ti-bolt-dflash.md)
 constexpr int64_t cuda_default_reserve_mb(bool has_watchdog) {
     return has_watchdog ? 1024 : static_cast<int64_t>(kVramReserveBytes >> 20);
+}
+
+// Compute startup VRAM reserve from device telemetry: grows above the configured floor when desktop VRAM use is
+// observed, passes through at the floor on unified/integrated GPUs (GB10), TONA_DETERMINISTIC=1, or
+// TONA_VRAM_RESERVE_ADAPTIVE=0.
+inline backend::VramReserveSnapshot cuda_startup_reserve(size_t free_vram, size_t total_vram, bool has_watchdog,
+                                                         bool integrated) {
+    const int64_t def_mb = cuda_default_reserve_mb(has_watchdog);
+    backend::VramReserveConfig cfg =
+        backend::VramReserveConfig::from_env(backend::priority(), static_cast<int64_t>(total_vram), integrated, def_mb);
+    cfg.floor_bytes = std::max<int64_t>(128ll << 20, cfg.floor_bytes);
+    backend::AdaptiveVramReserve tracker(cfg);
+    tracker.observe({cfg.total_vram_bytes, static_cast<int64_t>(free_vram), 0, 0.0});
+    return tracker.snapshot();
+}
+
+inline size_t cuda_startup_reserve_bytes(size_t free_vram, size_t total_vram, bool has_watchdog, bool integrated) {
+    return static_cast<size_t>(
+        cuda_startup_reserve(free_vram, total_vram, has_watchdog, integrated).effective_reserve_bytes);
 }
 
 struct OffloadLimits {

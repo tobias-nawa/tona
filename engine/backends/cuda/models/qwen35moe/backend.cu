@@ -33,8 +33,7 @@ OffloadLimits read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs) {
     lim.seqs = seqs;
     lim.free_ram_bytes = static_cast<size_t>(std::max(0.0, backend::free_ram_bytes()));
     lim.free_vram = effective_free_vram(dev.free_vram, dev.total_vram, lim.free_ram_bytes, dev.integrated);
-    const int64_t res_mb = env::integer("TONA_VRAM_RESERVE_MB", cuda_default_reserve_mb(dev.has_watchdog));
-    lim.reserve_vram = static_cast<size_t>(std::max<int64_t>(128, res_mb)) * 1024ull * 1024ull;
+    lim.reserve_vram = cuda_startup_reserve_bytes(lim.free_vram, dev.total_vram, dev.has_watchdog, dev.integrated);
     const double vram_gb = backend::vram_limit_gb();
     if (vram_gb > 0.0) lim.vram_cap_bytes = static_cast<size_t>(vram_gb * 1e9);
     const double ram_gb = backend::ram_limit_gb();
@@ -72,6 +71,10 @@ public:
         info_.pinned_bytes = w_->pinned_bytes();
         info_.expert_slots = w_->slots_per_layer();
         kv_pool_.init(seqs, backend::priority());
+        const auto rsnap = cuda_startup_reserve(lim.free_vram, dev_.total_vram, dev_.has_watchdog, dev_.integrated);
+        kv_pool_.set_vram_reserve_bytes(static_cast<size_t>(rsnap.effective_reserve_bytes),
+                                        static_cast<size_t>(rsnap.floor_bytes),
+                                        static_cast<size_t>(rsnap.observed_other_bytes), rsnap.adaptive);
         sync_kv_pool();
         info_.kv_bytes = static_cast<size_t>(seqs) * (3 * sl.recurrent) + kv_pool_.vram_kv_bytes();
     }

@@ -27,9 +27,12 @@ constexpr int64_t kScratchBytes = 512LL << 20;  // prefill activation buffers (c
 size_t m3_usable_vram(const DeviceInfo& dev) {
     const size_t free_ram = static_cast<size_t>(std::max(0.0, backend::free_ram_bytes()));
     size_t free_v = effective_free_vram(dev.free_vram, dev.total_vram, free_ram, dev.integrated);
+    const auto rcfg =
+        backend::VramReserveConfig::from_env(backend::priority(), static_cast<int64_t>(dev.total_vram), dev.integrated);
+    const size_t reserve =
+        static_cast<size_t>(backend::startup_vram_reserve_bytes(rcfg, static_cast<int64_t>(free_v), 0));
     const double cap_gb = backend::vram_limit_gb();
     if (cap_gb > 0.0) free_v = std::min(free_v, static_cast<size_t>(cap_gb * 1e9));
-    const size_t reserve = static_cast<size_t>(backend::vram_reserve_bytes(backend::priority()));
     return (free_v > reserve) ? (free_v - reserve) : 0;
 }
 

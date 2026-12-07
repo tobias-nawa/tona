@@ -84,6 +84,8 @@ public:
 
     RamState state() const { return state_; }
     double calm_wait_s() const { return calm_wait_; }
+    // Update thresholds at runtime (for example from AdaptiveVramReserve) without resetting calm/tight timers.
+    void update_config(const RamGovernorConfig& c) { c_ = c; }
 
 private:
     RamState classify(const RamSample& s) const {

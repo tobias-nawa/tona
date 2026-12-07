@@ -61,7 +61,7 @@ void NemotronHProgram::setup_kv() {
         g_.kv_host_ = force == 1;
         return;
     }
-    g_.kv_split_ = plan_kv_split(kv_main_, g_.mtp_on_ ? 1 : 0, g_.max_ctx_, g_.kv_row_);
+    g_.kv_split_ = plan_kv_split(kv_main_, g_.mtp_on_ ? 1 : 0, g_.max_ctx_, g_.kv_row_, g_.vram_);
     g_.kv_host_ = g_.kv_split_.host_frac > 0.0;
 }
 

@@ -248,6 +248,12 @@ void Mega::rebind_slot_programs(int s) {
 // until allocating a slot keeps TONA_VRAM_RESERVE_MB free for the desktop.
 void Mega::make_room_for_slot(size_t need_vram) {
     if (!elastic_.on() || need_vram == 0) return;
+    const VramSysfs vm0 = vram_info_sysfs();
+    const int64_t eff = vram_reserve_.observe({vm0.total, vm0.free, static_cast<int64_t>(vram_), elastic_.now()});
+    const auto rsnap = vram_reserve_.snapshot();
+    kv_pool_.set_vram_reserve_bytes(static_cast<size_t>(eff), static_cast<size_t>(rsnap.floor_bytes),
+                                    static_cast<size_t>(rsnap.observed_other_bytes), rsnap.adaptive);
+    if (elastic_.governing()) elastic_.governor().set_reserve(eff);
     int shrunk = 0;
     size_t freed_total = 0;
     while (elastic_.live_generations() > 0 && kv_pool_.vram_needed_for_growth(need_vram, vram_free_sysfs()) > 0) {
