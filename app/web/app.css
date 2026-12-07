@@ -864,6 +864,8 @@ dialog.sheet[open] { display: grid; gap: 10px; }
   .textlink { padding: 0 4px; }
   .pback { background: none; border: 0; color: var(--teal); font-size: 15px; font-weight: 500; justify-content: flex-start; }
   .pback::before { content: "\2039"; margin-right: 4px; font-size: 20px; line-height: 1; }
+  .tabs .nav-row .ic { display: none; }
+  .tabs .nav-row { flex: 1; min-width: 0; padding: 0 4px; font-size: 13px; }
   .nav-row, .item { min-height: 44px; font-size: 15px; }
   .send, .ghost, .danger, .bigbtn { min-height: 44px; }
   .send.sm, .ghost.sm { padding: 0 14px; font-size: 14px; }

@@ -93,6 +93,25 @@ export const scheduledApi = {
   dismissCatchUp: () => json("POST", "/api/scheduled/catch-up/dismiss", {}),
 };
 
+// Documents inbox, filing, versions, and page positions (#276, #277).
+export const docsApi = {
+  list: (view, type) => {
+    const params = {};
+    if (view) params.view = view;
+    if (type) params.type = type;
+    const qs = q(params);
+    return json("GET", qs ? `/api/documents?${qs}` : "/api/documents");
+  },
+  upload: (filename, contentBase64) => json("POST", "/api/documents", { filename, content_base64: contentBase64 }),
+  get: (id) => json("GET", `/api/documents/${encodeURIComponent(id)}`),
+  patch: (id, patch) => json("PATCH", `/api/documents/${encodeURIComponent(id)}`, patch),
+  file: (id) => json("POST", `/api/documents/${encodeURIComponent(id)}/file`, {}),
+  retry: (id) => json("POST", `/api/documents/${encodeURIComponent(id)}/retry`, {}),
+  undo: (id) => json("POST", `/api/documents/${encodeURIComponent(id)}/undo`, {}),
+  remove: (id) => json("DELETE", `/api/documents/${encodeURIComponent(id)}`),
+  updateSettings: (settings) => json("PATCH", "/api/documents/settings", settings),
+};
+
 // Model offer and two-step licence-first download (#245, #244).
 export const modelsApi = {
   list: () => json("GET", "/api/models"),

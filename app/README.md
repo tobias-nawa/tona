@@ -20,6 +20,7 @@ Releases bundle `tona-app` next to `tona` and `tona-server` on Linux, macOS, and
 | Answers | streamed from the engine's `/v1/chat/completions`, thinking shown folded, Stop keeps the part written |
 | Notes | page tree, links, backlinks, versions, undo; works without the engine ([Notes](#notes)) |
 | Search | one field for notes and chats ([Search](#search)) |
+| Documents | upload PDF or text documents, Inbox review with extracted fields and source highlight, File, Saved views, automatic filing toggle; works without the engine ([Documents](#documents)) |
 | Sources | upload (button or drop), list with search and filters, detail, delete as purge, forget after 90 days; works without the engine ([Sources](#sources)) |
 | Canvas | versioned blocks per chat (text, table, image, audio, transcript, key points), chat functions, audio time marks ([Canvas](#canvas)) |
 | Engine | Start in the chat banner, Start and Stop in Settings; progress while the model loads; the output and the log tail when a start fails ([Engine control](#engine-control)) |
@@ -69,6 +70,18 @@ The right column of the notes view is a chat with the model about the notes. The
 | Stored | `<data-dir>/notes-chat.json` (0600), one conversation, 200 messages at most |
 
 Not built yet: inserting images (needs attachments), search by meaning (#48).
+
+## Documents
+
+Documents are stored under `<data-dir>/documents/` with metadata, extracted page text, and word boxes next to their original source files.
+
+| Part | Rule |
+|---|---|
+| Inbox and filing | uploaded PDF and text files enter the Inbox with proposed title, type, date, sender, amount, tags, and a source snippet; File moves an item into your archive |
+| Field highlight | focusing a proposed field highlights the matching text on the extracted page preview |
+| Auto-file | off by default; when enabled, items with high-confidence extracted fields file automatically while uncertain items stay in Inbox for review |
+| Views and filters | browse by Inbox, Needs review, All, document type, or saved views; works without the engine |
+| Delete | deletes the document record and removes its text from the search index |
 
 ## Sources
 

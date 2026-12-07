@@ -49,6 +49,44 @@ void tona_pdf_close(struct tona_pdf *h) {
 
 int tona_pdf_pages(struct tona_pdf *h) { return FPDF_GetPageCount(h->doc); }
 
+struct tona_char_box {
+    unsigned int ch;
+    double left, right, bottom, top;
+};
+
+int tona_pdf_page_size(struct tona_pdf *h, int i, double *width, double *height) {
+    *width = 0;
+    *height = 0;
+    FPDF_PAGE page = FPDF_LoadPage(h->doc, i);
+    if (page == NULL) return 0;
+    *width = FPDF_GetPageWidth(page);
+    *height = FPDF_GetPageHeight(page);
+    FPDF_ClosePage(page);
+    return 1;
+}
+
+// tona_pdf_page_char_boxes returns the character code and PDF-space bounding box of each char on page i.
+struct tona_char_box *tona_pdf_page_char_boxes(struct tona_pdf *h, int i, int *count) {
+    *count = 0;
+    FPDF_PAGE page = FPDF_LoadPage(h->doc, i);
+    if (page == NULL) return NULL;
+    struct tona_char_box *out = NULL;
+    FPDF_TEXTPAGE tp = FPDFText_LoadPage(page);
+    if (tp != NULL) {
+        int n = FPDFText_CountChars(tp);
+        if (n > 0 && (out = calloc((size_t)n, sizeof *out)) != NULL) {
+            for (int k = 0; k < n; k++) {
+                out[k].ch = FPDFText_GetUnicode(tp, k);
+                FPDFText_GetCharBox(tp, k, &out[k].left, &out[k].right, &out[k].bottom, &out[k].top);
+            }
+            *count = n;
+        }
+        FPDFText_ClosePage(tp);
+    }
+    FPDF_ClosePage(page);
+    return out;
+}
+
 // tona_pdf_page_text returns the text of page i as UTF-16 (malloc'd, free with tona_free) and its length in units; NULL
 // with *units 0 when the page cannot be loaded or has no text.
 unsigned short *tona_pdf_page_text(struct tona_pdf *h, int i, int *units) {

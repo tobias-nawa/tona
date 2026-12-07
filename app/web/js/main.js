@@ -6,6 +6,7 @@ import { Canvas } from "./canvas.js";
 import { ChatView } from "./chat.js";
 import { ModelSwitcher } from "./composer-models.js";
 import { ChatList } from "./list.js";
+import { Documents } from "./documents.js";
 import { EngineControl } from "./engine.js";
 import { Notes } from "./notes.js";
 import { Scheduled } from "./scheduled.js";
@@ -18,6 +19,7 @@ let current = null; // id of the open chat, or null for a new one
 const list = new ChatList(open);
 const notes = new Notes(screen);
 const canvas = new Canvas({ onOpen: () => setCanvas(true) });
+const docs = new Documents(screen);
 const sources = new Sources(screen);
 let selectTab = null;
 let pickSection = null;
@@ -167,11 +169,13 @@ async function openHit(hit, pick) {
 }
 
 function tabs() {
-  const all = ["chats", "notes", "sources"];
+  const all = ["chats", "notes", "documents", "sources"];
   const setTab = (name) => {
     $("app").dataset.section = name;
     if (name === "notes") {
       notes.show();
+    } else if (name === "documents") {
+      docs.show();
     }
     if (name === "sources") {
       sources.show();
@@ -241,6 +245,7 @@ function chrome() {
   $("scheduled-open-notes").addEventListener("click", () => scheduled.openView(""));
   $("settings-open-phone").addEventListener("click", openSettings);
   $("settings-open-notes").addEventListener("click", openSettings);
+  $("settings-open-documents").addEventListener("click", openSettings);
   $("settings-open-sources").addEventListener("click", openSettings);
   $("canvas-open").addEventListener("click", () => $("canvas-sheet").showModal());
   $("more").addEventListener("click", () => $("chat-sheet").showModal());

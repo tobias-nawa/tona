@@ -1,0 +1,396 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// Package documents stores user papers (letters, invoices, contracts, tax, insurance, health) in a user-picked folder
+// with metadata, versions and page-level text positions in .tona/documents.db beside them. Original file bytes are
+// never modified; filing moves the file into <Type>/<Year>/<readable-name>.<ext>.
+package documents
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/tobias-nawa/tona/app/internal/parseclient"
+	_ "modernc.org/sqlite" // pure-Go SQLite driver already pinned in app/go.mod
+)
+
+// Document lifecycle states (always one clear state, never half-processed).
+const (
+	StateReading  = "reading"
+	StateNeedsYou = "needs_you"
+	StateFiled    = "filed"
+	StateFailed   = "failed"
+)
+
+// MaxFileBytes matches parseclient.MaxInput (50 MiB).
+const MaxFileBytes = parseclient.MaxInput
+
+// ErrNotFound is returned when a document id does not exist.
+var ErrNotFound = errors.New("document not found")
+
+// Parser abstracts tona-parse so tests can supply deterministic PDF/spreadsheet results.
+type Parser interface {
+	Parse(ctx context.Context, kind parseclient.Kind, data []byte) (*parseclient.Result, error)
+}
+
+// Document is one user document with its proposed or confirmed fields and extracted page positions.
+type Document struct {
+	ID          string             `json:"id"`
+	State       string             `json:"state"`
+	ErrorReason string             `json:"error_reason,omitempty"`
+	OrigName    string             `json:"orig_name"`
+	RelPath     string             `json:"rel_path"`
+	SHA256      string             `json:"sha256"`
+	SizeBytes   int64              `json:"size_bytes"`
+	Mime        string             `json:"mime"`
+	Title       string             `json:"title"`
+	Sender      string             `json:"sender"`
+	DocType     string             `json:"doc_type"`
+	DocDate     string             `json:"doc_date"`
+	Amount      string             `json:"amount"`
+	Currency    string             `json:"currency"`
+	Deadline    string             `json:"deadline"`
+	Tags        []string           `json:"tags"`
+	Uncertain   []string           `json:"uncertain"`
+	Pages       []parseclient.Page `json:"pages,omitempty"`
+	Version     int                `json:"version"`
+	CreatedAt   string             `json:"created_at"`
+	UpdatedAt   string             `json:"updated_at"`
+}
+
+// Version records one immutable snapshot of a document's fields and path so any change can be undone.
+type Version struct {
+	ID        int64  `json:"id"`
+	DocID     string `json:"doc_id"`
+	Version   int    `json:"version"`
+	Actor     string `json:"actor"`
+	Summary   string `json:"summary"`
+	CreatedAt string `json:"created_at"`
+}
+
+// Counts feeds the sidebar navigation (Inbox, Deadlines, All documents, and types with counts).
+type Counts struct {
+	Inbox     int            `json:"inbox"`
+	Deadlines int            `json:"deadlines"`
+	All       int            `json:"all"`
+	ByType    map[string]int `json:"by_type"`
+}
+
+// Settings holds user preferences for the Documents tab. AutoFileWhenSure is off by default.
+type Settings struct {
+	AutoFileWhenSure bool     `json:"auto_file_when_sure"`
+	WatchFolders     []string `json:"watch_folders"`
+}
+
+// Filter narrows List results by sidebar view or document type.
+type Filter struct {
+	View    string // "inbox", "deadlines", "all", "unpaid_month", "tax_2025"
+	DocType string
+	Now     time.Time // optional clock override for deterministic tests
+}
+
+// FieldPatch carries user or model edits to a document's metadata.
+type FieldPatch struct {
+	Title     *string  `json:"title,omitempty"`
+	Sender    *string  `json:"sender,omitempty"`
+	DocType   *string  `json:"doc_type,omitempty"`
+	DocDate   *string  `json:"doc_date,omitempty"`
+	Amount    *string  `json:"amount,omitempty"`
+	Currency  *string  `json:"currency,omitempty"`
+	Deadline  *string  `json:"deadline,omitempty"`
+	Tags      []string `json:"tags,omitempty"`
+	Uncertain []string `json:"uncertain,omitempty"`
+	HasTags   bool     `json:"-"`
+	HasUncert bool     `json:"-"`
+}
+
+// Store owns the documents folder and its .tona/documents.db database.
+type Store struct {
+	root string
+	db   *sql.DB
+}
+
+const schemaSQL = `
+CREATE TABLE IF NOT EXISTS documents (
+	id TEXT PRIMARY KEY,
+	state TEXT NOT NULL,
+	error_reason TEXT NOT NULL DEFAULT '',
+	orig_name TEXT NOT NULL,
+	rel_path TEXT NOT NULL,
+	sha256 TEXT NOT NULL,
+	size_bytes INTEGER NOT NULL,
+	mime TEXT NOT NULL,
+	title TEXT NOT NULL DEFAULT '',
+	sender TEXT NOT NULL DEFAULT '',
+	doc_type TEXT NOT NULL DEFAULT 'Other',
+	doc_date TEXT NOT NULL DEFAULT '',
+	amount TEXT NOT NULL DEFAULT '',
+	currency TEXT NOT NULL DEFAULT '',
+	deadline TEXT NOT NULL DEFAULT '',
+	tags_json TEXT NOT NULL DEFAULT '[]',
+	uncertain_json TEXT NOT NULL DEFAULT '[]',
+	pages_json TEXT NOT NULL DEFAULT '[]',
+	version INTEGER NOT NULL DEFAULT 1,
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS document_versions (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	doc_id TEXT NOT NULL,
+	version INTEGER NOT NULL,
+	actor TEXT NOT NULL,
+	summary TEXT NOT NULL,
+	snapshot_json TEXT NOT NULL,
+	created_at TEXT NOT NULL,
+	FOREIGN KEY(doc_id) REFERENCES documents(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_doc_versions_doc ON document_versions(doc_id, version);
+CREATE TABLE IF NOT EXISTS document_settings (
+	k TEXT PRIMARY KEY,
+	v TEXT NOT NULL
+);
+`
+
+// Open initializes the documents directory, Inbox/, .tona/, and .tona/documents.db.
+func Open(root string) (*Store, error) {
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return nil, err
+	}
+	for _, dir := range []string{abs, filepath.Join(abs, "Inbox"), filepath.Join(abs, ".tona")} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return nil, err
+		}
+	}
+	dbPath := filepath.Join(abs, ".tona", "documents.db")
+	db, err := sql.Open("sqlite", dbPath+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)")
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec(schemaSQL); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("init documents schema: %w", err)
+	}
+	return &Store{root: abs, db: db}, nil
+}
+
+// Root returns the absolute path of the documents folder.
+func (s *Store) Root() string { return s.root }
+
+// Close closes the underlying SQLite database.
+func (s *Store) Close() error { return s.db.Close() }
+
+// Settings returns the current document settings (auto_file_when_sure is false by default).
+func (s *Store) Settings() (Settings, error) {
+	out := Settings{WatchFolders: []string{}}
+	rows, err := s.db.Query(`SELECT k, v FROM document_settings`)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err != nil {
+			return out, err
+		}
+		switch k {
+		case "auto_file_when_sure":
+			out.AutoFileWhenSure = v == "true"
+		case "watch_folders":
+			_ = json.Unmarshal([]byte(v), &out.WatchFolders)
+		}
+	}
+	if out.WatchFolders == nil {
+		out.WatchFolders = []string{}
+	}
+	return out, rows.Err()
+}
+
+// UpdateSettings persists document preferences.
+func (s *Store) UpdateSettings(st Settings) (Settings, error) {
+	if st.WatchFolders == nil {
+		st.WatchFolders = []string{}
+	}
+	auto := "false"
+	if st.AutoFileWhenSure {
+		auto = "true"
+	}
+	wf, err := json.Marshal(st.WatchFolders)
+	if err != nil {
+		return st, err
+	}
+	for _, kv := range [][2]string{{"auto_file_when_sure", auto}, {"watch_folders", string(wf)}} {
+		if _, err := s.db.Exec(
+			`INSERT INTO document_settings(k, v) VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v`,
+			kv[0], kv[1],
+		); err != nil {
+			return st, err
+		}
+	}
+	return st, nil
+}
+
+// Get loads one document by id, including its per-page text and word boxes.
+func (s *Store) Get(id string) (Document, error) {
+	row := s.db.QueryRow(`SELECT id, state, error_reason, orig_name, rel_path, sha256, size_bytes, mime,
+		title, sender, doc_type, doc_date, amount, currency, deadline, tags_json, uncertain_json, pages_json,
+		version, created_at, updated_at FROM documents WHERE id = ?`, id)
+	d, err := scanDoc(row, true)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Document{}, ErrNotFound
+	}
+	return d, err
+}
+
+// Versions returns the version history of one document, newest first.
+func (s *Store) Versions(id string) ([]Version, error) {
+	rows, err := s.db.Query(`SELECT id, doc_id, version, actor, summary, created_at
+		FROM document_versions WHERE doc_id = ? ORDER BY version DESC`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Version{}
+	for rows.Next() {
+		var v Version
+		if err := rows.Scan(&v.ID, &v.DocID, &v.Version, &v.Actor, &v.Summary, &v.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+// List returns documents matching filter (without heavy page word boxes) and sidebar counts.
+func (s *Store) List(f Filter) ([]Document, Counts, error) {
+	rows, err := s.db.Query(`SELECT id, state, error_reason, orig_name, rel_path, sha256, size_bytes, mime,
+		title, sender, doc_type, doc_date, amount, currency, deadline, tags_json, uncertain_json, '[]',
+		version, created_at, updated_at FROM documents ORDER BY updated_at DESC, id DESC`)
+	if err != nil {
+		return nil, Counts{}, err
+	}
+	defer rows.Close()
+	all := []Document{}
+	for rows.Next() {
+		d, err := scanDoc(rows, false)
+		if err != nil {
+			return nil, Counts{}, err
+		}
+		all = append(all, d)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, Counts{}, err
+	}
+	counts := computeCounts(all)
+	now := f.Now
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	out := []Document{}
+	for _, d := range all {
+		if matchesFilter(d, f, now) {
+			out = append(out, d)
+		}
+	}
+	return out, counts, nil
+}
+
+// Delete removes a document's database record and its file on disk.
+func (s *Store) Delete(id string) error {
+	d, err := s.Get(id)
+	if err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(`DELETE FROM documents WHERE id = ?`, id); err != nil {
+		return err
+	}
+	if full, err := s.safeJoin(d.RelPath); err == nil {
+		_ = os.Remove(full)
+	}
+	return nil
+}
+
+// FileBytes returns the untouched original bytes of a document on disk.
+func (s *Store) FileBytes(id string) ([]byte, Document, error) {
+	d, err := s.Get(id)
+	if err != nil {
+		return nil, Document{}, err
+	}
+	full, err := s.safeJoin(d.RelPath)
+	if err != nil {
+		return nil, Document{}, err
+	}
+	data, err := os.ReadFile(full)
+	return data, d, err
+}
+
+func computeCounts(all []Document) Counts {
+	c := Counts{All: len(all), ByType: map[string]int{}}
+	for _, d := range all {
+		if d.State != StateFiled {
+			c.Inbox++
+		}
+		if d.Deadline != "" {
+			c.Deadlines++
+		}
+		t := d.DocType
+		if t == "" {
+			t = "Other"
+		}
+		c.ByType[t]++
+	}
+	return c
+}
+
+func matchesFilter(d Document, f Filter, now time.Time) bool {
+	if f.DocType != "" && !strings.EqualFold(d.DocType, f.DocType) {
+		return false
+	}
+	switch f.View {
+	case "", "inbox":
+		return d.State != StateFiled
+	case "deadlines":
+		return d.Deadline != ""
+	case "all":
+		return true
+	case "unpaid_month":
+		ym := now.Format("2006-01")
+		return d.State != StateFiled && d.Amount != "" && (strings.HasPrefix(d.Deadline, ym) || strings.HasPrefix(d.DocDate, ym))
+	case "tax_2025":
+		return strings.EqualFold(d.DocType, "Tax") && strings.HasPrefix(d.DocDate, "2025")
+	default:
+		return true
+	}
+}
+
+type scanner interface{ Scan(dest ...any) error }
+
+func scanDoc(sc scanner, withPages bool) (Document, error) {
+	var d Document
+	var tagsJSON, uncertJSON, pagesJSON string
+	err := sc.Scan(&d.ID, &d.State, &d.ErrorReason, &d.OrigName, &d.RelPath, &d.SHA256, &d.SizeBytes, &d.Mime,
+		&d.Title, &d.Sender, &d.DocType, &d.DocDate, &d.Amount, &d.Currency, &d.Deadline,
+		&tagsJSON, &uncertJSON, &pagesJSON, &d.Version, &d.CreatedAt, &d.UpdatedAt)
+	if err != nil {
+		return Document{}, err
+	}
+	_ = json.Unmarshal([]byte(tagsJSON), &d.Tags)
+	_ = json.Unmarshal([]byte(uncertJSON), &d.Uncertain)
+	if d.Tags == nil {
+		d.Tags = []string{}
+	}
+	if d.Uncertain == nil {
+		d.Uncertain = []string{}
+	}
+	if withPages {
+		_ = json.Unmarshal([]byte(pagesJSON), &d.Pages)
+	}
+	return d, nil
+}

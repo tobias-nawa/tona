@@ -25,6 +25,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/agent"
 	"github.com/tobias-nawa/tona/app/internal/canvas"
 	"github.com/tobias-nawa/tona/app/internal/chats"
+	"github.com/tobias-nawa/tona/app/internal/documents"
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/index"
 	"github.com/tobias-nawa/tona/app/internal/modelctl"
@@ -118,6 +119,7 @@ type appStores struct {
 	notes   *notes.Store
 	sources *sources.Store
 	canvas  *canvas.Store
+	docs    *documents.Store
 }
 
 func openStores(dataDir string) (appStores, error) {
@@ -142,9 +144,14 @@ func openStores(dataDir string) (appStores, error) {
 		_ = pages.Close()
 		return appStores{}, err
 	}
+	docs, err := documents.Open(filepath.Join(dataDir, "documents"))
+	if err != nil {
+		_ = pages.Close()
+		return appStores{}, err
+	}
 	sheets.Used = func(chat, source string) { recordCanvasUse(files, store, chat, source) }
 	go forgetLoop(files)
-	return appStores{chats: store, notes: pages, sources: files, canvas: sheets}, nil
+	return appStores{chats: store, notes: pages, sources: files, canvas: sheets, docs: docs}, nil
 }
 
 func run(o options) error {
@@ -165,6 +172,7 @@ func run(o options) error {
 		return err
 	}
 	defer st.notes.Close()
+	defer st.docs.Close()
 	ui, err := fs.Sub(web.Files, ".")
 	if err != nil {
 		return err
@@ -206,7 +214,7 @@ func run(o options) error {
 	defer stopSched()
 	srv := server.NewHTTPServer(server.New(server.Config{
 		Port: o.port, Token: token, Engine: eng, Chats: st.chats, Notes: st.notes, Sources: st.sources,
-		Canvas: st.canvas, ChatAgent: &agent.ChatRunner{Engine: eng, Canvas: st.canvas, Sources: st.sources},
+		Canvas: st.canvas, Documents: st.docs, ChatAgent: &agent.ChatRunner{Engine: eng, Canvas: st.canvas, Sources: st.sources},
 		Schedule: sched, Clock: clk, Control: ctl, Models: models, Agent: runner, Search: syncer, Web: ui,
 	}))
 	announce(o, token)
