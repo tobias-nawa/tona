@@ -31,11 +31,14 @@ public:
 
     // Optional callback invoked inside forward()/forward_multi() after computing logits
     std::function<void(int slot, int64_t pos)> on_forward;
+    // Optional callback invoked inside prefill() with (slot, n) before updating state
+    std::function<void(int slot, int n)> on_prefill;
     // Optional deterministic next-token override (returns token in [0..vocab-1], or < 0 to use state-hash formula)
     std::function<int32_t(const std::vector<int32_t>& history, uint64_t state_hash)> token_rule;
     // Not empty: every position gets these logits (one row of `vocab` values) instead of a single peak, for sampling
     // tests
     std::vector<float> flat_row;
+    int chunk = 0;  // kernel chunk reported by prefill_chunk()
     bool fail_next_stash = false;
     bool fail_next_unstash = false;
     bool park_request = false;  // what the real backend sets under Work priority and short VRAM
@@ -83,6 +86,7 @@ public:
     }
 
     void prefill(const int32_t* tok, int n, std::vector<float>*) override {
+        if (on_prefill) on_prefill(cur_, n);
         Slot& s = slots_[(size_t)cur_];
         for (int i = 0; i < n; i++) {
             s.tokens.push_back(tok[i]);
@@ -92,7 +96,8 @@ public:
         }
     }
 
-    int prefill_chunk() const override { return 0; }
+    int prefill_chunk() const override { return chunk; }
+    uint64_t state_of(int slot) const { return slots_[(size_t)slot].state; }
     bool take_park_request() override { return std::exchange(park_request, false); }
 
     void reset() override {

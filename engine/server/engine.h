@@ -57,10 +57,14 @@ private:
 
     void loop();
     std::vector<Stream*> live_streams() const;
+    std::vector<int> busy_slots() const;
     void step(const std::vector<Stream*>& live);
     void close(Job& j);
     void admit(std::shared_ptr<Job> jp);
     void install_yield(const Job& j, int best_prio);
+    void yield_slice(const Job& j, double window_ms);
+    std::shared_ptr<Job> pop_slice_admit(const Job& prefilling, int best_act_prio);
+    void admit_at_slice_boundary(const Job& prefilling);
     bool prefill_job(Job& j, const std::vector<int>& busy);
     PrefillInfo prefill_with_images(Job& j);
     bool interrupted(const Job& j);
@@ -86,6 +90,7 @@ private:
     const tona::Tokenizer& tok_;
     std::vector<std::unique_ptr<Act>> act_;  // engine thread only
     std::vector<ParkedAct> parked_;          // engine thread only
+    std::vector<int> prefilling_slots_;      // engine thread only: slots currently inside prefill_job()
     mutable std::mutex st_mu_;
     json totals_ = json::object(), recent_ = json::array();
     mutable std::mutex mu_;
@@ -93,10 +98,12 @@ private:
     std::deque<std::shared_ptr<Job>> q_;
     std::vector<std::shared_ptr<Job>> cur_;  // running or parked right now (under mu_)
     int64_t quantum_ms_ = 5000;
+    double yield_ms_ = kPrefillYieldMs;
     int parked_n_ = 0;  // mirror of parked_.size() under mu_ for /status
     bool quit_ = false;
     bool poll_idle_ = true;  // the backend wants a tick every 250 ms while idle
     bool auto_preempt_ = true;
+    bool slice_admit_ = true;
     std::unique_ptr<HoldController> hold_;  // TONA_CLOCK_HOLD, else null; before th_, the thread uses it
     std::thread th_;
 };

@@ -26,6 +26,13 @@ std::string kfd_gfx_target(std::string_view properties) {
     return std::format("gfx{}{:x}{:x}", v / 10000, (v / 100) % 100, v % 100);
 }
 
+std::string format_hip_arch_name(std::string_view gcn_arch_name) {
+    if (const size_t colon = gcn_arch_name.find(':'); colon != std::string_view::npos)
+        gcn_arch_name = gcn_arch_name.substr(0, colon);
+    if (gcn_arch_name.empty()) return "hip";
+    return "hip-" + std::string(gcn_arch_name);
+}
+
 bool has_gfx_target(const std::string& nodes, const std::vector<std::string>& targets, std::string& why) {
     namespace fs = std::filesystem;
     std::error_code ec;

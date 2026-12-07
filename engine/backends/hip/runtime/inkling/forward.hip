@@ -4,6 +4,7 @@
 #include "backends/hip/kernels/forward_util.h"
 #include "backends/hip/kernels/gemm/gemm.h"
 #include "backends/hip/kernels/matvec/matvec.h"
+#include "backends/hip/platform/hip_device.h"
 #include "backends/hip/runtime/inkling/dspark.h"
 #include "backends/hip/runtime/inkling/forward.h"
 #include "backends/hip/runtime/inkling/kernels.h"
@@ -70,7 +71,8 @@ void Forward::alloc_buffers() {
         qa_q_[k] = reinterpret_cast<int8_t*>(alloc((size_t)kVerify * qd / 4)),
         qa_m_[k] = reinterpret_cast<tona::gpu::Q8Meta*>(alloc((size_t)kVerify * qd / 16));
     gemm_scratch_ = alloc((size_t)kSplitK * T * 128);
-    attn_scratch_ = alloc((size_t)kVerify * h_.n_head * kAttnSplits * (h_.head_dim + 2));
+    attn_splits_ = hip_inkling_attn_splits(hip_mp_count());
+    attn_scratch_ = alloc((size_t)kVerify * h_.n_head * attn_splits_ * (h_.head_dim + 2));
     logits_.resize(kVerify * h_.vocab);
     embed_.resize(T * d);
     HIPCHECK(hipHostMalloc(reinterpret_cast<void**>(&embed_pin_), T * d * sizeof(float)));
@@ -147,11 +149,20 @@ size_t Forward::weight_bytes(const Inkling2LoopModel& m) {
 
 size_t Forward::expert_weight_bytes(const Inkling2LoopModel& m) {
     size_t bytes = 0;
-    for (const Inkling2Layer& L : m.layers()) {
-        if (L.moe.gate_exps) bytes += L.moe.gate_exps->bytes;
-        if (L.moe.down_exps) bytes += L.moe.down_exps->bytes;
-    }
+    for (int64_t b : layer_expert_weight_bytes(m)) bytes += (size_t)b;
     return bytes;
+}
+
+std::vector<int64_t> Forward::layer_expert_weight_bytes(const Inkling2LoopModel& m) {
+    std::vector<int64_t> out;
+    out.reserve(m.layers().size());
+    for (const Inkling2Layer& L : m.layers()) {
+        int64_t b = 0;
+        if (L.moe.gate_exps) b += (int64_t)L.moe.gate_exps->bytes;
+        if (L.moe.down_exps) b += (int64_t)L.moe.down_exps->bytes;
+        out.push_back(b);
+    }
+    return out;
 }
 
 int64_t Forward::fixed_bytes(const Inkling2LoopModel& m, int chunk_w) {

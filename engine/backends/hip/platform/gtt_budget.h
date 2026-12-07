@@ -17,6 +17,13 @@ inline int64_t cap_pin_budget(int64_t budget, int64_t gtt_total, int64_t gtt_use
     return std::min(budget, std::max<int64_t>(0, gtt_total - gtt_used - margin));
 }
 
+// Default RAM budget for pinned experts when TONA_PIN_GB and TONA_RAM_GB are unset: keeps at least max(4 GiB, 15 %
+// of total RAM) free so 16-32 GB machines pin experts continuously instead of hitting a fixed 34 GiB cliff.
+inline int64_t default_pin_budget_bytes(int64_t free_ram, int64_t total_ram) {
+    const int64_t reserve = std::max<int64_t>(4LL << 30, static_cast<int64_t>(static_cast<double>(total_ram) * 0.15));
+    return std::max<int64_t>(0, free_ram - reserve);
+}
+
 // Which kind of memory did hipHostMalloc give? A probe allocation of probe_bytes grows mem_info_gtt_used by about
 // probe_bytes for a GTT buffer and not at all for a userptr. Other processes change the counter too, so a result in
 // between is Unknown and counts as userptr: no cap, a warning in the log.
