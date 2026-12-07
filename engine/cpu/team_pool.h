@@ -5,6 +5,7 @@
 // __ulock). Replaces the OpenMP region of experts_ffn_fix, whose wait policy (passive or spinning) is fixed when the
 // process starts.
 #pragma once
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <memory>
@@ -12,6 +13,7 @@
 #include <thread>
 #include <vector>
 
+#include "cpu/straggler.h"
 #include "cpu/wait_budget.h"
 
 namespace tona::cpu {
@@ -28,7 +30,8 @@ struct alignas(64) TeamBarrier {
     WaitFlag gen;
 };
 
-constexpr int kMaxLoops = 8;  // work-sharing loops in one run
+constexpr int kMaxTeam = 256;  // team size fits in the low 8 bits of go_.v (1..255)
+constexpr int kMaxLoops = 8;   // work-sharing loops in one run
 
 struct TeamShared {
     int n = 1;
@@ -37,6 +40,8 @@ struct TeamShared {
     std::atomic<int> preempted{0};
     std::atomic<uint32_t> wake_us{0};
     uint64_t t_publish_ns = 0;
+    bool track_arrival = false;  // hybrid CPU: members stamp their arrival at the join barrier
+    int64_t arrival[kMaxTeam] = {};
     TeamBarrier barrier, join;
     alignas(64) std::atomic<int64_t> loop[kMaxLoops];
     TeamShared() {
@@ -88,6 +93,8 @@ private:
 class TeamPool {
 public:
     static TeamPool& instance();
+    // Isolated pool for unit tests (for example, exercising hybrid straggler exclusion on a uniform host)
+    static std::unique_ptr<TeamPool> create_for_test(bool hybrid, StragglerParams straggler = {});
     ~TeamPool();
     TeamPool(const TeamPool&) = delete;
     TeamPool& operator=(const TeamPool&) = delete;
@@ -101,6 +108,8 @@ public:
     // What a call costs right now: spinning (the threads spin through the gap between calls) or parked. A relaxed load,
     // cheap enough for a cost model that prices the CPU per layer.
     bool spinning() const { return budget_us() > 0; }
+    bool hybrid() const { return hybrid_; }
+    int excluded_count() const;
 
     // Calibration probes: Spin and Passive set the budget at once (the cap or 0) and freeze the controller; Adaptive
     // gives it back, restarted from parked.
@@ -109,15 +118,20 @@ public:
 
 private:
     TeamPool();
+    TeamPool(bool hybrid, StragglerParams straggler);
     using Fn = void (*)(void*, Team&);
     void run_impl(int n, void* ctx, Fn fn);
     void grow(int workers);
     void worker_main(int tid, uint32_t seen);
+    void worker_main_hybrid(int tid, uint32_t seen);
+    int assign_ranks(int requested_n, uint32_t gen_id);
+    void watch_stragglers(int active_n);
+    void update_wait_budget();
     void check_power(uint64_t now);
 
-    // The call a worker waits for: generation in the upper 24 bits, team size in the lower 8. One word for all
-    // workers, so a parked team is woken by a single futex call instead of one per worker, and a worker that reads the
-    // word knows from the word alone whether the call is its own
+    // The call a worker waits for: generation in the upper 24 bits, requested team size in the lower 8. One word for
+    // all workers, so a parked team is woken by a single futex call instead of one per worker, and on uniform CPUs a
+    // worker knows from the word alone whether the call is its own.
     WaitFlag go_;
     uint32_t gen_ = 0;
     std::mutex mu_;
@@ -129,6 +143,18 @@ private:
     bool pure_passive_ = false;  // TONA_CPU_WAIT=passive: no spin anywhere (measurement override)
     bool frozen_ = false;        // force_mode(Spin or Passive): the controller leaves the budget alone
     uint64_t next_power_ns_ = 0;
+    const bool hybrid_ = false;  // hybrid P/E CPU: stragglers are watched and excluded
+    StragglerParams straggler_params_;
+    // Per worker slot (indexed by worker tid): upper 32 bits = gen_id, lower 32 bits = active rank; 0 when excluded.
+    // Touched only when hybrid_ is true; uniform CPUs never read or write this array.
+    std::array<std::atomic<uint64_t>, kMaxTeam> assign_{};
+    std::array<bool, kMaxTeam> excluded_{};
+    std::array<int, kMaxTeam> rank_tid_{};
+    std::vector<bool> active_;
+    bool any_excluded_ = false;
+    int calls_excluded_ = 0;
+    StragglerDetector detector_{1};
+    int detector_members_ = 0;
     std::vector<std::thread> threads_;
     void* ctx_ = nullptr;
     Fn fn_ = nullptr;

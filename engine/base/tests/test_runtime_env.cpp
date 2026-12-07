@@ -46,6 +46,7 @@ static void test_thread_count() {
     EXPECT(p.omp_threads == 0 && !p.any());
     p = plan(nullptr, nullptr, nullptr, "16", 16);  // after our own restart: nothing left, no loop
     EXPECT(p.omp_threads == 0 && p.omp_policy && p.userptr);
+    EXPECT(tona::runtime_env::detect_physical_cores() >= 1);
 }
 
 int main() {
