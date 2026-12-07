@@ -12,7 +12,7 @@
 #include "models/model_registry.h"
 #include "server/engine.h"
 #include "server/http_util.h"
-#include "server/prefill_slice.h"
+#include "server/run_split.h"
 #include "server/tests/preempt_fixture.h"
 #include "testing/lilicorr_fixture.h"
 #include "testing/test_support.h"

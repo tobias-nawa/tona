@@ -39,7 +39,7 @@
 #include "models/model_base.h"
 #include "models/nemotron_h/dflash.h"
 #include "server/disk_writer.h"
-#include "server/prefill_slice.h"
+#include "server/run_split.h"
 #include "server/sampling.h"
 #include "server/suffix.h"
 #include "watermark/mark.h"
@@ -178,7 +178,7 @@ public:
     int idle_parks() const { return idle_parks_.load(); }  // conversations parked this way since the start
     // Sliced prefill: if yield is set, prefill computes long prompts in slices and calls yield in between so other
     // conversations keep running; afterwards the same slot is active. A slice takes about slice_budget_ms_ (server/
-    // prefill_slice.h); TONA_PREFILL_SLICE > 0 fixes the tokens per slice instead.
+    // run_split.h); TONA_PREFILL_SLICE > 0 fixes the tokens per slice instead.
     // yield(ms): the others decode for ms (0: the engine's own window, TONA_PREFILL_YIELD_MS)
     void set_yield(std::function<void(double)> f) { yield_ = std::move(f); }
     std::function<void(double)> take_yield() { return std::exchange(yield_, nullptr); }
