@@ -3,6 +3,7 @@
 // Start: sign in with the token from the link, then wire the panels, the chat and the dialogs.
 import { api } from "./api.js";
 import { ChatView } from "./chat.js";
+import { ModelSwitcher } from "./composer-models.js";
 import { ChatList } from "./list.js";
 import { EngineControl } from "./engine.js";
 import { Notes } from "./notes.js";
@@ -42,6 +43,7 @@ const engine = new EngineControl(() => {
   if (view.noticeKind === "engine") {
     view.notice("");
   }
+  models.refresh();
 });
 const view = new ChatView({
   ensureChat,
@@ -52,6 +54,10 @@ const view = new ChatView({
   reload: (id) => (id === current ? open(id) : null),
   engineDown: () => checkEngine(),
   noteSaved: () => (notes.loaded ? notes.loadTree() : null),
+});
+const models = new ModelSwitcher({
+  onSwitched: () => checkEngine(),
+  onError: (msg) => view.notice(msg),
 });
 
 // signIn sends the token of the link once and removes it from the address bar and the history entry.
@@ -291,6 +297,7 @@ async function start() {
   list.set(chats);
   newChat();
   checkEngine();
+  models.refresh();
   scheduled.start();
 }
 

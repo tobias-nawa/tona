@@ -99,11 +99,13 @@ export const modelsApi = {
   job: () => json("GET", "/api/models/install"),
   preview: (id) => json("POST", "/api/models/install", { id, confirm: false }),
   install: (id) => json("POST", "/api/models/install", { id, confirm: true }),
+  use: (id) => json("POST", "/api/models/use", { id }),
 };
 
-// send posts a message and calls onEvent(name, data) for each server-sent event of the answer.
-export async function send(id, content, signal, onEvent) {
-  return stream(`/api/chats/${encodeURIComponent(id)}/messages`, { content }, signal, onEvent);
+// send posts a message (plus optional validated attachments) and calls onEvent(name, data) for each SSE event.
+export async function send(id, content, signal, onEvent, attachments = []) {
+  const body = attachments && attachments.length > 0 ? { content, attachments } : { content };
+  return stream(`/api/chats/${encodeURIComponent(id)}/messages`, body, signal, onEvent);
 }
 
 // stream posts a JSON body and calls onEvent(name, data) for each server-sent event of the answer.

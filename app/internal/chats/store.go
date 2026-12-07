@@ -41,13 +41,22 @@ var (
 	idPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
 )
 
+// Attachment stores lightweight metadata of a file or image attached to a user turn.
+type Attachment struct {
+	Name string `json:"name"`
+	Kind string `json:"kind"` // "image" or "text"
+	Mime string `json:"mime"`
+	Size int    `json:"size,omitempty"`
+}
+
 // Message is one turn. Stopped marks an answer cut short (stop button, engine error).
 type Message struct {
-	Role      string    `json:"role"`
-	Content   string    `json:"content"`
-	Reasoning string    `json:"reasoning,omitempty"`
-	Time      time.Time `json:"time"`
-	Stopped   bool      `json:"stopped,omitempty"`
+	Role        string       `json:"role"`
+	Content     string       `json:"content"`
+	Reasoning   string       `json:"reasoning,omitempty"`
+	Attachments []Attachment `json:"attachments,omitempty"`
+	Time        time.Time    `json:"time"`
+	Stopped     bool         `json:"stopped,omitempty"`
 }
 
 // Meta is what the chat list shows.

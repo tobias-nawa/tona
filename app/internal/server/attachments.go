@@ -1,0 +1,179 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+package server
+
+import (
+	"bytes"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"path"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/tobias-nawa/tona/app/internal/chats"
+	"github.com/tobias-nawa/tona/app/internal/engine"
+)
+
+const (
+	maxAttachments     = 4
+	maxImageBytes      = 8 << 20  // 8 MiB decoded per image (engine cap is 20 MiB)
+	maxTextAttachBytes = 64 << 10 // 64 KiB per plain-text or code file
+	maxAttachNameRunes = 120
+	// maxMessageBody allows up to 4 base64 images (~11 MiB each worst-case) plus text envelope.
+	maxMessageBody = 24 << 20
+)
+
+type rawAttachment struct {
+	Name    string `json:"name"`
+	Kind    string `json:"kind"` // "image" or "text"
+	Mime    string `json:"mime"`
+	DataURL string `json:"data_url,omitempty"`
+	Text    string `json:"text,omitempty"`
+}
+
+type validatedAttachments struct {
+	meta      []chats.Attachment
+	imageURLs []string
+	textNotes []string
+}
+
+var allowedImageMimes = map[string]bool{
+	"image/png":  true,
+	"image/jpeg": true,
+	"image/gif":  true,
+}
+
+func validateAttachments(items []rawAttachment) (validatedAttachments, error) {
+	if len(items) > maxAttachments {
+		return validatedAttachments{}, fmt.Errorf("at most %d attachments per message", maxAttachments)
+	}
+	var out validatedAttachments
+	for _, it := range items {
+		switch it.Kind {
+		case "image":
+			meta, url, err := validateImage(it)
+			if err != nil {
+				return validatedAttachments{}, err
+			}
+			out.meta = append(out.meta, meta)
+			out.imageURLs = append(out.imageURLs, url)
+		case "text":
+			meta, note, err := validateTextFile(it)
+			if err != nil {
+				return validatedAttachments{}, err
+			}
+			out.meta = append(out.meta, meta)
+			out.textNotes = append(out.textNotes, note)
+		default:
+			return validatedAttachments{}, errors.New("unsupported attachment kind")
+		}
+	}
+	return out, nil
+}
+
+func validateImage(it rawAttachment) (chats.Attachment, string, error) {
+	mime := strings.ToLower(strings.TrimSpace(it.Mime))
+	if !allowedImageMimes[mime] {
+		return chats.Attachment{}, "", errors.New("only PNG, JPEG, and GIF images are supported")
+	}
+	prefix := "data:" + mime + ";base64,"
+	if !strings.HasPrefix(it.DataURL, prefix) {
+		return chats.Attachment{}, "", errors.New("image must be a base64 data URI matching its MIME type")
+	}
+	b64 := strings.TrimSpace(it.DataURL[len(prefix):])
+	if len(b64) == 0 || (len(b64)/4)*3 > maxImageBytes+3 {
+		return chats.Attachment{}, "", errors.New("image is empty or exceeds the 8 MB limit")
+	}
+	raw, err := base64.StdEncoding.DecodeString(b64)
+	if err != nil || len(raw) == 0 || len(raw) > maxImageBytes {
+		return chats.Attachment{}, "", errors.New("invalid base64 image data")
+	}
+	if !matchesImageMagic(mime, raw) {
+		return chats.Attachment{}, "", errors.New("image bytes do not match declared file type")
+	}
+	name := cleanAttachName(it.Name, "image."+strings.TrimPrefix(mime, "image/"))
+	return chats.Attachment{Name: name, Kind: "image", Mime: mime, Size: len(raw)}, prefix + b64, nil
+}
+
+func matchesImageMagic(mime string, raw []byte) bool {
+	switch mime {
+	case "image/png":
+		return len(raw) >= 8 && bytes.Equal(raw[:8], []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'})
+	case "image/jpeg":
+		return len(raw) >= 3 && raw[0] == 0xff && raw[1] == 0xd8 && raw[2] == 0xff
+	case "image/gif":
+		return len(raw) >= 6 && (bytes.HasPrefix(raw, []byte("GIF87a")) || bytes.HasPrefix(raw, []byte("GIF89a")))
+	default:
+		return false
+	}
+}
+
+func validateTextFile(it rawAttachment) (chats.Attachment, string, error) {
+	if len(it.Text) == 0 || len(it.Text) > maxTextAttachBytes {
+		return chats.Attachment{}, "", errors.New("text file is empty or exceeds the 64 KB limit")
+	}
+	if !utf8.ValidString(it.Text) || strings.IndexByte(it.Text, 0) >= 0 {
+		return chats.Attachment{}, "", errors.New("attached file must be valid UTF-8 text")
+	}
+	name := cleanAttachName(it.Name, "file.txt")
+	mime := cleanMime(it.Mime)
+	block := fmt.Sprintf("Attached file `%s`:\n```\n%s\n```", name, strings.TrimRight(it.Text, "\n"))
+	return chats.Attachment{Name: name, Kind: "text", Mime: mime, Size: len(it.Text)}, block, nil
+}
+
+func cleanAttachName(raw, fallback string) string {
+	s := strings.ReplaceAll(raw, "\\", "/")
+	s = path.Base(strings.TrimSpace(s))
+	s = strings.Map(func(r rune) rune {
+		if r < ' ' || r == 0x7f || r == '/' || r == '\\' || r == '`' {
+			return -1
+		}
+		return r
+	}, s)
+	if r := []rune(s); len(r) > maxAttachNameRunes {
+		s = string(r[:maxAttachNameRunes])
+	}
+	if s == "" || s == "." || s == ".." {
+		return fallback
+	}
+	return s
+}
+
+func cleanMime(raw string) string {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	if s == "" || len(s) > 80 || strings.ContainsAny(s, " \t\r\n;") {
+		return "text/plain"
+	}
+	return s
+}
+
+func composeEngineHistory(c chats.Chat, att validatedAttachments) []engine.Message {
+	msgs := history(c)
+	if len(msgs) == 0 || (len(att.imageURLs) == 0 && len(att.textNotes) == 0) {
+		return msgs
+	}
+	last := &msgs[len(msgs)-1]
+	fullText := last.Content
+	if len(att.textNotes) > 0 {
+		joined := strings.Join(att.textNotes, "\n\n")
+		if strings.TrimSpace(fullText) != "" {
+			fullText = fullText + "\n\n" + joined
+		} else {
+			fullText = joined
+		}
+	}
+	if len(att.imageURLs) == 0 {
+		last.Content = fullText
+		return msgs
+	}
+	parts := make([]engine.ContentPart, 0, 1+len(att.imageURLs))
+	if strings.TrimSpace(fullText) != "" {
+		parts = append(parts, engine.ContentPart{Type: "text", Text: fullText})
+	}
+	for _, u := range att.imageURLs {
+		parts = append(parts, engine.ContentPart{Type: "image_url", ImageURL: &engine.ImageURL{URL: u}})
+	}
+	last.Parts = parts
+	return msgs
+}

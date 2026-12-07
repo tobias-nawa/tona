@@ -37,12 +37,45 @@ func (e *HTTPError) Error() string {
 // Loading reports whether the engine is up but still loading its model.
 func (e *HTTPError) Loading() bool { return e.Status == http.StatusServiceUnavailable }
 
-// Message is one turn of a conversation in the OpenAI format.
+// ImageURL carries a base64 data URI in the OpenAI multimodal format (engine/server/api_image.cpp).
+type ImageURL struct {
+	URL string `json:"url"`
+}
+
+// ContentPart is one element of a multimodal OpenAI message content array.
+type ContentPart struct {
+	Type     string    `json:"type"`
+	Text     string    `json:"text,omitempty"`
+	ImageURL *ImageURL `json:"image_url,omitempty"`
+}
+
+// Message is one turn of a conversation in the OpenAI format. When Parts is non-empty, MarshalJSON encodes `content`
+// as an OpenAI content-part array instead of a plain string.
 type Message struct {
-	Role       string     `json:"role"`
-	Content    string     `json:"content"`
-	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`
-	ToolCallID string     `json:"tool_call_id,omitempty"`
+	Role       string        `json:"role"`
+	Content    string        `json:"content"`
+	Parts      []ContentPart `json:"-"`
+	ToolCalls  []ToolCall    `json:"tool_calls,omitempty"`
+	ToolCallID string        `json:"tool_call_id,omitempty"`
+}
+
+// MarshalJSON writes plain string content for text-only turns and an array of content parts for multimodal turns.
+func (m Message) MarshalJSON() ([]byte, error) {
+	if len(m.Parts) == 0 {
+		type plain Message
+		return json.Marshal(plain(m))
+	}
+	return json.Marshal(struct {
+		Role       string        `json:"role"`
+		Content    []ContentPart `json:"content"`
+		ToolCalls  []ToolCall    `json:"tool_calls,omitempty"`
+		ToolCallID string        `json:"tool_call_id,omitempty"`
+	}{
+		Role:       m.Role,
+		Content:    m.Parts,
+		ToolCalls:  m.ToolCalls,
+		ToolCallID: m.ToolCallID,
+	})
 }
 
 // ToolCall is a function the model wants to call; Arguments is a JSON text that the caller must check.

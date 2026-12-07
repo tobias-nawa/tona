@@ -76,6 +76,7 @@ type Licence struct {
 // Job is the state of the last model job. State is running, needs_confirm, ok or failed.
 type Job struct {
 	ID       string    `json:"id"`
+	Action   string    `json:"action,omitempty"` // "" (install/preview) or "use"
 	State    string    `json:"state"`
 	Confirm  bool      `json:"confirm"` // true: this run downloads
 	SizeGB   float64   `json:"size_gb,omitempty"`
