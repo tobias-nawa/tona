@@ -10,7 +10,7 @@
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/tobias-nawa/tona/badge)](https://scorecard.dev/viewer/?uri=github.com/tobias-nawa/tona)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17556/badge)](https://www.bestpractices.dev/projects/17556)
 
-Local AI inference engine and desktop assistant for AMD, NVIDIA, and Apple Silicon GPUs.
+Your local AI assistant for PC and Mac.
 
 Tona measures your GPU memory and system RAM, recommends models for coding, research, or chat, and serves them locally behind OpenAI- and Anthropic-compatible APIs. Large models spill across GPU memory, RAM, and SSD so 8 to 16 GB desktop GPUs and 16 GB Macs can run 30B to 70B models.
 
