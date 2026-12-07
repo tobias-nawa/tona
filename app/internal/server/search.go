@@ -35,7 +35,7 @@ func (s *api) search(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, k := range strings.Split(q.Get("kinds"), ",") {
 		switch k {
-		case index.KindNote, index.KindChat, index.KindSource, index.KindCode:
+		case index.KindNote, index.KindChat, index.KindDocument, index.KindSource, index.KindCode:
 			opt.Kinds = append(opt.Kinds, k)
 		}
 	}

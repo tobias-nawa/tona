@@ -28,18 +28,34 @@ type ChatSource interface {
 	Gen() uint64
 }
 
-// Syncer keeps the index equal to the notes and chats: at start (which also removes what was deleted while the app
-// did not run), after every change that went through a store, and on a timer for changes made outside the app. A
-// search waits for the first pass and refreshes first when a store reports a change, so the answer is never older
+// DocStamp identifies one document and its current revision for index synchronization.
+type DocStamp struct {
+	ID    string
+	Rev   string
+	Title string
+}
+
+// DocSource is the part of the documents store the index reads (#279).
+type DocSource interface {
+	DocStamps() ([]DocStamp, error)
+	PageTexts(id string) ([]string, error)
+	Gen() uint64
+}
+
+// Syncer keeps the index equal to the notes, chats, and documents: at start (which also removes what was deleted while
+// the app did not run), after every change that went through a store, and on a timer for changes made outside the app.
+// A search waits for the first pass and refreshes first when a store reports a change, so the answer is never older
 // than the last save or delete.
 type Syncer struct {
 	Index *Index
 	Notes NoteSource
 	Chats ChatSource // may be nil
+	Docs  DocSource  // may be nil
 
 	mu       sync.Mutex // one pass at a time
 	noteGen  uint64
 	chatGen  uint64
+	docGen   uint64
 	ready    chan struct{}
 	readyOne sync.Once
 }
@@ -47,6 +63,13 @@ type Syncer struct {
 // NewSyncer returns a syncer; call Run (or Sync) before the first Search.
 func NewSyncer(ix *Index, n NoteSource, c ChatSource) *Syncer {
 	return &Syncer{Index: ix, Notes: n, Chats: c, ready: make(chan struct{})}
+}
+
+// SetDocuments attaches a documents store to the syncer so documents share the same search index (#279).
+func (s *Syncer) SetDocuments(d DocSource) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.Docs = d
 }
 
 // Run does the first pass, then one every interval, until ctx ends.
@@ -88,7 +111,9 @@ func (s *Syncer) Search(query string, opt Options) ([]Hit, error) {
 func (s *Syncer) stale() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.Notes.Gen() != s.noteGen || (s.Chats != nil && s.Chats.Gen() != s.chatGen)
+	return s.Notes.Gen() != s.noteGen ||
+		(s.Chats != nil && s.Chats.Gen() != s.chatGen) ||
+		(s.Docs != nil && s.Docs.Gen() != s.docGen)
 }
 
 // Sync makes the index equal to the stores. Purging of replaced text runs in the background (Index.Replace).
@@ -97,18 +122,24 @@ func (s *Syncer) Sync() error {
 	defer s.mu.Unlock()
 	// the generation is read before the stores are, so a change during the pass makes the next search run another
 	ng := s.Notes.Gen()
-	var cg uint64
+	var cg, dg uint64
 	if s.Chats != nil {
 		cg = s.Chats.Gen()
+	}
+	if s.Docs != nil {
+		dg = s.Docs.Gen()
 	}
 	defer s.readyOne.Do(func() { close(s.ready) })
 	err := s.syncNotes()
 	if s.Chats != nil {
 		err = errors.Join(err, s.syncChats())
 	}
+	if s.Docs != nil {
+		err = errors.Join(err, s.syncDocuments())
+	}
 	s.Index.Settle()
 	if err == nil {
-		s.noteGen, s.chatGen = ng, cg
+		s.noteGen, s.chatGen, s.docGen = ng, cg, dg
 	}
 	return err
 }
@@ -168,6 +199,38 @@ func (s *Syncer) syncChats() error {
 		errs = append(errs, s.Index.replace(Doc{Kind: KindChat, Src: st.ID, Ver: st.Rev, Title: st.Title, Chunks: ChatChunks(roles, texts)}, false))
 	}
 	return errors.Join(append(errs, s.drop(KindChat, have))...)
+}
+
+func (s *Syncer) syncDocuments() error {
+	stamps, err := s.Docs.DocStamps()
+	if err != nil {
+		return err
+	}
+	have, err := s.Index.Versions(KindDocument)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, st := range stamps {
+		old, ok := have[st.ID]
+		delete(have, st.ID)
+		if ok && old == st.Rev {
+			continue
+		}
+		pages, err := s.Docs.PageTexts(st.ID)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		errs = append(errs, s.Index.replace(Doc{
+			Kind:   KindDocument,
+			Src:    st.ID,
+			Ver:    st.Rev,
+			Title:  st.Title,
+			Chunks: PageChunks(pages),
+		}, false))
+	}
+	return errors.Join(append(errs, s.drop(KindDocument, have))...)
 }
 
 // drop removes the sources the store no longer has.

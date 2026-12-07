@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/tobias-nawa/tona/app/internal/documents"
@@ -18,6 +19,9 @@ func (s *api) documentRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/documents", s.sessions.require(s.listDocuments))
 	mux.HandleFunc("POST /api/documents", s.sessions.require(s.uploadDocument))
 	mux.HandleFunc("PATCH /api/documents/settings", s.sessions.require(s.updateDocumentSettings))
+	mux.HandleFunc("GET /api/documents/schemas", s.sessions.require(s.getDocumentSchemas))
+	mux.HandleFunc("PUT /api/documents/schemas", s.sessions.require(s.updateDocumentSchemas))
+	mux.HandleFunc("GET /api/documents/fields", s.sessions.require(s.queryDocumentFields))
 	mux.HandleFunc("GET /api/documents/{id}", s.sessions.require(s.getDocument))
 	mux.HandleFunc("PATCH /api/documents/{id}", s.sessions.require(s.patchDocument))
 	mux.HandleFunc("POST /api/documents/{id}/file", s.sessions.require(s.fileDocument))
@@ -105,7 +109,12 @@ func (s *api) getDocument(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "store_error", "Could not read version history.")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"document": doc, "versions": vers})
+	schemas, _ := s.cfg.Documents.Schemas()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"document": doc,
+		"versions": vers,
+		"schema":   documents.SchemaFor(schemas, doc.DocType),
+	})
 }
 
 func (s *api) patchDocument(w http.ResponseWriter, r *http.Request) {
@@ -113,15 +122,16 @@ func (s *api) patchDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Title     *string   `json:"title"`
-		Sender    *string   `json:"sender"`
-		DocType   *string   `json:"doc_type"`
-		DocDate   *string   `json:"doc_date"`
-		Amount    *string   `json:"amount"`
-		Currency  *string   `json:"currency"`
-		Deadline  *string   `json:"deadline"`
-		Tags      *[]string `json:"tags"`
-		Uncertain *[]string `json:"uncertain"`
+		Title     *string           `json:"title"`
+		Sender    *string           `json:"sender"`
+		DocType   *string           `json:"doc_type"`
+		DocDate   *string           `json:"doc_date"`
+		Amount    *string           `json:"amount"`
+		Currency  *string           `json:"currency"`
+		Deadline  *string           `json:"deadline"`
+		Tags      *[]string         `json:"tags"`
+		Uncertain *[]string         `json:"uncertain"`
+		Fields    map[string]string `json:"fields"`
 	}
 	if !readJSON(w, r, &body) {
 		return
@@ -134,6 +144,7 @@ func (s *api) patchDocument(w http.ResponseWriter, r *http.Request) {
 		Amount:   body.Amount,
 		Currency: body.Currency,
 		Deadline: body.Deadline,
+		Fields:   body.Fields,
 	}
 	if body.Tags != nil {
 		patch.Tags = *body.Tags
@@ -212,6 +223,65 @@ func (s *api) updateDocumentSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"settings": st})
+}
+
+func (s *api) getDocumentSchemas(w http.ResponseWriter, _ *http.Request) {
+	if !s.requireDocuments(w) {
+		return
+	}
+	schemas, err := s.cfg.Documents.Schemas()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "store_error", "Could not read document schemas.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"schemas": schemas})
+}
+
+func (s *api) updateDocumentSchemas(w http.ResponseWriter, r *http.Request) {
+	if !s.requireDocuments(w) {
+		return
+	}
+	var body struct {
+		Schemas []documents.TypeSchema `json:"schemas"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	schemas, err := s.cfg.Documents.UpdateSchemas(body.Schemas)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"schemas": schemas})
+}
+
+func (s *api) queryDocumentFields(w http.ResponseWriter, r *http.Request) {
+	if !s.requireDocuments(w) {
+		return
+	}
+	q := r.URL.Query()
+	fq := documents.FieldQuery{
+		DocType:      q.Get("type"),
+		Sender:       q.Get("sender"),
+		FieldKey:     q.Get("key"),
+		DateFrom:     q.Get("from"),
+		DateTo:       q.Get("to"),
+		GroundedOnly: q.Get("grounded") == "true" || q.Get("grounded") == "1",
+	}
+	if n, err := strconv.Atoi(q.Get("limit")); err == nil && n > 0 {
+		fq.Limit = n
+	}
+	rows, err := s.cfg.Documents.QueryFields(fq)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "store_error", "Could not query document fields.")
+		return
+	}
+	agg, err := s.cfg.Documents.AggregateField(fq)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "store_error", "Could not aggregate document fields.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"rows": rows, "aggregate": agg})
 }
 
 func writeDocError(w http.ResponseWriter, err error) {

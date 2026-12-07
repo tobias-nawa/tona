@@ -186,7 +186,9 @@ func run(dir, port, ctlPort, enginePort string) error {
 		return err
 	}
 	defer ix.Close()
+	docs.Index = ix
 	syncer := index.NewSyncer(ix, pages, store)
+	syncer.SetDocuments(docIndexSource{docs})
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	go syncer.Run(ctx, time.Hour)
@@ -450,3 +452,20 @@ func seedCanvas(dir string, store *chats.Store, files *sources.Store) (*canvas.S
 	}
 	return sheets, nil
 }
+
+type docIndexSource struct{ s *documents.Store }
+
+func (d docIndexSource) DocStamps() ([]index.DocStamp, error) {
+	stamps, err := d.s.Stamps()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]index.DocStamp, len(stamps))
+	for i, st := range stamps {
+		out[i] = index.DocStamp{ID: st.ID, Rev: st.Rev, Title: st.Title}
+	}
+	return out, nil
+}
+
+func (d docIndexSource) PageTexts(id string) ([]string, error) { return d.s.PageTexts(id) }
+func (d docIndexSource) Gen() uint64                           { return d.s.Gen() }

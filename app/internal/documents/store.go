@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/tobias-nawa/tona/app/internal/parseclient"
@@ -39,6 +40,13 @@ type Parser interface {
 	Parse(ctx context.Context, kind parseclient.Kind, data []byte) (*parseclient.Result, error)
 }
 
+// SearchIndex connects Documents to the shared search index of tona-app (#279).
+// IndexDocument updates page chunks after ingest/edit; RemoveDocument purges at once on delete.
+type SearchIndex interface {
+	IndexDocument(docID, ver, title string, pages []string) error
+	RemoveDocument(docID string) error
+}
+
 // Document is one user document with its proposed or confirmed fields and extracted page positions.
 type Document struct {
 	ID          string             `json:"id"`
@@ -58,6 +66,7 @@ type Document struct {
 	Deadline    string             `json:"deadline"`
 	Tags        []string           `json:"tags"`
 	Uncertain   []string           `json:"uncertain"`
+	Fields      []FieldValue       `json:"fields,omitempty"`
 	Pages       []parseclient.Page `json:"pages,omitempty"`
 	Version     int                `json:"version"`
 	CreatedAt   string             `json:"created_at"`
@@ -95,25 +104,29 @@ type Filter struct {
 	Now     time.Time // optional clock override for deterministic tests
 }
 
-// FieldPatch carries user or model edits to a document's metadata.
+// FieldPatch carries user or model edits to a document's metadata and schema fields.
 type FieldPatch struct {
-	Title     *string  `json:"title,omitempty"`
-	Sender    *string  `json:"sender,omitempty"`
-	DocType   *string  `json:"doc_type,omitempty"`
-	DocDate   *string  `json:"doc_date,omitempty"`
-	Amount    *string  `json:"amount,omitempty"`
-	Currency  *string  `json:"currency,omitempty"`
-	Deadline  *string  `json:"deadline,omitempty"`
-	Tags      []string `json:"tags,omitempty"`
-	Uncertain []string `json:"uncertain,omitempty"`
-	HasTags   bool     `json:"-"`
-	HasUncert bool     `json:"-"`
+	Title     *string           `json:"title,omitempty"`
+	Sender    *string           `json:"sender,omitempty"`
+	DocType   *string           `json:"doc_type,omitempty"`
+	DocDate   *string           `json:"doc_date,omitempty"`
+	Amount    *string           `json:"amount,omitempty"`
+	Currency  *string           `json:"currency,omitempty"`
+	Deadline  *string           `json:"deadline,omitempty"`
+	Tags      []string          `json:"tags,omitempty"`
+	Uncertain []string          `json:"uncertain,omitempty"`
+	Fields    map[string]string `json:"fields,omitempty"`
+	HasTags   bool              `json:"-"`
+	HasUncert bool              `json:"-"`
 }
 
 // Store owns the documents folder and its .tona/documents.db database.
 type Store struct {
-	root string
-	db   *sql.DB
+	root      string
+	db        *sql.DB
+	gen       atomic.Uint64
+	Extractor Extractor   // optional LLM field extractor (#278); falls back to heuristics when nil
+	Index     SearchIndex // optional shared search index (#279)
 }
 
 const schemaSQL = `
@@ -155,6 +168,52 @@ CREATE TABLE IF NOT EXISTS document_settings (
 	k TEXT PRIMARY KEY,
 	v TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS document_fields (
+	doc_id TEXT NOT NULL,
+	doc_type TEXT NOT NULL DEFAULT 'Other',
+	sender TEXT NOT NULL DEFAULT '',
+	field_key TEXT NOT NULL,
+	field_kind TEXT NOT NULL DEFAULT 'text',
+	value_text TEXT NOT NULL DEFAULT '',
+	raw_value TEXT NOT NULL DEFAULT '',
+	value_num REAL,
+	currency TEXT NOT NULL DEFAULT '',
+	date_iso TEXT NOT NULL DEFAULT '',
+	grounded INTEGER NOT NULL DEFAULT 0,
+	needs_review INTEGER NOT NULL DEFAULT 0,
+	page INTEGER NOT NULL DEFAULT 0,
+	span_start INTEGER NOT NULL DEFAULT -1,
+	span_end INTEGER NOT NULL DEFAULT -1,
+	box_x REAL NOT NULL DEFAULT 0,
+	box_y REAL NOT NULL DEFAULT 0,
+	box_w REAL NOT NULL DEFAULT 0,
+	box_h REAL NOT NULL DEFAULT 0,
+	source TEXT NOT NULL DEFAULT 'heuristic',
+	PRIMARY KEY(doc_id, field_key),
+	FOREIGN KEY(doc_id) REFERENCES documents(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_doc_fields_type_key ON document_fields(doc_type, field_key);
+CREATE INDEX IF NOT EXISTS idx_doc_fields_key_text ON document_fields(field_key, value_text);
+CREATE INDEX IF NOT EXISTS idx_doc_fields_key_num ON document_fields(field_key, value_num);
+CREATE INDEX IF NOT EXISTS idx_doc_fields_key_date ON document_fields(field_key, date_iso);
+CREATE INDEX IF NOT EXISTS idx_doc_fields_sender ON document_fields(sender);
+CREATE INDEX IF NOT EXISTS idx_doc_fields_date ON document_fields(date_iso) WHERE date_iso != '';
+CREATE TABLE IF NOT EXISTS document_line_items (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	doc_id TEXT NOT NULL,
+	line_no INTEGER NOT NULL DEFAULT 0,
+	service TEXT NOT NULL DEFAULT '',
+	region TEXT NOT NULL DEFAULT '',
+	cost_type TEXT NOT NULL DEFAULT '',
+	quantity REAL,
+	unit TEXT NOT NULL DEFAULT '',
+	amount REAL NOT NULL DEFAULT 0,
+	currency TEXT NOT NULL DEFAULT '',
+	page INTEGER NOT NULL DEFAULT 0,
+	FOREIGN KEY(doc_id) REFERENCES documents(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_doc_lines_doc ON document_line_items(doc_id, line_no);
+CREATE INDEX IF NOT EXISTS idx_doc_lines_service ON document_line_items(service, region, cost_type);
 `
 
 // Open initializes the documents directory, Inbox/, .tona/, and .tona/documents.db.
@@ -183,6 +242,9 @@ func Open(root string) (*Store, error) {
 
 // Root returns the absolute path of the documents folder.
 func (s *Store) Root() string { return s.root }
+
+// Gen returns a monotonically increasing revision counter bumped on every document write or delete.
+func (s *Store) Gen() uint64 { return s.gen.Load() }
 
 // Close closes the underlying SQLite database.
 func (s *Store) Close() error { return s.db.Close() }
@@ -237,7 +299,7 @@ func (s *Store) UpdateSettings(st Settings) (Settings, error) {
 	return st, nil
 }
 
-// Get loads one document by id, including its per-page text and word boxes.
+// Get loads one document by id, including its per-page text, word boxes, and grounded schema fields.
 func (s *Store) Get(id string) (Document, error) {
 	row := s.db.QueryRow(`SELECT id, state, error_reason, orig_name, rel_path, sha256, size_bytes, mime,
 		title, sender, doc_type, doc_date, amount, currency, deadline, tags_json, uncertain_json, pages_json,
@@ -246,7 +308,13 @@ func (s *Store) Get(id string) (Document, error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		return Document{}, ErrNotFound
 	}
-	return d, err
+	if err != nil {
+		return Document{}, err
+	}
+	if fields, err := s.Fields(id); err == nil {
+		d.Fields = fields
+	}
+	return d, nil
 }
 
 // Versions returns the version history of one document, newest first.
@@ -302,7 +370,8 @@ func (s *Store) List(f Filter) ([]Document, Counts, error) {
 	return out, counts, nil
 }
 
-// Delete removes a document's database record and its file on disk.
+// Delete removes a document's database record (cascading fields/versions/lines), its file on disk,
+// and purges its indexed chunks immediately (#279).
 func (s *Store) Delete(id string) error {
 	d, err := s.Get(id)
 	if err != nil {
@@ -313,6 +382,10 @@ func (s *Store) Delete(id string) error {
 	}
 	if full, err := s.safeJoin(d.RelPath); err == nil {
 		_ = os.Remove(full)
+	}
+	s.gen.Add(1)
+	if s.Index != nil {
+		return s.Index.RemoveDocument(id)
 	}
 	return nil
 }

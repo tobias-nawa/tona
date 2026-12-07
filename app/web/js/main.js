@@ -165,6 +165,10 @@ async function openHit(hit, pick) {
   } else if (hit.kind === "chat") {
     pick("chats");
     await open(hit.src);
+  } else if (hit.kind === "document") {
+    pick("documents");
+    await docs.show();
+    await docs.open(hit.src, true);
   }
 }
 
