@@ -192,7 +192,9 @@ void test_stash_fits() {
     EXPECT(!tona::backend::stash_fits(7 * GB, 12, (7 + res - 0.5) * GB, 0));      // reserve is missing
     EXPECT(tona::backend::stash_fits(7 * GB, 12, (7 + res - 0.5) * GB, 2 * GB));  // eviction makes room
     const double edge = 10 * GB;
-    const double free_edge = (10 + res) * GB;
+    // Match stash_fits's own `bytes + reserve_gb * 1e9` evaluation order so non-integer host-RAM reserves cannot
+    // round `(10 + res) * GB` 1 ULP below `edge + res * GB`.
+    const double free_edge = edge + res * GB;
     EXPECT(tona::backend::stash_fits(edge, 12, free_edge, 0) && !tona::backend::stash_fits(edge + 1, 12, free_edge, 0));
 }
 
