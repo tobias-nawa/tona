@@ -5,6 +5,7 @@
 import json
 import struct
 import sys
+import zlib
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,23 @@ sys.path.insert(0, str(REPO / "tools"))
 import gen_app_icons as icons  # noqa: E402
 
 PNG_SIG = b"\x89PNG\r\n\x1a\n"
+
+
+def decode_png_raw(data: bytes) -> tuple[bytes, bytes]:
+    """Return (ihdr, decompressed_scanlines) so pixel checks are independent of zlib vs zlib-ng."""
+    assert data.startswith(PNG_SIG)
+    pos = len(PNG_SIG)
+    ihdr = b""
+    idat = bytearray()
+    while pos < len(data):
+        length, kind = struct.unpack(">I4s", data[pos : pos + 8])
+        payload = data[pos + 8 : pos + 8 + length]
+        pos += 12 + length
+        if kind == b"IHDR":
+            ihdr = payload
+        elif kind == b"IDAT":
+            idat.extend(payload)
+    return ihdr, zlib.decompress(bytes(idat))
 
 
 def test_parse_hex_color():
@@ -126,10 +144,14 @@ def test_cli_outputs_and_committed_pngs(tmp_path: Path):
     assert icons.main(["--svg", str(icons.DEFAULT_SVG), "--cpp", str(cpp_out)]) == 0
     assert cpp_out.read_text(encoding="utf-8") == cpp_text
 
-    # Committed PNGs match generator output byte-for-byte
-    assert (REPO / "docs/brand/tona-icon-256.png").read_bytes() == (dir_out / "tona-icon-256.png").read_bytes()
+    # Committed PNGs match generator output pixel-for-pixel (independent of zlib vs zlib-ng)
+    assert decode_png_raw((REPO / "docs/brand/tona-icon-256.png").read_bytes()) == decode_png_raw(
+        (dir_out / "tona-icon-256.png").read_bytes()
+    )
     assert icons.main(["--svg", str(icons.DEFAULT_DARK_SVG), "--out-dir", str(dark_out)]) == 0
-    assert (REPO / "docs/brand/tona-icon-dark-256.png").read_bytes() == (dark_out / "tona-icon-256.png").read_bytes()
+    assert decode_png_raw((REPO / "docs/brand/tona-icon-dark-256.png").read_bytes()) == decode_png_raw(
+        (dark_out / "tona-icon-256.png").read_bytes()
+    )
 
     # AppIcon.appiconset carries Light + Dark 1024px PNGs and valid Contents.json
     manifest = json.loads((appiconset / "Contents.json").read_text(encoding="utf-8"))
