@@ -69,7 +69,7 @@ Local chat and Markdown notes via `tona app` ([app/README.md](app/README.md)):
 
 ## Models
 
-Seven launch models, all running across AMD HIP, NVIDIA CUDA, and Apple Metal. Models are downloaded from Hugging Face under their own licenses.
+Seven supported models across AMD HIP, NVIDIA CUDA, and Apple Metal, downloaded from Hugging Face under their own licenses.
 
 | Model | Size | Strengths |
 |---|---|---|
@@ -95,7 +95,7 @@ Seven launch models, all running across AMD HIP, NVIDIA CUDA, and Apple Metal. M
 | Nemotron 3.5 Bolt 74B | - | 61 | 90 | 333 | 32 |
 | Kolibri 1.1 | - | - | 82 | 310 | 42 |
 
-*Server E2E decode with default drafters (M1 Max Ornith 1.5: 63 tok/s raw `b=1`, 58 tok/s E2E including prompt prefill). `-`: not measured on that test machine; RTX 4060 Ti and RTX 4070 figures predate the release-candidate optimizations and will be re-measured. `tona setup` estimates speeds for your actual GPU and RAM.*
+*Server decode with default drafters. `-`: not measured on that hardware. `tona setup` estimates speeds for your GPU and RAM.*
 
 ### Prefill (4K prompt, tok/s)
 
@@ -109,7 +109,7 @@ Seven launch models, all running across AMD HIP, NVIDIA CUDA, and Apple Metal. M
 | Nemotron 3.5 Bolt 74B | - | 444 | 2,394 | 5,820 | 214 |
 | Kolibri 1.1 | - | - | 3,770 | 4,867 | 300 |
 
-*4K prompt (~4,096 tokens). Kolibri 1.1 uses the 21.3 GB `IQ2_XS` quantization across RX 9060 XT, RTX 4090, and Apple M1 Max.*
+*4K prompt (~4,096 tokens).*
 
 ### Coding (78 Exercism tasks + 32 tool-call checks)
 
