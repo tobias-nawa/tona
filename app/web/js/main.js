@@ -227,6 +227,7 @@ function chrome() {
 
 function dialogs() {
   $("settings-open").addEventListener("click", openSettings);
+  $("rail-offline").addEventListener("click", openSettings);
   $("settings-close").addEventListener("click", () => $("settings").close());
   $("signout").addEventListener("click", async () => {
     await api.signOut().catch(() => null);

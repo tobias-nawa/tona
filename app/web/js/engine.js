@@ -43,6 +43,13 @@ function describe(status, job) {
   return status.loading ? "The engine is loading its model." : "";
 }
 
+function setOffline(down) {
+  const offline = $("rail-offline");
+  if (offline) {
+    offline.hidden = !down;
+  }
+}
+
 export class EngineControl {
   constructor(onReady) {
     this.onReady = onReady; // called when the engine is ready, to clear an old chat notice
@@ -89,6 +96,7 @@ export class EngineControl {
       fast = this.paint(status, control, job);
     } catch (err) {
       $("engine-state").textContent = err.message;
+      setOffline(true);
     }
     if (document.visibilityState === "visible") {
       this.timer = setTimeout(() => this.refresh(), fast ? FAST_MS : SLOW_MS);
@@ -104,6 +112,7 @@ export class EngineControl {
     const failed = down && job && job.state === "failed";
     const log = failed ? [job.output, job.log].filter(Boolean).join("\n\n") : "";
     this.show(text && text + hint, down && control, log);
+    setOffline(down);
     $("engine-btns").hidden = !control;
     $("engine-start-settings").disabled = status.running || running;
     $("engine-stop").disabled = !status.running || running;
