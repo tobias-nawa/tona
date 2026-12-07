@@ -190,6 +190,12 @@ repos:
         files: ^(engine|installer)/
         pass_filenames: false
 
+      - id: spdx
+        name: Copyright and SPDX-License-Identifier headers on first-party sources
+        language: python
+        entry: python tools/gates/spdx.py
+        files: (\.(c|cc|cpp|h|hpp|hip|cu|mm|m|metal|go|js|py|sh|ps1|cmake|css)|(^|/)CMakeLists\.txt)$
+
       - id: functions
         name: function size, complexity, parameters (lizard)
         language: python

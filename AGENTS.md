@@ -129,6 +129,7 @@ anything under `research/` and `work/` that someone else produced.
 | Layers | every `#include "..."` of `engine/` follows `engine/layers.toml`; one model module never includes another | `tools/gates/layers.py` | the repository |
 | Directory size | at most 60 files per directory of `engine/` and `installer/` | `tools/gates/dir_size.py` | the repository |
 | Comments | `TODO(#n)` only, no banner comments, no commented-out code | `tools/gates/comments.py` | the repository |
+| SPDX headers | Copyright and `SPDX-License-Identifier: MIT` in every first-party source file | `tools/gates/spdx.py` | the repository |
 | English | no German text outside the user-interface allow list | `tools/gates/english.py` | the repository |
 | Hardening | release programs: FORTIFY_SOURCE=3, stack protector, CET, PIE, full RELRO, no executable stack | `tools/check_hardening.py` (release build, CI job `hardening`) | the repository |
 | Fuzzing | the API, GGUF and signature parsers: 60 s per target per pull request, 30 min per night | `scripts/fuzz.sh` (`.github/workflows/fuzz.yml`) | the repository |
