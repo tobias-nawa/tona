@@ -21,7 +21,7 @@ void check(bool ok, const char* what) {
     if (!ok) std::printf("failed: %s\n", what), fails++;
 }
 
-bool near(double a, double b) { return std::fabs(a - b) < 1e-9; }
+bool approx_eq(double a, double b) { return std::fabs(a - b) < 1e-9; }
 
 // Minimal Backend stub that only observes clock_hold(on/off) transitions
 class HoldStubBackend final : public tona::backend::Backend {
@@ -82,24 +82,24 @@ private:
 
 // Too few pauses or a rate of zero: no hold
 void test_no_basis() {
-    check(near(hold_seconds({5, 6, 7}, 20), 0), "three pauses");
-    check(near(hold_seconds({5, 6, 7, 8}, 0), 0), "rate zero");
+    check(approx_eq(hold_seconds({5, 6, 7}, 20), 0), "three pauses");
+    check(approx_eq(hold_seconds({5, 6, 7, 8}, 0), 0), "rate zero");
 }
 
 // Pauses alike: all covered (cost = mean pause / 1 = 7 s <= 20), with the margin
 void test_alike() {
     const std::vector<double> g = {5, 6, 7, 8, 9, 6, 7, 8};
-    check(near(hold_seconds(g, 20, 1.0), 9), "alike, no margin");
-    check(near(hold_seconds(g, 20, 1.1), 9 * 1.1), "alike, margin");
+    check(approx_eq(hold_seconds(g, 20, 1.0), 9), "alike, no margin");
+    check(approx_eq(hold_seconds(g, 20, 1.1), 9 * 1.1), "alike, margin");
 }
 
 // One long absence among short pauses: covering it costs (7 x 6 + 600) / 8 = 80 s per save, over the rate of 20, so the
 // hold stops at the usual pause; at the rate of 200 it is covered
 void test_absence() {
     const std::vector<double> lunch = {6, 6, 6, 6, 6, 6, 6, 600};
-    check(near(hold_seconds(lunch, 20, 1.0), 6), "absence not covered");
-    check(near(hold_seconds(lunch, 200, 1.0), 600), "absence covered at a high rate");
-    check(near(hold_seconds({60, 60, 60, 60}, 20, 1.0), 0), "every pause over the rate");
+    check(approx_eq(hold_seconds(lunch, 20, 1.0), 6), "absence not covered");
+    check(approx_eq(hold_seconds(lunch, 200, 1.0), 600), "absence covered at a high rate");
+    check(approx_eq(hold_seconds({60, 60, 60, 60}, 20, 1.0), 0), "every pause over the rate");
 }
 
 // The window keeps the newest kWindow pauses
@@ -107,7 +107,7 @@ void test_window() {
     PauseWindow w;
     for (int i = 0; i < 40; i++) w.add(i);
     check(w.gaps().size() == kWindow, "window size");
-    check(near(w.gaps().front(), 8) && near(w.gaps().back(), 39), "window content");
+    check(approx_eq(w.gaps().front(), 8) && approx_eq(w.gaps().back(), 39), "window content");
 }
 
 void wait_until_true(const std::atomic<bool>& flag, int max_ms = 2000) {
