@@ -43,6 +43,13 @@ if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
         ${CMAKE_CURRENT_LIST_DIR}/models/ministral3/prefill_fattn.hip
         ${CMAKE_CURRENT_LIST_DIR}/models/ministral3/forward.hip
         ${CMAKE_CURRENT_LIST_DIR}/models/ministral3/backend.hip
+        ${CMAKE_CURRENT_LIST_DIR}/models/granite_docling/kernels.hip
+        ${CMAKE_CURRENT_LIST_DIR}/models/granite_docling/decode_kernels.hip
+        ${CMAKE_CURRENT_LIST_DIR}/models/granite_docling/prefill_fattn.hip
+        ${CMAKE_CURRENT_LIST_DIR}/models/granite_docling/vision_hip.hip
+        ${CMAKE_CURRENT_LIST_DIR}/models/granite_docling/forward.hip
+        ${CMAKE_CURRENT_LIST_DIR}/models/granite_docling/forward_vision.hip
+        ${CMAKE_CURRENT_LIST_DIR}/models/granite_docling/backend.hip
         ${CMAKE_CURRENT_LIST_DIR}/models/inkling/gemm_dequant_inkling.hip
         ${CMAKE_CURRENT_LIST_DIR}/models/inkling/gemm_q_inkling.hip
         ${CMAKE_CURRENT_LIST_DIR}/models/nemotron_h/gemm_dequant_bolt.hip
@@ -266,6 +273,11 @@ if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
     target_link_libraries(test_gpu_vision PRIVATE tona_vision_hip)
     add_test(NAME gpu_vision COMMAND test_gpu_vision)
     set_tests_properties(gpu_vision PROPERTIES LABELS gpu)
+    add_executable(test_gpu_granite_docling ${CMAKE_CURRENT_LIST_DIR}/tests/test_gpu_granite_docling.hip)
+    target_include_directories(test_gpu_granite_docling PRIVATE ${PROJECT_SOURCE_DIR})
+    target_link_libraries(test_gpu_granite_docling PRIVATE tona_gpu tona_cpu tona_model)
+    add_test(NAME gpu_granite_docling COMMAND test_gpu_granite_docling)
+    set_tests_properties(gpu_granite_docling PROPERTIES LABELS gpu)
     add_executable(tona-vision-gpu ${CMAKE_CURRENT_LIST_DIR}/tools/tona_vision_gpu.hip)
     target_link_libraries(tona-vision-gpu PRIVATE tona_vision_hip)
     # k_qsa_prep with M-RoPE: (p, p, p) and delta 0 bit-identical to the plain RoPE, delta and axes as specified; GPU only
