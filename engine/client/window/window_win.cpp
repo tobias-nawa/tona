@@ -332,7 +332,8 @@ HWND create_host_window(const Spec& s, WindowState& state) {
     wc.cbSize = sizeof wc;
     wc.lpfnWndProc = window_proc;
     wc.hInstance = inst;
-    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    // 32512 is Win32 IDC_ARROW; MAKEINTRESOURCEW matches LoadCursorW even when UNICODE is not defined.
+    wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
     wc.hbrBackground = reinterpret_cast<HBRUSH>(static_cast<INT_PTR>(COLOR_WINDOW + 1));
     wc.lpszClassName = kClassName;
     RegisterClassExW(&wc);
