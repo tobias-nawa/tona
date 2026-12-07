@@ -29,6 +29,7 @@ inline constexpr ModelMemoryProfile kDefaultModelMemory = {"coder-iq1_m", 6.3, 0
 inline constexpr ModelMemoryProfile kModelMemoryTable[] = {
     kDefaultModelMemory,
     {"ornith-1.5-35b-a3b", 3.6, 0.068, 0.35, 8, 18.6, 6.4},
+    {"qwen4-35b-a3b", 4.6, 0.068, 0.35, 8, 18.1, 14.0},
     {"nemotron-bolt-74b-a9b-24gb", 5.8, 0.075, 0.40, 6, 20.4, 6.4},
     {"inkling-2-mini-iq3_s", 3.4, 0.055, 0.30, 8, 12.2, 6.4},
     {"kolibri-1.1-iq2_xs", 3.6, 0.045, 0.35, 6, 19.8, 6.4},

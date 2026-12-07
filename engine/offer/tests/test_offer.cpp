@@ -75,12 +75,16 @@ void test_v1_cards() {
     expect(ministral && ministral->listed && ministral->name == "Ministral 3 14B" &&
                ministral->size_bytes == 8239593024ULL,
            "Ministral 3 14B card and size");
+    const ModelCard* qwen4 = model_card("qwen4-35b-a3b");
+    expect(qwen4 && qwen4->listed && qwen4->name == "Qwen4 35B" &&
+               qwen4->size_bytes == 10948032ULL + 27989660224ULL + 4897230240ULL,
+           "Qwen4 35B-A3B card and size");
 }
 
 void test_cards() {
     size_t listed = 0;
     for (const ModelCard& c : model_cards()) listed += c.listed;
-    expect(listed == 6 && model_cards().size() == 6, "six listed v1.0 launch cards");
+    expect(listed == 7 && model_cards().size() == 7, "seven listed v1.0 launch cards");
     test_v1_cards();
     expect(model_card("nonsense") == nullptr, "unknown model");
     const ModelCard* coder = model_card("coder-iq1_m");
@@ -120,10 +124,10 @@ void test_invariants() {
 void test_rate_at() {
     const ModelCard* ornith = model_card("ornith-1.5-35b-a3b");
     if (!ornith) return expect(false, "Ornith card");
-    expect(ornith->rate_at(2000)->context_tokens == 2000, "exact context");
+    expect(ornith->rate_at(4096)->context_tokens == 4096, "exact context");
     expect(ornith->rate_at(20000)->context_tokens == 16000, "the largest context not above");
-    expect(ornith->rate_at(1)->context_tokens == 2000, "below all: the smallest");
-    const std::optional<double> decode = ornith->rate_at(2000)->decode_tps;
+    expect(ornith->rate_at(1)->context_tokens == 4096, "below all: the smallest");
+    const std::optional<double> decode = ornith->rate_at(4096)->decode_tps;
     expect(decode.has_value() && decode.value() > 100, "Ornith decodes above 100");
 }
 

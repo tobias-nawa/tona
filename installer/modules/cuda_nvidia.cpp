@@ -25,7 +25,7 @@ constexpr int kMinSm = 80;
 // Hard floor allows 8 GB GPUs (~6.0-6.5 GB free after desktop) running Inkling/Ornith with host expert offload
 constexpr double kMinVramGb = 5.5;
 
-// Measured RTX 4090 24 GiB anchors (research/measurements/2026-12-02-v1-rtx4090-suite.md, 4K context medians)
+// Measured RTX 4090 24 GiB anchors (2026-12-07 RTX 4090 final sweep + 2026-12-02 Coder suite, 4K context medians)
 struct CudaAnchor {
     const char* model;
     double decode, prefill;
@@ -34,12 +34,13 @@ struct CudaAnchor {
 };
 constexpr CudaAnchor CUDA_ANCHORS[] = {
     {"coder-iq1_m", 182.5, 2198.0, 4096, {3.52, 0.98, 25.2, 0}},
-    {"ornith-1.5-35b-a3b", 370.0, 8352.0, 4096, {1.17, 0.64, 20.5, 34e3}},
-    {"nemotron-bolt-74b-a9b-24gb", 214.4, 4271.0, 4096, {4.97, 0.30, 17.05, 13e3}},
-    {"inkling-2-mini-iq3_s", 145.4, 3712.0, 4096, {1.50, 0.62, 9.93, 24e3}},
-    {"kolibri-1.1-iq2_xs", 77.4, 3843.0, 4096, {1.54, 0.35, 19.8, 20e3}},
+    {"ornith-1.5-35b-a3b", 390.8, 11200.0, 4096, {1.17, 0.64, 20.5, 34e3}},
+    {"qwen4-35b-a3b", 265.8, 6517.0, 4096, {2.10, 0.64, 18.1, 20e3}},
+    {"nemotron-bolt-74b-a9b-24gb", 333.3, 5820.0, 4096, {4.97, 0.30, 17.05, 13e3}},
+    {"inkling-2-mini-iq3_s", 159.8, 6551.0, 4096, {1.50, 0.62, 9.93, 24e3}},
+    {"kolibri-1.1-iq2_xs", 309.9, 4867.0, 4096, {1.54, 0.35, 19.8, 20e3}},
     {"kolibri-1.1-q4_k_m", 31.8, 77.2, 4096, {2.00, 0.70, 43.50, 20e3}},
-    {"ministral-3-14b", 100.8, 2868.2, 561, {8.24, 0.0, 0.0, 160e3}},
+    {"ministral-3-14b", 99.7, 6088.0, 4096, {8.24, 0.0, 0.0, 160e3}},
 };
 
 Anchor cuda_anchor_of(const CudaAnchor& a) {

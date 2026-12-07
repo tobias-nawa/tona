@@ -1,6 +1,6 @@
 # PC with 24 or 32 GB VRAM, 96 or 128 GB RAM
 
-Status: **concept only**; the RX 9060 XT machine cannot emulate a larger card. Method and source marks:
+Status: **measured on RTX 4090 24 GB** (CUDA backend, all 7 launch models); **concept only** for 32 GB cards and AMD 24 GB cards. Method and source marks:
 [README.md](README.md#how-the-files-estimate).
 
 ## Typical cards
@@ -42,6 +42,20 @@ Open License 1.0" on a Qwen Community License base (research/42-model-licenses.m
   reads per token (0.07 GB).
 - **32 GB:** all experts resident; no CPU expert path, pinning, or PCIe streaming in prefill.
 - **96/128 GB RAM:** pins the large tier whole; the page cache holds the n-gram table and a second model.
+
+## Measured RTX 4090 24 GB (CUDA)
+
+All 6 resident models were measured on the 2026-12-07 release-candidate CUDA sweep (`sm_89`, 24 GB VRAM, 47 GB RAM, `--ctx 16384`); Qwen Coder 58B (`IQ1_M` + MTP, 64 GB RAM) is from [2026-12-02-v1-rtx4090-suite.md](../../research/measurements/2026-12-02-v1-rtx4090-suite.md).
+
+| Model + drafter | VRAM (GB) | 4K prefill (tok/s) | 16K prefill (tok/s) | E2E decode (tok/s) | Placement |
+|---|---:|---:|---:|---:|---|
+| Ornith 1.5 35B-A3B (embedded MTP) | 22.63 | 11,200 | 10,148 | 390.8 | 256/256 resident |
+| Qwen4 35B-A3B (`mtp-Q8_0`) | 23.25 | 6,517 | 6,097 | 265.8 | 256/256 resident, 11.52 GiB PLE in RAM |
+| Nemotron Bolt 74B (`LiLiCorr`) | 23.82 | 5,820 | 5,632 | 333.3 | 496/496 resident, 0.6 GB `tok_embd` in RAM |
+| Kolibri 1.1 (`IQ2_XS`, history spec) | 21.66 | 4,867 | 4,377 | 309.9 | 384/384 resident |
+| Inkling 2 Mini (`DSpark`) | 12.71 | 6,551 | 6,275 | 159.8 | 128/128 resident |
+| Ministral 3 14B (direct) | 11.30 | 6,088 | 5,162 | 99.7 | dense resident |
+| Qwen Coder 58B (`mtp-Q8_0`) | 22.50 | 2,198 | - | 182.5 | LRU expert cache + pinned RAM |
 
 ## Estimates
 
@@ -87,6 +101,6 @@ with it.
 
 1. 24 GB gfx1100: build the micro-benchmarks, then the gfx1200 kernels with `--offload-arch=gfx1100`; the first failures
    name missing instructions (FP8, int4 WMMA). Port in the order of [backends/README.md](../backends/README.md#checks).
-2. NVIDIA: CUDA backend exists ([cuda.md](../backends/cuda.md)), measured on RTX 4090 24 GB across all six launch models ([2026-12-02-v1-rtx4090-suite.md](../../research/measurements/2026-12-02-v1-rtx4090-suite.md), [2026-12-03-ministral3-cuda-rtx4090.md](../../research/measurements/2026-12-03-ministral3-cuda-rtx4090.md)). For 32 GB cards (RTX 5090), benchmark resident decode and prefill and add a report under `research/measurements/`.
+2. NVIDIA: CUDA backend exists ([cuda.md](../backends/cuda.md)), measured on RTX 4090 24 GB across all seven launch models ([2026-12-02-v1-rtx4090-suite.md](../../research/measurements/2026-12-02-v1-rtx4090-suite.md), [2026-12-03-ministral3-cuda-rtx4090.md](../../research/measurements/2026-12-03-ministral3-cuda-rtx4090.md)). For 32 GB cards (RTX 5090), benchmark resident decode and prefill and add a report under `research/measurements/`.
 3. 32 GB cards: set `TONA_EXPERT_SLOTS` to all experts and measure decode without the CPU path (the simplest
    configuration).

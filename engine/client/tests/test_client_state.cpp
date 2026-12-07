@@ -418,8 +418,9 @@ static void test_offer_from_data() {
     const ModelCard* ornith = o.find("ornith-1.5-35b-a3b");
     EXPECT(coder && ornith && coder->name == "Coder" && ornith->name == "Ornith");
     if (!coder || !ornith) return;  // EXPECT records and goes on; the checks below dereference both
-    EXPECT(coder->decode_tok_s == 67.8 && coder->speed_context == 16000 && coder->speed_basis == Basis::Measured);
+    EXPECT(coder->decode_tok_s == 95.1 && coder->speed_context == 16000 && coder->speed_basis == Basis::Measured);
     test_card_rates_are_the_models_own(o);
+    EXPECT(o.find("qwen4-35b-a3b") != nullptr);         // Qwen4 35B-A3B is listed in v1.0
     EXPECT(o.find("inkling-2-mini-iq3_s") != nullptr);  // Inkling Mini is listed in v1.0
     EXPECT(o.find("kolibri-1.1-iq2_xs") != nullptr);    // Kolibri 1.1 is listed in v1.0
     EXPECT(card_strong_in(*coder, "Python") && !card_strong_in(*coder, "Rust"));

@@ -69,13 +69,14 @@ Local chat and Markdown notes via `tona app` ([app/README.md](app/README.md)):
 
 ## Models
 
-Six launch models, all running across AMD HIP, NVIDIA CUDA, and Apple Metal. Models are downloaded from Hugging Face under their own licenses.
+Seven launch models, all running across AMD HIP, NVIDIA CUDA, and Apple Metal. Models are downloaded from Hugging Face under their own licenses.
 
 | Model | Size | Strengths |
 |---|---|---|
 | Inkling 2 Mini | 11.9 GB | Coding, agent tool calls, and math; runs from 8 GB VRAM |
 | Ornith 1.5 35B-A3B | 21.7 GB | Multilingual knowledge and web search (DE/EN/FR/ES), fast coding turns; runs from 8 GB VRAM |
-| Qwen Coder | 62.5 GB | Large coding model for 64 GB RAM PCs (C#, Python, JavaScript); direct answers on 16–24 GB GPUs |
+| Qwen4 35B-A3B | 34.9 GB | Closed-book knowledge (89.2%, 97.9% STEM/CS), multilingual (90.5%), C#/TypeScript/Rust, 1M context, Apache-2.0; fits 16-24 GB GPUs + 32 GB RAM and 32 GB Macs |
+| Qwen Coder | 62.5 GB | Large coding model for 64 GB RAM PCs (C#, Python, JavaScript); direct answers on 16-24 GB GPUs |
 | Ministral 3 14B Instruct | 8.2 GB | Compact multilingual assistant (EN, FR, ES, DE; 100% web-search discipline); fits 12 GB VRAM and 16 GB Macs |
 | Nemotron 3.5 Bolt 74B | 23.0 GB | Closed-book knowledge (EU history, FR/ES) and instruction following |
 | Kolibri 1.1 (`IQ2_XS`) | 21.3 GB | Apache-2.0 German and English assistant for web search and RAG; fits 32 GB RAM and 32 GB Macs |
@@ -86,25 +87,27 @@ Six launch models, all running across AMD HIP, NVIDIA CUDA, and Apple Metal. Mod
 
 | Model | RTX 4060 Ti (8 GB / 32 GB RAM) | RTX 4070 (12 GB / 32 GB RAM) | RX 9060 XT (16 GB / 64 GB RAM) | RTX 4090 (24 GB / 64 GB RAM) | Apple M1 Max (32 GB unified) |
 |---|---:|---:|---:|---:|---:|
-| Inkling 2 Mini | 9 | 81 | 92 | 145 | 27 |
-| Ornith 1.5 35B-A3B | 39 | 113 | 162 | 370 | 62 |
-| Qwen Coder | - | - | 74 | 183 | 10 |
-| Ministral 3 14B Instruct | - | 54 | 35 | 101 | 28 |
-| Nemotron 3.5 Bolt 74B | - | 61 | 72 | 214 | 25 |
-| Kolibri 1.1 | - | - | 77 | 152 | 40 |
+| Inkling 2 Mini | 9 | 81 | 74 | 160 | 27 |
+| Ornith 1.5 35B-A3B | 39 | 113 | 126 | 391 | 63 |
+| Qwen4 35B-A3B | - | - | 95 | 266 | 50 |
+| Qwen Coder | - | - | 95 | 183 | 10 |
+| Ministral 3 14B Instruct | - | 54 | 34 | 100 | 28 |
+| Nemotron 3.5 Bolt 74B | - | 61 | 90 | 333 | 32 |
+| Kolibri 1.1 | - | - | 82 | 310 | 42 |
 
-*`-`: not measured on that test machine; `tona setup` estimates speeds for your actual GPU and RAM.*
+*Server E2E decode with default drafters (M1 Max Ornith 1.5: 63 tok/s raw `b=1`, 58 tok/s E2E including prompt prefill). `-`: not measured on that test machine; RTX 4060 Ti and RTX 4070 figures predate the release-candidate optimizations and will be re-measured. `tona setup` estimates speeds for your actual GPU and RAM.*
 
 ### Prefill (4K prompt, tok/s)
 
 | Model | RTX 4060 Ti (8 GB / 32 GB RAM) | RTX 4070 (12 GB / 32 GB RAM) | RX 9060 XT (16 GB / 64 GB RAM) | RTX 4090 (24 GB / 64 GB RAM) | Apple M1 Max (32 GB unified) |
 |---|---:|---:|---:|---:|---:|
-| Inkling 2 Mini | 50 | 497 | 2,369 | 5,988 | 189 |
-| Ornith 1.5 35B-A3B | 303 | 590 | 5,311 | 8,352 | 614 |
-| Qwen Coder | - | - | 2,453 | 2,198 | 173 |
-| Ministral 3 14B Instruct | - | 1,292 | 2,304 | 6,033 | 171 |
-| Nemotron 3.5 Bolt 74B | - | 444 | 2,208 | 5,763 | 192 |
-| Kolibri 1.1 | - | - | 3,843 | 3,681 | 269 |
+| Inkling 2 Mini | 50 | 497 | 2,466 | 6,551 | 305 |
+| Ornith 1.5 35B-A3B | 303 | 590 | 5,085 | 11,200 | 617 |
+| Qwen4 35B-A3B | - | - | 4,229 | 6,517 | 422 |
+| Qwen Coder | - | - | 2,435 | 2,198 | 173 |
+| Ministral 3 14B Instruct | - | 1,292 | 2,490 | 6,088 | 176 |
+| Nemotron 3.5 Bolt 74B | - | 444 | 2,394 | 5,820 | 214 |
+| Kolibri 1.1 | - | - | 3,770 | 4,867 | 300 |
 
 *4K prompt (~4,096 tokens). Kolibri 1.1 uses the 21.3 GB `IQ2_XS` quantization across RX 9060 XT, RTX 4090, and Apple M1 Max.*
 
@@ -114,6 +117,7 @@ Six launch models, all running across AMD HIP, NVIDIA CUDA, and Apple Metal. Mod
 |---|---:|---:|---:|---:|---:|---:|---:|---|
 | Inkling 2 Mini | 32/32 | 16/18 | 13/20 | 9/10 | 9/10 | 8/10 | 9/10 | Reasoning on (default) |
 | Qwen Coder | 32/32 | 13/18 | 12/20 | 7/10 | 0/10 | 5/10 | 10/10 | Direct answers (skip Rust) |
+| Qwen4 35B-A3B | 32/32 | 7/18 | 7/20 | 8/10 | 6/10 | 5/10 | 9/10 | Direct answers (thinking off) |
 | Ornith 1.5 35B-A3B | 32/32 | 5/18 | 8/20 | 7/10 | 5/10 | 2/10 | 8/10 | Direct answers (fastest turns) |
 
 ### Multilingual knowledge and web search (440 paired DE/EN/FR/ES items)
@@ -121,6 +125,7 @@ Six launch models, all running across AMD HIP, NVIDIA CUDA, and Apple Metal. Mod
 | Model | Size | Overall (440) | Knowledge (240) | Math (80) | Web search (80) | Instruction (40) | DE / EN / FR / ES |
 |---|---:|---:|---:|---:|---:|---:|---|
 | Ornith 1.5 35B-A3B | 21.7 GB | 91.1% | 88.3% | 91.2% | 98.8% | 92.5% | 91.8 / 92.7 / 88.2 / 91.8% |
+| Qwen4 35B-A3B | 34.9 GB | 90.5% | 89.2% | 90.0% | 92.5% | 95.0% | 91.8 / 88.2 / 91.8 / 90.0% |
 | Inkling 2 Mini | 11.9 GB | 88.0% | 81.2% | 92.5% | 98.8% | 97.5% | 87.3 / 86.4 / 88.2 / 90.0% |
 | Kolibri 1.1 (`Q4_K_M`) | 45.5 GB | 88.0% | 82.1% | 92.5% | 98.8% | 92.5% | 89.1 / 90.0 / 85.5 / 87.3% |
 | Nemotron 3.5 Bolt 74B | 23.0 GB | 87.7% | 84.2% | 92.5% | 88.8% | 97.5% | 83.6 / 88.2 / 89.1 / 90.0% |

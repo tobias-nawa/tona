@@ -110,19 +110,19 @@
       "fits": "marginal",
       "variant": "GGUF Q4_K_M + MTP Q8_0",
       "basis": "measured",
-      "notes": "measured at 12 GB VRAM cap on RTX 4090 with 32 GB+ system RAM: PLE table stays in host RAM (11.52 GiB) and cold experts offload (89.0% VRAM hits); 81.2 tok/s w=1 plain decode, 195.5 tok/s w=4 verify decode"
+      "notes": "measured at 12 GB VRAM cap on RX 9060 XT (11.01 GB VRAM, 18.1 GB pinned RAM, 104.0 tok/s E2E MTP decode, 4,188 tok/s 4K prefill) and RTX 4090 (11.86 GB VRAM, 18.7 GB pinned RAM, 144.6 tok/s E2E MTP decode, 2,998 tok/s 4K prefill)"
     },
     "pc-16gb": {
       "fits": "yes",
       "variant": "GGUF Q4_K_M + MTP Q8_0",
       "basis": "measured",
-      "notes": "RX 9060 XT 16 GB + 64 GB RAM: 11.88 GB VRAM at 32K ctx (12.58 GB at 64K ctx), 116-126 expert slots/layer in VRAM, 18.1 GB pinned host memory, 11.52 GiB PLE in RAM; 101.5-105.4 tok/s MTP decode, 3,465 tok/s 13.4K prefill"
+      "notes": "RX 9060 XT 16 GB + 64 GB RAM: 12.69 GB VRAM at 64K ctx, 18.1 GB pinned host memory, 11.52 GiB PLE in RAM; 94.8 tok/s greedy (99.1 tok/s sampled) E2E MTP decode, 4,229 tok/s 4K prefill, 4,424 tok/s 16K prefill"
     },
     "pc-24gb": {
       "fits": "yes",
       "variant": "GGUF Q4_K_M + MTP Q8_0",
       "basis": "measured",
-      "notes": "RTX 4090 24 GB + 47 GB RAM: 23.66 GB VRAM at 32K ctx, all 256/256 experts plus Q8_0 MTP drafter resident in VRAM, 11.52 GiB PLE in host RAM; 227.3-268.3 tok/s MTP decode (202.4 tok/s at 13.4K ctx), 5,454-5,657 tok/s 13.4K prefill, 5,655 tok/s 4K prefill"
+      "notes": "RTX 4090 24 GB + 47 GB RAM: 23.25 GB VRAM at 16K ctx, all 256/256 experts plus Q8_0 MTP drafter resident in VRAM, 11.52 GiB PLE in host RAM; 265.8 tok/s E2E MTP decode, 6,517 tok/s 4K prefill, 6,097 tok/s 16K prefill"
     },
     "pc-32gb": {
       "fits": "yes",
@@ -140,7 +140,7 @@
       "fits": "yes",
       "variant": "GGUF Q4_K_M + MTP Q8_0",
       "basis": "measured",
-      "notes": "Apple M1 Max 32 GB (26.8 GB Metal working set): 20.56 GiB Metal buffer footprint (PLE stays host-only); 39.2-41.3 tok/s plain, 47.4-51.3 tok/s MTP decode"
+      "notes": "Apple M1 Max 32 GB (26.8 GB Metal working set, --ctx 8192): 42.9 tok/s raw b=1, 49.6 tok/s E2E MTP decode, 422.3 tok/s 4K prefill; 16K context exceeds 32 GiB unified memory"
     },
     "mac-64gb+": {
       "fits": "yes",
@@ -223,34 +223,53 @@
       "date": "2026-12-05"
     },
     {
-      "name": "Decode speed on Tona HIP (RX 9060 XT, MTP, rust prompt)",
-      "score": 105.4,
-      "unit": "tok/s",
+      "name": "Multilingual knowledge and web search (440 DE/EN/FR/ES items)",
+      "score": "90.5%",
       "kind": "ours",
-      "source": "research/measurements/2026-12-05-qwen4-35b-a3b-hip-9060xt.md",
-      "variant": "Q4_K_M + MTP Q8_0, KV int8, ctx 32768",
-      "harness": "scripts/bench-openai.py (3 quiet rounds, rust)",
+      "source": "research/measurements/2026-12-05-multilingual-quality-6models-9060xt.md",
+      "variant": "Q4_K_M + MTP Q8_0 on Tona, greedy",
+      "harness": "bench/quality/ (89.2% closed-book knowledge, 97.9% STEM/CS, 91.8% DE and FR)",
       "date": "2026-12-05"
     },
     {
-      "name": "Prefill speed on Tona HIP (RX 9060 XT, 13.4K prompt)",
-      "score": 3465,
+      "name": "Decode speed on Tona HIP (RX 9060 XT, MTP, E2E median)",
+      "score": 94.8,
       "unit": "tok/s",
       "kind": "ours",
-      "source": "research/measurements/2026-12-05-qwen4-35b-a3b-hip-9060xt.md",
-      "variant": "Q4_K_M + MTP Q8_0, KV int8, ctx 32768",
-      "harness": "scripts/bench-openai.py (3 quiet rounds, long)",
-      "date": "2026-12-05"
-    },
-    {
-      "name": "Decode speed on Tona HIP (coding eval median, MTP)",
-      "score": 107.6,
-      "unit": "tok/s",
-      "kind": "ours",
-      "source": "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md",
+      "source": "research/measurements/2026-12-07-final-sweep-rx9060xt.md",
       "variant": "Q4_K_M + MTP Q8_0, KV int8, ctx 65536",
-      "harness": "279 requests of the coding and tool-call eval, decode",
-      "date": "2026-12-05"
+      "harness": "tona-server E2E (3 rounds x csv/rust/explain, greedy)",
+      "date": "2026-12-07"
+    },
+    {
+      "name": "Prefill speed on Tona HIP (RX 9060 XT, 4K prompt)",
+      "score": 4229,
+      "unit": "tok/s",
+      "kind": "ours",
+      "source": "research/measurements/2026-12-07-final-sweep-rx9060xt.md",
+      "variant": "Q4_K_M, KV int8, ctx 32768",
+      "harness": "tona-hip-bench (3 warm rounds, 4096p)",
+      "date": "2026-12-07"
+    },
+    {
+      "name": "Decode speed on Tona Metal (Apple M1 Max 32 GB, MTP, E2E median)",
+      "score": 49.6,
+      "unit": "tok/s",
+      "kind": "ours",
+      "source": "research/measurements/2026-12-07-final-sweep-m1max.md",
+      "variant": "Q4_K_M + MTP Q8_0, ctx 8192",
+      "harness": "tona-server E2E (3 rounds, greedy)",
+      "date": "2026-12-07"
+    },
+    {
+      "name": "Prefill speed on Tona Metal (Apple M1 Max 32 GB, 4K prompt)",
+      "score": 422.3,
+      "unit": "tok/s",
+      "kind": "ours",
+      "source": "research/measurements/2026-12-07-final-sweep-m1max.md",
+      "variant": "Q4_K_M, ctx 8192",
+      "harness": "tona-bench (3 warm rounds, 4096p)",
+      "date": "2026-12-07"
     },
     {
       "name": "Decode speed on Tona CUDA (RTX 4090, MTP, rust prompt)",
@@ -271,34 +290,25 @@
       "variant": "Q4_K_M, 256/256 experts resident",
       "harness": "tona-cuda-bench (3 quiet pairs, 4096p)",
       "date": "2026-12-06"
-    },
-    {
-      "name": "Prefill speed on Tona CUDA (RTX 4090, 13.4K prompt, with MTP KV)",
-      "score": 5454,
-      "unit": "tok/s",
-      "kind": "ours",
-      "source": "research/measurements/2026-12-06-cuda-qwen4-35b-a3b-rtx4090.md",
-      "variant": "Q4_K_M + MTP Q8_0, 256/256 experts resident, ctx 32768",
-      "harness": "scripts/bench-openai.py (3 quiet rounds, long)",
-      "date": "2026-12-06"
     }
   ],
   "soft": {
     "strengths": [
-      "strong on strongly typed languages even with thinking off (C# 9/10, TypeScript 8/10, Rust 6/10, Go 5/10) and 32/32 reliable tool calling",
-      "fast MTP speculative decode (101.5-107.6 tok/s on RX 9060 XT, 47.4-51.3 tok/s on M1 Max) and 3,465 tok/s 13.4K prefill",
+      "highest closed-book knowledge (89.2% Global-MMLU, 97.9% STEM/CS) and 90.5% overall on the 440-item DE/EN/FR/ES suite (91.8% DE and FR)",
+      "strong on strongly typed languages with thinking off (C# 9/10, TypeScript 8/10, Rust 6/10) and 32/32 reliable tool calling",
+      "fast MTP speculative decode (94.8 tok/s RX 9060 XT, 265.8 tok/s RTX 4090, 49.6 tok/s M1 Max) and 1M native context",
       "clean Apache-2.0 license with zero truncation loops (0/247) when using the native Qwen4Format chat template"
     ],
     "weaknesses": [
-      "32.90 GB file size (including 11.52 GiB PLE table) requires 32 GB+ host RAM alongside a 16 GB GPU or a 32 GB+ Mac",
+      "34.9 GB total file size with MTP (32.9 GB model including 11.52 GiB PLE table) requires 32 GB+ host RAM alongside a 16 GB GPU or a 32 GB+ Mac",
       "with thinking off, Python (7/18) and JavaScript (7/20) trail Coder (13/18, 12/20) and Inkling-2-Mini (16/18, 13/20)"
     ],
     "behavior": "concise and direct with Qwen4Format reasoning effort off (0/247 truncated attempts); sensitive to exact chat template formatting (requires Reasoning effort preamble and compact <think></think>)",
     "maturity": "released 2026-12"
   },
   "tona_fit": {
-    "verdict": "candidate",
-    "reason": "Clean Apache-2.0 license, fast MTP decode (101.5-107.6 tok/s on RX 9060 XT, 47.4-51.3 tok/s on M1 Max), 32/32 tool calls, and 42/78 coding (beating Ornith 1.5 by +7 tasks and leading non-reasoning models in TypeScript and Rust). Strong candidate for Tona's catalog alongside Inkling-2-Mini and Coder.",
+    "verdict": "offer",
+    "reason": "Clean Apache-2.0 license, #1 closed-book knowledge (89.2%, 97.9% STEM/CS, 90.5% overall multilingual), 32/32 tool calls, strong C#/TypeScript/Rust (9/10, 8/10, 6/10), and fast MTP decode across HIP, CUDA, and Metal.",
     "blockers": []
   },
   "open_questions": [
@@ -330,11 +340,29 @@
       "note": "symmetric 110-task coding and tool-call evaluation on Tona"
     },
     {
+      "url": "research/measurements/2026-12-05-multilingual-quality-6models-9060xt.md",
+      "kind": "own",
+      "checked": "2026-12-05",
+      "note": "symmetric 440-item DE/EN/FR/ES multilingual quality evaluation"
+    },
+    {
       "url": "research/measurements/2026-12-06-cuda-qwen4-35b-a3b-rtx4090.md",
       "kind": "own",
       "checked": "2026-12-06",
       "note": "RTX 4090 CUDA bring-up, resident-MTP VRAM planning, kernel optimization A/B, and Ornith 1.5 Rule 1 check"
+    },
+    {
+      "url": "research/measurements/2026-12-07-final-sweep-rx9060xt.md",
+      "kind": "own",
+      "checked": "2026-12-07",
+      "note": "final 7-model RX 9060 XT 16 GB and 12 GB sweep and agent-health audit"
+    },
+    {
+      "url": "research/measurements/2026-12-07-final-sweep-m1max.md",
+      "kind": "own",
+      "checked": "2026-12-07",
+      "note": "final 6-model Apple M1 Max 32 GB Metal sweep"
     }
   ],
-  "last_checked": "2026-12-06"
+  "last_checked": "2026-12-07"
 }

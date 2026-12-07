@@ -187,7 +187,7 @@ void test_pc_anchor() {
     expect(m != nullptr, "the reference PC has a module");
     if (!m) return;
     const Estimate e = m->estimate(h, m->recommend(h), "coder-iq1_m");
-    expect(e.decode.lo <= 67.8 && 67.8 <= e.decode.hi && e.width < 0.151, "the anchor machine gets the anchor's rate");
+    expect(e.decode.lo <= 95.1 && 95.1 <= e.decode.hi && e.width < 0.151, "the anchor machine gets the anchor's rate");
 }
 
 void test_port_and_updates() {
@@ -226,8 +226,8 @@ void test_defaults_and_toggles() {
            "any listed catalog model can be chosen");
     toggle_model(sel, "ministral-3-14b", kClass);
     expect(!toggle_model(sel, "nonexistent-model", kClass), "an unknown model cannot be chosen");
-    expect(default_drafter("coder-iq1_m") == "mtp" && default_drafter("inkling-2-mini-iq3_s") == "dflash" &&
-               default_drafter("ornith-1.5-35b-a3b") == "none",
+    expect(default_drafter("coder-iq1_m") == "mtp" && default_drafter("qwen4-35b-a3b") == "mtp" &&
+               default_drafter("inkling-2-mini-iq3_s") == "dflash" && default_drafter("ornith-1.5-35b-a3b") == "none",
            "drafters");
     toggle_model(sel, "inkling-2-mini-iq3_s", kClass);
     const Settings k = apply_selection({}, sel);
@@ -291,13 +291,12 @@ void test_names() {
     expect(selection_from_names({{}, {}, {"ornith"}}, kClass, sel, err) &&
                sel.models == std::vector<std::string>{"ornith-1.5-35b-a3b"},
            "--models ornith: the alternative alone");
-    expect(!selection_from_names({{"documents"}, {}, {}}, kClass, sel, err) && err.code == kExitTaskComing,
-           "a coming task: exit 6");
+    expect(!selection_from_names({{"documents"}, {}, {}}, kClass, sel, err) && err.code == kExitTaskComing, "coming");
     expect(!selection_from_names({{"coding"}, {"klingon"}, {}}, kClass, sel, err) && err.code == kExitUsage,
-           "an unknown language: exit 2");
-    expect(!selection_from_names({{}, {}, {"gpt"}}, kClass, sel, err) && err.code == kExitUsage,
-           "an unknown model: exit 2");
-    expect(resolve_model("Coder") == "coder-iq1_m" && resolve_model("nemotron-bolt") == "nemotron-bolt-74b-a9b-24gb" &&
+           "bad lang");
+    expect(!selection_from_names({{}, {}, {"gpt"}}, kClass, sel, err) && err.code == kExitUsage, "bad model");
+    expect(resolve_model("Coder") == "coder-iq1_m" && resolve_model("qwen4") == "qwen4-35b-a3b" &&
+               resolve_model("nemotron-bolt") == "nemotron-bolt-74b-a9b-24gb" &&
                resolve_model("inkling") == "inkling-2-mini-iq3_s" && resolve_model("kolibri") == "kolibri-1.1-iq2_xs" &&
                resolve_model("ministral") == "ministral-3-14b",
            "v1.0 model names resolve");

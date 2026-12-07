@@ -476,6 +476,15 @@ Seen in listings, not opened (titles only): 2610.38095 Nemotron 3.5 Super/Lightn
 
 No vLLM PR for expert offloading to CPU RAM appeared on the first page of "moe offload" results (all hits were DeepSeek-V4.1/ROCm datacenter work).
 
+## 2026-12-07: v1.0 release backend and server techniques
+
+| Date | Paper | Key statement | Relevance | Status |
+|---|---|---|---|---|
+| 2026-11 | [CoPyro, arXiv 2611.27217](https://arxiv.org/abs/2611.27217) | Prompt and generated suffix/n-gram copy drafter for speculative decoding without a neural draft pass | **high** | tested and dropped on HIP Coder/Qwen4: short-horizon copy matches added overhead without net gain over existing suffix automaton + MTP/DFlash2 |
+| 2024-05 | [Mamba-2 SSD, arXiv 2405.21060](https://arxiv.org/abs/2405.21060) | Structured State Space Duality expresses chunked SSM prefill as matmul blocks (`B @ C^T` intra-chunk + state recurrence) instead of sequential token scans | **high** | adopted in Metal Wave 9 (`bolt` Mamba-2 SSD chunked prefill, [2026-12-07-metal-prefill-wave9-m1max.md](measurements/2026-12-07-metal-prefill-wave9-m1max.md)) |
+| 2024-03 | [Sarathi-Serve, arXiv 2403.02310](https://arxiv.org/abs/2403.02310) | Time-budgeted chunked prefill splits long prompts into fixed-latency slices so concurrent decode streams and newly arriving short requests do not stall behind long prefill | **high** | adopted in server (`#175` + `#184` time-budgeted prefill slices and slice-boundary admission: 64K short-request TTFT `38.82 s -> 0.81 s`, active decode max gap `-42.4%`) |
+| 2023-07 | [FlashAttention-2, arXiv 2307.08691](https://arxiv.org/abs/2307.08691) | Tiled online-softmax attention with outer query-block parallelism and `BK=32` K/V tiles to keep shared-memory traffic and register pressure low on prefill and Flash-Decoding split-K | **high** | adopted in Metal Wave 8 (`BK=32` FA2 tiled prefill, [2026-12-07-metal-prefill-wave8-m1max.md](measurements/2026-12-07-metal-prefill-wave8-m1max.md)) and CUDA/HIP attention kernels |
+
 ## 2026-12-02 (week 49): screening of arXiv 2026-11-29 to 2026-12-01 and GitHub 2026-12-01 (titles and abstracts read; numbers are the authors')
 
 Screened: 125 new arXiv hits (20 settled on 2026-11-29, 105 on 2026-11-30 to 2026-12-01; all titles read, top 30 abstracts read), 725 GitHub PRs of 2026-12-01 (467 titles read across llama.cpp, ggml, MLX, ROCm and keyword-matched vLLM/SGLang; remaining 258 by keyword filter; top 11 PR bodies read), and 94 GitHub issues of 2026-12-01 (all titles read, top 4 bodies read). Decisions: [papers-screened.tsv](papers-screened.tsv). Open candidate PRs added to [papers-watch.tsv](papers-watch.tsv).

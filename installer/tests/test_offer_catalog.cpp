@@ -21,7 +21,7 @@ int main() {
         for (const auto& f : e->files) sum += f.size;
         expect(sum == card.size_bytes, card.id + ": card size equals the pinned files");
     }
-    for (const char* id : {"ornith-1.5-35b-a3b", "nemotron-bolt-74b-a9b-24gb"})
+    for (const char* id : {"ornith-1.5-35b-a3b", "qwen4-35b-a3b", "nemotron-bolt-74b-a9b-24gb"})
         expect(tona::install::find_profile(id) != nullptr, std::string(id) + " has an expert profile");
     if (fails) return 1;
     std::puts("offer catalog: all passed");

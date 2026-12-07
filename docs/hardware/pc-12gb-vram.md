@@ -35,7 +35,21 @@ ROCm support list: <https://rocm.docs.amd.com/en/latest/release/gpu_os_support.h
 | 32 GB | page cache plus NVMe, slow | Gyro-Coder (21.4 GB): 10 GB VRAM plus 12 GB RAM; 27B IQ3_XXS (10.1 GB) only at 32K context or less (KV 1.07 GB) | Groot-19B IQ4_XS (10.9 GB) with 2 GB in RAM; Ornith IQ3_XXS (15.3 GB) with 5 GB in RAM |
 | 16 GB | not recommended | Gyro-Coder possible with 10 GB in RAM | recommended: Groot IQ4_XS; Ornith IQ3_XXS |
 
-Measured on RTX 4070 12 GB ([2026-12-03-cuda-rtx4070-12gb-suite.md](../../research/measurements/2026-12-03-cuda-rtx4070-12gb-suite.md), [2026-12-03-cuda-rtx4070-12gb-inkling-offload.md](../../research/measurements/2026-12-03-cuda-rtx4070-12gb-inkling-offload.md)): Ornith 1.5 (113 tok/s), Inkling 2 Mini with host-RAM offload (81 tok/s), Nemotron 3.5 Bolt (61 tok/s), and Ministral 3 14B (54 tok/s, resident) all run on 12 GB cards. On 8 GB cards, Ornith 1.5 runs via MoE offload (39 tok/s on RTX 4060 Ti 8 GB, [2026-12-03-cuda-rtx4060ti-8gb.md](../../research/measurements/2026-12-03-cuda-rtx4060ti-8gb.md)).
+Measured on RTX 4070 12 GB ([2026-12-03-cuda-rtx4070-12gb-suite.md](../../research/measurements/2026-12-03-cuda-rtx4070-12gb-suite.md), [2026-12-03-cuda-rtx4070-12gb-inkling-offload.md](../../research/measurements/2026-12-03-cuda-rtx4070-12gb-inkling-offload.md)): Ornith 1.5 (113 tok/s decode), Inkling 2 Mini with host-RAM offload (81 tok/s decode), Nemotron 3.5 Bolt (61 tok/s decode), and Ministral 3 14B (54 tok/s decode, resident) all run on 12 GB cards. On 8 GB cards, Ornith 1.5 runs via MoE offload (39 tok/s decode on RTX 4060 Ti 8 GB, [2026-12-03-cuda-rtx4060ti-8gb.md](../../research/measurements/2026-12-03-cuda-rtx4060ti-8gb.md)).
+
+### Measured 12 GB cap spot checks (`TONA_VRAM_GB=12`)
+
+Measured on RX 9060 XT (`hip-gfx1200`, [2026-12-07-final-sweep-rx9060xt.md](../../research/measurements/2026-12-07-final-sweep-rx9060xt.md)) and RTX 4090 (`cuda`, 2026-12-07 release-candidate sweep, 4K warm prefill and server E2E greedy decode):
+
+| Model + drafter | RX 9060 XT 12 GB VRAM | RX 9060 XT 12 GB E2E decode (tok/s) | RX 9060 XT 12 GB 4K prefill (tok/s) | RTX 4090 12 GB VRAM | RTX 4090 12 GB E2E decode (tok/s) | RTX 4090 12 GB 4K prefill (tok/s) |
+|---|---:|---:|---:|---:|---:|---:|
+| Ornith 1.5 35B-A3B (embedded MTP) | 11.06 GB | 122.8 | 5,056 | 11.97 GB | 134.2 | 637 |
+| Qwen4 35B-A3B (`mtp-Q8_0`) | 11.01 GB | 104.0 | 4,188 | 11.86 GB | 144.6 | 2,998 |
+| Kolibri 1.1 (`IQ2_XS`, direct) | 11.88 GB | 80.9 | 3,738 | - | - | - |
+| Inkling 2 Mini (`DSpark`) | 10.85 GB | 67.2 | 2,178 | 10.93 GB | 30.7 | 735 |
+| Ministral 3 14B (direct) | 10.69 GB | 34.2 | 1,117 | 10.65 GB | 99.6 | 5,504 |
+
+On 12 GB CUDA cards, `tona setup` disables DSpark by default on Inkling 2 Mini because plain decode (`94.3 tok/s` raw `w=1` under `TONA_VRAM_GB=12` on RTX 4090, `81 tok/s` on RTX 4070) outperforms PCIe-offloaded DSpark verification (`30.7 tok/s`).
 
 ## Expert strategy
 

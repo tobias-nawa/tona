@@ -82,13 +82,10 @@ struct ModelBytes {
     Traffic traffic;
 };
 constexpr ModelBytes MODEL_BYTES[] = {
-    {"coder-iq1_m", {3.52, 0.98, 25.2, KV_READ_CODER}},
-    {"ornith-1.5-35b-a3b", {1.17, 0.64, 20.5, KV_ORNITH}},
-    {"nemotron-bolt-74b-a9b-24gb", {4.97, 0.30, 17.05, KV_BOLT}},
-    {"inkling-2-mini-iq3_s", {1.50, 0.62, 9.93, 24e3}},
-    {"kolibri-1.1-iq2_xs", {1.54, 0.35, 19.8, 20e3}},
-    {"kolibri-1.1-q4_k_m", {2.00, 0.70, 43.50, 20e3}},
-    {"ministral-3-14b", {8.24, 0.0, 0.0, 160e3}},
+    {"coder-iq1_m", {3.52, 0.98, 25.2, KV_READ_CODER}}, {"ornith-1.5-35b-a3b", {1.17, 0.64, 20.5, KV_ORNITH}},
+    {"qwen4-35b-a3b", {2.10, 0.64, 18.1, 20e3}},        {"nemotron-bolt-74b-a9b-24gb", {4.97, 0.30, 17.05, KV_BOLT}},
+    {"inkling-2-mini-iq3_s", {1.50, 0.62, 9.93, 24e3}}, {"kolibri-1.1-iq2_xs", {1.54, 0.35, 19.8, 20e3}},
+    {"kolibri-1.1-q4_k_m", {2.00, 0.70, 43.50, 20e3}},  {"ministral-3-14b", {8.24, 0.0, 0.0, 160e3}},
 };
 constexpr const char* CURVE_MODEL = "coder-iq1_m";  // the model the pin step above was measured with
 

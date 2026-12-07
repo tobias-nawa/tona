@@ -53,20 +53,21 @@ void test_tasks_need_one() {
 void test_model_list_moves_and_toggles() {
     Session s(amd_pc());
     s.keys(kToModels);
-    SEE(s, "1 of 6");
+    SEE(s, "1 of 7");
     SEE(s, "Inkling Mini");
+    SEE(s, "Qwen4 35B");
     SEE(s, "Kolibri 1.1");
     SEE(s, "Ministral 3 14B");
     s.keys("down");
-    SEE(s, "2 of 6");
-    s.keys("down down down down down");  // ends at the last row
-    SEE(s, "6 of 6");
+    SEE(s, "2 of 7");
+    s.keys("down down down down down down");  // ends at the last row
+    SEE(s, "7 of 7");
     s.keys("k");
-    SEE(s, "5 of 6");
+    SEE(s, "6 of 7");
     s.keys("j");
-    SEE(s, "6 of 6");
-    s.keys("up up up up up");  // back to the first
-    SEE(s, "1 of 6");
+    SEE(s, "7 of 7");
+    s.keys("up up up up up up");  // back to the first
+    SEE(s, "1 of 7");
     SEE(s, "To download 33.6 GB");
     s.keys("down down space");  // 3rd model (Coder) on
     SEE(s, "[x] Coder");
