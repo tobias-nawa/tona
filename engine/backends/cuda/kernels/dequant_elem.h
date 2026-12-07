@@ -51,6 +51,21 @@ __device__ constexpr DevTbl<uint8_t, 128> c_ksigns = to_dev_tbl(tona::tables::ks
 __device__ constexpr DevTbl<int8_t, 16> c_kvalues = to_dev_tbl(tona::tables::kvalues_iq4nl);
 __device__ constexpr DevTbl<uint64_t, 128> c_kmask3 = make_kmask3();
 
+__host__ __device__ constexpr uint32_t pack4_i8(int8_t a, int8_t b, int8_t c, int8_t d) {
+    return static_cast<uint32_t>(static_cast<uint8_t>(a)) | (static_cast<uint32_t>(static_cast<uint8_t>(b)) << 8) |
+           (static_cast<uint32_t>(static_cast<uint8_t>(c)) << 16) |
+           (static_cast<uint32_t>(static_cast<uint8_t>(d)) << 24);
+}
+
+__device__ __forceinline__ uint4 iq4nl_lut() {
+    using tona::tables::kvalues_iq4nl;
+    constexpr uint32_t w0 = pack4_i8(kvalues_iq4nl[0], kvalues_iq4nl[1], kvalues_iq4nl[2], kvalues_iq4nl[3]);
+    constexpr uint32_t w1 = pack4_i8(kvalues_iq4nl[4], kvalues_iq4nl[5], kvalues_iq4nl[6], kvalues_iq4nl[7]);
+    constexpr uint32_t w2 = pack4_i8(kvalues_iq4nl[8], kvalues_iq4nl[9], kvalues_iq4nl[10], kvalues_iq4nl[11]);
+    constexpr uint32_t w3 = pack4_i8(kvalues_iq4nl[12], kvalues_iq4nl[13], kvalues_iq4nl[14], kvalues_iq4nl[15]);
+    return make_uint4(w0, w1, w2, w3);
+}
+
 static inline void upload_quant_tables() {}
 
 __device__ __forceinline__ uint16_t ld_u16(const uint8_t* p) {
@@ -328,6 +343,33 @@ __device__ __forceinline__ float deq_elem_iq(uint32_t type, const uint8_t* src, 
 __device__ __forceinline__ float dequant_elem(uint32_t type, const uint8_t* src, int i) {
     if (type <= 14 || type == 30) return deq_elem_std(type, src, i);
     return deq_elem_iq(type, src, i);
+}
+
+__device__ __forceinline__ int32_t apply_sign_mask(uint32_t g, uint32_t m) {
+    return static_cast<int32_t>((g ^ m) + (m & 0x01010101u));
+}
+
+__device__ __forceinline__ uint32_t sign_mask4(uint32_t s) {
+    const uint32_t b = ((s & 0xFu) * 0x00204081u) & 0x01010101u;
+    return b * 0xFFu;
+}
+
+__device__ __forceinline__ void apply_sign7_pair(uint32_t g0, uint32_t g1, uint32_t s7, int32_t& w0, int32_t& w1) {
+    const uint32_t s = s7 | ((__popc(s7) & 1u) << 7);
+    w0 = apply_sign_mask(g0, sign_mask4(s));
+    w1 = apply_sign_mask(g1, sign_mask4(s >> 4));
+}
+
+template <bool Staged>
+__device__ __forceinline__ uint32_t ld_iq32(const uint32_t* p, int idx) {
+    if constexpr (Staged) return p[idx];
+    return __ldg(&p[idx]);
+}
+
+template <bool Staged>
+__device__ __forceinline__ uint64_t ld_iq64(const uint64_t* p, int idx) {
+    if constexpr (Staged) return p[idx];
+    return __ldg(&p[idx]);
 }
 
 }  // namespace tona::cuda::kern

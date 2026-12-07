@@ -377,11 +377,48 @@ inline bool expert_pair_enabled() {
     return on;
 }
 
+// Paired coalesced Q4_K / Q6_K expert kernels run the exact same bodies as the single launches (L = 8 sequential fmaf
+// order matching tona::cpu::experts_ffn_fix bit-for-bit).
+static __global__ void k_q4k_exp_w32_coal_pair(MatvecPairArgs p) {
+    q4k_exp_w32_coal_body(blockIdx.z != 0 ? pair_second_args(p) : p.a0);
+}
+
+static __global__ void k_q4k_exp_l8_coal_pair(MatvecPairArgs p) {
+    q4k_exp_l8_coal_body(blockIdx.z != 0 ? pair_second_args(p) : p.a0);
+}
+
+static __global__ void k_q6k_exp_smem_pair(MatvecPairArgs p) {
+    q6k_exp_smem_body(blockIdx.z != 0 ? pair_second_args(p) : p.a0);
+}
+
+inline bool launch_exp_fast_pair(uint32_t type, const MatvecPairArgs& p, cudaStream_t st) {
+    if (!p.a0.exp_ids) return false;
+    const int nw = (p.a0.n_work > 0) ? p.a0.n_work : (p.a0.nb * p.a0.n_used);
+    if (nw <= 0) return true;
+    const int max_r = (p.a0.out_rows > p.out_rows1) ? p.a0.out_rows : p.out_rows1;
+    if (type == 12 && is_q4k_aligned(p.a0) && is_q4k_aligned(pair_second_args(p))) {
+        if (p.a0.k >= 1024) {
+            k_q4k_exp_w32_coal_pair<<<dim3((max_r + 3) / 4, nw, 2), 128, 0, st>>>(p);
+            return true;
+        }
+        if (p.a0.k >= 256) {
+            k_q4k_exp_l8_coal_pair<<<dim3((max_r + 15) / 16, nw, 2), 128, 0, st>>>(p);
+            return true;
+        }
+    }
+    if (type == 14 && is_q6k_aligned(p.a0) && is_q6k_aligned(pair_second_args(p))) {
+        k_q6k_exp_smem_pair<<<dim3((max_r + 3) / 4, nw, 2), 128, 0, st>>>(p);
+        return true;
+    }
+    return false;
+}
+
 // The paired grids of two same-typed matvecs sharing the quantized input (xq/meta) or the FP32 input; false when none
 // applies
 inline bool launch_pair_typed(uint32_t type0, uint32_t type1, const MatvecPairArgs& p, cudaStream_t st) {
     if (type0 != type1) return false;
     if (q8_dense_fast_applies(type0, p.a0)) return launch_dense_fast_pair(type0, p, st);
+    if (launch_exp_fast_pair(type0, p, st)) return true;
     if (type0 == 0) return launch_f32_pair(p, st);
     if ((p.a0.k % 32) != 0) return false;
     if (type0 == 12) return launch_q8_pair_typed<12>(p, st);

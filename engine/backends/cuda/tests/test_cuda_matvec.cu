@@ -32,6 +32,80 @@ uint16_t f16_bits(float v) {
     return b;
 }
 
+void patch_f16_scales(uint8_t* p, int blk, int n, int off, std::uniform_real_distribution<float>& d) {
+    for (int b = 0; b < n; b++) {
+        const uint16_t h = f16_bits(d(rng));
+        std::memcpy(p + b * blk + off, &h, 2);
+    }
+}
+
+int blk_stride(uint32_t type) {
+    switch (type) {
+        case 8:
+            return 34;
+        case 16:
+            return 66;
+        case 17:
+            return 74;
+        case 18:
+            return 98;
+        case 19:
+            return 50;
+        case 21:
+            return 110;
+        case 22:
+            return 82;
+        default:
+            return 18;
+    }
+}
+
+void patch_iq1m_scales(uint8_t* p, int k, std::uniform_real_distribution<float>& d) {
+    for (int b = 0; b < k / 256; b++) {
+        const uint16_t h = f16_bits(d(rng));
+        for (int s = 0; s < 4; s++) {
+            uint16_t v = 0;
+            std::memcpy(&v, p + b * 56 + 48 + 2 * s, 2);
+            v = static_cast<uint16_t>((v & 0x0FFFu) | (((h >> (4 * s)) & 0xFu) << 12));
+            std::memcpy(p + b * 56 + 48 + 2 * s, &v, 2);
+        }
+    }
+}
+
+void patch_row_scales(uint32_t type, uint8_t* p, int k, std::uniform_int_distribution<int>& byte,
+                      std::uniform_int_distribution<int>& sc, std::uniform_real_distribution<float>& d) {
+    if (type == 40) {
+        for (int b = 0; b < k / 64; b++)
+            for (int s = 0; s < 4; s++) p[b * 36 + s] = (uint8_t)sc(rng);
+        return;
+    }
+    if (type == 30) {
+        for (int i = 0; i < k; i++) {
+            const float f = d(rng) * (byte(rng) < 128 ? -1.0f : 1.0f);
+            uint32_t u = 0;
+            std::memcpy(&u, &f, 4);
+            const uint16_t h = (uint16_t)(u >> 16);
+            std::memcpy(p + 2 * i, &h, 2);
+        }
+        return;
+    }
+    if (type == 13) {
+        patch_f16_scales(p, 176, k / 256, 0, d);
+        patch_f16_scales(p, 176, k / 256, 2, d);
+        return;
+    }
+    if (type == 14) {
+        patch_f16_scales(p, 210, k / 256, 208, d);
+        return;
+    }
+    if (type == 29) {
+        patch_iq1m_scales(p, k, d);
+        return;
+    }
+    const int n = (type == 8 || type == 20) ? k / 32 : type == 42 ? k / 64 : k / 256;
+    patch_f16_scales(p, blk_stride(type), n, 0, d);
+}
+
 // Random rows of a block format; scales finite and small
 std::vector<uint8_t> random_rows(uint32_t type, int64_t rows, int k) {
     const int64_t rb = tona::type_row_bytes(type, k);
@@ -39,27 +113,7 @@ std::vector<uint8_t> random_rows(uint32_t type, int64_t rows, int k) {
     std::uniform_int_distribution<int> byte(0, 255), sc(0x20, 0x48);
     std::uniform_real_distribution<float> d(0.001f, 0.02f);
     for (auto& v : w) v = (uint8_t)byte(rng);
-    for (int64_t r = 0; r < rows; r++) {
-        uint8_t* p = w.data() + r * rb;
-        if (type == 40)
-            for (int b = 0; b < k / 64; b++)
-                for (int s = 0; s < 4; s++) p[b * 36 + s] = (uint8_t)sc(rng);
-        if (type == 8 || type == 16) {
-            const int blk = type == 8 ? 34 : 66, n = type == 8 ? k / 32 : k / 256;
-            for (int b = 0; b < n; b++) {
-                const uint16_t h = f16_bits(d(rng));
-                std::memcpy(p + b * blk, &h, 2);
-            }
-        }
-        if (type == 30)
-            for (int i = 0; i < k; i++) {
-                const float f = d(rng) * (byte(rng) < 128 ? -1.0f : 1.0f);
-                uint32_t u = 0;
-                std::memcpy(&u, &f, 4);
-                const uint16_t h = (uint16_t)(u >> 16);
-                std::memcpy(p + 2 * i, &h, 2);
-            }
-    }
+    for (int64_t r = 0; r < rows; r++) patch_row_scales(type, w.data() + r * rb, k, byte, sc, d);
     return w;
 }
 
@@ -277,29 +331,124 @@ int check_lut() {
     return bad ? 1 : 0;
 }
 
+template <uint32_t T>
+void run_old_q8(const kern::MatvecArgs& a) {
+    switch (a.nb) {
+        case 1:
+            kern::dispatch_q8_lanes<T, 1>(a, nullptr);
+            return;
+        case 2:
+            kern::dispatch_q8_lanes<T, 2>(a, nullptr);
+            return;
+        case 3:
+            kern::dispatch_q8_lanes<T, 3>(a, nullptr);
+            return;
+        case 4:
+            kern::dispatch_q8_lanes<T, 4>(a, nullptr);
+            return;
+        default:
+            kern::dispatch_q8_lanes<T, 8>(a, nullptr);
+            return;
+    }
+}
+
+template <uint32_t T>
+int check_dense_kquant(int rows, int k, bool bench) {
+    Case c;
+    setup(c, T, rows, k, 8);
+    int fails = 0;
+    const std::string shape = "kquant " + std::to_string(T) + " " + std::to_string(rows) + "x" + std::to_string(k);
+    for (int nb : {1, 2, 3, 4, 8}) {
+        kern::MatvecArgs a = c.a;
+        a.nb = nb;
+        a.y = c.y_old.as<float>();
+        run_old_q8<T>(a);
+        a.y = c.y_new.as<float>();
+        kern::launch_matvec(T, a, nullptr);
+        cuda_check(cudaDeviceSynchronize(), "kquant");
+        fails += compare(c, (size_t)nb * rows, shape + " nb " + std::to_string(nb));
+        if (!bench) continue;
+        const double gb = (double)a.row_bytes * rows / 1e9;
+        const double old_bw = gb / time_ms([&] { run_old_q8<T>(a); }, 50) * 1e3;
+        const double new_bw = gb / time_ms([&] { kern::launch_matvec(T, a, nullptr); }, 50) * 1e3;
+        std::printf("BENCH %s nb %d (GB/s): old %.0f -> new %.0f\n", shape.c_str(), nb, old_bw, new_bw);
+    }
+    return fails;
+}
+
+template <uint32_t T>
+int check_exp_type(int rows, int k, int n_expert, int n_used, bool per_token, bool bench) {
+    Case c;
+    setup(c, T, rows, k, 4 * n_used, n_expert);
+    DevBuf ids((size_t)4 * n_used * 4);
+    std::vector<int> h, perm(n_expert);
+    for (int t = 0; t < 4; t++) {
+        for (int e = 0; e < n_expert; e++) perm[e] = e;
+        std::shuffle(perm.begin(), perm.end(), rng);
+        h.insert(h.end(), perm.begin(), perm.begin() + n_used);
+    }
+    cuda_check(cudaMemcpy(ids.raw(), h.data(), h.size() * 4, cudaMemcpyHostToDevice), "ids");
+    auto run_old = [&](const kern::MatvecArgs& a, int nw) {
+        if constexpr (T == 14)
+            kern::k_q6k_exp_smem<<<dim3((a.out_rows + 3) / 4, nw), 128>>>(a);
+        else if constexpr (T == 20 || T == 42)
+            kern::k_matvec_q8_exp<T, 8><<<dim3((a.out_rows + 7) / 8, nw), 64>>>(a);
+        else
+            kern::k_matvec_q8_exp_w32<T><<<dim3((a.out_rows + 3) / 4, nw), 128>>>(a);
+    };
+    int fails = 0;
+    for (int nb : {1, 4}) {
+        kern::MatvecArgs a = c.a;
+        a.nb = nb, a.n_used = n_used, a.x_div = per_token ? n_used : 1, a.exp_ids = ids.as<int>();
+        const int nw = nb * n_used;
+        a.y = c.y_old.as<float>();
+        run_old(a, nw);
+        a.y = c.y_new.as<float>();
+        kern::launch_matvec(T, a, nullptr);
+        cuda_check(cudaDeviceSynchronize(), "exp_type");
+        fails += compare(c, (size_t)nw * rows, "exp type " + std::to_string(T) + " nb " + std::to_string(nb));
+        if (!bench) continue;
+        const double gb = (double)a.row_bytes * rows * nw / 1e9;
+        const double old_bw = gb / time_ms([&] { run_old(a, nw); }, 40) * 1e3;
+        const double new_bw = gb / time_ms([&] { kern::launch_matvec(T, a, nullptr); }, 40) * 1e3;
+        std::printf("BENCH exp type %u %dx%d nb %d (GB/s): old %.0f -> new %.0f\n", T, rows, k, nb, old_bw, new_bw);
+    }
+    return fails;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     const bool bench = argc > 1 && std::strcmp(argv[1], "--bench") == 0;
     int fails = check_lut();
-    fails += check_dense<40>(18560, 4096, bench);              // Bolt ssm_in
-    fails += check_dense<40>(4096, 8192, bench);               // Bolt ssm_out
-    fails += check_dense<40>(12288, 4096, bench);              // drafter gate, up
-    fails += check_dense<40>(4096, 12288, bench);              // drafter down
-    fails += check_dense<40>(1000, 512, bench);                // L = 8, rows not a multiple of 16
-    fails += check_dense<40>(8200, 1024, bench);               // 2 tiles per block, last block partial
-    fails += check_dense<40>(1000, 1024, bench);               // 4 tiles per block, last block partial
-    fails += check_dense<8>(4096, 4096, bench);                // Bolt attention q, o
-    fails += check_dense<8>(1024, 4096, bench);                // Bolt latent down
-    fails += check_dense<8>(4096, 1024, bench);                // Bolt latent up
-    fails += check_dense<8>(131072, 4096, bench);              // LM head
-    fails += check_dense<16>(5376, 4096, bench);               // Bolt shared expert up
-    fails += check_dense<16>(4096, 5376, bench);               // Bolt shared expert down
-    fails += check_dense<30>(4096, 4096, bench);               // drafter q, o (BF16)
-    fails += check_dense<30>(256, 4096, bench);                // drafter k, v
-    fails += check_dense<30>(1027, 4096, bench);               // rows not a multiple of 4
-    fails += check_experts(2048, 1024, 496, 9, true, bench);   // Bolt expert up (input per token)
-    fails += check_experts(1024, 2048, 496, 9, false, bench);  // Bolt expert down (input per item)
+    fails += check_dense<40>(18560, 4096, bench);                  // Bolt ssm_in
+    fails += check_dense<40>(4096, 8192, bench);                   // Bolt ssm_out
+    fails += check_dense<40>(12288, 4096, bench);                  // drafter gate, up
+    fails += check_dense<40>(4096, 12288, bench);                  // drafter down
+    fails += check_dense<40>(1000, 512, bench);                    // L = 8, rows not a multiple of 16
+    fails += check_dense<40>(8200, 1024, bench);                   // 2 tiles per block, last block partial
+    fails += check_dense<40>(1000, 1024, bench);                   // 4 tiles per block, last block partial
+    fails += check_dense<8>(4096, 4096, bench);                    // Bolt attention q, o
+    fails += check_dense<8>(1024, 4096, bench);                    // Bolt latent down
+    fails += check_dense<8>(4096, 1024, bench);                    // Bolt latent up
+    fails += check_dense<8>(131072, 4096, bench);                  // LM head
+    fails += check_dense<16>(5376, 4096, bench);                   // Bolt shared expert up
+    fails += check_dense<16>(4096, 5376, bench);                   // Bolt shared expert down
+    fails += check_dense<30>(4096, 4096, bench);                   // drafter q, o (BF16)
+    fails += check_dense<30>(256, 4096, bench);                    // drafter k, v
+    fails += check_dense<30>(1027, 4096, bench);                   // rows not a multiple of 4
+    fails += check_dense_kquant<14>(3075, 2304, bench);            // Inkling Q6_K attn (odd n_sb, partial blk)
+    fails += check_experts(2048, 1024, 496, 9, true, bench);       // Bolt expert up (input per token)
+    fails += check_experts(1024, 2048, 496, 9, false, bench);      // Bolt expert down (input per item)
+    fails += check_exp_type<14>(2048, 512, 64, 8, false, bench);   // Ornith Q6_K down_exps
+    fails += check_exp_type<20>(2304, 1152, 64, 8, false, bench);  // Inkling IQ4_NL down_exps
+    fails += check_exp_type<42>(2304, 1152, 64, 8, false, bench);  // Inkling Q2_0 down_exps
+    fails += check_exp_type<17>(2304, 2304, 64, 8, true, bench);   // Inkling IQ2_XS gate_up
+    fails += check_exp_type<18>(2304, 2304, 64, 8, true, bench);   // Inkling IQ3_XXS gate_up
+    fails += check_exp_type<19>(2304, 2304, 64, 8, true, bench);   // Inkling IQ1_S gate_up
+    fails += check_exp_type<21>(2304, 2304, 64, 8, true, bench);   // Inkling IQ3_S gate_up
+    fails += check_exp_type<22>(2304, 2304, 64, 8, true, bench);   // Inkling IQ2_S gate_up
+    fails += check_exp_type<29>(2304, 2304, 64, 8, true, bench);   // IQ1_M gate_up
     std::printf(fails ? "test_cuda_matvec: %d FAILED\n" : "test_cuda_matvec: ok\n", fails);
     return fails ? 1 : 0;
 }

@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 
+#include "backends/cuda/kernels/dequant_q8.h"
 #include "base/env.h"
 
 namespace tona::cuda::kern {
@@ -28,6 +29,8 @@ struct DeltaNetArgs {
     int nb;
     float eps;
     bool use_sigmoid_gate = false;
+    int8_t* out_xq = nullptr;    // optional [nb, v_heads * S] fused Q8_1 output (head_dim == 128)
+    Q8Meta* out_meta = nullptr;  // optional [nb, v_heads * (S / 32)] fused Q8_1 metadata
 };
 
 __device__ __forceinline__ float dn_sigmoid(float x) { return 1.0f / (1.0f + expf(-x)); }
@@ -54,7 +57,12 @@ __device__ __forceinline__ void dn_norm_gate_128(const DeltaNetArgs& a, int vh, 
             const float nw = a.norm_w ? a.norm_w[threadIdx.x] : 1.0f;
             const float z = a.z[(b * a.v_heads + vh) * S + threadIdx.x];
             const float g = a.use_sigmoid_gate ? dn_sigmoid(z) : dn_silu(z);
-            a.out[(b * a.v_heads + vh) * S + threadIdx.x] = v * inv * nw * g;
+            const float yv = v * inv * nw * g;
+            a.out[(b * a.v_heads + vh) * S + threadIdx.x] = yv;
+            if (a.out_xq) {
+                const int sub = (b * a.v_heads + vh) * (S >> 5) + (threadIdx.x >> 5);
+                q8_quant_warp_sub(yv, threadIdx.x & 31, a.out_xq + static_cast<int64_t>(sub) * 32, a.out_meta + sub);
+            }
         }
         __syncthreads();
     }
@@ -253,7 +261,12 @@ __global__ void k_dn_norm_gate_128(DeltaNetArgs a) {
         const float nw = a.norm_w ? a.norm_w[threadIdx.x] : 1.0f;
         const float z = a.z[(b * a.v_heads + vh) * S + threadIdx.x];
         const float g = a.use_sigmoid_gate ? dn_sigmoid(z) : dn_silu(z);
-        a.out[(b * a.v_heads + vh) * S + threadIdx.x] = v * inv * nw * g;
+        const float yv = v * inv * nw * g;
+        a.out[(b * a.v_heads + vh) * S + threadIdx.x] = yv;
+        if (a.out_xq) {
+            const int sub = (b * a.v_heads + vh) * (S >> 5) + (threadIdx.x >> 5);
+            q8_quant_warp_sub(yv, threadIdx.x & 31, a.out_xq + static_cast<int64_t>(sub) * 32, a.out_meta + sub);
+        }
         __syncthreads();
     }
 }

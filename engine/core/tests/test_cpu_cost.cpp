@@ -93,6 +93,42 @@ void test_unpinned_every_layer() {
     EXPECT(flaps == 0);
 }
 
+void test_below_base() {
+    CpuCost c(60, true);
+    for (int i = 0; i < 200; i++) c.observe(4, 4 * 24.0);
+    EXPECT(c.ratio() < 0.45 && c.ratio() > 0.35);
+    EXPECT(c.us() < 26.0 && c.us() > 22.0);
+    // skipped() decays load spikes above 1.0 only and must not erase a sub-1.0 ratio
+    const double r_before = c.ratio();
+    for (int i = 0; i < 200; i++) c.skipped();
+    EXPECT(c.ratio() == r_before);
+    // Lower floor clamp at kMin * base
+    for (int i = 0; i < 300; i++) c.observe(4, 4 * 1.0);
+    EXPECT(c.ratio() >= CpuCost::kMin && c.ratio() < CpuCost::kMin + 0.01);
+    EXPECT(c.us() >= 60 * CpuCost::kMin && c.us() < 60 * (CpuCost::kMin + 0.01));
+    // Subsequent load still ramps up and recovers
+    for (int i = 0; i < 200; i++) c.observe(4, 4 * 800.0);
+    EXPECT(c.us() > 300);
+    for (int i = 0; i < 5000; i++) c.skipped();
+    EXPECT(c.us() == 60);
+}
+
+void test_per_token_scaling() {
+    CpuCost c(30.0, true, 10.0);  // 30 us at nb=1, 60 us at nb=4
+    EXPECT(c.us(1) == 30.0);
+    EXPECT(c.us(4) == 60.0);
+    // Observing the expected cost across mixed nb keeps ratio_ at 1.0
+    for (int i = 0; i < 100; i++) {
+        c.observe(4, 4 * 30.0, 1);
+        c.observe(4, 4 * 60.0, 4);
+    }
+    EXPECT(c.ratio() > 0.99 && c.ratio() < 1.01);
+    // Half the expected cost adapts ratio_ down to ~0.5 for both widths
+    for (int i = 0; i < 200; i++) c.observe(4, 4 * 30.0, 4);
+    EXPECT(c.us(1) > 14.0 && c.us(1) < 16.0);
+    EXPECT(c.us(4) > 29.0 && c.us(4) < 31.0);
+}
+
 }  // namespace
 
 int main() {
@@ -102,6 +138,8 @@ int main() {
         test_fixed_plan();
         test_closed_loop();
         test_unpinned_every_layer();
+        test_below_base();
+        test_per_token_scaling();
         return tona::test::finish("cpu_cost");
     });
 }

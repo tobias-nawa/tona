@@ -103,9 +103,14 @@ void Pass::dn_recur(Dispatch& d, const Layer& L, int i, Recurrent& r, const DnIn
               n1(256));
     }
     d.run("dn_l2", {s_.conv}, p, n1(ceil_div(2ull * h.dn_k_heads * in.nb, 4)), n1(128));
-    // 8 simdgroups of 8 state rows each per threadgroup: 128 rows in 2 threadgroups per V head
-    d.run("dn_step", {r.dn_state[i], r.dn_state[i], s_.conv, in.alpha, in.beta, w_.vec(L.dt_bias), w_.vec(L.a), out}, p,
-          MTLSizeMake(2, nv, 1), n1(256));
+    if (env::integer("TONA_METAL_DN_SUB8", 1) != 0)
+        d.run(in.nb <= 8 ? "dn_step_sub8_dec" : "dn_step_sub8",
+              {r.dn_state[i], r.dn_state[i], s_.conv, in.alpha, in.beta, w_.vec(L.dt_bias), w_.vec(L.a), out}, p,
+              MTLSizeMake(8, nv, 1), n1(128));
+    else
+        d.run("dn_step",
+              {r.dn_state[i], r.dn_state[i], s_.conv, in.alpha, in.beta, w_.vec(L.dt_bias), w_.vec(L.a), out}, p,
+              MTLSizeMake(2, nv, 1), n1(256));
 }
 
 void Pass::replay_dn(id<MTLComputeCommandEncoder> enc, SeqState& st, int m) {

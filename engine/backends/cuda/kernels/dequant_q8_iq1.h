@@ -6,23 +6,26 @@
 
 namespace tona::cuda::kern {
 
-template <>
-__device__ __forceinline__ void decode_sub_q8<17>(const uint8_t* row, int sub, Dec32& o) {
+template <bool Staged = false>
+__device__ __forceinline__ void decode_iq2xs(const uint8_t* row, int sub, Dec32& o, const uint64_t* grid) {
     const uint8_t* b = row + (sub >> 3) * 74;
     const int ib = sub & 7;
     const uint32_t q0 = ld_u32_a2(b + 2 + 8 * ib), q1 = ld_u32_a2(b + 6 + 8 * ib);
 #pragma unroll
     for (int l = 0; l < 4; ++l) {
         const uint32_t q = ((l < 2 ? q0 : q1) >> (16 * (l & 1))) & 0xFFFFu;
-        const uint64_t g = __ldg(&c_iq2xs_grid.v[q & 511u]);
-        const uint64_t mk = __ldg(&c_kmask3.v[q >> 9]);
-        o.w[2 * l] = apply_sign_mask(static_cast<uint32_t>(g), static_cast<uint32_t>(mk));
-        o.w[2 * l + 1] = apply_sign_mask(static_cast<uint32_t>(g >> 32), static_cast<uint32_t>(mk >> 32));
+        const uint64_t g = ld_iq64<Staged>(grid, static_cast<int>(q & 511u));
+        apply_sign7_pair(static_cast<uint32_t>(g), static_cast<uint32_t>(g >> 32), q >> 9, o.w[2 * l], o.w[2 * l + 1]);
     }
     const int sc = b[66 + ib];
     const float d = __fmul_rn(fp16_bits_to_f32(ld_u16(b)), 0.125f);
     o.s_lo = __fmul_rn(d, static_cast<float>(1 + 2 * (sc & 0xF)));
     o.s_hi = __fmul_rn(d, static_cast<float>(1 + 2 * (sc >> 4)));
+}
+
+template <>
+__device__ __forceinline__ void decode_sub_q8<17>(const uint8_t* row, int sub, Dec32& o) {
+    decode_iq2xs<false>(row, sub, o, c_iq2xs_grid.v);
 }
 
 // IQ1_S: signed ternary grid, s = d (1 + 2 scale), offset b = s delta with delta = +-0.125 from qh bit 15

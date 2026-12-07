@@ -1,6 +1,7 @@
 # Contributing
 
 [AGENTS.md](AGENTS.md) is the full contract (gates, measuring, commit format) for humans and coding agents.
+[GOVERNANCE.md](GOVERNANCE.md) documents project governance, roles, and access continuity.
 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) applies. Open the repository in your coding agent; you answer for every line.
 
 ## Quick start
@@ -20,7 +21,21 @@ Requirements: [docs/contribute/development.md](docs/contribute/development.md). 
 - `feat` or `perf`: an issue with the label `accepted` first; CI checks it. Undiscussed work may be closed.
 - A clear bug fix: an issue, or `Fixes #n` in the text. The title ends in `(#n)` and the text has `Closes #n`; CI checks both.
 - Docs, a typo, a broken link: open the pull request directly.
-- Issues labeled `good first issue`: write the solution yourself, no AI-generated one.
+- Issues labeled `help-wanted` or `good first issue`: small, self-contained tasks suitable for new contributors (write the solution yourself, no AI-generated one).
+
+## Coding standards and testing policy
+
+| Language | Style guide and automated enforcement |
+|---|---|
+| C++23, HIP, CUDA, Objective-C++ | `.clang-format` (`clang-format` 22.1.8), `.clang-tidy`, `-Wall -Wextra -Werror` (`/W4` on MSVC), plus file/function size, complexity, layer, and architecture-isolation gates (`tools/gates/`) |
+| Python | `ruff.toml` (`ruff` lint and format) |
+| Go (`app/`) | `gofmt` and `go vet` |
+| Shell | `shellcheck` |
+| Documentation | [docs/contribute/style.md](docs/contribute/style.md) plus `tools/gates/md_links.py`, `tools/gates/english.py`, and `tools/gates/hidden_chars.py` |
+
+All coding standards are enforced automatically via `.pre-commit-config.yaml`, `just lint`, and CI (`.github/workflows/check.yml`, `.github/workflows/tests.yml`). Rare inline suppressions (`NOLINT`, `noqa`) must name the specific rule and state the reason on that line.
+
+Formal testing policy: all major new functionality and bug fixes must add automated tests to the corresponding test suite (`engine/*/tests/`, `installer/tests/`, `app/`, or `tools/tests/`). Pull requests must keep host statement coverage above the recorded floor and cover at least 80% of changed lines (`just coverage origin/main`; [docs/contribute/testing.md](docs/contribute/testing.md)).
 
 ## Pick a path
 
@@ -65,6 +80,7 @@ records, CPU code. The maintainer runs what needs the GPU; run `python3 tools/se
 - Fill in the [template](.github/PULL_REQUEST_TEMPLATE.md) completely (`tools/gates/pr_text.py`,
   `tools/gates/prior_art.py`). Engine code needs "Prior art" (skill `research-before-building`).
 - Measurements follow rule 2 of [AGENTS.md](AGENTS.md#rules-that-are-never-negotiable). The reference platform (AMD RX 9060 XT) never gets slower or worse.
+- Derive memory reserves, chunk sizes, split counts, and hardware names from device queries, continuous formulas, or startup calibration rather than hardcoded per-machine constants, and place model-specific backend code under `engine/backends/<name>/models/<arch>/` ([docs/contribute/development.md](docs/contribute/development.md#formulas-over-hardware-magic-numbers-and-backend-layout)).
 - Never weaken a test, gate, or golden (saved reference output) to get through; if a reference changes on purpose, re-record and explain.
 - Discuss in the issue first before touching the GPU safety path (kernel-to-CPU wait), the signature check in
   `engine/update/` or quantization numerics.
@@ -97,9 +113,9 @@ yourself: tools invent package names.
 
 ## What happens to contributions
 
-The maintainer reviews in the order of accepted issues and merges by squash. First reply within 14 days
+The maintainer reviews in the order of accepted issues and merges by squash ([GOVERNANCE.md](GOVERNANCE.md)). First reply within 14 days
 ([README](README.md#support)). We may close a pull request or issue that ignores this page, and block accounts that
-repeatedly send unreviewed or unverified work. Checklist: [docs/contribute/verification.md](docs/contribute/verification.md#reviewing-a-pull-request-from-someone-else).
+repeatedly send unreviewed or unverified work. Code review standards and checklist: [docs/contribute/verification.md](docs/contribute/verification.md#reviewing-a-pull-request-from-someone-else).
 
 Policies that shaped this one: [LLVM](https://llvm.org/docs/AIToolPolicy.html),
 [Linux kernel](https://docs.kernel.org/process/generated-content.html),

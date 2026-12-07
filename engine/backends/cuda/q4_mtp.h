@@ -65,6 +65,7 @@ private:
     void init_head(cudaStream_t st);
     void sync_vocab(Q4MtpSlot& s, const std::vector<int32_t>& tokens, int32_t next, cudaStream_t st);
     void encode_gr(const DevGR& gr, float* R_buf, float* inj_out, int nb, cudaStream_t st);
+    void encode_mtp_in(int nb, cudaStream_t st);
     void encode_qsa_proj(int slot, int nb, bool kv_only, cudaStream_t st);
     void encode_qsa(int slot, int nb, bool kv_only, cudaStream_t st);
     void encode_moe_head(int slot, int nb, bool copy_hout, cudaStream_t st);
@@ -84,7 +85,7 @@ private:
 
     backend::MtpVocabMap vocab_;
     DevBuf trunc_head_, map_dev_;
-    DevBuf m_step_, m_toks_, m_hvalid_, m_hin_, m_mx_, m_mq_, m_mmeta_, m_mr_, m_mlog_;
+    DevBuf m_step_, m_step_last_, m_toks_, m_hvalid_, m_hin_, m_mx_, m_mq_, m_mmeta_, m_mr_, m_mlog_;
     DevBuf pick_part_, pick_out_;
     PinnedBuf h_pick_, h_mlog_;
     std::vector<Q4MtpSlot> slots_;
