@@ -9,12 +9,14 @@ import { EngineControl } from "./engine.js";
 import { Notes } from "./notes.js";
 import { Scheduled } from "./scheduled.js";
 import { Search } from "./search.js";
+import { Sources } from "./sources.js";
 
 const $ = (id) => document.getElementById(id);
 
 let current = null; // id of the open chat, or null for a new one
 const list = new ChatList(open);
 const notes = new Notes(screen);
+const sources = new Sources(screen);
 let selectTab = null;
 let pickSection = null;
 const scheduled = new Scheduled({
@@ -157,6 +159,9 @@ function tabs() {
     if (name === "notes") {
       notes.show();
     }
+    if (name === "sources") {
+      sources.show();
+    }
     for (const t of all) {
       const on = t === name;
       $(`tab-${t}`).setAttribute("aria-selected", String(on));
@@ -206,6 +211,7 @@ function setRail(openRail) {
 
 function openSettings() {
   checkEngine();
+  sources.loadForget();
   $("settings").showModal();
 }
 

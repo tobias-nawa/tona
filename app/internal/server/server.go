@@ -19,6 +19,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/modelctl"
 	"github.com/tobias-nawa/tona/app/internal/notes"
 	"github.com/tobias-nawa/tona/app/internal/schedule"
+	"github.com/tobias-nawa/tona/app/internal/sources"
 )
 
 // DefaultPort of tona-app: next to the engine's 8662, clear of 8663 (the engine's fallback port) and of the test
@@ -35,6 +36,7 @@ type Config struct {
 	Engine   *engine.Client
 	Chats    *chats.Store
 	Notes    *notes.Store
+	Sources  *sources.Store        // nil: sources routes answer unavailable
 	Schedule *schedule.Store       // nil: scheduled routes answer unavailable
 	Clock    *schedule.Clock       // nil: no startup catch-up summary
 	Search   Searcher              // nil: the search route answers that it is not available
@@ -71,6 +73,7 @@ func New(cfg Config) http.Handler {
 	s.searchRoutes(mux)
 	s.noteChatRoutes(mux)
 	s.scheduledRoutes(mux)
+	s.sourceRoutes(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "No such API route.")
 	})

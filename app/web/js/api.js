@@ -143,3 +143,44 @@ function dispatch(block, onEvent) {
     onEvent(name, JSON.parse(data.join("\n")));
   }
 }
+
+// Sources: IDs travel in the URL path (32 hex digits); uploaded files travel as raw binary bodies.
+const sid = (id) => encodeURIComponent(id);
+
+export const sourcesApi = {
+  list: (query, kind) => json("GET", `/api/sources?${q({ q: query, kind })}`),
+  get: (id) => json("GET", `/api/sources/${sid(id)}`),
+  text: (id) => json("GET", `/api/sources/${sid(id)}/text`),
+  keep: (id, keep) => json("PUT", `/api/sources/${sid(id)}/keep`, { keep }),
+  remove: (id) => json("DELETE", `/api/sources/${sid(id)}`),
+  settings: () => json("GET", "/api/sources/settings"),
+  setForget: (days) => json("PUT", "/api/sources/settings", { forget_days: days }),
+  async upload(file) {
+    const res = await fetch(`/api/sources?${q({ name: file.name })}`, {
+      method: "POST",
+      headers: { "X-Tona-App": "1", "Content-Type": "application/octet-stream" },
+      credentials: "same-origin",
+      body: file,
+    });
+    if (!res.ok) {
+      throw await errorOf(res);
+    }
+    return res.json();
+  },
+  // download saves the stored original as a browser download, never rendered on this origin.
+  async download(id, name) {
+    const res = await call("GET", `/api/sources/${sid(id)}/original`);
+    saveBlob(await res.blob(), name);
+  },
+};
+
+export function saveBlob(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}

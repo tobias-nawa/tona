@@ -17,6 +17,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/enginectl"
 	"github.com/tobias-nawa/tona/app/internal/notes"
+	"github.com/tobias-nawa/tona/app/internal/sources"
 )
 
 const (
@@ -29,11 +30,13 @@ const (
 var testToken = strings.Repeat("ab", 32)
 
 type fixture struct {
-	h      http.Handler
-	store  *chats.Store
-	notes  *notes.Store
-	cookie *http.Cookie
-	cfg    Config
+	h        http.Handler
+	store    *chats.Store
+	notes    *notes.Store
+	files    *sources.Store
+	filesDir string
+	cookie   *http.Cookie
+	cfg      Config
 }
 
 // newFixture builds the handler against the engine at engineURL and signs in once.
@@ -69,8 +72,13 @@ func newFixtureControl(t *testing.T, engineURL, key string, ctl *enginectl.Contr
 		t.Fatal(err)
 	}
 	runner := &agent.Runner{Engine: eng, Notes: pages, History: hist, Confirms: &agent.Confirms{}}
-	f := &fixture{store: store, notes: pages}
-	f.cfg = Config{Port: testPort, Token: testToken, Engine: eng, Chats: store, Notes: pages, Control: ctl, Agent: runner, Web: web}
+	filesDir := filepath.Join(t.TempDir(), "sources")
+	files, err := sources.Open(filesDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fixture{store: store, notes: pages, files: files, filesDir: filesDir}
+	f.cfg = Config{Port: testPort, Token: testToken, Engine: eng, Chats: store, Notes: pages, Sources: files, Control: ctl, Agent: runner, Web: web}
 	f.h = New(f.cfg)
 	f.login(t)
 	return f
