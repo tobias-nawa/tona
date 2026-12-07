@@ -67,6 +67,9 @@ void KolibriPrefillEngine::alloc_workspace() {
 
     dev_bytes_ = 0;
     dev_bytes_ += alloc_d(toks_, C * sizeof(int32_t));
+    dev_bytes_ += alloc_d(inv_freq_, 64 * sizeof(double));
+    k_kolibri_init_inv_freq<<<1, 64, 0, copy_stream_.get()>>>(inv_freq_.as<double>(), h_.rope_base);
+    copy_stream_.sync();
     dev_bytes_ += alloc_d(r_, C * d * sizeof(float));
     dev_bytes_ += alloc_d(y_, C * d * sizeof(float));
     dev_bytes_ += alloc_d(x16_, C * x_w * sizeof(__half));
@@ -149,7 +152,7 @@ void KolibriPrefillEngine::run_sliding(KolibriSeqState& st, const KolibriDevLaye
     }
     k_kolibri_sliding_prep_pf<<<dim3(nh + nkv, n), 128, 0, s>>>(
         {q_.as<float>(), dl.attn.q_norm.as<float>(), k_.as<float>(), dl.attn.k_norm.as<float>(), v_.as<float>(),
-         pf_k_.as<__half>(), pf_v_.as<__half>(), st.pos, prev, nh, nkv, h_.rms_eps, h_.rope_base});
+         pf_k_.as<__half>(), pf_v_.as<__half>(), inv_freq_.as<double>(), st.pos, prev, nh, nkv, h_.rms_eps});
 
     const float scale = 1.0f / std::sqrt(static_cast<float>(h_.head_dim));
     k_kolibri_sliding_attn_pf<<<dim3(nkv, (n + 3) / 4), 384, 0, s>>>({q_.as<float>(), pf_k_.as<__half>(),
@@ -208,7 +211,7 @@ void KolibriPrefillEngine::run_sparse(KolibriSeqState& st, const KolibriDevLayer
                                  layout_.max_blk,
                                  static_cast<int>(max_ctx_),
                                  layout_.raw_cap};
-        launch_kolibri_sparse_score(sa, sb, s);
+        launch_kolibri_sparse_score_pf(sa, sb, s);
     }
 
     const float scale = 1.0f / std::sqrt(static_cast<float>(h_.head_dim));

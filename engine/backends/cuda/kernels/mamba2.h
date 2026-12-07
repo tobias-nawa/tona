@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 
+#include "backends/cuda/kernels/dequant_q8.h"
 #include "backends/cuda/kernels/ops.h"
 
 namespace tona::cuda::kern {
@@ -254,9 +255,37 @@ struct MambaGateNormArgs {
     int in_proj_dim;
     float eps;
     float in_scale;
+    int8_t* xq = nullptr;     // optional [nb, inner] Q8 output for decode
+    Q8Meta* xmeta = nullptr;  // optional [nb, inner / 32] Q8 meta for decode
 };
 
-// Fused y *= silu(z * in_scale) + per-group RMSNorm. Grid: (groups, nb), block = 256.
+__device__ __forceinline__ void mamba_gnorm_write_q8(const MambaGateNormArgs& a, float* yg, const float* wg, int off,
+                                                     int b, float inv) {
+    const int tid = threadIdx.x;
+    const int warp = tid >> 5, lane = tid & 31;
+    const int subs = (a.inner / a.groups) >> 5;
+    const int sub_base = b * (a.inner >> 5) + (off >> 5);
+    for (int sub = warp; sub < subs; sub += 8) {
+        const int i = sub * 32 + lane;
+        const float v = yg[i] * inv * wg[i];
+        yg[i] = v;
+        float amax = fabsf(v);
+#pragma unroll
+        for (int sh = 16; sh > 0; sh >>= 1) amax = fmaxf(amax, __shfl_xor_sync(0xFFFFFFFFu, amax, sh));
+        const float d = __fdiv_rn(amax, 127.0f);
+        const int32_t q = (d > 0.0f) ? max(-127, min(127, __float2int_rn(__fdiv_rn(v, d)))) : 0;
+        const int sg = sub_base + sub;
+        a.xq[sg * 32 + lane] = static_cast<int8_t>(q);
+        int32_t hsum = q;
+#pragma unroll
+        for (int sh = 8; sh > 0; sh >>= 1) hsum += __shfl_xor_sync(0xFFFFFFFFu, hsum, sh);
+        const int32_t s0 = __shfl_sync(0xFFFFFFFFu, hsum, 0);
+        const int32_t s1 = __shfl_sync(0xFFFFFFFFu, hsum, 16);
+        if (lane == 0) a.xmeta[sg] = {d, static_cast<int16_t>(s0), static_cast<int16_t>(s1)};
+    }
+}
+
+// Fused y *= silu(z * in_scale) + per-group RMSNorm (+ optional F16 or Q8 output). Grid: (groups, nb), block = 256.
 static __global__ void k_mamba_gate_gnorm(MambaGateNormArgs a) {
     const int g = blockIdx.x;
     const int b = blockIdx.y;
@@ -284,6 +313,10 @@ static __global__ void k_mamba_gate_gnorm(MambaGateNormArgs a) {
     }
     __syncthreads();
     const float inv = ws[0];
+    if (a.xq && a.xmeta && (gsz & 31) == 0) {
+        mamba_gnorm_write_q8(a, yg, wg, off, b, inv);
+        return;
+    }
     __half* y16 = a.y_f16 ? (a.y_f16 + static_cast<int64_t>(b) * a.inner + off) : nullptr;
     for (int i = tid; i < gsz; i += blockDim.x) {
         const float v = yg[i] * inv * wg[i];

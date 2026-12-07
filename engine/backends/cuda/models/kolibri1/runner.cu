@@ -31,8 +31,10 @@ size_t KolibriRunner::alloc_scratch() {
     const size_t akv = static_cast<size_t>(h_.n_head_kv) * h_.head_dim;
     const size_t nu = B * h_.n_expert_used;
     size_t n = 0;
+    const size_t sp = static_cast<size_t>(attn_splits_);
     const std::pair<DevBuf*, size_t> spec[] = {
         {&sc_.step, sizeof(kern::StepParams)},
+        {&sc_.inv_freq, 64 * sizeof(double)},
         {&sc_.r, B * d * sizeof(float)},
         {&sc_.xn, B * d * sizeof(float)},
         {&sc_.y, B * d * sizeof(float)},
@@ -42,9 +44,9 @@ size_t KolibriRunner::alloc_scratch() {
         {&sc_.t_k, B * akv * sizeof(float)},
         {&sc_.t_v, B * akv * sizeof(float)},
         {&sc_.t_o, B * aq * sizeof(float)},
-        {&sc_.part_o, B * aq * kKolibriAttnSplits * sizeof(float)},
-        {&sc_.part_m, B * h_.n_head * kKolibriAttnSplits * sizeof(float)},
-        {&sc_.part_l, B * h_.n_head * kKolibriAttnSplits * sizeof(float)},
+        {&sc_.part_o, B * aq * sp * sizeof(float)},
+        {&sc_.part_m, B * h_.n_head * sp * sizeof(float)},
+        {&sc_.part_l, B * h_.n_head * sp * sizeof(float)},
         {&sc_.qo_q, B * aq},
         {&sc_.qo_m, B * (aq / 32) * sizeof(kern::Q8Meta)},
         {&sc_.q_route, B * kKolibriRouteMax * kNvfp4HeadBytes},
@@ -86,8 +88,10 @@ KolibriRunner::KolibriRunner(const DeviceInfo& dev, const KolibriWeights& w, con
       h_(m.hp()),
       layout_(compute_kolibri_seq_layout(h_, max_ctx)),
       max_ctx_(max_ctx),
-      slots_(std::max(1, seqs)) {
+      slots_(std::max(1, seqs)),
+      attn_splits_(pick_kolibri_splits(dev_, h_)) {
     alloc_bytes_ += alloc_scratch();
+    k_kolibri_init_inv_freq<<<1, 64, 0, stream_.get()>>>(sc_.inv_freq.as<double>(), h_.rope_base);
     for (auto& s : slots_) alloc_bytes_ += s.alloc(h_, layout_, max_ctx_, stream_.get());
     if (!w_.resident()) {
         offload_ = std::make_unique<KolibriOffload>(w_, h_);
@@ -144,11 +148,11 @@ void KolibriRunner::run_sliding(KolibriSeqState& st, const KolibriDevLayer& dl, 
                              sc_.t_v.as<float>(),
                              st.ring[l],
                              sc_.step.as<kern::StepParams>(),
+                             sc_.inv_freq.as<double>(),
                              nh,
                              nkv,
                              layout_.ring_cap,
-                             h_.rms_eps,
-                             h_.rope_base};
+                             h_.rms_eps};
     k_kolibri_sliding_prep<<<dim3(nh + nkv, nb), 128, 0, s>>>(pa);
 
     const SlidingAttnArgs aa{sc_.t_q.as<float>(),
@@ -162,10 +166,11 @@ void KolibriRunner::run_sliding(KolibriSeqState& st, const KolibriDevLayer& dl, 
                              nkv,
                              static_cast<int>(h_.window),
                              layout_.ring_cap,
+                             attn_splits_,
                              1.0f / std::sqrt(static_cast<float>(h_.head_dim))};
-    k_kolibri_sliding_attn_s1<<<dim3(nkv, nb, kKolibriAttnSplits), 384, 0, s>>>(aa);
+    k_kolibri_sliding_attn_s1<<<dim3(nkv, nb, attn_splits_), 384, 0, s>>>(aa);
     k_kolibri_attn_split_s2<<<dim3(nh, nb), 128, 0, s>>>(sc_.part_o.as<float>(), sc_.part_m.as<float>(),
-                                                         sc_.part_l.as<float>(), sc_.t_o.as<float>(), nh);
+                                                         sc_.part_l.as<float>(), sc_.t_o.as<float>(), nh, attn_splits_);
     const int aq = nh * static_cast<int>(h_.head_dim);
     kern::launch_quantize_q8(sc_.t_o.as<float>(), sc_.qo_q.as<int8_t>(), sc_.qo_m.as<kern::Q8Meta>(), aq, nb, s);
     launch_dense_mv(dl.attn.o, sc_.t_o.as<float>(), sc_.qo_q.as<int8_t>(), sc_.qo_m.raw(), sc_.y.as<float>(), nb);
@@ -233,11 +238,11 @@ void KolibriRunner::run_sparse(KolibriSeqState& st, const KolibriDevLayer& dl, u
                             sc_.t_o.as<float>(),
                             nh,
                             nkv,
-                            kKolibriAttnSplits,
+                            attn_splits_,
                             1.0f / std::sqrt(static_cast<float>(h_.head_dim))};
-    k_kolibri_sparse_attn_s1<<<dim3(nkv, nb, kKolibriAttnSplits), 384, 0, s>>>(aa);
+    k_kolibri_sparse_attn_s1<<<dim3(nkv, nb, attn_splits_), 384, 0, s>>>(aa);
     k_kolibri_attn_split_s2<<<dim3(nh, nb), 128, 0, s>>>(sc_.part_o.as<float>(), sc_.part_m.as<float>(),
-                                                         sc_.part_l.as<float>(), sc_.t_o.as<float>(), nh);
+                                                         sc_.part_l.as<float>(), sc_.t_o.as<float>(), nh, attn_splits_);
     const int aq = nh * static_cast<int>(h_.head_dim);
     kern::launch_quantize_q8(sc_.t_o.as<float>(), sc_.qo_q.as<int8_t>(), sc_.qo_m.as<kern::Q8Meta>(), aq, nb, s);
     launch_dense_mv(dl.attn.o, sc_.t_o.as<float>(), sc_.qo_q.as<int8_t>(), sc_.qo_m.raw(), sc_.y.as<float>(), nb);

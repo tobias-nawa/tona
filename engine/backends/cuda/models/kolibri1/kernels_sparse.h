@@ -106,14 +106,13 @@ struct SparseScoreArgs {
     int raw_cap;
 };
 
-__device__ __forceinline__ void load_q_route_smem(const uint8_t* qr, int n_route, float (&s_qm)[kKolibriRouteMax][128],
+__device__ __forceinline__ void load_q_route_smem(const uint8_t* qr, int n_route, int32_t (&s_qm)[kKolibriRouteMax][32],
                                                   float (&s_qs)[kKolibriRouteMax][8]) {
     const int tid = threadIdx.x;
-    for (int idx = tid; idx < n_route * 64; idx += blockDim.x) {
-        const int h = idx >> 6, bi = idx & 63;
-        const uint8_t b = qr[static_cast<int64_t>(h) * kNvfp4HeadBytes + bi];
-        s_qm[h][bi * 2] = e2m1_lut(b & 0xFu);
-        s_qm[h][bi * 2 + 1] = e2m1_lut(b >> 4);
+    for (int idx = tid; idx < n_route * 32; idx += blockDim.x) {
+        const int h = idx >> 5, wi = idx & 31;
+        const uint8_t* p = qr + static_cast<int64_t>(h) * kNvfp4HeadBytes + wi * 2;
+        s_qm[h][wi] = pack4_e2m1_i8_x2(p[0], p[1]);
     }
     for (int idx = tid; idx < n_route * 8; idx += blockDim.x) {
         const int h = idx >> 3, blk = idx & 7;
@@ -122,7 +121,8 @@ __device__ __forceinline__ void load_q_route_smem(const uint8_t* qr, int n_route
     __syncthreads();
 }
 
-__device__ __forceinline__ float kolibri_route_score_smem(const float (&s_qm)[kKolibriRouteMax][128],
+// Exact integer dp4a routing score: 2*e2m1 is integer in [-12,12], so 16-term sum is exact multiple of 0.25.
+__device__ __forceinline__ float kolibri_route_score_smem(const int32_t (&s_qm)[kKolibriRouteMax][32],
                                                           const float (&s_qs)[kKolibriRouteMax][8], int n_route,
                                                           const uint8_t* k0, float inv) {
     float acc[kKolibriRouteMax];
@@ -130,22 +130,20 @@ __device__ __forceinline__ float kolibri_route_score_smem(const float (&s_qm)[kK
     for (int blk = 0; blk < 8; ++blk) {
         const float sb = e4m3_decode(k0[64 + blk]);
         if (sb == 0.0f) continue;
-        float kb[16];
-        const uint8_t* pb = k0 + blk * 8;
-#pragma unroll
-        for (int i = 0; i < 8; ++i) {
-            const uint8_t bb = pb[i];
-            kb[2 * i] = e2m1_lut(bb & 0xFu);
-            kb[2 * i + 1] = e2m1_lut(bb >> 4);
-        }
+        const uint2 raw = *reinterpret_cast<const uint2*>(k0 + blk * 8);
+        const int32_t kb0 = pack4_e2m1_i8_x2(raw.x & 0xFFu, (raw.x >> 8) & 0xFFu);
+        const int32_t kb1 = pack4_e2m1_i8_x2((raw.x >> 16) & 0xFFu, (raw.x >> 24) & 0xFFu);
+        const int32_t kb2 = pack4_e2m1_i8_x2(raw.y & 0xFFu, (raw.y >> 8) & 0xFFu);
+        const int32_t kb3 = pack4_e2m1_i8_x2((raw.y >> 16) & 0xFFu, (raw.y >> 24) & 0xFFu);
         for (int h = 0; h < n_route; ++h) {
             const float sc = s_qs[h][blk] * sb;
             if (sc == 0.0f) continue;
-            const float* qm = &s_qm[h][blk * 16];
-            float sum = 0.0f;
-#pragma unroll
-            for (int i = 0; i < 16; ++i) sum = fmaf(qm[i], kb[i], sum);
-            acc[h] = fmaf(sc, sum, acc[h]);
+            const int32_t* qm = &s_qm[h][blk * 4];
+            int32_t dp = __dp4a(qm[0], kb0, 0);
+            dp = __dp4a(qm[1], kb1, dp);
+            dp = __dp4a(qm[2], kb2, dp);
+            dp = __dp4a(qm[3], kb3, dp);
+            acc[h] = fmaf(sc, static_cast<float>(dp) * 0.25f, acc[h]);
         }
     }
     float tot = 0.0f;
@@ -180,8 +178,40 @@ struct RadixSmem {
     int rem;
     int out_n;
     int valid;
-    uint8_t hit[256];
+    int w_gt[8];
+    int w_eq[8];
 };
+
+struct RadixScan {
+    int gt_b;
+    int eq_b;
+    int tot_gt;
+    int tot_eq;
+};
+
+__device__ __forceinline__ RadixScan radix_block_scan(uint8_t c, RadixSmem& sm) {
+    const int warp = threadIdx.x >> 5;
+    const int lane = threadIdx.x & 31;
+    const uint32_t m_gt = __ballot_sync(0xFFFFFFFFu, c == 2);
+    const uint32_t m_eq = __ballot_sync(0xFFFFFFFFu, c == 1);
+    const uint32_t low = (1u << lane) - 1u;
+    if (lane == 0) {
+        sm.w_gt[warp] = __popc(m_gt);
+        sm.w_eq[warp] = __popc(m_eq);
+    }
+    __syncthreads();
+    RadixScan r{__popc(m_gt & low), __popc(m_eq & low), 0, 0};
+#pragma unroll
+    for (int w = 0; w < 8; ++w) {
+        if (w < warp) {
+            r.gt_b += sm.w_gt[w];
+            r.eq_b += sm.w_eq[w];
+        }
+        r.tot_gt += sm.w_gt[w];
+        r.tot_eq += sm.w_eq[w];
+    }
+    return r;
+}
 
 // Exact 4-pass 8-bit radix-select: finds the 32-bit order key of the k-th largest finite score in [lo, hi) in O(N)
 // instead of O(k * N). Sets sm.prefix = threshold key and sm.rem = how many elements equal to sm.prefix to take.
@@ -244,17 +274,12 @@ __device__ __forceinline__ void radix_mark_pool_mask(const float* sc, int n_blk,
     const int tid = threadIdx.x;
     const uint32_t thresh = sm.prefix;
     for (int base = 0; base < n_blk; base += blockDim.x) {
-        sm.hit[tid] = radix_classify(sc, base + tid, n_blk, thresh);
+        const uint8_t c = radix_classify(sc, base + tid, n_blk, thresh);
+        const RadixScan r = radix_block_scan(c, sm);
+        const int rem = sm.rem;
+        if (c == 2 || (c == 1 && r.eq_b < rem)) pm[base + tid] = 1;
         __syncthreads();
-        if (tid == 0) {
-            for (int t = 0; t < blockDim.x; ++t) {
-                const uint8_t c = sm.hit[t];
-                if (c == 2 || (c == 1 && sm.rem > 0)) {
-                    pm[base + t] = 1;
-                    if (c == 1) --sm.rem;
-                }
-            }
-        }
+        if (tid == 0) sm.rem = max(0, rem - r.tot_eq);
         __syncthreads();
     }
 }
@@ -263,16 +288,15 @@ __device__ __forceinline__ void radix_emit_topk_cells(const float* sc, int lo, i
     const int tid = threadIdx.x;
     const uint32_t thresh = sm.prefix;
     for (int base = lo; base < hi; base += blockDim.x) {
-        sm.hit[tid] = radix_classify(sc, base + tid, hi, thresh);
+        const uint8_t c = radix_classify(sc, base + tid, hi, thresh);
+        const RadixScan r = radix_block_scan(c, sm);
+        const int rem = sm.rem;
+        const int out_base = sm.out_n;
+        if (c == 2 || (c == 1 && r.eq_b < rem)) cb[out_base + r.gt_b + min(r.eq_b, rem)] = base + tid;
         __syncthreads();
         if (tid == 0) {
-            for (int t = 0; t < blockDim.x; ++t) {
-                const uint8_t c = sm.hit[t];
-                if (c == 2 || (c == 1 && sm.rem > 0)) {
-                    cb[sm.out_n++] = base + t;
-                    if (c == 1) --sm.rem;
-                }
-            }
+            sm.out_n = out_base + r.tot_gt + min(r.tot_eq, rem);
+            sm.rem = max(0, rem - r.tot_eq);
         }
         __syncthreads();
     }
@@ -309,7 +333,7 @@ static __global__ void k_kolibri_sparse_score_pool(SparseScoreArgs a) {
     }
     __syncthreads();
 
-    __shared__ float s_qm[kKolibriRouteMax][128];
+    __shared__ int32_t s_qm[kKolibriRouteMax][32];
     __shared__ float s_qs[kKolibriRouteMax][8];
     __shared__ RadixSmem sm;
     if (a.is_pool && a.blk_sum && a.pool_mask) {
@@ -349,7 +373,7 @@ static __global__ void k_kolibri_sparse_score_keys(SparseScoreArgs a) {
     const int n_route = min(a.nh / a.nkv, kKolibriRouteMax);
     const float inv = 1.0f / (static_cast<float>(n_route) * sqrtf(128.0f));
     const uint8_t* qr = a.q_route + static_cast<int64_t>(b) * kKolibriRouteMax * kNvfp4HeadBytes;
-    __shared__ float s_qm[kKolibriRouteMax][128];
+    __shared__ int32_t s_qm[kKolibriRouteMax][32];
     __shared__ float s_qs[kKolibriRouteMax][8];
     load_q_route_smem(qr, n_route, s_qm, s_qs);
 
@@ -387,7 +411,7 @@ static __global__ void k_kolibri_sparse_score_select(SparseScoreArgs a) {
 
 inline void launch_kolibri_sparse_score(const SparseScoreArgs& sa, int nb, cudaStream_t s) {
     k_kolibri_sparse_score_pool<<<nb, 256, 0, s>>>(sa);
-    const int tiles = (nb <= 8) ? 32 : 4;
+    const int tiles = (nb <= 2) ? 128 : ((nb <= 8) ? 64 : 4);
     k_kolibri_sparse_score_keys<<<dim3(tiles, nb), 256, 0, s>>>(sa);
     k_kolibri_sparse_score_select<<<nb, 256, 0, s>>>(sa);
 }
@@ -397,9 +421,9 @@ struct SparseAttnArgs {
     const uint8_t* kv;       // [max_ctx, 2, nkv, 72]
     const int32_t* cells;    // [nb, kKolibriMaxCells]
     const int32_t* n_cells;  // [nb]
-    float* part_o;           // [nb, nh, kKolibriAttnSplits, 128]
-    float* part_m;           // [nb, nh, kKolibriAttnSplits]
-    float* part_l;           // [nb, nh, kKolibriAttnSplits]
+    float* part_o;           // [nb, nh, splits, 128]
+    float* part_m;           // [nb, nh, splits]
+    float* part_l;           // [nb, nh, splits]
     float* out;              // [nb, nh, 128]
     int nh;
     int nkv;
@@ -407,9 +431,10 @@ struct SparseAttnArgs {
     float scale;
 };
 
-// GQA-12 shared-KV split-K NVFP4 sparse gather attention: 128 threads unpack each NVFP4 K/V head ONCE into smem
-// and serve all 12 Q warps. Grid: (nkv, nb, splits), blockDim = 384.
+// GQA-12 shared-KV tiled split-K NVFP4 sparse gather attention: 12 warps unpack 12 KV cells in parallel into smem.
+// Grid: (nkv, nb, splits), blockDim = 384.
 static __global__ void k_kolibri_sparse_attn_s1(SparseAttnArgs a) {
+    constexpr int kTile = 12;
     const int kvh = blockIdx.x, b = blockIdx.y, sp = blockIdx.z;
     const int warp = threadIdx.x >> 5, lane = threadIdx.x & 31;
     const int gqa = a.nh / a.nkv, qh = kvh * gqa + warp;
@@ -426,30 +451,36 @@ static __global__ void k_kolibri_sparse_attn_s1(SparseAttnArgs a) {
             *reinterpret_cast<const float4*>(a.q + (static_cast<int64_t>(b) * a.nh + qh) * 128 + lane * 4);
         qr[0] = q4.x * a.scale, qr[1] = q4.y * a.scale, qr[2] = q4.z * a.scale, qr[3] = q4.w * a.scale;
     }
-    __shared__ float s_k[128], s_v[128];
+    __shared__ float s_k[kTile][128], s_v[kTile][128];
     float m_max = -INFINITY, l_sum = 0.0f;
-    for (int ci = s0; ci < s1; ++ci) {
-        const uint8_t* row = a.kv + static_cast<int64_t>(cb[ci]) * kv_stride;
-        if (threadIdx.x < 128) {
-            s_k[threadIdx.x] = nvfp4_read_val(row + static_cast<int64_t>(kvh) * kNvfp4HeadBytes, threadIdx.x);
-            s_v[threadIdx.x] = nvfp4_read_val(row + static_cast<int64_t>(a.nkv + kvh) * kNvfp4HeadBytes, threadIdx.x);
+    for (int ci = s0; ci < s1; ci += kTile) {
+        const int cnt = min(kTile, s1 - ci);
+        if (warp < cnt) {
+            const uint8_t* row = a.kv + static_cast<int64_t>(cb[ci + warp]) * kv_stride;
+            if (lane < 16) {
+                nvfp4_unpack_warp_128(row + static_cast<int64_t>(kvh) * kNvfp4HeadBytes, s_k[warp], lane);
+            } else {
+                nvfp4_unpack_warp_128(row + static_cast<int64_t>(a.nkv + kvh) * kNvfp4HeadBytes, s_v[warp], lane - 16);
+            }
         }
         __syncthreads();
         if (valid) {
-            const float4 k4 = *reinterpret_cast<const float4*>(s_k + lane * 4);
-            float dot = fmaf(qr[0], k4.x, fmaf(qr[1], k4.y, fmaf(qr[2], k4.z, qr[3] * k4.w)));
+            for (int r = 0; r < cnt; ++r) {
+                const float4 k4 = *reinterpret_cast<const float4*>(s_k[r] + lane * 4);
+                float dot = fmaf(qr[0], k4.x, fmaf(qr[1], k4.y, fmaf(qr[2], k4.z, qr[3] * k4.w)));
 #pragma unroll
-            for (int off = 16; off > 0; off >>= 1) dot += __shfl_xor_sync(0xFFFFFFFFu, dot, off);
-            const float nm = fmaxf(m_max, dot);
-            const float al = (m_max == -INFINITY) ? 0.0f : expf(m_max - nm);
-            const float pw = expf(dot - nm);
-            l_sum = l_sum * al + pw;
-            m_max = nm;
-            const float4 v4 = *reinterpret_cast<const float4*>(s_v + lane * 4);
-            acc[0] = fmaf(pw, v4.x, acc[0] * al);
-            acc[1] = fmaf(pw, v4.y, acc[1] * al);
-            acc[2] = fmaf(pw, v4.z, acc[2] * al);
-            acc[3] = fmaf(pw, v4.w, acc[3] * al);
+                for (int off = 16; off > 0; off >>= 1) dot += __shfl_xor_sync(0xFFFFFFFFu, dot, off);
+                const float nm = fmaxf(m_max, dot);
+                const float al = (m_max == -INFINITY) ? 0.0f : expf(m_max - nm);
+                const float pw = expf(dot - nm);
+                l_sum = l_sum * al + pw;
+                m_max = nm;
+                const float4 v4 = *reinterpret_cast<const float4*>(s_v[r] + lane * 4);
+                acc[0] = fmaf(pw, v4.x, acc[0] * al);
+                acc[1] = fmaf(pw, v4.y, acc[1] * al);
+                acc[2] = fmaf(pw, v4.z, acc[2] * al);
+                acc[3] = fmaf(pw, v4.w, acc[3] * al);
+            }
         }
         __syncthreads();
     }

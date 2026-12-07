@@ -19,9 +19,35 @@ constexpr int kNvfp4HeadBytes = 72;  // 64 nibble bytes (128 * 4 bits) + 8 UE4M3
 
 // 16-entry signed E2M1 table indexed by nibble: bit 3 = sign, bits 2..0 = magnitude index
 TONA_CUDA_HD float e2m1_lut(uint8_t nib) {
+#ifdef __CUDA_ARCH__
+    const uint32_t m2 = __byte_perm(0x03020100u, 0x0C080604u, nib & 7u) & 0xFFu;
+    const float v = __uint2float_rn(m2) * 0.5f;
+    return __uint_as_float(__float_as_uint(v) | ((static_cast<uint32_t>(nib) & 8u) << 28));
+#else
     constexpr float kMag[8] = {0.0f, 0.5f, 1.0f, 1.5f, 2.0f, 3.0f, 4.0f, 6.0f};
     const float v = kMag[nib & 7u];
     return (nib & 8u) ? -v : v;
+#endif
+}
+
+// Exact signed int8 of 2 * e2m1_lut(nib) in [-12, +12], for bit-exact dp4a NVFP4 routing dot products
+TONA_CUDA_HD int8_t e2m1_i8_x2(uint8_t nib) {
+#ifdef __CUDA_ARCH__
+    const int32_t v = static_cast<int32_t>(__byte_perm(0x03020100u, 0x0C080604u, nib & 7u) & 0xFFu);
+    return static_cast<int8_t>((nib & 8u) ? -v : v);
+#else
+    constexpr int8_t kMag2[8] = {0, 1, 2, 3, 4, 6, 8, 12};
+    const int8_t v = kMag2[nib & 7u];
+    return (nib & 8u) ? static_cast<int8_t>(-v) : v;
+#endif
+}
+
+TONA_CUDA_HD int32_t pack4_e2m1_i8_x2(uint8_t b0, uint8_t b1) {
+    const uint32_t v0 = static_cast<uint8_t>(e2m1_i8_x2(b0 & 0xFu));
+    const uint32_t v1 = static_cast<uint8_t>(e2m1_i8_x2(b0 >> 4));
+    const uint32_t v2 = static_cast<uint8_t>(e2m1_i8_x2(b1 & 0xFu));
+    const uint32_t v3 = static_cast<uint8_t>(e2m1_i8_x2(b1 >> 4));
+    return static_cast<int32_t>(v0 | (v1 << 8) | (v2 << 16) | (v3 << 24));
 }
 
 // Decode unsigned E4M3 (0..255): 0 -> 0, subnormals exp==0 -> m * 2^-9, normals -> (1 + m/8) * 2^(e - 7), 0x7f -> 448
@@ -110,6 +136,20 @@ TONA_CUDA_HD float nvfp4_read_val(const uint8_t* p, int i) {
     const uint8_t nib = (i & 1) ? static_cast<uint8_t>(byte >> 4) : static_cast<uint8_t>(byte & 0xFu);
     return e2m1_lut(nib) * e4m3_decode(p[64 + (i >> 4)]);
 }
+
+#ifdef __CUDACC__
+// Unpack 8 consecutive dims [lane16*8..lane16*8+7] of an 8-byte-aligned 72-byte NVFP4 head using one uint32 load.
+__device__ __forceinline__ void nvfp4_unpack_warp_128(const uint8_t* p, float* dst, int lane16) {
+    const uint32_t w = *reinterpret_cast<const uint32_t*>(p + lane16 * 4);
+    const float sc = e4m3_decode(p[64 + (lane16 >> 1)]);
+    const float4 a = make_float4(e2m1_lut(w & 0xFu) * sc, e2m1_lut((w >> 4) & 0xFu) * sc,
+                                 e2m1_lut((w >> 8) & 0xFu) * sc, e2m1_lut((w >> 12) & 0xFu) * sc);
+    const float4 b = make_float4(e2m1_lut((w >> 16) & 0xFu) * sc, e2m1_lut((w >> 20) & 0xFu) * sc,
+                                 e2m1_lut((w >> 24) & 0xFu) * sc, e2m1_lut((w >> 28) & 0xFu) * sc);
+    *reinterpret_cast<float4*>(dst + lane16 * 8) = a;
+    *reinterpret_cast<float4*>(dst + lane16 * 8 + 4) = b;
+}
+#endif
 
 // Dot product of two 72-byte NVFP4 heads (128 dims)
 TONA_CUDA_HD float nvfp4_dot128(const uint8_t* a, const uint8_t* b) {
