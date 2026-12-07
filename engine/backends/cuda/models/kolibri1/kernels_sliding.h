@@ -11,6 +11,12 @@
 
 namespace tona::cuda::kolibri {
 
+// Precompute 64 inverse RoPE frequencies once on device so pow() runs once at load instead of per token/head.
+static __global__ void k_kolibri_init_inv_freq(double* out, float base) {
+    const int i = threadIdx.x;
+    if (i < 64) out[i] = pow(static_cast<double>(base), -2.0 * static_cast<double>(i) / 128.0);
+}
+
 struct SlidingPrepArgs {
     float* q;             // [nb, nh, 128] in-place RMSNorm + NeoX RoPE
     const float* q_norm;  // [128]
@@ -19,15 +25,15 @@ struct SlidingPrepArgs {
     const float* v;       // [nb, nkv, 128]
     __half* ring;         // [rcap, 2, nkv, 128]
     const kern::StepParams* step;
+    const double* inv_freq;  // [64] precomputed base^(-2*i/128)
     int nh;
     int nkv;
     int rcap;
     float eps;
-    float base;
 };
 
 __device__ __forceinline__ void head_rmsnorm_neox_128(const float* in, const float* w, float* s_x, int pos, float eps,
-                                                      float base) {
+                                                      const double* inv_freq) {
     const int tid = threadIdx.x;  // 0..127
     const float v = in[tid];
     float ss = v * v;
@@ -44,10 +50,9 @@ __device__ __forceinline__ void head_rmsnorm_neox_128(const float* in, const flo
     s_x[tid] = v * wsum[0] * (w ? w[tid] : 1.0f);
     __syncthreads();
     if (tid < 64) {
-        const double inv_f = pow(static_cast<double>(base), -2.0 * static_cast<double>(tid) / 128.0);
-        const double ang = static_cast<double>(pos) * inv_f;
-        const double c = cos(ang);
-        const double s = sin(ang);
+        const double ang = static_cast<double>(pos) * inv_freq[tid];
+        double s = 0.0, c = 0.0;
+        sincos(ang, &s, &c);
         const double x0 = static_cast<double>(s_x[tid]);
         const double x1 = static_cast<double>(s_x[tid + 64]);
         s_x[tid] = static_cast<float>(x0 * c - x1 * s);
@@ -67,39 +72,41 @@ static __global__ void k_kolibri_sliding_prep(SlidingPrepArgs a) {
 
     if (blk < a.nh) {
         float* qh = a.q + (static_cast<int64_t>(b) * a.nh + blk) * 128;
-        head_rmsnorm_neox_128(qh, a.q_norm, s_x, pos, a.eps, a.base);
+        head_rmsnorm_neox_128(qh, a.q_norm, s_x, pos, a.eps, a.inv_freq);
         qh[tid] = s_x[tid];
         return;
     }
     const int kh = blk - a.nh;
     const float* kin = a.k + (static_cast<int64_t>(b) * a.nkv + kh) * 128;
     const float* vin = a.v + (static_cast<int64_t>(b) * a.nkv + kh) * 128;
-    head_rmsnorm_neox_128(kin, a.k_norm, s_x, pos, a.eps, a.base);
+    head_rmsnorm_neox_128(kin, a.k_norm, s_x, pos, a.eps, a.inv_freq);
     const int slot = pos % a.rcap;
     const int64_t base_off = (static_cast<int64_t>(slot) * 2 * a.nkv) * 128;
     a.ring[base_off + static_cast<int64_t>(kh) * 128 + tid] = __float2half_rn(s_x[tid]);
     a.ring[base_off + static_cast<int64_t>(a.nkv + kh) * 128 + tid] = __float2half_rn(vin[tid]);
 }
 
-constexpr int kKolibriAttnSplits = 8;
+constexpr int kKolibriAttnSplitsDefault = 16;
+constexpr int kKolibriAttnSplitsMax = 64;
 
 struct SlidingAttnArgs {
     const float* q;      // [nb, nh, 128]
     const __half* ring;  // [rcap, 2, nkv, 128]
-    float* part_o;       // [nb, nh, kKolibriAttnSplits, 128]
-    float* part_m;       // [nb, nh, kKolibriAttnSplits]
-    float* part_l;       // [nb, nh, kKolibriAttnSplits]
+    float* part_o;       // [nb, nh, splits, 128]
+    float* part_m;       // [nb, nh, splits]
+    float* part_l;       // [nb, nh, splits]
     float* out;          // [nb, nh, 128]
     const kern::StepParams* step;
     int nh;
     int nkv;
     int win;
     int rcap;
+    int splits;
     float scale;
 };
 
 // GQA-12 shared-KV split-K causal windowed attention over [max(0, t - win + 1), t] (at most 513 keys).
-// Grid: (nkv, nb, kKolibriAttnSplits), blockDim = 384 (12 warps share each 16-row KV tile in smem).
+// Grid: (nkv, nb, splits), blockDim = 384 (12 warps share each 16-row KV tile in smem).
 static __global__ void k_kolibri_sliding_attn_s1(SlidingAttnArgs a) {
     constexpr int kTile = 16;
     const int kvh = blockIdx.x, b = blockIdx.y, sp = blockIdx.z;
@@ -109,7 +116,7 @@ static __global__ void k_kolibri_sliding_attn_s1(SlidingAttnArgs a) {
     const int t_cur = a.step->pos + b;
     const int t0 = max(0, t_cur - a.win + 1);
     const int len = t_cur - t0 + 1;
-    const int chunk = (len + kKolibriAttnSplits - 1) / kKolibriAttnSplits;
+    const int chunk = (len + a.splits - 1) / a.splits;
     const int s0 = t0 + sp * chunk;
     const int s1 = min(t_cur + 1, s0 + chunk);
 
@@ -159,7 +166,7 @@ static __global__ void k_kolibri_sliding_attn_s1(SlidingAttnArgs a) {
         __syncthreads();
     }
     if (!valid) return;
-    const int64_t ps = (static_cast<int64_t>(b) * a.nh + qh) * kKolibriAttnSplits + sp;
+    const int64_t ps = (static_cast<int64_t>(b) * a.nh + qh) * a.splits + sp;
     if (lane == 0) {
         a.part_m[ps] = m_max;
         a.part_l[ps] = l_sum;
@@ -167,17 +174,15 @@ static __global__ void k_kolibri_sliding_attn_s1(SlidingAttnArgs a) {
     *reinterpret_cast<float4*>(a.part_o + ps * 128 + lane * 4) = make_float4(acc[0], acc[1], acc[2], acc[3]);
 }
 
-// Combine kKolibriAttnSplits partial softmax outputs -> out [nb, nh, 128]. Grid: (nh, nb), blockDim = 128.
+// Combine `splits` partial softmax outputs -> out [nb, nh, 128]. Grid: (nh, nb), blockDim = 128.
 static __global__ void k_kolibri_attn_split_s2(const float* part_o, const float* part_m, const float* part_l,
-                                               float* out, int nh) {
+                                               float* out, int nh, int splits) {
     const int qh = blockIdx.x, b = blockIdx.y, tid = threadIdx.x;
-    const int64_t base = (static_cast<int64_t>(b) * nh + qh) * kKolibriAttnSplits;
+    const int64_t base = (static_cast<int64_t>(b) * nh + qh) * splits;
     float m_max = -INFINITY;
-#pragma unroll
-    for (int sp = 0; sp < kKolibriAttnSplits; ++sp) m_max = fmaxf(m_max, part_m[base + sp]);
+    for (int sp = 0; sp < splits; ++sp) m_max = fmaxf(m_max, part_m[base + sp]);
     float l_sum = 0.0f, acc = 0.0f;
-#pragma unroll
-    for (int sp = 0; sp < kKolibriAttnSplits; ++sp) {
+    for (int sp = 0; sp < splits; ++sp) {
         const float ms = part_m[base + sp];
         if (ms == -INFINITY) continue;
         const float w = expf(ms - m_max);

@@ -2,6 +2,7 @@
 // 2 dense SwiGLU + 48 MoE (384 experts, top-6 Gate::SigmoidRaw, ungated shared expert), resident & offloaded.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -13,13 +14,25 @@
 #include "backends/cuda/models/kolibri1/prefill.h"
 #include "backends/cuda/models/kolibri1/state.h"
 #include "backends/cuda/models/kolibri1/weights.h"
+#include "backends/cuda/split_pick.h"
+#include "base/env.h"
 #include "core/backend.h"
 #include "models/kolibri1/kolibri1.h"
 
 namespace tona::cuda::kolibri {
 
+inline int pick_kolibri_splits(const DeviceInfo& dev, const Kolibri1Hparams& h) {
+    const int64_t ov = env::integer("TONA_CUDA_KOLIBRI_SPLITS", 0);
+    if (ov > 0) return static_cast<int>(std::clamp<int64_t>(ov, 1, 64));
+    int sms = 0;
+    cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, dev.device);
+    return kolibri_attn_splits(sms, dev.bw_gbps, static_cast<int>(h.n_head), static_cast<int>(h.n_head_kv),
+                               static_cast<int>(h.head_dim));
+}
+
 struct KolibriScratch {
     DevBuf step;      // kern::StepParams
+    DevBuf inv_freq;  // [64] double precomputed RoPE inverse frequencies
     DevBuf r, xn, y;  // [BMAX, d]
     DevBuf xq, xm;    // [BMAX, d] int8, [BMAX, d/32] Q8Meta
     DevBuf t_q, t_k, t_v, t_o;
@@ -104,6 +117,7 @@ private:
     PinnedBuf h_logits_, h_nan_, h_step_;
     std::vector<std::array<cudaGraphExec_t, backend::BMAX + 1>> graphs_;
     bool use_graph_ = false;
+    int attn_splits_ = 16;
     int cur_slot_ = 0;
     size_t alloc_bytes_ = 0;
     int64_t nan_rows_ = 0;

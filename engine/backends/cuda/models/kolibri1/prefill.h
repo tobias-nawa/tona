@@ -65,7 +65,7 @@ private:
     size_t dev_bytes_ = 0;
     int64_t nan_rows_ = 0;
 
-    DevBuf toks_, r_, y_, x16_, w_sc_;
+    DevBuf toks_, r_, y_, x16_, w_sc_, inv_freq_;
     DevBuf q_, k_, v_, pf_k_, pf_v_, pf_k0_;
     DevBuf q_route_, pool_mask_, scores_, cells_, n_cells_, step_;
     DevBuf dg_, du_, router_logits_, exp_ids_, exp_w_, nan_dev_;

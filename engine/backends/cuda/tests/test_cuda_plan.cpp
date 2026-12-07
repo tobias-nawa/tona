@@ -476,6 +476,7 @@ void test_split_pick() {
     EXPECT(split_formula(AttnModel{36, 448.0, 32, 4, 256}, c4, 3) == 64);  // four KV heads: the best is 32 (5 % off)
     EXPECT(m3_attn_splits(128, 1008.0, 32, 8, 128) >= 16 && m3_attn_splits(0, 0.0, 32, 8, 128) == 16);
     EXPECT(m3_attn_splits(24, 256.0, 32, 8, 128) <= m3_attn_splits(128, 1008.0, 32, 8, 128));
+    EXPECT(kolibri_attn_splits(128, 1008.0, 48, 4, 128) == 32 && kolibri_attn_splits(0, 0.0, 48, 4, 128) == 16);
 }
 
 int main() {
