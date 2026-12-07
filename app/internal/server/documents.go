@@ -22,13 +22,13 @@ func (s *api) documentRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/documents/schemas", s.sessions.require(s.getDocumentSchemas))
 	mux.HandleFunc("PUT /api/documents/schemas", s.sessions.require(s.updateDocumentSchemas))
 	mux.HandleFunc("GET /api/documents/fields", s.sessions.require(s.queryDocumentFields))
+	mux.HandleFunc("POST /api/documents/query", s.sessions.require(s.queryDocuments))
 	mux.HandleFunc("GET /api/documents/deadlines", s.sessions.require(s.listDocumentDeadlines))
 	mux.HandleFunc("GET /api/documents/deadlines.ics", s.sessions.require(s.exportDocumentDeadlinesICS))
 	mux.HandleFunc("GET /api/documents/retention", s.sessions.require(s.getDocumentRetention))
 	mux.HandleFunc("PUT /api/documents/retention", s.sessions.require(s.updateDocumentRetention))
 	mux.HandleFunc("GET /api/documents/rules", s.sessions.require(s.listDocumentRules))
 	mux.HandleFunc("POST /api/documents/rules", s.sessions.require(s.createDocumentRule))
-	mux.HandleFunc("PUT /api/documents/rules/{id}", s.sessions.require(s.updateDocumentRule))
 	mux.HandleFunc("DELETE /api/documents/rules/{id}", s.sessions.require(s.deleteDocumentRule))
 	mux.HandleFunc("GET /api/documents/{id}", s.sessions.require(s.getDocument))
 	mux.HandleFunc("PATCH /api/documents/{id}", s.sessions.require(s.patchDocument))
@@ -37,6 +37,8 @@ func (s *api) documentRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/documents/{id}/retry", s.sessions.require(s.retryDocument))
 	mux.HandleFunc("POST /api/documents/{id}/undo", s.sessions.require(s.undoDocument))
 	mux.HandleFunc("POST /api/documents/{id}/resolve-duplicate", s.sessions.require(s.resolveDocumentDuplicate))
+	mux.HandleFunc("GET /api/documents/{id}/line-items", s.sessions.require(s.getDocumentLineItems))
+	mux.HandleFunc("PUT /api/documents/{seg1}/{seg2}", s.sessions.require(s.putDocumentSubroute))
 	mux.HandleFunc("DELETE /api/documents/{id}", s.sessions.require(s.deleteDocument))
 }
 

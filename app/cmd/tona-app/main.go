@@ -193,6 +193,7 @@ func run(o options) error {
 	defer ix.Close()
 	st.docs.Index = ix
 	st.docs.Extractor = &documents.ModelExtractor{Client: eng}
+	st.docs.QueryPlanner = &documents.ModelQueryPlanner{Client: eng}
 	syncer := index.NewSyncer(ix, st.notes, st.chats)
 	syncer.SetDocuments(docIndexSource{st.docs})
 	ctx, stop := context.WithCancel(context.Background())
@@ -218,8 +219,9 @@ func run(o options) error {
 	st.docs.DeadlinesSink = scheduleDeadlineSink{sched}
 	srv := server.NewHTTPServer(server.New(server.Config{
 		Port: o.port, Token: token, Engine: eng, Chats: st.chats, Notes: st.notes, Sources: st.sources,
-		Canvas: st.canvas, Documents: st.docs, ChatAgent: &agent.ChatRunner{Engine: eng, Canvas: st.canvas, Sources: st.sources},
-		Schedule: sched, Clock: clk, Control: ctl, Models: models, Agent: runner, Search: syncer, Web: ui,
+		Canvas: st.canvas, Documents: st.docs,
+		ChatAgent: &agent.ChatRunner{Engine: eng, Canvas: st.canvas, Sources: st.sources, Documents: st.docs, DocSearch: docTextSearcher{syncer}},
+		Schedule:  sched, Clock: clk, Control: ctl, Models: models, Agent: runner, Search: syncer, Web: ui,
 	}))
 	announce(o, token)
 	return serve(srv, ln)
@@ -351,4 +353,18 @@ func (k scheduleDeadlineSink) SyncDocumentDeadline(docID, title, details string,
 		DueAt:     dueDate,
 	})
 	return err
+}
+
+type docTextSearcher struct{ s *index.Syncer }
+
+func (d docTextSearcher) SearchDocuments(query string, limit int) ([]documents.TextHit, error) {
+	hits, err := d.s.Search(query, index.Options{Kinds: []string{index.KindDocument}, Limit: limit})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]documents.TextHit, len(hits))
+	for i, h := range hits {
+		out[i] = documents.TextHit{DocID: h.Src, Title: h.Title, Page: h.Page, Snippet: h.Snippet}
+	}
+	return out, nil
 }

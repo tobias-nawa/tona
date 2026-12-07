@@ -146,7 +146,7 @@
           </div>
         </div>
         <button id="doc-add" class="doc-add-btn" type="button">+ Add document</button>
-        <input id="doc-file-input" class="sr" type="file" multiple accept=".pdf,.txt,.md,.csv,.png,.jpg,.jpeg,.webp">
+        <input id="doc-file-input" class="sr" type="file" multiple accept=".pdf,.txt,.md,.csv,.tsv,.xlsx,.png,.jpg,.jpeg,.webp">
         <ul class="doc-nav" aria-label="Document views">
           <li><button class="doc-nav-btn" type="button" data-doc-view="inbox" aria-current="true"><span>Inbox</span><span id="doc-count-inbox" class="doc-count">0</span></button></li>
           <li><button class="doc-nav-btn" type="button" data-doc-view="deadlines"><span>Deadlines</span><span id="doc-count-deadlines" class="doc-count">0</span></button></li>
@@ -485,6 +485,8 @@
           <span id="doc-detail-ver" class="doc-ver"></span>
         </div>
       </form>
+      <p id="doc-line-sum-err" class="doc-err" hidden></p>
+      <div id="doc-line-items" class="doc-lines" aria-label="Invoice line items" hidden></div>
       <div id="doc-pages" class="doc-pages" aria-label="Extracted pages"></div>
     </div>
   </section>

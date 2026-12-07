@@ -144,6 +144,14 @@
   display: grid; grid-template-columns: 110px 80px 1fr; gap: 8px; align-items: center;
   font-size: 13px; color: var(--ink);
 }
+.doc-lines { border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.doc-lines-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.doc-sum-ok { color: var(--petrol); text-transform: none; letter-spacing: 0; }
+.doc-sum-err { color: var(--danger); text-transform: none; letter-spacing: 0; }
+.doc-lines-table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.doc-lines-table th, .doc-lines-table td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; color: var(--ink); }
+.doc-lines-table th { color: var(--muted); font-weight: 600; background: var(--pane); }
+.doc-lines-table td.num, .doc-lines-table th.num { text-align: right; font-family: var(--mono); }
 
 @media (max-width: 760px) {
   #app[data-screen="documents"] .side { flex: none; max-height: 44vh; border-bottom: 1px solid var(--line); }

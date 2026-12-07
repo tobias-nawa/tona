@@ -10,23 +10,26 @@ import (
 
 	"github.com/tobias-nawa/tona/app/internal/canvas"
 	"github.com/tobias-nawa/tona/app/internal/chats"
+	"github.com/tobias-nawa/tona/app/internal/documents"
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/sources"
 )
 
-// ChatRunner answers a chat message with the canvas functions: the same loop and limits as the notes chat (at most
-// MaxSteps requests and MaxCalls calls, results cut), with the function calls kept for this request only. What is
-// stored is the answer and one line per call.
+// ChatRunner answers a chat message with the canvas and document query functions: the same loop and limits as the
+// notes chat (at most MaxSteps requests and MaxCalls calls, results cut), with the function calls kept for this
+// request only. What is stored is the answer and one line per call.
 type ChatRunner struct {
-	Engine  *engine.Client
-	Canvas  *canvas.Store
-	Sources *sources.Store
+	Engine    *engine.Client
+	Canvas    *canvas.Store
+	Sources   *sources.Store
+	Documents *documents.Store       // optional: exposes query_documents (#281)
+	DocSearch documents.TextSearcher // optional: full-text document search for query_documents
 }
 
 // Run asks the engine with the history and runs the calls it makes. It returns an error only before anything was
 // sent to the browser (the engine did not answer); later failures are "error" events and a Stopped answer.
 func (r *ChatRunner) Run(ctx context.Context, chat string, history []engine.Message, emit Emit) (chats.Message, error) {
-	tools := &Canvas{Store: r.Canvas, Sources: r.Sources, Chat: chat}
+	tools := &Canvas{Store: r.Canvas, Sources: r.Sources, Documents: r.Documents, DocSearch: r.DocSearch, Chat: chat}
 	convo := append([]engine.Message{{Role: "system", Content: ChatSystem()}}, history...)
 	var text, reasoning strings.Builder
 	var ran []chats.Ran
