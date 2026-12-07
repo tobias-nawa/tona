@@ -48,7 +48,7 @@ macOS (Apple silicon, macOS 15+): prefix `macos-arm64-`, built by `scripts/relea
 | `macos-arm64-tona-app` | `bin/tona-app` | local browser chat and notes app (Go static PIE) |
 | `macos-arm64-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, libomp, OpenSSL, embedded font licenses |
 
-Windows (x86-64, NVIDIA CUDA, compute capability 8.0+): prefixes `windows-x86_64-` (unified entry-point and CPU build) and `windows-x86_64-cuda-` (CUDA server), built by `scripts/release-build-windows.sh` (Git Bash on a Windows runner).
+Windows (x86-64, NVIDIA CUDA, RTX 30 / 40 / 50 series): prefixes `windows-x86_64-` (unified entry-point and CPU build) and `windows-x86_64-cuda-` (CUDA server), built by `scripts/release-build-windows.sh` (Git Bash on a Windows runner).
 
 | Asset | Path | Notes |
 |---|---|---|

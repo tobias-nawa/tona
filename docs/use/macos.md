@@ -19,7 +19,7 @@ locally built binary, clear the attribute once with `xattr -d com.apple.quaranti
 release's Minisign signature and GitHub build attestation by hand, see
 [release.md](../maintain/release.md#check-a-release-by-hand-users).
 
-Setup sizes all six launch models (**Inkling 2 Mini**, **Ornith 1.5 35B-A3B**, **Coder**, **Ministral 3 14B Instruct**, **Nemotron 3.5 Bolt 74B**, and **Kolibri 1.1**) continuously to your Mac's unified memory; see [hardware fit](installer.md#hardware-fit).
+Setup sizes all seven supported models (**Inkling 2 Mini**, **Ornith 1.5 35B-A3B**, **Qwen4 35B-A3B**, **Coder**, **Ministral 3 14B Instruct**, **Nemotron 3.5 Bolt 74B**, and **Kolibri 1.1**) continuously to your Mac's unified memory; see [hardware fit](installer.md#hardware-fit).
 
 The setup verifies the maintainer's signature and every SHA-256 first, then:
 

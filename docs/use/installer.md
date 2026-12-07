@@ -20,7 +20,7 @@ A language without measurement says "still open". Download time assumes 100 Mbit
 
 ### Hardware fit
 
-Tona sizes models continuously to your actual GPU VRAM and system RAM instead of fixed hardware buckets. All six launch models (**Inkling 2 Mini**, **Ornith 1.5 35B-A3B**, **Coder**, **Ministral 3 14B Instruct**, **Nemotron 3.5 Bolt 74B**, and **Kolibri 1.1**) run across AMD HIP, NVIDIA CUDA, and Apple Metal, starting from 8 GB VRAM desktop GPUs and 16 GB Apple silicon Macs up to 24 GB+ GPUs and 64 GB+ workstations. Setup marks each model as **fits**, **fits with offload**, or **too large** for your machine and shows estimated speeds before you download.
+Tona sizes models continuously to your actual GPU VRAM and system RAM instead of fixed hardware buckets. All seven supported models (**Inkling 2 Mini**, **Ornith 1.5 35B-A3B**, **Qwen4 35B-A3B**, **Coder**, **Ministral 3 14B Instruct**, **Nemotron 3.5 Bolt 74B**, and **Kolibri 1.1**) run across AMD HIP, NVIDIA CUDA, and Apple Metal, starting from 8 GB VRAM desktop GPUs and 16 GB Apple silicon Macs up to 32 GB+ GPUs and 64 GB+ workstations. Setup marks each model as **fits**, **fits with offload**, or **too large** for your machine and shows estimated speeds before you download.
 
 ### Finish
 

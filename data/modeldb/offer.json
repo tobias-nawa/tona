@@ -4,6 +4,12 @@
   "updated": "2026-12-07",
   "hw_classes": [
     {
+      "id": "pc-12gb-vram-32gb-ram",
+      "label": "PC, 12 GB VRAM, 32 GB RAM",
+      "doc": "docs/hardware/pc-12gb-vram.md",
+      "measured": true
+    },
+    {
       "id": "pc-16gb-vram-64gb-ram",
       "label": "PC, 16 GB VRAM, 64 GB RAM",
       "doc": "docs/hardware/pc-16gb-vram.md",
@@ -13,6 +19,18 @@
       "id": "pc-16gb-vram-32gb-ram",
       "label": "PC, 16 GB VRAM, 32 GB RAM",
       "doc": "docs/hardware/pc-16gb-vram.md",
+      "measured": true
+    },
+    {
+      "id": "pc-24gb-vram-64gb-ram",
+      "label": "PC, 24 GB VRAM, 64 GB RAM",
+      "doc": "docs/hardware/pc-24gb-and-larger.md",
+      "measured": true
+    },
+    {
+      "id": "pc-32gb-vram-64gb-ram",
+      "label": "PC, 32 GB VRAM, 64 GB RAM",
+      "doc": "docs/hardware/pc-24gb-and-larger.md",
       "measured": true
     },
     {
@@ -105,67 +123,115 @@
   "offers": [
     {
       "task": "coding",
+      "hw_class": "pc-12gb-vram-32gb-ram",
+      "recommended": "inkling-2-mini-iq3_s",
+      "alternative": "qwen4-35b-a3b",
+      "reason": "Inkling Mini: highest measured 6-language coding score (64/78, 32/32 tool calls, 60 tok/s decode, 932 tok/s 4K prefill on RTX 4070 Ti 12 GB). Qwen4 35B: C#/TS/Rust alternative (42/78, 124 tok/s decode, 2,356 tok/s 4K prefill on 12 GB VRAM + 32 GB RAM).",
+      "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx4070ti.md"
+    },
+    {
+      "task": "coding",
       "hw_class": "pc-16gb-vram-64gb-ram",
-      "recommended": "coder-iq1_m",
-      "alternative": "ornith-1.5-35b-a3b",
-      "reason": "Coder: best measured agent for C#, JavaScript and Python. Ornith: better at Rust.",
-      "source": "data/modeldb/models/qwen3.8-flash-next-gsq-rco-coder-iq1_m.json"
+      "recommended": "inkling-2-mini-iq3_s",
+      "alternative": "coder-iq1_m",
+      "reason": "Inkling Mini: highest measured 6-language coding score (64/78 across Python, JS, TS, Rust, Go, C#; 32/32 tool calls, 11.9 GB resident). Coder: C# specialist (10/10) for 64 GB RAM PCs.",
+      "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md"
     },
     {
       "task": "coding",
       "hw_class": "pc-16gb-vram-32gb-ram",
-      "recommended": "coder-iq1_m",
-      "alternative": "inkling-2-mini-iq3_s",
-      "reason": "Coder: runs with tiered expert pinning on 32 GB RAM. Inkling Mini: 11.4 GB VRAM-resident alternative with DSpark drafter.",
-      "source": "research/measurements/2026-12-02-inkling-dspark-hip.md"
+      "recommended": "inkling-2-mini-iq3_s",
+      "alternative": "qwen4-35b-a3b",
+      "reason": "Inkling Mini: highest measured 6-language coding score (64/78) and 100% VRAM resident (11.9 GB) on 16 GB VRAM + 32 GB RAM. Qwen4 35B: C#/TS/Rust alternative (42/78, 32/32 tool calls).",
+      "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md"
+    },
+    {
+      "task": "coding",
+      "hw_class": "pc-24gb-vram-64gb-ram",
+      "recommended": "inkling-2-mini-iq3_s",
+      "alternative": "coder-iq1_m",
+      "reason": "Inkling Mini: highest measured 6-language coding score (64/78, 160 tok/s decode, 6,551 tok/s 4K prefill on RTX 4090 24 GB). Coder: C# specialist (10/10, 183 tok/s decode on 24 GB VRAM + 64 GB RAM).",
+      "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx4090.md"
+    },
+    {
+      "task": "coding",
+      "hw_class": "pc-32gb-vram-64gb-ram",
+      "recommended": "inkling-2-mini-iq3_s",
+      "alternative": "coder-iq1_m",
+      "reason": "Inkling Mini: highest measured 6-language coding score (64/78, 191 tok/s decode, 7,894 tok/s 4K prefill on RTX 5090 32 GB). Coder: C# specialist (10/10) for 64 GB+ RAM PCs.",
+      "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx5090.md"
     },
     {
       "task": "coding",
       "hw_class": "mac-32gb",
-      "recommended": "coder-iq1_m",
+      "recommended": "inkling-2-mini-iq3_s",
       "alternative": "ornith-1.5-35b-a3b",
-      "reason": "Coder: strong agent for C#, JavaScript, and Python. Ornith: faster on Metal (63 tok/s decode, 617 tok/s 4K prefill on M1 Max 32 GB) and stronger at Rust.",
+      "reason": "Inkling Mini: highest measured 6-language coding score (64/78, 11.9 GB resident, 27 tok/s decode on M1 Max 32 GB). Ornith 1.5: faster Metal decode (63 tok/s decode, 617 tok/s 4K prefill).",
       "source": "research/measurements/2026-12-07-final-sweep-m1max.md"
     },
     {
       "task": "coding",
       "hw_class": "mac-64gb",
-      "recommended": "coder-iq1_m",
-      "alternative": "ornith-1.5-35b-a3b",
-      "reason": "Coder: strong agent for C#, JavaScript, and Python. Ornith: faster on Metal and stronger at Rust; rates scaled from M1 Max 32 GB measurements.",
+      "recommended": "inkling-2-mini-iq3_s",
+      "alternative": "qwen4-35b-a3b",
+      "reason": "Inkling Mini: highest measured 6-language coding score (64/78, 11.9 GB resident). Qwen4 35B: C#/TS/Rust alternative (42/78, 1M context, Apache-2.0); rates scaled from M1 Max 32 GB measurements.",
       "source": "research/measurements/2026-12-07-final-sweep-m1max.md"
+    },
+    {
+      "task": "knowledge",
+      "hw_class": "pc-12gb-vram-32gb-ram",
+      "recommended": "ornith-1.5-35b-a3b",
+      "alternative": "qwen4-35b-a3b",
+      "reason": "Ornith 1.5: 90.0% across DE/EN/FR/ES/IT (97.0% web search, 164 tok/s decode, 2,069 tok/s 4K prefill on RTX 4070 Ti 12 GB). Qwen4 35B: 90.2% across 5 languages (Apache-2.0, 124 tok/s decode, 2,356 tok/s 4K prefill on 12 GB + 32 GB RAM).",
+      "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx4070ti.md"
     },
     {
       "task": "knowledge",
       "hw_class": "pc-16gb-vram-64gb-ram",
       "recommended": "ornith-1.5-35b-a3b",
-      "alternative": "kolibri-1.1-iq2_xs",
-      "reason": "Ornith 1.5: highest measured multilingual score (91.1% across DE/EN/FR/ES, 98.8% web search, 126 tok/s decode). Kolibri 1.1 IQ2_XS: 21.3 GB Apache-2.0 German/English alternative (85.2%, 98.8% web search).",
-      "source": "research/measurements/2026-12-05-multilingual-quality-6models-9060xt.md"
+      "alternative": "qwen4-35b-a3b",
+      "reason": "Ornith 1.5: 90.0% across DE/EN/FR/ES/IT (97.0% web search, 126 tok/s decode on RX 9060 XT). Qwen4 35B: 90.2% across 5 languages, highest closed-book knowledge (87.7%, Apache-2.0, 95 tok/s decode).",
+      "source": "research/measurements/2026-12-07-multilingual-quality-italian-rtx5090.md"
     },
     {
       "task": "knowledge",
       "hw_class": "pc-16gb-vram-32gb-ram",
       "recommended": "ornith-1.5-35b-a3b",
       "alternative": "kolibri-1.1-iq2_xs",
-      "reason": "Ornith 1.5: highest measured multilingual score (91.1% across DE/EN/FR/ES) and fits 32 GB RAM. Kolibri 1.1 IQ2_XS: 21.3 GB Apache-2.0 German/English alternative.",
-      "source": "research/measurements/2026-12-05-multilingual-quality-6models-9060xt.md"
+      "reason": "Ornith 1.5: 90.0% across DE/EN/FR/ES/IT (21.7 GB) and fits 32 GB RAM. Kolibri 1.1 IQ2_XS: 21.3 GB Apache-2.0 German/English alternative (84.2%, 99.0% web search).",
+      "source": "research/measurements/2026-12-07-multilingual-quality-italian-rtx5090.md"
+    },
+    {
+      "task": "knowledge",
+      "hw_class": "pc-24gb-vram-64gb-ram",
+      "recommended": "qwen4-35b-a3b",
+      "alternative": "ornith-1.5-35b-a3b",
+      "reason": "Qwen4 35B: highest 5-language score (90.2% across DE/EN/FR/ES/IT, Apache-2.0, 266 tok/s decode, 6,517 tok/s 4K prefill on RTX 4090 24 GB). Ornith 1.5: fastest decode (391 tok/s, 11,200 tok/s 4K prefill, 90.0% across 5 languages).",
+      "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx4090.md"
+    },
+    {
+      "task": "knowledge",
+      "hw_class": "pc-32gb-vram-64gb-ram",
+      "recommended": "qwen4-35b-a3b",
+      "alternative": "ornith-1.5-35b-a3b",
+      "reason": "Qwen4 35B: highest 5-language score (90.2% across DE/EN/FR/ES/IT, Apache-2.0, 313 tok/s decode, 7,835 tok/s 4K prefill on RTX 5090 32 GB). Ornith 1.5: fastest decode (494 tok/s, 13,382 tok/s 4K prefill, 90.0% across 5 languages).",
+      "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx5090.md"
     },
     {
       "task": "knowledge",
       "hw_class": "mac-32gb",
       "recommended": "ornith-1.5-35b-a3b",
       "alternative": "kolibri-1.1-iq2_xs",
-      "reason": "Ornith 1.5: highest measured multilingual score (91.1% across DE/EN/FR/ES, 21.7 GB) and fastest on 32 GB unified memory (63 tok/s decode). Kolibri 1.1 IQ2_XS: 21.3 GB Apache-2.0 German/English alternative (42 tok/s decode).",
+      "reason": "Ornith 1.5: 90.0% across DE/EN/FR/ES/IT (21.7 GB) and fastest on 32 GB unified memory (63 tok/s decode). Kolibri 1.1 IQ2_XS: 21.3 GB Apache-2.0 German/English alternative (84.2%, 42 tok/s decode).",
       "source": "research/measurements/2026-12-07-final-sweep-m1max.md"
     },
     {
       "task": "knowledge",
       "hw_class": "mac-64gb",
-      "recommended": "ornith-1.5-35b-a3b",
-      "alternative": "kolibri-1.1-iq2_xs",
-      "reason": "Ornith 1.5: highest measured multilingual score (91.1% across DE/EN/FR/ES, 98.8% web search). Kolibri 1.1 IQ2_XS: 21.3 GB Apache-2.0 German/English alternative.",
-      "source": "research/measurements/2026-12-05-multilingual-quality-6models-9060xt.md"
+      "recommended": "qwen4-35b-a3b",
+      "alternative": "ornith-1.5-35b-a3b",
+      "reason": "Qwen4 35B: highest 5-language score (90.2% across DE/EN/FR/ES/IT, Apache-2.0, 1M context). Ornith 1.5: fastest decode (90.0% across 5 languages, 97.0% web search).",
+      "source": "research/measurements/2026-12-07-multilingual-quality-italian-rtx5090.md"
     }
   ],
   "models": {
@@ -259,10 +325,10 @@
           "source": "research/measurements/2026-11-19-rust-go-ornith-bolt.md"
         },
         {
-          "text": "knowledge and languages other than English",
+          "text": "knowledge and non-English prompts (65.5% on Italian slice, 19/20 English language drift)",
           "brief": "knowledge, non-English",
-          "basis": "vendor",
-          "source": "https://huggingface.co/ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-Coder-GGUF/discussions/19"
+          "basis": "measured",
+          "source": "research/measurements/2026-12-07-multilingual-quality-italian-rtx5090.md"
         }
       ],
       "rates": [
@@ -378,16 +444,16 @@
       },
       "strengths": [
         {
-          "text": "Highest measured multilingual score (91.1% across DE/EN/FR/ES, 88.3% knowledge, 98.8% web search)",
-          "brief": "DE/EN/FR/ES, web search",
+          "text": "90.0% across DE/EN/FR/ES/IT multilingual suite (91.8% DE, 92.7% EN, 88.2% FR, 91.8% ES, 85.5% IT), 87.0% knowledge, 97.0% web search",
+          "brief": "DE/EN/FR/ES/IT, web search",
           "basis": "measured",
-          "source": "research/measurements/2026-12-05-multilingual-quality-6models-9060xt.md"
+          "source": "research/measurements/2026-12-07-multilingual-quality-italian-rtx5090.md"
         },
         {
-          "text": "fastest decode across all GPUs (126 tok/s RX 9060 XT, 391 tok/s RTX 4090, 63 tok/s M1 Max) and 32/32 tool calls",
+          "text": "fastest decode across all GPUs (164 tok/s RTX 4070 Ti, 126 tok/s RX 9060 XT, 391 tok/s RTX 4090, 494 tok/s RTX 5090, 63 tok/s M1 Max) and 32/32 tool calls",
           "brief": "fastest decode",
           "basis": "measured",
-          "source": "research/measurements/2026-12-07-final-sweep-rx9060xt.md"
+          "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx5090.md"
         },
         {
           "text": "C# (8/10) and TypeScript (7/10)",
@@ -405,6 +471,22 @@
         }
       ],
       "rates": [
+        {
+          "context_tokens": 4096,
+          "decode_tps": 164.0,
+          "prefill_tps": 2069,
+          "basis": "measured",
+          "note": "RTX 4070 Ti 12 GB + 32 GB RAM, embedded MTP",
+          "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx4070ti.md"
+        },
+        {
+          "context_tokens": 4096,
+          "decode_tps": 494.3,
+          "prefill_tps": 13382,
+          "basis": "measured",
+          "note": "RTX 5090 32 GB, 100% VRAM resident, embedded MTP",
+          "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx5090.md"
+        },
         {
           "context_tokens": 4096,
           "decode_tps": 126.3,
@@ -432,7 +514,7 @@
       ],
       "license": {
         "text": "MIT",
-        "verified": false,
+        "verified": true,
         "source": "research/2026-11-25-ornith-license.md",
         "name": "MIT",
         "url": "https://github.com/ornith-ai/Ornith-1",
@@ -516,10 +598,10 @@
       },
       "strengths": [
         {
-          "text": "Highest closed-book knowledge (89.2% Global-MMLU, 97.9% STEM/CS) and 90.5% overall on DE/EN/FR/ES (91.8% DE and FR)",
-          "brief": "knowledge, STEM/CS, DE/FR",
+          "text": "90.2% across DE/EN/FR/ES/IT multilingual suite (91.8% DE, 88.2% EN, 91.8% FR, 90.0% ES, 89.1% IT), 87.7% closed-book knowledge, 96.0% instruction following",
+          "brief": "DE/EN/FR/ES/IT, knowledge, STEM/CS",
           "basis": "measured",
-          "source": "research/measurements/2026-12-05-multilingual-quality-6models-9060xt.md"
+          "source": "research/measurements/2026-12-07-multilingual-quality-italian-rtx5090.md"
         },
         {
           "text": "C# (9/10), TypeScript (8/10), Rust (6/10), 32/32 tool calls, and 1M native context",
@@ -530,13 +612,29 @@
       ],
       "weaknesses": [
         {
-          "text": "34.9 GB total with MTP (needs 32 GB+ host RAM on 16 GB PCs or 32 GB+ Macs); Python (7/18) and JavaScript (7/20) with thinking off",
+          "text": "34.9 GB total with MTP (needs 32 GB+ host RAM on 12-16 GB PCs or 32 GB+ Macs); Python (7/18) and JavaScript (7/20) with thinking off",
           "brief": "34.9 GB, Python/JS",
           "basis": "measured",
           "source": "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md"
         }
       ],
       "rates": [
+        {
+          "context_tokens": 4096,
+          "decode_tps": 124.1,
+          "prefill_tps": 2356,
+          "basis": "measured",
+          "note": "RTX 4070 Ti 12 GB + 32 GB RAM, with the MTP drafter",
+          "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx4070ti.md"
+        },
+        {
+          "context_tokens": 4096,
+          "decode_tps": 313.0,
+          "prefill_tps": 7835,
+          "basis": "measured",
+          "note": "RTX 5090 32 GB, 100% VRAM resident, with the MTP drafter",
+          "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx5090.md"
+        },
         {
           "context_tokens": 4096,
           "decode_tps": 94.8,
@@ -639,18 +737,18 @@
       },
       "strengths": [
         {
-          "text": "Strong closed-book knowledge (84.2% Global-MMLU, #1 EU history 89.3%), FR/ES (89.1/90.0%), and instruction following (97.5%)",
-          "brief": "knowledge, FR/ES, instructions",
+          "text": "88.4% across DE/EN/FR/ES/IT multilingual suite (83.6% DE, 88.2% EN, 89.1% FR, 90.0% ES, 90.9% IT), #1 Italian, 93.0% math, 96.0% instruction following",
+          "brief": "DE/EN/FR/ES/IT, Italian, instructions",
           "basis": "measured",
-          "source": "research/measurements/2026-12-05-multilingual-quality-6models-9060xt.md"
+          "source": "research/measurements/2026-12-07-multilingual-quality-italian-rtx5090.md"
         }
       ],
       "weaknesses": [
         {
-          "text": "Under-triggers web_search on live and unanswerable queries (88.8% vs 98.8-100% for Ornith/Kolibri/Ministral 3)",
+          "text": "Under-triggers web_search on live and unanswerable queries (91.0% across 5 languages vs 97.0-100.0% for Ornith/Kolibri/Ministral 3)",
           "brief": "web search recall",
           "basis": "measured",
-          "source": "research/measurements/2026-12-05-multilingual-quality-6models-9060xt.md"
+          "source": "research/measurements/2026-12-07-multilingual-quality-italian-rtx5090.md"
         },
         {
           "text": "coding not shown, user reports on it negative",
@@ -666,6 +764,22 @@
         }
       ],
       "rates": [
+        {
+          "context_tokens": 4096,
+          "decode_tps": 78.3,
+          "prefill_tps": 1555,
+          "basis": "measured",
+          "note": "RTX 4070 Ti 12 GB + 32 GB RAM, with the LiLiCorr drafter",
+          "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx4070ti.md"
+        },
+        {
+          "context_tokens": 4096,
+          "decode_tps": 424.9,
+          "prefill_tps": 6335,
+          "basis": "measured",
+          "note": "RTX 5090 32 GB, 100% VRAM resident, with the LiLiCorr drafter",
+          "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx5090.md"
+        },
         {
           "context_tokens": 4096,
           "decode_tps": 90.0,
@@ -783,10 +897,16 @@
           "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md"
         },
         {
-          "text": "11.4 GB + 0.5 GB DSpark runs from 8 GB VRAM via host-RAM expert offload (67.2 / 73.9 tok/s on 12 / 16 GB HIP)",
-          "brief": "fits 8-16 GB VRAM",
+          "text": "88.0% across DE/EN/FR/ES/IT multilingual suite (87.3% DE, 86.4% EN, 88.2% FR, 90.0% ES, 88.2% IT), 99.0% web search, 98.0% instruction following",
+          "brief": "DE/EN/FR/ES/IT, web search",
           "basis": "measured",
-          "source": "research/measurements/2026-12-07-final-sweep-rx9060xt.md"
+          "source": "research/measurements/2026-12-07-multilingual-quality-italian-rtx5090.md"
+        },
+        {
+          "text": "11.4 GB + 0.5 GB DSpark runs from 8 GB VRAM via host-RAM expert offload (60 tok/s RTX 4070 Ti, 74 tok/s RX 9060 XT, 191 tok/s RTX 5090)",
+          "brief": "fits 8-32 GB VRAM",
+          "basis": "measured",
+          "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx5090.md"
         }
       ],
       "weaknesses": [
@@ -811,6 +931,22 @@
           "basis": "measured",
           "note": "RX 9060 XT 16 GB, with the DSpark drafter",
           "source": "research/measurements/2026-12-07-final-sweep-rx9060xt.md"
+        },
+        {
+          "context_tokens": 4096,
+          "decode_tps": 60.2,
+          "prefill_tps": 932,
+          "basis": "measured",
+          "note": "RTX 4070 Ti 12 GB + 32 GB RAM, with the DSpark drafter",
+          "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx4070ti.md"
+        },
+        {
+          "context_tokens": 4096,
+          "decode_tps": 191.1,
+          "prefill_tps": 7894,
+          "basis": "measured",
+          "note": "RTX 5090 32 GB, 100% VRAM resident, with the DSpark drafter",
+          "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx5090.md"
         },
         {
           "context_tokens": 4096,
@@ -921,27 +1057,43 @@
       },
       "strengths": [
         {
-          "text": "Strong German and English assistant (87.3% DE, 89.1% EN) with 98.8% web-search discipline and 92.5% math",
+          "text": "84.2% across DE/EN/FR/ES/IT multilingual suite (87.3% DE, 89.1% EN, 80.9% FR, 83.6% ES, 80.0% IT), 99.0% web search, 92.0% math",
           "brief": "DE/EN, web search, math",
           "basis": "measured",
-          "source": "research/measurements/2026-12-05-multilingual-quality-6models-9060xt.md"
+          "source": "research/measurements/2026-12-07-multilingual-quality-italian-rtx5090.md"
         },
         {
-          "text": "Compact 21.3 GB file (2.1x smaller and 1.9x faster than Q4_K_M within 2.7 pp overall), fits 32 GB RAM and 32 GB Macs",
+          "text": "Compact 21.3 GB Apache-2.0 model, fits 12-32 GB GPUs with 32 GB RAM and 32 GB Macs",
           "brief": "21.3 GB, fits 32 GB",
           "basis": "measured",
-          "source": "research/measurements/2026-12-05-multilingual-quality-6models-9060xt.md"
+          "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx4070ti.md"
         }
       ],
       "weaknesses": [
         {
-          "text": "Lower closed-book specialist recall than Ornith 1.5 (77.5% vs 88.3% Global-MMLU); weaker in FR/ES than DE/EN",
-          "brief": "FR/ES, closed-book recall",
+          "text": "Lower closed-book knowledge than Ornith 1.5 (76.0% vs 87.0% across 5 languages); weaker in FR/ES/IT than DE/EN",
+          "brief": "FR/ES/IT, closed-book recall",
           "basis": "measured",
-          "source": "research/measurements/2026-12-05-multilingual-quality-6models-9060xt.md"
+          "source": "research/measurements/2026-12-07-multilingual-quality-italian-rtx5090.md"
         }
       ],
       "rates": [
+        {
+          "context_tokens": 4096,
+          "decode_tps": 115.7,
+          "prefill_tps": 2103,
+          "basis": "measured",
+          "note": "RTX 4070 Ti 12 GB + 32 GB RAM, no drafter",
+          "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx4070ti.md"
+        },
+        {
+          "context_tokens": 4096,
+          "decode_tps": 197.0,
+          "prefill_tps": 5376,
+          "basis": "measured",
+          "note": "RTX 5090 32 GB, 100% VRAM resident, no drafter",
+          "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx5090.md"
+        },
         {
           "context_tokens": 4096,
           "decode_tps": 82.3,
@@ -1044,24 +1196,24 @@
       },
       "strengths": [
         {
-          "text": "English, French, Spanish, German and 7 more languages",
-          "brief": "EN, FR, ES, DE+",
-          "basis": "vendor",
-          "source": "data/modeldb/models/ministral-3-14b-instruct.json"
+          "text": "83.5% across DE/EN/FR/ES/IT multilingual suite (82.7% DE, 84.5% EN, 81.8% FR, 83.6% ES, 84.5% IT), 100.0% web search, plus 6 more languages",
+          "brief": "DE/EN/FR/ES/IT+, web search",
+          "basis": "measured",
+          "source": "research/measurements/2026-12-07-multilingual-quality-italian-rtx5090.md"
         },
         {
           "text": "8.24 GB dense Q4_K_M fits 100% resident in 12 GB VRAM and 16 GB Macs",
           "brief": "fits 12 GB VRAM",
           "basis": "measured",
-          "source": "research/measurements/2026-12-03-cuda-rtx4070-12gb-suite.md"
+          "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx4070ti.md"
         }
       ],
       "weaknesses": [
         {
-          "text": "14B dense model, smaller capacity than 74B Bolt or 78B Kolibri",
+          "text": "14B dense model, smaller capacity than 74B Bolt or 78B Kolibri; literal formatting quirks (68.0% instruction following)",
           "brief": "14B dense",
-          "basis": "vendor",
-          "source": "data/modeldb/models/ministral-3-14b-instruct.json"
+          "basis": "measured",
+          "source": "research/measurements/2026-12-07-multilingual-quality-italian-rtx5090.md"
         }
       ],
       "rates": [
@@ -1072,6 +1224,22 @@
           "basis": "measured",
           "note": "RX 9060 XT 16 GB, 100% VRAM resident, no drafter",
           "source": "research/measurements/2026-12-07-final-sweep-rx9060xt.md"
+        },
+        {
+          "context_tokens": 4096,
+          "decode_tps": 55.3,
+          "prefill_tps": 2691,
+          "basis": "measured",
+          "note": "RTX 4070 Ti 12 GB, 100% VRAM resident, no drafter",
+          "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx4070ti.md"
+        },
+        {
+          "context_tokens": 4096,
+          "decode_tps": 154.9,
+          "prefill_tps": 8421,
+          "basis": "measured",
+          "note": "RTX 5090 32 GB, 100% VRAM resident, no drafter",
+          "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx5090.md"
         },
         {
           "context_tokens": 4096,

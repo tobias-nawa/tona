@@ -1,7 +1,6 @@
 # PC with 12 GB VRAM
 
-12 GB cards with 16, 32 and 64 GB of RAM. Status: **budget emulated** on the RX 9060 XT machine (`TONA_VRAM_GB=12`), not
-bandwidth or ISA; **concept only** for every card other than the RX 9060 XT. Method and source marks:
+12 GB cards with 16, 32 and 64 GB of RAM. Status: **measured on RTX 4070 Ti 12 GB / 32 GB RAM** (CUDA backend, [2026-12-07-cuda-final-sweep-rtx4070ti.md](../../research/measurements/2026-12-07-cuda-final-sweep-rtx4070ti.md)), **budget emulated** on RX 9060 XT (`TONA_VRAM_GB=12`), and **concept only** for AMD 12 GB and Intel Arc cards. Method and source marks:
 [README.md](README.md#how-the-files-estimate).
 
 ## Typical cards
@@ -35,7 +34,7 @@ ROCm support list: <https://rocm.docs.amd.com/en/latest/release/gpu_os_support.h
 | 32 GB | page cache plus NVMe, slow | Gyro-Coder (21.4 GB): 10 GB VRAM plus 12 GB RAM; 27B IQ3_XXS (10.1 GB) only at 32K context or less (KV 1.07 GB) | Groot-19B IQ4_XS (10.9 GB) with 2 GB in RAM; Ornith IQ3_XXS (15.3 GB) with 5 GB in RAM |
 | 16 GB | not recommended | Gyro-Coder possible with 10 GB in RAM | recommended: Groot IQ4_XS; Ornith IQ3_XXS |
 
-Measured on RTX 4070 12 GB ([2026-12-03-cuda-rtx4070-12gb-suite.md](../../research/measurements/2026-12-03-cuda-rtx4070-12gb-suite.md), [2026-12-03-cuda-rtx4070-12gb-inkling-offload.md](../../research/measurements/2026-12-03-cuda-rtx4070-12gb-inkling-offload.md)): Ornith 1.5 (113 tok/s decode), Inkling 2 Mini with host-RAM offload (81 tok/s decode), Nemotron 3.5 Bolt (61 tok/s decode), and Ministral 3 14B (54 tok/s decode, resident) all run on 12 GB cards. On 8 GB cards, Ornith 1.5 runs via MoE offload (39 tok/s decode on RTX 4060 Ti 8 GB, [2026-12-03-cuda-rtx4060ti-8gb.md](../../research/measurements/2026-12-03-cuda-rtx4060ti-8gb.md)).
+Measured on RTX 4070 Ti 12 GB / 32 GB RAM ([2026-12-07-cuda-final-sweep-rtx4070ti.md](../../research/measurements/2026-12-07-cuda-final-sweep-rtx4070ti.md)): Ornith 1.5 (164 tok/s decode, 2,069 tok/s 4K prefill), Qwen4 35B-A3B (124 tok/s decode, 2,356 tok/s 4K prefill), Kolibri 1.1 `IQ2_XS` (116 tok/s clean `csv` decode, 2,103 tok/s 4K prefill), Nemotron 3.5 Bolt 74B (78 tok/s decode, 1,555 tok/s 4K prefill), Inkling 2 Mini + DSpark (60 tok/s decode, 932 tok/s 4K prefill), and Ministral 3 14B (55 tok/s decode, 2,691 tok/s 4K prefill, 100% resident). On 8 GB cards, Ornith 1.5 runs via MoE offload (39 tok/s decode on RTX 4060 Ti 8 GB, [2026-12-03-cuda-rtx4060ti-8gb.md](../../research/measurements/2026-12-03-cuda-rtx4060ti-8gb.md)).
 
 ### Measured 12 GB cap spot checks (`TONA_VRAM_GB=12`)
 

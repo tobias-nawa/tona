@@ -118,7 +118,7 @@
       "Unsloth",
       "Ollama"
     ],
-    "notes": "Tona runs inkling2_loop on HIP (with DSpark drafter) and CUDA; llama.cpp has inkling2_loop merged."
+    "notes": "Runs inkling2_loop natively on AMD HIP, NVIDIA CUDA (RTX 4060 Ti 8 GB through RTX 5090 32 GB), and Apple Metal (M1 Max 32 GB) with DSpark drafter, loop-core-first VRAM placement, and host-RAM offload."
   },
   "benchmarks": [
     {
@@ -207,13 +207,9 @@
     "maturity": "released 2026-11-20"
   },
   "tona_fit": {
-    "verdict": "candidate",
-    "reason": "Small enough for the 16 GB class and strong on the vendor's agentic coding results, but the vendor numbers are claims, Tona has no engine path for it yet and the use policy needs its acceptance step. Not offered by default until the HIP path runs and one agent eval on it is done.",
-    "blockers": [
-      "no HIP path in Tona yet",
-      "no measurement on Tona",
-      "use policy accepted by the user before download"
-    ]
+    "verdict": "offer",
+    "reason": "Primary coding recommendation and compact dual-task model: #1 coding score across all 6 languages (64/78: Python 16/18, Rust 9/10, TS 9/10, C# 9/10, Go 8/10, JS 13/20), 32/32 tool calls, and 88.0% across 550 DE/EN/FR/ES/IT items (99.0% web search, 98.0% instruction following) in 11.9 GB.",
+    "blockers": []
   },
   "open_questions": [
     "Apache-2.0 text not read from the rights holder's repository",
@@ -244,7 +240,19 @@
       "kind": "primary",
       "checked": "2026-11-30",
       "note": "official repository, no LICENSE file"
+    },
+    {
+      "url": "research/measurements/2026-12-07-multilingual-quality-italian-rtx5090.md",
+      "kind": "own",
+      "checked": "2026-12-07",
+      "note": "5-language quality"
+    },
+    {
+      "url": "research/measurements/2026-12-07-cuda-final-sweep-rtx5090.md",
+      "kind": "own",
+      "checked": "2026-12-07",
+      "note": "RTX 5090 32 GB sweep"
     }
   ],
-  "last_checked": "2026-12-03"
+  "last_checked": "2026-12-07"
 }

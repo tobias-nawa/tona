@@ -180,7 +180,7 @@
     "other": [
       "agentionai llama.cpp fork for the Gyro variants only"
     ],
-    "notes": "llama.cpp loads both shards when given the first; Tona has a dedicated megakernel backend with MTP, expert cache and kernel prefill; image input with the BF16 vision tower (--mmproj, pin coder-iq1_m-mmproj in toolchain/models.toml): 20 of 20 on the image set, text path unchanged (research/measurements/2026-11-30-coder-vision.md)"
+    "notes": "Runs on AMD HIP, NVIDIA CUDA, and Apple Metal with MTP or DFlash2 drafter, expert cache, and kernel prefill; image input with the BF16 vision tower (--mmproj): 20 of 20 on the image set (research/measurements/2026-11-30-coder-vision.md)."
   },
   "benchmarks": [
     {
@@ -369,9 +369,10 @@
   },
   "tona_fit": {
     "verdict": "offer",
-    "reason": "Production model of the RX 9060 XT profile: best measured coding agent quality that fits 16 GB VRAM plus 64 GB RAM, with our own backend. Installer text per language: C#, JavaScript, Python recommended; Rust and Go not recommended.",
+    "reason": "Large coding specialist for 64 GB RAM PCs: #1 C# (10/10), strong Python (13/18), JS (12/20), TS (7/10), and 32/32 tool calls. Trails Inkling 2 Mini overall (47/78 vs 64/78) and drifts to English on non-English prompts (65.5% Italian slice, 5.0% purity), so offered as a coding-only specialist.",
     "blockers": [
-      "Rust and Go weak"
+      "Rust (0/10) and Go (5/10) weak",
+      "non-English drift"
     ]
   },
   "sources": [
@@ -427,6 +428,12 @@
       "kind": "secondary",
       "checked": "2026-11-19",
       "note": "aggregator mirror of the Artificial Analysis Coding Index, read 2026-11-19; no per-row dates; upstream AA pages not reachable"
+    },
+    {
+      "url": "research/measurements/2026-12-07-multilingual-quality-italian-rtx5090.md",
+      "kind": "own",
+      "checked": "2026-12-07",
+      "note": "Italian quality slice"
     }
   ],
   "open_questions": [
@@ -435,5 +442,5 @@
     "Exact context behaviour of the pruned model beyond 64K in agent tasks",
     "Per-language quality and independent coding evidence: the Aider polyglot board is stale (mirrors: last update 2025-11-20, no entry for any model of this database), LiveCodeBench and swebench.com publish no per-language numbers for it that we could retrieve. Check: our own Exercism polyglot run per language."
   ],
-  "last_checked": "2026-11-19"
+  "last_checked": "2026-12-07"
 }

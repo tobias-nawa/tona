@@ -131,12 +131,12 @@ WSL2 runs through the Windows WDDM driver (`/dev/dxg`) and Hyper-V memory/I/O vi
 
 ## What differs from Linux
 
-| Part | Linux (reference) | Windows (MSVC) |
+| Part | Linux | Windows (MSVC) |
 |---|---|---|
 | Compiler flags | `-march=${TONA_MARCH} -Wall -Wextra -Werror` | `/W4 /utf-8 /EHsc /bigobj /Zc:preprocessor` |
 | Row reads (`DirectRows`, PLE table) | io_uring, `engine/base/io/uring.cpp` | `ReadFile` with `OVERLAPPED` and `FILE_FLAG_NO_BUFFERING`, `engine/base/io/uring_win32.cpp` |
 | Model mapping (`engine/gguf/gguf.cpp`) | `mmap` | `CreateFileMappingA` and `MapViewOfFile` |
-| CPU experts | AVX-512 (`engine/cpu/experts/experts.cpp`) | not built; `engine/cpu/experts/experts_unsupported.cpp` throws |
+| CPU experts | AVX-512 + AVX2 runtime dispatch (`engine/cpu/experts/experts.cpp`, `experts_avx2.cpp`) | AVX2 + FMA + BMI2 + F16C (`engine/cpu/experts/experts_avx2.cpp`, `/arch:AVX2 /fp:precise`) |
 | RAM accounting (`engine/core/memory/budget.h`) | `/proc`, cgroups | `GlobalMemoryStatusEx` and `GetProcessMemoryInfo` (`engine/base/mem_win32.h`) |
 | Page prefetch (`engine/models/qwen4exp/ple_prefetch.h`) | `madvise` | `PrefetchVirtualMemory` |
 | Install root and config | `~/.local/share/tona`, `~/.config/tona` | `%LOCALAPPDATA%\tona` |
@@ -167,7 +167,7 @@ keep "command tona" ticked on the last page); `tona uninstall` removes the entry
 | Command | What it does on Windows |
 |---|---|
 | `tona app` | opens the local chat and notes app (`tona-app.exe`) in a native desktop window (or from the Start Menu `tona` shortcut) |
-| `tona setup` | detects the NVIDIA GPU (`nvidia-smi`: name, memory, compute capability), picks the CUDA module, installs the models |
+| `tona setup` | detects the NVIDIA GPU (`nvidia-smi`: name, memory, RTX 30 / 40 / 50 series generation), picks the CUDA module, installs the models |
 | `tona start` | runs `tona start --foreground` as a detached background process of your user, output in `state\server.log`; the server is its child in a job object, so ending it ends the server |
 | `tona stop` | ends the process named by `state\server.pid` if it is still a `tona` or `tona-server`, else says "not running" |
 | `tona autostart on` | a value `Tona` in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` starts `tona start` at login |

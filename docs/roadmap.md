@@ -4,7 +4,7 @@ Planned work for the next 12 months (2026 to 2027) and areas Tona does not inten
 
 ## Current baseline (v1.0.0)
 
-- Six launch models across AMD HIP (`gfx1200`), NVIDIA CUDA (`sm_89+`), and Apple Silicon Metal (`M1` to `M5`) ([README.md](../README.md#models)).
+- Seven supported models across AMD HIP (`gfx1101`/`gfx1200`/`gfx1201`), NVIDIA CUDA (`sm_80`/`sm_86`/`sm_89`/`sm_120`), and Apple Silicon Metal (`M1` to `M5`) ([README.md](../README.md#models)).
 - Guided setup (`tona setup`), OpenAI and Anthropic HTTP APIs (`tona-server`), coding agent launchers (`tona claude`, `opencode`, `junie`, `pi`), and local chat and Markdown notes (`tona-app`).
 - Hardware-signed releases (offline YubiKey 5 PIV minisign, Apple Developer ID notarization, Microsoft Azure Artifact Signing) and reproducible Linux release verification ([CODE_SIGNING_POLICY.md](../CODE_SIGNING_POLICY.md)).
 

@@ -55,16 +55,13 @@ Hardware ref_pc(double ram_gib, double vram_gib) {
 }
 
 void test_hardware_class() {
-    const HwMatch ref = match_hw_class(ref_pc(62.2, 16));
-    expect(ref.exact && ref.cls == kClass,
-           "a 64 GB PC with 16 GB VRAM is the measured class (the system reports less)");
-    const HwMatch ram32 = match_hw_class(ref_pc(31.0, 16));
-    expect(ram32.exact && ram32.cls == "pc-16gb-vram-32gb-ram",
-           "a 32 GB PC with 16 GB VRAM matches pc-16gb-vram-32gb-ram");
-    const HwMatch small = match_hw_class(ref_pc(30, 12));
-    expect(!small.exact && small.cls.empty() && !small.no_gpu, "undersized PC does not fall back");
-    expect(default_selection(small.budget).models ==
-               std::vector<std::string>{"inkling-2-mini-iq3_s", "ornith-1.5-35b-a3b"},
+    const HwMatch ref = match_hw_class(ref_pc(62.2, 16)), ram32 = match_hw_class(ref_pc(31.0, 16));
+    expect(ref.exact && ref.cls == kClass, "64 GB / 16 GB PC is the measured class");
+    expect(ram32.exact && ram32.cls == "pc-16gb-vram-32gb-ram", "32 GB / 16 GB PC matches pc-16gb-vram-32gb-ram");
+    const HwMatch pc12 = match_hw_class(ref_pc(30, 12)), small = match_hw_class(ref_pc(16, 8));
+    expect(pc12.exact && pc12.cls == "pc-12gb-vram-32gb-ram", "12 GB / 32 GB PC matches pc-12gb-vram-32gb-ram");
+    expect(!small.exact && small.cls.empty() && !small.no_gpu, "unclassed 8 GB / 16 GB PC does not fall back");
+    expect(default_selection(pc12.budget).models == std::vector<std::string>{"inkling-2-mini-iq3_s", "qwen4-35b-a3b"},
            "PC 12/30");
 }
 
@@ -135,13 +132,16 @@ void test_continuous_hw_fit() {
             expect(c && model_fit(*c, m.budget) != list::Fit::TooLarge, msg);
         }
     };
-    const std::vector<std::string> im{"inkling-2-mini-iq3_s", "ministral-3-14b"},
-        io{"inkling-2-mini-iq3_s", "ornith-1.5-35b-a3b"};
-    for (double v : {8.0, 12.0}) check(ref_pc(16, v), im, "PC 8-12/16");
-    for (double r : {24.0, 32.0}) check(ref_pc(r, 16), io, "PC 16/24-32");
-    for (double v : {16.0, 24.0, 32.0}) check(ref_pc(64, v), io, "PC 64 GB");
-    for (double r : {16.0, 24.0}) check(mac_hw(r, "Apple M3"), im, "Mac 16-24");
-    for (double r : {32.0, 36.0, 48.0, 64.0, 96.0}) check(mac_hw(r, "Apple M3 Max"), io, "Mac 32-96");
+    const std::vector<std::string> i_only{"inkling-2-mini-iq3_s"};
+    const std::vector<std::string> io{"inkling-2-mini-iq3_s", "ornith-1.5-35b-a3b"};
+    const std::vector<std::string> iq{"inkling-2-mini-iq3_s", "qwen4-35b-a3b"};
+    for (double v : {8.0, 12.0}) check(ref_pc(16, v), i_only, "PC 8-12/16");
+    check(ref_pc(24.0, 16), io, "PC 16/24");
+    check(ref_pc(32.0, 16), iq, "PC 16/32");
+    for (double v : {16.0, 24.0, 32.0}) check(ref_pc(64, v), iq, "PC 64 GB");
+    for (double r : {16.0, 24.0}) check(mac_hw(r, "Apple M3"), i_only, "Mac 16-24");
+    for (double r : {32.0, 36.0}) check(mac_hw(r, "Apple M3 Max"), io, "Mac 32-36");
+    for (double r : {48.0, 64.0, 96.0}) check(mac_hw(r, "Apple M3 Max"), iq, "Mac 48-96");
     expect(contains(fitting_models("knowledge", budget_of(mac_hw(32, "Apple M2 Max"))), "kolibri-1.1-iq2_xs"), "Mac32");
     expect(contains(fitting_models("knowledge", budget_of(mac_hw(64, "Apple M2 Max"))), "kolibri-1.1-iq2_xs"), "Mac64");
     expect(contains(fitting_models("coding", budget_of(mac_hw(96, "Apple M3 Max"))), "coder-iq1_m"), "Mac96");
@@ -212,7 +212,7 @@ void test_port_and_updates() {
 void test_defaults_and_toggles() {
     Selection sel = default_selection(kClass);
     expect(sel.tasks == std::vector<std::string>{"coding", "knowledge"}, "coding and knowledge are on by default");
-    expect(sel.models == std::vector<std::string>{"inkling-2-mini-iq3_s", "ornith-1.5-35b-a3b"},
+    expect(sel.models == std::vector<std::string>{"inkling-2-mini-iq3_s", "qwen4-35b-a3b"},
            "the recommendations are on");
     expect(!contains(sel.models, "coder-iq1_m"), "the alternative stays off");
     expect(primary_model(sel) == "inkling-2-mini-iq3_s", "Inkling Mini starts the server");
@@ -223,7 +223,7 @@ void test_defaults_and_toggles() {
            "another coding model can be chosen");
     toggle_task(sel, "coding", kClass);
     expect(!contains(sel.models, "coder-iq1_m"), "switching coding off drops coding-only models");
-    expect(contains(sel.models, "ornith-1.5-35b-a3b"), "and keeps the models of the other task");
+    expect(contains(sel.models, "qwen4-35b-a3b"), "and keeps the models of the other task");
     expect(toggle_model(sel, "ministral-3-14b", kClass) && contains(sel.models, "ministral-3-14b"),
            "any listed catalog model can be chosen");
     toggle_model(sel, "ministral-3-14b", kClass);
@@ -233,7 +233,7 @@ void test_defaults_and_toggles() {
            "drafters");
     toggle_model(sel, "inkling-2-mini-iq3_s", kClass);
     const Settings k = apply_selection({}, sel);
-    expect(k.model == "ornith-1.5-35b-a3b" && k.drafter == "none", "knowledge only");
+    expect(k.model == "qwen4-35b-a3b" && k.drafter == "mtp", "knowledge only");
 }
 
 void test_pages() {
@@ -450,7 +450,7 @@ void test_config_round_trip() {
     s.priority = "work", s.use = "server", s.languages = {"rust"};
     const std::string text = render(s, "/nonexistent");
     expect(text.contains("TONA_PRIORITY='work'") && text.contains("TONA_USE='server'"), "priority and use are written");
-    expect(text.contains("TONA_MODELS='inkling-2-mini-iq3_s,ornith-1.5-35b-a3b'"), "all chosen models are written");
+    expect(text.contains("TONA_MODELS='inkling-2-mini-iq3_s,qwen4-35b-a3b'"), "all chosen models are written");
 }
 
 void test_dynamic_kv_plan_and_unit_priority() {

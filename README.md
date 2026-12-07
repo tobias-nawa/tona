@@ -1,7 +1,7 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/brand/tona-logo-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/brand/tona-logo-light.svg">
-  <img alt="Tona" src="docs/brand/tona-logo-light.svg" width="260">
+  <img alt="tona" src="docs/brand/tona-logo-light.svg" width="260">
 </picture>
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -37,7 +37,7 @@ Both scripts install per-user (`~/.local/bin/tona` on Linux and macOS, `%LOCALAP
 | Platform | GPU backend | Minimum memory | Notes |
 |---|---|---|---|
 | Linux (AMD Radeon RX 7700/7800 XT / 9060 XT / 9070 / R9700) | AMD ROCm/HIP | 8–16 GB VRAM + 16 GB+ RAM | [Linux guide](docs/install.md#linux-amd) |
-| Linux & Windows (NVIDIA RTX 30 / 40 / 50 series) | NVIDIA CUDA | 8–24 GB VRAM + 16 GB+ RAM | [Linux](docs/install.md#linux-nvidia), [Windows](docs/use/windows.md) |
+| Linux & Windows (NVIDIA RTX 30 / 40 / 50 series) | NVIDIA CUDA | 8–32 GB VRAM + 16 GB+ RAM | [Linux](docs/install.md#linux-nvidia), [Windows](docs/use/windows.md) |
 | macOS (Apple Silicon M1–M5) | Apple Metal | 16 GB+ unified memory | [macOS guide](docs/use/macos.md) |
 
 Other hardware: tell your coding agent "optimize Tona for my hardware" ([docs/contribute/optimize-for-your-hardware.md](docs/contribute/optimize-for-your-hardware.md)).
@@ -62,12 +62,19 @@ Other hardware: tell your coding agent "optimize Tona for my hardware" ([docs/co
 | `tona update` | check for a release, install it, restart, or roll back |
 | `tona autostart on` / `off` / `status` | start the server at login |
 | `tona completions <shell>` | print tab-completion script (`bash`, `zsh`, `fish`, `powershell`) |
-| `tona uninstall` | remove Tona (keeps downloaded models unless requested) |
+| `tona uninstall` | remove tona (keeps downloaded models unless requested) |
 | `tona --version` | print version, platform, and backend |
 
 ## App (optional)
 
-Local chat and Markdown notes via `tona app` ([app/README.md](app/README.md)):
+Your private chat and knowledge base. Open it with `tona app` ([app/README.md](app/README.md)).
+
+- Chat: streamed local answers, composer model switcher, long-chat summaries, and full-text search across chats and notes.
+- Markdown notes: plain `.md` files with links, backlinks, version history, and chat tools to edit notes.
+- Documents: PDF and text inbox with extracted fields, source highlighting, and filing.
+- Sources: local upload store with search, filters, purge, and optional 90-day forgetting.
+- Canvas: versioned chat blocks (text, tables, images, audio transcripts, and time marks).
+- Light and dark themes in a native desktop window (`tona app`) or browser (`tona app --browser`).
 
 ![tona-app local chat and notes](docs/images/tona-app-chat.png)
 
@@ -77,41 +84,41 @@ Seven supported models across AMD HIP, NVIDIA CUDA, and Apple Metal, downloaded 
 
 | Model | Size | Strengths |
 |---|---|---|
-| Inkling 2 Mini | 11.9 GB | Coding, agent tool calls, and math; runs from 8 GB VRAM |
-| Ornith 1.5 35B-A3B | 21.7 GB | Multilingual knowledge and web search (DE/EN/FR/ES), fast coding turns; runs from 8 GB VRAM |
-| Qwen4 35B-A3B | 34.9 GB | Closed-book knowledge (89.2%, 97.9% STEM/CS), multilingual (90.5%), C#/TypeScript/Rust, 1M context, Apache-2.0; fits 16-24 GB GPUs + 32 GB RAM and 32 GB Macs |
-| Qwen Coder | 62.5 GB | Large coding model for 64 GB RAM PCs (C#, Python, JavaScript); direct answers on 16-24 GB GPUs |
-| Ministral 3 14B Instruct | 8.2 GB | Compact multilingual assistant (EN, FR, ES, DE; 100% web-search discipline); fits 12 GB VRAM and 16 GB Macs |
-| Nemotron 3.5 Bolt 74B | 23.0 GB | Closed-book knowledge (EU history, FR/ES) and instruction following |
-| Kolibri 1.1 (`IQ2_XS`) | 21.3 GB | Apache-2.0 German and English assistant for web search and RAG; fits 32 GB RAM and 32 GB Macs |
+| Inkling 2 Mini | 11.9 GB | Top coding (64/78 across 6 languages), agent tool calls, math, and 5-language chat (88.0% DE/EN/FR/ES/IT); runs from 8 GB VRAM |
+| Ornith 1.5 35B-A3B | 21.7 GB | Multilingual knowledge and web search (90.0% DE/EN/FR/ES/IT, 97.0% web search), fastest decode; runs from 8 GB VRAM |
+| Qwen4 35B-A3B | 34.9 GB | Highest 5-language knowledge (90.2% DE/EN/FR/ES/IT, 87.7% closed-book), C#/TypeScript/Rust, 1M context, Apache-2.0; fits 12–32 GB GPUs + 32 GB RAM and 32 GB Macs |
+| Qwen Coder | 62.5 GB | Large coding model for 64 GB RAM PCs (C# 10/10, Python 13/18, JavaScript 12/20); direct answers on 16–32 GB GPUs |
+| Ministral 3 14B Instruct | 8.2 GB | Compact multilingual assistant (83.5% DE/EN/FR/ES/IT, 100.0% web search); fits 12 GB VRAM and 16 GB Macs |
+| Nemotron 3.5 Bolt 74B | 23.0 GB | Multilingual knowledge (88.4% DE/EN/FR/ES/IT, #1 Italian 90.9%, #1 EU history) and instruction following (96.0%) |
+| Kolibri 1.1 (`IQ2_XS`) | 21.3 GB | Apache-2.0 German and English assistant (84.2% DE/EN/FR/ES/IT, 99.0% web search); fits 12–32 GB GPUs + 32 GB RAM and 32 GB Macs |
 
 ## Benchmarks
 
 ### Decode (tok/s)
 
-| Model | RTX 4060 Ti (8 GB / 32 GB RAM) | RTX 4070 (12 GB / 32 GB RAM) | RX 9060 XT (16 GB / 64 GB RAM) | RTX 4090 (24 GB / 64 GB RAM) | Apple M1 Max (32 GB unified) |
-|---|---:|---:|---:|---:|---:|
-| Inkling 2 Mini | 9 | 81 | 74 | 160 | 27 |
-| Ornith 1.5 35B-A3B | 39 | 113 | 126 | 391 | 63 |
-| Qwen4 35B-A3B | - | - | 95 | 266 | 50 |
-| Qwen Coder | - | - | 95 | 183 | 10 |
-| Ministral 3 14B Instruct | - | 54 | 34 | 100 | 28 |
-| Nemotron 3.5 Bolt 74B | - | 61 | 90 | 333 | 32 |
-| Kolibri 1.1 | - | - | 82 | 310 | 42 |
+| Model | RTX 4060 Ti (8 GB / 32 GB RAM) | RTX 4070 Ti (12 GB / 32 GB RAM) | RX 9060 XT (16 GB / 64 GB RAM) | RTX 4090 (24 GB / 64 GB RAM) | RTX 5090 (32 GB / 64 GB+ RAM) | Apple M1 Max (32 GB unified) |
+|---|---:|---:|---:|---:|---:|---:|
+| Inkling 2 Mini | 9 | 60 | 74 | 160 | 191 | 27 |
+| Ornith 1.5 35B-A3B | 39 | 164 | 126 | 391 | 494 | 63 |
+| Qwen4 35B-A3B | - | 124 | 95 | 266 | 313 | 50 |
+| Qwen Coder | - | - | 95 | 183 | - | 10 |
+| Ministral 3 14B Instruct | - | 55 | 34 | 100 | 155 | 28 |
+| Nemotron 3.5 Bolt 74B | - | 78 | 90 | 333 | 425 | 32 |
+| Kolibri 1.1 (`IQ2_XS`) | - | 116 | 82 | 310 | 197 | 42 |
 
 *`-`: not measured on that hardware.*
 
 ### Prefill (4K prompt, tok/s)
 
-| Model | RTX 4060 Ti (8 GB / 32 GB RAM) | RTX 4070 (12 GB / 32 GB RAM) | RX 9060 XT (16 GB / 64 GB RAM) | RTX 4090 (24 GB / 64 GB RAM) | Apple M1 Max (32 GB unified) |
-|---|---:|---:|---:|---:|---:|
-| Inkling 2 Mini | 50 | 497 | 2,466 | 6,551 | 305 |
-| Ornith 1.5 35B-A3B | 303 | 590 | 5,085 | 11,200 | 617 |
-| Qwen4 35B-A3B | - | - | 4,229 | 6,517 | 422 |
-| Qwen Coder | - | - | 2,435 | 2,198 | 173 |
-| Ministral 3 14B Instruct | - | 1,292 | 2,490 | 6,088 | 176 |
-| Nemotron 3.5 Bolt 74B | - | 444 | 2,394 | 5,820 | 214 |
-| Kolibri 1.1 | - | - | 3,770 | 4,867 | 300 |
+| Model | RTX 4060 Ti (8 GB / 32 GB RAM) | RTX 4070 Ti (12 GB / 32 GB RAM) | RX 9060 XT (16 GB / 64 GB RAM) | RTX 4090 (24 GB / 64 GB RAM) | RTX 5090 (32 GB / 64 GB+ RAM) | Apple M1 Max (32 GB unified) |
+|---|---:|---:|---:|---:|---:|---:|
+| Inkling 2 Mini | 50 | 932 | 2,466 | 6,551 | 7,894 | 305 |
+| Ornith 1.5 35B-A3B | 303 | 2,069 | 5,085 | 11,200 | 13,382 | 617 |
+| Qwen4 35B-A3B | - | 2,356 | 4,229 | 6,517 | 7,835 | 422 |
+| Qwen Coder | - | - | 2,435 | 2,198 | - | 173 |
+| Ministral 3 14B Instruct | - | 2,691 | 2,490 | 6,088 | 8,421 | 176 |
+| Nemotron 3.5 Bolt 74B | - | 1,555 | 2,394 | 5,820 | 6,335 | 214 |
+| Kolibri 1.1 (`IQ2_XS`) | - | 2,103 | 3,770 | 4,867 | 5,376 | 300 |
 
 ### Coding (78 Exercism tasks + 32 tool-call checks)
 
@@ -122,19 +129,18 @@ Seven supported models across AMD HIP, NVIDIA CUDA, and Apple Metal, downloaded 
 | Qwen4 35B-A3B | 32/32 | 7/18 | 7/20 | 8/10 | 6/10 | 5/10 | 9/10 | Direct answers (thinking off) |
 | Ornith 1.5 35B-A3B | 32/32 | 5/18 | 8/20 | 7/10 | 5/10 | 2/10 | 8/10 | Direct answers (fastest turns) |
 
-### Multilingual knowledge and web search (440 paired DE/EN/FR/ES items)
+### Multilingual knowledge and web search (550 paired DE/EN/FR/ES/IT items)
 
-| Model | Size | Overall (440) | Knowledge (240) | Math (80) | Web search (80) | Instruction (40) | DE / EN / FR / ES |
+| Model | Size | Overall (550) | Knowledge (300) | Math (100) | Web search (100) | Instruction (50) | DE / EN / FR / ES / IT |
 |---|---:|---:|---:|---:|---:|---:|---|
-| Ornith 1.5 35B-A3B | 21.7 GB | 91.1% | 88.3% | 91.2% | 98.8% | 92.5% | 91.8 / 92.7 / 88.2 / 91.8% |
-| Qwen4 35B-A3B | 34.9 GB | 90.5% | 89.2% | 90.0% | 92.5% | 95.0% | 91.8 / 88.2 / 91.8 / 90.0% |
-| Inkling 2 Mini | 11.9 GB | 88.0% | 81.2% | 92.5% | 98.8% | 97.5% | 87.3 / 86.4 / 88.2 / 90.0% |
-| Kolibri 1.1 (`Q4_K_M`) | 45.5 GB | 88.0% | 82.1% | 92.5% | 98.8% | 92.5% | 89.1 / 90.0 / 85.5 / 87.3% |
-| Nemotron 3.5 Bolt 74B | 23.0 GB | 87.7% | 84.2% | 92.5% | 88.8% | 97.5% | 83.6 / 88.2 / 89.1 / 90.0% |
-| Kolibri 1.1 (`IQ2_XS`) | 21.3 GB | 85.2% | 77.5% | 92.5% | 98.8% | 90.0% | 87.3 / 89.1 / 80.9 / 83.6% |
-| Ministral 3 14B Instruct | 8.2 GB | 83.2% | 77.5% | 91.2% | 100.0% | 67.5% | 82.7 / 84.5 / 81.8 / 83.6% |
+| Qwen4 35B-A3B | 34.9 GB | 90.2% | 87.7% | 91.0% | 94.0% | 96.0% | 91.8 / 88.2 / 91.8 / 90.0 / 89.1% |
+| Ornith 1.5 35B-A3B | 21.7 GB | 90.0% | 87.0% | 91.0% | 97.0% | 92.0% | 91.8 / 92.7 / 88.2 / 91.8 / 85.5% |
+| Nemotron 3.5 Bolt 74B | 23.0 GB | 88.4% | 84.7% | 93.0% | 91.0% | 96.0% | 83.6 / 88.2 / 89.1 / 90.0 / 90.9% |
+| Inkling 2 Mini | 11.9 GB | 88.0% | 81.0% | 93.0% | 99.0% | 98.0% | 87.3 / 86.4 / 88.2 / 90.0 / 88.2% |
+| Kolibri 1.1 (`IQ2_XS`) | 21.3 GB | 84.2% | 76.0% | 92.0% | 99.0% | 88.0% | 87.3 / 89.1 / 80.9 / 83.6 / 80.0% |
+| Ministral 3 14B Instruct | 8.2 GB | 83.5% | 78.0% | 91.0% | 100.0% | 68.0% | 82.7 / 84.5 / 81.8 / 83.6 / 84.5% |
 
-*Symmetric evaluation with [`bench/quality/`](bench/quality/README.md) (`Global-MMLU`, `MGSM`, mock `web_search`, instruction following, and language purity). Full report: [2026-12-05-multilingual-quality-6models-9060xt.md](research/measurements/2026-12-05-multilingual-quality-6models-9060xt.md). Full methodology and individual runs: [BENCHMARKS.md](BENCHMARKS.md).*
+*Symmetric evaluation with [`bench/quality/`](bench/quality/README.md) (`Global-MMLU`, `MGSM`, mock `web_search`, instruction following, and language purity). Qwen Coder (62.5 GB) is coding-only (65.5% on the 110-item Italian slice, 5.0% Italian purity). Full reports: [DE/EN/FR/ES](research/measurements/2026-12-05-multilingual-quality-6models-9060xt.md), [IT](research/measurements/2026-12-07-multilingual-quality-italian-rtx5090.md). Methodology and individual runs: [BENCHMARKS.md](BENCHMARKS.md).*
 
 ## Documentation
 

@@ -4,7 +4,7 @@
 
 ## Models and tasks
 
-- Six launch models across AMD HIP, NVIDIA CUDA, and Apple Metal: **Inkling 2 Mini** (11.9 GB, top coding and tool-calling model), **Ornith 1.5 35B-A3B** (21.7 GB, fast coding and image understanding), **Coder** (62.5 GB, large-repository coding for 64 GB RAM machines), **Ministral 3 14B Instruct** (8.2 GB, compact multilingual knowledge), **Nemotron 3.5 Bolt 74B** (23.0 GB, deep English knowledge and research), and **Kolibri 1.1** (45.5 GB, German and English reasoning). Details: [how-it-works.md](../how-it-works.md#the-models).
+- Seven supported models across AMD HIP, NVIDIA CUDA, and Apple Metal: **Inkling 2 Mini** (11.9 GB, top coding and tool-calling model), **Ornith 1.5 35B-A3B** (21.7 GB, fast multilingual knowledge and web search), **Qwen4 35B-A3B** (34.9 GB, top 5-language knowledge, C#/TS/Rust, 1M context, Apache-2.0), **Coder** (62.5 GB, C# and large-repository coding for 64 GB RAM machines), **Ministral 3 14B Instruct** (8.2 GB, compact multilingual assistant), **Nemotron 3.5 Bolt 74B** (23.0 GB, multilingual knowledge and #1 Italian), and **Kolibri 1.1 (`IQ2_XS`)** (21.3 GB, Apache-2.0 German and English web search and RAG). Details: [how-it-works.md](../how-it-works.md#the-models).
 - Models are downloaded directly from Hugging Face at a pinned revision, checked with SHA-256, and keep their own license ([licenses.md](../contribute/licenses.md#models)).
 - Setup and the control center share one model catalog with strengths, weaknesses, licenses, and measured speeds.
 - Two tasks work today: **coding with agents**, and **knowledge and research**. Two more are planned: documents and images, and speech to text.
@@ -89,7 +89,7 @@ Technical details live in [how-it-works.md](../how-it-works.md#how-the-engine-co
   ([measurement.md](../contribute/measurement.md), [testing.md](../contribute/testing.md)); unit tests without model and GPU (`just test`),
   sanitizers, coverage floor and fuzzers.
 - Backend blueprint and one page per candidate platform ([blueprint.md](../backends/blueprint.md), [backends/](../backends/)).
-- macOS (Apple Metal) and NVIDIA (CUDA on Linux and Windows): native GPU backends running all six launch models
+- macOS (Apple Metal) and NVIDIA (CUDA on Linux and Windows): native GPU backends running all seven supported models
   ([macos.md](macos.md), [windows.md](windows.md), [cuda.md](../backends/cuda.md)).
 - Browser app (`tona-app`) and document parser (`tona-parse`, PDFium): in development ([app/README.md](../../app/README.md)).
 - Weekly paper scan with a coverage ledger ([research/papers.md](../../research/papers.md)).

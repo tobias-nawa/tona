@@ -86,16 +86,70 @@
       "variant": "official GGUF Q4_K_M",
       "basis": "measured",
       "notes": "8.24 GB weights resident in VRAM with >13 GB for FP16 KV cache (80K+ ctx)"
+    },
+    "pc-32gb": {
+      "fits": "yes",
+      "variant": "official GGUF Q4_K_M",
+      "basis": "measured",
+      "notes": "100% resident on RTX 5090 32 GB (155 tok/s E2E decode, 8,421 tok/s 4K prefill)."
+    },
+    "mac-16-24gb": {
+      "fits": "yes",
+      "variant": "official GGUF Q4_K_M",
+      "basis": "estimate",
+      "notes": "8.24 GB dense fits resident on 16-24 GB Apple silicon Macs."
+    },
+    "mac-32gb": {
+      "fits": "yes",
+      "variant": "official GGUF Q4_K_M",
+      "basis": "measured",
+      "notes": "100% resident on M1 Max 32 GB (28 tok/s decode, 176 tok/s 4K prefill)."
+    },
+    "mac-64gb+": {
+      "fits": "yes",
+      "variant": "official GGUF Q4_K_M",
+      "basis": "estimate",
+      "notes": "100% resident on 64 GB+ Macs."
     }
   },
   "sources": [
     {
       "url": "https://huggingface.co/mistralai/Ministral-3-14B-Instruct-2512-GGUF",
-      "checked": "2026-12-03"
+      "checked": "2026-12-03",
+      "kind": "primary"
     },
     {
       "url": "https://arxiv.org/abs/2601.08584",
-      "checked": "2026-12-03"
+      "checked": "2026-12-03",
+      "kind": "primary"
+    },
+    {
+      "url": "research/measurements/2026-12-07-multilingual-quality-italian-rtx5090.md",
+      "kind": "own",
+      "checked": "2026-12-07",
+      "note": "5-language quality"
+    },
+    {
+      "url": "research/measurements/2026-12-07-cuda-final-sweep-rtx5090.md",
+      "kind": "own",
+      "checked": "2026-12-07",
+      "note": "RTX 5090 32 GB sweep"
     }
-  ]
+  ],
+  "engine_support": {
+    "tona": "runs",
+    "llama_cpp": "yes",
+    "other": [
+      "vLLM",
+      "SGLang",
+      "Ollama"
+    ],
+    "notes": "Runs mistral3 natively on AMD HIP, NVIDIA CUDA (RTX 4070 Ti 12 GB, RTX 4090 24 GB, RTX 5090 32 GB), and Apple Metal (M1 Max 32 GB)."
+  },
+  "tona_fit": {
+    "verdict": "offer",
+    "reason": "Compact 8.24 GB Apache-2.0 multilingual assistant: 83.5% across 550 DE/EN/FR/ES/IT items (100.0% web search, 84.5% EN/IT); fits 100% resident in 12 GB VRAM and 16 GB Macs.",
+    "blockers": []
+  },
+  "last_checked": "2026-12-07"
 }

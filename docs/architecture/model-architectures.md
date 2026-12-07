@@ -15,8 +15,8 @@ tickets are in the git history of this page.
 | Bolt DFlash drafter with LiLiCorr | built on HIP, CUDA, and Metal (separate GGUF, arch `dflash`) |
 | Inkling-2-Mini (`inkling2_loop`, IQ3_S file) | built on HIP (`engine/backends/hip/models/inkling/`), CUDA, and Metal with DSpark drafter, conversation stash, and zero-copy MoE host-RAM expert offload; checked against `ref::Inkling2Oracle` |
 | Ministral 3 14B (`mistral3`) and Kolibri 1.1 (`kolibri1`) | built on HIP, CUDA, and Metal |
-| Metal | experimental: all six launch models (Coder, Ornith 1.5, Bolt + LiLiCorr, Inkling 2 Mini + DSpark, Ministral 3 14B, Kolibri 1.1) |
-| CUDA | experimental: all six launch models (own GEMM, no cuBLASLt) |
+| Metal | supported: all seven supported models (Coder, Ornith 1.5, Qwen4 35B-A3B, Bolt + LiLiCorr, Inkling 2 Mini + DSpark, Ministral 3 14B, Kolibri 1.1) |
+| CUDA | supported: all seven supported models (own GEMM, no cuBLASLt) |
 | Rates and quality | [BENCHMARKS.md](../../BENCHMARKS.md) |
 
 ## 1. Context

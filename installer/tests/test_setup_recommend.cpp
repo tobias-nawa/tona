@@ -111,13 +111,13 @@ void test_real_catalog_mapping() {
     const auto r_know_small = in::recommend_for_setup(know_only, pc16);
     EXPECT(!r_know_small.empty() && has_rec(r_know_small, "ministral-3-14b", true));
 
-    // DE + EN + FR + ES + IT on 64 GB PC: Ornith covers all cleanly within the 3 pp statistical tie band (0.7 pp
-    // delta to Qwen4 does not emit a redundant specialist), while Qwen4 ranks first in More models.
+    // DE + EN + FR + ES + IT on 64 GB PC: Ornith covers all cleanly within the 3 pp statistical tie band;
+    // in More models on 16 GB VRAM, Inkling Mini (88.0% across 5 langs, 0.0 contention) ranks first ahead of Qwen4.
     know_only.knowledge_languages = {"en", "de", "fr", "es", "it"};
     const auto r_eu = in::recommend_for_setup(know_only, pc64);
     EXPECT(r_eu.size() == 1 && has_rec(r_eu, "ornith-1.5-35b-a3b", true));
     const auto more_eu = in::rank_more_models(know_only, pc64, {"ornith-1.5-35b-a3b"});
-    EXPECT(!more_eu.empty() && more_eu.front()->id == "qwen4-35b-a3b");
+    EXPECT(!more_eu.empty() && more_eu.front()->id == "inkling-2-mini-iq3_s");
     EXPECT(more_eu.back()->id == "coder-iq1_m");  // coding-only model ranks after knowledge-matching models
 
     // Compact 16 GB PC: fitting models precede TooLarge models, and TooLarge models sort ascending by size
@@ -133,11 +133,12 @@ void test_real_catalog_mapping() {
     EXPECT(saw_too_large);
 
     // Global "+ More" language (Polski / Japanese): avoids narrow DE/EN-only regional models, picks broad multilingual
+    // (on compact 12 GB / 16 GB PC, Inkling Mini 88.0% 5-lang beats Ministral 3 83.5% by +4.5 pp > 3 pp band)
     know_only.knowledge_languages = {"en", "pl"};
     const auto r_pl = in::recommend_for_setup(know_only, pc64);
     EXPECT(r_pl.size() == 1 && has_rec(r_pl, "ornith-1.5-35b-a3b", true));
     const auto r_pl_small = in::recommend_for_setup(know_only, pc16);
-    EXPECT(r_pl_small.size() == 1 && has_rec(r_pl_small, "ministral-3-14b", true));
+    EXPECT(r_pl_small.size() == 1 && has_rec(r_pl_small, "inkling-2-mini-iq3_s", true));
 
     // Rust + Go -> single coder covers both cleanly
     in::Selection rust_go;

@@ -6,20 +6,20 @@ The rest of this page covers the engine internals. Settings: [environment.md](us
 
 ## Overview
 
-- Native GPU backends in C++23 with no ggml at run time: **AMD HIP** (`hip-gfx1200`), **NVIDIA CUDA** (`cuda`), and **Apple Metal** (`metal`). All three serve all six launch models below. `tona-server --list-backends` prints the supported matrix.
+- Native GPU backends in C++23 with no ggml at run time: **AMD HIP** (`hip-gfx1200`), **NVIDIA CUDA** (`cuda`), and **Apple Metal** (`metal`). All three serve all seven supported models below. `tona-server --list-backends` prints the supported matrix.
 - One model module (`engine/models/`), backend kernel unit (`engine/backends/<name>/models/`), and CPU reference (`engine/models/<arch>/ref/`) per architecture; a GGUF architecture that no backend lists is rejected at load ([model-architectures.md](architecture/model-architectures.md)).
-- Experts live in VRAM slots and pinned RAM; the CPU computes misses with AVX-512 (or NEON on Apple silicon). On AMD HIP, a persistent megakernel computes decode and WMMA GEMMs compute prefill; CUDA uses CUDA graphs and cuBLASLt; Metal uses Metal compute shaders. Prompt cache spans VRAM, RAM, and SSD.
+- Experts live in VRAM slots and pinned RAM; the CPU computes misses with AVX-512 or AVX2. On AMD HIP, a persistent megakernel computes decode and WMMA GEMMs compute prefill; CUDA uses CUDA graphs and own GEMM kernels (no `cuBLASLt`); Metal uses Metal compute shaders. Prompt cache spans VRAM, RAM, and SSD.
 
 ## The models
 
-| | Inkling 2 Mini | Ornith 1.5 35B-A3B | Coder | Ministral 3 14B Instruct | Nemotron 3.5 Bolt 74B | Kolibri 1.1 |
-|---|---|---|---|---|---|---|
-| Role | #1 coding & tool calls | Fast coding, Rust, images | Large-repo & C# coding | Compact multilingual knowledge | Deep English knowledge & research | German & English reasoning |
-| GGUF architecture | `inkling2_loop` | `qwen35moe` | `qwen4exp` | `mistral3` | `nemotron_h_moe` | `kolibri1` |
-| File size | 11.9 GB | 21.7 GB | 62.5 GB (2 parts) | 8.2 GB | 23.0 GB | 45.5 GB |
-| Structure | 24 stored layers looped 48x, 128 experts (8 active) | 40 blocks (30 DeltaNet, 10 attention), 256 experts (8 active) | 48 blocks (36 DeltaNet, 12 sparse attention), 256 experts (10 active), 4 gated streams | 40 dense attention layers | 88 blocks (40 Mamba-2, 8 attention, 40 latent MoE), 240–496 experts (9 active) | Dense hybrid reasoning architecture |
-| Extras | Sliding-window + global attention | Built-in vision (`--mmproj`) | 28.8 GB n-gram table (PLE), vision (`--mmproj`) | Dense, fits 100% in 12 GB VRAM / 16 GB Mac | Pixtral pre-tokenizer | 262K context |
-| Drafter | DSpark drafter | Built-in MTP layer (`blk.40`) | External MTP head or DFlash2 | History drafts | LiLiCorr + history drafts | History drafts |
+| | Inkling 2 Mini | Ornith 1.5 35B-A3B | Qwen4 35B-A3B | Coder | Ministral 3 14B Instruct | Nemotron 3.5 Bolt 74B | Kolibri 1.1 (`IQ2_XS`) |
+|---|---|---|---|---|---|---|---|
+| Role | Top coding (64/78) and 5-lang chat | Multilingual knowledge, fastest decode | Top 5-lang knowledge (90.2%), C#/TS/Rust | C# and large-repo coding (64 GB RAM) | Compact multilingual assistant | Multilingual knowledge, #1 Italian | Apache-2.0 DE/EN web search and RAG |
+| GGUF architecture | `inkling2_loop` | `qwen35moe` | `qwen4exp` | `qwen4exp` | `mistral3` | `nemotron_h_moe` | `kolibri1` |
+| File size | 11.9 GB | 21.7 GB | 34.9 GB | 62.5 GB (2 parts) | 8.2 GB | 23.0 GB | 21.3 GB |
+| Structure | 24 stored layers looped 48x, 128 experts (8 active) | 40 blocks (30 DeltaNet, 10 attention), 256 experts (8 active) | 40 blocks (30 DeltaNet, 10 sparse attention), 256 experts (8 active), 4 gated streams | 48 blocks (36 DeltaNet, 12 sparse attention), 256 experts (10 active), 4 gated streams | 40 dense attention layers | 88 blocks (40 Mamba-2, 8 attention, 40 latent MoE), 240–496 experts (9 active) | 48 MoE blocks, 384 experts (8 active), sliding + sparse attention |
+| Extras | Sliding-window + global attention | Built-in vision (`--mmproj`) | 1M native context, Apache-2.0 | 28.8 GB n-gram table (PLE), vision (`--mmproj`) | Dense, fits 100% in 12 GB VRAM / 16 GB Mac | Pixtral pre-tokenizer | 262K context, Apache-2.0 |
+| Drafter | DSpark drafter | Built-in MTP layer (`blk.40`) | External MTP head | External MTP head or DFlash2 | History drafts | LiLiCorr + history drafts | History drafts |
 
 Sources: `engine/models/`, `engine/backends/builtin.h`, `toolchain/models.toml`, and [BENCHMARKS.md](../BENCHMARKS.md). Coder: experts 25.15 GB (2.05 MB per expert and layer), dense weights 4.11 GB ([hip-rx9060xt.md](backends/hip-rx9060xt.md)).
 
@@ -219,7 +219,7 @@ Tona's 111 / 77.9 / 66.1. The bandwidth ceiling is about 21 ms per pass (3.5 GB 
 `data/modeldb/offer.json` feeds the installer ([installer.md](use/installer.md)) and the client ([client.md](use/client.md)):
 generated into `engine/offer/` by `tools/gen_offer_data.py`, checked by `tools/gates/offer.py`, records in
 `data/modeldb/models/`. It holds tasks, continuous hardware fit profiles, strengths, weaknesses, licenses, and measured
-rates at 2K, 16K, and 64K across all six launch models, each with a basis word (`measured`, `provisional`, `vendor`,
+rates at 4K, 16K, and 64K across all seven supported models, each with a basis word (`measured`, `provisional`, `vendor`,
 `independent`, `open`) and a source file. Sizes come from `toolchain/models.toml`. Two tasks are live today (coding with
 agents, knowledge and research) and two more are listed as coming (documents and images, speech to text). `TONA_PRIORITY`
 controls the memory reserve kept for other programs and idle-session parking across backends ([environment.md](use/environment.md)).
