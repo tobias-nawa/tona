@@ -1,0 +1,244 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+#include "context/rank.h"
+
+#include <algorithm>
+#include <cmath>
+#include <unordered_map>
+#include <unordered_set>
+
+namespace tona::context {
+
+namespace {
+
+void scale01(std::vector<double>& v) {
+    double hi = 0.0;
+    for (const double x : v) hi = std::max(hi, x);
+    if (hi <= 0.0) return;
+    for (double& x : v) x /= hi;
+}
+
+std::string assistant_text(const Message& m) {
+    std::string out = m.content;
+    for (const auto& c : m.calls) out += " " + c.args.dump();
+    return out;
+}
+
+std::vector<double> demand_events(const std::vector<Message>& msgs, const std::vector<Section>& sections,
+                                  const std::vector<Candidate>& cands, double half_life) {
+    std::unordered_map<std::string, std::vector<size_t>> named;
+    for (size_t s = 0; s < sections.size(); s++) {
+        for (size_t i = sections[s].first; i < sections[s].last && i < msgs.size(); i++) {
+            if (msgs[i].role != "assistant") continue;
+            for (auto& a : anchors(assistant_text(msgs[i]), 60)) named[a].push_back(s);
+        }
+    }
+    std::vector<double> out(cands.size(), 0.0);
+    const size_t newest = sections.empty() ? 0 : sections.size() - 1;
+    for (size_t c = 0; c < cands.size(); c++) {
+        for (const auto& item : cands[c].items) {
+            const auto it = named.find(item);
+            if (it == named.end()) continue;
+            for (const size_t s : it->second) {
+                if (s > cands[c].section) {
+                    out[c] += std::pow(0.5, static_cast<double>(newest - s) / std::max(0.1, half_life));
+                }
+            }
+        }
+    }
+    return out;
+}
+
+std::vector<std::string> term_set(std::string_view text) {
+    std::vector<std::string> t = terms(text);
+    std::sort(t.begin(), t.end());
+    t.erase(std::unique(t.begin(), t.end()), t.end());
+    return t;
+}
+
+double jaccard(const std::vector<std::string>& a, const std::vector<std::string>& b) {
+    size_t i = 0;
+    size_t j = 0;
+    size_t both = 0;
+    while (i < a.size() && j < b.size()) {
+        if (a[i] == b[j]) {
+            both++;
+            i++;
+            j++;
+        } else if (a[i] < b[j]) {
+            i++;
+        } else {
+            j++;
+        }
+    }
+    const size_t uni = a.size() + b.size() - both;
+    return uni > 0 ? static_cast<double>(both) / static_cast<double>(uni) : 0.0;
+}
+
+struct PickPool {
+    const std::vector<Candidate>& cands;
+    const std::vector<std::vector<std::string>>& sets;
+    const std::unordered_map<size_t, double>& score;
+    const RankWeights& w;
+};
+
+size_t pick_best(const std::vector<size_t>& left, const std::vector<size_t>& chosen, size_t room,
+                 const PickPool& pool) {
+    size_t best = left.size();
+    double best_val = -1e300;
+    for (size_t k = 0; k < left.size(); k++) {
+        const size_t c = left[k];
+        const double base = pool.score.at(c);
+        if (pool.cands[c].tokens > room || base <= 0.0) continue;
+        double sim = 0.0;
+        for (const size_t j : chosen) sim = std::max(sim, jaccard(pool.sets[c], pool.sets[j]));
+        const double s = base - pool.w.mmr * sim * base;
+        if (s <= 0.0) continue;
+        const double val = pool.w.knapsack ? s / static_cast<double>(std::max<size_t>(pool.cands[c].tokens, 1)) : s;
+        if (val > best_val) {
+            best = k;
+            best_val = val;
+        }
+    }
+    return best;
+}
+
+}  // namespace
+
+std::vector<double> bm25(const std::vector<std::string>& docs, const std::string& query) {
+    std::vector<double> scores(docs.size(), 0.0);
+    if (docs.empty()) return scores;
+    const auto qterms = term_set(query);
+    if (qterms.empty()) return scores;
+
+    std::vector<std::unordered_map<std::string, size_t>> tf(docs.size());
+    std::unordered_map<std::string, size_t> df;
+    double avg_len = 0.0;
+    for (size_t i = 0; i < docs.size(); i++) {
+        const auto toks = terms(docs[i]);
+        avg_len += static_cast<double>(toks.size());
+        for (const auto& t : toks) tf[i][t]++;
+        for (const auto& [t, _] : tf[i]) df[t]++;
+    }
+    avg_len = std::max(1.0, avg_len / static_cast<double>(docs.size()));
+
+    constexpr double kK1 = 1.5;
+    constexpr double kB = 0.75;
+    const double n_docs = static_cast<double>(docs.size());
+    for (size_t i = 0; i < docs.size(); i++) {
+        double dl = 0.0;
+        for (const auto& [_, c] : tf[i]) dl += static_cast<double>(c);
+        for (const auto& qt : qterms) {
+            const auto it = tf[i].find(qt);
+            if (it == tf[i].end()) continue;
+            const double f = static_cast<double>(it->second);
+            const double idf =
+                std::log((n_docs - static_cast<double>(df[qt]) + 0.5) / (static_cast<double>(df[qt]) + 0.5) + 1.0);
+            scores[i] += idf * (f * (kK1 + 1.0)) / (f + kK1 * (1.0 - kB + kB * dl / avg_len));
+        }
+    }
+    scale01(scores);
+    return scores;
+}
+
+std::vector<RankedSection> rank_sections(const std::vector<Message>& msgs, const std::vector<Section>& sections,
+                                         const std::vector<Candidate>& cands, const std::string& query,
+                                         const RankWeights& w) {
+    std::vector<std::string> docs;
+    docs.reserve(cands.size());
+    for (const auto& c : cands) docs.push_back(c.summary);
+    const std::vector<double> rel = bm25(docs, query);
+    std::vector<double> trend = demand_events(msgs, sections, cands, w.event_half_life);
+    for (double& t : trend) t = std::log1p(t);
+    scale01(trend);
+
+    std::vector<RankedSection> out;
+    out.reserve(cands.size());
+    const size_t newest = sections.empty() ? 0 : sections.size() - 1;
+    for (size_t i = 0; i < cands.size(); i++) {
+        RankedSection r;
+        r.section = cands[i].section;
+        r.relevance = rel[i];
+        r.trending = trend[i];
+        r.age = std::pow(0.5, static_cast<double>(newest - cands[i].section) / std::max(0.1, w.age_half_life));
+        r.f = cands[i].f;
+        r.score = w.relevance * r.relevance + w.age * r.age + w.trending * r.trending + w.importance * r.f.importance -
+                  w.stale * r.f.stale - w.refetch * r.f.refetch + w.open * r.f.open +
+                  (cands[i].was_selected ? w.sticky : 0.0);
+        out.push_back(r);
+    }
+    std::stable_sort(out.begin(), out.end(),
+                     [](const RankedSection& a, const RankedSection& b) { return a.score > b.score; });
+    return out;
+}
+
+std::vector<size_t> select_by_value(const std::vector<RankedSection>& ranked, const std::vector<Candidate>& cands,
+                                    size_t budget, const RankWeights& w) {
+    std::unordered_map<size_t, size_t> by_section;
+    for (size_t i = 0; i < cands.size(); i++) by_section[cands[i].section] = i;
+    std::vector<std::vector<std::string>> sets(cands.size());
+    for (size_t i = 0; i < cands.size(); i++) sets[i] = term_set(cands[i].summary);
+
+    std::vector<size_t> left;
+    std::vector<size_t> chosen;
+    std::unordered_map<size_t, double> score;
+    for (const auto& r : ranked) {
+        const size_t idx = by_section[r.section];
+        left.push_back(idx);
+        score[idx] = r.score;
+    }
+
+    size_t used = 0;
+    const PickPool pool{cands, sets, score, w};
+    while (!left.empty()) {
+        const size_t best = pick_best(left, chosen, budget - std::min(used, budget), pool);
+        if (best == left.size()) break;
+        const size_t picked = left[best];
+        used += cands[picked].tokens;
+        chosen.push_back(picked);
+        left.erase(left.begin() + static_cast<ptrdiff_t>(best));
+    }
+    return chosen;
+}
+
+std::vector<RecallHit> recall_hits(const std::vector<const std::vector<std::string>*>& docs, const std::string& query,
+                                   double min_cover, size_t min_terms) {
+    const auto q = term_set(query);
+    if (docs.empty() || q.size() < min_terms) return {};
+
+    std::unordered_map<std::string, size_t> df;
+    for (const auto* d : docs) {
+        if (!d) continue;
+        for (const auto& t : *d) df[t]++;
+    }
+
+    double total_idf = 0.0;
+    std::unordered_map<std::string, double> q_idf;
+    const double n_docs = static_cast<double>(docs.size());
+    for (const auto& t : q) {
+        const double idf = std::log((n_docs + 1.0) / (static_cast<double>(df[t]) + 1.0)) + 1.0;
+        q_idf[t] = idf;
+        total_idf += idf;
+    }
+    if (total_idf <= 0.0) return {};
+
+    std::vector<RecallHit> hits;
+    for (size_t i = 0; i < docs.size(); i++) {
+        if (!docs[i]) continue;
+        double mass = 0.0;
+        size_t matched = 0;
+        for (const auto& t : q) {
+            if (std::binary_search(docs[i]->begin(), docs[i]->end(), t)) {
+                mass += q_idf[t];
+                matched++;
+            }
+        }
+        const double cover = mass / total_idf;
+        if (matched >= min_terms && cover >= min_cover) hits.push_back({i, cover, matched});
+    }
+    std::stable_sort(hits.begin(), hits.end(),
+                     [](const RecallHit& a, const RecallHit& b) { return a.cover > b.cover; });
+    return hits;
+}
+
+}  // namespace tona::context

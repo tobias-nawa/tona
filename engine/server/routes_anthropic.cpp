@@ -32,6 +32,7 @@ bool parse_request(const ServerContext& ctx, const ModelSlot& slot, const httpli
         q = from_anthropic(body, ctx.opt.think_default);
         tag_origin(job, req, body);
         q.effort = role_effort(job.role, q.effort);
+        if (ctx.context) ctx.context->rewrite(slot, q);
         fill_prompt(slot, q, job);
         return true;
     } catch (const ImageEncoderMissing& e) {
@@ -244,6 +245,8 @@ void stream_message(Job& job, const Request& q, const ReplyMeta& meta, const Cha
 
 void handle_messages(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
     dump_request(req);
+    auto fg = ctx.context ? std::make_shared<ContextHook::ForegroundGuard>(ctx.context->enter_foreground())
+                          : std::shared_ptr<ContextHook::ForegroundGuard>{};
     ModelSlot* slot = resolve_request_slot(ctx, req.body, res, false);
     if (!slot) return;
     const auto lease = acquire_request_lease(ctx, *slot, res, false);
@@ -266,7 +269,7 @@ void handle_messages(ServerContext& ctx, const httplib::Request& req, httplib::R
     if (!q.stream) return respond_plain(*job, q, meta, *slot->chat, req, res);
     res.set_header("Cache-Control", "no-cache");
     res.set_chunked_content_provider(
-        "text/event-stream", [job, lease, q = q, meta = meta, fmt = slot->chat](size_t, httplib::DataSink& sink) {
+        "text/event-stream", [job, lease, fg, q = q, meta = meta, fmt = slot->chat](size_t, httplib::DataSink& sink) {
             stream_message(*job, q, meta, *fmt, sink);
             return true;
         });

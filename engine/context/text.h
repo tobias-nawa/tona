@@ -1,0 +1,44 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// Text helpers for engine-side context compaction: hashing, tokenization for BM25, verbatim anchor extraction, and
+// UTF-8-safe clipping. No GPU or server dependency.
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "models/chat/chat_format.h"
+
+namespace tona::context {
+
+using server::json;
+using server::Message;
+using server::ToolCall;
+using TokenCounter = std::function<size_t(const std::string&)>;
+
+uint64_t hash64(std::string_view data, uint64_t seed = 14695981039346656037ULL);
+uint64_t hash_message(const Message& m);
+uint64_t prefix_hash(const std::vector<uint64_t>& hashes, size_t n);
+size_t message_tokens(const Message& m, const TokenCounter& count);
+
+std::string trim(std::string_view s);
+std::string to_lower(std::string_view s);
+std::vector<std::string> split_lines(std::string_view text);
+
+// Normalized lowercase words (length >= 3, stop words excluded) for BM25 and overlap scoring
+std::vector<std::string> terms(std::string_view text);
+// Verbatim high-signal anchors: file paths, snake/camel identifiers, error lines, CLI flags
+std::vector<std::string> anchors(std::string_view text, size_t max_anchors = 64);
+// File paths referenced in a tool call's arguments
+std::vector<std::string> call_paths(const ToolCall& c);
+
+// UTF-8-safe clipping from the end or middle
+std::string clip(std::string_view s, size_t max_bytes);
+std::string clip_middle(std::string_view s, size_t head_bytes, size_t tail_bytes);
+// Compact readable transcript of one message (with tool calls and clipped tool output)
+std::string transcript(const Message& m, size_t result_chars = 1500);
+
+}  // namespace tona::context

@@ -39,7 +39,7 @@ std::string project_from_system(const std::string& sys) {
 
 std::deque<std::shared_ptr<Job>>::iterator next_job(std::deque<std::shared_ptr<Job>>& q, bool busy) {
     auto it = std::min_element(q.begin(), q.end(), [](const auto& a, const auto& b) { return a->prio() < b->prio(); });
-    return it != q.end() && (*it)->warm && busy ? q.end() : it;
+    return it != q.end() && ((*it)->warm || (*it)->idle) && busy ? q.end() : it;
 }
 
 std::deque<std::shared_ptr<Job>>::iterator next_slice_job(std::deque<std::shared_ptr<Job>>& q, int prefilling_prio,
@@ -48,7 +48,7 @@ std::deque<std::shared_ptr<Job>>::iterator next_slice_job(std::deque<std::shared
     auto best = q.end();
     for (auto it = q.begin(); it != q.end(); ++it) {
         const Job& c = **it;
-        if (c.warm) continue;
+        if (c.warm || c.idle) continue;
         const bool outranks = c.prio() < prefilling_prio && c.prio() < best_act_prio;
         if (!c.cancel && !outranks && !short_enough(c)) continue;
         if (best == q.end() || c.prio() < (*best)->prio()) best = it;

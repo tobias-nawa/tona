@@ -1,0 +1,38 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
+# Engine-side context compaction (Lookback v2, #74): pure C++ library, unit tests, and replay tool.
+add_library(tona_context
+    ${CMAKE_CURRENT_LIST_DIR}/text.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/section.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/ledger.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/ledger_diff.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/extractor.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/summary.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/features.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/rank.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/session.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/compactor.cpp)
+target_include_directories(tona_context PUBLIC ${PROJECT_SOURCE_DIR})
+
+tona_unit_test(context_v2
+               SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_context_v2.cpp
+               LIBS tona_context ${TONA_THREAD_LIB})
+
+tona_unit_test(replay_v2
+               SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_replay_v2.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/tools/compact_replay/replay_io.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/tools/compact_replay/replay_variants.cpp
+               LIBS tona_context ${TONA_THREAD_LIB} ${TONA_NET_LIB})
+
+add_executable(tona-compact-replay
+    ${CMAKE_CURRENT_LIST_DIR}/tools/tona_compact_replay.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/tools/compact_replay/replay_io.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/tools/compact_replay/replay_variants.cpp)
+target_link_libraries(tona-compact-replay PRIVATE tona_context ${TONA_THREAD_LIB} ${TONA_NET_LIB})
+
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_test(NAME compact_replay_cli
+         COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/../tools/compaction/run_b3_ab.py
+                 --cpu-only --replay $<TARGET_FILE:tona-compact-replay>
+                 --out ${CMAKE_BINARY_DIR}/compact-replay-test --seeds 1 --budgets 4000 --turns 12 --result-chars 300)
+set_tests_properties(compact_replay_cli PROPERTIES LABELS unit)
