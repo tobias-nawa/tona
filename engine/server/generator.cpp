@@ -56,6 +56,7 @@ void Generator::init_stop_tokens(const Tokenizer& tok, const ChatFormat& chat) {
     // sentence that asks the model to answer now (the format's own text, e.g. server/chat_qwen3_render.cpp)
     think_end_ = tok.find(std::string(chat.think_end()));
     think_force_ = tok.encode(chat.think_close(tona::env::integer("TONA_THINK_FORCE_MSG", 1) != 0));
+    if (const std::string_view suf = chat.ephemeral_suffix(); !suf.empty()) ephemeral_suffix_ = tok.encode(suf, true);
 }
 
 void Generator::read_env() {

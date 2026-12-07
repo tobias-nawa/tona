@@ -61,6 +61,8 @@ def find_ngram_loop(text: str, n: int = 16, min_repeats: int = 4) -> tuple[str, 
     counts: Counter[tuple[str, ...]] = Counter()
     for i in range(len(toks) - n + 1):
         gram = tuple(toks[i : i + n])
+        if len(set(gram)) < 3:
+            continue
         counts[gram] += 1
         if counts[gram] >= min_repeats:
             return " ".join(gram), counts[gram]

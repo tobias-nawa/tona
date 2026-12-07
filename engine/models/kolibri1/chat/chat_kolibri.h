@@ -19,6 +19,7 @@ public:
     std::vector<std::string_view> stop_texts() const override { return {"<|im_end|>", "<|endoftext|>"}; }
     std::string_view think_end() const override { return "</think>"; }
     std::string think_close(bool with_message) const override;
+    std::string_view ephemeral_suffix() const override { return "<think>\n\n</think>\n\n"; }
 };
 
 // Output of Kolibri: with thinking on the answer starts with the model's own <think> (dropped here), then the shared

@@ -218,6 +218,14 @@ size_t Generator::last_message_start(const std::vector<int32_t>& prompt, size_t 
     return 0;
 }
 
+size_t Generator::save_seam(const std::vector<int32_t>& prompt) const {
+    const size_t k = ephemeral_suffix_.size();
+    if (k == 0 || prompt.size() <= k) return 0;
+    return std::equal(ephemeral_suffix_.begin(), ephemeral_suffix_.end(), prompt.end() - (ptrdiff_t)k)
+               ? prompt.size() - k
+               : 0;
+}
+
 // Computes the prompt up to `at`, stashes a checkpoint there and returns the new `from`. All of it goes through the
 // prefill, as in a cold run of the whole prompt, so a hit on the checkpoint computes the same bits as that run.
 // The state has no logits: it continues longer prompts only
@@ -279,9 +287,20 @@ PrefillInfo Generator::prefill(const std::vector<int32_t>& prompt) {
     }
     const size_t computed = prompt.size() - from;
     const size_t written = write_checkpoints(prompt, from, plan, info);
-    run_prompt(prompt.data() + written, prompt.size() - written, true, after_ckpt || written > from);
-    backend_.save_state();
-    snap_logits() = last_logits_;
+    const size_t seam = save_seam(prompt);
+    if (seam > 0) {
+        if (written < seam) {
+            run_prompt(prompt.data() + written, seam - written, false, true);
+            backend_.save_state();
+            snap_logits().clear();
+        }
+        const size_t tail_from = std::max(written, seam);
+        run_prompt(prompt.data() + tail_from, prompt.size() - tail_from, true, true);
+    } else {
+        run_prompt(prompt.data() + written, prompt.size() - written, true, after_ckpt || written > from);
+        backend_.save_state();
+        snap_logits() = last_logits_;
+    }
     info.computed = computed;
     info.seconds = secs();
     return info;

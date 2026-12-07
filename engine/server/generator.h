@@ -264,6 +264,7 @@ private:
     size_t restore_source(const Source& src, PrefillInfo& info);
     size_t restore_chosen(const Source& src, PrefillInfo& info);
     size_t last_message_start(const std::vector<int32_t>& prompt, size_t from) const;
+    size_t save_seam(const std::vector<int32_t>& prompt) const;
     size_t checkpoint_at(const std::vector<int32_t>& prompt, size_t from, size_t at, bool tail, PrefillInfo& info);
     size_t write_checkpoints(const std::vector<int32_t>& prompt, size_t from, const CheckpointPlan& plan,
                              PrefillInfo& info);
@@ -329,8 +330,9 @@ private:
     int64_t max_ctx_;
     std::vector<float> last_logits_, snap_logits_[backend::SMAX];  // snap: belongs to the checkpoint, per slot
     std::vector<int32_t> stops_;                                   // end tokens
-    watermark::GateTables wm_tables_;   // reasoning, tool call and code fence tokens of the vocabulary
-    std::vector<int32_t> think_force_;  // closing text when the thinking budget is reached, ends with </think>
+    watermark::GateTables wm_tables_;        // reasoning, tool call and code fence tokens of the vocabulary
+    std::vector<int32_t> think_force_;       // closing text when the thinking budget is reached, ends with </think>
+    std::vector<int32_t> ephemeral_suffix_;  // trailing generation-prompt tokens stripped on follow-up turns
     uint64_t slot_used_[backend::SMAX] = {};
     // Pass time per width (ms) and drafter; start values from research/measurements/2026-10-23-verify-pass.md, used to
     // pick the width; widths 5-8 relative to 4 from research/measurements/2026-10-25-width-8.md (5 int8, 6-8 k_wide)
