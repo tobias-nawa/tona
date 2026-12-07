@@ -34,6 +34,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/notes"
 	"github.com/tobias-nawa/tona/app/internal/schedule"
 	"github.com/tobias-nawa/tona/app/internal/server"
+	"github.com/tobias-nawa/tona/app/internal/sources"
 	"github.com/tobias-nawa/tona/app/web"
 )
 
@@ -203,9 +204,13 @@ func run(dir, port, ctlPort, enginePort string) error {
 	defer sched.Close()
 	clk := schedule.NewClock(sched, nil)
 	_, _ = clk.CatchUp(ctx)
+	files, err := seedSources(dir)
+	if err != nil {
+		return err
+	}
 	runner := &agent.Runner{Engine: client, Notes: pages, Find: syncer.FindNotes, History: hist, Confirms: &agent.Confirms{}}
 	app := server.NewHTTPServer(server.New(server.Config{Port: port, Token: token, Engine: client, Chats: store, Notes: pages,
-		Schedule: sched, Clock: clk, Search: syncer, Control: ctl, Models: models, Agent: runner, Web: web.Files}))
+		Sources: files, Schedule: sched, Clock: clk, Search: syncer, Control: ctl, Models: models, Agent: runner, Web: web.Files}))
 	app.Addr = "127.0.0.1:" + port
 	control := &http.Server{Addr: "127.0.0.1:" + ctlPort, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/models" {
@@ -353,4 +358,22 @@ func seedSchedule(dir string) (*schedule.Store, error) {
 		}
 	}
 	return s, nil
+}
+
+// seedSources fills the Sources store with a Markdown text source and a binary PDF original for browser tests.
+func seedSources(dir string) (*sources.Store, error) {
+	files, err := sources.Open(filepath.Join(dir, "sources"))
+	if err != nil {
+		return nil, err
+	}
+	samples := []struct{ name, body string }{
+		{"quarterly-report.pdf", "%PDF-1.4\n% minimal fixture sample\n"},
+		{"borrowing-notes.md", "# Borrowing rules\n\n- Every value has one owner.\n- References cannot outlive their owner.\n"},
+	}
+	for _, sample := range samples {
+		if _, err := files.Add(sample.name, sources.Uploaded, "Uploaded", strings.NewReader(sample.body)); err != nil {
+			return nil, err
+		}
+	}
+	return files, nil
 }

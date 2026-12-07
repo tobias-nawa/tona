@@ -1,0 +1,190 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+package server
+
+import (
+	"errors"
+	"io"
+	"log"
+	"mime"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/tobias-nawa/tona/app/internal/sources"
+)
+
+// sourceView is a source as the page shows it: the stored metadata plus what depends on the settings.
+type sourceView struct {
+	sources.Source
+	ForgottenSoon bool `json:"forgotten_soon"`
+}
+
+func (s *api) requireSources(next http.HandlerFunc) http.HandlerFunc {
+	return s.sessions.require(func(w http.ResponseWriter, r *http.Request) {
+		if s.cfg.Sources == nil {
+			writeError(w, http.StatusServiceUnavailable, "unavailable", "Sources are not configured.")
+			return
+		}
+		next(w, r)
+	})
+}
+
+func (s *api) sourceRoutes(mux *http.ServeMux) {
+	r := s.requireSources
+	mux.HandleFunc("GET /api/sources", r(s.sourceList))
+	mux.HandleFunc("POST /api/sources", r(s.sourceUpload))
+	mux.HandleFunc("GET /api/sources/settings", r(s.sourceSettings))
+	mux.HandleFunc("PUT /api/sources/settings", r(s.sourceSetSettings))
+	mux.HandleFunc("GET /api/sources/{id}", r(s.sourceGet))
+	mux.HandleFunc("DELETE /api/sources/{id}", r(s.sourceDelete))
+	mux.HandleFunc("GET /api/sources/{id}/text", r(s.sourceText))
+	mux.HandleFunc("GET /api/sources/{id}/original", r(s.sourceOriginal))
+	mux.HandleFunc("PUT /api/sources/{id}/keep", r(s.sourceKeep))
+}
+
+func (s *api) view(src sources.Source) sourceView {
+	return sourceView{Source: src, ForgottenSoon: s.cfg.Sources.ForgottenSoon(src)}
+}
+
+func (s *api) sourceList(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	kind := q.Get("kind")
+	if kind != "" && kind != sources.Uploaded && kind != sources.Fetched && kind != sources.Web {
+		writeError(w, http.StatusBadRequest, "invalid", "Unknown kind.")
+		return
+	}
+	list, err := s.cfg.Sources.List(sources.Filter{Query: q.Get("q"), Kind: kind})
+	if err != nil {
+		sourceError(w, err)
+		return
+	}
+	views := make([]sourceView, 0, len(list))
+	for _, src := range list {
+		views = append(views, s.view(src))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"sources": views, "settings": s.cfg.Sources.Settings()})
+}
+
+// sourceUpload takes the file as the raw request body (application/octet-stream), its name in ?name=. A cross-origin
+// form cannot send that type, and the X-Tona-App header is needed as for every route.
+func (s *api) sourceUpload(w http.ResponseWriter, r *http.Request) {
+	if mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mt != "application/octet-stream" {
+		writeError(w, http.StatusUnsupportedMediaType, "bad_request", "Send the file as application/octet-stream.")
+		return
+	}
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Now().Add(5 * time.Minute))
+	defer func() { _ = rc.SetReadDeadline(time.Time{}) }()
+	body := http.MaxBytesReader(w, r.Body, sources.MaxFileBytes+1)
+	src, err := s.cfg.Sources.Add(r.URL.Query().Get("name"), sources.Uploaded, "Uploaded from this PC", body)
+	var tooBig *http.MaxBytesError
+	if errors.As(err, &tooBig) {
+		err = sources.ErrTooLarge
+	}
+	if err != nil {
+		sourceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, s.view(src))
+}
+
+func (s *api) sourceGet(w http.ResponseWriter, r *http.Request) {
+	src, err := s.cfg.Sources.Get(r.PathValue("id"))
+	if err != nil {
+		sourceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.view(src))
+}
+
+func (s *api) sourceText(w http.ResponseWriter, r *http.Request) {
+	text, err := s.cfg.Sources.Text(r.PathValue("id"))
+	if err != nil {
+		sourceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"text": text})
+}
+
+// sourceOriginal sends the stored file as a download, never to be shown by the browser: whatever type it claims, it
+// is an attachment with a neutral type, so an uploaded HTML or SVG file never runs on this origin.
+func (s *api) sourceOriginal(w http.ResponseWriter, r *http.Request) {
+	f, src, err := s.cfg.Sources.Original(r.PathValue("id"))
+	if err != nil {
+		sourceError(w, err)
+		return
+	}
+	defer f.Close()
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": asciiName(src.Name)}))
+	w.Header().Set("Content-Length", strconv.FormatInt(src.Size, 10))
+	_, _ = io.Copy(w, f)
+}
+
+// asciiName is the download name with anything outside printable ASCII replaced, so no header trick is possible.
+func asciiName(name string) string {
+	out := []rune(name)
+	for i, r := range out {
+		if r < ' ' || r > '~' || r == '"' || r == '\\' {
+			out[i] = '_'
+		}
+	}
+	return string(out)
+}
+
+func (s *api) sourceKeep(w http.ResponseWriter, r *http.Request) {
+	var body struct{ Keep bool }
+	if !readJSONMax(w, r, &body, 1<<10) {
+		return
+	}
+	src, err := s.cfg.Sources.SetKeep(r.PathValue("id"), body.Keep)
+	if err != nil {
+		sourceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.view(src))
+}
+
+func (s *api) sourceDelete(w http.ResponseWriter, r *http.Request) {
+	if err := s.cfg.Sources.Delete(r.PathValue("id")); err != nil {
+		sourceError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *api) sourceSettings(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, s.cfg.Sources.Settings())
+}
+
+func (s *api) sourceSetSettings(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ForgetDays int `json:"forget_days"`
+	}
+	if !readJSONMax(w, r, &body, 1<<10) {
+		return
+	}
+	if err := s.cfg.Sources.SetSettings(sources.Settings{ForgetDays: body.ForgetDays}); err != nil {
+		sourceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.cfg.Sources.Settings())
+}
+
+// sourceError maps the store's errors to answers; anything else is logged and answered without its details.
+func sourceError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, sources.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "This source does not exist.")
+	case errors.Is(err, sources.ErrInvalid):
+		writeError(w, http.StatusBadRequest, "invalid", "Give a file name, or 0 or 90 days.")
+	case errors.Is(err, sources.ErrTooLarge):
+		writeError(w, http.StatusRequestEntityTooLarge, "too_large", "A file can be 50 MiB at most.")
+	case errors.Is(err, sources.ErrFull):
+		writeError(w, http.StatusConflict, "full", "There are 2000 sources. Delete some first.")
+	default:
+		log.Printf("sources: %v", err)
+		writeError(w, http.StatusInternalServerError, "store", "tona-app could not save the source.")
+	}
+}

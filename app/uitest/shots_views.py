@@ -13,8 +13,11 @@ def test_sources(env: Env) -> None:
     page = env.open()
     env.to_list(page)
     page.click("#tab-sources")
-    page.wait_for_selector("#panel-sources:not([hidden])", timeout=WAIT)
-    expect("Files and web pages" in page.inner_text("#panel-sources"), "Sources shows its empty state")
+    page.wait_for_selector("#src-list .src", timeout=WAIT)
+    expect("borrowing-notes.md" in page.inner_text("#src-list"), "Sources lists uploaded files")
+    if not env.phone:
+        page.click("#src-list .src >> text=borrowing-notes.md")
+        page.wait_for_selector("#src-body:not([hidden])", timeout=WAIT)
     env.shot(page, "sources")
 
 

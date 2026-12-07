@@ -8,6 +8,7 @@ from __future__ import annotations
 from compact_views import COMPACT
 from harness import Checker, expect, settle, shot, wait_until
 from live_views import LIVE
+from sources_views import SOURCES
 
 WAIT = 15000  # ms: a view that does not appear in this time is broken
 
@@ -413,4 +414,5 @@ ALL = [
     test_light_only,
     *LIVE,
     *COMPACT,
+    *SOURCES,
 ]

@@ -20,9 +20,10 @@ Releases bundle `tona-app` next to `tona` and `tona-server` on Linux, macOS, and
 | Answers | streamed from the engine's `/v1/chat/completions`, thinking shown folded, Stop keeps the part written |
 | Notes | page tree, links, backlinks, versions, undo; works without the engine ([Notes](#notes)) |
 | Search | one field for notes and chats ([Search](#search)) |
-| Sources, canvas | shown as coming |
+| Sources | upload (button or drop), list with search and filters, detail, delete as purge, forget after 90 days; works without the engine ([Sources](#sources)) |
+| Canvas | shown as coming |
 | Engine | Start in the chat banner, Start and Stop in Settings; progress while the model loads; the output and the log tail when a start fails ([Engine control](#engine-control)) |
-| Settings | engine address and state, sign out |
+| Settings | engine address and state, forgetting of unused sources, sign out |
 
 ## Search
 
@@ -68,6 +69,20 @@ The right column of the notes view is a chat with the model about the notes. The
 | Stored | `<data-dir>/notes-chat.json` (0600), one conversation, 200 messages at most |
 
 Not built yet: inserting images (needs attachments), search by meaning (#48).
+
+## Sources
+
+Uploaded files are kept in `<data-dir>/sources/<id>/`: `original`, `text.md` (when a text version exists), and `meta.json`.
+
+| Part | Rule |
+|---|---|
+| Upload | file picker or drag and drop on the Sources tab; 50 MiB per file, 2000 sources; the display name is never used as a path (the ID is 128 random bits) |
+| Text version | `.md`, `.markdown`, and `.txt` files (valid UTF-8 only) store a Markdown text version; binary files such as PDFs keep the original |
+| Search | matches name, origin, and text version; filters All, Uploaded, Fetched, and Web |
+| Detail | origin, size, added date, Open original, Text (.md), Keep forever, Delete, and Used in |
+| Open original | always served as a download with a neutral type, never rendered on this origin |
+| Delete | removes the entire source folder (original, text version, metadata) and notifies the search index (`sources.Index`) |
+| Forgetting | Settings: forget sources unused for 90 days (off by default); Keep forever exempts a source; one week before deletion, items appear under Forgotten soon |
 
 ## Engine control
 
