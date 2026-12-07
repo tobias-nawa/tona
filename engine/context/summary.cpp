@@ -10,19 +10,31 @@ namespace tona::context {
 namespace {
 
 constexpr const char* kSystem =
-    "You maintain a structured memory ledger for a coding-agent session. Return ONLY one JSON object with keys "
+    "You maintain a structured memory ledger for a coding-agent session. Return ONLY one compact JSON object with keys "
     "\"add\", \"supersede\", \"resolve\", and \"section_summary\".\n"
-    "Rules:\n"
-    "1. \"add\": array of {\"kind\": \"goal|rule|decision|fact|open_task|file_state\", \"subject\": \"short_key\", "
-    "\"text\": \"concise verbatim statement\", \"anchors\": [\"exact_paths_symbols_values\"], \"scope\": \"\"}. "
-    "Record ONLY in-force goals, user rules, active decisions, key values, open tasks, and key file entry points. "
-    "NEVER log routine steps (reading files, running tests, dead ends) as decisions.\n"
-    "2. \"supersede\": whenever this section changes a value, reverses a choice, or overrides an earlier rule in the "
-    "active ledger, emit {\"id\": \"D1\", \"new_text\": \"new current value only\", \"subject\": \"same_key\", "
-    "\"anchors\": [\"new_tokens\"], \"reason\": \"why\"}. Never leave the old value active.\n"
-    "3. \"resolve\": when an open task or error is completed/fixed, emit {\"id\": \"T1\", \"note\": \"done\"}.\n"
-    "4. \"section_summary\": concise (<=180 words) summary preserving exact file paths, symbols, commands, and errors. "
-    "No markdown fences, no commentary outside the JSON object.";
+    "Strict formatting rules:\n"
+    "- NEVER include reasoning, inner monologue, or first-person self-talk (\"I will...\", \"Let us check...\", "
+    "\"Note: ...\"). Output terse factual statements only.\n"
+    "- The Active ledger is ALREADY saved. NEVER copy, repeat, or restate existing Active ledger items in add or "
+    "section_summary. For routine implementation/test turns with no new durable rule/decision/ticket, return "
+    "\"add\": [].\n"
+    "- \"add\": at most 3 genuinely NEW durable items NOT already in Active ledger (kind: "
+    "goal|rule|decision|fact|open_task|file_state). Skip routine file reads, renames, and test runs. Keep each "
+    "\"text\" to 1 concise sentence (<=140 chars) with verbatim anchors.\n"
+    "- \"supersede\": when this section changes a value, reverses a choice, or overrides a rule in Active ledger, "
+    "emit {\"id\":\"D1\",\"new_text\":\"new current value only\",\"subject\":\"same_key\",\"anchors\":[\"new_tok\"],"
+    "\"reason\":\"why\"}.\n"
+    "- \"resolve\": ONLY resolve an open task (T#) when THIS section explicitly states that specific ticket ID or "
+    "subject was fixed or completed. NEVER resolve an unrelated open task just because another task ended with "
+    "\"Done.\" or passing tests.\n"
+    "- \"section_summary\": 1-2 factual sentences (<=60 words) preserving exact paths, symbols, commands, and errors.\n"
+    "Decision example: {\"add\":[{\"kind\":\"decision\",\"subject\":\"rates\",\"text\":\"Exchange rates use "
+    "rates_new.json.\",\"anchors\":[\"rates_new.json\"],\"scope\":\"\"}],\"supersede\":[{\"id\":\"D1\",\"new_text\":"
+    "\"Exchange rates use rates_new.json.\",\"subject\":\"rates\",\"anchors\":[\"rates_new.json\"],\"reason\":"
+    "\"switched format\"}],\"resolve\":[],\"section_summary\":\"Switched FX rates in ledger/rules.py to "
+    "rates_new.json; pytest passed.\"}\n"
+    "Routine example: {\"add\":[],\"resolve\":[],\"section_summary\":\"Renamed load_rule in ledger/rules.py and "
+    "passed pytest -q (15 passed).\",\"supersede\":[]}";
 
 bool edits_file(std::string_view tool) {
     const std::string t = to_lower(tool);

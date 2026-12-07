@@ -232,7 +232,10 @@ bool SessionStore::store_summary(uint64_t id, uint64_t key, SectionSummary sm, c
         const int section_id = static_cast<int>(at - s.sections.begin()) + 1;
         const std::string scope = sm.scope;
         if (!raw_diff.empty()) {
-            const DiffResult diff = s.ledger.apply_json_diff(raw_diff, section_id, scope);
+            std::string section_text;
+            for (size_t i = at->first; i < at->last && i < s.msgs.size(); i++)
+                section_text += transcript(s.msgs[i], 1500);
+            const DiffResult diff = s.ledger.apply_json_diff(raw_diff, section_id, scope, section_text);
             if (!diff.section_summary.empty() && sm.text.empty()) sm.text = diff.section_summary;
         }
         if (ledger_cap > 0) s.ledger.enforce_budget(ledger_cap);

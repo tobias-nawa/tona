@@ -49,9 +49,15 @@ bool HarnessSim::step(const std::vector<Message>& hist) {
     if (tail <= cut_ + 1 || tail >= hist.size()) return false;
     std::string body = cut_ > 0 ? "<prior-summary>\n" + summary_ + "\n</prior-summary>\n" : "";
     for (size_t i = cut_; i < tail; i++) body += context::transcript(hist[i], 2000);
+    if (body.size() > 360000) body = context::clip_middle(body, 180000, 180000);
+    const std::string prompt =
+        "<conversation>\n" + body +
+        "\n</conversation>\n\nWrite ONLY the structured summary of the conversation above using the required headings "
+        "(Objective, Requirements, Decisions, Work State, Next Move, Relevant Files, Important Context). Do NOT "
+        "continue the conversation or call tools.";
     ev_ = VariantEvent{};
     if (model_) {
-        summary_ = model_->chat({{"system", kHarnessSystem, "", {}}, {"user", body, "", {}}}, cfg_.summary_tokens,
+        summary_ = model_->chat({{"system", kHarnessSystem, "", {}}, {"user", prompt, "", {}}}, cfg_.summary_tokens,
                                 ev_.stall_s);
     } else {
         summary_ = context::clip(body, 8000);

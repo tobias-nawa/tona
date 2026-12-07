@@ -74,8 +74,8 @@ void summarize_all(Run& r, context::SessionStore& store) {
         std::string reply;
         if (r.model && r.variant != "digest" && w->tokens >= 300) {
             double s = 0.0;
-            reply =
-                r.model->chat(context::summary_request(w->msgs, w->ledger_listing, 12000, w->previous), 700, s, schema);
+            reply = r.model->chat(context::summary_request(w->msgs, w->ledger_listing, 12000, w->previous), 1024, s,
+                                  schema);
             r.model_s += s;
             r.model_calls++;
         }
@@ -87,8 +87,10 @@ void summarize_all(Run& r, context::SessionStore& store) {
             sm.text = fallback;
         } else {
             // Preserve deterministic artifact trail even when model emits JSON section_summary
+            std::string section_text;
+            for (const auto& m : w->msgs) section_text += context::transcript(m, 1500);
             context::Ledger probe;
-            const auto diff = probe.apply_json_diff(reply, w->section_id, sm.scope);
+            const auto diff = probe.apply_json_diff(reply, w->section_id, sm.scope, section_text);
             sm.text = diff.section_summary.empty() ? fallback
                                                    : diff.section_summary + "\n" + context::artifact_trail(w->msgs);
         }

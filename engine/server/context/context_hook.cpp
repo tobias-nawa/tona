@@ -269,12 +269,14 @@ bool ContextHook::summarize_one() {
     std::string out;
     if (!run_idle_job(slot,
                       context::summary_request(work->msgs, work->ledger_listing, set_.transcript_chars, work->previous),
-                      700, out)) {
+                      1024, out)) {
         return false;
     }
 
+    std::string section_text;
+    for (const auto& m : work->msgs) section_text += context::transcript(m, 1500);
     context::Ledger probe;
-    const auto diff = probe.apply_json_diff(out, work->section_id, context::scope_of(out, work->msgs));
+    const auto diff = probe.apply_json_diff(out, work->section_id, context::scope_of(out, work->msgs), section_text);
     sm.scope = context::scope_of(diff.section_summary, work->msgs);
     sm.model = diff.parsed_json || !diff.section_summary.empty();
     sm.text = diff.section_summary.empty() ? context::digest(work->msgs)

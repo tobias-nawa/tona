@@ -35,7 +35,8 @@ struct LedgerItem {
     int t_invalid = 0;   // section index where superseded or resolved (0 while active)
     std::string superseded_by;
     std::string reason;
-    bool pinned = false;  // true for deterministic user goals and rules
+    bool pinned = false;       // true for deterministic user goals and rules
+    bool model_added = false;  // true when added by LLM JSON diff (evicted before verbatim extracted items)
 };
 
 struct AddSpec {
@@ -46,6 +47,7 @@ struct AddSpec {
     std::string scope;
     int section_id = 0;
     bool pinned = false;
+    bool model_added = false;
 };
 
 struct DiffResult {
@@ -87,8 +89,10 @@ public:
                             int section_id);
 
     // Parses and applies a structured JSON diff: {"add": [...], "supersede": [...], "resolve": [...],
-    // "section_summary"}. Handles markdown fences and malformed JSON gracefully without dropping active state.
-    DiffResult apply_json_diff(const std::string& raw, int section_id, const std::string& default_scope = "");
+    // "section_summary"}. When `section_text` is non-empty, "resolve" entries require textual evidence in the section
+    // so unrelated task completions cannot hallucinate-resolve active open tasks.
+    DiffResult apply_json_diff(const std::string& raw, int section_id, const std::string& default_scope = "",
+                               std::string_view section_text = "");
 
     // Compact ID-prefixed listing of active items for the model to address in supersede/resolve ops.
     std::string listing() const;
@@ -114,7 +118,7 @@ private:
     std::string next_id(LedgerKind k);
     void apply_json_adds(const json& doc, int section_id, const std::string& scope, DiffResult& out);
     void apply_json_supersedes(const json& doc, int section_id, const std::string& scope, DiffResult& out);
-    void apply_json_resolves(const json& doc, int section_id, DiffResult& out);
+    void apply_json_resolves(const json& doc, int section_id, std::string_view section_text, DiffResult& out);
     void apply_fallback_line(const std::string& line, int section_id, const std::string& scope, DiffResult& out);
     void apply_fallback_lines(const std::string& raw, int section_id, const std::string& scope, DiffResult& out);
 

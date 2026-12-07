@@ -45,9 +45,24 @@ double trigram_sim(std::string_view a, std::string_view b) {
     return static_cast<double>(common) / static_cast<double>(x.size() + y.size() - common);
 }
 
-int eviction_rank(const LedgerItem& item) {
-    if (item.pinned) return 100;
-    switch (item.kind) {
+int verbatim_eviction_rank(LedgerKind kind) {
+    switch (kind) {
+        case LedgerKind::OpenTask:
+        case LedgerKind::Fact:
+        case LedgerKind::FileState:
+            return 12;
+        case LedgerKind::Decision:
+            return 13;
+        case LedgerKind::Rule:
+            return 14;
+        case LedgerKind::Goal:
+            return 15;
+    }
+    return 12;
+}
+
+int model_eviction_rank(LedgerKind kind) {
+    switch (kind) {
         case LedgerKind::OpenTask:
             return 0;
         case LedgerKind::Fact:
@@ -62,6 +77,11 @@ int eviction_rank(const LedgerItem& item) {
             return 5;
     }
     return 0;
+}
+
+int eviction_rank(const LedgerItem& item) {
+    if (item.pinned) return 100;
+    return item.model_added ? model_eviction_rank(item.kind) : verbatim_eviction_rank(item.kind);
 }
 
 bool item_has_anchor(const LedgerItem& item, std::string_view needle) {
@@ -199,6 +219,30 @@ LedgerItem* find_duplicate_item(std::vector<LedgerItem>& items, LedgerKind kind,
     return nullptr;
 }
 
+bool has_any_anchor(const std::string& text, const std::vector<std::string>& item_anchors, const std::string& needle) {
+    return text.contains(needle) || std::find(item_anchors.begin(), item_anchors.end(), needle) != item_anchors.end();
+}
+
+// Rejects late-arriving adds from an earlier section_id whose distinctive anchor was already superseded at
+// t_invalid >= section_id (or unconditionally at t_invalid == 0), preventing out-of-order idle summaries from
+// resurrecting invalidated values.
+bool is_stale_resurrection(const std::vector<LedgerItem>& items, const std::string& text,
+                           const std::vector<std::string>& item_anchors, int section_id) {
+    if (section_id <= 0) return false;
+    std::unordered_set<std::string> active_anchors;
+    for (const auto& e : items) {
+        if (e.status == LedgerStatus::Active) active_anchors.insert(e.anchors.begin(), e.anchors.end());
+    }
+    for (const auto& old : items) {
+        if (old.status != LedgerStatus::Superseded) continue;
+        if (old.t_invalid > 0 && old.t_invalid < section_id) continue;
+        for (const auto& a : old.anchors) {
+            if (a.size() >= 4 && !active_anchors.contains(a) && has_any_anchor(text, item_anchors, a)) return true;
+        }
+    }
+    return false;
+}
+
 std::string Ledger::add_or_update(const AddSpec& spec) {
     const std::string text = clip(trim(spec.text), kMaxItemText);
     if (text.empty() || is_work_log_noise(spec.kind, text)) return "";
@@ -206,8 +250,11 @@ std::string Ledger::add_or_update(const AddSpec& spec) {
     const std::string scope = trim(spec.scope);
     std::vector<std::string> item_anchors = merge_anchors(spec.anchors, text);
 
+    if (is_stale_resurrection(items_, text, item_anchors, spec.section_id)) return "";
+
     if (LedgerItem* dup = find_duplicate_item(items_, spec.kind, scope, text)) {
         if (spec.pinned) dup->pinned = true;
+        if (!spec.model_added) dup->model_added = false;
         append_unique_anchors(dup->anchors, item_anchors);
         return dup->id;
     }
@@ -227,6 +274,7 @@ std::string Ledger::add_or_update(const AddSpec& spec) {
     item.status = LedgerStatus::Active;
     item.section_id = spec.section_id;
     item.pinned = spec.pinned;
+    item.model_added = spec.model_added;
     items_.push_back(std::move(item));
     return id;
 }
@@ -342,10 +390,10 @@ std::string Ledger::render(size_t max_chars) const {
     static constexpr std::array<std::pair<LedgerKind, const char*>, 6> kGroups = {{
         {LedgerKind::Goal, "Goal"},
         {LedgerKind::Rule, "Rules"},
-        {LedgerKind::Decision, "Decisions"},
-        {LedgerKind::FileState, "File state"},
-        {LedgerKind::Fact, "Key facts"},
         {LedgerKind::OpenTask, "Open tasks"},
+        {LedgerKind::Fact, "Key facts"},
+        {LedgerKind::FileState, "File state"},
+        {LedgerKind::Decision, "Decisions"},
     }};
     std::string out;
     for (const auto& [kind, title] : kGroups) {

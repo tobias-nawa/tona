@@ -88,7 +88,8 @@ public:
     std::optional<SummaryWork> next_work() const;
 
     // Stores a section summary and applies the model's structured JSON diff to the session ledger.
-    bool store_summary(uint64_t id, uint64_t key, SectionSummary sm, const std::string& raw_diff, size_t ledger_cap);
+    bool store_summary(uint64_t id, uint64_t key, SectionSummary sm, const std::string& raw_diff,
+                       size_t ledger_cap = 8000);
 
     void clear();
     size_t sessions() const;

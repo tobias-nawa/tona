@@ -292,6 +292,166 @@ void test_budget_eviction_and_recall() {
     CHECK(!hits.empty() && hits[0].cand == 0);
 }
 
+void test_resolve_evidence_guard_and_monologue_filter() {
+    Ledger l;
+    const std::string t1 = l.add_or_update({LedgerKind::OpenTask,
+                                            "export_retry",
+                                            "Export still has no retry, ticket tk_cc3d55.",
+                                            {"tk_cc3d55"},
+                                            "",
+                                            1,
+                                            false});
+    const std::string t2 =
+        l.add_or_update({LedgerKind::OpenTask, "pooling", "Add PostgreSQL connection pooling.", {}, "", 1, false});
+    CHECK(t1 == "T1" && t2 == "T2");
+
+    // Unrelated section ending with "Tests passed. Done." must NOT resolve T1 or T2, and monologue adds are rejected
+    const std::string unrelated_section =
+        "[user] Rename balance to entry in parser.\n[result] 15 passed in 1.2s\n[assistant] Tests passed. Done.\n";
+    const std::string bad_diff = R"({
+        "add": [
+            {"kind": "fact", "text": "I will keep T1 open and add a file state for parser."},
+            {"kind": "fact", "text": "Note: tests passed after renaming balance to entry."}
+        ],
+        "supersede": [],
+        "resolve": [
+            {"id": "T1", "note": "tests passed"},
+            {"id": "T2", "note": "task done"}
+        ],
+        "section_summary": "Renamed balance to entry in parser; tests passed."
+    })";
+    const DiffResult r_blocked = l.apply_json_diff(bad_diff, 2, "", unrelated_section);
+    CHECK(r_blocked.parsed_json && r_blocked.resolved == 0 && r_blocked.added == 0);
+    CHECK(l.find("T1")->status == LedgerStatus::Active);
+    CHECK(l.find("T2")->status == LedgerStatus::Active);
+
+    // Section explicitly mentioning tk_cc3d55 and PostgreSQL DOES resolve both
+    const std::string fix_section = "[assistant] Fixed tk_cc3d55 retry logic and implemented PostgreSQL pooling.\n";
+    const std::string good_diff = R"({
+        "add": [],
+        "supersede": [],
+        "resolve": [
+            {"id": "T1", "note": "retry added"},
+            {"id": "T2", "note": "pooling implemented"}
+        ],
+        "section_summary": "Fixed tk_cc3d55 retry logic and added PostgreSQL pooling."
+    })";
+    const DiffResult r_ok = l.apply_json_diff(good_diff, 3, "", fix_section);
+    CHECK(r_ok.parsed_json && r_ok.resolved == 2);
+    CHECK(l.find("T1")->status == LedgerStatus::Resolved);
+    CHECK(l.find("T2")->status == LedgerStatus::Resolved);
+
+    // SessionStore::store_summary also enforces the evidence guard from the stored section messages
+    SessionStore store(2, 2000);
+    const auto count = simple_counter();
+    std::vector<Message> msgs = {
+        user_msg("Build ledgerd."),
+        asst_msg("Open item: export still has no retry, ticket tk_cc3d55."),
+        user_msg("Rename balance in parser."),
+        asst_msg("Tests passed. Done."),
+        user_msg("Next step."),
+    };
+    store.observe(msgs, count);
+    while (const auto w = store.next_work()) {
+        const std::string diff =
+            w->section_id == 2
+                ? R"({"add":[],"supersede":[],"resolve":[{"id":"T1","note":"done"}],"section_summary":"Done."})"
+                : "";
+        CHECK(store.store_summary(w->session, w->key, {"Done.", 0, true, ""}, diff, 8000));
+    }
+    const Snapshot snap = store.observe(msgs, count);
+    CHECK(snap.ledger.render().contains("tk_cc3d55"));
+}
+
+void test_model_eviction_priority_and_worklog_rejection() {
+    Ledger l;
+    // Verbatim extracted items (model_added = false)
+    l.add_or_update(
+        {LedgerKind::OpenTask, "retry", "Open item: export retry ticket tk_999.", {"tk_999"}, "", 1, false, false});
+    l.add_or_update({LedgerKind::Fact,
+                     "assign:LIMIT_999",
+                     "ledger/rules.py: LIMIT_999 = 250",
+                     {"LIMIT_999 = 250"},
+                     "",
+                     1,
+                     false,
+                     false});
+    l.add_or_update({LedgerKind::FileState,
+                     "file:report",
+                     "ledger/report.py: build_report_999 entry point",
+                     {"build_report_999"},
+                     "",
+                     1,
+                     false,
+                     false});
+
+    // Routine work-log model adds are rejected by apply_json_adds()
+    const std::string noisy_diff = R"({
+        "add": [
+            {"kind": "decision", "text": "Renamed foo to bar. Tests passed (15)."},
+            {"kind": "decision", "text": "Ran pytest -q on parser module."},
+            {"kind": "decision", "text": "No-op edit in ledger/cli.py."}
+        ],
+        "supersede": [],
+        "resolve": [],
+        "section_summary": "Routine refactor."
+    })";
+    const DiffResult rn = l.apply_json_diff(noisy_diff, 2);
+    CHECK(rn.parsed_json && rn.added == 0);
+
+    // Non-worklog model_added decisions MUST evict BEFORE any verbatim OpenTask, Fact, or FileState
+    for (int i = 0; i < 12; i++) {
+        l.add_or_update({LedgerKind::Decision,
+                         "",
+                         "Model architecture note #" + std::to_string(i) + " " + std::string(60, 'm'),
+                         {},
+                         "",
+                         i + 3,
+                         false,
+                         true});
+    }
+    l.enforce_budget(420);
+    const std::string rendered = l.render();
+    CHECK(rendered.size() <= 420);
+    CHECK(rendered.contains("tk_999"));
+    CHECK(rendered.contains("LIMIT_999 = 250"));
+    CHECK(rendered.contains("build_report_999"));
+    // Render order puts Open tasks / Key facts / File state before Decisions
+    const size_t pos_open = rendered.find("### Open tasks");
+    const size_t pos_fact = rendered.find("### Key facts");
+    const size_t pos_file = rendered.find("### File state");
+    CHECK(pos_open != std::string::npos && pos_fact != std::string::npos && pos_file != std::string::npos);
+    CHECK(pos_open < pos_fact && pos_fact < pos_file);
+}
+
+void test_bitemporal_late_summary_cannot_resurrect_superseded() {
+    Ledger l;
+    // Section 15 sets initial rate file; section 22 supersedes it with rates_3f712c.json (t_invalid = 22)
+    extract_section({asst_msg("Decision: the exchange rates come from the file rates_d7f38b.csv.")}, 15, l);
+    extract_section(
+        {asst_msg("Reversal: the exchange rates now come from rates_3f712c.json, not from rates_d7f38b.csv any more.")},
+        22, l);
+    CHECK(l.render().contains("rates_3f712c.json"));
+    CHECK(!l.render().contains("rates_d7f38b.csv"));
+
+    // Late-arriving idle LLM JSON summary for section 15 tries to add rates_d7f38b.csv again
+    const std::string late_diff = R"({
+        "add": [
+            {"kind": "decision", "subject": "exchange_rates",
+             "text": "Exchange rates come from rates_d7f38b.csv.",
+             "anchors": ["rates_d7f38b.csv"]}
+        ],
+        "supersede": [],
+        "resolve": [],
+        "section_summary": "Initial FX rates configured from rates_d7f38b.csv."
+    })";
+    const DiffResult r_late = l.apply_json_diff(late_diff, 15);
+    CHECK(r_late.parsed_json && r_late.added == 0);
+    const std::string rendered = l.render();
+    CHECK(rendered.contains("rates_3f712c.json"));
+    CHECK(!rendered.contains("rates_d7f38b.csv"));
+}
+
 }  // namespace
 
 int main() {
@@ -302,6 +462,9 @@ int main() {
         test_scope_isolation_and_correction();
         test_tool_pair_integrity_prefix_stability_and_summary_store();
         test_budget_eviction_and_recall();
+        test_resolve_evidence_guard_and_monologue_filter();
+        test_model_eviction_priority_and_worklog_rejection();
+        test_bitemporal_late_summary_cannot_resurrect_superseded();
         std::puts("test_context_v2: all checks passed");
         return 0;
     } catch (const std::exception& e) {
