@@ -69,19 +69,20 @@ void test_dump_request() {
     const tona::test::TempDir dir("http-dump");
     tona::test::set_env("TONA_DUMP_DIR", dir.path().string().c_str());
     httplib::Request req;
-    req.body = R"({"model":"test"})";
+    req.body = "{\"model\":\"test\"}\n";
     tona::server::dump_request(req);
     tona::test::unset_env("TONA_DUMP_DIR");
     int count = 0;
-    std::string body;
+    std::string name, body;
     for (const auto& entry : fs::directory_iterator(dir.path())) {
         count++;
-        std::ifstream f(entry.path());
+        name = entry.path().filename().string();
+        std::ifstream f(entry.path(), std::ios::binary);
         std::ostringstream ss;
         ss << f.rdbuf();
         body = ss.str();
     }
-    EXPECT(count == 1 && body == req.body);
+    EXPECT(count == 1 && !name.contains(':') && body == req.body);
 }
 
 void test_sse() {

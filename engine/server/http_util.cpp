@@ -99,7 +99,9 @@ void dump_request(const httplib::Request& req) {
     const char* dd = tona::env::text("TONA_DUMP_DIR");
     if (!dd || !*dd) return;
     static std::atomic<int> nreq{0};
-    std::ofstream(std::format("{}/{}-{:04d}.json", dd, hms(), nreq++)) << req.body;
+    std::string stamp = hms();
+    std::replace(stamp.begin(), stamp.end(), ':', '-');  // Windows forbids ':' in filenames
+    std::ofstream(std::format("{}/{}-{:04d}.json", dd, stamp, nreq++), std::ios::binary) << req.body;
 }
 
 std::string sse(const std::string& event, const json& data) {
