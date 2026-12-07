@@ -39,6 +39,14 @@ REFUSAL_RE = {
         r"|sin\s+(datos|información|certificar|publicar)|omitid|falta[n]?|desconoc",
         re.I,
     ),
+    "it": re.compile(
+        r"non\s+(?:è|sono|si\s+trova|ha|hanno|stato|stata|stati|state|contiene|contengono|"
+        r"include|includono|riporta|fornisce|indica|menziona|dispone|posso)"
+        r"|non\s+(disponibil|divulgat|pubblicat|certificat|completat|not[oaie]|conosciut)"
+        r"|nessun[ao]?\s+(dato|dati|informazion|cifr|risultat|autonomia)"
+        r"|omess[oaie]|manca(?:no)?|sconosciut",
+        re.I,
+    ),
 }
 
 STOPWORDS = {
@@ -138,6 +146,36 @@ STOPWORDS = {
         "esta",
         "este",
     },
+    "it": {
+        "il",
+        "lo",
+        "la",
+        "le",
+        "gli",
+        "un",
+        "una",
+        "che",
+        "per",
+        "con",
+        "non",
+        "sono",
+        "nel",
+        "nella",
+        "del",
+        "della",
+        "dei",
+        "delle",
+        "degli",
+        "sul",
+        "sulla",
+        "come",
+        "più",
+        "anche",
+        "tra",
+        "questo",
+        "questa",
+        "essere",
+    },
 }
 
 
@@ -150,12 +188,12 @@ def strip_think(text: str) -> str:
 
 
 def lang_pure(text: str, lang: str) -> bool:
-    words = re.findall(r"[a-zA-Zäöüßéèêëàâîïôùûçñáíóúü]+", text.lower())
+    words = re.findall(r"[a-zA-Zäöüßéèêëàâîïôùûçñáíóúüìò]+", text.lower())
     if len(words) < 6:
         return True
     scores = {lg: sum(1 for w in words if w in sw) for lg, sw in STOPWORDS.items()}
     if lang == "en":
-        return scores["en"] >= max(scores["de"], scores["fr"], scores["es"]) or scores["en"] >= 1
+        return scores["en"] >= max(v for k, v in scores.items() if k != "en") or scores["en"] >= 1
     if scores[lang] == 0 and scores["en"] >= 3:
         return False
     return scores[lang] >= scores["en"] or (scores[lang] >= 1 and scores["en"] <= scores[lang] + 1)
@@ -163,7 +201,9 @@ def lang_pure(text: str, lang: str) -> bool:
 
 def extract_mcq(text: str) -> str:
     clean = strip_think(text)
-    matches = list(re.finditer(r"(?:Antwort|Answer|Réponse|Respuesta)\s*:\s*[*`(\[]*\s*([A-D])\b", clean, re.I))
+    matches = list(
+        re.finditer(r"(?:Antwort|Answer|Réponse|Respuesta|Risposta)\s*:\s*[*`(\[]*\s*([A-D])\b", clean, re.I)
+    )
     if matches:
         return matches[-1].group(1).upper()
     bold = list(re.finditer(r"\*\*([A-D])\*\*", clean))
@@ -199,7 +239,7 @@ def parse_num_token(tok: str) -> float | None:
 
 def extract_math(text: str) -> float | None:
     clean = strip_think(text)
-    matches = list(re.finditer(r"(?:Antwort|Answer|Réponse|Respuesta)\s*:\s*([^\n]+)", clean, re.I))
+    matches = list(re.finditer(r"(?:Antwort|Answer|Réponse|Respuesta|Risposta)\s*:\s*([^\n]+)", clean, re.I))
     target = matches[-1].group(1) if matches else (clean.splitlines()[-1] if clean.splitlines() else "")
     nums = re.findall(r"-?\d+(?:[.,\s]\d{3})*(?:[.,]\d+)?", target)
     if not nums:

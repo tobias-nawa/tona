@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
-"""Build the frozen 440-item DE/EN/FR/ES suite from Global-MMLU, MGSM, and local specs."""
+"""Build the frozen 550-item DE/EN/FR/ES/IT suite from Global-MMLU, MGSM, and local specs."""
 
 import argparse
 import json
@@ -14,6 +14,7 @@ from pathlib import Path
 from prompts import (
     IFEVAL_SPECS,
     LANGS,
+    MGSM_IT,
     MGSM_PROMPTS,
     MMLU_PROMPTS,
     SEARCH_DIRECT,
@@ -66,11 +67,14 @@ def _fetch_parquets(raw_dir: Path) -> None:
                 f"gm_{lang}.parquet",
                 f"https://huggingface.co/datasets/CohereLabs/Global-MMLU/resolve/main/{lang}/test-00000-of-00001.parquet",
             ),
-            (
-                f"mgsm_{lang}.parquet",
-                f"https://huggingface.co/datasets/juletxara/mgsm/resolve/main/{lang}/test-00000-of-00001.parquet",
-            ),
         ]
+        if lang != "it":
+            urls.append(
+                (
+                    f"mgsm_{lang}.parquet",
+                    f"https://huggingface.co/datasets/juletxara/mgsm/resolve/main/{lang}/test-00000-of-00001.parquet",
+                )
+            )
         for fname, url in urls:
             dst = raw_dir / fname
             if not dst.exists():
@@ -163,19 +167,25 @@ def _build_math(raw_dir: Path, rng: random.Random) -> list[dict]:
     import pyarrow.parquet as pq
 
     indices = rng.sample(range(250), 20)
-    tables = {lang: pq.read_table(raw_dir / f"mgsm_{lang}.parquet").to_pylist() for lang in LANGS}
+    tables = {lang: pq.read_table(raw_dir / f"mgsm_{lang}.parquet").to_pylist() for lang in LANGS if lang != "it"}
     out = []
     for idx in indices:
         for lang in LANGS:
-            r = tables[lang][idx]
+            if lang == "it":
+                question = MGSM_IT[idx]
+                answer = str(tables["en"][idx]["answer_number"])
+            else:
+                r = tables[lang][idx]
+                question = r["question"]
+                answer = str(r["answer_number"])
             out.append(
                 {
                     "id": f"mgsm_{idx:03d}_{lang}",
                     "pillar": "math",
                     "subgroup": "mgsm",
                     "lang": lang,
-                    "prompt": f"{MGSM_PROMPTS[lang]}\n\n{r['question']}",
-                    "answer": str(r["answer_number"]),
+                    "prompt": f"{MGSM_PROMPTS[lang]}\n\n{question}",
+                    "answer": answer,
                 }
             )
     return out
@@ -249,7 +259,7 @@ def _build_local() -> list[dict]:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Build the 440-item DE/EN/FR/ES quality suite.")
+    ap = argparse.ArgumentParser(description="Build the 550-item DE/EN/FR/ES/IT quality suite.")
     ap.add_argument("--raw-dir", default="work/bench/quality/raw", help="Cache directory for HF parquet files")
     ap.add_argument("--out", default="work/bench/quality/suite.jsonl", help="Output JSONL path")
     args = ap.parse_args()
