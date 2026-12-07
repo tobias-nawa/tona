@@ -79,11 +79,11 @@ public:
     // one token: forward + commit(1)
     const std::vector<float>& step(int32_t token);
     // Prefill: n tokens from pos() in chunks of prefill_chunk() tokens with kernels of their own (GEMM on WMMA instead
-    // of matvecs, experts directly from VRAM or pinned RAM). Afterwards as after forward + commit(n): states, KV cache
-    // and drafter context stand, pos() is n further. It returns no logits, the last token of the prompt goes through
-    // forward. nll (optional): per token i < n - 1 the -log p(tokens[i + 1]), to compare with the decode path.
+    // of matvecs, experts from VRAM or pinned RAM); nll (optional): -log p(tokens[i + 1]) per token i < n - 1.
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll = nullptr) override;
     int prefill_chunk() const override { return pf_chunk_; }
+    bool supports_prefill_layer_yield() const override;
+    void set_prefill_yield(const backend::PrefillYield& y) override { pf_yield_ = y; }
     // last prefill: chunk size and group (tokens per layer-major sweep, 0: chunk by chunk)
     int prefill_last_chunk() const { return pf_last_chunk_; }
     int prefill_last_group() const { return pf_last_group_; }

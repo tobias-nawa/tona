@@ -158,6 +158,8 @@ void PrefillRun::borrow_slots() {
                        std::make_move_iterator(added.end()));
     const size_t r_bytes = ((size_t)C * D.hcd * sizeof(float) + 255) / 256 * 256;
     const size_t f_bytes = ((size_t)C * std::max(D.nfeat, 1) * sizeof(float) + 255) / 256 * 256;
+    wc_base_ = nullptr, wc_size_ = 0, stage = nullptr;
+    Fp.assign(nsub, nullptr);
     uint8_t* q = M.slots_base_ + M.slot_off_[L - k];
     trace_loan("loan", q, M.slots_total_ - M.slot_off_[L - k]);
     arena = q, q += ab;
@@ -224,9 +226,11 @@ void PrefillRun::run_layer(uint32_t l, int j) {
     if (kv_now_ && j == nsub - 1) stage_out(M.pf_[l]);
 }
 
-// Layer by layer the buffer shared by the chunks does not hold this step's input norm: the architecture remakes it
+// Layer by layer (or right after a mid-group layer yield) the buffer shared by the chunks does not hold this step's
+// input norm: the architecture remakes it from the chunk's residual stream.
 void PrefillRun::resume_input(const std::vector<std::pair<uint32_t, int>>& order, size_t i) {
-    if (pf_needs_resume(order, i)) prefill_sequence(M.m_).resume(*this, order[i].first);
+    const bool after_yield = std::exchange(resumed_after_yield_, false);
+    if (pf_needs_resume(order, i, after_yield)) prefill_sequence(M.m_).resume(*this, order[i].first);
 }
 
 // TONA_PF_HASH=1 (diagnostic, synchronizes the stream): FNV-1a of the residual stream of chunk j after layer l, to find
@@ -259,21 +263,21 @@ void PrefillRun::step(size_t i, const std::vector<std::pair<uint32_t, int>>& ord
     if (last && job_.nll) head(j);
     // open combine before the switch of the chunk (B.y and the open combine belong to the running one)
     if (i + 1 == order.size() || order[i + 1].second != j) prefill_sequence(M.m_).end_chunk(*this);
-    // layer l done for all chunks: its buffer is free for l + 2
-    bool done = true;
-    for (size_t q = i + 1; q < order.size() && done; q++) done = order[q].first != l;
-    // The expert buffers go by the ordinal among the MoE blocks (the block itself for a model with a MoE in every one)
-    const int ord = M.m_.moe_ordinal(l);
-    if (layered && done && ord >= 0) {
-        HIPCHECK(hipEventRecord(M.pf_lev_[ord & 1], st));
-        issue_layer((uint32_t)ord + 2);
-    }
+    // layer l done for all chunks: safe point for progress, mid-group yield, and freeing its buffer for l + 2
+    const bool done = pf_layer_done(order, i);
     // progress for /status, reported when the GPU gets there: per layer of all chunks or per chunk
     if ((layered && done) || (!layered && last)) {
         const int64_t at = M.pf_prog_base_ + (layered ? (int64_t)job_.n * (l + 1) / nblocks
                                                       : std::min<int64_t>(job_.n, (int64_t)(j + 1) * C));
         HIPCHECK(
             hipLaunchHostFunc(st, [](void* v) { progress::prefill_done((int64_t)(intptr_t)v); }, (void*)(intptr_t)at));
+    }
+    if (try_yield_after_layer(l, done)) return;
+    // The expert buffers go by the ordinal among the MoE blocks (the block itself for a model with a MoE in every one)
+    const int ord = M.m_.moe_ordinal(l);
+    if (layered && done && ord >= 0) {
+        HIPCHECK(hipEventRecord(M.pf_lev_[ord & 1], st));
+        issue_layer((uint32_t)ord + 2);
     }
 }
 

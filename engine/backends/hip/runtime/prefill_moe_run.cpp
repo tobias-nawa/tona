@@ -28,6 +28,12 @@ void PrefillRun::start_layer_loader() {
             }
 }
 
+void PrefillRun::stop_layer_loader() {
+    if (!loader_) return;
+    loader_->stop_and_check();
+    loader_.reset();
+}
+
 void PrefillRun::wait_layer(uint32_t l) {
     if (loader_) loader_->wait(l);
 }

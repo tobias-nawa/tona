@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -150,6 +151,17 @@ struct PassCosts {
     bool dflash_gate = false;
 };
 
+// Optional mid-prefill yield hook for backends that run long layer-major prefill groups (e.g. HIP layered prefill).
+// When fn is set and budget_ms > 0, the backend may pause at safe layer boundaries once elapsed time reaches
+// budget_ms, invoke fn(elapsed_ms) (or 0 when fixed_window is true) with loans returned, and resume on the same slot
+// without shrinking the chunk size.
+struct PrefillYield {
+    std::function<void(double)> fn;
+    double budget_ms = 0;
+    bool fixed_window = false;
+    std::function<double()> clock_ms;  // optional clock in ms (tests); empty uses steady_clock
+};
+
 // Extensible base for all model backends (text today; embedding / audio in v1.1 plug into ModelPool via this base).
 enum class Modality { Text, Embed, Audio };
 
@@ -174,6 +186,9 @@ public:
     // Prompt: n tokens from pos() in chunks (prefill_chunk() > 0: own path; 0: forward only); nll: -log p per token
     virtual void prefill(const int32_t* tokens, int n, std::vector<float>* nll = nullptr) = 0;
     virtual int prefill_chunk() const { return 0; }
+    // True when the backend honors set_prefill_yield() inside prefill() at layer or group boundaries.
+    virtual bool supports_prefill_layer_yield() const { return false; }
+    virtual void set_prefill_yield(const PrefillYield&) {}
     // Rows of the images in the next prefill (for the virtual ids in its tokens, backend/image_rows.h); nullptr clears.
     // A backend that cannot take images returns false and the server refuses image requests for it
     virtual bool set_image_rows(const ImageRows* rows) {

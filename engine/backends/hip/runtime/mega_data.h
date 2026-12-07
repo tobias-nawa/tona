@@ -130,6 +130,7 @@ struct MegaPrefillData {
     std::vector<size_t> slot_off_;  // start of the slots per layer in slots_base_
     std::vector<PfLoan> pf_loans_;
     hipEvent_t pf_lev_[4] = {};  // layer buffers: free (0, 1), filled (2, 3)
+    backend::PrefillYield pf_yield_;
 };
 
 // Layer Q6_K matrices tiled on the way to VRAM (TONA_Q6_K_TILE, mega_alloc.cpp): the engine's view of their type is
