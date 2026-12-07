@@ -304,9 +304,7 @@ void test_welcome_tuna_mark() {
                colored.contains("Coding languages"));
         set_env("NO_COLOR", "1");
         const std::string mono = w.screen_text();
-        EXPECT(mono.contains(" ▄      ▄██") && mono.contains("  ▀█▄ █▄██████▄▄") &&
-               mono.contains("    ██████████████▄") && mono.contains("  ▄█▀ ▀███████████▀▀") &&
-               mono.contains(" ▀       ▀█ ▀▀▀▀"));
+        EXPECT(mono.contains("▄  ▄▄██▄▄") && mono.contains(" ██████████▄") && mono.contains("▀  ▀▀██▀▀▀▀"));
         const ftxui::Screen s = w.screen_image();
         bool any_color = false;
         for (int y = 0; y < s.dimy(); y++)

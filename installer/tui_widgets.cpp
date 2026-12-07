@@ -185,10 +185,11 @@ Color tuna_rgb(char c) {
         case 'C':
             return Color::RGB(0x28, 0xb9, 0xe6);  // Cyan
         case 'T':
-        case 'S':
-            return Color::RGB(0x15, 0x99, 0x97);  // Teal (calm 2-tone body/belly for Dark, Blue, and Light themes)
+            return Color::RGB(0x15, 0x99, 0x97);  // Teal
         case 'P':
-            return Color::RGB(0x14, 0x7a, 0x7e);  // Petrol depth
+            return Color::RGB(0x1c, 0x6f, 0x74);  // Petrol
+        case 'S':
+            return Color::RGB(0xdc, 0xf2, 0xf2);  // Silver
         case 'E':
             return Color::RGB(0x0a, 0x2a, 0x2d);  // Eye
         default:
@@ -211,20 +212,17 @@ Element tuna_cell(char top, char bot, bool colored) {
 }  // namespace
 
 Element tuna_mark() {
-    // 20x10 canonical pixel grid (docs/brand/tona-logo-dark.svg), packed 2 pixel rows per half-block line
-    static constexpr const char* kGrid[10] = {
-        "........CC..........", "C......CCT..........", ".CC..C.CCCCCT.......", "..CC.CCCCCCCCCC.....",
-        "...CCCCCCCCCCCCCT...", "...TTTTTTTTTTTTTET..", "..TT.PPPPSSSSSSSSST.", ".TT...PPPSSSSSSSS...",
-        "T.......TT.SSSS.....", ".........T..........",
+    // Compact 13x6 half-block tuna mark (3 terminal lines tall) for the right side of the Step 1 header
+    static constexpr const char* kGrid[6] = {
+        ".....CC......", "C..CCCCCC....", ".CCCCCCCCCC..", ".TTTTTTTTTET.", "T..PPSSSSSS..", ".....TT......",
     };
     const bool colored = use_color();
     Elements rows;
-    rows.reserve(5);
-    for (int r = 0; r < 10; r += 2) {
+    rows.reserve(3);
+    for (int r = 0; r < 6; r += 2) {
         Elements cols;
-        cols.reserve(21);
-        cols.push_back(text(" "));
-        for (int c = 0; c < 20; c++) cols.push_back(tuna_cell(kGrid[r][c], kGrid[r + 1][c], colored));
+        cols.reserve(13);
+        for (int c = 0; c < 13; c++) cols.push_back(tuna_cell(kGrid[r][c], kGrid[r + 1][c], colored));
         rows.push_back(hbox(std::move(cols)));
     }
     return vbox(std::move(rows));

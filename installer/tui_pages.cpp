@@ -61,8 +61,7 @@ std::string model_names_of(const HwBudget& budget) {
 }
 
 Element welcome_banner(Element hw_strip) {
-    return hbox({ui::tuna_mark(), ui::plain("  "),
-                 vbox({ui::blank(), ui::title("Set up tona"), std::move(hw_strip), ui::blank(), ui::blank()})});
+    return hbox({vbox({ui::title("Set up tona"), std::move(hw_strip), ui::blank()}), filler(), ui::tuna_mark()});
 }
 
 void append_spoken_chips(Elements& l, const Selection& sel, bool expanded, int cursor, int max_w) {
@@ -154,7 +153,7 @@ Element Wizard::hardware_strip() const {
     const std::string summary =
         h.os == "macos" ? std::format("{} · {:.0f} GB unified", gpu_label(g), nominal_ram_gb(h))
                         : std::format("{} ({:.0f} GB VRAM) · {:.0f} GB RAM", gpu_label(g), vram_gb, nominal_ram_gb(h));
-    const int max_w = std::max(10, cols_ - 26);
+    const int max_w = std::max(10, cols_ - 18);
     return hbox({show_machine_ ? ui::warn("! ") : ui::good("✓ "), ui::plain(ui::fit(summary, max_w))});
 }
 
