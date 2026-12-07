@@ -45,7 +45,7 @@ bool use_dequant_gemm(const Mat& w, int nb) {
     return enabled && nb >= 256 && w.rows >= 64 && bytes <= limit && qtypes.contains(w.kernel_type);
 }
 
-void gemm(Dispatch& d, const Mat& w, const Buf& x, const Buf& y, int nb) {
+void gemm(Dispatch& d, const MvConfig& c, const Mat& w, const Buf& x, const Buf& y, int nb) {
     if (w.k % 32) throw std::runtime_error("Metal: GEMM needs K a multiple of 32");
     if (w.rows < 16) {  // a simdgroup per row (kernels/gemm.metal, gemv_narrow)
         d.run("gemv_narrow_" + w.kernel_type, {w.w, x, y}, GemmParams{w.rows, w.k, w.row_bytes, (uint32_t)nb, 0, 1},
@@ -63,7 +63,9 @@ void gemm(Dispatch& d, const Mat& w, const Buf& x, const Buf& y, int nb) {
               MTLSizeMake(ceil_div(w.rows, 64), ceil_div(nb, 64), 1), n1(128));
         return;
     }
-    d.run("gemm_" + w.kernel_type, {w.w, x, y}, GemmParams{w.rows, w.k, w.row_bytes, (uint32_t)nb, 0, 1},
+    const std::string kn =
+        (c.mma && w.kernel_type == "Q80" && w.k >= 512u && w.rows >= 64u) ? "gemm_Q80_f16" : ("gemm_" + w.kernel_type);
+    d.run(kn, {w.w, x, y}, GemmParams{w.rows, w.k, w.row_bytes, (uint32_t)nb, 0, 1},
           MTLSizeMake(ceil_div(w.rows, 64), ceil_div(nb, 64), 1), n1(128));
 }
 
@@ -73,7 +75,7 @@ void gemm(Dispatch& d, const Mat& w, const Buf& x, const Buf& y, int nb) {
 // mat-vec dispatch (5 with TONA_METAL_MV5). Narrow matrices (< 2048 rows) split K over 8 simdgroups, wider ones spread
 // rows over 4 simdgroups (research/measurements/2026-11-11-mac-densek.md).
 void mv(Dispatch& d, const MvConfig& c, const Mat& w, const Buf& x, const Buf& y, int nb) {
-    if (c.gemm) return gemm(d, w, x, y, nb);
+    if (c.gemm) return gemm(d, c, w, x, y, nb);
     const uint32_t R = w.rows % 4 == 0 ? 4 : 1;
     MvParams p{w.rows, w.k, w.row_bytes, 0, 0, 0, 1, 0};
     for (int t0 = 0, B = 0; t0 < nb; t0 += B) {
