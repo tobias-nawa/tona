@@ -28,6 +28,7 @@ constexpr Text TEXTS[] = {
     {"Trial run", "Trial run: start the server, measure the speed (~2 min), stop it"},
     {"Set up the service", "Set up the service (starts at login)"},
     {"Command tona in", "Command tona in ~/.local/bin"},
+    {"Desktop app launcher (tona)", "Desktop app launcher (tona)"},
     {"API key", "API key"},
     {"Settings for the command tona", "Settings for the command tona"},
     {"Write the service and enable autostart", "Write the service and start it at login"},

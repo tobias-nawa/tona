@@ -65,7 +65,7 @@ Uses the same single Linux download command above ([cuda.md](backends/cuda.md)).
 
 | Step | Command |
 |---|---|
-| Browser app | `tona app` ([app/README.md](../app/README.md)) |
+| Desktop app | `tona app` or the `tona` app launcher in your desktop menu ([app/README.md](../app/README.md)) |
 | Check | `tona doctor`, then `tona status` |
 | Start, stop | `tona start`, `tona stop` |
 | Start at login | `tona autostart on` |
@@ -98,7 +98,7 @@ The setup is the same as on Linux ([installer.md](use/installer.md)). The server
 
 | Step | Command |
 |---|---|
-| Browser app | `tona app` ([app/README.md](../app/README.md)) |
+| Desktop app | `tona app` or the `tona` app launcher in your desktop menu ([app/README.md](../app/README.md)) |
 | Check | `tona doctor`, then `tona status` |
 | Update | `tona update` |
 | Uninstall | `tona uninstall` |

@@ -9,6 +9,7 @@
 
 #include "client/agents/agent_server.h"
 #include "core/autostart.h"
+#include "core/desktop/launcher.h"
 #include "core/hw.h"
 #include "core/module.h"
 #include "core/shell_path.h"
@@ -174,6 +175,8 @@ int run_uninstall(const Env& env, Control& control, const std::vector<std::strin
     if (!off.empty()) *io.out << "autostart: " << off << "\n";
     remove_unit(env.background(), *io.out);
     remove_command_link(root, *io.out);
+    install::remove_desktop_launcher(install::default_launcher_paths(root.string(), env.macos, env.windows),
+                                     [&](const std::string& l) { *io.out << l << "\n"; });
     install::remove_from_path(install::current_path_env(), [&](const std::string& l) { *io.out << l << "\n"; });
     if (env.windows)
         install::remove_from_user_path((root / "current/bin").string(),

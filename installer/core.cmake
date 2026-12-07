@@ -22,11 +22,19 @@ add_custom_command(OUTPUT ${CATALOG_DATA}
             ${TONA_MODELS_TOML} ${TONA_PROFILES}
     COMMENT "Embedding the model catalog and the expert profiles")
 
+set(DESKTOP_ICONS_DATA ${CMAKE_CURRENT_BINARY_DIR}/desktop_icons_data.cpp)
+add_custom_command(OUTPUT ${DESKTOP_ICONS_DATA}
+    COMMAND ${Python3_EXECUTABLE} -I ${TONA_REPO_DIR}/tools/gen_app_icons.py --cpp ${DESKTOP_ICONS_DATA}
+            --svg ${TONA_REPO_DIR}/docs/brand/tona-mark.svg
+    DEPENDS ${TONA_REPO_DIR}/tools/gen_app_icons.py
+            ${TONA_REPO_DIR}/docs/brand/tona-mark.svg
+    COMMENT "Embedding multi-resolution app icons from tona-mark.svg")
+
 # Core without a UI: detection, packages, recommendation, estimate, steps, the flow of the pages and the plan on the
 # command line, backend modules
 set(TONA_CORE_SOURCES)
 foreach(f sys hw speed disk pkgs plan config steps context_plan report catalog model_fetch licence policy/use_policy unit release_steps
-         autostart flow space room describe step_text cli_args cli_plan start port progress shell_path preflight)
+         autostart desktop/launcher flow space room describe step_text cli_args cli_plan start port progress shell_path preflight)
     list(APPEND TONA_CORE_SOURCES ${TONA_INSTALLER_DIR}/core/${f}.cpp)
 endforeach()
 foreach(f chips score recommend rank)
@@ -47,10 +55,13 @@ endif()
 foreach(f registry hip_gfx1200 metal_apple cuda_nvidia cpu)
     list(APPEND TONA_CORE_SOURCES ${TONA_INSTALLER_DIR}/modules/${f}.cpp)
 endforeach()
-add_library(tona_install_core STATIC ${TONA_CORE_SOURCES} ${CATALOG_DATA})
+add_library(tona_install_core STATIC ${TONA_CORE_SOURCES} ${CATALOG_DATA} ${DESKTOP_ICONS_DATA})
 target_include_directories(tona_install_core PUBLIC ${TONA_INSTALLER_DIR})
 target_include_directories(tona_install_core SYSTEM PUBLIC ${TONA_REPO_DIR}/engine/third_party)
 target_link_libraries(tona_install_core PUBLIC tona_update tona_offer)
+if(WIN32)
+    target_link_libraries(tona_install_core PUBLIC ole32 uuid)
+endif()
 if(MSVC)
     target_compile_options(tona_install_core PRIVATE /W4)
 else()
