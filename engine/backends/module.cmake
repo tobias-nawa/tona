@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # The backends a build links: Metal and CUDA as their own CMake project directory, and register_builtin() of the programs that
 # create a backend (backends/builtin.h), generated from the backends that registered themselves above
-option(TONA_BACKEND_METAL "Metal backend for Apple silicon (tier 3, engine/backends/metal/AGENTS.md)" OFF)
+option(TONA_BACKEND_METAL "Metal backend for Apple silicon (engine/backends/metal/AGENTS.md)" OFF)
 if(APPLE AND TONA_BACKEND_METAL)
     add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/metal)
 endif()
@@ -11,7 +11,7 @@ endif()
 add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/cpu)
 
 # CUDA (NVIDIA): off by default; its host-only plan test always runs
-option(TONA_BACKEND_CUDA "CUDA backend for NVIDIA GPUs (tier 3, engine/backends/cuda/AGENTS.md)" OFF)
+option(TONA_BACKEND_CUDA "CUDA backend for NVIDIA GPUs (engine/backends/cuda/AGENTS.md)" OFF)
 tona_unit_test(cuda_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_plan.cpp LIBS tona_model)
 tona_unit_test(inkling_cuda_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_inkling_cuda_plan.cpp LIBS tona_model)
 tona_unit_test(cuda_kolibri_ops SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_kolibri_ops.cpp LIBS tona_cpu tona_backend)

@@ -47,7 +47,7 @@ bool is_command(const std::string& word) {
 std::string usage_text() {
     return "usage: tona [command]\n"
            "\n"
-           "  tona                         the control centre (without a terminal: tona status); the guided setup\n"
+           "  tona                         the control center (without a terminal: tona status); the guided setup\n"
            "                               when nothing is installed yet\n"
            "  tona app [--browser] [--no-open] [url]\n"
            "                               open the local chat and notes app in a native window (--browser: open in\n"
@@ -62,11 +62,11 @@ std::string usage_text() {
            "                               the models: installed, to download, coming; a task without a model\n"
            "                               is listed as coming with its note (exit 0, nothing is hidden)\n"
            "  tona models get <model> [--yes] [--json]\n"
-           "                               download a model: shows its licence and size and asks; --json prints one\n"
+           "                               download a model: shows its license and size and asks; --json prints one\n"
            "                               event per line (licence, progress, done, error, needs_confirm)\n"
-           "  tona licence <model>         the licence of a model: name, link, condition and, once the model is\n"
-           "                               downloaded, the licence text stored next to its files\n"
-           "  tona accept <model>          show the use policy of a model with its licence and record that you\n"
+           "  tona licence <model>         the license of a model: name, link, condition and, once the model is\n"
+           "                               downloaded, the license text stored next to its files\n"
+           "  tona accept <model>          show the use policy of a model with its license and record that you\n"
            "                               accept it; the download of such a model does not start before\n"
            "  tona use <model> [--yes] [--no-restart]\n"
            "                               switch the model and restart the server; --yes cuts running conversations\n"
@@ -155,7 +155,7 @@ int cmd_status(std::vector<std::string> args, const Env& env, Services& svc, Io&
         *io.out << tr("cmd_server") << ": " << tr("cmd_state_" + state_word(v)) << " (" << env.url() << ")\n";
         if (!v.error.empty()) *io.out << tr("cmd_error") << ": " << v.error << "\n";
         if (v.up && !v.model_file.empty()) *io.out << tr("cmd_model") << ": " << model_stem(v.model_file) << "\n";
-        if (v.loading()) *io.out << tr("cmd_loading") << ": " << fnum(100 * v.load_fraction()) << " %\n";
+        if (v.loading()) *io.out << tr("cmd_loading") << ": " << fnum(100 * v.load_fraction()) << "%\n";
         if (v.ready) {
             *io.out << tr("cmd_conversations") << ": " << v.conversation_count() << " (" << tr("conv_writes") << " "
                     << fnum(v.total_tok_s()) << " " << tr("unit_tok_s") << ")\n";

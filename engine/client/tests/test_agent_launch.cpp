@@ -263,11 +263,11 @@ void test_model_and_settings_come_from_the_server_and_the_conf() {
     EXPECT(stub.asked_with_ == "Bearer secretkey");
 }
 
-void test_the_coder_is_the_fallback_without_the_models_route() {
+void test_neutral_fallback_without_the_models_route() {
     Rig rig("launch-fallback");
     StubServer stub;
     EXPECT(rig.run({"claude"}) == 0);
-    EXPECT(rig.env_of("claude", "ANTHROPIC_MODEL") == "qwen3.8-flash-next-coder");
+    EXPECT(rig.env_of("claude", "ANTHROPIC_MODEL") == "local-model");
 }
 
 void test_key_file_from_the_environment_and_no_key() {
@@ -320,7 +320,7 @@ void test_loading_progress_is_shown_until_the_model_is_ready() {
     const std::string none = R"json({"ready": false, "phases": []})json";
     StubServer stub("", {loading, loading, none, R"json({"ready": true, "engine": {"state": "idle"}})json"});
     EXPECT(rig.run({"claude"}) == 0);
-    EXPECT(has(rig.out.str(), "loading: weights 50 %") && has(rig.out.str(), "loading: \xe2\x80\xa6"));
+    EXPECT(has(rig.out.str(), "loading: weights 50%") && has(rig.out.str(), "loading: \xe2\x80\xa6"));
     EXPECT(rig.control.starts == 0 && rig.ran("claude"));
 }
 
@@ -445,7 +445,7 @@ int main(int argc, char** argv) {
         test_no_folder_runs_in_the_current_directory();
         test_the_agent_exit_code_is_the_result();
         test_model_and_settings_come_from_the_server_and_the_conf();
-        test_the_coder_is_the_fallback_without_the_models_route();
+        test_neutral_fallback_without_the_models_route();
         test_key_file_from_the_environment_and_no_key();
         test_the_other_agents_start_the_same_way();
         test_exit_question_stops_the_server_it_started();

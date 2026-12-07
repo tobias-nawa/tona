@@ -78,6 +78,7 @@ Center::Center(Env env, CenterOptions opts, std::unique_ptr<Control> control)
     ui_.api_key = load_api_key(env_, ui_.config.s.api_key);
     ui_.launches = load_launches(env_.state_dir);
     std::error_code ec;
+    ui_.agents.agent = default_agent();
     ui_.agents.project = fs::current_path(ec).string();
     ui_.languages = detect_languages(ui_.agents.project);
     const std::string effort = ui_.config.s.effort;

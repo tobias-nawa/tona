@@ -5,6 +5,7 @@
 // are tested without a terminal.
 #pragma once
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -94,7 +95,7 @@ struct ModelFilter {
 struct AgentForm {
     enum Field { Agent, Project, Model, Tools, Effort, FieldCount };
     int field = Agent;
-    int agent = 0;        // 0 Claude Code, 1 OpenCode, 2 Junie
+    int agent = 0;        // alphabetical: 0 claude, 1 junie, 2 opencode, 3 pi
     std::string project;  // the project field takes text while it has the focus; digits and q do not switch tabs then
     bool all_tools = true;
     int effort = 1;  // 0 short (low), 1 medium, 2 long (high)
@@ -208,6 +209,11 @@ std::vector<Conversation> running_conversations(const UiState& s);
 
 // The command `tona <agent> <dir>` that Enter on the Agents page runs, and its environment words (TONA_TOOLS, ...)
 std::string agent_name(int agent);
+bool agent_supports_tools(int agent);
+bool agent_supports_effort(int agent);
+// First installed agent on PATH in alphabetical order (claude, junie, opencode, pi), or 0 when none is found
+int default_agent();
+int default_agent(const std::function<bool(const std::string&)>& has_bin);
 std::string agent_command(const UiState& s);
 
 // Applies a key; returns what the program has to do

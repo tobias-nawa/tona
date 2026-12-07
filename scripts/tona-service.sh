@@ -43,9 +43,18 @@ elif [ "$(uname -s)" = Darwin ]; then
 else
     limit=$(( $(awk '/^MemTotal:/ {print $2}' /proc/meminfo) / 1048576 - 6 ))G
 fi
-envs=("ROCR_VISIBLE_DEVICES=${ROCR_VISIBLE_DEVICES:-0}"
-      "TONA_EXPERT_PROFILE=${TONA_PROFILE:-$repo/work/profile/experts-coder.bin}"
+use_hip=0
+if [ "$bg" = 0 ]; then
+    case "${TONA_BACKEND:-auto}" in
+        hip | hip-*) use_hip=1 ;;
+        auto | "") [ -e /dev/kfd ] && use_hip=1 ;;
+    esac
+fi
+envs=("TONA_EXPERT_PROFILE=${TONA_PROFILE:-$repo/work/profile/experts-coder.bin}"
       "TONA_PROMPT_CACHE=$repo/work/prompt-cache")
+if [ "$use_hip" = 1 ]; then
+    envs=("ROCR_VISIBLE_DEVICES=${ROCR_VISIBLE_DEVICES:-0}" "${envs[@]}")
+fi
 for k in TONA_SEQS TONA_RAM_GB TONA_VRAM_GB TONA_OEA_K0 TONA_ROLE_EFFORT TONA_CLOCK_HOLD TONA_PROMPT_CACHE_GB \
          TONA_PREFILL_FP8 TONA_DUMP_DIR TONA_PRIORITY TONA_BACKEND TONA_IDLE_UNLOAD_S TONA_IDLE_EXIT_S TONA_LAZY_LOAD; do
     [ -n "${!k:-}" ] && envs+=("$k=${!k}")
@@ -57,9 +66,12 @@ done
 diag=""
 if [ -n "${TONA_DIAG:-}" ] && [ "$TONA_DIAG" != 0 ]; then
     diag=${TONA_DIAG_DIR:-$repo/work/diag}
-    envs+=("TONA_ALLOC_TRACE=$diag/alloc-trace-%p.txt" "TONA_KFD_SMI_LOG=$diag/kfd-smi-%p.log" "HSA_COREDUMP_PATTERN=$diag/gpucore-%p.core")
+    envs+=("TONA_ALLOC_TRACE=$diag/alloc-trace-%p.txt")
+    if [ "$use_hip" = 1 ]; then
+        envs+=("TONA_KFD_SMI_LOG=$diag/kfd-smi-%p.log" "HSA_COREDUMP_PATTERN=$diag/gpucore-%p.core")
+    fi
 fi
-# Key for /v1/* (tona reads it for Claude Code); if missing, one is generated. Without: TONA_API_KEY_FILE=none
+# Key for /v1/* (tona reads it for coding agents); if missing, one is generated. Without: TONA_API_KEY_FILE=none
 keyfile=${TONA_API_KEY_FILE:-$HOME/.config/tona/api-key}
 if [ "$keyfile" != none ] && [ ! -s "$keyfile" ]; then
     mkdir -p "$(dirname "$keyfile")"

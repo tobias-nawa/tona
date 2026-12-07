@@ -132,8 +132,9 @@ void Center::do_launch_agent() {
         std::fprintf(stderr, "%s\n", err.c_str());
     exec_.argv = {env_.launcher(), agent_name(f.agent)};
     exec_.chdir = dir;
-    if (!f.all_tools) exec_.env.emplace_back("TONA_TOOLS", "lean");
-    exec_.env.emplace_back("TONA_EFFORT", f.effort == 0 ? "low" : f.effort == 2 ? "high" : "medium");
+    if (!f.all_tools && agent_supports_tools(f.agent)) exec_.env.emplace_back("TONA_TOOLS", "lean");
+    if (agent_supports_effort(f.agent))
+        exec_.env.emplace_back("TONA_EFFORT", f.effort == 0 ? "low" : f.effort == 2 ? "high" : "medium");
     quit_ = true;
 }
 

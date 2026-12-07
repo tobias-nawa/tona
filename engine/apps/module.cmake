@@ -87,6 +87,8 @@ if(TONA_BACKEND_CUDA AND NOT TARGET tona-server)
     target_link_libraries(tona-server PRIVATE tona_cpu tona_chat_lib tona_qwen3_embed tona_backends ${TONA_THREAD_LIB} ${TONA_NET_LIB})
     add_executable(tona-check ${CMAKE_CURRENT_LIST_DIR}/tona_check.cpp ${CMAKE_CURRENT_LIST_DIR}/tona_check_mtp.cpp)
     target_link_libraries(tona-check PRIVATE tona_cpu tona_backends)
+    add_executable(tona-gen ${CMAKE_CURRENT_LIST_DIR}/tona_gen.cpp)
+    target_link_libraries(tona-gen PRIVATE tona_cpu tona_backends)
     # Speed of prefill and decode through the Backend interface alone: the source of tona-hip-bench without its HIP part
     add_executable(tona-cuda-bench ${PROJECT_SOURCE_DIR}/backends/hip/tools/tona_hip_bench.cpp)
     target_link_libraries(tona-cuda-bench PRIVATE tona_cpu tona_backends)
@@ -101,6 +103,8 @@ if(NOT APPLE AND NOT WIN32 AND NOT TARGET tona-server)
     target_link_libraries(tona-server PRIVATE tona_cpu tona_chat_lib tona_backend tona_qwen3_embed tona_backends)
     add_executable(tona-check ${CMAKE_CURRENT_LIST_DIR}/tona_check.cpp ${CMAKE_CURRENT_LIST_DIR}/tona_check_mtp.cpp)
     target_link_libraries(tona-check PRIVATE tona_cpu tona_backend tona_backends)
+    add_executable(tona-gen ${CMAKE_CURRENT_LIST_DIR}/tona_gen.cpp)
+    target_link_libraries(tona-gen PRIVATE tona_cpu tona_backends)
 endif()
 
 # The cpu backend against the CPU reference on the mini models (tools/cpu_backend_check.py): the test of the backend,

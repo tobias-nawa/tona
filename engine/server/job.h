@@ -75,7 +75,7 @@ std::deque<std::shared_ptr<Job>>::iterator next_slice_job(std::deque<std::shared
                                                           int best_act_prio,
                                                           const std::function<bool(const Job&)>& short_enough);
 
-// Origin from headers (Claude Code: x-claude-code-session-id, -agent-id, with CLAUDE_CODE_GATEWAY_HINT_HEADERS=1
+// Origin from headers (X-Tona-Session, X-Tona-Agent, X-Tona-Role; or x-claude-code-session-id, -agent-id,
 // -request-class) and project from X-Tona-Project, otherwise from "Primary working directory:" in the system prompt
 void tag_origin(Job& j, const httplib::Request& req, const json& body);
 

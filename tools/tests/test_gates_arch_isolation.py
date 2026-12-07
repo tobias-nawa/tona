@@ -108,3 +108,22 @@ def test_without_arguments_and_no_sources_is_an_error(repo, monkeypatch):
     with pytest.raises(SystemExit) as stop:
         run(monkeypatch)
     assert stop.value.code == 2
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "engine/backends/cuda/kernels/matvec.h",
+        "engine/backends/cuda/kernels/ops.cuh",
+        "engine/backends/metal/kernels/decode.metal",
+        "engine/backends/metal/kernels/params.h",
+    ],
+)
+def test_cuda_and_metal_kernel_headers_are_checked(repo, monkeypatch, capsys, path):
+    err = violation(repo, monkeypatch, capsys, path, "constexpr auto a = ArchId::Qwen4Exp;\n")
+    assert f"{path}:1: kernel header names ArchId" in err
+
+
+def test_metal_mm_switch_over_arch_is_reported(repo, monkeypatch, capsys):
+    err = violation(repo, monkeypatch, capsys, "engine/backends/metal/runner.mm", "case ArchId::Qwen4Exp: break;\n")
+    assert "case ArchId::" in err

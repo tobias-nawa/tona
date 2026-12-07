@@ -18,6 +18,10 @@ public:
     std::vector<std::string_view> stop_texts() const override { return {"<|im_end|>", "<|endoftext|>"}; }
     std::string_view think_end() const override { return "</think>"; }
     std::string think_close(bool with_message) const override;
+    // Qwen recommendation (research/measurements/2026-10-26-effort.md): T 1.0 / top_p 0.95 / top_k 20 with thinking
+    DefaultSampling default_sampling(bool thinking) const override {
+        return thinking ? DefaultSampling{1.0f, 0.95f, 20} : DefaultSampling{0.7f, 0.8f, 20};
+    }
 
 private:
     bool effort_lines_;

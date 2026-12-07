@@ -1,21 +1,21 @@
-# One prompt per line, `id<TAB>prompt`. 10 German chat/instruction, 5 German technical, 5 English chat. Fixed before any run.
-de01	Schreibe diese Mitteilung freundlicher, aber kurz: "Ihr Antrag wurde abgelehnt, weil die Unterlagen unvollständig waren."
-de02	Fasse in drei Sätzen zusammen, warum der Himmel blau ist.
-de03	Erkläre einem Zehnjährigen, was Inflation ist.
-de04	Ich habe morgen ein Vorstellungsgespräch als Softwareentwickler. Gib mir fünf konkrete Tipps zur Vorbereitung.
-de05	Formuliere eine höfliche E-Mail an meinen Vermieter, dass die Heizung seit drei Tagen ausgefallen ist und ich um schnelle Reparatur bitte.
-de06	Was ist der Unterschied zwischen "scheinbar" und "anscheinend"? Gib je ein Beispiel.
-de07	Nenne Vor- und Nachteile von Homeoffice, je drei, in einer Tabelle.
-de08	Übersetze ins Deutsche und erkläre kurz die Redewendung "to bite the bullet".
-de09	Schreibe ein kurzes Gedicht (vier Zeilen, Reimschema AABB) über den ersten Schnee.
-de10	Ich bin unsicher, ob ich eine Katze oder einen Hund nehmen soll. Ich arbeite ganztags und wohne in einer Wohnung. Was rätst du mir und warum?
-dt01	Erkläre auf Deutsch den Unterschied zwischen einem Mutex und einem Semaphor, mit je einem kurzen Beispiel in Pseudocode.
-dt02	Was bedeutet "Race Condition"? Zeige ein kleines Python-Beispiel und wie man es behebt.
-dt03	Schreibe eine Bash-Zeile, die alle Dateien unter dem aktuellen Verzeichnis findet, die größer als 100 MB sind, und erkläre sie auf Deutsch.
-dt04	Warum ist `git rebase` auf einem geteilten Branch riskant? Antworte auf Deutsch in höchstens sechs Sätzen.
-dt05	Erkläre auf Deutsch, was ein Cache-Miss ist und warum Datenstrukturen mit zusammenhängendem Speicher schneller sein können.
-en01	Give me a two-sentence pitch for a local coding assistant that runs on a single consumer GPU.
-en02	What are three common reasons a Python script runs slower than expected? Keep it short.
-en03	Rewrite this to sound more confident: "I think maybe we could possibly try to ship on Friday?"
-en04	Explain the difference between latency and throughput using a restaurant analogy.
-en05	I have a list of 1 million strings and need to check membership many times. Which data structure should I use and why? Two short paragraphs.
+# One prompt per line, `id<TAB>prompt`. 20 balanced prompts: 4 each in EN, DE, FR, ES, IT (rewrite, explanation, structured advice, technical). Fixed before any run.
+en01	Rewrite this to sound more confident: "I think maybe we could possibly try to ship on Friday?"
+en02	Explain the difference between latency and throughput using a restaurant analogy.
+en03	List three pros and three cons of remote work in a short Markdown table.
+en04	I have a list of 1 million strings and need to check membership many times. Which data structure should I use and why? Two short paragraphs.
+de01	Formuliere diese Nachricht freundlicher, aber kurz: "Ihr Antrag wurde abgelehnt, weil die Unterlagen unvollständig waren."
+de02	Erkläre einem Zehnjährigen in drei Sätzen, was Inflation ist.
+de03	Nenne je drei Vor- und Nachteile von Homeoffice in einer kurzen Markdown-Tabelle.
+de04	Warum ist `git rebase` auf einem geteilten Branch riskant? Antworte auf Deutsch in höchstens sechs Sätzen.
+fr01	Reformule ce message de façon plus polie et concise : « Votre demande a été refusée parce que le dossier était incomplet. »
+fr02	Explique la différence entre latence et débit avec une analogie de restaurant, en trois phrases.
+fr03	Donne trois avantages et trois inconvénients du télétravail dans un court tableau Markdown.
+fr04	Pourquoi `git rebase` est-il risqué sur une branche partagée ? Réponds en français en six phrases maximum.
+es01	Reescribe este mensaje para que suene más amable y breve: "Su solicitud fue rechazada porque faltaban documentos."
+es02	Explica a un niño de diez años qué es la inflación en tres frases.
+es03	Indica tres ventajas y tres desventajas del trabajo remoto en una tabla Markdown breve.
+es04	¿Por qué es arriesgado usar `git rebase` en una rama compartida? Responde en español en seis frases como máximo.
+it01	Riscrivi questo messaggio in modo più cortese e conciso: "La sua richiesta è stata respinta perché i documenti erano incompleti."
+it02	Spiega a un bambino di dieci anni che cos'è l'inflazione in tre frasi.
+it03	Elenca tre vantaggi e tre svantaggi del lavoro da remoto in una breve tabella Markdown.
+it04	Perché `git rebase` è rischioso su un branch condiviso? Rispondi in italiano in al massimo sei frasi.

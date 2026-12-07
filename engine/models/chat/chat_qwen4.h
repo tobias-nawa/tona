@@ -18,6 +18,9 @@ public:
     std::vector<std::string_view> stop_texts() const override { return {"<|im_end|>"}; }
     std::string_view think_end() const override { return "</think>"; }
     std::string think_close(bool with_message) const override;
+    DefaultSampling default_sampling(bool thinking) const override {
+        return thinking ? DefaultSampling{1.0f, 0.95f, 20} : DefaultSampling{0.7f, 0.8f, 20};
+    }
 };
 
 }  // namespace tona::server

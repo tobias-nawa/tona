@@ -23,10 +23,11 @@ port := env("TONA_PORT", "8662")
 run_port := env("TONA_RUN_PORT", "")
 # Server context (256K, the most the model supports; KV cache from 1 GiB in RAM). Otherwise: just ctx=65536 run
 ctx := env("TONA_CTX", "262144")
-# The ROCm toolchain on Linux; macOS builds the Metal backend with Xcode's toolchain (docs/use/macos.md)
-# Windows (Git Bash) builds the CUDA backend with MSVC from the environment of vcvars64.bat, as CI and docs/use/windows.md
-env := if os() == "macos" { "" } else if os() == "windows" { "" } else { "source toolchain/env.sh &&" }
-engine_flags := if os() == "macos" { "-DTONA_BACKEND_METAL=ON" } else if os() == "windows" { "-DCMAKE_BUILD_TYPE=Release -DTONA_MODEL=NUL -DTONA_LLAMACPP_BUILD=NUL -DTONA_BACKEND_CUDA=ON -DTONA_CUDA_ARCHS='89;120'" } else { "" }
+# The ROCm toolchain on Linux (skipped when building CUDA or when ROCm is absent); macOS builds Metal with Xcode;
+# Windows (Git Bash) builds CUDA with MSVC from vcvars64.bat, as CI and docs/use/windows.md
+backend := env("TONA_BACKEND", "")
+env := if os() == "macos" { "" } else if os() == "windows" { "" } else if backend == "cuda" { "" } else if path_exists(justfile_directory() / "work/rocm-10.1/bin/hipconfig") == "true" { "source toolchain/env.sh &&" } else { "" }
+engine_flags := if os() == "macos" { "-DTONA_BACKEND_METAL=ON" } else if os() == "windows" { "-DCMAKE_BUILD_TYPE=Release -DTONA_MODEL=NUL -DTONA_LLAMACPP_BUILD=NUL -DTONA_BACKEND_CUDA=ON -DTONA_CUDA_ARCHS='80;86;89;120'" } else if backend == "cuda" { "-DTONA_BACKEND_CUDA=ON" } else { "" }
 msvc_check := if os() == "windows" { "command -v cl >/dev/null || { echo 'cl.exe not found: run just from a Developer PowerShell for VS or after vcvars64.bat (docs/use/windows.md)' >&2; exit 1; } &&" } else { "" }
 # Memory limit for runs with the model: TONA_RAM_GB (page cache included), else RAM minus 6 GB for the rest
 limit := if os() == "windows" { "0" } else { `if [ -n "${TONA_RAM_GB:-}" ]; then awk "BEGIN {printf \"%d\", $TONA_RAM_GB * 1e9}"; elif [ "$(uname -s)" = Darwin ]; then echo $(( $(sysctl -n hw.memsize) / 1073741824 - 6 ))G; else echo $(( $(awk '/^MemTotal:/ {print $2}' /proc/meminfo) / 1048576 - 6 ))G; fi` }
@@ -97,7 +98,7 @@ ready: lint test
     #!/usr/bin/env bash
     set -euo pipefail
     gpu=no
-    if [ "$(uname -s)" = Darwin ]; then gpu=yes; elif [ -r /dev/kfd ] && [ -w /dev/kfd ]; then gpu=yes; fi
+    if [ "$(uname -s)" = Darwin ]; then gpu=yes; elif [ -r /dev/kfd ] && [ -w /dev/kfd ]; then gpu=yes; elif command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; then gpu=yes; fi
     if [ "$gpu" = yes ] && [ -e {{quote(model)}} ]; then
         just --justfile {{quote(justfile())}} test-gpu
     else
@@ -115,7 +116,7 @@ run *args: build
     echo "tona-server on http://127.0.0.1:$p"
     {{env}} {{limited}} TONA_EXPERT_PROFILE={{profile}} TONA_PROMPT_CACHE=work/prompt-cache {{build_dir}}/tona-server {{model}} {{drafter}} --port "$p" --ctx {{ctx}} {{args}}
 
-# The control centre from the build: server state, running request, rates, VRAM/RAM; starts the server if none runs
+# The control center from the build: server state, running request, rates, VRAM/RAM; starts the server if none runs
 [group('run')]
 tona *args: build
     TONA_START_CMD={{quote("just -f " + justfile() + " port=" + port + " ctx=" + ctx + " drafter=" + quote(drafter) + " start")}} \
@@ -124,9 +125,9 @@ tona *args: build
 # One answer without a server (prompt in chat format, thinking off)
 [group('run')]
 ask prompt n="200": build
-    {{env}} {{limited}} TONA_EXPERT_PROFILE={{profile}} {{build_dir}}/tona-hip-gen {{model}} \
+    {{env}} {{limited}} TONA_EXPERT_PROFILE={{profile}} {{build_dir}}/tona-gen {{model}} \
         "$(printf '<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n' {{quote(prompt)}})" \
-        -n {{n}} --mega --dflash {{drafter}}
+        -n {{n}}
 
 # Build tona-app (app/, Go) into work/build/app with the pinned Go of toolchain/go.toml
 [group('app')]
@@ -180,7 +181,7 @@ sanitize:
 fuzz secs="300" *targets:
     scripts/fuzz.sh {{secs}} {{targets}}
 
-# Coverage of the host code (C++ gcov, Python coverage.py) and its gates, report in work/build/coverage; with a base ref also the 80 % on changed lines
+# Coverage of the host code (C++ gcov, Python coverage.py) and its gates, report in work/build/coverage; with a base ref also the 80% on changed lines
 [group('deep')]
 coverage base="":
     #!/usr/bin/env bash
@@ -198,7 +199,7 @@ coverage base="":
 # Cross-check against the CPU reference (top-1 and logit deviation)
 [group('deep')]
 cross-check steps="6": build
-    {{env}} {{limited}} {{build_dir}}/tona-hip-gen {{model}} "The capital of France is" -n 4 --check {{steps}} --mega 2>&1 | grep -E '^(Check|Error):'
+    {{env}} {{limited}} {{build_dir}}/tona-check {{model}} "The capital of France is" -n {{steps}}
 
 # The same gates on every file and the whole git history; may be red until the clean-up is done
 [group('deep')]
@@ -256,14 +257,14 @@ _free-port:
 # Unit tests without model and GPU (no toolchain): the tests CI runs in `engine-cpu-tests`
 [private]
 _test-cpu:
-    scripts/build-lock.sh work/build/cpu cmake -S engine -B work/build/cpu -G Ninja -DTONA_MARCH=x86-64-v3 -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent >/dev/null
+    scripts/build-lock.sh work/build/cpu cmake -S engine -B work/build/cpu -G Ninja -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent >/dev/null
     scripts/build-lock.sh work/build/cpu cmake --build work/build/cpu
     ctest --test-dir work/build/cpu -L unit --output-on-failure
 
 # CPU token check on the mini models, built from the committed headers (exact logits run in CI job `mini-tokens`; local `just test` checks tokens only so other GCC/libm versions pass). 4 threads as on the CI runner: with every thread of a busy 32-thread machine the spinning OpenMP team takes minutes instead of 26 s
 [private]
 _mini-check:
-    scripts/build-lock.sh work/build/cpu cmake -S engine -B work/build/cpu -G Ninja -DTONA_MARCH=x86-64-v3 -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent >/dev/null
+    scripts/build-lock.sh work/build/cpu cmake -S engine -B work/build/cpu -G Ninja -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent >/dev/null
     scripts/build-lock.sh work/build/cpu cmake --build work/build/cpu --target tona-ref tona-check
     OMP_NUM_THREADS=${OMP_NUM_THREADS:-4} python3 tools/mini_token_check.py compare --tokens-only --build work/build/cpu
     python3 tools/cpu_backend_check.py --build work/build/cpu

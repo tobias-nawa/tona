@@ -187,14 +187,14 @@ def test_sign_accepts_matching_proof(proof_env) -> None:
 
 
 def add_install_scripts(p: dict, sh_bytes: bytes | None, ps1_bytes: bytes | None) -> None:
-    """Adds linux-x86_64-cuda-tona to the draft manifest and optionally writes install.sh and install.ps1."""
+    """Adds linux-x86_64-tona to the draft manifest and optionally writes install.sh and install.ps1."""
     for name in ("install.sh", "install.ps1"):
         (p["repo"] / "scripts" / name).write_bytes((ROOT / "scripts" / name).read_bytes())
-    cuda_bytes = b"ubuntu-24.04-tona\n"
-    (p["draft"] / "linux-x86_64-cuda-tona").write_bytes(cuda_bytes)
+    linux_bytes = b"ubuntu-24.04-tona\n"
+    (p["draft"] / "linux-x86_64-tona").write_bytes(linux_bytes)
     lines = [
         SUMS,
-        f"{hashlib.sha256(cuda_bytes).hexdigest()}  linux-x86_64-cuda-tona\n",
+        f"{hashlib.sha256(linux_bytes).hexdigest()}  linux-x86_64-tona\n",
     ]
     for name, content in (("install.sh", sh_bytes), ("install.ps1", ps1_bytes)):
         if content is not None:
@@ -206,7 +206,7 @@ def add_install_scripts(p: dict, sh_bytes: bytes | None, ps1_bytes: bytes | None
             {
                 "version": "0.0.1",
                 "commit": p["commit"],
-                "files": [{"asset": "tona-server"}, {"asset": "linux-x86_64-cuda-tona"}],
+                "files": [{"asset": "tona-server"}, {"asset": "linux-x86_64-tona"}],
             }
         )
     )

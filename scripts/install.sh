@@ -10,7 +10,7 @@ os=$(uname -s)
 arch=$(uname -m)
 
 case "$os:$arch" in
-    Linux:x86_64) asset="linux-x86_64-cuda-tona" ;;
+    Linux:x86_64) asset="linux-x86_64-tona" ;;
     Darwin:arm64) asset="macos-arm64-tona" ;;
     *)
         printf 'tona: unsupported platform (%s %s). See https://github.com/%s/blob/main/docs/install.md\n' \

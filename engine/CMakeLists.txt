@@ -21,10 +21,9 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE RelWithDebInfo)
 endif()
-# One platform: Zen 5 with AVX-512. Only CI runners and contributors without a Zen 5 CPU change TONA_MARCH, e.g. to
-# x86-64-v3; the default leaves every compiler command of the reference build as it was.
-# Apple silicon (docs/use/macos.md): clang takes the CPU there through -mcpu, and x86 target names do not exist. The x86 branch is
-# the reference line unchanged.
+# Portable x86-64-v3 host binaries by default with runtime AVX-512 dispatch for CPU experts (cpu/experts/experts_dispatch.cpp).
+# Pass -DTONA_PORTABLE_X86=OFF -DTONA_MARCH=native (or znver5) for local tuning on a specific CPU.
+# Apple silicon (docs/use/macos.md): clang takes the CPU through -mcpu.
 if(MSVC)
     add_compile_options(/W4 /utf-8 /EHsc /bigobj /Zc:preprocessor /D_CRT_SECURE_NO_WARNINGS /D_WIN32_WINNT=0x0A00)
     # Definitions, not options: a directory that clears COMPILE_OPTIONS (backends/cuda, for nvcc) keeps them, so no
@@ -38,10 +37,10 @@ elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
     endif()
     add_compile_options(-mcpu=${TONA_MCPU} -Wall -Wextra -Werror)
 else()
-    set(TONA_MARCH znver5 CACHE STRING "CPU target of the host code (-march)")
-    option(TONA_PORTABLE_X86 "Portable x86-64-v3 host binaries with runtime AVX-512 dispatch for CPU experts" OFF)
+    set(TONA_MARCH native CACHE STRING "CPU target of the host code (-march) when TONA_PORTABLE_X86=OFF")
+    option(TONA_PORTABLE_X86 "Portable x86-64-v3 host binaries with runtime AVX-512 dispatch for CPU experts" ON)
     if(TONA_PORTABLE_X86)
-        add_compile_options(-march=x86-64-v3 -mtune=znver5 -Wall -Wextra -Werror)
+        add_compile_options(-march=x86-64-v3 -mtune=generic -Wall -Wextra -Werror)
     else()
         add_compile_options(-march=${TONA_MARCH} -Wall -Wextra -Werror)
     endif()

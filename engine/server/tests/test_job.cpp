@@ -72,6 +72,24 @@ void test_role_from_headers() {
     Job odd;
     tona::server::tag_origin(odd, request({{"x-claude-code-request-class", "other"}}), json::object());
     EXPECT(odd.role == "main");
+
+    // Generic X-Tona-* headers work alongside and take precedence over x-claude-code-* headers
+    Job generic;
+    tona::server::tag_origin(generic,
+                             request({{"X-Tona-Session", "ts1"},
+                                      {"X-Tona-Agent", "opencode"},
+                                      {"X-Tona-Role", "main"},
+                                      {"x-claude-code-session-id", "old"}}),
+                             json::object());
+    EXPECT(generic.session == "ts1" && generic.agent == "opencode" && generic.role == "main");
+
+    Job generic_aux;
+    tona::server::tag_origin(generic_aux, request({{"X-Tona-Role", "auxiliary"}}), json::object());
+    EXPECT(generic_aux.role == "auxiliary");
+
+    Job generic_sub;
+    tona::server::tag_origin(generic_sub, request({{"X-Tona-Agent", "worker-1"}}), json::object());
+    EXPECT(generic_sub.agent == "worker-1" && generic_sub.role == "subagent");
 }
 
 void test_project_from_header_or_system_prompt() {

@@ -106,7 +106,7 @@ repo = sys.argv[2]
 assets = {entry["asset"] for entry in manifest["files"]}
 expected = assets | {"manifest.json", "manifest.draft.json", "SHA256SUMS"}
 # Merged releases ship install.sh and install.ps1; verify they match the repository byte for byte.
-has_installers = bool(assets & {"linux-x86_64-cuda-tona", "macos-arm64-tona", "windows-x86_64-tona.exe"})
+has_installers = bool(assets & {"linux-x86_64-tona", "macos-arm64-tona", "windows-x86_64-tona.exe"})
 for script in ("install.sh", "install.ps1"):
     if has_installers or os.path.isfile(script):
         expected.add(script)

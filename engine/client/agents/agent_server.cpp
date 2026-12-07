@@ -40,7 +40,7 @@ std::string loading_line(const json& status) {
         const json& p = status["phases"].back();
         if (p.is_object() && p.value("name", json()).is_string()) name = p["name"].get<std::string>();
         const double total = p.is_object() ? p.value("total", 0.0) : 0.0;
-        if (total > 0) percent = " " + std::to_string((int)(100 * p.value("done", 0.0) / total)) + " %";
+        if (total > 0) percent = " " + std::to_string((int)(100 * p.value("done", 0.0) / total)) + "%";
     }
     return "  loading: " + name + percent;
 }

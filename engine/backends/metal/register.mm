@@ -18,12 +18,12 @@ void register_backend() {
     const auto types = [] { return reg::QuantSet(weight_types()); };
     reg::add({"metal",
               probe,
-              {{ArchId::Qwen4Exp, types(), reg::Tier::Three},
-               {ArchId::Qwen35Moe, types(), reg::Tier::Three},
-               {ArchId::NemotronHMoe, types(), reg::Tier::Three},
-               {ArchId::Kolibri1, types(), reg::Tier::Three},
-               {ArchId::Inkling2Loop, types(), reg::Tier::Three},
-               {ArchId::Mistral3, types(), reg::Tier::Three}},
+              {{ArchId::Qwen4Exp, types(), reg::Tier::One},
+               {ArchId::Qwen35Moe, types(), reg::Tier::One},
+               {ArchId::NemotronHMoe, types(), reg::Tier::One},
+               {ArchId::Kolibri1, types(), reg::Tier::One},
+               {ArchId::Inkling2Loop, types(), reg::Tier::One},
+               {ArchId::Mistral3, types(), reg::Tier::One}},
               [](const ModelBase& m, const backend::CreateOptions& o) -> std::unique_ptr<backend::Backend> {
                   if (m.arch() == ArchId::Qwen35Moe) return create(model_as<Qwen35MoeModel>(m), o);
                   if (m.arch() == ArchId::NemotronHMoe) return create(model_as<NemotronHMoeModel>(m), o);

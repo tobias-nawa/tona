@@ -37,7 +37,7 @@ public:
         const UpdateView v = u_.view();
         if (v.phase == UpdateView::Phase::Downloading && v.download_bytes > 0) {
             const int step = static_cast<int>(10 * v.done_bytes / v.download_bytes);
-            if (step != step_) out_ << "downloaded " << 10 * step << " %\n", step_ = step;
+            if (step != step_) out_ << "downloaded " << 10 * step << "%\n", step_ = step;
         }
         // Idle holds the terminal result that finish() prints once (to stdout on success, stderr on failure)
         if (v.phase != UpdateView::Phase::Idle && !v.message.empty() && v.message != last_)
