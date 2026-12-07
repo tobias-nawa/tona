@@ -44,6 +44,12 @@ Lines dialog_close(const UiState& s);
 using KeyHints = std::vector<std::pair<std::string, std::string>>;  // key, text (already translated)
 std::string hint_row(const KeyHints& hints);
 std::string section_row(const std::string& title);
+// True on classic Windows conhost.exe / PowerShell Blue (#012456), where blue selection bars blend into the background,
+// or when NO_COLOR is set. The parameterized overload is pure for deterministic cross-platform tests.
+bool use_inverted_selection(bool is_windows, const char* wt_session, const char* term_program,
+                            const char* no_color = nullptr);
+bool use_inverted_selection();
+
 // A text in the style of a role (core/theme.h)
 std::string paint_role(install::Role r, const std::string& s);
 std::string dim(const std::string& s);
@@ -55,6 +61,8 @@ std::string paint_info(const std::string& s);
 std::string paint_active(const std::string& s);
 std::string paint_selected(const std::string& s, int w);
 std::string rule_line(int w);
+// Places `left` at the start and `right` aligned to `width - 1` (matching rule_line margins)
+std::string lr_line(const std::string& left, const std::string& right, int width);
 // `text` broken at spaces into lines of at most `w` columns (no escape sequences in `text`); at least one line
 Lines wrap_lines(const std::string& text, int w);
 // A box of the dialog kind around `body`, `inner` columns wide inside, as lines

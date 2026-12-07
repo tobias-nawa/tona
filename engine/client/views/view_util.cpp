@@ -1,15 +1,43 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 #include <algorithm>
+#include <cstdlib>
 
 #include "client/views/term.h"
 #include "client/views/view.h"
 
 namespace tona::client {
 
+namespace {
+
+bool non_empty(const char* s) { return s != nullptr && *s != '\0'; }
+
+}  // namespace
+
+bool use_inverted_selection(bool is_windows, const char* wt_session, const char* term_program, const char* no_color) {
+    if (non_empty(no_color)) return true;
+    // Classic Windows conhost.exe (PowerShell Blue #012456) leaves WT_SESSION and TERM_PROGRAM unset.
+    return is_windows && !non_empty(wt_session) && !non_empty(term_program);
+}
+
+bool use_inverted_selection() {
+#ifdef _WIN32
+    constexpr bool kWindows = true;
+#else
+    constexpr bool kWindows = false;
+#endif
+    return use_inverted_selection(kWindows, std::getenv("WT_SESSION"), std::getenv("TERM_PROGRAM"),
+                                  std::getenv("NO_COLOR"));
+}
+
 // The colors come from the roles of core/theme.h; screen.cpp strips them when NO_COLOR is set
 std::string paint_role(install::Role r, const std::string& s) {
-    const std::string on = install::sgr_of(install::style_of(r));
+    install::Style st = install::style_of(r);
+    if (use_inverted_selection() && (r == install::Role::Selected || r == install::Role::Active)) {
+        st.fg = st.bg = -1;
+        st.inverse = true;
+    }
+    const std::string on = install::sgr_of(st);
     return on.empty() ? s : on + s + top::kReset;
 }
 std::string dim(const std::string& s) { return paint_role(install::Role::Dim, s); }
@@ -57,6 +85,12 @@ std::string paint_selected(const std::string& s, int w) {
 }
 
 std::string rule_line(int w) { return " " + dim(top::repeat("─", std::max(0, w - 2))); }
+
+std::string lr_line(const std::string& left, const std::string& right, int width) {
+    if (right.empty()) return left;
+    const int gap = width - 1 - top::width(left) - top::width(right);
+    return left + std::string(static_cast<size_t>(std::max(2, gap)), ' ') + right;
+}
 
 std::string hint_row(const KeyHints& hints) {
     std::string row = " ";

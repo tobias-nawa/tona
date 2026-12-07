@@ -15,36 +15,40 @@ namespace {
 
 std::string tab_bar(const UiState& s) {
     static const char* keys[] = {"tab_start", "tab_models", "tab_agents", "tab_settings"};
-    std::string bar = " " + bold("tona") + "   ";
+    std::string bar = " " + bold("tona") + "  ";
     for (int i = 0; i < 4; i++) {
         const std::string label = std::format(" {} {} ", i + 1, tr(keys[i]));
         bar += (int)s.tab == i ? paint_active(label) : dim(label);
-        bar += ' ';
     }
     return bar;
 }
 
-std::string conversations_text(int n) { return fill(tr(n == 1 ? "conv_one" : "conv_many"), fnum(n)); }
+std::string with_model(const std::string& prefix, const std::string& name, int max_width) {
+    if (name.empty()) return prefix;
+    const int avail = max_width - top::width(prefix) - 3;  // " · " separator
+    if (avail < 4) return prefix;
+    const std::string shown = top::width(name) <= avail ? name : cell(name, avail);
+    return prefix + dim(" · ") + bold(shown);
+}
 
-std::string status_line(const UiState& s) {
+std::string status_badge(const UiState& s, int max_width) {
     const ServerView& v = s.server;
-    std::string line = " " + tr("status_server") + " ";
-    if (nothing_installed(s)) return line + paint_info(tr("status_ready")) + " · " + tr("status_no_model_installed");
-    if (!v.up && restarting(s)) return line + paint_info(tr("status_restarting"));
-    if (!v.up) return line + paint_bad(tr("status_down")) + " · " + tr("status_no_model");
+    if (nothing_installed(s)) return paint_info("● " + tr("status_ready")) + dim(" · no model");
+    if (!v.up && restarting(s)) return paint_info("▸ " + tr("status_restarting"));
+    if (!v.up) return paint_bad("● " + tr("status_down"));
     if (v.loading()) {
-        line += paint_info(tr("status_loading") + " " + std::format("{:.0f} %", 100 * v.load_fraction()));
-    } else if (!v.error.empty()) {
-        return line + paint_bad(tr("status_load_failed"));
-    } else {
-        line += paint_ok(tr("status_up"));
+        const std::string head =
+            paint_info("▸ " + tr("status_loading") + " " + std::format("{:.0f}%", 100 * v.load_fraction()));
+        return with_model(head, loaded_name(s), max_width);
     }
-    const std::string name = loaded_name(s);
-    if (!name.empty()) line += " · " + tr("status_model") + " " + bold(name);
-    line += " · " + conversations_text(v.conversation_count());
-    const std::string prio =
-        v.kv_pool.present && !v.kv_pool.priority.empty() ? v.kv_pool.priority : get_value(s.config, "priority");
-    return line + " · " + tr("status_priority") + " " + tr("priority_" + prio);
+    if (!v.error.empty()) return paint_bad("● " + tr("status_load_failed"));
+    return with_model(paint_ok("● " + tr("status_up")), loaded_name(s), max_width);
+}
+
+std::string header_line(const UiState& s) {
+    const std::string left = tab_bar(s);
+    const int max_right = std::max(0, s.width - 1 - top::width(left) - 2);
+    return lr_line(left, status_badge(s, max_right), s.width);
 }
 
 KeyHints page_hints(const UiState& s) {
@@ -112,10 +116,9 @@ void draw_dialog(const UiState& s, Lines& screen) {
 
 Lines render(const UiState& s) {
     if (s.width < kMinWidth || s.height < kMinHeight) return view_too_small(s);
-    const int rows = s.height - 5;  // header, status line, top rule, bottom rule/message, keys
+    const int rows = s.height - 4;  // header, top rule, bottom rule/message, keys
     Lines screen;
-    screen.push_back(tab_bar(s));
-    screen.push_back(status_line(s));
+    screen.push_back(header_line(s));
     screen.push_back(rule_line(s.width));
     Lines body = content(s, rows);
     body.resize((size_t)rows);

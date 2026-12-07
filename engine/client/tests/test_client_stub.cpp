@@ -78,7 +78,7 @@ void test_poller_feeds_the_start_page() {
     for (double r : ui.rates) best = std::max(best, r);
     EXPECT(std::abs(best - 400) < 1e-3);
     const std::string page = joined(render(ui));
-    EXPECT(has(strip_color(page), "tokens/s") && has(strip_color(page), "last "));
+    EXPECT(has(strip_color(page), "tok/s") && has(strip_color(page), "avg "));
     stub.stop();
     for (int i = 0; i < 30 && sh.up; i++) std::this_thread::sleep_for(std::chrono::milliseconds(100));
     fill_from_feed(ui, sh);
@@ -96,7 +96,7 @@ void test_poller_feeds_the_start_page() {
     for (int i = 0; i < 30 && sh.up; i++) std::this_thread::sleep_for(std::chrono::milliseconds(100));
     quit = true;
     poller.join();
-    EXPECT(has(strip_color(joined(render(ui))), "Server not running"));
+    EXPECT(has(strip_color(joined(render(ui))), "not running"));
 }
 
 }  // namespace

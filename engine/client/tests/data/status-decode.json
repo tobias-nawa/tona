@@ -12,30 +12,30 @@
  ],
  "system": {
   "gpu": {
-   "vram_used": 15100000000.0,
-   "vram_total": 17160000000.0,
-   "busy": 87,
-   "power_w": 150,
+   "vram_used": 14200000000.0,
+   "vram_total": 16000000000.0,
+   "busy": 84,
+   "power_w": 148,
    "power_cap_w": 160,
    "sclk_mhz": 2900,
-   "temp_c": 62,
-   "temp_junction_c": 71
+   "temp_c": 61,
+   "temp_junction_c": 70
   },
   "ram": {
    "total": 64000000000.0,
-   "available": 15000000000.0
+   "available": 28000000000.0
   }
  },
  "config": {
-  "model": "Qwen3.8-Flash-Next-GSQ-RCO-IQ1_M-00001-of-00002.gguf",
-  "drafter": "mtp",
-  "n_ctx": 262144,
+  "model": "Ornith-1.5-35B-Q4_K_M.gguf",
+  "drafter": "none",
+  "n_ctx": 131072,
   "kv_gb": 1.2,
   "kv_in": "RAM",
-  "vram_gb": 14.1,
-  "pinned_gb": 33.8,
+  "vram_gb": 13.4,
+  "pinned_gb": 20.8,
   "slots": 86,
-  "load_s": 93.0
+  "load_s": 28.0
  },
  "engine": {
   "state": "prefill",
@@ -56,16 +56,16 @@
    {
     "id": 1,
     "state": "decode",
-    "elapsed": 5.0,
+    "elapsed": 4.1,
     "prompt": 20000,
     "prefill_done": 0,
     "prefill_total": 0,
     "out_tokens": 480,
-    "tok_s": 96.0,
+    "tok_s": 116.0,
     "origin": {
-     "project": "tona",
+     "project": "api-core",
      "session": "s1",
-     "agent": "claude",
+     "agent": "pi",
      "role": "main"
     }
    },
@@ -109,16 +109,16 @@
    "computed": 2000,
    "prefill_s": 1.2,
    "out": 612,
-   "gen_s": 6.0,
-   "tok_s": 101.0,
+   "gen_s": 5.1,
+   "tok_s": 121.0,
    "prefill_tok_s": 1666,
-   "tokens_per_pass": 2.1,
+   "tokens_per_pass": 1.0,
    "slot": 1,
    "cancel": false,
    "effort": "medium",
-   "project": "tona",
+   "project": "shop",
    "session": "s1",
-   "agent": "claude",
+   "agent": "pi",
    "role": "main"
   },
   {
@@ -128,15 +128,15 @@
    "computed": 2000,
    "prefill_s": 1.2,
    "out": 1840,
-   "gen_s": 6.0,
-   "tok_s": 94.0,
+   "gen_s": 16.1,
+   "tok_s": 114.0,
    "prefill_tok_s": 1666,
-   "tokens_per_pass": 2.1,
+   "tokens_per_pass": 1.0,
    "slot": 1,
    "cancel": false,
    "effort": "medium",
-   "project": "tona",
-   "session": "s1",
+   "project": "api-core",
+   "session": "s4",
    "agent": "claude",
    "role": "main"
   }

@@ -51,26 +51,30 @@ void test_start_page_memory_without_vram() {
                     .unified = true,
                     .tona_gpu = 21e9};
     std::string t = plain(render(s));
-    EXPECT(!has(t, "Graphics memory") && has(t, "Shared") && has(t, "Tona 21 · others 4 · free 9 GB"));
+    EXPECT(!has(t, "VRAM") && has(t, "Shared") && has(t, "tona 21 · other 4 · free 9 GB"));
     s.server.mem.unified = false;
     t = plain(render(s));
-    EXPECT(!has(t, "Graphics memory") && !has(t, "-0") && has(t, "Main memory"));
+    EXPECT(!has(t, "VRAM") && !has(t, "-0") && has(t, "RAM"));
+}
+
+void expect_all(const std::string& text, std::initializer_list<const char*> parts) {
+    for (const char* p : parts) EXPECT(has(text, p));
 }
 
 void test_start_page() {
     UiState s = state("status-decode.json");
+    s.loaded_id = "ornith-1.5-35b-a3b";
     const Lines lines = render(s);
     expect_fits(lines, 80, 24);
     const std::string t = plain(lines);
-    EXPECT(has(t, "Server running · model Coder · 2 conversations · priority balanced"));
-    EXPECT(has(t, "claude") && has(t, "writes") && has(t, "96 tokens/s"));
-    EXPECT(has(t, "reads in") && has(t, "42 % · 2,897 tokens/s"));  // decode and prefill rates are named
-    EXPECT(has(t, "docs") && has(t, "waits"));                      // the waiting conversation
-    EXPECT(has(t, "Graphics memory") && has(t, "15.1 of 17 GB"));
-    EXPECT(has(t, "Tona 35 · others 14 · free 15 GB"));  // the numbers of the design
-    EXPECT(has(t, "2 of 4 possible at once"));
-    EXPECT(has(t, "1,840 tokens written"));
-    EXPECT(has(t, "█") && has(t, "▒") && has(t, "░"));  // bars carry characters, not only colour
+    // Calm 2-hairline frame: header + rule at top, rule + key hints at bottom
+    EXPECT(has(lines[1], "────") && has(lines[22], "────"));
+    expect_all(t, {"● running · Ornith", "Active", "avg 116 tok/s", "pi", "api-core", "writing", "116 tok/s"});
+    expect_all(t, {"opencode", "reading", "42% · 2,897 tok/s", "junie", "docs", "waiting"});
+    expect_all(t, {"Memory", "priority balanced", "VRAM", "14.2 / 16 GB", "RAM", "tona 22 · other 14 · free 28 GB"});
+    expect_all(t, {"Slots", "2 / 4 active", "Recent", "claude", "1,840 tokens · 114 tok/s", "612 tokens · 121 tok/s"});
+    expect_all(t, {"█", "▒", "░"});  // bars carry characters, not only colour
+    for (const char* gone : {"Write rate, 2 min", "42 %", "Tona "}) EXPECT(!has(t, gone));
     s.update.enabled = true, s.update.available = true, s.update.version = "0.3.1";
     const std::string page = plain(render(s));
     EXPECT(has(page, "Update 0.3.1 ready, signed. Key u, asks first."));  // one plain line, no hints block
@@ -81,14 +85,14 @@ void test_start_page() {
 void test_start_variants() {
     UiState s = state("status-loading.json");
     const std::string loading = plain(render(s));
-    EXPECT(has(loading, "Loading") && has(loading, "Fill the expert slots") && has(loading, "60 %"));
-    EXPECT(has(loading, "Server loading 80 %"));
+    EXPECT(has(loading, "Loading") && has(loading, "Fill the expert slots") && has(loading, "60%"));
+    EXPECT(has(loading, "▸ loading 80%"));
     s = state("status-idle.json");
     EXPECT(has(plain(render(s)), "Nothing is running."));
     s = state("status-decode.json");
-    s.project_view = 1;  // only the project "tona"
+    s.project_view = 1;  // only the project "api-core"
     const std::string one = plain(render(s));
-    EXPECT(has(one, "Now · tona") && !has(one, "opencode") && has(one, "claude"));
+    EXPECT(has(one, "Active · api-core") && !has(one, "opencode") && has(one, "pi"));
     s.project_view = 0, s.show_log = true, s.log = {"line one of the log", "line two"};
     const std::string log = plain(render(s));
     EXPECT(has(log, "line two") && has(log, tr("sec_log")));
@@ -170,7 +174,7 @@ void test_states() {
     Lines lines = render(s);
     expect_fits(lines, 80, 24);
     std::string t = plain(lines);
-    EXPECT(has(t, "Server not running · no model loaded"));
+    EXPECT(has(t, "● not running"));
     EXPECT(has(t, "The server cannot be reached (connection refused).") && has(t, "What Tona found out"));
     EXPECT(has(t, "warn") && has(t, "→ tona config set port 8663") && has(t, "Start on a free port (8663)"));
     EXPECT(has(t, "tona doctor"));
@@ -180,7 +184,7 @@ void test_states() {
         UiState r = s;
         r.restarting = !update, r.update.switching = update;
         t = plain(render(r));
-        EXPECT(has(t, "Server restarting") && has(t, "Restarting the server."));
+        EXPECT(has(t, "▸ restarting") && has(t, "Restarting the server."));
         EXPECT(!has(t, "cannot be reached") && !has(t, "not running") && !has(t, "Load failed"));
     }
     s = state("status-decode.json");
@@ -237,7 +241,7 @@ void test_dialogs() {
     expect_fits(lines, 80, 24);
     std::string t = plain(lines);
     EXPECT(has(t, "Switch to Ornith?") && has(t, "These conversations are running and are cut:"));
-    EXPECT(has(t, "claude") && has(t, "opencode") && has(t, "Esc cancel"));
+    EXPECT(has(t, "pi") && has(t, "opencode") && has(t, "Esc cancel"));
     dump("switch", lines);
     s.server.running.clear();
     EXPECT(has(plain(render(s)), "No conversation is running."));
@@ -248,7 +252,7 @@ void test_dialogs() {
     expect_fits(lines, 80, 24);
     t = plain(lines);
     EXPECT(has(t, "Close the centre") && has(t, "Close the centre only, the server keeps running"));
-    EXPECT(has(t, "2 running conversations are cut") && has(t, "35 GB main memory"));
+    EXPECT(has(t, "2 running conversations are cut") && has(t, "22 GB main memory"));
     EXPECT(has(t, "[ ] Remember my choice and do not ask again"));
     dump("close", lines);
     s = state("status-decode.json");
@@ -322,12 +326,12 @@ void test_too_small_and_sizes() {
 
 void test_no_color() {
     UiState s = state("status-decode.json");
+    s.loaded_id = "ornith-1.5-35b-a3b";
     const Lines start = render(s);
     expect_fits(start, 80, 24);
     std::string t = plain(start);
-    EXPECT(has(t, "Server running · model Coder · 2 conversations · priority balanced"));
-    EXPECT(has(t, "2,897 tokens/s") && has(t, "15.1 of 17 GB"));
-    EXPECT(has(t, "Tona 35 · others 14 · free 15 GB"));
+    EXPECT(has(t, "● running · Ornith") && has(t, "2,897 tok/s") && has(t, "14.2 / 16 GB"));
+    EXPECT(has(t, "tona 22 · other 14 · free 28 GB"));
     for (Tab tab : {Tab::Start, Tab::Models, Tab::Agents, Tab::Settings}) {
         s.tab = tab;
         for (Modal modal : {Modal::None, Modal::Help, Modal::Close}) {
@@ -340,7 +344,12 @@ void test_no_color() {
     s.modal = Modal::None, s.tab = Tab::Models;
     t = plain(render(s));
     EXPECT(!has(t, "measured"));  // the usual basis is not repeated on every row
-    // NO_COLOR: no colour sequence is left, bold and inverse stay, and the content is the same
+    // NO_COLOR and classic Windows PowerShell Blue (conhost.exe) invert selection instead of blue-on-blue
+    EXPECT(use_inverted_selection(true, nullptr, nullptr, nullptr));
+    EXPECT(!use_inverted_selection(true, "wt-1", nullptr, nullptr));
+    EXPECT(!use_inverted_selection(true, nullptr, "vscode", nullptr));
+    EXPECT(use_inverted_selection(false, nullptr, nullptr, "1"));
+    EXPECT(!use_inverted_selection(false, nullptr, nullptr, nullptr));
     const std::string coloured = frame_text(start, true), bare = frame_text(start, false);
     EXPECT(has(coloured, "\x1b[3") && !has(bare, "\x1b[3") && !has(bare, "\x1b[9"));
     EXPECT(has(bare, "\x1b[1m") && has(bare, "█") && bare.contains("\x1b[0m"));
@@ -348,6 +357,8 @@ void test_no_color() {
     EXPECT(strip_color("\x1b[38;5;196mx\x1b[0m") == "x\x1b[0m");
     set_env("NO_COLOR", "1");
     EXPECT(no_color_requested());
+    EXPECT(has(paint_active(" 1 Start "), "\x1b[1;7m") && !has(paint_active(" 1 Start "), "44m"));
+    EXPECT(has(paint_selected("row", 5), "\x1b[7m") && !has(paint_selected("row", 5), "44m"));
     unset_env("NO_COLOR");
     EXPECT(!no_color_requested());
 }
@@ -356,13 +367,13 @@ void test_feed() {
     top::Shared sh;
     sh.up = true;
     sh.status = nlohmann::json::parse(read_text(g_data + "/status-decode.json"));
-    const int tona = sh.project("tona"), shop = sh.project("shop");
-    sh.rate.push_back({{tona, 90.f}, {shop, 10.f}});
-    sh.rate.push_back({{tona, 96.f}});
+    const int api = sh.project("api-core"), shop = sh.project("shop");
+    sh.rate.push_back({{api, 108.f}, {shop, 10.f}});
+    sh.rate.push_back({{api, 118.f}});
     UiState ui;
     fill_from_feed(ui, sh);
     EXPECT(ui.server.up && ui.server.ready && ui.server.running.size() == 3 && ui.projects.size() == 2);
-    EXPECT(ui.rates.size() == 2 && ui.rates[0] == 100 && ui.rates[1] == 96);
+    EXPECT(ui.rates.size() == 2 && ui.rates[0] == 118 && ui.rates[1] == 118);
     ui.project_view = 2;  // shop only
     fill_from_feed(ui, sh);
     EXPECT(ui.rates[0] == 10 && ui.rates[1] == 0);
@@ -374,13 +385,13 @@ void test_feed() {
 void test_server_view() {
     const ServerView v = parse_status(nlohmann::json::parse(read_text(g_data + "/status-decode.json")), true, "");
     EXPECT(v.ready && v.conversation_count() == 2 && v.running.size() == 3 && v.slots == 4 && v.queue == 1);
-    EXPECT(v.running[0].agent == "claude" && v.running[0].state == "decode" && v.running[0].tok_s == 96);
+    EXPECT(v.running[0].agent == "pi" && v.running[0].state == "decode" && v.running[0].tok_s == 116);
     EXPECT(v.running[1].state == "prefill" && v.running[1].prefill_fraction > 0.41 &&
            v.running[1].prefill_fraction < 0.43);
     EXPECT(v.running[2].state == "waiting" && v.running[2].agent == "junie");
-    EXPECT(v.total_tok_s() == 96);
-    EXPECT(v.mem.ram_tona == 35e9 && v.recent.size() == 2 && v.recent[1].out_tokens == 1840);
-    EXPECT(model_stem(v.model_file) == "Qwen3.8-Flash-Next-GSQ-RCO-IQ1_M");
+    EXPECT(v.total_tok_s() == 116);
+    EXPECT(v.mem.ram_tona == 22e9 && v.recent.size() == 2 && v.recent[1].out_tokens == 1840);
+    EXPECT(model_stem(v.model_file) == "Ornith-1.5-35B-Q4_K_M");
 }
 
 void test_server_view_states() {
