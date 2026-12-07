@@ -66,11 +66,54 @@ export class EngineControl {
     this.engineLoading = false;
     this.codingActive = false;
     this.codingProject = "";
+    this.codingWaiting = 0;
+    this.waitingSinceS = 0;
+    this.yielding = false;
     this.seenStatus = false;
     $("engine-start").addEventListener("click", () => this.begin(api.engineStart));
     $("engine-start-settings").addEventListener("click", () => this.begin(api.engineStart));
     $("engine-stop").addEventListener("click", () => this.askStop());
+    $("scheduler-yield")?.addEventListener("click", () => this.yieldGPU());
     document.addEventListener("visibilitychange", () => this.refresh());
+  }
+
+  async yieldGPU() {
+    if (this.yielding) {
+      return;
+    }
+    const btn = $("scheduler-yield");
+    this.yielding = true;
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Returning...";
+    }
+    try {
+      await api.engineYield();
+    } catch (err) {
+      this.show(err.message, false, "");
+    } finally {
+      this.yielding = false;
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = "Return GPU";
+      }
+      await this.refresh();
+    }
+  }
+
+  paintSchedulerBanner() {
+    const bar = $("scheduler-banner");
+    const txt = $("scheduler-banner-text");
+    if (!bar || !txt) {
+      return;
+    }
+    if (this.codingWaiting <= 0) {
+      bar.hidden = true;
+      return;
+    }
+    const sec = Math.floor(this.waitingSinceS || 0);
+    txt.textContent = sec >= 1 ? `Coding agent waiting for GPU (${sec}s)` : "Coding agent waiting for GPU";
+    bar.hidden = false;
   }
 
   setStreaming(on) {
@@ -126,24 +169,31 @@ export class EngineControl {
     $("engine-log").textContent = log;
   }
 
+  applyScheduler(data, status) {
+    const sched = data.scheduler || status?.scheduler || null;
+    this.codingActive = Boolean(data.coding_active || status?.coding_active || sched?.coding_active);
+    this.codingProject = data.coding_project || status?.coding_project || "";
+    this.codingWaiting = sched && !sched.co_resident ? Number(sched.coding_waiting || 0) : 0;
+    this.waitingSinceS = sched ? Number(sched.waiting_since_s || 0) : 0;
+    this.paintSchedulerBanner();
+  }
+
   async refresh() {
     clearTimeout(this.timer);
     let fast = false;
     try {
       const data = await api.status();
       const { url, status, control, job } = data;
-      this.codingActive = Boolean(data.coding_active || status?.coding_active);
-      this.codingProject = data.coding_project || status?.coding_project || "";
+      this.applyScheduler(data, status);
       $("engine-url").textContent = url;
       $("engine-state").textContent = engineState(status);
-      fast = this.paint(status, control, job);
+      fast = this.paint(status, control, job) || this.codingWaiting > 0;
     } catch (err) {
       $("engine-state").textContent = err.message;
       this.seenStatus = true;
       this.engineDown = true;
       this.engineLoading = false;
-      this.codingActive = false;
-      this.codingProject = "";
+      this.applyScheduler({}, null);
       this.paintRailStatus();
     }
     if (document.visibilityState === "visible") {

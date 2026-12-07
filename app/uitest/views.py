@@ -12,6 +12,7 @@ from compact_views import COMPACT
 from harness import Checker, expect, settle, shot, wait_until
 from live_views import LIVE
 from scheduled_jobs_views import SCHEDULED_JOBS
+from scheduler_views import SCHEDULER
 from sources_views import SOURCES
 from theme_views import THEME
 from web_search_views import WEB_SEARCH
@@ -453,4 +454,5 @@ ALL = [
     *AUDIO,
     *WEB_SEARCH,
     *SCHEDULED_JOBS,
+    *SCHEDULER,
 ]

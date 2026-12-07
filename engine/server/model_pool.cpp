@@ -130,18 +130,19 @@ bool ModelPool::drain_others_locked(const ModelSlot& keep) {
     return true;
 }
 
-ModelLifecycle::LeaseResult ModelPool::acquire_lease(ModelSlot& target) {
+ModelLifecycle::LeaseResult ModelPool::acquire_lease(ModelSlot& target, bool evict_others) {
     if (!target.lifecycle) return {ModelLifecycle::Lease{}, ModelState::Loaded, {}};
     if (auto lease = target.lifecycle->try_lease(true)) return {std::move(lease), ModelState::Loaded, {}};
     std::lock_guard<std::mutex> swap_lock(swap_mu_);
     if (auto lease = target.lifecycle->try_lease(true)) return {std::move(lease), ModelState::Loaded, {}};
-    if (!drain_others_locked(target)) return {ModelLifecycle::Lease{}, ModelState::Exiting, "server is exiting"};
+    if (evict_others && !drain_others_locked(target))
+        return {ModelLifecycle::Lease{}, ModelState::Exiting, "server is exiting"};
     auto got = target.lifecycle->acquire_lease(true, true);
     if (got) set_active(target);
     return got;
 }
 
-SwitchResult ModelPool::switch_to(const std::string& id) {
+SwitchResult ModelPool::switch_to(const std::string& id, bool evict_others) {
     ModelSlot* target = find(id);
     if (!target) return {false, false, "model not found: " + id, nullptr};
     std::lock_guard<std::mutex> swap_lock(swap_mu_);
@@ -149,7 +150,7 @@ SwitchResult ModelPool::switch_to(const std::string& id) {
         set_active(*target);
         return {true, true, {}, target};
     }
-    if (!drain_others_locked(*target)) return {true, false, "server is exiting", target};
+    if (evict_others && !drain_others_locked(*target)) return {true, false, "server is exiting", target};
     set_active(*target);
     std::string err = target->lifecycle->load_now();
     return {true, err.empty(), std::move(err), target};

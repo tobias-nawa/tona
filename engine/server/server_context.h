@@ -18,6 +18,7 @@
 #include "server/api.h"
 #include "server/context/context_hook.h"
 #include "server/model_pool.h"
+#include "server/scheduler/model_scheduler.h"
 
 namespace tona::server {
 
@@ -52,7 +53,7 @@ public:
     class Guard {
     public:
         Guard() = default;
-        Guard(CodingActivity* owner, std::string model);
+        Guard(CodingActivity* owner, std::string model, std::string project = {});
         Guard(Guard&& other) noexcept;
         Guard& operator=(Guard&& other) noexcept;
         Guard(const Guard&) = delete;
@@ -65,26 +66,35 @@ public:
     private:
         CodingActivity* owner_ = nullptr;
         std::string model_;
+        std::string project_;
         bool tool_use_ = false;
     };
 
-    Guard enter(std::string model);
+    Guard enter(std::string model, std::string project = {});
     bool active() const;
     std::string model() const;
+    std::string project() const;
     void set_cooldown(std::chrono::milliseconds cooldown);
 
 private:
-    void leave(const std::string& model, bool tool_use);
+    void leave(const std::string& model, const std::string& project, bool tool_use);
 
     mutable std::mutex mu_;
     int active_requests_ = 0;
     Clock::time_point cooldown_until_{};
     std::chrono::milliseconds cooldown_{kDefaultCooldown};
     std::string model_;
+    std::string project_;
 };
 
 // True when req comes from a coding agent harness (X-Tona-Project or x-claude-code-session-id header present).
 bool is_coding_agent_request(const httplib::Request& req);
+// True when req carries X-Tona-Client: app (sent by tona-app chat requests).
+bool is_app_request(const httplib::Request& req);
+// True when req carries X-Tona-Force: 1/true (user confirmed unloading coding model).
+bool is_force_request(const httplib::Request& req);
+// True when JSON req_body has "stream": true.
+bool peek_request_stream(const std::string& req_body);
 
 struct ServerContext {
     ServerOptions opt;
@@ -99,6 +109,7 @@ struct ServerContext {
     bool embedding = false;
     std::shared_ptr<tona::audio::AudioService> audio;
     CodingActivity coding;
+    ModelScheduler scheduler;
     // Optional callback invoked by POST /admin/models/refresh; returns count of newly registered slots
     std::function<size_t()> refresh_models;
     // Declared after pool so the Lookback thread joins and cancels background jobs before slots tear down
@@ -133,6 +144,14 @@ std::shared_ptr<ModelLifecycle::Lease> acquire_request_lease(ModelSlot& slot, ht
 // tona_warm field of a warm-up answer: prompt tokens the stored state covers, the prompt, the last stored position, and
 // whether a real request interrupted it
 json warm_json(const Job& j);
+
+// Sends 409 coding_active and returns false when a tona-app request arrives while a coding agent holds the GPU
+// exclusively without user confirmation (X-Tona-Force: 1).
+bool check_app_scheduler_guard(ServerContext& ctx, const httplib::Request& req, httplib::Response& res);
+// Estimates VRAM/RAM footprint of slot from its loaded backend or on-disk GGUF shard sizes.
+ModelFootprint estimate_slot_footprint(const ModelSlot& slot, bool unified);
+// Re-evaluates ctx.scheduler co-residency from hardware totals and registered model footprints.
+void refresh_scheduler_co_residency(ServerContext& ctx);
 
 // Configures the primary slot's ModelSlotSpec from ctx.opt, attaches lifecycles via attach_fn(slot, lazy), registers
 // any catalog/models-dir entries, and wires ctx.refresh_models when a catalog or models directory is configured.

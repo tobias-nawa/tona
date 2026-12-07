@@ -72,6 +72,7 @@ func New(cfg Config) http.Handler {
 	mux.HandleFunc("GET /api/status", s.sessions.require(s.engineStatus))
 	mux.HandleFunc("POST /api/engine/start", s.sessions.require(s.engineStart))
 	mux.HandleFunc("POST /api/engine/stop", s.sessions.require(s.engineStop))
+	mux.HandleFunc("POST /api/engine/yield", s.sessions.require(s.engineYield))
 	mux.HandleFunc("GET /api/chats", s.sessions.require(s.listChats))
 	mux.HandleFunc("POST /api/chats", s.sessions.require(s.createChat))
 	mux.HandleFunc("GET /api/chats/{id}", s.sessions.require(s.getChat))

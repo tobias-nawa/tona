@@ -47,6 +47,7 @@ export const api = {
   status: () => json("GET", "/api/status"),
   engineStart: () => json("POST", "/api/engine/start", {}),
   engineStop: () => json("POST", "/api/engine/stop", { confirm: true }),
+  engineYield: () => json("POST", "/api/engine/yield", {}),
   chats: () => json("GET", "/api/chats"),
   createChat: () => json("POST", "/api/chats", { title: "" }),
   chat: (id) => json("GET", `/api/chats/${encodeURIComponent(id)}`),
@@ -167,9 +168,15 @@ export const audioApi = {
   },
 };
 
-// send posts a message (plus optional validated attachments) and calls onEvent(name, data) for each SSE event.
-export async function send(id, content, signal, onEvent, attachments = []) {
-  const body = attachments && attachments.length > 0 ? { content, attachments } : { content };
+// send posts a message (plus optional validated attachments and force flag) and calls onEvent(name, data) for each SSE event.
+export async function send(id, content, signal, onEvent, attachments = [], force = false) {
+  const body = { content };
+  if (attachments && attachments.length > 0) {
+    body.attachments = attachments;
+  }
+  if (force) {
+    body.force = true;
+  }
   return stream(`/api/chats/${encodeURIComponent(id)}/messages`, body, signal, onEvent);
 }
 

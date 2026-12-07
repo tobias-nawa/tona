@@ -239,6 +239,19 @@ pre code { background: none; padding: 0; color: inherit; border-radius: 0; }
   background: var(--rail); border-left: 3px solid var(--teal); color: var(--ink-soft); font-size: 13.5px;
 }
 #engine-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.sched-banner {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px;
+}
+.sched-banner[hidden] { display: none; }
+.sched-text { color: var(--ink); font-weight: 500; font-variant-numeric: tabular-nums; }
+.scheduler-card {
+  max-width: 520px; padding: 14px 16px; border-radius: 12px;
+  background: var(--rail); border: 1px solid var(--line-strong);
+  display: flex; flex-direction: column; gap: 8px;
+}
+.sc-text { margin: 0; font-size: 14px; line-height: 1.5; color: var(--ink); font-weight: 500; }
+.sc-meta { margin: 0; font-size: 12.5px; color: var(--muted); font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.sc-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 2px; }
 .log {
   flex-basis: 100%; margin: 4px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--canvas);
   border: 1px solid var(--line); font: 12.5px/1.45 var(--mono); font-variant-numeric: tabular-nums;
@@ -917,6 +930,10 @@ dialog.sheet[open] { display: grid; gap: 10px; }
   .model-card { max-width: 100%; padding: 14px 16px; }
   .mc-btns { flex-direction: column; }
   .mc-btns button { width: 100%; min-height: 44px; }
+  .scheduler-card { max-width: 100%; padding: 14px 16px; }
+  .sc-btns { flex-direction: column; align-items: stretch; }
+  .sc-btns button { width: 100%; min-height: 44px; }
+  .sched-yield { min-height: 44px; }
   .mc-link { min-height: 44px; display: inline-flex; align-items: center; }
   .hit { min-height: 44px; }
   dialog, dialog.sheet {

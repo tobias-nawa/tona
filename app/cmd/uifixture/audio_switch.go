@@ -17,6 +17,17 @@ func (e *fakeEngine) handleRoute(w http.ResponseWriter, r *http.Request, state s
 	case "/admin/switch":
 		e.handleSwitch(w, r, state)
 		return true
+	case "/admin/yield":
+		e.handleYield(w)
+		return true
+	case "/v1/chat/completions":
+		if state == "coding" && r.Header.Get("X-Tona-Force") != "1" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusConflict)
+			_, _ = w.Write([]byte(`{"error":"coding_active","message":"Coding agent is active. Answering here unloads the coding model.","coding_active":true,"coding_model":"ornith-35b","coding_project":"inference-engine"}`))
+			return true
+		}
+		return false
 	case "/v1/audio/transcriptions":
 		e.handleAudio(w, r, state)
 		return true
@@ -28,10 +39,29 @@ func (e *fakeEngine) handleRoute(w http.ResponseWriter, r *http.Request, state s
 func (e *fakeEngine) writeStatus(w http.ResponseWriter, state string) {
 	w.Header().Set("Content-Type", "application/json")
 	if state == "coding" {
-		_, _ = w.Write([]byte(`{"status":"ok","n_ctx":131072,"model":"ornith-35b","coding_active":true,"coding_model":"ornith-35b","coding_project":"inference-engine"}`))
+		_, _ = w.Write([]byte(`{"status":"ok","n_ctx":131072,"model":"ornith-35b","coding_active":true,"coding_model":"ornith-35b","coding_project":"inference-engine","scheduler":{"co_resident":false,"owner":"coding","coding_active":true,"coding_waiting":0,"auto_return_s":30}}`))
 		return
 	}
-	_, _ = w.Write([]byte(`{"status":"ok","n_ctx":131072,"model":"ornith-35b","coding_active":false}`))
+	if state == "coding-wait" {
+		e.mu.Lock()
+		waiting := e.state == "coding-wait"
+		e.mu.Unlock()
+		if waiting {
+			_, _ = w.Write([]byte(`{"status":"ok","n_ctx":131072,"model":"ornith-35b","coding_active":false,"scheduler":{"co_resident":false,"owner":"app","owner_model":"ornith-35b","coding_active":false,"coding_waiting":1,"waiting_since_s":12.0,"waiting_model":"coder-iq1_m","auto_return_s":30}}`))
+			return
+		}
+	}
+	_, _ = w.Write([]byte(`{"status":"ok","n_ctx":131072,"model":"ornith-35b","coding_active":false,"scheduler":{"co_resident":false,"owner":"none","coding_active":false,"coding_waiting":0,"auto_return_s":30}}`))
+}
+
+func (e *fakeEngine) handleYield(w http.ResponseWriter) {
+	e.mu.Lock()
+	if e.state == "coding-wait" {
+		e.state = "ok"
+	}
+	e.mu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write([]byte(`{"status":"yielded","woken":1}`))
 }
 
 func (e *fakeEngine) handleSwitch(w http.ResponseWriter, r *http.Request, state string) {

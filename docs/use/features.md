@@ -40,7 +40,8 @@
 ## Server and APIs
 
 - OpenAI API (`/v1/chat/completions`, plain and streamed; `/v1/audio/transcriptions` for local speech-to-text with optional speaker diarization) and Anthropic API (`/v1/messages`, `/v1/messages/count_tokens`),
-  plus `GET /v1/models`, `/status` and `/health`; tool calls and thinking through both.
+  plus `GET /v1/models`, `/status`, `/health`, `/admin/switch`, and `/admin/yield`; tool calls and thinking through both.
+- Model scheduler between coding agents and `tona-app`: keeps both models resident when VRAM and RAM budgets allow; otherwise prioritizes coding agents, holds waiting coding requests with SSE keepalives while `tona-app` uses the GPU, auto-returns the GPU after idle (`TONA_SCHEDULER_RETURN_S`, default 30 s), and lets `tona-app` confirm inline or return the GPU via `POST /admin/yield`.
 - Several conversations at once (`TONA_SEQS`); prompt cache over VRAM, RAM and SSD, a hit gives the cold answer with
   `TONA_DETERMINISTIC=1` ([prompt-cache.md](prompt-cache.md)); warm-up requests with `max_tokens: 0`
   ([environment.md](environment.md#warm-up-requests)).
