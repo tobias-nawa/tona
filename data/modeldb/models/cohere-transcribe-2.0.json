@@ -1,0 +1,152 @@
+{
+  "id": "cohere-transcribe-2.0",
+  "name": "Cohere Transcribe 2.0",
+  "vendor": "Cohere Labs",
+  "release_date": "2026-10",
+  "purpose": "Multilingual automatic speech recognition model with 2.1B parameters covering 14 languages including German, English, French, Spanish, and Italian. Produces native 10 ms word-level timestamps and targets higher accuracy on meetings and long recordings than sub-1B encoders.",
+  "tasks": [
+    "audio-transcription"
+  ],
+  "modalities": {
+    "input": [
+      "audio"
+    ],
+    "output": [
+      "text"
+    ]
+  },
+  "languages": {
+    "natural": [
+      "en",
+      "de",
+      "fr",
+      "es",
+      "it",
+      "pt",
+      "nl",
+      "pl",
+      "ar",
+      "zh",
+      "ja",
+      "ko",
+      "vi",
+      "el"
+    ]
+  },
+  "license": {
+    "name": "Apache-2.0",
+    "verified": true,
+    "commercial_use": "yes",
+    "redistribution": "yes",
+    "text_source": {
+      "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0",
+      "read": "2026-12-07"
+    },
+    "notes": "Ungated Apache-2.0 weights."
+  },
+  "architecture": {
+    "kind": "encoder-decoder speech transformer",
+    "params_total_b": 2.1,
+    "recurrent": "none",
+    "why_this_design": "Larger 2.1B encoder-decoder paired with native 10 ms word timestamps for high-accuracy multilingual transcription."
+  },
+  "variants": [
+    {
+      "repo": "CohereLabs/cohere-transcribe-2.0",
+      "format": "safetensors",
+      "size_gb": 4.2,
+      "official": true
+    },
+    {
+      "repo": "handy-computer/transcribe.cpp",
+      "format": "GGUF Q8_0",
+      "size_gb": 2.35,
+      "official": false,
+      "notes": "Q8_0 2.35 GB, Q4_K_M 1.40 GB for transcribe.cpp."
+    }
+  ],
+  "hardware_fit": {
+    "pc-12gb": {
+      "fits": "yes",
+      "variant": "GGUF Q8_0",
+      "basis": "estimate"
+    },
+    "pc-16gb": {
+      "fits": "yes",
+      "variant": "GGUF Q8_0",
+      "basis": "estimate"
+    },
+    "mac-16-24gb": {
+      "fits": "yes",
+      "variant": "GGUF Q8_0",
+      "basis": "estimate"
+    },
+    "mac-32gb": {
+      "fits": "yes",
+      "variant": "GGUF Q8_0",
+      "basis": "estimate"
+    }
+  },
+  "engine_support": {
+    "tona": "in-progress",
+    "llama_cpp": "no",
+    "other": [
+      "transcribe.cpp (CPU, Metal, Vulkan, CUDA)"
+    ],
+    "notes": "Supported via Tona's optional transcribe.cpp dynamic runtime bridge (issue #47)."
+  },
+  "benchmarks": [
+    {
+      "name": "FLEURS German WER",
+      "score": 3.31,
+      "unit": "% WER",
+      "kind": "independent",
+      "variant": "GGUF Q8_0 in transcribe.cpp",
+      "source": "https://github.com/handy-computer/transcribe.cpp",
+      "date": "2026-12-07"
+    },
+    {
+      "name": "FLEURS English WER",
+      "score": 3.27,
+      "unit": "% WER",
+      "kind": "independent",
+      "variant": "GGUF Q8_0 in transcribe.cpp",
+      "source": "https://github.com/handy-computer/transcribe.cpp",
+      "date": "2026-12-07"
+    }
+  ],
+  "soft": {
+    "strengths": [
+      "Lowest FLEURS WER across DE, EN, FR, ES, IT among models under 2.5B in transcribe.cpp",
+      "Apache-2.0 license with native 10 ms word timestamps"
+    ],
+    "weaknesses": [
+      "Slower on CPU (5-7x RT) and larger (2.35 GB Q8_0) than parakeet-ultra"
+    ],
+    "best_for": [
+      "high-accuracy European meeting and recording transcription"
+    ]
+  },
+  "tona_fit": {
+    "verdict": "candidate",
+    "reason": "High-accuracy Apache-2.0 alternative to parakeet-ultra for long recordings and meetings via transcribe.cpp.",
+    "blockers": [
+      "Pending symmetric local benchmark on fixed German and English audio"
+    ]
+  },
+  "sources": [
+    {
+      "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0",
+      "kind": "primary",
+      "checked": "2026-12-07",
+      "note": "Model card and Apache-2.0 license verified"
+    },
+    {
+      "url": "https://github.com/handy-computer/transcribe.cpp",
+      "kind": "primary",
+      "checked": "2026-12-07",
+      "note": "transcribe.cpp v0.5.2 validation docs"
+    }
+  ],
+  "last_checked": "2026-12-07"
+}

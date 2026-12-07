@@ -39,7 +39,7 @@
     "mac-64gb+": {"fits": "yes", "basis": "estimate"}
   },
   "engine_support": {
-    "tona": "none",
+    "tona": "in-progress",
     "llama_cpp": "no",
     "other": ["Photon (Moondream runtime, NVIDIA GPU)", "transcribe.cpp (CPU, Metal, Vulkan; HIP listed in its README per the audio inbox)"],
     "notes": "transcribe.cpp card metadata: no streaming, no translation, language detection yes, token timestamps."

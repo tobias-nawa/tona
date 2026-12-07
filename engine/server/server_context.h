@@ -11,6 +11,7 @@
 
 #include "base/io/httplib_include.h"
 #include "base/net.h"
+#include "media/audio/service.h"
 #include "server/api.h"
 #include "server/model_pool.h"
 
@@ -30,6 +31,7 @@ struct ServerOptions {
     int64_t idle_exit_s = -1;
     bool lazy_load = false;
     bool allow_no_auth = false;
+    size_t max_audio_bytes = tona::audio::kMaxUploadBytes;
 };
 
 struct ServerContext {
@@ -43,6 +45,7 @@ struct ServerContext {
     // An embedding model instead of a chat model: only slot.embed is loaded, engine and the chat parts stay null, and
     // /v1/embeddings is served instead of the chat routes (register_embeddings_routes)
     bool embedding = false;
+    std::shared_ptr<tona::audio::AudioService> audio;
 
     ModelSlot& active() { return pool.active(); }
     const ModelSlot& active() const { return pool.active(); }
@@ -76,5 +79,6 @@ void register_anthropic_routes(ServerContext& ctx);
 void register_openai_routes(ServerContext& ctx);
 // POST /v1/embeddings (OpenAI) on slot.embed
 void register_embeddings_routes(ServerContext& ctx);
+void register_audio_routes(ServerContext& ctx);
 
 }  // namespace tona::server

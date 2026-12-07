@@ -1,0 +1,21 @@
+# Native transcribe.cpp runtime for local speech-to-text and diarization (issue #47).
+# scripts/transcribe.sh downloads the platform archive, checks its SHA-256 and unpacks it into work/transcribe/.
+# Build: prebuilt native bundles published by handy-computer/transcribe.cpp (MIT) from the tagged commit below; the
+# SHA-256 digests below come directly from the GitHub release API (gh api repos/handy-computer/transcribe.cpp/releases/tags/v0.5.2).
+# Update: pick a release from https://github.com/handy-computer/transcribe.cpp/releases, resolve the tag commit SHA,
+# copy the asset SHA-256 digests, and update the license table in docs/contribute/licenses.md if bundled licenses change.
+
+[transcribe]
+release = "v0.5.2"
+repository = "https://github.com/handy-computer/transcribe.cpp"
+commit = "af4ea6d44ebf23ab6b70b6d698b8bb50d2ec3982"
+license = "MIT (transcribe.cpp and ggml; see LICENSE in the archive)"
+
+[transcribe.sha256]
+"transcribe-native-0.5.2-linux-x86_64-cpu-vulkan.tar.gz" = "f1180f3f4f533cceb2771931c6c4183f0f4e45443988892c9163dcfe656ac439"
+"transcribe-native-0.5.2-linux-aarch64-cpu-vulkan.tar.gz" = "76ed08e7625a3d677e30249714af50be9297c78761bcc5f247a7f11ad03a061f"
+"transcribe-native-0.5.2-linux-x86_64-cuda.tar.gz" = "4c066a1cdded76a9dd7720f8be8669c0acddb183f46836beff07f876b44a8116"
+"transcribe-native-0.5.2-macos-arm64-metal.tar.gz" = "e61421afccf8fb3d93154e6c84b518b485fb45a06e33038628555d96f8e720f7"
+"transcribe-native-0.5.2-macos-x86_64-cpu.tar.gz" = "f2aec2d32908ec471ace9fdebc595752117bdb23421837db9d9334263fb976e2"
+"transcribe-native-0.5.2-windows-x86_64-cpu-vulkan.tar.gz" = "1a6e671b2cbf12020772583b14aad0ee0b23b8264cd5fec376fee1112eb028ae"
+"transcribe-native-0.5.2-windows-x86_64-cuda.tar.gz" = "ad6690801b372bccae540c78c6c8b85549d1be75a517e565e82b45015488fff0"

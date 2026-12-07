@@ -58,6 +58,7 @@ Other hardware: tell your coding agent "optimize Tona for my hardware" ([docs/co
 | `tona status` / `doctor` | server status and system checks |
 | `tona models` / `models get` / `use` | list, download, or switch models |
 | `tona config` / `licence` / `accept` | settings and model licenses |
+| `tona transcribe <file>` | transcribe audio to text locally (`--format`, `--language`, `--diarize`, `--out`) |
 | `tona claude` / `opencode` / `junie` / `pi` | launch a coding agent against the local server in the current folder |
 | `tona update` | check for a release, install it, restart, or roll back |
 | `tona autostart on` / `off` / `status` | start the server at login |
