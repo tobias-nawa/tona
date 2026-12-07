@@ -145,9 +145,9 @@
         <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
         <span>Settings</span>
       </button>
-      <button id="rail-offline" class="rail-offline" type="button" title="Engine is offline. Open settings" hidden>
-        <span class="offline-dot" aria-hidden="true"></span>
-        <span>Offline</span>
+      <button id="rail-status" class="rail-status" type="button" data-state="idle" title="Engine status. Open settings" hidden>
+        <span class="status-dot" aria-hidden="true"></span>
+        <span id="rail-status-text">Idle</span>
       </button>
     </div>
   </nav>
@@ -187,6 +187,17 @@
     <ol id="messages" class="msgs" aria-label="Messages"></ol>
     <p id="status" class="sr" role="status"></p>
     <div class="compose-wrap">
+      <div id="queue-bar" class="queue-bar" role="status" aria-live="polite" hidden>
+        <span class="queue-tag">Queued</span>
+        <span id="queue-text" class="queue-text"></span>
+        <span id="queue-more" class="queue-more" hidden></span>
+        <div class="queue-acts">
+          <button id="queue-send-now" class="quiet-btn queue-now" type="button">Send now</button>
+          <button id="queue-cancel" class="icon-btn queue-cancel" type="button" aria-label="Cancel queued message" title="Cancel queued message">
+            <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+      </div>
       <form id="compose" class="compose">
         <div id="attach-chips" class="attach-chips" aria-label="Attached files" hidden></div>
         <label for="input" class="sr">Message</label>

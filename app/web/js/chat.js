@@ -1,9 +1,10 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// The chat in the middle: messages, the streaming answer, the compose box. Text is set with textContent only, so model
-// output can never become markup.
+// The chat in the middle: messages, live streaming, prefill indicator, and non-blocking message queue.
+// Text is set with textContent only, so model output can never become markup.
 import { notesApi, send } from "./api.js";
 import { assistantActions, userActions, welcomeScreen } from "./chat-actions.js";
+import { MessageQueue } from "./chat-queue.js";
 import { ComposerAttachments, renderSentChips } from "./composer-attach.js";
 import { renderMarkdown } from "./markdown.js";
 import { buildModelCard } from "./model-card.js";
@@ -27,6 +28,13 @@ function thinkingBlock(text, open = false, label = "Thought") {
   box.open = open;
   box.append(el("summary", "", label), el("div", "", text));
   return box;
+}
+
+function prefillDots() {
+  const wrap = el("div", "prefill-dots");
+  wrap.setAttribute("aria-label", "Preparing answer");
+  wrap.append(el("span"), el("span"), el("span"));
+  return wrap;
 }
 
 function noteNameFrom(title, content) {
@@ -74,11 +82,16 @@ function messageActionRow(m, opts) {
 function messageNode(m, opts = {}) {
   const li = el("li", `msg ${m.role}`);
   const streaming = Boolean(opts.streaming);
-  const parts = { li, thinking: null, text: messageBody(m, streaming) };
+  const parts = { li, thinking: null, prefill: null, text: messageBody(m, streaming) };
   if (m.reasoning) {
     const label = opts.thinkLabel || (streaming ? "Thinking..." : "Thought");
     parts.thinking = thinkingBlock(m.reasoning, streaming, label);
     li.append(parts.thinking);
+  }
+  if (streaming && m.role === "assistant" && !m.content && !m.reasoning) {
+    li.classList.add("is-prefilling");
+    parts.prefill = prefillDots();
+    li.append(parts.prefill);
   }
   li.append(parts.text);
   if (m.stopped) {
@@ -93,18 +106,30 @@ function messageNode(m, opts = {}) {
 
 export class ChatView {
   constructor(callbacks) {
-    this.cb = callbacks; // ensureChat(): Promise<id>, updated(meta), reload(id), engineDown(), noteSaved()
+    this.cb = callbacks; // ensureChat, updated, reload, engineDown, noteSaved, onStreaming
     this.list = $("messages");
     this.input = $("input");
     this.controller = null;
+    this.starting = false;
     this.pinned = true;
     this.lastUserPrompt = "";
     this.chatTitle = "New chat";
+    this.activeChatId = null;
+    this.abortedByUser = false;
+    this.sendQueuedNow = false;
     this.thinkLabels = new Map();
     this.attach = new ComposerAttachments({
       onChange: () => this.grow(),
       onError: (msg) => this.notice(msg),
     });
+    this.queue = new MessageQueue({
+      onSendNow: () => this.sendNow(),
+      onCancel: () => this.cancelQueued(),
+    });
+    this.wire();
+  }
+
+  wire() {
     $("compose").addEventListener("submit", (ev) => {
       ev.preventDefault();
       this.submit();
@@ -115,7 +140,7 @@ export class ChatView {
       const gap = this.list.scrollHeight - this.list.scrollTop - this.list.clientHeight;
       this.pinned = gap < 48;
     });
-    $("stop").addEventListener("click", () => this.controller?.abort());
+    $("stop").addEventListener("click", () => this.stop());
   }
 
   onKey(ev) {
@@ -136,11 +161,46 @@ export class ChatView {
   }
 
   stop() {
-    if (this.controller) {
-      this.controller.abort();
-      return true;
+    if (!this.controller) {
+      return false;
     }
-    return false;
+    this.abortedByUser = true;
+    this.sendQueuedNow = false;
+    this.controller.abort();
+    return true;
+  }
+
+  // cancelForSwitch clears any queued message and stops an active stream when switching to another chat.
+  cancelForSwitch() {
+    this.queue.clear();
+    if (this.controller) {
+      this.abortedByUser = true;
+      this.sendQueuedNow = false;
+      this.controller.abort();
+    }
+  }
+
+  sendNow() {
+    if (!this.queue.hasItems()) {
+      return;
+    }
+    if (this.controller) {
+      this.sendQueuedNow = true;
+      this.abortedByUser = false;
+      this.controller.abort();
+      return;
+    }
+    const next = this.queue.shift();
+    if (next) {
+      this.sendContent(next.content, next.attachments);
+    }
+  }
+
+  cancelQueued() {
+    const item = this.queue.shift();
+    if (item && this.input.value === "" && item.content) {
+      this.editPrompt(item.content);
+    }
   }
 
   grow() {
@@ -173,6 +233,11 @@ export class ChatView {
   }
 
   show(chat) {
+    const nextId = chat ? chat.id : null;
+    if (nextId !== this.activeChatId) {
+      this.queue.clear();
+      this.activeChatId = nextId;
+    }
     this.chatTitle = chat ? chat.title : "New chat";
     $("chat-title").textContent = this.chatTitle;
     $("rename").disabled = !chat;
@@ -221,12 +286,10 @@ export class ChatView {
   }
 
   busy(on) {
-    $("send").hidden = on;
     $("stop").hidden = !on;
-    this.input.disabled = on;
-    if (!on) {
-      this.input.focus();
-    }
+    $("send").setAttribute("aria-label", on ? "Queue message" : "Send");
+    $("send").title = on ? "Queue message" : "Send";
+    this.cb.onStreaming?.(on);
   }
 
   async regenerate() {
@@ -239,19 +302,23 @@ export class ChatView {
   async submit() {
     const content = this.input.value;
     const hasAttach = this.attach.hasItems();
-    if (this.controller || this.starting || (content.trim() === "" && !hasAttach)) {
+    if (content.trim() === "" && !hasAttach) {
       return;
     }
     const attachments = this.attach.take();
     this.input.value = "";
     this.grow();
+    if (this.controller || this.starting) {
+      this.queue.push({ content, attachments });
+      return;
+    }
     await this.sendContent(content, attachments);
   }
 
   async sendContent(content, attachments = []) {
     this.notice("");
     let id;
-    // A second Enter while the chat is being created must not create a second chat
+    // A second Enter while the chat is being created queues cleanly instead of creating a second chat
     this.starting = true;
     try {
       id = await this.cb.ensureChat();
@@ -261,6 +328,7 @@ export class ChatView {
     } finally {
       this.starting = false;
     }
+    this.activeChatId = id;
     if (content.trim() !== "") {
       this.lastUserPrompt = content;
     }
@@ -277,6 +345,8 @@ export class ChatView {
     this.list.append(answer.li);
     this.scroll(true);
     this.controller = new AbortController();
+    this.abortedByUser = false;
+    this.sendQueuedNow = false;
     this.busy(true);
     const state = { id, idx: this.list.children.length - 1, answer, text: "", reasoning: "", keepCard: false, thinkStart: 0, thinkDone: false };
     try {
@@ -284,18 +354,55 @@ export class ChatView {
     } catch (err) {
       this.failed(state, err);
     } finally {
-      this.finishThinking(state);
-      answer.li.removeAttribute("aria-busy");
-      if (!state.text && !state.reasoning) {
-        answer.li.remove();
+      await this.finishStream(state, id);
+    }
+  }
+
+  async finishStream(state, id) {
+    this.clearPrefill(state);
+    this.finishThinking(state);
+    state.answer.li.removeAttribute("aria-busy");
+    if (!state.text && !state.reasoning) {
+      state.answer.li.remove();
+    }
+    $("status").textContent = "Answer complete.";
+    const sendNow = this.sendQueuedNow;
+    const manualStop = this.abortedByUser && !sendNow;
+    this.controller = null;
+    this.abortedByUser = false;
+    this.sendQueuedNow = false;
+    this.busy(false);
+    if (!state.keepCard && this.activeChatId === id) {
+      await this.cb.reload(id);
+    }
+    await this.afterStream(id, sendNow, manualStop, state.keepCard);
+  }
+
+  async afterStream(id, sendNow, manualStop, keepCard) {
+    if (keepCard || this.activeChatId !== id || !this.queue.hasItems()) {
+      return;
+    }
+    if (manualStop) {
+      if (this.input.value === "") {
+        this.cancelQueued();
       }
-      $("status").textContent = "Answer complete.";
-      this.controller = null;
-      this.busy(false);
-      if (!state.keepCard) {
-        this.cb.reload(id);
+      return;
+    }
+    if (sendNow || !manualStop) {
+      const next = this.queue.shift();
+      if (next) {
+        await this.sendContent(next.content, next.attachments);
       }
     }
+  }
+
+  clearPrefill(state) {
+    if (!state.answer.prefill) {
+      return;
+    }
+    state.answer.prefill.remove();
+    state.answer.prefill = null;
+    state.answer.li.classList.remove("is-prefilling");
   }
 
   finishThinking(state) {
@@ -336,6 +443,9 @@ export class ChatView {
   }
 
   delta(state, data) {
+    if (data.reasoning || data.text) {
+      this.clearPrefill(state);
+    }
     if (data.reasoning) {
       state.reasoning += data.reasoning;
       if (!state.answer.thinking) {

@@ -14,6 +14,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -72,6 +73,8 @@ func (e *fakeEngine) set(state string) error {
 			http.Error(w, `{"status":"loading"}`, http.StatusServiceUnavailable)
 		} else if r.URL.Path == "/health" {
 			_, _ = w.Write([]byte(`{"status":"ok","n_ctx":131072}`))
+		} else if state == "slow" {
+			streamSlow(w, r)
 		} else {
 			w.Header().Set("Content-Type", "text/event-stream")
 			_, _ = w.Write([]byte(answer))
@@ -79,6 +82,42 @@ func (e *fakeEngine) set(state string) error {
 	})}
 	go func() { _ = e.srv.Serve(ln) }()
 	return nil
+}
+
+func waitCtx(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	}
+}
+
+func streamSlow(w http.ResponseWriter, r *http.Request) {
+	raw, _ := io.ReadAll(io.LimitReader(r.Body, 64<<10))
+	body := string(raw)
+	reply := "on islands off Western Australia."
+	if strings.Contains(body, "Urgent now") {
+		reply = "immediately after Send now."
+	} else if strings.Contains(body, "Queued follow-up") {
+		reply = "from the queued follow-up turn."
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.WriteHeader(http.StatusOK)
+	rc := http.NewResponseController(w)
+	_ = rc.Flush()
+	if !waitCtx(r.Context(), 450*time.Millisecond) {
+		return
+	}
+	_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"Answer \"}}]}\n\n"))
+	_ = rc.Flush()
+	if !waitCtx(r.Context(), 700*time.Millisecond) {
+		return
+	}
+	_, _ = fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"content\":%q}}]}\n\ndata: [DONE]\n\n", reply)
+	_ = rc.Flush()
 }
 
 func main() {

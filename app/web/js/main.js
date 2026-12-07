@@ -51,9 +51,10 @@ const view = new ChatView({
     list.upsert(meta);
     $("chat-title").textContent = meta.title;
   },
-  reload: (id) => (id === current ? open(id) : null),
+  reload: (id) => (id === current ? open(id, true) : null),
   engineDown: () => checkEngine(),
   noteSaved: () => (notes.loaded ? notes.loadTree() : null),
+  onStreaming: (on) => engine.setStreaming(on),
 });
 const models = new ModelSwitcher({
   onSwitched: () => checkEngine(),
@@ -97,7 +98,10 @@ function screen(name) {
   $("app").dataset.screen = name;
 }
 
-async function open(id) {
+async function open(id, isReload = false) {
+  if (!isReload && id !== current) {
+    view.cancelForSwitch();
+  }
   try {
     const chat = await api.chat(id);
     current = id;
@@ -115,6 +119,7 @@ async function open(id) {
 }
 
 function newChat() {
+  view.cancelForSwitch();
   current = null;
   list.select(null);
   view.show(null);
@@ -233,7 +238,7 @@ function chrome() {
 
 function dialogs() {
   $("settings-open").addEventListener("click", openSettings);
-  $("rail-offline").addEventListener("click", openSettings);
+  $("rail-status").addEventListener("click", openSettings);
   $("settings-close").addEventListener("click", () => $("settings").close());
   $("signout").addEventListener("click", async () => {
     await api.signOut().catch(() => null);
