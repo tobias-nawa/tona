@@ -57,7 +57,8 @@ if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
         ${CMAKE_CURRENT_LIST_DIR}/models/qwen4exp/prefill_ple.hip ${CMAKE_CURRENT_LIST_DIR}/kernels/prefill_head.hip
         ${CMAKE_CURRENT_LIST_DIR}/runtime/mega_dump.cpp ${CMAKE_CURRENT_LIST_DIR}/runtime/mega_launch.cpp
         ${CMAKE_CURRENT_LIST_DIR}/runtime/prefill_plan.cpp ${CMAKE_CURRENT_LIST_DIR}/runtime/prefill_entry.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/runtime/prefill_run.cpp ${CMAKE_CURRENT_LIST_DIR}/runtime/prefill_dense.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/runtime/prefill_run.cpp ${CMAKE_CURRENT_LIST_DIR}/runtime/prefill/yield.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/runtime/prefill_dense.cpp
         ${CMAKE_CURRENT_LIST_DIR}/models/qwen4exp/prefill_layer.cpp
         ${CMAKE_CURRENT_LIST_DIR}/models/qwen4exp/prefill_residual.cpp
         ${CMAKE_CURRENT_LIST_DIR}/models/qwen4exp/prefill_mtp.cpp
@@ -91,6 +92,7 @@ if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
     set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/runtime/mega_dump.cpp
         ${CMAKE_CURRENT_LIST_DIR}/runtime/mega_launch.cpp ${CMAKE_CURRENT_LIST_DIR}/runtime/prefill_plan.cpp
         ${CMAKE_CURRENT_LIST_DIR}/runtime/prefill_entry.cpp ${CMAKE_CURRENT_LIST_DIR}/runtime/prefill_run.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/runtime/prefill/yield.cpp
         ${CMAKE_CURRENT_LIST_DIR}/runtime/prefill_dense.cpp ${CMAKE_CURRENT_LIST_DIR}/models/qwen4exp/prefill_layer.cpp
         ${CMAKE_CURRENT_LIST_DIR}/models/qwen4exp/prefill_residual.cpp
         ${CMAKE_CURRENT_LIST_DIR}/models/qwen4exp/prefill_mtp.cpp

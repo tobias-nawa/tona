@@ -25,12 +25,12 @@ inline std::vector<PfStep> pf_layer_order(uint32_t n_blocks, int n_chunks, bool 
     return order;
 }
 
-// Step i is layer l > 0 of a chunk whose layer l - 1 did not run just before it: whatever the previous layer left in
-// the buffers shared by all chunks (the norm of the next layer's input) belongs to another chunk. Layer 0 starts from
-// the embedding.
-inline bool pf_needs_resume(const std::vector<PfStep>& order, size_t i) {
+// Step i is layer l > 0 of a chunk whose layer l - 1 did not run just before it, or the first step after a mid-group
+// layer yield (which returned the borrowed workspace holding B.mixed16): whatever the previous layer left in the
+// buffers shared by all chunks is gone or belongs to another chunk. Layer 0 starts from the embedding.
+inline bool pf_needs_resume(const std::vector<PfStep>& order, size_t i, bool after_yield = false) {
     const auto [l, j] = order[i];
-    return l > 0 && (i == 0 || order[i - 1] != PfStep{l - 1, j});
+    return l > 0 && (after_yield || i == 0 || order[i - 1] != PfStep{l - 1, j});
 }
 
 }  // namespace tona::gpu

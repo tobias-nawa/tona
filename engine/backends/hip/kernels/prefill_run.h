@@ -18,6 +18,7 @@
 
 #include "backends/hip/kernels/gemm/gemm.h"
 #include "backends/hip/kernels/prefill_kernels.h"
+#include "backends/hip/kernels/prefill_yield.h"
 #include "backends/hip/runtime/mega.h"
 
 namespace tona::gpu {
@@ -96,6 +97,9 @@ struct PfJob {
     const std::function<const float*(int, int)>*
         emb;  // emb(j0, m): embedding and PLE vector of tokens j0 ... j0 + m - 1
     PfPlan plan;
+    int total_n = 0;                                   // total prompt tokens across all groups (for /status progress)
+    const std::function<void()>* pause_emb = nullptr;  // joins and invalidates look-ahead embedding before a yield
+    PrefillYieldState* yield_state = nullptr;          // deadline tracking across groups and layers
 };
 
 // Input (rows of f16, row stride ld) and output (rows of float, row stride ld) of a matmul
@@ -334,7 +338,23 @@ private:
     void issue_layer(uint32_t l);
     void wait_layer(uint32_t l);
     void start_layer_loader();
+    void stop_layer_loader();
     bool is_tail(uint32_t l) const;
+    // prefill_yield.cpp: mid-group layer yield and group-boundary yield (#205)
+    struct YieldScope;
+    struct YieldBackup {
+        uint8_t* pinned = nullptr;
+        size_t pinned_cap = 0;
+        backend::Bytes fallback;
+        ~YieldBackup();
+        uint8_t* ensure(size_t bytes, bool& is_pinned);
+    };
+    bool try_yield_after_layer(uint32_t l, bool done);
+    void yield_between_layers(uint32_t l);
+    void save_layer_state(bool save_feat, bool& is_pinned);
+    void restore_layer_state(bool save_feat, bool is_pinned);
+    uint32_t next_moe_ordinal(uint32_t after_layer) const;
+    static void yield_between_groups(Mega& m, const PfJob& all, int group_i);
     // prefill_mtp.cpp: LM head check, MTP entries, bookkeeping at the end
     void head(int j);
     void head_targets(int j, int32_t* tgt);
@@ -370,6 +390,8 @@ private:
     std::vector<uint8_t*> lbuf[2];       // places of the layer buffers per expert
     std::shared_ptr<LayerLoader> loader_;
     std::any arch_run_;  // the architecture's state across the layers of one run (Step's constructor)
+    bool resumed_after_yield_ = false;
+    YieldBackup ybuf_;
     std::chrono::steady_clock::time_point t_mtp;
 };
 

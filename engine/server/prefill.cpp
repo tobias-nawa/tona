@@ -57,20 +57,41 @@ size_t Generator::estimated_new_tokens(const std::vector<int32_t>& prompt, const
     return prompt.size() > best ? prompt.size() - best : 0;
 }
 
+// Scoped installation of the backend's mid-prefill layer-yield hook (no-op for backends without layer yield)
+struct ScopedPrefillYield {
+    backend::Backend& be;
+    bool active = false;
+    ScopedPrefillYield(backend::Backend& b, const std::function<void(double)>& cb, double budget_ms, bool fixed_window,
+                       const std::function<double()>& clock_ms)
+        : be(b), active(cb && b.supports_prefill_layer_yield()) {
+        if (active) be.set_prefill_yield({cb, budget_ms, fixed_window, clock_ms});
+    }
+    ~ScopedPrefillYield() {
+        if (active) be.set_prefill_yield({});
+    }
+};
+
+bool use_layer_yield(const backend::Backend& be, bool has_yield, bool has_abort, int pf_slice) {
+    return has_yield && !has_abort && pf_slice == 0 && be.supports_prefill_layer_yield();
+}
+
 // The first m tokens through the prefill kernels, in slices when other work waits (yield_) or a warm-up may give way
 // (abort_); returns how many it computed (fewer only when abort_ stopped it). Slices take about slice_budget_ms_ each
-// (SlicePlan): whole kernel chunks, so the chunks are those of one call and the tokens do not change
+// (SlicePlan): whole kernel chunks, so the chunks are those of one call and the tokens do not change. When the backend
+// supports layer-boundary yielding and no fixed slice or warm-up abort is active, the full stretch enters one call so
+// layered prefill keeps full chunk size while yielding between layers.
 size_t Generator::prefill_slices(const int32_t* ids, size_t m) {
-    const bool sliced = yield_ || abort_;
+    const bool slice_tokens = (yield_ || abort_) && !use_layer_yield(backend_, (bool)yield_, (bool)abort_, pf_slice_);
     static const bool dbg = tona::env::flag("TONA_PF_DEBUG");
     SlicePlan plan(slice_budget_ms_, (size_t)std::max(1, backend_.prefill_chunk()), (size_t)std::max(0, pf_slice_));
     const auto now_ms = [&] {
         return slice_clock_ ? slice_clock_()
                             : std::chrono::duration<double, std::milli>(Clock::now().time_since_epoch()).count();
     };
+    const ScopedPrefillYield yield_guard(backend_, yield_, slice_budget_ms_, pf_slice_ > 0, slice_clock_);
     size_t i = 0;
     while (i < m) {
-        const size_t k = sliced ? plan.next(m - i) : m;
+        const size_t k = slice_tokens ? plan.next(m - i) : (m - i);
         const double t0 = now_ms();
         backend_.prefill(ids + i, (int)k);
         const double took = now_ms() - t0;

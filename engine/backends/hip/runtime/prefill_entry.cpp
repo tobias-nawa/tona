@@ -38,6 +38,13 @@ public:
         if (thread_.joinable()) thread_.join();
     }
 
+    // Stop any in-flight look-ahead and drop cached host_ contents before yielding to another request.
+    void pause() {
+        join();
+        if (err_) std::rethrow_exception(std::exchange(err_, nullptr));
+        ahead_at_ = -1;
+    }
+
     // Embedding of tokens at ... at + m - 1 (host memory); starts the following chunk
     const float* get(int at, int m) {
         join();
@@ -76,6 +83,20 @@ private:
     std::exception_ptr err_;
     int ahead_at_ = -1, slot_ = 0;
 };
+
+PrefillYieldState make_yield_state(const backend::PrefillYield& y) {
+    PrefillYieldState s;
+    s.budget_ms = y.budget_ms;
+    s.has_callback = static_cast<bool>(y.fn);
+    s.fixed_window = y.fixed_window;
+    s.test_every = (int)std::max<int64_t>(0, tona::env::integer("TONA_PF_YIELD_TEST_EVERY", 0));
+    if (!s.enabled()) return s;
+    s.slice_start_ms =
+        y.clock_ms
+            ? y.clock_ms()
+            : std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    return s;
+}
 
 }  // namespace
 
@@ -203,13 +224,15 @@ void PrefillRun::run_groups(Mega& m, const PfJob& all, const std::function<void(
     std::vector<float> part;
     for (int i = 0; i < all.n; i += all.plan.group) {
         const int len = std::min(all.plan.group, all.n - i);
-        // Between two groups no loan is out and no kernel runs: the safe point where a long prefill (1M tokens) can
-        // give VRAM back (vram_tick itself checks the stream and the loans)
-        if (i > 0) m.vram_tick();
+        // Between two groups yield if the slice window expired, then let vram_tick() reclaim VRAM when no loan is out
+        if (i > 0) {
+            yield_between_groups(m, all, i);
+            m.vram_tick();
+        }
         set_base(i);
         m.pf_prog_base_ = i;
         PrefillRun(m, {all.tokens + i, len, i + len < all.n ? all.tokens[i + len] : -1, all.nll ? &part : nullptr,
-                       all.win0, all.emb, all.plan})
+                       all.win0, all.emb, all.plan, all.total_n, all.pause_emb, all.yield_state})
             .run();
         if (all.nll)
             for (int k = 0; k < len && i + k < all.n - 1; k++) (*all.nll)[i + k] = part[k];
@@ -239,11 +262,14 @@ void Mega::prefill(const int32_t* tokens, int n, std::vector<float>* nll) {
                      (int)h_.d, pf_host_);
     int base = 0;  // first token of the running group
     const std::function<const float*(int, int)> emb = [&](int j0, int m) { return ahead.get(base + j0, m); };
+    const std::function<void()> pause_emb = [&] { ahead.pause(); };
+    PrefillYieldState ystate = make_yield_state(pf_yield_);
     progress::prefill(0, n);
     pf_pass_ = 0;
     PrefillRun::extras_out(*this, plan, n);
     try {
-        PrefillRun::run_groups(*this, {tokens, n, -1, nll, win0, &emb, plan}, [&](int at) { base = at; });
+        PrefillRun::run_groups(*this, {tokens, n, -1, nll, win0, &emb, plan, n, &pause_emb, &ystate},
+                               [&](int at) { base = at; });
     } catch (...) {
         ahead.join();
         try {
@@ -255,6 +281,9 @@ void Mega::prefill(const int32_t* tokens, int n, std::vector<float>* nll) {
     }
     ahead.join();
     PrefillRun::extras_back(*this);
+    if (ystate.yields > 0 && tona::env::flag("TONA_PF_DEBUG"))
+        std::fprintf(stderr, "Prefill %d tokens: %d mid-prefill yield(s), total overhead %.0f ms\n", n, ystate.yields,
+                     ystate.overhead_ms);
 }
 
 void Mega::inject_draft(const float* feat_rows, int64_t p0, int m) {

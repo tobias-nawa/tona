@@ -89,6 +89,17 @@ struct PrefillRun::LayerLoader {
         if (err) std::rethrow_exception(std::exchange(err, nullptr));
     }
 
+    // Stop the worker cleanly before returning borrowed slots, rethrowing any I/O error the worker recorded.
+    void stop_and_check() {
+        {
+            std::lock_guard<std::mutex> lk(mu);
+            stop = true;
+        }
+        cv.notify_all();
+        if (worker.joinable()) worker.join();
+        if (err) std::rethrow_exception(std::exchange(err, nullptr));
+    }
+
 private:
     void copy_pinned_and_collect(uint32_t l, int b, std::vector<int>& unpin) {
         const LayerCache& LC = M.cache_[l];

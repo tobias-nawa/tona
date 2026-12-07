@@ -24,7 +24,7 @@ inline uint64_t step_hash(uint64_t h, int32_t tok) {
     return h ^ (h >> 31);
 }
 
-class PreemptBackend final : public tona::backend::Backend {
+class PreemptBackend : public tona::backend::Backend {
 public:
     PreemptBackend(int n_seqs, uint32_t vocab, int64_t max_ctx = 128, bool mtp = true)
         : n_seqs_(n_seqs), vocab_(vocab), max_ctx_(max_ctx), mtp_(mtp), slots_((size_t)n_seqs) {
