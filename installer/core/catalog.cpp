@@ -16,7 +16,6 @@ double CatalogEntry::size_gb() const {
 }
 
 std::string default_drafter(const std::string& model) {
-    if (model == "coder-iq1_m") return "mtp";
     if (const CatalogEntry* e = find_entry(model))
         return !e->mtp.empty() ? "mtp" : !e->dflash.empty() ? "dflash" : "none";
     return "none";

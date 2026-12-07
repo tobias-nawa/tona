@@ -15,11 +15,12 @@
 
 namespace tona::install {
 
-enum class Page { Machine, Tasks, Models, Options, Review };
+enum class Page { Machine, Tasks, Review };
 
 struct KnowledgeLanguage {
     const char* id;
     const char* label;
+    bool primary = true;  // shown in the default compact row; false sits under "+ More" unless auto-promoted
 };
 const std::vector<KnowledgeLanguage>& knowledge_languages();
 
@@ -85,7 +86,7 @@ std::vector<TaskModels> task_models(const Selection& sel, const std::string& cls
 bool needs_languages(const Selection& sel);
 Page next_page(Page from, const Selection& sel, bool show_machine = false);
 Page prev_page(Page from, const Selection& sel, bool show_machine = false);
-// The 4 setup pages in order (Machine is prepended only when a hardware warning exists)
+// The 2 setup pages in order (Machine is prepended only when a hardware warning exists)
 std::vector<Page> page_order(const Selection& sel, bool show_machine = false);
 
 // The model the server starts with: the first chosen one; empty if none is chosen

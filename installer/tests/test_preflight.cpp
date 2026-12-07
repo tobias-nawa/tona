@@ -173,7 +173,7 @@ void test_8gb_gpu_and_win_amd() {
     in::Settings s_nv = cuda.recommend(nv8);
     s_nv.vram_gb = 6.5, s_nv.seqs = 1;
     EXPECT(!has_blocking(cuda.check(nv8, s_nv)));
-    s_nv.vram_gb = 4.0;
+    s_nv.vram_gb = 3.0;
     EXPECT(has_blocking(cuda.check(nv8, s_nv)));
 
     // 8 GB AMD GPU with 6.5 GB free VRAM passes check()

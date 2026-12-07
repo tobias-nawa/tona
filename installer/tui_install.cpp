@@ -51,7 +51,7 @@ std::vector<std::string> what_next_lines(const std::vector<std::string>& path_hi
         out.emplace_back(ui::pad(cmd, kCommandWidth) + what);
     };
     if (has_tona_app) row("tona app", "open the local chat and notes app");
-    row("tona", "open the control centre");
+    row("tona", "open the control center");
     row("tona status", "see the state, also over SSH");
     row("tona api", "OpenAI & Anthropic endpoints + API key");
     out.emplace_back(kAgentsTitle);

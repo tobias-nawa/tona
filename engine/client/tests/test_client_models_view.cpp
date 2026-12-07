@@ -66,7 +66,7 @@ void test_models_page_wide() {
     const Lines lines = render(s);
     expect_fits(lines, 132, 32);
     const std::string t = plain(lines);
-    EXPECT(has(t, "│") && has(t, "Our pick for") && has(t, "Weaker at") && has(t, "Licence") && has(t, "1 of 50"));
+    EXPECT(has(t, "│") && has(t, "Recommended for") && has(t, "Weaker at") && has(t, "License") && has(t, "1 of 50"));
     EXPECT(!has(t, "Weaker at Rust"));  // the narrow detail lines are not drawn under the list
     dump("models-50-wide", lines);
 }

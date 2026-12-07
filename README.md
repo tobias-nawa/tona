@@ -42,6 +42,8 @@ Both scripts install per-user (`~/.local/bin/tona` on Linux and macOS, `%LOCALAP
 
 Other hardware: tell your coding agent "optimize Tona for my hardware" ([docs/contribute/optimize-for-your-hardware.md](docs/contribute/optimize-for-your-hardware.md)).
 
+![Guided two-step setup](docs/images/installer-setup.png)
+
 ![Setup model recommendations](docs/images/installer-models.png)
 
 ## Use
@@ -51,7 +53,7 @@ Other hardware: tell your coding agent "optimize Tona for my hardware" ([docs/co
 | `tona` | open the control center (starts setup on first run) |
 | `tona app` | open the local chat and Markdown notes app in a native window (`--browser`, `--no-open`, `url`) |
 | `tona api` | print OpenAI and Anthropic API endpoints (`http://127.0.0.1:8662`) and masked key (`--show-key`) |
-| `tona setup` | run the guided setup again (tasks, languages, models, options) |
+| `tona setup` | run the guided two-step setup again (languages, coding, models, options) |
 | `tona start` / `stop` / `restart` | start, stop, or restart the local server |
 | `tona status` / `doctor` | server status and system checks |
 | `tona models` / `models get` / `use` | list, download, or switch models |

@@ -1,6 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// The first four pages: machine, tasks, languages, models, and the details of a model.
+// Step 1 (Languages & Coding) and the automatic Hardware screen shown only on preflight warnings.
 #include <algorithm>
 #include <cmath>
 #include <format>
@@ -8,7 +8,9 @@
 #include "core/context_plan.h"
 #include "core/describe.h"
 #include "core/preflight.h"
+#include "core/setup/recommend.h"
 #include "core/sys.h"
+#include "ftxui/screen/string.hpp"
 #include "tui.h"
 #include "tui_widgets.h"
 
@@ -33,12 +35,16 @@ const Gpu* shown_gpu(const Hardware& h, const Module* module) {
     return best ? best : (h.gpus.empty() ? nullptr : &h.gpus.front());
 }
 
-std::string gpu_text(const Gpu* g) {
+std::string gpu_label(const Gpu* g) {
     if (!g) return "none found";
     const std::string name = g->name.empty() ? g->arch : g->name;
     // Apple names the chip "Apple M1 Max" already
-    const std::string who = name.starts_with(g->vendor) ? name : g->vendor + " " + name;
-    return std::format("{} · {:.0f} GB", who, std::round(static_cast<double>(g->vram_total) / GIB));
+    return name.starts_with(g->vendor) ? name : g->vendor + " " + name;
+}
+
+std::string gpu_text(const Gpu* g) {
+    if (!g) return "none found";
+    return std::format("{} · {:.0f} GB", gpu_label(g), std::round(static_cast<double>(g->vram_total) / GIB));
 }
 
 std::string model_names_of(const HwBudget& budget) {
@@ -54,6 +60,50 @@ std::string model_names_of(const HwBudget& budget) {
     return out;
 }
 
+void append_spoken_chips(Elements& l, const Selection& sel, bool expanded, int cursor, int max_w) {
+    l.push_back(ui::title("Spoken languages"));
+    const auto& klangs = knowledge_languages();
+    const std::vector<size_t> vis = visible_spoken_indices(sel, expanded);
+    const size_t total = vis.size() + 1;  // +1 for "+ More" / "- Less"
+    Elements row;
+    int used = 0;
+    for (size_t i = 0; i < total; ++i) {
+        const bool here = static_cast<int>(i) == cursor;
+        std::string cell;
+        if (i < vis.size()) {
+            const auto& kl = klangs[vis[i]];
+            cell = ui::cursor(here) + ui::box(contains(sel.knowledge_languages, kl.id)) + " " + kl.label + " ";
+        } else {
+            cell = ui::cursor(here) + (expanded ? "- Less" : "+ More");
+        }
+        const int w = string_width(cell);
+        if (!row.empty() && used + w > max_w) {
+            l.push_back(hbox(std::move(row)));
+            row.clear();
+            used = 0;
+        }
+        row.push_back(i == vis.size() && !here ? ui::dim(cell) : ui::highlight_cell(cell, here));
+        used += w;
+    }
+    if (!row.empty()) l.push_back(hbox(std::move(row)));
+}
+
+void append_coding_chips(Elements& l, const Selection& sel, int base, int cursor) {
+    l.push_back(hbox({ui::title("Coding languages"), ui::dim(" (optional)")}));
+    const auto& chips = coding_chips();
+    for (size_t row = 0; row * 4 < chips.size(); row++) {
+        Elements cols;
+        for (size_t col = 0; col < 4 && row * 4 + col < chips.size(); col++) {
+            const size_t i = row * 4 + col;
+            const bool here = base + static_cast<int>(i) == cursor;
+            const std::string cell =
+                ui::cursor(here) + ui::box(coding_chip_on(sel, i)) + " " + ui::pad(chips[i].label, 11);
+            cols.push_back(ui::highlight_cell(cell, here));
+        }
+        l.push_back(hbox(std::move(cols)));
+    }
+}
+
 }  // namespace
 
 Elements Wizard::machine_rows() {
@@ -64,14 +114,13 @@ Elements Wizard::machine_rows() {
     l.push_back(machine_row("Graphics card", gpu_text(g), gpu_ok ? "ok" : "not supported", gpu_ok));
     l.push_back(machine_row("Processor", std::format("{} · {} {}", h.cpu, h.cores, "cores"), "ok", true));
     l.push_back(machine_row("Memory", std::format("{:.0f} GB", nominal_ram_gb(h)), "ok", true));
-    l.push_back(machine_row(
-        "Free disk", size_text(static_cast<double>(h.disk_free)) + " " + "under " + ui::short_path(target_.dir()), "ok",
-        h.disk_free > 0));
+    l.push_back(machine_row("Free disk",
+                            size_text(static_cast<double>(h.disk_free)) + " under " + ui::short_path(target_.dir()),
+                            "ok", h.disk_free > 0));
     if (g && g->vram_used > 300'000'000)
         l.push_back(machine_row(
-            "Screen",
-            std::format("{} {:.1f} GB, {}", "uses", static_cast<double>(g->vram_used) / 1e9, "Tona leaves it room"),
-            "ok", true));
+            "Screen", std::format("uses {:.1f} GB, tona leaves it room", static_cast<double>(g->vram_used) / 1e9), "ok",
+            true));
     return l;
 }
 
@@ -96,14 +145,12 @@ Elements Wizard::preflight_rows() const {
 Element Wizard::hardware_strip() const {
     const Hardware& h = st_.h;
     const Gpu* g = shown_gpu(h, st_.module);
-    const std::string summary = h.os == "macos"
-                                    ? std::format("{} · {} free · Port {} free", gpu_text(g),
-                                                  size_text(static_cast<double>(h.disk_free)), s().port)
-                                    : std::format("{} · {:.0f} GB RAM · {} free", gpu_text(g), nominal_ram_gb(h),
-                                                  size_text(static_cast<double>(h.disk_free)));
-    const std::string right = show_machine_ ? "Hardware check" : "Hardware ok";
-    const int max_left = std::max(10, cols_ - 4 - static_cast<int>(right.size()) - 2);
-    return hbox({ui::good("✓ "), ui::plain(ui::fit(summary, max_left)), filler(), ui::dim(right)});
+    const double vram_gb = g ? std::round(static_cast<double>(g->vram_total) / GIB) : 0.0;
+    const std::string summary =
+        h.os == "macos" ? std::format("{} · {:.0f} GB unified", gpu_label(g), nominal_ram_gb(h))
+                        : std::format("{} ({:.0f} GB VRAM) · {:.0f} GB RAM", gpu_label(g), vram_gb, nominal_ram_gb(h));
+    const int max_w = std::max(10, cols_ - 4);
+    return hbox({show_machine_ ? ui::warn("! ") : ui::good("✓ "), ui::plain(ui::fit(summary, max_w))});
 }
 
 Element Wizard::machine_body() {
@@ -126,114 +173,56 @@ Element Wizard::machine_body() {
     return vbox(l);
 }
 
-namespace {
-
-Element welcome_banner() {
-    return hbox({ui::tuna_mark(), ui::plain("  "),
-                 vbox({ui::blank(), ui::title("Tona"), ui::dim("Local AI models, set up for your machine"), ui::blank(),
-                       ui::blank()})});
-}
-
-void append_coding_languages(Elements& l, const Selection& sel, int n_tasks, int cursor) {
-    l.push_back(ui::title("Coding languages"));
-    const auto& langs = offer::languages();
-    for (size_t row = 0; row * 4 < langs.size(); row++) {
-        Elements cols;
-        for (size_t col = 0; col < 4 && row * 4 + col < langs.size(); col++) {
-            const size_t i = row * 4 + col;
-            const bool here = n_tasks + static_cast<int>(i) == cursor;
-            const std::string cell =
-                ui::cursor(here) + ui::box(contains(sel.languages, langs[i].id)) + " " + ui::pad(langs[i].label, 12);
-            cols.push_back(ui::highlight_cell(cell, here));
-        }
-        l.push_back(hbox(std::move(cols)));
-    }
-}
-
-void append_knowledge_languages(Elements& l, const Selection& sel, int k_base, int cursor) {
-    l.push_back(ui::title("Knowledge languages"));
-    const auto& klangs = knowledge_languages();
-    Elements kcols;
-    for (size_t i = 0; i < klangs.size(); i++) {
-        const bool here = k_base + static_cast<int>(i) == cursor;
-        const std::string cell = ui::cursor(here) + ui::box(contains(sel.knowledge_languages, klangs[i].id)) + " " +
-                                 ui::pad(klangs[i].label, 12);
-        kcols.push_back(ui::highlight_cell(cell, here));
-    }
-    l.push_back(hbox(std::move(kcols)));
-}
-
-}  // namespace
-
 Element Wizard::tasks_body() {
-    const bool compact = interactive_ && rows_ < 26;
+    const int n_spoken = static_cast<int>(visible_spoken_indices(st_.selection, more_languages_).size()) + 1;
     Elements l;
-    if (interactive_) {
-        l.push_back(welcome_banner());
-        if (!compact) l.push_back(ui::blank());
-    }
+    l.push_back(ui::title("Set up tona"));
     l.push_back(hardware_strip());
-    if (!compact) l.push_back(ui::blank());
-    l.push_back(ui::spread("What do you want to do?", "several possible"));
-    const std::vector<int> rows = task_rows();
-    const int n_tasks = static_cast<int>(rows.size());
-    for (size_t i = 0; i < offer::tasks().size(); i++) {
-        const offer::Task& t = offer::tasks()[i];
-        const auto at = std::find(rows.begin(), rows.end(), static_cast<int>(i));
-        const bool here = at != rows.end() && static_cast<int>(at - rows.begin()) == cursor_;
-        const std::string head = ui::cursor(here) +
-                                 (t.available ? ui::box(contains(st_.selection.tasks, t.id)) : "[–]") + " " +
-                                 ui::pad(t.label, 24);
-        if (t.available && at != rows.end()) {
-            Element row = here ? ui::plain(head + t.help) : hbox({ui::plain(head), ui::dim(t.help)});
-            l.push_back(ui::highlight(std::move(row), here));
-        } else if (t.available) {
-            l.push_back(
-                ui::dim("[–] " + ui::pad(t.label, 24) + "not on " + this_machine(st_.h.os == "macos") + " yet"));
-        } else {
-            l.push_back(ui::dim(head + ui::fit(t.coming_note, 79 - 31)));
-        }
+    l.push_back(ui::blank());
+    append_spoken_chips(l, st_.selection, more_languages_, cursor_, cols_);
+    l.push_back(ui::blank());
+    append_coding_chips(l, st_.selection, n_spoken, cursor_);
+    if (!message_.empty()) {
+        l.push_back(ui::blank());
+        l.push_back(ui::warn(message_));
     }
-    if (!compact) l.push_back(ui::blank());
-    append_coding_languages(l, st_.selection, n_tasks, cursor_);
-    if (!compact) l.push_back(ui::blank());
-    append_knowledge_languages(l, st_.selection, n_tasks + static_cast<int>(offer::languages().size()), cursor_);
-    if (!message_.empty()) l.push_back(ui::warn(message_));
     return vbox(l);
 }
 
 namespace {
 
-void toggle_tasks_cursor(Selection& sel, const std::vector<int>& rows, int cursor, const HwBudget& budget) {
-    const int n_tasks = static_cast<int>(rows.size());
-    const int n_langs = static_cast<int>(offer::languages().size());
-    if (cursor < n_tasks)
-        toggle_task(sel, offer::tasks()[rows[cursor]].id, budget);
-    else if (cursor < n_tasks + n_langs)
-        toggle_language(sel, offer::languages()[static_cast<size_t>(cursor - n_tasks)].id);
-    else
-        toggle_knowledge_language(sel, knowledge_languages()[static_cast<size_t>(cursor - n_tasks - n_langs)].id);
+int move_step1_cursor(int cursor, int n_spoken, int total, const Event& e) {
+    if (e == Event::Tab) return (cursor + 1) % total;
+    if (e == Event::TabReverse) return (cursor + total - 1) % total;
+    if (ui::is_right(e)) return std::min(total - 1, cursor + 1);
+    if (ui::is_left(e)) return std::max(0, cursor - 1);
+    if (ui::is_down(e)) return cursor < n_spoken ? n_spoken + std::min(cursor, 3) : std::min(total - 1, cursor + 4);
+    if (ui::is_up(e)) {
+        if (cursor >= n_spoken && cursor < n_spoken + 4) return std::min(n_spoken - 1, cursor - n_spoken);
+        return cursor >= n_spoken + 4 ? cursor - 4 : cursor;
+    }
+    return -1;
 }
 
 }  // namespace
 
 bool Wizard::key_tasks(const Event& e) {
-    const std::vector<int> rows = task_rows();
-    const int n_tasks = static_cast<int>(rows.size());
-    const int n_langs = static_cast<int>(offer::languages().size());
-    const int total = n_tasks + n_langs + static_cast<int>(knowledge_languages().size());
-    if (ui::is_right(e) && cursor_ + 1 < total) return ++cursor_, true;
-    if (ui::is_left(e) && cursor_ > 0) return --cursor_, true;
-    if (ui::is_down(e)) {
-        const int step = cursor_ >= n_tasks && cursor_ < n_tasks + n_langs ? 4 : 1;
-        return cursor_ = std::min(total - 1, cursor_ + step), true;
-    }
-    if (ui::is_up(e)) {
-        const int step = cursor_ >= n_tasks + 4 && cursor_ < n_tasks + n_langs ? 4 : 1;
-        return cursor_ = std::max(0, cursor_ - step), true;
-    }
-    if (ui::is_space(e)) {
-        toggle_tasks_cursor(st_.selection, rows, cursor_, st_.match.budget);
+    const std::vector<size_t> vis = visible_spoken_indices(st_.selection, more_languages_);
+    const int more_idx = static_cast<int>(vis.size());
+    const int n_spoken = more_idx + 1;
+    const int total = n_spoken + static_cast<int>(coding_chips().size());
+    if (const int moved = move_step1_cursor(cursor_, n_spoken, total, e); moved >= 0) return cursor_ = moved, true;
+    if (ui::is_space(e) || (e == Event::Return && cursor_ == more_idx)) {
+        if (cursor_ == more_idx) {
+            more_languages_ = !more_languages_;
+            cursor_ =
+                std::min(cursor_, static_cast<int>(visible_spoken_indices(st_.selection, more_languages_).size()));
+            return true;
+        }
+        if (cursor_ < more_idx)
+            toggle_knowledge_language(st_.selection, knowledge_languages()[vis[static_cast<size_t>(cursor_)]].id);
+        else
+            toggle_coding_chip(st_.selection, static_cast<size_t>(cursor_ - n_spoken), st_.match.budget);
         s() = apply_selection(s(), st_.selection);
         return message_.clear(), true;
     }

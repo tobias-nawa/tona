@@ -1,9 +1,9 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Terminal wizard of the installer (FTXUI): four steps (Tasks & Languages, Models, Options, Review) plus an automatic
-// Machine screen on preflight failure, pre-filled so that Enter alone gives a good setup, 80 x 24, the same keys on
-// every page. The advanced settings (drafter, context, conversations, key, service, command) sit behind the key `e`,
-// also pre-filled. What the pages decide is in core/flow.h; this file only shows it and takes keys.
+// Terminal wizard of the installer (FTXUI): 2-step progressive disclosure (Languages & Coding, Recommended for you
+// with all supported models inline) plus an automatic Hardware screen on preflight failure, 80 x 24, consistent keys.
+// Options (context, agents, room, directory, server) sit behind `o`, deeper engine tuning behind `e`, details behind
+// `i`.
 #pragma once
 
 #include <atomic>
@@ -22,6 +22,7 @@
 #include "core/progress.h"
 #include "core/report.h"
 #include "core/room.h"
+#include "core/setup/recommend.h"
 #include "core/shell_path.h"
 #include "core/space.h"
 #include "core/start.h"
@@ -41,8 +42,8 @@ std::vector<std::string> what_next_lines(const std::vector<std::string>& path_hi
 // The agent programs (claude, opencode, junie, pi) found on PATH
 std::vector<std::string> installed_agents();
 
-// What the screen shows besides the pages
-enum class View { Pages, Details, Advanced, Help, NoGpu, NoSpace, Failed };
+// What the screen shows besides the 2 main pages
+enum class View { Pages, Options, Details, Advanced, Help, NoGpu, NoSpace, Failed };
 
 // State of one step while the installation runs
 enum class StepState { Waiting, Running, Done, Failed };
@@ -77,7 +78,7 @@ public:
     void set_size(int cols, int rows) { cols_ = cols, rows_ = rows; }
     void set_interactive(bool on) { interactive_ = on; }
     ftxui::Screen screen_image() { return ui::render_screen(frame(body(), keys_element()), cols_, rows_); }
-    // The model page shows these models instead of the offer data (tests with many models)
+    // The all-models picker shows these models instead of the offer data (tests with many models)
     void use_models(list::ListInput in) { models_override_ = std::move(in); }
     const Settings& settings() const { return st_.settings; }
 
@@ -89,14 +90,13 @@ private:
     // rendering (tui.cpp)
     ftxui::Element render();
     ftxui::Element frame(const ftxui::Element& body, ftxui::Element keys);
-    ftxui::Element crumbs();
     ftxui::Element too_small(int w, int h);
     std::string page_name(Page p) const;
     ftxui::Element body();
     ftxui::Element keys_element();
     int page_keys() const;
 
-    // pages (tui_pages.cpp)
+    // Step 1 and hardware pages (tui_pages.cpp)
     ftxui::Element machine_body();
     ftxui::Element hardware_strip() const;
     ftxui::Elements machine_rows();
@@ -109,7 +109,7 @@ private:
     Estimate model_estimate(const std::string& id) const;
     bool key_tasks(const ftxui::Event& e);
 
-    // the model page (tui_models.cpp)
+    // shared model helpers and legacy list view (tui_models.cpp)
     ftxui::Element models_body();
     ftxui::Elements model_notes() const;
     ftxui::Element model_totals(const std::string& dir) const;
@@ -118,9 +118,9 @@ private:
     list::Item model_item(const offer::ModelCard& c, const std::string& dir, size_t index) const;
     bool key_models(const ftxui::Event& e);
     bool key_model_row(const ftxui::Event& e, const list::ListInput& in);
-    bool searching() const { return page_ == Page::Models && view_ == View::Pages && list_.typing; }
+    bool searching() const { return false; }
 
-    // options and advanced settings (tui_room.cpp)
+    // options behind `o` and advanced settings behind `e` (tui_room.cpp)
     ftxui::Element options_body();
     ftxui::Element advanced_body();
     bool key_options(const ftxui::Event& e);
@@ -130,18 +130,24 @@ private:
     void change_option_row(int dir);
     int advanced_rows() const;
 
-    // states and the review page (tui_states.cpp)
+    // Step 2 (Recommended for you) and states (tui_states.cpp)
+    std::vector<SetupRec> step2_rows() const;
+    ftxui::Element step2_row(const SetupRec& row, bool here, int role_w) const;
+    ftxui::Element step2_download_line(const std::string& dir) const;
     ftxui::Element review_body();
     ftxui::Element help_body();
     ftxui::Element no_gpu_body();
     ftxui::Element no_space_body();
     ftxui::Element failed_body();
     bool key_review(const ftxui::Event& e);
+    bool key_review_installing(const ftxui::Event& e);
+    void toggle_step2_cursor(const std::vector<SetupRec>& rows);
     bool key_no_space(const ftxui::Event& e);
     bool key_failed(const ftxui::Event& e);
     bool key_no_gpu(const ftxui::Event& e);
     void sync_view();
-    void adopt_language_models();  // the model page starts with what the language page proposed
+    std::string step1_signature() const;
+    void sync_step2_models(bool force);
     void check_space();
     void recheck_space();
     void apply_space_option(size_t i);
@@ -154,7 +160,6 @@ private:
     void enter_page(Page p);
     void forward();
     void back();
-    std::vector<int> task_rows() const;  // indexes of the tasks that can be switched
 
     // installation (tui_install.cpp)
     void start_install();
@@ -185,30 +190,29 @@ private:
     };
 
     // Largest members first: no padding holes (clang-analyzer-optin.performance.Padding)
-    // The bar over all downloads: bytes to fetch in all, bytes of the finished steps, the total of the running step
     uint64_t dl_total_ = 0, dl_base_ = 0, dl_step_total_ = 0;
     std::chrono::steady_clock::time_point started_ = std::chrono::steady_clock::now(), last_progress_ = started_;
     std::thread worker_;
     std::vector<Package> pk_;
     std::vector<SpaceOption> space_opts_;
     std::vector<Place> places_;
-    std::vector<std::string> seen_languages_;            // coding languages whose proposal is already on the model page
-    std::vector<std::string> seen_knowledge_languages_;  // knowledge languages whose proposal is already adopted
-    std::vector<std::string> unfit_;                     // proposed models that stay off because the drive is too small
+    std::vector<SetupRec> recs_;
+    std::vector<std::string> unfit_;  // proposed models that stay off because the drive is too small
     std::vector<FinishRow> finish_;
     std::vector<std::string> finish_errors_;  // what a failed Finish task said; the page stays until Enter succeeds
-    std::vector<Step> plan_;                  // the steps, computed when the last page is entered
+    std::vector<Step> plan_;                  // the steps, computed when install starts
     std::vector<StepState> state_;
     std::vector<std::string> step_out_;  // what the running step said (guarded by log_mu_): shown if it fails
     Progress progress_;
     std::string edit_;
     std::string message_;  // one line below the page: why Enter did nothing
     std::string current_;
+    std::string step1_sig_;  // tracks Step 1 inputs so Step 2 recomputes only when Step 1 changes
     StepRunner runner_ = [](const Step& st, const std::string& repo, const LineFn& l) { return run_step(st, repo, l); };
     std::mutex log_mu_;
     std::deque<std::string> log_;
     RateMeter total_meter_;
-    list::ListState list_;  // the model page: sort, search, cursor
+    list::ListState list_;  // the all-models picker: sort, search, cursor
     std::optional<list::ListInput> models_override_;
     ftxui::ScreenInteractive screen_ = ftxui::ScreenInteractive::Fullscreen();
     RateMeter meters_[2];  // one per phase: the download rate survives a hash pass in between
@@ -219,8 +223,10 @@ private:
     Page page_ = Page::Tasks;
     View view_ = View::Pages;
     View before_help_ = View::Pages;
+    View before_details_ = View::Pages;
+    View before_advanced_ = View::Pages;
     int cols_ = ui::kWidth, rows_ = ui::kHeight;  // the terminal, at least 80 x 24
-    int cursor_ = 0;                              // row on the current page or state
+    int cursor_ = 0;                              // row/chip on the current page or state
     int adv_cursor_ = 0;                          // row in the advanced settings
     Priority priority_ = Priority::Balanced;
     std::atomic<int> result_ = 0;
@@ -230,13 +236,14 @@ private:
     bool show_log_ = false;
     std::atomic<bool> fetch_failed_ = false;  // the installation stopped at a download
     bool server_only_ = false;
-    bool editing_ = false;  // a number is being typed in the advanced settings
+    bool editing_ = false;  // a number or path is being typed
     bool finish_built_ = false, finish_applied_ = false;
     bool installing_ = false;
     std::atomic<bool> finished_ = false;
-    bool has_progress_ = false;  // a step reports numbers (guarded by log_mu_)
-    bool exited_ = false;        // screen_.Exit() was asked (a screen that never ran cannot say so)
-    bool interactive_ = false;   // true only when running on an interactive TTY (Wizard::run)
+    bool has_progress_ = false;    // a step reports numbers (guarded by log_mu_)
+    bool exited_ = false;          // screen_.Exit() was asked (a screen that never ran cannot say so)
+    bool interactive_ = false;     // true only when running on an interactive TTY (Wizard::run)
+    bool more_languages_ = false;  // "+ More" expanded on Step 1 spoken languages
 
     Settings& s() { return st_.settings; }
     const Settings& s() const { return st_.settings; }

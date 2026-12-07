@@ -1,21 +1,19 @@
 # Setup (`tona setup`)
 
-`tona` starts the guided setup when nothing is installed yet; `tona setup` runs it again. On Linux, `install.sh` downloads `tona` into a temporary directory, detects AMD or NVIDIA GPUs, installs the matching signed backend automatically, and cleans up on exit. Setup detects your hardware, recommends models that fit your GPU memory and RAM with estimated speeds, and downloads and verifies only what you choose. Four pre-filled steps (**Tasks & Languages**, **Models**, **Options**, **Review**), so pressing Enter alone gives a working setup; nothing large is downloaded unasked. Every step also works from the command line. Install guide: [docs/install.md](../install.md), [README](../../README.md#install).
+`tona` starts the guided setup when nothing is installed yet; `tona setup` runs it again. On Linux, `install.sh` downloads `tona` into a temporary directory, detects AMD or NVIDIA GPUs, installs the matching signed backend automatically, and cleans up on exit. Setup detects your hardware, recommends models that fit your GPU memory and RAM with estimated speeds, and downloads and verifies only what you choose. Two pre-filled steps (**Languages & Coding**, **Recommended**) show all supported models directly with options (`o`) one keypress away. Every step also works from the command line. Install guide: [docs/install.md](../install.md), [README](../../README.md#install).
 
-## The four steps
+## The two steps
 
-When your hardware is ready, setup skips straight to step 1 with a one-line hardware confirmation at the top (the hardware screen appears automatically only if a driver or GPU check needs attention):
+When your hardware is ready, setup opens directly on step 1 with a one-line hardware summary at the top (the hardware screen appears automatically only if a driver or GPU check needs attention):
 
 | Step | What it asks | Pre-filled |
 |---|---|---|
-| 1. Tasks & Languages | what you want to do (coding, knowledge) and your coding and spoken languages | coding and knowledge |
-| 2. Models | models ranked for your hardware in one list (recommended, also fits, too large) with size, estimated decode speed, and fit; total download at the bottom | the recommendations |
-| 3. Options | memory Tona may use, priority when sharing the PC, who may connect, start at login | balanced, this PC only, no autostart |
-| 4. Review | download list, licenses, steps, progress, and next commands | |
+| 1. Languages & Coding | spoken languages (`English`, `Deutsch`, `Français`, `Español`, `Italiano`, plus `+ More` for global languages) and optional coding languages (`Python`, `JS / TS`, `Rust`, `Go`, `C#`, `C / C++`, `None`) | English plus OS locale, `None` for coding |
+| 2. Recommended | all supported models inline: `Recommended` pre-checked on top followed by a `More models` divider, with role, size, decode speed, and a detail line showing write and read speeds plus license for the focused model | minimal covering set |
 
-**Keys:** Enter main action, arrows or `j` `k` move, Space on/off, Esc or Backspace back, `?` help, `q` quit (not while a
-step runs), `/` search, `s` sort (recommended, size, speed, newest, name), `h` hide too large, `1`-`6` purposes, `i` model details, `e` advanced settings, `p` recheck free space, `l` log. Below 80 x 24 only a "too small"
-notice shows. From 110 columns the model page shows a detail pane beside the list. `NO_COLOR` switches colors off.
+Press `o` on step 2 to adjust parallel agents, context per agent, RAM room priority, install directory, login start, idle unload, server access, port, and API key (`e` opens deeper engine tuning; `i` opens full model details).
+
+**Keys:** Enter continue or install & start, arrows or `Tab` move, Space toggle, `o` options, `i` model details, `e` advanced engine tuning, Esc or Backspace back, `?` help, `q` quit (not while a step runs), `p` recheck free space, `l` log. Below 80 x 24 only a "too small" notice shows. `NO_COLOR` switches colors off; classic Windows PowerShell (`conhost.exe` without `WT_SESSION` or `TERM_PROGRAM`) uses reverse-video highlights so selections stay readable on a blue background.
 
 A language without measurement says "still open". Download time assumes 100 Mbit/s. Speeds are ranges:
 [speed estimate](#speed-estimate).

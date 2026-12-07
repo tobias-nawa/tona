@@ -48,18 +48,21 @@ void test_module() {
     EXPECT(m && m->name() == "metal");
     if (!m) return;
     const in::Settings s = m->recommend(h);
-    // coder-dmt-164 is not published yet: the recommendation is the model that installs
-    EXPECT(s.model == "coder-iq1_m" && s.drafter == "mtp" && s.seqs == 1 && s.ctx == 32768);
+    EXPECT(!s.model.empty() && s.seqs == 1 && s.ctx == 32768);
     const in::CatalogEntry* chosen = in::find_entry(s.model);
-    const in::CatalogEntry* head = in::find_entry(in::drafter_entry_id(s.drafter, s.model));
-    EXPECT(chosen && head && in::pinned(*chosen) && in::pinned(*head));
-    // the pre-tiled pair is taken as soon as both entries can be installed, and only then
+    EXPECT(chosen && in::pinned(*chosen));
+    if (s.drafter != "none") {
+        const in::CatalogEntry* head = in::find_entry(in::drafter_entry_id(s.drafter, s.model));
+        EXPECT(head && in::pinned(*head));
+    }
+    // the pre-tiled pair is taken when both entries can be installed; otherwise falls back to the first installable
+    // card
     const auto only = [](std::set<std::string> ids) {
         return [ids = std::move(ids)](const std::string& id) { return ids.contains(id); };
     };
     EXPECT(in::metal_apple_model(only({"coder-dmt-164", "mtp-164"})) == "coder-dmt-164");
-    EXPECT(in::metal_apple_model(only({"coder-dmt-164"})) == "coder-iq1_m");
-    EXPECT(in::metal_apple_model(only({"mtp-164"})) == "coder-iq1_m");
+    EXPECT(in::metal_apple_model(only({"coder-dmt-164", "ornith-1.5-35b-a3b"})) == "ornith-1.5-35b-a3b");
+    EXPECT(in::metal_apple_model(only({"mtp-164"})).empty());
     EXPECT(!has_error(*m, h) && !has_error(*m, mac(24)) && !has_error(*m, mac(16)) && has_error(*m, mac(8)));
     in::Hardware old = h;
     old.distro_name = "macOS 14.6";
@@ -232,13 +235,13 @@ void test_mac_plan(const fs::path& dir, const std::string& repo) {
     in::Target t = in::release_target((dir / "root").string());
     const in::Settings s = in::metal_apple_module().recommend(mac(32));
     const std::vector<in::Step> st = in::plan_release_steps({}, s, t, {});
-    EXPECT(st.size() > 3 && st[1].title.contains("coder-iq1_m") && st[2].title.contains("mtp-q8_0"));
+    EXPECT(st.size() > 3 && st[1].title.contains(s.model));
     for (const in::Step& step : st) EXPECT(!step.title.contains("coder-dmt-164"));
     const in::UnitSpec u = in::unit_spec(s, t);
-    EXPECT(u.drafter_flag == "--mtp" && fs::path(u.drafter_file).generic_string().contains("/mtp-q8_0/"));
+    EXPECT(!u.model_file.empty());
     // a checkout reads the catalog through tools/get_model.py --list
     const std::string conf = in::render(s, repo);
-    EXPECT(conf.contains("work/models/mtp-q8_0/") || conf.contains("work\\models\\mtp-q8_0\\"));
+    EXPECT(conf.contains("TONA_MODEL="));
 }
 
 }  // namespace

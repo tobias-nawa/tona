@@ -1,7 +1,8 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// The wizard of `tona setup` operated by keys, end to end in the process: what a person sees after each key. One group
-// per flow (model list, settings, confirm, cancel, the error pages, other machines). Usage: test_tui_flows
+// The 2-step wizard of `tona setup` operated by keys, end to end in the process: what a person sees after each key.
+// Covers Step 1 -> Step 2 -> `c` all models -> `o` options -> `e` advanced -> install -> Finish, cancel, errors,
+// Windows and Mac machines. Usage: test_tui_flows
 #include <future>
 #include <string>
 
@@ -12,121 +13,152 @@ using namespace tona::test::tui;
 
 namespace {
 
-constexpr const char* kToModels = "enter";  // 1 Tasks & Languages -> 2 Models (Machine auto-skipped when hw ok)
-
-void test_first_page_and_back() {
+void test_two_step_navigation_and_overlays() {
     Session s(amd_pc());
-    SEE(s, "What do you want to do?");
-    SEE(s, "Hardware ok");
-    SEE(s, "Coding languages");
-    SEE(s, "Knowledge languages");
-    SEE(s, "1/4");
-    s.keys("esc backspace");  // nothing is before step 1 when Machine was auto-skipped
-    SEE(s, "1/4");
+    SEE(s, "Set up tona");
+    SEE(s, "1 / 2");
+    SEE(s, "Spoken languages");
+    SEE(s, "English");
+    SEE(s, "Deutsch");
+    SEE(s, "Français");
+    SEE(s, "Español");
+    SEE(s, "Italiano");
+    SEE(s, "+ More");
+    NOT_SEE(s, "Other");
+    SEE(s, "Coding languages (optional)");
+    SEE(s, "[x] None");
+    NOT_SEE(s, "Matched for your setup");
+    s.keys("esc backspace");  // nothing before Step 1 when Hardware was auto-skipped
+    SEE(s, "1 / 2");
+
+    // Enter with coding = None -> Step 2 knowledge-only (1 pre-checked model + all 7 inline under More models)
     s.keys("enter");
-    SEE(s, "2/4");
-    SEE(s, "Models — recommended pre-selected on top");
+    SEE(s, "2 / 2");
+    SEE(s, "Recommended");
+    SEE(s, "── More models");
+    SEE(s, "[x] Ornith");
+    SEE(s, "[ ] Inkling Mini");
+    SEE(s, "[ ] Qwen4 35B");
+    SEE(s, "[ ] Kolibri 1.1");
+    SEE(s, "[ ] Ministral 3 14B");
+    SEE(s, "[ ] Bolt");
+    SEE(s, "[ ] Coder");
+    SEE(s, "tok/s write");
+    SEE(s, "tok/s read");
+    SEE(s, "Download: 21.7 GB (1 model)");
+    SEE(s, "OpenAI & Anthropic API");
+    NOT_SEE(s, "Local only");
+    NOT_SEE(s, "c all models");
+
+    // `o` options -> `e` advanced -> Esc -> Esc back to Step 2
+    s.keys("o");
+    SEE(s, "Parallel agents");
+    SEE(s, "Context per agent");
+    SEE(s, "Room");
+    SEE(s, "Directory");
+    s.keys("e");
+    SEE(s, "RAM limit of the engine");
     s.keys("esc");
-    SEE(s, "1/4");
+    SEE(s, "Parallel agents");
+    s.keys("esc");
+    SEE(s, "── More models");
+
+    // Esc back to Step 1
+    s.keys("esc");
+    SEE(s, "1 / 2");
+    SEE(s, "Spoken languages");
+}
+
+void test_coding_chip_selection_updates_step2() {
+    Session s(amd_pc());
+    s.keys("down space");  // select Python -> clears None
+    SEE(s, "[x] Python");
+    SEE(s, "[ ] None");
+    s.keys("enter");
+    SEE(s, "2 / 2");
+    SEE(s, "[x] Inkling Mini");
+    SEE(s, "[x] Ornith");
+    SEE(s, "Download: 33.6 GB (2 models)");
+
+    // Back to Step 1, select None -> clears Python -> Step 2 returns to knowledge-only (Inkling Mini unchecked)
+    s.keys("esc down down right right space");
+    SEE(s, "[ ] Python");
+    SEE(s, "[x] None");
+    s.keys("enter");
+    SEE(s, "Download: 21.7 GB (1 model)");
+    SEE(s, "[ ] Inkling Mini");
 }
 
 void test_hardware_warning_shows_machine_page() {
     in::Hardware h = amd_pc();
-    h.kfd_access = false;  // preflight fails -> full Machine stop screen appears automatically
+    h.kfd_access = false;  // preflight fails -> Hardware stop screen appears automatically
     Session s(h);
     SEE(s, "Your machine");
     SEE(s, "Preflight");
-    SEE(s, "1/5");
+    SEE(s, "1 / 3");
     s.keys("enter");
-    SEE(s, "2/5");
-    SEE(s, "What do you want to do?");
+    SEE(s, "2 / 3");
+    SEE(s, "Spoken languages");
 }
 
-void test_tasks_need_one() {
+void test_spoken_language_required() {
     Session s(amd_pc());
-    SEE(s, "What do you want to do?");
-    s.keys("space down space");  // both tasks off
-    s.keys("enter");
-    SEE(s, "Choose at least one task.");
-    s.keys("up space enter");  // coding on again -> 2 Models
-    SEE(s, "2/4");
+    s.keys("space enter");  // uncheck English with None coding -> warning
+    SEE(s, "Choose at least one spoken language.");
+    SEE(s, "1 / 2");
+    s.keys("space enter");  // English back on -> Step 2
+    SEE(s, "2 / 2");
 }
 
-void test_model_list_moves_and_toggles() {
+void test_all_models_moves_toggles_and_details() {
     Session s(amd_pc());
-    s.keys(kToModels);
-    SEE(s, "1 of 7");
-    SEE(s, "Inkling Mini");
+    s.keys("down space enter");  // select Python -> Step 2 with all 7 models inline
+    SEE(s, "[x] Inkling Mini");
+    SEE(s, "[x] Ornith");
+    SEE(s, "── More models");
     SEE(s, "Qwen4 35B");
     SEE(s, "Kolibri 1.1");
     SEE(s, "Ministral 3 14B");
-    s.keys("down");
-    SEE(s, "2 of 7");
-    s.keys("down down down down down down");  // ends at the last row
-    SEE(s, "7 of 7");
-    s.keys("k");
-    SEE(s, "6 of 7");
-    s.keys("j");
-    SEE(s, "7 of 7");
-    s.keys("up up up up up up");  // back to the first
-    SEE(s, "1 of 7");
-    SEE(s, "To download 33.6 GB");
-    s.keys("down down space");  // 3rd model (Coder) on
-    SEE(s, "[x] Coder");
-    SEE(s, "To download 96.2 GB");
-    s.keys("space");
-    SEE(s, "[ ] Coder");
-    SEE(s, "To download 33.6 GB");
-}
-
-void test_model_details_and_none_chosen() {
-    Session s(amd_pc());
-    s.keys(kToModels);
-    s.keys("i");
+    s.keys("down down space");  // toggle 3rd model (under More models) on
+    SEE(s, "3 models");
+    s.keys("space");  // toggle back off
+    SEE(s, "2 models");
+    s.keys("i");  // details of focused model
     SEE(s, "Anchor: measured on RX 9060 XT 16 GB");
     s.keys("esc");
-    SEE(s, "Models — recommended pre-selected on top");
+    SEE(s, "── More models");
     NOT_SEE(s, "Anchor:");
-    s.keys("space down space");  // Coder and Bolt off
-    s.keys("enter");
-    SEE(s, "Choose at least one model.");
-    SEE(s, "2/4");
-    s.keys("up space enter");
-    SEE(s, "3/4");
 }
 
-void test_options_and_advanced() {
+void test_step2_none_chosen_blocked() {
     Session s(amd_pc());
-    s.keys(kToModels);
     s.keys("enter");
-    SEE(s, "3/4");
-    SEE(s, "Start at login");
-    SEE(s, "Unload when idle");
-    SEE(s, "Server access");
+    SEE(s, "[x] Ornith");
+    s.keys("space enter");  // uncheck Ornith -> blocked
+    SEE(s, "Choose at least one model.");
+    SEE(s, "2 / 2");
+}
+
+void test_options_and_advanced_controls() {
+    Session s(amd_pc());
+    s.keys("enter o");
     EXPECT(!s.wizard().settings().service);
     EXPECT(s.wizard().settings().idle_unload);
     EXPECT(!s.wizard().settings().network);
     EXPECT(s.wizard().settings().api_key);
-    s.keys("down space");  // toggle Unload when idle off
+    s.keys("right");  // Parallel agents 2 -> 3
+    EXPECT(s.wizard().settings().seqs == 3);
+    s.keys("down down right");  // Room balanced -> tona first
+    EXPECT(s.wizard().settings().priority == "tona");
+    s.keys("down down down space");  // Unload when idle -> off
     EXPECT(!s.wizard().settings().idle_unload);
-    s.keys("down space");  // Server access -> Network / LAN (0.0.0.0)
+    s.keys("down space");  // Server access -> Network / LAN
     EXPECT(s.wizard().settings().network && s.wizard().settings().api_key);
     s.keys("down down space");  // try to toggle API key off while LAN is on -> blocked
     EXPECT(s.wizard().settings().api_key);
     SEE(s, "API key is required when Network access is enabled.");
-    s.keys("e");
-    SEE(s, "Parallel agents");
-    SEE(s, "(•) 2");
-    s.keys("right");
-    SEE(s, "(•) 3");
-    EXPECT(s.wizard().settings().seqs == 3);
-    s.keys("left left");
-    SEE(s, "(•) 1");
     s.keys("esc");
-    NOT_SEE(s, "Parallel agents");
-    SEE(s, "Start at login");
-    s.keys("esc");
-    SEE(s, "2/4");
+    SEE(s, "── More models");
 }
 
 void test_help_overlay() {
@@ -137,32 +169,26 @@ void test_help_overlay() {
     s.keys("enter");  // swallowed: help is not a page
     SEE(s, "Help");
     s.keys("esc");
-    SEE(s, "What do you want to do?");
+    SEE(s, "Spoken languages");
     EXPECT(!s.wizard().done());
 }
 
 void test_confirm_runs_the_steps() {
     Session s(amd_pc());
-    s.keys(kToModels);
-    s.keys("enter enter");
-    SEE(s, "Ready to install");
-    SEE(s, "Download and verify: Inkling Mini ·");
-    s.keys("e");  // Advanced from the last page, back again
-    SEE(s, "Parallel agents");
-    s.keys("esc");
-    SEE(s, "Ready to install");
-    s.keys("enter");
+    s.keys("down space enter");  // Python -> Step 2 (Inkling Mini + Ornith)
+    SEE(s, "── More models");
+    s.keys("enter");  // start install directly from Step 2
     s.wizard().wait_installed();
     SEE(s, "Tona is installed");
     SEE(s, "Last two things");
-    EXPECT(!std::filesystem::exists(s.home() / ".zshrc"));  // nothing is written before Enter
+    EXPECT(!std::filesystem::exists(s.home() / ".zshrc"));
     s.keys("enter");
     SEE(s, "What next");
     NOT_SEE(s, "tona app");
     NOT_SEE(s, "tona-app");
     SEE(s, "OpenAI API");
 #ifndef _WIN32
-    EXPECT(std::filesystem::exists(s.home() / ".zshrc"));  // Windows edits the user PATH instead of a profile
+    EXPECT(std::filesystem::exists(s.home() / ".zshrc"));
 #endif
     s.keys("enter");
     EXPECT(s.wizard().done());
@@ -176,11 +202,10 @@ void test_cancel() {
     }
     {
         Session s(amd_pc());
-        s.keys(kToModels);
-        s.keys("q");  // from any page
+        s.keys("enter q");
         EXPECT(s.wizard().done());
     }
-    {  // while a step runs: q does not stop it, it says so; the run ends by itself
+    {
         Session s(amd_pc());
         std::promise<void> go;
         std::shared_future<void> gate = go.get_future().share();
@@ -188,10 +213,9 @@ void test_cancel() {
             gate.wait();
             return 0;
         });
-        s.keys(kToModels);
-        s.keys("enter enter enter");
+        s.keys("enter enter");  // Step 1 -> Step 2 -> install
         SEE(s, "Setting up Tona");
-        s.keys("esc");  // back is refused while installing
+        s.keys("esc");
         SEE(s, "Setting up Tona");
         s.keys("q");
         SEE(s, "Still running. Ctrl+C ends after the current step");
@@ -209,13 +233,12 @@ void test_failed_step_offers_resume() {
         l("Failed: connection reset by peer");
         return 1;
     });
-    s.keys(kToModels);
-    s.keys("enter enter enter");
+    s.keys("enter enter");
     s.wizard().wait_installed();
     SEE(s, "Download failed");
     SEE(s, "connection reset by peer");
     SEE(s, "Resume");
-    s.keys("down enter");  // Quit; the next run goes on
+    s.keys("down enter");
     EXPECT(s.wizard().done());
 }
 
@@ -235,41 +258,24 @@ void test_no_gpu() {
 
 void test_not_enough_space() {
     in::Hardware h = amd_pc();
-    h.disk_free = static_cast<int64_t>(25e9);  // Inkling Mini fits, Inkling Mini and Bolt do not
+    h.disk_free = static_cast<int64_t>(25e9);  // Inkling Mini + Ornith (33.6 GB) do not fit; 1 model fits
     Session s(h);
-    s.keys(kToModels);
-    s.keys("enter");
+    s.keys("down space enter enter");  // Python -> Step 2 (2 models) -> Enter -> Not enough space
     SEE(s, "Not enough space:");
     SEE(s, "Nothing is downloaded before it fits.");
-    s.keys("esc");  // back to the list
-    SEE(s, "Models — recommended pre-selected on top");
-    s.keys("down space enter");  // Bolt off: fits
-    SEE(s, "3/4");
+    s.keys("esc");
+    SEE(s, "── More models");
+    s.keys("down space enter");  // uncheck Ornith -> only Inkling Mini (11.9 GB) -> fits and installs
+    s.wizard().wait_installed();
+    SEE(s, "Tona is installed");
 }
-
-// A Windows program plans the release install, which puts no step for `tona` on the command line (the command is
-// current\bin\tona.exe, found through the user PATH); the simulated Windows machine on another platform plans the
-// checkout steps, which link `tona` into ~/.local/bin.
-#ifdef _WIN32
-constexpr bool kWindowsHasCommandStep = false;
-#else
-constexpr bool kWindowsHasCommandStep = true;
-#endif
 
 void test_windows_machine() {
     Session s(amd_pc("windows"));
-    SEE(s, "What do you want to do?");
-    s.keys(kToModels);
-    SEE(s, "62.5 GB");
-    NOT_SEE(s, "GiB");
-    s.keys("enter enter");
-    SEE(s, "Ready to install");
-    SEE(s, "Download    33.6 GB");
-    if (kWindowsHasCommandStep)
-        SEE(s, "Command tona in");
-    else
-        NOT_SEE(s, "Command tona in");
-    NOT_SEE(s, "systemd");
+    SEE(s, "Set up tona");
+    s.keys("down space enter");
+    SEE(s, "── More models");
+    SEE(s, "Download: 33.6 GB (2 models)");
     NOT_SEE(s, "GiB");
     s.keys("enter");
     s.wizard().wait_installed();
@@ -279,31 +285,47 @@ void test_windows_machine() {
 void test_mac_machine() {
     Session s(mac_pc());
     SEE(s, "Apple M1 Max");
-    SEE(s, "Hardware ok");
-    s.keys(kToModels);
-    SEE(s, "Ornith");
-    SEE(s, "Bolt");
     s.keys("enter");
+    SEE(s, "── More models");
+    SEE(s, "Ornith");
+    s.keys("o");
     SEE(s, "Start at login");
     SEE(s, "Unload when idle");
 }
 
-void test_too_small_terminal_is_not_a_page() {
-    // the wizard needs 80 x 24; a pty test covers the real size, here the size is the fallback of the environment
+void test_more_languages_expand_and_select() {
     Session s(amd_pc());
-    EXPECT(s.screen().contains("Set up Tona"));
+    NOT_SEE(s, "Polski");
+    NOT_SEE(s, "Other");
+    s.keys("right right right right right space");  // move to "+ More" and expand
+    SEE(s, "Português");
+    SEE(s, "Polski");
+    SEE(s, "Türkçe");
+    SEE(s, "日本語");
+    SEE(s, "- Less");
+    s.keys("right right space");  // select Polski (index 7: 5=pt, 6=nl, 7=pl)
+    SEE(s, "[x] Polski");
+    s.keys("enter");
+    SEE(s, "2 / 2");
+    SEE(s, "[x] Ornith");
+}
+
+void test_too_small_terminal_is_not_a_page() {
+    Session s(amd_pc());
+    EXPECT(s.screen().contains("Set up tona"));
 }
 
 }  // namespace
 
 int main() {
     return run("tui_flows", [] {
-        test_first_page_and_back();
+        test_two_step_navigation_and_overlays();
+        test_coding_chip_selection_updates_step2();
         test_hardware_warning_shows_machine_page();
-        test_tasks_need_one();
-        test_model_list_moves_and_toggles();
-        test_model_details_and_none_chosen();
-        test_options_and_advanced();
+        test_spoken_language_required();
+        test_all_models_moves_toggles_and_details();
+        test_step2_none_chosen_blocked();
+        test_options_and_advanced_controls();
         test_help_overlay();
         test_confirm_runs_the_steps();
         test_cancel();
@@ -312,6 +334,7 @@ int main() {
         test_not_enough_space();
         test_windows_machine();
         test_mac_machine();
+        test_more_languages_expand_and_select();
         test_too_small_terminal_is_not_a_page();
         return 0;
     });

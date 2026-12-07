@@ -17,8 +17,8 @@
 namespace tona::install::ui {
 
 constexpr int kWidth = 80, kHeight = 24;
-// Rows of the content area: the frame takes title, steps, two rules and the key line
-constexpr int kBody = 19;
+// Rows of the content area: the frame takes title, two rules and the key line
+constexpr int kBody = 20;
 
 bool use_color();  // false when NO_COLOR is set to anything non-empty (no-color.org)
 
@@ -64,8 +64,6 @@ std::string bar(const std::vector<double>& parts, int width);
 ftxui::Element bar_el(const std::vector<double>& parts, int width);
 ftxui::Element progress_bar(int pct, int width);
 ftxui::Element swatch(const std::string& glyph, bool accent);
-// Canonical 5-line 20x10 Unicode half-block Tuna mark (docs/brand/README.md), colored unless NO_COLOR is set
-ftxui::Element tuna_mark();
 
 // Keys that mean the same on every page (the design of the terminal programs): Esc or Backspace is "back", the space
 // bar switches, j and k move like the arrows

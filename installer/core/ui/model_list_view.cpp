@@ -174,7 +174,7 @@ struct Entry {
     int count = 0;
 };
 
-int calm_name_width(int inner) { return std::clamp(inner - 51, 16, 26); }
+int calm_name_width(int inner) { return std::clamp(inner - 53, 16, 25); }
 
 Line calm_col_header(const ListInput& in, int inner) {
     const int nw = calm_name_width(inner);
@@ -364,7 +364,7 @@ std::string verdict_text(const Item& m, const ListInput& in) {
             if (p.on && std::find(ids.begin(), ids.end(), p.id) != ids.end()) return label_of(in, p.id);
         return label_of(in, ids.front());
     };
-    if (!m.recommended_for.empty()) return "Our pick for " + first(m.recommended_for);
+    if (!m.recommended_for.empty()) return "Recommended for " + first(m.recommended_for);
     if (!m.alternative_for.empty()) return "Alternative for " + first(m.alternative_for);
     const std::string issue = m.issue.empty() ? "" : " (" + m.issue + ")";
     if (m.status == Status::Candidate) return "Being built into Tona" + issue;
@@ -410,7 +410,7 @@ std::vector<Line> detail(const Item& m, const ListInput& in, int width) {
         if (!in.machine.empty()) fact_lines(out, "", {"on " + in.machine, Role::Dim}, width);
         fact_lines(out, "Size", {size_text(m.size_gb), Role::Plain}, width);
     }
-    if (!m.license.empty()) fact_lines(out, "Licence", {m.license, Role::Plain}, width);
+    if (!m.license.empty()) fact_lines(out, "License", {m.license, Role::Plain}, width);
     return out;
 }
 

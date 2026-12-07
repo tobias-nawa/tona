@@ -162,7 +162,13 @@ void test_foreground_plan_refusals() {
     set_env("HOME", dir.path().string().c_str());
     const tona::client::Env release = tona::client::Env::for_release((dir.path() / "root").string());
     const tona::client::ForegroundPlan p = tona::client::plan_foreground(release);
-    EXPECT(has(p.error, "model file missing") && has(p.error, "tona setup"));
+    EXPECT(has(p.error, "no model configured") && has(p.error, "tona setup"));
+    fs::create_directories(fs::path(release.conf).parent_path());
+    tona::install::Settings s;
+    s.model = "coder-iq1_m";
+    std::ofstream(release.conf) << tona::install::render_release_conf(s);
+    const tona::client::ForegroundPlan p_missing = tona::client::plan_foreground(release);
+    EXPECT(has(p_missing.error, "model file missing") && has(p_missing.error, "tona setup"));
     const tona::client::ForegroundPlan checkout =
         tona::client::plan_foreground(tona::client::Env::for_checkout(dir.path().string()));
     EXPECT(has(checkout.error, "just start"));
@@ -180,7 +186,7 @@ void test_foreground_plan_network_and_idle() {
     std::ofstream(model) << "stub";
     fs::create_directories(fs::path(release.conf).parent_path());
     tona::install::Settings s;
-    s.network = true, s.api_key = false, s.idle_unload = true, s.port = 8777;
+    s.model = "coder-iq1_m", s.network = true, s.api_key = false, s.idle_unload = true, s.port = 8777;
     std::ofstream(release.conf) << tona::install::render_release_conf(s);
     const tona::client::ForegroundPlan p = tona::client::plan_foreground(release);
     EXPECT(p.error.empty());

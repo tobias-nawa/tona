@@ -1,6 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Module of the HIP backend: RX 9060 XT (gfx1200) with HIP, megakernel, experts in RAM for the CPU.
+// Module of the HIP backend: RX 7700/7800 XT (gfx1101) and RX 9060/9070/R9700 (gfx1200/gfx1201) with HIP.
 // Speeds are the rates on the models' cards in the offer data (measured on the reference PC,
 // docs/backends/hip-rx9060xt.md), scaled to this machine by the bandwidth model of core/speed.h.
 #include <algorithm>
@@ -10,6 +10,7 @@
 
 #include "core/context_plan.h"
 #include "core/describe.h"
+#include "core/flow.h"
 #include "core/model_memory.h"
 #include "core/module.h"
 #include "core/pkgs.h"
@@ -65,17 +66,19 @@ constexpr GpuSpec GPUS[] = {
     {0x7590, 315, 32},  // RX 9060 XT (gfx1200, measured 315 GB/s, 32 CUs)
     {0x7550, 640, 64},  // RX 9070 / 9070 XT (gfx1201, 640 GB/s GDDR6, 64 CUs)
     {0x7551, 640, 64},  // Radeon AI PRO R9700 (gfx1201, 640 GB/s GDDR6, 64 CUs)
+    {0x747e, 624, 60},  // RX 7800 XT (gfx1101, 624 GB/s GDDR6, 60 CUs)
+    {0x7470, 432, 54},  // RX 7700 XT (gfx1101, 432 GB/s GDDR6, 54 CUs)
 };
 constexpr double REFERENCE_VRAM_GB = 15;  // the 16 GB card's size class
 constexpr double REFERENCE_RAM_GBS = 72;  // docs/backends/hip-rx9060xt.md: 72 GB/s read, both CCDs
 // The reference PC's drive in the unit of the setup's probe (DiskSpeed::seq_mb_s, sequential 1 MiB reads, which this
-// backend uses): the 2653 MB/s of DISK_POINTS below. Ungeprueft: that the measurement file of the point ran the setup's
+// backend uses): the 2653 MB/s of DISK_POINTS below. Unverified: that the measurement file of the point ran the setup's
 // own probe; the estimate test on the reference hardware (tests/test_flow.cpp) holds the anchor to its own rate.
 constexpr double REFERENCE_DRIVE_GBS = 2.65;
 
 // Bytes per token of the models Tona runs here. Coder: docs/backends/hip-rx9060xt.md (3.52 GB dense, 480 experts
 // of 2.046 MB per pass, 12,288 experts). The others from their parameter counts (data/modeldb/models/*.json) and file
-// size with one bit width for all weights (ungeprueft: the tensor types per layer). Ornith: 36 B weights, 3 B active,
+// size with one bit width for all weights (unverified: the tensor types per layer). Ornith: 36 B weights, 3 B active,
 // 8 of 256 experts, so experts 34.1 B and the rest 1.9 B; at 4.82 bit/weight (21.7 GB) that is dense 1.17 GB, experts
 // 20.5 GB, 0.64 GB read. Bolt: 74 B, 9 B active, 9 of 512 experts at 2.06 bit/weight: experts 66.2 B = 17.05 GB of its
 // 22.0 GB, dense 4.97 GB, 0.30 GB read.
@@ -122,7 +125,7 @@ double disk_at(double mb_s, double DiskPoint::* f) {
 }
 
 // RAM at which this model's experts are all pinned: its experts plus the overhead. The Coder gives PIN_ALL_GB
-// (measured); the other models' value follows the same rule (ungeprueft: measured only for the Coder).
+// (measured); the other models' value follows the same rule (unverified: measured only for the Coder).
 double pin_all_gb(const std::string& model) {
     const auto* bytes = std::find_if(std::begin(MODEL_BYTES), std::end(MODEL_BYTES),
                                      [&](const ModelBytes& x) { return model == x.id; });
@@ -193,10 +196,12 @@ public:
     Settings recommend(const Hardware& h) const override {
         Settings s;
         s.backend = "hip";
+        s.model = primary_model(default_selection(budget_of(h)));
         // RAM: everything except 6 GB for system and desktop (the same MemoryMax as in just and the service)
         s.ram_gb = std::max(8.0, std::floor(h.ram_total / GB - 6));
         // VRAM: what is free now (the desktop already holds its share) minus a 0.64 GB reserve
         if (const Gpu* g = pick(h)) s.vram_gb = std::floor((g->vram_total - g->vram_used) / GB * 10 - 6.4) / 10;
+        s.drafter = default_drafter(s.model, s);
         s.seqs = s.ram_gb >= 24 ? 2 : 1;
         s.ctx = auto_context(s);
         s.prompt_cache_gb = h.disk_free > 150 * GB ? 16 : 4;

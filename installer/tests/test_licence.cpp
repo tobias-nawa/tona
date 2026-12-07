@@ -74,7 +74,7 @@ void test_screen_text_per_class() {
 
 void test_licences_to_download() {
     in::Settings s;
-    s.drafter = "none";
+    s.model = "coder-iq1_m", s.drafter = "none";
     const auto v = in::licences_to_download(s, "");
     EXPECT(v.size() == 1 && v[0].models == "Coder" && v[0].info.name == "Qwen Community License 1.0");
     const auto none = in::licences_to_download(s, "/nonexistent-dir-for-test");

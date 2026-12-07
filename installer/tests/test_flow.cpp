@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Headless installer flow tests: pages, model pre-selection, space options, CLI, and exit codes (no network/models).
+// The flow of the installer without a screen: pages, pre-selection per task, language and hardware class, tasks that
+// are only coming, room proposals, space options, the command line and the exit codes. No network, no model files.
 #ifdef _WIN32
 #include <process.h>
 #include <windows.h>
@@ -237,15 +238,13 @@ void test_defaults_and_toggles() {
 
 void test_pages() {
     Selection sel = default_selection(kClass);
-    expect(page_order(sel).size() == 4 && page_order(sel).front() == Page::Tasks,
-           "normal hardware uses the 4-step flow starting at Tasks & Languages");
-    expect(page_order(sel, true).size() == 5 && page_order(sel, true).front() == Page::Machine,
+    expect(page_order(sel).size() == 2 && page_order(sel).front() == Page::Tasks,
+           "normal hardware uses the 2-step flow starting at Languages & Coding");
+    expect(page_order(sel, true).size() == 3 && page_order(sel, true).front() == Page::Machine,
            "hardware warning prepends Machine");
-    expect(next_page(Page::Tasks, sel) == Page::Models && next_page(Page::Models, sel) == Page::Options &&
-               next_page(Page::Options, sel) == Page::Review,
-           "4-step order: Tasks -> Models -> Options -> Review");
-    expect(prev_page(Page::Models, sel) == Page::Tasks && next_page(Page::Review, sel) == Page::Review,
-           "back and the end");
+    expect(next_page(Page::Tasks, sel) == Page::Review && next_page(Page::Review, sel) == Page::Review,
+           "2-step order: Tasks -> Review");
+    expect(prev_page(Page::Review, sel) == Page::Tasks && prev_page(Page::Tasks, sel) == Page::Tasks, "back to Step 1");
 }
 
 void test_languages() {
@@ -273,8 +272,8 @@ void test_proposed_models() {
     toggle_knowledge_language(sel, "de");
     toggle_knowledge_language(sel, "fr");
     const std::vector<std::string> p_eu = proposed_models(sel, kClass);
-    expect(contains(p_eu, "kolibri-1.1-iq2_xs") && contains(p_eu, "ministral-3-14b"),
-           "German proposes Kolibri 1.1 IQ2_XS and French proposes Ministral 3 14B");
+    expect(p_eu.size() == 2 && contains(p_eu, "inkling-2-mini-iq3_s"),
+           "DE/EN/FR covered cleanly by 1 coding + 1 multilingual knowledge model");
     toggle_task(sel, "coding", kClass);
     toggle_task(sel, "knowledge", kClass);
     expect(proposed_models(sel, kClass).empty(), "without active tasks nothing is proposed");

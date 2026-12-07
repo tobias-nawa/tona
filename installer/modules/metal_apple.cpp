@@ -12,6 +12,7 @@
 #include <string>
 
 #include "core/catalog.h"
+#include "core/flow.h"
 #include "core/module.h"
 #include "core/pkgs.h"
 #include "core/speed.h"
@@ -32,7 +33,7 @@ constexpr double kMinGpuGb = 10.0;
 // mtp-q8_0, the start the release installs: decode 17.9 tok/s at 2K and 16K of code, prefill 136.2 tok/s at 16K, all
 // 6 starts within 10 % of the median (research/measurements/2026-11-26-mac-release-rates.md). `fixed_gb`: GPU working
 // set the experts do not get (dense weights, KV, buffers): coder-iq1_m 26.8 GB working set less the 10.8 GB expert
-// budget of that start (same file); coder-dmt-164 keeps its 17 GB of experts resident (ungeprueft: no start log of
+// budget of that start (same file); coder-dmt-164 keeps its 17 GB of experts resident (unverified: no start log of
 // the split). Bytes per token as the Coder's (docs/backends/hip-rx9060xt.md), dmt-164 with its 17 GB of experts.
 // Metal QSA KV cache and indexer per conversation and position (engine/backends/metal/seq.mm, FP16 KV #308):
 // 13 QSA layers (12 target + 1 MTP), fp16 K and V (half of f32: 2 * 256) + raw/pooled indexer = 35,456 B/pos.
@@ -62,8 +63,8 @@ constexpr double ANCHOR_VRAM_GB = 26.8;  // the working set of the 32 GB M1 Max,
 
 // Apple chips: peak memory bandwidth in GB/s and GPU cores (docs/hardware/mac-chips.md, sources there). Where a chip
 // has two bandwidths by GPU core count (M3 Max, M4 Max, M5 Max) the lower one and its core count stand: the name of
-// the chip does not tell the variant. The GPU reads 82 % of the peak (334 of 409.6 GB/s measured on the M1 Max,
-// research/measurements/2026-11-11-mac-bandwidth.md); the other chips are scaled with the same share (ungeprueft).
+// the chip does not tell the variant. The GPU reads 82% of the peak (334 of 409.6 GB/s measured on the M1 Max,
+// research/measurements/2026-11-11-mac-bandwidth.md); the other chips are scaled with the same share (unverified).
 struct Chip {
     const char* name;
     double peak_gbs, cores;
@@ -133,15 +134,16 @@ public:
     Settings recommend(const Hardware& h) const override {
         Settings s;
         s.backend = "metal";
-        // maintainer decision 2026-11-12: the Mac gets the pre-tiled file, as soon as it is published; until then the
-        // installer would end in "not published yet" (models.toml, UNPUBLISHED)
-        s.model = metal_apple_model([](const std::string& id) {
-            const CatalogEntry* e = find_entry(id);
-            return e && pinned(*e);
-        });
-        s.drafter = "mtp";  // for coder-dmt-164 the head cut to the same experts (models.toml, mtp = )
+        s.model = primary_model(default_selection(budget_of(h)));
+        if (s.model.empty()) {
+            s.model = metal_apple_model([](const std::string& id) {
+                const CatalogEntry* e = find_entry(id);
+                return e && pinned(*e);
+            });
+        }
         s.ram_gb = std::max(8.0, std::floor(h.ram_total / GB - 6));
         if (const Gpu* g = pick(h)) s.vram_gb = std::floor(static_cast<double>(g->vram_total) / GB * 10) / 10;
+        s.drafter = default_drafter(s.model, s);
         s.seqs = 1;          // the one setup measured on the Mac (limits() below holds what the pages offer)
         s.ctx = 32768;       // the context of every server measurement on the Mac
         s.ctx_auto = false;  // "auto" has no Mac plan: the measured size stays
@@ -201,8 +203,10 @@ public:
 }  // namespace
 
 std::string metal_apple_model(const std::function<bool(const std::string&)>& installable) {
-    const bool tiled = installable("coder-dmt-164") && installable(drafter_entry_id("mtp", "coder-dmt-164"));
-    return tiled ? "coder-dmt-164" : "coder-iq1_m";
+    if (installable("coder-dmt-164") && installable(drafter_entry_id("mtp", "coder-dmt-164"))) return "coder-dmt-164";
+    for (const offer::ModelCard& c : offer::model_cards())
+        if (c.listed && installable(c.id)) return c.id;
+    return "";
 }
 
 const Module& metal_apple_module() {

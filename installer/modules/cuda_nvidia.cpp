@@ -10,6 +10,7 @@
 #include <iterator>
 
 #include "core/context_plan.h"
+#include "core/flow.h"
 #include "core/model_memory.h"
 #include "core/module.h"
 #include "core/pkgs.h"
@@ -89,10 +90,12 @@ public:
     Settings recommend(const Hardware& h) const override {
         Settings s;
         s.backend = "cuda";
+        s.model = primary_model(default_selection(budget_of(h)));
         // RAM: everything except 6 GB for system and desktop (as on the reference backend)
         s.ram_gb = std::max(8.0, std::floor(h.ram_total / GB - 6));
         // VRAM: what is free now (the desktop already holds its share) minus a 0.64 GB reserve
         if (const Gpu* g = pick(h)) s.vram_gb = std::floor((g->vram_total - g->vram_used) / GB * 10 - 6.4) / 10;
+        s.drafter = default_drafter(s.model, s);
         s.seqs = s.ram_gb >= 24 ? 2 : 1;
         s.ctx = auto_context(s);
         s.prompt_cache_gb = h.disk_free > 150 * GB ? 16 : 4;

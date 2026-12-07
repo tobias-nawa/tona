@@ -1,8 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Release installation without a checkout: the systemd unit, the embedded catalog, model download with resume and
-// checks, and the first installation of a signed release against a local server. Nothing here touches the real
-// ~/.config or calls systemctl: HOME and every directory are below a temporary folder.
+// Release installation tests (systemd unit, catalog, downloads, signed release) under a temp HOME.
 #ifndef _WIN32
 #include <sys/stat.h>
 #endif
@@ -383,6 +381,7 @@ void test_plan_order_and_paths(const fs::path& dir) {
     // the Linux plan with its systemd unit, also on a Mac or Windows host; the other plans have their own tests
     t.macos = false, t.windows = false;
     in::Settings s;
+    s.model = "coder-iq1_m", s.drafter = "mtp";
     const std::vector<in::Step> st = in::plan_release_steps({}, s, t, src);
     EXPECT(st.size() >= 6);
     EXPECT(st[0].title.contains("signed release"));

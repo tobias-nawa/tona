@@ -1,8 +1,9 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// The model page and the details of a model: the shared list (core/model_list.h) with the purposes above it, a detail
-// line below it at 80 columns or a detail pane beside it on a wide terminal, and the sums of what is loaded.
+// The full all-models picker behind `c` and the details view behind `i`: shared list (core/ui/model_list.h)
+// showing all supported models with measured scores, strengths from offer.json, and download totals.
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <format>
@@ -31,13 +32,11 @@ double gpu_gb(const Hardware& h, const Module* module) {
     return h.gpus.empty() ? 0 : static_cast<double>(h.gpus.front().vram_total) / 1e9;
 }
 
-// The text after "strong: " or "weak: "
 std::string after_colon(const std::string& part) {
     const size_t at = part.find(':');
     return at == std::string::npos ? part : part.substr(at + 2);
 }
 
-// The model under the cursor; the first shown one before the list has been drawn
 const list::Item* current_of(const list::ListInput& in, const list::ListState& st) {
     for (const list::Item& m : in.items)
         if (m.id == st.cursor_id) return &m;
@@ -58,7 +57,6 @@ list::Input input_of(const Event& e) {
     return {list::Input::Text, e.is_character() ? e.character() : ""};
 }
 
-// A line of the list as one element of `width` columns: plain cells in their roles, the cursor row as one selected bar
 Element line_element(const list::Line& line, int width) {
     std::string text = list::text_of(line);
     text += std::string(static_cast<size_t>(std::max(0, width - list::text_width(text))), ' ');
@@ -85,7 +83,6 @@ std::string needs_gb_text(double size_gb, bool one_memory) {
     return "needs 16 GB";
 }
 
-// Parse a measured "N of M" ratio from an offer language verdict detail; returns -1 if none.
 int parse_ratio_pct(const std::string& detail) {
     char* end = nullptr;
     const long passed = std::strtol(detail.c_str(), &end, 10);
@@ -108,17 +105,46 @@ int measured_avg(const offer::ModelCard& c, const std::vector<std::string>& filt
     return count > 0 ? sum / count : -1;
 }
 
-void fill_card_quality(list::Item& m, const offer::ModelCard& c, const std::vector<std::string>& chosen_langs) {
-    if (contains(m.purposes, "knowledge") && !contains(m.purposes, "coding")) {
-        m.quality_bars = 4;
-        m.quality_text = c.id.contains("kolibri") ? "DE·EN" : c.id.contains("ministral") ? "EN·FR·ES·DE+" : "EN";
+// Extract the headline measured percentage (e.g. "91.1%" -> 91) from a model's strength remarks.
+int strength_pct(const offer::ModelCard& c) {
+    for (const offer::Remark& r : c.strengths) {
+        if (r.basis != offer::Basis::Measured) continue;
+        const size_t pos = r.text.find('%');
+        if (pos == std::string::npos || pos == 0) continue;
+        size_t start = pos;
+        while (start > 0 && (std::isdigit(static_cast<unsigned char>(r.text[start - 1])) || r.text[start - 1] == '.'))
+            --start;
+        if (start < pos) return static_cast<int>(std::lround(std::strtod(r.text.c_str() + start, nullptr)));
+    }
+    return -1;
+}
+
+void fill_card_quality(list::Item& m, const offer::ModelCard& c, const std::vector<std::string>& chosen_langs,
+                       bool coding_selected) {
+    const bool coding_card = contains(m.purposes, "coding");
+    const bool knowledge_card = contains(m.purposes, "knowledge");
+    // Show knowledge benchmark score when the card is knowledge-only or coding is not active
+    if (knowledge_card && (!coding_card || !coding_selected)) {
+        if (const int kpct = strength_pct(c); kpct >= 0) {
+            m.quality_bars = bars_for_pct(kpct);
+            m.quality_text = std::to_string(kpct) + "%";
+            return;
+        }
+        m.quality_bars = !m.recommended_for.empty() ? 5 : 4;
+        m.quality_text =
+            !c.strengths.empty() && !c.strengths.front().brief.empty() ? c.strengths.front().brief : "open";
         return;
     }
     int avg = measured_avg(c, chosen_langs);
     if (avg < 0 && !chosen_langs.empty()) avg = measured_avg(c, {});
     if (avg >= 0) {
         m.quality_bars = bars_for_pct(avg);
-        m.quality_text = std::to_string(avg) + " %";
+        m.quality_text = std::to_string(avg) + "%";
+        return;
+    }
+    if (const int kpct = strength_pct(c); kpct >= 0) {
+        m.quality_bars = bars_for_pct(kpct);
+        m.quality_text = std::to_string(kpct) + "%";
         return;
     }
     m.quality_bars = !m.recommended_for.empty() ? 5 : 4;
@@ -134,7 +160,17 @@ std::string measured_breakdown(const offer::ModelCard& c) {
         std::string label = v.language;
         for (const offer::Language& l : offer::languages())
             if (l.id == v.language) label = l.label;
-        out += (out.empty() ? "" : " · ") + std::format("{} {} %", label, pct);
+        out += (out.empty() ? "" : " · ") + std::format("{} {}%", label, pct);
+    }
+    return out;
+}
+
+std::string strengths_brief(const offer::ModelCard& c) {
+    std::string out;
+    for (const offer::Remark& r : c.strengths) {
+        const std::string& part = r.brief.empty() ? r.text : r.brief;
+        if (part.empty()) continue;
+        out += (out.empty() ? "" : " · ") + part;
     }
     return out;
 }
@@ -154,9 +190,10 @@ void fill_item_purposes(list::Item& m, const offer::ModelCard& c, const HwBudget
 
 void fill_item_details(list::Item& m, const offer::ModelCard& c) {
     const VerdictParts v = verdict_parts(c);
-    m.why = v.strong + (v.strong.empty() || v.weak.empty() ? "" : " · ") + v.weak;
+    const std::string brief = strengths_brief(c);
+    m.why = !brief.empty() ? brief : (v.strong + (v.strong.empty() || v.weak.empty() ? "" : " · ") + v.weak);
     const std::string scores = measured_breakdown(c);
-    m.detail_summary = !scores.empty() ? scores : (v.strong.empty() ? c.license.name : v.strong);
+    m.detail_summary = !brief.empty() ? brief : (!scores.empty() ? scores : c.license.name);
     m.detail_note = !v.weak.empty() ? v.weak + " · " + c.license.name : c.license.name;
     if (!v.strong.empty()) m.facts.push_back({"Strong", after_colon(v.strong), Role::Ok});
     if (!v.weak.empty()) m.facts.push_back({"Weak", after_colon(v.weak), Role::Tight});
@@ -173,7 +210,7 @@ list::Item Wizard::model_item(const offer::ModelCard& c, const std::string& dir,
     m.speed = (e.decode.lo + e.decode.hi) / 2, m.speed_text = e.decode.hi > 0 ? speed_text(e) : "";
     m.fit = model_fit(c, st_.match.budget);
     if (m.fit == list::Fit::TooLarge) m.unfit_text = needs_gb_text(m.size_gb, st_.match.budget.one_memory);
-    fill_card_quality(m, c, st_.selection.languages);
+    fill_card_quality(m, c, st_.selection.languages, contains(st_.selection.tasks, "coding"));
     m.added = static_cast<int>(index), m.license = c.license.text;
     m.marked = contains(st_.selection.models, c.id) && m.fit != list::Fit::TooLarge;
     m.state = model_split(c.id, dir).download == 0 ? "on disk" : "";
@@ -198,6 +235,7 @@ list::ListInput Wizard::model_input() const {
         if (cards[i].listed) in.items.push_back(model_item(cards[i], dir, i));
     return in;
 }
+
 Element Wizard::model_totals(const std::string& dir) const {
     const LoadSplit load = load_split(apply_selection(s(), st_.selection), dir);
     const std::string where = cols_ >= kPaneFrom ? " in " + ui::short_path(target_.dir()) : "";
@@ -207,7 +245,6 @@ Element Wizard::model_totals(const std::string& dir) const {
                              where, duration_text(seconds_to_load(load.download)), kAssumedMbit))});
 }
 
-// Lines about models that are off or worth adding: at most two, so that the list keeps its rows
 Elements Wizard::model_notes() const {
     Elements l;
     for (const std::string& id : unfit_)
@@ -215,12 +252,6 @@ Elements Wizard::model_notes() const {
             l.push_back(ui::warn(ui::fit(std::format(" {} ({}) is off: not enough free disk", c->name,
                                                      size_text(static_cast<double>(model_bytes(c->id)))),
                                          cols_ - 2)));
-    for (const std::string& id : models_to_consider(st_.selection, st_.match.budget))
-        if (const offer::ModelCard* c = offer::model_card(id); c && !contains(unfit_, id))
-            l.push_back(
-                ui::warn(ui::fit(std::format(" {} is stronger in your languages: add it with the space bar ({})",
-                                             c->name, size_text(static_cast<double>(model_bytes(c->id)))),
-                                 cols_ - 2)));
     if (l.size() > 2) l.resize(2);
     return l;
 }
@@ -239,10 +270,10 @@ Element Wizard::models_body() {
     const int list_w = pane ? std::clamp(cols_ - 42, 80, 100) : cols_;
     Elements notes = model_notes();
     if (!message_.empty()) notes.push_back(ui::warn(" " + message_));
-    // title, head, rule and 2-line detail strip (no pane), sums
-    const int rows = rows_ - 5 - 1 - 1 - 1 - (pane ? 0 : 3) - static_cast<int>(notes.size());
+    // frame takes 4 rows; title, head, rule and 2-line detail strip (no pane), sums
+    const int rows = rows_ - 4 - 1 - 1 - 1 - (pane ? 0 : 3) - static_cast<int>(notes.size());
     const list::ListView v = list::layout(in, list_, list_w, std::max(3, rows));
-    Elements out = {ui::title("Models — recommended pre-selected on top")};
+    Elements out = {ui::title("All models (Space to toggle, Esc to return)")};
     Element list = list_element(v, list_w);
     if (pane) {
         Elements side = {ui::plain("")};
@@ -267,7 +298,8 @@ Element Wizard::models_body() {
 bool Wizard::key_model_row(const Event& e, const list::ListInput& in) {
     const list::Item* m = current_of(in, list_);
     if (!m) return false;
-    if (e == Event::Character('i')) return view_ = View::Details, list_.cursor_id = m->id, true;
+    if (e == Event::Character('i'))
+        return before_details_ = View::Pages, view_ = View::Details, list_.cursor_id = m->id, true;
     if (!ui::is_space(e)) return false;
     if (m->fit == list::Fit::TooLarge) {
         message_ = m->name + ": " + (m->unfit_text.empty() ? "does not fit this machine" : m->unfit_text);
@@ -285,8 +317,7 @@ bool Wizard::key_models(const Event& e) {
     const list::ListInput in = model_input();
     if (!list_.typing && key_model_row(e, in)) return true;
     if (list::handle_key(in, list_, input_of(e))) return message_.clear(), true;
-    if (e == Event::Return) return forward(), true;
-    if (ui::is_back(e)) return back(), true;
+    if (e == Event::Return || ui::is_back(e)) return view_ = View::Pages, cursor_ = 0, message_.clear(), true;
     return true;
 }
 

@@ -132,6 +132,7 @@ std::string conf_path(const std::string& repo) { return (fs::path(repo) / "work/
 std::string render(const Settings& s, const std::string& repo) {
     std::string o = "# written by tona setup; to change: run tona setup, or edit here and restart the server\n";
     auto kv = [&](const std::string& k, const std::string& v) { o += k + "=" + quote(v) + "\n"; };
+    if (!s.model.empty()) kv("TONA_MODEL_ID", s.model);
     kv("TONA_MODEL", model_file(repo, s.model));
     const std::string drafter = drafter_entry_id(s.drafter, s.model);
     kv("TONA_DRAFTER", drafter.empty() ? "" : "--" + s.drafter + " " + model_file(repo, drafter));
