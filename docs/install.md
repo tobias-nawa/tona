@@ -8,7 +8,7 @@ Two paths: **Use Tona** installs a signed release, **Build from source** builds 
 | run Tona on a Mac with Apple silicon | [macOS](#macos-apple-silicon) |
 | run Tona on Windows with an NVIDIA GPU | [Windows, NVIDIA](#windows-nvidia) |
 | build and test on Linux without a GPU | [Linux, no GPU](#linux-without-a-gpu) |
-| build for the AMD reference GPU | [Linux, AMD](#linux-amd-rocm) |
+| build for AMD Linux (ROCm) | [Linux, AMD](#linux-amd-rocm) |
 | build the CUDA backend on Linux | [Linux, NVIDIA](#linux-nvidia-cuda) |
 | build on Windows (CPU or CUDA) | [Windows](#windows) |
 | build the Metal backend | [macOS](#macos-metal) |
@@ -130,7 +130,7 @@ build runs the gates with `just lint` and the tests with `just test`; neither ne
 
 | Platform | Needs | Backend | CI job |
 |---|---|---|---|
-| Linux, AMD | ROCm toolchain from `scripts/setup.sh` | `hip-gfx1200` (supported, reference GPU) | `engine-cpu-tests`, `ubuntu-no-gpu` |
+| Linux, AMD | ROCm toolchain from `scripts/setup.sh` | `hip-gfx1200` (supported) | `engine-cpu-tests`, `ubuntu-no-gpu` |
 | Linux, no GPU | the same, `--no-gpu` | `cpu` (tests only) | `ubuntu-no-gpu`, `e2e-cpu` |
 | Linux, NVIDIA | CUDA Toolkit 13.0 or newer | CUDA (supported) | `build-linux-cuda` (release) |
 | Windows | Visual Studio, CMake, Ninja, OpenSSL | `cpu` (tests), or CUDA (supported) | `engine-windows`, `engine-windows-cuda` |

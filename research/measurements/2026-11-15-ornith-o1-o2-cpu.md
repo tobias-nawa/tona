@@ -8,7 +8,7 @@
 - Expectation: all 753 tensors bound, 40 layers (30 DeltaNet, 10 gated attention at 3, 7 ... 39) plus MTP `blk.40`;
   no non-finite logit; expert kernels bit-exact against the GPU rows (`TONA_Q8_LANES=8`) and within 1e-5 per matvec of
   the dequantization oracle; speed within 2x of the measured 58 GB/s RAM read bound (N3), source: 2026-11-15 reference
-  platform table in `docs/backends/reference-platform.md`.
+  platform table in `docs/backends/hip-rx9060xt.md`.
 - Active tooling: none of the diagnostic switches; `OMP_NUM_THREADS=6` for the oracle.
 - Machine state: not quiet (quiet_check: load average 3.3, 1.2 GiB VRAM held by others, the 148 workers share the GPU
   queue); the speed figures are therefore upper bounds on the cost, the correctness checks are not affected.

@@ -1,7 +1,7 @@
 # PC with 16 GB VRAM
 
 16 GB cards with 16, 32 and 64 GB of RAM; the 64 GB row is the RX 9060 XT profile
-([reference-platform.md](../backends/reference-platform.md)). Method and source marks: [README.md](README.md#how-the-files-estimate).
+([hip-rx9060xt.md](../backends/hip-rx9060xt.md)). Method and source marks: [README.md](README.md#how-the-files-estimate).
 
 ## Typical cards
 
@@ -22,7 +22,7 @@ from memory.
 
 | | Value | Source |
 |---|---|---|
-| VRAM for weights, KV and buffers | about 13.6 GB (16 GB minus 1.4 GB desktop minus the 1024 MB `TONA_VRAM_RESERVE_MB`; the driver reports 16,304 MiB usable) | reference-platform.md |
+| VRAM for weights, KV and buffers | about 13.6 GB (16 GB minus 1.4 GB desktop minus the 1024 MB `TONA_VRAM_RESERVE_MB`; the driver reports 16,304 MiB usable) | hip-rx9060xt.md |
 | Fixed VRAM use | 3.52 GB dense weights (4.11 GB in the GGUF, hyper-connection weights as Q8_0), 1.5 GB KV and buffers (estimate) | [M] gguf_info of shard 1, `qwen4exp/residual.cpp` |
 | VRAM left for expert slots | about 8.4 GB = 86 of 256 slots per layer = 34% of the 25.15 GB of experts (the 2026-10-27 measurement quotes about 36%) | derived; [slot size](../architecture/vram-giveback.md) |
 | RAM held by the engine | 1.93 GB fixed, plus 25.15 GB if all experts are pinned | [M] 2026-10-27-ram-limit |
@@ -126,4 +126,4 @@ offers is in [data/modeldb/offer.json](../../data/modeldb/offer.json) ([how the 
    ([backends/README.md](../backends/README.md#checks)), then the bench set.
 3. NVIDIA / RDNA3: start from [backends/README.md](../backends/README.md); measure the micro-benchmarks of
    `research/measurements/2026-10-22-micro.md` on your card (bandwidth, WMMA throughput, grid sync) and write the table
-   of [reference-platform.md](../backends/reference-platform.md) for it.
+   of [hip-rx9060xt.md](../backends/hip-rx9060xt.md) for it.

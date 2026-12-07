@@ -2446,7 +2446,7 @@
 "kind": "heading-para",
 "source": "Ceiling and yardsticks",
 "answers": [
-"docs/backends/reference-platform.md"
+"docs/backends/hip-rx9060xt.md"
 ]
 },
 {
@@ -8329,7 +8329,7 @@
 "kind": "heading-para",
 "source": "What runs next to the engine",
 "answers": [
-"docs/backends/reference-platform.md"
+"docs/backends/hip-rx9060xt.md"
 ]
 },
 {

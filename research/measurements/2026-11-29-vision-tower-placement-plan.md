@@ -12,7 +12,7 @@ Status: planned only. The run needs a quiet machine (`python3 tools/quiet_check.
   Text-only control: `scripts/ab.py` decode and prefill of a text prompt of 4,096 tokens, A = streamed, B = resident, 3 rounds A/B/A/B (rule 1: text must not get slower).
 - Expectation: streamed encode 0.4 s plus the layer transfers; the tower is 883 MB over PCIe at the measured link rate (about 50 ms if not overlapped with compute);
   expected difference resident against streamed 0 to 60 ms per image (tolerance: 30 ms noise). Source: `2026-11-29-vision-hip-encoder.md` (0.40 s encode, resident placement)
-  and the PCIe rate in `docs/backends/reference-platform.md`.
+  and the PCIe rate in `docs/backends/hip-rx9060xt.md`.
 - Active tooling: none (no `TONA_DIAG`, no profiler); `--load-log` of `scripts/ab.py` on.
 - Duration: about 40 minutes with the model load of each placement.
 

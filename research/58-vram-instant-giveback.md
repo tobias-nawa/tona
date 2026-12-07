@@ -307,5 +307,5 @@ design must also say what the Mac backend does (Metal has its own governor); opt
 - RFC TTM interface for VRAM oversubscription, amd-gfx 2024-04: https://lists.freedesktop.org/archives/amd-gfx/2024-April/107332.html ; eviction improvements: https://lists.freedesktop.org/archives/dri-devel/2024-May/453022.html [snippet]
 - Mesa/amd-gfx hits on the message: https://gitlab.freedesktop.org/mesa/mesa/-/issues/10000 , https://lists.freedesktop.org/archives/amd-gfx/2024-September/114700.html [snippet]
 - vLLM on ROCm (fraction of total VRAM): https://rocm.docs.amd.com/projects/rocm-cli/en/latest/engines/vllm.html [snippet]
-- Local: `research/09-gpu-reset.md`, `research/44-memory-priority.md`, `engine/gpu/gtt_budget.h`, `docs/backends/reference-platform.md`,
+- Local: `research/09-gpu-reset.md`, `research/44-memory-priority.md`, `engine/gpu/gtt_budget.h`, `docs/backends/hip-rx9060xt.md`,
   `docs/use/environment.md` (`TONA_ALLOC_TRACE`, `TONA_DIAG`), `/var/tmp/claude/148/res/v-today.*`

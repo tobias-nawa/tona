@@ -31,7 +31,7 @@ constexpr double kMinGpuGb = 10.0;
 // 6 starts within 10 % of the median (research/measurements/2026-11-26-mac-release-rates.md). `fixed_gb`: GPU working
 // set the experts do not get (dense weights, KV, buffers): coder-iq1_m 26.8 GB working set less the 10.8 GB expert
 // budget of that start (same file); coder-dmt-164 keeps its 17 GB of experts resident (ungeprueft: no start log of
-// the split). Bytes per token as the Coder's (docs/backends/reference-platform.md), dmt-164 with its 17 GB of experts.
+// the split). Bytes per token as the Coder's (docs/backends/hip-rx9060xt.md), dmt-164 with its 17 GB of experts.
 // Metal QSA KV cache and indexer per conversation and position (engine/backends/metal/seq.mm, FP16 KV #308):
 // 13 QSA layers (12 target + 1 MTP), fp16 K and V (half of f32: 2 * 256) + raw/pooled indexer = 35,456 B/pos.
 constexpr double KV_BYTES_PER_POS = 35456.0;

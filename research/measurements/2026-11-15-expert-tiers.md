@@ -199,7 +199,7 @@ one window, or the balloon's `hipMalloc` blocks for more than 20 s, the driver s
 30 s and stops; on any kernel message about a ring timeout or reset: stop at once, save `journalctl -k -b | tail -80`
 to `/var/tmp/claude/148/res/`, report. Never `pkill -f`; only own PIDs.
 
-Expectation (no earlier measurement, from `2026-11-11-evict.md` and `docs/backends/reference-platform.md`): the first 1 to 2 steps
+Expectation (no earlier measurement, from `2026-11-11-evict.md` and `docs/backends/hip-rx9060xt.md`): the first 1 to 2 steps
 are granted from the 0.6 to 1.0 GB left plus the 640 MB reserve; from about 1.5 GB the card is full, `hipMalloc` of the
 balloon either fails with out of memory or TTM evicts a part of the server's allocations; the decode rate drops by more
 than half while `evicted_ms` grows, and recovers within 10 s of the release. Which of the two (denied or evicted) is the

@@ -63,7 +63,7 @@ pressure and more swap. Start only with at least 50 GB free on the disk and swap
 
 - **Passes, not holding, displace.** On the Mac a pass wires what it binds (4.6 GB wired idle, 29.6 GB during
   requests), and that is when other programs' memory is compressed. The PC's counterpart is the pinned host memory
-  (GTT) of the warm tier during passes (`docs/backends/reference-platform.md`, `docs/architecture/expert-tiers.md`): a check
+  (GTT) of the warm tier during passes (`docs/backends/hip-rx9060xt.md`, `docs/architecture/expert-tiers.md`): a check
   of other programs' swap-outs while passes run, against idle, would tell whether the same holds there.
 - **Other programs' compression is a clean signal; free RAM is not.** Idle the Mac compressed nothing in 600 samples;
   free RAM (with the file cache) swings by more than a growth step between passes and lifted a learned ceiling 1 to 4

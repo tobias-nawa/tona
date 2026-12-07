@@ -147,7 +147,7 @@ Many "unchanged" steps at W1 are bandwidth-bound (dn.in 3.98 ms for 1,108 MB = 3
 ### D. Pass split: bytes, CU-scaling and fixed
 
 Assumption of the split (stated, not measured): the part that scales with CUs is the added time Δ = t16 - t32 (it doubles at half the CUs); bytes time = bytes / 315 GB/s (dense 3.52 GB
-with the Q8_0 hyper-connection weights, `docs/backends/reference-platform.md`; experts read from VRAM from the table above); the rest is fixed latency and bandwidth inefficiency, which this test cannot separate. Profile totals:
+with the Q8_0 hyper-connection weights, `docs/backends/hip-rx9060xt.md`; experts read from VRAM from the table above); the rest is fixed latency and bandwidth inefficiency, which this test cannot separate. Profile totals:
 
 | | W1 | W4 | W8 |
 |---|---|---|---|

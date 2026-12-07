@@ -322,7 +322,7 @@ bool check_prefill(const Shape& s, RandomCache& cache, const HostCache& hc, int6
 
 // speed (--bench): the steps against the bytes of the cache and against the QSA path
 
-constexpr double BW_GBS = 315.0;  // measured read bandwidth of the card (docs/backends/reference-platform.md)
+constexpr double BW_GBS = 315.0;  // measured read bandwidth of the card (docs/backends/hip-rx9060xt.md)
 
 // Microseconds per launch of the split and merge steps for one token at position pos (prepare runs once before)
 double decode_us(Rig& rig, const Shape& s, RandomCache& cache, int64_t pos) {

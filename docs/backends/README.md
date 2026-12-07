@@ -1,7 +1,7 @@
 # Contributing a backend
 
 Interface and rules. Phases for a new GPU backend: [blueprint.md](blueprint.md). AMD RX 9060 XT hardware profile:
-[reference-platform.md](reference-platform.md). A backend computes the whole forward pass with its own kernels and
+[hip-rx9060xt.md](hip-rx9060xt.md). A backend computes the whole forward pass with its own kernels and
 expert strategy; the rest is shared.
 
 ## Ground rules

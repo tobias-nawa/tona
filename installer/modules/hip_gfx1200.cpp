@@ -1,6 +1,6 @@
 // Module of the HIP backend: RX 9060 XT (gfx1200) with HIP, megakernel, experts in RAM for the CPU.
 // Speeds are the rates on the models' cards in the offer data (measured on the reference PC,
-// docs/backends/reference-platform.md), scaled to this machine by the bandwidth model of core/speed.h.
+// docs/backends/hip-rx9060xt.md), scaled to this machine by the bandwidth model of core/speed.h.
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -36,7 +36,7 @@ constexpr double VRAM_SEQ_GB = 0.422;
 // Hard floor allows 8 GB GPUs (~6.0-6.5 GB free after desktop) running Inkling/Ornith with host expert offload
 constexpr double kMinVramGb = 5.5;
 
-// The setup of every rate on the models' cards (docs/backends/reference-platform.md), named here once
+// The setup of every rate on the models' cards (docs/backends/hip-rx9060xt.md), named here once
 constexpr const char* MEASURED_SETUP = "RX 9060 XT 16 GB, Ryzen 9 9950X, 64 GB DDR5-6000";
 
 // VRAM limit recommend() gives the 16 GB reference PC (two conversations), so its estimate matches the card's rate
@@ -65,13 +65,13 @@ constexpr GpuSpec GPUS[] = {
     {0x7551, 640, 64},  // Radeon AI PRO R9700 (gfx1201, 640 GB/s GDDR6, 64 CUs)
 };
 constexpr double REFERENCE_VRAM_GB = 15;  // the 16 GB card's size class
-constexpr double REFERENCE_RAM_GBS = 72;  // docs/backends/reference-platform.md: 72 GB/s read, both CCDs
+constexpr double REFERENCE_RAM_GBS = 72;  // docs/backends/hip-rx9060xt.md: 72 GB/s read, both CCDs
 // The reference PC's drive in the unit of the setup's probe (DiskSpeed::seq_mb_s, sequential 1 MiB reads, which this
 // backend uses): the 2653 MB/s of DISK_POINTS below. Ungeprueft: that the measurement file of the point ran the setup's
 // own probe; the estimate test on the reference hardware (tests/test_flow.cpp) holds the anchor to its own rate.
 constexpr double REFERENCE_DRIVE_GBS = 2.65;
 
-// Bytes per token of the models Tona runs here. Coder: docs/backends/reference-platform.md (3.52 GB dense, 480 experts
+// Bytes per token of the models Tona runs here. Coder: docs/backends/hip-rx9060xt.md (3.52 GB dense, 480 experts
 // of 2.046 MB per pass, 12,288 experts). The others from their parameter counts (data/modeldb/models/*.json) and file
 // size with one bit width for all weights (ungeprueft: the tensor types per layer). Ornith: 36 B weights, 3 B active,
 // 8 of 256 experts, so experts 34.1 B and the rest 1.9 B; at 4.82 bit/weight (21.7 GB) that is dense 1.17 GB, experts

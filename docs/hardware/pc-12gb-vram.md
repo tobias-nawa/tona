@@ -21,7 +21,7 @@ ROCm support list: <https://rocm.docs.amd.com/en/latest/release/gpu_os_support.h
 
 | | Value | Source |
 |---|---|---|
-| VRAM usable with a desktop on the card | about 9.6 GB (12 GB minus 1.4 GB desktop, minus 1.0 GB `TONA_VRAM_RESERVE_MB`) | derived from reference-platform.md |
+| VRAM usable with a desktop on the card | about 9.6 GB (12 GB minus 1.4 GB desktop, minus 1.0 GB `TONA_VRAM_RESERVE_MB`) | derived from hip-rx9060xt.md |
 | VRAM usable on a headless or iGPU-driven machine | about 11.3 GB | derived |
 | Large model: fixed VRAM | 3.52 GB dense (4.11 GB in the GGUF, hyper-connection weights as Q8_0), 1.5 GB KV and buffers (estimate) | [M] gguf_info; KV estimate |
 | Large model: VRAM left for experts | about 4.6 GB = 18% of 25.15 GB | derived |

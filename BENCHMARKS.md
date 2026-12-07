@@ -15,7 +15,7 @@ not; the clean absolute values are in the row "What are Ornith's and Bolt's abso
 Every new run gets a row here. Before a release, all setups run again on the final build and the numbers here are
 replaced: until then the engine still changes.
 
-## Hardware (reference PC)
+## Hardware (AMD RX 9060 XT)
 
 | | |
 |---|---|

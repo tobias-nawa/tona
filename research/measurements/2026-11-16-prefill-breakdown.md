@@ -68,7 +68,7 @@ The kernel time of the repeat of 30K equals the first one to 0.1 % (family times
 
 Window = first to last kernel of the request (4 decode tokens included, 0.3 s). Idle = window minus the union of kernel intervals.
 Useful TFLOP from the weight counts in `tools/prefill_breakdown.py` (padding of partial tiles not counted). Ceiling at the measured WMMA
-peaks (f16 93, fp8 186 TFLOPS; `docs/backends/reference-platform.md`); **under sustained load the GPU runs at the 182 W limit with 2.6 to 2.8 GHz,
+peaks (f16 93, fp8 186 TFLOPS; `docs/backends/hip-rx9060xt.md`); **under sustained load the GPU runs at the 182 W limit with 2.6 to 2.8 GHz,
 so the realistic ceiling is about 0.85 of these** (research/measurements/2026-10-24-gemm-v2.md); the gap column uses the full peak.
 Rows marked (bytes) use a byte count estimated from the buffers (fp32 residual of 4 x 2560 values = 41 KB per token and sublayer, expert
 outputs 10 x 2560 fp32) at 315 GB/s; rows marked (est.) use a FLOP estimate of the kernel's work (top-k 2048 keys for attention, one score

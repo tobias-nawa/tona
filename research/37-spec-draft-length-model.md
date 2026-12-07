@@ -77,7 +77,7 @@ Models", NeurIPS 2026 [read, HTML v1]
 
 | Quantity | Value | Source |
 |---|---|---|
-| Model | 256 experts per layer, top-10, 48 layers, ~2.04 MB per expert (IQ1/IQ2), 0.98 GB experts + 4.11 GB dense per token | reference-platform.md, 2026-10-24-misses |
+| Model | 256 experts per layer, top-10, 48 layers, ~2.04 MB per expert (IQ1/IQ2), 0.98 GB experts + 4.11 GB dense per token | hip-rx9060xt.md, 2026-10-24-misses |
 | Union of experts per layer, b tokens | 10.0 / 15.7 / 20.6 / 25.0 / 32.8 / 39.5 / 50.5 / 59.4 for b = 1 / 2 / 3 / 4 / 6 / 8 / 12 / 16 | [own] 2026-10-22-expert-routing (CPU reference, teacher forcing, 512 tokens of asyncio code, one text) |
 | Union in a real 4-token pass | ~26 per layer (1,185 hits + 32 + 87 per pass, 60 refilled) | [own] 2026-10-24-misses |
 | Expert op bandwidth, 4-token pass, all in VRAM | gate_up 255 GB/s (81 %), down 215 GB/s (69 %), together 2.6 GB in 10.9 ms | [own] 2026-10-24-misses |
@@ -234,4 +234,4 @@ width at an acceptance band that holds more than 20 % of the passes.
 - Related and open, not read: vLLM #64947 (MoE routes in adaptive verification cost profiling), llama.cpp #31497.
 - ECOSPEC arXiv 2607.12696, DraftExpert arXiv 2607.24434 (research/papers.md): same trimming idea as `IE_SPEC_CUT`.
 - Own: `research/measurements/2026-10-22-expert-routing.md`, `2026-10-24-misses.md`, `2026-10-25-drafter-calibration.md`,
-  `2026-10-26-drafter-mtp.md`, `2026-10-26-mtp.md`; `engine/server/draft.cpp`, `engine/server/generator.h`; `docs/backends/reference-platform.md`.
+  `2026-10-26-drafter-mtp.md`, `2026-10-26-mtp.md`; `engine/server/draft.cpp`, `engine/server/generator.h`; `docs/backends/hip-rx9060xt.md`.

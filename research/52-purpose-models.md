@@ -6,7 +6,7 @@ Source marks: **[V]** a primary page was opened on 2026-11-15 (Hugging Face mode
 the HF file-tree API, an arXiv abstract, a GitHub README or release API); sizes in bytes are the file sizes of the HF tree.
 **[K]** claimed by a secondary source (search-result summary of a blog or aggregator) or a vendor claim not checked against
 a primary page; treat as unverified. **[E]** own estimate, with the arithmetic shown, from the measured numbers of
-[docs/backends/reference-platform.md](../docs/backends/reference-platform.md) (93 TFLOPS f16 WMMA, 315 GB/s VRAM, 55.7 GB/s PCIe 5.0 x16,
+[docs/backends/hip-rx9060xt.md](../docs/backends/hip-rx9060xt.md) (93 TFLOPS f16 WMMA, 315 GB/s VRAM, 55.7 GB/s PCIe 5.0 x16,
 58 GB/s RAM read). **Unchecked** = not verified, with the check that would settle it. Benchmark numbers are vendor claims
 unless a line says otherwise. HF "license" values are the repository tag; where the tag and the license text could
 disagree (see [42-model-licenses.md](42-model-licenses.md)) the text is named.
@@ -296,7 +296,7 @@ requirement, so the whole question of VRAM sharing with a running coder (and the
 the megakernel) disappears. What switching needs instead:
 
 **1. Start and stop time.** [E] Load time is bounded by reading the file: reference NVMe 2.65 GB/s sequential [V
-reference-platform.md], Mac SSD 13 GB/s for 2 MB blocks on the M1 Max [V mac-32gb.md]. A Z-Image-Turbo Q4_K_M (3.85 GB) is about
+hip-rx9060xt.md], Mac SSD 13 GB/s for 2 MB blocks on the M1 Max [V mac-32gb.md]. A Z-Image-Turbo Q4_K_M (3.85 GB) is about
 1.5 s cold on the PC and 0.3 s on the Mac, a 0.6 GB embedding model 0.3 s, a 22 GB Qwen3.5-35B-A3B Q4_K_M about 8 s, the 58 GB
 large coder about 22 s plus arena fill and pinning (unmeasured; the engine's own start time is a number we have to read from
 the start log). Warm page cache is faster. Process start, GPU init and kernel compile come on top and are unmeasured. One
@@ -614,5 +614,5 @@ Engines: [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) 
 Secondary (marked [K]): aggregator and blog summaries returned by web search for image models, Wan/LTX/HunyuanVideo VRAM and licences,
 the Open ASR snapshot ranking, MoE TTS releases (Zyphra, Ant Group) and local FIM guides (including the VS Code limitation quote).
 Access design: [Jupyter Server security](https://jupyter-server.readthedocs.io/en/latest/operators/security.html) and its [login handler](https://github.com/jupyter-server/jupyter_server/blob/main/jupyter_server/auth/login.py), [RFC 6265 section 8.5](https://www.rfc-editor.org/rfc/rfc6265#section-8.5), [MDN Cookies](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Cookies), [OSC 8 specification](https://gist.github.com/egmontkob/eb114294efbcd5adb1944c9f3cb5feda), [OSC 8 adoption table](https://github.com/Alhadis/OSC8-Adoption), [MCP transports, security warning](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports), [Are We Sixel Yet](https://www.arewesixelyet.com/), [kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/), [iTerm2 images](https://iterm2.com/documentation-images.html).
-Repository files: `docs/backends/reference-platform.md`, `docs/hardware/*.md`, `research/44-memory-priority.md`, `research/49-moe-models-2026-11.md`,
+Repository files: `docs/backends/hip-rx9060xt.md`, `docs/hardware/*.md`, `research/44-memory-priority.md`, `research/49-moe-models-2026-11.md`,
 `engine/server/api.cpp`, `toolchain/models.toml`.

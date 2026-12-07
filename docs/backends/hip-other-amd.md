@@ -21,7 +21,7 @@ From the [ROCm support page](https://rocm.docs.amd.com/en/latest/release/gpu_os_
 | gfx1030 | PRO W6800 and V620 (V620 on Ubuntu only) | every Radeon RX 6000 card |
 
 "Not listed" is unofficial: it may run (`HSA_OVERRIDE_GFX_VERSION`, [K]) without a support promise. The reference
-toolchain is ROCm 10.1 under `work/rocm-10.1` ([reference-platform.md](reference-platform.md)); check which targets it
+toolchain is ROCm 10.1 under `work/rocm-10.1` ([hip-rx9060xt.md](hip-rx9060xt.md)); check which targets it
 builds for before choosing a toolchain, and ask before a download above 5 GB.
 
 ## What differs from gfx1200

@@ -93,7 +93,7 @@ bool check(int64_t pos, int nb, uint32_t seed) {
 }
 
 // Microseconds per launch of the step for 3 tokens, median of 20, against the pool read once: the time the pool of
-// 32 MB at 250K needs at the 315 GB/s of the RX 9060 XT (docs/backends/reference-platform.md) is ~100 us. The
+// 32 MB at 250K needs at the 315 GB/s of the RX 9060 XT (docs/backends/hip-rx9060xt.md) is ~100 us. The
 // launch of a kernel of its own adds ~10 us.
 void bench(int64_t pos) {
     const int nb = 3;

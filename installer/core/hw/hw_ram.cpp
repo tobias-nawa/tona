@@ -23,7 +23,7 @@ uint64_t sum_slice(const uint64_t* p, size_t n) {
 }  // namespace
 
 double measure_ram_gbs(int threads) {
-    // 8 threads read dual-channel DDR5 at the same rate as 32 on the reference PC (docs/backends/reference-platform.md)
+    // 8 threads read dual-channel DDR5 at the same rate as 32 on the reference PC (docs/backends/hip-rx9060xt.md)
     const int n = std::clamp(threads, 2, 8);
     std::vector<uint64_t> buf;
     try {

@@ -10,7 +10,7 @@ namespace {
 
 using gpu::FattnPrefillKernel;
 
-constexpr double WMMA_PEAK_TFLOPS = 93.0;  // measured f16 WMMA peak (docs/backends/reference-platform.md)
+constexpr double WMMA_PEAK_TFLOPS = 93.0;  // measured f16 WMMA peak (docs/backends/hip-rx9060xt.md)
 
 // Buffers of one prefill call
 struct PrefillBuffers {
