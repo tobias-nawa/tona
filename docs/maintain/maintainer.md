@@ -53,8 +53,8 @@ Done when `no:label` is empty; a label and a template reply are enough.
 
 Cheapest check first; stop at the first failure and say which.
 
-1. An accepted issue (`accepted`) and the author's only open PR? No: close with S3.
-2. Template complete, with the AI disclosure and the rights checkbox? No: ask once, then close.
+1. An accepted issue (`accepted`) for `feat` or `perf`? No: close with S3.
+2. Template complete (core sections, plus engine sections for engine changes), with the AI disclosure and rights statement? No: ask once, then close.
 3. One topic, a diff you can read. Unrelated changes: ask to split.
 4. Public CI green (`check-ok`, `tests-ok`, `pr-meta-ok`, code scanning). Workflows of a first-time contributor wait for your
    approval: read the diff for `.github/` changes first.
@@ -70,7 +70,7 @@ Cheapest check first; stop at the first failure and say which.
 9. Merge: squash, subject with the issue number (`#n`), the author's `Assisted-by:` line kept. Post `maintainer-verify` for the
    sha you merge.
 
-Close without a full review: no accepted issue, author cannot explain it, opened by an autonomous agent, unrelated to the
+Close without a full review: no accepted issue, author cannot explain it, unattended drive-by bot, unrelated to the
 issue, bug fix without test, benchmark claim without data, or a weakened test, gate or golden reference.
 
 ## 3. Security report

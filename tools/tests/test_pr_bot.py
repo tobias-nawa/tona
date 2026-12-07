@@ -37,6 +37,11 @@ def test_first_line_is_fixed_and_a_clean_pull_request_says_so():
     assert "Welcome" not in text
 
 
+def test_streamlined_non_engine_pull_request_without_engine_sections_passes():
+    streamlined = "## What and why\n\nUpdate docs.\n\nChange type: none\n\n## AI use\n\nAI use: none\n"
+    assert "All text checks pass" in comment(title="docs: update guide", body=streamlined)
+
+
 @pytest.mark.parametrize(
     ("title", "body", "gate", "needle"),
     [

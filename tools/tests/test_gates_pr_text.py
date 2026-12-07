@@ -205,3 +205,16 @@ def test_an_empty_models_section_fails(section):
 def test_a_missing_models_section_fails():
     body = text("AI use: none").replace("## Models\n\nn/a\n\n", "")
     assert any("`## Models` is missing" in p for p in pr_text.check(body))
+
+
+def test_change_type_none_may_omit_models_section():
+    body = "## What and why\n\nFix typo.\n\nChange type: none\n\n## AI use\n\nAI use: none\n"
+    assert pr_text.check(body) == []
+    template_none = TEMPLATE.read_text(encoding="utf-8").replace("Change type: <!--", "Change type: none <!--", 1)
+    template_none = template_none.replace("\nAI use:\n", "\nAI use: none\n")
+    assert pr_text.check(template_none) == []
+
+
+def test_engine_change_type_still_requires_models_section():
+    body = "## What and why\n\nFaster kernel.\n\nChange type: technique\n\n## AI use\n\nAI use: none\n"
+    assert any("`## Models` is missing" in p for p in pr_text.check(body))
