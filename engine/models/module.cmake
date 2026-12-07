@@ -8,6 +8,11 @@ add_library(tona_model ${PROJECT_SOURCE_DIR}/gguf/gguf.cpp ${PROJECT_SOURCE_DIR}
     ${CMAKE_CURRENT_LIST_DIR}/qwen35moe/qwen35moe.cpp ${CMAKE_CURRENT_LIST_DIR}/nemotron_h/nemotron_h_moe.cpp
     ${CMAKE_CURRENT_LIST_DIR}/inkling/inkling2_loop.cpp ${CMAKE_CURRENT_LIST_DIR}/kolibri1/kolibri1.cpp
     ${CMAKE_CURRENT_LIST_DIR}/ministral3/ministral3.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/granite_docling/hparams.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/granite_docling/granite_docling.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/granite_docling/vision.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/granite_docling/doclang.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/granite_docling/doclang_json.cpp
     ${CMAKE_CURRENT_LIST_DIR}/arch.cpp ${CMAKE_CURRENT_LIST_DIR}/binder.cpp ${CMAKE_CURRENT_LIST_DIR}/blocks.cpp
     ${CMAKE_CURRENT_LIST_DIR}/model_registry.cpp ${PROJECT_SOURCE_DIR}/gguf/tokenizer.cpp
     ${PROJECT_SOURCE_DIR}/gguf/pretok_pixtral.cpp ${PROJECT_SOURCE_DIR}/base/progress.cpp ${TONA_ROWS_SOURCE})
@@ -25,6 +30,8 @@ tona_unit_test(nemotron_h SOURCES ${CMAKE_CURRENT_LIST_DIR}/nemotron_h/tests/tes
 tona_unit_test(inkling2_loop SOURCES ${CMAKE_CURRENT_LIST_DIR}/inkling/tests/test_inkling2_loop.cpp LIBS tona_cpu)
 tona_unit_test(kolibri1 SOURCES ${CMAKE_CURRENT_LIST_DIR}/kolibri1/tests/test_kolibri1.cpp LIBS tona_cpu)
 tona_unit_test(ministral3 SOURCES ${CMAKE_CURRENT_LIST_DIR}/ministral3/tests/test_ministral3.cpp LIBS tona_cpu tona_chat_lib)
+tona_unit_test(granite_docling SOURCES ${CMAKE_CURRENT_LIST_DIR}/granite_docling/tests/test_granite_docling.cpp LIBS tona_cpu tona_chat_lib)
+tona_unit_test(doclang SOURCES ${CMAKE_CURRENT_LIST_DIR}/granite_docling/tests/test_doclang.cpp LIBS tona_model)
 tona_unit_test(nvfp4_round SOURCES ${CMAKE_CURRENT_LIST_DIR}/kolibri1/tests/test_nvfp4_round.cpp LIBS tona_cpu)
 tona_unit_test(ple_prefetch SOURCES ${CMAKE_CURRENT_LIST_DIR}/qwen4exp/tests/test_ple_prefetch.cpp)
 tona_unit_test(qwen4exp_hparams SOURCES ${CMAKE_CURRENT_LIST_DIR}/qwen4exp/tests/test_qwen4exp_hparams.cpp LIBS tona_model)
