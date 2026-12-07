@@ -45,7 +45,7 @@ std::vector<float> flat_row() {
     return r;
 }
 
-std::vector<int32_t> run(Harness& h, bool flat, bool mtp, int n, Sampling smp) {
+std::vector<int32_t> run(Harness& h, bool flat, bool mtp, int n, const Sampling& smp) {
     PreemptBackend be(1, VOCAB, 4096, mtp);
     if (flat) be.flat_row = flat_row();
     Generator gen(*h.model, be, nullptr, *h.tok, *h.chat);
