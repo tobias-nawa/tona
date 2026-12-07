@@ -50,10 +50,11 @@ const answer = "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\",\"content
 
 // fakeEngine listens on its port only while its state is not "down".
 type fakeEngine struct {
-	addr  string
-	mu    sync.Mutex
-	state string
-	srv   *http.Server
+	addr       string
+	activeFile string
+	mu         sync.Mutex
+	state      string
+	srv        *http.Server
 }
 
 func (e *fakeEngine) set(state string) error {
@@ -74,8 +75,8 @@ func (e *fakeEngine) set(state string) error {
 	e.srv = &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if state == "loading" {
 			http.Error(w, `{"status":"loading"}`, http.StatusServiceUnavailable)
-		} else if r.URL.Path == "/health" {
-			_, _ = w.Write([]byte(`{"status":"ok","n_ctx":131072}`))
+		} else if e.handleRoute(w, r, state) {
+			return
 		} else if state == "slow" {
 			streamSlow(w, r)
 		} else if state == "overflow" || state == "overflow-hard" {
@@ -173,7 +174,7 @@ func main() {
 }
 
 func run(dir, port, ctlPort, enginePort string) error {
-	eng := &fakeEngine{addr: "127.0.0.1:" + enginePort}
+	eng := &fakeEngine{addr: "127.0.0.1:" + enginePort, activeFile: filepath.Join(dir, "active-model")}
 	if err := eng.set("up"); err != nil {
 		return err
 	}

@@ -211,28 +211,77 @@ func ReadKeyFile(path string) (string, error) {
 
 // Status is what the app shows about the engine.
 type Status struct {
-	Running bool   `json:"running"`
-	Loading bool   `json:"loading"`
-	Context int    `json:"n_ctx,omitempty"`
-	Error   string `json:"error,omitempty"`
+	Running       bool   `json:"running"`
+	Loading       bool   `json:"loading"`
+	Context       int    `json:"n_ctx,omitempty"`
+	Model         string `json:"model,omitempty"`
+	CodingActive  bool   `json:"coding_active,omitempty"`
+	CodingModel   string `json:"coding_model,omitempty"`
+	CodingProject string `json:"coding_project,omitempty"`
+	Error         string `json:"error,omitempty"`
 }
 
 // Health asks /health with a short timeout.
 func (c *Client) Health(ctx context.Context) Status {
+	return c.probe(ctx, "/health")
+}
+
+// StatusInfo asks /status (falling back cleanly to /health on older servers or mocks that only serve /health).
+func (c *Client) StatusInfo(ctx context.Context) Status {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	resp, err := c.do(ctx, http.MethodGet, "/health", nil)
+	resp, err := c.do(ctx, http.MethodGet, "/status", nil)
+	if err == nil {
+		if st, ok := tryDecodeStatus(resp); ok {
+			return st
+		}
+		return c.probe(ctx, "/health")
+	}
+	var he *HTTPError
+	if errors.As(err, &he) && (he.Status == http.StatusNotFound || he.Status == http.StatusMethodNotAllowed) {
+		return c.probe(ctx, "/health")
+	}
+	return statusOf(err)
+}
+
+func (c *Client) probe(ctx context.Context, path string) Status {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	resp, err := c.do(ctx, http.MethodGet, path, nil)
 	if err != nil {
 		return statusOf(err)
 	}
+	if st, ok := tryDecodeStatus(resp); ok {
+		return st
+	}
+	return Status{Running: true, Error: "unexpected answer from the engine"}
+}
+
+func tryDecodeStatus(resp *http.Response) (Status, bool) {
 	defer resp.Body.Close()
 	var body struct {
-		NCtx int `json:"n_ctx"`
+		NCtx          int    `json:"n_ctx"`
+		Model         string `json:"model"`
+		CodingActive  bool   `json:"coding_active"`
+		CodingModel   string `json:"coding_model"`
+		CodingProject string `json:"coding_project"`
+		Project       string `json:"project"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&body); err != nil {
-		return Status{Running: true, Error: "unexpected answer from the engine"}
+		return Status{}, false
 	}
-	return Status{Running: true, Context: body.NCtx}
+	proj := body.CodingProject
+	if proj == "" {
+		proj = body.Project
+	}
+	return Status{
+		Running:       true,
+		Context:       body.NCtx,
+		Model:         body.Model,
+		CodingActive:  body.CodingActive,
+		CodingModel:   body.CodingModel,
+		CodingProject: proj,
+	}, true
 }
 
 func statusOf(err error) Status {

@@ -3,7 +3,10 @@
 package server
 
 import (
+	"encoding/json"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -89,5 +92,68 @@ func TestModelUseGuards(t *testing.T) {
 	req.Header.Del("X-Tona-App")
 	if res := f.do(t, req); res.Code != http.StatusForbidden {
 		t.Errorf("missing X-Tona-App: %d", res.Code)
+	}
+}
+
+func TestLiveSwitchCodingActiveGuardAndStatus(t *testing.T) {
+	coding := true
+	var lastIfIdle, lastForce bool
+	var lastModel string
+	eng := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/status":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"status":         "ok",
+				"n_ctx":          131072,
+				"model":          "coder",
+				"coding_active":  coding,
+				"coding_model":   "coder",
+				"coding_project": "inference-engine",
+			})
+		case "/admin/switch":
+			var req struct {
+				Model  string `json:"model"`
+				IfIdle bool   `json:"if_idle"`
+				Force  bool   `json:"force"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			lastModel, lastIfIdle, lastForce = req.Model, req.IfIdle, req.Force
+			if coding && req.IfIdle && !req.Force {
+				w.WriteHeader(http.StatusConflict)
+				_, _ = io.WriteString(w, `{"error":"coding_active","message":"A coding agent is active.","coding_active":true,"coding_model":"coder","coding_project":"inference-engine"}`)
+				return
+			}
+			_, _ = io.WriteString(w, `{"status":"ok","model":"`+req.Model+`"}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer eng.Close()
+
+	f := newFixture(t, eng.URL, "")
+
+	// GET /api/status surfaces coding_active + project hint
+	st := noteCall(t, f, "GET", "/api/status", "", http.StatusOK)
+	if st["coding_active"] != true || st["coding_model"] != "coder" || st["coding_project"] != "inference-engine" {
+		t.Fatalf("unexpected /api/status payload: %v", st)
+	}
+
+	// Idle-only switch (force: false) returns 409 coding_active
+	conflict := noteCall(t, f, "POST", "/api/models/use", `{"model":"ornith","force":false}`, http.StatusConflict)
+	if conflict["error"] != "coding_active" || conflict["coding_active"] != true || conflict["coding_project"] != "inference-engine" {
+		t.Fatalf("expected coding_active conflict, got: %v", conflict)
+	}
+	if lastModel != "ornith" || !lastIfIdle || lastForce {
+		t.Errorf("switch request: model=%q if_idle=%v force=%v", lastModel, lastIfIdle, lastForce)
+	}
+
+	// Forced switch (force: true) succeeds immediately
+	ok := noteCall(t, f, "POST", "/api/models/use", `{"model":"ornith","force":true}`, http.StatusAccepted)
+	if ok["state"] != "ok" || ok["live"] != true || ok["model"] != "ornith" {
+		t.Fatalf("expected live ok, got: %v", ok)
+	}
+	if !lastForce || lastIfIdle {
+		t.Errorf("forced switch flags: if_idle=%v force=%v", lastIfIdle, lastForce)
 	}
 }

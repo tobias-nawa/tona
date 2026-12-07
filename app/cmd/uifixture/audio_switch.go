@@ -1,0 +1,75 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"os"
+	"strings"
+)
+
+func (e *fakeEngine) handleRoute(w http.ResponseWriter, r *http.Request, state string) bool {
+	switch r.URL.Path {
+	case "/health", "/status":
+		e.writeStatus(w, state)
+		return true
+	case "/admin/switch":
+		e.handleSwitch(w, r, state)
+		return true
+	case "/v1/audio/transcriptions":
+		e.handleAudio(w, r, state)
+		return true
+	default:
+		return false
+	}
+}
+
+func (e *fakeEngine) writeStatus(w http.ResponseWriter, state string) {
+	w.Header().Set("Content-Type", "application/json")
+	if state == "coding" {
+		_, _ = w.Write([]byte(`{"status":"ok","n_ctx":131072,"model":"ornith-35b","coding_active":true,"coding_model":"ornith-35b","coding_project":"inference-engine"}`))
+		return
+	}
+	_, _ = w.Write([]byte(`{"status":"ok","n_ctx":131072,"model":"ornith-35b","coding_active":false}`))
+}
+
+func (e *fakeEngine) handleSwitch(w http.ResponseWriter, r *http.Request, state string) {
+	w.Header().Set("Content-Type", "application/json")
+	var req struct {
+		Model  string `json:"model"`
+		IfIdle bool   `json:"if_idle"`
+		Force  bool   `json:"force"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	if state == "coding" && req.IfIdle && !req.Force {
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"error":"coding_active","message":"A coding agent is active.","coding_active":true,"coding_model":"ornith-35b","coding_project":"inference-engine"}`))
+		return
+	}
+	if e.activeFile != "" && req.Model != "" {
+		_ = os.WriteFile(e.activeFile, []byte(req.Model+"\n"), 0o600)
+	}
+	_, _ = w.Write([]byte(`{"status":"ok","model":"` + req.Model + `"}`))
+}
+
+func (e *fakeEngine) handleAudio(w http.ResponseWriter, r *http.Request, state string) {
+	w.Header().Set("Content-Type", "application/json")
+	if state == "no-audio" {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"error":{"message":"speech model is not installed"}}`))
+		return
+	}
+	if err := r.ParseMultipartForm(4 << 20); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":{"message":"invalid multipart audio upload"}}`))
+		return
+	}
+	defer func() { _ = r.MultipartForm.RemoveAll() }()
+	diarize := strings.EqualFold(r.FormValue("diarize"), "true")
+	if diarize {
+		_, _ = w.Write([]byte(`{"text":"Let us review the Q3 deployment timeline. The release candidate is ready for final QA on Thursday.","language":"en","duration":28.5,"segments":[{"start":0.0,"end":13.4,"text":"Let us review the Q3 deployment timeline.","speaker":"Speaker 1"},{"start":14.0,"end":28.5,"text":"The release candidate is ready for final QA on Thursday.","speaker":"Speaker 2"}]}`))
+		return
+	}
+	_, _ = w.Write([]byte(`{"text":"Check the quarterly forecast before Friday.","language":"en","duration":3.4,"segments":[{"start":0.0,"end":3.4,"text":"Check the quarterly forecast before Friday."}]}`))
+}

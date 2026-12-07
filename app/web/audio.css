@@ -1,0 +1,65 @@
+/* Copyright the Tona contributors. */
+/* SPDX-License-Identifier: MIT */
+/* Audio dictation, recording transcription card, and coding-active status (100% CSS custom properties for Light and Dark). */
+
+.mic-btn { width: 28px; height: 28px; }
+.mic-btn.is-recording { color: var(--danger); background: var(--surface); }
+
+.rec-bar {
+  width: 100%; max-width: 680px; margin: 0 auto 8px; padding: 7px 10px 7px 14px;
+  border-radius: 10px; background: var(--rail); border: 1px solid var(--line-strong);
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  font-size: 13px; color: var(--ink);
+}
+.rec-bar-inline { max-width: none; margin: 0; }
+.rec-left { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.rec-dot {
+  width: 7px; height: 7px; border-radius: 50%; flex: none;
+  background: var(--danger); animation: tona-pulse 1.2s ease-in-out infinite;
+}
+.rec-bar[data-state="transcribing"] .rec-dot { background: var(--teal); }
+.rec-status { font-family: var(--mono); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.rec-acts { display: flex; align-items: center; gap: 6px; flex: none; }
+
+.audio-card {
+  width: 100%; max-width: 680px; margin: 0 auto 10px; padding: 12px 14px;
+  border-radius: 12px; background: var(--compose-bg); border: 1px solid var(--line-strong);
+  display: flex; flex-direction: column; gap: 10px;
+}
+.audio-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.audio-title-wrap { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.audio-name {
+  font-size: 13.5px; font-weight: 600; color: var(--ink);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.audio-meta { font-family: var(--mono); font-size: 11.5px; color: var(--muted); flex: none; font-variant-numeric: tabular-nums; }
+.audio-setup { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px; }
+.audio-toggle-wrap { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-soft); }
+.audio-progress { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-soft); }
+#audio-result { display: flex; flex-direction: column; gap: 10px; }
+
+.audio-segments {
+  max-height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;
+  padding: 8px 10px; border-radius: 8px; background: var(--rail); border: 1px solid var(--line);
+}
+.audio-seg { padding: 6px 8px; border-radius: 7px; display: flex; flex-direction: column; gap: 2px; }
+.audio-seg.hit { background: var(--surface); box-shadow: inset 2px 0 0 var(--teal); }
+.audio-seg-head { display: flex; align-items: baseline; gap: 8px; }
+.audio-speaker { font-size: 12px; font-weight: 600; color: var(--petrol); }
+.audio-seg-text, .audio-plain { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--ink-body); }
+.audio-acts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+
+.rail-status[data-state="coding"] { color: var(--teal); }
+.rail-status[data-state="coding"] .status-dot {
+  background: var(--teal); animation: tona-pulse 1.4s ease-in-out infinite;
+}
+
+@media (max-width: 760px) {
+  .mic-btn { width: 44px; height: 44px; }
+  .rec-bar { padding: 6px 8px 6px 12px; }
+  .audio-card { padding: 12px; }
+  .audio-setup { flex-direction: column; align-items: stretch; }
+  .audio-acts { flex-direction: column; }
+  .audio-acts button { width: 100%; min-height: 44px; }
+  .audio-seg .t { min-height: 44px; display: inline-flex; align-items: center; }
+}

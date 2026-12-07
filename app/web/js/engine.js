@@ -14,6 +14,7 @@ const STATUS_LABELS = {
   stopped: "Stopped",
   loading: "Loading",
   running: "Running",
+  coding: "Coding active",
   idle: "Idle",
 };
 
@@ -24,7 +25,14 @@ function engineState(s) {
   if (s.loading) {
     return "loading the model";
   }
-  return s.error || (s.n_ctx ? `ready, context ${s.n_ctx} tokens` : "ready");
+  if (s.error) {
+    return s.error;
+  }
+  const base = s.n_ctx ? `ready, context ${s.n_ctx} tokens` : "ready";
+  if (s.coding_active) {
+    return s.coding_project ? `${base} · coding active (${s.coding_project})` : `${base} · coding active`;
+  }
+  return base;
 }
 
 // busy: a job runs, or a start finished a moment ago and the engine does not answer yet.
@@ -56,6 +64,8 @@ export class EngineControl {
     this.streaming = false;
     this.engineDown = false;
     this.engineLoading = false;
+    this.codingActive = false;
+    this.codingProject = "";
     this.seenStatus = false;
     $("engine-start").addEventListener("click", () => this.begin(api.engineStart));
     $("engine-start-settings").addEventListener("click", () => this.begin(api.engineStart));
@@ -81,9 +91,12 @@ export class EngineControl {
       state = "loading";
     } else if (this.streaming) {
       state = "running";
+    } else if (this.codingActive) {
+      state = "coding";
     }
     btn.dataset.state = state;
     label.textContent = STATUS_LABELS[state];
+    btn.title = state === "coding" && this.codingProject ? `Coding active (${this.codingProject})` : "Engine status";
     btn.hidden = false;
   }
 
@@ -117,7 +130,10 @@ export class EngineControl {
     clearTimeout(this.timer);
     let fast = false;
     try {
-      const { url, status, control, job } = await api.engine();
+      const data = await api.status();
+      const { url, status, control, job } = data;
+      this.codingActive = Boolean(data.coding_active || status?.coding_active);
+      this.codingProject = data.coding_project || status?.coding_project || "";
       $("engine-url").textContent = url;
       $("engine-state").textContent = engineState(status);
       fast = this.paint(status, control, job);
@@ -126,6 +142,8 @@ export class EngineControl {
       this.seenStatus = true;
       this.engineDown = true;
       this.engineLoading = false;
+      this.codingActive = false;
+      this.codingProject = "";
       this.paintRailStatus();
     }
     if (document.visibilityState === "visible") {

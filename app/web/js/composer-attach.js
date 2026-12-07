@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Image paste (Ctrl+V), file drag-and-drop, and attachment chips for the chat composer (strict CSP, DOM only).
+// Image paste (Ctrl+V), file drag-and-drop, audio handoff, and attachment chips for the chat composer (strict CSP, DOM only).
+import { isAudioFile } from "./audio-transcript.js";
 
 const $ = (id) => document.getElementById(id);
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -113,9 +114,10 @@ export function renderSentChips(attachments) {
 }
 
 export class ComposerAttachments {
-  constructor({ onChange, onError }) {
+  constructor({ onChange, onError, onAudioFile }) {
     this.onChange = onChange;
     this.onError = onError;
+    this.onAudioFile = onAudioFile;
     this.items = [];
     this.chips = $("attach-chips");
     this.compose = $("compose");
@@ -180,6 +182,10 @@ export class ComposerAttachments {
 
   async addFiles(files) {
     for (const file of files) {
+      if (isAudioFile(file) && this.onAudioFile) {
+        this.onAudioFile(file);
+        continue;
+      }
       if (this.items.length >= MAX_FILES) {
         this.onError?.(`You can attach at most ${MAX_FILES} files per message.`);
         break;

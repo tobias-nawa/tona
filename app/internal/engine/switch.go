@@ -1,0 +1,126 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+package engine
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"strings"
+)
+
+// ErrCodingActive reports that tona-server refused an idle-only model switch because a coding agent is active.
+var ErrCodingActive = errors.New("a coding agent is currently active")
+
+// ErrSwitchUnsupported reports that the connected engine does not expose POST /admin/switch.
+var ErrSwitchUnsupported = errors.New("live model switching is not supported by this engine")
+
+// CodingActiveError carries the active coding model/project hint from a 409 coding_active response.
+type CodingActiveError struct {
+	Message string
+	Model   string
+	Project string
+}
+
+func (e *CodingActiveError) Error() string {
+	if e.Message != "" {
+		return e.Message
+	}
+	return ErrCodingActive.Error()
+}
+
+// Unwrap lets callers match ErrCodingActive with errors.Is.
+func (e *CodingActiveError) Unwrap() error { return ErrCodingActive }
+
+// SwitchModel asks tona-server's POST /admin/switch to load model in-process. When force is false, if_idle is true
+// so the server returns ErrCodingActive if a coding agent is mid-turn.
+func (c *Client) SwitchModel(ctx context.Context, model string, force bool) error {
+	payload, err := json.Marshal(struct {
+		Model  string `json:"model"`
+		IfIdle bool   `json:"if_idle"`
+		Force  bool   `json:"force,omitempty"`
+	}{
+		Model:  model,
+		IfIdle: !force,
+		Force:  force,
+	})
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base.JoinPath("/admin/switch").String(), bytes.NewReader(payload))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	if c.key != "" {
+		req.Header.Set("Authorization", "Bearer "+c.key)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		var op *net.OpError
+		if errors.As(err, &op) && op.Op == "dial" {
+			return ErrNotRunning
+		}
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusAccepted {
+		return nil
+	}
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed {
+		return ErrSwitchUnsupported
+	}
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<10))
+	if resp.StatusCode == http.StatusConflict {
+		if ce := parseCodingActive(raw); ce != nil {
+			return ce
+		}
+	}
+	return &HTTPError{Status: resp.StatusCode, Message: errorMessage(bytes.NewReader(raw))}
+}
+
+func parseCodingActive(raw []byte) *CodingActiveError {
+	var flat struct {
+		Error         any    `json:"error"`
+		Code          string `json:"code"`
+		Message       string `json:"message"`
+		CodingActive  bool   `json:"coding_active"`
+		CodingModel   string `json:"coding_model"`
+		CodingProject string `json:"coding_project"`
+		Project       string `json:"project"`
+	}
+	if json.Unmarshal(raw, &flat) != nil {
+		return nil
+	}
+	code, msg := flat.Code, flat.Message
+	switch v := flat.Error.(type) {
+	case string:
+		if code == "" {
+			code = v
+		}
+	case map[string]any:
+		if s, ok := v["code"].(string); ok && code == "" {
+			code = s
+		}
+		if s, ok := v["type"].(string); ok && code == "" {
+			code = s
+		}
+		if s, ok := v["message"].(string); ok && msg == "" {
+			msg = s
+		}
+	}
+	low := strings.ToLower(code + " " + msg)
+	if !flat.CodingActive && !strings.Contains(low, "coding_active") && !strings.Contains(low, "coding agent") {
+		return nil
+	}
+	proj := flat.CodingProject
+	if proj == "" {
+		proj = flat.Project
+	}
+	return &CodingActiveError{Message: msg, Model: flat.CodingModel, Project: proj}
+}

@@ -29,6 +29,7 @@ export class ChatView {
     this.attach = new ComposerAttachments({
       onChange: () => this.grow(),
       onError: (msg) => this.notice(msg),
+      onAudioFile: (file) => this.cb.onAudioFile?.(file),
     });
     this.queue = new MessageQueue({
       onSendNow: () => this.sendNow(),

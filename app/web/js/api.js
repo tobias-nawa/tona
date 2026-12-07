@@ -44,6 +44,7 @@ export const api = {
   session: () => json("GET", "/api/session"),
   signOut: () => json("DELETE", "/api/session"),
   engine: () => json("GET", "/api/engine"),
+  status: () => json("GET", "/api/status"),
   engineStart: () => json("POST", "/api/engine/start", {}),
   engineStop: () => json("POST", "/api/engine/stop", { confirm: true }),
   chats: () => json("GET", "/api/chats"),
@@ -119,7 +120,32 @@ export const modelsApi = {
   job: () => json("GET", "/api/models/install"),
   preview: (id) => json("POST", "/api/models/install", { id, confirm: false }),
   install: (id) => json("POST", "/api/models/install", { id, confirm: true }),
-  use: (id) => json("POST", "/api/models/use", { id }),
+  use: (id, force = false) => json("POST", "/api/models/use", { id, model: id, force }),
+};
+
+// Audio dictation and recording transcription (#47).
+export const audioApi = {
+  async transcribe(file, { language = "", diarize = false } = {}) {
+    const form = new FormData();
+    form.append("response_format", "verbose_json");
+    if (language) {
+      form.append("language", language);
+    }
+    if (diarize) {
+      form.append("diarize", "true");
+    }
+    form.append("file", file, file.name || "recording.wav");
+    const res = await fetch("/api/audio/transcriptions", {
+      method: "POST",
+      headers: { "X-Tona-App": "1" },
+      credentials: "same-origin",
+      body: form,
+    });
+    if (!res.ok) {
+      throw await errorOf(res);
+    }
+    return res.json();
+  },
 };
 
 // send posts a message (plus optional validated attachments) and calls onEvent(name, data) for each SSE event.

@@ -4,6 +4,8 @@
 // under the page. Everything works without the engine. Page text only ever reaches the screen through the renderer
 // of markdown.js (DOM nodes) or as the value of the textarea.
 import { notesApi as api } from "./api.js";
+import { DictationController } from "./audio-dictate.js";
+import { isAudioFile } from "./audio-transcript.js";
 import { renderMarkdown } from "./markdown.js";
 import { NotesChat } from "./notes-chat.js";
 import { askDirty, askName, confirmDelete } from "./notes-dialogs.js";
@@ -12,8 +14,9 @@ import { flatten, journalNodes, linkRow, pathLine, searchNodes, treeNodes, versi
 const $ = (id) => document.getElementById(id);
 
 export class Notes {
-  constructor(screen) {
+  constructor(screen, onAudioFile = null) {
     this.screen = screen; // screen(name) of main.js: "notes" is the tree, "note" the page (phone)
+    this.onAudioFile = onAudioFile;
     this.tree = [];
     this.page = null;
     this.dirty = false;
@@ -49,6 +52,29 @@ export class Notes {
       if ((ev.ctrlKey || ev.metaKey) && ev.key === "s") {
         ev.preventDefault();
         this.save();
+      }
+    });
+    this.dictate = new DictationController({
+      button: $("note-mic-btn"),
+      bar: $("note-rec-bar"),
+      statusEl: $("note-rec-status"),
+      stopBtn: $("note-rec-stop"),
+      cancelBtn: $("note-rec-cancel"),
+      target: editor,
+      onError: (msg) => this.notice(msg),
+    });
+    const dropZone = $("note-main");
+    dropZone.addEventListener("dragover", (ev) => {
+      if (ev.dataTransfer && Array.from(ev.dataTransfer.types || []).includes("Files")) {
+        ev.preventDefault();
+      }
+    });
+    dropZone.addEventListener("drop", (ev) => {
+      const files = [...(ev.dataTransfer?.files || [])];
+      const audio = files.find((f) => isAudioFile(f));
+      if (audio && this.onAudioFile) {
+        ev.preventDefault();
+        this.onAudioFile(audio);
       }
     });
   }
@@ -214,8 +240,11 @@ export class Notes {
     const e = this.editing;
     $("note-view").hidden = e;
     $("note-editor").hidden = !e;
-    for (const id of ["note-save", "note-done"]) {
+    for (const id of ["note-save", "note-done", "note-mic-btn"]) {
       $(id).hidden = !e;
+    }
+    if (!e) {
+      this.dictate?.cancel();
     }
     for (const id of ["note-edit", "note-rename", "note-move", "note-delete"]) {
       $(id).hidden = e;

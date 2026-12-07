@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="/app.css">
 <link rel="stylesheet" href="/documents.css">
 <link rel="stylesheet" href="/dark.css">
+<link rel="stylesheet" href="/audio.css">
 <script type="module" src="/js/main.js"></script>
 </head>
 <body>
@@ -257,15 +258,59 @@
           </button>
         </div>
       </div>
+      <div id="rec-bar" class="rec-bar" role="status" aria-live="polite" hidden>
+        <div class="rec-left">
+          <span class="rec-dot" aria-hidden="true"></span>
+          <span id="rec-status" class="rec-status">Recording 0:00</span>
+        </div>
+        <div class="rec-acts">
+          <button id="rec-stop" class="send sm" type="button">Stop</button>
+          <button id="rec-cancel" class="ghost sm" type="button">Cancel</button>
+        </div>
+      </div>
+      <div id="audio-card" class="audio-card" aria-label="Audio transcription" hidden>
+        <div class="audio-head">
+          <div class="audio-title-wrap">
+            <span id="audio-name" class="audio-name"></span>
+            <span id="audio-meta" class="audio-meta"></span>
+          </div>
+          <button id="audio-close" class="icon-btn" type="button" aria-label="Dismiss recording" title="Dismiss recording">
+            <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div id="audio-setup" class="audio-setup">
+          <div class="audio-toggle-wrap">
+            <span>Identify speakers</span>
+            <button id="audio-diarize" class="toggle" type="button" role="switch" aria-checked="false" aria-label="Identify speakers">
+              <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
+            </button>
+          </div>
+          <button id="audio-transcribe" class="send sm" type="button">Transcribe recording</button>
+        </div>
+        <div id="audio-progress" class="audio-progress" role="status" hidden>
+          <span class="recovery-dot" aria-hidden="true"></span>
+          <span id="audio-progress-text">Transcribing...</span>
+        </div>
+        <div id="audio-result" hidden>
+          <div id="audio-segments" class="audio-segments"></div>
+          <div class="audio-acts">
+            <button id="audio-save-note" class="ghost sm" type="button">Save as note</button>
+            <button id="audio-insert" class="send sm" type="button">Insert into chat</button>
+          </div>
+        </div>
+      </div>
       <form id="compose" class="compose">
         <div id="attach-chips" class="attach-chips" aria-label="Attached files" hidden></div>
         <label for="input" class="sr">Message</label>
         <textarea id="input" rows="1" placeholder="Ask anything..." autocomplete="off"></textarea>
         <div class="compose-foot">
           <div class="compose-tools">
-            <input id="attach-input" class="sr" type="file" multiple accept="image/png,image/jpeg,image/gif,.txt,.md,.markdown,.json,.csv,.yaml,.yml,.toml,.xml,.go,.rs,.py,.js,.ts,.tsx,.jsx,.c,.h,.cpp,.hpp,.sh,.sql,.html,.css">
-            <button id="attach-btn" class="icon-btn attach-btn" type="button" title="Attach image or text file" aria-label="Attach image or text file">
+            <input id="attach-input" class="sr" type="file" multiple accept="image/png,image/jpeg,image/gif,audio/*,.wav,.mp3,.m4a,.ogg,.flac,.mp4,.webm,.txt,.md,.markdown,.json,.csv,.yaml,.yml,.toml,.xml,.go,.rs,.py,.js,.ts,.tsx,.jsx,.c,.h,.cpp,.hpp,.sh,.sql,.html,.css">
+            <button id="attach-btn" class="icon-btn attach-btn" type="button" title="Attach image, text, or audio file" aria-label="Attach image, text, or audio file">
               <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.44 11.05 12.25 20.24a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+            </button>
+            <button id="mic-btn" class="icon-btn mic-btn" type="button" title="Dictate message" aria-label="Dictate message" aria-pressed="false">
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 17v5M8 22h8"/></svg>
             </button>
             <div class="model-wrap">
               <button id="model-btn" class="quiet-btn model-btn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="model-menu" disabled>
@@ -297,6 +342,9 @@
         </p>
         <div class="note-actions">
           <span id="note-status" class="muted small" role="status"></span>
+          <button id="note-mic-btn" class="icon-btn mic-btn" type="button" title="Dictate into note" aria-label="Dictate into note" aria-pressed="false" hidden>
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 17v5M8 22h8"/></svg>
+          </button>
           <button id="note-save" class="send sm" type="button" hidden>Save</button>
           <button id="note-done" class="plain" type="button" hidden>Done</button>
           <button id="note-edit" class="plain" type="button">Edit</button>
@@ -317,6 +365,16 @@
         <button id="note-vback" class="textlink" type="button">Back to the page</button>
       </p>
       <article id="note-view" class="md" aria-label="Page text"></article>
+      <div id="note-rec-bar" class="rec-bar rec-bar-inline" role="status" aria-live="polite" hidden>
+        <div class="rec-left">
+          <span class="rec-dot" aria-hidden="true"></span>
+          <span id="note-rec-status" class="rec-status">Recording 0:00</span>
+        </div>
+        <div class="rec-acts">
+          <button id="note-rec-stop" class="send sm" type="button">Stop</button>
+          <button id="note-rec-cancel" class="ghost sm" type="button">Cancel</button>
+        </div>
+      </div>
       <label for="note-editor" class="sr">Page text</label>
       <textarea id="note-editor" class="editor" spellcheck="true" autocomplete="off" maxlength="262144" hidden></textarea>
       <div id="note-kids" class="kids" hidden>
@@ -531,6 +589,15 @@
   <div class="btns">
     <button class="ghost" type="button" id="engine-stop-cancel">Cancel</button>
     <button class="danger" type="button" id="engine-stop-confirm">Stop</button>
+  </div>
+</dialog>
+
+<dialog id="switch-confirm-dialog" aria-labelledby="switch-confirm-title">
+  <h2 id="switch-confirm-title">Switch model now?</h2>
+  <p id="switch-confirm-text">A coding agent is active. Wait for it to finish, or switch now?</p>
+  <div class="btns">
+    <button class="ghost" type="button" id="switch-confirm-cancel">Cancel</button>
+    <button class="send" type="button" id="switch-confirm-ok">Switch now</button>
   </div>
 </dialog>
 
