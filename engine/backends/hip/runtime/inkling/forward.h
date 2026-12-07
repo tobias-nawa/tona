@@ -62,6 +62,14 @@ public:
     void restore();
     void rollback(int m);
     void reset();
+    void set_pos(int64_t pos) { pos_ = pos; }
+    // Prompt-end state (conv histories + local window rings + optional DSpark state) and global KV export/import
+    size_t state_bytes() const;
+    size_t kv_row_bytes() const;
+    void export_state(uint8_t* host) const;
+    void import_state(const uint8_t* host);
+    void export_kv(uint8_t* host, int64_t n_pos) const;
+    void import_kv(const uint8_t* host, int64_t n_pos);
     bool has_dspark() const { return dspark_ != nullptr; }
     void draft(int m, int32_t last_tok, const float* anchor_emb, int nb, std::vector<int32_t>& tokens,
                std::vector<float>& probs);

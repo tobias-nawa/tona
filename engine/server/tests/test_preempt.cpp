@@ -422,6 +422,64 @@ void test_resume_failures(Harness& h) {
     EXPECT(j_sub->error == "injected unstash stall");
 }
 
+// Ephemeral trailing generation-prompt suffix (e.g. Kolibri thinking-off <think>\n\n</think>\n\n):
+// Generator saves its restore point right before the suffix so turns 2 and 3 reuse the cached prefix bit-identically.
+void test_ephemeral_suffix_prefix_reuse(Harness& h) {
+    const std::string suf_text = "<|im_end|><|im_end|>";
+    struct EphemeralFormat final : tona::server::ChatFormat {
+        const tona::server::ChatFormat& base;
+        std::string suf;
+        EphemeralFormat(const tona::server::ChatFormat& b, std::string s) : base(b), suf(std::move(s)) {}
+        std::vector<tona::server::ChatPiece> render_pieces(const std::vector<tona::server::Message>& m,
+                                                           const tona::server::json& t, bool th,
+                                                           const std::string& e) const override {
+            return base.render_pieces(m, t, th, e);
+        }
+        std::unique_ptr<tona::server::OutputParser> make_parser(bool th, const tona::server::json& t) const override {
+            return base.make_parser(th, t);
+        }
+        std::string_view turn_start() const override { return base.turn_start(); }
+        std::vector<std::string_view> stop_texts() const override { return base.stop_texts(); }
+        std::string_view think_end() const override { return base.think_end(); }
+        std::string think_close(bool w) const override { return base.think_close(w); }
+        std::string_view ephemeral_suffix() const override { return suf; }
+    } fmt(*h.chat, suf_text);
+
+    const std::vector<int32_t> suf = h.tok->encode(suf_text, true);
+    EXPECT(suf.size() == 2);
+    std::vector<int32_t> t1 = {1, 2, 3, 4, 5, 6, 7, 8};
+    const size_t p1 = t1.size();
+    t1.insert(t1.end(), suf.begin(), suf.end());
+    std::vector<int32_t> t2(t1.begin(), t1.begin() + (ptrdiff_t)p1);
+    t2.insert(t2.end(), {9, 1, 2, 3, 4});
+    const size_t p2 = t2.size();
+    t2.insert(t2.end(), suf.begin(), suf.end());
+    std::vector<int32_t> t3(t2.begin(), t2.begin() + (ptrdiff_t)p2);
+    t3.insert(t3.end(), {5, 6, 7, 8});
+    t3.insert(t3.end(), suf.begin(), suf.end());
+
+    PreemptBackend be(1, VOCAB, 128, false);
+    Generator gen(*h.model, be, nullptr, *h.tok, fmt);
+    const auto i1 = gen.prefill(t1);
+    EXPECT(i1.reused == 0 && be.snap_tokens().size() == p1);
+    std::vector<int32_t> out1;
+    gen.generate(4, [&](int32_t tok) { return out1.push_back(tok), true; });
+    const auto i2 = gen.prefill(t2);
+    EXPECT(i2.reused == p1 && be.snap_tokens().size() == p2);
+    const auto i3 = gen.prefill(t3);
+    EXPECT(i3.reused == p2);
+    std::vector<int32_t> cached_out;
+    gen.generate(6, [&](int32_t tok) { return cached_out.push_back(tok), true; });
+
+    PreemptBackend fresh_be(1, VOCAB, 128, false);
+    Generator fresh_gen(*h.model, fresh_be, nullptr, *h.tok, fmt);
+    const auto i_fresh = fresh_gen.prefill(t3);
+    EXPECT(i_fresh.reused == 0);
+    std::vector<int32_t> fresh_out;
+    fresh_gen.generate(6, [&](int32_t tok) { return fresh_out.push_back(tok), true; });
+    EXPECT(cached_out == fresh_out);
+}
+
 }  // namespace
 
 int main() {
@@ -437,5 +495,6 @@ int main() {
         test_park_copy_stalled(h);
         test_kill_switch_off(h);
         test_resume_failures(h);
+        test_ephemeral_suffix_prefix_reuse(h);
     });
 }
