@@ -15,6 +15,7 @@
 #include "backends/hip/runtime/mega_util.h"
 #include "base/env.h"
 #include "core/memory/budget.h"
+#include "core/memory/vram_reserve.h"
 
 #if __cplusplus >= 202302L
 static inline bool has_sub(std::string_view s, std::string_view sub) { return s.contains(sub); }
@@ -75,14 +76,21 @@ void ProgramBuilder::alloc_restore_point() {
 void ProgramBuilder::size_slots() {
     per_layer_bytes_ = 0;
     for (const auto& C : g_.cache_) per_layer_bytes_ += C.slot_bytes;
+    const VramSysfs vm = vram_info_sysfs();
+    const auto rcfg = backend::VramReserveConfig::from_env(g_.kv_pool_.priority(), vm.total);
+    g_.vram_reserve_.reset(rcfg);
+    const int64_t reserve = g_.vram_reserve_.observe({vm.total, vm.free, static_cast<int64_t>(g_.vram_), 0.0});
+    const auto rsnap = g_.vram_reserve_.snapshot();
+    g_.kv_pool_.set_vram_reserve_bytes(static_cast<size_t>(rsnap.effective_reserve_bytes),
+                                       static_cast<size_t>(rsnap.floor_bytes),
+                                       static_cast<size_t>(rsnap.observed_other_bytes), rsnap.adaptive);
     if (g_.slots_ <= 0) {
-        const int64_t reserve = backend::effective_vram_reserve_mb(g_.kv_pool_.priority()) << 20;
         const int64_t pad = (int64_t)h_.n_layer * kMatvecReadPad;
         // Without the elastic VRAM governor, keep uncommitted VMM KV and Cold slot VRAM out of fixed expert slots so
         // later slot activation or VMM growth cannot OOM or eat into the desktop reserve
         const int64_t cold_vram = env::flag("TONA_VRAM_GOVERNOR") ? 0 : (int64_t)g_.deferred_vram_bytes();
         // The workspace is not allocated yet but belongs to the VRAM that is spoken for
-        int64_t avail = vram_free_sysfs() - reserve - pad - (int64_t)g_.pf_arena_bytes_ - cold_vram;
+        int64_t avail = vm.free - reserve - pad - (int64_t)g_.pf_arena_bytes_ - cold_vram;
         if (backend::vram_limit_gb() >= 0)  // limit TONA_VRAM_GB minus what is already in use
             avail = std::min(avail, (int64_t)(backend::vram_limit_gb() * 1e9) - (int64_t)g_.vram_ - pad - cold_vram);
         g_.slots_ = (int)std::clamp<int64_t>(avail / (int64_t)per_layer_bytes_, 0, g_.experts_.max_experts());
@@ -198,7 +206,7 @@ void ProgramBuilder::grow_elastic() {
     if (made == 0) return;
     g_.vram_ += (size_t)made * g_.elastic_.generation_bytes();
     backend::VramMarks marks;
-    marks.reserve = backend::effective_vram_reserve_mb(g_.kv_pool_.priority()) << 20;
+    marks.reserve = g_.vram_reserve_.effective_reserve_bytes();
     marks.calm_s = g_.kv_pool_.policy().elastic_grow_calm_s;
     g_.elastic_.start_governor(marks, made);
     g_.kv_pool_.set_elastic(made, g_.elastic_steps_);

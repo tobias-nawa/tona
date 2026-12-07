@@ -14,6 +14,7 @@
 #include "backends/hip/runtime/mega_types.h"
 #include "core/memory/kv_pool.h"
 #include "core/memory/slot_patch.h"
+#include "core/memory/vram_reserve.h"
 #include "core/spec/mtp_track.h"
 
 namespace tona::gpu {
@@ -84,6 +85,7 @@ struct MegaSeqData {
     int64_t fw_row0_ = 0;  // first row of the active slot in the last pass (h of the target for MTP)
     backend::SlotTable slot_table_;
     backend::KvPool kv_pool_;
+    backend::AdaptiveVramReserve vram_reserve_;
     KvVmmArena kv_vmm_;
     int64_t kv_step_init_ = backend::kDefaultKvStepInit;
     int n_seqs_ = 1, cur_slot_ = 0;

@@ -46,6 +46,11 @@ struct Memory {
 struct KvPoolView {
     double vram_kv_mb = 0;
     double gtt_kv_mb = 0;
+    double headroom_mb = 0;
+    double reserve_floor_bytes = 0;
+    double observed_other_vram_bytes = 0;
+    double effective_reserve_bytes = 0;
+    bool reserve_adaptive = false;
     int slots_active = 0;
     int slots_cold = 0;
     int slots_parked = 0;

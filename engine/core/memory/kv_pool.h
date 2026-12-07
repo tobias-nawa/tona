@@ -19,10 +19,14 @@ inline constexpr int kKvPoolMaxSlots = 4;
 
 // Live telemetry snapshot exported through Backend::kv_pool_stats() and /status JSON.
 struct KvPoolStats {
-    size_t vram_kv_bytes = 0;        // physically committed VRAM KV + indexer pool bytes across active slots
-    size_t gtt_kv_bytes = 0;         // allocated stepped GTT pinned host KV bytes across active slots
-    size_t vram_reserved_bytes = 0;  // total VMM VA reserved (0 physical VRAM until committed)
-    size_t headroom_bytes = 0;       // desktop/system VRAM reserve target
+    size_t vram_kv_bytes = 0;                 // physically committed VRAM KV + indexer pool bytes across active slots
+    size_t gtt_kv_bytes = 0;                  // allocated stepped GTT pinned host KV bytes across active slots
+    size_t vram_reserved_bytes = 0;           // total VMM VA reserved (0 physical VRAM until committed)
+    size_t headroom_bytes = 0;                // desktop/system VRAM reserve target (effective adaptive reserve)
+    size_t vram_reserve_floor_bytes = 0;      // configured minimum VRAM reserve (priority or TONA_VRAM_RESERVE_MB)
+    size_t vram_observed_other_bytes = 0;     // observed VRAM held by desktop and other processes
+    size_t vram_effective_reserve_bytes = 0;  // live adaptive VRAM reserve target (matches headroom_bytes)
+    bool vram_reserve_adaptive = false;       // true when adaptive reserve tracking is active
     int slots_total = 0;
     int slots_active = 0;
     int slots_cold = 0;
@@ -52,7 +56,10 @@ public:
         prio_ = prio;
         policy_ = priority_policy(prio);
         const int64_t mb = reserve_mb >= 0 ? reserve_mb : effective_vram_reserve_mb(prio);
-        headroom_bytes_ = static_cast<size_t>(std::max<int64_t>(0, mb)) << 20;
+        floor_bytes_ = static_cast<size_t>(std::max<int64_t>(0, mb)) << 20;
+        headroom_bytes_ = floor_bytes_;
+        observed_other_bytes_ = 0;
+        reserve_adaptive_ = false;
         active_.fill(false);
         vram_slot_.fill(0);
         gtt_slot_.fill(0);
@@ -82,6 +89,16 @@ public:
         elastic_total_ = std::max(elastic_live_, total);
     }
 
+    // Update live VRAM headroom from AdaptiveVramReserve. Never lowers headroom below the configured floor.
+    void set_vram_reserve_bytes(size_t effective_bytes, size_t floor_bytes = 0, size_t observed_other_bytes = 0,
+                                bool adaptive = false) {
+        std::lock_guard<std::mutex> lock(mu_);
+        if (floor_bytes > 0) floor_bytes_ = floor_bytes;
+        headroom_bytes_ = std::max(floor_bytes_, effective_bytes);
+        observed_other_bytes_ = observed_other_bytes;
+        reserve_adaptive_ = adaptive;
+    }
+
     Priority priority() const {
         std::lock_guard<std::mutex> lock(mu_);
         return prio_;
@@ -93,6 +110,18 @@ public:
     size_t headroom_bytes() const {
         std::lock_guard<std::mutex> lock(mu_);
         return headroom_bytes_;
+    }
+    size_t effective_reserve_bytes() const {
+        std::lock_guard<std::mutex> lock(mu_);
+        return headroom_bytes_;
+    }
+    size_t floor_reserve_bytes() const {
+        std::lock_guard<std::mutex> lock(mu_);
+        return floor_bytes_;
+    }
+    size_t observed_other_vram_bytes() const {
+        std::lock_guard<std::mutex> lock(mu_);
+        return observed_other_bytes_;
     }
 
     size_t vram_kv_bytes() const {
@@ -122,6 +151,10 @@ public:
         st.gtt_kv_bytes = gtt_kv_bytes_locked();
         st.vram_reserved_bytes = vram_reserved_;
         st.headroom_bytes = headroom_bytes_;
+        st.vram_reserve_floor_bytes = floor_bytes_;
+        st.vram_observed_other_bytes = observed_other_bytes_;
+        st.vram_effective_reserve_bytes = headroom_bytes_;
+        st.vram_reserve_adaptive = reserve_adaptive_;
         st.slots_total = n_seqs_;
         st.slots_active = slots_active_locked();
         st.slots_cold = std::max(0, n_seqs_ - st.slots_active);
@@ -193,7 +226,10 @@ private:
     int n_seqs_ = 1;
     Priority prio_ = Priority::Balanced;
     PriorityPolicy policy_;
+    size_t floor_bytes_ = 1024ull << 20;
     size_t headroom_bytes_ = 1024ull << 20;
+    size_t observed_other_bytes_ = 0;
+    bool reserve_adaptive_ = false;
     size_t vram_reserved_ = 0;
     int elastic_live_ = 0;
     int elastic_total_ = 0;

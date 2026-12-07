@@ -178,7 +178,7 @@ if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
     target_compile_options(tona_gpu PUBLIC $<$<COMPILE_LANGUAGE:HIP>:${TONA_HIP_ISYSTEM}>)
     # Line tables in GPU code: on a hang rocgdb shows the source line of every wave (scripts/gpu-watch.sh)
     target_compile_options(tona_gpu PUBLIC $<$<COMPILE_LANGUAGE:HIP>:-gline-tables-only>)
-    target_link_libraries(tona_gpu PUBLIC tona_model tona_cpu OpenMP::OpenMP_CXX)
+    target_link_libraries(tona_gpu PUBLIC tona_backend tona_model tona_cpu OpenMP::OpenMP_CXX)
     if(WIN32)
         target_link_libraries(tona_gpu PUBLIC "$ENV{ROCM_PATH}/lib/amdhip64.lib")
         execute_process(COMMAND "${CMAKE_HIP_COMPILER}" -print-resource-dir

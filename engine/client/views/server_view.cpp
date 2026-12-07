@@ -75,15 +75,24 @@ void parse_phases(const json& status, ServerView& v) {
 }
 
 void parse_kv_pool(const json& status, ServerView& v) {
-    if (!status.contains("kv_pool") || !status["kv_pool"].is_object()) return;
-    const json& kp = status["kv_pool"];
-    v.kv_pool.present = true;
-    v.kv_pool.vram_kv_mb = jnum(kp, "vram_kv_mb");
-    v.kv_pool.gtt_kv_mb = jnum(kp, "gtt_kv_mb");
-    v.kv_pool.slots_active = (int)jnum(kp, "slots_active");
-    v.kv_pool.slots_cold = (int)jnum(kp, "slots_cold");
-    v.kv_pool.slots_parked = (int)jnum(kp, "slots_parked");
-    v.kv_pool.priority = jstr(kp, "priority");
+    if (status.contains("kv_pool") && status["kv_pool"].is_object()) {
+        const json& kp = status["kv_pool"];
+        v.kv_pool.present = true;
+        v.kv_pool.vram_kv_mb = jnum(kp, "vram_kv_mb");
+        v.kv_pool.gtt_kv_mb = jnum(kp, "gtt_kv_mb");
+        v.kv_pool.headroom_mb = jnum(kp, "headroom_mb");
+        v.kv_pool.slots_active = (int)jnum(kp, "slots_active");
+        v.kv_pool.slots_cold = (int)jnum(kp, "slots_cold");
+        v.kv_pool.slots_parked = (int)jnum(kp, "slots_parked");
+        v.kv_pool.priority = jstr(kp, "priority");
+    }
+    if (status.contains("vram_reserve") && status["vram_reserve"].is_object()) {
+        const json& vr = status["vram_reserve"];
+        v.kv_pool.reserve_floor_bytes = jnum(vr, "floor_bytes");
+        v.kv_pool.observed_other_vram_bytes = jnum(vr, "observed_other_bytes");
+        v.kv_pool.effective_reserve_bytes = jnum(vr, "effective_reserve_bytes");
+        v.kv_pool.reserve_adaptive = vr.value("adaptive", false);
+    }
 }
 
 }  // namespace

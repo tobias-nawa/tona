@@ -12,6 +12,7 @@
 #include "base/env.h"
 #include "core/memory/budget.h"
 #include "core/memory/priority.h"
+#include "core/memory/vram_reserve.h"
 #include "models/inkling/vram_plan.h"
 
 namespace tona::gpu::inkling {
@@ -49,7 +50,8 @@ InitPlan make_init_plan(const Inkling2LoopModel& m, int64_t wanted, const Gguf* 
     int64_t free_vram = (int64_t)free_b;
     const double cap_gb = backend::vram_limit_gb();
     if (cap_gb > 0.0) free_vram = std::min(free_vram, (int64_t)(cap_gb * 1e9));
-    const int64_t reserve = backend::vram_reserve_bytes(backend::priority());
+    const auto rcfg = backend::VramReserveConfig::from_env(backend::priority(), (int64_t)total);
+    const int64_t reserve = backend::startup_vram_reserve_bytes(rcfg, (int64_t)free_b, 0);
     const int64_t total_w = (int64_t)Forward::weight_bytes(m);
     const int64_t exp_w = (int64_t)Forward::expert_weight_bytes(m);
     const int64_t drf = drafter ? (int64_t)DSpark::estimate_bytes(*drafter, wanted) : 0;

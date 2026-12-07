@@ -36,13 +36,19 @@ void report_tokhist(const backend::Stats& stats);
 // TONA_PROF_LAYERS (with TONA_MEGA_PROF): GPU-computed union experts per layer, summed over the recorded passes
 std::vector<double>& prof_gpu_experts();
 
-// Free VRAM of the dGPU according to amdgpu (total - used, desktop included); hipMemGetInfo does not see the desktop
+// VRAM telemetry of the dGPU according to amdgpu sysfs (desktop included); hipMemGetInfo does not see the desktop.
+struct VramSysfs {
+    int64_t total = 0;
+    int64_t used = 0;
+    int64_t free = 0;
+};
+VramSysfs vram_info_sysfs();
 int64_t vram_free_sysfs();
 
 // Where the KV cache of the n_main attention layers (and the MTP layer, if there is one) lives: the first cells of
 // every layer in VRAM within a budget, the rest in pinned RAM (kv_place.h). The budget: TONA_KV_VRAM_GB, else a share
-// of the VRAM that is free now minus the VRAM reserve of the priority (TONA_VRAM_RESERVE_MB overrides it).
-KvSplit plan_kv_split(size_t n_main, size_t n_mtp, int64_t max_ctx, int64_t row);
+// of the VRAM that is free now minus the adaptive VRAM reserve of the priority (TONA_VRAM_RESERVE_MB sets the floor).
+KvSplit plan_kv_split(size_t n_main, size_t n_mtp, int64_t max_ctx, int64_t row, size_t tona_vram = 0);
 
 // Number of CUs the megakernel leaves to the desktop (TONA_FREE_CUS)
 int free_cus();
