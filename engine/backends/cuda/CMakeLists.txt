@@ -68,7 +68,11 @@ add_library(tona_backend_cuda STATIC
     models/kolibri1/backend.cu
     models/ministral3/forward.cu
     models/ministral3/backend.cu
+    models/qwen3_embed/embedder.cu
     register.cpp)
+# --fmad=false: a multiply and an add stay two roundings, as in the CPU reference; the kernels write fmaf where the
+# reference has std::fma
+set_source_files_properties(models/qwen3_embed/embedder.cu PROPERTIES COMPILE_OPTIONS --fmad=false)
 target_include_directories(tona_backend_cuda PUBLIC ${PROJECT_SOURCE_DIR})
 # Release builds link the CUDA runtime statically (no cudart shared library or DLL to ship; EULA Attachment A lists
 # cudart_static.lib and libcudart_static.a)
@@ -77,7 +81,7 @@ if(TONA_RELEASE)
 else()
     set(TONA_CUDART CUDA::cudart)
 endif()
-target_link_libraries(tona_backend_cuda PUBLIC tona_model tona_cpu ${TONA_CUDART})
+target_link_libraries(tona_backend_cuda PUBLIC tona_model tona_cpu tona_qwen3_embed ${TONA_CUDART})
 target_compile_definitions(tona_backend_cuda INTERFACE TONA_HAVE_CUDA=1)
 set_property(GLOBAL APPEND PROPERTY TONA_REGISTERED_BACKENDS tona::cuda)
 set_property(GLOBAL APPEND PROPERTY TONA_BACKEND_LIBS tona_backend_cuda)
@@ -194,3 +198,16 @@ add_executable(tona-ik-dump tools/tona_ik_dump.cu)
 target_include_directories(tona-ik-dump PRIVATE ${PROJECT_SOURCE_DIR})
 target_link_libraries(tona-ik-dump PRIVATE tona_backend_cuda)
 set_target_properties(tona-ik-dump PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+
+# Each CUDA kernel of the Qwen3 embedder against its CPU primitive; needs a CUDA GPU
+add_executable(test_qwen3_embed_cuda tests/test_qwen3_embed_cuda.cu)
+target_include_directories(test_qwen3_embed_cuda PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_qwen3_embed_cuda PRIVATE tona_backend_cuda)
+set_target_properties(test_qwen3_embed_cuda PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+if(MSVC)
+    target_compile_options(test_qwen3_embed_cuda PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:--fmad=false>)
+else()
+    target_compile_options(test_qwen3_embed_cuda PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:--fmad=false;-Xcompiler=-ffp-contract=off>)
+endif()
+add_test(NAME qwen3_embed_cuda COMMAND test_qwen3_embed_cuda)
+set_tests_properties(qwen3_embed_cuda PROPERTIES LABELS gpu)

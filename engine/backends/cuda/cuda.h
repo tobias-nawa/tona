@@ -13,6 +13,7 @@
 #include "models/ministral3/ministral3.h"
 #include "models/nemotron_h/nemotron_h_moe.h"
 #include "models/qwen35moe/qwen35moe.h"
+#include "models/qwen3_embed/embedder.h"
 #include "models/qwen4exp/qwen4exp.h"
 
 namespace tona::cuda {
@@ -26,5 +27,6 @@ std::unique_ptr<backend::Backend> create(const Inkling2LoopModel& m, const backe
 std::unique_ptr<backend::Backend> create(const Kolibri1Model& m, const backend::CreateOptions& o);
 std::unique_ptr<backend::Backend> create(const Mistral3Model& m, const backend::CreateOptions& o);
 std::unique_ptr<backend::Backend> create_any(const ModelBase& m, const backend::CreateOptions& o);
+std::unique_ptr<qwen3_embed::Embedder> create_qwen3_embed(const qwen3_embed::Model& m, int device);
 
 }  // namespace tona::cuda

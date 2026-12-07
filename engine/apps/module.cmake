@@ -22,10 +22,12 @@ add_executable(tona-spec-sim ${CMAKE_CURRENT_LIST_DIR}/tona_spec_sim.cpp)
 target_link_libraries(tona-spec-sim PRIVATE tona_spec tona_model)
 add_executable(tona-chat ${CMAKE_CURRENT_LIST_DIR}/tona_chat.cpp)
 target_link_libraries(tona-chat PRIVATE tona_chat_lib tona_model)
+add_executable(tona-embed ${CMAKE_CURRENT_LIST_DIR}/tona_embed.cpp)
+target_link_libraries(tona-embed PRIVATE tona_qwen3_embed tona_backends)
 
 if(TARGET tona_gpu)
     add_executable(tona-server ${TONA_SERVER_SOURCES} ${PROJECT_SOURCE_DIR}/server/suffix.cpp)
-    target_link_libraries(tona-server PRIVATE tona_gpu tona_cpu tona_chat_lib tona_backend ${TONA_THREAD_LIB} ${TONA_NET_LIB})
+    target_link_libraries(tona-server PRIVATE tona_gpu tona_cpu tona_chat_lib tona_backend tona_qwen3_embed ${TONA_THREAD_LIB} ${TONA_NET_LIB})
     tona_openmp_for_pragmas(tona-server)
     target_link_libraries(tona-server PRIVATE tona_backends)
     # The same backend check as on macOS, here against the HIP backend: its output is the golden file other backends
@@ -47,7 +49,7 @@ endif()
 # macOS: the same server as plain C++; its backends link in below (docs/use/macos.md)
 if(APPLE)
     add_executable(tona-server ${TONA_SERVER_SOURCES} ${PROJECT_SOURCE_DIR}/server/suffix.cpp)
-    target_link_libraries(tona-server PRIVATE tona_cpu tona_chat_lib tona_backend tona_backends)
+    target_link_libraries(tona-server PRIVATE tona_cpu tona_chat_lib tona_backend tona_qwen3_embed tona_backends)
     if(TONA_BACKEND_METAL)
         # Any backend against the CPU reference, step by step (docs/backends/README.md#checks)
         add_executable(tona-check ${CMAKE_CURRENT_LIST_DIR}/tona_check.cpp ${CMAKE_CURRENT_LIST_DIR}/tona_check_mtp.cpp)
@@ -66,7 +68,7 @@ endif()
 # Windows: the server and backend tools as plain C++; backends (CUDA) link in once added
 if(WIN32 AND NOT TARGET tona-server)
     add_executable(tona-server ${TONA_SERVER_SOURCES} ${PROJECT_SOURCE_DIR}/server/suffix.cpp)
-    target_link_libraries(tona-server PRIVATE tona_cpu tona_chat_lib tona_backends ws2_32)
+    target_link_libraries(tona-server PRIVATE tona_cpu tona_chat_lib tona_qwen3_embed tona_backends ws2_32)
     if(MSVC)
         target_sources(tona-server PRIVATE ${PROJECT_SOURCE_DIR}/base/utf8.manifest)
     endif()
@@ -82,7 +84,7 @@ endif()
 # through tona_backends
 if(TONA_BACKEND_CUDA AND NOT TARGET tona-server)
     add_executable(tona-server ${TONA_SERVER_SOURCES} ${PROJECT_SOURCE_DIR}/server/suffix.cpp)
-    target_link_libraries(tona-server PRIVATE tona_cpu tona_chat_lib tona_backends ${TONA_THREAD_LIB} ${TONA_NET_LIB})
+    target_link_libraries(tona-server PRIVATE tona_cpu tona_chat_lib tona_qwen3_embed tona_backends ${TONA_THREAD_LIB} ${TONA_NET_LIB})
     add_executable(tona-check ${CMAKE_CURRENT_LIST_DIR}/tona_check.cpp ${CMAKE_CURRENT_LIST_DIR}/tona_check_mtp.cpp)
     target_link_libraries(tona-check PRIVATE tona_cpu tona_backends)
     # Speed of prefill and decode through the Backend interface alone: the source of tona-hip-bench without its HIP part
@@ -96,7 +98,7 @@ endif()
 # Linux without the ROCm toolchain: the same server with the cpu backend (and CUDA, when built) only
 if(NOT APPLE AND NOT WIN32 AND NOT TARGET tona-server)
     add_executable(tona-server ${TONA_SERVER_SOURCES} ${PROJECT_SOURCE_DIR}/server/suffix.cpp)
-    target_link_libraries(tona-server PRIVATE tona_cpu tona_chat_lib tona_backend tona_backends)
+    target_link_libraries(tona-server PRIVATE tona_cpu tona_chat_lib tona_backend tona_qwen3_embed tona_backends)
     add_executable(tona-check ${CMAKE_CURRENT_LIST_DIR}/tona_check.cpp ${CMAKE_CURRENT_LIST_DIR}/tona_check_mtp.cpp)
     target_link_libraries(tona-check PRIVATE tona_cpu tona_backend tona_backends)
 endif()
@@ -114,6 +116,8 @@ endif()
 
 # The commit a build was made from, next to the binary (scripts/ab_plan.py reads tona-server.commit)
 if(TARGET tona-server)
+    tona_unit_test(embed_cli SOURCES ${PROJECT_SOURCE_DIR}/server/tests/test_embed_cli.cpp LIBS tona_model
+        ${TONA_THREAD_LIB} ${TONA_NET_LIB} ARGS $<TARGET_FILE:tona-embed> $<TARGET_FILE:tona-server>)
     add_custom_command(TARGET tona-server POST_BUILD
         COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -DOUT=$<TARGET_FILE:tona-server>.commit
                 -P ${PROJECT_SOURCE_DIR}/cmake/commit_stamp.cmake

@@ -16,6 +16,7 @@
 #include "models/chat/chat_format.h"
 #include "models/model_base.h"
 #include "models/nemotron_h/dflash.h"
+#include "models/qwen3_embed/service.h"
 #include "models/qwen4exp/qwen4exp.h"
 #include "server/engine.h"
 #include "server/generator.h"
@@ -42,9 +43,11 @@ struct ModelSlot {
     std::unique_ptr<tona::backend::TextBackend> backend;
     std::unique_ptr<Generator> gen;
     std::unique_ptr<Engine> engine;
+    std::unique_ptr<tona::qwen3_embed::EmbeddingService> embed;
     std::unique_ptr<ModelLifecycle> lifecycle;
 
     void reset_runtime() {
+        embed = nullptr;
         engine = nullptr;
         gen = nullptr;
         backend = nullptr;
