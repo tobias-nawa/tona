@@ -23,12 +23,13 @@ import (
 // schemaVersion is stored in PRAGMA user_version; a file with another version is deleted and built again.
 const schemaVersion = 1
 
-// Kinds of source an index holds. Code and sources come with the next stages.
+// Kinds of source an index holds.
 const (
-	KindNote   = "note"
-	KindChat   = "chat"
-	KindSource = "source"
-	KindCode   = "code"
+	KindNote     = "note"
+	KindChat     = "chat"
+	KindDocument = "document"
+	KindSource   = "source"
+	KindCode     = "code"
 )
 
 func init() {

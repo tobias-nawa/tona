@@ -126,6 +126,19 @@ type ToolDef struct {
 	Parameters  json.RawMessage `json:"parameters"`
 }
 
+// ResponseFormat requests structured output on /v1/chat/completions (OpenAI json_schema format).
+type ResponseFormat struct {
+	Type       string          `json:"type"`
+	JSONSchema *JSONSchemaSpec `json:"json_schema,omitempty"`
+}
+
+// JSONSchemaSpec defines a named JSON Schema for constrained generation.
+type JSONSchemaSpec struct {
+	Name   string          `json:"name"`
+	Strict bool            `json:"strict"`
+	Schema json.RawMessage `json:"schema"`
+}
+
 // Client is safe for concurrent use.
 type Client struct {
 	base  *url.URL
@@ -265,6 +278,49 @@ func (c *Client) ChatModel(ctx context.Context, model string, msgs []Message, to
 		return nil, err
 	}
 	return newStream(resp.Body), nil
+}
+
+// CompleteJSON requests one non-streaming completion constrained by a JSON Schema via response_format.
+func (c *Client) CompleteJSON(ctx context.Context, msgs []Message, name string, schema json.RawMessage) (string, error) {
+	req := map[string]any{
+		"messages":    msgs,
+		"stream":      false,
+		"temperature": 0,
+		"response_format": ResponseFormat{
+			Type: "json_schema",
+			JSONSchema: &JSONSchemaSpec{
+				Name:   name,
+				Strict: true,
+				Schema: schema,
+			},
+		},
+	}
+	if c.model != "" {
+		req["model"] = c.model
+	}
+	body, err := json.Marshal(req)
+	if err != nil {
+		return "", err
+	}
+	resp, err := c.do(ctx, http.MethodPost, "/v1/chat/completions", body)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	var out struct {
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		} `json:"choices"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&out); err != nil {
+		return "", fmt.Errorf("decode completion: %w", err)
+	}
+	if len(out.Choices) == 0 {
+		return "", errors.New("engine returned no choices")
+	}
+	return out.Choices[0].Message.Content, nil
 }
 
 // do sends one request and turns a refused connection and a status other than 200 into errors.

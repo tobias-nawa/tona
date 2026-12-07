@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode"
 )
@@ -46,6 +47,7 @@ type Hit struct {
 	Src     string  `json:"src"`
 	Title   string  `json:"title"`
 	Loc     string  `json:"loc,omitempty"`
+	Page    int     `json:"page,omitempty"`
 	Snippet string  `json:"snippet"`
 	Score   float64 `json:"score"`
 }
@@ -131,6 +133,9 @@ func (ix *Index) fuse(lists [][]int64, terms []term, opt Options) ([]Hit, error)
 		}
 		h.Score = score[id]
 		h.Snippet = snippet(body, h.Loc, terms)
+		if h.Kind == KindDocument {
+			h.Page = parsePageLoc(h.Loc)
+		}
 		byID[id] = h
 	}
 	if err := rows.Err(); err != nil {
@@ -306,4 +311,15 @@ func dropHeading(body, loc string) string {
 		return rest
 	}
 	return body
+}
+
+func parsePageLoc(loc string) int {
+	if !strings.HasPrefix(loc, "Page ") {
+		return 0
+	}
+	n, err := strconv.Atoi(strings.TrimPrefix(loc, "Page "))
+	if err != nil || n < 1 {
+		return 0
+	}
+	return n
 }

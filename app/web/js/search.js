@@ -8,6 +8,7 @@ const $ = (id) => document.getElementById(id);
 const GROUPS = [
   ["note", "Notes"],
   ["chat", "Chats"],
+  ["document", "Documents"],
   ["source", "Sources"],
   ["code", "Code"],
 ];

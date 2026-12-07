@@ -3,6 +3,7 @@
 package index
 
 import (
+	"fmt"
 	"strings"
 	"unicode"
 )
@@ -57,6 +58,19 @@ func ChatChunks(roles, contents []string) []Chunk {
 	var out []Chunk
 	for i, c := range contents {
 		out = append(out, windows(roles[i], c)...)
+		if len(out) >= maxChunks {
+			break
+		}
+	}
+	return atLeastOne(out)
+}
+
+// PageChunks makes one or more chunks per document page; Loc records "Page N" (1-based) so search hits jump to the page.
+func PageChunks(pages []string) []Chunk {
+	var out []Chunk
+	for i, text := range pages {
+		loc := fmt.Sprintf("Page %d", i+1)
+		out = append(out, windows(loc, text)...)
 		if len(out) >= maxChunks {
 			break
 		}

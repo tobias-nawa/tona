@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/tobias-nawa/tona/app/internal/documents"
+	"github.com/tobias-nawa/tona/app/internal/index"
 )
 
 func newDocFixture(t *testing.T) *fixture {
@@ -107,5 +108,76 @@ func TestDocumentsPatchFileUndoAndDelete(t *testing.T) {
 	res = f.do(t, f.api(http.MethodDelete, "/api/documents/"+id, ""))
 	if res.Code != http.StatusNoContent {
 		t.Fatalf("delete status=%d", res.Code)
+	}
+}
+
+func TestDocumentsSchemasAPI(t *testing.T) {
+	f := newDocFixture(t)
+	res := f.do(t, f.api(http.MethodGet, "/api/documents/schemas", ""))
+	if res.Code != http.StatusOK {
+		t.Fatalf("schemas GET status=%d", res.Code)
+	}
+	var schResp struct {
+		Schemas []documents.TypeSchema `json:"schemas"`
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &schResp); err != nil || len(schResp.Schemas) < 5 {
+		t.Fatalf("unexpected schemas: %+v err=%v", schResp, err)
+	}
+	schResp.Schemas = append(schResp.Schemas, documents.TypeSchema{
+		DocType: "Insurance",
+		Fields:  []documents.FieldSpec{{Key: "insurer", Label: "Insurer", Kind: documents.KindText, Required: true}},
+	})
+	body, _ := json.Marshal(map[string]any{"schemas": schResp.Schemas})
+	res = f.do(t, f.api(http.MethodPut, "/api/documents/schemas", string(body)))
+	if res.Code != http.StatusOK {
+		t.Fatalf("schemas PUT status=%d body=%s", res.Code, res.Body.String())
+	}
+}
+
+func TestDocumentsFieldsAndUnifiedSearch(t *testing.T) {
+	f := newDocFixture(t)
+	ix, err := index.Open(filepath.Join(t.TempDir(), "index.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ix.Close() })
+	f.cfg.Documents.Index = ix
+	f.cfg.Search = ix
+	f.h = New(f.cfg)
+	f.login(t)
+
+	d1 := mustUploadDoc(t, f, "jan.txt", "Invoice RE-2025-101\nFrom: Stadtwerke\nDate: 2025-01-10\nTotal: 100,50 EUR\n\fSonderklausel Photovoltaik99\n")
+	_ = mustUploadDoc(t, f, "feb.txt", "Invoice RE-2025-102\nFrom: Stadtwerke\nDate: 2025-02-10\nTotal: 99,50 EUR\n")
+
+	res := f.do(t, f.api(http.MethodGet, "/api/documents/fields?type=Invoice&sender=Stadtwerke&key=amount&grounded=true", ""))
+	if res.Code != http.StatusOK {
+		t.Fatalf("fields query status=%d body=%s", res.Code, res.Body.String())
+	}
+	var qResp struct {
+		Rows      []documents.FieldRow     `json:"rows"`
+		Aggregate documents.FieldAggregate `json:"aggregate"`
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &qResp); err != nil {
+		t.Fatal(err)
+	}
+	if len(qResp.Rows) != 2 || qResp.Aggregate.Count != 2 || qResp.Aggregate.Sum != 200.0 {
+		t.Fatalf("unexpected fields query response: %+v", qResp)
+	}
+
+	res = f.do(t, f.api(http.MethodGet, "/api/search?kinds=document&q=Photovoltaik99", ""))
+	var sResp struct {
+		Hits []index.Hit `json:"hits"`
+	}
+	_ = json.Unmarshal(res.Body.Bytes(), &sResp)
+	if res.Code != http.StatusOK || len(sResp.Hits) != 1 || sResp.Hits[0].Src != d1.ID || sResp.Hits[0].Page != 2 {
+		t.Fatalf("unexpected document search hits (code=%d): %+v", res.Code, sResp.Hits)
+	}
+	if del := f.do(t, f.api(http.MethodDelete, "/api/documents/"+d1.ID, "")); del.Code != http.StatusNoContent {
+		t.Fatalf("delete status=%d", del.Code)
+	}
+	res = f.do(t, f.api(http.MethodGet, "/api/search?kinds=document&q=Photovoltaik99", ""))
+	_ = json.Unmarshal(res.Body.Bytes(), &sResp)
+	if len(sResp.Hits) != 0 {
+		t.Fatalf("expected 0 hits after delete, got %+v", sResp.Hits)
 	}
 }

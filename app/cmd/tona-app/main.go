@@ -191,7 +191,10 @@ func run(o options) error {
 		return err
 	}
 	defer ix.Close()
+	st.docs.Index = ix
+	st.docs.Extractor = &documents.ModelExtractor{Client: eng}
 	syncer := index.NewSyncer(ix, st.notes, st.chats)
+	syncer.SetDocuments(docIndexSource{st.docs})
 	ctx, stop := context.WithCancel(context.Background())
 	synced := make(chan struct{})
 	go func() { syncer.Run(ctx, searchSyncEvery); close(synced) }()
@@ -319,3 +322,20 @@ func recordCanvasUse(files *sources.Store, store *chats.Store, chat, source stri
 		log.Printf("sources: %v", err)
 	}
 }
+
+type docIndexSource struct{ s *documents.Store }
+
+func (d docIndexSource) DocStamps() ([]index.DocStamp, error) {
+	stamps, err := d.s.Stamps()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]index.DocStamp, len(stamps))
+	for i, st := range stamps {
+		out[i] = index.DocStamp{ID: st.ID, Rev: st.Rev, Title: st.Title}
+	}
+	return out, nil
+}
+
+func (d docIndexSource) PageTexts(id string) ([]string, error) { return d.s.PageTexts(id) }
+func (d docIndexSource) Gen() uint64                           { return d.s.Gen() }

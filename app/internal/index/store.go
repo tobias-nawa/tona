@@ -21,6 +21,56 @@ type Doc struct {
 // Replace swaps every chunk of a source for the new ones, in one transaction, and starts the background purge.
 func (ix *Index) Replace(d Doc) error { return ix.replace(d, true) }
 
+// ReplaceBatch replaces multiple sources inside one transaction without triggering per-document purges.
+// Call Settle or Purge after the batch finishes.
+func (ix *Index) ReplaceBatch(docs []Doc) error {
+	if len(docs) == 0 {
+		return nil
+	}
+	ix.mu.Lock()
+	defer ix.mu.Unlock()
+	tx, err := ix.db.BeginTx(context.Background(), nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, d := range docs {
+		if _, err := tx.Exec("DELETE FROM chunks WHERE kind = ? AND src = ?", d.Kind, d.Src); err != nil {
+			return err
+		}
+		for i, c := range d.Chunks {
+			if _, err := tx.Exec("INSERT INTO chunks(kind, src, ord, loc, title, body) VALUES(?, ?, ?, ?, ?, ?)",
+				d.Kind, d.Src, i, c.Loc, d.Title, c.Body); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec("INSERT OR REPLACE INTO docs(kind, src, ver) VALUES(?, ?, ?)", d.Kind, d.Src, d.Ver); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	ix.dirty = true
+	return nil
+}
+
+// IndexDocument indexes every page of a document under KindDocument so hits carry doc_id (Src) and page (Loc/Page).
+func (ix *Index) IndexDocument(docID, ver, title string, pages []string) error {
+	return ix.Replace(Doc{
+		Kind:   KindDocument,
+		Src:    docID,
+		Ver:    ver,
+		Title:  title,
+		Chunks: PageChunks(pages),
+	})
+}
+
+// RemoveDocument deletes a document's indexed chunks and purges immediately so deleted text never stays on disk.
+func (ix *Index) RemoveDocument(docID string) error {
+	return ix.Remove(KindDocument, docID)
+}
+
 // replace is Replace; a sync pass over many sources passes purge false and starts one purge at its end (Settle), because
 // a purge per source made the first pass over 1,500 pages take three minutes.
 func (ix *Index) replace(d Doc, purge bool) error {

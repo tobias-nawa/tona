@@ -256,3 +256,31 @@ func TestChatToolsSendsTheFunctionList(t *testing.T) {
 		t.Errorf("request lacks model field: %s", got)
 	}
 }
+
+func TestCompleteJSONSendsResponseFormatSchema(t *testing.T) {
+	var sent string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		sent = string(b)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"{\"doc_type\":\"Invoice\"}"}}]}`)
+	}))
+	defer srv.Close()
+	c, err := New(srv.URL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema := []byte(`{"type":"object","properties":{"doc_type":{"type":"string"}},"additionalProperties":false}`)
+	got, err := c.CompleteJSON(context.Background(), []Message{{Role: "user", Content: "extract"}}, "document_fields", schema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != `{"doc_type":"Invoice"}` {
+		t.Fatalf("got %q", got)
+	}
+	for _, want := range []string{`"stream":false`, `"temperature":0`, `"response_format":{"type":"json_schema"`, `"name":"document_fields"`, `"strict":true`} {
+		if !strings.Contains(sent, want) {
+			t.Errorf("request missing %s: %s", want, sent)
+		}
+	}
+}
