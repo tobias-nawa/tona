@@ -153,6 +153,7 @@ set(TONA_MODEL ${CMAKE_CURRENT_SOURCE_DIR}/../work/models/coder-iq1_m/Qwen3.8-Fl
 # tests must exist before backends/hip/module.cmake enables the HIP language (their compile commands depend on it)
 include(models/module.cmake)
 include(cpu/module.cmake)
+include(models/qwen3_embed/module.cmake)
 include(offer/module.cmake)
 include(gguf/module.cmake)
 include(watermark/module.cmake)

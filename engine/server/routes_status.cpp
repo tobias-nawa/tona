@@ -89,14 +89,21 @@ bool browser_guard(const ServerContext& ctx, const httplib::Request& req, httpli
     return false;
 }
 
+int64_t context_of(const ServerContext& ctx, const ModelSlot& slot, bool loaded) {
+    if (loaded && slot.engine) return slot.engine->max_ctx();
+    if (ctx.embedding) return (int64_t)tona::qwen3_embed::kMaxSeqTokens;
+    return ctx.opt.ctx;
+}
+
 void handle_health(ServerContext& ctx, httplib::Response& res) {
     ModelSlot& slot = ctx.active();
     const auto lease = slot.lifecycle ? slot.lifecycle->try_lease() : ModelLifecycle::Lease{};
     if (slot.lifecycle && !lease) {
         const ModelState st = slot.lifecycle->state();
         if (st == ModelState::Unloaded) {
-            res.set_content(json({{"status", "idle"}, {"state", "unloaded"}, {"n_ctx", ctx.opt.ctx}}).dump(),
-                            "application/json");
+            res.set_content(
+                json({{"status", "idle"}, {"state", "unloaded"}, {"n_ctx", context_of(ctx, slot, false)}}).dump(),
+                "application/json");
             return;
         }
         res.status = 503;
@@ -104,12 +111,11 @@ void handle_health(ServerContext& ctx, httplib::Response& res) {
         res.set_content(json({{"status", model_state_name(st)}}).dump(), "application/json");
         return;
     }
-    const int64_t n_ctx = slot.engine ? slot.engine->max_ctx() : ctx.opt.ctx;
-    res.set_content(json({{"status", "ok"}, {"n_ctx", n_ctx}}).dump(), "application/json");
+    res.set_content(json({{"status", "ok"}, {"n_ctx", context_of(ctx, slot, true)}}).dump(), "application/json");
 }
 
 json model_entry_json(const ServerContext& ctx, const ModelSlot& slot, bool loaded) {
-    const int64_t n_ctx = loaded && slot.engine ? slot.engine->max_ctx() : ctx.opt.ctx;
+    const int64_t n_ctx = context_of(ctx, slot, loaded);
     const bool has_vision = loaded && slot.tower && slot.vision_encoder;
     const SlotIdentity ident = ctx.pool.identity_of(slot);
     const std::string id = (ident.id.empty() || ident.id == "default") ? model_id() : ident.id;
@@ -125,7 +131,7 @@ json model_entry_json(const ServerContext& ctx, const ModelSlot& slot, bool load
             // llama.cpp's and OpenRouter's way of saying what a model reads, for clients that detect it
             {"architecture",
              {{"input_modalities", has_vision ? json::array({"text", "image"}) : json::array({"text"})},
-              {"output_modalities", json::array({"text"})}}},
+              {"output_modalities", ctx.embedding ? json::array({"embedding"}) : json::array({"text"})}}},
             {"vision", loaded ? vision_json(slot) : json{{"loaded", false}}}};
 }
 

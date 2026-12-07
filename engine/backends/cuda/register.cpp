@@ -18,6 +18,10 @@ void register_backend() {
                {ArchId::Kolibri1, reg::QuantSet(weight_types()), reg::Tier::Three},
                {ArchId::Mistral3, reg::QuantSet(weight_types()), reg::Tier::Three}},
               create_any});
+    qwen3_embed::register_backend("cuda", create_qwen3_embed, [] {
+        std::string why;
+        return probe(why);
+    });
 }
 
 }  // namespace tona::cuda

@@ -1,0 +1,182 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// Unit tests for POST /v1/embeddings and embedding-mode /health, /status, /v1/models, auth, and lifecycle.
+#include <atomic>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <memory>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "models/qwen3_embed/service.h"
+#include "server/server_context.h"
+#include "testing/qwen3_embed_fixture.h"
+#include "testing/test_support.h"
+
+namespace {
+
+using namespace tona::server;
+
+struct EmbedServer {
+    ServerContext ctx;
+    int port = 0;
+    std::thread th;
+
+    void start() {
+        ctx.embedding = true;
+        port = ctx.svr.bind_to_any_port("127.0.0.1");
+        ctx.opt.port = port;
+        register_gate(ctx);
+        register_status_routes(ctx);
+        register_embeddings_routes(ctx);
+        th = std::thread([this] { ctx.svr.listen_after_bind(); });
+        ctx.svr.wait_until_ready();
+    }
+
+    ~EmbedServer() {
+        ctx.svr.stop();
+        if (th.joinable()) th.join();
+    }
+};
+
+std::vector<uint8_t> decode_b64(const std::string& s) {
+    static const std::string kAlpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::vector<uint8_t> out;
+    int val = 0, valb = -8;
+    for (unsigned char c : s) {
+        if (c == '=') break;
+        const size_t pos = kAlpha.find((char)c);
+        if (pos == std::string::npos) continue;
+        val = (val << 6) + (int)pos;
+        valb += 6;
+        if (valb >= 0) {
+            out.push_back((uint8_t)((val >> valb) & 0xFF));
+            valb -= 8;
+        }
+    }
+    return out;
+}
+
+void test_embeddings_happy_path_and_errors() {
+    tona::test::TempDir dir("embeddings_routes");
+    const std::string path = tona::test::embed::write_tiny_qwen3_embed(dir);
+
+    EmbedServer srv;
+    srv.ctx.opt.api_key = "test-embed-secret-key";
+    srv.ctx.active().embed = std::make_unique<tona::qwen3_embed::EmbeddingService>(path, "cpu");
+    srv.ctx.pool.set_default_identity("qwen3-embed-tiny", "Qwen3 Embedding Tiny");
+    srv.ctx.ready = true;
+    srv.start();
+
+    httplib::Client cli("127.0.0.1", srv.port);
+    const httplib::Headers auth = {{"Authorization", "Bearer test-embed-secret-key"}};
+
+    // Auth gate still enforced on /v1/embeddings
+    auto r_unauth = cli.Post("/v1/embeddings", R"({"input":"hi"})", "application/json");
+    EXPECT(r_unauth && r_unauth->status == 401);
+
+    // /health, /status, /v1/models reflect embedding mode without chat engine
+    auto r_health = cli.Get("/health");
+    EXPECT(r_health && r_health->status == 200);
+    EXPECT(json::parse(r_health->body)["n_ctx"] == tona::qwen3_embed::kMaxSeqTokens);
+
+    auto r_models = cli.Get("/v1/models", auth);
+    EXPECT(r_models && r_models->status == 200);
+    const json mdl = json::parse(r_models->body)["data"][0];
+    EXPECT(mdl["id"] == "qwen3-embed-tiny");
+    EXPECT(mdl["meta"]["n_ctx"] == tona::qwen3_embed::kMaxSeqTokens);
+    EXPECT(mdl["architecture"]["output_modalities"][0] == "embedding");
+
+    // Single string and batch float embeddings
+    auto r_single =
+        cli.Post("/v1/embeddings", auth, R"({"model":"qwen3-embed-tiny","input":"hello"})", "application/json");
+    EXPECT(r_single && r_single->status == 200);
+    const json single_j = json::parse(r_single->body);
+    EXPECT(single_j["object"] == "list" && single_j["model"] == "qwen3-embed-tiny");
+    EXPECT(single_j["data"].size() == 1 && single_j["data"][0]["embedding"].size() == tona::test::embed::kD);
+    EXPECT(single_j["usage"]["prompt_tokens"].get<int>() > 0);
+
+    auto r_batch = cli.Post("/v1/embeddings", auth, R"({"input":["hello","world"]})", "application/json");
+    EXPECT(r_batch && r_batch->status == 200);
+    const json batch_j = json::parse(r_batch->body);
+    EXPECT(batch_j["data"].size() == 2 && batch_j["data"][1]["index"] == 1);
+
+    // base64 encoding_format matches float vector bytes
+    auto r_b64 =
+        cli.Post("/v1/embeddings", auth, R"({"input":"hello","encoding_format":"base64"})", "application/json");
+    EXPECT(r_b64 && r_b64->status == 200);
+    const auto raw = decode_b64(json::parse(r_b64->body)["data"][0]["embedding"].get<std::string>());
+    EXPECT(raw.size() == tona::test::embed::kD * sizeof(float));
+    std::vector<float> got(tona::test::embed::kD);
+    std::memcpy(got.data(), raw.data(), raw.size());
+    const auto want = single_j["data"][0]["embedding"].get<std::vector<float>>();
+    for (size_t i = 0; i < got.size(); i++) EXPECT(std::fabs(got[i] - want[i]) < 1e-6f);
+
+    // Validation errors -> 400
+    for (const char* bad : {
+             "{not json",
+             "{}",
+             R"({"input":[]})",
+             R"({"input":[1,2]})",
+             R"({"input":"hi","encoding_format":"int8"})",
+             R"({"input":"hi","dimensions":128})",
+         }) {
+        auto r = cli.Post("/v1/embeddings", auth, bad, "application/json");
+        EXPECT(r && r->status == 400);
+    }
+
+    // Over kMaxInputs (2049 strings) -> 400
+    json big = json::array();
+    for (int i = 0; i < 2049; i++) big.push_back("a");
+    auto r_big = cli.Post("/v1/embeddings", auth, json({{"input", big}}).dump(), "application/json");
+    EXPECT(r_big && r_big->status == 400);
+}
+
+void test_embeddings_lifecycle_and_pool() {
+    tona::test::TempDir dir("embeddings_lifecycle");
+    const std::string path = tona::test::embed::write_tiny_qwen3_embed(dir);
+
+    std::atomic<int> loads{0};
+    EmbedServer srv;
+    srv.ctx.opt.lazy_load = true;
+    LifecycleConfig cfg;
+    cfg.lazy_load = true;
+    srv.ctx.active().lifecycle = std::make_unique<ModelLifecycle>(
+        cfg,
+        [&] {
+            loads++;
+            srv.ctx.active().embed = std::make_unique<tona::qwen3_embed::EmbeddingService>(path, "cpu");
+            srv.ctx.ready = true;
+        },
+        [&] {
+            srv.ctx.ready = false;
+            srv.ctx.active().reset_runtime();
+        });
+    srv.start();
+
+    httplib::Client cli("127.0.0.1", srv.port);
+    // Triggers lazy-load on first /v1/embeddings request
+    auto r_ok = cli.Post("/v1/embeddings", R"({"input":"lazy"})", "application/json");
+    EXPECT(loads == 1 && r_ok && r_ok->status == 200);
+
+    // Multi-model pool returns 404 for unknown model ID
+    srv.ctx.pool.set_default_identity("embed-a", "Embed A");
+    srv.ctx.pool.add("embed-b");
+    auto r_404 = cli.Post("/v1/embeddings", R"({"model":"missing","input":"hi"})", "application/json");
+    EXPECT(r_404 && r_404->status == 404);
+
+    // Slot with null embed returns 503
+    auto r_503 = cli.Post("/v1/embeddings", R"({"model":"embed-b","input":"hi"})", "application/json");
+    EXPECT(r_503 && r_503->status == 503);
+}
+
+}  // namespace
+
+int main() {
+    return tona::test::run("embeddings_routes", [] {
+        test_embeddings_happy_path_and_errors();
+        test_embeddings_lifecycle_and_pool();
+    });
+}

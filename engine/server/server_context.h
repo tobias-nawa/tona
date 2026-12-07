@@ -40,6 +40,9 @@ struct ServerContext {
     std::string load_error;
     json config;
     ModelPool pool;
+    // An embedding model instead of a chat model: only slot.embed is loaded, engine and the chat parts stay null, and
+    // /v1/embeddings is served instead of the chat routes (register_embeddings_routes)
+    bool embedding = false;
 
     ModelSlot& active() { return pool.active(); }
     const ModelSlot& active() const { return pool.active(); }
@@ -71,5 +74,7 @@ void register_gate(ServerContext& ctx);
 void register_status_routes(ServerContext& ctx);
 void register_anthropic_routes(ServerContext& ctx);
 void register_openai_routes(ServerContext& ctx);
+// POST /v1/embeddings (OpenAI) on slot.embed
+void register_embeddings_routes(ServerContext& ctx);
 
 }  // namespace tona::server
