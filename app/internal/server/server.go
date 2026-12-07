@@ -15,6 +15,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/agent"
 	"github.com/tobias-nawa/tona/app/internal/canvas"
 	"github.com/tobias-nawa/tona/app/internal/chats"
+	"github.com/tobias-nawa/tona/app/internal/documents"
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/enginectl"
 	"github.com/tobias-nawa/tona/app/internal/modelctl"
@@ -39,6 +40,8 @@ type Config struct {
 	Notes     *notes.Store
 	Sources   *sources.Store        // nil: sources routes answer unavailable
 	Canvas    *canvas.Store         // nil: canvas routes answer unavailable
+	Documents *documents.Store      // nil: documents routes answer unavailable
+	Parser    documents.Parser      // nil: documents use plain-text fallback
 	Schedule  *schedule.Store       // nil: scheduled routes answer unavailable
 	Clock     *schedule.Clock       // nil: no startup catch-up summary
 	Search    Searcher              // nil: the search route answers that it is not available
@@ -73,6 +76,7 @@ func New(cfg Config) http.Handler {
 	mux.HandleFunc("POST /api/chats/{id}/compact", s.sessions.require(s.compactChat))
 	s.modelRoutes(mux)
 	s.notesRoutes(mux)
+	s.documentRoutes(mux)
 	s.searchRoutes(mux)
 	s.noteChatRoutes(mux)
 	s.scheduledRoutes(mux)

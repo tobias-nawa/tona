@@ -9,12 +9,18 @@ package pdf
 /*
 #cgo LDFLAGS: -lpdfium
 struct tona_pdf;
+struct tona_char_box {
+    unsigned int ch;
+    double left, right, bottom, top;
+};
 void tona_pdf_init(void);
 void tona_pdf_destroy(void);
 void tona_free(void *p);
 struct tona_pdf *tona_pdf_open(const void *data, unsigned long size, unsigned long *err);
 void tona_pdf_close(struct tona_pdf *h);
 int tona_pdf_pages(struct tona_pdf *h);
+int tona_pdf_page_size(struct tona_pdf *h, int i, double *width, double *height);
+struct tona_char_box *tona_pdf_page_char_boxes(struct tona_pdf *h, int i, int *count);
 unsigned short *tona_pdf_page_text(struct tona_pdf *h, int i, int *units);
 */
 import "C"
@@ -22,9 +28,11 @@ import "C"
 import (
 	"errors"
 	"fmt"
+	"math"
 	"runtime"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf16"
 	"unsafe"
 
@@ -68,7 +76,13 @@ func Parse(data []byte, deadline time.Time) (*doc.Result, error) {
 			res.Warnings = append(res.Warnings, fmt.Sprintf("size limit reached after %d of %d pages", i, count))
 			break
 		}
-		res.Pages = append(res.Pages, doc.Page{N: i + 1, Text: text})
+		w, ht := pageSize(h, i)
+		words := pageWords(h, i, ht)
+		if err := budget.Words(len(words)); err != nil {
+			words = nil
+			res.Truncated = true
+		}
+		res.Pages = append(res.Pages, doc.Page{N: i + 1, Text: text, Width: w, Height: ht, Words: words})
 	}
 	if count == 0 {
 		res.Warnings = append(res.Warnings, "the file has no pages")
@@ -87,6 +101,69 @@ func pageText(h *C.struct_tona_pdf, i int) (string, bool) {
 	text := string(utf16.Decode(unsafe.Slice((*uint16)(unsafe.Pointer(p)), int(units))))
 	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
 	return doc.Clip(text)
+}
+
+func pageSize(h *C.struct_tona_pdf, i int) (float64, float64) {
+	var w, ht C.double
+	if C.tona_pdf_page_size(h, C.int(i), &w, &ht) == 0 {
+		return 0, 0
+	}
+	return round2(float64(w)), round2(float64(ht))
+}
+
+// pageWords groups contiguous non-whitespace characters into word bounding boxes in top-left page points.
+func pageWords(h *C.struct_tona_pdf, i int, pageH float64) []doc.Word {
+	var count C.int
+	raw := C.tona_pdf_page_char_boxes(h, C.int(i), &count)
+	if raw == nil || count <= 0 {
+		return nil
+	}
+	defer C.tona_free(unsafe.Pointer(raw))
+	boxes := unsafe.Slice(raw, int(count))
+	var words []doc.Word
+	var sb strings.Builder
+	var minX, minY, maxX, maxY float64
+	inWord := false
+	flush := func() {
+		if !inWord || sb.Len() == 0 {
+			return
+		}
+		words = append(words, doc.Word{
+			Text: sb.String(),
+			X:    round2(minX),
+			Y:    round2(minY),
+			W:    round2(max(0, maxX-minX)),
+			H:    round2(max(0, maxY-minY)),
+		})
+		sb.Reset()
+		inWord = false
+	}
+	for _, b := range boxes {
+		r := rune(b.ch)
+		if r == 0 || unicode.IsSpace(r) || unicode.IsControl(r) {
+			flush()
+			continue
+		}
+		x0, x1 := float64(b.left), float64(b.right)
+		y0, y1 := pageH-float64(b.top), pageH-float64(b.bottom)
+		if !inWord {
+			minX, minY, maxX, maxY = x0, y0, x1, y1
+			inWord = true
+		} else {
+			minX, minY = min(minX, x0), min(minY, y0)
+			maxX, maxY = max(maxX, x1), max(maxY, y1)
+		}
+		sb.WriteRune(r)
+	}
+	flush()
+	return words
+}
+
+func round2(v float64) float64 {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0
+	}
+	return math.Round(v*100) / 100
 }
 
 // Error codes of FPDF_GetLastError (fpdfview.h).

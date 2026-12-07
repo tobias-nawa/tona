@@ -1,0 +1,177 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+package documents
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/tobias-nawa/tona/app/internal/parseclient"
+)
+
+type fakeParser struct {
+	res *parseclient.Result
+	err error
+}
+
+func (f *fakeParser) Parse(_ context.Context, _ parseclient.Kind, _ []byte) (*parseclient.Result, error) {
+	return f.res, f.err
+}
+
+func mustOpen(t *testing.T) *Store {
+	t.Helper()
+	st, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	return st
+}
+
+func TestIngestProposesFieldsAndPages(t *testing.T) {
+	st := mustOpen(t)
+	orig := []byte("Electric Bill March 2025\nFrom: Stadtwerke\nDate: 2025-03-14\nTotal: 148.50 EUR\nDue by: 2025-03-31\n")
+	doc, err := st.Ingest(context.Background(), "invoice-march.txt", orig, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc.State != StateNeedsYou || doc.DocType != "Invoice" || doc.Sender != "Stadtwerke" {
+		t.Fatalf("unexpected doc: %+v", doc)
+	}
+	if doc.Amount != "148.50" || doc.Deadline != "2025-03-31" {
+		t.Fatalf("unexpected amounts/deadline: %+v", doc)
+	}
+	if len(doc.Pages) != 1 || len(doc.Pages[0].Words) == 0 {
+		t.Fatalf("expected page with word positions: %+v", doc.Pages)
+	}
+}
+
+func TestFileAndUndoKeepOriginalBytesUntouched(t *testing.T) {
+	st := mustOpen(t)
+	orig := []byte("Electric Bill March 2025\nFrom: Stadtwerke\nDate: 2025-03-14\nTotal: 148.50 EUR\n")
+	doc, err := st.Ingest(context.Background(), "invoice-march.txt", orig, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	filed, err := st.File(doc.ID, "user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filed.State != StateFiled || !strings.HasPrefix(filed.RelPath, "Invoice/2025/") {
+		t.Fatalf("unexpected filed doc: %+v", filed)
+	}
+	gotBytes, _, err := st.FileBytes(doc.ID)
+	if err != nil || !bytes.Equal(gotBytes, orig) {
+		t.Fatalf("original file bytes changed or unreadable: err=%v", err)
+	}
+	undone, err := st.Undo(doc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if undone.State != StateNeedsYou || !strings.HasPrefix(undone.RelPath, "Inbox/") {
+		t.Fatalf("undo did not restore state/path: %+v", undone)
+	}
+	vers, err := st.Versions(doc.ID)
+	if err != nil || len(vers) < 3 {
+		t.Fatalf("expected >= 3 versions, got %d (%v)", len(vers), err)
+	}
+}
+
+func TestFailedDocumentAndRetry(t *testing.T) {
+	st := mustOpen(t)
+	pdfBytes := []byte("%PDF-1.4\n%fake\n")
+	doc, err := st.Ingest(context.Background(), "tax-2025.pdf", pdfBytes, &fakeParser{err: errors.New("corrupt xref")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc.State != StateFailed || !strings.Contains(doc.ErrorReason, "corrupt xref") {
+		t.Fatalf("expected failed state with reason, got %+v", doc)
+	}
+	good := &fakeParser{res: &parseclient.Result{
+		Kind: "pdf",
+		Pages: []parseclient.Page{{
+			N: 1, Width: 595, Height: 842,
+			Text: "Finanzamt Bescheid 2025\nFrom: Finanzamt\nDate: 2025-04-02\n",
+			Words: []parseclient.Word{
+				{Text: "Finanzamt", X: 72, Y: 72, W: 64, H: 12},
+				{Text: "2025-04-02", X: 72, Y: 90, W: 70, H: 12},
+			},
+		}},
+	}}
+	retried, err := st.Retry(context.Background(), doc.ID, good)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if retried.State != StateNeedsYou || retried.DocType != "Tax" || len(retried.Pages[0].Words) != 2 {
+		t.Fatalf("unexpected retried doc: %+v", retried)
+	}
+}
+
+func TestAutoFileWhenSureOffByDefault(t *testing.T) {
+	st := mustOpen(t)
+	cfg, err := st.Settings()
+	if err != nil || cfg.AutoFileWhenSure {
+		t.Fatalf("auto_file_when_sure must be off by default: %+v, err=%v", cfg, err)
+	}
+	if _, err := st.UpdateSettings(Settings{AutoFileWhenSure: true}); err != nil {
+		t.Fatal(err)
+	}
+	orig := []byte("Invoice 2025\nFrom: Acme GmbH\nDate: 2025-05-01\nTotal: 99.00 EUR\n")
+	doc, err := st.Ingest(context.Background(), "acme.txt", orig, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc.State != StateFiled {
+		t.Fatalf("expected auto-filed when sure, got state=%q uncertain=%v", doc.State, doc.Uncertain)
+	}
+}
+
+func TestListViewsCountsAndEdit(t *testing.T) {
+	st := mustOpen(t)
+	d1, err := st.Ingest(context.Background(), "bill.txt", []byte("Invoice\nFrom: PowerCo\nDate: 2025-03-01\nTotal: 50.00 EUR\nDue by: 2025-03-20\n"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d2, err := st.Ingest(context.Background(), "tax.txt", []byte("Tax Assessment\nFrom: Finanzamt\nDate: 2025-02-10\n"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.File(d2.ID, "user"); err != nil {
+		t.Fatal(err)
+	}
+	newTitle := "March Electricity"
+	edited, err := st.UpdateFields(d1.ID, FieldPatch{Title: &newTitle, Tags: []string{"invoice", "home"}, HasTags: true}, "user")
+	if err != nil || edited.Title != newTitle || len(edited.Tags) != 2 {
+		t.Fatalf("edit failed: %+v err=%v", edited, err)
+	}
+	assertViews(t, st)
+}
+
+func assertViews(t *testing.T, st *Store) {
+	t.Helper()
+	now := time.Date(2025, 3, 10, 0, 0, 0, 0, time.UTC)
+	inbox, counts, err := st.List(Filter{View: "inbox", Now: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(inbox) != 1 || counts.Inbox != 1 || counts.All != 2 || counts.Deadlines != 1 {
+		t.Fatalf("unexpected inbox/counts: len=%d counts=%+v", len(inbox), counts)
+	}
+	unpaid, _, err := st.List(Filter{View: "unpaid_month", Now: now})
+	if err != nil || len(unpaid) != 1 {
+		t.Fatalf("unpaid_month: len=%d err=%v", len(unpaid), err)
+	}
+	tax25, _, err := st.List(Filter{View: "tax_2025", Now: now})
+	if err != nil || len(tax25) != 1 {
+		t.Fatalf("tax_2025: len=%d err=%v", len(tax25), err)
+	}
+	if _, err := os.Stat(filepath.Join(st.Root(), ".tona", "documents.db")); err != nil {
+		t.Fatalf(".tona/documents.db missing: %v", err)
+	}
+}

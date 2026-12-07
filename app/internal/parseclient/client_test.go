@@ -93,7 +93,7 @@ func TestParseReturnsTheAnswer(t *testing.T) {
 }
 
 func TestMarkdown(t *testing.T) {
-	r := &Result{Pages: []Page{{1, "one\n"}, {2, "two"}}, Sheets: []Sheet{{Name: "S", Rows: [][]string{{"a", "b|c"}, {"x\ny"}}}}}
+	r := &Result{Pages: []Page{{N: 1, Text: "one\n"}, {N: 2, Text: "two"}}, Sheets: []Sheet{{Name: "S", Rows: [][]string{{"a", "b|c"}, {"x\ny"}}}}}
 	want := "## Page 1\n\none\n\n## Page 2\n\ntwo\n\n## Sheet S\n\n| a | b\\|c |\n| --- | --- |\n| x<br>y |  |\n"
 	if got := r.Markdown(); got != want {
 		t.Fatalf("got\n%q\nwant\n%q", got, want)
