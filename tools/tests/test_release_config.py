@@ -78,3 +78,17 @@ def test_release_build_macos_enforces_require_signing_and_keeps_local_dry_run() 
     assert 'TONA_REQUIRE_SIGNING:-0}" = 1' in text
     assert "TONA_REQUIRE_SIGNING=1 requires APPLE_SIGNING_IDENTITY (refusing ad-hoc fallback)" in text
     assert "codesign --force --sign -" in text
+
+
+def test_release_build_macos_compiles_and_ships_assets_car() -> None:
+    script = (ROOT / "scripts/release-build-macos.sh").read_text(encoding="utf-8")
+    assert 'tools/gen_app_icons.py" --appiconset' in script
+    assert "xcrun actool" in script
+    assert "--app-icon AppIcon" in script
+    assert "--minimum-deployment-target 14.0" in script
+    assert "--platform macosx" in script
+    assert "bin/Assets.car 0644" in script
+
+    block = _build_macos_block()
+    assert "xcrun actool --version" in block
+    assert "macos-arm64-Assets.car" in block

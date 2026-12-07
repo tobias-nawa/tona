@@ -46,6 +46,7 @@ macOS (Apple silicon, macOS 15+): prefix `macos-arm64-`, built by `scripts/relea
 | `macos-arm64-libomp.dylib` | `bin/libomp.dylib` | Homebrew OpenMP, install name `@loader_path/libomp.dylib`, Developer ID signed and notarized |
 | `macos-arm64-tona` | `bin/tona` | OpenSSL linked statically |
 | `macos-arm64-tona-app` | `bin/tona-app` | local browser chat and notes app (Go static PIE) |
+| `macos-arm64-Assets.car` | `bin/Assets.car` | compiled macOS asset catalog with Light and Dark `AppIcon` appearances (`xcrun actool`), copied into `~/Applications/tona.app` |
 | `macos-arm64-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, libomp, OpenSSL, embedded font licenses |
 
 Windows (x86-64, NVIDIA CUDA, RTX 30 / 40 / 50 series): prefixes `windows-x86_64-` (unified entry-point and CPU build) and `windows-x86_64-cuda-` (CUDA server), built by `scripts/release-build-windows.sh` (Git Bash on a Windows runner).

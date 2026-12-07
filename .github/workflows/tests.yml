@@ -602,6 +602,18 @@ jobs:
           cmake -S installer -B build/installer -G Ninja -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)"
           cmake --build build/installer
           ctest --test-dir build/installer --output-on-failure --no-tests=error
+      - name: Compile macOS AppIcon Assets.car
+        run: |
+          python3 -I tools/gen_app_icons.py --appiconset build/Assets.xcassets/AppIcon.appiconset
+          mkdir -p build/compiled-assets
+          xcrun actool build/Assets.xcassets \
+            --compile build/compiled-assets \
+            --app-icon AppIcon \
+            --minimum-deployment-target 14.0 \
+            --platform macosx \
+            --target-device mac \
+            --output-partial-info-plist build/assetcatalog_generated_info.plist
+          [ -s build/compiled-assets/Assets.car ] || { echo "error: actool did not produce Assets.car" >&2; exit 1; }
       - name: End to end without a GPU (cpu backend)
         # Own build that trusts a throw-away key: signed release on 127.0.0.1, tona setup, start, chat, stop, uninstall
         run: python3 -I tools/e2e_cpu.py --work build/e2e "--cmake-arg=-DOPENSSL_ROOT_DIR=$(brew --prefix openssl@3)"

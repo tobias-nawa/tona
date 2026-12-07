@@ -46,8 +46,13 @@ void test_renderers() {
     EXPECT(plist.contains("<key>CFBundleIdentifier</key>\n  <string>dev.tona.app</string>"));
     EXPECT(plist.contains("<key>CFBundleExecutable</key>\n  <string>tona-gui</string>"));
     EXPECT(plist.contains("<key>CFBundleIconFile</key>\n  <string>tona.icns</string>"));
+    EXPECT(!plist.contains("CFBundleIconName"));
     EXPECT(plist.contains("<key>LSMinimumSystemVersion</key>\n  <string>13.0</string>"));
     EXPECT(plist.contains("<key>NSHighResolutionCapable</key>\n  <true/>"));
+
+    const std::string plist_car = in::render_macos_info_plist(true);
+    EXPECT(plist_car.contains("<key>CFBundleIconFile</key>\n  <string>tona.icns</string>"));
+    EXPECT(plist_car.contains("<key>CFBundleIconName</key>\n  <string>AppIcon</string>"));
 
     const std::string script = in::render_macos_launcher_script("/Users/my user/.local/share/tona/current/bin/tona");
     EXPECT(script.starts_with("#!/bin/sh\n"));
@@ -111,10 +116,35 @@ void test_macos_install_and_uninstall() {
 
     // Optional Assets.car next to tona enables macOS Light/Dark auto-switch (CFBundleIconName = AppIcon)
     const fs::path assets_src = fs::path(p.tona_bin).parent_path() / "Assets.car";
+    const fs::path assets_dst = bundle / "Contents/Resources/Assets.car";
+    const std::string car_bytes(
+        "BOMStore\0\x01\xfe\xff"
+        "CAR",
+        15);
     fs::create_directories(assets_src.parent_path());
-    std::ofstream(assets_src, std::ios::binary) << "CARDATA";
+    {
+        std::ofstream f(assets_src, std::ios::binary);
+        f.write(car_bytes.data(), static_cast<std::streamsize>(car_bytes.size()));
+    }
     EXPECT(in::install_desktop_launcher(p, sink).empty());
-    EXPECT(fs::is_regular_file(bundle / "Contents/Resources/Assets.car"));
+    EXPECT(fs::is_regular_file(assets_dst) && fs::file_size(assets_dst) == car_bytes.size());
+    EXPECT(fs::is_regular_file(icns) && fs::file_size(icns) == in::tona_icon_icns().size());
+    EXPECT(in::read_file(plist.string()).contains("<key>CFBundleIconName</key>\n  <string>AppIcon</string>"));
+    EXPECT(in::read_file(plist.string()).contains("<key>CFBundleIconFile</key>\n  <string>tona.icns</string>"));
+
+    // Removing Assets.car and reinstalling cleanly falls back to tona.icns without a stale catalog
+    fs::remove(assets_src);
+    EXPECT(in::install_desktop_launcher(p, sink).empty());
+    EXPECT(!fs::exists(assets_dst));
+    EXPECT(!in::read_file(plist.string()).contains("CFBundleIconName"));
+    EXPECT(in::read_file(plist.string()).contains("<key>CFBundleIconFile</key>\n  <string>tona.icns</string>"));
+
+    // Fallback location under current/share/tona/Assets.car is also discovered
+    const fs::path shared_car = fs::path(p.root) / "current/share/tona/Assets.car";
+    fs::create_directories(shared_car.parent_path());
+    std::ofstream(shared_car, std::ios::binary) << "SHAREDCAR";
+    EXPECT(in::install_desktop_launcher(p, sink).empty());
+    EXPECT(fs::is_regular_file(assets_dst) && fs::file_size(assets_dst) == 9);
     EXPECT(in::read_file(plist.string()).contains("<key>CFBundleIconName</key>\n  <string>AppIcon</string>"));
 
     in::remove_desktop_launcher(p, sink);

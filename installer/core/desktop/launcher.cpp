@@ -12,7 +12,9 @@
 
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <span>
+#include <sstream>
 #include <string>
 #include <string_view>
 
@@ -53,6 +55,25 @@ fs::path linux_data_root(const LauncherPaths& paths) {
 std::string write_bytes(const fs::path& path, std::span<const uint8_t> bytes, unsigned mode) {
     const std::string data(reinterpret_cast<const char*>(bytes.data()), bytes.size());
     return write_atomic(path, data, mode);
+}
+
+std::string read_binary_file(const fs::path& path) {
+    std::ifstream f(path, std::ios::binary);
+    if (!f) return {};
+    std::ostringstream s;
+    s << f.rdbuf();
+    return s.str();
+}
+
+fs::path find_macos_assets_car(const LauncherPaths& paths) {
+    std::error_code ec;
+    fs::path sibling = fs::path(paths.tona_bin).parent_path() / "Assets.car";
+    if (!paths.tona_bin.empty() && fs::is_regular_file(sibling, ec)) return sibling;
+    if (!paths.root.empty()) {
+        fs::path shared = fs::path(paths.root) / "current" / "share" / "tona" / "Assets.car";
+        if (fs::is_regular_file(shared, ec)) return shared;
+    }
+    return {};
 }
 
 void remove_if_exists(const fs::path& path, const LineFn& out) {
@@ -219,28 +240,22 @@ std::string install_linux_launcher(const LauncherPaths& paths, const LineFn& out
     return "";
 }
 
-fs::path find_macos_assets_car(const LauncherPaths& paths) {
-    std::error_code ec;
-    fs::path sibling = fs::path(paths.tona_bin).parent_path() / "Assets.car";
-    if (!paths.tona_bin.empty() && fs::is_regular_file(sibling, ec)) return sibling;
-    if (!paths.root.empty()) {
-        fs::path shared = fs::path(paths.root) / "current" / "share" / "tona" / "Assets.car";
-        if (fs::is_regular_file(shared, ec)) return shared;
-    }
-    return {};
-}
-
 std::string install_macos_launcher(const LauncherPaths& paths, const LineFn& out) {
     const fs::path bundle = macos_app_bundle(paths);
     if (bundle.empty() || paths.tona_bin.empty()) return "missing home or tona binary path";
     const fs::path contents = bundle / "Contents";
     const fs::path assets_src = find_macos_assets_car(paths);
+    const fs::path assets_dst = contents / "Resources" / "Assets.car";
     bool has_assets_car = false;
     if (!assets_src.empty()) {
-        const std::string data = read_file(assets_src.string());
-        if (!data.empty() && write_atomic(contents / "Resources" / "Assets.car", data, 0644).empty()) {
+        const std::string data = read_binary_file(assets_src);
+        if (!data.empty() && write_atomic(assets_dst, data, 0644).empty()) {
             has_assets_car = true;
         }
+    }
+    if (!has_assets_car) {
+        std::error_code ec;
+        fs::remove(assets_dst, ec);
     }
     if (const std::string err = write_atomic(contents / "Info.plist", render_macos_info_plist(has_assets_car), 0644);
         !err.empty()) {

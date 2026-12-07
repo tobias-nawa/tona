@@ -379,6 +379,9 @@ def build_icns(mark: SvgMark, entries: tuple[tuple[bytes, int], ...] = ICNS_ENTR
 
 def write_appiconset(out_dir: Path, light_mark: SvgMark, dark_mark: SvgMark) -> None:
     """Write a macOS AppIcon.appiconset with Light and Dark 1024px appearances for actool."""
+    if out_dir.parent.suffix == ".xcassets":
+        root_contents = {"info": {"author": "tona", "version": 1}}
+        write_if_changed(out_dir.parent / "Contents.json", (json.dumps(root_contents, indent=2) + "\n").encode("utf-8"))
     for name, m in (("icon-light-1024.png", light_mark), ("icon-dark-1024.png", dark_mark)):
         write_if_changed(out_dir / name, encode_png(1024, rasterize_mark(m, 1024, MACOS_INSET_RATIO)))
     contents = {
