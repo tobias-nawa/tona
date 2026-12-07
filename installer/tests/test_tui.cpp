@@ -10,6 +10,7 @@
 #include "core/flow.h"
 #include "core/module.h"
 #include "core/report.h"
+#include "core/ui/theme.h"
 #include "testing/test_support.h"
 #include "tui.h"
 
@@ -168,7 +169,8 @@ std::unique_ptr<in::Wizard> wizard_on_step2() {
     st.recommended = st.module->recommend(st.h);
     st.selection = in::default_selection(st.match.budget);
     st.settings = in::apply_selection(st.recommended, st.selection);
-    auto w = std::make_unique<in::Wizard>(std::move(st), in::Options{}, in::release_target("/tmp/tona-test-tui"));
+    auto w = std::make_unique<in::Wizard>(std::move(st), in::Options{},
+                                          in::release_target((fs::temp_directory_path() / "tona-test-tui").string()));
     w->press(ftxui::Event::ArrowDown);       // Python chip
     w->press(ftxui::Event::Character(' '));  // select Python
     w->press(ftxui::Event::Return);          // Step 1 -> Step 2
@@ -199,13 +201,29 @@ void test_step2_detail_line_and_no_color() {
             }
         return any;
     };
+    // Modern terminal (WT_SESSION set on Windows): blue selection color; classic Windows conhost and NO_COLOR: inverted
+    EXPECT(in::use_inverted_selection(true, nullptr, nullptr, nullptr));
+    EXPECT(!in::use_inverted_selection(true, "1", nullptr, nullptr));
+    EXPECT(!in::use_inverted_selection(true, nullptr, "vscode", nullptr));
+    EXPECT(in::use_inverted_selection(false, nullptr, nullptr, "1"));
+
+    set_env("WT_SESSION", "1");
     bool inverse = false;
-    EXPECT(colors(*w, inverse));
+    EXPECT(colors(*w, inverse) && !inverse);
+#ifdef _WIN32
+    unset_env("WT_SESSION");
+    unset_env("TERM_PROGRAM");
+    inverse = false;
+    colors(*w, inverse);
+    EXPECT(inverse);
+    set_env("WT_SESSION", "1");
+#endif
     set_env("NO_COLOR", "1");
     const std::string plain = w->screen_text();
     inverse = false;
     EXPECT(!colors(*w, inverse) && inverse);
     unset_env("NO_COLOR");
+    unset_env("WT_SESSION");
     EXPECT(plain == w->screen_text());
 }
 
