@@ -65,6 +65,7 @@ func New(cfg Config) http.Handler {
 	mux.HandleFunc("PATCH /api/chats/{id}", s.sessions.require(s.renameChat))
 	mux.HandleFunc("DELETE /api/chats/{id}", s.sessions.require(s.deleteChat))
 	mux.HandleFunc("POST /api/chats/{id}/messages", s.sessions.require(s.sendMessage))
+	mux.HandleFunc("POST /api/chats/{id}/compact", s.sessions.require(s.compactChat))
 	s.modelRoutes(mux)
 	s.notesRoutes(mux)
 	s.searchRoutes(mux)

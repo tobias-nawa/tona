@@ -75,6 +75,8 @@ func (e *fakeEngine) set(state string) error {
 			_, _ = w.Write([]byte(`{"status":"ok","n_ctx":131072}`))
 		} else if state == "slow" {
 			streamSlow(w, r)
+		} else if state == "overflow" || state == "overflow-hard" {
+			streamOverflow(w, r, state == "overflow-hard")
 		} else {
 			w.Header().Set("Content-Type", "text/event-stream")
 			_, _ = w.Write([]byte(answer))
@@ -118,6 +120,27 @@ func streamSlow(w http.ResponseWriter, r *http.Request) {
 	}
 	_, _ = fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"content\":%q}}]}\n\ndata: [DONE]\n\n", reply)
 	_ = rc.Flush()
+}
+
+func streamOverflow(w http.ResponseWriter, r *http.Request, alwaysOverflow bool) {
+	raw, _ := io.ReadAll(io.LimitReader(r.Body, 128<<10))
+	body := string(raw)
+	if strings.Contains(body, "Summarize this conversation concisely") {
+		if !alwaysOverflow && !waitCtx(r.Context(), 450*time.Millisecond) {
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"- Discussed Rust borrow lifetimes.\\n- Solution: move the owned value into a longer scope.\"}}]}\n\ndata: [DONE]\n\n"))
+		return
+	}
+	if alwaysOverflow || !strings.Contains(body, "Summary of earlier conversation:") {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":{"message":"This model's maximum context length is 4096 tokens. However, your messages resulted in 5120 tokens."}}`))
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"Conversation continued cleanly after summary.\"}}]}\n\ndata: [DONE]\n\n"))
 }
 
 func main() {

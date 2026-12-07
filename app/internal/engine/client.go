@@ -24,6 +24,9 @@ const DefaultURL = "http://127.0.0.1:8662"
 // ErrNotRunning means nothing answers at the engine address.
 var ErrNotRunning = errors.New("the Tona engine is not running")
 
+// ErrContextTooLong means the conversation exceeded the active model's context window (n_ctx).
+var ErrContextTooLong = errors.New("prompt exceeds model context limit")
+
 // HTTPError is an answer of the engine with a status other than 200.
 type HTTPError struct {
 	Status  int
@@ -36,6 +39,25 @@ func (e *HTTPError) Error() string {
 
 // Loading reports whether the engine is up but still loading its model.
 func (e *HTTPError) Loading() bool { return e.Status == http.StatusServiceUnavailable }
+
+// ContextTooLong reports whether the engine rejected the prompt for exceeding n_ctx.
+func (e *HTTPError) ContextTooLong() bool {
+	if e.Status != http.StatusBadRequest {
+		return false
+	}
+	msg := strings.ToLower(e.Message)
+	return strings.Contains(msg, "prompt is too long") ||
+		strings.Contains(msg, "context_length_exceeded") ||
+		strings.Contains(msg, "maximum context length")
+}
+
+// Unwrap lets callers match typed engine errors such as ErrContextTooLong with errors.Is.
+func (e *HTTPError) Unwrap() error {
+	if e.ContextTooLong() {
+		return ErrContextTooLong
+	}
+	return nil
+}
 
 // ImageURL carries a base64 data URI in the OpenAI multimodal format (engine/server/api_image.cpp).
 type ImageURL struct {

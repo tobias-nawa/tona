@@ -1,0 +1,100 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// DOM node builders for chat turns, thinking blocks, and prefill indicators (strict CSP, DOM only).
+import { assistantActions, userActions } from "./chat-actions.js";
+import { renderSentChips } from "./composer-attach.js";
+import { renderMarkdown } from "./markdown.js";
+
+const EMPTY_LINKS = new Map();
+
+export function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) {
+    node.className = cls;
+  }
+  if (text !== undefined) {
+    node.textContent = text;
+  }
+  return node;
+}
+
+export function thinkingBlock(text, open = false, label = "Thought") {
+  const box = el("details", "thinking");
+  box.open = open;
+  box.append(el("summary", "", label), el("div", "", text));
+  return box;
+}
+
+export function prefillDots() {
+  const wrap = el("div", "prefill-dots");
+  wrap.setAttribute("aria-label", "Preparing answer");
+  wrap.append(el("span"), el("span"), el("span"));
+  return wrap;
+}
+
+export function noteNameFrom(title, content) {
+  const base = (title && title !== "New chat" ? title : content.split("\n")[0] || "Chat note")
+    .replace(/[/\\:*?"<>|#`]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 60);
+  return base || "Chat note";
+}
+
+function messageBody(m, streaming) {
+  if (m.role === "assistant" && !streaming) {
+    const body = el("div", "md");
+    body.append(renderMarkdown(m.content || "", EMPTY_LINKS, () => {}));
+    return body;
+  }
+  if (m.role === "user") {
+    const bubble = el("div", "user-bubble");
+    if (m.attachments && m.attachments.length > 0) {
+      bubble.append(renderSentChips(m.attachments));
+    }
+    if (m.content) {
+      bubble.append(el("span", "", m.content));
+    }
+    return bubble;
+  }
+  return el("span", streaming ? "stream-text" : "", m.content || "");
+}
+
+function messageActionRow(m, opts) {
+  if (opts.streaming) {
+    return null;
+  }
+  if (m.role === "assistant" && m.content) {
+    return assistantActions(m.content, opts);
+  }
+  if (m.role === "user" && opts.isLastUser && opts.onEdit) {
+    return userActions(m.content || "", opts.onEdit);
+  }
+  return null;
+}
+
+// messageNode builds one message; the answer node keeps references to update it while it streams.
+export function messageNode(m, opts = {}) {
+  const li = el("li", `msg ${m.role}`);
+  const streaming = Boolean(opts.streaming);
+  const parts = { li, thinking: null, prefill: null, text: messageBody(m, streaming) };
+  if (m.reasoning) {
+    const label = opts.thinkLabel || (streaming ? "Thinking..." : "Thought");
+    parts.thinking = thinkingBlock(m.reasoning, streaming, label);
+    li.append(parts.thinking);
+  }
+  if (streaming && m.role === "assistant" && !m.content && !m.reasoning) {
+    li.classList.add("is-prefilling");
+    parts.prefill = prefillDots();
+    li.append(parts.prefill);
+  }
+  li.append(parts.text);
+  if (m.stopped) {
+    li.append(el("span", "cut", "Stopped before the end."));
+  }
+  const actions = messageActionRow(m, opts);
+  if (actions) {
+    li.append(actions);
+  }
+  return parts;
+}

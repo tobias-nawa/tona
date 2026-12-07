@@ -55,6 +55,7 @@ const view = new ChatView({
   engineDown: () => checkEngine(),
   noteSaved: () => (notes.loaded ? notes.loadTree() : null),
   onStreaming: (on) => engine.setStreaming(on),
+  onNewChat: () => newChat(),
 });
 const models = new ModelSwitcher({
   onSwitched: () => checkEngine(),

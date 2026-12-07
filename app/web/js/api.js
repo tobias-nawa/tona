@@ -50,6 +50,7 @@ export const api = {
   createChat: () => json("POST", "/api/chats", { title: "" }),
   chat: (id) => json("GET", `/api/chats/${encodeURIComponent(id)}`),
   rename: (id, title) => json("PATCH", `/api/chats/${encodeURIComponent(id)}`, { title }),
+  compact: (id) => json("POST", `/api/chats/${encodeURIComponent(id)}/compact`, {}),
   remove: (id) => json("DELETE", `/api/chats/${encodeURIComponent(id)}`),
 };
 

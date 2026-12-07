@@ -49,6 +49,17 @@ func (s *api) sendMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	stream, err := s.cfg.Engine.Chat(r.Context(), composeEngineHistory(c, att))
 	if err != nil {
+		if errors.Is(err, engine.ErrContextTooLong) {
+			_ = s.cfg.Chats.DropLast(c.ID, "user")
+			w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+			w.WriteHeader(http.StatusOK)
+			out := &sse{w: w, rc: http.NewResponseController(w), ok: true}
+			out.send("context_too_long", map[string]string{
+				"error":   "context_too_long",
+				"message": err.Error(),
+			})
+			return
+		}
 		if errors.Is(err, engine.ErrNotRunning) {
 			if m, ok := s.missingModel(r.Context(), ""); ok {
 				writeJSON(w, http.StatusServiceUnavailable, map[string]any{
@@ -111,11 +122,17 @@ func relay(ctx context.Context, stream *engine.Stream, out *sse) chats.Message {
 	return msg
 }
 
-// history is the conversation in the engine's format. Reasoning stays out: the chat templates drop it from earlier
-// turns anyway.
+// history builds the active LLM prompt window starting from the latest compact summary (if any) plus later turns.
 func history(c chats.Chat) []engine.Message {
-	out := make([]engine.Message, 0, len(c.Messages))
-	for _, m := range c.Messages {
+	win := chats.ActiveWindow(c)
+	out := make([]engine.Message, 0, len(win.Messages)+1)
+	if win.Summary != "" {
+		out = append(out, engine.Message{
+			Role:    "system",
+			Content: "Summary of earlier conversation:\n" + win.Summary,
+		})
+	}
+	for _, m := range win.Messages {
 		if m.Content == "" {
 			continue
 		}
