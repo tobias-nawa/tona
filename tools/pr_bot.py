@@ -41,14 +41,14 @@ PRIOR_ART_HELP = (
     "Engine code needs `Change type:` and a section `## Prior art` in the text (skill `research-before-building`).\n\n"
     "Example:\n\n```text\nChange type: technique\n\n## Prior art\n\n- https://arxiv.org/abs/2401.00001 (read): adopted"
     " the cache layout, not the scheduler\n\nSearch: tools/papers/scan.py topics v3; topics: kv-cache; window:"
-    " 2025-11-01..2026-11-01 (12 months)\n```\n\nWithout engine code: `Change type: none` and `n/a` under"
-    " `## Prior art`."
+    " 2025-11-01..2026-11-01 (12 months)\n```\n\nWithout engine code: `Change type: none` (omit `## Prior art` or"
+    " write `n/a`)."
 )
 TEXT_HELP = (
     "The text needs one line `AI use: none`, or `AI use: <agent, model, what it did>` plus one line"
-    " `Assisted-by: <agent>:<model>` per agent; a section `## Models` with a row or `n/a`; and, for `feat`, `fix`,"
-    " `perf`, a line `Closes #n`.\n\nExample:\n\n```text\nCloses #123\n\nAI use: Claude Code, claude-sonnet-5-5:"
-    " wrote the tests\n\nAssisted-by: Claude Code:claude-sonnet-5-5\n```"
+    " `Assisted-by: <agent>:<model>` per agent; a section `## Models` with a row or `n/a` (optional for"
+    " `Change type: none`); and, for `feat`, `fix`, `perf`, a line `Closes #n`.\n\nExample:\n\n```text\nCloses #123\n\n"
+    "AI use: Claude Code, claude-sonnet-5-5: wrote the tests\n\nAssisted-by: Claude Code:claude-sonnet-5-5\n```"
 )
 
 NEEDS = {

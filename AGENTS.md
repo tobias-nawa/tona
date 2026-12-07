@@ -173,12 +173,13 @@ just ready                                    # before review: lint, test, test-
 just                                          # all recipes, in groups
 ```
 
-No AMD GPU (a laptop, a cloud sandbox, another vendor)? `scripts/setup.sh --no-gpu` installs the same pinned toolchain
-and gate tools and skips the steps that need the device; `just lint` and `just test` then work, the
-engine cannot run. Needed from the system: git, Python 3.11+ with `venv`, cmake, ninja, GCC 14+ (the CPU code is compiled with
-`-march=znver5`, which GCC 13 of Ubuntu 24.04 rejects; the CI compiler is GCC 16), OpenSSL development files, `just` 1.40+
-(distribution packages are often older: use the release binary of [casey/just](https://github.com/casey/just/releases)
-or `cargo install just`).
+Tona supports AMD HIP, NVIDIA CUDA (Linux and Windows), and Apple Metal ([docs/install.md](docs/install.md#build-from-source)).
+Release and portable x86 builds use `TONA_PORTABLE_X86=ON` (x86-64-v3 with runtime AVX-512 dispatch), and `just test`
+builds with `-DTONA_MARCH=x86-64-v3` on any x86-64 CPU. On a laptop or CI runner without a supported GPU,
+`scripts/setup.sh --no-gpu` installs the pinned toolchain and gate tools and skips device checks so `just lint` and
+`just test` run locally. Needed from the system: git, Python 3.11+ with `venv`, cmake, ninja, GCC 14+ on Linux (Ubuntu
+24.04 ships `g++-14`; CI uses GCC 16), OpenSSL development files, and `just` 1.40+ (distribution packages are often
+older: use the release binary of [casey/just](https://github.com/casey/just/releases) or `cargo install just`).
 
 | Command | What it does |
 |---|---|
@@ -189,7 +190,7 @@ or `cargo install just`).
 | `just ready` | `lint`, `test`, `test-gpu` when a GPU and the model are here, and the output of `tools/select_checks.py`; run it before you ask for review |
 | `just sanitize` | the unit tests with AddressSanitizer and UndefinedBehaviorSanitizer (needs `libasan`, `libubsan`; every engine build needs the OpenSSL development files for `tona`) |
 | `python3 tools/select_checks.py` | before review: the change class and the checks your change needs, from the build graph ([docs/contribute/verification.md](docs/contribute/verification.md#which-checks-a-change-needs)) |
-| `just coverage [base]` | coverage of the host code with the floor check; with a base ref also 80 % on the changed lines ([docs/contribute/testing.md](docs/contribute/testing.md)) |
+| `just coverage [base]` | coverage of the host code with the floor check; with a base ref also 80% on the changed lines ([docs/contribute/testing.md](docs/contribute/testing.md)) |
 | `just fmt` | rewrite the changed files with the pinned clang-format and ruff format |
 | `just cross-check` | CPU cross-check of the GPU path (top-1 and logit deviation), needs the model and the GPU |
 
@@ -225,12 +226,13 @@ Backend-specific safety rules (the HIP megakernel waits on the CPU inside the ke
   `BREAKING CHANGE:` paragraph in the text for a breaking change, `(#n)` required for `feat`, `fix`, `perf` and breaking
   changes. The release version is computed from these titles (`scripts/release-next.py`, `tools/gates/pr_title.py`).
   Commits inside a pull request may be free-form; they keep the trailer rules below.
-- One topic per PR, filled-in [PR template](.github/PULL_REQUEST_TEMPLATE.md): tests run, measurements before and
-  after, profiles affected.
+- One topic per PR, filled-in [PR template](.github/PULL_REQUEST_TEMPLATE.md) (core sections on every PR; engine and
+  measurement sections on engine, backend, model, or performance changes).
 - **Definition of Done — keep docs current:** Every user-visible or platform change updates `README.md`, `docs/install.md`, and affected user/backend docs (and screenshots when UI output changes) in the same PR.
-- **AI use is allowed.** You are responsible for every change you submit, verified by the required gates, tests, and
-  measurements. State the tools you used in the `AI use:` line of the PR description. No autonomous agents opening PRs
-  or issues. No AI-written security reports without your own verification ([SECURITY.md](SECURITY.md)).
+- **AI use is allowed.** Coding agents may write code, run tests, and open PRs or issues when directed by a human
+  contributor who owns the change and its review. Verify every change with the required gates, tests, and measurements,
+  and state the tools you used in the `AI use:` line of the PR description. No unattended drive-by bots, and no unverified
+  AI-written security reports ([SECURITY.md](SECURITY.md)).
 - `Assisted-by: <agent>:<model>` ends every commit that a tool wrote or substantially shaped (e.g.
   `Assisted-by: Claude Code:claude-sonnet-5-5`), as LLVM does; it is the normal case here, not a warning. It is
   provenance: it helps review, lets us trace commits if a model turns out to copy foreign code, and shows which models

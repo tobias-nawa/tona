@@ -48,9 +48,10 @@ With one maintainer `REQUIRED_APPROVALS` stays 0 and `agent-config` holds; with 
 text into the commit (`squash_merge_commit_title: PR_TITLE`, `squash_merge_commit_message: PR_BODY`), so the statement
 and `Assisted-by:` lines stay in history.
 
-**Open PR limit (by hand):** Settings, Moderation options, Interaction limits, "Limit open pull requests from users
-without write access" = 1 ([CONTRIBUTING.md](../../CONTRIBUTING.md)), trusted contributors on the bypass list; no API field
-known (unchecked), so `scripts/github-setup.sh` cannot set it.
+**Open PR limit (by hand, only under overload):** Settings, Moderation options, Interaction limits ("Limit open pull
+requests from users without write access") can be enabled if review volume exceeds the maintainer budget
+([maintainer.md](../maintain/maintainer.md#6-weekly-routine)); no API field is known (unchecked), so
+`scripts/github-setup.sh` cannot set it.
 
 ## Dependencies
 

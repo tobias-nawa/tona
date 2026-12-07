@@ -20,7 +20,8 @@ the statement and the `Assisted-by:` lines stay in the history. This gate makes 
 - `--online` (CI only): for `feat` and `perf` from an author without write access, the issue carries the label
   `accepted` (read-only GitHub API call; PR_AUTHOR_ASSOCIATION, GITHUB_REPOSITORY and GH_TOKEN from the workflow).
   A network error is a warning, never a finding;
-- a section `## Models` with a model row or `n/a` (the template's empty row does not count);
+- a section `## Models` with a model row or `n/a` (the template's empty row does not count), unless the text declares
+  `Change type: none` (which `prior_art.py` refuses whenever engine code changes);
 - the text itself obeys the trailer rules of commit_trailers.py (it becomes the squash commit message).
 HTML comments are removed first: the template's guidance sits in them, and a line written inside a comment counts
 for nothing.
@@ -54,10 +55,21 @@ WRITE_ROLES = ("OWNER", "MEMBER", "COLLABORATOR")
 ACCEPTED_LABEL = "accepted"
 TIMEOUT_S = 10
 MODELS_SECTION = re.compile(r"^##[ \t]+Models[ \t]*$(.*?)(?=^##[ \t]|\Z)", re.MULTILINE | re.DOTALL)
+CHANGE_TYPE = re.compile(
+    r"^[ \t>*_-]*change[ \t]+type[ \t]*(?:\*\*|__)?[ \t]*:[ \t]*(.*)$", re.IGNORECASE | re.MULTILINE
+)
+
+
+def is_non_engine_change(visible: str) -> bool:
+    """True when the text declares `Change type: none` (prior_art.py refuses that for engine code)."""
+    found = CHANGE_TYPE.findall(visible)
+    return bool(found) and re.sub(r"[`*_\s]", "", found[0]).lower() == "none"
 
 
 def models_problems(visible: str) -> list[str]:
     """The `## Models` section holds a table row with content (header and separator skipped) or `n/a`."""
+    if is_non_engine_change(visible):
+        return []
     match = MODELS_SECTION.search(visible)
     if match is None:
         return ["the section `## Models` is missing: name the measured model(s) or write `n/a`"]

@@ -1,4 +1,5 @@
-<!-- One topic per PR. Fill in every section; write "n/a" where a section does not apply.
+<!-- One topic per PR. Fill in the core sections below on every PR.
+     For docs, app, UI, or tooling PRs (`Change type: none`), delete everything below the divider or leave `n/a`.
      The title of this pull request is the commit on main and sets the version: `type(scope): subject (#n)`, types
      feat fix perf docs test refactor build ci chore revert, `!` or a `BREAKING CHANGE:` paragraph below for a breaking
      change (CONTRIBUTING.md, tools/gates/pr_title.py). -->
@@ -14,6 +15,39 @@ Closes #
 
 Change type: <!-- exactly one word: bugfix | technique | backend | refactor | none (none only without engine code; refactor needs the bit-identical proof in the text; CI checks it) -->
 
+## Checks
+
+<!-- The `maintainer-verify` status stays pending until a maintainer reviews the pull request (and runs GPU checks when engine code changes). -->
+
+- [ ] `just lint` is green (gates: file/function size, format, lint, scripts, secrets)
+- [ ] `just test` (and `just test-gpu` when applicable; say which checks only the maintainer can run: `python3 tools/select_checks.py`)
+- [ ] a bug fix has a test that fails without it; no test, gate, or golden reference was weakened
+- [ ] affected docs (`README.md`, `docs/install.md`, user/backend docs, and screenshots) are updated
+- [ ] no new dependency, or it has an accepted issue, a pin, and a row in docs/contribute/licenses.md
+
+```text
+<last lines of `just lint` and `just test`>
+```
+
+## AI use
+
+<!-- Exactly one line `AI use:` below. Write `AI use: none`, or `AI use: <agent and model, what it did>`. With tools,
+     include one line `Assisted-by: <agent>:<model>` per agent (example:
+     `Assisted-by: Claude Code:claude-sonnet-5-5`); the squash merge keeps this text, not the commits' trailers.
+     With `none`, no `Assisted-by:` line. Provenance, not a judgement. -->
+
+AI use:
+
+By opening this pull request I take responsibility for this change (verified by the required checks, tests, and
+measurements), confirm that I may contribute it under the MIT license of this repository, and confirm that it
+reproduces no third-party code that I cannot license that way (GitHub Terms of Service, section D.6: inbound = outbound;
+[CONTRIBUTING.md](../CONTRIBUTING.md#rights-and-dependencies)).
+
+---
+
+<!-- Engine and performance sections below: required for engine, backend, model, or speed changes.
+     Omit everything below (or leave `n/a`) for docs, app, UI, or tooling PRs with `Change type: none`. -->
+
 ## Prior art
 
 <!-- Required for engine code, written by the skill `research-before-building` (tools/agent_files/). One bullet per
@@ -21,36 +55,21 @@ Change type: <!-- exactly one word: bugfix | technique | backend | refactor | no
      Or `nothing found`. Then one line:
      Search: tools/papers/scan.py topics v<N>; topics: <ids>; terms: <words>; window: <from>..<to> (<n> months)
      Windows: bugfix 3 months, technique and backend 12. A backend also names docs/backends/<name>.md.
-     Change type none: write n/a. Proposed rows for research/papers.md go below the bullets. -->
+     Change type none: omit or write n/a. Proposed rows for research/papers.md go below the bullets. -->
 
 ## Platform
 
-- Backend: <!-- e.g. hip-gfx1200, or engine/core/<name> -->
+- Backend: <!-- e.g. hip-gfx1200, cuda, metal, or engine/core/<name> -->
 - [ ] hardware class and concept file checked (docs/hardware/)
 
 ## Test conditions
 
-<!-- Required. Paste the output of `python3 tools/hw_report.py` (add `--model FILE` for the model) from the machine
-     that measured, unedited, plus the result of `python3 tools/quiet_check.py` before and after the run.
-     The same block opens every measurement file. Without it the numbers cannot be compared. -->
+<!-- Required for measurements. Paste the output of `python3 tools/hw_report.py` (add `--model FILE` for the model)
+     from the machine that measured, unedited, plus the result of `python3 tools/quiet_check.py` before and after the
+     run. The same block opens every measurement file. Without it the numbers cannot be compared. -->
 
 ```text
 <output of tools/hw_report.py and tools/quiet_check.py>
-```
-
-## Checks
-
-<!-- The `maintainer-verify` status stays pending until a maintainer reviews the pull request (and runs GPU checks when engine code changes). -->
-
-- [ ] `just lint` is green (gates: file/function size, format, lint, scripts, secrets)
-- [ ] `just test` and `just test-gpu` are green on the platform above (`just test` alone when you have no GPU; say which
-      checks only the maintainer can run: `python3 tools/select_checks.py`)
-- [ ] a bug fix has a test that fails without it; no test, gate or golden reference was weakened
-- [ ] affected docs (`README.md`, `docs/install.md`, user/backend docs, and screenshots) are updated
-- [ ] no new dependency, or it has an accepted issue, a pin and a row in docs/contribute/licenses.md
-
-```text
-<last lines of `just lint` and `just test`>
 ```
 
 ## Correctness
@@ -62,8 +81,8 @@ Change type: <!-- exactly one word: bugfix | technique | backend | refactor | no
 ## Models
 
 <!-- One row per model you implemented or measured: at least one, more are welcome. Id as in data/modeldb/models/.
-     List every model you did not measure under `Not measured:`; others can pick them up in the issue. "n/a" for a
-     change without measurements. -->
+     List every model you did not measure under `Not measured:`; others can pick them up in the issue. Omit or write
+     `n/a` for `Change type: none`. -->
 
 | Model id | Quantization / file | Measured (golden/quality, decode, prefill) |
 |---|---|---|
@@ -87,17 +106,3 @@ Not measured: <!-- ids, or none; others can pick them up in the issue -->
 
 - [ ] Backend code only: profiles named above, nothing shared changed
 - [ ] Shared code changed: measured before/after on: <profile>, counter-candidate: <profile> (bench-set, same tokens, speed within spread; `tools/select_checks.py` names the profiles)
-
-## AI use
-
-<!-- Exactly one line `AI use:` below. Write `AI use: none`, or `AI use: <agent and model, what it did>`. With tools,
-     end this text with one line `Assisted-by: <agent>:<model>` per agent (example:
-     `Assisted-by: Claude Code:claude-sonnet-5-5`); the squash merge keeps this text, not the commits' trailers.
-     With `none`, no `Assisted-by:` line. Provenance, not a judgement. -->
-
-AI use:
-
-By opening this pull request I take responsibility for this change (verified by the required checks, tests, and
-measurements), confirm that I may contribute it under the MIT licence of this repository, and confirm that it
-reproduces no third-party code that I cannot license that way (GitHub Terms of Service, section D.6: inbound = outbound;
-[CONTRIBUTING.md](../CONTRIBUTING.md#rights-and-dependencies)).
