@@ -19,7 +19,7 @@ struct MvConfig {
     uint32_t vocab = 0;      // rows of the LM head (no MMA for it)
     uint32_t n_used = 0;     // experts per token (the GEMM grid of the routed experts)
     uint32_t mma_min_rows = 256;
-    bool gemm_glist = false;  // compacted glist expert GEMM (moe_group ran with split = 64)
+    uint32_t gemm_split = 0;  // compacted glist expert GEMM tile width (0: legacy gemmx, 16: gemmxg16, 64: gemmxg)
 };
 
 // Routed experts of a mat-vec: one slot per chosen expert (expert ids[s]), slot s reads input s / xdiv
@@ -42,8 +42,13 @@ struct Route {
     Groups g;
 };
 
+struct MatPair {
+    const Mat& g;
+    const Mat& u;
+};
+
 void mv(Dispatch& d, const MvConfig& c, const Mat& w, const Buf& x, const Buf& y, int nb);
 void mv_experts(Dispatch& d, const MvConfig& c, const Mat& w, const Buf& x, const Buf& y, const Route& r);
-bool mv_experts_swiglu(Dispatch& d, const Mat& wg, const Mat& wu, const Buf& x, const Buf& y, const Slots& sl);
+bool mv_experts_swiglu(Dispatch& d, const MvConfig& c, const MatPair& w, const Buf& x, const Buf& y, const Route& r);
 
 }  // namespace tona::metal

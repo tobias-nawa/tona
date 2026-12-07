@@ -1,0 +1,5 @@
+date: 2026-12-06
+question: Metal Wave 6 — `Q6_K`/wide-`Q4_K` `MB=2` spill fix, `b=2` `down_exps` fix (`mvg_use_mb2`), and continuous `metal_prefill_chunk(working_set)` formula on Apple M1 Max
+setup: Apple M1 Max 32 GB (24-core GPU, battery power), 3-round interleaved A/B (`tona-bench`, `512p`, Qwen4-35B-A3B+MTP, Ornith 1.5, Bolt 74B `IQ2_XXS`, Inkling 2 Mini `IQ3_S`) + `tona-server` E2E (`code`/`prose`, 256 tok) + 9/9 Metal `ctest` + `TONA_DETERMINISTIC=1 tona-check --widths 42`
+result: 9/9 `ctest`, 100% bit-identical across all widths (`b=1..8`) on Qwen4/Ornith/Inkling; Ornith `b=2` **+1.29%** (0% overlap), `b=4` **+10.72%** (`53.51 -> 48.33 ms`); Qwen4+MTP `b=2` +0.90%, `b=4` +0.40%, E2E `tona-server` **+0.65%** `code` (`49.40 -> 49.72 tok/s`, 0% overlap) / **+0.49%** `prose` (`49.32 -> 49.56 tok/s`, 0% overlap); Bolt 74B (`b=1` +0.08%, `b=4` +0.12%) & Inkling 2 Mini (`b=1` -0.19%, `b=4` -0.21%) confirmed `IQ*` stays on `MB=4` (`MB=2` probe regressed -3.57% / -1.97%); `metal_prefill_chunk` replaces hardcoded `2048` with continuous `working_set` formula
+file: research/measurements/2026-12-06-metal-wave6-m1max.md

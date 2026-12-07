@@ -1,0 +1,5 @@
+date: 2026-12-06
+question: Metal Prefill Wave 7 — compacted `gemmxg` across all 5 MoE architectures, separate `gemmxg16` small-M MoE GEMM, coalesced 16-weight `gemm_load_iq`, 2D swizzle, `idx_pool_batch`, and `metal_prefill_chunk` on Apple M1 Max
+setup: Apple M1 Max 32 GB (24-core GPU, AC power, quiet check ok), 3-round interleaved A/B (`tona-bench`, `512p` & `4096p`, `--ctx 8192`, `d=16`) across all 6 Metal model architectures + 9/9 Metal `ctest` + `TONA_DETERMINISTIC=1 tona-check --widths 42 --prefill 7`
+result: 9/9 `ctest`, 100% bit-identical (`--widths 42 --prefill 7`); 11/12 prefill cases improved with 0% overlap and 0% `b=1` decode regression: Inkling 2 Mini **+33.39%** (`4096p`) / **+4.13%** (`512p`), Kolibri 1.1 **+13.02%** (`512p`) / **+10.15%** (`4096p`), Ornith 1.5 **+12.72%** (`512p`, `472 -> 532 tok/s`) / **+1.53%** (`4096p`), Bolt 74B **+9.99%** (`512p`) / **+1.61%** (`4096p`), Qwen4-35B-A3B **+2.99%** (`512p`) / +0.57% (`4096p`), Ministral 3 14B **+2.86%** (`4096p`) / **+1.00%** (`512p`)
+file: research/measurements/2026-12-06-metal-prefill-wave7-m1max.md

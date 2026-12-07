@@ -6,6 +6,7 @@
 #include <string>
 
 #include "backends/metal/arch/kolibri1/runner.h"
+#include "backends/metal/host_math.h"
 #include "backends/metal/metal.h"
 #include "base/env.h"
 #include "core/host_logits.h"
@@ -26,13 +27,16 @@ std::string device_name(id<MTLDevice> dev) {
 }
 
 int seqs_from_env() { return (int)std::clamp<int64_t>(env::integer("TONA_SEQS", 1), 1, backend::SMAX); }
-int chunk_from_env() { return (int)std::clamp<int64_t>(env::integer("TONA_PREFILL_CHUNK", 512) / 32 * 32, 0, 4096); }
+int chunk_from_env(uint64_t working_set) {
+    const int def = metal_prefill_chunk(working_set, 512);
+    return (int)std::clamp<int64_t>(env::integer("TONA_PREFILL_CHUNK", def) / 32 * 32, 0, 4096);
+}
 
 class Kolibri1Backend final : public backend::Backend {
 public:
     Kolibri1Backend(const Kolibri1Model& m, const backend::CreateOptions& o)
         : w_(dev_, m.gguf()),
-          run_(dev_, w_, m, o.max_ctx, seqs_from_env(), chunk_from_env()),
+          run_(dev_, w_, m, o.max_ctx, seqs_from_env(), chunk_from_env(dev_.dev().recommendedMaxWorkingSetSize)),
           max_ctx_(o.max_ctx),
           vocab_(m.hp().vocab) {
         if (o.drafter || !o.feat_layers.empty()) unsupported("the DFlash drafter");

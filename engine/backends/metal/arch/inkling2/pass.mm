@@ -4,6 +4,7 @@
 #include <cmath>
 #include <stdexcept>
 
+#include "backends/metal/host_math.h"
 #include "backends/metal/kernels/params.h"
 #include "base/env.h"
 
@@ -251,13 +252,15 @@ void Pass::moe(Dispatch& d, const MoeWeights& w, int nb) {
           InklingRouteParams{n_expert, used, 1e-20f, h_.expert_scale}, n1(nb), n1(1024));
     bar(d);
     const bool grouped = gemm_ || nb > 1;
+    const uint32_t gsplit = gemm_ ? gemm_moe_split(slots, n_expert) : 0u;
     if (grouped) {
         d.run(moe_group_fast_ ? "moe_group_fast" : "moe_group", {ids_, goff_, perm_, glist_},
-              GroupParams{n_expert, slots, gemm_ ? 0u : mvc_.mvg_split}, n1(1), n1(1024));
+              GroupParams{n_expert, slots, gemm_ ? gsplit : mvc_.mvg_split}, n1(1), n1(1024));
         bar(d);
     }
     const Groups g{goff_, perm_, glist_};
-    const MvConfig c = mv_config();
+    MvConfig c = mv_config();
+    c.gemm_split = gsplit;
     mv_experts(d, c, w_.mat(w.gate_exps), ffn_in_, gu_, {{slots, ids_, h_.d, used, grouped, {}}, g});
     bar(d);
     d.run("inkling_situ", {gu_, act_}, InklingSituParams{h_.expert_ff, slots, h_.situ_gate, h_.situ_up},

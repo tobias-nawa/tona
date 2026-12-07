@@ -7,6 +7,7 @@
 #include <string>
 
 #include "backends/metal/arch/nemotron_h/runner.h"
+#include "backends/metal/host_math.h"
 #include "backends/metal/metal.h"
 #include "backends/metal/pass.h"
 #include "base/env.h"
@@ -29,10 +30,13 @@ std::string device_name(id<MTLDevice> dev) {
 
 // As the Coder's path (backend.mm): TONA_SEQS slots, TONA_PREFILL_CHUNK tokens per prefill pass (a multiple of 32)
 int seqs_from_env() { return (int)std::clamp<int64_t>(env::integer("TONA_SEQS", 1), 1, backend::SMAX); }
-int chunk_from_env() { return (int)std::clamp<int64_t>(env::integer("TONA_PREFILL_CHUNK", 2048) / 32 * 32, 0, 4096); }
+int chunk_from_env(uint64_t working_set) {
+    const int def = metal_prefill_chunk(working_set, 2048);
+    return (int)std::clamp<int64_t>(env::integer("TONA_PREFILL_CHUNK", def) / 32 * 32, 0, 4096);
+}
 
-nh::RunnerCfg runner_cfg(const backend::CreateOptions& o) {
-    return {o.max_ctx, seqs_from_env(), chunk_from_env(), o.drafter, o.feat_layers};
+nh::RunnerCfg runner_cfg(const backend::CreateOptions& o, uint64_t working_set) {
+    return {o.max_ctx, seqs_from_env(), chunk_from_env(working_set), o.drafter, o.feat_layers};
 }
 
 // Pass costs of Bolt 74B-A9B on the M1 Max at 3,500-token depth with mvm_NVFP4, medians of 3 rounds
@@ -57,7 +61,10 @@ const backend::PassCosts& bolt_pass_costs() {
 class NemotronHBackend final : public backend::Backend {
 public:
     NemotronHBackend(const NemotronHMoeModel& m, const backend::CreateOptions& o)
-        : w_(dev_, m.gguf()), run_(dev_, w_, m, runner_cfg(o)), max_ctx_(o.max_ctx), vocab_(m.hp().vocab) {
+        : w_(dev_, m.gguf()),
+          run_(dev_, w_, m, runner_cfg(o, dev_.dev().recommendedMaxWorkingSetSize)),
+          max_ctx_(o.max_ctx),
+          vocab_(m.hp().vocab) {
         if (o.mtp) unsupported("an MTP head file");
         dev_.keepalive_reads(w_.buffers());
         info_.name = device_name(dev_.dev());

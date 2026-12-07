@@ -3,6 +3,7 @@
 #include <cmath>
 
 #include "backends/metal/arch/nemotron_h/pass.h"
+#include "backends/metal/host_math.h"
 #include "backends/metal/kernels/params.h"
 
 namespace tona::metal::nh {
@@ -207,12 +208,13 @@ void Pass::experts(Dispatch& d, const NemotronLayer& L, int nb) {
     const MoeWeights& w = L.moe;
     const uint32_t used = L.n_used, slots = used * nb, lat = h_.latent;
     const bool grouped = gemm_ || nb > 1;  // a single token has one slot per expert
+    const uint32_t gsplit = gemm_ ? gemm_moe_split(slots, L.n_expert) : 0u;
     if (grouped)
         d.run(moe_group_fast_ ? "moe_group_fast" : "moe_group", {ids_, goff_, perm_, glist_},
-              GroupParams{L.n_expert, slots, gemm_ ? 0u : mvc_.mvg_split}, n1(1), n1(1024));
+              GroupParams{L.n_expert, slots, gemm_ ? gsplit : mvc_.mvg_split}, n1(1), n1(1024));
     const Groups g{goff_, perm_, glist_};
     MvConfig c = mv_config();
-    c.n_used = used;
+    c.n_used = used, c.gemm_split = gsplit;
     mv_experts(d, c, w_.mat(w.up_exps), lat_, u_, {{slots, ids_, lat, used, grouped, {}}, g});
     relu_sq(d, u_, slots * L.expert_ff);
     mv_experts(d, c, w_.mat(w.down_exps), u_, eout_, {{slots, ids_, L.expert_ff, 1, grouped, {}}, g});

@@ -4,6 +4,7 @@
 #include <cmath>
 #include <stdexcept>
 
+#include "backends/metal/host_math.h"
 #include "backends/metal/kernels/params.h"
 #include "backends/metal/pass.h"
 
@@ -52,7 +53,9 @@ Pass::Pass(Device& dev, Weights& w, const Kolibri1Model& m, int64_t max_ctx, int
     // Sparse indexer scratch and split-K decode attention scratch
     q_route_ = dev.floats(ceil_div((uint64_t)cap_ * n_route_ * KOLIBRI_NVFP4_HEAD_BYTES, 4));
     pool_mask_ = dev.floats(ceil_div((uint64_t)cap_ * max_blk_, 4));
-    scores_ = dev.floats((uint64_t)cap_ * (uint64_t)max_ctx_);
+    score_batch_ =
+        kolibri_score_batch((uint64_t)max_ctx_, (uint32_t)cap_, (uint64_t)[dev.dev() recommendedMaxWorkingSetSize]);
+    scores_ = dev.floats((uint64_t)score_batch_ * (uint64_t)max_ctx_);
     cells_ = dev.floats((uint64_t)cap_ * max_cells_);
     n_cells_ = dev.floats((uint64_t)cap_);
     slide_parts_ = (uint32_t)std::max<uint64_t>(1, ceil_div(h.window, 64));
@@ -257,7 +260,6 @@ void Pass::sparse_one(Dispatch& d, uint32_t l, int kv_i, const AttnSlice& s) {
     }
     const Buf qr = q_route_.at((uint64_t)s.row0 * n_route_ * KOLIBRI_NVFP4_HEAD_BYTES);
     const Buf pm = pool_mask_.at((uint64_t)s.row0 * max_blk_);
-    const Buf sc = scores_.at((uint64_t)s.row0 * (uint64_t)max_ctx_ * 4);
     const Buf cb = cells_.at((uint64_t)s.row0 * max_cells_ * 4);
     const Buf nc = n_cells_.at((uint64_t)s.row0 * 4);
     const uint32_t sparts = (!gemm_ && s.nb <= BMAX) ? sparse_parts_ : 1u;
@@ -277,19 +279,31 @@ void Pass::sparse_one(Dispatch& d, uint32_t l, int kv_i, const AttnSlice& s) {
                                  1.0f / std::sqrt((float)hd)};
     d.run("kolibri_q_route_pack", {qb, qr}, sp, n1(ceil_div((uint64_t)s.nb * n_route_, 256)), n1(256));
     bar(d);
-    const uint32_t max_n = (uint32_t)(s.pos + s.nb);
-    if (h_.is_pool_source[l]) {
-        const uint32_t max_nblk = max_n / h_.pool_block + 1u;
-        d.run("kolibri_pool_score", {qr, blk_buf, sc}, sp, MTLSizeMake(ceil_div(max_nblk, 256), s.nb, 1), n1(256));
+    for (uint32_t t0 = 0; t0 < (uint32_t)s.nb; t0 += score_batch_) {
+        const uint32_t tnb = std::min<uint32_t>(score_batch_, (uint32_t)s.nb - t0);
+        const Buf qr_sub = qr.at((uint64_t)t0 * n_route_ * KOLIBRI_NVFP4_HEAD_BYTES);
+        const Buf pm_sub = pm.at((uint64_t)t0 * max_blk_);
+        const Buf cb_sub = cb.at((uint64_t)t0 * max_cells_ * 4);
+        const Buf nc_sub = nc.at((uint64_t)t0 * 4);
+        KolibriSparseParams sp_sub = sp;
+        sp_sub.pos0 = (uint32_t)s.pos + t0;
+        sp_sub.nb = tnb;
+        const uint32_t max_n = sp_sub.pos0 + tnb;
+        if (h_.is_pool_source[l]) {
+            const uint32_t max_nblk = max_n / h_.pool_block + 1u;
+            d.run("kolibri_pool_score", {qr_sub, blk_buf, scores_}, sp_sub,
+                  MTLSizeMake(ceil_div(max_nblk, 256), tnb, 1), n1(256));
+            bar(d);
+            d.run("kolibri_pool_select", {scores_, pm_sub}, sp_sub, n1(tnb), n1(256));
+            bar(d);
+        }
+        d.run("kolibri_key_score", {qr_sub, kv_buf, pm_sub, scores_}, sp_sub, MTLSizeMake(ceil_div(max_n, 256), tnb, 1),
+              n1(256));
         bar(d);
-        d.run("kolibri_pool_select", {sc, pm}, sp, n1(s.nb), n1(256));
+        ppart(d, "key_select");
+        d.run("kolibri_key_select", {scores_, cb_sub, nc_sub}, sp_sub, n1(tnb), n1(256));
         bar(d);
     }
-    d.run("kolibri_key_score", {qr, kv_buf, pm, sc}, sp, MTLSizeMake(ceil_div(max_n, 256), s.nb, 1), n1(256));
-    bar(d);
-    ppart(d, "key_select");
-    d.run("kolibri_key_select", {sc, cb, nc}, sp, n1(s.nb), n1(256));
-    bar(d);
     ppart(d, "sparse_attn");
     if (sparts > 1u) {
         d.run("kolibri_sparse_attn", {qb, kv_buf, cb, nc, attn_part_}, sp, MTLSizeMake(s.nb, nkv, sparts), n1(128));
@@ -355,14 +369,15 @@ void Pass::moe(Dispatch& d, const MoeWeights& w, int nb) {
     bar(d);
     part(d, "experts");
     const bool grouped = gemm_ || nb > 1;
+    const uint32_t gsplit = gemm_ ? gemm_moe_split(slots, n_expert) : 0u;
     if (grouped) {
         d.run(moe_group_fast_ ? "moe_group_fast" : "moe_group", {ids_, goff_, perm_, glist_},
-              GroupParams{n_expert, slots, gemm_ ? 64u : mvc_.mvg_split}, n1(1), n1(1024));
+              GroupParams{n_expert, slots, gemm_ ? gsplit : mvc_.mvg_split}, n1(1), n1(1024));
         bar(d);
     }
     const Groups g{goff_, perm_, glist_};
     MvConfig c = mv_config();
-    c.gemm_glist = gemm_;
+    c.gemm_split = gsplit;
     mv_experts(d, c, w_.mat(w.gate_exps), xn_, g_, {{slots, ids_, h_.d, used, grouped, {}}, g});
     mv_experts(d, c, w_.mat(w.up_exps), xn_, u_, {{slots, ids_, h_.d, used, grouped, {}}, g});
     ppart(d, "shexp");

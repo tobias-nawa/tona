@@ -99,20 +99,29 @@ static inline void gemm_body(device const uchar* w, device const float* x, devic
         threadgroup_barrier(mem_flags::mem_threadgroup);
     }
     for (int i = 0; i < 4 && busy; ++i)
-        for (int j = 0; j < 4; ++j) gemm_store(acc[i][j], y, P, uint2(a.r0 + mr + i * 8, mt + j * 8), m, a);
+        for (int j = 0; j < 4; ++j)
+            if (m.xr[mt + j * 8] >= 0) gemm_store(acc[i][j], y, P, uint2(a.r0 + mr + i * 8, mt + j * 8), m, a);
 }
 
-// Dense: tokens t0 ... t0 + 63 of x and y
+#include "gemm_moe.metal"
+
+// Dense: tokens t0 ... t0 + 63 of x and y, with 2D-panel threadgroup swizzle (width 4) for L2/SLC locality.
 template <typename T>
 kernel void gemm(device const uchar* w [[buffer(0)]], device const float* x [[buffer(1)]],
                  device float* y [[buffer(2)]], constant GemmParams& P [[buffer(3)]],
-                 uint2 tg [[threadgroup_position_in_grid]], uint tid [[thread_index_in_threadgroup]],
-                 uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
+                 uint2 tg [[threadgroup_position_in_grid]], uint2 ntg [[threadgroups_per_grid]],
+                 uint tid [[thread_index_in_threadgroup]], uint sg [[simdgroup_index_in_threadgroup]],
+                 uint lane [[thread_index_in_simdgroup]]) {
+    constexpr uint kSwz = 4u;
+    const uint panel = tg.y / kSwz;
+    const uint pw = min(kSwz, ntg.y - panel * kSwz);
+    const uint lin = tg.x * pw + (tg.y % kSwz);
+    const uint tx = lin / pw, ty = panel * kSwz + (lin % pw);
     using E = typename GemmElem<T>::type;
     threadgroup E ws[GM * GS], xs[GT * GS];
     threadgroup int xr[GT], yr[GT];
-    if (tid < GT) xr[tid] = yr[tid] = tg.y * GT + tid < P.tokens ? int(tg.y * GT + tid) : -1;
-    gemm_body<T>(w, x, y, P, GemmTg<E>{ws, xs, xr, yr}, GemmAt{tg.x * GM, tid, sg, lane, true});
+    if (tid < GT) xr[tid] = yr[tid] = ty * GT + tid < P.tokens ? int(ty * GT + tid) : -1;
+    gemm_body<T>(w, x, y, P, GemmTg<E>{ws, xs, xr, yr}, GemmAt{tx * GM, tid, sg, lane, true});
 }
 
 // Routed experts grouped by expert (tg.z): the tile takes slots off[e] + tg.y * 64 ... of the slot list perm
@@ -183,7 +192,7 @@ kernel void gemv_narrow(device const uchar* w [[buffer(0)]], device const float*
 // clang-format off
 #define GEMM(T) \
     template [[host_name("gemm_" #T)]] kernel void gemm<T>(device const uchar*, device const float*, device float*, \
-                                                           constant GemmParams&, uint2, uint, uint, uint); \
+                                                           constant GemmParams&, uint2, uint2, uint, uint, uint); \
     template [[host_name("gemmx_" #T)]] kernel void gemmx<T>(device const uchar*, device const float*, device float*, \
         device const int*, device const int*, constant GemmParams&, uint3, uint, uint, uint); \
     template [[host_name("gemmxg_" #T)]] kernel void gemmxg<T>(device const uchar*, device const float*, device float*, \
@@ -208,7 +217,7 @@ GEMM(IQ3XXS)
 GEMM(IQ3XXSR)
 // tile type: dense matrices only, no expert GEMM
 template [[host_name("gemm_Q6KT")]] kernel void gemm<Q6KT>(device const uchar*, device const float*, device float*,
-                                                          constant GemmParams&, uint2, uint, uint, uint);
+                                                          constant GemmParams&, uint2, uint2, uint, uint, uint);
 template [[host_name("gemv_narrow_Q6KT")]] kernel void gemv_narrow<Q6KT>(device const uchar*, device const float*,
                                                                         device float*, constant GemmParams&, uint, uint,
                                                                         uint);

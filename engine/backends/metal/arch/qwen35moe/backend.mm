@@ -7,6 +7,7 @@
 #include <string>
 
 #include "backends/metal/arch/qwen35moe/runner.h"
+#include "backends/metal/host_math.h"
 #include "backends/metal/metal.h"
 #include "backends/metal/pass.h"
 #include "base/env.h"
@@ -29,7 +30,10 @@ std::string device_name(id<MTLDevice> dev) {
 
 // As the Coder's path (backend.mm): TONA_SEQS slots, TONA_PREFILL_CHUNK tokens per prefill pass (a multiple of 32)
 int seqs_from_env() { return (int)std::clamp<int64_t>(env::integer("TONA_SEQS", 1), 1, backend::SMAX); }
-int chunk_from_env() { return (int)std::clamp<int64_t>(env::integer("TONA_PREFILL_CHUNK", 2048) / 32 * 32, 0, 4096); }
+int chunk_from_env(uint64_t working_set) {
+    const int def = metal_prefill_chunk(working_set, 2048);
+    return (int)std::clamp<int64_t>(env::integer("TONA_PREFILL_CHUNK", def) / 32 * 32, 0, 4096);
+}
 
 // Pass costs of Ornith Q4_K_M on the M1 Max at a 3,500-token depth with grouped decode attention, medians of 3 rounds
 // (tona-bench --mtp embedded, research/measurements/2026-11-27-mac-attend-group.md); the fill is its value at width 3
@@ -56,7 +60,7 @@ class Qwen35Backend final : public backend::Backend {
 public:
     Qwen35Backend(const Qwen35MoeModel& m, const backend::CreateOptions& o)
         : w_(dev_, m.gguf()),
-          run_(dev_, w_, m, o.max_ctx, seqs_from_env(), chunk_from_env()),
+          run_(dev_, w_, m, o.max_ctx, seqs_from_env(), chunk_from_env(dev_.dev().recommendedMaxWorkingSetSize)),
           max_ctx_(o.max_ctx),
           vocab_(m.hp().vocab) {
         if (o.drafter || !o.feat_layers.empty()) unsupported("the DFlash drafter");

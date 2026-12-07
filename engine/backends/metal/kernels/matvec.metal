@@ -147,6 +147,74 @@ kernel void mve_swiglu_q4k(device const uchar* wg [[buffer(0)]], device const uc
     }
 }
 
+struct MvgSwigluIo {
+    device const uchar* pg;
+    device const uchar* pu;
+    device const float* x;
+    device float* y;
+    device const int* perm;
+};
+
+template <int B>
+static inline void mvg_swiglu_q4k_slots(thread const MvgSwigluIo& io, int at, uint r0, constant MvParams& P,
+                                        uint lane) {
+    XRow xs[B];
+    for (int b = 0; b < B; ++b) xs[b] = io.x + uint(io.perm[at + b]) / P.xdiv * P.xstride;
+    const uint sb0 = lane >> 3, l8 = lane & 7u, c = l8 >> 1, hc = l8 & 1u, n_sb = P.k >> 8;
+    const uint q_off = 16u + (c << 5) + (hc << 4), x_lo = (c << 6) + (hc << 4);
+    float ga[2][B], ua[2][B];
+    for (int r = 0; r < 2; ++r)
+        for (int b = 0; b < B; ++b) ga[r][b] = 0.f, ua[r][b] = 0.f;
+    for (uint sb = sb0; sb < n_sb; sb += 4u) {
+        const uint xbase = (sb << 8) + x_lo;
+        const ulong bo = ulong(sb) * 144u;
+        Q4kX32 xv[B];
+        for (int b = 0; b < B; ++b) xv[b] = load_q4k_x32(xs[b] + xbase);
+        for (int r = 0; r < 2; ++r) {
+            if (r0 + uint(r) < P.rows) {
+                device const uchar* bg = io.pg + ulong(r) * P.row_bytes + bo;
+                device const uchar* bu = io.pu + ulong(r) * P.row_bytes + bo;
+                if (B == 2) {
+                    const float2 dg = q4k_dot32_b2(bg, c, q_off, xv[0], xv[1]);
+                    const float2 du = q4k_dot32_b2(bu, c, q_off, xv[0], xv[1]);
+                    ga[r][0] += dg.x, ga[r][1] += dg.y;
+                    ua[r][0] += du.x, ua[r][1] += du.y;
+                } else {
+                    ga[r][0] += q4k_dot32_b1(bg, c, q_off, xv[0]);
+                    ua[r][0] += q4k_dot32_b1(bu, c, q_off, xv[0]);
+                }
+            }
+        }
+    }
+    for (int r = 0; r < 2; ++r) {
+        if (r0 + uint(r) >= P.rows) break;
+        for (int b = 0; b < B; ++b) {
+            const float gv = simd_sum(ga[r][b]), uv = simd_sum(ua[r][b]);
+            if (lane == 0u) io.y[uint(io.perm[at + b]) * P.rows + r0 + uint(r)] = (gv / (1.0f + exp(-gv))) * uv;
+        }
+    }
+}
+
+// Grouped multi-token fused gate + up + SwiGLU Q4K matvec (max 2 slots/pass to avoid register spills; bit-identical
+// to mve_swiglu_q4k and mvg_Q4K + swiglu_v4).
+kernel void mvg_swiglu_q4k(device const uchar* wg [[buffer(0)]], device const uchar* wu [[buffer(1)]],
+                           device const float* x [[buffer(2)]], device float* y [[buffer(3)]],
+                           device const int* off [[buffer(4)]], device const int* perm [[buffer(5)]],
+                           device const int* glist [[buffer(6)]], constant MvParams& P [[buffer(7)]],
+                           uint2 tg [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]],
+                           uint nsg [[simdgroups_per_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
+    const int g = glist[tg.y];
+    const uint r0 = (tg.x * nsg + sg) * 2u;
+    if (g < 0 || r0 >= P.rows) return;
+    const int e = g & 0xffff, split = int(P.tokens);
+    const ulong eoff = ulong(e) * P.ebytes + ulong(r0) * P.row_bytes;
+    const MvgSwigluIo io{wg + eoff, wu + eoff, x, y, perm};
+    int at = off[e] + (g >> 16) * split;
+    const int end = split ? min(off[e + 1], at + split) : off[e + 1];
+    for (; end - at >= 2; at += 2) mvg_swiglu_q4k_slots<2>(io, at, r0, P, lane);
+    if (end - at == 1) mvg_swiglu_q4k_slots<1>(io, at, r0, P, lane);
+}
+
 // The buffers of one expert's slots: its matrix, the inputs and outputs of all slots, the slot list
 struct MvgIo {
     device const uchar* ws;

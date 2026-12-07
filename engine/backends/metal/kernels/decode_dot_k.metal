@@ -51,6 +51,32 @@ static inline float q4k_dot32_b1(device const uchar* blk, uint c, uint q_off, th
     return (dl0 * sum4(slo) - ml0 * xv.sl) + (dl1 * sum4(shi) - ml1 * xv.sh);
 }
 
+// Single-load 2-token Q4K 32-weight dot: loads the superblock once for two hoisted Q4kX32 vectors (bit-identical to
+// b1).
+static inline float2 q4k_dot32_b2(device const uchar* blk, uint c, uint q_off, thread const Q4kX32& x0,
+                                  thread const Q4kX32& x1) {
+    const uint4 hdr = *(device const uint4*)blk;
+    const half2 dm = as_type<half2>(hdr.x);
+    uint sc0, mn0, sc1, mn1;
+    k4_sc_mn(c << 1, hdr.y, hdr.z, hdr.w, sc0, mn0);
+    k4_sc_mn((c << 1) | 1u, hdr.y, hdr.z, hdr.w, sc1, mn1);
+    const float dl0 = float(dm.x) * float(sc0), ml0 = float(dm.y) * float(mn0) + 1024.0f * dl0;
+    const float dl1 = float(dm.x) * float(sc1), ml1 = float(dm.y) * float(mn1) + 64.0f * dl1;
+    const uint4 q = *(device const uint4*)(blk + q_off);
+    const ushort4 q0 = as_type<ushort4>(q.xy), q1 = as_type<ushort4>(q.zw);
+    const ushort4 q0h = q0 >> 8, q1h = q1 >> 8;
+    const half4 wl0 = as_type<half4>((q0 & 0x000Fu) | 0x6400u), wl1 = as_type<half4>((q0h & 0x000Fu) | 0x6400u);
+    const half4 wl2 = as_type<half4>((q1 & 0x000Fu) | 0x6400u), wl3 = as_type<half4>((q1h & 0x000Fu) | 0x6400u);
+    const half4 wh0 = as_type<half4>((q0 & 0x00F0u) | 0x6400u), wh1 = as_type<half4>((q0h & 0x00F0u) | 0x6400u);
+    const half4 wh2 = as_type<half4>((q1 & 0x00F0u) | 0x6400u), wh3 = as_type<half4>((q1h & 0x00F0u) | 0x6400u);
+    float4 s0 = fma(float4(wl3), x0.l3, fma(float4(wl2), x0.l2, fma(float4(wl1), x0.l1, float4(wl0) * x0.l0)));
+    float4 h0 = fma(float4(wh3), x0.h3, fma(float4(wh2), x0.h2, fma(float4(wh1), x0.h1, float4(wh0) * x0.h0)));
+    float4 s1 = fma(float4(wl3), x1.l3, fma(float4(wl2), x1.l2, fma(float4(wl1), x1.l1, float4(wl0) * x1.l0)));
+    float4 h1 = fma(float4(wh3), x1.h3, fma(float4(wh2), x1.h2, fma(float4(wh1), x1.h1, float4(wh0) * x1.h0)));
+    return float2((dl0 * sum4(s0) - ml0 * x0.sl) + (dl1 * sum4(h0) - ml1 * x0.sh),
+                  (dl0 * sum4(s1) - ml0 * x1.sl) + (dl1 * sum4(h1) - ml1 * x1.sh));
+}
+
 // 8-lanes-per-superblock (32 weights/lane, 4 superblocks = 576 B/SG-iter) for Q4K in full FP32 with 0x6400u magic.
 template <int B, int R>
 static inline void rows_dot_q4k(device const uchar* w, uint r0, uint rs, thread const XRow (&xs)[B], uint k, uint lane,
