@@ -6,9 +6,11 @@
 #include <cctype>
 
 #include "base/env.h"
+#include "context/ledger.h"
 #include "context/summary.h"
 #include "server/http_util.h"
 #include "server/request_options.h"
+#include "server/schema/json_schema.h"
 #include "server/server_context.h"
 
 namespace tona::server {
@@ -209,6 +211,21 @@ void ContextHook::loop() {
     }
 }
 
+Request ContextHook::make_idle_request(std::vector<Message> msgs, int max_tokens) {
+    static const std::shared_ptr<const schema::CompiledSchema> kSchema =
+        schema::compile_json_schema(context::ledger_diff_json_schema());
+    Request q;
+    q.msgs = std::move(msgs);
+    q.thinking = false;
+    q.max_tokens = max_tokens;
+    q.temperature = 0;
+    q.response_format = ResponseFormatKind::json_schema;
+    q.response_schema_name = "ledger_diff";
+    q.response_schema_strict = true;
+    q.response_schema = kSchema;
+    return q;
+}
+
 bool ContextHook::run_idle_job(ModelSlot& slot, std::vector<Message> msgs, int max_tokens, std::string& out) {
     // Non-blocking lease: succeeds ONLY if already Loaded; never triggers a load (#311)
     ModelLifecycle::Lease lease;
@@ -218,11 +235,7 @@ bool ContextHook::run_idle_job(ModelSlot& slot, std::vector<Message> msgs, int m
     }
     if (!slot.engine || !slot.tok || !slot.chat) return false;
 
-    Request q;
-    q.msgs = std::move(msgs);
-    q.thinking = false;
-    q.max_tokens = max_tokens;
-    q.temperature = 0;
+    const Request q = make_idle_request(std::move(msgs), max_tokens);
 
     auto job = std::make_shared<Job>();
     job->prompt = prompt_of(slot, q);

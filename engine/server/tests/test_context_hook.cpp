@@ -10,6 +10,8 @@
 #include <thread>
 
 #include "server/context/context_hook.h"
+#include "server/request_options.h"
+#include "server/schema/json_schema.h"
 #include "server/server_context.h"
 
 namespace {
@@ -148,6 +150,31 @@ void test_rewrite_and_status() {
     CHECK(!compacted_head.contains("rates_old.csv"));
 }
 
+void test_idle_request_json_schema() {
+    const std::vector<Message> msgs = {{"system", "Emit JSON diff.", "", {}}, {"user", "Section text.", "", {}}};
+    const Request q = ContextHook::make_idle_request(msgs, 1024);
+    CHECK(!q.thinking);
+    CHECK(q.max_tokens == 1024);
+    CHECK(q.temperature == 0.0f);
+    CHECK(q.response_format == ResponseFormatKind::json_schema);
+    CHECK(q.response_schema_name == "ledger_diff");
+    CHECK(q.response_schema_strict);
+    CHECK(q.response_schema != nullptr);
+
+    Job job;
+    configure_job(job, q);
+    CHECK(job.smp.schema == q.response_schema);
+
+    schema::JsonSchemaConstrainer ok(q.response_schema);
+    CHECK(ok.advance(
+        R"({"add":[{"kind":"decision","text":"Use rates_new.json"}],"resolve":[],"section_summary":"Switched rates.","supersede":[]})"));
+    CHECK(ok.is_complete());
+
+    const schema::JsonSchemaConstrainer bad(q.response_schema);
+    CHECK(!bad.can_accept("I will keep T1 open."));
+    CHECK(!bad.can_accept(R"({"unexpected":true})"));
+}
+
 }  // namespace
 
 int main() {
@@ -157,6 +184,7 @@ int main() {
         test_yields_on_foreground_and_cancel();
         test_yields_when_unload_pending();
         test_rewrite_and_status();
+        test_idle_request_json_schema();
         std::puts("test_context_hook: all checks passed");
         return 0;
     } catch (const std::exception& e) {

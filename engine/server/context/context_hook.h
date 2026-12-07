@@ -83,6 +83,9 @@ public:
     void track_bg_job(std::shared_ptr<Job> job);
     void clear_bg_job();
 
+    // Builds the internal greedy, non-thinking idle summary request constrained by #540's ledger_diff JSON Schema.
+    static Request make_idle_request(std::vector<Message> msgs, int max_tokens);
+
     int64_t foreground_idle_ms() const;
     json status() const;
 

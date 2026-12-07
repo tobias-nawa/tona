@@ -192,8 +192,12 @@ void handle_admin_load(ServerContext& ctx, httplib::Response& res) {
     res.set_content(json({{"status", "loaded"}}).dump(), "application/json");
 }
 
-void handle_admin_unload(ServerContext& ctx, httplib::Response& res) {
+void cancel_lookback(ServerContext& ctx) {
     if (ctx.context) ctx.context->cancel_background();
+}
+
+void handle_admin_unload(ServerContext& ctx, httplib::Response& res) {
+    cancel_lookback(ctx);
     ModelSlot& slot = ctx.active();
     if (!slot.lifecycle) return send_error(res, 501, {{"error", "lifecycle disabled"}});
     const bool done = slot.lifecycle->request_unload();
@@ -211,7 +215,7 @@ void handle_admin_switch(ServerContext& ctx, const httplib::Request& req, httpli
         return send_error(res, 409,
                           {{"error", "coding_active"}, {"model", cm.empty() ? slot_model_id(ctx, ctx.active()) : cm}});
     }
-    if (ctx.context) ctx.context->cancel_background();
+    cancel_lookback(ctx);
     const SwitchResult sw = ctx.pool.switch_to(want);
     if (!sw.found) return send_error(res, 404, {{"error", sw.error}});
     if (!sw.ok) return send_error(res, 503, {{"status", "error"}, {"error", sw.error}});
