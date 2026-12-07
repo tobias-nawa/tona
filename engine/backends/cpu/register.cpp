@@ -16,7 +16,8 @@ void register_backend() {
                {ArchId::NemotronHMoe, reg::QuantSet(weight_types()), reg::Tier::Three},
                {ArchId::Inkling2Loop, reg::QuantSet(weight_types()), reg::Tier::Three},
                {ArchId::Kolibri1, reg::QuantSet(weight_types()), reg::Tier::Three},
-               {ArchId::Mistral3, reg::QuantSet(weight_types()), reg::Tier::Three}},
+               {ArchId::Mistral3, reg::QuantSet(weight_types()), reg::Tier::Three},
+               {ArchId::GraniteDocling, reg::QuantSet(weight_types()), reg::Tier::Three}},
               create,
               false});
 }

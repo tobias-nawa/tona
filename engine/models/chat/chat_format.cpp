@@ -6,6 +6,7 @@
 
 #include "models/chat/chat_qwen3.h"
 #include "models/chat/chat_qwen4.h"
+#include "models/granite_docling/chat/chat_granite_docling.h"
 #include "models/inkling/chat/chat_inkling.h"
 #include "models/kolibri1/chat/chat_kolibri.h"
 #include "models/ministral3/chat/chat_ministral3.h"
@@ -25,6 +26,7 @@ const ChatFormat& chat_format(ChatFamily family) {
     static const InklingFormat inkling;
     static const KolibriFormat kolibri;
     static const Mistral3Format mistral3;
+    static const GraniteDoclingFormat granite_docling;
     switch (family) {
         case ChatFamily::Qwen3Coder:
             return qwen3;
@@ -40,6 +42,8 @@ const ChatFormat& chat_format(ChatFamily family) {
             return kolibri;
         case ChatFamily::Mistral3:
             return mistral3;
+        case ChatFamily::GraniteDocling:
+            return granite_docling;
     }
     throw std::logic_error("unhandled ChatFamily");
 }

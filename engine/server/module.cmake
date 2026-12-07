@@ -27,7 +27,8 @@ add_library(tona_chat_lib ${PROJECT_SOURCE_DIR}/models/chat/chat.cpp ${PROJECT_S
     ${PROJECT_SOURCE_DIR}/models/inkling/chat/chat_inkling_render.cpp
     ${PROJECT_SOURCE_DIR}/models/inkling/chat/chat_inkling_parser.cpp
     ${PROJECT_SOURCE_DIR}/models/kolibri1/chat/chat_kolibri_render.cpp
-    ${PROJECT_SOURCE_DIR}/models/ministral3/chat/chat_ministral3_render.cpp ${CMAKE_CURRENT_LIST_DIR}/api.cpp
+    ${PROJECT_SOURCE_DIR}/models/ministral3/chat/chat_ministral3_render.cpp
+    ${PROJECT_SOURCE_DIR}/models/granite_docling/chat/chat_granite_docling.cpp ${CMAKE_CURRENT_LIST_DIR}/api.cpp
     ${CMAKE_CURRENT_LIST_DIR}/api_anthropic.cpp ${CMAKE_CURRENT_LIST_DIR}/api_openai.cpp
     ${CMAKE_CURRENT_LIST_DIR}/api_image.cpp ${CMAKE_CURRENT_LIST_DIR}/prompt_images.cpp)
 target_include_directories(tona_chat_lib PUBLIC ${PROJECT_SOURCE_DIR})

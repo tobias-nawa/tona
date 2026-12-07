@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include "models/granite_docling/granite_docling.h"
 #include "models/inkling/inkling2_loop.h"
 #include "models/kolibri1/kolibri1.h"
 #include "models/ministral3/ministral3.h"
@@ -31,6 +32,8 @@ std::unique_ptr<ModelBase> load_model(const std::string& path) {
             return std::make_unique<Kolibri1Model>(std::move(gguf));
         case ArchId::Mistral3:
             return std::make_unique<Mistral3Model>(std::move(gguf));
+        case ArchId::GraniteDocling:
+            return std::make_unique<GraniteDoclingModel>(std::move(gguf));
     }
     throw std::logic_error("unhandled ArchId");
 }

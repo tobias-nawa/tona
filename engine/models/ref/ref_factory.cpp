@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #include <stdexcept>
 
+#include "models/granite_docling/ref/ref_granite_docling.h"
 #include "models/inkling/ref/ref_inkling2_loop.h"
 #include "models/kolibri1/ref/ref_kolibri1.h"
 #include "models/ministral3/ref/ref_ministral3.h"
@@ -26,6 +27,8 @@ std::unique_ptr<Oracle> make_oracle(const ModelBase& m) {
             return std::make_unique<Kolibri1Oracle>(model_as<Kolibri1Model>(m));
         case ArchId::Mistral3:
             return std::make_unique<Mistral3Oracle>(model_as<Mistral3Model>(m));
+        case ArchId::GraniteDocling:
+            return std::make_unique<GraniteDoclingOracle>(model_as<GraniteDoclingModel>(m));
     }
     throw std::logic_error("unhandled ArchId");
 }

@@ -13,13 +13,13 @@
 
 namespace tona {
 
-enum class ArchId { Qwen4Exp, Qwen35Moe, NemotronHMoe, Inkling2Loop, Kolibri1, Mistral3 };
+enum class ArchId { Qwen4Exp, Qwen35Moe, NemotronHMoe, Inkling2Loop, Kolibri1, Mistral3, GraniteDocling };
 
 // Text format of the chat template family (selects the renderer and the tool-call parser in the server)
 // Qwen3Coder: the Coder's template (reasoning-effort lines in the system message); Qwen35: Ornith's, the same tags
 // and tool blocks without those lines; Qwen4: Qwen4's native template (always emits Reasoning effort system block,
 // compact <think></think> without blank lines, and native <|im_start|>tool turns).
-enum class ChatFamily { Qwen3Coder, Qwen35, Qwen4, Nemotron, Inkling, Kolibri, Mistral3 };
+enum class ChatFamily { Qwen3Coder, Qwen35, Qwen4, Nemotron, Inkling, Kolibri, Mistral3, GraniteDocling };
 
 // Where the multi-token-prediction head of a model lives
 enum class MtpSource { None, SeparateGguf, EmbeddedInModel };
