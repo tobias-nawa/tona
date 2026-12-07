@@ -202,7 +202,7 @@ public:
         if (n <= 0) return;
         if (pos() + n > max_ctx_) throw std::runtime_error("CUDA inkling2_loop: context length exceeded");
         if (nll) nll->assign((size_t)n - 1, 0.0f);
-        const int chunk = nll ? 128 : chunk_;  // the logits of every token of a chunk are 800 KB each
+        const int chunk = ik_prefill_step_chunk(chunk_, nll != nullptr, env::flag("TONA_DETERMINISTIC"), backend::BMAX);
         for (int i = 0; i < n; i += chunk) {
             const int c = std::min(chunk, n - i);
             const int64_t p0 = pos();

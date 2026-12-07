@@ -151,4 +151,12 @@ inline IkVramPlan plan_ik_vram(const IkVramBudget& b) {
     return {ctx, vram_exp, vram_bytes, host_bytes, std::move(by_layer)};
 }
 
+// Per-call token stride of IkCudaBackend::prefill(). Under TONA_DETERMINISTIC=1 without NLL, stay in narrow passes
+// (<= max_narrow = 8) so prefill matches single-token decode arithmetic bit-for-bit across cached vs fresh turns.
+inline int ik_prefill_step_chunk(int chunk, bool want_nll, bool deterministic, int max_narrow = 8) {
+    if (want_nll) return 128;
+    if (deterministic) return max_narrow;
+    return chunk;
+}
+
 }  // namespace tona::cuda

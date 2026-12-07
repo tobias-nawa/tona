@@ -232,7 +232,10 @@ void test_mtp_and_prefill_plan() {
 
     EXPECT(choose_prefill_chunk(512, 16ull << 30, 0) == 512);
     EXPECT(choose_prefill_chunk(16384, 8ull << 30, 0) == 512);
+    EXPECT(choose_prefill_chunk(16384, 10ull << 30, 0) == 2048);
     EXPECT(choose_prefill_chunk(16384, 16ull << 30, 2048) == 2048);
+    EXPECT(choose_nh_prefill_chunk(16384, 8ull << 30, 0) == 512);
+    EXPECT(choose_nh_prefill_chunk(16384, 10ull << 30, 0) == 2048);
 
     const tona::backend::PassCosts pc = cuda_pass_costs_qwen35(true);
     EXPECT(pc.step > 0.0 && pc.fill > 0.0);

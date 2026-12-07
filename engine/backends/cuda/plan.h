@@ -163,7 +163,8 @@ inline int choose_prefill_chunk(int64_t max_ctx, size_t usable_vram, int request
     if (requested < 0) return 0;
     const int64_t cap = std::max<int64_t>(64, std::min<int64_t>(4096, max_ctx));
     if (requested > 0) return static_cast<int>(std::clamp<int64_t>(requested, 64, cap));
-    const int64_t auto_sz = (usable_vram >= 12ull * 1024 * 1024 * 1024) ? 2048 : 512;
+    // 9 GiB usable covers 12 GB GPUs (12,282 MiB physical minus reserve) while keeping 8 GB GPUs at 512.
+    const int64_t auto_sz = (usable_vram >= 9ull * 1024 * 1024 * 1024) ? 2048 : 512;
     return static_cast<int>(std::min<int64_t>(auto_sz, cap));
 }
 

@@ -165,6 +165,16 @@ void test_loop_core_first_placement() {
            "mixed-bpw 8 GB fills heavier core layers first while staying inside budget");
 }
 
+void test_prefill_step_chunk() {
+    expect(tona::cuda::ik_prefill_step_chunk(512, false, false) == 512, "normal prefill keeps wide chunk");
+    expect(tona::cuda::ik_prefill_step_chunk(2048, false, false) == 2048, "resident prefill keeps wide chunk");
+    expect(tona::cuda::ik_prefill_step_chunk(512, false, true) == 8,
+           "deterministic prefill without NLL uses narrow pass stride");
+    expect(tona::cuda::ik_prefill_step_chunk(512, true, false) == 128, "NLL prefill uses 128-token stride");
+    expect(tona::cuda::ik_prefill_step_chunk(512, true, true) == 128,
+           "deterministic NLL prefill keeps wide kernel under test");
+}
+
 }  // namespace
 
 int main() {
@@ -175,6 +185,7 @@ int main() {
         test_insufficient_vram_throws();
         test_host_offload_guards();
         test_loop_core_first_placement();
+        test_prefill_step_chunk();
     } catch (const std::exception& e) {
         std::fprintf(stderr, "test_inkling_cuda_plan: unexpected exception: %s\n", e.what());
         return 1;
