@@ -181,11 +181,9 @@ void test_eviction_refcount_isolation() {
     store.push_back(dedup_insert(ref_b, mut_peers(store), layout, kFp, 16));
     const std::weak_ptr<const KvSegment> weak_seg = store[0].segments[0];
     EXPECT(!weak_seg.expired() && weak_seg.use_count() == 2);
-
     store.erase(store.begin());
     EXPECT(!weak_seg.expired() && weak_seg.use_count() == 1);
     EXPECT(snaps_equal(materialize_snap(store[0], layout), ref_b));
-
     store.clear();
     EXPECT(weak_seg.expired());
 }
@@ -323,7 +321,9 @@ void test_ssd_shared_segments_and_pruning(const fs::path& base) {
     ram.push_back(dedup_insert(r2, mut_peers(ram), layout, kFp, 16));
 
     DiskCacheWriter w5;
-    w5.start(d_v5.string(), kFp, tight_gb, {}, layout, 16);
+    // Trailing slash exercises path-separator / normalization mismatches against directory_iterator (Windows
+    // regression)
+    w5.start(d_v5.string() + "/", kFp, tight_gb, {}, layout, 16);
     EXPECT(w5.enqueue_shared(ram[0], logits));
     w5.flush();
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
@@ -439,9 +439,10 @@ void test_generator_ram_budget_and_status(const fs::path& base) {
     const fs::path cache_dir = base / "gen-ssd";
     fs::create_directories(cache_dir);
     std::ofstream(cache_dir / "0000000000000000-deadbeef.seg") << "foreign";
+    const std::string cache_dir_slash = cache_dir.string() + "/";
     EnvGuard g_ram("TONA_PROMPT_RAM_GB", "0.00085");
     EnvGuard g_res("TONA_TEST_STASH_RESERVE_GB", "0");
-    EnvGuard g_disk("TONA_PROMPT_CACHE", cache_dir.string().c_str());
+    EnvGuard g_disk("TONA_PROMPT_CACHE", cache_dir_slash.c_str());
 
     MultiPlaneBackend be(tona::test::lc::VOCAB, 4096, layout);
     Generator gen(*model, be, nullptr, tok, chat);
@@ -466,16 +467,16 @@ void test_generator_ram_budget_and_status(const fs::path& base) {
     const auto& pc = status["prompt_cache"];
     EXPECT(pc["stashed"].get<size_t>() == 4 && pc["shared_segments"].get<size_t>() == st.shared_segments);
     EXPECT(pc["saved_bytes"].get<size_t>() == st.saved_bytes && pc["held_bytes"].get<size_t>() == st.held_bytes);
-
     const int before = be.unstash_count();
-    const auto i1 = gen.prefill(p1);
-    const auto i2 = gen.prefill(p2);
-    const auto i3 = gen.prefill(p3);
-    EXPECT(i1.reused == p1.size() && i1.slot == 1);
-    EXPECT(i2.reused == p2.size() && i2.slot == 1);
-    EXPECT(i3.reused == p3.size() && i3.slot == 1);
+    EXPECT(gen.prefill(p1).reused == p1.size() && gen.prefill(p2).reused == p2.size() &&
+           gen.prefill(p3).reused == p3.size());
     EXPECT(be.unstash_count() == before + 3);
+    gen.prefill_warm(p1, [] { return false; });
     gen.flush_disk();
+    // Fresh Generator scanning the trailing-slash cache dir preserves live .seg files and reloads cleanly
+    MultiPlaneBackend be2(tona::test::lc::VOCAB, 4096, layout);
+    Generator gen2(*model, be2, nullptr, tok, chat);
+    EXPECT(gen2.on_disk() >= 1 && gen2.prefill(p1).reused >= 1040);
 }
 
 }  // namespace

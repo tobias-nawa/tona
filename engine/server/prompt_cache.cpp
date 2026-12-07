@@ -46,13 +46,14 @@ void protect_file(const std::string& path) {
                                  std::filesystem::perm_options::replace, ec);
 }
 
-void prune_orphan_segments(const std::string& dir, uint64_t fp, const std::unordered_set<std::string>& live_segs) {
+void prune_orphan_segments(const std::string& dir, uint64_t fp, const std::unordered_set<std::string>& live_seg_names) {
     const std::string fp_prefix = std::format("{:016x}-", fp);
     std::error_code ec;
     for (const auto& f : std::filesystem::directory_iterator(dir, ec)) {
         if (f.is_symlink() || f.path().extension() != ".seg") continue;
-        if (!f.path().filename().string().starts_with(fp_prefix)) continue;
-        if (!live_segs.contains(f.path().string())) {
+        const std::string name = f.path().filename().string();
+        if (!name.starts_with(fp_prefix)) continue;
+        if (!live_seg_names.contains(name)) {
             std::error_code rec;
             std::filesystem::remove(f.path(), rec);
         }
@@ -91,7 +92,7 @@ void Generator::disk_scan() {
             protect_file(d.path);
             std::vector<SegHash> seg_ids;
             if (read_checkpoint_seg_refs(d.path, fingerprint_, seg_ids)) {
-                for (const SegHash& id : seg_ids) live_segs.insert(segment_path(disk_dir_, fingerprint_, id));
+                for (const SegHash& id : seg_ids) live_segs.insert(segment_filename(fingerprint_, id));
             }
             initial.push_back(std::move(d));
         }

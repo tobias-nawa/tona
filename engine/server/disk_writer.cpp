@@ -20,17 +20,25 @@ bool is_prefix(const std::vector<int32_t>& prefix, const std::vector<int32_t>& f
     return prefix.size() <= full.size() && std::equal(prefix.begin(), prefix.end(), full.begin());
 }
 
+std::string base_name(const std::string& p) { return std::filesystem::path(p).filename().string(); }
+
+struct SegFile {
+    std::string path;
+    uintmax_t size = 0;
+};
+
 struct BinFile {
     std::filesystem::file_time_type mtime;
     std::string path;
+    std::string filename;
     uintmax_t size = 0;
-    std::vector<std::string> seg_paths;
+    std::vector<std::string> seg_names;
 };
 
 struct DiskInventory {
     std::vector<BinFile> bins;
-    std::unordered_map<std::string, uintmax_t> seg_sizes;
-    std::unordered_map<std::string, int> seg_refs;
+    std::unordered_map<std::string, SegFile> seg_files;  // keyed by basename (platform separator agnostic)
+    std::unordered_map<std::string, int> seg_refs;       // keyed by basename
     uintmax_t total = 0;
 };
 
@@ -45,20 +53,21 @@ DiskInventory scan_disk_inventory(const std::string& dir, uint64_t fp) {
         const auto sz = f.file_size(fec);
         if (fec) continue;
         const std::string p = f.path().string();
+        const std::string name = f.path().filename().string();
         inv.total += sz;
         if (ext == ".seg") {
-            if (f.path().filename().string().starts_with(fp_prefix)) inv.seg_sizes[p] = sz;
+            if (name.starts_with(fp_prefix)) inv.seg_files[name] = {p, sz};
             continue;
         }
         const auto mtime = f.last_write_time(fec);
         if (fec) continue;
-        BinFile bf{mtime, p, sz, {}};
+        BinFile bf{mtime, p, name, sz, {}};
         std::vector<SegHash> ids;
         if (read_checkpoint_seg_refs(p, fp, ids)) {
             for (const SegHash& id : ids) {
-                const std::string sp = segment_path(dir, fp, id);
-                bf.seg_paths.push_back(sp);
-                inv.seg_refs[sp]++;
+                const std::string sn = segment_filename(fp, id);
+                bf.seg_names.push_back(sn);
+                inv.seg_refs[sn]++;
             }
         }
         inv.bins.push_back(std::move(bf));
@@ -117,10 +126,11 @@ void DiskCacheWriter::flush() {
 }
 
 bool DiskCacheWriter::has_locked(const std::string& path, const std::vector<int32_t>& tokens) const {
+    const std::string name = base_name(path);
     for (const OnDisk& d : entries_)
-        if (d.path == path || d.tokens == tokens) return true;
+        if (base_name(d.path) == name || d.tokens == tokens) return true;
     for (const Pending& p : pending_)
-        if (p.path == path || p.tokens == tokens) return true;
+        if (base_name(p.path) == name || p.tokens == tokens) return true;
     return false;
 }
 
@@ -168,7 +178,8 @@ std::optional<OnDisk> DiskCacheWriter::find_best(const std::vector<int32_t>& pro
 
 void DiskCacheWriter::erase(const std::string& path) {
     std::lock_guard<std::mutex> lock(mu_);
-    std::erase_if(entries_, [&](const OnDisk& d) { return d.path == path; });
+    const std::string name = base_name(path);
+    std::erase_if(entries_, [&](const OnDisk& d) { return base_name(d.path) == name; });
 }
 
 size_t DiskCacheWriter::count() const {
@@ -241,29 +252,31 @@ void DiskCacheWriter::process_job(Job& job) {
     const std::vector<std::string> removed = prune_files(job.path);
     std::lock_guard<std::mutex> lock(mu_);
     entries_.push_back({job.path, std::move(job.snap.local.tokens), !job.logits.empty()});
-    for (const std::string& p : removed) std::erase_if(entries_, [&](const OnDisk& d) { return d.path == p; });
+    for (const std::string& name : removed)
+        std::erase_if(entries_, [&](const OnDisk& d) { return base_name(d.path) == name; });
 }
 
 // Makes room: deletes orphaned .seg files first, then the longest unused .bin files (modification time, renewed on
 // read) along with any .seg files whose on-disk refcount drops to zero, until the deduplicated limit holds.
 std::vector<std::string> DiskCacheWriter::prune_files(const std::string& keep_path) const {
     DiskInventory inv = scan_disk_inventory(dir_, fingerprint_);
-    for (const auto& [sp, sz] : inv.seg_sizes) {
-        if (inv.seg_refs[sp] == 0) drop_file_and_account(sp, sz, inv.total);
+    for (const auto& [name, sf] : inv.seg_files) {
+        if (inv.seg_refs[name] == 0) drop_file_and_account(sf.path, sf.size, inv.total);
     }
+    const std::string keep_name = base_name(keep_path);
     std::sort(inv.bins.begin(), inv.bins.end(), [](const BinFile& a, const BinFile& b) { return a.mtime < b.mtime; });
     std::vector<std::string> removed;
     for (const BinFile& bf : inv.bins) {
         if (static_cast<double>(inv.total) <= disk_gb_ * 1e9) break;
-        if (bf.path == keep_path) continue;
+        if (bf.filename == keep_name) continue;
         std::error_code rec;
         if (!std::filesystem::remove(bf.path, rec) || rec) continue;
         inv.total = inv.total >= bf.size ? inv.total - bf.size : 0;
-        removed.push_back(bf.path);
-        for (const std::string& sp : bf.seg_paths) {
-            if (--inv.seg_refs[sp] == 0) {
-                const auto it = inv.seg_sizes.find(sp);
-                drop_file_and_account(sp, it != inv.seg_sizes.end() ? it->second : 0, inv.total);
+        removed.push_back(bf.filename);
+        for (const std::string& sn : bf.seg_names) {
+            if (--inv.seg_refs[sn] == 0) {
+                const auto it = inv.seg_files.find(sn);
+                if (it != inv.seg_files.end()) drop_file_and_account(it->second.path, it->second.size, inv.total);
             }
         }
     }

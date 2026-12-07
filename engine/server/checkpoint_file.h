@@ -67,7 +67,10 @@ struct SegHead {
 // Name of the file for these tokens: <fingerprint>-<hash of the tokens>.bin in dir
 std::string checkpoint_path(const std::string& dir, uint64_t fingerprint, const std::vector<int32_t>& tokens);
 
-// Name of a shared segment file: <fingerprint>-<hash_lo><hash_hi>.seg in dir
+// Basename of a shared segment file: <fingerprint>-<hash_lo><hash_hi>.seg
+std::string segment_filename(uint64_t fingerprint, const SegHash& id);
+
+// Name of a shared segment file in dir (native path separator)
 std::string segment_path(const std::string& dir, uint64_t fingerprint, const SegHash& id);
 
 // Writes a self-contained v4 checkpoint to path as a new file with mode 0600; an old file or link under that name

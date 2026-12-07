@@ -251,8 +251,12 @@ std::string checkpoint_path(const std::string& dir, uint64_t fingerprint, const 
     return std::format("{}/{:016x}-{:016x}.bin", dir, fingerprint, th);
 }
 
+std::string segment_filename(uint64_t fingerprint, const SegHash& id) {
+    return std::format("{:016x}-{:016x}{:016x}.seg", fingerprint, id.lo, id.hi);
+}
+
 std::string segment_path(const std::string& dir, uint64_t fingerprint, const SegHash& id) {
-    return std::format("{}/{:016x}-{:016x}{:016x}.seg", dir, fingerprint, id.lo, id.hi);
+    return (std::filesystem::path(dir) / segment_filename(fingerprint, id)).string();
 }
 
 bool write_checkpoint(const std::string& path, uint64_t fingerprint, const std::vector<float>& logits,
