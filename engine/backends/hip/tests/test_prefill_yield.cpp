@@ -162,6 +162,7 @@ void test_simulated_layered_driver() {
             if (pf_layer_safe_point(order, i, nblocks, true)) {
                 if (st.should_yield_layer(clock_ms, l, nblocks, false)) {
                     loans_held = false;  // return loans
+                    EXPECT(!loans_held);
                     yield_layers.push_back(l);
                     clock_ms += 10.0;  // other conversations decode
                     st.note_yield(clock_ms, 2.0);
