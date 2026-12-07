@@ -132,6 +132,7 @@ The routes behind "install a model from the chat" (the chat card follows). tona-
 | `GET /api/models` | the offer without announced models, with the state of each (`installed`, `to_download`), and the last job |
 | `POST /api/models/install` | `{"id": "...", "confirm": false}` runs `tona models get <id> --json`: it shows the license and size and ends in `needs_confirm`; `{"id": "...", "confirm": true}` adds `--yes` and downloads, but only when the last job for that id ended in `needs_confirm` within 15 minutes (else 409 `licence_first`) and a fresh preview still shows the same license and size (else 409 `licence_changed`): no client can skip the license. Unknown fields are refused |
 | `GET /api/models/install` | the last job: `running`, `needs_confirm` (with `licence` and `size_gb`), `ok` or `failed` (with `message`), the last progress line |
+| `POST /api/models/use` | `{"id": "..."}` switches the active model live via `POST /admin/switch` on `tona-server` and persists it with `tona use <id> --no-restart`; falls back to `tona use <id> --yes` when live switch is unavailable |
 | Id | the id must match `[a-z0-9][a-z0-9._-]{0,79}` and be a model that `tona models --json` lists as `to_download`; never text from the browser reaches a command line |
 | One job | a second request answers 409 until the first has ended; no program, no control (`--engine-control off`, remote engine): 404 `control_off` |
 

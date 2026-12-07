@@ -53,6 +53,9 @@ var (
 // A model id of the offer data: letters, digits and . _ -, starting with a letter or digit (never an option).
 var idPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,79}$`)
 
+// ValidID reports whether s matches the allowed model identifier syntax.
+func ValidID(s string) bool { return idPattern.MatchString(s) }
+
 // Model is one row of `tona models --json` that the app shows.
 type Model struct {
 	ID             string   `json:"id"`

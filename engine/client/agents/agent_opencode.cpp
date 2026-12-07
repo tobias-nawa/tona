@@ -9,6 +9,19 @@ namespace {
 
 using nlohmann::json;
 
+json opencode_model_entry(const std::string& name, int64_t n_ctx, bool vision) {
+    json model = {{"name", name},
+                  {"tool_call", true},
+                  {"reasoning", true},
+                  {"interleaved", {{"field", "reasoning_content"}}},
+                  {"limit", {{"context", n_ctx}, {"output", 8192}}}};
+    if (vision) {  // without it OpenCode does not offer image attachments for the model
+        model["attachment"] = true;
+        model["modalities"] = {{"input", json::array({"text", "image"})}, {"output", json::array({"text"})}};
+    }
+    return model;
+}
+
 // The provider as inline config; OpenCode merges it last, over the user's own config. The key and the project header
 // come from the environment of the agent, so neither stands in the config text.
 json opencode_config(const AgentContext& c) {
@@ -19,19 +32,16 @@ json opencode_config(const AgentContext& c) {
                           {"timeout", false},
                           {"headerTimeout", false},
                           {"chunkTimeout", false}};
-    json model = {{"name", c.model_name},
-                  {"tool_call", true},
-                  {"reasoning", true},
-                  {"interleaved", {{"field", "reasoning_content"}}},
-                  {"limit", {{"context", c.n_ctx}, {"output", 8192}}}};
-    if (c.vision) {  // without it OpenCode does not offer image attachments for the model
-        model["attachment"] = true;
-        model["modalities"] = {{"input", json::array({"text", "image"})}, {"output", json::array({"text"})}};
+    json models = json::object();
+    if (c.models.empty()) {
+        models[c.model_id] = opencode_model_entry(c.model_name, c.n_ctx, c.vision);
+    } else {
+        for (const AgentModel& m : c.models)
+            models[m.id] =
+                opencode_model_entry(m.name.empty() ? m.id : m.name, m.n_ctx > 0 ? m.n_ctx : c.n_ctx, m.vision);
     }
-    const json provider = {{"npm", "@ai-sdk/openai-compatible"},
-                           {"name", "tona-server"},
-                           {"options", options},
-                           {"models", {{c.model_id, model}}}};
+    const json provider = {
+        {"npm", "@ai-sdk/openai-compatible"}, {"name", "tona-server"}, {"options", options}, {"models", models}};
     return {{"$schema", "https://opencode.ai/config.json"},
             {"instructions", json::array({c.hint_file})},
             {"provider", {{"tona", provider}}},

@@ -52,6 +52,23 @@ bool may_restart(const ServerView& v, bool yes, Io& io) {
     return io.ask(question + tr("use_ask"));
 }
 
+// Attempts live in-process switch via POST /admin/switch when only the model changed (not ctx or agents).
+// Returns -1 when a full restart fallback is needed, otherwise an ExitCode.
+int try_live_use(const Env& env, Services& svc, const std::string& id, Io& io) {
+    const install::Settings before = load_settings(env);
+    install::Settings after;
+    if (const std::string err = plan_switch_settings(env, svc.catalog(), id, after); !err.empty())
+        return *io.err << "tona use: " << err << "\n", kExitFailed;
+    if (after.ctx != before.ctx || after.seqs != before.seqs) return -1;
+    const LiveSwitchResult sw = svc.live_switch(id);
+    if (sw.status == LiveSwitchStatus::Unsupported) return -1;
+    if (sw.status == LiveSwitchStatus::Failed) return *io.err << "tona use: " << sw.error << "\n", kExitFailed;
+    if (const std::string err = save_settings(env, after); !err.empty())
+        return *io.err << "tona use: " << err << "\n", kExitFailed;
+    *io.out << fill(tr("use_done_live"), id) << "\n";
+    return kExitOk;
+}
+
 }  // namespace
 
 std::string resolve_model(const Offer& offer, const std::string& typed) {
@@ -68,6 +85,9 @@ int run_use(std::vector<std::string> args, const Env& env, Services& svc, Io& io
     if (id.empty()) return *io.err << fill(tr("use_unknown"), args[0]) << "\n", kExitUsage;
     const ServerView v = svc.status();
     const bool restart = v.up && !no_restart;
+    if (restart && svc.live_switch) {
+        if (const int rc = try_live_use(env, svc, id, io); rc >= 0) return rc;
+    }
     if (restart && !may_restart(v, yes, io)) return *io.err << tr("use_cancelled") << "\n", kExitNeedsConfirm;
     const std::string err =
         restart ? switch_model(env, *svc.control, svc.catalog(), id) : prepare_switch(env, svc.catalog(), id);
@@ -198,6 +218,7 @@ Services system_services(const Env& env, Control& control) {
     svc.catalog = [env] { return installed_catalog(env); };
     svc.offer = [] { return build_offer(); };
     svc.doctor = [env](const install::Settings& s) { return run_checks(gather_facts(env, s)); };
+    svc.live_switch = [env](const std::string& id) { return live_switch_model(env, id); };
     return svc;
 }
 

@@ -63,6 +63,8 @@ bool parse_request(const ServerContext& ctx, const ModelSlot& slot, const httpli
 struct Identity {
     std::string id;
     int64_t created;
+    std::string model;
+    std::shared_ptr<CodingActivity::Guard> coding;
 };
 
 void respond_plain(Job& job, const Request& q, const Identity& who, const ChatFormat& fmt, const httplib::Request& req,
@@ -95,10 +97,11 @@ void respond_plain(Job& job, const Request& q, const Identity& who, const ChatFo
     json msg = {{"role", "assistant"}, {"content", text.empty() && !calls.empty() ? json(nullptr) : json(text)}};
     if (!thinking.empty()) msg["reasoning_content"] = thinking;
     if (!calls.empty()) msg["tool_calls"] = calls;
+    if (!calls.empty() && who.coding) who.coding->mark_tool_use();
     json out = {{"id", who.id},
                 {"object", "chat.completion"},
                 {"created", who.created},
-                {"model", model_id()},
+                {"model", who.model},
                 {"choices", {{{"index", 0}, {"message", msg}, {"finish_reason", finish_reason(job, !calls.empty())}}}},
                 {"usage", usage_of(job)},
                 {"timings", timings_of(job)}};
@@ -117,7 +120,7 @@ struct ChunkStream {
         const json c = {{"id", who.id},
                         {"object", "chat.completion.chunk"},
                         {"created", who.created},
-                        {"model", model_id()},
+                        {"model", who.model},
                         {"choices", {{{"index", 0}, {"delta", delta}, {"finish_reason", fin}}}}};
         const std::string s = sse("", c);
         return sink.write(s.data(), s.size());
@@ -134,6 +137,11 @@ struct ChunkStream {
     }
 };
 
+void finish_stream(httplib::DataSink& sink, const std::shared_ptr<CodingActivity::Guard>& coding) {
+    if (coding) coding->release();
+    sink.done();
+}
+
 void stream_completion(Job& job, const Request& q, const Identity& who, const ChatFormat& fmt,
                        httplib::DataSink& sink) {
     ChunkStream cs(sink, who);
@@ -141,7 +149,7 @@ void stream_completion(Job& job, const Request& q, const Identity& who, const Ch
     // Empty chunks during the prefill (SSE comments are ignored by some clients, e.g. Qwen Code)
     if (!cs.ok || !wait_started(job, [&] { return cs.chunk({{"content", ""}}, nullptr); })) {
         job.cancel = true;
-        sink.done();
+        finish_stream(sink, who.coding);
         return;
     }
     std::string early;  // error before the first token; job.error is only final once done, and read under mu
@@ -166,10 +174,11 @@ void stream_completion(Job& job, const Request& q, const Identity& who, const Ch
         },
         [&] { return sink.is_writable(); }, [&] { return sink.write(kParkedSse.data(), kParkedSse.size()); });
     if (job.cancel.load()) {
-        sink.done();
+        finish_stream(sink, who.coding);
         return;
     }
     cs.emit(p.finish());
+    if (cs.ncalls > 0 && who.coding) who.coding->mark_tool_use();
     if (!job.error.empty()) {
         const std::string s = sse("", {{"error", {{"message", job.error}, {"type", "server_error"}}}});
         sink.write(s.data(), s.size());
@@ -178,20 +187,20 @@ void stream_completion(Job& job, const Request& q, const Identity& who, const Ch
         {"id", who.id},
         {"object", "chat.completion.chunk"},
         {"created", who.created},
-        {"model", model_id()},
+        {"model", who.model},
         {"choices", {{{"index", 0}, {"delta", json::object()}, {"finish_reason", finish_reason(job, cs.ncalls > 0)}}}},
         {"usage", usage_of(job)},
         {"timings", timings_of(job)}};
     const std::string s = sse("", c) + "data: [DONE]\n\n";
     sink.write(s.data(), s.size());
-    sink.done();
+    finish_stream(sink, who.coding);
 }
 
 void handle_completions(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
     dump_request(req);
     ModelSlot* slot = resolve_request_slot(ctx, req.body, res, true);
     if (!slot) return;
-    const auto lease = acquire_request_lease(*slot, res, true);
+    const auto lease = acquire_request_lease(ctx, *slot, res, true);
     if (!lease) return;
     Request q;
     auto job = std::make_shared<Job>();
@@ -204,9 +213,13 @@ void handle_completions(ServerContext& ctx, const httplib::Request& req, httplib
                                         slot->engine->max_ctx(), job->prompt.size() + 8));
     configure_job(*job, q, slot->chat);
     slot->engine->submit(job);
+    const std::string smodel = slot_model_id(ctx, *slot);
+    std::shared_ptr<CodingActivity::Guard> coding;
+    if (is_coding_agent_request(req)) coding = std::make_shared<CodingActivity::Guard>(ctx.coding.enter(smodel));
     const Identity who{
         rand_id("chatcmpl-"),
-        std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count()};
+        std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count(),
+        smodel, std::move(coding)};
     if (!q.stream) return respond_plain(*job, q, who, *slot->chat, req, res);
     res.set_header("Cache-Control", "no-cache");
     res.set_chunked_content_provider("text/event-stream",

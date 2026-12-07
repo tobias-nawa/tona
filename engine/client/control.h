@@ -41,6 +41,23 @@ std::vector<install::ModelInfo> installed_catalog(const Env& env);
 // Catalog id of the model a server runs, from the file name /status reports ("" if the catalog does not know it)
 std::string model_id_of_file(const std::vector<install::ModelInfo>& catalog, const std::string& file);
 
+enum class LiveSwitchStatus { Switched, Unsupported, Failed };
+
+struct LiveSwitchResult {
+    LiveSwitchStatus status = LiveSwitchStatus::Unsupported;
+    std::string error;
+};
+
+// Attempts an in-process live model swap via POST /admin/switch on the running server.
+// Returns Switched on HTTP 200, Unsupported when unreachable or endpoint/model slot is not registered (caller falls
+// back to restart), and Failed on load/auth errors.
+LiveSwitchResult live_switch_model(const Env& env, const std::string& model_id);
+
+// Validates that model_id and its drafter are installed and policy-approved, and computes the updated settings in
+// `out` without writing the file yet. Empty return on success, else error text.
+std::string plan_switch_settings(const Env& env, const std::vector<install::ModelInfo>& catalog,
+                                 const std::string& model_id, install::Settings& out);
+
 // Writes the model into the settings and restarts the server. Checks first that the model and its drafter are on the
 // disk and verified (a restart onto a missing file would leave the user without a server). Returns an error text.
 // Conversations that run at that moment are cut: the caller asks the user before (see switching in the views).

@@ -2,9 +2,24 @@
 // SPDX-License-Identifier: MIT
 #include "server/model_pool.h"
 
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <utility>
 
+namespace fs = std::filesystem;
+
 namespace tona::server {
+
+namespace {
+
+bool matches_slot(const ModelSlot& slot, const std::string& name) {
+    if (slot.id == name) return true;
+    return std::find(slot.aliases.begin(), slot.aliases.end(), name) != slot.aliases.end();
+}
+
+}  // namespace
 
 ModelPool::ModelPool() { add("default", true); }
 
@@ -23,6 +38,14 @@ ModelSlot& ModelPool::add(std::string id, bool make_default) {
     return *slots_.back();
 }
 
+void ModelPool::add_alias(ModelSlot& slot, std::string alias) {
+    if (alias.empty()) return;
+    std::lock_guard<std::mutex> lock(mu_);
+    if (slot.id == alias) return;
+    if (std::find(slot.aliases.begin(), slot.aliases.end(), alias) == slot.aliases.end())
+        slot.aliases.push_back(std::move(alias));
+}
+
 void ModelPool::set_default_identity(std::string id, std::string display_name) {
     std::lock_guard<std::mutex> lock(mu_);
     ModelSlot& s = *slots_[default_idx_];
@@ -30,18 +53,61 @@ void ModelPool::set_default_identity(std::string id, std::string display_name) {
     if (!display_name.empty()) s.display_name = std::move(display_name);
 }
 
+void ModelPool::set_slot_identity(ModelSlot& slot, std::string id, std::string display_name) {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (!id.empty()) {
+        if (slot.id.empty() || slot.id == "default")
+            slot.id = std::move(id);
+        else if (slot.id != id && std::find(slot.aliases.begin(), slot.aliases.end(), id) == slot.aliases.end())
+            slot.aliases.push_back(std::move(id));
+    }
+    if (!display_name.empty() && slot.display_name.empty()) slot.display_name = std::move(display_name);
+}
+
 SlotIdentity ModelPool::identity_of(const ModelSlot& slot) const {
     std::lock_guard<std::mutex> lock(mu_);
     return {slot.id, slot.display_name};
 }
 
+void ModelPool::set_active(const ModelSlot& slot) {
+    std::lock_guard<std::mutex> lock(mu_);
+    for (size_t i = 0; i < slots_.size(); ++i) {
+        if (slots_[i].get() == &slot) {
+            default_idx_ = i;
+            return;
+        }
+    }
+}
+
+bool ModelPool::is_active(const ModelSlot& slot) const {
+    std::lock_guard<std::mutex> lock(mu_);
+    return !slots_.empty() && slots_[default_idx_].get() == &slot;
+}
+
+ModelSlot* ModelPool::find_locked(const std::string& id) const {
+    if (id.empty()) return nullptr;
+    for (const auto& s : slots_)
+        if (matches_slot(*s, id)) return s.get();
+    return nullptr;
+}
+
+ModelSlot* ModelPool::find(const std::string& id) {
+    std::lock_guard<std::mutex> lock(mu_);
+    return find_locked(id);
+}
+
+const ModelSlot* ModelPool::find(const std::string& id) const {
+    std::lock_guard<std::mutex> lock(mu_);
+    return find_locked(id);
+}
+
 ModelSlot* ModelPool::resolve_locked(const std::string& requested_model) const {
     if (slots_.empty()) return nullptr;
     if (requested_model.empty() || requested_model == "default") return slots_[default_idx_].get();
-    for (const auto& s : slots_)
-        if (s->id == requested_model) return s.get();
-    // Single-model servers accept arbitrary client model names (e.g. Claude Code's claude-sonnet-*)
-    if (slots_.size() == 1) return slots_[default_idx_].get();
+    if (ModelSlot* exact = find_locked(requested_model)) return exact;
+    // Single-model servers accept arbitrary client model names; multi-model servers still map Claude Code's
+    // claude-* subagent aliases onto the active slot so subagents keep working during live switching.
+    if (slots_.size() == 1 || requested_model.starts_with("claude-")) return slots_[default_idx_].get();
     return nullptr;
 }
 
@@ -53,6 +119,45 @@ ModelSlot* ModelPool::resolve(const std::string& requested_model) {
 const ModelSlot* ModelPool::resolve(const std::string& requested_model) const {
     std::lock_guard<std::mutex> lock(mu_);
     return resolve_locked(requested_model);
+}
+
+bool ModelPool::drain_others_locked(const ModelSlot& keep) {
+    for (ModelSlot* other : all()) {
+        if (other == &keep || !other->lifecycle) continue;
+        if (other->lifecycle->state() == ModelState::Unloaded) continue;
+        if (!other->lifecycle->drain_and_unload()) return false;
+    }
+    return true;
+}
+
+ModelLifecycle::LeaseResult ModelPool::acquire_lease(ModelSlot& target) {
+    if (!target.lifecycle) return {ModelLifecycle::Lease{}, ModelState::Loaded, {}};
+    if (auto lease = target.lifecycle->try_lease(true)) return {std::move(lease), ModelState::Loaded, {}};
+    std::lock_guard<std::mutex> swap_lock(swap_mu_);
+    if (auto lease = target.lifecycle->try_lease(true)) return {std::move(lease), ModelState::Loaded, {}};
+    if (!drain_others_locked(target)) return {ModelLifecycle::Lease{}, ModelState::Exiting, "server is exiting"};
+    auto got = target.lifecycle->acquire_lease(true, true);
+    if (got) set_active(target);
+    return got;
+}
+
+SwitchResult ModelPool::switch_to(const std::string& id) {
+    ModelSlot* target = find(id);
+    if (!target) return {false, false, "model not found: " + id, nullptr};
+    std::lock_guard<std::mutex> swap_lock(swap_mu_);
+    if (!target->lifecycle) {
+        set_active(*target);
+        return {true, true, {}, target};
+    }
+    if (!drain_others_locked(*target)) return {true, false, "server is exiting", target};
+    set_active(*target);
+    std::string err = target->lifecycle->load_now();
+    return {true, err.empty(), std::move(err), target};
+}
+
+void ModelPool::shutdown_all() {
+    for (ModelSlot* s : all())
+        if (s->lifecycle) s->lifecycle->shutdown();
 }
 
 ModelSlot& ModelPool::active() {
@@ -76,6 +181,139 @@ std::vector<ModelSlot*> ModelPool::all() {
 size_t ModelPool::size() const {
     std::lock_guard<std::mutex> lock(mu_);
     return slots_.size();
+}
+
+namespace {
+
+std::string norm_path(const std::string& p) {
+    if (p.empty()) return {};
+    std::error_code ec;
+    const fs::path c = fs::weakly_canonical(fs::path(p), ec);
+    return ec ? fs::path(p).lexically_normal().string() : c.string();
+}
+
+bool is_non_model_dir(const std::string& name) {
+    if (name.empty() || name[0] == '.') return true;
+    return name == "draft" || name.starts_with("mtp-") || name.starts_with("dflash-") ||
+           name.starts_with("lilicorr-") || name.starts_with("dspark-") || name.ends_with("-mmproj");
+}
+
+std::string pick_model_gguf(const fs::path& dir) {
+    std::vector<std::string> files;
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(dir, ec)) {
+        if (!entry.is_regular_file(ec)) continue;
+        const std::string name = entry.path().filename().string();
+        if (!name.ends_with(".gguf") || name.starts_with("mmproj")) continue;
+        files.push_back(entry.path().string());
+    }
+    if (files.empty()) return {};
+    std::sort(files.begin(), files.end());
+    for (const std::string& f : files)
+        if (f.contains("-00001-of-")) return f;
+    return files.front();
+}
+
+std::string str_field(const json& obj, const char* key) {
+    return obj.contains(key) && obj[key].is_string() ? obj[key].get<std::string>() : std::string{};
+}
+
+int64_t int_field(const json& obj, const char* key) {
+    return obj.contains(key) && obj[key].is_number_integer() ? obj[key].get<int64_t>() : 0;
+}
+
+bool parse_catalog_entry(const json& item, ModelCatalogEntry& out) {
+    if (!item.is_object()) return false;
+    out.id = str_field(item, "id");
+    out.spec.model_path = str_field(item, "model_path");
+    if (out.id.empty() || out.spec.model_path.empty()) return false;
+    std::error_code ec;
+    if (!fs::is_regular_file(out.spec.model_path, ec)) return false;
+    out.display_name = str_field(item, "display_name");
+    out.spec.drafter_flag = str_field(item, "drafter_flag");
+    out.spec.drafter_path = str_field(item, "drafter_path");
+    out.spec.mmproj_path = str_field(item, "mmproj_path");
+    out.spec.profile_path = str_field(item, "profile_path");
+    out.spec.n_ctx = std::max<int64_t>(0, int_field(item, "n_ctx"));
+    return true;
+}
+
+void fill_primary_spec(ModelSlot& slot, const ModelCatalogEntry& entry) {
+    if (slot.spec.model_path.empty()) slot.spec.model_path = entry.spec.model_path;
+    if (slot.spec.drafter_flag.empty() && !entry.spec.drafter_flag.empty()) {
+        slot.spec.drafter_flag = entry.spec.drafter_flag;
+        slot.spec.drafter_path = entry.spec.drafter_path;
+    }
+    if (slot.spec.mmproj_path.empty()) slot.spec.mmproj_path = entry.spec.mmproj_path;
+    if (slot.spec.profile_path.empty()) slot.spec.profile_path = entry.spec.profile_path;
+    if (slot.spec.n_ctx == 0) slot.spec.n_ctx = entry.spec.n_ctx;
+}
+
+}  // namespace
+
+std::vector<ModelCatalogEntry> load_model_catalog_file(const std::string& path) {
+    std::vector<ModelCatalogEntry> out;
+    if (path.empty()) return out;
+    std::ifstream f(path);
+    if (!f) return out;
+    std::stringstream ss;
+    ss << f.rdbuf();
+    const json doc = json::parse(ss.str(), nullptr, false);
+    const json* arr = nullptr;
+    if (doc.is_array())
+        arr = &doc;
+    else if (doc.is_object() && doc.contains("models") && doc["models"].is_array())
+        arr = &doc["models"];
+    if (!arr) return out;
+    for (const json& item : *arr) {
+        ModelCatalogEntry e;
+        if (parse_catalog_entry(item, e)) out.push_back(std::move(e));
+    }
+    return out;
+}
+
+std::vector<ModelCatalogEntry> scan_models_dir(const std::string& dir) {
+    std::vector<ModelCatalogEntry> out;
+    if (dir.empty()) return out;
+    std::error_code ec;
+    if (!fs::is_directory(dir, ec)) return out;
+    std::vector<fs::path> subdirs;
+    for (const auto& entry : fs::directory_iterator(dir, ec))
+        if (entry.is_directory(ec)) subdirs.push_back(entry.path());
+    std::sort(subdirs.begin(), subdirs.end());
+    for (const fs::path& sub : subdirs) {
+        const std::string id = sub.filename().string();
+        if (is_non_model_dir(id)) continue;
+        const std::string gguf = pick_model_gguf(sub);
+        if (gguf.empty()) continue;
+        ModelCatalogEntry e;
+        e.id = id;
+        e.spec.model_path = gguf;
+        out.push_back(std::move(e));
+    }
+    return out;
+}
+
+size_t register_catalog_entries(ModelPool& pool, const std::vector<ModelCatalogEntry>& entries,
+                                const std::string& primary_path, const SlotInitFn& on_new_slot) {
+    const std::string primary_norm = norm_path(primary_path);
+    size_t added = 0;
+    for (const ModelCatalogEntry& e : entries) {
+        if (e.id.empty() || e.spec.model_path.empty()) continue;
+        const bool is_primary = !primary_norm.empty() && norm_path(e.spec.model_path) == primary_norm;
+        if (is_primary && pool.identity_of(pool.active()).id == "default") {
+            pool.set_default_identity(e.id, e.display_name);
+            fill_primary_spec(pool.active(), e);
+            continue;
+        }
+        if (pool.find(e.id) != nullptr) continue;
+        ModelSlot& slot = pool.add(e.id, false);
+        slot.display_name = e.display_name;
+        slot.spec = e.spec;
+        if (on_new_slot) on_new_slot(slot);
+        added++;
+    }
+    return added;
 }
 
 }  // namespace tona::server

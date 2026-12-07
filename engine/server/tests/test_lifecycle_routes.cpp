@@ -1,10 +1,12 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Unit tests for lifecycle HTTP routes (/status, /health, /v1/models, /admin/load, /admin/unload) and
-// acquire_request_lease() in routes_common.cpp.
+// Unit tests for lifecycle HTTP routes (/status, /health, /v1/models, /admin/load, /admin/unload, /admin/switch,
+// /admin/models/refresh) and acquire_request_lease() in routes_common.cpp.
 #include <atomic>
 #include <condition_variable>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <mutex>
 #include <stdexcept>
 #include <string>
@@ -252,16 +254,19 @@ void test_loaded_chat_and_messages_routes() {
     const std::string oai_stream =
         R"({"model":"default","max_tokens":2,"stream":true,"messages":[{"role":"user","content":"hi"}]})";
 
+    const httplib::Headers agent_hdr = {{"X-Tona-Project", "demo"}};
     auto r_cnt = cli.Post("/v1/messages/count_tokens", ant_plain, "application/json");
     check(r_cnt && r_cnt->status == 200, "/v1/messages/count_tokens succeeds on loaded slot");
-    auto r_ap = cli.Post("/v1/messages", ant_plain, "application/json");
-    check(r_ap && r_ap->status == 200, "/v1/messages plain succeeds on loaded slot");
-    auto r_as = cli.Post("/v1/messages", ant_stream, "application/json");
-    check(r_as && r_as->status == 200, "/v1/messages stream succeeds on loaded slot");
-    auto r_op = cli.Post("/v1/chat/completions", oai_plain, "application/json");
-    check(r_op && r_op->status == 200, "/v1/chat/completions plain succeeds on loaded slot");
-    auto r_os = cli.Post("/v1/chat/completions", oai_stream, "application/json");
-    check(r_os && r_os->status == 200, "/v1/chat/completions stream succeeds on loaded slot");
+    auto r_ap = cli.Post("/v1/messages", agent_hdr, ant_plain, "application/json");
+    check(r_ap && r_ap->status == 200 && !ts.ctx.coding.active(), "/v1/messages plain end_turn clears coding_active");
+    auto r_as = cli.Post("/v1/messages", agent_hdr, ant_stream, "application/json");
+    check(r_as && r_as->status == 200 && !ts.ctx.coding.active(), "/v1/messages stream end_turn clears coding_active");
+    auto r_op = cli.Post("/v1/chat/completions", agent_hdr, oai_plain, "application/json");
+    check(r_op && r_op->status == 200 && !ts.ctx.coding.active(),
+          "/v1/chat/completions plain stop clears coding_active");
+    auto r_os = cli.Post("/v1/chat/completions", agent_hdr, oai_stream, "application/json");
+    check(r_os && r_os->status == 200 && !ts.ctx.coding.active(),
+          "/v1/chat/completions stream stop clears coding_active");
     slot.reset_runtime();
 }
 
@@ -308,6 +313,170 @@ void test_lan_status_auth_and_unload_gate() {
     }
 }
 
+void check_multi_slot_models_list(httplib::Client& cli, const httplib::Headers& auth) {
+    auto m0 = cli.Get("/v1/models", auth);
+    check(m0 && m0->status == 200, "multi-slot /v1/models returns 200");
+    const json mj = json::parse(m0->body);
+    check(mj["data"].size() == 2, "multi-slot /v1/models lists both slots");
+    const json& s0 = mj["data"][0];
+    const json& s1 = mj["data"][1];
+    check(s0["id"] == "coder-iq1_m" && s0["loaded"].get<bool>() && s0["active"].get<bool>(), "slot A active/loaded");
+    check(s0["meta"]["n_ctx"] == 262144 && s1["meta"]["n_ctx"] == 65536, "slot n_ctx reported");
+    check(s1["id"] == "ornith-1.5-35b-a3b" && !s1["loaded"].get<bool>() && !s1["active"].get<bool>(), "slot B idle");
+}
+
+void check_admin_switch_errors_and_ok(httplib::Client& cli, const httplib::Headers& auth, std::atomic<bool>& fail_b,
+                                      std::atomic<int>& unloads_a) {
+    auto sw_unauth = cli.Post("/admin/switch", R"({"model":"ornith-1.5-35b-a3b"})", "application/json");
+    check(sw_unauth && sw_unauth->status == 401, "/admin/switch requires API key");
+    auto sw_bad = cli.Post("/admin/switch", auth, "{}", "application/json");
+    check(sw_bad && sw_bad->status == 400, "/admin/switch returns 400 without model");
+    auto sw_404 = cli.Post("/admin/switch", auth, R"({"model":"unknown"})", "application/json");
+    check(sw_404 && sw_404->status == 404, "/admin/switch returns 404 for unknown model");
+
+    fail_b = true;
+    auto sw_503 = cli.Post("/admin/switch", auth, R"({"model":"ornith-1.5-35b-a3b"})", "application/json");
+    check(sw_503 && sw_503->status == 503, "/admin/switch returns 503 on load failure");
+    check(unloads_a == 1, "slot A unloaded before failed slot B load");
+    fail_b = false;
+
+    auto sw_ok = cli.Post("/admin/switch", auth, R"({"model":"ornith-1.5-35b-a3b"})", "application/json");
+    check(sw_ok && sw_ok->status == 200, "/admin/switch succeeds live");
+    const json swj = json::parse(sw_ok->body);
+    check(swj["status"] == "switched", "/admin/switch status");
+    check(swj["model"] == "ornith-1.5-35b-a3b", "/admin/switch model");
+    check(swj["loaded"].get<bool>(), "/admin/switch loaded");
+    check(swj["n_ctx"] == 65536, "/admin/switch n_ctx");
+}
+
+void check_post_switch_and_refresh(TestServer& ts, httplib::Client& cli, const httplib::Headers& auth,
+                                   std::atomic<int>& loads_a, std::atomic<int>& unloads_b, std::atomic<int>& loads_b) {
+    auto h = cli.Get("/health");
+    check(h && h->status == 200, "/health ok");
+    check(json::parse(h->body)["model"] == "ornith-1.5-35b-a3b", "/health reports switched active model");
+    auto st = cli.Get("/status");
+    check(st && st->status == 200, "/status ok");
+    check(json::parse(st->body)["model_id"] == "ornith-1.5-35b-a3b", "/status reports switched active model");
+
+    auto r_swap = cli.Post("/v1/messages/count_tokens", auth, R"({"model":"coder-iq1_m"})", "application/json");
+    check(r_swap && r_swap->status == 400, "/v1/messages/count_tokens reached parse after hot-swap");
+    check(unloads_b == 1 && loads_a == 2, "hot-swap unloaded B and reloaded A");
+    auto r_alias = cli.Post("/v1/messages/count_tokens", auth, R"({"model":"claude-sonnet-4-5"})", "application/json");
+    check(r_alias && r_alias->status == 400, "claude-* alias did not 404");
+    check(loads_a == 2 && loads_b == 1, "claude-* alias stayed on active slot");
+
+    auto ref_off = cli.Post("/admin/models/refresh", auth, "", "application/json");
+    check(ref_off && ref_off->status == 501, "/admin/models/refresh returns 501 when unconfigured");
+    ts.ctx.refresh_models = [&] {
+        ts.ctx.pool.add("qwen4-35b-a3b");
+        return size_t{1};
+    };
+    auto ref_on = cli.Post("/admin/models/refresh", auth, "", "application/json");
+    check(ref_on && ref_on->status == 200, "/admin/models/refresh succeeds");
+    const json rj = json::parse(ref_on->body);
+    check(rj["added"] == 1 && rj["total"] == 3, "/admin/models/refresh registers new models live");
+}
+
+void test_multi_slot_models_switch_and_hot_swap_routes() {
+    std::atomic<int> loads_a{0}, unloads_a{0}, loads_b{0}, unloads_b{0};
+    std::atomic<bool> fail_b{false};
+    TestServer ts;
+    ts.ctx.opt.api_key = "secret";
+    ts.ctx.opt.ctx = 131072;
+    ts.ctx.opt.lazy_load = true;
+    ts.ctx.pool.set_default_identity("coder-iq1_m", "Coder IQ1_M");
+    ModelSlot& a = ts.ctx.active();
+    a.spec.n_ctx = 262144;
+    ModelSlot& b = ts.ctx.pool.add("ornith-1.5-35b-a3b");
+    b.display_name = "Ornith 1.5";
+    b.spec.n_ctx = 65536;
+    LifecycleConfig cfg;
+    cfg.lazy_load = true;
+    a.lifecycle = std::make_unique<ModelLifecycle>(cfg, [&] { loads_a++; }, [&] { unloads_a++; });
+    b.lifecycle = std::make_unique<ModelLifecycle>(
+        cfg,
+        [&] {
+            if (fail_b) throw std::runtime_error("vram full");
+            loads_b++;
+        },
+        [&] { unloads_b++; });
+    check(a.lifecycle->load_now().empty(), "initial load of slot A");
+    ts.start();
+
+    httplib::Client cli("127.0.0.1", ts.port);
+    const httplib::Headers auth = {{"x-api-key", "secret"}};
+    check_multi_slot_models_list(cli, auth);
+    check_admin_switch_errors_and_ok(cli, auth, fail_b, unloads_a);
+    check_post_switch_and_refresh(ts, cli, auth, loads_a, unloads_b, loads_b);
+    ts.ctx.pool.shutdown_all();
+}
+
+void test_coding_activity_tracker_and_switch_guard() {
+    httplib::Request plain_req, proj_req, cc_req;
+    proj_req.set_header("X-Tona-Project", "tona");
+    cc_req.set_header("x-claude-code-session-id", "sess-1");
+    check(!is_coding_agent_request(plain_req) && is_coding_agent_request(proj_req) && is_coding_agent_request(cc_req),
+          "is_coding_agent_request matches agent headers");
+
+    TestServer ts;
+    ts.ctx.coding.set_cooldown(std::chrono::milliseconds(150));
+    ts.ctx.pool.set_default_identity("coder-iq1_m", "Coder");
+    ts.ctx.pool.add("ornith-1.5-35b-a3b");
+    ts.ctx.ready = true;
+    ts.start();
+    httplib::Client cli("127.0.0.1", ts.port);
+
+    {
+        auto guard = ts.ctx.coding.enter("coder-iq1_m");
+        CodingActivity::Guard moved;
+        moved = std::move(guard);
+        moved.mark_tool_use();
+        check(json::parse(cli.Get("/status")->body)["coding_active"].get<bool>(), "coding_active in flight");
+    }
+    const json hj1 = json::parse(cli.Get("/health")->body);
+    check(hj1["coding_active"].get<bool>() && hj1["coding_model"] == "coder-iq1_m", "tool_use arms cooldown");
+    auto sw409 = cli.Post("/admin/switch", R"({"model":"ornith-1.5-35b-a3b","if_idle":true})", "application/json");
+    check(sw409 && sw409->status == 409 && json::parse(sw409->body)["error"] == "coding_active", "if_idle returns 409");
+    auto sw_force =
+        cli.Post("/admin/switch", R"({"model":"ornith-1.5-35b-a3b","if_idle":true,"force":true})", "application/json");
+    check(sw_force && sw_force->status == 200, "force overrides coding_active");
+
+    {
+        auto guard = ts.ctx.coding.enter("ornith-1.5-35b-a3b");
+        check(ts.ctx.coding.active(), "coding_active during end_turn");
+    }
+    check(!ts.ctx.coding.active(), "end_turn clears coding_active immediately (0 s)");
+    check(!json::parse(cli.Get("/status")->body)["coding_active"].get<bool>(), "status reports coding_active=false");
+    auto sw_ok = cli.Post("/admin/switch", R"({"model":"coder-iq1_m","if_idle":true})", "application/json");
+    check(sw_ok && sw_ok->status == 200, "if_idle switch succeeds once end_turn clears cooldown");
+}
+
+void test_setup_server_pool_catalog_and_dir() {
+    tona::test::TempDir dir("setup_pool");
+    const std::filesystem::path m1 = dir.path() / "m1/a.gguf", m2 = dir.path() / "m2/b.gguf";
+    std::filesystem::create_directories(m1.parent_path());
+    std::filesystem::create_directories(m2.parent_path());
+    std::ofstream(m1) << "a";
+    std::ofstream(m2) << "b";
+
+    ServerContext ctx;
+    ctx.opt.models_dir = dir.path().string(), ctx.opt.mtp_path = "mtp.gguf", ctx.opt.ctx = 65536;
+    int attached = 0;
+    setup_server_pool(ctx, m1.string(), [&](ModelSlot&, bool) { attached++; });
+    check(attached == 2 && ctx.pool.size() == 2 && ctx.active().spec.drafter_flag == "--mtp", "setup models_dir");
+    check(ctx.refresh_models && ctx.refresh_models() == 0, "refresh_models idempotent");
+
+    ServerContext ctx2;
+    ctx2.opt.dflash_path = "df.gguf";
+    const std::filesystem::path cat = dir.path() / "cat.json";
+    std::ofstream(cat) << json::array({{{"id", "m1"}, {"model_path", m1.string()}},
+                                       {{"id", "m2"}, {"model_path", m2.string()}}})
+                              .dump();
+    ctx2.opt.models_catalog_path = cat.string();
+    setup_server_pool(ctx2, m1.string(), [&](ModelSlot&, bool) {});
+    check(ctx2.pool.size() == 2 && ctx2.active().spec.drafter_flag == "--dflash", "setup array JSON catalog");
+}
+
 }  // namespace
 
 int main() {
@@ -318,6 +487,9 @@ int main() {
         test_watermark_detect_triggers_on_demand_load();
         test_loaded_chat_and_messages_routes();
         test_lan_status_auth_and_unload_gate();
+        test_multi_slot_models_switch_and_hot_swap_routes();
+        test_coding_activity_tracker_and_switch_guard();
+        test_setup_server_pool_catalog_and_dir();
         return fails ? 1 : 0;
     } catch (const std::exception& e) {
         std::printf("exception: %s\n", e.what());

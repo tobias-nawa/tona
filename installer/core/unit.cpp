@@ -62,6 +62,7 @@ ServerLaunch server_launch(const UnitSpec& u, bool macos, bool windows) {
     if (u.idle_unload_s > 0) l.argv.insert(l.argv.end(), {"--idle-unload", std::to_string(u.idle_unload_s)});
     if (!u.api_key_file.empty()) l.argv.insert(l.argv.end(), {"--api-key-file", u.api_key_file});
     if (!u.backend.empty()) l.argv.insert(l.argv.end(), {"--backend", u.backend});
+    if (!u.models_catalog.empty()) l.argv.insert(l.argv.end(), {"--models-catalog", u.models_catalog});
     return l;
 }
 

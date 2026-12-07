@@ -12,17 +12,29 @@ namespace {
 
 using nlohmann::json;
 
+json pi_model_entry(const std::string& id, const std::string& name, bool reasoning, int64_t n_ctx) {
+    return {{"id", id},
+            {"name", name.empty() ? id : name},
+            {"reasoning", reasoning},
+            {"contextWindow", n_ctx},
+            {"maxTokens", 16384},
+            {"cost", {{"input", 0}, {"output", 0}, {"cacheRead", 0}, {"cacheWrite", 0}}}};
+}
+
 json pi_provider(const AgentContext& c) {
-    const json model = {
-        {"id", c.model_id},   {"name", c.model_name},
-        {"reasoning", true},  {"contextWindow", c.n_ctx},
-        {"maxTokens", 16384}, {"cost", {{"input", 0}, {"output", 0}, {"cacheRead", 0}, {"cacheWrite", 0}}}};
+    json models = json::array();
+    if (c.models.empty()) {
+        models.push_back(pi_model_entry(c.model_id, c.model_name, true, c.n_ctx));
+    } else {
+        for (const AgentModel& m : c.models)
+            models.push_back(pi_model_entry(m.id, m.name, m.reasoning, m.n_ctx > 0 ? m.n_ctx : c.n_ctx));
+    }
     return {{"name", "tona-server"},
             {"baseUrl", "http://127.0.0.1:" + std::to_string(c.port)},
             {"api", "anthropic-messages"},
             {"apiKey", "$TONA_API_KEY"},
             {"headers", {{"X-Tona-Project", "$TONA_PROJECT"}}},
-            {"models", json::array({model})}};
+            {"models", models}};
 }
 
 // The models file as it is, or {} when it is missing or empty. False when it is not a JSON object: pi's other
@@ -39,8 +51,8 @@ bool read_models(const std::string& path, json& doc) {
 }  // namespace
 
 // pi over the Anthropic API. pi reads custom providers only from <agent-dir>/models.json, so tona keeps its own
-// provider "tona" in there (written per call: port and context come from the running server); every other entry of
-// the file stays as it is.
+// provider "tona" in there (written per call with every registered model, port and context from the running server);
+// every other entry of the file stays as it is.
 std::string pi_command(const AgentContext& c, const std::vector<std::string>& user_args, AgentCommand& out) {
     const std::string file = c.settings.pi_dir + "/models.json";
     json doc;

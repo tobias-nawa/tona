@@ -86,5 +86,7 @@ tona_unit_test(client_detect SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client
 tona_unit_test(client_api SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_api.cpp LIBS tona_client)
 tona_unit_test(client_completions SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_completions.cpp LIBS tona_client)
 tona_unit_test(client_transcribe SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_transcribe.cpp LIBS tona_client)
+tona_unit_test(live_switch SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_live_switch.cpp LIBS tona_client
+               ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
 tona_unit_test(app_cmd SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_app_cmd.cpp LIBS tona_client)
 tona_unit_test(client_window SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_window.cpp LIBS tona_client)

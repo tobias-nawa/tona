@@ -80,8 +80,9 @@ public:
     // returns immediately with state=Loading.
     LeaseResult acquire_lease(bool trigger_load = true, bool wait_if_loading = true);
 
-    // Non-blocking lease: succeeds only if already Loaded (used by /status, /health, /v1/models).
-    Lease try_lease();
+    // Non-blocking lease: succeeds only if already Loaded (used by /status, /health, /v1/models). When respect_drain is
+    // true, also refuses new leases while an unload/swap drain is pending.
+    Lease try_lease(bool respect_drain = false);
 
     // Load synchronously if Unloaded (e.g. eager startup or POST /admin/load). Empty string on success, else error.
     std::string load_now();
@@ -89,6 +90,10 @@ public:
     // Request an unload (e.g. POST /admin/unload). Unloads synchronously and returns true if idle and Loaded (or
     // already Unloaded). If requests are active, schedules an unload once the last lease ends and returns false.
     bool request_unload();
+
+    // Drain active leases and synchronously unload this slot for an exclusive model swap. Suppresses idle-exit
+    // triggered by this eviction so swapping models never exits the server. Returns true when Unloaded.
+    bool drain_and_unload();
 
     // Stop the background timer and block new loads without calling exit_fn.
     void shutdown();
@@ -108,6 +113,10 @@ private:
     void wait_until_next_event(std::unique_lock<std::mutex>& lk);
     void run_load_locked(std::unique_lock<std::mutex>& lk);
     void run_unload_locked(std::unique_lock<std::mutex>& lk);
+    bool wait_busy_state_locked(std::unique_lock<std::mutex>& lk, bool trigger_load, bool wait_if_loading,
+                                LeaseResult& out);
+    bool step_acquire_locked(std::unique_lock<std::mutex>& lk, bool trigger_load, bool wait_if_loading,
+                             bool& tried_load, LeaseResult& out);
     bool unload_timer_armed_locked() const;
     bool exit_timer_armed_locked() const;
     bool should_idle_unload_locked(Clock::time_point now) const;
@@ -127,6 +136,7 @@ private:
     int64_t unloads_ = 0;
     uint64_t load_epoch_ = 0;
     bool unload_when_idle_ = false;
+    bool swapped_out_ = false;
     bool stop_ = false;
     Clock::time_point idle_since_;
     Clock::time_point unloaded_since_;

@@ -56,6 +56,7 @@
     {"get_need_yes", "Use --yes to download under this license."},
     {"get_have", "{} is installed already."},
     {"get_done", "{} is downloaded."},
+    {"use_done_live", "Switched to {} live (no server restart)."},
     {"use_done_restart", "Switched to {}, the server restarts."},
     {"use_done_saved", "{} is set and applies at the next server start."},
     {"config_applies", "applies after a server restart"},

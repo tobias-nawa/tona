@@ -72,7 +72,8 @@ func (c *Client) SwitchModel(ctx context.Context, model string, force bool) erro
 	if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusAccepted {
 		return nil
 	}
-	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed {
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed ||
+		resp.StatusCode == http.StatusNotImplemented {
 		return ErrSwitchUnsupported
 	}
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<10))

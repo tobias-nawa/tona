@@ -5,6 +5,7 @@
 // One engine thread works through the queue (engine.h), the HTTP threads read the output.
 // Usage: tona-server MODEL.gguf (--dflash DRAFTER.gguf | --mtp MTP.gguf) [--host 127.0.0.1] [--port 8662] [--ctx 16384]
 //                   [--thinking on|off] [--profile EXPERTS.bin] [--api-key-file FILE] [--backend NAME|auto]
+//                   [--models-catalog FILE | --models-dir DIR]
 // HTTP listens while the model loads: GET /status (JSON, for tona) reports the startup phases and then live
 // numbers; /v1/* answers 503 until loading is done. Sampling: temperature, top_p, top_k, seed of the request; without a
 // temperature Qwen's recommendation (request_options.cpp).
@@ -37,10 +38,20 @@
 #include "server/warm_up.h"
 #include "watermark/detect.h"
 
+using tona::server::LifecycleConfig;
+using tona::server::ModelSlot;
 using tona::server::ServerContext;
 using tona::server::ServerOptions;
 
 namespace {
+
+void set_env_var(const char* name, const std::string& v) {
+#ifdef _WIN32
+    _putenv_s(name, v.c_str());
+#else
+    setenv(name, v.c_str(), 1);
+#endif
+}
 
 // 0: ok, otherwise the exit code
 int read_api_key(const std::string& path, std::string& key) {
@@ -67,14 +78,24 @@ int bad_value(const std::string& option, const std::string& value) {
 
 // Options that take their value as it is; false if a is none of them
 bool text_option(const std::string& a, const std::string& v, ServerOptions& opt) {
-    std::string* to = a == "--host"      ? &opt.host
-                      : a == "--dflash"  ? &opt.dflash_path
-                      : a == "--mtp"     ? &opt.mtp_path
-                      : a == "--backend" ? &opt.backend
-                      : a == "--mmproj"  ? &opt.mmproj_path
-                                         : nullptr;
-    if (to) *to = v;
-    return to != nullptr;
+    struct Entry {
+        const char* flag;
+        std::string* target;
+    };
+    const Entry map[] = {{"--host", &opt.host},
+                         {"--dflash", &opt.dflash_path},
+                         {"--mtp", &opt.mtp_path},
+                         {"--backend", &opt.backend},
+                         {"--mmproj", &opt.mmproj_path},
+                         {"--models-catalog", &opt.models_catalog_path},
+                         {"--models-dir", &opt.models_dir}};
+    for (const Entry& e : map) {
+        if (a == e.flag) {
+            *e.target = v;
+            return true;
+        }
+    }
+    return false;
 }
 
 // Numeric options into opt; returns -1 if a is none of them, 0 on success, else exit code
@@ -93,11 +114,7 @@ int apply_option(const std::string& a, const std::string& v, ServerOptions& opt)
     if (a == "--thinking")
         opt.think_default = v == "on";
     else if (a == "--profile")
-#ifdef _WIN32
-        _putenv_s("TONA_EXPERT_PROFILE", v.c_str());
-#else
-        setenv("TONA_EXPERT_PROFILE", v.c_str(), 1);
-#endif
+        set_env_var("TONA_EXPERT_PROFILE", v);
     else if (a == "--api-key-file") {
         if (const int rc = read_api_key(v, opt.api_key)) return rc;
     } else {
@@ -111,6 +128,8 @@ int apply_option(const std::string& a, const std::string& v, ServerOptions& opt)
 int parse_options(int argc, char** argv, ServerOptions& opt) {
     const char* env_backend = tona::env::text("TONA_BACKEND");
     opt.backend = env_backend ? env_backend : "auto";
+    if (const char* cat = tona::env::text("TONA_MODELS_CATALOG")) opt.models_catalog_path = cat;
+    if (const char* dir = tona::env::text("TONA_MODELS_DIR")) opt.models_dir = dir;
     opt.idle_unload_s = std::max<int64_t>(0, tona::env::integer("TONA_IDLE_UNLOAD_S", 0));
     opt.idle_exit_s = std::max<int64_t>(-1, tona::env::integer("TONA_IDLE_EXIT_S", -1));
     opt.lazy_load = tona::env::flag("TONA_LAZY_LOAD");
@@ -135,17 +154,17 @@ int parse_options(int argc, char** argv, ServerOptions& opt) {
     return 0;
 }
 
-// The tower of the model: --mmproj, else the one mmproj*.gguf next to the model file. A tower that fails to load turns
-// vision off with a warning, except when the user named it (then the error stops the start).
-void load_tower(ServerContext& ctx, const char* model_path) {
-    const ServerOptions& opt = ctx.opt;
-    tona::server::ModelSlot& c = ctx.active();
+// The tower of the model: explicit mmproj, else the one mmproj*.gguf next to the model file. A tower that fails to load
+// turns vision off with a warning, except when the user named it (then the error stops the start).
+void load_tower(const ServerOptions& opt, ModelSlot& c) {
     if (!opt.vision) return;
-    std::string path = opt.mmproj_path;
+    const std::string explicit_path = !c.spec.mmproj_path.empty() ? c.spec.mmproj_path : opt.mmproj_path;
+    std::string path = explicit_path;
     if (path.empty()) {
         std::vector<std::string> found;
         std::error_code ec;
-        for (const auto& f : std::filesystem::directory_iterator(std::filesystem::path(model_path).parent_path(), ec)) {
+        for (const auto& f :
+             std::filesystem::directory_iterator(std::filesystem::path(c.spec.model_path).parent_path(), ec)) {
             const std::string name = f.path().filename().string();
             if (name.starts_with("mmproj") && name.ends_with(".gguf")) found.push_back(f.path().string());
         }
@@ -166,15 +185,14 @@ void load_tower(ServerContext& ctx, const char* model_path) {
         c.tower = std::move(tower);
         fprintf(stderr, "Vision tower: %s (%.0f MB, patch %d)\n", path.c_str(), c.tower->weight_bytes() / 1e6, d.patch);
     } catch (const std::exception& e) {
-        if (!opt.mmproj_path.empty()) throw;
+        if (!explicit_path.empty()) throw;
         fprintf(stderr, "Warning: vision off: %s: %s\n", path.c_str(), e.what());
     }
 }
 
 // Attaches the backend-registered GPU image encoder (if any). Weights stream layer by layer by default so the text
 // path's VRAM budget stays free between images; TONA_VISION_TOWER=resident keeps the tower in VRAM instead.
-void attach_encoder(ServerContext& ctx) {
-    tona::server::ModelSlot& c = ctx.active();
+void attach_encoder(ModelSlot& c) {
     if (!c.tower) return;
     try {
         const char* where = std::getenv("TONA_VISION_TOWER");
@@ -199,7 +217,7 @@ bool is_embedding_file(const char* path) {
 }
 
 // The embedding model: its own backend choice (cpu, cuda or auto), no drafter, no generator
-void load_embedder(ServerContext& ctx, const char* model_path) {
+void load_embedder(ServerContext& ctx, ModelSlot& slot) {
     const auto t0 = std::chrono::steady_clock::now();
     tona::progress::begin("Open model");
     const std::string& b = ctx.opt.backend;
@@ -207,11 +225,10 @@ void load_embedder(ServerContext& ctx, const char* model_path) {
         throw std::runtime_error("backend " + b + " has no path for the embedding model (cpu, cuda and auto do)");
     if (!ctx.opt.dflash_path.empty() || !ctx.opt.mtp_path.empty())
         throw std::runtime_error("an embedding model takes no drafter");
-    tona::server::ModelSlot& slot = ctx.active();
-    slot.embed = std::make_unique<tona::qwen3_embed::EmbeddingService>(model_path, b);
+    slot.embed = std::make_unique<tona::qwen3_embed::EmbeddingService>(slot.spec.model_path.c_str(), b);
     const auto ident = tona::server::identity_of(slot.embed->model().name());
     tona::server::set_model_identity(ident);
-    ctx.pool.set_default_identity(ident.id, ident.display_name);
+    ctx.pool.set_slot_identity(slot, ident.id, ident.display_name);
     tona::progress::finish();
     const double load_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     {
@@ -224,53 +241,17 @@ void load_embedder(ServerContext& ctx, const char* model_path) {
     fprintf(stderr, "embedding model loaded in %.1f s on %s\n", load_s, slot.embed->backend().c_str());
 }
 
-// Loads the model, drafter, backend, generator and engine, then publishes the numbers for /status
-void load_all(ServerContext& ctx, const char* model_path) {
-    if (ctx.embedding) return load_embedder(ctx, model_path);
-    const ServerOptions& opt = ctx.opt;
-    tona::server::ModelSlot& c = ctx.active();
-    struct LoadGuard {
-        tona::server::ModelSlot& slot;
-        bool armed = true;
-        ~LoadGuard() {
-            if (armed) slot.reset_runtime();
-        }
-    } guard{c};
-    const auto t0 = std::chrono::steady_clock::now();
-    tona::progress::begin("Open model");
-    c.model = tona::load_model(model_path);
-    // The model declares which drafter files it takes (ModelBase::drafters); make_drafters builds them after this check
-    const std::string drafter_err =
-        tona::server::drafter_error(c.model->drafters(), std::string(tona::arch_name(c.model->arch())),
-                                    !opt.dflash_path.empty(), !opt.mtp_path.empty());
-    if (!drafter_err.empty()) throw std::runtime_error(drafter_err);
-    const auto ident = tona::server::identity_of(
-        c.model->gguf().has("general.name") ? c.model->gguf().get_string("general.name") : std::string());
-    tona::server::set_model_identity(ident);
-    ctx.pool.set_default_identity(ident.id, ident.display_name);
-    c.chat = &tona::server::chat_format(c.model->chat_family());
-    c.tok = std::make_unique<tona::Tokenizer>(c.model->gguf());
-    c.wm_gates = tona::watermark::gate_tables(*c.tok);
-    load_tower(ctx, model_path);
-    tona::server::Drafters dr = tona::server::make_drafters(*c.model, opt.dflash_path, opt.mtp_path);
-    c.dg = std::move(dr.dflash_file), c.dfl = std::move(dr.dflash), c.mtp = std::move(dr.mtp);
-    tona::backend::CreateOptions bo;
-    bo.max_ctx = opt.ctx;
-    bo.feat_layers = c.dfl ? c.dfl->target_layers() : std::vector<int64_t>{};
-    bo.drafter = c.dg.get();
-    bo.mtp = c.mtp.get();
-    c.backend = tona::backend::registry::create(opt.backend, *c.model, bo);
-    c.gen = std::make_unique<tona::server::Generator>(*c.model, *c.backend, c.dfl.get(), *c.tok, *c.chat);
-    const double warm_s = tona::server::warm_up(
-        *c.gen, *c.tok, c.backend->info().name);  // before the engine thread: nothing else uses the generator
-    c.engine = std::make_unique<tona::server::Engine>(*c.gen, *c.tok);
-    attach_encoder(ctx);
-    tona::progress::finish();
-    fprintf(stderr, "warm-up: %.2f s, stashed conversations %d\n", warm_s, c.gen->stashed());
+void publish_loaded_config(ServerContext& ctx, const ModelSlot& c, double load_s, double warm_s, int64_t slot_ctx) {
     const auto& info = c.backend->info();
-    const double load_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    const std::string drafter = c.spec.drafter_flag == "--dflash" ? "dflash"
+                                : c.spec.drafter_flag == "--mtp"  ? "mtp"
+                                                                  : "none";
     {
         std::lock_guard lk(ctx.load_mu);
+        ctx.load_error.clear();
+        ctx.config["model"] = std::filesystem::path(c.spec.model_path).filename().string();
+        ctx.config["drafter"] = drafter;
+        ctx.config["n_ctx"] = slot_ctx;
         ctx.config["kv_gb"] = info.kv_bytes / 1e9;
         ctx.config["kv_in"] = info.kv_host ? "RAM" : "VRAM";
         ctx.config["vram_gb"] = info.vram_bytes / 1e9;
@@ -280,19 +261,68 @@ void load_all(ServerContext& ctx, const char* model_path) {
         ctx.config["warmup_s"] = warm_s;
         ctx.config["warmup_stashed"] = c.gen->stashed();  // 0: the warm-up leaves nothing in the prompt cache
     }
+    fprintf(stderr,
+            "loaded %s in %.1f s: context %lld (KV int8 %.2f GB in %s), VRAM %.2f GB, %d expert slots per layer, "
+            "%.1f GB pinned\n",
+            ctx.pool.identity_of(c).id.c_str(), load_s, (long long)slot_ctx, info.kv_bytes / 1e9,
+            info.kv_host ? "RAM" : "VRAM", info.vram_bytes / 1e9, info.expert_slots, info.pinned_bytes / 1e9);
+}
+
+// Loads the model, drafter, backend, generator and engine into slot c, then publishes the numbers for /status
+void load_all(ServerContext& ctx, ModelSlot& c) {
+    if (ctx.embedding) return load_embedder(ctx, c);
+    const ServerOptions& opt = ctx.opt;
+    struct LoadGuard {
+        ModelSlot& slot;
+        bool armed = true;
+        ~LoadGuard() {
+            if (armed) slot.reset_runtime();
+        }
+    } guard{c};
+    const auto t0 = std::chrono::steady_clock::now();
+    tona::progress::begin("Open model");
+    if (!c.spec.profile_path.empty()) set_env_var("TONA_EXPERT_PROFILE", c.spec.profile_path);
+    const std::string dflash_path = c.spec.drafter_flag == "--dflash" ? c.spec.drafter_path : std::string{};
+    const std::string mtp_path = c.spec.drafter_flag == "--mtp" ? c.spec.drafter_path : std::string{};
+    const int64_t slot_ctx = c.spec.n_ctx > 0 ? c.spec.n_ctx : opt.ctx;
+    c.model = tona::load_model(c.spec.model_path.c_str());
+    // The model declares which drafter files it takes (ModelBase::drafters); make_drafters builds them after this check
+    const std::string drafter_err = tona::server::drafter_error(
+        c.model->drafters(), std::string(tona::arch_name(c.model->arch())), !dflash_path.empty(), !mtp_path.empty());
+    if (!drafter_err.empty()) throw std::runtime_error(drafter_err);
+    const auto ident = tona::server::identity_of(
+        c.model->gguf().has("general.name") ? c.model->gguf().get_string("general.name") : std::string());
+    tona::server::set_model_identity(ident);
+    ctx.pool.set_slot_identity(c, ident.id, ident.display_name);
+    c.chat = &tona::server::chat_format(c.model->chat_family());
+    c.tok = std::make_unique<tona::Tokenizer>(c.model->gguf());
+    c.wm_gates = tona::watermark::gate_tables(*c.tok);
+    load_tower(opt, c);
+    tona::server::Drafters dr = tona::server::make_drafters(*c.model, dflash_path, mtp_path);
+    c.dg = std::move(dr.dflash_file), c.dfl = std::move(dr.dflash), c.mtp = std::move(dr.mtp);
+    tona::backend::CreateOptions bo;
+    bo.max_ctx = slot_ctx;
+    bo.feat_layers = c.dfl ? c.dfl->target_layers() : std::vector<int64_t>{};
+    bo.drafter = c.dg.get();
+    bo.mtp = c.mtp.get();
+    c.backend = tona::backend::registry::create(opt.backend, *c.model, bo);
+    c.gen = std::make_unique<tona::server::Generator>(*c.model, *c.backend, c.dfl.get(), *c.tok, *c.chat);
+    const double warm_s = tona::server::warm_up(
+        *c.gen, *c.tok, c.backend->info().name);  // before the engine thread: nothing else uses the generator
+    c.engine = std::make_unique<tona::server::Engine>(*c.gen, *c.tok);
+    attach_encoder(c);
+    tona::progress::finish();
+    fprintf(stderr, "warm-up: %.2f s, stashed conversations %d\n", warm_s, c.gen->stashed());
+    const double load_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    publish_loaded_config(ctx, c, load_s, warm_s, slot_ctx);
     guard.armed = false;
     ctx.ready = true;
-    fprintf(stderr,
-            "loaded in %.1f s: context %lld (KV int8 %.2f GB in %s), VRAM %.2f GB, %d expert slots per layer, "
-            "%.1f GB pinned\n",
-            load_s, (long long)opt.ctx, info.kv_bytes / 1e9, info.kv_host ? "RAM" : "VRAM", info.vram_bytes / 1e9,
-            info.expert_slots, info.pinned_bytes / 1e9);
 }
 
 // Tears down the engine, backend and model in reverse order so VRAM and pinned host memory drop to zero (#291)
-void unload_all(ServerContext& c) {
+void unload_all(ServerContext& c, ModelSlot& slot) {
     c.ready = false;
-    c.active().reset_runtime();
+    slot.reset_runtime();
     {
         std::lock_guard lk(c.load_mu);
         c.config["kv_gb"] = 0.0;
@@ -302,7 +332,21 @@ void unload_all(ServerContext& c) {
         c.config["warmup_s"] = 0.0;
         c.config["warmup_stashed"] = 0;
     }
-    fprintf(stderr, "unloaded model (0 GB VRAM)\n");
+    fprintf(stderr, "unloaded model %s (0 GB VRAM)\n", c.pool.identity_of(slot).id.c_str());
+}
+
+void attach_lifecycle(ServerContext& ctx, ModelSlot& slot, bool lazy) {
+    LifecycleConfig lcfg;
+    lcfg.idle_unload = std::chrono::seconds(ctx.opt.idle_unload_s);
+    lcfg.idle_exit =
+        ctx.opt.idle_exit_s < 0 ? std::chrono::milliseconds(-1) : std::chrono::seconds(ctx.opt.idle_exit_s);
+    lcfg.lazy_load = lazy;
+    slot.lifecycle = std::make_unique<tona::server::ModelLifecycle>(
+        lcfg, [&ctx, &slot] { load_all(ctx, slot); }, [&ctx, &slot] { unload_all(ctx, slot); },
+        [&ctx] {
+            fprintf(stderr, "idle exit: stopping tona-server\n");
+            ctx.svr.stop();
+        });
 }
 
 int check_bind_auth(const ServerOptions& opt) {
@@ -338,7 +382,8 @@ static int run(int argc, char** argv) {
         fprintf(stderr,
                 "Tona. Usage: tona-server MODEL.gguf [--dflash DRAFTER.gguf | --mtp MTP.gguf] [--host H] [--port P] "
                 "[--ctx N] [--thinking on|off] [--profile FILE] [--api-key-file FILE] [--backend NAME|auto] [--mmproj "
-                "FILE] [--no-vision] [--lazy-load] [--idle-unload S] [--idle-exit S] [--allow-no-auth]\n"
+                "FILE] [--no-vision] [--models-catalog FILE] [--models-dir DIR] [--lazy-load] [--idle-unload S] "
+                "[--idle-exit S] [--allow-no-auth]\n"
                 "       tona-server --list-backends\n");
         return 2;
     }
@@ -358,17 +403,7 @@ static int run(int argc, char** argv) {
 #else
                   {"pid", (int64_t)getpid()}};
 #endif
-    tona::server::LifecycleConfig lcfg;
-    lcfg.idle_unload = std::chrono::seconds(opt.idle_unload_s);
-    lcfg.idle_exit = opt.idle_exit_s < 0 ? std::chrono::milliseconds(-1) : std::chrono::seconds(opt.idle_exit_s);
-    lcfg.lazy_load = opt.lazy_load;
-    const std::string model_path = argv[1];
-    ctx.active().lifecycle = std::make_unique<tona::server::ModelLifecycle>(
-        lcfg, [&ctx, model_path] { load_all(ctx, model_path.c_str()); }, [&ctx] { unload_all(ctx); },
-        [&ctx] {
-            fprintf(stderr, "idle exit: stopping tona-server\n");
-            ctx.svr.stop();
-        });
+    tona::server::setup_server_pool(ctx, argv[1], [&ctx](ModelSlot& s, bool lazy) { attach_lifecycle(ctx, s, lazy); });
     register_routes(ctx, argv[1]);
     if (const int rc = check_bind_auth(opt)) return rc;
     if (!ctx.svr.bind_to_port(opt.host, opt.port)) {
@@ -377,10 +412,11 @@ static int run(int argc, char** argv) {
     }
     tona::server::SignalStopGuard sig_guard([&ctx] { ctx.svr.stop(); });
     std::thread http([&] { ctx.svr.listen_after_bind(); });
-    fprintf(stderr, "Tona (tona-server) on http://%s:%d (%s), %s, %s\n", opt.host.c_str(), opt.port,
+    fprintf(stderr, "Tona (tona-server) on http://%s:%d (%s), %s, %s (%zu model%s)\n", opt.host.c_str(), opt.port,
             ctx.embedding ? "OpenAI: /v1/embeddings" : "Anthropic: /v1/messages, OpenAI: /v1/chat/completions",
             opt.api_key.empty() ? "without key" : "with key",
-            opt.lazy_load ? "ready on demand (model unloaded)" : "loading ...");
+            opt.lazy_load ? "ready on demand (model unloaded)" : "loading ...", ctx.pool.size(),
+            ctx.pool.size() == 1 ? "" : "s");
     if (!opt.lazy_load) {
         if (const std::string err = ctx.active().lifecycle->load_now(); !err.empty()) {
             fprintf(stderr, "Error: %s\n", err.c_str());
@@ -390,14 +426,14 @@ static int run(int argc, char** argv) {
             }
             // Give tona time to pick up the error
             std::this_thread::sleep_for(std::chrono::seconds(tona::env::integer("TONA_ERROR_LINGER_S", 3)));
-            ctx.active().lifecycle->shutdown();
+            ctx.pool.shutdown_all();
             ctx.svr.stop();
             http.join();
             return 1;
         }
     }
     http.join();
-    ctx.active().lifecycle->shutdown();
+    ctx.pool.shutdown_all();
     return 0;
 }
 

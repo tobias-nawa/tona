@@ -24,6 +24,16 @@ struct AgentSettings {
     std::string pi_dir;                // PI_CODING_AGENT_DIR, else ~/.pi/agent
 };
 
+struct AgentModel {
+    std::string id;
+    std::string name;
+    int64_t n_ctx = 0;
+    bool reasoning = true;
+    bool vision = false;
+    bool active = false;
+    bool loaded = false;
+};
+
 struct AgentContext {
     int port = tona::kDefaultPort;
     bool vision = false;  // the server reads images (/v1/models): the agent may attach them
@@ -32,10 +42,11 @@ struct AgentContext {
     // Neutral fallback when the server does not name its model (/v1/models)
     std::string model_id = "local-model";
     std::string model_name = "Local model (tona)";
-    std::string project;    // folder name of the working directory, sent as X-Tona-Project
-    std::string hint_file;  // the note every agent gets in its instructions (write_hint)
-    std::string hint_text;  // the same text
-    std::string state_dir;  // junie-models/ lives here
+    std::vector<AgentModel> models;  // all installed/registered models from /v1/models (empty -> single model_id)
+    std::string project;             // folder name of the working directory, sent as X-Tona-Project
+    std::string hint_file;           // the note every agent gets in its instructions (write_hint)
+    std::string hint_text;           // the same text
+    std::string state_dir;           // junie-models/ lives here
     AgentSettings settings;
 };
 

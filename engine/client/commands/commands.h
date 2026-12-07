@@ -36,6 +36,8 @@ struct Services {
     std::function<Offer()> offer;  // the offer, with the installed flags in the catalog
     std::function<std::vector<install::ModelInfo>()> catalog;
     std::function<void(install::Settings&)> resolve;  // the context of "auto"; empty: this machine's backend module
+    // Live in-process switch via POST /admin/switch; empty in tests that exercise restart fallback directly
+    std::function<LiveSwitchResult(const std::string&)> live_switch;
 };
 
 struct Io {

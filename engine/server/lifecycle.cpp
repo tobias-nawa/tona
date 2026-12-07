@@ -62,15 +62,16 @@ void ModelLifecycle::release_lease() {
     cv_.notify_all();
 }
 
-ModelLifecycle::Lease ModelLifecycle::try_lease() {
+ModelLifecycle::Lease ModelLifecycle::try_lease(bool respect_drain) {
     std::lock_guard lk(mu_);
-    if (state_ != ModelState::Loaded) return {};
+    if (state_ != ModelState::Loaded || (respect_drain && unload_when_idle_)) return {};
     active_leases_++;
     return Lease(this);
 }
 
 void ModelLifecycle::run_load_locked(std::unique_lock<std::mutex>& lk) {
     state_ = ModelState::Loading;
+    swapped_out_ = false;
     last_error_.clear();
     cv_.notify_all();
     lk.unlock();
@@ -112,6 +113,39 @@ void ModelLifecycle::run_unload_locked(std::unique_lock<std::mutex>& lk) {
     cv_.notify_all();
 }
 
+bool ModelLifecycle::wait_busy_state_locked(std::unique_lock<std::mutex>& lk, bool trigger_load, bool wait_if_loading,
+                                            LeaseResult& out) {
+    if (state_ == ModelState::Loaded) {
+        if (!trigger_load) return out = {Lease{}, ModelState::Unloading, {}}, true;
+        cv_.wait(lk, [&] { return stop_ || state_ != ModelState::Loaded || !unload_when_idle_; });
+        return false;
+    }
+    if (state_ == ModelState::Loading) {
+        if (!wait_if_loading) return out = {Lease{}, ModelState::Loading, {}}, true;
+        const uint64_t epoch = load_epoch_;
+        cv_.wait(lk, [&] { return stop_ || state_ != ModelState::Loading || load_epoch_ != epoch; });
+        if (state_ == ModelState::Unloaded) return out = {Lease{}, ModelState::Unloaded, last_error_}, true;
+        return false;
+    }
+    if (!trigger_load) return out = {Lease{}, ModelState::Unloading, {}}, true;
+    cv_.wait(lk, [&] { return stop_ || state_ != ModelState::Unloading; });
+    return false;
+}
+
+bool ModelLifecycle::step_acquire_locked(std::unique_lock<std::mutex>& lk, bool trigger_load, bool wait_if_loading,
+                                         bool& tried_load, LeaseResult& out) {
+    if (stop_ || state_ == ModelState::Exiting) return out = {Lease{}, ModelState::Exiting, "server is exiting"}, true;
+    if (state_ == ModelState::Loaded && !unload_when_idle_) {
+        active_leases_++;
+        return out = {Lease(this), ModelState::Loaded, {}}, true;
+    }
+    if (state_ != ModelState::Unloaded) return wait_busy_state_locked(lk, trigger_load, wait_if_loading, out);
+    if (!trigger_load || tried_load) return out = {Lease{}, ModelState::Unloaded, last_error_}, true;
+    tried_load = true;
+    run_load_locked(lk);
+    return false;
+}
+
 ModelLifecycle::LeaseResult ModelLifecycle::acquire_lease(bool trigger_load, bool wait_if_loading) {
     std::unique_lock lk(mu_);
     struct WaitGuard {
@@ -125,30 +159,10 @@ ModelLifecycle::LeaseResult ModelLifecycle::acquire_lease(bool trigger_load, boo
     waiting_requesters_++;
     const WaitGuard guard{waiting_requesters_, cv_};
     bool tried_load = false;
-
-    while (true) {
-        if (stop_ || state_ == ModelState::Exiting) return {Lease{}, ModelState::Exiting, "server is exiting"};
-        if (state_ == ModelState::Loaded) {
-            active_leases_++;
-            return {Lease(this), ModelState::Loaded, {}};
-        }
-        if (state_ == ModelState::Loading) {
-            if (!wait_if_loading) return {Lease{}, ModelState::Loading, {}};
-            const uint64_t epoch = load_epoch_;
-            cv_.wait(lk, [&] { return stop_ || state_ != ModelState::Loading || load_epoch_ != epoch; });
-            if (state_ == ModelState::Unloaded) return {Lease{}, ModelState::Unloaded, last_error_};
-            continue;
-        }
-        if (state_ == ModelState::Unloading) {
-            if (!trigger_load) return {Lease{}, ModelState::Unloading, {}};
-            cv_.wait(lk, [&] { return stop_ || state_ != ModelState::Unloading; });
-            continue;
-        }
-        // state_ == ModelState::Unloaded
-        if (!trigger_load || tried_load) return {Lease{}, ModelState::Unloaded, last_error_};
-        tried_load = true;
-        run_load_locked(lk);
+    LeaseResult out;
+    while (!step_acquire_locked(lk, trigger_load, wait_if_loading, tried_load, out)) {
     }
+    return out;
 }
 
 std::string ModelLifecycle::load_now() {
@@ -171,6 +185,26 @@ bool ModelLifecycle::request_unload() {
     }
     run_unload_locked(lk);
     return true;
+}
+
+bool ModelLifecycle::drain_and_unload() {
+    std::unique_lock lk(mu_);
+    if (stop_ || state_ == ModelState::Exiting) return false;
+    if (state_ == ModelState::Unloaded) return true;
+    swapped_out_ = true;
+    unload_when_idle_ = true;
+    cv_.notify_all();
+    while (!stop_ && state_ != ModelState::Exiting && state_ != ModelState::Unloaded) {
+        if (state_ == ModelState::Loaded && active_leases_ == 0) {
+            run_unload_locked(lk);
+            break;
+        }
+        cv_.wait(lk, [&] {
+            return stop_ || state_ == ModelState::Exiting || state_ == ModelState::Unloaded ||
+                   (state_ == ModelState::Loaded && active_leases_ == 0);
+        });
+    }
+    return state_ == ModelState::Unloaded;
 }
 
 void ModelLifecycle::shutdown() {
@@ -204,13 +238,15 @@ bool ModelLifecycle::exit_timer_armed_locked() const {
 }
 
 bool ModelLifecycle::should_idle_unload_locked(Clock::time_point now) const {
-    if (state_ != ModelState::Loaded || active_leases_ > 0 || waiting_requesters_ > 0) return false;
+    if (state_ != ModelState::Loaded || active_leases_ > 0) return false;
     if (unload_when_idle_) return true;
+    if (waiting_requesters_ > 0) return false;
     return cfg_.idle_unload.count() > 0 && now >= idle_since_ + cfg_.idle_unload;
 }
 
 bool ModelLifecycle::should_idle_exit_locked(Clock::time_point now) const {
-    if (state_ != ModelState::Unloaded || waiting_requesters_ > 0 || cfg_.idle_exit.count() < 0) return false;
+    if (state_ != ModelState::Unloaded || waiting_requesters_ > 0 || cfg_.idle_exit.count() < 0 || swapped_out_)
+        return false;
     if (cfg_.idle_exit.count() == 0) return unloads_ > 0;
     return now >= unloaded_since_ + cfg_.idle_exit;
 }
