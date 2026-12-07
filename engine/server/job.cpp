@@ -56,11 +56,16 @@ std::deque<std::shared_ptr<Job>>::iterator next_slice_job(std::deque<std::shared
     return best;
 }
 
+std::string first_header(const httplib::Request& req, const char* primary, const char* fallback) {
+    std::string v = req.get_header_value(primary);
+    return !v.empty() ? v : req.get_header_value(fallback);
+}
+
 void tag_origin(Job& j, const httplib::Request& req, const json& body) {
-    j.session = req.get_header_value("x-claude-code-session-id");
-    j.agent = req.get_header_value("x-claude-code-agent-id");
-    const std::string cls = req.get_header_value("x-claude-code-request-class");
-    j.role = cls == "auxiliary" || cls == "subagent" ? cls : !j.agent.empty() ? "subagent" : "main";
+    j.session = first_header(req, "x-tona-session", "x-claude-code-session-id");
+    j.agent = first_header(req, "x-tona-agent", "x-claude-code-agent-id");
+    const std::string cls = first_header(req, "x-tona-role", "x-claude-code-request-class");
+    j.role = cls == "main" || cls == "auxiliary" || cls == "subagent" ? cls : !j.agent.empty() ? "subagent" : "main";
     j.project = req.get_header_value("x-tona-project");
     if (!j.project.empty()) return;
     j.project = project_from_system(system_text(body));

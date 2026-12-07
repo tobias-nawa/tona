@@ -80,7 +80,7 @@ constexpr const char* kZsh = R"(#compdef tona
 _tona() {
     local -a commands
     commands=(
-        'top:open the terminal control centre'
+        'top:open the terminal control center'
         'app:open the local chat and notes app'
         'setup:run the guided setup'
         'start:start the local server'
@@ -89,7 +89,7 @@ _tona() {
         'status:show server, model and memory status'
         'api:show OpenAI and Anthropic endpoints and API key'
         'models:list or download models'
-        'licence:show the licence of a model'
+        'licence:show the license of a model'
         'accept:review and accept a model use policy'
         'use:switch the active model'
         'config:read or update settings'
@@ -136,7 +136,7 @@ fi
 
 constexpr const char* kFish = R"(# fish completion for tona
 complete -c tona -f
-complete -c tona -n "__fish_use_subcommand" -a top -d 'Open the terminal control centre'
+complete -c tona -n "__fish_use_subcommand" -a top -d 'Open the terminal control center'
 complete -c tona -n "__fish_use_subcommand" -a app -d 'Open the local chat and notes app'
 complete -c tona -n "__fish_use_subcommand" -a setup -d 'Run the guided setup'
 complete -c tona -n "__fish_use_subcommand" -a start -d 'Start the local server'
@@ -145,7 +145,7 @@ complete -c tona -n "__fish_use_subcommand" -a restart -d 'Restart the local ser
 complete -c tona -n "__fish_use_subcommand" -a status -d 'Show server, model and memory status'
 complete -c tona -n "__fish_use_subcommand" -a api -d 'Show OpenAI and Anthropic endpoints and API key'
 complete -c tona -n "__fish_use_subcommand" -a models -d 'List or download models'
-complete -c tona -n "__fish_use_subcommand" -a licence -d 'Show the licence of a model'
+complete -c tona -n "__fish_use_subcommand" -a licence -d 'Show the license of a model'
 complete -c tona -n "__fish_use_subcommand" -a accept -d 'Review and accept a model use policy'
 complete -c tona -n "__fish_use_subcommand" -a use -d 'Switch the active model'
 complete -c tona -n "__fish_use_subcommand" -a config -d 'Read or update settings'

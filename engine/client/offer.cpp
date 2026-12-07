@@ -97,7 +97,7 @@ void apply_hw_class(const install::Hardware& h, Offer& o) {
         if (e.decode.hi > 0) {
             c.decode_tok_s = e.decode.lo, c.decode_tok_s_hi = e.decode.hi;
             c.speed_context = e.context_tokens, c.speed_basis = Basis::Provisional;
-        } else if (h.os == "macos") {
+        } else {
             c.decode_tok_s = 0, c.decode_tok_s_hi = 0, c.speed_basis = Basis::None;
         }
     }

@@ -27,7 +27,9 @@ import select_rules as rules
 from select_graph import Graph, GraphError
 from select_rules import Verdict
 
-SOURCE_SUFFIXES = (".h", ".hpp", ".inc", ".cpp", ".hip")
+SOURCE_SUFFIXES = (".h", ".hpp", ".inc", ".cpp", ".hip", ".cu", ".cuh", ".mm", ".metal")
+DEVICE_SUFFIXES = (".hip", ".cu", ".cuh", ".metal")
+GEN_BINARIES = {"tona-hip-gen", "tona-gen", "tona-cuda-bench"}
 RANK = {"C0": 0, "C1": 1, "C2": 2, "C3": 3, "C5": 5, "C7": 7, "C8": 8}
 # Run times of the golden checks with one model load per check (research/measurements/2026-11-02-golden-loads.md)
 GOLDEN_SECONDS = {"gpu": 29, "cpu plan": 28, "prefill": 157, "prefill dflash": 27, "server": 105}
@@ -78,9 +80,10 @@ def cmake_verdict(path: str, differing: list[str] | None) -> Verdict:
     why = (
         "build commands of " + ", ".join(differing) if differing else "build commands of the golden binaries unchanged"
     )
-    cls = "C5" if "tona-hip-gen" in differing else ("C3" if differing else "C1")
+    has_gen = any(b in GEN_BINARIES for b in differing)
+    cls = "C5" if has_gen else ("C3" if differing else "C1")
     # unit_all: a changed CMake file may add or change any test
-    return Verdict(path, why, cls=cls, goldens=goldens, unit_all=True, compute="tona-hip-gen" in differing)
+    return Verdict(path, why, cls=cls, goldens=goldens, unit_all=True, compute=has_gen)
 
 
 def engine_verdict(path: str, status: str, graph: Graph) -> Verdict:
@@ -91,9 +94,9 @@ def engine_verdict(path: str, status: str, graph: Graph) -> Verdict:
         if status == "A" and path.endswith(SOURCE_SUFFIXES):
             return Verdict(path, "new file the build does not know yet: its includers are in this change", cls="C1")
         return rules.everything(path, "in no binary of the build graph")
-    device = path in graph.device or path.endswith(".hip")
+    device = path in graph.device or path.endswith(DEVICE_SUFFIXES)
     verdict = Verdict(path, "in " + binaries_text(reached), cls=rules.engine_class(path, device), via=reached)
-    verdict.compute = device
+    verdict.compute = device or path.startswith(("engine/backends/cuda/", "engine/backends/metal/"))
     verdict.installer = path.startswith("engine/third_party/")
     for binary in reached:
         verdict.goldens += [g for g in rules.GOLDEN_BINARIES.get(binary, []) if g not in verdict.goldens]

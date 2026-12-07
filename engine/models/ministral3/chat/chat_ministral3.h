@@ -19,6 +19,8 @@ public:
     std::string_view think_end() const override { return "[/THINK]"; }
     std::string think_close(bool with_message) const override;
     std::string forced_call(const std::string& name) const override;
+    // Mistral instruct models recommend low temperature (0.15) without top_k truncation
+    DefaultSampling default_sampling(bool) const override { return {0.15f, 1.0f, 0}; }
 };
 
 class Mistral3Parser final : public OutputParser {

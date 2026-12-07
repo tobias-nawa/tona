@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 
 GOLDEN_BINARIES = {
     "tona-hip-gen": ["gpu", "cpu plan", "prefill", "prefill dflash"],
+    "tona-gen": ["gpu", "cpu plan", "prefill", "prefill dflash"],
+    "tona-cuda-bench": ["gpu", "cpu plan", "prefill", "prefill dflash"],
     "tona-server": ["server"],
 }
 ALL_GOLDENS = ["gpu", "cpu plan", "prefill", "prefill dflash", "server"]

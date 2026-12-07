@@ -38,7 +38,7 @@ One command works for both AMD and NVIDIA GPUs: `install.sh` downloads the signe
 curl -fsSL https://github.com/tobias-nawa/tona/releases/latest/download/install.sh | sh
 ```
 
-Prefer a direct binary download without a script? Download `linux-x86_64-cuda-tona` from [GitHub Releases](https://github.com/tobias-nawa/tona/releases/latest) (it links neither ROCm nor CUDA and auto-detects AMD or NVIDIA during setup), run `chmod +x linux-x86_64-cuda-tona && ./linux-x86_64-cuda-tona`, then delete the downloaded file afterward.
+Prefer a direct binary download without a script? Download `linux-x86_64-tona` from [GitHub Releases](https://github.com/tobias-nawa/tona/releases/latest) (it links neither ROCm nor CUDA and auto-detects AMD or NVIDIA during setup), run `chmod +x linux-x86_64-tona && ./linux-x86_64-tona`, then delete the downloaded file afterward.
 
 The guided setup has four pre-filled steps (Tasks & Languages, Models, Options, Review), so Enter alone gives a working setup. Nothing large downloads unasked.
 Details: [installer.md](use/installer.md).

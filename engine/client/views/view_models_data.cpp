@@ -81,26 +81,73 @@ int measured_avg_pct(const std::string& id) {
     return count > 0 ? sum / count : -1;
 }
 
+int parse_first_pct(const std::string& text) {
+    const size_t pos = text.find('%');
+    if (pos == std::string::npos || pos == 0) return -1;
+    size_t start = pos;
+    while (start > 0 && ((text[start - 1] >= '0' && text[start - 1] <= '9') || text[start - 1] == '.')) --start;
+    if (start == pos) return -1;
+    char* end = nullptr;
+    const double val = std::strtod(text.c_str() + start, &end);
+    if (end != text.c_str() + pos || val < 0.0 || val > 100.0) return -1;
+    return static_cast<int>(std::lround(val));
+}
+
+int measured_knowledge_pct(const std::string& id) {
+    const offer::ModelCard* card = offer::model_card(id);
+    if (!card) return -1;
+    for (const offer::Remark& r : card->strengths) {
+        if (r.basis != offer::Basis::Measured || r.text.contains("coding") || r.text.contains("VRAM") ||
+            r.text.contains("resident"))
+            continue;
+        if (const int pct = parse_first_pct(r.text); pct >= 0) return pct;
+    }
+    return -1;
+}
+
+std::string knowledge_brief(const std::string& id) {
+    const offer::ModelCard* card = offer::model_card(id);
+    if (!card) return {};
+    for (const offer::Remark& r : card->strengths)
+        if (!r.brief.empty() && !r.text.contains("coding")) return r.brief;
+    return {};
+}
+
+bool knowledge_filter_active(const UiState& s) {
+    return s.filter.task > 0 && s.filter.task <= s.offer.tasks.size() &&
+           s.offer.tasks[s.filter.task - 1].id == "knowledge";
+}
+
 int bars_for_pct(int pct) { return pct >= 85 ? 5 : pct >= 70 ? 4 : pct >= 55 ? 3 : pct >= 30 ? 2 : 1; }
 
-void fill_quality(li::Item& m, const ModelCard& c) {
-    const bool is_knowledge = std::find(c.tasks.begin(), c.tasks.end(), "knowledge") != c.tasks.end() &&
-                              std::find(c.tasks.begin(), c.tasks.end(), "coding") == c.tasks.end();
-    if (is_knowledge) {
-        m.quality_bars = 4;
-        m.quality_text = c.id.contains("kolibri") ? "DE·EN" : c.id.contains("ministral") ? "EN·FR·ES·DE+" : "EN";
+void fill_quality(li::Item& m, const ModelCard& c, bool knowledge_task) {
+    const bool has_knowledge = std::find(c.tasks.begin(), c.tasks.end(), "knowledge") != c.tasks.end();
+    const bool has_coding = std::find(c.tasks.begin(), c.tasks.end(), "coding") != c.tasks.end();
+    if (has_knowledge && (!has_coding || knowledge_task)) {
+        if (const int pct = measured_knowledge_pct(c.id); pct >= 0) {
+            m.quality_bars = bars_for_pct(pct);
+            m.quality_text = std::to_string(pct) + "%";
+            return;
+        }
+        if (const std::string brief = knowledge_brief(c.id); !brief.empty()) {
+            m.quality_bars = 4;
+            m.quality_text = brief;
+            return;
+        }
+        m.quality_bars = !c.recommended_for.empty() ? 5 : 4;
+        m.quality_text = "open";
         return;
     }
     if (const int pct = measured_avg_pct(c.id); pct >= 0) {
         m.quality_bars = bars_for_pct(pct);
-        m.quality_text = std::to_string(pct) + " %";
+        m.quality_text = std::to_string(pct) + "%";
         return;
     }
     if (!c.strong.empty()) {
         const size_t total = c.strong.size() + c.weak.size();
         const int pct = total > 0 ? static_cast<int>((c.strong.size() * 100) / total) : 80;
         m.quality_bars = std::max(2, bars_for_pct(pct));
-        m.quality_text = std::to_string(pct) + " %";
+        m.quality_text = std::to_string(pct) + "%";
         return;
     }
     m.quality_bars = !c.recommended_for.empty() ? 5 : 4;
@@ -134,7 +181,7 @@ li::Item item_of(const UiState& s, const ModelRow& r, size_t index) {
     m.fit = c.coming ? li::Fit::Vram
                      : li::fit_for(c.size_gb, s.ram_total_gb, s.vram_total_gb, s.offer.fits_by_class, false);
     if (m.fit == li::Fit::TooLarge) m.unfit_text = needs_gb_text(c.size_gb, s.offer.fits_by_class);
-    fill_quality(m, c);
+    fill_quality(m, c, knowledge_filter_active(s));
     m.added = static_cast<int>(index), m.state = state_word(r);
     m.license = c.license.empty() ? "" : c.license + (c.license_checked ? "" : ", " + tr("card_license_unchecked"));
     fill_details(m, c);

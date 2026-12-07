@@ -186,21 +186,30 @@ bool handle_models(UiState& s, Key key, Action& out) {
 
 // Agents
 
-// Tab and the arrows between the fields; the value of the field changes with left, right and Space
+bool agent_field_visible(const AgentForm& f, int field) {
+    if (field == AgentForm::Tools) return agent_supports_tools(f.agent);
+    if (field == AgentForm::Effort) return agent_supports_effort(f.agent);
+    return true;
+}
+
+// Tab and the arrows between the visible fields; the value of the field changes with left, right and Space
 bool agents_move_field(AgentForm& f, Key key) {
     const bool next = key.code == KeyCode::Tab || key.code == KeyCode::Down || is_char(key, 'j');
     const bool prev = key.code == KeyCode::BackTab || key.code == KeyCode::Up || is_char(key, 'k');
-    if (next) f.field = (f.field + 1) % AgentForm::FieldCount;
-    if (prev) f.field = (f.field + AgentForm::FieldCount - 1) % AgentForm::FieldCount;
-    return next || prev;
+    if (!next && !prev) return false;
+    const int delta = next ? 1 : AgentForm::FieldCount - 1;
+    do {
+        f.field = (f.field + delta) % AgentForm::FieldCount;
+    } while (!agent_field_visible(f, f.field));
+    return true;
 }
 
 bool agents_change_value(AgentForm& f, Key key) {
     const int step = key.code == KeyCode::Right ? 1 : key.code == KeyCode::Left ? -1 : 0;
     const bool space = is_char(key, ' ');
     if (f.field == AgentForm::Agent) f.agent = std::clamp(f.agent + step, 0, 3);
-    if (f.field == AgentForm::Effort) f.effort = std::clamp(f.effort + step, 0, 2);
-    if (f.field == AgentForm::Tools && (step || space)) f.all_tools = !f.all_tools;
+    if (f.field == AgentForm::Effort && agent_supports_effort(f.agent)) f.effort = std::clamp(f.effort + step, 0, 2);
+    if (f.field == AgentForm::Tools && agent_supports_tools(f.agent) && (step || space)) f.all_tools = !f.all_tools;
     return step != 0 || space;
 }
 

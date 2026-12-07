@@ -79,17 +79,22 @@ Lines view_agents(const UiState& s, int) {
     const AgentForm& f = s.agents;
     Lines out;
     out.push_back(field_row(s, AgentForm::Agent, "agents_agent",
-                            radio(f.agent == 0, "Claude Code") + "  " + radio(f.agent == 1, "OpenCode") + "  " +
-                                radio(f.agent == 2, "Junie") + "  " + radio(f.agent == 3, "Pi")));
+                            radio(f.agent == 0, "Claude Code") + "  " + radio(f.agent == 1, "Junie") + "  " +
+                                radio(f.agent == 2, "OpenCode") + "  " + radio(f.agent == 3, "Pi")));
     for (std::string& r : project_rows(s)) out.push_back(std::move(r));
     for (std::string& r : model_rows_agent(s)) out.push_back(std::move(r));
-    out.push_back(field_row(
-        s, AgentForm::Tools, "agents_tools",
-        std::string(f.all_tools ? "[x] " : "[ ] ") + tr(f.all_tools ? "agents_tools_all" : "agents_tools_lean")));
-    out.push_back(field_row(s, AgentForm::Effort, "agents_effort",
-                            radio(f.effort == 0, tr("effort_short")) + "   " +
-                                radio(f.effort == 1, tr("effort_medium")) + "   " +
-                                radio(f.effort == 2, tr("effort_long"))));
+    if (agent_supports_tools(f.agent)) {
+        const bool is_opencode = agent_name(f.agent) == "opencode";
+        const char* label = f.all_tools ? (is_opencode ? "agents_tools_all_opencode" : "agents_tools_all")
+                                        : (is_opencode ? "agents_tools_lean_opencode" : "agents_tools_lean");
+        out.push_back(
+            field_row(s, AgentForm::Tools, "agents_tools", std::string(f.all_tools ? "[x] " : "[ ] ") + tr(label)));
+    }
+    if (agent_supports_effort(f.agent))
+        out.push_back(field_row(s, AgentForm::Effort, "agents_effort",
+                                radio(f.effort == 0, tr("effort_short")) + "   " +
+                                    radio(f.effort == 1, tr("effort_medium")) + "   " +
+                                    radio(f.effort == 2, tr("effort_long"))));
     out.emplace_back("");
     out.push_back("                " + tr("agents_command") + " " + paint_info(cell(agent_command(s), 80 - 17 - 9)));
     const int n = (int)running_conversations(s).size();

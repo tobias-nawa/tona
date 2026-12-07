@@ -9,7 +9,7 @@ rp = load_script("scripts/release-packaging.py")
 
 SAMPLE_SUMS = (
     f"{'a' * 64}  macos-arm64-tona\n"
-    f"{'b' * 64}  linux-x86_64-cuda-tona\n"
+    f"{'b' * 64}  linux-x86_64-tona\n"
     f"{'c' * 64}  windows-x86_64-tona.exe\n"
     f"{'d' * 64}  install.sh\n"
 )
@@ -29,7 +29,7 @@ def test_generates_homebrew_and_winget(tmp_path):
     assert "using: :nounzip" in formula
     assert "generate_completions_from_executable" in formula
     assert "releases/download/v1.0.0/macos-arm64-tona" in formula
-    assert "releases/download/v1.0.0/linux-x86_64-cuda-tona" in formula
+    assert "releases/download/v1.0.0/linux-x86_64-tona" in formula
 
     wdir = out / "winget" / "manifests" / "t" / "tobias-nawa" / "tona" / "1.0.0"
     version_yml = (wdir / "tobias-nawa.tona.yaml").read_text(encoding="utf-8")
@@ -51,7 +51,7 @@ def test_rejects_bad_version_or_missing_assets(tmp_path):
 
     incomplete = tmp_path / "INCOMPLETE"
     incomplete.write_text(f"{'a' * 64}  macos-arm64-tona\n", encoding="utf-8")
-    with pytest.raises(rp.PackagingError, match="linux-x86_64-cuda-tona"):
+    with pytest.raises(rp.PackagingError, match="linux-x86_64-tona"):
         rp.write_all("1.0.0", incomplete, tmp_path / "out2")
 
     bad_hash = tmp_path / "BAD"

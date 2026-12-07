@@ -16,6 +16,9 @@ namespace tona::server {
 // SSE comment keepalive emitted while a stream is parked (prevents agent read timeouts without altering output)
 inline constexpr std::string_view kParkedSse = ": parked\n\n";
 
+// Neutral fallback when GGUF metadata omits general.name or before a model loads
+inline constexpr const char* kDefaultModelId = "local-model";
+inline constexpr const char* kDefaultModelDisplayName = "Local model (tona)";
 // Id and display name of the Coder: clients (tona, harness configs) address it by this id, so it never changes
 inline constexpr const char* kModelName = "qwen3.8-flash-next-coder";
 inline constexpr const char* kCoderGgufName = "Qwen3.8-Flash-Next GSQ-RCO Coder";
@@ -23,8 +26,9 @@ inline constexpr const char* kCoderGgufName = "Qwen3.8-Flash-Next GSQ-RCO Coder"
 struct ModelIdentity {
     std::string id, display_name;
 };
-// The names the API reports for a model whose GGUF says general.name = gguf_name. The Coder (and a file without a
-// name) keeps its fixed id; any other model gets its name as a lowercase id and "<name> (local)" as display name.
+// The names the API reports for a model whose GGUF says general.name = gguf_name. The Coder keeps its fixed id; a
+// file without a name uses kDefaultModelId / kDefaultModelDisplayName; any other model gets a lowercase slug id and
+// "<name> (local)" as display name.
 ModelIdentity identity_of(const std::string& gguf_name);
 // Set once while the model loads, before the routes answer; read by every response that names the model
 void set_model_identity(ModelIdentity id);
@@ -34,6 +38,8 @@ std::string model_display_name();
 std::string rand_id(const char* prefix);
 // Wall-clock time for the log (HH:MM:SS), to line up with scripts/gpu-watch.sh
 std::string hms();
+// TONA_DUMP_DIR: writes each incoming request body to a timestamped JSON file for replay and analysis
+void dump_request(const httplib::Request& req);
 // One server-sent event; an empty event name gives a bare data line
 std::string sse(const std::string& event, const json& data);
 json anthropic_error(const std::string& type, const std::string& msg);

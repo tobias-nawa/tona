@@ -11,12 +11,12 @@ void register_backend() {
     namespace reg = backend::registry;
     reg::add({"cuda",
               probe,
-              {{ArchId::Qwen35Moe, reg::QuantSet(weight_types()), reg::Tier::Three},
-               {ArchId::Qwen4Exp, reg::QuantSet(weight_types()), reg::Tier::Three},
-               {ArchId::NemotronHMoe, reg::QuantSet(weight_types()), reg::Tier::Three},
-               {ArchId::Inkling2Loop, reg::QuantSet(weight_types()), reg::Tier::Three},
-               {ArchId::Kolibri1, reg::QuantSet(weight_types()), reg::Tier::Three},
-               {ArchId::Mistral3, reg::QuantSet(weight_types()), reg::Tier::Three}},
+              {{ArchId::Qwen35Moe, reg::QuantSet(weight_types()), reg::Tier::One},
+               {ArchId::Qwen4Exp, reg::QuantSet(weight_types()), reg::Tier::One},
+               {ArchId::NemotronHMoe, reg::QuantSet(weight_types()), reg::Tier::One},
+               {ArchId::Inkling2Loop, reg::QuantSet(weight_types()), reg::Tier::One},
+               {ArchId::Kolibri1, reg::QuantSet(weight_types()), reg::Tier::One},
+               {ArchId::Mistral3, reg::QuantSet(weight_types()), reg::Tier::One}},
               create_any});
 }
 

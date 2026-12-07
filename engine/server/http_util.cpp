@@ -17,6 +17,7 @@
 #include <chrono>
 #include <ctime>
 #include <format>
+#include <fstream>
 #include <mutex>
 #include <random>
 #include <utility>
@@ -29,7 +30,7 @@ namespace {
 std::mutex g_identity_mu;
 // Function-local: built on first use, so a failed allocation is an exception in a caller instead of a crash at startup
 ModelIdentity& identity() {
-    static ModelIdentity id = identity_of(kCoderGgufName);
+    static ModelIdentity id{kDefaultModelId, kDefaultModelDisplayName};
     return id;
 }
 }  // namespace
@@ -53,8 +54,9 @@ std::string slug_of(const std::string& name) {
 }  // namespace
 
 ModelIdentity identity_of(const std::string& gguf_name) {
-    const std::string id = gguf_name == kCoderGgufName ? std::string() : slug_of(gguf_name);
-    if (id.empty()) return {kModelName, "Qwen3.8 Flash Next Coder (local)"};
+    if (gguf_name == kCoderGgufName) return {kModelName, "Qwen3.8 Flash Next Coder (local)"};
+    const std::string id = slug_of(gguf_name);
+    if (id.empty()) return {kDefaultModelId, kDefaultModelDisplayName};
     return {id, gguf_name + " (local)"};
 }
 
@@ -91,6 +93,13 @@ std::string hms() {
     char b[16];
     std::strftime(b, sizeof b, "%H:%M:%S", &tm);
     return b;
+}
+
+void dump_request(const httplib::Request& req) {
+    const char* dd = tona::env::text("TONA_DUMP_DIR");
+    if (!dd || !*dd) return;
+    static std::atomic<int> nreq{0};
+    std::ofstream(std::format("{}/{}-{:04d}.json", dd, hms(), nreq++)) << req.body;
 }
 
 std::string sse(const std::string& event, const json& data) {

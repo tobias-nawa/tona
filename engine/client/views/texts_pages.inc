@@ -34,7 +34,7 @@
 #endif
     {"log_none", "no log"},
     {"load_failed", "Load failed: {}"},
-    {"update_loading", "Downloading update {}: {} %"},
+    {"update_loading", "Downloading update {}: {}%"},
     {"update_ready", "Update {} ready, signed. Key u, asks first."},
     {"update_ready_security", "Security update {} ready, signed. Key u, asks first."},
     {"update_checking", "Looking for a new version …"},
@@ -89,7 +89,7 @@
     {"help_tabs", "switch page"},
     {"help_next_field", "next form field"},
     {"help_this", "this help"},
-    {"help_close", "close the centre"},
+    {"help_close", "close the center"},
     {"help_words", "Words"},
     {"help_w_token", "Token       word part, about ¾ of a word"},
     {"help_w_writes", "writes       how fast the answer appears"},

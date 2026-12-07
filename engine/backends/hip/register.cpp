@@ -61,11 +61,11 @@ void register_backend() {
     reg::add({"hip-gfx1200",
               hip_device_present,
               {{ArchId::Qwen4Exp, coder_types(), reg::Tier::One},
-               {ArchId::Qwen35Moe, ornith_types(), reg::Tier::Two},
-               {ArchId::NemotronHMoe, bolt_types(), reg::Tier::Two},
-               {ArchId::Inkling2Loop, inkling_types(), reg::Tier::Three},
-               {ArchId::Kolibri1, kolibri_types(), reg::Tier::Three},
-               {ArchId::Mistral3, ministral3_types(), reg::Tier::Three}},
+               {ArchId::Qwen35Moe, ornith_types(), reg::Tier::One},
+               {ArchId::NemotronHMoe, bolt_types(), reg::Tier::One},
+               {ArchId::Inkling2Loop, inkling_types(), reg::Tier::One},
+               {ArchId::Kolibri1, kolibri_types(), reg::Tier::One},
+               {ArchId::Mistral3, ministral3_types(), reg::Tier::One}},
               make});
     vision::register_encoder_factory([](const vision::Mmproj& tower, bool resident) {
         return std::make_shared<vision::HipEncoder>(

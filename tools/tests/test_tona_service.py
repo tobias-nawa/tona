@@ -166,3 +166,31 @@ def test_install_rejects_newlines_and_quotes_unit_entries(tmp_path):
     assert 'ExecStart="' in text
     assert '"my model *.gguf"' in text
     assert "MemoryMax=16000000000" in text
+
+    # AMD-specific environment variables are omitted for non-HIP backends (e.g. CUDA) and present for HIP
+    cuda_res = subprocess.run(
+        ["bash", str(repo / "scripts/tona-service.sh"), "install"],
+        env={**base_env, "TONA_BACKEND": "cuda"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert cuda_res.returncode == 0, cuda_res.stderr
+    cuda_unit = unit.read_text()
+    assert "ROCR_VISIBLE_DEVICES" not in cuda_unit
+    assert "TONA_KFD_SMI_LOG" not in cuda_unit
+    assert "HSA_COREDUMP_PATTERN" not in cuda_unit
+    assert "TONA_ALLOC_TRACE=" in cuda_unit
+
+    hip_res = subprocess.run(
+        ["bash", str(repo / "scripts/tona-service.sh"), "install"],
+        env={**base_env, "TONA_BACKEND": "hip"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert hip_res.returncode == 0, hip_res.stderr
+    hip_unit = unit.read_text()
+    assert "ROCR_VISIBLE_DEVICES=" in hip_unit
+    assert "TONA_KFD_SMI_LOG=" in hip_unit
+    assert "HSA_COREDUMP_PATTERN=" in hip_unit

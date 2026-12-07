@@ -89,8 +89,7 @@ std::string expand_home(const std::string& path) {
 std::string languages_text(const std::vector<LanguageShare>& langs, size_t count) {
     std::string out;
     for (size_t i = 0; i < langs.size() && i < count; i++)
-        out +=
-            (i ? ", " : "") + langs[i].language + " " + std::to_string((int)std::lround(langs[i].share * 100)) + " %";
+        out += (i ? ", " : "") + langs[i].language + " " + std::to_string((int)std::lround(langs[i].share * 100)) + "%";
     return out;
 }
 

@@ -241,8 +241,10 @@ void test_agents_page() {
     handle_key(s, ch('3'));
     EXPECT(agent_command(s) == "tona claude ~/projects/sensor-daemon");
     handle_key(s, code(KeyCode::Right));
-    EXPECT(s.agents.agent == 1 && agent_command(s).starts_with("tona opencode"));
-    handle_key(s, code(KeyCode::Tab));  // Tab moves between the fields: now the project text
+    EXPECT(s.agents.agent == 1 && agent_command(s).starts_with("tona junie"));
+    handle_key(s, code(KeyCode::Right));
+    EXPECT(s.agents.agent == 2 && agent_command(s).starts_with("tona opencode"));
+    handle_key(s, code(KeyCode::Tab));  // Tab moves between the visible fields: now the project text
     EXPECT(s.agents.field == AgentForm::Project && in_text_field(s));
     handle_key(s, ch('q'));  // a text field takes the key: nothing closes, nothing switches
     handle_key(s, ch('2'));
@@ -254,12 +256,27 @@ void test_agents_page() {
     EXPECT(s.agents.project.ends_with("daemon"));
     EXPECT(handle_key(s, code(KeyCode::Enter)).kind == ActionKind::ProjectChanged);  // Enter leaves the field
     EXPECT(!in_text_field(s));
+    // OpenCode supports Tools (lean skills) but not Effort: Tab skips Effort and command omits TONA_EFFORT
     s.agents.field = AgentForm::Tools;
     handle_key(s, ch(' '));
-    s.agents.field = AgentForm::Effort;
-    handle_key(s, code(KeyCode::Right));
-    EXPECT(agent_command(s) == "TONA_TOOLS=lean TONA_EFFORT=high tona opencode ~/projects/sensor-daemon");
+    handle_key(s, code(KeyCode::Tab));
+    EXPECT(s.agents.field == AgentForm::Agent);
+    s.agents.effort = 2;
+    EXPECT(agent_command(s) == "TONA_TOOLS=lean tona opencode ~/projects/sensor-daemon");
+    // Pi supports Effort (--thinking) but not Tools
+    s.agents.agent = 3;
+    EXPECT(agent_command(s) == "TONA_EFFORT=high tona pi ~/projects/sensor-daemon");
+    // Junie supports neither Tools nor Effort
+    s.agents.agent = 1;
+    EXPECT(agent_command(s) == "tona junie ~/projects/sensor-daemon");
+    // Claude Code supports both Tools and Effort
+    s.agents.agent = 0;
+    EXPECT(agent_command(s) == "TONA_TOOLS=lean TONA_EFFORT=high tona claude ~/projects/sensor-daemon");
     EXPECT(handle_key(s, code(KeyCode::Enter)).kind == ActionKind::LaunchAgent);
+    // default_agent picks the first installed agent alphabetically, falling back to claude (0)
+    EXPECT(default_agent([](const std::string& a) { return a == "opencode" || a == "pi"; }) == 2);
+    EXPECT(default_agent([](const std::string& a) { return a == "junie" || a == "opencode"; }) == 1);
+    EXPECT(default_agent([](const std::string&) { return false; }) == 0);
 }
 
 void test_suggestion_never_switches() {
@@ -330,7 +347,7 @@ void test_language_detection() {
     const std::vector<LanguageShare> l = detect_languages(dir.path().string());
     EXPECT(l.size() == 2 && l[0].language == "Rust" && l[1].language == "Shell/Bash");
     EXPECT(l[0].share > 0.87 && l[0].share < 0.88);
-    EXPECT(languages_text(l) == "Rust 87 %, Shell/Bash 13 %");
+    EXPECT(languages_text(l) == "Rust 87%, Shell/Bash 13%");
     EXPECT(detect_languages((dir.path() / "missing").string()).empty());
     EXPECT(language_of("a.rs") == "Rust" && language_of("Makefile").empty() && language_of("x.CS").empty());
     set_env("HOME", "/home/x");
@@ -407,6 +424,18 @@ static void test_offer_on_a_mac() {
     const Offer unk = build_offer(&h);
     const ModelCard* unk_ornith = unk.find("ornith-1.5-35b-a3b");
     EXPECT(unk_ornith && unk_ornith->decode_tok_s == 0 && unk_ornith->speed_basis == Basis::None);
+
+    // Unrecognized Linux or Windows GPU also clears rates to Basis::None instead of leaking RX 9060 XT numbers
+    for (const char* os : {"linux", "windows"}) {
+        tona::install::Hardware uh;
+        uh.os = os, uh.cpu = "Generic x86", uh.ram_total = 32LL << 30;
+        tona::install::Gpu ug;
+        ug.vendor = "Intel", ug.name = "Arc Unknown", ug.vram_total = 16LL << 30;
+        uh.gpus = {ug};
+        const Offer uo = build_offer(&uh);
+        const ModelCard* uc = uo.find("coder-iq1_m");
+        EXPECT(uc && uc->decode_tok_s == 0 && uc->decode_tok_s_hi == 0 && uc->speed_basis == Basis::None);
+    }
 
     // Doctor hardware facts: Apple GPU marks unified memory and records VRAM
     Facts f;

@@ -114,5 +114,6 @@ def load(build: Path) -> Graph:
     for name in executables(build):
         targets[name] = target_files(run(["ninja", "-C", str(build), "-t", "inputs", name]), root, deps)
     check_complete(targets)
-    device = frozenset().union(*(files for obj, files in deps.items() if obj.endswith(".hip.o")))
+    device_objs = (".hip.o", ".cu.o", ".cu.obj", ".metal.o", ".air")
+    device = frozenset().union(*(files for obj, files in deps.items() if obj.endswith(device_objs)))
     return Graph(root, targets, device, ctest_tests(build))

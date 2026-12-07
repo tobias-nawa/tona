@@ -20,7 +20,7 @@ from pathlib import Path
 VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 ASSET_MACOS = "macos-arm64-tona"
-ASSET_LINUX = "linux-x86_64-cuda-tona"
+ASSET_LINUX = "linux-x86_64-tona"
 ASSET_WINDOWS = "windows-x86_64-tona.exe"
 WINGET_SCHEMA = "1.10.0"
 

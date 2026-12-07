@@ -4,7 +4,10 @@
 #include <atomic>
 #include <chrono>
 #include <csignal>
+#include <filesystem>
+#include <fstream>
 #include <set>
+#include <sstream>
 #include <string>
 #include <thread>
 
@@ -38,22 +41,47 @@ void test_clock_text() {
 
 void test_model_identity() {
     using tona::server::identity_of;
+    // The process-wide identity defaults neutrally to local-model before any model loads
+    EXPECT(tona::server::model_id() == tona::server::kDefaultModelId);
+    EXPECT(tona::server::model_display_name() == tona::server::kDefaultModelDisplayName);
     // The Coder keeps the id that clients are configured with
     EXPECT(identity_of("Qwen3.8-Flash-Next GSQ-RCO Coder").id == tona::server::kModelName);
     EXPECT(identity_of("Qwen3.8-Flash-Next GSQ-RCO Coder").display_name == "Qwen3.8 Flash Next Coder (local)");
-    EXPECT(identity_of("").id == tona::server::kModelName);
+    // Missing or non-alphanumeric GGUF names fall back neutrally
+    EXPECT(identity_of("").id == tona::server::kDefaultModelId);
+    EXPECT(identity_of("").display_name == tona::server::kDefaultModelDisplayName);
+    EXPECT(identity_of("  ??  ").id == tona::server::kDefaultModelId);
     // Another model reports its own name
     const auto full = identity_of("Qwen3.8-Flash-Next GSQ-RCO");
     EXPECT(full.id == "qwen3.8-flash-next-gsq-rco");
     EXPECT(full.display_name == "Qwen3.8-Flash-Next GSQ-RCO (local)");
-    EXPECT(identity_of("  ??  ").id == tona::server::kModelName);
     EXPECT(identity_of("Ornith 1.5 / 35B_A3B").id == "ornith-1.5-35b-a3b");
-    // The process-wide identity defaults to the Coder and follows set_model_identity
-    EXPECT(tona::server::model_id() == tona::server::kModelName);
+    // set_model_identity updates the process-wide identity
     tona::server::set_model_identity(full);
     EXPECT(tona::server::model_id() == "qwen3.8-flash-next-gsq-rco");
     EXPECT(tona::server::model_display_name() == "Qwen3.8-Flash-Next GSQ-RCO (local)");
     tona::server::set_model_identity(identity_of(""));
+    EXPECT(tona::server::model_id() == tona::server::kDefaultModelId);
+}
+
+void test_dump_request() {
+    namespace fs = std::filesystem;
+    const tona::test::TempDir dir("http-dump");
+    tona::test::set_env("TONA_DUMP_DIR", dir.path().string().c_str());
+    httplib::Request req;
+    req.body = R"({"model":"test"})";
+    tona::server::dump_request(req);
+    tona::test::unset_env("TONA_DUMP_DIR");
+    int count = 0;
+    std::string body;
+    for (const auto& entry : fs::directory_iterator(dir.path())) {
+        count++;
+        std::ifstream f(entry.path());
+        std::ostringstream ss;
+        ss << f.rdbuf();
+        body = ss.str();
+    }
+    EXPECT(count == 1 && body == req.body);
 }
 
 void test_sse() {
@@ -192,6 +220,7 @@ int main() {
         test_ids();
         test_clock_text();
         test_model_identity();
+        test_dump_request();
         test_sse();
         test_error_body();
         test_drain_collects_all_pieces();

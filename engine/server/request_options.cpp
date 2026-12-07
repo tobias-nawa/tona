@@ -44,11 +44,9 @@ int think_budget_of(const std::string& effort) {
     return it == table.end() ? -1 : it->second;
 }
 
-// Sampling of the request. Without a temperature (Claude Code sends none; the Anthropic API then means T 1) Qwen's
-// recommendation: with thinking T 1.0 / top_p 0.95 / top_k 20, without T 0.7 / 0.8 / 20; the request's top_p and
-// top_k still apply. Greedy with thinking runs into loops (6 of 8 hard tasks,
-// research/measurements/2026-10-26-effort.md). TONA_TEMPERATURE fixes the default (0: greedy as until October 2026)
-Sampling sampling_of(const Request& q) {
+// Sampling of the request. Without an explicit temperature (or TONA_TEMPERATURE), each model family's ChatFormat
+// supplies its own default_sampling(thinking); explicit request top_p and top_k still apply.
+Sampling sampling_of(const Request& q, const ChatFormat* chat) {
     static const double t_env = tona::env::number("TONA_TEMPERATURE", NAN);  // NaN: unset
     Sampling s;
     s.top_p = q.top_p > 0 && q.top_p <= 1 ? q.top_p : 1;
@@ -59,9 +57,12 @@ Sampling sampling_of(const Request& q) {
     } else if (!std::isnan(t_env)) {
         s.temperature = (float)t_env;
     } else {
-        s.temperature = q.thinking ? 1.0f : 0.7f;
-        if (s.top_p >= 1) s.top_p = q.thinking ? 0.95f : 0.8f;
-        if (s.top_k == 0) s.top_k = 20;
+        const DefaultSampling d =
+            chat ? chat->default_sampling(q.thinking)
+                 : (q.thinking ? DefaultSampling{0.8f, 0.95f, 40} : DefaultSampling{0.7f, 0.9f, 40});
+        s.temperature = d.temperature;
+        if (s.top_p >= 1) s.top_p = d.top_p;
+        if (s.top_k == 0) s.top_k = d.top_k;
     }
     return s;
 }
@@ -78,10 +79,10 @@ std::string role_effort(const std::string& role, const std::string& effort) {
     return it == table.end() ? effort : it->second;
 }
 
-void configure_job(Job& job, const Request& q) {
+void configure_job(Job& job, const Request& q, const ChatFormat* chat) {
     job.max_tokens = q.max_tokens;
     if (q.warm) job.warm = true, job.role = "warm";
-    job.smp = sampling_of(q);
+    job.smp = sampling_of(q, chat);
     // The text mark (watermark/mark.h) rides on sampling: greedy output has no draw to carry it. There is no switch for
     // it in the request, the code and tool call exemptions are inside the sampler (research/88-text-watermark.md).
     job.smp.mark = job.smp.temperature > 0, job.smp.start_in_think = q.thinking;

@@ -42,11 +42,11 @@ void test_claude_settings_and_order() {
     EXPECT(cmd.program == "claude");
     EXPECT(env_of(cmd, "ANTHROPIC_BASE_URL") == "http://127.0.0.1:8676");
     EXPECT(env_of(cmd, "ANTHROPIC_AUTH_TOKEN") == "secretkey");
-    EXPECT(env_of(cmd, "ANTHROPIC_MODEL") == "qwen3.8-flash-next-coder");
-    EXPECT(env_of(cmd, "ANTHROPIC_DEFAULT_HAIKU_MODEL") == "qwen3.8-flash-next-coder");
-    EXPECT(env_of(cmd, "ANTHROPIC_DEFAULT_SONNET_MODEL") == "qwen3.8-flash-next-coder");
-    EXPECT(env_of(cmd, "ANTHROPIC_DEFAULT_OPUS_MODEL") == "qwen3.8-flash-next-coder");
-    EXPECT(env_of(cmd, "ANTHROPIC_CUSTOM_MODEL_OPTION") == "qwen3.8-flash-next-coder");
+    EXPECT(env_of(cmd, "ANTHROPIC_MODEL") == "local-model");
+    EXPECT(env_of(cmd, "ANTHROPIC_DEFAULT_HAIKU_MODEL") == "local-model");
+    EXPECT(env_of(cmd, "ANTHROPIC_DEFAULT_SONNET_MODEL") == "local-model");
+    EXPECT(env_of(cmd, "ANTHROPIC_DEFAULT_OPUS_MODEL") == "local-model");
+    EXPECT(env_of(cmd, "ANTHROPIC_CUSTOM_MODEL_OPTION") == "local-model");
     EXPECT(env_of(cmd, "ANTHROPIC_CUSTOM_MODEL_OPTION_NAME") == c.model_name);
     EXPECT(env_of(cmd, "ANTHROPIC_CUSTOM_HEADERS") == "X-Tona-Project: shop");
     EXPECT(env_of(cmd, "CLAUDE_CODE_MAX_CONTEXT_TOKENS") == "262144");
@@ -156,11 +156,13 @@ void test_pi_keeps_the_other_providers() {
     EXPECT(t["apiKey"] == "$TONA_API_KEY" && t["headers"]["X-Tona-Project"] == "$TONA_PROJECT");
     EXPECT(t["models"][0]["contextWindow"] == 262144 && t["models"][0]["maxTokens"] == 16384);
     const std::vector<std::string> want = {
-        "--model", "tona/qwen3.8-flash-next-coder", "--append-system-prompt", c.hint_text, "--thinking", "medium", "-p",
-        "go"};
+        "--model", "tona/local-model", "--append-system-prompt", c.hint_text, "--thinking", "medium", "-p", "go"};
     EXPECT(cmd.program == "pi" && cmd.args == want);
     AgentCommand own;
     EXPECT(pi_command(c, {"--thinking", "high"}, own).empty() && !has_arg(own, "medium"));
+    c.settings.effort = "high";
+    AgentCommand high;
+    EXPECT(pi_command(c, {}, high).empty() && has_arg(high, "--thinking") && has_arg(high, "high"));
 
     std::ofstream(file) << "not json";  // a file that cannot be read is left alone
     AgentCommand broken;

@@ -27,11 +27,16 @@ import sys
 
 from common import CPP_SUFFIXES, fail_if_empty, gate_files, repo_root, report
 
+ARCH_SUFFIXES = (*CPP_SUFFIXES, ".cuh", ".mm", ".metal")
 KERNEL_HEADER = re.compile(
-    r"^engine/backends/hip/(?:kernels/(?:[^/]+/)?|models/[^/]+/)(mega_op_[^/]+|matvec_[^/]+|mega_kernel)\.h$"
+    r"^engine/backends/(?:"
+    r"hip/(?:kernels/(?:[^/]+/)?|models/[^/]+/)(?:mega_op_[^/]+|matvec_[^/]+|mega_kernel)\.h"
+    r"|cuda/(?:kernels/(?:[^/]+/)?|models/[^/]+/kernels/)[^/]+\.(?:h|cuh)"
+    r"|metal/kernels/[^/]+\.(?:h|metal)"
+    r")$"
 )
 # The model module a kernel header belongs to: it may include its own module, never another
-OWN_MODULE = re.compile(r"^engine/backends/hip/models/([^/]+)/")
+OWN_MODULE = re.compile(r"^engine/backends/(hip|cuda|metal)/(?:models|arch)/([^/]+)/")
 # Where an architecture is mapped to its code: the one `switch` of the model layer, the registry, the factories
 MAPPING_FILE = re.compile(
     r"^engine/models/(model_registry|arch)\.[^/]+$|^engine/core/registry\.[^/]+$|/[^/]*factory[^/]*$"
@@ -68,7 +73,15 @@ def kernel_header_problems(f: str, code: str) -> list[str]:
         for m in ARCH_ID.finditer(code)
     ]
     own = OWN_MODULE.match(f)
-    mine = (f"backends/hip/models/{own.group(1)}/", f"models/{own.group(1)}/") if own else ()
+    mine = (
+        (
+            f"backends/{own.group(1)}/models/{own.group(2)}/",
+            f"backends/{own.group(1)}/arch/{own.group(2)}/",
+            f"models/{own.group(2)}/",
+        )
+        if own
+        else ()
+    )
     problems += [
         f"{f}:{line_of(code, m.start())}: kernel header includes {m.group(1)} (an architecture header)"
         for m in INCLUDE.finditer(code)
@@ -101,7 +114,7 @@ def file_problems(f: str, text: str) -> list[str]:
 
 def main() -> int:
     root = repo_root()
-    files, explicit = gate_files(sys.argv[1:], CPP_SUFFIXES)
+    files, explicit = gate_files(sys.argv[1:], ARCH_SUFFIXES)
     files = [f for f in files if f.startswith("engine/")]
     if not explicit:
         fail_if_empty(files, "arch-isolation")

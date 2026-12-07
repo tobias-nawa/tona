@@ -1,7 +1,7 @@
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
 # CUDA backend (NVIDIA sm_80, sm_86, sm_89, sm_120), included by engine/CMakeLists.txt with -DTONA_BACKEND_CUDA=ON
-# (tier 3, off by default). One static library; the programs link it through tona_backends (backends/module.cmake).
+# (off by default). One static library; the programs link it through tona_backends (backends/module.cmake).
 set_directory_properties(PROPERTIES COMPILE_OPTIONS "")
 set(TONA_CUDA_ARCHS "80;86;89;120" CACHE STRING "CUDA SM architectures for tona_backend_cuda")
 set(CMAKE_CUDA_ARCHITECTURES ${TONA_CUDA_ARCHS})

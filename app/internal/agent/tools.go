@@ -17,7 +17,7 @@ func tool(name, desc, params string) engine.Tool {
 	return engine.Tool{Type: "function", Function: engine.ToolDef{Name: name, Description: desc, Parameters: json.RawMessage(params)}}
 }
 
-const pathDoc = `Page path such as "Customers/Keller GmbH": page names joined by "/", without ".md".`
+const pathDoc = `Page path such as "Customers/Acme Corp": page names joined by "/", without ".md".`
 
 // Tools returns the function list sent to the engine.
 func Tools() []engine.Tool {

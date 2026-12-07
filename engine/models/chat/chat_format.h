@@ -15,6 +15,13 @@
 
 namespace tona::server {
 
+// Model-family sampling defaults used when a request omits temperature (overridden by TONA_TEMPERATURE)
+struct DefaultSampling {
+    float temperature = 0.7f;
+    float top_p = 0.9f;
+    int top_k = 40;
+};
+
 class ChatFormat {
 public:
     virtual ~ChatFormat() = default;
@@ -39,6 +46,10 @@ public:
     // Generation-prompt suffix stripped when the turn becomes history (e.g. Kolibri's empty <think> block with thinking
     // off): the prompt cache saves its restore point right before this suffix so follow-up turns reuse the prefix.
     virtual std::string_view ephemeral_suffix() const { return ""; }
+    // Model-family sampling defaults when a request does not pass an explicit temperature.
+    virtual DefaultSampling default_sampling(bool thinking) const {
+        return thinking ? DefaultSampling{0.8f, 0.95f, 40} : DefaultSampling{0.7f, 0.9f, 40};
+    }
 };
 
 // The format of a family; throws if the build has none for it yet

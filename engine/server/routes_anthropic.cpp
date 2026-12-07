@@ -1,11 +1,8 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Anthropic API: POST /v1/messages (plain and streamed) and /v1/messages/count_tokens
-#include <atomic>
 #include <format>
-#include <fstream>
 
-#include "base/env.h"
 #include "models/chat/chat_tokens.h"
 #include "server/http_util.h"
 #include "server/request_options.h"
@@ -25,14 +22,6 @@ json stop_sequence(const Job& j) { return j.stop_seq.empty() ? json(nullptr) : j
 
 json tool_use_block(const OutputParser::Event& e) {
     return {{"type", "tool_use"}, {"id", rand_id("toolu_")}, {"name", e.call.name}, {"input", e.call.args}};
-}
-
-// TONA_DUMP_DIR: every request as a file (time, running number), to replay and analyze
-void dump_request(const httplib::Request& req) {
-    const char* dd = tona::env::text("TONA_DUMP_DIR");
-    if (!dd) return;
-    static std::atomic<int> nreq{0};
-    std::ofstream(std::format("{}/{}-{:04d}.json", dd, hms(), nreq++)) << req.body;
 }
 
 // Parse the body into q and the job's origin and prompt; on an invalid request answers 400 and returns false
@@ -255,7 +244,7 @@ void handle_messages(ServerContext& ctx, const httplib::Request& req, httplib::R
             res, 400,
             anthropic_error("invalid_request_error", std::format("prompt is too long: {} tokens > {} maximum",
                                                                  job->prompt.size() + 8, slot->engine->max_ctx())));
-    configure_job(*job, q);
+    configure_job(*job, q, slot->chat);
     slot->engine->submit(job);
     const std::string id = rand_id("msg_");
     if (!q.stream) return respond_plain(*job, q, id, *slot->chat, req, res);

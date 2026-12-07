@@ -9,6 +9,7 @@
 
 #include "client/views/term.h"
 #include "client/views/text.h"
+#include "core/sys.h"
 
 namespace tona::client {
 
@@ -98,8 +99,28 @@ std::vector<Conversation> running_conversations(const UiState& s) {
 }
 
 std::string agent_name(int agent) {
-    static const char* names[] = {"claude", "opencode", "junie", "pi"};
+    static const char* names[] = {"claude", "junie", "opencode", "pi"};
     return names[std::clamp(agent, 0, 3)];
+}
+
+bool agent_supports_tools(int agent) {
+    const std::string name = agent_name(agent);
+    return name == "claude" || name == "opencode";
+}
+
+bool agent_supports_effort(int agent) {
+    const std::string name = agent_name(agent);
+    return name == "claude" || name == "pi";
+}
+
+int default_agent(const std::function<bool(const std::string&)>& has_bin) {
+    for (int i = 0; i < 4; i++)
+        if (has_bin(agent_name(i))) return i;
+    return 0;
+}
+
+int default_agent() {
+    return default_agent([](const std::string& name) { return install::which(name).has_value(); });
 }
 
 std::string api_key_display(const UiState& s) {
@@ -127,8 +148,9 @@ std::string shown_path(const std::string& path) {
 std::string agent_command(const UiState& s) {
     const AgentForm& f = s.agents;
     std::string cmd;
-    if (!f.all_tools) cmd += "TONA_TOOLS=lean ";
-    if (f.effort != 1) cmd += std::string("TONA_EFFORT=") + (f.effort == 0 ? "low" : "high") + " ";
+    if (!f.all_tools && agent_supports_tools(f.agent)) cmd += "TONA_TOOLS=lean ";
+    if (f.effort != 1 && agent_supports_effort(f.agent))
+        cmd += std::string("TONA_EFFORT=") + (f.effort == 0 ? "low" : "high") + " ";
     cmd += "tona " + agent_name(f.agent);
     if (!f.project.empty()) cmd += " " + shown_path(f.project);
     return cmd;

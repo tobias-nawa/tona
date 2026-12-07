@@ -22,6 +22,10 @@ public:
     // Nemotron 2 and 3 are trained for budget control by appending </think> (arXiv 2512.20856); no trained sentence
     // like the Qwen docs' exists, so with_message makes no difference
     std::string think_close(bool with_message) const override;
+    // data/modeldb/models/nemotron-3.5-bolt-74b-a9b-24gb.json: recommended sampling 1.0 / 0.95
+    DefaultSampling default_sampling(bool thinking) const override {
+        return thinking ? DefaultSampling{1.0f, 0.95f, 0} : DefaultSampling{0.7f, 0.95f, 0};
+    }
 };
 
 }  // namespace tona::server

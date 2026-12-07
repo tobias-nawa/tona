@@ -144,6 +144,17 @@ void stream_completion(Job& job, const Request& q, const Identity& who, const Ch
         sink.done();
         return;
     }
+    std::string early;  // error before the first token; job.error is only final once done, and read under mu
+    {
+        std::lock_guard lk(job.mu);
+        if (job.done) early = job.error;
+    }
+    if (!early.empty()) {
+        const std::string s = sse("", {{"error", {{"message", early}, {"type", "server_error"}}}});
+        sink.write(s.data(), s.size());
+        sink.done();
+        return;
+    }
     const auto parser = fmt.make_parser(q.thinking, q.tools);
     OutputParser& p = *parser;
     prime(p, q, &fmt);
@@ -177,6 +188,7 @@ void stream_completion(Job& job, const Request& q, const Identity& who, const Ch
 }
 
 void handle_completions(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
+    dump_request(req);
     ModelSlot* slot = resolve_request_slot(ctx, req.body, res, true);
     if (!slot) return;
     const auto lease = acquire_request_lease(*slot, res, true);
@@ -190,7 +202,7 @@ void handle_completions(ServerContext& ctx, const httplib::Request& req, httplib
                             std::format("This model's maximum context length is {} tokens. However, your "
                                         "messages resulted in {} tokens.",
                                         slot->engine->max_ctx(), job->prompt.size() + 8));
-    configure_job(*job, q);
+    configure_job(*job, q, slot->chat);
     slot->engine->submit(job);
     const Identity who{
         rand_id("chatcmpl-"),

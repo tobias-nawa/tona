@@ -9,7 +9,7 @@ import "strings"
 func system(page string) string {
 	var b strings.Builder
 	b.WriteString("You are the notes assistant of Tona. The user keeps notes as Markdown pages in a tree. ")
-	b.WriteString("A page path is the page names joined by \"/\", for example \"Customers/Keller GmbH\", without \".md\". ")
+	b.WriteString("A page path is the page names joined by \"/\", for example \"Customers/Acme Corp\", without \".md\". ")
 	b.WriteString("Use the functions to search, read and change pages. Read a page before you change it, and keep what the user did not ask you to change. ")
 	b.WriteString("Links between pages are relative Markdown links; rename_page and move_page keep them working. ")
 	b.WriteString("Write Markdown; a table uses pipes and a header row. ")

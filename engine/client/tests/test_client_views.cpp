@@ -129,7 +129,7 @@ void test_models_page() {
     EXPECT(has(t, "Enter switches to Ornith. Tona asks first, 2 conversations are running."));
     s.switching_from = "coder-iq1_m", s.switching_to = "ornith-1.5-35b-a3b";
     s.server = parse_status(nlohmann::json::parse(read_text(g_data + "/status-loading.json")), true, "");
-    EXPECT(has(plain(render(s)), "Ornith is loading, 80 %") && has(plain(render(s)), "Esc cancels, Coder stays"));
+    EXPECT(has(plain(render(s)), "Ornith is loading, 80%") && has(plain(render(s)), "Esc cancels, Coder stays"));
     dump("models", lines);
 }
 
@@ -139,7 +139,7 @@ void test_agents_and_settings_pages() {
     Lines lines = render(s);
     expect_fits(lines, 80, 24);
     std::string t = plain(lines);
-    EXPECT(has(t, "(•) Claude Code") && has(t, "found: Rust 81 %, Shell 12 %"));
+    EXPECT(has(t, "(•) Claude Code") && has(t, "found: Rust 81%, Shell 12%"));
     EXPECT(has(t, "Suggestion: Ornith suits Rust better.") && has(t, "key w"));
     EXPECT(has(t, "Command: tona claude ~/projects/sensor-daemon"));
     EXPECT(!has(t, "Tona never switches") && !has(t, "Enter starts."));
@@ -251,7 +251,7 @@ void test_dialogs() {
     lines = render(s);
     expect_fits(lines, 80, 24);
     t = plain(lines);
-    EXPECT(has(t, "Close the centre") && has(t, "Close the centre only, the server keeps running"));
+    EXPECT(has(t, "Close the center") && has(t, "Close the center only, the server keeps running"));
     EXPECT(has(t, "2 running conversations are cut") && has(t, "22 GB main memory"));
     EXPECT(has(t, "[ ] Remember my choice and do not ask again"));
     dump("close", lines);
@@ -274,7 +274,7 @@ void test_download_dialog_shows_the_licence() {
     const Lines lines = render(s);
     expect_fits(lines, 80, 24);
     const std::string t = plain(lines);
-    EXPECT(has(t, "Download Ornith?") && has(t, "Licence") && has(t, "Qwen Community License 1.0"));
+    EXPECT(has(t, "Download Ornith?") && has(t, "License") && has(t, "Qwen Community License 1.0"));
     EXPECT(has(t, "https://example.org/LICENSE") && has(t, "Condition") && has(t, "needs its own licence."));
     // a download cuts nothing: none of the lines of the other dialogs
     EXPECT(!has(t, "are running and are cut") && !has(t, "No conversation is running."));
@@ -447,10 +447,19 @@ void test_direct_api_and_pi_selector() {
     // [v] toggles reveal on Agents (leaving vim-up 'k' free for navigation)
     handle_key(s, {KeyCode::Char, 'v'});
     EXPECT(s.show_api_key && has(plain(render(s)), "abcd11112222wxyz  [v] hide"));
-    // Selecting Pi via Right x3 produces `tona pi`
+    // Selecting Pi via Right x3 produces `tona pi`, hides Tools, and shows Thinking; OpenCode shows skills and hides
+    // Thinking
     s.agents.field = AgentForm::Agent;
-    for (int i = 0; i < 3; i++) handle_key(s, {KeyCode::Right, 0});
+    handle_key(s, {KeyCode::Right, 0});  // Junie
+    const std::string junie = plain(render(s));
+    EXPECT(!has(junie, "Tools") && !has(junie, "Thinking"));
+    handle_key(s, {KeyCode::Right, 0});  // OpenCode
+    const std::string opencode = plain(render(s));
+    EXPECT(has(opencode, "external skills") && !has(opencode, "Thinking"));
+    handle_key(s, {KeyCode::Right, 0});  // Pi
+    const std::string pi = plain(render(s));
     EXPECT(agent_name(s.agents.agent) == "pi" && has(agent_command(s), "tona pi"));
+    EXPECT(!has(pi, "Tools") && has(pi, "Thinking"));
     // [v] toggles hide on Settings too, plus off/empty/short key states
     s.tab = Tab::Settings;
     EXPECT(has(plain(render(s)), "abcd11112222wxyz  [v] hide"));

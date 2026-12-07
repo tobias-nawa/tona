@@ -16,9 +16,9 @@ using tona::server::Request;
 
 namespace {
 
-std::unique_ptr<Job> configured(const Request& q) {
+std::unique_ptr<Job> configured(const Request& q, const tona::server::ChatFormat* chat = nullptr) {
     auto j = std::make_unique<Job>();  // a Job holds atomics and a mutex: it cannot be copied or moved
-    tona::server::configure_job(*j, q);
+    tona::server::configure_job(*j, q, chat);
     return j;
 }
 
@@ -28,25 +28,45 @@ Request request(bool thinking) {
     return q;
 }
 
-void test_qwen_defaults_without_a_temperature() {
-    const auto t = configured(request(true));
-    EXPECT(t->smp.temperature == 1.0f && t->smp.top_p == 0.95f && t->smp.top_k == 20);
-    const auto n = configured(request(false));
-    EXPECT(n->smp.temperature == 0.7f && n->smp.top_p == 0.8f && n->smp.top_k == 20);
+void expect_defaults(bool thinking, const tona::server::ChatFormat* fmt, float temp, float top_p, int top_k) {
+    const auto j = configured(request(thinking), fmt);
+    EXPECT(j->smp.temperature == temp && j->smp.top_p == top_p && j->smp.top_k == top_k);
+}
+
+void test_per_format_defaults_without_a_temperature() {
+    // Neutral fallback when no ChatFormat is supplied (or for Kolibri / Inkling)
+    expect_defaults(true, nullptr, 0.8f, 0.95f, 40);
+    expect_defaults(false, nullptr, 0.7f, 0.9f, 40);
+
+    // Qwen3 / Qwen4 formats keep Qwen's documented sampling defaults
+    for (tona::ChatFamily fam : {tona::ChatFamily::Qwen3Coder, tona::ChatFamily::Qwen35, tona::ChatFamily::Qwen4}) {
+        const auto& fmt = tona::server::chat_format(fam);
+        expect_defaults(true, &fmt, 1.0f, 0.95f, 20);
+        expect_defaults(false, &fmt, 0.7f, 0.8f, 20);
+    }
+
+    // Ministral 3 uses Mistral's low-temperature instruct default without top_k truncation
+    expect_defaults(false, &tona::server::chat_format(tona::ChatFamily::Mistral3), 0.15f, 1.0f, 0);
+
+    // Nemotron Bolt uses 1.0 / 0.95 with thinking and 0.7 / 0.95 without
+    const auto& nemo = tona::server::chat_format(tona::ChatFamily::Nemotron);
+    expect_defaults(true, &nemo, 1.0f, 0.95f, 0);
+    expect_defaults(false, &nemo, 0.7f, 0.95f, 0);
 }
 
 void test_request_values_win() {
+    const auto& qwen = tona::server::chat_format(tona::ChatFamily::Qwen3Coder);
     Request q = request(true);
     q.top_p = 0.5f, q.top_k = 7, q.seed = 99;
-    auto j = configured(q);
+    auto j = configured(q, &qwen);
     EXPECT(j->smp.temperature == 1.0f && j->smp.top_p == 0.5f && j->smp.top_k == 7 && j->smp.seed == 99);
     q.temperature = 0.3f;
-    j = configured(q);
+    j = configured(q, &qwen);
     // An explicit temperature switches the recommended defaults off
     EXPECT(j->smp.temperature == 0.3f && j->smp.top_p == 0.5f && j->smp.top_k == 7);
     q = request(false);
     q.temperature = 0;
-    j = configured(q);
+    j = configured(q, &qwen);
     EXPECT(j->smp.temperature == 0 && j->smp.top_p == 1 && j->smp.top_k == 0);  // greedy
 }
 
@@ -126,7 +146,7 @@ int main(int argc, char** argv) {
         if (fixed) {
             test_fixed_default_temperature();
         } else {
-            test_qwen_defaults_without_a_temperature();
+            test_per_format_defaults_without_a_temperature();
             test_request_values_win();
             test_out_of_range_values();
         }

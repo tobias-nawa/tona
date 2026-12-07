@@ -1,6 +1,6 @@
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
-# Metal backend (Apple silicon), included by engine/CMakeLists.txt with -DTONA_BACKEND_METAL=ON (tier 3, off by
+# Metal backend (Apple silicon), included by engine/CMakeLists.txt with -DTONA_BACKEND_METAL=ON (off by
 # default). One static library; tona-server and tona-check link it. The kernels are compiled at build time into
 # tona.metallib next to the programs (xcrun metal; needs `xcodebuild -downloadComponent MetalToolchain`).
 enable_language(OBJCXX)

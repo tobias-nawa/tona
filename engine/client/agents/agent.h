@@ -29,9 +29,9 @@ struct AgentContext {
     bool vision = false;  // the server reads images (/v1/models): the agent may attach them
     int64_t n_ctx = 0;    // context size of the server (/health); 0 when it did not say
     std::string key = "local";
-    // The Coder's values are the fallback when the server does not name its model (/v1/models)
-    std::string model_id = "qwen3.8-flash-next-coder";
-    std::string model_name = "Qwen3.8 Flash Next Coder (tona)";
+    // Neutral fallback when the server does not name its model (/v1/models)
+    std::string model_id = "local-model";
+    std::string model_name = "Local model (tona)";
     std::string project;    // folder name of the working directory, sent as X-Tona-Project
     std::string hint_file;  // the note every agent gets in its instructions (write_hint)
     std::string hint_text;  // the same text
