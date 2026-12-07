@@ -86,8 +86,8 @@
   transition: border-color 110ms ease, background-color 110ms ease;
 }
 .doc-btn:hover:not(:disabled) { border-color: var(--petrol); background: var(--hover); }
-.doc-btn.primary { background: var(--petrol); border-color: var(--petrol); color: #ffffff; }
-.doc-btn.primary:hover:not(:disabled) { background: var(--teal); border-color: var(--teal); }
+.doc-btn.primary { background: var(--cta); border-color: var(--cta); color: #ffffff; }
+.doc-btn.primary:hover:not(:disabled) { background: var(--cta-hover); border-color: var(--cta-hover); }
 
 .doc-detail-body { padding: 18px 24px 28px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
 .doc-detail-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
@@ -100,10 +100,10 @@
 .doc-field label { font-size: 12px; font-weight: 600; color: var(--muted); }
 .doc-field input, .doc-field select {
   width: 100%; padding: 7px 10px; border: 1px solid var(--line-strong); border-radius: 8px;
-  background: var(--canvas); font-size: 14px; color: var(--ink);
+  background: var(--input-bg); font-size: 14px; color: var(--ink);
 }
 .doc-field input:focus, .doc-field select:focus {
-  border-color: var(--teal); outline: none; box-shadow: 0 0 0 3px rgba(14, 124, 123, 0.12);
+  border-color: var(--teal); outline: none; box-shadow: 0 0 0 3px var(--teal-ring);
 }
 .doc-form-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding-top: 4px; }
 .doc-ver { margin-left: auto; font-family: var(--mono); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }

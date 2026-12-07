@@ -12,6 +12,7 @@ import { Notes } from "./notes.js";
 import { Scheduled } from "./scheduled.js";
 import { Search } from "./search.js";
 import { Sources } from "./sources.js";
+import { initTheme } from "./theme.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -299,6 +300,7 @@ function dialogs() {
 }
 
 async function start() {
+  initTheme();
   if (!(await signIn())) {
     $("signin").hidden = false;
     return;

@@ -10,6 +10,7 @@ from compact_views import COMPACT
 from harness import Checker, expect, settle, shot, wait_until
 from live_views import LIVE
 from sources_views import SOURCES
+from theme_views import THEME
 
 WAIT = 15000  # ms: a view that does not appear in this time is broken
 
@@ -371,16 +372,6 @@ def test_notes_chat_stays_on_screen(env: Env) -> None:
     expect(page.locator("#note-chat-input").is_visible(), "the message field stays on screen")
 
 
-def test_light_only(env: Env) -> None:
-    """The app has one theme. A browser set to dark must not turn it into an unreadable page."""
-    page = env.open()
-    light = page.evaluate("getComputedStyle(document.body).backgroundColor + getComputedStyle(document.body).color")
-    page.emulate_media(color_scheme="dark")
-    dark = page.evaluate("getComputedStyle(document.body).backgroundColor + getComputedStyle(document.body).color")
-    expect(light == dark, f"colours change with the browser theme: {light} vs {dark}")
-    env.shot(page, "dark-browser")
-
-
 def test_scheduled(env: Env) -> None:
     """Scheduled list, filters, plain-words quick add preview, and pause/done at desktop and phone widths."""
     page = env.open()
@@ -449,7 +440,7 @@ ALL = [
     test_engine_banner,
     test_scheduled,
     test_model_download_card,
-    test_light_only,
+    *THEME,
     *LIVE,
     *COMPACT,
     *SOURCES,
