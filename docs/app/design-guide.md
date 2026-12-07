@@ -1,48 +1,81 @@
 # Tona app design guide
 
-Visual rules for `tona-app` (`app/web/`): a calm, single-theme light workspace grounded in deep Petrol `#0f3b3e`,
-crisp white, `Schibsted Grotesk`, and `JetBrains Mono`.
+Visual and interaction rules for `tona-app` (`app/web/`): a crisp, white desktop and web workspace grounded in neutral
+surfaces, the canonical light-mode Tuna logo (`docs/brand/tona-logo-light.svg`), `Schibsted Grotesk`, and
+`JetBrains Mono`.
 
-## Core principles
+## Spatial concept
 
-1. **Floating white sheet in a Petrol frame.** On desktop (`>= 1024px`), a `#ffffff` main sheet (`12px` radius, subtle
-   shadow) sits inside a deep Petrol `#0f3b3e` sidebar frame.
-2. **No orange, amber, or yellow.** Never use `#e9a23b` or warm amber tones. Focus rings use Signal Teal `#0e7c7b`
-   with a soft teal halo (`rgba(14, 124, 123, 0.14)`). Local status indicators use `#0e7c58` (or `#34d399` on Petrol).
-3. **No pastel pill soup or vanity KPI cards.** Keep surfaces crisp (`#ffffff`, `#f7f9f9`, `#eff3f3`) with hairline
-   dividers (`rgba(15, 59, 62, 0.10)`). Show status with a quiet dot and sentence-case text.
-4. **Chat-first workspace.** Centered reading flow, deep Petrol `#0f3b3e` user bubbles with white text, structured
-   answers, and a floating bottom composer dock.
-5. **No AI tropes.** No sparkles, purple gradients, frosted-glass cards, or emoji as UI icons.
-6. **Tabular numerals.** Apply `font-variant-numeric: tabular-nums` to counts, dates, versions, sizes, and rates.
-7. **Strict CSP.** Keep `app/web/` free of inline scripts, inline styles, and `innerHTML`.
+1. **One full-height sidebar, no global topbar.** On desktop (`>= 768px`), a `244px` neutral `#f7f7f8` rail runs from
+   top to bottom with a `1px` `#e9e9ec` edge. It holds the Tuna logo at the top, a single borderless navigation list
+   (`New chat`, `Search`, `Notes`, `Sources`, `Scheduled`), the `Recents` list, and a quiet `Settings` footer (show
+   connection status only when the engine is offline or needs action). Never stack a global topbar across the top of
+   the app over per-column headers.
+2. **Maximum white reading space.** The main column is `#ffffff` with a quiet, borderless `48px` header (title, `...`
+   menu for secondary actions like Rename and Delete, and a single canvas toggle when a document is attached). Keep
+   reading prose centered around `680px` max width at `15px` (`1.65` line height).
+3. **Collapsible document canvas.** Keep the right-hand canvas closed by default so conversations stay wide and legible.
+   Open it side-by-side (`44%` width, `320px` to `520px`) on click from an inline document card or the header button.
+4. **Integrated composer.** Place file attach and the model selector quietly inside the bottom row of the floating
+   composer, paired with the one primary Petrol send action on the right.
 
-## Color tokens (WCAG 2.2 AA+)
+## Color rules (60-30-10, WCAG 2.2 AA+)
+
+- **60% achromatic neutral surfaces:** pure `#ffffff` main canvas and true neutral `#f7f7f8` / `#f3f3f5` secondary
+  surfaces. Never wash backgrounds, borders, or message bubbles in pale teal or pastel green tints.
+- **30% sharp typographic contrast:** near-black `#111214` primary text, neutral `#525760` secondary text, `#8a8f99`
+  metadata, and crisp `1px` neutral borders (`#e9e9ec`, `#d8d9de`).
+- **10% bold brand accents (derived directly from `tona-logo-light.svg`):**
+  - Deep Petrol `#0f3b3e` for the primary send action, wordmark, and active brand emphasis. Never place two heavy dark
+    Petrol blocks next to each other (such as a dark `New chat` button directly above a dark active chat row).
+  - Signal Teal `#0e7c7b` for focus rings, links, `+` icon, active counts, and quiet status cues.
+  - Zero neon mint (`#34d399`), orange, amber, or yellow in light UI chrome (bright mint belongs only to the 1-pixel
+    eye inside the Tuna mark, never as a UI dot or badge on white).
 
 | Token | Value | Role |
 |---|---|---|
-| `--petrol` | `#0f3b3e` | Desktop sidebar shell, primary actions, user message bubbles |
-| `--petrol-dark` | `#0a2a2d` | Primary action hover |
-| `--teal` | `#0e7c7b` | Focus rings, notices, interactive accents, search highlights |
-| `--canvas` | `#ffffff` | Floating main workspace sheet |
-| `--surface` | `#f7f9f9` | Subtle fills, code blocks, secondary controls |
-| `--hover` | `#eff3f3` | Quiet list and row hover |
-| `--ink` | `#0f1718` | Primary headings and body text |
-| `--ink-soft` | `#4b5a5c` | Secondary copy, assistant prose, detail notes |
-| `--muted` | `#5a6a6c` | Metadata, timestamps, labels |
-| `--line` | `rgba(15, 59, 62, 0.10)` | Hairline dividers and card edges |
-| `--line-strong` | `rgba(15, 59, 62, 0.18)` | Composer and input borders |
-| `--ok` | `#0e7c58` | Live local indicator and verified state |
+| `--canvas` | `#ffffff` | Primary reading and writing surface |
+| `--rail` | `#f7f7f8` | Full-height navigation rail and subtle code/panel fills |
+| `--surface` | `#f3f3f5` | Borderless user message tint and hover/active fills |
+| `--hover` | `#ececef` | Quiet row and icon hover |
+| `--active` | `#e8e9ec` | Active sidebar item fill |
+| `--line` | `#e9e9ec` | Hairline structural dividers |
+| `--line-strong` | `#d8d9de` | Composer and interactive control borders |
+| `--ink` | `#111214` | Primary headings and body text |
+| `--ink-soft` | `#4a4e56` | Secondary copy and list text |
+| `--muted` | `#7b808a` | Timestamps, shortcuts, and quiet metadata |
+| `--petrol` | `#0f3b3e` | Primary focal action (send button), wordmark, inline code ink |
+| `--teal` | `#0e7c7b` | Focus rings (`rgba(14, 124, 123, 0.12)` halo), links, icons, status |
 | `--danger` | `#c42b23` | Destructive actions and errors |
 
-## Typography
+## Anti-AI-slop rules
 
-- **UI and prose:** `Schibsted Grotesk` (`400`–`700`, tight `-0.02em` heading tracking, sentence case).
-- **Technical readouts:** `JetBrains Mono` with `tabular-nums` for shortcuts, logs, paths, and rates.
+- **No washed-out pastel tinting** across neutral surfaces or borders.
+- **No neon mint or emerald status dots** (`#34d399`, Tailwind `emerald-400`) on white or light surfaces. Do not show
+  permanent healthy-state indicators; surface status only when something is offline or needs attention.
+- **No bordered button chrome bars** (`[Search] [Scheduled] [Settings]` boxes in a topbar). Use borderless nav rows
+  with `1.5px` monoline SVG icons.
+- **No decorative pills, vanity badges, or card-in-card nesting** (no `Local`, `Runs on this PC`, `Private`, `v3 saved`,
+  or colored status dots next to document titles). Users already know Tona runs locally.
+- **No emoji as UI icons**, no purple gradients, no glassmorphism, no decorative drop shadows on flat cards.
+- **Code copy buttons never overlap code:** place the language label and `Copy` control in their own quiet top row
+  inside the code block, never `position: absolute` over `<pre>` lines.
 
-## Layout and responsive rules
+## Typography, motion, and engineering rules
 
-- **Desktop (`>= 1024px`):** `244px` Petrol sidebar + floating white main sheet (`12px` radius). Notes splits into
-  page content and right-hand assistant pane; Chat pairs with the Canvas pane.
-- **Phone (`360px`–`430px`):** Full-bleed white canvas, single-column views, `>= 44px` touch targets, `16px` inputs
-  (no iOS zoom), safe-area insets, bottom tab bar, zero horizontal scroll.
+- **Fonts:** `Schibsted Grotesk` (`400` to `600`, tight `-0.015em` headings, sentence case) and `JetBrains Mono` with
+  `font-variant-numeric: tabular-nums` for shortcuts, code, counts, and rates.
+- **Spacing and radii:** 4px/8px grid. `7px` radius for nav rows and icon buttons, `9px` to `10px` for send buttons and
+  code blocks, `16px` only for the floating composer and user message bubbles.
+- **Motion:** Transitions stay between `100ms` and `150ms` (never over `200ms`), animating only GPU-friendly properties
+  (`transform`, `opacity`, `color`, `background-color`, `border-color`). Respect `prefers-reduced-motion`.
+- **Accessibility and CSP:** Full keyboard navigation (`Ctrl+K`, `:focus-visible`), ARIA landmarks, WCAG 2.2 AA+
+  contrast, and strict CSP (zero inline scripts, zero inline styles, zero `innerHTML`).
+- **Phone (`360px` to `430px`):** Rail collapses into a slide-over drawer behind a header menu button (hidden on
+  desktop), canvas opens full-width, `>= 44px` touch targets, `16px` inputs (no iOS zoom), zero horizontal overflow.
+
+## Visual verification (mandatory before every review)
+
+Follow the `app-design` skill (`tools/agent_files/app-design.md`): render every UI change in real Chromium/Playwright
+at desktop (`1280x800`), compact (`900x720`), and phone (`400x820`) plus open-panel states, inspect every screenshot
+yourself, and fix every layout, truncation, overlap, or contrast defect before showing the result or opening a PR.
