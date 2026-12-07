@@ -103,8 +103,121 @@ static void diag_scan(const float* lg, int rows, size_t V) {
     }
 }
 
+void Generator::ensure_schema_vocab() {
+    if (!schema_vocab_.empty()) return;
+    std::vector<int32_t> excluded;
+    for (const int32_t id : {think_end_, im_start_, wm_tables_.think_open, wm_tables_.think_end, wm_tables_.call_open,
+                             wm_tables_.call_end})
+        if (id >= 0) excluded.push_back(id);
+    schema_vocab_ = schema::VocabIndex(tok_, static_cast<size_t>(m_.dims().vocab), stops_, excluded);
+}
+
+void Generator::advance_schema(schema::JsonSchemaConstrainer& cur, bool& in_think, int32_t token) const {
+    if (in_think) {
+        if (token == think_end_) in_think = false;
+        return;
+    }
+    const std::string_view piece = schema_vocab_.text(token);
+    if (!piece.empty()) cur.advance(piece);
+}
+
+int32_t Generator::pick_constrained_greedy(Stream& s, const schema::JsonSchemaConstrainer& cur, const float* lg) {
+    const size_t V = m_.dims().vocab;
+    cur.compute_mask(schema_vocab_, s.schema_mask);
+    return argmax_masked(lg, s.schema_mask.data(), V);
+}
+
+Dist Generator::make_constrained_dist(Stream& s, const schema::JsonSchemaConstrainer& cur, const float* lg) {
+    const size_t V = m_.dims().vocab;
+    cur.compute_mask(schema_vocab_, s.schema_mask);
+    const uint8_t* mask = s.schema_mask.data();
+    return make_dist_rows(lg, V, [mask](size_t i) { return mask[i] ? static_cast<int32_t>(i) : -1; }, s.smp);
+}
+
+int Generator::accept_constrained_sampled(Stream& s, schema::JsonSchemaConstrainer& base_cur, const float* lg,
+                                          int32_t& next) {
+    const size_t V = m_.dims().vocab;
+    const std::vector<int32_t>& blk = s.blk;
+    std::uniform_real_distribution<double> uni(0, 1);
+    watermark::Cursor wm_cur = s.wm_base;
+    schema::JsonSchemaConstrainer cur = base_cur;
+    bool in_think = s.schema_in_think;
+    int a = 0;
+    while (true) {
+        if (s.wm) wm_cur.advance(wm_tables_, blk[a]);
+        advance_schema(cur, in_think, blk[a]);
+        const float* row = lg + static_cast<size_t>(a) * V;
+        Dist D = in_think ? make_dist(row, V, s.smp) : make_constrained_dist(s, cur, row);
+        const Dist D0 = wm_stats_on() ? D : Dist{};
+        mark_dist(s, wm_cur, D, true);
+        if (a + 1 >= static_cast<int>(blk.size())) {
+            next = sample(D, s.rng);
+            mark_stats(s, D0, next);
+            break;
+        }
+        const Dist* Q = a < static_cast<int>(s.qd.size()) ? &s.qd[a] : nullptr;
+        if (uni(s.rng) * (Q ? Q->prob(blk[a + 1]) : 1.0) < D.prob(blk[a + 1])) {
+            mark_stats(s, D0, blk[a + 1]);
+            a++;
+            if (is_stop(blk[a])) {
+                next = blk[a];
+                break;
+            }
+            continue;
+        }
+        next = Q ? sample_residual(D, s.rng, *Q) : sample(D, s.rng, blk[a + 1]);
+        mark_stats(s, D0, next);
+        break;
+    }
+    base_cur = std::move(cur), s.schema_in_think = in_think;
+    return a;
+}
+
+int Generator::accept_constrained(Stream& s, schema::JsonSchemaConstrainer& base_cur, const float* lg, int32_t& next) {
+    const size_t V = m_.dims().vocab;
+    const std::vector<int32_t>& blk = s.blk;
+    if (s.forcing) {
+        schema::JsonSchemaConstrainer cur = base_cur;
+        bool in_think = s.schema_in_think;
+        const int a = static_cast<int>(blk.size()) - 1;
+        for (int i = 0; i <= a; i++) advance_schema(cur, in_think, blk[i]);
+        const float* row = lg + static_cast<size_t>(a) * V;
+        if (!s.forced.empty())
+            next = s.forced.front(), s.forced.pop_front();
+        else if (in_think)
+            next = s.greedy ? argmax(row, V) : sample(make_dist(row, V, s.smp), s.rng);
+        else
+            next = s.greedy ? pick_constrained_greedy(s, cur, row) : sample(make_constrained_dist(s, cur, row), s.rng);
+        base_cur = std::move(cur), s.schema_in_think = in_think;
+        return a;
+    }
+    if (!s.greedy) return accept_constrained_sampled(s, base_cur, lg, next);
+    schema::JsonSchemaConstrainer cur = base_cur;
+    bool in_think = s.schema_in_think;
+    const int rows = static_cast<int>(blk.size());
+    int a = 0;
+    while (true) {
+        advance_schema(cur, in_think, blk[a]);
+        const float* row = lg + static_cast<size_t>(a) * V;
+        const int32_t best = in_think ? argmax(row, V) : pick_constrained_greedy(s, cur, row);
+        if (a + 1 < rows && best == blk[a + 1]) {
+            a++;
+            if (is_stop(blk[a])) {
+                next = blk[a];
+                break;
+            }
+            continue;
+        }
+        next = best;
+        break;
+    }
+    base_cur = std::move(cur), s.schema_in_think = in_think;
+    return a;
+}
+
 // Number of accepted drafts; next is the token after them (from the logits of the last accepted position)
 int Generator::accept_drafts(Stream& s, const float* lg, int32_t& next) {
+    if (s.schema_cur.has_value()) return accept_constrained(s, *s.schema_cur, lg, next);
     const size_t V = m_.dims().vocab;
     const std::vector<int32_t>& blk = s.blk;
     if (s.forcing) {

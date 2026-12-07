@@ -12,6 +12,12 @@
 
 namespace tona::server {
 
+namespace schema {
+struct CompiledSchema;
+}
+
+enum class ResponseFormatKind { text, json_object, json_schema };
+
 // Image of a request: decoded pixels (shared, a Request is copied) and the token budget the client asked for
 struct ImagePart {
     std::shared_ptr<const vision::Image> img;
@@ -44,6 +50,11 @@ struct Request {
     // default text
     bool force_tool = false;
     std::string force_name;
+    // OpenAI response_format (text, json_object, json_schema): compiled at parse time so invalid schemas return 400
+    ResponseFormatKind response_format = ResponseFormatKind::text;
+    std::string response_schema_name;
+    bool response_schema_strict = false;
+    std::shared_ptr<const schema::CompiledSchema> response_schema;
 };
 
 // Prompt of the request in pieces: chat template, then forced and prefill

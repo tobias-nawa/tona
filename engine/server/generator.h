@@ -25,6 +25,7 @@
 #include <deque>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <random>
 #include <string>
 #include <unordered_set>
@@ -43,6 +44,7 @@
 #include "server/disk_writer.h"
 #include "server/run_split.h"
 #include "server/sampling.h"
+#include "server/schema/json_schema.h"
 #include "server/suffix.h"
 #include "watermark/mark.h"
 
@@ -91,6 +93,8 @@ struct Stream {
     spec::DraftCalib<7> calib[2], mcal[2];
     spec::CycleGate gate;  // block drafter on or off per cycle (draft.cpp)
     SuffixIndex sfx_idx;   // owned per stream so parked conversations keep exact suffix history across slot moves
+    std::optional<schema::JsonSchemaConstrainer> schema_cur;  // active JSON Schema state (before s.last)
+    std::vector<uint8_t> schema_mask;                         // scratch mask buffer reused across steps
     // 4-byte fields
     watermark::Cursor wm_base;
     int wm_n = 0, wm_marked = 0;
@@ -109,6 +113,7 @@ struct Stream {
     bool gate_on = false;                                   // this cycle is timed for gate
     bool full = true;
     bool ch_probe = false, ch_multi = false;
+    bool schema_in_think = false;  // defer schema masking until think_end_ closes <think>
 };
 
 // Stashed state of a parked mid-generation conversation (in RAM or spilled to a temporary .park SSD file).
@@ -322,6 +327,13 @@ private:
     void post(Stream& s, const float* lg, double ms_fw);  // verify, commit, emit
     int accept_drafts(Stream& s, const float* lg, int32_t& next);
     int accept_sampled(Stream& s, const float* lg, int32_t& next);
+    int accept_constrained(Stream& s, schema::JsonSchemaConstrainer& base_cur, const float* lg, int32_t& next);
+    int accept_constrained_sampled(Stream& s, schema::JsonSchemaConstrainer& base_cur, const float* lg, int32_t& next);
+    void ensure_schema_vocab();
+    int32_t init_stream_first_token(Stream& s);
+    void advance_schema(schema::JsonSchemaConstrainer& cur, bool& in_think, int32_t token) const;
+    int32_t pick_constrained_greedy(Stream& s, const schema::JsonSchemaConstrainer& cur, const float* lg);
+    Dist make_constrained_dist(Stream& s, const schema::JsonSchemaConstrainer& cur, const float* lg);
     void log_pass(const Stream& s, int accepted, double ms_fw) const;
     void update_block_size(Stream& s, int accepted);
     bool emit_accepted(Stream& s, int accepted);
@@ -341,10 +353,12 @@ private:
     const ModelBase& m_;
     backend::Backend& backend_;
     ref::DFlash* dfl_;
+    const Tokenizer& tok_;
     int64_t max_ctx_;
     std::vector<float> last_logits_, snap_logits_[backend::SMAX];  // snap: belongs to the checkpoint, per slot
     std::vector<int32_t> stops_;                                   // end tokens
     watermark::GateTables wm_tables_;        // reasoning, tool call and code fence tokens of the vocabulary
+    schema::VocabIndex schema_vocab_;        // lazily built on first constrained response_format request
     std::vector<int32_t> think_force_;       // closing text when the thinking budget is reached, ends with </think>
     std::vector<int32_t> ephemeral_suffix_;  // trailing generation-prompt tokens stripped on follow-up turns
     uint64_t slot_used_[backend::SMAX] = {};

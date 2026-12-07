@@ -8,7 +8,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <random>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -16,11 +18,18 @@
 
 namespace tona::server {
 
+namespace schema {
+struct CompiledSchema;
+}
+
 // temperature <= 0: greedy
 struct Sampling {
+    // 8-byte aligned fields first to avoid excessive struct padding
+    std::shared_ptr<const schema::CompiledSchema> schema;  // nullptr: unconstrained (zero overhead)
+    std::string schema_prefill;                            // assistant prefill already emitted before the first token
+    uint64_t seed = 0;                                     // 0: random
     float temperature = 0, top_p = 1;
     int top_k = 0;
-    uint64_t seed = 0;  // 0: random
     // Thinking budget: the answer starts inside the <think> block; after this many tokens in it the engine appends
     // Qwen's closing sentence and </think> (budget forcing, as llama.cpp --reasoning-budget). -1: unlimited
     int think_budget = -1;
@@ -65,6 +74,31 @@ inline ArgmaxRow argmax_scan(const float* r, size_t n) {
 // NaN is reported (once per request), never swallowed.
 inline int32_t argmax(const float* r, size_t n) {
     const ArgmaxRow a = argmax_scan(r, n);
+    if (a.nan) tona::nan::report("greedy argmax", a.nan);
+    return a.best;
+}
+
+// Argmax restricted to tokens with mask[i] != 0; falls back to the first allowed token if all allowed logits are NaN.
+inline ArgmaxRow argmax_masked_scan(const float* r, const uint8_t* mask, size_t n) {
+    size_t best = n, nan = 0;
+    for (size_t i = 0; i < n; i++) {
+        if (!mask[i]) continue;
+        if (r[i] != r[i]) {
+            nan++;
+            continue;
+        }
+        if (best == n || r[i] > r[best]) best = i;
+    }
+    if (best == n) {
+        for (size_t i = 0; i < n; i++)
+            if (mask[i]) return {static_cast<int32_t>(i), nan};
+        return {0, nan};
+    }
+    return {static_cast<int32_t>(best), nan};
+}
+
+inline int32_t argmax_masked(const float* r, const uint8_t* mask, size_t n) {
+    const ArgmaxRow a = argmax_masked_scan(r, mask, n);
     if (a.nan) tona::nan::report("greedy argmax", a.nan);
     return a.best;
 }
