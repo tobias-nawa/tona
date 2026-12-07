@@ -1,9 +1,9 @@
 # CUDA backend (NVIDIA)
 
-Experimental backend (`engine/backends/cuda/`, `-DTONA_BACKEND_CUDA=ON`) for NVIDIA RTX 30 / 40 / 50 series GPUs
-(Ampere `sm_80` / `sm_86`, Ada `sm_89`, Blackwell `sm_120`; 8 GB+ VRAM and 16 GB+ RAM) on Linux and Windows.
+Supported backend (`engine/backends/cuda/`, `-DTONA_BACKEND_CUDA=ON`) for NVIDIA RTX 30 / 40 / 50 series GPUs
+(Ampere `sm_80` / `sm_86`, Ada `sm_89`, Blackwell `sm_120`; 8–32 GB VRAM and 16 GB+ RAM) on Linux and Windows.
 Signed releases are built for both platforms (`linux-x86_64-cuda` and `windows-x86_64-cuda`, [install.md](../install.md#linux-nvidia)).
-Runs all six launch models (Coder, Ornith 1.5, Nemotron 3.5 Bolt, Inkling 2 Mini + DSpark, Ministral 3 14B, and
+Runs all seven supported models (Coder, Ornith 1.5, Qwen4 35B-A3B, Nemotron 3.5 Bolt, Inkling 2 Mini + DSpark, Ministral 3 14B, and
 Kolibri 1.1); every matrix runs in our own CUDA GEMM kernels (no `cuBLASLt` dependency). Default fatbinary:
 `-DTONA_CUDA_ARCHS="80;86;89;120"`. Build, checks, and safety rules: `engine/backends/cuda/AGENTS.md`.
 

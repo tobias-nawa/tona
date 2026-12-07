@@ -2,7 +2,7 @@
 
 **Status: concept only** (the maintainers' Mac has 32 GB). Reproducible: the all-resident pass time, since the Phase 0
 kernel benchmarks run on synthetic weights of the real shapes. Method: [README.md](README.md#how-the-files-estimate);
-chips: [mac-chips.md](mac-chips.md). Backend: `metal` (experimental).
+chips: [mac-chips.md](mac-chips.md). Backend: `metal`.
 
 Typical machines: 64 GB: M1 Max, M4 Pro, M4 Max, M5 Pro, M1 Ultra; 96 GB: M2 Max, M3 Max; 128 GB: M4 Max, M5 Max, M1 Ultra;
 larger: M2 Ultra 192 GB, M3 Ultra 256 or 512 GB (maximum RAM [V] Wikipedia; sold sizes [K]).
@@ -36,8 +36,8 @@ All experts resident in the shared buffer; no SSD in the decode loop (the SSD lo
 ## Estimates (decode, passes per second)
 
 The large model reads 5.1 GB per pass. Bound = 0.82 x peak bandwidth / 5.1 GB (82% measured on the M1 Max only). End-to-end
-M1 Max 32 GB Metal suite: [2026-12-03-metal-m1max-v1-suite.md](../../research/measurements/2026-12-03-metal-m1max-v1-suite.md)
-(all six launch architectures run on Metal). Kernel-part anchor (M1 Max, resident): dense 21.5 ms + experts 10.2 ms +
+M1 Max 32 GB Metal suite: [2026-12-07-final-sweep-m1max.md](../../research/measurements/2026-12-07-final-sweep-m1max.md)
+(all seven supported models run on Metal). Kernel-part anchor (M1 Max, resident): dense 21.5 ms + experts 10.2 ms +
 DeltaNet 0.9 ms + small ops about 3 ms = about 36 ms = **28 passes/s** (`2026-11-11-mac-densek.md`, `-expertk.md`). The kernels
 are latency- and ALU-bound as much as bandwidth-bound, so "scaled" multiplies the anchor by the ratio of GPU cores times
 bandwidth to the M1 Max, capped at the bound; a guess.

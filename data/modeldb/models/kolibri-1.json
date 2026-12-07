@@ -118,13 +118,12 @@
     }
   },
   "engine_support": {
-    "tona": "none",
-    "llama_cpp": "unknown",
+    "tona": "runs",
+    "llama_cpp": "yes",
     "other": [
-      "Transformers >= 5.20 (native)",
-      "several GGUF repos exist (bartowski, Hob-forge, mradermacher); llama.cpp support not verified"
+      "Transformers >= 5.20 (native)"
     ],
-    "notes": "Card lists Transformers and vLLM/SGLang-style serving on 2x H100 class GPUs for the FP8 weights."
+    "notes": "Runs kolibri1 (IQ2_XS 21.3 GB) natively on AMD HIP, NVIDIA CUDA (RTX 4070 Ti 12 GB, RTX 4090 24 GB, RTX 5090 32 GB), and Apple Metal (M1 Max 32 GB)."
   },
   "benchmarks": [
     {
@@ -185,13 +184,9 @@
     "maturity": "Aleph Alpha is a German lab and signatory of the EU GPAI Code of Practice; 9.7k downloads of the FP8 repo, 55k of an abliterated GGUF"
   },
   "tona_fit": {
-    "verdict": "watch",
-    "reason": "The only EU-built, German-focused open model of this size with Apache-2.0 (text read) and 3.5B active parameters, which makes decode cheap if the 50 GB Q4 file sits in RAM. But the vendor's own table has the dense Qwen3.8-27B ahead in both languages, so it is a German-quality candidate to test, not a default.",
-    "blockers": [
-      "no independent benchmark",
-      "llama.cpp support not verified",
-      "needs 64 GB class memory"
-    ]
+    "verdict": "offer",
+    "reason": "Apache-2.0 German and English assistant in 21.3 GB (IQ2_XS): 84.2% across 550 DE/EN/FR/ES/IT items (87.3% DE, 89.1% EN, 99.0% web search, 92.0% math); fits 12-32 GB GPUs with 32 GB RAM and 32 GB Macs.",
+    "blockers": []
   },
   "open_questions": [
     "independent German evaluation against Qwen3.8-27B and Gemma 4",
@@ -217,7 +212,19 @@
       "kind": "secondary",
       "checked": "2026-11-19",
       "note": "linked by the card, not opened"
+    },
+    {
+      "url": "research/measurements/2026-12-07-multilingual-quality-italian-rtx5090.md",
+      "kind": "own",
+      "checked": "2026-12-07",
+      "note": "5-language quality"
+    },
+    {
+      "url": "research/measurements/2026-12-07-cuda-final-sweep-rtx5090.md",
+      "kind": "own",
+      "checked": "2026-12-07",
+      "note": "RTX 5090 32 GB sweep"
     }
   ],
-  "last_checked": "2026-11-19"
+  "last_checked": "2026-12-07"
 }

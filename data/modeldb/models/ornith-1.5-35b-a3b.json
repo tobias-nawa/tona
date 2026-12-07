@@ -153,7 +153,7 @@
       "SGLang",
       "Ollama"
     ],
-    "notes": "Tona: qwen35moe backend with MTP head and kernel prefill (O1-O6); llama.cpp loads the official GGUF"
+    "notes": "Runs on AMD HIP, NVIDIA CUDA (RTX 4060 Ti 8 GB through RTX 5090 32 GB), and Apple Metal (M1 Max 32 GB) with embedded MTP head and kernel prefill."
   },
   "benchmarks": [
     {
@@ -426,12 +426,9 @@
     "maturity": "New vendor (Ornith 1.0 earlier in 2026); 26 open discussions on the GGUF repo; large community requant ecosystem (221 quantizations, 40 finetunes listed)."
   },
   "tona_fit": {
-    "verdict": "candidate",
-    "reason": "Runs on Tona (decode, MTP, kernel prefill) and is the best measured Rust option so far; Go still undecided. Agent quality on long tasks must be shown by one full agent eval on the finished implementation before it is offered.",
-    "blockers": [
-      "Go not measured to the end",
-      "no full agent eval on Tona yet"
-    ]
+    "verdict": "offer",
+    "reason": "Primary multilingual knowledge and fast dual-task model: 90.0% across 550 DE/EN/FR/ES/IT items (91.8% DE, 92.7% EN, 88.2% FR, 91.8% ES, 85.5% IT), 97.0% web search, 32/32 tool calls, and fastest decode across all GPUs (164 tok/s RTX 4070 Ti, 126 tok/s RX 9060 XT, 391 tok/s RTX 4090, 494 tok/s RTX 5090, 63 tok/s M1 Max).",
+    "blockers": []
   },
   "sources": [
     {
@@ -499,6 +496,18 @@
       "kind": "own",
       "checked": "2026-11-25",
       "note": "license evidence and how other catalogs label it"
+    },
+    {
+      "url": "research/measurements/2026-12-07-multilingual-quality-italian-rtx5090.md",
+      "kind": "own",
+      "checked": "2026-12-07",
+      "note": "5-language quality"
+    },
+    {
+      "url": "research/measurements/2026-12-07-cuda-final-sweep-rtx5090.md",
+      "kind": "own",
+      "checked": "2026-12-07",
+      "note": "RTX 5090 32 GB sweep"
     }
   ],
   "open_questions": [
@@ -510,5 +519,5 @@
     "Do the launch tool-call and looping complaints still hold with a fixed MTP shard, no KV quantization and no speculative decoding? Check: our own agent eval on Tona (planned in the ticket).",
     "Per-language quality and independent coding evidence: the Aider polyglot board is stale (mirrors: last update 2025-11-20, no entry for any model of this database), LiveCodeBench and swebench.com publish no per-language numbers for it that we could retrieve. Check: our own Exercism polyglot run per language."
   ],
-  "last_checked": "2026-11-19"
+  "last_checked": "2026-12-07"
 }

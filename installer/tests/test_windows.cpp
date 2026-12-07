@@ -98,7 +98,7 @@ void test_module() {
 
 void test_class_of_a_big_machine() {
     const in::HwMatch big = in::match_hw_class(rtx_pro_6000());
-    EXPECT(!big.exact && big.cls == "pc-16gb-vram-64gb-ram");
+    EXPECT(!big.exact && big.cls == "pc-32gb-vram-64gb-ram");
     const tona::offer::HwClass* c = tona::offer::find_hw_class(big.cls);
     EXPECT(c != nullptr);
     if (!c) return;

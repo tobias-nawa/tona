@@ -1,6 +1,6 @@
 # PC with 24 or 32 GB VRAM, 96 or 128 GB RAM
 
-Status: **measured on RTX 4090 24 GB** (CUDA backend, all 7 launch models); **concept only** for 32 GB cards and AMD 24 GB cards. Method and source marks:
+Status: **measured on RTX 4090 24 GB and RTX 5090 32 GB** (CUDA backend, [RTX 4090](../../research/measurements/2026-12-07-cuda-final-sweep-rtx4090.md), [RTX 5090](../../research/measurements/2026-12-07-cuda-final-sweep-rtx5090.md)); **concept only** for AMD 24–32 GB and Intel Arc Pro cards. Method and source marks:
 [README.md](README.md#how-the-files-estimate).
 
 ## Typical cards
@@ -57,6 +57,19 @@ All 6 resident models were measured on the 2026-12-07 release-candidate CUDA swe
 | Ministral 3 14B (direct) | 11.30 | 6,088 | 5,162 | 99.7 | dense resident |
 | Qwen Coder 58B (`mtp-Q8_0`) | 22.50 | 2,198 | - | 182.5 | LRU expert cache + pinned RAM |
 
+## Measured RTX 5090 32 GB (CUDA)
+
+All 6 resident models were measured natively on Blackwell `sm_120` (RTX 5090 32 GB, 480 W cap, `--ctx 16384`) in [2026-12-07-cuda-final-sweep-rtx5090.md](../../research/measurements/2026-12-07-cuda-final-sweep-rtx5090.md):
+
+| Model + drafter | VRAM (GB) | 4K prefill (tok/s) | 16K prefill (tok/s) | E2E decode (tok/s) | Placement |
+|---|---:|---:|---:|---:|---|
+| Ornith 1.5 35B-A3B (embedded MTP) | 22.63 | 13,382 | 12,026 | 494.3 | 256/256 resident |
+| Nemotron Bolt 74B (`LiLiCorr`) | 24.40 | 6,335 | 6,108 | 424.9 | 496/496 resident |
+| Qwen4 35B-A3B (`mtp-Q8_0`) | 23.25 | 7,835 | 7,353 | 313.0 | 256/256 resident |
+| Kolibri 1.1 (`IQ2_XS`, history spec) | 21.66 | 5,376 | 4,762 | 197.0 | 384/384 resident |
+| Inkling 2 Mini (`DSpark`) | 12.71 | 7,894 | 6,998 | 191.1 | 128/128 resident |
+| Ministral 3 14B (direct) | 11.30 | 8,421 | 6,618 | 154.9 | dense resident |
+
 ## Estimates
 
 Same method as the other PC files; hit rate at 68% cached is 0.94. The gap between method (16.2 ms per pass) and the
@@ -101,6 +114,6 @@ with it.
 
 1. 24 GB gfx1100: build the micro-benchmarks, then the gfx1200 kernels with `--offload-arch=gfx1100`; the first failures
    name missing instructions (FP8, int4 WMMA). Port in the order of [backends/README.md](../backends/README.md#checks).
-2. NVIDIA: CUDA backend exists ([cuda.md](../backends/cuda.md)), measured on RTX 4090 24 GB across all seven launch models ([2026-12-02-v1-rtx4090-suite.md](../../research/measurements/2026-12-02-v1-rtx4090-suite.md), [2026-12-03-ministral3-cuda-rtx4090.md](../../research/measurements/2026-12-03-ministral3-cuda-rtx4090.md)). For 32 GB cards (RTX 5090), benchmark resident decode and prefill and add a report under `research/measurements/`.
+2. NVIDIA: CUDA backend exists ([cuda.md](../backends/cuda.md)), measured on RTX 4090 24 GB ([2026-12-07-cuda-final-sweep-rtx4090.md](../../research/measurements/2026-12-07-cuda-final-sweep-rtx4090.md)) and RTX 5090 32 GB ([2026-12-07-cuda-final-sweep-rtx5090.md](../../research/measurements/2026-12-07-cuda-final-sweep-rtx5090.md)).
 3. 32 GB cards: set `TONA_EXPERT_SLOTS` to all experts and measure decode without the CPU path (the simplest
    configuration).

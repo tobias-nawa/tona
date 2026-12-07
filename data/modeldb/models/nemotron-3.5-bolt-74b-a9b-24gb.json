@@ -140,7 +140,7 @@
     "other": [
       "vLLM (BF16 parent)"
     ],
-    "notes": "Tona B6 module (nemotron_h_moe) with logits within KL 0.0035 of llama.cpp-hip; llama.cpp needs a recent build from source per the card; our pinned b11822 loading was not tested in the Rust/Go run"
+    "notes": "Runs on AMD HIP, NVIDIA CUDA (RTX 4070 Ti 12 GB, RTX 4090 24 GB, RTX 5090 32 GB), and Apple Metal (M1 Max 32 GB) with LiLiCorr DFlash drafter and Mamba-2/MoE kernels."
   },
   "benchmarks": [
     {
@@ -246,11 +246,10 @@
     "maturity": "NVIDIA first party release with technical report; 9 open discussions without maintainer replies seen."
   },
   "tona_fit": {
-    "verdict": "watch",
-    "reason": "Runs end to end on Tona (B6) but is not a coding recommendation: maintainer decision of 2026-11-15, no coding accuracy published, user reports negative for code.",
+    "verdict": "offer",
+    "reason": "Offered for multilingual knowledge and research: 88.4% across 550 DE/EN/FR/ES/IT items, #1 Italian (90.9%), #1 EU history, 93.0% math, and 96.0% instruction following; fits 100% resident on 24-32 GB GPUs (333 tok/s RTX 4090, 425 tok/s RTX 5090) and offloads on 12-16 GB GPUs. Not recommended for coding.",
     "blockers": [
-      "no coding evidence",
-      "2-bit pruned, calibration undisclosed"
+      "coding not supported/recommended"
     ]
   },
   "sources": [
@@ -294,6 +293,18 @@
       "url": "https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-LiLiCorr-GGUF/raw/main/LICENSE",
       "kind": "primary",
       "checked": "2026-11-19"
+    },
+    {
+      "url": "research/measurements/2026-12-07-multilingual-quality-italian-rtx5090.md",
+      "kind": "own",
+      "checked": "2026-12-07",
+      "note": "5-language quality"
+    },
+    {
+      "url": "research/measurements/2026-12-07-cuda-final-sweep-rtx5090.md",
+      "kind": "own",
+      "checked": "2026-12-07",
+      "note": "RTX 5090 32 GB sweep"
     }
   ],
   "open_questions": [
@@ -303,5 +314,5 @@
     "Whether pinned llama.cpp b11822 loads the GGUF",
     "Is shipping the drafter in a Tona release covered by the maintainers' distribution decision (docs/architecture/model-architectures.md section 8)? The license allows it with the notices; the decision is the maintainers'."
   ],
-  "last_checked": "2026-11-19"
+  "last_checked": "2026-12-07"
 }

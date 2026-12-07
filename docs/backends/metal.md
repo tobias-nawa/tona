@@ -1,7 +1,7 @@
 # Metal backend (Apple silicon)
 
-Experimental backend (`engine/backends/metal/`, `-DTONA_BACKEND_METAL=ON`) for Apple silicon on macOS 15+ (continuous
-fit from 16 GB+ unified memory). Runs all six launch models: Coder, Ornith 1.5, Nemotron 3.5 Bolt (including
+Supported backend (`engine/backends/metal/`, `-DTONA_BACKEND_METAL=ON`) for Apple silicon on macOS 15+ (continuous
+fit from 16 GB+ unified memory). Runs all seven supported models: Coder, Ornith 1.5, Qwen4 35B-A3B (+ MTP), Nemotron 3.5 Bolt (including
 LiLiCorr drafter and zero-blit shared buffers), Inkling 2 Mini (+ DSpark), Ministral 3 14B Instruct, and Kolibri 1.1.
 Linked statically into macOS programs and selected through the registry ([backends/README.md](README.md#selection)).
 Marks: [V] read, [S] search result only, [M] measured by us. Build, checks and safety rules:

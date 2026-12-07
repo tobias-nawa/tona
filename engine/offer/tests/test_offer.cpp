@@ -36,14 +36,22 @@ void test_tasks() {
     expect(find_task("nonsense") == nullptr, "unknown task");
 }
 
+void test_cuda_classes() {
+    for (const char* cls : {"pc-12gb-vram-32gb-ram", "pc-24gb-vram-64gb-ram", "pc-32gb-vram-64gb-ram"}) {
+        const HwClass* c = find_hw_class(cls);
+        expect(c && c->measured, "12/24/32 GB CUDA classes are measured");
+        expect(offer_for("coding", cls) && offer_for("knowledge", cls), "measured class has coding and knowledge");
+    }
+}
+
 void test_offers() {
     const Offer* coding = offer_for("coding", kClass);
-    expect(coding && coding->recommended == "coder-iq1_m", "coding recommends the Coder");
-    expect(coding && coding->alternative == "ornith-1.5-35b-a3b", "coding offers Ornith as the alternative");
+    expect(coding && coding->recommended == "inkling-2-mini-iq3_s", "coding recommends Inkling Mini (64/78)");
+    expect(coding && coding->alternative == "coder-iq1_m", "coding offers Coder as C# alternative on 64 GB");
     const Offer* knowledge = offer_for("knowledge", kClass);
     expect(knowledge && knowledge->recommended == "ornith-1.5-35b-a3b", "knowledge recommends Ornith");
-    expect(knowledge && knowledge->alternative == "kolibri-1.1-iq2_xs",
-           "knowledge offers Kolibri 1.1 IQ2_XS as the German alternative on 64 GB");
+    expect(knowledge && knowledge->alternative == "qwen4-35b-a3b",
+           "knowledge offers Qwen4 35B as the 5-language Apache-2.0 alternative on 64 GB");
     expect(offer_for("coding", "no-such-class") == nullptr, "unknown class has no offer");
     const HwClass* hw = find_hw_class(kClass);
     expect(hw && hw->measured, "the reference class is measured");
@@ -51,12 +59,13 @@ void test_offers() {
     const HwClass* hw32 = find_hw_class(kClass32);
     expect(hw32 && hw32->measured, "the 32 GB RAM PC class is measured (emulated on the reference)");
     const Offer* coding32 = offer_for("coding", kClass32);
-    expect(coding32 && coding32->recommended == "coder-iq1_m" && coding32->alternative == "inkling-2-mini-iq3_s",
-           "32 GB coding offers Coder and Inkling Mini");
+    expect(coding32 && coding32->recommended == "inkling-2-mini-iq3_s" && coding32->alternative == "qwen4-35b-a3b",
+           "32 GB coding offers Inkling Mini and Qwen4 35B");
     const Offer* knowledge32 = offer_for("knowledge", kClass32);
     expect(knowledge32 && knowledge32->recommended == "ornith-1.5-35b-a3b" &&
                knowledge32->alternative == "kolibri-1.1-iq2_xs",
            "32 GB knowledge offers Ornith and Kolibri 1.1 IQ2_XS");
+    test_cuda_classes();
     for (const Offer& o : offers()) {
         expect(model_card(o.recommended) != nullptr, "the recommended model has a card");
         expect(o.alternative.empty() || (o.alternative != o.recommended && model_card(o.alternative)),
