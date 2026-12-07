@@ -289,6 +289,7 @@ private:
     bool draft_mtp(Stream& s, int n_draft, bool multi, int n_o, double e_o, bool defer);
     void draft_dflash(Stream& s, int n_max);
     void draft_dflash_gated(Stream& s, int n_max);
+    std::vector<int32_t> select_dflash_tokens(Stream& s);
     void catch_up_drafter();  // feed the drafter the features of the last pass
     // DFlash2 or an MTP head is present; a model without either runs one token per pass and feeds nothing
     bool has_drafter() const { return dfl_ || backend_.has_mtp(); }
