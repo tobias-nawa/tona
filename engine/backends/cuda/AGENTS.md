@@ -17,7 +17,7 @@ cmake -S engine -B work/build/cuda -G Ninja -DTONA_BACKEND_CUDA=ON -DTONA_CUDA_A
 ninja -C work/build/cuda tona-check tona-server tona-bolt-bench
 ```
 
-- Off by default (`-DTONA_BACKEND_CUDA=OFF`); the reference AMD/HIP build and CI CPU builds are untouched.
+- Off by default (`-DTONA_BACKEND_CUDA=OFF`); the AMD/HIP build and CI CPU builds are untouched.
 - `TONA_CUDA_ARCHS` defaults to `"80;89;120"` in CMake (release fatbinaries add `sm_86`: `"80;86;89;120"`); pass a single
   SM such as `-DTONA_CUDA_ARCHS=120` for faster local iteration.
 - Statically linked into `tona-server`, `tona-check`, and `tona-bolt-bench` as `tona_backend_cuda`, registered via
@@ -131,6 +131,6 @@ ninja -C work/build/cuda tona-check tona-server tona-bolt-bench
 ## Do not
 
 - change `engine/core/`, `engine/backends/` shared code, or other shared modules without a before/after measurement on
-  the reference platform;
+  the affected supported profiles (`AGENTS.md` rule 1);
 - copy third-party code without license check and origin note;
 - write hostnames, IP addresses, ports, home paths, or running program names into repository files.

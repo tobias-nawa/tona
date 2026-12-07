@@ -22,7 +22,7 @@ ceiling? Before that: did generalizing the prefill driver leave the Coder bit-id
 3. N7: top-1 and logit deviation of Tona against llama.cpp-hip (`work/build/llama.cpp-hip`) on the same file and prompt
    (`tona-logits-dump` against the llama.cpp logits dump), for the kernel-prefilled and the decode-prefilled state.
 4. Prefill tok/s by prompt length (by-product of 2): `TONA_PF_DEBUG=1` timing of `Mega::prefill`, prompts 128, 1K, 4K,
-   16K, 32K; ceiling and gap against `docs/backends/reference-platform.md`.
+   16K, 32K; ceiling and gap against `docs/backends/hip-rx9060xt.md`.
 
 **Expectation (with tolerance, source).**
 

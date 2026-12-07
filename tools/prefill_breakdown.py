@@ -6,7 +6,7 @@ Usage: tools/prefill_breakdown.py TRACE.db --tokens 1933,29913,129769 [--gap 1.5
 The trace holds several requests of one server start. A request is a run of kernels with no gap longer than
 `--gap` seconds around it; `--tokens` lists the prompt tokens of the last runs in order (the runs before them,
 the model load, are skipped). Per family the tool prints time, share of the window, calls, useful work, achieved
-rate, the time at the ceiling and the gap. Ceiling = FLOP / measured WMMA peak (docs/backends/reference-platform.md: f16
+rate, the time at the ceiling and the gap. Ceiling = FLOP / measured WMMA peak (docs/backends/hip-rx9060xt.md: f16
 93, fp8 186 TFLOPS). Bandwidth-bound families have no ceiling column (estimated by hand in the measurement file).
 The work per token comes from the model's tensor list (see WEIGHTS below); it is the useful work, padding of
 partial tiles is not counted, so a low rate includes that waste.
@@ -18,7 +18,7 @@ import sqlite3
 import sys
 from collections import defaultdict
 
-PEAK_F16, PEAK_FP8 = 93e12, 186e12  # docs/backends/reference-platform.md, measured
+PEAK_F16, PEAK_FP8 = 93e12, 186e12  # docs/backends/hip-rx9060xt.md, measured
 
 # Weights (values) per token that a family multiplies, from `tools/gguf_info.py --tensors` of the Coder model: 36
 # DeltaNet and 12 attention layers, d 2560, 10 of 256 routed experts of 3 x 2560 x 640. FLOP = 2 x weights x tokens.

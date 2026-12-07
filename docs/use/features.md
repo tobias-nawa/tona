@@ -26,7 +26,7 @@
   `planned` ([client.md](client.md#switching-the-model-restarts-and-updates)).
 - Suggests another installed model when the project's languages fit it better; never switches by itself.
 - `TONA_USE` is stored for the client; `TONA_PRIORITY` sets the stash RAM reserve and idle-slot parking on the HIP
-  reference backend, and the arena reserve on Metal when `TONA_RAM_GB` is unset
+  backend, and the arena reserve on Metal when `TONA_RAM_GB` is unset
   ([environment.md](environment.md#tools)).
 
 ## Agents

@@ -199,7 +199,7 @@ From the server log of this run, 41 requests with at least 200 output or 200 com
 
 ## Prefill kernels for Ornith: where we stand (not implemented in this ticket)
 
-The ceiling: prefill is compute bound (`docs/backends/reference-platform.md`: WMMA f16 93 TFLOPS measured). The model has about 3 B
+The ceiling: prefill is compute bound (`docs/backends/hip-rx9060xt.md`: WMMA f16 93 TFLOPS measured). The model has about 3 B
 active parameters, so 6 to 7 GFLOP per prompt token: 93 TFLOPS / 6.5 GFLOP = about 14,000 tokens per second as the
 arithmetic ceiling, a realistic target half of that (WMMA efficiency of the Coder's prefill, to be taken from its
 measurements). Streaming the experts is not the limit: one layer-major sweep moves the 20.4 GB that are not in VRAM at most

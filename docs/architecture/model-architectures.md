@@ -200,7 +200,7 @@ and IQ2_XXS), `toolchain/models.toml`, `BENCHMARKS.md` and the registries.
 
 ## 8. Decisions
 
-1. Ornith and Bolt are supported on the reference backend.
+1. Ornith and Bolt are supported across HIP, CUDA, and Metal.
 2. Whether to offer a model through the installer is decided after symmetric benchmarks and a license check (`docs/contribute/licence-policy.md`).
 3. Kernels of all architectures ship in every binary, with a CMake option to drop some if size or build time matters.
 4. `Model` is renamed `Qwen4ExpModel`.

@@ -164,12 +164,12 @@ spread of the read numbers.
 Outside the DiT (all [estimate]): the text encoder is one prefill of 100-512 tokens of a 4-8B model: 1-8 TFLOP, 0.03-0.2 s. The
 VAE decoder is a convolution stack at full resolution: about 4-10 TFLOP at 1 MP, 0.2-0.5 s with conv kernels at 30 % of
 peak; it needs tiling or a 2-3 GB workspace. For klein 4B (4 steps) the VAE is 5-15 % of the time; for the others under 5 %.
-Weight reads: 4-8 GB per step, 13-25 ms at 315 GB/s ([reference platform](../docs/backends/reference-platform.md)); activation
+Weight reads: 4-8 GB per step, 13-25 ms at 315 GB/s ([reference platform](../docs/backends/hip-rx9060xt.md)); activation
 traffic of 35-70 MB per op at 30 layers is the only memory term that matters, and fusion removes most of it.
 
 ### 2.3 Ceilings on the 9060 XT
 
-Measured on this card ([reference platform](../docs/backends/reference-platform.md)): WMMA f16 93, FP8 186 TFLOPS, int8 183,
+Measured on this card ([reference platform](../docs/backends/hip-rx9060xt.md)): WMMA f16 93, FP8 186 TFLOPS, int8 183,
 int4 341 TOPS peak; under the 182 W power limit 2.6-2.8 GHz [read]. Our own kernels today reach f16 33-50 TFLOPS
 ([gemm-v2](measurements/2026-10-24-gemm-v2.md)) and FP8 46-51 TFLOPS (27 % of peak,
 [prefill-fp8](measurements/2026-10-24-prefill-fp8.md)); the prefill attention kernel reaches 49-51 % of the f16 peak
@@ -209,7 +209,7 @@ and 768^2 are not free: quality unmeasured.
    far apart (DisCa arXiv 2602.05449, AutoTarget arXiv 2610.03577, both [read abstract], validated on PixArt-LCM, FLUX.1-schnell
    and video models, no speedup number found). At 16 steps (FLUX 3) an AutoTarget-style skip of 2-4 steps is conceivable:
    test later, with the Rule-3 check. VAE tiling is a memory tool, not a speed tool. CUDA graphs: our kernel launch is 2.1 us
-   ([reference platform](../docs/backends/reference-platform.md)); 30 layers x 20 kernels x 8 steps = 5,000 launches = 10 ms.
+   ([reference platform](../docs/backends/hip-rx9060xt.md)); 30 layers x 20 kernels x 8 steps = 5,000 launches = 10 ms.
 
 ## 3. The model switch
 

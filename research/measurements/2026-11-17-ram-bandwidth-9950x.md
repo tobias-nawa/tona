@@ -4,7 +4,7 @@ Plan, written before the run. Results below the line `## Results`.
 
 ## Question and decision
 
-`docs/backends/reference-platform.md`, `docs/hardware/*.md` and the planner estimates use "58 GB/s read, 31 GB/s write", measured on the Ryzen 5 9600X (one CCD: its link to the I/O die limits
+`docs/backends/hip-rx9060xt.md`, `docs/hardware/*.md` and the planner estimates use "58 GB/s read, 31 GB/s write", measured on the Ryzen 5 9600X (one CCD: its link to the I/O die limits
 the read, one thread already reached 57.6 GB/s, `2026-10-22-micro.md`). The 9950X has two CCDs, so every CCD has its own link and the DRAM (DDR5-6000, dual channel, 96 GB/s theoretical)
 can become the limit. Which numbers replace the 58 and 31, and from how many threads? The answer replaces the CPU row of the platform doc and the "CPU path 58 GB/s" of the hardware estimates;
 it also says whether the 16 threads of the CPU experts (`2026-11-17-omp-threads.md`) can use more than one CCD's worth of bandwidth.

@@ -220,7 +220,7 @@ ours selects 512 blocks of 4 consecutive tokens, so each selected block already 
 | Item | Fact | Source |
 |---|---|---|
 | WMMA | 16x16x16 only on gfx12 ("MMA_M must be 16"); same unified layout for f16, INT8, INT4 (8 contiguous elements per lane, K-major A/B, D M-major); intrinsic `..._w32_gfx12`; wave32 | GPUOpen WMMA guide part 1 [docs read] |
-| Throughput | f16 93, bf16 97, fp8 186 TFLOPS, int8 183, int4 341 TOPS, FMA f32 24.3 (measured, 32 CUs, ~3.1 GHz, 174 W) | reference-platform.md |
+| Throughput | f16 93, bf16 97, fp8 186 TFLOPS, int8 183, int4 341 TOPS, FMA f32 24.3 (measured, 32 CUs, ~3.1 GHz, 174 W) | hip-rx9060xt.md |
 | LDS | 64 KiB per workgroup on gfx1200/1201 (Triton: "Required: 65792, Hardware limit: 65536") | aiter #4385 [PR page] |
 | Async copy | no TMA; LDS DMA documented only for GFX9 and GFX1250 | LLVM docs [see 4.2] |
 | Transposing loads | `global_load_tr_b64/b128` introduced with gfx12 | LLVM commit [see 4.2] |

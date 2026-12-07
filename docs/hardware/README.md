@@ -2,7 +2,7 @@
 
 Tona sizes models continuously to your GPU memory and system RAM from **8 GB VRAM** on PC and **16 GB unified memory** on
 Mac (no fixed hardware buckets). Each backend is optimized for its own platform; the measured hardware numbers of the AMD RX 9060 XT test
-machine are in [reference-platform.md](../backends/reference-platform.md). Classes marked concept below are a **concept**
+machine are in [hip-rx9060xt.md](../backends/hip-rx9060xt.md). Classes marked concept below are a **concept**
 for a contributor who owns that hardware: its rates are estimates with the derivation shown.
 
 ## Classes and status
@@ -41,7 +41,7 @@ Same method in every file. All speeds are decode unless "prefill" stands next to
    (`recommendedMaxWorkingSetSize`), measured 26.8 GB on 32 GB.
 2. **Bytes per pass** = dense weights + used experts + KV read. The large model reads 3.52 GB dense (4.11 GB in the GGUF;
    hyper-connection weights are Q8_0 at load) plus 0.98 GB of experts (480 experts of 2.046 MB), 4.5 GB
-   ([reference-platform.md](../backends/reference-platform.md)). KV and tier sizes: research/21, "Model tiers".
+   ([hip-rx9060xt.md](../backends/hip-rx9060xt.md)). KV and tier sizes: research/21, "Model tiers".
 3. **Decode bound** (passes/s) = effective bandwidth / bytes per pass. Measured bandwidth where we have it (315 GB/s on
    the RX 9060 XT, 334 GB/s GPU read on the M1 Max = 82% of peak), else vendor peak (PC) or peak times 82% (Mac), marked.
 4. **Misses**: experts not in VRAM (PC) or the arena (Mac) are computed on the CPU from pinned RAM (58 GB/s measured on

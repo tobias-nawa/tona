@@ -19,7 +19,7 @@ Our shape: QSA layers: 12 of 48; indexer 4 heads x 128, one pooled key per 4 tok
 ReLU(q.k)/sqrt(128); top-512 pool blocks (= 2,048 cells) plus up to 3 tail cells; GQA 24/2, head dim 256; KV int8, row
 1,152 B per position and layer (`kv_row_`) in pinned host RAM above 1 GiB total (`IE_KV_HOST`, `hipHostMallocMapped |
 NonCoherent`); pool f32 in VRAM. Platform: 32 CUs, 4 MiB L2, 32 MiB Infinity Cache (IC), 315 GB/s VRAM, PCIe 55.7 GB/s per direction
-(`docs/backends/reference-platform.md`).
+(`docs/backends/hip-rx9060xt.md`).
 
 ---
 

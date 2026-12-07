@@ -30,7 +30,7 @@ BLOCK = {
     "IQ4_NL": (32, 18),
     "Q2_0": (64, 18),
 }
-CEILING_GBS = 315.0  # measured VRAM read bandwidth of the reference GPU (docs/backends/reference-platform.md)
+CEILING_GBS = 315.0  # measured VRAM read bandwidth of the reference GPU (docs/backends/hip-rx9060xt.md)
 
 
 def layer_types(model):

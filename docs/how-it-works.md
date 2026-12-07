@@ -21,7 +21,7 @@ The rest of this page covers the engine internals. Settings: [environment.md](us
 | Extras | Sliding-window + global attention | Built-in vision (`--mmproj`) | 28.8 GB n-gram table (PLE), vision (`--mmproj`) | Dense, fits 100% in 12 GB VRAM / 16 GB Mac | Pixtral pre-tokenizer | 262K context |
 | Drafter | DSpark drafter | Built-in MTP layer (`blk.40`) | External MTP head or DFlash2 | History drafts | LiLiCorr + history drafts | History drafts |
 
-Sources: `engine/models/`, `engine/backends/builtin.h`, `toolchain/models.toml`, and [BENCHMARKS.md](../BENCHMARKS.md). Coder: experts 25.15 GB (2.05 MB per expert and layer), dense weights 4.11 GB ([reference-platform.md](backends/reference-platform.md)).
+Sources: `engine/models/`, `engine/backends/builtin.h`, `toolchain/models.toml`, and [BENCHMARKS.md](../BENCHMARKS.md). Coder: experts 25.15 GB (2.05 MB per expert and layer), dense weights 4.11 GB ([hip-rx9060xt.md](backends/hip-rx9060xt.md)).
 
 ## How the engine computes
 
@@ -165,7 +165,7 @@ the Pixtral pre-tokenizer. The layer-by-layer prefill is bit-equal to the chunke
 - **Windows:** CI builds and links it without a GPU (`engine-windows-cuda`, [windows.md](use/windows.md)); a run on a Windows
   GPU is not checked.
 
-Measured on an RTX 5060 Ti 16 GB (`sm_120`, PCIe 4.0 x8), not on the reference PC:
+Measured on an RTX 5060 Ti 16 GB (`sm_120`, PCIe 4.0 x8):
 
 | Model | What | Rate | Source |
 |---|---|---|---|
@@ -212,7 +212,7 @@ Other Coder rates (9950X, one round each, 2026-11-18-scale-run):
 llama.cpp-hip (`-t 16`) in the same run: 21.5 / 22.1 / 17.4 tok/s decode (short code, long decode, needle at 30K) against
 Tona's 111 / 77.9 / 66.1. The bandwidth ceiling is about 21 ms per pass (3.5 GB dense plus about 2.3 GB of experts at
 315 GB/s); a pass takes 38 to 43 ms. Prefill is compute-bound (WMMA peak 93 TFLOPS f16, 186 TFLOPS fp8,
-[reference-platform.md](backends/reference-platform.md)).
+[hip-rx9060xt.md](backends/hip-rx9060xt.md)).
 
 ## Offer data
 

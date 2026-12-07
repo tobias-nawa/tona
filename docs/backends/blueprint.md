@@ -7,7 +7,7 @@ Order of work and traps for a Tona backend on a GPU that has none yet (path B of
 [Intel Xe2](intel-xe2.md).
 
 Read first: [AGENTS.md](../../AGENTS.md), [backends/README.md](README.md), `engine/core/backend.h`, [docs/hardware/README.md](../hardware/README.md)
-and your class file, [measurement.md](../contribute/measurement.md), [verification.md](../contribute/verification.md), [reference-platform.md](reference-platform.md).
+and your class file, [measurement.md](../contribute/measurement.md), [verification.md](../contribute/verification.md), [hip-rx9060xt.md](hip-rx9060xt.md).
 
 A backend implements `tona::backend::Backend`: one call computes a whole forward pass; the backend owns forward pass, prefill,
 state, slots, drafts, memory plan and expert strategy. Everything else is shared. The HIP backend (`engine/backends/hip/`, megakernel) is
@@ -188,7 +188,7 @@ Rules for every platform:
 
 - Budget = capacity minus what desktop and OS keep, read from the driver or OS, not the runtime's "free memory": the HIP backend reads
   `/sys/class/drm/card*/device/mem_info_vram_used` because `hipMemGetInfo` does not see the desktop
-  ([reference-platform.md](reference-platform.md#what-runs-next-to-the-engine)). Mac `recommendedMaxWorkingSetSize` is a ceiling,
+  ([hip-rx9060xt.md](hip-rx9060xt.md#what-runs-next-to-the-engine)). Mac `recommendedMaxWorkingSetSize` is a ceiling,
   not a plan.
 - Keep a desktop reserve: 1.4 GB plus `TONA_VRAM_RESERVE_MB` (1024) on the HIP backend.
 - Use `TONA_RAM_GB`, `TONA_VRAM_GB` and the pin rule in `engine/core/memory/budget.h`. Allocate large host buffers once at start and pin
@@ -241,7 +241,7 @@ Everything else the agent decides and records in the measurement file.
 
 ## Sources
 
-[backends/README.md](README.md), `engine/core/backend.h`, [reference-platform.md](reference-platform.md), `research/09-gpu-reset.md`,
+[backends/README.md](README.md), `engine/core/backend.h`, [hip-rx9060xt.md](hip-rx9060xt.md), `research/09-gpu-reset.md`,
 `research/21-backends.md`, `research/23-waiting-in-kernel.md`; Mac notes `research/38-moe-on-mac.md`, `39-mac-engines-2026-11.md`,
 `40-mac-backend-proposal.md`, `41-mac-reconciliation.md`, `research/measurements/2026-11-11-mac-*.md`; source marks:
 [docs/hardware/README.md](../hardware/README.md#source-marks).

@@ -38,7 +38,7 @@ flag for this path; it ran without a drafter again and so gives the spread of th
 B=1 (one token per pass, no drafter; not a production rate).
 
 Bytes per step from the tensor sizes of the model (`ie-gguf`), summed over the layers; GB/s = bytes / profiled step
-time; roof = 315 GB/s (docs/backends/reference-platform.md). gr.* are Q8_0 (`hc8_`, 3.48 MB per matrix) plus the bf16 inject.
+time; roof = 315 GB/s (docs/backends/hip-rx9060xt.md). gr.* are Q8_0 (`hc8_`, 3.48 MB per matrix) plus the bf16 inject.
 
 | Step | ms per pass (run 1 / 2) | MB per pass | GB/s | Share of roof | Loss to roof (ms) | Plan (10-25) |
 |---|---:|---:|---:|---:|---:|---|

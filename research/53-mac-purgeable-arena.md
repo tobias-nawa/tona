@@ -225,7 +225,7 @@ Holding memory between passes compresses nothing; running passes does, because M
 - The arena is not proposed as the default for models that fit the working set: without it DM-T decodes fastest
   (34.4 against 29.6 and 30.5 tok/s) and its file pages are dropped, not compressed.
 - The PC has the analogue: the GPU's pinned host memory (GTT) for the pinned experts during passes, with its own
-  headroom (`docs/backends/reference-platform.md`, the GTT half of the RAM; `docs/architecture/expert-tiers.md`, the warm tier).
+  headroom (`docs/backends/hip-rx9060xt.md`, the GTT half of the RAM; `docs/architecture/expert-tiers.md`, the warm tier).
 
 ## Measurements before it becomes the default
 
