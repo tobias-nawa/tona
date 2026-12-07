@@ -62,6 +62,7 @@ else
 fi
 SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD)
 export SOURCE_DATE_EPOCH
+export ZERO_AR_DATE=1
 
 for tool in cmake ninja xcrun codesign otool install_name_tool shasum curl; do
     command -v "$tool" >/dev/null || die "$tool is required but not installed"
