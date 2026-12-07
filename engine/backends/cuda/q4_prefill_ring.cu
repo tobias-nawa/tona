@@ -13,7 +13,7 @@ namespace tona::cuda {
 // copies in the one host-to-device engine, so with the ring they are read by the kernels from mapped pinned memory. Two
 // lanes when the sweep pipelines the attention half of a chunk with the expert half of the one before.
 void Q4PrefillEngine::alloc_lanes(size_t max_assign) {
-    pf_mapped_ = ring_plan_.depth > 0 && stage_exp_stride_ > 0;
+    pf_mapped_ = (ring_plan_.depth > 0 || sweep_chunks() > 1) && stage_exp_stride_ > 0;
     pipelined_ = pf_mapped_ && sweep_chunks() > 1 && !env::integer("TONA_CUDA_PF_NOPIPE", 0);
     h_toks_.alloc_mapped(sweep_chunks() * static_cast<size_t>(chunk_size_) * sizeof(int32_t));
     m_.toks = h_toks_.dev_as<int32_t>();
@@ -72,13 +72,13 @@ void Q4PrefillEngine::ring_configure() {
 void Q4PrefillEngine::ring_end(cudaStream_t st) {
     cuda_check(cudaStreamSynchronize(st), "q4 pf finish");
     ring_.end();
-    ring_on_ = false;
     if (pf_diag_) {
         diag_report(*pf_diag_,
                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_run0_).count());
         delete pf_diag_;
         pf_diag_ = nullptr;
     }
+    ring_on_ = false;
 }
 
 void Q4PrefillEngine::ring_begin(const Q4PrefillReq& req) {
@@ -86,7 +86,7 @@ void Q4PrefillEngine::ring_begin(const Q4PrefillReq& req) {
     ring_on_ = false;
     t_run0_ = std::chrono::steady_clock::now();
     pf_diag_ = env::integer("TONA_PF_DIAG", 0) ? new PfDiag : nullptr;
-    if (!ring_.enabled() || !req.offload || w_.resident()) return;
+    if (!ring_.enabled() || !req.offload || w_.resident() || req.n <= chunk_size_) return;
     std::vector<std::vector<int>> lists(h_.n_layer);
     for (uint32_t l = 0; l < h_.n_layer; ++l)
         for (int e = 0; e < static_cast<int>(h_.n_expert); ++e)

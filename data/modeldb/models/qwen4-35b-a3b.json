@@ -109,8 +109,8 @@
     "pc-12gb": {
       "fits": "marginal",
       "variant": "GGUF Q4_K_M + MTP Q8_0",
-      "basis": "estimate",
-      "notes": "estimate: PLE table stays in host RAM (11.52 GiB) and most experts stream from RAM; requires 32 GB+ system RAM"
+      "basis": "measured",
+      "notes": "measured at 12 GB VRAM cap on RTX 4090 with 32 GB+ system RAM: PLE table stays in host RAM (11.52 GiB) and cold experts offload (89.0% VRAM hits); 81.2 tok/s w=1 plain decode, 195.5 tok/s w=4 verify decode"
     },
     "pc-16gb": {
       "fits": "yes",
@@ -121,8 +121,8 @@
     "pc-24gb": {
       "fits": "yes",
       "variant": "GGUF Q4_K_M + MTP Q8_0",
-      "basis": "estimate",
-      "notes": "estimate: nearly all active trunk and experts fit in 24 GB VRAM with PLE in host RAM"
+      "basis": "measured",
+      "notes": "RTX 4090 24 GB + 47 GB RAM: 23.66 GB VRAM at 32K ctx, all 256/256 experts plus Q8_0 MTP drafter resident in VRAM, 11.52 GiB PLE in host RAM; 227.3-268.3 tok/s MTP decode (202.4 tok/s at 13.4K ctx), 5,454-5,657 tok/s 13.4K prefill, 5,655 tok/s 4K prefill"
     },
     "pc-32gb": {
       "fits": "yes",
@@ -156,7 +156,7 @@
       "SGLang",
       "vLLM"
     ],
-    "notes": "Tona runs Qwen4-35B-A3B natively on HIP (gfx1200) and Metal (Apple Silicon) with fused GGUF tensor slicing, qwen4 tokenizer (ignore_merges), Qwen4Format chat template, and MTP speculative decoding."
+    "notes": "Tona runs Qwen4-35B-A3B natively on CUDA (RTX 4090), HIP (gfx1200), and Metal (Apple Silicon) with fused GGUF tensor slicing, qwen4 tokenizer (ignore_merges), Qwen4Format chat template, and MTP speculative decoding."
   },
   "benchmarks": [
     {
@@ -251,6 +251,36 @@
       "variant": "Q4_K_M + MTP Q8_0, KV int8, ctx 65536",
       "harness": "279 requests of the coding and tool-call eval, decode",
       "date": "2026-12-05"
+    },
+    {
+      "name": "Decode speed on Tona CUDA (RTX 4090, MTP, rust prompt)",
+      "score": 268.3,
+      "unit": "tok/s",
+      "kind": "ours",
+      "source": "research/measurements/2026-12-06-cuda-qwen4-35b-a3b-rtx4090.md",
+      "variant": "Q4_K_M + MTP Q8_0, 256/256 experts resident, ctx 32768",
+      "harness": "scripts/bench-openai.py (3 quiet rounds, rust)",
+      "date": "2026-12-06"
+    },
+    {
+      "name": "Prefill speed on Tona CUDA (RTX 4090, 4K prompt)",
+      "score": 5655,
+      "unit": "tok/s",
+      "kind": "ours",
+      "source": "research/measurements/2026-12-06-cuda-qwen4-35b-a3b-rtx4090.md",
+      "variant": "Q4_K_M, 256/256 experts resident",
+      "harness": "tona-cuda-bench (3 quiet pairs, 4096p)",
+      "date": "2026-12-06"
+    },
+    {
+      "name": "Prefill speed on Tona CUDA (RTX 4090, 13.4K prompt, with MTP KV)",
+      "score": 5454,
+      "unit": "tok/s",
+      "kind": "ours",
+      "source": "research/measurements/2026-12-06-cuda-qwen4-35b-a3b-rtx4090.md",
+      "variant": "Q4_K_M + MTP Q8_0, 256/256 experts resident, ctx 32768",
+      "harness": "scripts/bench-openai.py (3 quiet rounds, long)",
+      "date": "2026-12-06"
     }
   ],
   "soft": {
@@ -298,7 +328,13 @@
       "kind": "own",
       "checked": "2026-12-05",
       "note": "symmetric 110-task coding and tool-call evaluation on Tona"
+    },
+    {
+      "url": "research/measurements/2026-12-06-cuda-qwen4-35b-a3b-rtx4090.md",
+      "kind": "own",
+      "checked": "2026-12-06",
+      "note": "RTX 4090 CUDA bring-up, resident-MTP VRAM planning, kernel optimization A/B, and Ornith 1.5 Rule 1 check"
     }
   ],
-  "last_checked": "2026-12-05"
+  "last_checked": "2026-12-06"
 }

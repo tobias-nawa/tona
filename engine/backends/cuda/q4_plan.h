@@ -121,13 +121,14 @@ inline int choose_q4_sweep(const Hparams& h, int chunk, size_t usable, int64_t m
     if (override_chunks > 0) return static_cast<int>(std::min<int64_t>(override_chunks, need));
     if (!kQ4SweepAuto) return 1;
     const size_t per = static_cast<size_t>(chunk) * h.n_hc * h.d * sizeof(float);
-    return static_cast<int>(std::clamp<int64_t>(static_cast<int64_t>(usable / 128 / per), 1, need));
+    const int64_t cap = std::min<int64_t>(4, need);
+    return static_cast<int>(std::clamp<int64_t>(static_cast<int64_t>(usable / 64 / per), 1, cap));
 }
 
 inline int choose_q4_prefill_chunk(int64_t max_ctx, size_t usable, int req_ch) {
     if (req_ch < 0) return 0;
     const int64_t cap = std::max<int64_t>(64, std::min<int64_t>(4096, max_ctx));
-    const int64_t auto_sz = (usable >= (48ull << 30)) ? 2048 : (usable >= (12ull << 30) ? 1024 : 512);
+    const int64_t auto_sz = (usable >= (48ull << 30)) ? 2048 : (usable >= (8ull << 30) ? 1024 : 512);
     const int64_t want = (req_ch > 0) ? req_ch : auto_sz;
     return static_cast<int>(std::clamp<int64_t>(want, 64, cap));
 }
@@ -143,12 +144,19 @@ inline void try_plan_q4_borrow(const Hparams& h, size_t expert_bytes, int slots,
     }
 }
 
-// The ring holds the experts outside the slots of a layer (plus a margin: layers differ), inside the prefill pool
+// The ring holds the experts outside the slots of a layer (plus a margin: layers differ), inside the prefill pool.
+// In auto mode (lim.ring_depth < 0) skip the ring when it costs more than one full layer of resident experts: batch-
+// major moe_tail already shares host-expert copies across sweep chunks inside the ~56 MiB double-buffered stage.
 inline void plan_q4_ring(const WeightPlan& wp, const OffloadLimits& lim, int slots, OffloadPlan& p) {
-    if (lim.ring_depth <= 0 || p.prefill_pool_bytes == 0 || slots >= p.n_expert) return;
-    p.ring_depth = lim.ring_depth;
-    p.ring_experts = std::min(p.n_expert, p.n_expert - slots + 8);
-    p.prefill_pool_bytes += static_cast<size_t>(p.ring_depth) * p.ring_experts * q4_ring_expert_bytes(wp.expert_bytes);
+    if (lim.ring_depth == 0 || p.prefill_pool_bytes == 0 || slots >= p.n_expert) return;
+    const int depth = (lim.ring_depth < 0) ? 3 : lim.ring_depth;
+    const int experts = std::min(p.n_expert, p.n_expert - slots + 8);
+    const size_t ring_bytes = static_cast<size_t>(depth) * experts * q4_ring_expert_bytes(wp.expert_bytes);
+    const size_t one_layer = static_cast<size_t>(slots) * wp.expert_bytes;
+    if (lim.ring_depth < 0 && (one_layer == 0 || ring_bytes > one_layer)) return;
+    p.ring_depth = depth;
+    p.ring_experts = experts;
+    p.prefill_pool_bytes += ring_bytes;
 }
 
 inline OffloadPlan plan_q4_offload_vram(const WeightPlan& wp, const Hparams& h, const Q4SeqLayout& sl,
@@ -164,12 +172,20 @@ inline OffloadPlan plan_q4_offload_vram(const WeightPlan& wp, const Hparams& h, 
     p.usable_vram_bytes = usable;
 
     p.prefill_chunk = choose_q4_prefill_chunk(lim.max_ctx, usable, lim.requested_prefill_chunk);
+    const size_t pf_res =
+        (p.prefill_chunk > 0) ? estimate_q4_prefill_pool_bytes(h, p.prefill_chunk, lim.max_ctx, wp.expert_bytes, 1) : 0;
+    const size_t mtp_b = lim.enable_mtp ? estimate_q4_mtp_vram(mtp_weights_bytes, wp, h, sl, lim.seqs, lim.max_ctx) : 0;
+    // Resident prefill never copies experts over PCIe, so sweep = 1 avoids dead multi-chunk lane/stage VRAM.
+    if (try_plan_resident(wp, state_kv, pf_res, mtp_b, lim, p)) {
+        p.sweep_chunks = 1;
+        p.prefill_pool_bytes = pf_res;
+        return p;
+    }
+
     p.sweep_chunks = choose_q4_sweep(h, p.prefill_chunk, usable, lim.max_ctx, lim.sweep_override);
     p.prefill_pool_bytes =
         estimate_q4_prefill_pool_bytes(h, p.prefill_chunk, lim.max_ctx, wp.expert_bytes, p.sweep_chunks);
     const size_t static_pf = (p.prefill_chunk > 0) ? p.prefill_pool_bytes : 0;
-    const size_t mtp_b = lim.enable_mtp ? estimate_q4_mtp_vram(mtp_weights_bytes, wp, h, sl, lim.seqs, lim.max_ctx) : 0;
-    if (try_plan_resident(wp, state_kv, static_pf, mtp_b, lim, p)) return p;
 
     plan_host_tier(wp, lim, p);
     const size_t emb_vram = p.host_embd ? 0 : wp.embedding;
@@ -200,10 +216,22 @@ inline OffloadPlan plan_q4_offload_vram(const WeightPlan& wp, const Hparams& h, 
     return p;
 }
 
-// Calibrated RTX 5060 Ti 16 GB cost table (ms) for 58 GB Coder IQ1_M + external mtp-q8_0.
-inline backend::PassCosts cuda_pass_costs_qwen4exp() {
+// Calibrated NVIDIA speculative cost table (ms) for qwen4exp + external mtp-q8_0.
+// Offload: RTX 5060 Ti 16 GB (58 GB Coder IQ1_M). Resident: RTX 4090 24 GB (Qwen4-35B-A3B Q4_K_M), scaled by BW.
+inline backend::PassCosts cuda_pass_costs_qwen4exp(bool resident = false, double bw_gbps = 1008.0) {
     backend::PassCosts c{};
     c.dflash_gate = true;
+    if (resident) {
+        const double scale = std::clamp(1008.0 / std::max(100.0, bw_gbps), 0.5, 4.0);
+        const double p[backend::BMAX + 1] = {0.0, 6.2, 7.1, 7.9, 8.7, 9.6, 10.5, 11.4, 12.3};
+        for (int i = 0; i <= backend::BMAX; ++i) {
+            c.pass[i] = p[i] * scale;
+            c.multi[i] = p[i] * scale;
+        }
+        c.fill = 0.9 * scale;
+        c.step = 0.7 * scale;
+        return c;
+    }
     const double p[backend::BMAX + 1] = {0.0, 34.0, 41.2, 47.2, 58.0, 65.0, 70.0, 81.0, 90.8};
     for (int i = 0; i <= backend::BMAX; ++i) {
         c.pass[i] = p[i];
