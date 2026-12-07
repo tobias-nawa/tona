@@ -124,8 +124,55 @@ Element Wizard::machine_body() {
     return vbox(l);
 }
 
+namespace {
+
+Element welcome_banner() {
+    return hbox({ui::tuna_mark(), ui::plain("  "),
+                 vbox({ui::blank(), ui::title("Tona"), ui::dim("Local AI models, set up for your machine"), ui::blank(),
+                       ui::blank()})});
+}
+
+void append_coding_languages(Elements& l, const Selection& sel, int n_tasks, int cursor) {
+    l.push_back(ui::title("Coding languages"));
+    const auto& langs = offer::languages();
+    for (size_t row = 0; row * 4 < langs.size(); row++) {
+        Elements cols;
+        for (size_t col = 0; col < 4 && row * 4 + col < langs.size(); col++) {
+            const size_t i = row * 4 + col;
+            const bool here = n_tasks + static_cast<int>(i) == cursor;
+            const std::string cell =
+                ui::cursor(here) + ui::box(contains(sel.languages, langs[i].id)) + " " + ui::pad(langs[i].label, 12);
+            cols.push_back(ui::highlight_cell(cell, here));
+        }
+        l.push_back(hbox(std::move(cols)));
+    }
+}
+
+void append_knowledge_languages(Elements& l, const Selection& sel, int k_base, int cursor) {
+    l.push_back(ui::title("Knowledge languages"));
+    const auto& klangs = knowledge_languages();
+    Elements kcols;
+    for (size_t i = 0; i < klangs.size(); i++) {
+        const bool here = k_base + static_cast<int>(i) == cursor;
+        const std::string cell = ui::cursor(here) + ui::box(contains(sel.knowledge_languages, klangs[i].id)) + " " +
+                                 ui::pad(klangs[i].label, 12);
+        kcols.push_back(ui::highlight_cell(cell, here));
+    }
+    l.push_back(hbox(std::move(kcols)));
+}
+
+}  // namespace
+
 Element Wizard::tasks_body() {
-    Elements l = {hardware_strip(), ui::blank(), ui::spread("What do you want to do?", "several possible")};
+    const bool compact = interactive_ && rows_ < 26;
+    Elements l;
+    if (interactive_) {
+        l.push_back(welcome_banner());
+        if (!compact) l.push_back(ui::blank());
+    }
+    l.push_back(hardware_strip());
+    if (!compact) l.push_back(ui::blank());
+    l.push_back(ui::spread("What do you want to do?", "several possible"));
     const std::vector<int> rows = task_rows();
     const int n_tasks = static_cast<int>(rows.size());
     for (size_t i = 0; i < offer::tasks().size(); i++) {
@@ -145,32 +192,10 @@ Element Wizard::tasks_body() {
             l.push_back(ui::dim(head + ui::fit(t.coming_note, 79 - 31)));
         }
     }
-    l.push_back(ui::blank());
-    l.push_back(ui::title("Coding languages"));
-    const auto& langs = offer::languages();
-    for (size_t row = 0; row * 4 < langs.size(); row++) {
-        Elements cols;
-        for (size_t col = 0; col < 4 && row * 4 + col < langs.size(); col++) {
-            const size_t i = row * 4 + col;
-            const bool here = n_tasks + static_cast<int>(i) == cursor_;
-            const std::string cell = ui::cursor(here) + ui::box(contains(st_.selection.languages, langs[i].id)) + " " +
-                                     ui::pad(langs[i].label, 12);
-            cols.push_back(ui::highlight_cell(cell, here));
-        }
-        l.push_back(hbox(std::move(cols)));
-    }
-    l.push_back(ui::blank());
-    l.push_back(ui::title("Knowledge languages"));
-    const auto& klangs = knowledge_languages();
-    const int k_base = n_tasks + static_cast<int>(langs.size());
-    Elements kcols;
-    for (size_t i = 0; i < klangs.size(); i++) {
-        const bool here = k_base + static_cast<int>(i) == cursor_;
-        const std::string cell = ui::cursor(here) + ui::box(contains(st_.selection.knowledge_languages, klangs[i].id)) +
-                                 " " + ui::pad(klangs[i].label, 12);
-        kcols.push_back(ui::highlight_cell(cell, here));
-    }
-    l.push_back(hbox(std::move(kcols)));
+    if (!compact) l.push_back(ui::blank());
+    append_coding_languages(l, st_.selection, n_tasks, cursor_);
+    if (!compact) l.push_back(ui::blank());
+    append_knowledge_languages(l, st_.selection, n_tasks + static_cast<int>(offer::languages().size()), cursor_);
     if (!message_.empty()) l.push_back(ui::warn(message_));
     return vbox(l);
 }

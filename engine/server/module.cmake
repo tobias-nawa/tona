@@ -107,7 +107,8 @@ tona_unit_test(http_util SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_http_util.
     ${CMAKE_CURRENT_LIST_DIR}/http_util.cpp LIBS ${TONA_THREAD_LIB} ${TONA_NET_LIB})
 tona_unit_test(request_guard SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_request_guard.cpp
     ${CMAKE_CURRENT_LIST_DIR}/request_guard.cpp)
-tona_unit_test(hold_policy SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_hold_policy.cpp)
+tona_unit_test(hold_policy SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_hold_policy.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/hold_controller.cpp LIBS ${TONA_THREAD_LIB})
 tona_unit_test(warm_up SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_warm_up.cpp
                ${CMAKE_CURRENT_LIST_DIR}/warm_up_text.cpp)
 tona_unit_test(lifecycle SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_lifecycle.cpp

@@ -73,6 +73,7 @@ public:
         return ui::render_text(frame(body(), keys_element()), cols_, rows_);
     }
     void set_size(int cols, int rows) { cols_ = cols, rows_ = rows; }
+    void set_interactive(bool on) { interactive_ = on; }
     ftxui::Screen screen_image() { return ui::render_screen(frame(body(), keys_element()), cols_, rows_); }
     // The model page shows these models instead of the offer data (tests with many models)
     void use_models(list::ListInput in) { models_override_ = std::move(in); }
@@ -233,6 +234,7 @@ private:
     std::atomic<bool> finished_ = false;
     bool has_progress_ = false;  // a step reports numbers (guarded by log_mu_)
     bool exited_ = false;        // screen_.Exit() was asked (a screen that never ran cannot say so)
+    bool interactive_ = false;   // true only when running on an interactive TTY (Wizard::run)
 
     Settings& s() { return st_.settings; }
     const Settings& s() const { return st_.settings; }
