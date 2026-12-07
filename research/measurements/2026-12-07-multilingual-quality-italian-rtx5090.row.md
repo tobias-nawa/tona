@@ -1,0 +1,5 @@
+date: 2026-12-07
+question: Symmetric 7-model Italian quality evaluation (IT: 60 Global-MMLU, 20 MGSM-IT, 20 mock web_search, 10 M-IFEval + language purity) across Bolt 74B, Qwen4-35B-A3B, Inkling 2 Mini, Ornith 1.5, Ministral 3 14B, Kolibri 1.1 IQ2_XS, and Coder IQ1_M on RTX 5090
+setup: RTX 5090 (Blackwell sm_120, 31.8 GiB VRAM, 98.5 GB cgroup RAM), CUDA tona-server (PR #523 fixes), --ctx 8192 --backend cuda, temperature=0, default drafters, 110 paired IT items x 7 models (bench/quality/)
+result: Bolt 74B #1 IT at 90.9% (100/110, 86.7% knowledge, 100% web_search, 370.3 tok/s); Qwen4-35B-A3B 89.1% (98/110, 100% web_search/IFEval, 272.4 tok/s, 90.2% 5-lang); Inkling 2 Mini 88.2% (97/110, 100% web_search/IFEval); Ornith 1.5 85.5% (94/110, 401.0 tok/s, 90.0% 5-lang); Ministral 3 14B 84.5% (93/110, 100% web_search in 8.2 GB); Kolibri 1.1 IQ2_XS 80.0% (88/110, 100% web_search/purity); Coder IQ1_M 65.5% (72/110, 95% math, 19/20 English drift)
+file: research/measurements/2026-12-07-multilingual-quality-italian-rtx5090.md
