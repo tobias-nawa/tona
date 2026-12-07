@@ -11,7 +11,9 @@ constant constexpr uint GTH = 128;    // threads per threadgroup: 4 simdgroups (
 constant constexpr uint GK = 32;      // K per step (keeps threadgroup memory at 10.5 KB -> 3 TGs/core)
 constant constexpr uint GS = GK + 8;  // row stride in threadgroup memory (halfs): 16-byte aligned, bank-conflict free
 
-// Keep F32 and Q8_0 in FP32 so synthetic <1e-4 unit tests stay exact; all lower-bit quantized types stage in FP16.
+// Keep F32 and Q8_0 in FP32 for deterministic/synthetic tests; Q80H stages Q8_0 in FP16 (gemm_Q80_f16, 3 TGs/core).
+struct Q80H {};
+
 template <typename T>
 struct GemmElem {
     using type = half;
@@ -218,6 +220,8 @@ GEMM(IQ3XXSR)
 // tile type: dense matrices only, no expert GEMM
 template [[host_name("gemm_Q6KT")]] kernel void gemm<Q6KT>(device const uchar*, device const float*, device float*,
                                                           constant GemmParams&, uint2, uint2, uint, uint, uint);
+template [[host_name("gemm_Q80_f16")]] kernel void gemm<Q80H>(device const uchar*, device const float*, device float*,
+                                                              constant GemmParams&, uint2, uint2, uint, uint, uint);
 template [[host_name("gemv_narrow_Q6KT")]] kernel void gemv_narrow<Q6KT>(device const uchar*, device const float*,
                                                                         device float*, constant GemmParams&, uint, uint,
                                                                         uint);

@@ -267,15 +267,22 @@ void Pass::attend_tiles(Dispatch& d, int i, SeqState& st, const PassIn& in) {
                   pool_cap_ / 32,
                   0,
                   1.0f / std::sqrt((float)hd)};
+    const bool dense_prefix = mma_ && (uint64_t)in.pos + (uint64_t)in.nb <= h.idx_top_k;
     // Adaptive slices sized by GPU command-buffer time (#179), each its own command buffer in prefill
     for (uint32_t t = 0; t < (uint32_t)in.nb;) {
         const uint32_t sl = attn_sizer_.next((uint64_t)in.pos + t, (uint32_t)in.nb - t);
         attend_pos = (uint64_t)in.pos + t, attend_tok = sl;
         if (t > 0) part(d, "attend");
-        p.t_base = t;
-        // One query head per threadgroup (qsa_prefill.metal)
-        d.run("attend_t", {s_.qfull, st.kv_k[i], st.kv_v[i], s_.bits, s_.o}, p,
-              MTLSizeMake(ceil_div(sl, 8), h.n_head_kv, group), n1(128));
+        if (dense_prefix) {
+            const AttnPParams dp{h.n_head, h.n_head_kv, hd, 2 * nq, nq, (uint32_t)in.pos, t, (uint32_t)in.nb, p.scale};
+            d.run("attend_prefill_256_g", {s_.qfull, st.kv_k[i], st.kv_v[i], s_.o}, dp,
+                  MTLSizeMake(ceil_div(sl, 8), h.n_head_kv, ceil_div(group, 8)), n1(512));
+        } else {
+            p.t_base = t;
+            // One query head per threadgroup (qsa_prefill.metal)
+            d.run("attend_t", {s_.qfull, st.kv_k[i], st.kv_v[i], s_.bits, s_.o}, p,
+                  MTLSizeMake(ceil_div(sl, 8), h.n_head_kv, group), n1(128));
+        }
         t += sl;
     }
 }

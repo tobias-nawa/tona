@@ -196,6 +196,25 @@ inline void gemm_load_w<Q80>(device const uchar* w, constant GemmParams& P, uint
 }
 
 template <>
+inline void gemm_load_w<Q80H>(device const uchar* w, constant GemmParams& P, uint r0, uint k0, uint tid,
+                              threadgroup half* ws) {
+    const uint r = tid >> 1, h16 = tid & 1u;
+    threadgroup half4* dst = (threadgroup half4*)(ws + r * GS + (h16 << 4));
+    if (r0 + r >= P.rows) {
+        dst[0] = half4(0.h), dst[1] = half4(0.h), dst[2] = half4(0.h), dst[3] = half4(0.h);
+        return;
+    }
+    device const uchar* blk = w + ulong(r0 + r) * P.row_bytes + (k0 >> 5) * 34u;
+    const half d = *(device const half*)blk;
+    const uint2 q0 = load8_a2(blk + 2u + (h16 << 4));
+    const uint2 q1 = load8_a2(blk + 10u + (h16 << 4));
+    dst[0] = half4(as_type<char4>(q0.x)) * d;
+    dst[1] = half4(as_type<char4>(q0.y)) * d;
+    dst[2] = half4(as_type<char4>(q1.x)) * d;
+    dst[3] = half4(as_type<char4>(q1.y)) * d;
+}
+
+template <>
 inline void gemm_load_w<BF16>(device const uchar* w, constant GemmParams& P, uint r0, uint k0, uint tid,
                               threadgroup half* ws) {
     const uint r = tid >> 1, h16 = tid & 1u;
