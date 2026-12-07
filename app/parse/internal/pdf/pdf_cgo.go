@@ -22,10 +22,12 @@ int tona_pdf_pages(struct tona_pdf *h);
 int tona_pdf_page_size(struct tona_pdf *h, int i, double *width, double *height);
 struct tona_char_box *tona_pdf_page_char_boxes(struct tona_pdf *h, int i, int *count);
 unsigned short *tona_pdf_page_text(struct tona_pdf *h, int i, int *units);
+unsigned char *tona_pdf_render_page(struct tona_pdf *h, int i, int width, int height);
 */
 import "C"
 
 import (
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"math"
@@ -63,6 +65,7 @@ func Parse(data []byte, deadline time.Time) (*doc.Result, error) {
 	res := &doc.Result{Kind: "pdf"}
 	count := int(C.tona_pdf_pages(h))
 	budget := &doc.Budget{}
+	xobjs := ExtractXObjectImages(data)
 	for i := 0; i < count; i++ {
 		if time.Now().After(deadline) {
 			res.Truncated = true
@@ -82,7 +85,9 @@ func Parse(data []byte, deadline time.Time) (*doc.Result, error) {
 			words = nil
 			res.Truncated = true
 		}
-		res.Pages = append(res.Pages, doc.Page{N: i + 1, Text: text, Width: w, Height: ht, Words: words})
+		page := doc.Page{N: i + 1, Text: text, Width: w, Height: ht, Words: words}
+		attachScannedImage(h, i, &page, xobjs, budget, res)
+		res.Pages = append(res.Pages, page)
 	}
 	if count == 0 {
 		res.Warnings = append(res.Warnings, "the file has no pages")
@@ -109,6 +114,37 @@ func pageSize(h *C.struct_tona_pdf, i int) (float64, float64) {
 		return 0, 0
 	}
 	return round2(float64(w)), round2(float64(ht))
+}
+
+func attachScannedImage(h *C.struct_tona_pdf, i int, page *doc.Page, xobjs []ExtractedImage, budget *doc.Budget, res *doc.Result) {
+	if !NeedsOCRPage(page.Text, len(xobjs) > 0) {
+		return
+	}
+	page.NeedsOCR = true
+	img, ok := renderPageImage(h, i, page.Width, page.Height)
+	if !ok && i < len(xobjs) {
+		img, ok = xobjs[i], true
+	}
+	if !ok || len(img.Data) == 0 {
+		return
+	}
+	if err := budget.Image(len(img.Data)); err != nil {
+		res.Truncated = true
+		return
+	}
+	page.ImageMime = img.Mime
+	page.ImageBase64 = base64.StdEncoding.EncodeToString(img.Data)
+}
+
+func renderPageImage(h *C.struct_tona_pdf, i int, widthPt, heightPt float64) (ExtractedImage, bool) {
+	w, ht := PageRenderDims(widthPt, heightPt)
+	p := C.tona_pdf_render_page(h, C.int(i), C.int(w), C.int(ht))
+	if p == nil {
+		return ExtractedImage{}, false
+	}
+	defer C.tona_free(unsafe.Pointer(p))
+	raw := unsafe.Slice((*byte)(unsafe.Pointer(p)), w*ht*4)
+	return EncodeBGRAImage(raw, w, ht)
 }
 
 // pageWords groups contiguous non-whitespace characters into word bounding boxes in top-left page points.

@@ -10,12 +10,12 @@ work/build/parse/tona-parse --kind pdf < file.pdf     # pdf, xlsx, ods or csv
 
 | Kind | Reader | Output |
 |---|---|---|
-| `pdf` | PDFium (native, cgo; `toolchain/pdfium.toml`) | `pages`: text per page with its number |
+| `pdf` | PDFium (native, cgo; `toolchain/pdfium.toml`) | `pages`: text and word boxes per page; scanned pages without extractable text set `needs_ocr` and carry a capped PNG/JPEG page rendering |
 | `xlsx` | own, standard library | `sheets`: rows of cell text; stored formula results; dates as ISO text |
 | `ods` | own, standard library | same |
 | `csv` | `encoding/csv` | same, one sheet; delimiter from the first line |
 
-Limits per file: input 50 MiB, output text 12 MiB, 1,000,000 cells, zip with at most 10,000 entries, XML nesting 256,
+Limits per file: input 50 MiB, output text 12 MiB, scanned page images 2 MiB per page and 6 MiB total, 1,000,000 cells, zip with at most 10,000 entries, XML nesting 256,
 an inflation above 200 to 1 refused. A limit that is hit ends the read; the result keeps what was read and says
 `truncated`. Every string in the output is untrusted data.
 

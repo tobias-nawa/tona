@@ -1,0 +1,136 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+package pdf
+
+import (
+	"bytes"
+	"compress/zlib"
+	"fmt"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"image/png"
+	"testing"
+)
+
+// syntheticScannedJPEG builds a valid single-page PDF containing an embedded JPEG XObject and zero text operators.
+func syntheticScannedJPEG(t *testing.T, w, h int) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			img.SetRGBA(x, y, color.RGBA{R: uint8((x * 7) % 255), G: uint8((y * 5) % 255), B: 180, A: 255})
+		}
+	}
+	var jpg bytes.Buffer
+	if err := jpeg.Encode(&jpg, img, &jpeg.Options{Quality: 90}); err != nil {
+		t.Fatal(err)
+	}
+	return buildImagePDF(w, h, "/DCTDecode", "/DeviceRGB", jpg.Bytes())
+}
+
+// syntheticScannedFlate builds a valid single-page PDF containing a zlib-compressed RGB XObject and zero text.
+func syntheticScannedFlate(t *testing.T, w, h int) []byte {
+	t.Helper()
+	raw := make([]byte, w*h*3)
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			off := (y*w + x) * 3
+			raw[off] = 40
+			raw[off+1] = 120
+			raw[off+2] = 200
+		}
+	}
+	var zbuf bytes.Buffer
+	zw := zlib.NewWriter(&zbuf)
+	if _, err := zw.Write(raw); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buildImagePDF(w, h, "/FlateDecode", "/DeviceRGB", zbuf.Bytes())
+}
+
+func buildImagePDF(w, h int, filter, colorSpace string, stream []byte) []byte {
+	var b bytes.Buffer
+	offsets := []int{}
+	addObj := func(fn func(*bytes.Buffer)) {
+		offsets = append(offsets, b.Len())
+		fmt.Fprintf(&b, "%d 0 obj\n", len(offsets))
+		fn(&b)
+		b.WriteString("\nendobj\n")
+	}
+	b.WriteString("%PDF-1.4\n")
+	addObj(func(buf *bytes.Buffer) { buf.WriteString("<< /Type /Catalog /Pages 2 0 R >>") })
+	addObj(func(buf *bytes.Buffer) { buf.WriteString("<< /Type /Pages /Kids [3 0 R] /Count 1 >>") })
+	addObj(func(buf *bytes.Buffer) {
+		buf.WriteString("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>")
+	})
+	addObj(func(buf *bytes.Buffer) {
+		fmt.Fprintf(buf, "<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace %s /BitsPerComponent 8 /Filter %s /Length %d >>\nstream\n",
+			w, h, colorSpace, filter, len(stream))
+		buf.Write(stream)
+		buf.WriteString("\nendstream")
+	})
+	content := "q 595 0 0 842 0 0 cm /Im0 Do Q"
+	addObj(func(buf *bytes.Buffer) {
+		fmt.Fprintf(buf, "<< /Length %d >>\nstream\n%s\nendstream", len(content), content)
+	})
+	xref := b.Len()
+	fmt.Fprintf(&b, "xref\n0 %d\n0000000000 65535 f \n", len(offsets)+1)
+	for _, o := range offsets {
+		fmt.Fprintf(&b, "%010d 00000 n \n", o)
+	}
+	fmt.Fprintf(&b, "trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(offsets)+1, xref)
+	return b.Bytes()
+}
+
+func TestNeedsOCRPage(t *testing.T) {
+	if !NeedsOCRPage("", false) {
+		t.Fatal("empty text should require OCR")
+	}
+	if !NeedsOCRPage("   \n\t ", false) {
+		t.Fatal("whitespace-only text should require OCR")
+	}
+	if NeedsOCRPage("alpha one", false) {
+		t.Fatal("short text-only page without images should not require OCR")
+	}
+	if !NeedsOCRPage("Page 1", true) {
+		t.Fatal("image-bearing page with tiny stamp text should require OCR")
+	}
+	if NeedsOCRPage("Invoice 2026-001 Total 148.50 EUR from Stadtwerke", true) {
+		t.Fatal("page with substantial text should not require OCR")
+	}
+}
+
+func TestPageRenderDimsBounds(t *testing.T) {
+	w, h := PageRenderDims(595, 842)
+	if w < 600 || w > maxRenderDim || h < 1000 || h > maxRenderDim {
+		t.Fatalf("unexpected A4 dims: %dx%d", w, h)
+	}
+	w2, h2 := PageRenderDims(99999999, 99999999)
+	if w2 > maxRenderDim || h2 > maxRenderDim || w2 < minRenderDim || h2 < minRenderDim {
+		t.Fatalf("hostile dims not clamped: %dx%d", w2, h2)
+	}
+}
+
+func TestExtractXObjectImagesJPEGAndFlate(t *testing.T) {
+	jpgPDF := syntheticScannedJPEG(t, 64, 48)
+	imgs := ExtractXObjectImages(jpgPDF)
+	if len(imgs) != 1 || imgs[0].Mime != "image/jpeg" || imgs[0].Width != 64 || imgs[0].Height != 48 {
+		t.Fatalf("JPEG XObject extraction failed: got %+v", imgs)
+	}
+	if _, err := jpeg.Decode(bytes.NewReader(imgs[0].Data)); err != nil {
+		t.Fatalf("extracted JPEG is invalid: %v", err)
+	}
+
+	flatePDF := syntheticScannedFlate(t, 32, 24)
+	imgs2 := ExtractXObjectImages(flatePDF)
+	if len(imgs2) != 1 || imgs2[0].Mime != "image/png" || imgs2[0].Width != 32 || imgs2[0].Height != 24 {
+		t.Fatalf("Flate XObject extraction failed: got %+v", imgs2)
+	}
+	if _, err := png.Decode(bytes.NewReader(imgs2[0].Data)); err != nil {
+		t.Fatalf("extracted PNG is invalid: %v", err)
+	}
+}

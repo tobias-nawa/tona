@@ -77,7 +77,8 @@ Documents are stored under `<data-dir>/documents/` with metadata, extracted page
 
 | Part | Rule |
 |---|---|
-| Inbox and filing | uploaded PDF and text files enter the Inbox with proposed title, type, date, sender, amount, tags, and a source snippet; File moves an item into your archive |
+| Inbox and filing | uploaded PDF, scanned image, and text files enter the Inbox with proposed title, type, date, sender, amount, tags, and a source snippet; File moves an item into your archive |
+| Scanned pages and OCR | pages without extractable text and uploaded scans (`.png`, `.jpg`, `.webp`) run through the local Granite Docling V2 vision model via `/v1/chat/completions`, parsing DocLang XML, OTSL tables, and bounding boxes into searchable text and grounded fields; without a loaded vision model, items stay in Inbox with `Scanned page (OCR model not loaded)` |
 | Field highlight | focusing a proposed field highlights the matching text on the extracted page preview |
 | Auto-file | off by default; when enabled, items with high-confidence extracted fields file automatically while uncertain items stay in Inbox for review |
 | Views and filters | browse by Inbox, Needs review, All, document type, or saved views; works without the engine |

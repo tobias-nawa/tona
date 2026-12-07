@@ -142,6 +142,7 @@ func stripCodeFence(s string) string {
 var (
 	reInvNumber = regexp.MustCompile(`(?i)(?:invoice\s*(?:no\.?|number|#)|rechnungs?(?:nummer|nr\.?))[:\s#]*([A-Z0-9][A-Z0-9/_-]{2,31})`)
 	reCustNum   = regexp.MustCompile(`(?i)(?:customer\s*(?:no\.?|number|id)|kunden(?:nummer|nr\.?)|kd\.?-?nr\.?)[:\s#]*([A-Z0-9][A-Z0-9/_-]{2,31})`)
+	reIBAN      = regexp.MustCompile(`\b([A-Z]{2}[0-9]{2}(?:[ ]?[A-Z0-9]{4}){3,7}(?:[ ]?[A-Z0-9]{1,4})?)\b`)
 	reTaxYear   = regexp.MustCompile(`(?i)(?:tax\s+year|veranlagungszeitraum|einkommensteuer|steuerbescheid)[^\n0-9]{0,20}(20[0-9]{2})\b`)
 	reTerm      = regexp.MustCompile(`(?i)(?:term|laufzeit|mindestlaufzeit):\s*([^\n]{2,48})`)
 	reNotice    = regexp.MustCompile("(?i)(?:notice\\s+period|k\u00fcndigungsfrist|kuendigungsfrist):\\s*([^\\n]{2,48})")
@@ -193,6 +194,12 @@ func fillTypeSpecificRaw(raw map[string]string, prop proposal, dateVal, text str
 	}
 	if m := reCustNum.FindStringSubmatch(text); len(m) > 1 {
 		raw["customer_number"] = strings.TrimSpace(m[1])
+	}
+	if m := reIBAN.FindStringSubmatch(text); len(m) > 1 {
+		compact := strings.ReplaceAll(strings.TrimSpace(m[1]), " ", "")
+		if len(compact) >= 15 && len(compact) <= 34 {
+			raw["iban"] = strings.TrimSpace(m[1])
+		}
 	}
 	if m := reTaxYear.FindStringSubmatch(text); len(m) > 1 {
 		raw["tax_year"] = m[1]

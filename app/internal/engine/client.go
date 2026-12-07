@@ -329,6 +329,16 @@ func (c *Client) ChatModel(ctx context.Context, model string, msgs []Message, to
 	return newStream(resp.Body), nil
 }
 
+// Complete requests one non-streaming completion without a JSON Schema constraint (used for multimodal OCR).
+func (c *Client) Complete(ctx context.Context, msgs []Message) (string, error) {
+	req := map[string]any{
+		"messages":    msgs,
+		"stream":      false,
+		"temperature": 0,
+	}
+	return c.completeReq(ctx, req)
+}
+
 // CompleteJSON requests one non-streaming completion constrained by a JSON Schema via response_format.
 func (c *Client) CompleteJSON(ctx context.Context, msgs []Message, name string, schema json.RawMessage) (string, error) {
 	req := map[string]any{
@@ -344,6 +354,10 @@ func (c *Client) CompleteJSON(ctx context.Context, msgs []Message, name string, 
 			},
 		},
 	}
+	return c.completeReq(ctx, req)
+}
+
+func (c *Client) completeReq(ctx context.Context, req map[string]any) (string, error) {
 	if c.model != "" {
 		req["model"] = c.model
 	}

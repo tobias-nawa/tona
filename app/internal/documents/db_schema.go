@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS documents (
 	deadline TEXT NOT NULL DEFAULT '',
 	deadline_calc TEXT NOT NULL DEFAULT '',
 	line_sum_error TEXT NOT NULL DEFAULT '',
+	ocr_status TEXT NOT NULL DEFAULT '',
 	paired_file TEXT NOT NULL DEFAULT '',
 	duplicate_of TEXT NOT NULL DEFAULT '',
 	duplicate_kind TEXT NOT NULL DEFAULT '',
@@ -136,6 +137,7 @@ func ensureDocumentColumns(db *sql.DB) error {
 	extras := [][2]string{
 		{"deadline_calc", "TEXT NOT NULL DEFAULT ''"},
 		{"line_sum_error", "TEXT NOT NULL DEFAULT ''"},
+		{"ocr_status", "TEXT NOT NULL DEFAULT ''"},
 		{"paired_file", "TEXT NOT NULL DEFAULT ''"},
 		{"duplicate_of", "TEXT NOT NULL DEFAULT ''"},
 		{"duplicate_kind", "TEXT NOT NULL DEFAULT ''"},
@@ -157,13 +159,13 @@ func (s *Store) insertDoc(d Document) error {
 	_, err := s.db.Exec(`INSERT INTO documents(
 		id, state, error_reason, orig_name, rel_path, sha256, size_bytes, mime,
 		title, sender, doc_type, doc_date, amount, currency, deadline, deadline_calc,
-		line_sum_error, paired_file,
+		line_sum_error, ocr_status, paired_file,
 		duplicate_of, duplicate_kind, duplicate_score, text_simhash,
 		tags_json, uncertain_json, pages_json, version, created_at, updated_at
-	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		d.ID, d.State, d.ErrorReason, d.OrigName, d.RelPath, d.SHA256, d.SizeBytes, d.Mime,
 		d.Title, d.Sender, d.DocType, d.DocDate, d.Amount, d.Currency, d.Deadline, d.DeadlineCalc,
-		d.LineSumError, d.PairedFile,
+		d.LineSumError, d.OCRStatus, d.PairedFile,
 		d.DuplicateOf, d.DuplicateKind, d.DuplicateScore, d.textSimHash,
 		tags, uncert, pages, d.Version, d.CreatedAt, d.UpdatedAt)
 	return err
@@ -174,12 +176,12 @@ func (s *Store) saveDoc(d Document) error {
 	res, err := s.db.Exec(`UPDATE documents SET
 		state=?, error_reason=?, rel_path=?, title=?, sender=?, doc_type=?, doc_date=?,
 		amount=?, currency=?, deadline=?, deadline_calc=?,
-		line_sum_error=?, paired_file=?,
+		line_sum_error=?, ocr_status=?, paired_file=?,
 		duplicate_of=?, duplicate_kind=?, duplicate_score=?, text_simhash=?,
 		tags_json=?, uncertain_json=?, pages_json=?, version=?, updated_at=? WHERE id=?`,
 		d.State, d.ErrorReason, d.RelPath, d.Title, d.Sender, d.DocType, d.DocDate,
 		d.Amount, d.Currency, d.Deadline, d.DeadlineCalc,
-		d.LineSumError, d.PairedFile,
+		d.LineSumError, d.OCRStatus, d.PairedFile,
 		d.DuplicateOf, d.DuplicateKind, d.DuplicateScore, d.textSimHash,
 		tags, uncert, pages, d.Version, d.UpdatedAt, d.ID)
 	if err != nil {

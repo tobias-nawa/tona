@@ -66,6 +66,7 @@ type Document struct {
 	Deadline       string             `json:"deadline"`
 	DeadlineCalc   string             `json:"deadline_calc,omitempty"`
 	LineSumError   string             `json:"line_sum_error,omitempty"`
+	OCRStatus      string             `json:"ocr_status,omitempty"`
 	PairedFile     string             `json:"paired_file,omitempty"`
 	RetainUntil    string             `json:"retain_until,omitempty"`
 	PastRetention  bool               `json:"past_retention,omitempty"`
@@ -139,6 +140,7 @@ type Store struct {
 	gen           atomic.Uint64
 	Extractor     Extractor    // optional LLM field extractor (#278); falls back to heuristics when nil
 	QueryPlanner  QueryPlanner // optional LLM QueryPlan generator (#281); falls back to InferQueryPlan when nil
+	OCR           OCRClient    // optional vision OCR client (#274/#275); degrades gracefully when nil or unavailable
 	Index         SearchIndex  // optional shared search index (#279)
 	DeadlinesSink DeadlineSink // optional reminder sink into schedule.Store (#280)
 }
@@ -234,7 +236,7 @@ func (s *Store) UpdateSettings(st Settings) (Settings, error) {
 func (s *Store) Get(id string) (Document, error) {
 	row := s.db.QueryRow(`SELECT id, state, error_reason, orig_name, rel_path, sha256, size_bytes, mime,
 		title, sender, doc_type, doc_date, amount, currency, deadline, deadline_calc,
-		line_sum_error, paired_file,
+		line_sum_error, ocr_status, paired_file,
 		duplicate_of, duplicate_kind, duplicate_score, text_simhash,
 		tags_json, uncertain_json, pages_json, version, created_at, updated_at FROM documents WHERE id = ?`, id)
 	d, err := scanDoc(row, true)
@@ -284,7 +286,7 @@ func (s *Store) List(f Filter) ([]Document, Counts, error) {
 	policies, _ := s.RetentionPolicies()
 	rows, err := s.db.Query(`SELECT id, state, error_reason, orig_name, rel_path, sha256, size_bytes, mime,
 		title, sender, doc_type, doc_date, amount, currency, deadline, deadline_calc,
-		line_sum_error, paired_file,
+		line_sum_error, ocr_status, paired_file,
 		duplicate_of, duplicate_kind, duplicate_score, text_simhash,
 		tags_json, uncertain_json, '[]', version, created_at, updated_at
 		FROM documents ORDER BY updated_at DESC, id DESC`)
@@ -409,7 +411,7 @@ func scanDoc(sc scanner, withPages bool) (Document, error) {
 	var tagsJSON, uncertJSON, pagesJSON string
 	err := sc.Scan(&d.ID, &d.State, &d.ErrorReason, &d.OrigName, &d.RelPath, &d.SHA256, &d.SizeBytes, &d.Mime,
 		&d.Title, &d.Sender, &d.DocType, &d.DocDate, &d.Amount, &d.Currency, &d.Deadline, &d.DeadlineCalc,
-		&d.LineSumError, &d.PairedFile,
+		&d.LineSumError, &d.OCRStatus, &d.PairedFile,
 		&d.DuplicateOf, &d.DuplicateKind, &d.DuplicateScore, &d.textSimHash,
 		&tagsJSON, &uncertJSON, &pagesJSON, &d.Version, &d.CreatedAt, &d.UpdatedAt)
 	if err != nil {
