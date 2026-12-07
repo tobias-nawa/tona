@@ -365,4 +365,35 @@ struct M3MvParams {
     uint rows, k, row_bytes;
 };
 
+// Granite Docling V2 kernels (kernels/granite_docling.metal and kernels/granite_docling_vision.metal)
+struct GdRopeParams {
+    uint nh, nkv, hd, n_rot, nb;
+};
+
+struct GdDeepStackParams {
+    uint nt, d;
+};
+
+struct GdVitGemmParams {
+    uint M, N, K, has_bias, epilogue;
+};
+
+struct GdVitLnParams {
+    uint d;
+    float eps;
+};
+
+struct GdVitMhaParams {
+    uint n_tok, n_head, hd;
+    float scale;
+};
+
+struct GdVitShuffleParams {
+    uint gh, gw, d, scale;
+};
+
+struct GdRouterPoolParams {
+    uint n_tok, d;
+};
+
 TONA_METAL_END

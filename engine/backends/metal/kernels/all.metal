@@ -44,4 +44,6 @@ using namespace metal;
 #include "inkling_prefill.metal"
 #include "dspark.metal"
 #include "ministral3.metal"
+#include "granite_docling.metal"
+#include "granite_docling_vision.metal"
 // clang-format on

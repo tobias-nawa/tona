@@ -4,6 +4,7 @@
 // backend/register_all.cpp.in) calls it when the build links this backend
 #include "backends/metal/metal.h"
 #include "core/registry.h"
+#include "models/granite_docling/granite_docling.h"
 #include "models/inkling/inkling2_loop.h"
 #include "models/kolibri1/kolibri1.h"
 #include "models/ministral3/ministral3.h"
@@ -23,13 +24,15 @@ void register_backend() {
                {ArchId::NemotronHMoe, types(), reg::Tier::One},
                {ArchId::Kolibri1, types(), reg::Tier::One},
                {ArchId::Inkling2Loop, types(), reg::Tier::One},
-               {ArchId::Mistral3, types(), reg::Tier::One}},
+               {ArchId::Mistral3, types(), reg::Tier::One},
+               {ArchId::GraniteDocling, types(), reg::Tier::One}},
               [](const ModelBase& m, const backend::CreateOptions& o) -> std::unique_ptr<backend::Backend> {
                   if (m.arch() == ArchId::Qwen35Moe) return create(model_as<Qwen35MoeModel>(m), o);
                   if (m.arch() == ArchId::NemotronHMoe) return create(model_as<NemotronHMoeModel>(m), o);
                   if (m.arch() == ArchId::Kolibri1) return create(model_as<Kolibri1Model>(m), o);
                   if (m.arch() == ArchId::Inkling2Loop) return create(model_as<Inkling2LoopModel>(m), o);
                   if (m.arch() == ArchId::Mistral3) return create(model_as<Mistral3Model>(m), o);
+                  if (m.arch() == ArchId::GraniteDocling) return create(model_as<GraniteDoclingModel>(m), o);
                   return create(model_as<Qwen4ExpModel>(m), o);
               }});
 }
