@@ -1,0 +1,155 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// Unit tests for `tona transcribe` CLI command (argument parsing, multipart upload, --out, error exit codes).
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "base/io/httplib_include.h"
+#include "client/commands/commands.h"
+#include "testing/test_support.h"
+#include "third_party/nlohmann/json.hpp"
+
+using namespace tona::client;
+namespace fs = std::filesystem;
+
+namespace {
+
+struct RunResult {
+    int code = 0;
+    std::string out, err;
+};
+
+RunResult exec_cmd(const std::vector<std::string>& args, const Env& env) {
+    Services svc;
+    std::ostringstream out, err;
+    Io io;
+    io.out = &out;
+    io.err = &err;
+    const int code = run_command(args, env, svc, io);
+    return {code, out.str(), err.str()};
+}
+
+void test_usage_and_input_errors() {
+    EXPECT(is_command("transcribe"));
+    EXPECT(usage_text().contains("tona transcribe"));
+    Env env;
+    env.port = 1;
+
+    const RunResult help = exec_cmd({"transcribe", "--help"}, env);
+    EXPECT(help.code == kExitOk && help.out.contains("usage: tona transcribe"));
+
+    EXPECT(exec_cmd({"transcribe"}, env).code == kExitUsage);
+    EXPECT(exec_cmd({"transcribe", "a.wav", "--unknown"}, env).code == kExitUsage);
+    EXPECT(exec_cmd({"transcribe", "a.wav", "--format", "docx"}, env).code == kExitUsage);
+    EXPECT(exec_cmd({"transcribe", "a.wav", "--max-speakers", "9"}, env).code == kExitUsage);
+    EXPECT(exec_cmd({"transcribe", "a.wav", "--model"}, env).code == kExitUsage);
+    EXPECT(exec_cmd({"transcribe", "a.wav", "b.wav"}, env).code == kExitUsage);
+
+    const RunResult missing = exec_cmd({"transcribe", "/nonexistent/clip.wav"}, env);
+    EXPECT(missing.code == kExitFailed && missing.err.contains("file not found"));
+}
+
+struct Capture {
+    std::string filename, model, lang, format, diarize, speakers;
+    bool return_error = false;
+
+    void handle(const httplib::Request& req, httplib::Response& res) {
+        if (return_error) {
+            res.status = 503;
+            res.set_content(
+                nlohmann::json(
+                    {{"error", {{"message", "audio runtime not installed"}, {"code", "audio_runtime_missing"}}}})
+                    .dump(),
+                "application/json");
+            return;
+        }
+        filename = req.form.has_file("file") ? req.form.get_file("file").filename : "";
+        model = req.form.has_field("model") ? req.form.get_field("model") : "";
+        lang = req.form.has_field("language") ? req.form.get_field("language") : "";
+        format = req.form.has_field("response_format") ? req.form.get_field("response_format") : "";
+        diarize = req.form.has_field("diarize") ? req.form.get_field("diarize") : "";
+        speakers = req.form.has_field("max_speakers") ? req.form.get_field("max_speakers") : "";
+        res.set_content("1\n00:00:00,000 --> 00:00:01,000\n[SPEAKER_00] Hello\n\n", "application/x-subrip");
+    }
+};
+
+void test_upload_and_server_responses() {
+    const tona::test::TempDir tmp("cli-transcribe");
+    const fs::path wav_file = tmp.path() / "sample.wav";
+    {
+        std::ofstream f(wav_file, std::ios::binary);
+        static constexpr char kHeader[] = {'R', 'I', 'F', 'F', 0x24, 0, 0, 0, 'W', 'A', 'V', 'E', 'f', 'm', 't', ' '};
+        f.write(kHeader, sizeof(kHeader));
+    }
+
+    httplib::Server svr;
+    Capture cap;
+    svr.Post("/v1/audio/transcriptions",
+             [&](const httplib::Request& req, httplib::Response& res) { cap.handle(req, res); });
+
+    const int port = svr.bind_to_any_port("127.0.0.1");
+    std::thread th([&] { svr.listen_after_bind(); });
+    svr.wait_until_ready();
+
+    Env env = Env::for_checkout(tmp.path().string());
+    env.port = port;
+    const std::string url = "http://127.0.0.1:" + std::to_string(port);
+
+    // Stdout output with all flags
+    const RunResult ok = exec_cmd({"transcribe", wav_file.string(), "--model", "parakeet-ultra", "--language", "de",
+                                   "--format", "srt", "--diarize", "--max-speakers", "3", "--url", url},
+                                  env);
+    EXPECT(ok.code == kExitOk);
+    EXPECT(ok.out.contains("[SPEAKER_00] Hello"));
+    EXPECT(cap.filename == "sample.wav");
+    EXPECT(cap.model == "parakeet-ultra");
+    EXPECT(cap.lang == "de");
+    EXPECT(cap.format == "srt");
+    EXPECT(cap.diarize == "true");
+    EXPECT(cap.speakers == "3");
+
+    // --out FILE + verbose_json granularities
+    const fs::path out_file = tmp.path() / "transcript.json";
+    const RunResult to_file =
+        exec_cmd({"transcribe", wav_file.string(), "--format", "verbose_json", "--out", out_file.string()}, env);
+    EXPECT(to_file.code == kExitOk);
+    EXPECT(to_file.out.empty());
+    std::ifstream in(out_file);
+    const std::string saved((std::istreambuf_iterator<char>(in)), {});
+    EXPECT(saved.contains("[SPEAKER_00] Hello"));
+
+    // Empty file fails before upload
+    const fs::path empty_file = tmp.path() / "empty.wav";
+    {
+        std::ofstream ef(empty_file, std::ios::binary);
+    }
+    const RunResult empty_res = exec_cmd({"transcribe", empty_file.string()}, env);
+    EXPECT(empty_res.code == kExitFailed);
+
+    // Server error -> kExitFailed with server error message
+    cap.return_error = true;
+    const RunResult srv_err = exec_cmd({"transcribe", wav_file.string()}, env);
+    EXPECT(srv_err.code == kExitFailed);
+    EXPECT(srv_err.err.contains("audio runtime not installed"));
+
+    svr.stop();
+    th.join();
+
+    // Server down -> kExitServerDown
+    const RunResult down = exec_cmd({"transcribe", wav_file.string()}, env);
+    EXPECT(down.code == kExitServerDown);
+    EXPECT(down.err.contains("tona start"));
+}
+
+}  // namespace
+
+int main() {
+    return tona::test::run("test_client_transcribe", [] {
+        test_usage_and_input_errors();
+        test_upload_and_server_responses();
+    });
+}

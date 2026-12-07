@@ -62,6 +62,7 @@ Plain text without a terminal, `--json` for data. `tona` without a terminal prin
 | `tona config get <key>`, `set <key> <value>`, `list` | the settings table; values are checked |
 | `tona config set agents <1-4>`, `set context <auto\|64K\|128K\|256K>` | restart the server like `use` (`--yes`, `--no-restart`) |
 | `tona doctor [--json]` | one line per check, `ok` or `warn` with the fix: programs, toolchain, model files, expert profile, key, port, service, RAM and VRAM limits |
+| `tona transcribe <file\|-> [--model ID] [--language CODE] [--format text\|json\|verbose_json\|srt\|vtt] [--diarize] [--max-speakers N] [--out FILE]` | send an audio file to `POST /v1/audio/transcriptions` on the local server and print or save the transcript (WAV built-in; optional `ffmpeg` for MP3/M4A/OGG/FLAC/MP4/MKV; `--diarize` adds speaker labels) |
 | `tona claude\|opencode\|junie\|pi [dir] [options]` | an agent in `dir`; the exit code is the agent's |
 | `tona start`, `tona stop`, `tona restart` | the server in the background (checkout: `just`; release: unit `tona-server`, on macOS a background process) |
 | `tona autostart on\|off\|status` | release: start the server at every login or not (Linux: unit enabled; macOS: LaunchAgent); off by default, `on` starts nothing before the next login, `off` leaves a running server alone |

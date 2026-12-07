@@ -324,6 +324,7 @@ void register_routes(ServerContext& ctx, const char* model_path) {
         tona::server::register_anthropic_routes(ctx);
         tona::server::register_openai_routes(ctx);
     }
+    tona::server::register_audio_routes(ctx);
 }
 
 }  // namespace

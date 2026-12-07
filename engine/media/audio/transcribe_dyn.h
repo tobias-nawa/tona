@@ -1,0 +1,79 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// Audio backend interface and dynamic loader for pinned libtranscribe (transcribe.cpp v0.5.2).
+#pragma once
+
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "media/audio/transcribe_abi.h"
+#include "media/audio/types.h"
+
+namespace tona::audio {
+
+// Abstract speech-to-text and diarization backend so unit tests can inject deterministic mocks.
+class AudioBackend {
+public:
+    virtual ~AudioBackend() = default;
+    virtual AudioResult<TranscriptionResult> transcribe(const std::vector<float>& pcm16k,
+                                                        const TranscribeRequest& req) = 0;
+    virtual AudioResult<std::vector<SpeakerSpan>> diarize(const std::vector<float>& pcm16k, int max_speakers) = 0;
+};
+
+// Dynamically loaded libtranscribe shared library (dlopen on POSIX, LoadLibraryA on Windows).
+class TranscribeLibrary {
+public:
+    TranscribeLibrary() = default;
+    ~TranscribeLibrary();
+    TranscribeLibrary(const TranscribeLibrary&) = delete;
+    TranscribeLibrary& operator=(const TranscribeLibrary&) = delete;
+
+    // Loads libtranscribe from explicit path or default search locations (TONA_TRANSCRIBE_LIB, exe dir, work/).
+    AudioError load(const std::string& explicit_path = {});
+    bool loaded() const { return handle_ != nullptr; }
+    std::string version() const;
+    std::string library_path() const { return path_; }
+
+    const abi::FnStatusString& status_string_fn() const { return status_string_; }
+
+    abi::FnModelLoadParamsInit model_load_params_init = nullptr;
+    abi::FnSessionParamsInit session_params_init = nullptr;
+    abi::FnRunParamsInit run_params_init = nullptr;
+    abi::FnSegmentInit segment_init = nullptr;
+    abi::FnWordInit word_init = nullptr;
+    abi::FnSpeakerSegmentInit speaker_segment_init = nullptr;
+    abi::FnModelLoadFile model_load_file = nullptr;
+    abi::FnModelFree model_free = nullptr;
+    abi::FnSessionInit session_init = nullptr;
+    abi::FnSessionFree session_free = nullptr;
+    abi::FnRun run = nullptr;
+    abi::FnFullText full_text = nullptr;
+    abi::FnDetectedLanguage detected_language = nullptr;
+    abi::FnCount n_segments = nullptr;
+    abi::FnCount n_words = nullptr;
+    abi::FnCount n_speaker_segments = nullptr;
+    abi::FnGetSegment get_segment = nullptr;
+    abi::FnGetWord get_word = nullptr;
+    abi::FnGetSpeakerSegment get_speaker_segment = nullptr;
+
+private:
+    void* handle_ = nullptr;
+    std::string path_;
+    abi::FnVersion version_ = nullptr;
+    abi::FnStatusString status_string_ = nullptr;
+    abi::FnInitBackends init_backends_ = nullptr;
+};
+
+// Selects CPU by default for short audio so dictations never evict the active LLM from VRAM.
+int select_transcribe_backend(size_t n_samples_16k);
+
+// Searches for the libtranscribe shared library path in standard Tona locations.
+std::string discover_transcribe_library(const std::string& explicit_path = {});
+
+// Creates a live AudioBackend backed by a loaded TranscribeLibrary and GGUF model files.
+std::shared_ptr<AudioBackend> make_transcribe_backend(std::shared_ptr<TranscribeLibrary> lib,
+                                                      std::string asr_model_path, std::string diar_model_path);
+
+}  // namespace tona::audio
