@@ -3,7 +3,7 @@
 // experts with the wrong kernel (#87). Needs no device and no model file.
 #include <cstdio>
 
-#include "backends/cuda/moe_tc_weights.h"
+#include "backends/cuda/gemm/moe_tc_weights.h"
 
 namespace {
 

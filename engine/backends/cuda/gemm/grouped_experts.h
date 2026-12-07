@@ -10,8 +10,8 @@
 #include <vector>
 
 #include "backends/cuda/device.h"
+#include "backends/cuda/gemm/moe_tc_weights.h"
 #include "backends/cuda/kernels/ik_expert_gemm.h"
-#include "backends/cuda/moe_tc_weights.h"
 
 namespace tona::cuda {
 

@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "backends/cuda/device.h"
-#include "backends/cuda/lilicorr.h"
+#include "backends/cuda/models/nemotron_h/lilicorr.h"
 #include "models/model_registry.h"
 #include "models/nemotron_h/dflash.h"
 #include "testing/lilicorr_fixture.h"

@@ -5,10 +5,10 @@
 #include <string>
 #include <vector>
 
-#include "backends/cuda/nh/nh_plan.h"
+#include "backends/cuda/models/nemotron_h/nh_plan.h"
+#include "backends/cuda/models/qwen4exp/q4_plan.h"
 #include "backends/cuda/plan.h"
 #include "backends/cuda/prefetch_gate.h"
-#include "backends/cuda/q4_plan.h"
 #include "backends/cuda/share_model.h"
 #include "backends/cuda/split_pick.h"
 #include "backends/cuda/tests/test_cuda_plan_nh.h"

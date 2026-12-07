@@ -37,6 +37,9 @@ watermark = ["base", "gguf"]
 "backends/cpu" = ["base", "gguf", "cpu", "models", "models/*", "core"]
 "backends/metal" = ["base", "gguf", "cpu", "models", "models/*", "core"]
 "backends/cuda" = ["base", "gguf", "cpu", "models", "models/*", "core"]
+"backends/cuda/models/*" = ["base", "gguf", "cpu", "models", "models/*", "core", "backends/cuda"]
+"backends/cuda/tests" = ["base", "gguf", "cpu", "models", "models/*", "core", "backends/cuda", "backends/cuda/models/*"]
+"backends/cuda/tools" = ["base", "gguf", "cpu", "models", "models/*", "core", "backends/cuda", "backends/cuda/models/*"]
 # The generated registration of every backend of the build (register_all.cpp), linked by the programs only
 backends = ["base", "core", "models", "backends/*"]
 
