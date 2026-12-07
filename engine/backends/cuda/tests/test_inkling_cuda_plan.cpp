@@ -3,7 +3,7 @@
 #include <exception>
 #include <stdexcept>
 
-#include "backends/cuda/ik/ik_vram_plan.h"
+#include "backends/cuda/models/inkling2/ik_vram_plan.h"
 
 namespace {
 

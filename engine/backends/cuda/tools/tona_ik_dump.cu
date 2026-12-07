@@ -22,8 +22,8 @@
 #include <string>
 #include <vector>
 
-#include "backends/cuda/ik/ik_draft.h"
-#include "backends/cuda/ik/ik_forward.h"
+#include "backends/cuda/models/inkling2/ik_draft.h"
+#include "backends/cuda/models/inkling2/ik_forward.h"
 #include "gguf/gguf.h"
 #include "models/inkling/ref/ref_inkling2_loop.h"
 #include "models/model_registry.h"

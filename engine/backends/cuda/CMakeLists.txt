@@ -21,41 +21,42 @@ add_library(tona_backend_cuda STATIC
     gemm/ikx_gate_up.cu
     gemm/ikx_relu2.cu
     gemm/ikx_down.cu
-    runner.cu
-    runner_state.cu
+    models/qwen35moe/runner.cu
+    models/qwen35moe/runner_state.cu
     attn_calib.cu
     backend.cu
-    q4_weights.cu
-    q4_seq.cu
-    q4_seq_promote.cu
-    q4_mtp.cu
-    q4_prefill.cu
-    q4_prefill_moe.cu
-    q4_prefill_ring.cu
-    q4_prefill_run.cu
-    q4_prefill_tail.cu
-    q4_prefill_qsa.cu
-    q4_runner.cu
-    q4_runner_state.cu
-    q4_runner_moe.cu
-    q4_backend.cu
-    nh/nh_weights.cu
-    nh/nh_seq.cu
-    nh/nh_seq_prefetch.cu
-    nh/nh_prefill.cu
-    nh/nh_prefill_moe.cu
-    nh/nh_runner.cu
-    nh/nh_runner_state.cu
-    nh/nh_backend.cu
-    nh/nh_draft.cu
-    nh/nh_draft_pass.cu
-    lilicorr.cu
-    ik/ik_forward.cu
-    ik/ik_visit.cu
-    ik/ik_state.cu
-    ik/ik_prefill.cu
-    ik/ik_draft.cu
-    ik/ik_backend.cu
+    models/qwen35moe/backend.cu
+    models/qwen4exp/q4_weights.cu
+    models/qwen4exp/q4_seq.cu
+    models/qwen4exp/q4_seq_promote.cu
+    models/qwen4exp/q4_mtp.cu
+    models/qwen4exp/q4_prefill.cu
+    models/qwen4exp/q4_prefill_moe.cu
+    models/qwen4exp/q4_prefill_ring.cu
+    models/qwen4exp/q4_prefill_run.cu
+    models/qwen4exp/q4_prefill_tail.cu
+    models/qwen4exp/q4_prefill_qsa.cu
+    models/qwen4exp/q4_runner.cu
+    models/qwen4exp/q4_runner_state.cu
+    models/qwen4exp/q4_runner_moe.cu
+    models/qwen4exp/q4_backend.cu
+    models/nemotron_h/nh_weights.cu
+    models/nemotron_h/nh_seq.cu
+    models/nemotron_h/nh_seq_prefetch.cu
+    models/nemotron_h/nh_prefill.cu
+    models/nemotron_h/nh_prefill_moe.cu
+    models/nemotron_h/nh_runner.cu
+    models/nemotron_h/nh_runner_state.cu
+    models/nemotron_h/nh_backend.cu
+    models/nemotron_h/nh_draft.cu
+    models/nemotron_h/nh_draft_pass.cu
+    models/nemotron_h/lilicorr.cu
+    models/inkling2/ik_forward.cu
+    models/inkling2/ik_visit.cu
+    models/inkling2/ik_state.cu
+    models/inkling2/ik_prefill.cu
+    models/inkling2/ik_draft.cu
+    models/inkling2/ik_backend.cu
     models/kolibri1/weights.cu
     models/kolibri1/offload.cu
     models/kolibri1/state.cu
@@ -99,7 +100,7 @@ else()
 endif()
 
 # Time of the decode attention over split count, context and width (the data of the split model)
-add_executable(tona-attn-sweep attn_sweep.cu)
+add_executable(tona-attn-sweep tools/attn_sweep.cu)
 target_link_libraries(tona-attn-sweep PRIVATE tona_backend_cuda)
 
 # LiLiCorr scorer against ref::LiLiCorr (F32 + NVFP4 weights, ties, NaN logits); needs the GPU, no model file

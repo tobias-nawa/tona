@@ -3,9 +3,9 @@
 #include <cstdint>
 #include <vector>
 
-#include "backends/cuda/nh/nh_plan.h"
+#include "backends/cuda/models/nemotron_h/nh_plan.h"
+#include "backends/cuda/models/qwen4exp/q4_plan.h"
 #include "backends/cuda/plan.h"
-#include "backends/cuda/q4_plan.h"
 #include "testing/test_support.h"
 
 namespace tona::cuda::test_plan_nh {
