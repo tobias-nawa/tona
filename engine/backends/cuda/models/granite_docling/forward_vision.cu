@@ -8,7 +8,7 @@
 
 #include "backends/cuda/models/granite_docling/forward.h"
 #include "backends/cuda/models/granite_docling/kernels.h"
-#include "backends/cuda/models/granite_docling/vision.h"
+#include "backends/cuda/models/granite_docling/vision_cuda.h"
 
 namespace tona::cuda::granite_docling {
 

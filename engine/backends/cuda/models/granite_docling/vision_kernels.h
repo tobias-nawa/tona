@@ -10,7 +10,7 @@
 #include <cmath>
 #include <cstdint>
 
-#include "backends/cuda/models/granite_docling/vision.h"
+#include "backends/cuda/models/granite_docling/vision_cuda.h"
 
 namespace tona::cuda::granite_docling {
 

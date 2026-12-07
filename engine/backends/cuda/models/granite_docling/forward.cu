@@ -12,7 +12,7 @@
 #include "backends/cuda/kernels/nh_fattn_128.h"
 #include "backends/cuda/models/granite_docling/forward.h"
 #include "backends/cuda/models/granite_docling/kernels.h"
-#include "backends/cuda/models/granite_docling/vision.h"
+#include "backends/cuda/models/granite_docling/vision_cuda.h"
 #include "core/backend.h"
 #include "gguf/quant.h"
 #include "models/ref/ref_ops.h"

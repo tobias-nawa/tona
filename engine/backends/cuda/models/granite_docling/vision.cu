@@ -8,7 +8,7 @@
 #include <utility>
 
 #include "backends/cuda/models/granite_docling/plan.h"
-#include "backends/cuda/models/granite_docling/vision.h"
+#include "backends/cuda/models/granite_docling/vision_cuda.h"
 #include "backends/cuda/models/granite_docling/vision_kernels.h"
 #include "gguf/quant.h"
 
