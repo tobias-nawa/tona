@@ -26,6 +26,7 @@
 #include <random>
 #include <string>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "base/env.h"
@@ -38,6 +39,7 @@
 #include "models/model_base.h"
 #include "models/nemotron_h/dflash.h"
 #include "server/disk_writer.h"
+#include "server/run_split.h"
 #include "server/sampling.h"
 #include "server/suffix.h"
 #include "watermark/mark.h"
@@ -174,9 +176,19 @@ public:
     // busy, never a running stream) to RAM and release its slot. True if one was parked.
     bool park_idle_if_requested(const std::vector<int>& busy);
     int idle_parks() const { return idle_parks_.load(); }  // conversations parked this way since the start
-    // Sliced prefill: if yield is set, prefill computes long prompts in slices of TONA_PREFILL_SLICE tokens (default
-    // 4096) and calls yield in between so other conversations keep running; afterwards the same slot is active
-    void set_yield(std::function<void()> f) { yield_ = std::move(f); }
+    // Sliced prefill: if yield is set, prefill computes long prompts in slices and calls yield in between so other
+    // conversations keep running; afterwards the same slot is active. A slice takes about slice_budget_ms_ (server/
+    // run_split.h); TONA_PREFILL_SLICE > 0 fixes the tokens per slice instead.
+    // yield(ms): the others decode for ms (0: the engine's own window, TONA_PREFILL_YIELD_MS)
+    void set_yield(std::function<void(double)> f) { yield_ = std::move(f); }
+    std::function<void(double)> take_yield() { return std::exchange(yield_, nullptr); }
+    void set_slice_budget(double ms) { slice_budget_ms_ = ms; }
+    // Clock of the slices in ms; tests replace it, the default is the steady clock
+    void set_slice_clock(std::function<double()> f) { slice_clock_ = std::move(f); }
+    // Minimum tokens per slice (one kernel chunk, or TONA_PREFILL_SLICE when fixed)
+    size_t slice_floor() const;
+    // Lower-bound estimate of uncached tokens for prompt, without switching slots (used at slice boundaries)
+    size_t estimated_new_tokens(const std::vector<int32_t>& prompt, const std::vector<int>& busy) const;
 
     int64_t max_ctx() const { return max_ctx_; }
     // Forget the running conversation without stashing it (the warm-up after the load): position 0, nothing in the
@@ -359,8 +371,10 @@ private:
     double disk_gb_ = 16;
     uint64_t fingerprint_ = 0;
     DiskCacheWriter disk_writer_;
-    std::function<void()> yield_;
+    std::function<void(double)> yield_;
     std::function<bool()> abort_;  // warm-up only: true ends the computation at the next slice boundary
+    std::function<double()> slice_clock_;
+    double slice_budget_ms_ = kPrefillYieldMs;
     // The 4-byte and 1-byte members last, so the class has no padding between members (clang-analyzer Padding)
     int32_t think_end_ = -1;  // the format's think_end() as a token
     int pending_ = 0;         // tokens of the last pass the drafter has not been fed yet
@@ -371,8 +385,8 @@ private:
     // Draft from the history instead of the drafter if the end of the text occurred before with this many tokens
     // (TONA_SUFFIX_MIN, default 8; 0: off)
     int sfx_min_ = 8;
-    int pf_min_ = 32;  // prompts with more new tokens go through the prefill (TONA_PREFILL_MIN)
-    int pf_slice_ = 4096;
+    int pf_min_ = 32;   // prompts with more new tokens go through the prefill (TONA_PREFILL_MIN)
+    int pf_slice_ = 0;  // tokens per slice (TONA_PREFILL_SLICE); 0: by time, slice_budget_ms_
     bool full_ = true;  // the last pass accepted all drafts: next drafter block is large
     // Measured without gain, off by default (TONA_MTP_MULTI=1 turns it on)
     bool mtp_multi_ = tona::env::flag("TONA_MTP_MULTI");
