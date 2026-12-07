@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="/documents.css">
 <link rel="stylesheet" href="/dark.css">
 <link rel="stylesheet" href="/audio.css">
+<link rel="stylesheet" href="/charts.css">
 <script type="module" src="/js/main.js"></script>
 </head>
 <body>
@@ -307,8 +308,8 @@
         <textarea id="input" rows="1" placeholder="Ask anything..." autocomplete="off"></textarea>
         <div class="compose-foot">
           <div class="compose-tools">
-            <input id="attach-input" class="sr" type="file" multiple accept="image/png,image/jpeg,image/gif,audio/*,.wav,.mp3,.m4a,.ogg,.flac,.mp4,.webm,.txt,.md,.markdown,.json,.csv,.yaml,.yml,.toml,.xml,.go,.rs,.py,.js,.ts,.tsx,.jsx,.c,.h,.cpp,.hpp,.sh,.sql,.html,.css">
-            <button id="attach-btn" class="icon-btn attach-btn" type="button" title="Attach image, text, or audio file" aria-label="Attach image, text, or audio file">
+            <input id="attach-input" class="sr" type="file" multiple accept="image/png,image/jpeg,image/gif,audio/*,.wav,.mp3,.m4a,.ogg,.flac,.mp4,.webm,.xlsx,.xlsm,.csv,.tsv,.txt,.md,.markdown,.json,.yaml,.yml,.toml,.xml,.go,.rs,.py,.js,.ts,.tsx,.jsx,.c,.h,.cpp,.hpp,.sh,.sql,.html,.css">
+            <button id="attach-btn" class="icon-btn attach-btn" type="button" title="Attach image, spreadsheet, text, or audio file" aria-label="Attach image, spreadsheet, text, or audio file">
               <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.44 11.05 12.25 20.24a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
             </button>
             <button id="mic-btn" class="icon-btn mic-btn" type="button" title="Dictate message" aria-label="Dictate message" aria-pressed="false">
@@ -670,6 +671,49 @@
       <label class="lbl" for="blk-source">File from Sources</label>
       <select id="blk-source"></select>
     </div>
+    <div id="blk-chart-fields" hidden>
+      <div class="chart-grid-2">
+        <div>
+          <label class="lbl" for="blk-chart-sheet">Sheet</label>
+          <select id="blk-chart-sheet"></select>
+        </div>
+        <div>
+          <label class="lbl" for="blk-chart-kind">Chart kind</label>
+          <select id="blk-chart-kind">
+            <option value="bar">Bar</option>
+            <option value="line">Line</option>
+            <option value="horizontal_bar">Horizontal bar</option>
+          </select>
+        </div>
+      </div>
+      <div class="chart-grid-2">
+        <div>
+          <label class="lbl" for="blk-chart-x">Category (X) column</label>
+          <select id="blk-chart-x"></select>
+        </div>
+        <div>
+          <label class="lbl" for="blk-chart-y">Value (Y) column</label>
+          <select id="blk-chart-y"></select>
+        </div>
+      </div>
+      <div class="chart-grid-2">
+        <div>
+          <label class="lbl" for="blk-chart-agg">Aggregation</label>
+          <select id="blk-chart-agg">
+            <option value="sum">Sum</option>
+            <option value="avg">Average</option>
+            <option value="count">Count</option>
+            <option value="none">None (row values)</option>
+          </select>
+        </div>
+        <div>
+          <label class="lbl" for="blk-chart-filter-col">Filter column (optional)</label>
+          <input id="blk-chart-filter-col" type="text" maxlength="80" placeholder="e.g. Region" autocomplete="off">
+        </div>
+      </div>
+      <label class="lbl" for="blk-chart-filter-vals">Filter values (comma separated, optional)</label>
+      <input id="blk-chart-filter-vals" type="text" maxlength="200" placeholder="e.g. North, South" autocomplete="off">
+    </div>
     <div id="blk-caption-row" hidden>
       <label class="lbl" for="blk-caption">Caption</label>
       <input id="blk-caption" type="text" maxlength="500" autocomplete="off">
@@ -686,6 +730,23 @@
   <h2 id="blk-history-title">History</h2>
   <ul id="blk-history-list" class="plainlist"></ul>
   <div class="btns"><button class="send" type="button" id="blk-history-close">Close</button></div>
+</dialog>
+
+<dialog id="chart-note-dialog" aria-labelledby="chart-note-title">
+  <form id="chart-note-form">
+    <h2 id="chart-note-title">Insert chart into note</h2>
+    <p id="chart-note-error" class="notice" role="alert" hidden></p>
+    <label class="lbl" for="chart-note-target">Destination page</label>
+    <select id="chart-note-target"></select>
+    <div id="chart-note-name-row">
+      <label class="lbl" for="chart-note-name">New page name</label>
+      <input id="chart-note-name" type="text" maxlength="80" autocomplete="off">
+    </div>
+    <div class="btns">
+      <button class="ghost" type="button" id="chart-note-cancel">Cancel</button>
+      <button class="send" type="submit" id="chart-note-submit">Insert</button>
+    </div>
+  </form>
 </dialog>
 
 <dialog id="chat-sheet" class="sheet" aria-labelledby="chat-sheet-title">

@@ -55,6 +55,7 @@ Dark mode (`app/web/dark.css`) uses matte graphite neutrals (`#111317` canvas, `
 - **Appearance switcher:** Settings provides a three-way `System | Light | Dark` control persisted under `localStorage` key `tona_theme` (default `System`, tracking `prefers-color-scheme: dark` live).
 - **Zero white flash under strict CSP:** An external synchronous script (`/js/theme-init.js`) sets `data-theme` on `<html>` before stylesheets paint, paired with native `@media (prefers-color-scheme: dark)` rules and zero inline scripts.
 - **Adaptive favicon and wordmark:** `/icon.svg` (`E2 Nordic Mist Crisp`) and `/icon-dark.svg` (`D1 Deep Navy`) switch via `<link rel="icon" media="(prefers-color-scheme: dark)">`, and the sidebar/sign-in SVG wordmark adapts through CSS classes.
+- **Chart palette (`app/web/charts.css`):** Canvas chart blocks use CSS custom properties (`--chart-0` to `--chart-5`: Petrol `#0f3b3e`, Signal Teal `#0e7c7b`, and slate tones in light mode; `#38bdf8`, `#22a6b3`, `#5ec8e5`, and slate tones in dark mode) with pure DOM SVG elements (strict CSP, zero inline styles) and source/sheet attribution above the quiet `SVG | PNG | Insert into note` footer.
 
 ## Anti-AI-slop rules
 

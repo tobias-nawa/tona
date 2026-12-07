@@ -43,10 +43,11 @@ var (
 
 // Attachment stores lightweight metadata of a file or image attached to a user turn.
 type Attachment struct {
-	Name string `json:"name"`
-	Kind string `json:"kind"` // "image" or "text"
-	Mime string `json:"mime"`
-	Size int    `json:"size,omitempty"`
+	Name     string `json:"name"`
+	Kind     string `json:"kind"` // "image", "text", or "spreadsheet"
+	Mime     string `json:"mime"`
+	Size     int    `json:"size,omitempty"`
+	SourceID string `json:"source_id,omitempty"`
 }
 
 // Message is one turn or a persisted compaction boundary (Role == "compact").

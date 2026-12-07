@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // DOM rendering for canvas blocks (strict CSP: textContent and Markdown renderer only; media URLs use /media/<id>).
 import { mediaUrl } from "./api.js";
+import { renderChartBlock } from "./canvas-chart.js";
 import { formatTime } from "./canvas-codec.js";
 import { renderMarkdown } from "./markdown.js";
 
@@ -19,6 +20,7 @@ export function el(tag, cls, text) {
 export const typeName = {
   text: "Text",
   table: "Table",
+  chart: "Chart",
   image: "Image",
   audio: "Audio",
   transcript: "Transcript",
@@ -95,7 +97,7 @@ function pointsNode(b, jump) {
   return list;
 }
 
-export function bodyNode(b, jump) {
+export function bodyNode(b, jump, chartHandlers) {
   switch (b.type) {
     case "text": {
       const box = el("div", "md");
@@ -104,6 +106,8 @@ export function bodyNode(b, jump) {
     }
     case "table":
       return tableNode(b.content);
+    case "chart":
+      return renderChartBlock(b, chartHandlers);
     case "image":
     case "audio":
       return mediaNode(b);

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from audio_views import AUDIO
 from canvas_views import CANVAS
+from chart_views import CHARTS
 from compact_views import COMPACT
 from harness import Checker, expect, settle, shot, wait_until
 from live_views import LIVE
@@ -446,5 +447,6 @@ ALL = [
     *COMPACT,
     *SOURCES,
     *CANVAS,
+    *CHARTS,
     *AUDIO,
 ]

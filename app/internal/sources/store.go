@@ -150,26 +150,6 @@ func CleanName(name string) (string, error) {
 	return out, nil
 }
 
-// textOf returns the text version of a file when it is plain text: .md, .markdown, .txt, valid UTF-8, no NUL. Other
-// formats (PDF, office files) need a parser that runs apart from this program; they have no text version yet.
-func textOf(name string, data []byte) (string, bool) {
-	switch strings.ToLower(filepath.Ext(name)) {
-	case ".md", ".markdown", ".txt":
-	default:
-		return "", false
-	}
-	if !utf8.Valid(data) || strings.ContainsRune(string(data), 0) {
-		return "", false
-	}
-	if len(data) > maxTextBytes {
-		data = data[:maxTextBytes]
-		for !utf8.Valid(data) {
-			data = data[:len(data)-1]
-		}
-	}
-	return string(data), true
-}
-
 // Add stores an upload read from r (at most MaxFileBytes) and returns its metadata. origin is shown in the detail
 // view: "Uploaded from this PC" or the address a fetch came from.
 func (s *Store) Add(name, kind, origin string, r io.Reader) (Source, error) {
@@ -453,21 +433,6 @@ func (s *Store) purge(id string) error {
 		return s.Index.Purge(id)
 	}
 	return nil
-}
-
-var mediaTypes = map[string][2]string{
-	".png": {"image", "image/png"}, ".jpg": {"image", "image/jpeg"}, ".jpeg": {"image", "image/jpeg"},
-	".gif": {"image", "image/gif"}, ".webp": {"image", "image/webp"},
-	".mp3": {"audio", "audio/mpeg"}, ".wav": {"audio", "audio/wav"}, ".ogg": {"audio", "audio/ogg"},
-	".oga": {"audio", "audio/ogg"}, ".opus": {"audio", "audio/ogg"}, ".m4a": {"audio", "audio/mp4"},
-	".aac": {"audio", "audio/aac"}, ".flac": {"audio", "audio/flac"},
-}
-
-// MediaType says whether a file name is an image or audio the page may show or play, and its content type. The list
-// is short on purpose: no SVG (it can carry script), nothing else.
-func MediaType(name string) (kind, mime string) {
-	m := mediaTypes[strings.ToLower(filepath.Ext(name))]
-	return m[0], m[1]
 }
 
 // Media opens the stored file to play or show it, without counting a use: a player asks for the same file in many

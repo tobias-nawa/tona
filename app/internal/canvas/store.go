@@ -173,6 +173,21 @@ func (s *Store) List(chat string) ([]Block, error) {
 	return out, nil
 }
 
+// Get returns a single live block by id, without its version history.
+func (s *Store) Get(chat, id string) (Block, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, err := s.load(chat)
+	if err != nil {
+		return Block{}, err
+	}
+	i, err := s.index(f, id)
+	if err != nil || f.Blocks[i].Deleted {
+		return Block{}, ErrNotFound
+	}
+	return f.Blocks[i].View(), nil
+}
+
 // Deleted returns the deleted blocks, which can be brought back.
 func (s *Store) Deleted(chat string) ([]Block, error) {
 	s.mu.Lock()

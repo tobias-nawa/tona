@@ -36,6 +36,12 @@ func (s *api) canvasRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+base+"/{block}/undelete", r(s.canvasUndelete))
 	mux.HandleFunc("GET "+base+"/{block}/versions", r(s.canvasVersions))
 	mux.HandleFunc("POST "+base+"/{block}/restore", r(s.canvasRestore))
+	mux.HandleFunc("POST "+base+"/chart", r(s.canvasChartCreate))
+	mux.HandleFunc("PUT "+base+"/{block}/chart", r(s.canvasChartUpdate))
+	mux.HandleFunc("GET "+base+"/{block}/chart.svg", r(s.canvasChartSVG))
+	mux.HandleFunc("GET "+base+"/{block}/chart.png", r(s.canvasChartPNG))
+	mux.HandleFunc("POST "+base+"/{block}/insert-note", r(s.canvasChartInsertNote))
+	mux.HandleFunc("GET /api/sources/{id}/sheets", s.requireSources(s.sourceSheets))
 	mux.HandleFunc("GET /media/{id}", s.requireSources(s.media))
 }
 

@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Image paste (Ctrl+V), file drag-and-drop, audio handoff, and attachment chips for the chat composer (strict CSP, DOM only).
+// Image paste (Ctrl+V), file drag-and-drop, audio handoff, spreadsheet uploads, and attachment chips (strict CSP, DOM only).
+import { sourcesApi } from "./api.js";
 import { isAudioFile } from "./audio-transcript.js";
 
 const $ = (id) => document.getElementById(id);
@@ -8,8 +9,16 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 const MAX_FILES = 4;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_TEXT_BYTES = 64 * 1024;
+const MAX_SHEET_BYTES = 50 * 1024 * 1024;
 const IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/gif"]);
-const TEXT_EXTS = /\.(txt|md|markdown|json|csv|ya?ml|toml|xml|go|rs|py|jsx?|tsx?|c|h|cpp|hpp|sh|sql|html|css)$/i;
+const SHEET_EXTS = /\.(xlsx|xlsm|csv|tsv)$/i;
+const SHEET_MIMES = new Set([
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.ms-excel.sheet.macroenabled.12",
+  "text/csv",
+  "text/tab-separated-values",
+]);
+const TEXT_EXTS = /\.(txt|md|markdown|json|ya?ml|toml|xml|go|rs|py|jsx?|tsx?|c|h|cpp|hpp|sh|sql|html|css)$/i;
 
 function makeIcon(paths, cls = "ic ic-xs") {
   const svg = document.createElementNS(SVG_NS, "svg");
@@ -32,6 +41,12 @@ function kindIcon(kind) {
       ["rect", { x: "3", y: "3", width: "18", height: "18", rx: "2" }],
       ["circle", { cx: "8.5", cy: "8.5", r: "1.5" }],
       ["path", { d: "m21 15-5-5L5 21" }],
+    ]);
+  }
+  if (kind === "spreadsheet") {
+    return makeIcon([
+      ["rect", { x: "3", y: "3", width: "18", height: "18", rx: "2" }],
+      ["path", { d: "M3 9h18M3 15h18M9 3v18" }],
     ]);
   }
   return makeIcon([
@@ -86,15 +101,32 @@ async function readTextFile(file, mime) {
   return { name: file.name || "attachment.txt", kind: "text", mime: mime || "text/plain", size: file.size, text };
 }
 
+async function readSpreadsheetFile(file, mime) {
+  if (file.size === 0 || file.size > MAX_SHEET_BYTES) {
+    throw new Error(`${file.name || "Spreadsheet"} is empty or exceeds the 50 MB limit.`);
+  }
+  const src = await sourcesApi.upload(file);
+  return {
+    name: src.name || file.name || "spreadsheet.xlsx",
+    kind: "spreadsheet",
+    mime: mime || "application/octet-stream",
+    size: src.size || file.size,
+    source_id: src.id,
+  };
+}
+
 async function readAttachment(file) {
   const mime = (file.type || "").toLowerCase();
   if (IMAGE_MIMES.has(mime)) {
     return readImageFile(file, mime);
   }
+  if (SHEET_EXTS.test(file.name || "") || SHEET_MIMES.has(mime)) {
+    return readSpreadsheetFile(file, mime);
+  }
   if (mime.startsWith("text/") || mime === "application/json" || TEXT_EXTS.test(file.name || "")) {
     return readTextFile(file, mime);
   }
-  throw new Error(`Unsupported file type: ${file.name || mime || "unknown"}. Use PNG, JPEG, GIF, or plain text.`);
+  throw new Error(`Unsupported file type: ${file.name || mime || "unknown"}. Use PNG, JPEG, GIF, XLSX, CSV, or plain text.`);
 }
 
 export function renderSentChips(attachments) {
@@ -204,9 +236,15 @@ export class ComposerAttachments {
   }
 
   take() {
-    const out = this.items.map(({ name, kind, mime, data_url, text }) =>
-      kind === "image" ? { name, kind, mime, data_url } : { name, kind, mime, text },
-    );
+    const out = this.items.map(({ name, kind, mime, data_url, text, source_id }) => {
+      if (kind === "image") {
+        return { name, kind, mime, data_url };
+      }
+      if (kind === "spreadsheet") {
+        return { name, kind, mime, source_id };
+      }
+      return { name, kind, mime, text };
+    });
     this.items = [];
     this.render();
     return out;

@@ -28,7 +28,21 @@ const notes = new Notes(screen, (file) => {
   screen("chat");
   audioPanel?.openFile(file);
 });
-const canvas = new Canvas({ onOpen: () => setCanvas(true) });
+const canvas = new Canvas({
+  onOpen: () => setCanvas(true),
+  onNoteInserted: async (path, openNow) => {
+    if (notes.loaded) {
+      await notes.loadTree();
+    }
+    if (openNow && path) {
+      if (pickSection) {
+        pickSection("notes");
+      }
+      await notes.show();
+      await notes.open(path);
+    }
+  },
+});
 const docs = new Documents(screen);
 const sources = new Sources(screen);
 let selectTab = null;

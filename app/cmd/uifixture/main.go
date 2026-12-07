@@ -50,11 +50,12 @@ const answer = "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\",\"content
 
 // fakeEngine listens on its port only while its state is not "down".
 type fakeEngine struct {
-	addr       string
-	activeFile string
-	mu         sync.Mutex
-	state      string
-	srv        *http.Server
+	addr        string
+	activeFile  string
+	mu          sync.Mutex
+	state       string
+	lastChartID string
+	srv         *http.Server
 }
 
 func (e *fakeEngine) set(state string) error {
@@ -81,6 +82,8 @@ func (e *fakeEngine) set(state string) error {
 			streamSlow(w, r)
 		} else if state == "overflow" || state == "overflow-hard" {
 			streamOverflow(w, r, state == "overflow-hard")
+		} else if e.handleChartChat(w, r) {
+			return
 		} else {
 			w.Header().Set("Content-Type", "text/event-stream")
 			_, _ = w.Write([]byte(answer))
@@ -222,6 +225,9 @@ func run(dir, port, ctlPort, enginePort string) error {
 	}
 	sheets, err := seedCanvas(dir, store, files)
 	if err != nil {
+		return err
+	}
+	if err := seedChartData(files, sheets, store); err != nil {
 		return err
 	}
 	chatAgent := &agent.ChatRunner{Engine: client, Canvas: sheets, Sources: files}

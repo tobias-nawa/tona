@@ -7,14 +7,18 @@ package canvas
 
 import (
 	"errors"
+	"math"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/tobias-nawa/tona/app/internal/charts"
 )
 
 // Block types.
 const (
 	Text       = "text"
 	Table      = "table"
+	Chart      = "chart"
 	Image      = "image"
 	Audio      = "audio"
 	Transcript = "transcript"
@@ -68,13 +72,14 @@ type Point struct {
 
 // Content holds what a block shows; the fields that count depend on the block's type.
 type Content struct {
-	Text    string     `json:"text,omitempty"`    // text
-	Columns []string   `json:"columns,omitempty"` // table
-	Rows    [][]string `json:"rows,omitempty"`    // table
-	Source  string     `json:"source,omitempty"`  // image, audio; transcript: the audio the times refer to
-	Caption string     `json:"caption,omitempty"` // image, audio
-	Lines   []Line     `json:"lines,omitempty"`   // transcript
-	Points  []Point    `json:"points,omitempty"`  // key points
+	Text    string           `json:"text,omitempty"`    // text
+	Columns []string         `json:"columns,omitempty"` // table
+	Rows    [][]string       `json:"rows,omitempty"`    // table
+	Chart   *charts.Computed `json:"chart,omitempty"`   // chart
+	Source  string           `json:"source,omitempty"`  // image, audio, chart; transcript: the audio the times refer to
+	Caption string           `json:"caption,omitempty"` // image, audio
+	Lines   []Line           `json:"lines,omitempty"`   // transcript
+	Points  []Point          `json:"points,omitempty"`  // key points
 }
 
 func clip(s string, max int) string {
@@ -105,6 +110,8 @@ func clean(typ string, c Content, check func(id, kind string) bool) (Content, er
 		return Content{Text: strings.ToValidUTF8(c.Text, "")}, nil
 	case Table:
 		return cleanTable(c)
+	case Chart:
+		return cleanChart(c)
 	case Image, Audio:
 		if !check(c.Source, typ) {
 			return Content{}, ErrSource
@@ -135,6 +142,59 @@ func cleanTable(c Content) (Content, error) {
 			cells[i] = cleanLine(cell, MaxCell)
 		}
 		out.Rows = append(out.Rows, cells)
+	}
+	return out, nil
+}
+
+func cleanChart(c Content) (Content, error) {
+	ch := c.Chart
+	if ch == nil || !charts.ValidKind(ch.Spec.Kind) {
+		return Content{}, ErrInvalid
+	}
+	if len(ch.Categories) == 0 || len(ch.Categories) > charts.MaxCategories ||
+		len(ch.Series) == 0 || len(ch.Series) > charts.MaxSeries {
+		return Content{}, ErrInvalid
+	}
+	cats := make([]string, len(ch.Categories))
+	for i, cat := range ch.Categories {
+		cats[i] = cleanLine(cat, MaxCell)
+	}
+	series, err := cleanChartSeries(ch.Series, len(cats))
+	if err != nil {
+		return Content{}, err
+	}
+	spec := ch.Spec
+	spec.File = cleanLine(spec.File, MaxCell)
+	spec.Sheet = cleanLine(spec.Sheet, MaxCell)
+	spec.Title = cleanLine(spec.Title, MaxTitle)
+	spec.X = cleanLine(spec.X, MaxCell)
+	spec.Unit = cleanLine(spec.Unit, 32)
+	src := c.Source
+	if src == "" && !strings.HasPrefix(spec.Source, "doc:") {
+		src = spec.Source
+	}
+	cp := &charts.Computed{
+		Spec: spec, Categories: cats, Series: series,
+		RowCount: ch.RowCount, TotalRows: ch.TotalRows,
+		FilterText: cleanLine(ch.FilterText, MaxCell),
+	}
+	return Content{Chart: cp, Source: src}, nil
+}
+
+func cleanChartSeries(in []charts.Series, nCats int) ([]charts.Series, error) {
+	out := make([]charts.Series, len(in))
+	for i, s := range in {
+		if len(s.Values) != nCats || (s.Color != "" && !charts.ValidColor(s.Color)) {
+			return nil, ErrInvalid
+		}
+		vals := make([]float64, len(s.Values))
+		for j, v := range s.Values {
+			if math.IsNaN(v) || math.IsInf(v, 0) {
+				return nil, ErrInvalid
+			}
+			vals[j] = v
+		}
+		out[i] = charts.Series{Name: cleanLine(s.Name, MaxCell), Color: s.Color, Custom: s.Custom, Values: vals}
 	}
 	return out, nil
 }

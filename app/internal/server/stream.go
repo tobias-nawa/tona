@@ -15,6 +15,7 @@ import (
 
 	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/engine"
+	"github.com/tobias-nawa/tona/app/internal/sources"
 )
 
 // sendMessage stores the user's message, asks the engine and streams the answer to the browser as server-sent events:
@@ -27,7 +28,7 @@ func (s *api) sendMessage(w http.ResponseWriter, r *http.Request) {
 	if !readJSONMax(w, r, &body, maxMessageBody) {
 		return
 	}
-	att, err := validateAttachments(body.Attachments)
+	att, err := validateAttachments(body.Attachments, s.cfg.Sources)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_attachment", err.Error())
 		return
@@ -47,6 +48,7 @@ func (s *api) sendMessage(w http.ResponseWriter, r *http.Request) {
 		storeError(w, err)
 		return
 	}
+	s.recordAttachmentSources(c.ID, c.Title, att.sourceIDs)
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 	out := &sse{w: w, rc: http.NewResponseController(w), ok: true}
 	started := false
@@ -83,6 +85,15 @@ func (s *api) sendMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	emit("done", answer)
+}
+
+func (s *api) recordAttachmentSources(chatID, title string, ids []string) {
+	if s.cfg.Sources == nil {
+		return
+	}
+	for _, sid := range ids {
+		_ = s.cfg.Sources.RecordUse(sid, sources.Use{Kind: "chat", Ref: chatID, Title: title})
+	}
 }
 
 func (s *api) streamPlain(ctx context.Context, msgs []engine.Message, emit func(string, any)) (chats.Message, error) {

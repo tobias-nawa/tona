@@ -215,6 +215,7 @@ export const sourcesApi = {
   remove: (id) => json("DELETE", `/api/sources/${sid(id)}`),
   settings: () => json("GET", "/api/sources/settings"),
   setForget: (days) => json("PUT", "/api/sources/settings", { forget_days: days }),
+  sheets: (id) => json("GET", `/api/sources/${sid(id)}/sheets`),
   async upload(file) {
     const res = await fetch(`/api/sources?${q({ name: file.name })}`, {
       method: "POST",
@@ -257,6 +258,14 @@ export const canvasApi = {
   undelete: (chat, block) => json("POST", `${cv(chat, block)}/undelete`, {}),
   versions: (chat, block) => json("GET", `${cv(chat, block)}/versions`),
   restore: (chat, block, version) => json("POST", `${cv(chat, block)}/restore`, { version }),
+  createChart: (chat, body) => json("POST", `${cv(chat)}/chart`, body),
+  updateChart: (chat, block, body) => json("PUT", `${cv(chat, block)}/chart`, body),
+  insertChartNote: (chat, block, body) => json("POST", `${cv(chat, block)}/insert-note`, body),
+  async exportChart(chat, block, ext, filename, theme = "") {
+    const qs = theme ? `?${q({ theme })}` : "";
+    const res = await call("GET", `${cv(chat, block)}/chart.${ext}${qs}`);
+    saveBlob(await res.blob(), filename);
+  },
 };
 
 // mediaUrl serves an image or audio source by ID without exposing a filename.

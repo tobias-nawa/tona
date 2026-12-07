@@ -1,0 +1,198 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// Chart block editor fields and "Insert chart into note" dialog helpers (strict CSP, DOM only).
+import { canvasApi, notesApi, sourcesApi } from "./api.js";
+
+const $ = (id) => document.getElementById(id);
+const SHEET_EXT = /\.(xlsx|xlsm|csv|tsv)$/i;
+
+export function currentTheme() {
+  const explicit = document.documentElement.getAttribute("data-theme");
+  if (explicit === "dark" || explicit === "light") {
+    return explicit;
+  }
+  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
+export function chartSlug(title) {
+  const s = String(title || "chart")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60);
+  return s || "chart";
+}
+
+export class ChartDialogHelper {
+  constructor() {
+    this.sheetsMeta = [];
+    this.insertTarget = null;
+    this.chat = null;
+    this.onInserted = null;
+    this.wire();
+  }
+
+  wire() {
+    $("blk-source").addEventListener("change", () => {
+      if ($("blk-type").value === "chart") {
+        this.loadSheets($("blk-source").value, null);
+      }
+    });
+    $("blk-chart-sheet").addEventListener("change", () => this.populateColumns(null));
+    $("chart-note-target").addEventListener("change", () => {
+      $("chart-note-name-row").hidden = $("chart-note-target").value !== "";
+    });
+    $("chart-note-cancel").addEventListener("click", () => $("chart-note-dialog").close());
+    $("chart-note-form").addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      this.submitInsertNote();
+    });
+  }
+
+  async loadSources(editing) {
+    const select = $("blk-source");
+    const { sources } = await sourcesApi.list("", "");
+    const sheets = sources.filter((s) => SHEET_EXT.test(s.name));
+    const opts = sheets.map((s) => new Option(s.name, s.id));
+    select.replaceChildren(new Option("Choose a spreadsheet", ""), ...opts);
+    const spec = editing?.content?.chart?.spec || null;
+    if (spec?.source && !spec.source.startsWith("doc:")) {
+      select.value = spec.source;
+    } else if (!editing && sheets.length === 1) {
+      select.value = sheets[0].id;
+    }
+    this.applySpecDefaults(spec);
+    if (select.value) {
+      await this.loadSheets(select.value, spec);
+    } else {
+      this.sheetsMeta = [];
+      this.populateColumns(spec);
+    }
+  }
+
+  applySpecDefaults(spec) {
+    $("blk-chart-kind").value = spec?.kind || "bar";
+    $("blk-chart-agg").value = spec?.agg || "sum";
+    const f = spec?.filters?.[0];
+    $("blk-chart-filter-col").value = f?.column || "";
+    $("blk-chart-filter-vals").value = f ? (f.values?.length ? f.values.join(", ") : f.value || "") : "";
+  }
+
+  async loadSheets(sourceId, spec) {
+    if (!sourceId) {
+      this.sheetsMeta = [];
+      this.populateColumns(spec);
+      return;
+    }
+    try {
+      const res = await sourcesApi.sheets(sourceId);
+      this.sheetsMeta = res.sheets || [];
+      const sel = $("blk-chart-sheet");
+      sel.replaceChildren(...this.sheetsMeta.map((sh) => new Option(sh.name, sh.name)));
+      if (spec?.sheet && this.sheetsMeta.some((sh) => sh.name === spec.sheet)) {
+        sel.value = spec.sheet;
+      }
+      this.populateColumns(spec);
+    } catch (err) {
+      $("blk-error").textContent = err.message || String(err);
+      $("blk-error").hidden = false;
+    }
+  }
+
+  populateColumns(spec) {
+    const name = $("blk-chart-sheet").value;
+    const sh = this.sheetsMeta.find((s) => s.name === name) || this.sheetsMeta[0];
+    const headers = sh?.headers || [];
+    const xSel = $("blk-chart-x");
+    const ySel = $("blk-chart-y");
+    xSel.replaceChildren(...headers.map((h) => new Option(h, h)));
+    ySel.replaceChildren(...headers.map((h) => new Option(h, h)));
+    if (spec?.x && headers.includes(spec.x)) {
+      xSel.value = spec.x;
+    }
+    if (spec?.y?.[0] && headers.includes(spec.y[0])) {
+      ySel.value = spec.y[0];
+    } else if (headers.length > 1) {
+      ySel.value = headers[1];
+    }
+  }
+
+  readSpec(editing) {
+    const source = $("blk-source").value || editing?.content?.chart?.spec?.source || "";
+    if (!source) {
+      throw new Error("Choose a spreadsheet from Sources. Upload an .xlsx or .csv file first.");
+    }
+    const kind = $("blk-chart-kind").value || "bar";
+    const sheet = $("blk-chart-sheet").value || "";
+    const x = $("blk-chart-x").value || "";
+    const yVal = $("blk-chart-y").value || "";
+    const agg = $("blk-chart-agg").value || "sum";
+    const filterCol = $("blk-chart-filter-col").value.trim();
+    const filterVals = $("blk-chart-filter-vals")
+      .value.split(",")
+      .map((v) => v.trim())
+      .filter(Boolean);
+    const filters = filterCol && filterVals.length > 0 ? [{ column: filterCol, op: "in", values: filterVals }] : [];
+    const spec = { source, sheet, kind, x, agg, filters };
+    if (yVal) {
+      spec.y = [yVal];
+    }
+    if (editing?.content?.chart?.spec?.colors?.length) {
+      spec.colors = editing.content.chart.spec.colors;
+    }
+    return spec;
+  }
+
+  async openInsertNote(chat, block, onInserted) {
+    this.chat = chat;
+    this.insertTarget = block;
+    this.onInserted = onInserted;
+    $("chart-note-error").hidden = true;
+    const sel = $("chart-note-target");
+    const opts = [new Option("Create new page", "")];
+    try {
+      const { tree } = await notesApi.tree();
+      collectPaths(tree || [], opts);
+    } catch {
+      // Allow creating a new note even if listing fails
+    }
+    sel.replaceChildren(...opts);
+    sel.value = "";
+    $("chart-note-name").value = block.title || "Chart";
+    $("chart-note-name-row").hidden = false;
+    $("chart-note-dialog").showModal();
+    $("chart-note-name").focus();
+  }
+
+  async submitInsertNote() {
+    if (!this.chat || !this.insertTarget) {
+      return;
+    }
+    $("chart-note-error").hidden = true;
+    const path = $("chart-note-target").value;
+    const name = path ? "" : $("chart-note-name").value.trim();
+    try {
+      const res = await canvasApi.insertChartNote(this.chat, this.insertTarget.id, {
+        path,
+        name,
+        theme: currentTheme(),
+      });
+      $("chart-note-dialog").close();
+      await this.onInserted?.(res);
+    } catch (err) {
+      $("chart-note-error").textContent = err.message || String(err);
+      $("chart-note-error").hidden = false;
+    }
+  }
+}
+
+function collectPaths(nodes, out) {
+  for (const n of nodes) {
+    if (!n.virtual && n.path) {
+      out.push(new Option(n.path, n.path));
+    }
+    if (n.children?.length) {
+      collectPaths(n.children, out);
+    }
+  }
+}

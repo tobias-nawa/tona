@@ -87,9 +87,28 @@ def test_notes_chat(env: Env) -> None:
     env.shot(page, "notes-chat")
 
 
+def test_canvas_charts_shots(env: Env) -> None:
+    page = env.open()
+    env.to_list(page)
+    page.click("#chat-list .item >> text=Month-end close")
+    page.wait_for_selector("#messages li >> nth=1", timeout=WAIT)
+    if env.phone:
+        page.click("#canvas-open")
+        page.wait_for_selector("#canvas-sheet[open]", timeout=WAIT)
+    else:
+        page.click("#canvas-toggle")
+        page.wait_for_selector("#canvas-pane .chart-svg", timeout=WAIT)
+    settle()
+    env.shot(page, "canvas-charts-light")
+    page.emulate_media(color_scheme="dark")
+    settle()
+    env.shot(page, "canvas-charts-dark")
+
+
 ALL = [
     test_sources,
     test_canvas,
+    test_canvas_charts_shots,
     test_engine_loading,
     test_note_edit,
     test_note_history,
