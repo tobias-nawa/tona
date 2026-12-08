@@ -119,18 +119,18 @@ func TestToolSchemasAreLeanAndHideHostInternals(t *testing.T) {
 	c := &Canvas{Documents: &documents.Store{}, Web: &websearch.Service{}, Schedule: &schedule.Store{}}
 	chatTools := c.Tools()
 	notesTools := Tools()
-	if len(chatTools) != 19 || len(notesTools) != 10 {
+	if len(chatTools) != 20 || len(notesTools) != 10 {
 		t.Fatalf("tool counts changed: chat=%d notes=%d", len(chatTools), len(notesTools))
 	}
 	chatBytes := checkToolSet(t, "chat", chatTools)
 	notesBytes := checkToolSet(t, "notes", notesTools)
-	if chatBytes > 12000 {
-		t.Errorf("chat tool schemas regressed to %d bytes (limit 12000)", chatBytes)
+	if chatBytes > 12500 {
+		t.Errorf("chat tool schemas regressed to %d bytes (limit 12500)", chatBytes)
 	}
 	if notesBytes > 2800 {
 		t.Errorf("notes tool schemas regressed to %d bytes (limit 2800)", notesBytes)
 	}
-	t.Logf("schema bytes: chat=%d (19 tools), notes=%d (10 tools)", chatBytes, notesBytes)
+	t.Logf("schema bytes: chat=%d (20 tools), notes=%d (10 tools)", chatBytes, notesBytes)
 }
 
 func checkToolSet(t *testing.T, label string, tools []engine.Tool) int {

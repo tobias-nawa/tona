@@ -10,7 +10,7 @@ import { bodyNode, el, header, typeName } from "./canvas-view.js";
 const $ = (id) => document.getElementById(id);
 const AUDIO = /\.(mp3|wav|ogg|oga|opus|m4a|aac|flac)$/i;
 const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
-const TYPES = ["text", "table", "chart", "calculator", "image", "audio", "transcript", "keypoints"];
+const TYPES = ["text", "table", "chart", "calculator", "clock", "image", "audio", "transcript", "keypoints"];
 
 export class Canvas {
   constructor(callbacks = {}) {
@@ -30,6 +30,9 @@ export class Canvas {
     }
     for (const id of ["cv-add-calc", "cv-add-calc-sheet"]) {
       $(id).addEventListener("click", () => this.openCalculator());
+    }
+    for (const id of ["cv-add-clock", "cv-add-clock-sheet"]) {
+      $(id).addEventListener("click", () => this.addClockBlock());
     }
     for (const id of ["cv-deleted", "cv-deleted-sheet"]) {
       $(id).addEventListener("click", () => this.openDeleted());
@@ -104,6 +107,7 @@ export class Canvas {
       $(`cv-deleted${suffix}`).textContent = `Deleted blocks (${this.deleted.length})`;
       $(`cv-add${suffix}`).disabled = !this.chat;
       $(`cv-add-calc${suffix}`).disabled = !this.chat;
+      $(`cv-add-clock${suffix}`).disabled = !this.chat;
     }
   }
 
@@ -130,7 +134,11 @@ export class Canvas {
     const calcHandlers = {
       onSave: (blk, content, opts) => this.saveCalculator(blk, content, opts),
     };
-    box.append(header(b, actions), bodyNode(b, (t, source) => this.jump(t, source), chartHandlers, calcHandlers));
+    const clockHandlers = {
+      onSave: (blk, clock) => this.saveClock(blk, clock),
+      onFire: (blk) => this.fireClock(blk),
+    };
+    box.append(header(b, actions), bodyNode(b, (t, source) => this.jump(t, source), chartHandlers, calcHandlers, clockHandlers));
     return box;
   }
 
@@ -166,18 +174,55 @@ export class Canvas {
     });
   }
 
+  replaceBlock(updated) {
+    const idx = this.blocks.findIndex((item) => item.id === updated.id);
+    if (idx >= 0) {
+      this.blocks[idx] = updated;
+      this.draw();
+      return true;
+    }
+    return false;
+  }
+
   async saveCalculator(b, content, opts = {}) {
     await this.act(async () => {
       const updated = await api.edit(this.chat, b.id, { content, rev: b.rev });
-      const idx = this.blocks.findIndex((item) => item.id === updated.id);
-      if (idx >= 0) {
-        this.blocks[idx] = updated;
-        this.draw();
-      } else {
+      if (!this.replaceBlock(updated)) {
         await this.reload();
       }
       if (opts.focusInput) {
         this.focusCalculatorInput(updated.id, Boolean(updated.content?.expression));
+      }
+    });
+  }
+
+  async addClockBlock() {
+    if (!this.chat) {
+      return;
+    }
+    await this.act(async () => {
+      await api.add(this.chat, {
+        type: "clock",
+        title: "Clock",
+        content: { clock: { mode: "timer", duration_sec: 300 } },
+        after: "",
+      });
+      await this.reload();
+    });
+  }
+
+  async saveClock(b, clock) {
+    await this.act(async () => {
+      const updated = await api.edit(this.chat, b.id, { content: { clock }, rev: b.rev });
+      this.replaceBlock(updated);
+    });
+  }
+
+  async fireClock(b) {
+    await this.act(async () => {
+      const res = await api.fireClock(this.chat, b.id);
+      if (res && res.block) {
+        this.replaceBlock(res.block);
       }
     });
   }
@@ -243,17 +288,21 @@ export class Canvas {
     const type = $("blk-type").value;
     const media = type === "image" || type === "audio";
     const isChart = type === "chart";
-    $("blk-body-row").hidden = media || isChart;
+    const isClock = type === "clock";
+    $("blk-body-row").hidden = media || isChart || isClock;
     $("blk-source-row").hidden = !(media || isChart || type === "transcript");
     $("blk-caption-row").hidden = !media;
     $("blk-chart-fields").hidden = !isChart;
-    $("blk-hint").textContent = isChart
-      ? "Choose a spreadsheet from Sources; tona-app computes every value directly."
-      : HINTS[type] || "Choose a file from Sources.";
     if (isChart) {
+      $("blk-hint").textContent = "Choose a spreadsheet from Sources; tona-app computes every value directly.";
       this.chartHelper.loadSources(this.editing);
       return;
     }
+    if (isClock) {
+      $("blk-hint").textContent = "Configure timer, stopwatch, or alarm directly on the clock card.";
+      return;
+    }
+    $("blk-hint").textContent = HINTS[type] || "Choose a file from Sources.";
     this.sources(type);
   }
 
@@ -291,6 +340,9 @@ export class Canvas {
   }
 
   content(type) {
+    if (type === "clock") {
+      return this.editing ? this.editing.content : { clock: { mode: "timer", duration_sec: 300 } };
+    }
     if (type === "image" || type === "audio") {
       const source = $("blk-source").value;
       if (!source) {

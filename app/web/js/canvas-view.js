@@ -4,6 +4,7 @@
 import { mediaUrl } from "./api.js";
 import { renderCalcBlock } from "./canvas-calc.js";
 import { renderChartBlock } from "./canvas-chart.js";
+import { renderClockBlock } from "./canvas-clock.js";
 import { formatTime } from "./canvas-codec.js";
 import { renderMarkdown } from "./markdown.js";
 
@@ -22,6 +23,7 @@ export const typeName = {
   text: "Text",
   table: "Table",
   chart: "Chart",
+  clock: "Clock",
   image: "Image",
   audio: "Audio",
   transcript: "Transcript",
@@ -100,7 +102,7 @@ function pointsNode(b, jump) {
   return list;
 }
 
-export function bodyNode(b, jump, chartHandlers, calcHandlers) {
+export function bodyNode(b, jump, chartHandlers, calcHandlers, clockHandlers) {
   switch (b.type) {
     case "text": {
       const box = el("div", "md");
@@ -114,6 +116,8 @@ export function bodyNode(b, jump, chartHandlers, calcHandlers) {
       return renderChartBlock(b, chartHandlers);
     case "calculator":
       return renderCalcBlock(b, calcHandlers);
+    case "clock":
+      return renderClockBlock(b, clockHandlers);
     case "image":
     case "audio":
       return mediaNode(b);

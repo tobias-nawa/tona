@@ -302,6 +302,7 @@ export const canvasApi = {
   createChart: (chat, body) => json("POST", `${cv(chat)}/chart`, body),
   updateChart: (chat, block, body) => json("PUT", `${cv(chat, block)}/chart`, body),
   insertChartNote: (chat, block, body) => json("POST", `${cv(chat, block)}/insert-note`, body),
+  fireClock: (chat, block) => json("POST", `${cv(chat, block)}/clock/fire`, {}),
   async exportChart(chat, block, ext, filename, theme = "") {
     const qs = theme ? `?${q({ theme })}` : "";
     const res = await call("GET", `${cv(chat, block)}/chart.${ext}${qs}`);

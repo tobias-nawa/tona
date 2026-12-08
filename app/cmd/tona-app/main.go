@@ -46,6 +46,9 @@ const searchSyncEvery = 30 * time.Second
 // scheduleTickEvery: how often the stage-1 in-app clock ticks while tona-app is open.
 const scheduleTickEvery = 15 * time.Second
 
+// canvasClockTickEvery: how often tona-app checks armed canvas timers and alarms in the background.
+const canvasClockTickEvery = 2 * time.Second
+
 type options struct {
 	port, engineURL, keyFile, dataDir, tokenFile string
 	engineControl, engineLog                     string
@@ -214,10 +217,11 @@ func run(o options) error {
 	}
 	schedApprovals, parser := &schedule.Approvals{}, openParser()
 	st.sources.Parser = parser
-	notifyPol, agentClient, err := openNotify(o.dataDir)
+	notifyPol, agentClient, osNotifier, stopNotify, err := openNotify(o.dataDir, st.canvas)
 	if err != nil {
 		return err
 	}
+	defer stopNotify()
 	batch, err := openBatchJobs(o.dataDir, eng, parser)
 	if err != nil {
 		return err
@@ -232,7 +236,7 @@ func run(o options) error {
 		},
 		WebSearch: webSvc, Schedule: sched, Clock: clk, ScheduleApprovals: schedApprovals, JobExecutor: exec,
 		BatchJobs: batch.store, BatchProcessor: batch.proc, BatchRunner: batch.runner, ForegroundBusy: batch.busy,
-		Control: ctl, Models: models, AgentDaemon: agentClient, NotifyPolicy: notifyPol, Agent: runner, Search: syncer, Web: ui,
+		Control: ctl, Models: models, AgentDaemon: agentClient, NotifyPolicy: notifyPol, Notifier: osNotifier, Agent: runner, Search: syncer, Web: ui,
 	}))
 	announce(o, token)
 	return serve(srv, ln)
@@ -250,12 +254,21 @@ func openControlAndModels(o options, engURL string) (*enginectl.Controller, *mod
 	}, nil
 }
 
-func openNotify(dataDir string) (*notify.Policy, *agentd.Client, error) {
+func openNotify(dataDir string, sheets *canvas.Store) (*notify.Policy, *agentd.Client, notify.Notifier, func(), error) {
 	pol, err := notify.OpenPolicy(filepath.Join(dataDir, "notify-policy.json"))
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, nil, err
 	}
-	return pol, agentd.NewClient(agentd.DefaultPort, configPath("agent-token")), nil
+	osNotifier := notify.NewOSNotifier("Tona", nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { server.WatchClocks(ctx, sheets, osNotifier, canvasClockTickEvery); close(done) }()
+	cleanup := func() {
+		cancel()
+		<-done
+		_ = osNotifier.Close()
+	}
+	return pol, agentd.NewClient(agentd.DefaultPort, configPath("agent-token")), osNotifier, cleanup, nil
 }
 
 func openIndex(dataDir string, eng *engine.Client, st appStores) (*index.Index, *index.Syncer, func(), error) {
