@@ -16,7 +16,8 @@ void register_backend() {
                {ArchId::NemotronHMoe, reg::QuantSet(weight_types()), reg::Tier::One},
                {ArchId::Inkling2Loop, reg::QuantSet(weight_types()), reg::Tier::One},
                {ArchId::Kolibri1, reg::QuantSet(weight_types()), reg::Tier::One},
-               {ArchId::Mistral3, reg::QuantSet(weight_types()), reg::Tier::One}},
+               {ArchId::Mistral3, reg::QuantSet(weight_types()), reg::Tier::One},
+               {ArchId::GraniteDocling, reg::QuantSet(weight_types()), reg::Tier::One}},
               create_any});
     qwen3_embed::register_backend("cuda", create_qwen3_embed, [] {
         std::string why;
