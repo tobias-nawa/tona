@@ -48,15 +48,16 @@ type Page struct {
 
 // StructuredMeta carries deterministic fields extracted from structured formats such as XRechnung/UBL XML or EML.
 type StructuredMeta struct {
-	DocType   string
-	Title     string
-	Sender    string
-	InvoiceID string
-	DocDate   string
-	DueDate   string
-	Amount    string
-	Currency  string
-	Tags      []string
+	DocType    string
+	Title      string
+	Sender     string
+	InvoiceID  string
+	DocDate    string
+	DueDate    string
+	Amount     string
+	Currency   string
+	Tags       []string
+	Structured map[string]any
 }
 
 // Result is the normalized output of Extract.

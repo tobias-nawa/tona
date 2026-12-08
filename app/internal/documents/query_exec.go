@@ -5,6 +5,7 @@ package documents
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"math"
 	"strings"
@@ -56,11 +57,16 @@ func (s *Store) execTextSearch(plan QueryPlan, search TextSearcher) (QueryResult
 		return res, err
 	}
 	for _, h := range hits {
+		var sj json.RawMessage
+		if raw := s.lookupStructuredJSON(h.DocID); len(raw) > 0 {
+			sj = raw
+		}
 		res.Rows = append(res.Rows, QueryResultRow{
-			DocID:   h.DocID,
-			Title:   h.Title,
-			Page:    h.Page,
-			Snippet: h.Snippet,
+			DocID:          h.DocID,
+			Title:          h.Title,
+			Page:           h.Page,
+			Snippet:        h.Snippet,
+			StructuredJSON: sj,
 		})
 		res.Citations = append(res.Citations, QueryCitation{
 			DocID:   h.DocID,
@@ -226,7 +232,7 @@ func (s *Store) fetchFieldRows(where string, args []any, limit int) ([]QueryResu
 
 func (s *Store) fetchDocRows(where string, args []any, limit int) ([]QueryResultRow, error) {
 	qArgs := append(append([]any{}, args...), limit)
-	rows, err := s.db.Query(`SELECT d.id, d.title, d.doc_type, d.sender, d.doc_date, d.amount, d.currency
+	rows, err := s.db.Query(`SELECT d.id, d.title, d.doc_type, d.sender, d.doc_date, d.amount, d.currency, d.structured_json
 		FROM documents d `+where+` ORDER BY d.doc_date ASC, d.id ASC LIMIT ?`, qArgs...)
 	if err != nil {
 		return nil, err
@@ -235,10 +241,12 @@ func (s *Store) fetchDocRows(where string, args []any, limit int) ([]QueryResult
 	out := []QueryResultRow{}
 	for rows.Next() {
 		var r QueryResultRow
-		if err := rows.Scan(&r.DocID, &r.Title, &r.DocType, &r.Sender, &r.DocDate, &r.Value, &r.Currency); err != nil {
+		var sj string
+		if err := rows.Scan(&r.DocID, &r.Title, &r.DocType, &r.Sender, &r.DocDate, &r.Value, &r.Currency, &sj); err != nil {
 			return nil, err
 		}
 		r.Page = 1
+		r.StructuredJSON = NormalizeStructuredJSON([]byte(sj))
 		if _, v, ok := ParseAmount(r.Value); ok {
 			rv := round2(v)
 			r.Amount = &rv
@@ -246,6 +254,14 @@ func (s *Store) fetchDocRows(where string, args []any, limit int) ([]QueryResult
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+func (s *Store) lookupStructuredJSON(docID string) json.RawMessage {
+	var sj string
+	if err := s.db.QueryRow(`SELECT structured_json FROM documents WHERE id = ?`, docID).Scan(&sj); err != nil {
+		return nil
+	}
+	return NormalizeStructuredJSON([]byte(sj))
 }
 
 func buildLineItemWhere(f QueryFilter) (string, []any) {

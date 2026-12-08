@@ -5,6 +5,7 @@ package documents
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -193,6 +194,11 @@ func applyStructuredMeta(d *Document, raw map[string]string, meta *extract.Struc
 	}
 	if len(meta.Tags) > 0 {
 		d.Tags = cleanList(append(d.Tags, meta.Tags...))
+	}
+	if len(meta.Structured) > 0 {
+		if b, err := json.Marshal(meta.Structured); err == nil {
+			d.StructuredJSON = MergeStructuredJSON(d.StructuredJSON, b)
+		}
 	}
 }
 

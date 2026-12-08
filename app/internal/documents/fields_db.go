@@ -365,16 +365,29 @@ func (s *Store) Stamps() ([]Stamp, error) {
 	return out, rows.Err()
 }
 
-// PageTexts returns the ordered page texts of one document for unified search indexing (#279).
+// PageTexts returns the ordered page texts of one document (plus flattened structured_json tokens) for unified search indexing (#279).
 func (s *Store) PageTexts(id string) ([]string, error) {
-	var raw string
-	err := s.db.QueryRow(`SELECT pages_json FROM documents WHERE id = ?`, id).Scan(&raw)
+	var raw, structJSON string
+	err := s.db.QueryRow(`SELECT pages_json, structured_json FROM documents WHERE id = ?`, id).Scan(&raw, &structJSON)
 	if err != nil {
 		return nil, err
 	}
 	var pages []parseclient.Page
 	_ = json.Unmarshal([]byte(raw), &pages)
-	return pageStrings(pages), nil
+	return pageStringsWithStructured(pages, json.RawMessage(structJSON)), nil
+}
+
+func pageStringsWithStructured(pages []parseclient.Page, structJSON json.RawMessage) []string {
+	out := pageStrings(pages)
+	flat := FlattenStructuredJSON(structJSON)
+	if flat == "" {
+		return out
+	}
+	if len(out) == 0 {
+		return []string{flat}
+	}
+	out[0] = strings.TrimSpace(out[0] + "\n\n" + flat)
+	return out
 }
 
 func pageStrings(pages []parseclient.Page) []string {

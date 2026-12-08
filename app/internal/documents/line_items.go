@@ -303,6 +303,7 @@ func (s *Store) attachTabularToPDF(pdfDoc Document, origName string, data []byte
 	}
 	sc := CheckLineItemsSum(bill.Items, pdfDoc.Amount, pdfDoc.Currency)
 	applySumCheck(&pdfDoc, sc)
+	pdfDoc.StructuredJSON = MergeStructuredJSON(pdfDoc.StructuredJSON, BuildTabularStructuredJSON(origName, bill, sc))
 	pdfDoc.Version++
 	pdfDoc.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 	if err := s.saveDoc(pdfDoc); err != nil {
@@ -350,25 +351,26 @@ func (s *Store) createStandaloneTabularDoc(cleanName string, data []byte, bill T
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
 	d := Document{
-		ID:        newID(),
-		State:     StateNeedsYou,
-		OrigName:  cleanName,
-		RelPath:   relPath,
-		SHA256:    sha256Hex(data),
-		SizeBytes: int64(len(data)),
-		Mime:      mimeOf(cleanName),
-		Title:     firstTitle(cleanName, ""),
-		Sender:    bill.Sender,
-		DocType:   "Invoice",
-		DocDate:   bill.DocDate,
-		Amount:    totalStr,
-		Currency:  bill.Currency,
-		Tags:      []string{"invoice"},
-		Uncertain: []string{},
-		Pages:     []parseclient.Page{{N: 1, Text: formatTabularSummaryText(bill)}},
-		Version:   1,
-		CreatedAt: now,
-		UpdatedAt: now,
+		ID:             newID(),
+		State:          StateNeedsYou,
+		OrigName:       cleanName,
+		RelPath:        relPath,
+		SHA256:         sha256Hex(data),
+		SizeBytes:      int64(len(data)),
+		Mime:           mimeOf(cleanName),
+		Title:          firstTitle(cleanName, ""),
+		Sender:         bill.Sender,
+		DocType:        "Invoice",
+		DocDate:        bill.DocDate,
+		Amount:         totalStr,
+		Currency:       bill.Currency,
+		Tags:           []string{"invoice"},
+		Uncertain:      []string{},
+		Pages:          []parseclient.Page{{N: 1, Text: formatTabularSummaryText(bill)}},
+		StructuredJSON: BuildTabularStructuredJSON(cleanName, bill, sc),
+		Version:        1,
+		CreatedAt:      now,
+		UpdatedAt:      now,
 	}
 	d.textSimHash, _ = TextSimHash(d.Pages[0].Text)
 	applySumCheck(&d, sc)

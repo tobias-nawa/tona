@@ -108,11 +108,25 @@ func buildGIFContactSheet(g *gif.GIF, w, h int) (*Result, error) {
 		return nil, err
 	}
 	dur := gifDurationSeconds(g.Delay)
+	cols := int(math.Ceil(math.Sqrt(float64(k))))
+	rows := (k + cols - 1) / cols
 	note := fmt.Sprintf(
 		"Animated GIF (%d frames, %.1fs): contact sheet of %d evenly spaced frames (left-to-right, top-to-bottom).",
 		n, dur, k,
 	)
-	return singlePNGOCRResult(pngBytes, note), nil
+	res := singlePNGOCRResult(pngBytes, note)
+	res.Meta = &StructuredMeta{
+		Structured: map[string]any{
+			"format":           "gif",
+			"animated":         true,
+			"frame_count":      n,
+			"duration_seconds": math.Round(dur*10) / 10,
+			"sampled_frames":   k,
+			"grid_cols":        cols,
+			"grid_rows":        rows,
+		},
+	}
+	return res, nil
 }
 
 func compositeSampledGIFFrames(g *gif.GIF, w, h, k int, want map[int][]int) []*image.RGBA {

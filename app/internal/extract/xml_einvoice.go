@@ -51,12 +51,17 @@ type xmlExtractor struct {
 	curText   strings.Builder
 	body      strings.Builder
 
-	vendor    string
-	invoiceID string
-	issueDate string
-	dueDate   string
-	total     string
-	currency  string
+	vendor       string
+	buyer        string
+	invoiceID    string
+	issueDate    string
+	dueDate      string
+	netTotal     string
+	taxTotal     string
+	total        string
+	currency     string
+	curTax       map[string]string
+	vatBreakdown []map[string]string
 }
 
 func (e *xmlExtractor) step(tok xml.Token) {
@@ -77,6 +82,9 @@ func (e *xmlExtractor) onStart(se xml.StartElement) {
 		e.detectFormat()
 	}
 	e.path = append(e.path, se.Name.Local)
+	if se.Name.Local == "ApplicableTradeTax" || se.Name.Local == "TaxSubtotal" {
+		e.curTax = map[string]string{}
+	}
 	e.curText.Reset()
 	e.curAttr = map[string]string{}
 	for _, a := range se.Attr {
@@ -106,6 +114,11 @@ func (e *xmlExtractor) onEnd() {
 	}
 	e.curText.Reset()
 	if len(e.path) > 0 {
+		leaf := e.path[len(e.path)-1]
+		if (leaf == "ApplicableTradeTax" || leaf == "TaxSubtotal") && len(e.curTax) > 0 {
+			e.vatBreakdown = append(e.vatBreakdown, e.curTax)
+			e.curTax = nil
+		}
 		e.path = e.path[:len(e.path)-1]
 	}
 }
@@ -140,9 +153,18 @@ func (e *xmlExtractor) captureCII(p, val string) {
 }
 
 func (e *xmlExtractor) captureCIIAmount(p, val string) {
-	if strings.HasSuffix(p, "/duepayableamount") || (strings.HasSuffix(p, "/grandtotalamount") && e.total == "") {
+	switch {
+	case strings.Contains(p, "/buyertradeparty/") && strings.HasSuffix(p, "/name"):
+		setIfEmpty(&e.buyer, val)
+	case strings.HasSuffix(p, "/taxbasistotalamount"):
+		setIfEmpty(&e.netTotal, val)
+	case strings.HasSuffix(p, "/taxtotalamount"):
+		setIfEmpty(&e.taxTotal, val)
+	case strings.HasSuffix(p, "/duepayableamount") || (strings.HasSuffix(p, "/grandtotalamount") && e.total == ""):
 		e.total = val
 		setIfEmpty(&e.currency, strings.ToUpper(e.curAttr["currencyID"]))
+	default:
+		e.captureTaxField(p, val)
 	}
 }
 
@@ -162,15 +184,37 @@ func (e *xmlExtractor) captureUBL(p, val string) {
 }
 
 func (e *xmlExtractor) captureUBLNested(p, val string) {
-	if strings.Contains(p, "/accountingsupplierparty/") &&
-		(strings.HasSuffix(p, "/registrationname") || strings.HasSuffix(p, "/partyname/name")) {
+	switch {
+	case strings.Contains(p, "/accountingsupplierparty/") &&
+		(strings.HasSuffix(p, "/registrationname") || strings.HasSuffix(p, "/partyname/name")):
 		setIfEmpty(&e.vendor, val)
-		return
-	}
-	if strings.Contains(p, "/legalmonetarytotal/") &&
-		(strings.HasSuffix(p, "/payableamount") || (strings.HasSuffix(p, "/taxinclusiveamount") && e.total == "")) {
+	case strings.Contains(p, "/accountingcustomerparty/") &&
+		(strings.HasSuffix(p, "/registrationname") || strings.HasSuffix(p, "/partyname/name")):
+		setIfEmpty(&e.buyer, val)
+	case strings.Contains(p, "/legalmonetarytotal/") && strings.HasSuffix(p, "/taxexclusiveamount"):
+		setIfEmpty(&e.netTotal, val)
+	case strings.HasSuffix(p, "/taxtotal/taxamount"):
+		setIfEmpty(&e.taxTotal, val)
+	case strings.Contains(p, "/legalmonetarytotal/") &&
+		(strings.HasSuffix(p, "/payableamount") || (strings.HasSuffix(p, "/taxinclusiveamount") && e.total == "")):
 		e.total = val
 		setIfEmpty(&e.currency, strings.ToUpper(e.curAttr["currencyID"]))
+	default:
+		e.captureTaxField(p, val)
+	}
+}
+
+func (e *xmlExtractor) captureTaxField(p, val string) {
+	if e.curTax == nil {
+		return
+	}
+	switch {
+	case strings.HasSuffix(p, "/rateapplicablepercent") || strings.HasSuffix(p, "/percent"):
+		e.curTax["rate"] = val
+	case strings.HasSuffix(p, "/basisamount") || strings.HasSuffix(p, "/taxableamount"):
+		e.curTax["basis"] = val
+	case strings.HasSuffix(p, "/calculatedamount") || strings.HasSuffix(p, "/taxamount"):
+		e.curTax["tax_amount"] = val
 	}
 }
 
@@ -195,15 +239,43 @@ func (e *xmlExtractor) buildMeta() *StructuredMeta {
 		title = e.vendor + " - " + title
 	}
 	return &StructuredMeta{
-		DocType:   "Invoice",
-		Title:     title,
-		Sender:    e.vendor,
-		InvoiceID: e.invoiceID,
-		DocDate:   e.issueDate,
-		DueDate:   e.dueDate,
-		Amount:    e.total,
-		Currency:  e.currency,
-		Tags:      []string{"invoice", "einvoice"},
+		DocType:    "Invoice",
+		Title:      title,
+		Sender:     e.vendor,
+		InvoiceID:  e.invoiceID,
+		DocDate:    e.issueDate,
+		DueDate:    e.dueDate,
+		Amount:     e.total,
+		Currency:   e.currency,
+		Tags:       []string{"invoice", "einvoice"},
+		Structured: e.buildStructured(),
+	}
+}
+
+func (e *xmlExtractor) buildStructured() map[string]any {
+	s := map[string]any{"format": e.format}
+	putNonEmpty(s, "invoice_id", e.invoiceID)
+	putNonEmpty(s, "issue_date", e.issueDate)
+	putNonEmpty(s, "due_date", e.dueDate)
+	putNonEmpty(s, "currency", e.currency)
+	putNonEmpty(s, "seller", e.vendor)
+	putNonEmpty(s, "buyer", e.buyer)
+	totals := map[string]any{}
+	putNonEmpty(totals, "net_total", e.netTotal)
+	putNonEmpty(totals, "tax_total", e.taxTotal)
+	putNonEmpty(totals, "due_payable", e.total)
+	if len(totals) > 0 {
+		s["totals"] = totals
+	}
+	if len(e.vatBreakdown) > 0 {
+		s["vat_breakdown"] = e.vatBreakdown
+	}
+	return s
+}
+
+func putNonEmpty(m map[string]any, k, v string) {
+	if strings.TrimSpace(v) != "" {
+		m[k] = strings.TrimSpace(v)
 	}
 }
 

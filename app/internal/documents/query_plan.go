@@ -62,17 +62,18 @@ type QueryGroup struct {
 
 // QueryResultRow is one underlying document, field, or line-item row backing an exact answer.
 type QueryResultRow struct {
-	DocID    string   `json:"doc_id"`
-	Title    string   `json:"title"`
-	DocType  string   `json:"doc_type"`
-	Sender   string   `json:"sender"`
-	DocDate  string   `json:"doc_date"`
-	Page     int      `json:"page"`
-	Label    string   `json:"label,omitempty"`
-	Value    string   `json:"value,omitempty"`
-	Amount   *float64 `json:"amount,omitempty"`
-	Currency string   `json:"currency,omitempty"`
-	Snippet  string   `json:"snippet,omitempty"`
+	DocID          string          `json:"doc_id"`
+	Title          string          `json:"title"`
+	DocType        string          `json:"doc_type"`
+	Sender         string          `json:"sender"`
+	DocDate        string          `json:"doc_date"`
+	Page           int             `json:"page"`
+	Label          string          `json:"label,omitempty"`
+	Value          string          `json:"value,omitempty"`
+	Amount         *float64        `json:"amount,omitempty"`
+	Currency       string          `json:"currency,omitempty"`
+	Snippet        string          `json:"snippet,omitempty"`
+	StructuredJSON json.RawMessage `json:"structured_json,omitempty"`
 }
 
 // CanvasTable is chart/table-ready data that can be posted directly to the chat Canvas (#104, #281).

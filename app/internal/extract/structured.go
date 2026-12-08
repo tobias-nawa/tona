@@ -30,6 +30,8 @@ func extractStructured(ext, filename string, data []byte) (*Result, error) {
 		return extractICS(string(clean), filename)
 	case ".vcf":
 		return extractVCF(string(clean), filename)
+	case ".yaml", ".yml", ".toml":
+		return extractConfigKV(ext, string(clean), filename)
 	default:
 		txt := clipText(string(clean), maxExtractedText)
 		return &Result{Category: CategoryStructured, Mime: MimeOf(filename), Pages: splitFormFeedPages(txt)}, nil
@@ -52,10 +54,47 @@ func extractJSON(data []byte, filename string) (*Result, error) {
 	if len(data) <= 2<<20 && json.Indent(&pretty, data, "", "  ") == nil {
 		txt = pretty.String()
 	}
+	var meta *StructuredMeta
+	var obj map[string]any
+	if len(data) <= 32<<10 && json.Unmarshal(data, &obj) == nil && len(obj) > 0 {
+		meta = &StructuredMeta{Structured: obj}
+	}
 	return &Result{
 		Category: CategoryStructured,
 		Mime:     MimeOf(filename),
 		Pages:    []Page{{N: 1, Text: clipText(txt, maxExtractedText)}},
+		Meta:     meta,
+	}, nil
+}
+
+func extractConfigKV(ext, raw, filename string) (*Result, error) {
+	sep := ":"
+	if ext == ".toml" {
+		sep = "="
+	}
+	fields := map[string]any{"format": strings.TrimPrefix(ext, ".")}
+	kv := map[string]string{}
+	for _, line := range strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n") {
+		t := strings.TrimSpace(line)
+		if t == "" || strings.HasPrefix(t, "#") || strings.HasPrefix(t, "[") {
+			continue
+		}
+		if k, v, ok := strings.Cut(t, sep); ok {
+			k = strings.TrimSpace(k)
+			v = strings.Trim(strings.TrimSpace(v), `"'`)
+			if k != "" && v != "" && len(kv) < 64 {
+				kv[k] = v
+			}
+		}
+	}
+	if len(kv) > 0 {
+		fields["fields"] = kv
+	}
+	return &Result{
+		Category: CategoryStructured,
+		Mime:     MimeOf(filename),
+		Pages:    splitFormFeedPages(clipText(raw, maxExtractedText)),
+		Meta:     &StructuredMeta{Structured: fields},
 	}, nil
 }
 
@@ -88,6 +127,7 @@ func extractICS(raw, filename string) (*Result, error) {
 	lines := unfoldFoldedLines(raw)
 	var sb strings.Builder
 	var ev map[string]string
+	var events []map[string]string
 	count := 0
 	for _, line := range lines {
 		u := strings.ToUpper(strings.TrimSpace(line))
@@ -97,6 +137,9 @@ func extractICS(raw, filename string) (*Result, error) {
 		case u == "END:VEVENT" && ev != nil:
 			count++
 			writeICSEvent(&sb, count, ev)
+			if len(events) < 64 {
+				events = append(events, icsEventMap(ev))
+			}
 			ev = nil
 		case ev != nil:
 			if k, v, ok := splitPropLine(line); ok {
@@ -108,11 +151,33 @@ func extractICS(raw, filename string) (*Result, error) {
 	if out == "" {
 		out = strings.TrimSpace(raw)
 	}
+	var meta *StructuredMeta
+	if len(events) > 0 {
+		meta = &StructuredMeta{Structured: map[string]any{"format": "ics", "events": events}}
+	}
 	return &Result{
 		Category: CategoryStructured,
 		Mime:     MimeOf(filename),
 		Pages:    []Page{{N: 1, Text: clipText(out, maxExtractedText)}},
+		Meta:     meta,
 	}, nil
+}
+
+func icsEventMap(ev map[string]string) map[string]string {
+	m := map[string]string{}
+	if v := ev["SUMMARY"]; v != "" {
+		m["summary"] = v
+	}
+	if v := formatICSDate(ev["DTSTART"]); v != "" {
+		m["start"] = v
+	}
+	if v := formatICSDate(ev["DTEND"]); v != "" {
+		m["end"] = v
+	}
+	if v := ev["LOCATION"]; v != "" {
+		m["location"] = v
+	}
+	return m
 }
 
 func writeICSEvent(sb *strings.Builder, idx int, ev map[string]string) {
@@ -140,6 +205,7 @@ func extractVCF(raw, filename string) (*Result, error) {
 	lines := unfoldFoldedLines(raw)
 	var sb strings.Builder
 	var card map[string][]string
+	var contacts []map[string]string
 	for _, line := range lines {
 		u := strings.ToUpper(strings.TrimSpace(line))
 		switch {
@@ -147,6 +213,9 @@ func extractVCF(raw, filename string) (*Result, error) {
 			card = map[string][]string{}
 		case u == "END:VCARD" && card != nil:
 			writeVCard(&sb, card)
+			if len(contacts) < 64 {
+				contacts = append(contacts, vcardMap(card))
+			}
 			card = nil
 		case card != nil:
 			if k, v, ok := splitPropLine(line); ok {
@@ -158,11 +227,33 @@ func extractVCF(raw, filename string) (*Result, error) {
 	if out == "" {
 		out = strings.TrimSpace(raw)
 	}
+	var meta *StructuredMeta
+	if len(contacts) > 0 {
+		meta = &StructuredMeta{Structured: map[string]any{"format": "vcf", "contacts": contacts}}
+	}
 	return &Result{
 		Category: CategoryStructured,
 		Mime:     MimeOf(filename),
 		Pages:    []Page{{N: 1, Text: clipText(out, maxExtractedText)}},
+		Meta:     meta,
 	}, nil
+}
+
+func vcardMap(card map[string][]string) map[string]string {
+	m := map[string]string{}
+	if v := firstSliceVal(card["FN"]); v != "" {
+		m["name"] = v
+	}
+	if v := firstSliceVal(card["ORG"]); v != "" {
+		m["organization"] = v
+	}
+	if v := firstSliceVal(card["EMAIL"]); v != "" {
+		m["email"] = v
+	}
+	if v := firstSliceVal(card["TEL"]); v != "" {
+		m["phone"] = v
+	}
+	return m
 }
 
 func writeVCard(sb *strings.Builder, card map[string][]string) {

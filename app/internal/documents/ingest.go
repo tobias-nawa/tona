@@ -201,6 +201,9 @@ func applyModelResponse(d *Document, resp ExtractResponse, raw *map[string]strin
 	if len(resp.Fields) > 0 {
 		*raw = resp.Fields
 	}
+	if len(resp.Structured) > 0 {
+		d.StructuredJSON = MergeStructuredJSON(d.StructuredJSON, resp.Structured)
+	}
 }
 
 func setDeadlineInRaw(docType string, raw map[string]string, iso string) {
@@ -296,7 +299,8 @@ func (s *Store) indexDoc(d Document) {
 		title = d.OrigName
 	}
 	rev := fmt.Sprintf("%d:%s", d.Version, d.UpdatedAt)
-	_ = s.Index.IndexDocument(d.ID, rev, title, pageStrings(d.Pages))
+	pages := pageStringsWithStructured(d.Pages, d.StructuredJSON)
+	_ = s.Index.IndexDocument(d.ID, rev, title, pages)
 }
 
 // UpdateFields applies user or model edits, learns rules from user corrections, bumps version, and syncs fields/search.

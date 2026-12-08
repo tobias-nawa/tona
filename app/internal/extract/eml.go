@@ -56,12 +56,21 @@ func extractEML(data []byte) (*Result, error) {
 		sb.WriteString(body)
 	}
 	text := clipText(strings.TrimSpace(sb.String()), maxExtractedText)
+	emlStruct := map[string]any{"format": "eml"}
+	putNonEmpty(emlStruct, "subject", subject)
+	putNonEmpty(emlStruct, "from", from)
+	putNonEmpty(emlStruct, "to", to)
+	putNonEmpty(emlStruct, "date", isoDate)
+	if len(col.attach) > 0 {
+		emlStruct["attachments"] = col.attach
+	}
 	meta := &StructuredMeta{
-		DocType: "Letter",
-		Title:   subject,
-		Sender:  cleanMailSender(from),
-		DocDate: isoDate,
-		Tags:    []string{"email"},
+		DocType:    "Letter",
+		Title:      subject,
+		Sender:     cleanMailSender(from),
+		DocDate:    isoDate,
+		Tags:       []string{"email"},
+		Structured: emlStruct,
 	}
 	return &Result{
 		Category: CategoryOffice,
