@@ -126,3 +126,89 @@ func TestCompactErrorsAndContextOverflowSSE(t *testing.T) {
 		t.Errorf("expected unsent user turn rolled back (2 messages), got %d", len(after.Messages))
 	}
 }
+
+func TestCompactHandshakeSkipsWhenEngineLookbackEnabled(t *testing.T) {
+	var chatCalls int
+	engOn := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/status" {
+			_, _ = w.Write([]byte(`{"ready":true,"n_ctx":32768,"lookback":{"mode":"auto","enabled":true}}`))
+			return
+		}
+		chatCalls++
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":{"message":"prompt is too long: 40000 tokens > 32768 maximum"}}`))
+	}))
+	defer engOn.Close()
+
+	fOn := newFixture(t, engOn.URL, "")
+	cOn, err := fOn.store.Create("Engine lookback chat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := time.Now().UTC()
+	for i := 0; i < 3; i++ {
+		if _, err := fOn.store.Append(cOn.ID,
+			chats.Message{Role: "user", Content: "Question " + string(rune('A'+i)), Time: ts},
+			chats.Message{Role: "assistant", Content: "Answer " + string(rune('A'+i)), Time: ts},
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res := noteCall(t, fOn, "POST", "/api/chats/"+cOn.ID+"/compact", `{}`, http.StatusOK)
+	if skipped, _ := res["skipped"].(bool); !skipped {
+		t.Fatalf("expected skipped=true when engine lookback enabled, got %v", res)
+	}
+	if count, _ := res["compacted_count"].(float64); count != 0 {
+		t.Fatalf("expected compacted_count=0 when skipped, got %v", res)
+	}
+	if managedBy, _ := res["managed_by"].(string); managedBy != "engine" {
+		t.Fatalf("expected managed_by=engine, got %v", res)
+	}
+	if chatCalls != 0 {
+		t.Fatalf("expected 0 LLM calls when lookback enabled, got %d", chatCalls)
+	}
+	stored, _ := fOn.store.Get(cOn.ID)
+	for _, m := range stored.Messages {
+		if m.Role == chats.RoleCompact {
+			t.Fatalf("client must not insert RoleCompact when engine lookback is enabled")
+		}
+	}
+	sseRes := fOn.do(t, fOn.api("POST", "/api/chats/"+cOn.ID+"/messages", `{"content":"overflow test"}`))
+	if sseRes.Code != http.StatusOK || !strings.Contains(sseRes.Body.String(), `"lookback_enabled":true`) {
+		t.Fatalf("expected lookback_enabled:true in context_too_long SSE, got %d %q", sseRes.Code, sseRes.Body.String())
+	}
+}
+
+func TestCompactHandshakeRunsFallbackWhenDisabled(t *testing.T) {
+	engOff := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/status" {
+			_, _ = w.Write([]byte(`{"ready":true,"n_ctx":32768,"lookback":{"mode":"off","enabled":false}}`))
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"- Fallback summary\"}}]}\n\ndata: [DONE]\n\n"))
+	}))
+	defer engOff.Close()
+
+	fOff := newFixture(t, engOff.URL, "")
+	cOff, err := fOff.store.Create("Fallback chat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := time.Now().UTC()
+	for i := 0; i < 3; i++ {
+		if _, err := fOff.store.Append(cOff.ID,
+			chats.Message{Role: "user", Content: "Turn " + string(rune('A'+i)), Time: ts},
+			chats.Message{Role: "assistant", Content: "Reply " + string(rune('A'+i)), Time: ts},
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fb := noteCall(t, fOff, "POST", "/api/chats/"+cOff.ID+"/compact", `{}`, http.StatusOK)
+	if skipped, _ := fb["skipped"].(bool); skipped {
+		t.Fatalf("expected fallback compaction when lookback disabled, got %v", fb)
+	}
+	if count, _ := fb["compacted_count"].(float64); count != 4 {
+		t.Fatalf("expected compacted_count=4 in fallback mode, got %v", fb)
+	}
+}

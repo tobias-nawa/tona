@@ -19,6 +19,10 @@ struct CompactParams {
     double recall_frac = 0.10;
     double recall_cover = 0.50;
     size_t recall_sections = 3;
+    bool mask_tools = true;  // Stage-1 observation masking of oversized old tool outputs (0 LLM calls)
+    double mask_trigger = 0.55;
+    size_t mask_keep_recent_tools = 6;
+    size_t mask_min_chars = 1500;
     RankWeights weights;
 };
 
@@ -30,6 +34,7 @@ struct Compacted {
     size_t sections_old = 0;
     size_t sections_kept = 0;
     size_t digests = 0;
+    size_t masked_tools = 0;
     Recalled recalled;
     bool recall_changed = false;
     size_t prompt_tokens = 0;

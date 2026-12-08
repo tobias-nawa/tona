@@ -1,0 +1,54 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// Lightweight 0600 disk cache for Lookback v2 (#74). Stores ONLY compact Hash(section) -> SectionSummary + Ledger
+// state (~40-60 KB/session), NEVER raw conversation transcripts, with 0700 dir / 0600 file permissions, 14-day TTL,
+// and 20 MiB total LRU cap.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <unordered_map>
+
+#include "context/ledger.h"
+#include "context/session.h"
+
+namespace tona::context {
+
+struct PersistConfig {
+    bool enabled = true;
+    std::filesystem::path dir;                          // empty -> default tona::base::lookback_cache_dir()
+    int64_t max_age_s = int64_t{14} * 24 * 3600;        // 14-day TTL
+    size_t max_total_bytes = size_t{20} * 1024 * 1024;  // 20 MiB total LRU cap
+};
+
+class PersistStore {
+public:
+    explicit PersistStore(PersistConfig cfg = {});
+
+    bool active() const { return cfg_.enabled && !dir_.empty(); }
+    const std::filesystem::path& dir() const { return dir_; }
+
+    // Loads persisted summaries and ledger for `session_fp`. Returns false on miss, disabled, or corrupt file.
+    bool load(uint64_t session_fp, std::unordered_map<uint64_t, SectionSummary>& summaries, Ledger& ledger) const;
+
+    // Atomically persists compact summaries and ledger for `session_fp` with 0600 permissions and enforces TTL/LRU.
+    bool save(uint64_t session_fp, const std::unordered_map<uint64_t, SectionSummary>& summaries, const Ledger& ledger,
+              int64_t now_epoch_s = 0) const;
+
+    // Removes entries older than max_age_s and oldest entries above max_total_bytes. Returns number of files removed.
+    size_t prune(int64_t now_epoch_s = 0) const;
+
+    // Removes all Lookback cache files in dir_. Returns number of files removed.
+    size_t clear_all() const;
+
+    std::filesystem::path file_for(uint64_t session_fp) const;
+
+private:
+    bool ensure_dir() const;
+
+    PersistConfig cfg_;
+    std::filesystem::path dir_;
+};
+
+}  // namespace tona::context

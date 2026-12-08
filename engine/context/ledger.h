@@ -113,6 +113,10 @@ public:
     bool empty() const { return active_count() == 0; }
     const LedgerItem* find(const std::string& id) const;
 
+    // Serializes/restores full ledger state (active, superseded, resolved items, and counters) for 0600 disk cache.
+    json to_json() const;
+    static Ledger from_json(const json& doc);
+
 private:
     LedgerItem* find_mut(const std::string& id);
     std::string next_id(LedgerKind k);

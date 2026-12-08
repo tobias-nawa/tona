@@ -300,6 +300,85 @@ bool apply_head(Compacted& r, const Snapshot& snap, const std::vector<Message>& 
     return true;
 }
 
+std::string tool_label_for(const std::vector<Message>& msgs, size_t tool_idx) {
+    const std::string& call_id = msgs[tool_idx].call_id;
+    for (size_t i = tool_idx; i-- > 0;) {
+        if (msgs[i].role == "user") break;
+        if (msgs[i].role != "assistant" || msgs[i].calls.empty()) continue;
+        const ToolCall* match = nullptr;
+        if (!call_id.empty()) {
+            for (const auto& c : msgs[i].calls) {
+                if (c.id == call_id) {
+                    match = &c;
+                    break;
+                }
+            }
+        }
+        if (!match && msgs[i].calls.size() == 1) match = &msgs[i].calls.front();
+        if (!match) continue;
+        const auto paths = call_paths(*match);
+        if (!paths.empty()) return match->name + "(" + paths.front() + ")";
+        return match->name.empty() ? "tool" : match->name;
+    }
+    return "tool";
+}
+
+// Stage-1 deterministic observation masking: replaces oversized old tool outputs with a 1-line placeholder while
+// preserving recent tool outputs and all user/assistant turns verbatim (0 LLM calls).
+size_t mask_old_tool_outputs(std::vector<Message>& msgs, size_t from_idx, size_t keep_recent, size_t min_chars) {
+    std::vector<size_t> tool_indices;
+    for (size_t i = from_idx; i < msgs.size(); i++) {
+        if (msgs[i].role == "tool") tool_indices.push_back(i);
+    }
+    if (tool_indices.size() <= keep_recent) return 0;
+    const size_t mask_end = tool_indices.size() - keep_recent;
+    size_t masked = 0;
+    for (size_t k = 0; k < mask_end; k++) {
+        const size_t idx = tool_indices[k];
+        const size_t orig_chars = msgs[idx].content.size();
+        if (orig_chars <= min_chars) continue;
+        const std::string label = tool_label_for(msgs, idx);
+        msgs[idx].content = "[output omitted: " + label + ", " + std::to_string(orig_chars) + " chars]";
+        masked++;
+    }
+    return masked;
+}
+
+size_t total_msg_tokens(const std::vector<Message>& msgs, const TokenCounter& count) {
+    size_t sum = 0;
+    for (const auto& m : msgs) sum += message_tokens(m, count);
+    return sum;
+}
+
+void apply_tail_mask(Compacted& r, size_t cut, size_t orig_size, size_t overhead_tokens, const CompactParams& p,
+                     const TokenCounter& count) {
+    if (!p.mask_tools) return;
+    const size_t tail_len = orig_size > cut ? orig_size - cut : 0;
+    const size_t tail_from = r.msgs.size() > tail_len ? r.msgs.size() - tail_len : 0;
+    const size_t masked = mask_old_tool_outputs(r.msgs, tail_from, p.mask_keep_recent_tools, p.mask_min_chars);
+    if (masked > 0) {
+        r.masked_tools = masked;
+        r.prompt_tokens = overhead_tokens + total_msg_tokens(r.msgs, count);
+    }
+}
+
+bool try_stage1_mask(Compacted& r, bool frozen, size_t overhead_tokens, const CompactParams& p,
+                     const TokenCounter& count) {
+    const double trigger_toks = p.trigger * static_cast<double>(p.n_ctx);
+    const double mask_toks = p.mask_trigger * static_cast<double>(p.n_ctx);
+    if (!p.mask_tools || frozen || static_cast<double>(r.prompt_tokens) <= mask_toks ||
+        static_cast<double>(r.prompt_tokens) > trigger_toks) {
+        return false;
+    }
+    const size_t masked = mask_old_tool_outputs(r.msgs, body_start(r.msgs), p.mask_keep_recent_tools, p.mask_min_chars);
+    if (masked > 0) {
+        r.masked_tools = masked;
+        r.rewritten = true;
+        r.prompt_tokens = overhead_tokens + total_msg_tokens(r.msgs, count);
+    }
+    return true;
+}
+
 }  // namespace
 
 Compacted compact(const Snapshot& snap, const std::vector<Message>& msgs, size_t overhead_tokens,
@@ -309,8 +388,15 @@ Compacted compact(const Snapshot& snap, const std::vector<Message>& msgs, size_t
     r.prompt_tokens = overhead_tokens + std::accumulate(snap.tokens.begin(), snap.tokens.end(), size_t{0});
     const size_t all = r.prompt_tokens - overhead_tokens;
     const bool frozen = apply_head(r, snap, msgs, p, count) && snap.frozen.valid() && snap.frozen.cut <= msgs.size();
-    if (snap.sections.size() < 2 || static_cast<double>(r.prompt_tokens) <= p.trigger * static_cast<double>(p.n_ctx))
+
+    if (try_stage1_mask(r, frozen, overhead_tokens, p, count)) return r;
+
+    const double trigger_toks = p.trigger * static_cast<double>(p.n_ctx);
+    if (snap.sections.size() < 2 || static_cast<double>(r.prompt_tokens) <= trigger_toks) {
+        if (frozen) apply_tail_mask(r, snap.frozen.cut, msgs.size(), overhead_tokens, p, count);
         return r;
+    }
+
     const size_t body = body_start(msgs);
     const size_t cut = tail_start(snap, msgs, static_cast<size_t>(p.tail_frac * static_cast<double>(p.n_ctx)),
                                   frozen ? snap.frozen.cut : body);
@@ -322,6 +408,7 @@ Compacted compact(const Snapshot& snap, const std::vector<Message>& msgs, size_t
     const size_t head_all =
         std::accumulate(snap.tokens.begin(), snap.tokens.begin() + static_cast<ptrdiff_t>(cut), size_t{0});
     r.prompt_tokens = overhead_tokens + all - head_all + head_cost(r.frozen, r.recalled, count);
+    apply_tail_mask(r, cut, msgs.size(), overhead_tokens, p, count);
     return r;
 }
 

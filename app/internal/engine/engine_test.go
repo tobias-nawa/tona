@@ -307,3 +307,31 @@ func TestSwitchModelCallsAdminSwitch(t *testing.T) {
 		t.Fatalf("unexpected request: path=%q auth=%q body=%q", gotPath, gotAuth, gotBody)
 	}
 }
+
+func TestStatusReadsLookbackEnabled(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+		want bool
+	}{
+		{"enabled", `{"ready":true,"n_ctx":32768,"lookback":{"mode":"auto","enabled":true}}`, true},
+		{"disabled", `{"ready":true,"n_ctx":32768,"lookback":{"mode":"off","enabled":false}}`, false},
+		{"absent", `{"ready":true,"n_ctx":32768}`, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			defer srv.Close()
+			c, err := New(srv.URL, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			st := c.StatusInfo(context.Background())
+			if !st.Running || st.LookbackEnabled != tc.want {
+				t.Fatalf("StatusInfo(%s) = %+v, want LookbackEnabled=%v", tc.name, st, tc.want)
+			}
+		})
+	}
+}

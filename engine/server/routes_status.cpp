@@ -91,7 +91,7 @@ json status_body(ServerContext& ctx) {
         if (!ctx.load_error.empty()) out["error"] = ctx.load_error;
     }
     if (loaded && slot.engine) out.update(slot.engine->status());
-    if (ctx.context) out["lookback"] = ctx.context->status();
+    out["lookback"] = ctx.context ? ctx.context->status() : json{{"mode", "off"}, {"enabled", false}};
     out["vision"] = loaded ? vision_json(slot) : json{{"loaded", false}};
     add_coding_fields(ctx, slot_model_id(ctx, slot), out);
     return out;

@@ -223,15 +223,16 @@ type SchedulerStatus struct {
 
 // Status is what the app shows about the engine.
 type Status struct {
-	Running       bool             `json:"running"`
-	Loading       bool             `json:"loading"`
-	Context       int              `json:"n_ctx,omitempty"`
-	Model         string           `json:"model,omitempty"`
-	CodingActive  bool             `json:"coding_active,omitempty"`
-	CodingModel   string           `json:"coding_model,omitempty"`
-	CodingProject string           `json:"coding_project,omitempty"`
-	Scheduler     *SchedulerStatus `json:"scheduler,omitempty"`
-	Error         string           `json:"error,omitempty"`
+	Running         bool             `json:"running"`
+	Loading         bool             `json:"loading"`
+	Context         int              `json:"n_ctx,omitempty"`
+	Model           string           `json:"model,omitempty"`
+	CodingActive    bool             `json:"coding_active,omitempty"`
+	CodingModel     string           `json:"coding_model,omitempty"`
+	CodingProject   string           `json:"coding_project,omitempty"`
+	LookbackEnabled bool             `json:"lookback_enabled,omitempty"`
+	Scheduler       *SchedulerStatus `json:"scheduler,omitempty"`
+	Error           string           `json:"error,omitempty"`
 }
 
 type forceCtxKey struct{}
@@ -295,6 +296,9 @@ func tryDecodeStatus(resp *http.Response) (Status, bool) {
 		CodingProject string           `json:"coding_project"`
 		Project       string           `json:"project"`
 		Scheduler     *SchedulerStatus `json:"scheduler"`
+		Lookback      *struct {
+			Enabled bool `json:"enabled"`
+		} `json:"lookback"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&body); err != nil {
 		return Status{}, false
@@ -304,13 +308,14 @@ func tryDecodeStatus(resp *http.Response) (Status, bool) {
 		proj = body.Project
 	}
 	return Status{
-		Running:       true,
-		Context:       body.NCtx,
-		Model:         body.Model,
-		CodingActive:  body.CodingActive,
-		CodingModel:   body.CodingModel,
-		CodingProject: proj,
-		Scheduler:     body.Scheduler,
+		Running:         true,
+		Context:         body.NCtx,
+		Model:           body.Model,
+		CodingActive:    body.CodingActive,
+		CodingModel:     body.CodingModel,
+		CodingProject:   proj,
+		LookbackEnabled: body.Lookback != nil && body.Lookback.Enabled,
+		Scheduler:       body.Scheduler,
 	}, true
 }
 

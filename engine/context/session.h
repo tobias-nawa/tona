@@ -1,8 +1,8 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// In-RAM session store for Lookback v2 (#74). Tracks message hashes, stable sections, the typed Evergreen Ledger,
-// section summaries, frozen prefix-cache-stable head, recalled block, and dropped-section archive. Never persists
-// conversation text to disk or logs.
+// Session store for Lookback v2 (#74). Tracks message hashes, stable sections, the typed Evergreen Ledger,
+// section summaries, frozen prefix-cache-stable head, recalled block, and dropped-section archive. Optional 0600 disk
+// persistence stores ONLY compact Hash(section) -> SectionSummary + Ledger state (never raw conversation text).
 #pragma once
 
 #include <chrono>
@@ -18,6 +18,12 @@
 #include "context/section.h"
 
 namespace tona::context {
+
+class PersistStore;
+
+// Rule 9 continuous formula: per-session archive budget derived from host RAM (clamp(ram / 1024, 4 MiB, 32 MiB)).
+size_t archive_cap_for_ram(uint64_t host_ram_bytes);
+size_t default_archive_cap();
 
 struct SectionSummary {
     std::string text;
@@ -77,7 +83,8 @@ struct SummaryWork {
 
 class SessionStore {
 public:
-    SessionStore(size_t max_sessions, size_t step_cap, size_t archive_chars = size_t{64} << 20);
+    SessionStore(size_t max_sessions, size_t step_cap, size_t archive_chars = default_archive_cap(),
+                 std::shared_ptr<PersistStore> persist = nullptr);
 
     // Registers or continues a session and runs deterministic extraction on any newly closed sections.
     Snapshot observe(const std::vector<Message>& msgs, const TokenCounter& count);
@@ -94,10 +101,12 @@ public:
     void clear();
     size_t sessions() const;
     size_t pending_sections() const;
+    size_t archive_cap() const { return archive_cap_; }
 
 private:
     struct Session {
         uint64_t id = 0;
+        uint64_t fingerprint = 0;
         std::vector<Message> msgs;
         std::vector<uint64_t> hashes;
         std::vector<size_t> tokens;
@@ -121,7 +130,8 @@ private:
 
     size_t max_sessions_ = 8;
     size_t step_cap_ = 6000;
-    size_t archive_cap_ = size_t{64} << 20;
+    size_t archive_cap_ = size_t{8} << 20;
+    std::shared_ptr<PersistStore> persist_;
     uint64_t next_id_ = 1;
     mutable std::mutex mu_;
     std::vector<Session> sessions_;

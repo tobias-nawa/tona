@@ -4,11 +4,22 @@
 
 #include <algorithm>
 
+#include "base/host_mem.h"
 #include "context/extractor.h"
+#include "context/persist.h"
 
 namespace tona::context {
 
 namespace {
+
+constexpr size_t kArchiveToolClipChars = 4096;
+
+uint64_t session_fingerprint(const std::vector<Message>& msgs, const std::vector<uint64_t>& hashes) {
+    if (hashes.empty()) return 0;
+    const size_t body = body_start(msgs);
+    const size_t count = std::min(hashes.size(), body + 1);
+    return prefix_hash(hashes, count);
+}
 
 size_t common_prefix(const std::vector<uint64_t>& a, const std::vector<uint64_t>& b) {
     const size_t n = std::min(a.size(), b.size());
@@ -40,8 +51,23 @@ std::vector<std::string> sorted_terms(const std::vector<Message>& msgs, size_t f
 
 }  // namespace
 
-SessionStore::SessionStore(size_t max_sessions, size_t step_cap, size_t archive_chars)
-    : max_sessions_(std::max<size_t>(1, max_sessions)), step_cap_(step_cap), archive_cap_(archive_chars) {}
+size_t archive_cap_for_ram(uint64_t host_ram_bytes) {
+    constexpr size_t kMinCap = size_t{4} << 20;   // 4 MiB floor for small 8 GB laptops
+    constexpr size_t kMaxCap = size_t{32} << 20;  // 32 MiB ceiling for 64 GB+ workstations
+    if (host_ram_bytes == 0) return size_t{8} << 20;
+    const uint64_t scaled = host_ram_bytes / 1024ULL;
+    const size_t clamped = static_cast<size_t>(std::min<uint64_t>(scaled, kMaxCap));
+    return std::clamp(clamped, kMinCap, kMaxCap);
+}
+
+size_t default_archive_cap() { return archive_cap_for_ram(tona::base::total_ram_bytes()); }
+
+SessionStore::SessionStore(size_t max_sessions, size_t step_cap, size_t archive_chars,
+                           std::shared_ptr<PersistStore> persist)
+    : max_sessions_(std::max<size_t>(1, max_sessions)),
+      step_cap_(step_cap),
+      archive_cap_(archive_chars),
+      persist_(std::move(persist)) {}
 
 SessionStore::Session& SessionStore::locate(const std::vector<Message>& msgs, const std::vector<uint64_t>& hashes) {
     size_t best_idx = sessions_.size();
@@ -64,6 +90,10 @@ SessionStore::Session& SessionStore::locate(const std::vector<Message>& msgs, co
     }
     Session fresh;
     fresh.id = next_id_++;
+    fresh.fingerprint = session_fingerprint(msgs, hashes);
+    if (persist_ && persist_->active() && fresh.fingerprint != 0) {
+        (void)persist_->load(fresh.fingerprint, fresh.summaries, fresh.ledger);
+    }
     sessions_.push_back(std::move(fresh));
     return sessions_.back();
 }
@@ -82,6 +112,12 @@ void SessionStore::archive_dropped(Session& s, size_t keep) const {
         entry.key = sec.key;
         entry.msgs.assign(s.msgs.begin() + static_cast<ptrdiff_t>(sec.first),
                           s.msgs.begin() + static_cast<ptrdiff_t>(sec.last));
+        // Clip oversized archived tool outputs so real resident memory stays ~1-5 MiB per session.
+        for (auto& m : entry.msgs) {
+            if (m.role == "tool" && m.content.size() > kArchiveToolClipChars) {
+                m.content = clip_middle(m.content, kArchiveToolClipChars / 2, kArchiveToolClipChars / 2);
+            }
+        }
         if (const auto it = s.summaries.find(sec.key); it != s.summaries.end()) entry.summary = it->second.text;
         entry.chars = section_chars(entry.msgs);
         total_chars += entry.chars;
@@ -240,6 +276,9 @@ bool SessionStore::store_summary(uint64_t id, uint64_t key, SectionSummary sm, c
         }
         if (ledger_cap > 0) s.ledger.enforce_budget(ledger_cap);
         s.summaries[key] = std::move(sm);
+        if (persist_ && persist_->active() && s.fingerprint != 0) {
+            (void)persist_->save(s.fingerprint, s.summaries, s.ledger);
+        }
         return true;
     }
     return false;

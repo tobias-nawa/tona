@@ -59,6 +59,7 @@ Other hardware: tell your coding agent "optimize Tona for my hardware" ([docs/co
 | `tona models` / `models get` / `use` | list, download, or switch models |
 | `tona config` / `licence` / `accept` | settings and model licenses |
 | `tona transcribe <file>` | transcribe audio to text locally (`--format`, `--language`, `--diarize`, `--out`) |
+| `tona cache clear` / `status` | inspect or clear Lookback's local session summary cache |
 | `tona claude` / `opencode` / `junie` / `pi` | launch a coding agent against the local server in the current folder |
 | `tona update` | check for a release, install it, restart, or roll back |
 | `tona autostart on` / `off` / `status` | start the server at login |
@@ -70,7 +71,7 @@ Other hardware: tell your coding agent "optimize Tona for my hardware" ([docs/co
 
 Your private chat and knowledge base. Open it with `tona app` ([app/README.md](app/README.md)).
 
-- Chat: streamed local answers, composer model switcher, long-chat summaries, and full-text search across chats and notes.
+- Chat: streamed local answers, composer model switcher, engine-managed Lookback context compaction (with client-side fallback when `TONA_LOOKBACK=off`), and full-text search across chats and notes.
 - Markdown notes: plain `.md` files with links, backlinks, version history, and chat tools to edit notes.
 - Documents: PDF and text inbox with extracted fields, source highlighting, and filing.
 - Sources: local upload store with search, filters, purge, and optional 90-day forgetting.
