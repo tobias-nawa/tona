@@ -21,13 +21,14 @@ Every GPU job goes through `scripts/gpu_queue.py` ([docs/contribute/shared-machi
 - `runtime/` (host side of the megakernel, including Stepped Dynamic `KvPool` in `runtime/mega_kv_dyn.cpp`, `#353`),
   `kernels/` (model-neutral device code), `platform/` (KFD, PCIe, GTT, CU mask), `vision/`, `probe/` (test-only
   kernels), `tools/` (`tona-hip-*`), `tests/`.
-- `models/` implements all six launch models:
+- `models/` implements all seven HIP models:
   - `models/qwen35moe/` (Ornith 1.5 35B-A3B + embedded MTP)
   - `models/qwen4exp/` (Coder IQ1_M + external MTP)
   - `models/nemotron_h/` (Nemotron 3.5 Bolt 74B-A9B + LiLiCorr)
   - `models/inkling/` (Inkling 2 Mini IQ3_S + DSpark `dflash` + zero-copy MoE host-RAM expert offload for 8/12 GB GPUs, `#368`)
   - `models/ministral3/` (Ministral 3 14B Instruct, `#357`)
   - `models/kolibri1/` (Kolibri 1.1)
+  - `models/granite_docling/` (Granite Docling V2 vision OCR)
 
 ## Checks
 

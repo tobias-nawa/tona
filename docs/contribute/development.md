@@ -157,3 +157,53 @@ Tona runs across diverse AMD, NVIDIA, and Apple Silicon machines (from 8 GB VRAM
 - **Backend-specific (`engine/backends/<name>/`):** ISA kernels, device memory transfers, and runtime launches stay isolated inside each backend.
 - **Per-model folders from day one:** Place model-specific backend files under `engine/backends/<name>/models/<arch>/`, never flat in the backend root. This keeps every directory well below the 60-file gate and lets `engine/layers.toml` enforce cross-model isolation.
 - **Default stubs on `Backend`:** Optional methods in `engine/core/backend.h` should provide default no-op implementations rather than requiring copy-pasted empty overrides in every backend or model class.
+
+## Code gates
+
+All gates except clang-tidy are [pre-commit](https://pre-commit.com) hooks (`.pre-commit-config.yaml`) and run before every commit, in `just lint`, and in CI (`.github/workflows/check.yml`). clang-tidy uses the ROCm toolchain and compile database, so it runs in `just lint` locally (CI runs the distribution's clang-tidy over host sources).
+
+| Gate | Limit / rule | Tool | Pinned in |
+|---|---|---|---|
+| File length | 500 lines per source file | `tools/gates/file_length.py` | the repository |
+| Function length | 80 lines | `tools/gates/functions.py` (lizard) | `.pre-commit-config.yaml` (`lizard==`) |
+| Cyclomatic complexity | 15 per function | lizard | same |
+| Parameters | 6 per function | lizard | same |
+| Nesting depth | 5 | clang-tidy `readability-function-size` | `toolchain/rocm-10.1.lock` |
+| Format (C++/HIP) | `.clang-format` | clang-format | `.pre-commit-config.yaml` |
+| Lint (C++) | `.clang-tidy` (bugprone, cert, clang-analyzer, misc, performance, readability) | `tools/gates/tidy.py` | `toolchain/rocm-10.1.lock` |
+| Python | `ruff.toml` (style, security `S`, `RUF`, pylint) | ruff | `.pre-commit-config.yaml` (`rev`) |
+| Go (`app/`, `app/parse/`) | `gofmt`, cross-OS `go vet`, `govulncheck` | `tools/gates/go.py` | `toolchain/go.toml` |
+| Shell | shellcheck | shellcheck-py | `.pre-commit-config.yaml` (`rev`) |
+| OpenMP | every source with `#pragma omp` compiles with `-fopenmp` | `tools/gates/openmp.py` | the repository |
+| Markdown links | every relative link and `#anchor` in tracked `.md` files resolves | `tools/gates/md_links.py` | the repository |
+| Agent files | synced skill copies, `CLAUDE.md`/`GEMINI.md` imports, and byte-size caps | `tools/gates/agent_files.py` | the repository |
+| Offer data | schema, sources exist, models in catalog | `tools/gates/offer.py` | the repository |
+| Benchmarks | `BENCHMARKS.md` matches `research/measurements/*.row.md` | `tools/gates/benchmarks.py` | the repository |
+| Measurement logs | no `"top"` process lists in `*.jsonl`, no private home paths | `tools/gates/measurement_privacy.py` | the repository |
+| Architecture isolation | no `ArchId` in kernel headers, no `switch` over `ArchId` outside registration/factories | `tools/gates/arch_isolation.py` | the repository |
+| Layers | every `#include "..."` of `engine/` follows `engine/layers.toml`; models stay isolated | `tools/gates/layers.py` | the repository |
+| Directory size | at most 60 files per directory in `engine/` and `installer/` | `tools/gates/dir_size.py` | the repository |
+| Comments | `TODO(#n)` only, no banner comments, no commented-out code | `tools/gates/comments.py` | the repository |
+| SPDX headers | Copyright and `SPDX-License-Identifier: MIT` on first-party sources | `tools/gates/spdx.py` | the repository |
+| English | no German text outside the allow list | `tools/gates/english.py` | the repository |
+| Hardening | release binaries: FORTIFY_SOURCE=3, stack protector, CET, PIE, full RELRO, NX stack | `tools/check_hardening.py` (CI `hardening`) | the repository |
+| Fuzzing | API, GGUF, signature, image, and Go parsers (60 s per PR, 30 min nightly) | `scripts/fuzz.sh` (`fuzz.yml`) | the repository |
+| Secrets | staged changes and full history | gitleaks | `.pre-commit-config.yaml` |
+| Workflows | syntax, security, no `statuses: write`, no self-hosted runners, no `github.event.*` in `run:` | actionlint, zizmor, `tools/gates/workflows.py` | `.pre-commit-config.yaml` (`rev`) |
+| Hidden content | no invisible Unicode chars or HTML comments in agent-facing files | `tools/gates/hidden_chars.py` | the repository |
+| Agent config | maintainer-only changes to agent/IDE/CI configs and instruction files | `tools/gates/agent_config.py` (CI `agent-config`) | the repository |
+| Code owners | protected paths stay with maintainer in `.github/CODEOWNERS` | `tools/gates/codeowners.py` | the repository |
+| Commit trailers | `Assisted-by: <agent>:<model>`; no tool `Co-Authored-By`, `Signed-off-by`, or session links | `tools/gates/commit_trailers.py` | the repository |
+| Pull request metadata | Conventional Commit title (`type(scope)!: subject (#n)`), `AI use:` line, rights text | `tools/gates/pr_title.py`, `tools/gates/pr_text.py` | the repository |
+| Dependencies | pinned (hash, SHA, exact tag) and listed in `docs/contribute/licenses.md` | `tools/gates/dependencies.py` | the repository |
+| Prior-art links | valid arXiv/GitHub links (checked online in CI) | `tools/gates/prior_art.py` | the repository |
+
+Why these size limits: an agent or reviewer reads a 500-line file and an 80-line function in one pass; beyond that, wiring bugs slip through. For GPU code, split device code into included headers and pass many kernel arguments in a struct without speed loss. `engine/third_party/` is vendored and exempt.
+
+Hooks only, without the ROCm toolchain:
+
+```sh
+python3 -m venv work/venv-tools && work/venv-tools/bin/pip install -r tools/gates/requirements.txt && work/venv-tools/bin/pre-commit install
+```
+
+`work/venv-tools/bin/pre-commit run --all-files` checks the whole tree.

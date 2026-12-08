@@ -79,6 +79,7 @@ def test_json_escape_of_a_hidden_character():
         "AGENTS.md",
         "engine/backends/metal/AGENTS.md",
         "CLAUDE.md",
+        "GEMINI.md",
         ".claude/skills/a/SKILL.md",
         "tools/agent_files/research-before-building.md",
         "docs/contribute/optimize-for-your-hardware.md",

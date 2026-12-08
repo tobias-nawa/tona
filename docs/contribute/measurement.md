@@ -27,6 +27,14 @@ quality checks: [backends/README.md](../backends/README.md#checks). Every measur
 11. **Check a score before reading it:** an automatic quality score (string or needle match, a single judge) is
     compared with blind judgment on a sample first (two judges, arms hidden, agreement as kappa per class). A score
     that disagrees is fixed or replaced before any result from it is reported.
+12. **Small gains above spread count:** there is no arbitrary minimum-gain bar (such as 5%); steady 1% to 2% wins above
+    measurement spread add up. State any trade-off openly with its numbers.
+13. **Verify before claiming a root cause:** check code, logs, or counters before stating an explanation. Label any
+    unverified hypothesis explicitly as unchecked and name the check.
+14. **Coding and agentic evaluations:** apply the checklist in
+    [71-agentic-eval-methodology.md](../../research/71-agentic-eval-methodology.md) before queuing a run (pass every
+    sampling parameter explicitly to each engine so hidden server defaults cannot skew arms, choose thinking mode from
+    the model card, and never label `passed2` as `pass@2`).
 
 ## Models
 

@@ -28,7 +28,7 @@ def test_all_skills_are_generated_next_to_the_first(repo):
     run()
     assert all(
         (repo / f"{d}/{skill}/SKILL.md").is_file()
-        for skill in ("research-before-building", "add-a-model", "app-design", "local-tool-design")
+        for skill in ("research-before-building", "add-a-model", "app-design", "local-tool-design", "agent-files")
         for d in (".agents/skills", ".claude/skills", ".github/skills")
     )
 
@@ -55,29 +55,56 @@ def test_template_change_makes_check_fail_until_regenerated(repo):
 
 def test_nested_agents_md_gets_claude_import(repo, capsys):
     write_templates(repo, "x\n")
-    write(repo, "engine/core/foo/AGENTS.md", "rules\n")
+    write(repo, "app/AGENTS.md", "rules\n")
     assert run("--check") == 1
-    assert "engine/core/foo/CLAUDE.md" in capsys.readouterr().err
+    assert "app/CLAUDE.md" in capsys.readouterr().err
     run()
-    assert (repo / "engine/core/foo/CLAUDE.md").read_text() == "@AGENTS.md\n"
+    assert (repo / "app/CLAUDE.md").read_text() == "@AGENTS.md\n"
     assert run("--check") == 0
 
 
-def test_root_and_vendored_agents_md_get_no_claude_file(repo):
+def test_vendored_agents_md_gets_no_claude_file(repo):
     write_templates(repo, "x\n")
-    write(repo, "AGENTS.md", "root\n")
     write(repo, "engine/third_party/lib/AGENTS.md", "vendored\n")
     run()
-    assert not (repo / "CLAUDE.md").exists()
     assert not (repo / "engine/third_party/lib/CLAUDE.md").exists()
 
 
-def test_root_gets_the_gemini_import_only_with_an_agents_md(repo):
+def test_root_gets_claude_and_gemini_imports_only_with_agents_md(repo):
     write_templates(repo, "x\n")
     run()
+    assert not (repo / "CLAUDE.md").exists()
     assert not (repo / "GEMINI.md").exists()
     write(repo, "AGENTS.md", "root\n")
     assert run("--check") == 1
     run()
+    assert (repo / "CLAUDE.md").read_text() == "@AGENTS.md\n"
     assert (repo / "GEMINI.md").read_text() == "@AGENTS.md\n"
     assert run("--check") == 0
+
+
+def test_root_size_limit_is_enforced(repo, capsys):
+    write_templates(repo, "x\n")
+    write(repo, "AGENTS.md", "a" * (agent_files.MAX_ROOT_BYTES + 1))
+    write(repo, "CLAUDE.md", "@AGENTS.md\n")
+    write(repo, "GEMINI.md", "@AGENTS.md\n")
+    assert run("--check") == 1
+    assert "AGENTS.md is" in capsys.readouterr().err
+
+
+def test_chain_size_limit_is_enforced(repo, capsys):
+    write_templates(repo, "x\n")
+    write(repo, "AGENTS.md", "a" * (15 * 1024))
+    write(repo, "CLAUDE.md", "@AGENTS.md\n")
+    write(repo, "GEMINI.md", "@AGENTS.md\n")
+    write(repo, "engine/backends/foo/AGENTS.md", "b" * (14 * 1024))
+    write(repo, "engine/backends/foo/CLAUDE.md", "@AGENTS.md\n")
+    assert run("--check") == 1
+    assert "engine/backends/foo/AGENTS.md chain is" in capsys.readouterr().err
+
+
+def test_skill_size_limit_is_enforced(repo, capsys):
+    write_templates(repo, "x\n")
+    write(repo, TEMPLATE2, "s" * (agent_files.MAX_SKILL_BYTES + 1))
+    assert run("--check") == 1
+    assert TEMPLATE2 in capsys.readouterr().err

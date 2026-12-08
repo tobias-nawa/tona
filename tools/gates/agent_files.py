@@ -1,26 +1,26 @@
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
-"""Agent files: generates the copies of the shared skill and the per-directory CLAUDE.md, or checks that they match.
+"""Agent files: syncs shared skills, CLAUDE.md/GEMINI.md imports, and enforces byte-size budgets.
 
 Usage: agent_files.py [--check]
 
 Contributors use different coding agents, and each looks for skills in its own directory: `.agents/skills/` (Codex,
 Cursor, Windsurf, Amp and others), `.claude/skills/` (Claude Code) and `.github/skills/` (Copilot). Each skill text
 lives once in `tools/agent_files/<skill>.md`; this script writes it to the three directories.
-`--check` reports every copy that is missing or differs and changes nothing (pre-commit hook, CI).
+`--check` reports every copy that is missing, differs, or exceeds the size budget and changes nothing (pre-commit, CI).
 
 No symlinks: git checks a committed symlink out as a text file on Windows without developer mode, and some agents
 refuse to write through one (research/43-agent-harnesses.md).
 
-Nested instruction files: next to every `AGENTS.md` below the repository root (`engine/backends/<name>/AGENTS.md`) the
-script also keeps a `CLAUDE.md` that holds only `@AGENTS.md`. Claude Code reads `AGENTS.md` only where no `CLAUDE.md`
-exists, and its documentation does not say whether a nested `AGENTS.md` loads when the root has a `CLAUDE.md`. The
-one-line file makes it load either way and costs nothing in the harnesses that read `AGENTS.md` directly. Delete this
-part once a test with `/context all` shows that the nested file loads without it.
+Instruction imports: when root `AGENTS.md` exists, this script keeps root `CLAUDE.md` and `GEMINI.md` at `@AGENTS.md`,
+and keeps a one-line `CLAUDE.md` (`@AGENTS.md`) next to every nested `AGENTS.md` (`engine/backends/<name>/AGENTS.md`,
+`app/AGENTS.md`). Every other supported agent reads `AGENTS.md` directly; Aider uses `.aider.conf.yml`.
 
-Gemini CLI reads `GEMINI.md` and `AGENTS.md` only when its setting `context.fileName` lists it (geminicli.com/docs/cli/
-gemini-md, checked 2026-11-25), so the root `GEMINI.md` holds the same one-line import (Gemini expands `@file`). Every
-other agent in docs/contribute/optimize-for-your-hardware.md reads `AGENTS.md` itself; Aider through `.aider.conf.yml`.
+Size budgets prevent silent truncation in Codex (`project_doc_max_bytes` = 32 KiB combined chain) and rule-file caps in
+Antigravity/Windsurf, and keep context bloat in check (research/43-agent-harnesses.md, arXiv:2602.11988):
+- Root `AGENTS.md` <= 16 KiB
+- Any root-to-nested `AGENTS.md` chain <= 28 KiB
+- Any skill template `tools/agent_files/<skill>.md` <= 12 KiB
 """
 
 import subprocess
@@ -35,11 +35,16 @@ SKILLS = (
     "add-a-model",
     "app-design",
     "local-tool-design",
+    "agent-files",
 )
 TEMPLATE_DIR = Path("tools/agent_files")
 SKILL_DIRS = (".agents/skills", ".claude/skills", ".github/skills")
 IMPORT_LINE = "@AGENTS.md\n"
 SKIP_PREFIXES = ("engine/third_party/", "work/")
+
+MAX_ROOT_BYTES = 16 * 1024
+MAX_CHAIN_BYTES = 28 * 1024
+MAX_SKILL_BYTES = 12 * 1024
 
 
 def nested_instruction_files(root: Path) -> list[str]:
@@ -65,10 +70,39 @@ def expected_files(root: Path) -> dict[str, str]:
         text = (root / TEMPLATE_DIR / f"{skill}.md").read_text(encoding="utf-8")
         files.update({f"{d}/{skill}/SKILL.md": text for d in SKILL_DIRS})
     if (root / "AGENTS.md").is_file():
+        files["CLAUDE.md"] = IMPORT_LINE
         files["GEMINI.md"] = IMPORT_LINE
     for agents in nested_instruction_files(root):
         files[str(Path(agents).with_name("CLAUDE.md"))] = IMPORT_LINE
     return files
+
+
+def size_errors(root: Path) -> list[str]:
+    """Check byte-size caps on root AGENTS.md, root+nested chains, and skill templates."""
+    errors = []
+    root_path = root / "AGENTS.md"
+    root_bytes = root_path.stat().st_size if root_path.is_file() else 0
+    if root_bytes > MAX_ROOT_BYTES:
+        errors.append(f"AGENTS.md is {root_bytes} B (limit {MAX_ROOT_BYTES} B / 16 KiB)")
+    for rel in nested_instruction_files(root):
+        chain_bytes = root_bytes
+        cur = Path(rel).parent
+        ancestors = [cur, *cur.parents]
+        for ancestor in ancestors:
+            if ancestor == Path("."):
+                continue
+            cand = root / ancestor / "AGENTS.md"
+            if cand.is_file():
+                chain_bytes += cand.stat().st_size
+        if chain_bytes > MAX_CHAIN_BYTES:
+            errors.append(f"AGENTS.md + {rel} chain is {chain_bytes} B (limit {MAX_CHAIN_BYTES} B / 28 KiB)")
+    for skill in SKILLS:
+        src = root / TEMPLATE_DIR / f"{skill}.md"
+        if src.is_file():
+            nbytes = src.stat().st_size
+            if nbytes > MAX_SKILL_BYTES:
+                errors.append(f"{TEMPLATE_DIR / f'{skill}.md'} is {nbytes} B (limit {MAX_SKILL_BYTES} B / 12 KiB)")
+    return errors
 
 
 def stale(root: Path, files: dict[str, str]) -> list[str]:
@@ -85,11 +119,15 @@ def main(argv: list[str]) -> int:
     root = repo_root()
     files = expected_files(root)
     bad = stale(root, files)
+    oversized = size_errors(root)
     if check:
         for rel in bad:
             print(f"agent_files: {rel} is missing or differs from its source", file=sys.stderr)
+        for err in oversized:
+            print(f"agent_files: size limit exceeded: {err}", file=sys.stderr)
         if bad:
             print("Run: python3 tools/gates/agent_files.py", file=sys.stderr)
+        if bad or oversized:
             return 1
         print(f"agent_files: ok ({len(files)} checked)")
         return 0
@@ -98,6 +136,10 @@ def main(argv: list[str]) -> int:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(files[rel], encoding="utf-8")
         print(f"agent_files: wrote {rel}")
+    for err in oversized:
+        print(f"agent_files: size limit exceeded: {err}", file=sys.stderr)
+    if oversized:
+        return 1
     print(f"agent_files: {len(files)} files up to date")
     return 0
 
