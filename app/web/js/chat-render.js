@@ -70,7 +70,10 @@ function messageBody(m, streaming, marks) {
     }
     return bubble;
   }
-  return el("span", streaming ? "stream-text" : "", m.content || "");
+  if (m.role === "assistant" && streaming) {
+    return el("div", "md stream-text");
+  }
+  return el("span", "", m.content || "");
 }
 
 function messageActionRow(m, opts) {

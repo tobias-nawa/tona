@@ -8,6 +8,7 @@ const EMPTY_LINKS = new Map();
 const SVG_NS = "http://www.w3.org/2000/svg";
 const SUMMARIZING_TEXT = "Summarizing earlier messages\u2026";
 const TOO_LONG_TEXT = "This message is too long for the current model. Start a new chat or shorten it.";
+const TOO_LONG_LOOKBACK_TEXT = "This message exceeds the active Lookback context window. Start a new chat or shorten the prompt.";
 
 function chevronIcon() {
   const svg = document.createElementNS(SVG_NS, "svg");
@@ -78,10 +79,10 @@ export class CompactRecovery {
     this.bar.hidden = false;
   }
 
-  showTooLong() {
+  showTooLong(lookbackEnabled = false) {
     this.bar.setAttribute("role", "alert");
     this.dot.hidden = true;
-    this.text.textContent = TOO_LONG_TEXT;
+    this.text.textContent = lookbackEnabled ? TOO_LONG_LOOKBACK_TEXT : TOO_LONG_TEXT;
     this.acts.hidden = false;
     this.bar.hidden = false;
   }

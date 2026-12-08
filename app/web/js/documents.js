@@ -308,6 +308,20 @@ export class Documents {
 
   renderDetailNotes(d) {
     renderLineItems(d);
+    const ocrEl = $("doc-ocr-status");
+    if (ocrEl) {
+      const st = (d.ocr_status || "").trim();
+      if (!st) {
+        ocrEl.textContent = "";
+        ocrEl.hidden = true;
+      } else if (st.toLowerCase().includes("completed")) {
+        ocrEl.textContent = "OCR completed: text was extracted from scanned pages.";
+        ocrEl.hidden = false;
+      } else {
+        ocrEl.textContent = `${st}. Load a vision OCR model and click Try again to extract text.`;
+        ocrEl.hidden = false;
+      }
+    }
     const dupBanner = $("doc-dup-banner");
     dupBanner.hidden = !d.duplicate_of;
     if (d.duplicate_of) {

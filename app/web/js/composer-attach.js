@@ -10,7 +10,7 @@ const MAX_FILES = 4;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_TEXT_BYTES = 64 * 1024;
 const MAX_SHEET_BYTES = 50 * 1024 * 1024;
-const IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/gif"]);
+const IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 const SHEET_EXTS = /\.(xlsx|xlsm|csv|tsv)$/i;
 const SHEET_MIMES = new Set([
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -117,6 +117,9 @@ async function readSpreadsheetFile(file, mime) {
 
 async function readAttachment(file) {
   const mime = (file.type || "").toLowerCase();
+  if (mime === "application/pdf" || /\.pdf$/i.test(file.name || "")) {
+    throw new Error("PDFs are read in the Documents tab. Open Documents and drop the file there.");
+  }
   if (IMAGE_MIMES.has(mime)) {
     return readImageFile(file, mime);
   }
@@ -126,7 +129,7 @@ async function readAttachment(file) {
   if (mime.startsWith("text/") || mime === "application/json" || TEXT_EXTS.test(file.name || "")) {
     return readTextFile(file, mime);
   }
-  throw new Error(`Unsupported file type: ${file.name || mime || "unknown"}. Use PNG, JPEG, GIF, XLSX, CSV, or plain text.`);
+  throw new Error(`Unsupported file type: ${file.name || mime || "unknown"}. Use PNG, JPEG, GIF, WebP, XLSX, CSV, or plain text.`);
 }
 
 export function renderSentChips(attachments) {

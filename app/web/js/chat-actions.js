@@ -93,12 +93,17 @@ export function assistantActions(text, { canRegenerate = false, onRegenerate, on
   return row;
 }
 
-// userActions returns the quiet Edit action on the last user message.
+// userActions returns the quiet Reuse prompt action on the last user message.
 export function userActions(text, onEdit) {
   const row = document.createElement("div");
   row.className = "msg-acts msg-acts-user";
-  row.append(actionButton(ICONS.edit, "Edit prompt", () => onEdit(text)));
+  row.append(actionButton(ICONS.edit, "Reuse prompt", () => onEdit(text)));
   return row;
+}
+
+export function isApplePlatform() {
+  const plat = navigator.userAgentData?.platform || navigator.platform || "";
+  return /Mac|iPhone|iPad|iPod/i.test(plat);
 }
 
 // welcomeScreen renders the crisp centered start screen for an empty new chat.
@@ -110,7 +115,8 @@ export function welcomeScreen() {
   h.textContent = "What are you working on?";
   const p = document.createElement("p");
   p.className = "welcome-sub";
-  p.textContent = "Ask anything. Chats stay local on this PC.";
+  const shortcut = isApplePlatform() ? "\u2318K" : "Ctrl K";
+  p.textContent = `Attach images, spreadsheets, or audio, or press ${shortcut} to search.`;
   li.append(h, p);
   return li;
 }

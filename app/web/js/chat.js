@@ -33,6 +33,7 @@ export class ChatView {
     this.starting = false;
     this.switchGen = 0;
     this.lastUserPrompt = "";
+    this.lastUserAttachments = [];
     this.chatTitle = "New chat";
     this.activeChatId = null;
     this.abortedByUser = false;
@@ -214,6 +215,7 @@ export class ChatView {
     if (nextId !== this.activeChatId) {
       this.queue.clear();
       this.recovery.hide();
+      this.lastUserAttachments = [];
       this.activeChatId = nextId;
     }
     this.chatTitle = chat ? chat.title : "New chat";
@@ -248,10 +250,10 @@ export class ChatView {
   }
 
   async regenerate() {
-    if (!this.lastUserPrompt || this.controller || this.starting) {
+    if ((!this.lastUserPrompt && this.lastUserAttachments.length === 0) || this.controller || this.starting) {
       return;
     }
-    await this.sendContent(this.lastUserPrompt);
+    await this.sendContent(this.lastUserPrompt, this.lastUserAttachments);
   }
 
   async submit() {
@@ -289,8 +291,9 @@ export class ChatView {
       return;
     }
     this.activeChatId = id;
-    if (content.trim() !== "") {
+    if (content.trim() !== "" || attachments.length > 0) {
       this.lastUserPrompt = content;
+      this.lastUserAttachments = attachments.slice();
     }
     this.pinner.pin();
     this.list.querySelector(".welcome")?.remove();
@@ -436,7 +439,7 @@ export class ChatView {
     state.keepCard = true;
     state.userNode?.remove();
     if (state.autoSummarized || data?.lookback_enabled) {
-      this.recovery.showTooLong();
+      this.recovery.showTooLong(Boolean(data?.lookback_enabled));
       return;
     }
     state.autoSummarize = {

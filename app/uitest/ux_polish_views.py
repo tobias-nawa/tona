@@ -1,0 +1,135 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
+"""Playwright tests for Issue #578 UX polish: OCR/Lookback status, Escape guard, Search source hits, and mobile."""
+
+from __future__ import annotations
+
+import base64
+import json
+
+from harness import expect, wait_until
+
+TINY_PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+)
+
+
+def _open_tab(env, page, tab_id: str) -> None:
+    if env.phone:
+        env.to_list(page)
+    page.click(tab_id)
+
+
+def test_ux_ocr_status_and_lookback_label(env) -> None:
+    """Documents detail surfaces ocr_status for scanned pages, and Settings shows Lookback active."""
+    page = env.open()
+
+    def _inject_lookback(route) -> None:
+        resp = route.fetch()
+        body = json.loads(resp.text())
+        body.setdefault("status", {})["lookback_enabled"] = True
+        route.fulfill(response=resp, body=json.dumps(body))
+
+    page.route("**/api/status", _inject_lookback)
+    if env.phone:
+        env.to_list(page)
+        page.click("#settings-open-phone")
+    else:
+        page.click("#settings-open")
+    page.wait_for_selector("#settings[open]", timeout=15000)
+    wait_until(lambda: "Lookback active" in page.inner_text("#engine-state"), "Settings shows Lookback active")
+    page.click("#settings-close")
+    page.unroute("**/api/status", _inject_lookback)
+
+    _open_tab(env, page, "#tab-documents")
+    if env.phone:
+        expect(page.locator("#scheduled-open-documents").is_visible(), "phone Documents header has Scheduled link")
+    page.set_input_files(
+        "#doc-file-input",
+        {"name": "scan-receipt.png", "mimeType": "image/png", "buffer": TINY_PNG},
+    )
+    wait_until(lambda: "scan receipt" in page.inner_text("#doc-rows").lower(), "uploaded scan appears in document list")
+    if env.phone:
+        page.locator("#doc-rows .doc-row", has_text="scan receipt").first.click()
+    page.wait_for_selector("#doc-ocr-status:not([hidden])", timeout=15000)
+    ocr_text = page.inner_text("#doc-ocr-status")
+    expect("OCR" in ocr_text and "Try again" in ocr_text, f"unexpected ocr_status banner: {ocr_text!r}")
+
+
+def test_ux_escape_menu_thinking_bound_and_source_search(env) -> None:
+    """Escape closes open model menu without aborting stream; thinking is bounded; Search opens source hits."""
+    env.fx.engine("slow")
+    page = env.open()
+    if env.phone:
+        expect(page.locator("#more").is_hidden(), "disabled #more hides on empty phone chat")
+
+    page.fill("#input", "Tell me about quokkas")
+    page.click("#send")
+    page.wait_for_selector("li.msg.assistant[aria-busy='true']", timeout=15000)
+
+    # Opening the model popover and pressing Escape closes the menu without stopping the active stream.
+    wait_until(lambda: page.locator("#model-btn").is_enabled(), "model button enabled")
+    page.click("#model-btn")
+    page.wait_for_selector("#model-menu:not([hidden])", timeout=15000)
+    page.keyboard.press("Escape")
+    wait_until(lambda: page.locator("#model-menu").is_hidden(), "Escape closed model menu")
+    expect(page.locator("li.msg.assistant[aria-busy='true']").count() == 1, "Escape did not abort active stream")
+
+    wait_until(lambda: "Western Australia" in page.inner_text("#messages"), "stream finished after Escape on menu")
+    wait_until(lambda: page.locator("li.msg.assistant[aria-busy='true']").count() == 0, "busy cleared")
+
+    # Switch to default engine (which emits reasoning) to verify bounded .thinking div viewport and phone touch targets.
+    env.fx.engine("ok")
+    page.fill("#input", "Where does the quokka live?")
+    page.click("#send")
+    page.wait_for_selector("#messages details.thinking summary", timeout=15000)
+    wait_until(lambda: page.locator("li.msg.assistant[aria-busy='true']").count() == 0, "reasoning turn finished")
+
+    page.click("#messages details.thinking summary")
+    style = page.evaluate(
+        """() => {
+            const d = document.querySelector('#messages details.thinking div');
+            const cs = getComputedStyle(d);
+            return { maxHeight: cs.maxHeight, overflowY: cs.overflowY };
+        }"""
+    )
+    expect(style["maxHeight"] == "220px" and style["overflowY"] == "auto", f".thinking div style: {style}")
+    if env.phone:
+        box = page.locator("#messages .msg-act").first.bounding_box()
+        expect(box is not None and box["width"] >= 44 and box["height"] >= 44, f"phone .msg-act box: {box}")
+
+    # Upload a source and verify Global Search opens a `source` hit directly in Sources.
+    _open_tab(env, page, "#tab-sources")
+    if env.phone:
+        expect(page.locator("#scheduled-open-sources").is_visible(), "phone Sources header has Scheduled link")
+    page.set_input_files(
+        "#src-file",
+        {"name": "solar-handbook.md", "mimeType": "text/markdown", "buffer": b"# Solar\nInverter sizing notes.\n"},
+    )
+    wait_until(lambda: "solar-handbook.md" in page.inner_text("#src-list"), "uploaded source appears in list")
+    src_id = page.evaluate(
+        "async () => (await (await fetch('/api/sources', {headers:{'X-Tona-App':'1'}})).json()).sources[0].id"
+    )
+
+    def _source_search(route) -> None:
+        body = {
+            "hits": [
+                {"kind": "source", "src": src_id, "title": "solar-handbook.md", "snippet": "Inverter sizing notes."}
+            ]
+        }
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+
+    page.route("**/api/search**", _source_search)
+    page.keyboard.press("Control+k")
+    page.wait_for_selector("#search-dialog[open]", timeout=15000)
+    page.fill("#search-input", "inverter")
+    page.wait_for_selector("#search-results button.hit", timeout=15000)
+    page.click("#search-results button.hit")
+    wait_until(lambda: "solar-handbook.md" in page.inner_text("#src-title"), "Search source hit opens source detail")
+    page.unroute("**/api/search**", _source_search)
+
+
+UX_POLISH = [
+    test_ux_ocr_status_and_lookback_label,
+    test_ux_escape_menu_thinking_bound_and_source_search,
+]
