@@ -94,6 +94,20 @@ func (s *Store) extractDocPages(ctx context.Context, origName string, data []byt
 		pages, meta, err := s.transcribeAudioPages(ctx, origName, data)
 		return pages, meta, err
 	}
+	if parser != nil {
+		if kind, ok := parseclient.KindOf(origName); ok {
+			res, err := parser.Parse(ctx, kind, data)
+			if err == nil {
+				return pagesFromParseResult(res), nil, nil
+			}
+			if !errors.Is(err, parseclient.ErrNoSandbox) {
+				return nil, nil, normalizeParserError(err)
+			}
+			if kind == parseclient.PDF || kind == parseclient.XLSX {
+				return nil, nil, err
+			}
+		}
+	}
 	cat := extract.CategoryOfBytes(origName, data)
 	if cat == extract.CategoryOffice || cat == extract.CategoryStructured || cat == extract.CategoryImage || cat == extract.CategoryArchive {
 		res, err := extract.Extract(ctx, origName, data)
@@ -107,6 +121,23 @@ func (s *Store) extractDocPages(ctx context.Context, origName string, data []byt
 	}
 	pages, err := extractPages(ctx, origName, data, parser)
 	return pages, nil, err
+}
+
+func pagesFromParseResult(res *parseclient.Result) []parseclient.Page {
+	if res == nil {
+		return nil
+	}
+	if len(res.Pages) > 0 {
+		return res.Pages
+	}
+	return parseclient.PagesFromPlainText(res.Markdown())
+}
+
+func normalizeParserError(err error) error {
+	if errors.Is(err, extract.ErrPasswordProtected) || strings.Contains(strings.ToLower(err.Error()), "password-protected") {
+		return errors.New("Password-protected file")
+	}
+	return err
 }
 
 func (s *Store) transcribeAudioPages(ctx context.Context, origName string, data []byte) ([]parseclient.Page, *extract.StructuredMeta, error) {
@@ -213,4 +244,34 @@ func parseTabularODS(data []byte) ([][]string, error) {
 		}
 	}
 	return nil, errors.New("ods contains no data rows")
+}
+
+func applyPatch(d *Document, p FieldPatch) {
+	if p.Title != nil {
+		d.Title = strings.TrimSpace(*p.Title)
+	}
+	if p.Sender != nil {
+		d.Sender = strings.TrimSpace(*p.Sender)
+	}
+	if p.DocType != nil && strings.TrimSpace(*p.DocType) != "" {
+		d.DocType = strings.TrimSpace(*p.DocType)
+	}
+	if p.DocDate != nil {
+		d.DocDate = strings.TrimSpace(*p.DocDate)
+	}
+	if p.Amount != nil {
+		d.Amount = strings.TrimSpace(*p.Amount)
+	}
+	if p.Currency != nil {
+		d.Currency = strings.TrimSpace(*p.Currency)
+	}
+	if p.Deadline != nil {
+		d.Deadline = strings.TrimSpace(*p.Deadline)
+	}
+	if p.HasTags {
+		d.Tags = cleanList(p.Tags)
+	}
+	if p.HasUncert {
+		d.Uncertain = cleanList(p.Uncertain)
+	}
 }

@@ -12,14 +12,33 @@ import (
 
 	"github.com/tobias-nawa/tona/app/internal/charts"
 	"github.com/tobias-nawa/tona/app/internal/extract"
+	"github.com/tobias-nawa/tona/app/internal/parseclient"
 )
+
+// TranscribeFunc transcribes an uploaded audio source into searchable text.
+type TranscribeFunc func(ctx context.Context, filename, mime string, data []byte) (string, error)
+
+// Parser abstracts tona-parse so Sources reads Office, ODF, EPUB, RTF, PDF, and spreadsheets in the sandbox.
+type Parser interface {
+	Parse(ctx context.Context, kind parseclient.Kind, data []byte) (*parseclient.Result, error)
+}
 
 // extractSourceText extracts a Markdown text version for spreadsheets, Office/ODF/RTF/EPUB/EML documents,
 // structured data/HTML/XML/code, SVG text, and audio transcripts (when a transcriber is configured).
 // Password-protected archives and ZIP bombs return an error so the caller reports a clear message.
-func extractSourceText(ctx context.Context, name string, data []byte, transcribe TranscribeFunc) (string, bool, error) {
+func extractSourceText(ctx context.Context, name string, data []byte, transcribe TranscribeFunc, parser Parser) (string, bool, error) {
 	if txt, ok := plainMarkdownSource(name, data); ok {
 		return txt, true, nil
+	}
+	if extract.IsEncryptedOffice(data) {
+		return "", false, extract.ErrPasswordProtected
+	}
+	if parser != nil {
+		if kind, ok := parseclient.KindOf(name); ok {
+			if txt, hasText, handled, err := parseSourceWithSandbox(ctx, kind, data, parser); handled {
+				return txt, hasText, err
+			}
+		}
 	}
 	if charts.IsSpreadsheet(name) {
 		return extractSpreadsheetSource(name, data)
@@ -28,6 +47,40 @@ func extractSourceText(ctx context.Context, name string, data []byte, transcribe
 		return extractAudioSource(ctx, name, data, transcribe)
 	}
 	return extractUniversalSource(ctx, name, data)
+}
+
+func parseSourceWithSandbox(ctx context.Context, kind parseclient.Kind, data []byte, parser Parser) (string, bool, bool, error) {
+	res, err := parser.Parse(ctx, kind, data)
+	if err != nil {
+		if errors.Is(err, parseclient.ErrNoSandbox) {
+			return "", false, false, nil
+		}
+		if hard := mapSandboxSourceError(err); hard != nil {
+			return "", false, true, hard
+		}
+		return "", false, true, nil
+	}
+	if res == nil {
+		return "", false, true, nil
+	}
+	if md := strings.TrimSpace(res.Markdown()); md != "" {
+		return clipUTF8(md, maxTextBytes), true, true, nil
+	}
+	return "", false, true, nil
+}
+
+func mapSandboxSourceError(err error) error {
+	if isHardExtractError(err) {
+		return err
+	}
+	low := strings.ToLower(err.Error())
+	if strings.Contains(low, "password-protected") {
+		return extract.ErrPasswordProtected
+	}
+	if strings.Contains(low, "inflates too much") {
+		return extract.ErrZipBomb
+	}
+	return nil
 }
 
 func plainMarkdownSource(name string, data []byte) (string, bool) {

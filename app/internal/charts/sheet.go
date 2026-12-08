@@ -20,7 +20,6 @@ const (
 	maxSheets        = 64
 	maxRows          = 50000
 	maxCols          = 128
-	maxEntryBytes    = 32 << 20
 	maxSharedStrings = 200000
 	maxCellRunes     = 2000
 )

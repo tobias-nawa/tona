@@ -202,9 +202,23 @@ func TestHostileFileCannotMapExecutableMemoryOrTraceOthers(t *testing.T) {
 	defer func() { _ = sleeper.Process.Kill(); _ = sleeper.Wait() }()
 	mustStop(t, bin, "signal", strconv.Itoa(sleeper.Process.Pid))
 	mustStop(t, bin, "tgkill", strconv.Itoa(sleeper.Process.Pid))
+	mustStop(t, bin, "prlimit", strconv.Itoa(sleeper.Process.Pid))
 	if err := sleeper.Process.Signal(syscall.Signal(0)); err != nil {
 		t.Fatalf("the other process is gone: %v", err)
 	}
+}
+
+func TestPrlimit64AllowsSelfAndBlocksOtherProcesses(t *testing.T) {
+	bin := probeBinary(t)
+	for _, arg := range []string{"0", "self"} {
+		o := start(t, bin, nil, "--kind", "csv", "prlimit", arg)
+		if !strings.Contains(o.stdout, "ALLOWED") || o.signal != 0 {
+			t.Fatalf("prlimit(%s) should succeed: %v", arg, o)
+		}
+	}
+	// Cross-process target (parent PID) and non-zero upper 32 bits (1<<32 | 0) must be blocked.
+	mustStop(t, bin, "prlimit", "ppid")
+	mustStop(t, bin, "prlimit", "4294967296")
 }
 
 func TestMemoryLimit(t *testing.T) {

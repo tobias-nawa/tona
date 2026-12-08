@@ -216,6 +216,15 @@ func TestExtractBMP24And32And8Bit(t *testing.T) {
 	}
 }
 
+func TestExtractBMPRejectsDIBSizeUint32Wrap(t *testing.T) {
+	bmp := makeSyntheticBMP24(2, 2)
+	// 14 + 0xFFFFFFF8 wraps in uint32 to 6; uint64 addition must reject it as out of bounds.
+	binary.LittleEndian.PutUint32(bmp[14:18], 0xFFFFFFF8)
+	if _, err := Extract(context.Background(), "wrap.bmp", bmp); err == nil || !strings.Contains(err.Error(), "unsupported BMP DIB header") {
+		t.Fatalf("expected DIB header error for wrapped dibSize, got %v", err)
+	}
+}
+
 func makeSyntheticBMP24(w, h int) []byte {
 	stride := (w*3 + 3) &^ 3
 	pixSize := stride * h

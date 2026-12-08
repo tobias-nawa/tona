@@ -29,10 +29,14 @@ func (s *Store) Ingest(ctx context.Context, origName string, data []byte, parser
 	if len(data) > MaxFileBytes {
 		return Document{}, fmt.Errorf("file is larger than %d MiB", MaxFileBytes>>20)
 	}
+	var preParsed *parseclient.Result
+	var preErr error
 	if isTabularExt(cleanName) {
-		if doc, handled, err := s.ingestTabular(cleanName, data); handled {
+		doc, handled, res, err := s.ingestTabular(ctx, cleanName, data, parser)
+		if handled {
 			return doc, err
 		}
+		preParsed, preErr = res, err
 	}
 	id := newID()
 	relPath, err := s.writeUnique("Inbox", safeBaseName(cleanName), data)
@@ -59,6 +63,12 @@ func (s *Store) Ingest(ctx context.Context, origName string, data []byte, parser
 	if err := s.insertDoc(d); err != nil {
 		return Document{}, err
 	}
+	if preErr != nil {
+		return s.failDoc(d, normalizeParserError(preErr))
+	}
+	if preParsed != nil {
+		return s.processPages(ctx, d, data, pagesFromParseResult(preParsed), nil, "Initial read")
+	}
 	return s.process(ctx, d, data, parser, "Initial read")
 }
 
@@ -82,6 +92,10 @@ func (s *Store) process(ctx context.Context, d Document, data []byte, parser Par
 	if err != nil {
 		return s.failDoc(d, err)
 	}
+	return s.processPages(ctx, d, data, pages, meta, summary)
+}
+
+func (s *Store) processPages(ctx context.Context, d Document, data []byte, pages []parseclient.Page, meta *extract.StructuredMeta, summary string) (Document, error) {
 	ocrDegraded := s.runOCRStep(ctx, &d, data, pages)
 	fullText := joinPageText(d.Pages)
 	d.textSimHash, _ = TextSimHash(fullText)
@@ -462,34 +476,4 @@ func (s *Store) Undo(id string) (Document, error) {
 	s.gen.Add(1)
 	s.indexDoc(prev)
 	return prev, nil
-}
-
-func applyPatch(d *Document, p FieldPatch) {
-	if p.Title != nil {
-		d.Title = strings.TrimSpace(*p.Title)
-	}
-	if p.Sender != nil {
-		d.Sender = strings.TrimSpace(*p.Sender)
-	}
-	if p.DocType != nil && strings.TrimSpace(*p.DocType) != "" {
-		d.DocType = strings.TrimSpace(*p.DocType)
-	}
-	if p.DocDate != nil {
-		d.DocDate = strings.TrimSpace(*p.DocDate)
-	}
-	if p.Amount != nil {
-		d.Amount = strings.TrimSpace(*p.Amount)
-	}
-	if p.Currency != nil {
-		d.Currency = strings.TrimSpace(*p.Currency)
-	}
-	if p.Deadline != nil {
-		d.Deadline = strings.TrimSpace(*p.Deadline)
-	}
-	if p.HasTags {
-		d.Tags = cleanList(p.Tags)
-	}
-	if p.HasUncert {
-		d.Uncertain = cleanList(p.Uncertain)
-	}
 }

@@ -213,6 +213,7 @@ func run(o options) error {
 		return err
 	}
 	schedApprovals, parser := &schedule.Approvals{}, openParser()
+	st.sources.Parser = parser
 	notifyPol, agentClient, err := openNotify(o.dataDir)
 	if err != nil {
 		return err

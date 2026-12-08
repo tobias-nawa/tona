@@ -24,16 +24,20 @@ const (
 )
 
 var (
-	ole2Magic   = []byte{0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1}
-	errXMLDepth = errors.New("xml nesting exceeds safe limit")
+	ole2Magic = []byte{0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1}
+	// ErrXMLDepth is returned when XML element nesting exceeds maxXMLDepth.
+	ErrXMLDepth = errors.New("xml nesting exceeds safe limit")
+	errXMLDepth = ErrXMLDepth
 )
 
-// safeArchive wraps an in-memory ZIP with strict entry, total-byte, ratio, and encryption guards.
-type safeArchive struct {
+// SafeArchive wraps an in-memory ZIP with strict entry, total-byte, ratio, and encryption guards.
+type SafeArchive struct {
 	files     map[string]*zip.File
 	names     []string
 	totalRead int64
 }
+
+type safeArchive = SafeArchive
 
 // IsEncryptedOffice detects password-protected OOXML (.docx/.xlsx/.pptx), which Microsoft Office wraps in an
 // OLE2 Compound File containing EncryptedPackage / EncryptionInfo streams.
@@ -47,7 +51,8 @@ func IsEncryptedOffice(data []byte) bool {
 	return bytes.Contains(data, utf16EncPkg) || bytes.Contains(data, utf16EncInfo)
 }
 
-func openSafeZip(data []byte) (*safeArchive, error) {
+// OpenSafeZip validates an in-memory ZIP archive against encryption, entry count, and ZIP bomb limits.
+func OpenSafeZip(data []byte) (*SafeArchive, error) {
 	if IsEncryptedOffice(data) {
 		return nil, ErrPasswordProtected
 	}
@@ -58,10 +63,11 @@ func openSafeZip(data []byte) (*safeArchive, error) {
 	if len(zr.File) > maxZipEntries {
 		return nil, fmt.Errorf("%w: %d entries exceeds limit %d", ErrZipBomb, len(zr.File), maxZipEntries)
 	}
-	a := &safeArchive{
+	a := &SafeArchive{
 		files: make(map[string]*zip.File, len(zr.File)),
 		names: make([]string, 0, len(zr.File)),
 	}
+	const maxDeclaredTotal = maxTotalUncompressed * 4
 	var declaredTotal uint64
 	for _, f := range zr.File {
 		if f.Flags&0x1 != 0 {
@@ -70,10 +76,10 @@ func openSafeZip(data []byte) (*safeArchive, error) {
 		if f.UncompressedSize64 > zipBombFloor && f.UncompressedSize64 > max(f.CompressedSize64, 1)*zipBombRatio {
 			return nil, fmt.Errorf("%w: %s inflates too much", ErrZipBomb, f.Name)
 		}
-		declaredTotal += f.UncompressedSize64
-		if declaredTotal > maxTotalUncompressed*4 {
+		if f.UncompressedSize64 > maxDeclaredTotal || declaredTotal > maxDeclaredTotal-f.UncompressedSize64 {
 			return nil, fmt.Errorf("%w: declared uncompressed size exceeds safe limit", ErrZipBomb)
 		}
+		declaredTotal += f.UncompressedSize64
 		key := cleanZipName(f.Name)
 		if key == "" {
 			continue
@@ -84,18 +90,30 @@ func openSafeZip(data []byte) (*safeArchive, error) {
 	return a, nil
 }
 
+func openSafeZip(data []byte) (*safeArchive, error) { return OpenSafeZip(data) }
+
 func cleanZipName(name string) string {
 	clean := path.Clean("/" + strings.ReplaceAll(name, "\\", "/"))
 	return strings.ToLower(strings.TrimPrefix(clean, "/"))
 }
 
-func (a *safeArchive) has(name string) bool {
+// Has reports whether the archive contains a normalized entry matching name.
+func (a *SafeArchive) Has(name string) bool {
 	_, ok := a.files[cleanZipName(name)]
 	return ok
 }
 
-// readPart reads one archive entry while enforcing per-entry, cumulative, and actual inflation limits.
-func (a *safeArchive) readPart(name string) ([]byte, error) {
+func (a *SafeArchive) has(name string) bool { return a.Has(name) }
+
+// Names returns all normalized entry paths in archive order.
+func (a *SafeArchive) Names() []string {
+	out := make([]string, len(a.names))
+	copy(out, a.names)
+	return out
+}
+
+// ReadPart reads one archive entry while enforcing per-entry, cumulative, and actual inflation limits.
+func (a *SafeArchive) ReadPart(name string) ([]byte, error) {
 	f, ok := a.files[cleanZipName(name)]
 	if !ok {
 		return nil, fmt.Errorf("archive entry %q not found", name)
@@ -140,6 +158,8 @@ func (a *safeArchive) readPart(name string) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+func (a *SafeArchive) readPart(name string) ([]byte, error) { return a.ReadPart(name) }
+
 func resolveZipRel(basePart, target string) string {
 	t := strings.ReplaceAll(strings.TrimSpace(target), "\\", "/")
 	if strings.HasPrefix(t, "/") {
@@ -148,13 +168,16 @@ func resolveZipRel(basePart, target string) string {
 	return cleanZipName(path.Join(path.Dir(basePart), t))
 }
 
-// safeXML enforces strict XML parsing, UTF-8 only, no external/custom entity expansion, and a nesting cap.
-type safeXML struct {
+// SafeXML enforces strict XML parsing, UTF-8 only, no external/custom entity expansion, and a nesting cap.
+type SafeXML struct {
 	dec   *xml.Decoder
 	depth int
 }
 
-func newSafeXML(data []byte) *safeXML {
+type safeXML = SafeXML
+
+// NewSafeXML creates a strict XML token reader with entity expansion disabled and a maxXMLDepth cap.
+func NewSafeXML(data []byte) *SafeXML {
 	d := xml.NewDecoder(bytes.NewReader(data))
 	d.Strict = true
 	d.Entity = map[string]string{}
@@ -162,10 +185,13 @@ func newSafeXML(data []byte) *safeXML {
 	d.CharsetReader = func(_ string, input io.Reader) (io.Reader, error) {
 		return input, nil
 	}
-	return &safeXML{dec: d}
+	return &SafeXML{dec: d}
 }
 
-func (x *safeXML) next() (xml.Token, error) {
+func newSafeXML(data []byte) *safeXML { return NewSafeXML(data) }
+
+// Next returns the next XML token, failing with ErrXMLDepth when nesting exceeds maxXMLDepth.
+func (x *SafeXML) Next() (xml.Token, error) {
 	tok, err := x.dec.Token()
 	if err != nil {
 		return nil, err
@@ -174,7 +200,7 @@ func (x *safeXML) next() (xml.Token, error) {
 	case xml.StartElement:
 		x.depth++
 		if x.depth > maxXMLDepth {
-			return nil, errXMLDepth
+			return nil, ErrXMLDepth
 		}
 	case xml.EndElement:
 		x.depth--
@@ -182,7 +208,13 @@ func (x *safeXML) next() (xml.Token, error) {
 	return tok, nil
 }
 
-func xmlAttr(se xml.StartElement, local string) string {
+func (x *SafeXML) next() (xml.Token, error) { return x.Next() }
+
+// Depth returns the current element nesting depth.
+func (x *SafeXML) Depth() int { return x.depth }
+
+// XMLAttr returns the value of the first attribute on se whose local name matches local.
+func XMLAttr(se xml.StartElement, local string) string {
 	for _, a := range se.Attr {
 		if a.Name.Local == local {
 			return a.Value
@@ -190,6 +222,8 @@ func xmlAttr(se xml.StartElement, local string) string {
 	}
 	return ""
 }
+
+func xmlAttr(se xml.StartElement, local string) string { return XMLAttr(se, local) }
 
 func formatPipeRow(cells []string) string {
 	cleaned := make([]string, len(cells))

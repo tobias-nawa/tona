@@ -85,15 +85,13 @@ type Index interface {
 	Purge(id string) error
 }
 
-// TranscribeFunc transcribes an uploaded audio source into searchable text.
-type TranscribeFunc func(ctx context.Context, filename, mime string, data []byte) (string, error)
-
 // Store is the folder of all sources. The zero value is not usable; call Open.
 type Store struct {
 	mu          sync.Mutex
 	dir         string
 	Index       Index
 	Transcriber TranscribeFunc
+	Parser      Parser
 	max         int // most sources; MaxSources except in tests
 	now         func() time.Time
 	metas       map[string]Source
@@ -187,6 +185,7 @@ func (s *Store) AddContext(ctx context.Context, name, kind, origin string, r io.
 	s.mu.Lock()
 	full := len(s.metas) >= s.max
 	transcriber := s.Transcriber
+	parser := s.Parser
 	s.mu.Unlock()
 	if full {
 		return Source{}, ErrFull
@@ -202,7 +201,7 @@ func (s *Store) AddContext(ctx context.Context, name, kind, origin string, r io.
 	if err != nil {
 		return Source{}, err
 	}
-	text, hasText, err := extractSourceText(ctx, name, data, transcriber)
+	text, hasText, err := extractSourceText(ctx, name, data, transcriber, parser)
 	if err != nil {
 		return Source{}, err
 	}

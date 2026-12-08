@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"syscall"
 	"time"
+	"unsafe"
 )
 
 // The test build adds `tona-parse --kind x PROBE ARG`: after the sandbox is on, it tries one thing a hostile file
@@ -33,6 +34,7 @@ var probes = map[string]func(arg string) error{
 	"ptrace":    func(string) error { return syscall.PtraceAttach(1) },
 	"signal":    probeSignal,
 	"tgkill":    probeTgkill,
+	"prlimit":   probePrlimit,
 	"alloc":     probeAlloc,
 	"hang":      func(string) error { select {} },
 }
@@ -91,6 +93,36 @@ func probeSignal(pid string) error {
 func probeTgkill(pid string) error {
 	n, _ := strconv.Atoi(pid)
 	return syscall.Tgkill(n, n, syscall.SIGTERM)
+}
+
+func probePrlimit(target string) error {
+	var pid uint64
+	switch target {
+	case "self":
+		pid = uint64(os.Getpid())
+	case "ppid":
+		pid = uint64(os.Getppid())
+	default:
+		var err error
+		pid, err = strconv.ParseUint(target, 10, 64)
+		if err != nil {
+			return err
+		}
+	}
+	var rl syscall.Rlimit
+	_, _, errno := syscall.Syscall6(
+		syscall.SYS_PRLIMIT64,
+		uintptr(pid),
+		uintptr(syscall.RLIMIT_NOFILE),
+		0,
+		uintptr(unsafe.Pointer(&rl)),
+		0,
+		0,
+	)
+	if errno != 0 {
+		return errno
+	}
+	return nil
 }
 
 // probeAlloc touches the given number of MiB; the DATA limit of the sandbox must stop it.

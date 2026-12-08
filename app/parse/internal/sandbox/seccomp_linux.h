@@ -22,9 +22,9 @@ static const int allowed[] = {
     __NR_gettid,       __NR_getpid,         __NR_set_tid_address, __NR_set_robust_list,
     __NR_rseq,         __NR_getrandom,      __NR_epoll_create1,   __NR_epoll_ctl,
     __NR_epoll_pwait,  __NR_eventfd2,       __NR_pipe2,           __NR_fcntl,
-    __NR_prlimit64,    __NR_getrlimit,      __NR_getrusage,       __NR_uname,
-    __NR_sysinfo,      __NR_getuid,         __NR_geteuid,         __NR_getgid,
-    __NR_getegid,      __NR_exit,           __NR_exit_group,
+    __NR_getrlimit,    __NR_getrusage,      __NR_uname,           __NR_sysinfo,
+    __NR_getuid,       __NR_geteuid,        __NR_getgid,          __NR_getegid,
+    __NR_exit,         __NR_exit_group,
 #ifdef __NR_arch_prctl
     __NR_arch_prctl,
 #endif
@@ -56,7 +56,20 @@ static const int denied[] = {
 #define PRCTL_GET_NAME 16
 #define X32_BIT 0x40000000U
 
-enum label { L_NEXT = 0, L_ALLOW, L_EPERM, L_ENOSYS, L_KILL, L_MM, L_STAT, L_CLONE, L_PRCTL, L_TGKILL, L_COUNT };
+enum label {
+    L_NEXT = 0,
+    L_ALLOW,
+    L_EPERM,
+    L_ENOSYS,
+    L_KILL,
+    L_MM,
+    L_STAT,
+    L_CLONE,
+    L_PRCTL,
+    L_TGKILL,
+    L_PRLIMIT,
+    L_COUNT,
+};
 
 struct prog {
     struct sock_filter insn[MAX_INSNS];
@@ -79,6 +92,9 @@ static void emit(struct prog* p, struct sock_filter f, int jt, int jf) {
 #define JGE(k) (struct sock_filter) BPF_JUMP(BPF_JMP | BPF_JGE | BPF_K, (k), 0, 0)
 #define RET(v) (struct sock_filter) BPF_STMT(BPF_RET | BPF_K, (v))
 #define ARG(i) (offsetof(struct seccomp_data, args[i]))
+// Both supported targets (x86_64 and aarch64) are little-endian.
+#define ARG_LO(i) ARG(i)
+#define ARG_HI(i) (ARG(i) + 4)
 #define NR offsetof(struct seccomp_data, nr)
 
 // finish turns the labels into relative jump offsets.
@@ -108,6 +124,7 @@ static void build(struct prog* p, int self) {
     emit(p, JEQ(__NR_clone), L_CLONE, L_NEXT);
     emit(p, JEQ(__NR_prctl), L_PRCTL, L_NEXT);
     emit(p, JEQ(__NR_tgkill), L_TGKILL, L_NEXT);
+    emit(p, JEQ(__NR_prlimit64), L_PRLIMIT, L_NEXT);
     emit(p, JEQ(__NR_clone3), L_ENOSYS, L_NEXT);  // glibc falls back to clone, whose flags can be checked
     emit(p, RET(SECCOMP_RET_KILL_PROCESS), 0, 0);
 
@@ -128,6 +145,12 @@ static void build(struct prog* p, int self) {
     emit(p, JEQ(PRCTL_GET_NAME), L_ALLOW, L_EPERM);
     p->pos[L_TGKILL] = p->n;  // the Go runtime signals its own threads to preempt them; no other process
     emit(p, LOAD(ARG(0)), 0, 0);
+    emit(p, JEQ((uint32_t)self), L_ALLOW, L_EPERM);
+    p->pos[L_PRLIMIT] = p->n;  // query or lower own limits (pid 0 or self); never another process
+    emit(p, LOAD(ARG_HI(0)), 0, 0);
+    emit(p, JEQ(0), L_NEXT, L_EPERM);
+    emit(p, LOAD(ARG_LO(0)), 0, 0);
+    emit(p, JEQ(0), L_ALLOW, L_NEXT);
     emit(p, JEQ((uint32_t)self), L_ALLOW, L_EPERM);
     p->pos[L_ALLOW] = p->n;
     emit(p, RET(SECCOMP_RET_ALLOW), 0, 0);
