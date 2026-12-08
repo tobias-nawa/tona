@@ -5,7 +5,7 @@ failure (date given). Queue and guard: [testing.md](testing.md#speed-comparison-
 [measurement.md](measurement.md).
 
 The rules apply whenever more than one job can touch the GPU, CPU or page cache. On a machine only one agent uses, the
-queue is optional; the rest holds: no build or second GPU job during a measurement, no blocking HIP call while the
+queue is optional; the rest holds: no concurrent second GPU job and no build during a timed speed measurement (bounded builds alongside quality or golden runs are fine), no blocking HIP call while the
 megakernel waits, stop processes by PID, own port (8662 is this repository's default).
 
 ## The queue

@@ -205,8 +205,9 @@ RAM (tmpfs; `df /tmp` tells).
 
 Several people or agents using one machine at the same time (queue in front of the GPU, desktop guard, and the traps
 each rule came from): [docs/contribute/shared-machine.md](docs/contribute/shared-machine.md). Read it before your first GPU run if anyone or
-anything else uses the machine or its GPU; alone on your machine, you still never build or start a second GPU job while
-a measurement runs.
+anything else uses the machine or its GPU; alone on your machine, you still never start a second GPU job concurrently
+or build during a timed speed measurement (`ab.py`, which needs a quiet CPU/RAM path; bounded builds during quality or
+golden runs are fine).
 
 ## Optimizing for your hardware
 
