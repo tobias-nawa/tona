@@ -23,7 +23,11 @@ export function lockIcon(locked, cls = "ic ic-sm") {
 }
 
 // applyScopeButton updates icon, aria-pressed, title, and optional status label on a lock toggle button.
-export function applyScopeButton(btn, locked, { labelEl = null, iconClass = "ic ic-sm", sharedTitle, localTitle }) {
+export function applyScopeButton(
+  btn,
+  locked,
+  { labelEl = null, iconClass = "ic ic-sm", sharedTitle, localTitle, activeLabel = "This chat only" },
+) {
   btn.setAttribute("aria-pressed", String(locked));
   const title = locked ? localTitle : sharedTitle;
   btn.title = title;
@@ -36,20 +40,21 @@ export function applyScopeButton(btn, locked, { labelEl = null, iconClass = "ic 
     btn.prepend(nextIcon);
   }
   if (labelEl) {
-    labelEl.textContent = locked ? "Local only" : "";
+    labelEl.textContent = locked ? activeLabel : "";
   }
 }
 
 // syncScopeButton updates a static scope button in a note, source, or document header.
-export function syncScopeButton(btnId, labelId, locked, sharedTitle = "Exclude from shared search") {
+export function syncScopeButton(btnId, labelId, locked, noun = "document") {
   const btn = document.getElementById(btnId);
   if (!btn) {
     return;
   }
   applyScopeButton(btn, locked, {
     labelEl: document.getElementById(labelId),
-    sharedTitle,
-    localTitle: "Local only: excluded from shared search (click to share)",
+    activeLabel: `This ${noun} only`,
+    sharedTitle: `Remember in this ${noun} only`,
+    localTitle: `Remembered in this ${noun} only`,
   });
 }
 
@@ -63,8 +68,9 @@ export function scopeActionButton(initialScope, onToggle) {
   label.className = "msg-act-label";
   btn.append(lockIcon(locked, "ic ic-sm"), label);
   const titles = {
-    sharedTitle: "Only use in this chat",
-    localTitle: "Local only: excluded from shared search (click to share)",
+    activeLabel: "This chat only",
+    sharedTitle: "Remember in this chat only",
+    localTitle: "Remembered in this chat only",
   };
   applyScopeButton(btn, locked, { labelEl: label, iconClass: "ic ic-sm", ...titles });
   btn.addEventListener("click", async () => {
@@ -94,8 +100,9 @@ export function attachScopeButton(initialScope, onToggle) {
   label.className = "attach-chip-badge";
   btn.append(lockIcon(locked, "ic ic-xs"), label);
   const titles = {
-    sharedTitle: "Only use in this chat",
-    localTitle: "Local only: restricted to this chat (click to share)",
+    activeLabel: "This chat only",
+    sharedTitle: "Remember in this chat only",
+    localTitle: "Remembered in this chat only",
   };
   applyScopeButton(btn, locked, { labelEl: label, iconClass: "ic ic-xs", ...titles });
   btn.addEventListener("click", async (ev) => {

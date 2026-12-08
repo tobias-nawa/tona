@@ -3,7 +3,7 @@
 // Sources tab: upload, search, filter, detail view, keep forever, purge delete, and 90-day forgetting setting.
 import { saveBlob, sourcesApi as api, webSearchApi } from "./api.js";
 import { renderMarkdown } from "./markdown.js";
-import { applyScopeButton } from "./scope.js";
+import { syncScopeButton } from "./scope.js";
 import { day, facts, listNodes, pathText, usedNodes } from "./sources-view.js";
 
 const $ = (id) => document.getElementById(id);
@@ -202,13 +202,7 @@ export class Sources {
   }
 
   drawScope(src) {
-    const btn = $("src-scope");
-    if (!btn) return;
-    applyScopeButton(btn, src.scope === "local", {
-      labelEl: $("src-scope-label"),
-      sharedTitle: "Exclude from shared search",
-      localTitle: "Local only: excluded from shared search (click to share)",
-    });
+    syncScopeButton("src-scope", "src-scope-label", src.scope === "local", "source");
   }
 
   async toggleScope() {

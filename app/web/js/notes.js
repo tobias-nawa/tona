@@ -216,7 +216,7 @@ export class Notes {
     $("note-body").hidden = false;
     $("note-title").textContent = p.name;
     $("note-path-text").textContent = pathLine(p.path);
-    syncScopeButton("note-scope", "note-scope-label", p.scope === "local", "Only use in this note (exclude from shared search)");
+    syncScopeButton("note-scope", "note-scope-label", p.scope === "local", "note");
     $("note-vbanner").hidden = true;
     $("note-mark").hidden = !p.edit;
     $("note-mark-text").textContent = p.edit ? `Changed by tona: ${p.edit.label}` : "";
@@ -231,7 +231,7 @@ export class Notes {
     if (!this.page) return;
     try {
       this.page = await api.setScope(this.page.path, this.page.scope === "local" ? "shared" : "local");
-      syncScopeButton("note-scope", "note-scope-label", this.page.scope === "local", "Only use in this note (exclude from shared search)");
+      syncScopeButton("note-scope", "note-scope-label", this.page.scope === "local", "note");
       await this.loadTree();
     } catch (err) { this.fail(err); }
   }

@@ -38,7 +38,7 @@ export function treeNodes(nodes, ui) {
     row.append(button);
     if (n.scope === "local") {
       const ic = lockIcon(true, "ic ic-xs pg-lock");
-      ic.setAttribute("aria-label", "Local only");
+      ic.setAttribute("aria-label", "This note only");
       row.append(ic);
     }
     li.append(row);

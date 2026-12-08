@@ -274,7 +274,7 @@ export class Documents {
     $("doc-detail-empty").hidden = true;
     $("doc-detail-body").hidden = false;
     $("doc-detail-title").textContent = d.title || d.orig_name;
-    syncScopeButton("doc-scope", "doc-scope-label", d.scope === "local");
+    syncScopeButton("doc-scope", "doc-scope-label", d.scope === "local", "document");
     const stateEl = $("doc-detail-state");
     stateEl.className = `doc-state ${d.state}`;
     stateEl.textContent = STATE_LABELS[d.state] || d.state;

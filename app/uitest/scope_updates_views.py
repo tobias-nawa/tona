@@ -34,9 +34,10 @@ def test_scope_lock_toggles_and_isolation(env) -> None:
     page.wait_for_selector("#attach-chips .attach-chip .attach-scope", timeout=15000)
     chip_lock = page.locator("#attach-chips .attach-chip .attach-scope").first
     expect(chip_lock.get_attribute("aria-pressed") == "false", "composer attachment starts shared")
+    expect(chip_lock.get_attribute("title") == "Remember in this chat only", "composer lock hover title")
     chip_lock.click()
     expect(chip_lock.get_attribute("aria-pressed") == "true", "composer attachment locks to local")
-    expect("Local only" in page.inner_text("#attach-chips"), "locked composer chip shows Local only badge")
+    expect("This chat only" in page.inner_text("#attach-chips"), "locked composer chip shows This chat only badge")
 
     page.fill("#input", "Summarize attached private brief")
     page.click("#send")
@@ -46,13 +47,14 @@ def test_scope_lock_toggles_and_isolation(env) -> None:
     # Sent attachment chip preserves local-only state and remains toggleable.
     sent_lock = page.locator(".msg.user .attach-chip.sent .attach-scope").first
     expect(sent_lock.get_attribute("aria-pressed") == "true", "sent attachment chip stays local")
+    expect(sent_lock.get_attribute("title") == "Remembered in this chat only", "sent chip active title")
 
     # Lock assistant message row and verify persistence + global search exclusion.
     asst_lock = page.locator("li.msg.assistant .msg-act-scope").last
     expect(asst_lock.get_attribute("aria-pressed") == "false", "assistant message starts shared")
     asst_lock.click()
     wait_until(lambda: asst_lock.get_attribute("aria-pressed") == "true", "assistant message locked")
-    expect("Local only" in asst_lock.inner_text(), "locked message shows Local only label")
+    expect("This chat only" in asst_lock.inner_text(), "locked message shows This chat only label")
 
     hits = page.evaluate(
         "async () => (await (await fetch('/api/search?q=quokka', {headers:{'X-Tona-App':'1'}})).json()).hits"
@@ -65,9 +67,11 @@ def test_scope_lock_toggles_and_isolation(env) -> None:
     page.wait_for_selector("#note-body:not([hidden])", timeout=15000)
     note_lock = page.locator("#note-scope")
     expect(note_lock.get_attribute("aria-pressed") == "false", "note starts shared")
+    expect(note_lock.get_attribute("title") == "Remember in this note only", "note lock hover title")
     note_lock.click()
     wait_until(lambda: note_lock.get_attribute("aria-pressed") == "true", "note locked")
-    expect("Local only" in page.inner_text("#note-scope"), "locked note button shows Local only")
+    expect("This note only" in page.inner_text("#note-scope"), "locked note button shows This note only")
+    expect(note_lock.get_attribute("title") == "Remembered in this note only", "note active title")
     if not env.phone:
         wait_until(lambda: page.locator("#note-tree .pg-lock").count() >= 1, "local note shows lock in tree")
 
