@@ -12,10 +12,10 @@ from __future__ import annotations
 
 import base64
 import os
-import socket
 import subprocess
 import sys
 import time
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -64,33 +64,33 @@ def expect(ok: object, what: str) -> None:
         raise Fail(what)
 
 
-def free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+def parse_ready_line(line: str) -> tuple[str, int, int, int]:
+    """Parse `ready <link> control=<port> engine=<port>` printed by uifixture."""
+    parts = line.split()
+    expect(len(parts) >= 2 and parts[0] == "ready", f"the fixture did not start: {line!r}")
+    link = parts[1]
+    parsed = urllib.parse.urlsplit(link)
+    expect(parsed.port is not None, f"missing app port in fixture link: {line!r}")
+    fields = dict(item.split("=", 1) for item in parts[2:] if "=" in item)
+    expect("control" in fields and "engine" in fields, f"missing control or engine port: {line!r}")
+    return link, parsed.port, int(fields["control"]), int(fields["engine"])
 
 
 class Fixture:
-    """The fixture program on three free ports (never 8662). `link` signs in; `engine(state)` switches the engine."""
+    """The fixture on three ephemeral ports (never 8662). `link` signs in; `engine(state)` switches the engine."""
 
     def __init__(self, binary: Path):
-        self.port, self.control, self.engine_port = free_port(), free_port(), free_port()
         self.proc = subprocess.Popen(
-            [
-                str(binary),
-                "-port",
-                str(self.port),
-                "-control-port",
-                str(self.control),
-                "-engine-port",
-                str(self.engine_port),
-            ],
+            [str(binary), "-port", "0", "-control-port", "0", "-engine-port", "0"],
             stdout=subprocess.PIPE,
             text=True,
         )
-        line = self.proc.stdout.readline().strip()
-        expect(line.startswith("ready "), f"the fixture did not start: {line!r}")
-        self.link = line.split(" ", 1)[1]
+        try:
+            line = self.proc.stdout.readline().strip()
+            self.link, self.port, self.control, self.engine_port = parse_ready_line(line)
+        except Exception:
+            self.close()
+            raise
 
     def engine(self, state: str) -> None:
         req = urllib.request.Request(f"http://127.0.0.1:{self.control}/engine?state={state}", method="POST")
@@ -109,7 +109,8 @@ class Fixture:
         urllib.request.urlopen(req, timeout=10).read()
 
     def close(self) -> None:
-        self.proc.terminate()
+        if self.proc.poll() is None:
+            self.proc.terminate()
         self.proc.wait(10)
 
 
