@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/tobias-nawa/tona/app/internal/engine"
+	"github.com/tobias-nawa/tona/app/internal/parseclient"
 )
 
 type fakeAudioTranscriber struct {
@@ -160,5 +161,76 @@ func TestIngestPasswordProtectedOfficeFailsClearly(t *testing.T) {
 	}
 	if errors.Is(err, ErrNotFound) {
 		t.Fatal("unexpected ErrNotFound")
+	}
+}
+
+type recordingParser struct {
+	calls []parseclient.Kind
+	fn    func(kind parseclient.Kind, data []byte) (*parseclient.Result, error)
+}
+
+func (r *recordingParser) Parse(_ context.Context, kind parseclient.Kind, data []byte) (*parseclient.Result, error) {
+	r.calls = append(r.calls, kind)
+	return r.fn(kind, data)
+}
+
+func TestIngestRoutesOfficeThroughSandboxedParserFirst(t *testing.T) {
+	st := mustOpen(t)
+	mp := &recordingParser{
+		fn: func(kind parseclient.Kind, _ []byte) (*parseclient.Result, error) {
+			return &parseclient.Result{
+				Kind:  string(kind),
+				Pages: []parseclient.Page{{N: 1, Text: "Sandboxed output for " + string(kind)}},
+			}, nil
+		},
+	}
+
+	cases := []struct {
+		file string
+		want parseclient.Kind
+	}{
+		{"memo.docx", parseclient.DOCX},
+		{"report.xlsx", parseclient.XLSX},
+		{"sheet.ods", parseclient.ODS},
+		{"book.epub", parseclient.EPUB},
+		{"note.rtf", parseclient.RTF},
+	}
+	for _, tc := range cases {
+		doc, err := st.Ingest(context.Background(), tc.file, []byte("stub-bytes"), mp)
+		if err != nil {
+			t.Fatalf("ingest %s: %v", tc.file, err)
+		}
+		if doc.State != StateNeedsYou || len(doc.Pages) == 0 || !strings.Contains(doc.Pages[0].Text, "Sandboxed output for "+string(tc.want)) {
+			t.Fatalf("%s did not use sandboxed parser output: %+v", tc.file, doc)
+		}
+	}
+	if len(mp.calls) != len(cases) {
+		t.Fatalf("parser called %d times, want %d: %v", len(mp.calls), len(cases), mp.calls)
+	}
+	for i, tc := range cases {
+		if mp.calls[i] != tc.want {
+			t.Fatalf("call %d kind = %q, want %q", i, mp.calls[i], tc.want)
+		}
+	}
+
+	// Unsupported format (.eml) must bypass Parser.Parse and use pure-Go extract.
+	eml := "From: Alice <alice@example.com>\r\nSubject: Hello\r\n\r\nBody text."
+	emlDoc, err := st.Ingest(context.Background(), "mail.eml", []byte(eml), mp)
+	if err != nil || emlDoc.State != StateNeedsYou || len(mp.calls) != len(cases) {
+		t.Fatalf("eml should not invoke parser: err=%v calls=%d doc=%+v", err, len(mp.calls), emlDoc)
+	}
+
+	// ErrNoSandbox falls back to hardened pure-Go extract.
+	noSandbox := &recordingParser{
+		fn: func(_ parseclient.Kind, _ []byte) (*parseclient.Result, error) {
+			return nil, parseclient.ErrNoSandbox
+		},
+	}
+	docx := buildDocZip(t, map[string]string{
+		"word/document.xml": `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Fallback OK</w:t></w:r></w:p></w:body></w:document>`,
+	})
+	fbDoc, err := st.Ingest(context.Background(), "fallback.docx", docx, noSandbox)
+	if err != nil || fbDoc.State != StateNeedsYou || !strings.Contains(fbDoc.Pages[0].Text, "Fallback OK") {
+		t.Fatalf("ErrNoSandbox fallback failed: err=%v doc=%+v", err, fbDoc)
 	}
 }

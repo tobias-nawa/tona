@@ -3,22 +3,18 @@
 package documents
 
 import (
-	"archive/zip"
 	"bytes"
 	"encoding/csv"
-	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
-	"strconv"
 	"strings"
 )
 
 const (
 	maxTabularRows     = 50000
 	maxTabularCols     = 128
-	maxXLSXEntryBytes  = 32 << 20
 	maxSharedStringCnt = 200000
 )
 
@@ -39,7 +35,7 @@ func ParseTabularBill(filename string, data []byte) (TabularBill, error) {
 	switch ext {
 	case ".csv", ".tsv":
 		rows, err = ParseTabularCSV(data, ext == ".tsv")
-	case ".xlsx":
+	case ".xlsx", ".xlsm":
 		rows, err = ParseTabularXLSX(data)
 	case ".ods":
 		rows, err = parseTabularODS(data)
@@ -114,178 +110,6 @@ func detectCSVDelimiter(data []byte) rune {
 		return ';'
 	}
 	return ','
-}
-
-// ParseTabularXLSX reads the first worksheet of an .xlsx workbook using only the Go standard library (#282).
-func ParseTabularXLSX(data []byte) ([][]string, error) {
-	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
-	if err != nil {
-		return nil, fmt.Errorf("open xlsx zip: %w", err)
-	}
-	var sharedFile, sheetFile *zip.File
-	for _, f := range zr.File {
-		name := strings.ToLower(f.Name)
-		if name == "xl/sharedstrings.xml" {
-			sharedFile = f
-		}
-		if name == "xl/worksheets/sheet1.xml" {
-			sheetFile = f
-		} else if sheetFile == nil && strings.HasPrefix(name, "xl/worksheets/sheet") && strings.HasSuffix(name, ".xml") {
-			sheetFile = f
-		}
-	}
-	if sheetFile == nil {
-		return nil, errors.New("xlsx contains no worksheet")
-	}
-	var shared []string
-	if sharedFile != nil {
-		if shared, err = readXLSXSharedStrings(sharedFile); err != nil {
-			return nil, err
-		}
-	}
-	return readXLSXSheet(sheetFile, shared)
-}
-
-func readXLSXSharedStrings(f *zip.File) ([]string, error) {
-	rc, err := f.Open()
-	if err != nil {
-		return nil, err
-	}
-	defer rc.Close()
-	dec := xml.NewDecoder(io.LimitReader(rc, maxXLSXEntryBytes))
-	var out []string
-	var cur strings.Builder
-	inSI := false
-	for {
-		tok, err := dec.Token()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return nil, fmt.Errorf("parse sharedStrings: %w", err)
-		}
-		switch t := tok.(type) {
-		case xml.StartElement:
-			if t.Name.Local == "si" {
-				inSI = true
-				cur.Reset()
-			} else if inSI && t.Name.Local == "t" {
-				var s string
-				if dec.DecodeElement(&s, &t) == nil {
-					cur.WriteString(s)
-				}
-			}
-		case xml.EndElement:
-			if t.Name.Local == "si" && inSI {
-				inSI = false
-				out = append(out, cur.String())
-				if len(out) >= maxSharedStringCnt {
-					return out, nil
-				}
-			}
-		}
-	}
-	return out, nil
-}
-
-type xlsxCell struct {
-	Ref    string `xml:"r,attr"`
-	Type   string `xml:"t,attr"`
-	Value  string `xml:"v"`
-	Inline struct {
-		T string `xml:"t"`
-	} `xml:"is"`
-}
-
-type xlsxRow struct {
-	Cells []xlsxCell `xml:"c"`
-}
-
-func readXLSXSheet(f *zip.File, shared []string) ([][]string, error) {
-	rc, err := f.Open()
-	if err != nil {
-		return nil, err
-	}
-	defer rc.Close()
-	dec := xml.NewDecoder(io.LimitReader(rc, maxXLSXEntryBytes))
-	var rows [][]string
-	for {
-		tok, err := dec.Token()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return nil, fmt.Errorf("parse worksheet: %w", err)
-		}
-		se, ok := tok.(xml.StartElement)
-		if !ok || se.Name.Local != "row" {
-			continue
-		}
-		var xr xlsxRow
-		if err := dec.DecodeElement(&xr, &se); err != nil {
-			return nil, fmt.Errorf("decode worksheet row: %w", err)
-		}
-		if rec := decodeXLSXRow(xr.Cells, shared); !rowIsEmpty(rec) {
-			rows = append(rows, rec)
-			if len(rows) >= maxTabularRows {
-				break
-			}
-		}
-	}
-	return rows, nil
-}
-
-func decodeXLSXRow(cells []xlsxCell, shared []string) []string {
-	out := make([]string, 0, len(cells))
-	for _, c := range cells {
-		col := xlsxColIndex(c.Ref)
-		if col < 0 {
-			col = len(out)
-		}
-		if col >= maxTabularCols {
-			continue
-		}
-		for len(out) <= col {
-			out = append(out, "")
-		}
-		out[col] = resolveXLSXCell(c, shared)
-	}
-	return out
-}
-
-func resolveXLSXCell(c xlsxCell, shared []string) string {
-	switch c.Type {
-	case "s":
-		idx, err := strconv.Atoi(strings.TrimSpace(c.Value))
-		if err == nil && idx >= 0 && idx < len(shared) {
-			return shared[idx]
-		}
-		return ""
-	case "inlineStr":
-		return c.Inline.T
-	default:
-		return strings.TrimSpace(c.Value)
-	}
-}
-
-func xlsxColIndex(ref string) int {
-	col := 0
-	found := false
-	for _, r := range ref {
-		if r >= 'A' && r <= 'Z' {
-			col = col*26 + int(r-'A'+1)
-			found = true
-		} else if r >= 'a' && r <= 'z' {
-			col = col*26 + int(r-'a'+1)
-			found = true
-		} else {
-			break
-		}
-	}
-	if !found {
-		return -1
-	}
-	return col - 1
 }
 
 type colMap struct {

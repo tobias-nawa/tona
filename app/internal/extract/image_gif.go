@@ -5,6 +5,7 @@ package extract
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"image"
@@ -16,11 +17,12 @@ import (
 )
 
 const (
-	maxImageDim    = 16384
-	maxImagePixels = 64_000_000
-	maxGIFFrames   = 2000
-	gifMaxTileDim  = 384
-	gifTileGap     = 2
+	maxImageDim       = 16384
+	maxImagePixels    = 64_000_000
+	maxGIFTotalPixels = 64_000_000
+	maxGIFFrames      = 2000
+	gifMaxTileDim     = 384
+	gifTileGap        = 2
 )
 
 // SampleGIFFrameCount computes the contact-sheet tile count K for an animated GIF with n frames
@@ -61,7 +63,120 @@ func sampleGIFIndices(n, k int) []int {
 	return out
 }
 
+// prescanGIF walks GIF headers, extensions, and image descriptors without allocating pixel buffers so
+// animated GIF bombs exceeding frame, dimension, or cumulative pixel caps are rejected before gif.DecodeAll.
+func prescanGIF(data []byte) error {
+	if len(data) < 13 || (string(data[:6]) != "GIF87a" && string(data[:6]) != "GIF89a") {
+		return errors.New("not a valid gif header")
+	}
+	canvasW := int(binary.LittleEndian.Uint16(data[6:8]))
+	canvasH := int(binary.LittleEndian.Uint16(data[8:10]))
+	if err := checkImageBounds(canvasW, canvasH); err != nil {
+		return err
+	}
+	pos := 13
+	if data[10]&0x80 != 0 {
+		pos += 3 * (1 << ((data[10] & 0x07) + 1))
+		if pos > len(data) {
+			return errors.New("gif global color table truncated")
+		}
+	}
+	return scanGIFBlocks(data, pos, canvasW, canvasH)
+}
+
+func scanGIFBlocks(data []byte, pos, canvasW, canvasH int) error {
+	frames := 0
+	var totalPixels int64
+	for pos < len(data) {
+		switch data[pos] {
+		case 0x3B: // Trailer
+			return nil
+		case 0x21: // Extension block (GCE, Comment, Plain Text, Application)
+			next, err := skipGIFSubBlocks(data, pos+2)
+			if err != nil {
+				return err
+			}
+			pos = next
+		case 0x2C: // Image Descriptor
+			frames++
+			if frames > maxGIFFrames {
+				return fmt.Errorf("gif has more than %d frames", maxGIFFrames)
+			}
+			next, px, err := scanGIFImageBlock(data, pos+1, &canvasW, &canvasH)
+			if err != nil {
+				return err
+			}
+			totalPixels += px
+			if totalPixels > maxGIFTotalPixels {
+				return fmt.Errorf("gif cumulative pixels %d exceed safe limit %d", totalPixels, maxGIFTotalPixels)
+			}
+			pos = next
+		default:
+			return fmt.Errorf("gif unknown block 0x%02x", data[pos])
+		}
+	}
+	return nil
+}
+
+func scanGIFImageBlock(data []byte, pos int, canvasW, canvasH *int) (int, int64, error) {
+	if pos+9 > len(data) {
+		return 0, 0, errors.New("gif image descriptor truncated")
+	}
+	left := int(binary.LittleEndian.Uint16(data[pos : pos+2]))
+	top := int(binary.LittleEndian.Uint16(data[pos+2 : pos+4]))
+	w := int(binary.LittleEndian.Uint16(data[pos+4 : pos+6]))
+	h := int(binary.LittleEndian.Uint16(data[pos+6 : pos+8]))
+	packed := data[pos+8]
+	pos += 9
+	if err := checkImageBounds(w, h); err != nil {
+		return 0, 0, err
+	}
+	if left+w > *canvasW {
+		*canvasW = left + w
+	}
+	if top+h > *canvasH {
+		*canvasH = top + h
+	}
+	if err := checkImageBounds(*canvasW, *canvasH); err != nil {
+		return 0, 0, err
+	}
+	if packed&0x80 != 0 {
+		pos += 3 * (1 << ((packed & 0x07) + 1))
+		if pos > len(data) {
+			return 0, 0, errors.New("gif local color table truncated")
+		}
+	}
+	if pos >= len(data) {
+		return 0, 0, errors.New("gif image data truncated")
+	}
+	next, err := skipGIFSubBlocks(data, pos+1)
+	if err != nil {
+		return 0, 0, err
+	}
+	return next, int64(w) * int64(h), nil
+}
+
+func skipGIFSubBlocks(data []byte, pos int) (int, error) {
+	for {
+		if pos >= len(data) {
+			return 0, errors.New("gif sub-block truncated")
+		}
+		sz := int(data[pos])
+		pos++
+		if sz == 0 {
+			return pos, nil
+		}
+		if pos+sz > len(data) {
+			return 0, errors.New("gif sub-block exceeds input")
+		}
+		pos += sz
+	}
+}
+
 func extractGIF(data []byte) (*Result, error) {
+	if err := prescanGIF(data); err != nil {
+		return nil, err
+	}
 	cfg, err := gif.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
 		return nil, fmt.Errorf("decode gif header: %w", err)

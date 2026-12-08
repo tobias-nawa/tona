@@ -55,7 +55,8 @@ func parseBMPHeader(data []byte) (bmpHeader, error) {
 		return bmpHeader{}, errors.New("not a valid BMP file")
 	}
 	dibSize := binary.LittleEndian.Uint32(data[14:18])
-	if dibSize < 40 || int(14+dibSize) > len(data) {
+	paletteOff := uint64(14) + uint64(dibSize)
+	if dibSize < 40 || paletteOff > uint64(len(data)) {
 		return bmpHeader{}, errors.New("unsupported BMP DIB header")
 	}
 	w := int(int32(binary.LittleEndian.Uint32(data[18:22])))
@@ -74,7 +75,7 @@ func parseBMPHeader(data []byte) (bmpHeader, error) {
 		return bmpHeader{}, fmt.Errorf("unsupported BMP compression %d", comp)
 	}
 	off := binary.LittleEndian.Uint32(data[10:14])
-	if int(off) >= len(data) {
+	if uint64(off) >= uint64(len(data)) {
 		return bmpHeader{}, errors.New("BMP pixel offset out of bounds")
 	}
 	return bmpHeader{
@@ -85,7 +86,7 @@ func parseBMPHeader(data []byte) (bmpHeader, error) {
 		bpp:         bpp,
 		compression: comp,
 		colorsUsed:  binary.LittleEndian.Uint32(data[46:50]),
-		paletteOff:  int(14 + dibSize),
+		paletteOff:  int(paletteOff),
 	}, nil
 }
 

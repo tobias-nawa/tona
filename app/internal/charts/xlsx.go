@@ -3,13 +3,10 @@
 package charts
 
 import (
-	"archive/zip"
-	"bytes"
 	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
-	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -17,47 +14,41 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/extract"
 )
 
-type xlsxSheetMeta struct {
-	Name string
-	RID  string
-}
+const maxXLSXCellBytes = 64 << 10
 
 func parseXLSX(data []byte) ([]Sheet, error) {
-	if extract.IsEncryptedOffice(data) {
-		return nil, extract.ErrPasswordProtected
-	}
-	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	a, err := extract.OpenSafeZip(data)
 	if err != nil {
 		return nil, fmt.Errorf("open xlsx: %w", err)
 	}
-	files := map[string]*zip.File{}
-	for _, f := range zr.File {
-		files[strings.ToLower(strings.TrimPrefix(path.Clean(strings.ReplaceAll(f.Name, "\\", "/")), "/"))] = f
+	shared, err := readOptionalSharedStrings(a)
+	if err != nil {
+		return nil, err
 	}
-	var shared []string
-	if f := files["xl/sharedstrings.xml"]; f != nil {
-		if shared, err = readSharedStrings(f); err != nil {
-			return nil, err
-		}
+	dateXf, err := readOptionalDateStyles(a)
+	if err != nil {
+		return nil, err
 	}
-	var dateXf []bool
-	if f := files["xl/styles.xml"]; f != nil {
-		dateXf, _ = readDateStyles(f)
+	refs, date1904, err := readWorkbookMeta(a)
+	if err != nil {
+		return nil, err
 	}
-	refs, date1904 := readWorkbookMeta(files)
 	if len(refs) == 0 {
-		return readFallbackSheets(files, shared, dateXf, date1904)
+		return readFallbackSheets(a, shared, dateXf, date1904)
 	}
 	out := make([]Sheet, 0, len(refs))
 	for _, ref := range refs {
 		if len(out) >= maxSheets {
 			break
 		}
-		f := files[ref.RID]
-		if f == nil {
+		if !a.Has(ref.RID) {
 			continue
 		}
-		rows, err := readWorksheet(f, shared, dateXf, date1904)
+		raw, err := a.ReadPart(ref.RID)
+		if err != nil {
+			return nil, fmt.Errorf("sheet %q: %w", ref.Name, err)
+		}
+		rows, err := readWorksheet(raw, shared, dateXf, date1904)
 		if err != nil {
 			return nil, fmt.Errorf("sheet %q: %w", ref.Name, err)
 		}
@@ -69,218 +60,160 @@ func parseXLSX(data []byte) ([]Sheet, error) {
 	return out, nil
 }
 
-func readWorkbookMeta(files map[string]*zip.File) ([]xlsxSheetMeta, bool) {
-	wbFile := files["xl/workbook.xml"]
-	relsFile := files["xl/_rels/workbook.xml.rels"]
-	if wbFile == nil || relsFile == nil {
-		return nil, false
-	}
-	rels := readRels(relsFile)
-	rc, err := wbFile.Open()
-	if err != nil {
-		return nil, false
-	}
-	defer rc.Close()
-	dec := xml.NewDecoder(io.LimitReader(rc, maxEntryBytes))
-	var sheets []xlsxSheetMeta
-	date1904 := false
-	for {
-		tok, err := dec.Token()
-		if err != nil {
-			break
-		}
-		se, ok := tok.(xml.StartElement)
-		if !ok {
-			continue
-		}
-		switch se.Name.Local {
-		case "workbookPr":
-			v := xmlAttr(se, "date1904")
-			date1904 = v == "1" || v == "true"
-		case "sheet":
-			name := xmlAttr(se, "name")
-			rid := xmlAttr(se, "id")
-			if target := rels[rid]; target != "" {
-				sheets = append(sheets, xlsxSheetMeta{Name: name, RID: resolveXLSXPath(target)})
-			}
-		}
-	}
-	return sheets, date1904
-}
-
-func readRels(f *zip.File) map[string]string {
-	out := map[string]string{}
-	rc, err := f.Open()
-	if err != nil {
-		return out
-	}
-	defer rc.Close()
-	dec := xml.NewDecoder(io.LimitReader(rc, maxEntryBytes))
-	for {
-		tok, err := dec.Token()
-		if err != nil {
-			break
-		}
-		if se, ok := tok.(xml.StartElement); ok && se.Name.Local == "Relationship" {
-			out[xmlAttr(se, "Id")] = xmlAttr(se, "Target")
-		}
-	}
-	return out
-}
-
-func resolveXLSXPath(target string) string {
-	t := strings.ReplaceAll(strings.TrimSpace(target), "\\", "/")
-	if strings.HasPrefix(t, "/") {
-		return strings.ToLower(strings.TrimPrefix(path.Clean(t), "/"))
-	}
-	return strings.ToLower(strings.TrimPrefix(path.Clean(path.Join("xl", t)), "/"))
-}
-
-func readFallbackSheets(files map[string]*zip.File, shared []string, dateXf []bool, date1904 bool) ([]Sheet, error) {
-	f := files["xl/worksheets/sheet1.xml"]
-	if f == nil {
-		for k, cand := range files {
-			if strings.HasPrefix(k, "xl/worksheets/sheet") && strings.HasSuffix(k, ".xml") {
-				f = cand
+func readFallbackSheets(a *extract.SafeArchive, shared []string, dateXf []bool, date1904 bool) ([]Sheet, error) {
+	name := ""
+	if a.Has("xl/worksheets/sheet1.xml") {
+		name = "xl/worksheets/sheet1.xml"
+	} else {
+		for _, cand := range a.Names() {
+			if strings.HasPrefix(cand, "xl/worksheets/sheet") && strings.HasSuffix(cand, ".xml") {
+				name = cand
 				break
 			}
 		}
 	}
-	if f == nil {
+	if name == "" {
 		return nil, errors.New("xlsx contains no worksheet")
 	}
-	rows, err := readWorksheet(f, shared, dateXf, date1904)
+	raw, err := a.ReadPart(name)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := readWorksheet(raw, shared, dateXf, date1904)
 	if err != nil {
 		return nil, err
 	}
 	return []Sheet{sheetFromRows("Sheet1", rows)}, nil
 }
 
-func readSharedStrings(f *zip.File) ([]string, error) {
-	rc, err := f.Open()
-	if err != nil {
-		return nil, err
-	}
-	defer rc.Close()
-	dec := xml.NewDecoder(io.LimitReader(rc, maxEntryBytes))
-	var out []string
-	var cur strings.Builder
-	inSI := false
-	for {
-		tok, err := dec.Token()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return nil, fmt.Errorf("sharedStrings: %w", err)
-		}
-		switch t := tok.(type) {
-		case xml.StartElement:
-			if t.Name.Local == "si" {
-				inSI = true
-				cur.Reset()
-			} else if inSI && t.Name.Local == "t" {
-				var s string
-				if dec.DecodeElement(&s, &t) == nil {
-					cur.WriteString(s)
-				}
-			}
-		case xml.EndElement:
-			if t.Name.Local == "si" && inSI {
-				inSI = false
-				out = append(out, trimCell(cur.String()))
-				if len(out) >= maxSharedStrings {
-					return out, nil
-				}
-			}
-		}
-	}
-	return out, nil
-}
-
-func readDateStyles(f *zip.File) ([]bool, error) {
-	rc, err := f.Open()
-	if err != nil {
-		return nil, err
-	}
-	defer rc.Close()
-	dec := xml.NewDecoder(io.LimitReader(rc, maxEntryBytes))
-	custom := map[int]bool{}
-	var xfs []bool
-	inXfs := false
-	for {
-		tok, err := dec.Token()
-		if err != nil {
-			return xfs, nil
-		}
-		switch v := tok.(type) {
-		case xml.StartElement:
-			if v.Name.Local == "numFmt" {
-				if id, err := strconv.Atoi(xmlAttr(v, "numFmtId")); err == nil {
-					code := strings.ToLower(xmlAttr(v, "formatCode"))
-					custom[id] = strings.ContainsAny(code, "ydm") && !strings.Contains(code, "0.0")
-				}
-			} else if v.Name.Local == "cellXfs" {
-				inXfs = true
-			} else if v.Name.Local == "xf" && inXfs {
-				id, _ := strconv.Atoi(xmlAttr(v, "numFmtId"))
-				xfs = append(xfs, (id >= 14 && id <= 22) || custom[id])
-			}
-		case xml.EndElement:
-			if v.Name.Local == "cellXfs" {
-				inXfs = false
-			}
-		}
-	}
-}
-
 type xmlCell struct {
-	Ref    string `xml:"r,attr"`
-	Type   string `xml:"t,attr"`
-	Style  string `xml:"s,attr"`
-	Value  string `xml:"v"`
-	Inline struct {
-		T string `xml:"t"`
-	} `xml:"is"`
+	Ref    string
+	Type   string
+	Style  string
+	Value  string
+	Inline string
 }
 
-type xmlRow struct {
-	Cells []xmlCell `xml:"c"`
+type worksheetParser struct {
+	shared    []string
+	dateXf    []bool
+	date1904  bool
+	rows      [][]string
+	cells     []xmlCell
+	cur       xmlCell
+	valBuf    strings.Builder
+	inlineBuf strings.Builder
+	inRow     bool
+	inCell    bool
+	inVal     bool
+	inInline  bool
+	inInlineT bool
 }
 
-func readWorksheet(f *zip.File, shared []string, dateXf []bool, date1904 bool) ([][]string, error) {
-	rc, err := f.Open()
-	if err != nil {
-		return nil, err
-	}
-	defer rc.Close()
-	dec := xml.NewDecoder(io.LimitReader(rc, maxEntryBytes))
-	var rows [][]string
+func readWorksheet(raw []byte, shared []string, dateXf []bool, date1904 bool) ([][]string, error) {
+	x := extract.NewSafeXML(raw)
+	p := &worksheetParser{shared: shared, dateXf: dateXf, date1904: date1904}
 	for {
-		tok, err := dec.Token()
+		tok, err := x.Next()
 		if errors.Is(err, io.EOF) {
-			break
+			return p.rows, nil
 		}
 		if err != nil {
 			return nil, fmt.Errorf("worksheet xml: %w", err)
 		}
-		se, ok := tok.(xml.StartElement)
-		if !ok || se.Name.Local != "row" {
-			continue
-		}
-		var xr xmlRow
-		if err := dec.DecodeElement(&xr, &se); err != nil {
-			return nil, fmt.Errorf("worksheet row: %w", err)
-		}
-		rec := decodeRow(xr.Cells, shared, dateXf, date1904)
-		if !emptyRow(rec) {
-			rows = append(rows, rec)
-			if len(rows) >= maxRows {
-				break
-			}
+		p.step(tok)
+		if len(p.rows) >= maxRows {
+			return p.rows, nil
 		}
 	}
-	return rows, nil
+}
+
+func (p *worksheetParser) step(tok xml.Token) {
+	switch v := tok.(type) {
+	case xml.StartElement:
+		p.start(v)
+	case xml.CharData:
+		p.charData(v)
+	case xml.EndElement:
+		p.end(v)
+	}
+}
+
+func (p *worksheetParser) start(se xml.StartElement) {
+	switch se.Name.Local {
+	case "row":
+		p.inRow = true
+		p.cells = p.cells[:0]
+	case "c":
+		if p.inRow {
+			p.inCell = true
+			p.cur = xmlCell{
+				Ref:   extract.XMLAttr(se, "r"),
+				Type:  extract.XMLAttr(se, "t"),
+				Style: extract.XMLAttr(se, "s"),
+			}
+			p.valBuf.Reset()
+			p.inlineBuf.Reset()
+		}
+	case "v":
+		if p.inCell {
+			p.inVal = true
+		}
+	case "is":
+		if p.inCell {
+			p.inInline = true
+		}
+	case "t":
+		if p.inInline {
+			p.inInlineT = true
+		}
+	}
+}
+
+func (p *worksheetParser) charData(cd xml.CharData) {
+	if p.inVal {
+		writeCapped(&p.valBuf, cd, maxXLSXCellBytes)
+	} else if p.inInlineT {
+		writeCapped(&p.inlineBuf, cd, maxXLSXCellBytes)
+	}
+}
+
+func (p *worksheetParser) end(ee xml.EndElement) {
+	switch ee.Name.Local {
+	case "t":
+		p.inInlineT = false
+	case "is":
+		p.inInline = false
+		p.inInlineT = false
+	case "v":
+		p.inVal = false
+	case "c":
+		if p.inCell {
+			p.cur.Value = p.valBuf.String()
+			p.cur.Inline = p.inlineBuf.String()
+			p.cells = append(p.cells, p.cur)
+			p.inCell, p.inVal, p.inInline, p.inInlineT = false, false, false, false
+		}
+	case "row":
+		if p.inRow {
+			rec := decodeRow(p.cells, p.shared, p.dateXf, p.date1904)
+			if !emptyRow(rec) {
+				p.rows = append(p.rows, rec)
+			}
+			p.inRow = false
+		}
+	}
+}
+
+func writeCapped(sb *strings.Builder, data []byte, limit int) {
+	rem := limit - sb.Len()
+	if rem <= 0 {
+		return
+	}
+	if len(data) > rem {
+		data = data[:rem]
+	}
+	sb.Write(data)
 }
 
 func decodeRow(cells []xmlCell, shared []string, dateXf []bool, date1904 bool) []string {
@@ -309,7 +242,7 @@ func resolveCell(c xmlCell, shared []string, dateXf []bool, date1904 bool) strin
 		}
 		return ""
 	case "inlineStr":
-		return trimCell(c.Inline.T)
+		return trimCell(c.Inline)
 	case "b":
 		if strings.TrimSpace(c.Value) == "1" {
 			return "TRUE"
@@ -353,13 +286,4 @@ func colIndex(ref string) int {
 		return -1
 	}
 	return col - 1
-}
-
-func xmlAttr(se xml.StartElement, local string) string {
-	for _, a := range se.Attr {
-		if a.Name.Local == local {
-			return a.Value
-		}
-	}
-	return ""
 }

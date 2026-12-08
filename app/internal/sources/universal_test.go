@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/tobias-nawa/tona/app/internal/extract"
+	"github.com/tobias-nawa/tona/app/internal/parseclient"
 )
 
 func makeSourceZip(t *testing.T, parts map[string]string) []byte {
@@ -95,5 +96,82 @@ func TestSourcesSVGAndAudioAndEncrypted(t *testing.T) {
 		[]byte{'E', 0, 'n', 0, 'c', 0, 'r', 0, 'y', 0, 'p', 0, 't', 0, 'e', 0, 'd', 0, 'P', 0, 'a', 0, 'c', 0, 'k', 0, 'a', 0, 'g', 0, 'e', 0}...)
 	if _, err := s.AddContext(context.Background(), "locked.docx", Uploaded, "Uploaded from this PC", bytes.NewReader(ole2)); !errors.Is(err, extract.ErrPasswordProtected) {
 		t.Fatalf("expected ErrPasswordProtected, got %v", err)
+	}
+}
+
+type fakeSourceParser struct {
+	calls []parseclient.Kind
+	fn    func(kind parseclient.Kind, data []byte) (*parseclient.Result, error)
+}
+
+func (f *fakeSourceParser) Parse(_ context.Context, kind parseclient.Kind, data []byte) (*parseclient.Result, error) {
+	f.calls = append(f.calls, kind)
+	return f.fn(kind, data)
+}
+
+func TestSourcesRoutesOfficeThroughSandboxedParserFirst(t *testing.T) {
+	s, _ := open(t)
+	fp := &fakeSourceParser{
+		fn: func(kind parseclient.Kind, _ []byte) (*parseclient.Result, error) {
+			return &parseclient.Result{
+				Kind:  string(kind),
+				Pages: []parseclient.Page{{N: 1, Text: "Sandboxed source " + string(kind)}},
+			}, nil
+		},
+	}
+	s.Parser = fp
+
+	cases := []struct {
+		file string
+		want parseclient.Kind
+	}{
+		{"memo.docx", parseclient.DOCX},
+		{"sales.xlsx", parseclient.XLSX},
+		{"budget.ods", parseclient.ODS},
+		{"guide.epub", parseclient.EPUB},
+		{"notes.rtf", parseclient.RTF},
+	}
+	for _, tc := range cases {
+		src, err := s.AddContext(context.Background(), tc.file, Uploaded, "Uploaded from this PC", strings.NewReader("stub-bytes"))
+		if err != nil || !src.HasText {
+			t.Fatalf("add %s failed: err=%v src=%+v", tc.file, err, src)
+		}
+		txt, err := s.Text(src.ID)
+		if err != nil || !strings.Contains(txt, "Sandboxed source "+string(tc.want)) {
+			t.Fatalf("%s text mismatch: err=%v txt=%q", tc.file, err, txt)
+		}
+	}
+	if len(fp.calls) != len(cases) {
+		t.Fatalf("parser called %d times, want %d: %v", len(fp.calls), len(cases), fp.calls)
+	}
+	for i, tc := range cases {
+		if fp.calls[i] != tc.want {
+			t.Fatalf("call %d kind = %q, want %q", i, fp.calls[i], tc.want)
+		}
+	}
+
+	// Unsupported format (.svg) must bypass Parser.Parse and use pure-Go extract.
+	srcSVG, err := s.AddContext(context.Background(), "diagram.svg", Uploaded, "Uploaded from this PC", strings.NewReader(`<svg><text>PureGoSVG</text></svg>`))
+	if err != nil || !srcSVG.HasText || len(fp.calls) != len(cases) {
+		t.Fatalf("svg should bypass parser: err=%v calls=%d src=%+v", err, len(fp.calls), srcSVG)
+	}
+}
+
+func TestSourcesFallbackToPureGoOnErrNoSandbox(t *testing.T) {
+	s, _ := open(t)
+	s.Parser = &fakeSourceParser{
+		fn: func(_ parseclient.Kind, _ []byte) (*parseclient.Result, error) {
+			return nil, parseclient.ErrNoSandbox
+		},
+	}
+	docx := makeSourceZip(t, map[string]string{
+		"word/document.xml": `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Fallback Source OK</w:t></w:r></w:p></w:body></w:document>`,
+	})
+	fbSrc, err := s.AddContext(context.Background(), "fallback.docx", Uploaded, "Uploaded from this PC", bytes.NewReader(docx))
+	if err != nil || !fbSrc.HasText {
+		t.Fatalf("ErrNoSandbox fallback failed: err=%v src=%+v", err, fbSrc)
+	}
+	if txt, err := s.Text(fbSrc.ID); err != nil || !strings.Contains(txt, "Fallback Source OK") {
+		t.Fatalf("fallback text mismatch: err=%v txt=%q", err, txt)
 	}
 }

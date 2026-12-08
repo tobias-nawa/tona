@@ -11,9 +11,12 @@ import (
 )
 
 const (
-	maxODSCols   = 256
-	maxODSRows   = 50000
-	maxODSSheets = 64
+	maxODSCols       = 256
+	maxODSRows       = 50000
+	maxODSSheets     = 64
+	maxODSTotalCells = 200_000
+	maxODSTotalBytes = 4 << 20
+	maxODSCellBytes  = 8192
 )
 
 // ExtractODSSheets parses all worksheets of a LibreOffice Calc .ods file using pure Go stdlib.
@@ -40,11 +43,17 @@ func extractODSResult(data []byte) (*Result, error) {
 	}
 	var sb strings.Builder
 	for _, sh := range sheets {
+		if sb.Len() >= maxExtractedText {
+			break
+		}
 		if len(sh.Rows) == 0 {
 			continue
 		}
 		fmt.Fprintf(&sb, "## Sheet %s\n\n", sh.Name)
 		for i, row := range sh.Rows {
+			if sb.Len() >= maxExtractedText {
+				break
+			}
 			sb.WriteString(formatPipeRow(row) + "\n")
 			if i == 0 {
 				sb.WriteString("|" + strings.Repeat(" --- |", len(row)) + "\n")
@@ -60,10 +69,13 @@ func extractODSResult(data []byte) (*Result, error) {
 }
 
 type odsReader struct {
-	x      *safeXML
-	sheets []SheetData
-	cur    *SheetData
-	pad    int
+	x          *safeXML
+	sheets     []SheetData
+	cur        *SheetData
+	pad        int
+	totalCells int
+	totalBytes int
+	capped     bool
 }
 
 func (o *odsReader) finishTable() {
@@ -76,7 +88,7 @@ func (o *odsReader) finishTable() {
 func (o *odsReader) run() error {
 	var row []string
 	rowRep := 1
-	for {
+	for !o.capped {
 		tok, err := o.x.next()
 		if errors.Is(err, io.EOF) {
 			return nil
@@ -95,6 +107,7 @@ func (o *odsReader) run() error {
 			}
 		}
 	}
+	return nil
 }
 
 func (o *odsReader) start(se xml.StartElement, row *[]string, rowRep *int) error {
@@ -127,13 +140,24 @@ func (o *odsReader) start(se xml.StartElement, row *[]string, rowRep *int) error
 }
 
 func (o *odsReader) appendRow(row []string, rep int) {
-	if odsRowEmpty(row) {
+	if odsRowEmpty(row) || o.capped {
 		return
 	}
+	rowBytes := 0
+	for _, c := range row {
+		rowBytes += len(c)
+	}
+	rowCells := len(row)
 	for rep > 0 && len(o.cur.Rows) < maxODSRows {
+		if o.totalCells+rowCells > maxODSTotalCells || o.totalBytes+rowBytes > maxODSTotalBytes {
+			o.capped = true
+			return
+		}
 		cp := make([]string, len(row))
 		copy(cp, row)
 		o.cur.Rows = append(o.cur.Rows, cp)
+		o.totalCells += rowCells
+		o.totalBytes += rowBytes
 		rep--
 	}
 }
@@ -146,7 +170,7 @@ func (o *odsReader) readCell(se xml.StartElement, row []string) ([]string, error
 		return row, err
 	}
 	if typed != "" {
-		text = typed
+		text = clipText(typed, maxODSCellBytes)
 	}
 	if text == "" {
 		o.pad = min(o.pad+n, maxODSCols)
@@ -155,6 +179,7 @@ func (o *odsReader) readCell(se xml.StartElement, row []string) ([]string, error
 	for ; o.pad > 0 && len(row) < maxODSCols; o.pad-- {
 		row = append(row, "")
 	}
+	o.pad = 0
 	for ; n > 0 && len(row) < maxODSCols; n-- {
 		row = append(row, text)
 	}
@@ -199,7 +224,10 @@ func (o *odsReader) readCellParas() (string, error) {
 				sb.WriteByte('\t')
 			}
 		case xml.CharData:
-			if sb.Len() < 8192 {
+			if rem := maxODSCellBytes - sb.Len(); rem > 0 {
+				if len(v) > rem {
+					v = v[:rem]
+				}
 				sb.Write(v)
 			}
 		}

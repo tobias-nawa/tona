@@ -3,6 +3,8 @@
 package documents
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -11,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tobias-nawa/tona/app/internal/extract"
 	"github.com/tobias-nawa/tona/app/internal/parseclient"
 )
 
@@ -319,24 +322,62 @@ func (s *Store) attachTabularToPDF(pdfDoc Document, origName string, data []byte
 
 func isTabularExt(name string) bool {
 	switch strings.ToLower(filepath.Ext(name)) {
-	case ".csv", ".tsv", ".xlsx", ".ods":
+	case ".csv", ".tsv", ".xlsx", ".xlsm", ".ods":
 		return true
 	default:
 		return false
 	}
 }
 
-func (s *Store) ingestTabular(cleanName string, data []byte) (Document, bool, error) {
-	bill, err := ParseTabularBill(cleanName, data)
-	if err != nil || len(bill.Items) == 0 {
-		return Document{}, false, nil
+func (s *Store) ingestTabular(ctx context.Context, cleanName string, data []byte, parser Parser) (Document, bool, *parseclient.Result, error) {
+	if extract.IsEncryptedOffice(data) {
+		return Document{}, false, nil, nil
+	}
+	bill, preParsed, parseErr := parseTabularWithSandbox(ctx, cleanName, data, parser)
+	if parseErr != nil {
+		return Document{}, false, nil, parseErr
+	}
+	if len(bill.Items) == 0 {
+		return Document{}, false, preParsed, nil
 	}
 	if existing, ok := s.findMatchingPDFForTabular(bill); ok {
 		paired, err := s.attachTabularToPDF(existing, cleanName, data, bill)
-		return paired, true, err
+		return paired, true, nil, err
 	}
 	doc, err := s.createStandaloneTabularDoc(cleanName, data, bill)
-	return doc, true, err
+	return doc, true, nil, err
+}
+
+func parseTabularWithSandbox(ctx context.Context, cleanName string, data []byte, parser Parser) (TabularBill, *parseclient.Result, error) {
+	if parser != nil {
+		if kind, ok := parseclient.KindOf(cleanName); ok {
+			res, err := parser.Parse(ctx, kind, data)
+			if err == nil {
+				bill, _ := tabularBillFromParseResult(cleanName, res)
+				return bill, res, nil
+			}
+			if !errors.Is(err, parseclient.ErrNoSandbox) {
+				return TabularBill{}, nil, err
+			}
+		}
+	}
+	bill, err := ParseTabularBill(cleanName, data)
+	if err != nil {
+		return TabularBill{}, nil, nil
+	}
+	return bill, nil, nil
+}
+
+func tabularBillFromParseResult(filename string, res *parseclient.Result) (TabularBill, error) {
+	if res == nil {
+		return TabularBill{}, errors.New("empty parse result")
+	}
+	for _, sh := range res.Sheets {
+		if len(sh.Rows) > 0 {
+			return MapRowsToLineItems(sh.Rows, filename)
+		}
+	}
+	return TabularBill{}, errors.New("parse result contains no sheet rows")
 }
 
 func (s *Store) createStandaloneTabularDoc(cleanName string, data []byte, bill TabularBill) (Document, error) {
