@@ -1,7 +1,11 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Frame-rate coalescing, stream state helpers, and user-friendly scroll pinning for SSE token streams.
+// Frame-rate coalescing, incremental streaming Markdown, stream state helpers, and scroll pinning.
 import { thinkingBlock } from "./chat-render.js";
+import { renderMarkdown } from "./markdown.js";
+
+const EMPTY_LINKS = new Map();
+const MD_RENDER_INTERVAL_MS = 100;
 
 // createStreamCoalescer batches high-frequency stream deltas to at most one DOM update per animation frame.
 export function createStreamCoalescer(onFlush) {
@@ -14,7 +18,7 @@ export function createStreamCoalescer(onFlush) {
       return;
     }
     dirty = false;
-    onFlush();
+    onFlush(false);
   };
 
   return {
@@ -31,7 +35,9 @@ export function createStreamCoalescer(onFlush) {
       }
       if (dirty) {
         dirty = false;
-        onFlush();
+        onFlush(true);
+      } else {
+        onFlush(true);
       }
     },
     cancel() {
@@ -136,26 +142,59 @@ export function queueStreamDelta(state, data) {
   }
 }
 
-export function flushStreamDelta(state, thinkLabels, onScroll) {
+export function flushStreamDelta(state, thinkLabels, onScroll, force = false) {
+  if (force && state.mdTimer) {
+    clearTimeout(state.mdTimer);
+    state.mdTimer = 0;
+  }
   if (!state.dirtyReasoning && !state.dirtyText) {
     return;
   }
   clearAnswerPrefill(state);
   if (state.dirtyReasoning) {
-    if (!state.answer.thinking) {
-      state.thinkStart = performance.now();
-      state.answer.thinking = thinkingBlock("", true, "Thinking...");
-      state.answer.li.prepend(state.answer.thinking);
-    }
-    state.answer.thinking.lastChild.textContent = state.reasoning;
-    state.dirtyReasoning = false;
+    updateStreamingThinking(state);
   }
   if (state.dirtyText) {
-    finishAnswerThinking(state, thinkLabels);
-    state.answer.text.textContent = state.text;
-    state.dirtyText = false;
+    updateStreamingMarkdown(state, thinkLabels, force);
   }
   onScroll();
+}
+
+function updateStreamingThinking(state) {
+  if (!state.answer.thinking) {
+    state.thinkStart = performance.now();
+    state.answer.thinking = thinkingBlock("", true, "Thinking...");
+    state.answer.li.prepend(state.answer.thinking);
+  }
+  const body = state.answer.thinking.lastChild;
+  const atBottom = body.scrollHeight - body.scrollTop - body.clientHeight < 36;
+  body.textContent = state.reasoning;
+  if (atBottom) {
+    body.scrollTop = body.scrollHeight;
+  }
+  state.dirtyReasoning = false;
+}
+
+function updateStreamingMarkdown(state, thinkLabels, force) {
+  finishAnswerThinking(state, thinkLabels);
+  const now = performance.now();
+  const wait = state.lastMdRender ? MD_RENDER_INTERVAL_MS - (now - state.lastMdRender) : 0;
+  if (!force && wait > 0) {
+    if (!state.mdTimer) {
+      state.mdTimer = setTimeout(() => {
+        state.mdTimer = 0;
+        state.coalescer.schedule();
+      }, wait);
+    }
+    return;
+  }
+  if (state.mdTimer) {
+    clearTimeout(state.mdTimer);
+    state.mdTimer = 0;
+  }
+  state.lastMdRender = now;
+  state.dirtyText = false;
+  state.answer.text.replaceChildren(renderMarkdown(state.text, EMPTY_LINKS, () => {}));
 }
 
 export function newStreamState(fields, thinkLabels, onScroll) {
@@ -167,11 +206,13 @@ export function newStreamState(fields, thinkLabels, onScroll) {
     reasoning: "",
     dirtyText: false,
     dirtyReasoning: false,
+    lastMdRender: 0,
+    mdTimer: 0,
     keepCard: false,
     thinkStart: 0,
     thinkDone: false,
     coalescer: null,
   };
-  state.coalescer = createStreamCoalescer(() => flushStreamDelta(state, thinkLabels, onScroll));
+  state.coalescer = createStreamCoalescer((force) => flushStreamDelta(state, thinkLabels, onScroll, force));
   return state;
 }

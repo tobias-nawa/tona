@@ -17,25 +17,26 @@ def _no_hscroll(page, view: str) -> None:
 
 
 def test_live_status_and_prefill(env) -> None:
-    """Sidebar footer shows Idle -> Running -> Idle and Stopped when down; prefill dots disappear on first token."""
+    """Sidebar footer stays quiet when Idle, shows Running while streaming and Stopped when down."""
     env.fx.engine("slow")
     page = env.open()
     if not env.phone:
         wait_until(lambda: page.get_attribute("#rail-status", "data-state") == "idle", "rail status starts Idle")
-        expect(page.inner_text("#rail-status-text") == "Idle", "label reads Idle")
+        expect(page.locator("#rail-status").is_hidden(), "idle rail status stays hidden per design guide")
 
     page.fill("#input", "First slow question")
     page.click("#send")
     page.wait_for_selector("li.msg.assistant.is-prefilling .prefill-dots", timeout=15000)
     if not env.phone:
+        expect(page.locator("#rail-status").is_visible(), "running rail status is visible")
         expect(page.get_attribute("#rail-status", "data-state") == "running", "rail status turns Running")
         expect(page.inner_text("#rail-status-text") == "Running", "label reads Running")
 
-    # Once the first delta arrives, prefill dots clear and streaming text appears with aria-busy cursor.
+    # Once the first delta arrives, prefill dots clear and streaming Markdown renders with aria-busy cursor.
     wait_until(
         lambda: (
             page.locator("li.msg.assistant[aria-busy='true'] .stream-text").count() == 1
-            and "Answer " in page.inner_text("#messages")
+            and "Answer" in page.inner_text("#messages")
             and page.locator(".prefill-dots").count() == 0
         ),
         "prefill clears on first delta while streaming",
@@ -44,12 +45,14 @@ def test_live_status_and_prefill(env) -> None:
     wait_until(lambda: page.locator("li.msg.assistant[aria-busy='true']").count() == 0, "busy clears after stream")
     if not env.phone:
         expect(page.get_attribute("#rail-status", "data-state") == "idle", "rail status returns to Idle")
+        expect(page.locator("#rail-status").is_hidden(), "idle rail status hides again after stream")
 
     env.fx.engine("down")
     page.reload()
     page.wait_for_selector("#engine-banner:not([hidden])", timeout=15000)
     if not env.phone:
         wait_until(lambda: page.get_attribute("#rail-status", "data-state") == "stopped", "rail status shows Stopped")
+        expect(page.locator("#rail-status").is_visible(), "stopped rail status is visible")
         expect(page.inner_text("#rail-status-text") == "Stopped", "label reads Stopped")
 
 

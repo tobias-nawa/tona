@@ -150,6 +150,7 @@
         <div class="panel-head phone">
           <h2>Documents</h2>
           <div class="panel-head-acts">
+            <button id="scheduled-open-documents" class="plain" type="button">Scheduled <span class="sched-count-phone" hidden></span></button>
             <button id="search-open-documents" class="plain" type="button">Search</button>
             <button id="settings-open-documents" class="plain" type="button">Settings</button>
           </div>
@@ -181,6 +182,7 @@
         <div class="panel-head phone">
           <h2>Sources</h2>
           <div class="panel-head-acts">
+            <button id="scheduled-open-sources" class="plain" type="button">Scheduled <span class="sched-count-phone" hidden></span></button>
             <button id="search-open-sources" class="plain" type="button">Search</button>
             <button id="settings-open-sources" class="plain" type="button">Settings</button>
           </div>
@@ -326,7 +328,7 @@
         <textarea id="input" rows="1" placeholder="Ask anything..." autocomplete="off"></textarea>
         <div class="compose-foot">
           <div class="compose-tools">
-            <input id="attach-input" class="sr" type="file" multiple accept="image/png,image/jpeg,image/gif,audio/*,.wav,.mp3,.m4a,.ogg,.flac,.mp4,.webm,.xlsx,.xlsm,.csv,.tsv,.txt,.md,.markdown,.json,.yaml,.yml,.toml,.xml,.go,.rs,.py,.js,.ts,.tsx,.jsx,.c,.h,.cpp,.hpp,.sh,.sql,.html,.css">
+            <input id="attach-input" class="sr" type="file" multiple accept="image/png,image/jpeg,image/gif,image/webp,audio/*,.wav,.mp3,.m4a,.ogg,.flac,.mp4,.webm,.xlsx,.xlsm,.csv,.tsv,.txt,.md,.markdown,.json,.yaml,.yml,.toml,.xml,.go,.rs,.py,.js,.ts,.tsx,.jsx,.c,.h,.cpp,.hpp,.sh,.sql,.html,.css">
             <button id="attach-btn" class="icon-btn attach-btn" type="button" title="Attach image, spreadsheet, text, or audio file" aria-label="Attach image, spreadsheet, text, or audio file">
               <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.44 11.05 12.25 20.24a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
             </button>
@@ -486,6 +488,7 @@
       </div>
       <p id="doc-detail-path" class="doc-path"></p>
       <p id="doc-detail-error" class="doc-err" hidden></p>
+      <p id="doc-ocr-status" class="doc-ocr-note" role="status" hidden></p>
       <div id="doc-dup-banner" class="doc-dup-banner" hidden>
         <p id="doc-dup-text" class="doc-dup-text"></p>
         <div class="doc-row-actions">
@@ -532,7 +535,7 @@
       <p id="cv-notice" class="notice" role="alert" hidden></p>
       <div id="cv-blocks" class="cvblocks"></div>
       <p id="cv-empty" class="muted small">Documents and artifacts from this chat will appear here.</p>
-      <button id="cv-add" class="add" type="button" disabled>+ Add text, table, image, or audio</button>
+      <button id="cv-add" class="add" type="button" disabled>+ Add block (text, table, chart, media)</button>
       <button id="cv-deleted" class="textlink small cv-del" type="button" hidden>Deleted blocks</button>
     </div>
   </aside>
@@ -707,9 +710,9 @@
 </dialog>
 
 <dialog id="search-dialog" class="wide search" aria-label="Search">
-  <label for="search-input" class="sr">Search notes and chats</label>
-  <input id="search-input" type="search" placeholder="Search notes and chats" autocomplete="off" maxlength="200">
-  <div id="search-results" class="results" aria-live="polite"><p class="muted">Type to search your notes and chats.</p></div>
+  <label for="search-input" class="sr">Search notes, chats, and documents</label>
+  <input id="search-input" type="search" placeholder="Search notes, chats, and documents" autocomplete="off" maxlength="200">
+  <div id="search-results" class="results" aria-live="polite"><p class="muted">Type to search your notes, chats, and documents.</p></div>
   <div class="btns"><button id="search-close" class="ghost" type="button">Close</button></div>
 </dialog>
 
@@ -739,7 +742,7 @@
   <p id="cv-notice-sheet" class="notice" role="alert" hidden></p>
   <div id="cv-blocks-sheet" class="cvblocks"></div>
   <p id="cv-empty-sheet" class="muted small">Documents and artifacts from this chat will appear here.</p>
-  <button id="cv-add-sheet" class="add" type="button" disabled>+ Add text, table, image, or audio</button>
+  <button id="cv-add-sheet" class="add" type="button" disabled>+ Add block (text, table, chart, media)</button>
   <button id="cv-deleted-sheet" class="textlink small cv-del" type="button" hidden>Deleted blocks</button>
   <button class="bigbtn ghost" type="button" data-close>Close</button>
 </dialog>

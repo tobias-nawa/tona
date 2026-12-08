@@ -247,6 +247,10 @@ async function openHit(hit, pick) {
     pick("documents");
     await docs.show();
     await docs.open(hit.src, true);
+  } else if (hit.kind === "source") {
+    pick("sources");
+    await sources.show();
+    await sources.pick(hit.src);
   }
 }
 
@@ -325,6 +329,8 @@ function chrome() {
   $("back").addEventListener("click", () => screen("list"));
   $("scheduled-open-phone").addEventListener("click", () => scheduled.openView(""));
   $("scheduled-open-notes").addEventListener("click", () => scheduled.openView(""));
+  $("scheduled-open-documents").addEventListener("click", () => scheduled.openView(""));
+  $("scheduled-open-sources").addEventListener("click", () => scheduled.openView(""));
   $("settings-open-phone").addEventListener("click", openSettings);
   $("settings-open-notes").addEventListener("click", openSettings);
   $("settings-open-documents").addEventListener("click", openSettings);
@@ -398,6 +404,9 @@ async function start() {
   chrome();
   $("new-chat").addEventListener("click", newChat);
   document.addEventListener("keydown", (ev) => {
+    if (ev.defaultPrevented) {
+      return;
+    }
     if (ev.key === "Escape" && !document.querySelector("dialog[open]")) {
       if (view.stop()) {
         ev.preventDefault();

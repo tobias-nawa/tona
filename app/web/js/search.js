@@ -3,6 +3,7 @@
 // One search field for everything (Ctrl+K): notes and chats now, sources and code later. Hits show while typing, a few
 // per group; Enter opens the first one. The server answers from its index, so a hit is never older than the last save.
 import { api } from "./api.js";
+import { isApplePlatform } from "./chat-actions.js";
 
 const $ = (id) => document.getElementById(id);
 const GROUPS = [
@@ -27,6 +28,14 @@ export class Search {
   }
 
   wire() {
+    if (isApplePlatform()) {
+      const btn = $("search-open");
+      const kbd = btn?.querySelector(".nav-kbd");
+      if (kbd) {
+        kbd.textContent = "\u2318K";
+      }
+      btn?.setAttribute("aria-keyshortcuts", "Meta+K");
+    }
     document.addEventListener("keydown", (ev) => {
       if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "k") {
         ev.preventDefault();
@@ -90,7 +99,7 @@ export class Search {
   show(hits, query) {
     this.hits = [];
     if (!query) {
-      this.message("Type to search your notes and chats.");
+      this.message("Type to search your notes, chats, and documents.");
       return;
     }
     if (hits.length === 0) {

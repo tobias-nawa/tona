@@ -91,6 +91,7 @@ func TestAttachmentValidationRejectsBadInputs(t *testing.T) {
 	}{
 		{"svg rejected", `{"content":"hi","attachments":[{"name":"x.svg","kind":"image","mime":"image/svg+xml","data_url":"data:image/svg+xml;base64,PHN2Zz48L3N2Zz4="}]}`},
 		{"spoofed png magic", `{"content":"hi","attachments":[{"name":"x.png","kind":"image","mime":"image/png","data_url":"data:image/png;base64,aGVsbG8="}]}`},
+		{"spoofed webp magic", `{"content":"hi","attachments":[{"name":"x.webp","kind":"image","mime":"image/webp","data_url":"data:image/webp;base64,aGVsbG8="}]}`},
 		{"nul byte in text", `{"content":"hi","attachments":[{"name":"a.txt","kind":"text","mime":"text/plain","text":"abc\u0000def"}]}`},
 		{"too many attachments", `{"content":"hi","attachments":[{"name":"1.txt","kind":"text","mime":"text/plain","text":"a"},{"name":"2.txt","kind":"text","mime":"text/plain","text":"a"},{"name":"3.txt","kind":"text","mime":"text/plain","text":"a"},{"name":"4.txt","kind":"text","mime":"text/plain","text":"a"},{"name":"5.txt","kind":"text","mime":"text/plain","text":"a"}]}`},
 		{"unknown kind", `{"content":"hi","attachments":[{"name":"a.bin","kind":"binary","mime":"application/octet-stream","text":"a"}]}`},
@@ -100,5 +101,16 @@ func TestAttachmentValidationRejectsBadInputs(t *testing.T) {
 		if res["error"] != "bad_attachment" {
 			t.Errorf("%s: expected bad_attachment, got %v", tc.name, res)
 		}
+	}
+}
+
+func TestWebPImageAttachmentAccepted(t *testing.T) {
+	tinyWebP := []byte{'R', 'I', 'F', 'F', 0x04, 0, 0, 0, 'W', 'E', 'B', 'P'}
+	dataURL := "data:image/webp;base64," + base64.StdEncoding.EncodeToString(tinyWebP)
+	val, err := validateAttachments([]rawAttachment{{
+		Name: "photo.webp", Kind: "image", Mime: "image/webp", DataURL: dataURL,
+	}}, nil)
+	if err != nil || len(val.meta) != 1 || val.meta[0].Mime != "image/webp" {
+		t.Fatalf("valid WebP rejected: val=%+v err=%v", val, err)
 	}
 }

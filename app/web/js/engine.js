@@ -28,7 +28,10 @@ function engineState(s) {
   if (s.error) {
     return s.error;
   }
-  const base = s.n_ctx ? `ready, context ${s.n_ctx} tokens` : "ready";
+  let base = s.n_ctx ? `ready, context ${s.n_ctx} tokens` : "ready";
+  if (s.lookback_enabled) {
+    base = `${base} · Lookback active`;
+  }
   if (s.coding_active) {
     return s.coding_project ? `${base} · coding active (${s.coding_project})` : `${base} · coding active`;
   }
@@ -148,7 +151,7 @@ export class EngineControl {
     btn.dataset.state = state;
     label.textContent = STATUS_LABELS[state];
     btn.title = state === "coding" && this.codingProject ? `Coding active (${this.codingProject})` : "Engine status";
-    btn.hidden = false;
+    btn.hidden = state === "idle";
   }
 
   async begin(call) {

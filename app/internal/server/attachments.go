@@ -47,6 +47,7 @@ var allowedImageMimes = map[string]bool{
 	"image/png":  true,
 	"image/jpeg": true,
 	"image/gif":  true,
+	"image/webp": true,
 }
 
 func validateAttachments(items []rawAttachment, srcStore *sources.Store) (validatedAttachments, error) {
@@ -129,7 +130,7 @@ func validateSpreadsheet(it rawAttachment, srcStore *sources.Store) (chats.Attac
 func validateImage(it rawAttachment) (chats.Attachment, string, error) {
 	mime := strings.ToLower(strings.TrimSpace(it.Mime))
 	if !allowedImageMimes[mime] {
-		return chats.Attachment{}, "", errors.New("only PNG, JPEG, and GIF images are supported")
+		return chats.Attachment{}, "", errors.New("only PNG, JPEG, GIF, and WebP images are supported")
 	}
 	prefix := "data:" + mime + ";base64,"
 	if !strings.HasPrefix(it.DataURL, prefix) {
@@ -158,6 +159,8 @@ func matchesImageMagic(mime string, raw []byte) bool {
 		return len(raw) >= 3 && raw[0] == 0xff && raw[1] == 0xd8 && raw[2] == 0xff
 	case "image/gif":
 		return len(raw) >= 6 && (bytes.HasPrefix(raw, []byte("GIF87a")) || bytes.HasPrefix(raw, []byte("GIF89a")))
+	case "image/webp":
+		return len(raw) >= 12 && bytes.Equal(raw[:4], []byte("RIFF")) && bytes.Equal(raw[8:12], []byte("WEBP"))
 	default:
 		return false
 	}
