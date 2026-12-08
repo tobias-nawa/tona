@@ -90,6 +90,7 @@ func New(cfg Config) http.Handler {
 	s.sourceRoutes(mux)
 	s.canvasRoutes(mux)
 	s.webSearchRoutes(mux)
+	s.knowledgeRoutes(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "No such API route.")
 	})

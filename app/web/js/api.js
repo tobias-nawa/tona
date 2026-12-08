@@ -292,3 +292,8 @@ export const webSearchApi = {
   setSettings: (autoApprove) => json("PUT", "/api/web-search/settings", { auto_approve_search: autoApprove }),
   resolve: (id, body) => json("POST", `/api/web-search/approvals/${sid(id)}`, body),
 };
+
+// Lookback v2 knowledge graph (#113).
+export const knowledgeApi = {
+  graph: (includePersisted = true) => json("GET", `/api/knowledge/graph?include_persisted=${includePersisted ? "1" : "0"}`),
+};

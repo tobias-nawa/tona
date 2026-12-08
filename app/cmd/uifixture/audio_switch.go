@@ -31,6 +31,9 @@ func (e *fakeEngine) handleRoute(w http.ResponseWriter, r *http.Request, state s
 	case "/v1/audio/transcriptions":
 		e.handleAudio(w, r, state)
 		return true
+	case "/tona/v1/context/ledger":
+		e.handleLedger(w, state)
+		return true
 	default:
 		return false
 	}

@@ -16,6 +16,7 @@
 <link rel="stylesheet" href="/web-search.css">
 <link rel="stylesheet" href="/scheduled-jobs.css">
 <link rel="stylesheet" href="/thinking.css">
+<link rel="stylesheet" href="/graph.css">
 <script type="module" src="/js/main.js"></script>
 </head>
 <body>
@@ -105,6 +106,10 @@
         <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
         <span class="nav-label">Scheduled</span>
         <span id="scheduled-count" class="sched-count" hidden></span>
+      </button>
+      <button id="knowledge-open" class="nav-row" type="button" hidden>
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.5"/><circle cx="5" cy="6" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="18" r="2"/><path d="M10 10.5 6.6 7.4M14 10.5l3.4-3.1M10 13.5l-3.4 3.1M14 13.5l3.4 3.1"/></svg>
+        <span class="nav-label">Knowledge</span>
       </button>
     </div>
 
@@ -564,6 +569,69 @@
       <p id="sched-notice" class="notice sched-notice" role="alert" hidden></p>
       <ul id="sched-list" class="sched-list" aria-label="Scheduled entries"></ul>
       <p id="sched-empty" class="welcome" hidden>Nothing scheduled here yet.</p>
+    </div>
+  </section>
+
+  <section id="knowledge-main" class="kg-main" aria-labelledby="kg-heading">
+    <header class="kg-bar">
+      <div class="kg-bar-left">
+        <button id="kg-back" class="pback phone" type="button">Menu</button>
+        <h2 id="kg-heading">Knowledge</h2>
+        <span id="kg-stats" class="kg-stats"></span>
+      </div>
+      <div class="kg-bar-controls">
+        <div id="kg-filters" class="kg-filters" role="group" aria-label="Filter knowledge nodes">
+          <button class="chip on" type="button" data-kind="all" aria-pressed="true">All</button>
+          <button class="chip" type="button" data-kind="decisions" aria-pressed="false">Decisions</button>
+          <button class="chip" type="button" data-kind="rules" aria-pressed="false">Rules</button>
+          <button class="chip" type="button" data-kind="tasks" aria-pressed="false">Tasks</button>
+          <button class="chip" type="button" data-kind="files" aria-pressed="false">Files</button>
+        </div>
+        <div class="kg-hist-wrap">
+          <span>Show history</span>
+          <button id="kg-history-toggle" class="toggle kg-toggle" type="button" role="switch" aria-checked="true" aria-label="Show history (superseded entries)">
+            <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
+          </button>
+        </div>
+        <label for="kg-search" class="sr">Filter knowledge graph</label>
+        <input id="kg-search" class="kg-search" type="search" placeholder="Filter nodes..." autocomplete="off" maxlength="80">
+        <div class="kg-zoom" role="group" aria-label="Graph zoom controls">
+          <button id="kg-zoom-out" class="kg-zoom-btn" type="button" title="Zoom out" aria-label="Zoom out">-</button>
+          <button id="kg-zoom-reset" class="kg-zoom-btn" type="button" title="Reset view" aria-label="Reset view">Reset</button>
+          <button id="kg-zoom-in" class="kg-zoom-btn" type="button" title="Zoom in" aria-label="Zoom in">+</button>
+          <button id="kg-refresh" class="icon-btn" type="button" title="Refresh knowledge graph" aria-label="Refresh knowledge graph">
+            <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>
+          </button>
+        </div>
+      </div>
+    </header>
+    <p id="kg-notice" class="notice" role="alert" hidden></p>
+    <div class="kg-body">
+      <div class="kg-stage">
+        <svg id="kg-svg" class="kg-svg" role="img" aria-label="Knowledge graph"></svg>
+        <div id="kg-key" class="kg-key" aria-hidden="true" hidden>
+          <span class="kg-key-item"><span class="kg-swatch kg-swatch-decision"></span>Decision</span>
+          <span class="kg-key-item"><span class="kg-swatch kg-swatch-rule"></span>Rule</span>
+          <span class="kg-key-item"><span class="kg-swatch kg-swatch-goal"></span>Goal</span>
+          <span class="kg-key-item"><span class="kg-swatch kg-swatch-task"></span>Open task</span>
+          <span class="kg-key-item"><span class="kg-swatch kg-swatch-sup"></span>Superseded</span>
+        </div>
+        <div id="kg-empty" class="kg-empty" hidden>
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.5"/><circle cx="5" cy="6" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="18" r="2"/><path d="M10 10.5 6.6 7.4M14 10.5l3.4-3.1M10 13.5l-3.4 3.1M14 13.5l3.4 3.1"/></svg>
+          <h3 id="kg-empty-title">No knowledge entries yet</h3>
+          <p id="kg-empty-copy">Decisions, rules, tasks, and file states appear here automatically as you chat with Lookback enabled.</p>
+          <button id="kg-empty-refresh" class="ghost sm" type="button">Refresh</button>
+        </div>
+      </div>
+      <aside id="kg-inspector" class="kg-inspector" aria-label="Node details" hidden>
+        <div class="kg-insp-bar">
+          <span>Details</span>
+          <button id="kg-insp-close" class="icon-btn" type="button" title="Close details" aria-label="Close details">
+            <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div id="kg-insp-body" class="kg-insp-body"></div>
+      </aside>
     </div>
   </section>
 </main>

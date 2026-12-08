@@ -25,6 +25,7 @@ Releases bundle `tona-app` next to `tona` and `tona-server` on Linux, macOS, and
 | Web search | editable query approval card, automatic privacy guard against local notes and documents, unchanged result-link fetching, arbitrary URL approval, and citable web sources ([Web search](#web-search)) |
 | Canvas | versioned blocks per chat (text, table, chart from spreadsheets, image, audio, transcript, key points), chat functions, SVG/PNG chart export, insert into note, audio time marks ([Canvas](#canvas)) |
 | Scheduled | one-off and recurring reminders, document deadlines, scheduled agent jobs with chat approval, 20-runs/day cap, run history, and 1-click Undo ([Scheduled](#scheduled)) |
+| Knowledge | interactive SVG knowledge graph backed by Lookback v2 (`/api/knowledge/graph`): concentric scopes, files, and typed entries with bi-temporal history arrows and click-through inspector ([Knowledge](#knowledge)) |
 | Engine | Start in the chat banner, Start and Stop in Settings; progress while the model loads; the output and the log tail when a start fails ([Engine control](#engine-control)) |
 | Settings | engine address and state, appearance (`System`, `Light`, `Dark`), forgetting of unused sources, sign out |
 
@@ -136,6 +137,17 @@ Reminders, scheduled agent jobs, and document deadlines share one SQLite store (
 | Agent tool `schedule` | Supports `add`, `list`, `pause`, and `delete`. A simple one-off reminder is created directly; anything recurring or loading a model pauses and shows an inline `Schedule these?` approval card (reads, writes, model, expected duration). Declining leaves zero rows in SQLite. |
 | Safety caps | At most 20 agent job runs per UTC day, at most 10 active agent jobs, and at most 5 items per chat proposal. Running jobs cannot create new scheduled jobs, see only granted permissions, and pause when web search approval is needed. |
 | Run history and undo | Every agent job run is stored in `schedule_runs` with timestamp, model, duration, summary, and a pre-write snapshot; History opens from the job row and offers 1-click Undo to revert note edits cleanly. |
+
+## Knowledge
+
+`Knowledge` in the sidebar renders the engine's Lookback v2 ledger (`GET /tona/v1/context/ledger?include_persisted=1`) through `GET /api/knowledge/graph` (#113).
+
+| Part | Rule |
+|---|---|
+| Concentric layout | Scopes sit at the center, linked files sit on the middle ring, and typed entries (`decision`, `rule`, `goal`, `open_task`, `fact`, `file_state`) sit on the outer ring with deterministic coordinates. |
+| History and filters | `Show history` toggles superseded entries and dashed `superseded_by` arrows; chips filter by `All`, `Decisions`, `Rules`, `Tasks`, or `Files`; search highlights matches and ancestors; controls support wheel zoom, drag pan, and keyboard focus. |
+| Inspector | Clicking a scope, file, or entry opens the detail drawer with full text, status, reason, section and session provenance, linked files, and a clickable `D1 -> D2` replacement chain. |
+| Graceful fallback | When the engine is offline or does not expose the ledger endpoint, the route answers cleanly with `available: false` and shows an empty state instead of an error. |
 
 ## Engine control
 

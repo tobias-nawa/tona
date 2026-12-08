@@ -57,6 +57,7 @@ Dark mode (`app/web/dark.css`) uses matte graphite neutrals (`#111317` canvas, `
 - **Zero white flash under strict CSP:** An external synchronous script (`/js/theme-init.js`) sets `data-theme` on `<html>` before stylesheets paint, paired with native `@media (prefers-color-scheme: dark)` rules and zero inline scripts.
 - **Adaptive favicon and wordmark:** `/icon.svg` (`E2 Nordic Mist Crisp`) and `/icon-dark.svg` (`D1 Deep Navy`) switch via `<link rel="icon" media="(prefers-color-scheme: dark)">`, and the sidebar/sign-in SVG wordmark adapts through CSS classes.
 - **Chart palette (`app/web/charts.css`):** Canvas chart blocks use CSS custom properties (`--chart-0` to `--chart-5`: Petrol `#0f3b3e`, Signal Teal `#0e7c7b`, and slate tones in light mode; `#38bdf8`, `#22a6b3`, `#5ec8e5`, and slate tones in dark mode) with pure DOM SVG elements (strict CSP, zero inline styles) and source/sheet attribution above the quiet `SVG | PNG | Insert into note` footer.
+- **Knowledge graph (`app/web/graph.css`):** The Knowledge view renders concentric scopes, files, and Lookback v2 entries as pure DOM SVG nodes (`createElementNS`, strict CSP) over an achromatic dot-grid canvas (`#ffffff` light / `#111317` dark), paired with dashed superseded history arrows and a collapsible right-hand inspector drawer.
 
 ## Anti-AI-slop rules
 

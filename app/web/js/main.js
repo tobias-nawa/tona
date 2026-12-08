@@ -10,6 +10,7 @@ import { ModelSwitcher } from "./composer-models.js";
 import { ChatList } from "./list.js";
 import { Documents } from "./documents.js";
 import { EngineControl } from "./engine.js";
+import { KnowledgeGraph } from "./graph.js";
 import { Notes } from "./notes.js";
 import { Scheduled } from "./scheduled.js";
 import { Search } from "./search.js";
@@ -62,6 +63,21 @@ const scheduled = new Scheduled({
     }
     await notes.show();
     await notes.open(path);
+  },
+  onBack: () => {
+    if (pickSection) {
+      pickSection("chats");
+    }
+    screen("list");
+  },
+});
+const knowledge = new KnowledgeGraph({
+  onOpenView: () => {
+    if (selectTab) {
+      selectTab("chats");
+    }
+    $("app").dataset.section = "knowledge";
+    screen("knowledge");
   },
   onBack: () => {
     if (pickSection) {
@@ -372,9 +388,11 @@ async function start() {
   }
   $("app").hidden = false;
   $("scheduled-open").hidden = false;
+  $("knowledge-open").hidden = false;
   $("search-open").hidden = false;
   $("settings-open").hidden = false;
   $("scheduled-open").addEventListener("click", () => scheduled.openView(""));
+  $("knowledge-open").addEventListener("click", () => knowledge.openView());
   tabs();
   dialogs();
   chrome();
