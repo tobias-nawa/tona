@@ -82,7 +82,7 @@ void test_up_to_date_changes_nothing() {
     Rig rig("cmd-update-current");
     rig.server.serve_latest(make_release("0.3.0", 3));
     tona::update::ensure_private_root(rig.env.layout);
-    EXPECT(tona::update::save_state(rig.env.layout, {3, false, ""}).empty());
+    EXPECT(tona::update::save_state(rig.env.layout, {.seq = 3, .checks_enabled = false}).empty());
     const auto u = rig.updater();
     EXPECT(rig.run(*u, {}, true) == 0 && has(rig.out.str(), "Up to date"));
     EXPECT(rig.asked.empty() && rig.restarts == 0);
@@ -201,7 +201,8 @@ void test_version_line_reads_state_platform() {
     TempDir dir("cmd-version-plat");
     const fs::path root = dir.path() / "root";
     fs::create_directories(root);
-    EXPECT(up::save_state(up::Layout{root}, {1, false, "linux-x86_64-cuda"}).empty());
+    EXPECT(
+        up::save_state(up::Layout{root}, {.seq = 1, .checks_enabled = false, .platform = "linux-x86_64-cuda"}).empty());
     set_env("TONA_INSTALL_DIR", root.string().c_str());
     const std::string line = tona::client::version_line("/opt/tona/versions/1.0.0/bin/tona");
     EXPECT(has(line, "tona 1.0.0 linux-x86_64-cuda "));

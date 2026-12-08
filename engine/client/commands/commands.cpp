@@ -7,6 +7,8 @@
 
 #include "base/io/httplib_include.h"
 #include "client/commands/commands_internal.h"
+#include "client/commands/licence_app.h"
+#include "client/commands/update_notice.h"
 #include "client/detect_cmd.h"
 #include "client/views/term.h"
 #include "client/views/text.h"
@@ -64,8 +66,8 @@ std::string usage_text() {
            "  tona models get <model> [--yes] [--json]\n"
            "                               download a model: shows its license and size and asks; --json prints one\n"
            "                               event per line (licence, progress, done, error, needs_confirm)\n"
-           "  tona licence <model>         the license of a model: name, link, condition and, once the model is\n"
-           "                               downloaded, the license text stored next to its files\n"
+           "  tona licence [model]         Tona (MIT) and third-party licenses; with <model>: that model's license,\n"
+           "                               link, condition and the license text stored next to its files\n"
            "  tona accept <model>          show the use policy of a model with its license and record that you\n"
            "                               accept it; the download of such a model does not start before\n"
            "  tona use <model> [--yes] [--no-restart]\n"
@@ -240,6 +242,8 @@ std::string model_id_arg(const Offer& offer, const std::string& arg) {
 }
 
 int cmd_licence(const std::vector<std::string>& args, const Env& env, Services& svc, Io& io) {
+    if (args.empty() || (args.size() == 1 && (args[0] == "--app" || args[0] == "tona")))
+        return *io.out << app_licence_text(env), kExitOk;
     if (args.size() != 1) return *io.err << usage_text(), kExitUsage;
     const install::CatalogEntry* e = install::find_entry(model_id_arg(svc.offer(), args[0]));
     if (!e) return *io.err << "tona: unknown model '" << args[0] << "' (tona models lists them)\n", kExitUsage;
@@ -290,12 +294,21 @@ int run_command(const std::vector<std::string>& args, const Env& env, Services& 
         return *io.out << usage_text(), args.empty() ? kExitUsage : kExitOk;
     const std::string& word = args[0];
     const std::vector<std::string> rest(args.begin() + 1, args.end());
-    if (word == "status") return cmd_status(rest, env, svc, io);
-    if (word == "api") return run_api(rest, env, svc, io);
-    if (word == "models") return cmd_models(rest, env, svc, io);
-    if (word == "licence" || word == "license") return cmd_licence(rest, env, svc, io);
-    if (word == "accept") return cmd_accept(rest, env, svc, io);
-    return dispatch_more(word, rest, env, svc, io);
+    int rc = kExitUsage;
+    if (word == "status")
+        rc = cmd_status(rest, env, svc, io);
+    else if (word == "api")
+        rc = run_api(rest, env, svc, io);
+    else if (word == "models")
+        rc = cmd_models(rest, env, svc, io);
+    else if (word == "licence" || word == "license")
+        rc = cmd_licence(rest, env, svc, io);
+    else if (word == "accept")
+        rc = cmd_accept(rest, env, svc, io);
+    else
+        rc = dispatch_more(word, rest, env, svc, io);
+    if (rc != kExitUsage && io.err) maybe_emit_update_notice(args, env, *io.err, io.err_tty);
+    return rc;
 }
 
 }  // namespace tona::client

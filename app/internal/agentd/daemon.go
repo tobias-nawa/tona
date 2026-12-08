@@ -12,10 +12,7 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
-	"strings"
 	"sync"
 	"time"
 
@@ -56,6 +53,7 @@ type Config struct {
 	JobRunner          JobRunner
 	EnsureEngine       EngineStarter
 	OpenURL            func(string) error
+	UpdateStatePath    string
 	TickInterval       time.Duration
 	SleepJumpThreshold time.Duration
 }
@@ -86,12 +84,13 @@ type Daemon struct {
 	started time.Time
 	now     func() time.Time
 
-	mu          sync.Mutex
-	lastWall    time.Time
-	lastMono    time.Time
-	wakeEvents  int
-	notifiedDue map[string]time.Time
-	dispatched  map[string]time.Time
+	mu                  sync.Mutex
+	lastWall            time.Time
+	lastMono            time.Time
+	wakeEvents          int
+	notifiedDue         map[string]time.Time
+	dispatched          map[string]time.Time
+	lastNotifiedVersion string
 }
 
 // New constructs a Daemon from cfg. Caller must provide Store and Policy.
@@ -126,13 +125,14 @@ func New(cfg Config) (*Daemon, error) {
 	}
 	now := time.Now()
 	d := &Daemon{
-		cfg:         cfg,
-		started:     now.UTC(),
-		now:         time.Now,
-		lastWall:    now.UTC().Round(0),
-		lastMono:    now,
-		notifiedDue: map[string]time.Time{},
-		dispatched:  map[string]time.Time{},
+		cfg:                 cfg,
+		started:             now.UTC(),
+		now:                 time.Now,
+		lastWall:            now.UTC().Round(0),
+		lastMono:            now,
+		notifiedDue:         map[string]time.Time{},
+		dispatched:          map[string]time.Time{},
+		lastNotifiedVersion: loadLastNotifiedVersion(cfg.DataDir),
 	}
 	if d.cfg.EnsureEngine == nil {
 		d.cfg.EnsureEngine = d.defaultEnsureEngine
@@ -232,6 +232,7 @@ func (d *Daemon) CatchUp(ctx context.Context) {
 	for _, j := range toRun {
 		d.runAndNotifyAgentJob(ctx, j)
 	}
+	d.checkCachedUpdate(ctx, now)
 	d.updateTray()
 }
 
@@ -266,6 +267,7 @@ func (d *Daemon) Tick(ctx context.Context) {
 	for _, j := range toRun {
 		d.runAndNotifyAgentJob(ctx, j)
 	}
+	d.checkCachedUpdate(ctx, nowUTC)
 	d.updateTray()
 }
 
@@ -475,24 +477,4 @@ func dueItemOf(j schedule.Job) notify.DueItem {
 		Kind:    j.Kind,
 		DueAt:   j.DueAt,
 	}
-}
-
-func openLoopbackURL(raw string) error {
-	if !strings.HasPrefix(raw, "http://127.0.0.1:") && !strings.HasPrefix(raw, "http://localhost:") {
-		return errors.New("refusing to open non-loopback URL")
-	}
-	var cmd *exec.Cmd
-	switch runtime.GOOS {
-	case "windows":
-		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", raw)
-	case "darwin":
-		cmd = exec.Command("open", raw)
-	default:
-		cmd = exec.Command("xdg-open", raw)
-	}
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	go func() { _ = cmd.Wait() }()
-	return nil
 }

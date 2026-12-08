@@ -10,6 +10,7 @@
 #include <map>
 #include <set>
 #include <stdexcept>
+#include <tuple>
 
 #include "third_party/nlohmann/json.hpp"
 #include "update/crypto.h"
@@ -93,24 +94,38 @@ bool valid_rc_suffix(std::string_view suffix) {
     return std::all_of(num.begin(), num.end(), [](char c) { return c >= '0' && c <= '9'; });
 }
 
-bool valid_version(std::string_view v) {
+bool valid_version(std::string_view v) { return is_valid_version(v); }
+
+struct ParsedVersion {
+    uint32_t major = 0;
+    uint32_t minor = 0;
+    uint32_t patch = 0;
+    bool is_rc = false;
+    uint32_t rc = 0;
+};
+
+bool parse_uint(std::string_view s, uint32_t& out) {
+    uint32_t val = 0;
+    const auto [ptr, ec] = std::from_chars(s.data(), s.data() + s.size(), val);
+    if (ec != std::errc{} || ptr != s.data() + s.size()) return false;
+    out = val;
+    return true;
+}
+
+bool parse_version(std::string_view v, ParsedVersion& out) {
+    if (!is_valid_version(v)) return false;
     const size_t dash = v.find('-');
     const std::string_view core = dash == std::string_view::npos ? v : v.substr(0, dash);
-    if (dash != std::string_view::npos && !valid_rc_suffix(v.substr(dash))) return false;
-    int groups = 1;
-    size_t digits = 0;
-    for (const char c : core) {
-        if (c == '.') {
-            if (digits == 0) return false;
-            groups++;
-            digits = 0;
-        } else if (c >= '0' && c <= '9') {
-            if (++digits > 6) return false;
-        } else {
-            return false;
-        }
+    const size_t d1 = core.find('.');
+    const size_t d2 = core.find('.', d1 + 1);
+    if (!parse_uint(core.substr(0, d1), out.major) || !parse_uint(core.substr(d1 + 1, d2 - d1 - 1), out.minor) ||
+        !parse_uint(core.substr(d2 + 1), out.patch))
+        return false;
+    if (dash != std::string_view::npos) {
+        out.is_rc = true;
+        if (!parse_uint(v.substr(dash + 4), out.rc)) return false;
     }
-    return groups == 3 && digits > 0;
+    return true;
 }
 
 std::time_t time_of(const json& obj, const char* key) {
@@ -304,6 +319,36 @@ bool parse_utc_time(std::string_view s, std::time_t& out) {
     if (s != buf) return false;
     out = t;
     return true;
+}
+
+bool is_valid_version(std::string_view v) {
+    const size_t dash = v.find('-');
+    const std::string_view core = dash == std::string_view::npos ? v : v.substr(0, dash);
+    if (dash != std::string_view::npos && !valid_rc_suffix(v.substr(dash))) return false;
+    int groups = 1;
+    size_t digits = 0;
+    for (const char c : core) {
+        if (c == '.') {
+            if (digits == 0) return false;
+            groups++;
+            digits = 0;
+        } else if (c >= '0' && c <= '9') {
+            if (++digits > 6) return false;
+        } else {
+            return false;
+        }
+    }
+    return groups == 3 && digits > 0;
+}
+
+bool is_newer_version(std::string_view candidate, std::string_view current) {
+    ParsedVersion a;
+    ParsedVersion b;
+    if (!parse_version(candidate, a) || !parse_version(current, b)) return false;
+    const auto key = [](const ParsedVersion& p) {
+        return std::tuple{p.major, p.minor, p.patch, p.is_rc ? 0 : 1, p.rc};
+    };
+    return key(a) > key(b);
 }
 
 ManifestResult parse_manifest(std::string_view text, std::string_view trusted_comment, const ManifestContext& ctx) {

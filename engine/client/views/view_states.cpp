@@ -126,6 +126,7 @@ Lines view_help(const UiState& s, int) {
     for (const char* key : {"help_w_token", "help_w_writes", "help_w_reads"}) out.push_back("   " + tr(key));
     for (const std::string& l : wrap_lines(tr("help_w_measured"), 74)) out.push_back("   " + l);
     out.push_back(" " + dim(tr("help_q_asks")));
+    out.push_back(" " + dim(tr("help_licence")));
     return out;
 }
 

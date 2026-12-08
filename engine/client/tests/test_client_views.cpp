@@ -201,7 +201,7 @@ void test_states() {
     lines = render(s);
     expect_fits(lines, 80, 24);
     EXPECT(has(plain(lines), "Everywhere") && has(plain(lines), "Words") &&
-           has(plain(lines), "q asks whether the server stops too"));
+           has(plain(lines), "q asks whether the server stops too") && has(plain(lines), "tona licence <model>"));
     dump("help", lines);
 }
 

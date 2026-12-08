@@ -96,6 +96,7 @@
     {"help_w_reads", "reads in     Tona reads your text before it answers"},
     {"help_w_measured", "measured: tested in Tona; provisional: test running; vendor: the maker's number; independent: a third-party test"},
     {"help_q_asks", "q asks whether the server stops too or keeps running."},
+    {"help_licence", "Licenses: tona licence (Tona and third-party) · tona licence <model>"},
     {"small_title", "The terminal is too small."},
     {"small_need", "Tona needs at least {} × {} characters."},
     {"small_now", "It is {} × {} now."},

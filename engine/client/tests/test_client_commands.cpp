@@ -276,7 +276,7 @@ void test_licence_command() {
     EXPECT(has(r.out.str(), "Text: https://") && has(r.out.str(), "Condition: ") && has(r.out.str(), "not downloaded"));
     EXPECT(r.run({"license", "Coder"}) == kExitOk && has(r.out.str(), "Qwen Community License 1.0"));
     EXPECT(r.run({"licence", "nope"}) == kExitUsage && has(r.err.str(), "unknown model 'nope'"));
-    EXPECT(r.run({"licence"}) == kExitUsage);
+    EXPECT(r.run({"licence"}) == kExitOk && has(r.out.str(), "MIT License"));
 }
 
 // tona accept: nothing to accept without a use policy; an unknown model or no argument is a usage error
