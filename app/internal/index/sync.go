@@ -195,7 +195,7 @@ func (s *Syncer) syncChats() error {
 		roles := make([]string, 0, len(c.Messages))
 		texts := make([]string, 0, len(c.Messages))
 		for _, m := range c.Messages {
-			if m.IsLocal() {
+			if m.IsLocal() || m.Role == chats.RoleCompact {
 				continue
 			}
 			roles = append(roles, m.Role)
@@ -207,9 +207,25 @@ func (s *Syncer) syncChats() error {
 			}
 			continue
 		}
-		errs = append(errs, s.Index.replace(Doc{Kind: KindChat, Src: st.ID, Ver: st.Rev, Title: st.Title, Chunks: ChatChunks(roles, texts)}, false))
+		title := indexedChatTitle(st.Title, c.Messages)
+		errs = append(errs, s.Index.replace(Doc{Kind: KindChat, Src: st.ID, Ver: st.Rev, Title: title, Chunks: ChatChunks(roles, texts)}, false))
 	}
 	return errors.Join(append(errs, s.drop(KindChat, have))...)
+}
+
+// indexedChatTitle suppresses an auto-generated chat title derived from a local-only first message.
+func indexedChatTitle(title string, msgs []chats.Message) string {
+	if len(msgs) == 0 || !msgs[0].IsLocal() {
+		return title
+	}
+	auto := chats.TitleFrom(msgs[0].Content)
+	if title == auto {
+		return ""
+	}
+	if cleaned, err := chats.CleanTitle(auto); err == nil && title == cleaned {
+		return ""
+	}
+	return title
 }
 
 func (s *Syncer) syncDocuments() error {

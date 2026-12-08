@@ -7,10 +7,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
 )
+
+var semverPattern = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$`)
 
 // DefaultVersion is used when no build version or release symlink is present.
 const DefaultVersion = "dev"
@@ -30,6 +33,7 @@ type UpdateStatus struct {
 }
 
 type cachedUpdateState struct {
+	Checks           *bool  `json:"checks"`
 	Available        *bool  `json:"available"`
 	Version          string `json:"version"`
 	LatestVersion    string `json:"latest_version"`
@@ -57,26 +61,21 @@ func (s *api) stateFilePath() string {
 }
 
 func defaultStateFilePath() string {
-	var base string
-	switch runtime.GOOS {
-	case "windows":
-		base = os.Getenv("LocalAppData")
-	case "darwin":
-		if home, err := os.UserHomeDir(); err == nil {
-			base = filepath.Join(home, "Library", "Application Support")
-		}
-	default:
-		base = os.Getenv("XDG_DATA_HOME")
-		if base == "" {
-			if home, err := os.UserHomeDir(); err == nil {
-				base = filepath.Join(home, ".local", "share")
-			}
+	if dir := strings.TrimSpace(os.Getenv("TONA_INSTALL_DIR")); dir != "" {
+		return filepath.Join(dir, "state.json")
+	}
+	if runtime.GOOS == "windows" {
+		if app := strings.TrimSpace(os.Getenv("LocalAppData")); app != "" {
+			return filepath.Join(app, "tona", "state.json")
 		}
 	}
-	if base == "" {
-		return ""
+	if data := strings.TrimSpace(os.Getenv("XDG_DATA_HOME")); data != "" {
+		return filepath.Join(data, "tona", "state.json")
 	}
-	return filepath.Join(base, "tona", "state.json")
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		return filepath.Join(home, ".local", "share", "tona", "state.json")
+	}
+	return ""
 }
 
 func readUpdateStatus(statePath, cfgVersion string) UpdateStatus {
@@ -91,12 +90,8 @@ func readUpdateStatus(statePath, cfgVersion string) UpdateStatus {
 	if statePath == "" {
 		return out
 	}
-	info, err := os.Stat(statePath)
-	if err != nil || info.IsDir() || info.Size() > maxStateFileBytes {
-		return out
-	}
-	data, err := os.ReadFile(statePath)
-	if err != nil {
+	data, ok := readRegularFile(statePath, maxStateFileBytes)
+	if !ok {
 		return out
 	}
 	var st cachedUpdateState
@@ -107,6 +102,9 @@ func readUpdateStatus(statePath, cfgVersion string) UpdateStatus {
 		if c := firstCleanVersion(st.CurrentVersion, st.Current); c != "" {
 			out.Current = c
 		}
+	}
+	if st.Checks != nil && !*st.Checks {
+		return out
 	}
 	ver := firstCleanVersion(st.AvailableVersion, st.LatestVersion, st.Version)
 	out.Version = ver
@@ -156,7 +154,7 @@ func firstCleanVersion(vals ...string) string {
 func cleanVersion(raw string) string {
 	s := strings.TrimSpace(raw)
 	s = strings.TrimPrefix(strings.TrimPrefix(s, "v"), "V")
-	if len(s) > 48 || strings.ContainsAny(s, " \t\r\n/\\") {
+	if len(s) > 48 || !semverPattern.MatchString(s) {
 		return ""
 	}
 	return s

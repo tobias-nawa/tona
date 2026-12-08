@@ -264,7 +264,21 @@ var typeNames = map[string]string{
 	canvas.Transcript: "transcript", canvas.KeyPoints: "key points", canvas.Calculator: "calculator",
 }
 
+func (c *Canvas) sourceAllowed(id string) bool {
+	if id == "" || c.Sources == nil {
+		return true
+	}
+	src, err := c.Sources.Get(id)
+	if err != nil {
+		return true // let canvas.Store report canvas.ErrSource
+	}
+	return src.VisibleTo(c.Chat)
+}
+
 func (c *Canvas) add(typ string, a canvasArgs) Result {
+	if !c.sourceAllowed(a.Source) {
+		return fail("Adding "+typeNames[typ]+" failed: source not available in this chat", "Error: that source does not exist or is restricted to another chat")
+	}
 	b, err := c.Store.Add(c.Chat, canvas.Model, typ, a.Title, a.content(), a.After)
 	if err != nil {
 		return canvasProblem("Adding "+typeNames[typ], err)
@@ -273,6 +287,9 @@ func (c *Canvas) add(typ string, a canvasArgs) Result {
 }
 
 func (c *Canvas) edit(a canvasArgs) Result {
+	if !c.sourceAllowed(a.Source) {
+		return fail("Changing a block failed: source not available in this chat", "Error: that source does not exist or is restricted to another chat")
+	}
 	var title *string
 	if a.Title != "" {
 		title = &a.Title

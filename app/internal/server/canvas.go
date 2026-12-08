@@ -73,6 +73,17 @@ func (s *api) canvasList(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"blocks": blocks, "deleted": gone})
 }
 
+func (s *api) canvasSourceAllowed(chatID, sourceID string) bool {
+	if sourceID == "" || s.cfg.Sources == nil {
+		return true
+	}
+	src, err := s.cfg.Sources.Get(sourceID)
+	if err != nil {
+		return true
+	}
+	return src.VisibleTo(chatID)
+}
+
 func (s *api) canvasAdd(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.chatID(w, r)
 	if !ok {
@@ -83,6 +94,10 @@ func (s *api) canvasAdd(w http.ResponseWriter, r *http.Request) {
 		Content            canvas.Content
 	}
 	if !readJSONMax(w, r, &body, maxCanvasBody) {
+		return
+	}
+	if !s.canvasSourceAllowed(id, body.Content.Source) {
+		writeError(w, http.StatusForbidden, "source_restricted", "This source is restricted to another chat.")
 		return
 	}
 	b, err := s.cfg.Canvas.Add(id, canvas.You, body.Type, body.Title, body.Content, body.After)
@@ -104,6 +119,10 @@ func (s *api) canvasEdit(w http.ResponseWriter, r *http.Request) {
 		Rev     int
 	}
 	if !readJSONMax(w, r, &body, maxCanvasBody) {
+		return
+	}
+	if body.Content != nil && !s.canvasSourceAllowed(id, body.Content.Source) {
+		writeError(w, http.StatusForbidden, "source_restricted", "This source is restricted to another chat.")
 		return
 	}
 	b, err := s.cfg.Canvas.Edit(id, r.PathValue("block"), canvas.You, body.Title, body.Content, body.Rev)

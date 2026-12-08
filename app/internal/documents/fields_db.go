@@ -316,7 +316,7 @@ func (s *Store) KnownSenders(limit int) []string {
 	if limit <= 0 {
 		limit = 20
 	}
-	rows, err := s.db.Query(`SELECT sender FROM documents WHERE state = ? AND sender != ''
+	rows, err := s.db.Query(`SELECT sender FROM documents WHERE state = ? AND sender != '' AND scope != 'local'
 		GROUP BY sender ORDER BY COUNT(*) DESC, MAX(updated_at) DESC LIMIT ?`, StateFiled, limit)
 	if err != nil {
 		return nil
@@ -339,7 +339,7 @@ func (s *Store) SuggestDocTypeForSender(sender string) string {
 		return ""
 	}
 	var docType string
-	err := s.db.QueryRow(`SELECT doc_type FROM documents WHERE state = ? AND LOWER(sender) = LOWER(?) AND doc_type != 'Other'
+	err := s.db.QueryRow(`SELECT doc_type FROM documents WHERE state = ? AND LOWER(sender) = LOWER(?) AND doc_type != 'Other' AND scope != 'local'
 		GROUP BY doc_type ORDER BY COUNT(*) DESC, MAX(updated_at) DESC LIMIT 1`, StateFiled, sender).Scan(&docType)
 	if err != nil {
 		return ""

@@ -40,7 +40,7 @@ func (s *api) decodeSendMessage(w http.ResponseWriter, r *http.Request) (sendMes
 		writeError(w, http.StatusBadRequest, "bad_effort", "Thinking effort must be off, low, medium, or high.")
 		return sendMessageReq{}, false
 	}
-	att, err := validateAttachments(body.Attachments, s.cfg.Sources)
+	att, err := validateAttachments(body.Attachments, s.cfg.Sources, r.PathValue("id"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_attachment", err.Error())
 		return sendMessageReq{}, false
@@ -121,6 +121,9 @@ func (s *api) recordAttachmentSources(chatID, title string, atts []chats.Attachm
 	}
 	for _, att := range atts {
 		if att.SourceID == "" {
+			continue
+		}
+		if src, err := s.cfg.Sources.Get(att.SourceID); err == nil && !src.VisibleTo(chatID) {
 			continue
 		}
 		_ = s.cfg.Sources.RecordUse(att.SourceID, sources.Use{Kind: "chat", Ref: chatID, Title: title})

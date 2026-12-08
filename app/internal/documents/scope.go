@@ -97,6 +97,13 @@ func (s *Store) SetScope(id, scope, owner string) (Document, error) {
 			s.indexDoc(d)
 		}
 	}
+	if d.IsLocal() {
+		if rem, ok := s.DeadlinesSink.(DeadlineRemover); ok {
+			_ = rem.RemoveDocumentDeadline(d.ID)
+		}
+	} else {
+		s.syncDeadlineReminder(d)
+	}
 	return d, nil
 }
 

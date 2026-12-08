@@ -18,25 +18,20 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/sources"
 )
 
-func (s *api) loadChartWorkbook(sourceRef string) (*charts.Workbook, string, error) {
+func (s *api) loadChartWorkbook(sourceRef, chatID string) (*charts.Workbook, string, error) {
 	ref := strings.TrimSpace(sourceRef)
 	if ref == "" {
 		return nil, "", errors.New("choose a spreadsheet from Sources")
 	}
 	if docID, isDoc := strings.CutPrefix(ref, "doc:"); isDoc {
-		if s.cfg.Documents == nil {
-			return nil, "", errors.New("documents store is not configured")
-		}
-		data, doc, err := s.cfg.Documents.FileBytes(docID)
-		if err != nil {
-			return nil, "", err
-		}
-		wb, err := charts.ParseWorkbook(doc.OrigName, data)
-		return wb, "doc:" + doc.ID, err
+		return s.loadChartDocumentWorkbook(docID, chatID)
 	}
 	if s.cfg.Sources != nil {
 		if f, src, err := s.cfg.Sources.Original(ref); err == nil {
 			defer f.Close()
+			if !src.VisibleTo(chatID) {
+				return nil, "", errors.New("spreadsheet is restricted to another chat")
+			}
 			data, rerr := io.ReadAll(io.LimitReader(f, sources.MaxFileBytes+1))
 			if rerr != nil {
 				return nil, "", rerr
@@ -46,16 +41,34 @@ func (s *api) loadChartWorkbook(sourceRef string) (*charts.Workbook, string, err
 		}
 	}
 	if s.cfg.Documents != nil {
-		if data, doc, err := s.cfg.Documents.FileBytes(ref); err == nil {
-			wb, perr := charts.ParseWorkbook(doc.OrigName, data)
-			return wb, "doc:" + doc.ID, perr
+		if wb, norm, err := s.loadChartDocumentWorkbook(ref, chatID); err == nil {
+			return wb, norm, nil
+		} else if errors.Is(err, errChartDocRestricted) {
+			return nil, "", err
 		}
 	}
 	return nil, "", errors.New("spreadsheet not found in Sources or Documents")
 }
 
+var errChartDocRestricted = errors.New("document is restricted to another chat")
+
+func (s *api) loadChartDocumentWorkbook(docID, chatID string) (*charts.Workbook, string, error) {
+	if s.cfg.Documents == nil {
+		return nil, "", errors.New("documents store is not configured")
+	}
+	data, doc, err := s.cfg.Documents.FileBytes(docID)
+	if err != nil {
+		return nil, "", err
+	}
+	if !doc.VisibleTo(chatID) {
+		return nil, "", errChartDocRestricted
+	}
+	wb, err := charts.ParseWorkbook(doc.OrigName, data)
+	return wb, "doc:" + doc.ID, err
+}
+
 func (s *api) sourceSheets(w http.ResponseWriter, r *http.Request) {
-	wb, _, err := s.loadChartWorkbook(r.PathValue("id"))
+	wb, _, err := s.loadChartWorkbook(r.PathValue("id"), r.URL.Query().Get("chat_id"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_spreadsheet", err.Error())
 		return
@@ -85,7 +98,7 @@ func (s *api) canvasChartCreate(w http.ResponseWriter, r *http.Request) {
 	if !readJSONMax(w, r, &body, maxCanvasBody) {
 		return
 	}
-	wb, sourceRef, err := s.loadChartWorkbook(body.Spec.Source)
+	wb, sourceRef, err := s.loadChartWorkbook(body.Spec.Source, id)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_spreadsheet", err.Error())
 		return
@@ -141,7 +154,7 @@ func (s *api) canvasChartUpdate(w http.ResponseWriter, r *http.Request) {
 	if strings.TrimSpace(body.Spec.Source) == "" {
 		body.Spec.Source = cur.Content.Chart.Spec.Source
 	}
-	wb, sourceRef, err := s.loadChartWorkbook(body.Spec.Source)
+	wb, sourceRef, err := s.loadChartWorkbook(body.Spec.Source, id)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_spreadsheet", err.Error())
 		return

@@ -67,7 +67,8 @@ func hasLocalFrontmatter(text string) bool {
 			return false
 		}
 		if k, v, ok := strings.Cut(line, ":"); ok {
-			if strings.EqualFold(strings.TrimSpace(k), "scope") && strings.EqualFold(strings.TrimSpace(v), ScopeLocal) {
+			val := strings.Trim(strings.TrimSpace(v), `"'`)
+			if strings.EqualFold(strings.TrimSpace(k), "scope") && strings.EqualFold(val, ScopeLocal) {
 				return true
 			}
 		}
@@ -138,13 +139,42 @@ func (s *Store) SetScope(p, scope string) (Page, error) {
 	return s.page(segs)
 }
 
-// LocalPaths returns all note paths marked local-only (used to keep shared graph exports clean).
+// IsLocal reports whether a note path is marked local-only via sidecar metadata or YAML frontmatter.
+func (s *Store) IsLocal(p string) bool {
+	segs, err := ParsePage(p)
+	if err != nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	file, _, err := s.state(segs)
+	if err != nil {
+		return false
+	}
+	return s.isLocalLocked(dirOf(segs), segs, file)
+}
+
+// LocalPaths returns all note paths marked local-only via sidecar scopes or YAML frontmatter
+// (used to keep shared graph exports and agent subtree checks clean).
 func (s *Store) LocalPaths() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	seen := make(map[string]bool, len(s.scopes))
 	out := make([]string, 0, len(s.scopes))
 	for p, v := range s.scopes {
-		if v == ScopeLocal {
+		if v == ScopeLocal && !seen[p] {
+			seen[p] = true
+			out = append(out, p)
+		}
+	}
+	all, err := s.pages(false)
+	if err != nil {
+		return out
+	}
+	for _, segs := range all {
+		p := dirOf(segs)
+		if !seen[p] && s.isLocalLocked(p, segs, true) {
+			seen[p] = true
 			out = append(out, p)
 		}
 	}

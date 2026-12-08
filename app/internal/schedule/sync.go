@@ -96,6 +96,18 @@ func (s *Store) SetDocumentDeadlineDone(sourceRef string, done bool) error {
 	return nil
 }
 
+// DeleteDocumentDeadline removes any scheduled reminder backed by sourceRef (e.g. "doc:<id>").
+func (s *Store) DeleteDocumentDeadline(sourceRef string) error {
+	ref := strings.TrimSpace(sourceRef)
+	if ref == "" {
+		return ErrInvalid
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec(`DELETE FROM jobs WHERE source_ref = ?`, ref)
+	return err
+}
+
 type scanner interface {
 	Scan(dest ...any) error
 }

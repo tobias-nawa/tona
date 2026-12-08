@@ -316,7 +316,7 @@ func (s *Store) page(segs []string) (Page, error) {
 	pg.Rev = rev(pg.Text)
 	pg.Scope = s.effectiveScopeLocked(pg.Path, pg.Text)
 	pg.Links = s.linkInfo(segs, pg.Text)
-	pg.Backlinks = s.backlinks(pg.Path)
+	pg.Backlinks = s.backlinks(pg.Path, pg.Scope == ScopeLocal)
 	pg.Edit = s.editOf(pg.Path)
 	return pg, nil
 }
@@ -359,7 +359,8 @@ func (s *Store) linkInfo(segs []string, text string) []LinkInfo {
 }
 
 // backlinks lists the pages that link to target. The links of a page are read again only when its file changed.
-func (s *Store) backlinks(target string) []Ref {
+// Local-only pages are omitted from backlinks of shared pages so local note titles never leak.
+func (s *Store) backlinks(target string, targetLocal bool) []Ref {
 	out := []Ref{}
 	all, err := s.pages(false)
 	if err != nil {
@@ -380,9 +381,13 @@ func (s *Store) backlinks(target string) []Ref {
 			}
 		}
 		seen[p] = e
-		if p != target && slices.Contains(e.refs, target) {
-			out = append(out, Ref{Path: p, Name: segs[len(segs)-1]})
+		if p == target || !slices.Contains(e.refs, target) {
+			continue
 		}
+		if !targetLocal && s.isLocalLocked(p, segs, true) {
+			continue
+		}
+		out = append(out, Ref{Path: p, Name: segs[len(segs)-1]})
 	}
 	s.idx = seen
 	return out

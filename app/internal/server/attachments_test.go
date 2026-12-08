@@ -109,7 +109,7 @@ func TestWebPImageAttachmentAccepted(t *testing.T) {
 	dataURL := "data:image/webp;base64," + base64.StdEncoding.EncodeToString(tinyWebP)
 	val, err := validateAttachments([]rawAttachment{{
 		Name: "photo.webp", Kind: "image", Mime: "image/webp", DataURL: dataURL,
-	}}, nil)
+	}}, nil, "")
 	if err != nil || len(val.meta) != 1 || val.meta[0].Mime != "image/webp" {
 		t.Fatalf("valid WebP rejected: val=%+v err=%v", val, err)
 	}

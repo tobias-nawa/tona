@@ -133,7 +133,7 @@ func hammingHex(a, b string) int {
 func (s *Store) findDuplicate(excludeID, sha256Hex, fullText string) (DuplicateMatch, bool) {
 	var exactID string
 	err := s.db.QueryRow(
-		`SELECT id FROM documents WHERE sha256 = ? AND id != ? ORDER BY created_at ASC LIMIT 1`,
+		`SELECT id FROM documents WHERE sha256 = ? AND id != ? AND scope != 'local' ORDER BY created_at ASC LIMIT 1`,
 		sha256Hex, excludeID,
 	).Scan(&exactID)
 	if err == nil && exactID != "" {
@@ -153,7 +153,7 @@ func (s *Store) findDuplicate(excludeID, sha256Hex, fullText string) (DuplicateM
 
 func (s *Store) findNearTextDuplicate(excludeID, simHex string, shingles []string, threshold float64) (DuplicateMatch, bool) {
 	rows, err := s.db.Query(
-		`SELECT id, text_simhash FROM documents WHERE id != ? AND text_simhash != '' ORDER BY created_at ASC`,
+		`SELECT id, text_simhash FROM documents WHERE id != ? AND text_simhash != '' AND scope != 'local' ORDER BY created_at ASC`,
 		excludeID,
 	)
 	if err != nil {
