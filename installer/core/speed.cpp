@@ -10,9 +10,33 @@ namespace tona::install {
 
 namespace {
 
-constexpr double kSameClass = 0.15, kOtherClass = 0.30;  // half widths (plus or minus 15 % and 30 %)
+constexpr double kSameClass = 0.15, kOtherClass = 0.30;  // half widths (plus or minus 15% and 30%)
 constexpr double kPerUnknown = 0.15, kMaxWidth = 0.6;
-constexpr double kPrefillExtra = 0.10;  // prefill is scaled by one ratio of GPU sizes only
+constexpr double kPrefillExtra = 0.10;  // extra prefill band for compute-unit scaling uncertainty
+// Tiled causal FlashAttention reuses each loaded KV block across a query tile (~64 rows, FlashAttention-2
+// arXiv:2307.08691); average causal history is depth / 2.
+constexpr double kPrefillAttnTile = 64.0;
+
+double kv_fallback_slope(const Anchor& a, const Traffic& t) {
+    if (t.kv_bytes_per_pos <= 0 || a.machine.gpu_gbs <= 0) return 0.0;
+    return 0.5 * t.kv_bytes_per_pos / (kPrefillAttnTile * 1e9 * a.machine.gpu_gbs);
+}
+
+std::vector<std::pair<double, double>> collect_prefill_points(const Anchor& a) {
+    std::vector<std::pair<double, double>> raw;
+    for (const PrefillPoint& p : a.prefill_anchors)
+        if (p.prefill_tps > 0) raw.emplace_back(static_cast<double>(p.context_tokens), 1.0 / p.prefill_tps);
+    if (raw.empty() && a.prefill > 0) raw.emplace_back(static_cast<double>(a.context_tokens), 1.0 / a.prefill);
+    std::sort(raw.begin(), raw.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
+    std::vector<std::pair<double, double>> merged;
+    for (const auto& [x, y] : raw) {
+        if (!merged.empty() && merged.back().first == x)
+            merged.back().second = 0.5 * (merged.back().second + y);
+        else
+            merged.emplace_back(x, y);
+    }
+    return merged;
+}
 
 }  // namespace
 
@@ -52,6 +76,55 @@ double seconds_per_pass(const Machine& m, const Traffic& t, const Load& load) {
 
 double seconds_per_token(const Machine& m, const Traffic& t) { return seconds_per_pass(m, t); }
 
+PrefillCurve fit_prefill_curve(const Anchor& a, const Traffic& t) {
+    PrefillCurve c;
+    const auto pts = collect_prefill_points(a);
+    if (pts.empty()) return c;
+    c.min_ctx = static_cast<uint32_t>(pts.front().first);
+    c.max_ctx = static_cast<uint32_t>(pts.back().first);
+    const double kv_b = kv_fallback_slope(a, t);
+    if (pts.size() == 1) {
+        const double x0 = pts[0].first, y0 = pts[0].second;
+        c.depth_s = kv_b;
+        c.base_s = y0 - c.depth_s * x0;
+        if (c.base_s < 0.25 * y0) {
+            c.base_s = 0.25 * y0;
+            c.depth_s = x0 > 0 ? (y0 - c.base_s) / x0 : 0.0;
+        }
+        return c;
+    }
+    c.multi_anchor = true;
+    double sx = 0, sy = 0, min_y = pts[0].second;
+    for (const auto& [x, y] : pts) sx += x, sy += y, min_y = std::min(min_y, y);
+    const double n = static_cast<double>(pts.size()), mx = sx / n, my = sy / n;
+    double num = 0, den = 0;
+    for (const auto& [x, y] : pts) num += (x - mx) * (y - my), den += (x - mx) * (x - mx);
+    const double b_ols = den > 0 ? num / den : 0.0;
+    c.depth_s = b_ols > 0 ? b_ols : kv_b;
+    c.base_s = my - c.depth_s * mx;
+    if (c.base_s < 0.25 * min_y) {
+        c.base_s = 0.25 * min_y;
+        c.depth_s = mx > 0 ? std::max(0.0, (my - c.base_s) / mx) : 0.0;
+    }
+    return c;
+}
+
+double prefill_seconds_per_token(const Anchor& a, const Machine& m, const Traffic& t, double depth) {
+    const PrefillCurve c = fit_prefill_curve(a, t);
+    if (c.base_s <= 0) return 0.0;
+    const double unit_scale = m.units > 0 && a.machine.units > 0 ? a.machine.units / m.units : 1.0;
+    const double fac_scale =
+        m.prefill_factor > 0 && a.machine.prefill_factor > 0 ? a.machine.prefill_factor / m.prefill_factor : 1.0;
+    const double bw_scale = m.gpu_gbs > 0 && a.machine.gpu_gbs > 0 ? a.machine.gpu_gbs / m.gpu_gbs : unit_scale;
+    const double d = std::max(0.0, depth);
+    return c.base_s * unit_scale * fac_scale + c.depth_s * bw_scale * d;
+}
+
+double prefill_tps_at_depth(const Anchor& a, const Machine& m, const Traffic& t, double depth) {
+    const double s = prefill_seconds_per_token(a, m, t, depth);
+    return s > 0 ? 1.0 / s : 0.0;
+}
+
 void project(const Anchor& a, const Machine& m, const Traffic& t, bool same_class, Estimate& e) {
     e.context_tokens = a.context_tokens, e.anchor = a.label;
     if (m.gpu_gbs <= 0) {
@@ -73,15 +146,25 @@ void project(const Anchor& a, const Machine& m, const Traffic& t, bool same_clas
     if (units_known) e.inputs.emplace_back("gpu-size", m.units);
     const double speed = seconds_per_token(a.machine, t) / seconds_per_token(use, t);
     const double decode = a.decode * speed * use.decode_factor / a.machine.decode_factor;
-    const double prefill =
-        a.prefill * (units_known ? m.units / a.machine.units : 1) * use.prefill_factor / a.machine.prefill_factor;
+    const double prefill = prefill_tps_at_depth(a, use, t, static_cast<double>(a.context_tokens));
     e.width = std::min(kMaxWidth, (same_class ? kSameClass : kOtherClass) + kPerUnknown * e.unknown.size());
     e.decode = {decode * (1 - e.width), decode * (1 + e.width)};
-    if (a.prefill > 0) {
+    if (prefill > 0) {
         const double w = std::min(kMaxWidth, e.width + kPrefillExtra);
         e.prefill = {prefill * (1 - w), prefill * (1 + w)};
     }
 }
+
+namespace {
+
+double prefill_load_width(const PrefillCurve& c, const Estimate& e, double context) {
+    const bool too_long = c.max_ctx > 0 && context > 4.0 * c.max_ctx;
+    const bool too_short = c.min_ctx > 0 && context > 0 && context * 4 < c.min_ctx;
+    const double base = e.width + (c.multi_anchor ? 0.0 : kPrefillExtra);
+    return std::min(kMaxWidth, base + (too_long || too_short ? kPerUnknown : 0.0));
+}
+
+}  // namespace
 
 void project_load(const Anchor& a, const Machine& m, const Traffic& t, const Load& load, Estimate& e) {
     e.agents = load.agents, e.load_context = static_cast<uint32_t>(load.context);
@@ -98,6 +181,11 @@ void project_load(const Anchor& a, const Machine& m, const Traffic& t, const Loa
     e.per_agent = {each * (1 - width), each * (1 + width)};
     e.together = {e.per_agent.lo * load.agents, e.per_agent.hi * load.agents};
     e.width_load = width;
+    const double pf_load = prefill_tps_at_depth(a, use, t, load.context);
+    if (pf_load > 0) {
+        const double pf_w = prefill_load_width(fit_prefill_curve(a, t), e, load.context);
+        e.prefill_at_load = {pf_load * (1 - pf_w), pf_load * (1 + pf_w)};
+    }
 }
 
 std::string range_text(const Range& r) {
