@@ -198,7 +198,7 @@ jobs:
           trap 'rm -rf "$key_file" "$zip_file" "$stage"' EXIT
           printf '%s' "$APPLE_API_KEY_BASE64" | base64 --decode > "$key_file"
           mkdir -p "$stage"
-          for bin in macos-arm64-tona macos-arm64-tona-server macos-arm64-libomp.dylib macos-arm64-tona-app; do
+          for bin in macos-arm64-tona macos-arm64-tona-server macos-arm64-libomp.dylib macos-arm64-tona-app macos-arm64-tona-agent; do
             if [ ! -f "$RUNNER_TEMP/assets/$bin" ]; then
               echo "error: expected macOS release binary missing: $bin" >&2
               exit 1
@@ -297,8 +297,8 @@ jobs:
         shell: pwsh
         run: |
           $exes = Get-ChildItem -Path "$env:RUNNER_TEMP\assets" -Filter "*.exe" -File
-          if ($exes.Count -ne 6) {
-            throw "Expected 6 Windows .exe release binaries, found $($exes.Count)"
+          if ($exes.Count -ne 8) {
+            throw "Expected 8 Windows .exe release binaries, found $($exes.Count)"
           }
           foreach ($f in $exes) {
             $sig = Get-AuthenticodeSignature -FilePath $f.FullName

@@ -116,8 +116,8 @@ flags="-ffile-prefix-map=$src=. -ffile-prefix-map=$work=build -Wdate-time"
 common=(-G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_DEPLOYMENT_TARGET=$min_macos" "-DCMAKE_CXX_FLAGS=$flags"
     "-DCMAKE_OBJCXX_FLAGS=$flags")
 
-echo "== Engine (Metal backend, -j$jobs)"
-cmake -S "$src/engine" -B "$engine_build" "${common[@]}" -DTONA_BACKEND_METAL=ON -DTONA_MODEL=/nonexistent/model.gguf \
+echo "== Engine (TONA_RELEASE=ON, Metal backend, -j$jobs)"
+cmake -S "$src/engine" -B "$engine_build" "${common[@]}" -DTONA_RELEASE=ON -DTONA_BACKEND_METAL=ON -DTONA_MODEL=/nonexistent/model.gguf \
     -DTONA_LLAMACPP_BUILD=/nonexistent -DOPENSSL_ROOT_DIR="$openssl_root" -DOPENSSL_USE_STATIC_LIBS=TRUE >/dev/null
 cmake --build "$engine_build" -j"$jobs" --target tona-server tona tona_metallib
 
