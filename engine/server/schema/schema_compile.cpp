@@ -306,9 +306,18 @@ private:
         return id;
     }
 
+    static void bump_anyof_depth(int& cur, int child_depth) {
+        cur = std::max(cur, child_depth + 1);
+        if (cur > kMaxCompileDepth) {
+            throw std::invalid_argument("json_schema: schema nesting exceeds maximum compile depth (" +
+                                        std::to_string(kMaxCompileDepth) + ")");
+        }
+    }
+
     void check_anyof_cycles() const {
         const size_t n = out_->nodes.size();
         std::vector<uint8_t> color(n, 0);
+        std::vector<int> depth(n, 0);
         std::vector<std::pair<uint16_t, size_t>> stack;
         for (size_t i = 0; i < n; i++) {
             if (color[i] != 0) continue;
@@ -318,8 +327,10 @@ private:
                 auto& [u, idx] = stack.back();
                 const SchemaNode& node = out_->nodes[u];
                 if (node.kind != NodeKind::AnyOf || idx >= node.alts.size()) {
+                    const int finished_depth = depth[u];
                     color[u] = 2;
                     stack.pop_back();
+                    if (!stack.empty()) bump_anyof_depth(depth[stack.back().first], finished_depth);
                     continue;
                 }
                 const uint16_t v = node.alts[idx++];
@@ -328,6 +339,8 @@ private:
                 if (color[v] == 0) {
                     color[v] = 1;
                     stack.emplace_back(v, 0);
+                } else {
+                    bump_anyof_depth(depth[u], depth[v]);
                 }
             }
         }
@@ -390,6 +403,32 @@ private:
 };
 
 }  // namespace
+
+bool check_json_depth(std::string_view text, int max_depth) {
+    int depth = 0;
+    bool in_string = false;
+    bool escaped = false;
+    for (const char c : text) {
+        if (in_string) {
+            if (escaped) {
+                escaped = false;
+            } else if (c == '\\') {
+                escaped = true;
+            } else if (c == '"') {
+                in_string = false;
+            }
+            continue;
+        }
+        if (c == '"') {
+            in_string = true;
+        } else if (c == '{' || c == '[') {
+            if (++depth > max_depth) return false;
+        } else if (c == '}' || c == ']') {
+            depth = std::max(0, depth - 1);
+        }
+    }
+    return true;
+}
 
 std::shared_ptr<const CompiledSchema> compile_json_schema(const json& schema) { return Compiler(schema).run(); }
 

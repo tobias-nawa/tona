@@ -308,6 +308,22 @@ void test_json_body_cap_vs_audio() {
     EXPECT(audio_413 && audio_413->status == 413);
 }
 
+void test_deep_json_rejected_before_parse() {
+    AudioTestServer ts;
+    ts.ctx.ready = true;
+    ts.ctx.opt.max_json_body_bytes = 16384;
+    ts.start(true);
+
+    httplib::Client cli("127.0.0.1", ts.port);
+    // 2,000-level nested JSON fits within max_json_body_bytes (4000 B) and must return 400 before
+    // nlohmann::json::parse.
+    const std::string deep_json = std::string(2000, '[') + std::string(2000, ']');
+    const auto oai_400 = cli.Post("/v1/chat/completions", deep_json, "application/json");
+    EXPECT(oai_400 && oai_400->status == 400 && oai_400->body.contains("nesting"));
+    const auto ant_400 = cli.Post("/v1/messages", deep_json, "application/json");
+    EXPECT(ant_400 && ant_400->status == 400 && ant_400->body.contains("nesting"));
+}
+
 }  // namespace
 
 int main() {
@@ -315,5 +331,6 @@ int main() {
         test_formats_and_diarization();
         test_error_envelopes();
         test_json_body_cap_vs_audio();
+        test_deep_json_rejected_before_parse();
     });
 }

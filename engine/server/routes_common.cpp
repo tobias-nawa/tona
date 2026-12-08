@@ -6,6 +6,7 @@
 #include "models/chat/chat_tokens.h"
 #include "server/http_util.h"
 #include "server/prompt_images.h"
+#include "server/schema/json_schema.h"
 #include "server/server_context.h"
 #include "server/system_status.h"
 
@@ -83,6 +84,14 @@ void send_payload_too_large(httplib::Response& res, bool openai_format) {
 
 namespace {
 
+void send_bad_request(httplib::Response& res, bool openai_format, const std::string& msg) {
+    if (openai_format) {
+        send_error(res, 400, {{"error", {{"message", msg}, {"type", "invalid_request_error"}}}});
+        return;
+    }
+    send_error(res, 400, anthropic_error("invalid_request_error", msg));
+}
+
 bool read_bounded_body(const httplib::ContentReader& reader, size_t limit, std::string& body, bool& too_large) {
     return reader([&](const char* data, size_t len) {
         if (len > limit || body.size() > limit - len) {
@@ -98,29 +107,25 @@ bool read_bounded_body(const httplib::ContentReader& reader, size_t limit, std::
 
 void register_json_post(ServerContext& ctx, const std::string& pattern, bool openai_format,
                         std::function<void(const httplib::Request&, httplib::Response&)> handler) {
-    ctx.svr.Post(pattern,
-                 [&ctx, openai_format, fn = std::move(handler)](const httplib::Request& req, httplib::Response& res,
+    ctx.svr.Post(
+        pattern, [&ctx, openai_format, fn = std::move(handler)](const httplib::Request& req, httplib::Response& res,
                                                                 const httplib::ContentReader& reader) {
-                     if (req.is_multipart_form_data()) {
-                         const std::string msg = "multipart/form-data is not supported on this endpoint";
-                         if (openai_format)
-                             send_error(res, 400, {{"error", {{"message", msg}, {"type", "invalid_request_error"}}}});
-                         else
-                             send_error(res, 400, anthropic_error("invalid_request_error", msg));
-                         return;
-                     }
-                     std::string body;
-                     bool too_large = false;
-                     const bool ok = read_bounded_body(reader, ctx.opt.max_json_body_bytes, body, too_large);
-                     if (too_large || res.status == 413) return send_payload_too_large(res, openai_format);
-                     if (!ok) {
-                         if (res.status < 400) res.status = 400;
-                         return;
-                     }
-                     httplib::Request copy = req;
-                     copy.body = std::move(body);
-                     fn(copy, res);
-                 });
+            if (req.is_multipart_form_data())
+                return send_bad_request(res, openai_format, "multipart/form-data is not supported on this endpoint");
+            std::string body;
+            bool too_large = false;
+            const bool ok = read_bounded_body(reader, ctx.opt.max_json_body_bytes, body, too_large);
+            if (too_large || res.status == 413) return send_payload_too_large(res, openai_format);
+            if (!ok) {
+                if (res.status < 400) res.status = 400;
+                return;
+            }
+            if (!schema::check_json_depth(body))
+                return send_bad_request(res, openai_format, "JSON nesting exceeds maximum allowed depth");
+            httplib::Request copy = req;
+            copy.body = std::move(body);
+            fn(copy, res);
+        });
 }
 
 std::string peek_request_model(const std::string& body) {
