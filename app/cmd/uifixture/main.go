@@ -4,10 +4,12 @@
 // and the embedded UI, a data folder with a few chats and pages, a fake engine whose state a test switches over a
 // second port, and a fake `tona` program that makes the engine start. It is no part of a release.
 //
-//	uifixture -port 18701 -control-port 18702 -engine-port 18703
+//	uifixture -port 0 -control-port 0 -engine-port 0
 //
-// It prints "ready <sign-in link>" when it listens. POST /engine?state=down|loading|up on the control port switches
-// the fake engine. Nothing reaches the network, port 8662 is refused.
+// Pass 0 for any port to let the OS bind an ephemeral loopback port, or give explicit ports. It prints
+// "ready <sign-in link> control=<port> engine=<port>" once all three listeners are bound. POST
+// /engine?state=down|loading|up on the control port switches the fake engine. Nothing reaches the network, port 8662 is
+// refused.
 package main
 
 import (
@@ -25,19 +27,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/tobias-nawa/tona/app/internal/agent"
 	"github.com/tobias-nawa/tona/app/internal/canvas"
 	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/documents"
-	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/enginectl"
 	"github.com/tobias-nawa/tona/app/internal/index"
 	"github.com/tobias-nawa/tona/app/internal/modelctl"
 	"github.com/tobias-nawa/tona/app/internal/notes"
-	"github.com/tobias-nawa/tona/app/internal/schedule"
-	"github.com/tobias-nawa/tona/app/internal/server"
 	"github.com/tobias-nawa/tona/app/internal/sources"
-	"github.com/tobias-nawa/tona/app/web"
 )
 
 // token has the form of a real one and no entropy: the fixture serves nothing worth guarding.
@@ -51,6 +48,7 @@ const answer = "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\",\"content
 // fakeEngine listens on its port only while its state is not "down".
 type fakeEngine struct {
 	addr        string
+	port        int
 	activeFile  string
 	mu          sync.Mutex
 	state       string
@@ -73,7 +71,11 @@ func (e *fakeEngine) set(state string) error {
 	if err != nil {
 		return err
 	}
-	e.srv = &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	if e.port == 0 {
+		e.port = ln.Addr().(*net.TCPAddr).Port
+		e.addr = fmt.Sprintf("127.0.0.1:%d", e.port)
+	}
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if state == "loading" {
 			http.Error(w, `{"status":"loading"}`, http.StatusServiceUnavailable)
 		} else if e.handleRoute(w, r, state) {
@@ -97,7 +99,8 @@ func (e *fakeEngine) set(state string) error {
 			_, _ = w.Write([]byte(answer))
 		}
 	})}
-	go func() { _ = e.srv.Serve(ln) }()
+	e.srv = srv
+	go func() { _ = srv.Serve(ln) }()
 	return nil
 }
 
@@ -165,110 +168,43 @@ func streamOverflow(w http.ResponseWriter, r *http.Request, alwaysOverflow bool)
 }
 
 func main() {
-	port := flag.String("port", "", "port of the app")
-	ctlPort := flag.String("control-port", "", "port that switches the fake engine")
-	enginePort := flag.String("engine-port", "", "port of the fake engine")
+	portFlag := flag.String("port", "", "port of the app (0 for an ephemeral port)")
+	ctlFlag := flag.String("control-port", "", "port that switches the fake engine (0 for an ephemeral port)")
+	engineFlag := flag.String("engine-port", "", "port of the fake engine (0 for an ephemeral port)")
 	flag.Parse()
-	for _, p := range []string{*port, *ctlPort, *enginePort} {
-		if p == "" || p == "8662" || p == "8667" {
-			log.Fatal("uifixture: give -port, -control-port and -engine-port, none of them 8662 or 8667")
-		}
+	port, err := parsePort(*portFlag)
+	if err != nil {
+		log.Fatal(err)
+	}
+	ctlPort, err := parsePort(*ctlFlag)
+	if err != nil {
+		log.Fatal(err)
+	}
+	enginePort, err := parsePort(*engineFlag)
+	if err != nil {
+		log.Fatal(err)
 	}
 	dir, err := os.MkdirTemp("", "tona-uifixture-")
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer os.RemoveAll(dir)
-	if err := run(dir, *port, *ctlPort, *enginePort); err != nil {
+	if err := run(dir, port, ctlPort, enginePort); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(dir, port, ctlPort, enginePort string) error {
-	eng := &fakeEngine{addr: "127.0.0.1:" + enginePort, activeFile: filepath.Join(dir, "active-model")}
-	if err := eng.set("up"); err != nil {
-		return err
-	}
-	store, pages, docs, err := seed(dir)
+func run(dir string, port, ctlPort, enginePort int) error {
+	fx, err := startFixture(dir, port, ctlPort, enginePort)
 	if err != nil {
 		return err
 	}
-	defer pages.Close()
-	defer docs.Close()
-	client, err := engine.New("http://"+eng.addr, "")
-	if err != nil {
-		return err
-	}
-	ix, err := index.Open(filepath.Join(dir, "index.db"))
-	if err != nil {
-		return err
-	}
-	defer ix.Close()
-	docs.Index = ix
-	syncer := index.NewSyncer(ix, pages, store)
-	syncer.SetDocuments(docIndexSource{docs})
-	ctx, stop := context.WithCancel(context.Background())
-	defer stop()
-	go syncer.Run(ctx, time.Hour)
-	hist, err := agent.OpenHistory(filepath.Join(dir, "notes-chat.json"))
-	if err != nil {
-		return err
-	}
-	ctl, models, stateFile, err := fakeTona(dir, ctlPort)
-	if err != nil {
-		return err
-	}
-	defer ctl.Close()
-	defer models.Close()
-	sched, err := seedSchedule(dir)
-	if err != nil {
-		return err
-	}
-	defer sched.Close()
-	clk := schedule.NewClock(sched, nil)
-	_, _ = clk.CatchUp(ctx)
-	files, err := seedSources(dir)
-	if err != nil {
-		return err
-	}
-	sheets, err := seedCanvas(dir, store, files)
-	if err != nil {
-		return err
-	}
-	if err := seedChartData(files, sheets, store); err != nil {
-		return err
-	}
-	webSvc, err := newFixtureWebSearch(dir, files, store, syncer)
-	if err != nil {
-		return err
-	}
-	schedApprovals, jobExec := &schedule.Approvals{}, &schedule.Executor{Store: sched, Engine: client, Notes: pages, Documents: docs}
-	batch, err := seedBatchJobs(dir, client)
-	if err != nil {
-		return err
-	}
-	defer batch.stop()
-	chatAgent := &agent.ChatRunner{Engine: client, Canvas: sheets, Sources: files, Web: webSvc, Schedule: sched, ScheduleApprovals: schedApprovals}
-	runner := &agent.Runner{Engine: client, Notes: pages, Find: syncer.FindNotes, History: hist, Confirms: &agent.Confirms{}}
-	stateJSONPath := filepath.Join(dir, "state.json")
-	cfg := server.Config{Port: port, Token: token, Engine: client, Chats: store, Notes: pages,
-		Sources: files, Canvas: sheets, Documents: docs, ChatAgent: chatAgent, WebSearch: webSvc, Schedule: sched, Clock: clk,
-		ScheduleApprovals: schedApprovals, JobExecutor: jobExec, BatchJobs: batch.store, BatchProcessor: batch.proc,
-		BatchRunner: batch.runner, Search: syncer, Control: ctl, Models: models, Agent: runner, Web: web.Files,
-		Version: "1.0.0", StatePath: stateJSONPath}
-	serveFixture(port, cfg, controlServer(ctlPort, stateFile, batch.folder, stateJSONPath, eng))
-	return nil
-}
-
-func serveFixture(port string, cfg server.Config, control *http.Server) {
-	app := server.NewHTTPServer(server.New(cfg))
-	app.Addr = "127.0.0.1:" + port
-	go func() { log.Println(control.ListenAndServe()) }()
-	go func() { log.Println(app.ListenAndServe()) }()
-	fmt.Printf("ready http://127.0.0.1:%s/#token=%s\n", port, token)
+	defer fx.close()
+	fmt.Println(fx.readyLine())
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt)
 	<-sig
+	return nil
 }
 
 func controlServer(ctlPort, stateFile, batchFolder, stateJSONPath string, eng *fakeEngine) *http.Server {
