@@ -90,10 +90,15 @@ func TestModelInstallTwoSteps(t *testing.T) {
 
 func TestModelRoutesErrors(t *testing.T) {
 	f := newFixture(t, "http://127.0.0.1:1", "")
-	for _, path := range []string{"/api/models", "/api/models/install"} {
-		if e := noteCall(t, f, "GET", path, "", http.StatusNotFound); e["error"] != "control_off" {
-			t.Errorf("%s without control: %v", path, e)
-		}
+	offList := noteCall(t, f, "GET", "/api/models", "", http.StatusOK)
+	if ctrl, ok := offList["control"].(bool); !ok || ctrl {
+		t.Errorf("/api/models without control expected control=false: %v", offList)
+	}
+	if ms, ok := offList["models"].([]any); !ok || len(ms) != 0 {
+		t.Errorf("/api/models without control expected empty models: %v", offList)
+	}
+	if e := noteCall(t, f, "GET", "/api/models/install", "", http.StatusNotFound); e["error"] != "control_off" {
+		t.Errorf("/api/models/install without control: %v", e)
 	}
 	noteCall(t, f, "POST", "/api/models/install", `{"id":"bolt"}`, http.StatusNotFound)
 	m, rec := fakeModels(t)
@@ -232,4 +237,56 @@ func TestModelUseLiveAndFallback(t *testing.T) {
 	if e := noteCall(t, f, "POST", "/api/models/use", `{"id":"coder"}`, http.StatusServiceUnavailable); e["error"] != "switch_failed" {
 		t.Fatalf("503 switch error: %v", e)
 	}
+}
+
+func TestModelListControlOffIncludesActiveEngineModel(t *testing.T) {
+	t.Run("v1_models_display_name", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/v1/models" {
+				_, _ = w.Write([]byte(`{"data":[{"id":"ornith-1.5-35b","display_name":"Ornith 1.5 35B","loaded":true,"active":true,"state":"loaded"}]}`))
+				return
+			}
+			http.NotFound(w, r)
+		}))
+		defer srv.Close()
+
+		f := newFixture(t, srv.URL, "")
+		res := noteCall(t, f, "GET", "/api/models", "", http.StatusOK)
+		if ctrl, ok := res["control"].(bool); !ok || ctrl {
+			t.Fatalf("expected control=false, got %v", res)
+		}
+		ms, _ := res["models"].([]any)
+		if len(ms) != 1 {
+			t.Fatalf("expected 1 loaded model, got %v", res)
+		}
+		m, _ := ms[0].(map[string]any)
+		if m["id"] != "ornith-1.5-35b" || m["name"] != "Ornith 1.5 35B" || m["state"] != "loaded" {
+			t.Fatalf("unexpected model entry: %v", m)
+		}
+	})
+
+	t.Run("status_fallback", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/status" {
+				_, _ = w.Write([]byte(`{"model":"ornith-1.5-35b","n_ctx":131072}`))
+				return
+			}
+			http.NotFound(w, r)
+		}))
+		defer srv.Close()
+
+		f := newFixture(t, srv.URL, "")
+		res := noteCall(t, f, "GET", "/api/models", "", http.StatusOK)
+		if ctrl, ok := res["control"].(bool); !ok || ctrl {
+			t.Fatalf("expected control=false, got %v", res)
+		}
+		ms, _ := res["models"].([]any)
+		if len(ms) != 1 {
+			t.Fatalf("expected 1 fallback model, got %v", res)
+		}
+		m, _ := ms[0].(map[string]any)
+		if m["id"] != "ornith-1.5-35b" || m["name"] != "ornith-1.5-35b" || m["state"] != "loaded" {
+			t.Fatalf("unexpected fallback model entry: %v", m)
+		}
+	})
 }

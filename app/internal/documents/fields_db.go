@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/tobias-nawa/tona/app/internal/parseclient"
@@ -368,29 +369,53 @@ func (s *Store) Stamps() ([]Stamp, error) {
 	return out, rows.Err()
 }
 
-// PageTexts returns the ordered page texts of one document (plus flattened structured_json tokens) for unified search indexing (#279).
+// PageTexts returns the ordered page texts of one document (plus filename and flattened structured_json tokens) for unified search indexing (#279).
 func (s *Store) PageTexts(id string) ([]string, error) {
-	var raw, structJSON string
-	err := s.db.QueryRow(`SELECT pages_json, structured_json FROM documents WHERE id = ?`, id).Scan(&raw, &structJSON)
+	var origName, raw, structJSON string
+	err := s.db.QueryRow(`SELECT orig_name, pages_json, structured_json FROM documents WHERE id = ?`, id).Scan(&origName, &raw, &structJSON)
 	if err != nil {
 		return nil, err
 	}
 	var pages []parseclient.Page
 	_ = json.Unmarshal([]byte(raw), &pages)
-	return pageStringsWithStructured(pages, json.RawMessage(structJSON)), nil
+	return pageStringsWithMeta(origName, pages, json.RawMessage(structJSON)), nil
 }
 
-func pageStringsWithStructured(pages []parseclient.Page, structJSON json.RawMessage) []string {
+func pageStringsWithMeta(origName string, pages []parseclient.Page, structJSON json.RawMessage) []string {
 	out := pageStrings(pages)
-	flat := FlattenStructuredJSON(structJSON)
-	if flat == "" {
+	var extras []string
+	if fn := filenameSearchText(origName); fn != "" {
+		extras = append(extras, fn)
+	}
+	if flat := FlattenStructuredJSON(structJSON); flat != "" {
+		extras = append(extras, flat)
+	}
+	if len(extras) == 0 {
 		return out
 	}
+	meta := strings.Join(extras, "\n")
 	if len(out) == 0 {
-		return []string{flat}
+		return []string{meta}
 	}
-	out[0] = strings.TrimSpace(out[0] + "\n\n" + flat)
+	out[0] = strings.TrimSpace(out[0] + "\n\n" + meta)
 	return out
+}
+
+func filenameSearchText(origName string) string {
+	base := strings.TrimSpace(filepath.Base(origName))
+	if base == "" || base == "." || base == string(filepath.Separator) {
+		return ""
+	}
+	stem := strings.TrimSuffix(base, filepath.Ext(base))
+	clean := cleanOrigNameTitle(base)
+	parts := []string{base}
+	if stem != "" && stem != base {
+		parts = append(parts, stem)
+	}
+	if clean != "" && clean != stem && clean != base {
+		parts = append(parts, clean)
+	}
+	return "Filename: " + strings.Join(parts, " ")
 }
 
 func pageStrings(pages []parseclient.Page) []string {

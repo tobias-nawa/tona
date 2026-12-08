@@ -577,8 +577,9 @@ dialog.wide { max-width: min(640px, calc(100vw - 32px)); }
 dialog.wide .plainlist { max-height: 55vh; overflow-y: auto; margin-bottom: 16px; }
 dialog.search { padding: 16px 18px; max-height: min(78vh, 640px); }
 dialog.search[open] { display: flex; flex-direction: column; }
-dialog.search input { margin-bottom: 10px; padding: 10px 14px; font-size: 15px; }
-.results { overflow-y: auto; min-height: 0; margin-bottom: 12px; }
+dialog.search input { margin-bottom: 10px; padding: 10px 14px; font-size: 15px; flex: none; }
+.results { overflow-y: auto; min-height: 0; padding-bottom: 12px; scroll-padding-bottom: 12px; margin-bottom: 0; }
+dialog.search .btns { flex: none; }
 .results h3 { margin: 12px 0 4px; font-size: 11.5px; color: var(--muted); font-weight: 600; }
 .hits { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .hit {
@@ -597,12 +598,16 @@ dialog.search input { margin-bottom: 10px; padding: 10px 14px; font-size: 15px; 
   border-radius: 8px; background: var(--input-bg); font-size: 13px;
 }
 .search:focus { outline: none; border-color: var(--teal); box-shadow: 0 0 0 3px var(--teal-ring); }
-.treebox { overflow-y: auto; min-height: 0; }
-.tree { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; align-content: start; }
+.treebox { overflow-y: auto; overflow-x: hidden; min-height: 0; min-width: 0; }
+.tree {
+  list-style: none; margin: 0; padding: 0; display: grid;
+  grid-template-columns: minmax(0, 1fr); gap: 1px; align-content: start;
+}
+.tree > li { min-width: 0; }
 .tree .tree { padding-left: 16px; }
 .pg {
   display: flex; gap: 6px; align-items: baseline; padding: 6px 8px; border-radius: 7px;
-  white-space: nowrap; overflow: hidden; font-size: 13px; color: var(--ink-soft);
+  min-width: 0; max-width: 100%; white-space: nowrap; overflow: hidden; font-size: 13px; color: var(--ink-soft);
   transition: background-color 110ms ease;
 }
 .pg.on { background: var(--active); color: var(--ink); }
@@ -912,8 +917,10 @@ dialog.sheet[open] { display: grid; gap: 10px; }
   .send, .ghost, .danger, .bigbtn { min-height: 44px; }
   .send.sm, .ghost.sm { padding: 0 14px; font-size: 14px; }
   .pg { min-height: 44px; align-items: center; padding: 0 8px; font-size: 15px; }
-  .pg .tw { width: 44px; height: 44px; font-size: 14px; text-align: center; }
-  .pgname { flex: 1 1 auto; min-height: 44px; }
+  .pg .tw { width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; }
+  .pg.newpg { justify-content: flex-start; gap: 8px; padding: 0 12px; white-space: nowrap; }
+  .pg.newpg .tw { width: auto; height: auto; font-size: 16px; }
+  .pgname { flex: 1 1 auto; min-width: 0; min-height: 44px; }
   .tree .tree { padding-left: 12px; }
   .search, dialog input, dialog select, dialog.search input, .sched-input, .sched-select, .editor { font-size: 16px; }
   .note { padding: 10px 16px 24px; max-width: none; }

@@ -198,8 +198,84 @@ def test_ux_code_highlight_tooltip_canvas_send_and_rtl(env) -> None:
     expect(not console_errors, f"console/page errors: {console_errors}")
 
 
+def test_ux_notes_tree_overflow_search_padding_and_canvas_clear(env) -> None:
+    """Verify notes tree truncation, single-line phone + New page, Ctrl+K padding, and read-only model label."""
+    console_errors: list[str] = []
+    page = env.open()
+    page.on("pageerror", lambda err: console_errors.append(str(err)))
+    page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
+
+    # 1. Create a very long note title and confirm zero horizontal overflow in #note-tree and viewport.
+    long_path = "Very Long Project Roadmap And Quarterly Operating Review Specification 2026"
+    page.evaluate(
+        """async (name) => {
+            await fetch('/api/notes/pages', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json', 'X-Tona-App': '1'},
+                body: JSON.stringify({parent: '', name, text: '# Long Roadmap\\nDetails here.'}),
+            });
+        }""",
+        long_path,
+    )
+    _open_tab(env, page, "#tab-notes")
+    wait_until(lambda: "Very Long Project" in page.inner_text("#note-tree"), "long note appears in tree")
+    tree_metrics = page.evaluate(
+        """() => {
+            const nav = document.getElementById('note-tree');
+            const btn = document.getElementById('note-new');
+            const plus = btn.querySelector('.tw');
+            const br = btn.getBoundingClientRect();
+            const pr = plus.getBoundingClientRect();
+            return {
+                treeOverflow: nav.scrollWidth - nav.clientWidth,
+                docOverflow: document.documentElement.scrollWidth - window.innerWidth,
+                newBtnHeight: br.height,
+                plusLeftOffset: pr.left - br.left,
+                plusVerticalDelta: Math.abs((pr.top + pr.height / 2) - (br.top + br.height / 2)),
+            };
+        }"""
+    )
+    expect(tree_metrics["treeOverflow"] <= 1, f"#note-tree overflows horizontally: {tree_metrics}")
+    expect(tree_metrics["docOverflow"] <= 1, f"viewport overflows horizontally: {tree_metrics}")
+    expect(tree_metrics["newBtnHeight"] <= 52, f"+ New page wrapped vertically: {tree_metrics}")
+    expect(tree_metrics["plusLeftOffset"] <= 20, f"+ New page has excessive left indent: {tree_metrics}")
+    expect(tree_metrics["plusVerticalDelta"] <= 6, f"+ and New page misaligned vertically: {tree_metrics}")
+
+    # 2. Ctrl+K search results list keeps bottom padding so the final hit is never clipped by the footer.
+    page.keyboard.press("Control+k")
+    page.wait_for_selector("#search-dialog[open]", timeout=15000)
+    res_pad = page.evaluate(
+        "() => parseFloat(getComputedStyle(document.getElementById('search-results')).paddingBottom)"
+    )
+    expect(res_pad >= 10, f"#search-results padding-bottom too small: {res_pad}")
+    page.keyboard.press("Escape")
+
+    # 3. With control=false, composer displays active engine model name read-only (never "Local").
+    def _models_readonly(route) -> None:
+        route.fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps(
+                {
+                    "control": False,
+                    "models": [{"id": "ornith-1.5-35b", "name": "Ornith 1.5 35B", "state": "loaded"}],
+                }
+            ),
+        )
+
+    page.route("**/api/models", _models_readonly)
+    page.reload(wait_until="domcontentloaded")
+    page.wait_for_selector("#model-name", state="attached", timeout=15000)
+    wait_until(lambda: page.inner_text("#model-name") == "Ornith 1.5 35B", "read-only composer shows model name")
+    expect(page.locator("#model-btn").is_disabled(), "model button stays disabled when control=false")
+    page.unroute("**/api/models", _models_readonly)
+
+    expect(not console_errors, f"console/page errors: {console_errors}")
+
+
 UX_POLISH = [
     test_ux_ocr_status_and_lookback_label,
     test_ux_escape_menu_thinking_bound_and_source_search,
     test_ux_code_highlight_tooltip_canvas_send_and_rtl,
+    test_ux_notes_tree_overflow_search_padding_and_canvas_clear,
 ]

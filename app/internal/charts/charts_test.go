@@ -258,3 +258,43 @@ func TestRenderSVGAndPNGAllKindsAndThemes(t *testing.T) {
 		}
 	}
 }
+
+func TestFont5x7GermanUmlautsAndSymbols(t *testing.T) {
+	qGlyph := font5x7['?']
+	required := "\u00c4\u00d6\u00dc\u00e4\u00f6\u00fc\u00df\u00b0\u20ac\u2013\u2014\u00b7\u00a7\u00e9\u00e8\u00ea\u00e1\u00e0\u00f1\u00e7"
+	for _, r := range required {
+		g, ok := font5x7[r]
+		if !ok {
+			t.Errorf("missing font5x7 glyph for %q (U+%04X)", r, r)
+			continue
+		}
+		if g == qGlyph {
+			t.Errorf("glyph for %q (U+%04X) matches fallback '?'", r, r)
+		}
+	}
+
+	label := "H\u00f6chsttemp. 2 \u00b0C \u00b7 15.150 \u20ac"
+	for _, r := range label {
+		if _, ok := font5x7[r]; !ok {
+			t.Errorf("label rune %q (U+%04X) would fall back to '?'", r, r)
+		}
+	}
+	c := Computed{
+		Spec: Spec{
+			Kind:  KindBar,
+			Title: label,
+			Unit:  "\u00b0C",
+		},
+		Categories: []string{"M\u00e4rz", "\u00c4nderung", "Gr\u00f6\u00dfe"},
+		Series: []Series{
+			{Name: "H\u00f6chstwert", Values: []float64{2, 15, 22}},
+		},
+	}
+	pngBytes, err := RenderPNG(c, RenderOptions{Theme: "light"})
+	if err != nil {
+		t.Fatalf("RenderPNG failed: %v", err)
+	}
+	if _, err := png.Decode(bytes.NewReader(pngBytes)); err != nil {
+		t.Fatalf("png.Decode failed: %v", err)
+	}
+}

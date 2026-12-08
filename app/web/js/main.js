@@ -57,6 +57,7 @@ const scheduled = new Scheduled({
     if (selectTab) {
       selectTab("chats");
     }
+    setCanvas(false);
     $("app").dataset.section = "scheduled";
     screen("scheduled");
     if (batchJobs.mode === "batch") {
@@ -84,6 +85,7 @@ const knowledge = new KnowledgeGraph({
     if (selectTab) {
       selectTab("chats");
     }
+    setCanvas(false);
     $("app").dataset.section = "knowledge";
     screen("knowledge");
   },
@@ -267,6 +269,9 @@ async function openHit(hit, pick) {
 function tabs() {
   const all = ["chats", "notes", "documents", "sources"];
   const setTab = (name) => {
+    if (name !== "chats") {
+      setCanvas(false);
+    }
     $("app").dataset.section = name;
     if (name === "notes") {
       notes.show();

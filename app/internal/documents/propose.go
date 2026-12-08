@@ -3,7 +3,6 @@
 package documents
 
 import (
-	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -95,14 +94,16 @@ func hasAny(s string, words ...string) bool {
 }
 
 func firstTitle(origName, text string) string {
+	if h1 := firstMarkdownH1(text); h1 != "" {
+		return h1
+	}
 	for _, line := range strings.Split(text, "\n") {
 		line = strings.TrimSpace(line)
-		if len(line) >= 4 && len(line) <= 90 {
+		if len(line) >= 4 && len(line) <= 90 && !isGenericDocTitle(line) {
 			return line
 		}
 	}
-	base := strings.TrimSuffix(filepath.Base(origName), filepath.Ext(origName))
-	return strings.TrimSpace(strings.NewReplacer("-", " ", "_", " ").Replace(base))
+	return cleanOrigNameTitle(origName)
 }
 
 func firstSender(text string) string {

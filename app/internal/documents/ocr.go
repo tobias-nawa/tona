@@ -19,6 +19,9 @@ const (
 	// GraniteDoclingPrompt is the page-to-DocLang instruction expected by Granite Docling V2
 	// (engine/models/granite_docling/chat/chat_granite_docling.cpp).
 	GraniteDoclingPrompt = "Convert this page to docling."
+	// GeneralVLMOCRPrompt is sent to general-purpose vision-language models so they transcribe page
+	// text verbatim in Markdown instead of replying with prose or Docling JSON.
+	GeneralVLMOCRPrompt = "Transcribe all visible text, numbers, dates, and tables from this page verbatim in plain Markdown. Output only the extracted text, with no commentary or code fences."
 	// OCRStatusModelNotLoaded is stored on a scanned document when no vision/OCR model is available.
 	OCRStatusModelNotLoaded = "Scanned page (OCR model not loaded)"
 	// OCRStatusCompleted indicates one or more scanned pages were converted through OCR.
@@ -53,9 +56,13 @@ func (m *ModelOCR) OCRPageWithContext(ctx context.Context, mime string, imageByt
 	if mime == "" {
 		mime = "image/png"
 	}
-	prompt := GraniteDoclingPrompt
+	basePrompt := GeneralVLMOCRPrompt
+	if isDoclingModel(m.activeModel(ctx)) {
+		basePrompt = GraniteDoclingPrompt
+	}
+	prompt := basePrompt
 	if strings.TrimSpace(note) != "" {
-		prompt = strings.TrimSpace(note) + "\n" + GraniteDoclingPrompt
+		prompt = strings.TrimSpace(note) + "\n" + basePrompt
 	}
 	dataURI := fmt.Sprintf("data:%s;base64,%s", mime, base64.StdEncoding.EncodeToString(imageBytes))
 	msgs := []engine.Message{{
@@ -70,6 +77,26 @@ func (m *ModelOCR) OCRPageWithContext(ctx context.Context, mime string, imageByt
 		client = client.WithModel(m.Model)
 	}
 	return client.Complete(ctx, msgs)
+}
+
+func isDoclingModel(model string) bool {
+	return strings.Contains(strings.ToLower(model), "docling")
+}
+
+func (m *ModelOCR) activeModel(ctx context.Context) string {
+	if strings.TrimSpace(m.Model) != "" {
+		return m.Model
+	}
+	if m.Client == nil {
+		return ""
+	}
+	if cm := strings.TrimSpace(m.Client.Model()); cm != "" {
+		return cm
+	}
+	if st := m.Client.StatusInfo(ctx); st.Model != "" {
+		return st.Model
+	}
+	return ""
 }
 
 type contextualOCRClient interface {
