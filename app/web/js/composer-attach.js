@@ -11,14 +11,15 @@ const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_TEXT_BYTES = 64 * 1024;
 const MAX_SHEET_BYTES = 50 * 1024 * 1024;
 const IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
-const SHEET_EXTS = /\.(xlsx|xlsm|csv|tsv)$/i;
+const SHEET_EXTS = /\.(xlsx|xlsm|ods|csv|tsv)$/i;
 const SHEET_MIMES = new Set([
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   "application/vnd.ms-excel.sheet.macroenabled.12",
+  "application/vnd.oasis.opendocument.spreadsheet",
   "text/csv",
   "text/tab-separated-values",
 ]);
-const TEXT_EXTS = /\.(txt|md|markdown|json|ya?ml|toml|xml|go|rs|py|jsx?|tsx?|c|h|cpp|hpp|sh|sql|html|css)$/i;
+const TEXT_EXTS = /\.(txt|md|markdown|json|jsonl|ya?ml|toml|ini|conf|xml|ics|vcf|log|go|rs|py|jsx?|tsx?|c|h|cpp|hpp|sh|sql|java|cs|html?|css)$/i;
 
 function makeIcon(paths, cls = "ic ic-xs") {
   const svg = document.createElementNS(SVG_NS, "svg");

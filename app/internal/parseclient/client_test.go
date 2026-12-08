@@ -101,12 +101,15 @@ func TestMarkdown(t *testing.T) {
 }
 
 func TestKindOf(t *testing.T) {
-	for name, want := range map[string]Kind{"a.PDF": PDF, "b.xlsx": XLSX, "c.ods": ODS, "d.csv": CSV, "e.TSV": CSV} {
+	for name, want := range map[string]Kind{
+		"a.PDF": PDF, "b.xlsx": XLSX, "c.ods": ODS, "d.csv": CSV, "e.TSV": CSV,
+		"f.docx": DOCX, "g.pptx": PPTX, "h.odt": ODT, "i.odp": ODP, "j.rtf": RTF, "k.epub": EPUB,
+	} {
 		if got, ok := KindOf(name); !ok || got != want {
 			t.Errorf("%s: %v %v", name, got, ok)
 		}
 	}
-	for _, name := range []string{"a", "a.docx", "pdf", ".pdf.exe"} {
+	for _, name := range []string{"a", "a.bin", "pdf", ".pdf.exe"} {
 		if _, ok := KindOf(name); ok && name != ".pdf.exe" {
 			t.Errorf("%s should not be a kind", name)
 		}

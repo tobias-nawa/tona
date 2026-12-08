@@ -20,8 +20,8 @@ Releases bundle `tona-app` next to `tona` and `tona-server` on Linux, macOS, and
 | Answers | streamed from the engine's `/v1/chat/completions`, 4-level thinking effort selector (`Off`, `Low`, `Medium`, `High`) persisted across reloads, thinking shown folded, Stop keeps the part written |
 | Notes | page tree, links, backlinks, versions, undo, mic dictation in edit mode; works without the engine ([Notes](#notes)) |
 | Search | one field for notes and chats ([Search](#search)) |
-| Documents | upload PDF or text documents, Inbox review with extracted fields and source highlight, File, Saved views, automatic filing toggle; works without the engine ([Documents](#documents)) |
-| Sources | upload (button or drop), list with search and filters, detail, parsed Markdown tables for `.xlsx`/`.csv`/`.tsv`, delete as purge, forget after 90 days; works without the engine ([Sources](#sources)) |
+| Documents | upload PDF, Office/LibreOffice (`.docx`, `.pptx`, `.odt`, `.ods`, `.odp`, `.rtf`, `.epub`, `.eml`), structured data/e-invoices/code (`.txt`, `.md`, `.csv`, `.tsv`, `.xlsx`, `.json`, `.jsonl`, `.yaml`, `.toml`, `.ini`, `.html`, `.xml`, `.ics`, `.vcf`, source code), images/scans (`.png`, `.jpg`, `.webp`, `.gif` including animated contact sheets, `.bmp`, multi-page `.tiff`, `.svg`, `.heic`/`.avif`), and audio recordings (`.wav`, `.mp3`, `.m4a`, `.flac`, `.ogg`, `.opus`, `.webm`); Inbox review with extracted fields and source highlight, File, Saved views, automatic filing toggle; works without the engine ([Documents](#documents)) |
+| Sources | upload (button or drop), list with search and filters, detail, extracted Markdown text for Office/ODF/RTF/EPUB/EML, structured data/HTML/XML/SVG, spreadsheets (`.xlsx`/`.xlsm`/`.ods`/`.csv`/`.tsv`), and transcribed audio, delete as purge, forget after 90 days; works without the engine ([Sources](#sources)) |
 | Web search | editable query approval card, automatic privacy guard against local notes and documents, unchanged result-link fetching, arbitrary URL approval, and citable web sources ([Web search](#web-search)) |
 | Canvas | versioned blocks per chat (text, table, chart from spreadsheets, image, audio, transcript, key points), chat functions, SVG/PNG chart export, insert into note, audio time marks ([Canvas](#canvas)) |
 | Scheduled | one-off and recurring reminders, document deadlines, scheduled agent jobs with chat approval, 20-runs/day cap, run history, and 1-click Undo ([Scheduled](#scheduled)) |
@@ -80,8 +80,9 @@ Documents are stored under `<data-dir>/documents/` with metadata, extracted page
 
 | Part | Rule |
 |---|---|
-| Inbox and filing | uploaded PDF, scanned image, and text files enter the Inbox with proposed title, type, date, sender, amount, tags, and a source snippet; File moves an item into your archive |
-| Scanned pages and OCR | pages without extractable text and uploaded scans (`.png`, `.jpg`, `.webp`) run through the local Granite Docling V2 vision model via `/v1/chat/completions`, parsing DocLang XML, OTSL tables, and bounding boxes into searchable text and grounded fields; without a loaded vision model, items stay in Inbox with `Scanned page (OCR model not loaded)` |
+| Inbox and filing | uploaded PDF, Office/LibreOffice, e-book, email, structured data/e-invoice (XRechnung/ZUGFeRD/UBL XML), image/scan, and audio files enter the Inbox with proposed title, type, date, sender, amount, tags, flexible `structured_json` details (indexed in full-text search and passed to chat queries), and a source snippet; password-protected files and unsafe archives report a clear error; File moves an item into your archive |
+| Scanned pages and OCR | pages without extractable text and uploaded scans (`.png`, `.jpg`, `.webp`, `.gif` with animated contact-sheet sampling, `.bmp`, multi-page `.tiff`, and `.heic`/`.avif` via OS `sips` or `heif-convert`) run through the local Granite Docling V2 vision model via `/v1/chat/completions`, parsing DocLang XML, OTSL tables, and bounding boxes into searchable text and grounded fields; `.svg` extracts XML text directly without OCR; without a loaded vision model, items stay in Inbox with `Scanned page (OCR model not loaded)` |
+| Audio ingestion | uploaded `.wav`, `.mp3`, `.m4a`, `.flac`, `.ogg`, `.opus`, and `.webm` files route through `/v1/audio/transcriptions` so transcripts become indexed, searchable documents; when the transcription engine is offline, items stay in Inbox with a retryable error |
 | Field highlight | focusing a proposed field highlights the matching text on the extracted page preview |
 | Auto-file | off by default; when enabled, items with high-confidence extracted fields file automatically while uncertain items stay in Inbox for review |
 | Views and filters | browse by Inbox, Needs review, All, document type, or saved views; works without the engine |
@@ -94,7 +95,7 @@ Uploaded files are kept in `<data-dir>/sources/<id>/`: `original`, `text.md` (wh
 | Part | Rule |
 |---|---|
 | Upload | file picker or drag and drop on the Sources tab; 50 MiB per file, 2000 sources; the display name is never used as a path (the ID is 128 random bits) |
-| Text version | `.md`, `.markdown`, and `.txt` files (valid UTF-8 only) store a Markdown text version; `.xlsx`, `.xlsm`, `.csv`, and `.tsv` spreadsheets store parsed Markdown tables next to the original; binary files such as PDFs keep the original |
+| Text version | `.md`, `.markdown`, and `.txt` files store verbatim UTF-8 text; `.xlsx`, `.xlsm`, `.ods`, `.csv`, and `.tsv` spreadsheets store parsed Markdown tables; Office/LibreOffice (`.docx`, `.pptx`, `.odt`, `.odp`, `.rtf`, `.epub`, `.eml`), structured data/HTML/XML/code, `.svg`, and transcribed audio store extracted Markdown next to the original; binary files such as PDFs keep the original |
 | Search | matches name, origin, and text version; filters All, Uploaded, Fetched, and Web |
 | Detail | origin, size, added date, Open original, Text (.md), Keep forever, Delete, and Used in |
 | Open original | always served as a download with a neutral type, never rendered on this origin |
@@ -223,7 +224,8 @@ Technical controls:
 | `internal/enginectl` | runs `tona start` and `tona stop` in the background, one job at a time |
 | `internal/modelctl` | runs `tona models --json` and `tona models get` in the background, one job at a time; two steps (license, then download) |
 | `internal/chats` | the chat files |
-| `internal/charts` | pure-Go `.xlsx`/`.csv`/`.tsv` reader, exact `big.Rat` aggregation and filtering, and SVG/PNG renderers |
+| `internal/extract` | pure-Go ZIP-bomb-hardened extractors for Office/ODF/RTF/EPUB/EML, HTML/XML/XRechnung/JSON/YAML/ICS/VCF/code, SVG text, animated GIF contact sheets, BMP, multi-page TIFF, and HEIC/AVIF conversion |
+| `internal/charts` | pure-Go `.xlsx`/`.ods`/`.csv`/`.tsv` reader, exact `big.Rat` aggregation and filtering, and SVG/PNG renderers |
 | `internal/notes` | the note files: name and path checks, link scanner and rewriter, versions, journal |
 | `internal/websearch` | approved web search provider, SSRF-checked page fetcher, local notes and documents privacy guard, approval broker, and settings |
 | `web/` | HTML, CSS and JavaScript without a build tool, embedded into the program; fonts under the SIL OFL 1.1 |

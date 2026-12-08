@@ -8,10 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"path/filepath"
 	"strings"
 
 	"github.com/tobias-nawa/tona/app/internal/engine"
+	"github.com/tobias-nawa/tona/app/internal/extract"
 	"github.com/tobias-nawa/tona/app/internal/parseclient"
 )
 
@@ -39,6 +39,11 @@ type ModelOCR struct {
 
 // OCRPage submits one page image as a base64 data URI and returns the model's DocLang XML output.
 func (m *ModelOCR) OCRPage(ctx context.Context, mime string, imageBytes []byte) (string, error) {
+	return m.OCRPageWithContext(ctx, mime, imageBytes, "")
+}
+
+// OCRPageWithContext submits one page image with optional contextual guidance (such as animated GIF contact-sheet notes).
+func (m *ModelOCR) OCRPageWithContext(ctx context.Context, mime string, imageBytes []byte, note string) (string, error) {
 	if m == nil || m.Client == nil {
 		return "", engine.ErrNotRunning
 	}
@@ -48,12 +53,16 @@ func (m *ModelOCR) OCRPage(ctx context.Context, mime string, imageBytes []byte) 
 	if mime == "" {
 		mime = "image/png"
 	}
+	prompt := GraniteDoclingPrompt
+	if strings.TrimSpace(note) != "" {
+		prompt = strings.TrimSpace(note) + "\n" + GraniteDoclingPrompt
+	}
 	dataURI := fmt.Sprintf("data:%s;base64,%s", mime, base64.StdEncoding.EncodeToString(imageBytes))
 	msgs := []engine.Message{{
 		Role: "user",
 		Parts: []engine.ContentPart{
 			{Type: "image_url", ImageURL: &engine.ImageURL{URL: dataURI}},
-			{Type: "text", Text: GraniteDoclingPrompt},
+			{Type: "text", Text: prompt},
 		},
 	}}
 	client := m.Client
@@ -61,6 +70,10 @@ func (m *ModelOCR) OCRPage(ctx context.Context, mime string, imageBytes []byte) 
 		client = client.WithModel(m.Model)
 	}
 	return client.Complete(ctx, msgs)
+}
+
+type contextualOCRClient interface {
+	OCRPageWithContext(ctx context.Context, mime string, imageBytes []byte, note string) (string, error)
 }
 
 // applyOCR runs OCR over any NeedsOCR pages (from scanned PDFs or attached image files).
@@ -93,7 +106,7 @@ func (s *Store) applyOCR(ctx context.Context, origName string, data []byte, page
 			status = OCRStatusModelNotLoaded
 			continue
 		}
-		raw, err := s.OCR.OCRPage(ctx, mime, imgBytes)
+		raw, err := callOCR(ctx, s.OCR, mime, imgBytes, out[i].OCRContext)
 		if err != nil {
 			if isOCRUnavailable(err) || status == "" {
 				status = OCRStatusModelNotLoaded
@@ -105,6 +118,10 @@ func (s *Store) applyOCR(ctx context.Context, origName string, data []byte, page
 		if strings.TrimSpace(converted.Text) == "" {
 			status = OCRStatusModelNotLoaded
 			continue
+		}
+		if note := strings.TrimSpace(out[i].OCRContext); note != "" {
+			converted.Text = note + "\n\n" + converted.Text
+			converted.OCRContext = note
 		}
 		out[i] = converted
 		anyOK = true
@@ -137,12 +154,17 @@ func pageImageBytes(origName string, fileData []byte, p parseclient.Page) (strin
 	return "", nil, false
 }
 
-func isImageExt(name string) bool {
-	switch strings.ToLower(filepath.Ext(name)) {
-	case ".png", ".jpg", ".jpeg", ".webp":
-		return true
+func callOCR(ctx context.Context, client OCRClient, mime string, imgBytes []byte, note string) (string, error) {
+	if note != "" {
+		if cc, ok := client.(contextualOCRClient); ok {
+			return cc.OCRPageWithContext(ctx, mime, imgBytes, note)
+		}
 	}
-	return false
+	return client.OCRPage(ctx, mime, imgBytes)
+}
+
+func isImageExt(name string) bool {
+	return extract.IsOCRImage(name)
 }
 
 func stripPageImages(pages []parseclient.Page) []parseclient.Page {

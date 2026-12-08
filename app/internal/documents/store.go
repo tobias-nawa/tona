@@ -78,6 +78,7 @@ type Document struct {
 	Fields         []FieldValue       `json:"fields,omitempty"`
 	LineItems      []LineItem         `json:"line_items,omitempty"`
 	Pages          []parseclient.Page `json:"pages,omitempty"`
+	StructuredJSON json.RawMessage    `json:"structured_json,omitempty"`
 	Version        int                `json:"version"`
 	CreatedAt      string             `json:"created_at"`
 	UpdatedAt      string             `json:"updated_at"`
@@ -138,11 +139,12 @@ type Store struct {
 	root          string
 	db            *sql.DB
 	gen           atomic.Uint64
-	Extractor     Extractor    // optional LLM field extractor (#278); falls back to heuristics when nil
-	QueryPlanner  QueryPlanner // optional LLM QueryPlan generator (#281); falls back to InferQueryPlan when nil
-	OCR           OCRClient    // optional vision OCR client (#274/#275); degrades gracefully when nil or unavailable
-	Index         SearchIndex  // optional shared search index (#279)
-	DeadlinesSink DeadlineSink // optional reminder sink into schedule.Store (#280)
+	Extractor     Extractor        // optional LLM field extractor (#278); falls back to heuristics when nil
+	QueryPlanner  QueryPlanner     // optional LLM QueryPlan generator (#281); falls back to InferQueryPlan when nil
+	OCR           OCRClient        // optional vision OCR client (#274/#275); degrades gracefully when nil or unavailable
+	Transcriber   AudioTranscriber // optional speech-to-text client for audio uploads; degrades cleanly when nil
+	Index         SearchIndex      // optional shared search index (#279)
+	DeadlinesSink DeadlineSink     // optional reminder sink into schedule.Store (#280)
 }
 
 // Open initializes the documents directory, Inbox/, .tona/, and .tona/documents.db.
@@ -238,7 +240,7 @@ func (s *Store) Get(id string) (Document, error) {
 		title, sender, doc_type, doc_date, amount, currency, deadline, deadline_calc,
 		line_sum_error, ocr_status, paired_file,
 		duplicate_of, duplicate_kind, duplicate_score, text_simhash,
-		tags_json, uncertain_json, pages_json, version, created_at, updated_at FROM documents WHERE id = ?`, id)
+		tags_json, uncertain_json, pages_json, structured_json, version, created_at, updated_at FROM documents WHERE id = ?`, id)
 	d, err := scanDoc(row, true)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Document{}, ErrNotFound
@@ -288,7 +290,7 @@ func (s *Store) List(f Filter) ([]Document, Counts, error) {
 		title, sender, doc_type, doc_date, amount, currency, deadline, deadline_calc,
 		line_sum_error, ocr_status, paired_file,
 		duplicate_of, duplicate_kind, duplicate_score, text_simhash,
-		tags_json, uncertain_json, '[]', version, created_at, updated_at
+		tags_json, uncertain_json, '[]', '{}', version, created_at, updated_at
 		FROM documents ORDER BY updated_at DESC, id DESC`)
 	if err != nil {
 		return nil, Counts{}, err
@@ -408,12 +410,12 @@ type scanner interface{ Scan(dest ...any) error }
 
 func scanDoc(sc scanner, withPages bool) (Document, error) {
 	var d Document
-	var tagsJSON, uncertJSON, pagesJSON string
+	var tagsJSON, uncertJSON, pagesJSON, structJSON string
 	err := sc.Scan(&d.ID, &d.State, &d.ErrorReason, &d.OrigName, &d.RelPath, &d.SHA256, &d.SizeBytes, &d.Mime,
 		&d.Title, &d.Sender, &d.DocType, &d.DocDate, &d.Amount, &d.Currency, &d.Deadline, &d.DeadlineCalc,
 		&d.LineSumError, &d.OCRStatus, &d.PairedFile,
 		&d.DuplicateOf, &d.DuplicateKind, &d.DuplicateScore, &d.textSimHash,
-		&tagsJSON, &uncertJSON, &pagesJSON, &d.Version, &d.CreatedAt, &d.UpdatedAt)
+		&tagsJSON, &uncertJSON, &pagesJSON, &structJSON, &d.Version, &d.CreatedAt, &d.UpdatedAt)
 	if err != nil {
 		return Document{}, err
 	}
@@ -427,6 +429,7 @@ func scanDoc(sc scanner, withPages bool) (Document, error) {
 	}
 	if withPages {
 		_ = json.Unmarshal([]byte(pagesJSON), &d.Pages)
+		d.StructuredJSON = NormalizeStructuredJSON([]byte(structJSON))
 	}
 	return d, nil
 }

@@ -57,6 +57,9 @@ func (c *Canvas) queryDocuments(raw string) Result {
 				fmt.Fprintf(&sb, "- %s | %s | %s %s | [%s (%s, page %d)]\n",
 					r.DocDate, r.Sender, r.Value, r.Currency, r.Title, r.DocID, page)
 			}
+			if sj := documents.CompactStructuredPreview(r.StructuredJSON, 1024); sj != "" {
+				fmt.Fprintf(&sb, "  structured: %s\n", sj)
+			}
 		}
 		if len(res.Rows) > limit {
 			fmt.Fprintf(&sb, "... (%d more rows; refine filters or use group_by)\n", len(res.Rows)-limit)

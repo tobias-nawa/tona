@@ -1,0 +1,312 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+package office
+
+import (
+	"bytes"
+	"encoding/xml"
+	"errors"
+	"fmt"
+	"io"
+	"path"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/tobias-nawa/tona/parse/internal/doc"
+)
+
+// ParseDOCX extracts paragraphs, tables, and footnotes from a Word .docx file.
+func ParseDOCX(data []byte) (*doc.Result, error) {
+	a, err := openArchive(data)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := a.read("word/document.xml")
+	if err != nil {
+		return nil, errors.New("not a DOCX file: word/document.xml is missing")
+	}
+	text, err := collectXMLText(raw, "p", "t")
+	if err != nil {
+		return nil, err
+	}
+	if a.has("word/footnotes.xml") {
+		if fn, ferr := a.read("word/footnotes.xml"); ferr == nil {
+			if fnTxt, _ := collectXMLText(fn, "p", "t"); fnTxt != "" {
+				text = strings.TrimSpace(text) + "\n\nFootnotes:\n" + fnTxt
+			}
+		}
+	}
+	return singlePageResult("docx", text), nil
+}
+
+// ParsePPTX extracts ordered slides and speaker notes from a PowerPoint .pptx file.
+func ParsePPTX(data []byte) (*doc.Result, error) {
+	a, err := openArchive(data)
+	if err != nil {
+		return nil, err
+	}
+	slides := numberedParts(a.names, "ppt/slides/slide", ".xml")
+	if len(slides) == 0 {
+		return nil, errors.New("not a PPTX file: no slides found")
+	}
+	res := &doc.Result{Kind: "pptx"}
+	budget := &doc.Budget{}
+	for i, sl := range slides {
+		raw, err := a.read(sl.name)
+		if err != nil {
+			return nil, err
+		}
+		txt, err := collectXMLText(raw, "p", "t")
+		if err != nil {
+			return nil, err
+		}
+		notes := readPPTXNotes(a, sl)
+		if notes != "" {
+			txt = strings.TrimSpace(txt) + "\n\nSpeaker Notes:\n" + notes
+		}
+		if err := budget.Text(len(txt)); err != nil {
+			res.Truncated = true
+			break
+		}
+		res.Pages = append(res.Pages, doc.Page{N: i + 1, Text: strings.TrimSpace(txt)})
+	}
+	return res, nil
+}
+
+// ParseODT extracts text from a LibreOffice Writer .odt file.
+func ParseODT(data []byte) (*doc.Result, error) {
+	raw, err := openODF(data)
+	if err != nil {
+		return nil, err
+	}
+	txt, err := collectODFText(raw)
+	if err != nil {
+		return nil, err
+	}
+	return singlePageResult("odt", txt), nil
+}
+
+// ParseODP extracts slides and speaker notes from a LibreOffice Impress .odp file.
+func ParseODP(data []byte) (*doc.Result, error) {
+	raw, err := openODF(data)
+	if err != nil {
+		return nil, err
+	}
+	st := &odpCollector{res: &doc.Result{Kind: "odp"}, budget: &doc.Budget{}}
+	x := newXMLStream(raw)
+	for {
+		tok, err := x.next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		if st.step(tok) {
+			return st.res, nil
+		}
+	}
+	if len(st.res.Pages) == 0 {
+		return nil, errors.New("not an ODP file: no slides found")
+	}
+	return st.res, nil
+}
+
+type odpCollector struct {
+	res     *doc.Result
+	budget  *doc.Budget
+	cur     strings.Builder
+	inSlide bool
+	inText  bool
+}
+
+func (c *odpCollector) step(tok xml.Token) bool {
+	switch v := tok.(type) {
+	case xml.StartElement:
+		if v.Name.Local == "page" {
+			c.inSlide = true
+			c.cur.Reset()
+		} else if c.inSlide && (v.Name.Local == "p" || v.Name.Local == "h") {
+			c.inText = true
+		}
+	case xml.CharData:
+		if c.inText {
+			c.cur.Write(v)
+		}
+	case xml.EndElement:
+		return c.onEnd(v.Name.Local)
+	}
+	return false
+}
+
+func (c *odpCollector) onEnd(local string) bool {
+	if (local == "p" || local == "h") && c.inText {
+		c.cur.WriteByte('\n')
+		c.inText = false
+		return false
+	}
+	if local != "page" || !c.inSlide {
+		return false
+	}
+	c.inSlide = false
+	t := strings.TrimSpace(c.cur.String())
+	if err := c.budget.Text(len(t)); err != nil {
+		c.res.Truncated = true
+		return true
+	}
+	c.res.Pages = append(c.res.Pages, doc.Page{N: len(c.res.Pages) + 1, Text: t})
+	return false
+}
+
+func openODF(data []byte) ([]byte, error) {
+	a, err := openArchive(data)
+	if err != nil {
+		return nil, err
+	}
+	if a.has("meta-inf/manifest.xml") {
+		if m, err := a.read("meta-inf/manifest.xml"); err == nil {
+			if bytes.Contains(bytes.ToLower(m), []byte("encryption-data")) {
+				return nil, errPassword
+			}
+		}
+	}
+	return a.read("content.xml")
+}
+
+func singlePageResult(kind, text string) *doc.Result {
+	clipped, trunc := doc.Clip(strings.TrimSpace(text))
+	return &doc.Result{
+		Kind:      kind,
+		Pages:     []doc.Page{{N: 1, Text: clipped}},
+		Truncated: trunc,
+	}
+}
+
+func collectXMLText(data []byte, blockTag, textTag string) (string, error) {
+	x := newXMLStream(data)
+	var out, cur strings.Builder
+	inText := false
+	for {
+		tok, err := x.next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return "", err
+		}
+		switch v := tok.(type) {
+		case xml.StartElement:
+			if v.Name.Local == textTag {
+				inText = true
+			}
+		case xml.CharData:
+			if inText {
+				cur.Write(v)
+			}
+		case xml.EndElement:
+			if v.Name.Local == textTag {
+				inText = false
+			} else if v.Name.Local == blockTag {
+				if t := strings.TrimSpace(cur.String()); t != "" {
+					out.WriteString(t + "\n")
+				}
+				cur.Reset()
+			}
+		}
+		if out.Len() > doc.MaxText {
+			break
+		}
+	}
+	return strings.TrimSpace(out.String()), nil
+}
+
+func collectODFText(data []byte) (string, error) {
+	x := newXMLStream(data)
+	var out, cur strings.Builder
+	inText := false
+	for {
+		tok, err := x.next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return "", err
+		}
+		switch v := tok.(type) {
+		case xml.StartElement:
+			if v.Name.Local == "p" || v.Name.Local == "h" {
+				inText = true
+			}
+		case xml.CharData:
+			if inText {
+				cur.Write(v)
+			}
+		case xml.EndElement:
+			if v.Name.Local == "p" || v.Name.Local == "h" {
+				if t := strings.TrimSpace(cur.String()); t != "" {
+					out.WriteString(t + "\n")
+				}
+				cur.Reset()
+				inText = false
+			}
+		}
+		if out.Len() > doc.MaxText {
+			break
+		}
+	}
+	return strings.TrimSpace(out.String()), nil
+}
+
+type numPart struct {
+	num  int
+	name string
+}
+
+func numberedParts(names []string, prefix, suffix string) []numPart {
+	var out []numPart
+	for _, n := range names {
+		if !strings.HasPrefix(n, prefix) || !strings.HasSuffix(n, suffix) {
+			continue
+		}
+		mid := strings.TrimSuffix(strings.TrimPrefix(n, prefix), suffix)
+		if idx, err := strconv.Atoi(mid); err == nil {
+			out = append(out, numPart{num: idx, name: n})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].num < out[j].num })
+	return out
+}
+
+func readPPTXNotes(a *archive, sl numPart) string {
+	rel := path.Join("ppt/slides/_rels", path.Base(sl.name)+".rels")
+	if a.has(rel) {
+		if rb, err := a.read(rel); err == nil {
+			x := newXMLStream(rb)
+			for {
+				tok, err := x.next()
+				if err != nil {
+					break
+				}
+				if se, ok := tok.(xml.StartElement); ok && se.Name.Local == "Relationship" &&
+					strings.Contains(strings.ToLower(attr(se, "Type")), "notesslide") {
+					target := resolveRel(sl.name, attr(se, "Target"))
+					if nb, err := a.read(target); err == nil {
+						if txt, err := collectXMLText(nb, "p", "t"); err == nil {
+							return txt
+						}
+					}
+				}
+			}
+		}
+	}
+	fb := fmt.Sprintf("ppt/notesSlides/notesSlide%d.xml", sl.num)
+	if a.has(fb) {
+		if nb, err := a.read(fb); err == nil {
+			if txt, err := collectXMLText(nb, "p", "t"); err == nil {
+				return txt
+			}
+		}
+	}
+	return ""
+}

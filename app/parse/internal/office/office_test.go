@@ -1,0 +1,89 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+package office
+
+import (
+	"archive/zip"
+	"bytes"
+	"io"
+	"strings"
+	"testing"
+)
+
+func makeZip(t *testing.T, parts map[string]string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for k, v := range parts {
+		w, err := zw.Create(k)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(w, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestParseOfficeFormats(t *testing.T) {
+	docx := makeZip(t, map[string]string{
+		"word/document.xml": `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Contract Renewal</w:t></w:r></w:p></w:body></w:document>`,
+	})
+	res, err := ParseDOCX(docx)
+	if err != nil || len(res.Pages) != 1 || !strings.Contains(res.Pages[0].Text, "Contract Renewal") {
+		t.Fatalf("ParseDOCX failed: %v %+v", err, res)
+	}
+
+	pptx := makeZip(t, map[string]string{
+		"ppt/slides/slide1.xml":           `<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:p><a:r><a:t>Hello Deck</a:t></a:r></a:p></p:sld>`,
+		"ppt/notesSlides/notesSlide1.xml": `<p:notes xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:p><a:r><a:t>Speaker hint</a:t></a:r></a:p></p:notes>`,
+	})
+	pRes, err := ParsePPTX(pptx)
+	if err != nil || len(pRes.Pages) != 1 || !strings.Contains(pRes.Pages[0].Text, "Speaker hint") {
+		t.Fatalf("ParsePPTX failed: %v %+v", err, pRes)
+	}
+
+	odt := makeZip(t, map[string]string{
+		"content.xml": `<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:text><text:p>LibreOffice Note</text:p></office:text></office:body></office:document-content>`,
+	})
+	oRes, err := ParseODT(odt)
+	if err != nil || !strings.Contains(oRes.Pages[0].Text, "LibreOffice Note") {
+		t.Fatalf("ParseODT failed: %v %+v", err, oRes)
+	}
+
+	odp := makeZip(t, map[string]string{
+		"content.xml": `<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:presentation><draw:page><text:p>Slide One</text:p></draw:page></office:presentation></office:body></office:document-content>`,
+	})
+	odpRes, err := ParseODP(odp)
+	if err != nil || len(odpRes.Pages) != 1 || !strings.Contains(odpRes.Pages[0].Text, "Slide One") {
+		t.Fatalf("ParseODP failed: %v %+v", err, odpRes)
+	}
+}
+
+func TestParseRTFEPUBAndBomb(t *testing.T) {
+	rtfRes, err := ParseRTF([]byte(`{\rtf1{\fonttbl{\f0 Arial;}}Hello RTF\par Line two}`))
+	if err != nil || !strings.Contains(rtfRes.Pages[0].Text, "Hello RTF") || strings.Contains(rtfRes.Pages[0].Text, "Arial") {
+		t.Fatalf("ParseRTF failed: %v %+v", err, rtfRes)
+	}
+
+	epub := makeZip(t, map[string]string{
+		"META-INF/container.xml": `<container><rootfiles><rootfile full-path="content.opf"/></rootfiles></container>`,
+		"content.opf":            `<package><manifest><item id="c1" href="ch1.xhtml"/></manifest><spine><itemref idref="c1"/></spine></package>`,
+		"ch1.xhtml":              `<html><body><p>Book chapter</p></body></html>`,
+	})
+	eRes, err := ParseEPUB(epub)
+	if err != nil || !strings.Contains(eRes.Pages[0].Text, "Book chapter") {
+		t.Fatalf("ParseEPUB failed: %v %+v", err, eRes)
+	}
+
+	bomb := makeZip(t, map[string]string{
+		"word/document.xml": `<doc>` + strings.Repeat("Z", 12<<20) + `</doc>`,
+	})
+	if _, err := ParseDOCX(bomb); err == nil || !strings.Contains(err.Error(), "inflates too much") {
+		t.Fatalf("expected bomb refusal, got %v", err)
+	}
+}

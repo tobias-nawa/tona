@@ -248,6 +248,10 @@ func BuildExtractionJSONSchema(schemas []TypeSchema, docType string) json.RawMes
 				"required":             reqFields,
 				"properties":           fieldProps,
 			},
+			"structured": map[string]any{
+				"type":                 []string{"object", "null"},
+				"additionalProperties": true,
+			},
 		},
 	}
 	raw, _ := json.Marshal(root)

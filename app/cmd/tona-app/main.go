@@ -238,6 +238,9 @@ func openIndex(dataDir string, eng *engine.Client, st appStores) (*index.Index, 
 	st.docs.Extractor = &documents.ModelExtractor{Client: eng}
 	st.docs.QueryPlanner = &documents.ModelQueryPlanner{Client: eng}
 	st.docs.OCR = &documents.ModelOCR{Client: eng}
+	transcriber := &documents.ModelTranscriber{Client: eng}
+	st.docs.Transcriber = transcriber
+	st.sources.Transcriber = transcriber.TranscribeAudio
 	syncer := index.NewSyncer(ix, st.notes, st.chats)
 	syncer.SetDocuments(docIndexSource{st.docs})
 	ctx, stop := context.WithCancel(context.Background())

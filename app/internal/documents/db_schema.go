@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS documents (
 	tags_json TEXT NOT NULL DEFAULT '[]',
 	uncertain_json TEXT NOT NULL DEFAULT '[]',
 	pages_json TEXT NOT NULL DEFAULT '[]',
+	structured_json TEXT NOT NULL DEFAULT '{}',
 	version INTEGER NOT NULL DEFAULT 1,
 	created_at TEXT NOT NULL,
 	updated_at TEXT NOT NULL
@@ -147,6 +148,7 @@ func ensureDocumentColumns(db *sql.DB) error {
 		{"duplicate_kind", "TEXT NOT NULL DEFAULT ''"},
 		{"duplicate_score", "REAL NOT NULL DEFAULT 0"},
 		{"text_simhash", "TEXT NOT NULL DEFAULT ''"},
+		{"structured_json", "TEXT NOT NULL DEFAULT '{}'"},
 	}
 	for _, col := range extras {
 		if !have[col[0]] {
@@ -160,18 +162,19 @@ func ensureDocumentColumns(db *sql.DB) error {
 
 func (s *Store) insertDoc(d Document) error {
 	tags, uncert, pages := marshalMeta(d)
+	structJSON := structuredJSONForDB(d.StructuredJSON)
 	_, err := s.db.Exec(`INSERT INTO documents(
 		id, state, error_reason, orig_name, rel_path, sha256, size_bytes, mime,
 		title, sender, doc_type, doc_date, amount, currency, deadline, deadline_calc,
 		line_sum_error, ocr_status, paired_file,
 		duplicate_of, duplicate_kind, duplicate_score, text_simhash,
-		tags_json, uncertain_json, pages_json, version, created_at, updated_at
-	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		tags_json, uncertain_json, pages_json, structured_json, version, created_at, updated_at
+	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		d.ID, d.State, d.ErrorReason, d.OrigName, d.RelPath, d.SHA256, d.SizeBytes, d.Mime,
 		d.Title, d.Sender, d.DocType, d.DocDate, d.Amount, d.Currency, d.Deadline, d.DeadlineCalc,
 		d.LineSumError, d.OCRStatus, d.PairedFile,
 		d.DuplicateOf, d.DuplicateKind, d.DuplicateScore, d.textSimHash,
-		tags, uncert, pages, d.Version, d.CreatedAt, d.UpdatedAt)
+		tags, uncert, pages, structJSON, d.Version, d.CreatedAt, d.UpdatedAt)
 	return err
 }
 
@@ -181,17 +184,18 @@ type dbExecer interface {
 
 func saveDocExec(ex dbExecer, d Document) error {
 	tags, uncert, pages := marshalMeta(d)
+	structJSON := structuredJSONForDB(d.StructuredJSON)
 	res, err := ex.Exec(`UPDATE documents SET
 		state=?, error_reason=?, rel_path=?, title=?, sender=?, doc_type=?, doc_date=?,
 		amount=?, currency=?, deadline=?, deadline_calc=?,
 		line_sum_error=?, ocr_status=?, paired_file=?,
 		duplicate_of=?, duplicate_kind=?, duplicate_score=?, text_simhash=?,
-		tags_json=?, uncertain_json=?, pages_json=?, version=?, updated_at=? WHERE id=?`,
+		tags_json=?, uncertain_json=?, pages_json=?, structured_json=?, version=?, updated_at=? WHERE id=?`,
 		d.State, d.ErrorReason, d.RelPath, d.Title, d.Sender, d.DocType, d.DocDate,
 		d.Amount, d.Currency, d.Deadline, d.DeadlineCalc,
 		d.LineSumError, d.OCRStatus, d.PairedFile,
 		d.DuplicateOf, d.DuplicateKind, d.DuplicateScore, d.textSimHash,
-		tags, uncert, pages, d.Version, d.UpdatedAt, d.ID)
+		tags, uncert, pages, structJSON, d.Version, d.UpdatedAt, d.ID)
 	if err != nil {
 		return err
 	}

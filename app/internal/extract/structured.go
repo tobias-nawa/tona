@@ -1,0 +1,335 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+package extract
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"unicode/utf8"
+)
+
+func extractStructured(ext, filename string, data []byte) (*Result, error) {
+	clean := bytes.TrimPrefix(data, []byte{0xEF, 0xBB, 0xBF})
+	if !utf8.Valid(clean) || bytes.IndexByte(clean, 0) >= 0 {
+		return nil, errors.New("file is not valid UTF-8 text")
+	}
+	switch ext {
+	case ".html", ".htm":
+		txt := htmlToText(string(clean))
+		return &Result{Category: CategoryStructured, Mime: MimeOf(filename), Pages: []Page{{N: 1, Text: clipText(txt, maxExtractedText)}}}, nil
+	case ".xml":
+		return extractXML(clean)
+	case ".json":
+		return extractJSON(clean, filename)
+	case ".jsonl":
+		return extractJSONL(clean, filename)
+	case ".ics":
+		return extractICS(string(clean), filename)
+	case ".vcf":
+		return extractVCF(string(clean), filename)
+	case ".yaml", ".yml", ".toml":
+		return extractConfigKV(ext, string(clean), filename)
+	default:
+		txt := clipText(string(clean), maxExtractedText)
+		return &Result{Category: CategoryStructured, Mime: MimeOf(filename), Pages: splitFormFeedPages(txt)}, nil
+	}
+}
+
+func splitFormFeedPages(text string) []Page {
+	norm := strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
+	parts := strings.Split(norm, "\f")
+	pages := make([]Page, len(parts))
+	for i, p := range parts {
+		pages[i] = Page{N: i + 1, Text: p}
+	}
+	return pages
+}
+
+func extractJSON(data []byte, filename string) (*Result, error) {
+	var pretty bytes.Buffer
+	txt := string(data)
+	if len(data) <= 2<<20 && json.Indent(&pretty, data, "", "  ") == nil {
+		txt = pretty.String()
+	}
+	var meta *StructuredMeta
+	var obj map[string]any
+	if len(data) <= 32<<10 && json.Unmarshal(data, &obj) == nil && len(obj) > 0 {
+		meta = &StructuredMeta{Structured: obj}
+	}
+	return &Result{
+		Category: CategoryStructured,
+		Mime:     MimeOf(filename),
+		Pages:    []Page{{N: 1, Text: clipText(txt, maxExtractedText)}},
+		Meta:     meta,
+	}, nil
+}
+
+func extractConfigKV(ext, raw, filename string) (*Result, error) {
+	sep := ":"
+	if ext == ".toml" {
+		sep = "="
+	}
+	fields := map[string]any{"format": strings.TrimPrefix(ext, ".")}
+	kv := map[string]string{}
+	for _, line := range strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n") {
+		t := strings.TrimSpace(line)
+		if t == "" || strings.HasPrefix(t, "#") || strings.HasPrefix(t, "[") {
+			continue
+		}
+		if k, v, ok := strings.Cut(t, sep); ok {
+			k = strings.TrimSpace(k)
+			v = strings.Trim(strings.TrimSpace(v), `"'`)
+			if k != "" && v != "" && len(kv) < 64 {
+				kv[k] = v
+			}
+		}
+	}
+	if len(kv) > 0 {
+		fields["fields"] = kv
+	}
+	return &Result{
+		Category: CategoryStructured,
+		Mime:     MimeOf(filename),
+		Pages:    splitFormFeedPages(clipText(raw, maxExtractedText)),
+		Meta:     &StructuredMeta{Structured: fields},
+	}, nil
+}
+
+func extractJSONL(data []byte, filename string) (*Result, error) {
+	lines := strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
+	var sb strings.Builder
+	for i, line := range lines {
+		t := strings.TrimSpace(line)
+		if t == "" {
+			continue
+		}
+		if sb.Len() > maxExtractedText {
+			break
+		}
+		var pretty bytes.Buffer
+		if len(t) <= 4096 && json.Compact(&pretty, []byte(t)) == nil {
+			fmt.Fprintf(&sb, "[%d] %s\n", i+1, pretty.String())
+		} else {
+			fmt.Fprintf(&sb, "[%d] %s\n", i+1, t)
+		}
+	}
+	return &Result{
+		Category: CategoryStructured,
+		Mime:     MimeOf(filename),
+		Pages:    []Page{{N: 1, Text: clipText(strings.TrimSpace(sb.String()), maxExtractedText)}},
+	}, nil
+}
+
+func extractICS(raw, filename string) (*Result, error) {
+	lines := unfoldFoldedLines(raw)
+	var sb strings.Builder
+	var ev map[string]string
+	var events []map[string]string
+	count := 0
+	for _, line := range lines {
+		u := strings.ToUpper(strings.TrimSpace(line))
+		switch {
+		case u == "BEGIN:VEVENT":
+			ev = map[string]string{}
+		case u == "END:VEVENT" && ev != nil:
+			count++
+			writeICSEvent(&sb, count, ev)
+			if len(events) < 64 {
+				events = append(events, icsEventMap(ev))
+			}
+			ev = nil
+		case ev != nil:
+			if k, v, ok := splitPropLine(line); ok {
+				ev[k] = v
+			}
+		}
+	}
+	out := strings.TrimSpace(sb.String())
+	if out == "" {
+		out = strings.TrimSpace(raw)
+	}
+	var meta *StructuredMeta
+	if len(events) > 0 {
+		meta = &StructuredMeta{Structured: map[string]any{"format": "ics", "events": events}}
+	}
+	return &Result{
+		Category: CategoryStructured,
+		Mime:     MimeOf(filename),
+		Pages:    []Page{{N: 1, Text: clipText(out, maxExtractedText)}},
+		Meta:     meta,
+	}, nil
+}
+
+func icsEventMap(ev map[string]string) map[string]string {
+	m := map[string]string{}
+	if v := ev["SUMMARY"]; v != "" {
+		m["summary"] = v
+	}
+	if v := formatICSDate(ev["DTSTART"]); v != "" {
+		m["start"] = v
+	}
+	if v := formatICSDate(ev["DTEND"]); v != "" {
+		m["end"] = v
+	}
+	if v := ev["LOCATION"]; v != "" {
+		m["location"] = v
+	}
+	return m
+}
+
+func writeICSEvent(sb *strings.Builder, idx int, ev map[string]string) {
+	summary := ev["SUMMARY"]
+	if summary == "" {
+		summary = fmt.Sprintf("Event %d", idx)
+	}
+	fmt.Fprintf(sb, "## %s\n", summary)
+	if v := formatICSDate(ev["DTSTART"]); v != "" {
+		fmt.Fprintf(sb, "Start: %s\n", v)
+	}
+	if v := formatICSDate(ev["DTEND"]); v != "" {
+		fmt.Fprintf(sb, "End: %s\n", v)
+	}
+	if v := ev["LOCATION"]; v != "" {
+		fmt.Fprintf(sb, "Location: %s\n", v)
+	}
+	if v := ev["DESCRIPTION"]; v != "" {
+		fmt.Fprintf(sb, "Description: %s\n", unescapeICSText(v))
+	}
+	sb.WriteByte('\n')
+}
+
+func extractVCF(raw, filename string) (*Result, error) {
+	lines := unfoldFoldedLines(raw)
+	var sb strings.Builder
+	var card map[string][]string
+	var contacts []map[string]string
+	for _, line := range lines {
+		u := strings.ToUpper(strings.TrimSpace(line))
+		switch {
+		case u == "BEGIN:VCARD":
+			card = map[string][]string{}
+		case u == "END:VCARD" && card != nil:
+			writeVCard(&sb, card)
+			if len(contacts) < 64 {
+				contacts = append(contacts, vcardMap(card))
+			}
+			card = nil
+		case card != nil:
+			if k, v, ok := splitPropLine(line); ok {
+				card[k] = append(card[k], v)
+			}
+		}
+	}
+	out := strings.TrimSpace(sb.String())
+	if out == "" {
+		out = strings.TrimSpace(raw)
+	}
+	var meta *StructuredMeta
+	if len(contacts) > 0 {
+		meta = &StructuredMeta{Structured: map[string]any{"format": "vcf", "contacts": contacts}}
+	}
+	return &Result{
+		Category: CategoryStructured,
+		Mime:     MimeOf(filename),
+		Pages:    []Page{{N: 1, Text: clipText(out, maxExtractedText)}},
+		Meta:     meta,
+	}, nil
+}
+
+func vcardMap(card map[string][]string) map[string]string {
+	m := map[string]string{}
+	if v := firstSliceVal(card["FN"]); v != "" {
+		m["name"] = v
+	}
+	if v := firstSliceVal(card["ORG"]); v != "" {
+		m["organization"] = v
+	}
+	if v := firstSliceVal(card["EMAIL"]); v != "" {
+		m["email"] = v
+	}
+	if v := firstSliceVal(card["TEL"]); v != "" {
+		m["phone"] = v
+	}
+	return m
+}
+
+func writeVCard(sb *strings.Builder, card map[string][]string) {
+	name := firstSliceVal(card["FN"])
+	if name == "" {
+		name = strings.TrimSpace(strings.ReplaceAll(firstSliceVal(card["N"]), ";", " "))
+	}
+	if name != "" {
+		fmt.Fprintf(sb, "## %s\n", name)
+	}
+	for _, pair := range [][2]string{
+		{"ORG", "Organization"},
+		{"TITLE", "Title"},
+		{"EMAIL", "Email"},
+		{"TEL", "Phone"},
+		{"ADR", "Address"},
+		{"NOTE", "Note"},
+	} {
+		for _, v := range card[pair[0]] {
+			clean := strings.TrimSpace(strings.ReplaceAll(v, ";", ", "))
+			if clean != "" {
+				fmt.Fprintf(sb, "%s: %s\n", pair[1], clean)
+			}
+		}
+	}
+	sb.WriteByte('\n')
+}
+
+func unfoldFoldedLines(raw string) []string {
+	raw = strings.ReplaceAll(strings.ReplaceAll(raw, "\r\n", "\n"), "\r", "\n")
+	rawLines := strings.Split(raw, "\n")
+	var out []string
+	for _, ln := range rawLines {
+		if len(ln) > 0 && (ln[0] == ' ' || ln[0] == '\t') && len(out) > 0 {
+			out[len(out)-1] += ln[1:]
+		} else {
+			out = append(out, ln)
+		}
+	}
+	return out
+}
+
+func splitPropLine(line string) (key, val string, ok bool) {
+	idx := strings.IndexByte(line, ':')
+	if idx <= 0 {
+		return "", "", false
+	}
+	k := line[:idx]
+	if semi := strings.IndexByte(k, ';'); semi >= 0 {
+		k = k[:semi]
+	}
+	if dot := strings.LastIndexByte(k, '.'); dot >= 0 {
+		k = k[dot+1:]
+	}
+	return strings.ToUpper(strings.TrimSpace(k)), strings.TrimSpace(line[idx+1:]), true
+}
+
+func formatICSDate(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) >= 8 && allDigits(s[:8]) {
+		d := s[0:4] + "-" + s[4:6] + "-" + s[6:8]
+		if len(s) >= 15 && s[8] == 'T' && allDigits(s[9:15]) {
+			return fmt.Sprintf("%s %s:%s", d, s[9:11], s[11:13])
+		}
+		return d
+	}
+	return s
+}
+
+func unescapeICSText(s string) string {
+	return strings.NewReplacer(`\n`, "\n", `\N`, "\n", `\,`, ",", `\;`, ";", `\\`, `\`).Replace(s)
+}
+
+func firstSliceVal(s []string) string {
+	if len(s) == 0 {
+		return ""
+	}
+	return strings.TrimSpace(s[0])
+}
