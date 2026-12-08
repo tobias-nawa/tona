@@ -45,21 +45,21 @@ constexpr double KV_BYTES_PER_POS = 35456.0;
 constexpr double KV_READ_ORNITH = 22528.0, KV_READ_BOLT = 42e3;
 struct MacAnchor {
     const char* model;
-    double decode, prefill, prefill_16k;
+    double decode, prefill, prefill_16k, tokens_per_pass;
     uint32_t context_tokens;
     double fixed_gb;
     Traffic traffic;
 };
 constexpr MacAnchor ANCHORS[] = {
-    {"coder-dmt-164", 35.1, 224.8, 0.0, 32768, 9.8, {3.52, 0.98, 17.0, 0}},
-    {"coder-iq1_m", 17.9, 136.2, 0.0, 16000, 16.0, {3.52, 0.98, 25.2, 0}},
-    {"ornith-1.5-35b-a3b", 62.7, 617.3, 501.8, 4096, 2.6, {1.17, 0.64, 20.5, KV_READ_ORNITH}},
-    {"qwen4-35b-a3b", 49.6, 422.3, 0.0, 4096, 4.2, {2.10, 0.64, 18.1, 20e3}},
-    {"nemotron-bolt-74b-a9b-24gb", 32.1, 214.3, 202.4, 4096, 6.6, {4.97, 0.30, 17.05, KV_READ_BOLT}},
-    {"inkling-2-mini-iq3_s", 26.5, 305.3, 279.5, 4096, 2.0, {1.50, 0.62, 9.93, 24e3}},
-    {"kolibri-1.1-iq2_xs", 42.1, 299.8, 270.3, 4096, 2.5, {1.54, 0.35, 19.8, 10e3}},
-    {"kolibri-1.1-q4_k_m", 22.0, 180.0, 0.0, 4096, 3.0, {2.00, 0.70, 43.50, 10e3}},
-    {"ministral-3-14b", 27.8, 175.5, 132.8, 4096, 8.8, {8.24, 0.0, 0.0, 160e3}},
+    {"coder-dmt-164", 35.1, 224.8, 0.0, 2.5, 32768, 9.8, {3.52, 0.98, 17.0, 0}},
+    {"coder-iq1_m", 17.9, 136.2, 0.0, 2.5, 16000, 16.0, {3.52, 0.98, 25.2, 0}},
+    {"ornith-1.5-35b-a3b", 62.7, 617.3, 501.8, 1.6, 4096, 2.6, {1.17, 0.64, 20.5, KV_READ_ORNITH}},
+    {"qwen4-35b-a3b", 49.6, 422.3, 0.0, 1.6, 4096, 4.2, {2.10, 0.64, 18.1, 20e3}},
+    {"nemotron-bolt-74b-a9b-24gb", 32.1, 214.3, 202.4, 1.6, 4096, 6.6, {4.97, 0.30, 17.05, KV_READ_BOLT}},
+    {"inkling-2-mini-iq3_s", 26.5, 305.3, 279.5, 1.5, 4096, 2.0, {1.50, 0.62, 9.93, 24e3}},
+    {"kolibri-1.1-iq2_xs", 42.1, 299.8, 270.3, 1.0, 4096, 2.5, {1.54, 0.35, 19.8, 10e3}},
+    {"kolibri-1.1-q4_k_m", 22.0, 180.0, 0.0, 1.0, 4096, 3.0, {2.00, 0.70, 43.50, 10e3}},
+    {"ministral-3-14b", 27.8, 175.5, 132.8, 1.0, 4096, 8.8, {8.24, 0.0, 0.0, 160e3}},
 };
 constexpr double ANCHOR_VRAM_GB = 26.8;  // the working set of the 32 GB M1 Max, as recommend() sets it
 
@@ -114,6 +114,7 @@ Anchor anchor_of(const MacAnchor& a) {
     r.machine.drive_gbs = SSD_EXPERT_GBS;
     r.decode = a.decode, r.prefill = a.prefill, r.context_tokens = a.context_tokens;
     r.label = "M1 Max 32 GB";
+    r.tokens_per_pass = a.tokens_per_pass;
     if (a.prefill > 0) r.prefill_anchors.push_back({a.context_tokens, a.prefill});
     if (a.prefill_16k > 0) r.prefill_anchors.push_back({16384, a.prefill_16k});
     return r;

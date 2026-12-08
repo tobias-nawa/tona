@@ -16,13 +16,21 @@ const LanguageVerdict* ModelCard::verdict(const std::string& language) const {
 }
 
 const Rate* ModelCard::rate_at(uint32_t context_tokens) const {
-    const Rate* best = nullptr;
-    for (const auto& r : rates)
-        if (r.context_tokens <= context_tokens && (!best || r.context_tokens >= best->context_tokens)) best = &r;
-    if (!best)
-        for (const auto& r : rates)
-            if (!best || r.context_tokens < best->context_tokens) best = &r;
-    return best;
+    const auto pick = [&](bool single_only) -> const Rate* {
+        const Rate* best = nullptr;
+        for (const auto& r : rates) {
+            if (single_only && r.agents != 1) continue;
+            if (r.context_tokens <= context_tokens && (!best || r.context_tokens >= best->context_tokens)) best = &r;
+        }
+        if (!best)
+            for (const auto& r : rates) {
+                if (single_only && r.agents != 1) continue;
+                if (!best || r.context_tokens < best->context_tokens) best = &r;
+            }
+        return best;
+    };
+    if (const Rate* r = pick(true)) return r;
+    return pick(false);
 }
 
 namespace {

@@ -61,7 +61,7 @@ def remark(r: dict) -> str:
 def rate(r: dict) -> str:
     return (
         f"{{{int(r['context_tokens'])}, {num(r.get('decode_tps'))}, {num(r.get('prefill_tps'))}, "
-        f"Basis::{BASIS[r['basis']]}, {text(r['note'])}, {lit(r['source'])}}}"
+        f"Basis::{BASIS[r['basis']]}, {text(r['note'])}, {lit(r['source'])}, {int(r.get('agents', 1))}}}"
     )
 
 

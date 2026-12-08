@@ -311,6 +311,134 @@ void test_metal_and_decode_byte_model() {
     EXPECT(rel_err(pred_sweep_16k, 21.40) < 0.02);
 }
 
+void test_tpp_scaling_and_coder_issue4() {
+    // Plain decode (no drafter: tpp <= 1) keeps tpp == 1.0 and pass_tokens == agents
+    for (int n : {1, 2, 4, 8}) {
+        EXPECT(in::expected_tokens_per_pass(1.0, n) == 1.0);
+        EXPECT(in::pass_tokens_for_load(1.0, n) == static_cast<double>(n));
+    }
+    // Speculative decode decays monotonically with agents under BMAX=8 and floors at 1.0 by n=8
+    double prev_tpp = in::expected_tokens_per_pass(3.35, 1);
+    EXPECT(rel_err(prev_tpp, 3.35) < 1e-9);
+    for (int n : {2, 3, 4, 6, 8}) {
+        const double cur = in::expected_tokens_per_pass(3.35, n);
+        EXPECT(cur <= prev_tpp && cur >= 1.0);
+        prev_tpp = cur;
+    }
+    EXPECT(in::expected_tokens_per_pass(3.35, 8) == 1.0);
+    EXPECT(in::pass_tokens_for_load(3.35, 4) <= 8.0 + 1e-9);
+
+    // Issue #4 measured Coder 1/2/4-agent decode (16K / 64K / 128K on RX 9060 XT 16 GB + 64 GB RAM):
+    // 1a 75.3/71.7/64.0 (tpp 3.35/3.18/2.71), 2a 46.3/45.4/41.9, 4a 26.6/25.6/24.2 (tpp 1.90/1.83/1.76)
+    struct Case {
+        uint32_t ctx;
+        double m1, m2, m4, tpp1, tpp4;
+    };
+    const in::Traffic coder_t = {3.52, 0.98, 25.2, 0.0};
+    constexpr Case cases[] = {
+        {16384, 75.3, 46.3, 26.6, 3.35, 1.90},
+        {65536, 71.7, 45.4, 25.6, 3.18, 1.83},
+        {131072, 64.0, 41.9, 24.2, 2.71, 1.76},
+    };
+    for (const Case& c : cases) {
+        EXPECT(rel_err(in::expected_tokens_per_pass(c.tpp1, 4), c.tpp4) < 0.07);
+        in::Anchor a = make_anchor(315.0, 32.0, c.m1, 2400.0, c.ctx);
+        a.machine.fast_gb = 14.8 - 6.3;  // 1-agent VRAM headroom on RX 9060 XT 16 GB
+        a.tokens_per_pass = c.tpp1;
+        in::Machine m2 = a.machine, m4 = a.machine;
+        m2.fast_gb -= 0.422;
+        m4.fast_gb -= 3 * 0.422;
+        const double p1 = in::decode_per_agent_tps(a, a.machine, coder_t, {1, static_cast<double>(c.ctx)});
+        const double p2 = in::decode_per_agent_tps(a, m2, coder_t, {2, static_cast<double>(c.ctx)});
+        const double p4 = in::decode_per_agent_tps(a, m4, coder_t, {4, static_cast<double>(c.ctx)});
+        EXPECT(rel_err(p1, c.m1) < 1e-9);
+        EXPECT(rel_err(p2, c.m2) < 0.07);
+        EXPECT(rel_err(p4, c.m4) < 0.08);
+        EXPECT(p4 < p2 && p2 < p1 && 4 * p4 > p1);
+    }
+}
+
+void test_multi_agent_anchors_and_bands() {
+    const in::Traffic t = {3.52, 0.98, 25.2, 0.0};
+    in::Anchor a = make_anchor(315.0, 32.0, 75.3, 2400.0, 16384);
+    a.machine.fast_gb = 8.5;
+    a.tokens_per_pass = 3.35;
+    // Unsorted multi-agent anchors including duplicate agent count averaged cleanly
+    a.agent_anchors = {{4, 16384, 26.6, 0.0}, {2, 16384, 46.3, 0.0}, {2, 16384, 46.3, 0.0}, {1, 16384, 75.3, 0.0}};
+
+    const double r1 = in::decode_per_agent_tps(a, a.machine, t, {1, 16384});
+    const double r2 = in::decode_per_agent_tps(a, a.machine, t, {2, 16384});
+    const double r3 = in::decode_per_agent_tps(a, a.machine, t, {3, 16384});
+    const double r4 = in::decode_per_agent_tps(a, a.machine, t, {4, 16384});
+    const double r6 = in::decode_per_agent_tps(a, a.machine, t, {6, 16384});
+    EXPECT(rel_err(r1, 75.3) < 1e-9 && rel_err(r2, 46.3) < 1e-9 && rel_err(r4, 26.6) < 1e-9);
+    EXPECT(r1 > r2 && r2 > r3 && r3 > r4 && r4 > r6 && r6 > 0);
+
+    // Scales cleanly onto a slower GPU
+    in::Machine slow = a.machine;
+    slow.gpu_gbs = 160.0;
+    EXPECT(in::decode_per_agent_tps(a, slow, t, {4, 16384}) < r4);
+
+    // tokens_per_pass-only anchor point (decode_tps == 0) adjusts scaling cleanly
+    in::Anchor tpp_only = make_anchor(315.0, 32.0, 75.3, 2400.0, 16384);
+    tpp_only.tokens_per_pass = 3.35;
+    tpp_only.agent_anchors = {{4, 0, 0.0, 1.90}};
+    const double rt4 = in::decode_per_agent_tps(tpp_only, tpp_only.machine, t, {4, 16384});
+    EXPECT(rt4 > 0 && rt4 < 75.3);
+
+    // Invalid / zero-decode anchor degrades safely
+    in::Anchor bad = make_anchor(315.0, 32.0, 0.0, 0.0, 16384);
+    EXPECT(in::decode_per_agent_tps(bad, bad.machine, t, {2, 16384}) == 0.0);
+
+    // Measured multi-agent anchor tightens width_load compared to unmeasured agents, widens beyond max anchor
+    in::Anchor unmeasured = a;
+    unmeasured.agent_anchors.clear();
+    in::Estimate em4, eu4, em6;
+    in::project(a, a.machine, t, true, em4);
+    in::project_load(a, a.machine, t, {4, 16384}, em4);
+    in::project(unmeasured, unmeasured.machine, t, true, eu4);
+    in::project_load(unmeasured, unmeasured.machine, t, {4, 16384}, eu4);
+    in::project(a, a.machine, t, true, em6);
+    in::project_load(a, a.machine, t, {6, 16384}, em6);
+    EXPECT(em4.width_load < eu4.width_load && em6.width_load > em4.width_load);
+}
+
+void check_agent_monotonic(const in::Module& m, const in::Hardware& h, const std::string& model, uint32_t ctx) {
+    in::Settings s = m.recommend(h);
+    s.model = model, s.ctx_auto = false, s.ctx = ctx;
+    double prev = 0;
+    for (int agents : {1, 2, 4}) {
+        s.seqs = agents;
+        const in::Estimate e = m.estimate(h, s, model);
+        EXPECT(e.per_agent.hi > 0 && e.per_agent.lo > 0);
+        const double cur = mid(e.per_agent);
+        if (prev > 0) EXPECT(cur < prev);
+        prev = cur;
+    }
+}
+
+void test_multi_agent_backends_small_and_large() {
+    const in::Hardware hip8 = make_hip_pc(0x7590, "gfx1200", 8.5, 16.5);
+    const in::Hardware hip16 = make_hip_pc(0x7590, "gfx1200", 17.1, 66.0);
+    if (const in::Module* m = in::find_module(hip16)) {
+        check_agent_monotonic(*m, hip8, "inkling-2-mini-iq3_s", 8192);
+        check_agent_monotonic(*m, hip16, "coder-iq1_m", 16384);
+        check_agent_monotonic(*m, hip16, "ornith-1.5-35b-a3b", 16384);
+        check_agent_monotonic(*m, hip16, "ministral-3-14b", 16384);
+    }
+    const in::Hardware cu8 = make_cuda_pc(8.5, 16.5), cu24 = make_cuda_pc(25.0, 66.0);
+    if (const in::Module* m = in::find_module(cu24)) {
+        check_agent_monotonic(*m, cu8, "inkling-2-mini-iq3_s", 8192);
+        check_agent_monotonic(*m, cu24, "nemotron-bolt-74b-a9b-24gb", 16384);
+    }
+    const in::Hardware m1 = make_mac("Apple M1", "apple-m1", 16);
+    const in::Hardware m1_ultra = make_mac("Apple M1 Ultra", "apple-m1-ultra", 64);
+    if (const in::Module* m = in::find_module(m1)) {
+        check_agent_monotonic(*m, m1, "inkling-2-mini-iq3_s", 8192);
+        check_agent_monotonic(*m, m1_ultra, "nemotron-bolt-74b-a9b-24gb", 16384);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -322,6 +450,9 @@ int main() {
             test_hip_and_json_small_to_large();
             test_cuda_small_to_large();
             test_metal_and_decode_byte_model();
+            test_tpp_scaling_and_coder_issue4();
+            test_multi_agent_anchors_and_bands();
+            test_multi_agent_backends_small_and_large();
         });
     });
 }

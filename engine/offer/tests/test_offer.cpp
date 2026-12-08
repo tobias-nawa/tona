@@ -151,6 +151,18 @@ void test_rate_at() {
     expect(ornith->rate_at(1)->context_tokens == 4096, "below all: the smallest");
     const std::optional<double> decode = ornith->rate_at(4096)->decode_tps;
     expect(decode.has_value() && decode.value() > 100, "Ornith decodes above 100");
+    // Multi-agent rates (agents > 1) are ignored by rate_at() when single-agent rates exist
+    ModelCard synth = *ornith;
+    synth.rates = {
+        {4096, 26.6, std::nullopt, Basis::Measured, "4 agents", "x", 4},
+        {4096, 75.3, std::nullopt, Basis::Measured, "1 agent", "x", 1},
+    };
+    const Rate* single = synth.rate_at(4096);
+    expect(single && single->agents == 1 && single->decode_tps.has_value() && single->decode_tps.value() == 75.3,
+           "rate_at prefers single-agent rate over multi-agent rate");
+    synth.rates = {{4096, 26.6, std::nullopt, Basis::Measured, "4 agents", "x", 4}};
+    const Rate* multi = synth.rate_at(4096);
+    expect(multi && multi->agents == 4, "rate_at falls back when only multi-agent rates exist");
 }
 
 void test_words() {

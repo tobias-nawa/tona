@@ -47,6 +47,14 @@ struct PrefillPoint {
     double prefill_tps = 0;
 };
 
+// One measured multi-agent decode rate (per agent) on the anchor machine.
+struct AgentPoint {
+    int agents = 1;
+    uint32_t context_tokens = 0;  // 0: applies at the anchor's context
+    double decode_tps = 0;        // measured per-agent tok/s (0: derive scaling from tokens_per_pass)
+    double tokens_per_pass = 0;   // optional measured accepted tokens/pass per agent
+};
+
 // Linear seconds-per-token prefill model on the anchor machine: s(depth) = base_s + depth_s * depth.
 // `base_s` covers O(N) projection/MoE GEMMs and SSM/DeltaNet scans; `depth_s` covers O(N^2) causal attention.
 struct PrefillCurve {
@@ -62,7 +70,9 @@ struct Anchor {
     double decode = 0, prefill = 0;             // tok/s measured there
     uint32_t context_tokens = 0;                // context of the decode rate (and default prefill anchor)
     std::string label;                          // "RX 9060 XT 16 GB, Ryzen 9 9950X, 64 GB DDR5-6000"
+    double tokens_per_pass = 1.0;               // single-agent accepted tokens/pass (1: no drafter)
     std::vector<PrefillPoint> prefill_anchors;  // optional multi-depth prefill points on `machine`
+    std::vector<AgentPoint> agent_anchors;      // optional measured multi-agent decode points on `machine`
 };
 
 // Share of the expert reads served by the fast tier when it holds `share` of all experts (0 to 1). The routing is
@@ -75,6 +85,15 @@ double hit_rate(double share);
 // token.
 double seconds_per_pass(const Machine& m, const Traffic& t, const Load& load = {});
 double seconds_per_token(const Machine& m, const Traffic& t);
+
+// Expected accepted tokens per pass per agent and total verify-pass token width for `agents` concurrent streams
+// sharing one BMAX=8 verify pass (engine/core/backend.h), derived from geometric draft acceptance.
+double expected_tokens_per_pass(double single_agent_tpp, int agents);
+double pass_tokens_for_load(double single_agent_tpp, int agents);
+
+// Per-agent decode throughput (tok/s) on machine `m` under `load`, combining pass-time scaling with measured
+// multi-agent anchors (`a.agent_anchors`) or the continuous BMAX=8 tokens-per-pass decay model.
+double decode_per_agent_tps(const Anchor& a, const Machine& m, const Traffic& t, const Load& load);
 
 // Fit `s/token = base_s + depth_s * depth` on the anchor machine from `a.prefill_anchors` (or fall back to `a.prefill`
 // plus the tiled causal-attention KV-read slope derived from `t.kv_bytes_per_pos` and `a.machine.gpu_gbs`).

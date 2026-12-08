@@ -43,7 +43,8 @@
       "anyOf": [{"required": ["decode_tps"]}, {"required": ["prefill_tps"]}],
       "properties": {
         "context_tokens": {"type": "integer", "minimum": 0, "description": "tokens of prompt before the measured pass"},
-        "decode_tps": {"type": "number", "exclusiveMinimum": 0, "description": "decode: generated tokens per second"},
+        "agents": {"type": "integer", "minimum": 1, "description": "concurrent agents for this measurement (defaults to 1 when omitted)"},
+        "decode_tps": {"type": "number", "exclusiveMinimum": 0, "description": "decode: generated tokens per second (per agent)"},
         "prefill_tps": {"type": "number", "exclusiveMinimum": 0, "description": "prefill: prompt tokens per second"},
         "basis": {"$ref": "#/$defs/basis"},
         "note": {"$ref": "#/$defs/text"},
