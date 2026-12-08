@@ -16,6 +16,33 @@ namespace {
 
 size_t align256(size_t v) { return (v + 255) & ~size_t{255}; }
 
+void drop_layer_exps(const Gguf& g, const MoeWeights& moe, bool pin) {
+    if (!pin) return;
+    g.drop(*moe.gate_exps);
+    g.drop(*moe.up_exps);
+    g.drop(*moe.down_exps);
+}
+
+void drop_uploaded_gguf(const Gguf& g, bool drop_exps) {
+    for (const TensorInfo& t : g.tensors()) {
+        if (drop_exps || t.name.find("_exps") == std::string::npos) g.drop(t);
+    }
+}
+
+void upload_rope_table(const Qwen35Hparams& h, DevBuf& out, float& mscale, size_t& total_bytes) {
+    const int half = static_cast<int>(h.rope_dims / 2);
+    const rope::YarnTable& yarn = rope::yarn_active(h.rope_base);
+    mscale = yarn.mscale;
+    std::vector<double> inv_freq(half);
+    for (int i = 0; i < half; ++i) {
+        const double mul = (i < rope::YARN_PAIRS) ? yarn.mul[i] : 1.0;
+        inv_freq[i] = std::pow(static_cast<double>(h.rope_base), -2.0 * i / static_cast<double>(h.rope_dims)) * mul;
+    }
+    out.alloc(inv_freq.size() * sizeof(double));
+    cuda_check(cudaMemcpy(out.raw(), inv_freq.data(), out.bytes(), cudaMemcpyHostToDevice), "upload_rope");
+    total_bytes += out.bytes();
+}
+
 }  // namespace
 
 DevMat Weights::upload_mat(const TensorInfo& t) {
@@ -218,6 +245,7 @@ Weights::Weights(const Qwen35MoeModel& m, const OffloadPlan& plan)
                 dl.moe.down_exps = upload_exps_arena(*src.moe.down_exps, slots_per_layer_);
             }
             setup_host_exps(src.moe, dl.host_exps, plan.pin_experts);
+            drop_layer_exps(m.gguf(), src.moe, plan.pin_experts);
         }
         dl.moe.shexp_gate_inp = upload_f32(*src.moe.shexp_gate_inp);
         dl.moe.shexp_gate = upload_mat(*src.moe.shexp_gate);
@@ -226,20 +254,9 @@ Weights::Weights(const Qwen35MoeModel& m, const OffloadPlan& plan)
         layers_.push_back(std::move(dl));
     }
     if (plan.mtp_enabled && h.n_mtp > 0) upload_mtp(m.mtp());
-
-    const int half = static_cast<int>(h.rope_dims / 2);
-    const rope::YarnTable& yarn = rope::yarn_active(h.rope_base);
-    rope_mscale_ = yarn.mscale;
-    std::vector<double> inv_freq(half);
-    for (int i = 0; i < half; ++i) {
-        const double mul = (i < rope::YARN_PAIRS) ? yarn.mul[i] : 1.0;
-        inv_freq[i] = std::pow(static_cast<double>(h.rope_base), -2.0 * i / static_cast<double>(h.rope_dims)) * mul;
-    }
-    rope_inv_freq_.alloc(inv_freq.size() * sizeof(double));
-    cuda_check(cudaMemcpy(rope_inv_freq_.raw(), inv_freq.data(), rope_inv_freq_.bytes(), cudaMemcpyHostToDevice),
-               "upload_rope");
-    total_bytes_ += rope_inv_freq_.bytes();
+    upload_rope_table(h, rope_inv_freq_, rope_mscale_, total_bytes_);
     upload_stage_.reset();
+    drop_uploaded_gguf(m.gguf(), resident_ || plan.pin_experts);
 }
 
 }  // namespace tona::cuda

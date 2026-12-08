@@ -41,7 +41,12 @@ void upload_deepstack_buf(const std::vector<int32_t>& img_slot, const GraniteDoc
 
 GraniteDoclingVisionOutput Forward::encode_vision(const VisionTileInput& in) {
     if (!m_.has_vision_weights()) throw std::runtime_error("CUDA granite_docling: model has no vision weights");
-    if (!vision_) vision_ = std::make_unique<VisionForward>(m_.vision_weights(), h_.vision, st_);
+    if (!vision_) {
+        vision_ = std::make_unique<VisionForward>(m_.vision_weights(), h_.vision, st_);
+        for (const TensorInfo& t : m_.gguf().tensors()) {
+            if (t.name.starts_with("v.")) m_.gguf().drop(t);
+        }
+    }
     return vision_->encode(in);
 }
 

@@ -88,7 +88,7 @@ struct PfMem {
 
 class PrefillEngine {
 public:
-    PrefillEngine(const Weights& w, const Qwen35Hparams& h, int chunk_size, cudaStream_t st);
+    PrefillEngine(const Weights& w, const Qwen35Hparams& h, int chunk_size, cudaStream_t st, bool has_watchdog = false);
     ~PrefillEngine();
     PrefillEngine(const PrefillEngine&) = delete;
     PrefillEngine& operator=(const PrefillEngine&) = delete;
@@ -128,6 +128,7 @@ private:
     const Weights& w_;
     Qwen35Hparams h_;
     int chunk_size_ = 0;
+    bool has_watchdog_ = false;
     bool flash_tc_ = true;
     bool moe_tc_ = true;
     GroupedExperts gx_;

@@ -38,6 +38,23 @@ size_t q4_layer_dense_bytes(const Layer& s, bool is_qsa) {
            q4_mat_bytes(s.shexp_up) + q4_mat_bytes(s.shexp_down);
 }
 
+void drop_q4_layer_exps(const Gguf& g, const Layer& src, bool pin) {
+    if (!pin) return;
+    g.drop(*src.gate_exps);
+    g.drop(*src.up_exps);
+    g.drop(*src.down_exps);
+}
+
+void drop_q4_gguf(const Qwen4ExpModel& m, const MtpHead* mtp, bool drop_exps, bool drop_mtp) {
+    for (const TensorInfo& t : m.gguf().tensors()) {
+        if (&t == m.ple_embd()) continue;
+        if (drop_exps || t.name.find("_exps") == std::string::npos) m.gguf().drop(t);
+    }
+    if (drop_mtp && mtp) {
+        for (const TensorInfo& t : mtp->gguf.tensors()) mtp->gguf.drop(t);
+    }
+}
+
 }  // namespace
 
 size_t q4_mtp_weight_bytes(const MtpHead* mtp) {
@@ -364,6 +381,7 @@ Q4Weights::Q4Weights(const Qwen4ExpModel& m, const MtpHead* mtp, const OffloadPl
                 dl.moe.down_exps = upload_exps_arena(*src.down_exps, slots_per_layer_);
             }
             setup_host_exps(m.moe_weights(l), dl.host_exps, plan.pin_experts);
+            drop_q4_layer_exps(m.gguf(), src, plan.pin_experts);
         }
         dl.moe.shexp_gate_inp = upload_f32(*src.shexp_gate_inp);
         dl.moe.shexp_gate = upload_mat(*src.shexp_gate);
@@ -374,6 +392,7 @@ Q4Weights::Q4Weights(const Qwen4ExpModel& m, const MtpHead* mtp, const OffloadPl
     if (plan.mtp_enabled && mtp) upload_mtp(*mtp, h.rope_dims);
     upload_rope(h.rope_dims, h.rope_base, rope_inv_freq_, rope_mscale_);
     upload_stage_.reset();
+    drop_q4_gguf(m, mtp, resident_ || plan.pin_experts, plan.mtp_enabled);
 }
 
 }  // namespace tona::cuda

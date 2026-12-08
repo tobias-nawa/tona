@@ -16,6 +16,7 @@
 #include "backends/cuda/models/inkling2/ik_forward.h"
 #include "backends/cuda/models/inkling2/ik_vram_plan.h"
 #include "backends/cuda/plan.h"
+#include "backends/cuda/vram_tick.h"
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
 
@@ -149,7 +150,9 @@ int ik_choose_pass(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_t wa
     };
     const int64_t base = fits_full(kIkMaxPass, wanted);
     if (base == 0) return kIkMaxPass;
+    if (dev.has_watchdog && dev.total_vram <= (9ULL << 30)) return kIkMaxPass;
     for (const int pass : {2048, 1024}) {
+        if (dev.has_watchdog && pass > 1024) continue;
         const int64_t ctx = fits_full(pass, wanted);
         if (wanted > 0 ? ctx >= wanted : (double)ctx >= 0.95 * (double)base) return pass;
     }
@@ -168,7 +171,9 @@ public:
           max_ctx_(plan_.max_ctx) {
         if (o.mtp) throw std::runtime_error("CUDA inkling2_loop: an MTP head is not supported");
         fw_ =
-            std::make_unique<IkForward>(m, max_ctx_, chunk_, plan_.vram_experts_per_layer, plan_.vram_experts_by_layer);
+            std::make_unique<IkForward>(m, max_ctx_, chunk_, plan_.vram_experts_per_layer, plan_.vram_experts_by_layer,
+                                        dev_.has_watchdog ? wddm_flush_layers(dev_.wait_ms) : 0);
+        vram_tick_.init(dev_);
         if (use_drafter_ && o.drafter) {
             dr_ = std::make_unique<IkDrafter>(*o.drafter, m, max_ctx_);
             fw_->set_feat_taps(dr_->target_layers());
@@ -319,6 +324,10 @@ public:
     void use_slot(int s) override {
         if (s != 0) throw std::logic_error("CUDA inkling2_loop: one sequence only");
     }
+    bool vram_tick() override {
+        return vram_tick_.tick(info_.vram_bytes, static_cast<cudaStream_t>(fw_->stream_raw()));
+    }
+    bool take_park_request() override { return vram_tick_.take_park_request(); }
 
     void set_draft_anchor(int32_t tok) override { draft_anchor_ = tok; }
 
@@ -398,6 +407,7 @@ private:
     std::vector<float> padded_;
     std::vector<int32_t> tokens_, pending_, snap_tokens_;
     bool has_saved_ = false;
+    CudaVramTicker vram_tick_;
     backend::Info info_;
     backend::Stats stats_;
 };

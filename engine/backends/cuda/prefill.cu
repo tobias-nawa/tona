@@ -30,10 +30,15 @@ T* bump(uint8_t* base, size_t& off, size_t bytes) {
     return p;
 }
 
+void maybe_flush_wddm_chunk(bool has_watchdog, bool has_nll, bool has_more, cudaStream_t st) {
+    if (has_watchdog && !has_nll && has_more) cuda_check(cudaStreamSynchronize(st), "pf wddm chunk flush");
+}
+
 }  // namespace
 
-PrefillEngine::PrefillEngine(const Weights& w, const Qwen35Hparams& h, int chunk_size, cudaStream_t st)
-    : w_(w), h_(h), chunk_size_(chunk_size) {
+PrefillEngine::PrefillEngine(const Weights& w, const Qwen35Hparams& h, int chunk_size, cudaStream_t st,
+                             bool has_watchdog)
+    : w_(w), h_(h), chunk_size_(chunk_size), has_watchdog_(has_watchdog) {
     (void)st;
     kern::upload_quant_tables();
     flash_tc_ = (env::integer("TONA_CUDA_FLASH_TC", 1) != 0);
@@ -454,6 +459,7 @@ void PrefillEngine::run(const PrefillReq& req, cudaStream_t st) {
         }
         if (req.mtp) run_mtp_kv_batch(req.slot, nt, pos0, *req.mtp, st);
         if (req.nll) compute_chunk_nll(nt, off, req.n, req.tokens, *req.nll, st);
+        maybe_flush_wddm_chunk(has_watchdog_, req.nll != nullptr, off + nt < req.n, st);
         for (int i = 0; i < nt; ++i) seq.tokens.push_back(req.tokens[off + i]);
         seq.pos += nt;
     }

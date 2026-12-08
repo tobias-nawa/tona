@@ -11,6 +11,7 @@
 #include "backends/cuda/models/kolibri1/plan.h"
 #include "backends/cuda/models/kolibri1/runner.h"
 #include "backends/cuda/models/kolibri1/weights.h"
+#include "backends/cuda/vram_tick.h"
 #include "base/env.h"
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
@@ -32,6 +33,9 @@ OffloadLimits kolibri_read_limits(const DeviceInfo& dev, int64_t max_ctx, int se
     lim.max_ctx = max_ctx;
     lim.seqs = seqs;
     lim.free_ram_bytes = static_cast<size_t>(std::max(0.0, backend::free_ram_bytes()));
+    lim.total_ram_bytes = static_cast<size_t>(std::max(0.0, backend::total_ram_bytes()));
+    lim.priority = backend::priority();
+    lim.has_watchdog = dev.has_watchdog;
     lim.free_vram = effective_free_vram(dev.free_vram, dev.total_vram, lim.free_ram_bytes, dev.integrated);
     lim.reserve_vram = cuda_startup_reserve_bytes(lim.free_vram, dev.total_vram, dev.has_watchdog, dev.integrated);
     const double vram_gb = backend::vram_limit_gb();
@@ -70,6 +74,7 @@ public:
         }
         w_ = std::make_unique<kolibri::KolibriWeights>(m, op);
         run_ = std::make_unique<kolibri::KolibriRunner>(dev_, *w_, m, max_ctx_, seqs);
+        vram_tick_.init(dev_);
         pass_costs_ = kolibri::cuda_pass_costs_kolibri1(dev_.bw_gbps, w_->resident());
         info_.name = dev_.arch_name;
         info_.vram_bytes = w_->total_bytes() + run_->allocated_bytes();
@@ -141,6 +146,8 @@ public:
     int seqs() const override { return run_->seqs(); }
     int slot() const override { return run_->slot(); }
     void use_slot(int s) override { run_->use_slot(s); }
+    bool vram_tick() override { return vram_tick_.tick(info_.vram_bytes); }
+    bool take_park_request() override { return vram_tick_.take_park_request(); }
 
     void draft(int, const float*, int) override { kolibri_unsupported("the DFlash drafter"); }
     const float* draft_logits() const override { return nullptr; }
@@ -175,6 +182,7 @@ private:
     uint32_t vocab_ = 0;
     std::unique_ptr<kolibri::KolibriWeights> w_;
     std::unique_ptr<kolibri::KolibriRunner> run_;
+    CudaVramTicker vram_tick_;
     backend::PassCosts pass_costs_{};
     backend::Info info_;
     backend::Stats stats_;

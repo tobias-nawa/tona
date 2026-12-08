@@ -17,14 +17,15 @@ constexpr int kBlockPool = 16, kBankPool = 8;
 }
 
 IkForward::Impl::Impl(const Inkling2LoopModel& model, int64_t max_ctx_, int max_pass_, int vram_experts_,
-                      std::vector<int> by_layer)
+                      std::vector<int> by_layer, int wddm_flush_stride_)
     : m(model),
       h(model.hp()),
       sched(model.hp().schedule()),
       max_ctx(max_ctx_),
       vram_experts(vram_experts_),
       vram_experts_by_layer(std::move(by_layer)),
-      max_pass(max_pass_) {
+      max_pass(max_pass_),
+      wddm_flush_stride(std::max(0, wddm_flush_stride_)) {
     cuda_check(cudaStreamCreate(&st), "stream");
     cuda_check(cudaEventCreateWithFlags(&ev_fork, cudaEventDisableTiming), "event");
     for (int k = 0; k < 3; ++k) {
@@ -97,6 +98,7 @@ const DevBuf& IkForward::Impl::raw(const TensorInfo& t) {
     if (it != raw_.end()) return it->second;
     DevBuf b(t.bytes);
     cuda_check(cudaMemcpy(b.raw(), t.data, t.bytes, cudaMemcpyHostToDevice), "upload tensor");
+    m.gguf().drop(t);
     return raw_.emplace(&t, std::move(b)).first->second;
 }
 
@@ -106,6 +108,7 @@ const float* IkForward::Impl::w32(const TensorInfo& t) {
     const std::vector<float> v = ref::dequant_all(t);
     DevBuf b(v.size() * 4);
     cuda_check(cudaMemcpy(b.raw(), v.data(), v.size() * 4, cudaMemcpyHostToDevice), "upload f32");
+    m.gguf().drop(t);
     return f32_.emplace(&t, std::move(b)).first->second.as<float>();
 }
 
@@ -126,6 +129,7 @@ const __nv_bfloat16* IkForward::Impl::w16(const TensorInfo& t) {
     for (size_t i = 0; i < n; ++i) v[i] = static_cast<uint16_t>(u[i] >> 16);
     DevBuf b(n * 2);
     cuda_check(cudaMemcpy(b.raw(), v.data(), n * 2, cudaMemcpyHostToDevice), "upload bf16");
+    m.gguf().drop(t);
     return bf16_.emplace(&t, std::move(b)).first->second.as<__nv_bfloat16>();
 }
 
@@ -358,20 +362,25 @@ void IkForward::Impl::head(int nl) {
 void IkForward::Impl::forward_body() {
     rms(sc("cur", nt * h.d), m.tok_embd_norm(), nt);
     n_blocks = n_bank = prelude_blocks = 0;
-    for (const Inkling2Visit& v : sched) run_visit(v);
+    for (size_t vi = 0; vi < sched.size(); ++vi) {
+        run_visit(sched[vi]);
+        if (wddm_flush_stride > 0 && !capturing && wide_pass && nt >= 512 &&
+            ((vi + 1) % static_cast<size_t>(wddm_flush_stride) == 0) && (vi + 1 < sched.size()))
+            cuda_check(cudaStreamSynchronize(st), "ik wddm flush");
+    }
     capture_final_tap();
     head(n_logits);
 }
 
 // The whole token as one graph: the launches are the same every token, only the data differs
 void IkForward::Impl::capture_graph(cudaGraphExec_t& exec) {
-    IkCapGuard guard{st, prof};
+    IkCapGuard guard{st, prof, capturing};
     cuda_check(cudaStreamBeginCapture(st, cudaStreamCaptureModeThreadLocal), "capture");
-    guard.active = true;
+    guard.active = capturing = true;
     prof.suspend(true);
     forward_body();
     prof.suspend(false);
-    guard.active = false;
+    guard.active = capturing = false;
     cuda_check(cudaStreamEndCapture(st, &guard.g), "capture end");
     if (env::flag("TONA_IK_PROF")) {
         size_t nodes = 0;
@@ -430,6 +439,7 @@ void IkForward::Impl::fetch_logits(int n_log, float* out) {
 // without logits; null: the launches one by one
 cudaGraphExec_t* IkForward::Impl::graph_for(int n, int n_log) {
     if (!wide_pass && n <= 8 && !trace) return &graph_narrow.try_emplace(n * 16 + n_log, nullptr).first->second;
+    if (wddm_flush_stride > 0 && n >= 512) return nullptr;
     if (n_log == 0 && n >= 128 && (n & (n - 1)) == 0) return &graph_wide.try_emplace(n, nullptr).first->second;
     return nullptr;
 }
@@ -452,20 +462,6 @@ void IkForward::Impl::run(const int32_t* tokens, int n, int n_log, float* out, r
     trace = nullptr;
 }
 
-// Sizes every buffer for the widest pass, then runs one token eagerly: only after that a graph may be captured
-void IkForward::Impl::warm_up() {
-    const int wide = (int)std::min<int64_t>(max_pass, max_ctx);  // the KV cache holds max_ctx positions
-    const std::vector<int32_t> toks((size_t)max_pass, 0);
-    std::vector<float> lg((size_t)8 * h.vocab);
-    run(toks.data(), wide, std::min(8, wide), lg.data(), nullptr);
-    reset();
-    run(toks.data(), 8, 8, lg.data(), nullptr);  // the narrow passes allocate their buffers after the wide one
-    reset();
-    run(toks.data(), 1, 1, lg.data(), nullptr);
-    reset();
-    warmed = true;
-}
-
 std::vector<float> IkForward::Impl::step(int32_t token, ref::Trace* tr) {
     std::vector<float> logits(h.vocab);
     run(&token, 1, 1, logits.data(), tr);
@@ -473,8 +469,9 @@ std::vector<float> IkForward::Impl::step(int32_t token, ref::Trace* tr) {
 }
 
 IkForward::IkForward(const Inkling2LoopModel& m, int64_t max_ctx, int max_pass, int vram_experts,
-                     std::vector<int> vram_experts_by_layer)
-    : p_(std::make_unique<Impl>(m, max_ctx, max_pass, vram_experts, std::move(vram_experts_by_layer))) {}
+                     std::vector<int> vram_experts_by_layer, int wddm_flush_stride)
+    : p_(std::make_unique<Impl>(m, max_ctx, max_pass, vram_experts, std::move(vram_experts_by_layer),
+                                wddm_flush_stride)) {}
 int IkForward::max_pass() const { return p_->max_pass; }
 IkForward::~IkForward() = default;
 std::vector<float> IkForward::step(int32_t token, ref::Trace* trace) { return p_->step(token, trace); }

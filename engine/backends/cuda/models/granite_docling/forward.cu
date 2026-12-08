@@ -54,14 +54,16 @@ const float* upload_norm(const TensorInfo& t, uint8_t* arena_base, size_t& off, 
 
 }  // namespace
 
-Forward::Forward(const GraniteDoclingModel& m, int64_t max_ctx, int prefill_chunk, bool use_fp8, int attn_splits)
+Forward::Forward(const GraniteDoclingModel& m, int64_t max_ctx, int prefill_chunk, bool use_fp8, int attn_splits,
+                 int wddm_flush_stride)
     : m_(m),
       h_(m.hp()),
       sc_(gd_scaling_params(h_)),
       max_ctx_(max_ctx),
       prefill_chunk_(prefill_chunk),
       use_fp8_(use_fp8),
-      attn_splits_(std::clamp(attn_splits, 1, kAttnSplitsMax)) {
+      attn_splits_(std::clamp(attn_splits, 1, kAttnSplitsMax)),
+      wddm_flush_stride_(std::max(0, wddm_flush_stride)) {
     cuda_check(cudaStreamCreateWithFlags(&st_, cudaStreamNonBlocking), "cudaStreamCreateWithFlags");
     alloc_and_upload_weights();
     alloc_buffers();
@@ -116,6 +118,9 @@ void Forward::alloc_and_upload_weights() {
         cudaMemcpyAsync(inv_freq_dev_.raw(), inv.data(), inv.size() * sizeof(double), cudaMemcpyHostToDevice, st_),
         "upload inv_freq");
     cuda_check(cudaStreamSynchronize(st_), "upload inv_freq sync");
+    for (const TensorInfo& t : m_.gguf().tensors()) {
+        if (&t != m_.tok_embd() && !t.name.starts_with("v.")) m_.gguf().drop(t);
+    }
     vram_bytes_ += inv_freq_dev_.bytes();
 }
 
@@ -387,6 +392,10 @@ void Forward::run_wide_embedded(const float* host_emb, int n, int n_logits, floa
         run_wide_ffn(l, n);
         if (ds.layers && ds.img_slot && l < ds.layers->size() && (*ds.layers)[l] != nullptr)
             launch_deepstack_add(x_.as<float>(), (*ds.layers)[l], ds.img_slot, n, d, st_);
+        if (wddm_flush_stride_ > 0 && n >= 512 && ((l + 1) % static_cast<uint32_t>(wddm_flush_stride_) == 0) &&
+            (l + 1 < h_.n_layer)) {
+            cuda_check(cudaStreamSynchronize(st_), "gd wddm flush");
+        }
     }
     for (int t = n - n_logits; t < n; ++t) {
         kern::launch_rmsnorm_q8({x_.as<float>() + static_cast<size_t>(t) * d, out_norm_, xn_.as<float>(),

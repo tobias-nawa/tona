@@ -36,7 +36,7 @@ struct LayerWeights {
 class Forward {
 public:
     Forward(const Mistral3Model& m, int64_t max_ctx, int prefill_chunk = kM3PrefillChunk, bool use_fp8 = false,
-            int attn_splits = 16);
+            int attn_splits = 16, int wddm_flush_stride = 0);
     ~Forward();
     Forward(const Forward&) = delete;
     Forward& operator=(const Forward&) = delete;
@@ -74,6 +74,7 @@ private:
     int prefill_chunk_ = kM3PrefillChunk;
     bool use_fp8_ = false;
     int attn_splits_ = 16;
+    int wddm_flush_stride_ = 0;
     int64_t pos_ = 0;
     size_t vram_bytes_ = 0;
     bool wide_types_ok_ = false;

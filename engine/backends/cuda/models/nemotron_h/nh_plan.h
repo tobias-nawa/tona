@@ -85,7 +85,7 @@ inline size_t estimate_nh_prefill_pool_bytes(const NemotronHparams& h, int chunk
     const size_t ph_mamba =
         nh_align256(T * in_dim * 4) + nh_align256(T * conv_dim * 4) + nh_align256(T * static_cast<size_t>(m.inner) * 4);
     const size_t ph_attn = nh_align256(T * aq * 4) + nh_align256(T * aq * 4) + 2 * nh_align256(T * akv * 4);
-    const size_t stage_b = 2 * 8 * (nh_align256(max_exp_bytes) + 512);
+    const size_t stage_b = size_t{2} * 8 * (nh_align256(max_exp_bytes) + 512);
     const size_t moe_out = std::max({d, lat, static_cast<size_t>(max_eff), static_cast<size_t>(h.shexp_ff)});
     const size_t ph_moe =
         nh_align256(T * d * 4) + nh_align256(T * lat * 4) + nh_align256(T * lat * 2) + nh_align256(T * lat * 8) +
@@ -94,11 +94,11 @@ inline size_t estimate_nh_prefill_pool_bytes(const NemotronHparams& h, int chunk
     return base + std::max({ph_mamba, ph_attn, ph_moe}) + (8ull * 1024 * 1024);
 }
 
-inline int choose_nh_prefill_chunk(int64_t max_ctx, size_t usable, int req_ch) {
+inline int choose_nh_prefill_chunk(int64_t max_ctx, size_t usable, int req_ch, bool has_watchdog = false) {
     if (req_ch < 0) return 0;
     const int64_t cap = std::max<int64_t>(64, std::min<int64_t>(req_ch > 0 ? 4096 : 2048, max_ctx));
     // 9 GiB usable covers 12 GB GPUs (12,282 MiB physical minus reserve) while keeping 8 GB GPUs at 512.
-    const int64_t auto_sz = (usable >= (9ull << 30)) ? 2048 : 512;
+    const int64_t auto_sz = (usable < (9ull << 30)) ? 512 : (has_watchdog ? 1024 : 2048);
     const int64_t want = (req_ch > 0) ? req_ch : auto_sz;
     return static_cast<int>(std::clamp<int64_t>(want, 64, cap));
 }
@@ -190,7 +190,9 @@ inline void nh_resolve_borrow_chunk(const NemotronHparams& h, uint32_t max_nkv, 
     // Auto mode: pick the largest chunk whose pool fits inside borrowable MoE expert VRAM without reducing decode
     // slots.
     const int64_t cap = std::max<int64_t>(64, std::min<int64_t>(2048, lim.max_ctx));
+    const int wd_cap = lim.has_watchdog ? (p.usable_vram_bytes < (9ull << 30) ? 512 : 1024) : 2048;
     for (const int cand : {2048, 1024, 512}) {
+        if (cand > wd_cap) continue;
         const int ch = static_cast<int>(std::min<int64_t>(cand, cap));
         OffloadPlan trial = p;
         trial.prefill_chunk = ch;
@@ -220,7 +222,7 @@ inline NhOffloadPlan plan_nh_offload_vram(const WeightPlan& wp, const NemotronHp
     size_t usable = (lim.free_vram > lim.reserve_vram) ? (lim.free_vram - lim.reserve_vram) : 0;
     if (lim.vram_cap_bytes > 0) usable = std::min(usable, lim.vram_cap_bytes);
     p.usable_vram_bytes = usable;
-    p.prefill_chunk = choose_nh_prefill_chunk(lim.max_ctx, usable, lim.requested_prefill_chunk);
+    p.prefill_chunk = choose_nh_prefill_chunk(lim.max_ctx, usable, lim.requested_prefill_chunk, lim.has_watchdog);
     p.prefill_pool_bytes = estimate_nh_prefill_pool_bytes(h, p.prefill_chunk, out.max_exp_bytes, out.max_expert_ff,
                                                           out.max_n_used, max_nkv);
     const size_t static_pf = (p.prefill_chunk > 0) ? p.prefill_pool_bytes : 0;

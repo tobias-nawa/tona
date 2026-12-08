@@ -209,9 +209,11 @@ void NhWeights::pin_host_experts(const NemotronHMoeModel& m) {
             std::memcpy(p + off, L.moe.up_exps->data, L.moe.up_exps->bytes);
             he.up = p + off;
             off += align_up(L.moe.up_exps->bytes);
+            m.gguf().drop(*L.moe.up_exps);
             std::memcpy(p + off, L.moe.down_exps->data, L.moe.down_exps->bytes);
             he.down = p + off;
             off += align_up(L.moe.down_exps->bytes);
+            m.gguf().drop(*L.moe.down_exps);
         } else {
             he.up = L.moe.up_exps->data;
             he.down = L.moe.down_exps->data;
@@ -264,6 +266,9 @@ NhWeights::NhWeights(const NemotronHMoeModel& m, const NhOffloadPlan& plan) : pl
     }
     if (!resident()) pin_host_experts(m);
     stage_buf_.reset();
+    for (const TensorInfo& t : m.gguf().tensors()) {
+        if (resident() || experts_pinned() || t.name.find("_exps") == std::string::npos) m.gguf().drop(t);
+    }
 }
 
 }  // namespace tona::cuda
