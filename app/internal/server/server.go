@@ -63,6 +63,7 @@ type Config struct {
 	Models            *modelctl.Controller  // nil: the app cannot install models
 	AgentDaemon       *agentd.Client        // nil: tona-agent daemon status unavailable
 	NotifyPolicy      *notify.Policy        // nil: in-app notification pause/quiet-hours fallback unavailable
+	Notifier          notify.Notifier       // nil: native OS desktop notifications skipped (tests/headless)
 	Web               fs.FS                 // the UI files, index.html at the root
 	Version           string                // optional app version for /api/update-status and /api/licenses
 	StatePath         string                // optional override for ~/.local/share/tona/state.json

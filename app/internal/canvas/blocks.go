@@ -19,6 +19,7 @@ const (
 	Text       = "text"
 	Table      = "table"
 	Chart      = "chart"
+	Clock      = "clock"
 	Image      = "image"
 	Audio      = "audio"
 	Transcript = "transcript"
@@ -84,6 +85,7 @@ type Content struct {
 	Columns    []string         `json:"columns,omitempty"`    // table
 	Rows       [][]string       `json:"rows,omitempty"`       // table
 	Chart      *charts.Computed `json:"chart,omitempty"`      // chart
+	Clock      *ClockState      `json:"clock,omitempty"`      // clock
 	Source     string           `json:"source,omitempty"`     // image, audio, chart; transcript: the audio the times refer to
 	Caption    string           `json:"caption,omitempty"`    // image, audio
 	Lines      []Line           `json:"lines,omitempty"`      // transcript
@@ -123,6 +125,8 @@ func clean(typ string, c Content, check func(id, kind string) bool) (Content, er
 		return cleanTable(c)
 	case Chart:
 		return cleanChart(c)
+	case Clock:
+		return cleanClock(c)
 	case Image, Audio:
 		if !check(c.Source, typ) {
 			return Content{}, ErrSource

@@ -143,7 +143,7 @@ func (c *Canvas) Tools() []engine.Tool {
 			obj(str("query", "Optional substring filter."))),
 		tool("read_source", "Read the extracted text of a source by id.", obj(idProp, "id")),
 	}
-	list = append(list, calculateTool())
+	list = append(list, calculateTool(), clockTool())
 	list = append(list, chartTools()...)
 	if c.Documents != nil {
 		list = append(list, queryDocumentsTool())
@@ -194,6 +194,8 @@ func (c *Canvas) callSpecial(name, raw string) (Result, bool) {
 		return c.createChart(raw), true
 	case "update_chart":
 		return c.updateChart(raw), true
+	case "add_clock_block":
+		return c.addClock(raw), true
 	default:
 		return Result{}, false
 	}
@@ -260,8 +262,8 @@ func (c *Canvas) list() Result {
 }
 
 var typeNames = map[string]string{
-	canvas.Text: "text", canvas.Table: "table", canvas.Chart: "chart", canvas.Image: "image", canvas.Audio: "audio",
-	canvas.Transcript: "transcript", canvas.KeyPoints: "key points", canvas.Calculator: "calculator",
+	canvas.Text: "text", canvas.Table: "table", canvas.Chart: "chart", canvas.Clock: "clock", canvas.Image: "image",
+	canvas.Audio: "audio", canvas.Transcript: "transcript", canvas.KeyPoints: "key points", canvas.Calculator: "calculator",
 }
 
 func (c *Canvas) add(typ string, a canvasArgs) Result {

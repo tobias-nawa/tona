@@ -10,6 +10,7 @@ from batch_jobs_views import BATCH_JOBS
 from calc_views import CALC
 from canvas_views import CANVAS
 from chart_views import CHARTS
+from clock_views import CLOCK
 from compact_views import COMPACT
 from harness import Checker, expect, settle, shot, wait_until
 from knowledge_views import KNOWLEDGE
@@ -459,6 +460,7 @@ ALL = [
     *CANVAS,
     *CALC,
     *CHARTS,
+    *CLOCK,
     *AUDIO,
     *WEB_SEARCH,
     *SCHEDULED_JOBS,

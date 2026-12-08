@@ -41,6 +41,7 @@ func (s *api) canvasRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+base+"/{block}/chart.svg", r(s.canvasChartSVG))
 	mux.HandleFunc("GET "+base+"/{block}/chart.png", r(s.canvasChartPNG))
 	mux.HandleFunc("POST "+base+"/{block}/insert-note", r(s.canvasChartInsertNote))
+	mux.HandleFunc("POST "+base+"/{block}/clock/fire", r(s.canvasClockFire))
 	mux.HandleFunc("GET /api/sources/{id}/sheets", s.requireSources(s.sourceSheets))
 	mux.HandleFunc("GET /media/{id}", s.requireSources(s.media))
 }
