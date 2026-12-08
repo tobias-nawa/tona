@@ -52,6 +52,8 @@
 
 namespace tona::server {
 
+struct PrefillSession;
+
 enum class Stop { eos, length, callback };
 
 struct PrefillInfo {
@@ -159,6 +161,13 @@ public:
 
     // Compute the prompt to the end; afterwards the logits of the last token are ready
     PrefillInfo prefill(const std::vector<int32_t>& prompt);
+    // Incremental chunked prefill (#3): prepares a session on a free slot, steps one bounded chunk at a time, and
+    // preserves bit-identical chunk/checkpoint boundaries with prefill().
+    PrefillSession begin_prefill(const std::vector<int32_t>& prompt, const std::vector<int>& busy);
+    double step_prefill(PrefillSession& s, double budget_ms);
+    void finish_prefill_to_logits(const PrefillSession& s);
+    void abort_prefill(PrefillSession& s);
+    bool stash_prefill_progress(PrefillSession& s);
     // Warm-up (max_tokens 0): the same, but nothing is generated. Checkpoints at the head and at the end of the prompt
     // go to the SSD. stop is asked at every slice boundary; true ends the computation (a real request is waiting).
     PrefillInfo prefill_warm(const std::vector<int32_t>& prompt, std::function<bool()> stop);
@@ -192,6 +201,7 @@ public:
     void set_yield(std::function<void(double)> f) { yield_ = std::move(f); }
     std::function<void(double)> take_yield() { return std::exchange(yield_, nullptr); }
     void set_slice_budget(double ms) { slice_budget_ms_ = ms; }
+    double slice_budget_ms() const { return slice_budget_ms_; }
     // Clock of the slices in ms; tests replace it, the default is the steady clock
     void set_slice_clock(std::function<double()> f) { slice_clock_ = std::move(f); }
     // Minimum tokens per slice (one kernel chunk, or TONA_PREFILL_SLICE when fixed)
@@ -297,6 +307,7 @@ private:
     size_t checkpoint_at(const std::vector<int32_t>& prompt, size_t from, size_t at, bool tail, PrefillInfo& info);
     size_t write_checkpoints(const std::vector<int32_t>& prompt, size_t from, const CheckpointPlan& plan,
                              PrefillInfo& info);
+    void finish_prefill_segment(PrefillSession& s);
     void stash_current(bool ckpt = false, bool tail = false);
     void trim_stash();
     bool evict_one();  // the least valuable entry except keep_; false if there is none

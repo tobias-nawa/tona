@@ -38,6 +38,8 @@ Engine::Engine(Generator& gen, const tona::Tokenizer& tok)
       yield_ms_(tona::env::number("TONA_PREFILL_YIELD_MS", kPrefillYieldMs)),
       auto_preempt_(tona::env::integer("TONA_AUTO_PREEMPT", 1) != 0),
       slice_admit_(tona::env::integer("TONA_PREFILL_SLICE_ADMIT", 1) != 0),
+      interleave_(tona::env::integer("TONA_PREFILL_INTERLEAVE", 1) != 0),
+      explicit_yield_ms_(tona::env::text("TONA_PREFILL_YIELD_MS") != nullptr),
       hold_(HoldController::from_env(gen.backend())),
       th_([this] { loop(); }) {}
 
@@ -72,22 +74,6 @@ std::vector<int> Engine::busy_slots() const {
     for (const auto& a : act_) busy.push_back(a->st->slot);
     busy.insert(busy.end(), prefilling_slots_.begin(), prefilling_slots_.end());
     return busy;
-}
-
-void Engine::prune_cancelled_parked() {
-    if (parked_.empty()) return;
-    std::vector<std::shared_ptr<Job>> gone;
-    std::erase_if(parked_, [&](ParkedAct& p) {
-        if (!p.act->job->cancel) return false;
-        gone.push_back(p.act->job);
-        return true;
-    });
-    if (gone.empty()) return;
-    {
-        std::lock_guard lk(mu_);
-        parked_n_ = (int)parked_.size();
-    }
-    for (const auto& jp : gone) close(*jp);
 }
 
 int Engine::pick_preempt_victim(const Job& incoming) const {
@@ -219,34 +205,40 @@ bool Engine::preempt_for_waiting() {
 
 bool Engine::admit_or_resume() {
     prune_cancelled_parked();
-    if ((int)act_.size() < gen_.seqs()) return admit_with_free_slot();
+    if ((int)(act_.size() + prefills_.size()) < gen_.seqs()) return admit_with_free_slot();
     return preempt_for_waiting();
 }
 
-void Engine::cleanup_parked() {
-    for (auto& p : parked_) p.act->job->error = "shutdown", close(*p.act->job);
-    parked_.clear();
+bool Engine::quitting() const {
     std::lock_guard lk(mu_);
-    parked_n_ = 0;
+    return quit_;
+}
+
+void Engine::admit_pending() {
+    if (should_interleave_queue()) {
+        admit_interleaved_prefills();
+        return;
+    }
+    while (admit_or_resume()) {
+        if (quitting() || should_interleave_queue()) break;
+    }
 }
 
 void Engine::loop() {
     while (true) {
-        if (act_.empty() && parked_.empty() && !wait_for_work()) break;
+        if (act_.empty() && parked_.empty() && prefills_.empty() && !wait_for_work()) break;
         poll_pressure(false);
         gen_.park_idle_if_requested(busy_slots());
-        // Admit/resume while slots are free, or preempt a lower-priority/expired active slot when full
-        while (admit_or_resume()) {
-            std::lock_guard lk(mu_);
-            if (quit_) break;
-        }
-        {
-            std::lock_guard lk(mu_);
-            if (quit_) break;
+        admit_pending();
+        if (quitting()) break;
+        if (!prefills_.empty()) {
+            step_interleaved_prefill();
+            continue;
         }
         if (act_.empty()) continue;
         step(live_streams());
     }
+    cleanup_prefills();
     cleanup_parked();
 }
 
@@ -409,9 +401,15 @@ void Engine::admit(std::shared_ptr<Job> jp) {
     struct RestoreYield {
         Generator& g;
         std::function<void(double)> prev;
-        ~RestoreYield() { g.set_yield(std::move(prev)); }
-    } restore{gen_, gen_.take_yield()};
+        double prev_budget;
+        ~RestoreYield() {
+            g.set_yield(std::move(prev));
+            g.set_slice_budget(prev_budget);
+        }
+    } restore{gen_, gen_.take_yield(), gen_.slice_budget_ms()};
     install_yield(j, best);
+    if (interleave_ && !explicit_yield_ms_ && !act_.empty())
+        gen_.set_slice_budget(interleave_slice_budget_ms(yield_ms_, false, act_.size(), 1));
     if (!prefill_job(j, busy)) return;
     if (j.warm) return finish_warm(j);
     start_generation(std::move(jp));
