@@ -7,7 +7,7 @@
 - Seven supported models across AMD HIP, NVIDIA CUDA, and Apple Metal: **Inkling 2 Mini** (11.9 GB, top coding and tool-calling model), **Ornith 1.5 35B-A3B** (21.7 GB, fast multilingual knowledge and web search), **Qwen4 35B-A3B** (34.9 GB, top 5-language knowledge, C#/TS/Rust, 1M context, Apache-2.0), **Coder** (62.5 GB, C# and large-repository coding for 64 GB RAM machines), **Ministral 3 14B Instruct** (8.2 GB, compact multilingual assistant), **Nemotron 3.5 Bolt 74B** (23.0 GB, multilingual knowledge and #1 Italian), and **Kolibri 1.1 (`IQ2_XS`)** (21.3 GB, Apache-2.0 German and English web search and RAG). Details: [how-it-works.md](../how-it-works.md#the-models).
 - Models are downloaded directly from Hugging Face at a pinned revision, checked with SHA-256, and keep their own license ([licenses.md](../contribute/licenses.md#models)).
 - Setup and the control center share one model catalog with strengths, weaknesses, licenses, and measured speeds.
-- Two tasks work today: **coding with agents**, and **knowledge and research**. Two more are planned: documents and images, and speech to text.
+- Three tasks work today: **coding with agents**, **knowledge and research**, and **speech to text** (`parakeet-ultra` default at 57x real-time on CPU, `cohere-transcribe-2.0` high-accuracy alternative at 2.56% DE / 3.54% EN WER, optional `nemotron-3-diarization` speaker labels). One more is planned: documents and images.
 
 ## Setup (`tona setup`)
 

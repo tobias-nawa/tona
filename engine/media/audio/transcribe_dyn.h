@@ -1,6 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Audio backend interface and dynamic loader for pinned libtranscribe (transcribe.cpp v0.5.2).
+// Audio backend interface and dynamic loader for pinned libtranscribe (transcribe.cpp v0.6.0).
 #pragma once
 
 #include <memory>
@@ -30,9 +30,10 @@ public:
     TranscribeLibrary(const TranscribeLibrary&) = delete;
     TranscribeLibrary& operator=(const TranscribeLibrary&) = delete;
 
-    // Loads libtranscribe from explicit path or default search locations (TONA_TRANSCRIBE_LIB, exe dir, work/).
+    // Loads libtranscribe from explicit path or default search locations (TONA_TRANSCRIBE_LIB, work/transcribe/).
     AudioError load(const std::string& explicit_path = {});
     bool loaded() const { return handle_ != nullptr; }
+    bool has_diarize_api() const { return has_diarize_api_; }
     std::string version() const;
     std::string library_path() const { return path_; }
 
@@ -58,8 +59,18 @@ public:
     abi::FnGetWord get_word = nullptr;
     abi::FnGetSpeakerSegment get_speaker_segment = nullptr;
 
+    // Standalone diarization API (include/transcribe/diarize.h, v0.6.0+)
+    abi::FnDiarizeSessionParamsInit diarize_session_params_init = nullptr;
+    abi::FnDiarizeParamsInit diarize_params_init = nullptr;
+    abi::FnDiarizeSessionInit diarize_session_init = nullptr;
+    abi::FnDiarizeSessionFree diarize_session_free = nullptr;
+    abi::FnDiarizeRun diarize_run = nullptr;
+    abi::FnDiarizeNSegments diarize_n_segments = nullptr;
+    abi::FnDiarizeGetSegment diarize_get_segment = nullptr;
+
 private:
     void* handle_ = nullptr;
+    bool has_diarize_api_ = false;
     std::string path_;
     abi::FnVersion version_ = nullptr;
     abi::FnStatusString status_string_ = nullptr;

@@ -58,11 +58,11 @@
       "official": true
     },
     {
-      "repo": "handy-computer/transcribe.cpp",
+      "repo": "handy-computer/cohere-transcribe-2.0-gguf",
       "format": "GGUF Q8_0",
       "size_gb": 2.35,
       "official": false,
-      "notes": "Q8_0 2.35 GB, Q4_K_M 1.40 GB for transcribe.cpp."
+      "notes": "Q8_0 2.35 GB for transcribe.cpp v0.6.0."
     }
   ],
   "hardware_fit": {
@@ -74,7 +74,8 @@
     "pc-16gb": {
       "fits": "yes",
       "variant": "GGUF Q8_0",
-      "basis": "estimate"
+      "basis": "measured",
+      "notes": "2,688 MB isolated peak RSS on CPU (8 threads, Ryzen 9 9950X)."
     },
     "mac-16-24gb": {
       "fits": "yes",
@@ -88,12 +89,12 @@
     }
   },
   "engine_support": {
-    "tona": "in-progress",
+    "tona": "runs",
     "llama_cpp": "no",
     "other": [
       "transcribe.cpp (CPU, Metal, Vulkan, CUDA)"
     ],
-    "notes": "Supported via Tona's optional transcribe.cpp dynamic runtime bridge (issue #47)."
+    "notes": "Supported via Tona's pinned transcribe.cpp v0.6.0 dynamic runtime bridge (issue #47)."
   },
   "benchmarks": [
     {
@@ -113,26 +114,42 @@
       "variant": "GGUF Q8_0 in transcribe.cpp",
       "source": "https://github.com/handy-computer/transcribe.cpp",
       "date": "2026-12-07"
+    },
+    {
+      "name": "FLEURS German WER (30 test clips, 702 words)",
+      "score": 2.56,
+      "unit": "% WER",
+      "kind": "ours",
+      "variant": "GGUF Q8_0 in transcribe.cpp v0.6.0 (Ryzen 9 9950X CPU, 8 threads, 17.65x RT)",
+      "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md",
+      "date": "2026-12-08"
+    },
+    {
+      "name": "FLEURS English WER (30 test clips, 734 words)",
+      "score": 3.54,
+      "unit": "% WER",
+      "kind": "ours",
+      "variant": "GGUF Q8_0 in transcribe.cpp v0.6.0 (Ryzen 9 9950X CPU, 8 threads, 18.75x RT)",
+      "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md",
+      "date": "2026-12-08"
     }
   ],
   "soft": {
     "strengths": [
-      "Lowest FLEURS WER across DE, EN, FR, ES, IT among models under 2.5B in transcribe.cpp",
+      "Lowest measured DE/EN FLEURS WER in Tona (2.56% DE, 3.54% EN across 60 paired clips)",
       "Apache-2.0 license with native 10 ms word timestamps"
     ],
     "weaknesses": [
-      "Slower on CPU (5-7x RT) and larger (2.35 GB Q8_0) than parakeet-ultra"
+      "Slower on CPU (17.7x..18.8x RT vs 57x RT) and larger (2.35 GB Q8_0, 2.69 GB peak RSS) than parakeet-ultra"
     ],
     "best_for": [
       "high-accuracy European meeting and recording transcription"
     ]
   },
   "tona_fit": {
-    "verdict": "candidate",
-    "reason": "High-accuracy Apache-2.0 alternative to parakeet-ultra for long recordings and meetings via transcribe.cpp.",
-    "blockers": [
-      "Pending symmetric local benchmark on fixed German and English audio"
-    ]
+    "verdict": "offer",
+    "reason": "High-accuracy Apache-2.0 alternative to parakeet-ultra for long recordings and meetings via transcribe.cpp v0.6.0 (2.56% DE / 3.54% EN WER).",
+    "blockers": []
   },
   "sources": [
     {
@@ -144,9 +161,9 @@
     {
       "url": "https://github.com/handy-computer/transcribe.cpp",
       "kind": "primary",
-      "checked": "2026-12-07",
-      "note": "transcribe.cpp v0.5.2 validation docs"
+      "checked": "2026-12-08",
+      "note": "transcribe.cpp v0.6.0 validation docs and release"
     }
   ],
-  "last_checked": "2026-12-07"
+  "last_checked": "2026-12-08"
 }

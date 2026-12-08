@@ -62,15 +62,19 @@ void bind_sym(void* handle, const char* name, Fn& out, bool& all_ok) {
 std::string find_under(const fs::path& dir) {
     std::error_code ec;
     if (!fs::is_directory(dir, ec)) return {};
+    std::vector<std::string> hits;
     for (fs::recursive_directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end;
          !ec && it != end; it.increment(ec)) {
         if (it.depth() > 4) {
             it.disable_recursion_pending();
             continue;
         }
-        if (it->is_regular_file(ec) && it->path().filename() == kLibName) return it->path().string();
+        if (it->is_regular_file(ec) && it->path().filename() == kLibName) hits.push_back(it->path().string());
     }
-    return {};
+    if (hits.empty()) return {};
+    // Pick highest release directory lexicographically (e.g. v0.6.0 over v0.5.2).
+    std::sort(hits.begin(), hits.end());
+    return hits.back();
 }
 
 struct LoadedModel {
@@ -88,6 +92,21 @@ struct LoadedModel {
     }
 };
 
+struct LoadedDiarizeModel {
+    std::shared_ptr<TranscribeLibrary> lib;
+    abi::Model* model = nullptr;
+    abi::DiarizeSession* session = nullptr;
+    int backend = abi::kBackendCpu;
+
+    ~LoadedDiarizeModel() { reset(); }
+    void reset() {
+        if (session && lib && lib->diarize_session_free) lib->diarize_session_free(session);
+        if (model && lib && lib->model_free) lib->model_free(model);
+        session = nullptr;
+        model = nullptr;
+    }
+};
+
 std::string status_text(const TranscribeLibrary& lib, abi::Status st) {
     if (lib.status_string_fn()) {
         const char* s = lib.status_string_fn()(st);
@@ -96,23 +115,65 @@ std::string status_text(const TranscribeLibrary& lib, abi::Status st) {
     return "status " + std::to_string(st);
 }
 
-AudioError ensure_loaded(LoadedModel& slot, const std::string& model_path, int backend, const char* role) {
-    if (slot.model && slot.session && slot.backend == backend) return {};
+bool check_struct_size(uint64_t reported, size_t expected, bool allow_smaller) {
+    if (reported == 0) return false;
+    return allow_smaller ? (reported <= expected) : (reported == expected);
+}
+
+bool verify_abi_sizes(const TranscribeLibrary& lib, bool check_diarize) {
+    abi::ModelLoadParams mp{};
+    abi::SessionParams sp{};
+    abi::RunParams rp{};
+    abi::Segment seg{};
+    abi::Word word{};
+    abi::SpeakerSegment spk{};
+    lib.model_load_params_init(&mp);
+    lib.session_params_init(&sp);
+    lib.run_params_init(&rp);
+    lib.segment_init(&seg);
+    lib.word_init(&word);
+    lib.speaker_segment_init(&spk);
+
+    bool ok =
+        check_struct_size(mp.struct_size, sizeof(mp), false) && check_struct_size(sp.struct_size, sizeof(sp), false) &&
+        check_struct_size(rp.struct_size, sizeof(rp), true) && check_struct_size(seg.struct_size, sizeof(seg), false) &&
+        check_struct_size(word.struct_size, sizeof(word), false) &&
+        check_struct_size(spk.struct_size, sizeof(spk), false);
+    if (ok && check_diarize) {
+        abi::DiarizeSessionParams dsp{};
+        abi::DiarizeParams dp{};
+        lib.diarize_session_params_init(&dsp);
+        lib.diarize_params_init(&dp);
+        ok = check_struct_size(dsp.struct_size, sizeof(dsp), false) &&
+             check_struct_size(dp.struct_size, sizeof(dp), false);
+    }
+    return ok;
+}
+
+AudioError load_model_handle(const TranscribeLibrary& lib, const std::string& model_path, int backend, const char* role,
+                             abi::Model*& out_model) {
     if (model_path.empty() || !fs::is_regular_file(model_path)) {
         return {AudioErrorKind::ModelMissing, "audio_model_missing",
                 std::string("Audio ") + role + " model not found (" + model_path +
                     "). Install audio models via `tona setup` or set TONA_AUDIO_MODEL."};
     }
-    slot.reset();
     abi::ModelLoadParams mp{};
-    slot.lib->model_load_params_init(&mp);
+    lib.model_load_params_init(&mp);
     mp.backend = backend;
-    const abi::Status mst = slot.lib->model_load_file(model_path.c_str(), &mp, &slot.model);
-    if (mst != abi::kOk || !slot.model) {
-        slot.reset();
+    const abi::Status mst = lib.model_load_file(model_path.c_str(), &mp, &out_model);
+    if (mst != abi::kOk || !out_model) {
+        out_model = nullptr;
         return {AudioErrorKind::InferenceFailed, "audio_model_load_failed",
-                "Failed to load audio model " + model_path + ": " + status_text(*slot.lib, mst)};
+                "Failed to load audio model " + model_path + ": " + status_text(lib, mst)};
     }
+    return {};
+}
+
+AudioError ensure_asr_loaded(LoadedModel& slot, const std::string& model_path, int backend) {
+    if (slot.model && slot.session && slot.backend == backend) return {};
+    slot.reset();
+    if (AudioError err = load_model_handle(*slot.lib, model_path, backend, "transcription", slot.model); !err.ok())
+        return err;
     abi::SessionParams sp{};
     slot.lib->session_params_init(&sp);
     const abi::Status sst = slot.lib->session_init(slot.model, &sp, &slot.session);
@@ -120,6 +181,27 @@ AudioError ensure_loaded(LoadedModel& slot, const std::string& model_path, int b
         slot.reset();
         return {AudioErrorKind::InferenceFailed, "audio_session_failed",
                 "Failed to initialize audio session: " + status_text(*slot.lib, sst)};
+    }
+    slot.backend = backend;
+    return {};
+}
+
+AudioError ensure_diarize_loaded(LoadedDiarizeModel& slot, const std::string& model_path, int backend) {
+    if (slot.model && slot.session && slot.backend == backend) return {};
+    if (!slot.lib->has_diarize_api()) {
+        return {AudioErrorKind::RuntimeMissing, "audio_runtime_missing",
+                "Installed libtranscribe does not export the v0.6.0 diarization API. Re-run `scripts/transcribe.sh`."};
+    }
+    slot.reset();
+    if (AudioError err = load_model_handle(*slot.lib, model_path, backend, "diarization", slot.model); !err.ok())
+        return err;
+    abi::DiarizeSessionParams dsp{};
+    slot.lib->diarize_session_params_init(&dsp);
+    const abi::Status sst = slot.lib->diarize_session_init(slot.model, &dsp, &slot.session);
+    if (sst != abi::kOk || !slot.session) {
+        slot.reset();
+        return {AudioErrorKind::InferenceFailed, "audio_diarization_failed",
+                "Failed to initialize speaker diarization session: " + status_text(*slot.lib, sst)};
     }
     slot.backend = backend;
     return {};
@@ -170,14 +252,14 @@ public:
         std::lock_guard lk(mu_);
         AudioResult<TranscriptionResult> res;
         const int backend = select_transcribe_backend(pcm16k.size());
-        res.error = ensure_loaded(asr_, asr_path_, backend, "transcription");
+        res.error = ensure_asr_loaded(asr_, asr_path_, backend);
         if (!res.ok()) return res;
 
         abi::RunParams rp{};
         lib_->run_params_init(&rp);
         rp.task = abi::kTaskTranscribe;
         rp.timestamps = (req.word_timestamps || req.diarize) ? abi::kTimestampsWord : abi::kTimestampsAuto;
-        rp.diarize = abi::kDiarizeOff;
+        rp.diarize = abi::kDiarizeDefault;
         rp.language = req.language.empty() ? nullptr : req.language.c_str();
         rp.prompt = req.prompt.empty() ? nullptr : req.prompt.c_str();
 
@@ -194,26 +276,23 @@ public:
     AudioResult<std::vector<SpeakerSpan>> diarize(const std::vector<float>& pcm16k, int /*max_speakers*/) override {
         std::lock_guard lk(mu_);
         AudioResult<std::vector<SpeakerSpan>> res;
-        // Diarization (Nemotron-3-Diarization, ~109 MB) runs at 42-176x RT on CPU without touching LLM VRAM.
-        res.error = ensure_loaded(diar_, diar_path_, abi::kBackendCpu, "diarization");
+        // Nemotron-3-Diarization (~109 MB) runs at 26x+ RT on 1 CPU thread without touching LLM VRAM.
+        res.error = ensure_diarize_loaded(diar_, diar_path_, abi::kBackendCpu);
         if (!res.ok()) return res;
 
-        abi::RunParams rp{};
-        lib_->run_params_init(&rp);
-        rp.task = abi::kTaskTranscribe;
-        rp.diarize = abi::kDiarizeOn;
-
-        const abi::Status st = lib_->run(diar_.session, pcm16k.data(), static_cast<int>(pcm16k.size()), &rp);
+        abi::DiarizeParams dp{};
+        lib_->diarize_params_init(&dp);
+        const abi::Status st = lib_->diarize_run(diar_.session, pcm16k.data(), static_cast<int>(pcm16k.size()), &dp);
         if (st != abi::kOk) {
             res.error = {AudioErrorKind::InferenceFailed, "audio_diarization_failed",
                          "Speaker diarization failed: " + status_text(*lib_, st)};
             return res;
         }
-        const int n = lib_->n_speaker_segments(diar_.session);
+        const int n = lib_->diarize_n_segments(diar_.session);
         for (int i = 0; i < n; i++) {
             abi::SpeakerSegment seg{};
             lib_->speaker_segment_init(&seg);
-            if (lib_->get_speaker_segment(diar_.session, i, &seg) == abi::kOk && seg.speaker_id > 0) {
+            if (lib_->diarize_get_segment(diar_.session, i, &seg) == abi::kOk && seg.speaker_id > 0) {
                 res.value.push_back({seg.speaker_id, seg.t0_ms, seg.t1_ms, seg.p});
             }
         }
@@ -226,8 +305,45 @@ private:
     std::string asr_path_;
     std::string diar_path_;
     LoadedModel asr_;
-    LoadedModel diar_;
+    LoadedDiarizeModel diar_;
 };
+
+bool bind_core_symbols(void* h, TranscribeLibrary& lib, abi::FnVersion& version, abi::FnStatusString& status_str) {
+    bool ok = true;
+    bind_sym(h, "transcribe_version", version, ok);
+    bind_sym(h, "transcribe_status_string", status_str, ok);
+    bind_sym(h, "transcribe_model_load_params_init", lib.model_load_params_init, ok);
+    bind_sym(h, "transcribe_session_params_init", lib.session_params_init, ok);
+    bind_sym(h, "transcribe_run_params_init", lib.run_params_init, ok);
+    bind_sym(h, "transcribe_segment_init", lib.segment_init, ok);
+    bind_sym(h, "transcribe_word_init", lib.word_init, ok);
+    bind_sym(h, "transcribe_speaker_segment_init", lib.speaker_segment_init, ok);
+    bind_sym(h, "transcribe_model_load_file", lib.model_load_file, ok);
+    bind_sym(h, "transcribe_model_free", lib.model_free, ok);
+    bind_sym(h, "transcribe_session_init", lib.session_init, ok);
+    bind_sym(h, "transcribe_session_free", lib.session_free, ok);
+    bind_sym(h, "transcribe_run", lib.run, ok);
+    bind_sym(h, "transcribe_full_text", lib.full_text, ok);
+    bind_sym(h, "transcribe_detected_language", lib.detected_language, ok);
+    bind_sym(h, "transcribe_n_segments", lib.n_segments, ok);
+    bind_sym(h, "transcribe_n_words", lib.n_words, ok);
+    bind_sym(h, "transcribe_n_speaker_segments", lib.n_speaker_segments, ok);
+    bind_sym(h, "transcribe_get_segment", lib.get_segment, ok);
+    bind_sym(h, "transcribe_get_word", lib.get_word, ok);
+    bind_sym(h, "transcribe_get_speaker_segment", lib.get_speaker_segment, ok);
+    return ok;
+}
+
+void bind_diarize_symbols(void* h, TranscribeLibrary& lib, bool& has_diarize) {
+    has_diarize = true;
+    bind_sym(h, "transcribe_diarize_session_params_init", lib.diarize_session_params_init, has_diarize);
+    bind_sym(h, "transcribe_diarize_params_init", lib.diarize_params_init, has_diarize);
+    bind_sym(h, "transcribe_diarize_session_init", lib.diarize_session_init, has_diarize);
+    bind_sym(h, "transcribe_diarize_session_free", lib.diarize_session_free, has_diarize);
+    bind_sym(h, "transcribe_diarize_run", lib.diarize_run, has_diarize);
+    bind_sym(h, "transcribe_diarize_n_segments", lib.diarize_n_segments, has_diarize);
+    bind_sym(h, "transcribe_diarize_get_segment", lib.diarize_get_segment, has_diarize);
+}
 
 }  // namespace
 
@@ -267,32 +383,17 @@ AudioError TranscribeLibrary::load(const std::string& explicit_path) {
         return {AudioErrorKind::RuntimeMissing, "audio_runtime_missing",
                 "Could not load speech-to-text runtime at " + candidate + ". Re-run `scripts/transcribe.sh`."};
     }
-    bool ok = true;
-    bind_sym(h, "transcribe_version", version_, ok);
-    bind_sym(h, "transcribe_status_string", status_string_, ok);
-    bind_sym(h, "transcribe_model_load_params_init", model_load_params_init, ok);
-    bind_sym(h, "transcribe_session_params_init", session_params_init, ok);
-    bind_sym(h, "transcribe_run_params_init", run_params_init, ok);
-    bind_sym(h, "transcribe_segment_init", segment_init, ok);
-    bind_sym(h, "transcribe_word_init", word_init, ok);
-    bind_sym(h, "transcribe_speaker_segment_init", speaker_segment_init, ok);
-    bind_sym(h, "transcribe_model_load_file", model_load_file, ok);
-    bind_sym(h, "transcribe_model_free", model_free, ok);
-    bind_sym(h, "transcribe_session_init", session_init, ok);
-    bind_sym(h, "transcribe_session_free", session_free, ok);
-    bind_sym(h, "transcribe_run", run, ok);
-    bind_sym(h, "transcribe_full_text", full_text, ok);
-    bind_sym(h, "transcribe_detected_language", detected_language, ok);
-    bind_sym(h, "transcribe_n_segments", n_segments, ok);
-    bind_sym(h, "transcribe_n_words", n_words, ok);
-    bind_sym(h, "transcribe_n_speaker_segments", n_speaker_segments, ok);
-    bind_sym(h, "transcribe_get_segment", get_segment, ok);
-    bind_sym(h, "transcribe_get_word", get_word, ok);
-    bind_sym(h, "transcribe_get_speaker_segment", get_speaker_segment, ok);
-    if (!ok) {
+    if (!bind_core_symbols(h, *this, version_, status_string_)) {
         close_lib(h);
         return {AudioErrorKind::RuntimeMissing, "audio_runtime_missing",
-                "Loaded " + candidate + " does not export the transcribe.cpp v0.5.2 C ABI."};
+                "Loaded " + candidate + " does not export the transcribe.cpp v0.6.0 C ABI."};
+    }
+    bind_diarize_symbols(h, *this, has_diarize_api_);
+    if (!verify_abi_sizes(*this, has_diarize_api_)) {
+        close_lib(h);
+        has_diarize_api_ = false;
+        return {AudioErrorKind::RuntimeMissing, "audio_runtime_missing",
+                "Loaded " + candidate + " failed transcribe.cpp v0.6.0 ABI struct size verification."};
     }
     bool opt_ok = true;
     bind_sym(h, "transcribe_init_backends", init_backends_, opt_ok);

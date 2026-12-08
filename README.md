@@ -12,7 +12,7 @@
 
 Your local AI assistant for PC and Mac.
 
-Tona measures your GPU memory and system RAM, recommends models for coding, research, or chat, and serves them locally behind OpenAI- and Anthropic-compatible APIs. Large models spill across GPU memory, RAM, and SSD so 8 to 16 GB desktop GPUs and 16 GB Macs can run 30B to 70B models.
+Tona measures your GPU memory and system RAM, recommends models for coding, research, chat, or speech-to-text, and serves them locally behind OpenAI- and Anthropic-compatible APIs. Large models spill across GPU memory, RAM, and SSD so 8 to 16 GB desktop GPUs and 16 GB Macs can run 30B to 70B models.
 
 ![tona control center](docs/images/tona-start.png)
 
@@ -82,7 +82,7 @@ Your private chat and knowledge base. Open it with `tona app` ([app/README.md](a
 
 ## Models
 
-Seven supported models across AMD HIP, NVIDIA CUDA, and Apple Metal, downloaded from Hugging Face under their own licenses.
+Seven supported language models across AMD HIP, NVIDIA CUDA, and Apple Metal, plus two speech-to-text models and optional speaker diarization, downloaded from Hugging Face under their own licenses.
 
 | Model | Size | Strengths |
 |---|---|---|
@@ -93,6 +93,10 @@ Seven supported models across AMD HIP, NVIDIA CUDA, and Apple Metal, downloaded 
 | Ministral 3 14B Instruct | 8.2 GB | Compact multilingual assistant (83.5% DE/EN/FR/ES/IT, 100.0% web search); fits 12 GB VRAM and 16 GB Macs |
 | Nemotron 3.5 Bolt 74B | 23.0 GB | Multilingual knowledge (88.4% DE/EN/FR/ES/IT, #1 Italian 90.9%, #1 EU history) and instruction following (96.0%) |
 | Kolibri 1.1 (`IQ2_XS`) | 21.3 GB | Apache-2.0 German and English assistant (84.2% DE/EN/FR/ES/IT, 99.0% web search); fits 12–32 GB GPUs + 32 GB RAM and 32 GB Macs |
+| Parakeet Ultra (`Q8_0`) | 0.7 GB | Default fast speech-to-text across 25 European languages (3.99% DE / 4.50% EN WER, 57x real-time on CPU, CC-BY-4.0) |
+| Cohere Transcribe 2.0 (`Q8_0`) | 2.4 GB | High-accuracy multilingual speech-to-text across 14 languages (2.56% DE / 3.54% EN WER, 18x real-time on CPU, Apache-2.0) |
+
+Optional speaker diarization (`--diarize`) pairs either transcription model with `Nemotron-3-Diarization` (`Q8_0`, 109 MB, up to 8 speakers, 174x real-time on CPU, OpenMDW-1.1).
 
 ## Benchmarks
 
@@ -143,6 +147,16 @@ Seven supported models across AMD HIP, NVIDIA CUDA, and Apple Metal, downloaded 
 | Ministral 3 14B Instruct | 8.2 GB | 83.5% | 78.0% | 91.0% | 100.0% | 68.0% | 82.7 / 84.5 / 81.8 / 83.6 / 84.5% |
 
 *Symmetric evaluation with [`bench/quality/`](bench/quality/README.md) (`Global-MMLU`, `MGSM`, mock `web_search`, instruction following, and language purity). Qwen Coder (62.5 GB) is coding-only (65.5% on the 110-item Italian slice, 5.0% Italian purity). Full reports: [DE/EN/FR/ES](research/measurements/2026-12-05-multilingual-quality-6models-9060xt.md), [IT](research/measurements/2026-12-07-multilingual-quality-italian-rtx5090.md). Methodology and individual runs: [BENCHMARKS.md](BENCHMARKS.md).*
+
+### Speech-to-text and diarization (`google/fleurs` test split, 30 DE + 30 EN clips, CPU)
+
+| Model | Size | DE WER | EN WER | CPU speed (8 threads) | Peak RSS |
+|---|---:|---:|---:|---:|---:|
+| Parakeet Ultra (`Q8_0`) | 740 MB | 3.99% | 4.50% | 57.0x / 57.8x RT | 1.41 GB |
+| Cohere Transcribe 2.0 (`Q8_0`) | 2.35 GB | 2.56% | 3.54% | 17.7x / 18.8x RT | 2.69 GB |
+| Nemotron-3-Diarization (`Q8_0`) | 109 MB | - | - | 174.2x RT | 0.22 GB |
+
+*Measured on Ryzen 9 9950X CPU (8 threads, isolated processes, `libtranscribe.so` v0.6.0). Diarization achieved 100% 2-speaker turn separation on a 31.0 s DE+EN clip. Full report: [2026-12-08-audio-phase2-wer-xrt.md](research/measurements/2026-12-08-audio-phase2-wer-xrt.md).*
 
 ## Documentation
 

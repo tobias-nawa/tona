@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Dynamic C ABI declarations matching handy-computer/transcribe.cpp v0.5.2 (MIT, toolchain/transcribe.toml).
+// Dynamic C ABI declarations matching handy-computer/transcribe.cpp v0.6.0 (MIT, toolchain/transcribe.toml),
+// including include/transcribe/diarize.h for standalone diarization models (Nemotron-3-Diarization).
 // Loaded via dlopen / LoadLibraryA at runtime so Tona has zero build-time coupling to libtranscribe.
 #pragma once
 
@@ -25,12 +26,14 @@ constexpr int kItnDefault = 0;
 constexpr int kDiarizeDefault = 0;
 constexpr int kDiarizeOff = 1;
 constexpr int kDiarizeOn = 2;
+constexpr int kTranscriptStyleDefault = 0;
 
 constexpr int kBackendAuto = 0;
 constexpr int kBackendCpu = 1;
 
 struct Model;
 struct Session;
+struct DiarizeSession;
 struct Device;
 struct Ext;
 
@@ -39,6 +42,7 @@ struct ModelLoadParams {
     int backend;
     Device* device;
     bool no_mmap;
+    bool metadata_only;
 };
 
 struct SessionParams {
@@ -64,6 +68,7 @@ struct RunParams {
     int32_t n_vocabulary;
     const char* prompt;
     const char* prefix;
+    int transcript_style;
 };
 
 struct Segment {
@@ -96,6 +101,16 @@ struct SpeakerSegment {
     float p;
 };
 
+struct DiarizeSessionParams {
+    uint64_t struct_size;
+    int32_t n_threads;
+};
+
+struct DiarizeParams {
+    uint64_t struct_size;
+    const Ext* family;
+};
+
 using FnVersion = const char* (*)();
 using FnStatusString = const char* (*)(int);
 using FnInitBackends = Status (*)(const char*);
@@ -116,5 +131,14 @@ using FnCount = int (*)(const Session*);
 using FnGetSegment = Status (*)(const Session*, int, Segment*);
 using FnGetWord = Status (*)(const Session*, int, Word*);
 using FnGetSpeakerSegment = Status (*)(const Session*, int, SpeakerSegment*);
+
+// Standalone diarization role API (include/transcribe/diarize.h, transcribe.cpp v0.6.0+).
+using FnDiarizeSessionParamsInit = void (*)(DiarizeSessionParams*);
+using FnDiarizeParamsInit = void (*)(DiarizeParams*);
+using FnDiarizeSessionInit = Status (*)(Model*, const DiarizeSessionParams*, DiarizeSession**);
+using FnDiarizeSessionFree = void (*)(DiarizeSession*);
+using FnDiarizeRun = Status (*)(DiarizeSession*, const float*, int, const DiarizeParams*);
+using FnDiarizeNSegments = int (*)(const DiarizeSession*);
+using FnDiarizeGetSegment = Status (*)(const DiarizeSession*, int, SpeakerSegment*);
 
 }  // namespace tona::audio::abi

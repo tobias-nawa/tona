@@ -27,11 +27,11 @@ void test_tasks() {
     expect(coding && coding->label == "Coding with agents", "label");
     const Task* knowledge = find_task("knowledge");
     expect(knowledge && knowledge->available, "knowledge is available");
-    for (const char* id : {"documents", "transcription"}) {
-        const Task* t = find_task(id);
-        expect(t && !t->available && !t->coming_note.empty(), "a coming task says so");
-        expect(offer_for(id, kClass) == nullptr, "a coming task has no offer");
-    }
+    const Task* transcription = find_task("transcription");
+    expect(transcription && transcription->available, "transcription is available");
+    const Task* documents = find_task("documents");
+    expect(documents && !documents->available && !documents->coming_note.empty(), "documents says coming");
+    expect(offer_for("documents", kClass) == nullptr, "a coming task has no offer");
     expect(find_task("speech") == nullptr && find_task("images") == nullptr, "dropped tasks are gone");
     expect(find_task("nonsense") == nullptr, "unknown task");
 }
@@ -40,7 +40,8 @@ void test_cuda_classes() {
     for (const char* cls : {"pc-12gb-vram-32gb-ram", "pc-24gb-vram-64gb-ram", "pc-32gb-vram-64gb-ram"}) {
         const HwClass* c = find_hw_class(cls);
         expect(c && c->measured, "12/24/32 GB CUDA classes are measured");
-        expect(offer_for("coding", cls) && offer_for("knowledge", cls), "measured class has coding and knowledge");
+        expect(offer_for("coding", cls) && offer_for("knowledge", cls) && offer_for("transcription", cls),
+               "measured class has coding, knowledge, and transcription");
     }
 }
 
@@ -92,11 +93,21 @@ void test_v1_cards() {
            "Qwen4 35B-A3B card and size");
 }
 
+void test_audio_cards() {
+    const ModelCard* parakeet = model_card("parakeet-ultra");
+    expect(parakeet && parakeet->listed && parakeet->name == "Parakeet Ultra" && parakeet->size_bytes == 740363168ULL,
+           "Parakeet Ultra card and size");
+    const ModelCard* cohere = model_card("cohere-transcribe-2.0");
+    expect(cohere && cohere->listed && cohere->name == "Cohere ASR 2.0" && cohere->size_bytes == 2352361856ULL,
+           "Cohere ASR 2.0 card and size");
+}
+
 void test_cards() {
     size_t listed = 0;
     for (const ModelCard& c : model_cards()) listed += c.listed;
-    expect(listed == 7 && model_cards().size() == 7, "seven listed v1.0 launch cards");
+    expect(listed == 9 && model_cards().size() == 9, "nine listed cards (seven LLM + two speech-to-text)");
     test_v1_cards();
+    test_audio_cards();
     expect(model_card("nonsense") == nullptr, "unknown model");
     const ModelCard* coder = model_card("coder-iq1_m");
     const ModelCard* ornith = model_card("ornith-1.5-35b-a3b");
