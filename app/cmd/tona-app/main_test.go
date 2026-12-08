@@ -3,8 +3,13 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/tobias-nawa/tona/app/internal/parseclient"
 )
 
 func TestParseFlags(t *testing.T) {
@@ -44,5 +49,59 @@ func TestOpenControl(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	if c, err := openControl(options{engineControl: "auto"}, "http://127.0.0.1:8662"); c != nil || err != nil {
 		t.Errorf("auto without a tona program: %v %v", c, err)
+	}
+}
+
+func makeFakeExec(t *testing.T, dir, name string) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	p := filepath.Join(dir, name)
+	if err := os.WriteFile(p, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestOpenParserDiscovery(t *testing.T) {
+	emptyDir := t.TempDir()
+	t.Setenv("PATH", emptyDir)
+	if got := openParserFor(filepath.Join(emptyDir, "tona-app"), ""); got != nil {
+		t.Fatalf("absent parser = %#v, want nil", got)
+	}
+
+	// Sibling next to tona-app takes precedence over PATH.
+	sibDir := t.TempDir()
+	pathDir := t.TempDir()
+	sibBin := makeFakeExec(t, sibDir, "tona-parse")
+	pathBin := makeFakeExec(t, pathDir, "tona-parse")
+	t.Setenv("PATH", pathDir)
+
+	got := openParserFor(filepath.Join(sibDir, "tona-app"), "")
+	cl, ok := got.(*parseclient.Client)
+	if !ok || cl.Binary != sibBin {
+		t.Fatalf("sibling parser = %#v, want %q", got, sibBin)
+	}
+
+	// PATH fallback when no sibling exists.
+	got = openParserFor(filepath.Join(emptyDir, "tona-app"), "")
+	cl, ok = got.(*parseclient.Client)
+	if !ok || cl.Binary != pathBin {
+		t.Fatalf("PATH parser = %#v, want %q", got, pathBin)
+	}
+
+	// Explicit TONA_PARSE_BIN overrides both sibling and PATH.
+	envDir := t.TempDir()
+	envBin := makeFakeExec(t, envDir, "custom-parse")
+	got = openParserFor(filepath.Join(sibDir, "tona-app"), envBin)
+	cl, ok = got.(*parseclient.Client)
+	if !ok || cl.Binary != envBin {
+		t.Fatalf("env parser = %#v, want %q", got, envBin)
+	}
+
+	// Unusable TONA_PARSE_BIN fails gracefully to nil.
+	if got := openParserFor(filepath.Join(sibDir, "tona-app"), filepath.Join(envDir, "missing")); got != nil {
+		t.Fatalf("missing env parser = %#v, want nil", got)
 	}
 }

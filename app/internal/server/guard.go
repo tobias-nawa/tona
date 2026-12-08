@@ -44,9 +44,27 @@ func headers(next http.Handler) http.Handler {
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
 		h.Set("Cross-Origin-Resource-Policy", "same-origin")
 		h.Set("Permissions-Policy", "camera=(), microphone=(self), geolocation=(), usb=(), serial=(), hid=()")
-		h.Set("Cache-Control", "no-store")
+		h.Set("Cache-Control", cacheControl(r))
 		next.ServeHTTP(w, r)
 	})
+}
+
+// cacheControl keeps "/" and "/api/*" uncached while letting the browser cache immutable embedded assets.
+func cacheControl(r *http.Request) string {
+	if safeMethod(r.Method) && isCacheableAsset(r.URL.Path) {
+		return "public, max-age=3600"
+	}
+	return "no-store"
+}
+
+func isCacheableAsset(path string) bool {
+	if strings.HasPrefix(path, "/fonts/") || strings.HasPrefix(path, "/js/") {
+		return !strings.HasSuffix(path, "/")
+	}
+	if strings.Count(path, "/") == 1 {
+		return strings.HasSuffix(path, ".css") || strings.HasSuffix(path, ".svg")
+	}
+	return false
 }
 
 // check is the middleware in front of every route: the Host check stops DNS rebinding, the Origin and Fetch
@@ -54,11 +72,13 @@ func headers(next http.Handler) http.Handler {
 func (g *guard) check(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !g.hosts[strings.ToLower(r.Host)] {
+			w.Header().Set("Cache-Control", "no-store")
 			http.Error(w, "unknown host", http.StatusForbidden)
 			return
 		}
 		api := strings.HasPrefix(r.URL.Path, "/api/")
 		if reason := g.refuse(r, api); reason != "" {
+			w.Header().Set("Cache-Control", "no-store")
 			http.Error(w, reason, http.StatusForbidden)
 			return
 		}

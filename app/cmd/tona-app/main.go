@@ -217,7 +217,7 @@ func run(o options) error {
 	schedApprovals := &schedule.Approvals{}
 	srv := server.NewHTTPServer(server.New(server.Config{
 		Port: o.port, Token: token, Engine: eng, Chats: st.chats, Notes: st.notes, Sources: st.sources,
-		Canvas: st.canvas, Documents: st.docs,
+		Canvas: st.canvas, Documents: st.docs, Parser: openParser(),
 		ChatAgent: &agent.ChatRunner{
 			Engine: eng, Canvas: st.canvas, Sources: st.sources, Documents: st.docs,
 			DocSearch: docTextSearcher{syncer}, Web: webSvc, Schedule: sched, ScheduleApprovals: schedApprovals,

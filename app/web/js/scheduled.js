@@ -42,6 +42,8 @@ export class Scheduled {
     this.editID = "";
     this.addTimer = null;
     this.editTimer = null;
+    this.lastSig = "";
+    this.listDirty = true;
     this.wire();
   }
 
@@ -127,12 +129,21 @@ export class Scheduled {
 
   start() {
     this.refresh();
-    setInterval(() => this.refresh(), 15000);
+    setInterval(() => {
+      if (document.visibilityState === "visible") {
+        this.refresh();
+      }
+    }, 15000);
   }
 
   async refresh() {
     try {
       const data = await scheduledApi.list();
+      const sig = JSON.stringify(data);
+      if (sig === this.lastSig) {
+        return;
+      }
+      this.lastSig = sig;
       this.items = data.items || [];
       this.due = data.due || [];
       this.activeCount = data.active_count || 0;
@@ -141,7 +152,11 @@ export class Scheduled {
       this.dailyRunsLimit = data.daily_runs_limit || 20;
       this.renderCounts();
       this.renderBanners();
-      this.renderList();
+      if ($("app")?.dataset.section === "scheduled") {
+        this.renderList();
+      } else {
+        this.listDirty = true;
+      }
     } catch {
       // Ignore transient refresh errors when signed out or restarting.
     }
@@ -150,6 +165,9 @@ export class Scheduled {
   openView(highlightID) {
     this.highlightID = highlightID || "";
     this.onOpenView();
+    if (this.listDirty || this.highlightID) {
+      this.renderList();
+    }
     this.refresh();
   }
 
@@ -251,6 +269,7 @@ export class Scheduled {
   }
 
   renderList() {
+    this.listDirty = false;
     const list = $("sched-list");
     list.replaceChildren();
     const visible = this.filteredItems();

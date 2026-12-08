@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 
 	"modernc.org/sqlite"
@@ -22,6 +23,9 @@ import (
 
 // schemaVersion is stored in PRAGMA user_version; a file with another version is deleted and built again.
 const schemaVersion = 1
+
+// defaultPurgeDelay coalesces bursts of Replace edits into one FTS5 optimize + WAL truncate.
+const defaultPurgeDelay = 1500 * time.Millisecond
 
 // Kinds of source an index holds.
 const (
@@ -73,13 +77,17 @@ END;
 
 // Index is safe for concurrent use.
 type Index struct {
-	db       *sql.DB
-	path     string
-	mu       sync.Mutex // one writer at a time; readers run beside it (WAL)
-	dirty    bool       // text was replaced since the last purge
-	purging  bool       // a background purge is running or queued
-	wg       sync.WaitGroup
-	semantic []Arm
+	db         *sql.DB
+	path       string
+	mu         sync.Mutex // one writer at a time; readers run beside it (WAL)
+	dirty      bool       // text was replaced since the last purge
+	purging    bool       // a background purge is running or queued
+	closed     bool
+	purgeDelay time.Duration
+	purgeTimer *time.Timer
+	purgeCount int
+	wg         sync.WaitGroup
+	semantic   []Arm
 }
 
 // Open opens the index at path (mode 0600, as it holds note and chat text) and builds it new when the file is missing,
@@ -134,7 +142,7 @@ func openFile(path string) (*Index, error) {
 	}
 	db.SetMaxOpenConns(4)
 	// dirty from the start: a purge may have been pending when the app died, and one purge at start costs little
-	ix := &Index{db: db, path: path, dirty: true}
+	ix := &Index{db: db, path: path, dirty: true, purgeDelay: defaultPurgeDelay}
 	if err := ix.prepare(); err != nil {
 		_ = db.Close()
 		return nil, err
@@ -169,6 +177,13 @@ func (ix *Index) prepare() error {
 
 // Close purges what is pending and closes the file; the write-ahead log is gone after it.
 func (ix *Index) Close() error {
+	ix.mu.Lock()
+	ix.closed = true
+	if ix.purgeTimer != nil {
+		ix.purgeTimer.Stop()
+		ix.purgeTimer = nil
+	}
+	ix.mu.Unlock()
 	ix.wg.Wait()
 	ix.mu.Lock()
 	defer ix.mu.Unlock()

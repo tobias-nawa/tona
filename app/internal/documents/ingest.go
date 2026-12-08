@@ -113,18 +113,7 @@ func (s *Store) persistProcessed(d *Document, items []LineItem, summary string) 
 	d.State = StateNeedsYou
 	d.ErrorReason = ""
 	d.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
-	if err := s.saveDoc(*d); err != nil {
-		return err
-	}
-	if err := s.saveFields(d.ID, d.DocType, d.Sender, d.Fields); err != nil {
-		return err
-	}
-	if len(items) > 0 {
-		if err := s.SaveLineItems(d.ID, items); err != nil {
-			return err
-		}
-	}
-	if err := s.recordVersion(*d, "model", summary); err != nil {
+	if err := s.saveProcessedTx(*d, items, summary); err != nil {
 		return err
 	}
 	s.gen.Add(1)

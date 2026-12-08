@@ -4,6 +4,7 @@
 // tona-app runs; this file only shows the conversation, the questions before big deletes and the undo of a task. All
 // text goes in with textContent.
 import { notesApi as api, stream } from "./api.js";
+import { ScrollPinner, createStreamCoalescer } from "./stream-buffer.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -32,8 +33,11 @@ export class NotesChat {
     this.cb = cb;
     this.list = $("note-chat-msgs");
     this.input = $("note-chat-input");
+    this.pinner = new ScrollPinner(this.list);
     this.controller = null;
     this.bubble = null;
+    this.pendingText = "";
+    this.coalescer = createStreamCoalescer(() => this.flushDelta());
     $("note-chat-form").addEventListener("submit", (ev) => {
       ev.preventDefault();
       this.submit(this.input.value);
@@ -58,7 +62,7 @@ export class NotesChat {
     try {
       const { messages } = await api.chat();
       this.list.replaceChildren(...messages.map((m) => this.node(m)).filter(Boolean));
-      this.scroll();
+      this.pinner.pin();
     } catch (err) {
       this.notice(err.message);
     }
@@ -70,8 +74,8 @@ export class NotesChat {
     n.hidden = !text;
   }
 
-  scroll() {
-    this.list.scrollTop = this.list.scrollHeight;
+  scroll(force = false) {
+    this.pinner.scrollToBottom(force);
   }
 
   // node builds one stored message.
@@ -138,9 +142,10 @@ export class NotesChat {
     this.notice("");
     this.list.append(el("li", "you", text));
     this.bubble = null;
+    this.pendingText = "";
     this.controller = new AbortController();
     this.busy(true);
-    this.scroll();
+    this.pinner.pin();
     try {
       await stream("/api/notes/chat", { page: this.cb.page(), content: text }, this.controller.signal, (name, data) => this.event(name, data));
     } catch (err) {
@@ -148,6 +153,7 @@ export class NotesChat {
         this.notice(err.message);
       }
     } finally {
+      this.coalescer.flushNow();
       this.controller = null;
       this.busy(false);
       this.input.focus();
@@ -158,7 +164,10 @@ export class NotesChat {
   event(name, data) {
     if (name === "delta") {
       this.delta(data.text);
-    } else if (name === "tool") {
+      return;
+    }
+    this.coalescer.flushNow();
+    if (name === "tool") {
       this.bubble = null;
       this.list.append(ran(data.summary, data.failed));
     } else if (name === "confirm") {
@@ -181,11 +190,22 @@ export class NotesChat {
     if (!text) {
       return;
     }
+    this.pendingText += text;
+    this.coalescer.schedule();
+  }
+
+  flushDelta() {
+    if (!this.pendingText) {
+      return;
+    }
+    const chunk = this.pendingText;
+    this.pendingText = "";
     const bubble = this.bubble || this.fresh();
     if (!bubble.firstChild || bubble.firstChild.nodeName !== "SPAN") {
       bubble.prepend(el("span"));
     }
-    bubble.firstChild.textContent += text;
+    bubble.firstChild.textContent += chunk;
+    this.scroll();
   }
 
   // question shows what the model wants to do and asks; the page answers through the server.

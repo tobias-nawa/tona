@@ -220,3 +220,33 @@ func TestOpenRecoversPartialMigrationAtVersionZero(t *testing.T) {
 		t.Fatalf("unexpected job: %+v", j)
 	}
 }
+
+func TestClockIdleTickPerformsNoSQLiteWrites(t *testing.T) {
+	s := openTestStore(t)
+	clk := NewClock(s, func(context.Context, Job) {
+		t.Error("unexpected dispatch during idle tick")
+	})
+	clk.now = func() time.Time { return time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC) }
+
+	var before int
+	if err := s.db.QueryRow(`SELECT total_changes()`).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	for range 5 {
+		clk.Tick(context.Background())
+	}
+	var after int
+	if err := s.db.QueryRow(`SELECT total_changes()`).Scan(&after); err != nil {
+		t.Fatal(err)
+	}
+	if after != before {
+		t.Fatalf("idle Tick wrote %d SQLite changes, want 0", after-before)
+	}
+	var metaRows int
+	if err := s.db.QueryRow(`SELECT count(*) FROM meta WHERE key = 'last_tick_at'`).Scan(&metaRows); err != nil {
+		t.Fatal(err)
+	}
+	if metaRows != 0 {
+		t.Fatalf("idle Tick wrote %d last_tick_at rows, want 0", metaRows)
+	}
+}

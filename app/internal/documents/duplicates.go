@@ -153,21 +153,28 @@ func (s *Store) findDuplicate(excludeID, sha256Hex, fullText string) (DuplicateM
 
 func (s *Store) findNearTextDuplicate(excludeID, simHex string, shingles []string, threshold float64) (DuplicateMatch, bool) {
 	rows, err := s.db.Query(
-		`SELECT id, text_simhash, pages_json FROM documents WHERE id != ? AND text_simhash != '' ORDER BY created_at ASC`,
+		`SELECT id, text_simhash FROM documents WHERE id != ? AND text_simhash != '' ORDER BY created_at ASC`,
 		excludeID,
 	)
 	if err != nil {
 		return DuplicateMatch{}, false
 	}
-	defer rows.Close()
-
-	var best DuplicateMatch
+	var candidates []string
 	for rows.Next() {
-		var id, candHash, pagesJSON string
-		if rows.Scan(&id, &candHash, &pagesJSON) != nil {
+		var id, candHash string
+		if rows.Scan(&id, &candHash) != nil {
 			continue
 		}
-		if hammingHex(simHex, candHash) > nearDupMaxHamming {
+		if hammingHex(simHex, candHash) <= nearDupMaxHamming {
+			candidates = append(candidates, id)
+		}
+	}
+	_ = rows.Close()
+
+	var best DuplicateMatch
+	for _, id := range candidates {
+		var pagesJSON string
+		if s.db.QueryRow(`SELECT pages_json FROM documents WHERE id = ?`, id).Scan(&pagesJSON) != nil {
 			continue
 		}
 		var pages []parseclient.Page

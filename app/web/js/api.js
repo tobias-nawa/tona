@@ -109,6 +109,18 @@ export const docsApi = {
     return json("GET", qs ? `/api/documents?${qs}` : "/api/documents");
   },
   upload: (filename, contentBase64) => json("POST", "/api/documents", { filename, content_base64: contentBase64 }),
+  async uploadFile(file) {
+    const res = await fetch(`/api/documents?${q({ name: file.name })}`, {
+      method: "POST",
+      headers: { "X-Tona-App": "1", "Content-Type": "application/octet-stream" },
+      credentials: "same-origin",
+      body: file,
+    });
+    if (!res.ok) {
+      throw await errorOf(res);
+    }
+    return res.json();
+  },
   get: (id) => json("GET", `/api/documents/${encodeURIComponent(id)}`),
   patch: (id, patch) => json("PATCH", `/api/documents/${encodeURIComponent(id)}`, patch),
   file: (id) => json("POST", `/api/documents/${encodeURIComponent(id)}/file`, {}),
@@ -190,17 +202,21 @@ export async function stream(path, body, signal, onEvent) {
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) {
-      break;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) {
+        break;
+      }
+      buffer += decoder.decode(value, { stream: true });
+      let end;
+      while ((end = buffer.indexOf("\n\n")) >= 0) {
+        dispatch(buffer.slice(0, end), onEvent);
+        buffer = buffer.slice(end + 2);
+      }
     }
-    buffer += decoder.decode(value, { stream: true });
-    let end;
-    while ((end = buffer.indexOf("\n\n")) >= 0) {
-      dispatch(buffer.slice(0, end), onEvent);
-      buffer = buffer.slice(end + 2);
-    }
+  } finally {
+    reader.cancel().catch(() => {});
   }
 }
 

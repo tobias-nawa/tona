@@ -412,8 +412,11 @@ async function start() {
   const { chats } = await api.chats();
   list.set(chats);
   newChat();
-  checkEngine();
-  models.refresh();
+  checkEngine().then(() => {
+    if (!models.loaded) {
+      models.refresh();
+    }
+  });
   scheduled.start();
 }
 

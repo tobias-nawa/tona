@@ -3,15 +3,23 @@
 // The chat in the middle: messages, live streaming, prefill indicator, compaction, and non-blocking message queue.
 // Text is set with textContent only, so model output can never become markup.
 import { api, notesApi, send } from "./api.js";
-import { saveChatNote, welcomeScreen } from "./chat-actions.js";
+import { saveChatNote, userActions, welcomeScreen } from "./chat-actions.js";
 import { CompactRecovery, compactDivider } from "./chat-compact.js";
 import { MessageQueue } from "./chat-queue.js";
-import { messageNode, noteNameFrom, ranLine, thinkingBlock } from "./chat-render.js";
+import { messageNode, noteNameFrom, ranLine } from "./chat-render.js";
 import { ComposerAttachments } from "./composer-attach.js";
 import { buildModelCard } from "./model-card.js";
 import { buildWebApprovalCard, decorateAutoRanLine } from "./web-approval.js";
 import { buildScheduleApprovalCard } from "./scheduled-approval.js";
 import { mountCodingGuard } from "./scheduler-card.js";
+import {
+  ScrollPinner,
+  clearAnswerPrefill,
+  finishAnswerThinking,
+  newStreamState,
+  queueStreamDelta,
+  stripPreviousTurnActions,
+} from "./stream-buffer.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -20,9 +28,10 @@ export class ChatView {
     this.cb = callbacks; // ensureChat, updated, reload, engineDown, noteSaved, onStreaming
     this.list = $("messages");
     this.input = $("input");
+    this.pinner = new ScrollPinner(this.list);
     this.controller = null;
     this.starting = false;
-    this.pinned = true;
+    this.switchGen = 0;
     this.lastUserPrompt = "";
     this.chatTitle = "New chat";
     this.activeChatId = null;
@@ -52,10 +61,6 @@ export class ChatView {
     });
     this.input.addEventListener("keydown", (ev) => this.onKey(ev));
     this.input.addEventListener("input", () => this.grow());
-    this.list.addEventListener("scroll", () => {
-      const gap = this.list.scrollHeight - this.list.scrollTop - this.list.clientHeight;
-      this.pinned = gap < 48;
-    });
     $("stop").addEventListener("click", () => this.stop());
   }
 
@@ -88,6 +93,7 @@ export class ChatView {
 
   // cancelForSwitch clears any queued message and stops an active stream when switching to another chat.
   cancelForSwitch() {
+    this.switchGen++;
     this.queue.clear();
     this.recovery.hide();
     if (this.controller) {
@@ -162,6 +168,21 @@ export class ChatView {
     return saveChatNote(notesApi, noteNameFrom(this.chatTitle, content), content, this.cb.noteSaved, (m) => this.notice(m));
   }
 
+  msgOpts(chatId, idx, canRegenerate, isLastUser = false) {
+    return {
+      isLastUser,
+      canRegenerate,
+      thinkLabel: chatId ? this.thinkLabels.get(`${chatId}:${idx}`) : undefined,
+      marks: this.cb.canvas,
+      onEdit: (text) => this.editPrompt(text),
+      onRegenerate: () => this.regenerate(),
+      onSaveNote: (text) => this.saveToNotes(text),
+      onOpenSource: (id) => this.cb.openSource?.(id),
+      onWebSettings: () => this.cb.onWebSettings?.(),
+      onNotice: (m) => this.notice(m),
+    };
+  }
+
   renderHistory(chat, msgs) {
     let lastCompactIdx = -1;
     let lastUserIdx = -1;
@@ -180,18 +201,7 @@ export class ChatView {
       if (m.role === "compact") {
         return compactDivider(m);
       }
-      const node = messageNode(m, {
-        isLastUser: idx === lastUserIdx,
-        canRegenerate: idx === lastAsstIdx && Boolean(this.lastUserPrompt),
-        thinkLabel: chat ? this.thinkLabels.get(`${chat.id}:${idx}`) : undefined,
-        marks: this.cb.canvas,
-        onEdit: (text) => this.editPrompt(text),
-        onRegenerate: () => this.regenerate(),
-        onSaveNote: (text) => this.saveToNotes(text),
-        onOpenSource: (id) => this.cb.openSource?.(id),
-        onWebSettings: () => this.cb.onWebSettings?.(),
-        onNotice: (m) => this.notice(m),
-      }).li;
+      const node = messageNode(m, this.msgOpts(chat?.id, idx, idx === lastAsstIdx && Boolean(this.lastUserPrompt), idx === lastUserIdx)).li;
       if (lastCompactIdx >= 0 && idx < lastCompactIdx) {
         node.classList.add("archived");
       }
@@ -216,8 +226,7 @@ export class ChatView {
       nodes.push(welcomeScreen());
     }
     this.list.replaceChildren(...nodes);
-    this.pinned = true;
-    this.scroll(true);
+    this.pinner.pin();
   }
 
   // notice shows one line above the messages; kind "engine" lets the engine check clear its own line later.
@@ -228,9 +237,7 @@ export class ChatView {
   }
 
   scroll(force = false) {
-    if (force || this.pinned) {
-      this.list.scrollTop = this.list.scrollHeight;
-    }
+    this.pinner.scrollToBottom(force);
   }
 
   busy(on) {
@@ -266,6 +273,7 @@ export class ChatView {
   async sendContent(content, attachments = [], opts = {}) {
     this.notice("");
     this.recovery.hide();
+    const gen = this.switchGen;
     let id;
     // A second Enter while the chat is being created queues cleanly instead of creating a second chat
     this.starting = true;
@@ -277,16 +285,19 @@ export class ChatView {
     } finally {
       this.starting = false;
     }
+    if (gen !== this.switchGen) {
+      return;
+    }
     this.activeChatId = id;
     if (content.trim() !== "") {
       this.lastUserPrompt = content;
     }
-    this.pinned = true;
+    this.pinner.pin();
     this.list.querySelector(".welcome")?.remove();
     const display = content.trim() !== "" ? content : (attachments[0]?.name || "");
     const userNode = messageNode({ role: "user", content: display, attachments }).li;
     this.list.append(userNode);
-    await this.stream(id, content, attachments, userNode, opts);
+    await this.stream(id, content, attachments, userNode, { ...opts, userDisplay: display });
   }
 
   async stream(id, content, attachments = [], userNode = null, opts = {}) {
@@ -294,27 +305,24 @@ export class ChatView {
     answer.li.setAttribute("aria-busy", "true");
     this.list.append(answer.li);
     this.scroll(true);
-    this.controller = new AbortController();
+    const controller = new AbortController();
+    this.controller = controller;
     this.abortedByUser = false;
     this.sendQueuedNow = false;
     this.busy(true);
-    const state = {
+    const state = newStreamState({
       id,
+      controller,
       idx: this.list.children.length - 1,
       answer,
       userNode,
+      userDisplay: opts.userDisplay || content,
       promptContent: content,
       promptAttachments: attachments,
       autoSummarized: Boolean(opts.autoSummarized),
-      autoSummarize: null,
-      text: "",
-      reasoning: "",
-      keepCard: false,
-      thinkStart: 0,
-      thinkDone: false,
-    };
+    }, this.thinkLabels, () => this.scroll());
     try {
-      await send(id, content, this.controller.signal, (name, data) => this.event(state, name, data), attachments, { force: Boolean(opts.force), reasoningEffort: this.cb.getThinkingEffort?.() || "" });
+      await send(id, content, controller.signal, (name, data) => this.event(state, name, data), attachments, { force: Boolean(opts.force), reasoningEffort: this.cb.getThinkingEffort?.() || "" });
     } catch (err) {
       this.failed(state, err);
     } finally {
@@ -323,10 +331,14 @@ export class ChatView {
   }
 
   async finishStream(state, id) {
-    this.clearPrefill(state);
-    this.finishThinking(state);
+    state.coalescer.flushNow();
+    clearAnswerPrefill(state);
+    finishAnswerThinking(state, this.thinkLabels);
     state.answer.li.removeAttribute("aria-busy");
-    if (!state.text && !state.reasoning) {
+    if (this.controller !== state.controller) {
+      return;
+    }
+    if (!state.text && !state.reasoning && !state.doneMessage) {
       state.answer.li.remove();
     }
     $("status").textContent = "Answer complete.";
@@ -341,9 +353,23 @@ export class ChatView {
       return;
     }
     if (!state.keepCard && this.activeChatId === id) {
-      await this.cb.reload(id);
+      if (state.doneMessage && state.answer.li.isConnected) {
+        this.replaceFinishedAnswer(state);
+      } else if (state.text || state.reasoning) {
+        await this.cb.reload(id);
+      }
     }
     await this.afterStream(id, sendNow, manualStop, state.keepCard);
+  }
+
+  replaceFinishedAnswer(state) {
+    stripPreviousTurnActions(this.list);
+    if (state.userNode?.isConnected && state.userDisplay && !state.userNode.querySelector(".msg-acts-user")) {
+      state.userNode.append(userActions(state.userDisplay, (t) => this.editPrompt(t)));
+    }
+    const node = messageNode(state.doneMessage, this.msgOpts(state.id, state.idx, Boolean(this.lastUserPrompt))).li;
+    state.answer.li.replaceWith(node);
+    this.scroll();
   }
 
   async afterStream(id, sendNow, manualStop, keepCard) {
@@ -364,39 +390,21 @@ export class ChatView {
     }
   }
 
-  clearPrefill(state) {
-    if (!state.answer.prefill) {
-      return;
-    }
-    state.answer.prefill.remove();
-    state.answer.prefill = null;
-    state.answer.li.classList.remove("is-prefilling");
-  }
-
-  finishThinking(state) {
-    if (!state.answer.thinking || state.thinkDone) {
-      return;
-    }
-    state.thinkDone = true;
-    const sec = Math.max(0.1, (performance.now() - state.thinkStart) / 1000).toFixed(1);
-    const label = `Thought for ${sec}s`;
-    state.answer.thinking.firstChild.textContent = label;
-    state.answer.thinking.open = false;
-    if (state.id) {
-      this.thinkLabels.set(`${state.id}:${state.idx}`, label);
-    }
-  }
-
   event(state, name, data) {
     if (name === "start") {
       this.cb.updated(data);
     } else if (name === "delta") {
-      this.delta(state, data);
+      queueStreamDelta(state, data);
+    } else if (name === "done") {
+      state.doneMessage = data;
     } else if (name === "tool") {
+      state.coalescer.flushNow();
       this.handleToolEvent(state, data);
     } else if (name === "web_approval") {
+      state.coalescer.flushNow();
       this.insertApprovalCard(state, buildWebApprovalCard(data, { onResolved: () => this.scroll(), onSettingsChanged: () => this.cb.onWebSettings?.(), onError: (m) => this.notice(m) }));
     } else if (name === "schedule_approval") {
+      state.coalescer.flushNow();
       this.insertApprovalCard(state, buildScheduleApprovalCard(data, { onResolved: () => this.scroll(), onError: (m) => this.notice(m) }));
     } else if (name === "context_too_long") {
       this.handleContextTooLong(state, data);
@@ -408,7 +416,7 @@ export class ChatView {
   }
 
   handleToolEvent(state, data) {
-    this.clearPrefill(state);
+    clearAnswerPrefill(state);
     const line = ranLine(data.summary, data.failed);
     if (data.auto_approved) decorateAutoRanLine(line, () => this.cb.onWebSettings?.(), (m) => this.notice(m));
     state.answer.li.insertBefore(line, state.answer.text);
@@ -419,7 +427,7 @@ export class ChatView {
   }
 
   insertApprovalCard(state, card) {
-    this.clearPrefill(state);
+    clearAnswerPrefill(state);
     state.answer.li.insertBefore(card, state.answer.text);
     this.scroll(true);
   }
@@ -447,27 +455,6 @@ export class ChatView {
     });
     this.list.append(card);
     this.scroll(true);
-  }
-
-  delta(state, data) {
-    if (data.reasoning || data.text) {
-      this.clearPrefill(state);
-    }
-    if (data.reasoning) {
-      state.reasoning += data.reasoning;
-      if (!state.answer.thinking) {
-        state.thinkStart = performance.now();
-        state.answer.thinking = thinkingBlock("", true, "Thinking...");
-        state.answer.li.prepend(state.answer.thinking);
-      }
-      state.answer.thinking.lastChild.textContent = state.reasoning;
-    }
-    if (data.text) {
-      this.finishThinking(state);
-      state.text += data.text;
-      state.answer.text.textContent = state.text;
-    }
-    this.scroll();
   }
 
   failed(state, err) {

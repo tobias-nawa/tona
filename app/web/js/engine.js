@@ -70,11 +70,19 @@ export class EngineControl {
     this.waitingSinceS = 0;
     this.yielding = false;
     this.seenStatus = false;
+    this.wasReady = false;
+    this.lastModel = "";
     $("engine-start").addEventListener("click", () => this.begin(api.engineStart));
     $("engine-start-settings").addEventListener("click", () => this.begin(api.engineStart));
     $("engine-stop").addEventListener("click", () => this.askStop());
     $("scheduler-yield")?.addEventListener("click", () => this.yieldGPU());
-    document.addEventListener("visibilitychange", () => this.refresh());
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        this.refresh();
+      } else {
+        clearTimeout(this.timer);
+      }
+    });
   }
 
   async yieldGPU() {
@@ -191,6 +199,7 @@ export class EngineControl {
     } catch (err) {
       $("engine-state").textContent = err.message;
       this.seenStatus = true;
+      this.wasReady = false;
       this.engineDown = true;
       this.engineLoading = false;
       this.applyScheduler({}, null);
@@ -217,9 +226,18 @@ export class EngineControl {
     $("engine-btns").hidden = !control;
     $("engine-start-settings").disabled = status.running || running;
     $("engine-stop").disabled = !status.running || running;
-    if (status.running && !status.loading && !running) {
+    this.notifyReadyTransition(Boolean(status.running && !status.loading && !running), status.model || "");
+    return this.engineLoading;
+  }
+
+  notifyReadyTransition(isReady, model) {
+    const becameReady = isReady && (!this.wasReady || model !== this.lastModel);
+    this.wasReady = isReady;
+    if (isReady) {
+      this.lastModel = model;
+    }
+    if (becameReady) {
       this.onReady();
     }
-    return this.engineLoading;
   }
 }

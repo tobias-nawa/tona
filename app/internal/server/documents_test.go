@@ -181,3 +181,46 @@ func TestDocumentsFieldsAndUnifiedSearch(t *testing.T) {
 		t.Fatalf("expected 0 hits after delete, got %+v", sResp.Hits)
 	}
 }
+
+func TestDocumentRawBinaryUploadAndSettingsPreserveWatchFolders(t *testing.T) {
+	f := newDocFixture(t)
+
+	// Raw binary upload (application/octet-stream) works without base64 JSON bloat.
+	req := f.api(http.MethodPost, "/api/documents?name=raw-invoice.txt", "Invoice 2026-01\nFrom: Nordic Power\nTotal: 89.00 EUR\n")
+	req.Header.Set("Content-Type", "application/octet-stream")
+	res := f.do(t, req)
+	if res.Code != http.StatusCreated {
+		t.Fatalf("raw binary upload status=%d body=%s", res.Code, res.Body.String())
+	}
+	var up struct {
+		Document documents.Document `json:"document"`
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &up); err != nil {
+		t.Fatal(err)
+	}
+	if up.Document.OrigName != "raw-invoice.txt" || up.Document.ID == "" {
+		t.Fatalf("unexpected raw uploaded doc: %+v", up.Document)
+	}
+
+	// Configure watch_folders, then toggle auto_file_when_sure without sending watch_folders.
+	res = f.do(t, f.api(http.MethodPatch, "/api/documents/settings", `{"auto_file_when_sure":false,"watch_folders":["/tmp/inbox-a","/tmp/inbox-b"]}`))
+	if res.Code != http.StatusOK {
+		t.Fatalf("seed settings status=%d body=%s", res.Code, res.Body.String())
+	}
+	res = f.do(t, f.api(http.MethodPatch, "/api/documents/settings", `{"auto_file_when_sure":true}`))
+	if res.Code != http.StatusOK {
+		t.Fatalf("toggle settings status=%d body=%s", res.Code, res.Body.String())
+	}
+	var stResp struct {
+		Settings documents.Settings `json:"settings"`
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &stResp); err != nil {
+		t.Fatal(err)
+	}
+	if !stResp.Settings.AutoFileWhenSure {
+		t.Fatalf("auto_file_when_sure = false, want true")
+	}
+	if len(stResp.Settings.WatchFolders) != 2 || stResp.Settings.WatchFolders[0] != "/tmp/inbox-a" {
+		t.Fatalf("watch_folders wiped on auto-file toggle: %+v", stResp.Settings.WatchFolders)
+	}
+}

@@ -109,15 +109,14 @@ func (c *Clock) Run(ctx context.Context, interval time.Duration) {
 	}
 }
 
-// Tick checks for newly due agent jobs and updates last_tick_at.
+// Tick checks for newly due agent jobs without writing to SQLite when idle.
 func (c *Clock) Tick(ctx context.Context) {
+	if c.onAgentJobDue == nil {
+		return
+	}
 	now := c.now()
 	jobs, err := c.store.List()
 	if err != nil {
-		return
-	}
-	_ = c.store.setMeta("last_tick_at", fmtTime(now))
-	if c.onAgentJobDue == nil {
 		return
 	}
 	var dispatch []Job

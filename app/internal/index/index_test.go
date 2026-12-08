@@ -307,3 +307,51 @@ func TestSnippetDoesNotRepeatTheHeading(t *testing.T) {
 		t.Errorf("a body that is only the heading stays: %+v", h)
 	}
 }
+
+func TestDebouncedReplaceAndImmediateRemove(t *testing.T) {
+	r := newRig(t)
+	// Wait for the initial startup purge to finish before measuring counts.
+	deadline := time.Now().Add(3 * time.Second)
+	for r.ix.Dirty() || r.ix.purgeRunning() {
+		if time.Now().After(deadline) {
+			t.Fatal("startup purge did not finish")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	r.ix.mu.Lock()
+	r.ix.purgeDelay = 120 * time.Millisecond
+	r.ix.mu.Unlock()
+
+	before := r.ix.purges()
+	for i := range 8 {
+		if err := r.ix.Replace(Doc{
+			Kind: KindNote, Src: "Draft", Ver: fmt.Sprintf("v%d", i), Title: "Draft",
+			Chunks: []Chunk{{Body: fmt.Sprintf("draft revision %d", i)}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Right after the burst, the debounced purge has not run yet.
+	if got := r.ix.purges() - before; got != 0 {
+		t.Fatalf("expected debounced purge to defer during burst, got %d purges", got)
+	}
+	deadline = time.Now().Add(3 * time.Second)
+	for r.ix.Dirty() || r.ix.purgeRunning() {
+		if time.Now().After(deadline) {
+			t.Fatal("debounced purge never completed")
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if got := r.ix.purges() - before; got != 1 {
+		t.Fatalf("8 rapid Replaces triggered %d purges, want 1", got)
+	}
+
+	// Remove must purge immediately without waiting for the debounce timer.
+	beforeRemove := r.ix.purges()
+	if err := r.ix.Remove(KindNote, "Draft"); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.ix.purges() - beforeRemove; got != 1 || r.ix.Dirty() {
+		t.Fatalf("Remove must purge synchronously: purges=%d dirty=%v", got, r.ix.Dirty())
+	}
+}

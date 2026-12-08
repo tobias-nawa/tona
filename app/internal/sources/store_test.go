@@ -5,6 +5,7 @@ package sources
 import (
 	"bytes"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -320,5 +321,62 @@ func TestLimitOfSources(t *testing.T) {
 	}
 	if _, err := s.Add("a.md", Uploaded, "", strings.NewReader("")); !errors.Is(err, ErrFull) {
 		t.Errorf("one too many: %v", err)
+	}
+}
+
+type blockingReader struct {
+	started chan struct{}
+	release chan struct{}
+	done    bool
+}
+
+func (b *blockingReader) Read(p []byte) (int, error) {
+	if b.done {
+		return 0, io.EOF
+	}
+	select {
+	case <-b.started:
+	default:
+		close(b.started)
+	}
+	<-b.release
+	b.done = true
+	return copy(p, "delayed upload body"), nil
+}
+
+func TestAddDoesNotBlockConcurrentReadsAndUsesMetaCache(t *testing.T) {
+	s, dir := open(t)
+	existing := add(t, s, "existing.md", "cached metadata")
+	// Remove meta.json on disk to verify List/Get serve from the in-memory metadata cache.
+	if err := os.Remove(filepath.Join(dir, existing.ID, "meta.json")); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := s.List(Filter{}); err != nil || len(list) != 1 || list[0].ID != existing.ID {
+		t.Fatalf("cached List failed: %+v err=%v", list, err)
+	}
+
+	br := &blockingReader{started: make(chan struct{}), release: make(chan struct{})}
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.Add("slow.md", Uploaded, "Uploaded from this PC", br)
+		done <- err
+	}()
+	<-br.started
+
+	readOK := make(chan struct{})
+	go func() {
+		if _, err := s.Get(existing.ID); err == nil {
+			close(readOK)
+		}
+	}()
+	select {
+	case <-readOK:
+	case <-time.After(2 * time.Second):
+		close(br.release)
+		t.Fatal("Get blocked while Add was reading upload body")
+	}
+	close(br.release)
+	if err := <-done; err != nil {
+		t.Fatalf("slow Add failed: %v", err)
 	}
 }

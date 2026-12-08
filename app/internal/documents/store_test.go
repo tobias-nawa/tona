@@ -175,3 +175,44 @@ func assertViews(t *testing.T, st *Store) {
 		t.Fatalf(".tona/documents.db missing: %v", err)
 	}
 }
+
+func TestDBPragmasIndexesAndTwoStepSimHash(t *testing.T) {
+	st, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	var syncMode int
+	if err := st.db.QueryRow(`PRAGMA synchronous`).Scan(&syncMode); err != nil || syncMode != 1 {
+		t.Fatalf("PRAGMA synchronous = %d (err %v), want 1 (NORMAL)", syncMode, err)
+	}
+	for _, idx := range []string{"idx_documents_sha256", "idx_documents_updated", "idx_documents_state_type"} {
+		var name string
+		if err := st.db.QueryRow(`SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?`, idx).Scan(&name); err != nil {
+			t.Errorf("missing index %s: %v", idx, err)
+		}
+	}
+
+	baseText := "Quarterly utility invoice from Stadtwerke Munich covering electricity meters and base fee for January."
+	d1, err := st.Ingest(context.Background(), "orig.txt", []byte(baseText), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unrelated, err := st.Ingest(context.Background(), "unrelated.txt", []byte("Completely different gardening schedule with tomatoes basil compost watering instructions."), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Corrupt unrelated pages_json: two-step lookup filters by SimHash first and never decodes distant rows.
+	if _, err := st.db.Exec(`UPDATE documents SET pages_json = 'not-json' WHERE id = ?`, unrelated.ID); err != nil {
+		t.Fatal(err)
+	}
+	nearText := "Quarterly utility invoice from Stadtwerke Munich covering electricity meters and base fee for February."
+	d2, err := st.Ingest(context.Background(), "copy.txt", []byte(nearText), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d2.DuplicateOf != d1.ID || d2.DuplicateKind != DuplicateNearText {
+		t.Fatalf("expected near duplicate of %s, got %q (%q)", d1.ID, d2.DuplicateOf, d2.DuplicateKind)
+	}
+}
