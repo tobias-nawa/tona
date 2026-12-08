@@ -45,11 +45,11 @@
       "official": true
     },
     {
-      "repo": "handy-computer/transcribe.cpp",
+      "repo": "handy-computer/Nemotron-3-Diarization-gguf",
       "format": "GGUF Q8_0",
       "size_gb": 0.11,
       "official": false,
-      "notes": "109 MB Q8_0 GGUF for transcribe.cpp."
+      "notes": "109 MB Q8_0 GGUF for transcribe.cpp v0.6.0."
     }
   ],
   "hardware_fit": {
@@ -61,7 +61,8 @@
     "pc-16gb": {
       "fits": "yes",
       "variant": "GGUF Q8_0",
-      "basis": "estimate"
+      "basis": "measured",
+      "notes": "222 MB isolated peak RSS on CPU (8 threads, Ryzen 9 9950X)."
     },
     "mac-16-24gb": {
       "fits": "yes",
@@ -75,12 +76,12 @@
     }
   },
   "engine_support": {
-    "tona": "in-progress",
+    "tona": "runs",
     "llama_cpp": "no",
     "other": [
       "transcribe.cpp (CPU, Metal, Vulkan, CUDA)"
     ],
-    "notes": "Paired with ASR word timestamps via Tona's deterministic overlap speaker merge (issue #47)."
+    "notes": "Paired with ASR word timestamps via Tona's deterministic overlap speaker merge and transcribe.cpp v0.6.0 diarize.h (issue #47)."
   },
   "benchmarks": [
     {
@@ -91,12 +92,21 @@
       "variant": "GGUF Q8_0 in transcribe.cpp",
       "source": "https://github.com/handy-computer/transcribe.cpp",
       "date": "2026-12-07"
+    },
+    {
+      "name": "2-speaker DE/EN turn separation speed",
+      "score": 174.23,
+      "unit": "x real time",
+      "kind": "ours",
+      "variant": "GGUF Q8_0 in transcribe.cpp v0.6.0 (Ryzen 9 9950X CPU, 8 threads, 222 MB peak RSS, 100% turn separation)",
+      "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md",
+      "date": "2026-12-08"
     }
   ],
   "soft": {
     "strengths": [
       "Up to 8 speakers (fixes Sortformer 4-speaker limit)",
-      "109 MB Q8_0 GGUF, ~250 MB peak RSS, 42-176x RT on CPU",
+      "109 MB Q8_0 GGUF, 222 MB isolated peak RSS, 174.2x RT on CPU",
       "Ungated OpenMDW-1.1 license"
     ],
     "weaknesses": [
@@ -107,11 +117,9 @@
     ]
   },
   "tona_fit": {
-    "verdict": "candidate",
-    "reason": "Ungated, tiny footprint, 8-speaker capacity, and native C++ execution via transcribe.cpp without Python.",
-    "blockers": [
-      "Pending local meeting diarization benchmark"
-    ]
+    "verdict": "offer",
+    "reason": "Ungated, tiny footprint (222 MB RSS), 174x RT on CPU, 8-speaker capacity, and native C++ execution via transcribe.cpp v0.6.0 without Python.",
+    "blockers": []
   },
   "sources": [
     {
@@ -123,9 +131,9 @@
     {
       "url": "https://github.com/handy-computer/transcribe.cpp",
       "kind": "primary",
-      "checked": "2026-12-07",
-      "note": "transcribe.cpp v0.5.2 validation docs"
+      "checked": "2026-12-08",
+      "note": "transcribe.cpp v0.6.0 validation docs and release"
     }
   ],
-  "last_checked": "2026-12-07"
+  "last_checked": "2026-12-08"
 }

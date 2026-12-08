@@ -271,3 +271,41 @@ revision = "UNPUBLISHED"
 files = [
   { path = "mtp-Qwen3.8-Flash-Next-Q8_0-164e.gguf", size = 2316470592, sha256 = "bd6e76dc45d5d10fea92688f66548ee5a93e2e89f298047290b145842ec9154b" },
 ]
+
+# Speech-to-text and diarization models (Q8_0 GGUF for pinned transcribe.cpp v0.6.0, issue #47).
+# Sizes and SHA-256 verified against the Hugging Face API and downloaded files on 2026-12-08.
+[parakeet-ultra]
+title = "Moondream Parakeet Ultra, Q8_0 (handy-computer GGUF)"
+kind = "model"
+tested = true      # measured on CPU via libtranscribe.so v0.6.0 (research/measurements/2026-12-08-audio-phase2-wer-xrt.md)
+license = "CC-BY-4.0 (model card in moondream/parakeet-ultra, data/modeldb/models/parakeet-ultra.json)"
+quality = "FLEURS 3.99% DE / 4.50% EN WER at 57.0x / 57.8x RT on Ryzen 9 9950X CPU (1.41 GB peak RSS)"
+repo = "handy-computer/parakeet-ultra-gguf"
+revision = "a1539be1b849ea7463b88343e5277b373d0c4ea9"
+files = [
+  { path = "parakeet-ultra-Q8_0.gguf", size = 740363168, sha256 = "007a59761e9258779f189df396b50d12b83bb5b79e66df4b955c230d2f2a0a59" },
+]
+
+["cohere-transcribe-2.0"]
+title = "Cohere Transcribe 2.0, Q8_0 (handy-computer GGUF)"
+kind = "model"
+tested = true      # measured on CPU via libtranscribe.so v0.6.0 (research/measurements/2026-12-08-audio-phase2-wer-xrt.md)
+license = "Apache-2.0 (model card in CohereLabs/cohere-transcribe-2.0, data/modeldb/models/cohere-transcribe-2.0.json)"
+quality = "FLEURS 2.56% DE / 3.54% EN WER at 17.7x / 18.8x RT on Ryzen 9 9950X CPU (2.69 GB peak RSS)"
+repo = "handy-computer/cohere-transcribe-2.0-gguf"
+revision = "c5ee570b152bafdede71a08da15a10526d889209"
+files = [
+  { path = "cohere-transcribe-2.0-Q8_0.gguf", size = 2352361856, sha256 = "5541edf296d1c2eac72aa299d653ad750dc1161c8986e1a3df560c3f1507d9ca" },
+]
+
+[nemotron-3-diarization]
+title = "NVIDIA Nemotron-3-Diarization, Q8_0 (handy-computer GGUF)"
+kind = "model"
+tested = true      # measured on CPU via libtranscribe.so v0.6.0 (research/measurements/2026-12-08-audio-phase2-wer-xrt.md)
+license = "OpenMDW-1.1 (model card in nvidia/Nemotron-3-Diarization, data/modeldb/models/nemotron-3-diarization.json)"
+quality = "174.2x RT on Ryzen 9 9950X CPU (222 MB peak RSS), 100% 2-speaker turn separation"
+repo = "handy-computer/Nemotron-3-Diarization-gguf"
+revision = "dfb4385f5adcd8a108821404b787dbf3835b4590"
+files = [
+  { path = "Nemotron-3-Diarization-Q8_0.gguf", size = 108664384, sha256 = "8bb6dbb3de10c94f2b413e83e0219f6a7c4a86e3a9be3074e2b46e17b9770028" },
+]

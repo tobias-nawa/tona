@@ -17,7 +17,7 @@ Planned work for the next 12 months (2026 to 2027) and areas Tona does not inten
 
 ## 6 to 12 months and beyond (v1.3+)
 
-- Speech to text: local transcription models integrated with `tona-server` and `tona-app`.
+- Speech to text in `tona-app`: local server and CLI transcription (`/v1/audio/transcriptions`, `tona transcribe`, speaker diarization) are live; `tona-app` recording and transcript UI integration follows.
 - More GPU backends: community-owned backends for additional AMD RDNA GPUs, Intel Arc (Xe2), and Vulkan following [docs/backends/blueprint.md](backends/blueprint.md).
 - Model catalog updates: replace or add models only when symmetric evaluations (`bench/quality/` and coding suites) show a measured gain over the current offer ([docs/contribute/add-a-model.md](contribute/add-a-model.md)).
 - Shared maintenance: grow active backend owners and co-maintainers (`bus factor >= 2`) to support two-person review ([GOVERNANCE.md](../GOVERNANCE.md)).

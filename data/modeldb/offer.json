@@ -1,7 +1,7 @@
 {
   "$schema": "./offer.schema.json",
   "version": 1,
-  "updated": "2026-12-07",
+  "updated": "2026-12-08",
   "hw_classes": [
     {
       "id": "pc-12gb-vram-32gb-ram",
@@ -116,8 +116,7 @@
       "id": "transcription",
       "label": "Audio to text",
       "help": "transcribe recordings, who speaks when",
-      "status": "coming",
-      "coming_note": "coming"
+      "status": "available"
     }
   ],
   "offers": [
@@ -232,6 +231,62 @@
       "alternative": "ornith-1.5-35b-a3b",
       "reason": "Qwen4 35B: highest 5-language score (90.2% across DE/EN/FR/ES/IT, Apache-2.0, 1M context). Ornith 1.5: fastest decode (90.0% across 5 languages, 97.0% web search).",
       "source": "research/measurements/2026-12-07-multilingual-quality-italian-rtx5090.md"
+    },
+    {
+      "task": "transcription",
+      "hw_class": "pc-12gb-vram-32gb-ram",
+      "recommended": "parakeet-ultra",
+      "alternative": "cohere-transcribe-2.0",
+      "reason": "Parakeet Ultra: fast 25-language European speech-to-text (740 MB Q8_0, 3.99% DE / 4.50% EN WER, 57x RT on CPU, 1.41 GB peak RSS). Cohere Transcribe 2.0: higher-accuracy Apache-2.0 alternative (2.56% DE / 3.54% EN WER, 18x RT on CPU, 2.69 GB peak RSS).",
+      "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"
+    },
+    {
+      "task": "transcription",
+      "hw_class": "pc-16gb-vram-64gb-ram",
+      "recommended": "parakeet-ultra",
+      "alternative": "cohere-transcribe-2.0",
+      "reason": "Parakeet Ultra: fast 25-language European speech-to-text (740 MB Q8_0, 3.99% DE / 4.50% EN WER, 57x RT on CPU, 1.41 GB peak RSS). Cohere Transcribe 2.0: higher-accuracy Apache-2.0 alternative (2.56% DE / 3.54% EN WER, 18x RT on CPU, 2.69 GB peak RSS).",
+      "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"
+    },
+    {
+      "task": "transcription",
+      "hw_class": "pc-16gb-vram-32gb-ram",
+      "recommended": "parakeet-ultra",
+      "alternative": "cohere-transcribe-2.0",
+      "reason": "Parakeet Ultra: fast 25-language European speech-to-text (740 MB Q8_0, 3.99% DE / 4.50% EN WER, 57x RT on CPU, 1.41 GB peak RSS). Cohere Transcribe 2.0: higher-accuracy Apache-2.0 alternative (2.56% DE / 3.54% EN WER, 18x RT on CPU, 2.69 GB peak RSS).",
+      "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"
+    },
+    {
+      "task": "transcription",
+      "hw_class": "pc-24gb-vram-64gb-ram",
+      "recommended": "parakeet-ultra",
+      "alternative": "cohere-transcribe-2.0",
+      "reason": "Parakeet Ultra: fast 25-language European speech-to-text (740 MB Q8_0, 3.99% DE / 4.50% EN WER, 57x RT on CPU, 1.41 GB peak RSS). Cohere Transcribe 2.0: higher-accuracy Apache-2.0 alternative (2.56% DE / 3.54% EN WER, 18x RT on CPU, 2.69 GB peak RSS).",
+      "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"
+    },
+    {
+      "task": "transcription",
+      "hw_class": "pc-32gb-vram-64gb-ram",
+      "recommended": "parakeet-ultra",
+      "alternative": "cohere-transcribe-2.0",
+      "reason": "Parakeet Ultra: fast 25-language European speech-to-text (740 MB Q8_0, 3.99% DE / 4.50% EN WER, 57x RT on CPU, 1.41 GB peak RSS). Cohere Transcribe 2.0: higher-accuracy Apache-2.0 alternative (2.56% DE / 3.54% EN WER, 18x RT on CPU, 2.69 GB peak RSS).",
+      "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"
+    },
+    {
+      "task": "transcription",
+      "hw_class": "mac-32gb",
+      "recommended": "parakeet-ultra",
+      "alternative": "cohere-transcribe-2.0",
+      "reason": "Parakeet Ultra: fast 25-language European speech-to-text (740 MB Q8_0, 3.99% DE / 4.50% EN WER, 57x RT on CPU, 1.41 GB peak RSS). Cohere Transcribe 2.0: higher-accuracy Apache-2.0 alternative (2.56% DE / 3.54% EN WER, 18x RT on CPU, 2.69 GB peak RSS).",
+      "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"
+    },
+    {
+      "task": "transcription",
+      "hw_class": "mac-64gb",
+      "recommended": "parakeet-ultra",
+      "alternative": "cohere-transcribe-2.0",
+      "reason": "Parakeet Ultra: fast 25-language European speech-to-text (740 MB Q8_0, 3.99% DE / 4.50% EN WER, 57x RT on CPU, 1.41 GB peak RSS). Cohere Transcribe 2.0: higher-accuracy Apache-2.0 alternative (2.56% DE / 3.54% EN WER, 18x RT on CPU, 2.69 GB peak RSS).",
+      "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"
     }
   ],
   "models": {
@@ -1265,6 +1320,234 @@
         "name": "Apache-2.0",
         "url": "https://huggingface.co/mistralai/Ministral-3-14B-Instruct-2512-GGUF",
         "text_url": "https://huggingface.co/mistralai/Ministral-3-14B-Instruct-2512-GGUF"
+      }
+    },
+    "parakeet-ultra": {
+      "name": "Parakeet Ultra",
+      "tasks": [
+        "transcription"
+      ],
+      "modeldb": "parakeet-ultra",
+      "languages": {
+        "python": {
+          "level": "open",
+          "basis": "none",
+          "detail": "speech-to-text model; coding languages do not apply",
+          "source": "data/modeldb/models/parakeet-ultra.json"
+        },
+        "typescript": {
+          "level": "open",
+          "basis": "none",
+          "detail": "speech-to-text model; coding languages do not apply",
+          "source": "data/modeldb/models/parakeet-ultra.json"
+        },
+        "javascript": {
+          "level": "open",
+          "basis": "none",
+          "detail": "speech-to-text model; coding languages do not apply",
+          "source": "data/modeldb/models/parakeet-ultra.json"
+        },
+        "rust": {
+          "level": "open",
+          "basis": "none",
+          "detail": "speech-to-text model; coding languages do not apply",
+          "source": "data/modeldb/models/parakeet-ultra.json"
+        },
+        "csharp": {
+          "level": "open",
+          "basis": "none",
+          "detail": "speech-to-text model; coding languages do not apply",
+          "source": "data/modeldb/models/parakeet-ultra.json"
+        },
+        "go": {
+          "level": "open",
+          "basis": "none",
+          "detail": "speech-to-text model; coding languages do not apply",
+          "source": "data/modeldb/models/parakeet-ultra.json"
+        },
+        "java": {
+          "level": "open",
+          "basis": "none",
+          "detail": "speech-to-text model; coding languages do not apply",
+          "source": "data/modeldb/models/parakeet-ultra.json"
+        },
+        "cpp": {
+          "level": "open",
+          "basis": "none",
+          "detail": "speech-to-text model; coding languages do not apply",
+          "source": "data/modeldb/models/parakeet-ultra.json"
+        },
+        "php": {
+          "level": "open",
+          "basis": "none",
+          "detail": "speech-to-text model; coding languages do not apply",
+          "source": "data/modeldb/models/parakeet-ultra.json"
+        },
+        "dart": {
+          "level": "open",
+          "basis": "none",
+          "detail": "speech-to-text model; coding languages do not apply",
+          "source": "data/modeldb/models/parakeet-ultra.json"
+        },
+        "bash": {
+          "level": "open",
+          "basis": "none",
+          "detail": "speech-to-text model; coding languages do not apply",
+          "source": "data/modeldb/models/parakeet-ultra.json"
+        }
+      },
+      "strengths": [
+        {
+          "text": "3.99% DE / 4.50% EN FLEURS WER at 57.0x / 57.8x real-time on CPU (8 threads, 1.41 GB peak RSS)",
+          "brief": "57x RT CPU, 3.99% DE WER",
+          "basis": "measured",
+          "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"
+        },
+        {
+          "text": "740 MB Q8_0 GGUF covering 25 European languages with word timestamps and built-in VAD",
+          "brief": "740 MB, 25 EU languages",
+          "basis": "measured",
+          "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"
+        }
+      ],
+      "weaknesses": [
+        {
+          "text": "Higher WER than Cohere Transcribe 2.0 (3.99% vs 2.56% DE, 4.50% vs 3.54% EN)",
+          "brief": "higher WER than Cohere",
+          "basis": "measured",
+          "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"
+        }
+      ],
+      "rates": [
+        {
+          "context_tokens": 0,
+          "prefill_tps": 57.0,
+          "basis": "measured",
+          "note": "57.0x real-time (DE) / 57.8x real-time (EN) on Ryzen 9 9950X CPU (8 threads, Q8_0, 1.41 GB peak RSS)",
+          "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"
+        }
+      ],
+      "license": {
+        "text": "CC-BY-4.0: free for private and commercial use with attribution",
+        "verified": true,
+        "source": "data/modeldb/models/parakeet-ultra.json",
+        "name": "CC-BY-4.0",
+        "url": "https://huggingface.co/moondream/parakeet-ultra",
+        "text_url": "https://huggingface.co/moondream/parakeet-ultra"
+      }
+    },
+    "cohere-transcribe-2.0": {
+      "name": "Cohere ASR 2.0",
+      "tasks": [
+        "transcription"
+      ],
+      "modeldb": "cohere-transcribe-2.0",
+      "languages": {
+        "python": {
+          "level": "open",
+          "basis": "none",
+          "detail": "speech-to-text model; coding languages do not apply",
+          "source": "data/modeldb/models/cohere-transcribe-2.0.json"
+        },
+        "typescript": {
+          "level": "open",
+          "basis": "none",
+          "detail": "speech-to-text model; coding languages do not apply",
+          "source": "data/modeldb/models/cohere-transcribe-2.0.json"
+        },
+        "javascript": {
+          "level": "open",
+          "basis": "none",
+          "detail": "speech-to-text model; coding languages do not apply",
+          "source": "data/modeldb/models/cohere-transcribe-2.0.json"
+        },
+        "rust": {
+          "level": "open",
+          "basis": "none",
+          "detail": "speech-to-text model; coding languages do not apply",
+          "source": "data/modeldb/models/cohere-transcribe-2.0.json"
+        },
+        "csharp": {
+          "level": "open",
+          "basis": "none",
+          "detail": "speech-to-text model; coding languages do not apply",
+          "source": "data/modeldb/models/cohere-transcribe-2.0.json"
+        },
+        "go": {
+          "level": "open",
+          "basis": "none",
+          "detail": "speech-to-text model; coding languages do not apply",
+          "source": "data/modeldb/models/cohere-transcribe-2.0.json"
+        },
+        "java": {
+          "level": "open",
+          "basis": "none",
+          "detail": "speech-to-text model; coding languages do not apply",
+          "source": "data/modeldb/models/cohere-transcribe-2.0.json"
+        },
+        "cpp": {
+          "level": "open",
+          "basis": "none",
+          "detail": "speech-to-text model; coding languages do not apply",
+          "source": "data/modeldb/models/cohere-transcribe-2.0.json"
+        },
+        "php": {
+          "level": "open",
+          "basis": "none",
+          "detail": "speech-to-text model; coding languages do not apply",
+          "source": "data/modeldb/models/cohere-transcribe-2.0.json"
+        },
+        "dart": {
+          "level": "open",
+          "basis": "none",
+          "detail": "speech-to-text model; coding languages do not apply",
+          "source": "data/modeldb/models/cohere-transcribe-2.0.json"
+        },
+        "bash": {
+          "level": "open",
+          "basis": "none",
+          "detail": "speech-to-text model; coding languages do not apply",
+          "source": "data/modeldb/models/cohere-transcribe-2.0.json"
+        }
+      },
+      "strengths": [
+        {
+          "text": "Lowest measured FLEURS WER: 2.56% DE / 3.54% EN across 60 paired clips (17.7x / 18.8x RT on CPU)",
+          "brief": "2.56% DE / 3.54% EN WER",
+          "basis": "measured",
+          "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"
+        },
+        {
+          "text": "Apache-2.0 license with native 10 ms word timestamps across 14 languages",
+          "brief": "Apache-2.0, 14 languages",
+          "basis": "measured",
+          "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"
+        }
+      ],
+      "weaknesses": [
+        {
+          "text": "3.2x slower on CPU (17.7x vs 57.0x RT) and larger (2.35 GB Q8_0, 2.69 GB peak RSS) than Parakeet Ultra",
+          "brief": "2.35 GB, 18x RT CPU",
+          "basis": "measured",
+          "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"
+        }
+      ],
+      "rates": [
+        {
+          "context_tokens": 0,
+          "prefill_tps": 17.7,
+          "basis": "measured",
+          "note": "17.7x real-time (DE) / 18.8x real-time (EN) on Ryzen 9 9950X CPU (8 threads, Q8_0, 2.69 GB peak RSS)",
+          "source": "research/measurements/2026-12-08-audio-phase2-wer-xrt.md"
+        }
+      ],
+      "license": {
+        "text": "Apache-2.0: free for private and commercial use",
+        "verified": true,
+        "source": "data/modeldb/models/cohere-transcribe-2.0.json",
+        "name": "Apache-2.0",
+        "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0",
+        "text_url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0"
       }
     }
   }
