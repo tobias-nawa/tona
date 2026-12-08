@@ -24,7 +24,7 @@ Releases bundle `tona-app` next to `tona` and `tona-server` on Linux, macOS, and
 | Sources | upload (button or drop), list with search and filters, detail, extracted Markdown text for Office/ODF/RTF/EPUB/EML, structured data/HTML/XML/SVG, spreadsheets (`.xlsx`/`.xlsm`/`.ods`/`.csv`/`.tsv`), and transcribed audio, delete as purge, forget after 90 days; works without the engine ([Sources](#sources)) |
 | Web search | editable query approval card, automatic privacy guard against local notes and documents, unchanged result-link fetching, arbitrary URL approval, and citable web sources ([Web search](#web-search)) |
 | Canvas | versioned blocks per chat (text, table, chart from spreadsheets, image, audio, transcript, key points), chat functions, SVG/PNG chart export, insert into note, audio time marks ([Canvas](#canvas)) |
-| Scheduled | one-off and recurring reminders, document deadlines, scheduled agent jobs with chat approval, 20-runs/day cap, run history, and 1-click Undo ([Scheduled](#scheduled)) |
+| Scheduled | one-off and recurring reminders, document deadlines, scheduled agent jobs with chat approval, 20-runs/day cap, run history, 1-click Undo, and persistent folder batch jobs with 3-sample preview ([Scheduled](#scheduled)) |
 | Knowledge | interactive SVG knowledge graph backed by Lookback v2 (`/api/knowledge/graph`): concentric scopes, files, and typed entries with bi-temporal history arrows and click-through inspector ([Knowledge](#knowledge)) |
 | Engine | Start in the chat banner, Start and Stop in Settings; progress while the model loads; the output and the log tail when a start fails ([Engine control](#engine-control)) |
 | Settings | engine address and state, appearance (`System`, `Light`, `Dark`), forgetting of unused sources, sign out |
@@ -138,6 +138,18 @@ Reminders, scheduled agent jobs, and document deadlines share one SQLite store (
 | Agent tool `schedule` | Supports `add`, `list`, `pause`, and `delete`. A simple one-off reminder is created directly; anything recurring or loading a model pauses and shows an inline `Schedule these?` approval card (reads, writes, model, expected duration). Declining leaves zero rows in SQLite. |
 | Safety caps | At most 20 agent job runs per UTC day, at most 10 active agent jobs, and at most 5 items per chat proposal. Running jobs cannot create new scheduled jobs, see only granted permissions, and pause when web search approval is needed. |
 | Run history and undo | Every agent job run is stored in `schedule_runs` with timestamp, model, duration, summary, and a pre-write snapshot; History opens from the job row and offers 1-click Undo to revert note edits cleanly. |
+
+### Folder batch jobs
+
+The `Folder batch jobs` tab inside Scheduled runs a task across a local folder in the background (`<data-dir>/batch-jobs.db`, mode 0600, #61).
+
+| Part | Rule |
+|---|---|
+| Read-only originals | Folder paths reject `..` segments, NUL bytes, and symlinks escaping the selected root. Source files are opened read-only and are never modified, renamed, or deleted. |
+| 3-sample preview | `Test on 3 samples` (`POST /api/batch-jobs/preview`) processes up to the first 3 matching files without persisting a job, showing extracted summaries, uncertainty flags, and an estimated full-folder duration. |
+| Tasks | Supports `extract_invoices` (structured fields plus line-item sum checks), `ocr_scans` (Granite Docling V2 OCR with graceful fallback when unloaded), `transcribe_audio` (`/v1/audio/transcriptions`), and `tag_summarize` (local LLM summary and tags). |
+| Polite scheduling | Runs `When idle`, `Run now`, or `Overnight (22:00-07:00)`. Sends `X-Tona-Priority: background`, registers/cancels `/tona/v1/jobs`, pauses automatically when you chat or a coding agent is active, resumes when idle, and recovers interrupted items after app restarts. |
+| Review report | Every file ends as `done`, `needs_review` (with an explicit reason such as line-item sum mismatch or missing total), `failed`, or `skipped`. The report filters directly to `Needs a look` or `Failed` and supports `Pause`, `Resume`, `Cancel`, and `Retry flagged`. |
 
 ## Knowledge
 

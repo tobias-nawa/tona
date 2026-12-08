@@ -94,6 +94,6 @@ Technical details live in [how-it-works.md](../how-it-works.md#how-the-engine-co
 - Backend blueprint and one page per candidate platform ([blueprint.md](../backends/blueprint.md), [backends/](../backends/)).
 - macOS (Apple Metal) and NVIDIA (CUDA on Linux and Windows): native GPU backends running all seven supported models
   ([macos.md](macos.md), [windows.md](windows.md), [cuda.md](../backends/cuda.md)).
-- Browser app (`tona-app`) and sandboxed document parser (`tona-parse`, PDFium plus Office, LibreOffice, structured data, XRechnung/UBL XML, image/animated GIF/TIFF, SVG, and audio document ingestion): in development ([app/README.md](../../app/README.md)).
+- Browser app (`tona-app`) and sandboxed document parser (`tona-parse`, PDFium plus Office, LibreOffice, structured data, XRechnung/UBL XML, image/animated GIF/TIFF, SVG, and audio document ingestion): chats, Markdown notes, interactive Knowledge Graph, document inbox, spreadsheets and charts, scheduled reminders and agent jobs, and persistent read-only folder batch jobs with 3-sample preview, idle/overnight scheduling, and uncertainty review reports ([app/README.md](../../app/README.md)).
 - Weekly paper scan with a coverage ledger ([research/papers.md](../../research/papers.md)).
 - [CONTRIBUTING.md](../../CONTRIBUTING.md), [SECURITY.md](../../SECURITY.md).

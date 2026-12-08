@@ -4,6 +4,7 @@
 import { api } from "./api.js";
 import { DictationController, insertAtCursor } from "./audio-dictate.js";
 import { AudioTranscriptPanel } from "./audio-transcript.js";
+import { BatchJobs } from "./batch-jobs.js";
 import { Canvas } from "./canvas.js";
 import { ChatView } from "./chat.js";
 import { ModelSwitcher } from "./composer-models.js";
@@ -56,6 +57,10 @@ const scheduled = new Scheduled({
     }
     $("app").dataset.section = "scheduled";
     screen("scheduled");
+    if (batchJobs.mode === "batch") {
+      batchJobs.refresh();
+      batchJobs.startPolling();
+    }
   },
   onOpenNote: async (path) => {
     if (pickSection) {
@@ -71,6 +76,7 @@ const scheduled = new Scheduled({
     screen("list");
   },
 });
+const batchJobs = new BatchJobs();
 const knowledge = new KnowledgeGraph({
   onOpenView: () => {
     if (selectTab) {

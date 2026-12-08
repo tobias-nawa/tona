@@ -242,15 +242,20 @@ func run(dir, port, ctlPort, enginePort string) error {
 	if err != nil {
 		return err
 	}
-	schedApprovals := &schedule.Approvals{}
-	jobExec := &schedule.Executor{Store: sched, Engine: client, Notes: pages, Documents: docs}
+	schedApprovals, jobExec := &schedule.Approvals{}, &schedule.Executor{Store: sched, Engine: client, Notes: pages, Documents: docs}
+	batch, err := seedBatchJobs(dir, client)
+	if err != nil {
+		return err
+	}
+	defer batch.stop()
 	chatAgent := &agent.ChatRunner{Engine: client, Canvas: sheets, Sources: files, Web: webSvc, Schedule: sched, ScheduleApprovals: schedApprovals}
 	runner := &agent.Runner{Engine: client, Notes: pages, Find: syncer.FindNotes, History: hist, Confirms: &agent.Confirms{}}
 	app := server.NewHTTPServer(server.New(server.Config{Port: port, Token: token, Engine: client, Chats: store, Notes: pages,
 		Sources: files, Canvas: sheets, Documents: docs, ChatAgent: chatAgent, WebSearch: webSvc, Schedule: sched, Clock: clk,
-		ScheduleApprovals: schedApprovals, JobExecutor: jobExec, Search: syncer, Control: ctl, Models: models, Agent: runner, Web: web.Files}))
+		ScheduleApprovals: schedApprovals, JobExecutor: jobExec, BatchJobs: batch.store, BatchProcessor: batch.proc,
+		BatchRunner: batch.runner, Search: syncer, Control: ctl, Models: models, Agent: runner, Web: web.Files}))
 	app.Addr = "127.0.0.1:" + port
-	control := controlServer(ctlPort, stateFile, eng)
+	control := controlServer(ctlPort, stateFile, batch.folder, eng)
 	go func() { log.Println(control.ListenAndServe()) }()
 	go func() { log.Println(app.ListenAndServe()) }()
 	fmt.Printf("ready http://127.0.0.1:%s/#token=%s\n", port, token)
@@ -260,8 +265,13 @@ func run(dir, port, ctlPort, enginePort string) error {
 	return nil
 }
 
-func controlServer(ctlPort, stateFile string, eng *fakeEngine) *http.Server {
+func controlServer(ctlPort, stateFile, batchFolder string, eng *fakeEngine) *http.Server {
 	return &http.Server{Addr: "127.0.0.1:" + ctlPort, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/batch-folder" {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			_, _ = w.Write([]byte(batchFolder))
+			return
+		}
 		if r.URL.Path == "/models" {
 			if err := os.WriteFile(stateFile, []byte(r.URL.Query().Get("state")), 0o600); err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)

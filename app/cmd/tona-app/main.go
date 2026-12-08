@@ -28,6 +28,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/documents"
 	"github.com/tobias-nawa/tona/app/internal/engine"
+	"github.com/tobias-nawa/tona/app/internal/enginectl"
 	"github.com/tobias-nawa/tona/app/internal/index"
 	"github.com/tobias-nawa/tona/app/internal/modelctl"
 	"github.com/tobias-nawa/tona/app/internal/notes"
@@ -196,16 +197,11 @@ func run(o options) error {
 	defer stopIndex()
 	_ = ix
 	runner := &agent.Runner{Engine: eng, Notes: st.notes, Find: syncer.FindNotes, History: hist, Confirms: &agent.Confirms{}}
-	ctl, err := openControl(o, eng.URL())
+	ctl, models, closeCtl, err := openControlAndModels(o, eng.URL())
 	if err != nil {
 		return err
 	}
-	var models *modelctl.Controller
-	if ctl != nil {
-		defer ctl.Close()
-		models = modelctl.New(ctl.Bin())
-		defer models.Close()
-	}
+	defer closeCtl()
 	sched, clk, exec, stopSched, err := openSchedule(o.dataDir, eng, st.notes, st.docs, docTextSearcher{syncer})
 	if err != nil {
 		return err
@@ -216,24 +212,49 @@ func run(o options) error {
 	if err != nil {
 		return err
 	}
-	schedApprovals := &schedule.Approvals{}
-	notifyPol, err := notify.OpenPolicy(filepath.Join(o.dataDir, "notify-policy.json"))
+	schedApprovals, parser := &schedule.Approvals{}, openParser()
+	notifyPol, agentClient, err := openNotify(o.dataDir)
 	if err != nil {
 		return err
 	}
-	agentClient := agentd.NewClient(agentd.DefaultPort, configPath("agent-token"))
+	batch, err := openBatchJobs(o.dataDir, eng, parser)
+	if err != nil {
+		return err
+	}
+	defer batch.stop()
 	srv := server.NewHTTPServer(server.New(server.Config{
 		Port: o.port, Token: token, Engine: eng, Chats: st.chats, Notes: st.notes, Sources: st.sources,
-		Canvas: st.canvas, Documents: st.docs, Parser: openParser(),
+		Canvas: st.canvas, Documents: st.docs, Parser: parser,
 		ChatAgent: &agent.ChatRunner{
 			Engine: eng, Canvas: st.canvas, Sources: st.sources, Documents: st.docs,
 			DocSearch: docTextSearcher{syncer}, Web: webSvc, Schedule: sched, ScheduleApprovals: schedApprovals,
 		},
 		WebSearch: webSvc, Schedule: sched, Clock: clk, ScheduleApprovals: schedApprovals, JobExecutor: exec,
+		BatchJobs: batch.store, BatchProcessor: batch.proc, BatchRunner: batch.runner, ForegroundBusy: batch.busy,
 		Control: ctl, Models: models, AgentDaemon: agentClient, NotifyPolicy: notifyPol, Agent: runner, Search: syncer, Web: ui,
 	}))
 	announce(o, token)
 	return serve(srv, ln)
+}
+
+func openControlAndModels(o options, engURL string) (*enginectl.Controller, *modelctl.Controller, func(), error) {
+	ctl, err := openControl(o, engURL)
+	if err != nil || ctl == nil {
+		return nil, nil, func() {}, err
+	}
+	models := modelctl.New(ctl.Bin())
+	return ctl, models, func() {
+		models.Close()
+		ctl.Close()
+	}, nil
+}
+
+func openNotify(dataDir string) (*notify.Policy, *agentd.Client, error) {
+	pol, err := notify.OpenPolicy(filepath.Join(dataDir, "notify-policy.json"))
+	if err != nil {
+		return nil, nil, err
+	}
+	return pol, agentd.NewClient(agentd.DefaultPort, configPath("agent-token")), nil
 }
 
 func openIndex(dataDir string, eng *engine.Client, st appStores) (*index.Index, *index.Syncer, func(), error) {

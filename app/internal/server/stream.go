@@ -82,6 +82,10 @@ func (s *api) sendMessage(w http.ResponseWriter, r *http.Request) {
 		}
 		out.send(event, v)
 	}
+	if s.cfg.ForegroundBusy != nil {
+		s.cfg.ForegroundBusy.Add(1)
+		defer s.cfg.ForegroundBusy.Add(-1)
+	}
 	msgs := composeEngineHistory(c, req.att)
 	reqCtx := engine.WithForceContext(r.Context(), req.force)
 	reqCtx = engine.WithReasoningEffortContext(reqCtx, req.effort)

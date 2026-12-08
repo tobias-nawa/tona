@@ -16,6 +16,7 @@
 <link rel="stylesheet" href="/charts.css">
 <link rel="stylesheet" href="/web-search.css">
 <link rel="stylesheet" href="/scheduled-jobs.css">
+<link rel="stylesheet" href="/batch-jobs.css">
 <link rel="stylesheet" href="/thinking.css">
 <link rel="stylesheet" href="/graph.css">
 <script type="module" src="/js/main.js"></script>
@@ -562,6 +563,11 @@
           <input id="sched-qh-end" class="sched-qh-time" type="time" value="07:00" aria-label="Quiet hours end">
         </div>
       </div>
+      <div id="sched-mode-tabs" class="bj-mode-tabs" role="tablist" aria-label="Scheduled mode">
+        <button id="sched-mode-reminders" class="bj-mode-tab" type="button" role="tab" aria-selected="true" aria-controls="sched-reminders-pane">Reminders &amp; agent jobs</button>
+        <button id="sched-mode-batch" class="bj-mode-tab" type="button" role="tab" aria-selected="false" aria-controls="batch-jobs-pane">Folder batch jobs</button>
+      </div>
+      <div id="sched-reminders-pane" role="tabpanel" aria-labelledby="sched-mode-reminders">
       <form id="sched-add-form" class="sched-add">
         <div class="sched-add-row">
           <label for="sched-add-title" class="sr">Reminder title</label>
@@ -587,6 +593,72 @@
       <p id="sched-notice" class="notice sched-notice" role="alert" hidden></p>
       <ul id="sched-list" class="sched-list" aria-label="Scheduled entries"></ul>
       <p id="sched-empty" class="welcome" hidden>Nothing scheduled here yet.</p>
+      </div>
+      <div id="batch-jobs-pane" class="bj-pane" role="tabpanel" aria-labelledby="sched-mode-batch" hidden>
+        <form id="bj-form" class="bj-card">
+          <p class="bj-note">Run a task across a local folder in the background. Originals stay read-only and are never modified or deleted.</p>
+          <div class="bj-grid">
+            <div class="bj-field full">
+              <label for="bj-folder">Local folder path</label>
+              <input id="bj-folder" class="bj-input mono" type="text" placeholder="/path/to/invoices-or-scans" autocomplete="off">
+            </div>
+            <div class="bj-field">
+              <label for="bj-task">Task</label>
+              <select id="bj-task" class="bj-select">
+                <option value="extract_invoices">Extract invoices</option>
+                <option value="ocr_scans">OCR scans</option>
+                <option value="transcribe_audio">Transcribe audio</option>
+                <option value="tag_summarize">Tag &amp; summarize</option>
+              </select>
+            </div>
+            <div class="bj-field">
+              <label for="bj-schedule">Schedule</label>
+              <select id="bj-schedule" class="bj-select">
+                <option value="when_idle">When idle (pauses while you work)</option>
+                <option value="now">Run now (background priority)</option>
+                <option value="overnight">Overnight (22:00-07:00)</option>
+              </select>
+            </div>
+            <div class="bj-field full">
+              <label for="bj-title">Label (optional)</label>
+              <input id="bj-title" class="bj-input" type="text" placeholder="Auto-filled from folder and task" maxlength="120" autocomplete="off">
+            </div>
+          </div>
+          <div class="bj-form-acts">
+            <button id="bj-preview-btn" class="ghost sm" type="button">Test on 3 samples</button>
+            <button id="bj-start-btn" class="send sm" type="submit">Start job</button>
+          </div>
+        </form>
+        <p id="bj-notice" class="notice" role="alert" hidden></p>
+        <section id="bj-preview" class="bj-card" aria-label="Sample preview" hidden>
+          <div class="bj-head">
+            <div>
+              <h3>3-sample preview</h3>
+              <span id="bj-preview-summary" class="bj-meta"></span>
+            </div>
+            <button id="bj-preview-close" class="plain" type="button">Dismiss</button>
+          </div>
+          <ul id="bj-preview-list" class="bj-items"></ul>
+        </section>
+        <ul id="bj-list" class="bj-list" aria-label="Folder batch jobs"></ul>
+        <p id="bj-empty" class="welcome" hidden>No folder batch jobs yet. Test a folder on 3 samples first, then start the run.</p>
+        <section id="bj-report" class="bj-card" aria-label="Batch job report" hidden>
+          <div class="bj-head">
+            <div>
+              <h3 id="bj-report-title">Report</h3>
+              <span id="bj-report-meta" class="bj-meta"></span>
+            </div>
+            <button id="bj-report-close" class="plain" type="button">Close</button>
+          </div>
+          <div id="bj-report-filters" class="bj-filters" role="group" aria-label="Filter report files">
+            <button class="bj-chip on" type="button" data-status="all" aria-pressed="true">All</button>
+            <button class="bj-chip" type="button" data-status="needs_review" aria-pressed="false">Needs a look</button>
+            <button class="bj-chip" type="button" data-status="failed" aria-pressed="false">Failed</button>
+            <button class="bj-chip" type="button" data-status="done" aria-pressed="false">Done</button>
+          </div>
+          <ul id="bj-report-list" class="bj-items"></ul>
+        </section>
+      </div>
     </div>
   </section>
 
