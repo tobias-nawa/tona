@@ -187,6 +187,16 @@ bool ModelLifecycle::request_unload() {
     return true;
 }
 
+void ModelLifecycle::schedule_unload() {
+    {
+        std::lock_guard lk(mu_);
+        if (stop_ || state_ == ModelState::Exiting || state_ == ModelState::Unloaded || state_ == ModelState::Unloading)
+            return;
+        unload_when_idle_ = true;
+    }
+    cv_.notify_all();
+}
+
 bool ModelLifecycle::drain_and_unload() {
     std::unique_lock lk(mu_);
     if (stop_ || state_ == ModelState::Exiting) return false;

@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -129,6 +130,19 @@ inline bool mvg_use_mb2(const std::string& kernel_type, uint32_t k, uint32_t slo
 // Compacted MoE prefill GEMM tile width: use GT=16 (gemmxg16) when average tokens/expert <= 24, else GT=64 (gemmxg).
 inline uint32_t gemm_moe_split(uint32_t slots, uint32_t n_expert) {
     return slots <= 24u * std::max(1u, n_expert) ? 16u : 64u;
+}
+
+// Metal arena memory-pressure governor and purgeable pin blocks default on for desktop coexistence unless explicitly
+// opted out (=0) or running under TONA_DETERMINISTIC=1.
+inline bool metal_arena_govern_enabled(const char* env_val, bool deterministic) {
+    if (env_val && *env_val) return std::strcmp(env_val, "0") != 0;
+    return !deterministic;
+}
+
+inline bool metal_arena_purgeable_enabled(const char* env_val, bool govern) {
+    if (!govern) return false;
+    if (env_val && *env_val) return std::strcmp(env_val, "0") != 0;
+    return true;
 }
 
 }  // namespace tona::metal

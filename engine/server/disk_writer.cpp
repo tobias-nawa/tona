@@ -3,6 +3,16 @@
 // Background SSD writer for prompt-cache checkpoints
 #include "server/disk_writer.h"
 
+#if defined(_WIN32)
+#include <windows.h>
+#elif defined(__APPLE__)
+#include <pthread/qos.h>
+#elif defined(__linux__)
+#include <sys/resource.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
+
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
@@ -15,6 +25,35 @@
 namespace tona::server {
 
 namespace {
+
+// Lowers the checkpoint writer thread's CPU and I/O priority so SSD flushes never stall builds or interactive apps.
+struct BackgroundIoGuard {
+    BackgroundIoGuard() {
+#if defined(_WIN32)
+        active_ = ::SetThreadPriority(::GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) != 0;
+#elif defined(__APPLE__)
+        (void)::pthread_set_qos_class_self_np(QOS_CLASS_BACKGROUND, 0);
+#elif defined(__linux__)
+        (void)::setpriority(PRIO_PROCESS, 0, 10);
+#ifdef SYS_ioprio_set
+        // Linux ioprio encoding: IOPRIO_WHO_PROCESS=1, IOPRIO_CLASS_IDLE=3 << 13 (linux/ioprio.h).
+        constexpr long kWhoProcess = 1;
+        constexpr long kIdleClass = 3L << 13;
+        (void)::syscall(SYS_ioprio_set, kWhoProcess, 0L, kIdleClass);
+#endif
+#endif
+    }
+    ~BackgroundIoGuard() {
+#if defined(_WIN32)
+        if (active_) (void)::SetThreadPriority(::GetCurrentThread(), THREAD_MODE_BACKGROUND_END);
+#endif
+    }
+    BackgroundIoGuard(const BackgroundIoGuard&) = delete;
+    BackgroundIoGuard& operator=(const BackgroundIoGuard&) = delete;
+#if defined(_WIN32)
+    bool active_ = false;
+#endif
+};
 
 bool is_prefix(const std::vector<int32_t>& prefix, const std::vector<int32_t>& full) {
     return prefix.size() <= full.size() && std::equal(prefix.begin(), prefix.end(), full.begin());
@@ -188,6 +227,7 @@ size_t DiskCacheWriter::count() const {
 }
 
 void DiskCacheWriter::worker_loop() {
+    const BackgroundIoGuard bg_io;
     while (true) {
         Job job;
         {

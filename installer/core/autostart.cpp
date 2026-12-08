@@ -137,6 +137,7 @@ std::string render_launch_agent(const std::string& root) {
            r +
            "</string></dict>\n"
            "  <key>RunAtLoad</key><true/>\n"
+           "  <key>ProcessType</key><string>Utility</string>\n"
            "  <key>StandardOutPath</key><string>" +
            log +
            "</string>\n"

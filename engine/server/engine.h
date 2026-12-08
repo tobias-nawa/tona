@@ -12,6 +12,7 @@
 #include <thread>
 #include <vector>
 
+#include "base/mem_pressure.h"
 #include "gguf/tokenizer.h"
 #include "server/generator.h"
 #include "server/hold_controller.h"
@@ -28,6 +29,11 @@ public:
     int64_t max_ctx() const { return gen_.max_ctx(); }
     // Image encoder of the loaded tower, once at start before the first request; without one, a job with images fails
     void set_image_encoder(std::shared_ptr<vision::ImageEncoder> enc, int width);
+    // Callback invoked asynchronously on sustained critical OS memory pressure while idle.
+    void set_pressure_unload(std::function<void()> on_unload);
+    // Overrides live OS pressure probing for unit tests (enables the hook even under TONA_DETERMINISTIC=1).
+    void set_pressure_test_hook(std::function<mem_pressure::Level()> probe, std::chrono::milliseconds interval,
+                                int critical_unload_ticks = 5);
 
     // State for /status: running requests (engine: the first, active: all), counters, the latest requests
     json status() const;
@@ -86,6 +92,9 @@ private:
     bool preempt_for_waiting();
     bool admit_or_resume();
     void cleanup_parked();
+    bool wait_for_work();
+    std::chrono::milliseconds idle_wait_locked() const;
+    void poll_pressure(bool idle);
 
     Generator& gen_;
     std::unique_ptr<ImageRowCache> image_rows_;  // null: no encoder
@@ -99,6 +108,13 @@ private:
     std::condition_variable cv_;
     std::deque<std::shared_ptr<Job>> q_;
     std::vector<std::shared_ptr<Job>> cur_;  // running or parked right now (under mu_)
+    mem_pressure::OsMonitor pressure_mon_;   // engine thread only
+    mem_pressure::Tracker pressure_tracker_;
+    std::chrono::steady_clock::time_point last_pressure_tick_{};
+    std::chrono::milliseconds pressure_interval_{1000};
+    std::function<void()> pressure_unload_;
+    std::function<mem_pressure::Level()> pressure_probe_;
+    uint64_t pressure_gen_ = 0;  // bumped when pressure_interval_ changes under mu_
     int64_t quantum_ms_ = 5000;
     double yield_ms_ = kPrefillYieldMs;
     int parked_n_ = 0;  // mirror of parked_.size() under mu_ for /status
@@ -106,6 +122,7 @@ private:
     bool poll_idle_ = true;  // the backend wants a tick every 250 ms while idle
     bool auto_preempt_ = true;
     bool slice_admit_ = true;
+    bool pressure_enabled_ = mem_pressure::hook_enabled(env::text("TONA_MEM_PRESSURE"), backend::deterministic());
     std::unique_ptr<HoldController> hold_;  // TONA_CLOCK_HOLD, else null; before th_, the thread uses it
     std::thread th_;
 };

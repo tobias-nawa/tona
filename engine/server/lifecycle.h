@@ -91,6 +91,9 @@ public:
     // already Unloaded). If requests are active, schedules an unload once the last lease ends and returns false.
     bool request_unload();
 
+    // Schedule an asynchronous unload on the lifecycle timer thread once idle (safe to call from Engine::loop()).
+    void schedule_unload();
+
     // Drain active leases and synchronously unload this slot for an exclusive model swap. Suppresses idle-exit
     // triggered by this eviction so swapping models never exits the server. Returns true when Unloaded.
     bool drain_and_unload();

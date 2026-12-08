@@ -95,7 +95,7 @@ FAKE_API Status transcribe_model_load_file(const char* path, const ModelLoadPara
 FAKE_API void transcribe_model_free(Model* model) { delete reinterpret_cast<FakeModel*>(model); }
 
 FAKE_API Status transcribe_session_init(Model* model, const SessionParams* params, Session** out) {
-    if (!model || !params || params->struct_size != sizeof(*params) || !out) return 1;
+    if (!model || !params || params->struct_size != sizeof(*params) || params->n_threads < 1 || !out) return 1;
     auto* m = reinterpret_cast<FakeModel*>(model);
     if (m->path.contains("fail-session")) return 8;
     auto* s = new FakeSession{m, 0};
@@ -144,7 +144,7 @@ FAKE_API Status transcribe_get_speaker_segment(const Session* /*s*/, int /*i*/, 
 // Standalone diarization role API (include/transcribe/diarize.h, v0.6.0+)
 FAKE_API Status transcribe_diarize_session_init(Model* model, const DiarizeSessionParams* params,
                                                 DiarizeSession** out) {
-    if (!model || !params || params->struct_size != sizeof(*params) || !out) return 1;
+    if (!model || !params || params->struct_size != sizeof(*params) || params->n_threads != 1 || !out) return 1;
     auto* m = reinterpret_cast<FakeModel*>(model);
     if (m->path.contains("fail-diar-session")) return 8;
     auto* s = new FakeDiarizeSession{m, false};

@@ -64,4 +64,7 @@ ServerLaunch server_launch(const UnitSpec& u, bool macos, bool windows = false);
 // MemoryMax in bytes for a RAM limit in GB (decimal, as TONA_RAM_GB)
 long long memory_max_bytes(double ram_gb);
 
+// MemoryHigh in bytes (90% of MemoryMax) so the kernel throttles before the OOM killer fires
+long long memory_high_bytes(double ram_gb);
+
 }  // namespace tona::install

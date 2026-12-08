@@ -38,13 +38,21 @@ public:
         ::unlink(path.c_str());
         fd_ = ::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
         ok_ = fd_ >= 0;
+#ifdef __APPLE__
+        if (ok_) (void)::fcntl(fd_, F_NOCACHE, 1);
+#endif
 #endif
     }
     ~NewFile() {
 #ifdef _WIN32
         if (h_ != INVALID_HANDLE_VALUE) CloseHandle(h_);
 #else
-        if (fd_ >= 0) ::close(fd_);
+        if (fd_ >= 0) {
+#ifdef __linux__
+            if (ok_) (void)::posix_fadvise(fd_, 0, 0, POSIX_FADV_DONTNEED);
+#endif
+            ::close(fd_);
+        }
 #endif
     }
     NewFile(const NewFile&) = delete;

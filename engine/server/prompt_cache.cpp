@@ -261,6 +261,18 @@ void Generator::trim_stash() {
     }
 }
 
+std::pair<size_t, size_t> Generator::evict_stash() {
+    if (stash_.empty()) return {0, 0};
+    const size_t before_n = stash_.size();
+    const size_t before_bytes = static_cast<size_t>(stash_held_bytes());
+    while (evict_one()) {
+    }
+    const size_t dropped = before_n - stash_.size();
+    const size_t after_bytes = static_cast<size_t>(stash_held_bytes());
+    const size_t freed = before_bytes > after_bytes ? before_bytes - after_bytes : 0;
+    return {dropped, freed};
+}
+
 // Decides before the copy is made whether a stash fits both the steady-state budget (`budget_bytes` after dedup) and
 // the transient OS RAM reserve (`peak_bytes` during GPU-to-host copy). The reason is logged once per server run.
 bool Generator::can_stash(double budget_bytes, double peak_bytes) {

@@ -25,6 +25,9 @@ ForegroundPlan plan_foreground(const Env& env);
 // The name of the systemd unit a process runs in ("" outside systemd), from the text of /proc/<pid>/cgroup
 std::string own_unit_name(const std::string& cgroup_text);
 
+// systemd cgroup resource-control assignments applied via `systemctl --user set-property --runtime`
+std::string memory_property_args(double ram_gb);
+
 // Applies the plan and replaces this process with the server; returns only on failure (1, message on `err`)
 int run_foreground(const Env& env, std::ostream& err);
 
