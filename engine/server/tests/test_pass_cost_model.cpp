@@ -44,7 +44,7 @@ struct EnvGuard {
     EnvGuard& operator=(const EnvGuard&) = delete;
 };
 
-bool near(double a, double b, double rel_tol) {
+bool is_near(double a, double b, double rel_tol) {
     const double scale = std::max(1.0, std::fabs(b));
     return std::fabs(a - b) <= rel_tol * scale;
 }
@@ -103,13 +103,13 @@ void test_cold_start_with_and_without_prior() {
     PassCostModel with_prior;
     with_prior.configure(&prior, false);
     EXPECT(with_prior.has_backend_prior());
-    EXPECT(near(with_prior.predict_mtp(1, 0), 40.0, 1e-6));
-    EXPECT(near(with_prior.predict_mtp(3, 0), 50.0, 1e-6));  // non-monotonic 45.0 clamped up to 50.0
-    EXPECT(near(with_prior.predict_multi(4, 2, 0), 74.0, 1e-6));
-    EXPECT(near(with_prior.predict_dflash(2, 0), 49.0, 1e-6));
-    EXPECT(near(with_prior.mtp_step_ms(), 2.4, 1e-6));
-    EXPECT(near(with_prior.mtp_fill_ms(), 3.1, 1e-6));
-    EXPECT(near(with_prior.dflash_draft_ms(), 8.5, 1e-6));
+    EXPECT(is_near(with_prior.predict_mtp(1, 0), 40.0, 1e-6));
+    EXPECT(is_near(with_prior.predict_mtp(3, 0), 50.0, 1e-6));  // non-monotonic 45.0 clamped up to 50.0
+    EXPECT(is_near(with_prior.predict_multi(4, 2, 0), 74.0, 1e-6));
+    EXPECT(is_near(with_prior.predict_dflash(2, 0), 49.0, 1e-6));
+    EXPECT(is_near(with_prior.mtp_step_ms(), 2.4, 1e-6));
+    EXPECT(is_near(with_prior.mtp_fill_ms(), 3.1, 1e-6));
+    EXPECT(is_near(with_prior.dflash_draft_ms(), 8.5, 1e-6));
     EXPECT(with_prior.fit().blend == 0.0);
 
     // First 3 samples keep blend == 0 when a backend prior exists (smooth ramp starts at sample 4).
@@ -137,10 +137,10 @@ void test_online_convergence_width_depth_slots() {
     const PassCostFit f0 = no_prior.fit();
     EXPECT(f0.samples == 225);
     EXPECT(f0.blend > 0.95);
-    EXPECT(near(no_prior.predict(1, 1, 512), synth_ms(1, 1, 512), 0.12));
-    EXPECT(near(no_prior.predict(4, 1, 16384), synth_ms(4, 1, 16384), 0.10));
-    EXPECT(near(no_prior.predict(8, 3, 65536), synth_ms(8, 3, 65536), 0.10));
-    EXPECT(near(f0.depth_ms, 0.35, 0.25));
+    EXPECT(is_near(no_prior.predict(1, 1, 512), synth_ms(1, 1, 512), 0.12));
+    EXPECT(is_near(no_prior.predict(4, 1, 16384), synth_ms(4, 1, 16384), 0.10));
+    EXPECT(is_near(no_prior.predict(8, 3, 65536), synth_ms(8, 3, 65536), 0.10));
+    EXPECT(is_near(f0.depth_ms, 0.35, 0.25));
 
     // Also converges cleanly when starting from a wrong backend prior.
     backend::PassCosts slow_prior;
@@ -152,7 +152,7 @@ void test_online_convergence_width_depth_slots() {
     with_prior.configure(&slow_prior, false);
     feed_grid(with_prior, 4);
     check_monotonic(with_prior);
-    EXPECT(near(with_prior.predict(4, 2, 16384), synth_ms(4, 2, 16384), 0.15));
+    EXPECT(is_near(with_prior.predict(4, 2, 16384), synth_ms(4, 2, 16384), 0.15));
 
     // Drafter EMA convergence and pin overrides.
     for (int i = 0; i < 30; ++i) {
@@ -160,9 +160,9 @@ void test_online_convergence_width_depth_slots() {
         EXPECT(no_prior.observe_mtp_fill(3.5));
         EXPECT(no_prior.observe_dflash(9.2));
     }
-    EXPECT(near(no_prior.mtp_step_ms(), 2.8, 0.05));
-    EXPECT(near(no_prior.mtp_fill_ms(), 3.5, 0.05));
-    EXPECT(near(no_prior.dflash_draft_ms(), 9.2, 0.05));
+    EXPECT(is_near(no_prior.mtp_step_ms(), 2.8, 0.05));
+    EXPECT(is_near(no_prior.mtp_fill_ms(), 3.5, 0.05));
+    EXPECT(is_near(no_prior.dflash_draft_ms(), 9.2, 0.05));
 
     no_prior.pin_mtp_step(1.9);
     no_prior.pin_mtp_fill(2.1);
@@ -170,9 +170,9 @@ void test_online_convergence_width_depth_slots() {
     EXPECT(!no_prior.observe_mtp_step(9.0));
     EXPECT(!no_prior.observe_mtp_fill(9.0));
     EXPECT(!no_prior.observe_dflash(25.0));
-    EXPECT(near(no_prior.mtp_step_ms(), 1.9, 1e-6));
-    EXPECT(near(no_prior.mtp_fill_ms(), 2.1, 1e-6));
-    EXPECT(near(no_prior.dflash_draft_ms(), 7.4, 1e-6));
+    EXPECT(is_near(no_prior.mtp_step_ms(), 1.9, 1e-6));
+    EXPECT(is_near(no_prior.mtp_fill_ms(), 2.1, 1e-6));
+    EXPECT(is_near(no_prior.dflash_draft_ms(), 7.4, 1e-6));
 }
 
 void test_outliers_and_invalid_samples() {
@@ -200,7 +200,7 @@ void test_outliers_and_invalid_samples() {
     EXPECT(!m.observe_pass(2, 1, 1024, 1.0));    // impossible glitch (< 0.25x)
     EXPECT(!m.observe_mtp_step(40.0));           // drafter stall (> 4x)
     EXPECT(m.fit().outliers == 3);
-    EXPECT(near(m.predict(2, 1, 1024), before, 1e-9));
+    EXPECT(is_near(m.predict(2, 1, 1024), before, 1e-9));
 }
 
 void test_cache_round_trip_and_invalidation() {
@@ -224,10 +224,10 @@ void test_cache_round_trip_and_invalidation() {
     reader.bind_cache(key, cdir);
     EXPECT(reader.load_cache());
     EXPECT(!reader.dirty());
-    EXPECT(near(reader.predict(4, 2, 16384), writer.predict(4, 2, 16384), 1e-6));
-    EXPECT(near(reader.mtp_step_ms(), writer.mtp_step_ms(), 1e-6));
-    EXPECT(near(reader.mtp_fill_ms(), writer.mtp_fill_ms(), 1e-6));
-    EXPECT(near(reader.dflash_draft_ms(), writer.dflash_draft_ms(), 1e-6));
+    EXPECT(is_near(reader.predict(4, 2, 16384), writer.predict(4, 2, 16384), 1e-6));
+    EXPECT(is_near(reader.mtp_step_ms(), writer.mtp_step_ms(), 1e-6));
+    EXPECT(is_near(reader.mtp_fill_ms(), writer.mtp_fill_ms(), 1e-6));
+    EXPECT(is_near(reader.dflash_draft_ms(), writer.dflash_draft_ms(), 1e-6));
 
     // Model, device, or build mismatch misses cleanly.
     for (const PassCostCacheKey& other : {
@@ -296,11 +296,11 @@ void test_deterministic_freeze_and_recalibration_hooks() {
     EXPECT(!det.observe_dflash(2.0));
     EXPECT(!det.apply_calibration(cal, false));
     EXPECT(!det.save_cache());
-    EXPECT(near(det.predict_mtp(4, 8192), prior.pass[4], 1e-9));
-    EXPECT(near(det.predict_multi(4, 2, 8192), prior.multi[4], 1e-9));
-    EXPECT(near(det.mtp_step_ms(), 1.8, 1e-9));
-    EXPECT(near(det.mtp_fill_ms(), 2.2, 1e-9));
-    EXPECT(near(det.dflash_draft_ms(), 7.0, 1e-9));
+    EXPECT(is_near(det.predict_mtp(4, 8192), prior.pass[4], 1e-9));
+    EXPECT(is_near(det.predict_multi(4, 2, 8192), prior.multi[4], 1e-9));
+    EXPECT(is_near(det.mtp_step_ms(), 1.8, 1e-9));
+    EXPECT(is_near(det.mtp_fill_ms(), 2.2, 1e-9));
+    EXPECT(is_near(det.dflash_draft_ms(), 7.0, 1e-9));
     EXPECT(det.fit().samples == 0);
 
     // Idle recalibration hooks in non-deterministic mode.
@@ -308,10 +308,10 @@ void test_deterministic_freeze_and_recalibration_hooks() {
     live.configure(&prior, false);
     EXPECT(!live.apply_calibration({-1.0, 1.0, 1.0, 0.1, 1.0, 1.0, 5.0, 50, 0, 0.0}, false));
     EXPECT(live.apply_calibration(cal, false));
-    EXPECT(near(live.fit().base_ms, 12.0, 1e-6));
+    EXPECT(is_near(live.fit().base_ms, 12.0, 1e-6));
     live.reset_for_recalibration(true);
     EXPECT(live.fit().samples == 0);
-    EXPECT(near(live.fit().base_ms, 12.0, 1e-6));  // warm start kept
+    EXPECT(is_near(live.fit().base_ms, 12.0, 1e-6));  // warm start kept
     live.reset_for_recalibration(false);
     EXPECT(live.fit().base_ms > 25.0);  // reverted to prior
 }
@@ -426,8 +426,8 @@ void test_generator_online_fit_and_cache_restart() {
         const PassCostFit f = gen.pass_cost_model().fit();
         EXPECT(f.samples >= 6);
         EXPECT(f.blend > 0.7);
-        EXPECT(near(f.mtp_fill_ms, 2.6, 0.15));
-        EXPECT(near(f.mtp_step_ms, 1.9, 0.15));
+        EXPECT(is_near(f.mtp_fill_ms, 2.6, 0.15));
+        EXPECT(is_near(f.mtp_step_ms, 1.9, 0.15));
         learned_pred = gen.pass_cost_model().predict(4, 2, 1024);
         EXPECT(learned_pred > 25.0 && learned_pred < 60.0);
     }  // ~Generator flushes dirty pass-cost cache to disk
@@ -435,14 +435,14 @@ void test_generator_online_fit_and_cache_restart() {
     // Second Generator loads the persisted calibration immediately at startup.
     server::Generator gen2(*model, be, nullptr, tok, chat);
     EXPECT(gen2.pass_cost_model().fit().samples >= 6);
-    EXPECT(near(gen2.pass_cost_model().predict(4, 2, 1024), learned_pred, 1e-6));
+    EXPECT(is_near(gen2.pass_cost_model().predict(4, 2, 1024), learned_pred, 1e-6));
 
     // Verify Generator recalibration hook wrappers (#181).
     gen2.reset_pass_costs_for_recalibration(true);
     EXPECT(gen2.pass_cost_model().fit().samples == 0);
     const PassCostFit cal{14.0, 3.5, 5.0, 0.2, 1.4, 2.0, 5.5, 100, 0, 0.0};
     EXPECT(gen2.apply_pass_cost_calibration(cal, true));
-    EXPECT(near(gen2.pass_cost_model().fit().base_ms, 14.0, 1e-6));
+    EXPECT(is_near(gen2.pass_cost_model().fit().base_ms, 14.0, 1e-6));
 }
 
 }  // namespace
