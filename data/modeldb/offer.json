@@ -125,7 +125,7 @@
       "hw_class": "pc-12gb-vram-32gb-ram",
       "recommended": "inkling-2-mini-iq3_s",
       "alternative": "qwen4-35b-a3b",
-      "reason": "Inkling Mini: highest measured 6-language coding score (64/78, 32/32 tool calls, 60 tok/s decode, 932 tok/s 4K prefill on RTX 4070 Ti 12 GB). Qwen4 35B: C#/TS/Rust alternative (42/78, 124 tok/s decode, 2,356 tok/s 4K prefill on 12 GB VRAM + 32 GB RAM).",
+      "reason": "Inkling Mini: highest measured 6-language coding score (64/78, 32/32 tool calls, 60 tok/s decode, 932 tok/s 4K prefill on RTX 4070 Ti 12 GB). Qwen4 35B: C#/TS/Rust alternative (59/78 with thinking on, 42/78 direct; 124 tok/s decode, 2,356 tok/s 4K prefill on 12 GB VRAM + 32 GB RAM).",
       "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx4070ti.md"
     },
     {
@@ -141,7 +141,7 @@
       "hw_class": "pc-16gb-vram-32gb-ram",
       "recommended": "inkling-2-mini-iq3_s",
       "alternative": "qwen4-35b-a3b",
-      "reason": "Inkling Mini: highest measured 6-language coding score (64/78) and 100% VRAM resident (11.9 GB) on 16 GB VRAM + 32 GB RAM. Qwen4 35B: C#/TS/Rust alternative (42/78, 32/32 tool calls).",
+      "reason": "Inkling Mini: highest measured 6-language coding score (64/78) and 100% VRAM resident (11.9 GB) on 16 GB VRAM + 32 GB RAM. Qwen4 35B: C#/TS/Rust alternative (59/78 with thinking on, 42/78 direct; 32/32 tool calls).",
       "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md"
     },
     {
@@ -173,7 +173,7 @@
       "hw_class": "mac-64gb",
       "recommended": "inkling-2-mini-iq3_s",
       "alternative": "qwen4-35b-a3b",
-      "reason": "Inkling Mini: highest measured 6-language coding score (64/78, 11.9 GB resident). Qwen4 35B: C#/TS/Rust alternative (42/78, 1M context, Apache-2.0); rates scaled from M1 Max 32 GB measurements.",
+      "reason": "Inkling Mini: highest measured 6-language coding score (64/78, 11.9 GB resident). Qwen4 35B: C#/TS/Rust alternative (59/78 with thinking on, 42/78 direct; 1M context, Apache-2.0); rates scaled from M1 Max 32 GB measurements.",
       "source": "research/measurements/2026-12-07-final-sweep-m1max.md"
     },
     {
@@ -505,27 +505,35 @@
           "source": "research/measurements/2026-12-07-multilingual-quality-italian-rtx5090.md"
         },
         {
-          "text": "fastest decode across all GPUs (164 tok/s RTX 4070 Ti, 126 tok/s RX 9060 XT, 391 tok/s RTX 4090, 494 tok/s RTX 5090, 63 tok/s M1 Max) and 32/32 tool calls",
+          "text": "fastest decode across all GPUs (59 tok/s RTX 4060 Ti 8 GB, 164 tok/s RTX 4070 Ti, 126 tok/s RX 9060 XT, 391 tok/s RTX 4090, 494 tok/s RTX 5090, 63 tok/s M1 Max) and 32/32 tool calls",
           "brief": "fastest decode",
           "basis": "measured",
           "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx5090.md"
         },
         {
-          "text": "C# (8/10) and TypeScript (7/10)",
-          "brief": "C#, TypeScript",
+          "text": "58/78 (74.4%) coding with --thinking on (32/78 first-try pass; C# 10/10, TS 8/10, Rust 8/10, Go 7/10, Py 12/18, JS 13/20)",
+          "brief": "58/78 coding (thinking on)",
           "basis": "measured",
-          "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md"
+          "source": "research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md"
         }
       ],
       "weaknesses": [
         {
-          "text": "44.9% overall on the 6-language coding suite (35/78); weaker at Go (2/10) and Python (5/18)",
-          "brief": "Go, Python",
+          "text": "44.9% overall on the 6-language coding suite with thinking off (35/78: Go 2/10, Python 5/18); --thinking on reaches 58/78 at ~4x token cost",
+          "brief": "direct-mode Go, Python",
           "basis": "measured",
-          "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md"
+          "source": "research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md"
         }
       ],
       "rates": [
+        {
+          "context_tokens": 4096,
+          "decode_tps": 59.2,
+          "prefill_tps": 801,
+          "basis": "measured",
+          "note": "RTX 4060 Ti 8 GB + 64 GB RAM, embedded MTP",
+          "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx4060ti.md"
+        },
         {
           "context_tokens": 4096,
           "decode_tps": 164.0,
@@ -659,21 +667,29 @@
           "source": "research/measurements/2026-12-07-multilingual-quality-italian-rtx5090.md"
         },
         {
-          "text": "C# (9/10), TypeScript (8/10), Rust (6/10), 32/32 tool calls, and 1M native context",
-          "brief": "C#, TS, Rust, 1M ctx",
+          "text": "59/78 (75.6%) coding with --thinking on (JS 15/20, C# 10/10, TS 8/10, Rust 8/10, Py 12/18, Go 6/10), 32/32 tool calls, and 1M native context",
+          "brief": "59/78 coding (thinking on), 1M ctx",
           "basis": "measured",
-          "source": "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md"
+          "source": "research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md"
         }
       ],
       "weaknesses": [
         {
-          "text": "34.9 GB total with MTP (needs 32 GB+ host RAM on 12-16 GB PCs or 32 GB+ Macs); Python (7/18) and JavaScript (7/20) with thinking off",
-          "brief": "34.9 GB, Python/JS",
+          "text": "34.9 GB total with MTP (needs 32-64 GB host RAM on 8-16 GB PCs or 32 GB+ Macs); 42/78 coding with thinking off (Python 7/18, JS 7/20)",
+          "brief": "34.9 GB, direct-mode Python/JS",
           "basis": "measured",
           "source": "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md"
         }
       ],
       "rates": [
+        {
+          "context_tokens": 4096,
+          "decode_tps": 45.5,
+          "prefill_tps": 785,
+          "basis": "measured",
+          "note": "RTX 4060 Ti 8 GB + 64 GB RAM, with the MTP drafter",
+          "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx4060ti.md"
+        },
         {
           "context_tokens": 4096,
           "decode_tps": 124.1,
@@ -821,6 +837,14 @@
       "rates": [
         {
           "context_tokens": 4096,
+          "decode_tps": 18.1,
+          "prefill_tps": 660,
+          "basis": "measured",
+          "note": "RTX 4060 Ti 8 GB + 64 GB RAM, with the LiLiCorr drafter",
+          "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx4060ti.md"
+        },
+        {
+          "context_tokens": 4096,
           "decode_tps": 78.3,
           "prefill_tps": 1555,
           "basis": "measured",
@@ -958,7 +982,7 @@
           "source": "research/measurements/2026-12-07-multilingual-quality-italian-rtx5090.md"
         },
         {
-          "text": "11.4 GB + 0.5 GB DSpark runs from 8 GB VRAM via host-RAM expert offload (60 tok/s RTX 4070 Ti, 74 tok/s RX 9060 XT, 191 tok/s RTX 5090)",
+          "text": "11.4 GB + 0.5 GB DSpark runs from 8 GB VRAM via host-RAM expert offload (14 tok/s RTX 4060 Ti 8 GB, 60 tok/s RTX 4070 Ti, 74 tok/s RX 9060 XT, 191 tok/s RTX 5090)",
           "brief": "fits 8-32 GB VRAM",
           "basis": "measured",
           "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx5090.md"
@@ -986,6 +1010,14 @@
           "basis": "measured",
           "note": "RX 9060 XT 16 GB, with the DSpark drafter",
           "source": "research/measurements/2026-12-07-final-sweep-rx9060xt.md"
+        },
+        {
+          "context_tokens": 4096,
+          "decode_tps": 13.6,
+          "prefill_tps": 93,
+          "basis": "measured",
+          "note": "RTX 4060 Ti 8 GB + 64 GB RAM, auto-skip DSpark for loop-core residency",
+          "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx4060ti.md"
         },
         {
           "context_tokens": 4096,
@@ -1133,6 +1165,14 @@
         }
       ],
       "rates": [
+        {
+          "context_tokens": 4096,
+          "decode_tps": 74.7,
+          "prefill_tps": 1060,
+          "basis": "measured",
+          "note": "RTX 4060 Ti 8 GB + 64 GB RAM, no drafter (clean csv prompt)",
+          "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx4060ti.md"
+        },
         {
           "context_tokens": 4096,
           "decode_tps": 115.7,

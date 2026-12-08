@@ -28,27 +28,52 @@
       "zh"
     ],
     "programming": {
-      "Rust": {
-        "level": "good",
-        "evidence": "our eval: 8/22 within 4 attempts on llama.cpp (Q4_K_M), 4/12 on Tona (stopped at 12); the Coder solves 2/22; third party MultiPL-E Rust 0.75 for the base (single-function problems, much easier)",
+      "C#": {
+        "level": "strong",
+        "evidence": "our eval: 10/10 within 4 attempts with --thinking on (9/10 first-try) and 8/10 with thinking off on Exercism C#",
         "sources": [
-          "research/measurements/2026-11-19-rust-go-ornith-bolt.md",
-          "research/measurements/2026-11-19-ornith-tona-rust-go.md",
-          "research/70-ornith-bolt-rust-go.md"
+          "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md",
+          "research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md"
+        ]
+      },
+      "TypeScript": {
+        "level": "strong",
+        "evidence": "our eval: 8/10 within 4 attempts with --thinking on (5/10 first-try) and 7/10 with thinking off on Exercism TypeScript",
+        "sources": [
+          "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md",
+          "research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md"
+        ]
+      },
+      "Rust": {
+        "level": "strong",
+        "evidence": "our eval: 8/10 within 4 attempts with --thinking on (4/10 first-try; 5/10 thinking off) on Exercism Rust",
+        "sources": [
+          "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md",
+          "research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md"
         ]
       },
       "Go": {
-        "level": "unknown",
-        "evidence": "first measurement is partial: 7 of the first 9 exercises within 4 attempts on llama.cpp, stopped at 9/39, no verdict",
+        "level": "good",
+        "evidence": "our eval: 7/10 within 4 attempts with --thinking on (3/10 first-try; 2/10 thinking off) on Exercism Go",
         "sources": [
-          "research/measurements/2026-11-19-rust-go-ornith-bolt.md"
+          "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md",
+          "research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md"
+        ]
+      },
+      "Python": {
+        "level": "good",
+        "evidence": "our eval: 12/18 within 4 attempts with --thinking on (7/18 first-try; 5/18 thinking off) on Exercism Python",
+        "sources": [
+          "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md",
+          "research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md"
         ]
       },
       "JavaScript": {
         "level": "good",
-        "evidence": "third party MultiPL-E 0.90 on the base model (ManniX-ITA CoderX card)",
+        "evidence": "our eval: 13/20 within 4 attempts with --thinking on (4/20 first-try, tying Inkling 2 Mini; 8/20 thinking off) on Exercism JavaScript",
         "sources": [
-          "research/70-ornith-bolt-rust-go.md"
+          "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md",
+          "research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md"
         ]
       }
     }
@@ -102,6 +127,12 @@
     }
   ],
   "hardware_fit": {
+    "pc-8gb": {
+      "fits": "yes",
+      "basis": "measured",
+      "variant": "Q4_K_M",
+      "notes": "RTX 4060 Ti 8 GB + 64 GB RAM (PCIe 3.0 x8): 7.16 GB VRAM, 60/256 expert slots, 19.8 GB pinned RAM, embedded MTP; 59.2 tok/s E2E decode (59.3 csv / 54.5 rust / 59.2 explain), 801 tok/s 4K prefill (tail-borrowed 2048)"
+    },
     "pc-12gb": {
       "fits": "yes",
       "basis": "estimate",
@@ -350,6 +381,44 @@
       "harness": "273 requests of the 7-suite coding and tool-call matrix, decode",
       "unit": "tok/s",
       "date": "2026-12-03"
+    },
+    {
+      "name": "Decode speed on Tona CUDA (RTX 4060 Ti 8 GB, MTP, E2E median)",
+      "score": 59.2,
+      "kind": "ours",
+      "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx4060ti.md",
+      "variant": "Q4_K_M with embedded MTP, 60/256 experts resident, ctx 16384",
+      "harness": "tona-server E2E (5 runs x csv/rust/explain, greedy)",
+      "unit": "tok/s",
+      "date": "2026-12-07"
+    },
+    {
+      "name": "Prefill speed on Tona CUDA (RTX 4060 Ti 8 GB, 4K prompt)",
+      "score": 801,
+      "kind": "ours",
+      "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx4060ti.md",
+      "variant": "Q4_K_M, tail-borrowed 2048-token prefill, 8 GB VRAM / 64 GB RAM",
+      "harness": "tona-cuda-bench (5 warm rounds, 4096p)",
+      "unit": "tok/s",
+      "date": "2026-12-07"
+    },
+    {
+      "name": "Tool-call JSON (32 prompts, thinking on)",
+      "score": "32/32",
+      "kind": "ours",
+      "source": "research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md",
+      "variant": "Q4_K_M with embedded MTP on Tona, --thinking on, greedy",
+      "harness": "bench/agent/toolcall32.py",
+      "date": "2026-12-08"
+    },
+    {
+      "name": "Exercism coding total (6 languages, 78 tasks, thinking on)",
+      "score": "58/78",
+      "kind": "ours",
+      "source": "research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md",
+      "variant": "Q4_K_M with embedded MTP on Tona, --thinking on (Py 12/18, JS 13/20, TS 8/10, Rust 8/10, Go 7/10, C# 10/10; pass@1 32/78)",
+      "harness": "bench/polyglot",
+      "date": "2026-12-08"
     }
   ],
   "soft": {
@@ -427,7 +496,7 @@
   },
   "tona_fit": {
     "verdict": "offer",
-    "reason": "Primary multilingual knowledge and fast dual-task model: 90.0% across 550 DE/EN/FR/ES/IT items (91.8% DE, 92.7% EN, 88.2% FR, 91.8% ES, 85.5% IT), 97.0% web search, 32/32 tool calls, and fastest decode across all GPUs (164 tok/s RTX 4070 Ti, 126 tok/s RX 9060 XT, 391 tok/s RTX 4090, 494 tok/s RTX 5090, 63 tok/s M1 Max).",
+    "reason": "Primary multilingual knowledge and fast dual-task model: 90.0% across 550 DE/EN/FR/ES/IT items (91.8% DE, 92.7% EN, 88.2% FR, 91.8% ES, 85.5% IT), 97.0% web search, 58/78 coding with --thinking on (32/78 first-try pass; 35/78 direct), 32/32 tool calls, and fastest decode across all GPUs (59 tok/s RTX 4060 Ti 8 GB, 164 tok/s RTX 4070 Ti, 126 tok/s RX 9060 XT, 391 tok/s RTX 4090, 494 tok/s RTX 5090, 63 tok/s M1 Max).",
     "blockers": []
   },
   "sources": [
@@ -508,6 +577,24 @@
       "kind": "own",
       "checked": "2026-12-07",
       "note": "RTX 5090 32 GB sweep"
+    },
+    {
+      "url": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md",
+      "kind": "own",
+      "checked": "2026-12-03",
+      "note": "symmetric 110-task coding and tool-call matrix (thinking off)"
+    },
+    {
+      "url": "research/measurements/2026-12-07-cuda-final-sweep-rtx4060ti.md",
+      "kind": "own",
+      "checked": "2026-12-07",
+      "note": "RTX 4060 Ti 8 GB / 64 GB RAM CUDA sweep"
+    },
+    {
+      "url": "research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md",
+      "kind": "own",
+      "checked": "2026-12-08",
+      "note": "symmetric 110-task thinking-on coding and tool-call evaluation"
     }
   ],
   "open_questions": [
@@ -519,5 +606,5 @@
     "Do the launch tool-call and looping complaints still hold with a fixed MTP shard, no KV quantization and no speculative decoding? Check: our own agent eval on Tona (planned in the ticket).",
     "Per-language quality and independent coding evidence: the Aider polyglot board is stale (mirrors: last update 2025-11-20, no entry for any model of this database), LiveCodeBench and swebench.com publish no per-language numbers for it that we could retrieve. Check: our own Exercism polyglot run per language."
   ],
-  "last_checked": "2026-12-07"
+  "last_checked": "2026-12-08"
 }
