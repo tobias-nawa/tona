@@ -148,3 +148,121 @@ func TestLinuxTrayProbe(t *testing.T) {
 		t.Fatal("expected headless tray unavailable")
 	}
 }
+
+func TestFormatGDBusNotifyArgs(t *testing.T) {
+	n := Notification{
+		Title:   `-1 Check C:\Users\alice\report.txt`,
+		Body:    "Don't miss \"Q4\"\nLine 2\r\nLine 3",
+		Actions: DefaultActions,
+	}
+	args := formatGDBusNotifyArgs("Tona's App", n)
+
+	sepIdx := -1
+	for i, a := range args {
+		if a == "--" {
+			sepIdx = i
+			break
+		}
+	}
+	if sepIdx != 8 {
+		t.Fatalf("expected '--' option separator at index 8 (after --method), got %d in %#v", sepIdx, args)
+	}
+	if args[sepIdx-1] != "org.freedesktop.Notifications.Notify" {
+		t.Fatalf("expected method name before '--', got %q", args[sepIdx-1])
+	}
+
+	pos := args[sepIdx+1:]
+	if len(pos) != 8 {
+		t.Fatalf("expected 8 positional Notify arguments after '--', got %d: %#v", len(pos), pos)
+	}
+	if pos[0] != `'Tona\'s App'` {
+		t.Fatalf("unexpected quoted appName: %q", pos[0])
+	}
+	if pos[1] != "0" || pos[2] != "tona" {
+		t.Fatalf("unexpected replaces_id/icon: %q %q", pos[1], pos[2])
+	}
+	wantTitle := `'-1 Check C:\\Users\\alice\\report.txt'`
+	if pos[3] != wantTitle {
+		t.Fatalf("title mismatch:\ngot:  %q\nwant: %q", pos[3], wantTitle)
+	}
+	wantBody := `'Don\'t miss "Q4"\nLine 2\r\nLine 3'`
+	if pos[4] != wantBody {
+		t.Fatalf("body mismatch:\ngot:  %q\nwant: %q", pos[4], wantBody)
+	}
+	if !strings.Contains(pos[5], `'open', 'Open'`) || !strings.Contains(pos[5], `'done', 'Done'`) {
+		t.Fatalf("unexpected actions argument: %q", pos[5])
+	}
+	if pos[7] != "-1" {
+		t.Fatalf("expected expire_timeout -1 after '--', got %q", pos[7])
+	}
+
+	emptyActions := formatGDBusNotifyArgs("Tona", Notification{Title: "Hi", Body: "Done"})
+	if emptyActions[sepIdx+6] != "@as []" {
+		t.Fatalf("expected empty actions '@as []', got %q", emptyActions[sepIdx+6])
+	}
+}
+
+func TestGVariantStringEscaping(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{name: "plain", in: "Tona", want: `'Tona'`},
+		{name: "empty", in: "", want: `''`},
+		{name: "windows_path", in: `C:\Users\alice\docs\plan.md`, want: `'C:\\Users\\alice\\docs\\plan.md'`},
+		{name: "quotes", in: `It's "ready"`, want: `'It\'s "ready"'`},
+		{name: "newlines", in: "a\nb\r\nc\rd", want: `'a\nb\r\nc\rd'`},
+		{name: "leading_dash", in: "-1 --flag", want: `'-1 --flag'`},
+		{name: "control_chars", in: "ok\x00\x07!", want: `'ok!'`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := gvariantString(tc.in); got != tc.want {
+				t.Fatalf("gvariantString(%q) = %q, want %q", tc.in, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestParseActionInvokedLine(t *testing.T) {
+	valid := []struct {
+		line   string
+		wantID string
+		wantOp string
+	}{
+		{
+			line:   "/org/freedesktop/Notifications: org.freedesktop.Notifications.ActionInvoked (uint32 42, 'done')",
+			wantID: "42",
+			wantOp: "done",
+		},
+		{
+			line:   "/org/freedesktop/Notifications: org.freedesktop.Notifications.ActionInvoked (uint32 7, 'later')",
+			wantID: "7",
+			wantOp: "later",
+		},
+		{
+			line:   "/org/freedesktop/Notifications: org.freedesktop.Notifications.ActionInvoked (uint32 108, 'open')",
+			wantID: "108",
+			wantOp: "open",
+		},
+	}
+	for _, tc := range valid {
+		id, act, ok := parseActionInvokedLine(tc.line)
+		if !ok || id != tc.wantID || act != tc.wantOp {
+			t.Fatalf("parseActionInvokedLine(%q) = (%q, %q, %v), want (%q, %q, true)",
+				tc.line, id, act, ok, tc.wantID, tc.wantOp)
+		}
+	}
+
+	ignored := []string{
+		"/org/freedesktop/Notifications: org.freedesktop.Notifications.NotificationClosed (uint32 42, uint32 2)",
+		"",
+		"ActionInvoked (uint32 notanumber, 'open')",
+	}
+	for _, line := range ignored {
+		if _, _, ok := parseActionInvokedLine(line); ok {
+			t.Fatalf("expected line to be ignored: %q", line)
+		}
+	}
+}

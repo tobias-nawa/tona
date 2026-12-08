@@ -144,3 +144,31 @@ func TestOSAScriptAndTooltipBuilders(t *testing.T) {
 		t.Fatalf("unexpected paused tooltip: %q", got)
 	}
 }
+
+func TestIsInteractiveWindowsSession(t *testing.T) {
+	cases := []struct {
+		name        string
+		sessionID   uint32
+		sessionOK   bool
+		sessionName string
+		want        bool
+	}{
+		{name: "win11_session1_empty_env", sessionID: 1, sessionOK: true, sessionName: "", want: true},
+		{name: "rdp_session2", sessionID: 2, sessionOK: true, sessionName: "RDP-Tcp#1", want: true},
+		{name: "service_session0", sessionID: 0, sessionOK: true, sessionName: "Services", want: false},
+		{name: "service_session0_overrides_env", sessionID: 0, sessionOK: true, sessionName: "Console", want: false},
+		{name: "fallback_console", sessionID: 0, sessionOK: false, sessionName: "Console", want: true},
+		{name: "fallback_services", sessionID: 0, sessionOK: false, sessionName: "Services", want: false},
+		{name: "fallback_services_case", sessionID: 0, sessionOK: false, sessionName: "services", want: false},
+		{name: "fallback_empty", sessionID: 0, sessionOK: false, sessionName: "", want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := isInteractiveWindowsSession(tc.sessionID, tc.sessionOK, tc.sessionName)
+			if got != tc.want {
+				t.Fatalf("isInteractiveWindowsSession(%d, %v, %q) = %v, want %v",
+					tc.sessionID, tc.sessionOK, tc.sessionName, got, tc.want)
+			}
+		})
+	}
+}

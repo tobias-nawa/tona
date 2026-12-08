@@ -180,21 +180,29 @@ func formatGDBusNotifyArgs(appName string, n Notification) []string {
 	if len(actParts) > 0 {
 		actionsArg = "[" + strings.Join(actParts, ", ") + "]"
 	}
+	// Separate gdbus options from positional D-Bus arguments with "--" so
+	// negative expire timeouts (-1) and titles starting with "-" are not
+	// parsed as CLI flags by GLib GOptionContext.
 	return []string{
 		"call", "--session",
 		"--dest", "org.freedesktop.Notifications",
 		"--object-path", "/org/freedesktop/Notifications",
 		"--method", "org.freedesktop.Notifications.Notify",
-		appName, "0", "tona",
-		cleanControlChars(n.Title), cleanControlChars(n.Body),
+		"--",
+		gvariantString(appName), "0", "tona",
+		gvariantString(n.Title), gvariantString(n.Body),
 		actionsArg, `{'urgency': <byte 1>}`, "-1",
 	}
 }
 
 func gvariantString(s string) string {
-	escaped := strings.ReplaceAll(cleanControlChars(s), `\`, `\\`)
-	escaped = strings.ReplaceAll(escaped, `'`, `\'`)
-	return "'" + escaped + "'"
+	repl := strings.NewReplacer(
+		`\`, `\\`,
+		`'`, `\'`,
+		"\n", `\n`,
+		"\r", `\r`,
+	)
+	return "'" + cleanControlChars(repl.Replace(s)) + "'"
 }
 
 func parseGDBusNotifyID(out string) string {

@@ -8,26 +8,62 @@ import (
 	"context"
 	"os"
 	"sync"
+	"syscall"
+	"unsafe"
+)
+
+var (
+	kernel32DLL              = syscall.NewLazyDLL("kernel32.dll")
+	procGetCurrentProcessID  = kernel32DLL.NewProc("GetCurrentProcessId")
+	procProcessIDToSessionID = kernel32DLL.NewProc("ProcessIdToSessionId")
 )
 
 type windowsTray struct {
-	getenv    func(string) string
-	mu        sync.RWMutex
-	available bool
-	status    TrayStatus
+	getSessionID func() (uint32, bool)
+	getenv       func(string) string
+	mu           sync.RWMutex
+	available    bool
+	status       TrayStatus
 }
 
 // NewOSTray checks interactive Windows desktop session availability (gracefully no-ops in headless/service sessions).
 func NewOSTray() Tray {
-	return &windowsTray{getenv: os.Getenv}
+	return &windowsTray{
+		getSessionID: currentWindowsSessionID,
+		getenv:       os.Getenv,
+	}
 }
 
 func (t *windowsTray) Start(_ context.Context) error {
-	session := t.getenv("SESSIONNAME")
+	var sid uint32
+	var ok bool
+	if t.getSessionID != nil {
+		sid, ok = t.getSessionID()
+	}
+	var sessionName string
+	if t.getenv != nil {
+		sessionName = t.getenv("SESSIONNAME")
+	}
 	t.mu.Lock()
-	t.available = session != "" && session != "Services"
+	t.available = isInteractiveWindowsSession(sid, ok, sessionName)
 	t.mu.Unlock()
 	return nil
+}
+
+func currentWindowsSessionID() (uint32, bool) {
+	if err := procGetCurrentProcessID.Find(); err != nil {
+		return 0, false
+	}
+	if err := procProcessIDToSessionID.Find(); err != nil {
+		return 0, false
+	}
+	pid, _, _ := procGetCurrentProcessID.Call()
+	var sessionID uint32
+	r1, _, _ := procProcessIDToSessionID.Call(pid, uintptr(unsafe.Pointer(&sessionID)))
+	if r1 == 0 {
+		return 0, false
+	}
+	return sessionID, true
 }
 
 func (t *windowsTray) SetStatus(status TrayStatus) {
