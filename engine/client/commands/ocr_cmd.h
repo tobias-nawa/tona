@@ -1,0 +1,15 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// tona ocr <file> [--format markdown|text|json|doclang] [--out FILE] [--model ID] [--url URL]
+#pragma once
+
+#include <string>
+#include <vector>
+
+#include "client/commands/commands.h"
+
+namespace tona::client {
+
+int run_ocr(const std::vector<std::string>& args, const Env& env, Io& io);
+
+}  // namespace tona::client

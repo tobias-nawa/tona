@@ -29,7 +29,7 @@ Run exec(const std::vector<std::string>& args) {
 
 void expect_core_commands(const std::string& script) {
     for (const char* cmd :
-         {"setup", "status", "api", "models", "use", "config", "doctor", "transcribe", "update", "completions"})
+         {"setup", "status", "api", "models", "use", "config", "doctor", "transcribe", "ocr", "update", "completions"})
         EXPECT(script.contains(cmd));
 }
 

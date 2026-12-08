@@ -59,6 +59,7 @@ Other hardware: tell your coding agent "optimize Tona for my hardware" ([docs/co
 | `tona models` / `models get` / `use` | list, download, or switch models |
 | `tona config` / `licence` / `accept` | settings and model licenses |
 | `tona transcribe <file>` | transcribe audio to text locally (`--format`, `--language`, `--diarize`, `--out`) |
+| `tona ocr <file>` | run local OCR on an image or PDF (`--format markdown\|text\|json\|doclang`, `--out`, `--model`) |
 | `tona cache clear` / `status` | inspect or clear Lookback's local session summary cache |
 | `tona claude` / `opencode` / `junie` / `pi` | launch a coding agent against the local server in the current folder |
 | `tona update` | check for a release, install it, restart, or roll back |

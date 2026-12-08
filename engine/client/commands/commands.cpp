@@ -38,8 +38,8 @@ ServerView fetch_server_view(const std::string& url) {
 
 bool is_command(const std::string& word) {
     static constexpr const char* kWords[] = {
-        "status", "api",    "models",     "licence", "license",     "accept", "use",    "config",
-        "doctor", "detect", "transcribe", "cache",   "completions", "help",   "--help", "-h",
+        "status", "api",        "models", "licence", "license",     "accept", "use",    "config", "doctor",
+        "detect", "transcribe", "ocr",    "cache",   "completions", "help",   "--help", "-h",
     };
     return std::any_of(std::begin(kWords), std::end(kWords), [&](const char* w) { return word == w; });
 }
@@ -79,6 +79,8 @@ std::string usage_text() {
            "  tona transcribe <file|-> [--model ID] [--language CODE] [--format text|json|verbose_json|srt|vtt] "
            "[--diarize] [--out FILE]\n"
            "                               transcribe speech to text via the local server (optional speaker labels)\n"
+           "  tona ocr <file> [--format markdown|text|json|doclang] [--out FILE] [--model ID]\n"
+           "                               run local OCR on an image or PDF via the local server\n"
            "  tona cache clear|status [--json]\n"
            "                               inspect or clear Lookback's local session summary cache\n"
            "  tona claude|opencode|junie|pi [dir]   start an agent against the server (project folder optional)\n"
@@ -274,6 +276,7 @@ int dispatch_more(const std::string& word, const std::vector<std::string>& rest,
     if (word == "doctor") return run_doctor(rest, env, svc, io);
     if (word == "detect") return run_detect(env, rest, io);
     if (word == "transcribe") return run_transcribe(rest, env, io);
+    if (word == "ocr") return run_ocr(rest, env, io);
     if (word == "cache") return run_cache(rest, io);
     if (word == "completions") return run_completions(rest, io);
     *io.err << "tona: unknown command '" << word << "'\n" << usage_text();
