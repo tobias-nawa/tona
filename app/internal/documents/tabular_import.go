@@ -31,7 +31,7 @@ type TabularBill struct {
 	Items         []LineItem
 }
 
-// ParseTabularBill parses a CSV, TSV, or XLSX bill directly without calling a PDF parser (#282).
+// ParseTabularBill parses a CSV, TSV, XLSX, or ODS bill directly without calling a PDF parser (#282).
 func ParseTabularBill(filename string, data []byte) (TabularBill, error) {
 	ext := strings.ToLower(filepath.Ext(filename))
 	var rows [][]string
@@ -41,6 +41,8 @@ func ParseTabularBill(filename string, data []byte) (TabularBill, error) {
 		rows, err = ParseTabularCSV(data, ext == ".tsv")
 	case ".xlsx":
 		rows, err = ParseTabularXLSX(data)
+	case ".ods":
+		rows, err = parseTabularODS(data)
 	default:
 		return TabularBill{}, fmt.Errorf("unsupported tabular format %q", ext)
 	}

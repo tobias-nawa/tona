@@ -12,6 +12,8 @@ import (
 	"io"
 	"path/filepath"
 	"strings"
+
+	"github.com/tobias-nawa/tona/app/internal/extract"
 )
 
 const (
@@ -39,14 +41,14 @@ type Sheet struct {
 // IsSpreadsheet reports whether filename has a supported spreadsheet extension.
 func IsSpreadsheet(filename string) bool {
 	switch strings.ToLower(filepath.Ext(filename)) {
-	case ".xlsx", ".xlsm", ".csv", ".tsv":
+	case ".xlsx", ".xlsm", ".ods", ".csv", ".tsv":
 		return true
 	default:
 		return false
 	}
 }
 
-// ParseWorkbook parses an .xlsx, .xlsm, .csv, or .tsv file into worksheets using only the Go standard library.
+// ParseWorkbook parses an .xlsx, .xlsm, .ods, .csv, or .tsv file into worksheets using only the Go standard library.
 func ParseWorkbook(filename string, data []byte) (*Workbook, error) {
 	if len(data) == 0 {
 		return nil, errors.New("spreadsheet is empty")
@@ -68,6 +70,16 @@ func ParseWorkbook(filename string, data []byte) (*Workbook, error) {
 		sheets, err := parseXLSX(data)
 		if err != nil {
 			return nil, err
+		}
+		return &Workbook{File: base, Sheets: sheets}, nil
+	case ".ods":
+		rawSheets, err := extract.ExtractODSSheets(data)
+		if err != nil {
+			return nil, err
+		}
+		sheets := make([]Sheet, 0, len(rawSheets))
+		for _, rs := range rawSheets {
+			sheets = append(sheets, sheetFromRows(rs.Name, rs.Rows))
 		}
 		return &Workbook{File: base, Sheets: sheets}, nil
 	default:

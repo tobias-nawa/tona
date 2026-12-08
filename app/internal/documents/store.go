@@ -138,11 +138,12 @@ type Store struct {
 	root          string
 	db            *sql.DB
 	gen           atomic.Uint64
-	Extractor     Extractor    // optional LLM field extractor (#278); falls back to heuristics when nil
-	QueryPlanner  QueryPlanner // optional LLM QueryPlan generator (#281); falls back to InferQueryPlan when nil
-	OCR           OCRClient    // optional vision OCR client (#274/#275); degrades gracefully when nil or unavailable
-	Index         SearchIndex  // optional shared search index (#279)
-	DeadlinesSink DeadlineSink // optional reminder sink into schedule.Store (#280)
+	Extractor     Extractor        // optional LLM field extractor (#278); falls back to heuristics when nil
+	QueryPlanner  QueryPlanner     // optional LLM QueryPlan generator (#281); falls back to InferQueryPlan when nil
+	OCR           OCRClient        // optional vision OCR client (#274/#275); degrades gracefully when nil or unavailable
+	Transcriber   AudioTranscriber // optional speech-to-text client for audio uploads; degrades cleanly when nil
+	Index         SearchIndex      // optional shared search index (#279)
+	DeadlinesSink DeadlineSink     // optional reminder sink into schedule.Store (#280)
 }
 
 // Open initializes the documents directory, Inbox/, .tona/, and .tona/documents.db.

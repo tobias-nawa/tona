@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/tobias-nawa/tona/parse/internal/doc"
+	"github.com/tobias-nawa/tona/parse/internal/office"
 	"github.com/tobias-nawa/tona/parse/internal/pdf"
 	"github.com/tobias-nawa/tona/parse/internal/sandbox"
 	"github.com/tobias-nawa/tona/parse/internal/sheet"
@@ -49,7 +50,7 @@ func main() {
 func run(args []string, in io.Reader, out, errOut io.Writer) int {
 	fs := flag.NewFlagSet("tona-parse", flag.ContinueOnError)
 	fs.SetOutput(errOut)
-	kind := fs.String("kind", "", "pdf, xlsx, ods or csv")
+	kind := fs.String("kind", "", "pdf, xlsx, ods, csv, docx, pptx, odt, odp, rtf or epub")
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
 	}
@@ -83,7 +84,7 @@ func run(args []string, in io.Reader, out, errOut io.Writer) int {
 	return 0
 }
 
-var errKind = errors.New("--kind must be pdf, xlsx, ods or csv")
+var errKind = errors.New("--kind must be pdf, xlsx, ods, csv, docx, pptx, odt, odp, rtf or epub")
 
 func parse(kind string, data []byte, deadline time.Time) (*doc.Result, error) {
 	switch kind {
@@ -98,6 +99,18 @@ func parse(kind string, data []byte, deadline time.Time) (*doc.Result, error) {
 		return sheet.ParseODS(data)
 	case "csv":
 		return sheet.ParseCSV(data)
+	case "docx":
+		return office.ParseDOCX(data)
+	case "pptx":
+		return office.ParsePPTX(data)
+	case "odt":
+		return office.ParseODT(data)
+	case "odp":
+		return office.ParseODP(data)
+	case "rtf":
+		return office.ParseRTF(data)
+	case "epub":
+		return office.ParseEPUB(data)
 	}
 	return nil, errKind
 }

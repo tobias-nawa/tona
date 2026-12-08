@@ -318,7 +318,7 @@ func (s *Store) attachTabularToPDF(pdfDoc Document, origName string, data []byte
 
 func isTabularExt(name string) bool {
 	switch strings.ToLower(filepath.Ext(name)) {
-	case ".csv", ".tsv", ".xlsx":
+	case ".csv", ".tsv", ".xlsx", ".ods":
 		return true
 	default:
 		return false

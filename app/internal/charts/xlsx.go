@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/tobias-nawa/tona/app/internal/extract"
 )
 
 type xlsxSheetMeta struct {
@@ -21,6 +23,9 @@ type xlsxSheetMeta struct {
 }
 
 func parseXLSX(data []byte) ([]Sheet, error) {
+	if extract.IsEncryptedOffice(data) {
+		return nil, extract.ErrPasswordProtected
+	}
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return nil, fmt.Errorf("open xlsx: %w", err)

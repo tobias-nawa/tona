@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/tobias-nawa/tona/app/internal/extract"
 	"github.com/tobias-nawa/tona/app/internal/sources"
 )
 
@@ -77,7 +78,7 @@ func (s *api) sourceUpload(w http.ResponseWriter, r *http.Request) {
 	_ = rc.SetReadDeadline(time.Now().Add(5 * time.Minute))
 	defer func() { _ = rc.SetReadDeadline(time.Time{}) }()
 	body := http.MaxBytesReader(w, r.Body, sources.MaxFileBytes+1)
-	src, err := s.cfg.Sources.Add(r.URL.Query().Get("name"), sources.Uploaded, "Uploaded from this PC", body)
+	src, err := s.cfg.Sources.AddContext(r.Context(), r.URL.Query().Get("name"), sources.Uploaded, "Uploaded from this PC", body)
 	var tooBig *http.MaxBytesError
 	if errors.As(err, &tooBig) {
 		err = sources.ErrTooLarge
@@ -183,6 +184,10 @@ func sourceError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusRequestEntityTooLarge, "too_large", "A file can be 50 MiB at most.")
 	case errors.Is(err, sources.ErrFull):
 		writeError(w, http.StatusConflict, "full", "There are 2000 sources. Delete some first.")
+	case errors.Is(err, extract.ErrPasswordProtected):
+		writeError(w, http.StatusBadRequest, "password_protected", "Password-protected file.")
+	case errors.Is(err, extract.ErrZipBomb):
+		writeError(w, http.StatusBadRequest, "unsafe_archive", "Archive exceeds safe decompression limits.")
 	default:
 		log.Printf("sources: %v", err)
 		writeError(w, http.StatusInternalServerError, "store", "tona-app could not save the source.")

@@ -20,12 +20,18 @@ import (
 // Kind is a document type tona-parse reads.
 type Kind string
 
-// The kinds of step 1.
+// Supported document kinds for tona-parse.
 const (
 	PDF  Kind = "pdf"
 	XLSX Kind = "xlsx"
 	ODS  Kind = "ods"
 	CSV  Kind = "csv"
+	DOCX Kind = "docx"
+	PPTX Kind = "pptx"
+	ODT  Kind = "odt"
+	ODP  Kind = "odp"
+	RTF  Kind = "rtf"
+	EPUB Kind = "epub"
 )
 
 const (
@@ -57,6 +63,18 @@ func KindOf(name string) (kind Kind, ok bool) {
 		return ODS, true
 	case "csv", "tsv":
 		return CSV, true
+	case "docx":
+		return DOCX, true
+	case "pptx":
+		return PPTX, true
+	case "odt":
+		return ODT, true
+	case "odp":
+		return ODP, true
+	case "rtf":
+		return RTF, true
+	case "epub":
+		return EPUB, true
 	}
 	return "", false
 }

@@ -6,6 +6,7 @@
 package sources
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -82,14 +83,18 @@ type Index interface {
 	Purge(id string) error
 }
 
+// TranscribeFunc transcribes an uploaded audio source into searchable text.
+type TranscribeFunc func(ctx context.Context, filename, mime string, data []byte) (string, error)
+
 // Store is the folder of all sources. The zero value is not usable; call Open.
 type Store struct {
-	mu    sync.Mutex
-	dir   string
-	Index Index
-	max   int // most sources; MaxSources except in tests
-	now   func() time.Time
-	metas map[string]Source
+	mu          sync.Mutex
+	dir         string
+	Index       Index
+	Transcriber TranscribeFunc
+	max         int // most sources; MaxSources except in tests
+	now         func() time.Time
+	metas       map[string]Source
 }
 
 // Open creates the folder (mode 0700) and removes what an interrupted upload left behind.
@@ -168,12 +173,18 @@ func CleanName(name string) (string, error) {
 // Add stores an upload read from r (at most MaxFileBytes) and returns its metadata. origin is shown in the detail
 // view: "Uploaded from this PC" or the address a fetch came from.
 func (s *Store) Add(name, kind, origin string, r io.Reader) (Source, error) {
+	return s.AddContext(context.Background(), name, kind, origin, r)
+}
+
+// AddContext stores an upload with request context for optional audio transcription and returns its metadata.
+func (s *Store) AddContext(ctx context.Context, name, kind, origin string, r io.Reader) (Source, error) {
 	name, err := CleanName(name)
 	if err != nil {
 		return Source{}, err
 	}
 	s.mu.Lock()
 	full := len(s.metas) >= s.max
+	transcriber := s.Transcriber
 	s.mu.Unlock()
 	if full {
 		return Source{}, ErrFull
@@ -189,7 +200,10 @@ func (s *Store) Add(name, kind, origin string, r io.Reader) (Source, error) {
 	if err != nil {
 		return Source{}, err
 	}
-	text, hasText := textOf(name, data)
+	text, hasText, err := extractSourceText(ctx, name, data, transcriber)
+	if err != nil {
+		return Source{}, err
+	}
 	if err := s.writeFiles(id, data, text, hasText); err != nil {
 		_ = os.RemoveAll(filepath.Join(s.dir, id))
 		return Source{}, err

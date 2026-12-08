@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tobias-nawa/tona/app/internal/extract"
 	"github.com/tobias-nawa/tona/app/internal/parseclient"
 )
 
@@ -77,14 +78,14 @@ func (s *Store) Retry(ctx context.Context, id string, parser Parser) (Document, 
 }
 
 func (s *Store) process(ctx context.Context, d Document, data []byte, parser Parser, summary string) (Document, error) {
-	pages, err := extractPages(ctx, d.OrigName, data, parser)
+	pages, meta, err := s.extractDocPages(ctx, d.OrigName, data, parser)
 	if err != nil {
 		return s.failDoc(d, err)
 	}
 	ocrDegraded := s.runOCRStep(ctx, &d, data, pages)
 	fullText := joinPageText(d.Pages)
 	d.textSimHash, _ = TextSimHash(fullText)
-	s.applyExtraction(ctx, &d, fullText)
+	s.applyExtraction(ctx, &d, fullText, meta)
 	if ocrDegraded {
 		d.Uncertain = cleanList(append(d.Uncertain, "ocr"))
 	}
@@ -143,7 +144,7 @@ func (s *Store) failDoc(d Document, err error) (Document, error) {
 	return d, nil
 }
 
-func (s *Store) applyExtraction(ctx context.Context, d *Document, fullText string) {
+func (s *Store) applyExtraction(ctx context.Context, d *Document, fullText string, meta *extract.StructuredMeta) {
 	schemas, _ := s.Schemas()
 	prop := proposeFields(d.OrigName, d.Pages)
 	raw := heuristicRawFields(prop, fullText)
@@ -151,6 +152,7 @@ func (s *Store) applyExtraction(ctx context.Context, d *Document, fullText strin
 
 	d.Title, d.DocType, d.DocDate = prop.title, prop.docType, prop.docDate
 	d.Sender, d.Amount, d.Currency, d.Deadline, d.Tags = prop.sender, prop.amount, prop.currency, prop.deadline, prop.tags
+	applyStructuredMeta(d, raw, meta)
 	d.DeadlineCalc = ""
 	d.DuplicateOf, d.DuplicateKind, d.DuplicateScore = "", "", 0
 

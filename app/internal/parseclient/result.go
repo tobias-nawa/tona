@@ -52,6 +52,7 @@ type Page struct {
 	NeedsOCR    bool    `json:"needs_ocr,omitempty"`
 	ImageMime   string  `json:"image_mime,omitempty"`
 	ImageBase64 string  `json:"image_base64,omitempty"`
+	OCRContext  string  `json:"ocr_context,omitempty"`
 }
 
 // Sheet is one worksheet: rows of cell texts, empty rows dropped.

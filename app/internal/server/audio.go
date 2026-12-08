@@ -16,7 +16,7 @@ import (
 var langPattern = regexp.MustCompile(`^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})?$`)
 
 var audioExts = map[string]bool{
-	".wav": true, ".mp3": true, ".m4a": true, ".ogg": true, ".flac": true, ".mp4": true, ".webm": true,
+	".wav": true, ".mp3": true, ".m4a": true, ".ogg": true, ".opus": true, ".flac": true, ".mp4": true, ".webm": true,
 }
 
 func (s *api) audioRoutes(mux *http.ServeMux) {

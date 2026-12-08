@@ -232,7 +232,7 @@ func TestWatchdogEndsAHungProcess(t *testing.T) {
 
 func TestUsageErrors(t *testing.T) {
 	bin := probeBinary(t)
-	if o := start(t, bin, []byte("x"), "--kind", "docx"); o.code != exitUsage {
+	if o := start(t, bin, []byte("x"), "--kind", "unknown"); o.code != exitUsage {
 		t.Errorf("unknown kind: %v", o)
 	}
 	if o := start(t, bin, []byte("not a pdf"), "--kind", "pdf"); o.code != exitFailed || o.stdout != "" {

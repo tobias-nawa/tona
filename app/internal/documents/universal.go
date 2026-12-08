@@ -1,0 +1,210 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+package documents
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"github.com/tobias-nawa/tona/app/internal/engine"
+	"github.com/tobias-nawa/tona/app/internal/extract"
+	"github.com/tobias-nawa/tona/app/internal/parseclient"
+)
+
+// AudioTranscriber converts uploaded audio bytes into searchable text using the local transcription engine.
+type AudioTranscriber interface {
+	TranscribeAudio(ctx context.Context, filename, mime string, data []byte) (string, error)
+}
+
+// ModelTranscriber calls tona-server's OpenAI-compatible POST /v1/audio/transcriptions endpoint.
+type ModelTranscriber struct {
+	Client *engine.Client
+}
+
+// TranscribeAudio submits audio bytes to /v1/audio/transcriptions and formats the transcript cleanly.
+func (m *ModelTranscriber) TranscribeAudio(ctx context.Context, filename, mime string, data []byte) (string, error) {
+	if m == nil || m.Client == nil {
+		return "", engine.ErrAudioUnavailable
+	}
+	res, err := m.Client.Transcribe(ctx, engine.TranscribeRequest{
+		Filename:       filename,
+		ContentType:    mime,
+		Body:           bytes.NewReader(data),
+		ResponseFormat: "verbose_json",
+	})
+	if err != nil {
+		return "", err
+	}
+	return formatAudioTranscript(filename, res), nil
+}
+
+func formatAudioTranscript(filename string, res *engine.Transcript) string {
+	if res == nil {
+		return ""
+	}
+	title := strings.TrimSuffix(filepath.Base(filename), filepath.Ext(filename))
+	var sb strings.Builder
+	if title != "" {
+		fmt.Fprintf(&sb, "# Transcript: %s\n", title)
+	}
+	if res.Language != "" || res.Duration > 0 {
+		fmt.Fprintf(&sb, "Language: %s | Duration: %.1fs\n", res.Language, res.Duration)
+	}
+	sb.WriteByte('\n')
+	if len(res.Segments) > 0 {
+		for _, seg := range res.Segments {
+			txt := strings.TrimSpace(seg.Text)
+			if txt == "" {
+				continue
+			}
+			ts := formatSecStamp(seg.Start)
+			if seg.Speaker != "" {
+				fmt.Fprintf(&sb, "- %s (%s): %s\n", seg.Speaker, ts, txt)
+			} else {
+				fmt.Fprintf(&sb, "- (%s) %s\n", ts, txt)
+			}
+		}
+		return strings.TrimSpace(sb.String())
+	}
+	sb.WriteString(strings.TrimSpace(res.Text))
+	return strings.TrimSpace(sb.String())
+}
+
+func formatSecStamp(sec float64) string {
+	total := max(0, int(sec))
+	h := total / 3600
+	m := (total % 3600) / 60
+	s := total % 60
+	if h > 0 {
+		return fmt.Sprintf("%d:%02d:%02d", h, m, s)
+	}
+	return fmt.Sprintf("%d:%02d", m, s)
+}
+
+func (s *Store) extractDocPages(ctx context.Context, origName string, data []byte, parser Parser) ([]parseclient.Page, *extract.StructuredMeta, error) {
+	if extract.IsEncryptedOffice(data) {
+		return nil, nil, errors.New("Password-protected file")
+	}
+	if extract.IsAudio(origName) {
+		pages, meta, err := s.transcribeAudioPages(ctx, origName, data)
+		return pages, meta, err
+	}
+	cat := extract.CategoryOf(origName)
+	if cat == extract.CategoryOffice || cat == extract.CategoryStructured || cat == extract.CategoryImage {
+		res, err := extract.Extract(ctx, origName, data)
+		if err != nil {
+			if errors.Is(err, extract.ErrPasswordProtected) {
+				return nil, nil, errors.New("Password-protected file")
+			}
+			return nil, nil, err
+		}
+		return pagesFromExtract(res), res.Meta, nil
+	}
+	pages, err := extractPages(ctx, origName, data, parser)
+	return pages, nil, err
+}
+
+func (s *Store) transcribeAudioPages(ctx context.Context, origName string, data []byte) ([]parseclient.Page, *extract.StructuredMeta, error) {
+	if s.Transcriber == nil {
+		return nil, nil, errors.New("Audio transcription engine is offline or unavailable. Start Tona with a speech model and click Try again.")
+	}
+	txt, err := s.Transcriber.TranscribeAudio(ctx, origName, extract.MimeOf(origName), data)
+	if err != nil {
+		if errors.Is(err, engine.ErrNotRunning) || errors.Is(err, engine.ErrAudioUnavailable) {
+			return nil, nil, errors.New("Audio transcription engine is offline or unavailable. Start Tona with a speech model and click Try again.")
+		}
+		return nil, nil, fmt.Errorf("audio transcription failed: %w", err)
+	}
+	if strings.TrimSpace(txt) == "" {
+		return nil, nil, errors.New("audio transcription returned empty text")
+	}
+	meta := &extract.StructuredMeta{
+		Title: firstTitle(origName, txt),
+		Tags:  []string{"audio", "transcript"},
+	}
+	return parseclient.PagesFromPlainText(txt), meta, nil
+}
+
+func pagesFromExtract(res *extract.Result) []parseclient.Page {
+	out := make([]parseclient.Page, 0, len(res.Pages))
+	for _, ep := range res.Pages {
+		if ep.NeedsOCR {
+			out = append(out, parseclient.Page{
+				N:           ep.N,
+				Text:        ep.Text,
+				Width:       595,
+				Height:      842,
+				NeedsOCR:    true,
+				ImageMime:   ep.ImageMime,
+				ImageBase64: ep.ImageBase64,
+				OCRContext:  ep.OCRContext,
+			})
+			continue
+		}
+		plain := parseclient.PagesFromPlainText(ep.Text)
+		if len(plain) == 0 {
+			out = append(out, parseclient.Page{N: ep.N, Text: ep.Text, Width: 595, Height: 842})
+			continue
+		}
+		p := plain[0]
+		p.N = ep.N
+		out = append(out, p)
+	}
+	return out
+}
+
+func applyStructuredMeta(d *Document, raw map[string]string, meta *extract.StructuredMeta) {
+	if meta == nil {
+		return
+	}
+	if meta.DocType != "" {
+		d.DocType = meta.DocType
+	}
+	if meta.Title != "" {
+		d.Title = meta.Title
+	}
+	if meta.Sender != "" {
+		d.Sender = meta.Sender
+		raw["sender"] = meta.Sender
+	}
+	if meta.InvoiceID != "" {
+		raw["invoice_number"] = meta.InvoiceID
+	}
+	if meta.DocDate != "" {
+		d.DocDate = meta.DocDate
+		raw["date"] = meta.DocDate
+	}
+	if meta.DueDate != "" {
+		d.Deadline = meta.DueDate
+		raw["due_date"] = meta.DueDate
+		raw["deadline"] = meta.DueDate
+	}
+	if meta.Amount != "" {
+		d.Amount = meta.Amount
+		raw["amount"] = meta.Amount
+	}
+	if meta.Currency != "" {
+		d.Currency = meta.Currency
+		raw["currency"] = meta.Currency
+	}
+	if len(meta.Tags) > 0 {
+		d.Tags = cleanList(append(d.Tags, meta.Tags...))
+	}
+}
+
+func parseTabularODS(data []byte) ([][]string, error) {
+	sheets, err := extract.ExtractODSSheets(data)
+	if err != nil {
+		return nil, err
+	}
+	for _, sh := range sheets {
+		if len(sh.Rows) > 0 {
+			return sh.Rows, nil
+		}
+	}
+	return nil, errors.New("ods contains no data rows")
+}

@@ -3,36 +3,89 @@
 package sources
 
 import (
+	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/tobias-nawa/tona/app/internal/charts"
+	"github.com/tobias-nawa/tona/app/internal/extract"
 )
 
-// textOf returns the Markdown text version of plain text files (.md, .markdown, .txt) and parsed spreadsheets
-// (.xlsx, .xlsm, .csv, .tsv) so tables appear in Sources and are searchable.
-func textOf(name string, data []byte) (string, bool) {
-	if charts.IsSpreadsheet(name) {
-		wb, err := charts.ParseWorkbook(name, data)
-		if err != nil {
-			return "", false
-		}
-		md := wb.Markdown(500)
-		if md == "" {
-			return "", false
-		}
-		return clipUTF8(md, maxTextBytes), true
+// extractSourceText extracts a Markdown text version for spreadsheets, Office/ODF/RTF/EPUB/EML documents,
+// structured data/HTML/XML/code, SVG text, and audio transcripts (when a transcriber is configured).
+// Password-protected archives and ZIP bombs return an error so the caller reports a clear message.
+func extractSourceText(ctx context.Context, name string, data []byte, transcribe TranscribeFunc) (string, bool, error) {
+	if txt, ok := plainMarkdownSource(name, data); ok {
+		return txt, true, nil
 	}
+	if charts.IsSpreadsheet(name) {
+		return extractSpreadsheetSource(name, data)
+	}
+	if extract.IsAudio(name) {
+		return extractAudioSource(ctx, name, data, transcribe)
+	}
+	return extractUniversalSource(ctx, name, data)
+}
+
+func plainMarkdownSource(name string, data []byte) (string, bool) {
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".md", ".markdown", ".txt":
+		if !utf8.Valid(data) || strings.ContainsRune(string(data), 0) {
+			return "", false
+		}
+		return clipUTF8(string(data), maxTextBytes), true
 	default:
 		return "", false
 	}
-	if !utf8.Valid(data) || strings.ContainsRune(string(data), 0) {
-		return "", false
+}
+
+func extractSpreadsheetSource(name string, data []byte) (string, bool, error) {
+	wb, err := charts.ParseWorkbook(name, data)
+	if err != nil {
+		if isHardExtractError(err) {
+			return "", false, err
+		}
+		return "", false, nil
 	}
-	return clipUTF8(string(data), maxTextBytes), true
+	if md := wb.Markdown(500); md != "" {
+		return clipUTF8(md, maxTextBytes), true, nil
+	}
+	return "", false, nil
+}
+
+func extractAudioSource(ctx context.Context, name string, data []byte, transcribe TranscribeFunc) (string, bool, error) {
+	if transcribe == nil {
+		return "", false, nil
+	}
+	txt, err := transcribe(ctx, name, extract.MimeOf(name), data)
+	if err != nil || strings.TrimSpace(txt) == "" {
+		return "", false, nil
+	}
+	return clipUTF8(strings.TrimSpace(txt), maxTextBytes), true, nil
+}
+
+func extractUniversalSource(ctx context.Context, name string, data []byte) (string, bool, error) {
+	cat := extract.CategoryOf(name)
+	if cat != extract.CategoryOffice && cat != extract.CategoryStructured && !strings.EqualFold(filepath.Ext(name), ".svg") {
+		return "", false, nil
+	}
+	res, err := extract.Extract(ctx, name, data)
+	if err != nil {
+		if isHardExtractError(err) {
+			return "", false, err
+		}
+		return "", false, nil
+	}
+	if md := res.Markdown(); md != "" {
+		return clipUTF8(md, maxTextBytes), true, nil
+	}
+	return "", false, nil
+}
+
+func isHardExtractError(err error) bool {
+	return errors.Is(err, extract.ErrPasswordProtected) || errors.Is(err, extract.ErrZipBomb)
 }
 
 func clipUTF8(s string, limit int) string {
@@ -51,7 +104,7 @@ var mediaTypes = map[string][2]string{
 	".gif": {"image", "image/gif"}, ".webp": {"image", "image/webp"},
 	".mp3": {"audio", "audio/mpeg"}, ".wav": {"audio", "audio/wav"}, ".ogg": {"audio", "audio/ogg"},
 	".oga": {"audio", "audio/ogg"}, ".opus": {"audio", "audio/ogg"}, ".m4a": {"audio", "audio/mp4"},
-	".aac": {"audio", "audio/aac"}, ".flac": {"audio", "audio/flac"},
+	".aac": {"audio", "audio/aac"}, ".flac": {"audio", "audio/flac"}, ".webm": {"audio", "audio/webm"},
 }
 
 // MediaType says whether a file name is an image or audio the page may show or play, and its content type. The list
