@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"syscall"
 )
 
 const windowsToastScript = `
@@ -49,17 +50,24 @@ func (w *windowsNotifier) Send(ctx context.Context, n Notification) (string, err
 	if err != nil {
 		return "", ErrUnavailable
 	}
-	xmlPayload := BuildWindowsToastXML(n)
-	encoded := EncodePowerShellUTF16LE(windowsToastScript)
-	cmd := exec.CommandContext(ctx, ps, "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded)
-	cmd.Env = append(os.Environ(),
-		"TONA_TOAST_XML="+xmlPayload,
-		"TONA_TOAST_APPID="+w.appID,
-	)
+	cmd := w.buildToastCommand(ctx, ps, n)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return "", fmt.Errorf("windows toast: %w (%s)", err, string(out))
 	}
 	return "windows-toast", nil
+}
+
+func (w *windowsNotifier) buildToastCommand(ctx context.Context, ps string, n Notification) *exec.Cmd {
+	xmlPayload := BuildWindowsToastXML(n)
+	encoded := EncodePowerShellUTF16LE(windowsToastScript)
+	cmd := exec.CommandContext(ctx, ps, "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded)
+	// Prevent a brief PowerShell console flash when firing background toasts.
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	cmd.Env = append(os.Environ(),
+		"TONA_TOAST_XML="+xmlPayload,
+		"TONA_TOAST_APPID="+w.appID,
+	)
+	return cmd
 }
 
 func (w *windowsNotifier) Close() error { return nil }
