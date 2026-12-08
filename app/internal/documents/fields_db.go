@@ -21,6 +21,8 @@ type FieldQuery struct {
 	DateTo       string
 	GroundedOnly bool
 	Limit        int
+	ScopeOwner   string
+	IncludeLocal bool
 }
 
 // FieldRow pairs one normalized document field with its parent document metadata.
@@ -240,6 +242,7 @@ func buildFieldWhere(q FieldQuery) (string, []any) {
 	if q.GroundedOnly {
 		conds = append(conds, "f.grounded = 1")
 	}
+	addScopeCond(&conds, &args, q.ScopeOwner, q.IncludeLocal)
 	if len(conds) == 0 {
 		return "", nil
 	}
@@ -343,9 +346,9 @@ func (s *Store) SuggestDocTypeForSender(sender string) string {
 	return docType
 }
 
-// Stamps lists every stored document's id, revision token, and display title for unified search index sync (#279).
+// Stamps lists every shared document's id, revision token, and display title for unified search index sync (#279, #606).
 func (s *Store) Stamps() ([]Stamp, error) {
-	rows, err := s.db.Query(`SELECT id, orig_name, title, version, updated_at FROM documents ORDER BY id ASC`)
+	rows, err := s.db.Query(`SELECT id, orig_name, title, version, updated_at FROM documents WHERE scope != 'local' ORDER BY id ASC`)
 	if err != nil {
 		return nil, err
 	}

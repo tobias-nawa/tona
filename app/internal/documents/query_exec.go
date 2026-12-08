@@ -48,13 +48,24 @@ func (s *Store) ExecuteQueryPlan(raw QueryPlan, search TextSearcher) (QueryResul
 func (s *Store) execTextSearch(plan QueryPlan, search TextSearcher) (QueryResult, error) {
 	res := QueryResult{Plan: plan, Rows: []QueryResultRow{}, Citations: []QueryCitation{}}
 	q := strings.TrimSpace(plan.Filters.Text)
-	if search == nil || q == "" {
+	if q == "" {
 		res.Summary = "No matching document text found."
 		return res, nil
 	}
-	hits, err := search.SearchDocuments(q, plan.Limit)
-	if err != nil {
-		return res, err
+	var hits []TextHit
+	if search != nil {
+		found, err := search.SearchDocuments(q, plan.Limit)
+		if err != nil {
+			return res, err
+		}
+		hits = s.filterVisibleHits(found, plan.Filters.ScopeOwner, plan.Filters.IncludeLocal)
+	}
+	if owner := strings.TrimSpace(plan.Filters.ScopeOwner); owner != "" {
+		hits = appendOwnedHits(hits, s.searchOwnedLocalPages(owner, q, plan.Limit), plan.Limit)
+	}
+	if len(hits) == 0 && search == nil {
+		res.Summary = "No matching document text found."
+		return res, nil
 	}
 	for _, h := range hits {
 		var sj json.RawMessage
@@ -326,6 +337,7 @@ func addCommonDocConds(conds *[]string, args *[]any, f QueryFilter) {
 		*conds = append(*conds, "d.state = ?")
 		*args = append(*args, v)
 	}
+	addScopeCond(conds, args, f.ScopeOwner, f.IncludeLocal)
 }
 
 func joinWhere(conds []string) string {

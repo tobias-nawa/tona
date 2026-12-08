@@ -48,6 +48,7 @@ type Attachment struct {
 	Mime     string `json:"mime"`
 	Size     int    `json:"size,omitempty"`
 	SourceID string `json:"source_id,omitempty"`
+	Scope    string `json:"scope,omitempty"` // "shared" (default) or "local"
 }
 
 // Message is one turn or a persisted compaction boundary (Role == "compact").
@@ -59,6 +60,7 @@ type Message struct {
 	Ran            []Ran        `json:"ran,omitempty"`     // what the chat did on the canvas or web for this answer
 	Sources        []WebSource  `json:"sources,omitempty"` // citable web sources fetched for this answer (#106)
 	CompactedCount int          `json:"compacted_count,omitempty"`
+	Scope          string       `json:"scope,omitempty"` // "shared" (default) or "local"
 	Time           time.Time    `json:"time"`
 	Stopped        bool         `json:"stopped,omitempty"`
 }

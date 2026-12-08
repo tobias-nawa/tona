@@ -51,13 +51,13 @@ export function ranLine(summary, failed) {
   return line;
 }
 
-function messageBody(m, streaming, marks) {
+function messageBody(m, streaming, opts) {
   if (m.role === "assistant" && !streaming) {
     const body = el("div", "md");
     body.dir = "auto";
     body.append(renderMarkdown(m.content || "", EMPTY_LINKS, () => {}));
-    if (marks && marks.can()) {
-      linkTimeMarks(body, marks.jump);
+    if (opts.marks && opts.marks.can()) {
+      linkTimeMarks(body, opts.marks.jump);
     }
     return body;
   }
@@ -65,7 +65,7 @@ function messageBody(m, streaming, marks) {
     const bubble = el("div", "user-bubble");
     bubble.dir = "auto";
     if (m.attachments && m.attachments.length > 0) {
-      bubble.append(renderSentChips(m.attachments));
+      bubble.append(renderSentChips(m.attachments, opts.onToggleAttachmentScope));
     }
     if (m.content) {
       const span = el("span", "", m.content);
@@ -89,10 +89,13 @@ function messageActionRow(m, opts) {
     return null;
   }
   if (m.role === "assistant" && m.content) {
-    return assistantActions(m.content, opts);
+    return assistantActions(m.content, { ...opts, scope: m.scope || "" });
   }
-  if (m.role === "user" && opts.isLastUser && opts.onEdit) {
-    return userActions(m.content || "", opts.onEdit);
+  if (m.role === "user" && (opts.onToggleScope || (opts.isLastUser && opts.onEdit))) {
+    return userActions(m.content || "", opts.isLastUser ? opts.onEdit : null, {
+      scope: m.scope || "",
+      onToggleScope: opts.onToggleScope,
+    });
   }
   return null;
 }
@@ -109,9 +112,9 @@ function appendRanLines(li, ran, opts) {
 
 // messageNode builds one message; the answer node keeps references to update it while it streams.
 export function messageNode(m, opts = {}) {
-  const li = el("li", `msg ${m.role}`);
+  const li = el("li", `msg ${m.role}${m.scope === "local" ? " is-local" : ""}`);
   const streaming = Boolean(opts.streaming);
-  const parts = { li, thinking: null, prefill: null, text: messageBody(m, streaming, opts.marks) };
+  const parts = { li, thinking: null, prefill: null, text: messageBody(m, streaming, opts) };
   if (m.reasoning) {
     const label = opts.thinkLabel || (streaming ? "Thinking..." : "Thought");
     parts.thinking = thinkingBlock(m.reasoning, streaming, label);

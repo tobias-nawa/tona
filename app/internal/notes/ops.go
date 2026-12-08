@@ -300,6 +300,7 @@ func (s *Store) relocate(from, to []string) error {
 			return err
 		}
 	}
+	s.remapScopesLocked(fs, ts)
 	return nil
 }
 

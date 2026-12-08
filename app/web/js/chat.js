@@ -183,6 +183,8 @@ export class ChatView {
       onRegenerate: () => this.regenerate(),
       onSaveNote: (text) => this.saveToNotes(text),
       onSendCanvas: (text) => this.sendToCanvas(text),
+      onToggleScope: chatId ? (sc) => api.setMessageScope(chatId, idx, sc).then(() => true, (e) => (this.notice(e.message), false)) : null,
+      onToggleAttachmentScope: chatId ? (ai, sc) => api.setAttachmentScope(chatId, idx, ai, sc).then(() => true, (e) => (this.notice(e.message), false)) : null,
       onOpenSource: (id) => this.cb.openSource?.(id),
       onWebSettings: () => this.cb.onWebSettings?.(),
       onNotice: (m) => this.notice(m),
@@ -303,7 +305,10 @@ export class ChatView {
     this.pinner.pin();
     this.list.querySelector(".welcome")?.remove();
     const display = content.trim() !== "" ? content : (attachments[0]?.name || "");
-    const userNode = messageNode({ role: "user", content: display, attachments }).li;
+    const userIdx = this.list.children.length;
+    const userNode = messageNode({ role: "user", content: display, attachments }, {
+      onToggleAttachmentScope: (ai, sc) => api.setAttachmentScope(id, userIdx, ai, sc).then(() => true, (e) => (this.notice(e.message), false)),
+    }).li;
     this.list.append(userNode);
     await this.stream(id, content, attachments, userNode, { ...opts, userDisplay: display });
   }
@@ -373,7 +378,10 @@ export class ChatView {
   replaceFinishedAnswer(state) {
     stripPreviousTurnActions(this.list);
     if (state.userNode?.isConnected && state.userDisplay && !state.userNode.querySelector(".msg-acts-user")) {
-      state.userNode.append(userActions(state.userDisplay, (t) => this.editPrompt(t)));
+      const userIdx = Math.max(0, state.idx - 1);
+      state.userNode.append(userActions(state.userDisplay, (t) => this.editPrompt(t), {
+        onToggleScope: (sc) => api.setMessageScope(state.id, userIdx, sc).then(() => true, (e) => (this.notice(e.message), false)),
+      }));
     }
     const node = messageNode(state.doneMessage, this.msgOpts(state.id, state.idx, Boolean(this.lastUserPrompt))).li;
     state.answer.li.replaceWith(node);

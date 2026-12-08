@@ -53,7 +53,12 @@ export const api = {
   chat: (id) => json("GET", `/api/chats/${encodeURIComponent(id)}`),
   rename: (id, title) => json("PATCH", `/api/chats/${encodeURIComponent(id)}`, { title }),
   compact: (id) => json("POST", `/api/chats/${encodeURIComponent(id)}/compact`, {}),
+  setMessageScope: (id, index, scope) => json("PATCH", `/api/chats/${encodeURIComponent(id)}/messages/${index}/scope`, { scope }),
+  setAttachmentScope: (id, index, attachmentIndex, scope) =>
+    json("PATCH", `/api/chats/${encodeURIComponent(id)}/messages/${index}/scope`, { scope, attachment_index: attachmentIndex }),
   remove: (id) => json("DELETE", `/api/chats/${encodeURIComponent(id)}`),
+  updateStatus: () => json("GET", "/api/update-status"),
+  licenses: () => json("GET", "/api/licenses"),
 };
 
 // search answers the search field with hits of every kind, a few per kind.
@@ -67,6 +72,7 @@ export const notesApi = {
   page: (path) => json("GET", `/api/notes/page?${q({ path })}`),
   create: (parent, name, text) => json("POST", "/api/notes/pages", { parent, name, text }),
   save: (path, text, rev) => json("PUT", "/api/notes/page", { path, text, rev }),
+  setScope: (path, scope) => json("PATCH", `/api/notes/scope?${q({ path })}`, { scope }),
   rename: (path, name) => json("POST", "/api/notes/rename", { path, name }),
   move: (path, parent) => json("POST", "/api/notes/move", { path, parent }),
   remove: (path, children) => json("POST", "/api/notes/delete", { path, children }),
@@ -125,6 +131,7 @@ export const docsApi = {
   },
   get: (id) => json("GET", `/api/documents/${encodeURIComponent(id)}`),
   patch: (id, patch) => json("PATCH", `/api/documents/${encodeURIComponent(id)}`, patch),
+  setScope: (id, scope, scopeOwner = "") => json("PATCH", `/api/documents/${encodeURIComponent(id)}/scope`, { scope, scope_owner: scopeOwner }),
   file: (id) => json("POST", `/api/documents/${encodeURIComponent(id)}/file`, {}),
   retry: (id) => json("POST", `/api/documents/${encodeURIComponent(id)}/retry`, {}),
   undo: (id) => json("POST", `/api/documents/${encodeURIComponent(id)}/undo`, {}),
@@ -245,6 +252,7 @@ export const sourcesApi = {
   get: (id) => json("GET", `/api/sources/${sid(id)}`),
   text: (id) => json("GET", `/api/sources/${sid(id)}/text`),
   keep: (id, keep) => json("PUT", `/api/sources/${sid(id)}/keep`, { keep }),
+  setScope: (id, scope, scopeOwner = "") => json("PATCH", `/api/sources/${sid(id)}/scope`, { scope, scope_owner: scopeOwner }),
   remove: (id) => json("DELETE", `/api/sources/${sid(id)}`),
   settings: () => json("GET", "/api/sources/settings"),
   setForget: (days) => json("PUT", "/api/sources/settings", { forget_days: days }),

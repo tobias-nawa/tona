@@ -335,7 +335,7 @@ func (c *Canvas) remove(a canvasArgs) Result {
 }
 
 func (c *Canvas) listSources(a canvasArgs) Result {
-	list, err := c.Sources.List(sources.Filter{Query: a.Query})
+	list, err := c.Sources.List(sources.Filter{Query: a.Query, VisibleTo: c.Chat, SharedOnly: c.Chat == ""})
 	if err != nil {
 		return canvasProblem("Listing sources", err)
 	}
@@ -366,6 +366,10 @@ func (c *Canvas) listSources(a canvasArgs) Result {
 }
 
 func (c *Canvas) readSource(a canvasArgs) Result {
+	src, err := c.Sources.Get(a.ID)
+	if err != nil || !src.VisibleTo(c.Chat) {
+		return fail("Reading a source failed: not available in this chat", "Error: that source does not exist or is restricted to another chat")
+	}
 	text, err := c.Sources.Text(a.ID)
 	if err != nil {
 		return fail("Reading a source failed: no text version", "Error: that source does not exist or has no text version")

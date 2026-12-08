@@ -15,17 +15,19 @@ import (
 
 // QueryFilter narrows documents, fields, or line items before deterministic SQL aggregation (#281).
 type QueryFilter struct {
-	DocType  string `json:"doc_type,omitempty"`
-	Sender   string `json:"sender,omitempty"`
-	DateFrom string `json:"date_from,omitempty"`
-	DateTo   string `json:"date_to,omitempty"`
-	FieldKey string `json:"field_key,omitempty"`
-	Service  string `json:"service,omitempty"`
-	Region   string `json:"region,omitempty"`
-	CostType string `json:"cost_type,omitempty"`
-	Tag      string `json:"tag,omitempty"`
-	State    string `json:"state,omitempty"`
-	Text     string `json:"text,omitempty"`
+	DocType      string `json:"doc_type,omitempty"`
+	Sender       string `json:"sender,omitempty"`
+	DateFrom     string `json:"date_from,omitempty"`
+	DateTo       string `json:"date_to,omitempty"`
+	FieldKey     string `json:"field_key,omitempty"`
+	Service      string `json:"service,omitempty"`
+	Region       string `json:"region,omitempty"`
+	CostType     string `json:"cost_type,omitempty"`
+	Tag          string `json:"tag,omitempty"`
+	State        string `json:"state,omitempty"`
+	Text         string `json:"text,omitempty"`
+	ScopeOwner   string `json:"-"` // set by tona-app from active chat/note; never model-controlled (#606)
+	IncludeLocal bool   `json:"-"` // internal opt-in for admin/owner views
 }
 
 // QueryPlan is the small, auditable JSON query plan the model produces; tona-app executes every sum in SQLite (#281).

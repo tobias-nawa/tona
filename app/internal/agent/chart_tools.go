@@ -319,6 +319,9 @@ func (c *Canvas) loadWorkbook(sourceRef string) (*charts.Workbook, string, error
 	if c.Sources != nil {
 		if f, src, err := c.Sources.Original(ref); err == nil {
 			defer f.Close()
+			if !src.VisibleTo(c.Chat) {
+				return nil, "", fmt.Errorf("spreadsheet source %q is restricted to another chat", ref)
+			}
 			data, rerr := io.ReadAll(io.LimitReader(f, sources.MaxFileBytes+1))
 			if rerr != nil {
 				return nil, "", rerr
@@ -342,6 +345,9 @@ func (c *Canvas) loadDocumentWorkbook(docID string) (*charts.Workbook, string, e
 	data, doc, err := c.Documents.FileBytes(docID)
 	if err != nil {
 		return nil, "", err
+	}
+	if !doc.VisibleTo(c.Chat) {
+		return nil, "", fmt.Errorf("document %q is restricted to another chat", docID)
 	}
 	wb, err := charts.ParseWorkbook(doc.OrigName, data)
 	if err != nil {

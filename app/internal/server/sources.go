@@ -55,7 +55,12 @@ func (s *api) sourceList(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid", "Unknown kind.")
 		return
 	}
-	list, err := s.cfg.Sources.List(sources.Filter{Query: q.Get("q"), Kind: kind})
+	list, err := s.cfg.Sources.List(sources.Filter{
+		Query:      q.Get("q"),
+		Kind:       kind,
+		VisibleTo:  q.Get("owner"),
+		SharedOnly: q.Get("shared") == "1",
+	})
 	if err != nil {
 		sourceError(w, err)
 		return

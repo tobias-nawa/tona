@@ -3,6 +3,7 @@
 // Image paste (Ctrl+V), file drag-and-drop, audio handoff, spreadsheet uploads, and attachment chips (strict CSP, DOM only).
 import { sourcesApi } from "./api.js";
 import { isAudioFile } from "./audio-transcript.js";
+import { attachScopeButton } from "./scope.js";
 
 const $ = (id) => document.getElementById(id);
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -143,19 +144,23 @@ async function readAttachment(file) {
   throw new Error(`Unsupported file type: ${name || mime || "unknown"}. Use PNG, JPEG, GIF, WebP, XLSX, CSV, or plain text.`);
 }
 
-export function renderSentChips(attachments) {
+export function renderSentChips(attachments, onToggleScope = null) {
   const wrap = document.createElement("div");
   wrap.className = "msg-chips";
-  for (const att of attachments) {
+  attachments.forEach((att, attIdx) => {
+    const isLocal = att.scope === "local";
     const chip = document.createElement("span");
-    chip.className = "attach-chip sent";
+    chip.className = isLocal ? "attach-chip sent is-local" : "attach-chip sent";
     chip.append(kindIcon(att.kind));
     const name = document.createElement("span");
     name.className = "attach-name";
     name.textContent = att.name;
     chip.append(name);
+    if (onToggleScope) {
+      chip.append(attachScopeButton(att.scope || "", (next) => onToggleScope(attIdx, next)));
+    }
     wrap.append(chip);
-  }
+  });
   return wrap;
 }
 
@@ -250,14 +255,15 @@ export class ComposerAttachments {
   }
 
   take() {
-    const out = this.items.map(({ name, kind, mime, data_url, text, source_id }) => {
+    const out = this.items.map(({ name, kind, mime, data_url, text, source_id, scope }) => {
+      const base = scope === "local" ? { name, kind, mime, scope } : { name, kind, mime };
       if (kind === "image") {
-        return { name, kind, mime, data_url };
+        return { ...base, data_url };
       }
       if (kind === "spreadsheet") {
-        return { name, kind, mime, source_id };
+        return { ...base, source_id };
       }
-      return { name, kind, mime, text };
+      return { ...base, text };
     });
     this.items = [];
     this.render();
@@ -272,8 +278,9 @@ export class ComposerAttachments {
   render() {
     this.chips.hidden = this.items.length === 0;
     const nodes = this.items.map((att, idx) => {
+      const isLocal = att.scope === "local";
       const chip = document.createElement("span");
-      chip.className = "attach-chip";
+      chip.className = isLocal ? "attach-chip is-local" : "attach-chip";
       chip.append(kindIcon(att.kind));
       const name = document.createElement("span");
       name.className = "attach-name";
@@ -282,6 +289,10 @@ export class ComposerAttachments {
       const size = document.createElement("span");
       size.className = "attach-size";
       size.textContent = formatBytes(att.size);
+      const lock = attachScopeButton(att.scope || "", (next) => {
+        att.scope = next;
+        return true;
+      });
       const rm = document.createElement("button");
       rm.type = "button";
       rm.className = "attach-remove";
@@ -292,7 +303,7 @@ export class ComposerAttachments {
         this.items.splice(idx, 1);
         this.render();
       });
-      chip.append(name, size, rm);
+      chip.append(name, size, lock, rm);
       return chip;
     });
     this.chips.replaceChildren(...nodes);

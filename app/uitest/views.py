@@ -15,6 +15,7 @@ from knowledge_views import KNOWLEDGE
 from live_views import LIVE
 from scheduled_jobs_views import SCHEDULED_JOBS
 from scheduler_views import SCHEDULER
+from scope_updates_views import SCOPE_UPDATES
 from sources_views import SOURCES
 from theme_views import THEME
 from thinking_views import THINKING
@@ -464,4 +465,5 @@ ALL = [
     *KNOWLEDGE,
     *UX_POLISH,
     *BATCH_JOBS,
+    *SCOPE_UPDATES,
 ]

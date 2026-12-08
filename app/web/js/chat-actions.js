@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Per-message 1-click actions (Copy, Save to notes, Regenerate, Edit) and SVG icon builders (strict CSP, DOM only).
+// Per-message 1-click actions (Copy, Save to notes, Regenerate, Edit, Scope lock) and SVG icon builders (strict CSP, DOM only).
+import { scopeActionButton } from "./scope.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -69,7 +70,7 @@ export function copyText(text) {
 }
 
 // assistantActions returns the quiet action row under an assistant answer.
-export function assistantActions(text, { canRegenerate = false, onRegenerate, onSaveNote, onSendCanvas }) {
+export function assistantActions(text, { canRegenerate = false, onRegenerate, onSaveNote, onSendCanvas, scope = "", onToggleScope }) {
   const row = document.createElement("div");
   row.className = "msg-acts";
   row.append(
@@ -94,6 +95,9 @@ export function assistantActions(text, { canRegenerate = false, onRegenerate, on
       actionButton(ICONS.retry, "Regenerate", () => onRegenerate()),
     );
   }
+  if (onToggleScope) {
+    row.append(scopeActionButton(scope, onToggleScope));
+  }
   if (onSendCanvas) {
     const btn = actionButton(ICONS.canvas, "Send to canvas", async (b, label) => {
       b.disabled = true;
@@ -112,11 +116,16 @@ export function assistantActions(text, { canRegenerate = false, onRegenerate, on
   return row;
 }
 
-// userActions returns the quiet Reuse prompt action on the last user message.
-export function userActions(text, onEdit) {
+// userActions returns the quiet action row on a user message (lock toggle on every row, Reuse prompt on last).
+export function userActions(text, onEdit, opts = {}) {
   const row = document.createElement("div");
   row.className = "msg-acts msg-acts-user";
-  row.append(actionButton(ICONS.edit, "Reuse prompt", () => onEdit(text)));
+  if (opts.onToggleScope) {
+    row.append(scopeActionButton(opts.scope || "", opts.onToggleScope));
+  }
+  if (onEdit) {
+    row.append(actionButton(ICONS.edit, "Reuse prompt", () => onEdit(text)));
+  }
   return row;
 }
 

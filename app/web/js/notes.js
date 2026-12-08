@@ -10,6 +10,7 @@ import { renderMarkdown } from "./markdown.js";
 import { NotesChat } from "./notes-chat.js";
 import { askDirty, askName, confirmDelete } from "./notes-dialogs.js";
 import { flatten, journalNodes, linkRow, pathLine, searchNodes, treeNodes, versionNodes } from "./notes-view.js";
+import { syncScopeButton } from "./scope.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -39,6 +40,7 @@ export class Notes {
     $("note-rename").addEventListener("click", () => this.rename());
     $("note-move").addEventListener("click", () => this.move());
     $("note-delete").addEventListener("click", () => this.remove());
+    $("note-scope")?.addEventListener("click", () => this.toggleScope());
     $("note-undo").addEventListener("click", () => this.undo());
     $("note-history").addEventListener("click", () => this.history());
     $("note-history-close").addEventListener("click", () => $("note-history-dialog").close());
@@ -214,6 +216,7 @@ export class Notes {
     $("note-body").hidden = false;
     $("note-title").textContent = p.name;
     $("note-path-text").textContent = pathLine(p.path);
+    syncScopeButton("note-scope", "note-scope-label", p.scope === "local", "Only use in this note (exclude from shared search)");
     $("note-vbanner").hidden = true;
     $("note-mark").hidden = !p.edit;
     $("note-mark-text").textContent = p.edit ? `Changed by tona: ${p.edit.label}` : "";
@@ -222,6 +225,15 @@ export class Notes {
     $("note-view").replaceChildren(renderMarkdown(p.text, this.links, (path) => this.open(path)));
     this.rows();
     this.mode();
+  }
+
+  async toggleScope() {
+    if (!this.page) return;
+    try {
+      this.page = await api.setScope(this.page.path, this.page.scope === "local" ? "shared" : "local");
+      syncScopeButton("note-scope", "note-scope-label", this.page.scope === "local", "Only use in this note (exclude from shared search)");
+      await this.loadTree();
+    } catch (err) { this.fail(err); }
   }
 
   // rows fills the two link rows at the bottom: pages under this page, and pages that link here.

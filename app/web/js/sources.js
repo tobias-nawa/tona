@@ -3,6 +3,7 @@
 // Sources tab: upload, search, filter, detail view, keep forever, purge delete, and 90-day forgetting setting.
 import { saveBlob, sourcesApi as api, webSearchApi } from "./api.js";
 import { renderMarkdown } from "./markdown.js";
+import { applyScopeButton } from "./scope.js";
 import { day, facts, listNodes, pathText, usedNodes } from "./sources-view.js";
 
 const $ = (id) => document.getElementById(id);
@@ -49,6 +50,7 @@ export class Sources {
     $("src-open").addEventListener("click", () => this.act(() => api.download(this.src.id, this.src.name)));
     $("src-text").addEventListener("click", () => this.act(() => this.saveText()));
     $("src-keep").addEventListener("click", () => this.keep(!this.src.keep));
+    $("src-scope")?.addEventListener("click", () => this.toggleScope());
     $("src-soon-keep").addEventListener("click", () => this.keep(true));
     $("src-delete").addEventListener("click", () => this.askDelete());
     $("src-delete-cancel").addEventListener("click", () => $("src-delete-dialog").close());
@@ -169,6 +171,7 @@ export class Sources {
     $("src-meta").replaceChildren(...facts(src).map((f) => el("span", "", f)));
     $("src-text").hidden = text === null;
     $("src-keep").textContent = src.keep ? "Allow forgetting" : "Keep forever";
+    this.drawScope(src);
     this.soon(src);
     const view = $("src-view");
     view.classList.toggle("has-text", text !== null);
@@ -196,6 +199,26 @@ export class Sources {
   async saveText() {
     const { text } = await api.text(this.src.id);
     saveBlob(new Blob([text], { type: "text/markdown" }), `${this.src.name.replace(/\.[^.]*$/, "")}.md`);
+  }
+
+  drawScope(src) {
+    const btn = $("src-scope");
+    if (!btn) return;
+    applyScopeButton(btn, src.scope === "local", {
+      labelEl: $("src-scope-label"),
+      sharedTitle: "Exclude from shared search",
+      localTitle: "Local only: excluded from shared search (click to share)",
+    });
+  }
+
+  async toggleScope() {
+    if (!this.src) return;
+    const next = this.src.scope === "local" ? "shared" : "local";
+    await this.act(async () => {
+      this.src = await api.setScope(this.src.id, next, this.src.scope_owner || "");
+      this.drawScope(this.src);
+      await this.load();
+    });
   }
 
   async keep(on) {

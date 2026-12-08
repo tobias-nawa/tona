@@ -62,17 +62,19 @@ type Use struct {
 
 // Source is the metadata of one source, kept in meta.json next to its files.
 type Source struct {
-	ID       string    `json:"id"`
-	Name     string    `json:"name"`
-	Kind     string    `json:"kind"`
-	Origin   string    `json:"origin"`
-	Size     int64     `json:"size"`
-	Pages    int       `json:"pages,omitempty"`
-	Added    time.Time `json:"added"`
-	LastUsed time.Time `json:"last_used"`
-	Keep     bool      `json:"keep"`
-	HasText  bool      `json:"has_text"`
-	UsedIn   []Use     `json:"used_in"`
+	ID         string    `json:"id"`
+	Name       string    `json:"name"`
+	Kind       string    `json:"kind"`
+	Origin     string    `json:"origin"`
+	Size       int64     `json:"size"`
+	Pages      int       `json:"pages,omitempty"`
+	Added      time.Time `json:"added"`
+	LastUsed   time.Time `json:"last_used"`
+	Keep       bool      `json:"keep"`
+	HasText    bool      `json:"has_text"`
+	Scope      string    `json:"scope,omitempty"`
+	ScopeOwner string    `json:"scope_owner,omitempty"`
+	UsedIn     []Use     `json:"used_in"`
 }
 
 // Index is where the search index of #48 plugs in. Put is called with the text version of a new source, Purge when
@@ -326,10 +328,10 @@ func (s *Store) Get(id string) (Source, error) {
 	return s.meta(id)
 }
 
-// Filter of List: the text of the search (name, origin and text version, any case) and the kind ("" for all).
+// Filter of List: query, kind ("" for all), and optional scope isolation (VisibleTo or SharedOnly).
 type Filter struct {
-	Query string
-	Kind  string
+	Query, Kind, VisibleTo string
+	SharedOnly             bool
 }
 
 // List returns the sources that match, newest first.
@@ -343,10 +345,7 @@ func (s *Store) List(f Filter) ([]Source, error) {
 	q := strings.ToLower(strings.TrimSpace(f.Query))
 	out := []Source{}
 	for _, src := range all {
-		if f.Kind != "" && src.Kind != f.Kind {
-			continue
-		}
-		if q != "" && !s.matches(src, q) {
+		if !matchesScopeFilter(src, f) || (f.Kind != "" && src.Kind != f.Kind) || (q != "" && !s.matches(src, q)) {
 			continue
 		}
 		out = append(out, src)

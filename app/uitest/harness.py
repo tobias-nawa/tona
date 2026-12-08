@@ -100,6 +100,14 @@ class Fixture:
         req = urllib.request.Request(f"http://127.0.0.1:{self.control}/models?state={state}", method="POST")
         urllib.request.urlopen(req, timeout=10).read()
 
+    def update_status(self, available: bool, version: str = "1.0.1") -> None:
+        flag = "1" if available else "0"
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{self.control}/update-status?available={flag}&version={version}",
+            method="POST",
+        )
+        urllib.request.urlopen(req, timeout=10).read()
+
     def close(self) -> None:
         self.proc.terminate()
         self.proc.wait(10)
