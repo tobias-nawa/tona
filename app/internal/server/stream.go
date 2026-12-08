@@ -24,6 +24,7 @@ func (s *api) sendMessage(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Content     string          `json:"content"`
 		Attachments []rawAttachment `json:"attachments,omitempty"`
+		Force       bool            `json:"force,omitempty"`
 	}
 	if !readJSONMax(w, r, &body, maxMessageBody) {
 		return
@@ -61,11 +62,12 @@ func (s *api) sendMessage(w http.ResponseWriter, r *http.Request) {
 		out.send(event, v)
 	}
 	msgs := composeEngineHistory(c, att)
+	reqCtx := engine.WithForceContext(r.Context(), body.Force)
 	var answer chats.Message
 	if s.cfg.ChatAgent != nil {
-		answer, err = s.cfg.ChatAgent.Run(r.Context(), c.ID, msgs, emit)
+		answer, err = s.cfg.ChatAgent.Run(reqCtx, c.ID, msgs, emit)
 	} else {
-		answer, err = s.streamPlain(r.Context(), msgs, emit)
+		answer, err = s.streamPlain(reqCtx, msgs, emit)
 	}
 	if err != nil {
 		s.handleSendError(w, r, c, out, err)
@@ -136,6 +138,23 @@ func (s *api) handleSendError(w http.ResponseWriter, r *http.Request, c chats.Ch
 		return
 	}
 	w.Header().Del("Content-Type")
+	var ce *engine.CodingActiveError
+	if errors.As(err, &ce) {
+		_ = s.cfg.Chats.DropLast(c.ID, "user")
+		resp := map[string]any{
+			"error":         "coding_active",
+			"message":       "Coding agent is active. Answering here unloads the coding model.",
+			"coding_active": true,
+		}
+		if ce.Model != "" {
+			resp["coding_model"] = ce.Model
+		}
+		if ce.Project != "" {
+			resp["coding_project"] = ce.Project
+		}
+		writeJSON(w, http.StatusConflict, resp)
+		return
+	}
 	if errors.Is(err, engine.ErrNotRunning) {
 		if m, ok := s.missingModel(r.Context(), ""); ok {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{

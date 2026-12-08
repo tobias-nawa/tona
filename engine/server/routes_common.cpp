@@ -1,11 +1,13 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
+#include <filesystem>
 #include <utility>
 
 #include "models/chat/chat_tokens.h"
 #include "server/http_util.h"
 #include "server/prompt_images.h"
 #include "server/server_context.h"
+#include "server/system_status.h"
 
 namespace tona::server {
 
@@ -90,7 +92,7 @@ ModelSlot* resolve_request_slot(ServerContext& ctx, const std::string& req_body,
 std::shared_ptr<ModelLifecycle::Lease> acquire_request_lease(ServerContext& ctx, ModelSlot& slot,
                                                              httplib::Response& res, bool openai_format) {
     if (!slot.lifecycle) return std::make_shared<ModelLifecycle::Lease>();
-    return finish_lease(ctx.pool.acquire_lease(slot), res, openai_format);
+    return finish_lease(ctx.pool.acquire_lease(slot, !ctx.scheduler.co_resident()), res, openai_format);
 }
 
 std::shared_ptr<ModelLifecycle::Lease> acquire_request_lease(ModelSlot& slot, httplib::Response& res,
@@ -99,11 +101,13 @@ std::shared_ptr<ModelLifecycle::Lease> acquire_request_lease(ModelSlot& slot, ht
     return finish_lease(slot.lifecycle->acquire_lease(true, true), res, openai_format);
 }
 
-CodingActivity::Guard::Guard(CodingActivity* owner, std::string model) : owner_(owner), model_(std::move(model)) {}
+CodingActivity::Guard::Guard(CodingActivity* owner, std::string model, std::string project)
+    : owner_(owner), model_(std::move(model)), project_(std::move(project)) {}
 
 CodingActivity::Guard::Guard(Guard&& other) noexcept
     : owner_(std::exchange(other.owner_, nullptr)),
       model_(std::move(other.model_)),
+      project_(std::move(other.project_)),
       tool_use_(std::exchange(other.tool_use_, false)) {}
 
 CodingActivity::Guard& CodingActivity::Guard::operator=(Guard&& other) noexcept {
@@ -111,6 +115,7 @@ CodingActivity::Guard& CodingActivity::Guard::operator=(Guard&& other) noexcept 
         release();
         owner_ = std::exchange(other.owner_, nullptr);
         model_ = std::move(other.model_);
+        project_ = std::move(other.project_);
         tool_use_ = std::exchange(other.tool_use_, false);
     }
     return *this;
@@ -119,24 +124,26 @@ CodingActivity::Guard& CodingActivity::Guard::operator=(Guard&& other) noexcept 
 CodingActivity::Guard::~Guard() { release(); }
 
 void CodingActivity::Guard::release() {
-    if (CodingActivity* o = std::exchange(owner_, nullptr)) o->leave(model_, tool_use_);
+    if (CodingActivity* o = std::exchange(owner_, nullptr)) o->leave(model_, project_, tool_use_);
 }
 
-CodingActivity::Guard CodingActivity::enter(std::string model) {
+CodingActivity::Guard CodingActivity::enter(std::string model, std::string project) {
     {
         std::lock_guard lk(mu_);
         active_requests_++;
         model_ = model;
+        if (!project.empty()) project_ = project;
     }
-    return {this, std::move(model)};
+    return {this, std::move(model), std::move(project)};
 }
 
-void CodingActivity::leave(const std::string& model, bool tool_use) {
+void CodingActivity::leave(const std::string& model, const std::string& project, bool tool_use) {
     std::lock_guard lk(mu_);
     active_requests_--;
     if (tool_use) {
         cooldown_until_ = Clock::now() + cooldown_;
         model_ = model;
+        if (!project.empty()) project_ = project;
     } else if (active_requests_ == 0) {
         cooldown_until_ = {};
     }
@@ -152,6 +159,11 @@ std::string CodingActivity::model() const {
     return (active_requests_ > 0 || Clock::now() < cooldown_until_) ? model_ : std::string{};
 }
 
+std::string CodingActivity::project() const {
+    std::lock_guard lk(mu_);
+    return (active_requests_ > 0 || Clock::now() < cooldown_until_) ? project_ : std::string{};
+}
+
 void CodingActivity::set_cooldown(std::chrono::milliseconds cooldown) {
     std::lock_guard lk(mu_);
     cooldown_ = cooldown;
@@ -159,6 +171,78 @@ void CodingActivity::set_cooldown(std::chrono::milliseconds cooldown) {
 
 bool is_coding_agent_request(const httplib::Request& req) {
     return !req.get_header_value("X-Tona-Project").empty() || !req.get_header_value("x-claude-code-session-id").empty();
+}
+
+bool is_app_request(const httplib::Request& req) { return req.get_header_value("X-Tona-Client") == "app"; }
+
+bool is_force_request(const httplib::Request& req) {
+    const std::string f = req.get_header_value("X-Tona-Force");
+    return f == "1" || f == "true";
+}
+
+bool peek_request_stream(const std::string& req_body) {
+    const json j = json::parse(req_body, nullptr, false);
+    return j.is_object() && j.contains("stream") && j["stream"].is_boolean() && j["stream"].get<bool>();
+}
+
+bool check_app_scheduler_guard(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
+    if (!is_app_request(req) || !ctx.scheduler.should_block_app(ctx.coding.active(), is_force_request(req)))
+        return true;
+    const std::string cm = ctx.coding.model();
+    const std::string proj = ctx.coding.project();
+    json body = {{"error", "coding_active"},
+                 {"message", "Coding agent is active. Answering here unloads the coding model."},
+                 {"coding_active", true},
+                 {"coding_model", cm.empty() ? slot_model_id(ctx, ctx.active()) : cm}};
+    if (!proj.empty()) body["coding_project"] = proj;
+    send_error(res, 409, body);
+    return false;
+}
+
+namespace {
+
+int64_t model_disk_bytes(const std::string& model_path) {
+    if (model_path.empty()) return 0;
+    std::error_code ec;
+    const std::filesystem::path p(model_path);
+    if (!std::filesystem::is_regular_file(p, ec)) return 0;
+    int64_t total = 0;
+    const std::string name = p.filename().string();
+    if (name.contains("-00001-of-")) {
+        for (const auto& e : std::filesystem::directory_iterator(p.parent_path(), ec)) {
+            if (!e.is_regular_file(ec)) continue;
+            const std::string fn = e.path().filename().string();
+            if (fn.ends_with(".gguf") && !fn.starts_with("mmproj")) total += static_cast<int64_t>(e.file_size(ec));
+        }
+    } else {
+        total = static_cast<int64_t>(std::filesystem::file_size(p, ec));
+    }
+    return total;
+}
+
+}  // namespace
+
+ModelFootprint estimate_slot_footprint(const ModelSlot& slot, bool unified) {
+    if (slot.backend) {
+        const auto& info = slot.backend->info();
+        const int64_t vram = static_cast<int64_t>(info.vram_bytes);
+        const int64_t ram = static_cast<int64_t>(info.pinned_bytes + (info.kv_host ? info.kv_bytes : 0));
+        return {vram, ram};
+    }
+    const int64_t disk = model_disk_bytes(slot.spec.model_path);
+    if (disk <= 0) return {};
+    // 15% overhead covers runtime scratch buffers and default KV cache allocation.
+    const int64_t est = disk + disk * 15 / 100;
+    return unified ? ModelFootprint{0, est} : ModelFootprint{est, est / 4};
+}
+
+void refresh_scheduler_co_residency(ServerContext& ctx) {
+    const std::vector<ModelSlot*> slots = ctx.pool.all();
+    if (slots.size() < 2) return;
+    const HardwareBudget hw = hardware_budget_from_status(system_status());
+    const ModelFootprint a = estimate_slot_footprint(*slots[0], hw.unified);
+    const ModelFootprint b = estimate_slot_footprint(*slots[1], hw.unified);
+    ctx.scheduler.update_co_residency(hw, a, b);
 }
 
 namespace {

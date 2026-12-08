@@ -85,6 +85,37 @@ func (c *Client) SwitchModel(ctx context.Context, model string, force bool) erro
 	return &HTTPError{Status: resp.StatusCode, Message: errorMessage(bytes.NewReader(raw))}
 }
 
+// YieldGPU asks tona-server's POST /admin/yield to hand GPU ownership back to a waiting coding agent (#67).
+func (c *Client) YieldGPU(ctx context.Context) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base.JoinPath("/admin/yield").String(), bytes.NewReader([]byte("{}")))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	if c.key != "" {
+		req.Header.Set("Authorization", "Bearer "+c.key)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		var op *net.OpError
+		if errors.As(err, &op) && op.Op == "dial" {
+			return ErrNotRunning
+		}
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusAccepted {
+		return nil
+	}
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed ||
+		resp.StatusCode == http.StatusNotImplemented {
+		return ErrSwitchUnsupported
+	}
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<10))
+	return &HTTPError{Status: resp.StatusCode, Message: errorMessage(bytes.NewReader(raw))}
+}
+
 func parseCodingActive(raw []byte) *CodingActiveError {
 	var flat struct {
 		Error         any    `json:"error"`

@@ -72,6 +72,7 @@ struct ReplyMeta {
     std::string id;
     std::string model;
     std::shared_ptr<CodingActivity::Guard> coding;
+    std::shared_ptr<ModelScheduler::AppGuard> app;
 };
 
 void respond_plain(Job& job, const Request& q, const ReplyMeta& meta, const ChatFormat& fmt,
@@ -177,8 +178,10 @@ struct EventStream {
     }
 };
 
-void finish_stream(httplib::DataSink& sink, const std::shared_ptr<CodingActivity::Guard>& coding) {
+void finish_stream(httplib::DataSink& sink, const std::shared_ptr<CodingActivity::Guard>& coding,
+                   const std::shared_ptr<ModelScheduler::AppGuard>& app) {
     if (coding) coding->release();
+    if (app) app->release();
     sink.done();
 }
 
@@ -201,7 +204,7 @@ void stream_message(Job& job, const Request& q, const ReplyMeta& meta, const Cha
                                  {"cache_creation_input_tokens", 0},
                                  {"output_tokens", 0}}}}}});
     if (!wait_started(job, [&] { return es.put("ping", {{"type", "ping"}}); })) {
-        finish_stream(sink, meta.coding);
+        finish_stream(sink, meta.coding, meta.app);
         return;
     }
     std::string early;  // error before the first token; job.error is only final once done, and read under mu
@@ -211,7 +214,7 @@ void stream_message(Job& job, const Request& q, const ReplyMeta& meta, const Cha
     }
     if (!early.empty()) {
         es.put("error", anthropic_error("api_error", early));
-        finish_stream(sink, meta.coding);
+        finish_stream(sink, meta.coding, meta.app);
         return;
     }
     const auto parser = fmt.make_parser(q.thinking, q.tools);
@@ -225,7 +228,7 @@ void stream_message(Job& job, const Request& q, const ReplyMeta& meta, const Cha
         },
         [&] { return sink.is_writable(); }, [&] { return sink.write(kParkedSse.data(), kParkedSse.size()); });
     if (job.cancel.load()) {
-        finish_stream(sink, meta.coding);
+        finish_stream(sink, meta.coding, meta.app);
         return;
     }
     es.emit(p.finish());
@@ -240,17 +243,83 @@ void stream_message(Job& job, const Request& q, const ReplyMeta& meta, const Cha
               {"cache_read_input_tokens", job.info.reused},
               {"output_tokens", job.out_tokens}}}});
     es.put("message_stop", {{"type", "message_stop"}});
-    finish_stream(sink, meta.coding);
+    finish_stream(sink, meta.coding, meta.app);
+}
+
+void write_anthropic_sse_error(httplib::DataSink& sink, const std::string& msg) {
+    const std::string s = sse("error", anthropic_error("api_error", msg));
+    sink.write(s.data(), s.size());
+    sink.done();
+}
+
+void run_queued_anthropic_stream(ServerContext& ctx, ModelSlot& slot, const httplib::Request& req,
+                                 httplib::DataSink& sink) {
+    const std::string smodel = slot_model_id(ctx, slot);
+    const std::string ping = sse("ping", {{"type", "ping"}});
+    const auto wait_res = ctx.scheduler.wait_coding_turn(
+        smodel, [&] { return sink.is_writable() && sink.write(ping.data(), ping.size()); });
+    if (wait_res != ModelScheduler::WaitResult::Acquired) {
+        sink.done();
+        return;
+    }
+    auto lease_res = slot.lifecycle ? ctx.pool.acquire_lease(slot, !ctx.scheduler.co_resident())
+                                    : ModelLifecycle::LeaseResult{ModelLifecycle::Lease{}, ModelState::Loaded, {}};
+    if (slot.lifecycle && !lease_res)
+        return write_anthropic_sse_error(sink, lease_res.error.empty() ? "model unavailable" : lease_res.error);
+    if (!slot.engine || !slot.chat) return write_anthropic_sse_error(sink, "model engine not ready");
+    Request q;
+    auto job = std::make_shared<Job>();
+    httplib::Response dummy;
+    if (!parse_request(ctx, slot, req, dummy, q, *job)) return write_anthropic_sse_error(sink, "invalid request");
+    if ((int64_t)job->prompt.size() + 8 > slot.engine->max_ctx())
+        return write_anthropic_sse_error(sink, "prompt exceeds maximum context length");
+    configure_job(*job, q, slot.chat);
+    slot.engine->submit(job);
+    const auto coding =
+        std::make_shared<CodingActivity::Guard>(ctx.coding.enter(smodel, req.get_header_value("X-Tona-Project")));
+    const ReplyMeta meta{rand_id("msg_"), smodel, coding, nullptr};
+    stream_message(*job, q, meta, *slot.chat, sink);
+}
+
+// Handles coding-agent ownership and waiting queue before lease acquisition; returns false when response is handled.
+bool prepare_anthropic_coding_turn(ServerContext& ctx, ModelSlot& slot, const httplib::Request& req,
+                                   httplib::Response& res, const std::string& smodel) {
+    if (!is_coding_agent_request(req)) return true;
+    if (ctx.scheduler.should_hold_coding()) {
+        if (peek_request_stream(req.body)) {
+            res.set_header("Cache-Control", "no-cache");
+            res.set_chunked_content_provider("text/event-stream", [&ctx, &slot, req](size_t, httplib::DataSink& sink) {
+                run_queued_anthropic_stream(ctx, slot, req, sink);
+                return true;
+            });
+            return false;
+        }
+        if (ctx.scheduler.wait_coding_turn(smodel, [&] { return !req.is_connection_closed(); }) !=
+            ModelScheduler::WaitResult::Acquired) {
+            send_error(res, 503, anthropic_error("overloaded_error", "coding request cancelled"));
+            return false;
+        }
+    }
+    ctx.scheduler.record_coding_model(smodel);
+    if (!ctx.scheduler.co_resident()) ctx.scheduler.set_owner(GpuOwner::Coding, smodel);
+    return true;
 }
 
 void handle_messages(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
     dump_request(req);
+    if (!check_app_scheduler_guard(ctx, req, res)) return;
     auto fg = ctx.context ? std::make_shared<ContextHook::ForegroundGuard>(ctx.context->enter_foreground())
                           : std::shared_ptr<ContextHook::ForegroundGuard>{};
     ModelSlot* slot = resolve_request_slot(ctx, req.body, res, false);
     if (!slot) return;
+    const std::string smodel = slot_model_id(ctx, *slot);
+    if (!prepare_anthropic_coding_turn(ctx, *slot, req, res, smodel)) return;
+    std::shared_ptr<ModelScheduler::AppGuard> app;
+    if (is_app_request(req)) app = std::make_shared<ModelScheduler::AppGuard>(ctx.scheduler.enter_app(smodel));
     const auto lease = acquire_request_lease(ctx, *slot, res, false);
     if (!lease) return;
+    if (!slot->engine || !slot->tok || !slot->chat)
+        return send_error(res, 503, anthropic_error("overloaded_error", "model engine not ready"));
     Request q;
     auto job = std::make_shared<Job>();
     if (!parse_request(ctx, *slot, req, res, q, *job)) return;
@@ -262,10 +331,11 @@ void handle_messages(ServerContext& ctx, const httplib::Request& req, httplib::R
                                                                  job->prompt.size() + 8, slot->engine->max_ctx())));
     configure_job(*job, q, slot->chat);
     slot->engine->submit(job);
-    const std::string smodel = slot_model_id(ctx, *slot);
     std::shared_ptr<CodingActivity::Guard> coding;
-    if (is_coding_agent_request(req)) coding = std::make_shared<CodingActivity::Guard>(ctx.coding.enter(smodel));
-    const ReplyMeta meta{rand_id("msg_"), smodel, std::move(coding)};
+    if (is_coding_agent_request(req))
+        coding =
+            std::make_shared<CodingActivity::Guard>(ctx.coding.enter(smodel, req.get_header_value("X-Tona-Project")));
+    const ReplyMeta meta{rand_id("msg_"), smodel, std::move(coding), std::move(app)};
     if (!q.stream) return respond_plain(*job, q, meta, *slot->chat, req, res);
     res.set_header("Cache-Control", "no-cache");
     res.set_chunked_content_provider(

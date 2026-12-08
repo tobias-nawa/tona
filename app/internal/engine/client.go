@@ -209,16 +209,44 @@ func ReadKeyFile(path string) (string, error) {
 	return strings.TrimRight(string(data), "\r\n"), nil
 }
 
+// SchedulerStatus mirrors tona-server's /status "scheduler" object (#67).
+type SchedulerStatus struct {
+	CoResident    bool    `json:"co_resident"`
+	Owner         string  `json:"owner"`
+	OwnerModel    string  `json:"owner_model,omitempty"`
+	CodingActive  bool    `json:"coding_active"`
+	CodingWaiting int     `json:"coding_waiting"`
+	WaitingSinceS float64 `json:"waiting_since_s,omitempty"`
+	WaitingModel  string  `json:"waiting_model,omitempty"`
+	AutoReturnS   int64   `json:"auto_return_s"`
+}
+
 // Status is what the app shows about the engine.
 type Status struct {
-	Running       bool   `json:"running"`
-	Loading       bool   `json:"loading"`
-	Context       int    `json:"n_ctx,omitempty"`
-	Model         string `json:"model,omitempty"`
-	CodingActive  bool   `json:"coding_active,omitempty"`
-	CodingModel   string `json:"coding_model,omitempty"`
-	CodingProject string `json:"coding_project,omitempty"`
-	Error         string `json:"error,omitempty"`
+	Running       bool             `json:"running"`
+	Loading       bool             `json:"loading"`
+	Context       int              `json:"n_ctx,omitempty"`
+	Model         string           `json:"model,omitempty"`
+	CodingActive  bool             `json:"coding_active,omitempty"`
+	CodingModel   string           `json:"coding_model,omitempty"`
+	CodingProject string           `json:"coding_project,omitempty"`
+	Scheduler     *SchedulerStatus `json:"scheduler,omitempty"`
+	Error         string           `json:"error,omitempty"`
+}
+
+type forceCtxKey struct{}
+
+// WithForceContext attaches explicit user confirmation (X-Tona-Force: 1) so chat requests can unload a coding model.
+func WithForceContext(ctx context.Context, force bool) context.Context {
+	if !force {
+		return ctx
+	}
+	return context.WithValue(ctx, forceCtxKey{}, true)
+}
+
+func forceFromContext(ctx context.Context) bool {
+	v, _ := ctx.Value(forceCtxKey{}).(bool)
+	return v
 }
 
 // Health asks /health with a short timeout.
@@ -260,12 +288,13 @@ func (c *Client) probe(ctx context.Context, path string) Status {
 func tryDecodeStatus(resp *http.Response) (Status, bool) {
 	defer resp.Body.Close()
 	var body struct {
-		NCtx          int    `json:"n_ctx"`
-		Model         string `json:"model"`
-		CodingActive  bool   `json:"coding_active"`
-		CodingModel   string `json:"coding_model"`
-		CodingProject string `json:"coding_project"`
-		Project       string `json:"project"`
+		NCtx          int              `json:"n_ctx"`
+		Model         string           `json:"model"`
+		CodingActive  bool             `json:"coding_active"`
+		CodingModel   string           `json:"coding_model"`
+		CodingProject string           `json:"coding_project"`
+		Project       string           `json:"project"`
+		Scheduler     *SchedulerStatus `json:"scheduler"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&body); err != nil {
 		return Status{}, false
@@ -281,6 +310,7 @@ func tryDecodeStatus(resp *http.Response) (Status, bool) {
 		CodingActive:  body.CodingActive,
 		CodingModel:   body.CodingModel,
 		CodingProject: proj,
+		Scheduler:     body.Scheduler,
 	}, true
 }
 
@@ -396,6 +426,12 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte) (*htt
 		req.Header.Set("Content-Type", "application/json")
 	}
 	req.Header.Set("Accept", "application/json, text/event-stream")
+	if method == http.MethodPost && path == "/v1/chat/completions" {
+		req.Header.Set("X-Tona-Client", "app")
+		if forceFromContext(ctx) {
+			req.Header.Set("X-Tona-Force", "1")
+		}
+	}
 	if c.key != "" {
 		req.Header.Set("Authorization", "Bearer "+c.key)
 	}
@@ -409,7 +445,13 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte) (*htt
 	}
 	if resp.StatusCode != http.StatusOK {
 		defer resp.Body.Close()
-		return nil, &HTTPError{Status: resp.StatusCode, Message: errorMessage(resp.Body)}
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<10))
+		if resp.StatusCode == http.StatusConflict {
+			if ce := parseCodingActive(raw); ce != nil {
+				return nil, ce
+			}
+		}
+		return nil, &HTTPError{Status: resp.StatusCode, Message: errorMessage(bytes.NewReader(raw))}
 	}
 	return resp, nil
 }

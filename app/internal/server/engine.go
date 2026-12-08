@@ -7,10 +7,11 @@ import (
 	"log"
 	"net/http"
 
+	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/enginectl"
 )
 
-// engineStatus answers the engine's health/status (including coding_active) and, when available, the last job.
+// engineStatus answers the engine's health/status (including coding_active and scheduler state) and, when available, the last job.
 func (s *api) engineStatus(w http.ResponseWriter, r *http.Request) {
 	st := s.cfg.Engine.StatusInfo(r.Context())
 	out := map[string]any{
@@ -25,11 +26,38 @@ func (s *api) engineStatus(w http.ResponseWriter, r *http.Request) {
 	if st.CodingProject != "" {
 		out["coding_project"] = st.CodingProject
 	}
+	if st.Scheduler != nil {
+		out["scheduler"] = st.Scheduler
+	}
 	if c := s.cfg.Control; c != nil {
 		out["control"] = true
 		out["job"] = c.Job()
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// engineYield hands GPU ownership back to a waiting coding agent via POST /admin/yield (#67).
+func (s *api) engineYield(w http.ResponseWriter, r *http.Request) {
+	var body struct{}
+	if !readJSONMax(w, r, &body, 1<<10) {
+		return
+	}
+	if s.cfg.Engine == nil {
+		writeError(w, http.StatusServiceUnavailable, "engine_down", "The Tona engine is not running.")
+		return
+	}
+	err := s.cfg.Engine.YieldGPU(r.Context())
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusOK, map[string]any{"status": "yielded"})
+	case errors.Is(err, engine.ErrNotRunning):
+		writeError(w, http.StatusServiceUnavailable, "engine_down", "The Tona engine is not running.")
+	case errors.Is(err, engine.ErrSwitchUnsupported):
+		writeError(w, http.StatusNotImplemented, "yield_unsupported", "This engine does not support GPU yield.")
+	default:
+		log.Printf("engine yield: %v", err)
+		writeError(w, http.StatusBadGateway, "engine_error", "Could not return the GPU to the coding agent.")
+	}
 }
 
 func (s *api) engineStart(w http.ResponseWriter, r *http.Request) {

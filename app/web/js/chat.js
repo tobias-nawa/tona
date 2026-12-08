@@ -11,6 +11,7 @@ import { ComposerAttachments } from "./composer-attach.js";
 import { buildModelCard } from "./model-card.js";
 import { buildWebApprovalCard, decorateAutoRanLine } from "./web-approval.js";
 import { buildScheduleApprovalCard } from "./scheduled-approval.js";
+import { mountCodingGuard } from "./scheduler-card.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -313,7 +314,7 @@ export class ChatView {
       thinkDone: false,
     };
     try {
-      await send(id, content, this.controller.signal, (name, data) => this.event(state, name, data), attachments);
+      await send(id, content, this.controller.signal, (name, data) => this.event(state, name, data), attachments, Boolean(opts.force));
     } catch (err) {
       this.failed(state, err);
     } finally {
@@ -471,6 +472,10 @@ export class ChatView {
 
   failed(state, err) {
     if (err.name === "AbortError") {
+      return;
+    }
+    if (err.code === "coding_active") {
+      mountCodingGuard(this, state, err.data || {});
       return;
     }
     if (err.code === "context_too_long") {

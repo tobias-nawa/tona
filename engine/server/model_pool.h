@@ -124,13 +124,13 @@ public:
     ModelSlot* resolve(const std::string& requested_model);
     const ModelSlot* resolve(const std::string& requested_model) const;
 
-    // Acquires a lifecycle lease on target, draining and unloading any other loaded slot under swap_mu_ first so at
-    // most one model is loaded in VRAM at once.
-    ModelLifecycle::LeaseResult acquire_lease(ModelSlot& target);
+    // Acquires a lifecycle lease on target; when evict_others is true (single-model GPU budget), drains and unloads
+    // any other loaded slot under swap_mu_ first. When false (co-resident budget), keeps other loaded slots resident.
+    ModelLifecycle::LeaseResult acquire_lease(ModelSlot& target, bool evict_others = true);
 
-    // Switches the active default slot to id live in-process: drains and unloads any other loaded slot, marks id
-    // active, and loads it synchronously.
-    SwitchResult switch_to(const std::string& id);
+    // Switches the active default slot to id live in-process: drains and unloads other loaded slots when evict_others
+    // is true, marks id active, and loads it synchronously.
+    SwitchResult switch_to(const std::string& id, bool evict_others = true);
 
     // Shuts down every registered slot's lifecycle thread cleanly.
     void shutdown_all();

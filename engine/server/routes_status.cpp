@@ -45,7 +45,11 @@ json lifecycle_json(const ServerContext& ctx, const LifecycleSnapshot& snap) {
 }
 
 bool json_bool(const json& obj, const char* key) {
-    return obj.contains(key) && obj[key].is_boolean() && obj[key].get<bool>();
+    return obj.is_object() && obj.contains(key) && obj[key].is_boolean() && obj[key].get<bool>();
+}
+
+std::string json_str(const json& obj, const char* key) {
+    return obj.is_object() && obj.contains(key) && obj[key].is_string() ? obj[key].get<std::string>() : std::string{};
 }
 
 void add_coding_fields(const ServerContext& ctx, const std::string& fallback_model, json& out) {
@@ -54,7 +58,10 @@ void add_coding_fields(const ServerContext& ctx, const std::string& fallback_mod
     if (coding) {
         const std::string cm = ctx.coding.model();
         out["coding_model"] = cm.empty() ? fallback_model : cm;
+        const std::string proj = ctx.coding.project();
+        if (!proj.empty()) out["coding_project"] = proj;
     }
+    out["scheduler"] = scheduler_json(ctx.scheduler.snapshot(coding));
 }
 
 json status_body(ServerContext& ctx) {
@@ -205,18 +212,45 @@ void handle_admin_unload(ServerContext& ctx, httplib::Response& res) {
     res.set_content(json({{"status", done ? "unloaded" : "unloading_when_idle"}}).dump(), "application/json");
 }
 
+void handle_admin_yield(ServerContext& ctx, httplib::Response& res) {
+    const int woken = ctx.scheduler.yield_to_coding();
+    if (woken == 0 && !ctx.scheduler.co_resident()) {
+        const std::string cm = ctx.scheduler.last_coding_model();
+        if (!cm.empty()) {
+            const ModelSlot* target = ctx.pool.find(cm);
+            if (target && !ctx.pool.is_active(*target)) {
+                cancel_lookback(ctx);
+                ctx.pool.switch_to(cm, true);
+            }
+        }
+    }
+    res.set_content(json({{"status", "yielded"},
+                          {"woken", woken},
+                          {"scheduler", scheduler_json(ctx.scheduler.snapshot(ctx.coding.active()))}})
+                        .dump(),
+                    "application/json");
+}
+
+bool refuse_if_coding_active(ServerContext& ctx, const json& body, httplib::Response& res) {
+    if (!json_bool(body, "if_idle") || !ctx.scheduler.should_block_app(ctx.coding.active(), json_bool(body, "force")))
+        return false;
+    const std::string cm = ctx.coding.model();
+    const std::string active_id = cm.empty() ? slot_model_id(ctx, ctx.active()) : cm;
+    const std::string proj = ctx.coding.project();
+    json err = {{"error", "coding_active"}, {"coding_active", true}, {"model", active_id}, {"coding_model", active_id}};
+    if (!proj.empty()) err["coding_project"] = proj;
+    send_error(res, 409, err);
+    return true;
+}
+
 void handle_admin_switch(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
     const json body = json::parse(req.body, nullptr, false);
-    const std::string want =
-        body.is_object() && body.contains("model") && body["model"].is_string() ? body["model"].get<std::string>() : "";
+    if (json_str(body, "target") == "coding") return handle_admin_yield(ctx, res);
+    const std::string want = json_str(body, "model");
     if (want.empty()) return send_error(res, 400, {{"error", R"(POST {"model": "<id>"})"}});
-    if (json_bool(body, "if_idle") && !json_bool(body, "force") && ctx.coding.active()) {
-        const std::string cm = ctx.coding.model();
-        return send_error(res, 409,
-                          {{"error", "coding_active"}, {"model", cm.empty() ? slot_model_id(ctx, ctx.active()) : cm}});
-    }
+    if (refuse_if_coding_active(ctx, body, res)) return;
     cancel_lookback(ctx);
-    const SwitchResult sw = ctx.pool.switch_to(want);
+    const SwitchResult sw = ctx.pool.switch_to(want, !ctx.scheduler.co_resident());
     if (!sw.found) return send_error(res, 404, {{"error", sw.error}});
     if (!sw.ok) return send_error(res, 503, {{"status", "error"}, {"error", sw.error}});
     const ModelSlot& slot = *sw.slot;
@@ -333,6 +367,8 @@ void register_status_routes(ServerContext& ctx) {
                  [&ctx](const httplib::Request&, httplib::Response& res) { handle_admin_unload(ctx, res); });
     ctx.svr.Post("/admin/switch",
                  [&ctx](const httplib::Request& req, httplib::Response& res) { handle_admin_switch(ctx, req, res); });
+    ctx.svr.Post("/admin/yield",
+                 [&ctx](const httplib::Request&, httplib::Response& res) { handle_admin_yield(ctx, res); });
     ctx.svr.Post("/admin/models/refresh",
                  [&ctx](const httplib::Request&, httplib::Response& res) { handle_admin_refresh(ctx, res); });
     // An exception in a handler goes to the log and to the client as an error in the API's format, instead of an empty

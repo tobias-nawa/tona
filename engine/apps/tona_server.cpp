@@ -315,6 +315,7 @@ void load_all(ServerContext& ctx, ModelSlot& c) {
     fprintf(stderr, "warm-up: %.2f s, stashed conversations %d\n", warm_s, c.gen->stashed());
     const double load_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     publish_loaded_config(ctx, c, load_s, warm_s, slot_ctx);
+    tona::server::refresh_scheduler_co_residency(ctx);
     guard.armed = false;
     ctx.ready = true;
 }
@@ -405,6 +406,7 @@ static int run(int argc, char** argv) {
                   {"pid", (int64_t)getpid()}};
 #endif
     tona::server::setup_server_pool(ctx, argv[1], [&ctx](ModelSlot& s, bool lazy) { attach_lifecycle(ctx, s, lazy); });
+    tona::server::refresh_scheduler_co_residency(ctx);
     register_routes(ctx, argv[1]);
     if (!ctx.embedding) {
         if (const auto cs = tona::server::ContextSettings::from_env(opt.ctx); cs.enabled()) {
@@ -432,6 +434,7 @@ static int run(int argc, char** argv) {
             }
             // Give tona time to pick up the error
             std::this_thread::sleep_for(std::chrono::seconds(tona::env::integer("TONA_ERROR_LINGER_S", 3)));
+            ctx.scheduler.shutdown();
             ctx.pool.shutdown_all();
             ctx.svr.stop();
             http.join();
@@ -439,6 +442,7 @@ static int run(int argc, char** argv) {
         }
     }
     http.join();
+    ctx.scheduler.shutdown();
     ctx.pool.shutdown_all();
     return 0;
 }
