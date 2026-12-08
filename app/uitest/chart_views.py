@@ -63,6 +63,7 @@ def _verify_exports_and_note(page, bar_card) -> None:
     page.click("#chart-note-submit")
     page.wait_for_selector("#note-body:not([hidden])", timeout=WAIT)
     wait_until(lambda: "Q1 Revenue Chart" in page.inner_text("#note-title"), "chart note opens")
+    expect(page.get_attribute("#app", "data-canvas") is None, "switching to Notes clears data-canvas")
     expect(page.locator("#note-view img.note-img").count() == 1, "note renders chart PNG image")
     expect("regional-sales.xlsx" in page.inner_text("#note-view"), "note includes source attribution")
     expect("31,000 EUR" in page.inner_text("#note-view"), "note includes exact computed table values")

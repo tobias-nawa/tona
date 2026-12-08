@@ -16,7 +16,7 @@ func queryDocumentsTool() engine.Tool {
 		Type: "function",
 		Function: engine.ToolDef{
 			Name:        "query_documents",
-			Description: "Query the user's documents (invoices, contracts, bills) for exact totals, lists, or full-text page search.",
+			Description: "Search and filter uploaded documents (PDFs, manuals, invoices, contracts, scans) by text, type, sender, or date.",
 			Parameters:  documents.BuildQueryPlanJSONSchema(),
 		},
 	}

@@ -141,7 +141,7 @@ func TestScannedInvoiceEndToEndOCRAndSQLQA(t *testing.T) {
 	sink := &ocrDeadlineSink{}
 	st.Index = ix
 	st.DeadlinesSink = sink
-	st.OCR = &ModelOCR{Client: eng}
+	st.OCR = &ModelOCR{Client: eng, Model: "granite-docling-258m"}
 
 	pngBytes := testPNGBytes(t)
 	scannedParser := &fakeParser{
@@ -254,7 +254,7 @@ func TestScannedImageUploadOCR(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	st.OCR = &ModelOCR{Client: eng}
+	st.OCR = &ModelOCR{Client: eng, Model: "granite-docling-258m"}
 
 	doc, err := st.Ingest(context.Background(), "invoice-photo.png", testPNGBytes(t), nil)
 	if err != nil {
@@ -329,4 +329,100 @@ func containsString(list []string, target string) bool {
 		}
 	}
 	return false
+}
+
+func TestOCRPromptSelectsByModel(t *testing.T) {
+	cases := []struct {
+		name        string
+		modelField  string
+		statusModel string
+		wantPrompt  string
+	}{
+		{"explicit_docling", "granite-docling-258m", "", GraniteDoclingPrompt},
+		{"status_docling", "", "granite-docling-v2", GraniteDoclingPrompt},
+		{"explicit_ornith", "ornith-1.5-35b", "", GeneralVLMOCRPrompt},
+		{"status_ornith", "", "Ornith-1.5-35B", GeneralVLMOCRPrompt},
+		{"unknown_model_defaults_verbatim", "", "", GeneralVLMOCRPrompt},
+	}
+	pngBytes := testPNGBytes(t)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var gotPrompt string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/status" {
+					_ = json.NewEncoder(w).Encode(map[string]any{"model": tc.statusModel})
+					return
+				}
+				var req struct {
+					Messages []struct {
+						Content []struct {
+							Type string `json:"type"`
+							Text string `json:"text"`
+						} `json:"content"`
+					} `json:"messages"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					http.Error(w, err.Error(), http.StatusBadRequest)
+					return
+				}
+				if len(req.Messages) == 1 && len(req.Messages[0].Content) == 2 {
+					gotPrompt = req.Messages[0].Content[1].Text
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"choices": []map[string]any{{"message": map[string]string{"content": "# Rechnung\nBetrag: 42,00 EUR"}}},
+				})
+			}))
+			defer srv.Close()
+
+			eng, err := engine.New(srv.URL, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			ocr := &ModelOCR{Client: eng, Model: tc.modelField}
+			if _, err := ocr.OCRPage(context.Background(), "image/png", pngBytes); err != nil {
+				t.Fatalf("OCRPage failed: %v", err)
+			}
+			if gotPrompt != tc.wantPrompt {
+				t.Errorf("prompt = %q, want %q", gotPrompt, tc.wantPrompt)
+			}
+		})
+	}
+}
+
+func TestRejectNonNumericAmountAndPreventGarbageDeadline(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "docs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	sink := &ocrDeadlineSink{}
+	st.DeadlinesSink = sink
+	st.Extractor = &fakeExtractor{resp: ExtractResponse{
+		DocType: "Invoice",
+		Title:   "RECHNGUNG",
+		Fields: map[string]string{
+			"sender":   "Stadtwerke",
+			"date":     "2026-03-15",
+			"amount":   "structured",
+			"currency": "EUR",
+			"due_date": "2026-04-15",
+		},
+	}}
+
+	doc, err := st.Ingest(context.Background(), "rechnung-scan.txt", []byte("RECHNGUNG\nStadtwerke\nDatum: 15.03.2026\nZahlbar bis: 15.04.2026\n"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc.Amount != "" {
+		t.Fatalf("expected non-numeric amount rejected, got %q", doc.Amount)
+	}
+	if !containsString(doc.Uncertain, "amount") {
+		t.Fatalf("expected amount flagged uncertain, got %v", doc.Uncertain)
+	}
+	if len(sink.items) != 1 {
+		t.Fatalf("expected 1 deadline reminder, got %+v", sink.items)
+	}
+	if strings.Contains(sink.items[0].title, "structured") {
+		t.Fatalf("garbage amount leaked into scheduled deadline title: %q", sink.items[0].title)
+	}
 }

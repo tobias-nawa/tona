@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -119,17 +120,112 @@ func parseExtractJSON(raw string) (ExtractResponse, error) {
 	}
 	fields := make(map[string]string, len(wire.Fields))
 	for k, v := range wire.Fields {
-		if v != nil && strings.TrimSpace(*v) != "" {
-			fields[k] = strings.TrimSpace(*v)
+		if v == nil {
+			continue
 		}
+		val := strings.TrimSpace(*v)
+		if val == "" {
+			continue
+		}
+		if (k == "amount" || k == "monthly_amount") && !isValidAmount(val) {
+			continue
+		}
+		fields[k] = val
+	}
+	title := strings.TrimSpace(wire.Title)
+	if isGenericDocTitle(title) {
+		title = ""
 	}
 	return ExtractResponse{
 		DocType:    strings.TrimSpace(wire.DocType),
-		Title:      strings.TrimSpace(wire.Title),
+		Title:      title,
 		Fields:     fields,
-		Tags:       cleanList(wire.Tags),
+		Tags:       filterExtractedTags(wire.Tags),
 		Structured: NormalizeStructuredJSON(wire.Structured),
 	}, nil
+}
+
+var schemaTagKeys = map[string]bool{
+	"document_type":      true,
+	"doc_type":           true,
+	"sender":             true,
+	"date":               true,
+	"invoice_number":     true,
+	"customer_number":    true,
+	"subject":            true,
+	"amount":             true,
+	"monthly_amount":     true,
+	"currency":           true,
+	"due_date":           true,
+	"deadline":           true,
+	"objection_deadline": true,
+	"start_date":         true,
+	"notice_period":      true,
+	"refund_or_payment":  true,
+	"tax_year":           true,
+	"title":              true,
+	"tags":               true,
+	"fields":             true,
+	"structured":         true,
+}
+
+func isValidAmount(raw string) bool {
+	_, _, ok := ParseAmount(raw)
+	return ok
+}
+
+func sanitizeAmountValue(raw string) string {
+	if canon, _, ok := ParseAmount(raw); ok {
+		return canon
+	}
+	return ""
+}
+
+func isGenericDocTitle(title string) bool {
+	switch strings.ToLower(strings.TrimSpace(title)) {
+	case "", "other", "document", "unknown", "sonstiges", "dokument", "untitled":
+		return true
+	default:
+		return false
+	}
+}
+
+func firstMarkdownH1(text string) string {
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "# ") {
+			continue
+		}
+		h := strings.TrimSpace(strings.TrimRight(strings.TrimPrefix(line, "# "), "# "))
+		if len(h) >= 2 && len(h) <= 120 && !isGenericDocTitle(h) {
+			return h
+		}
+	}
+	return ""
+}
+
+func cleanOrigNameTitle(origName string) string {
+	base := strings.TrimSuffix(filepath.Base(origName), filepath.Ext(origName))
+	return strings.TrimSpace(strings.NewReplacer("-", " ", "_", " ").Replace(base))
+}
+
+func fallbackDocTitle(origName, text string) string {
+	if h1 := firstMarkdownH1(text); h1 != "" {
+		return h1
+	}
+	return cleanOrigNameTitle(origName)
+}
+
+func filterExtractedTags(tags []string) []string {
+	cleaned := cleanList(tags)
+	out := make([]string, 0, len(cleaned))
+	for _, t := range cleaned {
+		if schemaTagKeys[strings.ToLower(t)] {
+			continue
+		}
+		out = append(out, t)
+	}
+	return out
 }
 
 func stripCodeFence(s string) string {

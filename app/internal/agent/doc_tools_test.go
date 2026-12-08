@@ -28,6 +28,12 @@ func TestQueryDocumentsToolReturnsExactSumsAndCitations(t *testing.T) {
 	for _, tl := range c.Tools() {
 		if tl.Function.Name == "query_documents" {
 			hasTool = true
+			if len(tl.Function.Description) > 125 {
+				t.Errorf("query_documents description exceeds 125 chars: %d (%q)", len(tl.Function.Description), tl.Function.Description)
+			}
+			if !strings.Contains(tl.Function.Description, "manuals") || !strings.Contains(tl.Function.Description, "scans") {
+				t.Errorf("query_documents description should cover general documents: %q", tl.Function.Description)
+			}
 		}
 	}
 	if !hasTool {

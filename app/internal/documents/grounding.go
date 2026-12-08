@@ -60,6 +60,13 @@ func GroundFields(docType string, schemas []TypeSchema, raw map[string]string, p
 			}
 			continue
 		}
+		if spec.Kind == KindAmount && !isValidAmount(val) {
+			uncert = append(uncert, spec.Key)
+			if top := topLevelUncertainKey(spec.Key); top != "" && top != spec.Key {
+				uncert = append(uncert, top)
+			}
+			continue
+		}
 		fv := groundOne(spec, val, curVal, workPages, source)
 		out = append(out, fv)
 		if !fv.Grounded {

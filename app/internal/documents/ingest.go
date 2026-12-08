@@ -175,7 +175,7 @@ func (s *Store) applyExtraction(ctx context.Context, d *Document, fullText strin
 			OrigName: d.OrigName, Pages: d.Pages, Schemas: schemas, KnownSenders: s.KnownSenders(20),
 		}); err == nil {
 			source = "model"
-			applyModelResponse(d, resp, &raw)
+			applyModelResponse(d, resp, fullText, &raw)
 		}
 	}
 	if d.DocType == "Other" {
@@ -202,15 +202,17 @@ func (s *Store) applyExtraction(ctx context.Context, d *Document, fullText strin
 	finalizeUncertain(s, d, fullText, &uncert)
 }
 
-func applyModelResponse(d *Document, resp ExtractResponse, raw *map[string]string) {
+func applyModelResponse(d *Document, resp ExtractResponse, fullText string, raw *map[string]string) {
 	if resp.DocType != "" {
 		d.DocType = resp.DocType
 	}
-	if resp.Title != "" {
-		d.Title = resp.Title
+	if !isGenericDocTitle(resp.Title) {
+		d.Title = strings.TrimSpace(resp.Title)
+	} else {
+		d.Title = fallbackDocTitle(d.OrigName, fullText)
 	}
-	if len(resp.Tags) > 0 {
-		d.Tags = resp.Tags
+	if tags := filterExtractedTags(resp.Tags); len(tags) > 0 {
+		d.Tags = tags
 	}
 	if len(resp.Fields) > 0 {
 		*raw = resp.Fields
@@ -268,13 +270,14 @@ func syncTopLevelFromFields(d *Document, fields []FieldValue) {
 		case "date", "start_date":
 			d.DocDate = f.Value
 		case "amount", "monthly_amount":
-			d.Amount = f.Value
+			d.Amount = sanitizeAmountValue(f.Value)
 		case "currency":
 			d.Currency = f.Value
 		case "due_date", "objection_deadline", "deadline":
 			d.Deadline = f.Value
 		}
 	}
+	d.Amount = sanitizeAmountValue(d.Amount)
 }
 
 func allFieldsGrounded(fields []FieldValue) bool {
@@ -317,7 +320,7 @@ func (s *Store) indexDoc(d Document) {
 		title = d.OrigName
 	}
 	rev := fmt.Sprintf("%d:%s", d.Version, d.UpdatedAt)
-	pages := pageStringsWithStructured(d.Pages, d.StructuredJSON)
+	pages := pageStringsWithMeta(d.OrigName, d.Pages, d.StructuredJSON)
 	_ = s.Index.IndexDocument(d.ID, rev, title, pages)
 }
 

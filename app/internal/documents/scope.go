@@ -142,7 +142,7 @@ func (s *Store) searchOwnedLocalPages(owner, query string, limit int) []TextHit 
 		}
 		var pages []parseclient.Page
 		_ = json.Unmarshal([]byte(pagesJSON), &pages)
-		for i, text := range pageStringsWithStructured(pages, json.RawMessage(structJSON)) {
+		for i, text := range pageStringsWithMeta(origName, pages, json.RawMessage(structJSON)) {
 			if matchAllTerms(strings.ToLower(text), terms) {
 				out = append(out, TextHit{DocID: id, Title: title, Page: i + 1, Snippet: clipSnippet(text, terms[0])})
 				if len(out) >= limit {

@@ -266,8 +266,8 @@ func (s *Store) syncDeadlineReminder(d Document) {
 	if title == "" {
 		title = d.OrigName
 	}
-	if d.Amount != "" {
-		title = fmt.Sprintf("%s (%s %s)", title, d.Amount, strings.TrimSpace(d.Currency))
+	if canon := sanitizeAmountValue(d.Amount); canon != "" {
+		title = fmt.Sprintf("%s (%s %s)", title, canon, strings.TrimSpace(d.Currency))
 	}
 	details := "From document " + d.OrigName
 	if d.DeadlineCalc != "" {

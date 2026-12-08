@@ -36,17 +36,50 @@ func (s *api) models(w http.ResponseWriter) *modelctl.Controller {
 }
 
 func (s *api) modelList(w http.ResponseWriter, r *http.Request) {
-	c := s.models(w)
-	if c == nil {
+	if s.cfg.Models == nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"control": false,
+			"models":  s.engineLoadedModels(r.Context()),
+		})
 		return
 	}
-	list, err := c.List(r.Context())
+	list, err := s.cfg.Models.List(r.Context())
 	if err != nil {
 		log.Printf("models: %v", err)
 		writeError(w, http.StatusBadGateway, "models", "tona could not list the models.")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"models": list, "job": c.Job()})
+	writeJSON(w, http.StatusOK, map[string]any{"control": true, "models": list, "job": s.cfg.Models.Job()})
+}
+
+func (s *api) engineLoadedModels(ctx context.Context) []modelctl.Model {
+	if s.cfg.Engine == nil {
+		return []modelctl.Model{}
+	}
+	if listed, err := s.cfg.Engine.ListModels(ctx); err == nil {
+		out := make([]modelctl.Model, 0, len(listed))
+		for _, m := range listed {
+			if m.ID == "" {
+				continue
+			}
+			state := "installed"
+			if m.Loaded || m.Active || m.State == "loaded" {
+				state = "loaded"
+			}
+			name := m.DisplayName
+			if name == "" {
+				name = m.ID
+			}
+			out = append(out, modelctl.Model{ID: m.ID, Name: name, State: state})
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+	if st := s.cfg.Engine.StatusInfo(ctx); st.Model != "" {
+		return []modelctl.Model{{ID: st.Model, Name: st.Model, State: "loaded"}}
+	}
+	return []modelctl.Model{}
 }
 
 func (s *api) modelRecommend(w http.ResponseWriter, r *http.Request) {

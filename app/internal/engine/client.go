@@ -188,6 +188,9 @@ func isLoopback(host string) bool {
 // URL is the engine address the client uses.
 func (c *Client) URL() string { return c.base.String() }
 
+// Model returns the model ID pinned on this client via WithModel, or "" when using the server default.
+func (c *Client) Model() string { return c.model }
+
 // WithModel returns a shallow copy of c that requests the named model ID on every chat call.
 func (c *Client) WithModel(model string) *Client {
 	cp := *c

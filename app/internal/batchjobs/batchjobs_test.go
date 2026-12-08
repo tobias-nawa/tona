@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -406,6 +407,16 @@ func TestAllFourTasks(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]any{"text": "Hello from weekly standup."})
 		case "/v1/chat/completions":
 			chatBG.Store(r.Header.Get("X-Tona-Priority") == "background")
+			var req struct {
+				Messages []struct {
+					Role    string `json:"role"`
+					Content string `json:"content"`
+				} `json:"messages"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			if len(req.Messages) > 0 && strings.Contains(strings.ToLower(req.Messages[0].Content), "untrusted") {
+				t.Errorf("batch summarize system prompt must not contain literal 'untrusted': %q", req.Messages[0].Content)
+			}
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"choices": []map[string]any{{"message": map[string]any{"content": "Summary note.\nTags: ops, finance"}}},
 			})

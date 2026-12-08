@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"time"
 )
 
 // ErrCodingActive reports that tona-server refused an idle-only model switch because a coding agent is active.
@@ -155,4 +156,31 @@ func parseCodingActive(raw []byte) *CodingActiveError {
 		proj = flat.Project
 	}
 	return &CodingActiveError{Message: msg, Model: flat.CodingModel, Project: proj}
+}
+
+// ListedModel is one entry from tona-server's GET /v1/models endpoint.
+type ListedModel struct {
+	ID          string `json:"id"`
+	DisplayName string `json:"display_name"`
+	State       string `json:"state"`
+	Loaded      bool   `json:"loaded"`
+	Active      bool   `json:"active"`
+}
+
+// ListModels queries tona-server's GET /v1/models with a short timeout.
+func (c *Client) ListModels(ctx context.Context) ([]ListedModel, error) {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	resp, err := c.do(ctx, http.MethodGet, "/v1/models", nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	var body struct {
+		Data []ListedModel `json:"data"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 256<<10)).Decode(&body); err != nil {
+		return nil, err
+	}
+	return body.Data, nil
 }

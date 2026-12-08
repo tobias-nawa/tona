@@ -34,6 +34,7 @@ export class ModelSwitcher {
     this.menu = $("model-menu");
     this.models = [];
     this.active = null;
+    this.control = false;
     this.switching = false;
     this.loaded = false;
     this.timer = null;
@@ -62,9 +63,11 @@ export class ModelSwitcher {
   async refresh() {
     this.loaded = true;
     try {
-      const { models = [] } = await modelsApi.list();
+      const { models = [], control = true } = await modelsApi.list();
+      this.control = control !== false;
       this.models = models.filter((m) => m.state === "loaded" || m.state === "installed");
     } catch {
+      this.control = false;
       this.models = [];
     }
     this.active = this.models.find((m) => m.state === "loaded") || this.models[0] || null;
@@ -79,16 +82,21 @@ export class ModelSwitcher {
       return;
     }
     if (!this.active) {
-      this.label.textContent = "Local";
+      this.label.textContent = "No model";
       this.btn.disabled = true;
       this.btn.classList.remove("has-models");
       this.close();
       return;
     }
     this.label.textContent = this.active.name || this.active.id;
-    this.btn.disabled = false;
-    this.btn.classList.add("has-models");
-    this.renderMenu();
+    const canSwitch = this.control && this.models.length > 0;
+    this.btn.disabled = !canSwitch;
+    this.btn.classList.toggle("has-models", canSwitch);
+    if (canSwitch) {
+      this.renderMenu();
+    } else {
+      this.close();
+    }
   }
 
   renderMenu() {
