@@ -27,44 +27,50 @@
     "programming": {
       "C#": {
         "level": "strong",
-        "evidence": "our eval (thinking off): 9/10 within 4 attempts (5/10 first-try) on Exercism C#, tying Inkling-2-Mini (9/10) and beating Ornith 1.5 (8/10)",
+        "evidence": "our eval: 10/10 within 4 attempts with --thinking on (5/10 first-try) and 9/10 with thinking off on Exercism C#",
         "sources": [
-          "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md"
+          "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md",
+          "research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md"
         ]
       },
       "TypeScript": {
         "level": "strong",
-        "evidence": "our eval (thinking off): 8/10 within 4 attempts (2/10 first-try) on Exercism TypeScript, beating Coder (7/10) and Ornith 1.5 (7/10)",
+        "evidence": "our eval: 8/10 within 4 attempts on Exercism TypeScript with both --thinking on (3/10 first-try) and thinking off (2/10 first-try)",
         "sources": [
-          "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md"
+          "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md",
+          "research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md"
         ]
       },
       "Rust": {
-        "level": "good",
-        "evidence": "our eval (thinking off): 6/10 within 4 attempts on Exercism Rust, beating Ornith 1.5 (5/10) and Coder (0/10)",
+        "level": "strong",
+        "evidence": "our eval: 8/10 within 4 attempts with --thinking on (6/10 thinking off) on Exercism Rust",
         "sources": [
-          "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md"
+          "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md",
+          "research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md"
         ]
       },
       "Go": {
         "level": "good",
-        "evidence": "our eval (thinking off): 5/10 within 4 attempts on Exercism Go, tying Coder (5/10) and beating Ornith 1.5 (2/10)",
+        "evidence": "our eval: 6/10 within 4 attempts with --thinking on (5/10 thinking off) on Exercism Go",
         "sources": [
-          "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md"
+          "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md",
+          "research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md"
         ]
       },
       "Python": {
-        "level": "weak",
-        "evidence": "our eval (thinking off): 7/18 within 4 attempts on Exercism Python, above Ornith 1.5 (5/18) but below Coder (13/18) and Inkling-2-Mini (16/18)",
+        "level": "good",
+        "evidence": "our eval: 12/18 within 4 attempts with --thinking on (7/18 thinking off) on Exercism Python",
         "sources": [
-          "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md"
+          "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md",
+          "research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md"
         ]
       },
       "JavaScript": {
-        "level": "weak",
-        "evidence": "our eval (thinking off): 7/20 within 4 attempts on Exercism JavaScript, below Ornith 1.5 (8/20), Coder (12/20), and Inkling-2-Mini (13/20)",
+        "level": "strong",
+        "evidence": "our eval: 15/20 within 4 attempts with --thinking on (beating Inkling 2 Mini 13/20; 7/20 thinking off) on Exercism JavaScript",
         "sources": [
-          "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md"
+          "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md",
+          "research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md"
         ]
       }
     }
@@ -106,6 +112,12 @@
     }
   ],
   "hardware_fit": {
+    "pc-8gb": {
+      "fits": "marginal",
+      "variant": "GGUF Q4_K_M + MTP Q8_0",
+      "basis": "measured",
+      "notes": "RTX 4060 Ti 8 GB + 64 GB RAM (PCIe 3.0 x8): 7.05 GB VRAM, 38/256 expert slots, 18.7 GB pinned RAM; 45.5 tok/s E2E MTP decode (50.2 csv / 44.0 rust / 45.5 explain), 785 tok/s 4K prefill"
+    },
     "pc-12gb": {
       "fits": "marginal",
       "variant": "GGUF Q4_K_M + MTP Q8_0",
@@ -156,7 +168,7 @@
       "SGLang",
       "vLLM"
     ],
-    "notes": "Runs natively on AMD HIP, NVIDIA CUDA (RTX 4070 Ti 12 GB, RTX 4090 24 GB, RTX 5090 32 GB), and Apple Metal (M1 Max 32 GB) with fused GGUF tensor slicing, qwen4 tokenizer, Qwen4Format chat template, and MTP speculative decoding."
+    "notes": "Runs natively on AMD HIP, NVIDIA CUDA (RTX 4060 Ti 8 GB, RTX 4070 Ti 12 GB, RTX 4090 24 GB, RTX 5090 32 GB), and Apple Metal (M1 Max 32 GB) with fused GGUF tensor slicing, qwen4 tokenizer, Qwen4Format chat template, and MTP speculative decoding."
   },
   "benchmarks": [
     {
@@ -290,29 +302,67 @@
       "variant": "Q4_K_M, 256/256 experts resident",
       "harness": "tona-cuda-bench (3 quiet pairs, 4096p)",
       "date": "2026-12-06"
+    },
+    {
+      "name": "Decode speed on Tona CUDA (RTX 4060 Ti 8 GB, MTP, E2E median)",
+      "score": 45.5,
+      "unit": "tok/s",
+      "kind": "ours",
+      "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx4060ti.md",
+      "variant": "Q4_K_M + MTP Q8_0, 38/256 experts resident, ctx 16384",
+      "harness": "tona-server E2E (5 runs x csv/rust/explain, greedy)",
+      "date": "2026-12-07"
+    },
+    {
+      "name": "Prefill speed on Tona CUDA (RTX 4060 Ti 8 GB, 4K prompt)",
+      "score": 785,
+      "unit": "tok/s",
+      "kind": "ours",
+      "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx4060ti.md",
+      "variant": "Q4_K_M, 8 GB VRAM / 64 GB RAM",
+      "harness": "tona-cuda-bench (5 warm rounds, 4096p)",
+      "date": "2026-12-07"
+    },
+    {
+      "name": "Tool-call JSON (32 prompts, thinking on)",
+      "score": "32/32",
+      "kind": "ours",
+      "source": "research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md",
+      "variant": "Q4_K_M + MTP Q8_0 on Tona, --thinking on, greedy",
+      "harness": "bench/agent/toolcall32.py",
+      "date": "2026-12-08"
+    },
+    {
+      "name": "Exercism coding total (6 languages, 78 tasks, thinking on)",
+      "score": "59/78",
+      "kind": "ours",
+      "source": "research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md",
+      "variant": "Q4_K_M + MTP Q8_0 on Tona, --thinking on (Py 12/18, JS 15/20, TS 8/10, Rust 8/10, Go 6/10, C# 10/10; pass@1 18/78)",
+      "harness": "bench/polyglot",
+      "date": "2026-12-08"
     }
   ],
   "soft": {
     "strengths": [
-      "highest closed-book knowledge (89.2% Global-MMLU, 97.9% STEM/CS) and 90.5% overall on the 440-item DE/EN/FR/ES suite (91.8% DE and FR)",
-      "strong on strongly typed languages with thinking off (C# 9/10, TypeScript 8/10, Rust 6/10) and 32/32 reliable tool calling",
-      "fast MTP speculative decode (94.8 tok/s RX 9060 XT, 265.8 tok/s RTX 4090, 49.6 tok/s M1 Max) and 1M native context",
-      "clean Apache-2.0 license with zero truncation loops (0/247) when using the native Qwen4Format chat template"
+      "highest 5-language knowledge (90.2% across 550 DE/EN/FR/ES/IT items, 87.7% closed-book knowledge, 96.0% instruction following)",
+      "strong 6-language coding with --thinking on (59/78, 75.6%: JS 15/20, C# 10/10, TS 8/10, Rust 8/10, Py 12/18, Go 6/10) and 32/32 tool calling in both modes",
+      "fast MTP speculative decode (46 tok/s RTX 4060 Ti 8 GB, 124 tok/s RTX 4070 Ti, 95 tok/s RX 9060 XT, 266 tok/s RTX 4090, 313 tok/s RTX 5090, 50 tok/s M1 Max) and 1M native context",
+      "clean Apache-2.0 license with zero truncation loops (0/247) when thinking is off"
     ],
     "weaknesses": [
-      "34.9 GB total file size with MTP (32.9 GB model including 11.52 GiB PLE table) requires 32 GB+ host RAM alongside a 16 GB GPU or a 32 GB+ Mac",
-      "with thinking off, Python (7/18) and JavaScript (7/20) trail Coder (13/18, 12/20) and Inkling-2-Mini (16/18, 13/20)"
+      "34.9 GB total file size with MTP (32.9 GB model including 11.52 GiB PLE table) requires 32 GB+ host RAM alongside 8-16 GB GPUs or a 32 GB+ Mac",
+      "with thinking off, Python (7/18) and JavaScript (7/20) trail Coder (13/18, 12/20) and Inkling 2 Mini (16/18, 13/20); enabling --thinking on lifts coding to 59/78 but spends 79.9% of output tokens on reasoning"
     ],
-    "behavior": "concise and direct with Qwen4Format reasoning effort off (0/247 truncated attempts); sensitive to exact chat template formatting (requires Reasoning effort preamble and compact <think></think>)",
+    "behavior": "concise and direct with Qwen4Format thinking off (0/247 truncated attempts); with --thinking on it reaches 59/78 coding (18/197 truncated at 16K) while keeping tool-call reasoning compact (14 median thought tokens, 32/32 valid)",
     "maturity": "released 2026-12"
   },
   "tona_fit": {
     "verdict": "offer",
-    "reason": "Apache-2.0 license, highest 5-language knowledge score (90.2% across 550 DE/EN/FR/ES/IT items, 87.7% closed-book knowledge, 96.0% instruction following), 32/32 tool calls, strong C#/TS/Rust (9/10, 8/10, 6/10), 1M context, and fast MTP decode across HIP, CUDA, and Metal.",
+    "reason": "Apache-2.0 license, highest 5-language knowledge score (90.2% across 550 DE/EN/FR/ES/IT items, 87.7% closed-book knowledge, 96.0% instruction following), 59/78 coding with --thinking on (42/78 direct), 32/32 tool calls, 1M context, and fast MTP decode from 8 GB VRAM upward.",
     "blockers": []
   },
   "open_questions": [
-    "Coding accuracy with --thinking (low/high reasoning effort) on Python and JavaScript"
+    "Coding accuracy with medium/low thinking effort to trade off reasoning token overhead against the 59/78 high-effort score"
   ],
   "sources": [
     {
@@ -337,7 +387,7 @@
       "url": "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md",
       "kind": "own",
       "checked": "2026-12-05",
-      "note": "symmetric 110-task coding and tool-call evaluation on Tona"
+      "note": "symmetric 110-task coding and tool-call evaluation on Tona (thinking off)"
     },
     {
       "url": "research/measurements/2026-12-05-multilingual-quality-6models-9060xt.md",
@@ -374,7 +424,19 @@
       "kind": "own",
       "checked": "2026-12-07",
       "note": "RTX 5090 32 GB sweep"
+    },
+    {
+      "url": "research/measurements/2026-12-07-cuda-final-sweep-rtx4060ti.md",
+      "kind": "own",
+      "checked": "2026-12-07",
+      "note": "RTX 4060 Ti 8 GB / 64 GB RAM CUDA sweep"
+    },
+    {
+      "url": "research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md",
+      "kind": "own",
+      "checked": "2026-12-08",
+      "note": "symmetric 110-task thinking-on coding and tool-call evaluation"
     }
   ],
-  "last_checked": "2026-12-07"
+  "last_checked": "2026-12-08"
 }

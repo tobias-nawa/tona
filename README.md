@@ -87,12 +87,12 @@ Seven supported language models across AMD HIP, NVIDIA CUDA, and Apple Metal, pl
 | Model | Size | Strengths |
 |---|---|---|
 | Inkling 2 Mini | 11.9 GB | Top coding (64/78 across 6 languages), agent tool calls, math, and 5-language chat (88.0% DE/EN/FR/ES/IT); runs from 8 GB VRAM |
-| Ornith 1.5 35B-A3B | 21.7 GB | Multilingual knowledge and web search (90.0% DE/EN/FR/ES/IT, 97.0% web search), fastest decode; runs from 8 GB VRAM |
-| Qwen4 35B-A3B | 34.9 GB | Highest 5-language knowledge (90.2% DE/EN/FR/ES/IT, 87.7% closed-book), C#/TypeScript/Rust, 1M context, Apache-2.0; fits 12–32 GB GPUs + 32 GB RAM and 32 GB Macs |
+| Ornith 1.5 35B-A3B | 21.7 GB | Multilingual knowledge and web search (90.0% DE/EN/FR/ES/IT, 97.0% web search), 58/78 coding with thinking on, fastest decode; runs from 8 GB VRAM |
+| Qwen4 35B-A3B | 34.9 GB | Highest 5-language knowledge (90.2% DE/EN/FR/ES/IT, 87.7% closed-book), 59/78 coding with thinking on, 1M context, Apache-2.0; runs from 8 GB VRAM + 64 GB RAM (12–32 GB GPUs + 32 GB RAM, 32 GB Macs) |
 | Qwen Coder | 62.5 GB | Large coding model for 64 GB RAM PCs (C# 10/10, Python 13/18, JavaScript 12/20); direct answers on 16–32 GB GPUs |
 | Ministral 3 14B Instruct | 8.2 GB | Compact multilingual assistant (83.5% DE/EN/FR/ES/IT, 100.0% web search); fits 12 GB VRAM and 16 GB Macs |
-| Nemotron 3.5 Bolt 74B | 23.0 GB | Multilingual knowledge (88.4% DE/EN/FR/ES/IT, #1 Italian 90.9%, #1 EU history) and instruction following (96.0%) |
-| Kolibri 1.1 (`IQ2_XS`) | 21.3 GB | Apache-2.0 German and English assistant (84.2% DE/EN/FR/ES/IT, 99.0% web search); fits 12–32 GB GPUs + 32 GB RAM and 32 GB Macs |
+| Nemotron 3.5 Bolt 74B | 23.0 GB | Multilingual knowledge (88.4% DE/EN/FR/ES/IT, #1 Italian 90.9%, #1 EU history) and instruction following (96.0%); runs from 8 GB VRAM |
+| Kolibri 1.1 (`IQ2_XS`) | 21.3 GB | Apache-2.0 German and English assistant (84.2% DE/EN/FR/ES/IT, 99.0% web search); runs from 8 GB VRAM + 64 GB RAM (12–32 GB GPUs + 32 GB RAM, 32 GB Macs) |
 | Parakeet Ultra (`Q8_0`) | 0.7 GB | Default fast speech-to-text across 25 European languages (3.99% DE / 4.50% EN WER, 57x real-time on CPU, CC-BY-4.0) |
 | Cohere Transcribe 2.0 (`Q8_0`) | 2.4 GB | High-accuracy multilingual speech-to-text across 14 languages (2.56% DE / 3.54% EN WER, 18x real-time on CPU, Apache-2.0) |
 
@@ -102,38 +102,42 @@ Optional speaker diarization (`--diarize`) pairs either transcription model with
 
 ### Decode (tok/s)
 
-| Model | RTX 4060 Ti (8 GB / 32 GB RAM) | RTX 4070 Ti (12 GB / 32 GB RAM) | RX 9060 XT (16 GB / 64 GB RAM) | RTX 4090 (24 GB / 64 GB RAM) | RTX 5090 (32 GB / 64 GB+ RAM) | Apple M1 Max (32 GB unified) |
+| Model | RTX 4060 Ti (8 GB / 64 GB RAM) | RTX 4070 Ti (12 GB / 32 GB RAM) | RX 9060 XT (16 GB / 64 GB RAM) | RTX 4090 (24 GB / 64 GB RAM) | RTX 5090 (32 GB / 64 GB+ RAM) | Apple M1 Max (32 GB unified) |
 |---|---:|---:|---:|---:|---:|---:|
-| Inkling 2 Mini | 9 | 60 | 74 | 160 | 191 | 27 |
-| Ornith 1.5 35B-A3B | 39 | 164 | 126 | 391 | 494 | 63 |
-| Qwen4 35B-A3B | - | 124 | 95 | 266 | 313 | 50 |
+| Inkling 2 Mini | 14 | 60 | 74 | 160 | 191 | 27 |
+| Ornith 1.5 35B-A3B | 59 | 164 | 126 | 391 | 494 | 63 |
+| Qwen4 35B-A3B | 46 | 124 | 95 | 266 | 313 | 50 |
 | Qwen Coder | - | - | 95 | 183 | - | 10 |
 | Ministral 3 14B Instruct | - | 55 | 34 | 100 | 155 | 28 |
-| Nemotron 3.5 Bolt 74B | - | 78 | 90 | 333 | 425 | 32 |
-| Kolibri 1.1 (`IQ2_XS`) | - | 116 | 82 | 310 | 197 | 42 |
+| Nemotron 3.5 Bolt 74B | 18 | 78 | 90 | 333 | 425 | 32 |
+| Kolibri 1.1 (`IQ2_XS`) | 75 | 116 | 82 | 310 | 197 | 42 |
 
-*`-`: not measured on that hardware.*
+*`-`: not measured on that hardware (Ministral 3 14B dense 8.24 GB requires 12 GB+ VRAM).*
 
 ### Prefill (4K prompt, tok/s)
 
-| Model | RTX 4060 Ti (8 GB / 32 GB RAM) | RTX 4070 Ti (12 GB / 32 GB RAM) | RX 9060 XT (16 GB / 64 GB RAM) | RTX 4090 (24 GB / 64 GB RAM) | RTX 5090 (32 GB / 64 GB+ RAM) | Apple M1 Max (32 GB unified) |
+| Model | RTX 4060 Ti (8 GB / 64 GB RAM) | RTX 4070 Ti (12 GB / 32 GB RAM) | RX 9060 XT (16 GB / 64 GB RAM) | RTX 4090 (24 GB / 64 GB RAM) | RTX 5090 (32 GB / 64 GB+ RAM) | Apple M1 Max (32 GB unified) |
 |---|---:|---:|---:|---:|---:|---:|
-| Inkling 2 Mini | 50 | 932 | 2,466 | 6,551 | 7,894 | 305 |
-| Ornith 1.5 35B-A3B | 303 | 2,069 | 5,085 | 11,200 | 13,382 | 617 |
-| Qwen4 35B-A3B | - | 2,356 | 4,229 | 6,517 | 7,835 | 422 |
+| Inkling 2 Mini | 93 | 932 | 2,466 | 6,551 | 7,894 | 305 |
+| Ornith 1.5 35B-A3B | 801 | 2,069 | 5,085 | 11,200 | 13,382 | 617 |
+| Qwen4 35B-A3B | 785 | 2,356 | 4,229 | 6,517 | 7,835 | 422 |
 | Qwen Coder | - | - | 2,435 | 2,198 | - | 173 |
 | Ministral 3 14B Instruct | - | 2,691 | 2,490 | 6,088 | 8,421 | 176 |
-| Nemotron 3.5 Bolt 74B | - | 1,555 | 2,394 | 5,820 | 6,335 | 214 |
-| Kolibri 1.1 (`IQ2_XS`) | - | 2,103 | 3,770 | 4,867 | 5,376 | 300 |
+| Nemotron 3.5 Bolt 74B | 660 | 1,555 | 2,394 | 5,820 | 6,335 | 214 |
+| Kolibri 1.1 (`IQ2_XS`) | 1,060 | 2,103 | 3,770 | 4,867 | 5,376 | 300 |
 
 ### Coding (78 Exercism tasks + 32 tool-call checks)
 
 | Model | Tool calls | Python (18) | JS (20) | TS (10) | Rust (10) | Go (10) | C# (10) | Mode |
 |---|---:|---:|---:|---:|---:|---:|---:|---|
 | Inkling 2 Mini | 32/32 | 16/18 | 13/20 | 9/10 | 9/10 | 8/10 | 9/10 | Reasoning on (default) |
+| Qwen4 35B-A3B | 32/32 | 12/18 | 15/20 | 8/10 | 8/10 | 6/10 | 10/10 | Thinking on (`--thinking on`) |
+| Ornith 1.5 35B-A3B | 32/32 | 12/18 | 13/20 | 8/10 | 8/10 | 7/10 | 10/10 | Thinking on (`--thinking on`) |
 | Qwen Coder | 32/32 | 13/18 | 12/20 | 7/10 | 0/10 | 5/10 | 10/10 | Direct answers (skip Rust) |
-| Qwen4 35B-A3B | 32/32 | 7/18 | 7/20 | 8/10 | 6/10 | 5/10 | 9/10 | Direct answers (thinking off) |
+| Qwen4 35B-A3B | 32/32 | 7/18 | 7/20 | 8/10 | 6/10 | 5/10 | 9/10 | Direct answers (default) |
 | Ornith 1.5 35B-A3B | 32/32 | 5/18 | 8/20 | 7/10 | 5/10 | 2/10 | 8/10 | Direct answers (fastest turns) |
+
+*Pass within 4 attempts across the same 78 Exercism exercises (`bench/polyglot`) plus 32 greedy tool-call checks (`bench/agent/toolcall32.py`). Reports: [Inkling/Coder/Ornith](research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md), [Qwen4 direct](research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md), [Qwen4 and Ornith thinking on](research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md).*
 
 ### Multilingual knowledge and web search (550 paired DE/EN/FR/ES/IT items)
 
