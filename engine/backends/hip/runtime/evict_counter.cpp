@@ -14,6 +14,7 @@
 #include <format>
 #include <fstream>
 #include <stdexcept>
+#include <thread>
 
 #include "backends/hip/runtime/mega_types.h"
 #include "backends/hip/runtime/mega_util.h"
@@ -178,10 +179,20 @@ void evict_sync(MegaMailbox* mb) {
         HIPCHECK(hipStreamSynchronize(nullptr));
         return;
     }
-    // hipStreamQuery does not block: the kernel may still ask while it runs on after the last router
-    while (hipStreamQuery(nullptr) == hipErrorNotReady) {
-        evict_serve(mb);
-        __builtin_ia32_pause();
+    // hipStreamQuery does not block: the kernel may still ask while it runs on after the last router.
+    // Progressive spin-to-sleep backoff avoids burning 100% CPU during desktop/build contention, and a bounded safety
+    // deadline prevents an infinite spin if the queue stalls (never fall through to a blocking sync on timeout).
+    const bool ready = evict_wait_loop(
+        [] {
+            const hipError_t e = hipStreamQuery(nullptr);
+            if (e != hipSuccess && e != hipErrorNotReady) HIPCHECK(e);
+            return e == hipSuccess;
+        },
+        [mb] { evict_serve(mb); }, [](int us) { std::this_thread::sleep_for(std::chrono::microseconds(us)); });
+    if (!ready) {
+        std::fprintf(stderr, "gpu::Mega: evict_sync timed out after %llu ms waiting for GPU stream\n",
+                     (unsigned long long)kEvictSyncDeadlineMs);
+        throw std::runtime_error("gpu::Mega: evict_sync timed out waiting for GPU stream");
     }
     HIPCHECK(hipStreamSynchronize(nullptr));
 }

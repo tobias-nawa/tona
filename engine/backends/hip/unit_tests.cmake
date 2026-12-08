@@ -19,6 +19,8 @@ tona_unit_test(prefill_order SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_prefil
 tona_unit_test(prefill_yield SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_prefill_yield.cpp)
 tona_unit_test(cu_mask SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_cu_mask.cpp
     ${CMAKE_CURRENT_LIST_DIR}/platform/cu_mask.cpp)
+tona_unit_test(hip_desktop_stability SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_hip_desktop_stability.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/platform/cu_mask.cpp LIBS tona_backend)
 tona_unit_test(pcie_link SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_pcie_link.cpp
     ${CMAKE_CURRENT_LIST_DIR}/platform/pcie_link.cpp)
 if(NOT MSVC)  # backends/hip/kernels/prefill_check.h uses __builtin_inff

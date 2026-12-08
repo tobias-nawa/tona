@@ -24,4 +24,9 @@ int first_gpu_cus(const std::string& root = "/sys/class/kfd/kfd/topology/nodes")
 // Empty if `free` leaves no CU or nothing is to be freed.
 std::string cu_mask_string(int cus, int free);
 
+// Default CUs kept free for the desktop compositor: when `env_override` (TONA_FREE_CUS) is unset (< 0), work priority
+// on non-deterministic GPUs with >= 24 CUs reserves clamp(total_cus / 8, 2, 4) CUs (4 on 32-CU RX 9060 XT / 64-CU
+// RX 9070 XT, 0 on small < 24-CU GPUs). An explicit non-negative `env_override` always takes precedence.
+int hip_default_free_cus(int total_cus, bool work_priority, int env_override, bool deterministic = false);
+
 }  // namespace tona::gpu

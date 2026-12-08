@@ -6,12 +6,15 @@
 
 #include <algorithm>
 #include <charconv>
+#include <chrono>
 #include <cstdint>
 #include <format>
 #include <string>
+#include <thread>
 
 #include "backends/hip/kernels/wait_clock.h"
 #include "backends/hip/runtime/mega_mailbox_fwd.h"
+#include "base/stall.h"
 
 namespace tona::gpu {
 
@@ -38,6 +41,40 @@ inline int64_t kfd_location_id(const std::string& pci) {
         p = r.ptr + 1;
     }
     return (int64_t)(v[1] << 8 | v[2] << 3 | v[3]);
+}
+
+// Progressive spin-then-sleep backoff constants matching GuardedCopy::ready_within() (2000 spins -> 100 us sleep).
+constexpr int kEvictSpinLimit = 2000;
+constexpr int kEvictSleepUs = 100;
+// Bounded safety deadline matching backend::STALL_GRACE_S (60 s, safely above kEvictCapMs 30 s + pass budget/grace)
+// so legitimate KFD evictions complete while a stalled queue cannot burn a CPU core indefinitely.
+constexpr uint64_t kEvictSyncDeadlineMs = static_cast<uint64_t>(backend::STALL_GRACE_S * 1000.0);
+
+inline void evict_cpu_pause() {
+#if defined(__x86_64__) || defined(_M_X64)
+    __builtin_ia32_pause();
+#else
+    std::this_thread::yield();
+#endif
+}
+
+// Non-blocking poll loop with progressive spin-to-sleep backoff and a bounded safety deadline.
+// Returns true once `is_ready()` becomes true, or false if `deadline` elapses first.
+template <class ReadyFn, class WaitFn, class SleepFn>
+bool evict_wait_loop(ReadyFn&& is_ready, WaitFn&& on_wait, SleepFn&& sleep_us,
+                     std::chrono::milliseconds deadline = std::chrono::milliseconds(kEvictSyncDeadlineMs),
+                     int spin_limit = kEvictSpinLimit) {
+    using Clock = std::chrono::steady_clock;
+    const auto t0 = Clock::now();
+    for (int spin = 0; !is_ready(); spin++) {
+        on_wait();
+        if (Clock::now() - t0 >= deadline) return false;
+        if (spin >= spin_limit)
+            sleep_us(kEvictSleepUs);
+        else
+            evict_cpu_pause();
+    }
+    return true;
 }
 
 // gpu_id of HIP device 0 in the KFD topology (the number in the sysfs paths and the SMI ioctl), 0 if not found

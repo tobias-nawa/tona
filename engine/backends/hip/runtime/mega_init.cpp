@@ -24,6 +24,7 @@
 #include "base/env.h"
 #include "base/progress.h"
 #include "core/experts/expert_profile.h"
+#include "core/memory/priority.h"
 #include "cpu/experts/experts.h"
 #include "models/rope_yarn.h"
 
@@ -37,15 +38,26 @@ namespace tona::gpu {
 
 // TONA_FREE_CUS=n (multiple of 4): n of the GPU's CUs stay with the desktop. The desktop draws on the same GPU; if the
 // megakernel occupies all CUs, the driver has to preempt it for every frame, and when that fails it resets the whole
-// GPU. The mask must be set before the HIP runtime starts, hence a constructor that runs before main; the CU count
-// therefore comes from the KFD topology (gpu/cu_mask.h), not from HIP.
-int free_cus() { return (int)std::max<int64_t>(0, env::integer("TONA_FREE_CUS", 0)); }
+// GPU. When TONA_FREE_CUS is unset, work priority reserves clamp(cus / 8, 2, 4) CUs on GPUs with >= 24 CUs (except
+// under TONA_DETERMINISTIC=1). The mask must be set before the HIP runtime starts, hence a constructor that runs before
+// main; the CU count therefore comes from the KFD topology (platform/cu_mask.h), not from HIP.
+namespace {
+int free_cus_for(int cus) {
+    const int env_override =
+        env::text("TONA_FREE_CUS") ? static_cast<int>(std::max<int64_t>(0, env::integer("TONA_FREE_CUS", 0))) : -1;
+    const bool work = backend::priority() == backend::Priority::Work;
+    return hip_default_free_cus(cus, work, env_override, env::flag("TONA_DETERMINISTIC"));
+}
+}  // namespace
+
+int free_cus() { return free_cus_for(first_gpu_cus()); }
 
 namespace {
 __attribute__((constructor)) void set_cu_mask() {
-    const int f = free_cus();
-    if (f <= 0 || env::text("HSA_CU_MASK")) return;
+    if (env::text("HSA_CU_MASK")) return;
     const int cus = first_gpu_cus();
+    const int f = free_cus_for(cus);
+    if (f <= 0) return;
     const std::string mask = cu_mask_string(cus, f);
     if (mask.empty()) {
         // Ignoring it silently would leave every CU to the kernel, the case TONA_FREE_CUS exists to prevent

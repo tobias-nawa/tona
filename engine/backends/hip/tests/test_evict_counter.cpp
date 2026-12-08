@@ -145,6 +145,49 @@ void test_no_link() {
     EXPECT(!r.extend(c));
 }
 
+void test_evict_wait_backoff() {
+    EXPECT(kEvictSyncDeadlineMs >= kEvictCapMs + 5000);
+
+    // Ready immediately: zero waits, zero sleeps
+    int waits = 0, sleeps = 0;
+    EXPECT(evict_wait_loop([&] { return true; }, [&] { waits++; }, [&](int) { sleeps++; },
+                           std::chrono::milliseconds(500), 10));
+    EXPECT(waits == 0 && sleeps == 0);
+
+    // Ready within spin budget: polls on_wait without sleeping
+    int polls = 0;
+    waits = 0, sleeps = 0;
+    EXPECT(evict_wait_loop([&] { return ++polls > 5; }, [&] { waits++; }, [&](int) { sleeps++; },
+                           std::chrono::milliseconds(500), 10));
+    EXPECT(waits == 5 && sleeps == 0);
+
+    // Wait exceeding spin_limit transitions smoothly to 100 us sleep backoff
+    polls = 0, waits = 0, sleeps = 0;
+    int last_sleep_us = 0;
+    EXPECT(evict_wait_loop([&] { return ++polls > 15; }, [&] { waits++; },
+                           [&](int us) {
+                               sleeps++;
+                               last_sleep_us = us;
+                           },
+                           std::chrono::milliseconds(500), 10));
+    EXPECT(waits == 15 && sleeps == 5 && last_sleep_us == kEvictSleepUs);
+}
+
+void test_evict_wait_deadline() {
+    // Stalled stream hits bounded safety deadline promptly and returns false without hanging
+    int waits = 0, sleeps = 0;
+    const auto t0 = std::chrono::steady_clock::now();
+    const bool ok = evict_wait_loop([] { return false; }, [&] { waits++; },
+                                    [&](int us) {
+                                        sleeps++;
+                                        std::this_thread::sleep_for(std::chrono::microseconds(us));
+                                    },
+                                    std::chrono::milliseconds(15), 4);
+    const auto elapsed_ms =
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+    EXPECT(!ok && waits >= 4 && sleeps > 0 && elapsed_ms < 500);
+}
+
 }  // namespace
 
 int main() try {
@@ -158,6 +201,8 @@ int main() try {
     test_second_eviction_and_no_news();
     test_other_block_asks();
     test_no_link();
+    test_evict_wait_backoff();
+    test_evict_wait_deadline();
     if (g_fail) {
         fprintf(stderr, "%d expectation(s) failed\n", g_fail);
         return 1;
