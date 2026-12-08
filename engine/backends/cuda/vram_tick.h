@@ -16,7 +16,7 @@
 #include "core/memory/priority.h"
 #include "core/memory/vram_reserve.h"
 
-#if defined(__CUDACC__) || defined(TONA_HAVE_CUDA)
+#ifdef __CUDACC__
 #include "backends/cuda/device.h"
 #endif
 
@@ -81,7 +81,7 @@ private:
     bool park_request_ = false;
 };
 
-#if defined(__CUDACC__) || defined(TONA_HAVE_CUDA)
+#ifdef __CUDACC__
 // Thin CUDA runtime wrapper polling cudaMemGetInfo when idle (never blocks an active stream).
 class CudaVramTicker {
 public:
