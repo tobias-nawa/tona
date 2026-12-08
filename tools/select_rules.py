@@ -59,6 +59,9 @@ PRESSURE = {
     "checkpoint", "omp",
 }  # fmt: skip
 STASH = {"stash", "cache", "checkpoint", "prompt"}
+# Files that affect tona-app tool calling: prompts/schemas, chat templates/parsers, and the eval harness/baseline
+APP_TOOLS_FILES = {"bench/agent/app_tools_eval.py", "bench/agent/app_tools_baseline.json"}
+APP_TOOLS_CHAT_PATH = re.compile(r"^engine/models/(?:[^/]+/)?chat/")
 
 RECIPES = {
     "C0": ["R0"],
@@ -105,6 +108,7 @@ class Verdict:
     long_context: bool = False
     pressure: bool = False
     stash: bool = False
+    app_tools_eval: bool = False
     via: list[str] = field(default_factory=list)  # the binaries it goes into
 
 
@@ -112,15 +116,39 @@ def parts(path: str) -> set[str]:
     return set(re.split(r"[_./-]+", path.rsplit("/", 1)[-1].lower()))
 
 
+def is_app_tools_path(path: str) -> bool:
+    """True when a change can alter tona-app prompts, tool schemas, or chat-template tool parsing."""
+    if path in APP_TOOLS_FILES:
+        return True
+    if path.startswith("app/internal/agent/"):
+        return path.endswith(".go") and not path.endswith("_test.go")
+    if APP_TOOLS_CHAT_PATH.match(path):
+        return not is_test_path(path) and not path.endswith(".md")
+    return False
+
+
 def everything(path: str, why: str) -> Verdict:
-    return Verdict(path, why, cls="C5", everything=True, goldens=list(ALL_GOLDENS), unit_all=True, compute=True)
+    return Verdict(
+        path,
+        why,
+        cls="C5",
+        everything=True,
+        goldens=list(ALL_GOLDENS),
+        unit_all=True,
+        compute=True,
+        app_tools_eval=is_app_tools_path(path),
+    )
 
 
 def separate_program(path: str) -> Verdict | None:
     """tona-app and the model data: no engine binary with a golden check reads them."""
     if path.startswith(APP_PREFIXES) or path in APP_FILES:
         return Verdict(
-            path, "tona-app or its Go pins: no engine output, its Go tests run in just test", cls="C1", python=True
+            path,
+            "tona-app or its Go pins: no engine output, its Go tests run in just test",
+            cls="C1",
+            python=True,
+            app_tools_eval=is_app_tools_path(path),
         )
     if path.startswith(MODELDB_PREFIX):
         why = "model records and offer data: the offer gate, the unit tests and the installer tests, no golden"
@@ -140,7 +168,13 @@ def outside_engine(path: str) -> Verdict | None:
     if path.startswith(DOC_PREFIXES) or path in DOC_FILES or name.endswith(".md"):
         return Verdict(path, "documentation or repository metadata: gates only", cls="C0")
     if path in CONFIG_FILES or path.startswith(SCRIPT_PREFIXES + TEST_DATA_PREFIXES):
-        return Verdict(path, "script or tool that feeds no golden check: gates and Python tests", cls="C1", python=True)
+        return Verdict(
+            path,
+            "script or tool that feeds no golden check: gates and Python tests",
+            cls="C1",
+            python=True,
+            app_tools_eval=is_app_tools_path(path),
+        )
     if path.startswith("installer/"):
         return Verdict(path, "installer: its own build and tests, no engine output", cls="C2", installer=True)
     if not path.startswith("engine/"):
@@ -154,6 +188,7 @@ def extras(verdict: Verdict, path: str) -> Verdict:
     verdict.long_context = bool(names & LONG_CONTEXT)
     verdict.pressure = bool(names & PRESSURE)
     verdict.stash = bool(names & STASH) and path.startswith("engine/server/")
+    verdict.app_tools_eval = is_app_tools_path(path)
     return verdict
 
 

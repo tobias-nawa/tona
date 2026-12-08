@@ -116,6 +116,10 @@ it in the pull request, and list the files there.
 - The page's CSP forbids script evaluation: wait with `wait_until` (Python polling), not `wait_for_function`.
 - Linux only so far.
 
+## Tool-calling eval of tona-app
+
+`just test-app-tools` starts `tona-server` with `TONA_DETERMINISTIC=1` on a free port, runs `bench/agent/app_tools_eval.py` across the default models in `bench/agent/app_tools_baseline.json` (`inkling-2-mini` and `qwen4-35b-a3b`; pass `--all` to include `ornith-1.5-35b-a3b`), and fails if any model drops below its recorded pass floor, language-retention cap, or raw tool-leak cap. `tools/select_checks.py` flags this run when a pull request modifies non-test Go files under `app/internal/agent/`, non-test chat templates or parsers under `engine/models/*/chat/` (and `engine/models/chat/`), or `bench/agent/app_tools_eval.py` and `bench/agent/app_tools_baseline.json`. Unrelated UI, docs, and engine pull requests skip it.
+
 ## Coverage
 
 ```sh

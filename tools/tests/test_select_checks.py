@@ -411,68 +411,52 @@ def test_the_unit_test_line_names_what_to_run():
     )
 
 
-def cmake_plan(monkeypatch, differing, *paths):
-    monkeypatch.setattr(sc.select_cmake, "changed_binaries", lambda repo, base, head: differing)
-    monkeypatch.setattr(sc, "git", lambda *args: "/repo\n")
-    return sc.plan_for([("M", p) for p in paths], Path("build"), ("base", "head")).to_dict()
+@pytest.mark.parametrize(
+    "path",
+    ["app/internal/agent/tools.go", "app/internal/agent/prompt.go", "app/internal/agent/chatloop.go",
+     "bench/agent/app_tools_eval.py", "bench/agent/app_tools_baseline.json"],
+)  # fmt: skip
+def test_app_tools_eval_triggers_for_agent_and_eval_files(fake_graph, path):
+    data = plan(path)
+    assert data["app_tools_eval"] is True and data["app_tools_eval_files"] == [path]
+    assert "app tool-calling eval" in data["needs"] and data["goldens"] == []
+    rendered = sc.render(data, "origin/main")
+    assert "just test-app-tools" in rendered and path in rendered
 
 
-def test_a_cmake_change_that_leaves_the_golden_commands_alone_needs_no_golden(fake_graph, monkeypatch):
-    data = cmake_plan(monkeypatch, [], "engine/CMakeLists.txt")  # e.g. a new test target
-    assert data["goldens"] == [] and data["class"] == "C1" and data["unit_all"] and not data["everything"]
+@pytest.mark.parametrize(
+    "path",
+    ["engine/models/qwen4/chat/render.cpp", "engine/models/chat/chat_qwen4.cpp",
+     "engine/models/inkling/chat/chat_inkling_parser.cpp"],
+)  # fmt: skip
+def test_app_tools_eval_triggers_for_engine_chat_paths(monkeypatch, path):
+    g = graph()
+    g.targets["tona-server"] |= {path}
+    monkeypatch.setattr(sg, "load", lambda build: g)
+    data = plan(path)
+    assert data["app_tools_eval"] is True and data["app_tools_eval_files"] == [path]
+    assert "app tool-calling eval" in data["needs"] and "just test-app-tools" in sc.render(data, "origin/main")
+    assert plan(path, status="A")["app_tools_eval"] is True
 
 
-def test_changed_compiler_flags_of_the_server_run_only_the_server_golden(fake_graph, monkeypatch):
-    data = cmake_plan(monkeypatch, ["tona-server"], "engine/CMakeLists.txt")
-    assert data["goldens"] == ["server"] and data["class"] == "C3" and not data["bit_exact"]
-    data = cmake_plan(monkeypatch, ["tona-hip-gen", "tona-server"], "engine/CMakeLists.txt")
-    assert data["goldens"] == ALL and data["class"] == "C5"
+@pytest.mark.parametrize(
+    "path",
+    ["app/web/app.css", "app/internal/server/server.go", "app/internal/agent/prompt_budget_test.go",
+     "docs/README.md", "engine/server/engine.cpp", "bench/agent/run.py"],
+)  # fmt: skip
+def test_app_tools_eval_does_not_trigger_for_unrelated_files(fake_graph, path):
+    data = plan(path)
+    assert data["app_tools_eval"] is False and data["app_tools_eval_files"] == []
+    assert "app tool-calling eval" not in data["needs"] and "just test-app-tools" not in sc.render(data, "origin/main")
 
 
-def test_a_configuration_error_or_missing_refs_trigger_everything(fake_graph, monkeypatch):
-    def broken(repo, base, head):
-        raise sg.GraphError("cmake failed")
-
-    monkeypatch.setattr(sc.select_cmake, "changed_binaries", broken)
-    monkeypatch.setattr(sc, "git", lambda *args: "/repo\n")
-    assert sc.plan_for([("M", "engine/CMakeLists.txt")], Path("b"), ("a", "b")).to_dict()["goldens"] == ALL
-    assert sc.plan_for([("M", "engine/CMakeLists.txt")], Path("b")).to_dict()["goldens"] == ALL
-
-
-def test_select_cmake_compares_normalized_commands(tmp_path, monkeypatch):
-    import select_cmake as cm
-
-    monkeypatch.setattr(cm, "SCRATCH", tmp_path)
-    commands = {
-        "base": {"tona-hip-gen": "cc -I{src}/a -o {build}/x\ncc2", "tona-server": "cc -O2 -I{src}/a"},
-        "head": {"tona-hip-gen": "cc2\ncc -I{src}/a -o {build}/x", "tona-server": "cc -O3 -I{src}/a"},
-    }
-
-    def fake_configure(repo, rev, dest):
-        (dest / "build").mkdir(parents=True)
-        return dest / "build"
-
-    def fake_sh(cmd, cwd):
-        name, target = ("base" if "/base/" in cmd else "head"), cmd.rsplit(" ", 1)[-1]
-        build = cmd.split("-C ")[1].split(" ")[0]
-        return commands[name][target].format(src=str(Path(build).parent / "src"), build=build)
-
-    monkeypatch.setattr(cm, "configure", fake_configure)
-    monkeypatch.setattr(cm, "sh", fake_sh)
-    assert cm.changed_binaries(tmp_path, "b", "h") == ["tona-server"]
-    assert not list(tmp_path.iterdir())  # scratch directories are removed
-
-
-def test_select_cmake_configures_from_the_archive(tmp_path, monkeypatch):
-    import select_cmake as cm
-
-    seen, real_sh = [], cm.sh
-    monkeypatch.setattr(cm, "sh", lambda cmd, cwd: seen.append(cmd) or "")
-    build = cm.configure(tmp_path / "repo", "abc", tmp_path / "d")
-    assert build == tmp_path / "d" / "build" and (tmp_path / "d/src/work").is_symlink()
-    assert "git archive abc" in seen[0] and "cmake -S" in seen[1] and "toolchain/env.sh" in seen[1]
-    with pytest.raises(sg.GraphError):
-        real_sh("exit 3", tmp_path)
+def test_app_tools_eval_ignores_engine_chat_tests(monkeypatch):
+    path = "engine/models/qwen4/chat/tests/test_chat.cpp"
+    g = graph()
+    g.targets["test_chat"] = frozenset({path})
+    monkeypatch.setattr(sg, "load", lambda build: g)
+    data = plan(path)
+    assert data["app_tools_eval"] is False and data["app_tools_eval_files"] == []
 
 
 @needs_status_shell
