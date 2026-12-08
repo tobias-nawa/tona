@@ -47,8 +47,12 @@ Generator::Generator(const ModelBase& m, backend::Backend& be, ref::DFlash* dfl,
     im_start_ = tok.find(std::string(chat.turn_start()));
     wm_tables_ = watermark::gate_tables(tok);
     init_fingerprint();
+    pass_cost_.bind_cache({fingerprint_, backend_.info().name, default_pass_cost_build_id()});
+    pass_cost_.load_cache();
     if (!disk_dir_.empty()) progress::begin("Checkpoints from the SSD"), disk_scan();
 }
+
+Generator::~Generator() { pass_cost_.save_cache_if_dirty(); }
 
 void Generator::init_stop_tokens(const Tokenizer& tok, const ChatFormat& chat) {
     for (const std::string_view t : chat.stop_texts())
@@ -64,20 +68,19 @@ void Generator::init_stop_tokens(const Tokenizer& tok, const ChatFormat& chat) {
 
 void Generator::read_env() {
     sfx_min_ = (int)tona::env::integer("TONA_SUFFIX_MIN", sfx_min_);
-    if (const backend::PassCosts* c = backend_.pass_costs()) {
-        if (c->pass[1] > 0) std::copy(c->pass, c->pass + backend::BMAX + 1, t_mpass_);
-        if (c->multi[1] > 0) std::copy(c->multi, c->multi + backend::BMAX + 1, t_xpass_);
-        if (c->step > 0) t_step_ = c->step;
-        if (c->fill > 0) t_fill_ = c->fill;
-        if (c->dflash_pass[1] > 0) std::copy(c->dflash_pass, c->dflash_pass + backend::BMAX + 1, t_pass_);
-        if (c->dflash_drf > 0) t_drf_ = c->dflash_drf;
+    const backend::PassCosts* c = backend_.pass_costs();
+    pass_cost_.configure(c, backend::deterministic());
+    if (c) {
         serial_multi_ = c->serial_multi;
         gate_ = c->dflash_gate;
     }
     gate_ = tona::env::integer("TONA_DRAFT_GATE", gate_ ? 1 : 0) != 0;
-    t_step_ = tona::env::number("TONA_MTP_STEP_MS", t_step_);
-    t_fill_ = tona::env::number("TONA_MTP_FILL_MS", t_fill_);
-    t_drf_ = tona::env::number("TONA_DFLASH_DRF_MS", t_drf_);
+    if (tona::env::text("TONA_MTP_STEP_MS"))
+        pass_cost_.pin_mtp_step(tona::env::number("TONA_MTP_STEP_MS", pass_cost_.mtp_step_ms()));
+    if (tona::env::text("TONA_MTP_FILL_MS"))
+        pass_cost_.pin_mtp_fill(tona::env::number("TONA_MTP_FILL_MS", pass_cost_.mtp_fill_ms()));
+    if (tona::env::text("TONA_DFLASH_DRF_MS"))
+        pass_cost_.pin_dflash_draft(tona::env::number("TONA_DFLASH_DRF_MS", pass_cost_.dflash_draft_ms()));
     pf_min_ = (int)tona::env::integer("TONA_PREFILL_MIN", pf_min_);
     pf_slice_ = (int)tona::env::integer("TONA_PREFILL_SLICE", pf_slice_);
     // One window for both sides: the others decode this long between slices, and a slice takes about as long
@@ -221,7 +224,9 @@ void Generator::run_chains(const std::vector<Stream*>& chains, size_t n_go, int 
         std::vector<int32_t> tk;
         std::vector<backend::MtpPick> pk(on.size());
         for (Stream* s : on) sl.push_back(s->slot), tk.push_back(s->blk.back());
+        const double t_step = clock_ms();
         backend_.mtp_step_multi(sl.data(), tk.data(), (int)on.size(), pk.data());
+        pass_cost_.observe_mtp_step(clock_ms() - t_step);
         std::vector<Stream*> next;
         for (size_t i = 0; i < on.size(); i++) {
             backend_.use_slot(on[i]->slot);
@@ -243,21 +248,34 @@ void Generator::run_chains(const std::vector<Stream*>& chains, size_t n_go, int 
 // One forward pass over the blocks of all streams, then verify each
 void Generator::forward_and_verify(const std::vector<Stream*>& go) {
     const size_t V = m_.dims().vocab;
-    const auto t_fw = std::chrono::steady_clock::now();
+    const double t_fw = clock_ms();
     if (go.size() == 1) {
         backend_.use_slot(go[0]->slot);
-        const float* lg = backend_.forward(go[0]->blk.data(), (int)go[0]->blk.size());
-        post(*go[0], lg, ms_since(t_fw));
+        const int width = (int)go[0]->blk.size();
+        const int64_t depth = backend_.pos();
+        const float* lg = backend_.forward(go[0]->blk.data(), width);
+        const double ms_fw = clock_ms() - t_fw;
+        pass_cost_.observe_pass(width, 1, depth, ms_fw);
+        pass_cost_.maybe_save_cache();
+        post(*go[0], lg, ms_fw);
         return;
     }
     std::vector<int> slots, n;
     std::vector<int32_t> tok;
+    int total_toks = 0;
+    int64_t sum_depth = 0;
     for (Stream* s : go) {
         slots.push_back(s->slot), n.push_back((int)s->blk.size());
         tok.insert(tok.end(), s->blk.begin(), s->blk.end());
+        total_toks += (int)s->blk.size();
+        sum_depth += s->ch_depth;
     }
     const float* lg = backend_.forward_multi(slots.data(), n.data(), (int)go.size(), tok.data());
-    const double ms_fw = ms_since(t_fw);
+    const double ms_fw = clock_ms() - t_fw;
+    if (!serial_multi_) {
+        pass_cost_.observe_pass(total_toks, (int)go.size(), sum_depth / (int64_t)go.size(), ms_fw);
+        pass_cost_.maybe_save_cache();
+    }
     size_t row = 0;
     for (Stream* s : go) {
         backend_.use_slot(s->slot);
@@ -284,6 +302,16 @@ std::vector<Stream*> Generator::begin_pass(const std::vector<Stream*>& live) {
 // pass (reference megakernel); when false (one stream or serial_multi_), each slot plans its own width up to BMAX.
 std::vector<Stream*> Generator::draft_all(const std::vector<Stream*>& go, int cap, bool share) {
     std::vector<Stream*> chains;
+    int64_t sum_depth = 0;
+    for (Stream* s : go) {
+        backend_.use_slot(s->slot);
+        s->ch_depth = backend_.pos();
+        s->ch_slots = share ? (int)go.size() : 1;
+        sum_depth += s->ch_depth;
+    }
+    const int64_t avg_depth = go.empty() ? 0 : sum_depth / (int64_t)go.size();
+    if (share)
+        for (Stream* s : go) s->ch_depth = avg_depth;
     for (size_t i = 0; i < go.size(); i++) {
         Stream* s = go[i];
         int n_o = 0;

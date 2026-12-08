@@ -89,15 +89,19 @@ void Generator::chain_begin(Stream& s, bool multi, int n_o, double e_o) {
     s.raw_q.clear();
     s.ch_best = 0, s.ch_i = 0, s.ch_e = 1, s.ch_run = 1;
     s.ch_multi = multi, s.ch_no = n_o, s.ch_eo = e_o, s.ch_w = multi ? s.weight : 1;
-    const double c0 = multi ? t_xpass_[std::min(n_o + 1, backend::BMAX)] : t_mpass_[1] + t_fill_;
+    const double c0 = multi ? pass_cost_.predict_multi(std::min(n_o + 1, backend::BMAX), s.ch_slots, s.ch_depth)
+                            : pass_cost_.predict_mtp(1, s.ch_depth) + pass_cost_.mtp_fill_ms();
     s.ch_best_rate = (e_o + s.ch_w) / c0;
 }
 
 bool Generator::chain_push(Stream& s) {
     static const bool fixed = tona::env::flag("TONA_MTP_FIXED");
     const auto cost = [&](int k) {
-        return s.ch_multi ? t_xpass_[std::clamp(s.ch_no + k + 1, 0, backend::BMAX)] + k * t_step_
-                          : t_mpass_[k + 1] + t_fill_ + k * t_step_;
+        return s.ch_multi
+                   ? pass_cost_.predict_multi(std::clamp(s.ch_no + k + 1, 1, backend::BMAX), s.ch_slots, s.ch_depth) +
+                         k * pass_cost_.mtp_step_ms()
+                   : pass_cost_.predict_mtp(k + 1, s.ch_depth) + pass_cost_.mtp_fill_ms() +
+                         k * pass_cost_.mtp_step_ms();
     };
     const int kf = forced_draft_width();
     const int nmax = kf > 0 ? std::min(kf, s.ch_nmax) : s.ch_nmax;
@@ -145,13 +149,17 @@ void Generator::draft_from_history(Stream& s, int n_draft) {
 bool Generator::draft_mtp(Stream& s, int n_draft, bool multi, int n_o, double e_o, bool defer) {
     s.ch_t0 = std::chrono::steady_clock::now();
     backend_.mtp_keep_logits(s.qs);
+    const double t_fill = clock_ms();
     s.ch_pk = backend_.mtp_fill(s.last);
+    pass_cost_.observe_mtp_fill(clock_ms() - t_fill);
     chain_draw(s);
     chain_begin(s, multi, n_o, e_o);
     s.ch_nmax = multi ? std::min(n_draft, backend::BMAX - n_o - 1) : n_draft;
     if (defer) return false;
     while (chain_push(s)) {
+        const double t_step = clock_ms();
         s.ch_pk = backend_.mtp_step(s.blk.back());
+        pass_cost_.observe_mtp_step(clock_ms() - t_step);
         chain_draw(s);
     }
     chain_end(s);
@@ -208,7 +216,9 @@ void Generator::draft_dflash(Stream& s, int n_max) {
     dfl_->embed(s.last, emb.data());
     for (int i = 1; i <= s.nd; i++) dfl_->embed(dfl_->mask_token(), emb.data() + i * d);
     backend_.set_draft_anchor(s.last);
+    const double t_drf = clock_ms();
     backend_.draft(pending_, emb.data(), s.nd + 1);
+    pass_cost_.observe_dflash(clock_ms() - t_drf);
     pending_ = 0;
     const std::vector<int32_t> picked = select_dflash_tokens(s);
     for (int32_t t : picked) s.blk.push_back(t);
@@ -218,12 +228,15 @@ void Generator::draft_dflash(Stream& s, int n_max) {
     s.raw_q.assign(s.probs.begin(), s.probs.begin() + nd_keep);
     if (calib)
         for (int i = 0; i < nd_keep; i++) s.probs[i] = (float)s.calib[s.greedy ? 0 : 1].predict(s.raw_q[i], i);
-    // Width: k drafts bring 1 + sum_j prod_{i<=j} p_i tokens in t_pass[k + 1] + drafter
+    // Width: k drafts bring 1 + sum_j prod_{i<=j} p_i tokens in predict_dflash(k + 1, depth) + drafter
+    const int64_t depth = s.ch_depth;
+    const double drf_ms = pass_cost_.dflash_draft_ms();
     int best = 0;
-    double e = 1, run = 1, best_rate = 1 / (t_pass_[1] + t_drf_);
+    double e = 1, run = 1, best_rate = 1 / (pass_cost_.predict_dflash(1, depth) + drf_ms);
     for (int k = 1; k <= nd_keep; k++) {
         run *= s.probs[k - 1], e += run;
-        if (e / (t_pass_[k + 1] + t_drf_) > best_rate) best_rate = e / (t_pass_[k + 1] + t_drf_), best = k;
+        const double pass_ms = pass_cost_.predict_dflash(k + 1, depth) + drf_ms;
+        if (e / pass_ms > best_rate) best_rate = e / pass_ms, best = k;
     }
     // TONA_DRAFT_FULL: always full width (to measure the calibration)
     static const bool full = tona::env::flag("TONA_DRAFT_FULL");
@@ -293,13 +306,16 @@ void Generator::allocate(const std::vector<Stream*>& go) {
             len[i] = (int)std::min(s.pc.size(), s.blk.size() - 1);
         }
     }
-    double rate = E / t_xpass_[std::min(N, backend::BMAX)];
+    const int slots = (int)go.size();
+    const int64_t depth = go.empty() ? 0 : go[0]->ch_depth;
+    double rate = E / pass_cost_.predict_multi(std::min(N, backend::BMAX), slots, depth);
     while (N < backend::BMAX) {
         int best = -1;
         double best_rate = rate;
         for (size_t i = 0; i < go.size(); i++) {
             if (len[i] < 0 || k[i] >= len[i]) continue;
-            const double r = (E + go[i]->weight * run[i] * go[i]->pc[k[i]]) / t_xpass_[N + 1];
+            const double r =
+                (E + go[i]->weight * run[i] * go[i]->pc[k[i]]) / pass_cost_.predict_multi(N + 1, slots, depth);
             if (r > best_rate) best_rate = r, best = (int)i;
         }
         if (best < 0) break;

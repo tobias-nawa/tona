@@ -46,6 +46,7 @@
 #include "server/disk_writer.h"
 #include "server/run_split.h"
 #include "server/sampling.h"
+#include "server/scheduler/pass_cost_model.h"
 #include "server/schema/json_schema.h"
 #include "server/suffix.h"
 #include "watermark/mark.h"
@@ -77,6 +78,7 @@ struct Stream {
     double ms_drf = 0;
     double prev_e = 2.5;
     double ch_e = 1, ch_run = 1, ch_best_rate = 0, ch_w = 1, ch_eo = 0;
+    int64_t ch_depth = 0;  // KV depth at pass planning time (for depth-aware PassCostModel queries)
     int64_t probe = 0;
     int64_t passes = 0, gen_tokens = 0, sfx_passes = 0, sfx_tokens = 0;
     std::chrono::steady_clock::time_point gate_t0;
@@ -107,7 +109,7 @@ struct Stream {
     int n = 0, think_left = -1;
     int nd = 0;
     int prev_n = 3;  // block size and accepted + 1 in the last pass: expectation for the other conversations
-    int ch_best = 0, ch_i = 0, ch_nmax = 0, ch_no = 0;
+    int ch_best = 0, ch_i = 0, ch_nmax = 0, ch_no = 0, ch_slots = 1;
     // 1-byte fields
     bool wm = false;  // text mark: off for greedy and for requests that did not ask for it
     bool greedy = true, qs = false, done = false;
@@ -154,6 +156,9 @@ class Generator {
 public:
     // dfl: DFlash2 drafter; nullptr: drafts come from the MTP head in the backend
     Generator(const ModelBase& m, backend::Backend& be, ref::DFlash* dfl, const Tokenizer& tok, const ChatFormat& chat);
+    ~Generator();
+    Generator(const Generator&) = delete;
+    Generator& operator=(const Generator&) = delete;
     // The token that closes a thinking block in this model family (-1: none in the vocabulary)
     int32_t think_end_token() const { return think_end_; }
 
@@ -240,6 +245,14 @@ public:
     // Current intermediate-checkpoint thresholds derived from measured prefill rate and stash time.
     CheckpointThresholds checkpoint_thresholds() const { return ckpt_policy_.thresholds(backend::deterministic()); }
     const CheckpointPolicy& checkpoint_policy() const { return ckpt_policy_; }
+    // Online pass-cost model t(width, slots, depth) and idle recalibration hooks (#174, #181).
+    const PassCostModel& pass_cost_model() const { return pass_cost_; }
+    void reset_pass_costs_for_recalibration(bool keep_current = true) {
+        pass_cost_.reset_for_recalibration(keep_current);
+    }
+    bool apply_pass_cost_calibration(const PassCostFit& cal, bool persist = true) {
+        return pass_cost_.apply_calibration(cal, persist);
+    }
     void flush_disk() { disk_writer_.flush(); }
 
 private:
@@ -267,6 +280,10 @@ private:
     void init_stop_tokens(const Tokenizer& tok, const ChatFormat& chat);
     void read_env();
     void reset_calib();  // calibration back to the pre-fitted start values
+    double clock_ms() const {
+        if (slice_clock_) return slice_clock_();
+        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
 
     // --- prompt cache and prefill (prompt_cache.cpp, prefill.cpp)
     // How many tokens run_prompt computed (fewer only when abort_ ended a warm-up) and whether the state has the logits
@@ -375,23 +392,12 @@ private:
     std::vector<int32_t> think_force_;       // closing text when the thinking budget is reached, ends with </think>
     std::vector<int32_t> ephemeral_suffix_;  // trailing generation-prompt tokens stripped on follow-up turns
     uint64_t slot_used_[backend::SMAX] = {};
-    // Pass time per width (ms) and drafter; start values from research/measurements/2026-10-23-verify-pass.md, used to
-    // pick the width; widths 5-8 relative to 4 from research/measurements/2026-10-25-width-8.md (5 int8, 6-8 k_wide)
-    double t_pass_[9] = {0, 22.9, 31.3, 37.0, 41.7, 50.6, 57.3, 62.6, 67.6}, t_drf_ = 6.3;
-    bool gate_ = true;  // cycle gate of DFlash: backend default, TONA_DRAFT_GATE
     int64_t probe_ = 0;
     // Acceptance probabilities of the drafts, calibrated online (TONA_DRAFT_CALIB=0: raw). One per mode, because with
     // sampling a draft is accepted only with p(d) instead of always when it is the argmax: [0] greedy, [1] sampling
     spec::DraftCalib<7> calib_[2];
-    // MTP: own calibration (start: raw q), cost per MTP step and of the catch-up in ms (TONA_MTP_STEP_MS,
-    // TONA_MTP_FILL_MS; fixed, so the width depends on the request only)
     spec::DraftCalib<7> mcal_[2];
-    // Verify pass per width with MTP in ms, 1-8 tokens: batch bench with real experts, mean of 3 rounds
-    // (research/measurements/2026-11-12-verify-pass.md, Results 3; before: 2026-10-26-mtp.md)
-    double t_step_ = 1.15, t_fill_ = 1.3, t_mpass_[9] = {0, 23.7, 28.9, 32.5, 35.9, 41.7, 46.1, 49.6, 52.6};
-    // Verify pass with two conversations (more distinct experts): widths 4-8 measured
-    // (research/measurements/2026-10-26-parallel.md), 2-3 as above * 1.12
-    double t_xpass_[9] = {0, 24.2, 33.0, 37.1, 41.7, 48.9, 54.0, 58.4, 63.0};
+    PassCostModel pass_cost_;
     int64_t passes_ = 0, gen_tokens_ = 0, sfx_passes_ = 0, sfx_tokens_ = 0;
     std::vector<Stashed> stash_;  // stashed conversations
     // At most this much RAM for stashed conversations (backend::prompt_ram_gb): with a 256K context up to ~3 GB each,
@@ -421,6 +427,7 @@ private:
     int pf_min_ = 32;   // prompts with more new tokens go through the prefill (TONA_PREFILL_MIN)
     int pf_slice_ = 0;  // tokens per slice (TONA_PREFILL_SLICE); 0: by time, slice_budget_ms_
     bool full_ = true;  // the last pass accepted all drafts: next drafter block is large
+    bool gate_ = true;  // cycle gate of DFlash: backend default, TONA_DRAFT_GATE
     // Measured without gain, off by default (TONA_MTP_MULTI=1 turns it on)
     bool mtp_multi_ = tona::env::flag("TONA_MTP_MULTI");
     std::atomic<int> idle_parks_{0};
