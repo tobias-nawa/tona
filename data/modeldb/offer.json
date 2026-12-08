@@ -157,7 +157,7 @@
       "hw_class": "pc-32gb-vram-64gb-ram",
       "recommended": "inkling-2-mini-iq3_s",
       "alternative": "coder-iq1_m",
-      "reason": "Inkling Mini: highest measured 6-language coding score (64/78, 191 tok/s decode, 7,894 tok/s 4K prefill on RTX 5090 32 GB). Coder: C# specialist (10/10) for 64 GB+ RAM PCs.",
+      "reason": "Inkling Mini: highest measured 6-language coding score (64/78, 191 tok/s decode, 7,894 tok/s 4K prefill on RTX 5090 32 GB). Coder: C# specialist (10/10, 304 tok/s decode, 4,202 tok/s 4K prefill on 32 GB VRAM + 64 GB+ RAM).",
       "source": "research/measurements/2026-12-07-cuda-final-sweep-rtx5090.md"
     },
     {
@@ -387,6 +387,14 @@
         }
       ],
       "rates": [
+        {
+          "context_tokens": 4096,
+          "decode_tps": 303.5,
+          "prefill_tps": 4202,
+          "basis": "measured",
+          "note": "RTX 5090 32 GB + 64 GB+ RAM, PCIe 5.0 x16, with the MTP drafter",
+          "source": "research/measurements/2026-12-08-cuda-coder-rtx5090.md"
+        },
         {
           "context_tokens": 4096,
           "decode_tps": 95.1,
