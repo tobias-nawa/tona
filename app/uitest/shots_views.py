@@ -191,6 +191,31 @@ def test_scheduled_jobs_shots(env: Env) -> None:
     page.emulate_media(color_scheme="light")
 
 
+def test_thinking_effort_shots(env: Env) -> None:
+    """Capture Light and Dark screenshots of the 4-level thinking effort selector (menu open and High active)."""
+    page = env.open()
+    page.click("#think-btn")
+    page.wait_for_selector("#think-menu:not([hidden])", timeout=WAIT)
+    settle()
+    env.shot(page, "thinking-menu")
+    page.emulate_media(color_scheme="dark")
+    settle()
+    env.shot(page, "thinking-menu-dark")
+    page.emulate_media(color_scheme="light")
+
+    page.click('#think-menu .think-opt[data-effort="high"]')
+    page.fill("#input", "Run effort check high")
+    page.click("#send")
+    wait_text(page, "#messages", "Effort received: high.")
+    wait_until(lambda: page.locator("#stop").is_hidden(), "stream finished")
+    settle()
+    env.shot(page, "thinking-high")
+    page.emulate_media(color_scheme="dark")
+    settle()
+    env.shot(page, "thinking-high-dark")
+    page.emulate_media(color_scheme="light")
+
+
 ALL = [
     test_sources,
     test_canvas,
@@ -202,4 +227,5 @@ ALL = [
     test_notes_chat,
     test_web_search_shots,
     test_scheduled_jobs_shots,
+    test_thinking_effort_shots,
 ]

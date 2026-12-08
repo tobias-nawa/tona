@@ -18,38 +18,59 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/sources"
 )
 
-// sendMessage stores the user's message, asks the engine and streams the answer to the browser as server-sent events:
-// `start` (the chat's meta), `delta` ({text, reasoning}), then `done` (the stored answer) or `error` ({error, message}).
-func (s *api) sendMessage(w http.ResponseWriter, r *http.Request) {
+type sendMessageReq struct {
+	content string
+	att     validatedAttachments
+	force   bool
+	effort  string
+}
+
+func (s *api) decodeSendMessage(w http.ResponseWriter, r *http.Request) (sendMessageReq, bool) {
 	var body struct {
-		Content     string          `json:"content"`
-		Attachments []rawAttachment `json:"attachments,omitempty"`
-		Force       bool            `json:"force,omitempty"`
+		Content         string          `json:"content"`
+		Attachments     []rawAttachment `json:"attachments,omitempty"`
+		Force           bool            `json:"force,omitempty"`
+		ReasoningEffort string          `json:"reasoning_effort,omitempty"`
 	}
 	if !readJSONMax(w, r, &body, maxMessageBody) {
-		return
+		return sendMessageReq{}, false
+	}
+	effort, err := engine.ParseReasoningEffort(body.ReasoningEffort)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_effort", "Thinking effort must be off, low, medium, or high.")
+		return sendMessageReq{}, false
 	}
 	att, err := validateAttachments(body.Attachments, s.cfg.Sources)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_attachment", err.Error())
-		return
+		return sendMessageReq{}, false
 	}
 	if strings.TrimSpace(body.Content) == "" && len(att.meta) == 0 {
 		writeError(w, http.StatusBadRequest, "empty", "Write a message first.")
+		return sendMessageReq{}, false
+	}
+	return sendMessageReq{content: body.Content, att: att, force: body.Force, effort: effort}, true
+}
+
+// sendMessage stores the user's message, asks the engine and streams the answer to the browser as server-sent events:
+// `start` (the chat's meta), `delta` ({text, reasoning}), then `done` (the stored answer) or `error` ({error, message}).
+func (s *api) sendMessage(w http.ResponseWriter, r *http.Request) {
+	req, ok := s.decodeSendMessage(w, r)
+	if !ok {
 		return
 	}
-	stored := body.Content
-	if strings.TrimSpace(stored) == "" && len(att.meta) > 0 {
-		stored = att.meta[0].Name
+	stored := req.content
+	if strings.TrimSpace(stored) == "" && len(req.att.meta) > 0 {
+		stored = req.att.meta[0].Name
 	}
 	c, err := s.cfg.Chats.Append(r.PathValue("id"), chats.Message{
-		Role: "user", Content: stored, Attachments: att.meta, Time: now(),
+		Role: "user", Content: stored, Attachments: req.att.meta, Time: now(),
 	})
 	if err != nil {
 		storeError(w, err)
 		return
 	}
-	s.recordAttachmentSources(c.ID, c.Title, att.sourceIDs)
+	s.recordAttachmentSources(c.ID, c.Title, req.att.sourceIDs)
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 	out := &sse{w: w, rc: http.NewResponseController(w), ok: true}
 	started := false
@@ -61,8 +82,9 @@ func (s *api) sendMessage(w http.ResponseWriter, r *http.Request) {
 		}
 		out.send(event, v)
 	}
-	msgs := composeEngineHistory(c, att)
-	reqCtx := engine.WithForceContext(r.Context(), body.Force)
+	msgs := composeEngineHistory(c, req.att)
+	reqCtx := engine.WithForceContext(r.Context(), req.force)
+	reqCtx = engine.WithReasoningEffortContext(reqCtx, req.effort)
 	var answer chats.Message
 	if s.cfg.ChatAgent != nil {
 		answer, err = s.cfg.ChatAgent.Run(reqCtx, c.ID, msgs, emit)

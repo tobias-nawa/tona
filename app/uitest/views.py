@@ -15,6 +15,7 @@ from scheduled_jobs_views import SCHEDULED_JOBS
 from scheduler_views import SCHEDULER
 from sources_views import SOURCES
 from theme_views import THEME
+from thinking_views import THINKING
 from web_search_views import WEB_SEARCH
 
 WAIT = 15000  # ms: a view that does not appear in this time is broken
@@ -455,4 +456,5 @@ ALL = [
     *WEB_SEARCH,
     *SCHEDULED_JOBS,
     *SCHEDULER,
+    *THINKING,
 ]

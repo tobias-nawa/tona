@@ -1,0 +1,62 @@
+/* Copyright the Tona contributors. */
+/* SPDX-License-Identifier: MIT */
+/* Quiet 4-level thinking effort selector inside the chat composer footer (Light v3 + Calm Studio Dark). */
+
+.think-wrap { position: relative; flex: none; }
+.think-btn {
+  padding: 4px 8px; gap: 4px; font-size: 12.5px; color: var(--ink-soft);
+  border-radius: 7px; white-space: nowrap;
+  transition: background-color 110ms ease, color 110ms ease;
+}
+.think-btn .think-ic { color: var(--muted); transition: color 110ms ease; }
+.think-btn .think-chev { color: var(--muted); }
+.think-btn[data-effort="low"],
+.think-btn[data-effort="medium"],
+.think-btn[data-effort="high"] {
+  background: var(--surface);
+  color: var(--teal);
+  font-weight: 500;
+}
+.think-btn[data-effort="low"] .think-ic,
+.think-btn[data-effort="medium"] .think-ic,
+.think-btn[data-effort="high"] .think-ic {
+  color: var(--teal);
+}
+.think-btn[data-effort="low"]:hover,
+.think-btn[data-effort="medium"]:hover,
+.think-btn[data-effort="high"]:hover {
+  background: var(--hover);
+  color: var(--teal);
+}
+
+.think-menu {
+  position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 30;
+  min-width: 260px; max-width: min(304px, calc(100vw - 32px)); padding: 4px;
+  border-radius: 10px; background: var(--dialog-bg); border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-popover); display: flex; flex-direction: column; gap: 2px;
+}
+.think-opt {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%;
+  padding: 7px 10px; border: 0; border-radius: 7px; background: transparent;
+  text-align: left; color: var(--ink);
+  transition: background-color 110ms ease;
+}
+.think-opt:hover { background: var(--hover); }
+.think-opt[aria-selected="true"] { background: var(--surface); }
+.think-opt-copy { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.think-opt-name { font-size: 13px; font-weight: 500; color: var(--ink); }
+.think-opt[aria-selected="true"] .think-opt-name { font-weight: 600; }
+.think-opt-desc { font-size: 11.5px; color: var(--muted); line-height: 1.35; }
+.think-opt-check { flex: none; width: 16px; display: inline-flex; justify-content: flex-end; }
+
+@media (max-width: 760px) {
+  .compose-foot { gap: 4px; }
+  .compose-tools { gap: 2px; flex: 1 1 auto; }
+  .model-wrap { flex: 0 1 auto; min-width: 44px; max-width: 140px; }
+  .model-btn { max-width: 100%; padding: 0 6px; font-size: 13.5px; }
+  .think-btn { min-height: 44px; min-width: 44px; padding: 0 8px; font-size: 13.5px; }
+  .think-menu { left: auto; right: -44px; min-width: 240px; }
+  .think-opt { min-height: 44px; padding: 8px 10px; }
+  .think-opt-name { font-size: 14px; }
+  .think-opt-desc { font-size: 12px; }
+}

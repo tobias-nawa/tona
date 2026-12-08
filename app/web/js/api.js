@@ -168,14 +168,18 @@ export const audioApi = {
   },
 };
 
-// send posts a message (plus optional validated attachments and force flag) and calls onEvent(name, data) for each SSE event.
-export async function send(id, content, signal, onEvent, attachments = [], force = false) {
+// send posts a message (plus optional attachments and { force, reasoningEffort }) and calls onEvent for each SSE event.
+export async function send(id, content, signal, onEvent, attachments = [], opts = false) {
+  const { force = false, reasoningEffort = "" } = typeof opts === "boolean" ? { force: opts } : opts || {};
   const body = { content };
   if (attachments && attachments.length > 0) {
     body.attachments = attachments;
   }
   if (force) {
     body.force = true;
+  }
+  if (reasoningEffort) {
+    body.reasoning_effort = reasoningEffort;
   }
   return stream(`/api/chats/${encodeURIComponent(id)}/messages`, body, signal, onEvent);
 }
