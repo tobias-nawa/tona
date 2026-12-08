@@ -224,10 +224,7 @@ bool Engine::admit_or_resume() {
 }
 
 void Engine::cleanup_parked() {
-    for (auto& p : parked_) {
-        p.act->job->error = "shutdown";
-        close(*p.act->job);
-    }
+    for (auto& p : parked_) p.act->job->error = "shutdown", close(*p.act->job);
     parked_.clear();
     std::lock_guard lk(mu_);
     parked_n_ = 0;
@@ -235,20 +232,8 @@ void Engine::cleanup_parked() {
 
 void Engine::loop() {
     while (true) {
-        if (act_.empty() && parked_.empty()) {
-            std::unique_lock lk(mu_);
-            const auto ready = [&] { return quit_ || !q_.empty(); };
-            // The backend's housekeeping (VRAM governor) runs here too, because a program that takes VRAM while no
-            // request runs must not wait for the next request
-            while (poll_idle_ && !cv_.wait_for(lk, std::chrono::milliseconds(250), ready)) {
-                lk.unlock();
-                poll_idle_ = gen_.idle_tick();
-                gen_.park_idle_if_requested({});
-                lk.lock();
-            }
-            cv_.wait(lk, ready);
-            if (quit_) break;
-        }
+        if (act_.empty() && parked_.empty() && !wait_for_work()) break;
+        poll_pressure(false);
         gen_.park_idle_if_requested(busy_slots());
         // Admit/resume while slots are free, or preempt a lower-priority/expired active slot when full
         while (admit_or_resume()) {
@@ -386,10 +371,6 @@ PrefillInfo Engine::prefill_with_images(Job& j) {
         }
     } clear{*this};
     return run();
-}
-
-void Engine::set_image_encoder(std::shared_ptr<vision::ImageEncoder> enc, int width) {
-    image_rows_ = std::make_unique<ImageRowCache>(std::move(enc), width);
 }
 
 // Pick a slot and compute the prompt; on an error once more from scratch, then report it. false: the job is closed.

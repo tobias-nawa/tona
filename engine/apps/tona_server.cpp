@@ -310,6 +310,7 @@ void load_all(ServerContext& ctx, ModelSlot& c) {
     const double warm_s = tona::server::warm_up(
         *c.gen, *c.tok, c.backend->info().name);  // before the engine thread: nothing else uses the generator
     c.engine = std::make_unique<tona::server::Engine>(*c.gen, *c.tok);
+    if (c.lifecycle) c.engine->set_pressure_unload([lc = c.lifecycle.get()] { lc->schedule_unload(); });
     attach_encoder(c);
     tona::progress::finish();
     fprintf(stderr, "warm-up: %.2f s, stashed conversations %d\n", warm_s, c.gen->stashed());

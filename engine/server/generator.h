@@ -234,6 +234,8 @@ public:
     const backend::Backend& backend() const { return backend_; }
     backend::Backend& backend() { return backend_; }
     int stashed() const { return (int)stash_.size(); }
+    // Drops all evictable RAM prompt checkpoints under OS memory pressure; returns (entries dropped, bytes freed).
+    std::pair<size_t, size_t> evict_stash();
     int on_disk() const { return (int)disk_writer_.count(); }
     // Thread-safe snapshot of RAM prompt-cache deduplication stats (safe from /status).
     StashStats stash_stats() const;

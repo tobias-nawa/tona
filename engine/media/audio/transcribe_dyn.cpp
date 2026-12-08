@@ -16,6 +16,7 @@
 #endif
 
 #include "base/env.h"
+#include "base/runtime_env.h"
 
 namespace tona::audio {
 
@@ -176,6 +177,7 @@ AudioError ensure_asr_loaded(LoadedModel& slot, const std::string& model_path, i
         return err;
     abi::SessionParams sp{};
     slot.lib->session_params_init(&sp);
+    sp.n_threads = select_asr_threads(runtime_env::detect_physical_cores());
     const abi::Status sst = slot.lib->session_init(slot.model, &sp, &slot.session);
     if (sst != abi::kOk || !slot.session) {
         slot.reset();
@@ -197,6 +199,7 @@ AudioError ensure_diarize_loaded(LoadedDiarizeModel& slot, const std::string& mo
         return err;
     abi::DiarizeSessionParams dsp{};
     slot.lib->diarize_session_params_init(&dsp);
+    dsp.n_threads = 1;  // Nemotron-3-Diarization runs at 26x+ RT on 1 CPU thread
     const abi::Status sst = slot.lib->diarize_session_init(slot.model, &dsp, &slot.session);
     if (sst != abi::kOk || !slot.session) {
         slot.reset();
@@ -410,6 +413,11 @@ std::string TranscribeLibrary::version() const {
     if (!version_) return {};
     const char* v = version_();
     return v ? std::string(v) : std::string{};
+}
+
+int select_asr_threads(int physical_cores) {
+    if (const int64_t n = env::integer("TONA_AUDIO_THREADS", 0); n > 0) return static_cast<int>(n);
+    return std::max(1, physical_cores / 2);
 }
 
 std::shared_ptr<AudioBackend> make_transcribe_backend(std::shared_ptr<TranscribeLibrary> lib,

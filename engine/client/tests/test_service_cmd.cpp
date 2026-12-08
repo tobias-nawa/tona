@@ -13,6 +13,7 @@
 #include "client/commands/manage_cmd.h"
 #include "client/commands/service_cmd.h"
 #include "client/control.h"
+#include "client/foreground.h"
 #include "client/tests/client_testkit.h"
 #include "core/autostart.h"
 #include "core/unit.h"
@@ -195,6 +196,7 @@ void test_autostart_on_macos_writes_the_launch_agent() {
     EXPECT(has(text, "<string>" + rig.dir.path().string() +
                          "/a&amp;b/current/bin/tona</string><string>start</string><string>--foreground</string>"));
     EXPECT(has(text, "<key>RunAtLoad</key><true/>") && !has(text, "AbandonProcessGroup"));
+    EXPECT(has(text, "<key>ProcessType</key><string>Utility</string>"));
     EXPECT(has(text, "<key>StandardOutPath</key><string>" + tona::update::state_dir() + "/server.log</string>") &&
            has(text, "<key>StandardErrorPath</key><string>" + tona::update::state_dir() + "/server.log</string>") &&
            !has(text, "autostart.log"));
@@ -247,6 +249,26 @@ void test_layout_and_names() {
     EXPECT(layout_error(Env::for_checkout(dir.path().string())).empty());  // a checkout needs no versions/
     for (const char* w : {"start", "stop", "restart"}) EXPECT(is_service_command(w));
     EXPECT(!is_service_command("claude") && !is_service_command("") && !is_service_command("install-service"));
+
+    // OS service hardening defaults (Issue #570): systemd OOMScoreAdjust, IOWeight, MemoryHigh, and passive OpenMP
+    const std::string unit = tona::install::render_unit("/home/u/.local/share/tona");
+    EXPECT(has(unit, "\nOOMScoreAdjust=300\n") && has(unit, "\nIOWeight=50\n"));
+    EXPECT(tona::install::memory_max_bytes(60.0) == 60000000000LL);
+    EXPECT(tona::install::memory_high_bytes(60.0) == 54000000000LL);
+    EXPECT(memory_property_args(60.0) == "MemoryHigh=54000000000 MemoryMax=60000000000 MemorySwapMax=0");
+
+    tona::install::UnitSpec spec;
+    spec.root = "/home/u/.local/share/tona";
+    spec.model_file = "/home/u/.local/share/tona/models/m.gguf";
+    auto has_env = [](const tona::install::ServerLaunch& l, const char* k, const char* v) {
+        for (const auto& [name, val] : l.env)
+            if (name == k && val == v) return true;
+        return false;
+    };
+    for (const auto& [mac, win] : std::vector<std::pair<bool, bool>>{{false, false}, {true, false}, {false, true}}) {
+        const auto launch = tona::install::server_launch(spec, mac, win);
+        EXPECT(has_env(launch, "OMP_WAIT_POLICY", "passive") && has_env(launch, "KMP_BLOCKTIME", "0"));
+    }
 }
 
 void test_uninstall_aborts_when_stop_fails_with_live_server() {

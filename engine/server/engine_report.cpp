@@ -7,6 +7,8 @@
 
 #include "base/env.h"
 #include "base/progress.h"
+#include "core/memory/budget.h"
+#include "core/memory/priority.h"
 #include "server/engine.h"
 #include "server/http_util.h"
 
@@ -208,6 +210,88 @@ void Engine::record(const Job& j, double tpp) {
                {"mtp_passes", ms.mtp_passes},
                {"multi_passes", ms.multi_passes},
                {"yields", ms.yields}};
+}
+
+void Engine::set_image_encoder(std::shared_ptr<vision::ImageEncoder> enc, int width) {
+    image_rows_ = std::make_unique<ImageRowCache>(std::move(enc), width);
+}
+
+void Engine::set_pressure_unload(std::function<void()> on_unload) {
+    std::lock_guard lk(mu_);
+    pressure_unload_ = std::move(on_unload);
+}
+
+void Engine::set_pressure_test_hook(std::function<mem_pressure::Level()> probe, std::chrono::milliseconds interval,
+                                    int critical_unload_ticks) {
+    {
+        std::lock_guard lk(mu_);
+        pressure_probe_ = std::move(probe);
+        pressure_interval_ = std::max(std::chrono::milliseconds(1), interval);
+        pressure_tracker_ = mem_pressure::Tracker({critical_unload_ticks, true});
+        pressure_enabled_ = true;
+        pressure_gen_++;
+    }
+    cv_.notify_all();
+}
+
+std::chrono::milliseconds Engine::idle_wait_locked() const {
+    const std::chrono::milliseconds base(poll_idle_ ? 250 : 1000);
+    return std::min(base, pressure_interval_);
+}
+
+bool Engine::wait_for_work() {
+    std::unique_lock lk(mu_);
+    const auto ready = [&] { return quit_ || !q_.empty(); };
+    // VRAM housekeeping (250 ms) and 1 Hz OS RAM pressure eviction run while idle so desktop apps never wait for the
+    // next inference request.
+    while (!ready()) {
+        const uint64_t gen = pressure_gen_;
+        if (cv_.wait_for(lk, idle_wait_locked(), [&] { return ready() || pressure_gen_ != gen; })) continue;
+        lk.unlock();
+        if (poll_idle_) {
+            poll_idle_ = gen_.idle_tick();
+            gen_.park_idle_if_requested({});
+        }
+        poll_pressure(true);
+        lk.lock();
+    }
+    return !quit_;
+}
+
+void Engine::poll_pressure(bool idle) {
+    bool enabled = false;
+    std::chrono::milliseconds interval(1000);
+    std::function<mem_pressure::Level()> probe;
+    std::function<void()> unload_cb;
+    {
+        std::lock_guard lk(mu_);
+        enabled = pressure_enabled_;
+        interval = pressure_interval_;
+        probe = pressure_probe_;
+        unload_cb = pressure_unload_;
+    }
+    if (!enabled) return;
+    const auto now = std::chrono::steady_clock::now();
+    if (last_pressure_tick_.time_since_epoch().count() != 0 && now - last_pressure_tick_ < interval) return;
+    last_pressure_tick_ = now;
+    const mem_pressure::Level level =
+        probe ? probe() : pressure_mon_.sample(backend::free_ram_bytes(), backend::stash_reserve_gb() * 1e9).level;
+    mem_pressure::Action act;
+    {
+        std::lock_guard lk(mu_);
+        act = pressure_tracker_.update(level, idle, gen_.stashed() > 0);
+    }
+    if (act.evict_stash) {
+        const auto [dropped, freed] = gen_.evict_stash();
+        if (dropped > 0) {
+            fprintf(stderr, "%s Memory pressure (%s): evicted %zu stashed prompt(s) (%.1f MB)\n", hms().c_str(),
+                    mem_pressure::level_name(level), dropped, static_cast<double>(freed) / 1e6);
+        }
+    }
+    if (act.request_unload && unload_cb) {
+        fprintf(stderr, "%s Sustained critical memory pressure while idle: scheduling model unload\n", hms().c_str());
+        unload_cb();
+    }
 }
 
 }  // namespace tona::server

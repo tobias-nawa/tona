@@ -14,7 +14,9 @@
 #include <cstdio>
 
 #include "backends/metal/arena.h"
+#include "backends/metal/host_math.h"
 #include "base/env.h"
+#include "core/backend.h"
 
 namespace tona::metal {
 
@@ -58,7 +60,7 @@ Arena::PassScope::~PassScope() {
 
 void Arena::start_governor() {
     churn_ = env::integer("TONA_METAL_ARENA_CHURN", 0);
-    if (!env::flag("TONA_METAL_ARENA_GOVERN")) return;
+    if (!metal_arena_govern_enabled(env::text("TONA_METAL_ARENA_GOVERN"), backend::deterministic())) return;
     // Test without displacing other programs: free RAM reads TONA_METAL_ARENA_GOVERN_TEST_GB less for
     // TONA_METAL_ARENA_GOVERN_TEST_S seconds after the calibration, so the governor frees blocks and reads them again
     bias_ = (int64_t)(env::number("TONA_METAL_ARENA_GOVERN_TEST_GB", 0.0) * 1e9);

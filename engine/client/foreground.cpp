@@ -93,19 +93,23 @@ std::string own_unit_name(const std::string& cgroup_text) {
     return leaf.ends_with(".service") ? leaf : std::string();
 }
 
+std::string memory_property_args(double ram_gb) {
+    return "MemoryHigh=" + std::to_string(install::memory_high_bytes(ram_gb)) +
+           " MemoryMax=" + std::to_string(install::memory_max_bytes(ram_gb)) + " MemorySwapMax=0";
+}
+
 namespace {
 
-// MemoryMax follows the RAM limit of tona.conf, which the unit does not know. A warning, not a stop: the server keeps
-// to TONA_RAM_GB itself, the cgroup limit is the second line of defence.
+// MemoryHigh (90%) and MemoryMax follow the RAM limit of tona.conf, which the unit does not know. A warning, not a
+// stop: the server keeps to TONA_RAM_GB itself, the cgroup limit is the second line of defense.
 void limit_memory(double ram_gb, std::ostream& err) {
     std::ifstream in("/proc/self/cgroup");
     std::stringstream ss;
     ss << in.rdbuf();
     const std::string unit = own_unit_name(ss.str());
     if (unit.empty() || ram_gb <= 0) return;
-    const install::RunResult r =
-        install::run("systemctl --user set-property --runtime " + install::quote(unit) +
-                     " MemoryMax=" + std::to_string(install::memory_max_bytes(ram_gb)) + " MemorySwapMax=0 2>&1");
+    const install::RunResult r = install::run("systemctl --user set-property --runtime " + install::quote(unit) + " " +
+                                              memory_property_args(ram_gb) + " 2>&1");
     if (r.status != 0)
         err << "tona: could not set the memory limit of " << unit << ": " << install::trim(r.out) << "\n";
 }

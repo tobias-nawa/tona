@@ -210,6 +210,21 @@ void mvg_mb2_policy() {
     EXPECT(mvg_use_mb2("IQ2XXS", 2048, 24, 6, 2));
 }
 
+void arena_governor_defaults() {
+    using tona::metal::metal_arena_govern_enabled;
+    using tona::metal::metal_arena_purgeable_enabled;
+    // Enabled by default on normal runs, disabled under TONA_DETERMINISTIC=1 unless explicitly opted in
+    EXPECT(metal_arena_govern_enabled(nullptr, false));
+    EXPECT(!metal_arena_govern_enabled(nullptr, true));
+    EXPECT(!metal_arena_govern_enabled("0", false));
+    EXPECT(metal_arena_govern_enabled("1", true));
+    // Purgeable follows governor by default, can be opted out with =0
+    EXPECT(metal_arena_purgeable_enabled(nullptr, true));
+    EXPECT(!metal_arena_purgeable_enabled(nullptr, false));
+    EXPECT(!metal_arena_purgeable_enabled("0", true));
+    EXPECT(metal_arena_purgeable_enabled("1", true));
+}
+
 }  // namespace
 
 int main() {
@@ -225,6 +240,7 @@ int main() {
         kolibri_score_batch_cap();
         prefill_chunk_sizing();
         mvg_mb2_policy();
+        arena_governor_defaults();
     } catch (const std::exception& e) {
         printf("metal host: %s\n", e.what());
         return 1;

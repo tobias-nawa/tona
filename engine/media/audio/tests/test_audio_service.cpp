@@ -83,7 +83,13 @@ public:
 void test_backend_policy_and_discovery() {
     EXPECT(select_transcribe_backend(16000ULL * 30) == abi::kBackendCpu);
     EXPECT(select_transcribe_backend(16000ULL * (kCpuDefaultMaxSeconds + 10)) == abi::kBackendAuto);
+    EXPECT(select_asr_threads(16) == 8 && select_asr_threads(6) == 3 && select_asr_threads(1) == 1);
 #ifndef _WIN32
+    setenv("TONA_AUDIO_THREADS", "5", 1);
+    EXPECT(select_asr_threads(16) == 5);
+    setenv("TONA_AUDIO_THREADS", "0", 1);
+    EXPECT(select_asr_threads(16) == 8);
+    unsetenv("TONA_AUDIO_THREADS");
     setenv("TONA_AUDIO_BACKEND", "auto", 1);
     EXPECT(select_transcribe_backend(16000ULL * 10) == abi::kBackendAuto);
     setenv("TONA_AUDIO_BACKEND", "cpu", 1);

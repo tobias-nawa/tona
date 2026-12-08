@@ -21,6 +21,7 @@
 #include "backends/metal/host_math.h"
 #include "backends/metal/weights.h"
 #include "base/env.h"
+#include "core/backend.h"
 #include "core/experts/expert_profile.h"
 #include "core/experts/expert_tiers.h"
 #include "core/memory/budget.h"
@@ -118,8 +119,8 @@ Arena::Arena(Device& dev, const Qwen4ExpModel& m, int64_t budget, std::vector<ui
 
 void Arena::load(Device& dev, uint64_t mapped, uint64_t gpu) {
     dev_ = &dev;
-    const bool steps = env::flag("TONA_METAL_ARENA_GOVERN");
-    purge_ = steps && env::flag("TONA_METAL_ARENA_PURGEABLE");
+    const bool steps = metal_arena_govern_enabled(env::text("TONA_METAL_ARENA_GOVERN"), backend::deterministic());
+    purge_ = metal_arena_purgeable_enabled(env::text("TONA_METAL_ARENA_PURGEABLE"), steps);
     plan(budget_ >= 0 ? budget_ : auto_budget(dev, mapped, gpu));
     allocate(dev, !steps);
     fill();
@@ -186,9 +187,8 @@ int64_t Arena::auto_budget(Device& dev, uint64_t mapped, uint64_t gpu) const {
     // Up to the working set, the step fill decides: TONA_METAL_ARENA_PURGEABLE (the blocks are volatile, the system
     // takes them back at once) or TONA_METAL_ARENA_CEILING (test only: without purgeable blocks one such start counted
     // 15.6 GB compressed machine-wide, research/53-mac-purgeable-arena.md)
-    int64_t b = purge_ || (env::flag("TONA_METAL_ARENA_GOVERN") && env::flag("TONA_METAL_ARENA_CEILING"))
-                    ? arena_ceiling(n)
-                    : start;
+    const bool govern = metal_arena_govern_enabled(env::text("TONA_METAL_ARENA_GOVERN"), backend::deterministic());
+    int64_t b = purge_ || (govern && env::flag("TONA_METAL_ARENA_CEILING")) ? arena_ceiling(n) : start;
     if (backend::ram_limit_gb() >= 0)  // TONA_RAM_GB: what the engine may hold besides the page cache
         b = std::min<int64_t>(
             b, (int64_t)((backend::ram_limit_gb() - backend::RAM_SLACK_GB - backend::prompt_reserve_gb()) * 1e9) -
@@ -272,7 +272,8 @@ void Arena::plan(int64_t budget) {
     block_ = round_up(std::max<uint64_t>((uint64_t)env::integer("TONA_METAL_ARENA_BLOCK_MB", 32) << 20,
                                          *std::max_element(span_.begin(), span_.end())),
                       (uint64_t)getpagesize());
-    const bool all_cold = env::flag("TONA_METAL_ARENA_GOVERN") || env::integer("TONA_METAL_ARENA_CHURN", 0) > 0;
+    const bool govern = metal_arena_govern_enabled(env::text("TONA_METAL_ARENA_GOVERN"), backend::deterministic());
+    const bool all_cold = govern || env::integer("TONA_METAL_ARENA_CHURN", 0) > 0;
     lru_ = lru_fitting(span_, experts_, lru_, budget);
     uint64_t cache = 0;
     for (uint32_t l = 0; l < layers_; l++) cache += (uint64_t)lru_ * span_[l];

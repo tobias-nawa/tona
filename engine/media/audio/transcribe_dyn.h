@@ -80,6 +80,10 @@ private:
 // Selects CPU by default for short audio so dictations never evict the active LLM from VRAM.
 int select_transcribe_backend(size_t n_samples_16k);
 
+// Caps ASR CPU threads to half the physical cores (overridable via TONA_AUDIO_THREADS) so dictation never starves
+// foreground builds or desktop apps.
+int select_asr_threads(int physical_cores);
+
 // Searches for the libtranscribe shared library path in standard Tona locations.
 std::string discover_transcribe_library(const std::string& explicit_path = {});
 

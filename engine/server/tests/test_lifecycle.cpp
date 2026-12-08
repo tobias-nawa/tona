@@ -300,6 +300,42 @@ void test_state_names_leases_and_edge_cases() {
     check(!lc2.load_now().empty(), "load_now fails after shutdown");
 }
 
+void test_schedule_unload_async_no_deadlock() {
+    std::atomic<int> unloads{0};
+    std::thread::id unload_tid;
+    LifecycleConfig cfg;
+    cfg.lazy_load = true;
+    ModelLifecycle lc(
+        cfg, [] {},
+        [&] {
+            unload_tid = std::this_thread::get_id();
+            unloads++;
+        });
+
+    // No-op while already Unloaded
+    lc.schedule_unload();
+    std::this_thread::sleep_for(Ms(20));
+    check(unloads == 0 && lc.state() == ModelState::Unloaded, "schedule_unload no-op when unloaded");
+
+    // When idle and Loaded, schedule_unload runs asynchronously on timer_th_ (never caller thread)
+    check(lc.load_now().empty(), "load before schedule_unload");
+    const std::thread::id caller_tid = std::this_thread::get_id();
+    lc.schedule_unload();
+    check(wait_for([&] { return unloads == 1 && lc.state() == ModelState::Unloaded; }), "schedule_unload unloads");
+    check(unload_tid != caller_tid, "schedule_unload runs off caller thread");
+
+    // When busy, schedule_unload defers until the active lease finishes
+    {
+        auto lease = lc.acquire_lease();
+        check(static_cast<bool>(lease), "lease acquired before schedule_unload");
+        lc.schedule_unload();
+        std::this_thread::sleep_for(Ms(25));
+        check(unloads == 1 && lc.state() == ModelState::Loaded, "schedule_unload waits for active lease");
+    }
+    check(wait_for([&] { return unloads == 2 && lc.state() == ModelState::Unloaded; }),
+          "schedule_unload fires after lease release");
+}
+
 }  // namespace
 
 int main() {
@@ -311,5 +347,6 @@ int main() {
     test_deferred_unload_while_busy();
     test_load_failure_shared_and_recoverable();
     test_state_names_leases_and_edge_cases();
+    test_schedule_unload_async_no_deadlock();
     return fails ? 1 : 0;
 }
