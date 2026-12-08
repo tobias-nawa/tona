@@ -73,6 +73,16 @@ void test_linux_tables() {
     // SMT siblings with differing reported speed on one core: fastest sibling represents the core
     std::vector<LogicalCpu> smt_max = {{0, 0, 4000000}, {0, 0, 5600000}, {0, 1, 3800000}};
     EXPECT(performance_cores(smt_max) == 1);
+
+    // Intel CPUID 0x1A core types (0x40 Core P-core, 0x20 Atom E-core): Arrow Lake 8P+12E (no SMT) and P-only cpuset
+    std::vector<LogicalCpu> arrow_lake;
+    add_cores(arrow_lake, 0, 8, 1, 0x40);
+    add_cores(arrow_lake, 8, 12, 1, 0x20);
+    EXPECT(performance_cores(arrow_lake) == 8);
+
+    std::vector<LogicalCpu> p_only_cpuset;
+    add_cores(p_only_cpuset, 0, 8, 1, 0x40);
+    EXPECT(performance_cores(p_only_cpuset) == 0);
 }
 
 void test_efficiency_classes() {

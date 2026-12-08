@@ -12,6 +12,9 @@
 #include <sys/sysctl.h>
 #elif defined(_WIN32)
 #include <windows.h>
+#elif defined(__linux__) && (defined(__x86_64__) || defined(__i386__))
+#include <cpuid.h>
+#include <sched.h>
 #endif
 
 namespace tona::core_layout {
@@ -22,6 +25,46 @@ bool read_long(const std::string& path, long& v) {
     std::ifstream f(path);
     return static_cast<bool>(f >> v);
 }
+
+#if defined(__linux__) && (defined(__x86_64__) || defined(__i386__))
+// Intel hybrid CPUs (Alder/Raptor/Meteor/Arrow Lake) set CPUID.07H.0H:EDX[15] and report per-CPU core type in
+// CPUID.1AH.0H:EAX[31:24] (0x40 Core, 0x20 Atom). Unlike intel_pstate cpuinfo_max_freq (where Arrow Lake HWP reports
+// 6500 vs 6900 MHz, ratio 0.94 > kHybridRatio), CPUID works inside containers and regardless of HWP scaling.
+int detect_x86_hybrid_cores() {
+    unsigned eax = 0;
+    unsigned ebx = 0;
+    unsigned ecx = 0;
+    unsigned edx = 0;
+    __cpuid_count(0, 0, eax, ebx, ecx, edx);
+    if (eax < 0x1au) return 0;
+    __cpuid_count(7, 0, eax, ebx, ecx, edx);
+    if ((edx & (1u << 15)) == 0) return 0;
+
+    cpu_set_t orig;
+    CPU_ZERO(&orig);
+    if (sched_getaffinity(0, sizeof(orig), &orig) != 0) return 0;
+
+    std::vector<LogicalCpu> cpus;
+    for (int i = 0; i < CPU_SETSIZE; ++i) {
+        if (!CPU_ISSET(i, &orig)) continue;
+        cpu_set_t one;
+        CPU_ZERO(&one);
+        CPU_SET(i, &one);
+        if (sched_setaffinity(0, sizeof(one), &one) != 0) continue;
+        __cpuid_count(0x1a, 0, eax, ebx, ecx, edx);
+        const long core_type = static_cast<long>((eax >> 24) & 0xffu);
+        if (core_type == 0) continue;
+        const std::string base = "/sys/devices/system/cpu/cpu" + std::to_string(i);
+        long package = 0;
+        long core = i;
+        read_long(base + "/topology/physical_package_id", package);
+        read_long(base + "/topology/core_id", core);
+        cpus.push_back({static_cast<int>(package), static_cast<int>(core), core_type});
+    }
+    sched_setaffinity(0, sizeof(orig), &orig);
+    return performance_cores(cpus);
+}
+#endif
 
 #if defined(__APPLE__)
 int detect_macos_performance_cores() {
@@ -119,6 +162,9 @@ std::vector<LogicalCpu> read_sysfs_dir(const std::string& cpu_root) {
 
 int detect_performance_cores() {
 #if defined(__linux__)
+#if defined(__x86_64__) || defined(__i386__)
+    if (const int n = detect_x86_hybrid_cores(); n > 0) return n;
+#endif
     return performance_cores(read_sysfs_dir("/sys/devices/system/cpu"));
 #elif defined(__APPLE__)
     return detect_macos_performance_cores();
