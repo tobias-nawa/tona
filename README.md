@@ -10,9 +10,9 @@
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/tobias-nawa/tona/badge)](https://scorecard.dev/viewer/?uri=github.com/tobias-nawa/tona)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17556/badge)](https://www.bestpractices.dev/projects/17556)
 
-Your local AI assistant for PC and Mac.
+Local AI assistant and coder for PC and Mac.
 
-Tona measures your GPU memory and system RAM, recommends models for coding, research, chat, or speech-to-text, and serves them locally behind OpenAI- and Anthropic-compatible APIs. Large models spill across GPU memory, RAM, and SSD so 8 to 16 GB desktop GPUs and 16 GB Macs can run 30B to 70B models.
+Runs 30B-70B models starting from 8 GB GPUs and 16 GB Macs, combining a private workspace for chat, notes, scanned PDFs, speech-to-text, and background jobs with direct support for coding agents like Claude Code, OpenCode, Junie, and Pi.
 
 ![tona control center](docs/images/tona-start.png)
 
@@ -30,7 +30,17 @@ Windows (NVIDIA RTX 30 / 40 / 50 series, PowerShell):
 irm https://github.com/tobias-nawa/tona/releases/latest/download/install.ps1 | iex
 ```
 
-Both scripts install per-user (`~/.local/bin/tona` on Linux and macOS, `%LOCALAPPDATA%\tona` on Windows, no admin rights), verify release signatures, and launch the setup. Direct binary downloads, update, uninstall, and building from source: [docs/install.md](docs/install.md). Setup details: [docs/use/installer.md](docs/use/installer.md).
+[Install and build from source](docs/install.md) · [Setup guide](docs/use/installer.md)
+
+## Features
+
+- **30B-70B on your GPU or Mac:** runs large models starting from 8 GB GPUs and 16 GB Macs, up to 494 tok/s decode on RTX 5090.
+- **Lookback continuous compaction:** compacts long sessions continuously in the background with zero pause for the user, keeps the prompt cache hot, and tracks decisions and reversals.
+- **Built for a working desktop:** yields VRAM and RAM automatically under load so Tona runs alongside builds, IDEs, and desktop apps.
+- **Multi-agent coding out of the box:** `tona claude`, `opencode`, `junie`, and `pi` with shared prompt caches and interleaved prefill so agents don't block each other.
+- **Privacy-first knowledge management app (`tona app`):** one local hub for chat, Markdown notes, scanned PDF OCR, audio transcripts, and folder batch jobs; put everything in without cloud exposure so the AI gets smarter with every note and file.
+- **Offline speech-to-text (`tona transcribe`):** transcribes audio at 57x real-time on CPU (down to 2.56% WER) with 8-speaker diarization.
+- **Always-on jobs & notifications (`tona-agent`):** ~15 MB idle daemon (no GPU loaded) for recurring jobs and native desktop notifications.
 
 ## Hardware
 
@@ -68,16 +78,14 @@ Other hardware: tell your coding agent "optimize Tona for my hardware" ([docs/co
 | `tona uninstall` | remove tona (keeps downloaded models unless requested) |
 | `tona --version` | print version, platform, and backend |
 
-## App (optional)
+## App
 
-Your private chat and knowledge base. Open it with `tona app` ([app/README.md](app/README.md)).
+Privacy-first knowledge management app. Launch with `tona app` ([details](app/README.md)).
 
-- Chat: streamed local answers, composer model switcher, engine-managed Lookback context compaction (with client-side fallback when `TONA_LOOKBACK=off`), and full-text search across chats and notes.
-- Markdown notes: plain `.md` files with links, backlinks, version history, and chat tools to edit notes.
-- Documents: PDF and text inbox with extracted fields, source highlighting, and filing.
-- Sources: local upload store with search, filters, purge, and optional 90-day forgetting.
-- Canvas: versioned chat blocks (text, tables, images, audio transcripts, and time marks).
-- Light and dark themes in a native desktop window (`tona app`) or browser (`tona app --browser`).
+- **Chat & Knowledge Graph:** local answers with 4-level thinking effort, model switching, and Lookback memory.
+- **Notes & Documents:** plain Markdown notes, PDF/scan OCR, extracted fields, and local file search.
+- **Audio & Batch Jobs:** dictation, transcripts, recurring reminders, and unattended folder jobs.
+- **Native window or browser:** light and dark themes (`tona app` or `tona app --browser`).
 
 ![tona-app local chat and notes](docs/images/tona-app-chat.png)
 
@@ -103,29 +111,29 @@ Optional speaker diarization (`--diarize`) pairs either transcription model with
 
 ### Decode (tok/s)
 
-| Model | RTX 4060 Ti (8 GB / 64 GB RAM) | RTX 4070 Ti (12 GB / 32 GB RAM) | RX 9060 XT (16 GB / 64 GB RAM) | RTX 4090 (24 GB / 64 GB RAM) | RTX 5090 (32 GB / 64 GB+ RAM) | Apple M1 Max (32 GB unified) |
-|---|---:|---:|---:|---:|---:|---:|
-| Inkling 2 Mini | 14 | 60 | 74 | 160 | 191 | 27 |
-| Ornith 1.5 35B-A3B | 59 | 164 | 126 | 391 | 494 | 63 |
-| Qwen4 35B-A3B | 46 | 124 | 95 | 266 | 313 | 50 |
-| Qwen Coder | - | - | 95 | 183 | 304 | 10 |
-| Ministral 3 14B Instruct | - | 55 | 34 | 100 | 155 | 28 |
-| Nemotron 3.5 Bolt 74B | 18 | 78 | 90 | 333 | 425 | 32 |
-| Kolibri 1.1 (`IQ2_XS`) | 75 | 116 | 82 | 310 | 197 | 42 |
-
-*`-`: not measured on that hardware (Ministral 3 14B dense 8.24 GB requires 12 GB+ VRAM).*
+| Model | RTX 4060 Ti (8 GB) | RTX 4070 Ti (12 GB) | RX 9060 XT (16 GB) | RTX 5080 (16 GB) | RTX 4090 (24 GB) | RTX 5090 (32 GB) | Apple M1 Max (32 GB) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Inkling 2 Mini | 14 | 60 | 74 | 134 | 160 | 191 | 27 |
+| Ornith 1.5 35B-A3B | 59 | 164 | 126 | 265 | 391 | 494 | 63 |
+| Qwen4 35B-A3B | 46 | 124 | 95 | 197 | 266 | 313 | 50 |
+| Qwen Coder | - | - | 95 | - | 183 | 304 | 10 |
+| Ministral 3 14B Instruct | - | 55 | 34 | 96 | 100 | 155 | 28 |
+| Nemotron 3.5 Bolt 74B | 18 | 78 | 90 | 219 | 333 | 425 | 32 |
+| Kolibri 1.1 (`IQ2_XS`) | 75 | 116 | 82 | 136 | 310 | 197 | 42 |
 
 ### Prefill (4K prompt, tok/s)
 
-| Model | RTX 4060 Ti (8 GB / 64 GB RAM) | RTX 4070 Ti (12 GB / 32 GB RAM) | RX 9060 XT (16 GB / 64 GB RAM) | RTX 4090 (24 GB / 64 GB RAM) | RTX 5090 (32 GB / 64 GB+ RAM) | Apple M1 Max (32 GB unified) |
-|---|---:|---:|---:|---:|---:|---:|
-| Inkling 2 Mini | 93 | 932 | 2,466 | 6,551 | 7,894 | 305 |
-| Ornith 1.5 35B-A3B | 801 | 2,069 | 5,085 | 11,200 | 13,382 | 617 |
-| Qwen4 35B-A3B | 785 | 2,356 | 4,229 | 6,517 | 7,835 | 422 |
-| Qwen Coder | - | - | 2,435 | 2,198 | 4,202 | 173 |
-| Ministral 3 14B Instruct | - | 2,691 | 2,490 | 6,088 | 8,421 | 176 |
-| Nemotron 3.5 Bolt 74B | 660 | 1,555 | 2,394 | 5,820 | 6,335 | 214 |
-| Kolibri 1.1 (`IQ2_XS`) | 1,060 | 2,103 | 3,770 | 4,867 | 5,376 | 300 |
+| Model | RTX 4060 Ti (8 GB) | RTX 4070 Ti (12 GB) | RX 9060 XT (16 GB) | RTX 5080 (16 GB) | RTX 4090 (24 GB) | RTX 5090 (32 GB) | Apple M1 Max (32 GB) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Inkling 2 Mini | 93 | 932 | 2,466 | 4,250 | 6,551 | 7,894 | 305 |
+| Ornith 1.5 35B-A3B | 801 | 2,069 | 5,085 | 4,242 | 11,200 | 13,382 | 617 |
+| Qwen4 35B-A3B | 785 | 2,356 | 4,229 | 1,334 | 6,517 | 7,835 | 422 |
+| Qwen Coder | - | - | 2,435 | - | 2,198 | 4,202 | 173 |
+| Ministral 3 14B Instruct | - | 2,691 | 2,490 | 3,977 | 6,088 | 8,421 | 176 |
+| Nemotron 3.5 Bolt 74B | 660 | 1,555 | 2,394 | 2,921 | 5,820 | 6,335 | 214 |
+| Kolibri 1.1 (`IQ2_XS`) | 1,060 | 2,103 | 3,770 | 2,138 | 4,867 | 5,376 | 300 |
+
+*`-`: not measured or not supported. Full runs: [BENCHMARKS.md](BENCHMARKS.md).*
 
 ### Coding (78 Exercism tasks + 32 tool-call checks)
 
@@ -138,7 +146,7 @@ Optional speaker diarization (`--diarize`) pairs either transcription model with
 | Qwen4 35B-A3B | 32/32 | 7/18 | 7/20 | 8/10 | 6/10 | 5/10 | 9/10 | Direct answers (default) |
 | Ornith 1.5 35B-A3B | 32/32 | 5/18 | 8/20 | 7/10 | 5/10 | 2/10 | 8/10 | Direct answers (fastest turns) |
 
-*Pass within 4 attempts across the same 78 Exercism exercises (`bench/polyglot`) plus 32 greedy tool-call checks (`bench/agent/toolcall32.py`). Reports: [Inkling/Coder/Ornith](research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md), [Qwen4 direct](research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md), [Qwen4 and Ornith thinking on](research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md).*
+*Reports: [Inkling/Coder/Ornith](research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md) · [Qwen4 direct](research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md) · [Qwen4 & Ornith thinking on](research/measurements/2026-12-08-thinking-coding-eval-qwen4-ornith.md).*
 
 ### Multilingual knowledge and web search (550 paired DE/EN/FR/ES/IT items)
 
@@ -151,7 +159,7 @@ Optional speaker diarization (`--diarize`) pairs either transcription model with
 | Kolibri 1.1 (`IQ2_XS`) | 21.3 GB | 84.2% | 76.0% | 92.0% | 99.0% | 88.0% | 87.3 / 89.1 / 80.9 / 83.6 / 80.0% |
 | Ministral 3 14B Instruct | 8.2 GB | 83.5% | 78.0% | 91.0% | 100.0% | 68.0% | 82.7 / 84.5 / 81.8 / 83.6 / 84.5% |
 
-*Symmetric evaluation with [`bench/quality/`](bench/quality/README.md) (`Global-MMLU`, `MGSM`, mock `web_search`, instruction following, and language purity). Qwen Coder (62.5 GB) is coding-only (65.5% on the 110-item Italian slice, 5.0% Italian purity). Full reports: [DE/EN/FR/ES](research/measurements/2026-12-05-multilingual-quality-6models-9060xt.md), [IT](research/measurements/2026-12-07-multilingual-quality-italian-rtx5090.md). Methodology and individual runs: [BENCHMARKS.md](BENCHMARKS.md).*
+*Reports: [DE/EN/FR/ES](research/measurements/2026-12-05-multilingual-quality-6models-9060xt.md) · [IT](research/measurements/2026-12-07-multilingual-quality-italian-rtx5090.md) · [BENCHMARKS.md](BENCHMARKS.md).*
 
 ### Speech-to-text and diarization (`google/fleurs` test split, 30 DE + 30 EN clips, CPU)
 
@@ -161,7 +169,7 @@ Optional speaker diarization (`--diarize`) pairs either transcription model with
 | Cohere Transcribe 2.0 (`Q8_0`) | 2.35 GB | 2.56% | 3.54% | 17.7x / 18.8x RT | 2.69 GB |
 | Nemotron-3-Diarization (`Q8_0`) | 109 MB | - | - | 174.2x RT | 0.22 GB |
 
-*Measured on Ryzen 9 9950X CPU (8 threads, isolated processes, `libtranscribe.so` v0.6.0). Diarization achieved 100% 2-speaker turn separation on a 31.0 s DE+EN clip. Full report: [2026-12-08-audio-phase2-wer-xrt.md](research/measurements/2026-12-08-audio-phase2-wer-xrt.md).*
+*Report: [audio benchmarks](research/measurements/2026-12-08-audio-phase2-wer-xrt.md).*
 
 ## Documentation
 
