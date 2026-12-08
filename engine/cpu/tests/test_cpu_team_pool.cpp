@@ -78,9 +78,20 @@ void test_non_hybrid_fast_path() {
 void drive_slow_worker(TeamPool& pool, int n, std::thread::id slow_id, int calls, bool stop_on_exclude) {
     for (int call = 0; call < calls; ++call) {
         if (stop_on_exclude && pool.excluded_count() > 0) return;
+        std::atomic<int> fast_done{0};
         pool.run(n, [&](Team& t) {
             t.barrier();
-            if (std::this_thread::get_id() == slow_id) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            if (std::this_thread::get_id() != slow_id) {
+                fast_done.fetch_add(1, std::memory_order_release);
+                return;
+            }
+            // Wait until every fast thread has woken past t.barrier() before lagging, so oversubscribed CI runners
+            // cannot wake fast threads after slow_id finishes sleeping.
+            while (fast_done.load(std::memory_order_acquire) < t.size() - 1) {
+                std::this_thread::sleep_for(std::chrono::microseconds(100));
+            }
+            // 3 ms is well above min_lag_ns (0.1 ms) so slow_id stays strictly last at the join barrier.
+            std::this_thread::sleep_for(std::chrono::milliseconds(3));
         });
     }
 }
@@ -101,7 +112,7 @@ void test_hybrid_straggler_exclusion_and_reprobe() {
     pool->run(5, [&](Team& t) {
         if (t.tid() == 2) slow_id = std::this_thread::get_id();
     });
-    drive_slow_worker(*pool, 5, slow_id, sp.window * 3, true);
+    drive_slow_worker(*pool, 5, slow_id, sp.window * 4, true);
     EXPECT(pool->excluded_count() == 1);
 
     // While excluded: dense ranks 0..3, slow_id stays out, work-sharing loops still cover every iteration
@@ -156,7 +167,7 @@ void test_hybrid_small_team_with_excluded_worker() {
     pool->run(3, [&](Team& t) {
         if (t.tid() == 1) worker1_id = std::this_thread::get_id();
     });
-    drive_slow_worker(*pool, 3, worker1_id, sp.window * 3, true);
+    drive_slow_worker(*pool, 3, worker1_id, sp.window * 4, true);
     EXPECT(pool->excluded_count() == 1);
 
     // Calling run(2) when worker 1 is excluded collapses active_n to 1 without hanging, and still advances reprobe
