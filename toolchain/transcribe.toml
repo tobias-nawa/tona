@@ -1,21 +1,21 @@
 # Native transcribe.cpp runtime for local speech-to-text and diarization (issue #47).
 # scripts/transcribe.sh downloads the platform archive, checks its SHA-256 and unpacks it into work/transcribe/.
 # Build: prebuilt native bundles published by handy-computer/transcribe.cpp (MIT) from the tagged commit below; the
-# SHA-256 digests below come directly from the GitHub release API (gh api repos/handy-computer/transcribe.cpp/releases/tags/v0.5.2).
+# SHA-256 digests below come directly from the GitHub release API (gh api repos/handy-computer/transcribe.cpp/releases/tags/v0.6.0).
 # Update: pick a release from https://github.com/handy-computer/transcribe.cpp/releases, resolve the tag commit SHA,
 # copy the asset SHA-256 digests, and update the license table in docs/contribute/licenses.md if bundled licenses change.
 
 [transcribe]
-release = "v0.5.2"
+release = "v0.6.0"
 repository = "https://github.com/handy-computer/transcribe.cpp"
-commit = "af4ea6d44ebf23ab6b70b6d698b8bb50d2ec3982"
+commit = "fcdf11ce393741db1bf7a84c9d3b6d74c6684866"
 license = "MIT (transcribe.cpp and ggml; see LICENSE in the archive)"
 
 [transcribe.sha256]
-"transcribe-native-0.5.2-linux-x86_64-cpu-vulkan.tar.gz" = "f1180f3f4f533cceb2771931c6c4183f0f4e45443988892c9163dcfe656ac439"
-"transcribe-native-0.5.2-linux-aarch64-cpu-vulkan.tar.gz" = "76ed08e7625a3d677e30249714af50be9297c78761bcc5f247a7f11ad03a061f"
-"transcribe-native-0.5.2-linux-x86_64-cuda.tar.gz" = "4c066a1cdded76a9dd7720f8be8669c0acddb183f46836beff07f876b44a8116"
-"transcribe-native-0.5.2-macos-arm64-metal.tar.gz" = "e61421afccf8fb3d93154e6c84b518b485fb45a06e33038628555d96f8e720f7"
-"transcribe-native-0.5.2-macos-x86_64-cpu.tar.gz" = "f2aec2d32908ec471ace9fdebc595752117bdb23421837db9d9334263fb976e2"
-"transcribe-native-0.5.2-windows-x86_64-cpu-vulkan.tar.gz" = "1a6e671b2cbf12020772583b14aad0ee0b23b8264cd5fec376fee1112eb028ae"
-"transcribe-native-0.5.2-windows-x86_64-cuda.tar.gz" = "ad6690801b372bccae540c78c6c8b85549d1be75a517e565e82b45015488fff0"
+"transcribe-native-0.6.0-linux-x86_64-cpu-vulkan.tar.gz" = "6c5825c73f98f7413c66450fabb31e9c3213434f9491356aa78e09ea8964da6d"
+"transcribe-native-0.6.0-linux-aarch64-cpu-vulkan.tar.gz" = "22f68478b923c78cb3a9bd2e7a014dc3f978397db81cffc379d47c53299184f4"
+"transcribe-native-0.6.0-linux-x86_64-cuda.tar.gz" = "aeb41e9c1dc8a05c77240da4a3700a912d8b4c3863e84792f5d6f8ff124b9a31"
+"transcribe-native-0.6.0-macos-arm64-metal.tar.gz" = "fd0449374270bf29e38669dbb503d9ab646b0ee6f04a6fff208f2e76c41bde2a"
+"transcribe-native-0.6.0-macos-x86_64-cpu.tar.gz" = "0b5382a82b973c6d2bed58a6fb309af0eb863fc3296a220d5f548dc2c7c3967f"
+"transcribe-native-0.6.0-windows-x86_64-cpu-vulkan.tar.gz" = "d30604227513b5b6545544940806379b5d4e2349efd47265d4db6611cdab453f"
+"transcribe-native-0.6.0-windows-x86_64-cuda.tar.gz" = "6478edc9fba3c0be3b7c8b53a657624175b61a10acbc3680ec4507f70f855246"

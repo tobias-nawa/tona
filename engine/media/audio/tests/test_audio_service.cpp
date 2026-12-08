@@ -151,7 +151,9 @@ void test_dynamic_library_and_model_resolution() {
 
     TranscribeLibrary direct_lib;
     EXPECT(direct_lib.load(g_fake_lib).ok());
-    EXPECT(direct_lib.loaded() && direct_lib.version() == "0.5.2-fake");
+    EXPECT(direct_lib.loaded());
+    EXPECT(direct_lib.has_diarize_api());
+    EXPECT(direct_lib.version() == "0.6.0-fake");
 
     ServiceConfig cfg;
     cfg.library_path = g_fake_lib;
@@ -175,6 +177,44 @@ void test_dynamic_library_and_model_resolution() {
     EXPECT(!missing.ok() && missing.error.kind == AudioErrorKind::ModelMissing);
 }
 
+void test_diarize_and_loader_error_paths() {
+    if (g_fake_lib.empty()) return;
+    const tona::test::TempDir tmp("audio-err");
+    auto lib = std::make_shared<TranscribeLibrary>();
+    EXPECT(lib->load(g_fake_lib).ok());
+
+    const fs::path ok_asr = tmp.path() / "ok-asr.gguf";
+    const fs::path bad_load = tmp.path() / "fail-load.gguf";
+    const fs::path bad_sess = tmp.path() / "fail-session.gguf";
+    const fs::path bad_run = tmp.path() / "fail-run.gguf";
+    const fs::path bad_diar_sess = tmp.path() / "fail-diar-session.gguf";
+    const fs::path bad_diar_run = tmp.path() / "fail-diar-run.gguf";
+    for (const auto& p : {ok_asr, bad_load, bad_sess, bad_run, bad_diar_sess, bad_diar_run}) std::ofstream(p) << "stub";
+
+    const std::vector<float> pcm(1600, 0.0f);
+    const TranscribeRequest req;
+
+    // Missing diarization model fails cleanly on diarize() while transcribe() still works
+    auto no_diar = make_transcribe_backend(lib, ok_asr.string(), "");
+    EXPECT(no_diar->transcribe(pcm, req).ok());
+    const auto md = no_diar->diarize(pcm, 2);
+    EXPECT(!md.ok() && md.error.kind == AudioErrorKind::ModelMissing);
+
+    // ASR load/session/run errors
+    EXPECT(make_transcribe_backend(lib, bad_load.string(), "")->transcribe(pcm, req).error.code ==
+           "audio_model_load_failed");
+    EXPECT(make_transcribe_backend(lib, bad_sess.string(), "")->transcribe(pcm, req).error.code ==
+           "audio_session_failed");
+    EXPECT(make_transcribe_backend(lib, bad_run.string(), "")->transcribe(pcm, req).error.code ==
+           "audio_inference_failed");
+
+    // Diarization session/run errors via v0.6.0 diarize.h API
+    EXPECT(make_transcribe_backend(lib, ok_asr.string(), bad_diar_sess.string())->diarize(pcm, 2).error.code ==
+           "audio_diarization_failed");
+    EXPECT(make_transcribe_backend(lib, ok_asr.string(), bad_diar_run.string())->diarize(pcm, 2).error.code ==
+           "audio_diarization_failed");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -183,5 +223,6 @@ int main(int argc, char** argv) {
         test_backend_policy_and_discovery();
         test_service_with_mock_backend();
         test_dynamic_library_and_model_resolution();
+        test_diarize_and_loader_error_paths();
     });
 }

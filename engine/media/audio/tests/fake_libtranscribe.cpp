@@ -1,6 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Tiny fake libtranscribe shared library exporting the transcribe.cpp v0.5.2 C ABI for unit tests.
+// Fake libtranscribe shared library exporting the transcribe.cpp v0.6.0 C ABI (including diarize.h) for unit tests.
 #include <cstring>
 #include <string>
 
@@ -24,14 +24,18 @@ struct FakeModel {
 struct FakeSession {
     FakeModel* model = nullptr;
     int last_samples = 0;
-    bool diarized = false;
+};
+
+struct FakeDiarizeSession {
+    FakeModel* model = nullptr;
+    bool ran = false;
 };
 
 }  // namespace
 
 extern "C" {
 
-FAKE_API const char* transcribe_version() { return "0.5.2-fake"; }
+FAKE_API const char* transcribe_version() { return "0.6.0-fake"; }
 
 FAKE_API const char* transcribe_status_string(int status) { return status == 0 ? "ok" : "error"; }
 
@@ -69,9 +73,21 @@ FAKE_API void transcribe_speaker_segment_init(SpeakerSegment* p) {
     p->struct_size = sizeof(*p);
 }
 
+FAKE_API void transcribe_diarize_session_params_init(DiarizeSessionParams* p) {
+    std::memset(p, 0, sizeof(*p));
+    p->struct_size = sizeof(*p);
+}
+
+FAKE_API void transcribe_diarize_params_init(DiarizeParams* p) {
+    std::memset(p, 0, sizeof(*p));
+    p->struct_size = sizeof(*p);
+}
+
 FAKE_API Status transcribe_model_load_file(const char* path, const ModelLoadParams* params, Model** out) {
     if (!path || !params || params->struct_size != sizeof(*params) || !out) return 1;
-    auto* m = new FakeModel{path, params->backend};
+    const std::string p(path);
+    if (p.contains("fail-load")) return 4;
+    auto* m = new FakeModel{p, params->backend};
     *out = reinterpret_cast<Model*>(m);
     return kOk;
 }
@@ -80,7 +96,9 @@ FAKE_API void transcribe_model_free(Model* model) { delete reinterpret_cast<Fake
 
 FAKE_API Status transcribe_session_init(Model* model, const SessionParams* params, Session** out) {
     if (!model || !params || params->struct_size != sizeof(*params) || !out) return 1;
-    auto* s = new FakeSession{reinterpret_cast<FakeModel*>(model), 0, false};
+    auto* m = reinterpret_cast<FakeModel*>(model);
+    if (m->path.contains("fail-session")) return 8;
+    auto* s = new FakeSession{m, 0};
     *out = reinterpret_cast<Session*>(s);
     return kOk;
 }
@@ -90,8 +108,8 @@ FAKE_API void transcribe_session_free(Session* session) { delete reinterpret_cas
 FAKE_API Status transcribe_run(Session* session, const float* pcm, int n_samples, const RunParams* params) {
     if (!session || !pcm || n_samples <= 0 || !params || params->struct_size != sizeof(*params)) return 1;
     auto* s = reinterpret_cast<FakeSession*>(session);
+    if (s->model->path.contains("fail-run")) return 8;
     s->last_samples = n_samples;
-    s->diarized = (params->diarize == kDiarizeOn);
     return kOk;
 }
 
@@ -103,10 +121,7 @@ FAKE_API int transcribe_n_segments(const Session* /*s*/) { return 1; }
 
 FAKE_API int transcribe_n_words(const Session* /*s*/) { return 2; }
 
-FAKE_API int transcribe_n_speaker_segments(const Session* session) {
-    const auto* s = reinterpret_cast<const FakeSession*>(session);
-    return (s && s->diarized) ? 2 : 0;
-}
+FAKE_API int transcribe_n_speaker_segments(const Session* /*s*/) { return 0; }
 
 FAKE_API Status transcribe_get_segment(const Session* /*s*/, int i, Segment* out) {
     if (i != 0 || !out) return 1;
@@ -124,8 +139,40 @@ FAKE_API Status transcribe_get_word(const Session* /*s*/, int i, Word* out) {
     return kOk;
 }
 
-FAKE_API Status transcribe_get_speaker_segment(const Session* /*s*/, int i, SpeakerSegment* out) {
-    if (!out || i < 0 || i > 1) return 1;
+FAKE_API Status transcribe_get_speaker_segment(const Session* /*s*/, int /*i*/, SpeakerSegment* /*out*/) { return 1; }
+
+// Standalone diarization role API (include/transcribe/diarize.h, v0.6.0+)
+FAKE_API Status transcribe_diarize_session_init(Model* model, const DiarizeSessionParams* params,
+                                                DiarizeSession** out) {
+    if (!model || !params || params->struct_size != sizeof(*params) || !out) return 1;
+    auto* m = reinterpret_cast<FakeModel*>(model);
+    if (m->path.contains("fail-diar-session")) return 8;
+    auto* s = new FakeDiarizeSession{m, false};
+    *out = reinterpret_cast<DiarizeSession*>(s);
+    return kOk;
+}
+
+FAKE_API void transcribe_diarize_session_free(DiarizeSession* session) {
+    delete reinterpret_cast<FakeDiarizeSession*>(session);
+}
+
+FAKE_API Status transcribe_diarize_run(DiarizeSession* session, const float* pcm, int n_samples,
+                                       const DiarizeParams* params) {
+    if (!session || !pcm || n_samples <= 0 || !params || params->struct_size != sizeof(*params)) return 1;
+    auto* s = reinterpret_cast<FakeDiarizeSession*>(session);
+    if (s->model->path.contains("fail-diar-run")) return 8;
+    s->ran = true;
+    return kOk;
+}
+
+FAKE_API int transcribe_diarize_n_segments(const DiarizeSession* session) {
+    const auto* s = reinterpret_cast<const FakeDiarizeSession*>(session);
+    return (s && s->ran) ? 2 : 0;
+}
+
+FAKE_API Status transcribe_diarize_get_segment(const DiarizeSession* session, int i, SpeakerSegment* out) {
+    const auto* s = reinterpret_cast<const FakeDiarizeSession*>(session);
+    if (!s || !s->ran || !out || i < 0 || i > 1) return 1;
     out->speaker_id = i + 1;
     out->t0_ms = i == 0 ? 0 : 500;
     out->t1_ms = i == 0 ? 480 : 1000;
