@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -61,9 +60,17 @@ type PreviewResult struct {
 
 // Processor executes individual folder items read-only against local parsers and the local Tona engine.
 type Processor struct {
-	Engine *engine.Client
-	Parser documents.Parser
-	OCR    documents.OCRClient
+	Engine        *engine.Client
+	Parser        documents.Parser
+	OCR           documents.OCRClient
+	maxAudioBytes int64
+}
+
+func (p *Processor) audioLimit() int64 {
+	if p.maxAudioBytes > 0 {
+		return p.maxAudioBytes
+	}
+	return MaxAudioFileBytes
 }
 
 // Preview scans folder read-only and processes up to the first 3 matching files without persisting a job.
@@ -192,20 +199,27 @@ func (p *Processor) runTranscribeAudio(ctx context.Context, rootReal, relPath st
 	if p.Engine == nil {
 		return ItemOutcome{Status: ItemNeedsReview, UncertaintyReason: "audio_unavailable", OutputSummary: "Engine not configured for audio transcription"}
 	}
-	resolved, err := ResolveFileSafe(rootReal, relPath)
-	if err != nil {
-		return ItemOutcome{Status: ItemFailed, UncertaintyReason: "read_error", OutputSummary: err.Error()}
-	}
-	f, err := os.Open(resolved)
+	f, info, err := OpenFileSafe(rootReal, relPath)
 	if err != nil {
 		return ItemOutcome{Status: ItemFailed, UncertaintyReason: "read_error", OutputSummary: err.Error()}
 	}
 	defer f.Close()
+	maxAudio := p.audioLimit()
+	if !info.Mode().IsRegular() {
+		return ItemOutcome{Status: ItemFailed, UncertaintyReason: "read_error", OutputSummary: "target is not a regular file"}
+	}
+	if info.Size() > maxAudio {
+		return ItemOutcome{Status: ItemFailed, UncertaintyReason: "read_error", OutputSummary: fmt.Sprintf("audio file exceeds %d byte limit", maxAudio)}
+	}
+	br := newBoundedReader(f, maxAudio)
 	tr, err := p.Engine.Transcribe(ctx, engine.TranscribeRequest{
 		Filename:    filepath.Base(relPath),
 		ContentType: audioMime(relPath),
-		Body:        f,
+		Body:        br,
 	})
+	if br.exceeded {
+		return ItemOutcome{Status: ItemFailed, UncertaintyReason: "read_error", OutputSummary: fmt.Sprintf("audio file exceeds %d byte limit", maxAudio)}
+	}
 	if err != nil {
 		if errors.Is(err, engine.ErrAudioUnavailable) || errors.Is(err, engine.ErrNotRunning) {
 			return ItemOutcome{Status: ItemNeedsReview, UncertaintyReason: "audio_unavailable", OutputSummary: err.Error()}

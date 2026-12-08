@@ -77,9 +77,9 @@ func (c *Canvas) callSchedule(ctx context.Context, raw string, emit Emit) Result
 	case "list":
 		return c.scheduleList()
 	case "pause":
-		return c.schedulePause(a)
+		return c.schedulePause(ctx, a, emit)
 	case "delete":
-		return c.scheduleDelete(a)
+		return c.scheduleDelete(ctx, a, emit)
 	case "add":
 		return c.scheduleAdd(ctx, a, emit)
 	default:
@@ -107,12 +107,22 @@ func (c *Canvas) scheduleList() Result {
 	return Result{Text: b.String(), Summary: fmt.Sprintf("Listed scheduled entries (%d)", len(jobs))}
 }
 
-func (c *Canvas) schedulePause(a scheduleArgs) Result {
+func (c *Canvas) schedulePause(ctx context.Context, a scheduleArgs, emit Emit) Result {
 	paused := true
 	if a.Paused != nil {
 		paused = *a.Paused
 	}
-	j, err := c.Schedule.SetPaused(strings.TrimSpace(a.ID), paused)
+	id := strings.TrimSpace(a.ID)
+	if !paused {
+		existing, err := c.Schedule.Get(id)
+		if err != nil {
+			return fail("Updating scheduled entry failed", "Error: "+err.Error())
+		}
+		if denied, ok := c.confirmScheduleAction(ctx, "resume", existing, emit); !ok {
+			return denied
+		}
+	}
+	j, err := c.Schedule.SetPaused(id, paused)
 	if err != nil {
 		return fail("Updating scheduled entry failed", "Error: "+err.Error())
 	}
@@ -127,8 +137,15 @@ func (c *Canvas) schedulePause(a scheduleArgs) Result {
 	}
 }
 
-func (c *Canvas) scheduleDelete(a scheduleArgs) Result {
+func (c *Canvas) scheduleDelete(ctx context.Context, a scheduleArgs, emit Emit) Result {
 	id := strings.TrimSpace(a.ID)
+	existing, err := c.Schedule.Get(id)
+	if err != nil {
+		return fail("Deleting scheduled entry failed", "Error: "+err.Error())
+	}
+	if denied, ok := c.confirmScheduleAction(ctx, "delete", existing, emit); !ok {
+		return denied
+	}
 	if err := c.Schedule.Delete(id); err != nil {
 		return fail("Deleting scheduled entry failed", "Error: "+err.Error())
 	}
@@ -137,6 +154,48 @@ func (c *Canvas) scheduleDelete(a scheduleArgs) Result {
 		Summary:         "Deleted a scheduled entry",
 		ScheduleChanged: true,
 	}
+}
+
+func (c *Canvas) confirmScheduleAction(ctx context.Context, action string, job schedule.Job, emit Emit) (Result, bool) {
+	if c.ScheduleApprovals == nil {
+		return Result{
+			Text:    fmt.Sprintf("Action %q on scheduled entry requires user approval, which is unavailable.", action),
+			Summary: fmt.Sprintf("Schedule %s declined (approval unavailable)", action),
+			Failed:  true,
+		}, false
+	}
+	prefix := "Resume: "
+	if action == "delete" {
+		prefix = "Delete: "
+	}
+	prop := schedule.ProposalItem{
+		Title:            prefix + job.Title,
+		Kind:             job.Kind,
+		WhenSummary:      job.DueAt.UTC().Format(time.RFC3339),
+		RRule:            job.RRule,
+		Reads:            job.Permissions.ReadsSummary(),
+		Writes:           job.Permissions.WritesSummary(),
+		Model:            job.Model,
+		ExpectedDuration: formatExpectedDuration(job.ExpectedDurationSec),
+		MissedPolicy:     job.MissedPolicy,
+		Prompt:           job.Prompt,
+	}
+	allow := c.ScheduleApprovals.Ask(ctx, schedule.ApprovalRequest{
+		Action: action,
+		Items:  []schedule.ProposalItem{prop},
+	}, func(req schedule.ApprovalRequest) {
+		if emit != nil {
+			emit("schedule_approval", req)
+		}
+	}, 0)
+	if !allow {
+		return Result{
+			Text:    fmt.Sprintf("The user declined %s for scheduled entry %s. Nothing was changed.", action, job.ID),
+			Summary: fmt.Sprintf("Skipped schedule %s (not approved)", action),
+			Failed:  true,
+		}, false
+	}
+	return Result{}, true
 }
 
 func (c *Canvas) scheduleAdd(ctx context.Context, a scheduleArgs, emit Emit) Result {

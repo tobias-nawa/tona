@@ -5,7 +5,9 @@ package schedule
 import (
 	"context"
 	"database/sql"
+	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -248,5 +250,36 @@ func TestClockIdleTickPerformsNoSQLiteWrites(t *testing.T) {
 	}
 	if metaRows != 0 {
 		t.Fatalf("idle Tick wrote %d last_tick_at rows, want 0", metaRows)
+	}
+}
+
+func TestOpenEnforcesOwnerOnlyPerms(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX permission bits not enforced on Windows")
+	}
+	dir := filepath.Join(t.TempDir(), "data")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Chmod(dir, 0o755)
+	dbPath := filepath.Join(dir, "scheduled.db")
+	if err := os.WriteFile(dbPath, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Chmod(dbPath, 0o644)
+
+	st, err := Open(dbPath)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer st.Close()
+
+	dirInfo, err := os.Stat(dir)
+	if err != nil || dirInfo.Mode().Perm() != 0o700 {
+		t.Fatalf("dir perm want 0700, got %v err=%v", dirInfo, err)
+	}
+	dbInfo, err := os.Stat(dbPath)
+	if err != nil || dbInfo.Mode().Perm() != 0o600 {
+		t.Fatalf("scheduled.db perm want 0600, got %v err=%v", dbInfo, err)
 	}
 }

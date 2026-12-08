@@ -202,6 +202,48 @@ func TestFormatGDBusNotifyArgs(t *testing.T) {
 	}
 }
 
+func TestFormatGDBusNotifyArgsEscapesMarkup(t *testing.T) {
+	body := `Review <a href="https://evil.example">click</a> and <b>bold</b> & check`
+	args := formatGDBusNotifyArgs("Tona", Notification{Title: "Alert", Body: body})
+	gotBody := args[13]
+	wantBody := `'Review &lt;a href="https://evil.example"&gt;click&lt;/a&gt; and &lt;b&gt;bold&lt;/b&gt; &amp; check'`
+	if gotBody != wantBody {
+		t.Fatalf("escaped body mismatch:\ngot:  %q\nwant: %q", gotBody, wantBody)
+	}
+	if strings.Contains(gotBody, "<a ") || strings.Contains(gotBody, "<b>") {
+		t.Fatalf("unescaped markup remained in gdbus args: %q", gotBody)
+	}
+
+	var sentArgs []string
+	fb := &linuxNotifier{
+		appName: "Tona",
+		run: func(_ context.Context, _ string, a ...string) ([]byte, error) {
+			sentArgs = a
+			return nil, nil
+		},
+		lookPath: func(bin string) (string, error) {
+			if bin == "notify-send" {
+				return "/usr/bin/notify-send", nil
+			}
+			return "", errors.New("missing")
+		},
+		getenv: func(k string) string {
+			if k == "DBUS_SESSION_BUS_ADDRESS" {
+				return "unix:path=/run/user/1000/bus"
+			}
+			return ""
+		},
+		statPath: os.Stat,
+		pending:  map[string][]string{},
+	}
+	if _, err := fb.Send(context.Background(), Notification{Title: "Alert", Body: body}); err != nil {
+		t.Fatalf("notify-send fallback: %v", err)
+	}
+	if len(sentArgs) < 5 || sentArgs[4] != `Review &lt;a href="https://evil.example"&gt;click&lt;/a&gt; and &lt;b&gt;bold&lt;/b&gt; &amp; check` {
+		t.Fatalf("notify-send body not escaped: %#v", sentArgs)
+	}
+}
+
 func TestGVariantStringEscaping(t *testing.T) {
 	cases := []struct {
 		name string

@@ -25,10 +25,11 @@ type ProposalItem struct {
 	Prompt           string `json:"prompt,omitempty"`
 }
 
-// ApprovalRequest is emitted to the browser via SSE event "schedule_approval" before saving approved entries.
+// ApprovalRequest is emitted to the browser via SSE event "schedule_approval" before applying approved entries.
 type ApprovalRequest struct {
-	ID    string         `json:"id"`
-	Items []ProposalItem `json:"items"`
+	ID     string         `json:"id"`
+	Action string         `json:"action,omitempty"`
+	Items  []ProposalItem `json:"items"`
 }
 
 // Approvals coordinates pending "Schedule these?" approval cards between the streaming chat loop and HTTP handlers.
