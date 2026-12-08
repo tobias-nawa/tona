@@ -33,6 +33,7 @@ GERMAN_OK_PATHS = (
     *THIRD_PARTY,
     *TEST_PATHS,
     "research/2026-11-25-ornith-license.md",
+    "bench/agent/app_tools_cases.py",
     "bench/chat/prompts.txt",
     "bench/quality/",
     "scripts/bench-set.py",
