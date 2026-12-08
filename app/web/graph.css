@@ -184,6 +184,17 @@
 .kg-kind-open_task { color: var(--kg-kind-task); }
 .kg-status { color: var(--muted); font-weight: 500; }
 .kg-status-active { color: var(--teal); }
+.kg-pinned { font-size: 11px; font-weight: 600; color: var(--teal); border: 1px solid var(--teal); border-radius: 999px; padding: 1px 7px; }
+.kg-insp-actions { display: flex; align-items: center; gap: 8px; }
+.kg-act-btn {
+  border: 1px solid var(--line); border-radius: 7px; background: var(--canvas); color: var(--ink-body);
+  padding: 5px 11px; font-size: 12.5px; font-weight: 500; cursor: pointer;
+  transition: border-color 110ms ease, background-color 110ms ease, color 110ms ease;
+}
+.kg-act-btn:hover:not(:disabled) { border-color: var(--teal); color: var(--teal); }
+.kg-act-btn.is-pinned { border-color: var(--teal); background: var(--surface); color: var(--teal); }
+.kg-act-btn-danger:hover:not(:disabled) { border-color: var(--err); color: var(--err); }
+.kg-act-btn:disabled { opacity: 0.55; cursor: default; }
 .kg-insp-title { margin: 0; font-size: 15px; font-weight: 600; color: var(--ink); word-break: break-word; }
 .kg-insp-text { margin: 0; font-size: 14px; line-height: 1.55; color: var(--ink-body); }
 .kg-insp-reason { margin: 4px 0 0; font-size: 13px; color: var(--ink-soft); border-left: 2px solid var(--line-strong); padding-left: 10px; }

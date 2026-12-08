@@ -243,6 +243,58 @@ void test_idle_request_json_schema() {
     CHECK(!bad.can_accept(R"({"unexpected":true})"));
 }
 
+void test_effort_switch_and_deterministic_reserve() {
+    ServerContext ctx;
+    ContextSettings set;
+    set.mode = LookbackMode::On;
+    set.summaries = false;
+    set.persist = false;
+    set.params.n_ctx = 4000;
+    set.params.trigger = 0.75;
+    set.params.mask_tools = false;
+    set.step_tokens = 400;
+
+    Request base;
+    base.msgs.push_back({"system", "System prompt.", "", {}});
+    base.msgs.push_back({"user", "Build exporter. Never edit vendor/.", "", {}});
+    base.msgs.push_back({"assistant", "Decision: use rates_v2.json.", "", {}});
+    const std::string pad(1200, 'a');
+    for (int i = 0; i < 8; i++) {
+        base.msgs.push_back({"user", "Step " + std::to_string(i), "", {}});
+        base.msgs.push_back({"assistant", "Detail " + pad, "", {}});
+    }
+
+    // Under TONA_DETERMINISTIC=1, thinking effort reserve is disabled (0) so trigger stays bit-exact.
+    {
+        const EnvGuard g_det("TONA_DETERMINISTIC", "1");
+        ContextHook det_hook(ctx, set);
+        Request q = base;
+        q.thinking = true;
+        q.effort = "high";
+        q.max_tokens = 4000;
+        det_hook.rewrite(ctx.active(), q);
+        CHECK(det_hook.status()["compactions"].get<int64_t>() == 0);
+    }
+
+    // Outside deterministic mode, switching thinking Off -> High compacts proactively.
+    {
+        const EnvGuard g_det("TONA_DETERMINISTIC", nullptr);
+        ContextHook hook(ctx, set);
+        Request q_off = base;
+        q_off.thinking = false;
+        q_off.max_tokens = 1000;
+        hook.rewrite(ctx.active(), q_off);
+        CHECK(hook.status()["compactions"].get<int64_t>() == 0);
+
+        Request q_high = base;
+        q_high.thinking = true;
+        q_high.effort = "high";
+        q_high.max_tokens = 4000;
+        hook.rewrite(ctx.active(), q_high);
+        CHECK(hook.status()["compactions"].get<int64_t>() == 1);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -253,6 +305,7 @@ int main() {
         test_yields_when_unload_pending();
         test_rewrite_and_status();
         test_idle_request_json_schema();
+        test_effort_switch_and_deterministic_reserve();
         std::puts("test_context_hook: all checks passed");
         return 0;
     } catch (const std::exception& e) {

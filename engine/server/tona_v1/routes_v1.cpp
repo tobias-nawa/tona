@@ -315,6 +315,69 @@ void handle_v1_context_ledger(ServerContext& ctx, const httplib::Request& req, h
     res.set_content(out.dump(-1, ' ', false, json::error_handler_t::replace), "application/json");
 }
 
+bool parse_ledger_action(const std::string& raw, context::LedgerAction& out) {
+    const std::string v = lower_copy(raw);
+    if (v == "pin") {
+        out = context::LedgerAction::Pin;
+        return true;
+    }
+    if (v == "unpin") {
+        out = context::LedgerAction::Unpin;
+        return true;
+    }
+    if (v == "forget") {
+        out = context::LedgerAction::Forget;
+        return true;
+    }
+    return false;
+}
+
+std::string json_string_field(const json& obj, const char* key) {
+    if (!obj.contains(key) || !obj[key].is_string()) return "";
+    return obj[key].get<std::string>();
+}
+
+void handle_v1_context_ledger_item(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
+    if (!ctx.context || !ctx.context->enabled()) {
+        return send_error(res, 409, {{"api_version", kApiVersion}, {"error", "lookback_disabled"}});
+    }
+    const json body = req.body.empty() ? json::object() : json::parse(req.body, nullptr, false);
+    if (!body.is_object()) {
+        return send_error(res, 400, {{"api_version", kApiVersion}, {"error", "invalid_json"}});
+    }
+    const std::string session = json_string_field(body, "session");
+    const std::string id = json_string_field(body, "id");
+    const std::string action_raw = json_string_field(body, "action");
+    context::LedgerAction action = context::LedgerAction::Pin;
+    if (session.empty() || id.empty() || !parse_ledger_action(action_raw, action)) {
+        return send_error(res, 400,
+                          {{"api_version", kApiVersion},
+                           {"error", "invalid_request"},
+                           {"message", "session, id, and action (pin, unpin, or forget) are required"}});
+    }
+    const context::MutateResult mr = ctx.context->store().mutate_ledger_item(session, id, action);
+    if (!mr.session_found) {
+        return send_error(res, 404,
+                          {{"api_version", kApiVersion}, {"error", "session_not_found"}, {"session", session}});
+    }
+    if (!mr.item_found) {
+        return send_error(res, 404, {{"api_version", kApiVersion}, {"error", "item_not_found"}, {"id", id}});
+    }
+    if (!mr.ok) {
+        return send_error(res, 409, {{"api_version", kApiVersion}, {"error", "item_not_active"}, {"id", id}});
+    }
+    const json out = {{"api_version", kApiVersion},
+                      {"status", "ok"},
+                      {"session", session},
+                      {"action", lower_copy(action_raw)},
+                      {"entry",
+                       {{"id", mr.item.id},
+                        {"status", context::ledger_status_name(mr.item.status)},
+                        {"pinned", mr.item.pinned},
+                        {"reason", mr.item.reason}}}};
+    res.set_content(out.dump(-1, ' ', false, json::error_handler_t::replace), "application/json");
+}
+
 }  // namespace
 
 void register_tona_v1_routes(ServerContext& ctx) {
@@ -350,6 +413,9 @@ void register_tona_v1_routes(ServerContext& ctx) {
     });
     ctx.svr.Get("/tona/v1/context/ledger", [&ctx](const httplib::Request& req, httplib::Response& res) {
         handle_v1_context_ledger(ctx, req, res);
+    });
+    ctx.svr.Post("/tona/v1/context/ledger/item", [&ctx](const httplib::Request& req, httplib::Response& res) {
+        handle_v1_context_ledger_item(ctx, req, res);
     });
 }
 

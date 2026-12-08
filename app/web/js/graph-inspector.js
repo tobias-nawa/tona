@@ -27,8 +27,8 @@ function statusText(node) {
   return "";
 }
 
-// renderInspector populates #kg-inspector-body with full entry text, history chain, and clickable provenance links.
-export function renderInspector(container, node, graph, onSelect) {
+// renderInspector populates #kg-inspector-body with full entry text, actions, history chain, and provenance links.
+export function renderInspector(container, node, graph, onSelect, onAction) {
   container.replaceChildren();
   if (!node) {
     return;
@@ -36,6 +36,9 @@ export function renderInspector(container, node, graph, onSelect) {
   container.append(buildInspectorHeader(node));
   if (node.text) {
     container.append(el("p", "kg-insp-text", node.text));
+  }
+  if (node.type === "entry" && node.status === "active" && node.session_id && node.entry_id && onAction) {
+    container.append(buildEntryActions(node, onAction));
   }
   if (node.reason) {
     const rBox = el("div", "kg-insp-sec");
@@ -53,6 +56,27 @@ export function renderInspector(container, node, graph, onSelect) {
   }
 }
 
+function buildEntryActions(node, onAction) {
+  const row = el("div", "kg-insp-actions");
+  const pinBtn = el("button", node.pinned ? "kg-act-btn is-pinned" : "kg-act-btn", node.pinned ? "Unpin" : "Pin");
+  pinBtn.type = "button";
+  pinBtn.setAttribute("aria-pressed", String(Boolean(node.pinned)));
+  pinBtn.addEventListener("click", () => {
+    pinBtn.disabled = true;
+    forgetBtn.disabled = true;
+    onAction(node, node.pinned ? "unpin" : "pin");
+  });
+  const forgetBtn = el("button", "kg-act-btn kg-act-btn-danger", "Forget");
+  forgetBtn.type = "button";
+  forgetBtn.addEventListener("click", () => {
+    pinBtn.disabled = true;
+    forgetBtn.disabled = true;
+    onAction(node, "forget");
+  });
+  row.append(pinBtn, forgetBtn);
+  return row;
+}
+
 function buildInspectorHeader(node) {
   const wrap = el("div", "kg-insp-top");
   const meta = el("div", "kg-insp-meta");
@@ -64,6 +88,9 @@ function buildInspectorHeader(node) {
   const st = statusText(node);
   if (st) {
     meta.append(el("span", `kg-status kg-status-${node.status}`, st));
+  }
+  if (node.pinned) {
+    meta.append(el("span", "kg-pinned", "Pinned"));
   }
   wrap.append(meta);
   const title = node.type === "module" ? node.label : node.type === "product" ? node.label : node.entry_id || node.label;

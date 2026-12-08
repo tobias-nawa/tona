@@ -141,18 +141,37 @@ export class KnowledgeGraph {
     const node = (this.graph.nodes || []).find((n) => n.id === this.selectedID) || null;
     inspector.hidden = !node;
     if (node) {
-      renderInspector($("kg-insp-body"), node, this.graph, (id) => {
-        if (!this.showHistory) {
-          const target = (this.graph.nodes || []).find((n) => n.id === id);
-          if (target && target.status === "superseded") {
-            this.showHistory = true;
-            $("kg-history-toggle").setAttribute("aria-checked", "true");
+      renderInspector(
+        $("kg-insp-body"),
+        node,
+        this.graph,
+        (id) => {
+          if (!this.showHistory) {
+            const target = (this.graph.nodes || []).find((n) => n.id === id);
+            if (target && target.status === "superseded") {
+              this.showHistory = true;
+              $("kg-history-toggle").setAttribute("aria-checked", "true");
+            }
           }
-        }
-        this.select(id);
-      });
+          this.select(id);
+        },
+        (entry, action) => this.mutateEntry(entry, action),
+      );
     }
     this.render(wasHidden !== inspector.hidden);
+  }
+
+  async mutateEntry(node, action) {
+    this.notice("");
+    try {
+      await knowledgeApi.mutateItem(node.session_id, node.entry_id, action);
+      await this.refresh();
+      const stillPresent = (this.graph.nodes || []).some((n) => n.id === node.id);
+      this.select(stillPresent ? node.id : "");
+    } catch (err) {
+      this.notice(err.message || "Could not update memory entry.");
+      this.select(this.selectedID);
+    }
   }
 
   render(refit = false) {

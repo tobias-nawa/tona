@@ -188,6 +188,10 @@ void ContextHook::rewrite(const ModelSlot& slot, Request& q) {
     context::CompactParams params = set_.params;
     if (slot.engine && slot.engine->max_ctx() > 0) params.n_ctx = static_cast<size_t>(slot.engine->max_ctx());
     if (params.n_ctx == 0) return;
+    params.reserved_output_tokens =
+        tona::env::flag("TONA_DETERMINISTIC")
+            ? 0
+            : context::reserved_output_budget(q.thinking, q.think_budget, q.effort, q.max_tokens, params.n_ctx);
 
     const size_t overhead = count(q.tools.dump()) + 64;
     const context::Snapshot snap = store_.observe(q.msgs, count);
@@ -224,7 +228,8 @@ json ContextHook::status() const {
             {"idle_jobs", idle_jobs_.load()},
             {"idle_cancelled", idle_cancelled_.load()},
             {"recalls", recalls_.load()},
-            {"masked_tools", masked_tools_.load()}};
+            {"masked_tools", masked_tools_.load()},
+            {"upgraded_summaries", upgraded_summaries_.load()}};
 }
 
 void ContextHook::loop() {
@@ -324,6 +329,10 @@ bool ContextHook::summarize_one() {
     const auto diff = probe.apply_json_diff(out, work->section_id, context::scope_of(out, work->msgs), section_text);
     sm.scope = context::scope_of(diff.section_summary, work->msgs);
     sm.model = diff.parsed_json || !diff.section_summary.empty();
+    if (sm.model) {
+        sm.model_id = slot_model_id(ctx_, slot);
+        if (work->is_upgrade) upgraded_summaries_++;
+    }
     sm.text = diff.section_summary.empty() ? context::digest(work->msgs)
                                            : diff.section_summary + "\n" + context::artifact_trail(work->msgs);
     if (!sm.model) digests_++;

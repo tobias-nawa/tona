@@ -56,6 +56,7 @@ type KnowledgeNode struct {
 	ProductID        string   `json:"product_id,omitempty"`
 	Files            []string `json:"files,omitempty"`
 	Anchors          []string `json:"anchors,omitempty"`
+	Pinned           bool     `json:"pinned,omitempty"`
 }
 
 // KnowledgeEdge connects products, modules, entries, and bi-temporal replacements.
@@ -79,6 +80,48 @@ type KnowledgeStats struct {
 
 func (s *api) knowledgeRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/knowledge/graph", s.sessions.require(s.getKnowledgeGraph))
+	mux.HandleFunc("POST /api/knowledge/ledger/item", s.sessions.require(s.postKnowledgeLedgerItem))
+}
+
+func (s *api) postKnowledgeLedgerItem(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.Engine == nil {
+		writeError(w, http.StatusServiceUnavailable, "engine_offline", "Start the Tona engine before updating memory entries.")
+		return
+	}
+	var req struct {
+		Session string `json:"session"`
+		ID      string `json:"id"`
+		Action  string `json:"action"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	req.Session = strings.TrimSpace(req.Session)
+	req.ID = strings.TrimSpace(req.ID)
+	req.Action = strings.ToLower(strings.TrimSpace(req.Action))
+	if req.Session == "" || req.ID == "" || (req.Action != "pin" && req.Action != "unpin" && req.Action != "forget") {
+		writeError(w, http.StatusBadRequest, "invalid_request", "Provide session, id, and action (pin, unpin, or forget).")
+		return
+	}
+	res, err := s.cfg.Engine.MutateLedgerItem(r.Context(), req.Session, req.ID, req.Action)
+	if err != nil {
+		writeLedgerMutateError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func writeLedgerMutateError(w http.ResponseWriter, err error) {
+	if errors.Is(err, engine.ErrNotRunning) {
+		writeError(w, http.StatusServiceUnavailable, "engine_offline", "The Tona engine is not running.")
+		return
+	}
+	var he *engine.HTTPError
+	if errors.As(err, &he) && (he.Status == http.StatusBadRequest || he.Status == http.StatusNotFound || he.Status == http.StatusConflict) {
+		writeError(w, he.Status, "ledger_update_rejected", "The memory entry could not be updated.")
+		return
+	}
+	writeError(w, http.StatusBadGateway, "engine_error", "Could not update the knowledge ledger in the engine.")
 }
 
 func (s *api) getKnowledgeGraph(w http.ResponseWriter, r *http.Request) {
@@ -210,6 +253,7 @@ func (gb *graphBuilder) addEntry(sess engine.LedgerSession, e engine.LedgerEntry
 		ProductID:  prodID,
 		Files:      files,
 		Anchors:    cleanAnchors(e.Anchor, e.Anchors),
+		Pinned:     e.Pinned,
 	}
 	if e.SupersededBy != nil && strings.TrimSpace(*e.SupersededBy) != "" {
 		node.SupersededBy = strings.TrimSpace(*e.SupersededBy)

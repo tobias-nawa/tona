@@ -321,8 +321,8 @@ std::vector<Message> make_two_section_history() {
 }
 
 void check_ledger_entry_shape(const json& e) {
-    for (const char* k :
-         {"id", "kind", "anchor", "text", "status", "valid_from", "valid_until", "superseded_by", "files", "section"})
+    for (const char* k : {"id", "kind", "anchor", "text", "status", "valid_from", "valid_until", "superseded_by",
+                          "files", "section", "pinned"})
         EXPECT(e.contains(k));
 }
 
@@ -359,6 +359,25 @@ void test_context_ledger_disabled() {
     EXPECT(r && r->status == 200);
     const json body = json::parse(r->body);
     EXPECT(body["api_version"] == "1" && body["lookback_enabled"] == false && body["sessions"].empty());
+    (void)expect_status(cli.Post("/tona/v1/context/ledger/item", R"({"session":"deadbeef","id":"D1","action":"pin"})",
+                                 "application/json"),
+                        409);
+}
+
+void check_ledger_mutation_routes(httplib::Client& cli, const std::string& sid, const std::string& eid) {
+    const auto post = [&](const json& payload) {
+        return cli.Post("/tona/v1/context/ledger/item", payload.dump(), "application/json");
+    };
+    const json pinned = expect_status(post({{"session", sid}, {"id", eid}, {"action", "pin"}}), 200);
+    EXPECT(pinned["entry"]["pinned"] == true);
+    EXPECT(expect_status(post({{"session", sid}, {"id", eid}, {"action", "unpin"}}), 200)["entry"]["pinned"] == false);
+    const json forgot = expect_status(post({{"session", sid}, {"id", eid}, {"action", "forget"}}), 200);
+    EXPECT(forgot["entry"]["status"] == "resolved" && forgot["entry"]["pinned"] == false);
+    (void)expect_status(post({{"session", sid}, {"id", eid}, {"action", "pin"}}), 409);
+    (void)expect_status(post({{"session", sid}, {"id", eid}, {"action", "bogus"}}), 400);
+    (void)expect_status(cli.Post("/tona/v1/context/ledger/item", "{bad", "application/json"), 400);
+    (void)expect_status(post({{"session", "deadbeef00000000"}, {"id", eid}, {"action", "pin"}}), 404);
+    (void)expect_status(post({{"session", sid}, {"id", "MISSING"}, {"action", "pin"}}), 404);
 }
 
 void test_context_ledger_active_and_persisted() {
@@ -387,14 +406,14 @@ void test_context_ledger_active_and_persisted() {
             R"({"kind":"decision","subject":"auth_header","text":"Require X-Tona-Admin-Confirm in engine/server/tona_v1/routes_v1.cpp","anchors":["engine/server/tona_v1/routes_v1.cpp","X-Tona-Admin-Confirm"]},)"
             R"({"kind":"open_task","subject":"ledger_test","text":"Update routes_v1.cpp ledger tests","anchors":["engine/server/tona_v1/routes_v1.cpp"]})"
             R"(],"supersede":[],"resolve":[],"section_summary":"Added API guard"})";
-        EXPECT(
-            srv.ctx.context->store().store_summary(snap.id, snap.sections[0].key, {"s1", 10, true, "server"}, diff1));
+        EXPECT(srv.ctx.context->store().store_summary(snap.id, snap.sections[0].key, {"s1", 10, true, "server", ""},
+                                                      diff1));
 
         const std::string diff2 =
             R"({"add":[],"supersede":[{"id":"D1","new_text":"Enforce X-Tona-Admin-Confirm: 1 for DELETE in engine/server/tona_v1/routes_v1.cpp","subject":"auth_header","anchors":["engine/server/tona_v1/routes_v1.cpp","X-Tona-Admin-Confirm: 1"],"reason":"Tightened confirmation check"}],)"
             R"("resolve":[{"id":"T1","note":"Implemented tests"}],"section_summary":"Updated guard"})";
-        EXPECT(
-            srv.ctx.context->store().store_summary(snap.id, snap.sections[1].key, {"s2", 10, true, "server"}, diff2));
+        EXPECT(srv.ctx.context->store().store_summary(snap.id, snap.sections[1].key, {"s2", 10, true, "server", ""},
+                                                      diff2));
 
         tona::context::Ledger disk_ledger;
         (void)disk_ledger.add_or_update({tona::context::LedgerKind::Rule,
@@ -433,6 +452,7 @@ void test_context_ledger_active_and_persisted() {
             if (s["session_id"] == "deadbeef12345678" && s["persisted"] == true) saw_persisted = true;
         }
         EXPECT(saw_persisted);
+        check_ledger_mutation_routes(cli, live["sessions"][0]["session_id"].get<std::string>(), "D2");
     }
 
     fs::remove_all(tmp, ec);

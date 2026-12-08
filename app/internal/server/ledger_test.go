@@ -46,7 +46,8 @@ const sampleLedgerPayload = `{
 					"superseded_by": null,
 					"files": ["engine/server/tona_v1/routes_v1.cpp", "engine/server/tona_v1/admin.cpp"],
 					"section": 2,
-					"scope": "server"
+					"scope": "server",
+					"pinned": true
 				},
 				{
 					"id": "T1",
@@ -107,6 +108,54 @@ func TestKnowledgeGraphEndpointBuildsHierarchyAndSupersededChains(t *testing.T) 
 	}
 	assertKnowledgeGraphCounts(t, got)
 	assertKnowledgeGraphEdges(t, got.Edges)
+	var sawPinned bool
+	for _, n := range got.Nodes {
+		if n.ID == "entry:deadbeef12345678:D2" && n.Pinned {
+			sawPinned = true
+		}
+	}
+	if !sawPinned {
+		t.Fatalf("expected entry D2 to carry pinned=true in graph response")
+	}
+}
+
+func TestKnowledgeLedgerItemMutationEndpoint(t *testing.T) {
+	var lastAction string
+	engSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/tona/v1/context/ledger/item" {
+			http.NotFound(w, r)
+			return
+		}
+		var req map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		lastAction = req["action"]
+		if req["id"] == "MISSING" {
+			http.Error(w, `{"error":"item_not_found"}`, http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"api_version":"1","status":"ok","session":"` + req["session"] + `","action":"` + req["action"] + `","entry":{"id":"` + req["id"] + `","status":"active","pinned":true}}`))
+	}))
+	defer engSrv.Close()
+
+	h := newTestAppWithEngine(t, engSrv.URL)
+	cookie := loginTestApp(t, h)
+
+	rec := postAPI(h, cookie, "/api/knowledge/ledger/item", `{"session":"deadbeef12345678","id":"D2","action":"pin"}`)
+	if rec.Code != http.StatusOK || lastAction != "pin" {
+		t.Fatalf("pin status=%d action=%q body=%s", rec.Code, lastAction, rec.Body.String())
+	}
+	if bad := postAPI(h, cookie, "/api/knowledge/ledger/item", `{"session":"deadbeef12345678","id":"D2","action":"drop"}`); bad.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid action, got %d", bad.Code)
+	}
+	if miss := postAPI(h, cookie, "/api/knowledge/ledger/item", `{"session":"deadbeef12345678","id":"MISSING","action":"forget"}`); miss.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 propagation, got %d", miss.Code)
+	}
+	hOffline := newTestAppWithEngine(t, "")
+	cOffline := loginTestApp(t, hOffline)
+	if off := postAPI(hOffline, cOffline, "/api/knowledge/ledger/item", `{"session":"deadbeef12345678","id":"D2","action":"pin"}`); off.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 when engine nil, got %d", off.Code)
+	}
 }
 
 func assertKnowledgeGraphCounts(t *testing.T, got KnowledgeGraph) {
@@ -219,6 +268,20 @@ func getAPI(h http.Handler, cookie *http.Cookie, path string) *httptest.Response
 	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:"+DefaultPort+path, nil)
 	req.Host = "127.0.0.1:" + DefaultPort
 	req.Header.Set("Origin", "http://127.0.0.1:"+DefaultPort)
+	req.Header.Set("X-Tona-App", "1")
+	if cookie != nil {
+		req.AddCookie(cookie)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func postAPI(h http.Handler, cookie *http.Cookie, path, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:"+DefaultPort+path, strings.NewReader(body))
+	req.Host = "127.0.0.1:" + DefaultPort
+	req.Header.Set("Origin", "http://127.0.0.1:"+DefaultPort)
+	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Tona-App", "1")
 	if cookie != nil {
 		req.AddCookie(cookie)

@@ -11,10 +11,11 @@ namespace tona::context {
 
 struct CompactParams {
     size_t n_ctx = 0;
-    double trigger = 0.75;       // compact when prompt exceeds this share of n_ctx
-    double summary_frac = 0.20;  // budget share for active ledger + ranked section summaries
-    double tail_frac = 0.25;     // budget share for verbatim protected tail
-    bool ranking = true;         // false: newest sections first (ablation)
+    size_t reserved_output_tokens = 0;  // thinking + answer headroom subtracted from n_ctx (clamped <= 0.5 * n_ctx)
+    double trigger = 0.75;              // compact when prompt exceeds this share of effective_ctx
+    double summary_frac = 0.20;         // budget share for active ledger + ranked section summaries
+    double tail_frac = 0.25;            // budget share for verbatim protected tail
+    bool ranking = true;                // false: newest sections first (ablation)
     bool recall = true;
     double recall_frac = 0.10;
     double recall_cover = 0.50;
@@ -25,6 +26,13 @@ struct CompactParams {
     size_t mask_min_chars = 1500;
     RankWeights weights;
 };
+
+// Effective prompt context window after reserving output/thinking headroom (clamped so eff_ctx >= n_ctx / 2).
+// Identical to p.n_ctx when reserved_output_tokens == 0.
+size_t effective_ctx(const CompactParams& p);
+
+// Continuous Rule 9 formula for output/thinking headroom from active request parameters (clamped <= 0.5 * n_ctx).
+size_t reserved_output_budget(bool thinking, int think_budget, std::string_view effort, int max_tokens, size_t n_ctx);
 
 struct Compacted {
     std::vector<Message> msgs;
