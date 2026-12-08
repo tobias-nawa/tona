@@ -96,6 +96,7 @@ size_t Generator::prefill_slices(const int32_t* ids, size_t m) {
         backend_.prefill(ids + i, (int)k);
         const double took = now_ms() - t0;
         plan.done(k, took);
+        ckpt_policy_.observe_prefill(k, took * 1e-3);
         if (dbg)
             std::fprintf(stderr, "prefill slice: %zu tokens %.0f ms = %.2f tok/ms, next %zu\n", k, took,
                          plan.rate_tok_per_ms(), plan.next(m - i - k));
@@ -195,12 +196,13 @@ Generator::CheckpointPlan Generator::plan_checkpoints(const std::vector<int32_t>
     for (int s = 0; s < backend_.seqs(); s++)
         consider(backend_.snap_tokens_of(s));  // also conversations in other slots
     constexpr size_t margin = 16;              // tokens at the seam can be merged differently
+    const CheckpointThresholds th = checkpoint_thresholds();
     CheckpointPlan plan;
-    // From 1,024 lost tokens (~0.8 s) a new checkpoint pays off (stashing takes ~60-180 ms); so it moves along
-    if (slots_ >= 2 && lcp >= best_len + 1024 && tail <= 8192 && prompt.size() > tail + margin)
+    // Create or advance a checkpoint once lost-token recompute exceeds the break-even multiple of measured stash time.
+    if (slots_ >= 2 && lcp >= best_len + th.tail_min && tail <= th.tail_max && prompt.size() > tail + margin)
         plan.tail = prompt.size() - tail - margin;
-    if (slots_ >= 2 && lcp >= best_len + 2048 && lcp > margin) plan.fork = lcp - margin;
-    if (plan.tail && plan.fork + 1024 > plan.tail) plan.tail = 0;  // same place: the one at the fork stays
+    if (slots_ >= 2 && lcp >= best_len + th.fork_min && lcp > margin) plan.fork = lcp - margin;
+    if (plan.tail && plan.fork + th.tail_min > plan.tail) plan.tail = 0;  // same place: the one at the fork stays
     return plan;
 }
 
@@ -324,8 +326,10 @@ size_t Generator::write_checkpoints(const std::vector<int32_t>& prompt, size_t f
         size_t at, min;
         bool tail;
     };
-    std::array<Ck, 3> cks{
-        {{plan.fork, 2048, false}, {last_message_start(prompt, from), 4096, false}, {plan.tail, 1024, true}}};
+    const CheckpointThresholds th = checkpoint_thresholds();
+    std::array<Ck, 3> cks{{{plan.fork, th.fork_min, false},
+                           {last_message_start(prompt, from), th.last_msg_min, false},
+                           {plan.tail, th.tail_min, true}}};
     std::sort(cks.begin(), cks.end(), [](const Ck& a, const Ck& b) { return a.at < b.at; });
     for (const Ck& c : cks)
         if (c.at && c.at >= from + c.min) {

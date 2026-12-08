@@ -41,6 +41,7 @@
 #include "models/chat/chat_format.h"
 #include "models/model_base.h"
 #include "models/nemotron_h/dflash.h"
+#include "server/cache/checkpoint_policy.h"
 #include "server/cache/prefix_store.h"
 #include "server/disk_writer.h"
 #include "server/run_split.h"
@@ -236,6 +237,9 @@ public:
     int on_disk() const { return (int)disk_writer_.count(); }
     // Thread-safe snapshot of RAM prompt-cache deduplication stats (safe from /status).
     StashStats stash_stats() const;
+    // Current intermediate-checkpoint thresholds derived from measured prefill rate and stash time.
+    CheckpointThresholds checkpoint_thresholds() const { return ckpt_policy_.thresholds(backend::deterministic()); }
+    const CheckpointPolicy& checkpoint_policy() const { return ckpt_policy_; }
     void flush_disk() { disk_writer_.flush(); }
 
 private:
@@ -403,6 +407,7 @@ private:
     std::function<bool()> abort_;  // warm-up only: true ends the computation at the next slice boundary
     std::function<double()> slice_clock_;
     double slice_budget_ms_ = kPrefillYieldMs;
+    CheckpointPolicy ckpt_policy_;
     // The 4-byte and 1-byte members last, so the class has no padding between members (clang-analyzer Padding)
     int32_t think_end_ = -1;  // the format's think_end() as a token
     int pending_ = 0;         // tokens of the last pass the drafter has not been fed yet
