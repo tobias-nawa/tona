@@ -76,6 +76,8 @@ public:
     bool deterministic() const { return deterministic_; }
     bool has_backend_prior() const { return has_backend_prior_; }
     bool dirty() const { return dirty_; }
+    double recent_rel_error() const { return recent_rel_err_; }
+    const PassCostCacheKey& cache_key() const { return cache_key_; }
 
     // Predict pass latency (ms) for width in [1, BMAX], slots >= 1, depth >= 0.
     double predict(int width, int slots, int64_t depth, PassKind kind = PassKind::Mtp) const;
@@ -136,6 +138,7 @@ private:
     double step_ms_ = 1.15;
     double fill_ms_ = 1.3;
     double dflash_ms_ = 6.3;
+    double recent_rel_err_ = 0.0;
 
     uint64_t samples_ = 0;
     uint64_t outliers_ = 0;
