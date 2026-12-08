@@ -288,6 +288,16 @@ tona_unit_test(prompt_cache
                ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp
                LIBS tona_cpu tona_chat_lib ${TONA_THREAD_LIB} ${TONA_NET_LIB})
 target_link_options(test_prompt_cache PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
+tona_unit_test(checkpoint_policy
+               SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_checkpoint_policy.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/generator.cpp ${CMAKE_CURRENT_LIST_DIR}/prefill.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/prefill_warm.cpp ${CMAKE_CURRENT_LIST_DIR}/prompt_cache.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/disk_writer.cpp ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/cache/prefix_store.cpp ${CMAKE_CURRENT_LIST_DIR}/draft.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/verify.cpp ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp
+               LIBS tona_cpu tona_chat_lib ${TONA_THREAD_LIB})
+target_link_options(test_checkpoint_policy PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
 tona_unit_test(run_split SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_run_split.cpp)
 tona_unit_test(drafter_options SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_drafter_options.cpp LIBS tona_model)
 tona_unit_test(generator_serial

@@ -1,0 +1,89 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// Rate-derived intermediate checkpoint thresholds: replaces hardcoded 1024/2048/4096/8192 token cutoffs with a bounded
+// break-even formula from measured prefill throughput (tok/s) and measured stash duration (s).
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+
+namespace tona::server {
+
+struct CheckpointThresholds {
+    size_t tail_min = 1024;      // min lost tokens before saving/advancing a RAM tail checkpoint
+    size_t fork_min = 2048;      // min lost tokens before saving a RAM+SSD fork checkpoint
+    size_t last_msg_min = 4096;  // min computed tokens before last_message_start to checkpoint
+    size_t tail_max = 8192;      // max remaining suffix tokens treated as a fixed tail
+    size_t stash_min = 1024;     // min conversation length worth stashing into RAM
+
+    bool operator==(const CheckpointThresholds&) const = default;
+};
+
+// Online break-even estimator for intermediate checkpoints (Issue #178, research/90-adaptive-parameters-audit.md).
+// A tail checkpoint pays off when recomputing the lost tokens costs at least kTailBreakEven times one stash
+// (~3x a stash + restore round trip):
+//   tail_min = clamp_round(kTailBreakEven * prefill_tok_s * stash_s, kMinTailTokens, kMaxTailTokens)
+// Fork (RAM+SSD), last-message (speculative RAM+SSD), and fixed-tail ceiling preserve the 1:2:4:8 ratios.
+// Cold start (before measurements) and deterministic mode return the exact canonical defaults (1024/2048/4096/8192).
+class CheckpointPolicy {
+public:
+    // Dimensionless break-even multiplier: 6x one stash (~3x stash+restore round trip).
+    // At the RX 9060 XT reference (1422 tok/s prefill, 0.12 s stash; research/measurements/2026-10-26-auto-mode.md),
+    // 6.0 * 1422.2 * 0.12 = 1024 tokens.
+    static constexpr double kTailBreakEven = 6.0;
+    static constexpr double kPriorStashS = 0.12;  // s, midpoint of 60-180 ms RX 9060 XT stash range
+    static constexpr double kPriorPrefillTokS = 1024.0 / (kTailBreakEven * kPriorStashS);
+    static constexpr double kEmaAlpha = 0.25;  // smooths noise across ~4 observations
+
+    static constexpr size_t kMinTailTokens = 256;     // aligns with kDefaultMinPrefixTokens (#167)
+    static constexpr size_t kMaxTailTokens = 4096;    // bounds recompute loss even on fast GPUs
+    static constexpr size_t kGranule = 64;            // token rounding step (multiple of pool_block = 4)
+    static constexpr size_t kDefaultStashMin = 1024;  // upper bound on minimum conversation length to stash
+
+    // Sample filters: ignore tiny or sub-millisecond calls (mock backends / timer noise) and clamp outliers.
+    static constexpr size_t kMinPrefillSampleTokens = 64;
+    static constexpr double kMinPrefillSampleS = 1e-3;  // 1 ms
+    static constexpr double kMinStashSampleS = 1e-4;    // 0.1 ms (covers fast unified-memory copies)
+    static constexpr double kMinRateTokS = 1.0;
+    static constexpr double kMaxRateTokS = 1e6;
+    static constexpr double kMaxStashSampleS = 30.0;
+
+    void observe_prefill(size_t tokens, double seconds) {
+        if (tokens < kMinPrefillSampleTokens || !std::isfinite(seconds) || seconds < kMinPrefillSampleS) return;
+        const double rate = std::clamp(static_cast<double>(tokens) / seconds, kMinRateTokS, kMaxRateTokS);
+        prefill_tok_s_ = has_prefill_ ? (1.0 - kEmaAlpha) * prefill_tok_s_ + kEmaAlpha * rate : rate;
+        has_prefill_ = true;
+    }
+
+    void observe_stash(double seconds) {
+        if (!std::isfinite(seconds) || seconds < kMinStashSampleS) return;
+        const double clamped = std::clamp(seconds, kMinStashSampleS, kMaxStashSampleS);
+        stash_s_ = has_stash_ ? (1.0 - kEmaAlpha) * stash_s_ + kEmaAlpha * clamped : clamped;
+        has_stash_ = true;
+    }
+
+    CheckpointThresholds thresholds(bool deterministic = false) const {
+        if (deterministic || (!has_prefill_ && !has_stash_)) return {};
+        const double r_pf = has_prefill_ ? prefill_tok_s_ : kPriorPrefillTokS;
+        const double t_st = has_stash_ ? stash_s_ : kPriorStashS;
+        const double raw = kTailBreakEven * r_pf * t_st;
+        const double bounded =
+            std::clamp(raw, static_cast<double>(kMinTailTokens), static_cast<double>(kMaxTailTokens));
+        const size_t tail = static_cast<size_t>(std::llround(bounded / static_cast<double>(kGranule))) * kGranule;
+        return {tail, 2 * tail, 4 * tail, 8 * tail, std::min(kDefaultStashMin, tail)};
+    }
+
+    bool has_prefill() const { return has_prefill_; }
+    bool has_stash() const { return has_stash_; }
+    double prefill_tok_s() const { return has_prefill_ ? prefill_tok_s_ : kPriorPrefillTokS; }
+    double stash_s() const { return has_stash_ ? stash_s_ : kPriorStashS; }
+
+private:
+    double prefill_tok_s_ = kPriorPrefillTokS;
+    double stash_s_ = kPriorStashS;
+    bool has_prefill_ = false;
+    bool has_stash_ = false;
+};
+
+}  // namespace tona::server

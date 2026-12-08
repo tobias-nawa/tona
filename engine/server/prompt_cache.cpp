@@ -64,6 +64,11 @@ bool is_strict_prefix(const std::vector<int32_t>& a, const std::vector<int32_t>&
     return a.size() < b.size() && std::equal(a.begin(), a.end(), b.begin());
 }
 
+double wall_s(const std::function<double()>& slice_clock) {
+    if (slice_clock) return slice_clock() * 1e-3;
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
 }  // namespace
 
 void Generator::init_fingerprint() { fingerprint_ = model_fingerprint(m_, backend_); }
@@ -163,7 +168,8 @@ StashStats Generator::stash_stats() const {
 // A stashed end replaces older ends it continues and inherits their count: the main history keeps its hits, while
 // the changing ends of review requests (they continue no older end) stay at 0 and are evicted first.
 void Generator::stash_current(bool ckpt, bool tail) {
-    if (slots_ < 2 || !backend_.has_state() || backend_.snap_tokens().size() < 1024) return;
+    if (slots_ < 2 || !backend_.has_state() || backend_.snap_tokens().size() < checkpoint_thresholds().stash_min)
+        return;
     const auto& t = backend_.snap_tokens();
     for (Stashed& s : stash_)
         if (s.tokens() == t) {
@@ -189,7 +195,7 @@ void Generator::stash_current(bool ckpt, bool tail) {
     });
     make_room_for(t, raw_need);
     backend::HostSnap raw_snap;
-    const auto t0 = std::chrono::steady_clock::now();
+    const double t0 = wall_s(slice_clock_);
     try {
         backend_.stash(raw_snap);
     } catch (const backend::CopyStalled& e) {
@@ -199,8 +205,9 @@ void Generator::stash_current(bool ckpt, bool tail) {
         sync_stash_stats();
         return;
     }
-    const double stash_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     SharedSnap shared = dedup_insert(std::move(raw_snap), stash_peers(), layout, fingerprint_);
+    const double stash_s = wall_s(slice_clock_) - t0;
+    ckpt_policy_.observe_stash(stash_s);
     Stashed& dst = stash_.emplace_back();
     dst.snap = std::move(shared);
     dst.ckpt = ckpt, dst.tail = tail, dst.hits = hits;
@@ -374,7 +381,7 @@ bool Generator::park_idle_if_requested(const std::vector<int>& busy) {
         stash_current(), trim_stash();
         const bool kept = std::any_of(stash_.begin(), stash_.end(),
                                       [&](const Stashed& s) { return s.tokens() == backend_.snap_tokens(); });
-        if (!kept && n >= 1024) return false;  // would be lost, not parked
+        if (!kept && n >= checkpoint_thresholds().stash_min) return false;  // would be lost, not parked
     }
     if (!backend_.deactivate_slot(victim)) return false;
     snap_logits_[victim].clear();

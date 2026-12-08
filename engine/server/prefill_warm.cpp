@@ -41,7 +41,7 @@ void Generator::store_warm(PrefillInfo& info, bool logits) {
     if (disk_dir_.empty()) {
         stash_current(true);
         trim_stash();
-    } else if (backend_.snap_tokens().size() >= 1024) {  // as stash_current: shorter ones are recomputed in under 1 s
+    } else if (backend_.snap_tokens().size() >= checkpoint_thresholds().stash_min) {
         if (disk_writer_.has_or_pending(backend_.snap_tokens())) return;
         // The copy is transient but as large as a stash: same rule
         if (!backend::stash_fits(backend_.stash_bytes(), ram_gb_, backend::free_ram_bytes(), 0)) return;
