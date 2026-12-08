@@ -17,7 +17,7 @@ def _open_chat_by_title(env, page, title: str) -> None:
             page.click("#note-back")
         if page.locator("#back").is_visible():
             page.click("#back")
-    page.click("#tab-chats")
+        page.click("#tab-chats")
     page.wait_for_selector(f"#chat-list .item >> text={title}", timeout=WAIT)
     page.click(f"#chat-list .item >> text={title}")
     page.wait_for_selector("#messages li.msg.assistant", timeout=WAIT)

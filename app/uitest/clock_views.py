@@ -144,6 +144,8 @@ def test_canvas_clock_widget(env) -> None:
     page.wait_for_selector("#messages li >> nth=1", timeout=WAIT)
     root, add_clock = _open_canvas(page, env)
 
+    if not env.phone:
+        page.click("#chat-more-btn")
     page.click(add_clock)
     page.wait_for_selector(f"{root} .clk-widget", timeout=WAIT)
     _check_phone_targets(page, env, "clock-timer-config")

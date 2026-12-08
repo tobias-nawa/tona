@@ -72,17 +72,23 @@ def test_sources_flow(env) -> None:
 
     # Toggle 90-day forgetting setting in Settings
     page.click("#settings-open-sources" if env.phone else "#settings-open")
-    page.wait_for_selector("#settings[open]", timeout=15000)
+    page.wait_for_selector("#view-settings", state="visible", timeout=15000)
     expect(page.get_attribute("#src-forget", "aria-checked") == "false", "forgetting defaults to off")
     page.click("#src-forget")
     wait_until(lambda: page.get_attribute("#src-forget", "aria-checked") == "true", "forgetting toggles on")
-    page.click("#settings-close")
+    if env.phone:
+        page.click("#settings-close")
+    else:
+        page.click("#tab-sources")
     page.click("#settings-open-sources" if env.phone else "#settings-open")
-    page.wait_for_selector("#settings[open]", timeout=15000)
+    page.wait_for_selector("#view-settings", state="visible", timeout=15000)
     wait_until(lambda: page.get_attribute("#src-forget", "aria-checked") == "true", "forgetting persists")
     page.click("#src-forget")
     wait_until(lambda: page.get_attribute("#src-forget", "aria-checked") == "false", "forgetting toggles back off")
-    page.click("#settings-close")
+    if env.phone:
+        page.click("#settings-close")
+    else:
+        page.click("#tab-sources")
 
 
 SOURCES = [test_sources_flow]

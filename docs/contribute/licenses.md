@@ -8,9 +8,13 @@
   ([bench/corpus/LICENSE-python.txt](../../bench/corpus/LICENSE-python.txt)).
 - The vendored and ported code in [engine/third_party/](../../engine/third_party/README.md) (cpp-httplib, nlohmann/json,
   parts of llama.cpp/ggml) is MIT under its own copyright.
-- The fonts in `app/web/fonts/` (Schibsted Grotesk, JetBrains Mono), embedded in `tona-app`, are unmodified files of
-  [google/fonts](https://github.com/google/fonts) at commit `5026800714d07231937d92eb4cceabf06e05d74e` under the SIL
-  Open Font License 1.1, with its texts next to them; `app/web/web_test.go` checks their SHA-256.
+- The fonts in `app/web/fonts/`, embedded in `tona-app`, are unmodified files under the SIL Open Font License 1.1 with
+  their license texts next to them (`app/web/web_test.go` checks their SHA-256):
+  - `IBM Plex Sans` (`IBMPlexSans-{Regular,Medium,SemiBold,Bold}.woff2`, release `@ibm/plex-sans@1.3.6` from
+    [IBM/plex](https://github.com/IBM/plex/releases/tag/%40ibm%2Fplex-sans%401.3.6); SHA-256 pinned in
+    `app/web/web_test.go`: Regular `78efbe80...`, Medium `0497fab5...`, SemiBold `0fe2655c...`, Bold `0ee7512b...`).
+  - `JetBrains Mono` (`JetBrainsMono.ttf`, [google/fonts](https://github.com/google/fonts) at commit
+    `5026800714d07231937d92eb4cceabf06e05d74e`).
 
 Releases ship these texts as `tona-LICENSES.txt`. The shipped ROCm libraries are unmodified AMD binaries; their license
 texts are in `LICENSES.txt` next to them. AMD, Radeon and ROCm are trademarks of Advanced Micro Devices, Inc.
@@ -51,7 +55,7 @@ The files in `toolchain/profiles/` are counts of how often each expert of a mode
 
 ## Dependencies of the build, tests, gates and CI
 
-Shipped in releases (with full license texts in `*-tona-LICENSES.txt` and `rocm-*-LICENSES.txt`, checked by `tools/tests/test_release_licenses.py`): Tona (MIT), vendored/ported C++ headers (`cpp-httplib`, `nlohmann/json`, `stb_image.h`, `llama.cpp/ggml` tables/ports), `FTXUI`, embedded OFL fonts (`Schibsted Grotesk`, `JetBrains Mono`), Go stdlib and compiled Go modules in `tona-app` (`licenses/go-app-LICENSES.txt`), `PDFium` and its bundled third-party libraries (`licenses/pdfium-LICENSES.txt`, shipped with `tona-parse` on Linux), `transcribe.cpp` and its bundled notices (`licenses/transcribe-LICENSE.txt`, optional runtime fetched on demand), `ROCm 10.1` libraries (Linux ROCm), `libomp.dylib` (macOS), static `OpenSSL 3` (macOS and Windows, `licenses/openssl-LICENSE.txt`), and static `cudart_static` (Linux CUDA and Windows CUDA). Every name a requirement file, `.pre-commit-config.yaml`, a workflow or a CMake file pulls in must stand here with its license and be pinned by hash, SHA or exact tag (`tools/gates/dependencies.py`, [docs/contribute/github.md](github.md#dependencies)). Licenses are those the package or repository declares (PyPI metadata, GitHub license field).
+Shipped in releases (with full license texts in `*-tona-LICENSES.txt` and `rocm-*-LICENSES.txt`, checked by `tools/tests/test_release_licenses.py`): Tona (MIT), vendored/ported C++ headers (`cpp-httplib`, `nlohmann/json`, `stb_image.h`, `llama.cpp/ggml` tables/ports), `FTXUI`, embedded OFL fonts (`IBM Plex Sans`, `JetBrains Mono`), Go stdlib and compiled Go modules in `tona-app` (`licenses/go-app-LICENSES.txt`), `PDFium` and its bundled third-party libraries (`licenses/pdfium-LICENSES.txt`, shipped with `tona-parse` on Linux), `transcribe.cpp` and its bundled notices (`licenses/transcribe-LICENSE.txt`, optional runtime fetched on demand), `ROCm 10.1` libraries (Linux ROCm), `libomp.dylib` (macOS), static `OpenSSL 3` (macOS and Windows, `licenses/openssl-LICENSE.txt`), and static `cudart_static` (Linux CUDA and Windows CUDA). Every name a requirement file, `.pre-commit-config.yaml`, a workflow or a CMake file pulls in must stand here with its license and be pinned by hash, SHA or exact tag (`tools/gates/dependencies.py`, [docs/contribute/github.md](github.md#dependencies)). Licenses are those the package or repository declares (PyPI metadata, GitHub license field).
 
 | Name | Where | License |
 |---|---|---|

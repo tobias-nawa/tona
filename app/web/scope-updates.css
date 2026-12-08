@@ -2,314 +2,76 @@
 /* SPDX-License-Identifier: MIT */
 /* Per-item local-only scope toggles, classic update banner, and Settings About & Third-Party Licenses (#606). */
 
-/* Classic dismissible top update banner (hidden unless cached state.json reports a newer release) */
 .update-banner {
-  flex: none;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 14px;
-  padding: 8px 20px;
-  background: var(--rail);
-  border-bottom: 1px solid var(--line);
-  color: var(--ink);
-  font-size: 13.5px;
+  flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 8px 14px; padding: var(--sp-2) var(--sp-4);
+  background: var(--shell-bg); border-bottom: 1px solid var(--line);
+  color: var(--ink); font-size: 13px;
 }
-
-.update-banner-main {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 8px;
-  min-width: 0;
-}
-
-.update-banner-ic {
-  color: var(--teal);
-  flex: none;
-}
-
-.update-banner-title {
-  font-weight: 600;
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-}
-
-.update-banner-sep {
-  color: var(--muted);
-}
-
+.update-banner-main { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
+.update-banner-ic { color: var(--teal); flex: none; }
+.update-banner-title { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.update-banner-sep { color: var(--muted); }
 .update-cmd {
-  font-family: var(--mono);
-  font-size: 12.5px;
-  padding: 2px 7px;
-  border-radius: 6px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  color: var(--petrol);
+  font-family: var(--mono); font-size: 12px; padding: 2px 6px; border-radius: var(--r-xs);
+  background: var(--surface); color: var(--petrol);
 }
-
-.update-banner-acts {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: none;
-}
-
-.update-copy {
-  min-width: 58px;
-  text-align: center;
-}
-
-.update-dismiss {
-  width: 28px;
-  height: 28px;
-}
+.update-banner-acts { display: flex; align-items: center; gap: 6px; flex: none; }
+.update-copy { min-width: 58px; text-align: center; }
+.update-dismiss { width: 28px; height: 28px; }
 
 /* Per-message and per-attachment local-only lock toggle */
-.msg-act-scope {
-  opacity: 0.55;
-  transition: opacity 110ms ease, background-color 110ms ease, color 110ms ease;
-}
-
-.msg:hover .msg-act-scope,
-.msg:focus-within .msg-act-scope,
-.msg-act-scope[aria-pressed="true"] {
-  opacity: 1;
-}
-
-.msg-act-scope[aria-pressed="true"] {
-  color: var(--teal);
-  background: var(--surface);
-}
-
-.msg-act-scope[aria-pressed="true"] .msg-act-label {
-  color: var(--ink-soft);
-}
-
-.msg.is-local .user-bubble {
-  box-shadow: inset 0 0 0 1px var(--line-strong);
-}
+.msg-act-scope { opacity: 0.72; transition: opacity 110ms ease, background-color 110ms ease, color 110ms ease; }
+.msg:hover .msg-act-scope, .msg:focus-within .msg-act-scope, .msg-act-scope[aria-pressed="true"] { opacity: 1; }
+.msg-act-scope[aria-pressed="true"] { color: var(--teal); background: var(--surface); }
+.msg-act-scope[aria-pressed="true"] .msg-act-label { color: var(--ink-soft); }
+.msg.is-local .user-bubble { box-shadow: inset 0 0 0 1px var(--line-strong); }
 
 .attach-scope {
-  height: 22px;
-  min-width: 22px;
-  padding: 0 4px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--muted);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  flex: none;
-  transition: background-color 110ms ease, color 110ms ease;
+  height: 22px; min-width: 22px; padding: 0 4px; border: 0; border-radius: var(--r-xs);
+  background: transparent; color: var(--muted);
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px; flex: none;
 }
+.attach-scope:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+.attach-scope[aria-pressed="true"] { color: var(--teal); padding: 0 5px; }
+.attach-chip.is-local { border-color: var(--line-strong); }
+.attach-chip-badge { font-size: 11px; color: var(--ink-soft); font-weight: 500; }
+.attach-chip-badge:empty { display: none; }
 
-.attach-scope:hover:not(:disabled) {
-  background: var(--hover);
-  color: var(--ink);
-}
-
-.attach-scope[aria-pressed="true"] {
-  color: var(--teal);
-  padding: 0 5px;
-}
-
-.attach-chip.is-local {
-  border-color: var(--line-strong);
-}
-
-.attach-chip-badge {
-  font-size: 11px;
-  color: var(--ink-soft);
-  font-weight: 500;
-}
-
-.attach-chip-badge:empty {
-  display: none;
-}
-
-/* Note header and tree lock toggle */
-.note-scope-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 28px;
-  padding: 0 8px;
-  border: 1px solid transparent;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 12.5px;
+/* Note / Source / Document quiet scope lock button */
+.note-scope-btn, .doc-scope-btn {
+  display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 var(--sp-2);
+  border: 1px solid transparent; border-radius: var(--r-sm);
+  background: transparent; color: var(--muted); font-size: 12px;
   transition: background-color 110ms ease, color 110ms ease, border-color 110ms ease;
 }
-
-.note-scope-btn:hover:not(:disabled) {
-  background: var(--hover);
-  color: var(--ink);
+.note-scope-btn:hover:not(:disabled), .doc-scope-btn:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+.note-scope-btn[aria-pressed="true"], .doc-scope-btn[aria-pressed="true"] {
+  color: var(--teal); background: var(--surface); border-color: var(--line);
 }
+.note-scope-label { font-size: 12px; font-weight: 500; color: var(--ink-soft); }
+.note-scope-label:empty { display: none; }
+.pg-lock { color: var(--muted); flex: none; margin-left: 4px; }
 
-.note-scope-btn[aria-pressed="true"] {
-  color: var(--teal);
-  background: var(--surface);
-  border-color: var(--line);
-}
-
-.note-scope-label {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--ink-soft);
-}
-
-.note-scope-label:empty {
-  display: none;
-}
-
-.pg-lock {
-  color: var(--muted);
-  flex: none;
-  margin-left: 4px;
-}
-
-/* Sources and Documents quiet scope toggle */
-.doc-scope-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 28px;
-  padding: 0 8px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 12px;
-  transition: background-color 110ms ease, color 110ms ease, border-color 110ms ease;
-}
-
-.doc-scope-btn:hover:not(:disabled) {
-  background: var(--hover);
-  color: var(--ink);
-}
-
-.doc-scope-btn[aria-pressed="true"] {
-  color: var(--teal);
-  background: var(--surface);
-  border-color: var(--line-strong);
-}
-
-/* Settings -> About & Third-Party Licenses */
-#settings {
-  max-height: calc(100vh - 32px);
-  overflow-y: auto;
-}
-
-.about-sec {
-  margin-top: 14px;
-  margin-bottom: 6px;
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.about-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.about-head h3 {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.about-ver {
-  font-family: var(--mono);
-  font-size: 12px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.about-notice {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--ink-soft);
-}
-
-.licenses-details {
-  margin-top: 2px;
-}
-
-.licenses-summary {
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--teal);
-  user-select: none;
-  padding: 4px 0;
-}
-
-.licenses-summary:hover {
-  text-decoration: underline;
-}
-
+/* Settings About & Third-Party Licenses */
+.about-ver { font-family: var(--mono); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.about-notice { margin: 0; font-size: 13px; line-height: 1.55; color: var(--ink-soft); }
+.licenses-details { margin-top: 2px; }
+.licenses-summary { cursor: pointer; font-size: 13px; font-weight: 500; color: var(--teal); user-select: none; padding: 4px 0; }
+.licenses-summary:hover { text-decoration: underline; }
 .licenses-pre {
-  margin: 8px 0 0;
-  padding: 12px;
-  border-radius: 9px;
-  background: var(--rail);
-  border: 1px solid var(--line);
-  font-family: var(--mono);
-  font-size: 11px;
-  line-height: 1.5;
-  color: var(--ink-soft);
-  max-height: 210px;
-  overflow: auto;
-  white-space: pre;
+  margin: var(--sp-2) 0 0; padding: var(--sp-3); border-radius: var(--r-sm);
+  background: var(--code-bg); border: 1px solid var(--line);
+  font-family: var(--mono); font-size: 11px; line-height: 1.5; color: var(--ink-soft);
+  max-height: 220px; overflow: auto; white-space: pre;
 }
 
 @media (max-width: 760px) {
-  .update-banner {
-    padding: 8px 12px;
-    gap: 6px 10px;
-  }
-
-  .update-banner-acts {
-    margin-left: auto;
-  }
-
-  .update-dismiss {
-    width: 44px;
-    height: 44px;
-  }
-
-  .update-copy {
-    min-height: 44px;
-    padding: 0 12px;
-  }
-
-  .msg-act-scope {
-    opacity: 1;
-  }
-
-  .attach-scope {
-    min-width: 44px;
-    min-height: 44px;
-  }
-
-  .note-scope-btn,
-  .doc-scope-btn {
-    min-width: 44px;
-    min-height: 44px;
-    justify-content: center;
-    padding: 0 10px;
-  }
+  .update-banner { padding: 8px 12px; gap: 6px 10px; }
+  .update-banner-acts { margin-left: auto; }
+  .update-dismiss { width: 44px; height: 44px; }
+  .update-copy { min-height: 44px; padding: 0 12px; }
+  .msg-act-scope { opacity: 1; }
+  .attach-scope { min-width: 44px; min-height: 44px; }
+  .note-scope-btn, .doc-scope-btn { min-width: 44px; min-height: 44px; justify-content: center; padding: 0 10px; }
 }

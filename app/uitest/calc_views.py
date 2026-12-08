@@ -47,6 +47,12 @@ def _check_phone_calc_targets(page, root: str) -> None:
     expect(not small, f"phone calculator targets under 44px: {small}")
 
 
+def _click_add_calc(env, page, add_calc: str) -> None:
+    if not env.phone:
+        page.click("#chat-more-btn")
+    page.click(add_calc)
+
+
 def test_canvas_calculator(env) -> None:
     """Calculator supports live preview, ans chaining, history reuse, copy, reload persistence, and zero duplicates."""
     page = env.open()
@@ -55,12 +61,12 @@ def test_canvas_calculator(env) -> None:
     page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
 
     root, add_calc = _open_chat_canvas(env, page)
-    page.click(add_calc)
+    _click_add_calc(env, page, add_calc)
     page.wait_for_selector(f"{root} .calc-widget", timeout=WAIT)
     expect(page.locator(f"{root} .calc-widget").count() == 1, "one calculator created")
 
-    # Clicking + Calculator again reuses the existing calculator without duplicates.
-    page.click(add_calc)
+    # Clicking Calculator again reuses the existing calculator without duplicates.
+    _click_add_calc(env, page, add_calc)
     expect(page.locator(f"{root} .calc-widget").count() == 1, "no duplicate calculator created")
 
     _commit_formula(page, root, "2450 + 19%", "2915.5", 1)
@@ -87,6 +93,14 @@ def test_canvas_calculator(env) -> None:
     expect(inp.input_value() == "2916.095", "clicking history result loads result")
 
     _no_hscroll(page, "canvas-calculator")
+    hist_overflow = page.evaluate(
+        """(rootSel) => {
+            const ul = document.querySelector(`${rootSel} ul.calc-history`);
+            return ul ? ul.scrollWidth - ul.clientWidth : 0;
+        }""",
+        root,
+    )
+    expect(hist_overflow <= 0, f"ul.calc-history overflows horizontally by {hist_overflow}px")
     if env.phone:
         _check_phone_calc_targets(page, root)
 

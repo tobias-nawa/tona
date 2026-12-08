@@ -1,6 +1,6 @@
 /* Copyright the Tona contributors. */
 /* SPDX-License-Identifier: MIT */
-/* Clickable document and note citation chips and inline Markdown deep-links (#639). */
+/* Clickable document and note citations: unbroken inline prose links and calm borderless Sources strip (#639, #645). */
 
 .chat-citations {
   margin: 10px 0 4px;
@@ -10,26 +10,27 @@
   max-width: 100%;
 }
 
+/* Calm borderless Sources row below assistant replies (Surfaces-over-Borders) */
 .cite-chip {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   max-width: 100%;
   min-width: 0;
-  padding: 5px 10px;
-  border-radius: 7px;
-  border: 1px solid var(--line);
-  background: var(--rail);
-  color: var(--ink);
+  padding: 4px 10px;
+  border-radius: var(--r-sm);
+  border: 0;
+  background: var(--surface);
+  color: var(--ink-soft);
   font-size: 12.5px;
   line-height: 1.35;
   text-align: left;
-  transition: background-color 110ms ease, border-color 110ms ease, color 110ms ease;
+  transition: background-color 110ms ease, color 110ms ease;
 }
 
 .cite-chip:hover {
   background: var(--hover);
-  border-color: var(--teal);
+  color: var(--ink);
 }
 
 .cite-chip:focus-visible {
@@ -66,6 +67,7 @@
   flex: none;
 }
 
+/* Unbroken prose inline citations: borderless Ocean Teal / Sea-Glass Teal links without harsh outline boxes */
 .doc-link-chip,
 .note-link-chip {
   display: inline-flex;
@@ -73,24 +75,34 @@
   gap: 4px;
   max-width: 100%;
   min-width: 0;
-  padding: 1px 6px;
+  padding: 0 2px;
   margin: 0;
-  border-radius: 6px;
-  border: 1px solid var(--line);
-  background: var(--rail);
-  color: var(--ink);
-  font-size: 0.9em;
+  border-radius: var(--r-xs);
+  border: 0;
+  background: transparent;
+  color: var(--teal);
+  font-size: inherit;
   font-weight: 500;
-  line-height: 1.4;
-  vertical-align: -0.12em;
+  line-height: 1.45;
+  vertical-align: baseline;
   text-align: left;
-  transition: background-color 110ms ease, border-color 110ms ease, color 110ms ease;
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 3px;
+  transition: background-color 110ms ease, text-decoration-color 110ms ease;
+}
+
+.doc-link-chip .cite-ic,
+.note-link-chip .cite-ic {
+  width: 12px;
+  height: 12px;
+  opacity: 0.8;
 }
 
 .doc-link-chip:hover,
 .note-link-chip:hover {
-  background: var(--hover);
-  border-color: var(--teal);
+  background: var(--surface);
+  text-decoration-color: currentColor;
 }
 
 .doc-link-chip:focus-visible,
@@ -112,36 +124,7 @@
 }
 
 .doc-page.is-cited {
-  border-color: var(--teal);
   border-left: 3px solid var(--teal);
-}
-
-:root[data-theme="dark"] .cite-chip,
-:root[data-theme="dark"] .doc-link-chip,
-:root[data-theme="dark"] .note-link-chip {
-  background: var(--surface);
-}
-
-:root[data-theme="dark"] .cite-chip:hover,
-:root[data-theme="dark"] .doc-link-chip:hover,
-:root[data-theme="dark"] .note-link-chip:hover {
-  background: var(--hover);
-  border-color: var(--teal);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .cite-chip,
-  :root:not([data-theme="light"]) .doc-link-chip,
-  :root:not([data-theme="light"]) .note-link-chip {
-    background: var(--surface);
-  }
-
-  :root:not([data-theme="light"]) .cite-chip:hover,
-  :root:not([data-theme="light"]) .doc-link-chip:hover,
-  :root:not([data-theme="light"]) .note-link-chip:hover {
-    background: var(--hover);
-    border-color: var(--teal);
-  }
 }
 
 @media (max-width: 760px) {
@@ -149,7 +132,7 @@
   .md .note-link-chip {
     min-height: 0;
     min-width: 0;
-    padding: 1px 6px;
+    padding: 0 4px;
   }
 
   .cite-chip {

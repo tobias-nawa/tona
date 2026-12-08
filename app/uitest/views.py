@@ -114,7 +114,7 @@ def test_signin(env: Env) -> None:
     for button in ("#scheduled-open", "#search-open", "#settings-open"):
         expect(page.get_attribute(button, "hidden") is not None, f"{button} leads to a 401: hidden until signed in")
     page.keyboard.press("Control+k")
-    expect(not page.locator("#search-dialog").is_visible(), "Ctrl+K opens nothing before sign-in")
+    expect(not page.locator("#view-search").is_visible(), "Ctrl+K opens nothing before sign-in")
     env.shot(page, "signin")
     page = env.ctx.new_page()  # a hash change alone does not reload the page
     page.goto(env.base + "/#token=" + "cd" * 32)
@@ -167,6 +167,7 @@ def test_rename_and_delete(env: Env) -> None:
         env.shot(page, "chat-sheet")
         page.click("#sheet-rename")
     else:
+        page.click("#chat-more-btn")
         page.click("#rename")
     expect(page.locator("#rename-dialog").is_visible(), "the rename dialog opens")
     page.fill("#rename-input", "Vegetable garden")
@@ -177,6 +178,7 @@ def test_rename_and_delete(env: Env) -> None:
         page.click("#more")
         page.click("#sheet-delete")
     else:
+        page.click("#chat-more-btn")
         page.click("#delete")
     expect(page.locator("#delete-dialog").is_visible(), "delete asks first")
     env.shot(page, "delete-dialog")
@@ -198,6 +200,7 @@ def test_long_title_in_the_list(env: Env) -> None:
         page.click("#more")
         page.click("#sheet-rename")
     else:
+        page.click("#chat-more-btn")
         page.click("#rename")
     page.fill("#rename-input", LONG_TITLE)
     page.press("#rename-input", "Enter")
@@ -269,23 +272,27 @@ def test_search(env: Env) -> None:
         page.click("#search-open-phone")
     else:
         page.keyboard.press("Control+k")
-    page.wait_for_selector("#search-dialog[open]", timeout=WAIT)
+    page.wait_for_selector("#view-search", state="visible", timeout=WAIT)
     expect(page.evaluate("document.activeElement.id") == "search-input", "the field has the focus")
     page.keyboard.type("zucchini")
     page.wait_for_selector("#search-results .hit", timeout=WAIT)
     found = page.inner_text("#search-results")
     expect("Garden" in found and "zucchini" in found.lower(), f"the hits name the page and the chat: {found!r}")
     expect(page.locator("#search-results .hit").count() >= 2, "a note and a chat are found")
+    page.click('#search-filters [data-search-kind="chat"]')
+    wait_until(lambda: page.locator("#search-results .hit").count() == 1, "chat filter narrows search hits")
+    page.click('#search-filters [data-search-kind="all"]')
+    wait_until(lambda: page.locator("#search-results .hit").count() >= 2, "all filter restores hits")
     settle()
     env.shot(page, "search")
     page.keyboard.press("Escape")
-    wait_until(lambda: not page.locator("#search-dialog").is_visible(), "one Escape closes the search, text or not")
+    wait_until(lambda: not page.locator("#view-search").is_visible(), "one Escape closes the search, text or not")
     page.keyboard.press("Control+k") if not env.phone else page.click("#search-open-phone")
-    page.wait_for_selector("#search-dialog[open]", timeout=WAIT)
+    page.wait_for_selector("#view-search", state="visible", timeout=WAIT)
     page.keyboard.type("zucchini")
     page.wait_for_selector("#search-results .hit", timeout=WAIT)
     page.click("#search-results .hit >> nth=0")
-    wait_until(lambda: not page.locator("#search-dialog").is_visible(), "the search closes on a hit")
+    wait_until(lambda: not page.locator("#view-search").is_visible(), "the search closes on a hit")
     wait_until(
         lambda: page.inner_text("#chat-title") != "New chat" or page.locator("#note-body").is_visible(), "the hit opens"
     )
@@ -295,11 +302,14 @@ def test_settings(env: Env) -> None:
     page = env.open()
     env.to_list(page)
     page.click("#settings-open-phone" if env.phone else "#settings-open")
-    page.wait_for_selector("#settings[open]", timeout=WAIT)
+    page.wait_for_selector("#view-settings", state="visible", timeout=WAIT)
     wait_text(page, "#engine-state", "ready")
     expect("131072" in page.inner_text("#engine-state"), "the engine state is shown")
     env.shot(page, "settings", mask=[page.locator("#engine-url")])
-    page.click("#settings-close")
+    if env.phone:
+        page.click("#settings-close")
+    else:
+        page.click("#new-chat")
 
 
 def test_engine_banner(env: Env) -> None:
@@ -357,7 +367,7 @@ def test_phone_touch_targets(env: Env) -> None:
         page.click("#note-chat-back")
         page.click("#note-back")
         page.click("#settings-open-notes")
-        page.wait_for_selector("#settings[open]", timeout=WAIT)
+        page.wait_for_selector("#view-settings", state="visible", timeout=WAIT)
         touch_targets(page, f"settings at {width}", found)
         no_hscroll(page, f"settings at {width}")
         page.click("#settings-close")
@@ -404,10 +414,15 @@ def test_scheduled(env: Env) -> None:
     wait_until(lambda: page.locator("#sched-list li").count() == 1, "document filter shows 1 entry")
     page.click('#sched-filters [data-filter="all"]')
     wait_until(lambda: page.locator("#sched-list li").count() >= 5, "all filter shows seeded entries")
+    page.click("#btn-sched-notif")
+    page.wait_for_selector("#sched-notif-pop:not([hidden])", timeout=WAIT)
+    page.click("#btn-sched-new")
+    page.wait_for_selector("#sched-drawer:not([hidden])", timeout=WAIT)
     page.fill("#sched-add-title", "Pay quarterly tax")
     page.fill("#sched-add-when", "every first Monday 9:00")
     wait_text(page, "#sched-add-preview", "FREQ=MONTHLY;BYDAY=1MO")
     page.click("#sched-add-submit")
+    wait_until(lambda: page.locator("#sched-drawer").is_hidden(), "drawer closes after adding reminder")
     wait_text(page, "#sched-list", "Pay quarterly tax")
     no_hscroll(page, "scheduled-after-add")
 

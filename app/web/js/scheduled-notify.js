@@ -16,6 +16,7 @@ export class ScheduledNotifyBar {
   }
 
   wire() {
+    this.wirePopover();
     const pauseBtn = $("sched-notify-pause");
     const qhToggle = $("sched-qh-enabled");
     const qhStart = $("sched-qh-start");
@@ -31,6 +32,37 @@ export class ScheduledNotifyBar {
     qhEnd.addEventListener("change", saveQH);
     if (permBtn) {
       permBtn.addEventListener("click", () => this.requestBrowserPermission());
+    }
+  }
+
+  wirePopover() {
+    const btn = $("btn-sched-notif");
+    const pop = $("sched-notif-pop");
+    if (!btn || !pop) {
+      return;
+    }
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const open = pop.hidden;
+      pop.hidden = !open;
+      btn.setAttribute("aria-expanded", String(open));
+    });
+    pop.addEventListener("click", (ev) => ev.stopPropagation());
+    document.addEventListener("click", () => this.closePopover());
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape" && !pop.hidden) {
+        ev.preventDefault();
+        this.closePopover();
+      }
+    });
+  }
+
+  closePopover() {
+    const btn = $("btn-sched-notif");
+    const pop = $("sched-notif-pop");
+    if (pop && !pop.hidden) {
+      pop.hidden = true;
+      btn?.setAttribute("aria-expanded", "false");
     }
   }
 
@@ -154,4 +186,39 @@ export class ScheduledNotifyBar {
       n.close();
     };
   }
+}
+
+// wireScheduledDrawer manages the "+ New job" slide-over drawer in the List-First Scheduled view.
+export function wireScheduledDrawer({ onOpen }) {
+  const drawer = $("sched-drawer");
+  const backdrop = $("sched-drawer-backdrop");
+  const close = () => {
+    if (!drawer || drawer.hidden) {
+      return;
+    }
+    drawer.hidden = true;
+    if (backdrop) {
+      backdrop.hidden = true;
+    }
+  };
+  const open = () => {
+    if (!drawer) {
+      return;
+    }
+    drawer.hidden = false;
+    if (backdrop) {
+      backdrop.hidden = false;
+    }
+    onOpen?.();
+  };
+  $("btn-sched-new")?.addEventListener("click", open);
+  $("btn-sched-drawer-close")?.addEventListener("click", close);
+  backdrop?.addEventListener("click", close);
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && drawer && !drawer.hidden && !document.querySelector("dialog[open]")) {
+      ev.preventDefault();
+      close();
+    }
+  });
+  return { open, close };
 }

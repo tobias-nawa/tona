@@ -7,5 +7,5 @@ import "embed"
 
 // Files is index.html at the root, plus stylesheets, icons, js/ and fonts/.
 //
-//go:embed index.html app.css code.css documents.css dark.css audio.css charts.css canvas-calc.css canvas-clock.css web-search.css scheduled-jobs.css batch-jobs.css thinking.css graph.css scope-updates.css citations.css dropzone.css icon.svg icon-dark.svg js fonts
+//go:embed index.html tokens.css shell.css app.css views.css code.css documents.css dark.css audio.css charts.css canvas-calc.css canvas-clock.css web-search.css scheduled-jobs.css batch-jobs.css thinking.css graph.css scope-updates.css citations.css dropzone.css icon.svg icon-dark.svg js fonts
 var Files embed.FS

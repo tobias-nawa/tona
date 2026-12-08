@@ -27,46 +27,59 @@ def test_canvas_widgets(env) -> None:
         page.click("#canvas-open")
         page.wait_for_selector("#canvas-sheet[open]", timeout=15000)
         root = "#canvas-sheet"
-        add_btn = "#cv-add-sheet"
-        del_btn = "#cv-deleted-sheet"
     else:
         page.click("#canvas-toggle")
         page.wait_for_selector("#canvas-pane .widget", timeout=15000)
         root = "#canvas-pane"
-        add_btn = "#cv-add"
-        del_btn = "#cv-deleted"
 
     expect("Borrow checker summary" in page.inner_text(root), "seeded key points widget appears")
     expect("Lifetime rules" in page.inner_text(root), "seeded table widget appears")
-    expect("2 widgets" in page.inner_text(root), "canvas shows widget count")
+    if env.phone:
+        expect("2 widgets" in page.inner_text(root), "canvas shows widget count")
+    else:
+        expect(page.inner_text("#canvas-toggle-count").strip() == "2", "topbar shows canvas widget count")
     _no_hscroll(page, "canvas-seeded")
 
     # Add a new text widget
-    page.click(add_btn)
+    if env.phone:
+        page.click("#cv-add-sheet")
+    else:
+        page.click("#chat-more-btn")
+        page.click("#cv-add")
     page.wait_for_selector("#wgt-dialog[open]", timeout=15000)
     page.fill("#wgt-title", "Follow-up notes")
     page.fill("#wgt-body", "Check `Pin` and self-referential structs.")
     page.click('#wgt-form button[type="submit"]')
     _wait_text(page, root, "Follow-up notes")
-    expect("3 widgets" in page.inner_text(root), "widget count increments to 3")
+    if env.phone:
+        expect("3 widgets" in page.inner_text(root), "widget count increments to 3")
+    else:
+        expect(page.inner_text("#canvas-toggle-count").strip() == "3", "topbar widget count increments to 3")
 
     # Edit the newly added widget and verify History records versions
     card = page.locator(f"{root} .widget", has_text="Follow-up notes")
-    card.locator("button >> text=Edit").click()
+    card.hover()
+    card.locator('button[aria-label="Edit"]').click()
     page.wait_for_selector("#wgt-dialog[open]", timeout=15000)
     page.fill("#wgt-body", "Updated note about `Pin` and `Unpin`.")
     page.click('#wgt-form button[type="submit"]')
     _wait_text(page, root, "Updated note about")
 
-    card.locator("button >> text=History").click()
+    card.hover()
+    card.locator('button[aria-label="History"]').click()
     page.wait_for_selector("#wgt-history[open]", timeout=15000)
     expect("current" in page.inner_text("#wgt-history-list"), "history shows current version")
     page.click("#wgt-history-close")
 
     # Delete and restore the widget via Deleted widgets
-    card.locator("button >> text=Delete").click()
+    card.hover()
+    card.locator('button[aria-label="Delete"]').click()
     wait_until(lambda: "Follow-up notes" not in page.inner_text(f"{root} .cvwidgets"), "deleted widget leaves list")
-    page.click(del_btn)
+    if env.phone:
+        page.click("#cv-deleted-sheet")
+    else:
+        page.click("#chat-more-btn")
+        page.click("#cv-deleted")
     page.wait_for_selector("#wgt-history[open]", timeout=15000)
     page.click("#wgt-history-list button >> text=Restore")
     _wait_text(page, f"{root} .cvwidgets", "Follow-up notes")

@@ -33,24 +33,24 @@ const (
 	MaxFilters    = 8
 )
 
-// DefaultPalette matches app/web/app.css (Petrol, Teal, and calm maritime neutrals).
+// DefaultPalette matches app/web/tokens.css (Deep Petrol, Ocean Teal, and calm maritime neutrals).
 var DefaultPalette = []string{
-	"#0f3b3e",
-	"#0e7c7b",
-	"#2c6e91",
-	"#5c7a89",
-	"#1d5c63",
+	"#0b353a",
+	"#0b7a80",
+	"#256388",
+	"#516c7d",
+	"#1a5a62",
 	"#64748b",
 }
 
-// DarkPalette harmonizes with app/web/dark.css (Calm Studio Dark / D1 Deep Navy).
+// DarkPalette harmonizes with app/web/dark.css (Nordic Matte Graphite: Sea-Glass Teal + cool slate).
 var DarkPalette = []string{
-	"#38bdf8",
-	"#22a6b3",
-	"#5ec8e5",
-	"#94a3b8",
-	"#0ea5e9",
-	"#cbd5e1",
+	"#5fa8ad",
+	"#8d98aa",
+	"#4b828e",
+	"#6b7687",
+	"#7ab4b8",
+	"#a7b0be",
 }
 
 var hexColorPattern = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)

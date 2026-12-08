@@ -58,7 +58,7 @@ func TestUpdateStatusEndpoint(t *testing.T) {
 func TestLicensesEndpoint(t *testing.T) {
 	dir := t.TempDir()
 	licFile := filepath.Join(dir, "tona-LICENSES.txt")
-	writeFile(t, licFile, "Tona MIT License\nThird-party: modernc.org/sqlite, Schibsted Grotesk (OFL 1.1)\n")
+	writeFile(t, licFile, "Tona MIT License\nThird-party: modernc.org/sqlite, IBM Plex Sans (OFL 1.1)\n")
 
 	f := newFixture(t, "http://127.0.0.1:1", "")
 	f.cfg.Version = "1.0.0"

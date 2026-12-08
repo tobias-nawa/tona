@@ -165,7 +165,6 @@ export class EngineControl {
   }
 
   async askStop() {
-    $("settings").close();
     const yes = await choose($("engine-stop-dialog"), { "engine-stop-confirm": true, "engine-stop-cancel": false });
     if (yes) {
       await this.begin(api.engineStop);

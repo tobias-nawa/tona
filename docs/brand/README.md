@@ -20,16 +20,18 @@ Use these files unmodified when writing about or linking to Tona.
 |---|---|---|
 | Nordic Mist | `#f8fcff` -> `#e3eff8` | Default light app icon tile gradient (inner rim `#cde0ed`, fish dorsal `#1278b8`) |
 | Deep Navy | `#1c3356` -> `#0e1c33` | Dark companion app icon tile gradient (inner rim `#2b4975`, fish dorsal `#38bdf8`) |
-| Petrol | `#0f3b3e` | Desktop sidebar, light-mode wordmark |
-| Signal Teal | `#0e7c7b` | Borders, focus rings, light-mode cursor and tuna dorsal |
-| Cyan | `#28b9e6` | Dark-mode lockup tuna dorsal |
+| Deep Petrol | `#0b353a` | Primary CTA, light-mode wordmark and tuna dorsal |
+| Ocean Teal | `#0b7a80` | Focus rings, light-mode mid-body, active cues (`#2c7b82` belly for 4.5:1 contrast) |
+| Sea-Glass Teal | `#5fa8ad` | Nordic Matte Graphite dark-mode accent and tuna dorsal (`#33747a` belly, `#a7d1d4` fin) |
 | Mint | `#34d399` | Live local indicator, dark-mode cursor |
+
+In the `tona-app` topbar and sign-in view, the inline SVG lockup uses a tight-cropped `viewBox="8 16 254 64"` rendered at `26px` height in the `44px` topbar (`30px` on sign-in) so the tuna mark stays crisp and aligned on the left rail axis.
 
 Do not use orange, amber, or yellow with the Tona mark. Full UI color tokens: [docs/app/design-guide.md](../app/design-guide.md).
 
 ## Fonts
 
-- UI and prose: `Schibsted Grotesk` (SIL OFL 1.1)
+- UI and prose: `IBM Plex Sans` (SIL OFL 1.1)
 - Wordmark and technical readouts: `JetBrains Mono` (SIL OFL 1.1)
 
 ## Terminal mark

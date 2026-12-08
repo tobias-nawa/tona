@@ -1,0 +1,253 @@
+/* Copyright the Tona contributors. */
+/* SPDX-License-Identifier: MIT */
+/* Unified App Shell, minimal 44px topbar, auto-collapse 52px icon rail, and flush y=44px 12px elevated sheets. */
+
+.app-shell {
+  flex: 1; min-height: 0; display: flex; flex-direction: column;
+  background: var(--shell-bg); color: var(--ink); overflow: hidden;
+}
+
+/* Minimal 44px Topbar: left [Sidebar Toggle] [tona], empty center, right [Canvas N] [...] */
+.app-topbar {
+  height: 44px; flex: none; background: var(--shell-bg);
+  padding: 0 var(--sp-2);
+  display: grid; grid-template-columns: 1fr auto; align-items: center; gap: var(--sp-3);
+  position: relative; z-index: 30;
+}
+.app-topbar-left {
+  display: flex; align-items: center; gap: var(--sp-2); min-width: 0;
+}
+.app-topbar-right {
+  display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-1);
+  min-width: 0; position: relative;
+}
+.brand-logo { height: 25px; width: auto; display: block; flex: none; }
+.app-shell:not([data-section="chats"]) .topbar-chat-only { display: none; }
+
+/* Borderless soft-surface Canvas toggle in topbar */
+.canvas-toggle {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 28px; padding: 0 10px 0 8px; border-radius: var(--r-sm);
+  border: 0; background: transparent;
+  font-size: 12.5px; font-weight: 500; color: var(--ink-soft);
+  transition: background-color 110ms ease, color 110ms ease;
+}
+.canvas-toggle:hover { background: var(--hover); color: var(--ink); }
+.canvas-toggle[aria-expanded="true"] {
+  background: var(--surface); color: var(--ink); font-weight: 600;
+}
+.canvas-toggle[aria-expanded="true"] .ic { color: var(--petrol); }
+.canvas-toggle-count {
+  font-family: var(--mono); font-size: 11px; color: var(--teal); font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.canvas-toggle-count:empty { display: none; }
+
+/* Horizontal Workspace Row below 44px topbar */
+.cols {
+  flex: 1; min-height: 0; display: flex; position: relative;
+  background: var(--shell-bg); overflow: hidden;
+}
+
+/* Seamless Left Sidebar: 236px expanded; auto-collapses to 52px icon rail when Canvas opens */
+.side {
+  width: 236px; flex: none; min-height: 0;
+  background: var(--shell-bg); border-right: 0;
+  display: flex; flex-direction: column; padding: 0 var(--sp-2) var(--sp-2);
+  transition: width 140ms ease;
+}
+.rail-nav { display: flex; flex-direction: column; gap: 2px; flex: none; }
+.tabs { display: flex; flex-direction: column; gap: 2px; }
+.nav-row {
+  display: flex; align-items: center; gap: var(--sp-2); width: 100%;
+  height: 32px; padding: 0 var(--sp-2); border-radius: var(--r-sm);
+  border: 1px solid transparent; background: transparent;
+  font-size: 13.5px; font-weight: 450; color: var(--nav-ink); text-align: left;
+  transition: background-color 110ms ease, color 110ms ease, border-color 110ms ease;
+}
+.nav-row .ic { color: var(--muted); }
+.nav-row:hover { background: var(--hover); color: var(--ink); }
+.nav-row:hover .ic { color: var(--ink); }
+.nav-row.nav-new { font-weight: 600; color: var(--petrol); margin-bottom: var(--sp-1); }
+.nav-row.nav-new .ic { color: var(--teal); stroke-width: 1.9; }
+
+/* Strictly ONE active sidebar item at any time */
+#app[data-section="search"] #search-open,
+#app[data-section="notes"] #tab-notes,
+#app[data-section="documents"] #tab-documents,
+#app[data-section="sources"] #tab-sources,
+#app[data-section="scheduled"] #scheduled-open,
+#app[data-section="knowledge"] #knowledge-open,
+#app[data-section="settings"] #settings-open {
+  background: var(--active);
+  border-color: var(--active-border);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: var(--shadow-sm);
+}
+#app[data-section="search"] #search-open .ic,
+#app[data-section="notes"] #tab-notes .ic,
+#app[data-section="documents"] #tab-documents .ic,
+#app[data-section="sources"] #tab-sources .ic,
+#app[data-section="scheduled"] #scheduled-open .ic,
+#app[data-section="knowledge"] #knowledge-open .ic,
+#app[data-section="settings"] #settings-open .ic {
+  color: var(--petrol);
+}
+#app:not([data-section="chats"]) #chat-list .item[aria-current="true"] {
+  background: transparent; border-color: transparent; box-shadow: none;
+  color: var(--ink-soft); font-weight: 400;
+}
+
+.nav-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-kbd {
+  font-family: var(--mono); font-size: 10.5px; color: var(--muted);
+  opacity: 0.78; flex: none; border: 0; padding: 0; margin: 0; background: none;
+}
+.sched-count, .sched-count-phone {
+  font-family: var(--mono); font-size: 11.5px; font-variant-numeric: tabular-nums;
+  font-weight: 600; color: var(--teal);
+}
+.sched-count-phone { margin-left: 4px; }
+
+.rail-body {
+  flex: 1; min-height: 0; display: flex; flex-direction: column;
+  margin-top: var(--sp-5); overflow: hidden;
+}
+.rail-label {
+  font-size: 11.5px; font-weight: 600; color: var(--muted);
+  padding: 0 var(--sp-2) var(--sp-2); flex: none;
+}
+.panel { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.list {
+  list-style: none; margin: 0; padding: 0; overflow-y: auto;
+  display: grid; gap: 2px; align-content: start; grid-template-columns: minmax(0, 1fr);
+}
+.item {
+  width: 100%; height: 32px; padding: 0 var(--sp-2); border-radius: var(--r-sm);
+  border: 1px solid transparent; background: transparent;
+  font-size: 13px; color: var(--ink-soft); text-align: left;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  transition: background-color 110ms ease, color 110ms ease;
+}
+.item:hover { background: var(--hover); color: var(--ink); }
+.item[aria-current="true"] {
+  background: var(--active); border-color: var(--active-border);
+  color: var(--ink); font-weight: 600; box-shadow: var(--shadow-sm);
+}
+.coming { margin: var(--sp-2) var(--sp-2); color: var(--muted); font-size: 13px; line-height: 1.5; }
+.coming b { color: var(--ink); font-weight: 600; }
+
+.rail-foot {
+  margin-top: var(--sp-2); padding-top: var(--sp-2); border-top: 1px solid var(--line);
+  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); flex: none;
+}
+.rail-settings { flex: 1; min-width: 0; font-size: 13px; color: var(--ink-soft); }
+.rail-status {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border: 0;
+  border-radius: var(--r-sm); background: transparent;
+  font-size: 11.5px; font-weight: 500; color: var(--muted);
+  transition: background-color 110ms ease, color 110ms ease;
+}
+.rail-status:hover { background: var(--hover); }
+.status-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--dot-idle); flex: none; }
+.rail-status[data-state="stopped"] { color: var(--danger); }
+.rail-status[data-state="stopped"] .status-dot { background: var(--danger); }
+.rail-status[data-state="loading"],
+.rail-status[data-state="running"],
+.rail-status[data-state="coding"] { color: var(--teal); }
+.rail-status[data-state="loading"] .status-dot,
+.rail-status[data-state="running"] .status-dot,
+.rail-status[data-state="coding"] .status-dot {
+  background: var(--teal); animation: tona-pulse 1.4s ease-in-out infinite;
+}
+@keyframes tona-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.32; } }
+
+/* Desktop: hide redundant Chats nav row above Recents + 52px auto-collapse icon rail + flush 12px sheets */
+@media (min-width: 761px) {
+  #tab-chats { display: none; }
+  #app[data-rail="compact"] .side {
+    width: 52px; padding: 0 6px var(--sp-2); align-items: center;
+  }
+  #app[data-rail="compact"] .rail-nav,
+  #app[data-rail="compact"] .tabs { width: 100%; align-items: center; gap: var(--sp-1); }
+  #app[data-rail="compact"] .nav-row {
+    width: 36px; height: 36px; padding: 0; justify-content: center;
+  }
+  #app[data-rail="compact"] .nav-label,
+  #app[data-rail="compact"] .nav-kbd,
+  #app[data-rail="compact"] .sched-count,
+  #app[data-rail="compact"] .rail-body,
+  #app[data-rail="compact"] .rail-foot .nav-row span,
+  #app[data-rail="compact"] .rail-status { display: none; }
+  #app[data-rail="compact"] .rail-foot { width: 100%; justify-content: center; margin-top: auto; }
+  #app[data-rail="compact"] .rail-foot .nav-row { width: 36px; height: 36px; padding: 0; justify-content: center; }
+
+  /* Flush y = 44px 12px elevated sheets across all 8 workspace screens */
+  .chat,
+  .workspace-sheet,
+  .sched-main,
+  .kg-main {
+    background: var(--sheet-bg);
+    border-radius: var(--r-md);
+    box-shadow: var(--card-shadow);
+    margin: 0 var(--sp-2) var(--sp-2) 0;
+    overflow: hidden;
+  }
+  #app[data-section="chats"][data-canvas="open"] .chat { margin-right: 0; }
+
+  /* Desktop section visibility routing */
+  #app:not([data-section="chats"]) .chat,
+  #app:not([data-section="chats"]) .canvas { display: none; }
+  #app[data-section="chats"] .chat { display: flex; }
+  #app[data-section="chats"][data-canvas="open"] .canvas { display: flex; }
+  #app[data-section="search"] #view-search { display: flex; }
+  #app[data-section="notes"] #view-notes { display: flex; }
+  #app[data-section="documents"] #view-documents { display: flex; }
+  #app[data-section="sources"] #view-sources { display: flex; }
+  #app[data-section="scheduled"] #scheduled-main { display: flex; }
+  #app[data-section="knowledge"] #knowledge-main { display: flex; }
+  #app[data-section="settings"] #view-settings { display: flex; }
+
+  /* Desktop Canvas lives in unified shell gutter; first widget card flush at y = 44px */
+  .canvas {
+    display: none; flex-direction: column; width: 420px; min-width: 320px; max-width: 460px;
+    flex: none; min-height: 0; background: transparent; border-left: 0;
+  }
+  .canvas .chead { display: none; }
+  .canvas .canvas-body {
+    flex: 1; overflow-y: auto; padding: 0 var(--sp-2) var(--sp-2) var(--sp-3);
+    display: flex; flex-direction: column; gap: var(--sp-3);
+  }
+}
+
+@media (min-width: 761px) and (max-width: 1024px) {
+  .side { width: 216px; }
+  .canvas { width: 348px; min-width: 280px; }
+}
+
+@media (min-width: 761px) and (max-width: 920px) {
+  #app[data-section="chats"][data-canvas="open"] .canvas {
+    position: absolute; top: 0; right: 0; bottom: 0; z-index: 20;
+    width: min(390px, 84vw); background: var(--shell-bg);
+    box-shadow: var(--shadow-overlay);
+  }
+  #app[data-section="chats"][data-canvas="open"] .chat { margin-right: var(--sp-2); }
+}
+
+/* Shared workspace sheet container */
+.workspace-sheet {
+  display: none; flex: 1; min-width: 0; min-height: 0;
+  position: relative; background: var(--sheet-bg); color: var(--ink);
+}
+.workspace-scroll { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; }
+.list-page-inner {
+  width: 100%; padding: var(--sp-8) 40px var(--sp-12);
+  display: flex; flex-direction: column; gap: var(--sp-5);
+}
+
+/* Phone controls hidden on desktop */
+.phone { display: none; }
+.bigbtn { width: 100%; padding: 12px; border-radius: var(--r-sm); text-align: center; }
+dialog.sheet { display: none; }
+dialog.sheet[open] { display: grid; gap: 10px; }

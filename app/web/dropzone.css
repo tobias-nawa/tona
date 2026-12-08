@@ -1,20 +1,20 @@
 /* Copyright the Tona contributors. */
 /* SPDX-License-Identifier: MIT */
-/* Unified full-pane dropzone overlay and Note source attachment chips (Light & Calm Studio Dark). */
+/* Unified full-pane dropzone overlay and Note source attachment chips (Light & Nordic Matte Graphite Dark). */
 
 :root {
   --drop-bg: rgba(255, 255, 255, 0.94);
-  --drop-icon-bg: var(--rail);
+  --drop-icon-bg: var(--surface);
 }
 
 :root[data-theme="dark"] {
-  --drop-bg: rgba(17, 19, 23, 0.92);
+  --drop-bg: rgba(28, 29, 33, 0.92);
   --drop-icon-bg: var(--surface);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --drop-bg: rgba(17, 19, 23, 0.92);
+    --drop-bg: rgba(28, 29, 33, 0.92);
     --drop-icon-bg: var(--surface);
   }
 }
@@ -30,7 +30,7 @@
   justify-content: center;
   padding: 20px;
   border: 1.5px dashed var(--teal);
-  border-radius: 14px;
+  border-radius: var(--r-md);
   background: var(--drop-bg);
   backdrop-filter: blur(4px);
   opacity: 0;
@@ -62,9 +62,9 @@
 .drop-icon-wrap {
   width: 44px;
   height: 44px;
-  border-radius: 12px;
+  border-radius: var(--r-md);
   background: var(--drop-icon-bg);
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--line);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -97,9 +97,9 @@
 .drop-overlay.compact {
   inset: 6px;
   padding: 12px;
-  border-radius: 10px;
+  border-radius: var(--r-sm);
 }
-.drop-overlay.compact .drop-icon-wrap { width: 34px; height: 34px; border-radius: 9px; margin-bottom: 2px; }
+.drop-overlay.compact .drop-icon-wrap { width: 34px; height: 34px; border-radius: var(--r-sm); margin-bottom: 2px; }
 .drop-overlay.compact .drop-icon { width: 18px; height: 18px; }
 .drop-overlay.compact .drop-title { font-size: 13px; }
 .drop-overlay.compact .drop-sub { font-size: 11.5px; }
@@ -113,10 +113,10 @@
   align-items: center;
   gap: 7px;
   max-width: 100%;
-  padding: 6px 10px;
-  border-radius: 9px;
-  border: 1px solid var(--line-strong);
-  background: var(--rail);
+  padding: 5px 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid transparent;
+  background: var(--surface);
   color: var(--ink);
   font-family: inherit;
   font-size: 13px;
@@ -128,7 +128,7 @@
 }
 
 .source-chip:hover {
-  border-color: var(--teal);
+  border-color: var(--line-strong);
   background: var(--hover);
   color: var(--ink);
 }
@@ -197,33 +197,13 @@
   transition: border-color 110ms ease, background-color 110ms ease;
 }
 .attach-chip.sent.attach-link:hover {
-  border-color: var(--teal);
+  border-color: var(--line-strong);
   background: var(--hover);
 }
 .attach-dl-btn:focus-visible {
   outline: none;
   color: var(--teal);
   text-decoration: underline;
-}
-
-:root[data-theme="dark"] .source-chip {
-  background: var(--surface);
-  border-color: var(--line-strong);
-}
-:root[data-theme="dark"] .source-chip:hover {
-  background: var(--hover);
-  border-color: var(--teal);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .source-chip {
-    background: var(--surface);
-    border-color: var(--line-strong);
-  }
-  :root:not([data-theme="light"]) .source-chip:hover {
-    background: var(--hover);
-    border-color: var(--teal);
-  }
 }
 
 @media (max-width: 760px) {

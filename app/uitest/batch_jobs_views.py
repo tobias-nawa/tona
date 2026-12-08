@@ -29,17 +29,26 @@ def _open_batch_jobs(page, env) -> None:
     else:
         page.click("#scheduled-open")
     page.wait_for_selector("#scheduled-main", state="visible", timeout=WAIT)
-    page.click("#sched-mode-batch")
+    page.click("#sched-filter-batch")
     page.wait_for_selector("#batch-jobs-pane:not([hidden])", timeout=WAIT)
 
 
+def _open_batch_drawer(page) -> None:
+    page.click("#btn-sched-new")
+    page.wait_for_selector("#sched-drawer:not([hidden])", timeout=WAIT)
+    page.click("#sched-mode-batch")
+    page.wait_for_selector("#sched-drawer-batch:not([hidden])", timeout=WAIT)
+
+
 def _check_phone_targets(page) -> None:
+    sel = "#batch-jobs-pane :is(button, input, select), #sched-drawer-batch :is(button, input, select)"
     small = page.evaluate(
-        """() => [...document.querySelectorAll("#batch-jobs-pane :is(button, input, select)")]
+        """(sel) => [...document.querySelectorAll(sel)]
           .filter((e) => !e.closest("[hidden]") && getComputedStyle(e).visibility !== "hidden")
           .map((e) => [e, e.getBoundingClientRect()])
           .filter(([e, r]) => r.width > 0 && r.height > 0 && (r.width < 43.5 || r.height < 43.5))
-          .map(([e, r]) => `${e.tagName.toLowerCase()}#${e.id} ${Math.round(r.width)}x${Math.round(r.height)}`)"""
+          .map(([e, r]) => `${e.tagName.toLowerCase()}#${e.id} ${Math.round(r.width)}x${Math.round(r.height)}`)""",
+        sel,
     )
     expect(not small, f"batch-jobs phone controls under 44px: {small}")
 
@@ -54,6 +63,7 @@ def test_batch_jobs_preview_run_and_review(env) -> None:
     folder = _sample_folder(env)
     _open_batch_jobs(page, env)
     _no_hscroll(page, "batch-jobs-empty")
+    _open_batch_drawer(page)
     if env.phone:
         _check_phone_targets(page)
 
@@ -73,6 +83,7 @@ def test_batch_jobs_preview_run_and_review(env) -> None:
     # 2. Start the full folder job and wait for background completion.
     page.select_option("#bj-schedule", "now")
     page.click("#bj-start-btn")
+    wait_until(lambda: page.locator("#sched-drawer").is_hidden(), "drawer closes after starting batch job")
     page.wait_for_selector("#bj-list .bj-job", timeout=WAIT)
     wait_until(
         lambda: "Done" in page.inner_text("#bj-list .bj-job") and "4 / 4" in page.inner_text("#bj-list .bj-job"),
@@ -98,6 +109,7 @@ def test_batch_jobs_preview_run_and_review(env) -> None:
     _no_hscroll(page, "batch-jobs-dark")
 
     # 5. Pause and resume an overnight-scheduled job.
+    _open_batch_drawer(page)
     page.select_option("#bj-schedule", "overnight")
     page.fill("#bj-title", "Nightly invoices")
     page.click("#bj-start-btn")
