@@ -124,7 +124,7 @@ void test_valid_depth_up_to_max_still_compiles() {
         s = {{"type", "object"}, {"additionalProperties", false}, {"required", {"a"}}, {"properties", {{"a", s}}}};
         sample += R"({"a":)";
     }
-    sample += "1";
+    sample += '1';
     sample.append(static_cast<size_t>(kMaxDepth), '}');
     const auto cs = compile_json_schema(s);
     JsonSchemaConstrainer c(cs);
