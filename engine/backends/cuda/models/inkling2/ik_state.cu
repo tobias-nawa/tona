@@ -187,6 +187,7 @@ const uint8_t* const* IkForward::Impl::exp_ptrs(uint32_t layer, const TensorInfo
         std::memcpy(ox.host.as<void>(), static_cast<const uint8_t*>(t.data) + vb, hb);
         host_exp_bytes += hb;
     }
+    m.gguf().drop(t);
     std::vector<const uint8_t*> htab((size_t)E);
     const uint8_t* vbase = ox.vram.as<uint8_t>();
     const uint8_t* hbase = ox.host.dev_as<uint8_t>();
@@ -203,6 +204,20 @@ size_t IkForward::host_bytes() const { return p_->host_exp_bytes; }
 
 int IkForward::vram_experts() const {
     return p_->vram_experts < 0 ? (int)p_->h.n_expert : std::min(p_->vram_experts, (int)p_->h.n_expert);
+}
+
+// Sizes every buffer for the widest pass, then runs one token eagerly: only after that a graph may be captured
+void IkForward::Impl::warm_up() {
+    const int wide = (int)std::min<int64_t>(max_pass, max_ctx);  // the KV cache holds max_ctx positions
+    const std::vector<int32_t> toks((size_t)max_pass, 0);
+    std::vector<float> lg((size_t)8 * h.vocab);
+    run(toks.data(), wide, std::min(8, wide), lg.data(), nullptr);
+    reset();
+    run(toks.data(), 8, 8, lg.data(), nullptr);  // the narrow passes allocate their buffers after the wide one
+    reset();
+    run(toks.data(), 1, 1, lg.data(), nullptr);
+    reset();
+    warmed = true;
 }
 
 }  // namespace tona::cuda

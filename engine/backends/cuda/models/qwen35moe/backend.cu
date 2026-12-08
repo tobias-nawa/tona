@@ -11,6 +11,7 @@
 #include "backends/cuda/models/qwen35moe/runner.h"
 #include "backends/cuda/plan.h"
 #include "backends/cuda/prefill.h"
+#include "backends/cuda/vram_tick.h"
 #include "backends/cuda/weights.h"
 #include "base/env.h"
 #include "core/host_logits.h"
@@ -32,6 +33,9 @@ OffloadLimits read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs) {
     lim.max_ctx = max_ctx;
     lim.seqs = seqs;
     lim.free_ram_bytes = static_cast<size_t>(std::max(0.0, backend::free_ram_bytes()));
+    lim.total_ram_bytes = static_cast<size_t>(std::max(0.0, backend::total_ram_bytes()));
+    lim.priority = backend::priority();
+    lim.has_watchdog = dev.has_watchdog;
     lim.free_vram = effective_free_vram(dev.free_vram, dev.total_vram, lim.free_ram_bytes, dev.integrated);
     lim.reserve_vram = cuda_startup_reserve_bytes(lim.free_vram, dev.total_vram, dev.has_watchdog, dev.integrated);
     const double vram_gb = backend::vram_limit_gb();
@@ -63,8 +67,9 @@ public:
         w_ = std::make_unique<Weights>(m, op);
         run_ = std::make_unique<Runner>(dev_, *w_, m, max_ctx_, seqs, op.mtp_enabled);
         if (op.prefill_chunk > 0) {
-            pf_ = std::make_unique<PrefillEngine>(*w_, m.hp(), op.prefill_chunk, run_->stream());
+            pf_ = std::make_unique<PrefillEngine>(*w_, m.hp(), op.prefill_chunk, run_->stream(), dev_.has_watchdog);
         }
+        vram_tick_.init(dev_);
         pass_costs_ = cuda_pass_costs_qwen35(!w_->resident(), dev_.bw_gbps);
         info_.name = dev_.arch_name;
         info_.vram_bytes = w_->total_bytes() + run_->allocated_bytes() + (pf_ ? pf_->allocated_bytes() : 0);
@@ -157,6 +162,17 @@ public:
     int seqs() const override { return run_->seqs(); }
     int slot() const override { return run_->slot(); }
     void use_slot(int s) override { run_->use_slot(s); }
+    bool vram_tick() override {
+        const bool active = vram_tick_.tick(info_.vram_bytes, run_->stream());
+        if (active) {
+            const auto s = vram_tick_.snapshot();
+            kv_pool_.set_vram_reserve_bytes(static_cast<size_t>(s.effective_reserve_bytes),
+                                            static_cast<size_t>(s.floor_bytes),
+                                            static_cast<size_t>(s.observed_other_bytes), s.adaptive);
+        }
+        return active;
+    }
+    bool take_park_request() override { return vram_tick_.take_park_request(); }
     backend::KvPoolStats kv_pool_stats() const override { return kv_pool_.snapshot(); }
 
     void draft(int, const float*, int) override { unsupported("the DFlash drafter"); }
@@ -214,6 +230,7 @@ private:
     std::unique_ptr<Runner> run_;
     std::unique_ptr<PrefillEngine> pf_;
     backend::KvPool kv_pool_;
+    CudaVramTicker vram_tick_;
     backend::PassCosts pass_costs_{};
     backend::Info info_;
     backend::Stats stats_;

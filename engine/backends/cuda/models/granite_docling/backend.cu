@@ -11,6 +11,7 @@
 #include "backends/cuda/models/granite_docling/forward.h"
 #include "backends/cuda/models/granite_docling/plan.h"
 #include "backends/cuda/plan.h"
+#include "backends/cuda/vram_tick.h"
 #include "base/env.h"
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
@@ -38,13 +39,13 @@ bool choose_gd_fp8(const DeviceInfo& dev) {
     return gd::gd_supports_fp8(dev.major, dev.minor) && (env::integer("TONA_CUDA_FP8", 1) != 0);
 }
 
-int choose_gd_chunk(size_t usable_vram, const GraniteDoclingModel& m, bool use_fp8) {
+int choose_gd_chunk(size_t usable_vram, const GraniteDoclingModel& m, bool use_fp8, bool has_watchdog) {
     const int64_t ov = env::integer("TONA_CUDA_PREFILL_CHUNK", 0);
     if (ov >= 64) return static_cast<int>(std::min<int64_t>(ov, 4096));
     const size_t fixed =
         gd::gd_decoder_weight_bytes(m) +
         (m.has_vision_weights() ? gd::gd_vision_weight_bytes(m) + gd::gd_vision_scratch_bytes(m.hp().vision) : 0);
-    return gd::gd_prefill_chunk(usable_vram, fixed, m.hp(), use_fp8);
+    return gd::gd_prefill_chunk(usable_vram, fixed, m.hp(), use_fp8, has_watchdog);
 }
 
 int choose_gd_splits(const DeviceInfo& dev, const GraniteDoclingHparams& h) {
@@ -72,9 +73,11 @@ public:
           h_(m.hp()),
           usable_vram_(gd_usable_vram(dev_)),
           use_fp8_(choose_gd_fp8(dev_)),
-          chunk_(choose_gd_chunk(usable_vram_, m, use_fp8_)),
+          chunk_(choose_gd_chunk(usable_vram_, m, use_fp8_, dev_.has_watchdog)),
           max_ctx_(fit_context(usable_vram_, m, max_ctx, chunk_, use_fp8_)),
-          fw_(std::make_unique<gd::Forward>(m, max_ctx_, chunk_, use_fp8_, choose_gd_splits(dev_, h_))) {
+          fw_(std::make_unique<gd::Forward>(m, max_ctx_, chunk_, use_fp8_, choose_gd_splits(dev_, h_),
+                                            dev_.has_watchdog ? wddm_flush_layers(dev_.wait_ms) : 0)) {
+        vram_tick_.init(dev_);
         logits_.resize(static_cast<size_t>(backend::BMAX) * h_.vocab);
         info_.name = dev_.arch_name;
         info_.vram_bytes = fw_->vram_bytes();
@@ -187,6 +190,8 @@ public:
                s.kv.size() == static_cast<size_t>(s.pos) * fw_->kv_row_bytes();
     }
     size_t kv_row_bytes() const override { return fw_->kv_row_bytes(); }
+    bool vram_tick() override { return vram_tick_.tick(info_.vram_bytes); }
+    bool take_park_request() override { return vram_tick_.take_park_request(); }
 
 private:
     DeviceInfo dev_;
@@ -199,6 +204,7 @@ private:
     std::vector<float> logits_;
     std::vector<int32_t> tokens_, pending_, snap_tokens_;
     bool has_saved_ = false;
+    CudaVramTicker vram_tick_;
     backend::Info info_;
     backend::Stats stats_;
 };

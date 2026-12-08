@@ -67,13 +67,15 @@ size_t Forward::weight_bytes(const Mistral3Model& m) {
     return total;
 }
 
-Forward::Forward(const Mistral3Model& m, int64_t max_ctx, int prefill_chunk, bool use_fp8, int attn_splits)
+Forward::Forward(const Mistral3Model& m, int64_t max_ctx, int prefill_chunk, bool use_fp8, int attn_splits,
+                 int wddm_flush_stride)
     : m_(m),
       h_(m.hp()),
       max_ctx_(max_ctx),
       prefill_chunk_(prefill_chunk),
       use_fp8_(use_fp8),
-      attn_splits_(std::clamp(attn_splits, 1, kM3AttnSplitsMax)) {
+      attn_splits_(std::clamp(attn_splits, 1, kM3AttnSplitsMax)),
+      wddm_flush_stride_(std::max(0, wddm_flush_stride)) {
     cuda_check(cudaStreamCreateWithFlags(&st_, cudaStreamNonBlocking), "cudaStreamCreateWithFlags");
     alloc_and_upload_weights();
     alloc_buffers();
@@ -110,6 +112,10 @@ void Forward::alloc_and_upload_weights() {
     }
     out_norm_ = upload_norm(*m_.output_norm(), base, off, st_);
     lm_head_ = upload_weight(*m_.output(), base, off, st_);
+    cuda_check(cudaStreamSynchronize(st_), "upload weights sync");
+    for (const TensorInfo& t : m_.gguf().tensors()) {
+        if (&t != m_.tok_embd()) m_.gguf().drop(t);
+    }
     vram_bytes_ += weight_arena_.bytes();
 
     const std::vector<double> inv = h_.yarn_inv_freqs();
@@ -353,6 +359,10 @@ void Forward::run_wide(const int32_t* tokens, int n, int n_logits, float* logits
         if (use_fp8_) launch_f16_to_fp8_rows(x16d, x8d, sxd, n, ff, st_);
         proj(L.down, xnd);
         launch_add(xd, xnd, static_cast<int64_t>(n) * d, st_);
+        if (wddm_flush_stride_ > 0 && n >= 512 && ((l + 1) % static_cast<uint32_t>(wddm_flush_stride_) == 0) &&
+            (l + 1 < h_.n_layer)) {
+            cuda_check(cudaStreamSynchronize(st_), "m3 wddm flush");
+        }
     }
     for (int t = n - n_logits; t < n; ++t) {
         kern::launch_rmsnorm_q8({xd + static_cast<size_t>(t) * d, out_norm_, xnd, xq_.as<int8_t>(),

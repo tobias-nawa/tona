@@ -122,10 +122,14 @@ inline int gd_attn_splits(int sm_count, double bw_gbps, const GraniteDoclingHpar
 }
 
 // Largest prefill chunk in {2048, 1024, 512, 256} whose scratch fits inside spare VRAM with headroom for KV cache.
-inline int gd_prefill_chunk(size_t usable_vram, size_t fixed_weights, const GraniteDoclingHparams& h, bool use_fp8) {
+// Under a display watchdog (WDDM 2 s TDR), caps auto chunk to <= 1024 (<= 512 on <= 8 GB GPUs).
+inline int gd_prefill_chunk(size_t usable_vram, size_t fixed_weights, const GraniteDoclingHparams& h, bool use_fp8,
+                            bool has_watchdog = false) {
     const size_t min_kv = static_cast<size_t>(kMinContext) * gd_kv_row_bytes(h);
     const size_t spare = usable_vram > fixed_weights + min_kv ? usable_vram - fixed_weights - min_kv : 0;
+    const int wd_cap = has_watchdog ? (usable_vram < (9ULL << 30) ? 512 : 1024) : 2048;
     for (int c : {2048, 1024, 512, 256}) {
+        if (c > wd_cap) continue;
         if (spare >= gd_scratch_bytes(h, c, use_fp8) + kChunkHeadroomBytes) return c;
     }
     return 256;

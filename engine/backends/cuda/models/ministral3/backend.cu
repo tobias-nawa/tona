@@ -13,6 +13,7 @@
 #include "backends/cuda/models/ministral3/kernels.h"
 #include "backends/cuda/plan.h"
 #include "backends/cuda/split_pick.h"
+#include "backends/cuda/vram_tick.h"
 #include "base/env.h"
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
@@ -36,9 +37,10 @@ size_t m3_usable_vram(const DeviceInfo& dev) {
     return (free_v > reserve) ? (free_v - reserve) : 0;
 }
 
-int choose_m3_chunk(size_t usable_vram) {
+int choose_m3_chunk(size_t usable_vram, bool has_watchdog) {
     const int64_t ov = env::integer("TONA_CUDA_PREFILL_CHUNK", 0);
     if (ov >= 64) return static_cast<int>(std::min<int64_t>(ov, 4096));
+    if (has_watchdog) return usable_vram < (9ULL << 30) ? 512 : ministral3::kM3PrefillChunk;
     return usable_vram >= (15ULL << 30) ? 2048 : ministral3::kM3PrefillChunk;
 }
 
@@ -72,10 +74,12 @@ public:
         : dev_(init_device()),
           h_(m.hp()),
           usable_vram_(m3_usable_vram(dev_)),
-          chunk_(choose_m3_chunk(usable_vram_)),
+          chunk_(choose_m3_chunk(usable_vram_, dev_.has_watchdog)),
           max_ctx_(fit_context(usable_vram_, m, max_ctx, chunk_)),
           fw_(std::make_unique<ministral3::Forward>(m, max_ctx_, chunk_, choose_m3_fp8(dev_),
-                                                    choose_m3_splits(dev_, h_))) {
+                                                    choose_m3_splits(dev_, h_),
+                                                    dev_.has_watchdog ? wddm_flush_layers(dev_.wait_ms) : 0)) {
+        vram_tick_.init(dev_);
         logits_.resize(static_cast<size_t>(backend::BMAX) * h_.vocab);
         info_.name = dev_.arch_name;
         info_.vram_bytes = fw_->vram_bytes();
@@ -196,6 +200,8 @@ public:
     void use_slot(int s) override {
         if (s != 0) throw std::logic_error("CUDA mistral3: one sequence only");
     }
+    bool vram_tick() override { return vram_tick_.tick(info_.vram_bytes); }
+    bool take_park_request() override { return vram_tick_.take_park_request(); }
 
     void draft(int, const float*, int) override { unsupported("DFlash"); }
     const float* draft_logits() const override { return nullptr; }
@@ -223,6 +229,7 @@ private:
     std::vector<float> logits_;
     std::vector<int32_t> tokens_, pending_, snap_tokens_;
     bool has_saved_ = false;
+    CudaVramTicker vram_tick_;
     backend::Info info_;
     backend::Stats stats_;
 };

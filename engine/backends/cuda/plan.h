@@ -47,6 +47,9 @@ inline int64_t clamp_wait_ms(int64_t requested_ms, bool has_watchdog) {
     return std::clamp(requested_ms, lo, hi);
 }
 
+// Layers between WDDM stream flushes during dense prefill: continuous from wait_ms (100 ms default -> 8 layers).
+inline int wddm_flush_layers(int64_t wait_ms) { return static_cast<int>(std::clamp<int64_t>(wait_ms / 12, 1, 8)); }
+
 struct SeqLayout {
     uint32_t n_dn = 0;
     uint32_t n_attn = 0;
@@ -133,9 +136,12 @@ struct OffloadLimits {
     size_t reserve_vram = kVramReserveBytes;
     size_t vram_cap_bytes = 0;  // 0 = no explicit TONA_VRAM_GB cap
     size_t free_ram_bytes = 0;
-    size_t ram_cap_bytes = 0;  // 0 = no explicit TONA_RAM_GB cap
-    int forced_slots = -1;     // >= 0 overrides computed slots_per_layer
+    size_t total_ram_bytes = 0;  // 0 = unknown (falls back to 4.5 GB minimum host headroom)
+    size_t ram_cap_bytes = 0;    // 0 = no explicit TONA_RAM_GB cap
+    backend::Priority priority = backend::Priority::Balanced;
+    int forced_slots = -1;  // >= 0 overrides computed slots_per_layer
     bool enable_mtp = true;
+    bool has_watchdog = false;        // Windows WDDM / display GPU timeout active
     int requested_prefill_chunk = 0;  // 0 = auto, < 0 = disable chunked prefill
     bool can_map_host = true;         // zero-copy pinned host tok_embd when offloaded
     int sweep_override = 0;           // chunks per sweep, 0 = by the VRAM budget
@@ -178,13 +184,15 @@ inline size_t estimate_mtp_vram(const WeightPlan& wp, const Qwen35Hparams& h, co
     return wp.mtp + trunc_head + mtp_kv + mtp_scratch;
 }
 
-// Choose chunked Tensor-Core prefill size (0 disables chunked prefill).
-inline int choose_prefill_chunk(int64_t max_ctx, size_t usable_vram, int requested) {
+// Choose chunked Tensor-Core prefill size (0 disables chunked prefill). Under a display watchdog (WDDM 2 s TDR),
+// auto chunks are capped to <= 1024 (<= 512 on <= 8 GB GPUs) while explicit overrides remain honored.
+inline int choose_prefill_chunk(int64_t max_ctx, size_t usable_vram, int requested, bool has_watchdog = false) {
     if (requested < 0) return 0;
     const int64_t cap = std::max<int64_t>(64, std::min<int64_t>(4096, max_ctx));
     if (requested > 0) return static_cast<int>(std::clamp<int64_t>(requested, 64, cap));
     // 9 GiB usable covers 12 GB GPUs (12,282 MiB physical minus reserve) while keeping 8 GB GPUs at 512.
-    const int64_t auto_sz = (usable_vram >= 9ull * 1024 * 1024 * 1024) ? 2048 : 512;
+    const bool small_vram = usable_vram < 9ull * 1024 * 1024 * 1024;
+    const int64_t auto_sz = small_vram ? 512 : (has_watchdog ? 1024 : 2048);
     return static_cast<int>(std::min<int64_t>(auto_sz, cap));
 }
 
@@ -208,7 +216,7 @@ inline size_t estimate_prefill_pool_bytes(const Qwen35Hparams& h, int chunk, siz
         a256(T * 2 * aq * 4) + a256(T * aq * 4) + a256(T * aq * 4) + a256(T * akv * 4) + a256(T * akv * 4);
     const size_t max_nu = T * h.n_expert_used;
     const size_t moe_out = std::max({d, static_cast<size_t>(h.expert_ff), static_cast<size_t>(h.shexp_ff)});
-    const size_t stage_b = 2 * 8 * (a256(expert_bytes) + 768);
+    const size_t stage_b = size_t{2} * 8 * (a256(expert_bytes) + 768);
     const size_t ph_moe = a256(T * d * 4) + a256(T * d * 4) + a256(T * d * 8) +
                           a256(std::max(T * moe_out * 4, size_t{32} * 4096 * 4)) + a256(T * moe_out * 4) +
                           a256(T * h.n_expert * 4) + 4 * a256(max_nu * 4) + a256(stage_b);
@@ -249,16 +257,24 @@ inline backend::PassCosts cuda_pass_costs_qwen35(bool offload, double bw_gbps = 
     return c;
 }
 
+// Host RAM kept unpinned for page cache, prompt stashing, and desktop apps: scales continuously with machine RAM and
+// TONA_PRIORITY (stash_reserve_gb_for) above the 4.5 GB floor (research/measurements/2026-10-27-ram-limit.md).
+inline size_t cuda_host_headroom_bytes(size_t total_ram_bytes, backend::Priority prio) {
+    constexpr size_t kMinHeadroom = 4500ull * 1000 * 1000;
+    if (total_ram_bytes == 0) return kMinHeadroom;
+    const double res_gb = backend::stash_reserve_gb_for(prio, static_cast<double>(total_ram_bytes) / 1e9);
+    return std::max(kMinHeadroom, res_gb > 0.0 ? static_cast<size_t>(res_gb * 1e9) : size_t{0});
+}
+
 inline void plan_host_tier(const WeightPlan& wp, const OffloadLimits& lim, OffloadPlan& p) {
     if (p.resident || wp.experts == 0) return;
-    // Reserve 4.5 GB host RAM (page cache + prompt stash + slack, matching engine/backend/budget.h).
-    constexpr size_t kHostHeadroom = 4500ull * 1000 * 1000;
+    const size_t headroom = cuda_host_headroom_bytes(lim.total_ram_bytes, lim.priority);
     size_t avail_ram = lim.free_ram_bytes;
     if (lim.ram_cap_bytes > 0) avail_ram = std::min(avail_ram, lim.ram_cap_bytes);
-    if (avail_ram > kHostHeadroom && wp.experts <= avail_ram - kHostHeadroom) {
+    if (avail_ram > headroom && wp.experts <= avail_ram - headroom) {
         p.pin_experts = true;
         p.pinned_ram_bytes = wp.experts;
-        if (lim.can_map_host && wp.embedding > 0 && wp.experts + wp.embedding <= avail_ram - kHostHeadroom) {
+        if (lim.can_map_host && wp.embedding > 0 && wp.experts + wp.embedding <= avail_ram - headroom) {
             p.host_embd = true;
             p.pinned_ram_bytes += wp.embedding;
         }
@@ -274,39 +290,30 @@ inline int compute_vram_slots(size_t usable, size_t fixed, size_t per_slot, int 
 inline bool try_plan_resident(const WeightPlan& wp, size_t state_kv, size_t static_pf, size_t mtp_b,
                               const OffloadLimits& lim, OffloadPlan& p) {
     if (lim.forced_slots >= 0) return false;
-    const size_t base = wp.embedding + wp.dense + state_kv + kDecodeScratchBytes + static_pf;
-    if (base + mtp_b + wp.experts <= p.usable_vram_bytes) {
+    auto finish = [&](size_t fixed) {
         p.mtp_enabled = (mtp_b > 0);
         p.mtp_vram_bytes = mtp_b;
         p.prefill_scratch_bytes = static_pf;
-        p.fixed_vram_bytes = base + mtp_b;
-        p.dense_fits = true;
+        p.fixed_vram_bytes = fixed + mtp_b;
+        p.dense_fits = p.resident = true;
         p.slots_per_layer = p.n_expert;
         p.expert_vram_bytes = wp.experts;
-        p.resident = true;
         return true;
-    }
-    // When a drafter or prefill pool barely pushes all-resident weights over VRAM (e.g. Qwen4-35B-A3B + MTP or
-    // Bolt 74B + LiLiCorr on 24 GB), map tok_embd (~500-600 MB, read once per token) in zero-copy host RAM so all
-    // experts and dedicated prefill scratch stay resident without borrowing tail expert VRAM.
-    constexpr size_t kHostHeadroom = 4500ull * 1000 * 1000;
+    };
+    const size_t base = wp.embedding + wp.dense + state_kv + kDecodeScratchBytes + static_pf;
+    if (base + mtp_b + wp.experts <= p.usable_vram_bytes) return finish(base);
+    // When a drafter or prefill pool barely pushes all-resident weights over VRAM, map tok_embd in zero-copy host RAM
+    // so all experts and dedicated prefill scratch stay resident without borrowing tail expert VRAM.
+    const size_t headroom = cuda_host_headroom_bytes(lim.total_ram_bytes, lim.priority);
     size_t avail_ram = lim.free_ram_bytes;
     if (lim.ram_cap_bytes > 0) avail_ram = std::min(avail_ram, lim.ram_cap_bytes);
     const bool map_emb =
-        lim.can_map_host && wp.embedding > 0 && avail_ram > kHostHeadroom && wp.embedding <= avail_ram - kHostHeadroom;
+        lim.can_map_host && wp.embedding > 0 && avail_ram > headroom && wp.embedding <= avail_ram - headroom;
     const size_t base_he = wp.dense + state_kv + kDecodeScratchBytes + static_pf;
     if (map_emb && base_he + mtp_b + wp.experts <= p.usable_vram_bytes) {
         p.host_embd = true;
         p.pinned_ram_bytes = wp.embedding;
-        p.mtp_enabled = (mtp_b > 0);
-        p.mtp_vram_bytes = mtp_b;
-        p.prefill_scratch_bytes = static_pf;
-        p.fixed_vram_bytes = base_he + mtp_b;
-        p.dense_fits = true;
-        p.slots_per_layer = p.n_expert;
-        p.expert_vram_bytes = wp.experts;
-        p.resident = true;
-        return true;
+        return finish(base_he);
     }
     return false;
 }
@@ -327,7 +334,9 @@ inline void try_borrow_prefill_pool(const WeightPlan& wp, const Qwen35Hparams& h
     // Auto mode: pick the largest chunk whose aliased pool fits inside borrowable tail expert VRAM so 8 GB GPUs
     // get 2048-token prefill sweeps without losing any decode expert slots.
     const int64_t cap = std::max<int64_t>(64, std::min<int64_t>(4096, lim.max_ctx));
+    const int wd_cap = lim.has_watchdog ? (p.usable_vram_bytes < 9ull * 1024 * 1024 * 1024 ? 512 : 1024) : 2048;
     for (const int cand : {2048, 1024, 512}) {
+        if (cand > wd_cap) continue;
         const int ch = static_cast<int>(std::min<int64_t>(cand, cap));
         const size_t pool = estimate_prefill_pool_bytes(h, ch, wp.expert_bytes);
         const int bl = static_cast<int>((pool + one_layer - 1) / one_layer);
@@ -371,7 +380,7 @@ inline OffloadPlan plan_offload_vram(const WeightPlan& wp, const Qwen35Hparams& 
     if (lim.vram_cap_bytes > 0) usable = std::min(usable, lim.vram_cap_bytes);
     p.usable_vram_bytes = usable;
 
-    p.prefill_chunk = choose_prefill_chunk(lim.max_ctx, usable, lim.requested_prefill_chunk);
+    p.prefill_chunk = choose_prefill_chunk(lim.max_ctx, usable, lim.requested_prefill_chunk, lim.has_watchdog);
     p.prefill_pool_bytes = estimate_prefill_pool_bytes(h, p.prefill_chunk, wp.expert_bytes);
     const size_t static_pf = (p.prefill_chunk > 0) ? p.prefill_pool_bytes : 0;
     const size_t mtp_b = lim.enable_mtp ? estimate_mtp_vram(wp, h, sl, lim.seqs, lim.max_ctx) : 0;

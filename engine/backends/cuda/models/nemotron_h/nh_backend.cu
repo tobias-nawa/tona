@@ -13,6 +13,7 @@
 #include "backends/cuda/models/nemotron_h/nh_prefill.h"
 #include "backends/cuda/models/nemotron_h/nh_runner.h"
 #include "backends/cuda/models/nemotron_h/nh_weights.h"
+#include "backends/cuda/vram_tick.h"
 #include "base/env.h"
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
@@ -37,6 +38,9 @@ OffloadLimits nh_read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs, s
     lim.max_ctx = max_ctx;
     lim.seqs = seqs;
     lim.free_ram_bytes = static_cast<size_t>(std::max(0.0, backend::free_ram_bytes()));
+    lim.total_ram_bytes = static_cast<size_t>(std::max(0.0, backend::total_ram_bytes()));
+    lim.priority = backend::priority();
+    lim.has_watchdog = dev.has_watchdog;
     lim.free_vram = effective_free_vram(dev.free_vram, dev.total_vram, lim.free_ram_bytes, dev.integrated);
     lim.reserve_vram =
         cuda_startup_reserve_bytes(lim.free_vram, dev.total_vram, dev.has_watchdog, dev.integrated) + extra_reserve;
@@ -81,6 +85,7 @@ public:
         if (op.base.prefill_chunk > 0) {
             pf_ = std::make_unique<NhPrefillEngine>(m, *w_, op.base.prefill_chunk, max_ctx_, run_->stream());
         }
+        vram_tick_.init(dev_);
         pass_costs_ = cuda_pass_costs_nemotron_h(dev_.bw_gbps, w_->pinned_bytes() == 0, w_->experts_pinned());
         info_.name = dev_.arch_name;
         info_.vram_bytes = w_->total_bytes() + run_->allocated_bytes() + (pf_ ? pf_->allocated_bytes() : 0) +
@@ -159,6 +164,8 @@ public:
     int seqs() const override { return run_->seqs(); }
     int slot() const override { return run_->slot(); }
     void use_slot(int s) override { run_->use_slot(s); }
+    bool vram_tick() override { return vram_tick_.tick(info_.vram_bytes, run_->stream()); }
+    bool take_park_request() override { return vram_tick_.take_park_request(); }
 
     void draft(int m, const float* emb, int nb) override {
         if (!drafter_) nh_unsupported("the DFlash drafter");
@@ -240,6 +247,7 @@ private:
     std::unique_ptr<NhDrafter> drafter_;
     PinnedBuf snap_ring_;
     bool has_ring_ = false;
+    CudaVramTicker vram_tick_;
     backend::PassCosts pass_costs_{};
     backend::Info info_;
     backend::Stats stats_;

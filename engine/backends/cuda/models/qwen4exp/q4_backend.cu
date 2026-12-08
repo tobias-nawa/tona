@@ -11,6 +11,7 @@
 #include "backends/cuda/models/qwen4exp/q4_prefill.h"
 #include "backends/cuda/models/qwen4exp/q4_runner.h"
 #include "backends/cuda/models/qwen4exp/q4_weights.h"
+#include "backends/cuda/vram_tick.h"
 #include "base/env.h"
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
@@ -30,6 +31,9 @@ OffloadLimits q4_read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs) {
     lim.max_ctx = max_ctx;
     lim.seqs = seqs;
     lim.free_ram_bytes = static_cast<size_t>(std::max(0.0, backend::free_ram_bytes()));
+    lim.total_ram_bytes = static_cast<size_t>(std::max(0.0, backend::total_ram_bytes()));
+    lim.priority = backend::priority();
+    lim.has_watchdog = dev.has_watchdog;
     lim.free_vram = effective_free_vram(dev.free_vram, dev.total_vram, lim.free_ram_bytes, dev.integrated);
     lim.reserve_vram = cuda_startup_reserve_bytes(lim.free_vram, dev.total_vram, dev.has_watchdog, dev.integrated);
     const double vram_gb = backend::vram_limit_gb();
@@ -66,6 +70,7 @@ public:
             pf_ = std::make_unique<Q4PrefillEngine>(m, *w_, op.prefill_chunk, max_ctx_, run_->stream(),
                                                     Q4PfPlan{op.ring_depth, op.ring_experts, op.sweep_chunks});
         }
+        vram_tick_.init(dev_);
         pass_costs_ = cuda_pass_costs_qwen4exp(w_->resident(), dev_.bw_gbps);
         info_.name = dev_.arch_name;
         info_.vram_bytes = w_->total_bytes() + run_->allocated_bytes() + (pf_ ? pf_->allocated_bytes() : 0);
@@ -141,6 +146,8 @@ public:
     int seqs() const override { return run_->seqs(); }
     int slot() const override { return run_->slot(); }
     void use_slot(int s) override { run_->use_slot(s); }
+    bool vram_tick() override { return vram_tick_.tick(info_.vram_bytes, run_->stream()); }
+    bool take_park_request() override { return vram_tick_.take_park_request(); }
 
     void draft(int, const float*, int) override { q4_unsupported("the DFlash drafter"); }
     const float* draft_logits() const override { return nullptr; }
@@ -192,6 +199,7 @@ private:
     std::unique_ptr<Q4Weights> w_;
     std::unique_ptr<Q4Runner> run_;
     std::unique_ptr<Q4PrefillEngine> pf_;
+    CudaVramTicker vram_tick_;
     backend::PassCosts pass_costs_{};
     backend::Info info_;
     backend::Stats stats_;

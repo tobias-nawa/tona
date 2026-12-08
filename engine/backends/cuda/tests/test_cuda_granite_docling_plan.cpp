@@ -222,6 +222,10 @@ void test_vram_planning_8gb_16gb_24gb() {
     const size_t usable_16g = 16 * kGiB - kReserve;
     const size_t usable_24g = 24 * kGiB - kReserve;
     EXPECT(gd::gd_prefill_chunk(usable_16g, kW2B + v2b, h2b, true) == 2048);
+    // Under Windows WDDM watchdog, auto chunk caps at <= 1024 (<= 512 on <= 8 GB VRAM).
+    EXPECT(gd::gd_prefill_chunk(usable_8g, kW500 + v500, h500, true, true) == 512);
+    EXPECT(gd::gd_prefill_chunk(usable_16g, kW2B + v2b, h2b, true, true) == 1024);
+    EXPECT(gd::gd_prefill_chunk(usable_24g, kW2B + v2b, h2b, true, true) == 1024);
     EXPECT(gd::gd_fit_context(h2b, {usable_16g, kW2B, v2b, 2048, true, 0}) == static_cast<int64_t>(h2b.native_context));
     EXPECT(gd::gd_fit_context(h2b, {usable_24g, kW2B, v2b, 2048, true, 0}) == static_cast<int64_t>(h2b.native_context));
     EXPECT(gd::gd_fit_context(h2b, {usable_24g, kW2B, v2b, 2048, true, 8192}) == 8192);

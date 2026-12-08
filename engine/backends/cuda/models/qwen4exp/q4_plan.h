@@ -65,10 +65,14 @@ inline size_t estimate_q4_mtp_vram(size_t mtp_weights_bytes, const WeightPlan& w
 
 // The staging buffers of the host experts that miss the ring. With sweeps they sit outside the phase memory: the
 // attention half of the next chunk runs over the phases while the experts of the one before are staged.
-inline size_t stage_b_of(size_t expert_bytes) { return 2 * 8 * (((2 * expert_bytes + 255) & ~size_t{255}) + 768); }
+inline size_t stage_b_of(size_t expert_bytes) {
+    return size_t{2} * 8 * (((2 * expert_bytes + 255) & ~size_t{255}) + 768);
+}
 
 // The same buffers as the engine carves them (kQ4StageBatch experts of the stage stride, twice)
-inline size_t stage_apart_bytes(size_t expert_bytes) { return 2 * 16 * (expert_bytes + expert_bytes / 3 + 4096); }
+inline size_t stage_apart_bytes(size_t expert_bytes) {
+    return size_t{2} * 16 * (expert_bytes + expert_bytes / 3 + 4096);
+}
 
 inline size_t estimate_q4_prefill_pool_bytes(const Hparams& h, int chunk, int64_t max_ctx, size_t expert_bytes,
                                              int sweep) {
@@ -127,10 +131,11 @@ inline int choose_q4_sweep(const Hparams& h, int chunk, size_t usable, int64_t m
     return static_cast<int>(std::clamp<int64_t>(static_cast<int64_t>(usable / 64 / per), 1, cap));
 }
 
-inline int choose_q4_prefill_chunk(int64_t max_ctx, size_t usable, int req_ch) {
+inline int choose_q4_prefill_chunk(int64_t max_ctx, size_t usable, int req_ch, bool has_watchdog = false) {
     if (req_ch < 0) return 0;
     const int64_t cap = std::max<int64_t>(64, std::min<int64_t>(4096, max_ctx));
-    const int64_t auto_sz = (usable >= (48ull << 30)) ? 2048 : (usable >= (8ull << 30) ? 1024 : 512);
+    int64_t auto_sz = (usable >= (48ull << 30)) ? 2048 : (usable >= (8ull << 30) ? 1024 : 512);
+    if (has_watchdog) auto_sz = std::min<int64_t>(auto_sz, usable < (9ull << 30) ? 512 : 1024);
     const int64_t want = (req_ch > 0) ? req_ch : auto_sz;
     return static_cast<int>(std::clamp<int64_t>(want, 64, cap));
 }
@@ -174,7 +179,7 @@ inline OffloadPlan plan_q4_offload_vram(const WeightPlan& wp, const Hparams& h, 
     if (lim.vram_cap_bytes > 0) usable = std::min(usable, lim.vram_cap_bytes);
     p.usable_vram_bytes = usable;
 
-    p.prefill_chunk = choose_q4_prefill_chunk(lim.max_ctx, usable, lim.requested_prefill_chunk);
+    p.prefill_chunk = choose_q4_prefill_chunk(lim.max_ctx, usable, lim.requested_prefill_chunk, lim.has_watchdog);
     const size_t pf_res =
         (p.prefill_chunk > 0) ? estimate_q4_prefill_pool_bytes(h, p.prefill_chunk, lim.max_ctx, wp.expert_bytes, 1) : 0;
     const size_t mtp_b = lim.enable_mtp ? estimate_q4_mtp_vram(mtp_weights_bytes, wp, h, sl, lim.seqs, lim.max_ctx) : 0;

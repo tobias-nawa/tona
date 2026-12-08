@@ -51,10 +51,12 @@ constexpr int kMaxPass = kIkMaxPass;  // the buffers are sized for it by warm_up
 struct IkCapGuard {
     cudaStream_t s;
     IkProf& p;
+    bool& cap;
     cudaGraph_t g = nullptr;
     bool active = false;
     ~IkCapGuard() {
         if (active) {
+            cap = false;
             p.suspend(false);
             cudaStreamEndCapture(s, &g);
         }
@@ -76,7 +78,7 @@ struct IkFp8Mat {
 
 struct IkForward::Impl {
     Impl(const Inkling2LoopModel& model, int64_t max_ctx, int max_pass, int vram_experts = -1,
-         std::vector<int> vram_experts_by_layer = {});
+         std::vector<int> vram_experts_by_layer = {}, int wddm_flush_stride = 0);
     ~Impl();
     void reset();
 
@@ -182,7 +184,8 @@ struct IkForward::Impl {
     std::map<int, cudaGraphExec_t> graph_narrow;  // narrow passes (n <= 8), keyed by n * 16 + n_log
     std::map<int, cudaGraphExec_t> graph_wide;    // a chunk of a size on the list (0 logits), by tokens
     int max_pass;                                 // the widest pass: sizes buffers and the ring of the local layers
-    bool use_graph = true, warmed = false;
+    int wddm_flush_stride = 0;                    // >0 under WDDM watchdog: flush stream every N visits on wide pass
+    bool use_graph = true, warmed = false, capturing = false;
     bool wide_pass = false;  // the pass in flight has more than 8 tokens: GEMMs on F16 activations
     DevBuf pos_dev, saved, hist_mark;
     PinnedBuf host_rows, host_taus, host_pos, host_logits;

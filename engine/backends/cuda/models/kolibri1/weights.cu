@@ -174,12 +174,15 @@ void KolibriWeights::setup_host_experts(const Kolibri1Model& m) {
             std::memcpy(base + off, s.gate_exps->data, s.gate_exps->bytes);
             dst.gate = base + off;
             off += align256(s.gate_exps->bytes);
+            m.gguf().drop(*s.gate_exps);
             std::memcpy(base + off, s.up_exps->data, s.up_exps->bytes);
             dst.up = base + off;
             off += align256(s.up_exps->bytes);
+            m.gguf().drop(*s.up_exps);
             std::memcpy(base + off, s.down_exps->data, s.down_exps->bytes);
             dst.down = base + off;
             off += align256(s.down_exps->bytes);
+            m.gguf().drop(*s.down_exps);
         } else {
             dst.gate = static_cast<const uint8_t*>(s.gate_exps->data);
             dst.up = static_cast<const uint8_t*>(s.up_exps->data);
@@ -213,6 +216,11 @@ KolibriWeights::KolibriWeights(const Kolibri1Model& m, const KolibriOffloadPlan&
     for (uint32_t l = 0; l < m.hp().n_layer; ++l) upload_layer(m, l, off);
     stage_buf_.reset();
     setup_host_experts(m);
+    for (const TensorInfo& t : m.gguf().tensors()) {
+        if (plan_.base.resident || host_exps_buf_.as<uint8_t>() || t.name.find("_exps") == std::string::npos) {
+            m.gguf().drop(t);
+        }
+    }
 }
 
 }  // namespace tona::cuda::kolibri

@@ -14,6 +14,7 @@
 #include "backends/cuda/share_model.h"
 #include "backends/cuda/split_pick.h"
 #include "backends/cuda/tests/test_cuda_plan_nh.h"
+#include "backends/cuda/tests/test_cuda_stability.h"
 #include "testing/test_support.h"
 
 namespace {
@@ -157,7 +158,7 @@ void test_resident_and_offload_plan() {
     lim.seqs = 1;
     lim.free_vram = free_16g;
     lim.free_ram_bytes = 64ull * 1024 * 1024 * 1024;
-    const OffloadPlan op = plan_offload_vram(wp, l.n_dn ? hp : hp, l, lim);
+    const OffloadPlan op = plan_offload_vram(wp, hp, l, lim);
     EXPECT(op.dense_fits && !op.resident);
     EXPECT(op.slots_per_layer >= 170 && op.slots_per_layer < 256);
     EXPECT(op.pin_experts && op.host_embd && op.pinned_ram_bytes == wp.experts + wp.embedding);
@@ -388,7 +389,7 @@ void test_prefetch_gate() {
     g.tick(1, 4, t += 500.0);
     EXPECT(g.layer_ms(4) == before);
     g.tick(0, 4, t += 0.1);
-    g.tick(1, 2, t += 5.0);
+    g.tick(1, 2, t + 5.0);
     EXPECT(g.layer_ms(2) == 0.0 && g.layer_ms(4) == before);
 }
 
@@ -475,5 +476,6 @@ int main() {
         test_q4_resident_mtp_plan();
         test_plan_nh::test_nh_plan();
         test_cuda_adaptive_startup_reserve();
+        test_stability::run_all(ornith_hp());
     });
 }
