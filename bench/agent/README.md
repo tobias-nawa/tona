@@ -14,8 +14,20 @@ Suites (reported separately, never summed into one number without the per-suite 
 | `java`, `cpp`, `php`, `typescript`, `dart`, `bash` | one suite per language, the same method; the report has a row per suite and a "new languages (sum)" row. Data of `php`, `typescript`, `dart`, `bash` prepared by `bench/polyglot/prepare.py` (`java` and `cpp` use the Aider copy as it is), valid lists `valid-<lang>.txt` under `AGENT_LANGS_VALID` (default `/var/tmp/claude/poly-langs`) | `bench/polyglot/` with `--langs <lang>` |
 | `effort` | 23 own Python tasks with tests | `scripts/bench-effort.py` |
 | `json` | 32 tool-call prompts; valid JSON arguments | `bench/agent/toolcall32.py` |
+| `app_tools` | 24 natural-language DE/EN chat and notes cases (18 chat + 10 notes production schemas, multi-turn approval and chart flows, negative triggers) | `bench/agent/app_tools_eval.py` |
 
 Result files hold task ids and pass/fail only, no transcripts.
+
+## Running `app_tools_eval.py`
+
+Measure schema token overhead (`usage.prompt_tokens`) and deterministic tool-calling outcomes against any OpenAI-compatible server:
+
+```sh
+python3 bench/agent/app_tools_eval.py --url http://127.0.0.1:8080 --model <name> --out work/tmp/app-tools.json
+python3 bench/agent/app_tools_eval.py --mock --lang de   # offline dry run filtered by language
+```
+
+Each turn is graded without an LLM judge into `direct_pass`, `followup_pass`, `missed_tool`, `wrong_tool`, `bad_args`, or `false_positive`. Reports include per-language (`de` vs `en`) pass rates, German language-retention checks (flagging English slips after tool calls), and `visual_choice` (`chart`, `table`, `chart+table`, or `text_only`) on both 3-turn Puchheim weather approval cases (`weather_puchheim_explicit` and `weather_puchheim_implicit`).
 
 ## Fetching the data
 
