@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from audio_views import AUDIO
 from batch_jobs_views import BATCH_JOBS
+from calc_views import CALC
 from canvas_views import CANVAS
 from chart_views import CHARTS
 from compact_views import COMPACT
@@ -456,6 +457,7 @@ ALL = [
     *COMPACT,
     *SOURCES,
     *CANVAS,
+    *CALC,
     *CHARTS,
     *AUDIO,
     *WEB_SEARCH,

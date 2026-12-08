@@ -1,0 +1,96 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+package agent
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/tobias-nawa/tona/app/internal/canvas"
+	"github.com/tobias-nawa/tona/app/internal/engine"
+)
+
+func calculateTool() engine.Tool {
+	return tool(
+		"calculate",
+		"Evaluate a math formula exactly and show it in the chat calculator (leave expression empty to open it).",
+		`{"type":"object","properties":{`+
+			`"expression":{"type":"string","description":"Math formula (e.g. 2450 + 19%, sqrt(144) * 3, ans * 12). Leave empty to open."},`+
+			`"label":{"type":"string","description":"Optional short note for the calculation history."},`+
+			`"show_in_canvas":{"type":"boolean","description":"Show in the chat calculator (default: true)."}`+
+			`},"required":[]}`,
+	)
+}
+
+type calcToolArgs struct {
+	Expression   string `json:"expression"`
+	Label        string `json:"label"`
+	ShowInCanvas *bool  `json:"show_in_canvas"`
+}
+
+type calcToolOutput struct {
+	Expression string `json:"expression"`
+	Result     string `json:"result"`
+	BlockID    string `json:"block_id"`
+}
+
+func (c *Canvas) callCalculate(raw string) Result {
+	var a calcToolArgs
+	if len(raw) > canvas.MaxFileBytes || json.Unmarshal([]byte(raw), &a) != nil {
+		return fail("Calculation failed", "Error: send a valid JSON object for calculate.")
+	}
+	showInCanvas := a.ShowInCanvas == nil || *a.ShowInCanvas
+	expr := strings.TrimSpace(a.Expression)
+	label := strings.TrimSpace(a.Label)
+
+	if expr == "" {
+		return c.openEmptyCalculator(showInCanvas)
+	}
+	if !showInCanvas {
+		return c.evalInlineOnly(expr)
+	}
+	b, entry, err := c.Store.RecordCalc(c.Chat, canvas.Model, expr, label)
+	if err != nil {
+		return fail("Calculation failed: "+err.Error(), "Error: "+err.Error())
+	}
+	out, _ := json.Marshal(calcToolOutput{Expression: entry.Expression, Result: entry.Result, BlockID: b.ID})
+	return Result{
+		Text:    string(out),
+		Summary: fmt.Sprintf("Calculated %s = %s", entry.Expression, entry.Result),
+		Changed: true,
+	}
+}
+
+func (c *Canvas) openEmptyCalculator(showInCanvas bool) Result {
+	if !showInCanvas {
+		return fail("Calculation failed", "Error: give a math expression to evaluate.")
+	}
+	b, _, err := c.Store.RecordCalc(c.Chat, canvas.Model, "", "")
+	if err != nil {
+		return canvasProblem("Opening the calculator", err)
+	}
+	out, _ := json.Marshal(calcToolOutput{Expression: b.Content.Expression, Result: b.Content.Result, BlockID: b.ID})
+	return Result{
+		Text:    string(out),
+		Summary: "Opened the calculator on the canvas",
+		Changed: true,
+	}
+}
+
+func (c *Canvas) evalInlineOnly(expr string) Result {
+	var prev *float64
+	if c.Store != nil {
+		prev, _ = c.Store.LastCalcAnswer(c.Chat)
+	}
+	_, formatted, err := canvas.EvalCalc(expr, prev)
+	if err != nil {
+		return fail("Calculation failed: "+err.Error(), "Error: "+err.Error())
+	}
+	out, _ := json.Marshal(calcToolOutput{Expression: expr, Result: formatted})
+	return Result{
+		Text:    string(out),
+		Summary: fmt.Sprintf("Calculated %s = %s", expr, formatted),
+		Changed: false,
+	}
+}

@@ -143,6 +143,7 @@ func (c *Canvas) Tools() []engine.Tool {
 			obj(str("query", "Optional substring filter."))),
 		tool("read_source", "Read the extracted text of a source by id.", obj(idProp, "id")),
 	}
+	list = append(list, calculateTool())
 	list = append(list, chartTools()...)
 	if c.Documents != nil {
 		list = append(list, queryDocumentsTool())
@@ -183,6 +184,8 @@ func (c *Canvas) CallWithContext(ctx context.Context, name, raw string, emit Emi
 
 func (c *Canvas) callSpecial(name, raw string) (Result, bool) {
 	switch name {
+	case "calculate":
+		return c.callCalculate(raw), true
 	case "query_documents":
 		return c.queryDocuments(raw), true
 	case "inspect_spreadsheet":
@@ -258,7 +261,7 @@ func (c *Canvas) list() Result {
 
 var typeNames = map[string]string{
 	canvas.Text: "text", canvas.Table: "table", canvas.Chart: "chart", canvas.Image: "image", canvas.Audio: "audio",
-	canvas.Transcript: "transcript", canvas.KeyPoints: "key points",
+	canvas.Transcript: "transcript", canvas.KeyPoints: "key points", canvas.Calculator: "calculator",
 }
 
 func (c *Canvas) add(typ string, a canvasArgs) Result {
