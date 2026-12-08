@@ -156,7 +156,7 @@ func (s *Store) applyExtraction(ctx context.Context, d *Document, fullText strin
 	d.DeadlineCalc = ""
 	d.DuplicateOf, d.DuplicateKind, d.DuplicateScore = "", "", 0
 
-	if s.Extractor != nil && strings.TrimSpace(fullText) != "" {
+	if s.Extractor != nil && strings.TrimSpace(fullText) != "" && !extract.IsArchive(d.OrigName) {
 		if resp, err := s.Extractor.Extract(ctx, ExtractRequest{
 			OrigName: d.OrigName, Pages: d.Pages, Schemas: schemas, KnownSenders: s.KnownSenders(20),
 		}); err == nil {

@@ -94,8 +94,8 @@ func (s *Store) extractDocPages(ctx context.Context, origName string, data []byt
 		pages, meta, err := s.transcribeAudioPages(ctx, origName, data)
 		return pages, meta, err
 	}
-	cat := extract.CategoryOf(origName)
-	if cat == extract.CategoryOffice || cat == extract.CategoryStructured || cat == extract.CategoryImage {
+	cat := extract.CategoryOfBytes(origName, data)
+	if cat == extract.CategoryOffice || cat == extract.CategoryStructured || cat == extract.CategoryImage || cat == extract.CategoryArchive {
 		res, err := extract.Extract(ctx, origName, data)
 		if err != nil {
 			if errors.Is(err, extract.ErrPasswordProtected) {

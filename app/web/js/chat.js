@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT
 // The chat in the middle: messages, live streaming, prefill indicator, compaction, and non-blocking message queue.
 // Text is set with textContent only, so model output can never become markup.
-import { api, notesApi, send } from "./api.js";
-import { saveChatNote, userActions, welcomeScreen } from "./chat-actions.js";
+import { api, canvasApi, notesApi, send } from "./api.js";
+import { saveChatNote, sendChatToCanvas, userActions, welcomeScreen } from "./chat-actions.js";
 import { CompactRecovery, compactDivider } from "./chat-compact.js";
 import { MessageQueue } from "./chat-queue.js";
 import { messageNode, noteNameFrom, ranLine } from "./chat-render.js";
@@ -169,6 +169,10 @@ export class ChatView {
     return saveChatNote(notesApi, noteNameFrom(this.chatTitle, content), content, this.cb.noteSaved, (m) => this.notice(m));
   }
 
+  sendToCanvas(content) {
+    return sendChatToCanvas(canvasApi, () => this.activeChatId || this.cb.ensureChat(), content, () => this.cb.canvas?.changed(), (m) => this.notice(m));
+  }
+
   msgOpts(chatId, idx, canRegenerate, isLastUser = false) {
     return {
       isLastUser,
@@ -178,6 +182,7 @@ export class ChatView {
       onEdit: (text) => this.editPrompt(text),
       onRegenerate: () => this.regenerate(),
       onSaveNote: (text) => this.saveToNotes(text),
+      onSendCanvas: (text) => this.sendToCanvas(text),
       onOpenSource: (id) => this.cb.openSource?.(id),
       onWebSettings: () => this.cb.onWebSettings?.(),
       onNotice: (m) => this.notice(m),

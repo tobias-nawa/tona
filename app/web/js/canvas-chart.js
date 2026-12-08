@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Interactive SVG renderer for Canvas chart blocks (strict CSP: createElementNS only, zero innerHTML or inline styles).
+import { createCrosshair, createTooltip, wireDatum } from "./canvas-chart-tip.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -132,23 +133,6 @@ function seriesClass(idx, custom) {
   return custom ? "" : `chart-s${idx % 6}`;
 }
 
-function wireDatum(node, readout, text) {
-  const show = () => {
-    readout.textContent = text;
-    node.classList.add("is-active");
-  };
-  const hide = () => {
-    node.classList.remove("is-active");
-  };
-  node.setAttribute("tabindex", "0");
-  node.setAttribute("role", "img");
-  node.setAttribute("aria-label", text);
-  node.addEventListener("mouseenter", show);
-  node.addEventListener("focus", show);
-  node.addEventListener("mouseleave", hide);
-  node.addEventListener("blur", hide);
-}
-
 function drawYGrid(svg, sc, lay) {
   const mapY = (v) => lay.y + lay.h - ((v - sc.min) / (sc.max - sc.min || 1)) * lay.h;
   for (const t of sc.ticks) {
@@ -191,6 +175,7 @@ function drawBar(svg, ch, readout) {
   const groupW = lay.w / Math.max(1, cats.length);
   const pad = groupW * 0.16;
   const barW = Math.max(5, (groupW - 2 * pad) / Math.max(1, series.length) - 2);
+  const hits = [];
   cats.forEach((cat, ci) => {
     const gx = lay.x + ci * groupW + pad;
     series.forEach((s, si) => {
@@ -198,9 +183,10 @@ function drawBar(svg, ch, readout) {
       const vy = mapY(val);
       const yTop = Math.min(vy, zeroY);
       const bh = Math.max(1.5, Math.abs(vy - zeroY));
+      const bx = gx + si * (barW + 2);
       const attrs = {
         class: `chart-bar ${seriesClass(si, s.custom)}`.trim(),
-        x: (gx + si * (barW + 2)).toFixed(1),
+        x: bx.toFixed(1),
         y: yTop.toFixed(1),
         width: barW.toFixed(1),
         height: bh.toFixed(1),
@@ -210,13 +196,27 @@ function drawBar(svg, ch, readout) {
         attrs.fill = s.color;
       }
       const rect = svgEl("rect", attrs);
-      const label = `${cat} · ${s.name}: ${formatValue(val, unit)}`;
+      const valText = formatValue(val, unit);
+      const label = `${cat} · ${s.name}: ${valText}`;
       rect.append(svgEl("title", {}, label));
-      wireDatum(rect, readout, label);
       svg.append(rect);
+      hits.push({
+        node: rect,
+        label,
+        tip: {
+          x: bx + barW / 2,
+          y: yTop + Math.min(bh / 2, 18),
+          title: cat,
+          rows: [{ label: `${s.name}: ${valText}`, cls: seriesClass(si, s.custom), color: s.custom ? s.color : "", active: true }],
+        },
+      });
     });
     drawXLabel(svg, cat, lay.x + (ci + 0.5) * groupW, lay.y + lay.h + 17, cats.length);
   });
+  const tip = createTooltip(svg, { w, h });
+  for (const item of hits) {
+    wireDatum(item.node, readout, item.label, () => tip.show(item.tip), () => tip.hide());
+  }
 }
 
 function drawLine(svg, ch, readout) {
@@ -231,8 +231,10 @@ function drawLine(svg, ch, readout) {
   const sc = computeScale(series, false);
   const mapY = drawYGrid(svg, sc, lay);
   svg.append(svgEl("line", { class: "chart-axis", x1: lay.x, y1: lay.y + lay.h, x2: lay.x + lay.w, y2: lay.y + lay.h }));
+  const crosshair = createCrosshair(svg, lay);
 
   const xAt = (i) => (cats.length <= 1 ? lay.x + lay.w / 2 : lay.x + (i * lay.w) / (cats.length - 1));
+  const hits = [];
   series.forEach((s, si) => {
     const pts = (s.values || []).map((v, ci) => `${xAt(ci).toFixed(1)},${mapY(v).toFixed(1)}`).join(" ");
     const lineAttrs = { class: `chart-line ${seriesClass(si, s.custom)}`.trim(), points: pts };
@@ -241,10 +243,12 @@ function drawLine(svg, ch, readout) {
     }
     svg.append(svgEl("polyline", lineAttrs));
     (s.values || []).forEach((val, ci) => {
+      const cx = xAt(ci);
+      const cy = mapY(val);
       const attrs = {
         class: `chart-point ${seriesClass(si, s.custom)}`.trim(),
-        cx: xAt(ci).toFixed(1),
-        cy: mapY(val).toFixed(1),
+        cx: cx.toFixed(1),
+        cy: cy.toFixed(1),
         r: "3.8",
       };
       if (s.custom && s.color) {
@@ -253,11 +257,21 @@ function drawLine(svg, ch, readout) {
       const pt = svgEl("circle", attrs);
       const label = `${cats[ci]} · ${s.name}: ${formatValue(val, unit)}`;
       pt.append(svgEl("title", {}, label));
-      wireDatum(pt, readout, label);
       svg.append(pt);
+      const rows = series.map((ser, idx) => ({
+        label: `${ser.name}: ${formatValue(ser.values?.[ci] ?? 0, unit)}`,
+        cls: seriesClass(idx, ser.custom),
+        color: ser.custom ? ser.color : "",
+        active: idx === si,
+      }));
+      hits.push({ node: pt, label, tip: { x: cx, y: cy, title: cats[ci], rows, crosshairX: cx } });
     });
   });
   cats.forEach((cat, ci) => drawXLabel(svg, cat, xAt(ci), lay.y + lay.h + 17, cats.length));
+  const tip = createTooltip(svg, { w, h }, crosshair);
+  for (const item of hits) {
+    wireDatum(item.node, readout, item.label, () => tip.show(item.tip), () => tip.hide());
+  }
 }
 
 function drawHorizontalBar(svg, ch, readout) {
@@ -285,6 +299,7 @@ function drawHorizontalBar(svg, ch, readout) {
   const groupH = lay.h / Math.max(1, cats.length);
   const pad = groupH * 0.16;
   const barH = Math.max(6, (groupH - 2 * pad) / Math.max(1, series.length) - 2);
+  const hits = [];
   cats.forEach((cat, ci) => {
     const gy = lay.y + ci * groupH + pad;
     const midY = lay.y + (ci + 0.5) * groupH + 3.5;
@@ -307,10 +322,20 @@ function drawHorizontalBar(svg, ch, readout) {
         attrs.fill = s.color;
       }
       const rect = svgEl("rect", attrs);
-      const label = `${cat} · ${s.name}: ${formatValue(val, unit)}`;
+      const valText = formatValue(val, unit);
+      const label = `${cat} · ${s.name}: ${valText}`;
       rect.append(svgEl("title", {}, label));
-      wireDatum(rect, readout, label);
       svg.append(rect);
+      hits.push({
+        node: rect,
+        label,
+        tip: {
+          x: xLeft + bw,
+          y: by + barH / 2,
+          title: cat,
+          rows: [{ label: `${s.name}: ${valText}`, cls: seriesClass(si, s.custom), color: s.custom ? s.color : "", active: true }],
+        },
+      });
       if (series.length <= 2) {
         svg.append(svgEl("text", {
           class: "chart-val",
@@ -320,6 +345,10 @@ function drawHorizontalBar(svg, ch, readout) {
       }
     });
   });
+  const tip = createTooltip(svg, { w, h });
+  for (const item of hits) {
+    wireDatum(item.node, readout, item.label, () => tip.show(item.tip), () => tip.hide());
+  }
 }
 
 function buildLegend(series) {

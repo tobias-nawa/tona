@@ -216,6 +216,35 @@ def test_thinking_effort_shots(env: Env) -> None:
     page.emulate_media(color_scheme="light")
 
 
+def test_ux_polish_shots(env: Env) -> None:
+    """Capture Light and Dark screenshots of syntax-highlighted code, inline line chart with tooltip, and key points."""
+    page = env.open()
+    page.fill("#input", "Show a short Python snippet to fetch a 5-day forecast from Open-Meteo.")
+    page.click("#send")
+    page.wait_for_selector("#messages .code-block .tok-kw", timeout=WAIT)
+    wait_until(lambda: page.locator("li.msg.assistant[aria-busy='true']").count() == 0, "python snippet finished")
+
+    page.fill("#input", "How is the weather looking over the next 5 days? Plot highs and lows.")
+    page.click("#send")
+    wait_text(page, "#messages", "5-day line chart")
+    wait_until(lambda: page.locator("li.msg.assistant[aria-busy='true']").count() == 0, "forecast turn finished")
+    if env.phone:
+        page.click("#canvas-open")
+        page.wait_for_selector("#canvas-sheet[open]", timeout=WAIT)
+        root = "#canvas-sheet"
+    else:
+        page.wait_for_selector("#canvas-pane .chart-svg .chart-point", timeout=WAIT)
+        root = "#canvas-pane"
+    page.locator(f"{root} .chart-svg .chart-point").nth(3).hover()
+    page.wait_for_selector(f"{root} .chart-tip:not([hidden])", timeout=WAIT)
+    settle()
+    env.shot(page, "ux-polish-light")
+    page.emulate_media(color_scheme="dark")
+    settle()
+    env.shot(page, "ux-polish-dark")
+    page.emulate_media(color_scheme="light")
+
+
 ALL = [
     test_sources,
     test_canvas,
@@ -228,4 +257,5 @@ ALL = [
     test_web_search_shots,
     test_scheduled_jobs_shots,
     test_thinking_effort_shots,
+    test_ux_polish_shots,
 ]

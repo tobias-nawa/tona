@@ -6,6 +6,7 @@ import { renderMarkdown } from "./markdown.js";
 import { day, facts, listNodes, pathText, usedNodes } from "./sources-view.js";
 
 const $ = (id) => document.getElementById(id);
+const ARCHIVE_EXT = /\.(zip|tar|tgz|gz|bz2|xz|7z|rar)$/i;
 
 function el(tag, cls, text) {
   const node = document.createElement(tag);
@@ -172,9 +173,10 @@ export class Sources {
     const view = $("src-view");
     view.classList.toggle("has-text", text !== null);
     if (text === null) {
-      view.replaceChildren(
-        el("p", "muted", "No text preview for this file type yet. The original is stored; use Open original to download it."),
-      );
+      const msg = ARCHIVE_EXT.test(src.name || "")
+        ? "Cannot open archives directly; stored in your library. Add a short description or tags so you can find it later."
+        : "No text preview for this file type yet. The original is stored; use Open original to download it.";
+      view.replaceChildren(el("p", "muted", msg));
     } else {
       view.replaceChildren(renderMarkdown(text, new Map(), () => null));
     }

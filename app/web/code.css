@@ -1,0 +1,77 @@
+/* Copyright the Tona contributors. */
+/* SPDX-License-Identifier: MIT */
+/* Warm-minimal editorial syntax highlighting tokens (WCAG AA+ in Light and Calm Studio Dark, zero neon slop). */
+
+:root {
+  --tok-kw: #0f3b3e;
+  --tok-str: #25684a;
+  --tok-com: #69707a;
+  --tok-num: #98491d;
+  --tok-fn: #0d6675;
+  --tok-type: #5a3d84;
+  --tok-key: #1e4d6c;
+  --tok-op: #525760;
+  --tok-add: #1a653d;
+  --tok-add-bg: rgba(26, 101, 61, 0.08);
+  --tok-del: #b3261e;
+  --tok-del-bg: rgba(179, 38, 30, 0.08);
+}
+
+:root[data-theme="dark"] {
+  --tok-kw: #5ec8e5;
+  --tok-str: #8fd19e;
+  --tok-com: #86909c;
+  --tok-num: #e3a869;
+  --tok-fn: #7ab8f5;
+  --tok-type: #c4a5e8;
+  --tok-key: #8bc5d9;
+  --tok-op: #9aa3ae;
+  --tok-add: #8fd19e;
+  --tok-add-bg: rgba(143, 209, 158, 0.12);
+  --tok-del: #f28b82;
+  --tok-del-bg: rgba(242, 139, 130, 0.12);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --tok-kw: #5ec8e5;
+    --tok-str: #8fd19e;
+    --tok-com: #86909c;
+    --tok-num: #e3a869;
+    --tok-fn: #7ab8f5;
+    --tok-type: #c4a5e8;
+    --tok-key: #8bc5d9;
+    --tok-op: #9aa3ae;
+    --tok-add: #8fd19e;
+    --tok-add-bg: rgba(143, 209, 158, 0.12);
+    --tok-del: #f28b82;
+    --tok-del-bg: rgba(242, 139, 130, 0.12);
+  }
+}
+
+.code-block .tok-kw { color: var(--tok-kw); font-weight: 500; }
+.code-block .tok-str { color: var(--tok-str); }
+.code-block .tok-com { color: var(--tok-com); font-style: italic; }
+.code-block .tok-num { color: var(--tok-num); }
+.code-block .tok-fn { color: var(--tok-fn); }
+.code-block .tok-type { color: var(--tok-type); }
+.code-block .tok-key { color: var(--tok-key); }
+.code-block .tok-op { color: var(--tok-op); font-weight: 500; }
+.code-block .tok-add { color: var(--tok-add); background: var(--tok-add-bg); display: inline-block; min-width: 100%; }
+.code-block .tok-del { color: var(--tok-del); background: var(--tok-del-bg); display: inline-block; min-width: 100%; }
+
+/* Subtle hover/focus reveal for the Send-to-canvas action on desktop; always visible on touch/phone. */
+.msg-act-canvas {
+  opacity: 0;
+  transition: opacity 120ms ease, background-color 110ms ease, color 110ms ease;
+}
+.msg.assistant:hover .msg-act-canvas,
+.msg.assistant:focus-within .msg-act-canvas,
+.msg-act-canvas:focus-visible,
+.msg-act-canvas.is-flashing {
+  opacity: 1;
+}
+
+@media (hover: none), (max-width: 760px) {
+  .msg-act-canvas { opacity: 1; }
+}

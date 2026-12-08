@@ -54,6 +54,7 @@ export function ranLine(summary, failed) {
 function messageBody(m, streaming, marks) {
   if (m.role === "assistant" && !streaming) {
     const body = el("div", "md");
+    body.dir = "auto";
     body.append(renderMarkdown(m.content || "", EMPTY_LINKS, () => {}));
     if (marks && marks.can()) {
       linkTimeMarks(body, marks.jump);
@@ -62,18 +63,25 @@ function messageBody(m, streaming, marks) {
   }
   if (m.role === "user") {
     const bubble = el("div", "user-bubble");
+    bubble.dir = "auto";
     if (m.attachments && m.attachments.length > 0) {
       bubble.append(renderSentChips(m.attachments));
     }
     if (m.content) {
-      bubble.append(el("span", "", m.content));
+      const span = el("span", "", m.content);
+      span.dir = "auto";
+      bubble.append(span);
     }
     return bubble;
   }
   if (m.role === "assistant" && streaming) {
-    return el("div", "md stream-text");
+    const body = el("div", "md stream-text");
+    body.dir = "auto";
+    return body;
   }
-  return el("span", "", m.content || "");
+  const fallback = el("span", "", m.content || "");
+  fallback.dir = "auto";
+  return fallback;
 }
 
 function messageActionRow(m, opts) {

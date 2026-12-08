@@ -12,7 +12,7 @@ import (
 
 // extractXML reads any XML file safely and extracts deterministic fields for XRechnung / ZUGFeRD (CII) and UBL e-invoices.
 func extractXML(data []byte) (*Result, error) {
-	x := newSafeXML(data)
+	x := newSafeXML([]byte(DecodeTextBytes(data)))
 	st := &xmlExtractor{}
 	for {
 		tok, err := x.next()

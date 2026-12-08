@@ -204,7 +204,7 @@ func sheetFromRows(name string, rows [][]string) Sheet {
 }
 
 func parseCSV(data []byte, forceTab bool) ([][]string, error) {
-	clean := bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf})
+	clean := []byte(extract.DecodeTextBytes(data))
 	sep := ','
 	if forceTab {
 		sep = '\t'

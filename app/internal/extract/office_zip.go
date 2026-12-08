@@ -158,6 +158,10 @@ func newSafeXML(data []byte) *safeXML {
 	d := xml.NewDecoder(bytes.NewReader(data))
 	d.Strict = true
 	d.Entity = map[string]string{}
+	// Callers decode bytes to UTF-8 via DecodeTextBytes before parsing; accept declared encoding headers as UTF-8.
+	d.CharsetReader = func(_ string, input io.Reader) (io.Reader, error) {
+		return input, nil
+	}
 	return &safeXML{dec: d}
 }
 

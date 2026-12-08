@@ -165,7 +165,7 @@ func readEPUBSpine(a *safeArchive, opfPath string, pkg epubOPF) ([]Page, error) 
 		if err != nil {
 			return nil, err
 		}
-		txt := htmlToText(string(raw))
+		txt := htmlBytesToText(raw)
 		if txt == "" {
 			continue
 		}

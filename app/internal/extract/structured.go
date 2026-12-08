@@ -8,18 +8,22 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"unicode/utf8"
 )
 
 func extractStructured(ext, filename string, data []byte) (*Result, error) {
-	clean := bytes.TrimPrefix(data, []byte{0xEF, 0xBB, 0xBF})
-	if !utf8.Valid(clean) || bytes.IndexByte(clean, 0) >= 0 {
-		return nil, errors.New("file is not valid UTF-8 text")
+	if !HasUTF16BOM(data) && bytes.IndexByte(data, 0) >= 0 {
+		return nil, errors.New("file is not plain text")
+	}
+	text := DecodeTextBytes(data)
+	clean := []byte(text)
+	mime := MimeOf(filename)
+	if mime == "application/octet-stream" {
+		mime = "text/plain"
 	}
 	switch ext {
 	case ".html", ".htm":
-		txt := htmlToText(string(clean))
-		return &Result{Category: CategoryStructured, Mime: MimeOf(filename), Pages: []Page{{N: 1, Text: clipText(txt, maxExtractedText)}}}, nil
+		txt := htmlToText(text)
+		return &Result{Category: CategoryStructured, Mime: mime, Pages: []Page{{N: 1, Text: clipText(txt, maxExtractedText)}}}, nil
 	case ".xml":
 		return extractXML(clean)
 	case ".json":
@@ -27,14 +31,14 @@ func extractStructured(ext, filename string, data []byte) (*Result, error) {
 	case ".jsonl":
 		return extractJSONL(clean, filename)
 	case ".ics":
-		return extractICS(string(clean), filename)
+		return extractICS(text, filename)
 	case ".vcf":
-		return extractVCF(string(clean), filename)
+		return extractVCF(text, filename)
 	case ".yaml", ".yml", ".toml":
-		return extractConfigKV(ext, string(clean), filename)
+		return extractConfigKV(ext, text, filename)
 	default:
-		txt := clipText(string(clean), maxExtractedText)
-		return &Result{Category: CategoryStructured, Mime: MimeOf(filename), Pages: splitFormFeedPages(txt)}, nil
+		txt := clipText(text, maxExtractedText)
+		return &Result{Category: CategoryStructured, Mime: mime, Pages: splitFormFeedPages(txt)}, nil
 	}
 }
 

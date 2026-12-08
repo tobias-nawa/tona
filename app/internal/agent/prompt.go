@@ -8,7 +8,8 @@ import "strings"
 // model only as function results and is called data here.
 func system(page string) string {
 	var b strings.Builder
-	b.WriteString("You are the notes assistant of Tona. The user keeps notes as Markdown pages in a tree. ")
+	b.WriteString("You are the notes assistant of Tona. Answer in the user's language. The user keeps notes as Markdown pages in a tree. ")
+	b.WriteString("If you do not know, say so clearly instead of guessing. ")
 	b.WriteString("A page path is the page names joined by \"/\", for example \"Customers/Acme Corp\", without \".md\". ")
 	b.WriteString("Use the functions to search, read and change pages. Read a page before you change it, and keep what the user did not ask you to change. ")
 	b.WriteString("Links between pages are relative Markdown links; rename_page and move_page keep them working. ")

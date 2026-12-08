@@ -145,11 +145,26 @@ func mustDirs(t *testing.T, dir string) []string {
 
 func TestTextVersionOnlyForValidText(t *testing.T) {
 	s, _ := open(t)
-	if add(t, s, "bin.txt", "a\x00b").HasText || add(t, s, "latin.txt", "caf\xe9").HasText {
-		t.Error("binary or non-UTF-8 text got a text version")
+	if add(t, s, "bin.txt", "a\x00b").HasText {
+		t.Error("binary file with NUL byte got a text version")
+	}
+	latin := add(t, s, "latin.txt", "caf\xe9")
+	if !latin.HasText {
+		t.Fatal("Windows-1252 / Latin-1 text has no text version")
+	}
+	got, err := s.Text(latin.ID)
+	if err != nil || got != "café" {
+		t.Errorf("latin.txt decoded to %q (%v), want %q", got, err, "café")
 	}
 	if !add(t, s, "ok.MD", "caf\u00e9").HasText {
 		t.Error("UTF-8 Markdown has no text version")
+	}
+	if add(t, s, "bundle.zip", "PK\x03\x04not-extracted").HasText {
+		t.Error("archive got a text version instead of staying read-only")
+	}
+	mk := add(t, s, "Makefile", "all:\n\techo hello\n")
+	if !mk.HasText {
+		t.Error("Makefile did not get a text version via text sniffing")
 	}
 }
 

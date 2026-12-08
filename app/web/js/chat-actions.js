@@ -34,6 +34,10 @@ const ICONS = {
   edit: () => svgIcon([
     { tag: "path", attrs: { d: "M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" } },
   ]),
+  canvas: () => svgIcon([
+    { tag: "path", attrs: { d: "M5 12h14" } },
+    { tag: "path", attrs: { d: "m12 5 7 7-7 7" } },
+  ]),
 };
 
 function actionButton(icon, label, onClick) {
@@ -65,7 +69,7 @@ export function copyText(text) {
 }
 
 // assistantActions returns the quiet action row under an assistant answer.
-export function assistantActions(text, { canRegenerate = false, onRegenerate, onSaveNote }) {
+export function assistantActions(text, { canRegenerate = false, onRegenerate, onSaveNote, onSendCanvas }) {
   const row = document.createElement("div");
   row.className = "msg-acts";
   row.append(
@@ -89,6 +93,21 @@ export function assistantActions(text, { canRegenerate = false, onRegenerate, on
     row.append(
       actionButton(ICONS.retry, "Regenerate", () => onRegenerate()),
     );
+  }
+  if (onSendCanvas) {
+    const btn = actionButton(ICONS.canvas, "Send to canvas", async (b, label) => {
+      b.disabled = true;
+      const ok = await onSendCanvas(text);
+      b.disabled = false;
+      if (ok) {
+        b.classList.add("is-flashing");
+        flashLabel(label, "Sent to canvas", 1800);
+        clearTimeout(b._canvasFlash);
+        b._canvasFlash = setTimeout(() => b.classList.remove("is-flashing"), 1850);
+      }
+    });
+    btn.classList.add("msg-act-canvas");
+    row.append(btn);
   }
   return row;
 }
@@ -119,6 +138,57 @@ export function welcomeScreen() {
   p.textContent = `Attach images, spreadsheets, or audio, or press ${shortcut} to search.`;
   li.append(h, p);
   return li;
+}
+
+// canvasTitleFrom derives a short block title from the first heading or sentence of an assistant message.
+export function canvasTitleFrom(content) {
+  const lines = String(content || "").replace(/\r\n?/g, "\n").split("\n");
+  let first = "";
+  let inFence = false;
+  for (const raw of lines) {
+    const t = raw.trim();
+    if (/^(`{3,}|~{3,})/.test(t)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence || !t) {
+      continue;
+    }
+    const h = /^#{1,6}\s+(.+?)\s*#*$/.exec(t);
+    if (h) {
+      first = h[1];
+      break;
+    }
+    if (!first) {
+      first = t;
+    }
+  }
+  const clean = first
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/^[-*+>\d.)\s]+/, "")
+    .replace(/[`*_~#]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const sentence = clean.split(/(?<=[.!?])\s+/)[0] || clean;
+  const clipped = sentence.length > 56 ? `${sentence.slice(0, 55).trimEnd()}…` : sentence;
+  return clipped || "Chat note";
+}
+
+// sendChatToCanvas creates a new Canvas text block from an assistant reply without an extra LLM call.
+export async function sendChatToCanvas(canvasApi, ensureChat, content, onSent, onError) {
+  try {
+    const chatId = await ensureChat();
+    if (!chatId) {
+      return false;
+    }
+    const title = canvasTitleFrom(content);
+    await canvasApi.add(chatId, { type: "text", title, content: { text: content }, after: "" });
+    await onSent?.();
+    return true;
+  } catch (err) {
+    onError?.(err.message || String(err));
+    return false;
+  }
 }
 
 // saveChatNote persists an assistant answer into Notes, adding a time suffix on name collision.

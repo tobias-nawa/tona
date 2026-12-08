@@ -19,6 +19,11 @@ var htmlBlockTags = map[string]bool{
 	"h1": true, "h2": true, "h3": true, "h4": true, "h5": true, "h6": true,
 }
 
+// htmlBytesToText decodes HTML/XHTML bytes (UTF-8, UTF-16 BOM, or Win-1252) and strips markup to readable text.
+func htmlBytesToText(data []byte) string {
+	return htmlToText(DecodeTextBytes(data))
+}
+
 // htmlToText strips scripts, styles, comments, and tags from HTML/XHTML into clean readable text.
 func htmlToText(src string) string {
 	var out strings.Builder

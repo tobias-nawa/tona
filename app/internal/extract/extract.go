@@ -24,7 +24,10 @@ var (
 	ErrTooLarge          = errors.New("file is too large")
 )
 
-// Category groups file extensions into the four universal ingestion families.
+// ArchiveNotice explains why uploaded archives are kept read-only without extraction.
+const ArchiveNotice = "Cannot open archives directly; stored in your library. Add a short description or tags so you can find it later."
+
+// Category groups file extensions into universal ingestion families.
 type Category string
 
 const (
@@ -34,6 +37,7 @@ const (
 	CategoryImage      Category = "image"
 	CategoryAudio      Category = "audio"
 	CategoryPDF        Category = "pdf"
+	CategoryArchive    Category = "archive"
 )
 
 // Page holds extracted text or an OCR-ready image for one logical page, slide, or chapter.
@@ -106,6 +110,20 @@ func CategoryOf(filename string) Category {
 	return CategoryUnknown
 }
 
+// CategoryOfBytes classifies filename by extension, falling back to text sniffing for unknown extensions.
+func CategoryOfBytes(filename string, data []byte) Category {
+	if cat := CategoryOf(filename); cat != CategoryUnknown {
+		return cat
+	}
+	if LooksLikeText(data) {
+		return CategoryStructured
+	}
+	return CategoryUnknown
+}
+
+// IsArchive reports whether filename has a compressed archive extension that must not be extracted.
+func IsArchive(filename string) bool { return CategoryOf(filename) == CategoryArchive }
+
 // IsAudio reports whether filename has a supported audio extension.
 func IsAudio(filename string) bool { return CategoryOf(filename) == CategoryAudio }
 
@@ -146,7 +164,7 @@ func Extract(ctx context.Context, filename string, data []byte) (*Result, error)
 		return nil, ErrTooLarge
 	}
 	ext := strings.ToLower(filepath.Ext(strings.TrimSpace(filename)))
-	cat := CategoryOf(filename)
+	cat := CategoryOfBytes(filename, data)
 	switch cat {
 	case CategoryOffice:
 		return extractOffice(ext, data)
@@ -154,8 +172,36 @@ func Extract(ctx context.Context, filename string, data []byte) (*Result, error)
 		return extractStructured(ext, filename, data)
 	case CategoryImage:
 		return extractImage(ctx, ext, filename, data)
+	case CategoryArchive:
+		return extractArchive(ext, filename, data), nil
 	default:
 		return nil, fmt.Errorf("%w: %q", ErrUnsupported, ext)
+	}
+}
+
+// extractArchive records safe read-only metadata for an archive without opening or decompressing it.
+func extractArchive(ext, filename string, data []byte) *Result {
+	base := filepath.Base(strings.TrimSpace(filename))
+	title := strings.TrimSuffix(base, filepath.Ext(base))
+	if strings.HasSuffix(strings.ToLower(title), ".tar") {
+		title = strings.TrimSuffix(title, filepath.Ext(title))
+	}
+	return &Result{
+		Category: CategoryArchive,
+		Mime:     MimeOf(filename),
+		Pages:    []Page{{N: 1, Text: ArchiveNotice}},
+		Meta: &StructuredMeta{
+			DocType: "Other",
+			Title:   title,
+			Tags:    []string{"archive"},
+			Structured: map[string]any{
+				"format":     "archive",
+				"extension":  ext,
+				"size_bytes": len(data),
+				"read_only":  true,
+			},
+		},
+		Warnings: []string{ArchiveNotice},
 	}
 }
 
@@ -239,6 +285,10 @@ var extCategories = map[string]Category{
 	".wav": CategoryAudio, ".mp3": CategoryAudio, ".m4a": CategoryAudio,
 	".flac": CategoryAudio, ".ogg": CategoryAudio, ".oga": CategoryAudio,
 	".opus": CategoryAudio, ".webm": CategoryAudio,
+	// Category 5: Read-only Archives (stored without extraction)
+	".zip": CategoryArchive, ".tar": CategoryArchive, ".tgz": CategoryArchive,
+	".gz": CategoryArchive, ".bz2": CategoryArchive, ".xz": CategoryArchive,
+	".7z": CategoryArchive, ".rar": CategoryArchive,
 }
 
 var extMimes = map[string]string{
@@ -308,4 +358,12 @@ var extMimes = map[string]string{
 	".oga":      "audio/ogg",
 	".opus":     "audio/ogg",
 	".webm":     "audio/webm",
+	".zip":      "application/zip",
+	".tar":      "application/x-tar",
+	".tgz":      "application/gzip",
+	".gz":       "application/gzip",
+	".bz2":      "application/x-bzip2",
+	".xz":       "application/x-xz",
+	".7z":       "application/x-7z-compressed",
+	".rar":      "application/vnd.rar",
 }

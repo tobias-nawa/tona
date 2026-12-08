@@ -19,7 +19,9 @@ const SHEET_MIMES = new Set([
   "text/csv",
   "text/tab-separated-values",
 ]);
-const TEXT_EXTS = /\.(txt|md|markdown|json|jsonl|ya?ml|toml|ini|conf|xml|ics|vcf|log|go|rs|py|jsx?|tsx?|c|h|cpp|hpp|sh|sql|java|cs|html?|css)$/i;
+const ARCHIVE_EXTS = /\.(zip|tar|tgz|gz|bz2|xz|7z|rar)$/i;
+const TEXT_EXTS = /\.(txt|md|markdown|json|jsonl|ya?ml|toml|ini|conf|xml|ics|vcf|log|go|rs|py|jsx?|tsx?|c|h|cpp|hpp|sh|sql|java|cs|html?|css|rb|php|kt|swift|vue|proto|ps1|tex|cmake)$/i;
+const TEXT_NAMES = /^(makefile|dockerfile|cmakelists\.txt|justfile|gemfile|rakefile|procfile)$/i;
 
 function makeIcon(paths, cls = "ic ic-xs") {
   const svg = document.createElementNS(SVG_NS, "svg");
@@ -116,21 +118,29 @@ async function readSpreadsheetFile(file, mime) {
   };
 }
 
+function isTextAttachment(name, mime) {
+  return mime.startsWith("text/") || mime === "application/json" || TEXT_EXTS.test(name) || TEXT_NAMES.test(name);
+}
+
 async function readAttachment(file) {
   const mime = (file.type || "").toLowerCase();
-  if (mime === "application/pdf" || /\.pdf$/i.test(file.name || "")) {
+  const name = file.name || "";
+  if (mime === "application/pdf" || /\.pdf$/i.test(name)) {
     throw new Error("PDFs are read in the Documents tab. Open Documents and drop the file there.");
+  }
+  if (ARCHIVE_EXTS.test(name)) {
+    throw new Error("Cannot open archives directly. Add it in Documents or Sources to keep it filed in your library.");
   }
   if (IMAGE_MIMES.has(mime)) {
     return readImageFile(file, mime);
   }
-  if (SHEET_EXTS.test(file.name || "") || SHEET_MIMES.has(mime)) {
+  if (SHEET_EXTS.test(name) || SHEET_MIMES.has(mime)) {
     return readSpreadsheetFile(file, mime);
   }
-  if (mime.startsWith("text/") || mime === "application/json" || TEXT_EXTS.test(file.name || "")) {
+  if (isTextAttachment(name, mime)) {
     return readTextFile(file, mime);
   }
-  throw new Error(`Unsupported file type: ${file.name || mime || "unknown"}. Use PNG, JPEG, GIF, WebP, XLSX, CSV, or plain text.`);
+  throw new Error(`Unsupported file type: ${name || mime || "unknown"}. Use PNG, JPEG, GIF, WebP, XLSX, CSV, or plain text.`);
 }
 
 export function renderSentChips(attachments) {
