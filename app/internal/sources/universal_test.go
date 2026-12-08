@@ -175,3 +175,41 @@ func TestSourcesFallbackToPureGoOnErrNoSandbox(t *testing.T) {
 		t.Fatalf("fallback text mismatch: err=%v txt=%q", err, txt)
 	}
 }
+
+func TestSourcesPDFParser(t *testing.T) {
+	s, _ := open(t)
+	idx := &fakeIndex{}
+	s.Index = idx
+
+	// Without Parser, uploading a PDF stores original cleanly with HasText=false.
+	rawNoParser, err := s.Add("scan.pdf", Uploaded, "Uploaded from this PC", strings.NewReader("%PDF-1.4\n"))
+	if err != nil || rawNoParser.HasText {
+		t.Fatalf("pdf without parser: err=%v src=%+v", err, rawNoParser)
+	}
+
+	s.Parser = &fakeSourceParser{
+		fn: func(kind parseclient.Kind, data []byte) (*parseclient.Result, error) {
+			if kind != parseclient.PDF || !bytes.HasPrefix(data, []byte("%PDF-")) {
+				return nil, errors.New("not pdf")
+			}
+			return &parseclient.Result{
+				Kind: string(parseclient.PDF),
+				Pages: []parseclient.Page{
+					{N: 1, Text: "Quarterly budget total: 12,450 EUR"},
+					{N: 2, Text: "Appendix"},
+				},
+			}, nil
+		},
+	}
+	src, err := s.Add("budget-q1.pdf", Uploaded, "Uploaded from this PC", strings.NewReader("%PDF-1.4\nbody"))
+	if err != nil || !src.HasText || src.Pages != 2 {
+		t.Fatalf("pdf with parser: err=%v src=%+v", err, src)
+	}
+	txt, err := s.Text(src.ID)
+	if err != nil || !strings.Contains(txt, "12,450 EUR") {
+		t.Fatalf("pdf text mismatch: err=%v txt=%q", err, txt)
+	}
+	if len(idx.put) != 1 || idx.put[0] != src.ID {
+		t.Fatalf("expected pdf indexed, got %v", idx.put)
+	}
+}

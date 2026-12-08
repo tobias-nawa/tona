@@ -3,9 +3,10 @@
 // The Notes tab: the page tree on the left, the editor and the rendered page in the middle, backlinks and versions
 // under the page. Everything works without the engine. Page text only ever reaches the screen through the renderer
 // of markdown.js (DOM nodes) or as the value of the textarea.
-import { notesApi as api } from "./api.js";
+import { notesApi as api, sourcesApi } from "./api.js";
 import { DictationController } from "./audio-dictate.js";
 import { isAudioFile } from "./audio-transcript.js";
+import { attachDropZone, attachFilesToNote } from "./drop-overlay.js";
 import { renderMarkdown } from "./markdown.js";
 import { NotesChat } from "./notes-chat.js";
 import { askDirty, askName, confirmDelete } from "./notes-dialogs.js";
@@ -65,20 +66,26 @@ export class Notes {
       target: editor,
       onError: (msg) => this.notice(msg),
     });
-    const dropZone = $("note-main");
-    dropZone.addEventListener("dragover", (ev) => {
-      if (ev.dataTransfer && Array.from(ev.dataTransfer.types || []).includes("Files")) {
-        ev.preventDefault();
-      }
+    attachDropZone($("note-main"), {
+      title: "Drop files to attach to this note",
+      subtitle: () => (this.page ? `Saves to Sources and links to ${this.page.name}` : "Open or create a page first to attach files"),
+      onDrop: (files) => this.handleDrop(files),
     });
-    dropZone.addEventListener("drop", (ev) => {
-      const files = [...(ev.dataTransfer?.files || [])];
-      const audio = files.find((f) => isAudioFile(f));
-      if (audio && this.onAudioFile) {
-        ev.preventDefault();
-        this.onAudioFile(audio);
-      }
+  }
+
+  handleDrop(files) {
+    return attachFilesToNote(files, {
+      isAudio: isAudioFile, onAudio: this.onAudioFile, getPage: () => this.page,
+      isDirtyEdit: () => this.editing && this.dirty, getEditor: () => $("note-editor").value,
+      appendEditor: (next) => { $("note-editor").value = next; this.edited(); },
+      uploadSource: (f) => sourcesApi.upload(f), attachSource: (p, id) => api.attachSource(p, id),
+      onAttached: (pg) => { this.page = pg; this.dirty = false; this.render(); this.versions(); },
+      notice: (m) => this.notice(m), setStatus: (m) => { $("note-status").textContent = m; }, fail: (e) => this.fail(e),
     });
+  }
+
+  downloadSource(id, name) {
+    sourcesApi.download(id, name).catch((err) => this.fail(err));
   }
 
   // show is called when the Notes tab opens.
@@ -222,7 +229,9 @@ export class Notes {
     $("note-mark-text").textContent = p.edit ? `Changed by tona: ${p.edit.label}` : "";
     this.links = new Map(p.links.map((l) => [l.raw, l]));
     $("note-editor").value = p.text;
-    $("note-view").replaceChildren(renderMarkdown(p.text, this.links, (path) => this.open(path)));
+    $("note-view").replaceChildren(
+      renderMarkdown(p.text, this.links, (path) => this.open(path), (id, name) => this.downloadSource(id, name)),
+    );
     this.rows();
     this.mode();
   }

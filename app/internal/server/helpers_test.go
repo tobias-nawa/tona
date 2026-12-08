@@ -72,12 +72,12 @@ func newFixtureControl(t *testing.T, engineURL, key string, ctl *enginectl.Contr
 	if err != nil {
 		t.Fatal(err)
 	}
-	runner := &agent.Runner{Engine: eng, Notes: pages, History: hist, Confirms: &agent.Confirms{}}
 	filesDir := filepath.Join(t.TempDir(), "sources")
 	files, err := sources.Open(filesDir)
 	if err != nil {
 		t.Fatal(err)
 	}
+	runner := &agent.Runner{Engine: eng, Notes: pages, Sources: files, History: hist, Confirms: &agent.Confirms{}}
 	sheets, err := canvas.Open(filepath.Join(t.TempDir(), "canvas"), func(id, kind string) bool {
 		src, err := files.Get(id)
 		have, _ := sources.MediaType(src.Name)
@@ -86,7 +86,7 @@ func newFixtureControl(t *testing.T, engineURL, key string, ctl *enginectl.Contr
 	if err != nil {
 		t.Fatal(err)
 	}
-	chatAgent := &agent.ChatRunner{Engine: eng, Canvas: sheets, Sources: files}
+	chatAgent := &agent.ChatRunner{Engine: eng, Canvas: sheets, Sources: files, Notes: pages}
 	f := &fixture{store: store, notes: pages, files: files, filesDir: filesDir}
 	f.cfg = Config{Port: testPort, Token: testToken, Engine: eng, Chats: store, Notes: pages, Sources: files, Canvas: sheets, ChatAgent: chatAgent, Control: ctl, Agent: runner, Web: web}
 	f.h = New(f.cfg)

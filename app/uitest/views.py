@@ -13,6 +13,7 @@ from chart_views import CHARTS
 from citations_views import CITATIONS
 from clock_views import CLOCK
 from compact_views import COMPACT
+from dropzone_views import DROPZONE
 from harness import Checker, expect, settle, shot, wait_until
 from knowledge_views import KNOWLEDGE
 from live_views import LIVE
@@ -469,6 +470,7 @@ ALL = [
     *THINKING,
     *KNOWLEDGE,
     *UX_POLISH,
+    *DROPZONE,
     *BATCH_JOBS,
     *SCOPE_UPDATES,
     *CITATIONS,

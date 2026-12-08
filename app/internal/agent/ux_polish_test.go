@@ -12,6 +12,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/canvas"
 	"github.com/tobias-nawa/tona/app/internal/documents"
 	"github.com/tobias-nawa/tona/app/internal/engine"
+	"github.com/tobias-nawa/tona/app/internal/notes"
 	"github.com/tobias-nawa/tona/app/internal/schedule"
 	"github.com/tobias-nawa/tona/app/internal/sources"
 	"github.com/tobias-nawa/tona/app/internal/websearch"
@@ -116,21 +117,21 @@ func TestChatSystemPromptAndNotesPrompt(t *testing.T) {
 }
 
 func TestToolSchemasAreLeanAndHideHostInternals(t *testing.T) {
-	c := &Canvas{Documents: &documents.Store{}, Web: &websearch.Service{}, Schedule: &schedule.Store{}}
+	c := &Canvas{Documents: &documents.Store{}, Web: &websearch.Service{}, Schedule: &schedule.Store{}, Notes: &notes.Store{}, Sources: &sources.Store{}}
 	chatTools := c.Tools()
 	notesTools := Tools()
-	if len(chatTools) != 20 || len(notesTools) != 10 {
+	if len(chatTools) != 27 || len(notesTools) != 11 {
 		t.Fatalf("tool counts changed: chat=%d notes=%d", len(chatTools), len(notesTools))
 	}
 	chatBytes := checkToolSet(t, "chat", chatTools)
 	notesBytes := checkToolSet(t, "notes", notesTools)
-	if chatBytes > 12500 {
-		t.Errorf("chat tool schemas regressed to %d bytes (limit 12500)", chatBytes)
+	if chatBytes > 14500 {
+		t.Errorf("chat tool schemas regressed to %d bytes (limit 14500)", chatBytes)
 	}
 	if notesBytes > 2800 {
 		t.Errorf("notes tool schemas regressed to %d bytes (limit 2800)", notesBytes)
 	}
-	t.Logf("schema bytes: chat=%d (20 tools), notes=%d (10 tools)", chatBytes, notesBytes)
+	t.Logf("schema bytes: chat=%d (27 tools), notes=%d (11 tools)", chatBytes, notesBytes)
 }
 
 func checkToolSet(t *testing.T, label string, tools []engine.Tool) int {
@@ -170,5 +171,117 @@ func TestListSourcesLabelsArchive(t *testing.T) {
 	res := c.Call("list_sources", `{}`)
 	if res.Failed || !strings.Contains(res.Text, "tax-backup.zip | archive") {
 		t.Errorf("list_sources output = %q (failed=%v)", res.Text, res.Failed)
+	}
+}
+
+func setupAttachFixture(t *testing.T) (*notes.Store, *sources.Store, sources.Source) {
+	t.Helper()
+	dir := t.TempDir()
+	noteStore, err := notes.Open(filepath.Join(dir, "notes"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = noteStore.Close() })
+	srcStore, err := sources.Open(filepath.Join(dir, "sources"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pdf, err := srcStore.Add("contract.pdf", sources.Uploaded, "Uploaded", strings.NewReader("%PDF-1.4\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return noteStore, srcStore, pdf
+}
+
+func TestAttachSourceToPageNotesTool(t *testing.T) {
+	noteStore, srcStore, pdf := setupAttachFixture(t)
+	if _, err := noteStore.Create("", "Vendor Summary", "# Vendor Summary\n\nSigned."); err != nil {
+		t.Fatal(err)
+	}
+	env := &Env{Notes: noteStore, Sources: srcStore, Actor: notes.Actor{By: "model", Task: "t1", Label: "Attach"}}
+	r1 := env.Call("attach_source_to_page", `{"path":"Vendor Summary","source_id":"`+pdf.ID+`"}`)
+	if r1.Failed || !r1.Changed || !r1.NoteChanged {
+		t.Fatalf("notes attach_source_to_page failed: %+v", r1)
+	}
+	pg, err := noteStore.Page("Vendor Summary")
+	if err != nil || !strings.Contains(pg.Text, "- [contract.pdf](/api/sources/"+pdf.ID+"/original)") {
+		t.Fatalf("page missing attachment: err=%v text=%q", err, pg.Text)
+	}
+	rDup := env.Call("attach_source_to_page", `{"path":"Vendor Summary","source":"`+pdf.ID+`"}`)
+	if rDup.Failed || rDup.Changed {
+		t.Fatalf("expected idempotent no-op, got %+v", rDup)
+	}
+	rBad := env.Call("attach_source_to_page", `{"path":"Vendor Summary","source_id":"00000000000000000000000000000000"}`)
+	if !rBad.Failed {
+		t.Fatalf("expected error for unknown source_id, got %+v", rBad)
+	}
+}
+
+func TestAttachSourceToPageChatTool(t *testing.T) {
+	noteStore, srcStore, pdf := setupAttachFixture(t)
+	chatA := strings.Repeat("aa", 16)
+	chatB := strings.Repeat("bb", 16)
+	if _, err := srcStore.SetScope(pdf.ID, sources.ScopeLocal, chatA); err != nil {
+		t.Fatal(err)
+	}
+	// Main chat A creates a note and attaches its own local PDF in one flow.
+	cA := &Canvas{Notes: noteStore, Sources: srcStore, Chat: chatA}
+	rCreate := cA.Call("create_page", `{"name":"Helios Summary","text":"# Helios Summary\n\nLaunch 2027."}`)
+	if rCreate.Failed || rCreate.Changed || !rCreate.NoteChanged {
+		t.Fatalf("chat create_page failed: %+v", rCreate)
+	}
+	rChat := cA.Call("attach_source_to_page", `{"path":"Helios Summary","source_id":"`+pdf.ID+`"}`)
+	if rChat.Failed || rChat.Changed || !rChat.NoteChanged {
+		t.Fatalf("chat attach_source_to_page unexpected result: %+v", rChat)
+	}
+	pgChat, _ := noteStore.Page("Helios Summary")
+	if !strings.Contains(pgChat.Text, "/api/sources/"+pdf.ID+"/original") {
+		t.Fatalf("chat note missing attachment: %q", pgChat.Text)
+	}
+	// Chat B cannot attach Chat A's private local source.
+	cB := &Canvas{Notes: noteStore, Sources: srcStore, Chat: chatB}
+	if rCross := cB.Call("attach_source_to_page", `{"path":"Helios Summary","source_id":"`+pdf.ID+`"}`); !rCross.Failed {
+		t.Fatalf("chat B must not attach chat A local source: %+v", rCross)
+	}
+	// Local-only notes stay hidden from main chat list_pages and read_page.
+	if _, err := noteStore.Create("", "Private Diary", "Secret"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := noteStore.SetScope("Private Diary", notes.ScopeLocal); err != nil {
+		t.Fatal(err)
+	}
+	if listed := cA.Call("list_pages", `{}`); strings.Contains(listed.Text, "Private Diary") {
+		t.Errorf("local note leaked into main chat list_pages: %q", listed.Text)
+	}
+	if rd := cA.Call("read_page", `{"path":"Private Diary"}`); !rd.Failed {
+		t.Errorf("main chat must not read local note: %+v", rd)
+	}
+	if att := cA.Call("attach_source_to_page", `{"path":"Private Diary","source_id":"`+pdf.ID+`"}`); !att.Failed {
+		t.Errorf("main chat must not attach source to local note: %+v", att)
+	}
+}
+
+func TestMainChatNoteToolsBlockFrontmatterLocalNotes(t *testing.T) {
+	noteStore, srcStore, pdf := setupAttachFixture(t)
+	if _, err := noteStore.Create("", "FM Secret", "---\nscope: local\n---\n\nConfidential token."); err != nil {
+		t.Fatal(err)
+	}
+	c := &Canvas{Notes: noteStore, Sources: srcStore, Chat: strings.Repeat("aa", 16)}
+	if listed := c.Call("list_pages", `{}`); strings.Contains(listed.Text, "FM Secret") {
+		t.Errorf("frontmatter local note leaked into main chat list_pages: %q", listed.Text)
+	}
+	if found := c.Call("search_notes", `{"query":"Confidential"}`); strings.Contains(found.Text, "FM Secret") {
+		t.Errorf("frontmatter local note leaked into main chat search_notes: %q", found.Text)
+	}
+	for _, tc := range []struct{ tool, args string }{
+		{"read_page", `{"path":"FM Secret"}`},
+		{"write_page", `{"path":"FM Secret","text":"overwrite"}`},
+		{"append_to_page", `{"path":"FM Secret","text":"extra"}`},
+		{"create_page", `{"parent":"FM Secret","name":"Child","text":"x"}`},
+		{"attach_source_to_page", `{"path":"FM Secret","source_id":"` + pdf.ID + `"}`},
+	} {
+		if res := c.Call(tc.tool, tc.args); !res.Failed {
+			t.Errorf("main chat %s must fail on frontmatter local note: %+v", tc.tool, res)
+		}
 	}
 }

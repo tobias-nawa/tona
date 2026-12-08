@@ -125,3 +125,41 @@ func TestRefs(t *testing.T) {
 		t.Errorf("Refs = %v", got)
 	}
 }
+
+func TestAppendSourceLink(t *testing.T) {
+	id1 := strings.Repeat("a", 32)
+	id2 := strings.Repeat("b", 32)
+
+	// Invalid IDs are rejected without modifying text.
+	for _, bad := range []string{"", "short", strings.Repeat("A", 32), "../etc/passwd", id1 + "0"} {
+		if got, ok := AppendSourceLink("Hello", "x.pdf", bad); ok || got != "Hello" {
+			t.Errorf("AppendSourceLink(%q) = (%q, %v), want unchanged", bad, got, ok)
+		}
+	}
+
+	// First attachment creates an Attachments section.
+	t1, ok := AppendSourceLink("# Summary\n\nKey facts.", "invoice [Q1].pdf", id1)
+	if !ok {
+		t.Fatal("expected changed=true")
+	}
+	want1 := "# Summary\n\nKey facts.\n\n## Attachments\n\n- [invoice (Q1).pdf](/api/sources/" + id1 + "/original)\n"
+	if t1 != want1 {
+		t.Fatalf("first attach:\ngot:  %q\nwant: %q", t1, want1)
+	}
+
+	// Duplicate attachment is idempotent.
+	if tDup, ok := AppendSourceLink(t1, "invoice [Q1].pdf", id1); ok || tDup != t1 {
+		t.Fatalf("duplicate attach should be no-op: ok=%v got=%q", ok, tDup)
+	}
+
+	// Second attachment appends cleanly under the existing Attachments section.
+	t2, ok := AppendSourceLink(t1, "receipt.png", id2)
+	if !ok || strings.Count(t2, "## Attachments") != 1 || !strings.Contains(t2, "- [receipt.png](/api/sources/"+id2+"/original)") {
+		t.Fatalf("second attach failed: ok=%v text=%q", ok, t2)
+	}
+
+	// Note link resolver ignores /api/sources/.../original.
+	if refs := Refs([]string{"Summary"}, t2); len(refs) != 0 {
+		t.Errorf("source links must not resolve as note refs: %v", refs)
+	}
+}

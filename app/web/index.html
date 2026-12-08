@@ -23,6 +23,7 @@
 <link rel="stylesheet" href="/graph.css">
 <link rel="stylesheet" href="/scope-updates.css">
 <link rel="stylesheet" href="/citations.css">
+<link rel="stylesheet" href="/dropzone.css">
 <script type="module" src="/js/main.js"></script>
 </head>
 <body>
@@ -348,8 +349,8 @@
         <textarea id="input" rows="1" dir="auto" placeholder="Ask anything..." autocomplete="off"></textarea>
         <div class="compose-foot">
           <div class="compose-tools">
-            <input id="attach-input" class="sr" type="file" multiple accept="image/png,image/jpeg,image/gif,image/webp,audio/*,.wav,.mp3,.m4a,.ogg,.opus,.flac,.mp4,.webm,.xlsx,.xlsm,.ods,.csv,.tsv,.txt,.md,.markdown,.json,.jsonl,.yaml,.yml,.toml,.ini,.conf,.xml,.ics,.vcf,.log,.go,.rs,.py,.js,.ts,.tsx,.jsx,.c,.h,.cpp,.hpp,.sh,.sql,.java,.cs,.html,.htm,.css">
-            <button id="attach-btn" class="icon-btn attach-btn" type="button" title="Attach image, spreadsheet, text, or audio file" aria-label="Attach image, spreadsheet, text, or audio file">
+            <input id="attach-input" class="sr" type="file" multiple accept=".pdf,.docx,.pptx,.odt,.odp,.rtf,.epub,.eml,image/png,image/jpeg,image/gif,image/webp,audio/*,.wav,.mp3,.m4a,.ogg,.opus,.flac,.mp4,.webm,.xlsx,.xlsm,.ods,.csv,.tsv,.txt,.md,.markdown,.json,.jsonl,.yaml,.yml,.toml,.ini,.conf,.xml,.ics,.vcf,.log,.go,.rs,.py,.js,.ts,.tsx,.jsx,.c,.h,.cpp,.hpp,.sh,.sql,.java,.cs,.html,.htm,.css,.zip,.tar,.tgz,.gz,.bz2,.xz,.7z,.rar">
+            <button id="attach-btn" class="icon-btn attach-btn" type="button" title="Attach PDF, document, image, spreadsheet, text, or audio file" aria-label="Attach PDF, document, image, spreadsheet, text, or audio file">
               <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.44 11.05 12.25 20.24a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
             </button>
             <button id="mic-btn" class="icon-btn mic-btn" type="button" title="Dictate message" aria-label="Dictate message" aria-pressed="false">

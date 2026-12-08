@@ -8,9 +8,12 @@
 // italic, links. The link rules match internal/notes/links.go: the link text holds no brackets, and fenced code and code
 // spans hide their content.
 
+import { sourcesApi } from "./api.js";
 import { buildDocLinkChip, buildNoteLinkChip, parseDocLink, parseNoteLink } from "./citations.js";
 import { highlightCode } from "./code-highlight.js";
+import { buildSourceChip } from "./drop-overlay.js";
 
+const SOURCE_ORIGINAL = /^\/api\/sources\/([0-9a-f]{32})\/original$/;
 const MAX_LABEL = 800;
 const MAX_DEST = 2048;
 const MAX_DEPTH = 6;
@@ -159,6 +162,10 @@ function linkAt(text, i) {
 }
 
 function linkNode(link, ctx, depth) {
+  const srcMatch = SOURCE_ORIGINAL.exec(link.dest);
+  if (srcMatch) {
+    return [buildSourceChip(srcMatch[1], link.label, ctx.openSource)];
+  }
   const inner = inline(link.label, ctx, depth + 1);
   const href = safeHttps(link.dest);
   if (href) {
@@ -478,10 +485,12 @@ function blockAt(lines, i, ctx, depth) {
 }
 
 // renderMarkdown returns a fragment for text. links maps a link destination to {path, exists} for the links that
-// name another note; open(path) is called when one is clicked. handlers may provide onOpenDocument and onOpenNote.
+// name another note; open(path) is called when one is clicked. handlers may provide onOpenDocument, onOpenNote, openSource.
 export function renderMarkdown(text, links, open, handlers = {}) {
+  const h = typeof handlers === "function" ? { openSource: handlers } : handlers;
+  const openSource = h.openSource || ((id, name) => sourcesApi.download(id, name).catch(() => null));
   const frag = document.createDocumentFragment();
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
-  frag.append(...blocks(lines, { links, open, onOpenDocument: handlers.onOpenDocument, onOpenNote: handlers.onOpenNote }, 0));
+  frag.append(...blocks(lines, { links, open, onOpenDocument: h.onOpenDocument, onOpenNote: h.onOpenNote, openSource }, 0));
   return frag;
 }
