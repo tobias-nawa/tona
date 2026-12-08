@@ -18,6 +18,7 @@
 #include "server/hold_controller.h"
 #include "server/image_rows.h"
 #include "server/job.h"
+#include "server/scheduler/idle_recal.h"
 #include "server/scheduler/prefill_interleave.h"
 
 namespace tona::server {
@@ -39,6 +40,7 @@ public:
     // State for /status: running requests (engine: the first, active: all), counters, the latest requests
     json status() const;
     static json origin(const Job& j);
+    IdleRecalibrator* idle_recalibrator() { return recal_.get(); }
 
 private:
     // A running request: up to seqs() at once, each in its own slot; output piece by piece
@@ -111,6 +113,10 @@ private:
     void run_interleaved_decode(double took_ms, double budget_ms);
     bool maybe_rotate_prefill(size_t idx);
     void cleanup_prefills();
+    void init_idle_recal();
+    bool recal_active() const;
+    void run_idle_housekeeping();
+    void mark_recal_busy();
 
     Generator& gen_;
     std::unique_ptr<ImageRowCache> image_rows_;  // null: no encoder
@@ -143,7 +149,8 @@ private:
     bool pressure_enabled_ = mem_pressure::hook_enabled(env::text("TONA_MEM_PRESSURE"), backend::deterministic());
     bool interleave_ = true;
     bool explicit_yield_ms_ = false;
-    std::unique_ptr<HoldController> hold_;  // TONA_CLOCK_HOLD, else null; before th_, the thread uses it
+    std::unique_ptr<HoldController> hold_;     // TONA_CLOCK_HOLD, else null; before th_, the thread uses it
+    std::unique_ptr<IdleRecalibrator> recal_;  // schedule-only idle recalibration (#181); before th_
     std::thread th_;
 };
 

@@ -227,6 +227,7 @@ void PassCostModel::configure(const backend::PassCosts* prior, bool deterministi
     theta_ = prior_theta_;
     reset_covariance();
     samples_ = outliers_ = step_samples_ = fill_samples_ = dflash_samples_ = since_save_ = 0;
+    recent_rel_err_ = 0.0;
     dirty_ = false;
 }
 
@@ -334,12 +335,14 @@ void PassCostModel::rls_update(const std::array<double, kDim>& phi, double ms) {
 
 bool PassCostModel::observe_pass(int width, int slots, int64_t depth, double ms) {
     if (deterministic_ || !valid_pass_sample(width, slots, depth, ms)) return false;
+    const double pre_pred = eval_fit(width, slots, depth);
     if (samples_ >= kMinOutlierSamples) {
-        const double pred = eval_fit(width, slots, depth);
-        if (ms > kOutlierRatio * pred || ms < pred / kOutlierRatio) {
+        if (ms > kOutlierRatio * pre_pred || ms < pre_pred / kOutlierRatio) {
             ++outliers_;
             return false;
         }
+        const double rel_err = std::fabs(ms - pre_pred) / std::max(pre_pred, 1.0);
+        recent_rel_err_ = (1.0 - kDrafterEma) * recent_rel_err_ + kDrafterEma * rel_err;
     }
     if (!has_backend_prior_ && samples_ == 0) {
         const double w_factor = 1.0 + 0.15 * static_cast<double>(width - 1);
@@ -387,6 +390,7 @@ void PassCostModel::reset_for_recalibration(bool keep_current) {
     }
     reset_covariance();
     samples_ = outliers_ = step_samples_ = fill_samples_ = dflash_samples_ = since_save_ = 0;
+    recent_rel_err_ = 0.0;
     dirty_ = false;
 }
 
@@ -398,6 +402,7 @@ bool PassCostModel::apply_calibration(const PassCostFit& cal, bool persist) {
     apply_drafter_if_valid(dflash_ms_, pin_dflash_, cal.dflash_ms);
     samples_ = std::max(cal.samples, kCalibratedSamples);
     outliers_ = since_save_ = 0;
+    recent_rel_err_ = 0.0;
     reset_covariance(0.1);
     dirty_ = true;
     if (persist) save_cache();

@@ -40,10 +40,13 @@ Engine::Engine(Generator& gen, const tona::Tokenizer& tok)
       slice_admit_(tona::env::integer("TONA_PREFILL_SLICE_ADMIT", 1) != 0),
       interleave_(tona::env::integer("TONA_PREFILL_INTERLEAVE", 1) != 0),
       explicit_yield_ms_(tona::env::text("TONA_PREFILL_YIELD_MS") != nullptr),
-      hold_(HoldController::from_env(gen.backend())),
-      th_([this] { loop(); }) {}
+      hold_(HoldController::from_env(gen.backend())) {
+    init_idle_recal();
+    th_ = std::thread([this] { loop(); });
+}
 
 Engine::~Engine() {
+    if (recal_) recal_->notify_request_arrival();
     {
         std::lock_guard lk(mu_);
         quit_ = true;
@@ -53,6 +56,7 @@ Engine::~Engine() {
 }
 
 void Engine::submit(std::shared_ptr<Job> j) {
+    if (recal_) recal_->notify_request_arrival();
     if (hold_) hold_->arrival(j->warm);  // before the job is queued: the hold has stopped when the engine takes it
     {
         std::lock_guard lk(mu_);
@@ -227,6 +231,7 @@ void Engine::admit_pending() {
 void Engine::loop() {
     while (true) {
         if (act_.empty() && parked_.empty() && prefills_.empty() && !wait_for_work()) break;
+        mark_recal_busy();
         poll_pressure(false);
         gen_.park_idle_if_requested(busy_slots());
         admit_pending();

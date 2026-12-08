@@ -235,23 +235,20 @@ void Engine::set_pressure_test_hook(std::function<mem_pressure::Level()> probe, 
 }
 
 std::chrono::milliseconds Engine::idle_wait_locked() const {
-    const std::chrono::milliseconds base(poll_idle_ ? 250 : 1000);
+    const std::chrono::milliseconds base((poll_idle_ || recal_active()) ? 250 : 1000);
     return std::min(base, pressure_interval_);
 }
 
 bool Engine::wait_for_work() {
     std::unique_lock lk(mu_);
     const auto ready = [&] { return quit_ || !q_.empty(); };
-    // VRAM housekeeping (250 ms) and 1 Hz OS RAM pressure eviction run while idle so desktop apps never wait for the
-    // next inference request.
+    // VRAM housekeeping (250 ms), idle recalibration (#181), and 1 Hz OS RAM pressure eviction run while idle so
+    // desktop apps never wait for the next inference request.
     while (!ready()) {
         const uint64_t gen = pressure_gen_;
         if (cv_.wait_for(lk, idle_wait_locked(), [&] { return ready() || pressure_gen_ != gen; })) continue;
         lk.unlock();
-        if (poll_idle_) {
-            poll_idle_ = gen_.idle_tick();
-            gen_.park_idle_if_requested({});
-        }
+        run_idle_housekeeping();
         poll_pressure(true);
         lk.lock();
     }
