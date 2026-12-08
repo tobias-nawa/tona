@@ -24,7 +24,7 @@ backends: [docs/backends/README.md](docs/backends/README.md), [README](README.md
   other engines (such as llama.cpp) are yardsticks, not templates.
 - **Research before building.** Check papers, issues, and PRs first and cite them; engine PRs require a `Prior art`
   section (`tools/gates/prior_art.py`). Use the repo skills in `tools/agent_files/`: `research-before-building`,
-  `optimize-for-hardware`, `add-a-model`, `app-design`, `local-tool-design`, and `agent-files`.
+  `optimize-for-hardware`, `add-a-model`, `app-design`, `local-tool-design`, `agent-files`, and `security-audit`.
 
 ## Rules that are never negotiable
 

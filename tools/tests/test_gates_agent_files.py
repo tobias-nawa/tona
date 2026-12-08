@@ -28,7 +28,14 @@ def test_all_skills_are_generated_next_to_the_first(repo):
     run()
     assert all(
         (repo / f"{d}/{skill}/SKILL.md").is_file()
-        for skill in ("research-before-building", "add-a-model", "app-design", "local-tool-design", "agent-files")
+        for skill in (
+            "research-before-building",
+            "add-a-model",
+            "app-design",
+            "local-tool-design",
+            "agent-files",
+            "security-audit",
+        )
         for d in (".agents/skills", ".claude/skills", ".github/skills")
     )
 

@@ -111,6 +111,8 @@ Tona's security requirements are defined by the threat model and trust boundarie
 
 A threat-model and trust-boundary security review was completed prior to v1.0.0 across the server, updater, installer, GPU backends, and `tona-app` (covering shutdown/cancel races, non-loopback authentication enforcement, GGUF bounds checks, credential file permissions, Windows argument quoting and atomic writes, and hardware-backed release signing in pull requests `#354`, `#394`, `#395`, `#397`, `#398`, and `#409`).
 
+Periodic and pre-release audit reports follow the `security-audit` methodology ([tools/agent_files/security-audit.md](tools/agent_files/security-audit.md)) and are indexed in [docs/security/audits/README.md](docs/security/audits/README.md).
+
 ## Code signing
 
 Official release signing, build provenance, and key revocation are documented in
