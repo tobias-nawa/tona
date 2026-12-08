@@ -187,16 +187,10 @@ func decodeRFC2047(s string) string {
 
 func decodeCharsetBytes(b []byte, charset string) string {
 	cs := strings.ToLower(strings.TrimSpace(charset))
-	if cs == "" || cs == "utf-8" || cs == "utf8" || cs == "us-ascii" || cs == "ascii" {
-		return strings.ToValidUTF8(string(b), "")
+	if cs == "" || cs == "utf-8" || cs == "utf8" || cs == "us-ascii" || cs == "ascii" || strings.HasPrefix(cs, "utf-16") {
+		return DecodeTextBytes(b)
 	}
-	// Map single-byte Windows-1252 / ISO-8859-1 cleanly without external charmap packages.
-	var sb strings.Builder
-	sb.Grow(len(b))
-	for _, ch := range b {
-		sb.WriteRune(decodeWin1252Byte(ch))
-	}
-	return sb.String()
+	return decodeWin1252Bytes(b)
 }
 
 func parseMailDate(raw string) string {

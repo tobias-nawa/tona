@@ -21,26 +21,32 @@ func chartTools() []engine.Tool {
 		`"values":{"type":"array","items":{"type":"string"},"description":"Matching values for in/not_in."},` +
 		`"value":{"type":"string","description":"Single value for eq/neq/contains/gt/gte/lt/lte."}` +
 		`},"required":["column"]}`
-	chartProps := `"source":{"type":"string","description":"Spreadsheet source id from Sources (or doc:<id> from Documents)."},` +
+	seriesItem := `{"type":"object","properties":{` +
+		`"name":{"type":"string","description":"Series display name."},` +
+		`"values":{"type":"array","items":{"type":"number"},"description":"Numeric values matching categories 1:1."}` +
+		`},"required":["name","values"]}`
+	chartProps := `"source":{"type":"string","description":"Spreadsheet source id from Sources (or doc:<id> from Documents). Omit when passing inline categories and series."},` +
 		`"sheet":{"type":"string","description":"Worksheet name (defaults to the first sheet)."},` +
 		`"kind":{"type":"string","enum":["bar","line","horizontal_bar"],"description":"Chart kind."},` +
 		`"title":{"type":"string","description":"Short chart title."},` +
-		`"x":{"type":"string","description":"Category / x-axis column name."},` +
+		`"x":{"type":"string","description":"Category / x-axis column name (required with source)."},` +
 		`"y":{"type":"array","items":{"type":"string"},"description":"1 to 6 numeric y-series column names (optional when agg is count)."},` +
 		`"agg":{"type":"string","enum":["sum","avg","count","none"],"description":"Aggregation per x category (default sum)."},` +
 		`"filters":{"type":"array","items":` + filterItem + `,"description":"Optional row filters such as Region in [North, South]."},` +
+		`"categories":{"type":"array","items":{"type":"string"},"description":"Inline x-axis category labels (1 to 60) when not using a spreadsheet source."},` +
+		`"series":{"type":"array","items":` + seriesItem + `,"description":"Inline numeric series (1 to 6) matching categories when not using a spreadsheet source."},` +
 		`"colors":{"type":"array","items":{"type":"string"},"description":"Optional hex palette colors (#RRGGBB)."},` +
-		`"unit":{"type":"string","description":"Optional unit or currency label, e.g. EUR, USD, %."}`
+		`"unit":{"type":"string","description":"Optional unit or currency label, e.g. EUR, USD, %, °C."}`
 
 	return []engine.Tool{
 		tool("inspect_spreadsheet",
 			"Inspect sheets, column headers, row count, and sample rows of a spreadsheet (.xlsx, .csv, .tsv) in Sources or Documents.",
 			`{"type":"object","properties":{"source":{"type":"string","description":"Source id from Sources or doc:<id> from Documents."},"sheet":{"type":"string","description":"Optional sheet name."}},"required":["source"]}`),
 		tool("create_chart",
-			"Create a chart canvas block from a spreadsheet. Supply only the specification; tona-app computes all values exactly.",
-			`{"type":"object","properties":{`+chartProps+`,"after":{"type":"string","description":"Optional block id to place after."}},"required":["title","source","kind","x"]}`),
+			"Create a chart canvas block either from a spreadsheet (pass source and x; tona-app computes all values exactly) or from inline structured data (pass categories and series).",
+			`{"type":"object","properties":{`+chartProps+`,"after":{"type":"string","description":"Optional block id to place after."}},"required":["title","kind"]}`),
 		tool("update_chart",
-			"Update an existing chart block on the canvas (for follow-ups like 'as bars' or 'only North and South'). Creates a new canvas version and recomputes all values exactly.",
+			"Update an existing chart block on the canvas (for follow-ups like 'as bars' or 'only North and South'). Creates a new canvas version and recomputes all values.",
 			`{"type":"object","properties":{"id":{"type":"string","description":"Id of the chart block to update."},`+chartProps+`,"clear_filters":{"type":"boolean","description":"Set true to remove all active filters."}},"required":["id"]}`),
 	}
 }
@@ -51,19 +57,21 @@ type inspectArgs struct {
 }
 
 type chartArgs struct {
-	ID           string          `json:"id"`
-	After        string          `json:"after"`
-	Source       string          `json:"source"`
-	Sheet        string          `json:"sheet"`
-	Kind         string          `json:"kind"`
-	Title        string          `json:"title"`
-	X            string          `json:"x"`
-	Y            []string        `json:"y"`
-	Agg          string          `json:"agg"`
-	Filters      []charts.Filter `json:"filters"`
-	ClearFilters bool            `json:"clear_filters"`
-	Colors       []string        `json:"colors"`
-	Unit         string          `json:"unit"`
+	ID           string                `json:"id"`
+	After        string                `json:"after"`
+	Source       string                `json:"source"`
+	Sheet        string                `json:"sheet"`
+	Kind         string                `json:"kind"`
+	Title        string                `json:"title"`
+	X            string                `json:"x"`
+	Y            []string              `json:"y"`
+	Agg          string                `json:"agg"`
+	Filters      []charts.Filter       `json:"filters"`
+	ClearFilters bool                  `json:"clear_filters"`
+	Categories   []string              `json:"categories"`
+	Series       []charts.InlineSeries `json:"series"`
+	Colors       []string              `json:"colors"`
+	Unit         string                `json:"unit"`
 }
 
 func (c *Canvas) inspectSpreadsheet(raw string) Result {
@@ -96,6 +104,9 @@ func (c *Canvas) createChart(raw string) Result {
 	var a chartArgs
 	if len(raw) > canvas.MaxFileBytes || json.Unmarshal([]byte(raw), &a) != nil {
 		return fail("Creating chart failed", "Error: send a valid JSON chart specification.")
+	}
+	if strings.TrimSpace(a.Source) == "" {
+		return c.createInlineChart(a)
 	}
 	wb, sourceRef, err := c.loadWorkbook(a.Source)
 	if err != nil {
@@ -138,6 +149,36 @@ func (c *Canvas) createChart(raw string) Result {
 	}
 }
 
+func (c *Canvas) createInlineChart(a chartArgs) Result {
+	if len(a.Categories) == 0 && len(a.Series) == 0 {
+		return fail("Creating chart failed", "Error: provide either a spreadsheet source with x/y columns, or inline categories and series.")
+	}
+	title := strings.TrimSpace(a.Title)
+	if title == "" {
+		title = "Chart"
+	}
+	computed, err := charts.ComputeInline(charts.InlineSpec{
+		Kind:       a.Kind,
+		Title:      title,
+		Categories: a.Categories,
+		Series:     a.Series,
+		Colors:     a.Colors,
+		Unit:       a.Unit,
+	})
+	if err != nil {
+		return fail("Creating chart failed", "Error: "+err.Error())
+	}
+	b, err := c.Store.Add(c.Chat, canvas.Model, canvas.Chart, title, canvas.Content{Chart: computed}, a.After)
+	if err != nil {
+		return canvasProblem("Adding chart", err)
+	}
+	return Result{
+		Text:    chartToolReport("Created chart block "+b.ID, computed),
+		Summary: fmt.Sprintf("Added %s chart %q", computed.Spec.Kind, b.Title),
+		Changed: true,
+	}
+}
+
 func (c *Canvas) updateChart(raw string) Result {
 	var a chartArgs
 	if len(raw) > canvas.MaxFileBytes || json.Unmarshal([]byte(raw), &a) != nil || strings.TrimSpace(a.ID) == "" {
@@ -150,6 +191,13 @@ func (c *Canvas) updateChart(raw string) Result {
 	if cur.Type != canvas.Chart || cur.Content.Chart == nil {
 		return fail("Updating chart failed", "Error: that block is not a chart; use edit_block for other block types.")
 	}
+	if strings.TrimSpace(a.Source) == "" && (cur.Content.Chart.Spec.Source == "" || len(a.Categories) > 0 || len(a.Series) > 0) {
+		return c.updateInlineChart(cur, a)
+	}
+	return c.updateWorkbookChart(cur, a)
+}
+
+func (c *Canvas) updateWorkbookChart(cur canvas.Block, a chartArgs) Result {
 	spec := mergeChartSpec(cur.Content.Chart.Spec, a)
 	wb, sourceRef, err := c.loadWorkbook(spec.Source)
 	if err != nil {
@@ -170,6 +218,47 @@ func (c *Canvas) updateChart(raw string) Result {
 		srcID = sourceRef
 	}
 	next := canvas.Content{Source: srcID, Chart: computed}
+	b, err := c.Store.Edit(c.Chat, cur.ID, canvas.Model, &title, &next, 0)
+	if err != nil {
+		return canvasProblem("Updating chart", err)
+	}
+	return Result{
+		Text:    chartToolReport(fmt.Sprintf("Updated chart block %s (v%d)", b.ID, b.Rev), computed),
+		Summary: fmt.Sprintf("Updated chart %q (v%d)", b.Title, b.Rev),
+		Changed: true,
+	}
+}
+
+func (c *Canvas) updateInlineChart(cur canvas.Block, a chartArgs) Result {
+	prev := cur.Content.Chart
+	spec := mergeChartSpec(prev.Spec, a)
+	cats := prev.Categories
+	if len(a.Categories) > 0 {
+		cats = a.Categories
+	}
+	series := a.Series
+	if len(series) == 0 {
+		series = make([]charts.InlineSeries, len(prev.Series))
+		for i, s := range prev.Series {
+			series[i] = charts.InlineSeries{Name: s.Name, Values: s.Values}
+		}
+	}
+	title := cur.Title
+	if strings.TrimSpace(a.Title) != "" {
+		title = strings.TrimSpace(a.Title)
+	}
+	computed, err := charts.ComputeInline(charts.InlineSpec{
+		Kind:       spec.Kind,
+		Title:      title,
+		Categories: cats,
+		Series:     series,
+		Colors:     spec.Colors,
+		Unit:       spec.Unit,
+	})
+	if err != nil {
+		return fail("Updating chart failed", "Error: "+err.Error())
+	}
+	next := canvas.Content{Chart: computed}
 	b, err := c.Store.Edit(c.Chat, cur.ID, canvas.Model, &title, &next, 0)
 	if err != nil {
 		return canvasProblem("Updating chart", err)
@@ -261,7 +350,11 @@ func (c *Canvas) loadDocumentWorkbook(docID string) (*charts.Workbook, string, e
 
 func chartToolReport(headline string, computed *charts.Computed) string {
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "%s\nSource: %s (Sheet: %s)\n", headline, computed.Spec.File, computed.Spec.Sheet)
+	if computed.Spec.File != "" {
+		fmt.Fprintf(&sb, "%s\nSource: %s (Sheet: %s)\n", headline, computed.Spec.File, computed.Spec.Sheet)
+	} else {
+		fmt.Fprintf(&sb, "%s\nSource: inline data\n", headline)
+	}
 	if computed.FilterText != "" {
 		fmt.Fprintf(&sb, "Filter: %s (%d of %d rows)\n", computed.FilterText, computed.RowCount, computed.TotalRows)
 	} else {

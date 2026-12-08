@@ -9,6 +9,7 @@
 <link rel="icon" type="image/svg+xml" href="/icon-dark.svg" media="(prefers-color-scheme: dark)">
 <script src="/js/theme-init.js"></script>
 <link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/code.css">
 <link rel="stylesheet" href="/documents.css">
 <link rel="stylesheet" href="/dark.css">
 <link rel="stylesheet" href="/audio.css">
@@ -156,7 +157,7 @@
           </div>
         </div>
         <button id="doc-add" class="doc-add-btn" type="button">+ Add document</button>
-        <input id="doc-file-input" class="sr" type="file" multiple accept=".pdf,.docx,.pptx,.xlsx,.xlsm,.odt,.ods,.odp,.rtf,.epub,.eml,.txt,.md,.markdown,.csv,.tsv,.json,.jsonl,.yaml,.yml,.toml,.ini,.conf,.html,.htm,.xml,.ics,.vcf,.log,.sql,.py,.go,.ts,.tsx,.js,.jsx,.rs,.c,.cpp,.h,.sh,.java,.cs,.png,.jpg,.jpeg,.webp,.gif,.bmp,.tif,.tiff,.svg,.heic,.heif,.avif,.wav,.mp3,.m4a,.flac,.ogg,.opus,.webm">
+        <input id="doc-file-input" class="sr" type="file" multiple accept=".pdf,.docx,.pptx,.xlsx,.xlsm,.odt,.ods,.odp,.rtf,.epub,.eml,.txt,.md,.markdown,.csv,.tsv,.json,.jsonl,.yaml,.yml,.toml,.ini,.conf,.html,.htm,.xml,.ics,.vcf,.log,.sql,.py,.go,.ts,.tsx,.js,.jsx,.rs,.c,.cpp,.h,.sh,.java,.cs,.rb,.php,.kt,.swift,.vue,.proto,.ps1,.tex,.cmake,.png,.jpg,.jpeg,.webp,.gif,.bmp,.tif,.tiff,.svg,.heic,.heif,.avif,.wav,.mp3,.m4a,.flac,.ogg,.opus,.webm,.zip,.tar,.tgz,.gz,.bz2,.xz,.7z,.rar">
         <ul class="doc-nav" aria-label="Document views">
           <li><button class="doc-nav-btn" type="button" data-doc-view="inbox" aria-current="true"><span>Inbox</span><span id="doc-count-inbox" class="doc-count">0</span></button></li>
           <li><button class="doc-nav-btn" type="button" data-doc-view="deadlines"><span>Deadlines</span><span id="doc-count-deadlines" class="doc-count">0</span></button></li>
@@ -325,7 +326,7 @@
       <form id="compose" class="compose">
         <div id="attach-chips" class="attach-chips" aria-label="Attached files" hidden></div>
         <label for="input" class="sr">Message</label>
-        <textarea id="input" rows="1" placeholder="Ask anything..." autocomplete="off"></textarea>
+        <textarea id="input" rows="1" dir="auto" placeholder="Ask anything..." autocomplete="off"></textarea>
         <div class="compose-foot">
           <div class="compose-tools">
             <input id="attach-input" class="sr" type="file" multiple accept="image/png,image/jpeg,image/gif,image/webp,audio/*,.wav,.mp3,.m4a,.ogg,.opus,.flac,.mp4,.webm,.xlsx,.xlsm,.ods,.csv,.tsv,.txt,.md,.markdown,.json,.jsonl,.yaml,.yml,.toml,.ini,.conf,.xml,.ics,.vcf,.log,.go,.rs,.py,.js,.ts,.tsx,.jsx,.c,.h,.cpp,.hpp,.sh,.sql,.java,.cs,.html,.htm,.css">
@@ -395,7 +396,7 @@
         <span id="note-vbanner-text"></span>
         <button id="note-vback" class="textlink" type="button">Back to the page</button>
       </p>
-      <article id="note-view" class="md" aria-label="Page text"></article>
+      <article id="note-view" class="md" dir="auto" aria-label="Page text"></article>
       <div id="note-rec-bar" class="rec-bar rec-bar-inline" role="status" aria-live="polite" hidden>
         <div class="rec-left">
           <span class="rec-dot" aria-hidden="true"></span>
@@ -407,7 +408,7 @@
         </div>
       </div>
       <label for="note-editor" class="sr">Page text</label>
-      <textarea id="note-editor" class="editor" spellcheck="true" autocomplete="off" maxlength="262144" hidden></textarea>
+      <textarea id="note-editor" class="editor" dir="auto" spellcheck="true" autocomplete="off" maxlength="262144" hidden></textarea>
       <div id="note-kids" class="kids" hidden>
         <b>Pages under <span id="note-kids-name"></span></b>
         <span id="note-kids-list" class="linkrow"></span>
@@ -461,7 +462,7 @@
     </p>
     <form id="note-chat-form" class="compose compose-inline">
       <label for="note-chat-input" class="sr">Message</label>
-      <textarea id="note-chat-input" rows="1" placeholder="Ask or tell tona what to do" autocomplete="off"></textarea>
+      <textarea id="note-chat-input" rows="1" dir="auto" placeholder="Ask or tell tona what to do" autocomplete="off"></textarea>
       <button id="note-chat-stop" class="ghost sm" type="button" hidden>Stop</button>
       <button id="note-chat-send" class="send sm" type="submit">Send</button>
     </form>
@@ -757,7 +758,7 @@
     <input id="blk-title" type="text" maxlength="120" autocomplete="off" required>
     <div id="blk-body-row">
       <label class="lbl" for="blk-body">Content</label>
-      <textarea id="blk-body" class="editor" rows="8" spellcheck="true" maxlength="65536"></textarea>
+      <textarea id="blk-body" class="editor" dir="auto" rows="8" spellcheck="true" maxlength="65536"></textarea>
     </div>
     <div id="blk-source-row" hidden>
       <label class="lbl" for="blk-source">File from Sources</label>

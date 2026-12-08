@@ -129,7 +129,77 @@ def test_ux_escape_menu_thinking_bound_and_source_search(env) -> None:
     page.unroute("**/api/search**", _source_search)
 
 
+def test_ux_code_highlight_tooltip_canvas_send_and_rtl(env) -> None:
+    """Verify syntax highlighting, floating chart tooltip + crosshair, Send-to-canvas, and RTL dir=auto (#599)."""
+    console_errors: list[str] = []
+    page = env.open()
+    page.on("pageerror", lambda err: console_errors.append(str(err)))
+    page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
+
+    # 1. RTL dir="auto" on composer and note views.
+    expect(page.get_attribute("#input", "dir") == "auto", "#input has dir=auto")
+    expect(page.get_attribute("#note-view", "dir") == "auto", "#note-view has dir=auto")
+    expect(page.get_attribute("#note-editor", "dir") == "auto", "#note-editor has dir=auto")
+
+    # 2. Code syntax highlighting via Open-Meteo Python snippet.
+    page.fill("#input", "Show a short Python snippet to fetch a 5-day forecast from Open-Meteo.")
+    page.click("#send")
+    page.wait_for_selector("#messages .code-block .tok-kw", timeout=15000)
+    wait_until(lambda: page.locator("li.msg.assistant[aria-busy='true']").count() == 0, "python snippet finished")
+    expect(page.locator("#messages .code-block .tok-str").count() >= 1, "code highlighter marks strings")
+    expect(page.locator("#messages .code-block .tok-com").count() >= 1, "code highlighter marks comments")
+    expect(page.locator("#messages .code-block .tok-fn").count() >= 1, "code highlighter marks functions")
+    expect(page.locator("#messages .code-block .tok-num").count() >= 1, "code highlighter marks numbers")
+    expect(page.get_attribute("#messages li.msg.assistant .md", "dir") == "auto", "assistant body has dir=auto")
+    expect(page.get_attribute("#messages li.msg.user .user-bubble", "dir") == "auto", "user bubble has dir=auto")
+
+    # 3. Inline create_chart + floating SVG tooltip + vertical crosshair.
+    page.fill("#input", "How is the weather looking over the next 5 days? Plot highs and lows.")
+    page.click("#send")
+    wait_until(lambda: "5-day line chart" in page.inner_text("#messages"), "inline forecast chart turn finished")
+    wait_until(lambda: page.locator("li.msg.assistant[aria-busy='true']").count() == 0, "chart turn idle")
+    if env.phone:
+        page.click("#canvas-open")
+        page.wait_for_selector("#canvas-sheet[open]", timeout=15000)
+        root = "#canvas-sheet"
+    else:
+        page.wait_for_selector("#canvas-pane .chart-svg", timeout=15000)
+        root = "#canvas-pane"
+    pt = page.locator(f"{root} .chart-svg .chart-point").nth(2)
+    pt.hover()
+    page.wait_for_selector(f"{root} .chart-tip:not([hidden])", timeout=5000)
+    page.wait_for_selector(f"{root} .chart-crosshair:not([hidden])", state="attached", timeout=5000)
+    xhair_ok = page.evaluate(
+        f"""() => {{
+            const l = document.querySelector('{root} .chart-crosshair');
+            if (!l || l.hasAttribute('hidden') || getComputedStyle(l).display === 'none') return false;
+            return l.getAttribute('x1') === l.getAttribute('x2');
+        }}"""
+    )
+    expect(xhair_ok, "vertical crosshair guide line is visible on hover")
+    tip_text = page.locator(f"{root} .chart-tip").text_content() or ""
+    expect("Wed" in tip_text and "21" in tip_text and "12" in tip_text, f"chart tooltip content: {tip_text!r}")
+    if env.phone:
+        page.click("#canvas-sheet [data-close]")
+
+    # 4. One-click Send-to-canvas button on assistant message creates a text block with dir="auto".
+    asst = page.locator("#messages li.msg.assistant").first
+    asst.hover()
+    btn = asst.locator('button[aria-label="Send to canvas"]')
+    btn.click()
+    wait_until(lambda: "Sent to canvas" in btn.inner_text(), "Send-to-canvas button flashes feedback")
+    if env.phone:
+        page.click("#canvas-open")
+        page.wait_for_selector("#canvas-sheet[open]", timeout=15000)
+    wait_until(
+        lambda: page.locator(f"{root} .blk .md[dir='auto']").count() >= 1,
+        "canvas text block added with dir=auto",
+    )
+    expect(not console_errors, f"console/page errors: {console_errors}")
+
+
 UX_POLISH = [
     test_ux_ocr_status_and_lookback_label,
     test_ux_escape_menu_thinking_bound_and_source_search,
+    test_ux_code_highlight_tooltip_canvas_send_and_rtl,
 ]

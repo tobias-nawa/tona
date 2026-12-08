@@ -87,6 +87,7 @@ function transcriptNode(b, jump) {
 
 function pointsNode(b, jump) {
   const list = el("ol", "kp");
+  list.dir = "auto";
   for (const p of b.content.points) {
     const li = el("li", "", p.text);
     if (p.t !== undefined && p.t !== null) {
@@ -101,6 +102,7 @@ export function bodyNode(b, jump, chartHandlers) {
   switch (b.type) {
     case "text": {
       const box = el("div", "md");
+      box.dir = "auto";
       box.append(renderMarkdown(b.content.text, new Map(), () => null));
       return box;
     }

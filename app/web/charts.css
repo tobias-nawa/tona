@@ -76,6 +76,19 @@
 .chart-point { stroke: var(--chart-pt-ring); stroke-width: 1.5; cursor: pointer; }
 .chart-point[class*="chart-s"] { fill: var(--sc); }
 .chart-point:hover, .chart-point:focus-visible, .chart-point.is-active { stroke: var(--ink); stroke-width: 2; outline: none; }
+.chart-crosshair { stroke: var(--line-strong); stroke-width: 1; stroke-dasharray: 3 3; pointer-events: none; }
+.chart-tip { pointer-events: none; }
+.chart-tip-bg {
+  fill: var(--canvas); stroke: var(--line-strong); stroke-width: 1;
+  filter: drop-shadow(0 2px 6px rgba(17, 18, 20, 0.10));
+}
+.chart-tip-title { font-family: var(--font); font-size: 11px; font-weight: 600; fill: var(--ink); }
+.chart-tip-row {
+  font-family: var(--mono); font-size: 10.5px; fill: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+.chart-tip-row.is-active { fill: var(--ink); font-weight: 600; }
+.chart-tip-dot[class*="chart-s"] { fill: var(--sc); }
 
 .chart-foot {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
@@ -96,10 +109,12 @@
 
 :root[data-theme="dark"] .chart-acts .textlink { color: var(--ink-soft); text-decoration: none; }
 :root[data-theme="dark"] .chart-acts .textlink:hover { color: var(--ink); text-decoration: underline; }
+:root[data-theme="dark"] .chart-tip-bg { fill: var(--compose-bg); filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.45)); }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .chart-acts .textlink { color: var(--ink-soft); text-decoration: none; }
   :root:not([data-theme="light"]) .chart-acts .textlink:hover { color: var(--ink); text-decoration: underline; }
+  :root:not([data-theme="light"]) .chart-tip-bg { fill: var(--compose-bg); filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.45)); }
 }
 
 @media (max-width: 760px) {

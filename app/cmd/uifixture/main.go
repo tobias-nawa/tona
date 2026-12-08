@@ -82,6 +82,8 @@ func (e *fakeEngine) set(state string) error {
 			streamSlow(w, r)
 		} else if state == "overflow" || state == "overflow-hard" {
 			streamOverflow(w, r, state == "overflow-hard")
+		} else if handleUXPolishChat(w, r) {
+			return
 		} else if e.handleChartChat(w, r) {
 			return
 		} else if handleWebChat(w, r) {

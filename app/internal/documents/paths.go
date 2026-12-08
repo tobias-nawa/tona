@@ -212,7 +212,7 @@ func extractPages(ctx context.Context, origName string, data []byte, parser Pars
 	ext := strings.ToLower(filepath.Ext(origName))
 	switch ext {
 	case ".txt", ".md":
-		return parseclient.PagesFromPlainText(string(data)), nil
+		return parseclient.PagesFromPlainText(extract.DecodeTextBytes(data)), nil
 	case ".png", ".jpg", ".jpeg", ".webp":
 		// Scanned images run through Granite Docling V2 OCR when available, or degrade cleanly to needs_you.
 		return []parseclient.Page{{N: 1, Width: 595, Height: 842, NeedsOCR: true}}, nil
@@ -223,7 +223,7 @@ func extractPages(ctx context.Context, origName string, data []byte, parser Pars
 	}
 	if parser == nil {
 		if ext == ".csv" || ext == ".tsv" {
-			return parseclient.PagesFromPlainText(string(data)), nil
+			return parseclient.PagesFromPlainText(extract.DecodeTextBytes(data)), nil
 		}
 		return nil, errors.New("document reader (tona-parse) is not available")
 	}

@@ -8,6 +8,8 @@
 // italic, links. The link rules match internal/notes/links.go: the link text holds no brackets, and fenced code and code
 // spans hide their content.
 
+import { highlightCode } from "./code-highlight.js";
+
 const MAX_LABEL = 800;
 const MAX_DEST = 2048;
 const MAX_DEPTH = 6;
@@ -311,7 +313,9 @@ function fenced(lines, i) {
   });
   head.append(copy);
   const pre = el("pre");
-  pre.append(el("code", "", text));
+  const code = el("code");
+  code.append(highlightCode(text, lang));
+  pre.append(code);
   wrap.append(head, pre);
   return { node: wrap, next: j + 1 };
 }

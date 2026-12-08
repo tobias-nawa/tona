@@ -3,6 +3,7 @@
 package sources
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"path/filepath"
@@ -32,10 +33,10 @@ func extractSourceText(ctx context.Context, name string, data []byte, transcribe
 func plainMarkdownSource(name string, data []byte) (string, bool) {
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".md", ".markdown", ".txt":
-		if !utf8.Valid(data) || strings.ContainsRune(string(data), 0) {
+		if !extract.HasUTF16BOM(data) && bytes.IndexByte(data, 0) >= 0 {
 			return "", false
 		}
-		return clipUTF8(string(data), maxTextBytes), true
+		return clipUTF8(extract.DecodeTextBytes(data), maxTextBytes), true
 	default:
 		return "", false
 	}
@@ -67,7 +68,11 @@ func extractAudioSource(ctx context.Context, name string, data []byte, transcrib
 }
 
 func extractUniversalSource(ctx context.Context, name string, data []byte) (string, bool, error) {
-	cat := extract.CategoryOf(name)
+	cat := extract.CategoryOfBytes(name, data)
+	if cat == extract.CategoryArchive {
+		// Archives are stored untouched as read-only attachments and never extracted.
+		return "", false, nil
+	}
 	if cat != extract.CategoryOffice && cat != extract.CategoryStructured && !strings.EqualFold(filepath.Ext(name), ".svg") {
 		return "", false, nil
 	}
