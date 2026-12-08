@@ -18,6 +18,8 @@ import { Search } from "./search.js";
 import { Sources } from "./sources.js";
 import { initTheme } from "./theme.js";
 import { ThinkingControl } from "./thinking-control.js";
+import { AboutLicenses } from "./about-licenses.js";
+import { UpdateBanner } from "./update-banner.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -160,6 +162,8 @@ const models = new ModelSwitcher({
   onError: (msg) => view.notice(msg),
 });
 const thinking = new ThinkingControl();
+const updateBanner = new UpdateBanner();
+const aboutLicenses = new AboutLicenses();
 
 // signIn sends the token of the link once and removes it from the address bar and the history entry.
 async function signIn() {
@@ -322,6 +326,7 @@ function setRail(openRail) {
 function openSettings() {
   checkEngine();
   sources.loadForget();
+  aboutLicenses.load();
   $("settings").showModal();
 }
 
@@ -433,6 +438,7 @@ async function start() {
     }
   });
   scheduled.start();
+  updateBanner.check();
 }
 
 start();

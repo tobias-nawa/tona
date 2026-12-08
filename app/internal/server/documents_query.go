@@ -85,6 +85,7 @@ func (s *api) queryDocuments(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Question string               `json:"question"`
 		Plan     *documents.QueryPlan `json:"plan"`
+		ChatID   string               `json:"chat_id,omitempty"`
 	}
 	if !readJSON(w, r, &body) {
 		return
@@ -98,9 +99,20 @@ func (s *api) queryDocuments(w http.ResponseWriter, r *http.Request) {
 		err error
 	)
 	if body.Plan != nil {
-		res, err = s.cfg.Documents.ExecuteQueryPlan(*body.Plan, searcher)
+		plan := *body.Plan
+		plan.Filters.ScopeOwner = strings.TrimSpace(body.ChatID)
+		plan.Filters.IncludeLocal = false
+		res, err = s.cfg.Documents.ExecuteQueryPlan(plan, searcher)
 	} else if strings.TrimSpace(body.Question) != "" {
-		res, err = s.cfg.Documents.AskQuestion(r.Context(), body.Question, searcher)
+		plan := documents.InferQueryPlan(body.Question)
+		if s.cfg.Documents.QueryPlanner != nil {
+			if planned, perr := s.cfg.Documents.QueryPlanner.Plan(r.Context(), body.Question); perr == nil && planned.Mode != "" {
+				plan = planned
+			}
+		}
+		plan.Filters.ScopeOwner = strings.TrimSpace(body.ChatID)
+		plan.Filters.IncludeLocal = false
+		res, err = s.cfg.Documents.ExecuteQueryPlan(plan, searcher)
 	} else {
 		writeError(w, http.StatusBadRequest, "bad_request", "Provide a question or a query plan.")
 		return

@@ -97,8 +97,8 @@ export class ScrollPinner {
 
 // stripPreviousTurnActions removes single-turn Edit and Regenerate controls from earlier messages.
 export function stripPreviousTurnActions(list) {
-  for (const row of list.querySelectorAll(".msg-acts-user")) {
-    row.remove();
+  for (const btn of list.querySelectorAll('.msg-acts-user button[aria-label="Reuse prompt"]')) {
+    btn.remove();
   }
   for (const btn of list.querySelectorAll('.msg.assistant .msg-acts button[aria-label="Regenerate"]')) {
     btn.remove();

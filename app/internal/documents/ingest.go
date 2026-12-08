@@ -294,6 +294,10 @@ func (s *Store) indexDoc(d Document) {
 	if s.Index == nil {
 		return
 	}
+	if d.IsLocal() {
+		_ = s.Index.RemoveDocument(d.ID)
+		return
+	}
 	title := d.Title
 	if title == "" {
 		title = d.OrigName

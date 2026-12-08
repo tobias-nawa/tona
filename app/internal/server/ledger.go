@@ -139,7 +139,7 @@ func (s *api) getKnowledgeGraph(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, "engine_error", "Could not read knowledge ledger from the engine.")
 		return
 	}
-	writeJSON(w, http.StatusOK, buildKnowledgeGraph(resp))
+	writeJSON(w, http.StatusOK, buildKnowledgeGraph(s.filterLocalLedger(resp)))
 }
 
 func isLedgerGracefulError(err error) bool {

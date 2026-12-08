@@ -192,9 +192,20 @@ func (s *Syncer) syncChats() error {
 			}
 			continue
 		}
-		roles, texts := make([]string, len(c.Messages)), make([]string, len(c.Messages))
-		for i, m := range c.Messages {
-			roles[i], texts[i] = m.Role, m.Content
+		roles := make([]string, 0, len(c.Messages))
+		texts := make([]string, 0, len(c.Messages))
+		for _, m := range c.Messages {
+			if m.IsLocal() {
+				continue
+			}
+			roles = append(roles, m.Role)
+			texts = append(texts, m.Content)
+		}
+		if len(roles) == 0 && len(c.Messages) > 0 {
+			if ok {
+				have[st.ID] = old
+			}
+			continue
 		}
 		errs = append(errs, s.Index.replace(Doc{Kind: KindChat, Src: st.ID, Ver: st.Rev, Title: st.Title, Chunks: ChatChunks(roles, texts)}, false))
 	}

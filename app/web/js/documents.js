@@ -3,6 +3,7 @@
 // Documents tab & inbox: list, side views, file upload/drop, inline File/Edit/Retry/Undo, and page-position highlight.
 import { docsApi } from "./api.js";
 import { DocRulesDialog, renderLineItems } from "./documents-meta.js";
+import { syncScopeButton } from "./scope.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -45,6 +46,7 @@ export class Documents {
     });
     $("doc-form").addEventListener("submit", (ev) => this.saveFields(ev));
     $("doc-detail-file").addEventListener("click", () => this.fileDoc(this.selected?.id));
+    $("doc-scope")?.addEventListener("click", () => this.toggleScope());
     $("doc-detail-undo").addEventListener("click", () => this.undoDoc(this.selected?.id));
     $("doc-detail-retry").addEventListener("click", () => this.retryDoc(this.selected?.id));
     $("doc-export-ics").addEventListener("click", () => docsApi.exportICS().catch((err) => this.notice(err.message)));
@@ -247,6 +249,15 @@ export class Documents {
     }
   }
 
+  async toggleScope() {
+    if (!this.selected) return;
+    try {
+      const res = await docsApi.setScope(this.selected.id, this.selected.scope === "local" ? "shared" : "local", this.selected.scope_owner || "");
+      this.selected = res.document;
+      this.renderDetail();
+    } catch (err) { this.notice(err.message); }
+  }
+
   clearDetail() {
     this.selected = null;
     this.versions = [];
@@ -263,6 +274,7 @@ export class Documents {
     $("doc-detail-empty").hidden = true;
     $("doc-detail-body").hidden = false;
     $("doc-detail-title").textContent = d.title || d.orig_name;
+    syncScopeButton("doc-scope", "doc-scope-label", d.scope === "local", "document");
     const stateEl = $("doc-detail-state");
     stateEl.className = `doc-state ${d.state}`;
     stateEl.textContent = STATE_LABELS[d.state] || d.state;

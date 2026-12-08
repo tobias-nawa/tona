@@ -70,7 +70,7 @@ func (s *api) sendMessage(w http.ResponseWriter, r *http.Request) {
 		storeError(w, err)
 		return
 	}
-	s.recordAttachmentSources(c.ID, c.Title, req.att.sourceIDs)
+	s.recordAttachmentSources(c.ID, c.Title, req.att.meta)
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 	out := &sse{w: w, rc: http.NewResponseController(w), ok: true}
 	started := false
@@ -115,12 +115,18 @@ func (s *api) sendMessage(w http.ResponseWriter, r *http.Request) {
 	emit("done", answer)
 }
 
-func (s *api) recordAttachmentSources(chatID, title string, ids []string) {
+func (s *api) recordAttachmentSources(chatID, title string, atts []chats.Attachment) {
 	if s.cfg.Sources == nil {
 		return
 	}
-	for _, sid := range ids {
-		_ = s.cfg.Sources.RecordUse(sid, sources.Use{Kind: "chat", Ref: chatID, Title: title})
+	for _, att := range atts {
+		if att.SourceID == "" {
+			continue
+		}
+		_ = s.cfg.Sources.RecordUse(att.SourceID, sources.Use{Kind: "chat", Ref: chatID, Title: title})
+		if att.Scope == chats.ScopeLocal {
+			_, _ = s.cfg.Sources.SetScope(att.SourceID, sources.ScopeLocal, chatID)
+		}
 	}
 }
 

@@ -64,6 +64,9 @@ type Config struct {
 	AgentDaemon       *agentd.Client        // nil: tona-agent daemon status unavailable
 	NotifyPolicy      *notify.Policy        // nil: in-app notification pause/quiet-hours fallback unavailable
 	Web               fs.FS                 // the UI files, index.html at the root
+	Version           string                // optional app version for /api/update-status and /api/licenses
+	StatePath         string                // optional override for ~/.local/share/tona/state.json
+	LicensePath       string                // optional override for tona-LICENSES.txt
 }
 
 // New returns the handler with every check in front of every route.
@@ -103,6 +106,9 @@ func New(cfg Config) http.Handler {
 	s.canvasRoutes(mux)
 	s.webSearchRoutes(mux)
 	s.knowledgeRoutes(mux)
+	s.scopeRoutes(mux)
+	s.updateStatusRoutes(mux)
+	s.licenseRoutes(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "No such API route.")
 	})

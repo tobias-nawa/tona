@@ -1,0 +1,301 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+package server
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/tobias-nawa/tona/app/internal/agent"
+	"github.com/tobias-nawa/tona/app/internal/chats"
+	"github.com/tobias-nawa/tona/app/internal/documents"
+	"github.com/tobias-nawa/tona/app/internal/index"
+	"github.com/tobias-nawa/tona/app/internal/sources"
+)
+
+type testDocIndexSource struct{ s *documents.Store }
+
+func (d testDocIndexSource) DocStamps() ([]index.DocStamp, error) {
+	stamps, err := d.s.Stamps()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]index.DocStamp, len(stamps))
+	for i, st := range stamps {
+		out[i] = index.DocStamp{ID: st.ID, Rev: st.Rev, Title: st.Title}
+	}
+	return out, nil
+}
+func (d testDocIndexSource) PageTexts(id string) ([]string, error) { return d.s.PageTexts(id) }
+func (d testDocIndexSource) Gen() uint64                           { return d.s.Gen() }
+
+type testSourceIndex struct{ put, purged map[string]bool }
+
+func (t *testSourceIndex) Put(id, _, _ string) error {
+	t.put[id] = true
+	delete(t.purged, id)
+	return nil
+}
+func (t *testSourceIndex) Purge(id string) error {
+	t.purged[id] = true
+	delete(t.put, id)
+	return nil
+}
+
+func newScopeFixture(t *testing.T, engineURL string) (*fixture, *documents.Store, *index.Syncer) {
+	t.Helper()
+	f := newFixture(t, engineURL, "")
+	docs, err := documents.Open(filepath.Join(t.TempDir(), "docs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { docs.Close() })
+	ix, err := index.Open(filepath.Join(t.TempDir(), "index.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ix.Close() })
+	docs.Index = ix
+	syncer := index.NewSyncer(ix, f.notes, f.store)
+	syncer.SetDocuments(testDocIndexSource{docs})
+	if err := syncer.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	f.cfg.Documents = docs
+	f.cfg.Search = syncer
+	f.h = New(f.cfg)
+	f.login(t)
+	return f, docs, syncer
+}
+
+func TestChatMessageScopeExcludesFromSearch(t *testing.T) {
+	f, _, _ := newScopeFixture(t, "http://127.0.0.1:1")
+	c, err := f.store.Create("Budget talk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	_, err = f.store.Append(c.ID,
+		chats.Message{Role: "user", Content: "Shared topic: quarterly pineapple forecast", Time: now},
+		chats.Message{Role: "assistant", Content: "Isolated marker: zebra-quantum-991", Time: now.Add(time.Second)},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Before locking, global search finds the secret token.
+	if hits := scopeSearchHits(t, f, "zebra-quantum-991"); len(hits) != 1 {
+		t.Fatalf("expected 1 hit before lock, got %d", len(hits))
+	}
+	// Lock message index 1 via PATCH endpoint.
+	res := f.do(t, f.api(http.MethodPatch, "/api/chats/"+c.ID+"/messages/1/scope", `{"scope":"local"}`))
+	if res.Code != http.StatusOK {
+		t.Fatalf("patch scope: %d %s", res.Code, res.Body)
+	}
+	if hits := scopeSearchHits(t, f, "zebra-quantum-991"); len(hits) != 0 {
+		t.Fatalf("local chat message leaked into global search: %+v", hits)
+	}
+	if hits := scopeSearchHits(t, f, "pineapple"); len(hits) != 1 {
+		t.Fatalf("shared message in same chat should stay searchable, got %d", len(hits))
+	}
+	// Unlock restores it to global search.
+	res = f.do(t, f.api(http.MethodPatch, "/api/chats/"+c.ID+"/messages/1/scope", `{"scope":"shared"}`))
+	if res.Code != http.StatusOK {
+		t.Fatalf("unlock scope: %d %s", res.Code, res.Body)
+	}
+	if hits := scopeSearchHits(t, f, "zebra-quantum-991"); len(hits) != 1 {
+		t.Fatalf("expected 1 hit after unlock, got %d", len(hits))
+	}
+}
+
+func TestNoteScopeExcludesFromGlobalAndFindNotes(t *testing.T) {
+	f, _, syncer := newScopeFixture(t, "http://127.0.0.1:1")
+	if _, err := f.notes.Create("", "PrivateDiary", "# Private\n\nMarker obsidian-vault-42.\n"); err != nil {
+		t.Fatal(err)
+	}
+	if hits := scopeSearchHits(t, f, "obsidian-vault-42"); len(hits) != 1 {
+		t.Fatalf("expected note hit before lock, got %d", len(hits))
+	}
+	res := f.do(t, f.api(http.MethodPatch, "/api/notes/scope?path="+url.QueryEscape("PrivateDiary"), `{"scope":"local"}`))
+	if res.Code != http.StatusOK {
+		t.Fatalf("patch note scope: %d %s", res.Code, res.Body)
+	}
+	if hits := scopeSearchHits(t, f, "obsidian-vault-42"); len(hits) != 0 {
+		t.Fatalf("local note leaked into global search: %+v", hits)
+	}
+	if nh, err := syncer.FindNotes("obsidian-vault-42", 10); err != nil || len(nh) != 0 {
+		t.Fatalf("local note leaked into FindNotes: %+v err=%v", nh, err)
+	}
+	if sh, err := f.notes.Search("obsidian-vault-42", 10); err != nil || len(sh) != 0 {
+		t.Fatalf("local note leaked into notes.Store.Search: %+v err=%v", sh, err)
+	}
+	// Still readable and shows scope=local in tree.
+	pg, err := f.notes.Page("PrivateDiary")
+	if err != nil || pg.Scope != "local" {
+		t.Fatalf("expected readable local page, got %+v err=%v", pg, err)
+	}
+	tree, err := f.notes.Tree()
+	if err != nil || len(tree) != 1 || tree[0].Scope != "local" {
+		t.Fatalf("expected tree node scope=local, got %+v err=%v", tree, err)
+	}
+}
+
+func TestDocumentAndSourceScopeIsolationAcrossChats(t *testing.T) {
+	f, docs, syncer := newScopeFixture(t, "http://127.0.0.1:1")
+	srcIdx := &testSourceIndex{put: map[string]bool{}, purged: map[string]bool{}}
+	f.files.Index = srcIdx
+
+	src, err := f.files.Add("secret-notes.md", sources.Uploaded, "Uploaded", strings.NewReader("Confidential alpha-778 text"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := f.do(t, f.api(http.MethodPatch, "/api/sources/"+src.ID+"/scope", `{"scope":"local","scope_owner":"chatA"}`))
+	if res.Code != http.StatusOK {
+		t.Fatalf("patch source scope: %d %s", res.Code, res.Body)
+	}
+	if !srcIdx.purged[src.ID] {
+		t.Fatal("expected local source to be purged from search index")
+	}
+
+	doc, err := docs.Ingest(context.Background(), "private-invoice.txt",
+		[]byte("Invoice\nSender: SecretCorp\nDate: 2025-05-01\nTotal: 500.00 EUR\nClause: cobalt-mirror-88\n"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res = f.do(t, f.api(http.MethodPatch, "/api/documents/"+doc.ID+"/scope", `{"scope":"local","scope_owner":"chatA"}`))
+	if res.Code != http.StatusOK {
+		t.Fatalf("patch doc scope: %d %s", res.Code, res.Body)
+	}
+	if hits := scopeSearchHits(t, f, "cobalt-mirror-88"); len(hits) != 0 {
+		t.Fatalf("local doc leaked into global FTS5 search: %+v", hits)
+	}
+
+	docSearch := docSearchAdapter{syncer}
+	chatA := &agent.Canvas{Sources: f.files, Documents: docs, DocSearch: docSearch, Chat: "chatA"}
+	chatB := &agent.Canvas{Sources: f.files, Documents: docs, DocSearch: docSearch, Chat: "chatB"}
+
+	// Owner chatA sees its local source and local document.
+	if out := chatA.Call("list_sources", `{}`); !strings.Contains(out.Text, src.ID) {
+		t.Fatalf("chatA should see its own local source, got: %s", out.Text)
+	}
+	if out := chatA.Call("read_source", `{"id":"`+src.ID+`"}`); !strings.Contains(out.Text, "alpha-778") {
+		t.Fatalf("chatA should read its own local source, got: %s", out.Text)
+	}
+	qAgg := `{"mode":"aggregate","table":"documents","filters":{},"group_by":"none","metric":"sum","field":"amount"}`
+	if out := chatA.Call("query_documents", qAgg); !strings.Contains(out.Text, "500.00") {
+		t.Fatalf("chatA should query its own local document, got: %s", out.Text)
+	}
+	qSearch := `{"mode":"search","table":"documents","filters":{"text":"cobalt-mirror-88"},"group_by":"none","metric":"list","field":"amount"}`
+	if out := chatA.Call("query_documents", qSearch); !strings.Contains(out.Text, doc.ID) {
+		t.Fatalf("chatA text search should find its own local doc, got: %s", out.Text)
+	}
+
+	// Other chatB MUST NOT see chatA's local source or local document.
+	if out := chatB.Call("list_sources", `{}`); strings.Contains(out.Text, src.ID) {
+		t.Fatalf("chatB leaked chatA local source: %s", out.Text)
+	}
+	if out := chatB.Call("read_source", `{"id":"`+src.ID+`"}`); !out.Failed {
+		t.Fatalf("chatB must not read chatA local source: %+v", out)
+	}
+	if out := chatB.Call("query_documents", qAgg); strings.Contains(out.Text, "500.00") {
+		t.Fatalf("chatB leaked chatA local document aggregate: %s", out.Text)
+	}
+	if out := chatB.Call("query_documents", qSearch); strings.Contains(out.Text, doc.ID) {
+		t.Fatalf("chatB leaked chatA local document text: %s", out.Text)
+	}
+}
+
+func TestDocumentsLegacySQLiteMigrationAddsScopeColumns(t *testing.T) {
+	dir := t.TempDir()
+	tonaDir := filepath.Join(dir, ".tona")
+	if err := os.MkdirAll(tonaDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(tonaDir, "documents.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`CREATE TABLE documents (
+		id TEXT PRIMARY KEY, state TEXT NOT NULL, error_reason TEXT NOT NULL DEFAULT '',
+		orig_name TEXT NOT NULL, rel_path TEXT NOT NULL, sha256 TEXT NOT NULL, size_bytes INTEGER NOT NULL,
+		mime TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', sender TEXT NOT NULL DEFAULT '',
+		doc_type TEXT NOT NULL DEFAULT 'Other', doc_date TEXT NOT NULL DEFAULT '', amount TEXT NOT NULL DEFAULT '',
+		currency TEXT NOT NULL DEFAULT '', deadline TEXT NOT NULL DEFAULT '',
+		tags_json TEXT NOT NULL DEFAULT '[]', uncertain_json TEXT NOT NULL DEFAULT '[]',
+		pages_json TEXT NOT NULL DEFAULT '[]', version INTEGER NOT NULL DEFAULT 1,
+		created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+	);
+	INSERT INTO documents(id,state,orig_name,rel_path,sha256,size_bytes,mime,title,created_at,updated_at)
+	VALUES('legacy1','needs_you','old.txt','Inbox/old.txt','abc',10,'text/plain','Old Doc','2025-01-01T00:00:00Z','2025-01-01T00:00:00Z');`)
+	_ = db.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := documents.Open(dir)
+	if err != nil {
+		t.Fatalf("legacy Open failed: %v", err)
+	}
+	defer st.Close()
+	doc, err := st.Get("legacy1")
+	if err != nil || doc.Scope != documents.ScopeShared {
+		t.Fatalf("expected migrated scope=shared, got %+v err=%v", doc, err)
+	}
+}
+
+func TestKnowledgeGraphExcludesLocalItems(t *testing.T) {
+	eng := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/tona/v1/context/ledger" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"lookback_enabled":true,"sessions":[{"session_id":"s1","entries":[
+				{"id":"e1","kind":"fact","status":"active","scope":"local","text":"Private local fact"},
+				{"id":"e2","kind":"fact","status":"active","scope":"work","files":["SecretNote.md"],"text":"References local note"},
+				{"id":"e3","kind":"decision","status":"active","scope":"work","files":["Public.md"],"text":"Shared decision"}
+			]}]}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer eng.Close()
+
+	f, _, _ := newScopeFixture(t, eng.URL)
+	if _, err := f.notes.Create("", "SecretNote", "Confidential"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.notes.SetScope("SecretNote", "local"); err != nil {
+		t.Fatal(err)
+	}
+	res := f.do(t, f.api(http.MethodGet, "/api/knowledge/graph", ""))
+	if res.Code != http.StatusOK {
+		t.Fatalf("graph: %d %s", res.Code, res.Body)
+	}
+	var g KnowledgeGraph
+	if err := json.Unmarshal(res.Body.Bytes(), &g); err != nil {
+		t.Fatal(err)
+	}
+	if g.Stats.Entries != 1 {
+		t.Fatalf("expected only 1 shared entry in graph, got %d: %+v", g.Stats.Entries, g.Nodes)
+	}
+}
+
+func scopeSearchHits(t *testing.T, f *fixture, query string) []index.Hit {
+	t.Helper()
+	res := f.do(t, f.api(http.MethodGet, "/api/search?q="+url.QueryEscape(query), ""))
+	if res.Code != http.StatusOK {
+		t.Fatalf("search %q: %d %s", query, res.Code, res.Body)
+	}
+	var body struct {
+		Hits []index.Hit `json:"hits"`
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	return body.Hits
+}

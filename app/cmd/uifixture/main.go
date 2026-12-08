@@ -250,22 +250,28 @@ func run(dir, port, ctlPort, enginePort string) error {
 	defer batch.stop()
 	chatAgent := &agent.ChatRunner{Engine: client, Canvas: sheets, Sources: files, Web: webSvc, Schedule: sched, ScheduleApprovals: schedApprovals}
 	runner := &agent.Runner{Engine: client, Notes: pages, Find: syncer.FindNotes, History: hist, Confirms: &agent.Confirms{}}
-	app := server.NewHTTPServer(server.New(server.Config{Port: port, Token: token, Engine: client, Chats: store, Notes: pages,
+	stateJSONPath := filepath.Join(dir, "state.json")
+	cfg := server.Config{Port: port, Token: token, Engine: client, Chats: store, Notes: pages,
 		Sources: files, Canvas: sheets, Documents: docs, ChatAgent: chatAgent, WebSearch: webSvc, Schedule: sched, Clock: clk,
 		ScheduleApprovals: schedApprovals, JobExecutor: jobExec, BatchJobs: batch.store, BatchProcessor: batch.proc,
-		BatchRunner: batch.runner, Search: syncer, Control: ctl, Models: models, Agent: runner, Web: web.Files}))
+		BatchRunner: batch.runner, Search: syncer, Control: ctl, Models: models, Agent: runner, Web: web.Files,
+		Version: "1.0.0", StatePath: stateJSONPath}
+	serveFixture(port, cfg, controlServer(ctlPort, stateFile, batch.folder, stateJSONPath, eng))
+	return nil
+}
+
+func serveFixture(port string, cfg server.Config, control *http.Server) {
+	app := server.NewHTTPServer(server.New(cfg))
 	app.Addr = "127.0.0.1:" + port
-	control := controlServer(ctlPort, stateFile, batch.folder, eng)
 	go func() { log.Println(control.ListenAndServe()) }()
 	go func() { log.Println(app.ListenAndServe()) }()
 	fmt.Printf("ready http://127.0.0.1:%s/#token=%s\n", port, token)
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt)
 	<-sig
-	return nil
 }
 
-func controlServer(ctlPort, stateFile, batchFolder string, eng *fakeEngine) *http.Server {
+func controlServer(ctlPort, stateFile, batchFolder, stateJSONPath string, eng *fakeEngine) *http.Server {
 	return &http.Server{Addr: "127.0.0.1:" + ctlPort, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/batch-folder" {
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -274,6 +280,15 @@ func controlServer(ctlPort, stateFile, batchFolder string, eng *fakeEngine) *htt
 		}
 		if r.URL.Path == "/models" {
 			if err := os.WriteFile(stateFile, []byte(r.URL.Query().Get("state")), 0o600); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+			}
+			return
+		}
+		if r.URL.Path == "/update-status" {
+			ver := r.URL.Query().Get("version")
+			avail := r.URL.Query().Get("available") == "1"
+			body := fmt.Sprintf(`{"available":%t,"version":%q,"current":"1.0.0"}`, avail, ver)
+			if err := os.WriteFile(stateJSONPath, []byte(body), 0o600); err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 			}
 			return

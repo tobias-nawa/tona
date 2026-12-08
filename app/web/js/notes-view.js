@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Pieces of the notes screen that only build DOM nodes from data: the tree, the backlinks, the version list and the
 // journal. All text goes in with textContent.
+import { lockIcon } from "./scope.js";
 
 function el(tag, cls, text) {
   const node = document.createElement(tag);
@@ -35,6 +36,11 @@ export function treeNodes(nodes, ui) {
     }
     button.addEventListener("click", () => ui.open(n.path));
     row.append(button);
+    if (n.scope === "local") {
+      const ic = lockIcon(true, "ic ic-xs pg-lock");
+      ic.setAttribute("aria-label", "This note only");
+      row.append(ic);
+    }
     li.append(row);
     if (open) {
       li.append(treeNodes(n.children, ui));

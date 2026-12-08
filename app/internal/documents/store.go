@@ -79,6 +79,8 @@ type Document struct {
 	LineItems      []LineItem         `json:"line_items,omitempty"`
 	Pages          []parseclient.Page `json:"pages,omitempty"`
 	StructuredJSON json.RawMessage    `json:"structured_json,omitempty"`
+	Scope          string             `json:"scope,omitempty"`
+	ScopeOwner     string             `json:"scope_owner,omitempty"`
 	Version        int                `json:"version"`
 	CreatedAt      string             `json:"created_at"`
 	UpdatedAt      string             `json:"updated_at"`
@@ -240,7 +242,7 @@ func (s *Store) Get(id string) (Document, error) {
 		title, sender, doc_type, doc_date, amount, currency, deadline, deadline_calc,
 		line_sum_error, ocr_status, paired_file,
 		duplicate_of, duplicate_kind, duplicate_score, text_simhash,
-		tags_json, uncertain_json, pages_json, structured_json, version, created_at, updated_at FROM documents WHERE id = ?`, id)
+		tags_json, uncertain_json, pages_json, structured_json, scope, scope_owner, version, created_at, updated_at FROM documents WHERE id = ?`, id)
 	d, err := scanDoc(row, true)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Document{}, ErrNotFound
@@ -290,7 +292,7 @@ func (s *Store) List(f Filter) ([]Document, Counts, error) {
 		title, sender, doc_type, doc_date, amount, currency, deadline, deadline_calc,
 		line_sum_error, ocr_status, paired_file,
 		duplicate_of, duplicate_kind, duplicate_score, text_simhash,
-		tags_json, uncertain_json, '[]', '{}', version, created_at, updated_at
+		tags_json, uncertain_json, '[]', '{}', scope, scope_owner, version, created_at, updated_at
 		FROM documents ORDER BY updated_at DESC, id DESC`)
 	if err != nil {
 		return nil, Counts{}, err
@@ -415,10 +417,11 @@ func scanDoc(sc scanner, withPages bool) (Document, error) {
 		&d.Title, &d.Sender, &d.DocType, &d.DocDate, &d.Amount, &d.Currency, &d.Deadline, &d.DeadlineCalc,
 		&d.LineSumError, &d.OCRStatus, &d.PairedFile,
 		&d.DuplicateOf, &d.DuplicateKind, &d.DuplicateScore, &d.textSimHash,
-		&tagsJSON, &uncertJSON, &pagesJSON, &structJSON, &d.Version, &d.CreatedAt, &d.UpdatedAt)
+		&tagsJSON, &uncertJSON, &pagesJSON, &structJSON, &d.Scope, &d.ScopeOwner, &d.Version, &d.CreatedAt, &d.UpdatedAt)
 	if err != nil {
 		return Document{}, err
 	}
+	d.Scope = d.EffectiveScope()
 	_ = json.Unmarshal([]byte(tagsJSON), &d.Tags)
 	_ = json.Unmarshal([]byte(uncertJSON), &d.Uncertain)
 	if d.Tags == nil {

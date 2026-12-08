@@ -30,6 +30,8 @@ func (c *Canvas) queryDocuments(raw string) Result {
 	if err := json.Unmarshal([]byte(raw), &plan); err != nil {
 		return fail("Unreadable arguments for query_documents", "Error: send a valid JSON QueryPlan object.")
 	}
+	plan.Filters.ScopeOwner = c.Chat
+	plan.Filters.IncludeLocal = false
 	res, err := c.Documents.ExecuteQueryPlan(plan, c.DocSearch)
 	if err != nil {
 		return fail("Querying documents failed", "Error: "+err.Error())

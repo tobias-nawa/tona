@@ -21,11 +21,15 @@ func (s *Store) Stamps() ([]Stamp, error) {
 	}
 	out := make([]Stamp, 0, len(all))
 	for _, segs := range all {
+		p := dirOf(segs)
+		if s.isLocalLocked(p, segs, true) {
+			continue
+		}
 		info, err := s.lstat(fileOf(segs))
 		if err != nil {
 			continue
 		}
-		out = append(out, Stamp{Path: dirOf(segs), Rev: strconv.FormatInt(info.Size(), 10) + "-" + strconv.FormatInt(info.ModTime().UnixNano(), 10)})
+		out = append(out, Stamp{Path: p, Rev: strconv.FormatInt(info.Size(), 10) + "-" + strconv.FormatInt(info.ModTime().UnixNano(), 10)})
 	}
 	return out, nil
 }

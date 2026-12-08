@@ -1,0 +1,213 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+package documents
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/tobias-nawa/tona/app/internal/parseclient"
+)
+
+// Scope values for per-document isolation (#606).
+const (
+	ScopeShared = "shared"
+	ScopeLocal  = "local"
+)
+
+// ErrInvalidScope is returned when a scope string is neither "shared" nor "local".
+var ErrInvalidScope = errors.New("scope must be shared or local")
+
+// NormalizeScope validates and normalizes a scope string ("shared" default or "local").
+func NormalizeScope(raw string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", ScopeShared:
+		return ScopeShared, nil
+	case ScopeLocal:
+		return ScopeLocal, nil
+	default:
+		return "", ErrInvalidScope
+	}
+}
+
+// IsLocal reports whether a document is isolated to its ScopeOwner.
+func (d Document) IsLocal() bool { return d.Scope == ScopeLocal }
+
+// EffectiveScope returns "local" or "shared".
+func (d Document) EffectiveScope() string {
+	if d.Scope == ScopeLocal {
+		return ScopeLocal
+	}
+	return ScopeShared
+}
+
+// VisibleTo reports whether a document is visible to the given owner (chat id or note path).
+func (d Document) VisibleTo(owner string) bool {
+	if !d.IsLocal() {
+		return true
+	}
+	owner = strings.TrimSpace(owner)
+	return owner != "" && d.ScopeOwner == owner
+}
+
+func addScopeCond(conds *[]string, args *[]any, owner string, includeLocal bool) {
+	if includeLocal {
+		return
+	}
+	if owner = strings.TrimSpace(owner); owner != "" {
+		*conds = append(*conds, "(d.scope != 'local' OR d.scope_owner = ?)")
+		*args = append(*args, owner)
+		return
+	}
+	*conds = append(*conds, "d.scope != 'local'")
+}
+
+// SetScope updates a document's scope ("shared" or "local") and optional owner, and syncs the shared search index.
+func (s *Store) SetScope(id, scope, owner string) (Document, error) {
+	norm, err := NormalizeScope(scope)
+	if err != nil {
+		return Document{}, err
+	}
+	d, err := s.Get(id)
+	if err != nil {
+		return Document{}, err
+	}
+	if norm == ScopeLocal {
+		d.Scope = ScopeLocal
+		if cleaned := strings.TrimSpace(owner); cleaned != "" {
+			d.ScopeOwner = cleaned
+		}
+	} else {
+		d.Scope = ScopeShared
+		d.ScopeOwner = ""
+	}
+	d.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	if _, err := s.db.Exec(`UPDATE documents SET scope=?, scope_owner=?, updated_at=? WHERE id=?`,
+		d.Scope, d.ScopeOwner, d.UpdatedAt, d.ID); err != nil {
+		return Document{}, err
+	}
+	s.gen.Add(1)
+	if s.Index != nil {
+		if d.IsLocal() {
+			_ = s.Index.RemoveDocument(d.ID)
+		} else {
+			s.indexDoc(d)
+		}
+	}
+	return d, nil
+}
+
+// filterVisibleHits double-checks search hits against current document scope before returning them.
+func (s *Store) filterVisibleHits(hits []TextHit, owner string, includeLocal bool) []TextHit {
+	if includeLocal || len(hits) == 0 {
+		return hits
+	}
+	out := make([]TextHit, 0, len(hits))
+	for _, h := range hits {
+		var scope, scopeOwner string
+		if err := s.db.QueryRow(`SELECT scope, scope_owner FROM documents WHERE id = ?`, h.DocID).Scan(&scope, &scopeOwner); err != nil {
+			continue
+		}
+		if scope == ScopeLocal && (strings.TrimSpace(owner) == "" || scopeOwner != strings.TrimSpace(owner)) {
+			continue
+		}
+		out = append(out, h)
+	}
+	return out
+}
+
+// searchOwnedLocalPages searches only local documents owned by owner so owner chats can still search their own files.
+func (s *Store) searchOwnedLocalPages(owner, query string, limit int) []TextHit {
+	rows, err := s.db.Query(`SELECT id, orig_name, title, pages_json, structured_json FROM documents
+		WHERE scope = 'local' AND scope_owner = ? ORDER BY updated_at DESC`, owner)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	terms := strings.Fields(strings.ToLower(query))
+	if len(terms) == 0 {
+		return nil
+	}
+	var out []TextHit
+	for rows.Next() && len(out) < limit {
+		var id, origName, title, pagesJSON, structJSON string
+		if err := rows.Scan(&id, &origName, &title, &pagesJSON, &structJSON); err != nil {
+			continue
+		}
+		if title == "" {
+			title = origName
+		}
+		var pages []parseclient.Page
+		_ = json.Unmarshal([]byte(pagesJSON), &pages)
+		for i, text := range pageStringsWithStructured(pages, json.RawMessage(structJSON)) {
+			if matchAllTerms(strings.ToLower(text), terms) {
+				out = append(out, TextHit{DocID: id, Title: title, Page: i + 1, Snippet: clipSnippet(text, terms[0])})
+				if len(out) >= limit {
+					break
+				}
+			}
+		}
+	}
+	return out
+}
+
+func matchAllTerms(lower string, terms []string) bool {
+	for _, t := range terms {
+		if !strings.Contains(lower, t) {
+			return false
+		}
+	}
+	return true
+}
+
+func clipSnippet(text, term string) string {
+	flat := strings.Join(strings.Fields(text), " ")
+	if len(flat) <= 180 {
+		return flat
+	}
+	idx := strings.Index(strings.ToLower(flat), term)
+	start := 0
+	if idx > 40 {
+		start = idx - 40
+	}
+	end := min(len(flat), start+180)
+	return flat[start:end]
+}
+
+func appendOwnedHits(base, extra []TextHit, limit int) []TextHit {
+	seen := make(map[string]bool, len(base))
+	for _, h := range base {
+		seen[fmt.Sprintf("%s:%d", h.DocID, h.Page)] = true
+	}
+	for _, h := range extra {
+		if len(base) >= limit {
+			break
+		}
+		key := fmt.Sprintf("%s:%d", h.DocID, h.Page)
+		if !seen[key] {
+			seen[key] = true
+			base = append(base, h)
+		}
+	}
+	return base
+}
+
+// LocalIdentifiers returns IDs, original names, and relative paths of local-only documents for graph filtering.
+func (s *Store) LocalIdentifiers() []string {
+	rows, err := s.db.Query(`SELECT id, orig_name, rel_path FROM documents WHERE scope = 'local'`)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id, orig, rel string
+		if rows.Scan(&id, &orig, &rel) == nil {
+			out = append(out, id, orig, rel)
+		}
+	}
+	return out
+}

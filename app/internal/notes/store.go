@@ -23,6 +23,7 @@ const (
 	histVersion = hist + "/versions"
 	histTrash   = hist + "/trash"
 	journalFile = hist + "/journal.json"
+	scopesFile  = hist + "/scopes.json"
 )
 
 // Node is one page of the tree. Virtual: a folder with child pages but no Page.md of its own.
@@ -30,6 +31,7 @@ type Node struct {
 	Path     string `json:"path"`
 	Name     string `json:"name"`
 	Virtual  bool   `json:"virtual,omitempty"`
+	Scope    string `json:"scope,omitempty"`
 	Children []Node `json:"children"`
 }
 
@@ -54,6 +56,7 @@ type Page struct {
 	Text      string     `json:"text"`
 	Rev       string     `json:"rev"`
 	Virtual   bool       `json:"virtual,omitempty"`
+	Scope     string     `json:"scope,omitempty"`
 	Links     []LinkInfo `json:"links"`
 	Backlinks []Ref      `json:"backlinks"`
 	// Edit is set when the newest change of this page was made by the chat, so that the page can say so.
@@ -80,6 +83,7 @@ type Store struct {
 	root    *os.Root
 	now     func() time.Time
 	idx     map[string]idxEntry
+	scopes  map[string]string
 	journal []Entry
 	gen     atomic.Uint64 // counts the changes that went through the journal, for the search index
 	// Skipped names the entries of the folder the store ignores (links, odd names), at most 50.
@@ -99,13 +103,16 @@ func Open(dir string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("notes folder: %w", err)
 	}
-	s := &Store{dir: dir, root: root, now: func() time.Time { return time.Now().UTC() }, idx: map[string]idxEntry{}}
+	s := &Store{dir: dir, root: root, now: func() time.Time { return time.Now().UTC() }, idx: map[string]idxEntry{}, scopes: map[string]string{}}
 	for _, d := range []string{histVersion, histTrash} {
 		if err := s.mkdirAll(d); err != nil {
 			return nil, fmt.Errorf("notes history: %w", err)
 		}
 	}
 	if err := s.loadJournal(); err != nil {
+		return nil, err
+	}
+	if err := s.loadScopes(); err != nil {
 		return nil, err
 	}
 	return s, nil
@@ -213,7 +220,11 @@ func (s *Store) tree(segs []string, count *int) ([]Node, error) {
 		}
 		*count++
 		cs := append(slices.Clone(segs), c.name)
-		n := Node{Path: dirOf(cs), Name: c.name, Virtual: !c.file}
+		p := dirOf(cs)
+		n := Node{Path: p, Name: c.name, Virtual: !c.file}
+		if s.isLocalLocked(p, cs, c.file) {
+			n.Scope = ScopeLocal
+		}
 		if n.Children, err = s.tree(cs, count); err != nil {
 			return nil, err
 		}
@@ -303,6 +314,7 @@ func (s *Store) page(segs []string) (Page, error) {
 		}
 	}
 	pg.Rev = rev(pg.Text)
+	pg.Scope = s.effectiveScopeLocked(pg.Path, pg.Text)
 	pg.Links = s.linkInfo(segs, pg.Text)
 	pg.Backlinks = s.backlinks(pg.Path)
 	pg.Edit = s.editOf(pg.Path)

@@ -33,11 +33,15 @@ func (s *Store) Search(query string, limit int) ([]Hit, error) {
 		if len(out) >= limit {
 			break
 		}
+		p := dirOf(segs)
+		if s.isLocalLocked(p, segs, true) {
+			continue
+		}
 		text, err := s.readText(segs)
 		if err != nil {
 			continue
 		}
-		if h, ok := match(dirOf(segs), text, q); ok {
+		if h, ok := match(p, text, q); ok {
 			out = append(out, h)
 		}
 	}

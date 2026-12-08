@@ -1,0 +1,193 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+package server
+
+import (
+	"errors"
+	"net/http"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/tobias-nawa/tona/app/internal/chats"
+	"github.com/tobias-nawa/tona/app/internal/documents"
+	"github.com/tobias-nawa/tona/app/internal/engine"
+	"github.com/tobias-nawa/tona/app/internal/sources"
+)
+
+func (s *api) scopeRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("PATCH /api/chats/{id}/messages/{index}/scope", s.sessions.require(s.setChatMessageScope))
+	mux.HandleFunc("PATCH /api/sources/{id}/scope", s.requireSources(s.setSourceScope))
+	mux.HandleFunc("PATCH /api/documents/{id}/scope", s.sessions.require(s.setDocumentScope))
+	mux.HandleFunc("PATCH /api/notes/scope", s.sessions.require(s.setNoteScope))
+}
+
+func (s *api) setChatMessageScope(w http.ResponseWriter, r *http.Request) {
+	chatID := r.PathValue("id")
+	idx, err := strconv.Atoi(r.PathValue("index"))
+	if err != nil || idx < 0 {
+		writeError(w, http.StatusBadRequest, "invalid", "Give a valid message index.")
+		return
+	}
+	var body struct {
+		Scope           string `json:"scope"`
+		AttachmentIndex *int   `json:"attachment_index,omitempty"`
+	}
+	if !readJSONMax(w, r, &body, 2<<10) {
+		return
+	}
+	if body.AttachmentIndex != nil {
+		s.setChatAttachmentScope(w, chatID, idx, *body.AttachmentIndex, body.Scope)
+		return
+	}
+	msg, err := s.cfg.Chats.SetMessageScope(chatID, idx, body.Scope)
+	if err != nil {
+		scopeChatError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"message": msg, "scope": msg.EffectiveScope()})
+}
+
+func (s *api) setChatAttachmentScope(w http.ResponseWriter, chatID string, msgIdx, attIdx int, scope string) {
+	att, err := s.cfg.Chats.SetAttachmentScope(chatID, msgIdx, attIdx, scope)
+	if err != nil {
+		scopeChatError(w, err)
+		return
+	}
+	if att.SourceID != "" && s.cfg.Sources != nil {
+		_, _ = s.cfg.Sources.SetScope(att.SourceID, att.Scope, chatID)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"attachment": att, "scope": att.Scope})
+}
+
+func scopeChatError(w http.ResponseWriter, err error) {
+	if errors.Is(err, chats.ErrInvalid) {
+		writeError(w, http.StatusBadRequest, "invalid", "Scope must be shared or local.")
+		return
+	}
+	storeError(w, err)
+}
+
+func (s *api) setSourceScope(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Scope      string `json:"scope"`
+		ScopeOwner string `json:"scope_owner,omitempty"`
+	}
+	if !readJSONMax(w, r, &body, 2<<10) {
+		return
+	}
+	src, err := s.cfg.Sources.SetScope(r.PathValue("id"), body.Scope, body.ScopeOwner)
+	if err != nil {
+		if errors.Is(err, sources.ErrInvalid) {
+			writeError(w, http.StatusBadRequest, "invalid", "Scope must be shared or local.")
+			return
+		}
+		sourceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.view(src))
+}
+
+func (s *api) setDocumentScope(w http.ResponseWriter, r *http.Request) {
+	if !s.requireDocuments(w) {
+		return
+	}
+	var body struct {
+		Scope      string `json:"scope"`
+		ScopeOwner string `json:"scope_owner,omitempty"`
+	}
+	if !readJSONMax(w, r, &body, 2<<10) {
+		return
+	}
+	doc, err := s.cfg.Documents.SetScope(r.PathValue("id"), body.Scope, body.ScopeOwner)
+	if err != nil {
+		if errors.Is(err, documents.ErrInvalidScope) {
+			writeError(w, http.StatusBadRequest, "invalid", "Scope must be shared or local.")
+			return
+		}
+		writeDocError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"document": doc})
+}
+
+func (s *api) setNoteScope(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Path  string `json:"path,omitempty"`
+		Scope string `json:"scope"`
+	}
+	if !readJSONMax(w, r, &body, 4<<10) {
+		return
+	}
+	path := strings.TrimSpace(r.URL.Query().Get("path"))
+	if path == "" {
+		path = strings.TrimSpace(body.Path)
+	}
+	pg, err := s.cfg.Notes.SetScope(path, body.Scope)
+	reply(w, http.StatusOK, pg, err)
+}
+
+// filterLocalLedger excludes local-scoped entries and references to local sources, documents, or notes from the shared graph (#606).
+func (s *api) filterLocalLedger(resp engine.LedgerResponse) engine.LedgerResponse {
+	blocked := s.collectLocalRefs()
+	out := resp
+	out.Sessions = make([]engine.LedgerSession, 0, len(resp.Sessions))
+	for _, sess := range resp.Sessions {
+		filtered := make([]engine.LedgerEntry, 0, len(sess.Entries))
+		for _, e := range sess.Entries {
+			if isEntryLocalOrBlocked(e, blocked) {
+				continue
+			}
+			filtered = append(filtered, e)
+		}
+		if len(filtered) > 0 || len(sess.Entries) == 0 {
+			sess.Entries = filtered
+			out.Sessions = append(out.Sessions, sess)
+		}
+	}
+	return out
+}
+
+func (s *api) collectLocalRefs() map[string]bool {
+	blocked := map[string]bool{}
+	add := func(v string) {
+		v = strings.ToLower(strings.TrimSpace(strings.ReplaceAll(v, "\\", "/")))
+		if v != "" {
+			blocked[v] = true
+			blocked[strings.ToLower(filepath.Base(v))] = true
+		}
+	}
+	if s.cfg.Sources != nil {
+		for _, ref := range s.cfg.Sources.LocalNames() {
+			add(ref)
+		}
+	}
+	if s.cfg.Documents != nil {
+		for _, ref := range s.cfg.Documents.LocalIdentifiers() {
+			add(ref)
+		}
+	}
+	if s.cfg.Notes != nil {
+		for _, p := range s.cfg.Notes.LocalPaths() {
+			add(p)
+			add(p + ".md")
+		}
+	}
+	return blocked
+}
+
+func isEntryLocalOrBlocked(e engine.LedgerEntry, blocked map[string]bool) bool {
+	if strings.EqualFold(strings.TrimSpace(e.Scope), "local") {
+		return true
+	}
+	if len(blocked) == 0 {
+		return false
+	}
+	for _, f := range collectEntryFiles(e) {
+		norm := strings.ToLower(strings.ReplaceAll(f, "\\", "/"))
+		if blocked[norm] || blocked[strings.ToLower(filepath.Base(norm))] {
+			return true
+		}
+	}
+	return false
+}

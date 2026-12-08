@@ -34,6 +34,7 @@ type rawAttachment struct {
 	DataURL  string `json:"data_url,omitempty"`
 	Text     string `json:"text,omitempty"`
 	SourceID string `json:"source_id,omitempty"`
+	Scope    string `json:"scope,omitempty"`
 }
 
 type validatedAttachments struct {
@@ -56,12 +57,20 @@ func validateAttachments(items []rawAttachment, srcStore *sources.Store) (valida
 	}
 	var out validatedAttachments
 	for _, it := range items {
+		scope, err := chats.NormalizeScope(it.Scope)
+		if err != nil {
+			return validatedAttachments{}, errors.New("attachment scope must be shared or local")
+		}
+		if scope == chats.ScopeShared {
+			scope = ""
+		}
 		switch it.Kind {
 		case "image":
 			meta, url, err := validateImage(it)
 			if err != nil {
 				return validatedAttachments{}, err
 			}
+			meta.Scope = scope
 			out.meta = append(out.meta, meta)
 			out.imageURLs = append(out.imageURLs, url)
 		case "text":
@@ -69,6 +78,7 @@ func validateAttachments(items []rawAttachment, srcStore *sources.Store) (valida
 			if err != nil {
 				return validatedAttachments{}, err
 			}
+			meta.Scope = scope
 			out.meta = append(out.meta, meta)
 			out.textNotes = append(out.textNotes, note)
 		case "spreadsheet":
@@ -76,6 +86,7 @@ func validateAttachments(items []rawAttachment, srcStore *sources.Store) (valida
 			if err != nil {
 				return validatedAttachments{}, err
 			}
+			meta.Scope = scope
 			out.meta = append(out.meta, meta)
 			out.textNotes = append(out.textNotes, note)
 			if meta.SourceID != "" {
