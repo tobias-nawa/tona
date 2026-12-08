@@ -18,6 +18,7 @@
 #include "server/hold_controller.h"
 #include "server/image_rows.h"
 #include "server/job.h"
+#include "server/scheduler/prefill_interleave.h"
 
 namespace tona::server {
 
@@ -60,10 +61,18 @@ private:
         std::chrono::steady_clock::time_point parked_at;
     };
 
+    // An incrementally prefilling agent for chunked prefill / decode interleaving (#3)
+    struct ActivePrefill {
+        std::shared_ptr<Job> job;
+        PrefillSession session;
+    };
+
     // Priority: auxiliary before main before subagent before warm; weight when drafts are shared across conversations
     static double weight(const Job& j) { return j.prio() == 0 ? 1.2 : j.prio() == 1 ? 1.0 : 0.8; }
 
     void loop();
+    void admit_pending();
+    bool quitting() const;
     std::vector<Stream*> live_streams() const;
     std::vector<int> busy_slots() const;
     void step(const std::vector<Stream*>& live);
@@ -95,13 +104,22 @@ private:
     bool wait_for_work();
     std::chrono::milliseconds idle_wait_locked() const;
     void poll_pressure(bool idle);
+    bool should_interleave_queue() const;
+    void admit_interleaved_prefills();
+    void step_interleaved_prefill();
+    void prune_cancelled_prefills();
+    void run_interleaved_decode(double took_ms, double budget_ms);
+    bool maybe_rotate_prefill(size_t idx);
+    void cleanup_prefills();
 
     Generator& gen_;
     std::unique_ptr<ImageRowCache> image_rows_;  // null: no encoder
     const tona::Tokenizer& tok_;
     std::vector<std::unique_ptr<Act>> act_;  // engine thread only
     std::vector<ParkedAct> parked_;          // engine thread only
-    std::vector<int> prefilling_slots_;      // engine thread only: slots currently inside prefill_job()
+    std::vector<ActivePrefill> prefills_;    // engine thread only: concurrent chunked prefillers (#3)
+    std::vector<int> prefilling_slots_;      // engine thread only: slots currently inside prefill_job() / prefills_
+    size_t prefill_rr_ = 0;                  // round-robin cursor across prefills_
     mutable std::mutex st_mu_;
     json totals_ = json::object(), recent_ = json::array();
     mutable std::mutex mu_;
@@ -123,6 +141,8 @@ private:
     bool auto_preempt_ = true;
     bool slice_admit_ = true;
     bool pressure_enabled_ = mem_pressure::hook_enabled(env::text("TONA_MEM_PRESSURE"), backend::deterministic());
+    bool interleave_ = true;
+    bool explicit_yield_ms_ = false;
     std::unique_ptr<HoldController> hold_;  // TONA_CLOCK_HOLD, else null; before th_, the thread uses it
     std::thread th_;
 };

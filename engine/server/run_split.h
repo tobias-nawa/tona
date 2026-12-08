@@ -38,6 +38,10 @@ public:
         if (ms > 0 && tokens > 0) rate_ = static_cast<double>(tokens) / ms;
     }
 
+    void set_budget_ms(double ms) {
+        if (ms > 0) budget_ms_ = ms;
+    }
+
     double rate_tok_per_ms() const { return rate_; }
 
 private:

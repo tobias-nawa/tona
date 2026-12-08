@@ -1,0 +1,428 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+#include "server/scheduler/prefill_interleave.h"
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstdio>
+#include <format>
+#include <stdexcept>
+
+#include "base/nan_guard.h"
+#include "base/progress.h"
+#include "core/image_rows.h"
+#include "server/engine.h"
+#include "server/http_util.h"
+
+namespace tona::server {
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+
+double secs_since(Clock::time_point t) { return std::chrono::duration<double>(Clock::now() - t).count(); }
+
+double ms_since(Clock::time_point t) { return std::chrono::duration<double, std::milli>(Clock::now() - t).count(); }
+
+double now_ms_with(const std::function<double()>& slice_clock) {
+    if (slice_clock) return slice_clock();
+    return std::chrono::duration<double, std::milli>(Clock::now().time_since_epoch()).count();
+}
+
+void push_segment(std::vector<PrefillSegment>& segs, const std::vector<int32_t>& prompt, PrefillSegment seg,
+                  size_t pf_min, bool prefill_on) {
+    const size_t len = seg.to - seg.from;
+    const bool has_img = std::any_of(prompt.begin() + static_cast<ptrdiff_t>(seg.from),
+                                     prompt.begin() + static_cast<ptrdiff_t>(seg.to), backend::is_virtual_token);
+    const RunSplit sp = split_run(len, seg.final_seg, seg.force_prefill || has_img, pf_min, prefill_on);
+    seg.prefill_total = sp.prefill;
+    seg.forward_total = sp.forward;
+    segs.push_back(seg);
+}
+
+bool eligible_interleave(const Job& j) { return !j.warm && j.spans.empty() && !j.cancel; }
+
+size_t pick_prefill_idx(const std::vector<std::shared_ptr<Job>>& jobs, size_t rr) {
+    int best_prio = 3;
+    for (const auto& j : jobs) best_prio = std::min(best_prio, j->prio());
+    const size_t n = jobs.size();
+    for (size_t off = 0; off < n; ++off) {
+        const size_t idx = (rr + off) % n;
+        if (jobs[idx]->prio() == best_prio) return idx;
+    }
+    return 0;
+}
+
+}  // namespace
+
+PrefillSession Generator::begin_prefill(const std::vector<int32_t>& prompt, const std::vector<int>& busy) {
+    tona::nan::new_epoch();
+    PrefillSession s;
+    s.t0 = Clock::now();
+    if (static_cast<int64_t>(prompt.size()) >= max_ctx_)
+        throw std::runtime_error(std::format("prompt of {} tokens, context {}", prompt.size(), max_ctx_));
+    if (prompt.empty()) throw std::runtime_error("empty prompt");
+    if (pending_ && dfl_) backend_.draft(pending_, nullptr, 0), pending_ = 0;
+
+    select_slot(prompt, busy);
+    s.slot = backend_.slot();
+    s.prompt = prompt;
+
+    Source src = find_source(prompt);
+    const CheckpointPlan plan = plan_checkpoints(prompt, src.len);
+    load_disk_checkpoint(prompt, src, s.info);
+    const bool after_ckpt = src.pick == 2 && stash_[src.stash].ckpt;
+    const size_t from = restore_source(src, s.info);
+    s.info.reused = from;
+    if (from == prompt.size()) {
+        s.last_logits = snap_logits();
+        s.info.seconds = secs_since(s.t0);
+        s.finished = true;
+        return s;
+    }
+    s.tokens_computed_total = prompt.size() - from;
+
+    const CheckpointThresholds th = checkpoint_thresholds();
+    struct Ck {
+        size_t at, min;
+        bool tail;
+    };
+    std::array<Ck, 3> cks{{{plan.fork, th.fork_min, false},
+                           {last_message_start(prompt, from), th.last_msg_min, false},
+                           {plan.tail, th.tail_min, true}}};
+    std::sort(cks.begin(), cks.end(), [](const Ck& a, const Ck& b) { return a.at < b.at; });
+
+    const bool pf_on = backend_.prefill_chunk() > 0;
+    const size_t pf_min = static_cast<size_t>(std::max(0, pf_min_));
+    size_t cur = from;
+    for (const Ck& c : cks) {
+        if (c.at && c.at >= cur + c.min) {
+            PrefillSegment seg;
+            seg.from = cur, seg.to = c.at, seg.save_ckpt = true, seg.ckpt_tail = c.tail;
+            push_segment(s.segs, prompt, seg, pf_min, pf_on);
+            cur = c.at;
+        }
+    }
+    const size_t written = cur;
+    const size_t seam = save_seam(prompt);
+    if (seam > 0) {
+        if (written < seam) {
+            PrefillSegment seg;
+            seg.from = written, seg.to = seam, seg.force_prefill = true, seg.save_seam = true;
+            push_segment(s.segs, prompt, seg, pf_min, pf_on);
+        }
+        PrefillSegment tail;
+        tail.from = std::max(written, seam), tail.to = prompt.size(), tail.final_seg = true, tail.force_prefill = true;
+        push_segment(s.segs, prompt, tail, pf_min, pf_on);
+    } else {
+        PrefillSegment fin;
+        fin.from = written, fin.to = prompt.size(), fin.final_seg = true;
+        fin.force_prefill = after_ckpt || written > from;
+        fin.save_final = true;
+        push_segment(s.segs, prompt, fin, pf_min, pf_on);
+    }
+    s.plan = SlicePlan(slice_budget_ms_, static_cast<size_t>(std::max(1, backend_.prefill_chunk())),
+                       static_cast<size_t>(std::max(0, pf_slice_)));
+    return s;
+}
+
+void Generator::finish_prefill_segment(PrefillSession& s) {
+    const PrefillSegment& seg = s.segs[s.seg_idx];
+    const size_t V = m_.dims().vocab;
+    const int32_t* fwd = s.prompt.data() + seg.from + seg.prefill_total;
+    for (size_t i = 0; i < seg.forward_total;) {
+        const int nb = static_cast<int>(std::min<size_t>(4, seg.forward_total - i));
+        const float* lg = backend_.forward(fwd + i, nb);
+        std::copy(lg + static_cast<size_t>(nb - 1) * V, lg + static_cast<size_t>(nb) * V, last_logits_.begin());
+        backend_.commit(nb);
+        if (dfl_)
+            backend_.draft(nb, nullptr, 0);
+        else if (backend_.has_mtp())
+            backend_.mtp_fill(-1);
+        i += static_cast<size_t>(nb);
+    }
+    if (seg.save_ckpt) {
+        backend_.save_state();
+        snap_logits().clear();
+        const auto ts = Clock::now();
+        stash_current(true, seg.ckpt_tail);
+        if (!seg.ckpt_tail) {
+            for (const Stashed& e : stash_)
+                if (e.ckpt && e.tokens().size() == seg.to) disk_write(e);
+        }
+        trim_stash();
+        s.info.swap_ms += ms_since(ts);
+        s.info.ckpt = seg.to;
+        if (seg.ckpt_tail) s.info.tail = true;
+    } else if (seg.save_seam) {
+        backend_.save_state();
+        snap_logits().clear();
+    } else if (seg.save_final) {
+        backend_.save_state();
+        snap_logits() = last_logits_;
+    }
+    ++s.seg_idx;
+    if (s.seg_idx >= s.segs.size()) {
+        s.last_logits = last_logits_;
+        s.info.computed = s.tokens_computed_total;
+        s.info.seconds = secs_since(s.t0);
+        s.finished = true;
+    }
+}
+
+double Generator::step_prefill(PrefillSession& s, double budget_ms) {
+    if (s.done()) return 0.0;
+    backend_.use_slot(s.slot);
+    s.plan.set_budget_ms(budget_ms);
+
+    PrefillSegment& seg = s.segs[s.seg_idx];
+    double took = 0.0;
+    if (seg.prefill_done < seg.prefill_total) {
+        const size_t rem = seg.prefill_total - seg.prefill_done;
+        const size_t k = s.plan.next(rem);
+        const double t0 = now_ms_with(slice_clock_);
+        backend_.prefill(s.prompt.data() + seg.from + seg.prefill_done, static_cast<int>(k));
+        took = now_ms_with(slice_clock_) - t0;
+        s.plan.done(k, took);
+        ckpt_policy_.observe_prefill(k, took * 1e-3);
+        seg.prefill_done += k;
+        s.tokens_since_start += k;
+        if (seg.prefill_done < seg.prefill_total) return took;
+    }
+    finish_prefill_segment(s);
+    return took;
+}
+
+void Generator::finish_prefill_to_logits(const PrefillSession& s) {
+    if (s.slot >= 0) backend_.use_slot(s.slot);
+    last_logits_ = s.last_logits;
+}
+
+void Generator::abort_prefill(PrefillSession& s) {
+    if (s.slot >= 0) {
+        backend_.use_slot(s.slot);
+        backend_.reset();
+        snap_logits_[s.slot].clear();
+        s.slot = -1;
+    }
+    s.finished = true;
+}
+
+bool Generator::stash_prefill_progress(PrefillSession& s) {
+    if (s.done() || s.slot < 0 || slots_ < 2) return false;
+    const PrefillSegment& seg = s.segs[s.seg_idx];
+    if (seg.prefill_done == 0 || seg.prefill_done >= seg.prefill_total) return false;
+    backend_.use_slot(s.slot);
+    if (backend_.tokens().size() < checkpoint_thresholds().stash_min) return false;
+    backend_.save_state();
+    snap_logits().clear();
+    if (backend_.stash_bytes() == 0) return false;
+    stash_current(true, false);
+    trim_stash();
+    const bool kept = std::any_of(stash_.begin(), stash_.end(),
+                                  [&](const Stashed& e) { return e.tokens() == backend_.snap_tokens(); });
+    if (!kept) return false;
+    backend_.reset();
+    snap_logits_[s.slot].clear();
+    s.slot = -1;
+    s.finished = true;
+    return true;
+}
+
+bool Engine::should_interleave_queue() const {
+    if (!interleave_ || gen_.seqs() <= 1 || gen_.backend().prefill_chunk() <= 0) return false;
+    if (!prefills_.empty()) return true;
+    if (static_cast<int>(act_.size()) >= gen_.seqs()) return false;
+    const size_t floor_toks = gen_.slice_floor();
+    std::lock_guard lk(mu_);
+    size_t real_waiting = 0;
+    bool has_multi_chunk = false;
+    for (const auto& j : q_) {
+        if (!eligible_interleave(*j)) continue;
+        ++real_waiting;
+        if (j->prompt.size() > floor_toks) has_multi_chunk = true;
+        if (real_waiting >= 2 && has_multi_chunk) return true;
+    }
+    return false;
+}
+
+void Engine::prune_cancelled_prefills() {
+    for (auto it = prefills_.begin(); it != prefills_.end();) {
+        if (!it->job->cancel) {
+            ++it;
+            continue;
+        }
+        const int slot = it->session.slot;
+        gen_.abort_prefill(it->session);
+        if (slot >= 0) std::erase(prefilling_slots_, slot);
+        it->job->error = "cancelled";
+        close(*it->job);
+        it = prefills_.erase(it);
+    }
+}
+
+void Engine::admit_interleaved_prefills() {
+    prune_cancelled_parked();
+    prune_cancelled_prefills();
+    while (static_cast<int>(act_.size() + prefills_.size()) < gen_.seqs()) {
+        std::shared_ptr<Job> jp;
+        {
+            std::lock_guard lk(mu_);
+            if (quit_) return;
+            auto it = std::find_if(q_.begin(), q_.end(), [](const auto& j) { return j->cancel.load(); });
+            if (it == q_.end())
+                it = std::find_if(q_.begin(), q_.end(), [](const auto& j) { return eligible_interleave(*j); });
+            if (it == q_.end()) break;
+            jp = *it;
+            q_.erase(it);
+            cur_.push_back(jp);
+        }
+        if (jp->cancel) {
+            jp->error = "cancelled";
+            close(*jp);
+            continue;
+        }
+        try {
+            PrefillSession sess = gen_.begin_prefill(jp->prompt, busy_slots());
+            jp->live_t0 = tona::progress::now();
+            tona::progress::prefill(0, 0);
+            jp->live_state = 1;
+            if (sess.done()) {
+                jp->info = sess.info;
+                gen_.finish_prefill_to_logits(sess);
+                start_generation(std::move(jp));
+                continue;
+            }
+            prefilling_slots_.push_back(sess.slot);
+            prefills_.push_back({std::move(jp), std::move(sess)});
+        } catch (const std::exception& e) {
+            fprintf(stderr, "%s Request failed: %s\n", hms().c_str(), e.what());
+            jp->error = e.what();
+            close(*jp);
+        }
+    }
+}
+
+bool Engine::maybe_rotate_prefill(size_t idx) {
+    if (static_cast<int>(act_.size() + prefills_.size()) < gen_.seqs()) return false;
+    bool has_waiter = false;
+    {
+        std::lock_guard lk(mu_);
+        has_waiter = std::any_of(q_.begin(), q_.end(), [](const auto& j) { return eligible_interleave(*j); });
+    }
+    if (!has_waiter) return false;
+    ActivePrefill& p = prefills_[idx];
+    const size_t min_rotate = std::max(gen_.slice_floor(), gen_.checkpoint_thresholds().tail_min);
+    if (p.session.tokens_since_start < min_rotate) return false;
+    const int slot = p.session.slot;
+    if (!gen_.stash_prefill_progress(p.session)) return false;
+    std::erase(prefilling_slots_, slot);
+    std::shared_ptr<Job> jp = std::move(p.job);
+    prefills_.erase(prefills_.begin() + static_cast<ptrdiff_t>(idx));
+    jp->live_state = 0;
+    {
+        std::lock_guard lk(mu_);
+        std::erase(cur_, jp);
+        q_.push_back(std::move(jp));
+    }
+    return true;
+}
+
+void Engine::run_interleaved_decode(double took_ms, double budget_ms) {
+    if (act_.empty()) return;
+    const double win_ms = interleave_decode_window_ms(took_ms, budget_ms, act_.size(), prefills_.size());
+    const auto t0 = Clock::now();
+    step(live_streams());
+    while (!act_.empty() && ms_since(t0) < win_ms) step(live_streams());
+}
+
+void Engine::step_interleaved_prefill() {
+    prune_cancelled_prefills();
+    if (prefills_.empty()) {
+        if (!act_.empty()) step(live_streams());
+        return;
+    }
+    std::vector<std::shared_ptr<Job>> jobs;
+    jobs.reserve(prefills_.size());
+    for (const auto& p : prefills_) jobs.push_back(p.job);
+    const size_t idx = pick_prefill_idx(jobs, prefill_rr_);
+    prefill_rr_ = (idx + 1) % prefills_.size();
+
+    const double budget_ms = interleave_slice_budget_ms(yield_ms_, explicit_yield_ms_, act_.size(), prefills_.size());
+    double took = 0.0;
+    try {
+        took = gen_.step_prefill(prefills_[idx].session, budget_ms);
+    } catch (const std::exception& e) {
+        fprintf(stderr, "%s Prefill slice failed: %s\n", hms().c_str(), e.what());
+        ActivePrefill failed = std::move(prefills_[idx]);
+        prefills_.erase(prefills_.begin() + static_cast<ptrdiff_t>(idx));
+        const int slot = failed.session.slot;
+        gen_.abort_prefill(failed.session);
+        if (slot >= 0) std::erase(prefilling_slots_, slot);
+        if (failed.job->attempt++ == 0 && !failed.job->cancel) {
+            failed.job->live_state = 0;
+            std::lock_guard lk(mu_);
+            std::erase(cur_, failed.job);
+            q_.push_front(std::move(failed.job));
+        } else {
+            failed.job->error = e.what();
+            close(*failed.job);
+        }
+        run_interleaved_decode(took, budget_ms);
+        return;
+    }
+
+    if (prefills_[idx].session.done()) {
+        ActivePrefill done = std::move(prefills_[idx]);
+        prefills_.erase(prefills_.begin() + static_cast<ptrdiff_t>(idx));
+        std::erase(prefilling_slots_, done.session.slot);
+        done.job->info = done.session.info;
+        gen_.finish_prefill_to_logits(done.session);
+        start_generation(std::move(done.job));
+    } else if (prefills_[idx].job->cancel) {
+        prune_cancelled_prefills();
+    } else {
+        maybe_rotate_prefill(idx);
+    }
+    run_interleaved_decode(took, budget_ms);
+}
+
+void Engine::cleanup_prefills() {
+    for (auto& p : prefills_) {
+        const int slot = p.session.slot;
+        gen_.abort_prefill(p.session);
+        if (slot >= 0) std::erase(prefilling_slots_, slot);
+        p.job->error = "shutdown";
+        close(*p.job);
+    }
+    prefills_.clear();
+}
+
+void Engine::prune_cancelled_parked() {
+    if (parked_.empty()) return;
+    std::vector<std::shared_ptr<Job>> gone;
+    std::erase_if(parked_, [&](ParkedAct& p) {
+        if (!p.act->job->cancel) return false;
+        gone.push_back(p.act->job);
+        return true;
+    });
+    if (gone.empty()) return;
+    {
+        std::lock_guard lk(mu_);
+        parked_n_ = static_cast<int>(parked_.size());
+    }
+    for (const auto& jp : gone) close(*jp);
+}
+
+void Engine::cleanup_parked() {
+    for (auto& p : parked_) {
+        p.act->job->error = "shutdown";
+        close(*p.act->job);
+    }
+    parked_.clear();
+    std::lock_guard lk(mu_);
+    parked_n_ = 0;
+}
+
+}  // namespace tona::server
