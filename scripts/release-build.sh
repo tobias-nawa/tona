@@ -95,6 +95,17 @@ CGO_ENABLED=0 GOCACHE="$work/gocache" GOMODCACHE="$work/gomodcache" \
     "$src/scripts/go.sh" -C "$src/app" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="-s -w" \
     -o "$agent_bin" ./cmd/tona-agent
 
+parse_bin=$work/tona-parse
+pdfium_dir=$("$src/scripts/pdfium.sh")
+echo "== tona-parse (Go PIE with cgo and pinned PDFium)"
+(
+    eval "$("$src/scripts/pdfium.sh" env)"
+    export CGO_CFLAGS="$CGO_CFLAGS -ffile-prefix-map=$src=. -ffile-prefix-map=$work=build"
+    GOCACHE="$work/gocache" GOMODCACHE="$work/gomodcache" \
+        "$src/scripts/go.sh" -C "$src/app/parse" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="-s -w" \
+        -o "$parse_bin" ./cmd/tona-parse
+)
+
 echo "== Assets into $out"
 declare -a specs=()
 declare -a binaries=()
@@ -119,6 +130,17 @@ for pair in "$app_bin:tona-app" "$agent_bin:tona-agent"; do
     python3 "$src/scripts/release_needed.py" --runpath-only "$out/linux-x86_64-gfx1200-$bin_name" ||
         die "$bin_name has a RUNPATH entry that is not relative to \$ORIGIN (see above)"
 done
+# Sandboxed PDF/document parser (Go PIE + cgo) and pinned PDFium shared library next to it in bin/
+install -m 0755 "$parse_bin" "$out/linux-x86_64-gfx1200-tona-parse"
+specs+=("--file" "linux-x86_64-gfx1200-tona-parse:bin/tona-parse:0755:linux-x86_64-gfx1200")
+readelf -h "$out/linux-x86_64-gfx1200-tona-parse" | grep -q 'Type:[[:space:]]*DYN' ||
+    die "tona-parse is not a PIE"
+python3 "$src/scripts/release_needed.py" "$out/linux-x86_64-gfx1200-tona-parse" libpdfium.so ||
+    die "tona-parse needs an unshipped library or has a non-\$ORIGIN RUNPATH (see above)"
+install -m 0644 "$pdfium_dir/lib/libpdfium.so" "$out/linux-x86_64-gfx1200-libpdfium.so"
+specs+=("--file" "linux-x86_64-gfx1200-libpdfium.so:bin/libpdfium.so:0644:linux-x86_64-gfx1200")
+python3 "$src/scripts/release_needed.py" "$out/linux-x86_64-gfx1200-libpdfium.so" libpdfium.so ||
+    die "libpdfium.so needs an unshipped library or has a non-\$ORIGIN RUNPATH (see above)"
 
 # The hardening of engine/cmake/hardening.cmake is in every compiled program of the release (PIE, full RELRO, canary,
 # FORTIFY, CET): the programs are the ones just added, not a list of names kept here
@@ -187,7 +209,12 @@ own=tona-LICENSES.txt
 {
     printf '==== LICENSE (Tona) ====\n\n'
     cat "$src/LICENSE"
-    for f in "$src"/engine/third_party/LICENSE-* "$src"/app/web/fonts/OFL-*.txt "$src/licenses/go-app-LICENSES.txt"; do
+    for f in \
+        "$src"/engine/third_party/LICENSE-* \
+        "$src"/app/web/fonts/OFL-*.txt \
+        "$src/licenses/go-app-LICENSES.txt" \
+        "$src/licenses/pdfium-LICENSES.txt" \
+        "$src/licenses/transcribe-LICENSE.txt"; do
         printf '\n==== %s ====\n\n' "${f#"$src"/}"
         cat "$f"
     done

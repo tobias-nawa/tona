@@ -52,6 +52,11 @@ setup *args:
 setup-tona *args: build
     {{build_dir}}/tona setup {{args}}
 
+# Build and install unsigned local binaries into ~/.local/share/tona and ~/.local/bin (developers only)
+[group('start')]
+install *args:
+    scripts/install-local.sh {{args}}
+
 # Configure and build the engine
 [group('every day')]
 build:

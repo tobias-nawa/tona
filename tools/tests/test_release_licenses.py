@@ -125,9 +125,79 @@ def test_all_four_release_scripts_ship_complete_tona_licenses(rel_path):
     assert '"$src"/engine/third_party/LICENSE-*' in text
     assert '"$src"/app/web/fonts/OFL-*.txt' in text
     assert '"$src/licenses/go-app-LICENSES.txt"' in text
+    assert '"$src/licenses/pdfium-LICENSES.txt"' in text
+    assert '"$src/licenses/transcribe-LICENSE.txt"' in text
     if "macos" in rel_path or "windows" in rel_path:
         assert '"$src/licenses/openssl-LICENSE.txt"' in text
     if "macos" in rel_path:
         assert '"$src/licenses/llvm-LICENSE.TXT"' in text
     if "cuda" in rel_path or "windows" in rel_path:
         assert "Copyright (c) NVIDIA Corporation." in text
+
+
+def test_pdfium_licenses_cover_pdfium_and_bundled_third_party():
+    """tona-parse links pinned PDFium (libpdfium.so); BSD-3-Clause and bundled library notices must ship verbatim."""
+    text = (LICENSES / "pdfium-LICENSES.txt").read_text(encoding="utf-8")
+    required = [
+        "chromium/8152",
+        "Benoit Blanchon",
+        "The PDFium Authors",
+        "Apache License",
+        "Version 2.0, January 2004",
+        "licenses/abseil.txt",
+        "licenses/agg23.txt",
+        "licenses/dragonbox-Boost.txt",
+        "licenses/fast_float.txt",
+        "licenses/freetype.txt",
+        "licenses/harfbuzz.txt",
+        "licenses/highway.txt",
+        "licenses/icu.txt",
+        "licenses/lcms.txt",
+        "licenses/libjpeg_turbo.ijg",
+        "licenses/libopenjpeg.txt",
+        "licenses/libpng.txt",
+        "licenses/llvm-libc.txt",
+        "licenses/simdutf.txt",
+        "licenses/zlib.txt",
+    ]
+    for marker in required:
+        assert marker in text, f"missing PDFium notice marker {marker!r}"
+
+
+def test_transcribe_license_covers_transcribe_and_bundled_deps():
+    """transcribe.cpp (libtranscribe) carries MIT notices for itself, ggml, miniz, and Silero VAD."""
+    text = (LICENSES / "transcribe-LICENSE.txt").read_text(encoding="utf-8")
+    required = [
+        "v0.6.0",
+        "MIT License",
+        "The transcribe.cpp authors",
+        "The ggml authors",
+        "Rich Geldreich",
+        "Silero Team",
+    ]
+    for marker in required:
+        assert marker in text, f"missing transcribe.cpp notice marker {marker!r}"
+
+
+@pytest.mark.parametrize("rel_path", ["scripts/release-build.sh", "scripts/release-build-linux-cuda.sh"])
+def test_linux_release_scripts_ship_tona_parse_and_libpdfium(rel_path):
+    """Both Linux release builds ship sandboxed tona-parse with libpdfium.so next to it in bin/."""
+    text = (ROOT / rel_path).read_text(encoding="utf-8")
+    assert '"$src/scripts/pdfium.sh"' in text
+    assert ":bin/tona-parse:0755:" in text
+    assert ":bin/libpdfium.so:0644:" in text
+    assert "libpdfium.so" in text
+
+
+def test_install_local_assembles_complete_licenses():
+    """scripts/install-local.sh bundles Tona and third-party license texts into versions/dev/tona-LICENSES.txt."""
+    text = (ROOT / "scripts/install-local.sh").read_text(encoding="utf-8")
+    for marker in (
+        '"$repo/LICENSE"',
+        '"$repo"/engine/third_party/LICENSE-*',
+        '"$repo"/app/web/fonts/OFL-*.txt',
+        '"$repo/licenses/go-app-LICENSES.txt"',
+        '"$repo/licenses/pdfium-LICENSES.txt"',
+        '"$repo/licenses/transcribe-LICENSE.txt"',
+    ):
+        assert marker in text, f"install-local.sh missing license source {marker!r}"
