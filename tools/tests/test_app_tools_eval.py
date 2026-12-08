@@ -78,29 +78,29 @@ def test_exact_production_schemas_and_prompts():
 
     sys_prompt = cases_mod.chat_system("2026-12-08", "Europe/Berlin")
     assert "Current date: 2026-12-08 (Europe/Berlin)." in sys_prompt
-    assert "inline categories and series" in sys_prompt
-    assert "cannot open archives directly" in sys_prompt
-    assert "call web_search or web_fetch directly" in sys_prompt
-    assert "call schedule directly" in sys_prompt
-    assert "Keep code snippets in chat" in sys_prompt
-    assert "proactively add a create_chart or add_table_block" in sys_prompt
+    assert "You are tona, a local assistant. Always reply in the user's language." in sys_prompt
+    assert "You cannot open archives (.zip, .tar, .7z, .rar)" in sys_prompt
+    assert "Call tools directly when needed" in sys_prompt
+    assert "Keep conversation, short answers, and code snippets in chat" in sys_prompt
+    assert "For multi-point numerical data (3+ points) or comparisons" in sys_prompt
     assert "approval" not in sys_prompt.lower()
     assert ":" not in sys_prompt.split("Current date:")[1].split(".")[0]
 
     notes_prompt = cases_mod.notes_system("Kunden/Acme")
-    assert "Answer in the user's language." in notes_prompt
-    assert "Always write your final reply in the user's language." in notes_prompt
+    assert "You are the notes assistant of tona. Answer in the user's language." in notes_prompt
+    assert "confirm what you did in one or two sentences in the user's language." in notes_prompt
     assert "The page the user has open: Kunden/Acme" in notes_prompt
 
     web_tool = next(t for t in cases_mod.CHAT_TOOLS if t["function"]["name"] == "web_search")
     assert "approval" not in json.dumps(web_tool).lower()
     sched_tool = next(t for t in cases_mod.CHAT_TOOLS if t["function"]["name"] == "schedule")
     assert "approval" not in json.dumps(sched_tool).lower()
+    assert sched_tool["function"]["parameters"]["properties"]["kind"]["enum"] == ["reminder", "agent"]
     table_tool = next(t for t in cases_mod.CHAT_TOOLS if t["function"]["name"] == "add_table_block")
-    assert "never pass a string" in table_tool["function"]["parameters"]["properties"]["rows"]["description"]
+    assert "2D array of cell strings" in table_tool["function"]["parameters"]["properties"]["rows"]["description"]
     doc_tool = next(t for t in cases_mod.CHAT_TOOLS if t["function"]["name"] == "query_documents")
-    assert "Required JSON fields:" in doc_tool["function"]["description"]
     assert "description" in doc_tool["function"]["parameters"]["properties"]["mode"]
+    assert len(json.dumps(cases_mod.CHAT_TOOLS, separators=(",", ":"))) < 11500
 
 
 def test_suite_integrity_and_zero_tool_names_in_prompts():
