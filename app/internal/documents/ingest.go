@@ -347,7 +347,7 @@ func (s *Store) UpdateFields(id string, patch FieldPatch, actor string) (Documen
 	if err := s.recordVersion(d, actor, "Edited fields"); err != nil {
 		return Document{}, err
 	}
-	if actor == "user" {
+	if actor == "user" && !d.IsLocal() {
 		s.learnRuleFromCorrection(prev, d)
 	}
 	s.gen.Add(1)
@@ -458,6 +458,8 @@ func (s *Store) Undo(id string) (Document, error) {
 	}
 	prev.Pages = cur.Pages
 	prev.textSimHash = cur.textSimHash
+	prev.Scope = cur.Scope
+	prev.ScopeOwner = cur.ScopeOwner
 	if prev.RelPath != cur.RelPath {
 		movedRel, err := s.moveFile(cur.RelPath, prev.RelPath)
 		if err != nil {

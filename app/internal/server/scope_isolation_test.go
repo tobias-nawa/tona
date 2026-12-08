@@ -19,6 +19,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/documents"
 	"github.com/tobias-nawa/tona/app/internal/index"
+	"github.com/tobias-nawa/tona/app/internal/notes"
 	"github.com/tobias-nawa/tona/app/internal/sources"
 )
 
@@ -257,6 +258,7 @@ func TestKnowledgeGraphExcludesLocalItems(t *testing.T) {
 			_, _ = w.Write([]byte(`{"lookback_enabled":true,"sessions":[{"session_id":"s1","entries":[
 				{"id":"e1","kind":"fact","status":"active","scope":"local","text":"Private local fact"},
 				{"id":"e2","kind":"fact","status":"active","scope":"work","files":["SecretNote.md"],"text":"References local note"},
+				{"id":"e4","kind":"fact","status":"active","scope":"work","files":["FrontmatterSecret.md"],"text":"References frontmatter local note"},
 				{"id":"e3","kind":"decision","status":"active","scope":"work","files":["Public.md"],"text":"Shared decision"}
 			]}]}`))
 			return
@@ -272,6 +274,9 @@ func TestKnowledgeGraphExcludesLocalItems(t *testing.T) {
 	if _, err := f.notes.SetScope("SecretNote", "local"); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := f.notes.Create("", "FrontmatterSecret", "---\nscope: local\n---\nTop secret"); err != nil {
+		t.Fatal(err)
+	}
 	res := f.do(t, f.api(http.MethodGet, "/api/knowledge/graph", ""))
 	if res.Code != http.StatusOK {
 		t.Fatalf("graph: %d %s", res.Code, res.Body)
@@ -282,6 +287,130 @@ func TestKnowledgeGraphExcludesLocalItems(t *testing.T) {
 	}
 	if g.Stats.Entries != 1 {
 		t.Fatalf("expected only 1 shared entry in graph, got %d: %+v", g.Stats.Entries, g.Nodes)
+	}
+}
+
+func TestNotesLocalIsolationInAgentAndBacklinks(t *testing.T) {
+	f, _, _ := newScopeFixture(t, "http://127.0.0.1:1")
+	if _, err := f.notes.Create("", "Shared", "Shared content."); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.notes.Create("", "SidecarSecret", "Sidecar marker amber-11. See [Shared](Shared.md)."); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.notes.SetScope("SidecarSecret", "local"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.notes.Create("", "FrontSecret", "---\nscope: local\n---\nFront marker onyx-22. See [Shared](Shared.md)."); err != nil {
+		t.Fatal(err)
+	}
+	if !f.notes.IsLocal("SidecarSecret") || !f.notes.IsLocal("FrontSecret") || f.notes.IsLocal("Shared") {
+		t.Fatalf("IsLocal mismatch")
+	}
+	pg, err := f.notes.Page("Shared")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pg.Backlinks) != 0 {
+		t.Fatalf("local pages leaked into shared backlinks: %+v", pg.Backlinks)
+	}
+	assertAgentEnvBlocksLocalNotes(t, f.notes)
+}
+
+func assertAgentEnvBlocksLocalNotes(t *testing.T, st *notes.Store) {
+	t.Helper()
+	fakeFind := func(string, int) ([]notes.Hit, error) {
+		return []notes.Hit{
+			{Path: "Shared", Snippet: "ok"},
+			{Path: "SidecarSecret", Snippet: "leaked"},
+			{Path: "FrontSecret", Snippet: "leaked"},
+		}, nil
+	}
+	env := &agent.Env{Notes: st, Find: fakeFind, Actor: notes.Actor{By: "model", Task: "t1"}, Ask: func(string) bool { return true }, OpenPage: "Shared"}
+	if out := env.Call("list_pages", `{}`); strings.Contains(out.Text, "Secret") {
+		t.Fatalf("list_pages leaked local notes: %s", out.Text)
+	}
+	if out := env.Call("search_notes", `{"query":"marker"}`); strings.Contains(out.Text, "Secret") {
+		t.Fatalf("search_notes leaked local notes: %s", out.Text)
+	}
+	blocked := [][2]string{
+		{"read_page", `{"path":"SidecarSecret"}`},
+		{"read_page", `{"path":"FrontSecret"}`},
+		{"write_page", `{"path":"SidecarSecret","text":"overwrite"}`},
+		{"append_to_page", `{"path":"FrontSecret","text":"append"}`},
+		{"rename_page", `{"path":"SidecarSecret","name":"Renamed"}`},
+		{"move_page", `{"path":"FrontSecret","parent":"Shared"}`},
+		{"link_pages", `{"from":"Shared","to":"SidecarSecret"}`},
+		{"link_pages", `{"from":"FrontSecret","to":"Shared"}`},
+		{"delete_page", `{"path":"SidecarSecret"}`},
+	}
+	for _, tc := range blocked {
+		if out := env.Call(tc[0], tc[1]); !out.Failed {
+			t.Fatalf("%s(%s) should fail on non-open local note: %+v", tc[0], tc[1], out)
+		}
+	}
+	openEnv := &agent.Env{Notes: st, Actor: notes.Actor{By: "model", Task: "t2"}, Ask: func(string) bool { return true }, OpenPage: "SidecarSecret"}
+	if out := openEnv.Call("list_pages", `{}`); !strings.Contains(out.Text, "SidecarSecret") || strings.Contains(out.Text, "FrontSecret") {
+		t.Fatalf("open local page list mismatch: %s", out.Text)
+	}
+	if out := openEnv.Call("read_page", `{"path":"SidecarSecret"}`); out.Failed || !strings.Contains(out.Text, "amber-11") {
+		t.Fatalf("open local page should be readable: %+v", out)
+	}
+	if out := openEnv.Call("read_page", `{"path":"FrontSecret"}`); !out.Failed {
+		t.Fatalf("other local page must stay blocked: %+v", out)
+	}
+}
+
+func TestChatCompactionAndAutoTitleLocalIsolation(t *testing.T) {
+	f, _, _ := newScopeFixture(t, "http://127.0.0.1:1")
+	c, err := f.store.Create("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	if _, err := f.store.Append(c.ID,
+		chats.Message{Role: "user", Content: "Confidential quartz-helix-91 launch plan", Time: now},
+		chats.Message{Role: "assistant", Content: "Shared emerald-orchard-22 overview", Time: now.Add(time.Second)},
+	); err != nil {
+		t.Fatal(err)
+	}
+	res := f.do(t, f.api(http.MethodPatch, "/api/chats/"+c.ID+"/messages/0/scope", `{"scope":"local"}`))
+	if res.Code != http.StatusOK {
+		t.Fatalf("lock msg 0: %d %s", res.Code, res.Body)
+	}
+	compacted, err := f.store.InsertCompact(c.ID, 2, "Summary with quartz-helix-91 and compact-marker-55", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if compacted.Messages[2].Role != chats.RoleCompact || compacted.Messages[2].Scope != chats.ScopeLocal {
+		t.Fatalf("expected RoleCompact with ScopeLocal, got %+v", compacted.Messages[2])
+	}
+	if hits := scopeSearchHits(t, f, "quartz-helix-91"); len(hits) != 0 {
+		t.Fatalf("locked message 0 leaked via auto-title or compact summary: %+v", hits)
+	}
+	if hits := scopeSearchHits(t, f, "compact-marker-55"); len(hits) != 0 {
+		t.Fatalf("RoleCompact summary leaked into global FTS5: %+v", hits)
+	}
+	if hits := scopeSearchHits(t, f, "emerald-orchard-22"); len(hits) != 1 {
+		t.Fatalf("shared message should remain searchable, got %+v", hits)
+	}
+	// Shared-only compaction summary must also stay out of FTS5.
+	c2, err := f.store.Create("Plain chat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.Append(c2.ID, chats.Message{Role: "user", Content: "Regular topic", Time: now}); err != nil {
+		t.Fatal(err)
+	}
+	c2, err = f.store.InsertCompact(c2.ID, 1, "Shared-only compact-sentinel-77", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c2.Messages[1].Scope != "" {
+		t.Fatalf("shared-only compact should not be local, got %q", c2.Messages[1].Scope)
+	}
+	if hits := scopeSearchHits(t, f, "compact-sentinel-77"); len(hits) != 0 {
+		t.Fatalf("shared RoleCompact leaked into global FTS5: %+v", hits)
 	}
 }
 

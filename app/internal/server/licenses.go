@@ -3,6 +3,7 @@
 package server
 
 import (
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -72,22 +73,33 @@ func licenseCandidatePaths(explicitPath, statePath string) []string {
 			filepath.Join(root, "current", "runtime", "tona-LICENSES.txt"),
 		)
 	}
-	if cwd, err := os.Getwd(); err == nil {
-		paths = append(paths,
-			filepath.Join(cwd, "licenses", "go-app-LICENSES.txt"),
-			filepath.Join(cwd, "..", "licenses", "go-app-LICENSES.txt"),
-		)
-	}
 	return paths
 }
 
-func readLicenseFile(path string) string {
-	info, err := os.Stat(path)
-	if err != nil || info.IsDir() || info.Size() == 0 || info.Size() > maxLicenseBytes {
-		return ""
+// readRegularFile rejects non-regular files (directories, FIFOs, devices) and reads at most maxBytes bytes.
+func readRegularFile(path string, maxBytes int64) ([]byte, bool) {
+	if pre, err := os.Stat(path); err != nil || !pre.Mode().IsRegular() || pre.Size() > maxBytes {
+		return nil, false
 	}
-	data, err := os.ReadFile(path)
+	f, err := os.Open(path)
 	if err != nil {
+		return nil, false
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxBytes {
+		return nil, false
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	if err != nil || int64(len(data)) > maxBytes {
+		return nil, false
+	}
+	return data, true
+}
+
+func readLicenseFile(path string) string {
+	data, ok := readRegularFile(path, maxLicenseBytes)
+	if !ok || len(data) == 0 {
 		return ""
 	}
 	return strings.TrimSpace(string(data))

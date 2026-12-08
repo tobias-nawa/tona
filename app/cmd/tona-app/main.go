@@ -429,6 +429,10 @@ func (k scheduleDeadlineSink) SyncDocumentDeadline(docID, title, details string,
 	return err
 }
 
+func (k scheduleDeadlineSink) RemoveDocumentDeadline(docID string) error {
+	return k.s.DeleteDocumentDeadline("doc:" + docID)
+}
+
 type docTextSearcher struct{ s *index.Syncer }
 
 func (d docTextSearcher) SearchDocuments(query string, limit int) ([]documents.TextHit, error) {

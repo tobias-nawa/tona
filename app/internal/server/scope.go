@@ -55,7 +55,9 @@ func (s *api) setChatAttachmentScope(w http.ResponseWriter, chatID string, msgId
 		return
 	}
 	if att.SourceID != "" && s.cfg.Sources != nil {
-		_, _ = s.cfg.Sources.SetScope(att.SourceID, att.Scope, chatID)
+		if src, err := s.cfg.Sources.Get(att.SourceID); err == nil && src.VisibleTo(chatID) {
+			_, _ = s.cfg.Sources.SetScope(att.SourceID, att.Scope, chatID)
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"attachment": att, "scope": att.Scope})
 }
@@ -107,6 +109,9 @@ func (s *api) setDocumentScope(w http.ResponseWriter, r *http.Request) {
 		}
 		writeDocError(w, err)
 		return
+	}
+	if doc.IsLocal() && s.cfg.Schedule != nil {
+		_ = s.cfg.Schedule.DeleteDocumentDeadline("doc:" + doc.ID)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"document": doc})
 }

@@ -61,7 +61,7 @@ func (r *Runner) Run(ctx context.Context, page, text string, emit Emit) error {
 	if err := r.History.Add(user); err != nil {
 		return err
 	}
-	env := &Env{Notes: r.Notes, Find: r.Find, Actor: notes.Actor{By: "model", Task: task, Label: label(text)}}
+	env := &Env{Notes: r.Notes, Find: r.Find, Actor: notes.Actor{By: "model", Task: task, Label: label(text)}, OpenPage: page}
 	env.Ask = func(q string) bool {
 		wait := r.Wait
 		if wait == 0 {

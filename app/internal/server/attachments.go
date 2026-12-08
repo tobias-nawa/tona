@@ -51,7 +51,7 @@ var allowedImageMimes = map[string]bool{
 	"image/webp": true,
 }
 
-func validateAttachments(items []rawAttachment, srcStore *sources.Store) (validatedAttachments, error) {
+func validateAttachments(items []rawAttachment, srcStore *sources.Store, chatID string) (validatedAttachments, error) {
 	if len(items) > maxAttachments {
 		return validatedAttachments{}, fmt.Errorf("at most %d attachments per message", maxAttachments)
 	}
@@ -82,7 +82,7 @@ func validateAttachments(items []rawAttachment, srcStore *sources.Store) (valida
 			out.meta = append(out.meta, meta)
 			out.textNotes = append(out.textNotes, note)
 		case "spreadsheet":
-			meta, note, err := validateSpreadsheet(it, srcStore)
+			meta, note, err := validateSpreadsheet(it, srcStore, chatID)
 			if err != nil {
 				return validatedAttachments{}, err
 			}
@@ -99,7 +99,7 @@ func validateAttachments(items []rawAttachment, srcStore *sources.Store) (valida
 	return out, nil
 }
 
-func validateSpreadsheet(it rawAttachment, srcStore *sources.Store) (chats.Attachment, string, error) {
+func validateSpreadsheet(it rawAttachment, srcStore *sources.Store, chatID string) (chats.Attachment, string, error) {
 	if srcStore == nil {
 		return chats.Attachment{}, "", errors.New("sources store is required for spreadsheet attachments")
 	}
@@ -112,6 +112,9 @@ func validateSpreadsheet(it rawAttachment, srcStore *sources.Store) (chats.Attac
 		return chats.Attachment{}, "", errors.New("attached spreadsheet was not found in Sources")
 	}
 	defer f.Close()
+	if !src.VisibleTo(chatID) {
+		return chats.Attachment{}, "", errors.New("attached spreadsheet is restricted to another chat")
+	}
 	if !charts.IsSpreadsheet(src.Name) {
 		return chats.Attachment{}, "", errors.New("attached source is not a spreadsheet (.xlsx, .csv, or .tsv)")
 	}

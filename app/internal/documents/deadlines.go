@@ -47,6 +47,11 @@ type DeadlineSink interface {
 	SyncDocumentDeadline(docID, title, details string, dueDate time.Time) error
 }
 
+// DeadlineRemover is optionally implemented by a DeadlineSink to purge reminders when a document is marked local.
+type DeadlineRemover interface {
+	RemoveDocumentDeadline(docID string) error
+}
+
 var (
 	reTaxNoticeDE = regexp.MustCompile(`(?i)(?:innerhalb|binnen)\s+(?:eines|1)\s+Monats\s+nach\s+Bekanntgabe`)
 	reTaxNoticeEN = regexp.MustCompile(`(?i)within\s+(?:one|1)\s+month\s+(?:after|of|from)\s+notification`)
@@ -251,6 +256,9 @@ func (s *Store) Deadlines(now time.Time) ([]DeadlineItem, error) {
 	}
 	items := make([]DeadlineItem, 0, len(docs))
 	for _, d := range docs {
+		if d.IsLocal() {
+			continue
+		}
 		due, err := time.Parse("2006-01-02", d.Deadline)
 		if err != nil {
 			continue

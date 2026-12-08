@@ -253,7 +253,7 @@ func (r *jobRunState) runListPages() string {
 	if !r.job.Permissions.ReadNotes || r.exec.Notes == nil {
 		return "Error: note reading is not granted to this scheduled job."
 	}
-	paths, err := r.exec.Notes.Paths(200)
+	paths, err := r.exec.Notes.SharedPaths(200)
 	if err != nil {
 		return "Error: " + err.Error()
 	}
@@ -271,7 +271,11 @@ func (r *jobRunState) runReadPage(raw string) string {
 	if json.Unmarshal([]byte(raw), &a) != nil || strings.TrimSpace(a.Path) == "" {
 		return "Error: path is required."
 	}
-	text, err := r.exec.Notes.Text(strings.TrimSuffix(strings.TrimSpace(a.Path), ".md"))
+	p := strings.TrimSuffix(strings.TrimSpace(a.Path), ".md")
+	if r.exec.Notes.IsLocal(p) {
+		return "Error: that page does not exist or is restricted as local-only."
+	}
+	text, err := r.exec.Notes.Text(p)
 	if err != nil {
 		return "Error: " + err.Error()
 	}
@@ -287,6 +291,9 @@ func (r *jobRunState) runWritePage(raw string, appendMode bool) string {
 		return "Error: path and text are required."
 	}
 	p := strings.TrimSuffix(strings.TrimSpace(a.Path), ".md")
+	if r.exec.Notes.IsLocal(p) {
+		return "Error: that page is restricted as local-only and cannot be modified by a scheduled job."
+	}
 	cur, err := r.exec.Notes.Page(p)
 	existed := err == nil
 	if !r.seenRec[p] {

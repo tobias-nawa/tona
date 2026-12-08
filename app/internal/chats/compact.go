@@ -52,10 +52,18 @@ func (s *Store) InsertCompact(id string, at int, summary string, compactedCount 
 		if at < 1 || at > len(c.Messages) {
 			return ErrInvalid
 		}
+		scope := ""
+		for _, m := range c.Messages[:at] {
+			if m.IsLocal() {
+				scope = ScopeLocal
+				break
+			}
+		}
 		entry := Message{
 			Role:           RoleCompact,
 			Content:        summary,
 			CompactedCount: compactedCount,
+			Scope:          scope,
 			Time:           s.now(),
 		}
 		out := make([]Message, 0, len(c.Messages)+1)

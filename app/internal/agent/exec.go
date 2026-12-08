@@ -43,11 +43,12 @@ type Finder func(query string, limit int) ([]notes.Hit, error)
 
 // Env is one task: the notes, who acts, the question channel and what the task has deleted so far.
 type Env struct {
-	Notes   *notes.Store
-	Find    Finder // the search index; nil: the plain scan of the notes
-	Actor   notes.Actor
-	Ask     Asker
-	deleted int
+	Notes    *notes.Store
+	Find     Finder // the search index; nil: the plain scan of the notes
+	Actor    notes.Actor
+	Ask      Asker
+	OpenPage string // open page in the editor; only shared notes plus OpenPage are visible
+	deleted  int
 }
 
 type args struct {
@@ -112,8 +113,60 @@ func problem(what string, err error) Result {
 	return fail(what+" failed: "+msg, "Error: "+msg)
 }
 
+func (e *Env) openNorm() string {
+	if e.OpenPage == "" {
+		return ""
+	}
+	segs, err := notes.ParsePage(cleanPath(e.OpenPage))
+	if err != nil {
+		return ""
+	}
+	return strings.Join(segs, "/")
+}
+
+func (e *Env) canAccess(p string) bool {
+	if p == "" || e.Notes == nil {
+		return true
+	}
+	segs, err := notes.ParsePage(p)
+	if err != nil {
+		return true // let the store report ErrInvalid
+	}
+	norm := strings.Join(segs, "/")
+	if open := e.openNorm(); open != "" && norm == open {
+		return true
+	}
+	return !e.Notes.IsLocal(norm)
+}
+
+func (e *Env) hasBlockedSubtree(p string) bool {
+	if p == "" || e.Notes == nil {
+		return false
+	}
+	segs, err := notes.ParsePage(p)
+	if err != nil {
+		return false
+	}
+	norm := strings.Join(segs, "/")
+	open := e.openNorm()
+	prefix := norm + "/"
+	for _, lp := range e.Notes.LocalPaths() {
+		if lp == open {
+			continue
+		}
+		if lp == norm || strings.HasPrefix(lp, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func localBlocked(what string) Result {
+	return fail(what+" failed: page is not available", "Error: that page does not exist or is restricted as local-only")
+}
+
 func (e *Env) list() Result {
-	paths, err := e.Notes.Paths(maxListedPages)
+	paths, err := e.Notes.VisiblePaths(e.OpenPage, maxListedPages)
 	if err != nil {
 		return problem("Listing", err)
 	}
@@ -130,14 +183,20 @@ func (e *Env) search(a args) Result {
 	if err != nil {
 		return problem("Search", err)
 	}
-	var b strings.Builder
+	visible := make([]notes.Hit, 0, len(hits))
 	for _, h := range hits {
+		if e.canAccess(h.Path) {
+			visible = append(visible, h)
+		}
+	}
+	var b strings.Builder
+	for _, h := range visible {
 		fmt.Fprintf(&b, "%s: %s\n", h.Path, h.Snippet)
 	}
-	if len(hits) == 0 {
+	if len(visible) == 0 {
 		b.WriteString("No page matches.")
 	}
-	return Result{Text: b.String(), Summary: fmt.Sprintf("Searched for %q, %d pages", a.Query, len(hits))}
+	return Result{Text: b.String(), Summary: fmt.Sprintf("Searched for %q, %d pages", a.Query, len(visible))}
 }
 
 func clamp(v, lo, hi, def int) int {
@@ -148,6 +207,9 @@ func clamp(v, lo, hi, def int) int {
 }
 
 func (e *Env) read(a args) Result {
+	if !e.canAccess(a.Path) {
+		return localBlocked("Reading " + a.Path)
+	}
 	pg, err := e.Notes.Page(a.Path)
 	if err != nil {
 		return problem("Reading "+a.Path, err)
@@ -167,6 +229,9 @@ func (e *Env) read(a args) Result {
 }
 
 func (e *Env) create(a args) Result {
+	if a.Parent != "" && !e.canAccess(a.Parent) {
+		return localBlocked("Creating " + a.Name)
+	}
 	pg, err := e.Notes.CreateAs(e.Actor, a.Parent, a.Name, a.Text)
 	if err != nil {
 		return problem("Creating "+a.Name, err)
@@ -175,6 +240,9 @@ func (e *Env) create(a args) Result {
 }
 
 func (e *Env) write(a args) Result {
+	if !e.canAccess(a.Path) {
+		return localBlocked("Writing " + a.Path)
+	}
 	pg, err := e.Notes.Page(a.Path)
 	if err != nil {
 		return problem("Writing "+a.Path, err)
@@ -202,6 +270,9 @@ func declined(summary string) Result {
 }
 
 func (e *Env) appendTo(a args) Result {
+	if !e.canAccess(a.Path) {
+		return localBlocked("Adding to " + a.Path)
+	}
 	pg, err := e.Notes.Page(a.Path)
 	if err != nil {
 		return problem("Adding to "+a.Path, err)
@@ -217,6 +288,9 @@ func (e *Env) appendTo(a args) Result {
 }
 
 func (e *Env) rename(a args) Result {
+	if !e.canAccess(a.Path) || e.hasBlockedSubtree(a.Path) {
+		return localBlocked("Renaming " + a.Path)
+	}
 	to, err := e.Notes.RenameAs(e.Actor, a.Path, a.Name)
 	if err != nil {
 		return problem("Renaming "+a.Path, err)
@@ -225,6 +299,9 @@ func (e *Env) rename(a args) Result {
 }
 
 func (e *Env) move(a args) Result {
+	if !e.canAccess(a.Path) || e.hasBlockedSubtree(a.Path) || (a.Parent != "" && !e.canAccess(a.Parent)) {
+		return localBlocked("Moving " + a.Path)
+	}
 	to, err := e.Notes.MoveAs(e.Actor, a.Path, a.Parent)
 	if err != nil {
 		return problem("Moving "+a.Path, err)
@@ -240,6 +317,12 @@ func (e *Env) link(a args) Result {
 	to, err := notes.ParsePage(a.To)
 	if err != nil {
 		return problem("Linking", err)
+	}
+	if !e.canAccess(a.From) {
+		return localBlocked("Linking " + a.From)
+	}
+	if !e.canAccess(a.To) {
+		return localBlocked("Linking to " + a.To)
 	}
 	if _, err := e.Notes.Page(a.To); err != nil {
 		return problem("Linking to "+a.To, err)
@@ -261,6 +344,9 @@ func (r Result) withSummary(s string) Result {
 }
 
 func (e *Env) remove(a args) Result {
+	if !e.canAccess(a.Path) || e.hasBlockedSubtree(a.Path) {
+		return localBlocked("Deleting " + a.Path)
+	}
 	pages, size, err := e.Notes.Subtree(a.Path)
 	if err != nil {
 		return problem("Deleting "+a.Path, err)

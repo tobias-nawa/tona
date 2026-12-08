@@ -121,3 +121,35 @@ func (s *Store) Paths(limit int) ([]string, error) {
 	}
 	return out, nil
 }
+
+// VisiblePaths lists at most limit shared page paths plus openPage (if non-empty),
+// hiding all other local-only pages (both sidecar-scoped and frontmatter-scoped).
+func (s *Store) VisiblePaths(openPage string, limit int) ([]string, error) {
+	openKey := ""
+	if segs, err := ParsePage(openPage); err == nil {
+		openKey = dirOf(segs)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	all, err := s.pages(true)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, segs := range all {
+		if len(out) >= limit {
+			break
+		}
+		p := dirOf(segs)
+		if p != openKey && s.isLocalLocked(p, segs, true) {
+			continue
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+// SharedPaths lists at most limit shared page paths, excluding all local-only pages.
+func (s *Store) SharedPaths(limit int) ([]string, error) {
+	return s.VisiblePaths("", limit)
+}
