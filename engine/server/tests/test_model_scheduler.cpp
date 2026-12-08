@@ -303,7 +303,7 @@ void test_http_yield_and_sse_keepalive() {
         auto r = cli.Get("/status");
         return r && r->status == 200 && json::parse(r->body)["scheduler"]["coding_waiting"] == 1;
     }));
-    std::this_thread::sleep_for(55ms);
+    std::this_thread::sleep_for(300ms);
 
     auto yres = cli.Post("/admin/yield", "{}", "application/json");
     EXPECT(yres && yres->status == 200 && json::parse(yres->body)["woken"] == 1);
@@ -353,7 +353,7 @@ void test_http_anthropic_guard_and_ping() {
         }
     });
     EXPECT(wait_until([&] { return ts.ctx.scheduler.snapshot(false).coding_waiting == 1; }));
-    std::this_thread::sleep_for(55ms);
+    std::this_thread::sleep_for(300ms);
     auto y = cli.Post("/admin/yield", "{}", "application/json");
     EXPECT(y && y->status == 200);
     coder.join();
