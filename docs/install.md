@@ -128,6 +128,14 @@ downloads the model and, with "At login" in the Options step, starts the server 
 Rules for changes: [AGENTS.md](../AGENTS.md). Recipes and layout: [development.md](contribute/development.md). Every
 build runs the gates with `just lint` and the tests with `just test`; neither needs a GPU or a model.
 
+To install unsigned binaries from your local checkout into `~/.local/share/tona` and `~/.local/bin` (developers only, not a verified release):
+
+```sh
+just install
+```
+
+`just install` warns that the build is unverified, asks `Agree? [Y/n]`, builds the engine and apps, stages them into `~/.local/share/tona/versions/dev` (mode `0700`), switches `current`, and links `tona`, `tona-app`, and `tona-agent` in `~/.local/bin`. Pass `--no-build` to install already-built outputs from `work/build/`.
+
 | Platform | Needs | Backend | CI job |
 |---|---|---|---|
 | Linux, AMD | ROCm toolchain from `scripts/setup.sh` | `hip-gfx1200` (supported) | `engine-cpu-tests`, `ubuntu-no-gpu` |

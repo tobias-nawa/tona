@@ -13,7 +13,10 @@
 #   linux-x86_64-cuda-tona-server       the server with the CUDA backend linked in (fatbinary for --cuda-archs)
 #   linux-x86_64-tona                   setup, control center, commands, agents and updater in one program (links neither ROCm nor CUDA)
 #   linux-x86_64-cuda-tona-app          local browser chat and notes app (Go static PIE)
-#   linux-x86_64-cuda-tona-LICENSES.txt Tona, the vendored code, and the NVIDIA CUDA runtime notice
+#   linux-x86_64-cuda-tona-agent        always-on schedule and notification daemon (Go static PIE)
+#   linux-x86_64-cuda-tona-parse        sandboxed document parser (Go PIE with cgo)
+#   linux-x86_64-cuda-libpdfium.so      pinned native PDFium library placed next to tona-parse
+#   linux-x86_64-cuda-tona-LICENSES.txt Tona, vendored code, PDFium, transcribe.cpp, and the NVIDIA CUDA runtime notice
 # No CUDA shared library ships: cudart_static is linked in (Attachment A of the NVIDIA CUDA Toolkit EULA), every matrix
 # runs in our own CUDA GEMM kernels (no cuBLASLt dependency), and libcuda.so.1 comes from the user's NVIDIA driver.
 set -euo pipefail
@@ -94,6 +97,17 @@ CGO_ENABLED=0 GOCACHE="$work/gocache" GOMODCACHE="$work/gomodcache" \
     "$src/scripts/go.sh" -C "$src/app" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="-s -w" \
     -o "$agent_bin" ./cmd/tona-agent
 
+parse_bin=$work/tona-parse
+pdfium_dir=$("$src/scripts/pdfium.sh")
+echo "== tona-parse (Go PIE with cgo and pinned PDFium)"
+(
+    eval "$("$src/scripts/pdfium.sh" env)"
+    export CGO_CFLAGS="$CGO_CFLAGS -ffile-prefix-map=$src=. -ffile-prefix-map=$work=build"
+    GOCACHE="$work/gocache" GOMODCACHE="$work/gomodcache" \
+        "$src/scripts/go.sh" -C "$src/app/parse" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="-s -w" \
+        -o "$parse_bin" ./cmd/tona-parse
+)
+
 echo "== Assets into $out"
 p=linux-x86_64-cuda
 declare -a specs=()
@@ -116,6 +130,17 @@ for pair in "$app_bin:tona-app" "$agent_bin:tona-agent"; do
     python3 "$src/scripts/release_needed.py" --runpath-only "$out/$p-$bin_name" ||
         die "$bin_name has a RUNPATH entry that is not relative to \$ORIGIN (see above)"
 done
+# Sandboxed PDF/document parser (Go PIE + cgo) and pinned PDFium shared library next to it in bin/
+install -m 0755 "$parse_bin" "$out/$p-tona-parse"
+specs+=("--file" "$p-tona-parse:bin/tona-parse:0755:$p")
+readelf -h "$out/$p-tona-parse" | grep -q 'Type:[[:space:]]*DYN' ||
+    die "tona-parse is not a PIE"
+python3 "$src/scripts/release_needed.py" "$out/$p-tona-parse" libpdfium.so ||
+    die "tona-parse needs an unshipped library or has a non-\$ORIGIN RUNPATH (see above)"
+install -m 0644 "$pdfium_dir/lib/libpdfium.so" "$out/$p-libpdfium.so"
+specs+=("--file" "$p-libpdfium.so:bin/libpdfium.so:0644:$p")
+python3 "$src/scripts/release_needed.py" "$out/$p-libpdfium.so" libpdfium.so ||
+    die "libpdfium.so needs an unshipped library or has a non-\$ORIGIN RUNPATH (see above)"
 
 [ "${#binaries[@]}" -gt 0 ] || die "no compiled program among the release assets"
 # tona links no CUDA archive and must carry the full CET property note; tona-server statically links NVIDIA's
@@ -137,7 +162,12 @@ own=$p-tona-LICENSES.txt
 {
     printf '==== LICENSE (Tona) ====\n\n'
     cat "$src/LICENSE"
-    for f in "$src"/engine/third_party/LICENSE-* "$src"/app/web/fonts/OFL-*.txt "$src/licenses/go-app-LICENSES.txt"; do
+    for f in \
+        "$src"/engine/third_party/LICENSE-* \
+        "$src"/app/web/fonts/OFL-*.txt \
+        "$src/licenses/go-app-LICENSES.txt" \
+        "$src/licenses/pdfium-LICENSES.txt" \
+        "$src/licenses/transcribe-LICENSE.txt"; do
         printf '\n==== %s ====\n\n' "${f#"$src"/}"
         cat "$f"
     done

@@ -18,10 +18,12 @@
 #   tona                         setup, control centre, commands, agents and updater in one program; OpenSSL is
 #                                linked statically (the Mac has no OpenSSL to rely on)
 #   tona-app                     local browser chat and notes app (Go static PIE)
+#   tona-agent                   always-on schedule and notification daemon (Go static PIE)
 #   Assets.car                   compiled macOS asset catalog (Light/Dark AppIcon appearances for ~/Applications/tona.app)
 #   libomp.dylib                 Homebrew's OpenMP runtime, its install name changed to @loader_path: Apple clang ships
 #                                none and a user without Homebrew would not start the server
-#   LICENSES.txt                 Tona, the vendored code, libomp (LLVM) and OpenSSL
+#   LICENSES.txt                 Tona, vendored code, PDFium, transcribe.cpp, libomp (LLVM) and OpenSSL
+# tona-parse + libpdfium are Linux-only today (no macOS PDFium pin or sandbox yet); libtranscribe is optional and fetched on demand via scripts/transcribe.sh.
 # The updater inside `tona` runs on macOS as on Linux (docs/use/update.md). Not reproducible bit for bit: the Homebrew packages are not
 # pinned (docs/maintain/release.md), so the attestation of the CI build is the proof for these assets, not a local rebuild.
 set -euo pipefail
@@ -188,7 +190,12 @@ own=$p-tona-LICENSES.txt
 {
     printf '==== LICENSE (Tona) ====\n\n'
     cat "$src/LICENSE"
-    for f in "$src"/engine/third_party/LICENSE-* "$src"/app/web/fonts/OFL-*.txt "$src/licenses/go-app-LICENSES.txt"; do
+    for f in \
+        "$src"/engine/third_party/LICENSE-* \
+        "$src"/app/web/fonts/OFL-*.txt \
+        "$src/licenses/go-app-LICENSES.txt" \
+        "$src/licenses/pdfium-LICENSES.txt" \
+        "$src/licenses/transcribe-LICENSE.txt"; do
         printf '\n==== %s ====\n\n' "${f#"$src"/}"
         cat "$f"
     done

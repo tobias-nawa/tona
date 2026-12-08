@@ -18,8 +18,9 @@
 #   <platform>-tona-server.exe   the server (CPU backend for windows-x86_64; CUDA fatbinary for windows-x86_64-cuda)
 #   <platform>-tona.exe          setup, control centre, commands, agents and updater in one program
 #   <platform>-tona-app.exe      local browser chat and notes app (Go static PIE)
-#   <platform>-tona-LICENSES.txt Tona, the vendored code, OpenSSL, the CUDA runtime (CUDA variant) and MSVC runtime note
-# No DLL ships. The C runtime (/MT), the CUDA runtime (cudart_static) and OpenSSL are linked in. What the programs still
+#   <platform>-tona-agent.exe    always-on schedule and notification daemon (Go static PIE)
+#   <platform>-tona-LICENSES.txt Tona, vendored code, PDFium, transcribe.cpp, OpenSSL, CUDA runtime (CUDA variant) and MSVC runtime note
+# No DLL ships (tona-parse + PDFium are Linux-only today; libtranscribe is optional and fetched on demand). The C runtime (/MT), the CUDA runtime (cudart_static) and OpenSSL are linked in. What the programs still
 # import is checked with dumpbin and scripts/release_imports.py: Windows system DLLs, nvcuda.dll (the display driver) and
 # vcomp140.dll (OpenMP; `tona.exe` installs the Visual C++ Redistributable from Microsoft when it is missing). A DLL that may
 # ship goes into scripts/release_imports.py (RELEASE_DLLS) and into WINDOWS_RUNTIME_FILES below: the one hook.
@@ -123,7 +124,12 @@ write_licenses() { # PLATFORM OUTFILE
     {
         printf '==== LICENSE (Tona) ====\n\n'
         cat "$src/LICENSE"
-        for f in "$src"/engine/third_party/LICENSE-* "$src"/app/web/fonts/OFL-*.txt "$src/licenses/go-app-LICENSES.txt"; do
+        for f in \
+            "$src"/engine/third_party/LICENSE-* \
+            "$src"/app/web/fonts/OFL-*.txt \
+            "$src/licenses/go-app-LICENSES.txt" \
+            "$src/licenses/pdfium-LICENSES.txt" \
+            "$src/licenses/transcribe-LICENSE.txt"; do
             printf '\n==== %s ====\n\n' "${f#"$src"/}"
             cat "$f"
         done
