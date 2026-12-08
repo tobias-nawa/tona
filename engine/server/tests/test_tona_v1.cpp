@@ -327,8 +327,9 @@ void check_ledger_entry_shape(const json& e) {
 }
 
 bool entry_mentions_routes_v1(const json& e) {
+    if (!e.is_object() || !e.contains("files") || !e["files"].is_array()) return false;
     for (const auto& f : e["files"]) {
-        if (f == "engine/server/tona_v1/routes_v1.cpp") return true;
+        if (f.is_string() && f == "engine/server/tona_v1/routes_v1.cpp") return true;
     }
     return false;
 }
@@ -361,7 +362,8 @@ void test_context_ledger_disabled() {
 }
 
 void test_context_ledger_active_and_persisted() {
-    const fs::path tmp = fs::temp_directory_path() / "tona_v1_ledger_test";
+    const auto nonce = std::chrono::steady_clock::now().time_since_epoch().count();
+    const fs::path tmp = fs::temp_directory_path() / ("tona_v1_ledger_test_" + std::to_string(nonce));
     std::error_code ec;
     fs::remove_all(tmp, ec);
 
@@ -416,7 +418,11 @@ void test_context_ledger_active_and_persisted() {
 
         auto r_act = cli.Get("/tona/v1/context/ledger?status=active");
         EXPECT(r_act && r_act->status == 200);
-        for (const auto& e : json::parse(r_act->body)["sessions"][0]["entries"]) EXPECT(e["status"] == "active");
+        const json act = json::parse(r_act->body);
+        EXPECT(act["sessions"].is_array() && !act["sessions"].empty());
+        const json& act_entries = act["sessions"][0]["entries"];
+        EXPECT(act_entries.is_array() && !act_entries.empty());
+        for (const auto& e : act_entries) EXPECT(e.is_object() && e["status"] == "active");
 
         auto r_all = cli.Get("/tona/v1/context/ledger?include_persisted=1");
         EXPECT(r_all && r_all->status == 200);
