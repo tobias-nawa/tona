@@ -23,25 +23,19 @@ const (
 
 func scheduleTool() engine.Tool {
 	params := `{"type":"object","properties":{` +
-		`"action":{"type":"string","enum":["add","list","pause","delete"],"description":"What to do: add, list, pause, or delete."},` +
-		`"id":{"type":"string","description":"Scheduled entry id for pause or delete."},` +
+		`"action":{"type":"string","enum":["add","list","pause","delete"]},` +
+		`"id":{"type":"string","description":"Entry id (for pause/delete)."},` +
 		`"paused":{"type":"boolean","description":"For pause: true to pause, false to resume."},` +
-		`"title":{"type":"string","description":"Short title of the reminder or agent job."},` +
-		`"when":{"type":"string","description":"Schedule as ISO RFC 3339 date/time, plain words (e.g. tomorrow 9:00, every Friday 8:00), or RFC 5545 RRULE."},` +
-		`"kind":{"type":"string","enum":["reminder","agent","agent_job"],"description":"reminder for the user, or agent for a scheduled model job."},` +
-		`"for_whom":{"type":"string","enum":["user","agent"],"description":"Who the entry is for: user (reminder) or agent (scheduled job)."},` +
-		`"prompt":{"type":"string","description":"Instruction executed when a scheduled agent job runs."},` +
-		`"model":{"type":"string","description":"Model to load when an agent job runs."},` +
-		`"permissions":{"description":"Permissions granted to an agent job (object with read_documents, read_notes, write_notes, web_search, or shorthand such as documents_only)."},` +
-		`"missed_policy":{"type":"string","enum":["catch_up","catch_up_once","skip"],"description":"What happens if due while tona was closed."},` +
-		`"expected_duration_sec":{"type":"integer","description":"Estimated duration in seconds for an agent job."},` +
-		`"items":{"type":"array","description":"Optional list of up to 5 entries to propose together.","items":{"type":"object"}}` +
+		`"title":{"type":"string","description":"Entry title."},` +
+		`"when":{"type":"string","description":"ISO 8601 date/time, plain words (e.g. tomorrow 9:00, every Friday 8:00), or RRULE."},` +
+		`"kind":{"type":"string","enum":["reminder","agent"],"description":"reminder for the user, agent for an automated job."},` +
+		`"prompt":{"type":"string","description":"Task instruction for an agent job."},` +
+		`"model":{"type":"string","description":"Optional model name for an agent job."},` +
+		`"permissions":{"type":"string","description":"Optional permissions (e.g. documents_only, read_notes, write_notes, web_search)."},` +
+		`"missed_policy":{"type":"string","enum":["catch_up","skip"],"description":"Behavior if missed while closed."},` +
+		`"items":{"type":"array","description":"Optional batch of up to 5 entries.","items":{"type":"object"}}` +
 		`},"required":["action"]}`
-	return tool(
-		"schedule",
-		"Manage scheduled reminders and agent jobs (add, list, pause, delete). One-off user reminders are set directly; anything recurring or loading a model asks the user with a Schedule these? approval card first.",
-		params,
-	)
+	return tool("schedule", "Manage scheduled reminders and automated agent jobs (add, list, pause, delete).", params)
 }
 
 type scheduleItemArg struct {
