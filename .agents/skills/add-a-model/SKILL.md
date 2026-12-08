@@ -8,7 +8,7 @@ the steps; this file only points to it.
 
 - Check the five admission criteria and the licence text from the rights holder (`docs/contribute/licence-policy.md`)
   FIRST. If there is no `accepted` issue yet, stop after preparing the **Propose a model** issue and
-  `data/modeldb/models/<id>.json` — never write engine code for an unaccepted model.
+  `data/modeldb/models/<id>.json`; never write engine code for an unaccepted model.
 - Research prior art and external yardsticks BEFORE writing kernels (`research-before-building`): check how llama.cpp,
   vLLM, SGLang, MLX, TensorRT-LLM, and recent papers run the architecture and beat or match them against the hardware
   ceiling.

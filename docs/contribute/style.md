@@ -13,6 +13,8 @@ release notes. Readers give a text a few seconds. Write for that.
 5. **Numbers, not adjectives.** "68 tok/s decode", not "fast". Name every rate: decode or prefill.
 6. **Plain US English.** Short words, sentence-case headings, US spelling (`center`, `license`, `optimize`, `notarization`), and no space before `%` (`91.1%`, not `91.1 %`). Keep literal CLI subcommands (`tona licence`) and existing file paths (`licence-policy.md`) unchanged.
 7. **Consistent lowercase `tona`.** Use lowercase `tona` for product, CLI, and UI brand references (alongside `tona-app` and `tona-server`). Sentence-initial `Tona` is fine in prose; keep existing filenames, anchored headings, and SPDX headers unchanged.
+8. **Let user tables speak for themselves.** User-facing benchmark and model tables do not carry methodology or RAM caveat prose below them; use `-: not measured or not supported` and link the measurement report instead.
+9. **Current facts and direct descriptions.** Document how the codebase works now without narrating removed behavior ("X is no longer Y"; history belongs in git), and describe Tona features directly without "like <other product>" comparisons.
 
 ## Pages
 

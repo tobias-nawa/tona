@@ -43,3 +43,29 @@ linking instead of `libtona_metal.dylib` through `dlopen` (D6).
 - Do not start a second Mac backend; contribute to the existing one through its issue.
 - Selection: `engine/core/registry.h` (`--backend NAME|auto`, `TONA_BACKEND`); the planned `dlopen` interface is in
   [backends/README.md](README.md#selection).
+
+## Arena and memory switches
+
+When a model exceeds `MTLDevice.recommendedMaxWorkingSetSize` (26.8 GB on M1 Max 32 GB), Metal uses the expert arena
+(`arena.h`): top experts by `TONA_EXPERT_PROFILE` (`--profile`) stay resident within the budget (`TONA_RAM_GB` caps
+it; `TONA_METAL_ARENA_GB=n` sets the budget, `0` disables) in blocks of up to 32 MB, while misses stream from SSD at
+layer stops.
+
+- **Governor and fill steps (`TONA_METAL_ARENA_GOVERN=1`, off until measured):** Frees blocks under memory pressure
+  (`engine/core/memory/ram_governor.h`) only between passes (`Arena::PassScope`) using reserve-derived thresholds
+  (`RamGovernorConfig::from_reserve`). Startup fill uses growth steps (`backend::fill_step`) after dropping expert file
+  page cache (`msync(MS_INVALIDATE)`) so inactive pages of other apps are not compressed
+  (`research/measurements/2026-11-16-mac-arena-fill-steps.md`).
+- **Opt-in experiments (`research/53-mac-purgeable-arena.md`, `research/54-mac-constants.md`):**
+  `TONA_METAL_ARENA_PURGEABLE=1` (volatile purgeable pin blocks on compression, sampled every 50 ms),
+  `TONA_METAL_ARENA_BLOCK_MB=n` (default 32), `TONA_METAL_ARENA_CHURN=n` (frees and re-reads a quarter of the arena
+  every `n` passes for bit-identity testing), `TONA_METAL_ARENA_CEILING=1` (test up to working set),
+  `TONA_METAL_ARENA_LOG=n` (log counters every `n` stops). Removed after failing runs: `TONA_METAL_ARENA_HOLD_Q` and
+  `TONA_METAL_ARENA_REACT` (last in commit `b9640fe`).
+- **Keepalive and profiling:** `TONA_METAL_KEEPALIVE_MS` and `TONA_METAL_KEEPALIVE_S` (`keepalive.h`) keep the GPU
+  clocked between passes. `TONA_EXPERT_PROFILE_OUT` records routed expert counts at exit or on `SIGINT`/`SIGTERM`
+  (own counts beat mapped Coder router profiles on held-out prompts: 85.2% vs 75.6% in the top 104 of 164,
+  `research/measurements/2026-11-16-mac-dmt-profile.md`).
+- **Attention and KV switches:** `TONA_METAL_ATTN_LAZY=1` (default on, `BK=4` blocked softmax with `fast::exp2`),
+  `TONA_METAL_KV_FP16` (IEEE FP16 `half4` KV cache, default on in `arch/ministral3/`, opt-in for `qwen35moe` and
+  `nemotron_h`; verify bit-identity with `tests/test_metal_fp16_audit.mm`).

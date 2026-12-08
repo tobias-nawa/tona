@@ -14,7 +14,7 @@ Before editing any UI code or writing an HTML mockup, state in 5 lines:
    collapsible secondary panes instead of crushed columns).
 2. **Primary focal point:** the single bold accent target (`#0f3b3e` Petrol) so two heavy dark blocks never compete.
 3. **Surface hierarchy:** achromatic `#ffffff` + true neutral `#f7f7f8` / `#f3f3f5` (60%), crisp `#111214` text and
-   `1px` neutral borders (30%), bold Tuna brand accents `#0f3b3e` / `#0e7c7b` (10%).
+   `1px` neutral borders (30%), bold Tona brand accents `#0f3b3e` / `#0e7c7b` (10%).
 4. **What is removed:** list the borders, pills, redundant labels, or telemetry lines you are stripping out.
 5. **Interactive states:** default, secondary pane open, empty/loading/error, and mobile drawer (`<= 760px`).
 

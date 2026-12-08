@@ -4,7 +4,7 @@
 
 Usage: hidden_chars.py [FILE...]  (no arguments: every tracked agent-facing file)
 
-Agent-facing files: every AGENTS.md and CLAUDE.md, skills (`SKILL.md`, `.claude/`, `.agents/`, `.cursor/`,
+Agent-facing files: every AGENTS.md, CLAUDE.md and GEMINI.md, skills (`SKILL.md`, `.claude/`, `.agents/`, `.cursor/`,
 `.github/skills/`, `tools/agent_files/`), `docs/contribute/optimize-for-your-hardware.md`, the pull request and issue
 templates, `data/modeldb/` and the benchmark prompts (`bench/` and `scripts/` text, Markdown and JSON, not the vendored
 corpus).
@@ -36,7 +36,7 @@ from pathlib import PurePosixPath
 from common import gate_files, repo_root, report
 
 SUFFIXES = (".md", ".txt", ".json", ".toml", ".yaml", ".yml", ".tsv")
-AGENT_NAMES = ("AGENTS.md", "CLAUDE.md", "SKILL.md")
+AGENT_NAMES = ("AGENTS.md", "CLAUDE.md", "GEMINI.md", "SKILL.md")
 AGENT_DIRS = (".claude/", ".agents/", ".cursor/", ".github/skills/", "tools/agent_files/", "data/modeldb/")
 AGENT_FILES = ("docs/contribute/optimize-for-your-hardware.md", ".github/copilot-instructions.md")
 TEMPLATE_PREFIXES = (".github/PULL_REQUEST_TEMPLATE", ".github/ISSUE_TEMPLATE/")

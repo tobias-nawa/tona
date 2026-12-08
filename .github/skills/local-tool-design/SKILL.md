@@ -99,18 +99,6 @@ Every change to `app/internal/agent/` prompts, tool schemas, or `app/internal/do
 3. Gate check: no hidden characters, no host-internal approval prose, and 100% backwards-compatible tool names and Go
    argument handlers.
 
-## Prior art
-
-- [Less is More: Optimizing Function Calling for LLM Execution on Edge Devices (arXiv:2411.15399)](https://arxiv.org/abs/2411.15399)
-- [JSONSchemaBench: A Rigorous Benchmark of Structured Outputs for Language Models (arXiv:2501.10868)](https://arxiv.org/abs/2501.10868)
-- [RAG-MCP: Mitigating Prompt Bloat in LLM Tool Selection via Retrieval-Augmented Generation (arXiv:2505.03275)](https://arxiv.org/abs/2505.03275)
-- [Small Language Models are the Future of Agentic AI (arXiv:2506.02153)](https://arxiv.org/abs/2506.02153)
-- [DeepJSONEval: Benchmarking Complex Nested JSON Data Mining for Large Language Models (arXiv:2509.25922)](https://arxiv.org/abs/2509.25922)
-- [Small Language Models for Agentic Systems: A Survey (arXiv:2510.03847)](https://arxiv.org/abs/2510.03847)
-- [MCP Tool Descriptions Are Smelly! (arXiv:2602.14878)](https://arxiv.org/abs/2602.14878)
-- [From Docs to Descriptions: Smell-Aware Evaluation of MCP Server Descriptions (arXiv:2602.18914)](https://arxiv.org/abs/2602.18914)
-- [Looking Is Not Picking: An Attention-Segment Account of Tool-Selection Failures in LLM Agents (arXiv:2606.16364)](https://arxiv.org/abs/2606.16364)
-
 ## Maintenance
 
 - Commits end with `Assisted-by: <agent>:<model>` and nothing else about the tool.

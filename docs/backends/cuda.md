@@ -108,3 +108,30 @@ ctest --test-dir work/build/cuda -R cuda --output-on-failure
 - Run `python3 tools/hw_report.py` and compare against the class file for your VRAM and RAM.
 - Do not start a second CUDA backend; contribute to `engine/backends/cuda/` through its issue.
 - Selection: `engine/core/registry.h` (`--backend cuda|auto`, `TONA_BACKEND`); details in [backends/README.md](README.md#selection).
+
+## Architecture and implementation notes
+
+- **Model directories (`models/<arch>/`):** `qwen35moe` (Ornith 1.5 + embedded MTP), `qwen4exp` (Coder IQ1_M + external
+  `Q4MtpEngine`, 4-stream hyper-connections, host-mmap PLE, deterministic ascending `k_qsa_topk_blocks`, fast GPU-only
+  partial-commit rollback), `nemotron_h` (Nemotron 3.5 Bolt 74B-A9B: 40 Mamba-2 SSM with 32-thread FP32
+  `k_mamba_scan_warp_128` + 8 GQA + 40 uneven Latent MoE with NVFP4 type 40), `inkling2` (Inkling 2 Mini + DSpark,
+  100% VRAM fast path on 16/24 GB and zero-copy mapped host-RAM expert spill on 8/12 GB), `ministral3` (14B dense GQA),
+  `kolibri1` (sliding-window + sparse attention + MoE), `granite_docling` (vision OCR), and `qwen3_embed` (embeddings).
+- **Custom GEMM and prefill (`gemm/`, `prefill.cu`, `kernels/prefill_ops.h`, `kernels/flash_attn_tc.h`):** All dense
+  projections and MoE expert GEMMs run through native CUDA tensor-core kernels (no `cuBLASLt` dependency), with
+  coalesced 128-byte `uint4` dequantization (`k_dequant_q8_to_f16`), FP16 input / FP32 accumulation default, Tensor-Core
+  FlashAttention-2 (`TONA_CUDA_FLASH_TC=1`), and tail-layer workspace borrowing (`Weights::borrow_arena_`) in offloaded
+  mode.
+- **Contiguous VRAM arenas (`DevBuf::bind`):** NVIDIA rounds small `cudaMalloc` allocations to 2 MiB slabs (~725 MiB
+  lost across ~850 tensors on 48-layer `qwen4exp`). Pack layer weights into contiguous `weight_arena_` and tail-layer
+  borrowable experts into `borrow_arena_`, binding non-owning `DevBuf` views into them.
+- **Compile-time quant LUTs (`kernels/dequant_elem.h`, `kernels/dequant_q8.h`):** Keep quant LUTs as
+  `__device__ constexpr DevTbl<T, N>`, never `static __device__` mutable arrays in shared headers
+  (`CUDA_SEPARABLE_COMPILATION OFF` causes `__cudaRegisterVar` symbol collisions).
+- **Dynamic KV and decode splits:** Sequence state uses Stepped Dynamic `KvPool` (`engine/core/memory/kv_pool.h`).
+  Decode GQA picks one split count per kernel family at startup (`split_pick.h`, `attn_calib.cu`; `TONA_CUDA_ATTN_SPLITS`
+  and `TONA_CUDA_QSA_SPLITS` override; `TONA_DETERMINISTIC=1` skips calibration) so output widths stay bit-identical.
+- **Embedded MTP (`mtp.cu`, `kernels/mtp_ops.h`):** Enabled automatically when the model carries an MTP layer
+  (`TONA_CUDA_MTP=0` disables), using `backend::MtpVocabMap` (`MtpList::Wide` 41,500 static rows + `TONA_MTP_DYN=8192`
+  dynamic ring, or `TONA_MTP_VOCAB=full`) and calibrated `pass_costs()`.
+- Current decode and prefill rates per model and GPU live in [BENCHMARKS.md](../../BENCHMARKS.md).
