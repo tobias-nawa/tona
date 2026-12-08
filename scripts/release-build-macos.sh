@@ -18,6 +18,7 @@
 #   tona                         setup, control centre, commands, agents and updater in one program; OpenSSL is
 #                                linked statically (the Mac has no OpenSSL to rely on)
 #   tona-app                     local browser chat and notes app (Go static PIE)
+#   Assets.car                   compiled macOS asset catalog (Light/Dark AppIcon appearances for ~/Applications/tona.app)
 #   libomp.dylib                 Homebrew's OpenMP runtime, its install name changed to @loader_path: Apple clang ships
 #                                none and a user without Homebrew would not start the server
 #   LICENSES.txt                 Tona, the vendored code, libomp (LLVM) and OpenSSL
@@ -124,6 +125,20 @@ CGO_ENABLED=0 GOCACHE="$work/gocache" GOMODCACHE="$work/gomodcache" \
     "$src/scripts/go.sh" -C "$src/app" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="-s -w" \
     -o "$app_bin" ./cmd/tona-app
 
+xcassets=$work/Assets.xcassets
+compiled_assets=$work/compiled-assets
+mkdir -p "$compiled_assets"
+echo "== AppIcon Assets.car (macOS 15+ Light/Dark auto-switch icon)"
+python3 -I "$src/tools/gen_app_icons.py" --appiconset "$xcassets/AppIcon.appiconset"
+xcrun actool "$xcassets" \
+    --compile "$compiled_assets" \
+    --app-icon AppIcon \
+    --minimum-deployment-target 14.0 \
+    --platform macosx \
+    --target-device mac \
+    --output-partial-info-plist "$work/assetcatalog_generated_info.plist"
+[ -s "$compiled_assets/Assets.car" ] || die "actool did not produce Assets.car"
+
 echo "== Assets into $out"
 p=macos-arm64
 declare -a specs=()
@@ -135,6 +150,7 @@ add_file "$engine_build/tona-server" $p-tona-server bin/tona-server 0755
 add_file "$engine_build/tona.metallib" $p-tona.metallib bin/tona.metallib 0644
 add_file "$engine_build/tona" $p-tona bin/tona 0755
 add_file "$app_bin" $p-tona-app bin/tona-app 0755
+add_file "$compiled_assets/Assets.car" $p-Assets.car bin/Assets.car 0644
 add_file "$libomp" $p-libomp.dylib bin/libomp.dylib 0644
 
 # The server finds libomp next to itself. The install name is rewritten, then both files are signed again: an arm64

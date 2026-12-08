@@ -136,10 +136,11 @@ jobs:
           persist-credentials: false
       - name: Packages
         run: brew install libomp openssl@3 ninja
-      - name: Metal toolchain
+      - name: Metal and asset catalog toolchains
         run: |
           xcrun metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
           xcrun metal --version
+          xcrun actool --version
       - name: Import Apple Developer ID certificate
         env:
           APPLE_CERT_P12_BASE64: ${{ secrets.APPLE_CERT_P12_BASE64 }}
@@ -174,6 +175,7 @@ jobs:
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           scripts/release-build-macos.sh "$RUNNER_TEMP/assets" --version "${TAG#v}" --work "$RUNNER_TEMP/work"
+          [ -s "$RUNNER_TEMP/assets/macos-arm64-Assets.car" ] || { echo "error: macos-arm64-Assets.car missing" >&2; exit 1; }
           ls -l "$RUNNER_TEMP/assets"
       - name: Notarize macOS binaries
         env:

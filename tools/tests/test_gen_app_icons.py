@@ -158,3 +158,37 @@ def test_cli_outputs_and_committed_pngs(tmp_path: Path):
     assert len(manifest["images"]) == 2
     assert (appiconset / "icon-light-1024.png").read_bytes()[:8] == PNG_SIG
     assert (appiconset / "icon-dark-1024.png").read_bytes()[:8] == PNG_SIG
+
+
+def test_appiconset_light_and_dark_contents(tmp_path: Path):
+    """--appiconset inside *.xcassets emits root Contents.json, Light and Dark entries, and 1024px PNGs."""
+    xcassets = tmp_path / "Assets.xcassets"
+    appiconset = xcassets / "AppIcon.appiconset"
+    assert icons.main(["--appiconset", str(appiconset)]) == 0
+
+    root_manifest = json.loads((xcassets / "Contents.json").read_text(encoding="utf-8"))
+    assert root_manifest == {"info": {"author": "tona", "version": 1}}
+
+    manifest = json.loads((appiconset / "Contents.json").read_text(encoding="utf-8"))
+    assert manifest["info"] == {"author": "tona", "version": 1}
+    images = manifest["images"]
+    assert len(images) == 2
+
+    light_entries = [img for img in images if "appearances" not in img]
+    dark_entries = [img for img in images if img.get("appearances") == [{"appearance": "luminosity", "value": "dark"}]]
+    assert len(light_entries) == 1
+    assert len(dark_entries) == 1
+
+    light_entry, dark_entry = light_entries[0], dark_entries[0]
+    for entry in (light_entry, dark_entry):
+        assert entry["idiom"] == "mac"
+        assert entry["size"] == "512x512"
+        assert entry["scale"] == "2x"
+        png_bytes = (appiconset / entry["filename"]).read_bytes()
+        ihdr, _ = decode_png_raw(png_bytes)
+        w, h = struct.unpack(">II", ihdr[:8])
+        assert (w, h) == (1024, 1024)
+
+    light_raw = decode_png_raw((appiconset / light_entry["filename"]).read_bytes())[1]
+    dark_raw = decode_png_raw((appiconset / dark_entry["filename"]).read_bytes())[1]
+    assert light_raw != dark_raw
