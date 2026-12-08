@@ -103,4 +103,10 @@ ManifestResult parse_manifest(std::string_view text, std::string_view trusted_co
 // Parses "YYYY-MM-DDTHH:MM:SSZ" (UTC, nothing else); false for any other shape or an impossible date
 bool parse_utc_time(std::string_view s, std::time_t& out);
 
+// True for a release version string: "X.Y.Z" or "X.Y.Z-rc.N" (bounded decimal groups, safe as a directory name)
+bool is_valid_version(std::string_view v);
+
+// True when both strings are valid release versions and `candidate` is strictly newer than `current`
+bool is_newer_version(std::string_view candidate, std::string_view current);
+
 }  // namespace tona::update

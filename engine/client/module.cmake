@@ -30,6 +30,8 @@ set(TONA_CLIENT_SOURCES ${CMAKE_CURRENT_LIST_DIR}/views/text.cpp ${CMAKE_CURRENT
     ${CMAKE_CURRENT_LIST_DIR}/agents/agent_launch.cpp ${CMAKE_CURRENT_LIST_DIR}/commands/service_cmd.cpp
     ${CMAKE_CURRENT_LIST_DIR}/foreground.cpp ${CMAKE_CURRENT_LIST_DIR}/background.cpp
     ${CMAKE_CURRENT_LIST_DIR}/commands/update_cmd.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/commands/update_notice.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/commands/licence_app.cpp
     ${CMAKE_CURRENT_LIST_DIR}/commands/manage_cmd.cpp
     ${CMAKE_CURRENT_LIST_DIR}/commands/app_cmd.cpp
     ${CMAKE_CURRENT_LIST_DIR}/commands/completions.cpp
@@ -81,6 +83,8 @@ tona_unit_test(client_views SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_
 tona_unit_test(client_models_view SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_models_view.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
 tona_unit_test(client_commands SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_commands.cpp LIBS tona_client
+               ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
+tona_unit_test(client_update_notice SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_update_notice.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
 tona_unit_test(client_center SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_center.cpp LIBS tona_client)
 tona_unit_test(client_stub SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_stub.cpp LIBS tona_client

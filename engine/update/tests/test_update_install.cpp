@@ -259,7 +259,7 @@ void test_root_permissions_and_state() {
     ::chmod(s.root().c_str(), 0700);
 #endif
     // A damaged state file must not reset the rollback counter
-    EXPECT(up::save_state(s.env.layout, {5, true, ""}).empty());
+    EXPECT(up::save_state(s.env.layout, {.seq = 5, .checks_enabled = true}).empty());
     EXPECT(!s.install(make_release("0.3.0", 3)).ok);  // seq 3 < 5
     {
         std::ofstream(s.env.layout.state()) << R"({"seq": 0, "checks": false, "x": 1})";
@@ -280,7 +280,7 @@ void test_root_permissions_and_state() {
         std::ofstream(s.env.layout.state()) << R"({"seq": 9, "checks": true, "platform": "solaris-sparc"})";
     }
     EXPECT(!up::load_state(s.env.layout).ok);
-    EXPECT(up::save_state(s.env.layout, {9, true, "linux-x86_64-cuda"}).empty());
+    EXPECT(up::save_state(s.env.layout, {.seq = 9, .checks_enabled = true, .platform = "linux-x86_64-cuda"}).empty());
     const auto saved = up::load_state(s.env.layout);
     EXPECT(saved.ok && saved.state.platform == "linux-x86_64-cuda");
 }

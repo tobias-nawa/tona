@@ -13,7 +13,9 @@ namespace tona::update {
 struct State {
     uint64_t seq = 0;
     bool checks_enabled = false;  // default off: nothing leaves the machine until the user turns it on
-    std::string platform;         // installed release platform (e.g. linux-x86_64-cuda); empty in older state.json
+    std::string platform = {};    // installed release platform (e.g. linux-x86_64-cuda); empty in older state.json
+    std::string available_version = {};  // cached verified newer release version; empty when up to date
+    uint64_t available_checked_at = 0;   // UTC unix seconds when available_version was recorded; 0 if unset
 };
 
 struct StateResult {

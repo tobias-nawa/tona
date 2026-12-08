@@ -100,6 +100,8 @@ public:
         State next = st.state;
         next.seq = std::max(next.seq, m_.seq);
         if (!env_.platform.empty()) next.platform = env_.platform;
+        next.available_version.clear();
+        next.available_checked_at = 0;
         if (std::string err = save_state(env_.layout, next); !err.empty()) throw FsError(err);
         prune(env_.layout);
         out.ok = true;

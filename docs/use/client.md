@@ -47,7 +47,7 @@ against a local server; local MCP servers do. Port: `TONA_PORT=9000 tona`. The k
 
 ## Commands without a screen
 
-Plain text without a terminal, `--json` for data. `tona` without a terminal prints `tona status`.
+Plain text without a terminal, `--json` for data. `tona` without a terminal prints `tona status`. Interactive commands print a one-line notice to `stderr` when cached `state.json` holds a newer release (suppressed with `--json`, `completions`, `update`, or non-TTY `stderr`).
 
 | Command | What it does |
 |---|---|
@@ -55,7 +55,7 @@ Plain text without a terminal, `--json` for data. `tona` without a terminal prin
 | `tona status [--json]` | server state, model, conversations, decode rate, memory |
 | `tona api [--show-key] [--json]` | OpenAI and Anthropic endpoints, active model, API key file, masked API key (`--show-key` reveals it), and agent quick-start |
 | `tona models get <model> [--yes] [--json]` | download one model (and its drafter) without a screen: shows size and license, asks (`--yes` skips the question; without a terminal and without `--yes` nothing is fetched, exit 4) |
-| `tona licence <model>` | the license of a model: name, link, condition, and the license text stored next to its files after the download (`TONA-LICENCE.txt`) |
+| `tona licence [model]` | Tona (MIT) and installed third-party licenses (`tona-LICENSES.txt`); with `<model>`, that model's license name, link, condition, and downloaded license text (`TONA-LICENCE.txt`) |
 | `tona accept <model>` | the use policy of a model in full, with the license and the known limitations; asks, then records the acceptance. The control center asks the same in its download dialog. Neither the download nor a start of the server goes ahead before the current text is accepted |
 | `tona models [--task ID] [--json]` | the offer with its state: `loaded`, `installed`, `to_download`, `coming` (a task without a model is one `coming` row, exit 0; `--json` has `status` and `coming_note`) |
 | `tona use <model> [--yes] [--no-restart]` | switch the active model live via `POST /admin/switch` and persist it in settings; falls back to restart when context or agents change or live switch is unavailable (with running conversations it asks or needs `--yes`) |

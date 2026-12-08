@@ -45,6 +45,8 @@ struct Io {
     std::ostream* err = nullptr;
     // Asks a yes/no question; empty function = no terminal to ask on
     std::function<bool(const std::string&)> ask;
+    // True when stderr is an interactive terminal (enables the one-line cached update notice)
+    bool err_tty = false;
 };
 
 // args without the program name ("status", "--json", ...). Returns an ExitCode.

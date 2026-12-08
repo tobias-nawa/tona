@@ -49,6 +49,20 @@ std::string self_exe() {
 
 using Phase = UpdateView::Phase;
 
+std::string persist_available_cache(const UpdateEnv& env, const std::string& version, uint64_t checked_at) {
+    StateResult st = load_state(env.layout);
+    if (!st.ok) return st.error;
+    if (st.state.available_version == version && st.state.available_checked_at == checked_at) return {};
+    st.state.available_version = version;
+    st.state.available_checked_at = checked_at;
+    try {
+        ensure_private_root(env.layout);
+        return save_state(env.layout, st.state);
+    } catch (const std::exception& e) {
+        return e.what();
+    }
+}
+
 }  // namespace
 
 Updater::Updater(UpdateEnv env, SwitchConfig sw, bool release_install) : env_(std::move(env)), switch_(std::move(sw)) {
@@ -125,6 +139,10 @@ void Updater::set_checks(bool on) {
         return;
     }
     st.state.checks_enabled = on;
+    if (!on) {
+        st.state.available_version.clear();
+        st.state.available_checked_at = 0;
+    }
     std::string err;
     try {
         ensure_private_root(env_.layout);
@@ -143,6 +161,14 @@ void Updater::set_checks(bool on) {
 void Updater::run_check() {
     update_view([](UpdateView& v) { v.phase = Phase::Checking; });
     const CheckOutcome out = check_for_update(env_);
+    if (out.kind == CheckOutcome::Kind::Available) {
+        const std::time_t now = env_.clock();
+        const uint64_t ts = now > 0 ? static_cast<uint64_t>(now) : 0;
+        // Best-effort cache write: a read-only state directory must not fail the UI check.
+        static_cast<void>(persist_available_cache(env_, out.release.manifest.version, ts));
+    } else if (out.kind == CheckOutcome::Kind::UpToDate) {
+        static_cast<void>(persist_available_cache(env_, {}, 0));
+    }
     std::lock_guard lk(mu_);
     view_.phase = Phase::Idle;
     view_.failed = out.kind == CheckOutcome::Kind::Failed;

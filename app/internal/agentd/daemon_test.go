@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -61,13 +62,14 @@ func newTestDaemon(t *testing.T, baseNow time.Time) (*Daemon, *schedule.Store, *
 	notif := &stubNotifier{}
 	cur := baseNow
 	d, err := New(Config{
-		Port:         "8668",
-		Token:        strings.Repeat("a", 64),
-		DataDir:      dir,
-		Store:        store,
-		Policy:       pol,
-		Notifier:     notif,
-		TickInterval: 15 * time.Second,
+		Port:            "8668",
+		Token:           strings.Repeat("a", 64),
+		DataDir:         dir,
+		UpdateStatePath: filepath.Join(dir, "update-state.json"),
+		Store:           store,
+		Policy:          pol,
+		Notifier:        notif,
+		TickInterval:    15 * time.Second,
 	})
 	if err != nil {
 		t.Fatalf("New daemon: %v", err)
@@ -312,5 +314,115 @@ func TestDaemonClientAndJobCRUD(t *testing.T) {
 	h.ServeHTTP(delRec, delReq)
 	if delRec.Code != http.StatusNoContent {
 		t.Fatalf("delete failed: %d", delRec.Code)
+	}
+}
+
+func writeUpdateState(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatalf("write update state: %v", err)
+	}
+}
+
+func TestDaemonUpdateNoticePolicyAndSuppression(t *testing.T) {
+	base := time.Date(2026, 12, 8, 23, 0, 0, 0, time.Local)
+	d, _, notif, cur := newTestDaemon(t, base)
+	statePath := d.cfg.UpdateStatePath
+
+	// Silent when state.json is missing or checks are disabled
+	d.Tick(context.Background())
+	writeUpdateState(t, statePath, `{"seq":5,"checks":false,"available_version":"0.6.0"}`)
+	*cur = cur.Add(15 * time.Second)
+	d.Tick(context.Background())
+	if notif.count() != 0 {
+		t.Fatalf("expected no notification when missing or disabled, got %d", notif.count())
+	}
+
+	// Suppressed during quiet hours
+	if err := d.cfg.Policy.SetQuietHours(notify.QuietHours{Enabled: true, Start: "22:00", End: "07:00"}); err != nil {
+		t.Fatalf("SetQuietHours: %v", err)
+	}
+	writeUpdateState(t, statePath, `{"seq":5,"checks":true,"available_version":"0.6.0","available_checked_at":1765214400}`)
+	*cur = cur.Add(15 * time.Second)
+	d.Tick(context.Background())
+	if notif.count() != 0 {
+		t.Fatalf("expected update notification suppressed during quiet hours, got %d", notif.count())
+	}
+
+	// Suppressed while paused, then fires once resumed outside quiet hours
+	*cur = time.Date(2026, 12, 9, 7, 5, 0, 0, time.Local)
+	if err := d.cfg.Policy.PauseFor(48 * time.Hour); err != nil {
+		t.Fatalf("PauseFor: %v", err)
+	}
+	d.Tick(context.Background())
+	if notif.count() != 0 {
+		t.Fatalf("expected update notification suppressed while paused, got %d", notif.count())
+	}
+	if err := d.cfg.Policy.Resume(); err != nil {
+		t.Fatalf("Resume: %v", err)
+	}
+	*cur = cur.Add(15 * time.Second)
+	d.Tick(context.Background())
+	if notif.count() != 1 {
+		t.Fatalf("expected 1 update notification after resume, got %d", notif.count())
+	}
+	got := notif.last()
+	if got.Title != "Tona update available" ||
+		got.Body != "Version v0.6.0 is ready. Run 'tona update' in your terminal." {
+		t.Fatalf("unexpected update notification: %+v", got)
+	}
+}
+
+func TestDaemonUpdateNoticeOneShotAcrossRestarts(t *testing.T) {
+	base := time.Date(2026, 12, 9, 10, 0, 0, 0, time.Local)
+	d, store, notif, cur := newTestDaemon(t, base)
+	statePath := d.cfg.UpdateStatePath
+
+	writeUpdateState(t, statePath, `{"seq":5,"checks":true,"available_version":"0.6.0","available_checked_at":1765214400}`)
+	d.Tick(context.Background())
+	*cur = cur.Add(15 * time.Second)
+	d.Tick(context.Background())
+	d.CatchUp(context.Background())
+	if notif.count() != 1 {
+		t.Fatalf("expected exactly 1 notification for 0.6.0, got %d", notif.count())
+	}
+
+	// Restarting the daemon preserves last_notified_version in DataDir
+	d2, err := New(Config{
+		Port:            "8668",
+		Token:           d.cfg.Token,
+		DataDir:         d.cfg.DataDir,
+		UpdateStatePath: statePath,
+		Store:           store,
+		Policy:          d.cfg.Policy,
+		Notifier:        notif,
+		TickInterval:    15 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("New restarted daemon: %v", err)
+	}
+	d2.now = func() time.Time { return *cur }
+	d2.lastWall = cur.UTC().Round(0)
+	d2.lastMono = *cur
+	d2.CatchUp(context.Background())
+	if notif.count() != 1 {
+		t.Fatalf("restarted daemon re-notified already seen version: count=%d", notif.count())
+	}
+
+	// Newer version notifies once; version matching current symlink stays silent
+	writeUpdateState(t, statePath, `{"seq":6,"checks":true,"available_version":"0.7.0","available_checked_at":1765300800}`)
+	*cur = cur.Add(15 * time.Second)
+	d2.Tick(context.Background())
+	if notif.count() != 2 || !strings.Contains(notif.last().Body, "v0.7.0") {
+		t.Fatalf("expected notification for 0.7.0, count=%d last=%+v", notif.count(), notif.last())
+	}
+	if err := os.Symlink("versions/0.8.0", filepath.Join(filepath.Dir(statePath), "current")); err != nil {
+		t.Fatalf("symlink current: %v", err)
+	}
+	writeUpdateState(t, statePath, `{"seq":7,"checks":true,"available_version":"0.8.0"}`)
+	*cur = cur.Add(15 * time.Second)
+	d2.Tick(context.Background())
+	if notif.count() != 2 {
+		t.Fatalf("expected no notification when available_version matches current, got %d", notif.count())
 	}
 }
