@@ -314,7 +314,7 @@ export class ChatView {
       thinkDone: false,
     };
     try {
-      await send(id, content, this.controller.signal, (name, data) => this.event(state, name, data), attachments, Boolean(opts.force));
+      await send(id, content, this.controller.signal, (name, data) => this.event(state, name, data), attachments, { force: Boolean(opts.force), reasoningEffort: this.cb.getThinkingEffort?.() || "" });
     } catch (err) {
       this.failed(state, err);
     } finally {

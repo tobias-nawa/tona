@@ -15,6 +15,7 @@ import { Scheduled } from "./scheduled.js";
 import { Search } from "./search.js";
 import { Sources } from "./sources.js";
 import { initTheme } from "./theme.js";
+import { ThinkingControl } from "./thinking-control.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -106,6 +107,7 @@ const view = new ChatView({
     await sources.pick(id);
   },
   onScheduleChanged: () => scheduled.refresh(),
+  getThinkingEffort: () => thinking.value(),
 });
 audioPanel = new AudioTranscriptPanel({
   onInsertChat: (text) => {
@@ -135,6 +137,7 @@ const models = new ModelSwitcher({
   onSwitched: () => checkEngine(),
   onError: (msg) => view.notice(msg),
 });
+const thinking = new ThinkingControl();
 
 // signIn sends the token of the link once and removes it from the address bar and the history entry.
 async function signIn() {

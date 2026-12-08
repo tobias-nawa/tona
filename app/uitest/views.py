@@ -15,6 +15,7 @@ from scheduled_jobs_views import SCHEDULED_JOBS
 from scheduler_views import SCHEDULER
 from sources_views import SOURCES
 from theme_views import THEME
+from thinking_views import THINKING
 from web_search_views import WEB_SEARCH
 
 WAIT = 15000  # ms: a view that does not appear in this time is broken
@@ -138,6 +139,7 @@ def test_ask_and_answer(env: Env) -> None:
     page.fill("#input", "Where does the quokka live?")
     page.click("#send")
     wait_text(page, "#messages", "Western Australia")
+    wait_until(lambda: page.locator("#stop").is_hidden(), "the answer has ended")
     expect(page.locator("#messages details.thinking").count() == 1, "the reasoning is folded away")
     expect(page.input_value("#input") == "", "the field is empty after sending")
     expect(page.inner_text("#chat-title") == "Where does the quokka live?", "the first question names the chat")
@@ -455,4 +457,5 @@ ALL = [
     *WEB_SEARCH,
     *SCHEDULED_JOBS,
     *SCHEDULER,
+    *THINKING,
 ]

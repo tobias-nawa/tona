@@ -88,6 +88,8 @@ func (e *fakeEngine) set(state string) error {
 			return
 		} else if handleScheduleChat(w, r) {
 			return
+		} else if handleEffortChat(w, r) {
+			return
 		} else {
 			w.Header().Set("Content-Type", "text/event-stream")
 			_, _ = w.Write([]byte(answer))

@@ -141,10 +141,11 @@ type JSONSchemaSpec struct {
 
 // Client is safe for concurrent use.
 type Client struct {
-	base  *url.URL
-	key   string
-	model string
-	http  *http.Client
+	base            *url.URL
+	key             string
+	model           string
+	reasoningEffort string
+	http            *http.Client
 }
 
 // New checks the address and returns a client. Plain HTTP is allowed only to a loopback address, so the engine key
@@ -352,6 +353,13 @@ func (c *Client) ChatModel(ctx context.Context, model string, msgs []Message, to
 	}
 	if len(tools) > 0 {
 		req["tools"] = tools
+	}
+	effort := c.reasoningEffort
+	if ctxEffort := reasoningEffortFromContext(ctx); ctxEffort != "" {
+		effort = ctxEffort
+	}
+	if effort != "" {
+		req["reasoning_effort"] = effort
 	}
 	body, err := json.Marshal(req)
 	if err != nil {

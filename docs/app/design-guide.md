@@ -16,8 +16,9 @@ surfaces, the canonical light-mode Tuna logo (`docs/brand/tona-logo-light.svg`),
    reading prose centered around `680px` max width at `15px` (`1.65` line height).
 3. **Collapsible document canvas.** Keep the right-hand canvas closed by default so conversations stay wide and legible.
    Open it side-by-side (`44%` width, `320px` to `520px`) on click from an inline document card or the header button.
-4. **Integrated composer.** Place file attach and the model selector quietly inside the bottom row of the floating
-   composer, paired with the one primary Petrol send action on the right.
+4. **Integrated composer.** Place file attach, microphone dictation, the model selector, and the 4-level thinking effort
+   selector (`Off`, `Low`, `Medium`, `High`, persisted under `tona_thinking_effort`) quietly inside the bottom row of the
+   floating composer, paired with the one primary Petrol send action on the right.
 
 ## Color rules (60-30-10, WCAG 2.2 AA+)
 
