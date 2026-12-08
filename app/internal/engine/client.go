@@ -431,7 +431,10 @@ func (c *Client) completeReq(ctx context.Context, req map[string]any) (string, e
 
 // do sends one request and turns a refused connection and a status other than 200 into errors.
 func (c *Client) do(ctx context.Context, method, path string, body []byte) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, method, c.base.JoinPath(path).String(), bytes.NewReader(body))
+	p, rawQuery, _ := strings.Cut(path, "?")
+	target := c.base.JoinPath(p)
+	target.RawQuery = rawQuery
+	req, err := http.NewRequestWithContext(ctx, method, target.String(), bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}

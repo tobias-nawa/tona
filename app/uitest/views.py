@@ -10,6 +10,7 @@ from canvas_views import CANVAS
 from chart_views import CHARTS
 from compact_views import COMPACT
 from harness import Checker, expect, settle, shot, wait_until
+from knowledge_views import KNOWLEDGE
 from live_views import LIVE
 from scheduled_jobs_views import SCHEDULED_JOBS
 from scheduler_views import SCHEDULER
@@ -458,4 +459,5 @@ ALL = [
     *SCHEDULED_JOBS,
     *SCHEDULER,
     *THINKING,
+    *KNOWLEDGE,
 ]
