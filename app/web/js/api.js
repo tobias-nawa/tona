@@ -316,3 +316,16 @@ export const knowledgeApi = {
   graph: (includePersisted = true) => json("GET", `/api/knowledge/graph?include_persisted=${includePersisted ? "1" : "0"}`),
   mutateItem: (session, id, action) => json("POST", "/api/knowledge/ledger/item", { session, id, action }),
 };
+
+// Folder batch background jobs (#61).
+export const batchJobsApi = {
+  preview: (body) => json("POST", "/api/batch-jobs/preview", body),
+  list: () => json("GET", "/api/batch-jobs"),
+  create: (body) => json("POST", "/api/batch-jobs", body),
+  get: (id, status = "all") => json("GET", `/api/batch-jobs/${sid(id)}?${q({ status: status === "all" ? "" : status })}`),
+  pause: (id) => json("POST", `/api/batch-jobs/${sid(id)}/pause`, {}),
+  resume: (id) => json("POST", `/api/batch-jobs/${sid(id)}/resume`, {}),
+  cancel: (id) => json("POST", `/api/batch-jobs/${sid(id)}/cancel`, {}),
+  retry: (id) => json("POST", `/api/batch-jobs/${sid(id)}/retry`, {}),
+  remove: (id) => json("DELETE", `/api/batch-jobs/${sid(id)}`),
+};

@@ -448,6 +448,9 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte) (*htt
 			req.Header.Set("X-Tona-Force", "1")
 		}
 	}
+	if backgroundFromContext(ctx) {
+		req.Header.Set("X-Tona-Priority", "background")
+	}
 	if c.key != "" {
 		req.Header.Set("Authorization", "Bearer "+c.key)
 	}
@@ -459,7 +462,7 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte) (*htt
 		}
 		return nil, err
 	}
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
 		defer resp.Body.Close()
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<10))
 		if resp.StatusCode == http.StatusConflict {

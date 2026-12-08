@@ -10,10 +10,12 @@ import (
 	"io/fs"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/tobias-nawa/tona/app/internal/agent"
 	"github.com/tobias-nawa/tona/app/internal/agentd"
+	"github.com/tobias-nawa/tona/app/internal/batchjobs"
 	"github.com/tobias-nawa/tona/app/internal/canvas"
 	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/documents"
@@ -49,6 +51,10 @@ type Config struct {
 	Clock             *schedule.Clock       // nil: no startup catch-up summary
 	ScheduleApprovals *schedule.Approvals   // nil: schedule approval routes answer not found (#292)
 	JobExecutor       *schedule.Executor    // nil: on-demand scheduled job runs unavailable (#292)
+	BatchJobs         *batchjobs.Store      // nil: folder batch job routes answer unavailable (#61)
+	BatchProcessor    *batchjobs.Processor  // nil: constructed from Engine + Parser
+	BatchRunner       *batchjobs.Runner     // nil: batch jobs stay queued until a runner is wired
+	ForegroundBusy    *atomic.Int32         // optional counter incremented during foreground chat streams
 	Search            Searcher              // nil: the search route answers that it is not available
 	Agent             *agent.Runner         // the chat about the notes
 	ChatAgent         *agent.ChatRunner     // the chats, with the functions for their canvas
@@ -92,6 +98,7 @@ func New(cfg Config) http.Handler {
 	s.noteChatRoutes(mux)
 	s.scheduledRoutes(mux)
 	s.agentStatusRoutes(mux)
+	s.batchJobRoutes(mux)
 	s.sourceRoutes(mux)
 	s.canvasRoutes(mux)
 	s.webSearchRoutes(mux)

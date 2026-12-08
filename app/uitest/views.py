@@ -6,6 +6,7 @@ a fresh fixture (same seeded chats and pages) and one browser page; `phone` says
 from __future__ import annotations
 
 from audio_views import AUDIO
+from batch_jobs_views import BATCH_JOBS
 from canvas_views import CANVAS
 from chart_views import CHARTS
 from compact_views import COMPACT
@@ -462,4 +463,5 @@ ALL = [
     *THINKING,
     *KNOWLEDGE,
     *UX_POLISH,
+    *BATCH_JOBS,
 ]

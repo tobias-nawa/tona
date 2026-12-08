@@ -67,6 +67,9 @@ func (c *Client) Transcribe(ctx context.Context, tr TranscribeRequest) (*Transcr
 	if c.key != "" {
 		req.Header.Set("Authorization", "Bearer "+c.key)
 	}
+	if backgroundFromContext(ctx) {
+		req.Header.Set("X-Tona-Priority", "background")
+	}
 	resp, err := c.http.Do(req)
 	if err != nil {
 		_ = pr.Close()
