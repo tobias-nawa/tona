@@ -34,6 +34,8 @@ set(TONA_CLIENT_SOURCES ${CMAKE_CURRENT_LIST_DIR}/views/text.cpp ${CMAKE_CURRENT
     ${CMAKE_CURRENT_LIST_DIR}/commands/app_cmd.cpp
     ${CMAKE_CURRENT_LIST_DIR}/commands/completions.cpp
     ${CMAKE_CURRENT_LIST_DIR}/commands/transcribe_cmd.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/commands/ocr_doclang.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/commands/ocr_cmd.cpp
     ${CMAKE_CURRENT_LIST_DIR}/commands/cache_cmd.cpp
     ${CMAKE_CURRENT_LIST_DIR}/detect_cmd.cpp
     ${CMAKE_CURRENT_LIST_DIR}/window/window.cpp)
@@ -87,6 +89,7 @@ tona_unit_test(client_detect SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client
 tona_unit_test(client_api SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_api.cpp LIBS tona_client)
 tona_unit_test(client_completions SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_completions.cpp LIBS tona_client)
 tona_unit_test(client_transcribe SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_transcribe.cpp LIBS tona_client)
+tona_unit_test(client_ocr SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_ocr.cpp LIBS tona_client)
 tona_unit_test(client_cache SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_cache.cpp LIBS tona_client)
 tona_unit_test(live_switch SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_live_switch.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)

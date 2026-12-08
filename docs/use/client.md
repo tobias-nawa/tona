@@ -63,6 +63,7 @@ Plain text without a terminal, `--json` for data. `tona` without a terminal prin
 | `tona config set agents <1-4>`, `set context <auto\|64K\|128K\|256K>` | restart the server like `use` (`--yes`, `--no-restart`) |
 | `tona doctor [--json]` | one line per check, `ok` or `warn` with the fix: programs, toolchain, model files, expert profile, key, port, service, RAM and VRAM limits |
 | `tona transcribe <file\|-> [--model ID] [--language CODE] [--format text\|json\|verbose_json\|srt\|vtt] [--diarize] [--max-speakers N] [--out FILE]` | send an audio file to `POST /v1/audio/transcriptions` on the local server and print or save the transcript (WAV built-in; optional `ffmpeg` for MP3/M4A/OGG/FLAC/MP4/MKV; `--diarize` adds speaker labels) |
+| `tona ocr <file> [--format markdown\|text\|json\|doclang] [--out FILE] [--model ID]` | run local OCR on an image (`.png`, `.jpg`, `.jpeg`, `.webp`, `.bmp`, `.tif`, `.tiff`) or PDF (via `pdftoppm`) against the local server's vision endpoint and convert DocLang/OTSL output to Markdown, plain text, JSON, or raw DocLang |
 | `tona claude\|opencode\|junie\|pi [dir] [options]` | an agent in `dir`; the exit code is the agent's |
 | `tona start`, `tona stop`, `tona restart` | the server in the background (checkout: `just`; release: unit `tona-server`, on macOS a background process) |
 | `tona autostart on\|off\|status` | release: start the server at every login or not (Linux: unit enabled; macOS: LaunchAgent); off by default, `on` starts nothing before the next login, `off` leaves a running server alone |
