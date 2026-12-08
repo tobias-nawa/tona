@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"time"
 )
 
 // Chunk is one searchable piece of a source: Loc says where in it (a heading, a speaker), Body is the text.
@@ -97,10 +98,10 @@ func (ix *Index) replace(d Doc, purge bool) error {
 		return err
 	}
 	// The old text of an edit is gone from the tables and zeroed in the pages (secure_delete); the segments of the
-	// FTS tables are merged by a purge that runs at once in the background, so a search never waits for it.
+	// FTS tables are merged by a debounced background purge, so bursts of edits coalesce into one optimize pass.
 	ix.dirty = true
 	if purge {
-		ix.kickPurgeLocked()
+		ix.schedulePurgeLocked()
 	}
 	return nil
 }
@@ -110,14 +111,42 @@ func (ix *Index) Settle() {
 	ix.mu.Lock()
 	defer ix.mu.Unlock()
 	if ix.dirty {
+		if ix.purgeTimer != nil {
+			ix.purgeTimer.Stop()
+			ix.purgeTimer = nil
+		}
 		ix.kickPurgeLocked()
 	}
+}
+
+// schedulePurgeLocked debounces background purges for Replace bursts. The caller holds ix.mu.
+func (ix *Index) schedulePurgeLocked() {
+	if ix.closed {
+		return
+	}
+	if ix.purgeDelay <= 0 {
+		ix.kickPurgeLocked()
+		return
+	}
+	if ix.purgeTimer != nil {
+		ix.purgeTimer.Reset(ix.purgeDelay)
+		return
+	}
+	ix.purgeTimer = time.AfterFunc(ix.purgeDelay, func() {
+		ix.mu.Lock()
+		defer ix.mu.Unlock()
+		ix.purgeTimer = nil
+		if ix.closed || !ix.dirty {
+			return
+		}
+		ix.kickPurgeLocked()
+	})
 }
 
 // kickPurgeLocked starts the background purge unless one is queued already (one at a time; an edit that arrives during a
 // purge makes it run once more). The caller holds ix.mu.
 func (ix *Index) kickPurgeLocked() {
-	if ix.purging {
+	if ix.closed || ix.purging {
 		return
 	}
 	ix.purging = true
@@ -147,6 +176,10 @@ func (ix *Index) Remove(kind string, srcs ...string) error {
 	}
 	ix.mu.Lock()
 	defer ix.mu.Unlock()
+	if ix.purgeTimer != nil {
+		ix.purgeTimer.Stop()
+		ix.purgeTimer = nil
+	}
 	tx, err := ix.db.BeginTx(context.Background(), nil)
 	if err != nil {
 		return err
@@ -174,6 +207,10 @@ func (ix *Index) Purge() error {
 }
 
 func (ix *Index) purgeLocked() error {
+	if ix.purgeTimer != nil {
+		ix.purgeTimer.Stop()
+		ix.purgeTimer = nil
+	}
 	for _, t := range []string{"tri", "por"} {
 		if _, err := ix.db.Exec(fmt.Sprintf("INSERT INTO %s(%s) VALUES('optimize')", t, t)); err != nil {
 			return fmt.Errorf("index optimize: %w", err)
@@ -189,6 +226,7 @@ func (ix *Index) purgeLocked() error {
 		return err
 	}
 	ix.dirty = false
+	ix.purgeCount++
 	return nil
 }
 
@@ -230,5 +268,11 @@ func placeholders(n int) string { return strings.TrimSuffix(strings.Repeat("?,",
 func (ix *Index) purgeRunning() bool {
 	ix.mu.Lock()
 	defer ix.mu.Unlock()
-	return ix.purging
+	return ix.purging || ix.purgeTimer != nil
+}
+
+func (ix *Index) purges() int {
+	ix.mu.Lock()
+	defer ix.mu.Unlock()
+	return ix.purgeCount
 }

@@ -5,9 +5,12 @@ package server
 import (
 	"encoding/base64"
 	"errors"
+	"io"
+	"mime"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/tobias-nawa/tona/app/internal/documents"
 )
@@ -79,31 +82,57 @@ func (s *api) uploadDocument(w http.ResponseWriter, r *http.Request) {
 	if !s.requireDocuments(w) {
 		return
 	}
+	filename, data, ok := readDocumentUpload(w, r)
+	if !ok {
+		return
+	}
+	doc, err := s.cfg.Documents.Ingest(r.Context(), filename, data, s.cfg.Parser)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"document": doc})
+}
+
+func readDocumentUpload(w http.ResponseWriter, r *http.Request) (string, []byte, bool) {
+	if mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mt == "application/octet-stream" {
+		return readRawDocumentUpload(w, r)
+	}
 	var body struct {
 		Filename      string `json:"filename"`
 		ContentBase64 string `json:"content_base64"`
 		Text          string `json:"text"`
 	}
 	if !readJSONMax(w, r, &body, maxDocBody) {
-		return
+		return "", nil, false
 	}
-	var data []byte
-	var err error
 	if body.ContentBase64 != "" {
-		data, err = base64.StdEncoding.DecodeString(strings.TrimSpace(body.ContentBase64))
+		data, err := base64.StdEncoding.DecodeString(strings.TrimSpace(body.ContentBase64))
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "bad_request", "Invalid base64 file content.")
-			return
+			return "", nil, false
 		}
-	} else {
-		data = []byte(body.Text)
+		return body.Filename, data, true
 	}
-	doc, err := s.cfg.Documents.Ingest(r.Context(), body.Filename, data, s.cfg.Parser)
+	return body.Filename, []byte(body.Text), true
+}
+
+func readRawDocumentUpload(w http.ResponseWriter, r *http.Request) (string, []byte, bool) {
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Now().Add(5 * time.Minute))
+	defer func() { _ = rc.SetReadDeadline(time.Time{}) }()
+	body := http.MaxBytesReader(w, r.Body, documents.MaxFileBytes+1)
+	data, err := io.ReadAll(body)
+	var tooBig *http.MaxBytesError
+	if errors.As(err, &tooBig) || len(data) > documents.MaxFileBytes {
+		writeError(w, http.StatusRequestEntityTooLarge, "too_large", "File is larger than 50 MiB.")
+		return "", nil, false
+	}
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
-		return
+		writeError(w, http.StatusBadRequest, "bad_request", "Could not read file upload.")
+		return "", nil, false
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"document": doc})
+	return r.URL.Query().Get("name"), data, true
 }
 
 func (s *api) getDocument(w http.ResponseWriter, r *http.Request) {
@@ -225,11 +254,25 @@ func (s *api) updateDocumentSettings(w http.ResponseWriter, r *http.Request) {
 	if !s.requireDocuments(w) {
 		return
 	}
-	var body documents.Settings
+	var body struct {
+		AutoFileWhenSure *bool     `json:"auto_file_when_sure"`
+		WatchFolders     *[]string `json:"watch_folders"`
+	}
 	if !readJSON(w, r, &body) {
 		return
 	}
-	st, err := s.cfg.Documents.UpdateSettings(body)
+	cur, err := s.cfg.Documents.Settings()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "store_error", "Could not read document settings.")
+		return
+	}
+	if body.AutoFileWhenSure != nil {
+		cur.AutoFileWhenSure = *body.AutoFileWhenSure
+	}
+	if body.WatchFolders != nil {
+		cur.WatchFolders = *body.WatchFolders
+	}
+	st, err := s.cfg.Documents.UpdateSettings(cur)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "store_error", "Could not save document settings.")
 		return

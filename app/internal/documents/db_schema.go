@@ -3,6 +3,7 @@
 package documents
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -42,6 +43,9 @@ CREATE TABLE IF NOT EXISTS documents (
 	created_at TEXT NOT NULL,
 	updated_at TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_documents_sha256 ON documents(sha256);
+CREATE INDEX IF NOT EXISTS idx_documents_updated ON documents(updated_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_documents_state_type ON documents(state, doc_type);
 CREATE TABLE IF NOT EXISTS document_versions (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	doc_id TEXT NOT NULL,
@@ -171,9 +175,13 @@ func (s *Store) insertDoc(d Document) error {
 	return err
 }
 
-func (s *Store) saveDoc(d Document) error {
+type dbExecer interface {
+	Exec(query string, args ...any) (sql.Result, error)
+}
+
+func saveDocExec(ex dbExecer, d Document) error {
 	tags, uncert, pages := marshalMeta(d)
-	res, err := s.db.Exec(`UPDATE documents SET
+	res, err := ex.Exec(`UPDATE documents SET
 		state=?, error_reason=?, rel_path=?, title=?, sender=?, doc_type=?, doc_date=?,
 		amount=?, currency=?, deadline=?, deadline_calc=?,
 		line_sum_error=?, ocr_status=?, paired_file=?,
@@ -193,16 +201,47 @@ func (s *Store) saveDoc(d Document) error {
 	return nil
 }
 
-func (s *Store) recordVersion(d Document, actor, summary string) error {
+func (s *Store) saveDoc(d Document) error {
+	return saveDocExec(s.db, d)
+}
+
+func recordVersionExec(ex dbExecer, d Document, actor, summary string) error {
 	copyDoc := d
 	copyDoc.Pages = nil // pages live in documents; snapshots stay small and fast
 	raw, err := json.Marshal(copyDoc)
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec(`INSERT INTO document_versions(doc_id, version, actor, summary, snapshot_json, created_at)
+	_, err = ex.Exec(`INSERT INTO document_versions(doc_id, version, actor, summary, snapshot_json, created_at)
 		VALUES(?,?,?,?,?,?)`, d.ID, d.Version, actor, summary, string(raw), d.UpdatedAt)
 	return err
+}
+
+func (s *Store) recordVersion(d Document, actor, summary string) error {
+	return recordVersionExec(s.db, d, actor, summary)
+}
+
+func (s *Store) saveProcessedTx(d Document, items []LineItem, summary string) error {
+	tx, err := s.db.BeginTx(context.Background(), nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := saveDocExec(tx, d); err != nil {
+		return err
+	}
+	if err := saveFieldsTx(tx, d.ID, d.DocType, d.Sender, d.Fields); err != nil {
+		return err
+	}
+	if len(items) > 0 {
+		if err := saveLineItemsTx(tx, d.ID, items); err != nil {
+			return err
+		}
+	}
+	if err := recordVersionExec(tx, d, "model", summary); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) syncDeadlineReminder(d Document) {

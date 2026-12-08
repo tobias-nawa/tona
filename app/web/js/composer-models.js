@@ -35,6 +35,7 @@ export class ModelSwitcher {
     this.models = [];
     this.active = null;
     this.switching = false;
+    this.loaded = false;
     this.timer = null;
     this.wire();
   }
@@ -59,6 +60,7 @@ export class ModelSwitcher {
   }
 
   async refresh() {
+    this.loaded = true;
     try {
       const { models = [] } = await modelsApi.list();
       this.models = models.filter((m) => m.state === "loaded" || m.state === "installed");

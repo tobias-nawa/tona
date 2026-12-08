@@ -123,6 +123,13 @@ func (s *Store) saveFields(docID, docType, sender string, fields []FieldValue) e
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := saveFieldsTx(tx, docID, docType, sender, fields); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func saveFieldsTx(tx *sql.Tx, docID, docType, sender string, fields []FieldValue) error {
 	if _, err := tx.Exec(`DELETE FROM document_fields WHERE doc_id = ?`, docID); err != nil {
 		return err
 	}
@@ -131,7 +138,7 @@ func (s *Store) saveFields(docID, docType, sender string, fields []FieldValue) e
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 func insertFieldTx(tx *sql.Tx, docID, docType, sender string, f FieldValue) error {
@@ -246,6 +253,13 @@ func (s *Store) SaveLineItems(docID string, items []LineItem) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := saveLineItemsTx(tx, docID, items); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func saveLineItemsTx(tx *sql.Tx, docID string, items []LineItem) error {
 	if _, err := tx.Exec(`DELETE FROM document_line_items WHERE doc_id = ?`, docID); err != nil {
 		return err
 	}
@@ -265,7 +279,7 @@ func (s *Store) SaveLineItems(docID string, items []LineItem) error {
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 // LineItems returns all stored line items for one document in line order.

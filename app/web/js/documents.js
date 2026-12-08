@@ -21,19 +21,6 @@ function el(tag, cls, text) {
   return node;
 }
 
-function readFileBase64(file) {
-  return new Promise((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => {
-      const s = String(r.result || "");
-      const idx = s.indexOf(",");
-      resolve(idx >= 0 ? s.slice(idx + 1) : s);
-    };
-    r.onerror = () => reject(new Error("Could not read file."));
-    r.readAsDataURL(file);
-  });
-}
-
 export class Documents {
   constructor(setScreen) {
     this.setScreen = setScreen;
@@ -386,8 +373,7 @@ export class Documents {
       this.notice("");
       let lastId = null;
       for (const file of files) {
-        const b64 = await readFileBase64(file);
-        const res = await docsApi.upload(file.name, b64);
+        const res = await docsApi.uploadFile(file);
         lastId = res.document?.id || lastId;
       }
       $("doc-file-input").value = "";
@@ -458,7 +444,7 @@ export class Documents {
     btn.setAttribute("aria-checked", String(next));
     try {
       this.notice("");
-      await docsApi.updateSettings({ auto_file_when_sure: next, watch_folders: [] });
+      await docsApi.updateSettings({ auto_file_when_sure: next });
     } catch (err) {
       btn.setAttribute("aria-checked", String(!next));
       this.notice(err.message);

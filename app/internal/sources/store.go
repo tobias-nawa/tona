@@ -89,6 +89,7 @@ type Store struct {
 	Index Index
 	max   int // most sources; MaxSources except in tests
 	now   func() time.Time
+	metas map[string]Source
 }
 
 // Open creates the folder (mode 0700) and removes what an interrupted upload left behind.
@@ -96,19 +97,33 @@ func Open(dir string) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	s := &Store{dir: dir, max: MaxSources, now: time.Now}
+	s := &Store{dir: dir, max: MaxSources, now: time.Now, metas: map[string]Source{}}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
 	}
 	for _, e := range entries {
-		if e.IsDir() && idPattern.MatchString(e.Name()) {
-			if _, err := os.Stat(filepath.Join(dir, e.Name(), "meta.json")); err != nil {
-				_ = os.RemoveAll(filepath.Join(dir, e.Name()))
-			}
+		if !e.IsDir() || !idPattern.MatchString(e.Name()) {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(dir, e.Name(), "meta.json")); err != nil {
+			_ = os.RemoveAll(filepath.Join(dir, e.Name()))
+			continue
+		}
+		if src, err := s.readMetaDisk(e.Name()); err == nil {
+			s.metas[src.ID] = src
 		}
 	}
 	return s, nil
+}
+
+func cloneSource(src Source) Source {
+	if src.UsedIn == nil {
+		src.UsedIn = []Use{}
+	} else {
+		src.UsedIn = append([]Use(nil), src.UsedIn...)
+	}
+	return src
 }
 
 func newID() (string, error) {
@@ -158,10 +173,9 @@ func (s *Store) Add(name, kind, origin string, r io.Reader) (Source, error) {
 		return Source{}, err
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if n, err := s.count(); err != nil {
-		return Source{}, err
-	} else if n >= s.max {
+	full := len(s.metas) >= s.max
+	s.mu.Unlock()
+	if full {
 		return Source{}, ErrFull
 	}
 	data, err := io.ReadAll(io.LimitReader(r, MaxFileBytes+1))
@@ -175,35 +189,54 @@ func (s *Store) Add(name, kind, origin string, r io.Reader) (Source, error) {
 	if err != nil {
 		return Source{}, err
 	}
-	now := s.now().UTC()
-	src := Source{ID: id, Name: name, Kind: kind, Origin: origin, Size: int64(len(data)), Added: now, LastUsed: now, UsedIn: []Use{}}
 	text, hasText := textOf(name, data)
-	src.HasText = hasText
-	if err := s.write(src, data, text); err != nil {
+	if err := s.writeFiles(id, data, text, hasText); err != nil {
 		_ = os.RemoveAll(filepath.Join(s.dir, id))
 		return Source{}, err
 	}
-	if hasText && s.Index != nil {
-		_ = s.Index.Put(id, name, text) // the index catches up later (#48); a failure does not lose the source
+	src, idx, err := s.commitAdded(id, name, kind, origin, int64(len(data)), hasText)
+	if err != nil {
+		_ = os.RemoveAll(filepath.Join(s.dir, id))
+		return Source{}, err
+	}
+	if hasText && idx != nil {
+		_ = idx.Put(id, name, text) // the index catches up later (#48); a failure does not lose the source
 	}
 	return src, nil
 }
 
-func (s *Store) write(src Source, original []byte, text string) error {
-	if err := os.Mkdir(filepath.Join(s.dir, src.ID), 0o700); err != nil {
+func (s *Store) commitAdded(id, name, kind, origin string, size int64, hasText bool) (Source, Index, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.metas) >= s.max {
+		return Source{}, nil, ErrFull
+	}
+	now := s.now().UTC()
+	src := Source{
+		ID: id, Name: name, Kind: kind, Origin: origin, Size: size,
+		Added: now, LastUsed: now, HasText: hasText, UsedIn: []Use{},
+	}
+	if err := s.saveMeta(src); err != nil {
+		return Source{}, nil, err
+	}
+	return cloneSource(src), s.Index, nil
+}
+
+func (s *Store) writeFiles(id string, original []byte, text string, hasText bool) error {
+	if err := os.Mkdir(filepath.Join(s.dir, id), 0o700); err != nil {
 		return err
 	}
 	files := map[string][]byte{"original": original}
-	if src.HasText {
+	if hasText {
 		files["text.md"] = []byte(text)
 	}
 	for name, data := range files {
-		p, _ := s.path(src.ID, name)
+		p, _ := s.path(id, name)
 		if err := os.WriteFile(p, data, 0o600); err != nil {
 			return err
 		}
 	}
-	return s.saveMeta(src) // last: a folder without meta.json is an interrupted upload
+	return nil
 }
 
 func (s *Store) saveMeta(src Source) error {
@@ -227,33 +260,33 @@ func (s *Store) saveMeta(src Source) error {
 	if werr != nil {
 		return werr
 	}
-	return os.Rename(tmp.Name(), p)
-}
-
-func (s *Store) count() (int, error) {
-	list, err := s.all()
-	return len(list), err
-}
-
-// all reads every meta.json; a folder with a missing or damaged one is not a source.
-func (s *Store) all() ([]Source, error) {
-	entries, err := os.ReadDir(s.dir)
-	if err != nil {
-		return nil, err
+	if err := os.Rename(tmp.Name(), p); err != nil {
+		return err
 	}
-	var out []Source
-	for _, e := range entries {
-		if !e.IsDir() || !idPattern.MatchString(e.Name()) {
-			continue
-		}
-		if src, err := s.meta(e.Name()); err == nil {
-			out = append(out, src)
-		}
+	s.metas[src.ID] = cloneSource(src)
+	return nil
+}
+
+func (s *Store) all() ([]Source, error) {
+	out := make([]Source, 0, len(s.metas))
+	for _, src := range s.metas {
+		out = append(out, cloneSource(src))
 	}
 	return out, nil
 }
 
 func (s *Store) meta(id string) (Source, error) {
+	if !idPattern.MatchString(id) {
+		return Source{}, ErrNotFound
+	}
+	src, ok := s.metas[id]
+	if !ok {
+		return Source{}, ErrNotFound
+	}
+	return cloneSource(src), nil
+}
+
+func (s *Store) readMetaDisk(id string) (Source, error) {
 	p, err := s.path(id, "meta.json")
 	if err != nil {
 		return Source{}, err
@@ -269,10 +302,7 @@ func (s *Store) meta(id string) (Source, error) {
 	if json.Unmarshal(data, &src) != nil || src.ID != id {
 		return Source{}, fmt.Errorf("sources: damaged meta.json of %s", id)
 	}
-	if src.UsedIn == nil {
-		src.UsedIn = []Use{}
-	}
-	return src, nil
+	return cloneSource(src), nil
 }
 
 // Get returns one source.
@@ -429,6 +459,7 @@ func (s *Store) purge(id string) error {
 	if err := os.RemoveAll(p); err != nil {
 		return err
 	}
+	delete(s.metas, id)
 	if s.Index != nil {
 		return s.Index.Purge(id)
 	}

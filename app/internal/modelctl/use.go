@@ -69,6 +69,7 @@ func (c *Controller) workUse(id string) {
 	} else {
 		c.job.State = "ok"
 	}
+	c.invalidateListCacheLocked()
 	c.job.Finished = c.now()
 }
 
@@ -82,5 +83,6 @@ func (c *Controller) PersistUse(ctx context.Context, id string) error {
 	if _, err := c.run(ctx, c.bin, "use", id, "--no-restart"); err != nil {
 		return fmt.Errorf("tona use --no-restart: %w", err)
 	}
+	c.InvalidateCache()
 	return nil
 }

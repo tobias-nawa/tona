@@ -34,6 +34,8 @@ const (
 	downloadLimit = 12 * time.Hour
 	// confirmWindow: how long a shown licence may be confirmed. Later the user looks at it again.
 	confirmWindow = 15 * time.Minute
+	// listCacheTTL avoids forking `tona models --json` repeatedly during bursts of /api/models requests.
+	listCacheTTL = 5 * time.Second
 )
 
 var (
@@ -99,22 +101,26 @@ type (
 
 // Controller runs at most one job at a time.
 type Controller struct {
-	bin    string
-	run    Runner
-	stream Streamer
-	ctx    context.Context
-	cancel context.CancelFunc
-	wg     sync.WaitGroup
-	mu     sync.Mutex
-	job    *Job
-	now    func() time.Time
+	bin      string
+	run      Runner
+	stream   Streamer
+	ctx      context.Context
+	cancel   context.CancelFunc
+	wg       sync.WaitGroup
+	mu       sync.Mutex
+	job      *Job
+	now      func() time.Time
+	cacheTTL time.Duration
+	cached   []Model
+	cachedAt time.Time
+	cacheGen uint64
 }
 
 // New returns a controller for the given tona program (the one enginectl found and checked).
 func New(bin string) *Controller {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Controller{bin: bin, run: execRunner, stream: execStreamer, ctx: ctx, cancel: cancel,
-		now: func() time.Time { return time.Now().UTC() }}
+		now: func() time.Time { return time.Now().UTC() }, cacheTTL: listCacheTTL}
 }
 
 // Close ends a running job and waits for it.
@@ -135,7 +141,17 @@ func (c *Controller) Job() *Job {
 }
 
 // List asks tona for the models on offer. Models that are only announced ("coming") are left out.
+// Results are cached briefly to avoid spawning `tona models --json` repeatedly on rapid refreshes.
 func (c *Controller) List(ctx context.Context) ([]Model, error) {
+	c.mu.Lock()
+	if c.cacheTTL > 0 && !c.cachedAt.IsZero() && c.now().Sub(c.cachedAt) < c.cacheTTL {
+		out := cloneModels(c.cached)
+		c.mu.Unlock()
+		return out, nil
+	}
+	gen := c.cacheGen
+	c.mu.Unlock()
+
 	ctx, cancel := context.WithTimeout(ctx, previewLimit)
 	defer cancel()
 	out, err := c.run(ctx, c.bin, "models", "--json")
@@ -156,7 +172,43 @@ func (c *Controller) List(ctx context.Context) ([]Model, error) {
 			models = append(models, m)
 		}
 	}
+	c.mu.Lock()
+	if c.cacheTTL > 0 && c.cacheGen == gen {
+		c.cached = cloneModels(models)
+		c.cachedAt = c.now()
+	}
+	c.mu.Unlock()
 	return models, nil
+}
+
+// InvalidateCache clears any cached `tona models --json` result so the next List fetches fresh state.
+func (c *Controller) InvalidateCache() {
+	c.mu.Lock()
+	c.invalidateListCacheLocked()
+	c.mu.Unlock()
+}
+
+func (c *Controller) invalidateListCacheLocked() {
+	c.cacheGen++
+	c.cached = nil
+	c.cachedAt = time.Time{}
+}
+
+func cloneModels(in []Model) []Model {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]Model, len(in))
+	for i, m := range in {
+		if len(m.Tasks) > 0 {
+			m.Tasks = append([]string(nil), m.Tasks...)
+		}
+		if len(m.Strong) > 0 {
+			m.Strong = append([]string(nil), m.Strong...)
+		}
+		out[i] = m
+	}
+	return out
 }
 
 // RecommendMissing returns the recommended model to download for task (or any task when task is empty),
@@ -291,6 +343,9 @@ func (c *Controller) work(id string, confirm bool) {
 		} else if err != nil {
 			c.job.Message = clean(err.Error())
 		}
+	}
+	if confirm || c.job.State == "ok" {
+		c.invalidateListCacheLocked()
 	}
 	c.job.Finished = c.now()
 }

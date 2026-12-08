@@ -221,3 +221,61 @@ func TestRecommendMissing(t *testing.T) {
 		t.Fatalf("no model installed: got (%+v, %v), want coder-iq1_m", m, ok)
 	}
 }
+
+func mustListModels(t *testing.T, c *Controller) []Model {
+	t.Helper()
+	got, err := c.List(context.Background())
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	return got
+}
+
+func TestListCacheTTLAndInvalidation(t *testing.T) {
+	c := New("fake")
+	defer c.Close()
+	now := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
+	c.now = func() time.Time { return now }
+	calls := 0
+	c.run = func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		if len(args) >= 2 && args[0] == "models" && args[1] == "--json" {
+			calls++
+			return []byte(`[{"id":"coder","name":"Coder","state":"installed","size_gb":55,"tasks":["coding"]}]`), nil
+		}
+		return nil, nil
+	}
+	first := mustListModels(t, c)
+	if len(first) != 1 || calls != 1 {
+		t.Fatalf("first List: len=%d calls=%d", len(first), calls)
+	}
+	// Mutating the returned slice must not corrupt the cache.
+	first[0].Name = "mutated"
+	first[0].Tasks[0] = "mutated"
+	second := mustListModels(t, c)
+	if calls != 1 || second[0].Name != "Coder" || second[0].Tasks[0] != "coding" {
+		t.Fatalf("cached List: calls=%d got=%+v", calls, second)
+	}
+	// After TTL expires, List runs again.
+	now = now.Add(listCacheTTL)
+	mustListModels(t, c)
+	if calls != 2 {
+		t.Fatalf("expired List: calls=%d, want 2", calls)
+	}
+	// PersistUse invalidates the cache immediately.
+	if err := c.PersistUse(context.Background(), "coder"); err != nil {
+		t.Fatal(err)
+	}
+	mustListModels(t, c)
+	if calls != 3 {
+		t.Fatalf("post-PersistUse List: calls=%d, want 3", calls)
+	}
+	// Use invalidates the cache once workUse completes.
+	if _, err := c.Use(context.Background(), "coder"); err != nil {
+		t.Fatal(err)
+	}
+	wait(t, c)
+	mustListModels(t, c)
+	if calls != 4 {
+		t.Fatalf("post-Use List: calls=%d, want 4", calls)
+	}
+}

@@ -102,6 +102,28 @@ func TestSecurityHeadersOnEveryAnswer(t *testing.T) {
 	}
 }
 
+func TestStaticAssetCacheControlHeaders(t *testing.T) {
+	f := newFixture(t, "http://127.0.0.1:1", "")
+	for _, p := range []string{"/app.css", "/js/main.js", "/fonts/a.ttf"} {
+		res := f.do(t, f.api(http.MethodGet, p, ""))
+		if res.Code != http.StatusOK || res.Header().Get("Cache-Control") != "public, max-age=3600" {
+			t.Errorf("GET %s code=%d Cache-Control = %q, want 200 public, max-age=3600", p, res.Code, res.Header().Get("Cache-Control"))
+		}
+	}
+	for _, p := range []string{"/", "/index.html", "/api/chats"} {
+		res := f.do(t, f.api(http.MethodGet, p, ""))
+		if got := res.Header().Get("Cache-Control"); got != "no-store" {
+			t.Errorf("GET %s Cache-Control = %q, want no-store", p, got)
+		}
+	}
+	refusedAsset := f.api(http.MethodGet, "/app.css", "")
+	refusedAsset.Host = "attacker.example:8667"
+	res := f.do(t, refusedAsset)
+	if res.Code != http.StatusForbidden || res.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("refused asset: code=%d cache-control=%q", res.Code, res.Header().Get("Cache-Control"))
+	}
+}
+
 func TestTokenAndCookie(t *testing.T) {
 	f := newFixture(t, "http://127.0.0.1:1", "")
 	c := f.cookie
