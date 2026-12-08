@@ -93,8 +93,8 @@ void handle(ServerContext& ctx, const httplib::Request& req, httplib::Response& 
 }  // namespace
 
 void register_embeddings_routes(ServerContext& ctx) {
-    ctx.svr.Post("/v1/embeddings",
-                 [&ctx](const httplib::Request& req, httplib::Response& res) { handle(ctx, req, res); });
+    register_json_post(ctx, "/v1/embeddings", true,
+                       [&ctx](const httplib::Request& req, httplib::Response& res) { handle(ctx, req, res); });
 }
 
 }  // namespace tona::server

@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Routes that carry no generation: gate, /status, /health, /v1/models, /admin/*, error handling and the request log
+#include <charconv>
 #include <cstdio>
 #include <cstdlib>
 
@@ -278,6 +279,18 @@ void handle_admin_refresh(ServerContext& ctx, httplib::Response& res) {
     res.set_content(json({{"status", "ok"}, {"added", added}, {"total", ctx.pool.size()}}).dump(), "application/json");
 }
 
+bool is_openai_json_path(const std::string& path) { return path == "/v1/chat/completions" || path == "/v1/embeddings"; }
+
+bool exceeds_json_content_length(const ServerContext& ctx, const httplib::Request& req) {
+    if (req.path == "/v1/audio/transcriptions") return false;
+    if (!req.has_header("Content-Length")) return false;
+    const std::string raw = req.get_header_value("Content-Length");
+    uint64_t len = 0;
+    const auto [ptr, ec] = std::from_chars(raw.data(), raw.data() + raw.size(), len);
+    if (ec == std::errc::result_out_of_range) return true;
+    return ec == std::errc() && ptr == raw.data() + raw.size() && len > ctx.opt.max_json_body_bytes;
+}
+
 }  // namespace
 
 json build_lifecycle_json(const ServerContext& ctx, const LifecycleSnapshot& snap) { return lifecycle_json(ctx, snap); }
@@ -292,6 +305,7 @@ void handle_admin_yield_request(ServerContext& ctx, httplib::Response& res) { ha
 
 // /status and /health stay open to local clients (no content, only numbers and project names)
 void register_gate(ServerContext& ctx) {
+    ctx.svr.set_payload_max_length(ctx.opt.max_json_body_bytes);
     ctx.svr.set_pre_routing_handler([&ctx](const httplib::Request& req, httplib::Response& res) {
         if (!browser_guard(ctx, req, res)) return httplib::Server::HandlerResponse::Handled;
         if (!authorized(ctx, req)) {
@@ -300,6 +314,10 @@ void register_gate(ServerContext& ctx) {
                                   {"error", {{"type", "authentication_error"}, {"message", "invalid x-api-key"}}}})
                                 .dump(),
                             "application/json");
+            return httplib::Server::HandlerResponse::Handled;
+        }
+        if (exceeds_json_content_length(ctx, req)) {
+            send_payload_too_large(res, is_openai_json_path(req.path));
             return httplib::Server::HandlerResponse::Handled;
         }
         ModelSlot& slot = ctx.active();
@@ -366,24 +384,25 @@ void detect_route(ServerContext& ctx, const httplib::Request& req, httplib::Resp
 }  // namespace
 
 void register_status_routes(ServerContext& ctx) {
-    ctx.svr.Post("/v1/watermark/detect",
-                 [&ctx](const httplib::Request& req, httplib::Response& res) { detect_route(ctx, req, res); });
+    register_json_post(ctx, "/v1/watermark/detect", false,
+                       [&ctx](const httplib::Request& req, httplib::Response& res) { detect_route(ctx, req, res); });
     ctx.svr.Get("/status", [&ctx](const httplib::Request&, httplib::Response& res) {
         res.set_content(status_body(ctx).dump(-1, ' ', false, json::error_handler_t::replace), "application/json");
     });
     // n_ctx: context size for clients (just claude derives CLAUDE_CODE_MAX_CONTEXT_TOKENS from it)
     ctx.svr.Get("/health", [&ctx](const httplib::Request&, httplib::Response& res) { handle_health(ctx, res); });
     ctx.svr.Get("/v1/models", [&ctx](const httplib::Request&, httplib::Response& res) { handle_models(ctx, res); });
-    ctx.svr.Post("/admin/load",
-                 [&ctx](const httplib::Request&, httplib::Response& res) { handle_admin_load(ctx, res); });
-    ctx.svr.Post("/admin/unload",
-                 [&ctx](const httplib::Request&, httplib::Response& res) { handle_admin_unload(ctx, res); });
-    ctx.svr.Post("/admin/switch",
-                 [&ctx](const httplib::Request& req, httplib::Response& res) { handle_admin_switch(ctx, req, res); });
-    ctx.svr.Post("/admin/yield",
-                 [&ctx](const httplib::Request&, httplib::Response& res) { handle_admin_yield(ctx, res); });
-    ctx.svr.Post("/admin/models/refresh",
-                 [&ctx](const httplib::Request&, httplib::Response& res) { handle_admin_refresh(ctx, res); });
+    register_json_post(ctx, "/admin/load", false,
+                       [&ctx](const httplib::Request&, httplib::Response& res) { handle_admin_load(ctx, res); });
+    register_json_post(ctx, "/admin/unload", false,
+                       [&ctx](const httplib::Request&, httplib::Response& res) { handle_admin_unload(ctx, res); });
+    register_json_post(ctx, "/admin/switch", false, [&ctx](const httplib::Request& req, httplib::Response& res) {
+        handle_admin_switch(ctx, req, res);
+    });
+    register_json_post(ctx, "/admin/yield", false,
+                       [&ctx](const httplib::Request&, httplib::Response& res) { handle_admin_yield(ctx, res); });
+    register_json_post(ctx, "/admin/models/refresh", false,
+                       [&ctx](const httplib::Request&, httplib::Response& res) { handle_admin_refresh(ctx, res); });
     // An exception in a handler goes to the log and to the client as an error in the API's format, instead of an empty
     // 500
     ctx.svr.set_exception_handler([](const httplib::Request& req, httplib::Response& res, std::exception_ptr ep) {

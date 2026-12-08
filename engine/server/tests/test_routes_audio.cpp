@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // End-to-end HTTP unit tests for POST /v1/audio/transcriptions (formats, diarization, auth, error envelopes).
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <memory>
@@ -79,11 +80,15 @@ struct AudioTestServer {
     int port = 0;
     std::thread th;
 
-    void start() {
+    void start(bool with_json_routes = false) {
         port = ctx.svr.bind_to_any_port("127.0.0.1");
         ctx.opt.port = port;
         register_gate(ctx);
         register_status_routes(ctx);
+        if (with_json_routes) {
+            register_openai_routes(ctx);
+            register_anthropic_routes(ctx);
+        }
         register_audio_routes(ctx);
         th = std::thread([this] { ctx.svr.listen_after_bind(); });
         ctx.svr.wait_until_ready();
@@ -236,11 +241,96 @@ void test_error_envelopes() {
     EXPECT(r_503 && r_503->status == 503 && json::parse(r_503->body)["error"]["code"] == "audio_runtime_missing");
 }
 
+httplib::Result post_chunked_json(httplib::Client& cli, const char* path, const std::string& payload) {
+    size_t sent = 0;
+    return cli.Post(
+        path,
+        [&](size_t, httplib::DataSink& sink) {
+            if (sent >= payload.size()) {
+                sink.done();
+                return true;
+            }
+            const size_t n = std::min<size_t>(128, payload.size() - sent);
+            if (!sink.write(payload.data() + sent, n)) return false;
+            sent += n;
+            return true;
+        },
+        "application/json");
+}
+
+void test_json_body_cap_vs_audio() {
+    auto stub = std::make_shared<StubAudioBackend>();
+    AudioTestServer ts;
+    ts.ctx.ready = true;
+    ts.ctx.opt.max_json_body_bytes = 256;
+    ts.ctx.opt.max_audio_bytes = 8192;
+    ts.ctx.audio = std::make_shared<AudioService>(stub);
+    ts.start(true);
+
+    httplib::Client cli("127.0.0.1", ts.port);
+    // Unparseable JSON larger than max_json_body_bytes must return 413 before json::parse (which would return 400).
+    const std::string oversized_bad_json(1024, '{');
+    const auto oai_413 = cli.Post("/v1/chat/completions", oversized_bad_json, "application/json");
+    EXPECT(oai_413 && oai_413->status == 413 && json::parse(oai_413->body)["error"]["code"] == "payload_too_large");
+
+    const auto ant_413 = cli.Post("/v1/messages", oversized_bad_json, "application/json");
+    EXPECT(ant_413 && ant_413->status == 413);
+
+    const auto adm_413 = cli.Post("/admin/switch", oversized_bad_json, "application/json");
+    EXPECT(adm_413 && adm_413->status == 413);
+
+    // Chunked transfer encoding (no Content-Length) must also stop and return 413 before parsing.
+    const auto chunked_oai = post_chunked_json(cli, "/v1/chat/completions", oversized_bad_json);
+    EXPECT(chunked_oai && chunked_oai->status == 413 &&
+           json::parse(chunked_oai->body)["error"]["code"] == "payload_too_large");
+    const auto chunked_ant = post_chunked_json(cli, "/v1/messages", oversized_bad_json);
+    EXPECT(chunked_ant && chunked_ant->status == 413);
+
+    // Small invalid JSON still reaches the route handler (400, not 413).
+    const auto small_bad = cli.Post("/admin/switch", "{not json", "application/json");
+    EXPECT(small_bad && small_bad->status == 400);
+
+    // Multipart POST to a JSON endpoint is rejected cleanly with 400.
+    const auto mp_json =
+        cli.Post("/v1/chat/completions", httplib::UploadFormDataItems{{"file", "abc", "a.txt", "text/plain"}});
+    EXPECT(mp_json && mp_json->status == 400);
+
+    // Audio route still accepts uploads larger than max_json_body_bytes up to max_audio_bytes.
+    const std::string med_wav = make_wav_16k(1000);  // 2044 bytes (> 256 JSON cap, <= 8192 audio cap)
+    const auto audio_ok =
+        cli.Post("/v1/audio/transcriptions", httplib::UploadFormDataItems{{"file", med_wav, "ok.wav", "audio/wav"}});
+    EXPECT(audio_ok && audio_ok->status == 200);
+
+    // Audio upload larger than max_audio_bytes still returns 413.
+    const std::string big_wav = make_wav_16k(5000);  // 10044 bytes (> 8192 audio cap)
+    const auto audio_413 =
+        cli.Post("/v1/audio/transcriptions", httplib::UploadFormDataItems{{"file", big_wav, "big.wav", "audio/wav"}});
+    EXPECT(audio_413 && audio_413->status == 413);
+}
+
+void test_deep_json_rejected_before_parse() {
+    AudioTestServer ts;
+    ts.ctx.ready = true;
+    ts.ctx.opt.max_json_body_bytes = 16384;
+    ts.start(true);
+
+    httplib::Client cli("127.0.0.1", ts.port);
+    // 2,000-level nested JSON fits within max_json_body_bytes (4000 B) and must return 400 before
+    // nlohmann::json::parse.
+    const std::string deep_json = std::string(2000, '[') + std::string(2000, ']');
+    const auto oai_400 = cli.Post("/v1/chat/completions", deep_json, "application/json");
+    EXPECT(oai_400 && oai_400->status == 400 && oai_400->body.contains("nesting"));
+    const auto ant_400 = cli.Post("/v1/messages", deep_json, "application/json");
+    EXPECT(ant_400 && ant_400->status == 400 && ant_400->body.contains("nesting"));
+}
+
 }  // namespace
 
 int main() {
     return tona::test::run("test_routes_audio", [] {
         test_formats_and_diarization();
         test_error_envelopes();
+        test_json_body_cap_vs_audio();
+        test_deep_json_rejected_before_parse();
     });
 }

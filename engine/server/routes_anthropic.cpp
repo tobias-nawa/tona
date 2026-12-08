@@ -348,20 +348,21 @@ void handle_messages(ServerContext& ctx, const httplib::Request& req, httplib::R
 }  // namespace
 
 void register_anthropic_routes(ServerContext& ctx) {
-    ctx.svr.Post("/v1/messages/count_tokens", [&ctx](const httplib::Request& req, httplib::Response& res) {
-        ModelSlot* slot = resolve_request_slot(ctx, req.body, res, false);
-        if (!slot) return;
-        const auto lease = acquire_request_lease(ctx, *slot, res, false);
-        if (!lease) return;
-        try {
-            const Request q = from_anthropic(json::parse(req.body), ctx.opt.think_default);
-            res.set_content(json({{"input_tokens", prompt_of(*slot, q).size()}}).dump(), "application/json");
-        } catch (const std::exception& e) {
-            send_error(res, 400, anthropic_error("invalid_request_error", e.what()));
-        }
-    });
-    ctx.svr.Post("/v1/messages",
-                 [&ctx](const httplib::Request& req, httplib::Response& res) { handle_messages(ctx, req, res); });
+    register_json_post(
+        ctx, "/v1/messages/count_tokens", false, [&ctx](const httplib::Request& req, httplib::Response& res) {
+            ModelSlot* slot = resolve_request_slot(ctx, req.body, res, false);
+            if (!slot) return;
+            const auto lease = acquire_request_lease(ctx, *slot, res, false);
+            if (!lease) return;
+            try {
+                const Request q = from_anthropic(json::parse(req.body), ctx.opt.think_default);
+                res.set_content(json({{"input_tokens", prompt_of(*slot, q).size()}}).dump(), "application/json");
+            } catch (const std::exception& e) {
+                send_error(res, 400, anthropic_error("invalid_request_error", e.what()));
+            }
+        });
+    register_json_post(ctx, "/v1/messages", false,
+                       [&ctx](const httplib::Request& req, httplib::Response& res) { handle_messages(ctx, req, res); });
 }
 
 }  // namespace tona::server

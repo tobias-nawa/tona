@@ -139,6 +139,7 @@ tona_unit_test(chat_kolibri SOURCES ${PROJECT_SOURCE_DIR}/models/kolibri1/tests/
 tona_unit_test(api_anthropic SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_api_anthropic.cpp LIBS tona_chat_lib)
 tona_unit_test(api_openai SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_api_openai.cpp LIBS tona_chat_lib)
 tona_unit_test(json_schema SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_json_schema.cpp LIBS tona_chat_lib)
+tona_unit_test(json_schema_limits SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_json_schema_limits.cpp LIBS tona_chat_lib)
 tona_unit_test(json_schema_gen
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_json_schema_gen.cpp ${CMAKE_CURRENT_LIST_DIR}/generator.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/pass_cost_model.cpp
                ${CMAKE_CURRENT_LIST_DIR}/prefill.cpp ${CMAKE_CURRENT_LIST_DIR}/prefill_warm.cpp
@@ -275,6 +276,7 @@ tona_unit_test(routes_audio
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_routes_audio.cpp
                ${CMAKE_CURRENT_LIST_DIR}/audio/routes_audio.cpp
                ${CMAKE_CURRENT_LIST_DIR}/routes_status.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_common.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/routes_anthropic.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_openai.cpp
                ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp ${CMAKE_CURRENT_LIST_DIR}/request_options.cpp
                ${CMAKE_CURRENT_LIST_DIR}/tona_v1/job_store.cpp
                ${CMAKE_CURRENT_LIST_DIR}/lifecycle.cpp ${CMAKE_CURRENT_LIST_DIR}/model_pool.cpp

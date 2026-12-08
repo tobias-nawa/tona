@@ -170,9 +170,10 @@ void handle_transcriptions(ServerContext& ctx, const httplib::Request& req, http
 }  // namespace
 
 void register_audio_routes(ServerContext& ctx) {
-    // Allow up to max_audio_bytes plus multipart header overhead (default 256 MB + 4 MB).
+    // Allow up to max_audio_bytes plus multipart header overhead (default 256 MB + 4 MB) on the transport layer;
+    // non-audio JSON routes enforce ctx.opt.max_json_body_bytes individually in register_gate and register_json_post.
     constexpr size_t kMultipartOverhead = 4ULL << 20;
-    ctx.svr.set_payload_max_length(ctx.opt.max_audio_bytes + kMultipartOverhead);
+    ctx.svr.set_payload_max_length(std::max(ctx.opt.max_json_body_bytes, ctx.opt.max_audio_bytes + kMultipartOverhead));
     ctx.svr.Post("/v1/audio/transcriptions",
                  [&ctx](const httplib::Request& req, httplib::Response& res) { handle_transcriptions(ctx, req, res); });
 }

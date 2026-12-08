@@ -18,6 +18,8 @@ namespace tona::server::schema {
 using nlohmann::json;
 
 inline constexpr int kMaxDepth = 16;
+inline constexpr int kMaxCompileDepth = 32;
+inline constexpr int kMaxJsonNestingDepth = 64;
 inline constexpr int kMaxStack = 24;
 inline constexpr uint8_t kMaxWs = 16;
 inline constexpr uint16_t kNoNode = 0xFFFF;
@@ -50,6 +52,10 @@ struct CompiledSchema {
     uint16_t any_array_node = kNoNode;
     uint16_t any_object_node = kNoNode;
 };
+
+// Iterative O(N) check that raw JSON text does not nest objects/arrays deeper than max_depth (ignores braces inside
+// string literals). Run before nlohmann::json::parse to prevent stack overflow on small thread stacks (e.g. Windows).
+bool check_json_depth(std::string_view text, int max_depth = kMaxJsonNestingDepth);
 
 // Compiles and validates a JSON Schema object. Throws std::invalid_argument on malformed or unsupported schemas.
 std::shared_ptr<const CompiledSchema> compile_json_schema(const json& schema);

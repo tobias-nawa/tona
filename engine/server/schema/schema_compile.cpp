@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "server/schema/json_schema.h"
@@ -281,6 +282,7 @@ private:
     }
 
     uint16_t compile_node(const json& s, bool is_root) {
+        const DepthGuard depth_guard(depth_);
         check_keywords(s, is_root);
         if (s.contains("$ref")) return resolve_ref(s, is_root);
         if (s.contains("anyOf")) return compile_anyof(s);
@@ -304,22 +306,44 @@ private:
         return id;
     }
 
-    void dfs_anyof(uint16_t u, std::vector<uint8_t>& color) const {
-        color[u] = 1;
-        if (out_->nodes[u].kind == NodeKind::AnyOf) {
-            for (const uint16_t v : out_->nodes[u].alts) {
-                if (color[v] == 1)
-                    throw std::invalid_argument("json_schema: cyclic $ref without object or array boundary");
-                if (color[v] == 0) dfs_anyof(v, color);
-            }
+    static void bump_anyof_depth(int& cur, int child_depth) {
+        cur = std::max(cur, child_depth + 1);
+        if (cur > kMaxCompileDepth) {
+            throw std::invalid_argument("json_schema: schema nesting exceeds maximum compile depth (" +
+                                        std::to_string(kMaxCompileDepth) + ")");
         }
-        color[u] = 2;
     }
 
     void check_anyof_cycles() const {
-        std::vector<uint8_t> color(out_->nodes.size(), 0);
-        for (size_t i = 0; i < out_->nodes.size(); i++)
-            if (color[i] == 0) dfs_anyof(static_cast<uint16_t>(i), color);
+        const size_t n = out_->nodes.size();
+        std::vector<uint8_t> color(n, 0);
+        std::vector<int> depth(n, 0);
+        std::vector<std::pair<uint16_t, size_t>> stack;
+        for (size_t i = 0; i < n; i++) {
+            if (color[i] != 0) continue;
+            color[i] = 1;
+            stack.emplace_back(static_cast<uint16_t>(i), 0);
+            while (!stack.empty()) {
+                auto& [u, idx] = stack.back();
+                const SchemaNode& node = out_->nodes[u];
+                if (node.kind != NodeKind::AnyOf || idx >= node.alts.size()) {
+                    const int finished_depth = depth[u];
+                    color[u] = 2;
+                    stack.pop_back();
+                    if (!stack.empty()) bump_anyof_depth(depth[stack.back().first], finished_depth);
+                    continue;
+                }
+                const uint16_t v = node.alts[idx++];
+                if (color[v] == 1)
+                    throw std::invalid_argument("json_schema: cyclic $ref without object or array boundary");
+                if (color[v] == 0) {
+                    color[v] = 1;
+                    stack.emplace_back(v, 0);
+                } else {
+                    bump_anyof_depth(depth[u], depth[v]);
+                }
+            }
+        }
     }
 
     uint8_t next_min_depth(const SchemaNode& n, const std::vector<uint8_t>& d) const {
@@ -354,6 +378,20 @@ private:
             throw std::invalid_argument("json_schema: schema exceeds maximum nesting depth (16) or has no base case");
     }
 
+    struct DepthGuard {
+        int& depth;
+        explicit DepthGuard(int& d) : depth(d) {
+            if (depth > kMaxCompileDepth) {
+                throw std::invalid_argument("json_schema: schema nesting exceeds maximum compile depth (" +
+                                            std::to_string(kMaxCompileDepth) + ")");
+            }
+            ++depth;
+        }
+        ~DepthGuard() { --depth; }
+        DepthGuard(const DepthGuard&) = delete;
+        DepthGuard& operator=(const DepthGuard&) = delete;
+    };
+
     struct DefEntry {
         const json* src = nullptr;
         uint16_t node = kNoNode;
@@ -361,9 +399,36 @@ private:
     const json& root_;
     std::shared_ptr<CompiledSchema> out_ = std::make_shared<CompiledSchema>();
     std::unordered_map<std::string, DefEntry> defs_;
+    int depth_ = 0;
 };
 
 }  // namespace
+
+bool check_json_depth(std::string_view text, int max_depth) {
+    int depth = 0;
+    bool in_string = false;
+    bool escaped = false;
+    for (const char c : text) {
+        if (in_string) {
+            if (escaped) {
+                escaped = false;
+            } else if (c == '\\') {
+                escaped = true;
+            } else if (c == '"') {
+                in_string = false;
+            }
+            continue;
+        }
+        if (c == '"') {
+            in_string = true;
+        } else if (c == '{' || c == '[') {
+            if (++depth > max_depth) return false;
+        } else if (c == '}' || c == ']') {
+            depth = std::max(0, depth - 1);
+        }
+    }
+    return true;
+}
 
 std::shared_ptr<const CompiledSchema> compile_json_schema(const json& schema) { return Compiler(schema).run(); }
 
