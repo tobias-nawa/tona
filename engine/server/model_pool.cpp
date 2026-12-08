@@ -156,6 +156,36 @@ SwitchResult ModelPool::switch_to(const std::string& id, bool evict_others) {
     return {true, err.empty(), std::move(err), target};
 }
 
+RemoveResult ModelPool::remove(const std::string& id) {
+    std::lock_guard<std::mutex> swap_lock(swap_mu_);
+    ModelSlot* target = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        target = find_locked(id);
+        if (!target) return {false, false, false, "model not found: " + id};
+        if (slots_.size() <= 1) return {true, false, true, "cannot remove the last remaining model slot"};
+    }
+    if (target->lifecycle) {
+        (void)target->lifecycle->drain_and_unload();
+        target->lifecycle->shutdown();
+    }
+    std::unique_ptr<ModelSlot> doomed;
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        for (size_t i = 0; i < slots_.size(); ++i) {
+            if (slots_[i].get() != target) continue;
+            doomed = std::move(slots_[i]);
+            slots_.erase(slots_.begin() + static_cast<ptrdiff_t>(i));
+            if (default_idx_ == i)
+                default_idx_ = 0;
+            else if (default_idx_ > i)
+                default_idx_--;
+            break;
+        }
+    }
+    return {true, true, false, {}};
+}
+
 void ModelPool::shutdown_all() {
     for (ModelSlot* s : all())
         if (s->lifecycle) s->lifecycle->shutdown();
@@ -231,6 +261,7 @@ bool parse_catalog_entry(const json& item, ModelCatalogEntry& out) {
     std::error_code ec;
     if (!fs::is_regular_file(out.spec.model_path, ec)) return false;
     out.display_name = str_field(item, "display_name");
+    out.task = str_field(item, "task");
     out.spec.drafter_flag = str_field(item, "drafter_flag");
     out.spec.drafter_path = str_field(item, "drafter_path");
     out.spec.mmproj_path = str_field(item, "mmproj_path");
@@ -304,12 +335,14 @@ size_t register_catalog_entries(ModelPool& pool, const std::vector<ModelCatalogE
         const bool is_primary = !primary_norm.empty() && norm_path(e.spec.model_path) == primary_norm;
         if (is_primary && pool.identity_of(pool.active()).id == "default") {
             pool.set_default_identity(e.id, e.display_name);
+            if (pool.active().task.empty() && !e.task.empty()) pool.active().task = e.task;
             fill_primary_spec(pool.active(), e);
             continue;
         }
         if (pool.find(e.id) != nullptr) continue;
         ModelSlot& slot = pool.add(e.id, false);
         slot.display_name = e.display_name;
+        slot.task = e.task;
         slot.spec = e.spec;
         if (on_new_slot) on_new_slot(slot);
         added++;

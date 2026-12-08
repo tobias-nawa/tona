@@ -34,6 +34,7 @@ public:
                                                       const TranscribeRequest& req);
 
     const ServiceConfig& config() const { return cfg_; }
+    bool has_injected_backend() const { return injected_ != nullptr; }
 
 private:
     AudioResult<std::shared_ptr<AudioBackend>> get_backend(const std::string& model_id);

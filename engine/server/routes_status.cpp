@@ -19,8 +19,11 @@ namespace {
 // Constant-time comparison via SHA-256 digests so neither length nor early byte mismatches leak timing.
 bool authorized(const ServerContext& ctx, const httplib::Request& req) {
     const std::string& api_key = ctx.opt.api_key;
+    const bool status_like =
+        req.path == "/status" || req.path == "/tona/v1/status" || req.path == "/tona/v1/capabilities";
     const bool needs_auth = req.path.starts_with("/v1/") || req.path.starts_with("/admin/") ||
-                            (req.path == "/status" && !is_loopback_bind(ctx.opt.host));
+                            (req.path.starts_with("/tona/v1/") && !status_like) ||
+                            (status_like && !is_loopback_bind(ctx.opt.host));
     if (api_key.empty() || !needs_auth) return true;
     std::string got = req.get_header_value("x-api-key");
     if (got.empty()) {
@@ -277,6 +280,16 @@ void handle_admin_refresh(ServerContext& ctx, httplib::Response& res) {
 
 }  // namespace
 
+json build_lifecycle_json(const ServerContext& ctx, const LifecycleSnapshot& snap) { return lifecycle_json(ctx, snap); }
+
+void handle_admin_unload_request(ServerContext& ctx, httplib::Response& res) { handle_admin_unload(ctx, res); }
+
+void handle_admin_switch_request(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
+    handle_admin_switch(ctx, req, res);
+}
+
+void handle_admin_yield_request(ServerContext& ctx, httplib::Response& res) { handle_admin_yield(ctx, res); }
+
 // /status and /health stay open to local clients (no content, only numbers and project names)
 void register_gate(ServerContext& ctx) {
     ctx.svr.set_pre_routing_handler([&ctx](const httplib::Request& req, httplib::Response& res) {
@@ -291,7 +304,7 @@ void register_gate(ServerContext& ctx) {
         }
         ModelSlot& slot = ctx.active();
         const bool bypass = req.path == "/status" || req.path.starts_with("/admin/") ||
-                            req.path == "/v1/audio/transcriptions" ||
+                            req.path.starts_with("/tona/v1/") || req.path == "/v1/audio/transcriptions" ||
                             (slot.lifecycle && (req.path == "/health" || req.path.starts_with("/v1/")));
         if (ctx.ready || bypass) return httplib::Server::HandlerResponse::Unhandled;
         res.status = 503;

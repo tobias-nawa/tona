@@ -206,6 +206,44 @@ bool PersistStore::load(uint64_t session_fp, std::unordered_map<uint64_t, Sectio
     return true;
 }
 
+namespace {
+
+bool read_persisted_ledger(const fs::path& path, int64_t now_s, int64_t max_age_s, PersistedLedgerSession& out) {
+    uint64_t fp = 0;
+    if (!parse_hex64(path.stem().string(), fp)) return false;
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return false;
+    const std::string raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const json doc = json::parse(raw, nullptr, false);
+    if (doc.is_discarded() || !doc.is_object() || doc.value("version", 0) != kSchemaVersion) return false;
+    const int64_t updated = doc.value("updated_epoch_s", int64_t{0});
+    if (max_age_s > 0 && updated > 0 && now_s - updated > max_age_s) return false;
+    out.fingerprint = fp;
+    out.updated_epoch_s = updated > 0 ? updated : file_timestamp_s(path);
+    out.ledger = (doc.contains("ledger") && doc["ledger"].is_object()) ? Ledger::from_json(doc["ledger"]) : Ledger{};
+    return true;
+}
+
+}  // namespace
+
+std::vector<PersistedLedgerSession> PersistStore::load_all_ledgers() const {
+    std::vector<PersistedLedgerSession> out;
+    if (!active()) return out;
+    std::error_code ec;
+    if (!fs::exists(dir_, ec)) return out;
+    const int64_t now_s = unix_now_s();
+    for (const auto& entry : fs::directory_iterator(dir_, ec)) {
+        if (ec) break;
+        if (!entry.is_regular_file(ec) || entry.path().extension() != ".json") continue;
+        PersistedLedgerSession s;
+        if (read_persisted_ledger(entry.path(), now_s, cfg_.max_age_s, s)) out.push_back(std::move(s));
+    }
+    std::sort(out.begin(), out.end(), [](const PersistedLedgerSession& a, const PersistedLedgerSession& b) {
+        return a.updated_epoch_s > b.updated_epoch_s;
+    });
+    return out;
+}
+
 bool PersistStore::save(uint64_t session_fp, const std::unordered_map<uint64_t, SectionSummary>& summaries,
                         const Ledger& ledger, int64_t now_epoch_s) const {
     if (!ensure_dir()) return false;

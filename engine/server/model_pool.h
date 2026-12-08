@@ -41,6 +41,7 @@ struct ModelSlotSpec {
 struct ModelSlot {
     std::string id;
     std::string display_name;
+    std::string task;  // optional catalog task ("coding", "knowledge", "documents", "embeddings", "chat")
     std::vector<std::string> aliases;
     ModelSlotSpec spec;
     // Declaration order is reverse destruction order: lifecycle stops first, then engine/gen/backend/model
@@ -90,6 +91,13 @@ struct SwitchResult {
     ModelSlot* slot = nullptr;
 };
 
+struct RemoveResult {
+    bool found = false;
+    bool ok = false;
+    bool last_slot = false;
+    std::string error;
+};
+
 class ModelPool {
 public:
     ModelPool();
@@ -132,6 +140,10 @@ public:
     // is true, marks id active, and loads it synchronously.
     SwitchResult switch_to(const std::string& id, bool evict_others = true);
 
+    // Drains, unloads, shuts down, and unregisters slot id when more than one slot exists. Refuses to remove the last
+    // remaining slot so active() always stays valid.
+    RemoveResult remove(const std::string& id);
+
     // Shuts down every registered slot's lifecycle thread cleanly.
     void shutdown_all();
 
@@ -154,6 +166,7 @@ private:
 struct ModelCatalogEntry {
     std::string id;
     std::string display_name;
+    std::string task;
     ModelSlotSpec spec;
 };
 

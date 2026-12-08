@@ -22,6 +22,12 @@ struct PersistConfig {
     size_t max_total_bytes = size_t{20} * 1024 * 1024;  // 20 MiB total LRU cap
 };
 
+struct PersistedLedgerSession {
+    uint64_t fingerprint = 0;
+    int64_t updated_epoch_s = 0;
+    Ledger ledger;
+};
+
 class PersistStore {
 public:
     explicit PersistStore(PersistConfig cfg = {});
@@ -31,6 +37,9 @@ public:
 
     // Loads persisted summaries and ledger for `session_fp`. Returns false on miss, disabled, or corrupt file.
     bool load(uint64_t session_fp, std::unordered_map<uint64_t, SectionSummary>& summaries, Ledger& ledger) const;
+
+    // Loads all non-expired persisted ledgers in dir_ (for read-only inspection via /tona/v1/context/ledger).
+    std::vector<PersistedLedgerSession> load_all_ledgers() const;
 
     // Atomically persists compact summaries and ledger for `session_fp` with 0600 permissions and enforces TTL/LRU.
     bool save(uint64_t session_fp, const std::unordered_map<uint64_t, SectionSummary>& summaries, const Ledger& ledger,
