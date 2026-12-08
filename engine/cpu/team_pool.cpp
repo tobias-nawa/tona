@@ -9,6 +9,7 @@
 #include <cstring>
 #include <string>
 
+#include "base/core_layout.h"
 #include "base/env.h"
 #include "cpu/wait_class.h"
 
@@ -25,7 +26,7 @@ constexpr uint64_t kGapNs = 50'000;
 constexpr int kPauses = 64;
 // Inside a call every thread is running and the others arrive within microseconds: a short spin at the barriers,
 // whatever the budget between the calls (parking at all three barriers of a call costs 3 futex round trips)
-constexpr uint32_t kInCallSpinUs = 30;  // used by TeamPool::run_impl, kept here with its reason
+constexpr uint32_t kInCallSpinUs = 30;  // used by TeamPool::update_wait_budget, kept here with its reason
 
 uint64_t now_ns() {
     return static_cast<uint64_t>(
@@ -42,6 +43,14 @@ inline void cpu_relax() {
 }
 
 void park(std::atomic<uint32_t>& a, uint32_t old) { a.wait(old, std::memory_order_seq_cst); }
+
+void record_wake_us(TeamShared& shared) {
+    const uint64_t lat = (now_ns() - shared.t_publish_ns) / 1000;
+    uint32_t cur = shared.wake_us.load(std::memory_order_relaxed);
+    const uint32_t v = static_cast<uint32_t>(lat > 0xffffffffu ? 0xffffffffu : lat);
+    while (v > cur && !shared.wake_us.compare_exchange_weak(cur, v, std::memory_order_relaxed)) {
+    }
+}
 
 }  // namespace
 
@@ -99,8 +108,15 @@ TeamPool& TeamPool::instance() {
     return p;
 }
 
+std::unique_ptr<TeamPool> TeamPool::create_for_test(bool hybrid, StragglerParams straggler) {
+    return std::unique_ptr<TeamPool>(new TeamPool(hybrid, straggler));
+}
+
+TeamPool::TeamPool() : TeamPool(core_layout::detect_performance_cores() > 0, StragglerParams{}) {}
+
 // TONA_CPU_WAIT=passive|spin|adaptive forces a mode (measurement override); otherwise the class table decides
-TeamPool::TeamPool() {
+TeamPool::TeamPool(bool hybrid, StragglerParams straggler) : straggler_params_(straggler), hybrid_(hybrid) {
+    for (auto& a : assign_) a.store(0, std::memory_order_relaxed);
     const char* forced = env::text("TONA_CPU_WAIT");
     class_ok_ = adaptive_wait_allowed(detect_cpu_id(), false);
     if (forced) {
@@ -123,6 +139,8 @@ TeamPool::TeamPool() {
                               : "passive",
                  cls ? ", class " : ", no measured class", cls ? cls->name : "");
 }
+
+int TeamPool::excluded_count() const { return static_cast<int>(std::count(excluded_.begin(), excluded_.end(), true)); }
 
 // On battery the pool parks (spinning costs power); looked at every 2 s, a file read per power supply
 void TeamPool::check_power(uint64_t now) {
@@ -160,23 +178,96 @@ void TeamPool::grow(int workers) {
 }
 
 void TeamPool::worker_main(int tid, uint32_t seen) {
+    if (hybrid_) {
+        worker_main_hybrid(tid, seen);
+        return;
+    }
     for (;;) {
         const bool parked = wait_change(go_, seen, shared_.budget_us.load(std::memory_order_relaxed), shared_);
         seen = go_.v.load(std::memory_order_acquire);
         if (stop_.load(std::memory_order_acquire)) return;
         // Not in this call's team: the master does not wait for this worker
         if (tid >= static_cast<int>(seen & 0xffu)) continue;
-        if (parked) {
-            const uint64_t lat = (now_ns() - shared_.t_publish_ns) / 1000;
-            uint32_t cur = shared_.wake_us.load(std::memory_order_relaxed);
-            const uint32_t v = static_cast<uint32_t>(lat > 0xffffffffu ? 0xffffffffu : lat);
-            while (v > cur && !shared_.wake_us.compare_exchange_weak(cur, v, std::memory_order_relaxed)) {
-            }
-        }
+        if (parked) record_wake_us(shared_);
         Team t(tid, shared_);
         fn_(ctx_, t);
         barrier_arrive(shared_.join, shared_.n, shared_);
     }
+}
+
+void TeamPool::worker_main_hybrid(int tid, uint32_t seen) {
+    bool skip_spin = false;
+    for (;;) {
+        const uint32_t spin = skip_spin ? 0u : shared_.budget_us.load(std::memory_order_relaxed);
+        const bool parked = wait_change(go_, seen, spin, shared_);
+        seen = go_.v.load(std::memory_order_acquire);
+        if (stop_.load(std::memory_order_acquire)) return;
+        if (tid >= static_cast<int>(seen & 0xffu)) {
+            skip_spin = true;
+            continue;
+        }
+        const uint64_t a = assign_[static_cast<size_t>(tid)].load(std::memory_order_relaxed);
+        if (static_cast<uint32_t>(a >> 32) != (seen >> 8)) {
+            skip_spin = true;
+            continue;
+        }
+        skip_spin = false;
+        if (parked) record_wake_us(shared_);
+        const int rank = static_cast<int>(a & 0xffffffffu);
+        Team t(rank, shared_);
+        fn_(ctx_, t);
+        if (shared_.track_arrival) shared_.arrival[rank] = static_cast<int64_t>(now_ns());
+        barrier_arrive(shared_.join, shared_.n, shared_);
+    }
+}
+
+int TeamPool::assign_ranks(int requested_n, uint32_t gen_id) {
+    rank_tid_[0] = 0;
+    int active_n = 1;
+    const uint64_t tag = static_cast<uint64_t>(gen_id) << 32;
+    for (int tid = 1; tid < requested_n; ++tid) {
+        if (excluded_[static_cast<size_t>(tid)]) {
+            assign_[static_cast<size_t>(tid)].store(0, std::memory_order_relaxed);
+            continue;
+        }
+        const int rank = active_n++;
+        rank_tid_[static_cast<size_t>(rank)] = tid;
+        assign_[static_cast<size_t>(tid)].store(tag | static_cast<uint32_t>(rank), std::memory_order_relaxed);
+    }
+    return active_n;
+}
+
+void TeamPool::watch_stragglers(int active_n) {
+    // Not detector_.reprobe(): the detector is rebuilt when the team shrinks, so the pool counts the calls itself
+    if (any_excluded_ && ++calls_excluded_ >= straggler_params_.reprobe_calls) {
+        excluded_.fill(false);
+        any_excluded_ = false;
+        calls_excluded_ = 0;
+        detector_members_ = 0;
+        return;
+    }
+    if (!shared_.track_arrival || active_n < 2) return;
+    if (detector_members_ != active_n) {
+        detector_ = StragglerDetector(active_n, straggler_params_);
+        active_.assign(static_cast<size_t>(active_n), true);
+        detector_members_ = active_n;
+    }
+    const int rank = detector_.on_call(shared_.arrival, active_);
+    if (rank <= 0) return;
+    excluded_[static_cast<size_t>(rank_tid_[static_cast<size_t>(rank)])] = true;
+    any_excluded_ = true;
+    calls_excluded_ = 0;
+    std::fprintf(stderr, "cpu experts: member %d is a straggler, the team runs on %d threads\n", rank, active_n - 1);
+}
+
+void TeamPool::update_wait_budget() {
+    if (frozen_ || pure_passive_ || mode_ == 2) return;
+    // The controller also runs for a parked class: its calm decides whether the barriers inside a call may spin (30 us,
+    // which saves three futex round trips); under load they park at once like the passive wait
+    const uint32_t b = ctrl_.on_call(
+        {shared_.preempted.load(std::memory_order_relaxed), shared_.wake_us.load(std::memory_order_relaxed)});
+    shared_.incall_spin_us.store(ctrl_.calm_now() ? kInCallSpinUs : 0, std::memory_order_relaxed);
+    if (mode_ == 0 && !on_battery_) shared_.budget_us.store(b, std::memory_order_relaxed);
 }
 
 void TeamPool::run_impl(int n, void* ctx, Fn fn) {
@@ -187,9 +278,19 @@ void TeamPool::run_impl(int n, void* ctx, Fn fn) {
         fn(ctx, t);
         return;
     }
-    n = std::min(n, 255);  // the team size shares a word with the generation
+    n = std::min(n, kMaxTeam - 1);  // the team size shares a word with the generation (1..255)
     grow(n - 1);
-    shared_.n = n;
+    gen_ += 1u << 8;
+    if (gen_ == 0) gen_ = 1u << 8;  // reserve 0 for excluded slots in assign_
+    const int active_n = hybrid_ ? assign_ranks(n, gen_ >> 8) : n;
+    shared_.n = active_n;
+    shared_.track_arrival = hybrid_ && active_n >= 2;
+    if (active_n <= 1) {
+        Team t0(0, shared_);
+        fn(ctx, t0);
+        if (hybrid_) watch_stragglers(1);
+        return;
+    }
     ctx_ = ctx;
     fn_ = fn;
     for (auto& l : shared_.loop) l.store(0, std::memory_order_relaxed);
@@ -197,19 +298,14 @@ void TeamPool::run_impl(int n, void* ctx, Fn fn) {
     shared_.wake_us.store(0, std::memory_order_relaxed);
     shared_.t_publish_ns = now_ns();
     check_power(shared_.t_publish_ns);
-    gen_ += 1u << 8;
     go_.v.store(gen_ | static_cast<uint32_t>(n), std::memory_order_seq_cst);
     if (go_.waiters.load(std::memory_order_seq_cst) > 0) wake_all(go_);
     Team t0(0, shared_);
     fn(ctx, t0);
-    barrier_arrive(shared_.join, n, shared_);
-    if (frozen_ || pure_passive_ || mode_ == 2) return;
-    // The controller also runs for a parked class: its calm decides whether the barriers inside a call may spin (30 us,
-    // which saves three futex round trips); under load they park at once like the passive wait
-    const uint32_t b = ctrl_.on_call(
-        {shared_.preempted.load(std::memory_order_relaxed), shared_.wake_us.load(std::memory_order_relaxed)});
-    shared_.incall_spin_us.store(ctrl_.calm_now() ? kInCallSpinUs : 0, std::memory_order_relaxed);
-    if (mode_ == 0 && !on_battery_) shared_.budget_us.store(b, std::memory_order_relaxed);
+    if (shared_.track_arrival) shared_.arrival[0] = static_cast<int64_t>(now_ns());
+    barrier_arrive(shared_.join, active_n, shared_);
+    if (hybrid_) watch_stragglers(active_n);
+    update_wait_budget();
 }
 
 }  // namespace tona::cpu

@@ -16,8 +16,12 @@ add_library(tona_model ${PROJECT_SOURCE_DIR}/gguf/gguf.cpp ${PROJECT_SOURCE_DIR}
     ${CMAKE_CURRENT_LIST_DIR}/arch.cpp ${CMAKE_CURRENT_LIST_DIR}/binder.cpp ${CMAKE_CURRENT_LIST_DIR}/blocks.cpp
     ${CMAKE_CURRENT_LIST_DIR}/model_registry.cpp ${PROJECT_SOURCE_DIR}/gguf/tokenizer.cpp
     ${PROJECT_SOURCE_DIR}/gguf/pretok_pixtral.cpp ${PROJECT_SOURCE_DIR}/base/mem_pressure.cpp
+    ${PROJECT_SOURCE_DIR}/base/core_layout.cpp
     ${PROJECT_SOURCE_DIR}/base/progress.cpp ${TONA_ROWS_SOURCE})
 target_include_directories(tona_model PUBLIC ${PROJECT_SOURCE_DIR})
+if(TONA_THREAD_LIB)
+    target_link_libraries(tona_model PUBLIC ${TONA_THREAD_LIB})
+endif()
 # The reference must match ggml bit for bit: no FMA contraction
 if(NOT MSVC)
     set_source_files_properties(${PROJECT_SOURCE_DIR}/gguf/quant.cpp ${PROJECT_SOURCE_DIR}/gguf/quant_iq1.cpp

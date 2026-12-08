@@ -73,6 +73,7 @@ tona_unit_test(cpu_experts_avx2 SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_cpu
 add_executable(test_cpu_experts ${CMAKE_CURRENT_LIST_DIR}/tests/test_cpu_experts.cpp)
 target_link_libraries(test_cpu_experts PRIVATE tona_cpu)
 tona_unit_test(stall_guard SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_stall_guard.cpp)
+tona_unit_test(cpu_straggler SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_cpu_straggler.cpp)
 tona_unit_test(cpu_wait_budget SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_cpu_wait_budget.cpp)
 tona_unit_test(cpu_wait_class SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_cpu_wait_class.cpp LIBS tona_cpu)
 if(NOT MSVC AND NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
