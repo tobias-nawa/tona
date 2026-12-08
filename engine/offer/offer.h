@@ -76,11 +76,12 @@ struct Remark {  // one line of "strong in" or "weak in"
 
 struct Rate {
     uint32_t context_tokens = 0;        // prompt tokens before the measured pass
-    std::optional<double> decode_tps;   // generated tokens per second
+    std::optional<double> decode_tps;   // generated tokens per second (per agent)
     std::optional<double> prefill_tps;  // prompt tokens per second
     Basis basis = Basis::None;
     Text note;  // what was measured (code, drafter)
     std::string source;
+    int agents = 1;  // concurrent agents for this measurement
 };
 
 struct License {

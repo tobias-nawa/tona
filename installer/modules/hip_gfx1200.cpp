@@ -82,15 +82,22 @@ constexpr double REFERENCE_DRIVE_GBS = 2.65;
 // 8 of 256 experts, so experts 34.1 B and the rest 1.9 B; at 4.82 bit/weight (21.7 GB) that is dense 1.17 GB, experts
 // 20.5 GB, 0.64 GB read. Bolt: 74 B, 9 B active, 9 of 512 experts at 2.06 bit/weight: experts 66.2 B = 17.05 GB of its
 // 22.0 GB, dense 4.97 GB, 0.30 GB read.
+// Measured single-agent accepted tokens/pass (`tpp`) with the default drafter (Issue #4 for Coder MTP; 2026-12-07
+// RX 9060 XT final sweep E2E/w1 ratios for Ornith, Qwen4, Bolt, Inkling; 1.0 for models without a drafter).
 struct ModelBytes {
     const char* id;
     Traffic traffic;
+    double tokens_per_pass;
 };
 constexpr ModelBytes MODEL_BYTES[] = {
-    {"coder-iq1_m", {3.52, 0.98, 25.2, KV_READ_CODER}}, {"ornith-1.5-35b-a3b", {1.17, 0.64, 20.5, KV_ORNITH}},
-    {"qwen4-35b-a3b", {2.10, 0.64, 18.1, 20e3}},        {"nemotron-bolt-74b-a9b-24gb", {4.97, 0.30, 17.05, KV_BOLT}},
-    {"inkling-2-mini-iq3_s", {1.50, 0.62, 9.93, 24e3}}, {"kolibri-1.1-iq2_xs", {1.54, 0.35, 19.8, 20e3}},
-    {"kolibri-1.1-q4_k_m", {2.00, 0.70, 43.50, 20e3}},  {"ministral-3-14b", {8.24, 0.0, 0.0, 160e3}},
+    {"coder-iq1_m", {3.52, 0.98, 25.2, KV_READ_CODER}, 3.2},
+    {"ornith-1.5-35b-a3b", {1.17, 0.64, 20.5, KV_ORNITH}, 2.0},
+    {"qwen4-35b-a3b", {2.10, 0.64, 18.1, 20e3}, 2.1},
+    {"nemotron-bolt-74b-a9b-24gb", {4.97, 0.30, 17.05, KV_BOLT}, 2.8},
+    {"inkling-2-mini-iq3_s", {1.50, 0.62, 9.93, 24e3}, 1.8},
+    {"kolibri-1.1-iq2_xs", {1.54, 0.35, 19.8, 20e3}, 1.0},
+    {"kolibri-1.1-q4_k_m", {2.00, 0.70, 43.50, 20e3}, 1.0},
+    {"ministral-3-14b", {8.24, 0.0, 0.0, 160e3}, 1.0},
 };
 constexpr const char* CURVE_MODEL = "coder-iq1_m";  // the model the pin step above was measured with
 
@@ -153,16 +160,23 @@ Machine machine_of(const Hardware& h, const Settings& s, const Gpu* g, const std
     return m;
 }
 
-Anchor reference_anchor(const offer::ModelCard& card, const offer::Rate& r, const std::string& model) {
+Anchor reference_anchor(const offer::ModelCard& card, const offer::Rate& r, const ModelBytes& bytes) {
     Anchor a;
-    const double ref_fast = std::max(0.0, REFERENCE_VRAM_LIMIT_GB - model_memory_of(model).vram_base_gb - VRAM_SEQ_GB);
+    const double ref_fast =
+        std::max(0.0, REFERENCE_VRAM_LIMIT_GB - model_memory_of(bytes.id).vram_base_gb - VRAM_SEQ_GB);
     a.machine = {315, 32, ref_fast, REFERENCE_RAM_FOR_EXPERTS_GB, REFERENCE_RAM_GBS, REFERENCE_DRIVE_GBS, 1, 1};
     a.decode = r.decode_tps.value_or(0), a.prefill = r.prefill_tps.value_or(0), a.context_tokens = r.context_tokens;
     a.label = MEASURED_SETUP;
-    // Collect full-tile (>= 4K) RX 9060 XT prefill rates from offer.json (skipping CUDA RTX rows and tiny 512p tiles).
-    for (const offer::Rate& pt : card.rates)
-        if (pt.context_tokens >= 4096 && pt.prefill_tps && *pt.prefill_tps > 0 && !pt.note.contains("RTX"))
+    a.tokens_per_pass = bytes.tokens_per_pass;
+    // Collect full-tile (>= 4K, 1-agent) RX 9060 XT prefill rates and any measured multi-agent decode rates from
+    // offer.json (skipping CUDA RTX rows and tiny 512p tiles).
+    for (const offer::Rate& pt : card.rates) {
+        if (pt.note.contains("RTX")) continue;
+        if (pt.agents == 1 && pt.context_tokens >= 4096 && pt.prefill_tps && *pt.prefill_tps > 0)
             a.prefill_anchors.push_back({pt.context_tokens, *pt.prefill_tps});
+        if (pt.agents > 1 && pt.decode_tps && *pt.decode_tps > 0)
+            a.agent_anchors.push_back({pt.agents, pt.context_tokens, *pt.decode_tps, 0.0});
+    }
     return a;
 }
 
@@ -233,7 +247,7 @@ public:
         Machine m = machine_of(h, s, g, model);
         const bool unpinned = model == CURVE_MODEL && s.ram_gb - kv_gb(s) < PIN_ALL_GB;
         if (unpinned) m.decode_factor = UNPINNED_DECODE, m.prefill_factor = UNPINNED_PREFILL;
-        const Anchor a = reference_anchor(*card, *r, model);
+        const Anchor a = reference_anchor(*card, *r, *bytes);
         project(a, m, bytes->traffic, g && reference_class(h, *g), e);
         project_load(a, m, bytes->traffic, {s.seqs, static_cast<double>(s.ctx)}, e);
         const double mb_s = disk_mb_s(h);
