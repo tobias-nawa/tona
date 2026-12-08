@@ -83,9 +83,7 @@ export class ChatView {
   }
 
   stop() {
-    if (!this.controller) {
-      return false;
-    }
+    if (!this.controller) return false;
     this.abortedByUser = true;
     this.sendQueuedNow = false;
     this.controller.abort();
@@ -137,9 +135,7 @@ export class ChatView {
   }
 
   sendNow() {
-    if (!this.queue.hasItems()) {
-      return;
-    }
+    if (!this.queue.hasItems()) return;
     if (this.controller) {
       this.sendQueuedNow = true;
       this.abortedByUser = false;
@@ -147,9 +143,7 @@ export class ChatView {
       return;
     }
     const next = this.queue.shift();
-    if (next) {
-      this.sendContent(next.content, next.attachments);
-    }
+    if (next) this.sendContent(next.content, next.attachments);
   }
 
   cancelQueued() {
@@ -186,6 +180,8 @@ export class ChatView {
       onToggleScope: chatId ? (sc) => api.setMessageScope(chatId, idx, sc).then(() => true, (e) => (this.notice(e.message), false)) : null,
       onToggleAttachmentScope: chatId ? (ai, sc) => api.setAttachmentScope(chatId, idx, ai, sc).then(() => true, (e) => (this.notice(e.message), false)) : null,
       onOpenSource: (id) => this.cb.openSource?.(id),
+      onOpenDocument: (id, page) => this.cb.openDocument?.(id, page),
+      onOpenNote: (path) => this.cb.openNote?.(path),
       onWebSettings: () => this.cb.onWebSettings?.(),
       onNotice: (m) => this.notice(m),
     };
@@ -333,6 +329,8 @@ export class ChatView {
       promptContent: content,
       promptAttachments: attachments,
       autoSummarized: Boolean(opts.autoSummarized),
+      onOpenDocument: (docId, page) => this.cb.openDocument?.(docId, page),
+      onOpenNote: (path) => this.cb.openNote?.(path),
     }, this.thinkLabels, () => this.scroll());
     try {
       await send(id, content, controller.signal, (name, data) => this.event(state, name, data), attachments, { force: Boolean(opts.force), reasoningEffort: this.cb.getThinkingEffort?.() || "" });
@@ -389,20 +387,14 @@ export class ChatView {
   }
 
   async afterStream(id, sendNow, manualStop, keepCard) {
-    if (keepCard || this.activeChatId !== id || !this.queue.hasItems()) {
-      return;
-    }
+    if (keepCard || this.activeChatId !== id || !this.queue.hasItems()) return;
     if (manualStop) {
-      if (this.input.value === "") {
-        this.cancelQueued();
-      }
+      if (this.input.value === "") this.cancelQueued();
       return;
     }
     if (sendNow || !manualStop) {
       const next = this.queue.shift();
-      if (next) {
-        await this.sendContent(next.content, next.attachments);
-      }
+      if (next) await this.sendContent(next.content, next.attachments);
     }
   }
 

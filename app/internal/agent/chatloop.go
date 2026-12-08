@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/tobias-nawa/tona/app/internal/canvas"
@@ -42,6 +43,7 @@ func (r *ChatRunner) Run(ctx context.Context, chat string, history []engine.Mess
 	var text, reasoning strings.Builder
 	var ran []chats.Ran
 	var webSources []chats.WebSource
+	var citations []chats.Citation
 	answer := chats.Message{Role: "assistant"}
 	calls := 0
 	for step := 0; step < MaxSteps; step++ {
@@ -72,13 +74,15 @@ func (r *ChatRunner) Run(ctx context.Context, chat string, history []engine.Mess
 			convo = append(convo, engine.Message{Role: "tool", Content: res.Text, ToolCallID: c.ID})
 			ran = append(ran, chats.Ran{Text: res.Summary, Failed: res.Failed, AutoApproved: res.AutoApproved})
 			webSources = appendUniqueSources(webSources, res.Sources)
+			citations = appendUniqueCitations(citations, res.Citations, maxDocCitations)
 		}
 		if step == MaxSteps-1 {
 			answer.Stopped = true
 			text.WriteString(fmt.Sprintf("\n\nI stopped after %d steps.", MaxSteps))
 		}
 	}
-	answer.Content, answer.Reasoning, answer.Ran, answer.Sources = text.String(), reasoning.String(), ran, webSources
+	answer.Content, answer.Reasoning, answer.Ran, answer.Sources, answer.Citations =
+		text.String(), reasoning.String(), ran, webSources, citations
 	if len(answer.Content) > chats.MaxContent {
 		answer.Content = answer.Content[:chats.MaxContent]
 		answer.Stopped = true
@@ -100,6 +104,9 @@ func runChatTool(ctx context.Context, tools *Canvas, c engine.ToolCall, calls in
 	}
 	if len(res.Sources) > 0 {
 		payload["sources"] = res.Sources
+	}
+	if len(res.Citations) > 0 {
+		payload["citations"] = res.Citations
 	}
 	if res.ScheduleChanged {
 		payload["schedule_changed"] = true
@@ -123,4 +130,33 @@ func appendUniqueSources(dst, add []chats.WebSource) []chats.WebSource {
 		}
 	}
 	return dst
+}
+
+func appendUniqueCitations(dst, add []chats.Citation, limit int) []chats.Citation {
+	if len(add) == 0 || (limit > 0 && len(dst) >= limit) {
+		return dst
+	}
+	seen := make(map[string]bool, len(dst))
+	for _, c := range dst {
+		seen[citationKey(c)] = true
+	}
+	for _, c := range add {
+		if c.Kind == "" || c.ID == "" {
+			continue
+		}
+		k := citationKey(c)
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		dst = append(dst, c)
+		if limit > 0 && len(dst) >= limit {
+			break
+		}
+	}
+	return dst
+}
+
+func citationKey(c chats.Citation) string {
+	return c.Kind + "\x00" + c.ID + "\x00" + strconv.Itoa(c.Page)
 }

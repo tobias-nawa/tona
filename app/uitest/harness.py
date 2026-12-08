@@ -11,6 +11,7 @@ the picture and a diff next to the baseline in `work/ui-failures/`.
 from __future__ import annotations
 
 import base64
+import json
 import os
 import subprocess
 import sys
@@ -107,6 +108,10 @@ class Fixture:
             method="POST",
         )
         urllib.request.urlopen(req, timeout=10).read()
+
+    def seed_cited_chat(self) -> dict[str, str]:
+        req = urllib.request.Request(f"http://127.0.0.1:{self.control}/seed-cited-chat", method="POST")
+        return json.loads(urllib.request.urlopen(req, timeout=10).read().decode("utf-8"))
 
     def close(self) -> None:
         if self.proc.poll() is None:

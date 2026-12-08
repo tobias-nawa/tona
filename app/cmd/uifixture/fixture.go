@@ -227,7 +227,7 @@ func startFixture(dir string, port, ctlPort, enginePort int) (*runningFixture, e
 	schedApprovals := &schedule.Approvals{}
 	jobExec := &schedule.Executor{Store: ws.sched, Engine: core.client, Notes: core.notes, Documents: core.docs}
 	chatAgent := &agent.ChatRunner{
-		Engine: core.client, Canvas: ws.sheets, Sources: ws.files,
+		Engine: core.client, Canvas: ws.sheets, Sources: ws.files, Documents: core.docs,
 		Web: ws.webSvc, Schedule: ws.sched, ScheduleApprovals: schedApprovals,
 	}
 	runner := &agent.Runner{
@@ -244,7 +244,10 @@ func startFixture(dir string, port, ctlPort, enginePort int) (*runningFixture, e
 		Version: "1.0.0", StatePath: stateJSONPath,
 	}))
 	fx.appSrv.Addr = fmt.Sprintf("127.0.0.1:%d", b.appPort)
-	fx.ctlSrv = controlServer(strconv.Itoa(b.ctlPort), stateFile, ws.batch.folder, stateJSONPath, b.eng)
+	fx.ctlSrv = controlServer(controlOpts{
+		port: strconv.Itoa(b.ctlPort), stateFile: stateFile, batchFolder: ws.batch.folder,
+		stateJSON: stateJSONPath, eng: b.eng, store: core.chats, docs: core.docs,
+	})
 	go serveQuiet(fx.ctlSrv, b.ctlLn)
 	go serveQuiet(fx.appSrv, b.appLn)
 	ok = true

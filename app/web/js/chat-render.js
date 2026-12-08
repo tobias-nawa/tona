@@ -3,6 +3,7 @@
 // DOM node builders for chat turns, thinking blocks, and prefill indicators (strict CSP, DOM only).
 import { assistantActions, userActions } from "./chat-actions.js";
 import { linkTimeMarks } from "./chat-marks.js";
+import { renderCitations } from "./citations.js";
 import { renderSentChips } from "./composer-attach.js";
 import { renderMarkdown } from "./markdown.js";
 import { decorateAutoRanLine, renderWebSources } from "./web-approval.js";
@@ -55,7 +56,10 @@ function messageBody(m, streaming, opts) {
   if (m.role === "assistant" && !streaming) {
     const body = el("div", "md");
     body.dir = "auto";
-    body.append(renderMarkdown(m.content || "", EMPTY_LINKS, () => {}));
+    body.append(renderMarkdown(m.content || "", EMPTY_LINKS, () => {}, {
+      onOpenDocument: opts.onOpenDocument,
+      onOpenNote: opts.onOpenNote,
+    }));
     if (opts.marks && opts.marks.can()) {
       linkTimeMarks(body, opts.marks.jump);
     }
@@ -110,6 +114,25 @@ function appendRanLines(li, ran, opts) {
   }
 }
 
+function appendMessageExtras(li, m, streaming, opts) {
+  if (!streaming && m.citations?.length) {
+    const strip = renderCitations(m.citations, opts);
+    if (strip) {
+      li.append(strip);
+    }
+  }
+  if (!streaming && m.sources?.length) {
+    li.append(renderWebSources(m.sources, opts.onOpenSource));
+  }
+  if (m.stopped) {
+    li.append(el("span", "cut", "Stopped before the end."));
+  }
+  const actions = messageActionRow(m, opts);
+  if (actions) {
+    li.append(actions);
+  }
+}
+
 // messageNode builds one message; the answer node keeps references to update it while it streams.
 export function messageNode(m, opts = {}) {
   const li = el("li", `msg ${m.role}${m.scope === "local" ? " is-local" : ""}`);
@@ -127,15 +150,6 @@ export function messageNode(m, opts = {}) {
     li.append(parts.prefill);
   }
   li.append(parts.text);
-  if (m.sources?.length && !streaming) {
-    li.append(renderWebSources(m.sources, opts.onOpenSource));
-  }
-  if (m.stopped) {
-    li.append(el("span", "cut", "Stopped before the end."));
-  }
-  const actions = messageActionRow(m, opts);
-  if (actions) {
-    li.append(actions);
-  }
+  appendMessageExtras(li, m, streaming, opts);
   return parts;
 }

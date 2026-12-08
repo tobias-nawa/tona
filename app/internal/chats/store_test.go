@@ -151,3 +151,47 @@ func TestTitleFrom(t *testing.T) {
 		t.Errorf("one long word: %q", got)
 	}
 }
+
+func TestCitationsPersistAndRemainOptional(t *testing.T) {
+	s, dir := open(t)
+	c, err := s.Create("Cited chat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cites := []Citation{
+		{Kind: "document", ID: "doc_0123456789abcdef", Title: "Electricity Invoice March 2025", Page: 2},
+		{Kind: "note", ID: "Home/Garden", Title: "Home/Garden"},
+	}
+	if _, err := s.Append(c.ID,
+		Message{Role: "user", Content: "Summarize invoice and garden note"},
+		Message{Role: "assistant", Content: "Done.", Citations: cites},
+		Message{Role: "assistant", Content: "Plain reply."},
+	); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := reopened.Get(c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Messages) != 3 || len(got.Messages[1].Citations) != 2 {
+		t.Fatalf("persisted citations missing: %+v", got.Messages)
+	}
+	if got.Messages[1].Citations[0] != cites[0] || got.Messages[1].Citations[1] != cites[1] {
+		t.Fatalf("citations mismatch: got %+v, want %+v", got.Messages[1].Citations, cites)
+	}
+	if len(got.Messages[2].Citations) != 0 {
+		t.Fatalf("plain message must have no citations: %+v", got.Messages[2].Citations)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, c.ID+".json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Plain messages omit "citations" due to omitempty.
+	if strings.Count(string(raw), `"citations"`) != 1 {
+		t.Fatalf("expected exactly one citations field in JSON: %s", raw)
+	}
+}

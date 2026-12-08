@@ -5,10 +5,20 @@ package agent
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 
+	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/documents"
 	"github.com/tobias-nawa/tona/app/internal/engine"
+)
+
+const maxDocCitations = 12
+
+var (
+	validDocID       = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+	docLabelReplacer = strings.NewReplacer("[", "(", "]", ")", "\r", " ", "\n", " ")
 )
 
 func queryDocumentsTool() engine.Tool {
@@ -20,6 +30,51 @@ func queryDocumentsTool() engine.Tool {
 			Parameters:  documents.BuildQueryPlanJSONSchema(),
 		},
 	}
+}
+
+func cleanDocTitle(title, fallback string) string {
+	clean := strings.TrimSpace(docLabelReplacer.Replace(title))
+	if clean == "" {
+		return fallback
+	}
+	return clean
+}
+
+func docCitationLink(title, docID string, page int) string {
+	label := cleanDocTitle(title, docID)
+	if validDocID.MatchString(docID) {
+		return fmt.Sprintf("[%s, p. %d](/api/documents/%s#page=%d)", label, page, docID, page)
+	}
+	return fmt.Sprintf("%s (p. %d)", label, page)
+}
+
+func extractDocCitations(rows []documents.QueryResultRow, limit int) []chats.Citation {
+	if len(rows) == 0 || limit <= 0 {
+		return nil
+	}
+	seen := make(map[string]bool, min(len(rows), limit))
+	out := make([]chats.Citation, 0, min(len(rows), limit))
+	for _, r := range rows {
+		if !validDocID.MatchString(r.DocID) {
+			continue
+		}
+		page := max(1, r.Page)
+		key := r.DocID + "#" + strconv.Itoa(page)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, chats.Citation{
+			Kind:  "document",
+			ID:    r.DocID,
+			Title: cleanDocTitle(r.Title, r.DocID),
+			Page:  page,
+		})
+		if len(out) >= limit {
+			break
+		}
+	}
+	return out
 }
 
 func (c *Canvas) queryDocuments(raw string) Result {
@@ -51,11 +106,12 @@ func (c *Canvas) queryDocuments(raw string) Result {
 		limit := min(len(res.Rows), 40)
 		for _, r := range res.Rows[:limit] {
 			page := max(1, r.Page)
+			link := docCitationLink(r.Title, r.DocID, page)
 			if r.Snippet != "" {
-				fmt.Fprintf(&sb, "- [%s (%s, page %d)]: %s\n", r.Title, r.DocID, page, r.Snippet)
+				fmt.Fprintf(&sb, "- %s: %s\n", link, r.Snippet)
 			} else {
-				fmt.Fprintf(&sb, "- %s | %s | %s %s | [%s (%s, page %d)]\n",
-					r.DocDate, r.Sender, r.Value, r.Currency, r.Title, r.DocID, page)
+				fmt.Fprintf(&sb, "- %s | %s | %s %s | %s\n",
+					r.DocDate, r.Sender, r.Value, r.Currency, link)
 			}
 			if sj := documents.CompactStructuredPreview(r.StructuredJSON, 1024); sj != "" {
 				fmt.Fprintf(&sb, "  structured: %s\n", sj)
@@ -66,7 +122,8 @@ func (c *Canvas) queryDocuments(raw string) Result {
 		}
 	}
 	return Result{
-		Text:    sb.String(),
-		Summary: fmt.Sprintf("Queried documents (%d rows)", len(res.Rows)),
+		Text:      sb.String(),
+		Summary:   fmt.Sprintf("Queried documents (%d rows)", len(res.Rows)),
+		Citations: extractDocCitations(res.Rows, maxDocCitations),
 	}
 }

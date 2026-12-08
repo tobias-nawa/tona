@@ -8,6 +8,7 @@
 // italic, links. The link rules match internal/notes/links.go: the link text holds no brackets, and fenced code and code
 // spans hide their content.
 
+import { buildDocLinkChip, buildNoteLinkChip, parseDocLink, parseNoteLink } from "./citations.js";
 import { highlightCode } from "./code-highlight.js";
 
 const MAX_LABEL = 800;
@@ -169,6 +170,14 @@ function linkNode(link, ctx, depth) {
     open.title = `Open ${href} in a new tab`;
     box.append(...inner, " ", open);
     return [box];
+  }
+  const docTarget = ctx.onOpenDocument && parseDocLink(link.dest);
+  if (docTarget) {
+    return [buildDocLinkChip(inner, docTarget, ctx.onOpenDocument)];
+  }
+  const noteTarget = ctx.onOpenNote && parseNoteLink(link.dest);
+  if (noteTarget) {
+    return [buildNoteLinkChip(inner, noteTarget, ctx.onOpenNote)];
   }
   const target = ctx.links.get(link.dest);
   if (target && target.path) {
@@ -469,10 +478,10 @@ function blockAt(lines, i, ctx, depth) {
 }
 
 // renderMarkdown returns a fragment for text. links maps a link destination to {path, exists} for the links that
-// name another note; open(path) is called when one is clicked.
-export function renderMarkdown(text, links, open) {
+// name another note; open(path) is called when one is clicked. handlers may provide onOpenDocument and onOpenNote.
+export function renderMarkdown(text, links, open, handlers = {}) {
   const frag = document.createDocumentFragment();
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
-  frag.append(...blocks(lines, { links, open }, 0));
+  frag.append(...blocks(lines, { links, open, onOpenDocument: handlers.onOpenDocument, onOpenNote: handlers.onOpenNote }, 0));
   return frag;
 }

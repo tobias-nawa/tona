@@ -189,6 +189,19 @@ function buildLineItemsTable(items) {
   return tbl;
 }
 
+// focusCitedPage scrolls the cited document page card into view inside the Documents detail pane (#639).
+export function focusCitedPage(box, page) {
+  if (!box || !page) {
+    return;
+  }
+  const target = box.querySelector(`.doc-page[data-page="${Number(page)}"]`) || box.querySelector(".doc-page");
+  if (!target || typeof target.scrollIntoView !== "function") {
+    return;
+  }
+  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+  target.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "nearest" });
+}
+
 function buildLineItemRow(it) {
   const tr = document.createElement("tr");
   const amt = `${Number(it.amount || 0).toFixed(2)} ${it.currency || ""}`.trim();

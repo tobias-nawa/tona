@@ -86,6 +86,8 @@ func (e *fakeEngine) set(state string) error {
 			streamOverflow(w, r, state == "overflow-hard")
 		} else if handleUXPolishChat(w, r) {
 			return
+		} else if handleCitationsChat(w, r) {
+			return
 		} else if e.handleChartChat(w, r) {
 			return
 		} else if handleWebChat(w, r) {
@@ -207,15 +209,20 @@ func run(dir string, port, ctlPort, enginePort int) error {
 	return nil
 }
 
-func controlServer(ctlPort, stateFile, batchFolder, stateJSONPath string, eng *fakeEngine) *http.Server {
-	return &http.Server{Addr: "127.0.0.1:" + ctlPort, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+func controlServer(o controlOpts) *http.Server {
+	seedCited := seedCitedChatHandler(o.store, o.docs)
+	return &http.Server{Addr: "127.0.0.1:" + o.port, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/seed-cited-chat" {
+			seedCited(w, r)
+			return
+		}
 		if r.URL.Path == "/batch-folder" {
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-			_, _ = w.Write([]byte(batchFolder))
+			_, _ = w.Write([]byte(o.batchFolder))
 			return
 		}
 		if r.URL.Path == "/models" {
-			if err := os.WriteFile(stateFile, []byte(r.URL.Query().Get("state")), 0o600); err != nil {
+			if err := os.WriteFile(o.stateFile, []byte(r.URL.Query().Get("state")), 0o600); err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 			}
 			return
@@ -224,12 +231,12 @@ func controlServer(ctlPort, stateFile, batchFolder, stateJSONPath string, eng *f
 			ver := r.URL.Query().Get("version")
 			avail := r.URL.Query().Get("available") == "1"
 			body := fmt.Sprintf(`{"available":%t,"version":%q,"current":"1.0.0"}`, avail, ver)
-			if err := os.WriteFile(stateJSONPath, []byte(body), 0o600); err != nil {
+			if err := os.WriteFile(o.stateJSON, []byte(body), 0o600); err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 			}
 			return
 		}
-		if err := eng.set(r.URL.Query().Get("state")); err != nil {
+		if err := o.eng.set(r.URL.Query().Get("state")); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
 	})}
