@@ -15,6 +15,8 @@
 #elif defined(__linux__) && (defined(__x86_64__) || defined(__i386__))
 #include <cpuid.h>
 #include <sched.h>
+
+#include <thread>
 #endif
 
 namespace tona::core_layout {
@@ -44,24 +46,31 @@ int detect_x86_hybrid_cores() {
     CPU_ZERO(&orig);
     if (sched_getaffinity(0, sizeof(orig), &orig) != 0) return 0;
 
+    // Run affinity hops on a short-lived worker thread so the caller is never migrated onto the last E-core
     std::vector<LogicalCpu> cpus;
-    for (int i = 0; i < CPU_SETSIZE; ++i) {
-        if (!CPU_ISSET(i, &orig)) continue;
-        cpu_set_t one;
-        CPU_ZERO(&one);
-        CPU_SET(i, &one);
-        if (sched_setaffinity(0, sizeof(one), &one) != 0) continue;
-        __cpuid_count(0x1a, 0, eax, ebx, ecx, edx);
-        const long core_type = static_cast<long>((eax >> 24) & 0xffu);
-        if (core_type == 0) continue;
-        const std::string base = "/sys/devices/system/cpu/cpu" + std::to_string(i);
-        long package = 0;
-        long core = i;
-        read_long(base + "/topology/physical_package_id", package);
-        read_long(base + "/topology/core_id", core);
-        cpus.push_back({static_cast<int>(package), static_cast<int>(core), core_type});
-    }
-    sched_setaffinity(0, sizeof(orig), &orig);
+    std::thread probe([&orig, &cpus] {
+        for (int i = 0; i < CPU_SETSIZE; ++i) {
+            if (!CPU_ISSET(i, &orig)) continue;
+            cpu_set_t one;
+            CPU_ZERO(&one);
+            CPU_SET(i, &one);
+            if (sched_setaffinity(0, sizeof(one), &one) != 0) continue;
+            unsigned pa = 0;
+            unsigned pb = 0;
+            unsigned pc = 0;
+            unsigned pd = 0;
+            __cpuid_count(0x1a, 0, pa, pb, pc, pd);
+            const long core_type = static_cast<long>((pa >> 24) & 0xffu);
+            if (core_type == 0) continue;
+            const std::string base = "/sys/devices/system/cpu/cpu" + std::to_string(i);
+            long package = 0;
+            long core = i;
+            read_long(base + "/topology/physical_package_id", package);
+            read_long(base + "/topology/core_id", core);
+            cpus.push_back({static_cast<int>(package), static_cast<int>(core), core_type});
+        }
+    });
+    probe.join();
     return performance_cores(cpus);
 }
 #endif
