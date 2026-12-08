@@ -93,7 +93,7 @@ func (l *linuxNotifier) Send(ctx context.Context, n Notification) (string, error
 		}
 	}
 	if _, err := l.lookPath("notify-send"); err == nil {
-		args := []string{"--app-name", l.appName, "--", n.Title, n.Body}
+		args := []string{"--app-name", l.appName, "--", n.Title, escapeNotifyBody(n.Body)}
 		if _, err := l.run(ctx, "notify-send", args...); err != nil {
 			return "", fmt.Errorf("notify-send: %w", err)
 		}
@@ -190,9 +190,20 @@ func formatGDBusNotifyArgs(appName string, n Notification) []string {
 		"--method", "org.freedesktop.Notifications.Notify",
 		"--",
 		gvariantString(appName), "0", "tona",
-		gvariantString(n.Title), gvariantString(n.Body),
+		gvariantString(n.Title), gvariantString(escapeNotifyBody(n.Body)),
 		actionsArg, `{'urgency': <byte 1>}`, "-1",
 	}
+}
+
+var pangoBodyEscaper = strings.NewReplacer(
+	"&", "&amp;",
+	"<", "&lt;",
+	">", "&gt;",
+)
+
+// escapeNotifyBody neutralizes FreeDesktop Pango/HTML markup tags in notification bodies.
+func escapeNotifyBody(body string) string {
+	return pangoBodyEscaper.Replace(body)
 }
 
 func gvariantString(s string) string {

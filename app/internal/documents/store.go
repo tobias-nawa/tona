@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -153,12 +154,21 @@ func Open(root string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, dir := range []string{abs, filepath.Join(abs, "Inbox"), filepath.Join(abs, ".tona")} {
+	metaDir := filepath.Join(abs, ".tona")
+	for _, dir := range []string{abs, filepath.Join(abs, "Inbox"), metaDir} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return nil, err
 		}
 	}
-	dbPath := filepath.Join(abs, ".tona", "documents.db")
+	if runtime.GOOS != "windows" {
+		_ = os.Chmod(metaDir, 0o700)
+	}
+	dbPath := filepath.Join(metaDir, "documents.db")
+	f, err := os.OpenFile(dbPath, os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	_ = f.Close()
 	db, err := sql.Open("sqlite", dbPath+"?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)")
 	if err != nil {
 		return nil, err
@@ -172,7 +182,19 @@ func Open(root string) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("upgrade documents schema: %w", err)
 	}
+	chmodOwnerOnlyDB(dbPath)
 	return &Store{root: abs, db: db}, nil
+}
+
+func chmodOwnerOnlyDB(dbPath string) {
+	if runtime.GOOS == "windows" {
+		return
+	}
+	for _, p := range []string{dbPath, dbPath + "-wal", dbPath + "-shm"} {
+		if err := os.Chmod(p, 0o600); err != nil && !errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+	}
 }
 
 // Root returns the absolute path of the documents folder.

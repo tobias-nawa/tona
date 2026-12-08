@@ -10,10 +10,17 @@
 namespace tona::install {
 
 std::string unit_quote(const std::string& s) {
-    const bool plain = !s.empty() && s.find_first_of(" \t\"'\\%$;") == std::string::npos;
-    if (plain) return s;
-    std::string q = "\"";
+    // Strip CR, LF, and NUL so an install path cannot inject extra systemd directives.
+    std::string clean;
+    clean.reserve(s.size());
     for (const char c : s) {
+        if (c == '\r' || c == '\n' || c == '\0') continue;
+        clean += c;
+    }
+    const bool plain = !clean.empty() && clean.find_first_of(" \t\"'\\%$;") == std::string::npos;
+    if (plain) return clean;
+    std::string q = "\"";
+    for (const char c : clean) {
         if (c == '"' || c == '\\') q += '\\';
         if (c == '%' || c == '$') q += c;  // %% and $$ are the literal characters
         q += c;

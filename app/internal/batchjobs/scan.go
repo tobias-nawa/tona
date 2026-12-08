@@ -64,8 +64,12 @@ func ValidateFolder(folder string) (string, error) {
 }
 
 // ScanFolder enumerates matching files for task inside folder deterministically without modifying anything.
-// Symlinks escaping the validated root folder and hidden dot-directories are skipped.
+// Symlinks, special files, and hidden dot-directories are skipped.
 func ScanFolder(folder, task string) (string, []ScannedFile, error) {
+	return scanFolderLimit(folder, task, MaxFilesPerJob)
+}
+
+func scanFolderLimit(folder, task string, maxFiles int) (string, []ScannedFile, error) {
 	if !ValidTask(task) {
 		return "", nil, fmt.Errorf("unsupported task %q", task)
 	}
@@ -73,24 +77,42 @@ func ScanFolder(folder, task string) (string, []ScannedFile, error) {
 	if err != nil {
 		return "", nil, err
 	}
+	root, err := os.OpenRoot(rootReal)
+	if err != nil {
+		return "", nil, fmt.Errorf("folder cannot be opened: %w", err)
+	}
+	defer root.Close()
+
 	maxSize := maxFileBytesForTask(task)
 	var out []ScannedFile
-	walkErr := filepath.WalkDir(rootReal, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
+	walkErr := fs.WalkDir(root.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
+		if err != nil || rel == "." {
 			return nil
 		}
-		if p != rootReal && d.IsDir() && strings.HasPrefix(d.Name(), ".") {
-			return filepath.SkipDir
+		if d.Type()&fs.ModeSymlink != 0 {
+			return nil
 		}
-		if d.IsDir() || len(out) >= MaxFilesPerJob {
+		if d.IsDir() {
+			if strings.HasPrefix(d.Name(), ".") {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if len(out) >= maxFiles {
+			return fs.SkipAll
+		}
+		if d.Type() != 0 && !d.Type().IsRegular() {
 			return nil
 		}
 		if !matchesTaskExt(task, d.Name()) {
 			return nil
 		}
-		sf, ok := inspectCandidateFile(rootReal, p, maxSize)
+		sf, ok := inspectCandidateFile(root, rel, maxSize)
 		if ok {
 			out = append(out, sf)
+			if len(out) >= maxFiles {
+				return fs.SkipAll
+			}
 		}
 		return nil
 	})
@@ -101,20 +123,16 @@ func ScanFolder(folder, task string) (string, []ScannedFile, error) {
 	return rootReal, out, nil
 }
 
-func inspectCandidateFile(rootReal, p string, maxSize int64) (ScannedFile, bool) {
-	resolved, err := filepath.EvalSymlinks(p)
-	if err != nil || !isWithinRoot(rootReal, resolved) {
+func inspectCandidateFile(root *os.Root, rel string, maxSize int64) (ScannedFile, bool) {
+	f, info, err := openRegularInRoot(root, rel)
+	if err != nil {
 		return ScannedFile{}, false
 	}
-	info, err := os.Stat(resolved)
-	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > maxSize {
+	defer f.Close()
+	if info.Size() <= 0 || info.Size() > maxSize {
 		return ScannedFile{}, false
 	}
-	rel, err := filepath.Rel(rootReal, p)
-	if err != nil || strings.HasPrefix(rel, "..") {
-		return ScannedFile{}, false
-	}
-	sum, err := hashFileReadOnly(resolved, maxSize)
+	sum, err := hashReader(f, maxSize)
 	if err != nil {
 		return ScannedFile{}, false
 	}
@@ -125,17 +143,26 @@ func inspectCandidateFile(rootReal, p string, maxSize int64) (ScannedFile, bool)
 	}, true
 }
 
-// ReadFileSafe reads a file inside rootReal strictly read-only, rejecting traversal or symlink escapes.
-func ReadFileSafe(rootReal, relPath string, maxSize int64) ([]byte, error) {
-	resolved, err := ResolveFileSafe(rootReal, relPath)
+// OpenFileSafe opens a regular file strictly inside rootReal using os.OpenRoot, rejecting symlinks and special files.
+func OpenFileSafe(rootReal, relPath string) (*os.File, os.FileInfo, error) {
+	root, err := os.OpenRoot(rootReal)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	f, err := os.Open(resolved)
+	defer root.Close()
+	return openRegularInRoot(root, relPath)
+}
+
+// ReadFileSafe reads a regular file inside rootReal strictly read-only, rejecting traversal, symlinks, and oversized files.
+func ReadFileSafe(rootReal, relPath string, maxSize int64) ([]byte, error) {
+	f, info, err := OpenFileSafe(rootReal, relPath)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
+	if info.Size() > maxSize {
+		return nil, fmt.Errorf("file exceeds %d MiB limit", maxSize>>20)
+	}
 	data, err := io.ReadAll(io.LimitReader(f, maxSize+1))
 	if err != nil {
 		return nil, err
@@ -146,50 +173,111 @@ func ReadFileSafe(rootReal, relPath string, maxSize int64) ([]byte, error) {
 	return data, nil
 }
 
-// ResolveFileSafe resolves relPath inside rootReal and refuses symlinks escaping rootReal.
-func ResolveFileSafe(rootReal, relPath string) (string, error) {
-	clean := filepath.Clean(filepath.FromSlash(relPath))
-	if filepath.IsAbs(clean) || strings.HasPrefix(clean, "..") {
-		return "", errors.New("invalid relative file path")
-	}
-	joined := filepath.Join(rootReal, clean)
-	resolved, err := filepath.EvalSymlinks(joined)
+func openRegularInRoot(root *os.Root, relPath string) (*os.File, os.FileInfo, error) {
+	segments, localRel, err := splitCleanRelPath(relPath)
 	if err != nil {
-		return "", err
+		return nil, nil, err
 	}
-	if !isWithinRoot(rootReal, resolved) {
-		return "", errors.New("file path escapes job folder")
+	linfo, err := verifyNoSymlinkPath(root, segments)
+	if err != nil {
+		return nil, nil, err
 	}
-	info, err := os.Stat(resolved)
-	if err != nil || !info.Mode().IsRegular() {
-		return "", errors.New("target is not a regular file")
+	f, err := openRootFileNoFollow(root, localRel)
+	if err != nil {
+		return nil, nil, err
 	}
-	return resolved, nil
+	finfo, err := f.Stat()
+	if err != nil || !finfo.Mode().IsRegular() || !os.SameFile(linfo, finfo) {
+		_ = f.Close()
+		if err != nil {
+			return nil, nil, err
+		}
+		return nil, nil, errors.New("target is not a regular file")
+	}
+	return f, finfo, nil
 }
 
-func isWithinRoot(rootReal, targetReal string) bool {
-	if targetReal == rootReal {
-		return false
+func splitCleanRelPath(relPath string) ([]string, string, error) {
+	if relPath == "" || strings.ContainsRune(relPath, 0) {
+		return nil, "", errors.New("invalid relative file path")
 	}
-	sep := string(filepath.Separator)
-	prefix := rootReal
-	if !strings.HasSuffix(prefix, sep) {
-		prefix += sep
+	if strings.HasPrefix(relPath, "/") || strings.HasPrefix(relPath, "\\") ||
+		filepath.IsAbs(relPath) || filepath.IsAbs(filepath.FromSlash(relPath)) ||
+		(len(relPath) >= 2 && relPath[1] == ':') {
+		return nil, "", errors.New("invalid relative file path")
 	}
-	return strings.HasPrefix(targetReal, prefix)
+	rawParts := strings.FieldsFunc(relPath, func(r rune) bool { return r == '/' || r == '\\' })
+	if len(rawParts) == 0 {
+		return nil, "", errors.New("invalid relative file path")
+	}
+	for _, seg := range rawParts {
+		if seg == "." || seg == ".." {
+			return nil, "", errors.New("invalid relative file path")
+		}
+	}
+	return rawParts, filepath.Join(rawParts...), nil
 }
 
-func hashFileReadOnly(path string, maxSize int64) (string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
+func verifyNoSymlinkPath(root *os.Root, segments []string) (os.FileInfo, error) {
+	var (
+		cur  string
+		info os.FileInfo
+		err  error
+	)
+	for i, seg := range segments {
+		if cur == "" {
+			cur = seg
+		} else {
+			cur = filepath.Join(cur, seg)
+		}
+		info, err = root.Lstat(cur)
+		if err != nil {
+			return nil, err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return nil, errors.New("symlinks are not allowed in job folder")
+		}
+		if i < len(segments)-1 && !info.IsDir() {
+			return nil, errors.New("path component is not a directory")
+		}
 	}
-	defer f.Close()
+	if info == nil || !info.Mode().IsRegular() {
+		return nil, errors.New("target is not a regular file")
+	}
+	return info, nil
+}
+
+func hashReader(r io.Reader, maxSize int64) (string, error) {
 	h := sha256.New()
-	if _, err := io.Copy(h, io.LimitReader(f, maxSize)); err != nil {
+	n, err := io.Copy(h, io.LimitReader(r, maxSize+1))
+	if err != nil {
 		return "", err
+	}
+	if n > maxSize {
+		return "", fmt.Errorf("file exceeds %d byte limit", maxSize)
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+type boundedReader struct {
+	r        io.Reader
+	limit    int64
+	read     int64
+	exceeded bool
+}
+
+func newBoundedReader(r io.Reader, limit int64) *boundedReader {
+	return &boundedReader{r: io.LimitReader(r, limit+1), limit: limit}
+}
+
+func (b *boundedReader) Read(p []byte) (int, error) {
+	n, err := b.r.Read(p)
+	b.read += int64(n)
+	if b.read > b.limit {
+		b.exceeded = true
+		return 0, fmt.Errorf("file exceeds %d byte limit", b.limit)
+	}
+	return n, err
 }
 
 func maxFileBytesForTask(task string) int64 {

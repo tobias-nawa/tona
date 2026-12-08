@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -214,5 +215,37 @@ func TestDBPragmasIndexesAndTwoStepSimHash(t *testing.T) {
 	}
 	if d2.DuplicateOf != d1.ID || d2.DuplicateKind != DuplicateNearText {
 		t.Fatalf("expected near duplicate of %s, got %q (%q)", d1.ID, d2.DuplicateOf, d2.DuplicateKind)
+	}
+}
+
+func TestOpenEnforcesOwnerOnlyDBPerms(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX permission bits not enforced on Windows")
+	}
+	root := t.TempDir()
+	metaDir := filepath.Join(root, ".tona")
+	if err := os.MkdirAll(metaDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Chmod(metaDir, 0o755)
+	dbPath := filepath.Join(metaDir, "documents.db")
+	if err := os.WriteFile(dbPath, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Chmod(dbPath, 0o644)
+
+	st, err := Open(root)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer st.Close()
+
+	dirInfo, err := os.Stat(metaDir)
+	if err != nil || dirInfo.Mode().Perm() != 0o700 {
+		t.Fatalf(".tona perm want 0700, got %v err=%v", dirInfo, err)
+	}
+	dbInfo, err := os.Stat(dbPath)
+	if err != nil || dbInfo.Mode().Perm() != 0o600 {
+		t.Fatalf("documents.db perm want 0600, got %v err=%v", dbInfo, err)
 	}
 }

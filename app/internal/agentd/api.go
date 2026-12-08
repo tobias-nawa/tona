@@ -8,8 +8,10 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"os/exec"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -367,9 +369,29 @@ func writeAgentError(w http.ResponseWriter, status int, code, msg string) {
 	})
 }
 
-func openLoopbackURL(raw string) error {
-	if !strings.HasPrefix(raw, "http://127.0.0.1:") && !strings.HasPrefix(raw, "http://localhost:") {
+func validateLoopbackURL(raw string) error {
+	if raw == "" || strings.ContainsAny(raw, "\r\n\x00") {
 		return errors.New("refusing to open non-loopback URL")
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "http" || u.User != nil || u.Opaque != "" {
+		return errors.New("refusing to open non-loopback URL")
+	}
+	host := strings.ToLower(u.Hostname())
+	if host != "127.0.0.1" && host != "localhost" {
+		return errors.New("refusing to open non-loopback URL")
+	}
+	portStr := u.Port()
+	port, err := strconv.Atoi(portStr)
+	if err != nil || port < 1 || port > 65535 || strconv.Itoa(port) != portStr {
+		return errors.New("refusing to open non-loopback URL")
+	}
+	return nil
+}
+
+func openLoopbackURL(raw string) error {
+	if err := validateLoopbackURL(raw); err != nil {
+		return err
 	}
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
