@@ -1,7 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Package canvas keeps the canvas of a chat: blocks of text, tables, images, audio, transcripts and key points that
-// the user or the model adds, changes, moves and deletes. Every change is a version; a deleted block can come back.
+// Package canvas keeps the canvas of a chat: widgets of text, tables, images, audio, transcripts and key points that
+// the user or the model adds, changes, moves and deletes. Every change is a version; a deleted widget can come back.
 // The canvas of a chat is one file; nothing here takes a path from the user or the model.
 package canvas
 
@@ -14,7 +14,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/charts"
 )
 
-// Block types.
+// Widget types.
 const (
 	Text       = "text"
 	Table      = "table"
@@ -33,10 +33,10 @@ const (
 	Model = "model"
 )
 
-// Limits of one block and of one canvas.
+// Limits of one widget and of one canvas.
 const (
-	MaxBlocks     = 100
-	MaxVersions   = 50 // per block; the oldest go first
+	MaxWidgets    = 100
+	MaxVersions   = 50 // per widget; the oldest go first
 	MaxTitle      = 120
 	MaxText       = 64 << 10
 	MaxCols       = 12
@@ -52,10 +52,10 @@ const (
 
 // Errors the server maps to answers.
 var (
-	ErrNotFound = errors.New("canvas: no such block")
-	ErrInvalid  = errors.New("canvas: invalid block")
-	ErrConflict = errors.New("canvas: the block changed meanwhile")
-	ErrFull     = errors.New("canvas: too many blocks")
+	ErrNotFound = errors.New("canvas: no such widget")
+	ErrInvalid  = errors.New("canvas: invalid widget")
+	ErrConflict = errors.New("canvas: the widget changed meanwhile")
+	ErrFull     = errors.New("canvas: too many widgets")
 	ErrSource   = errors.New("canvas: no such image or audio source")
 )
 
@@ -72,14 +72,14 @@ type Point struct {
 	T    *int   `json:"t,omitempty"`
 }
 
-// CalcEntry is one saved calculation in a calculator block's history.
+// CalcEntry is one saved calculation in a calculator widget's history.
 type CalcEntry struct {
 	Expression string `json:"expression"`
 	Result     string `json:"result"`
 	Note       string `json:"note,omitempty"`
 }
 
-// Content holds what a block shows; the fields that count depend on the block's type.
+// Content holds what a widget shows; the fields that count depend on the widget's type.
 type Content struct {
 	Text       string           `json:"text,omitempty"`       // text
 	Columns    []string         `json:"columns,omitempty"`    // table

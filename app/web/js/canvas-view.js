@@ -1,10 +1,10 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// DOM rendering for canvas blocks (strict CSP: textContent and Markdown renderer only; media URLs use /media/<id>).
+// DOM rendering for canvas widgets (strict CSP: textContent and Markdown renderer only; media URLs use /media/<id>).
 import { mediaUrl } from "./api.js";
-import { renderCalcBlock } from "./canvas-calc.js";
-import { renderChartBlock } from "./canvas-chart.js";
-import { renderClockBlock } from "./canvas-clock.js";
+import { renderCalcWidget } from "./canvas-calc.js";
+import { renderChartWidget } from "./canvas-chart.js";
+import { renderClockWidget } from "./canvas-clock.js";
 import { formatTime } from "./canvas-codec.js";
 import { renderMarkdown } from "./markdown.js";
 
@@ -102,37 +102,37 @@ function pointsNode(b, jump) {
   return list;
 }
 
-export function bodyNode(b, jump, chartHandlers, calcHandlers, clockHandlers) {
-  switch (b.type) {
+export function bodyNode(w, jump, chartHandlers, calcHandlers, clockHandlers) {
+  switch (w.type) {
     case "text": {
       const box = el("div", "md");
       box.dir = "auto";
-      box.append(renderMarkdown(b.content.text, new Map(), () => null));
+      box.append(renderMarkdown(w.content.text, new Map(), () => null));
       return box;
     }
     case "table":
-      return tableNode(b.content);
+      return tableNode(w.content);
     case "chart":
-      return renderChartBlock(b, chartHandlers);
+      return renderChartWidget(w, chartHandlers);
     case "calculator":
-      return renderCalcBlock(b, calcHandlers);
+      return renderCalcWidget(w, calcHandlers);
     case "clock":
-      return renderClockBlock(b, clockHandlers);
+      return renderClockWidget(w, clockHandlers);
     case "image":
     case "audio":
-      return mediaNode(b);
+      return mediaNode(w);
     case "transcript":
-      return transcriptNode(b, jump);
+      return transcriptNode(w, jump);
     default:
-      return pointsNode(b, jump);
+      return pointsNode(w, jump);
   }
 }
 
-export function header(b, actions) {
-  const h = el("div", "bh");
-  const who = b.by === "you" ? "added by you" : "added by tona";
-  h.append(el("b", "", b.title), el("span", "", who));
-  const bar = el("span", "bact");
+export function header(w, actions) {
+  const h = el("div", "wh");
+  const who = w.by === "you" ? "added by you" : "added by tona";
+  h.append(el("b", "", w.title), el("span", "", who));
+  const bar = el("span", "wact");
   for (const [label, run] of actions) {
     const a = el("button", "textlink", label);
     a.type = "button";

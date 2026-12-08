@@ -14,9 +14,9 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/notify"
 )
 
-// ClockNotification builds the native desktop notification payload for a fired clock block (#634).
-func ClockNotification(b canvas.Block) notify.Notification {
-	cl := b.Content.Clock
+// ClockNotification builds the native desktop notification payload for a fired clock widget (#634).
+func ClockNotification(w canvas.Widget) notify.Notification {
+	cl := w.Content.Clock
 	mode := ""
 	msg := ""
 	alarmTime := ""
@@ -25,7 +25,7 @@ func ClockNotification(b canvas.Block) notify.Notification {
 		msg = strings.TrimSpace(cl.Message)
 		alarmTime = strings.TrimSpace(cl.AlarmTime)
 	}
-	title := strings.TrimSpace(b.Title)
+	title := strings.TrimSpace(w.Title)
 	if title == "" {
 		if mode == canvas.ClockAlarm {
 			title = "Alarm"
@@ -48,22 +48,22 @@ func ClockNotification(b canvas.Block) notify.Notification {
 	return notify.Notification{
 		Title:   title,
 		Body:    body,
-		ItemIDs: []string{b.ID},
-		Tag:     "tona-clock-" + b.ID,
+		ItemIDs: []string{w.ID},
+		Tag:     "tona-clock-" + w.ID,
 	}
 }
 
-// DeliverClockNotification sends one native OS desktop notification for a fired clock block.
+// DeliverClockNotification sends one native OS desktop notification for a fired clock widget.
 // Returns true when the OS notifier accepted the notification.
-func DeliverClockNotification(ctx context.Context, notifier notify.Notifier, b canvas.Block) bool {
+func DeliverClockNotification(ctx context.Context, notifier notify.Notifier, w canvas.Widget) bool {
 	if notifier == nil {
 		return false
 	}
 	sendCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	if _, err := notifier.Send(sendCtx, ClockNotification(b)); err != nil {
+	if _, err := notifier.Send(sendCtx, ClockNotification(w)); err != nil {
 		if !errors.Is(err, notify.ErrUnavailable) {
-			log.Printf("canvas clock notify %s: %v", b.ID, err)
+			log.Printf("canvas clock notify %s: %v", w.ID, err)
 		}
 		return false
 	}
@@ -79,23 +79,23 @@ func (s *api) canvasClockFire(w http.ResponseWriter, r *http.Request) {
 	if !readJSONMax(w, r, &body, 1<<10) {
 		return
 	}
-	b, firedNow, err := s.cfg.Canvas.FireClock(id, r.PathValue("block"), time.Now())
+	wgt, firedNow, err := s.cfg.Canvas.FireClock(id, r.PathValue("widget"), time.Now())
 	if err != nil {
 		canvasError(w, err)
 		return
 	}
 	notified := false
 	if firedNow {
-		notified = DeliverClockNotification(r.Context(), s.cfg.Notifier, b)
+		notified = DeliverClockNotification(r.Context(), s.cfg.Notifier, wgt)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"block":    b,
+		"widget":   wgt,
 		"fired":    firedNow,
 		"notified": notified,
 	})
 }
 
-// CheckDueClocks runs one server-side scan for due canvas clock blocks and sends native notifications.
+// CheckDueClocks runs one server-side scan for due canvas clock widgets and sends native notifications.
 func CheckDueClocks(ctx context.Context, store *canvas.Store, notifier notify.Notifier, now time.Time) int {
 	if store == nil {
 		return 0
@@ -106,7 +106,7 @@ func CheckDueClocks(ctx context.Context, store *canvas.Store, notifier notify.No
 		return 0
 	}
 	for _, d := range due {
-		DeliverClockNotification(ctx, notifier, d.Block)
+		DeliverClockNotification(ctx, notifier, d.Widget)
 	}
 	return len(due)
 }

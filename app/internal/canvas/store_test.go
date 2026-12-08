@@ -22,18 +22,18 @@ func open(t *testing.T) (*Store, string) {
 	return s, dir
 }
 
-func add(t *testing.T, s *Store, typ string, c Content) Block {
+func add(t *testing.T, s *Store, typ string, c Content) Widget {
 	t.Helper()
-	b, err := s.Add(chat, You, typ, "Title "+typ, c, "")
+	w, err := s.Add(chat, You, typ, "Title "+typ, c, "")
 	if err != nil {
 		t.Fatalf("%s: %v", typ, err)
 	}
-	return b
+	return w
 }
 
 func ptr(n int) *int { return &n }
 
-func TestEveryBlockType(t *testing.T) {
+func TestEveryWidgetType(t *testing.T) {
 	s, _ := open(t)
 	add(t, s, Text, Content{Text: "hello **there**"})
 	add(t, s, Table, Content{Columns: []string{"A", "B"}, Rows: [][]string{{"1", "2"}, {"3"}}})
@@ -48,9 +48,9 @@ func TestEveryBlockType(t *testing.T) {
 	if got := list[1].Content.Rows[1]; len(got) != 2 || got[1] != "" {
 		t.Errorf("a short row is padded: %v", got)
 	}
-	for _, b := range list {
-		if b.By != You || b.Versions != nil || b.Rev != 1 {
-			t.Errorf("block: %+v", b)
+	for _, w := range list {
+		if w.By != You || w.Versions != nil || w.Rev != 1 {
+			t.Errorf("widget: %+v", w)
 		}
 	}
 }
@@ -87,7 +87,7 @@ func TestInvalidContentIsRefused(t *testing.T) {
 		t.Errorf("row wider than the table: %v", err)
 	}
 	if list, _ := s.List(chat); len(list) != 0 {
-		t.Errorf("a refused block was stored: %v", list)
+		t.Errorf("a refused widget was stored: %v", list)
 	}
 	// Control characters and over-long text are cleaned, not stored.
 	b, err := s.Add(chat, Model, Text, "a\x00b\nc"+strings.Repeat("x", 300), Content{Text: "t"}, "")
@@ -117,16 +117,16 @@ func TestEditVersionsAndRestore(t *testing.T) {
 	checkRestore(t, s, b, vs)
 }
 
-func checkRestore(t *testing.T, s *Store, b Block, vs []Version) {
+func checkRestore(t *testing.T, s *Store, w Widget, vs []Version) {
 	t.Helper()
-	back, err := s.Restore(chat, b.ID, You, vs[2].ID)
+	back, err := s.Restore(chat, w.ID, You, vs[2].ID)
 	if err != nil || back.Content.Text != "one" || back.Rev != 4 {
 		t.Fatalf("restore: %+v %v", back, err)
 	}
-	if vs, _ := s.Versions(chat, b.ID); len(vs) != 4 || vs[0].Note != "restored" {
+	if vs, _ := s.Versions(chat, w.ID); len(vs) != 4 || vs[0].Note != "restored" {
 		t.Errorf("a restore is a version: %+v", vs)
 	}
-	if _, err := s.Restore(chat, b.ID, You, "nope"); !errors.Is(err, ErrNotFound) {
+	if _, err := s.Restore(chat, w.ID, You, "nope"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unknown version: %v", err)
 	}
 }
@@ -164,19 +164,19 @@ func TestMoveDeleteAndBringBack(t *testing.T) {
 	checkDelete(t, s, order, a, b, c)
 }
 
-func checkDelete(t *testing.T, s *Store, order func() string, a, b, c Block) {
+func checkDelete(t *testing.T, s *Store, order func() string, a, b, c Widget) {
 	t.Helper()
 	if err := s.Delete(chat, b.ID, Model); err != nil || order() != "ac" {
 		t.Errorf("delete: %s %v", order(), err)
 	}
 	if err := s.Move(chat, a.ID, 1); err != nil || order() != "ca" {
-		t.Errorf("move around a deleted block: %s %v", order(), err)
+		t.Errorf("move around a deleted widget: %s %v", order(), err)
 	}
 	if gone, _ := s.Deleted(chat); len(gone) != 1 || gone[0].ID != b.ID {
 		t.Errorf("deleted: %+v", gone)
 	}
 	if _, err := s.Edit(chat, b.ID, You, nil, &Content{Text: "x"}, 0); !errors.Is(err, ErrNotFound) {
-		t.Errorf("edit of a deleted block: %v", err)
+		t.Errorf("edit of a deleted widget: %v", err)
 	}
 	if back, err := s.Undelete(chat, b.ID, You); err != nil || back.Content.Text != "b" || order() != "bca" {
 		t.Errorf("bring back: %s %v", order(), err)
@@ -198,9 +198,9 @@ func TestAddAfterAndLimit(t *testing.T) {
 		t.Errorf("after: %+v", list)
 	}
 	if _, err := s.Add(chat, You, Text, "b", Content{Text: "b"}, "zzzz"); !errors.Is(err, ErrNotFound) {
-		t.Errorf("after an unknown block: %v", err)
+		t.Errorf("after an unknown widget: %v", err)
 	}
-	for i := 0; i < MaxBlocks-3; i++ {
+	for i := 0; i < MaxWidgets-3; i++ {
 		add(t, s, Text, Content{Text: "x"})
 	}
 	if _, err := s.Add(chat, You, Text, "x", Content{Text: "x"}, ""); !errors.Is(err, ErrFull) {
@@ -271,5 +271,32 @@ func TestUsedIsToldAboutSources(t *testing.T) {
 	add(t, s, Text, Content{Text: "no source"})
 	if len(got) != 3 || got[0] != chat+":aud" {
 		t.Errorf("used: %v", got)
+	}
+}
+
+func TestLegacyBlocksFileLoadsAndRewritesToWidgets(t *testing.T) {
+	s, dir := open(t)
+	legacy := `{"blocks":[{"id":"0123456789abcdef","type":"text","title":"Legacy note","by":"you","content":{"text":"hello"},"rev":1,"created":"2026-12-08T10:00:00Z","updated":"2026-12-08T10:00:00Z"}]}`
+	path := filepath.Join(dir, chat+".json")
+	if err := os.WriteFile(path, []byte(legacy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.List(chat)
+	if err != nil || len(list) != 1 || list[0].ID != "0123456789abcdef" || list[0].Title != "Legacy note" || list[0].Content.Text != "hello" {
+		t.Fatalf("legacy load: %+v (err=%v)", list, err)
+	}
+	if _, err := s.Edit(chat, list[0].ID, You, nil, &Content{Text: "updated"}, list[0].Rev); err != nil {
+		t.Fatalf("edit legacy widget: %v", err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"widgets":[`) || strings.Contains(string(raw), `"blocks":`) {
+		t.Errorf("expected rewritten file to use widgets key only, got: %s", string(raw))
+	}
+	reloaded, err := s.List(chat)
+	if err != nil || len(reloaded) != 1 || reloaded[0].Content.Text != "updated" {
+		t.Fatalf("reloaded widgets: %+v (err=%v)", reloaded, err)
 	}
 }

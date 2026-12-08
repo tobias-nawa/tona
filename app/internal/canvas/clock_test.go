@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-func TestClockBlockValidationAndPersistence(t *testing.T) {
+func TestClockWidgetValidationAndPersistence(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "canvas")
 	s, err := Open(dir, func(string, string) bool { return false })
 	if err != nil {
@@ -57,7 +57,7 @@ func TestClockBlockValidationAndPersistence(t *testing.T) {
 	assertReloadedClocks(t, list, [3]string{timer.ID, sw.ID, alarm.ID}, nowMs+600_000)
 }
 
-func assertReloadedClocks(t *testing.T, list []Block, ids [3]string, wantTarget int64) {
+func assertReloadedClocks(t *testing.T, list []Widget, ids [3]string, wantTarget int64) {
 	t.Helper()
 	if list[0].ID != ids[0] || list[0].Content.Clock.TargetAt != wantTarget {
 		t.Errorf("timer reload mismatch: %+v", list[0].Content.Clock)
@@ -211,9 +211,9 @@ func TestFireDueClocksScansMultipleChats(t *testing.T) {
 	if len(due) != 2 {
 		t.Fatalf("expected 2 due clocks, got %d: %+v", len(due), due)
 	}
-	ids := map[string]bool{due[0].Block.ID: true, due[1].Block.ID: true}
+	ids := map[string]bool{due[0].Widget.ID: true, due[1].Widget.ID: true}
 	if !ids[b1.ID] || !ids[b2.ID] {
-		t.Errorf("wrong due blocks: %+v", due)
+		t.Errorf("wrong due widgets: %+v", due)
 	}
 	// Second scan must return zero (idempotent).
 	again, err := s.FireDueClocks(now)

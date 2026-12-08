@@ -28,7 +28,7 @@ type InlineSpec struct {
 	Unit       string         `json:"unit,omitempty"`
 }
 
-// ComputeInline validates inline categories and numeric series and builds a Computed chart block.
+// ComputeInline validates inline categories and numeric series and builds a Computed chart widget.
 func ComputeInline(in InlineSpec) (*Computed, error) {
 	kind := strings.ToLower(strings.TrimSpace(in.Kind))
 	if !ValidKind(kind) {

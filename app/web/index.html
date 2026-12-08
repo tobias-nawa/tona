@@ -566,14 +566,14 @@
     </div>
     <div class="canvas-body">
       <p id="cv-notice" class="notice" role="alert" hidden></p>
-      <div id="cv-blocks" class="cvblocks"></div>
+      <div id="cv-widgets" class="cvwidgets"></div>
       <p id="cv-empty" class="muted small">Documents and artifacts from this chat will appear here.</p>
       <div class="cv-actions">
-        <button id="cv-add" class="add" type="button" disabled>+ Add block (text, table, chart, media)</button>
+        <button id="cv-add" class="add" type="button" disabled>+ Add widget (text, table, chart, media)</button>
         <button id="cv-add-calc" class="add add-calc" type="button" disabled>+ Calculator</button>
         <button id="cv-add-clock" class="add add-clock" type="button" disabled>+ Clock</button>
       </div>
-      <button id="cv-deleted" class="textlink small cv-del" type="button" hidden>Deleted blocks</button>
+      <button id="cv-deleted" class="textlink small cv-del" type="button" hidden>Deleted widgets</button>
     </div>
   </aside>
 
@@ -873,42 +873,42 @@
     <span id="cv-count-sheet" class="canvas-state"></span>
   </div>
   <p id="cv-notice-sheet" class="notice" role="alert" hidden></p>
-  <div id="cv-blocks-sheet" class="cvblocks"></div>
+  <div id="cv-widgets-sheet" class="cvwidgets"></div>
   <p id="cv-empty-sheet" class="muted small">Documents and artifacts from this chat will appear here.</p>
   <div class="cv-actions">
-    <button id="cv-add-sheet" class="add" type="button" disabled>+ Add block (text, table, chart, media)</button>
+    <button id="cv-add-sheet" class="add" type="button" disabled>+ Add widget (text, table, chart, media)</button>
     <button id="cv-add-calc-sheet" class="add add-calc" type="button" disabled>+ Calculator</button>
     <button id="cv-add-clock-sheet" class="add add-clock" type="button" disabled>+ Clock</button>
   </div>
-  <button id="cv-deleted-sheet" class="textlink small cv-del" type="button" hidden>Deleted blocks</button>
+  <button id="cv-deleted-sheet" class="textlink small cv-del" type="button" hidden>Deleted widgets</button>
   <button class="bigbtn ghost" type="button" data-close>Close</button>
 </dialog>
 
-<dialog id="blk-dialog" class="wide" aria-labelledby="blk-heading">
-  <form id="blk-form">
-    <h2 id="blk-heading">Add a block</h2>
-    <p id="blk-error" class="notice" role="alert" hidden></p>
-    <label class="lbl" for="blk-type">Type</label>
-    <select id="blk-type"></select>
-    <label class="lbl" for="blk-title">Title</label>
-    <input id="blk-title" type="text" maxlength="120" autocomplete="off" required>
-    <div id="blk-body-row">
-      <label class="lbl" for="blk-body">Content</label>
-      <textarea id="blk-body" class="editor" dir="auto" rows="8" spellcheck="true" maxlength="65536"></textarea>
+<dialog id="wgt-dialog" class="wide" aria-labelledby="wgt-heading">
+  <form id="wgt-form">
+    <h2 id="wgt-heading">Add a widget</h2>
+    <p id="wgt-error" class="notice" role="alert" hidden></p>
+    <label class="lbl" for="wgt-type">Type</label>
+    <select id="wgt-type"></select>
+    <label class="lbl" for="wgt-title">Title</label>
+    <input id="wgt-title" type="text" maxlength="120" autocomplete="off" required>
+    <div id="wgt-body-row">
+      <label class="lbl" for="wgt-body">Content</label>
+      <textarea id="wgt-body" class="editor" dir="auto" rows="8" spellcheck="true" maxlength="65536"></textarea>
     </div>
-    <div id="blk-source-row" hidden>
-      <label class="lbl" for="blk-source">File from Sources</label>
-      <select id="blk-source"></select>
+    <div id="wgt-source-row" hidden>
+      <label class="lbl" for="wgt-source">File from Sources</label>
+      <select id="wgt-source"></select>
     </div>
-    <div id="blk-chart-fields" hidden>
+    <div id="wgt-chart-fields" hidden>
       <div class="chart-grid-2">
         <div>
-          <label class="lbl" for="blk-chart-sheet">Sheet</label>
-          <select id="blk-chart-sheet"></select>
+          <label class="lbl" for="wgt-chart-sheet">Sheet</label>
+          <select id="wgt-chart-sheet"></select>
         </div>
         <div>
-          <label class="lbl" for="blk-chart-kind">Chart kind</label>
-          <select id="blk-chart-kind">
+          <label class="lbl" for="wgt-chart-kind">Chart kind</label>
+          <select id="wgt-chart-kind">
             <option value="bar">Bar</option>
             <option value="line">Line</option>
             <option value="horizontal_bar">Horizontal bar</option>
@@ -917,18 +917,18 @@
       </div>
       <div class="chart-grid-2">
         <div>
-          <label class="lbl" for="blk-chart-x">Category (X) column</label>
-          <select id="blk-chart-x"></select>
+          <label class="lbl" for="wgt-chart-x">Category (X) column</label>
+          <select id="wgt-chart-x"></select>
         </div>
         <div>
-          <label class="lbl" for="blk-chart-y">Value (Y) column</label>
-          <select id="blk-chart-y"></select>
+          <label class="lbl" for="wgt-chart-y">Value (Y) column</label>
+          <select id="wgt-chart-y"></select>
         </div>
       </div>
       <div class="chart-grid-2">
         <div>
-          <label class="lbl" for="blk-chart-agg">Aggregation</label>
-          <select id="blk-chart-agg">
+          <label class="lbl" for="wgt-chart-agg">Aggregation</label>
+          <select id="wgt-chart-agg">
             <option value="sum">Sum</option>
             <option value="avg">Average</option>
             <option value="count">Count</option>
@@ -936,29 +936,29 @@
           </select>
         </div>
         <div>
-          <label class="lbl" for="blk-chart-filter-col">Filter column (optional)</label>
-          <input id="blk-chart-filter-col" type="text" maxlength="80" placeholder="e.g. Region" autocomplete="off">
+          <label class="lbl" for="wgt-chart-filter-col">Filter column (optional)</label>
+          <input id="wgt-chart-filter-col" type="text" maxlength="80" placeholder="e.g. Region" autocomplete="off">
         </div>
       </div>
-      <label class="lbl" for="blk-chart-filter-vals">Filter values (comma separated, optional)</label>
-      <input id="blk-chart-filter-vals" type="text" maxlength="200" placeholder="e.g. North, South" autocomplete="off">
+      <label class="lbl" for="wgt-chart-filter-vals">Filter values (comma separated, optional)</label>
+      <input id="wgt-chart-filter-vals" type="text" maxlength="200" placeholder="e.g. North, South" autocomplete="off">
     </div>
-    <div id="blk-caption-row" hidden>
-      <label class="lbl" for="blk-caption">Caption</label>
-      <input id="blk-caption" type="text" maxlength="500" autocomplete="off">
+    <div id="wgt-caption-row" hidden>
+      <label class="lbl" for="wgt-caption">Caption</label>
+      <input id="wgt-caption" type="text" maxlength="500" autocomplete="off">
     </div>
-    <p id="blk-hint" class="muted small"></p>
+    <p id="wgt-hint" class="muted small"></p>
     <div class="btns">
-      <button class="ghost" type="button" id="blk-cancel">Cancel</button>
+      <button class="ghost" type="button" id="wgt-cancel">Cancel</button>
       <button class="send" type="submit">Save</button>
     </div>
   </form>
 </dialog>
 
-<dialog id="blk-history" class="wide" aria-labelledby="blk-history-title">
-  <h2 id="blk-history-title">History</h2>
-  <ul id="blk-history-list" class="plainlist"></ul>
-  <div class="btns"><button class="send" type="button" id="blk-history-close">Close</button></div>
+<dialog id="wgt-history" class="wide" aria-labelledby="wgt-history-title">
+  <h2 id="wgt-history-title">History</h2>
+  <ul id="wgt-history-list" class="plainlist"></ul>
+  <div class="btns"><button class="send" type="button" id="wgt-history-close">Close</button></div>
 </dialog>
 
 <dialog id="chart-note-dialog" aria-labelledby="chart-note-title">

@@ -65,7 +65,7 @@ def check_language_retention(lang: str, message: dict[str, Any]) -> bool | None:
     titles = [
         str(c.args.get("title") or "").strip()
         for c in parse_tool_calls(message)
-        if c.args and c.name in {"create_chart", "add_table_block", "add_text_block", "add_keypoints_block"}
+        if c.args and c.name in {"create_chart", "add_table_widget", "add_text_widget", "add_keypoints_widget"}
     ]
     checked = False
     if prose:
@@ -181,7 +181,7 @@ def _valid_table_shape(cols: Any, rows: Any, cfg: dict[str, Any]) -> str | None:
     return None if valid_rows else "bad_row_cells"
 
 
-def _validate_table_block(_tool: str, args: dict[str, Any], cfg: dict[str, Any]) -> str | None:
+def _validate_table_widget(_tool: str, args: dict[str, Any], cfg: dict[str, Any]) -> str | None:
     if not isinstance(args.get("title"), str) or not args["title"].strip():
         return "missing_title"
     cols, rows = args.get("columns"), args.get("rows")
@@ -203,10 +203,10 @@ def _validate_weather_visual(tool_name: str, args: dict[str, Any], cfg: dict[str
             "expected_series": [highs, lows],
         }
         return _validate_inline_chart(tool_name, args, chart_cfg)
-    if tool_name == "add_table_block":
+    if tool_name == "add_table_widget":
         needles = [str(v) for v in (*highs, *lows)]
         table_cfg = {"min_cols": 2, "min_rows": cfg["expected_categories"], "required_substrings": needles}
-        return _validate_table_block(tool_name, args, table_cfg)
+        return _validate_table_widget(tool_name, args, table_cfg)
     return f"unsupported_visual_tool:{tool_name}"
 
 
@@ -354,7 +354,7 @@ def _validate_notes_search(_tool: str, args: dict[str, Any], cfg: dict[str, Any]
 def _validate_keypoints_or_text(tool_name: str, args: dict[str, Any], cfg: dict[str, Any]) -> str | None:
     if not isinstance(args.get("title"), str) or not args["title"].strip():
         return "missing_title"
-    if tool_name == "add_text_block":
+    if tool_name == "add_text_widget":
         return None if isinstance(args.get("text"), str) and args["text"].strip() else "missing_text"
     pts = args.get("points")
     if not isinstance(pts, list) or len(pts) < int(cfg.get("min_points", 1)):
@@ -373,7 +373,7 @@ _VALIDATORS: dict[str, _ValidatorFn] = {
     "schedule_tomorrow_9": _validate_schedule_tomorrow,
     "schedule_recurring_monday_8": _validate_schedule_recurring,
     "schedule_list": _validate_schedule_list,
-    "table_block": _validate_table_block,
+    "table_widget": _validate_table_widget,
     "keypoints_or_text": _validate_keypoints_or_text,
     "spreadsheet_discover": _validate_spreadsheet_discover,
     "spreadsheet_followup": _validate_spreadsheet_followup,
@@ -390,7 +390,7 @@ def validate_tool_args(validator: str, tool_name: str, args: dict[str, Any], cfg
 
 
 def _visual_choice_from_tools(names: list[str]) -> str:
-    has_chart, has_table = "create_chart" in names, "add_table_block" in names
+    has_chart, has_table = "create_chart" in names, "add_table_widget" in names
     return "chart+table" if has_chart and has_table else ("chart" if has_chart else ("table" if has_table else ""))
 
 

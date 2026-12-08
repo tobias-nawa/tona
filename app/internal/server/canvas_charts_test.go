@@ -55,7 +55,7 @@ func buildServerTestXLSX(t *testing.T) []byte {
 func startChartMockEngine(t *testing.T, srcID *string) *httptest.Server {
 	t.Helper()
 	var turn atomic.Int32
-	var createdBlockID string
+	var createdWidgetID string
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Messages []struct {
@@ -67,8 +67,8 @@ func startChartMockEngine(t *testing.T, srcID *string) *httptest.Server {
 		w.Header().Set("Content-Type", "text/event-stream")
 		last := req.Messages[len(req.Messages)-1]
 		if last.Role == "tool" {
-			if strings.Contains(last.Content, "Created chart block ") {
-				createdBlockID = strings.TrimPrefix(strings.SplitN(last.Content, "\n", 2)[0], "Created chart block ")
+			if strings.Contains(last.Content, "Created chart widget ") {
+				createdWidgetID = strings.TrimPrefix(strings.SplitN(last.Content, "\n", 2)[0], "Created chart widget ")
 			}
 			_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"Chart updated on the canvas.\"}}]}\n\ndata: [DONE]\n\n"))
 			return
@@ -84,7 +84,7 @@ func startChartMockEngine(t *testing.T, srcID *string) *httptest.Server {
 			return
 		}
 		writeMockToolCall(w, "call_2", "update_chart", map[string]any{
-			"id":      createdBlockID,
+			"id":      createdWidgetID,
 			"kind":    "bar",
 			"filters": []map[string]any{{"column": "Region", "op": "in", "values": []string{"North", "South"}}},
 		})
@@ -106,9 +106,9 @@ func writeMockToolCall(w http.ResponseWriter, id, name string, args map[string]a
 	_, _ = fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", chunk)
 }
 
-func verifyChartExportsAndNote(t *testing.T, f *fixture, chatID, blockID string) {
+func verifyChartExportsAndNote(t *testing.T, f *fixture, chatID, widgetID string) {
 	t.Helper()
-	svgRes := f.do(t, f.api("GET", "/api/chats/"+chatID+"/canvas/"+blockID+"/chart.svg", ""))
+	svgRes := f.do(t, f.api("GET", "/api/chats/"+chatID+"/canvas/"+widgetID+"/chart.svg", ""))
 	if svgRes.Code != http.StatusOK {
 		t.Fatalf("svg export status %d: %s", svgRes.Code, svgRes.Body.String())
 	}
@@ -118,7 +118,7 @@ func verifyChartExportsAndNote(t *testing.T, f *fixture, chatID, blockID string)
 		t.Errorf("unexpected svg export: ct=%q", svgRes.Header().Get("Content-Type"))
 	}
 
-	pngRes := f.do(t, f.api("GET", "/api/chats/"+chatID+"/canvas/"+blockID+"/chart.png", ""))
+	pngRes := f.do(t, f.api("GET", "/api/chats/"+chatID+"/canvas/"+widgetID+"/chart.png", ""))
 	if pngRes.Code != http.StatusOK || pngRes.Header().Get("Content-Type") != "image/png" {
 		t.Fatalf("png export status %d ct=%q", pngRes.Code, pngRes.Header().Get("Content-Type"))
 	}
@@ -126,7 +126,7 @@ func verifyChartExportsAndNote(t *testing.T, f *fixture, chatID, blockID string)
 		t.Fatalf("exported PNG failed decode: %v", err)
 	}
 
-	insRes := f.do(t, f.api("POST", "/api/chats/"+chatID+"/canvas/"+blockID+"/insert-note", `{"name":"Q1 Chart Note"}`))
+	insRes := f.do(t, f.api("POST", "/api/chats/"+chatID+"/canvas/"+widgetID+"/insert-note", `{"name":"Q1 Chart Note"}`))
 	if insRes.Code != http.StatusOK {
 		t.Fatalf("insert-note status %d: %s", insRes.Code, insRes.Body.String())
 	}
@@ -143,23 +143,23 @@ func verifyChartExportsAndNote(t *testing.T, f *fixture, chatID, blockID string)
 	}
 }
 
-func verifyChartVersioningAndAPI(t *testing.T, f *fixture, chatID, blockID, srcID string) {
+func verifyChartVersioningAndAPI(t *testing.T, f *fixture, chatID, widgetID, srcID string) {
 	t.Helper()
-	b2, err := f.cfg.Canvas.Get(chatID, blockID)
-	if err != nil || b2.Rev != 2 || b2.Content.Chart.Spec.Kind != charts.KindBar || len(b2.Content.Chart.Categories) != 2 {
-		t.Fatalf("expected v2 filtered bar chart, got %+v (err=%v)", b2, err)
+	w2, err := f.cfg.Canvas.Get(chatID, widgetID)
+	if err != nil || w2.Rev != 2 || w2.Content.Chart.Spec.Kind != charts.KindBar || len(w2.Content.Chart.Categories) != 2 {
+		t.Fatalf("expected v2 filtered bar chart, got %+v (err=%v)", w2, err)
 	}
-	versions, err := f.cfg.Canvas.Versions(chatID, blockID)
+	versions, err := f.cfg.Canvas.Versions(chatID, widgetID)
 	if err != nil || len(versions) != 2 {
 		t.Fatalf("expected 2 versions, got %d (err=%v)", len(versions), err)
 	}
-	restRes := f.do(t, f.api("POST", "/api/chats/"+chatID+"/canvas/"+blockID+"/restore", fmt.Sprintf(`{"version":%q}`, versions[1].ID)))
+	restRes := f.do(t, f.api("POST", "/api/chats/"+chatID+"/canvas/"+widgetID+"/restore", fmt.Sprintf(`{"version":%q}`, versions[1].ID)))
 	if restRes.Code != http.StatusOK {
 		t.Fatalf("restore status %d: %s", restRes.Code, restRes.Body.String())
 	}
-	b3, err := f.cfg.Canvas.Get(chatID, blockID)
-	if err != nil || b3.Rev != 3 || b3.Content.Chart.Spec.Kind != charts.KindLine || len(b3.Content.Chart.Categories) != 3 {
-		t.Fatalf("expected restored v3 line chart with 3 regions, got %+v (err=%v)", b3, err)
+	w3, err := f.cfg.Canvas.Get(chatID, widgetID)
+	if err != nil || w3.Rev != 3 || w3.Content.Chart.Spec.Kind != charts.KindLine || len(w3.Content.Chart.Categories) != 3 {
+		t.Fatalf("expected restored v3 line chart with 3 regions, got %+v (err=%v)", w3, err)
 	}
 	cRes := f.do(t, f.api("POST", "/api/chats/"+chatID+"/canvas/chart", fmt.Sprintf(
 		`{"title":"Horizontal Sales","spec":{"source":%q,"sheet":"Sales","kind":"horizontal_bar","x":"Region","y":["Revenue"],"agg":"sum"}}`, srcID)))
@@ -199,18 +199,18 @@ func TestSpreadsheetChartToolFlowVersioningExportAndInsertNote(t *testing.T) {
 	if res := f.do(t, f.api("POST", "/api/chats/"+chat.ID+"/messages", string(p1))); res.Code != http.StatusOK {
 		t.Fatalf("turn 1 status %d: %s", res.Code, res.Body.String())
 	}
-	blocks, err := f.cfg.Canvas.List(chat.ID)
-	if err != nil || len(blocks) != 1 || blocks[0].Type != canvas.Chart {
-		t.Fatalf("expected 1 chart block, got %+v (err=%v)", blocks, err)
+	widgets, err := f.cfg.Canvas.List(chat.ID)
+	if err != nil || len(widgets) != 1 || widgets[0].Type != canvas.Chart {
+		t.Fatalf("expected 1 chart widget, got %+v (err=%v)", widgets, err)
 	}
-	b := blocks[0]
-	if b.Content.Chart.Spec.Kind != charts.KindLine || b.Content.Chart.Series[0].Values[0] != 2000 {
-		t.Fatalf("unexpected v1 chart: %+v", b.Content.Chart)
+	w := widgets[0]
+	if w.Content.Chart.Spec.Kind != charts.KindLine || w.Content.Chart.Series[0].Values[0] != 2000 {
+		t.Fatalf("unexpected v1 chart: %+v", w.Content.Chart)
 	}
 
 	if res := f.do(t, f.api("POST", "/api/chats/"+chat.ID+"/messages", `{"content":"Switch to bars, only North and South"}`)); res.Code != http.StatusOK {
 		t.Fatalf("turn 2 status %d: %s", res.Code, res.Body.String())
 	}
-	verifyChartExportsAndNote(t, f, chat.ID, b.ID)
-	verifyChartVersioningAndAPI(t, f, chat.ID, b.ID, src.ID)
+	verifyChartExportsAndNote(t, f, chat.ID, w.ID)
+	verifyChartVersioningAndAPI(t, f, chat.ID, w.ID, src.ID)
 }

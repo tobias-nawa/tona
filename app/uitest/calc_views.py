@@ -23,7 +23,7 @@ def _open_chat_canvas(env, page) -> tuple[str, str]:
         page.wait_for_selector("#canvas-sheet[open]", timeout=WAIT)
         return "#canvas-sheet", "#cv-add-calc-sheet"
     page.click("#canvas-toggle")
-    page.wait_for_selector("#canvas-pane .blk", timeout=WAIT)
+    page.wait_for_selector("#canvas-pane .widget", timeout=WAIT)
     return "#canvas-pane", "#cv-add-calc"
 
 

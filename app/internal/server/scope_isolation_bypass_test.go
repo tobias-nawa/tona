@@ -147,21 +147,21 @@ func mustAddLocalSource(t *testing.T, f *fixture, name string, data []byte, owne
 func assertCanvasLocalImageBlocked(t *testing.T, f *fixture, chatAID, chatBID, imgID string) {
 	t.Helper()
 	canvasB := &agent.Canvas{Store: f.cfg.Canvas, Sources: f.files, Chat: chatBID}
-	if out := canvasB.Call("add_image_block", `{"title":"Steal","source":"`+imgID+`"}`); !out.Failed {
-		t.Fatalf("chatB add_image_block must reject chatA local source: %+v", out)
+	if out := canvasB.Call("add_image_widget", `{"title":"Steal","source":"`+imgID+`"}`); !out.Failed {
+		t.Fatalf("chatB add_image_widget must reject chatA local source: %+v", out)
 	}
-	if out := canvasB.Call("add_transcript_block", `{"title":"Steal","source":"`+imgID+`","lines":[{"t":0,"text":"hi"}]}`); !out.Failed {
-		t.Fatalf("chatB add_transcript_block must reject chatA local source: %+v", out)
+	if out := canvasB.Call("add_transcript_widget", `{"title":"Steal","source":"`+imgID+`","lines":[{"t":0,"text":"hi"}]}`); !out.Failed {
+		t.Fatalf("chatB add_transcript_widget must reject chatA local source: %+v", out)
 	}
-	if out := canvasB.Call("add_text_block", `{"title":"Note","text":"hello"}`); out.Failed {
-		t.Fatalf("add_text_block failed: %+v", out)
+	if out := canvasB.Call("add_text_widget", `{"title":"Note","text":"hello"}`); out.Failed {
+		t.Fatalf("add_text_widget failed: %+v", out)
 	}
-	blks, _ := f.cfg.Canvas.List(chatBID)
-	if out := canvasB.Call("edit_block", `{"id":"`+blks[0].ID+`","source":"`+imgID+`"}`); !out.Failed {
-		t.Fatalf("chatB edit_block must reject chatA local source: %+v", out)
+	wgts, _ := f.cfg.Canvas.List(chatBID)
+	if out := canvasB.Call("edit_widget", `{"id":"`+wgts[0].ID+`","source":"`+imgID+`"}`); !out.Failed {
+		t.Fatalf("chatB edit_widget must reject chatA local source: %+v", out)
 	}
 	canvasA := &agent.Canvas{Store: f.cfg.Canvas, Sources: f.files, Chat: chatAID}
-	if out := canvasA.Call("add_image_block", `{"title":"Own","source":"`+imgID+`"}`); out.Failed {
+	if out := canvasA.Call("add_image_widget", `{"title":"Own","source":"`+imgID+`"}`); out.Failed {
 		t.Fatalf("chatA should add its own local image: %+v", out)
 	}
 	res := f.do(t, f.api(http.MethodPost, "/api/chats/"+chatBID+"/canvas", `{"type":"image","title":"Steal","content":{"source":"`+imgID+`"}}`))
@@ -250,14 +250,14 @@ func assertChartCreateAndUpdateIsolation(t *testing.T, f *fixture, tc chartIsola
 	if createRes.Code != http.StatusCreated {
 		t.Fatalf("chatB shared chart create failed: %d %s", createRes.Code, createRes.Body)
 	}
-	var blk struct {
+	var wgt struct {
 		ID string `json:"id"`
 	}
-	if err := json.Unmarshal(createRes.Body.Bytes(), &blk); err != nil {
+	if err := json.Unmarshal(createRes.Body.Bytes(), &wgt); err != nil {
 		t.Fatal(err)
 	}
 	updateBody := `{"title":"Hijack","spec":{"source":"` + tc.srcID + `","kind":"bar","x":"Month","y":["Amount"]}}`
-	if res := f.do(t, f.api(http.MethodPut, "/api/chats/"+tc.chatBID+"/canvas/"+blk.ID+"/chart", updateBody)); res.Code != http.StatusBadRequest {
+	if res := f.do(t, f.api(http.MethodPut, "/api/chats/"+tc.chatBID+"/canvas/"+wgt.ID+"/chart", updateBody)); res.Code != http.StatusBadRequest {
 		t.Fatalf("chatB chart update with chatA local source must fail, got %d %s", res.Code, res.Body)
 	}
 }

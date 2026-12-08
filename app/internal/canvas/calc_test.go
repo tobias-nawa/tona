@@ -142,27 +142,27 @@ func TestEvalCalcErrorsAndBounds(t *testing.T) {
 	}
 }
 
-func TestRecordCalcSingleBlockAndAns(t *testing.T) {
+func TestRecordCalcSingleWidgetAndAns(t *testing.T) {
 	s, _ := open(t)
 
-	// Opening an empty calculator creates one block; opening again reuses it.
-	b0, _, err := s.RecordCalc(chat, Model, "", "")
-	if err != nil || b0.Type != Calculator || b0.Title != "Calculator" || len(b0.Content.History) != 0 {
-		t.Fatalf("empty open: %+v (%v)", b0, err)
+	// Opening an empty calculator creates one widget; opening again reuses it.
+	w0, _, err := s.RecordCalc(chat, Model, "", "")
+	if err != nil || w0.Type != Calculator || w0.Title != "Calculator" || len(w0.Content.History) != 0 {
+		t.Fatalf("empty open: %+v (%v)", w0, err)
 	}
-	b0Again, _, err := s.RecordCalc(chat, Model, "   ", "")
-	if err != nil || b0Again.ID != b0.ID {
-		t.Fatalf("second empty open created duplicate: %s vs %s (%v)", b0Again.ID, b0.ID, err)
+	w0Again, _, err := s.RecordCalc(chat, Model, "   ", "")
+	if err != nil || w0Again.ID != w0.ID {
+		t.Fatalf("second empty open created duplicate: %s vs %s (%v)", w0Again.ID, w0.ID, err)
 	}
 
-	// Appending calculations updates the same single block and supports ans.
-	b1, e1, err := s.RecordCalc(chat, Model, "2450 + 19%", "Gross invoice")
-	if err != nil || b1.ID != b0.ID || e1.Result != "2915.5" {
-		t.Fatalf("first calc: %+v %+v (%v)", b1, e1, err)
+	// Appending calculations updates the same single widget and supports ans.
+	w1, e1, err := s.RecordCalc(chat, Model, "2450 + 19%", "Gross invoice")
+	if err != nil || w1.ID != w0.ID || e1.Result != "2915.5" {
+		t.Fatalf("first calc: %+v %+v (%v)", w1, e1, err)
 	}
-	b2, e2, err := s.RecordCalc(chat, You, "ans / 12", "Monthly")
-	if err != nil || b2.ID != b0.ID || len(b2.Content.History) != 2 {
-		t.Fatalf("second calc: %+v %+v (%v)", b2, e2, err)
+	w2, e2, err := s.RecordCalc(chat, You, "ans / 12", "Monthly")
+	if err != nil || w2.ID != w0.ID || len(w2.Content.History) != 2 {
+		t.Fatalf("second calc: %+v %+v (%v)", w2, e2, err)
 	}
 	if !strings.HasPrefix(e2.Result, "242.95833") {
 		t.Errorf("ans / 12 = %q", e2.Result)
@@ -176,11 +176,11 @@ func TestRecordCalcHistoryCap(t *testing.T) {
 			t.Fatalf("loop calc %d: %v", i, err)
 		}
 	}
-	blocks, err := s.List(chat)
-	if err != nil || len(blocks) != 1 {
-		t.Fatalf("expected exactly 1 calculator block, got %d (%v)", len(blocks), err)
+	widgets, err := s.List(chat)
+	if err != nil || len(widgets) != 1 {
+		t.Fatalf("expected exactly 1 calculator widget, got %d (%v)", len(widgets), err)
 	}
-	hist := blocks[0].Content.History
+	hist := widgets[0].Content.History
 	if len(hist) != MaxCalcHistory {
 		t.Fatalf("history len = %d, want %d", len(hist), MaxCalcHistory)
 	}

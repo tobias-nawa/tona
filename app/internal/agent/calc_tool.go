@@ -32,7 +32,7 @@ type calcToolArgs struct {
 type calcToolOutput struct {
 	Expression string `json:"expression"`
 	Result     string `json:"result"`
-	BlockID    string `json:"block_id"`
+	WidgetID   string `json:"widget_id"`
 }
 
 func (c *Canvas) callCalculate(raw string) Result {
@@ -50,11 +50,11 @@ func (c *Canvas) callCalculate(raw string) Result {
 	if !showInCanvas {
 		return c.evalInlineOnly(expr)
 	}
-	b, entry, err := c.Store.RecordCalc(c.Chat, canvas.Model, expr, label)
+	w, entry, err := c.Store.RecordCalc(c.Chat, canvas.Model, expr, label)
 	if err != nil {
 		return fail("Calculation failed: "+err.Error(), "Error: "+err.Error())
 	}
-	out, _ := json.Marshal(calcToolOutput{Expression: entry.Expression, Result: entry.Result, BlockID: b.ID})
+	out, _ := json.Marshal(calcToolOutput{Expression: entry.Expression, Result: entry.Result, WidgetID: w.ID})
 	return Result{
 		Text:    string(out),
 		Summary: fmt.Sprintf("Calculated %s = %s", entry.Expression, entry.Result),
@@ -66,11 +66,11 @@ func (c *Canvas) openEmptyCalculator(showInCanvas bool) Result {
 	if !showInCanvas {
 		return fail("Calculation failed", "Error: give a math expression to evaluate.")
 	}
-	b, _, err := c.Store.RecordCalc(c.Chat, canvas.Model, "", "")
+	w, _, err := c.Store.RecordCalc(c.Chat, canvas.Model, "", "")
 	if err != nil {
 		return canvasProblem("Opening the calculator", err)
 	}
-	out, _ := json.Marshal(calcToolOutput{Expression: b.Content.Expression, Result: b.Content.Result, BlockID: b.ID})
+	out, _ := json.Marshal(calcToolOutput{Expression: w.Content.Expression, Result: w.Content.Result, WidgetID: w.ID})
 	return Result{
 		Text:    string(out),
 		Summary: "Opened the calculator on the canvas",

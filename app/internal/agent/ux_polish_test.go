@@ -43,18 +43,18 @@ func TestInlineCreateAndUpdateChart(t *testing.T) {
 	if !strings.Contains(res.Text, "Source: inline data") {
 		t.Errorf("unexpected report: %s", res.Text)
 	}
-	blocks, err := st.List(chatID)
-	if err != nil || len(blocks) != 1 || blocks[0].Content.Chart == nil {
-		t.Fatalf("expected 1 chart block, got %+v (%v)", blocks, err)
+	widgets, err := st.List(chatID)
+	if err != nil || len(widgets) != 1 || widgets[0].Content.Chart == nil {
+		t.Fatalf("expected 1 chart widget, got %+v (%v)", widgets, err)
 	}
-	blkID := blocks[0].ID
+	wgtID := widgets[0].ID
 
 	// Follow-up update_chart without re-sending categories/series switches kind and creates v2.
-	upd := c.Call("update_chart", `{"id":"`+blkID+`","kind":"bar","unit":"°F"}`)
+	upd := c.Call("update_chart", `{"id":"`+wgtID+`","kind":"bar","unit":"°F"}`)
 	if upd.Failed || !upd.Changed {
 		t.Fatalf("update_chart inline failed: %+v", upd)
 	}
-	got, err := st.Get(chatID, blkID)
+	got, err := st.Get(chatID, wgtID)
 	if err != nil {
 		t.Fatal(err)
 	}

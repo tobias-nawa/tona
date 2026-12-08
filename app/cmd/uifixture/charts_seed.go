@@ -122,7 +122,7 @@ func seedChartData(files *sources.Store, sheets *canvas.Store, store *chats.Stor
 		if err != nil {
 			return err
 		}
-		blk, err := sheets.Add(m.ID, canvas.Model, canvas.Chart, "Regional revenue vs. cost", canvas.Content{Source: src.ID, Chart: v1}, "")
+		wgt, err := sheets.Add(m.ID, canvas.Model, canvas.Chart, "Regional revenue vs. cost", canvas.Content{Source: src.ID, Chart: v1}, "")
 		if err != nil {
 			return err
 		}
@@ -134,7 +134,7 @@ func seedChartData(files *sources.Store, sheets *canvas.Store, store *chats.Stor
 			return err
 		}
 		next := canvas.Content{Source: src.ID, Chart: v2}
-		if _, err := sheets.Edit(m.ID, blk.ID, canvas.Model, nil, &next, 0); err != nil {
+		if _, err := sheets.Edit(m.ID, wgt.ID, canvas.Model, nil, &next, 0); err != nil {
 			return err
 		}
 
@@ -168,7 +168,7 @@ func seedChartData(files *sources.Store, sheets *canvas.Store, store *chats.Stor
 }
 
 var sourceIDPattern = regexp.MustCompile(`source_id:\s*` + "`" + `([0-9a-f]{32})` + "`")
-var createdBlockPattern = regexp.MustCompile(`Created chart block ([0-9a-f]{16})`)
+var createdWidgetPattern = regexp.MustCompile(`Created chart widget ([0-9a-f]{16})`)
 
 func (e *fakeEngine) handleChartChat(w http.ResponseWriter, r *http.Request) bool {
 	if r.URL.Path != "/v1/chat/completions" {
@@ -187,12 +187,12 @@ func (e *fakeEngine) handleChartChat(w http.ResponseWriter, r *http.Request) boo
 	}
 	last := req.Messages[len(req.Messages)-1]
 	if last.Role == "tool" {
-		if m := createdBlockPattern.FindStringSubmatch(last.Content); len(m) == 2 {
+		if m := createdWidgetPattern.FindStringSubmatch(last.Content); len(m) == 2 {
 			e.mu.Lock()
 			e.lastChartID = m[1]
 			e.mu.Unlock()
 		}
-		if strings.Contains(last.Content, "chart block") {
+		if strings.Contains(last.Content, "chart widget") {
 			w.Header().Set("Content-Type", "text/event-stream")
 			_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"Updated the chart on your canvas.\"}}]}\n\ndata: [DONE]\n\n"))
 			return true
@@ -216,11 +216,11 @@ func (e *fakeEngine) handleChartChat(w http.ResponseWriter, r *http.Request) boo
 	low := strings.ToLower(last.Content)
 	if strings.Contains(low, "only north and south") || strings.Contains(low, "as bars") {
 		e.mu.Lock()
-		blkID := e.lastChartID
+		wgtID := e.lastChartID
 		e.mu.Unlock()
-		if blkID != "" {
+		if wgtID != "" {
 			args, _ := json.Marshal(map[string]any{
-				"id":      blkID,
+				"id":      wgtID,
 				"kind":    "bar",
 				"filters": []map[string]any{{"column": "Region", "op": "in", "values": []string{"North", "South"}}},
 			})

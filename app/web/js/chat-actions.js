@@ -149,7 +149,7 @@ export function welcomeScreen() {
   return li;
 }
 
-// canvasTitleFrom derives a short block title from the first heading or sentence of an assistant message.
+// canvasTitleFrom derives a short widget title from the first heading or sentence of an assistant message.
 export function canvasTitleFrom(content) {
   const lines = String(content || "").replace(/\r\n?/g, "\n").split("\n");
   let first = "";
@@ -183,7 +183,7 @@ export function canvasTitleFrom(content) {
   return clipped || "Chat note";
 }
 
-// sendChatToCanvas creates a new Canvas text block from an assistant reply without an extra LLM call.
+// sendChatToCanvas creates a new Canvas text widget from an assistant reply without an extra LLM call.
 export async function sendChatToCanvas(canvasApi, ensureChat, content, onSent, onError) {
   try {
     const chatId = await ensureChat();

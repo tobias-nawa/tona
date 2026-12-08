@@ -10,7 +10,7 @@ import (
 	"unicode/utf8"
 )
 
-// LastCalcAnswer returns the latest numeric result from the chat's live calculator block, if any.
+// LastCalcAnswer returns the latest numeric result from the chat's live calculator widget, if any.
 func (s *Store) LastCalcAnswer(chat string) (*float64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -18,31 +18,31 @@ func (s *Store) LastCalcAnswer(chat string) (*float64, error) {
 	if err != nil {
 		return nil, err
 	}
-	for i := range f.Blocks {
-		if !f.Blocks[i].Deleted && f.Blocks[i].Type == Calculator {
-			return blockLastAnswer(f.Blocks[i].Content), nil
+	for i := range f.Widgets {
+		if !f.Widgets[i].Deleted && f.Widgets[i].Type == Calculator {
+			return widgetLastAnswer(f.Widgets[i].Content), nil
 		}
 	}
 	return nil, nil
 }
 
-// RecordCalc maintains one persistent calculator block per chat.
-// When expr is empty, it opens (or returns) the existing calculator block without creating duplicates.
+// RecordCalc maintains one persistent calculator widget per chat.
+// When expr is empty, it opens (or returns) the existing calculator widget without creating duplicates.
 // When expr is non-empty, it evaluates expr against the chat's previous answer and appends the result to History.
-func (s *Store) RecordCalc(chat, by, expr, note string) (Block, CalcEntry, error) {
+func (s *Store) RecordCalc(chat, by, expr, note string) (Widget, CalcEntry, error) {
 	if !checkBy(by) {
-		return Block{}, CalcEntry{}, ErrInvalid
+		return Widget{}, CalcEntry{}, ErrInvalid
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f, err := s.load(chat)
 	if err != nil {
-		return Block{}, CalcEntry{}, err
+		return Widget{}, CalcEntry{}, err
 	}
-	idx := findLiveCalculator(f.Blocks)
+	idx := findLiveCalculator(f.Widgets)
 	rawTrim := strings.TrimSpace(expr)
 	if utf8.RuneCountInString(rawTrim) > MaxCalcExpression {
-		return Block{}, CalcEntry{}, fmt.Errorf("expression exceeds %d characters", MaxCalcExpression)
+		return Widget{}, CalcEntry{}, fmt.Errorf("expression exceeds %d characters", MaxCalcExpression)
 	}
 	trimmed := cleanLine(rawTrim, MaxCalcExpression)
 	if trimmed == "" {
@@ -50,11 +50,11 @@ func (s *Store) RecordCalc(chat, by, expr, note string) (Block, CalcEntry, error
 	}
 	var prev *float64
 	if idx >= 0 {
-		prev = blockLastAnswer(f.Blocks[idx].Content)
+		prev = widgetLastAnswer(f.Widgets[idx].Content)
 	}
 	_, formatted, err := EvalCalc(trimmed, prev)
 	if err != nil {
-		return Block{}, CalcEntry{}, err
+		return Widget{}, CalcEntry{}, err
 	}
 	entry := CalcEntry{
 		Expression: trimmed,
@@ -63,19 +63,19 @@ func (s *Store) RecordCalc(chat, by, expr, note string) (Block, CalcEntry, error
 	}
 	at := s.now()
 	if idx >= 0 {
-		b := &f.Blocks[idx]
-		hist := append(b.Content.History, entry)
+		w := &f.Widgets[idx]
+		hist := append(w.Content.History, entry)
 		if len(hist) > MaxCalcHistory {
 			hist = hist[len(hist)-MaxCalcHistory:]
 		}
-		b.Content = Content{Expression: entry.Expression, Result: entry.Result, History: hist}
-		addVersion(b, by, "edited", at)
-		return b.View(), entry, s.save(chat, f)
+		w.Content = Content{Expression: entry.Expression, Result: entry.Result, History: hist}
+		addVersion(w, by, "edited", at)
+		return w.View(), entry, s.save(chat, f)
 	}
-	if live(f) >= MaxBlocks {
-		return Block{}, CalcEntry{}, ErrFull
+	if live(f) >= MaxWidgets {
+		return Widget{}, CalcEntry{}, ErrFull
 	}
-	b := Block{
+	w := Widget{
 		ID:      newID(),
 		Type:    Calculator,
 		Title:   "Calculator",
@@ -83,20 +83,20 @@ func (s *Store) RecordCalc(chat, by, expr, note string) (Block, CalcEntry, error
 		Content: Content{Expression: entry.Expression, Result: entry.Result, History: []CalcEntry{entry}},
 		Created: at,
 	}
-	addVersion(&b, by, "created", at)
-	f.Blocks = append(f.Blocks, b)
-	return b.View(), entry, s.save(chat, f)
+	addVersion(&w, by, "created", at)
+	f.Widgets = append(f.Widgets, w)
+	return w.View(), entry, s.save(chat, f)
 }
 
-func (s *Store) ensureEmptyCalculator(chat, by string, f *file, idx int) (Block, CalcEntry, error) {
+func (s *Store) ensureEmptyCalculator(chat, by string, f *file, idx int) (Widget, CalcEntry, error) {
 	if idx >= 0 {
-		return f.Blocks[idx].View(), CalcEntry{}, nil
+		return f.Widgets[idx].View(), CalcEntry{}, nil
 	}
-	if live(*f) >= MaxBlocks {
-		return Block{}, CalcEntry{}, ErrFull
+	if live(*f) >= MaxWidgets {
+		return Widget{}, CalcEntry{}, ErrFull
 	}
 	at := s.now()
-	b := Block{
+	w := Widget{
 		ID:      newID(),
 		Type:    Calculator,
 		Title:   "Calculator",
@@ -104,21 +104,21 @@ func (s *Store) ensureEmptyCalculator(chat, by string, f *file, idx int) (Block,
 		Content: Content{},
 		Created: at,
 	}
-	addVersion(&b, by, "created", at)
-	f.Blocks = append(f.Blocks, b)
-	return b.View(), CalcEntry{}, s.save(chat, *f)
+	addVersion(&w, by, "created", at)
+	f.Widgets = append(f.Widgets, w)
+	return w.View(), CalcEntry{}, s.save(chat, *f)
 }
 
-func findLiveCalculator(blocks []Block) int {
-	for i := range blocks {
-		if !blocks[i].Deleted && blocks[i].Type == Calculator {
+func findLiveCalculator(widgets []Widget) int {
+	for i := range widgets {
+		if !widgets[i].Deleted && widgets[i].Type == Calculator {
 			return i
 		}
 	}
 	return -1
 }
 
-func blockLastAnswer(c Content) *float64 {
+func widgetLastAnswer(c Content) *float64 {
 	raw := strings.TrimSpace(c.Result)
 	if raw == "" && len(c.History) > 0 {
 		raw = strings.TrimSpace(c.History[len(c.History)-1].Result)

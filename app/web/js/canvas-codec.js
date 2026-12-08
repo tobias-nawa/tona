@@ -1,6 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Text serialization for canvas block editing: one line per row, point, or transcript utterance, separated by " | ".
+// Text serialization for canvas widget editing: one line per row, point, or transcript utterance, separated by " | ".
 
 export function formatTime(seconds) {
   const h = Math.floor(seconds / 3600);

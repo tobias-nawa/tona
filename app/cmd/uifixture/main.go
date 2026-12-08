@@ -384,7 +384,7 @@ func (fixturePDFParser) Parse(_ context.Context, kind parseclient.Kind, data []b
 	return &parseclient.Result{Kind: string(kind), Pages: []parseclient.Page{{N: 1, Text: string(data)}}}, nil
 }
 
-// seedCanvas opens the canvas store and adds sample blocks to the "Rust lifetimes" chat for browser tests.
+// seedCanvas opens the canvas store and adds sample widgets to the "Rust lifetimes" chat for browser tests.
 func seedCanvas(dir string, store *chats.Store, files *sources.Store) (*canvas.Store, error) {
 	sheets, err := canvas.Open(filepath.Join(dir, "canvas"), func(id, kind string) bool {
 		src, err := files.Get(id)

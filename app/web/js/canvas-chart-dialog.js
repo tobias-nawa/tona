@@ -1,6 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Chart block editor fields and "Insert chart into note" dialog helpers (strict CSP, DOM only).
+// Chart widget editor fields and "Insert chart into note" dialog helpers (strict CSP, DOM only).
 import { canvasApi, notesApi, sourcesApi } from "./api.js";
 
 const $ = (id) => document.getElementById(id);
@@ -33,12 +33,12 @@ export class ChartDialogHelper {
   }
 
   wire() {
-    $("blk-source").addEventListener("change", () => {
-      if ($("blk-type").value === "chart") {
-        this.loadSheets($("blk-source").value, null);
+    $("wgt-source").addEventListener("change", () => {
+      if ($("wgt-type").value === "chart") {
+        this.loadSheets($("wgt-source").value, null);
       }
     });
-    $("blk-chart-sheet").addEventListener("change", () => this.populateColumns(null));
+    $("wgt-chart-sheet").addEventListener("change", () => this.populateColumns(null));
     $("chart-note-target").addEventListener("change", () => {
       $("chart-note-name-row").hidden = $("chart-note-target").value !== "";
     });
@@ -50,7 +50,7 @@ export class ChartDialogHelper {
   }
 
   async loadSources(editing) {
-    const select = $("blk-source");
+    const select = $("wgt-source");
     const { sources } = await sourcesApi.list("", "");
     const sheets = sources.filter((s) => SHEET_EXT.test(s.name));
     const opts = sheets.map((s) => new Option(s.name, s.id));
@@ -71,11 +71,11 @@ export class ChartDialogHelper {
   }
 
   applySpecDefaults(spec) {
-    $("blk-chart-kind").value = spec?.kind || "bar";
-    $("blk-chart-agg").value = spec?.agg || "sum";
+    $("wgt-chart-kind").value = spec?.kind || "bar";
+    $("wgt-chart-agg").value = spec?.agg || "sum";
     const f = spec?.filters?.[0];
-    $("blk-chart-filter-col").value = f?.column || "";
-    $("blk-chart-filter-vals").value = f ? (f.values?.length ? f.values.join(", ") : f.value || "") : "";
+    $("wgt-chart-filter-col").value = f?.column || "";
+    $("wgt-chart-filter-vals").value = f ? (f.values?.length ? f.values.join(", ") : f.value || "") : "";
   }
 
   async loadSheets(sourceId, spec) {
@@ -87,24 +87,24 @@ export class ChartDialogHelper {
     try {
       const res = await sourcesApi.sheets(sourceId);
       this.sheetsMeta = res.sheets || [];
-      const sel = $("blk-chart-sheet");
+      const sel = $("wgt-chart-sheet");
       sel.replaceChildren(...this.sheetsMeta.map((sh) => new Option(sh.name, sh.name)));
       if (spec?.sheet && this.sheetsMeta.some((sh) => sh.name === spec.sheet)) {
         sel.value = spec.sheet;
       }
       this.populateColumns(spec);
     } catch (err) {
-      $("blk-error").textContent = err.message || String(err);
-      $("blk-error").hidden = false;
+      $("wgt-error").textContent = err.message || String(err);
+      $("wgt-error").hidden = false;
     }
   }
 
   populateColumns(spec) {
-    const name = $("blk-chart-sheet").value;
+    const name = $("wgt-chart-sheet").value;
     const sh = this.sheetsMeta.find((s) => s.name === name) || this.sheetsMeta[0];
     const headers = sh?.headers || [];
-    const xSel = $("blk-chart-x");
-    const ySel = $("blk-chart-y");
+    const xSel = $("wgt-chart-x");
+    const ySel = $("wgt-chart-y");
     xSel.replaceChildren(...headers.map((h) => new Option(h, h)));
     ySel.replaceChildren(...headers.map((h) => new Option(h, h)));
     if (spec?.x && headers.includes(spec.x)) {
@@ -118,17 +118,17 @@ export class ChartDialogHelper {
   }
 
   readSpec(editing) {
-    const source = $("blk-source").value || editing?.content?.chart?.spec?.source || "";
+    const source = $("wgt-source").value || editing?.content?.chart?.spec?.source || "";
     if (!source) {
       throw new Error("Choose a spreadsheet from Sources. Upload an .xlsx or .csv file first.");
     }
-    const kind = $("blk-chart-kind").value || "bar";
-    const sheet = $("blk-chart-sheet").value || "";
-    const x = $("blk-chart-x").value || "";
-    const yVal = $("blk-chart-y").value || "";
-    const agg = $("blk-chart-agg").value || "sum";
-    const filterCol = $("blk-chart-filter-col").value.trim();
-    const filterVals = $("blk-chart-filter-vals")
+    const kind = $("wgt-chart-kind").value || "bar";
+    const sheet = $("wgt-chart-sheet").value || "";
+    const x = $("wgt-chart-x").value || "";
+    const yVal = $("wgt-chart-y").value || "";
+    const agg = $("wgt-chart-agg").value || "sum";
+    const filterCol = $("wgt-chart-filter-col").value.trim();
+    const filterVals = $("wgt-chart-filter-vals")
       .value.split(",")
       .map((v) => v.trim())
       .filter(Boolean);
@@ -143,9 +143,9 @@ export class ChartDialogHelper {
     return spec;
   }
 
-  async openInsertNote(chat, block, onInserted) {
+  async openInsertNote(chat, widget, onInserted) {
     this.chat = chat;
-    this.insertTarget = block;
+    this.insertTarget = widget;
     this.onInserted = onInserted;
     $("chart-note-error").hidden = true;
     const sel = $("chart-note-target");
@@ -158,7 +158,7 @@ export class ChartDialogHelper {
     }
     sel.replaceChildren(...opts);
     sel.value = "";
-    $("chart-note-name").value = block.title || "Chart";
+    $("chart-note-name").value = widget.title || "Chart";
     $("chart-note-name-row").hidden = false;
     $("chart-note-dialog").showModal();
     $("chart-note-name").focus();

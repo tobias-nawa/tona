@@ -377,7 +377,7 @@ func forgetLoop(files *sources.Store) {
 	}
 }
 
-// mediaCheck says whether a source id names an image or audio file of the kind a block asks for.
+// mediaCheck says whether a source id names an image or audio file of the kind a widget asks for.
 func mediaCheck(files *sources.Store) canvas.SourceCheck {
 	return func(id, kind string) bool {
 		src, err := files.Get(id)

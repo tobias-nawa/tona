@@ -24,7 +24,7 @@ type clockArgs struct {
 
 func clockTool() engine.Tool {
 	return tool(
-		"add_clock_block",
+		"add_clock_widget",
 		"Add a clock widget (timer, stopwatch, or alarm) to the canvas.",
 		`{"type":"object","properties":{`+
 			`"title":{"type":"string"},`+
@@ -41,19 +41,19 @@ func clockTool() engine.Tool {
 func (c *Canvas) addClock(raw string) Result {
 	var a clockArgs
 	if len(raw) > canvas.MaxFileBytes || json.Unmarshal([]byte(raw), &a) != nil {
-		return fail("Unreadable arguments for add_clock_block", "Pass a valid JSON object with title and mode.")
+		return fail("Unreadable arguments for add_clock_widget", "Pass a valid JSON object with title and mode.")
 	}
 	cl, errMsg := buildClockState(a, nowFunc())
 	if errMsg != "" {
 		return fail("Adding clock failed: "+errMsg, "Error: "+errMsg)
 	}
-	b, err := c.Store.Add(c.Chat, canvas.Model, canvas.Clock, a.Title, canvas.Content{Clock: cl}, a.After)
+	w, err := c.Store.Add(c.Chat, canvas.Model, canvas.Clock, a.Title, canvas.Content{Clock: cl}, a.After)
 	if err != nil {
 		return canvasProblem("Adding clock", err)
 	}
 	return Result{
-		Text:    "Added clock block " + b.ID,
-		Summary: fmt.Sprintf("Added clock %q to the canvas", b.Title),
+		Text:    "Added clock widget " + w.ID,
+		Summary: fmt.Sprintf("Added clock %q to the canvas", w.Title),
 		Changed: true,
 	}
 }

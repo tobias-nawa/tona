@@ -111,7 +111,7 @@ _MOCK_USER_TABLE: tuple[tuple[str, dict[str, Any]], ...] = (
     (
         "sqlite, postgres",
         _make_tool_msg(
-            "add_table_block",
+            "add_table_widget",
             {
                 "title": "Database Comparison",
                 "columns": ["Database", "Best For"],
@@ -122,7 +122,7 @@ _MOCK_USER_TABLE: tuple[tuple[str, dict[str, Any]], ...] = (
     (
         "launch checklist",
         _make_tool_msg(
-            "add_keypoints_block",
+            "add_keypoints_widget",
             {
                 "title": "Launch Takeaways",
                 "points": [{"text": "Freeze API"}, {"text": "Run backup drill"}, {"text": "Notify support"}],
@@ -131,7 +131,7 @@ _MOCK_USER_TABLE: tuple[tuple[str, dict[str, Any]], ...] = (
     ),
     (
         "website-relaunch",
-        _make_tool_msg("add_text_block", {"title": "Website-Relaunch Checkliste", "text": "- Links pruefen"}),
+        _make_tool_msg("add_text_widget", {"title": "Website-Relaunch Checkliste", "text": "- Links pruefen"}),
     ),
     ("offenen seite", _make_tool_msg("read_page", {"path": "Kunden/Acme"})),
     ("kubernetes", _make_tool_msg("search_notes", {"query": "Kubernetes"})),
@@ -182,7 +182,7 @@ def _mock_tool_reply(last_tool: str, implicit_choice: str, is_explicit_weather: 
             )
         if implicit_choice == "table":
             return _make_tool_msg(
-                "add_table_block",
+                "add_table_widget",
                 {
                     "title": "5-Tage-Wetter Puchheim",
                     "columns": ["Tag", "Hoch", "Tief"],

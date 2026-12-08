@@ -96,7 +96,7 @@ def test_exact_production_schemas_and_prompts():
     sched_tool = next(t for t in cases_mod.CHAT_TOOLS if t["function"]["name"] == "schedule")
     assert "approval" not in json.dumps(sched_tool).lower()
     assert sched_tool["function"]["parameters"]["properties"]["kind"]["enum"] == ["reminder", "agent"]
-    table_tool = next(t for t in cases_mod.CHAT_TOOLS if t["function"]["name"] == "add_table_block")
+    table_tool = next(t for t in cases_mod.CHAT_TOOLS if t["function"]["name"] == "add_table_widget")
     assert "2D array of cell strings" in table_tool["function"]["parameters"]["properties"]["rows"]["description"]
     doc_tool = next(t for t in cases_mod.CHAT_TOOLS if t["function"]["name"] == "query_documents")
     assert "description" in doc_tool["function"]["parameters"]["properties"]["mode"]
@@ -207,7 +207,7 @@ def test_all_outcome_classes_graded_deterministically():
     # false_positive (calling a tool on a negative trigger)
     res_fp = eval_mod.run_case(
         _case("neg_explain_tcp_udp_de"),
-        _scripted_backend([_tool_msg("add_text_block", {"title": "TCP vs UDP", "text": "TCP is reliable."})]),
+        _scripted_backend([_tool_msg("add_text_widget", {"title": "TCP vs UDP", "text": "TCP is reliable."})]),
         eval_mod.EvalConfig(),
     )
     assert res_fp.outcome == "false_positive"
