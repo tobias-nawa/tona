@@ -2,18 +2,13 @@
 // SPDX-License-Identifier: MIT
 // Documents tab & inbox: list, side views, file upload/drop, inline File/Edit/Retry/Undo, and page-position highlight.
 import { docsApi } from "./api.js";
-import { DocRulesDialog, renderLineItems } from "./documents-meta.js";
+import { DocRulesDialog, focusCitedPage, renderLineItems } from "./documents-meta.js";
 import { syncScopeButton } from "./scope.js";
 
 const $ = (id) => document.getElementById(id);
 
 const DOC_TYPES = ["Invoice", "Tax", "Contract", "Letter", "Insurance", "Health", "Receipt", "Other"];
-const STATE_LABELS = {
-  reading: "Reading",
-  needs_you: "Needs you",
-  filed: "Filed",
-  failed: "Failed",
-};
+const STATE_LABELS = { reading: "Reading", needs_you: "Needs you", filed: "Filed", failed: "Failed" };
 
 function el(tag, cls, text) {
   const node = document.createElement(tag);
@@ -31,6 +26,8 @@ export class Documents {
     this.selected = null;
     this.versions = [];
     this.highlight = "";
+    this.citedPage = null;
+    this._refreshing = null;
     this.loaded = false;
     this.rulesDialog = new DocRulesDialog(() => this.refresh());
     this.wire();
@@ -80,9 +77,7 @@ export class Documents {
   }
 
   async show() {
-    if (!this.loaded) {
-      this.loaded = true;
-    }
+    this.loaded = true;
     await this.refresh();
   }
 
@@ -92,7 +87,13 @@ export class Documents {
     n.hidden = !msg;
   }
 
-  async refresh() {
+  refresh() {
+    if (this._refreshing) return this._refreshing;
+    this._refreshing = this.doRefresh().finally(() => { this._refreshing = null; });
+    return this._refreshing;
+  }
+
+  async doRefresh() {
     try {
       this.notice("");
       const data = await docsApi.list(this.view, this.docType);
@@ -103,11 +104,8 @@ export class Documents {
       this.renderList();
       if (this.selected) {
         const still = this.docs.find((d) => d.id === this.selected.id);
-        if (still) {
-          await this.open(still.id, false);
-        } else {
-          this.clearDetail();
-        }
+        if (still) await this.open(still.id, false, this.citedPage);
+        else this.clearDetail();
       }
     } catch (err) {
       this.notice(err.message);
@@ -236,14 +234,16 @@ export class Documents {
     return actions;
   }
 
-  async open(id, switchPhone) {
+  async open(id, switchPhone, page = null) {
     try {
       const res = await docsApi.get(id);
       this.selected = res.document;
       this.versions = res.versions || [];
+      this.citedPage = page ? Number(page) : null;
       this.renderList();
       this.renderDetail();
       if (switchPhone) this.setScreen("document");
+      if (this.citedPage) focusCitedPage($("doc-pages"), this.citedPage);
     } catch (err) {
       this.notice(err.message);
     }
@@ -372,8 +372,12 @@ export class Documents {
     }
     const needle = this.highlight.toLowerCase();
     for (const p of pages) {
-      box.append(el("h4", "", `Page ${p.n} (${(p.words || []).length} words)`));
-      const pre = el("div", "doc-page");
+      const cited = this.citedPage === p.n;
+      const head = el("h4", cited ? "is-cited" : "", `Page ${p.n} (${(p.words || []).length} words)`);
+      head.dataset.page = String(p.n);
+      box.append(head);
+      const pre = el("div", cited ? "doc-page is-cited" : "doc-page");
+      pre.dataset.page = String(p.n);
       const text = p.text || "";
       if (!needle || !text.toLowerCase().includes(needle)) {
         pre.textContent = text || "(empty page)";

@@ -1,0 +1,163 @@
+/* Copyright the Tona contributors. */
+/* SPDX-License-Identifier: MIT */
+/* Clickable document and note citation chips and inline Markdown deep-links (#639). */
+
+.chat-citations {
+  margin: 10px 0 4px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 100%;
+}
+
+.cite-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--rail);
+  color: var(--ink);
+  font-size: 12.5px;
+  line-height: 1.35;
+  text-align: left;
+  transition: background-color 110ms ease, border-color 110ms ease, color 110ms ease;
+}
+
+.cite-chip:hover {
+  background: var(--hover);
+  border-color: var(--teal);
+}
+
+.cite-chip:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 1px;
+}
+
+.cite-ic {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  color: var(--teal);
+}
+
+.cite-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 260px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.cite-sep {
+  color: var(--muted);
+  flex: none;
+}
+
+.cite-page {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+
+.doc-link-chip,
+.note-link-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 1px 6px;
+  margin: 0;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--rail);
+  color: var(--ink);
+  font-size: 0.9em;
+  font-weight: 500;
+  line-height: 1.4;
+  vertical-align: -0.12em;
+  text-align: left;
+  transition: background-color 110ms ease, border-color 110ms ease, color 110ms ease;
+}
+
+.doc-link-chip:hover,
+.note-link-chip:hover {
+  background: var(--hover);
+  border-color: var(--teal);
+}
+
+.doc-link-chip:focus-visible,
+.note-link-chip:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 1px;
+}
+
+.inline-cite-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+/* Highlighted page target in Documents detail pane when opened from a citation */
+.doc-pages h4.is-cited {
+  color: var(--teal);
+}
+
+.doc-page.is-cited {
+  border-color: var(--teal);
+  border-left: 3px solid var(--teal);
+}
+
+:root[data-theme="dark"] .cite-chip,
+:root[data-theme="dark"] .doc-link-chip,
+:root[data-theme="dark"] .note-link-chip {
+  background: var(--surface);
+}
+
+:root[data-theme="dark"] .cite-chip:hover,
+:root[data-theme="dark"] .doc-link-chip:hover,
+:root[data-theme="dark"] .note-link-chip:hover {
+  background: var(--hover);
+  border-color: var(--teal);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .cite-chip,
+  :root:not([data-theme="light"]) .doc-link-chip,
+  :root:not([data-theme="light"]) .note-link-chip {
+    background: var(--surface);
+  }
+
+  :root:not([data-theme="light"]) .cite-chip:hover,
+  :root:not([data-theme="light"]) .doc-link-chip:hover,
+  :root:not([data-theme="light"]) .note-link-chip:hover {
+    background: var(--hover);
+    border-color: var(--teal);
+  }
+}
+
+@media (max-width: 760px) {
+  .md .doc-link-chip,
+  .md .note-link-chip {
+    min-height: 0;
+    min-width: 0;
+    padding: 1px 6px;
+  }
+
+  .cite-chip {
+    min-height: 36px;
+    padding: 6px 10px;
+  }
+
+  .cite-title {
+    max-width: 210px;
+  }
+}

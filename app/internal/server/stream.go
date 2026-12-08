@@ -100,7 +100,7 @@ func (s *api) sendMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	answer.Time = now()
-	if answer.Content == "" && answer.Reasoning == "" && len(answer.Ran) == 0 {
+	if answer.Content == "" && answer.Reasoning == "" && len(answer.Ran) == 0 && len(answer.Citations) == 0 {
 		if !started {
 			w.WriteHeader(http.StatusOK)
 		}

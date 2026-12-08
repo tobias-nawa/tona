@@ -132,6 +132,22 @@ const view = new ChatView({
     await sources.show();
     await sources.pick(id);
   },
+  openDocument: async (id, page = null) => {
+    docs.view = "all";
+    docs.docType = "";
+    if (pickSection) {
+      pickSection("documents");
+    }
+    await docs.show();
+    await docs.open(id, true, page);
+  },
+  openNote: async (path) => {
+    if (pickSection) {
+      pickSection("notes");
+    }
+    await notes.show();
+    await notes.open(path);
+  },
   onScheduleChanged: () => scheduled.refresh(),
   getThinkingEffort: () => thinking.value(),
 });

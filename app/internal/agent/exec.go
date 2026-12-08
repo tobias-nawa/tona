@@ -33,6 +33,7 @@ type Result struct {
 	AutoApproved    bool
 	ScheduleChanged bool
 	Sources         []chats.WebSource
+	Citations       []chats.Citation
 }
 
 // Asker puts a question to the user and returns the answer; false also when nobody answers.
@@ -147,6 +148,13 @@ func clamp(v, lo, hi, def int) int {
 	return min(max(v, lo), hi)
 }
 
+func noteCitation(path string) []chats.Citation {
+	if path == "" {
+		return nil
+	}
+	return []chats.Citation{{Kind: "note", ID: path, Title: path}}
+}
+
 func (e *Env) read(a args) Result {
 	pg, err := e.Notes.Page(a.Path)
 	if err != nil {
@@ -163,7 +171,7 @@ func (e *Env) read(a args) Result {
 	if len(links) > 0 {
 		b.WriteString("\n\n[Pages linked from this page: " + strings.Join(links, ", ") + "]")
 	}
-	return Result{Text: b.String(), Summary: "Read " + a.Path}
+	return Result{Text: b.String(), Summary: "Read " + a.Path, Citations: noteCitation(pg.Path)}
 }
 
 func (e *Env) create(a args) Result {
@@ -171,7 +179,7 @@ func (e *Env) create(a args) Result {
 	if err != nil {
 		return problem("Creating "+a.Name, err)
 	}
-	return Result{Text: "Created " + pg.Path, Summary: "Created " + pg.Path, Changed: true}
+	return Result{Text: "Created " + pg.Path, Summary: "Created " + pg.Path, Changed: true, Citations: noteCitation(pg.Path)}
 }
 
 func (e *Env) write(a args) Result {
@@ -185,7 +193,7 @@ func (e *Env) write(a args) Result {
 	if _, err := e.Notes.SaveAs(e.Actor, a.Path, a.Text, pg.Rev); err != nil {
 		return problem("Writing "+a.Path, err)
 	}
-	return Result{Text: "Wrote " + a.Path, Summary: "Wrote " + a.Path, Changed: true}
+	return Result{Text: "Wrote " + a.Path, Summary: "Wrote " + a.Path, Changed: true, Citations: noteCitation(pg.Path)}
 }
 
 // shrink says how much a rewrite cuts, or "" when that is not much.
@@ -213,7 +221,7 @@ func (e *Env) appendTo(a args) Result {
 	if _, err := e.Notes.SaveAs(e.Actor, a.Path, text+strings.TrimRight(a.Text, "\n")+"\n", pg.Rev); err != nil {
 		return problem("Adding to "+a.Path, err)
 	}
-	return Result{Text: "Added to " + a.Path, Summary: "Added to " + a.Path, Changed: true}
+	return Result{Text: "Added to " + a.Path, Summary: "Added to " + a.Path, Changed: true, Citations: noteCitation(pg.Path)}
 }
 
 func (e *Env) rename(a args) Result {

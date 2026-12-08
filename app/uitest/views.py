@@ -10,6 +10,7 @@ from batch_jobs_views import BATCH_JOBS
 from calc_views import CALC
 from canvas_views import CANVAS
 from chart_views import CHARTS
+from citations_views import CITATIONS
 from clock_views import CLOCK
 from compact_views import COMPACT
 from harness import Checker, expect, settle, shot, wait_until
@@ -470,4 +471,5 @@ ALL = [
     *UX_POLISH,
     *BATCH_JOBS,
     *SCOPE_UPDATES,
+    *CITATIONS,
 ]

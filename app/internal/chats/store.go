@@ -57,12 +57,21 @@ type Message struct {
 	Content        string       `json:"content"`
 	Reasoning      string       `json:"reasoning,omitempty"`
 	Attachments    []Attachment `json:"attachments,omitempty"`
-	Ran            []Ran        `json:"ran,omitempty"`     // what the chat did on the canvas or web for this answer
-	Sources        []WebSource  `json:"sources,omitempty"` // citable web sources fetched for this answer (#106)
+	Ran            []Ran        `json:"ran,omitempty"`       // what the chat did on the canvas or web for this answer
+	Sources        []WebSource  `json:"sources,omitempty"`   // citable web sources fetched for this answer (#106)
+	Citations      []Citation   `json:"citations,omitempty"` // local documents and notes cited by this answer (#639)
 	CompactedCount int          `json:"compacted_count,omitempty"`
 	Scope          string       `json:"scope,omitempty"` // "shared" (default) or "local"
 	Time           time.Time    `json:"time"`
 	Stopped        bool         `json:"stopped,omitempty"`
+}
+
+// Citation records a local document page or note referenced by an assistant turn (#639).
+type Citation struct {
+	Kind  string `json:"kind"` // "document" or "note"
+	ID    string `json:"id"`   // document id or note path
+	Title string `json:"title"`
+	Page  int    `json:"page,omitempty"`
 }
 
 // WebSource records a web page or fetched file stored in Sources and cited by an assistant turn.

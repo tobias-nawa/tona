@@ -194,7 +194,10 @@ function updateStreamingMarkdown(state, thinkLabels, force) {
   }
   state.lastMdRender = now;
   state.dirtyText = false;
-  state.answer.text.replaceChildren(renderMarkdown(state.text, EMPTY_LINKS, () => {}));
+  state.answer.text.replaceChildren(renderMarkdown(state.text, EMPTY_LINKS, () => {}, {
+    onOpenDocument: state.onOpenDocument,
+    onOpenNote: state.onOpenNote,
+  }));
 }
 
 export function newStreamState(fields, thinkLabels, onScroll) {

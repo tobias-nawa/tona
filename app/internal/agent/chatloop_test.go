@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/tobias-nawa/tona/app/internal/canvas"
+	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/sources"
 )
@@ -225,5 +226,24 @@ func TestFlexSecs(t *testing.T) {
 		if json.Unmarshal([]byte(bad), &f) == nil {
 			t.Errorf("%s accepted", bad)
 		}
+	}
+}
+
+func TestAppendUniqueCitations(t *testing.T) {
+	in := []chats.Citation{
+		{Kind: "document", ID: "doc_1", Title: "Invoice", Page: 1},
+		{Kind: "document", ID: "doc_1", Title: "Invoice", Page: 1},
+		{Kind: "document", ID: "doc_1", Title: "Invoice", Page: 2},
+		{Kind: "note", ID: "Home/Garden", Title: "Home/Garden"},
+		{Kind: "note", ID: "Home/Garden", Title: "Home/Garden"},
+		{Kind: "", ID: "skip"},
+		{Kind: "note", ID: ""},
+	}
+	got := appendUniqueCitations(nil, in, 12)
+	if len(got) != 3 {
+		t.Fatalf("expected 3 unique citations, got %+v", got)
+	}
+	if got[0].Page != 1 || got[1].Page != 2 || got[2].Kind != "note" || got[2].ID != "Home/Garden" {
+		t.Fatalf("unexpected unique citations: %+v", got)
 	}
 }
