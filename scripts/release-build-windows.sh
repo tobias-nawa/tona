@@ -98,12 +98,16 @@ if [ "${TONA_KEEP_WORK:-0}" != 1 ]; then trap 'chmod -R u+w "$work/gomodcache" 2
 echo "== Source: git archive $commit"
 git archive --format=tar HEAD | tar -x -C "$src"
 
-# Build tona-app.exe once; both Windows variants ship the same byte-identical static Go PIE binary.
+# Build tona-app.exe and tona-agent.exe once; both Windows variants ship the same static Go PIE binaries.
 app_bin=$work/tona-app.exe
-echo "== tona-app.exe (Go static PIE, CGO_ENABLED=0)"
+agent_bin=$work/tona-agent.exe
+echo "== tona-app.exe and tona-agent.exe (Go static PIE, CGO_ENABLED=0)"
 CGO_ENABLED=0 GOCACHE="$(cygpath -m "$work/gocache")" GOMODCACHE="$(cygpath -m "$work/gomodcache")" \
     "$src/scripts/go.sh" -C "$(cygpath -m "$src/app")" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="-s -w" \
     -o "$(cygpath -m "$app_bin")" ./cmd/tona-app
+CGO_ENABLED=0 GOCACHE="$(cygpath -m "$work/gocache")" GOMODCACHE="$(cygpath -m "$work/gomodcache")" \
+    "$src/scripts/go.sh" -C "$(cygpath -m "$src/app")" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="-s -w" \
+    -o "$(cygpath -m "$agent_bin")" ./cmd/tona-agent
 
 jobs=${TONA_JOBS:-$(nproc)}
 ossl=$(cygpath -m "$OPENSSL_ROOT_DIR")  # static libraries from scripts/ci-openssl-windows.sh
@@ -155,6 +159,7 @@ build_variant() { # PLATFORM BUILD_DIR EXTRA_CMAKE...
     add_file "$p" "$bdir/tona-server.exe" "$p-tona-server.exe" bin/tona-server.exe 0755
     add_file "$p" "$bdir/tona.exe" "$p-tona.exe" bin/tona.exe 0755
     add_file "$p" "$app_bin" "$p-tona-app.exe" bin/tona-app.exe 0755
+    add_file "$p" "$agent_bin" "$p-tona-agent.exe" bin/tona-agent.exe 0755
     for entry in ${WINDOWS_RUNTIME_FILES[@]+"${WINDOWS_RUNTIME_FILES[@]}"}; do
         local name=${entry%%|*}
         add_file "$p" "${entry#*|}" "$p-$name" "bin/$name" 0644
@@ -162,7 +167,7 @@ build_variant() { # PLATFORM BUILD_DIR EXTRA_CMAKE...
 
     # A program may import Windows system DLLs, nvcuda.dll and vcomp140.dll only (scripts/release_imports.py): anything else
     # is a file that is not shipped, and the program would not start on a clean Windows
-    for f in tona-server.exe tona.exe tona-app.exe; do
+    for f in tona-server.exe tona.exe tona-app.exe tona-agent.exe; do
         MSYS_NO_PATHCONV=1 dumpbin /dependents "$(cygpath -w "$out/$p-$f")" | python3 -I "$repo/scripts/release_imports.py" "$f" ||
             die "$p/$f imports a file the release does not ship"
     done

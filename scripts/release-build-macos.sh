@@ -120,10 +120,14 @@ cmake -S "$src/engine" -B "$engine_build" "${common[@]}" -DTONA_BACKEND_METAL=ON
 cmake --build "$engine_build" -j"$jobs" --target tona-server tona tona_metallib
 
 app_bin=$work/tona-app
-echo "== tona-app (Go static PIE, CGO_ENABLED=0)"
+agent_bin=$work/tona-agent
+echo "== tona-app and tona-agent (Go static PIE, CGO_ENABLED=0)"
 CGO_ENABLED=0 GOCACHE="$work/gocache" GOMODCACHE="$work/gomodcache" \
     "$src/scripts/go.sh" -C "$src/app" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="-s -w" \
     -o "$app_bin" ./cmd/tona-app
+CGO_ENABLED=0 GOCACHE="$work/gocache" GOMODCACHE="$work/gomodcache" \
+    "$src/scripts/go.sh" -C "$src/app" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="-s -w" \
+    -o "$agent_bin" ./cmd/tona-agent
 
 xcassets=$work/Assets.xcassets
 compiled_assets=$work/compiled-assets
@@ -150,6 +154,7 @@ add_file "$engine_build/tona-server" $p-tona-server bin/tona-server 0755
 add_file "$engine_build/tona.metallib" $p-tona.metallib bin/tona.metallib 0644
 add_file "$engine_build/tona" $p-tona bin/tona 0755
 add_file "$app_bin" $p-tona-app bin/tona-app 0755
+add_file "$agent_bin" $p-tona-agent bin/tona-agent 0755
 add_file "$compiled_assets/Assets.car" $p-Assets.car bin/Assets.car 0644
 add_file "$libomp" $p-libomp.dylib bin/libomp.dylib 0644
 
@@ -164,20 +169,20 @@ chmod 0755 "$out/$p-tona-server"
 chmod 0644 "$out/$p-libomp.dylib"
 if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
     codesign --force --timestamp --options runtime --sign "$APPLE_SIGNING_IDENTITY" \
-        "$out/$p-libomp.dylib" "$out/$p-tona-server" "$out/$p-tona" "$out/$p-tona-app"
+        "$out/$p-libomp.dylib" "$out/$p-tona-server" "$out/$p-tona" "$out/$p-tona-app" "$out/$p-tona-agent"
 elif [ "${TONA_REQUIRE_SIGNING:-0}" = 1 ]; then
     die "TONA_REQUIRE_SIGNING=1 requires APPLE_SIGNING_IDENTITY (refusing ad-hoc fallback)"
 else
-    codesign --force --sign - "$out/$p-libomp.dylib" "$out/$p-tona-server" "$out/$p-tona-app"
+    codesign --force --sign - "$out/$p-libomp.dylib" "$out/$p-tona-server" "$out/$p-tona-app" "$out/$p-tona-agent"
 fi
 
 # A program may depend on the system only: /usr/lib, /System, and what this release ships next to it. A Homebrew path
 # would start on this Mac and fail on every other (the equivalent of scripts/release_needed.py)
-for f in tona-server tona tona-app libomp.dylib; do
+for f in tona-server tona tona-app tona-agent libomp.dylib; do
     refs=$(otool -L "$out/$p-$f" | tail -n +2 | awk '{print $1}' | grep -v -e '^/usr/lib/' -e '^/System/' -e '^@loader_path/' || true)
     [ -z "$refs" ] || die "$f depends on files outside the system: $refs"
 done
-codesign --verify "$out/$p-tona-server" "$out/$p-libomp.dylib" "$out/$p-tona" "$out/$p-tona-app"
+codesign --verify "$out/$p-tona-server" "$out/$p-libomp.dylib" "$out/$p-tona" "$out/$p-tona-app" "$out/$p-tona-agent"
 
 own=$p-tona-LICENSES.txt
 {

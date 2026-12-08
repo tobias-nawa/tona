@@ -13,20 +13,33 @@
 namespace tona::install {
 
 constexpr const char* kLaunchAgentLabel = "com.tobiasnawa.tona";
+constexpr const char* kAgentLaunchAgentLabel = "com.tobiasnawa.tona.agent";
 
 // ~/Library/LaunchAgents/com.tobiasnawa.tona.plist
 std::string launch_agent_path();
 
+// ~/Library/LaunchAgents/com.tobiasnawa.tona.agent.plist
+std::string agent_launch_agent_path();
+
 // The LaunchAgent for an installation in `root`; the output of the server goes to server.log in the state folder, as
 // with `tona start`
 std::string render_launch_agent(const std::string& root);
+
+// The LaunchAgent for the always-on tona-agent daemon (#288, #289)
+std::string render_agent_launch_agent(const std::string& root);
 
 // Turns the start at login on or off. `now` also starts the server at once (tona setup), as `enable --now` does;
 // `tona autostart on` leaves that to the next login. Off only removes the start at login; a running server stays.
 // Output of the commands goes to `out`; returns an error text, empty on success.
 std::string set_autostart(bool macos, const std::string& root, bool on, bool now, const LineFn& out);
 
+// Turns start-at-login for tona-agent on or off (systemd user unit, launchd LaunchAgent, or Windows Run key).
+std::string set_agent_autostart(bool macos, const std::string& root, bool on, bool now, const LineFn& out);
+
 // Whether the server starts at login
 bool autostart_on(bool macos);
+
+// Whether tona-agent starts at login
+bool agent_autostart_on(bool macos);
 
 }  // namespace tona::install

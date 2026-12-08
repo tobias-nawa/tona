@@ -547,6 +547,20 @@
         <h2 id="sched-heading">Scheduled</h2>
         <span id="sched-summary" class="muted small"></span>
       </div>
+      <div id="sched-notify-bar" class="sched-notify-bar" hidden>
+        <span id="sched-agent-state" class="muted small"></span>
+        <div class="sched-notify-controls">
+          <button id="sched-notify-perm" class="ghost sm" type="button" hidden>Enable browser alerts</button>
+          <button id="sched-notify-pause" class="ghost sm" type="button" aria-pressed="false">Pause 1h</button>
+          <label class="sched-qh-label">
+            <input id="sched-qh-enabled" type="checkbox">
+            <span>Quiet hours</span>
+          </label>
+          <input id="sched-qh-start" class="sched-qh-time" type="time" value="22:00" aria-label="Quiet hours start">
+          <span class="muted small">to</span>
+          <input id="sched-qh-end" class="sched-qh-time" type="time" value="07:00" aria-label="Quiet hours end">
+        </div>
+      </div>
       <form id="sched-add-form" class="sched-add">
         <div class="sched-add-row">
           <label for="sched-add-title" class="sr">Reminder title</label>

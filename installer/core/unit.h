@@ -43,12 +43,16 @@ struct UnitSpec {
 };
 
 constexpr const char* kUnitName = "tona-server";
+constexpr const char* kAgentUnitName = "tona-agent";
 
 // One word of ExecStart or one Environment assignment, quoted where systemd would split or expand it
 std::string unit_quote(const std::string& s);
 
 // Text of ~/.config/systemd/user/tona-server.service for the installation in `root`
 std::string render_unit(const std::string& root);
+
+// Text of ~/.config/systemd/user/tona-agent.service for the always-on schedule and notification daemon (#289)
+std::string render_agent_unit(const std::string& root);
 
 // How the server is started: the folder, the environment and the argument list (argv[0] is the program)
 struct ServerLaunch {
