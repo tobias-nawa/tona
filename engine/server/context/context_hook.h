@@ -90,6 +90,9 @@ public:
     static Request make_idle_request(std::vector<Message> msgs, int max_tokens);
 
     int64_t foreground_idle_ms() const;
+    bool enabled() const { return set_.enabled(); }
+    context::SessionStore& store() { return store_; }
+    const context::SessionStore& store() const { return store_; }
     json status() const;
 
 private:

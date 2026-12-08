@@ -14,6 +14,11 @@ namespace {
 
 constexpr size_t kArchiveToolClipChars = 4096;
 
+int64_t session_epoch_now_s() {
+    return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch())
+        .count();
+}
+
 uint64_t session_fingerprint(const std::vector<Message>& msgs, const std::vector<uint64_t>& hashes) {
     if (hashes.empty()) return 0;
     const size_t body = body_start(msgs);
@@ -191,6 +196,7 @@ Snapshot SessionStore::observe(const std::vector<Message>& msgs, const TokenCoun
     Session& s = locate(msgs, hashes);
     extend(s, msgs, hashes, count);
     s.seen = std::chrono::steady_clock::now();
+    s.updated_epoch_s = session_epoch_now_s();
 
     Snapshot snap;
     snap.id = s.id;
@@ -276,12 +282,24 @@ bool SessionStore::store_summary(uint64_t id, uint64_t key, SectionSummary sm, c
         }
         if (ledger_cap > 0) s.ledger.enforce_budget(ledger_cap);
         s.summaries[key] = std::move(sm);
+        s.updated_epoch_s = session_epoch_now_s();
         if (persist_ && persist_->active() && s.fingerprint != 0) {
-            (void)persist_->save(s.fingerprint, s.summaries, s.ledger);
+            (void)persist_->save(s.fingerprint, s.summaries, s.ledger, s.updated_epoch_s);
         }
         return true;
     }
     return false;
+}
+
+std::vector<LedgerSessionSnapshot> SessionStore::ledger_sessions() const {
+    std::lock_guard lk(mu_);
+    std::vector<LedgerSessionSnapshot> out;
+    out.reserve(sessions_.size());
+    for (const auto& s : sessions_) out.push_back({s.id, s.fingerprint, s.updated_epoch_s, s.ledger});
+    std::sort(out.begin(), out.end(), [](const LedgerSessionSnapshot& a, const LedgerSessionSnapshot& b) {
+        return a.updated_epoch_s > b.updated_epoch_s;
+    });
+    return out;
 }
 
 void SessionStore::clear() {

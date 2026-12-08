@@ -1,0 +1,356 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+#include "server/tona_v1/routes_v1.h"
+
+#include <algorithm>
+#include <cctype>
+#include <string>
+#include <vector>
+
+#include "base/progress.h"
+#include "media/audio/service.h"
+#include "media/audio/transcribe_dyn.h"
+#include "server/http_util.h"
+#include "server/system_status.h"
+#include "server/tona_v1/ledger_export.h"
+
+namespace tona::server {
+
+namespace {
+
+constexpr const char* kApiVersion = "1";
+
+std::string lower_copy(std::string s) {
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return s;
+}
+
+bool truthy(const std::string& raw) {
+    const std::string v = lower_copy(raw);
+    return v == "1" || v == "true" || v == "yes";
+}
+
+bool require_admin_confirm(const httplib::Request& req, httplib::Response& res) {
+    if (truthy(req.get_header_value("X-Tona-Admin-Confirm"))) return true;
+    send_error(res, 403,
+               {{"api_version", kApiVersion},
+                {"error", "admin_confirmation_required"},
+                {"message", "This action requires the X-Tona-Admin-Confirm: 1 header."}});
+    return false;
+}
+
+std::string infer_slot_task(const ServerContext& ctx, const ModelSlot& slot, const std::string& id) {
+    if (!slot.task.empty()) return slot.task;
+    const std::string low = lower_copy(id);
+    if (ctx.embedding || slot.embed != nullptr || low.contains("embed")) return "embeddings";
+    if (low.contains("docling") || low.contains("ocr")) return "documents";
+    if (low.contains("coder") || low.contains("inkling")) return "coding";
+    if (low.contains("ornith") || low.contains("qwen4") || low.contains("kolibri") || low.contains("nemotron") ||
+        low.contains("ministral"))
+        return "knowledge";
+    return "chat";
+}
+
+int64_t effective_n_ctx(const ServerContext& ctx, const ModelSlot& slot, bool loaded) {
+    if (loaded && slot.engine) return slot.engine->max_ctx();
+    if (ctx.embedding) return static_cast<int64_t>(tona::qwen3_embed::kMaxSeqTokens);
+    return slot.spec.n_ctx > 0 ? slot.spec.n_ctx : ctx.opt.ctx;
+}
+
+bool slot_has_vision(const ServerContext& ctx, const ModelSlot& slot, bool loaded) {
+    if (!ctx.opt.vision) return false;
+    if (loaded && slot.tower && slot.vision_encoder) return true;
+    return !slot.spec.mmproj_path.empty() || !ctx.opt.mmproj_path.empty();
+}
+
+json v1_model_json(const ServerContext& ctx, const ModelSlot& slot, bool loaded, const char* state_name) {
+    const SlotIdentity ident = ctx.pool.identity_of(slot);
+    const std::string id = slot_model_id(ctx, slot);
+    const std::string display = ident.display_name.empty() ? id : ident.display_name;
+    return {{"id", id},
+            {"display_name", display},
+            {"task", infer_slot_task(ctx, slot, id)},
+            {"loaded", loaded},
+            {"active", ctx.pool.is_active(slot)},
+            {"state", state_name},
+            {"n_ctx", effective_n_ctx(ctx, slot, loaded)},
+            {"vision", slot_has_vision(ctx, slot, loaded)}};
+}
+
+json build_models_array(ServerContext& ctx, bool& any_chat, bool& any_docs, bool& any_vision, bool& any_embed) {
+    json list = json::array();
+    for (ModelSlot* slot : ctx.pool.all()) {
+        const auto lease = slot->lifecycle ? slot->lifecycle->try_lease() : ModelLifecycle::Lease{};
+        const ModelState st = slot->lifecycle ? slot->lifecycle->state() : ModelState::Loaded;
+        const bool loaded = !slot->lifecycle || static_cast<bool>(lease);
+        const char* state_name = model_state_name(loaded ? ModelState::Loaded : st);
+        json entry = v1_model_json(ctx, *slot, loaded, state_name);
+        const std::string task = entry["task"].get<std::string>();
+        if (task == "embeddings")
+            any_embed = true;
+        else
+            any_chat = true;
+        if (task == "documents") any_docs = true;
+        if (entry["vision"].get<bool>()) any_vision = true;
+        list.push_back(std::move(entry));
+    }
+    return list;
+}
+
+json skill_entry(bool available, const char* reason = nullptr) {
+    if (available) return {{"available", true}};
+    return {{"available", false}, {"reason", reason ? reason : "unavailable"}};
+}
+
+void probe_audio_skills(const ServerContext& ctx, json& skills) {
+    if (ctx.audio && ctx.audio->has_injected_backend()) {
+        skills["transcription"] = skill_entry(true);
+        skills["diarization"] = skill_entry(true);
+        return;
+    }
+    const tona::audio::ServiceConfig cfg = ctx.audio ? ctx.audio->config() : tona::audio::ServiceConfig{};
+    const std::string models_dir = cfg.models_dir.empty() ? ctx.opt.models_dir : cfg.models_dir;
+    const std::string lib = tona::audio::discover_transcribe_library(cfg.library_path);
+    if (lib.empty()) {
+        skills["transcription"] = skill_entry(false, "speech runtime not installed");
+        skills["diarization"] = skill_entry(false, "speech runtime not installed");
+        return;
+    }
+    const std::string asr = tona::audio::resolve_audio_model_path(cfg.default_model, models_dir);
+    if (asr.empty()) {
+        skills["transcription"] = skill_entry(false, "no speech model installed");
+        skills["diarization"] = skill_entry(false, "no speech model installed");
+        return;
+    }
+    skills["transcription"] = skill_entry(true);
+    const std::string diar = tona::audio::resolve_audio_model_path(cfg.diarization_model, models_dir);
+    skills["diarization"] = skill_entry(!diar.empty(), "diarization model not installed");
+}
+
+std::string active_backend_name(ServerContext& ctx) {
+    const ModelSlot& slot = ctx.active();
+    if (slot.backend) return slot.backend->info().name;
+    if (slot.embed) return slot.embed->backend();
+    std::lock_guard lk(ctx.load_mu);
+    if (ctx.config.is_object() && ctx.config.contains("backend") && ctx.config["backend"].is_string()) {
+        return ctx.config["backend"].get<std::string>();
+    }
+    return ctx.opt.backend;
+}
+
+json hardware_json(const json& sys) {
+    const HardwareBudget hw = hardware_budget_from_status(sys);
+    int64_t vram_used = 0;
+    if (sys.contains("gpu") && sys["gpu"].is_object() && sys["gpu"].contains("vram_used") &&
+        sys["gpu"]["vram_used"].is_number()) {
+        const double v = sys["gpu"]["vram_used"].get<double>();
+        if (v > 0.0) vram_used = static_cast<int64_t>(v);
+    }
+    int64_t ram_avail = 0;
+    if (sys.contains("ram") && sys["ram"].is_object() && sys["ram"].contains("available") &&
+        sys["ram"]["available"].is_number()) {
+        const double r = sys["ram"]["available"].get<double>();
+        if (r > 0.0) ram_avail = static_cast<int64_t>(r);
+    }
+    return {{"vram_total_bytes", hw.vram_total_bytes},
+            {"vram_used_bytes", vram_used},
+            {"ram_total_bytes", hw.ram_total_bytes},
+            {"ram_available_bytes", ram_avail},
+            {"unified", hw.unified}};
+}
+
+void attach_api_version(httplib::Response& res) {
+    json parsed = json::parse(res.body, nullptr, false);
+    if (!parsed.is_object()) return;
+    parsed["api_version"] = kApiVersion;
+    res.set_content(parsed.dump(-1, ' ', false, json::error_handler_t::replace), "application/json");
+}
+
+void handle_v1_status(ServerContext& ctx, httplib::Response& res) {
+    ModelSlot& slot = ctx.active();
+    const auto lease = slot.lifecycle ? slot.lifecycle->try_lease() : ModelLifecycle::Lease{};
+    const bool loaded = slot.lifecycle ? static_cast<bool>(lease) : ctx.ready.load();
+    const char* state_name = "loaded";
+    json lifecycle = nullptr;
+    if (slot.lifecycle) {
+        const LifecycleSnapshot snap = slot.lifecycle->snapshot();
+        state_name = model_state_name(loaded ? ModelState::Loaded : snap.state);
+        lifecycle = build_lifecycle_json(ctx, snap);
+    } else if (!loaded) {
+        state_name = "loading";
+    }
+    const std::string active_id = slot_model_id(ctx, slot);
+    const bool coding = ctx.coding.active();
+    json out = {{"api_version", kApiVersion},
+                {"version", ctx.opt.server_version},
+                {"state", state_name},
+                {"ready", loaded},
+                {"model", v1_model_json(ctx, slot, loaded, state_name)},
+                {"coding_active", coding},
+                {"scheduler", scheduler_json(ctx.scheduler.snapshot(coding))},
+                {"lookback", ctx.context ? ctx.context->status() : json{{"mode", "off"}, {"enabled", false}}},
+                {"lifecycle", std::move(lifecycle)},
+                {"jobs_active", ctx.jobs.active_count()},
+                {"uptime", tona::progress::now()}};
+    if (coding) {
+        const std::string cm = ctx.coding.model();
+        out["coding_model"] = cm.empty() ? active_id : cm;
+        const std::string proj = ctx.coding.project();
+        if (!proj.empty()) out["coding_project"] = proj;
+    }
+    {
+        std::lock_guard lk(ctx.load_mu);
+        if (!ctx.load_error.empty()) out["error"] = ctx.load_error;
+    }
+    res.set_content(out.dump(-1, ' ', false, json::error_handler_t::replace), "application/json");
+}
+
+void handle_v1_capabilities(ServerContext& ctx, httplib::Response& res) {
+    bool any_chat = false, any_docs = false, any_vision = false, any_embed = false;
+    json models = build_models_array(ctx, any_chat, any_docs, any_vision, any_embed);
+    const bool lookback_ok = ctx.context != nullptr && ctx.context->enabled();
+    const bool chat_mode = !ctx.embedding && any_chat;
+    json skills = {{"coding", skill_entry(chat_mode, "server is running in embeddings-only mode")},
+                   {"knowledge", skill_entry(chat_mode, "server is running in embeddings-only mode")},
+                   {"documents", skill_entry(any_docs || any_vision, "no document or vision model installed")},
+                   {"vision", skill_entry(any_vision,
+                                          ctx.opt.vision ? "no vision tower loaded or configured" : "vision disabled")},
+                   {"embeddings", skill_entry(ctx.embedding || any_embed, "no embedding model loaded")},
+                   {"lookback", skill_entry(lookback_ok, "lookback is disabled")},
+                   {"scheduler", skill_entry(!ctx.embedding, "scheduler is inactive in embeddings-only mode")}};
+    probe_audio_skills(ctx, skills);
+
+    const json out = {{"api_version", kApiVersion},          {"version", ctx.opt.server_version},
+                      {"backend", active_backend_name(ctx)}, {"hardware", hardware_json(system_status())},
+                      {"models", std::move(models)},         {"skills", std::move(skills)}};
+    res.set_content(out.dump(-1, ' ', false, json::error_handler_t::replace), "application/json");
+}
+
+void handle_v1_models_list(ServerContext& ctx, httplib::Response& res) {
+    bool any_chat = false, any_docs = false, any_vision = false, any_embed = false;
+    json models = build_models_array(ctx, any_chat, any_docs, any_vision, any_embed);
+    const json out = {{"api_version", kApiVersion},
+                      {"active_model", slot_model_id(ctx, ctx.active())},
+                      {"models", std::move(models)}};
+    res.set_content(out.dump(-1, ' ', false, json::error_handler_t::replace), "application/json");
+}
+
+void handle_v1_model_delete(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
+    if (!require_admin_confirm(req, res)) return;
+    const std::string id = req.matches[1];
+    if (ctx.context) ctx.context->cancel_background();
+    const RemoveResult r = ctx.pool.remove(id);
+    if (!r.found)
+        return send_error(res, 404, {{"api_version", kApiVersion}, {"error", "model_not_found"}, {"model", id}});
+    if (r.last_slot) {
+        return send_error(res, 409,
+                          {{"api_version", kApiVersion}, {"error", "cannot_remove_last_model"}, {"message", r.error}});
+    }
+    refresh_scheduler_co_residency(ctx);
+    res.set_content(json({{"api_version", kApiVersion}, {"status", "removed"}, {"model", id}}).dump(),
+                    "application/json");
+}
+
+void handle_v1_job_create(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
+    const json body = req.body.empty() ? json::object() : json::parse(req.body, nullptr, false);
+    if (!body.is_object()) {
+        return send_error(res, 400, {{"api_version", kApiVersion}, {"error", "invalid_json"}});
+    }
+    const std::string kind =
+        body.contains("kind") && body["kind"].is_string() ? body["kind"].get<std::string>() : std::string("custom");
+    if (!is_valid_job_kind(kind)) {
+        return send_error(res, 400,
+                          {{"api_version", kApiVersion},
+                           {"error", "invalid_job_kind"},
+                           {"message", "kind must be transcription, document_ingest, vision, index_build, or custom"}});
+    }
+    const std::string label =
+        body.contains("label") && body["label"].is_string() ? body["label"].get<std::string>() : std::string{};
+    const std::string msg =
+        body.contains("message") && body["message"].is_string() ? body["message"].get<std::string>() : std::string{};
+    const std::string id = ctx.jobs.create(kind, label, msg);
+    const auto snap = ctx.jobs.get(id);
+    if (!snap) return send_error(res, 500, {{"api_version", kApiVersion}, {"error", "job_create_failed"}});
+    res.status = 201;
+    res.set_content(json({{"api_version", kApiVersion}, {"job", bg_job_json(*snap)}}).dump(), "application/json");
+}
+
+void handle_v1_jobs_list(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
+    const std::string status_f = req.has_param("status") ? req.get_param_value("status") : std::string{};
+    const std::string kind_f = req.has_param("kind") ? req.get_param_value("kind") : std::string{};
+    json items = json::array();
+    for (const auto& j : ctx.jobs.list(status_f, kind_f)) items.push_back(bg_job_json(j));
+    res.set_content(
+        json({{"api_version", kApiVersion}, {"active", ctx.jobs.active_count()}, {"jobs", std::move(items)}}).dump(),
+        "application/json");
+}
+
+void handle_v1_job_get(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
+    const std::string id = req.matches[1];
+    const auto snap = ctx.jobs.get(id);
+    if (!snap) return send_error(res, 404, {{"api_version", kApiVersion}, {"error", "job_not_found"}, {"id", id}});
+    res.set_content(json({{"api_version", kApiVersion}, {"job", bg_job_json(*snap)}}).dump(), "application/json");
+}
+
+void handle_v1_job_cancel(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
+    const std::string id = req.matches[1];
+    const CancelJobResult r = ctx.jobs.cancel(id);
+    if (r == CancelJobResult::NotFound) {
+        return send_error(res, 404, {{"api_version", kApiVersion}, {"error", "job_not_found"}, {"id", id}});
+    }
+    const auto snap = ctx.jobs.get(id);
+    if (!snap) return send_error(res, 404, {{"api_version", kApiVersion}, {"error", "job_not_found"}, {"id", id}});
+    res.set_content(
+        json(
+            {{"api_version", kApiVersion}, {"cancelled", r == CancelJobResult::Cancelled}, {"job", bg_job_json(*snap)}})
+            .dump(),
+        "application/json");
+}
+
+void handle_v1_context_ledger(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
+    const bool include_persisted =
+        req.has_param("include_persisted") && truthy(req.get_param_value("include_persisted"));
+    const std::string status_f = req.has_param("status") ? req.get_param_value("status") : std::string{};
+    const json out = export_ledger_json(ctx.context.get(), include_persisted, status_f);
+    res.set_content(out.dump(-1, ' ', false, json::error_handler_t::replace), "application/json");
+}
+
+}  // namespace
+
+void register_tona_v1_routes(ServerContext& ctx) {
+    ctx.svr.Get("/tona/v1/status",
+                [&ctx](const httplib::Request&, httplib::Response& res) { handle_v1_status(ctx, res); });
+    ctx.svr.Get("/tona/v1/capabilities",
+                [&ctx](const httplib::Request&, httplib::Response& res) { handle_v1_capabilities(ctx, res); });
+    ctx.svr.Get("/tona/v1/models",
+                [&ctx](const httplib::Request&, httplib::Response& res) { handle_v1_models_list(ctx, res); });
+    ctx.svr.Post("/tona/v1/models/switch", [&ctx](const httplib::Request& req, httplib::Response& res) {
+        handle_admin_switch_request(ctx, req, res);
+        attach_api_version(res);
+    });
+    ctx.svr.Post("/tona/v1/models/unload", [&ctx](const httplib::Request&, httplib::Response& res) {
+        handle_admin_unload_request(ctx, res);
+        attach_api_version(res);
+    });
+    ctx.svr.Delete(R"(/tona/v1/models/([^/]+))", [&ctx](const httplib::Request& req, httplib::Response& res) {
+        handle_v1_model_delete(ctx, req, res);
+    });
+    ctx.svr.Post("/tona/v1/scheduler/yield", [&ctx](const httplib::Request&, httplib::Response& res) {
+        handle_admin_yield_request(ctx, res);
+        attach_api_version(res);
+    });
+    ctx.svr.Post("/tona/v1/jobs",
+                 [&ctx](const httplib::Request& req, httplib::Response& res) { handle_v1_job_create(ctx, req, res); });
+    ctx.svr.Get("/tona/v1/jobs",
+                [&ctx](const httplib::Request& req, httplib::Response& res) { handle_v1_jobs_list(ctx, req, res); });
+    ctx.svr.Get(R"(/tona/v1/jobs/([^/]+))",
+                [&ctx](const httplib::Request& req, httplib::Response& res) { handle_v1_job_get(ctx, req, res); });
+    ctx.svr.Delete(R"(/tona/v1/jobs/([^/]+))", [&ctx](const httplib::Request& req, httplib::Response& res) {
+        handle_v1_job_cancel(ctx, req, res);
+    });
+    ctx.svr.Get("/tona/v1/context/ledger", [&ctx](const httplib::Request& req, httplib::Response& res) {
+        handle_v1_context_ledger(ctx, req, res);
+    });
+}
+
+}  // namespace tona::server

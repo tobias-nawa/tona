@@ -81,6 +81,13 @@ struct SummaryWork {
     size_t tokens = 0;
 };
 
+struct LedgerSessionSnapshot {
+    uint64_t id = 0;
+    uint64_t fingerprint = 0;
+    int64_t updated_epoch_s = 0;
+    Ledger ledger;
+};
+
 class SessionStore {
 public:
     SessionStore(size_t max_sessions, size_t step_cap, size_t archive_chars = default_archive_cap(),
@@ -97,6 +104,10 @@ public:
     // Stores a section summary and applies the model's structured JSON diff to the session ledger.
     bool store_summary(uint64_t id, uint64_t key, SectionSummary sm, const std::string& raw_diff,
                        size_t ledger_cap = 8000);
+
+    // Read-only snapshot of every active session's ledger (ordered most recently updated first).
+    std::vector<LedgerSessionSnapshot> ledger_sessions() const;
+    std::shared_ptr<PersistStore> persist_store() const { return persist_; }
 
     void clear();
     size_t sessions() const;
@@ -119,6 +130,7 @@ private:
         std::shared_ptr<TermIndex> terms = std::make_shared<TermIndex>();
         std::shared_ptr<std::vector<ArchiveEntry>> archive = std::make_shared<std::vector<ArchiveEntry>>();
         std::chrono::steady_clock::time_point seen = std::chrono::steady_clock::now();
+        int64_t updated_epoch_s = 0;
     };
 
     Session& locate(const std::vector<Message>& msgs, const std::vector<uint64_t>& hashes);

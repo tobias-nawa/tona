@@ -9,6 +9,9 @@ set(TONA_SERVER_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/routes/embeddings.cpp
     ${CMAKE_CURRENT_LIST_DIR}/audio/routes_audio.cpp
     ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/tona_v1/job_store.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/tona_v1/ledger_export.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/tona_v1/routes_v1.cpp
     ${CMAKE_CURRENT_LIST_DIR}/http_util.cpp ${CMAKE_CURRENT_LIST_DIR}/request_guard.cpp
     ${CMAKE_CURRENT_LIST_DIR}/job.cpp
     ${CMAKE_CURRENT_LIST_DIR}/request_options.cpp ${CMAKE_CURRENT_LIST_DIR}/system_status.cpp
@@ -162,6 +165,7 @@ tona_unit_test(lifecycle SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_lifecycle.
 tona_unit_test(model_scheduler
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_model_scheduler.cpp
                ${CMAKE_CURRENT_LIST_DIR}/scheduler/model_scheduler.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/tona_v1/job_store.cpp
                ${CMAKE_CURRENT_LIST_DIR}/routes_status.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_common.cpp
                ${CMAKE_CURRENT_LIST_DIR}/routes_anthropic.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_openai.cpp
                ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp
@@ -199,6 +203,7 @@ tona_unit_test(lifecycle_routes
                ${CMAKE_CURRENT_LIST_DIR}/routes_status.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_common.cpp
                ${CMAKE_CURRENT_LIST_DIR}/routes_anthropic.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_openai.cpp
                ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/tona_v1/job_store.cpp
                ${CMAKE_CURRENT_LIST_DIR}/request_options.cpp
                ${CMAKE_CURRENT_LIST_DIR}/lifecycle.cpp ${CMAKE_CURRENT_LIST_DIR}/model_pool.cpp
                ${CMAKE_CURRENT_LIST_DIR}/scheduler/model_scheduler.cpp
@@ -219,6 +224,7 @@ tona_unit_test(embeddings_routes
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_embeddings_routes.cpp
                ${CMAKE_CURRENT_LIST_DIR}/routes_status.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_common.cpp
                ${CMAKE_CURRENT_LIST_DIR}/routes/embeddings.cpp ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/tona_v1/job_store.cpp
                ${CMAKE_CURRENT_LIST_DIR}/request_options.cpp
                ${CMAKE_CURRENT_LIST_DIR}/lifecycle.cpp ${CMAKE_CURRENT_LIST_DIR}/model_pool.cpp
                ${CMAKE_CURRENT_LIST_DIR}/scheduler/model_scheduler.cpp
@@ -240,6 +246,7 @@ tona_unit_test(routes_audio
                ${CMAKE_CURRENT_LIST_DIR}/audio/routes_audio.cpp
                ${CMAKE_CURRENT_LIST_DIR}/routes_status.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_common.cpp
                ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp ${CMAKE_CURRENT_LIST_DIR}/request_options.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/tona_v1/job_store.cpp
                ${CMAKE_CURRENT_LIST_DIR}/lifecycle.cpp ${CMAKE_CURRENT_LIST_DIR}/model_pool.cpp
                ${CMAKE_CURRENT_LIST_DIR}/scheduler/model_scheduler.cpp
                ${CMAKE_CURRENT_LIST_DIR}/http_util.cpp
@@ -258,6 +265,7 @@ target_link_options(test_routes_audio PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
 tona_unit_test(context_hook
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_context_hook.cpp
                ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_common.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/tona_v1/job_store.cpp
                ${CMAKE_CURRENT_LIST_DIR}/request_options.cpp ${CMAKE_CURRENT_LIST_DIR}/lifecycle.cpp
                ${CMAKE_CURRENT_LIST_DIR}/model_pool.cpp ${CMAKE_CURRENT_LIST_DIR}/scheduler/model_scheduler.cpp
                ${CMAKE_CURRENT_LIST_DIR}/system_status.cpp ${CMAKE_CURRENT_LIST_DIR}/http_util.cpp
@@ -272,6 +280,29 @@ tona_unit_test(context_hook
                ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp ${PROJECT_SOURCE_DIR}/base/progress.cpp
                LIBS tona_cpu tona_chat_lib tona_context ${TONA_THREAD_LIB} ${TONA_NET_LIB})
 target_link_options(test_context_hook PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
+tona_unit_test(tona_v1
+               SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_tona_v1.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/tona_v1/job_store.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/tona_v1/ledger_export.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/tona_v1/routes_v1.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/routes_status.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_common.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/context/context_hook.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/request_options.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/lifecycle.cpp ${CMAKE_CURRENT_LIST_DIR}/model_pool.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/scheduler/model_scheduler.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/http_util.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/request_guard.cpp ${CMAKE_CURRENT_LIST_DIR}/system_status.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/engine.cpp ${CMAKE_CURRENT_LIST_DIR}/image_rows.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/engine_report.cpp ${CMAKE_CURRENT_LIST_DIR}/hold_controller.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/job.cpp ${CMAKE_CURRENT_LIST_DIR}/generator.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/prefill.cpp ${CMAKE_CURRENT_LIST_DIR}/prefill_warm.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/prompt_cache.cpp ${CMAKE_CURRENT_LIST_DIR}/disk_writer.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp ${CMAKE_CURRENT_LIST_DIR}/cache/prefix_store.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/draft.cpp ${CMAKE_CURRENT_LIST_DIR}/verify.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp
+               ${PROJECT_SOURCE_DIR}/base/progress.cpp
+               LIBS tona_cpu tona_chat_lib tona_context ${TONA_THREAD_LIB} ${TONA_NET_LIB})
+target_link_options(test_tona_v1 PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
 tona_unit_test(pyjson SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_pyjson.cpp LIBS tona_chat_lib)
 tona_unit_test(checkpoint_file SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_checkpoint_file.cpp
     ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp ${CMAKE_CURRENT_LIST_DIR}/cache/prefix_store.cpp)

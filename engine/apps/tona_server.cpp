@@ -360,9 +360,20 @@ int check_bind_auth(const ServerOptions& opt) {
     return 0;
 }
 
+std::string detect_server_version(const char* argv0) {
+    if (!argv0 || !*argv0) return "dev";
+    const std::string g = std::filesystem::path(argv0).generic_string();
+    const std::string marker = "/versions/";
+    const size_t at = g.rfind(marker);
+    if (at == std::string::npos) return "dev";
+    const size_t start = at + marker.size(), end = g.find('/', start);
+    return end == std::string::npos ? "dev" : g.substr(start, end - start);
+}
+
 void register_routes(ServerContext& ctx, const char* model_path) {
     tona::server::register_gate(ctx);
     tona::server::register_status_routes(ctx);
+    tona::server::register_tona_v1_routes(ctx);
     ctx.embedding = is_embedding_file(model_path);
     if (ctx.embedding) {
         tona::server::register_embeddings_routes(ctx);
@@ -391,6 +402,7 @@ static int run(int argc, char** argv) {
     }
     ServerContext ctx;
     if (const int rc = parse_options(argc, argv, ctx.opt)) return rc;
+    ctx.opt.server_version = detect_server_version(argv[0]);
     const ServerOptions& opt = ctx.opt;
     // HTTP first, loading follows on the main thread; until then only /status answers (and /health with 503)
     ctx.config = {{"model", std::filesystem::path(argv[1]).filename().string()},

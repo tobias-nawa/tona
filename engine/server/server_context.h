@@ -19,6 +19,7 @@
 #include "server/context/context_hook.h"
 #include "server/model_pool.h"
 #include "server/scheduler/model_scheduler.h"
+#include "server/tona_v1/job_store.h"
 
 namespace tona::server {
 
@@ -40,6 +41,7 @@ struct ServerOptions {
     bool lazy_load = false;
     bool allow_no_auth = false;
     size_t max_audio_bytes = tona::audio::kMaxUploadBytes;
+    std::string server_version = "dev";
 };
 
 // Tracks active coding-agent requests (X-Tona-Project or x-claude-code-session-id). Finishing with tool_use/tool_calls
@@ -110,6 +112,7 @@ struct ServerContext {
     std::shared_ptr<tona::audio::AudioService> audio;
     CodingActivity coding;
     ModelScheduler scheduler;
+    JobStore jobs;
     // Optional callback invoked by POST /admin/models/refresh; returns count of newly registered slots
     std::function<size_t()> refresh_models;
     // Declared after pool so the Lookback thread joins and cancels background jobs before slots tear down
@@ -158,10 +161,18 @@ void refresh_scheduler_co_residency(ServerContext& ctx);
 void setup_server_pool(ServerContext& ctx, const std::string& model_path,
                        const std::function<void(ModelSlot&, bool)>& attach_fn);
 
+// Shared helpers exposed by routes_status.cpp for Tona API v1 delegation (routes_v1.cpp)
+json build_lifecycle_json(const ServerContext& ctx, const LifecycleSnapshot& snap);
+void handle_admin_unload_request(ServerContext& ctx, httplib::Response& res);
+void handle_admin_switch_request(ServerContext& ctx, const httplib::Request& req, httplib::Response& res);
+void handle_admin_yield_request(ServerContext& ctx, httplib::Response& res);
+
 // /v1/* needs the API key (if set); until the model is loaded only /status answers
 void register_gate(ServerContext& ctx);
 // /status, /health, /v1/models, /admin/*, exception handler and request log
 void register_status_routes(ServerContext& ctx);
+// /tona/v1/* (status, capabilities, models, scheduler, jobs, context/ledger)
+void register_tona_v1_routes(ServerContext& ctx);
 void register_anthropic_routes(ServerContext& ctx);
 void register_openai_routes(ServerContext& ctx);
 // POST /v1/embeddings (OpenAI) on slot.embed
