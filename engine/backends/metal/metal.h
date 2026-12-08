@@ -18,6 +18,7 @@ class NemotronHMoeModel;
 class Kolibri1Model;
 class Inkling2LoopModel;
 class Mistral3Model;
+class GraniteDoclingModel;
 }  // namespace tona
 
 namespace tona::metal {
@@ -35,6 +36,8 @@ std::unique_ptr<backend::Backend> create(const Kolibri1Model& m, const backend::
 std::unique_ptr<backend::Backend> create(const Inkling2LoopModel& m, const backend::CreateOptions& o);
 // arch/ministral3/backend.mm
 std::unique_ptr<backend::Backend> create(const Mistral3Model& m, const backend::CreateOptions& o);
+// models/granite_docling/backend.mm
+std::unique_ptr<backend::Backend> create(const GraniteDoclingModel& m, const backend::CreateOptions& o);
 void register_backend();  // backend/metal/register.mm
 
 }  // namespace tona::metal
