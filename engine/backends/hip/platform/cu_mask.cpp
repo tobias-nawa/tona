@@ -57,4 +57,10 @@ std::string cu_mask_string(int cus, int free) {
     return std::format("0:0-{}", cus - 1 - free);
 }
 
+int hip_default_free_cus(int total_cus, bool work_priority, int env_override, bool deterministic) {
+    if (env_override >= 0) return env_override;
+    if (!work_priority || deterministic || total_cus < 24) return 0;
+    return std::clamp(total_cus / 8, 2, 4);
+}
+
 }  // namespace tona::gpu
