@@ -339,7 +339,11 @@ UnitSpec unit_spec(const Settings& s, const Target& t) {
 }
 
 std::string write_unit_file(const std::string& root, const std::string& unit_dir) {
-    return write_atomic(fs::path(unit_dir) / (std::string(kUnitName) + ".service"), render_unit(root), 0644);
+    if (std::string err =
+            write_atomic(fs::path(unit_dir) / (std::string(kUnitName) + ".service"), render_unit(root), 0644);
+        !err.empty())
+        return err;
+    return write_atomic(fs::path(unit_dir) / (std::string(kAgentUnitName) + ".service"), render_agent_unit(root), 0644);
 }
 
 std::string render_release_conf(const Settings& s) {

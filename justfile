@@ -12,6 +12,7 @@ drafter := env("TONA_DRAFTER", "--mtp work/models/draft/mtp-Qwen3.8-Flash-Next-Q
 profile := env("TONA_PROFILE", justfile_directory() / "work/profile/experts-coder.bin")
 build_dir := "work/build/engine"
 app_bin := "work/build/app/tona-app"
+agent_bin := "work/build/app/tona-agent"
 installer_dir := "work/build/installer"
 # Branch the gates measure your changes against (origin/main, else main)
 base := env("TONA_BASE", `git rev-parse --verify -q origin/main >/dev/null && echo origin/main || echo main`)
@@ -133,6 +134,11 @@ ask prompt n="200": build
 [group('app')]
 app:
     scripts/go.sh -C app build -trimpath -buildmode=pie -o {{quote(justfile_directory() / app_bin)}} ./cmd/tona-app
+
+# Build tona-agent (always-on schedule and notification daemon, Go) into work/build/app
+[group('app')]
+agent:
+    scripts/go.sh -C app build -trimpath -buildmode=pie -o {{quote(justfile_directory() / agent_bin)}} ./cmd/tona-agent
 
 # Build tona-parse (app/parse/, Go with cgo) into work/build/parse with the pinned native PDFium (toolchain/pdfium.toml) next to it
 [group('app')]
@@ -310,7 +316,7 @@ _test-app:
     set -euo pipefail
     scripts/go.sh -C app test -race -count=1 ./...
     for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
-        GOOS=${t%/*} GOARCH=${t#*/} CGO_ENABLED=0 scripts/go.sh -C app build -trimpath -o /dev/null ./cmd/tona-app
+        GOOS=${t%/*} GOARCH=${t#*/} CGO_ENABLED=0 scripts/go.sh -C app build -trimpath -o /dev/null ./cmd/tona-app ./cmd/tona-agent
     done
     echo "tona-app: tests and cross-compile check ok"
 

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/tobias-nawa/tona/app/internal/agent"
+	"github.com/tobias-nawa/tona/app/internal/agentd"
 	"github.com/tobias-nawa/tona/app/internal/canvas"
 	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/documents"
@@ -20,6 +21,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/enginectl"
 	"github.com/tobias-nawa/tona/app/internal/modelctl"
 	"github.com/tobias-nawa/tona/app/internal/notes"
+	"github.com/tobias-nawa/tona/app/internal/notify"
 	"github.com/tobias-nawa/tona/app/internal/schedule"
 	"github.com/tobias-nawa/tona/app/internal/sources"
 	"github.com/tobias-nawa/tona/app/internal/websearch"
@@ -53,6 +55,8 @@ type Config struct {
 	WebSearch         *websearch.Service    // nil: web search routes answer unavailable (#106)
 	Control           *enginectl.Controller // nil: the app cannot start or stop the engine
 	Models            *modelctl.Controller  // nil: the app cannot install models
+	AgentDaemon       *agentd.Client        // nil: tona-agent daemon status unavailable
+	NotifyPolicy      *notify.Policy        // nil: in-app notification pause/quiet-hours fallback unavailable
 	Web               fs.FS                 // the UI files, index.html at the root
 }
 
@@ -87,6 +91,7 @@ func New(cfg Config) http.Handler {
 	s.searchRoutes(mux)
 	s.noteChatRoutes(mux)
 	s.scheduledRoutes(mux)
+	s.agentStatusRoutes(mux)
 	s.sourceRoutes(mux)
 	s.canvasRoutes(mux)
 	s.webSearchRoutes(mux)

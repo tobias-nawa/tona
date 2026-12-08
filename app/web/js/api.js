@@ -97,6 +97,8 @@ export const scheduledApi = {
   runs: (id) => json("GET", `/api/scheduled/${encodeURIComponent(id)}/runs`),
   runNow: (id) => json("POST", `/api/scheduled/${encodeURIComponent(id)}/run`, {}),
   undoRun: (id, runId) => json("POST", `/api/scheduled/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}/undo`, {}),
+  agentStatus: () => json("GET", "/api/agent/status"),
+  updateNotifications: (body) => json("POST", "/api/agent/notifications", body),
 };
 
 // Documents inbox, filing, versions, deadlines, retention, duplicates, and learned rules (#276-#283).

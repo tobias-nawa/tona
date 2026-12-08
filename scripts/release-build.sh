@@ -86,10 +86,14 @@ cmake -S "$src/engine" -B "$engine_build" -G Ninja -DTONA_RELEASE=ON -DTONA_PORT
 cmake --build "$engine_build" -j"$jobs" --target tona-server tona
 
 app_bin=$work/tona-app
-echo "== tona-app (Go static PIE, CGO_ENABLED=0)"
+agent_bin=$work/tona-agent
+echo "== tona-app and tona-agent (Go static PIE, CGO_ENABLED=0)"
 CGO_ENABLED=0 GOCACHE="$work/gocache" GOMODCACHE="$work/gomodcache" \
     "$src/scripts/go.sh" -C "$src/app" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="-s -w" \
     -o "$app_bin" ./cmd/tona-app
+CGO_ENABLED=0 GOCACHE="$work/gocache" GOMODCACHE="$work/gomodcache" \
+    "$src/scripts/go.sh" -C "$src/app" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="-s -w" \
+    -o "$agent_bin" ./cmd/tona-agent
 
 echo "== Assets into $out"
 declare -a specs=()
@@ -105,12 +109,16 @@ add_program "$engine_build/tona-server" tona-server
 # in the name because it is the file a user downloads first (docs/use/install.md); inside the release it is bin/tona.
 add_program "$engine_build/tona" linux-x86_64-gfx1200-tona bin/tona
 # Static Go PIE (no glibc, so checked for PIE and RUNPATH rather than C++ glibc FORTIFY/CET symbols below)
-install -m 0755 "$app_bin" "$out/linux-x86_64-gfx1200-tona-app"
-specs+=("--file" "linux-x86_64-gfx1200-tona-app:bin/tona-app:0755:linux-x86_64-gfx1200")
-readelf -h "$out/linux-x86_64-gfx1200-tona-app" | grep -q 'Type:[[:space:]]*DYN' ||
-    die "tona-app is not a PIE"
-python3 "$src/scripts/release_needed.py" --runpath-only "$out/linux-x86_64-gfx1200-tona-app" ||
-    die "tona-app has a RUNPATH entry that is not relative to \$ORIGIN (see above)"
+for pair in "$app_bin:tona-app" "$agent_bin:tona-agent"; do
+    bin_path=${pair%%:*}
+    bin_name=${pair#*:}
+    install -m 0755 "$bin_path" "$out/linux-x86_64-gfx1200-$bin_name"
+    specs+=("--file" "linux-x86_64-gfx1200-$bin_name:bin/$bin_name:0755:linux-x86_64-gfx1200")
+    readelf -h "$out/linux-x86_64-gfx1200-$bin_name" | grep -q 'Type:[[:space:]]*DYN' ||
+        die "$bin_name is not a PIE"
+    python3 "$src/scripts/release_needed.py" --runpath-only "$out/linux-x86_64-gfx1200-$bin_name" ||
+        die "$bin_name has a RUNPATH entry that is not relative to \$ORIGIN (see above)"
+done
 
 # The hardening of engine/cmake/hardening.cmake is in every compiled program of the release (PIE, full RELRO, canary,
 # FORTIFY, CET): the programs are the ones just added, not a list of names kept here

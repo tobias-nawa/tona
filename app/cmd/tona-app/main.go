@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/tobias-nawa/tona/app/internal/agent"
+	"github.com/tobias-nawa/tona/app/internal/agentd"
 	"github.com/tobias-nawa/tona/app/internal/canvas"
 	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/documents"
@@ -30,6 +31,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/index"
 	"github.com/tobias-nawa/tona/app/internal/modelctl"
 	"github.com/tobias-nawa/tona/app/internal/notes"
+	"github.com/tobias-nawa/tona/app/internal/notify"
 	"github.com/tobias-nawa/tona/app/internal/schedule"
 	"github.com/tobias-nawa/tona/app/internal/server"
 	"github.com/tobias-nawa/tona/app/internal/sources"
@@ -215,6 +217,11 @@ func run(o options) error {
 		return err
 	}
 	schedApprovals := &schedule.Approvals{}
+	notifyPol, err := notify.OpenPolicy(filepath.Join(o.dataDir, "notify-policy.json"))
+	if err != nil {
+		return err
+	}
+	agentClient := agentd.NewClient(agentd.DefaultPort, configPath("agent-token"))
 	srv := server.NewHTTPServer(server.New(server.Config{
 		Port: o.port, Token: token, Engine: eng, Chats: st.chats, Notes: st.notes, Sources: st.sources,
 		Canvas: st.canvas, Documents: st.docs, Parser: openParser(),
@@ -223,7 +230,7 @@ func run(o options) error {
 			DocSearch: docTextSearcher{syncer}, Web: webSvc, Schedule: sched, ScheduleApprovals: schedApprovals,
 		},
 		WebSearch: webSvc, Schedule: sched, Clock: clk, ScheduleApprovals: schedApprovals, JobExecutor: exec,
-		Control: ctl, Models: models, Agent: runner, Search: syncer, Web: ui,
+		Control: ctl, Models: models, AgentDaemon: agentClient, NotifyPolicy: notifyPol, Agent: runner, Search: syncer, Web: ui,
 	}))
 	announce(o, token)
 	return serve(srv, ln)

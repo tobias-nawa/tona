@@ -3,6 +3,7 @@
 // Scheduled view, quick-add plain-words preview, edit dialog and in-app due/catch-up banners (#290).
 import { scheduledApi } from "./api.js";
 import { openRunHistoryDialog } from "./scheduled-approval.js";
+import { ScheduledNotifyBar } from "./scheduled-notify.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -44,6 +45,10 @@ export class Scheduled {
     this.editTimer = null;
     this.lastSig = "";
     this.listDirty = true;
+    this.notifyBar = new ScheduledNotifyBar({
+      onOpenView: (id) => this.openView(id),
+      onNotice: (msg) => this.notice(msg),
+    });
     this.wire();
   }
 
@@ -138,6 +143,7 @@ export class Scheduled {
 
   async refresh() {
     try {
+      await this.notifyBar.refresh();
       const data = await scheduledApi.list();
       const sig = JSON.stringify(data);
       if (sig === this.lastSig) {
@@ -152,6 +158,7 @@ export class Scheduled {
       this.dailyRunsLimit = data.daily_runs_limit || 20;
       this.renderCounts();
       this.renderBanners();
+      this.notifyBar.notifyDueFallback(this.due);
       if ($("app")?.dataset.section === "scheduled") {
         this.renderList();
       } else {

@@ -213,6 +213,15 @@ void test_autostart_on_macos_writes_the_launch_agent() {
     rig.fake("launchctl", 5);
     EXPECT(!tona::install::set_autostart(true, env.root, true, true, [](const std::string&) {}).empty());
     EXPECT(!has(rig.calls(), "systemctl"));
+    // tona-agent LaunchAgent autostart on macOS and systemd unit on Linux (#288, #289)
+    rig.fake("launchctl", 0);
+    EXPECT(tona::install::set_agent_autostart(true, env.root, true, false, [](const std::string&) {}).empty());
+    EXPECT(tona::install::agent_autostart_on(true));
+    EXPECT(tona::install::set_agent_autostart(true, env.root, false, false, [](const std::string&) {}).empty());
+    EXPECT(!tona::install::agent_autostart_on(true));
+    EXPECT(tona::install::set_agent_autostart(false, env.root, true, false, [](const std::string&) {}).empty());
+    EXPECT(has(rig.calls(), "systemctl --user enable tona-agent"));
+    EXPECT(tona::install::agent_autostart_on(false));
 }
 
 void test_checkout_goes_through_just() {
@@ -269,6 +278,20 @@ void test_layout_and_names() {
         const auto launch = tona::install::server_launch(spec, mac, win);
         EXPECT(has_env(launch, "OMP_WAIT_POLICY", "passive") && has_env(launch, "KMP_BLOCKTIME", "0"));
     }
+}
+
+void test_agent_unit_and_plist() {
+    // Always-on tona-agent unit and macOS LaunchAgent (#288, #289)
+    const std::string agent_unit = tona::install::render_agent_unit("/home/u/.local/share/tona");
+    EXPECT(has(agent_unit, "ExecStart=/home/u/.local/share/tona/current/bin/tona-agent\n"));
+    EXPECT(has(agent_unit, "\nMemoryMax=128M\n"));
+    EXPECT(has(agent_unit, "\nOOMScoreAdjust=300\n"));
+    EXPECT(has(agent_unit, "\nIOWeight=50\n"));
+    const std::string agent_plist = tona::install::render_agent_launch_agent("/home/u/.local/share/tona");
+    EXPECT(has(agent_plist, "<string>com.tobiasnawa.tona.agent</string>"));
+    EXPECT(has(agent_plist, "/current/bin/tona-agent</string>"));
+    EXPECT(has(agent_plist, "<key>KeepAlive</key><true/>"));
+    EXPECT(has(agent_plist, "<key>ProcessType</key><string>Utility</string>"));
 }
 
 void test_uninstall_aborts_when_stop_fails_with_live_server() {
@@ -342,6 +365,7 @@ int main() {
         test_uninstall_removes_tona_and_tona_app_links();
 #endif
         test_layout_and_names();
+        test_agent_unit_and_plist();
         test_uninstall_aborts_when_stop_fails_with_live_server();
     });
 }

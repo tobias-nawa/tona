@@ -1,0 +1,157 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// Background daemon status, quiet hours, "Pause notifications for 1 hour",
+// and browser Web Notification API fallback when tona-agent is not running (#288, #289).
+import { scheduledApi } from "./api.js";
+
+const $ = (id) => document.getElementById(id);
+
+export class ScheduledNotifyBar {
+  constructor({ onOpenView, onNotice }) {
+    this.onOpenView = onOpenView;
+    this.onNotice = onNotice;
+    this.status = null;
+    this.notifiedKeys = new Set();
+    this.wire();
+  }
+
+  wire() {
+    const pauseBtn = $("sched-notify-pause");
+    const qhToggle = $("sched-qh-enabled");
+    const qhStart = $("sched-qh-start");
+    const qhEnd = $("sched-qh-end");
+    const permBtn = $("sched-notify-perm");
+    if (!pauseBtn) {
+      return;
+    }
+    pauseBtn.addEventListener("click", () => this.togglePause());
+    const saveQH = () => this.saveQuietHours();
+    qhToggle.addEventListener("change", saveQH);
+    qhStart.addEventListener("change", saveQH);
+    qhEnd.addEventListener("change", saveQH);
+    if (permBtn) {
+      permBtn.addEventListener("click", () => this.requestBrowserPermission());
+    }
+  }
+
+  async refresh() {
+    try {
+      this.status = await scheduledApi.agentStatus();
+      this.render();
+    } catch {
+      // Ignore transient errors when signed out or starting up.
+    }
+  }
+
+  render() {
+    const bar = $("sched-notify-bar");
+    if (!bar || !this.status) {
+      return;
+    }
+    bar.hidden = false;
+    const st = this.status;
+    const state = $("sched-agent-state");
+    if (st.running) {
+      const mb = st.rss_bytes > 0 ? ` · ${(st.rss_bytes / (1024 * 1024)).toFixed(0)} MB` : "";
+      state.textContent = `Background agent active${mb}`;
+    } else {
+      state.textContent = "In-app notifications";
+    }
+    const paused = Boolean(st.paused_until);
+    const pauseBtn = $("sched-notify-pause");
+    pauseBtn.textContent = paused ? "Resume notifications" : "Pause 1h";
+    pauseBtn.setAttribute("aria-pressed", String(paused));
+
+    const qh = st.quiet_hours || { enabled: false, start: "22:00", end: "07:00" };
+    $("sched-qh-enabled").checked = Boolean(qh.enabled);
+    $("sched-qh-start").value = qh.start || "22:00";
+    $("sched-qh-end").value = qh.end || "07:00";
+
+    const permBtn = $("sched-notify-perm");
+    if (permBtn) {
+      const canBrowser = !st.running && typeof window.Notification === "function";
+      permBtn.hidden = !canBrowser || window.Notification.permission !== "default";
+    }
+  }
+
+  async togglePause() {
+    if (!this.status) {
+      return;
+    }
+    try {
+      const paused = Boolean(this.status.paused_until);
+      this.status = await scheduledApi.updateNotifications(paused ? { resume: true } : { minutes: 60 });
+      this.render();
+    } catch (err) {
+      this.onNotice(err.message);
+    }
+  }
+
+  async saveQuietHours() {
+    try {
+      this.status = await scheduledApi.updateNotifications({
+        quiet_hours: {
+          enabled: $("sched-qh-enabled").checked,
+          start: $("sched-qh-start").value || "22:00",
+          end: $("sched-qh-end").value || "07:00",
+        },
+      });
+      this.render();
+    } catch (err) {
+      this.onNotice(err.message);
+    }
+  }
+
+  async requestBrowserPermission() {
+    if (typeof window.Notification !== "function") {
+      return;
+    }
+    try {
+      await window.Notification.requestPermission();
+      this.render();
+    } catch {
+      // Ignore permission prompt cancellation.
+    }
+  }
+
+  collectFreshDue(dueItems) {
+    const fresh = [];
+    for (const item of dueItems) {
+      const key = `${item.id}:${item.due_at || ""}`;
+      if (!this.notifiedKeys.has(key)) {
+        this.notifiedKeys.add(key);
+        fresh.push(item);
+      }
+    }
+    return fresh;
+  }
+
+  canBrowserNotify() {
+    if (this.status && (this.status.running || this.status.suppressed)) {
+      return false;
+    }
+    return typeof window.Notification === "function" && window.Notification.permission === "granted";
+  }
+
+  // Coalesced browser Notification API fallback when tona-agent is not running locally.
+  notifyDueFallback(dueItems) {
+    if (!dueItems || dueItems.length === 0 || !this.canBrowserNotify()) {
+      return;
+    }
+    const fresh = this.collectFreshDue(dueItems);
+    if (fresh.length === 0) {
+      return;
+    }
+    const first = fresh[0];
+    const title = fresh.length === 1 ? first.title : `${fresh.length} items due`;
+    const body = fresh.length === 1
+      ? (first.when_label || "Due now")
+      : `${first.title} (+${fresh.length - 1} more)`;
+    const n = new window.Notification(title, { body, tag: "tona-due-fallback" });
+    n.onclick = () => {
+      window.focus();
+      this.onOpenView(first.id);
+      n.close();
+    };
+  }
+}

@@ -7,10 +7,12 @@
 
 // Keep <windows.h> above COM and Shell headers so clang-format does not reorder them
 #include <objbase.h>
+#include <propsys.h>
 #include <shobjidl.h>
 #endif
 
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <span>
@@ -115,6 +117,26 @@ std::string create_win_shortcut(const fs::path& lnk_path, const std::string& ton
     link->SetIconLocation(icon.c_str(), 0);
     // Minimize the console host window so the native WebView2 window opens cleanly in front.
     link->SetShowCmd(SW_SHOWMINNOACTIVE);
+
+    // Attach AppUserModelID ("Tona.App") so Windows Toast notifications (#288) resolve Tona's name and icon.
+    IPropertyStore* store = nullptr;
+    if (SUCCEEDED(link->QueryInterface(IID_IPropertyStore, reinterpret_cast<void**>(&store))) && store != nullptr) {
+        constexpr PROPERTYKEY kAppUserModelID = {
+            {0x9F4C2855, 0x9F79, 0x4B39, {0xA8, 0xD0, 0xE1, 0xD4, 0x2D, 0xE1, 0xD5, 0xF3}}, 5};
+        constexpr wchar_t kAppID[] = L"Tona.App";
+        PROPVARIANT pv;
+        PropVariantInit(&pv);
+        const size_t bytes = sizeof(kAppID);
+        if (auto* buf = static_cast<wchar_t*>(CoTaskMemAlloc(bytes))) {
+            std::memcpy(buf, kAppID, bytes);
+            pv.vt = VT_LPWSTR;
+            pv.pwszVal = buf;
+            store->SetValue(kAppUserModelID, pv);
+            store->Commit();
+            PropVariantClear(&pv);
+        }
+        store->Release();
+    }
 
     IPersistFile* pf = nullptr;
     hr = link->QueryInterface(IID_IPersistFile, reinterpret_cast<void**>(&pf));
