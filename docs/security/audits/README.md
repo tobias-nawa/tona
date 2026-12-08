@@ -7,6 +7,7 @@ Periodic and pre-release security audit reports for Tona, produced with the reus
 
 | Date | Scope | Pinned commit | Critical / High / Medium / Low / Info | Report |
 |---|---|---|---|---|
+| `2026-12-08` | Pre-v1.0.0 full-repository audit (A1 to A5, plus `#609` local-scope delta) | `58040243` / `27e4bfcf` (verified `5e75fbf7`) | 0 / 3 / 10 / 6 / 1 (20/20 remediated and verified) | [2026-12-08-v1.0.0-pre-release.md](2026-12-08-v1.0.0-pre-release.md) |
 | Pre-v1.0.0 | Threat-model and trust-boundary review across server, updater, installer, GPU backends, and `tona-app` (PRs `#354`, `#394`, `#395`, `#397`, `#398`, `#409`) | v1.0.0 baseline | Tracked directly in PRs | [SECURITY.md](../../../SECURITY.md#security-reviews) |
 
 ## Running a new audit
