@@ -265,7 +265,7 @@ void test_layout_and_names() {
             if (name == k && val == v) return true;
         return false;
     };
-    for (const auto [mac, win] : std::vector<std::pair<bool, bool>>{{false, false}, {true, false}, {false, true}}) {
+    for (const auto& [mac, win] : std::vector<std::pair<bool, bool>>{{false, false}, {true, false}, {false, true}}) {
         const auto launch = tona::install::server_launch(spec, mac, win);
         EXPECT(has_env(launch, "OMP_WAIT_POLICY", "passive") && has_env(launch, "KMP_BLOCKTIME", "0"));
     }
