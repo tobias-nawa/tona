@@ -177,7 +177,7 @@ void Ledger::apply_json_resolves(const json& doc, int section_id, std::string_vi
         const std::string id = trim(entry.value("id", ""));
         if (id.empty()) continue;
         const LedgerItem* target = find(id);
-        if (!target || target->status != LedgerStatus::Active) continue;
+        if (!target || target->status != LedgerStatus::Active || target->pinned) continue;
         if (!has_resolve_evidence(*target, section_low)) continue;
         if (resolve_by_id(id, entry.value("note", ""), section_id)) out.resolved++;
     }

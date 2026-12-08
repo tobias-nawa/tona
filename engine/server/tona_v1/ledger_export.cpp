@@ -67,7 +67,8 @@ json ledger_entry_json(const context::LedgerItem& item) {
                 {"valid_until", item.t_invalid > 0 ? json(item.t_invalid) : json(nullptr)},
                 {"superseded_by", item.superseded_by.empty() ? json(nullptr) : json(item.superseded_by)},
                 {"files", extract_files(item)},
-                {"section", item.section_id}};
+                {"section", item.section_id},
+                {"pinned", item.pinned}};
     if (!item.scope.empty()) obj["scope"] = item.scope;
     if (!item.reason.empty()) obj["reason"] = item.reason;
     return obj;

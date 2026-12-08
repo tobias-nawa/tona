@@ -7,6 +7,7 @@
 
 #include "context/extractor.h"
 #include "context/summary.h"
+#include "context/tool_digest.h"
 
 namespace tona::context {
 
@@ -215,7 +216,7 @@ Recalled update_recall(const Snapshot& snap, const std::vector<Message>& msgs, s
                        const std::unordered_map<std::string, std::string>& sup_anchors, const CompactParams& p,
                        const TokenCounter& count) {
     Recalled rec = snap.recalled;
-    const size_t budget = static_cast<size_t>(p.recall_frac * static_cast<double>(p.n_ctx));
+    const size_t budget = static_cast<size_t>(p.recall_frac * static_cast<double>(effective_ctx(p)));
     const auto cands = recall_candidates(snap, msgs, cut);
     std::vector<const std::vector<std::string>*> docs;
     docs.reserve(cands.size());
@@ -251,7 +252,8 @@ bool compact_fresh(Compacted& r, const Snapshot& snap, const std::vector<Message
 
     // Continuous budget formula: active ledger gets up to 55% of summary_budget (clamped to [220, 2200] tokens)
     // so tight 4K budgets keep every active rule/decision without starving ranked sections.
-    const size_t summary_budget = static_cast<size_t>(p.summary_frac * static_cast<double>(p.n_ctx));
+    const size_t eff_ctx = effective_ctx(p);
+    const size_t summary_budget = static_cast<size_t>(p.summary_frac * static_cast<double>(eff_ctx));
     const size_t ledger_tokens_cap = std::clamp(summary_budget * 55 / 100, size_t{220}, size_t{2200});
     ledger.enforce_budget(ledger_tokens_cap * 4);
     const std::string rendered_ledger = ledger.render(ledger_tokens_cap * 4);
@@ -265,6 +267,7 @@ bool compact_fresh(Compacted& r, const Snapshot& snap, const std::vector<Message
 
     const std::string text = context_text(rendered_ledger, entries, chosen, entries.size() - chosen.size());
     r.frozen = build_frozen(snap, msgs, cut, text, keys);
+    r.frozen.built_n_ctx = eff_ctx;
     r.msgs = assemble(r.frozen, Recalled{}, msgs);
     r.rewritten = true;
     r.fresh = true;
@@ -338,7 +341,7 @@ size_t mask_old_tool_outputs(std::vector<Message>& msgs, size_t from_idx, size_t
         const size_t orig_chars = msgs[idx].content.size();
         if (orig_chars <= min_chars) continue;
         const std::string label = tool_label_for(msgs, idx);
-        msgs[idx].content = "[output omitted: " + label + ", " + std::to_string(orig_chars) + " chars]";
+        msgs[idx].content = compress_tool_output(label, msgs[idx].content);
         masked++;
     }
     return masked;
@@ -364,8 +367,9 @@ void apply_tail_mask(Compacted& r, size_t cut, size_t orig_size, size_t overhead
 
 bool try_stage1_mask(Compacted& r, bool frozen, size_t overhead_tokens, const CompactParams& p,
                      const TokenCounter& count) {
-    const double trigger_toks = p.trigger * static_cast<double>(p.n_ctx);
-    const double mask_toks = p.mask_trigger * static_cast<double>(p.n_ctx);
+    const double eff_ctx = static_cast<double>(effective_ctx(p));
+    const double trigger_toks = p.trigger * eff_ctx;
+    const double mask_toks = p.mask_trigger * eff_ctx;
     if (!p.mask_tools || frozen || static_cast<double>(r.prompt_tokens) <= mask_toks ||
         static_cast<double>(r.prompt_tokens) > trigger_toks) {
         return false;
@@ -379,7 +383,52 @@ bool try_stage1_mask(Compacted& r, bool frozen, size_t overhead_tokens, const Co
     return true;
 }
 
+double effort_reserve_fraction(std::string_view effort) {
+    const std::string low = to_lower(trim(effort));
+    if (low == "none" || low == "minimal" || low == "off") return 0.0;
+    if (low == "low") return 0.0625;
+    if (low == "medium") return 0.125;
+    if (low == "xhigh" || low == "max") return 0.35;
+    return 0.25;
+}
+
+bool frozen_head_shrunk(const Frozen& f, size_t eff_ctx, double summary_frac, const TokenCounter& count) {
+    if (f.built_n_ctx > 0) return eff_ctx < f.built_n_ctx;
+    const size_t summary_budget = static_cast<size_t>(summary_frac * static_cast<double>(eff_ctx));
+    return summary_budget > 0 && !f.head.empty() && message_tokens(f.head.back(), count) > summary_budget;
+}
+
+bool can_advance_cut(size_t cut, size_t body, size_t msg_count, bool frozen, const Frozen& f, bool ctx_shrunk) {
+    if (cut <= body || cut >= msg_count) return false;
+    if (!frozen) return true;
+    return cut > f.cut || (ctx_shrunk && cut == f.cut);
+}
+
 }  // namespace
+
+size_t effective_ctx(const CompactParams& p) {
+    if (p.n_ctx == 0 || p.reserved_output_tokens == 0) return p.n_ctx;
+    const size_t reserve = std::min(p.reserved_output_tokens, p.n_ctx / 2);
+    return p.n_ctx - reserve;
+}
+
+size_t reserved_output_budget(bool thinking, int think_budget, std::string_view effort, int max_tokens, size_t n_ctx) {
+    if (n_ctx == 0) return 0;
+    const size_t max_reserve = n_ctx / 2;
+    const size_t base_headroom = n_ctx / 4;
+    const size_t requested_max = max_tokens > 0 ? static_cast<size_t>(max_tokens) : 0;
+    const size_t excess_answer = requested_max > base_headroom ? requested_max - base_headroom : 0;
+    if (!thinking) return std::min(excess_answer, max_reserve);
+
+    size_t think_need = 0;
+    if (think_budget >= 0) {
+        think_need = static_cast<size_t>(think_budget);
+    } else {
+        think_need = static_cast<size_t>(effort_reserve_fraction(effort) * static_cast<double>(n_ctx));
+    }
+    if (requested_max > 0) think_need = std::min(think_need, requested_max);
+    return std::min(think_need, max_reserve);
+}
 
 Compacted compact(const Snapshot& snap, const std::vector<Message>& msgs, size_t overhead_tokens,
                   const CompactParams& p, const TokenCounter& count) {
@@ -391,16 +440,18 @@ Compacted compact(const Snapshot& snap, const std::vector<Message>& msgs, size_t
 
     if (try_stage1_mask(r, frozen, overhead_tokens, p, count)) return r;
 
-    const double trigger_toks = p.trigger * static_cast<double>(p.n_ctx);
+    const size_t eff_ctx = effective_ctx(p);
+    const double trigger_toks = p.trigger * static_cast<double>(eff_ctx);
     if (snap.sections.size() < 2 || static_cast<double>(r.prompt_tokens) <= trigger_toks) {
         if (frozen) apply_tail_mask(r, snap.frozen.cut, msgs.size(), overhead_tokens, p, count);
         return r;
     }
 
     const size_t body = body_start(msgs);
-    const size_t cut = tail_start(snap, msgs, static_cast<size_t>(p.tail_frac * static_cast<double>(p.n_ctx)),
+    const size_t cut = tail_start(snap, msgs, static_cast<size_t>(p.tail_frac * static_cast<double>(eff_ctx)),
                                   frozen ? snap.frozen.cut : body);
-    if (cut <= body || cut >= msgs.size() || (frozen && cut <= snap.frozen.cut)) return r;
+    const bool ctx_shrunk = frozen && frozen_head_shrunk(snap.frozen, eff_ctx, p.summary_frac, count);
+    if (!can_advance_cut(cut, body, msgs.size(), frozen, snap.frozen, ctx_shrunk)) return r;
     const bool had_recall = !snap.recalled.keys.empty();
     if (!compact_fresh(r, snap, msgs, p, count, cut)) return r;
     r.recalled = Recalled{};

@@ -403,7 +403,7 @@ std::string Ledger::render(size_t max_chars) const {
             std::string line = "- [" + item.id + "]";
             if (!item.scope.empty()) line += " (" + item.scope + ")";
             line += " " + item.text + "\n";
-            if (max_chars > 0 && out.size() + block.size() + line.size() + 24 > max_chars) continue;
+            if (max_chars > 0 && !item.pinned && out.size() + block.size() + line.size() + 24 > max_chars) continue;
             block += line;
         }
         if (!block.empty()) out += "### " + std::string(title) + "\n" + block;
@@ -416,13 +416,30 @@ void Ledger::enforce_budget(size_t max_chars) {
     while (render().size() > max_chars) {
         size_t victim = items_.size();
         for (size_t i = 0; i < items_.size(); i++) {
-            if (items_[i].status != LedgerStatus::Active) continue;
+            if (items_[i].status != LedgerStatus::Active || items_[i].pinned) continue;
             if (victim == items_.size() || eviction_rank(items_[i]) < eviction_rank(items_[victim])) victim = i;
         }
         if (victim == items_.size()) break;
         items_[victim].status = LedgerStatus::Resolved;
         items_[victim].reason = "evicted for ledger budget";
     }
+}
+
+bool Ledger::set_pinned(const std::string& id, bool pinned) {
+    LedgerItem* item = find_mut(id);
+    if (!item) return false;
+    if (pinned && item->status != LedgerStatus::Active) return false;
+    item->pinned = pinned;
+    return true;
+}
+
+bool Ledger::forget_by_id(const std::string& id, const std::string& reason) {
+    LedgerItem* item = find_mut(id);
+    if (!item) return false;
+    item->status = LedgerStatus::Resolved;
+    item->pinned = false;
+    item->reason = reason.empty() ? "forgotten by user" : reason;
+    return true;
 }
 
 std::unordered_map<std::string, std::string> Ledger::superseded_anchors() const {

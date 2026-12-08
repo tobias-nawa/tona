@@ -30,6 +30,7 @@ struct SectionSummary {
     size_t tokens = 0;
     bool model = false;
     std::string scope;
+    std::string model_id;
 };
 
 struct Frozen {
@@ -38,6 +39,7 @@ struct Frozen {
     std::vector<Message> head;
     std::vector<uint64_t> keys;
     size_t head_tokens = 0;
+    size_t built_n_ctx = 0;
     bool valid() const { return cut > 0; }
 };
 
@@ -79,6 +81,7 @@ struct SummaryWork {
     std::string ledger_listing;
     std::string previous;
     size_t tokens = 0;
+    bool is_upgrade = false;
 };
 
 struct LedgerSessionSnapshot {
@@ -86,6 +89,15 @@ struct LedgerSessionSnapshot {
     uint64_t fingerprint = 0;
     int64_t updated_epoch_s = 0;
     Ledger ledger;
+};
+
+enum class LedgerAction { Pin, Unpin, Forget };
+
+struct MutateResult {
+    bool ok = false;
+    bool session_found = false;
+    bool item_found = false;
+    LedgerItem item;
 };
 
 class SessionStore {
@@ -107,6 +119,8 @@ public:
 
     // Read-only snapshot of every active session's ledger (ordered most recently updated first).
     std::vector<LedgerSessionSnapshot> ledger_sessions() const;
+    // User-driven ledger mutation ("pin", "unpin", "forget") across live sessions and 0600 persisted sessions (#74).
+    MutateResult mutate_ledger_item(std::string_view session_id, const std::string& item_id, LedgerAction action);
     std::shared_ptr<PersistStore> persist_store() const { return persist_; }
 
     void clear();
@@ -124,6 +138,7 @@ private:
         std::vector<Section> sections;
         std::unordered_map<uint64_t, SectionSummary> summaries;
         std::unordered_set<uint64_t> extracted;
+        std::unordered_set<uint64_t> upgrade_attempted;
         Ledger ledger;
         Frozen frozen;
         Recalled recalled;

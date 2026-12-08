@@ -159,6 +159,7 @@ std::unordered_map<uint64_t, SectionSummary> parse_persisted_summaries(const jso
         sm.tokens = entry.value("tokens", size_t{0});
         sm.model = entry.value("model", false);
         sm.scope = entry.value("scope", "");
+        sm.model_id = entry.value("model_id", "");
         out[key] = std::move(sm);
     }
     return out;
@@ -250,7 +251,9 @@ bool PersistStore::save(uint64_t session_fp, const std::unordered_map<uint64_t, 
     const int64_t ts = now_epoch_s > 0 ? now_epoch_s : unix_now_s();
     json sum_obj = json::object();
     for (const auto& [key, sm] : summaries) {
-        sum_obj[hex64(key)] = {{"text", sm.text}, {"tokens", sm.tokens}, {"model", sm.model}, {"scope", sm.scope}};
+        json entry = {{"text", sm.text}, {"tokens", sm.tokens}, {"model", sm.model}, {"scope", sm.scope}};
+        if (!sm.model_id.empty()) entry["model_id"] = sm.model_id;
+        sum_obj[hex64(key)] = std::move(entry);
     }
     const json doc = {{"version", kSchemaVersion},
                       {"updated_epoch_s", ts},

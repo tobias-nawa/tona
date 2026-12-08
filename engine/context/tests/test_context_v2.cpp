@@ -228,7 +228,7 @@ void test_tool_pair_integrity_prefix_stability_and_summary_store() {
     const std::string sc = scope_of("", w.msgs);
     const std::string dig = digest(w.msgs);
     CHECK(!dig.empty());
-    CHECK(store.store_summary(w.session, w.key, {dig, 0, false, sc}, "", 8000));
+    CHECK(store.store_summary(w.session, w.key, {dig, 0, false, sc, ""}, "", 8000));
 
     const Snapshot snap1 = store.observe(msgs, count);
     const Compacted c1 = compact(snap1, msgs, 100, p, count);
@@ -357,7 +357,7 @@ void test_resolve_evidence_guard_and_monologue_filter() {
             w->section_id == 2
                 ? R"({"add":[],"supersede":[],"resolve":[{"id":"T1","note":"done"}],"section_summary":"Done."})"
                 : "";
-        CHECK(store.store_summary(w->session, w->key, {"Done.", 0, true, ""}, diff, 8000));
+        CHECK(store.store_summary(w->session, w->key, {"Done.", 0, true, "", ""}, diff, 8000));
     }
     const Snapshot snap = store.observe(msgs, count);
     CHECK(snap.ledger.render().contains("tk_cc3d55"));

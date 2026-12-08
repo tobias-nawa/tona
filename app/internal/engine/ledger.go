@@ -28,6 +28,7 @@ type LedgerEntry struct {
 	Section      int      `json:"section"`
 	Scope        string   `json:"scope,omitempty"`
 	Reason       string   `json:"reason,omitempty"`
+	Pinned       bool     `json:"pinned,omitempty"`
 }
 
 // LedgerSession groups Lookback v2 ledger entries belonging to one live or persisted session.
@@ -43,6 +44,23 @@ type LedgerResponse struct {
 	APIVersion      string          `json:"api_version"`
 	LookbackEnabled bool            `json:"lookback_enabled"`
 	Sessions        []LedgerSession `json:"sessions"`
+}
+
+// LedgerMutateEntry is the updated entry summary returned by POST /tona/v1/context/ledger/item.
+type LedgerMutateEntry struct {
+	ID     string `json:"id"`
+	Status string `json:"status"`
+	Pinned bool   `json:"pinned"`
+	Reason string `json:"reason,omitempty"`
+}
+
+// LedgerMutateResponse is the wire payload of POST /tona/v1/context/ledger/item.
+type LedgerMutateResponse struct {
+	APIVersion string            `json:"api_version"`
+	Status     string            `json:"status"`
+	Session    string            `json:"session"`
+	Action     string            `json:"action"`
+	Entry      LedgerMutateEntry `json:"entry"`
 }
 
 // Ledger fetches the active and optional persisted Lookback v2 ledger from tona-server.
@@ -64,6 +82,30 @@ func (c *Client) Ledger(ctx context.Context, includePersisted bool) (LedgerRespo
 	}
 	if out.Sessions == nil {
 		out.Sessions = []LedgerSession{}
+	}
+	return out, nil
+}
+
+// MutateLedgerItem applies a user action ("pin", "unpin", or "forget") to one Lookback v2 ledger item.
+func (c *Client) MutateLedgerItem(ctx context.Context, session, id, action string) (LedgerMutateResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	payload, err := json.Marshal(struct {
+		Session string `json:"session"`
+		ID      string `json:"id"`
+		Action  string `json:"action"`
+	}{Session: session, ID: id, Action: action})
+	if err != nil {
+		return LedgerMutateResponse{}, fmt.Errorf("encode ledger mutation: %w", err)
+	}
+	resp, err := c.do(ctx, http.MethodPost, "/tona/v1/context/ledger/item", payload)
+	if err != nil {
+		return LedgerMutateResponse{}, err
+	}
+	defer resp.Body.Close()
+	var out LedgerMutateResponse
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&out); err != nil {
+		return LedgerMutateResponse{}, fmt.Errorf("decode ledger mutation: %w", err)
 	}
 	return out, nil
 }

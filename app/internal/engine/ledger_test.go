@@ -4,6 +4,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -53,7 +54,8 @@ func TestClientLedgerParsesLiveAndPersistedSessions(t *testing.T) {
 							"superseded_by": null,
 							"files": ["engine/server/tona_v1/routes_v1.cpp"],
 							"section": 2,
-							"scope": "server"
+							"scope": "server",
+							"pinned": true
 						}
 					]
 				}
@@ -81,8 +83,40 @@ func TestClientLedgerParsesLiveAndPersistedSessions(t *testing.T) {
 		t.Fatalf("unexpected superseded fields: %+v", e0)
 	}
 	e1 := res.Sessions[0].Entries[1]
-	if e1.SupersededBy != nil || e1.ValidUntil != nil {
-		t.Fatalf("active entry should have nil superseded_by/valid_until: %+v", e1)
+	if e1.SupersededBy != nil || e1.ValidUntil != nil || !e1.Pinned {
+		t.Fatalf("active entry should be pinned and have nil superseded_by/valid_until: %+v", e1)
+	}
+}
+
+func TestClientMutateLedgerItem(t *testing.T) {
+	var gotBody map[string]string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/tona/v1/context/ledger/item" {
+			http.NotFound(w, r)
+			return
+		}
+		if err := json.NewDecoder(r.Body).Decode(&gotBody); err != nil {
+			http.Error(w, "bad body", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"api_version":"1","status":"ok","session":"deadbeef12345678","action":"pin","entry":{"id":"D2","status":"active","pinned":true}}`))
+	}))
+	defer srv.Close()
+
+	c, err := New(srv.URL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := c.MutateLedgerItem(context.Background(), "deadbeef12345678", "D2", "pin")
+	if err != nil {
+		t.Fatalf("MutateLedgerItem failed: %v", err)
+	}
+	if gotBody["session"] != "deadbeef12345678" || gotBody["id"] != "D2" || gotBody["action"] != "pin" {
+		t.Fatalf("unexpected request payload: %+v", gotBody)
+	}
+	if res.Status != "ok" || !res.Entry.Pinned || res.Entry.ID != "D2" {
+		t.Fatalf("unexpected response: %+v", res)
 	}
 }
 

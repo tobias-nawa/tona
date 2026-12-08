@@ -178,7 +178,7 @@ void test_persist_ttl_lru_and_corrupt() {
     Ledger l;
     l.add_or_update({LedgerKind::Decision, "", "Decision: keep alpha_1.", {"alpha_1"}, "", 1, false, false});
     std::unordered_map<uint64_t, SectionSummary> sums;
-    sums[1] = {"Summary text padding " + std::string(160, 'a'), 40, true, ""};
+    sums[1] = {"Summary text padding " + std::string(160, 'a'), 40, true, "", ""};
 
     CHECK(store.save(101, sums, l, 1000));
     CHECK(store.save(102, sums, l, 1050));

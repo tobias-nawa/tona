@@ -114,6 +114,7 @@ private:
     std::atomic<int64_t> idle_cancelled_{0};
     std::atomic<int64_t> recalls_{0};
     std::atomic<int64_t> masked_tools_{0};
+    std::atomic<int64_t> upgraded_summaries_{0};
 
     mutable std::mutex fg_mu_;
     int active_fg_ = 0;

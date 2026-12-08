@@ -101,7 +101,13 @@ public:
     std::string render(size_t max_chars = 0) const;
 
     // Enforces character budget on active items (dropping open_task -> fact -> file_state -> decision -> rule -> goal).
+    // Pinned items are never evicted.
     void enforce_budget(size_t max_chars);
+
+    // User-driven ledger control (#74): pins/unpins an active item against budget eviction, or forgets an item so it is
+    // excluded from active prompts and cannot be resurrected.
+    bool set_pinned(const std::string& id, bool pinned);
+    bool forget_by_id(const std::string& id, const std::string& reason = "forgotten by user");
 
     // Map of superseded verbatim anchor -> replacing ID (for scrubbing stale lines from historical section summaries).
     std::unordered_map<std::string, std::string> superseded_anchors() const;
