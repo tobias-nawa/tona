@@ -108,7 +108,7 @@ Optional speaker diarization (`--diarize`) pairs either transcription model with
 | Inkling 2 Mini | 14 | 60 | 74 | 160 | 191 | 27 |
 | Ornith 1.5 35B-A3B | 59 | 164 | 126 | 391 | 494 | 63 |
 | Qwen4 35B-A3B | 46 | 124 | 95 | 266 | 313 | 50 |
-| Qwen Coder | - | - | 95 | 183 | - | 10 |
+| Qwen Coder | - | - | 95 | 183 | 304 | 10 |
 | Ministral 3 14B Instruct | - | 55 | 34 | 100 | 155 | 28 |
 | Nemotron 3.5 Bolt 74B | 18 | 78 | 90 | 333 | 425 | 32 |
 | Kolibri 1.1 (`IQ2_XS`) | 75 | 116 | 82 | 310 | 197 | 42 |
@@ -122,7 +122,7 @@ Optional speaker diarization (`--diarize`) pairs either transcription model with
 | Inkling 2 Mini | 93 | 932 | 2,466 | 6,551 | 7,894 | 305 |
 | Ornith 1.5 35B-A3B | 801 | 2,069 | 5,085 | 11,200 | 13,382 | 617 |
 | Qwen4 35B-A3B | 785 | 2,356 | 4,229 | 6,517 | 7,835 | 422 |
-| Qwen Coder | - | - | 2,435 | 2,198 | - | 173 |
+| Qwen Coder | - | - | 2,435 | 2,198 | 4,202 | 173 |
 | Ministral 3 14B Instruct | - | 2,691 | 2,490 | 6,088 | 8,421 | 176 |
 | Nemotron 3.5 Bolt 74B | 660 | 1,555 | 2,394 | 5,820 | 6,335 | 214 |
 | Kolibri 1.1 (`IQ2_XS`) | 1,060 | 2,103 | 3,770 | 4,867 | 5,376 | 300 |
