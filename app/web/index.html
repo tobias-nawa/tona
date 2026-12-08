@@ -14,6 +14,7 @@
 <link rel="stylesheet" href="/dark.css">
 <link rel="stylesheet" href="/audio.css">
 <link rel="stylesheet" href="/charts.css">
+<link rel="stylesheet" href="/canvas-calc.css">
 <link rel="stylesheet" href="/web-search.css">
 <link rel="stylesheet" href="/scheduled-jobs.css">
 <link rel="stylesheet" href="/batch-jobs.css">
@@ -564,7 +565,10 @@
       <p id="cv-notice" class="notice" role="alert" hidden></p>
       <div id="cv-blocks" class="cvblocks"></div>
       <p id="cv-empty" class="muted small">Documents and artifacts from this chat will appear here.</p>
-      <button id="cv-add" class="add" type="button" disabled>+ Add block (text, table, chart, media)</button>
+      <div class="cv-actions">
+        <button id="cv-add" class="add" type="button" disabled>+ Add block (text, table, chart, media)</button>
+        <button id="cv-add-calc" class="add add-calc" type="button" disabled>+ Calculator</button>
+      </div>
       <button id="cv-deleted" class="textlink small cv-del" type="button" hidden>Deleted blocks</button>
     </div>
   </aside>
@@ -867,7 +871,10 @@
   <p id="cv-notice-sheet" class="notice" role="alert" hidden></p>
   <div id="cv-blocks-sheet" class="cvblocks"></div>
   <p id="cv-empty-sheet" class="muted small">Documents and artifacts from this chat will appear here.</p>
-  <button id="cv-add-sheet" class="add" type="button" disabled>+ Add block (text, table, chart, media)</button>
+  <div class="cv-actions">
+    <button id="cv-add-sheet" class="add" type="button" disabled>+ Add block (text, table, chart, media)</button>
+    <button id="cv-add-calc-sheet" class="add add-calc" type="button" disabled>+ Calculator</button>
+  </div>
   <button id="cv-deleted-sheet" class="textlink small cv-del" type="button" hidden>Deleted blocks</button>
   <button class="bigbtn ghost" type="button" data-close>Close</button>
 </dialog>

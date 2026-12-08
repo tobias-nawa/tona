@@ -23,6 +23,7 @@ const (
 	Audio      = "audio"
 	Transcript = "transcript"
 	KeyPoints  = "keypoints"
+	Calculator = "calculator"
 )
 
 // Who made a change.
@@ -70,16 +71,26 @@ type Point struct {
 	T    *int   `json:"t,omitempty"`
 }
 
+// CalcEntry is one saved calculation in a calculator block's history.
+type CalcEntry struct {
+	Expression string `json:"expression"`
+	Result     string `json:"result"`
+	Note       string `json:"note,omitempty"`
+}
+
 // Content holds what a block shows; the fields that count depend on the block's type.
 type Content struct {
-	Text    string           `json:"text,omitempty"`    // text
-	Columns []string         `json:"columns,omitempty"` // table
-	Rows    [][]string       `json:"rows,omitempty"`    // table
-	Chart   *charts.Computed `json:"chart,omitempty"`   // chart
-	Source  string           `json:"source,omitempty"`  // image, audio, chart; transcript: the audio the times refer to
-	Caption string           `json:"caption,omitempty"` // image, audio
-	Lines   []Line           `json:"lines,omitempty"`   // transcript
-	Points  []Point          `json:"points,omitempty"`  // key points
+	Text       string           `json:"text,omitempty"`       // text
+	Columns    []string         `json:"columns,omitempty"`    // table
+	Rows       [][]string       `json:"rows,omitempty"`       // table
+	Chart      *charts.Computed `json:"chart,omitempty"`      // chart
+	Source     string           `json:"source,omitempty"`     // image, audio, chart; transcript: the audio the times refer to
+	Caption    string           `json:"caption,omitempty"`    // image, audio
+	Lines      []Line           `json:"lines,omitempty"`      // transcript
+	Points     []Point          `json:"points,omitempty"`     // key points
+	Expression string           `json:"expression,omitempty"` // calculator
+	Result     string           `json:"result,omitempty"`     // calculator
+	History    []CalcEntry      `json:"history,omitempty"`    // calculator
 }
 
 func clip(s string, max int) string {
@@ -121,6 +132,8 @@ func clean(typ string, c Content, check func(id, kind string) bool) (Content, er
 		return cleanTranscript(c, check)
 	case KeyPoints:
 		return cleanPoints(c)
+	case Calculator:
+		return cleanCalculator(c)
 	}
 	return Content{}, ErrInvalid
 }
@@ -227,4 +240,32 @@ func cleanPoints(c Content) (Content, error) {
 		out.Points = append(out.Points, Point{Text: text, T: p.T})
 	}
 	return out, nil
+}
+
+func cleanCalculator(c Content) (Content, error) {
+	if utf8.RuneCountInString(strings.TrimSpace(c.Expression)) > MaxCalcExpression {
+		return Content{}, ErrInvalid
+	}
+	expr := cleanLine(c.Expression, MaxCalcExpression)
+	res := cleanLine(c.Result, MaxCalcResult)
+	in := c.History
+	if len(in) > MaxCalcHistory {
+		in = in[len(in)-MaxCalcHistory:]
+	}
+	var hist []CalcEntry
+	if len(in) > 0 {
+		hist = make([]CalcEntry, 0, len(in))
+		for _, e := range in {
+			if utf8.RuneCountInString(strings.TrimSpace(e.Expression)) > MaxCalcExpression {
+				return Content{}, ErrInvalid
+			}
+			ex := cleanLine(e.Expression, MaxCalcExpression)
+			rs := cleanLine(e.Result, MaxCalcResult)
+			if ex == "" || rs == "" {
+				return Content{}, ErrInvalid
+			}
+			hist = append(hist, CalcEntry{Expression: ex, Result: rs, Note: cleanLine(e.Note, MaxCalcNote)})
+		}
+	}
+	return Content{Expression: expr, Result: res, History: hist}, nil
 }

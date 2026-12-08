@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Canvas pane controller: loads versioned blocks for the open chat, handles edit/move/delete/history, and audio jump marks.
 import { canvasApi as api, sourcesApi } from "./api.js";
+import { evalCalc, parsePrevAnswer } from "./calc-eval.js";
 import { ChartDialogHelper, chartSlug, currentTheme } from "./canvas-chart-dialog.js";
 import { HINTS, decode, encode } from "./canvas-codec.js";
 import { bodyNode, el, header, typeName } from "./canvas-view.js";
@@ -9,7 +10,7 @@ import { bodyNode, el, header, typeName } from "./canvas-view.js";
 const $ = (id) => document.getElementById(id);
 const AUDIO = /\.(mp3|wav|ogg|oga|opus|m4a|aac|flac)$/i;
 const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
-const TYPES = ["text", "table", "chart", "image", "audio", "transcript", "keypoints"];
+const TYPES = ["text", "table", "chart", "calculator", "image", "audio", "transcript", "keypoints"];
 
 export class Canvas {
   constructor(callbacks = {}) {
@@ -26,6 +27,9 @@ export class Canvas {
   wire() {
     for (const id of ["cv-add", "cv-add-sheet"]) {
       $(id).addEventListener("click", () => this.openEditor(null));
+    }
+    for (const id of ["cv-add-calc", "cv-add-calc-sheet"]) {
+      $(id).addEventListener("click", () => this.openCalculator());
     }
     for (const id of ["cv-deleted", "cv-deleted-sheet"]) {
       $(id).addEventListener("click", () => this.openDeleted());
@@ -99,6 +103,7 @@ export class Canvas {
       $(`cv-deleted${suffix}`).hidden = this.deleted.length === 0;
       $(`cv-deleted${suffix}`).textContent = `Deleted blocks (${this.deleted.length})`;
       $(`cv-add${suffix}`).disabled = !this.chat;
+      $(`cv-add-calc${suffix}`).disabled = !this.chat;
     }
   }
 
@@ -122,8 +127,59 @@ export class Canvas {
       onExportPNG: (blk) => this.exportChart(blk, "png"),
       onInsertNote: (blk) => this.insertChartNote(blk),
     };
-    box.append(header(b, actions), bodyNode(b, (t, source) => this.jump(t, source), chartHandlers));
+    const calcHandlers = {
+      onSave: (blk, content, opts) => this.saveCalculator(blk, content, opts),
+    };
+    box.append(header(b, actions), bodyNode(b, (t, source) => this.jump(t, source), chartHandlers, calcHandlers));
     return box;
+  }
+
+  activeRoot() {
+    return $("canvas-sheet").open ? $("canvas-sheet") : document.querySelector(".canvas");
+  }
+
+  focusCalculatorInput(blockId, selectText = false) {
+    const input = this.activeRoot()?.querySelector(`.blk[data-id="${blockId}"] .calc-input`);
+    if (!input) {
+      return;
+    }
+    input.scrollIntoView({ block: "nearest" });
+    input.focus();
+    if (selectText && input.value) {
+      input.select();
+    }
+  }
+
+  async openCalculator() {
+    if (!this.chat) {
+      return;
+    }
+    const existing = this.blocks.find((b) => b.type === "calculator");
+    if (existing) {
+      this.focusCalculatorInput(existing.id, false);
+      return;
+    }
+    await this.act(async () => {
+      const created = await api.add(this.chat, { type: "calculator", title: "Calculator", content: {} });
+      await this.reload();
+      this.focusCalculatorInput(created.id, false);
+    });
+  }
+
+  async saveCalculator(b, content, opts = {}) {
+    await this.act(async () => {
+      const updated = await api.edit(this.chat, b.id, { content, rev: b.rev });
+      const idx = this.blocks.findIndex((item) => item.id === updated.id);
+      if (idx >= 0) {
+        this.blocks[idx] = updated;
+        this.draw();
+      } else {
+        await this.reload();
+      }
+      if (opts.focusInput) {
+        this.focusCalculatorInput(updated.id, Boolean(updated.content?.expression));
+      }
+    });
   }
 
   async exportChart(b, ext) {
@@ -241,6 +297,19 @@ export class Canvas {
         throw new Error("Choose a file from Sources. Upload it there first.");
       }
       return { source, caption: $("blk-caption").value.trim() };
+    }
+    if (type === "calculator") {
+      const expr = $("blk-body").value.trim();
+      const history = this.editing?.content?.history || [];
+      if (!expr) {
+        return { expression: "", result: "", history };
+      }
+      const prev = parsePrevAnswer(this.editing?.content);
+      const res = evalCalc(expr, prev);
+      if (!res.ok) {
+        throw new Error(res.error);
+      }
+      return { expression: expr, result: res.formatted, history };
     }
     const c = decode(type, $("blk-body").value);
     return type === "transcript" ? { ...c, source: $("blk-source").value } : c;

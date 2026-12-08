@@ -62,6 +62,8 @@ export function decode(type, text) {
       return decodeTranscript(text);
     case "keypoints":
       return decodePoints(text);
+    case "calculator":
+      return { expression: text.trim() };
     default:
       return {};
   }
@@ -77,6 +79,8 @@ export function encode(type, c) {
       return c.lines.map((l) => `${formatTime(l.t)} | ${l.who || ""} | ${l.text}`).join("\n");
     case "keypoints":
       return c.points.map((p) => (p.t === undefined || p.t === null ? p.text : `${formatTime(p.t)} | ${p.text}`)).join("\n");
+    case "calculator":
+      return c.expression || "";
     default:
       return "";
   }
@@ -87,4 +91,5 @@ export const HINTS = {
   table: "First line: column names. Then one line per row. Separate cells with |.",
   transcript: "One line per utterance: 12:31 | speaker | text.",
   keypoints: "One line per point. Start with a timestamp to link to audio: 12:31 | point.",
+  calculator: "Optional starting formula (e.g. 2450 + 19%). Leave empty for a blank calculator.",
 };
