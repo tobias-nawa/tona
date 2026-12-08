@@ -184,8 +184,7 @@ func (s *Store) AddContext(ctx context.Context, name, kind, origin string, r io.
 	}
 	s.mu.Lock()
 	full := len(s.metas) >= s.max
-	transcriber := s.Transcriber
-	parser := s.Parser
+	transcriber, parser := s.Transcriber, s.Parser
 	s.mu.Unlock()
 	if full {
 		return Source{}, ErrFull
@@ -201,7 +200,7 @@ func (s *Store) AddContext(ctx context.Context, name, kind, origin string, r io.
 	if err != nil {
 		return Source{}, err
 	}
-	text, hasText, err := extractSourceText(ctx, name, data, transcriber, parser)
+	text, pages, hasText, err := extractSourceText(ctx, name, data, transcriber, parser)
 	if err != nil {
 		return Source{}, err
 	}
@@ -209,7 +208,8 @@ func (s *Store) AddContext(ctx context.Context, name, kind, origin string, r io.
 		_ = os.RemoveAll(filepath.Join(s.dir, id))
 		return Source{}, err
 	}
-	src, idx, err := s.commitAdded(id, name, kind, origin, int64(len(data)), hasText)
+	draft := Source{ID: id, Name: name, Kind: kind, Origin: origin, Size: int64(len(data)), Pages: pages, HasText: hasText}
+	src, idx, err := s.commitAdded(draft)
 	if err != nil {
 		_ = os.RemoveAll(filepath.Join(s.dir, id))
 		return Source{}, err
@@ -220,17 +220,14 @@ func (s *Store) AddContext(ctx context.Context, name, kind, origin string, r io.
 	return src, nil
 }
 
-func (s *Store) commitAdded(id, name, kind, origin string, size int64, hasText bool) (Source, Index, error) {
+func (s *Store) commitAdded(src Source) (Source, Index, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.metas) >= s.max {
 		return Source{}, nil, ErrFull
 	}
 	now := s.now().UTC()
-	src := Source{
-		ID: id, Name: name, Kind: kind, Origin: origin, Size: size,
-		Added: now, LastUsed: now, HasText: hasText, UsedIn: []Use{},
-	}
+	src.Added, src.LastUsed, src.UsedIn = now, now, []Use{}
 	if err := s.saveMeta(src); err != nil {
 		return Source{}, nil, err
 	}

@@ -23,50 +23,54 @@ type Parser interface {
 	Parse(ctx context.Context, kind parseclient.Kind, data []byte) (*parseclient.Result, error)
 }
 
-// extractSourceText extracts a Markdown text version for spreadsheets, Office/ODF/RTF/EPUB/EML documents,
-// structured data/HTML/XML/code, SVG text, and audio transcripts (when a transcriber is configured).
+// extractSourceText extracts a Markdown text version and page count for PDFs, spreadsheets, Office/ODF/RTF/EPUB/EML
+// documents, structured data/HTML/XML/code, SVG text, and audio transcripts (when configured).
 // Password-protected archives and ZIP bombs return an error so the caller reports a clear message.
-func extractSourceText(ctx context.Context, name string, data []byte, transcribe TranscribeFunc, parser Parser) (string, bool, error) {
+func extractSourceText(ctx context.Context, name string, data []byte, transcribe TranscribeFunc, parser Parser) (string, int, bool, error) {
 	if txt, ok := plainMarkdownSource(name, data); ok {
-		return txt, true, nil
+		return txt, 0, true, nil
 	}
 	if extract.IsEncryptedOffice(data) {
-		return "", false, extract.ErrPasswordProtected
+		return "", 0, false, extract.ErrPasswordProtected
 	}
 	if parser != nil {
 		if kind, ok := parseclient.KindOf(name); ok {
-			if txt, hasText, handled, err := parseSourceWithSandbox(ctx, kind, data, parser); handled {
-				return txt, hasText, err
+			if txt, pages, hasText, handled, err := parseSourceWithSandbox(ctx, kind, data, parser); handled {
+				return txt, pages, hasText, err
 			}
 		}
 	}
 	if charts.IsSpreadsheet(name) {
-		return extractSpreadsheetSource(name, data)
+		txt, ok, err := extractSpreadsheetSource(name, data)
+		return txt, 0, ok, err
 	}
 	if extract.IsAudio(name) {
-		return extractAudioSource(ctx, name, data, transcribe)
+		txt, ok, err := extractAudioSource(ctx, name, data, transcribe)
+		return txt, 0, ok, err
 	}
-	return extractUniversalSource(ctx, name, data)
+	txt, ok, err := extractUniversalSource(ctx, name, data)
+	return txt, 0, ok, err
 }
 
-func parseSourceWithSandbox(ctx context.Context, kind parseclient.Kind, data []byte, parser Parser) (string, bool, bool, error) {
+func parseSourceWithSandbox(ctx context.Context, kind parseclient.Kind, data []byte, parser Parser) (string, int, bool, bool, error) {
 	res, err := parser.Parse(ctx, kind, data)
 	if err != nil {
 		if errors.Is(err, parseclient.ErrNoSandbox) {
-			return "", false, false, nil
+			return "", 0, false, false, nil
 		}
 		if hard := mapSandboxSourceError(err); hard != nil {
-			return "", false, true, hard
+			return "", 0, false, true, hard
 		}
-		return "", false, true, nil
+		return "", 0, false, true, nil
 	}
 	if res == nil {
-		return "", false, true, nil
+		return "", 0, false, true, nil
 	}
+	pages := len(res.Pages)
 	if md := strings.TrimSpace(res.Markdown()); md != "" {
-		return clipUTF8(md, maxTextBytes), true, true, nil
+		return clipUTF8(md, maxTextBytes), pages, true, true, nil
 	}
-	return "", false, true, nil
+	return "", pages, false, true, nil
 }
 
 func mapSandboxSourceError(err error) error {

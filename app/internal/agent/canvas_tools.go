@@ -16,6 +16,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/documents"
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/extract"
+	"github.com/tobias-nawa/tona/app/internal/notes"
 	"github.com/tobias-nawa/tona/app/internal/schedule"
 	"github.com/tobias-nawa/tona/app/internal/sources"
 	"github.com/tobias-nawa/tona/app/internal/websearch"
@@ -29,6 +30,8 @@ import (
 type Canvas struct {
 	Store             *canvas.Store
 	Sources           *sources.Store
+	Notes             *notes.Store
+	NoteSearch        Finder
 	Documents         *documents.Store
 	DocSearch         documents.TextSearcher
 	Web               *websearch.Service
@@ -154,6 +157,12 @@ func (c *Canvas) Tools() []engine.Tool {
 	if c.Schedule != nil {
 		list = append(list, scheduleTool())
 	}
+	if c.Notes != nil {
+		list = append(list, coreNoteTools()...)
+		if c.Sources != nil {
+			list = append(list, attachSourceTool())
+		}
+	}
 	return list
 }
 
@@ -196,9 +205,49 @@ func (c *Canvas) callSpecial(name, raw string) (Result, bool) {
 		return c.updateChart(raw), true
 	case "add_clock_block":
 		return c.addClock(raw), true
+	case "list_pages", "search_notes", "read_page", "create_page", "write_page", "append_to_page":
+		return c.callNoteTool(name, raw), true
+	case "attach_source_to_page":
+		return c.attachSourceToPage(raw), true
 	default:
 		return Result{}, false
 	}
+}
+
+func (c *Canvas) callNoteTool(name, raw string) Result {
+	if c.Notes == nil {
+		return fail("Notes unavailable", "Error: notes store is not configured")
+	}
+	// OpenPage stays empty in main chat so Env restricts access to shared notes only (#632).
+	env := &Env{
+		Notes:   c.Notes,
+		Sources: c.Sources,
+		Find:    c.NoteSearch,
+		Actor:   notes.Actor{By: "model", Label: "Chat note edit"},
+	}
+	res := env.Call(name, raw)
+	res.NoteChanged = res.Changed
+	res.Changed = false // avoid opening the chat canvas when only a note changed
+	return res
+}
+
+func (c *Canvas) attachSourceToPage(raw string) Result {
+	var a struct {
+		Path     string `json:"path"`
+		SourceID string `json:"source_id"`
+		Source   string `json:"source"`
+		ID       string `json:"id"`
+	}
+	if len(raw) > 4<<10 || json.Unmarshal([]byte(raw), &a) != nil {
+		return fail("Unreadable arguments for attach_source_to_page", "The arguments are not valid JSON for this function.")
+	}
+	sid := firstNonEmptyStr(a.SourceID, a.Source, a.ID)
+	res := attachSourceToNote(attachNoteReq{
+		notes: c.Notes, sources: c.Sources, actor: notes.Actor{By: "model", Label: "Attach source from chat"},
+		owner: c.Chat, path: a.Path, sourceID: sid,
+	})
+	res.Changed = false // avoid opening the chat canvas when only a note changed
+	return res
 }
 
 func (c *Canvas) callCanvas(name string, a canvasArgs) Result {
@@ -418,6 +467,7 @@ func chatSystemAt(now time.Time) string {
 	b.WriteString("If you do not know, a tool returns no data, or a request lacks a required detail (such as location or timeframe), say so or ask briefly instead of guessing. ")
 	b.WriteString("Keep conversation, short answers, and code snippets in chat unless asked to place them on the canvas. ")
 	b.WriteString("Use the canvas for results to keep, view, or export: structured text, tables, charts, transcripts, key points, or media from Sources. ")
+	b.WriteString("When the user asks to create, read, search, or update notes, call the note tools (list_pages, search_notes, read_page, create_page, write_page, append_to_page, attach_source_to_page) instead of putting notes on the canvas. ")
 	b.WriteString("For multi-point numerical data (3+ points) or comparisons, add a chart (create_chart) or table (add_table_block) to the canvas alongside a brief chat summary. ")
 	b.WriteString("Write audio timestamps in chat as m:ss (e.g. 12:31). ")
 	b.WriteString("Never compute spreadsheet or document aggregates yourself; use create_chart (after inspect_spreadsheet) or query_documents and report only their exact returned numbers and citations. ")

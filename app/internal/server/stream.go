@@ -86,7 +86,7 @@ func (s *api) sendMessage(w http.ResponseWriter, r *http.Request) {
 		s.cfg.ForegroundBusy.Add(1)
 		defer s.cfg.ForegroundBusy.Add(-1)
 	}
-	msgs := composeEngineHistory(c, req.att)
+	msgs := composeEngineHistory(c, req.att, s.cfg.Sources)
 	reqCtx := engine.WithForceContext(r.Context(), req.force)
 	reqCtx = engine.WithReasoningEffortContext(reqCtx, req.effort)
 	var answer chats.Message
@@ -203,25 +203,6 @@ func (s *api) handleSendError(w http.ResponseWriter, r *http.Request, c chats.Ch
 		}
 	}
 	engineError(w, err)
-}
-
-// history builds the active LLM prompt window starting from the latest compact summary (if any) plus later turns.
-func history(c chats.Chat) []engine.Message {
-	win := chats.ActiveWindow(c)
-	out := make([]engine.Message, 0, len(win.Messages)+1)
-	if win.Summary != "" {
-		out = append(out, engine.Message{
-			Role:    "system",
-			Content: "Summary of earlier conversation:\n" + win.Summary,
-		})
-	}
-	for _, m := range win.Messages {
-		if m.Content == "" {
-			continue
-		}
-		out = append(out, engine.Message{Role: m.Role, Content: m.Content})
-	}
-	return out
 }
 
 func engineError(w http.ResponseWriter, err error) {

@@ -199,11 +199,18 @@ func (e *fakeEngine) handleChartChat(w http.ResponseWriter, r *http.Request) boo
 		}
 		return false
 	}
-	if m := sourceIDPattern.FindStringSubmatch(last.Content); len(m) == 2 {
-		args, _ := json.Marshal(map[string]any{
-			"title": "Uploaded regional revenue", "source": m[1], "kind": "line", "x": "Region", "y": []string{"Revenue"}, "agg": "sum",
-		})
-		writeToolCallSSE(w, "call_chart_1", "create_chart", string(args))
+	if strings.Contains(last.Content, "Attached spreadsheet") {
+		if m := sourceIDPattern.FindStringSubmatch(last.Content); len(m) == 2 {
+			args, _ := json.Marshal(map[string]any{
+				"title": "Uploaded regional revenue", "source": m[1], "kind": "line", "x": "Region", "y": []string{"Revenue"}, "agg": "sum",
+			})
+			writeToolCallSSE(w, "call_chart_1", "create_chart", string(args))
+			return true
+		}
+	}
+	if strings.Contains(last.Content, "Attached document") {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"Summary of the attached PDF:\\n\\n- **Total due:** 482.50 EUR\\n- **Due date:** 2026-12-30\\n- **Source:** Acme Cloud Invoice #2026-0412\"}}]}\n\ndata: [DONE]\n\n"))
 		return true
 	}
 	low := strings.ToLower(last.Content)

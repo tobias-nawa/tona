@@ -3,13 +3,26 @@
 package server
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/tobias-nawa/tona/app/internal/parseclient"
+	"github.com/tobias-nawa/tona/app/internal/sources"
 )
+
+type stubPDFParser string
+
+func (s stubPDFParser) Parse(_ context.Context, kind parseclient.Kind, _ []byte) (*parseclient.Result, error) {
+	if kind != parseclient.PDF {
+		return nil, parseclient.ErrNoSandbox
+	}
+	return &parseclient.Result{Kind: string(kind), Pages: []parseclient.Page{{N: 1, Text: string(s)}}}, nil
+}
 
 // Minimal valid 1x1 PNG bytes (header + IHDR + IDAT + IEND).
 var tinyPNG = []byte{
@@ -113,4 +126,160 @@ func TestWebPImageAttachmentAccepted(t *testing.T) {
 	if err != nil || len(val.meta) != 1 || val.meta[0].Mime != "image/webp" {
 		t.Fatalf("valid WebP rejected: val=%+v err=%v", val, err)
 	}
+}
+
+func TestSendMessageWithDocumentPDFAndArchiveAttachments(t *testing.T) {
+	var lastSeen map[string]any
+	eng := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&lastSeen)
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"Summarized.\"}}]}\n\ndata: [DONE]\n\n"))
+	}))
+	defer eng.Close()
+
+	f := newFixture(t, eng.URL, "")
+	f.files.Parser = stubPDFParser("Invoice #42 total 350.00 EUR")
+	pdfSrc, err := f.files.Add("invoice-42.pdf", sources.Uploaded, "Uploaded from this PC", strings.NewReader("%PDF-1.4\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	zipSrc, err := f.files.Add("backup.zip", sources.Uploaded, "Uploaded from this PC", strings.NewReader("PK\x03\x04raw"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	longSrc, err := f.files.Add("manual.txt", sources.Uploaded, "Uploaded from this PC", strings.NewReader(strings.Repeat("word ", 4000)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	chat, err := f.store.Create("PDF Chat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, _ := json.Marshal(map[string]any{
+		"content": "Summarize this PDF",
+		"attachments": []map[string]any{
+			{"name": "invoice-42.pdf", "kind": "document", "mime": "application/pdf", "source_id": pdfSrc.ID},
+			{"name": "backup.zip", "kind": "document", "mime": "application/zip", "source_id": zipSrc.ID},
+			{"name": "manual.txt", "kind": "document", "mime": "text/plain", "source_id": longSrc.ID},
+		},
+	})
+	res := f.do(t, f.api("POST", "/api/chats/"+chat.ID+"/messages", string(payload)))
+	if res.Code != http.StatusOK {
+		t.Fatalf("chat send with pdf status %d: %s", res.Code, res.Body.String())
+	}
+	msgs, _ := lastSeen["messages"].([]any)
+	turn, _ := msgs[len(msgs)-1].(map[string]any)
+	content, _ := turn["content"].(string)
+	for _, want := range []string{
+		"Attached document `invoice-42.pdf`", pdfSrc.ID, "Invoice #42 total 350.00 EUR",
+		"Attached archive `backup.zip`", "Do not extract it",
+		"call read_source with id=", longSrc.ID,
+	} {
+		if !strings.Contains(content, want) {
+			t.Errorf("engine user message missing %q:\n%s", want, content)
+		}
+	}
+	if srcAfter, err := f.files.Get(pdfSrc.ID); err != nil || len(srcAfter.UsedIn) != 1 || srcAfter.UsedIn[0].Kind != "chat" {
+		t.Errorf("expected chat use recorded on pdf source, got %+v (%v)", srcAfter, err)
+	}
+	noteCall(t, f, "POST", "/api/chats/"+chat.ID+"/messages",
+		`{"content":"hi","attachments":[{"name":"x.pdf","kind":"document","source_id":"00000000000000000000000000000000"}]}`,
+		http.StatusBadRequest)
+}
+
+func TestNoteAttachSourceEndpoint(t *testing.T) {
+	f := newFixture(t, "http://127.0.0.1:1", "")
+	pdfSrc, err := f.files.Add("invoice-42.pdf", sources.Uploaded, "Uploaded from this PC", strings.NewReader("%PDF-1.4\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.notes.Create("", "Q1 Budget", "# Q1 Budget\n\nSummary text."); err != nil {
+		t.Fatal(err)
+	}
+	attachBody, _ := json.Marshal(map[string]string{"path": "Q1 Budget", "source_id": pdfSrc.ID})
+	attRes := f.do(t, f.api("POST", "/api/notes/attach-source", string(attachBody)))
+	if attRes.Code != http.StatusOK {
+		t.Fatalf("attach-source status %d: %s", attRes.Code, attRes.Body.String())
+	}
+	pg, err := f.notes.Page("Q1 Budget")
+	if err != nil || !strings.Contains(pg.Text, "- [invoice-42.pdf](/api/sources/"+pdfSrc.ID+"/original)") {
+		t.Fatalf("note missing attached source link: err=%v text=%q", err, pg.Text)
+	}
+	if r2 := f.do(t, f.api("POST", "/api/notes/attach-source", string(attachBody))); r2.Code != http.StatusOK {
+		t.Fatalf("idempotent attach status %d", r2.Code)
+	}
+	if pg2, _ := f.notes.Page("Q1 Budget"); strings.Count(pg2.Text, pdfSrc.ID) != 1 {
+		t.Errorf("expected single link after duplicate attach, got %q", pg2.Text)
+	}
+	if srcAfter, err := f.files.Get(pdfSrc.ID); err != nil || len(srcAfter.UsedIn) != 1 || srcAfter.UsedIn[0].Kind != "note" {
+		t.Errorf("expected note use recorded on pdf source, got %+v (%v)", srcAfter, err)
+	}
+	noteCall(t, f, "POST", "/api/notes/attach-source",
+		`{"path":"Q1 Budget","source_id":"00000000000000000000000000000000"}`, http.StatusNotFound)
+}
+
+func TestLockedPDFScopeAndMultiTurnHistory(t *testing.T) {
+	var seenBodies []map[string]any
+	eng := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		seenBodies = append(seenBodies, body)
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"Helios-9 launch is 2027.\"}}]}\n\ndata: [DONE]\n\n"))
+	}))
+	defer eng.Close()
+
+	f := newFixture(t, eng.URL, "")
+	f.files.Parser = stubPDFParser("Helios-9 launch year: 2027")
+	pdfSrc, err := f.files.Add("helios-9.pdf", sources.Uploaded, "Uploaded from this PC", strings.NewReader("%PDF-1.4\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	chatA, err := f.store.Create("Chat A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chatB, err := f.store.Create("Chat B")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Turn 1 in Chat A with scope="local" locks the uploaded PDF source to Chat A.
+	t1, _ := json.Marshal(map[string]any{
+		"content": "What year does Helios-9 launch?",
+		"attachments": []map[string]any{
+			{"name": "helios-9.pdf", "kind": "document", "mime": "application/pdf", "source_id": pdfSrc.ID, "scope": "local"},
+		},
+	})
+	if res := f.do(t, f.api("POST", "/api/chats/"+chatA.ID+"/messages", string(t1))); res.Code != http.StatusOK {
+		t.Fatalf("turn 1 status %d: %s", res.Code, res.Body.String())
+	}
+	gotSrc, err := f.files.Get(pdfSrc.ID)
+	if err != nil || gotSrc.Scope != sources.ScopeLocal || gotSrc.ScopeOwner != chatA.ID {
+		t.Fatalf("expected PDF locked to chatA: src=%+v err=%v", gotSrc, err)
+	}
+
+	// Turn 2 in Chat A (no new attachments) still carries Turn 1's source_id reference in history.
+	if res := f.do(t, f.api("POST", "/api/chats/"+chatA.ID+"/messages", `{"content":"Double check the PDF."}`)); res.Code != http.StatusOK {
+		t.Fatalf("turn 2 status %d: %s", res.Code, res.Body.String())
+	}
+	if len(seenBodies) < 2 {
+		t.Fatalf("expected 2 engine requests, got %d", len(seenBodies))
+	}
+	msgs2, _ := seenBodies[1]["messages"].([]any)
+	turn1InHistory, _ := msgs2[1].(map[string]any)
+	turn1Text, _ := turn1InHistory["content"].(string)
+	if !strings.Contains(turn1Text, pdfSrc.ID) || !strings.Contains(turn1Text, "read_source") {
+		t.Fatalf("turn 2 history dropped turn 1 source_id reference: %q", turn1Text)
+	}
+
+	// Chat B cannot attach Chat A's private locked PDF.
+	tB, _ := json.Marshal(map[string]any{
+		"content": "Read Chat A PDF",
+		"attachments": []map[string]any{
+			{"name": "helios-9.pdf", "kind": "document", "mime": "application/pdf", "source_id": pdfSrc.ID},
+		},
+	})
+	noteCall(t, f, "POST", "/api/chats/"+chatB.ID+"/messages", string(tB), http.StatusBadRequest)
 }

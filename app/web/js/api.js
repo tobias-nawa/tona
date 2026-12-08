@@ -86,6 +86,7 @@ export const notesApi = {
   chatReset: () => json("POST", "/api/notes/chat/reset", {}),
   chatAnswer: (id, allow) => json("POST", "/api/notes/chat/answer", { id, allow }),
   undoTask: (task) => json("POST", "/api/notes/undo-task", { task }),
+  attachSource: (path, source_id) => json("POST", "/api/notes/attach-source", { path, source_id }),
 };
 
 // Scheduled reminders, agent jobs and document deadlines (#290).

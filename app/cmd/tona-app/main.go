@@ -199,7 +199,7 @@ func run(o options) error {
 	}
 	defer stopIndex()
 	_ = ix
-	runner := &agent.Runner{Engine: eng, Notes: st.notes, Find: syncer.FindNotes, History: hist, Confirms: &agent.Confirms{}}
+	runner := &agent.Runner{Engine: eng, Notes: st.notes, Sources: st.sources, Find: syncer.FindNotes, History: hist, Confirms: &agent.Confirms{}}
 	ctl, models, closeCtl, err := openControlAndModels(o, eng.URL())
 	if err != nil {
 		return err
@@ -231,7 +231,7 @@ func run(o options) error {
 		Port: o.port, Token: token, Engine: eng, Chats: st.chats, Notes: st.notes, Sources: st.sources,
 		Canvas: st.canvas, Documents: st.docs, Parser: parser,
 		ChatAgent: &agent.ChatRunner{
-			Engine: eng, Canvas: st.canvas, Sources: st.sources, Documents: st.docs,
+			Engine: eng, Canvas: st.canvas, Sources: st.sources, Notes: st.notes, NoteSearch: syncer.FindNotes, Documents: st.docs,
 			DocSearch: docTextSearcher{syncer}, Web: webSvc, Schedule: sched, ScheduleApprovals: schedApprovals,
 		},
 		WebSearch: webSvc, Schedule: sched, Clock: clk, ScheduleApprovals: schedApprovals, JobExecutor: exec,

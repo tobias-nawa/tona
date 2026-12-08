@@ -228,10 +228,11 @@ func startFixture(dir string, port, ctlPort, enginePort int) (*runningFixture, e
 	jobExec := &schedule.Executor{Store: ws.sched, Engine: core.client, Notes: core.notes, Documents: core.docs}
 	chatAgent := &agent.ChatRunner{
 		Engine: core.client, Canvas: ws.sheets, Sources: ws.files, Documents: core.docs,
+		Notes: core.notes, NoteSearch: core.syncer.FindNotes,
 		Web: ws.webSvc, Schedule: ws.sched, ScheduleApprovals: schedApprovals,
 	}
 	runner := &agent.Runner{
-		Engine: core.client, Notes: core.notes, Find: core.syncer.FindNotes,
+		Engine: core.client, Notes: core.notes, Sources: ws.files, Find: core.syncer.FindNotes,
 		History: core.hist, Confirms: &agent.Confirms{},
 	}
 	stateJSONPath := filepath.Join(dir, "state.json")

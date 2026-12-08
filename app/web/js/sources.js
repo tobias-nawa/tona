@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Sources tab: upload, search, filter, detail view, keep forever, purge delete, and 90-day forgetting setting.
 import { saveBlob, sourcesApi as api, webSearchApi } from "./api.js";
+import { attachDropZone } from "./drop-overlay.js";
 import { renderMarkdown } from "./markdown.js";
 import { syncScopeButton } from "./scope.js";
 import { day, facts, listNodes, pathText, usedNodes } from "./sources-view.js";
@@ -66,31 +67,15 @@ export class Sources {
     this.wireDrop();
   }
 
-  // wireDrop handles file drops only while the Sources section is active so chat composer drops stay untouched.
+  // wireDrop attaches unified dropzone overlays to the Sources pane and sidebar panel.
   wireDrop() {
-    const app = $("app");
-    for (const name of ["dragenter", "dragover"]) {
-      app.addEventListener(name, (ev) => {
-        if (app.dataset.section !== "sources") {
-          return;
-        }
-        ev.preventDefault();
-        app.classList.add("dropping");
-      });
-    }
-    app.addEventListener("dragleave", (ev) => {
-      if (ev.target === app || !app.contains(ev.relatedTarget)) {
-        app.classList.remove("dropping");
-      }
-    });
-    app.addEventListener("drop", (ev) => {
-      if (app.dataset.section !== "sources") {
-        return;
-      }
-      ev.preventDefault();
-      app.classList.remove("dropping");
-      this.upload([...ev.dataTransfer.files]);
-    });
+    const opts = {
+      title: "Drop files to add to Sources",
+      subtitle: "PDFs, Office docs, spreadsheets, images, audio, or archives",
+      onDrop: (files) => this.upload(files),
+    };
+    attachDropZone($("src-main"), opts);
+    attachDropZone($("panel-sources"), { ...opts, compact: true });
   }
 
   notice(text) {

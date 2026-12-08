@@ -34,6 +34,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/index"
 	"github.com/tobias-nawa/tona/app/internal/modelctl"
 	"github.com/tobias-nawa/tona/app/internal/notes"
+	"github.com/tobias-nawa/tona/app/internal/parseclient"
 	"github.com/tobias-nawa/tona/app/internal/sources"
 )
 
@@ -370,7 +371,17 @@ func seedSources(dir string) (*sources.Store, error) {
 			return nil, err
 		}
 	}
+	files.Parser = fixturePDFParser{}
 	return files, nil
+}
+
+type fixturePDFParser struct{}
+
+func (fixturePDFParser) Parse(_ context.Context, kind parseclient.Kind, data []byte) (*parseclient.Result, error) {
+	if kind != parseclient.PDF {
+		return nil, parseclient.ErrNoSandbox
+	}
+	return &parseclient.Result{Kind: string(kind), Pages: []parseclient.Page{{N: 1, Text: string(data)}}}, nil
 }
 
 // seedCanvas opens the canvas store and adds sample blocks to the "Rust lifetimes" chat for browser tests.

@@ -247,3 +247,26 @@ func TestAppendUniqueCitations(t *testing.T) {
 		t.Fatalf("unexpected unique citations: %+v", got)
 	}
 }
+
+func TestChatLoopSeparatesPreAndPostToolText(t *testing.T) {
+	preTool := "data: {\"choices\":[{\"delta\":{\"content\":\"Suche in Notizen.\"}}]}\n\n" +
+		callStream([2]string{"list_canvas", `{}`})
+	g := newChatRig(t, preTool, textStream("Fertig!"))
+	var deltas []string
+	ans, err := g.r.Run(context.Background(), testChat, []engine.Message{{Role: "user", Content: "check"}}, func(ev string, v any) {
+		if ev == "delta" {
+			if m, ok := v.(map[string]string); ok && m["text"] != "" {
+				deltas = append(deltas, m["text"])
+			}
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ans.Content != "Suche in Notizen.\n\nFertig!" {
+		t.Fatalf("expected paragraph break between pre-tool and post-tool text, got %q", ans.Content)
+	}
+	if strings.Join(deltas, "") != "Suche in Notizen.\n\nFertig!" {
+		t.Fatalf("expected streamed deltas separated by paragraph break, got %q", strings.Join(deltas, ""))
+	}
+}

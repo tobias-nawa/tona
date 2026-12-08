@@ -36,7 +36,11 @@ export function prefillDots() {
 }
 
 export function noteNameFrom(title, content) {
-  const base = (title && title !== "New chat" ? title : content.split("\n")[0] || "Chat note")
+  const heading = /^#{1,6}\s+(.+?)\s*#*$/m.exec(String(content || ""));
+  const paras = String(content || "").split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  const fallbackLine = (paras.length > 1 ? paras[paras.length - 1] : paras[0] || "").split("\n")[0] || "Chat note";
+  const raw = heading ? heading[1] : (title && title !== "New chat" ? title : fallbackLine);
+  const base = raw
     .replace(/[/\\:*?"<>|#`]/g, " ")
     .replace(/\s+/g, " ")
     .trim()

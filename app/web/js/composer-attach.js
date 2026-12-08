@@ -1,8 +1,9 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Image paste (Ctrl+V), file drag-and-drop, audio handoff, spreadsheet uploads, and attachment chips (strict CSP, DOM only).
+// Image paste (Ctrl+V), file drag-and-drop, audio handoff, PDF/document/spreadsheet uploads, and attachment chips (strict CSP, DOM only).
 import { sourcesApi } from "./api.js";
 import { isAudioFile } from "./audio-transcript.js";
+import { attachDropZone } from "./drop-overlay.js";
 import { attachScopeButton } from "./scope.js";
 
 const $ = (id) => document.getElementById(id);
@@ -10,7 +11,7 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 const MAX_FILES = 4;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_TEXT_BYTES = 64 * 1024;
-const MAX_SHEET_BYTES = 50 * 1024 * 1024;
+const MAX_SOURCE_BYTES = 50 * 1024 * 1024;
 const IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 const SHEET_EXTS = /\.(xlsx|xlsm|ods|csv|tsv)$/i;
 const SHEET_MIMES = new Set([
@@ -19,6 +20,18 @@ const SHEET_MIMES = new Set([
   "application/vnd.oasis.opendocument.spreadsheet",
   "text/csv",
   "text/tab-separated-values",
+]);
+const DOC_EXTS = /\.(pdf|docx|odt|pptx|odp|rtf|eml|epub)$/i;
+const DOC_MIMES = new Set([
+  "application/pdf",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.oasis.opendocument.text",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  "application/vnd.oasis.opendocument.presentation",
+  "application/rtf",
+  "text/rtf",
+  "message/rfc822",
+  "application/epub+zip",
 ]);
 const ARCHIVE_EXTS = /\.(zip|tar|tgz|gz|bz2|xz|7z|rar)$/i;
 const TEXT_EXTS = /\.(txt|md|markdown|json|jsonl|ya?ml|toml|ini|conf|xml|ics|vcf|log|go|rs|py|jsx?|tsx?|c|h|cpp|hpp|sh|sql|java|cs|html?|css|rb|php|kt|swift|vue|proto|ps1|tex|cmake)$/i;
@@ -51,6 +64,13 @@ function kindIcon(kind) {
     return makeIcon([
       ["rect", { x: "3", y: "3", width: "18", height: "18", rx: "2" }],
       ["path", { d: "M3 9h18M3 15h18M9 3v18" }],
+    ]);
+  }
+  if (kind === "document") {
+    return makeIcon([
+      ["path", { d: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" }],
+      ["path", { d: "M14 2v6h6" }],
+      ["path", { d: "M8 13h8M8 17h5" }],
     ]);
   }
   return makeIcon([
@@ -105,14 +125,14 @@ async function readTextFile(file, mime) {
   return { name: file.name || "attachment.txt", kind: "text", mime: mime || "text/plain", size: file.size, text };
 }
 
-async function readSpreadsheetFile(file, mime) {
-  if (file.size === 0 || file.size > MAX_SHEET_BYTES) {
-    throw new Error(`${file.name || "Spreadsheet"} is empty or exceeds the 50 MB limit.`);
+async function readSourceFile(file, mime, kind) {
+  if (file.size === 0 || file.size > MAX_SOURCE_BYTES) {
+    throw new Error(`${file.name || "File"} is empty or exceeds the 50 MB limit.`);
   }
   const src = await sourcesApi.upload(file);
   return {
-    name: src.name || file.name || "spreadsheet.xlsx",
-    kind: "spreadsheet",
+    name: src.name || file.name || "attachment",
+    kind,
     mime: mime || "application/octet-stream",
     size: src.size || file.size,
     source_id: src.id,
@@ -123,25 +143,29 @@ function isTextAttachment(name, mime) {
   return mime.startsWith("text/") || mime === "application/json" || TEXT_EXTS.test(name) || TEXT_NAMES.test(name);
 }
 
+function isDocAttachment(name, mime) {
+  return DOC_EXTS.test(name) || DOC_MIMES.has(mime) || ARCHIVE_EXTS.test(name);
+}
+
 async function readAttachment(file) {
   const mime = (file.type || "").toLowerCase();
   const name = file.name || "";
-  if (mime === "application/pdf" || /\.pdf$/i.test(name)) {
-    throw new Error("PDFs are read in the Documents tab. Open Documents and drop the file there.");
-  }
-  if (ARCHIVE_EXTS.test(name)) {
-    throw new Error("Cannot open archives directly. Add it in Documents or Sources to keep it filed in your library.");
-  }
   if (IMAGE_MIMES.has(mime)) {
     return readImageFile(file, mime);
   }
   if (SHEET_EXTS.test(name) || SHEET_MIMES.has(mime)) {
-    return readSpreadsheetFile(file, mime);
+    return readSourceFile(file, mime, "spreadsheet");
+  }
+  if (isDocAttachment(name, mime)) {
+    return readSourceFile(file, mime, "document");
   }
   if (isTextAttachment(name, mime)) {
+    if (file.size > MAX_TEXT_BYTES) {
+      return readSourceFile(file, mime, "document");
+    }
     return readTextFile(file, mime);
   }
-  throw new Error(`Unsupported file type: ${name || mime || "unknown"}. Use PNG, JPEG, GIF, WebP, XLSX, CSV, or plain text.`);
+  throw new Error(`Unsupported file type: ${name || mime || "unknown"}. Use PDF, Office docs, spreadsheets, images, plain text, audio, or archives.`);
 }
 
 export function renderSentChips(attachments, onToggleScope = null) {
@@ -149,13 +173,28 @@ export function renderSentChips(attachments, onToggleScope = null) {
   wrap.className = "msg-chips";
   attachments.forEach((att, attIdx) => {
     const isLocal = att.scope === "local";
+    const hasSource = Boolean(att.source_id);
     const chip = document.createElement("span");
-    chip.className = isLocal ? "attach-chip sent is-local" : "attach-chip sent";
-    chip.append(kindIcon(att.kind));
-    const name = document.createElement("span");
-    name.className = "attach-name";
-    name.textContent = att.name;
-    chip.append(name);
+    chip.className = `attach-chip sent${isLocal ? " is-local" : ""}${hasSource ? " attach-link" : ""}`;
+    if (hasSource) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "attach-dl-btn";
+      btn.title = `Download ${att.name}`;
+      btn.setAttribute("aria-label", `Download ${att.name}`);
+      btn.addEventListener("click", () => sourcesApi.download(att.source_id, att.name).catch(() => null));
+      const name = document.createElement("span");
+      name.className = "attach-name";
+      name.textContent = att.name;
+      btn.append(kindIcon(att.kind), name);
+      chip.append(btn);
+    } else {
+      chip.append(kindIcon(att.kind));
+      const name = document.createElement("span");
+      name.className = "attach-name";
+      name.textContent = att.name;
+      chip.append(name);
+    }
     if (onToggleScope) {
       chip.append(attachScopeButton(att.scope || "", (next) => onToggleScope(attIdx, next)));
     }
@@ -173,7 +212,6 @@ export class ComposerAttachments {
     this.chips = $("attach-chips");
     this.compose = $("compose");
     this.input = $("attach-input");
-    this.dragDepth = 0;
     this.wire();
   }
 
@@ -186,38 +224,12 @@ export class ComposerAttachments {
     });
     $("input").addEventListener("paste", (ev) => this.onPaste(ev));
     const zone = this.compose.closest(".chat") || this.compose;
-    zone.addEventListener("dragenter", (ev) => this.onDrag(ev, 1));
-    zone.addEventListener("dragover", (ev) => {
-      if (this.hasFiles(ev.dataTransfer)) {
-        ev.preventDefault();
-        this.compose.classList.add("drop-active");
-      }
+    attachDropZone(zone, {
+      title: "Drop files to attach to this chat",
+      subtitle: "PDF, Office docs, spreadsheets, images, text, code, or audio",
+      onDrop: (files) => this.addFiles(files),
+      onActiveChange: (on) => this.compose.classList.toggle("drop-active", on),
     });
-    zone.addEventListener("dragleave", (ev) => this.onDrag(ev, -1));
-    zone.addEventListener("drop", (ev) => this.onDrop(ev));
-  }
-
-  hasFiles(dt) {
-    return Boolean(dt && Array.from(dt.types || []).includes("Files"));
-  }
-
-  onDrag(ev, delta) {
-    if (!this.hasFiles(ev.dataTransfer)) {
-      return;
-    }
-    ev.preventDefault();
-    this.dragDepth = Math.max(0, this.dragDepth + delta);
-    this.compose.classList.toggle("drop-active", this.dragDepth > 0);
-  }
-
-  onDrop(ev) {
-    if (!this.hasFiles(ev.dataTransfer)) {
-      return;
-    }
-    ev.preventDefault();
-    this.dragDepth = 0;
-    this.compose.classList.remove("drop-active");
-    this.addFiles([...(ev.dataTransfer.files || [])]);
   }
 
   onPaste(ev) {
@@ -260,7 +272,7 @@ export class ComposerAttachments {
       if (kind === "image") {
         return { ...base, data_url };
       }
-      if (kind === "spreadsheet") {
+      if (kind === "spreadsheet" || kind === "document") {
         return { ...base, source_id };
       }
       return { ...base, text };

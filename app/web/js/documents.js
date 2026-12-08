@@ -3,6 +3,7 @@
 // Documents tab & inbox: list, side views, file upload/drop, inline File/Edit/Retry/Undo, and page-position highlight.
 import { docsApi } from "./api.js";
 import { DocRulesDialog, focusCitedPage, renderLineItems } from "./documents-meta.js";
+import { attachDropZone } from "./drop-overlay.js";
 import { syncScopeButton } from "./scope.js";
 
 const $ = (id) => document.getElementById(id);
@@ -57,17 +58,14 @@ export class Documents {
         this.refresh();
       });
     }
-    const drop = $("doc-drop");
-    drop.addEventListener("dragover", (ev) => {
-      ev.preventDefault();
-      drop.classList.add("drag");
-    });
-    drop.addEventListener("dragleave", () => drop.classList.remove("drag"));
-    drop.addEventListener("drop", (ev) => {
-      ev.preventDefault();
-      drop.classList.remove("drag");
-      if (ev.dataTransfer?.files?.length) this.handleFiles(ev.dataTransfer.files);
-    });
+    $("doc-drop").addEventListener("click", () => $("doc-file-input").click());
+    const docDropOpts = {
+      title: "Drop files to add to Documents",
+      subtitle: "PDFs, scans, invoices, Office docs, emails, or text",
+      onDrop: (files) => this.handleFiles(files),
+    };
+    attachDropZone($("doc-list-main"), docDropOpts);
+    attachDropZone($("panel-documents"), { ...docDropOpts, compact: true });
     for (const id of ["doc-f-title", "doc-f-sender", "doc-f-date", "doc-f-amount", "doc-f-deadline"]) {
       const input = $(id);
       input.addEventListener("mouseenter", () => this.setHighlight(input.value));

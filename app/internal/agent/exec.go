@@ -10,6 +10,7 @@ import (
 
 	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/notes"
+	"github.com/tobias-nawa/tona/app/internal/sources"
 )
 
 // Limits of one task and of what a call returns to the model.
@@ -30,6 +31,7 @@ type Result struct {
 	Summary         string
 	Failed          bool
 	Changed         bool
+	NoteChanged     bool
 	AutoApproved    bool
 	ScheduleChanged bool
 	Sources         []chats.WebSource
@@ -45,6 +47,7 @@ type Finder func(query string, limit int) ([]notes.Hit, error)
 // Env is one task: the notes, who acts, the question channel and what the task has deleted so far.
 type Env struct {
 	Notes    *notes.Store
+	Sources  *sources.Store
 	Find     Finder // the search index; nil: the plain scan of the notes
 	Actor    notes.Actor
 	Ask      Asker
@@ -54,6 +57,8 @@ type Env struct {
 
 type args struct {
 	Path, Parent, Name, Text, Query, From, To, Label string
+	SourceID                                         string `json:"source_id"`
+	Source, ID                                       string
 	Limit                                            int
 }
 
@@ -85,6 +90,8 @@ func (e *Env) Call(name, raw string) Result {
 		return e.move(a)
 	case "link_pages":
 		return e.link(a)
+	case "attach_source_to_page":
+		return e.attachSource(a)
 	case "delete_page":
 		return e.remove(a)
 	}
@@ -255,7 +262,7 @@ func (e *Env) write(a args) Result {
 	if err != nil {
 		return problem("Writing "+a.Path, err)
 	}
-	if q := shrink(len(pg.Text), len(a.Text)); q != "" && !e.Ask(fmt.Sprintf("Replace the text of %s? %s", a.Path, q)) {
+	if q := shrink(len(pg.Text), len(a.Text)); q != "" && (e.Ask == nil || !e.Ask(fmt.Sprintf("Replace the text of %s? %s", a.Path, q))) {
 		return declined("Kept " + a.Path + " (not allowed)")
 	}
 	if _, err := e.Notes.SaveAs(e.Actor, a.Path, a.Text, pg.Rev); err != nil {
@@ -342,6 +349,64 @@ func (e *Env) link(a args) Result {
 	label = strings.NewReplacer("[", "(", "]", ")", "\n", " ").Replace(label)
 	line := "[" + label + "](" + notes.Relative(from, to) + ")"
 	return e.appendTo(args{Path: a.From, Text: line}).withSummary("Linked " + a.From + " to " + a.To)
+}
+
+type attachNoteReq struct {
+	notes    *notes.Store
+	sources  *sources.Store
+	actor    notes.Actor
+	owner    string
+	openPage string
+	path     string
+	sourceID string
+}
+
+func (e *Env) attachSource(a args) Result {
+	sid := firstNonEmptyStr(a.SourceID, a.Source, a.ID)
+	return attachSourceToNote(attachNoteReq{
+		notes: e.Notes, sources: e.Sources, actor: e.Actor, owner: a.Path,
+		openPage: e.OpenPage, path: a.Path, sourceID: sid,
+	})
+}
+
+func firstNonEmptyStr(vals ...string) string {
+	for _, v := range vals {
+		if s := strings.TrimSpace(v); s != "" {
+			return s
+		}
+	}
+	return ""
+}
+
+func attachSourceToNote(req attachNoteReq) Result {
+	if req.notes == nil || req.sources == nil {
+		return fail("Attaching source failed: unavailable", "Error: notes or sources store is not configured")
+	}
+	path := cleanPath(req.path)
+	env := &Env{Notes: req.notes, OpenPage: req.openPage}
+	if !env.canAccess(path) {
+		return localBlocked("Attaching source to " + path)
+	}
+	sourceID := strings.TrimSpace(req.sourceID)
+	src, err := req.sources.Get(sourceID)
+	if err != nil || !src.VisibleTo(req.owner) {
+		return fail("Attaching source failed: not available", "Error: that source does not exist or is restricted to another chat")
+	}
+	pg, err := req.notes.Page(path)
+	if err != nil {
+		return problem("Attaching source to "+path, err)
+	}
+	updated, changed := notes.AppendSourceLink(pg.Text, src.Name, src.ID)
+	if changed {
+		if _, err := req.notes.SaveAs(req.actor, path, updated, pg.Rev); err != nil {
+			return problem("Attaching source to "+path, err)
+		}
+	}
+	_ = req.sources.RecordUse(src.ID, sources.Use{Kind: "note", Ref: pg.Path, Title: pg.Name})
+	if !changed {
+		return Result{Text: src.Name + " is already attached to " + pg.Path, Summary: src.Name + " already attached to " + pg.Path}
+	}
+	return Result{Text: "Attached " + src.Name + " to " + pg.Path, Summary: "Attached " + src.Name + " to " + pg.Path, Changed: true, NoteChanged: true}
 }
 
 func (r Result) withSummary(s string) Result {

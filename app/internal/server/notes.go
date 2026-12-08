@@ -9,6 +9,7 @@ import (
 	"net/http"
 
 	"github.com/tobias-nawa/tona/app/internal/notes"
+	"github.com/tobias-nawa/tona/app/internal/sources"
 )
 
 // maxNoteBody: a page of notes.MaxNoteBytes can grow six-fold in JSON (\u00XX), plus the envelope. The text is
@@ -32,6 +33,7 @@ func (s *api) notesRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/notes/journal", r(s.noteJournal))
 	mux.HandleFunc("POST /api/notes/undo", r(s.noteUndo))
 	mux.HandleFunc("POST /api/notes/trash/restore", r(s.noteUntrash))
+	mux.HandleFunc("POST /api/notes/attach-source", r(s.noteAttachSource))
 }
 
 func (s *api) noteTree(w http.ResponseWriter, _ *http.Request) {
@@ -136,6 +138,43 @@ func (s *api) noteUntrash(w http.ResponseWriter, r *http.Request) {
 	}
 	err := s.cfg.Notes.RestoreDeleted(b.Entry)
 	reply(w, http.StatusOK, map[string]bool{"ok": true}, err)
+}
+
+func (s *api) noteAttachSource(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.Sources == nil {
+		writeError(w, http.StatusServiceUnavailable, "unavailable", "Sources are not configured.")
+		return
+	}
+	var b struct {
+		Path     string `json:"path"`
+		SourceID string `json:"source_id"`
+	}
+	if !readJSONMax(w, r, &b, 4<<10) {
+		return
+	}
+	src, err := s.cfg.Sources.Get(b.SourceID)
+	if err != nil {
+		sourceError(w, err)
+		return
+	}
+	pg, err := s.cfg.Notes.Page(b.Path)
+	if err != nil {
+		noteError(w, err)
+		return
+	}
+	if !src.VisibleTo(pg.Path) {
+		writeError(w, http.StatusForbidden, "forbidden", "This source is restricted to another scope.")
+		return
+	}
+	if updated, changed := notes.AppendSourceLink(pg.Text, src.Name, src.ID); changed {
+		pg, err = s.cfg.Notes.Save(b.Path, updated, pg.Rev)
+		if err != nil {
+			noteError(w, err)
+			return
+		}
+	}
+	_ = s.cfg.Sources.RecordUse(src.ID, sources.Use{Kind: "note", Ref: pg.Path, Title: pg.Name})
+	writeJSON(w, http.StatusOK, pg)
 }
 
 func reply(w http.ResponseWriter, status int, v any, err error) {

@@ -15,6 +15,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/charts"
 	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/engine"
+	"github.com/tobias-nawa/tona/app/internal/extract"
 	"github.com/tobias-nawa/tona/app/internal/sources"
 )
 
@@ -22,6 +23,8 @@ const (
 	maxAttachments     = 4
 	maxImageBytes      = 8 << 20  // 8 MiB decoded per image (engine cap is 20 MiB)
 	maxTextAttachBytes = 64 << 10 // 64 KiB per plain-text or code file
+	maxInlineDocBytes  = 12 << 10 // inline full extracted text for short PDFs/documents
+	maxPreviewDocBytes = 4 << 10  // preview length for longer attached documents
 	maxAttachNameRunes = 120
 	// maxMessageBody allows up to 4 base64 images (~11 MiB each worst-case) plus text envelope.
 	maxMessageBody = 24 << 20
@@ -29,7 +32,7 @@ const (
 
 type rawAttachment struct {
 	Name     string `json:"name"`
-	Kind     string `json:"kind"` // "image", "text", or "spreadsheet"
+	Kind     string `json:"kind"` // "image", "text", "spreadsheet", or "document"
 	Mime     string `json:"mime"`
 	DataURL  string `json:"data_url,omitempty"`
 	Text     string `json:"text,omitempty"`
@@ -92,11 +95,104 @@ func validateAttachments(items []rawAttachment, srcStore *sources.Store, chatID 
 			if meta.SourceID != "" {
 				out.sourceIDs = append(out.sourceIDs, meta.SourceID)
 			}
+		case "document", "source":
+			meta, note, err := validateDocument(it, srcStore, chatID)
+			if err != nil {
+				return validatedAttachments{}, err
+			}
+			meta.Scope = scope
+			out.meta = append(out.meta, meta)
+			out.textNotes = append(out.textNotes, note)
+			if meta.SourceID != "" {
+				out.sourceIDs = append(out.sourceIDs, meta.SourceID)
+			}
 		default:
 			return validatedAttachments{}, errors.New("unsupported attachment kind")
 		}
 	}
 	return out, nil
+}
+
+func validateDocument(it rawAttachment, srcStore *sources.Store, chatID string) (chats.Attachment, string, error) {
+	if srcStore == nil {
+		return chats.Attachment{}, "", errors.New("sources store is required for document attachments")
+	}
+	id := strings.TrimSpace(it.SourceID)
+	if id == "" {
+		return chats.Attachment{}, "", errors.New("document attachment requires a source_id from Sources")
+	}
+	src, err := srcStore.Get(id)
+	if err != nil {
+		return chats.Attachment{}, "", errors.New("attached document was not found in Sources")
+	}
+	if !src.VisibleTo(chatID) {
+		return chats.Attachment{}, "", errors.New("attached document is restricted to another chat")
+	}
+	mime := cleanMimeFallback(it.Mime, extract.MimeOf(src.Name))
+	meta := chats.Attachment{
+		Name:     src.Name,
+		Kind:     "document",
+		Mime:     mime,
+		Size:     int(src.Size),
+		SourceID: src.ID,
+	}
+	return meta, formatDocumentNote(src, srcStore), nil
+}
+
+func formatDocumentNote(src sources.Source, srcStore *sources.Store) string {
+	if extract.IsArchive(src.Name) {
+		return fmt.Sprintf(
+			"Attached archive `%s` (source_id: `%s`, stored read-only without extraction). "+
+				"Do not extract it; tell the user it is filed in their library and ask for brief details about its contents.",
+			src.Name, src.ID,
+		)
+	}
+	if !src.HasText {
+		return fmt.Sprintf(
+			"Attached file `%s` (source_id: `%s`, stored in Sources; no extracted text is available for this file).",
+			src.Name, src.ID,
+		)
+	}
+	text, err := srcStore.Text(src.ID)
+	if err != nil || strings.TrimSpace(text) == "" {
+		return fmt.Sprintf(
+			"Attached document `%s` (source_id: `%s`, stored in Sources; call read_source with id=%q to inspect it).",
+			src.Name, src.ID, src.ID,
+		)
+	}
+	if len(text) <= maxInlineDocBytes {
+		return fmt.Sprintf(
+			"Attached document `%s` (source_id: `%s`, stored in Sources):\n%s",
+			src.Name, src.ID, strings.TrimRight(text, "\n"),
+		)
+	}
+	preview := clipUTF8Bytes(text, maxPreviewDocBytes)
+	return fmt.Sprintf(
+		"Attached document `%s` (source_id: `%s`, stored in Sources, %d bytes of extracted text; preview below, call read_source with id=%q for full text):\n%s\n[...]",
+		src.Name, src.ID, len(text), src.ID, strings.TrimRight(preview, "\n"),
+	)
+}
+
+func clipUTF8Bytes(s string, limit int) string {
+	if len(s) <= limit {
+		return s
+	}
+	b := []byte(s)[:limit]
+	for len(b) > 0 && !utf8.Valid(b) {
+		b = b[:len(b)-1]
+	}
+	return string(b)
+}
+
+func cleanMimeFallback(raw, fallback string) string {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	if s == "" || len(s) > 80 || strings.ContainsAny(s, " \t\r\n;") {
+		if fallback != "" {
+			return fallback
+		}
+		return "application/octet-stream"
+	}
+	return s
 }
 
 func validateSpreadsheet(it rawAttachment, srcStore *sources.Store, chatID string) (chats.Attachment, string, error) {
@@ -219,8 +315,8 @@ func cleanMime(raw string) string {
 	return s
 }
 
-func composeEngineHistory(c chats.Chat, att validatedAttachments) []engine.Message {
-	msgs := history(c)
+func composeEngineHistory(c chats.Chat, att validatedAttachments, srcStore *sources.Store) []engine.Message {
+	msgs := historyWithAttachments(c, srcStore, len(att.textNotes) > 0)
 	if len(msgs) == 0 || (len(att.imageURLs) == 0 && len(att.textNotes) == 0) {
 		return msgs
 	}
@@ -247,4 +343,56 @@ func composeEngineHistory(c chats.Chat, att validatedAttachments) []engine.Messa
 	}
 	last.Parts = parts
 	return msgs
+}
+
+// historyWithAttachments builds the prompt window and re-emits compact source_id references for earlier user turns
+// so follow-up turns remember attached PDFs, documents, and spreadsheets and can inspect them via read_source.
+func historyWithAttachments(c chats.Chat, srcStore *sources.Store, hasCurrentNotes bool) []engine.Message {
+	win := chats.ActiveWindow(c)
+	out := make([]engine.Message, 0, len(win.Messages)+1)
+	if win.Summary != "" {
+		out = append(out, engine.Message{
+			Role:    "system",
+			Content: "Summary of earlier conversation:\n" + win.Summary,
+		})
+	}
+	lastIdx := len(win.Messages) - 1
+	for i, m := range win.Messages {
+		content := m.Content
+		if m.Role == "user" && len(m.Attachments) > 0 && !(i == lastIdx && hasCurrentNotes) {
+			if refs := formatHistoryAttachmentRefs(c.ID, m.Attachments, srcStore); refs != "" {
+				if strings.TrimSpace(content) != "" {
+					content += "\n\n" + refs
+				} else {
+					content = refs
+				}
+			}
+		}
+		if content == "" {
+			continue
+		}
+		out = append(out, engine.Message{Role: m.Role, Content: content})
+	}
+	return out
+}
+
+func formatHistoryAttachmentRefs(chatID string, atts []chats.Attachment, srcStore *sources.Store) string {
+	var lines []string
+	for _, a := range atts {
+		if a.SourceID == "" {
+			continue
+		}
+		if srcStore != nil {
+			src, err := srcStore.Get(a.SourceID)
+			if err != nil || !src.VisibleTo(chatID) {
+				continue
+			}
+		}
+		if a.Kind == "spreadsheet" {
+			lines = append(lines, fmt.Sprintf("[Attached spreadsheet: %s (source_id: %s) - call inspect_spreadsheet or create_chart]", a.Name, a.SourceID))
+		} else {
+			lines = append(lines, fmt.Sprintf("[Attached file: %s (source_id: %s) - call read_source to read it]", a.Name, a.SourceID))
+		}
+	}
+	return strings.Join(lines, "\n")
 }

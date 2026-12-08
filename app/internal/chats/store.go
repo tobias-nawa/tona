@@ -44,7 +44,7 @@ var (
 // Attachment stores lightweight metadata of a file or image attached to a user turn.
 type Attachment struct {
 	Name     string `json:"name"`
-	Kind     string `json:"kind"` // "image", "text", or "spreadsheet"
+	Kind     string `json:"kind"` // "image", "text", "spreadsheet", or "document"
 	Mime     string `json:"mime"`
 	Size     int    `json:"size,omitempty"`
 	SourceID string `json:"source_id,omitempty"`

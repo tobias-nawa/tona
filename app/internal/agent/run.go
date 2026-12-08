@@ -16,6 +16,7 @@ import (
 
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/notes"
+	"github.com/tobias-nawa/tona/app/internal/sources"
 )
 
 // ErrBusy is returned while another request of the notes chat is still running.
@@ -28,6 +29,7 @@ type Emit func(event string, v any)
 type Runner struct {
 	Engine   *engine.Client
 	Notes    *notes.Store
+	Sources  *sources.Store
 	Find     Finder // see Env
 	History  *History
 	Confirms *Confirms
@@ -61,7 +63,7 @@ func (r *Runner) Run(ctx context.Context, page, text string, emit Emit) error {
 	if err := r.History.Add(user); err != nil {
 		return err
 	}
-	env := &Env{Notes: r.Notes, Find: r.Find, Actor: notes.Actor{By: "model", Task: task, Label: label(text)}, OpenPage: page}
+	env := &Env{Notes: r.Notes, Sources: r.Sources, Find: r.Find, Actor: notes.Actor{By: "model", Task: task, Label: label(text)}, OpenPage: page}
 	env.Ask = func(q string) bool {
 		wait := r.Wait
 		if wait == 0 {

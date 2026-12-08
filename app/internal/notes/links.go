@@ -362,3 +362,57 @@ func Refs(from []string, text string) []string {
 	sort.Strings(out)
 	return out
 }
+
+// IsValidSourceID reports whether id is a 32-character lowercase hex source identifier.
+func IsValidSourceID(id string) bool {
+	if len(id) != 32 {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return false
+		}
+	}
+	return true
+}
+
+// AppendSourceLink appends a portable Markdown link to a stored source original under an Attachments section.
+// It is idempotent: if the source link is already present in text, it returns text unchanged and false.
+func AppendSourceLink(text, name, sourceID string) (string, bool) {
+	if !IsValidSourceID(sourceID) {
+		return text, false
+	}
+	dest := "/api/sources/" + sourceID + "/original"
+	if strings.Contains(text, dest) {
+		return text, false
+	}
+	label := strings.TrimSpace(strings.NewReplacer("[", "(", "]", ")", "\r", " ", "\n", " ").Replace(name))
+	if label == "" {
+		label = "attachment"
+	}
+	bullet := "- [" + label + "](" + dest + ")"
+	trimmed := strings.TrimRight(text, "\r\n")
+	if trimmed == "" {
+		return "## Attachments\n\n" + bullet + "\n", true
+	}
+	if endsInAttachmentsSection(trimmed) {
+		sep := "\n"
+		if strings.HasSuffix(trimmed, "## Attachments") {
+			sep = "\n\n"
+		}
+		return trimmed + sep + bullet + "\n", true
+	}
+	return trimmed + "\n\n## Attachments\n\n" + bullet + "\n", true
+}
+
+func endsInAttachmentsSection(trimmed string) bool {
+	lastH2 := ""
+	for _, line := range strings.Split(trimmed, "\n") {
+		t := strings.TrimSpace(line)
+		if strings.HasPrefix(t, "## ") {
+			lastH2 = t
+		}
+	}
+	return lastH2 == "## Attachments"
+}

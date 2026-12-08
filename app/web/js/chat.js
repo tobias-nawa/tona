@@ -429,6 +429,7 @@ export class ChatView {
     if (data.auto_approved) decorateAutoRanLine(line, () => this.cb.onWebSettings?.(), (m) => this.notice(m));
     state.answer.li.insertBefore(line, state.answer.text);
     if (data.changed) this.cb.canvas?.changed();
+    if (data.note_changed) this.cb.noteSaved?.();
     if (data.sources?.length) this.cb.onWebSources?.();
     if (data.schedule_changed) this.cb.onScheduleChanged?.();
     this.scroll();

@@ -13,6 +13,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/documents"
 	"github.com/tobias-nawa/tona/app/internal/engine"
+	"github.com/tobias-nawa/tona/app/internal/notes"
 	"github.com/tobias-nawa/tona/app/internal/schedule"
 	"github.com/tobias-nawa/tona/app/internal/sources"
 	"github.com/tobias-nawa/tona/app/internal/websearch"
@@ -25,6 +26,8 @@ type ChatRunner struct {
 	Engine            *engine.Client
 	Canvas            *canvas.Store
 	Sources           *sources.Store
+	Notes             *notes.Store           // optional: exposes core note tools + attach_source_to_page (#612)
+	NoteSearch        Finder                 // optional: FTS5 note search for search_notes in chat
 	Documents         *documents.Store       // optional: exposes query_documents (#281)
 	DocSearch         documents.TextSearcher // optional: full-text document search for query_documents
 	Web               *websearch.Service     // optional: exposes web_search and web_fetch with approval (#106)
@@ -36,7 +39,7 @@ type ChatRunner struct {
 // sent to the browser (the engine did not answer); later failures are "error" events and a Stopped answer.
 func (r *ChatRunner) Run(ctx context.Context, chat string, history []engine.Message, emit Emit) (chats.Message, error) {
 	tools := &Canvas{
-		Store: r.Canvas, Sources: r.Sources, Documents: r.Documents, DocSearch: r.DocSearch,
+		Store: r.Canvas, Sources: r.Sources, Notes: r.Notes, NoteSearch: r.NoteSearch, Documents: r.Documents, DocSearch: r.DocSearch,
 		Web: r.Web, Schedule: r.Schedule, ScheduleApprovals: r.ScheduleApprovals, Chat: chat,
 	}
 	convo := append([]engine.Message{{Role: "system", Content: ChatSystem()}}, history...)
@@ -56,9 +59,10 @@ func (r *ChatRunner) Run(ctx context.Context, chat string, history []engine.Mess
 			answer.Stopped = true
 			break
 		}
-		msg, err := collect(ctx, stream, emit)
+		stepEmit := makeStepEmitter(emit, text.Len() > 0)
+		msg, err := collect(ctx, stream, stepEmit)
 		stream.Close()
-		text.WriteString(msg.Content)
+		appendStepText(&text, msg.Content)
 		reasoning.WriteString(msg.Reasoning)
 		answer.Stopped = msg.Stopped
 		if err != nil && !errors.Is(err, context.Canceled) {
@@ -90,6 +94,34 @@ func (r *ChatRunner) Run(ctx context.Context, chat string, history []engine.Mess
 	return answer, nil
 }
 
+func appendStepText(dst *strings.Builder, chunk string) {
+	if chunk == "" {
+		return
+	}
+	if dst.Len() > 0 && strings.TrimSpace(chunk) != "" && !strings.HasSuffix(dst.String(), "\n\n") {
+		dst.WriteString("\n\n")
+	}
+	dst.WriteString(chunk)
+}
+
+// makeStepEmitter inserts a paragraph break before the first live text delta of a post-tool step so
+// pre-tool and post-tool sentences never concatenate without whitespace during streaming.
+func makeStepEmitter(emit Emit, hasPriorText bool) Emit {
+	if !hasPriorText {
+		return emit
+	}
+	needSep := true
+	return func(event string, v any) {
+		if needSep && event == "delta" {
+			if m, ok := v.(map[string]string); ok && strings.TrimSpace(m["text"]) != "" {
+				needSep = false
+				emit("delta", map[string]string{"text": "\n\n", "reasoning": ""})
+			}
+		}
+		emit(event, v)
+	}
+}
+
 func runChatTool(ctx context.Context, tools *Canvas, c engine.ToolCall, calls int, emit Emit) Result {
 	res := Result{Text: "Too many function calls in this request.", Summary: "Stopped: too many calls", Failed: true}
 	if calls <= MaxCalls {
@@ -110,6 +142,9 @@ func runChatTool(ctx context.Context, tools *Canvas, c engine.ToolCall, calls in
 	}
 	if res.ScheduleChanged {
 		payload["schedule_changed"] = true
+	}
+	if res.NoteChanged {
+		payload["note_changed"] = true
 	}
 	emit("tool", payload)
 	return res
