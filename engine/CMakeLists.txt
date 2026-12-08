@@ -87,22 +87,24 @@ if(TONA_RELEASE)
         # the source tree it may lie in
         # -Wdate-time (with -Werror): __DATE__ and __TIME__ would make the programs differ from build to build
         add_compile_options(-ffile-prefix-map=${TONA_SOURCE_ROOT}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=build -Wdate-time)
-        # The toolchain directory shows up through the header paths in the debug info and differs between machines; the
-        # ROCm path lies inside the venv and comes after it
-        if(DEFINED ENV{VIRTUAL_ENV})
-            add_compile_options(-ffile-prefix-map=$ENV{VIRTUAL_ENV}=/toolchain)
+        if(NOT APPLE)
+            # The toolchain directory shows up through the header paths in the debug info and differs between machines; the
+            # ROCm path lies inside the venv and comes after it
+            if(DEFINED ENV{VIRTUAL_ENV})
+                add_compile_options(-ffile-prefix-map=$ENV{VIRTUAL_ENV}=/toolchain)
+            endif()
+            if(DEFINED ENV{ROCM_PATH})
+                add_compile_options(-ffile-prefix-map=$ENV{ROCM_PATH}=/rocm)
+            endif()
+            # Content-derived build id instead of a random one (ELF linkers only; Apple ld64 rejects --build-id)
+            add_link_options(-Wl,--build-id=sha1)
+            # --hip-link would add an absolute rpath to the toolchain's lib directory (clang HIP driver)
+            add_link_options($<$<LINK_LANGUAGE:HIP>:-fno-rtlib-add-rpath>)
+            # -fopenmp (HIP link of tona_gpu) would add the toolchain's lib directories the same way
+            add_link_options($<$<LINK_LANGUAGE:HIP>:-fno-openmp-implicit-rpath>)
+            set(CMAKE_BUILD_WITH_INSTALL_RPATH ON)
+            set(CMAKE_INSTALL_RPATH "$ORIGIN/../lib")
         endif()
-        if(DEFINED ENV{ROCM_PATH})
-            add_compile_options(-ffile-prefix-map=$ENV{ROCM_PATH}=/rocm)
-        endif()
-        # Content-derived build id instead of a random one
-        add_link_options(-Wl,--build-id=sha1)
-        # --hip-link would add an absolute rpath to the toolchain's lib directory (clang HIP driver)
-        add_link_options($<$<LINK_LANGUAGE:HIP>:-fno-rtlib-add-rpath>)
-        # -fopenmp (HIP link of tona_gpu) would add the toolchain's lib directories the same way
-        add_link_options($<$<LINK_LANGUAGE:HIP>:-fno-openmp-implicit-rpath>)
-        set(CMAKE_BUILD_WITH_INSTALL_RPATH ON)
-        set(CMAKE_INSTALL_RPATH "$ORIGIN/../lib")
     endif()
 endif()
 

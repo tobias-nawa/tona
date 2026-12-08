@@ -2,11 +2,14 @@
 # SPDX-License-Identifier: MIT
 """Tests for the minimal release bootstrap scripts (scripts/install.sh and scripts/install.ps1)."""
 
+import hashlib
 import os
 import re
 import stat
 import subprocess
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 INSTALL_SH = ROOT / "scripts/install.sh"
@@ -18,33 +21,65 @@ def write_exec(path: Path, text: str) -> None:
     path.chmod(path.stat().st_mode | stat.S_IXUSR)
 
 
+def make_fake_curl(
+    fake_bin: Path,
+    log: Path,
+    payload: bytes,
+    sums_text: str,
+) -> None:
+    payload_file = fake_bin.parent / "payload.bin"
+    sums_file = fake_bin.parent / "SHA256SUMS.src"
+    payload_file.write_bytes(payload)
+    sums_file.write_text(sums_text, encoding="utf-8")
+
+    write_exec(
+        fake_bin / "curl",
+        "#!/bin/sh\n"
+        'out=""\n'
+        'url=""\n'
+        'proto=""\n'
+        "tls12=0\n"
+        "while [ $# -gt 0 ]; do\n"
+        '  case "$1" in\n'
+        '    -o) out="$2"; shift 2 ;;\n'
+        '    --proto) proto="$2"; shift 2 ;;\n'
+        "    --tlsv1.2) tls12=1; shift ;;\n"
+        "    -*) shift ;;\n"
+        '    *) url="$1"; shift ;;\n'
+        "  esac\n"
+        "done\n"
+        'if [ "$proto" != "=https" ] || [ "$tls12" != 1 ]; then\n'
+        '  echo "curl missing HTTPS/TLS1.2 guard" >&2\n'
+        "  exit 99\n"
+        "fi\n"
+        f'printf "url=%s\\n" "$url" >> "{log}"\n'
+        'case "$url" in\n'
+        f'  */SHA256SUMS) cp "{sums_file}" "$out" ;;\n'
+        f'  *) cp "{payload_file}" "$out" ;;\n'
+        "esac\n",
+    )
+
+
 def test_install_sh_syntax() -> None:
     r = subprocess.run(["sh", "-n", str(INSTALL_SH)], capture_output=True, text=True, check=False)
     assert r.returncode == 0, r.stderr
 
 
-def test_install_sh_downloads_runs_and_cleans_up(tmp_path: Path) -> None:
+def test_install_sh_downloads_verifies_runs_and_cleans_up(tmp_path: Path) -> None:
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     log = tmp_path / "run.log"
     tmp_root = tmp_path / "tmp"
     tmp_root.mkdir()
 
+    payload = f'#!/bin/sh\nprintf "ran:%s\\n" "$*" >> "{log}"\n'.encode()
+    digest = hashlib.sha256(payload).hexdigest()
+
     write_exec(
         fake_bin / "uname",
         '#!/bin/sh\ncase "$1" in -s) echo Linux ;; -m) echo x86_64 ;; *) echo Linux ;; esac\n',
     )
-    write_exec(
-        fake_bin / "curl",
-        "#!/bin/sh\n"
-        'out=""\n'
-        'url=""\n'
-        "while [ $# -gt 0 ]; do\n"
-        '  case "$1" in -o) out="$2"; shift 2 ;; --proto) shift 2 ;; -*) shift ;; *) url="$1"; shift ;; esac\n'
-        "done\n"
-        f'printf "url=%s\\n" "$url" >> "{log}"\n'
-        f'cat > "$out" <<\'EOF\'\n#!/bin/sh\nprintf "ran:%s\\n" "$*" >> "{log}"\nEOF\n',
-    )
+    make_fake_curl(fake_bin, log, payload, f"{digest}  linux-x86_64-tona\n")
 
     env = {
         "PATH": f"{fake_bin}:{os.environ['PATH']}",
@@ -61,12 +96,179 @@ def test_install_sh_downloads_runs_and_cleans_up(tmp_path: Path) -> None:
     )
     assert r.returncode == 0, r.stderr
     lines = log.read_text(encoding="utf-8").splitlines()
-    assert lines[0] == "url=https://github.com/tobias-nawa/tona/releases/download/v1.2.3/linux-x86_64-tona"
-    assert lines[1] == "ran:--yes"
+    assert lines == [
+        "url=https://github.com/tobias-nawa/tona/releases/download/v1.2.3/SHA256SUMS",
+        "url=https://github.com/tobias-nawa/tona/releases/download/v1.2.3/linux-x86_64-tona",
+        "ran:--yes",
+    ]
     assert list(tmp_root.iterdir()) == [], "temporary directory must be removed after setup exits"
 
 
-def test_install_sh_selects_macos_arm64_and_rejects_unsupported(tmp_path: Path) -> None:
+def test_install_sh_supports_latest_and_prerelease_versions(tmp_path: Path) -> None:
+    for version, expected_prefix in [
+        ("latest", "https://github.com/tobias-nawa/tona/releases/latest/download"),
+        ("v1.0.0-rc.1", "https://github.com/tobias-nawa/tona/releases/download/v1.0.0-rc.1"),
+    ]:
+        case_dir = tmp_path / version
+        fake_bin = case_dir / "bin"
+        fake_bin.mkdir(parents=True)
+        log = case_dir / "run.log"
+        tmp_root = case_dir / "tmp"
+        tmp_root.mkdir()
+
+        payload = f'#!/bin/sh\nprintf "ran\\n" >> "{log}"\n'.encode()
+        digest = hashlib.sha256(payload).hexdigest()
+        write_exec(
+            fake_bin / "uname",
+            '#!/bin/sh\ncase "$1" in -s) echo Linux ;; -m) echo x86_64 ;; *) echo Linux ;; esac\n',
+        )
+        make_fake_curl(fake_bin, log, payload, f"{digest}  linux-x86_64-tona\n")
+
+        r = subprocess.run(
+            ["sh", str(INSTALL_SH)],
+            env={"PATH": f"{fake_bin}:{os.environ['PATH']}", "TMPDIR": str(tmp_root), "TONA_VERSION": version},
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert r.returncode == 0, r.stderr
+        lines = log.read_text(encoding="utf-8").splitlines()
+        assert lines[0] == f"url={expected_prefix}/SHA256SUMS"
+        assert lines[1] == f"url={expected_prefix}/linux-x86_64-tona"
+        assert lines[2] == "ran"
+
+
+def test_install_sh_rejects_checksum_mismatch_and_missing_entry(tmp_path: Path) -> None:
+    for case_name, sums_text, expected_err in [
+        ("mismatch", f"{'0' * 64}  linux-x86_64-tona\n", "SHA-256 mismatch"),
+        ("missing", f"{'a' * 64}  other-asset\n", "not found in SHA256SUMS"),
+    ]:
+        case_dir = tmp_path / case_name
+        fake_bin = case_dir / "bin"
+        fake_bin.mkdir(parents=True)
+        log = case_dir / "run.log"
+        tmp_root = case_dir / "tmp"
+        tmp_root.mkdir()
+
+        payload = f'#!/bin/sh\nprintf "ran\\n" >> "{log}"\n'.encode()
+        write_exec(
+            fake_bin / "uname",
+            '#!/bin/sh\ncase "$1" in -s) echo Linux ;; -m) echo x86_64 ;; *) echo Linux ;; esac\n',
+        )
+        make_fake_curl(fake_bin, log, payload, sums_text)
+
+        r = subprocess.run(
+            ["sh", str(INSTALL_SH)],
+            env={"PATH": f"{fake_bin}:{os.environ['PATH']}", "TMPDIR": str(tmp_root)},
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert r.returncode != 0
+        assert expected_err in r.stderr
+        assert "ran" not in log.read_text(encoding="utf-8")
+        assert list(tmp_root.iterdir()) == []
+
+
+def test_install_sh_macos_verifies_codesign_before_execution(tmp_path: Path) -> None:
+    for should_pass in (True, False):
+        case_dir = tmp_path / ("ok" if should_pass else "fail")
+        fake_bin = case_dir / "bin"
+        fake_bin.mkdir(parents=True)
+        log = case_dir / "run.log"
+        tmp_root = case_dir / "tmp"
+        tmp_root.mkdir()
+
+        payload = f'#!/bin/sh\nprintf "ran\\n" >> "{log}"\n'.encode()
+        digest = hashlib.sha256(payload).hexdigest()
+        write_exec(
+            fake_bin / "uname",
+            '#!/bin/sh\ncase "$1" in -s) echo Darwin ;; -m) echo arm64 ;; *) echo Darwin ;; esac\n',
+        )
+        make_fake_curl(fake_bin, log, payload, f"{digest}  macos-arm64-tona\n")
+        exit_code = 0 if should_pass else 1
+        write_exec(
+            fake_bin / "codesign",
+            f'#!/bin/sh\nprintf "codesign:%s %s\\n" "$1" "$2" >> "{log}"\nexit {exit_code}\n',
+        )
+
+        r = subprocess.run(
+            ["sh", str(INSTALL_SH)],
+            env={"PATH": f"{fake_bin}:{os.environ['PATH']}", "TMPDIR": str(tmp_root)},
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        lines = log.read_text(encoding="utf-8").splitlines()
+        assert "codesign:--verify --strict" in lines
+        if should_pass:
+            assert r.returncode == 0, r.stderr
+            assert "ran" in lines
+        else:
+            assert r.returncode != 0
+            assert "code signature verification failed" in r.stderr
+            assert "ran" not in lines
+        assert list(tmp_root.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "bad_repo",
+    [
+        "tobias-nawa",
+        "tobias-nawa/tona/extra",
+        "../evil",
+        "evil/..",
+        "tobias-nawa/tona?x=1",
+        "tobias-nawa/tona#frag",
+        "tobias-nawa/tona\nevil/repo",
+    ],
+)
+def test_install_sh_rejects_invalid_repo(tmp_path: Path, bad_repo: str) -> None:
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    write_exec(fake_bin / "curl", "#!/bin/sh\necho curl should not run >&2\nexit 99\n")
+    r = subprocess.run(
+        ["sh", str(INSTALL_SH)],
+        env={"PATH": f"{fake_bin}:{os.environ['PATH']}", "TONA_RELEASE_REPO": bad_repo},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r.returncode != 0
+    assert "invalid TONA_RELEASE_REPO" in r.stderr
+
+
+@pytest.mark.parametrize(
+    "bad_version",
+    [
+        "1.2.3",
+        "v1.2",
+        "v1.2.3/../../evil",
+        "v1.2.3?x=1",
+        "v1.2.3..1",
+        "latest/extra",
+        "v1.2.3\nv1.2.4",
+    ],
+)
+def test_install_sh_rejects_invalid_version(tmp_path: Path, bad_version: str) -> None:
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    write_exec(fake_bin / "curl", "#!/bin/sh\necho curl should not run >&2\nexit 99\n")
+    r = subprocess.run(
+        ["sh", str(INSTALL_SH)],
+        env={"PATH": f"{fake_bin}:{os.environ['PATH']}", "TONA_VERSION": bad_version},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r.returncode != 0
+    assert "invalid TONA_VERSION" in r.stderr
+
+
+def test_install_sh_rejects_unsupported_platform(tmp_path: Path) -> None:
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     write_exec(
@@ -84,10 +286,20 @@ def test_install_sh_selects_macos_arm64_and_rejects_unsupported(tmp_path: Path) 
     assert "unsupported platform (Linux aarch64)" in r.stderr
 
 
-def test_install_ps1_safety_and_cleanup() -> None:
+def test_install_ps1_safety_validation_and_verification() -> None:
     text = INSTALL_PS1.read_text(encoding="utf-8")
     assert "windows-x86_64-tona.exe" in text
     assert "Tls12" in text
     assert "finally" in text and "Remove-Item" in text
+    assert "invalid TONA_RELEASE_REPO" in text
+    assert "invalid TONA_VERSION" in text
+    assert "SHA256SUMS" in text
+    assert "Get-FileHash -Algorithm SHA256" in text
+    assert "Get-AuthenticodeSignature" in text
+    assert "$sig.Status -ne 'Valid'" in text
+    assert "CN=Tobias Nawa" in text
+    # Verification must happen before executing the downloaded binary.
+    assert text.index("Get-FileHash -Algorithm SHA256") < text.index("& $bin @args")
+    assert text.index("Get-AuthenticodeSignature") < text.index("& $bin @args")
     # Never call `exit` in an `irm ... | iex` script: it closes the user's PowerShell terminal.
     assert re.search(r"^\s*exit\b", text, re.MULTILINE) is None

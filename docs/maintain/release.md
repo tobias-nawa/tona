@@ -46,6 +46,7 @@ macOS (Apple silicon, macOS 15+): prefix `macos-arm64-`, built by `scripts/relea
 | `macos-arm64-libomp.dylib` | `bin/libomp.dylib` | Homebrew OpenMP, install name `@loader_path/libomp.dylib`, Developer ID signed and notarized |
 | `macos-arm64-tona` | `bin/tona` | OpenSSL linked statically |
 | `macos-arm64-tona-app` | `bin/tona-app` | local browser chat and notes app (Go static PIE) |
+| `macos-arm64-tona-agent` | `bin/tona-agent` | always-on schedule and notification daemon (Go static PIE) |
 | `macos-arm64-Assets.car` | `bin/Assets.car` | compiled macOS asset catalog with Light and Dark `AppIcon` appearances (`xcrun actool`), copied into `~/Applications/tona.app` |
 | `macos-arm64-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, libomp, OpenSSL, embedded font licenses |
 
@@ -56,10 +57,12 @@ Windows (x86-64, NVIDIA CUDA, RTX 30 / 40 / 50 series): prefixes `windows-x86_64
 | `windows-x86_64-tona.exe` | `bin/tona.exe` | unified Windows entry-point download (auto-detects NVIDIA GPU and installs `windows-x86_64-cuda`); OpenSSL linked statically |
 | `windows-x86_64-tona-server.exe` | `bin/tona-server.exe` | CPU reference server (`windows-x86_64`) |
 | `windows-x86_64-tona-app.exe` | `bin/tona-app.exe` | local browser chat and notes app (Go static PIE) |
+| `windows-x86_64-tona-agent.exe` | `bin/tona-agent.exe` | always-on schedule and notification daemon (Go static PIE) |
 | `windows-x86_64-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, OpenSSL, embedded font licenses, and Visual C++ runtime notice |
 | `windows-x86_64-cuda-tona-server.exe` | `bin/tona-server.exe` | CUDA backend, fatbinary for `sm_80`, `sm_86`, `sm_89`, `sm_120`; the manifest check requires this name |
 | `windows-x86_64-cuda-tona.exe` | `bin/tona.exe` | installed `tona.exe` for NVIDIA CUDA; OpenSSL linked statically |
 | `windows-x86_64-cuda-tona-app.exe` | `bin/tona-app.exe` | local browser chat and notes app (byte-identical copy of `windows-x86_64-tona-app.exe`) |
+| `windows-x86_64-cuda-tona-agent.exe` | `bin/tona-agent.exe` | always-on schedule and notification daemon (byte-identical copy of `windows-x86_64-tona-agent.exe`) |
 | `windows-x86_64-cuda-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, OpenSSL, embedded font licenses, notes on the CUDA runtime and the Visual C++ runtime |
 
 The Mac has no `runtime/`, and neither has Windows. Official macOS release binaries are Developer ID signed and notarized
@@ -71,8 +74,8 @@ there; `TONA_RELEASE` still makes the PE files deterministic (`/Brepro`, `/pathm
 ### macOS Developer ID signing and notarization (required)
 
 The `build-macos` job in `.github/workflows/release.yml` runs in the protected `release` environment, signs
-(`TONA_REQUIRE_SIGNING=1`) and notarizes all four macOS release binaries (`macos-arm64-tona`,
-`macos-arm64-tona-server`, `macos-arm64-libomp.dylib`, `macos-arm64-tona-app`), and fails closed if any of the six
+(`TONA_REQUIRE_SIGNING=1`) and notarizes all five macOS release binaries (`macos-arm64-tona`,
+`macos-arm64-tona-server`, `macos-arm64-libomp.dylib`, `macos-arm64-tona-app`, `macos-arm64-tona-agent`), and fails closed if any of the six
 environment secrets below is missing. Local dry-runs of `scripts/release-build-macos.sh` without
 `TONA_REQUIRE_SIGNING=1` still use ad-hoc signing:
 
@@ -91,7 +94,7 @@ Both `build-macos` and `build-windows` are bound to the protected GitHub Actions
 
 ### Windows Authenticode signing (Azure Artifact Signing)
 
-`build-windows` authenticates via GitHub Actions OIDC (`azure/login`, no static Azure secret) to the Azure Artifact Signing account `tobiasnawa-signing` (`https://neu.codesigning.azure.net`, certificate profile `tobiasnawa-public`, `Public Trust`), signs all six Windows `.exe` binaries (`windows-x86_64-*` and `windows-x86_64-cuda-*`) with SHA-256 and an RFC 3161 timestamp (`http://timestamp.acs.microsoft.com`), verifies every signature with `Get-AuthenticodeSignature` (fail closed), and refreshes `manifest.json` and `SHA256SUMS` after signing.
+`build-windows` authenticates via GitHub Actions OIDC (`azure/login`, no static Azure secret) to the Azure Artifact Signing account `tobiasnawa-signing` (`https://neu.codesigning.azure.net`, certificate profile `tobiasnawa-public`, `Public Trust`), signs all eight Windows `.exe` binaries (`windows-x86_64-*` and `windows-x86_64-cuda-*`) with SHA-256 and an RFC 3161 timestamp (`http://timestamp.acs.microsoft.com`), verifies every signature with `Get-AuthenticodeSignature` (fail closed), and refreshes `manifest.json` and `SHA256SUMS` after signing.
 
 ### Windows runtime files
 
