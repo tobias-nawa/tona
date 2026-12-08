@@ -124,10 +124,9 @@ func (p *ModelQueryPlanner) Plan(ctx context.Context, question string) (QueryPla
 	msgs := []engine.Message{
 		{
 			Role: "system",
-			Content: "Translate the user's document question into a strict JSON QueryPlan. " +
-				"Never compute any sums yourself; tona-app runs the plan in SQLite. " +
-				"Use mode='search' for text lookups ('where does it say ...'), " +
-				"table='line_items' for cloud/invoice line items (EC2, S3, region, service), " +
+			Content: "Translate the user's document question into a JSON QueryPlan. " +
+				"Use mode='search' for page text lookups, " +
+				"table='line_items' for itemized or cloud bills, " +
 				"table='fields' for invoice/tax/contract amounts, and table='documents' for listing documents.",
 		},
 		{Role: "user", Content: question},
@@ -150,26 +149,27 @@ func BuildQueryPlanJSONSchema() json.RawMessage {
 		"additionalProperties": false,
 		"required":             []string{"mode", "table", "filters", "group_by", "metric", "field"},
 		"properties": map[string]any{
-			"mode":     map[string]any{"type": "string", "enum": []string{"aggregate", "list", "search"}},
-			"table":    map[string]any{"type": "string", "enum": []string{"documents", "fields", "line_items"}},
-			"group_by": map[string]any{"type": "string", "enum": []string{"none", "month", "year", "sender", "doc_type", "service", "region", "cost_type"}},
-			"metric":   map[string]any{"type": "string", "enum": []string{"sum", "count", "avg", "min", "max", "list"}},
-			"field":    map[string]any{"type": "string"},
+			"mode":     map[string]any{"type": "string", "enum": []string{"aggregate", "list", "search"}, "description": "aggregate for totals, list for rows, search for page text."},
+			"table":    map[string]any{"type": "string", "enum": []string{"documents", "fields", "line_items"}, "description": "documents, fields (amounts), or line_items."},
+			"group_by": map[string]any{"type": "string", "enum": []string{"none", "month", "year", "sender", "doc_type", "service", "region", "cost_type"}, "description": "Grouping (none for total)."},
+			"metric":   map[string]any{"type": "string", "enum": []string{"sum", "count", "avg", "min", "max", "list"}, "description": "Metric (list for list/search)."},
+			"field":    map[string]any{"type": "string", "description": `Field to aggregate (e.g. amount, monthly_amount; "" for search).`},
 			"filters": map[string]any{
 				"type":                 "object",
 				"additionalProperties": false,
+				"description":          "Filters ({} for none; use text for search).",
 				"properties": map[string]any{
-					"doc_type":  map[string]any{"type": "string"},
+					"doc_type":  map[string]any{"type": "string", "description": "e.g. Invoice, Contract, Tax"},
 					"sender":    map[string]any{"type": "string"},
-					"date_from": map[string]any{"type": "string"},
-					"date_to":   map[string]any{"type": "string"},
+					"date_from": map[string]any{"type": "string", "description": "YYYY-MM-DD"},
+					"date_to":   map[string]any{"type": "string", "description": "YYYY-MM-DD"},
 					"field_key": map[string]any{"type": "string"},
 					"service":   map[string]any{"type": "string"},
 					"region":    map[string]any{"type": "string"},
 					"cost_type": map[string]any{"type": "string"},
 					"tag":       map[string]any{"type": "string"},
-					"state":     map[string]any{"type": "string"},
-					"text":      map[string]any{"type": "string"},
+					"state":     map[string]any{"type": "string", "description": "needs_you or filed"},
+					"text":      map[string]any{"type": "string", "description": "Full-text query for mode=search"},
 				},
 			},
 		},

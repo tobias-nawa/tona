@@ -15,11 +15,9 @@ func queryDocumentsTool() engine.Tool {
 	return engine.Tool{
 		Type: "function",
 		Function: engine.ToolDef{
-			Name: "query_documents",
-			Description: "Run an exact SQL query over the user's Documents (fields, invoices, contracts, line items) " +
-				"or search document page text. Always use this for document totals, sums, counts, and page citations; " +
-				"never compute sums yourself.",
-			Parameters: documents.BuildQueryPlanJSONSchema(),
+			Name:        "query_documents",
+			Description: "Query the user's documents (invoices, contracts, bills) for exact totals, lists, or full-text page search.",
+			Parameters:  documents.BuildQueryPlanJSONSchema(),
 		},
 	}
 }

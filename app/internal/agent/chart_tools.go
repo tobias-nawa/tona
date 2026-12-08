@@ -15,39 +15,41 @@ import (
 )
 
 func chartTools() []engine.Tool {
-	filterItem := `{"type":"object","properties":{` +
-		`"column":{"type":"string","description":"Column name to filter on."},` +
-		`"op":{"type":"string","enum":["in","not_in","eq","neq","contains","gt","gte","lt","lte"],"description":"Filter operator (default in/eq)."},` +
-		`"values":{"type":"array","items":{"type":"string"},"description":"Matching values for in/not_in."},` +
-		`"value":{"type":"string","description":"Single value for eq/neq/contains/gt/gte/lt/lte."}` +
-		`},"required":["column"]}`
-	seriesItem := `{"type":"object","properties":{` +
-		`"name":{"type":"string","description":"Series display name."},` +
-		`"values":{"type":"array","items":{"type":"number"},"description":"Numeric values matching categories 1:1."}` +
-		`},"required":["name","values"]}`
-	chartProps := `"source":{"type":"string","description":"Spreadsheet source id from Sources (or doc:<id> from Documents). Omit when passing inline categories and series."},` +
-		`"sheet":{"type":"string","description":"Worksheet name (defaults to the first sheet)."},` +
-		`"kind":{"type":"string","enum":["bar","line","horizontal_bar"],"description":"Chart kind."},` +
-		`"title":{"type":"string","description":"Short chart title."},` +
-		`"x":{"type":"string","description":"Category / x-axis column name (required with source)."},` +
-		`"y":{"type":"array","items":{"type":"string"},"description":"1 to 6 numeric y-series column names (optional when agg is count)."},` +
-		`"agg":{"type":"string","enum":["sum","avg","count","none"],"description":"Aggregation per x category (default sum)."},` +
-		`"filters":{"type":"array","items":` + filterItem + `,"description":"Optional row filters such as Region in [North, South]."},` +
-		`"categories":{"type":"array","items":{"type":"string"},"description":"Inline x-axis category labels (1 to 60) when not using a spreadsheet source."},` +
-		`"series":{"type":"array","items":` + seriesItem + `,"description":"Inline numeric series (1 to 6) matching categories when not using a spreadsheet source."},` +
-		`"colors":{"type":"array","items":{"type":"string"},"description":"Optional hex palette colors (#RRGGBB)."},` +
-		`"unit":{"type":"string","description":"Optional unit or currency label, e.g. EUR, USD, %, °C."}`
+	ops := `["in","not_in","eq","neq","contains","gt","gte","lt","lte"]`
+	filterItem := `{"type":"object","properties":{"column":{"type":"string"},"op":{"type":"string","enum":` + ops + `},` +
+		`"values":{"type":"array","items":{"type":"string"},"description":"For in/not_in."},` +
+		`"value":{"type":"string","description":"For eq/neq/contains/gt/gte/lt/lte."}},"required":["column"]}`
+	filterCompact := `{"type":"object","properties":{"column":{"type":"string"},"op":{"type":"string","enum":` + ops + `},` +
+		`"values":{"type":"array","items":{"type":"string"}},"value":{"type":"string"}},"required":["column"]}`
+	seriesItem := `{"type":"object","properties":{"name":{"type":"string"},"values":{"type":"array","items":{"type":"number"}}},"required":["name","values"]}`
+	createProps := `"source":{"type":"string","description":"Spreadsheet source id (or doc:<id>); omit for inline data."},` +
+		`"sheet":{"type":"string","description":"Worksheet name (default: first)."},` +
+		`"kind":{"type":"string","enum":["bar","line","horizontal_bar"]},` +
+		`"title":{"type":"string"},` +
+		`"x":{"type":"string","description":"X-axis column (with source)."},` +
+		`"y":{"type":"array","items":{"type":"string"},"description":"1 to 6 numeric Y columns (with source)."},` +
+		`"agg":{"type":"string","enum":["sum","avg","count","none"],"description":"Default: sum."},` +
+		`"filters":{"type":"array","items":` + filterItem + `,"description":"Row filters."},` +
+		`"categories":{"type":"array","items":{"type":"string"},"description":"Inline X labels (1 to 60)."},` +
+		`"series":{"type":"array","items":` + seriesItem + `,"description":"Inline series (1 to 6); include all series, each matching categories length."},` +
+		`"colors":{"type":"array","items":{"type":"string"},"description":"Optional #RRGGBB colors."},` +
+		`"unit":{"type":"string","description":"Optional unit (e.g. EUR, %, °C)."}`
+	updateProps := `"source":{"type":"string"},"sheet":{"type":"string"},"kind":{"type":"string","enum":["bar","line","horizontal_bar"]},` +
+		`"title":{"type":"string"},"x":{"type":"string"},"y":{"type":"array","items":{"type":"string"}},` +
+		`"agg":{"type":"string","enum":["sum","avg","count","none"]},"filters":{"type":"array","items":` + filterCompact + `},` +
+		`"categories":{"type":"array","items":{"type":"string"}},"series":{"type":"array","items":` + seriesItem + `},` +
+		`"colors":{"type":"array","items":{"type":"string"}},"unit":{"type":"string"}`
 
 	return []engine.Tool{
 		tool("inspect_spreadsheet",
-			"Inspect sheets, column headers, row count, and sample rows of a spreadsheet (.xlsx, .csv, .tsv) in Sources or Documents.",
-			`{"type":"object","properties":{"source":{"type":"string","description":"Source id from Sources or doc:<id> from Documents."},"sheet":{"type":"string","description":"Optional sheet name."}},"required":["source"]}`),
+			"Inspect sheets, columns, and sample rows of a spreadsheet (.xlsx, .csv, .tsv).",
+			`{"type":"object","properties":{"source":{"type":"string","description":"Source id (or doc:<id>)."},"sheet":{"type":"string","description":"Optional sheet name."}},"required":["source"]}`),
 		tool("create_chart",
-			"Create a chart canvas block either from a spreadsheet (pass source and x; tona-app computes all values exactly) or from inline structured data (pass categories and series).",
-			`{"type":"object","properties":{`+chartProps+`,"after":{"type":"string","description":"Optional block id to place after."}},"required":["title","kind"]}`),
+			"Create a chart on the canvas from a spreadsheet (source + x) or inline data (categories + series).",
+			`{"type":"object","properties":{`+createProps+`,"after":{"type":"string","description":"Block id to insert after."}},"required":["title","kind"]}`),
 		tool("update_chart",
-			"Update an existing chart block on the canvas (for follow-ups like 'as bars' or 'only North and South'). Creates a new canvas version and recomputes all values.",
-			`{"type":"object","properties":{"id":{"type":"string","description":"Id of the chart block to update."},`+chartProps+`,"clear_filters":{"type":"boolean","description":"Set true to remove all active filters."}},"required":["id"]}`),
+			"Update an existing chart block by id (pass only changed fields).",
+			`{"type":"object","properties":{"id":{"type":"string","description":"Chart block id."},`+updateProps+`,"clear_filters":{"type":"boolean","description":"Remove all filters."}},"required":["id"]}`),
 	}
 }
 
