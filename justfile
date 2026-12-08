@@ -299,6 +299,106 @@ test-ui *args:
     python3 app/uitest/setup_browser.py
     "$venv/bin/python" app/uitest/run.py {{args}}
 
+# Deterministic tool-calling regression eval of tona-app (bench/agent/app_tools_eval.py) against bench/agent/app_tools_baseline.json (default: 2 models; --all adds ornith-1.5-35b-a3b)
+[group('app')]
+test-app-tools *args: build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    baseline=bench/agent/app_tools_baseline.json
+    eval_script=bench/agent/app_tools_eval.py
+    [ -f "$eval_script" ] || { echo "test-app-tools: missing $eval_script" >&2; exit 1; }
+    all=0
+    models=()
+    for arg in {{args}}; do
+        case "$arg" in
+            --all) all=1 ;;
+            --help|-h) echo "Usage: just test-app-tools [--all] [model ...]"; exit 0 ;;
+            *) models+=("$arg") ;;
+        esac
+    done
+    if [ "${#models[@]}" -eq 0 ]; then
+        mapfile -t models < <(python3 -I -c '
+    import json, sys
+    b = json.load(open(sys.argv[1]))
+    keys = list(b["models"]) if sys.argv[2] == "1" else b["default_models"]
+    print("\n".join(keys))
+    ' "$baseline" "$all")
+    fi
+    pid=""
+    log=""
+    cleanup() {
+        [ -z "${pid:-}" ] || { kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; pid=""; }
+        [ -z "${log:-}" ] || rm -f "$log"
+    }
+    trap cleanup EXIT
+    out_dir=work/tmp/app-tools-eval
+    mkdir -p "$out_dir"
+    failed=0
+    for m in "${models[@]}"; do
+        gguf=$(python3 -I -c '
+    import json, pathlib, sys
+    b = json.load(open(sys.argv[1]))
+    entry = b["models"].get(sys.argv[2])
+    if not entry:
+        sys.exit(f"test-app-tools: unknown model {sys.argv[2]!r} in {sys.argv[1]}")
+    cands = entry["gguf_candidates"]
+    for cand in cands:
+        if pathlib.Path(cand).is_file():
+            print(cand)
+            sys.exit(0)
+    sys.exit(f"test-app-tools: model {sys.argv[2]} not found (checked: {cands}); fetch with tools/get_model.py")
+    ' "$baseline" "$m")
+        p=$(just --justfile {{quote(justfile())}} _free-port)
+        log="$out_dir/$m-server.log"
+        out_json="$out_dir/$m.json"
+        out_md="$out_dir/$m.md"
+        echo "=== test-app-tools: $m ($gguf) on 127.0.0.1:$p ==="
+        ( {{env}} exec {{limited}} TONA_DETERMINISTIC=1 {{build_dir}}/tona-server "$gguf" --port "$p" --ctx "${TONA_APP_TOOLS_CTX:-16384}" >"$log" 2>&1 ) &
+        pid=$!
+        end=$(( $(date +%s) + 600 ))
+        until curl -sf -m 1 "http://127.0.0.1:$p/status" | grep -q '"ready":true'; do
+            kill -0 "$pid" 2>/dev/null || { cat "$log"; echo "test-app-tools: server for $m ended before ready"; exit 1; }
+            [ "$(date +%s)" -lt "$end" ] || { cat "$log"; echo "test-app-tools: server for $m not ready after 10 min"; exit 1; }
+            sleep 1
+        done
+        python3 "$eval_script" --url "http://127.0.0.1:$p" --model "$m" --out "$out_json" --md-out "$out_md"
+        kill "$pid" 2>/dev/null || true
+        wait "$pid" 2>/dev/null || true
+        pid=""
+        if ! python3 -I -c '
+    import json, sys
+    base = json.load(open(sys.argv[1]))["models"][sys.argv[2]]
+    rep = json.load(open(sys.argv[3]))
+    s = rep["summary"]
+    passed, total = int(s["pass"]), int(s["total"])
+    lang_slips = sum(1 for c in rep["cases"] if c.get("lang_retained") is False)
+    leaks = int(s.get("raw_tool_leaks", 0))
+    for c in rep["cases"]:
+        for st in c.get("stages", []):
+            d = str(st.get("detail", ""))
+            if "raw_tool_leak" in d or "<tool_call>" in d or "<function=" in d:
+                leaks += 1
+    min_pass = base["min_pass"]
+    max_slips = base["max_lang_slips"]
+    max_leaks = base["max_raw_tool_leaks"]
+    errs = []
+    if passed < min_pass:
+        errs.append(f"pass {passed}/{total} < min_pass {min_pass}")
+    if lang_slips > max_slips:
+        errs.append(f"lang_slips {lang_slips} > max {max_slips}")
+    if leaks > max_leaks:
+        errs.append(f"raw_tool_leaks {leaks} > max {max_leaks}")
+    status = "FAIL" if errs else "PASS"
+    print(f"app-tools gate [{status}] {sys.argv[2]}: pass={passed}/{total} (min {min_pass}), lang_slips={lang_slips}, raw_tool_leaks={leaks}")
+    if errs:
+        print("  regressions: " + "; ".join(errs), file=sys.stderr)
+        sys.exit(1)
+    ' "$baseline" "$m" "$out_json"; then
+            failed=1
+        fi
+    done
+    exit "$failed"
+
 # Screenshots of every tona-app view at 1280 and 400 px into work/app-shots/ (the browser tests' fixture, any Linux, no GPU); DRAFT=<folder> puts the design draft's pictures beside them (docs/contribute/testing.md)
 [group('app')]
 app-shots *args:

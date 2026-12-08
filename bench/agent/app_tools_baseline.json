@@ -1,0 +1,45 @@
+{
+  "baseline_pr": "#611",
+  "deterministic": true,
+  "cases_total": 24,
+  "default_models": [
+    "inkling-2-mini",
+    "qwen4-35b-a3b"
+  ],
+  "models": {
+    "inkling-2-mini": {
+      "gguf_candidates": [
+        "work/models/inkling-2-mini/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf",
+        "work/models/inkling-2-mini-iq3_s/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf"
+      ],
+      "measured_pass": 21,
+      "measured_total": 24,
+      "measured_rate_pct": 87.5,
+      "min_pass": 20,
+      "max_lang_slips": 0,
+      "max_raw_tool_leaks": 0
+    },
+    "qwen4-35b-a3b": {
+      "gguf_candidates": [
+        "work/models/qwen4-35b-a3b/Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf"
+      ],
+      "measured_pass": 21,
+      "measured_total": 24,
+      "measured_rate_pct": 87.5,
+      "min_pass": 20,
+      "max_lang_slips": 0,
+      "max_raw_tool_leaks": 0
+    },
+    "ornith-1.5-35b-a3b": {
+      "gguf_candidates": [
+        "work/models/ornith-1.5-35b-a3b/Ornith-1.5-35B-Q4_K_M.gguf"
+      ],
+      "measured_pass": 20,
+      "measured_total": 24,
+      "measured_rate_pct": 83.3,
+      "min_pass": 19,
+      "max_lang_slips": 0,
+      "max_raw_tool_leaks": 0
+    }
+  }
+}

@@ -1,0 +1,290 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+package agent
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf8"
+
+	"github.com/tobias-nawa/tona/app/internal/documents"
+	"github.com/tobias-nawa/tona/app/internal/engine"
+	"github.com/tobias-nawa/tona/app/internal/schedule"
+	"github.com/tobias-nawa/tona/app/internal/websearch"
+)
+
+// Objective size ceilings with ~17-20% headroom above the #611 baseline (tools/agent_files/local-tool-design.md).
+// Update these only alongside a measured tool-calling eval (`just test-app-tools`).
+const (
+	maxChatSystemBytes  = 1700  // #611 baseline: 1437 bytes (+18.3%)
+	maxNotesSystemBytes = 700   // #611 baseline: 594 bytes (+17.8%)
+	maxChatToolCount    = 21    // #611 baseline: 18 tools (+16.7%)
+	maxNotesToolCount   = 12    // #611 baseline: 10 tools (+20.0%)
+	maxChatToolsBytes   = 13000 // #611 baseline: 11133 bytes (+16.8%)
+	maxNotesToolsBytes  = 3100  // #611 baseline: 2602 bytes (+19.1%)
+	maxToolDescChars    = 125   // #611 baseline: 106 chars (query_documents, +17.9%)
+	maxParamDescChars   = 98    // #611 baseline: 82 chars (schedule.when, +19.5%)
+)
+
+func fullChatTools() []engine.Tool {
+	c := &Canvas{
+		Documents: &documents.Store{},
+		Web:       &websearch.Service{},
+		Schedule:  &schedule.Store{},
+	}
+	return c.Tools()
+}
+
+func TestPromptAndToolBudgets(t *testing.T) {
+	chatSys := chatSystemAt(time.Date(2026, 12, 8, 9, 15, 0, 0, time.UTC))
+	notesSys := system("")
+	chatTools := fullChatTools()
+	notesTools := Tools()
+
+	chatRaw, err := json.Marshal(chatTools)
+	if err != nil {
+		t.Fatalf("marshal chat tools: %v", err)
+	}
+	notesRaw, err := json.Marshal(notesTools)
+	if err != nil {
+		t.Fatalf("marshal notes tools: %v", err)
+	}
+
+	chatToolMax, chatToolName, chatParamMax, chatParamPath := checkDescBudgets(t, "chat", chatTools)
+	notesToolMax, notesToolName, notesParamMax, notesParamPath := checkDescBudgets(t, "notes", notesTools)
+
+	t.Logf("chat_system: %d bytes (%d chars)", len(chatSys), utf8.RuneCountInString(chatSys))
+	t.Logf("notes_system: %d bytes (%d chars)", len(notesSys), utf8.RuneCountInString(notesSys))
+	t.Logf("chat_tools: count=%d json_bytes=%d max_tool_desc=%d (%s) max_param_desc=%d (%s)",
+		len(chatTools), len(chatRaw), chatToolMax, chatToolName, chatParamMax, chatParamPath)
+	t.Logf("notes_tools: count=%d json_bytes=%d max_tool_desc=%d (%s) max_param_desc=%d (%s)",
+		len(notesTools), len(notesRaw), notesToolMax, notesToolName, notesParamMax, notesParamPath)
+
+	checkBudget(t, "chat system prompt bytes", len(chatSys), maxChatSystemBytes)
+	checkBudget(t, "notes system prompt bytes", len(notesSys), maxNotesSystemBytes)
+	checkBudget(t, "chat tool count", len(chatTools), maxChatToolCount)
+	checkBudget(t, "notes tool count", len(notesTools), maxNotesToolCount)
+	checkBudget(t, "chat tools JSON bytes", len(chatRaw), maxChatToolsBytes)
+	checkBudget(t, "notes tools JSON bytes", len(notesRaw), maxNotesToolsBytes)
+}
+
+func checkBudget(t *testing.T, label string, got, limit int) {
+	t.Helper()
+	if got > limit {
+		t.Errorf("%s = %d exceeds budget %d (see tools/agent_files/local-tool-design.md)", label, got, limit)
+	}
+}
+
+func checkDescBudgets(t *testing.T, profile string, tools []engine.Tool) (toolMax int, toolName string, paramMax int, paramPath string) {
+	t.Helper()
+	for _, tl := range tools {
+		n := utf8.RuneCountInString(tl.Function.Description)
+		if n > toolMax {
+			toolMax, toolName = n, tl.Function.Name
+		}
+		checkBudget(t, fmt.Sprintf("%s tool %s description chars", profile, tl.Function.Name), n, maxToolDescChars)
+		var schema map[string]any
+		if err := json.Unmarshal(tl.Function.Parameters, &schema); err != nil {
+			t.Fatalf("unmarshal %s schema: %v", tl.Function.Name, err)
+		}
+		walkParamDescs(tl.Function.Name, schema, func(path, desc string) {
+			dn := utf8.RuneCountInString(desc)
+			if dn > paramMax {
+				paramMax, paramPath = dn, path
+			}
+			checkBudget(t, fmt.Sprintf("%s param %s description chars", profile, path), dn, maxParamDescChars)
+		})
+	}
+	return toolMax, toolName, paramMax, paramPath
+}
+
+func walkParamDescs(prefix string, node map[string]any, visit func(path, desc string)) {
+	props, ok := node["properties"].(map[string]any)
+	if !ok {
+		return
+	}
+	for name, raw := range props {
+		prop, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		path := prefix + "." + name
+		if desc, ok := prop["description"].(string); ok {
+			visit(path, desc)
+		}
+		walkParamDescs(path, prop, visit)
+		if items, ok := prop["items"].(map[string]any); ok {
+			walkParamDescs(path+"[]", items, visit)
+		}
+	}
+}
+
+func TestSystemPromptSameDayKVStability(t *testing.T) {
+	morning := time.Date(2026, 12, 8, 9, 15, 0, 0, time.UTC)
+	evening := time.Date(2026, 12, 8, 18, 42, 59, 0, time.UTC)
+	if a, b := chatSystemAt(morning), chatSystemAt(evening); a != b {
+		t.Fatalf("chatSystemAt differs within the same UTC day (KV-cache prefix bust):\nmorning: %s\nevening: %s", a, b)
+	}
+
+	cet := time.FixedZone("CET", 3600)
+	mCET := time.Date(2026, 12, 8, 9, 15, 0, 0, cet)
+	eCET := time.Date(2026, 12, 8, 18, 42, 59, 0, cet)
+	if a, b := chatSystemAt(mCET), chatSystemAt(eCET); a != b {
+		t.Fatalf("chatSystemAt differs within the same CET day (KV-cache prefix bust):\nmorning: %s\nevening: %s", a, b)
+	}
+
+	nextDay := time.Date(2026, 12, 9, 9, 15, 0, 0, time.UTC)
+	if chatSystemAt(morning) == chatSystemAt(nextDay) {
+		t.Fatal("chatSystemAt did not update date across calendar days")
+	}
+
+	// Dynamic open-page context in notes must sit after the shared static prefix.
+	base := system("")
+	withPage := system("Customers/Acme")
+	sep := "\n\n"
+	basePrefix, _, ok := strings.Cut(base, sep)
+	if !ok || !strings.HasPrefix(withPage, basePrefix+sep) {
+		t.Fatalf("notes system() dynamic page broke static KV prefix:\nbase: %q\nwithPage: %q", base, withPage)
+	}
+}
+
+func TestToolDefinitionsDeterministicOrderAndBytes(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		build func() []engine.Tool
+	}{
+		{"chat", fullChatTools},
+		{"notes", Tools},
+	} {
+		a, err := json.Marshal(tc.build())
+		if err != nil {
+			t.Fatalf("%s first marshal: %v", tc.name, err)
+		}
+		b, err := json.Marshal(tc.build())
+		if err != nil {
+			t.Fatalf("%s second marshal: %v", tc.name, err)
+		}
+		if !bytes.Equal(a, b) {
+			t.Fatalf("%s tool serialization is non-deterministic across calls", tc.name)
+		}
+	}
+}
+
+func TestToolSchemaStructuralInvariants(t *testing.T) {
+	for _, tc := range []struct {
+		profile string
+		tools   []engine.Tool
+	}{
+		{"chat", fullChatTools()},
+		{"notes", Tools()},
+	} {
+		checkProfileSchemaInvariants(t, tc.profile, tc.tools)
+	}
+}
+
+func checkProfileSchemaInvariants(t *testing.T, profile string, tools []engine.Tool) {
+	t.Helper()
+	seen := make(map[string]bool, len(tools))
+	for i, tl := range tools {
+		name := tl.Function.Name
+		if name == "" || strings.TrimSpace(name) != name {
+			t.Errorf("%s tool[%d] has empty or untrimmed name %q", profile, i, name)
+			continue
+		}
+		if seen[name] {
+			t.Errorf("%s duplicate tool name %q", profile, name)
+		}
+		seen[name] = true
+		if tl.Type != "function" {
+			t.Errorf("%s tool %s has type %q, want %q", profile, name, tl.Type, "function")
+		}
+		desc := tl.Function.Description
+		if desc == "" || strings.TrimSpace(desc) != desc {
+			t.Errorf("%s tool %s has empty or untrimmed description %q", profile, name, desc)
+		}
+		var schema map[string]any
+		if err := json.Unmarshal(tl.Function.Parameters, &schema); err != nil {
+			t.Errorf("%s tool %s invalid parameters JSON: %v", profile, name, err)
+			continue
+		}
+		checkObjectSchema(t, fmt.Sprintf("%s.%s", profile, name), schema)
+	}
+}
+
+func checkObjectSchema(t *testing.T, path string, schema map[string]any) {
+	t.Helper()
+	if typ, _ := schema["type"].(string); typ != "object" {
+		t.Errorf("%s: schema type = %q, want %q", path, typ, "object")
+		return
+	}
+	for _, poly := range []string{"oneOf", "anyOf", "allOf"} {
+		if _, exists := schema[poly]; exists {
+			t.Errorf("%s: uses polymorphic keyword %q (see tools/agent_files/local-tool-design.md)", path, poly)
+		}
+	}
+	props, ok := schema["properties"].(map[string]any)
+	if !ok {
+		t.Errorf("%s: missing properties object", path)
+		return
+	}
+	checkRequiredFields(t, path, schema, props)
+	for propName, raw := range props {
+		prop, ok := raw.(map[string]any)
+		if !ok {
+			t.Errorf("%s.%s: property schema is not a JSON object", path, propName)
+			continue
+		}
+		checkPropertySchema(t, path+"."+propName, prop)
+	}
+}
+
+func checkRequiredFields(t *testing.T, path string, schema, props map[string]any) {
+	t.Helper()
+	rawReq, hasReq := schema["required"]
+	if !hasReq {
+		return
+	}
+	reqList, ok := rawReq.([]any)
+	if !ok {
+		t.Errorf("%s: required is not an array", path)
+		return
+	}
+	for _, item := range reqList {
+		field, ok := item.(string)
+		if !ok || field == "" {
+			t.Errorf("%s: required contains non-string or empty entry %#v", path, item)
+			continue
+		}
+		if _, exists := props[field]; !exists {
+			t.Errorf("%s: required field %q does not exist in properties", path, field)
+		}
+	}
+}
+
+func checkPropertySchema(t *testing.T, path string, prop map[string]any) {
+	t.Helper()
+	for _, poly := range []string{"oneOf", "anyOf", "allOf"} {
+		if _, exists := prop[poly]; exists {
+			t.Errorf("%s: uses polymorphic keyword %q", path, poly)
+		}
+	}
+	typ, _ := prop["type"].(string)
+	if typ == "" {
+		t.Errorf("%s: property missing explicit JSON type", path)
+		return
+	}
+	if typ == "object" {
+		if _, hasProps := prop["properties"]; hasProps {
+			checkObjectSchema(t, path, prop)
+		}
+	}
+	if typ == "array" {
+		if items, ok := prop["items"].(map[string]any); ok {
+			checkPropertySchema(t, path+"[]", items)
+		}
+	}
+}

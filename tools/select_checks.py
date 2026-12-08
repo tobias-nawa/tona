@@ -92,7 +92,12 @@ def engine_verdict(path: str, status: str, graph: Graph) -> Verdict:
         if rules.is_test_path(path) and not path.endswith(SOURCE_SUFFIXES):
             return Verdict(path, "test data: all unit tests", cls="C1", unit_all=True)
         if status == "A" and path.endswith(SOURCE_SUFFIXES):
-            return Verdict(path, "new file the build does not know yet: its includers are in this change", cls="C1")
+            return Verdict(
+                path,
+                "new file the build does not know yet: its includers are in this change",
+                cls="C1",
+                app_tools_eval=rules.is_app_tools_path(path),
+            )
         return rules.everything(path, "in no binary of the build graph")
     device = path in graph.device or path.endswith(DEVICE_SUFFIXES)
     verdict = Verdict(path, "in " + binaries_text(reached), cls=rules.engine_class(path, device), via=reached)
@@ -143,7 +148,11 @@ class Plan:
         goldens = self.goldens()
         skipped = [g for g in rules.ALL_GOLDENS if g not in goldens]
         classes = self.classes()
-        needs = ["long-context run"] * self.any("long_context") + ["pressure series"] * self.any("pressure")
+        needs = (
+            ["long-context run"] * self.any("long_context")
+            + ["pressure series"] * self.any("pressure")
+            + ["app tool-calling eval"] * self.any("app_tools_eval")
+        )
         return {
             "class": classes[-1],
             "classes": classes,
@@ -165,6 +174,8 @@ class Plan:
             "needs": needs,
             "long_context_files": self.reasons("long_context"),
             "pressure_files": self.reasons("pressure"),
+            "app_tools_eval": self.any("app_tools_eval"),
+            "app_tools_eval_files": self.reasons("app_tools_eval"),
             "files": [{"path": v.path, "class": v.cls, "why": v.why, "goldens": v.goldens} for v in self.verdicts],
         }
 
@@ -231,7 +242,11 @@ def render(data: dict, base: str) -> str:
         f"  bit-exact (TONA_DETERMINISTIC=1): {'yes' if data['bit_exact'] else 'no'}; speed before and after: "
         f"{'yes' if data['speed'] else 'no'}"
     )
-    for key, text in (("long_context_files", "long-context run needed"), ("pressure_files", "pressure series needed")):
+    for key, text in (
+        ("long_context_files", "long-context run needed"),
+        ("pressure_files", "pressure series needed"),
+        ("app_tools_eval_files", "app tool-calling eval needed (just test-app-tools)"),
+    ):
         if data[key]:
             out.append(f"  {text}, because of {', '.join(data[key])}")
     return "\n".join(out)
