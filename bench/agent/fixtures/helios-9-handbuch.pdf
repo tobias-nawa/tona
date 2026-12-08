@@ -1,0 +1,814 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [ 7 0 R 9 0 R 11 0 R 13 0 R 15 0 R 17 0 R 19 0 R 21 0 R 23 0 R 25 0 R ] /Count 10 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Length 5615 >>
+stream
+q 0.60 w 0.06 0.23 0.24 rg 0.0 662.0 595.0 180.0 re f Q
+q 0.60 w 0.05 0.49 0.48 rg 0.0 656.0 595.0 6.0 re f Q
+BT /F2 11.0 Tf 0.68 0.88 0.87 rg 1 0 0 1 50.0 784.0 Tm (NORDWERK AUTOMATION GMBH) Tj ET
+BT /F2 22.0 Tf 1.00 1.00 1.00 rg 1 0 0 1 50.0 746.0 Tm (Technisches Betriebshandbuch:) Tj ET
+BT /F2 20.0 Tf 1.00 1.00 1.00 rg 1 0 0 1 50.0 716.0 Tm (Werkstoffanlage Helios-9 \(Revision 4.7\)) Tj ET
+BT /F1 11.5 Tf 0.86 0.94 0.94 rg 1 0 0 1 50.0 686.0 Tm (Betrieb, Diagnose, Wartung, Zugriffsrollen und Not-Aus-Verfahren) Tj ET
+q 0.60 w 0.06 0.23 0.24 rg 50.0 600.0 495.0 20.0 re f Q
+BT /F2 9.5 Tf 1.00 1.00 1.00 rg 1 0 0 1 55.0 606.5 Tm (Dokumentmerkmal) Tj ET
+BT /F2 9.5 Tf 1.00 1.00 1.00 rg 1 0 0 1 225.0 606.5 Tm (Angabe) Tj ET
+q 0.45 w 1.00 1.00 1.00 rg 0.82 0.85 0.87 RG 50.0 579.2 495.0 20.8 re B Q
+BT /F2 9.5 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 587.5 Tm (Dokumenten-ID) Tj ET
+BT /F1 9.5 Tf 0.10 0.12 0.14 rg 1 0 0 1 225.0 587.5 Tm (NW-H9-2026-47) Tj ET
+q 0.45 w 0.97 0.98 0.98 rg 0.82 0.85 0.87 RG 50.0 558.3 495.0 20.8 re B Q
+BT /F2 9.5 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 566.7 Tm (Anlagentyp) Tj ET
+BT /F1 9.5 Tf 0.10 0.12 0.14 rg 1 0 0 1 225.0 566.7 Tm (Werkstoffanlage Helios-9 \(Baureihe H9-M4, Revision 4.7\)) Tj ET
+q 0.45 w 1.00 1.00 1.00 rg 0.82 0.85 0.87 RG 50.0 537.5 495.0 20.8 re B Q
+BT /F2 9.5 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 545.8 Tm (Hersteller) Tj ET
+BT /F1 9.5 Tf 0.10 0.12 0.14 rg 1 0 0 1 225.0 545.8 Tm (Nordwerk Automation GmbH, Industriering 42, 24941 Flensburg) Tj ET
+q 0.45 w 0.97 0.98 0.98 rg 0.82 0.85 0.87 RG 50.0 516.7 495.0 20.8 re B Q
+BT /F2 9.5 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 525.0 Tm (Freigabedatum) Tj ET
+BT /F1 9.5 Tf 0.10 0.12 0.14 rg 1 0 0 1 225.0 525.0 Tm (14.11.2026) Tj ET
+q 0.45 w 1.00 1.00 1.00 rg 0.82 0.85 0.87 RG 50.0 495.9 495.0 20.8 re B Q
+BT /F2 9.5 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 504.2 Tm (Verantwortliche Leitung) Tj ET
+BT /F1 9.5 Tf 0.10 0.12 0.14 rg 1 0 0 1 225.0 504.2 Tm (Dr. Katrin Lehner \(Leitung Anlagentechnik & Sicherheit\)) Tj ET
+q 0.45 w 0.97 0.98 0.98 rg 0.82 0.85 0.87 RG 50.0 475.0 495.0 20.8 re B Q
+BT /F2 9.5 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 483.4 Tm (Geltungsbereich) Tj ET
+BT /F1 9.5 Tf 0.10 0.12 0.14 rg 1 0 0 1 225.0 483.4 Tm (Station\344rer Drei-Zonen-Prozessbetrieb, Halle Nord & Pilotwerke) Tj ET
+q 0.45 w 1.00 1.00 1.00 rg 0.82 0.85 0.87 RG 50.0 454.2 495.0 20.8 re B Q
+BT /F2 9.5 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 462.5 Tm (Dokumentstatus) Tj ET
+BT /F1 9.5 Tf 0.10 0.12 0.14 rg 1 0 0 1 225.0 462.5 Tm (Verbindliche Betriebsfreigabe - Revision 4.7 ersetzt Revision 4.6) Tj ET
+q 0.60 w 0.95 0.97 0.97 rg 0.80 0.86 0.86 RG 50.0 341.2 495.0 101.0 re B Q
+q 0.60 w 0.05 0.49 0.48 rg 50.0 341.2 3.5 101.0 re f Q
+BT /F2 10.0 Tf 0.06 0.23 0.24 rg 1 0 0 1 62.0 425.2 Tm (Verbindlicher Sicherheitshinweis) Tj ET
+BT /F1 9.4 Tf 0.10 0.12 0.14 rg 1 0 0 1 62.0 410.2 Tm (Dieses Betriebshandbuch \(Dokument-ID NW-H9-2026-47\) ist Bestandteil der Werkstoffanlage Helios-9) Tj ET
+BT /F1 9.4 Tf 0.10 0.12 0.14 rg 1 0 0 1 62.0 396.8 Tm (und muss jederzeit am Leitstand griffbereit vorliegen. Eingriffe in thermische Zonen, Ventile oder) Tj ET
+BT /F1 9.4 Tf 0.10 0.12 0.14 rg 1 0 0 1 62.0 383.4 Tm (das Steuerbus-Netzwerk d\374rfen ausschlie\337lich durch autorisierte Rollen gem\344\337 Abschnitt 6 erfolgen.) Tj ET
+BT /F1 9.4 Tf 0.10 0.12 0.14 rg 1 0 0 1 62.0 370.0 Tm (Bei unmittelbarer Gefahr f\374r Personen oder Anlage ist unverz\374glich die Not-Aus-Sequenz nach) Tj ET
+BT /F1 9.4 Tf 0.10 0.12 0.14 rg 1 0 0 1 62.0 356.6 Tm (Abschnitt 7 auszuf\374hren und der Werksschutz unter Durchwahl 4409 zu informieren.) Tj ET
+BT /F2 11.5 Tf 0.06 0.23 0.24 rg 1 0 0 1 50.0 317.2 Tm (\304nderungsnachweis \(Revision 4.7\)) Tj ET
+q 0.60 w 0.06 0.23 0.24 rg 50.0 290.2 495.0 20.0 re f Q
+BT /F2 8.6 Tf 1.00 1.00 1.00 rg 1 0 0 1 55.0 296.7 Tm (Revision) Tj ET
+BT /F2 8.6 Tf 1.00 1.00 1.00 rg 1 0 0 1 113.0 296.7 Tm (Datum) Tj ET
+BT /F2 8.6 Tf 1.00 1.00 1.00 rg 1 0 0 1 185.0 296.7 Tm (Verantwortlich) Tj ET
+BT /F2 8.6 Tf 1.00 1.00 1.00 rg 1 0 0 1 303.0 296.7 Tm (Wesentliche \304nderung) Tj ET
+q 0.45 w 1.00 1.00 1.00 rg 0.82 0.85 0.87 RG 50.0 270.6 495.0 19.6 re B Q
+BT /F2 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 277.7 Tm (4.5) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 113.0 277.7 Tm (09.02.2026) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 185.0 277.7 Tm (Dr. Katrin Lehner) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 303.0 277.7 Tm (Aufnahme Telemetrie-VLAN 412 und Watchdog WD-3) Tj ET
+q 0.45 w 0.97 0.98 0.98 rg 0.82 0.85 0.87 RG 50.0 251.0 495.0 19.6 re B Q
+BT /F2 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 258.1 Tm (4.6) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 113.0 258.1 Tm (17.07.2026) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 185.0 258.1 Tm (M. Lindner) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 303.0 258.1 Tm (Anpassung K\374hlmittel-Mindestdurchfluss auf 42,5 l/min) Tj ET
+q 0.45 w 1.00 1.00 1.00 rg 0.82 0.85 0.87 RG 50.0 219.8 495.0 31.2 re B Q
+BT /F2 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 238.5 Tm (4.7) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 113.0 238.5 Tm (14.11.2026) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 185.0 238.5 Tm (Dr. Katrin Lehner) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 303.0 238.5 Tm (Aktualisierte Ersatzteilpreise \(NW-88412/NW-88501\),) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 303.0 226.9 Tm (CAL-7) Tj ET
+q 0.60 w 0.72 0.76 0.80 RG 50.0 48.0 m 545.0 48.0 l S Q
+BT /F1 8.5 Tf 0.35 0.38 0.42 rg 1 0 0 1 50.0 34.0 Tm (Nordwerk Automation GmbH | kontakt@nordwerk-automation.invalid | NW-H9-2026-47) Tj ET
+BT /F1 8.5 Tf 0.35 0.38 0.42 rg 1 0 0 1 473.0 34.0 Tm (Seite 1 von 10) Tj ET
+endstream
+endobj
+7 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 6 0 R >>
+endobj
+8 0 obj
+<< /Length 6460 >>
+stream
+BT /F1 8.5 Tf 0.35 0.38 0.42 rg 1 0 0 1 50.0 806.0 Tm (Nordwerk Automation GmbH | Werkstoffanlage Helios-9 \(Rev. 4.7\)) Tj ET
+BT /F3 8.5 Tf 0.35 0.38 0.42 rg 1 0 0 1 405.0 806.0 Tm (Dok.-Nr.: NW-H9-2026-47) Tj ET
+q 0.60 w 0.72 0.76 0.80 RG 50.0 798.0 m 545.0 798.0 l S Q
+q 0.60 w 0.72 0.76 0.80 RG 50.0 48.0 m 545.0 48.0 l S Q
+BT /F1 8.5 Tf 0.35 0.38 0.42 rg 1 0 0 1 50.0 34.0 Tm (Inhaltsverzeichnis) Tj ET
+BT /F1 8.5 Tf 0.35 0.38 0.42 rg 1 0 0 1 473.0 34.0 Tm (Seite 2 von 10) Tj ET
+BT /F2 15.0 Tf 0.06 0.23 0.24 rg 1 0 0 1 50.0 768.0 Tm (Inhaltsverzeichnis) Tj ET
+q 1.20 w 0.05 0.49 0.48 RG 50.0 761.0 m 545.0 761.0 l S Q
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 745.0 Tm (Das vorliegende Handbuch gliedert sich in sieben operative Abschnitte sowie zwei Anh\344nge mit) Tj ET
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 731.1 Tm (verbindlichen Bestellnummern und Pr\374fprotokollen. Alle genannten Grenzwerte gelten ausschlie\337lich f\374r) Tj ET
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 717.2 Tm (die Werkstoffanlage Helios-9 ab Revision 4.7.) Tj ET
+q 0.60 w 0.06 0.23 0.24 rg 50.0 683.3 495.0 20.0 re f Q
+BT /F2 9.1 Tf 1.00 1.00 1.00 rg 1 0 0 1 55.0 689.8 Tm (Abschnitt) Tj ET
+BT /F2 9.1 Tf 1.00 1.00 1.00 rg 1 0 0 1 133.0 689.8 Tm (Titel / Inhalt) Tj ET
+BT /F2 9.1 Tf 1.00 1.00 1.00 rg 1 0 0 1 485.0 689.8 Tm (Seite) Tj ET
+q 0.45 w 1.00 1.00 1.00 rg 0.82 0.85 0.87 RG 50.0 663.0 495.0 20.3 re B Q
+BT /F2 9.1 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 670.8 Tm (Titelseite) Tj ET
+BT /F1 9.1 Tf 0.10 0.12 0.14 rg 1 0 0 1 133.0 670.8 Tm (Dokumentdaten \(NW-H9-2026-47\), Freigabe 14.11.2026, Dr. Katrin Lehner) Tj ET
+BT /F1 9.1 Tf 0.10 0.12 0.14 rg 1 0 0 1 485.0 670.8 Tm (Seite 1) Tj ET
+q 0.45 w 0.97 0.98 0.98 rg 0.82 0.85 0.87 RG 50.0 642.7 495.0 20.3 re B Q
+BT /F2 9.1 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 650.5 Tm (Inhalt) Tj ET
+BT /F1 9.1 Tf 0.10 0.12 0.14 rg 1 0 0 1 133.0 650.5 Tm (Inhaltsverzeichnis und Dokumentstruktur) Tj ET
+BT /F1 9.1 Tf 0.10 0.12 0.14 rg 1 0 0 1 485.0 650.5 Tm (Seite 2) Tj ET
+q 0.45 w 1.00 1.00 1.00 rg 0.82 0.85 0.87 RG 50.0 622.4 495.0 20.3 re B Q
+BT /F2 9.1 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 630.2 Tm (Abschnitt 1) Tj ET
+BT /F1 9.1 Tf 0.10 0.12 0.14 rg 1 0 0 1 133.0 630.2 Tm (Anlagen\374bersicht, Prozessaufbau und Betriebsarten der Helios-9) Tj ET
+BT /F1 9.1 Tf 0.10 0.12 0.14 rg 1 0 0 1 485.0 630.2 Tm (Seite 3) Tj ET
+q 0.45 w 0.97 0.98 0.98 rg 0.82 0.85 0.87 RG 50.0 589.8 495.0 32.6 re B Q
+BT /F2 9.1 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 609.9 Tm (Abschnitt 2) Tj ET
+BT /F1 9.1 Tf 0.10 0.12 0.14 rg 1 0 0 1 133.0 609.9 Tm (Netzwerk- und Telemetrie-Ports \(TCP 17483, UDP 17491, Relay 17504, VLAN) Tj ET
+BT /F1 9.1 Tf 0.10 0.12 0.14 rg 1 0 0 1 133.0 597.6 Tm (412\)) Tj ET
+BT /F1 9.1 Tf 0.10 0.12 0.14 rg 1 0 0 1 485.0 609.9 Tm (Seite 3) Tj ET
+q 0.45 w 1.00 1.00 1.00 rg 0.82 0.85 0.87 RG 50.0 569.5 495.0 20.3 re B Q
+BT /F2 9.1 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 577.3 Tm (Abschnitt 3) Tj ET
+BT /F1 9.1 Tf 0.10 0.12 0.14 rg 1 0 0 1 133.0 577.3 Tm (Betriebsgrenzen: Thermische Zonen Alpha/Beta/Gamma, K\374hlung und Druck) Tj ET
+BT /F1 9.1 Tf 0.10 0.12 0.14 rg 1 0 0 1 485.0 577.3 Tm (Seite 4) Tj ET
+q 0.45 w 0.97 0.98 0.98 rg 0.82 0.85 0.87 RG 50.0 549.3 495.0 20.3 re B Q
+BT /F2 9.1 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 557.0 Tm (Abschnitt 4) Tj ET
+BT /F1 9.1 Tf 0.10 0.12 0.14 rg 1 0 0 1 133.0 557.0 Tm (Fehlercodes und St\366rungsbehebung \(ERR-492-K, ERR-608-M, ERR-715-T u. a.\)) Tj ET
+BT /F1 9.1 Tf 0.10 0.12 0.14 rg 1 0 0 1 485.0 557.0 Tm (Seiten 5-6) Tj ET
+q 0.45 w 1.00 1.00 1.00 rg 0.82 0.85 0.87 RG 50.0 529.0 495.0 20.3 re B Q
+BT /F2 9.1 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 536.8 Tm (Abschnitt 5) Tj ET
+BT /F1 9.1 Tf 0.10 0.12 0.14 rg 1 0 0 1 133.0 536.8 Tm (Wartungsplan: t\344glich, w\366chentlich, quartalsweise \(HEPA-H9-340\), j\344hrlich) Tj ET
+BT /F1 9.1 Tf 0.10 0.12 0.14 rg 1 0 0 1 485.0 536.8 Tm (Seite 7) Tj ET
+q 0.45 w 0.97 0.98 0.98 rg 0.82 0.85 0.87 RG 50.0 508.7 495.0 20.3 re B Q
+BT /F2 9.1 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 516.5 Tm (Abschnitt 6) Tj ET
+BT /F1 9.1 Tf 0.10 0.12 0.14 rg 1 0 0 1 133.0 516.5 Tm (Sicherheit, Zugriffsrollen \(4 Rollen\), Token-Laufzeit und lokale Logs) Tj ET
+BT /F1 9.1 Tf 0.10 0.12 0.14 rg 1 0 0 1 485.0 516.5 Tm (Seite 8) Tj ET
+q 0.45 w 1.00 1.00 1.00 rg 0.82 0.85 0.87 RG 50.0 476.1 495.0 32.6 re B Q
+BT /F2 9.1 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 496.2 Tm (Abschnitt 7) Tj ET
+BT /F1 9.1 Tf 0.10 0.12 0.14 rg 1 0 0 1 133.0 496.2 Tm (Not-Aus-Sequenz \(5 Schritte\), Meldekette \(4409\) und Pr\374fprotokoll) Tj ET
+BT /F1 9.1 Tf 0.10 0.12 0.14 rg 1 0 0 1 133.0 483.9 Tm (FORM-H9-NOT) Tj ET
+BT /F1 9.1 Tf 0.10 0.12 0.14 rg 1 0 0 1 485.0 496.2 Tm (Seite 9) Tj ET
+q 0.45 w 0.97 0.98 0.98 rg 0.82 0.85 0.87 RG 50.0 455.8 495.0 20.3 re B Q
+BT /F2 9.1 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 463.6 Tm (Anhang A) Tj ET
+BT /F1 9.1 Tf 0.10 0.12 0.14 rg 1 0 0 1 133.0 463.6 Tm (Ersatzteile, Artikelnummern \(NW-88412, NW-88501\), Preise und Lieferzeiten) Tj ET
+BT /F1 9.1 Tf 0.10 0.12 0.14 rg 1 0 0 1 485.0 463.6 Tm (Seite 10) Tj ET
+q 0.45 w 1.00 1.00 1.00 rg 0.82 0.85 0.87 RG 50.0 435.5 495.0 20.3 re B Q
+BT /F2 9.1 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 443.3 Tm (Anhang B) Tj ET
+BT /F1 9.1 Tf 0.10 0.12 0.14 rg 1 0 0 1 133.0 443.3 Tm (Querverweise, mitgeltende Formulare und Ersatzteil-Bestellkontakt) Tj ET
+BT /F1 9.1 Tf 0.10 0.12 0.14 rg 1 0 0 1 485.0 443.3 Tm (Seite 10) Tj ET
+BT /F2 11.5 Tf 0.06 0.23 0.24 rg 1 0 0 1 50.0 407.5 Tm (Kurz\374bersicht der Kennzeichnungen in diesem Dokument) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 56.0 392.5 Tm (- Grenzwerte: Alle Temperatur-, Druck- und Durchflusswerte sind verbindliche Abschalt- bzw.) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 64.0 379.1 Tm (Sollgrenzen.) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 56.0 363.2 Tm (- Ventil- und Pumpenk\374rzel: Kennungen wie V-04, V-19, P-2B und WD-3 entsprechen den gravierten) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 64.0 349.7 Tm (Schildern am Schaltschrank.) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 56.0 333.8 Tm (- Protokollpflicht: Jede Abweichung au\337erhalb der Nennbereiche sowie jeder Not-Aus ist im lokalen) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 64.0 320.3 Tm (Pr\374fprotokoll zu vermerken.) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 56.0 304.4 Tm (- Verantwortlichkeit: Technische R\374ckfragen zur Revision 4.7 richten sich an die Leitung) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 64.0 291.0 Tm (Anlagentechnik \(Dr. Katrin Lehner\).) Tj ET
+endstream
+endobj
+9 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 8 0 R >>
+endobj
+10 0 obj
+<< /Length 6106 >>
+stream
+BT /F1 8.5 Tf 0.35 0.38 0.42 rg 1 0 0 1 50.0 806.0 Tm (Nordwerk Automation GmbH | Werkstoffanlage Helios-9 \(Rev. 4.7\)) Tj ET
+BT /F3 8.5 Tf 0.35 0.38 0.42 rg 1 0 0 1 405.0 806.0 Tm (Dok.-Nr.: NW-H9-2026-47) Tj ET
+q 0.60 w 0.72 0.76 0.80 RG 50.0 798.0 m 545.0 798.0 l S Q
+q 0.60 w 0.72 0.76 0.80 RG 50.0 48.0 m 545.0 48.0 l S Q
+BT /F1 8.5 Tf 0.35 0.38 0.42 rg 1 0 0 1 50.0 34.0 Tm (Abschnitt 1 & 2: Anlagen\374bersicht und Netzwerk-Schnittstellen) Tj ET
+BT /F1 8.5 Tf 0.35 0.38 0.42 rg 1 0 0 1 473.0 34.0 Tm (Seite 3 von 10) Tj ET
+BT /F2 15.0 Tf 0.06 0.23 0.24 rg 1 0 0 1 50.0 768.0 Tm (1. Anlagen\374bersicht und Betriebsarten) Tj ET
+q 1.20 w 0.05 0.49 0.48 RG 50.0 761.0 m 545.0 761.0 l S Q
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 745.0 Tm (Die Werkstoffanlage Helios-9 \(Baureihe H9-M4\) dient der kontinuierlichen thermischen Verg\374tung von) Tj ET
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 731.1 Tm (Verbundwerkstoffen im geschlossenen Schutzgas- und K\374hlkreislauf. Die Anlage verf\374gt \374ber drei) Tj ET
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 717.2 Tm (getrennt geregelte Temperaturzonen \(Zone Alpha, Zone Beta und Zone Gamma\), eine redundante) Tj ET
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 703.3 Tm (K\374hlmittelversorgung \(Hauptpumpe P-2A und Ersatzpumpe P-2B\) sowie eine abgesetzte Leitstandsteuerung.) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 56.0 685.3 Tm (- Nennleistung und Versorgung: 118 kW bei 400 V Drehstrom \(50 Hz\), Absicherung 3 x 200 A tr\344ge.) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 56.0 669.4 Tm (- Regelbetrieb \(AUTO-9\): Vollautomatische F\374hrung aller drei Zonen mit aktiver) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 64.0 656.0 Tm (Telemetrie\374berwachung.) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 56.0 640.0 Tm (- Notlaufbetrieb \(REDUCED-40\): Leistungsbegrenzung auf max. 40% Last bei Umschaltung auf Ersatzpumpe) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 64.0 626.6 Tm (P-2B.) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 56.0 610.6 Tm (- Kalibriermodus \(CAL-7\): Gesperrter Heizbetrieb zum Nullpunktabgleich der Drucksensoren bei) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 64.0 597.2 Tm (geschlossenem Ventil V-19.) Tj ET
+BT /F2 15.0 Tf 0.06 0.23 0.24 rg 1 0 0 1 50.0 569.3 Tm (2. Netzwerk- und Telemetrie-Ports) Tj ET
+q 1.20 w 0.05 0.49 0.48 RG 50.0 562.3 m 545.0 562.3 l S Q
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 546.3 Tm (Die Kommunikation zwischen SPS-Rack, Leitstand und Sicherheitsrelais l\344uft strikt segmentiert im) Tj ET
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 532.3 Tm (dedizierten Anlagennetz VLAN 412 \(Subnetz 10.41.20.0/24, Gateway 10.41.20.1\). Eine direkte Verbindung) Tj ET
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 518.4 Tm (zum B\374ro- oder Internet-Segment ist untersagt. Die maximal zul\344ssige Paketlaufzeit zwischen SPS und) Tj ET
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 504.5 Tm (Leitstand betr\344gt Max. Latenz 18 ms; bei \334berschreitung \374ber mehr als 3 Sekunden l\366st der) Tj ET
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 490.6 Tm (Telemetrie-Watchdog WD-3 den Fehlercode ERR-715-T aus.) Tj ET
+q 0.60 w 0.06 0.23 0.24 rg 50.0 460.7 495.0 20.0 re f Q
+BT /F2 8.9 Tf 1.00 1.00 1.00 rg 1 0 0 1 55.0 467.2 Tm (Dienst / Schnittstelle) Tj ET
+BT /F2 8.9 Tf 1.00 1.00 1.00 rg 1 0 0 1 160.0 467.2 Tm (Protokoll & Port) Tj ET
+BT /F2 8.9 Tf 1.00 1.00 1.00 rg 1 0 0 1 248.0 467.2 Tm (Netzsegment) Tj ET
+BT /F2 8.9 Tf 1.00 1.00 1.00 rg 1 0 0 1 316.0 467.2 Tm (Funktion und Grenzwert) Tj ET
+q 0.45 w 1.00 1.00 1.00 rg 0.82 0.85 0.87 RG 50.0 428.6 495.0 32.0 re B Q
+BT /F2 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 448.2 Tm (Steuerbus) Tj ET
+BT /F1 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 160.0 448.2 Tm (TCP 17483) Tj ET
+BT /F1 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 248.0 448.2 Tm (VLAN 412) Tj ET
+BT /F1 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 316.0 448.2 Tm (Zyklische Sollwert- und Ventilbefehle \(SPS <->) Tj ET
+BT /F1 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 316.0 436.2 Tm (Leitstand\)) Tj ET
+q 0.45 w 0.97 0.98 0.98 rg 0.82 0.85 0.87 RG 50.0 396.6 495.0 32.0 re B Q
+BT /F2 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 416.1 Tm (Diagnose) Tj ET
+BT /F1 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 160.0 416.1 Tm (UDP 17491) Tj ET
+BT /F1 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 248.0 416.1 Tm (VLAN 412) Tj ET
+BT /F1 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 316.0 416.1 Tm (Sensor-Rohdaten, Temperatur-Streams,) Tj ET
+BT /F1 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 316.0 404.1 Tm (Drift-Telemetrie \(10 Hz\)) Tj ET
+q 0.45 w 1.00 1.00 1.00 rg 0.82 0.85 0.87 RG 50.0 364.6 495.0 32.0 re B Q
+BT /F2 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 384.1 Tm (Not-Aus-Relay) Tj ET
+BT /F1 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 160.0 384.1 Tm (TCP 17504) Tj ET
+BT /F1 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 248.0 384.1 Tm (VLAN 412) Tj ET
+BT /F1 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 316.0 384.1 Tm (Redundanter Sicherheits-Heartbeat und) Tj ET
+BT /F1 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 316.0 372.1 Tm (Abschaltquittung \(17504\)) Tj ET
+q 0.45 w 0.97 0.98 0.98 rg 0.82 0.85 0.87 RG 50.0 344.6 495.0 20.0 re B Q
+BT /F2 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 352.1 Tm (Latenz-\334berwachung) Tj ET
+BT /F1 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 160.0 352.1 Tm (ICMP / Watchdog) Tj ET
+BT /F1 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 248.0 352.1 Tm (VLAN 412) Tj ET
+BT /F1 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 316.0 352.1 Tm (Max. Latenz 18 ms; Watchdog WD-3 pr\374ft alle 500 ms) Tj ET
+q 0.60 w 0.95 0.97 0.97 rg 0.80 0.86 0.86 RG 50.0 266.4 495.0 74.2 re B Q
+q 0.60 w 0.05 0.49 0.48 rg 50.0 266.4 3.5 74.2 re f Q
+BT /F2 10.0 Tf 0.06 0.23 0.24 rg 1 0 0 1 62.0 323.6 Tm (Firewall- und Switch-Vorgabe \(VLAN 412\)) Tj ET
+BT /F1 9.4 Tf 0.10 0.12 0.14 rg 1 0 0 1 62.0 308.6 Tm (Auf dem Hallenswitch SW412 \(Port SW412-P08 f\374r SPS, Port SW412-P12 f\374r Leitstand\) d\374rfen) Tj ET
+BT /F1 9.4 Tf 0.10 0.12 0.14 rg 1 0 0 1 62.0 295.2 Tm (ausschlie\337lich Steuerbus TCP 17483, Diagnose UDP 17491 und Not-Aus-Relay 17504 freigegeben sein.) Tj ET
+BT /F1 9.4 Tf 0.10 0.12 0.14 rg 1 0 0 1 62.0 281.8 Tm (Unbekannte Ports werden verworfen und im lokalen Sicherheitslog protokolliert.) Tj ET
+endstream
+endobj
+11 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 10 0 R >>
+endobj
+12 0 obj
+<< /Length 6461 >>
+stream
+BT /F1 8.5 Tf 0.35 0.38 0.42 rg 1 0 0 1 50.0 806.0 Tm (Nordwerk Automation GmbH | Werkstoffanlage Helios-9 \(Rev. 4.7\)) Tj ET
+BT /F3 8.5 Tf 0.35 0.38 0.42 rg 1 0 0 1 405.0 806.0 Tm (Dok.-Nr.: NW-H9-2026-47) Tj ET
+q 0.60 w 0.72 0.76 0.80 RG 50.0 798.0 m 545.0 798.0 l S Q
+q 0.60 w 0.72 0.76 0.80 RG 50.0 48.0 m 545.0 48.0 l S Q
+BT /F1 8.5 Tf 0.35 0.38 0.42 rg 1 0 0 1 50.0 34.0 Tm (Abschnitt 3: Betriebsgrenzen und Prozessparameter) Tj ET
+BT /F1 8.5 Tf 0.35 0.38 0.42 rg 1 0 0 1 473.0 34.0 Tm (Seite 4 von 10) Tj ET
+BT /F2 15.0 Tf 0.06 0.23 0.24 rg 1 0 0 1 50.0 768.0 Tm (3. Betriebsgrenzen der Werkstoffanlage Helios-9) Tj ET
+q 1.20 w 0.05 0.49 0.48 RG 50.0 761.0 m 545.0 761.0 l S Q
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 745.0 Tm (F\374r einen reproduzierbaren Werkstoffdurchlauf m\374ssen die Temperaturen der drei thermischen Zonen, der) Tj ET
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 731.1 Tm (K\374hlmitteldurchfluss sowie der Systemdruck innerhalb der nachstehenden Grenzen gehalten werden. Das) Tj ET
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 717.2 Tm (\334berschreiten einer Abschaltgrenze l\366st automatisch eine Sicherheitsabschaltung aus.) Tj ET
+q 0.60 w 0.06 0.23 0.24 rg 50.0 687.3 495.0 20.0 re f Q
+BT /F2 8.9 Tf 1.00 1.00 1.00 rg 1 0 0 1 55.0 693.8 Tm (Parameter / Baugruppe) Tj ET
+BT /F2 8.9 Tf 1.00 1.00 1.00 rg 1 0 0 1 190.0 693.8 Tm (Zul\344ssiger Betriebsbereich) Tj ET
+BT /F2 8.9 Tf 1.00 1.00 1.00 rg 1 0 0 1 305.0 693.8 Tm (Nennwert) Tj ET
+BT /F2 8.9 Tf 1.00 1.00 1.00 rg 1 0 0 1 380.0 693.8 Tm (Warn- / Abschaltgrenze) Tj ET
+q 0.45 w 1.00 1.00 1.00 rg 0.82 0.85 0.87 RG 50.0 667.2 495.0 20.0 re B Q
+BT /F2 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 674.8 Tm (Zone Alpha \(Vorw\344rmung\)) Tj ET
+BT /F1 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 190.0 674.8 Tm (145\226162 \260C) Tj ET
+BT /F1 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 305.0 674.8 Tm (154 \260C) Tj ET
+BT /F1 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 380.0 674.8 Tm (Warnung 165 \260C / Abschaltung 170 \260C) Tj ET
+q 0.45 w 0.97 0.98 0.98 rg 0.82 0.85 0.87 RG 50.0 647.2 495.0 20.0 re B Q
+BT /F2 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 654.7 Tm (Zone Beta \(Hauptreaktion\)) Tj ET
+BT /F1 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 190.0 654.7 Tm (210\226228 \260C) Tj ET
+BT /F1 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 305.0 654.7 Tm (219 \260C) Tj ET
+BT /F1 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 380.0 654.7 Tm (Warnung 232 \260C / Abschaltung 238 \260C) Tj ET
+q 0.45 w 1.00 1.00 1.00 rg 0.82 0.85 0.87 RG 50.0 627.2 495.0 20.0 re B Q
+BT /F2 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 634.7 Tm (Zone Gamma \(Nachk\374hlung\)) Tj ET
+BT /F1 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 190.0 634.7 Tm (88\22694 \260C) Tj ET
+BT /F1 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 305.0 634.7 Tm (91 \260C) Tj ET
+BT /F1 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 380.0 634.7 Tm (Warnung 97 \260C / Abschaltung 102 \260C) Tj ET
+q 0.45 w 0.97 0.98 0.98 rg 0.82 0.85 0.87 RG 50.0 595.2 495.0 32.0 re B Q
+BT /F2 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 614.7 Tm (K\374hlmitteldurchfluss) Tj ET
+BT /F1 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 190.0 614.7 Tm (min. 42,5 l/min) Tj ET
+BT /F1 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 305.0 614.7 Tm (51,0 l/min) Tj ET
+BT /F1 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 380.0 614.7 Tm (Alarm < 44,0 l/min / Abschaltung <) Tj ET
+BT /F1 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 380.0 602.7 Tm (42,5 l/min) Tj ET
+q 0.45 w 1.00 1.00 1.00 rg 0.82 0.85 0.87 RG 50.0 563.1 495.0 32.0 re B Q
+BT /F2 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 582.7 Tm (Systemdruck Prozesskammer) Tj ET
+BT /F1 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 190.0 582.7 Tm (4,2\2265,6 bar) Tj ET
+BT /F1 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 305.0 582.7 Tm (4,9 bar) Tj ET
+BT /F1 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 380.0 582.7 Tm (Druckabschaltung bei 6,8 bar) Tj ET
+BT /F1 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 380.0 570.7 Tm (\(Sofortstopp\)) Tj ET
+q 0.45 w 0.97 0.98 0.98 rg 0.82 0.85 0.87 RG 50.0 531.1 495.0 32.0 re B Q
+BT /F2 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 550.6 Tm (Prozess-Differenzdruck) Tj ET
+BT /F2 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 538.6 Tm (Filter) Tj ET
+BT /F1 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 190.0 550.6 Tm (0,10\2260,45 bar) Tj ET
+BT /F1 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 305.0 550.6 Tm (0,22 bar) Tj ET
+BT /F1 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 380.0 550.6 Tm (Filterwechsel HEPA-H9-340 ab 0,55) Tj ET
+BT /F1 8.9 Tf 0.10 0.12 0.14 rg 1 0 0 1 380.0 538.6 Tm (bar) Tj ET
+BT /F2 11.5 Tf 0.06 0.23 0.24 rg 1 0 0 1 50.0 513.1 Tm (3.1 Thermische F\374hrung und Aufheizrampen) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 56.0 498.1 Tm (- Vorw\344rmphase: Beim Kaltstart werden Zone Alpha \(145\226162 \260C\) und Zone Gamma \(88\22694 \260C\) zuerst) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 64.0 484.7 Tm (stabilisiert; die Aufheizrampe betr\344gt maximal 6,0 \260C/min \(Dauer ca. 24 Minuten\).) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 56.0 468.7 Tm (- Hochtemperatur-Zone Beta: Zone Beta \(210\226228 \260C\) darf erst zugeschaltet werden, wenn der) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 64.0 455.3 Tm (K\374hlmitteldurchfluss stabil \374ber 42,5 l/min liegt und Sensor S-Beta-99 keinen Drift meldet.) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 56.0 439.4 Tm (- Druck\374berwachung: Die mechanische und elektronische Druckabschaltung greift zwingend bei 6,8 bar.) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 64.0 425.9 Tm (Nach einer Druckabschaltung ist das Pr\374fprotokoll FORM-H9-NOT auszuf\374llen.) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 56.0 410.0 Tm (- Abk\374hlrampe: Im regul\344ren Abschaltbetrieb darf Zone Beta mit h\366chstens 4,5 \260C/min abgek\374hlt) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 64.0 396.5 Tm (werden, um thermische Spannungen an den Flanschverbindungen \(Drehmoment 48 Nm\) zu vermeiden.) Tj ET
+q 0.60 w 0.95 0.97 0.97 rg 0.80 0.86 0.86 RG 50.0 308.4 495.0 74.2 re B Q
+q 0.60 w 0.05 0.49 0.48 rg 50.0 308.4 3.5 74.2 re f Q
+BT /F2 10.0 Tf 0.06 0.23 0.24 rg 1 0 0 1 62.0 365.6 Tm (Hinweis zu K\374hlmittel-Mindestdurchfluss und Notlauf) Tj ET
+BT /F1 9.4 Tf 0.10 0.12 0.14 rg 1 0 0 1 62.0 350.6 Tm (F\344llt die Hauptpumpe P-2A aus oder sinkt der K\374hlmitteldurchfluss unter 42,5 l/min, darf die Anlage) Tj ET
+BT /F1 9.4 Tf 0.10 0.12 0.14 rg 1 0 0 1 62.0 337.2 Tm (nicht im Volllastbetrieb weitergef\374hrt werden. Bei Ausfall von K\374hlmittelpumpe B gilt das Verfahren) Tj ET
+BT /F1 9.4 Tf 0.10 0.12 0.14 rg 1 0 0 1 62.0 323.8 Tm (unter Fehlercode ERR-608-M \(Umschaltventil V-04, Ersatzpumpe P-2B, max. 40% Last\).) Tj ET
+endstream
+endobj
+13 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 12 0 R >>
+endobj
+14 0 obj
+<< /Length 7499 >>
+stream
+BT /F1 8.5 Tf 0.35 0.38 0.42 rg 1 0 0 1 50.0 806.0 Tm (Nordwerk Automation GmbH | Werkstoffanlage Helios-9 \(Rev. 4.7\)) Tj ET
+BT /F3 8.5 Tf 0.35 0.38 0.42 rg 1 0 0 1 405.0 806.0 Tm (Dok.-Nr.: NW-H9-2026-47) Tj ET
+q 0.60 w 0.72 0.76 0.80 RG 50.0 798.0 m 545.0 798.0 l S Q
+q 0.60 w 0.72 0.76 0.80 RG 50.0 48.0 m 545.0 48.0 l S Q
+BT /F1 8.5 Tf 0.35 0.38 0.42 rg 1 0 0 1 50.0 34.0 Tm (Abschnitt 4: Fehlercodes und St\366rungsbehebung \(Teil 1\)) Tj ET
+BT /F1 8.5 Tf 0.35 0.38 0.42 rg 1 0 0 1 473.0 34.0 Tm (Seite 5 von 10) Tj ET
+BT /F2 15.0 Tf 0.06 0.23 0.24 rg 1 0 0 1 50.0 768.0 Tm (4. Fehlercodes und St\366rungsbehebung) Tj ET
+q 1.20 w 0.05 0.49 0.48 RG 50.0 761.0 m 545.0 761.0 l S Q
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 745.0 Tm (St\366rungen der Werkstoffanlage Helios-9 werden am Leitstand und im lokalen Protokoll mit einem) Tj ET
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 731.1 Tm (eindeutigen Fehlercode im Format ERR-NNN-X angezeigt. Der Endbuchstabe bezeichnet die betroffene) Tj ET
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 717.2 Tm (Dom\344ne: K = Kalibrierung/Sensorik, M = Mechanik/Hydraulik, T = Telemetrie/Netzwerk, A =) Tj ET
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 703.3 Tm (Antrieb/Heizung.) Tj ET
+q 0.60 w 0.06 0.23 0.24 rg 50.0 673.3 495.0 20.0 re f Q
+BT /F2 8.6 Tf 1.00 1.00 1.00 rg 1 0 0 1 55.0 679.8 Tm (Fehlercode) Tj ET
+BT /F2 8.6 Tf 1.00 1.00 1.00 rg 1 0 0 1 127.0 679.8 Tm (Ursache / Fehlerbild) Tj ET
+BT /F2 8.6 Tf 1.00 1.00 1.00 rg 1 0 0 1 255.0 679.8 Tm (Sofortma\337nahme & Behebung) Tj ET
+BT /F2 8.6 Tf 1.00 1.00 1.00 rg 1 0 0 1 435.0 679.8 Tm (Betriebsgrenze / Frist) Tj ET
+q 0.45 w 1.00 1.00 1.00 rg 0.82 0.85 0.87 RG 50.0 618.9 495.0 54.4 re B Q
+BT /F2 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 660.8 Tm (ERR-492-K) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 127.0 660.8 Tm (Drucksensor-Drift in Zone) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 127.0 649.2 Tm (Beta \(Abweichung > 0,08 bar) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 127.0 637.6 Tm (an Sensor S-Beta-99\)) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 255.0 660.8 Tm (Ventil V-19 schlie\337en, Kalibrierzyklus) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 255.0 649.2 Tm (CAL-7 am Leitstand starten,) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 255.0 637.6 Tm (Nullpunktabgleich abwarten und Ventil) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 255.0 626.0 Tm (V-19 wieder \366ffnen.) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 435.0 660.8 Tm (Max. 12 Min Stillstand;) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 435.0 649.2 Tm (bei Wiederholung Sensor) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 435.0 637.6 Tm (S-Beta-99 \(NW-88412\)) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 435.0 626.0 Tm (tauschen.) Tj ET
+q 0.45 w 0.97 0.98 0.98 rg 0.82 0.85 0.87 RG 50.0 564.5 495.0 54.4 re B Q
+BT /F2 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 606.4 Tm (ERR-608-M) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 127.0 606.4 Tm (K\374hlmittelpumpe B Ausfall) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 127.0 594.8 Tm (\(Drehzahlverlust oder) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 127.0 583.2 Tm (Motorschutzschalter) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 127.0 571.6 Tm (ausgel\366st\)) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 255.0 606.4 Tm (Umschaltventil V-04 auf Redundanzpfad) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 255.0 594.8 Tm (stellen, Ersatzpumpe P-2B zuschalten,) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 255.0 583.2 Tm (Durchfluss >= 42,5 l/min pr\374fen.) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 435.0 606.4 Tm (Betrieb mit max. 40%) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 435.0 594.8 Tm (Last zul\344ssig bis) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 435.0 583.2 Tm (Instandsetzung durch) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 435.0 571.6 Tm (Rolle Wartung.) Tj ET
+q 0.45 w 1.00 1.00 1.00 rg 0.82 0.85 0.87 RG 50.0 521.6 495.0 42.8 re B Q
+BT /F2 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 552.0 Tm (ERR-715-T) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 127.0 552.0 Tm (Telemetrie-Timeout VLAN 412) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 127.0 540.3 Tm (\(Paketverlust oder Latenz >) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 127.0 528.7 Tm (18 ms \374ber 3 s\)) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 255.0 552.0 Tm (Watchdog WD-3 im Telemetrie-Rack) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 255.0 540.3 Tm (resetten, Switch-Port SW412-P08 und) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 255.0 528.7 Tm (Ports TCP 17483 / UDP 17491 pr\374fen.) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 435.0 552.0 Tm (Quittierung innerhalb 5) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 435.0 540.3 Tm (Min; bei Dauerst\366rung) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 435.0 528.7 Tm (geordneter Anlagenhalt.) Tj ET
+q 0.45 w 0.97 0.98 0.98 rg 0.82 0.85 0.87 RG 50.0 467.2 495.0 54.4 re B Q
+BT /F2 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 509.1 Tm (ERR-219-A) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 127.0 509.1 Tm (Heizkreis-Asymmetrie Zone) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 127.0 497.5 Tm (Alpha) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 127.0 485.9 Tm (\(Phasenstrom-Abweichung >) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 127.0 474.3 Tm (12%\)) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 255.0 509.1 Tm (Halbleiterrelais H-A2 pr\374fen, Zone) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 255.0 497.5 Tm (Alpha auf 145 \260C abregeln,) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 255.0 485.9 Tm (Wartungsticket erstellen.) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 435.0 509.1 Tm (Kein Neustart ohne) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 435.0 497.5 Tm (Isolationsmessung \(min.) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 435.0 485.9 Tm (50 MOhm\).) Tj ET
+BT /F2 11.5 Tf 0.06 0.23 0.24 rg 1 0 0 1 50.0 449.2 Tm (4.1 Detailanweisung zu ERR-492-K \(Drucksensor-Drift in Zone Beta\)) Tj ET
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 434.2 Tm (Tritt ERR-492-K w\344hrend eines laufenden Fertigungsloses auf, bleibt die Charge verwertbar, sofern der) Tj ET
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 420.3 Tm (Stillstand der Druckregelung maximal 12 Minuten nicht \374berschreitet. Der Schichtleiter oder ein) Tj ET
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 406.4 Tm (autorisierter Wartungstechniker f\374hrt folgende Schritte exakt in Reihenfolge aus:) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 56.0 388.4 Tm (- Schritt A: Heizleistung Zone Beta im Haltezustand \(215 \260C\) belassen und Handrad des Absperrventils) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 64.0 375.0 Tm (V-19 vollst\344ndig schlie\337en.) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 56.0 359.1 Tm (- Schritt B: Am Leitstand das Men\374 Diagnose -> Sensorik \366ffnen und den Kalibrierzyklus CAL-7 starten) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 64.0 345.6 Tm (\(Laufzeit ca. 4 Minuten\).) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 56.0 329.7 Tm (- Schritt C: Nach gr\374nem Ergebnis 'CAL-7 OK' \(Restabweichung <= 0,03 bar\) Ventil V-19 langsam \366ffnen) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 64.0 316.2 Tm (und Fehlercode ERR-492-K quittieren.) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 56.0 300.3 Tm (- Schritt D: Scheitert CAL-7 oder tritt ERR-492-K innerhalb von 24 Stunden erneut auf, ist Sensor) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 64.0 286.9 Tm (S-Beta-99 \(Artikel NW-88412\) auszutauschen.) Tj ET
+endstream
+endobj
+15 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 14 0 R >>
+endobj
+16 0 obj
+<< /Length 5799 >>
+stream
+BT /F1 8.5 Tf 0.35 0.38 0.42 rg 1 0 0 1 50.0 806.0 Tm (Nordwerk Automation GmbH | Werkstoffanlage Helios-9 \(Rev. 4.7\)) Tj ET
+BT /F3 8.5 Tf 0.35 0.38 0.42 rg 1 0 0 1 405.0 806.0 Tm (Dok.-Nr.: NW-H9-2026-47) Tj ET
+q 0.60 w 0.72 0.76 0.80 RG 50.0 798.0 m 545.0 798.0 l S Q
+q 0.60 w 0.72 0.76 0.80 RG 50.0 48.0 m 545.0 48.0 l S Q
+BT /F1 8.5 Tf 0.35 0.38 0.42 rg 1 0 0 1 50.0 34.0 Tm (Abschnitt 4: Fehlercodes und St\366rungsbehebung \(Teil 2\)) Tj ET
+BT /F1 8.5 Tf 0.35 0.38 0.42 rg 1 0 0 1 473.0 34.0 Tm (Seite 6 von 10) Tj ET
+BT /F2 15.0 Tf 0.06 0.23 0.24 rg 1 0 0 1 50.0 768.0 Tm (4.2 Weitere Fehlercodes und Eskalationsregeln) Tj ET
+q 1.20 w 0.05 0.49 0.48 RG 50.0 761.0 m 545.0 761.0 l S Q
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 745.0 Tm (Neben den drei h\344ufigsten Leitstandsmeldungen \(ERR-492-K, ERR-608-M und ERR-715-T\) \374berwacht die) Tj ET
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 731.1 Tm (Helios-9 sekund\344re Schutzfunktionen f\374r Filterdruck, Sicherheitsrelais und Not-Aus-R\374ckmeldungen.) Tj ET
+q 0.60 w 0.06 0.23 0.24 rg 50.0 701.2 495.0 20.0 re f Q
+BT /F2 8.6 Tf 1.00 1.00 1.00 rg 1 0 0 1 55.0 707.7 Tm (Fehlercode) Tj ET
+BT /F2 8.6 Tf 1.00 1.00 1.00 rg 1 0 0 1 127.0 707.7 Tm (Ursache / Fehlerbild) Tj ET
+BT /F2 8.6 Tf 1.00 1.00 1.00 rg 1 0 0 1 257.0 707.7 Tm (Sofortma\337nahme & Behebung) Tj ET
+BT /F2 8.6 Tf 1.00 1.00 1.00 rg 1 0 0 1 455.0 707.7 Tm (Zust\344ndige Rolle) Tj ET
+q 0.45 w 1.00 1.00 1.00 rg 0.82 0.85 0.87 RG 50.0 658.3 495.0 42.8 re B Q
+BT /F2 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 688.7 Tm (ERR-534-C) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 127.0 688.7 Tm (Differenzdruck am) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 127.0 677.1 Tm (Prozessfilter \374ber 0,55 bar) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 257.0 688.7 Tm (Anlage am Schichtende herunterfahren,) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 257.0 677.1 Tm (Filter HEPA-H9-340 \(NW-88501\) wechseln,) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 257.0 665.4 Tm (Flansch mit 48 Nm anziehen.) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 455.0 688.7 Tm (Wartung) Tj ET
+q 0.45 w 0.97 0.98 0.98 rg 0.82 0.85 0.87 RG 50.0 615.5 495.0 42.8 re B Q
+BT /F2 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 645.8 Tm (ERR-840-S) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 127.0 645.8 Tm (Not-Aus-Relay 17504) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 127.0 634.2 Tm (Quittungsfehler oder) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 127.0 622.6 Tm (Kontaktprellen) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 257.0 645.8 Tm (Anlage sofort sicher abschalten,) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 257.0 634.2 Tm (Relaismodul pr\374fen, Pr\374fprotokoll) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 257.0 622.6 Tm (FORM-H9-NOT anlegen.) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 455.0 645.8 Tm (Schichtleiter /) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 455.0 634.2 Tm (Wartung) Tj ET
+q 0.45 w 1.00 1.00 1.00 rg 0.82 0.85 0.87 RG 50.0 572.7 495.0 42.8 re B Q
+BT /F2 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 603.0 Tm (ERR-901-L) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 127.0 603.0 Tm (Lokaler Logspeicher \374ber) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 127.0 591.4 Tm (85% F\374llstand) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 257.0 603.0 Tm (Archivierung der lokalen) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 257.0 591.4 Tm (180-Tage-Protokolle durch Auditor) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 257.0 579.8 Tm (veranlassen; keine L\366schung vor Ablauf.) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 455.0 603.0 Tm (Auditor) Tj ET
+BT /F2 11.5 Tf 0.06 0.23 0.24 rg 1 0 0 1 50.0 554.7 Tm (4.3 Detailanweisung zu ERR-608-M \(K\374hlmittelpumpe B Ausfall\)) Tj ET
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 539.7 Tm (Bei Meldung ERR-608-M \(K\374hlmittelpumpe B Ausfall\) muss innerhalb von 90 Sekunden auf den) Tj ET
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 525.8 Tm (Redundanzkreis umgeschaltet werden, damit der K\374hlmitteldurchfluss nicht unter das Minimum von 42,5) Tj ET
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 511.8 Tm (l/min abf\344llt:) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 56.0 493.9 Tm (- Umschaltung: Umschaltventil V-04 auf Position 'B-RESERVE' drehen \(Endlagenschalter meldet gr\374n am) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 64.0 480.5 Tm (Leitstand\).) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 56.0 464.5 Tm (- Ersatzpumpe: Ersatzpumpe P-2B einschalten und Anlaufdruck \(4,2\2265,6 bar\) sowie Durchfluss \(>= 42,5) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 64.0 451.1 Tm (l/min\) kontrollieren.) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 56.0 435.2 Tm (- Lastbegrenzung: Die Anlage automatisch oder manuell auf max. 40% Last drosseln \(Betriebsart) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 64.0 421.7 Tm (REDUCED-40\). Eine R\374ckkehr auf 100% Last ist erst nach Tausch der Pumpe erlaubt.) Tj ET
+BT /F2 11.5 Tf 0.06 0.23 0.24 rg 1 0 0 1 50.0 399.8 Tm (4.4 Detailanweisung zu ERR-715-T \(Telemetrie-Timeout VLAN 412\)) Tj ET
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 384.8 Tm (Bleiben Diagnosepakete auf UDP 17491 aus oder \374berschreitet die Laufzeit in VLAN 412 die Max. Latenz) Tj ET
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 370.9 Tm (von 18 ms, meldet die SPS den Fehler ERR-715-T. Zun\344chst ist am Telemetrie-Rack der Hardware-Taster) Tj ET
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 357.0 Tm (zum Reset des Watchdog WD-3 f\374r 3 Sekunden zu dr\374cken. Baut sich der Steuerbus TCP 17483 danach nicht) Tj ET
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 343.0 Tm (innerhalb von 30 Sekunden mit unter 18 ms Latenz wieder auf, muss die Anlage kontrolliert abgefahren) Tj ET
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 329.1 Tm (werden.) Tj ET
+endstream
+endobj
+17 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 16 0 R >>
+endobj
+18 0 obj
+<< /Length 6440 >>
+stream
+BT /F1 8.5 Tf 0.35 0.38 0.42 rg 1 0 0 1 50.0 806.0 Tm (Nordwerk Automation GmbH | Werkstoffanlage Helios-9 \(Rev. 4.7\)) Tj ET
+BT /F3 8.5 Tf 0.35 0.38 0.42 rg 1 0 0 1 405.0 806.0 Tm (Dok.-Nr.: NW-H9-2026-47) Tj ET
+q 0.60 w 0.72 0.76 0.80 RG 50.0 798.0 m 545.0 798.0 l S Q
+q 0.60 w 0.72 0.76 0.80 RG 50.0 48.0 m 545.0 48.0 l S Q
+BT /F1 8.5 Tf 0.35 0.38 0.42 rg 1 0 0 1 50.0 34.0 Tm (Abschnitt 5: Wartungsplan und Inspektionsintervalle) Tj ET
+BT /F1 8.5 Tf 0.35 0.38 0.42 rg 1 0 0 1 473.0 34.0 Tm (Seite 7 von 10) Tj ET
+BT /F2 15.0 Tf 0.06 0.23 0.24 rg 1 0 0 1 50.0 768.0 Tm (5. Wartungsplan der Werkstoffanlage Helios-9) Tj ET
+q 1.20 w 0.05 0.49 0.48 RG 50.0 761.0 m 545.0 761.0 l S Q
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 745.0 Tm (Die vorbeugende Instandhaltung sichert die Einhaltung aller thermischen Toleranzen und verhindert) Tj ET
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 731.1 Tm (ungeplante Stillst\344nde. Alle durchgef\374hrten Arbeiten werden mit Zeitstempel, Rollenkennung und) Tj ET
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 717.2 Tm (Drehmomentnachweis im Wartungsjournal \(Formular FORM-H9-WART\) dokumentiert.) Tj ET
+q 0.60 w 0.06 0.23 0.24 rg 50.0 687.3 495.0 20.0 re f Q
+BT /F2 8.7 Tf 1.00 1.00 1.00 rg 1 0 0 1 55.0 693.8 Tm (Intervall) Tj ET
+BT /F2 8.7 Tf 1.00 1.00 1.00 rg 1 0 0 1 129.0 693.8 Tm (Termin / Fenster) Tj ET
+BT /F2 8.7 Tf 1.00 1.00 1.00 rg 1 0 0 1 239.0 693.8 Tm (Dauer) Tj ET
+BT /F2 8.7 Tf 1.00 1.00 1.00 rg 1 0 0 1 311.0 693.8 Tm (Pr\374f- und Wartungsumfang) Tj ET
+q 0.45 w 1.00 1.00 1.00 rg 0.82 0.85 0.87 RG 50.0 644.0 495.0 43.2 re B Q
+BT /F2 8.7 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 674.8 Tm (T\344glich) Tj ET
+BT /F1 8.7 Tf 0.10 0.12 0.14 rg 1 0 0 1 129.0 674.8 Tm (Zu jedem Schichtbeginn) Tj ET
+BT /F1 8.7 Tf 0.10 0.12 0.14 rg 1 0 0 1 129.0 663.0 Tm (\(06:00 / 14:00 /) Tj ET
+BT /F1 8.7 Tf 0.10 0.12 0.14 rg 1 0 0 1 129.0 651.3 Tm (22:00\)) Tj ET
+BT /F1 8.7 Tf 0.10 0.12 0.14 rg 1 0 0 1 239.0 674.8 Tm (15 Minuten) Tj ET
+BT /F1 8.7 Tf 0.10 0.12 0.14 rg 1 0 0 1 311.0 674.8 Tm (Sichtpr\374fung K\374hlmitteldurchfluss \(min. 42,5 l/min\),) Tj ET
+BT /F1 8.7 Tf 0.10 0.12 0.14 rg 1 0 0 1 311.0 663.0 Tm (Systemdruck \(< 6,8 bar\), Temperaturen Zone) Tj ET
+BT /F1 8.7 Tf 0.10 0.12 0.14 rg 1 0 0 1 311.0 651.3 Tm (Alpha/Beta/Gamma und Status-LED Watchdog WD-3.) Tj ET
+q 0.45 w 0.97 0.98 0.98 rg 0.82 0.85 0.87 RG 50.0 600.8 495.0 43.2 re B Q
+BT /F2 8.7 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 631.5 Tm (W\366chentlich) Tj ET
+BT /F1 8.7 Tf 0.10 0.12 0.14 rg 1 0 0 1 129.0 631.5 Tm (Jeden Montag ab 06:30) Tj ET
+BT /F1 8.7 Tf 0.10 0.12 0.14 rg 1 0 0 1 129.0 619.8 Tm (Uhr) Tj ET
+BT /F1 8.7 Tf 0.10 0.12 0.14 rg 1 0 0 1 239.0 631.5 Tm (35 Minuten) Tj ET
+BT /F1 8.7 Tf 0.10 0.12 0.14 rg 1 0 0 1 311.0 631.5 Tm (Funktionshub Umschaltventil V-04 und Absperrventil) Tj ET
+BT /F1 8.7 Tf 0.10 0.12 0.14 rg 1 0 0 1 311.0 619.8 Tm (V-19, Kontrolle Differenzdruck am Filtergeh\344use,) Tj ET
+BT /F1 8.7 Tf 0.10 0.12 0.14 rg 1 0 0 1 311.0 608.0 Tm (Pr\374fung Latenz in VLAN 412 \(< 18 ms\).) Tj ET
+q 0.45 w 1.00 1.00 1.00 rg 0.82 0.85 0.87 RG 50.0 557.5 495.0 43.2 re B Q
+BT /F2 8.7 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 588.3 Tm (Quartalsweise) Tj ET
+BT /F1 8.7 Tf 0.10 0.12 0.14 rg 1 0 0 1 129.0 588.3 Tm (Immer am 3. Donnerstag) Tj ET
+BT /F1 8.7 Tf 0.10 0.12 0.14 rg 1 0 0 1 129.0 576.5 Tm (im Quartal) Tj ET
+BT /F1 8.7 Tf 0.10 0.12 0.14 rg 1 0 0 1 239.0 588.3 Tm (95 Minuten) Tj ET
+BT /F1 8.7 Tf 0.10 0.12 0.14 rg 1 0 0 1 311.0 588.3 Tm (Wechsel Prozessfilter Filtertyp HEPA-H9-340 \(Artikel) Tj ET
+BT /F1 8.7 Tf 0.10 0.12 0.14 rg 1 0 0 1 311.0 576.5 Tm (NW-88501\), Nachziehen aller Flanschschrauben mit) Tj ET
+BT /F1 8.7 Tf 0.10 0.12 0.14 rg 1 0 0 1 311.0 564.8 Tm (Drehmoment 48 Nm, Probelauf Kalibrierzyklus CAL-7.) Tj ET
+q 0.45 w 0.97 0.98 0.98 rg 0.82 0.85 0.87 RG 50.0 514.3 495.0 43.2 re B Q
+BT /F2 8.7 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 545.0 Tm (J\344hrlich) Tj ET
+BT /F1 8.7 Tf 0.10 0.12 0.14 rg 1 0 0 1 129.0 545.0 Tm (Kalenderwoche 46) Tj ET
+BT /F1 8.7 Tf 0.10 0.12 0.14 rg 1 0 0 1 129.0 533.3 Tm (\(geplanter Stillstand\)) Tj ET
+BT /F1 8.7 Tf 0.10 0.12 0.14 rg 1 0 0 1 239.0 545.0 Tm (360 Minuten \(6) Tj ET
+BT /F1 8.7 Tf 0.10 0.12 0.14 rg 1 0 0 1 239.0 533.3 Tm (Std.\)) Tj ET
+BT /F1 8.7 Tf 0.10 0.12 0.14 rg 1 0 0 1 311.0 545.0 Tm (Vollpr\374fung Not-Aus-Relay 17504 und Taster NA-01,) Tj ET
+BT /F1 8.7 Tf 0.10 0.12 0.14 rg 1 0 0 1 311.0 533.3 Tm (Tausch Dichtungssatz D-904, Pr\374fung Druckabschaltung) Tj ET
+BT /F1 8.7 Tf 0.10 0.12 0.14 rg 1 0 0 1 311.0 521.6 Tm (6,8 bar, Kalibrierzertifikat Sensor S-Beta-99.) Tj ET
+BT /F2 11.5 Tf 0.06 0.23 0.24 rg 1 0 0 1 50.0 496.3 Tm (5.1 Verbindliche Vorgaben zur Quartalswartung) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 56.0 481.3 Tm (- Terminierung: Die Quartalswartung findet immer am 3. Donnerstag des jeweiligen Quartals statt und) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 64.0 467.9 Tm (beansprucht eine geplante Dauer von 95 Minuten.) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 56.0 451.9 Tm (- Filterwechsel: Es darf ausschlie\337lich der freigegebene Filtertyp HEPA-H9-340 \(Bestellnummer) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 64.0 438.5 Tm (NW-88501\) eingesetzt werden. Fremdfilter f\374hren zum Erl\366schen der Betriebsfreigabe.) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 56.0 422.6 Tm (- Schraubverbindungen: Nach dem Filter- und Geh\344useschluss sind s\344mtliche Flanschschrauben \374ber) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 64.0 409.1 Tm (Kreuz mit einem kalibrierten Drehmomentschl\374ssel auf exakt 48 Nm anzuziehen.) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 56.0 393.2 Tm (- Freigabe nach Wartung: Vor Wiederanlauf startet die Rolle Wartung den Kalibrierzyklus CAL-7 und) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 64.0 379.7 Tm (dokumentiert das Ergebnis im Wartungsprotokoll.) Tj ET
+q 0.60 w 0.95 0.97 0.97 rg 0.80 0.86 0.86 RG 50.0 293.6 495.0 74.2 re B Q
+q 0.60 w 0.05 0.49 0.48 rg 50.0 293.6 3.5 74.2 re f Q
+BT /F2 10.0 Tf 0.06 0.23 0.24 rg 1 0 0 1 62.0 350.8 Tm (Dokumentationspflicht) Tj ET
+BT /F1 9.4 Tf 0.10 0.12 0.14 rg 1 0 0 1 62.0 335.8 Tm (Jede Abweichung vom vorgegebenen Drehmoment \(48 Nm\) oder eine \334berschreitung der 95 Minuten) Tj ET
+BT /F1 9.4 Tf 0.10 0.12 0.14 rg 1 0 0 1 62.0 322.4 Tm (Wartungsdauer ist dem Schichtleiter zu melden und im lokalen Log \(Aufbewahrung 180 Tage\) zu) Tj ET
+BT /F1 9.4 Tf 0.10 0.12 0.14 rg 1 0 0 1 62.0 309.0 Tm (vermerken.) Tj ET
+endstream
+endobj
+19 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 18 0 R >>
+endobj
+20 0 obj
+<< /Length 6205 >>
+stream
+BT /F1 8.5 Tf 0.35 0.38 0.42 rg 1 0 0 1 50.0 806.0 Tm (Nordwerk Automation GmbH | Werkstoffanlage Helios-9 \(Rev. 4.7\)) Tj ET
+BT /F3 8.5 Tf 0.35 0.38 0.42 rg 1 0 0 1 405.0 806.0 Tm (Dok.-Nr.: NW-H9-2026-47) Tj ET
+q 0.60 w 0.72 0.76 0.80 RG 50.0 798.0 m 545.0 798.0 l S Q
+q 0.60 w 0.72 0.76 0.80 RG 50.0 48.0 m 545.0 48.0 l S Q
+BT /F1 8.5 Tf 0.35 0.38 0.42 rg 1 0 0 1 50.0 34.0 Tm (Abschnitt 6: Sicherheit, Zugriffsrollen und Protokollierung) Tj ET
+BT /F1 8.5 Tf 0.35 0.38 0.42 rg 1 0 0 1 473.0 34.0 Tm (Seite 8 von 10) Tj ET
+BT /F2 15.0 Tf 0.06 0.23 0.24 rg 1 0 0 1 50.0 768.0 Tm (6. Sicherheit und Zugriffsrollen) Tj ET
+q 1.20 w 0.05 0.49 0.48 RG 50.0 761.0 m 545.0 761.0 l S Q
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 745.0 Tm (Der Leitstand der Werkstoffanlage Helios-9 setzt eine strikte rollenbasierte Zugriffskontrolle \(RBAC\)) Tj ET
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 731.1 Tm (um. Jede Anmeldung erfolgt \374ber pers\366nliche Chipkarte und PIN. Ein ausgestelltes Sitzungstoken) Tj ET
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 717.2 Tm (besitzt eine maximale Token-Laufzeit von 8 Stunden \(entspricht einer Regelschicht\) und sperrt den) Tj ET
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 703.3 Tm (Bildschirm zus\344tzlich nach 20 Minuten ohne Eingabe.) Tj ET
+q 0.60 w 0.06 0.23 0.24 rg 50.0 673.3 495.0 20.0 re f Q
+BT /F2 8.6 Tf 1.00 1.00 1.00 rg 1 0 0 1 55.0 679.8 Tm (Rolle) Tj ET
+BT /F2 8.6 Tf 1.00 1.00 1.00 rg 1 0 0 1 131.0 679.8 Tm (Berechtigungsumfang) Tj ET
+BT /F2 8.6 Tf 1.00 1.00 1.00 rg 1 0 0 1 309.0 679.8 Tm (Gesperrte Aktionen) Tj ET
+BT /F2 8.6 Tf 1.00 1.00 1.00 rg 1 0 0 1 455.0 679.8 Tm (Authentifizierung) Tj ET
+q 0.45 w 1.00 1.00 1.00 rg 0.82 0.85 0.87 RG 50.0 630.5 495.0 42.8 re B Q
+BT /F2 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 660.8 Tm (Bediener) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 131.0 660.8 Tm (Anlagen\374berwachung, Start/Stopp) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 131.0 649.2 Tm (freigegebener Programme, Fehleranzeige) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 131.0 637.6 Tm (lesen.) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 309.0 660.8 Tm (Keine \304nderung von) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 309.0 649.2 Tm (Betriebsgrenzen, kein CAL-7,) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 309.0 637.6 Tm (keine Rollenverwaltung.) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 455.0 660.8 Tm (Chipkarte +) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 455.0 649.2 Tm (6-stellige PIN) Tj ET
+q 0.45 w 0.97 0.98 0.98 rg 0.82 0.85 0.87 RG 50.0 587.7 495.0 42.8 re B Q
+BT /F2 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 618.0 Tm (Schichtleiter) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 131.0 618.0 Tm (Alle Bedienerrechte plus Quittierung) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 131.0 606.4 Tm (ERR-492-K / ERR-608-M, Umschaltung) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 131.0 594.8 Tm (REDUCED-40, Not-Aus-Freigabe.) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 309.0 618.0 Tm (Kein Firmware-Update, keine) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 309.0 606.4 Tm (L\366schung von Audit-Logs.) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 455.0 618.0 Tm (Chipkarte + PIN +) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 455.0 606.4 Tm (Schichtcode) Tj ET
+q 0.45 w 1.00 1.00 1.00 rg 0.82 0.85 0.87 RG 50.0 544.8 495.0 42.8 re B Q
+BT /F2 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 575.2 Tm (Wartung) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 131.0 575.2 Tm (Ausf\374hrung Kalibrierzyklus CAL-7,) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 131.0 563.6 Tm (Watchdog-Reset WD-3, Filter- und) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 131.0 552.0 Tm (Sensortausch, Ventiltest V-04/V-19.) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 309.0 575.2 Tm (Keine Manipulation von) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 309.0 563.6 Tm (Pr\374fsummen im Sicherheitslog.) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 455.0 575.2 Tm (Wartungskarte + PIN) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 455.0 563.6 Tm (\(8 Std. Token\)) Tj ET
+q 0.45 w 0.97 0.98 0.98 rg 0.82 0.85 0.87 RG 50.0 502.0 495.0 42.8 re B Q
+BT /F2 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 532.3 Tm (Auditor) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 131.0 532.3 Tm (Nur-Lese-Zugriff auf s\344mtliche) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 131.0 520.7 Tm (Konfigurationen, Wartungsnachweise und) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 131.0 509.1 Tm (lokale 180-Tage-Logs; Export.) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 309.0 532.3 Tm (Keinerlei Schreib-, Schalt-) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 309.0 520.7 Tm (oder Steuerbefehle auf der) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 309.0 509.1 Tm (Anlage.) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 455.0 532.3 Tm (Audit-Schl\374ssel +) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 455.0 520.7 Tm (PIN) Tj ET
+BT /F2 11.5 Tf 0.06 0.23 0.24 rg 1 0 0 1 50.0 484.0 Tm (6.1 Sitzungssicherheit und lokale Protokollierung) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 56.0 469.0 Tm (- Token-Laufzeit: Jedes Benutzertoken verf\344llt automatisch nach 8 Stunden. Eine automatische) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 64.0 455.6 Tm (Verl\344ngerung ohne erneute Kartenpr\374fung ist technisch unterbunden.) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 56.0 439.6 Tm (- Log-Aufbewahrung: Alle Schaltvorg\344nge, Fehlermeldungen, Anmeldungen und Kalibrierprotokolle werden) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 64.0 426.2 Tm (f\374r exakt 180 Tage lokal auf dem signierten Ringspeicher der Anlage aufbewahrt.) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 56.0 410.3 Tm (- Offline-Prinzip: Die Helios-9 \374bertr\344gt keinerlei Betriebsdaten an externe Cloud-Dienste. Der) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 64.0 396.8 Tm (Export f\374r interne Pr\374fungen erfolgt ausschlie\337lich \374ber die Rolle Auditor.) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 56.0 380.9 Tm (- Passwort- und Sperrrichtlinie: Nach drei fehlerhaften PIN-Eingaben wird die Chipkarte f\374r 15) Tj ET
+BT /F1 9.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 64.0 367.4 Tm (Minuten gesperrt und ein Hinweis im Sicherheitslog erzeugt.) Tj ET
+endstream
+endobj
+21 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 20 0 R >>
+endobj
+22 0 obj
+<< /Length 6183 >>
+stream
+BT /F1 8.5 Tf 0.35 0.38 0.42 rg 1 0 0 1 50.0 806.0 Tm (Nordwerk Automation GmbH | Werkstoffanlage Helios-9 \(Rev. 4.7\)) Tj ET
+BT /F3 8.5 Tf 0.35 0.38 0.42 rg 1 0 0 1 405.0 806.0 Tm (Dok.-Nr.: NW-H9-2026-47) Tj ET
+q 0.60 w 0.72 0.76 0.80 RG 50.0 798.0 m 545.0 798.0 l S Q
+q 0.60 w 0.72 0.76 0.80 RG 50.0 48.0 m 545.0 48.0 l S Q
+BT /F1 8.5 Tf 0.35 0.38 0.42 rg 1 0 0 1 50.0 34.0 Tm (Abschnitt 7: Not-Aus-Sequenz und Meldekette) Tj ET
+BT /F1 8.5 Tf 0.35 0.38 0.42 rg 1 0 0 1 473.0 34.0 Tm (Seite 9 von 10) Tj ET
+BT /F2 15.0 Tf 0.06 0.23 0.24 rg 1 0 0 1 50.0 768.0 Tm (7. Not-Aus-Sequenz und Meldekette) Tj ET
+q 1.20 w 0.05 0.49 0.48 RG 50.0 761.0 m 545.0 761.0 l S Q
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 745.0 Tm (Bei unkontrolliertem Temperaturanstieg \374ber die Abschaltgrenzen \(Zone Beta > 238 \260C\), \334berdruck \374ber) Tj ET
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 731.1 Tm (6,8 bar, Rauchbildung, K\374hlmittelverlust oder unmittelbarer Personengef\344hrdung ist sofort die) Tj ET
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 717.2 Tm (nachfolgende f\374nfstufige Not-Aus-Sequenz in exakt dieser Reihenfolge auszuf\374hren.) Tj ET
+q 0.60 w 0.06 0.23 0.24 rg 50.0 687.3 495.0 20.0 re f Q
+BT /F2 8.8 Tf 1.00 1.00 1.00 rg 1 0 0 1 55.0 693.8 Tm (Schritt) Tj ET
+BT /F2 8.8 Tf 1.00 1.00 1.00 rg 1 0 0 1 111.0 693.8 Tm (Verbindliche Ma\337nahme) Tj ET
+BT /F2 8.8 Tf 1.00 1.00 1.00 rg 1 0 0 1 405.0 693.8 Tm (Verifikation / Nachweis) Tj ET
+q 0.45 w 1.00 1.00 1.00 rg 0.82 0.85 0.87 RG 50.0 643.6 495.0 43.6 re B Q
+BT /F2 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 674.8 Tm (Schritt 1) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 111.0 674.8 Tm (Not-Aus-Taster NA-01 am Hauptpult oder an der Hallens\344ule Nord) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 111.0 662.9 Tm (vollst\344ndig durchdr\374cken. Das Not-Aus-Relay \(Port 17504\) trennt) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 111.0 651.0 Tm (allpolig die Heizkreise Zone Alpha, Beta und Gamma.) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 405.0 674.8 Tm (Meldeleuchte 'HEIZUNG AUS') Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 405.0 662.9 Tm (leuchtet rot; Relaisstatus) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 405.0 651.0 Tm (17504 = OFFEN.) Tj ET
+q 0.45 w 0.97 0.98 0.98 rg 0.82 0.85 0.87 RG 50.0 600.0 495.0 43.6 re B Q
+BT /F2 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 631.1 Tm (Schritt 2) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 111.0 631.1 Tm (Absperrventil V-19 manuell schlie\337en und den Druckabbau in der) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 111.0 619.2 Tm (Prozesskammer am analogen Sicherheitsmanometer M-02 beobachten) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 111.0 607.4 Tm (\(Zielwert < 1,5 bar\).) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 405.0 631.1 Tm (Manometer M-02 f\344llt unter 1,5) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 405.0 619.2 Tm (bar; Ventil V-19 in Endlage) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 405.0 607.4 Tm (ZU.) Tj ET
+q 0.45 w 1.00 1.00 1.00 rg 0.82 0.85 0.87 RG 50.0 556.3 495.0 43.6 re B Q
+BT /F2 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 587.5 Tm (Schritt 3) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 111.0 587.5 Tm (K\374hlmittel-Notlauf sicherstellen: Umschaltventil V-04 pr\374fen und) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 111.0 575.6 Tm (bei Bedarf Ersatzpumpe P-2B zuschalten, bis Zone Beta) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 111.0 563.7 Tm (kontrolliert unter 90 \260C abgek\374hlt ist.) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 405.0 587.5 Tm (Durchfluss >= 42,5 l/min;) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 405.0 575.6 Tm (Temperatur Zone Beta sinkt) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 405.0 563.7 Tm (kontinuierlich.) Tj ET
+q 0.45 w 0.97 0.98 0.98 rg 0.82 0.85 0.87 RG 50.0 512.7 495.0 43.6 re B Q
+BT /F2 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 543.8 Tm (Schritt 4) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 111.0 543.8 Tm (Meldekette ausl\366sen: Unverz\374glich den Werksschutz \374ber Durchwahl) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 111.0 532.0 Tm (4409 alarmieren sowie den zust\344ndigen Schichtleiter und die) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 111.0 520.1 Tm (Werkssicherheit verst\344ndigen.) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 405.0 543.8 Tm (Uhrzeit des Anrufs an) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 405.0 532.0 Tm (Werksschutz Durchwahl 4409) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 405.0 520.1 Tm (notieren.) Tj ET
+q 0.45 w 1.00 1.00 1.00 rg 0.82 0.85 0.87 RG 50.0 469.1 495.0 43.6 re B Q
+BT /F2 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 500.2 Tm (Schritt 5) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 111.0 500.2 Tm (Gefahrenbereich sichern und den gesamten Vorfall im) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 111.0 488.3 Tm (Pr\374fprotokoll FORM-H9-NOT dokumentieren. Die Anlage bleibt gegen) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 111.0 476.4 Tm (Wiedereinschalten gesperrt bis zur Freigabe.) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 405.0 500.2 Tm (Ausgef\374lltes und) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 405.0 488.3 Tm (unterschriebenes Pr\374fprotokoll) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 405.0 476.4 Tm (FORM-H9-NOT.) Tj ET
+q 0.60 w 0.95 0.97 0.97 rg 0.80 0.86 0.86 RG 50.0 360.1 495.0 101.0 re B Q
+q 0.60 w 0.76 0.22 0.16 rg 50.0 360.1 3.5 101.0 re f Q
+BT /F2 10.0 Tf 0.06 0.23 0.24 rg 1 0 0 1 62.0 444.1 Tm (Wiederanlauf nach einem Not-Aus) Tj ET
+BT /F1 9.4 Tf 0.10 0.12 0.14 rg 1 0 0 1 62.0 429.1 Tm (Das blo\337e Entriegeln des Tasters NA-01 startet die Anlage nicht neu. Ein Wiederanlauf ist erst) Tj ET
+BT /F1 9.4 Tf 0.10 0.12 0.14 rg 1 0 0 1 62.0 415.7 Tm (zul\344ssig, nachdem die Ursache eindeutig behoben, das Pr\374fprotokoll FORM-H9-NOT vollst\344ndig erstellt) Tj ET
+BT /F1 9.4 Tf 0.10 0.12 0.14 rg 1 0 0 1 62.0 402.3 Tm (und die Freigabe durch Schichtleiter und Rolle Wartung gemeinsam quittiert wurde.) Tj ET
+BT /F1 9.4 Tf 0.10 0.12 0.14 rg 1 0 0 1 62.0 388.9 Tm (Meldekette Notfall: Werksschutz Durchwahl 4409 \(24/7 besetzt\) | Technische Leitung: Dr. Katrin) Tj ET
+BT /F1 9.4 Tf 0.10 0.12 0.14 rg 1 0 0 1 62.0 375.5 Tm (Lehner.) Tj ET
+endstream
+endobj
+23 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 22 0 R >>
+endobj
+24 0 obj
+<< /Length 8089 >>
+stream
+BT /F1 8.5 Tf 0.35 0.38 0.42 rg 1 0 0 1 50.0 806.0 Tm (Nordwerk Automation GmbH | Werkstoffanlage Helios-9 \(Rev. 4.7\)) Tj ET
+BT /F3 8.5 Tf 0.35 0.38 0.42 rg 1 0 0 1 405.0 806.0 Tm (Dok.-Nr.: NW-H9-2026-47) Tj ET
+q 0.60 w 0.72 0.76 0.80 RG 50.0 798.0 m 545.0 798.0 l S Q
+q 0.60 w 0.72 0.76 0.80 RG 50.0 48.0 m 545.0 48.0 l S Q
+BT /F1 8.5 Tf 0.35 0.38 0.42 rg 1 0 0 1 50.0 34.0 Tm (Anhang A & B: Ersatzteilliste und Querverweise) Tj ET
+BT /F1 8.5 Tf 0.35 0.38 0.42 rg 1 0 0 1 473.0 34.0 Tm (Seite 10 von 10) Tj ET
+BT /F2 15.0 Tf 0.06 0.23 0.24 rg 1 0 0 1 50.0 768.0 Tm (Anhang A: Ersatzteile, Bestellnummern und Preise) Tj ET
+q 1.20 w 0.05 0.49 0.48 RG 50.0 761.0 m 545.0 761.0 l S Q
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 745.0 Tm (Alle sicherheits- und prozessrelevanten Ersatzteile f\374r die Werkstoffanlage Helios-9 \(Revision 4.7\)) Tj ET
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 731.1 Tm (sind ausschlie\337lich \374ber die nachstehenden Artikelnummern der Nordwerk Automation GmbH zu beziehen.) Tj ET
+BT /F1 9.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 717.2 Tm (Alle Preise verstehen sich netto ab Werk Flensburg \(Stand 14.11.2026\).) Tj ET
+q 0.60 w 0.06 0.23 0.24 rg 50.0 687.3 495.0 20.0 re f Q
+BT /F2 8.6 Tf 1.00 1.00 1.00 rg 1 0 0 1 55.0 693.8 Tm (Bauteil / Bezeichnung) Tj ET
+BT /F2 8.6 Tf 1.00 1.00 1.00 rg 1 0 0 1 163.0 693.8 Tm (Artikelnummer) Tj ET
+BT /F2 8.6 Tf 1.00 1.00 1.00 rg 1 0 0 1 237.0 693.8 Tm (Preis \(netto\)) Tj ET
+BT /F2 8.6 Tf 1.00 1.00 1.00 rg 1 0 0 1 305.0 693.8 Tm (Lieferzeit) Tj ET
+BT /F2 8.6 Tf 1.00 1.00 1.00 rg 1 0 0 1 373.0 693.8 Tm (Verwendung / Abschnitt) Tj ET
+q 0.45 w 1.00 1.00 1.00 rg 0.82 0.85 0.87 RG 50.0 656.0 495.0 31.2 re B Q
+BT /F2 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 674.8 Tm (Sensor S-Beta-99) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 163.0 674.8 Tm (NW-88412) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 237.0 674.8 Tm (640 EUR) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 305.0 674.8 Tm (9 Werktage) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 373.0 674.8 Tm (Drucksensor Zone Beta \(Abschnitt 4,) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 373.0 663.1 Tm (ERR-492-K\)) Tj ET
+q 0.45 w 0.97 0.98 0.98 rg 0.82 0.85 0.87 RG 50.0 624.8 495.0 31.2 re B Q
+BT /F2 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 643.5 Tm (Filter HEPA-H9-340) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 163.0 643.5 Tm (NW-88501) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 237.0 643.5 Tm (185 EUR) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 305.0 643.5 Tm (4 Werktage) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 373.0 643.5 Tm (Quartalswartung alle 3. Do \(Abschnitt) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 373.0 631.9 Tm (5\)) Tj ET
+q 0.45 w 1.00 1.00 1.00 rg 0.82 0.85 0.87 RG 50.0 593.6 495.0 31.2 re B Q
+BT /F2 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 612.3 Tm (Umschaltventil V-04) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 163.0 612.3 Tm (NW-88547) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 237.0 612.3 Tm (420 EUR) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 305.0 612.3 Tm (7 Werktage) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 373.0 612.3 Tm (K\374hlkreis-Redundanz \(Abschnitt 4,) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 373.0 600.7 Tm (ERR-608-M\)) Tj ET
+q 0.45 w 0.97 0.98 0.98 rg 0.82 0.85 0.87 RG 50.0 562.4 495.0 31.2 re B Q
+BT /F2 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 581.1 Tm (Absperrventil V-19) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 163.0 581.1 Tm (NW-88562) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 237.0 581.1 Tm (310 EUR) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 305.0 581.1 Tm (5 Werktage) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 373.0 581.1 Tm (Kalibrierleitung Zone Beta \(Abschnitt) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 373.0 569.5 Tm (4 & 7\)) Tj ET
+q 0.45 w 1.00 1.00 1.00 rg 0.82 0.85 0.87 RG 50.0 531.2 495.0 31.2 re B Q
+BT /F2 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 549.9 Tm (Ersatzpumpe P-2B) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 163.0 549.9 Tm (NW-88610) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 237.0 549.9 Tm (1.890 EUR) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 305.0 549.9 Tm (14 Werktage) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 373.0 549.9 Tm (Redundante K\374hlmittelpumpe \(min. 42,5) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 373.0 538.3 Tm (l/min\)) Tj ET
+q 0.45 w 0.97 0.98 0.98 rg 0.82 0.85 0.87 RG 50.0 499.9 495.0 31.2 re B Q
+BT /F2 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 518.7 Tm (Watchdog-Modul WD-3) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 163.0 518.7 Tm (NW-88705) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 237.0 518.7 Tm (275 EUR) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 305.0 518.7 Tm (6 Werktage) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 373.0 518.7 Tm (Telemetrie-\334berwachung VLAN 412) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 373.0 507.0 Tm (\(ERR-715-T\)) Tj ET
+q 0.45 w 1.00 1.00 1.00 rg 0.82 0.85 0.87 RG 50.0 468.7 495.0 31.2 re B Q
+BT /F2 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 487.4 Tm (Dichtungssatz D-904) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 163.0 487.4 Tm (NW-88740) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 237.0 487.4 Tm (95 EUR) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 305.0 487.4 Tm (3 Werktage) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 373.0 487.4 Tm (Jahreswartung Flanschdichtungen \(48) Tj ET
+BT /F1 8.6 Tf 0.10 0.12 0.14 rg 1 0 0 1 373.0 475.8 Tm (Nm\)) Tj ET
+BT /F2 15.0 Tf 0.06 0.23 0.24 rg 1 0 0 1 50.0 446.7 Tm (Anhang B: Querverweise und mitgeltende Formulare) Tj ET
+q 1.20 w 0.05 0.49 0.48 RG 50.0 439.7 m 545.0 439.7 l S Q
+q 0.60 w 0.06 0.23 0.24 rg 50.0 411.7 495.0 20.0 re f Q
+BT /F2 8.8 Tf 1.00 1.00 1.00 rg 1 0 0 1 55.0 418.2 Tm (Dokument / K\374rzel) Tj ET
+BT /F2 8.8 Tf 1.00 1.00 1.00 rg 1 0 0 1 150.0 418.2 Tm (Bezeichnung) Tj ET
+BT /F2 8.8 Tf 1.00 1.00 1.00 rg 1 0 0 1 410.0 418.2 Tm (Bezug im Handbuch) Tj ET
+q 0.45 w 1.00 1.00 1.00 rg 0.82 0.85 0.87 RG 50.0 380.0 495.0 31.8 re B Q
+BT /F2 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 399.2 Tm (NW-H9-2026-47) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 150.0 399.2 Tm (Technisches Betriebshandbuch Werkstoffanlage Helios-9) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 150.0 387.3 Tm (\(Rev. 4.7\)) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 410.0 399.2 Tm (Gesamtdokument \(Seite 1\)) Tj ET
+q 0.45 w 0.97 0.98 0.98 rg 0.82 0.85 0.87 RG 50.0 360.1 495.0 19.9 re B Q
+BT /F2 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 367.5 Tm (FORM-H9-NOT) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 150.0 367.5 Tm (Pr\374fprotokoll Not-Aus und Druckabschaltung \(> 6,8 bar\)) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 410.0 367.5 Tm (Abschnitt 3 & Abschnitt 7) Tj ET
+q 0.45 w 1.00 1.00 1.00 rg 0.82 0.85 0.87 RG 50.0 340.2 495.0 19.9 re B Q
+BT /F2 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 347.6 Tm (FORM-H9-WART) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 150.0 347.6 Tm (Checkliste Quartalswartung \(95 Min, HEPA-H9-340, 48 Nm\)) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 410.0 347.6 Tm (Abschnitt 5) Tj ET
+q 0.45 w 0.97 0.98 0.98 rg 0.82 0.85 0.87 RG 50.0 320.3 495.0 19.9 re B Q
+BT /F2 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 327.7 Tm (FORM-H9-CAL) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 150.0 327.7 Tm (Kalibriernachweis Zyklus CAL-7 f\374r Sensor S-Beta-99) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 410.0 327.7 Tm (Abschnitt 4 \(ERR-492-K\)) Tj ET
+q 0.45 w 1.00 1.00 1.00 rg 0.82 0.85 0.87 RG 50.0 300.4 495.0 19.9 re B Q
+BT /F2 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 55.0 307.8 Tm (FORM-H9-JAHR) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 150.0 307.8 Tm (Jahresabnahme Not-Aus-Relay 17504 und Sicherheitskette) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 410.0 307.8 Tm (Abschnitt 5 & Abschnitt 7) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 282.4 Tm (Bestellkontakt Ersatzteilservice: Nordwerk Automation GmbH, Industriering 42, 24941 Flensburg | Telefon +49 461) Tj ET
+BT /F1 8.8 Tf 0.10 0.12 0.14 rg 1 0 0 1 50.0 269.9 Tm (5550-210 | E-Mail: ersatzteile@nordwerk-automation.invalid | Freigegeben durch Dr. Katrin Lehner am 14.11.2026.) Tj ET
+endstream
+endobj
+25 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 24 0 R >>
+endobj
+26 0 obj
+<< /Title (Technisches Betriebshandbuch: Werkstoffanlage Helios-9 \(Revision 4.7\)) /Author (Dr. Katrin Lehner, Nordwerk Automation GmbH) /Subject (Betriebshandbuch NW-H9-2026-47 - Synthetisches Testdokument) /Creator (gen_handbook.py) /Producer (Tona UX Fixture Generator) /CreationDate (D:20261114120000+01'00') /ModDate (D:20261114120000+01'00') >>
+endobj
+xref
+0 27
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000186 00000 n 
+0000000283 00000 n 
+0000000385 00000 n 
+0000000480 00000 n 
+0000006146 00000 n 
+0000006292 00000 n 
+0000012803 00000 n 
+0000012949 00000 n 
+0000019107 00000 n 
+0000019255 00000 n 
+0000025768 00000 n 
+0000025916 00000 n 
+0000033467 00000 n 
+0000033615 00000 n 
+0000039466 00000 n 
+0000039614 00000 n 
+0000046106 00000 n 
+0000046254 00000 n 
+0000052511 00000 n 
+0000052659 00000 n 
+0000058894 00000 n 
+0000059042 00000 n 
+0000067183 00000 n 
+0000067331 00000 n 
+trailer
+<< /Size 27 /Root 1 0 R /Info 26 0 R >>
+startxref
+67699
+%%EOF

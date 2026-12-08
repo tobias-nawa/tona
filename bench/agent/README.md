@@ -15,8 +15,27 @@ Suites (reported separately, never summed into one number without the per-suite 
 | `effort` | 23 own Python tasks with tests | `scripts/bench-effort.py` |
 | `json` | 32 tool-call prompts; valid JSON arguments | `bench/agent/toolcall32.py` |
 | `app_tools` | 24 natural-language DE/EN chat and notes cases (18 chat + 10 notes production schemas, multi-turn approval and chart flows, negative triggers) | `bench/agent/app_tools_eval.py` |
+| `app_ux_live` | 9 end-to-end Playwright live user journeys against `tona-app` using synthetic contamination-free fixtures (`helios-9-handbuch.pdf`, OCR scan, CSV, ZIP, batch folder, WAV, UI screenshot) | `bench/agent/app_ux_live.py` |
 
 Result files hold task ids and pass/fail only, no transcripts.
+
+## Running `app_ux_live.py` and `gen_handbook.py`
+
+Verify or regenerate the deterministic 10-page synthetic Helios-9 handbook fixture:
+
+```sh
+python3 bench/agent/fixtures/gen_handbook.py --check
+```
+
+Run all 9 live Playwright journeys (or an offline dry run) against a running `tona-app` instance:
+
+```sh
+python3 bench/agent/app_ux_live.py --list
+python3 bench/agent/app_ux_live.py --dry-run --flow all --out-dir work/tmp/ux-dry
+PLAYWRIGHT_BROWSERS_PATH="$PWD/work/browsers" \
+    work/venv-ui/bin/python bench/agent/app_ux_live.py \
+    --url "http://127.0.0.1:PORT/#token=..." --flow all --out-dir work/tmp/ux-live
+```
 
 ## Running `app_tools_eval.py`
 
