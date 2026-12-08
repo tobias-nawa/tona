@@ -64,10 +64,10 @@ struct Estimate {
     std::string model;            // catalog id the numbers belong to
     Range decode, prefill;        // tok/s: decode (code, at `context_tokens`) and prefill
     uint32_t context_tokens = 0;  // context of the anchor's decode rate
-    // Decode under the chosen settings: the rate of each agent and of all agents together, at `load_context` tokens per
-    // agent. Scaled from the anchor's measured point by the cost of the KV cache and of the experts the agents add;
-    // hi == 0 without an estimate.
-    Range per_agent, together;
+    // Decode and prefill under the chosen settings: each agent's decode rate, all agents together, and prefill at
+    // `load_context` tokens per agent. Scaled from the anchor's measured points by the KV cache, expert union, and
+    // prefill depth curve; hi == 0 without an estimate.
+    Range per_agent, together, prefill_at_load;
     int agents = 1;
     uint32_t load_context = 0;
     double width_load = 0;  // half width of per_agent and together

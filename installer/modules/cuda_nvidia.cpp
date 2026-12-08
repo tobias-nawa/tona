@@ -28,22 +28,22 @@ constexpr int kMinSm = 80;
 // Hard floor allows 8 GB GPUs (~6.0-6.5 GB free after desktop) running Inkling/Ornith with host expert offload
 constexpr double kMinVramGb = 5.5;
 
-// Measured RTX 4090 24 GiB anchors (2026-12-07 RTX 4090 final sweep + 2026-12-02 Coder suite, 4K context medians)
+// Measured RTX 4090 24 GiB anchors (2026-12-07 RTX 4090 final sweep + 2026-12-02 Coder suite, 4K and 16K medians)
 struct CudaAnchor {
     const char* model;
-    double decode, prefill;
+    double decode, prefill, prefill_16k;
     uint32_t context_tokens;
     Traffic traffic;
 };
 constexpr CudaAnchor CUDA_ANCHORS[] = {
-    {"coder-iq1_m", 182.5, 2198.0, 4096, {3.52, 0.98, 25.2, 0}},
-    {"ornith-1.5-35b-a3b", 390.8, 11200.0, 4096, {1.17, 0.64, 20.5, 34e3}},
-    {"qwen4-35b-a3b", 265.8, 6517.0, 4096, {2.10, 0.64, 18.1, 20e3}},
-    {"nemotron-bolt-74b-a9b-24gb", 333.3, 5820.0, 4096, {4.97, 0.30, 17.05, 13e3}},
-    {"inkling-2-mini-iq3_s", 159.8, 6551.0, 4096, {1.50, 0.62, 9.93, 24e3}},
-    {"kolibri-1.1-iq2_xs", 309.9, 4867.0, 4096, {1.54, 0.35, 19.8, 20e3}},
-    {"kolibri-1.1-q4_k_m", 31.8, 77.2, 4096, {2.00, 0.70, 43.50, 20e3}},
-    {"ministral-3-14b", 99.7, 6088.0, 4096, {8.24, 0.0, 0.0, 160e3}},
+    {"coder-iq1_m", 182.5, 2198.0, 0.0, 4096, {3.52, 0.98, 25.2, 0}},
+    {"ornith-1.5-35b-a3b", 390.8, 11200.0, 10148.0, 4096, {1.17, 0.64, 20.5, 34e3}},
+    {"qwen4-35b-a3b", 265.8, 6517.0, 6097.0, 4096, {2.10, 0.64, 18.1, 20e3}},
+    {"nemotron-bolt-74b-a9b-24gb", 333.3, 5820.0, 5632.0, 4096, {4.97, 0.30, 17.05, 13e3}},
+    {"inkling-2-mini-iq3_s", 159.8, 6551.0, 6275.0, 4096, {1.50, 0.62, 9.93, 24e3}},
+    {"kolibri-1.1-iq2_xs", 309.9, 4867.0, 4377.0, 4096, {1.54, 0.35, 19.8, 20e3}},
+    {"kolibri-1.1-q4_k_m", 31.8, 77.2, 0.0, 4096, {2.00, 0.70, 43.50, 20e3}},
+    {"ministral-3-14b", 99.7, 6088.0, 5162.0, 4096, {8.24, 0.0, 0.0, 160e3}},
 };
 
 Anchor cuda_anchor_of(const CudaAnchor& a) {
@@ -52,6 +52,8 @@ Anchor cuda_anchor_of(const CudaAnchor& a) {
     r.machine = {1008.0, 128.0, 17.0, 42.0, 72.0, 2.65, 1.0, 1.0};
     r.decode = a.decode, r.prefill = a.prefill, r.context_tokens = a.context_tokens;
     r.label = "RTX 4090 24 GB";
+    if (a.prefill > 0) r.prefill_anchors.push_back({a.context_tokens, a.prefill});
+    if (a.prefill_16k > 0) r.prefill_anchors.push_back({16384, a.prefill_16k});
     return r;
 }
 
@@ -59,7 +61,16 @@ double cuda_gpu_gbs(const Gpu* g) {
     if (!g) return 0;
     if (g->vram_total >= 22 * GB) return 1008.0;  // 24 GB+ flagship (RTX 3090 / 4090 / 5090 class)
     if (g->vram_total >= 15 * GB) return 504.0;   // 16 GB class (RTX 4080 / 5060 Ti / 5070 Ti)
-    return 360.0;                                 // 12 GB class (RTX 3060 / 4070)
+    if (g->vram_total >= 10 * GB) return 360.0;   // 12 GB class (RTX 3060 / 4070 / 4070 Ti)
+    return 288.0;                                 // 8 GB class (RTX 4060 / 3070)
+}
+
+double cuda_gpu_units(const Gpu* g) {
+    if (!g) return 0;
+    if (g->vram_total >= 22 * GB) return 128.0;
+    if (g->vram_total >= 15 * GB) return 64.0;
+    if (g->vram_total >= 10 * GB) return 48.0;
+    return 32.0;
 }
 
 // "sm120" -> 120, 0 for anything else
@@ -123,7 +134,7 @@ public:
         const auto& mem = model_memory_of(model);
         Machine m;
         m.gpu_gbs = cuda_gpu_gbs(g);
-        m.units = g && g->vram_total >= 22 * GB ? 128.0 : 64.0;
+        m.units = cuda_gpu_units(g);
         m.fast_gb = std::max(0.0, s.vram_gb - mem.vram_base_gb - (s.seqs - 1) * mem.vram_seq_gb);
         const double kv = s.ctx * KV_BYTES_PER_POS * s.seqs / GB;
         m.ram_gb = std::max(0.0, s.ram_gb - kv - mem.ram_overhead_gb);

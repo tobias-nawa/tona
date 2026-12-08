@@ -153,12 +153,16 @@ Machine machine_of(const Hardware& h, const Settings& s, const Gpu* g, const std
     return m;
 }
 
-Anchor reference_anchor(const offer::Rate& r, const std::string& model) {
+Anchor reference_anchor(const offer::ModelCard& card, const offer::Rate& r, const std::string& model) {
     Anchor a;
     const double ref_fast = std::max(0.0, REFERENCE_VRAM_LIMIT_GB - model_memory_of(model).vram_base_gb - VRAM_SEQ_GB);
     a.machine = {315, 32, ref_fast, REFERENCE_RAM_FOR_EXPERTS_GB, REFERENCE_RAM_GBS, REFERENCE_DRIVE_GBS, 1, 1};
     a.decode = r.decode_tps.value_or(0), a.prefill = r.prefill_tps.value_or(0), a.context_tokens = r.context_tokens;
     a.label = MEASURED_SETUP;
+    // Collect full-tile (>= 4K) RX 9060 XT prefill rates from offer.json (skipping CUDA RTX rows and tiny 512p tiles).
+    for (const offer::Rate& pt : card.rates)
+        if (pt.context_tokens >= 4096 && pt.prefill_tps && *pt.prefill_tps > 0 && !pt.note.contains("RTX"))
+            a.prefill_anchors.push_back({pt.context_tokens, *pt.prefill_tps});
     return a;
 }
 
@@ -229,7 +233,7 @@ public:
         Machine m = machine_of(h, s, g, model);
         const bool unpinned = model == CURVE_MODEL && s.ram_gb - kv_gb(s) < PIN_ALL_GB;
         if (unpinned) m.decode_factor = UNPINNED_DECODE, m.prefill_factor = UNPINNED_PREFILL;
-        const Anchor a = reference_anchor(*r, model);
+        const Anchor a = reference_anchor(*card, *r, model);
         project(a, m, bytes->traffic, g && reference_class(h, *g), e);
         project_load(a, m, bytes->traffic, {s.seqs, static_cast<double>(s.ctx)}, e);
         const double mb_s = disk_mb_s(h);
