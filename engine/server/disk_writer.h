@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "core/backend.h"
+#include "server/cache/prefix_store.h"
 
 namespace tona::server {
 
@@ -34,7 +35,10 @@ public:
     DiskCacheWriter& operator=(const DiskCacheWriter&) = delete;
 
     // Initializes the on-disk index and starts the background I/O thread for `dir`.
-    void start(std::string dir, uint64_t fingerprint, double disk_gb, std::vector<OnDisk> initial);
+    // When `layout.splittable()` is true, checkpoints >= `min_prefix_tokens` are written in v5 format with shared
+    // .seg prefix files; otherwise self-contained v4 files are written.
+    void start(std::string dir, uint64_t fingerprint, double disk_gb, std::vector<OnDisk> initial,
+               backend::SnapLayout layout = {}, size_t min_prefix_tokens = kDefaultMinPrefixTokens);
     // Stops the background thread. When drain is false (default, used on shutdown), unstarted queued writes are
     // dropped while any in-flight write finishes cleanly; when drain is true, queued writes complete first.
     void stop(bool drain = false);
@@ -45,6 +49,8 @@ public:
     bool has_or_pending(const std::vector<int32_t>& tokens) const;
     // Queues a checkpoint write to the background thread. Returns false if disabled, duplicate, or queue is full.
     bool enqueue(backend::HostSnap snap, std::vector<float> logits);
+    // Queues a shared-prefix snapshot without copying its refcounted segments.
+    bool enqueue_shared(SharedSnap snap, std::vector<float> logits);
 
     // Longest on-disk checkpoint that is a prefix of `prompt`, strictly longer than `min_len`, and usable.
     std::optional<OnDisk> find_best(const std::vector<int32_t>& prompt, size_t min_len) const;
@@ -55,7 +61,7 @@ public:
 private:
     struct Job {
         std::string path;
-        backend::HostSnap snap;
+        SharedSnap snap;
         std::vector<float> logits;
     };
     struct Pending {
@@ -65,6 +71,7 @@ private:
 
     bool has_locked(const std::string& path, const std::vector<int32_t>& tokens) const;
     void worker_loop();
+    bool write_segments(const SharedSnap& snap) const;
     void process_job(Job& job);
     std::vector<std::string> prune_files(const std::string& keep_path) const;
 
@@ -75,6 +82,8 @@ private:
     std::string dir_;
     uint64_t fingerprint_ = 0;
     double disk_gb_ = 16;
+    backend::SnapLayout layout_;
+    size_t min_prefix_tokens_ = kDefaultMinPrefixTokens;
     std::vector<OnDisk> entries_;
     std::vector<Pending> pending_;
     std::deque<Job> queue_;

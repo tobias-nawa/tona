@@ -41,6 +41,7 @@
 #include "models/chat/chat_format.h"
 #include "models/model_base.h"
 #include "models/nemotron_h/dflash.h"
+#include "server/cache/prefix_store.h"
 #include "server/disk_writer.h"
 #include "server/run_split.h"
 #include "server/sampling.h"
@@ -233,17 +234,20 @@ public:
     backend::Backend& backend() { return backend_; }
     int stashed() const { return (int)stash_.size(); }
     int on_disk() const { return (int)disk_writer_.count(); }
+    // Thread-safe snapshot of RAM prompt-cache deduplication stats (safe from /status).
+    StashStats stash_stats() const;
     void flush_disk() { disk_writer_.flush(); }
 
 private:
     // One stashed conversation (RAM)
     struct Stashed {
-        backend::HostSnap snap;
+        SharedSnap snap;
         std::vector<float> logits;
         uint64_t used = 0;
         bool ckpt = false;  // checkpoint (start of the last message or before the fixed end)
         bool tail = false;  // checkpoint before the fixed end: a longer one that continues it replaces it
         int hits = 0;       // times fetched; an end that continues an older one inherits its count
+        const std::vector<int32_t>& tokens() const { return snap.local.tokens; }
     };
     // Where a new prompt continues from: pick -1 scratch, 0 running tokens, 1 checkpoint, 2 stashed conversation
     struct Source {
@@ -291,12 +295,17 @@ private:
     void trim_stash();
     bool evict_one();  // the least valuable entry except keep_; false if there is none
     double stash_held_bytes(bool evictable = false) const;
-    bool can_stash(double bytes);  // false: a stash of this size must not be made (backend::stash_fits), logged once
-    void make_room(double bytes);  // drops older entries until it fits
+    bool can_stash(double budget_bytes, double peak_bytes);  // false: stash must not be made, logged once
+    void make_room(double bytes);                            // drops older entries until `bytes` fit
+    void make_room_for(const std::vector<int32_t>& tokens, double peak_bytes);
+    void sync_stash_stats();
+    std::vector<SharedSnap*> stash_peers();
+    std::vector<const SharedSnap*> stash_const_peers() const;
+    void init_fingerprint();
     void disk_scan();
     void disk_write(const Stashed& s);
     void disk_write(backend::HostSnap snap, std::vector<float> logits);
-    bool disk_read(const OnDisk& d, Stashed& s) const;
+    bool disk_read(const OnDisk& d, backend::HostSnap& snap, std::vector<float>& logits) const;
     int pick_resume_slot(const std::vector<int>& busy);
     std::vector<float>& snap_logits() { return snap_logits_[backend_.slot()]; }
 
@@ -385,6 +394,7 @@ private:
     // next to 25 GB of pinned experts
     double ram_gb_ = 12;
     uint64_t clock_ = 0, keep_ = 0;  // keep_: mark (used) of the entry stash_current must not delete
+    std::atomic<size_t> st_entries_{0}, st_segments_{0}, st_held_{0}, st_logical_{0}, st_saved_{0};
     std::string disk_dir_;
     double disk_gb_ = 16;
     uint64_t fingerprint_ = 0;

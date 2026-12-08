@@ -195,6 +195,18 @@ bool Mega::snap_fits(const HostSnap& s) const {
     return backend::snap_kv_pool_ok(s, nq * kvb, nq * poolb);
 }
 
+backend::SnapLayout Mega::snap_layout() const {
+    const size_t nq = qsa_bufs().size();
+    backend::SnapLayout out;
+    if (nq > 0 && kv_row_ > 0) out.kv_plane_bytes.assign(nq, kv_row_);
+    if (nq > 0 && h_.idx_dim > 0 && h_.idx_block > 0) {
+        out.pool_planes = nq;
+        out.pool_row_bytes = static_cast<size_t>(h_.idx_dim) * sizeof(float);
+        out.pool_block = h_.idx_block;
+    }
+    return out;
+}
+
 // State, KV rows and indexer pool of every QSA layer from the stash into the device (or the pinned KV); false: stalled
 bool Mega::restore_state(const HostSnap& s) {
     const size_t kvb = (size_t)s.pos * kv_row_, poolb = pool_bytes_of(h_, s.pos);

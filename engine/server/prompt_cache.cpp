@@ -1,13 +1,13 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Prompt cache: stashed conversations in RAM and checkpoint files on the SSD
-
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <unordered_set>
 
 #include "base/stall.h"
 #include "core/memory/budget.h"
@@ -46,10 +46,29 @@ void protect_file(const std::string& path) {
                                  std::filesystem::perm_options::replace, ec);
 }
 
+void prune_orphan_segments(const std::string& dir, uint64_t fp, const std::unordered_set<std::string>& live_seg_names) {
+    const std::string fp_prefix = std::format("{:016x}-", fp);
+    std::error_code ec;
+    for (const auto& f : std::filesystem::directory_iterator(dir, ec)) {
+        if (f.is_symlink() || f.path().extension() != ".seg") continue;
+        const std::string name = f.path().filename().string();
+        if (!name.starts_with(fp_prefix)) continue;
+        if (!live_seg_names.contains(name)) {
+            std::error_code rec;
+            std::filesystem::remove(f.path(), rec);
+        }
+    }
+}
+
+bool is_strict_prefix(const std::vector<int32_t>& a, const std::vector<int32_t>& b) {
+    return a.size() < b.size() && std::equal(a.begin(), a.end(), b.begin());
+}
+
 }  // namespace
 
+void Generator::init_fingerprint() { fingerprint_ = model_fingerprint(m_, backend_); }
+
 void Generator::disk_scan() {
-    fingerprint_ = model_fingerprint(m_, backend_);
     std::error_code ec;
     const bool created = std::filesystem::create_directories(disk_dir_, ec);
     if (std::string why; !secure_checkpoint_dir(disk_dir_, created, why)) {
@@ -58,6 +77,7 @@ void Generator::disk_scan() {
         return;
     }
     std::vector<OnDisk> initial;
+    std::unordered_set<std::string> live_segs;
     for (const auto& f : std::filesystem::directory_iterator(disk_dir_, ec)) {
         if (f.is_symlink()) continue;
         const auto ext = f.path().extension();
@@ -68,16 +88,23 @@ void Generator::disk_scan() {
         }
         if (ext != ".bin") continue;
         OnDisk d{f.path().string(), {}, true};
-        if (read_checkpoint_tokens(d.path, fingerprint_, d.tokens, d.logits))
-            protect_file(d.path), initial.push_back(std::move(d));
+        if (read_checkpoint_tokens(d.path, fingerprint_, d.tokens, d.logits)) {
+            protect_file(d.path);
+            std::vector<SegHash> seg_ids;
+            if (read_checkpoint_seg_refs(d.path, fingerprint_, seg_ids)) {
+                for (const SegHash& id : seg_ids) live_segs.insert(segment_filename(fingerprint_, id));
+            }
+            initial.push_back(std::move(d));
+        }
     }
+    prune_orphan_segments(disk_dir_, fingerprint_, live_segs);
     fprintf(stderr, "Checkpoints on the SSD (%s): %zu matching\n", disk_dir_.c_str(), initial.size());
-    disk_writer_.start(disk_dir_, fingerprint_, disk_gb_, std::move(initial));
+    disk_writer_.start(disk_dir_, fingerprint_, disk_gb_, std::move(initial), backend_.snap_layout());
 }
 
 void Generator::disk_write(const Stashed& s) {
-    if (disk_dir_.empty() || disk_writer_.has_or_pending(s.snap.tokens)) return;
-    disk_writer_.enqueue(s.snap, s.logits);
+    if (disk_dir_.empty() || disk_writer_.has_or_pending(s.tokens())) return;
+    disk_writer_.enqueue_shared(s.snap, s.logits);
 }
 
 void Generator::disk_write(backend::HostSnap snap, std::vector<float> logits) {
@@ -86,13 +113,50 @@ void Generator::disk_write(backend::HostSnap snap, std::vector<float> logits) {
 }
 
 // Checks the head and all sizes before anything is allocated (broken or foreign file: false, the caller deletes it)
-bool Generator::disk_read(const OnDisk& d, Stashed& s) const {
-    if (!read_checkpoint(d.path, {fingerprint_, d.tokens, m_.dims().vocab, backend_.state_bytes()}, s.logits, s.snap) ||
-        !backend_.snap_fits(s.snap))
+bool Generator::disk_read(const OnDisk& d, backend::HostSnap& snap, std::vector<float>& logits) const {
+    if (!read_checkpoint(d.path, {fingerprint_, d.tokens, m_.dims().vocab, backend_.state_bytes()}, logits, snap) ||
+        !backend_.snap_fits(snap))
         return false;
     std::error_code ec;
     std::filesystem::last_write_time(d.path, std::filesystem::file_time_type::clock::now(), ec);
     return true;
+}
+
+std::vector<SharedSnap*> Generator::stash_peers() {
+    std::vector<SharedSnap*> out;
+    out.reserve(stash_.size());
+    for (Stashed& s : stash_) out.push_back(&s.snap);
+    return out;
+}
+
+std::vector<const SharedSnap*> Generator::stash_const_peers() const {
+    std::vector<const SharedSnap*> out;
+    out.reserve(stash_.size());
+    for (const Stashed& s : stash_) out.push_back(&s.snap);
+    return out;
+}
+
+void Generator::sync_stash_stats() {
+    std::vector<const SharedSnap*> entries;
+    std::vector<size_t> extras;
+    entries.reserve(stash_.size());
+    extras.reserve(stash_.size());
+    for (const Stashed& s : stash_) {
+        entries.push_back(&s.snap);
+        extras.push_back(s.logits.size() * sizeof(float));
+    }
+    const StashStats st = compute_stash_accounting(entries, extras, nullptr).stats;
+    st_entries_.store(st.entries, std::memory_order_relaxed);
+    st_segments_.store(st.shared_segments, std::memory_order_relaxed);
+    st_held_.store(st.held_bytes, std::memory_order_relaxed);
+    st_logical_.store(st.logical_bytes, std::memory_order_relaxed);
+    st_saved_.store(st.saved_bytes, std::memory_order_relaxed);
+}
+
+StashStats Generator::stash_stats() const {
+    return {st_entries_.load(std::memory_order_relaxed), st_segments_.load(std::memory_order_relaxed),
+            st_held_.load(std::memory_order_relaxed), st_logical_.load(std::memory_order_relaxed),
+            st_saved_.load(std::memory_order_relaxed)};
 }
 
 // Checkpoint of the running conversation into RAM; short conversations are not worth it (recomputed in under 1 s).
@@ -102,43 +166,54 @@ void Generator::stash_current(bool ckpt, bool tail) {
     if (slots_ < 2 || !backend_.has_state() || backend_.snap_tokens().size() < 1024) return;
     const auto& t = backend_.snap_tokens();
     for (Stashed& s : stash_)
-        if (s.snap.tokens == t) {
+        if (s.tokens() == t) {
             s.used = ++clock_, s.ckpt |= ckpt;
             return;
         }
-    const double need = backend_.stash_bytes() + snap_logits().size() * sizeof(float);
-    if (!can_stash(need)) return;  // before the older ends are dropped: they stay if the new one cannot be kept
+    auto is_old = [&](const Stashed& s) {
+        const bool replaceable = !s.ckpt || (tail && s.tail);
+        return replaceable && s.used != keep_ && is_strict_prefix(s.tokens(), t);
+    };
+    const backend::SnapLayout layout = backend_.snap_layout();
+    std::vector<const SharedSnap*> surviving;
+    for (const Stashed& s : stash_)
+        if (!is_old(s)) surviving.push_back(&s.snap);
+    const double raw_need = backend_.stash_bytes() + snap_logits().size() * sizeof(float);
+    const double shared_est = static_cast<double>(estimate_shared_bytes(t, surviving, layout));
+    if (!can_stash(std::max(0.0, raw_need - shared_est), raw_need)) return;
     int hits = 0;
     std::erase_if(stash_, [&](const Stashed& s) {
-        const bool old = (!s.ckpt || (tail && s.tail)) && s.used != keep_ && s.snap.tokens.size() < t.size() &&
-                         std::equal(s.snap.tokens.begin(), s.snap.tokens.end(), t.begin());
+        const bool old = is_old(s);
         if (old) hits = std::max(hits, s.hits);
         return old;
     });
-    make_room(need);
-    Stashed* dst = &stash_.emplace_back();
-    dst->ckpt = ckpt, dst->tail = tail, dst->hits = hits;
+    make_room_for(t, raw_need);
+    backend::HostSnap raw_snap;
     const auto t0 = std::chrono::steady_clock::now();
     try {
-        backend_.stash(dst->snap);
+        backend_.stash(raw_snap);
     } catch (const backend::CopyStalled& e) {
         // The copy stalled and the backend released the stash (backend/stall.h); the conversation is computed again
         // when it comes back, as if it had not fitted (can_stash)
         fprintf(stderr, "Conversation of %zu tokens not stashed: %s\n", backend_.snap_tokens().size(), e.what());
-        stash_.pop_back();
+        sync_stash_stats();
         return;
-    } catch (...) {
-        stash_.pop_back();  // whatever else went wrong, a snapshot that may be incomplete is not kept
-        throw;
     }
     const double stash_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-    dst->logits = snap_logits();
-    const auto& h = dst->snap;
+    SharedSnap shared = dedup_insert(std::move(raw_snap), stash_peers(), layout, fingerprint_);
+    Stashed& dst = stash_.emplace_back();
+    dst.snap = std::move(shared);
+    dst.ckpt = ckpt, dst.tail = tail, dst.hits = hits;
+    dst.logits = snap_logits();
+    dst.used = ++clock_;
+    sync_stash_stats();
+    const auto& h = dst.snap.local;
+    const size_t saved_b = dst.snap.logical_bytes() - dst.snap.private_bytes();
     fprintf(stderr,
-            "Conversation of %zu tokens stashed: %.0f MB (state %.0f, KV %.0f, pool %.0f, drafter %.0f) in %.2f s\n",
-            h.tokens.size(), h.bytes() / 1e6, h.state.size() / 1e6, h.kv.size() / 1e6, h.pool.size() / 1e6,
-            h.dring.size() / 1e6, stash_s);
-    dst->used = ++clock_;
+            "Conversation of %zu tokens stashed: %.0f MB (private %.0f, shared %.0f, state %.0f, drafter %.0f) in "
+            "%.2f s\n",
+            h.tokens.size(), dst.snap.logical_bytes() / 1e6, dst.snap.private_bytes() / 1e6, saved_b / 1e6,
+            h.state.size() / 1e6, h.dring.size() / 1e6, stash_s);
 }
 
 // Protected is what was fetched before and used in the last 16 operations (stash, fetch; ~2-3 per request);
@@ -153,15 +228,24 @@ bool Generator::evict_one() {
         if (it->used != keep_ && (victim == stash_.end() || worse(*it, *victim))) victim = it;
     if (victim == stash_.end()) return false;
     stash_.erase(victim);
+    sync_stash_stats();
     return true;
 }
 
 // All entries, or with `evictable` only those evict_one may drop (not the one being fetched, keep_)
 double Generator::stash_held_bytes(bool evictable) const {
-    double b = 0;
-    for (const Stashed& s : stash_)
-        if (!evictable || s.used != keep_) b += (double)s.snap.bytes() + s.logits.size() * sizeof(float);
-    return b;
+    std::vector<const SharedSnap*> entries;
+    std::vector<size_t> extras;
+    entries.reserve(stash_.size());
+    extras.reserve(stash_.size());
+    const SharedSnap* pinned = nullptr;
+    for (const Stashed& s : stash_) {
+        entries.push_back(&s.snap);
+        extras.push_back(s.logits.size() * sizeof(float));
+        if (evictable && s.used == keep_) pinned = &s.snap;
+    }
+    const StashAccounting acc = compute_stash_accounting(entries, extras, pinned);
+    return static_cast<double>(evictable ? acc.evictable_bytes : acc.stats.held_bytes);
 }
 
 void Generator::trim_stash() {
@@ -170,19 +254,19 @@ void Generator::trim_stash() {
     }
 }
 
-// Decides before the copy is made whether a stash of `bytes` fits (backend::stash_fits). A conversation that does not
-// fit is not stored at all: its next request is computed from scratch (a stash is a cache, and an OOM kill loses every
-// conversation). The reason is logged once per server run.
-bool Generator::can_stash(double bytes) {
+// Decides before the copy is made whether a stash fits both the steady-state budget (`budget_bytes` after dedup) and
+// the transient OS RAM reserve (`peak_bytes` during GPU-to-host copy). The reason is logged once per server run.
+bool Generator::can_stash(double budget_bytes, double peak_bytes) {
     // The entry being fetched cannot make room: counting it would let a stash through that leaves less than the reserve
     const double held = stash_held_bytes(true), free = backend::free_ram_bytes();
-    if (!backend::stash_fits(bytes, ram_gb_, free, held)) {
+    const bool budget_ok = budget_bytes <= ram_gb_ * 1e9;
+    const bool ram_ok = peak_bytes + backend::stash_reserve_gb() * 1e9 <= free + held;
+    if (!budget_ok || !ram_ok) {
         if (!stash_skip_logged_)
-            fprintf(
-                stderr,
-                "Conversation of %zu tokens not stashed: needs %.1f GB, budget %.1f GB (TONA_PROMPT_RAM_GB), free RAM "
-                "%.1f GB; further skips are not logged\n",
-                backend_.snap_tokens().size(), bytes / 1e9, ram_gb_, free / 1e9);
+            fprintf(stderr,
+                    "Conversation of %zu tokens not stashed: needs %.1f GB (%.1f GB peak), budget %.1f GB "
+                    "(TONA_PROMPT_RAM_GB), free RAM %.1f GB; further skips are not logged\n",
+                    backend_.snap_tokens().size(), budget_bytes / 1e9, peak_bytes / 1e9, ram_gb_, free / 1e9);
         stash_skip_logged_ = true;
         return false;
     }
@@ -195,6 +279,17 @@ void Generator::make_room(double bytes) {
     while ((stash_held_bytes() + bytes > ram_gb_ * 1e9 ||
             bytes + backend::stash_reserve_gb() * 1e9 > backend::free_ram_bytes()) &&
            evict_one()) {
+    }
+}
+
+void Generator::make_room_for(const std::vector<int32_t>& tokens, double peak_bytes) {
+    const backend::SnapLayout layout = backend_.snap_layout();
+    while (true) {
+        const double shared = static_cast<double>(estimate_shared_bytes(tokens, stash_const_peers(), layout));
+        const double net = std::max(0.0, peak_bytes - shared);
+        const bool over_budget = stash_held_bytes() + net > ram_gb_ * 1e9;
+        const bool over_ram = peak_bytes + backend::stash_reserve_gb() * 1e9 > backend::free_ram_bytes();
+        if ((!over_budget && !over_ram) || !evict_one()) break;
     }
 }
 
@@ -278,7 +373,7 @@ bool Generator::park_idle_if_requested(const std::vector<int>& busy) {
     if (backend_.has_state() && backend_.pos() > 0) {
         stash_current(), trim_stash();
         const bool kept = std::any_of(stash_.begin(), stash_.end(),
-                                      [&](const Stashed& s) { return s.snap.tokens == backend_.snap_tokens(); });
+                                      [&](const Stashed& s) { return s.tokens() == backend_.snap_tokens(); });
         if (!kept && n >= 1024) return false;  // would be lost, not parked
     }
     if (!backend_.deactivate_slot(victim)) return false;
