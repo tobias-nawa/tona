@@ -23,6 +23,10 @@
 
 namespace tona::server {
 
+// Default cap on non-audio JSON request bodies (32 MiB holds a max-size 20 MiB base64 image plus JSON overhead while
+// keeping non-audio routes well below the 256 MiB audio upload cap).
+inline constexpr size_t kMaxJsonBodyBytes = size_t(32) << 20;
+
 struct ServerOptions {
     std::string host = "127.0.0.1", dflash_path, mtp_path, api_key;
     int port = tona::kDefaultPort;
@@ -41,6 +45,7 @@ struct ServerOptions {
     bool lazy_load = false;
     bool allow_no_auth = false;
     size_t max_audio_bytes = tona::audio::kMaxUploadBytes;
+    size_t max_json_body_bytes = kMaxJsonBodyBytes;
     std::string server_version = "dev";
 };
 
@@ -134,6 +139,12 @@ json vision_json(const ModelSlot& slot);
 // Effective public model ID for a slot (slot.id when non-empty and not "default", else global model_id())
 std::string slot_model_id(const ServerContext& ctx, const ModelSlot& slot);
 void send_error(httplib::Response& res, int status, const json& body);
+// Sends HTTP 413 Payload Too Large in OpenAI or Anthropic JSON error format.
+void send_payload_too_large(httplib::Response& res, bool openai_format);
+// Registers a POST route with a hard ctx.opt.max_json_body_bytes body cap enforced during streaming read, so oversized
+// JSON requests (including chunked or compressed bodies) return HTTP 413 before buffering or JSON parsing.
+void register_json_post(ServerContext& ctx, const std::string& pattern, bool openai_format,
+                        std::function<void(const httplib::Request&, httplib::Response&)> handler);
 // Resolves the requested "model" field from req_body against ctx.pool; sends 404 and returns nullptr if unknown.
 ModelSlot* resolve_request_slot(ServerContext& ctx, const std::string& req_body, httplib::Response& res,
                                 bool openai_format);

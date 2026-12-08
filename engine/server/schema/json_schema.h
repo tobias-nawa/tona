@@ -18,6 +18,7 @@ namespace tona::server::schema {
 using nlohmann::json;
 
 inline constexpr int kMaxDepth = 16;
+inline constexpr int kMaxCompileDepth = 32;
 inline constexpr int kMaxStack = 24;
 inline constexpr uint8_t kMaxWs = 16;
 inline constexpr uint16_t kNoNode = 0xFFFF;

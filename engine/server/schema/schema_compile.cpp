@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "server/schema/json_schema.h"
@@ -281,6 +282,7 @@ private:
     }
 
     uint16_t compile_node(const json& s, bool is_root) {
+        const DepthGuard depth_guard(depth_);
         check_keywords(s, is_root);
         if (s.contains("$ref")) return resolve_ref(s, is_root);
         if (s.contains("anyOf")) return compile_anyof(s);
@@ -304,22 +306,31 @@ private:
         return id;
     }
 
-    void dfs_anyof(uint16_t u, std::vector<uint8_t>& color) const {
-        color[u] = 1;
-        if (out_->nodes[u].kind == NodeKind::AnyOf) {
-            for (const uint16_t v : out_->nodes[u].alts) {
+    void check_anyof_cycles() const {
+        const size_t n = out_->nodes.size();
+        std::vector<uint8_t> color(n, 0);
+        std::vector<std::pair<uint16_t, size_t>> stack;
+        for (size_t i = 0; i < n; i++) {
+            if (color[i] != 0) continue;
+            color[i] = 1;
+            stack.emplace_back(static_cast<uint16_t>(i), 0);
+            while (!stack.empty()) {
+                auto& [u, idx] = stack.back();
+                const SchemaNode& node = out_->nodes[u];
+                if (node.kind != NodeKind::AnyOf || idx >= node.alts.size()) {
+                    color[u] = 2;
+                    stack.pop_back();
+                    continue;
+                }
+                const uint16_t v = node.alts[idx++];
                 if (color[v] == 1)
                     throw std::invalid_argument("json_schema: cyclic $ref without object or array boundary");
-                if (color[v] == 0) dfs_anyof(v, color);
+                if (color[v] == 0) {
+                    color[v] = 1;
+                    stack.emplace_back(v, 0);
+                }
             }
         }
-        color[u] = 2;
-    }
-
-    void check_anyof_cycles() const {
-        std::vector<uint8_t> color(out_->nodes.size(), 0);
-        for (size_t i = 0; i < out_->nodes.size(); i++)
-            if (color[i] == 0) dfs_anyof(static_cast<uint16_t>(i), color);
     }
 
     uint8_t next_min_depth(const SchemaNode& n, const std::vector<uint8_t>& d) const {
@@ -354,6 +365,20 @@ private:
             throw std::invalid_argument("json_schema: schema exceeds maximum nesting depth (16) or has no base case");
     }
 
+    struct DepthGuard {
+        int& depth;
+        explicit DepthGuard(int& d) : depth(d) {
+            if (depth > kMaxCompileDepth) {
+                throw std::invalid_argument("json_schema: schema nesting exceeds maximum compile depth (" +
+                                            std::to_string(kMaxCompileDepth) + ")");
+            }
+            ++depth;
+        }
+        ~DepthGuard() { --depth; }
+        DepthGuard(const DepthGuard&) = delete;
+        DepthGuard& operator=(const DepthGuard&) = delete;
+    };
+
     struct DefEntry {
         const json* src = nullptr;
         uint16_t node = kNoNode;
@@ -361,6 +386,7 @@ private:
     const json& root_;
     std::shared_ptr<CompiledSchema> out_ = std::make_shared<CompiledSchema>();
     std::unordered_map<std::string, DefEntry> defs_;
+    int depth_ = 0;
 };
 
 }  // namespace

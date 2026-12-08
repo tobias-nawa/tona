@@ -307,8 +307,9 @@ void handle_completions(ServerContext& ctx, const httplib::Request& req, httplib
 }  // namespace
 
 void register_openai_routes(ServerContext& ctx) {
-    ctx.svr.Post("/v1/chat/completions",
-                 [&ctx](const httplib::Request& req, httplib::Response& res) { handle_completions(ctx, req, res); });
+    register_json_post(ctx, "/v1/chat/completions", true, [&ctx](const httplib::Request& req, httplib::Response& res) {
+        handle_completions(ctx, req, res);
+    });
 }
 
 }  // namespace tona::server

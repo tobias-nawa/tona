@@ -387,23 +387,25 @@ void register_tona_v1_routes(ServerContext& ctx) {
                 [&ctx](const httplib::Request&, httplib::Response& res) { handle_v1_capabilities(ctx, res); });
     ctx.svr.Get("/tona/v1/models",
                 [&ctx](const httplib::Request&, httplib::Response& res) { handle_v1_models_list(ctx, res); });
-    ctx.svr.Post("/tona/v1/models/switch", [&ctx](const httplib::Request& req, httplib::Response& res) {
-        handle_admin_switch_request(ctx, req, res);
-        attach_api_version(res);
-    });
-    ctx.svr.Post("/tona/v1/models/unload", [&ctx](const httplib::Request&, httplib::Response& res) {
+    register_json_post(ctx, "/tona/v1/models/switch", false,
+                       [&ctx](const httplib::Request& req, httplib::Response& res) {
+                           handle_admin_switch_request(ctx, req, res);
+                           attach_api_version(res);
+                       });
+    register_json_post(ctx, "/tona/v1/models/unload", false, [&ctx](const httplib::Request&, httplib::Response& res) {
         handle_admin_unload_request(ctx, res);
         attach_api_version(res);
     });
     ctx.svr.Delete(R"(/tona/v1/models/([^/]+))", [&ctx](const httplib::Request& req, httplib::Response& res) {
         handle_v1_model_delete(ctx, req, res);
     });
-    ctx.svr.Post("/tona/v1/scheduler/yield", [&ctx](const httplib::Request&, httplib::Response& res) {
+    register_json_post(ctx, "/tona/v1/scheduler/yield", false, [&ctx](const httplib::Request&, httplib::Response& res) {
         handle_admin_yield_request(ctx, res);
         attach_api_version(res);
     });
-    ctx.svr.Post("/tona/v1/jobs",
-                 [&ctx](const httplib::Request& req, httplib::Response& res) { handle_v1_job_create(ctx, req, res); });
+    register_json_post(ctx, "/tona/v1/jobs", false, [&ctx](const httplib::Request& req, httplib::Response& res) {
+        handle_v1_job_create(ctx, req, res);
+    });
     ctx.svr.Get("/tona/v1/jobs",
                 [&ctx](const httplib::Request& req, httplib::Response& res) { handle_v1_jobs_list(ctx, req, res); });
     ctx.svr.Get(R"(/tona/v1/jobs/([^/]+))",
@@ -414,9 +416,9 @@ void register_tona_v1_routes(ServerContext& ctx) {
     ctx.svr.Get("/tona/v1/context/ledger", [&ctx](const httplib::Request& req, httplib::Response& res) {
         handle_v1_context_ledger(ctx, req, res);
     });
-    ctx.svr.Post("/tona/v1/context/ledger/item", [&ctx](const httplib::Request& req, httplib::Response& res) {
-        handle_v1_context_ledger_item(ctx, req, res);
-    });
+    register_json_post(
+        ctx, "/tona/v1/context/ledger/item", false,
+        [&ctx](const httplib::Request& req, httplib::Response& res) { handle_v1_context_ledger_item(ctx, req, res); });
 }
 
 }  // namespace tona::server
