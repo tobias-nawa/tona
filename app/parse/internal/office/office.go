@@ -141,7 +141,7 @@ func (c *odpCollector) step(tok xml.Token) bool {
 }
 
 func (c *odpCollector) onEnd(local string) bool {
-	if (local == "p" || local == "h") && c.inText {
+	if c.inText && (local == "p" || local == "h") {
 		c.cur.WriteByte('\n')
 		c.inText = false
 		return false
@@ -172,15 +172,6 @@ func openODF(data []byte) ([]byte, error) {
 		}
 	}
 	return a.read("content.xml")
-}
-
-func singlePageResult(kind, text string) *doc.Result {
-	clipped, trunc := doc.Clip(strings.TrimSpace(text))
-	return &doc.Result{
-		Kind:      kind,
-		Pages:     []doc.Page{{N: 1, Text: clipped}},
-		Truncated: trunc,
-	}
 }
 
 func collectXMLText(data []byte, blockTag, textTag string) (string, error) {
@@ -309,4 +300,44 @@ func readPPTXNotes(a *archive, sl numPart) string {
 		}
 	}
 	return ""
+}
+
+func singlePageResult(kind, text string) *doc.Result {
+	text = strings.TrimSpace(text)
+	res := &doc.Result{Kind: kind}
+	if len(text) > doc.MaxText {
+		text = clipUTF8(text, doc.MaxText)
+		res.Truncated = true
+	}
+	if len(text) <= doc.MaxCellBytes {
+		res.Pages = []doc.Page{{N: 1, Text: text}}
+		return res
+	}
+	for len(text) > 0 {
+		chunk := text
+		if len(chunk) > doc.MaxCellBytes {
+			cut := len(clipUTF8(chunk, doc.MaxCellBytes))
+			if cut == 0 {
+				cut = doc.MaxCellBytes
+			}
+			if nl := strings.LastIndexByte(chunk[:cut], '\n'); nl > doc.MaxCellBytes/2 {
+				cut = nl + 1
+			}
+			chunk = chunk[:cut]
+		}
+		res.Pages = append(res.Pages, doc.Page{N: len(res.Pages) + 1, Text: strings.TrimSpace(chunk)})
+		text = text[len(chunk):]
+	}
+	return res
+}
+
+func clipUTF8(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	cut := maxBytes
+	for cut > 0 && s[cut]&0xC0 == 0x80 {
+		cut--
+	}
+	return s[:cut]
 }

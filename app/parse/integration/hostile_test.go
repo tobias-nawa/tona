@@ -105,6 +105,25 @@ func TestHugeSheetIsCutAtTheBudget(t *testing.T) {
 	}
 }
 
+func TestDuplicateRidXLSXAmplificationIsBlocked(t *testing.T) {
+	var sheetsXML strings.Builder
+	for i := 1; i <= 50; i++ {
+		fmt.Fprintf(&sheetsXML, `<sheet name="S%d" sheetId="%d" r:id="rId1"/>`, i, i)
+	}
+	data := zipBytes(t, map[string]string{
+		"xl/workbook.xml":            `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>` + sheetsXML.String() + `</sheets></workbook>`,
+		"xl/_rels/workbook.xml.rels": `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>`,
+		"xl/worksheets/sheet1.xml":   xlsxHead + `<row><c><v>99</v></c></row></sheetData></worksheet>`,
+	})
+	res, o, took := finish(t, "xlsx", data)
+	if o.code != 0 || len(res.Sheets) != 1 || len(res.Warnings) == 0 {
+		t.Fatalf("expected 1 unique sheet with duplicate warnings: sheets=%d warnings=%v outcome=%v", len(res.Sheets), res.Warnings, o)
+	}
+	if took > 10*time.Second {
+		t.Fatalf("took %v", took)
+	}
+}
+
 func TestRepeatedODSRowsAreCut(t *testing.T) {
 	data := zipBytes(t, map[string]string{"content.xml": `<?xml version="1.0"?><office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:spreadsheet><table:table table:name="T"><table:table-row table:number-rows-repeated="1000000000"><table:table-cell table:number-columns-repeated="16384" office:value-type="string"><text:p>x</text:p></table:table-cell></table:table-row></table:table></office:spreadsheet></office:body></office:document-content>`})
 	res, o, took := finish(t, "ods", data)

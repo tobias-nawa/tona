@@ -197,6 +197,7 @@ func TestDaemonAgentJobStartsEngineAndNotifies(t *testing.T) {
 	}
 
 	d.CatchUp(context.Background())
+	d.WaitJobs()
 	if !startedEngine || !ranJob {
 		t.Fatalf("expected EnsureEngine=%v and JobRunner=%v", startedEngine, ranJob)
 	}
@@ -424,5 +425,53 @@ func TestDaemonUpdateNoticeOneShotAcrossRestarts(t *testing.T) {
 	d2.Tick(context.Background())
 	if notif.count() != 2 {
 		t.Fatalf("expected no notification when available_version matches current, got %d", notif.count())
+	}
+}
+
+func TestDaemonSlowAgentJobDoesNotBlockReminderTicks(t *testing.T) {
+	base := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	d, store, notif, cur := newTestDaemon(t, base)
+
+	jobStarted := make(chan struct{})
+	releaseJob := make(chan struct{})
+	d.cfg.EnsureEngine = func(context.Context) error { return nil }
+	d.cfg.JobRunner = func(_ context.Context, j schedule.Job) (schedule.Job, schedule.RunRecord, error) {
+		close(jobStarted)
+		<-releaseJob
+		return store.RecordRunHistory(j.ID, schedule.RunResult{
+			StartedAt: base, At: base, Status: "ok", Summary: "Done after delay.",
+		})
+	}
+	if _, err := store.Create(schedule.CreateInput{
+		Title: "Slow agent job", Kind: schedule.KindAgent, Creator: schedule.CreatorAgent,
+		DueAt: base.Add(-time.Minute),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// First tick dispatches slow agent job asynchronously and returns immediately.
+	start := time.Now()
+	d.Tick(context.Background())
+	if time.Since(start) > time.Second {
+		t.Fatalf("Tick blocked on slow agent job: %v", time.Since(start))
+	}
+	<-jobStarted
+
+	// While the agent job is still blocked, a new reminder tick delivers promptly.
+	if _, err := store.Create(schedule.CreateInput{
+		Title: "Urgent reminder", Kind: schedule.KindReminder, DueAt: base,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	*cur = base.Add(15 * time.Second)
+	d.Tick(context.Background())
+	if notif.count() != 1 || notif.last().Title != "Urgent reminder" {
+		t.Fatalf("reminder tick did not deliver while agent job ran: count=%d", notif.count())
+	}
+
+	close(releaseJob)
+	d.WaitJobs()
+	if notif.count() != 2 {
+		t.Fatalf("expected completion notification after worker finished, got %d", notif.count())
 	}
 }

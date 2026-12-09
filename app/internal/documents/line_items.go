@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -285,16 +284,8 @@ func sendersOverlap(a, b string) bool {
 
 // attachTabularToPDF pairs a CSV/XLSX bill with an existing same-month PDF invoice as one unified document (#282).
 func (s *Store) attachTabularToPDF(pdfDoc Document, origName string, data []byte, bill TabularBill) (Document, error) {
-	pairDir := filepath.Join(s.root, ".tona", "paired")
-	if err := os.MkdirAll(pairDir, 0o700); err != nil {
-		return Document{}, err
-	}
 	pairRel := filepath.ToSlash(filepath.Join(".tona", "paired", pdfDoc.ID+"-"+safeBaseName(origName)))
-	pairFull, err := s.safeJoin(pairRel)
-	if err != nil {
-		return Document{}, err
-	}
-	if err := os.WriteFile(pairFull, data, 0o600); err != nil {
+	if err := s.writeFileAtomicRel(pairRel, data); err != nil {
 		return Document{}, err
 	}
 	if err := s.SaveLineItems(pdfDoc.ID, bill.Items); err != nil {
@@ -329,7 +320,7 @@ func isTabularExt(name string) bool {
 	}
 }
 
-func (s *Store) ingestTabular(ctx context.Context, cleanName string, data []byte, parser Parser) (Document, bool, *parseclient.Result, error) {
+func (s *Store) ingestTabular(ctx context.Context, cleanName string, data []byte, parser Parser, opts ingestOpts) (Document, bool, *parseclient.Result, error) {
 	if extract.IsEncryptedOffice(data) {
 		return Document{}, false, nil, nil
 	}
@@ -340,11 +331,13 @@ func (s *Store) ingestTabular(ctx context.Context, cleanName string, data []byte
 	if len(bill.Items) == 0 {
 		return Document{}, false, preParsed, nil
 	}
-	if existing, ok := s.findMatchingPDFForTabular(bill); ok {
-		paired, err := s.attachTabularToPDF(existing, cleanName, data, bill)
-		return paired, true, nil, err
+	if opts.scope != ScopeLocal {
+		if existing, ok := s.findMatchingPDFForTabular(bill); ok {
+			paired, err := s.attachTabularToPDF(existing, cleanName, data, bill)
+			return paired, true, nil, err
+		}
 	}
-	doc, err := s.createStandaloneTabularDoc(cleanName, data, bill)
+	doc, err := s.createStandaloneTabularDoc(cleanName, data, bill, opts)
 	return doc, true, nil, err
 }
 
@@ -380,7 +373,7 @@ func tabularBillFromParseResult(filename string, res *parseclient.Result) (Tabul
 	return TabularBill{}, errors.New("parse result contains no sheet rows")
 }
 
-func (s *Store) createStandaloneTabularDoc(cleanName string, data []byte, bill TabularBill) (Document, error) {
+func (s *Store) createStandaloneTabularDoc(cleanName string, data []byte, bill TabularBill, opts ingestOpts) (Document, error) {
 	relPath, err := s.writeUnique("Inbox", safeBaseName(cleanName), data)
 	if err != nil {
 		return Document{}, err
@@ -409,6 +402,8 @@ func (s *Store) createStandaloneTabularDoc(cleanName string, data []byte, bill T
 		Uncertain:      []string{},
 		Pages:          []parseclient.Page{{N: 1, Text: formatTabularSummaryText(bill)}},
 		StructuredJSON: BuildTabularStructuredJSON(cleanName, bill, sc),
+		Scope:          opts.scope,
+		ScopeOwner:     opts.scopeOwner,
 		Version:        1,
 		CreatedAt:      now,
 		UpdatedAt:      now,
@@ -424,7 +419,9 @@ func (s *Store) createStandaloneTabularDoc(cleanName string, data []byte, bill T
 	s.saveTabularFields(&d)
 	_ = s.recordVersion(d, "model", fmt.Sprintf("Imported %d line items", len(bill.Items)))
 	s.gen.Add(1)
-	s.indexDoc(d)
+	if !d.IsLocal() {
+		s.indexDoc(d)
+	}
 	d.LineItems = bill.Items
 	return d, nil
 }

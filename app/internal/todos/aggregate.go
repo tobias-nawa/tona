@@ -210,15 +210,35 @@ func syncNoteCheckbox(ns *notes.Store, sourceRef, prevTitle string, done bool, n
 }
 
 func findCheckboxLineIndex(lines []string, hintIdx int, prevTitle string) int {
-	if hintIdx >= 0 && hintIdx < len(lines) && reCheckboxLine.MatchString(lines[hintIdx]) {
-		return hintIdx
-	}
 	want := cleanSpaces(prevTitle)
-	for i, line := range lines {
-		m := reCheckboxLine.FindStringSubmatch(line)
-		if len(m) == 5 && strings.EqualFold(cleanSpaces(m[4]), want) {
+	if want == "" {
+		return -1
+	}
+	start := skipFrontmatter(lines)
+	inFence := false
+	matchedIdx := -1
+	matches := 0
+	for i := start; i < len(lines); i++ {
+		trimmed := strings.TrimSpace(lines[i])
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			inFence = !inFence
+			continue
+		}
+		if inFence {
+			continue
+		}
+		m := reCheckboxLine.FindStringSubmatch(lines[i])
+		if len(m) != 5 || !strings.EqualFold(cleanSpaces(m[4]), want) {
+			continue
+		}
+		if i == hintIdx {
 			return i
 		}
+		matchedIdx = i
+		matches++
+	}
+	if matches == 1 {
+		return matchedIdx
 	}
 	return -1
 }

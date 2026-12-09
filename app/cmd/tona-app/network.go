@@ -249,6 +249,7 @@ func showURL(o options) error {
 			fmt.Print(block)
 		}
 	}
+	fmt.Fprintln(os.Stderr, "Note: prints the reusable master access token (rotate with `tona app --new-token`). For single-use device pairing, open Settings -> Devices.")
 	return nil
 }
 
@@ -345,6 +346,6 @@ func printPairingQR(w io.Writer, label, baseURL string, pairs *server.PairStore)
 	fmt.Fprintf(w, "%s: %s\n", label, link)
 	if block := renderQR(link); block != "" {
 		fmt.Fprint(w, block)
-		fmt.Fprintln(w, "Single-use pairing link (expires in 5 min). Run `tona app url --qr` anytime.")
+		fmt.Fprintln(w, "Single-use pairing link (expires in 5 min). For a new single-use pairing QR code, open Settings -> Devices.")
 	}
 }

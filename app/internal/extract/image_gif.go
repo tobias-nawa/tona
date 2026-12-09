@@ -17,12 +17,14 @@ import (
 )
 
 const (
-	maxImageDim       = 16384
-	maxImagePixels    = 64_000_000
-	maxGIFTotalPixels = 64_000_000
-	maxGIFFrames      = 2000
-	gifMaxTileDim     = 384
-	gifTileGap        = 2
+	maxImageDim            = 16384
+	maxImagePixels         = 64_000_000
+	maxGIFTotalPixels      = 64_000_000
+	maxGIFAnimCanvasPixels = 16_777_216 // 4096x4096 max animated RGBA canvas (64 MiB)
+	maxGIFAnimCanvasWork   = 256_000_000
+	maxGIFFrames           = 2000
+	gifMaxTileDim          = 384
+	gifTileGap             = 2
 )
 
 // SampleGIFFrameCount computes the contact-sheet tile count K for an animated GIF with n frames
@@ -109,6 +111,15 @@ func scanGIFBlocks(data []byte, pos, canvasW, canvasH int) error {
 			totalPixels += px
 			if totalPixels > maxGIFTotalPixels {
 				return fmt.Errorf("gif cumulative pixels %d exceed safe limit %d", totalPixels, maxGIFTotalPixels)
+			}
+			if frames > 1 {
+				canvasPx := int64(canvasW) * int64(canvasH)
+				if canvasPx > maxGIFAnimCanvasPixels {
+					return fmt.Errorf("gif animated canvas %dx%d exceeds safe limit", canvasW, canvasH)
+				}
+				if int64(frames)*canvasPx > maxGIFAnimCanvasWork {
+					return fmt.Errorf("gif animated canvas work %d exceeds safe limit %d", int64(frames)*canvasPx, maxGIFAnimCanvasWork)
+				}
 			}
 			pos = next
 		default:
@@ -216,8 +227,9 @@ func buildGIFContactSheet(g *gif.GIF, w, h int) (*Result, error) {
 	for pos, idx := range indices {
 		want[idx] = append(want[idx], pos)
 	}
-	tiles := compositeSampledGIFFrames(g, w, h, k, want)
-	sheet := renderContactSheet(tiles, w, h)
+	tileW, tileH := fitTileSize(w, h, gifMaxTileDim)
+	tiles := compositeSampledGIFFrames(g, image.Pt(w, h), image.Pt(tileW, tileH), k, want)
+	sheet := renderContactSheet(tiles, tileW, tileH)
 	pngBytes, err := encodeImagePNG(sheet)
 	if err != nil {
 		return nil, err
@@ -244,30 +256,49 @@ func buildGIFContactSheet(g *gif.GIF, w, h int) (*Result, error) {
 	return res, nil
 }
 
-func compositeSampledGIFFrames(g *gif.GIF, w, h, k int, want map[int][]int) []*image.RGBA {
-	canvas := image.NewRGBA(image.Rect(0, 0, w, h))
+func compositeSampledGIFFrames(g *gif.GIF, canvasSz, tileSz image.Point, k int, want map[int][]int) []*image.RGBA {
+	canvas := image.NewRGBA(image.Rect(0, 0, canvasSz.X, canvasSz.Y))
 	bg := gifBackgroundColor(g)
 	draw.Draw(canvas, canvas.Bounds(), &image.Uniform{C: bg}, image.Point{}, draw.Src)
 	tiles := make([]*image.RGBA, k)
+	var prevBuf []byte
 	for i, frame := range g.Image {
 		disp := byte(gif.DisposalNone)
 		if i < len(g.Disposal) {
 			disp = g.Disposal[i]
 		}
+		dirty := frame.Bounds().Intersect(canvas.Bounds())
 		var prev *image.RGBA
-		if disp == gif.DisposalPrevious {
-			prev = cloneRGBA(canvas)
+		if disp == gif.DisposalPrevious && !dirty.Empty() {
+			prev, prevBuf = saveDirtyRGBA(canvas, dirty, prevBuf)
 		}
 		draw.Draw(canvas, frame.Bounds(), frame, frame.Bounds().Min, draw.Over)
 		if slots, ok := want[i]; ok {
-			snap := cloneRGBA(canvas)
+			snap := snapshotGIFTile(canvas, tileSz.X, tileSz.Y)
 			for _, slot := range slots {
 				tiles[slot] = snap
 			}
 		}
-		applyGIFDisposal(canvas, prev, frame.Bounds(), disp, bg)
+		applyGIFDisposal(canvas, prev, dirty, disp, bg)
 	}
 	return tiles
+}
+
+func saveDirtyRGBA(canvas *image.RGBA, dirty image.Rectangle, buf []byte) (*image.RGBA, []byte) {
+	need := dirty.Dx() * dirty.Dy() * 4
+	if cap(buf) < need {
+		buf = make([]byte, need)
+	}
+	prev := &image.RGBA{Pix: buf[:need], Stride: dirty.Dx() * 4, Rect: dirty}
+	draw.Draw(prev, dirty, canvas, dirty.Min, draw.Src)
+	return prev, buf
+}
+
+func snapshotGIFTile(canvas *image.RGBA, tileW, tileH int) *image.RGBA {
+	if canvas.Bounds().Dx() == tileW && canvas.Bounds().Dy() == tileH {
+		return cloneRGBA(canvas)
+	}
+	return resizeRGBA(canvas, tileW, tileH)
 }
 
 func applyGIFDisposal(canvas, prev *image.RGBA, rect image.Rectangle, disp byte, bg color.RGBA) {
@@ -276,16 +307,15 @@ func applyGIFDisposal(canvas, prev *image.RGBA, rect image.Rectangle, disp byte,
 		draw.Draw(canvas, rect, &image.Uniform{C: bg}, image.Point{}, draw.Src)
 	case gif.DisposalPrevious:
 		if prev != nil {
-			draw.Draw(canvas, canvas.Bounds(), prev, image.Point{}, draw.Src)
+			draw.Draw(canvas, prev.Bounds(), prev, prev.Bounds().Min, draw.Src)
 		}
 	}
 }
 
-func renderContactSheet(tiles []*image.RGBA, srcW, srcH int) *image.RGBA {
+func renderContactSheet(tiles []*image.RGBA, tileW, tileH int) *image.RGBA {
 	k := len(tiles)
 	cols := int(math.Ceil(math.Sqrt(float64(k))))
 	rows := (k + cols - 1) / cols
-	tileW, tileH := fitTileSize(srcW, srcH, gifMaxTileDim)
 	sheetW := cols*tileW + (cols-1)*gifTileGap
 	sheetH := rows*tileH + (rows-1)*gifTileGap
 	sheet := image.NewRGBA(image.Rect(0, 0, sheetW, sheetH))

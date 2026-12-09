@@ -459,3 +459,39 @@ func TestSearchNotesUsesTheFinder(t *testing.T) {
 		t.Errorf("finder not used: asked %q", asked)
 	}
 }
+
+func TestMoveRefusesDeclassifyingLocalPageAndDeleteFailsClosedWithNilAsk(t *testing.T) {
+	st, err := notes.Open(filepath.Join(t.TempDir(), "vault"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	mk(t, st, "", "Private", "secret parent")
+	mk(t, st, "Private", "Child", "inherited secret")
+	mk(t, st, "", "Public", "public folder")
+	if _, err := st.SetScope("Private", notes.ScopeLocal); err != nil {
+		t.Fatal(err)
+	}
+
+	// Even when Private/Child is the open page, moving it to root or a shared parent must be refused.
+	env := &Env{Notes: st, OpenPage: "Private/Child"}
+	if res := env.Call("move_page", `{"path":"Private/Child","parent":""}`); !res.Failed {
+		t.Fatalf("expected move_page to root to be refused, got %+v", res)
+	}
+	if res := env.Call("move_page", `{"path":"Private/Child","parent":"Public"}`); !res.Failed {
+		t.Fatalf("expected move_page to shared folder to be refused, got %+v", res)
+	}
+	if _, err := st.Page("Private/Child"); err != nil {
+		t.Fatalf("Private/Child should still exist at original path: %v", err)
+	}
+
+	// Deleting a large page with nil Ask must fail closed without panicking.
+	mk(t, st, "", "Big", strings.Repeat("x", askBytes+10))
+	res := env.Call("delete_page", `{"path":"Big"}`)
+	if res.Changed {
+		t.Fatalf("expected delete_page with nil Ask to decline, got %+v", res)
+	}
+	if _, err := st.Page("Big"); err != nil {
+		t.Fatalf("Big page was deleted despite nil Ask: %v", err)
+	}
+}

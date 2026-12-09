@@ -88,7 +88,7 @@ func (s *Service) Search(ctx context.Context, chatID string, proposed []string, 
 	}
 	guard := GuardResult{}
 	if s.Guard != nil {
-		guard = s.Guard.CheckQueries(clean)
+		guard = s.Guard.CheckQueriesForChat(chatID, clean)
 	}
 	auto := s.Settings.Get().AutoApproveSearch
 	var finalQueries []string
@@ -178,7 +178,7 @@ func (s *Service) Fetch(ctx context.Context, chatID, rawURL string, announce fun
 			return FetchOutcome{Denied: true, NeededApproval: true}, nil
 		}
 		if s.Guard != nil {
-			guard = s.Guard.CheckURL(canon)
+			guard = s.Guard.CheckURLForChat(chatID, canon)
 		}
 		req := ApprovalRequest{
 			Kind:           KindFetch,

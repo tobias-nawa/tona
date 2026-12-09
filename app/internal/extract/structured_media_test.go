@@ -13,6 +13,7 @@ import (
 	"image/png"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestExtractXRechnungCII(t *testing.T) {
@@ -309,4 +310,87 @@ func makeTwoPageTIFF() []byte {
 	writeIFD(tiffCompNone, p1DataOff, uint32(len(p1Data)), ifd2Off)
 	writeIFD(tiffCompPack, p2DataOff, uint32(len(p2Data)), 0)
 	return buf.Bytes()
+}
+
+func TestUnfoldFoldedLinesLinearPerformance(t *testing.T) {
+	var sb strings.Builder
+	sb.WriteString("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:LongEvent\r\nDESCRIPTION:start")
+	for i := 0; i < 50000; i++ {
+		sb.WriteString("\r\n x")
+	}
+	sb.WriteString("\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
+
+	start := time.Now()
+	res, err := Extract(context.Background(), "folded.ics", []byte(sb.String()))
+	took := time.Since(start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if took > 2*time.Second {
+		t.Fatalf("unfolding 50,000 lines took %v (expected linear time)", took)
+	}
+	if !strings.Contains(res.Pages[0].Text, "LongEvent") {
+		t.Fatalf("expected summary in extracted ICS, got %q", res.Pages[0].Text[:min(200, len(res.Pages[0].Text))])
+	}
+}
+
+func TestExtractMultiPagePackBitsTIFFPixelBudget(t *testing.T) {
+	// 64 IFDs sharing one PackBits strip of 6000x6000 grayscale (36M pixels each -> 2.3B pixels if uncapped).
+	const w, h = 6000, 6000
+	var strip bytes.Buffer
+	rem := w * h
+	for rem > 0 {
+		run := min(rem, 128)
+		strip.WriteByte(byte(int8(1 - run)))
+		strip.WriteByte(0xAA)
+		rem -= run
+	}
+	stripBytes := strip.Bytes()
+
+	var buf bytes.Buffer
+	bo := binary.LittleEndian
+	stripOff := uint32(8)
+	firstIFD := stripOff + uint32(len(stripBytes))
+	ifdSize := uint32(2 + 8*12 + 4)
+
+	buf.WriteString("II")
+	_ = binary.Write(&buf, bo, uint16(42))
+	_ = binary.Write(&buf, bo, firstIFD)
+	buf.Write(stripBytes)
+
+	for i := 0; i < maxTIFFPages; i++ {
+		nextOff := uint32(0)
+		if i+1 < maxTIFFPages {
+			nextOff = firstIFD + uint32(i+1)*ifdSize
+		}
+		entries := [][4]uint32{
+			{256, 4, 1, w},
+			{257, 4, 1, h},
+			{258, 3, 1, 8},
+			{259, 3, 1, tiffCompPack},
+			{262, 3, 1, 1},
+			{273, 4, 1, stripOff},
+			{278, 4, 1, h},
+			{279, 4, 1, uint32(len(stripBytes))},
+		}
+		_ = binary.Write(&buf, bo, uint16(len(entries)))
+		for _, e := range entries {
+			_ = binary.Write(&buf, bo, uint16(e[0]))
+			_ = binary.Write(&buf, bo, uint16(e[1]))
+			_ = binary.Write(&buf, bo, e[2])
+			_ = binary.Write(&buf, bo, e[3])
+		}
+		_ = binary.Write(&buf, bo, nextOff)
+	}
+
+	res, err := Extract(context.Background(), "bomb64.tiff", buf.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Pages) != 1 {
+		t.Fatalf("expected clean stop at 1 page (36M <= 64M, 72M > 64M), got %d pages", len(res.Pages))
+	}
+	if len(res.Warnings) == 0 || !strings.Contains(res.Warnings[0], "cumulative TIFF pixels") {
+		t.Fatalf("expected cumulative pixel warning, got %v", res.Warnings)
+	}
 }

@@ -355,3 +355,32 @@ func TestDebouncedReplaceAndImmediateRemove(t *testing.T) {
 		t.Fatalf("Remove must purge synchronously: purges=%d dirty=%v", got, r.ix.Dirty())
 	}
 }
+
+func TestOpenEnforcesOwnerOnlyDirAndDBPerms(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX permission bits not enforced on Windows")
+	}
+	dir := filepath.Join(t.TempDir(), "nested-index")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Chmod(dir, 0o755)
+	dbPath := filepath.Join(dir, "search.db")
+	ix, err := Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ix.Close()
+	if info, err := os.Stat(dir); err != nil || info.Mode().Perm() != 0o700 {
+		t.Fatalf("index dir perm want 0700, got %v err=%v", info, err)
+	}
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		info, err := os.Stat(dbPath + suffix)
+		if err != nil {
+			continue
+		}
+		if info.Mode().Perm() != 0o600 {
+			t.Fatalf("%s perm want 0600, got %o", dbPath+suffix, info.Mode().Perm())
+		}
+	}
+}

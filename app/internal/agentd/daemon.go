@@ -91,6 +91,11 @@ type Daemon struct {
 	notifiedDue         map[string]time.Time
 	dispatched          map[string]time.Time
 	lastNotifiedVersion string
+
+	jobMu      sync.Mutex
+	jobQueue   []queuedAgentJob
+	jobRunning bool
+	jobWG      sync.WaitGroup
 }
 
 // New constructs a Daemon from cfg. Caller must provide Store and Policy.
@@ -166,7 +171,10 @@ func (d *Daemon) HandleNotificationAction(ev notify.ActionEvent) {
 // Run starts the tray indicator, runs startup catch-up, and ticks until ctx is cancelled.
 func (d *Daemon) Run(ctx context.Context) {
 	_ = d.cfg.Tray.Start(ctx)
-	defer func() { _ = d.cfg.Tray.Close() }()
+	defer func() {
+		d.WaitJobs()
+		_ = d.cfg.Tray.Close()
+	}()
 	d.CatchUp(ctx)
 	d.updateTray()
 
@@ -230,7 +238,7 @@ func (d *Daemon) CatchUp(ctx context.Context) {
 	}
 	d.deliverDueItems(ctx, toNotify, now)
 	for _, j := range toRun {
-		d.runAndNotifyAgentJob(ctx, j)
+		d.enqueueAgentJob(ctx, j)
 	}
 	d.checkCachedUpdate(ctx, now)
 	d.updateTray()
@@ -265,7 +273,7 @@ func (d *Daemon) Tick(ctx context.Context) {
 	}
 	d.deliverDueItems(ctx, toNotify, nowUTC)
 	for _, j := range toRun {
-		d.runAndNotifyAgentJob(ctx, j)
+		d.enqueueAgentJob(ctx, j)
 	}
 	d.checkCachedUpdate(ctx, nowUTC)
 	d.updateTray()

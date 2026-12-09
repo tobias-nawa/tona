@@ -12,18 +12,43 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/parseclient"
 )
 
+type ingestOpts struct {
+	checkVersion bool
+	scope        string
+	scopeOwner   string
+	locked       bool
+}
+
+type processOpts struct {
+	summary string
+	locked  bool
+}
+
 // Ingest stores the original untouched file in Inbox/, extracts text with page positions, proposes fields,
 // runs deterministic grounding, deadline calculation, learned rules, new-version detection, and duplicate checks,
 // and transitions to needs_you, filed (only if auto_file_when_sure is on and nothing is uncertain or duplicated), or failed.
 func (s *Store) Ingest(ctx context.Context, origName string, data []byte, parser Parser) (Document, error) {
-	return s.ingestWithOptions(ctx, origName, data, parser, true)
+	return s.ingestWithOptions(ctx, origName, data, parser, ingestOpts{checkVersion: true, scope: ScopeShared})
 }
 
-func (s *Store) ingestStandalone(ctx context.Context, origName string, data []byte, parser Parser) (Document, error) {
-	return s.ingestWithOptions(ctx, origName, data, parser, false)
+func (s *Store) ingestStandaloneLocked(ctx context.Context, origName string, data []byte, parser Parser, scope, scopeOwner string) (Document, error) {
+	return s.ingestWithOptions(ctx, origName, data, parser, ingestOpts{
+		checkVersion: false,
+		scope:        scope,
+		scopeOwner:   strings.TrimSpace(scopeOwner),
+		locked:       true,
+	})
 }
 
-func (s *Store) ingestWithOptions(ctx context.Context, origName string, data []byte, parser Parser, checkVersion bool) (Document, error) {
+func (s *Store) ingestWithOptions(ctx context.Context, origName string, data []byte, parser Parser, opts ingestOpts) (Document, error) {
+	normScope, err := NormalizeScope(opts.scope)
+	if err != nil {
+		return Document{}, err
+	}
+	opts.scope = normScope
+	if normScope != ScopeLocal {
+		opts.scopeOwner = ""
+	}
 	cleanName, err := validateUploadInput(origName, data)
 	if err != nil {
 		return Document{}, err
@@ -31,7 +56,7 @@ func (s *Store) ingestWithOptions(ctx context.Context, origName string, data []b
 	var preParsed *parseclient.Result
 	var preErr error
 	if isTabularExt(cleanName) {
-		doc, handled, res, err := s.ingestTabular(ctx, cleanName, data, parser)
+		doc, handled, res, err := s.ingestTabular(ctx, cleanName, data, parser, opts)
 		if handled {
 			return doc, err
 		}
@@ -42,7 +67,7 @@ func (s *Store) ingestWithOptions(ctx context.Context, origName string, data []b
 	var prePageCount int
 	var preMeta *extract.StructuredMeta
 	var vm versionMatch
-	if preErr == nil && checkVersion {
+	if preErr == nil && opts.checkVersion && opts.scope != ScopeLocal {
 		if preParsed != nil {
 			prePages = pagesFromParseResult(preParsed)
 			prePageCount = max(preParsed.PageCount, len(prePages))
@@ -59,7 +84,7 @@ func (s *Store) ingestWithOptions(ctx context.Context, origName string, data []b
 		}
 	}
 	return s.insertAndProcess(ctx, cleanName, data, shaHex, ingestPreState{
-		pages: prePages, pageCount: prePageCount, meta: preMeta, preErr: preErr, preParsed: preParsed, match: vm,
+		pages: prePages, pageCount: prePageCount, meta: preMeta, preErr: preErr, preParsed: preParsed, match: vm, opts: opts,
 	}, parser)
 }
 
@@ -70,6 +95,7 @@ type ingestPreState struct {
 	preErr    error
 	preParsed *parseclient.Result
 	match     versionMatch
+	opts      ingestOpts
 }
 
 func (s *Store) insertAndProcess(ctx context.Context, cleanName string, data []byte, shaHex string, pre ingestPreState, parser Parser) (Document, error) {
@@ -91,6 +117,8 @@ func (s *Store) insertAndProcess(ctx context.Context, cleanName string, data []b
 		DocType:      "Other",
 		Tags:         []string{},
 		Uncertain:    []string{},
+		Scope:        pre.opts.scope,
+		ScopeOwner:   pre.opts.scopeOwner,
 		Version:      1,
 		VersionCount: 1,
 		CreatedAt:    now,
@@ -108,15 +136,16 @@ func (s *Store) insertAndProcess(ctx context.Context, cleanName string, data []b
 	if pre.preErr != nil {
 		return s.failDoc(d, normalizeParserError(pre.preErr))
 	}
+	runOpts := processOpts{summary: "Initial read", locked: pre.opts.locked}
 	if len(pre.pages) > 0 || pre.preParsed != nil {
 		pages := pre.pages
 		if len(pages) == 0 && pre.preParsed != nil {
 			pages = pagesFromParseResult(pre.preParsed)
 		}
 		d.PageCount = max(pre.pageCount, len(pages))
-		return s.processPages(ctx, d, data, pages, pre.meta, "Initial read")
+		return s.processPages(ctx, d, data, pages, pre.meta, runOpts)
 	}
-	return s.process(ctx, d, data, parser, "Initial read")
+	return s.process(ctx, d, data, parser, runOpts)
 }
 
 // Retry re-runs extraction and field proposal on a failed (or inbox) document.
@@ -133,10 +162,10 @@ func (s *Store) Retry(ctx context.Context, id string, parser Parser) (Document, 
 	if err := s.saveDoc(d); err != nil {
 		return Document{}, err
 	}
-	return s.process(ctx, d, data, parser, "Retry read")
+	return s.process(ctx, d, data, parser, processOpts{summary: "Retry read"})
 }
 
-func (s *Store) process(ctx context.Context, d Document, data []byte, parser Parser, summary string) (Document, error) {
+func (s *Store) process(ctx context.Context, d Document, data []byte, parser Parser, opts processOpts) (Document, error) {
 	pages, pageCount, meta, err := s.extractDocPages(ctx, d.OrigName, data, parser)
 	if err != nil {
 		return s.failDoc(d, err)
@@ -144,10 +173,10 @@ func (s *Store) process(ctx context.Context, d Document, data []byte, parser Par
 	if pageCount > d.PageCount {
 		d.PageCount = pageCount
 	}
-	return s.processPages(ctx, d, data, pages, meta, summary)
+	return s.processPages(ctx, d, data, pages, meta, opts)
 }
 
-func (s *Store) processPages(ctx context.Context, d Document, data []byte, pages []parseclient.Page, meta *extract.StructuredMeta, summary string) (Document, error) {
+func (s *Store) processPages(ctx context.Context, d Document, data []byte, pages []parseclient.Page, meta *extract.StructuredMeta, opts processOpts) (Document, error) {
 	ocrDegraded := s.runOCRStep(ctx, &d, data, pages)
 	if len(d.Pages) > d.PageCount {
 		d.PageCount = len(d.Pages)
@@ -164,10 +193,13 @@ func (s *Store) processPages(ctx context.Context, d Document, data []byte, pages
 		applySumCheck(&d, CheckLineItemsSum(items, d.Amount, d.Currency))
 		d.LineItems = items
 	}
-	if err := s.persistProcessed(&d, items, summary); err != nil {
+	if err := s.persistProcessed(&d, items, opts.summary); err != nil {
 		return Document{}, err
 	}
 	if s.shouldAutoFile(d) {
+		if opts.locked {
+			return s.fileLocked(d.ID, "model")
+		}
 		return s.File(d.ID, "model")
 	}
 	return d, nil
@@ -188,8 +220,10 @@ func (s *Store) persistProcessed(d *Document, items []LineItem, summary string) 
 		return err
 	}
 	s.gen.Add(1)
-	s.indexDoc(*d)
-	s.syncDeadlineReminder(*d)
+	if !d.IsLocal() {
+		s.indexDoc(*d)
+		s.syncDeadlineReminder(*d)
+	}
 	if policies, err := s.RetentionPolicies(); err == nil {
 		applyRetention(d, policies, time.Now().UTC())
 	}
@@ -247,12 +281,14 @@ func (s *Store) applyExtraction(ctx context.Context, d *Document, fullText strin
 			applyModelResponse(d, resp, fullText, &raw)
 		}
 	}
-	if d.DocType == "Other" {
-		if suggested := s.SuggestDocTypeForSender(firstNonEmpty(raw["sender"], d.Sender)); suggested != "" {
-			d.DocType = suggested
+	if !d.IsLocal() {
+		if d.DocType == "Other" {
+			if suggested := s.SuggestDocTypeForSender(firstNonEmpty(raw["sender"], d.Sender)); suggested != "" {
+				d.DocType = suggested
+			}
 		}
+		s.applyLearnedRules(d, raw, fullText)
 	}
-	s.applyLearnedRules(d, raw, fullText)
 	if d.Folder == "" {
 		d.Folder = proposeFolder(d.OrigName, d.DocType, firstNonEmpty(raw["sender"], raw["office"], raw["party"], d.Sender), fullText, knownFolders)
 	}

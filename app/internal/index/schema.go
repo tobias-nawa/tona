@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -126,11 +127,19 @@ func uriPath(path string) string {
 }
 
 func openFile(path string) (*Index, error) {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, fmt.Errorf("index dir: %w", err)
+	}
+	if runtime.GOOS != "windows" {
+		_ = os.Chmod(dir, 0o700)
+	}
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
 		return nil, fmt.Errorf("index file: %w", err)
 	}
 	_ = f.Close()
+	tightenIndexPerms(path)
 	q := url.Values{}
 	for _, p := range []string{"busy_timeout(5000)", "journal_mode(WAL)", "synchronous(NORMAL)", "secure_delete(1)"} {
 		q.Add("_pragma", p)
@@ -147,10 +156,20 @@ func openFile(path string) (*Index, error) {
 		_ = db.Close()
 		return nil, err
 	}
+	tightenIndexPerms(path)
 	ix.mu.Lock()
 	ix.kickPurgeLocked()
 	ix.mu.Unlock()
 	return ix, nil
+}
+
+func tightenIndexPerms(path string) {
+	if runtime.GOOS == "windows" {
+		return
+	}
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		_ = os.Chmod(path+suffix, 0o600)
+	}
 }
 
 func (ix *Index) prepare() error {

@@ -12,14 +12,16 @@ import (
 )
 
 const (
-	maxTIFFPages   = 64
-	tiffCompNone   = 1
-	tiffCompPack   = 32773
-	tiffPhotoMinW  = 0
-	tiffPhotoMinB  = 1
-	tiffPhotoRGB   = 2
-	tiffPhotoPal   = 3
-	maxTIFFStripSz = 64 << 20
+	maxTIFFPages       = 64
+	maxTIFFTotalPixels = 64_000_000
+	maxTIFFOutputBytes = 16 << 20
+	tiffCompNone       = 1
+	tiffCompPack       = 32773
+	tiffPhotoMinW      = 0
+	tiffPhotoMinB      = 1
+	tiffPhotoRGB       = 2
+	tiffPhotoPal       = 3
+	maxTIFFStripSz     = 64 << 20
 )
 
 type tiffIFD struct {
@@ -34,50 +36,87 @@ type tiffIFD struct {
 	colorMap      []uint32
 }
 
+type tiffExtractState struct {
+	pages         []Page
+	warnings      []string
+	totalPixels   int64
+	totalPNGBytes int
+}
+
 func extractTIFF(data []byte) (*Result, error) {
 	bo, firstIFD, err := parseTIFFHeader(data)
 	if err != nil {
 		return nil, err
 	}
-	var pages []Page
+	var st tiffExtractState
 	seen := map[uint32]bool{}
 	off := firstIFD
-	for off != 0 && len(pages) < maxTIFFPages {
+	for off != 0 && len(st.pages) < maxTIFFPages {
 		if seen[off] {
 			break
 		}
 		seen[off] = true
 		ifd, nextOff, err := readTIFFIFD(data, bo, off)
 		if err != nil {
-			if len(pages) > 0 {
+			if len(st.pages) > 0 {
 				break
 			}
 			return nil, err
 		}
-		img, err := decodeTIFFPage(data, ifd)
-		if err != nil {
-			return nil, fmt.Errorf("tiff page %d: %w", len(pages)+1, err)
-		}
-		pngBytes, err := encodeImagePNG(img)
+		stop, err := st.addPage(data, ifd)
 		if err != nil {
 			return nil, err
 		}
-		pages = append(pages, Page{
-			N:           len(pages) + 1,
-			NeedsOCR:    true,
-			ImageMime:   "image/png",
-			ImageBase64: base64.StdEncoding.EncodeToString(pngBytes),
-		})
+		if stop {
+			break
+		}
 		off = nextOff
 	}
-	if len(pages) == 0 {
+	if len(st.pages) == 0 {
 		return nil, errors.New("tiff contains no readable pages")
 	}
 	return &Result{
 		Category: CategoryImage,
 		Mime:     MimeOf(".tiff"),
-		Pages:    pages,
+		Pages:    st.pages,
+		Warnings: st.warnings,
 	}, nil
+}
+
+func (st *tiffExtractState) addPage(data []byte, ifd tiffIFD) (bool, error) {
+	pageNum := len(st.pages) + 1
+	if err := checkImageBounds(ifd.width, ifd.height); err != nil {
+		return false, fmt.Errorf("tiff page %d: %w", pageNum, err)
+	}
+	pagePixels := int64(ifd.width) * int64(ifd.height)
+	if st.totalPixels+pagePixels > maxTIFFTotalPixels {
+		st.warnings = append(st.warnings, fmt.Sprintf("stopped at page %d: cumulative TIFF pixels exceed limit %d", len(st.pages), maxTIFFTotalPixels))
+		return true, nil
+	}
+	img, err := decodeTIFFPage(data, ifd)
+	if err != nil {
+		return false, fmt.Errorf("tiff page %d: %w", pageNum, err)
+	}
+	pngBytes, err := encodeImagePNG(img)
+	if err != nil {
+		return false, err
+	}
+	if st.totalPNGBytes+len(pngBytes) > maxTIFFOutputBytes {
+		if len(st.pages) == 0 {
+			return false, fmt.Errorf("tiff page 1 encoded PNG exceeds %d byte limit", maxTIFFOutputBytes)
+		}
+		st.warnings = append(st.warnings, fmt.Sprintf("stopped at page %d: cumulative TIFF PNG output exceeds %d bytes", len(st.pages), maxTIFFOutputBytes))
+		return true, nil
+	}
+	st.totalPixels += pagePixels
+	st.totalPNGBytes += len(pngBytes)
+	st.pages = append(st.pages, Page{
+		N:           pageNum,
+		NeedsOCR:    true,
+		ImageMime:   "image/png",
+		ImageBase64: base64.StdEncoding.EncodeToString(pngBytes),
+	})
+	return false, nil
 }
 
 func parseTIFFHeader(data []byte) (binary.ByteOrder, uint32, error) {
@@ -312,19 +351,17 @@ func rasterizeTIFFRGB(raw []byte, ifd tiffIFD) (image.Image, error) {
 }
 
 func rasterizeTIFFGray8(raw []byte, ifd tiffIFD) (image.Image, error) {
-	if ifd.width*ifd.height > len(raw) {
+	n := ifd.width * ifd.height
+	if n > len(raw) {
 		return nil, errors.New("TIFF grayscale pixel data truncated")
 	}
 	img := image.NewGray(image.Rect(0, 0, ifd.width, ifd.height))
-	inv := ifd.photometric == tiffPhotoMinW
-	for y := 0; y < ifd.height; y++ {
-		for x := 0; x < ifd.width; x++ {
-			v := raw[y*ifd.width+x]
-			if inv {
-				v = 255 - v
-			}
-			img.SetGray(x, y, color.Gray{Y: v})
+	if ifd.photometric == tiffPhotoMinW {
+		for i := 0; i < n; i++ {
+			img.Pix[i] = 255 - raw[i]
 		}
+	} else {
+		copy(img.Pix, raw[:n])
 	}
 	return img, nil
 }

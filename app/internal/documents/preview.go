@@ -7,9 +7,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
+	"path"
 	"path/filepath"
-	"runtime"
 	"strings"
 
 	"github.com/tobias-nawa/tona/app/internal/parseclient"
@@ -150,8 +149,7 @@ func (s *Store) PurgeThumbCache(docID string) {
 	if !isSafeCacheID(docID) {
 		return
 	}
-	dir := s.thumbsDir()
-	entries, err := os.ReadDir(dir)
+	entries, err := s.readDirRel(".tona/thumbs")
 	if err != nil {
 		return
 	}
@@ -159,7 +157,7 @@ func (s *Store) PurgeThumbCache(docID string) {
 	for _, entry := range entries {
 		name := entry.Name()
 		if !entry.IsDir() && strings.HasPrefix(name, prefix) && strings.HasSuffix(name, ".png") {
-			_ = os.Remove(filepath.Join(dir, name))
+			_ = s.removeRel(path.Join(".tona/thumbs", name))
 		}
 	}
 }
@@ -168,26 +166,27 @@ func (s *Store) thumbsDir() string {
 	return filepath.Join(s.root, ".tona", "thumbs")
 }
 
-func (s *Store) thumbCachePath(docID string, page, maxDim int) (string, error) {
+func (s *Store) thumbCacheRel(docID string, page, maxDim int) (string, error) {
 	if !isSafeCacheID(docID) || page < 1 || maxDim < parseclient.MinRenderDim {
 		return "", errors.New("invalid thumbnail cache key")
 	}
-	dir := s.thumbsDir()
-	name := fmt.Sprintf("%s_p%d_%d.png", docID, page, maxDim)
-	full := filepath.Join(dir, name)
-	rel, err := filepath.Rel(dir, full)
-	if err != nil || rel != name || strings.Contains(rel, "..") {
-		return "", errors.New("thumbnail cache path escapes thumbs directory")
+	return path.Join(".tona", "thumbs", fmt.Sprintf("%s_p%d_%d.png", docID, page, maxDim)), nil
+}
+
+func (s *Store) thumbCachePath(docID string, page, maxDim int) (string, error) {
+	rel, err := s.thumbCacheRel(docID, page, maxDim)
+	if err != nil {
+		return "", err
 	}
-	return full, nil
+	return s.safeJoin(rel)
 }
 
 func (s *Store) readThumbCache(docID string, page, maxDim int) ([]byte, bool) {
-	p, err := s.thumbCachePath(docID, page, maxDim)
+	rel, err := s.thumbCacheRel(docID, page, maxDim)
 	if err != nil {
 		return nil, false
 	}
-	data, err := os.ReadFile(p)
+	data, err := s.readFileRel(rel)
 	if err != nil || !bytes.HasPrefix(data, pngHeader) {
 		return nil, false
 	}
@@ -195,42 +194,11 @@ func (s *Store) readThumbCache(docID string, page, maxDim int) ([]byte, bool) {
 }
 
 func (s *Store) writeThumbCache(docID string, page, maxDim int, pngBytes []byte) error {
-	target, err := s.thumbCachePath(docID, page, maxDim)
+	rel, err := s.thumbCacheRel(docID, page, maxDim)
 	if err != nil {
 		return err
 	}
-	dir := s.thumbsDir()
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	if runtime.GOOS != "windows" {
-		_ = os.Chmod(dir, 0o700)
-	}
-	tmp, err := os.CreateTemp(dir, ".thumb-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmp.Name()
-	if runtime.GOOS != "windows" {
-		_ = tmp.Chmod(0o600)
-	}
-	_, werr := tmp.Write(pngBytes)
-	cerr := tmp.Close()
-	if werr != nil || cerr != nil {
-		_ = os.Remove(tmpPath)
-		if werr != nil {
-			return werr
-		}
-		return cerr
-	}
-	if err := os.Rename(tmpPath, target); err != nil {
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	if runtime.GOOS != "windows" {
-		_ = os.Chmod(target, 0o600)
-	}
-	return nil
+	return s.writeFileAtomicRel(rel, pngBytes)
 }
 
 func normalizeRenderDim(maxDim int) int {

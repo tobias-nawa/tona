@@ -431,15 +431,16 @@ func (d docTextSearcher) SearchDocuments(query string, limit int) ([]documents.T
 	return out, nil
 }
 
-func openWebSearch(dataDir string, files *sources.Store, store *chats.Store, syncer *index.Syncer) (*websearch.Service, error) {
+func openWebSearch(dataDir string, files *sources.Store, docs *documents.Store, store *chats.Store, syncer *index.Syncer) (*websearch.Service, error) {
 	settings, err := websearch.OpenSettings(filepath.Join(dataDir, "web-search.json"))
 	if err != nil {
 		return nil, err
 	}
+	searcher := localPrivacySearcher{syncer: syncer, docs: docs, sources: files}
 	return &websearch.Service{
 		Provider:  &websearch.DDGProvider{},
 		Fetcher:   &websearch.HTTPFetcher{},
-		Guard:     &websearch.PrivacyGuard{Local: localPrivacySearcher{syncer}},
+		Guard:     &websearch.PrivacyGuard{Local: searcher, ChatLocal: searcher},
 		Approvals: &websearch.Approvals{},
 		Settings:  settings,
 		Sources:   files,
@@ -450,18 +451,4 @@ func openWebSearch(dataDir string, files *sources.Store, store *chats.Store, syn
 			return "Chat"
 		},
 	}, nil
-}
-
-type localPrivacySearcher struct{ s *index.Syncer }
-
-func (l localPrivacySearcher) SearchLocal(query string, limit int) ([]websearch.LocalHit, error) {
-	hits, err := l.s.Search(query, index.Options{Kinds: []string{index.KindNote, index.KindDocument}, Limit: limit})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]websearch.LocalHit, len(hits))
-	for i, h := range hits {
-		out[i] = websearch.LocalHit{Kind: h.Kind, Src: h.Src, Title: h.Title, Text: h.Snippet, Snippet: h.Snippet}
-	}
-	return out, nil
 }

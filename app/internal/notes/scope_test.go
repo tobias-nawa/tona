@@ -102,3 +102,31 @@ func TestLocalScopeCaseInsensitiveUnlockAndRemap(t *testing.T) {
 		t.Fatal("expected SafeBox to be shared after SetScope(ScopeShared)")
 	}
 }
+
+func TestMoveInheritedLocalChildPreservesLocalScope(t *testing.T) {
+	s := setupLocalScopeFixture(t)
+	if _, err := s.Create("PrivateFront", "FrontChild", "Inherited from frontmatter parent"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Move child inheriting sidecar local scope out to top level.
+	moved1, err := s.Move("PrivateSidecar/Child", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if moved1 != "Child" || !s.IsLocal("Child") {
+		t.Fatalf("moving sidecar-local child to root silently declassified it: path=%q local=%v", moved1, s.IsLocal(moved1))
+	}
+
+	// Move child inheriting frontmatter local scope into a shared folder.
+	moved2, err := s.Move("PrivateFront/FrontChild", "Folder")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if moved2 != "Folder/FrontChild" || !s.IsLocal("Folder/FrontChild") {
+		t.Fatalf("moving frontmatter-local child to shared folder silently declassified it: path=%q local=%v", moved2, s.IsLocal(moved2))
+	}
+	if s.IsLocal("Folder") {
+		t.Fatal("shared destination folder should remain shared")
+	}
+}

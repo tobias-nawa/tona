@@ -6,10 +6,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 type stubVersionDetector struct {
@@ -253,5 +256,107 @@ func assertExplicitLocalVersionAndSplit(t *testing.T, st *Store, localID string,
 	}
 	if entries, err := os.ReadDir(filepath.Join(st.Root(), ".tona", "thumbs")); err == nil && len(entries) > 0 {
 		t.Fatalf("local document left %d thumbs on disk", len(entries))
+	}
+}
+
+func TestConcurrentAddFileVersionPreservesV1OriginalBytes(t *testing.T) {
+	st := mustOpen(t)
+	ctx := context.Background()
+	v1 := []byte("ORIGINAL-V1-BYTES-MUST-NEVER-BE-OVERWRITTEN\n")
+	doc := mustIngestDoc(t, st, "contract.txt", v1, nil)
+
+	const workers = 6
+	var wg sync.WaitGroup
+	errs := make(chan error, workers)
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			payload := []byte(fmt.Sprintf("CONCURRENT-UPDATE-%d\n", idx))
+			_, err := st.AddFileVersion(ctx, doc.ID, "contract.txt", payload, fmt.Sprintf("upd %d", idx), nil)
+			if err != nil {
+				errs <- err
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatalf("concurrent AddFileVersion failed: %v", err)
+	}
+
+	gotV1, _, err := st.FileVersionBytes(doc.ID, 1)
+	if err != nil || !bytes.Equal(gotV1, v1) {
+		t.Fatalf("v1 original bytes corrupted or missing after concurrent uploads: err=%v got=%q", err, gotV1)
+	}
+	vers, err := st.ListFileVersions(doc.ID)
+	if err != nil || len(vers) != workers+1 {
+		t.Fatalf("expected %d versions, got %d err=%v", workers+1, len(vers), err)
+	}
+}
+
+type recordingSearchIndex struct {
+	mu      sync.Mutex
+	indexed []string
+	removed []string
+}
+
+func (r *recordingSearchIndex) IndexDocument(docID, _, _ string, _ []string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.indexed = append(r.indexed, docID)
+	return nil
+}
+
+func (r *recordingSearchIndex) RemoveDocument(docID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.removed = append(r.removed, docID)
+	return nil
+}
+
+type recordingDeadlineSink struct {
+	mu     sync.Mutex
+	synced []string
+}
+
+func (r *recordingDeadlineSink) SyncDocumentDeadline(docID, _, _ string, _ time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.synced = append(r.synced, docID)
+	return nil
+}
+
+func TestSplitLocalFileVersionNeverTouchesSharedIndexOrDeadlines(t *testing.T) {
+	st := mustOpen(t)
+	ctx := context.Background()
+	v1 := []byte("Private Tax Notice v1\nFrom: Finanzamt\nDate: 2026-04-01\nDue by: 2026-05-01\n")
+	v2 := []byte("Private Tax Notice v2\nFrom: Finanzamt\nDate: 2026-04-10\nDue by: 2026-05-15\n")
+
+	doc := mustIngestDoc(t, st, "private-tax-v1.txt", v1, nil)
+	if _, err := st.SetScope(doc.ID, ScopeLocal, "chat-secret"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddFileVersion(ctx, doc.ID, "private-tax-v2.txt", v2, "v2", nil); err != nil {
+		t.Fatal(err)
+	}
+
+	idx := &recordingSearchIndex{}
+	sink := &recordingDeadlineSink{}
+	st.Index = idx
+	st.DeadlinesSink = sink
+
+	split, err := st.SplitFileVersion(ctx, doc.ID, 2, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !split.Document.IsLocal() || split.Document.ScopeOwner != "chat-secret" {
+		t.Fatalf("split standalone doc lost local scope: %+v", split.Document)
+	}
+	if len(idx.indexed) != 0 || len(idx.removed) != 0 {
+		t.Fatalf("local split touched shared SearchIndex: indexed=%v removed=%v", idx.indexed, idx.removed)
+	}
+	if len(sink.synced) != 0 {
+		t.Fatalf("local split touched shared DeadlineSink: synced=%v", sink.synced)
 	}
 }

@@ -16,6 +16,8 @@ const (
 	maxEntries = 10000
 	// maxPart is the most decompressed bytes of one XML part that are read.
 	maxPart = 128 << 20
+	// maxTotalRead caps cumulative decompressed bytes across all parts opened from one archive.
+	maxTotalRead = 256 << 20
 	// bombRatio and bombFloor: a part above bombFloor that inflates more than bombRatio to one is refused. Real
 	// worksheets compress 5 to 20 to one; the bomb of the hostile tests is 1000 to one.
 	bombRatio = 200
@@ -30,7 +32,9 @@ var (
 
 // archive is a zip held in memory. Nothing is ever extracted to disk and names are only map keys.
 type archive struct {
-	files map[string]*zip.File
+	files     map[string]*zip.File
+	dataLen   uint64
+	totalRead int64
 }
 
 func openArchive(data []byte) (*archive, error) {
@@ -41,7 +45,7 @@ func openArchive(data []byte) (*archive, error) {
 	if len(zr.File) > maxEntries {
 		return nil, fmt.Errorf("zip has %d entries, the limit is %d", len(zr.File), maxEntries)
 	}
-	a := &archive{files: make(map[string]*zip.File, len(zr.File))}
+	a := &archive{files: make(map[string]*zip.File, len(zr.File)), dataLen: uint64(len(data))}
 	for _, f := range zr.File {
 		a.files[strings.ToLower(path.Clean("/" + f.Name))[1:]] = f
 	}
@@ -54,26 +58,44 @@ func (a *archive) has(name string) bool {
 	return ok
 }
 
-// open returns a reader of the part that fails with errTooBig after maxPart bytes, whatever the zip header claims.
+// open returns a reader of the part that enforces per-part, cumulative archive, and runtime inflation limits,
+// whatever the zip header claims.
 func (a *archive) open(name string) (io.ReadCloser, error) {
 	f, ok := a.files[strings.ToLower(name)]
 	if !ok {
 		return nil, fmt.Errorf("%s: %w", name, errNoEntry)
 	}
-	if f.UncompressedSize64 > bombFloor && f.UncompressedSize64 > uint64(f.CompressedSize64)*bombRatio {
+	comp := max(f.CompressedSize64, 1)
+	if a.dataLen > 0 && comp > a.dataLen {
+		comp = a.dataLen
+	}
+	if f.UncompressedSize64 > bombFloor && f.UncompressedSize64 > comp*bombRatio {
 		return nil, fmt.Errorf("%s: %w", name, errBomb)
+	}
+	rem := maxTotalRead - a.totalRead
+	if rem <= 0 {
+		return nil, fmt.Errorf("%s: %w", name, errTooBig)
 	}
 	rc, err := f.Open()
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", name, err)
 	}
-	return &capReader{rc: rc, left: maxPart, name: name}, nil
+	return &capReader{
+		rc:         rc,
+		left:       min(int64(maxPart), rem),
+		name:       name,
+		compressed: comp,
+		archive:    a,
+	}, nil
 }
 
 type capReader struct {
-	rc   io.ReadCloser
-	left int64
-	name string
+	rc         io.ReadCloser
+	left       int64
+	got        int64
+	compressed uint64
+	archive    *archive
+	name       string
 }
 
 func (c *capReader) Read(p []byte) (int, error) {
@@ -84,7 +106,19 @@ func (c *capReader) Read(p []byte) (int, error) {
 		p = p[:c.left]
 	}
 	n, err := c.rc.Read(p)
-	c.left -= int64(n)
+	if n > 0 {
+		c.left -= int64(n)
+		c.got += int64(n)
+		if c.archive != nil {
+			c.archive.totalRead += int64(n)
+			if c.archive.totalRead > maxTotalRead {
+				return n, fmt.Errorf("%s: %w", c.name, errTooBig)
+			}
+		}
+		if c.compressed > 0 && c.got > bombFloor && uint64(c.got) > c.compressed*bombRatio {
+			return n, fmt.Errorf("%s: %w", c.name, errBomb)
+		}
+	}
 	return n, err
 }
 

@@ -132,6 +132,17 @@ func TestExtractRTFUnicodeAndHex(t *testing.T) {
 	}
 }
 
+func TestExtractRTFBoundedGroupStack(t *testing.T) {
+	deep := `{\rtf1 ` + strings.Repeat("{", 50000) + `DeepText` + strings.Repeat("}", 50000) + ` After}`
+	res, err := Extract(context.Background(), "deep.rtf", []byte(deep))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Pages) != 1 || !strings.Contains(res.Pages[0].Text, "DeepText") || !strings.Contains(res.Pages[0].Text, "After") {
+		t.Fatalf("unexpected deep RTF output: %+v", res.Pages)
+	}
+}
+
 func TestExtractEPUBSpineOrder(t *testing.T) {
 	container := `<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`
 	opf := `<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Local AI Handbook</dc:title><dc:creator>Ada</dc:creator></metadata><manifest><item id="c2" href="ch2.xhtml" media-type="application/xhtml+xml"/><item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/><itemref idref="c2"/></spine></package>`

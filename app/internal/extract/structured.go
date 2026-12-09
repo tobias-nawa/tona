@@ -290,12 +290,36 @@ func unfoldFoldedLines(raw string) []string {
 	raw = strings.ReplaceAll(strings.ReplaceAll(raw, "\r\n", "\n"), "\r", "\n")
 	rawLines := strings.Split(raw, "\n")
 	var out []string
+	var cur strings.Builder
+	hasCur := false
+	total := 0
 	for _, ln := range rawLines {
-		if len(ln) > 0 && (ln[0] == ' ' || ln[0] == '\t') && len(out) > 0 {
-			out[len(out)-1] += ln[1:]
-		} else {
-			out = append(out, ln)
+		if len(ln) > 0 && (ln[0] == ' ' || ln[0] == '\t') && hasCur {
+			rem := maxExtractedText - total
+			if rem <= 0 {
+				break
+			}
+			part := clipText(ln[1:], rem)
+			cur.WriteString(part)
+			total += len(part)
+			continue
 		}
+		if hasCur {
+			out = append(out, cur.String())
+			cur.Reset()
+		}
+		rem := maxExtractedText - total
+		if rem <= 0 {
+			hasCur = false
+			break
+		}
+		part := clipText(ln, rem)
+		cur.WriteString(part)
+		total += len(part)
+		hasCur = true
+	}
+	if hasCur {
+		out = append(out, cur.String())
 	}
 	return out
 }

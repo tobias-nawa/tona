@@ -177,6 +177,83 @@ func TestCapReaderStopsAtTheLimit(t *testing.T) {
 	}
 }
 
+func TestCapReaderRuntimeBombAndCumulativeCap(t *testing.T) {
+	// Runtime bombRatio check catches inflated reads even when zip header size was spoofed.
+	payload := strings.Repeat("A", bombFloor+4096)
+	a := &archive{}
+	r := &capReader{
+		rc:         nopCloser{strings.NewReader(payload)},
+		left:       maxPart,
+		compressed: 1024, // 8 MiB / 1 KiB = 8192x > bombRatio (200)
+		archive:    a,
+		name:       "spoofed.xml",
+	}
+	buf := make([]byte, 32<<10)
+	var readErr error
+	for readErr == nil {
+		_, readErr = r.Read(buf)
+	}
+	if readErr == nil || !strings.Contains(readErr.Error(), errBomb.Error()) {
+		t.Fatalf("expected runtime bomb error, got %v", readErr)
+	}
+
+	// Cumulative totalRead cap stops reads across multiple open() calls.
+	a2 := &archive{totalRead: maxTotalRead - 8}
+	r2 := &capReader{
+		rc:      nopCloser{strings.NewReader(strings.Repeat("B", 32))},
+		left:    maxPart,
+		archive: a2,
+		name:    "part2.xml",
+	}
+	if _, err := r2.Read(make([]byte, 16)); err == nil || !strings.Contains(err.Error(), errTooBig.Error()) {
+		t.Fatalf("expected cumulative totalRead error, got %v", err)
+	}
+}
+
+func TestXLSXRejectsDuplicateRidTargetAndCapsSheets(t *testing.T) {
+	// Duplicate r:id targets pointing to the same worksheet part must be skipped after the first read.
+	dupData := zipOf(t, map[string]string{
+		"xl/workbook.xml": xmlHead + `<workbook ` + xlsxNS + ` xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>` +
+			`<sheet name="First" sheetId="1" r:id="rId1"/>` +
+			`<sheet name="Clone1" sheetId="2" r:id="rId1"/>` +
+			`<sheet name="Clone2" sheetId="3" r:id="rId2"/>` +
+			`</sheets></workbook>`,
+		"xl/_rels/workbook.xml.rels": xmlHead + `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+			`<Relationship Id="rId1" Target="worksheets/sheet1.xml"/>` +
+			`<Relationship Id="rId2" Target="worksheets/sheet1.xml"/>` +
+			`</Relationships>`,
+		"xl/worksheets/sheet1.xml": xmlHead + `<worksheet ` + xlsxNS + `><sheetData><row><c><v>42</v></c></row></sheetData></worksheet>`,
+	})
+	res, err := ParseXLSX(dupData)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Sheets) != 1 {
+		t.Fatalf("expected 1 unique sheet, got %d", len(res.Sheets))
+	}
+	if len(res.Warnings) < 2 || !strings.Contains(res.Warnings[0], "duplicate target") {
+		t.Fatalf("expected duplicate target warnings, got %v", res.Warnings)
+	}
+
+	// Workbook exceeding maxSheets must stop at maxSheets and set Truncated.
+	var sheetsXML, relsXML strings.Builder
+	parts := map[string]string{}
+	for i := 1; i <= maxSheets+5; i++ {
+		fmt.Fprintf(&sheetsXML, `<sheet name="S%d" sheetId="%d" r:id="rId%d"/>`, i, i, i)
+		fmt.Fprintf(&relsXML, `<Relationship Id="rId%d" Target="worksheets/s%d.xml"/>`, i, i)
+		parts[fmt.Sprintf("xl/worksheets/s%d.xml", i)] = xmlHead + `<worksheet ` + xlsxNS + `><sheetData><row><c><v>1</v></c></row></sheetData></worksheet>`
+	}
+	parts["xl/workbook.xml"] = xmlHead + `<workbook ` + xlsxNS + ` xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>` + sheetsXML.String() + `</sheets></workbook>`
+	parts["xl/_rels/workbook.xml.rels"] = xmlHead + `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` + relsXML.String() + `</Relationships>`
+	manyRes, err := ParseXLSX(zipOf(t, parts))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !manyRes.Truncated || len(manyRes.Sheets) != maxSheets {
+		t.Fatalf("expected truncated at %d sheets, got truncated=%v sheets=%d", maxSheets, manyRes.Truncated, len(manyRes.Sheets))
+	}
+}
+
 type nopCloser struct{ *strings.Reader }
 
 func (nopCloser) Close() error { return nil }

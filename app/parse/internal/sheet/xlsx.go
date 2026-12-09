@@ -16,7 +16,10 @@ import (
 	"github.com/tobias-nawa/tona/parse/internal/doc"
 )
 
-const maxColumn = 16384 // XFD, the last column of XLSX
+const (
+	maxColumn = 16384 // XFD, the last column of XLSX
+	maxSheets = 1000
+)
 
 // ParseXLSX reads an XLSX (or XLSM) workbook. Formula cells give their stored result. A limit that is hit ends the
 // read; what was read stays in the result, which is then marked truncated.
@@ -92,31 +95,51 @@ func optionalPart[T any](a *archive, name string, parse func(io.Reader) (T, erro
 	return v, nil
 }
 
-// sheets reads every worksheet in workbook order.
+// sheets reads every worksheet in workbook order up to maxSheets, rejecting duplicate targets.
 func (x *xlsx) sheets() error {
+	seenTarget := make(map[string]bool, min(len(x.wb.sheets), maxSheets))
+	readCount := 0
 	for _, ref := range x.wb.sheets {
+		if readCount >= maxSheets {
+			x.res.Truncated = true
+			x.res.Warnings = append(x.res.Warnings, fmt.Sprintf("workbook exceeds %d sheet limit", maxSheets))
+			return nil
+		}
 		target, ok := x.rels[ref.rid]
 		if !ok {
 			x.res.Warnings = append(x.res.Warnings, "sheet "+ref.name+": no part")
 			continue
 		}
-		b := &builder{budget: x.budget}
-		err := x.readSheet(resolve("xl/workbook.xml", target), b)
-		x.res.Sheets = append(x.res.Sheets, doc.Sheet{Name: ref.name, Hidden: ref.hidden, Rows: b.rows})
-		x.res.Truncated = x.res.Truncated || b.clipped
-		if errors.Is(err, doc.ErrBudget) || errors.Is(err, errTooBig) || errors.Is(err, errDepth) {
-			x.res.Truncated = true
-			x.res.Warnings = append(x.res.Warnings, "sheet "+ref.name+": "+err.Error())
-			if errors.Is(err, doc.ErrBudget) {
-				return nil
-			}
+		part := resolve("xl/workbook.xml", target)
+		partKey := strings.ToLower(part)
+		if seenTarget[partKey] {
+			x.res.Warnings = append(x.res.Warnings, "sheet "+ref.name+": duplicate target")
 			continue
 		}
-		if err != nil {
-			x.res.Warnings = append(x.res.Warnings, "sheet "+ref.name+": "+err.Error())
+		seenTarget[partKey] = true
+		readCount++
+		b := &builder{budget: x.budget}
+		err := x.readSheet(part, b)
+		x.res.Sheets = append(x.res.Sheets, doc.Sheet{Name: ref.name, Hidden: ref.hidden, Rows: b.rows})
+		x.res.Truncated = x.res.Truncated || b.clipped
+		if x.handleSheetErr(ref.name, err) {
+			return nil
 		}
 	}
 	return nil
+}
+
+func (x *xlsx) handleSheetErr(name string, err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, doc.ErrBudget) || errors.Is(err, errTooBig) || errors.Is(err, errDepth) {
+		x.res.Truncated = true
+		x.res.Warnings = append(x.res.Warnings, "sheet "+name+": "+err.Error())
+		return errors.Is(err, doc.ErrBudget) || x.a.totalRead >= maxTotalRead
+	}
+	x.res.Warnings = append(x.res.Warnings, "sheet "+name+": "+err.Error())
+	return false
 }
 
 func (x *xlsx) readSheet(part string, b *builder) error {

@@ -9,7 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
+	"path"
 	"strings"
 	"time"
 )
@@ -158,12 +158,10 @@ func (s *Store) UndoReorganize(batchID string) (ReorgApplyResult, error) {
 			continue
 		}
 		if d.RelPath != rec.PrevRelPath && rec.PrevRelPath != "" {
-			oldFull, _ := s.safeJoin(d.RelPath)
+			oldDir := path.Dir(strings.ReplaceAll(d.RelPath, "\\", "/"))
 			if moved, err := s.moveFile(d.RelPath, rec.PrevRelPath); err == nil {
 				d.RelPath = moved
-				if oldFull != "" {
-					_ = removeEmptyParents(filepath.Dir(oldFull), s.root)
-				}
+				s.removeEmptyParentsRel(oldDir)
 			}
 		}
 		d.Folder = rec.PrevFolder

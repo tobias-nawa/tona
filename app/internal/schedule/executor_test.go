@@ -280,3 +280,55 @@ func TestActiveAgentJobCapBlocksMassCreation(t *testing.T) {
 		t.Fatalf("11th agent job error = %v, want ErrJobCap", err)
 	}
 }
+
+func TestExecutorEnforcesTimeoutAndStreamCap(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "sched.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	// 1. Slow engine response must be cut off by Executor.JobTimeout.
+	slowSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-time.After(5 * time.Second):
+		}
+	}))
+	defer slowSrv.Close()
+	slowEng, _ := engine.New(slowSrv.URL, "")
+	job, err := store.Create(CreateInput{
+		Title: "Timeout check", Kind: KindAgent, Creator: CreatorAgent,
+		DueAt: time.Now().Add(time.Hour), RRule: "FREQ=DAILY",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec := &Executor{Store: store, Engine: slowEng, JobTimeout: 120 * time.Millisecond}
+	start := time.Now()
+	_, rec, err := exec.RunJob(context.Background(), job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if time.Since(start) > 2*time.Second || rec.Status != "error" {
+		t.Fatalf("expected fast timeout error status, took=%v rec=%+v", time.Since(start), rec)
+	}
+
+	// 2. Oversized stream (> 64 KiB) must be bounded cleanly without unbounded allocation.
+	bigChunk := strings.Repeat("A", 4096)
+	var sse strings.Builder
+	for i := 0; i < 40; i++ { // 160 KiB > 64 KiB cap
+		b, _ := json.Marshal(map[string]any{
+			"choices": []map[string]any{{"delta": map[string]any{"role": "assistant", "content": bigChunk}}},
+		})
+		fmt.Fprintf(&sse, "data: %s\n\n", b)
+	}
+	sse.WriteString("data: [DONE]\n\n")
+	fe := newFakeJobEngine(t, sse.String())
+	fastEng, _ := engine.New(fe.srv.URL, "")
+	exec2 := &Executor{Store: store, Engine: fastEng, JobTimeout: 5 * time.Second}
+	_, rec2, err := exec2.RunJob(context.Background(), job)
+	if err != nil || rec2.Status != "ok" || len(rec2.Summary) == 0 {
+		t.Fatalf("expected bounded stream completion, rec=%+v err=%v", rec2, err)
+	}
+}
