@@ -14,12 +14,15 @@ type proposal struct {
 	tags, uncertain                                             []string
 }
 
+const amountNumPattern = `(?:[0-9]{1,3}(?:\.[0-9]{3})+,[0-9]{2}|[0-9]{1,3}(?:,[0-9]{3})+\.[0-9]{2}|[0-9]{1,3}(?:[ \x{00a0}\x{202f}][0-9]{3})+[.,][0-9]{2}|[0-9]{1,3}(?:\.[0-9]{3})+,--?|[0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]{1,9}[.,][0-9]{2}|[0-9]{1,9},--?|[0-9]{1,9})`
+
 var (
-	reISODate  = regexp.MustCompile(`\b(20[0-9]{2}-[01][0-9]-[0-3][0-9])\b`)
-	reDMYDate  = regexp.MustCompile(`\b([0-3][0-9])\.([01][0-9])\.(20[0-9]{2})\b`)
-	reAmount   = regexp.MustCompile(`(?i)(?:total|amount|sum|betrag|summe|due|balance|gesamt)[^\n0-9]{0,20}([0-9]{1,6}[.,][0-9]{2})\s*(EUR|USD|CHF|GBP|€|\$)?`)
-	reDeadline = regexp.MustCompile(`(?i)(?:due(?:\s+by|\s+date)?|deadline|pay(?:\s+by)?|frist|zahlbar\s+bis)[^\n0-9]{0,20}(20[0-9]{2}-[01][0-9]-[0-3][0-9]|[0-3][0-9]\.[01][0-9]\.20[0-9]{2})`)
-	reFrom     = regexp.MustCompile(`(?im)^(?:from|sender|absender|issuer|company|firma):\s*(.+)$`)
+	reISODate     = regexp.MustCompile(`\b(20[0-9]{2}-[01][0-9]-[0-3][0-9])\b`)
+	reDMYDate     = regexp.MustCompile(`\b([0-3][0-9])\.([01][0-9])\.(20[0-9]{2})\b`)
+	reTotalAmount = regexp.MustCompile(`(?i)(?:gesamtbetrag|endbetrag|rechnungsbetrag|grand\s+total|amount\s+due|balance\s+due|total\s+due|total|gesamt)[^\n0-9€$£]{0,20}(EUR|USD|CHF|GBP|Euro|€|\$|£)?\s*(` + amountNumPattern + `)(?:\s*(EUR|USD|CHF|GBP|Euro|€|\$|£))?`)
+	reAmount      = regexp.MustCompile(`(?i)(?:total|amount|sum|betrag|summe|due|balance|gesamt)[^\n0-9€$£]{0,20}(EUR|USD|CHF|GBP|Euro|€|\$|£)?\s*(` + amountNumPattern + `)(?:\s*(EUR|USD|CHF|GBP|Euro|€|\$|£))?`)
+	reDeadline    = regexp.MustCompile(`(?i)(?:due(?:\s+by|\s+date)?|deadline|pay(?:\s+by)?|frist|zahlbar\s+bis)[^\n0-9]{0,20}(20[0-9]{2}-[01][0-9]-[0-3][0-9]|[0-3][0-9]\.[01][0-9]\.20[0-9]{2})`)
+	reFrom        = regexp.MustCompile(`(?im)^(?:from|sender|absender|issuer|company|firma):\s*(.+)$`)
 )
 
 // proposeFields derives initial field suggestions from extracted page text and filename, marking any missing or
@@ -132,16 +135,52 @@ func firstDeadline(text string) string {
 }
 
 func firstAmount(text string) (string, string) {
-	m := reAmount.FindStringSubmatch(text)
-	if len(m) < 2 {
-		return "", ""
+	if amt, cur := findAmountMatch(reTotalAmount, text); amt != "" {
+		return amt, cur
 	}
-	amt := strings.ReplaceAll(m[1], ",", ".")
-	cur := strings.ToUpper(strings.TrimSpace(m[2]))
-	if cur == "€" || cur == "" {
-		cur = "EUR"
-	} else if cur == "$" {
-		cur = "USD"
+	return findAmountMatch(reAmount, text)
+}
+
+func findAmountMatch(re *regexp.Regexp, text string) (string, string) {
+	for _, idx := range re.FindAllStringSubmatchIndex(text, -1) {
+		if len(idx) < 8 || idx[4] < 0 || idx[5] < 0 {
+			continue
+		}
+		if hasNumberContinuation(text, idx[5]) {
+			continue
+		}
+		rawNum := text[idx[4]:idx[5]]
+		rawCur := submatchText(text, idx[2], idx[3])
+		if rawCur == "" {
+			rawCur = submatchText(text, idx[6], idx[7])
+		}
+		if !strings.ContainsAny(rawNum, "., \u00a0\u202f") && rawCur == "" {
+			continue
+		}
+		canon, _, ok := ParseAmount(rawNum)
+		if !ok {
+			continue
+		}
+		cur := NormalizeCurrency(rawCur)
+		if cur == "" {
+			cur = "EUR"
+		}
+		return canon, cur
 	}
-	return amt, cur
+	return "", ""
+}
+
+func hasNumberContinuation(text string, end int) bool {
+	if end >= len(text) {
+		return false
+	}
+	b := text[end]
+	return (b >= '0' && b <= '9') || b == '.' || b == ',' || b == '-'
+}
+
+func submatchText(text string, start, end int) string {
+	if start < 0 || end < 0 {
+		return ""
+	}
+	return strings.TrimSpace(text[start:end])
 }

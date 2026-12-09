@@ -244,14 +244,51 @@ func (e *Env) read(a args) Result {
 }
 
 func (e *Env) create(a args) Result {
-	if a.Parent != "" && !e.canAccess(a.Parent) {
-		return localBlocked("Creating " + a.Name)
+	if a.Parent != "" {
+		if res, failed := e.ensureCreateParents(a.Parent, a.Name, a.Text); failed {
+			return res
+		}
 	}
 	pg, err := e.Notes.CreateAs(e.Actor, a.Parent, a.Name, a.Text)
 	if err != nil {
 		return problem("Creating "+a.Name, err)
 	}
 	return Result{Text: "Created " + pg.Path, Summary: "Created " + pg.Path, Changed: true, Citations: noteCitation(pg.Path)}
+}
+
+// ensureCreateParents validates the full target path and creates missing parent pages after verifying that
+// neither the parent nor any ancestor is restricted as local-only (#632).
+func (e *Env) ensureCreateParents(parent, name, text string) (Result, bool) {
+	ps, err := notes.ParsePath(parent)
+	if err != nil {
+		return problem("Creating "+name, err), true
+	}
+	if _, err := notes.CleanName(name); err != nil {
+		return problem("Creating "+name, err), true
+	}
+	if err := notes.CleanText(text); err != nil {
+		return problem("Creating "+name, err), true
+	}
+	if len(ps)+1 > notes.MaxDepth {
+		return problem("Creating "+name, notes.ErrInvalid), true
+	}
+	for i := range ps {
+		if !e.canAccess(strings.Join(ps[:i+1], "/")) {
+			return localBlocked("Creating " + name), true
+		}
+	}
+	for i, seg := range ps {
+		cur := strings.Join(ps[:i+1], "/")
+		if _, err := e.Notes.Page(cur); err == nil {
+			continue
+		} else if !errors.Is(err, notes.ErrNotFound) {
+			return problem("Creating "+name, err), true
+		}
+		if _, err := e.Notes.CreateAs(e.Actor, strings.Join(ps[:i], "/"), seg, ""); err != nil {
+			return problem("Creating "+name, err), true
+		}
+	}
+	return Result{}, false
 }
 
 func (e *Env) write(a args) Result {

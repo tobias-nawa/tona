@@ -59,11 +59,17 @@ func (s *api) sendMessage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	chatID := r.PathValue("id")
+	if !s.cfg.Chats.Has(chatID) {
+		storeError(w, chats.ErrNotFound)
+		return
+	}
+	persistImageAttachments(chatID, &req.att, s.cfg.Sources)
 	stored := req.content
 	if strings.TrimSpace(stored) == "" && len(req.att.meta) > 0 {
 		stored = req.att.meta[0].Name
 	}
-	c, err := s.cfg.Chats.Append(r.PathValue("id"), chats.Message{
+	c, err := s.cfg.Chats.Append(chatID, chats.Message{
 		Role: "user", Content: stored, Attachments: req.att.meta, Time: now(),
 	})
 	if err != nil {

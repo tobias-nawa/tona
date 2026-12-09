@@ -283,3 +283,143 @@ func TestLockedPDFScopeAndMultiTurnHistory(t *testing.T) {
 	})
 	noteCall(t, f, "POST", "/api/chats/"+chatB.ID+"/messages", string(tB), http.StatusBadRequest)
 }
+
+func assertTurn2RetainedImage(t *testing.T, seenBodies []map[string]any, dataURL string) {
+	t.Helper()
+	if len(seenBodies) < 2 {
+		t.Fatalf("expected 2 engine requests, got %d", len(seenBodies))
+	}
+	msgs2, _ := seenBodies[1]["messages"].([]any)
+	if len(msgs2) != 4 {
+		t.Fatalf("expected 4 messages (system + u1 + a1 + u2), got %d", len(msgs2))
+	}
+	u1, _ := msgs2[1].(map[string]any)
+	parts, ok := u1["content"].([]any)
+	if !ok || len(parts) != 2 {
+		t.Fatalf("turn 2 dropped turn 1 multimodal image parts: %#v", u1["content"])
+	}
+	p0, _ := parts[0].(map[string]any)
+	p1, _ := parts[1].(map[string]any)
+	if txt, _ := p0["text"].(string); strings.Contains(txt, "read_source") {
+		t.Errorf("image attachment should not emit read_source hint: %q", txt)
+	}
+	img, _ := p1["image_url"].(map[string]any)
+	if p1["type"] != "image_url" || img == nil || img["url"] != dataURL {
+		t.Fatalf("turn 2 re-attached wrong image part: %#v", p1)
+	}
+}
+
+func TestMultiTurnVisionImageRetentionAndScopeIsolation(t *testing.T) {
+	var seenBodies []map[string]any
+	eng := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		seenBodies = append(seenBodies, body)
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"I see the sidebar menu.\"}}]}\n\ndata: [DONE]\n\n"))
+	}))
+	defer eng.Close()
+
+	f := newFixture(t, eng.URL, "")
+	chatA, err := f.store.Create("Vision Chat A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chatB, err := f.store.Create("Vision Chat B")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dataURL := "data:image/png;base64," + base64.StdEncoding.EncodeToString(tinyPNG)
+	t1, _ := json.Marshal(map[string]any{
+		"content": "Was siehst du hier?",
+		"attachments": []map[string]any{
+			{"name": "tona-ui-screenshot.png", "kind": "image", "mime": "image/png", "data_url": dataURL, "scope": "local"},
+		},
+	})
+	if res := f.do(t, f.api("POST", "/api/chats/"+chatA.ID+"/messages", string(t1))); res.Code != http.StatusOK {
+		t.Fatalf("turn 1 status %d: %s", res.Code, res.Body.String())
+	}
+
+	savedA, err := f.store.Get(chatA.ID)
+	if err != nil || len(savedA.Messages) < 2 || len(savedA.Messages[0].Attachments) != 1 {
+		t.Fatalf("expected stored image attachment on turn 1: %+v err=%v", savedA.Messages, err)
+	}
+	imgSrcID := savedA.Messages[0].Attachments[0].SourceID
+	if imgSrcID == "" {
+		t.Fatal("expected persisted source_id on turn 1 image attachment")
+	}
+	if src, err := f.files.Get(imgSrcID); err != nil || src.Scope != sources.ScopeLocal || src.ScopeOwner != chatA.ID {
+		t.Fatalf("expected local image source owned by chatA: src=%+v err=%v", src, err)
+	}
+
+	// Turn 2 with no new attachments still re-attaches Turn 1's image for vision follow-up Q&A.
+	if res := f.do(t, f.api("POST", "/api/chats/"+chatA.ID+"/messages", `{"content":"Welche Menuepunkte siehst du links?"}`)); res.Code != http.StatusOK {
+		t.Fatalf("turn 2 status %d: %s", res.Code, res.Body.String())
+	}
+	assertTurn2RetainedImage(t, seenBodies, dataURL)
+
+	// Chat B cannot attach Chat A's local image by source_id or compose it in history.
+	tB, _ := json.Marshal(map[string]any{
+		"content": "Leak Chat A screenshot",
+		"attachments": []map[string]any{
+			{"name": "tona-ui-screenshot.png", "kind": "image", "mime": "image/png", "source_id": imgSrcID},
+		},
+	})
+	noteCall(t, f, "POST", "/api/chats/"+chatB.ID+"/messages", string(tB), http.StatusBadRequest)
+	chatBWithRef := savedA
+	chatBWithRef.ID = chatB.ID
+	for _, m := range composeEngineHistory(chatBWithRef, validatedAttachments{}, f.files) {
+		if len(m.Parts) > 0 {
+			t.Fatalf("chat B history leaked chat A local image: %+v", m.Parts)
+		}
+	}
+}
+
+func TestMultiTurnVisionImageHistoryCappedAtTwo(t *testing.T) {
+	var lastSeen map[string]any
+	eng := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&lastSeen)
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"Noted.\"}}]}\n\ndata: [DONE]\n\n"))
+	}))
+	defer eng.Close()
+
+	f := newFixture(t, eng.URL, "")
+	chat, err := f.store.Create("Three Images")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dataURL := "data:image/png;base64," + base64.StdEncoding.EncodeToString(tinyPNG)
+	for i := 1; i <= 3; i++ {
+		body, _ := json.Marshal(map[string]any{
+			"content": "Image turn",
+			"attachments": []map[string]any{
+				{"name": "shot.png", "kind": "image", "mime": "image/png", "data_url": dataURL},
+			},
+		})
+		if res := f.do(t, f.api("POST", "/api/chats/"+chat.ID+"/messages", string(body))); res.Code != http.StatusOK {
+			t.Fatalf("turn %d status %d: %s", i, res.Code, res.Body.String())
+		}
+	}
+	if res := f.do(t, f.api("POST", "/api/chats/"+chat.ID+"/messages", `{"content":"Compare the last two"}`)); res.Code != http.StatusOK {
+		t.Fatalf("turn 4 status %d: %s", res.Code, res.Body.String())
+	}
+	msgs, _ := lastSeen["messages"].([]any)
+	imgCount := 0
+	for _, raw := range msgs {
+		m, _ := raw.(map[string]any)
+		parts, ok := m["content"].([]any)
+		if !ok {
+			continue
+		}
+		for _, p := range parts {
+			if pm, _ := p.(map[string]any); pm["type"] == "image_url" {
+				imgCount++
+			}
+		}
+	}
+	if imgCount != maxHistoryImages {
+		t.Fatalf("expected %d re-attached history images on turn 4, got %d", maxHistoryImages, imgCount)
+	}
+}
