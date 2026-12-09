@@ -49,6 +49,7 @@ import dev.tona.mobile.R
 import dev.tona.mobile.data.NoteItem
 import dev.tona.mobile.data.TonaAppViewModel
 import dev.tona.mobile.ui.TestTags
+import dev.tona.mobile.ui.components.MarkdownBody
 import dev.tona.mobile.ui.theme.TonaTheme
 import kotlin.math.roundToInt
 
@@ -204,7 +205,7 @@ private fun NoteBodyPane(
                     .padding(12.dp),
             )
         } else {
-            Text(body, color = colors.inkBody, fontSize = 14.5.sp, lineHeight = 24.sp)
+            MarkdownBody(markdown = body)
         }
     }
 }
