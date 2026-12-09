@@ -35,6 +35,12 @@
     <string name="upload_queued_badge">Queued for upload when back on LAN/VPN</string>
     <string name="pending_uploads_heading">Queued uploads</string>
     <string name="pending_sync_badge">Pending sync</string>
+    <string name="compat_server_update_required">Update Tona on your PC (tona update) to connect to this app.</string>
+    <string name="compat_app_update_required">Update the Tona app to connect to this server.</string>
+    <string name="compat_degraded_sync">Update Tona on your PC (tona update) to enable offline sync.</string>
+    <string name="compat_degraded_device_tokens">Update Tona on your PC (tona update) for persistent device login.</string>
+    <string name="auth_revoked_notice">This device was signed out on your PC. Pair again to reconnect.</string>
+    <string name="repair_device_action">Pair again</string>
 
     <string name="chats_title">Chats</string>
     <string name="search_chats_placeholder">Search chats…</string>

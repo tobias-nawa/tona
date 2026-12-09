@@ -3,6 +3,7 @@
 
 package dev.tona.mobile.data
 
+import android.os.Build
 import dev.tona.mobile.sync.SyncDeltaResponse
 import dev.tona.mobile.sync.SyncOperation
 import dev.tona.mobile.sync.SyncPushResponse
@@ -30,6 +31,12 @@ import java.util.concurrent.TimeUnit
 
 class TonaApiException(val code: Int, message: String) : IOException(message)
 
+data class PairingAuthResult(
+    val cookieHeader: String,
+    val deviceToken: String? = null,
+    val deviceId: String? = null,
+)
+
 class PrivateLanCleartextInterceptor(
     private val expectedOrigin: HttpUrl? = null,
 ) : Interceptor {
@@ -38,8 +45,9 @@ class PrivateLanCleartextInterceptor(
         if (!req.url.isHttps && !PairingUrl.isPrivateLanHost(req.url.host)) {
             throw IOException("Blocked cleartext HTTP request to non-private host: ${req.url.host}")
         }
-        if (expectedOrigin != null && req.header("Cookie") != null && !sameOrigin(req.url, expectedOrigin)) {
-            throw IOException("Blocked cross-origin cookie forwarding to ${req.url.host}")
+        val carriesAuth = req.header("Cookie") != null || req.header("Authorization") != null
+        if (expectedOrigin != null && carriesAuth && !sameOrigin(req.url, expectedOrigin)) {
+            throw IOException("Blocked cross-origin auth forwarding to ${req.url.host}")
         }
         return chain.proceed(req)
     }
@@ -51,12 +59,17 @@ class PrivateLanCleartextInterceptor(
 class TonaClient(
     private val baseUrl: String,
     @Volatile private var cookieHeader: String = "",
+    @Volatile private var deviceToken: String? = null,
+    @Volatile private var deviceId: String? = null,
+    private val onSessionRefreshed: ((PairingAuthResult) -> Unit)? = null,
+    private val onAuthRevoked: (() -> Unit)? = null,
 ) : SyncTransport {
     private val cleanBase = baseUrl.trimEnd('/')
     private val baseHttpUrl: HttpUrl = cleanBase.toHttpUrl()
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
     private val octetMedia = "application/octet-stream".toMediaType()
     private val lanGuard = PrivateLanCleartextInterceptor(baseHttpUrl)
+    private val reauthLock = Any()
 
     // Refuse HTTP redirects and register the cleartext guard on both app and network layers (TONA-2026-12-A2-005).
     private val client = OkHttpClient.Builder()
@@ -75,31 +88,60 @@ class TonaClient(
 
     fun currentCookie(): String = cookieHeader
 
-    suspend fun exchangePairingToken(token: String): String = withContext(Dispatchers.IO) {
-        val payload = buildJsonObject { put("token", token) }.toString()
-        val req = requestBuilder(apiUrl("api", "session"), mutating = true)
-            .post(payload.toRequestBody(jsonMedia))
+    fun currentDeviceToken(): String? = deviceToken
+
+    fun currentDeviceId(): String? = deviceId
+
+    suspend fun exchangePairingToken(
+        token: String,
+        deviceName: String = defaultDeviceName(),
+    ): PairingAuthResult = withContext(Dispatchers.IO) {
+        val modernPayload = buildJsonObject {
+            put("token", token)
+            put("device_name", deviceName)
+            put("platform", "android")
+        }.toString()
+        val modernReq = requestBuilder(apiUrl("api", "pair", "exchange"), mutating = true, includeAuth = false)
+            .post(modernPayload.toRequestBody(jsonMedia))
             .build()
-        client.newCall(req).execute().use { resp ->
-            ensureSuccess(resp)
-            val cookiePair = resp.headers("Set-Cookie").firstOrNull()?.substringBefore(';')?.trim().orEmpty()
-            if (cookiePair.isEmpty()) {
-                throw TonaApiException(resp.code, "Server did not return a session cookie.")
+        client.newCall(modernReq).execute().use { resp ->
+            if (resp.code != 404 && resp.code != 405) {
+                return@withContext parseAuthExchangeResponse(resp)
             }
-            cookieHeader = cookiePair
-            cookiePair
+        }
+        val legacyPayload = buildJsonObject { put("token", token) }.toString()
+        val legacyReq = requestBuilder(apiUrl("api", "session"), mutating = true, includeAuth = false)
+            .post(legacyPayload.toRequestBody(jsonMedia))
+            .build()
+        client.newCall(legacyReq).execute().use { resp -> parseAuthExchangeResponse(resp) }
+    }
+
+    suspend fun fetchServerInfo(): ServerInfo = withContext(Dispatchers.IO) {
+        executeWithAutoReauth {
+            requestBuilder(apiUrl("api", "devices", "info"), mutating = false).get().build()
+        }.use { resp ->
+            if (resp.code == 404 || resp.code == 405) {
+                return@withContext ServerInfo()
+            }
+            ensureSuccess(resp)
+            ServerInfo.fromJson(TonaJsonMappers.parseObject(resp.body?.string().orEmpty()))
         }
     }
 
     suspend fun checkSession(): Boolean = withContext(Dispatchers.IO) {
-        val req = requestBuilder(apiUrl("api", "session"), mutating = false).get().build()
-        runCatching { client.newCall(req).execute().use { it.isSuccessful } }.getOrDefault(false)
+        runCatching {
+            executeWithAutoReauth {
+                requestBuilder(apiUrl("api", "session"), mutating = false).get().build()
+            }.use { it.isSuccessful }
+        }.getOrDefault(false)
     }
 
     suspend fun signOut() = withContext(Dispatchers.IO) {
         val req = requestBuilder(apiUrl("api", "session"), mutating = true).delete().build()
         runCatching { client.newCall(req).execute().close() }
         cookieHeader = ""
+        deviceToken = null
+        deviceId = null
     }
 
     suspend fun revokeAllSessions(): Boolean = withContext(Dispatchers.IO) {
@@ -108,6 +150,8 @@ class TonaClient(
             .build()
         val ok = runCatching { client.newCall(req).execute().use { it.isSuccessful } }.getOrDefault(false)
         cookieHeader = ""
+        deviceToken = null
+        deviceId = null
         ok
     }
 
@@ -156,12 +200,13 @@ class TonaClient(
         onDelta: (String) -> Unit,
     ): String = withContext(Dispatchers.IO) {
         val payload = buildJsonObject { put("content", content) }.toString()
-        val req = requestBuilder(apiUrl("api", "chats", chatId, "messages"), mutating = true)
-            .header("Accept", "text/event-stream")
-            .post(payload.toRequestBody(jsonMedia))
-            .build()
         val fullText = StringBuilder()
-        streamClient.newCall(req).execute().use { resp ->
+        executeWithAutoReauth(streamClient) {
+            requestBuilder(apiUrl("api", "chats", chatId, "messages"), mutating = true)
+                .header("Accept", "text/event-stream")
+                .post(payload.toRequestBody(jsonMedia))
+                .build()
+        }.use { resp ->
             ensureSuccess(resp)
             val reader = resp.body?.charStream()?.buffered() ?: return@withContext ""
             val parser = SseParser()
@@ -224,10 +269,11 @@ class TonaClient(
 
     override suspend fun uploadDocument(filename: String, bytes: ByteArray): DocumentItem =
         withContext(Dispatchers.IO) {
-            val req = requestBuilder(apiUrl("api", "documents", query = mapOf("name" to filename)), mutating = true)
-                .post(bytes.toRequestBody(octetMedia))
-                .build()
-            client.newCall(req).execute().use { resp ->
+            executeWithAutoReauth {
+                requestBuilder(apiUrl("api", "documents", query = mapOf("name" to filename)), mutating = true)
+                    .post(bytes.toRequestBody(octetMedia))
+                    .build()
+            }.use { resp ->
                 ensureSuccess(resp)
                 val root = TonaJsonMappers.parseObject(resp.body?.string().orEmpty())
                 val docObj = root["document"] as? JsonObject ?: root
@@ -279,10 +325,11 @@ class TonaClient(
             put("Text", text)
             put("Rev", rev)
         }.toString()
-        val req = requestBuilder(apiUrl("api", "notes", "page"), mutating = true)
-            .put(payload.toRequestBody(jsonMedia))
-            .build()
-        client.newCall(req).execute().use { resp ->
+        executeWithAutoReauth {
+            requestBuilder(apiUrl("api", "notes", "page"), mutating = true)
+                .put(payload.toRequestBody(jsonMedia))
+                .build()
+        }.use { resp ->
             ensureSuccess(resp)
             val obj = TonaJsonMappers.parseObject(resp.body?.string().orEmpty())
             obj["rev"]?.jsonPrimitive?.contentOrNull.orEmpty()
@@ -304,9 +351,8 @@ class TonaClient(
         val endpoints = listOf(apiUrl("api", "audio", "transcriptions"), apiUrl("api", "audio", "transcribe"))
         var lastError: Exception? = null
         for (url in endpoints) {
-            val req = requestBuilder(url, mutating = true).post(body).build()
             try {
-                client.newCall(req).execute().use { resp ->
+                executeWithAutoReauth { requestBuilder(url, mutating = true).post(body).build() }.use { resp ->
                     if (resp.code == 404) return@use
                     ensureSuccess(resp)
                     val obj = TonaJsonMappers.parseObject(resp.body?.string().orEmpty())
@@ -325,50 +371,104 @@ class TonaClient(
      */
     internal fun apiUrl(vararg segments: String, query: Map<String, String> = emptyMap()): HttpUrl {
         val builder = baseHttpUrl.newBuilder()
-        for (segment in segments) {
-            builder.addPathSegment(segment)
-        }
-        for ((k, v) in query) {
-            builder.addQueryParameter(k, v)
-        }
+        for (segment in segments) builder.addPathSegment(segment)
+        for ((k, v) in query) builder.addQueryParameter(k, v)
         return builder.build()
     }
 
-    private fun getJson(url: HttpUrl): JsonObject {
-        val req = requestBuilder(url, mutating = false).get().build()
-        client.newCall(req).execute().use { resp ->
-            ensureSuccess(resp)
-            return TonaJsonMappers.parseObject(resp.body?.string().orEmpty())
+    private fun parseAuthExchangeResponse(resp: Response): PairingAuthResult {
+        ensureSuccess(resp)
+        val cookiePair = resp.headers("Set-Cookie").firstOrNull()?.substringBefore(';')?.trim().orEmpty()
+        val obj = TonaJsonMappers.parseObject(resp.body?.string().orEmpty())
+        val devToken = obj["device_token"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+        val devId = obj["device_id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+        if (cookiePair.isEmpty() && devToken == null) {
+            throw TonaApiException(resp.code, "Server did not return a session cookie or device token.")
         }
+        if (cookiePair.isNotEmpty()) cookieHeader = cookiePair
+        if (devToken != null) deviceToken = devToken
+        if (devId != null) deviceId = devId
+        return PairingAuthResult(cookieHeader = cookieHeader, deviceToken = deviceToken, deviceId = deviceId)
     }
 
-    private fun postJson(url: HttpUrl, payload: String): JsonObject {
-        val req = requestBuilder(url, mutating = true)
+    private fun executeWithAutoReauth(
+        httpClient: OkHttpClient = client,
+        buildRequest: () -> Request,
+    ): Response {
+        val first = httpClient.newCall(buildRequest()).execute()
+        if (first.code != 401 || deviceToken.isNullOrBlank()) {
+            return first
+        }
+        first.close()
+        val refreshed = attemptSilentDeviceReauth()
+        if (!refreshed) {
+            throw TonaApiException(401, "Device access was revoked. Pair this device again.")
+        }
+        return httpClient.newCall(buildRequest()).execute()
+    }
+
+    private fun attemptSilentDeviceReauth(): Boolean = synchronized(reauthLock) {
+        val tok = deviceToken?.takeIf { it.isNotBlank() } ?: return false
+        val payload = buildJsonObject {
+            put("token", tok)
+            put("device_name", defaultDeviceName())
+            put("platform", "android")
+        }.toString()
+        val req = requestBuilder(apiUrl("api", "auth"), mutating = true, includeAuth = false)
             .post(payload.toRequestBody(jsonMedia))
             .build()
-        client.newCall(req).execute().use { resp ->
+        return client.newCall(req).execute().use { resp ->
+            if (resp.isSuccessful) {
+                val cookiePair = resp.headers("Set-Cookie").firstOrNull()?.substringBefore(';')?.trim().orEmpty()
+                val obj = TonaJsonMappers.parseObject(resp.body?.string().orEmpty())
+                val rotatedToken = obj["device_token"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                val returnedId = obj["device_id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                if (cookiePair.isNotEmpty()) cookieHeader = cookiePair
+                if (rotatedToken != null) deviceToken = rotatedToken
+                if (returnedId != null) deviceId = returnedId
+                onSessionRefreshed?.invoke(PairingAuthResult(cookieHeader, deviceToken, deviceId))
+                true
+            } else {
+                if (resp.code == 401 || resp.code == 403) {
+                    cookieHeader = ""
+                    deviceToken = null
+                    deviceId = null
+                    onAuthRevoked?.invoke()
+                }
+                false
+            }
+        }
+    }
+
+    private fun getJson(url: HttpUrl): JsonObject =
+        executeWithAutoReauth { requestBuilder(url, mutating = false).get().build() }.use { resp ->
             ensureSuccess(resp)
-            return TonaJsonMappers.parseObject(resp.body?.string().orEmpty())
+            TonaJsonMappers.parseObject(resp.body?.string().orEmpty())
         }
-    }
 
-    private fun fetchBytes(url: HttpUrl): ByteArray? {
-        val req = requestBuilder(url, mutating = false).get().build()
-        client.newCall(req).execute().use { resp ->
+    private fun postJson(url: HttpUrl, payload: String): JsonObject =
+        executeWithAutoReauth {
+            requestBuilder(url, mutating = true).post(payload.toRequestBody(jsonMedia)).build()
+        }.use { resp ->
+            ensureSuccess(resp)
+            TonaJsonMappers.parseObject(resp.body?.string().orEmpty())
+        }
+
+    private fun fetchBytes(url: HttpUrl): ByteArray? =
+        executeWithAutoReauth { requestBuilder(url, mutating = false).get().build() }.use { resp ->
             if (!resp.isSuccessful || resp.code == 204) return null
-            return resp.body?.bytes()
+            resp.body?.bytes()
         }
-    }
 
-    private fun requestBuilder(url: HttpUrl, mutating: Boolean): Request.Builder {
+    private fun requestBuilder(url: HttpUrl, mutating: Boolean, includeAuth: Boolean = true): Request.Builder {
         val builder = Request.Builder()
             .url(url)
             .header("X-Tona-App", "1")
-        if (mutating) {
-            builder.header("Origin", cleanBase)
-        }
-        if (cookieHeader.isNotBlank()) {
-            builder.header("Cookie", cookieHeader)
+        if (mutating) builder.header("Origin", cleanBase)
+        if (includeAuth) {
+            if (cookieHeader.isNotBlank()) builder.header("Cookie", cookieHeader)
+            val bearer = deviceToken
+            if (!bearer.isNullOrBlank()) builder.header("Authorization", "Bearer $bearer")
         }
         return builder
     }
@@ -380,9 +480,13 @@ class TonaClient(
         if (!resp.isSuccessful) {
             val raw = resp.body?.string().orEmpty()
             val obj = TonaJsonMappers.parseObject(raw)
-            val msg = obj["message"]?.jsonPrimitive?.contentOrNull
-                ?: "Server returned HTTP ${resp.code}."
+            val msg = obj["message"]?.jsonPrimitive?.contentOrNull ?: "Server returned HTTP ${resp.code}."
             throw TonaApiException(resp.code, msg)
         }
+    }
+
+    companion object {
+        internal fun defaultDeviceName(): String =
+            runCatching { Build.MODEL?.takeIf { it.isNotBlank() } }.getOrNull() ?: "Android"
     }
 }

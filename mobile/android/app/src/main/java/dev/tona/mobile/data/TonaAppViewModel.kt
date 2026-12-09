@@ -55,7 +55,7 @@ class TonaAppViewModel internal constructor(
         observeSyncEngine()
         val saved = store.loadSession()
         if (saved != null) {
-            val live = TonaClient(saved.baseUrl, saved.cookieHeader)
+            val live = TonaRemoteActions.buildClient(saved, store, _state)
             client = live
             syncEngine.attachTransport(live)
             applyCachedSnapshot()
@@ -94,7 +94,9 @@ class TonaAppViewModel internal constructor(
         }
         viewModelScope.launch {
             connectivity.isOnline.drop(1).collect { online ->
-                if (online && !_state.value.showOnboarding) syncNow()
+                if (online && !_state.value.showOnboarding) {
+                    if (client != null) refreshFromServer() else syncNow()
+                }
             }
         }
     }
@@ -218,8 +220,8 @@ class TonaAppViewModel internal constructor(
     }
 
     private suspend fun completePairing(info: ParsedPairingUrl, displayName: String?) {
-        _state.update { it.copy(isBusy = true, errorMessage = null) }
-        val result = TonaRemoteActions.pairWithHost(info, displayName, str(R.string.qr_hint))
+        _state.update { it.copy(isBusy = true, errorMessage = null, authRevoked = false) }
+        val result = TonaRemoteActions.pairWithHost(info, displayName, str(R.string.qr_hint), store, _state)
         result.onSuccess { (candidate, session) ->
             client = candidate
             syncEngine.attachTransport(candidate)

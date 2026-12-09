@@ -35,6 +35,12 @@
     <string name="upload_queued_badge">Wartet auf Upload bei Verbindung per LAN/VPN</string>
     <string name="pending_uploads_heading">Ausstehende Uploads</string>
     <string name="pending_sync_badge">Wartet auf Sync</string>
+    <string name="compat_server_update_required">Aktualisiere Tona auf deinem PC (tona update) für diese App.</string>
+    <string name="compat_app_update_required">Aktualisiere die Tona-App für diesen Server.</string>
+    <string name="compat_degraded_sync">Aktualisiere Tona auf deinem PC (tona update) für Offline-Sync.</string>
+    <string name="compat_degraded_device_tokens">Aktualisiere Tona auf deinem PC (tona update) für dauerhafte Geräteanmeldung.</string>
+    <string name="auth_revoked_notice">Dieses Gerät wurde am PC abgemeldet. Erneut koppeln zum Verbinden.</string>
+    <string name="repair_device_action">Neu koppeln</string>
 
     <string name="chats_title">Chats</string>
     <string name="search_chats_placeholder">Chats durchsuchen…</string>

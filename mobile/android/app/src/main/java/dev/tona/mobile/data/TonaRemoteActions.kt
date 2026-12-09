@@ -12,21 +12,57 @@ import kotlinx.coroutines.flow.update
  * [TonaAppViewModel] to keep each file concise and modular.
  */
 internal object TonaRemoteActions {
+    fun buildClient(
+        session: StoredSession,
+        store: SessionStore,
+        state: MutableStateFlow<TonaUiState>,
+    ): TonaClient = TonaClient(
+        baseUrl = session.baseUrl,
+        cookieHeader = session.cookieHeader,
+        deviceToken = session.deviceToken,
+        deviceId = session.deviceId,
+        onSessionRefreshed = { auth ->
+            store.saveSession(
+                session.copy(
+                    cookieHeader = auth.cookieHeader,
+                    deviceToken = auth.deviceToken ?: session.deviceToken,
+                    deviceId = auth.deviceId ?: session.deviceId,
+                ),
+            )
+            state.update { it.copy(authRevoked = false) }
+        },
+        onAuthRevoked = {
+            store.clearSession()
+            state.update { it.copy(authRevoked = true) }
+        },
+    )
+
     suspend fun pairWithHost(
         info: ParsedPairingUrl,
         displayName: String?,
         qrHint: String,
+        store: SessionStore,
+        state: MutableStateFlow<TonaUiState>,
     ): Result<Pair<TonaClient, StoredSession>> = runCatching {
         val candidate = TonaClient(info.baseUrl)
         val token = info.token
-        val cookie = if (token != null) {
+        val auth = if (token != null) {
             candidate.exchangePairingToken(token)
         } else {
             if (!candidate.checkSession()) throw TonaApiException(401, qrHint)
-            ""
+            PairingAuthResult(cookieHeader = "")
         }
         val name = displayName?.ifBlank { null } ?: info.host
-        candidate to StoredSession(name, info.baseUrl, cookie, info.transport)
+        val session = StoredSession(
+            serverName = name,
+            baseUrl = info.baseUrl,
+            cookieHeader = auth.cookieHeader,
+            transport = info.transport,
+            deviceToken = auth.deviceToken,
+            deviceId = auth.deviceId,
+        )
+        val wired = buildClient(session, store, state)
+        wired to session
     }
 
     suspend fun fetchRemoteSnapshot(
@@ -35,7 +71,17 @@ internal object TonaRemoteActions {
         state: MutableStateFlow<TonaUiState>,
     ) {
         state.update { it.copy(isBusy = true) }
-        syncEngine.syncNow()
+        val compat = runCatching {
+            ApiCompatibility.evaluateServerCompatibility(activeClient.fetchServerInfo())
+        }.getOrDefault(CompatibilityState.Unknown)
+        state.update { it.copy(compatibility = compat) }
+
+        val syncSupported = compat !is CompatibilityState.ServerUpdateRequired &&
+            compat !is CompatibilityState.AppUpdateRequired &&
+            !(compat is CompatibilityState.Degraded && ApiCompatibility.CAP_SYNC_V1 in compat.missingCapabilities)
+        if (syncSupported) {
+            syncEngine.syncNow()
+        }
         val models = runCatching { activeClient.listModels() }.getOrDefault(emptyList())
         val chats = runCatching { activeClient.listChats() }.getOrDefault(emptyList())
         val todos = runCatching { activeClient.listTodos() }.getOrDefault(emptyList())

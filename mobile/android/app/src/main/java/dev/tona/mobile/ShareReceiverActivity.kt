@@ -291,7 +291,12 @@ private fun ShareUploadScreen(
                         uploading = true
                         statusText = null
                         scope.launch {
-                            val client = TonaClient(baseUrl, session.cookieHeader)
+                            val client = TonaClient(
+                                baseUrl = baseUrl,
+                                cookieHeader = session.cookieHeader,
+                                deviceToken = session.deviceToken,
+                                deviceId = session.deviceId,
+                            )
                             val res = runCatching { items.forEach { client.uploadDocument(it.filename, it.bytes) } }
                             uploading = false
                             res.onSuccess { onClose() }.onFailure {

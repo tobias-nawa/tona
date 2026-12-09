@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.tona.mobile.R
+import dev.tona.mobile.data.CompatibilityState
 import dev.tona.mobile.sync.SyncPhase
 import dev.tona.mobile.sync.SyncStatus
 import dev.tona.mobile.ui.TestTags
@@ -279,5 +280,87 @@ fun HostOnlyDisabledNotice(
             fontSize = 12.5.sp,
             fontWeight = FontWeight.Medium,
         )
+    }
+}
+
+@Composable
+fun CompatibilityBanner(
+    compatibility: CompatibilityState,
+    modifier: Modifier = Modifier,
+) {
+    val message = when (compatibility) {
+        is CompatibilityState.ServerUpdateRequired -> stringResource(R.string.compat_server_update_required)
+        is CompatibilityState.AppUpdateRequired -> stringResource(R.string.compat_app_update_required)
+        else -> return
+    }
+    val colors = TonaTheme.colors
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag(TestTags.COMPATIBILITY_BANNER)
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(colors.surface),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(modifier = Modifier.width(3.dp).height(40.dp).background(colors.danger))
+        Row(
+            modifier = Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(Icons.Outlined.WarningAmber, null, tint = colors.danger, modifier = Modifier.size(16.dp))
+            Text(
+                text = message,
+                color = colors.ink,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+fun AuthRevokedBanner(
+    onRepairClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = TonaTheme.colors
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag(TestTags.AUTH_REVOKED_BANNER)
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(colors.surface),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(modifier = Modifier.width(3.dp).height(40.dp).background(colors.danger))
+        Row(
+            modifier = Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.auth_revoked_notice),
+                color = colors.ink,
+                fontSize = 12.5.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = stringResource(R.string.repair_device_action),
+                color = colors.accent,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .clickable(onClick = onRepairClick)
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        }
     }
 }

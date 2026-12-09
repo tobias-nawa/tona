@@ -17,6 +17,9 @@ object TestTags {
     const val SYNC_NOW_BUTTON = "sync_now_button"
     const val CONFLICT_COPY_BANNER = "conflict_copy_banner"
     const val CONFLICT_DISMISS_BUTTON = "conflict_dismiss_button"
+    const val COMPATIBILITY_BANNER = "compatibility_banner"
+    const val AUTH_REVOKED_BANNER = "auth_revoked_banner"
+    const val DEGRADED_SYNC_NOTICE = "degraded_sync_notice"
 
     const val CHAT_DRAWER_BUTTON = "chat_drawer_button"
     const val CHAT_CANVAS_TOGGLE = "chat_canvas_toggle"

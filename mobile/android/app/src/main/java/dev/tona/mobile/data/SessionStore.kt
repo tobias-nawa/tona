@@ -14,6 +14,8 @@ data class StoredSession(
     val baseUrl: String,
     val cookieHeader: String,
     val transport: String,
+    val deviceToken: String? = null,
+    val deviceId: String? = null,
 )
 
 /**
@@ -39,7 +41,10 @@ class SessionStore internal constructor(
         inMemorySession?.let { return it }
         val prefs = securePrefs ?: return null
         val baseUrl = prefs.getString(KEY_BASE_URL, null)?.takeIf { it.isNotBlank() } ?: return null
-        val cookie = prefs.getString(KEY_COOKIE, null)?.takeIf { it.isNotBlank() } ?: return null
+        val cookie = prefs.getString(KEY_COOKIE, null).orEmpty()
+        val deviceToken = prefs.getString(KEY_DEVICE_TOKEN, null)?.takeIf { it.isNotBlank() }
+        if (cookie.isBlank() && deviceToken == null) return null
+        val deviceId = prefs.getString(KEY_DEVICE_ID, null)?.takeIf { it.isNotBlank() }
         val name = prefs.getString(KEY_SERVER_NAME, null).orEmpty().ifBlank { "Local Server" }
         val transport = prefs.getString(KEY_TRANSPORT, null).orEmpty().ifBlank {
             if (baseUrl.startsWith("https://")) "HTTPS" else "LAN"
@@ -49,6 +54,8 @@ class SessionStore internal constructor(
             baseUrl = baseUrl,
             cookieHeader = cookie,
             transport = transport,
+            deviceToken = deviceToken,
+            deviceId = deviceId,
         )
     }
 
@@ -64,6 +71,8 @@ class SessionStore internal constructor(
             .putString(KEY_BASE_URL, session.baseUrl)
             .putString(KEY_COOKIE, session.cookieHeader)
             .putString(KEY_TRANSPORT, session.transport)
+            .putString(KEY_DEVICE_TOKEN, session.deviceToken)
+            .putString(KEY_DEVICE_ID, session.deviceId)
             .apply()
         return true
     }
@@ -75,6 +84,8 @@ class SessionStore internal constructor(
             ?.remove(KEY_BASE_URL)
             ?.remove(KEY_COOKIE)
             ?.remove(KEY_TRANSPORT)
+            ?.remove(KEY_DEVICE_TOKEN)
+            ?.remove(KEY_DEVICE_ID)
             ?.apply()
     }
 
@@ -110,6 +121,8 @@ class SessionStore internal constructor(
         private const val KEY_BASE_URL = "base_url"
         private const val KEY_COOKIE = "session_cookie"
         private const val KEY_TRANSPORT = "transport"
+        private const val KEY_DEVICE_TOKEN = "device_token"
+        private const val KEY_DEVICE_ID = "device_id"
         private const val KEY_BIOMETRIC = "biometric_lock"
         private const val KEY_LANGUAGE = "language"
         private const val KEY_THEME = "theme"

@@ -32,8 +32,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.tona.mobile.BuildConfig
 import dev.tona.mobile.R
+import dev.tona.mobile.data.ApiCompatibility
 import dev.tona.mobile.data.AppLanguage
 import dev.tona.mobile.data.AppThemeMode
+import dev.tona.mobile.data.CompatibilityState
 import dev.tona.mobile.data.TonaAppViewModel
 import dev.tona.mobile.data.TonaUiState
 import dev.tona.mobile.ui.TestTags
@@ -100,6 +102,24 @@ private fun ServerSettingsSection(state: TonaUiState, onSwitchServer: () -> Unit
 private fun SyncSettingsSection(state: TonaUiState, viewModel: TonaAppViewModel) {
     val colors = TonaTheme.colors
     SectionLabel(stringResource(R.string.settings_sync))
+    val degraded = state.compatibility as? CompatibilityState.Degraded
+    if (degraded != null && ApiCompatibility.CAP_SYNC_V1 in degraded.missingCapabilities) {
+        Text(
+            text = stringResource(R.string.compat_degraded_sync),
+            color = colors.muted,
+            fontSize = 12.5.sp,
+            modifier = Modifier.testTag(TestTags.DEGRADED_SYNC_NOTICE).padding(vertical = 6.dp),
+        )
+        HorizontalDivider(color = colors.lineSubtle)
+    } else if (degraded != null && ApiCompatibility.CAP_DEVICE_TOKENS_V1 in degraded.missingCapabilities) {
+        Text(
+            text = stringResource(R.string.compat_degraded_device_tokens),
+            color = colors.muted,
+            fontSize = 12.5.sp,
+            modifier = Modifier.testTag(TestTags.DEGRADED_SYNC_NOTICE).padding(vertical = 6.dp),
+        )
+        HorizontalDivider(color = colors.lineSubtle)
+    }
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,

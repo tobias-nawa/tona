@@ -65,6 +65,8 @@ import dev.tona.mobile.data.TonaUiState
 import dev.tona.mobile.ui.chat.CanvasPaneContent
 import dev.tona.mobile.ui.chat.ChatsDrawerContent
 import dev.tona.mobile.ui.chat.VoiceDictationSheetContent
+import dev.tona.mobile.ui.components.AuthRevokedBanner
+import dev.tona.mobile.ui.components.CompatibilityBanner
 import dev.tona.mobile.ui.components.ConflictCopyBanner
 import dev.tona.mobile.ui.components.OfflineDemoBanner
 import dev.tona.mobile.ui.components.SyncStatusBanner
@@ -207,6 +209,8 @@ private fun AdaptiveMainShell(
                 }
                 Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                     if (state.offlineDemo) OfflineDemoBanner(onConnectClick = viewModel::openOnboarding)
+                    if (state.authRevoked) AuthRevokedBanner(onRepairClick = viewModel::openOnboarding)
+                    CompatibilityBanner(compatibility = state.compatibility)
                     SyncStatusBanner(status = state.syncStatus, onSyncNow = viewModel::syncNow)
                     state.syncStatus.conflictCopies.firstOrNull()?.let { conflictPath ->
                         ConflictCopyBanner(conflictPath = conflictPath, onDismiss = viewModel::dismissConflictNotice)

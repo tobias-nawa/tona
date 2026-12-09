@@ -40,6 +40,8 @@ data class TonaUiState(
     val searchQuery: String = "",
     val searchHits: List<SearchHitItem> = emptyList(),
     val syncStatus: SyncStatus = SyncStatus(),
+    val compatibility: CompatibilityState = CompatibilityState.Unknown,
+    val authRevoked: Boolean = false,
     val isBusy: Boolean = false,
     val errorMessage: String? = null,
     val statusBanner: String? = null,
@@ -91,6 +93,8 @@ data class TonaUiState(
             searchQuery == other.searchQuery &&
             searchHits == other.searchHits &&
             syncStatus == other.syncStatus &&
+            compatibility == other.compatibility &&
+            authRevoked == other.authRevoked &&
             isBusy == other.isBusy &&
             errorMessage == other.errorMessage &&
             statusBanner == other.statusBanner
