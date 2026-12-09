@@ -1,0 +1,5 @@
+date: 2026-12-09
+question: Qwen Coder (IQ1_M + MTP, 62.55 GB) decode and 4K prefill throughput and pre-v1.0.0 CUDA verification on RTX 4070 Ti 12 GB (sm_89)
+setup: RTX 4070 Ti 12 GB (`sm_89`, 12.0 GiB VRAM, `CUDA_VISIBLE_DEVICES=0`) + Ryzen 5 5600X + 64 GB RAM, `tona-cuda-bench` (`4096p`, 9 warm rounds / 3 runs), `tona-server --backend cuda --ctx 16384 --mtp` (`bench-openai.py`, 3 runs), 21 CUDA CTests, `TONA_DETERMINISTIC=1`, 2-agent interleaved prefill, Inkling 2 Mini spot-check, commit `7266c14`
+result: E2E decode 39.5 tok/s median (`csv` 45.2, `rust` 39.5, `explain` 33.8; `long` 13,372p prefill 1,027 / decode 31.4; 35/256 slots/layer, 11.25 GB peak / 11,253 MiB, 25.5 GB pinned, 0.0 GPU PCIe reads); 4K warm prefill 1,244 tok/s `[1,243, 1,248]` (cold 1,205, `w=1` 36.18, `w=4` 64.30); 21/21 `sm_89` CTests PASS, 2/2 deterministic (`402a78e2...`), 2-agent interleaved prefill PASS (33.5 + 40.3 tok/s, 0 OOM), 13.4K long-ctx PASS, clean unload (9 MiB), Inkling 2 Mini spot-check PASS (65.0 tok/s decode +8.0%, 935 tok/s 4K prefill +0.3%, zero regression)
+file: 2026-12-09-cuda-coder-rtx4070ti.md

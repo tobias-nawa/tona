@@ -95,7 +95,7 @@ Other hardware: tell your coding agent "optimize Tona for my hardware" ([docs/co
 | Inkling 2 Mini | 11.9 GB | Top coding (64/78 across 6 languages), agent tool calls, math, and 5-language chat (88.0% DE/EN/FR/ES/IT); runs from 8 GB VRAM |
 | Ornith 1.5 35B-A3B | 21.7 GB | Multilingual knowledge and web search (90.0% DE/EN/FR/ES/IT, 97.0% web search), 58/78 coding with thinking on, fastest decode; runs from 8 GB VRAM |
 | Qwen4 35B-A3B | 34.9 GB | Highest 5-language knowledge (90.2% DE/EN/FR/ES/IT, 87.7% closed-book), 59/78 coding with thinking on, 1M context, Apache-2.0; runs from 8 GB VRAM + 64 GB RAM (12–32 GB GPUs + 32 GB RAM, 32 GB Macs) |
-| Qwen Coder | 62.5 GB | Large coding model for 64 GB RAM PCs (C# 10/10, Python 13/18, JavaScript 12/20); direct answers on 16–32 GB GPUs |
+| Qwen Coder | 62.5 GB | Large coding model for 64 GB RAM PCs (C# 10/10, Python 13/18, JavaScript 12/20); direct answers, runs from 8 GB VRAM + 64 GB RAM |
 | Ministral 3 14B Instruct | 8.2 GB | Compact multilingual assistant (83.5% DE/EN/FR/ES/IT, 100.0% web search); fits 12 GB VRAM and 16 GB Macs |
 | Nemotron 3.5 Bolt 74B | 23.0 GB | Multilingual knowledge (88.4% DE/EN/FR/ES/IT, #1 Italian 90.9%, #1 EU history) and instruction following (96.0%); runs from 8 GB VRAM |
 | Kolibri 1.1 (`IQ2_XS`) | 21.3 GB | Apache-2.0 German and English assistant (84.2% DE/EN/FR/ES/IT, 99.0% web search); runs from 8 GB VRAM + 64 GB RAM (12–32 GB GPUs + 32 GB RAM, 32 GB Macs) |
@@ -113,7 +113,7 @@ Other hardware: tell your coding agent "optimize Tona for my hardware" ([docs/co
 | Inkling 2 Mini | 14 | 60 | 74 | 134 | 160 | 191 | 27 |
 | Ornith 1.5 35B-A3B | 59 | 164 | 126 | 265 | 391 | 494 | 63 |
 | Qwen4 35B-A3B | 46 | 124 | 95 | 197 | 266 | 313 | 50 |
-| Qwen Coder | - | - | 95 | - | 183 | 304 | 10 |
+| Qwen Coder | 13 | 40 | 95 | 97 | 183 | 304 | 10 |
 | Ministral 3 14B Instruct | - | 55 | 34 | 96 | 100 | 155 | 28 |
 | Nemotron 3.5 Bolt 74B | 18 | 78 | 90 | 219 | 333 | 425 | 32 |
 | Kolibri 1.1 (`IQ2_XS`) | 75 | 116 | 82 | 136 | 310 | 197 | 42 |
@@ -125,7 +125,7 @@ Other hardware: tell your coding agent "optimize Tona for my hardware" ([docs/co
 | Inkling 2 Mini | 93 | 932 | 2,466 | 4,250 | 6,551 | 7,894 | 305 |
 | Ornith 1.5 35B-A3B | 801 | 2,069 | 5,085 | 4,242 | 11,200 | 13,382 | 617 |
 | Qwen4 35B-A3B | 785 | 2,356 | 4,229 | 1,334 | 6,517 | 7,835 | 422 |
-| Qwen Coder | - | - | 2,435 | - | 2,198 | 4,202 | 173 |
+| Qwen Coder | 441 | 1,244 | 2,435 | 457 | 2,198 | 4,202 | 173 |
 | Ministral 3 14B Instruct | - | 2,691 | 2,490 | 3,977 | 6,088 | 8,421 | 176 |
 | Nemotron 3.5 Bolt 74B | 660 | 1,555 | 2,394 | 2,921 | 5,820 | 6,335 | 214 |
 | Kolibri 1.1 (`IQ2_XS`) | 1,060 | 2,103 | 3,770 | 2,138 | 4,867 | 5,376 | 300 |
