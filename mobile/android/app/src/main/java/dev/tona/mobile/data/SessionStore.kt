@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import java.util.Locale
 
 data class StoredSession(
     val serverName: String,
@@ -15,38 +16,28 @@ data class StoredSession(
     val transport: String,
 )
 
-class SessionStore(context: Context) {
-    private val appContext = context.applicationContext
-    private val prefs: SharedPreferences = openEncryptedPrefs()
+/**
+ * Stores authentication sessions strictly in Android Keystore-backed [EncryptedSharedPreferences]
+ * (TONA-2026-12-A2-006). If Android Keystore is unavailable, sessions stay strictly in memory and
+ * are NEVER persisted to unencrypted SharedPreferences. Non-sensitive UI preferences live in a
+ * separate private preferences file.
+ */
+class SessionStore internal constructor(
+    private val securePrefs: SharedPreferences?,
+    private val uiPrefs: SharedPreferences,
+    val keystoreUnavailable: Boolean = securePrefs == null,
+) {
+    @Volatile
+    private var inMemorySession: StoredSession? = null
 
-    private fun openEncryptedPrefs(): SharedPreferences {
-        return try {
-            createEncryptedPrefs()
-        } catch (_: Exception) {
-            // If Android Keystore keys were invalidated (e.g., backup restore), reset cleanly.
-            appContext.deleteSharedPreferences(PREFS_NAME)
-            try {
-                createEncryptedPrefs()
-            } catch (_: Exception) {
-                appContext.getSharedPreferences(FALLBACK_PREFS_NAME, Context.MODE_PRIVATE)
-            }
-        }
-    }
-
-    private fun createEncryptedPrefs(): SharedPreferences {
-        val masterKey = MasterKey.Builder(appContext)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-            .build()
-        return EncryptedSharedPreferences.create(
-            appContext,
-            PREFS_NAME,
-            masterKey,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-        )
-    }
+    constructor(context: Context) : this(
+        securePrefs = openEncryptedPrefs(context.applicationContext),
+        uiPrefs = context.applicationContext.getSharedPreferences(UI_PREFS_NAME, Context.MODE_PRIVATE),
+    )
 
     fun loadSession(): StoredSession? {
+        inMemorySession?.let { return it }
+        val prefs = securePrefs ?: return null
         val baseUrl = prefs.getString(KEY_BASE_URL, null)?.takeIf { it.isNotBlank() } ?: return null
         val cookie = prefs.getString(KEY_COOKIE, null)?.takeIf { it.isNotBlank() } ?: return null
         val name = prefs.getString(KEY_SERVER_NAME, null).orEmpty().ifBlank { "Local Server" }
@@ -61,45 +52,60 @@ class SessionStore(context: Context) {
         )
     }
 
-    fun saveSession(session: StoredSession) {
+    /**
+     * Persists the session when Android Keystore is available; returns `false` if Keystore failed
+     * and the session could only be kept in memory.
+     */
+    fun saveSession(session: StoredSession): Boolean {
+        inMemorySession = session
+        val prefs = securePrefs ?: return false
         prefs.edit()
             .putString(KEY_SERVER_NAME, session.serverName)
             .putString(KEY_BASE_URL, session.baseUrl)
             .putString(KEY_COOKIE, session.cookieHeader)
             .putString(KEY_TRANSPORT, session.transport)
             .apply()
+        return true
     }
 
     fun clearSession() {
-        prefs.edit()
-            .remove(KEY_SERVER_NAME)
-            .remove(KEY_BASE_URL)
-            .remove(KEY_COOKIE)
-            .remove(KEY_TRANSPORT)
-            .apply()
+        inMemorySession = null
+        securePrefs?.edit()
+            ?.remove(KEY_SERVER_NAME)
+            ?.remove(KEY_BASE_URL)
+            ?.remove(KEY_COOKIE)
+            ?.remove(KEY_TRANSPORT)
+            ?.apply()
     }
 
-    fun isBiometricEnabled(): Boolean = prefs.getBoolean(KEY_BIOMETRIC, false)
+    fun isBiometricEnabled(): Boolean = uiPrefs.getBoolean(KEY_BIOMETRIC, false)
 
     fun setBiometricEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_BIOMETRIC, enabled).apply()
+        uiPrefs.edit().putBoolean(KEY_BIOMETRIC, enabled).apply()
     }
 
-    fun loadLanguage(): AppLanguage = AppLanguage.fromTag(prefs.getString(KEY_LANGUAGE, "en"))
+    fun loadLanguage(): AppLanguage {
+        val saved = uiPrefs.getString(KEY_LANGUAGE, null)
+        return if (saved.isNullOrBlank()) {
+            AppLanguage.fromTag(Locale.getDefault().language)
+        } else {
+            AppLanguage.fromTag(saved)
+        }
+    }
 
     fun saveLanguage(language: AppLanguage) {
-        prefs.edit().putString(KEY_LANGUAGE, language.tag).apply()
+        uiPrefs.edit().putString(KEY_LANGUAGE, language.tag).apply()
     }
 
-    fun loadTheme(): AppThemeMode = AppThemeMode.fromId(prefs.getString(KEY_THEME, "system"))
+    fun loadTheme(): AppThemeMode = AppThemeMode.fromId(uiPrefs.getString(KEY_THEME, "system"))
 
     fun saveTheme(theme: AppThemeMode) {
-        prefs.edit().putString(KEY_THEME, theme.id).apply()
+        uiPrefs.edit().putString(KEY_THEME, theme.id).apply()
     }
 
     companion object {
-        private const val PREFS_NAME = "tona_secure_session"
-        private const val FALLBACK_PREFS_NAME = "tona_session_fallback"
+        private const val SECURE_PREFS_NAME = "tona_secure_session"
+        private const val UI_PREFS_NAME = "tona_ui_prefs"
         private const val KEY_SERVER_NAME = "server_name"
         private const val KEY_BASE_URL = "base_url"
         private const val KEY_COOKIE = "session_cookie"
@@ -107,5 +113,33 @@ class SessionStore(context: Context) {
         private const val KEY_BIOMETRIC = "biometric_lock"
         private const val KEY_LANGUAGE = "language"
         private const val KEY_THEME = "theme"
+
+        private fun openEncryptedPrefs(appContext: Context): SharedPreferences? {
+            return try {
+                createEncryptedPrefs(appContext)
+            } catch (_: Exception) {
+                // Keystore key invalidation (e.g., backup restore): wipe corrupted store and retry once.
+                runCatching { appContext.deleteSharedPreferences(SECURE_PREFS_NAME) }
+                try {
+                    createEncryptedPrefs(appContext)
+                } catch (_: Exception) {
+                    // Fail closed: never fall back to plaintext storage for session cookies.
+                    null
+                }
+            }
+        }
+
+        private fun createEncryptedPrefs(appContext: Context): SharedPreferences {
+            val masterKey = MasterKey.Builder(appContext)
+                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                .build()
+            return EncryptedSharedPreferences.create(
+                appContext,
+                SECURE_PREFS_NAME,
+                masterKey,
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+            )
+        }
     }
 }

@@ -11,6 +11,8 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,6 +33,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,31 +47,109 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import dev.tona.mobile.data.BiometricPolicy
 import dev.tona.mobile.data.PendingShareItem
 import dev.tona.mobile.data.SessionStore
+import dev.tona.mobile.data.ShareUriValidator
 import dev.tona.mobile.data.StoredSession
 import dev.tona.mobile.data.TonaClient
+import dev.tona.mobile.sync.OfflineWorkspaceStore
+import dev.tona.mobile.sync.PendingUpload
+import dev.tona.mobile.sync.UuidV7
 import dev.tona.mobile.ui.components.TonaAppIconTile
 import dev.tona.mobile.ui.theme.TonaAppTheme
 import dev.tona.mobile.ui.theme.TonaTheme
 import kotlinx.coroutines.launch
 
 class ShareReceiverActivity : AppCompatActivity() {
+    private val unlockedState = mutableStateOf(true)
+    private val bioErrorState = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val store = SessionStore(this)
+        val offlineStore = OfflineWorkspaceStore(this)
         val session = store.loadSession()
         val items = extractSharedItems(intent)
+        val requireBiometric = store.isBiometricEnabled()
+        unlockedState.value = !requireBiometric
 
         setContent {
-            TonaAppTheme(themeMode = store.loadTheme()) {
-                ShareUploadScreen(
-                    items = items,
-                    session = session,
-                    onClose = ::finish,
-                )
+            TonaAppTheme(themeMode = store.loadTheme(), language = store.loadLanguage()) {
+                if (!unlockedState.value) {
+                    ShareBiometricGate(
+                        errorText = bioErrorState.value,
+                        onUnlock = ::promptBiometricUnlock,
+                        onCancel = ::finish,
+                    )
+                } else {
+                    ShareUploadScreen(
+                        items = items,
+                        session = session,
+                        onQueueOffline = { pending -> queueItemsOffline(offlineStore, pending) },
+                        onClose = ::finish,
+                    )
+                }
             }
+        }
+    }
+
+    private fun promptBiometricUnlock() {
+        val manager = BiometricManager.from(this)
+        val status = manager.canAuthenticate(BiometricPolicy.AUTHENTICATORS)
+        if (BiometricPolicy.shouldAutoUnlock(status)) {
+            unlockedState.value = true
+            return
+        }
+        if (!BiometricPolicy.canPrompt(status)) {
+            bioErrorState.value = getString(R.string.biometric_unavailable_error)
+            return
+        }
+        val prompt = BiometricPrompt(
+            this,
+            ContextCompat.getMainExecutor(this),
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    bioErrorState.value = null
+                    unlockedState.value = true
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    bioErrorState.value = errString.toString()
+                }
+            },
+        )
+        val info = BiometricPrompt.PromptInfo.Builder()
+            .setTitle(getString(R.string.biometric_unlock))
+            .setSubtitle(getString(R.string.biometric_prompt_subtitle))
+            .setAllowedAuthenticators(BiometricPolicy.AUTHENTICATORS)
+            .build()
+        prompt.authenticate(info)
+    }
+
+    private fun queueItemsOffline(offlineStore: OfflineWorkspaceStore, items: List<PendingShareItem>) {
+        var snapshot = offlineStore.load()
+        val added = items.mapNotNull { item ->
+            runCatching {
+                val now = System.currentTimeMillis()
+                val id = UuidV7.generate(now)
+                val rel = offlineStore.saveUploadBlob(id, item.bytes)
+                PendingUpload(
+                    id = id,
+                    filename = item.filename,
+                    mimeType = item.mimeType,
+                    relativeFile = rel,
+                    sizeBytes = item.sizeBytes,
+                    suggestedFolder = item.suggestedFolder,
+                    createdAtMs = now,
+                )
+            }.getOrNull()
+        }
+        if (added.isNotEmpty()) {
+            snapshot = snapshot.copy(pendingUploads = added + snapshot.pendingUploads)
+            offlineStore.save(snapshot)
         }
     }
 
@@ -82,7 +163,9 @@ class ShareReceiverActivity : AppCompatActivity() {
                     val plain = intent.getStringExtra(Intent.EXTRA_TEXT)
                     if (!plain.isNullOrBlank()) {
                         val bytes = plain.toByteArray(Charsets.UTF_8)
-                        return listOf(PendingShareItem("shared-note.txt", "text/plain", bytes.size.toLong(), bytes))
+                        if (bytes.size.toLong() <= ShareUriValidator.MAX_SHARE_BYTES) {
+                            return listOf(PendingShareItem("shared-note.txt", "text/plain", bytes.size.toLong(), bytes))
+                        }
                     }
                 }
             }
@@ -108,8 +191,12 @@ class ShareReceiverActivity : AppCompatActivity() {
         }
 
     private fun readUri(uri: Uri, fallbackMime: String): PendingShareItem? {
-        val bytes = runCatching { contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
-            ?: return null
+        if (!ShareUriValidator.isAllowedUri(uri.scheme, uri.authority, packageName)) {
+            return null
+        }
+        val bytes = runCatching {
+            contentResolver.openInputStream(uri)?.use { ShareUriValidator.readBoundedBytes(it) }
+        }.getOrNull() ?: return null
         val filename = queryDisplayName(uri) ?: "shared-document.pdf"
         val mime = contentResolver.getType(uri) ?: fallbackMime
         return PendingShareItem(filename, mime, bytes.size.toLong(), bytes)
@@ -124,15 +211,53 @@ class ShareReceiverActivity : AppCompatActivity() {
 }
 
 @Composable
+private fun ShareBiometricGate(
+    errorText: String?,
+    onUnlock: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val colors = TonaTheme.colors
+    LaunchedEffect(Unit) { onUnlock() }
+    Column(
+        modifier = Modifier.fillMaxSize().background(colors.sheet).padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        TonaAppIconTile(tileSize = 56.dp)
+        Spacer(Modifier.height(16.dp))
+        Text(stringResource(R.string.biometric_locked_title), color = colors.ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        errorText?.let {
+            Spacer(Modifier.height(8.dp))
+            Text(it, color = colors.danger, fontSize = 13.sp)
+        }
+        Spacer(Modifier.height(16.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(onClick = onCancel, shape = RoundedCornerShape(8.dp)) {
+                Text(stringResource(R.string.cancel), color = colors.ink)
+            }
+            Button(
+                onClick = onUnlock,
+                shape = RoundedCornerShape(8.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = colors.cta, contentColor = colors.ctaInk),
+            ) {
+                Text(stringResource(R.string.biometric_unlock_cta))
+            }
+        }
+    }
+}
+
+@Composable
 private fun ShareUploadScreen(
     items: List<PendingShareItem>,
     session: StoredSession?,
+    onQueueOffline: (List<PendingShareItem>) -> Unit,
     onClose: () -> Unit,
 ) {
     val colors = TonaTheme.colors
     val scope = rememberCoroutineScope()
     var uploading by remember { mutableStateOf(false) }
     var statusText by remember { mutableStateOf<String?>(null) }
+    val queuedMsg = stringResource(R.string.share_queued_offline)
 
     Box(
         modifier = Modifier.fillMaxSize().background(colors.shell).statusBarsPadding().navigationBarsPadding(),
@@ -151,7 +276,7 @@ private fun ShareUploadScreen(
                 serverName = session?.serverName ?: stringResource(R.string.connected_demo),
                 serverUrl = session?.baseUrl,
             )
-            statusText?.let { Text(it, color = colors.danger, fontSize = 13.sp) }
+            statusText?.let { Text(it, color = colors.accent, fontSize = 13.sp) }
             ShareActionButtons(
                 uploading = uploading,
                 enabled = items.isNotEmpty(),
@@ -159,6 +284,8 @@ private fun ShareUploadScreen(
                 onSave = {
                     val baseUrl = session?.baseUrl
                     if (baseUrl.isNullOrBlank()) {
+                        onQueueOffline(items)
+                        statusText = queuedMsg
                         onClose()
                     } else {
                         uploading = true
@@ -167,7 +294,11 @@ private fun ShareUploadScreen(
                             val client = TonaClient(baseUrl, session.cookieHeader)
                             val res = runCatching { items.forEach { client.uploadDocument(it.filename, it.bytes) } }
                             uploading = false
-                            res.onSuccess { onClose() }.onFailure { statusText = it.message ?: "Upload failed." }
+                            res.onSuccess { onClose() }.onFailure {
+                                onQueueOffline(items)
+                                statusText = queuedMsg
+                                onClose()
+                            }
                         }
                     }
                 },
@@ -185,9 +316,9 @@ private fun ShareHeaderRow(items: List<PendingShareItem>) {
         Column(modifier = Modifier.weight(1f)) {
             Text(stringResource(R.string.share_filing_title), color = colors.ink, fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold)
             val summary = if (items.size == 1) {
-                "${items.first().filename} · ${(items.first().sizeBytes / 1024).coerceAtLeast(1)} KB"
+                stringResource(R.string.share_single_file_summary, items.first().filename, (items.first().sizeBytes / 1024).coerceAtLeast(1))
             } else {
-                "${items.size} files"
+                stringResource(R.string.share_files_count, items.size)
             }
             Text(summary, color = colors.muted, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
         }
@@ -197,13 +328,14 @@ private fun ShareHeaderRow(items: List<PendingShareItem>) {
 @Composable
 private fun ShareDestinationCard(serverName: String, serverUrl: String?) {
     val colors = TonaTheme.colors
+    val offlineLabel = stringResource(R.string.sync_status_offline)
     Column(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.subpane).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(stringResource(R.string.scanner_auto_file), color = colors.muted, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
         Text(stringResource(R.string.share_auto_folder_hint), color = colors.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-        Text("$serverName · ${serverUrl ?: "Offline"}", color = colors.muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+        Text("$serverName · ${serverUrl ?: offlineLabel}", color = colors.muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
     }
 }
 

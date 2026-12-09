@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -34,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -44,6 +46,8 @@ import dev.tona.mobile.R
 import dev.tona.mobile.data.DocumentItem
 import dev.tona.mobile.data.TonaAppViewModel
 import dev.tona.mobile.data.TonaUiState
+import dev.tona.mobile.sync.PendingUpload
+import dev.tona.mobile.ui.TestTags
 import dev.tona.mobile.ui.theme.TonaTheme
 
 @Composable
@@ -69,6 +73,24 @@ fun DocumentsScreen(
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
             ) {
+                if (state.pendingUploads.isNotEmpty()) {
+                    item(key = "pending-uploads-header") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag(TestTags.PENDING_UPLOADS_SECTION)
+                                .padding(top = 12.dp, bottom = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(stringResource(R.string.pending_uploads_heading), color = colors.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text(state.pendingUploads.size.toString(), color = colors.accent, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                        }
+                    }
+                    items(state.pendingUploads, key = { "upload-${it.id}" }) { upload ->
+                        PendingUploadRow(upload)
+                        HorizontalDivider(color = colors.lineSubtle)
+                    }
+                }
                 items(filtered, key = { it.id }) { doc ->
                     DocumentListRow(doc, doc.id == state.activeDocId) { viewModel.openDocument(doc.id) }
                     HorizontalDivider(color = colors.lineSubtle)
@@ -83,8 +105,33 @@ fun DocumentsScreen(
             shape = RoundedCornerShape(16.dp),
             icon = { Icon(Icons.Outlined.DocumentScanner, null, modifier = Modifier.size(20.dp)) },
             text = { Text(stringResource(R.string.scan), fontWeight = FontWeight.SemiBold) },
-            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).testTag(TestTags.DOC_SCAN_FAB),
         )
+    }
+}
+
+@Composable
+private fun PendingUploadRow(upload: PendingUpload) {
+    val colors = TonaTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(TestTags.pendingUploadRow(upload.id))
+            .background(colors.subpane)
+            .padding(vertical = 10.dp, horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)).background(colors.activeSoft),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Outlined.CloudUpload, null, tint = colors.accent, modifier = Modifier.size(18.dp))
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(upload.filename, color = colors.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(stringResource(R.string.upload_queued_badge), color = colors.accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        }
     }
 }
 
@@ -135,6 +182,7 @@ private fun DocumentListRow(doc: DocumentItem, selected: Boolean, onClick: () ->
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .testTag(TestTags.docRow(doc.id))
             .background(if (selected) colors.activeSoft else colors.sheet)
             .clickable(onClick = onClick)
             .padding(vertical = 12.dp),

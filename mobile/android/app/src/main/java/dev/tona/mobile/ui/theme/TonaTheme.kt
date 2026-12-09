@@ -3,6 +3,7 @@
 
 package dev.tona.mobile.ui.theme
 
+import android.content.res.Configuration
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
@@ -11,13 +12,18 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import dev.tona.mobile.data.AppLanguage
 import dev.tona.mobile.data.AppThemeMode
+import java.util.Locale
 
 @Immutable
 data class TonaColors(
@@ -155,6 +161,7 @@ private val TonaTypography = Typography(
 @Composable
 fun TonaAppTheme(
     themeMode: AppThemeMode,
+    language: AppLanguage? = null,
     content: @Composable () -> Unit,
 ) {
     val dark = when (themeMode) {
@@ -200,7 +207,23 @@ fun TonaAppTheme(
             onSecondaryContainer = palette.accent,
         )
     }
-    CompositionLocalProvider(LocalTonaColors provides palette) {
+    val baseContext = LocalContext.current
+    val baseConfig = LocalConfiguration.current
+    val (effectiveContext, effectiveConfig) = remember(baseContext, baseConfig, language) {
+        if (language == null) {
+            baseContext to baseConfig
+        } else {
+            val locale = Locale.forLanguageTag(language.tag)
+            val updated = Configuration(baseConfig).apply { setLocale(locale) }
+            val localizedCtx = baseContext.createConfigurationContext(updated)
+            localizedCtx to updated
+        }
+    }
+    CompositionLocalProvider(
+        LocalContext provides effectiveContext,
+        LocalConfiguration provides effectiveConfig,
+        LocalTonaColors provides palette,
+    ) {
         MaterialTheme(
             colorScheme = m3Scheme,
             typography = TonaTypography,

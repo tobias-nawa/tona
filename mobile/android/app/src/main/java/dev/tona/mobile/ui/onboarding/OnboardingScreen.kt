@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -54,6 +55,7 @@ import dev.tona.mobile.data.AppLanguage
 import dev.tona.mobile.data.DemoRepository
 import dev.tona.mobile.data.DiscoveredServer
 import dev.tona.mobile.data.TonaUiState
+import dev.tona.mobile.ui.TestTags
 import dev.tona.mobile.ui.components.TonaAppIconTile
 import dev.tona.mobile.ui.components.TonaSegmentedControl
 import dev.tona.mobile.ui.theme.TonaTheme
@@ -139,9 +141,13 @@ private fun OnboardingHero(
     )
     Spacer(Modifier.height(20.dp))
     TonaSegmentedControl(
-        options = listOf(AppLanguage.EN to "English", AppLanguage.DE to "Deutsch"),
+        options = listOf(
+            AppLanguage.EN to stringResource(R.string.language_english),
+            AppLanguage.DE to stringResource(R.string.language_german),
+        ),
         selected = language,
         onSelect = onSelectLanguage,
+        optionTag = TestTags::settingsLanguage,
     )
     Spacer(Modifier.height(20.dp))
 }
@@ -196,7 +202,7 @@ private fun OnboardingFooter(onToggleManual: () -> Unit, onEnterDemo: () -> Unit
     TextButton(onClick = onToggleManual) {
         Text(stringResource(R.string.enter_server_manually), color = colors.accent, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
     }
-    TextButton(onClick = onEnterDemo) {
+    TextButton(onClick = onEnterDemo, modifier = Modifier.testTag(TestTags.ONBOARDING_DEMO_BUTTON)) {
         Text(stringResource(R.string.try_offline_demo), color = colors.muted, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
     }
 }

@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -42,6 +43,7 @@ import dev.tona.mobile.data.NoteItem
 import dev.tona.mobile.data.SearchHitItem
 import dev.tona.mobile.data.TonaAppViewModel
 import dev.tona.mobile.data.TonaUiState
+import dev.tona.mobile.ui.TestTags
 import dev.tona.mobile.ui.theme.TonaTheme
 
 @Composable
@@ -91,7 +93,7 @@ private fun UnifiedSearchField(query: String, onQueryChange: (String) -> Unit) {
                     singleLine = true,
                     textStyle = TextStyle(color = colors.ink, fontSize = 15.sp),
                     cursorBrush = SolidColor(colors.accent),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().testTag(TestTags.NOTE_SEARCH_FIELD),
                 )
             }
         }
@@ -118,13 +120,25 @@ private fun RecentNotesList(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .testTag(TestTags.noteRow(note.id))
                     .background(if (note.id == selectedNoteId) colors.activeSoft else colors.sheet)
                     .clickable { onOpenNote(note.id) }
                     .padding(vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(note.title, color = colors.ink, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(note.title, color = colors.ink, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+                        if (note.pendingSync) {
+                            Text(
+                                text = stringResource(R.string.pending_sync_badge),
+                                color = colors.accent,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.testTag(TestTags.notePendingBadge(note.id)),
+                            )
+                        }
+                    }
                     if (snippet.isNotBlank()) {
                         Text(snippet, color = colors.muted, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }

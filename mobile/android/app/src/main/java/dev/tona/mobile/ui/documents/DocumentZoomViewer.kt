@@ -150,7 +150,7 @@ private fun PaperDocumentSheet(doc: DocumentItem) {
         }
         Spacer(Modifier.height(6.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Total", color = Color(0xFF0F1722), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.doc_total), color = Color(0xFF0F1722), fontSize = 14.sp, fontWeight = FontWeight.Bold)
             Text(doc.amount, color = Color(0xFF0F1722), fontSize = 14.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
         }
     }

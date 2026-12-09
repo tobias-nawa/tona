@@ -13,6 +13,7 @@ import androidx.biometric.BiometricPrompt
 import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
 import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.core.content.ContextCompat
+import dev.tona.mobile.data.BiometricPolicy
 import dev.tona.mobile.data.TonaAppViewModel
 import dev.tona.mobile.ui.TonaAppRoot
 
@@ -33,13 +34,21 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onStop() {
+        super.onStop()
+        // Re-lock whenever the app leaves the foreground if biometric lock is enabled (TONA-2026-12-A2-007).
+        viewModel.lockIfBiometricEnabled()
+    }
+
     private fun promptBiometricUnlock() {
-        val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
-            BiometricManager.Authenticators.BIOMETRIC_WEAK or
-            BiometricManager.Authenticators.DEVICE_CREDENTIAL
         val manager = BiometricManager.from(this)
-        if (manager.canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
+        val status = manager.canAuthenticate(BiometricPolicy.AUTHENTICATORS)
+        if (BiometricPolicy.shouldAutoUnlock(status)) {
             viewModel.unlockBiometric()
+            return
+        }
+        if (!BiometricPolicy.canPrompt(status)) {
+            viewModel.setBiometricError(getString(R.string.biometric_unavailable_error))
             return
         }
         val prompt = BiometricPrompt(
@@ -49,12 +58,16 @@ class MainActivity : AppCompatActivity() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                     viewModel.unlockBiometric()
                 }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    viewModel.setBiometricError(errString.toString())
+                }
             },
         )
         val info = BiometricPrompt.PromptInfo.Builder()
             .setTitle(getString(R.string.biometric_unlock))
             .setSubtitle(getString(R.string.biometric_prompt_subtitle))
-            .setAllowedAuthenticators(authenticators)
+            .setAllowedAuthenticators(BiometricPolicy.AUTHENTICATORS)
             .build()
         prompt.authenticate(info)
     }

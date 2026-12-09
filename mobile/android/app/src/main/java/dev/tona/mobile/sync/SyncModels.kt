@@ -1,0 +1,287 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+
+package dev.tona.mobile.sync
+
+import dev.tona.mobile.data.ChatMessage
+import dev.tona.mobile.data.ChatThread
+import dev.tona.mobile.data.DocumentItem
+import dev.tona.mobile.data.DocumentLineItem
+import dev.tona.mobile.data.NoteItem
+import dev.tona.mobile.data.NoteVersion
+import dev.tona.mobile.data.TodoItem
+import dev.tona.mobile.data.TodoStep
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+
+object SyncOpKind {
+    const val TODO_UPSERT = "todo.upsert"
+    const val TODO_PATCH = "todo.patch"
+    const val TODO_DELETE = "todo.delete"
+    const val TODO_REORDER = "todo.reorder"
+    const val NOTE_SAVE = "note.save"
+}
+
+@Serializable
+data class SyncOperation(
+    @SerialName("op_id") val opId: String,
+    val kind: String,
+    @SerialName("entity_id") val entityId: String,
+    @SerialName("ts_ms") val timestampMs: Long,
+    val payload: JsonObject = JsonObject(emptyMap()),
+)
+
+@Serializable
+data class PendingUpload(
+    val id: String,
+    val filename: String,
+    @SerialName("mime_type") val mimeType: String,
+    @SerialName("relative_file") val relativeFile: String,
+    @SerialName("size_bytes") val sizeBytes: Long,
+    @SerialName("suggested_folder") val suggestedFolder: String = "Inbox",
+    @SerialName("created_at_ms") val createdAtMs: Long,
+)
+
+@Serializable
+data class CachedTodoStep(
+    val text: String,
+    val done: Boolean,
+)
+
+@Serializable
+data class CachedTodo(
+    val id: String,
+    val title: String,
+    val done: Boolean,
+    val bucket: String = "today",
+    val due: String = "",
+    @SerialName("list_name") val listName: String = "General",
+    @SerialName("sort_key") val sortKey: String = "V",
+    @SerialName("field_clocks") val fieldClocks: Map<String, Long> = emptyMap(),
+    @SerialName("deleted_at") val deletedAt: Long? = null,
+    @SerialName("sync_rev") val syncRev: Long = 0L,
+    @SerialName("source_type") val sourceType: String? = null,
+    @SerialName("source_id") val sourceId: String? = null,
+    @SerialName("source_label") val sourceLabel: String? = null,
+    val steps: List<CachedTodoStep> = emptyList(),
+) {
+    fun toTodoItem(pendingSync: Boolean = false): TodoItem = TodoItem(
+        id = id,
+        title = title,
+        done = done,
+        bucket = bucket,
+        due = due,
+        listName = listName,
+        sourceType = sourceType,
+        sourceId = sourceId,
+        sourceLabel = sourceLabel,
+        steps = steps.map { TodoStep(it.text, it.done) },
+        sortKey = sortKey,
+        fieldClocks = fieldClocks,
+        deletedAt = deletedAt,
+        syncRev = syncRev,
+        pendingSync = pendingSync,
+    )
+
+    companion object {
+        fun fromTodoItem(item: TodoItem): CachedTodo = CachedTodo(
+            id = item.id,
+            title = item.title,
+            done = item.done,
+            bucket = item.bucket,
+            due = item.due,
+            listName = item.listName,
+            sortKey = item.sortKey,
+            fieldClocks = item.fieldClocks,
+            deletedAt = item.deletedAt,
+            syncRev = item.syncRev,
+            sourceType = item.sourceType,
+            sourceId = item.sourceId,
+            sourceLabel = item.sourceLabel,
+            steps = item.steps.map { CachedTodoStep(it.text, it.done) },
+        )
+    }
+}
+
+@Serializable
+data class CachedNoteVersion(
+    val id: String,
+    val label: String,
+    val body: String,
+)
+
+@Serializable
+data class CachedNote(
+    val id: String,
+    val path: String,
+    val title: String,
+    val content: String = "",
+    val rev: String = "",
+    @SerialName("updated_at") val updatedAt: Long = 0L,
+    @SerialName("updated_label") val updatedLabel: String = "",
+    val versions: List<CachedNoteVersion> = emptyList(),
+) {
+    fun toNoteItem(pendingSync: Boolean = false): NoteItem {
+        val resolvedVersions = versions.ifEmpty {
+            listOf(CachedNoteVersion(id = "current", label = "Current", body = content))
+        }.map { NoteVersion(it.id, it.label, it.body) }
+        return NoteItem(
+            id = id,
+            path = path,
+            title = title,
+            updated = updatedLabel.ifBlank { "Recent" },
+            rev = rev,
+            versions = resolvedVersions,
+            pendingSync = pendingSync,
+        )
+    }
+
+    companion object {
+        fun fromNoteItem(item: NoteItem, updatedAt: Long = System.currentTimeMillis()): CachedNote = CachedNote(
+            id = item.id,
+            path = item.path,
+            title = item.title,
+            content = item.versions.lastOrNull()?.body.orEmpty(),
+            rev = item.rev,
+            updatedAt = updatedAt,
+            updatedLabel = item.updated,
+            versions = item.versions.map { CachedNoteVersion(it.id, it.label, it.body) },
+        )
+    }
+}
+
+@Serializable
+data class CachedDocumentLine(
+    val label: String,
+    val amount: String,
+)
+
+@Serializable
+data class CachedDocument(
+    val id: String,
+    val title: String,
+    val filename: String,
+    val folder: String,
+    val date: String,
+    val amount: String,
+    val pages: Int = 1,
+    val summary: String = "",
+    @SerialName("line_items") val lineItems: List<CachedDocumentLine> = emptyList(),
+) {
+    fun toDocumentItem(): DocumentItem = DocumentItem(
+        id = id,
+        title = title,
+        filename = filename,
+        folder = folder,
+        date = date,
+        amount = amount,
+        pages = pages,
+        summary = summary,
+        lineItems = lineItems.map { DocumentLineItem(it.label, it.amount) },
+    )
+
+    companion object {
+        fun fromDocumentItem(item: DocumentItem): CachedDocument = CachedDocument(
+            id = item.id,
+            title = item.title,
+            filename = item.filename,
+            folder = item.folder,
+            date = item.date,
+            amount = item.amount,
+            pages = item.pages,
+            summary = item.summary,
+            lineItems = item.lineItems.map { CachedDocumentLine(it.label, it.amount) },
+        )
+    }
+}
+
+@Serializable
+data class CachedChatMessage(
+    val id: String,
+    val role: String,
+    val text: String,
+)
+
+@Serializable
+data class CachedChat(
+    val id: String,
+    val title: String,
+    val group: String = "today",
+    val updated: String = "",
+    val messages: List<CachedChatMessage> = emptyList(),
+) {
+    fun toChatThread(): ChatThread = ChatThread(
+        id = id,
+        title = title,
+        group = group,
+        updated = updated,
+        messages = messages.map { ChatMessage(id = it.id, role = it.role, text = it.text) },
+        widgets = emptyList(),
+    )
+
+    companion object {
+        fun fromChatThread(chat: ChatThread): CachedChat = CachedChat(
+            id = chat.id,
+            title = chat.title,
+            group = chat.group,
+            updated = chat.updated,
+            messages = chat.messages.map { CachedChatMessage(it.id, it.role, it.text) },
+        )
+    }
+}
+
+@Serializable
+data class WorkspaceSnapshot(
+    @SerialName("client_id") val clientId: String = UuidV7.generate(),
+    @SerialName("sync_cursor") val syncCursor: Long = 0L,
+    val todos: List<CachedTodo> = emptyList(),
+    val notes: List<CachedNote> = emptyList(),
+    val documents: List<CachedDocument> = emptyList(),
+    val chats: List<CachedChat> = emptyList(),
+    val outbox: List<SyncOperation> = emptyList(),
+    @SerialName("pending_uploads") val pendingUploads: List<PendingUpload> = emptyList(),
+    @SerialName("last_sync_epoch_ms") val lastSyncEpochMs: Long = 0L,
+)
+
+data class SyncPushOpResult(
+    val opId: String,
+    val status: String,
+    val rev: Long = 0L,
+    val conflictCopyPath: String? = null,
+    val error: String? = null,
+)
+
+data class SyncPushResponse(
+    val results: List<SyncPushOpResult>,
+    val serverCursor: Long = 0L,
+)
+
+data class SyncDeltaResponse(
+    val cursor: Long,
+    val todos: List<CachedTodo> = emptyList(),
+    val notes: List<CachedNote> = emptyList(),
+    val documents: List<CachedDocument> = emptyList(),
+    val chats: List<CachedChat> = emptyList(),
+)
+
+sealed interface SyncPhase {
+    data object Synced : SyncPhase
+
+    data object Syncing : SyncPhase
+
+    data class Offline(val pendingCount: Int) : SyncPhase
+
+    data class Error(val message: String) : SyncPhase
+}
+
+data class SyncStatus(
+    val isOnline: Boolean = true,
+    val pendingCount: Int = 0,
+    val pendingUploadsCount: Int = 0,
+    val lastSyncEpochMs: Long = 0L,
+    val phase: SyncPhase = SyncPhase.Synced,
+    val conflictCopies: List<String> = emptyList(),
+) {
+    val totalPending: Int get() = pendingCount + pendingUploadsCount
+}

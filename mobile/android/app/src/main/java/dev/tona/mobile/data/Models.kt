@@ -158,6 +158,11 @@ data class TodoItem(
     val sourceId: String? = null,
     val sourceLabel: String? = null,
     val steps: List<TodoStep> = emptyList(),
+    val sortKey: String = "V",
+    val fieldClocks: Map<String, Long> = emptyMap(),
+    val deletedAt: Long? = null,
+    val syncRev: Long = 0L,
+    val pendingSync: Boolean = false,
 )
 
 data class DocumentLineItem(
@@ -190,6 +195,7 @@ data class NoteItem(
     val updated: String,
     val rev: String = "",
     val versions: List<NoteVersion>,
+    val pendingSync: Boolean = false,
 )
 
 data class SearchHitItem(

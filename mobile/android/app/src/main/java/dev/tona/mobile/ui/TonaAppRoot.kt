@@ -52,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -64,7 +65,9 @@ import dev.tona.mobile.data.TonaUiState
 import dev.tona.mobile.ui.chat.CanvasPaneContent
 import dev.tona.mobile.ui.chat.ChatsDrawerContent
 import dev.tona.mobile.ui.chat.VoiceDictationSheetContent
+import dev.tona.mobile.ui.components.ConflictCopyBanner
 import dev.tona.mobile.ui.components.OfflineDemoBanner
+import dev.tona.mobile.ui.components.SyncStatusBanner
 import dev.tona.mobile.ui.components.TonaAppIconTile
 import dev.tona.mobile.ui.documents.DocumentZoomViewer
 import dev.tona.mobile.ui.onboarding.OnboardingScreen
@@ -84,9 +87,9 @@ fun TonaAppRoot(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val isTablet = widthSizeClass != WindowWidthSizeClass.Compact
 
-    TonaAppTheme(themeMode = state.themeMode) {
+    TonaAppTheme(themeMode = state.themeMode, language = state.language) {
         if (state.isLocked) {
-            BiometricLockScreen(onUnlock = onRequestBiometricUnlock)
+            BiometricLockScreen(errorText = state.biometricError, onUnlock = onRequestBiometricUnlock)
             return@TonaAppTheme
         }
         AppContentRouter(state = state, viewModel = viewModel, isTablet = isTablet)
@@ -200,6 +203,10 @@ private fun AdaptiveMainShell(
                 }
                 Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                     if (state.offlineDemo) OfflineDemoBanner(onConnectClick = viewModel::openOnboarding)
+                    SyncStatusBanner(status = state.syncStatus, onSyncNow = viewModel::syncNow)
+                    state.syncStatus.conflictCopies.firstOrNull()?.let { conflictPath ->
+                        ConflictCopyBanner(conflictPath = conflictPath, onDismiss = viewModel::dismissConflictNotice)
+                    }
                     ActiveTabContent(
                         state = state,
                         viewModel = viewModel,
@@ -244,6 +251,7 @@ private fun TonaBottomBar(activeTab: MainTab, onSelectTab: (MainTab) -> Unit) {
     NavigationBar(containerColor = colors.subpane) {
         NAV_DESTINATIONS.forEach { dest ->
             NavigationBarItem(
+                modifier = Modifier.testTag(TestTags.navTab(dest.tab)),
                 selected = activeTab == dest.tab,
                 onClick = { onSelectTab(dest.tab) },
                 icon = { Icon(dest.icon, contentDescription = stringResource(dest.labelRes)) },
@@ -267,6 +275,7 @@ private fun TonaNavRail(activeTab: MainTab, onSelectTab: (MainTab) -> Unit) {
         Spacer(Modifier.height(12.dp))
         NAV_DESTINATIONS.forEach { dest ->
             NavigationRailItem(
+                modifier = Modifier.testTag(TestTags.navTab(dest.tab)),
                 selected = activeTab == dest.tab,
                 onClick = { onSelectTab(dest.tab) },
                 icon = { Icon(dest.icon, contentDescription = stringResource(dest.labelRes)) },
@@ -284,7 +293,7 @@ private fun TonaNavRail(activeTab: MainTab, onSelectTab: (MainTab) -> Unit) {
 }
 
 @Composable
-private fun BiometricLockScreen(onUnlock: () -> Unit) {
+private fun BiometricLockScreen(errorText: String?, onUnlock: () -> Unit) {
     val colors = TonaTheme.colors
     LaunchedEffect(Unit) { onUnlock() }
     Column(
@@ -300,6 +309,10 @@ private fun BiometricLockScreen(onUnlock: () -> Unit) {
             fontSize = 18.sp,
             fontWeight = FontWeight.SemiBold,
         )
+        errorText?.let {
+            Spacer(Modifier.height(8.dp))
+            Text(text = it, color = colors.danger, fontSize = 13.sp)
+        }
         Spacer(Modifier.height(16.dp))
         Button(
             onClick = onUnlock,

@@ -41,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -50,6 +51,8 @@ import androidx.compose.ui.unit.sp
 import dev.tona.mobile.R
 import dev.tona.mobile.data.ModelOption
 import dev.tona.mobile.data.TonaUiState
+import dev.tona.mobile.ui.TestTags
+import dev.tona.mobile.ui.components.HostOnlyDisabledNotice
 import dev.tona.mobile.ui.components.TonaMark
 import dev.tona.mobile.ui.theme.TonaTheme
 
@@ -118,13 +121,17 @@ fun ChatScreen(
             }
         }
 
+        if (state.hostOnlyActionsDisabled) {
+            HostOnlyDisabledNotice(tag = TestTags.CHAT_HOST_ONLY_NOTICE)
+        }
         ChatComposer(
             value = inputText,
+            enabled = !state.hostOnlyActionsDisabled,
             onValueChange = { inputText = it },
             onAttach = { attachSheetOpen = true },
             onVoice = callbacks.onOpenVoiceSheet,
             onSend = {
-                if (inputText.isNotBlank()) {
+                if (!state.hostOnlyActionsDisabled && inputText.isNotBlank()) {
                     callbacks.onSendMessage(inputText)
                     inputText = ""
                 }
@@ -159,7 +166,10 @@ private fun ChatTopBar(
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-            IconButton(onClick = onOpenDrawer) {
+            IconButton(
+                onClick = onOpenDrawer,
+                modifier = Modifier.testTag(TestTags.CHAT_DRAWER_BUTTON),
+            ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Outlined.ViewSidebar,
                     contentDescription = stringResource(R.string.chats_title),
@@ -246,6 +256,7 @@ private fun CanvasToggleButton(widgetCount: Int, canvasOpen: Boolean, onClick: (
     val colors = TonaTheme.colors
     Row(
         modifier = Modifier
+            .testTag(TestTags.CHAT_CANVAS_TOGGLE)
             .clip(RoundedCornerShape(8.dp))
             .background(if (canvasOpen) colors.activeSoft else colors.sheet)
             .clickable(onClick = onClick)

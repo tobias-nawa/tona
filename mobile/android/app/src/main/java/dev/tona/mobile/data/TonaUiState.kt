@@ -3,11 +3,15 @@
 
 package dev.tona.mobile.data
 
+import dev.tona.mobile.sync.PendingUpload
+import dev.tona.mobile.sync.SyncStatus
+
 data class TonaUiState(
     val showOnboarding: Boolean = true,
     val offlineDemo: Boolean = false,
     val isLocked: Boolean = false,
     val biometricEnabled: Boolean = false,
+    val biometricError: String? = null,
     val language: AppLanguage = AppLanguage.EN,
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val activeTab: MainTab = MainTab.CHAT,
@@ -27,6 +31,7 @@ data class TonaUiState(
     val todoView: TodoViewFilter = TodoViewFilter.TODAY,
     val activeTodoId: String? = null,
     val documents: List<DocumentItem> = emptyList(),
+    val pendingUploads: List<PendingUpload> = emptyList(),
     val selectedDocFolder: String = "all",
     val activeDocId: String? = null,
     val docPreviewBytes: ByteArray? = null,
@@ -34,6 +39,7 @@ data class TonaUiState(
     val activeNoteId: String? = null,
     val searchQuery: String = "",
     val searchHits: List<SearchHitItem> = emptyList(),
+    val syncStatus: SyncStatus = SyncStatus(),
     val isBusy: Boolean = false,
     val errorMessage: String? = null,
     val statusBanner: String? = null,
@@ -50,6 +56,10 @@ data class TonaUiState(
     val activeNote: NoteItem?
         get() = notes.firstOrNull { it.id == activeNoteId }
 
+    /** True when the app is offline and host-only AI features (LLM chat, voice, AI ask) cannot run. */
+    val hostOnlyActionsDisabled: Boolean
+        get() = !syncStatus.isOnline && !offlineDemo
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is TonaUiState) return false
@@ -57,6 +67,7 @@ data class TonaUiState(
             offlineDemo == other.offlineDemo &&
             isLocked == other.isLocked &&
             biometricEnabled == other.biometricEnabled &&
+            biometricError == other.biometricError &&
             language == other.language &&
             themeMode == other.themeMode &&
             activeTab == other.activeTab &&
@@ -71,6 +82,7 @@ data class TonaUiState(
             todoView == other.todoView &&
             activeTodoId == other.activeTodoId &&
             documents == other.documents &&
+            pendingUploads == other.pendingUploads &&
             selectedDocFolder == other.selectedDocFolder &&
             activeDocId == other.activeDocId &&
             (docPreviewBytes contentEquals other.docPreviewBytes) &&
@@ -78,6 +90,7 @@ data class TonaUiState(
             activeNoteId == other.activeNoteId &&
             searchQuery == other.searchQuery &&
             searchHits == other.searchHits &&
+            syncStatus == other.syncStatus &&
             isBusy == other.isBusy &&
             errorMessage == other.errorMessage &&
             statusBanner == other.statusBanner
@@ -91,7 +104,9 @@ data class TonaUiState(
         result = 31 * result + (activeChatId?.hashCode() ?: 0)
         result = 31 * result + todos.hashCode()
         result = 31 * result + documents.hashCode()
+        result = 31 * result + pendingUploads.hashCode()
         result = 31 * result + notes.hashCode()
+        result = 31 * result + syncStatus.hashCode()
         result = 31 * result + (docPreviewBytes?.contentHashCode() ?: 0)
         return result
     }
