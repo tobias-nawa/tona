@@ -13,6 +13,7 @@ public struct NoteDetailView: View {
 
     @State private var page: NotePage?
     @State private var bodyText: String = ""
+    @State private var editBaselineText: String = ""
     @State private var versions: [NoteVersion] = []
     @State private var showHistory = false
     @State private var versionIndex: Double = 0
@@ -165,14 +166,17 @@ public struct NoteDetailView: View {
 
     private func toggleEditMode() {
         if isEditing {
+            isEditing = false
+            guard bodyText != editBaselineText else { return }
             let currentName = page?.name ?? notePath
             let currentRev = page?.rev ?? "1"
             let pathToSave = page?.path ?? notePath
+            let textToSave = bodyText
             Task {
                 if let saved = await workspaceVM.saveNotePage(
                     path: pathToSave,
                     name: currentName,
-                    text: bodyText,
+                    text: textToSave,
                     rev: currentRev
                 ) {
                     page = saved
@@ -180,7 +184,9 @@ public struct NoteDetailView: View {
                     versionIndex = Double(max(0, versions.count - 1))
                 }
             }
+        } else {
+            editBaselineText = bodyText
+            isEditing = true
         }
-        isEditing.toggle()
     }
 }
