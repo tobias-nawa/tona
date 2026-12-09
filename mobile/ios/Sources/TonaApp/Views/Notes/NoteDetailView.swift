@@ -90,13 +90,14 @@ public struct NoteDetailView: View {
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if !versions.isEmpty {
-                    Button(appState.t("notes.versionHistory")) {
+                    Button {
                         withAnimation(.easeInOut(duration: 0.14)) {
                             showHistory.toggle()
                         }
+                    } label: {
+                        Image(systemName: "clock.arrow.circlepath")
                     }
-                    .font(.system(size: 13.5, weight: .medium))
-                    .foregroundStyle(palette.inkSoft)
+                    .accessibilityLabel(appState.t("notes.versionHistory"))
                 }
 
                 Button(isEditing ? appState.t("common.done") : appState.t("notes.edit")) {

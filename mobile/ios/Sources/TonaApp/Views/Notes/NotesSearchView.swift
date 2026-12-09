@@ -75,16 +75,9 @@ public struct NotesSearchView: View {
             }
             .background(palette.sheet.ignoresSafeArea())
             .navigationTitle(appState.t("notes.heading"))
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(.large)
             .navigationDestination(for: String.self) { path in
                 NoteDetailView(notePath: path)
-            }
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Text(appState.t("notes.heading"))
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundStyle(palette.ink)
-                }
             }
             .onChange(of: query) { _, newValue in
                 Task { await workspaceVM.performSearch(newValue, isOnline: appState.isHostReachable) }

@@ -56,37 +56,18 @@ public struct DocumentsView: View {
             }
             .background(palette.sheet.ignoresSafeArea())
             .navigationTitle(appState.t("docs.heading"))
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(.large)
             .navigationDestination(for: TonaDocument.self) { doc in
                 DocumentDetailView(document: doc)
             }
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(appState.t("docs.heading"))
-                            .font(.system(size: 20, weight: .semibold))
-                            .foregroundStyle(palette.ink)
-                        Text("\(workspaceVM.documents.count)")
-                            .font(.system(size: 12.5, weight: .medium, design: .monospaced))
-                            .foregroundStyle(palette.muted)
-                    }
-                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         showScanner = true
                     } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "doc.viewfinder")
-                                .font(.system(size: 13))
-                            Text(appState.t("docs.scan"))
-                                .font(.system(size: 13, weight: .medium))
-                        }
-                        .foregroundStyle(palette.ctaInk)
-                        .padding(.horizontal, 10)
-                        .frame(height: 34)
-                        .background(palette.cta)
-                        .clipShape(RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous))
+                        Label(appState.t("docs.scan"), systemImage: "doc.viewfinder")
                     }
+                    .tint(palette.accent)
                     .accessibilityIdentifier("docs.scanButton")
                 }
             }

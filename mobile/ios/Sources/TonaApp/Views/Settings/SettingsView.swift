@@ -138,14 +138,7 @@ public struct SettingsView: View {
             }
             .background(palette.sheet.ignoresSafeArea())
             .navigationTitle(appState.t("settings.heading"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Text(appState.t("settings.heading"))
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundStyle(palette.ink)
-                }
-            }
+            .navigationBarTitleDisplayMode(.large)
         }
     }
 

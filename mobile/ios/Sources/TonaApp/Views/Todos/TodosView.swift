@@ -81,18 +81,8 @@ public struct TodosView: View {
             }
             .background(palette.sheet.ignoresSafeArea())
             .navigationTitle(appState.t("todos.heading"))
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(.large)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(appState.t("todos.heading"))
-                            .font(.system(size: 20, weight: .semibold))
-                            .foregroundStyle(palette.ink)
-                        Text("\(workspaceVM.todoCounts.upcoming)")
-                            .font(.system(size: 12.5, weight: .medium, design: .monospaced))
-                            .foregroundStyle(palette.muted)
-                    }
-                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(isReordering ? appState.t("todos.reorderDone") : appState.t("todos.reorder")) {
                         withAnimation(.easeInOut(duration: 0.14)) {
