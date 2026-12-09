@@ -24,15 +24,18 @@
 #   <platform>-tona-agent.exe    always-on schedule and notification daemon (Go static PIE)
 #   <platform>-tona-parse.exe    sandboxed document parser (Go PIE with cgo and pinned PDFium)
 #   <platform>-pdfium.dll        pinned native PDFium library placed next to tona-parse.exe
+#   <platform>-transcribe.dll    pinned speech-to-text runtime and CPU ggml*.dll placed next to tona-server.exe
 #   <platform>-libomp.dll        (windows-x86_64-hip only) upstream LLVM OpenMP runtime built with static /MT CRT
 #   <platform>-tona-LICENSES.txt Tona, vendored code, PDFium, transcribe.cpp, OpenSSL, and backend runtime notes
-# All variants ship pinned pdfium.dll next to tona-parse.exe, and windows-x86_64-hip also ships upstream LLVM libomp.dll
-# (libtranscribe is optional and fetched on demand). The C runtime (/MT), the CUDA runtime (cudart_static) and OpenSSL
-# are linked in. What the programs still import is checked with dumpbin and scripts/release_imports.py: Windows system
-# DLLs, pdfium.dll, nvcuda.dll (NVIDIA driver), amdhip64_7.dll (AMD Radeon display driver), vcomp140.dll (OpenMP for
-# MSVC builds; `tona.exe` installs VC++ Redist when missing), and libomp.dll for windows-x86_64-hip (shipped next to the
-# programs and Authenticode-signed). A DLL that may ship for all variants goes into scripts/release_imports.py
-# (RELEASE_DLLS) and WINDOWS_RUNTIME_FILES below: the one hook.
+# All variants ship pinned pdfium.dll next to tona-parse.exe and pinned transcribe.dll + CPU ggml*.dll next to
+# tona-server.exe (ggml-vulkan.dll is omitted: audio runs on CPU by default), and windows-x86_64-hip also ships
+# upstream LLVM libomp.dll. The C runtime (/MT), the CUDA runtime (cudart_static) and OpenSSL are linked into Tona's
+# executables. What the programs still import is checked with dumpbin and scripts/release_imports.py: Windows system
+# DLLs, RELEASE_DLLS, nvcuda.dll (NVIDIA driver), amdhip64_7.dll (AMD Radeon display driver), vcomp140.dll (OpenMP for
+# MSVC builds; `tona.exe` installs VC++ Redist when missing, which also provides the CRT DLLs imported by prebuilt
+# transcribe.dll/ggml*.dll), and libomp.dll for windows-x86_64-hip (shipped next to the programs and
+# Authenticode-signed). A DLL that may ship for all variants goes into scripts/release_imports.py (RELEASE_DLLS) and
+# WINDOWS_RUNTIME_FILES below: the one hook.
 #
 # Not reproducible bit for bit by this repository's rebuild (docs/maintain/release.md): the Visual Studio of the runner
 # image is not pinned here, so the attestation of the CI build is the proof for these assets, as for macOS.
@@ -42,7 +45,7 @@ export LC_ALL=C TZ=UTC
 die() { printf 'release-build-windows: %s\n' "$*" >&2; exit 1; }
 
 # The hook for runtime files: "ASSET_NAME|SOURCE_FILE" per entry; each ships as bin/<name> next to the programs.
-# Populated below with pinned pdfium.dll; nothing from NVIDIA or Microsoft ships.
+# Populated below with pinned pdfium.dll and transcribe.dll + CPU ggml*.dll; nothing from NVIDIA or Microsoft ships.
 WINDOWS_RUNTIME_FILES=()
 
 find_mingw_gcc() {
@@ -137,7 +140,7 @@ if [ "${TONA_KEEP_WORK:-0}" != 1 ]; then trap 'chmod -R u+w "$work/gomodcache" 2
 echo "== Source: git archive $commit"
 git archive --format=tar HEAD | tar -x -C "$src"
 
-# Build tona-app.exe and tona-agent.exe once; both Windows variants ship the same static Go PIE binaries.
+# Build tona-app.exe and tona-agent.exe once; all Windows variants ship the same static Go PIE binaries.
 app_bin=$work/tona-app.exe
 agent_bin=$work/tona-agent.exe
 echo "== tona-app.exe and tona-agent.exe (Go static PIE, CGO_ENABLED=0)"
@@ -151,6 +154,22 @@ CGO_ENABLED=0 GOCACHE="$(cygpath -m "$work/gocache")" GOMODCACHE="$(cygpath -m "
 parse_bin=$work/tona-parse.exe
 pdfium_dir=$("$src/scripts/pdfium.sh")
 WINDOWS_RUNTIME_FILES=("pdfium.dll|$pdfium_dir/bin/pdfium.dll")
+
+echo "== Speech-to-text runtime (pinned transcribe.dll and CPU ggml*.dll)"
+transcribe_lib=$(TONA_TRANSCRIBE_LANE=cpu-vulkan TONA_TRANSCRIBE_DIR="$work/transcribe" "$src/scripts/transcribe.sh")
+transcribe_dir=$(dirname "$transcribe_lib")
+TRANSCRIBE_DLLS=(transcribe.dll ggml.dll ggml-base.dll)
+transcribe_cpu_dlls=()
+for f in "$transcribe_dir"/ggml-cpu-*.dll; do
+    [ -f "$f" ] || continue
+    transcribe_cpu_dlls+=("$(basename "$f")")
+done
+[ "${#transcribe_cpu_dlls[@]}" -gt 0 ] || die "no ggml-cpu-*.dll backends found in $transcribe_dir"
+TRANSCRIBE_DLLS+=("${transcribe_cpu_dlls[@]}")
+for tdll in "${TRANSCRIBE_DLLS[@]}"; do
+    [ -f "$transcribe_dir/$tdll" ] || die "missing $tdll in $transcribe_dir"
+    WINDOWS_RUNTIME_FILES+=("$tdll|$transcribe_dir/$tdll")
+done
 mingw_gcc=$(find_mingw_gcc) || die "MinGW-w64 x86_64 gcc is required to build tona-parse.exe with cgo"
 echo "== tona-parse.exe (Go PIE with cgo, MinGW $mingw_gcc, and pinned PDFium)"
 (
@@ -208,9 +227,9 @@ write_licenses() { # PLATFORM OUTFILE
                 "no AMD ROCm SDK files ship with Tona."
         fi
         printf '\n==== Microsoft Visual C++ runtime ====\n\n'
-        printf '%s\n' "The C runtime is linked statically. OpenMP (vcomp140.dll, used by CPU and CUDA builds) comes from the" \
-            "Microsoft Visual C++ Redistributable, which tona.exe installs from Microsoft's download when it is missing;" \
-            "it is not part of Tona."
+        printf '%s\n' "Tona executables link the C runtime statically. OpenMP (vcomp140.dll, used by CPU and CUDA builds)" \
+            "and the C/C++ runtime DLLs imported by prebuilt transcribe.dll and ggml*.dll come from the Microsoft Visual" \
+            "C++ Redistributable, which tona.exe installs from Microsoft's download when it is missing; it is not part of Tona."
     } >"$dst"
 }
 
@@ -247,11 +266,16 @@ build_variant() { # PLATFORM BUILD_DIR EXTRA_CMAKE...
         add_file "$p" "${entry#*|}" "$p-$name" "bin/$name" 0644
     done
 
-    # A program may import Windows system DLLs, pdfium.dll, GPU display driver DLLs, vcomp140.dll, and (for HIP)
-    # libomp.dll only: anything else is a file that is not shipped, and the program would not start on a clean Windows
+    # Tona executables and pdfium.dll may import Windows system DLLs, RELEASE_DLLS, GPU display driver DLLs,
+    # vcomp140.dll, and (for HIP) libomp.dll only; prebuilt transcribe.dll and ggml*.dll may also import the VC++
+    # Redistributable CRT DLLs installed by tona.exe.
     for f in tona-server.exe tona.exe tona-app.exe tona-agent.exe tona-parse.exe pdfium.dll; do
         MSYS_NO_PATHCONV=1 dumpbin /dependents "$(cygpath -w "$out/$p-$f")" |
             python3 -I "$repo/scripts/release_imports.py" ${extra_imports[@]+"${extra_imports[@]}"} "$f" ||
+            die "$p/$f imports a file the release does not ship"
+    done
+    for f in "${TRANSCRIBE_DLLS[@]}"; do
+        MSYS_NO_PATHCONV=1 dumpbin /dependents "$(cygpath -w "$out/$p-$f")" | python3 -I "$repo/scripts/release_imports.py" --allow-vcredist-crt "$f" ||
             die "$p/$f imports a file the release does not ship"
     done
 

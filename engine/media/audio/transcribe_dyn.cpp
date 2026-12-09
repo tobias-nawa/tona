@@ -3,6 +3,7 @@
 #include "media/audio/transcribe_dyn.h"
 
 #include <algorithm>
+#include <cstring>
 #include <filesystem>
 #include <limits>
 #include <utility>
@@ -14,6 +15,9 @@
 #include <windows.h>
 #else
 #include <dlfcn.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 #endif
 
 #include "base/env.h"
@@ -27,7 +31,18 @@ namespace {
 
 #ifdef _WIN32
 constexpr const char* kLibName = "transcribe.dll";
-void* open_lib(const std::string& p) { return reinterpret_cast<void*>(LoadLibraryA(p.c_str())); }
+void* open_lib(const std::string& p) {
+    std::error_code ec;
+    const fs::path abs = fs::absolute(p, ec);
+    if (!ec) {
+        // Search next to transcribe.dll first so companion ggml*.dll load regardless of cwd or TONA_TRANSCRIBE_LIB.
+        if (HMODULE h = LoadLibraryExA(abs.string().c_str(), nullptr,
+                                       LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)) {
+            return reinterpret_cast<void*>(h);
+        }
+    }
+    return reinterpret_cast<void*>(LoadLibraryA(p.c_str()));
+}
 void close_lib(void* h) {
     if (h) FreeLibrary(reinterpret_cast<HMODULE>(h));
 }
@@ -49,6 +64,28 @@ void close_lib(void* h) {
 }
 void* sym_lib(void* h, const char* name) { return dlsym(h, name); }
 #endif
+
+// Directory of the running binary with symlinks resolved (release installs place libtranscribe next to tona-server).
+fs::path current_executable_dir() {
+    std::error_code ec;
+#if defined(_WIN32)
+    char buf[32768];
+    const DWORD n = GetModuleFileNameA(nullptr, buf, sizeof buf);
+    if (n == 0 || n >= sizeof buf) return {};
+    const fs::path exe = fs::weakly_canonical(std::string(buf, n), ec);
+#elif defined(__APPLE__)
+    uint32_t n = 0;
+    _NSGetExecutablePath(nullptr, &n);
+    if (n == 0) return {};
+    std::string p(n, '\0');
+    if (_NSGetExecutablePath(p.data(), &n) != 0) return {};
+    p.resize(std::strlen(p.c_str()));
+    const fs::path exe = fs::weakly_canonical(p, ec);
+#else
+    const fs::path exe = fs::read_symlink("/proc/self/exe", ec);
+#endif
+    return ec ? fs::path{} : exe.parent_path();
+}
 
 void* bind_raw(void* handle, const char* name, bool& all_ok) {
     void* ptr = sym_lib(handle, name);
@@ -194,7 +231,8 @@ AudioError ensure_diarize_loaded(LoadedDiarizeModel& slot, const std::string& mo
     if (slot.model && slot.session && slot.backend == backend) return {};
     if (!slot.lib->has_diarize_api()) {
         return {AudioErrorKind::RuntimeMissing, "audio_runtime_missing",
-                "Installed libtranscribe does not export the v0.6.0 diarization API. Re-run `scripts/transcribe.sh`."};
+                "Installed libtranscribe does not export the v0.6.0 diarization API. Run `tona update` or reinstall "
+                "Tona."};
     }
     slot.reset();
     if (AudioError err = load_model_handle(*slot.lib, model_path, backend, "diarization", slot.model); !err.ok())
@@ -374,15 +412,26 @@ int select_transcribe_backend(size_t n_samples_16k) {
     return seconds <= kCpuDefaultMaxSeconds ? abi::kBackendCpu : abi::kBackendAuto;
 }
 
-std::string discover_transcribe_library(const std::string& explicit_path) {
+std::string discover_transcribe_library_in(const std::string& explicit_path, const std::string& exe_dir,
+                                           const std::string& cwd) {
     if (!explicit_path.empty()) return explicit_path;
     if (const char* env_lib = tona::env::text("TONA_TRANSCRIBE_LIB"); env_lib && *env_lib) return env_lib;
     std::error_code ec;
-    const fs::path cwd = fs::current_path(ec);
-    if (!ec) {
-        if (const std::string found = find_under(cwd / "work" / "transcribe"); !found.empty()) return found;
+    if (!exe_dir.empty()) {
+        const fs::path adjacent = fs::path(exe_dir) / kLibName;
+        if (fs::is_regular_file(adjacent, ec)) return adjacent.string();
+    }
+    if (!cwd.empty()) {
+        if (const std::string found = find_under(fs::path(cwd) / "work" / "transcribe"); !found.empty()) return found;
     }
     return {};
+}
+
+std::string discover_transcribe_library(const std::string& explicit_path) {
+    std::error_code ec;
+    const fs::path cwd = fs::current_path(ec);
+    return discover_transcribe_library_in(explicit_path, current_executable_dir().string(),
+                                          ec ? std::string{} : cwd.string());
 }
 
 AudioError TranscribeLibrary::load(const std::string& explicit_path) {
@@ -390,13 +439,14 @@ AudioError TranscribeLibrary::load(const std::string& explicit_path) {
     const std::string candidate = discover_transcribe_library(explicit_path);
     if (candidate.empty()) {
         return {AudioErrorKind::RuntimeMissing, "audio_runtime_missing",
-                "Speech-to-text runtime (libtranscribe) is not installed. Run `scripts/transcribe.sh` or `tona setup` "
-                "and set TONA_TRANSCRIBE_LIB."};
+                "Speech-to-text runtime (libtranscribe) is missing next to tona-server. Run `tona update` or "
+                "`tona setup`, or set TONA_TRANSCRIBE_LIB."};
     }
     void* h = open_lib(candidate);
     if (!h) {
         return {AudioErrorKind::RuntimeMissing, "audio_runtime_missing",
-                "Could not load speech-to-text runtime at " + candidate + ". Re-run `scripts/transcribe.sh`."};
+                "Could not load speech-to-text runtime at " + candidate +
+                    ". Run `tona update` or check TONA_TRANSCRIBE_LIB."};
     }
     if (!bind_core_symbols(h, *this, version_, status_string_)) {
         close_lib(h);

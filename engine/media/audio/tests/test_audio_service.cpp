@@ -101,9 +101,11 @@ void test_backend_policy_and_discovery() {
     const AudioError err = missing.load("/nonexistent/libtranscribe.so");
     EXPECT(!err.ok() && err.kind == AudioErrorKind::RuntimeMissing);
     EXPECT(err.code == "audio_runtime_missing");
+    EXPECT(!err.message.contains("scripts/transcribe.sh"));
 
     const AudioError empty_err = missing.load("");
     EXPECT(!empty_err.ok() && empty_err.kind == AudioErrorKind::RuntimeMissing);
+    EXPECT(!empty_err.message.contains("scripts/transcribe.sh"));
     EXPECT(missing.version().empty());
 #ifndef _WIN32
     setenv("TONA_TRANSCRIBE_LIB", "/custom/libtranscribe.so", 1);
@@ -114,6 +116,54 @@ void test_backend_policy_and_discovery() {
     const AudioError abi_err = wrong_abi.load("libc.so.6");
     EXPECT(!abi_err.ok() && abi_err.kind == AudioErrorKind::RuntimeMissing);
 #endif
+}
+
+void test_binary_adjacent_discovery() {
+#ifdef _WIN32
+    constexpr const char* kLibName = "transcribe.dll";
+#elif defined(__APPLE__)
+    constexpr const char* kLibName = "libtranscribe.dylib";
+#else
+    constexpr const char* kLibName = "libtranscribe.so";
+#endif
+    const tona::test::TempDir tmp("audio-discover");
+    const fs::path exe_dir = tmp.path() / "release" / "bin";
+    const fs::path cwd = tmp.path() / "repo";
+    const fs::path dev_dir = cwd / "work" / "transcribe" / "v0.6.0" / "bundle";
+    fs::create_directories(exe_dir);
+    fs::create_directories(dev_dir);
+    const fs::path dev_lib = dev_dir / kLibName;
+    std::ofstream(dev_lib) << "dev-stub";
+
+    // Without binary-adjacent library, discovery falls back to work/transcribe/.
+    EXPECT(discover_transcribe_library_in("", exe_dir.string(), cwd.string()) == dev_lib.string());
+
+    // Once placed next to the executable, binary-adjacent wins over work/transcribe/.
+    const fs::path adj_lib = exe_dir / kLibName;
+    if (!g_fake_lib.empty()) {
+        fs::copy_file(g_fake_lib, adj_lib, fs::copy_options::overwrite_existing);
+    } else {
+        std::ofstream(adj_lib) << "adjacent-stub";
+    }
+    const std::string found = discover_transcribe_library_in("", exe_dir.string(), cwd.string());
+    EXPECT(found == adj_lib.string());
+
+    // Explicit path overrides binary-adjacent discovery.
+    EXPECT(discover_transcribe_library_in("/explicit/libtranscribe.so", exe_dir.string(), cwd.string()) ==
+           "/explicit/libtranscribe.so");
+#ifndef _WIN32
+    // TONA_TRANSCRIBE_LIB overrides binary-adjacent discovery, while explicit path still wins over env.
+    setenv("TONA_TRANSCRIBE_LIB", "/env/libtranscribe.so", 1);
+    EXPECT(discover_transcribe_library_in("", exe_dir.string(), cwd.string()) == "/env/libtranscribe.so");
+    EXPECT(discover_transcribe_library_in("/explicit/libtranscribe.so", exe_dir.string(), cwd.string()) ==
+           "/explicit/libtranscribe.so");
+    unsetenv("TONA_TRANSCRIBE_LIB");
+#endif
+    if (!g_fake_lib.empty()) {
+        TranscribeLibrary loaded;
+        EXPECT(loaded.load(found).ok());
+        EXPECT(loaded.library_path() == adj_lib.string());
+    }
 }
 
 void test_service_with_mock_backend() {
@@ -278,6 +328,7 @@ int main(int argc, char** argv) {
     if (argc > 1) g_fake_lib = argv[1];
     return tona::test::run("test_audio_service", [] {
         test_backend_policy_and_discovery();
+        test_binary_adjacent_discovery();
         test_service_with_mock_backend();
         test_dynamic_library_and_model_resolution();
         test_model_id_validation_and_containment();

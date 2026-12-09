@@ -65,10 +65,29 @@ def test_other_files_fail(name):
 
 
 def test_the_release_list_is_the_hook(monkeypatch):
-    assert "pdfium.dll" in ri.RELEASE_DLLS
-    assert ri.refused(DUMPBIN + "\n    pdfium.dll\n") == []
+    for name in ("pdfium.dll", "transcribe.dll", "ggml.dll", "ggml-base.dll", "ggml-cpu-x64.dll"):
+        assert name in ri.RELEASE_DLLS
+        assert ri.refused(DUMPBIN + f"\n    {name}\n") == []
+    assert "ggml-vulkan.dll" not in ri.RELEASE_DLLS
+    assert "vulkan-1.dll" not in ri.RELEASE_DLLS
     monkeypatch.setattr(ri, "RELEASE_DLLS", frozenset({"libssl-3-x64.dll"}))
     assert ri.refused(DUMPBIN + "\n    libssl-3-x64.dll\n") == []
+
+
+def test_vcredist_crt_opt_in_for_prebuilt_transcribe_dlls(monkeypatch, capsys):
+    import io
+
+    transcribe_dump = (
+        DUMPBIN + "\n    ggml.dll\n    ggml-base.dll\n    MSVCP140.dll\n    VCRUNTIME140.dll\n    VCRUNTIME140_1.dll\n"
+    )
+    # Tona's own /MT executables continue to refuse VC++ Redistributable CRT DLLs by default.
+    assert ri.refused(transcribe_dump) == ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"]
+    assert ri.refused(transcribe_dump, allow_vcredist_crt=True) == []
+    # Vulkan and CUDA runtime DLLs stay refused even with --allow-vcredist-crt.
+    assert ri.refused(transcribe_dump + "\n    vulkan-1.dll\n", allow_vcredist_crt=True) == ["vulkan-1.dll"]
+    monkeypatch.setattr("sys.stdin", io.StringIO(transcribe_dump))
+    assert ri.main(["x", "--allow-vcredist-crt", "transcribe.dll"]) == 0
+    assert "transcribe.dll" in capsys.readouterr().out
 
 
 def test_main_refuses_empty_input_and_unknown_dlls(monkeypatch, capsys):

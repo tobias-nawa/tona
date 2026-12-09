@@ -253,7 +253,7 @@ jobs:
           trap 'rm -rf "$key_file" "$zip_file" "$stage"' EXIT
           printf '%s' "$APPLE_API_KEY_BASE64" | base64 --decode > "$key_file"
           mkdir -p "$stage"
-          for bin in macos-arm64-tona macos-arm64-tona-server macos-arm64-libomp.dylib macos-arm64-tona-app macos-arm64-tona-agent macos-arm64-tona-parse macos-arm64-libpdfium.dylib; do
+          for bin in macos-arm64-tona macos-arm64-tona-server macos-arm64-libomp.dylib macos-arm64-tona-app macos-arm64-tona-agent macos-arm64-tona-parse macos-arm64-libpdfium.dylib macos-arm64-libtranscribe.dylib macos-arm64-libggml.dylib macos-arm64-libggml-base.dylib macos-arm64-libggml-cpu.dylib macos-arm64-libggml-metal.dylib; do
             if [ ! -f "$RUNNER_TEMP/assets/$bin" ]; then
               echo "error: expected macOS release binary missing: $bin" >&2
               exit 1
@@ -353,8 +353,8 @@ jobs:
         shell: pwsh
         run: |
           $bins = Get-ChildItem -Path "$env:RUNNER_TEMP\assets" -File | Where-Object { $_.Extension -in '.exe', '.dll' }
-          if ($bins.Count -ne 12) {
-            throw "Expected 12 Windows release binaries (10 .exe + 2 pdfium.dll), found $($bins.Count)"
+          if ($bins.Count -ne 36) {
+            throw "Expected 36 Windows release binaries (10 .exe + 2 pdfium.dll + 24 transcribe/ggml DLLs), found $($bins.Count)"
           }
           foreach ($f in $bins) {
             $sig = Get-AuthenticodeSignature -FilePath $f.FullName
@@ -461,8 +461,8 @@ jobs:
         shell: pwsh
         run: |
           $bins = Get-ChildItem -Path "$env:RUNNER_TEMP\assets" -File | Where-Object { $_.Extension -in '.exe', '.dll' }
-          if ($bins.Count -ne 7) {
-            throw "Expected 7 Windows HIP release binaries (5 .exe + libomp.dll + pdfium.dll), found $($bins.Count)"
+          if ($bins.Count -ne 19) {
+            throw "Expected 19 Windows HIP release binaries (5 .exe + libomp.dll + pdfium.dll + 12 transcribe/ggml DLLs), found $($bins.Count)"
           }
           foreach ($f in $bins) {
             $sig = Get-AuthenticodeSignature -FilePath $f.FullName

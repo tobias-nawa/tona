@@ -203,6 +203,37 @@ def test_macos_and_windows_release_scripts_ship_tona_parse_and_pdfium():
     assert "pdfium.dll|$pdfium_dir/bin/pdfium.dll" in win
 
 
+@pytest.mark.parametrize("rel_path", ["scripts/release-build.sh", "scripts/release-build-linux-cuda.sh"])
+def test_linux_release_scripts_ship_libtranscribe_and_cpu_ggml(rel_path):
+    """Both Linux release builds ship pinned libtranscribe.so and CPU libggml*.so next to tona-server in bin/."""
+    text = (ROOT / rel_path).read_text(encoding="utf-8")
+    assert 'TONA_TRANSCRIBE_LANE=cpu-vulkan TONA_TRANSCRIBE_DIR="$work/transcribe" "$src/scripts/transcribe.sh"' in text
+    assert "libtranscribe.so libggml.so libggml-base.so" in text
+    assert "libggml-cpu-*.so" in text
+    assert ":bin/$tlib:0644:" in text
+
+
+def test_macos_and_windows_release_scripts_ship_libtranscribe():
+    """macOS and Windows release builds ship pinned libtranscribe and companion ggml libraries next to tona-server."""
+    mac = (ROOT / "scripts/release-build-macos.sh").read_text(encoding="utf-8")
+    assert 'TONA_TRANSCRIBE_DIR="$work/transcribe" "$src/scripts/transcribe.sh"' in mac
+    for dylib in (
+        "libtranscribe.dylib",
+        "libggml.dylib",
+        "libggml-base.dylib",
+        "libggml-cpu.dylib",
+        "libggml-metal.dylib",
+    ):
+        assert f"$p-{dylib} bin/{dylib} 0644" in mac
+    assert "@loader_path/$tlib" in mac
+
+    win = (ROOT / "scripts/release-build-windows.sh").read_text(encoding="utf-8")
+    assert 'TONA_TRANSCRIBE_LANE=cpu-vulkan TONA_TRANSCRIBE_DIR="$work/transcribe" "$src/scripts/transcribe.sh"' in win
+    assert "TRANSCRIBE_DLLS=(transcribe.dll ggml.dll ggml-base.dll)" in win
+    assert "ggml-cpu-*.dll" in win
+    assert "--allow-vcredist-crt" in win
+
+
 def test_install_local_assembles_complete_licenses():
     """scripts/install-local.sh bundles Tona and third-party license texts into versions/dev/tona-LICENSES.txt."""
     text = (ROOT / "scripts/install-local.sh").read_text(encoding="utf-8")
