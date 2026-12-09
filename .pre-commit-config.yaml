@@ -118,7 +118,7 @@ repos:
         language: python
         entry: python tools/gates/dependencies.py
         pass_filenames: false
-        files: ^(.*requirements.*\.txt|.*\.lock|\.pre-commit-config\.yaml|\.github/workflows/.*|.*CMakeLists\.txt|.*\.cmake|toolchain/(models|go|pdfium)\.toml|app/uitest/browser\.lock\.toml|tools/coder_requant/sources\.toml|.*go\.(mod|sum)|bench/.*Containerfile.*|engine/third_party/.*|docs/contribute/licenses\.md)$
+        files: ^(.*requirements.*\.txt|.*\.lock|\.pre-commit-config\.yaml|\.github/workflows/.*|.*CMakeLists\.txt|.*\.cmake|toolchain/(models|go|pdfium|transcribe)\.toml|app/uitest/browser\.lock\.toml|tools/coder_requant/sources\.toml|.*go\.(mod|sum)|bench/.*Containerfile.*|engine/third_party/.*|docs/contribute/licenses\.md)$
 
       # The paths that steer agents and run code stay with the maintainer in .github/CODEOWNERS (tools/gates/codeowners.py).
       - id: codeowners

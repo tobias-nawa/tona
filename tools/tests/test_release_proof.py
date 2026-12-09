@@ -238,3 +238,35 @@ def test_sign_refuses_missing_install_script(proof_env) -> None:
     r = sign(proof_env)
     assert r.returncode != 0
     assert "install.sh" in r.stderr
+
+
+def test_sign_accepts_merged_sbom_and_checks_sha256sums(proof_env) -> None:
+    add_install_scripts(
+        proof_env,
+        (ROOT / "scripts/install.sh").read_bytes(),
+        (ROOT / "scripts/install.ps1").read_bytes(),
+    )
+    sbom_bytes = json.dumps({"spdxVersion": "SPDX-2.3", "SPDXID": "SPDXRef-DOCUMENT"}).encode()
+    (proof_env["draft"] / "tona-sbom.spdx.json").write_bytes(sbom_bytes)
+    existing = (proof_env["draft"] / "SHA256SUMS").read_text(encoding="utf-8").splitlines(keepends=True)
+    existing.append(f"{hashlib.sha256(sbom_bytes).hexdigest()}  tona-sbom.spdx.json\n")
+    (proof_env["draft"] / "SHA256SUMS").write_text(
+        "".join(sorted(existing, key=lambda s: s.split()[1])), encoding="utf-8"
+    )
+    assert verify(proof_env).returncode == 0
+    r = sign(proof_env)
+    assert "ok: rebuilt locally" in r.stdout
+    assert "FAKE-GH-REACHED-ATTESTATION" in r.stderr
+
+
+def test_sign_refuses_sbom_missing_from_sha256sums(proof_env) -> None:
+    add_install_scripts(
+        proof_env,
+        (ROOT / "scripts/install.sh").read_bytes(),
+        (ROOT / "scripts/install.ps1").read_bytes(),
+    )
+    (proof_env["draft"] / "tona-sbom.spdx.json").write_text('{"spdxVersion":"SPDX-2.3"}', encoding="utf-8")
+    assert verify(proof_env).returncode == 0
+    r = sign(proof_env)
+    assert r.returncode != 0
+    assert "SHA256SUMS does not list exactly the assets" in r.stderr

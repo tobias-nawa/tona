@@ -113,6 +113,15 @@ for script in ("install.sh", "install.ps1"):
         src = os.path.join(repo, "scripts", script)
         if os.path.isfile(script) and not filecmp.cmp(script, src, shallow=False):
             sys.exit(f"{script} differs from scripts/{script}")
+# Merged releases also ship tona-sbom.spdx.json (hashed in SHA256SUMS and attested).
+if os.path.isfile("tona-sbom.spdx.json"):
+    expected.add("tona-sbom.spdx.json")
+    try:
+        sbom = json.load(open("tona-sbom.spdx.json", encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        sys.exit(f"tona-sbom.spdx.json is not valid JSON: {exc}")
+    if not isinstance(sbom, dict) or sbom.get("spdxVersion") != "SPDX-2.3":
+        sys.exit("tona-sbom.spdx.json is missing spdxVersion SPDX-2.3")
 present = set(os.listdir("."))
 extra, missing = present - expected, expected - present
 if extra or missing:

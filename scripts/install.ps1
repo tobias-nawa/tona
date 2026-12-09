@@ -57,7 +57,7 @@ try {
     if ($sig.Status -ne 'Valid') {
         throw "tona: Authenticode signature verification failed for ${asset}: $($sig.Status) ($($sig.StatusMessage))"
     }
-    if ($repo -eq 'tobias-nawa/tona' -and $sig.SignerCertificate.Subject -notmatch 'CN=Tobias Nawa') {
+    if ($repo -eq 'tobias-nawa/tona' -and $sig.SignerCertificate.Subject -notmatch '(?<![^\s,])CN=Tobias Nawa(,|\z)') {
         throw "tona: unexpected signer subject on ${asset}: $($sig.SignerCertificate.Subject)"
     }
 

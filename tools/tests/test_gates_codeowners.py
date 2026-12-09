@@ -51,6 +51,28 @@ def test_the_real_file_keeps_the_protected_paths_with_the_maintainer():
     assert codeowners.check(REAL, paths) == []
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        "scripts/ci-changes.sh",
+        "scripts/ci-main-health.sh",
+        "scripts/ci-windows-toolchain.ps1",
+        "scripts/pr-base.sh",
+        "scripts/pdfium.sh",
+        "scripts/transcribe.sh",
+        "scripts/sync-labels.sh",
+        "tools/pr_bot.py",
+        "tools/issue_bot.py",
+        "tools/author_verified.py",
+        "release/main.pub",
+        "release/backup.pub",
+    ],
+)
+def test_ci_and_privileged_scripts_are_maintainer_owned(path):
+    assert owners(REAL, path) == [M]
+    assert path in codeowners.PROTECTED
+
+
 def test_a_backend_owner_without_a_line_for_agents_md_is_caught():
     text = REAL + "/engine/backends/foo/ @someone\n"
     problems = codeowners.check(text, ["engine/backends/foo/AGENTS.md", "engine/backends/foo/x.cpp"])

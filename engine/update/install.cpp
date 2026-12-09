@@ -30,12 +30,16 @@ class RootLock {
 public:
     explicit RootLock(const std::string& path) {
 #ifdef _WIN32
-        const DWORD attr = GetFileAttributesA(path.c_str());
-        if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
-            throw FsError("another update is running");
         handle_ = CreateFileA(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS,
-                              FILE_ATTRIBUTE_NORMAL, nullptr);
+                              FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
         if (handle_ == INVALID_HANDLE_VALUE) throw FsError("another update is running");
+        BY_HANDLE_FILE_INFORMATION info{};
+        if (GetFileInformationByHandle(handle_, &info) == 0 ||
+            (info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) != 0) {
+            CloseHandle(handle_);
+            handle_ = INVALID_HANDLE_VALUE;
+            throw FsError("another update is running");
+        }
 #else
         fd_ = ::open(path.c_str(), O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
         if (fd_ < 0 || ::flock(fd_, LOCK_EX | LOCK_NB) != 0) {
@@ -110,7 +114,17 @@ public:
 
 private:
     static void refuse_root() {
-#ifndef _WIN32
+#ifdef _WIN32
+        HANDLE token = nullptr;
+        if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
+            throw FsError("cannot verify process elevation");
+        TOKEN_ELEVATION elev{};
+        DWORD len = 0;
+        const BOOL ok = GetTokenInformation(token, TokenElevation, &elev, sizeof elev, &len);
+        CloseHandle(token);
+        if (!ok) throw FsError("cannot verify process elevation");
+        if (elev.TokenIsElevated != 0) throw FsError("refusing to install as Administrator");
+#else
         if (::geteuid() == 0) throw FsError("refusing to install as root");
 #endif
     }

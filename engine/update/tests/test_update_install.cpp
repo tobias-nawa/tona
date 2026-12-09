@@ -390,11 +390,48 @@ void test_fs_primitives() {
     EXPECT(throws([&] { up::rename_noreplace((dir.path() / "f").string(), (dir.path() / "sub").string()); }));
 }
 
-// As root the refusal is the behaviour: nothing is installed and the error names the reason
+void test_state_fail_closed() {
+    Setup s("install-state-fail-closed");
+    EXPECT(s.install(make_release("0.3.0", 3)).ok);
+    const fs::path st_path = s.env.layout.state();
+#ifndef _WIN32
+    // Unreadable state.json must fail closed instead of resetting seq to 0 (main() already skipped root)
+    EXPECT(::chmod(st_path.c_str(), 0000) == 0);
+    EXPECT(!up::load_state(s.env.layout).ok);
+    EXPECT(!s.install(make_release("0.4.0", 4)).ok);
+    EXPECT(::chmod(st_path.c_str(), 0600) == 0);
+    // Symlinked state.json must fail closed even when pointing to valid JSON
+    const fs::path decoy = s.dir.path() / "decoy.json";
+    {
+        std::ofstream(decoy) << R"({"seq": 0, "checks": false})";
+    }
+    fs::remove(st_path);
+    fs::create_symlink(decoy, st_path);
+    EXPECT(!up::load_state(s.env.layout).ok);
+    EXPECT(!s.install(make_release("0.4.0", 4)).ok);
+    fs::remove(st_path);
+#endif
+    // A directory or oversized file at state.json must fail closed
+    fs::remove(st_path);
+    fs::create_directory(st_path);
+    EXPECT(!up::load_state(s.env.layout).ok);
+    fs::remove(st_path);
+    {
+        std::ofstream(st_path) << std::string(5000, ' ');
+    }
+    const auto big = up::load_state(s.env.layout);
+    EXPECT(!big.ok && big.error.contains("too large"));
+}
+
+// As root/Administrator the refusal is the behavior: nothing is installed and the error names the reason
 void test_root_is_refused() {
     Setup s("install-root");
     const auto out = s.install(make_release("0.3.0", 3));
+#ifdef _WIN32
+    EXPECT(!out.ok && out.error.contains("as Administrator"));
+#else
     EXPECT(!out.ok && out.error.contains("as root"));
+#endif
     EXPECT(s.current().empty());
 }
 
@@ -412,6 +449,7 @@ int main() {
         test_release_without_runtime();
         test_install_verifies_again();
         test_root_permissions_and_state();
+        test_state_fail_closed();
         test_already_installed_only_switches();
         test_lock_and_progress();
         test_fs_primitives();

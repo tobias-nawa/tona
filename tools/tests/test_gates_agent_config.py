@@ -23,6 +23,18 @@ from conftest import commit_all, git, write
         ".husky/pre-commit",
         ".pre-commit-config.yaml",
         ".github/workflows/check.yml",
+        "scripts/ci-changes.sh",
+        "scripts/ci-main-health.sh",
+        "scripts/ci-windows-toolchain.ps1",
+        "scripts/pr-base.sh",
+        "scripts/pdfium.sh",
+        "scripts/transcribe.sh",
+        "scripts/sync-labels.sh",
+        "tools/pr_bot.py",
+        "tools/issue_bot.py",
+        "tools/author_verified.py",
+        "release/main.pub",
+        "release/backup.pub",
         "AGENTS.md",
         "engine/core/foo/AGENTS.md",
         "CLAUDE.md",
@@ -87,7 +99,14 @@ def test_main_uses_environment_and_diff(repo, monkeypatch, capsys):
 
 
 def test_dependabot_may_bump_pins_but_nothing_else():
-    paths = [".github/workflows/check.yml", ".pre-commit-config.yaml", ".mcp.json", "AGENTS.md"]
+    paths = [
+        ".github/workflows/check.yml",
+        ".pre-commit-config.yaml",
+        ".mcp.json",
+        "AGENTS.md",
+        "scripts/ci-changes.sh",
+        "release/main.pub",
+    ]
     found = agent_config.check(paths, "NONE", {"OWNER"}, "dependabot[bot]")
-    assert [f.split(":")[0] for f in found] == [".mcp.json", "AGENTS.md"]
-    assert len(agent_config.check(paths, "NONE", {"OWNER"}, "someone")) == 4
+    assert [f.split(":")[0] for f in found] == [".mcp.json", "AGENTS.md", "scripts/ci-changes.sh", "release/main.pub"]
+    assert len(agent_config.check(paths, "NONE", {"OWNER"}, "someone")) == 6

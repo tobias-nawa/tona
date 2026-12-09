@@ -158,14 +158,14 @@ void rename_noreplace(const std::string& from, const std::string& to) {
 
 // The install root belongs to the user alone: created 0700, and refused if somebody else could write to it
 void ensure_private_root(const Layout& layout) {
+    fs::path root = layout.root.lexically_normal();
+    if (!root.has_filename() && root.has_parent_path()) root = root.parent_path();
     std::error_code ec;
-    if (!fs::exists(layout.root, ec)) {
-        fs::create_directories(layout.root, ec);
-        if (::chmod(layout.root.c_str(), 0700) != 0) throw FsError("cannot restrict " + layout.root.string());
-    }
+    if (const fs::path parent = root.parent_path(); !parent.empty()) fs::create_directories(parent, ec);
+    if (::mkdir(root.c_str(), 0700) != 0 && errno != EEXIST)
+        throw FsError("cannot create " + root.string() + ": " + std::strerror(errno));
     struct stat st{};
-    if (::lstat(layout.root.c_str(), &st) != 0 || !S_ISDIR(st.st_mode))
-        throw FsError("install root is not a directory");
+    if (::lstat(root.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) throw FsError("install root is not a directory");
     if (st.st_uid != ::geteuid())
         throw FsError("install root " + layout.root.string() + " belongs to another user; choose another folder");
     if ((st.st_mode & 077) != 0)
