@@ -20,6 +20,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 )
@@ -95,6 +96,7 @@ type Store struct {
 	max         int // most sources; MaxSources except in tests
 	now         func() time.Time
 	metas       map[string]Source
+	gen         atomic.Uint64
 }
 
 // Open creates the folder (mode 0700) and removes what an interrupted upload left behind.
@@ -276,6 +278,7 @@ func (s *Store) saveMeta(src Source) error {
 		return err
 	}
 	s.metas[src.ID] = cloneSource(src)
+	s.gen.Add(1)
 	return nil
 }
 
@@ -469,6 +472,7 @@ func (s *Store) purge(id string) error {
 		return err
 	}
 	delete(s.metas, id)
+	s.gen.Add(1)
 	if s.Index != nil {
 		return s.Index.Purge(id)
 	}

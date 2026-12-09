@@ -62,6 +62,9 @@ func (s *api) deleteChat(w http.ResponseWriter, r *http.Request) {
 	if err := s.cfg.Canvas.DeleteChat(id); err != nil {
 		log.Printf("canvas: %v", err) // the chat is gone; its canvas file stays harmlessly
 	}
+	if s.cfg.Knowledge != nil {
+		_ = s.cfg.Knowledge.PurgeChat(id)
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

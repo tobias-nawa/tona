@@ -19,6 +19,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/documents"
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/index"
+	"github.com/tobias-nawa/tona/app/internal/knowledge"
 	"github.com/tobias-nawa/tona/app/internal/notes"
 	"github.com/tobias-nawa/tona/app/internal/schedule"
 	"github.com/tobias-nawa/tona/app/internal/server"
@@ -161,6 +162,7 @@ type workspaceStores struct {
 	sheets *canvas.Store
 	webSvc *websearch.Service
 	batch  fixtureBatch
+	kg     *knowledge.Syncer
 }
 
 func openWorkspaceStores(dir string, core *coreStores, fx *runningFixture) (*workspaceStores, error) {
@@ -191,8 +193,17 @@ func openWorkspaceStores(dir string, core *coreStores, fx *runningFixture) (*wor
 		return nil, err
 	}
 	fx.onClose(batch.stop)
+	ks, err := knowledge.Open(filepath.Join(dir, ".tona", "knowledge.db"))
+	if err != nil {
+		return nil, err
+	}
+	fx.onClose(func() { _ = ks.Close() })
+	kg := knowledge.NewSyncer(ks, core.notes, core.docs, core.chats, files)
+	if _, err := kg.Sync(core.ctx); err != nil {
+		return nil, err
+	}
 	return &workspaceStores{
-		sched: sched, clk: clk, files: files, sheets: sheets, webSvc: webSvc, batch: batch,
+		sched: sched, clk: clk, files: files, sheets: sheets, webSvc: webSvc, batch: batch, kg: kg,
 	}, nil
 }
 
@@ -238,7 +249,7 @@ func startFixture(dir string, port, ctlPort, enginePort int) (*runningFixture, e
 	stateJSONPath := filepath.Join(dir, "state.json")
 	fx.appSrv = server.NewHTTPServer(server.New(server.Config{
 		Port: strconv.Itoa(b.appPort), Token: token, Engine: core.client, Chats: core.chats, Notes: core.notes,
-		Sources: ws.files, Canvas: ws.sheets, Documents: core.docs, ChatAgent: chatAgent, WebSearch: ws.webSvc,
+		Sources: ws.files, Canvas: ws.sheets, Documents: core.docs, Knowledge: ws.kg, ChatAgent: chatAgent, WebSearch: ws.webSvc,
 		Schedule: ws.sched, Clock: ws.clk, ScheduleApprovals: schedApprovals, JobExecutor: jobExec,
 		BatchJobs: ws.batch.store, BatchProcessor: ws.batch.proc, BatchRunner: ws.batch.runner,
 		Search: core.syncer, Control: ctl, Models: models, Agent: runner, Web: web.Files,

@@ -106,3 +106,20 @@ func (s *Store) LocalNames() []string {
 	}
 	return out
 }
+
+// Gen returns a revision counter bumped on source writes, scope updates, and deletes.
+func (s *Store) Gen() uint64 { return s.gen.Load() }
+
+// PeekText returns the text version without recording a use timestamp (for background indexing).
+func (s *Store) PeekText(id string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	src, err := s.meta(id)
+	if err != nil {
+		return "", err
+	}
+	if !src.HasText {
+		return "", ErrNotFound
+	}
+	return s.readText(id)
+}

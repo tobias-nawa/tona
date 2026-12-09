@@ -116,6 +116,38 @@ const knowledge = new KnowledgeGraph({
     }
     screen("list");
   },
+  onOpenSourceItem: async (src) => {
+    if (!src || !src.source_id) {
+      return;
+    }
+    const target = src.target_kind || src.source_kind;
+    if (target === "note") {
+      if (pickSection) {
+        pickSection("notes");
+      }
+      await notes.show();
+      await notes.open(src.source_id);
+    } else if (target === "document") {
+      docs.view = "all";
+      docs.docType = "";
+      if (pickSection) {
+        pickSection("documents");
+      }
+      await docs.show();
+      await docs.open(src.source_id, true);
+    } else if (target === "chat") {
+      if (pickSection) {
+        pickSection("chats");
+      }
+      await open(src.source_id);
+    } else if (target === "source") {
+      if (pickSection) {
+        pickSection("sources");
+      }
+      await sources.show();
+      await sources.pick(src.source_id);
+    }
+  },
 });
 const engine = new EngineControl(() => {
   if (view.noticeKind === "engine") {

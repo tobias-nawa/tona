@@ -327,8 +327,28 @@ export const webSearchApi = {
   resolve: (id, body) => json("POST", `/api/web-search/approvals/${sid(id)}`, body),
 };
 
-// Lookback v2 knowledge graph (#113, #74).
+// Workspace knowledge graph (#638) and Lookback v2 ledger compatibility (#113, #74).
 export const knowledgeApi = {
+  list: (kind = "", query = "") => {
+    const params = {};
+    if (kind && kind !== "all") {
+      params.kind = kind;
+    }
+    if (query) {
+      params.q = query;
+    }
+    const qs = q(params);
+    return json("GET", qs ? `/api/knowledge?${qs}` : "/api/knowledge");
+  },
+  entity: (id) => json("GET", `/api/knowledge/entities/${sid(id)}`),
+  pin: (id) => json("POST", `/api/knowledge/entities/${sid(id)}/pin`, {}),
+  ask: (query, entityID = "") => json("POST", "/api/knowledge/ask", entityID ? { query, entity_id: entityID } : { query }),
+  rebuild: () => json("POST", "/api/knowledge/rebuild", {}),
+  reset: (rebuild = false) => json("POST", "/api/knowledge/reset", { rebuild }),
+  async exportJSON() {
+    const res = await call("GET", "/api/knowledge/export");
+    saveBlob(await res.blob(), "tona-knowledge.json");
+  },
   graph: (includePersisted = true) => json("GET", `/api/knowledge/graph?include_persisted=${includePersisted ? "1" : "0"}`),
   mutateItem: (session, id, action) => json("POST", "/api/knowledge/ledger/item", { session, id, action }),
 };

@@ -1,228 +1,317 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Deterministic concentric radial layout, filtering, search matching, and bi-temporal history chain traversal (#113).
+// Deterministic non-overlapping card layout, kind metadata, and filtering for the Knowledge Graph (#638).
 
-export const RING_RADII = { product: 115, module: 265, entry: 430, entryOuter: 495 };
-
-export const KIND_META = {
-  scope: { label: "Scope", group: "product" },
-  file: { label: "File", group: "files" },
-  decision: { label: "Decision", group: "decisions" },
-  rule: { label: "Rule", group: "rules" },
-  goal: { label: "Goal", group: "decisions" },
-  open_task: { label: "Open task", group: "tasks" },
-  fact: { label: "Fact", group: "decisions" },
-  file_state: { label: "File state", group: "files" },
+export const KIND_LABELS = {
+  org: "Organization",
+  person: "Person",
+  system: "System / Project",
+  decision: "Decision",
+  topic: "Topic",
 };
 
-// filterGraph applies the active kind chip and Show history switch while preserving ancestor scopes and modules.
-export function filterGraph(graph, filterKind, showHistory) {
-  const byId = new Map((graph.nodes || []).map((n) => [n.id, n]));
-  const keep = new Set();
-  for (const n of graph.nodes || []) {
-    if (n.type === "entry") {
-      if (!showHistory && n.status === "superseded") {
-        continue;
-      }
-      if (!matchesFilterKind(n, filterKind)) {
-        continue;
-      }
-      keep.add(n.id);
-      addAncestors(n, byId, keep);
-    } else if (filterKind === "all" || (filterKind === "files" && n.type === "module")) {
-      keep.add(n.id);
-      addAncestors(n, byId, keep);
-    }
-  }
-  const nodes = (graph.nodes || []).filter((n) => keep.has(n.id));
-  const edges = (graph.edges || []).filter((e) => {
-    if (!keep.has(e.source) || !keep.has(e.target)) {
-      return false;
-    }
-    if (!showHistory && e.kind === "superseded_by") {
-      return false;
-    }
-    return true;
-  });
-  return { nodes, edges, byId };
+export const SOURCE_KIND_LABELS = {
+  note: "Note",
+  document: "Document",
+  chat: "Chat",
+  source: "Source",
+  audio: "Audio",
+};
+
+export const CARD_HEIGHT = 52;
+
+export function truncateText(s, maxLen) {
+  const t = (s || "").trim();
+  return t.length > maxLen ? `${t.slice(0, maxLen - 1)}…` : t;
 }
 
-function matchesFilterKind(node, filterKind) {
-  switch (filterKind) {
-    case "all":
-      return true;
-    case "decisions":
-      return node.kind === "decision" || node.kind === "goal" || node.kind === "fact";
-    case "rules":
-      return node.kind === "rule";
-    case "tasks":
-      return node.kind === "open_task";
-    case "files":
-      return node.kind === "file_state" || (node.files && node.files.length > 0);
-    default:
-      return true;
-  }
+export function cardWidth(name) {
+  const shown = truncateText(name, 26);
+  return Math.max(168, Math.min(234, Math.round(shown.length * 7.4 + 50)));
 }
 
-function addAncestors(node, byId, keep) {
-  let cur = node;
-  for (let i = 0; i < 4 && cur; i++) {
-    if (cur.parent_id && byId.has(cur.parent_id)) {
-      keep.add(cur.parent_id);
-      cur = byId.get(cur.parent_id);
-    } else if (cur.product_id && byId.has(cur.product_id)) {
-      keep.add(cur.product_id);
-      break;
-    } else {
-      break;
-    }
-  }
+export function sourceCountLabel(n) {
+  const count = Number(n) || 0;
+  return count === 1 ? "1 source" : `${count} sources`;
 }
 
-// searchMatches returns the set of matching node IDs and their ancestor IDs for highlight dimming.
-export function searchMatches(nodes, byId, query) {
+export function filterEntities(entities, edges, filterKind, query) {
   const q = (query || "").trim().toLowerCase();
-  if (!q) {
-    return null;
-  }
-  const hits = new Set();
-  for (const n of nodes) {
-    const hay = [n.entry_id, n.label, n.text, n.scope, n.kind, n.reason, ...(n.files || []), ...(n.anchors || [])]
-      .filter(Boolean)
-      .join(" ")
-      .toLowerCase();
-    if (hay.includes(q)) {
-      hits.add(n.id);
-      addAncestors(n, byId, hits);
+  const visible = (entities || []).filter((e) => {
+    if (filterKind && filterKind !== "all" && e.kind !== filterKind) {
+      return false;
     }
-  }
-  return hits;
+    if (!q) {
+      return true;
+    }
+    const kindLbl = KIND_LABELS[e.kind] || e.kind || "";
+    const hay = `${e.name || ""} ${e.summary || ""} ${kindLbl}`.toLowerCase();
+    return hay.includes(q);
+  });
+  const visIds = new Set(visible.map((e) => e.id));
+  const visEdges = (edges || []).filter((ed) => visIds.has(ed.from_id) && visIds.has(ed.to_id));
+  return { entities: visible, edges: visEdges, visIds };
 }
 
-// computeLayout assigns deterministic concentric radial coordinates (Ring 0 products, Ring 1 modules, Ring 2 entries).
-export function computeLayout(nodes) {
-  const products = nodes.filter((n) => n.ring === 0);
-  const modules = nodes.filter((n) => n.ring === 1);
-  const entries = nodes.filter((n) => n.ring === 2);
-  const pos = new Map();
-  if (products.length === 0) {
-    return { pos, bounds: { minX: -320, minY: -240, maxX: 320, maxY: 240 } };
+export function neighborSet(id, edges) {
+  const set = new Set([id]);
+  for (const e of edges || []) {
+    if (e.from_id === id) {
+      set.add(e.to_id);
+    }
+    if (e.to_id === id) {
+      set.add(e.from_id);
+    }
   }
+  return set;
+}
 
-  const modByProd = groupBy(modules, (m) => m.product_id || m.parent_id);
-  const entByParent = groupBy(entries, (e) => e.parent_id || e.product_id);
-  const weights = products.map((p) => countLeaves(p.id, modByProd, entByParent));
-  const totalWeight = weights.reduce((a, b) => a + b, 0) || 1;
-  const prodR = products.length === 1 ? 0 : products.length <= 3 ? RING_RADII.product : RING_RADII.product + 30;
-
-  let cursor = -Math.PI / 2;
-  products.forEach((prod, idx) => {
-    const span = (weights[idx] / totalWeight) * Math.PI * 2;
-    const mid = cursor + span / 2;
-    pos.set(prod.id, polar(prodR, mid));
-    layoutProductSector(prod.id, cursor, span, modByProd, entByParent, pos);
-    cursor += span;
-  });
-
+// computeEntityLayout packs connected clusters cleanly on top and standalone topics in a calm grid below.
+export function computeEntityLayout(entities, edges) {
+  const pos = new Map();
+  const list = entities || [];
+  if (list.length === 0) {
+    return { pos, bounds: { minX: -320, minY: -220, maxX: 320, maxY: 220 } };
+  }
+  const adj = buildAdjacency(list, edges || []);
+  const { clusters, singles } = splitComponents(list, adj);
+  const nextY = placeClusters(clusters, adj, pos);
+  placeSinglesGrid(singles, nextY, pos);
+  separateOverlaps(list, pos);
   return { pos, bounds: computeBounds(pos) };
 }
 
-function layoutProductSector(prodID, startAngle, span, modByProd, entByParent, pos) {
-  const mods = modByProd.get(prodID) || [];
-  const direct = entByParent.get(prodID) || [];
-  const groups = mods.map((m) => ({ node: m, entries: entByParent.get(m.id) || [] }));
-  const totalSlots = Math.max(1, groups.reduce((s, g) => s + Math.max(1, g.entries.length), 0) + direct.length);
-  const pad = Math.min(0.14, span * 0.08);
-  let ang = startAngle + pad;
-  const usable = Math.max(0.1, span - pad * 2);
-
-  for (const g of groups) {
-    const gSpan = (Math.max(1, g.entries.length) / totalSlots) * usable;
-    const mMid = ang + gSpan / 2;
-    pos.set(g.node.id, polar(RING_RADII.module, mMid));
-    placeEntryArc(g.entries, ang, gSpan, pos);
-    ang += gSpan;
+function buildAdjacency(entities, edges) {
+  const adj = new Map();
+  for (const e of entities) {
+    adj.set(e.id, new Set());
   }
-  if (direct.length > 0) {
-    const dSpan = (direct.length / totalSlots) * usable;
-    placeEntryArc(direct, ang, dSpan, pos);
-  }
-}
-
-function placeEntryArc(list, start, span, pos) {
-  const n = list.length;
-  for (let i = 0; i < n; i++) {
-    const a = start + ((i + 0.5) / n) * span;
-    const r = n >= 3 && i % 2 === 1 ? RING_RADII.entryOuter : RING_RADII.entry;
-    pos.set(list[i].id, polar(r, a));
-  }
-}
-
-function countLeaves(prodID, modByProd, entByParent) {
-  const mods = modByProd.get(prodID) || [];
-  let count = (entByParent.get(prodID) || []).length;
-  for (const m of mods) {
-    count += Math.max(1, (entByParent.get(m.id) || []).length);
-  }
-  return Math.max(1.2, count);
-}
-
-function groupBy(list, keyFn) {
-  const map = new Map();
-  for (const item of list) {
-    const k = keyFn(item);
-    if (!map.has(k)) {
-      map.set(k, []);
+  for (const ed of edges) {
+    if (adj.has(ed.from_id) && adj.has(ed.to_id)) {
+      adj.get(ed.from_id).add(ed.to_id);
+      adj.get(ed.to_id).add(ed.from_id);
     }
-    map.get(k).push(item);
   }
-  return map;
+  return adj;
 }
 
-function polar(r, angle) {
-  return { x: Math.round(Math.cos(angle) * r * 10) / 10, y: Math.round(Math.sin(angle) * r * 10) / 10, angle };
+function compareRank(a, b, adj) {
+  if (Boolean(a.pinned) !== Boolean(b.pinned)) {
+    return a.pinned ? -1 : 1;
+  }
+  const da = adj.get(a.id)?.size || 0;
+  const db = adj.get(b.id)?.size || 0;
+  if (da !== db) {
+    return db - da;
+  }
+  if ((a.source_count || 0) !== (b.source_count || 0)) {
+    return (b.source_count || 0) - (a.source_count || 0);
+  }
+  return (a.name || "").localeCompare(b.name || "");
+}
+
+function splitComponents(list, adj) {
+  const byId = new Map(list.map((e) => [e.id, e]));
+  const seen = new Set();
+  const clusters = [];
+  const singles = [];
+  const sorted = [...list].sort((a, b) => compareRank(a, b, adj));
+  for (const start of sorted) {
+    if (seen.has(start.id)) {
+      continue;
+    }
+    const comp = [];
+    const queue = [start];
+    seen.add(start.id);
+    while (queue.length > 0) {
+      const cur = queue.shift();
+      comp.push(cur);
+      for (const nbID of adj.get(cur.id) || []) {
+        if (!seen.has(nbID) && byId.has(nbID)) {
+          seen.add(nbID);
+          queue.push(byId.get(nbID));
+        }
+      }
+    }
+    comp.sort((a, b) => compareRank(a, b, adj));
+    if (comp.length === 1) {
+      singles.push(comp[0]);
+    } else {
+      clusters.push(comp);
+    }
+  }
+  clusters.sort((a, b) => b.length - a.length);
+  return { clusters, singles };
+}
+
+function layoutOneCluster(comp, adj) {
+  const local = new Map();
+  const hub = comp[0];
+  local.set(hub.id, { x: 0, y: 0, w: cardWidth(hub.name), h: CARD_HEIGHT });
+  if (comp.length === 2) {
+    const second = comp[1];
+    local.set(second.id, { x: 280, y: 0, w: cardWidth(second.name), h: CARD_HEIGHT });
+    return local;
+  }
+  const ring1 = comp.slice(1).filter((e) => adj.get(hub.id)?.has(e.id));
+  const rest = comp.slice(1).filter((e) => !adj.get(hub.id)?.has(e.id));
+  const rx = ring1.length <= 3 ? 250 : 290;
+  const ry = ring1.length <= 3 ? 118 : 155;
+  ring1.forEach((node, i) => {
+    const ang = -Math.PI / 2 + (i / Math.max(1, ring1.length)) * Math.PI * 2;
+    local.set(node.id, {
+      x: Math.round(Math.cos(ang) * rx),
+      y: Math.round(Math.sin(ang) * ry),
+      w: cardWidth(node.name),
+      h: CARD_HEIGHT,
+    });
+  });
+  rest.forEach((node, i) => {
+    const ang = -Math.PI / 4 + (i / Math.max(1, rest.length)) * Math.PI * 2;
+    local.set(node.id, {
+      x: Math.round(Math.cos(ang) * (rx + 210)),
+      y: Math.round(Math.sin(ang) * (ry + 115)),
+      w: cardWidth(node.name),
+      h: CARD_HEIGHT,
+    });
+  });
+  return local;
+}
+
+function boxOf(map) {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const p of map.values()) {
+    minX = Math.min(minX, p.x - p.w / 2);
+    maxX = Math.max(maxX, p.x + p.w / 2);
+    minY = Math.min(minY, p.y - p.h / 2);
+    maxY = Math.max(maxY, p.y + p.h / 2);
+  }
+  return { minX, minY, maxX, maxY, w: maxX - minX, h: maxY - minY };
+}
+
+function placeClusters(clusters, adj, pos) {
+  let curX = 0;
+  let curY = 0;
+  let rowH = 0;
+  const maxRowW = 960;
+  const gapX = 72;
+  const gapY = 64;
+  for (const comp of clusters) {
+    const local = layoutOneCluster(comp, adj);
+    const b = boxOf(local);
+    if (curX > 0 && curX + b.w > maxRowW) {
+      curX = 0;
+      curY += rowH + gapY;
+      rowH = 0;
+    }
+    const ox = curX - b.minX;
+    const oy = curY - b.minY;
+    for (const [id, p] of local.entries()) {
+      pos.set(id, { x: Math.round(p.x + ox), y: Math.round(p.y + oy), w: p.w, h: p.h });
+    }
+    curX += b.w + gapX;
+    rowH = Math.max(rowH, b.h);
+  }
+  return clusters.length > 0 ? curY + rowH + 64 : 0;
+}
+
+function placeSinglesGrid(singles, startY, pos) {
+  if (singles.length === 0) {
+    return;
+  }
+  const cols = singles.length <= 4 ? singles.length : Math.min(4, Math.ceil(Math.sqrt(singles.length)));
+  const cellW = 248;
+  const cellH = 84;
+  singles.forEach((node, i) => {
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    pos.set(node.id, {
+      x: Math.round(col * cellW + cellW / 2),
+      y: Math.round(startY + row * cellH + CARD_HEIGHT / 2),
+      w: cardWidth(node.name),
+      h: CARD_HEIGHT,
+    });
+  });
+}
+
+// separateOverlaps resolves any remaining card collisions with breathing room for edge labels.
+function separateOverlaps(list, pos) {
+  const padX = 34;
+  const padY = 32;
+  for (let iter = 0; iter < 24; iter++) {
+    let moved = false;
+    for (let i = 0; i < list.length; i++) {
+      const a = pos.get(list[i].id);
+      for (let j = i + 1; j < list.length; j++) {
+        const b = pos.get(list[j].id);
+        const ovX = (a.w + b.w) / 2 + padX - Math.abs(b.x - a.x);
+        const ovY = (a.h + b.h) / 2 + padY - Math.abs(b.y - a.y);
+        if (ovX > 0 && ovY > 0) {
+          moved = true;
+          if (ovX < ovY) {
+            const shift = (ovX / 2 + 1) * (b.x >= a.x ? 1 : -1);
+            b.x += shift;
+            a.x -= shift;
+          } else {
+            const shift = (ovY / 2 + 1) * (b.y >= a.y ? 1 : -1);
+            b.y += shift;
+            a.y -= shift;
+          }
+        }
+      }
+    }
+    if (!moved) {
+      break;
+    }
+  }
 }
 
 function computeBounds(pos) {
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const p of pos.values()) {
-    minX = Math.min(minX, p.x);
-    minY = Math.min(minY, p.y);
-    maxX = Math.max(maxX, p.x);
-    maxY = Math.max(maxY, p.y);
+    minX = Math.min(minX, p.x - p.w / 2);
+    maxX = Math.max(maxX, p.x + p.w / 2);
+    minY = Math.min(minY, p.y - p.h / 2);
+    maxY = Math.max(maxY, p.y + p.h / 2);
   }
   if (!Number.isFinite(minX)) {
-    return { minX: -320, minY: -240, maxX: 320, maxY: 240 };
+    return { minX: -320, minY: -220, maxX: 320, maxY: 220 };
   }
-  return { minX: minX - 150, minY: minY - 90, maxX: maxX + 150, maxY: maxY + 90 };
+  return { minX: minX - 40, minY: minY - 36, maxX: maxX + 40, maxY: maxY + 48 };
 }
 
-// buildHistoryChain returns the ordered bi-temporal replacement chain (oldest -> newest) containing nodeID.
-export function buildHistoryChain(nodeID, allNodes) {
-  const byId = new Map((allNodes || []).map((n) => [n.id, n]));
-  const prevOf = new Map();
-  for (const n of allNodes || []) {
-    if (n.superseded_by_node && byId.has(n.superseded_by_node)) {
-      prevOf.set(n.superseded_by_node, n.id);
+// computeEdgeGeometry calculates a calm quadratic curve and non-overlapping label midpoint for each edge.
+export function computeEdgeGeometry(edges, pos) {
+  const placedLabels = [];
+  return (edges || []).map((e) => {
+    const a = pos.get(e.from_id);
+    const b = pos.get(e.to_id);
+    if (!a || !b) {
+      return null;
+    }
+    const baseBend = Math.abs(a.y - b.y) < 36 ? 24 : 14;
+    const mx = (a.x + b.x) / 2;
+    const my = (a.y + b.y) / 2 - baseBend;
+    let lx = (a.x + 2 * mx + b.x) / 4;
+    let ly = (a.y + 2 * my + b.y) / 4;
+    const label = truncateText(e.label || "related", 22);
+    const pillW = Math.max(48, Math.round(label.length * 6.4 + 14));
+    for (let step = 0; step < 6; step++) {
+      if (!labelCollides(lx, ly, pillW, placedLabels)) {
+        break;
+      }
+      ly += step % 2 === 0 ? 22 : -22 * (Math.floor(step / 2) + 1);
+    }
+    placedLabels.push({ x: lx, y: ly, w: pillW });
+    return { edge: e, d: `M ${a.x} ${a.y} Q ${mx.toFixed(1)} ${my.toFixed(1)} ${b.x} ${b.y}`, lx, ly, pillW, label };
+  }).filter(Boolean);
+}
+
+function labelCollides(x, y, w, list) {
+  for (const other of list) {
+    if (Math.abs(x - other.x) < (w + other.w) / 2 + 8 && Math.abs(y - other.y) < 22) {
+      return true;
     }
   }
-  let head = nodeID;
-  const guard = new Set([head]);
-  while (prevOf.has(head) && !guard.has(prevOf.get(head))) {
-    head = prevOf.get(head);
-    guard.add(head);
-  }
-  const chain = [];
-  const seen = new Set();
-  let cur = head;
-  while (cur && byId.has(cur) && !seen.has(cur)) {
-    seen.add(cur);
-    const node = byId.get(cur);
-    chain.push(node);
-    cur = node.superseded_by_node || "";
-  }
-  return chain;
+  return false;
 }

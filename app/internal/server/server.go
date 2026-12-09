@@ -21,6 +21,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/documents"
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/enginectl"
+	"github.com/tobias-nawa/tona/app/internal/knowledge"
 	"github.com/tobias-nawa/tona/app/internal/modelctl"
 	"github.com/tobias-nawa/tona/app/internal/notes"
 	"github.com/tobias-nawa/tona/app/internal/notify"
@@ -56,6 +57,7 @@ type Config struct {
 	BatchRunner       *batchjobs.Runner     // nil: batch jobs stay queued until a runner is wired
 	ForegroundBusy    *atomic.Int32         // optional counter incremented during foreground chat streams
 	Search            Searcher              // nil: the search route answers that it is not available
+	Knowledge         *knowledge.Syncer     // nil: workspace knowledge graph routes answer unavailable (#638)
 	Agent             *agent.Runner         // the chat about the notes
 	ChatAgent         *agent.ChatRunner     // the chats, with the functions for their canvas
 	WebSearch         *websearch.Service    // nil: web search routes answer unavailable (#106)
@@ -107,6 +109,7 @@ func New(cfg Config) http.Handler {
 	s.canvasRoutes(mux)
 	s.webSearchRoutes(mux)
 	s.knowledgeRoutes(mux)
+	s.workspaceKnowledgeRoutes(mux)
 	s.scopeRoutes(mux)
 	s.updateStatusRoutes(mux)
 	s.licenseRoutes(mux)

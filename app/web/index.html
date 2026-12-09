@@ -947,66 +947,134 @@
     </section>
 
     <section id="knowledge-main" class="kg-main" aria-labelledby="kg-heading">
-      <header class="kg-bar">
-        <div class="kg-bar-left">
-          <button id="kg-back" class="pback phone" type="button">Menu</button>
-          <h2 id="kg-heading">Knowledge</h2>
-          <span id="kg-stats" class="kg-stats"></span>
+      <aside id="kg-side" class="kg-side" aria-label="Knowledge index">
+        <div class="kg-search-wrap">
+          <svg class="ic ic-sm kg-search-ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7.2" cy="7.2" r="4.5"/><path d="M13.2 13.2l-2.6-2.6"/></svg>
+          <label for="kg-search" class="sr">Search knowledge</label>
+          <input id="kg-search" class="kg-search-input" type="search" placeholder="Search knowledge..." autocomplete="off" maxlength="100">
         </div>
-        <div class="kg-bar-controls">
-          <div id="kg-filters" class="kg-filters" role="group" aria-label="Filter knowledge nodes">
-            <button class="chip on" type="button" data-kind="all" aria-pressed="true">All</button>
-            <button class="chip" type="button" data-kind="decisions" aria-pressed="false">Decisions</button>
-            <button class="chip" type="button" data-kind="rules" aria-pressed="false">Rules</button>
-            <button class="chip" type="button" data-kind="tasks" aria-pressed="false">Tasks</button>
-            <button class="chip" type="button" data-kind="files" aria-pressed="false">Files</button>
-          </div>
-          <div class="kg-hist-wrap">
-            <span>Show history</span>
-            <button id="kg-history-toggle" class="toggle kg-toggle" type="button" role="switch" aria-checked="true" aria-label="Show history (superseded entries)">
-              <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
-            </button>
-          </div>
-          <label for="kg-search" class="sr">Filter knowledge graph</label>
-          <input id="kg-search" class="kg-search" type="search" placeholder="Filter nodes..." autocomplete="off" maxlength="80">
-          <div class="kg-zoom" role="group" aria-label="Graph zoom controls">
-            <button id="kg-zoom-out" class="kg-zoom-btn" type="button" title="Zoom out" aria-label="Zoom out">-</button>
-            <button id="kg-zoom-reset" class="kg-zoom-btn" type="button" title="Reset view" aria-label="Reset view">Reset</button>
-            <button id="kg-zoom-in" class="kg-zoom-btn" type="button" title="Zoom in" aria-label="Zoom in">+</button>
-            <button id="kg-refresh" class="icon-btn icon-btn-sm" type="button" title="Refresh knowledge graph" aria-label="Refresh knowledge graph">
-              <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>
-            </button>
-          </div>
+
+        <div id="kg-filters" class="kg-filter-section" role="group" aria-label="Filter knowledge by type">
+          <button class="kg-filter-btn" type="button" data-kind="all" aria-current="true"><span>All topics</span><span id="kg-cnt-all" class="kg-cnt">0</span></button>
+          <button class="kg-filter-btn" type="button" data-kind="org" aria-current="false"><span>Organizations</span><span id="kg-cnt-org" class="kg-cnt">0</span></button>
+          <button class="kg-filter-btn" type="button" data-kind="person" aria-current="false"><span>People</span><span id="kg-cnt-person" class="kg-cnt">0</span></button>
+          <button class="kg-filter-btn" type="button" data-kind="system" aria-current="false"><span>Systems &amp; projects</span><span id="kg-cnt-system" class="kg-cnt">0</span></button>
+          <button class="kg-filter-btn" type="button" data-kind="decision" aria-current="false"><span>Decisions</span><span id="kg-cnt-decision" class="kg-cnt">0</span></button>
         </div>
-      </header>
-      <p id="kg-notice" class="notice" role="alert" hidden></p>
-      <div class="kg-body">
-        <div class="kg-stage">
+
+        <div id="kg-entity-list" class="kg-entity-list" aria-label="Topics"></div>
+
+        <div class="kg-side-foot">
+          <button id="kg-rebuild" class="quiet-btn kg-foot-btn" type="button" title="Rebuild knowledge graph">
+            <svg class="ic ic-xs" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>
+            <span>Rebuild</span>
+          </button>
+          <button id="kg-export" class="quiet-btn kg-foot-btn" type="button" title="Export knowledge graph JSON">
+            <svg class="ic ic-xs" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+            <span>Export</span>
+          </button>
+          <button id="kg-reset" class="quiet-btn kg-foot-btn kg-foot-danger" type="button" title="Reset knowledge graph">
+            <svg class="ic ic-xs" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>
+            <span>Reset</span>
+          </button>
+        </div>
+      </aside>
+
+      <div class="kg-center">
+        <header class="kg-head">
+          <div class="kg-head-left">
+            <button id="kg-back" class="pback phone" type="button">Menu</button>
+            <div class="kg-head-titles">
+              <h2 id="kg-heading" class="kg-title">Knowledge</h2>
+              <p id="kg-sub" class="kg-sub">Automatically linked across notes, documents, audio, and chats</p>
+            </div>
+          </div>
+          <div class="kg-head-right">
+            <div class="seg kg-mode-seg" role="group" aria-label="Knowledge view mode">
+              <button id="kg-mode-graph" class="seg-btn" type="button" aria-pressed="true">Graph</button>
+              <button id="kg-mode-index" class="seg-btn" type="button" aria-pressed="false">Index</button>
+            </div>
+          </div>
+        </header>
+
+        <div class="kg-phone-bar phone">
+          <label for="kg-search-phone" class="sr">Search knowledge</label>
+          <input id="kg-search-phone" class="kg-search-input" type="search" placeholder="Search knowledge..." autocomplete="off" maxlength="100">
+          <button id="kg-rebuild-phone" class="icon-btn" type="button" title="Rebuild knowledge graph" aria-label="Rebuild knowledge graph">
+            <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>
+          </button>
+        </div>
+
+        <p id="kg-notice" class="notice kg-notice" role="alert" hidden></p>
+
+        <div id="kg-graph-stage" class="kg-stage">
           <svg id="kg-svg" class="kg-svg" role="img" aria-label="Knowledge graph"></svg>
-          <div id="kg-key" class="kg-key" aria-hidden="true" hidden>
-            <span class="kg-key-item"><span class="kg-swatch kg-swatch-decision"></span>Decision</span>
-            <span class="kg-key-item"><span class="kg-swatch kg-swatch-rule"></span>Rule</span>
-            <span class="kg-key-item"><span class="kg-swatch kg-swatch-goal"></span>Goal</span>
-            <span class="kg-key-item"><span class="kg-swatch kg-swatch-task"></span>Open task</span>
-            <span class="kg-key-item"><span class="kg-swatch kg-swatch-sup"></span>Superseded</span>
+          <div id="kg-zoom-bar" class="kg-zoom-bar" role="group" aria-label="Graph zoom controls">
+            <button id="kg-zoom-out" class="kg-zoom-btn" type="button" title="Zoom out" aria-label="Zoom out">-</button>
+            <button id="kg-zoom-reset" class="kg-zoom-btn" type="button" title="Fit graph" aria-label="Fit graph">Fit</button>
+            <button id="kg-zoom-in" class="kg-zoom-btn" type="button" title="Zoom in" aria-label="Zoom in">+</button>
           </div>
           <div id="kg-empty" class="kg-empty" hidden>
             <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.5"/><circle cx="5" cy="6" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="18" r="2"/><path d="M10 10.5 6.6 7.4M14 10.5l3.4-3.1M10 13.5l-3.4 3.1M14 13.5l3.4 3.1"/></svg>
-            <h3 id="kg-empty-title">No knowledge entries yet</h3>
-            <p id="kg-empty-copy">Decisions, rules, tasks, and file states appear here automatically as you chat with Lookback enabled.</p>
-            <button id="kg-empty-refresh" class="ghost sm" type="button">Refresh</button>
+            <h3 id="kg-empty-title">No knowledge topics yet</h3>
+            <p id="kg-empty-copy">Shared notes, documents, audio transcripts, chats, and sources are linked here automatically. Items marked local stay private and are never indexed.</p>
+            <button id="kg-empty-rebuild" class="ghost sm" type="button">Rebuild graph</button>
           </div>
         </div>
-        <aside id="kg-inspector" class="kg-inspector" aria-label="Node details" hidden>
-          <div class="kg-insp-bar">
-            <span>Details</span>
-            <button id="kg-insp-close" class="icon-btn icon-btn-sm" type="button" title="Close details" aria-label="Close details">
-              <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
-            </button>
+
+        <div id="kg-index-view" class="kg-index-view" hidden>
+          <div id="kg-index-inner" class="kg-index-inner"></div>
+        </div>
+
+        <div id="kg-graph-chat-dock" class="kg-chat-dock kg-graph-chat-dock">
+          <div class="kg-graph-chat-inner">
+            <div id="kg-graph-chat-thread" class="kg-chat-thread kg-graph-chat-thread" hidden></div>
+            <form id="kg-graph-chat-form" class="kg-composer kg-graph-composer">
+              <label for="kg-graph-chat-input" class="sr">Ask your knowledge graph</label>
+              <input id="kg-graph-chat-input" class="kg-composer-input" type="text" placeholder="Ask your knowledge graph..." autocomplete="off" maxlength="400">
+              <button id="kg-graph-chat-send" class="kg-send-btn" type="submit" aria-label="Send">
+                <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 12.5V3.5M4.5 7L8 3.5 11.5 7"/></svg>
+              </button>
+            </form>
           </div>
-          <div id="kg-insp-body" class="kg-insp-body"></div>
-        </aside>
+        </div>
       </div>
+
+      <aside id="kg-inspector" class="kg-inspector" aria-label="Topic details" hidden>
+        <div id="kg-insp-body" class="kg-insp-scroll">
+          <div class="kg-insp-top">
+            <span id="kg-insp-kind" class="kg-insp-kind"></span>
+            <div class="kg-insp-top-acts">
+              <button id="kg-insp-pin" class="icon-btn icon-btn-sm kg-pin-btn" type="button" title="Pin topic" aria-label="Pin topic" aria-pressed="false">
+                <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 2.5h5l-.6 4 2.1 2.1v1.2H4V8.6l2.1-2.1-.6-4ZM8 9.8v4"/></svg>
+              </button>
+              <button id="kg-insp-close" class="icon-btn icon-btn-sm" type="button" title="Close details" aria-label="Close details">
+                <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+              </button>
+            </div>
+          </div>
+          <h3 id="kg-insp-title" class="kg-insp-title"></h3>
+          <p id="kg-insp-summary" class="kg-insp-summary"></p>
+          <div id="kg-insp-rels-sec" class="kg-insp-sec">
+            <p class="kg-section-cap">Connections</p>
+            <div id="kg-insp-rels" class="kg-rel-list"></div>
+          </div>
+          <div id="kg-insp-sources-sec" class="kg-insp-sec">
+            <p class="kg-section-cap">Sources</p>
+            <div id="kg-insp-sources" class="kg-src-list"></div>
+          </div>
+        </div>
+        <div class="kg-chat-dock">
+          <div id="kg-chat-thread" class="kg-chat-thread" hidden></div>
+          <form id="kg-chat-form" class="kg-composer">
+            <label for="kg-chat-input" class="sr">Ask about this topic</label>
+            <input id="kg-chat-input" class="kg-composer-input" type="text" placeholder="Ask about this topic..." autocomplete="off" maxlength="400">
+            <button id="kg-chat-send" class="kg-send-btn" type="submit" aria-label="Send">
+              <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 12.5V3.5M4.5 7L8 3.5 11.5 7"/></svg>
+            </button>
+          </form>
+        </div>
+      </aside>
     </section>
 
     <section id="view-settings" class="workspace-sheet" aria-labelledby="settings-title">
@@ -1091,6 +1159,15 @@
     </section>
   </div>
 </main>
+
+<dialog id="kg-reset-dialog" aria-labelledby="kg-reset-title">
+  <h2 id="kg-reset-title">Reset knowledge graph?</h2>
+  <p>This clears all extracted topics, links, and pins from knowledge.db. Your notes, documents, chats, and sources stay untouched.</p>
+  <div class="btns">
+    <button class="ghost" type="button" id="kg-reset-cancel">Cancel</button>
+    <button class="danger" type="button" id="kg-reset-confirm">Reset</button>
+  </div>
+</dialog>
 
 <dialog id="src-delete-dialog" aria-labelledby="src-delete-title">
   <h2 id="src-delete-title">Delete this source?</h2>

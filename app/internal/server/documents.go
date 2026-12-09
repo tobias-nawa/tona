@@ -259,9 +259,13 @@ func (s *api) deleteDocument(w http.ResponseWriter, r *http.Request) {
 	if !s.requireDocuments(w) {
 		return
 	}
-	if err := s.cfg.Documents.Delete(r.PathValue("id")); err != nil {
+	id := r.PathValue("id")
+	if err := s.cfg.Documents.Delete(id); err != nil {
 		writeDocError(w, err)
 		return
+	}
+	if s.cfg.Knowledge != nil {
+		_ = s.cfg.Knowledge.PurgeDocument(id)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
