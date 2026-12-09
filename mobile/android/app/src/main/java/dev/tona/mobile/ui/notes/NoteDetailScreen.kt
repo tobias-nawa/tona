@@ -69,6 +69,7 @@ fun NoteDetailScreen(
     var draftBody by remember(note.id, versionIdx, currentVersion?.body) {
         mutableStateOf(currentVersion?.body.orEmpty())
     }
+    var editBaselineBody by remember(note.id) { mutableStateOf("") }
     LaunchedEffect(currentVersion?.body) {
         if (!editing) draftBody = currentVersion?.body.orEmpty()
     }
@@ -81,8 +82,15 @@ fun NoteDetailScreen(
             onBack = { viewModel.openNote(null) },
             onToggleHistory = { showHistory = !showHistory },
             onToggleEdit = {
-                if (editing) viewModel.saveNoteBody(note.id, versionIdx, draftBody)
-                editing = !editing
+                if (editing) {
+                    editing = false
+                    if (draftBody != editBaselineBody) {
+                        viewModel.saveNoteBody(note.id, versionIdx, draftBody)
+                    }
+                } else {
+                    editBaselineBody = draftBody
+                    editing = true
+                }
             },
         )
         HorizontalDivider(color = colors.lineSubtle)
