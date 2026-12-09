@@ -116,6 +116,27 @@ def engine_areas(path: str) -> set[str]:
     return found
 
 
+def profiles_lines(paths: list[str]) -> list[str]:
+    """Per-profile hardware status summary derived from changed paths."""
+    prof = select_rules.profile_plan(paths)
+    if not prof.profiles:
+        return ["", "Hardware profiles: none (hosted checks only)."]
+    backends = ", ".join(f"`{b}`" for b in prof.backends) + (" (shared code)" if prof.shared_code else "")
+    statuses = ", ".join(f"`{s}`" for s in prof.hw_statuses)
+    lines = [
+        "",
+        f"- Affected backends: {backends}.",
+        f"- Per-profile hardware checks (non-blocking for merge, required for release): {statuses}"
+        " (`scripts/gpu-status.sh --profile <profile> --post`).",
+    ]
+    if prof.counter_candidate:
+        lines.append(
+            f"- Counter-candidate profile (shared code changed): `{prof.counter_candidate}`"
+            " (before/after measurement on a second architecture family)."
+        )
+    return lines
+
+
 def needs_section(paths: list[str]) -> list[str]:
     found: set[str] = set()
     for path in paths:
@@ -126,6 +147,7 @@ def needs_section(paths: list[str]) -> list[str]:
     for key, (what, run) in NEEDS.items():
         if key in found:
             lines.append(f"- {what}: {run}.")
+    lines += profiles_lines(paths)
     lines += [
         "",
         "These come from the file paths only. The exact list is `python3 tools/select_checks.py` on your machine (it"

@@ -113,6 +113,7 @@ def engine_verdict(path: str, status: str, graph: Graph) -> Verdict:
 class Plan:
     verdicts: list[Verdict] = field(default_factory=list)
     error: str = ""
+    unchanged_cmake: frozenset[str] = field(default_factory=frozenset)
 
     def any(self, attr: str) -> bool:
         return any(getattr(v, attr) for v in self.verdicts)
@@ -148,6 +149,7 @@ class Plan:
         goldens = self.goldens()
         skipped = [g for g in rules.ALL_GOLDENS if g not in goldens]
         classes = self.classes()
+        prof = rules.profile_plan([v.path for v in self.verdicts], self.unchanged_cmake)
         needs = (
             ["long-context run"] * self.any("long_context")
             + ["pressure series"] * self.any("pressure")
@@ -158,6 +160,11 @@ class Plan:
             "classes": classes,
             "everything": self.any("everything"),
             "error": self.error,
+            "backends": prof.backends,
+            "profiles": prof.profiles,
+            "hw_statuses": prof.hw_statuses,
+            "counter_candidate": prof.counter_candidate,
+            "shared_code": prof.shared_code,
             "goldens": goldens,
             "skipped": skipped,
             "skipped_count": len(skipped),
@@ -185,17 +192,21 @@ def plan_for(changes: list[tuple[str, str]], build: Path, refs: tuple[str, str] 
     plan = Plan()
     pending = []
     differing: list[str] | None = None
+    unchanged_cmake: set[str] = set()
     for status, path in changes:
         verdict = None
         if is_cmake(path):
             differing = differing if differing is not None else compare_cmake(refs)
             verdict = cmake_verdict(path, differing)
+            if differing == []:
+                unchanged_cmake.add(path)
         else:
             verdict = rules.outside_engine(path)
         if verdict:
             plan.verdicts.append(verdict)
         else:
             pending.append((status, path))
+    plan.unchanged_cmake = frozenset(unchanged_cmake)
     if not pending:
         return plan
     try:
@@ -215,6 +226,15 @@ def compare_cmake(refs: tuple[str, str] | None) -> list[str] | None:
         return select_cmake.changed_binaries(Path(git("rev-parse", "--show-toplevel").strip()), *refs)
     except (GraphError, OSError):
         return None
+
+
+def _profile_lines(data: dict) -> list[str]:
+    lines = ["  profiles: " + (", ".join(data["profiles"]) or "none")]
+    if data["hw_statuses"]:
+        lines.append("  hw statuses: " + ", ".join(data["hw_statuses"]))
+    if data["counter_candidate"]:
+        lines.append(f"  counter-candidate: {data['counter_candidate']} (shared code changed)")
+    return lines
 
 
 def render(data: dict, base: str) -> str:
@@ -237,6 +257,7 @@ def render(data: dict, base: str) -> str:
         out.append(f"  R2  {rules.RECIPE_NAMES['R2']}: identical means class C4, R3 to R5 fall away")
     out.append("  golden: " + (", ".join(data["goldens"]) or "none") + f" ({data['golden_seconds']} s)")
     out.append("  skipped: " + (", ".join(data["skipped"]) or "none") + f" ({data['skipped_seconds']} s saved)")
+    out += _profile_lines(data)
     out.append("  unit tests: " + unit_text(data))
     out.append(
         f"  bit-exact (TONA_DETERMINISTIC=1): {'yes' if data['bit_exact'] else 'no'}; speed before and after: "

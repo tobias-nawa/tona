@@ -15,6 +15,26 @@ GOLDEN_BINARIES = {
 }
 ALL_GOLDENS = ["gpu", "cpu plan", "prefill", "prefill dflash", "server"]
 
+# Supported hardware profiles grouped by backend family (docs/backends/, docs/hardware/).
+BACKEND_PROFILES: dict[str, tuple[str, ...]] = {
+    "hip": ("hip-gfx1200",),
+    "cuda": ("cuda-sm89", "cuda-sm120"),
+    "metal": ("metal-m1max",),
+}
+ALL_PROFILES: tuple[str, ...] = ("hip-gfx1200", "cuda-sm89", "cuda-sm120", "metal-m1max")
+# Tier-1 release-blocking profiles backed by maintainer hardware.
+TIER1_PROFILES: tuple[str, ...] = ALL_PROFILES
+# Shared engine modules that affect every supported backend (AGENTS.md rule 1).
+SHARED_ENGINE_PREFIXES = (
+    "engine/core/",
+    "engine/models/",
+    "engine/cpu/",
+    "engine/gguf/",
+    "engine/base/",
+    "engine/server/",
+)
+SHARED_ENGINE_APPS = ("engine/apps/tona_server", "engine/apps/tona_gen", "engine/apps/tona_check")
+
 # Files outside the build graph that steer the build or feed the golden runs (the former ENGINE_PATHS of
 # scripts/gpu-status.sh, which now has no list of its own)
 TRIGGER_FILES = {
@@ -205,3 +225,76 @@ def engine_class(path: str, device: bool) -> str:
     if device:
         return "C5"
     return "C2" if OFF_HOT_PATH.match(path) else "C3"
+
+
+@dataclass
+class ProfilePlan:
+    """Hardware profiles and commit statuses a change affects, derived from paths."""
+
+    backends: list[str]
+    profiles: list[str]
+    hw_statuses: list[str]
+    counter_candidate: str | None
+    shared_code: bool
+
+
+def _engine_profile_scope(path: str) -> tuple[str, str | None]:
+    """Return (scope, backend) for a path inside engine/."""
+    if is_test_path(path):
+        return ("none", None)
+    if path.startswith("engine/backends/"):
+        rest = path.removeprefix("engine/backends/")
+        if "/" not in rest:
+            return ("shared", None)
+        backend = rest.split("/", 1)[0]
+        return ("backend", backend) if backend in BACKEND_PROFILES else ("none", None)
+    if path.startswith(SHARED_ENGINE_PREFIXES + SHARED_ENGINE_APPS + ("engine/third_party/",)):
+        return ("shared", None)
+    name = path.rsplit("/", 1)[-1]
+    if name == "CMakeLists.txt" or name.endswith(".cmake"):
+        return ("all", None)
+    return ("none", None)
+
+
+def classify_profile_scope(path: str) -> tuple[str, str | None]:
+    """Classify one changed path into none, backend, shared, or all hardware profiles."""
+    verdict = outside_engine(path)
+    if verdict is not None:
+        return ("all", None) if verdict.everything else ("none", None)
+    return _engine_profile_scope(path)
+
+
+def _collect_profile_scopes(paths: list[str], unchanged_cmake: frozenset[str]) -> tuple[set[str], bool, bool]:
+    direct: set[str] = set()
+    shared = False
+    all_hw = False
+    for path in paths:
+        if path in unchanged_cmake:
+            continue
+        scope, backend = classify_profile_scope(path)
+        if scope == "backend" and backend:
+            direct.add(backend)
+        elif scope == "shared":
+            shared = True
+        elif scope == "all":
+            all_hw = True
+    return direct, shared, all_hw
+
+
+def profile_plan(paths: list[str], unchanged_cmake: frozenset[str] = frozenset()) -> ProfilePlan:
+    """Map changed paths to affected backends, hardware profiles, hw/<profile> statuses, and counter-candidate."""
+    direct, shared, all_hw = _collect_profile_scopes(paths, unchanged_cmake)
+    if shared or all_hw:
+        backends = list(BACKEND_PROFILES)
+        profiles = list(ALL_PROFILES)
+    else:
+        backends = [b for b in BACKEND_PROFILES if b in direct]
+        profiles = [p for b in backends for p in BACKEND_PROFILES[b]]
+    counter = ("hip-gfx1200" if direct == {"metal"} else "metal-m1max") if shared else None
+    return ProfilePlan(
+        backends=backends,
+        profiles=profiles,
+        hw_statuses=[f"hw/{p}" for p in profiles],
+        counter_candidate=counter,
+        shared_code=shared,
+    )

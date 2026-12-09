@@ -100,6 +100,28 @@ def test_the_exact_list_comes_from_select_checks():
     assert "python3 tools/select_checks.py" in comment()
 
 
+def test_pr_bot_lists_per_profile_hw_checks_and_counter_candidate():
+    docs = comment(paths=["docs/a.md"])
+    assert "Hardware profiles: none (hosted checks only)." in docs
+
+    hip = comment(paths=["engine/backends/hip/kernels/k_mega.hip"])
+    assert "Affected backends: `hip`." in hip
+    assert "`hw/hip-gfx1200`" in hip
+    assert "non-blocking for merge, required for release" in hip
+    assert "Counter-candidate profile" not in hip
+
+    cuda = comment(paths=["engine/backends/cuda/backend.cu"])
+    assert "Affected backends: `cuda`." in cuda
+    assert "`hw/cuda-sm89`, `hw/cuda-sm120`" in cuda
+    assert "Counter-candidate profile" not in cuda
+
+    shared = comment(paths=["engine/core/backend.h"])
+    assert "Affected backends: `hip`, `cuda`, `metal` (shared code)." in shared
+    for status in ("`hw/hip-gfx1200`", "`hw/cuda-sm89`", "`hw/cuda-sm120`", "`hw/metal-m1max`"):
+        assert status in shared
+    assert "Counter-candidate profile (shared code changed): `metal-m1max`" in shared
+
+
 def test_outsider_text_stays_inside_code_spans():
     evil = "@maintainer [click](http://x.example) <img src=x> `` \n\n## injected"
     text = comment(title=evil)
