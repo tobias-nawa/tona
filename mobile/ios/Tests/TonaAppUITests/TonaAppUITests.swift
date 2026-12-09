@@ -35,9 +35,24 @@ final class TonaAppUITests: XCTestCase {
     @MainActor
     private func toggleOfflineMode(in app: XCUIApplication) {
         selectTab("settings", index: 4, in: app)
-        let toggle = app.switches["settings.offlineModeToggle"]
+        let toggle = app.switches["settings.offlineModeToggle"].firstMatch
+        for _ in 0..<4 {
+            if toggle.exists && toggle.isHittable { break }
+            app.swipeUp()
+        }
+        if !toggle.exists || !toggle.isHittable {
+            for _ in 0..<4 {
+                if toggle.exists && toggle.isHittable { break }
+                app.swipeDown()
+            }
+        }
         XCTAssertTrue(toggle.waitForExistence(timeout: 5), "Expected Offline mode toggle in Settings")
-        toggle.tap()
+        let innerSwitch = toggle.switches.firstMatch
+        if innerSwitch.exists && innerSwitch.isHittable {
+            innerSwitch.tap()
+        } else {
+            toggle.tap()
+        }
     }
 
     @MainActor
@@ -102,8 +117,8 @@ final class TonaAppUITests: XCTestCase {
 
         // Enable Offline mode in Settings and verify banner appears.
         toggleOfflineMode(in: app)
-        let offlineBanner = app.otherElements["offline.banner"]
-        XCTAssertTrue(offlineBanner.waitForExistence(timeout: 5), "Expected offline status banner")
+        let offlineStatus = app.staticTexts["offline.banner.status"]
+        XCTAssertTrue(offlineStatus.waitForExistence(timeout: 5), "Expected offline status banner")
 
         // Create and toggle a task offline, then verify pending count increments.
         selectTab("todos", index: 1, in: app)
@@ -117,19 +132,18 @@ final class TonaAppUITests: XCTestCase {
             offlineAddField.typeText("\n")
         }
         XCTAssertTrue(app.staticTexts["Offline follow-up"].waitForExistence(timeout: 4))
-        app.buttons["todo.checkbox.t2"].tap()
+        let t2Checkbox = app.buttons["todo.checkbox.t2"]
+        XCTAssertTrue(t2Checkbox.waitForExistence(timeout: 4))
+        t2Checkbox.tap()
 
-        let pendingStatus = app.staticTexts["offline.banner.status"]
-        XCTAssertTrue(pendingStatus.waitForExistence(timeout: 4))
-        XCTAssertTrue(
-            pendingStatus.label.contains("2") || pendingStatus.label.contains("pending"),
-            "Expected pending changes count in offline banner, got: \(pendingStatus.label)"
-        )
+        let pendingExpectation = NSPredicate(format: "label CONTAINS '2' OR label CONTAINS 'pending'")
+        expectation(for: pendingExpectation, evaluatedWith: offlineStatus)
+        waitForExpectations(timeout: 5)
 
         // Reconnect in Settings and verify outbox flushes to 0 pending (banner disappears).
         toggleOfflineMode(in: app)
-        let bannerCleared = NSPredicate(format: "exists == false")
-        expectation(for: bannerCleared, evaluatedWith: offlineBanner)
+        let statusCleared = NSPredicate(format: "exists == false")
+        expectation(for: statusCleared, evaluatedWith: offlineStatus)
         waitForExpectations(timeout: 6)
     }
 

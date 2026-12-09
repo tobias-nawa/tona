@@ -11,6 +11,7 @@ public struct TodosView: View {
 
     @State private var quickAddText = ""
     @State private var isReordering = false
+    @FocusState private var quickAddFocused: Bool
 
     public init() {}
 
@@ -38,6 +39,7 @@ public struct TodosView: View {
                         TextField(appState.t("todos.addPlaceholder"), text: $quickAddText)
                             .font(.system(size: 16))
                             .foregroundStyle(palette.ink)
+                            .focused($quickAddFocused)
                             .onSubmit { submitQuickAdd() }
                             .accessibilityIdentifier("todos.addField")
                         if !quickAddText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -299,6 +301,7 @@ public struct TodosView: View {
     private func submitQuickAdd() {
         let raw = quickAddText
         quickAddText = ""
+        quickAddFocused = false
         Task { await workspaceVM.addTodo(raw: raw) }
     }
 }

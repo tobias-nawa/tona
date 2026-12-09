@@ -46,7 +46,7 @@ public struct SettingsView: View {
                             .font(.system(size: 14.5, weight: .medium))
                             .foregroundStyle(palette.ink)
                         Spacer()
-                        Toggle("", isOn: $appState.requireBiometrics)
+                        Toggle(appState.t("settings.faceId"), isOn: $appState.requireBiometrics)
                             .labelsHidden()
                             .tint(palette.accent)
                             .accessibilityIdentifier("settings.faceIdToggle")
@@ -164,7 +164,7 @@ public struct SettingsView: View {
                 }
                 Spacer()
                 Toggle(
-                    "",
+                    appState.t("sync.offlineMode"),
                     isOn: Binding(
                         get: { appState.isManualOffline },
                         set: { next in Task { await appState.setManualOffline(next) } }

@@ -27,14 +27,12 @@ targets:
         excludes:
           - Info.plist
           - TonaApp.entitlements
-    info:
-      path: Sources/TonaApp/Info.plist
-    entitlements:
-      path: Sources/TonaApp/TonaApp.entitlements
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ai.tona.mobile
         PRODUCT_NAME: TonaApp
+        INFOPLIST_FILE: Sources/TonaApp/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Sources/TonaApp/TonaApp.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         SUPPORTS_MACCATALYST: "NO"
@@ -53,14 +51,12 @@ targets:
         excludes:
           - Info.plist
           - TonaShareExtension.entitlements
-    info:
-      path: Sources/TonaShareExtension/Info.plist
-    entitlements:
-      path: Sources/TonaShareExtension/TonaShareExtension.entitlements
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ai.tona.mobile.share
         PRODUCT_NAME: TonaShareExtension
+        INFOPLIST_FILE: Sources/TonaShareExtension/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Sources/TonaShareExtension/TonaShareExtension.entitlements
         SKIP_INSTALL: "YES"
     dependencies:
       - package: TonaCore
