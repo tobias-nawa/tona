@@ -16,7 +16,7 @@ just test-mobile-ios            # runs `swift test` in mobile/ios (macOS or Linu
 just test-mobile-android        # runs `./gradlew testDebugUnitTest` in mobile/android
 ```
 
-Platform guides for Simulator, XcodeGen, Android Studio, and APK installs: [mobile/ios/README.md](ios/README.md) and [mobile/android/README.md](android/README.md).
+Platform guides for Simulator, XcodeGen, Android Studio, and APK installs: [mobile/ios/README.md](ios/README.md) and [mobile/android/README.md](android/README.md). Store release runbook (TestFlight, App Store, Google Play, F-Droid): [docs/maintain/mobile-stores.md](../docs/maintain/mobile-stores.md) and [mobile/store/](store/app-store-listing.md).
 
 ## Shared client architecture
 
