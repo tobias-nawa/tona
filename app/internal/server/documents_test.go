@@ -50,27 +50,28 @@ func TestDocumentsUploadListAndSettings(t *testing.T) {
 	f := newDocFixture(t)
 	raw := "Invoice March 2025\nFrom: Stadtwerke\nDate: 2025-03-14\nTotal: 148.50 EUR\nDue by: 2025-03-31\n"
 	doc := mustUploadDoc(t, f, "bill.txt", raw)
-	if doc.State != documents.StateNeedsYou || doc.Amount != "148.50" {
+	if doc.State != documents.StateFiled || doc.Amount != "148.50" || doc.Folder != "Invoices/Stadtwerke" {
 		t.Fatalf("unexpected uploaded doc: %+v", doc)
 	}
 
-	res := f.do(t, f.api(http.MethodGet, "/api/documents?view=inbox", ""))
+	res := f.do(t, f.api(http.MethodGet, "/api/documents?view=all", ""))
 	if res.Code != http.StatusOK {
 		t.Fatalf("list status=%d", res.Code)
 	}
 	var listed struct {
 		Documents []documents.Document `json:"documents"`
 		Counts    documents.Counts     `json:"counts"`
+		Folders   []string             `json:"folders"`
 		Settings  documents.Settings   `json:"settings"`
 	}
 	if err := json.Unmarshal(res.Body.Bytes(), &listed); err != nil {
 		t.Fatal(err)
 	}
-	if len(listed.Documents) != 1 || listed.Counts.Inbox != 1 || listed.Settings.AutoFileWhenSure {
+	if len(listed.Documents) != 1 || listed.Counts.All != 1 || !listed.Settings.AutoFileWhenSure || len(listed.Folders) < 2 {
 		t.Fatalf("unexpected list response: %+v", listed)
 	}
 
-	res = f.do(t, f.api(http.MethodPatch, "/api/documents/settings", `{"auto_file_when_sure":true,"watch_folders":[]}`))
+	res = f.do(t, f.api(http.MethodPatch, "/api/documents/settings", `{"auto_file_when_sure":false,"watch_folders":[]}`))
 	if res.Code != http.StatusOK {
 		t.Fatalf("settings status=%d body=%s", res.Code, res.Body.String())
 	}
@@ -78,6 +79,7 @@ func TestDocumentsUploadListAndSettings(t *testing.T) {
 
 func TestDocumentsPatchFileUndoAndDelete(t *testing.T) {
 	f := newDocFixture(t)
+	_ = f.do(t, f.api(http.MethodPatch, "/api/documents/settings", `{"auto_file_when_sure":false}`))
 	doc := mustUploadDoc(t, f, "bill.txt", "Invoice\nFrom: PowerCo\nDate: 2025-03-14\nTotal: 50.00 EUR\n")
 	id := doc.ID
 

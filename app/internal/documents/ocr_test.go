@@ -175,7 +175,7 @@ func assertScannedInvoiceExtracted(t *testing.T, st *Store, ix *index.Index, sin
 
 func assertScannedInvoiceHeader(t *testing.T, sink *ocrDeadlineSink, doc Document) {
 	t.Helper()
-	if doc.State != StateNeedsYou || doc.OCRStatus != OCRStatusCompleted {
+	if doc.State != StateFiled || doc.OCRStatus != OCRStatusCompleted {
 		t.Fatalf("unexpected state/ocr_status: state=%q ocr=%q", doc.State, doc.OCRStatus)
 	}
 	if doc.DocType != "Invoice" || doc.Sender != "Stadtwerke Berlin GmbH" || doc.DocDate != "2026-03-15" {

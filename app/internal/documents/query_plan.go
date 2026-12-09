@@ -67,6 +67,8 @@ type QueryResultRow struct {
 	DocID          string          `json:"doc_id"`
 	Title          string          `json:"title"`
 	DocType        string          `json:"doc_type"`
+	Folder         string          `json:"folder,omitempty"`
+	Summary        string          `json:"summary,omitempty"`
 	Sender         string          `json:"sender"`
 	DocDate        string          `json:"doc_date"`
 	Page           int             `json:"page"`

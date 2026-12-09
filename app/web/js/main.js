@@ -55,7 +55,11 @@ const canvas = new Canvas({
     }
   },
 });
-const docs = new Documents(screen);
+const docs = new Documents(screen, async (chatId) => {
+  const { chats } = await api.chats();
+  list.set(chats);
+  await open(chatId);
+});
 const sources = new Sources(screen);
 let selectTab = null;
 let pickSection = null;
@@ -151,6 +155,7 @@ const view = new ChatView({
   },
   openDocument: async (id, page = null) => {
     docs.view = "all";
+    docs.folder = "";
     docs.docType = "";
     if (pickSection) {
       pickSection("documents");

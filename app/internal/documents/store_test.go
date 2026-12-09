@@ -42,7 +42,7 @@ func TestIngestProposesFieldsAndPages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if doc.State != StateNeedsYou || doc.DocType != "Invoice" || doc.Sender != "Stadtwerke" {
+	if doc.State != StateFiled || doc.DocType != "Invoice" || doc.Sender != "Stadtwerke" || doc.Folder != "Invoices/Stadtwerke" {
 		t.Fatalf("unexpected doc: %+v", doc)
 	}
 	if doc.Amount != "148.50" || doc.Deadline != "2025-03-31" {
@@ -55,6 +55,9 @@ func TestIngestProposesFieldsAndPages(t *testing.T) {
 
 func TestFileAndUndoKeepOriginalBytesUntouched(t *testing.T) {
 	st := mustOpen(t)
+	if _, err := st.UpdateSettings(Settings{AutoFileWhenSure: false}); err != nil {
+		t.Fatal(err)
+	}
 	orig := []byte("Electric Bill March 2025\nFrom: Stadtwerke\nDate: 2025-03-14\nTotal: 148.50 EUR\n")
 	doc, err := st.Ingest(context.Background(), "invoice-march.txt", orig, nil)
 	if err != nil {
@@ -64,7 +67,7 @@ func TestFileAndUndoKeepOriginalBytesUntouched(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if filed.State != StateFiled || !strings.HasPrefix(filed.RelPath, "Invoice/2025/") {
+	if filed.State != StateFiled || !strings.HasPrefix(filed.RelPath, "Invoices/Stadtwerke/") {
 		t.Fatalf("unexpected filed doc: %+v", filed)
 	}
 	gotBytes, _, err := st.FileBytes(doc.ID)
@@ -109,32 +112,42 @@ func TestFailedDocumentAndRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if retried.State != StateNeedsYou || retried.DocType != "Tax" || len(retried.Pages[0].Words) != 2 {
+	if retried.State != StateFiled || retried.DocType != "Tax" || retried.Folder != "Finance/Tax" || len(retried.Pages[0].Words) != 2 {
 		t.Fatalf("unexpected retried doc: %+v", retried)
 	}
 }
 
-func TestAutoFileWhenSureOffByDefault(t *testing.T) {
+func TestAutoFileWhenSureOnByDefaultAndToggleOff(t *testing.T) {
 	st := mustOpen(t)
 	cfg, err := st.Settings()
-	if err != nil || cfg.AutoFileWhenSure {
-		t.Fatalf("auto_file_when_sure must be off by default: %+v, err=%v", cfg, err)
-	}
-	if _, err := st.UpdateSettings(Settings{AutoFileWhenSure: true}); err != nil {
-		t.Fatal(err)
+	if err != nil || !cfg.AutoFileWhenSure {
+		t.Fatalf("auto_file_when_sure must be on by default: %+v, err=%v", cfg, err)
 	}
 	orig := []byte("Invoice 2025\nFrom: Acme GmbH\nDate: 2025-05-01\nTotal: 99.00 EUR\n")
 	doc, err := st.Ingest(context.Background(), "acme.txt", orig, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if doc.State != StateFiled {
-		t.Fatalf("expected auto-filed when sure, got state=%q uncertain=%v", doc.State, doc.Uncertain)
+	if doc.State != StateFiled || !strings.HasPrefix(doc.RelPath, "Invoices/Acme GmbH/") {
+		t.Fatalf("expected auto-filed by default, got state=%q rel=%q uncertain=%v", doc.State, doc.RelPath, doc.Uncertain)
+	}
+	if _, err := st.UpdateSettings(Settings{AutoFileWhenSure: false}); err != nil {
+		t.Fatal(err)
+	}
+	manualDoc, err := st.Ingest(context.Background(), "acme-2.txt", []byte("Invoice 2025\nFrom: Beta AG\nDate: 2025-06-01\nTotal: 42.00 EUR\n"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if manualDoc.State != StateNeedsYou || !strings.HasPrefix(manualDoc.RelPath, "Inbox/") {
+		t.Fatalf("expected manual inbox when auto_file_when_sure is off, got state=%q rel=%q", manualDoc.State, manualDoc.RelPath)
 	}
 }
 
 func TestListViewsCountsAndEdit(t *testing.T) {
 	st := mustOpen(t)
+	if _, err := st.UpdateSettings(Settings{AutoFileWhenSure: false}); err != nil {
+		t.Fatal(err)
+	}
 	d1, err := st.Ingest(context.Background(), "bill.txt", []byte("Invoice\nFrom: PowerCo\nDate: 2025-03-01\nTotal: 50.00 EUR\nDue by: 2025-03-20\n"), nil)
 	if err != nil {
 		t.Fatal(err)

@@ -1,0 +1,293 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+package documents
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestSanitizeFolderPathSecurityAndDepth(t *testing.T) {
+	good := map[string]string{
+		"Cloud/AWS":                  "Cloud/AWS",
+		"  Infrastruktur/Cloud/AWS ": "Infrastruktur/Cloud/AWS",
+		"Handbuecher/Werkstatt":      "Handbuecher/Werkstatt",
+		"A/B/C/D":                    "A/B/C/D",
+		"Finanzen\\Steuer":           "Finanzen/Steuer",
+		"Caf\u00e9/R\u00e9sum\u00e9": "Caf\u00e9/R\u00e9sum\u00e9",
+		"R&D/Hardware_Specs":         "R&D/Hardware_Specs",
+		"":                           "",
+	}
+	for in, want := range good {
+		got, err := SanitizeFolderPath(in)
+		if err != nil || got != want {
+			t.Errorf("SanitizeFolderPath(%q) = (%q, %v), want (%q, nil)", in, got, err, want)
+		}
+	}
+	bad := []string{
+		"../etc",
+		"Cloud/../Secret",
+		"/etc/passwd",
+		"\\Windows\\System32",
+		"C:/Users/Alice",
+		".tona",
+		".TONA/sub",
+		"Cloud/.hidden",
+		"Inbox",
+		"INBOX/sub",
+		"CON/sub",
+		"Cloud/NUL",
+		"A/B/C/D/E",
+		"Cloud/\x00AWS",
+		"Cloud/AWS\nEvil",
+		"~/docs",
+	}
+	for _, in := range bad {
+		if got, err := SanitizeFolderPath(in); err == nil {
+			t.Errorf("SanitizeFolderPath(%q) unexpectedly accepted as %q", in, got)
+		}
+	}
+}
+
+func mustIngestMoved(t *testing.T, st *Store, name, body, folder string) Document {
+	t.Helper()
+	d, err := st.Ingest(context.Background(), name, []byte(body), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved, err := st.MoveDocument(d.ID, folder, "user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return moved
+}
+
+func TestHierarchicalFoldersCRUDAndRecursiveCounts(t *testing.T) {
+	st := mustOpen(t)
+	if path, err := st.CreateFolder("Projects/Workshop"); err != nil || path != "Projects/Workshop" {
+		t.Fatalf("CreateFolder failed: path=%q err=%v", path, err)
+	}
+	if _, err := os.Stat(filepath.Join(st.Root(), "Projects", "Workshop")); err != nil {
+		t.Fatalf("expected physical folder on disk: %v", err)
+	}
+	mustIngestMoved(t, st, "aws-mar.txt", "Invoice\nFrom: AWS\nDate: 2026-03-31\nTotal: 148.20 EUR\n", "Cloud/AWS")
+	mustIngestMoved(t, st, "azure-q1.txt", "Invoice\nFrom: Azure\nDate: 2026-03-28\nTotal: 89.50 EUR\n", "Cloud/Azure")
+
+	list, counts, err := st.List(Filter{View: "folder", Folder: "Cloud"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 2 || counts.Folders["Cloud"] != 2 || counts.Folders["Cloud/AWS"] != 1 || counts.Folders["Projects/Workshop"] != 0 {
+		t.Fatalf("unexpected folder list/counts: len=%d counts=%+v", len(list), counts.Folders)
+	}
+	if err := st.DeleteFolder("Cloud/AWS"); err == nil {
+		t.Fatal("expected deleting non-empty folder to fail")
+	}
+	if err := st.DeleteFolder("Projects/Workshop"); err != nil {
+		t.Fatalf("DeleteFolder empty failed: %v", err)
+	}
+	folders, err := st.Folders()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.Join(folders, ","), "Projects") {
+		t.Fatalf("deleted folder still listed: %v", folders)
+	}
+}
+
+func TestMoveDocumentLearnsFolderRuleAndUndoes(t *testing.T) {
+	st := mustOpen(t)
+	ctx := context.Background()
+
+	orig := []byte("Invoice April 2026\nFrom: Hetzner Online\nDate: 2026-04-02\nTotal: 38.90 EUR\n")
+	d1, err := st.Ingest(ctx, "hetzner-apr.txt", orig, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	origRel := d1.RelPath
+	moved, err := st.MoveDocument(d1.ID, "Cloud/Hetzner", "user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if moved.Folder != "Cloud/Hetzner" || !strings.HasPrefix(moved.RelPath, "Cloud/Hetzner/") {
+		t.Fatalf("MoveDocument did not relocate doc: %+v", moved)
+	}
+	gotBytes, _, err := st.FileBytes(d1.ID)
+	if err != nil || !bytes.Equal(gotBytes, orig) {
+		t.Fatalf("original file bytes altered after move: err=%v", err)
+	}
+
+	// Next upload from the same sender auto-sorts into Cloud/Hetzner via learned rule.
+	d2, err := st.Ingest(ctx, "hetzner-may.txt", []byte("Invoice May 2026\nFrom: Hetzner Online\nDate: 2026-05-02\nTotal: 41.20 EUR\n"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d2.Folder != "Cloud/Hetzner" || d2.State != StateFiled {
+		t.Fatalf("learned folder rule did not apply: folder=%q state=%q", d2.Folder, d2.State)
+	}
+
+	// Undo restores d1's previous folder and file path on disk.
+	undone, err := st.Undo(d1.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if undone.Folder != d1.Folder || undone.RelPath != origRel {
+		t.Fatalf("Undo did not restore folder/path: got (%q, %q), want (%q, %q)", undone.Folder, undone.RelPath, d1.Folder, origRel)
+	}
+}
+
+func TestManualAutoFilesAndSummaryAndScopeLeakGuard(t *testing.T) {
+	st := mustOpen(t)
+	ctx := context.Background()
+
+	// Seed one shared folder and one local-only private folder.
+	shared, err := st.Ingest(ctx, "aws.txt", []byte("Invoice\nFrom: AWS\nDate: 2026-03-31\nTotal: 100.00 EUR\n"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.MoveDocument(shared.ID, "Cloud/AWS", "user"); err != nil {
+		t.Fatal(err)
+	}
+	priv, err := st.Ingest(ctx, "secret.txt", []byte("Confidential medical diagnosis and doctor notes for 2026."), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SetScope(priv.ID, ScopeLocal, "chat-secret"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.MoveDocument(priv.ID, "Private/MedicalSecret", "user"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.UpdateSettings(Settings{AutoFileWhenSure: true, FilingPreferences: "Put manuals under Manuals/<Area>."}); err != nil {
+		t.Fatal(err)
+	}
+
+	fe := &fakeExtractor{resp: ExtractResponse{
+		DocType: "Manual",
+		Title:   "Helios-9 Compressor Manual",
+		Folder:  "Manuals/Workshop",
+		Summary: "Operating manual for Helios-9 compressor. Ambient range -10 C to +45 C; replace air filter every 500 hours.",
+		Fields:  map[string]string{},
+	}}
+	st.Extractor = fe
+
+	manual, err := st.Ingest(ctx, "helios-9-manual.txt", []byte("# Helios-9 Manual\nAmbient range -10 C to +45 C.\n"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if manual.State != StateFiled || manual.Folder != "Manuals/Workshop" || manual.Summary == "" {
+		t.Fatalf("manual without sender should auto-file with summary: %+v", manual)
+	}
+	joinedFolders := strings.Join(fe.got.KnownFolders, ",")
+	if !strings.Contains(joinedFolders, "Cloud/AWS") {
+		t.Fatalf("expected shared folder in KnownFolders, got %v", fe.got.KnownFolders)
+	}
+	if strings.Contains(joinedFolders, "MedicalSecret") {
+		t.Fatalf("scope=local folder leaked into KnownFolders: %v", fe.got.KnownFolders)
+	}
+	if fe.got.FilingPreferences != "Put manuals under Manuals/<Area>." {
+		t.Fatalf("expected filing preferences in ExtractRequest, got %q", fe.got.FilingPreferences)
+	}
+}
+
+type fakeReorganizer struct {
+	got  ReorgRequest
+	resp ReorgProposal
+	err  error
+}
+
+func (f *fakeReorganizer) Propose(_ context.Context, req ReorgRequest) (ReorgProposal, error) {
+	f.got = req
+	if f.err != nil {
+		return ReorgProposal{}, f.err
+	}
+	return f.resp, nil
+}
+
+func TestReorganizeProposeApplyUndoAndScopeIsolation(t *testing.T) {
+	st := mustOpen(t)
+	ctx := context.Background()
+
+	aws := mustIngestMoved(t, st, "aws.txt", "Invoice\nFrom: AWS\nDate: 2026-03-31\nTotal: 148.20 EUR\n", "Cloud/AWS")
+	mustIngestMoved(t, st, "tax.txt", "Tax Notice 2025\nFrom: Finanzamt\nDate: 2026-03-20\n", "Finance/Tax")
+	priv := mustIngestMoved(t, st, "priv.txt", "Private HR salary slip 2026\nFrom: HR\nDate: 2026-03-01\n", "Private/Salary")
+	_, _ = st.SetScope(priv.ID, ScopeLocal, "chat-hr")
+
+	prop, err := st.ProposeReorganize(ctx, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertReorgProposalClean(t, prop, aws.ID)
+	assertReorgRejectsUnsafe(t, st, priv.ID, aws.ID)
+	assertReorgApplyAndUndo(t, st, prop, aws)
+	assertReorganizerSkipsLocal(t, st, prop, priv.ID)
+}
+
+func assertReorgProposalClean(t *testing.T, prop ReorgProposal, awsID string) {
+	t.Helper()
+	if len(prop.Moves) != 1 || prop.Moves[0].DocID != awsID || prop.Moves[0].To != "Finance/Cloud/AWS" {
+		t.Fatalf("unexpected fallback proposal moves: %+v", prop)
+	}
+	for _, tf := range prop.ProposedTree {
+		if strings.Contains(tf.Path, "Salary") {
+			t.Fatalf("scope=local folder leaked into ProposedTree: %+v", prop.ProposedTree)
+		}
+	}
+}
+
+func assertReorgRejectsUnsafe(t *testing.T, st *Store, privID, awsID string) {
+	t.Helper()
+	if _, err := st.ApplyReorganize([]ReorgMove{{DocID: privID, To: "Public/Leaked"}}, ""); err == nil {
+		t.Fatal("expected ApplyReorganize to reject scope=local document")
+	}
+	if _, err := st.ApplyReorganize([]ReorgMove{{DocID: awsID, To: "../Escape"}}, ""); err == nil {
+		t.Fatal("expected ApplyReorganize to reject traversal path")
+	}
+}
+
+func assertReorgApplyAndUndo(t *testing.T, st *Store, prop ReorgProposal, aws Document) {
+	t.Helper()
+	applied, err := st.ApplyReorganize(prop.Moves, prop.Preferences)
+	if err != nil || applied.BatchID == "" || applied.MovedCount != 1 {
+		t.Fatalf("unexpected apply result: %+v err=%v", applied, err)
+	}
+	awsAfter, _ := st.Get(aws.ID)
+	if awsAfter.Folder != "Finance/Cloud/AWS" || !strings.HasPrefix(awsAfter.RelPath, "Finance/Cloud/AWS/") {
+		t.Fatalf("AWS doc not moved on apply: %+v", awsAfter)
+	}
+	if stAfter, _ := st.Settings(); stAfter.FilingPreferences == "" {
+		t.Fatal("expected preferences persisted on apply")
+	}
+	undone, err := st.UndoReorganize(applied.BatchID)
+	if err != nil || undone.MovedCount != 1 {
+		t.Fatalf("unexpected undo result: %+v err=%v", undone, err)
+	}
+	awsRestored, _ := st.Get(aws.ID)
+	if awsRestored.Folder != "Cloud/AWS" || awsRestored.RelPath != aws.RelPath {
+		t.Fatalf("AWS doc not restored after batch undo: got (%q, %q)", awsRestored.Folder, awsRestored.RelPath)
+	}
+	if _, err := st.UndoReorganize(applied.BatchID); err == nil {
+		t.Fatal("expected double undo of same batch to fail")
+	}
+}
+
+func assertReorganizerSkipsLocal(t *testing.T, st *Store, prop ReorgProposal, privID string) {
+	t.Helper()
+	fr := &fakeReorganizer{resp: prop}
+	st.Reorganizer = fr
+	if _, err := st.ProposeReorganize(context.Background(), "Keep flat", []string{"First pass"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range fr.got.Documents {
+		if d.ID == privID {
+			t.Fatalf("scope=local doc leaked to Reorganizer: %+v", fr.got.Documents)
+		}
+	}
+	if len(fr.got.Documents) != 2 {
+		t.Fatalf("expected 2 shared docs in ReorgRequest, got %d", len(fr.got.Documents))
+	}
+}

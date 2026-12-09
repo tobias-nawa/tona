@@ -33,6 +33,11 @@ func (s *api) documentRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/documents/rules", s.sessions.require(s.listDocumentRules))
 	mux.HandleFunc("POST /api/documents/rules", s.sessions.require(s.createDocumentRule))
 	mux.HandleFunc("DELETE /api/documents/rules/{id}", s.sessions.require(s.deleteDocumentRule))
+	mux.HandleFunc("POST /api/documents/folders", s.sessions.require(s.createDocumentFolder))
+	mux.HandleFunc("DELETE /api/documents/folders", s.sessions.require(s.deleteDocumentFolder))
+	mux.HandleFunc("POST /api/documents/reorganize/propose", s.sessions.require(s.proposeDocumentReorganize))
+	mux.HandleFunc("POST /api/documents/reorganize/apply", s.sessions.require(s.applyDocumentReorganize))
+	mux.HandleFunc("POST /api/documents/reorganize/undo", s.sessions.require(s.undoDocumentReorganize))
 	mux.HandleFunc("GET /api/documents/{id}", s.sessions.require(s.getDocument))
 	mux.HandleFunc("PATCH /api/documents/{id}", s.sessions.require(s.patchDocument))
 	mux.HandleFunc("PUT /api/documents/{id}", s.sessions.require(s.patchDocument))
@@ -60,10 +65,16 @@ func (s *api) listDocuments(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	docs, counts, err := s.cfg.Documents.List(documents.Filter{
 		View:    q.Get("view"),
+		Folder:  q.Get("folder"),
 		DocType: q.Get("type"),
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "store_error", "Could not read documents.")
+		return
+	}
+	folders, err := s.cfg.Documents.Folders()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "store_error", "Could not read document folders.")
 		return
 	}
 	st, err := s.cfg.Documents.Settings()
@@ -74,6 +85,7 @@ func (s *api) listDocuments(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"documents": docs,
 		"counts":    counts,
+		"folders":   folders,
 		"settings":  st,
 	})
 }
@@ -166,6 +178,8 @@ func (s *api) patchDocument(w http.ResponseWriter, r *http.Request) {
 		Title     *string           `json:"title"`
 		Sender    *string           `json:"sender"`
 		DocType   *string           `json:"doc_type"`
+		Folder    *string           `json:"folder"`
+		Summary   *string           `json:"summary"`
 		DocDate   *string           `json:"doc_date"`
 		Amount    *string           `json:"amount"`
 		Currency  *string           `json:"currency"`
@@ -181,6 +195,8 @@ func (s *api) patchDocument(w http.ResponseWriter, r *http.Request) {
 		Title:    body.Title,
 		Sender:   body.Sender,
 		DocType:  body.DocType,
+		Folder:   body.Folder,
+		Summary:  body.Summary,
 		DocDate:  body.DocDate,
 		Amount:   body.Amount,
 		Currency: body.Currency,
@@ -255,8 +271,9 @@ func (s *api) updateDocumentSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		AutoFileWhenSure *bool     `json:"auto_file_when_sure"`
-		WatchFolders     *[]string `json:"watch_folders"`
+		AutoFileWhenSure  *bool     `json:"auto_file_when_sure"`
+		WatchFolders      *[]string `json:"watch_folders"`
+		FilingPreferences *string   `json:"filing_preferences"`
 	}
 	if !readJSON(w, r, &body) {
 		return
@@ -271,6 +288,9 @@ func (s *api) updateDocumentSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.WatchFolders != nil {
 		cur.WatchFolders = *body.WatchFolders
+	}
+	if body.FilingPreferences != nil {
+		cur.FilingPreferences = *body.FilingPreferences
 	}
 	st, err := s.cfg.Documents.UpdateSettings(cur)
 	if err != nil {

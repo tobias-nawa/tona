@@ -220,7 +220,7 @@ def test_theme_controls_and_views(env) -> None:
     page.wait_for_selector("#doc-rows .doc-row", timeout=WAIT)
     page.locator("#doc-rows .doc-row", has_text="Electricity Invoice").click()
     page.wait_for_selector("#doc-detail-body:not([hidden])", timeout=WAIT)
-    page.focus("#doc-f-amount")
+    page.focus("#doc-chat-input")
     _no_hscroll(page, "dark-documents")
     if env.phone:
         page.click("#doc-back")

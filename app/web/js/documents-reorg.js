@@ -1,0 +1,158 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// Inline full-pane Reorganize workspace (replaces center + right panes while keeping the live folder tree visible).
+import { docsApi } from "./api.js";
+import { FOLDER_ICON, el, svgIcon } from "./documents-meta.js";
+
+const $ = (id) => document.getElementById(id);
+
+export class DocumentsReorg {
+  constructor(cb) {
+    this.cb = cb; // { onClose(), onApplied(res), onNotice(msg) }
+    this.proposal = null;
+    this.history = [];
+    this.loading = false;
+    this.wire();
+  }
+
+  wire() {
+    $("doc-reorg-cancel")?.addEventListener("click", () => this.cb.onClose());
+    $("doc-reorg-apply")?.addEventListener("click", () => this.apply());
+    $("doc-reorg-form")?.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const input = $("doc-reorg-input");
+      const text = input?.value.trim() || "";
+      if (!text || this.loading) return;
+      input.value = "";
+      this.history.push(text);
+      this.propose(text);
+    });
+  }
+
+  async open() {
+    this.history = [];
+    this.proposal = null;
+    const input = $("doc-reorg-input");
+    if (input) input.value = "";
+    await this.propose("");
+  }
+
+  async propose(instruction) {
+    this.loading = true;
+    this.setBusy(true);
+    $("doc-reorg-note").textContent = "Analyzing your folder structure…";
+    $("doc-reorg-tree").replaceChildren();
+    try {
+      this.proposal = await docsApi.reorgPropose(instruction, this.history);
+      this.renderProposal();
+    } catch (err) {
+      $("doc-reorg-note").textContent = err.message || "Could not generate a reorganization proposal.";
+    } finally {
+      this.loading = false;
+      this.setBusy(false);
+    }
+  }
+
+  setBusy(on) {
+    const apply = $("doc-reorg-apply");
+    const sendBtn = $("doc-reorg-send");
+    const inp = $("doc-reorg-input");
+    if (apply) apply.disabled = on || !this.proposal;
+    if (sendBtn) sendBtn.disabled = on;
+    if (inp) inp.disabled = on;
+  }
+
+  renderProposal() {
+    const prop = this.proposal;
+    if (!prop) return;
+    $("doc-reorg-note").textContent = prop.explanation || "Proposed folder tree:";
+    const movesCount = (prop.moves || []).length;
+    $("doc-reorg-cap").textContent = movesCount
+      ? `Proposed folder tree (${movesCount} ${movesCount === 1 ? "document" : "documents"} moved)`
+      : "Proposed folder tree (no files moved; preference saved for future uploads)";
+
+    const hist = $("doc-reorg-history");
+    hist.replaceChildren();
+    hist.hidden = this.history.length === 0;
+    for (const turn of this.history) {
+      hist.append(el("div", "doc-chat-q", turn));
+    }
+
+    const host = $("doc-reorg-tree");
+    host.replaceChildren();
+    const tree = buildProposedHierarchy(prop.proposed_tree || []);
+    if (tree.children.size === 0) {
+      host.append(el("p", "muted", "No shared documents to reorganize yet."));
+      return;
+    }
+    renderProposedNodes(tree, host);
+  }
+
+  async apply() {
+    if (!this.proposal || this.loading) return;
+    this.loading = true;
+    this.setBusy(true);
+    try {
+      const res = await docsApi.reorgApply(this.proposal.moves || [], this.proposal.preferences || "");
+      this.cb.onApplied(res);
+    } catch (err) {
+      this.cb.onNotice(err.message);
+    } finally {
+      this.loading = false;
+      this.setBusy(false);
+    }
+  }
+}
+
+function buildProposedHierarchy(folders) {
+  const root = { name: "", path: "", isNew: false, count: 0, docs: [], children: new Map() };
+  for (const f of folders) {
+    const parts = (f.path || "").split("/").filter(Boolean);
+    let node = root;
+    let acc = "";
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      acc = acc ? `${acc}/${part}` : part;
+      if (!node.children.has(part)) {
+        node.children.set(part, { name: part, path: acc, isNew: false, count: 0, docs: [], children: new Map() });
+      }
+      node = node.children.get(part);
+      if (i === parts.length - 1) {
+        node.isNew = Boolean(f.is_new);
+        node.count = Number(f.count || 0);
+        node.docs = f.docs || [];
+      }
+    }
+  }
+  return root;
+}
+
+function renderProposedNodes(node, container) {
+  const kids = [...node.children.values()].sort((a, b) => a.name.localeCompare(b.name));
+  for (const child of kids) {
+    const wrap = document.createElement("div");
+    const row = el("div", child.isNew ? "doc-rt-folder is-new" : "doc-rt-folder");
+    row.append(svgIcon(FOLDER_ICON), el("span", "", child.name), el("span", "doc-tree-count", String(child.count)));
+    if (child.isNew) {
+      row.append(el("span", "doc-rt-badge", "New"));
+    }
+    wrap.append(row);
+
+    const sub = el("div", "doc-rt-children");
+    renderProposedNodes(child, sub);
+    for (const d of child.docs) {
+      const dr = el("div", d.moved ? "doc-rt-doc is-moved" : "doc-rt-doc");
+      dr.append(el("span", "", d.title));
+      if (d.moved && d.from) {
+        dr.append(el("span", "doc-rt-from", `from ${d.from}`));
+      } else if (d.moved) {
+        dr.append(el("span", "doc-rt-from", "new location"));
+      }
+      sub.append(dr);
+    }
+    if (sub.childNodes.length) {
+      wrap.append(sub);
+    }
+    container.append(wrap);
+  }
+}

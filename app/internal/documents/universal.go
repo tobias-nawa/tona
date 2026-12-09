@@ -246,7 +246,7 @@ func parseTabularODS(data []byte) ([][]string, error) {
 	return nil, errors.New("ods contains no data rows")
 }
 
-func applyPatch(d *Document, p FieldPatch) {
+func applyPatch(d *Document, p FieldPatch) error {
 	if p.Title != nil {
 		d.Title = strings.TrimSpace(*p.Title)
 	}
@@ -255,6 +255,16 @@ func applyPatch(d *Document, p FieldPatch) {
 	}
 	if p.DocType != nil && strings.TrimSpace(*p.DocType) != "" {
 		d.DocType = strings.TrimSpace(*p.DocType)
+	}
+	if p.Folder != nil {
+		clean, err := SanitizeFolderPath(*p.Folder)
+		if err != nil {
+			return err
+		}
+		d.Folder = clean
+	}
+	if p.Summary != nil {
+		d.Summary = trimSummary(*p.Summary)
 	}
 	if p.DocDate != nil {
 		d.DocDate = strings.TrimSpace(*p.DocDate)
@@ -274,4 +284,5 @@ func applyPatch(d *Document, p FieldPatch) {
 	if p.HasUncert {
 		d.Uncertain = cleanList(p.Uncertain)
 	}
+	return nil
 }

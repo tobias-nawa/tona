@@ -68,13 +68,12 @@ func (s *Store) execTextSearch(plan QueryPlan, search TextSearcher) (QueryResult
 		return res, nil
 	}
 	for _, h := range hits {
-		var sj json.RawMessage
-		if raw := s.lookupStructuredJSON(h.DocID); len(raw) > 0 {
-			sj = raw
-		}
+		folder, summary, sj := s.lookupDocQueryMeta(h.DocID)
 		res.Rows = append(res.Rows, QueryResultRow{
 			DocID:          h.DocID,
 			Title:          h.Title,
+			Folder:         folder,
+			Summary:        summary,
 			Page:           h.Page,
 			Snippet:        h.Snippet,
 			StructuredJSON: sj,
@@ -243,7 +242,7 @@ func (s *Store) fetchFieldRows(where string, args []any, limit int) ([]QueryResu
 
 func (s *Store) fetchDocRows(where string, args []any, limit int) ([]QueryResultRow, error) {
 	qArgs := append(append([]any{}, args...), limit)
-	rows, err := s.db.Query(`SELECT d.id, d.title, d.doc_type, d.sender, d.doc_date, d.amount, d.currency, d.structured_json
+	rows, err := s.db.Query(`SELECT d.id, d.title, d.doc_type, d.folder, d.summary, d.sender, d.doc_date, d.amount, d.currency, d.structured_json
 		FROM documents d `+where+` ORDER BY d.doc_date ASC, d.id ASC LIMIT ?`, qArgs...)
 	if err != nil {
 		return nil, err
@@ -253,7 +252,7 @@ func (s *Store) fetchDocRows(where string, args []any, limit int) ([]QueryResult
 	for rows.Next() {
 		var r QueryResultRow
 		var sj string
-		if err := rows.Scan(&r.DocID, &r.Title, &r.DocType, &r.Sender, &r.DocDate, &r.Value, &r.Currency, &sj); err != nil {
+		if err := rows.Scan(&r.DocID, &r.Title, &r.DocType, &r.Folder, &r.Summary, &r.Sender, &r.DocDate, &r.Value, &r.Currency, &sj); err != nil {
 			return nil, err
 		}
 		r.Page = 1
@@ -267,12 +266,12 @@ func (s *Store) fetchDocRows(where string, args []any, limit int) ([]QueryResult
 	return out, rows.Err()
 }
 
-func (s *Store) lookupStructuredJSON(docID string) json.RawMessage {
-	var sj string
-	if err := s.db.QueryRow(`SELECT structured_json FROM documents WHERE id = ?`, docID).Scan(&sj); err != nil {
-		return nil
+func (s *Store) lookupDocQueryMeta(docID string) (string, string, json.RawMessage) {
+	var folder, summary, sj string
+	if err := s.db.QueryRow(`SELECT folder, summary, structured_json FROM documents WHERE id = ?`, docID).Scan(&folder, &summary, &sj); err != nil {
+		return "", "", nil
 	}
-	return NormalizeStructuredJSON([]byte(sj))
+	return folder, summary, NormalizeStructuredJSON([]byte(sj))
 }
 
 func buildLineItemWhere(f QueryFilter) (string, []any) {

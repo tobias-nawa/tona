@@ -24,6 +24,8 @@ CREATE TABLE IF NOT EXISTS documents (
 	title TEXT NOT NULL DEFAULT '',
 	sender TEXT NOT NULL DEFAULT '',
 	doc_type TEXT NOT NULL DEFAULT 'Other',
+	folder TEXT NOT NULL DEFAULT '',
+	summary TEXT NOT NULL DEFAULT '',
 	doc_date TEXT NOT NULL DEFAULT '',
 	amount TEXT NOT NULL DEFAULT '',
 	currency TEXT NOT NULL DEFAULT '',
@@ -116,18 +118,58 @@ CREATE TABLE IF NOT EXISTS document_rules (
 	match_text TEXT NOT NULL DEFAULT '',
 	set_doc_type TEXT NOT NULL DEFAULT '',
 	set_sender TEXT NOT NULL DEFAULT '',
+	set_folder TEXT NOT NULL DEFAULT '',
 	add_tags_json TEXT NOT NULL DEFAULT '[]',
 	hit_count INTEGER NOT NULL DEFAULT 0,
 	created_at TEXT NOT NULL,
 	updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_doc_rules_sender ON document_rules(match_sender);
+CREATE TABLE IF NOT EXISTS document_folders (
+	path TEXT PRIMARY KEY,
+	created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS document_reorg_batches (
+	id TEXT PRIMARY KEY,
+	preferences TEXT NOT NULL DEFAULT '',
+	prev_preferences TEXT NOT NULL DEFAULT '',
+	moves_json TEXT NOT NULL DEFAULT '[]',
+	created_at TEXT NOT NULL,
+	undone_at TEXT NOT NULL DEFAULT ''
+);
 `
 
-// ensureDocumentColumns safely upgrades existing documents.db files created before Stage 3a.
+// ensureDocumentColumns safely upgrades existing documents.db files created before newer releases.
 func ensureDocumentColumns(db *sql.DB) error {
+	if err := ensureTableColumns(db, "documents", [][2]string{
+		{"folder", "TEXT NOT NULL DEFAULT ''"},
+		{"summary", "TEXT NOT NULL DEFAULT ''"},
+		{"deadline_calc", "TEXT NOT NULL DEFAULT ''"},
+		{"line_sum_error", "TEXT NOT NULL DEFAULT ''"},
+		{"ocr_status", "TEXT NOT NULL DEFAULT ''"},
+		{"paired_file", "TEXT NOT NULL DEFAULT ''"},
+		{"duplicate_of", "TEXT NOT NULL DEFAULT ''"},
+		{"duplicate_kind", "TEXT NOT NULL DEFAULT ''"},
+		{"duplicate_score", "REAL NOT NULL DEFAULT 0"},
+		{"text_simhash", "TEXT NOT NULL DEFAULT ''"},
+		{"structured_json", "TEXT NOT NULL DEFAULT '{}'"},
+		{"scope", "TEXT NOT NULL DEFAULT 'shared'"},
+		{"scope_owner", "TEXT NOT NULL DEFAULT ''"},
+	}); err != nil {
+		return err
+	}
+	if err := ensureTableColumns(db, "document_rules", [][2]string{
+		{"set_folder", "TEXT NOT NULL DEFAULT ''"},
+	}); err != nil {
+		return err
+	}
+	_, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_documents_folder ON documents(folder)`)
+	return err
+}
+
+func ensureTableColumns(db *sql.DB, table string, extras [][2]string) error {
 	have := map[string]bool{}
-	rows, err := db.Query(`PRAGMA table_info(documents)`)
+	rows, err := db.Query(`PRAGMA table_info(` + table + `)`)
 	if err != nil {
 		return err
 	}
@@ -141,22 +183,9 @@ func ensureDocumentColumns(db *sql.DB) error {
 		}
 	}
 	_ = rows.Close()
-	extras := [][2]string{
-		{"deadline_calc", "TEXT NOT NULL DEFAULT ''"},
-		{"line_sum_error", "TEXT NOT NULL DEFAULT ''"},
-		{"ocr_status", "TEXT NOT NULL DEFAULT ''"},
-		{"paired_file", "TEXT NOT NULL DEFAULT ''"},
-		{"duplicate_of", "TEXT NOT NULL DEFAULT ''"},
-		{"duplicate_kind", "TEXT NOT NULL DEFAULT ''"},
-		{"duplicate_score", "REAL NOT NULL DEFAULT 0"},
-		{"text_simhash", "TEXT NOT NULL DEFAULT ''"},
-		{"structured_json", "TEXT NOT NULL DEFAULT '{}'"},
-		{"scope", "TEXT NOT NULL DEFAULT 'shared'"},
-		{"scope_owner", "TEXT NOT NULL DEFAULT ''"},
-	}
 	for _, col := range extras {
 		if !have[col[0]] {
-			if _, err := db.Exec(`ALTER TABLE documents ADD COLUMN ` + col[0] + ` ` + col[1]); err != nil {
+			if _, err := db.Exec(`ALTER TABLE ` + table + ` ADD COLUMN ` + col[0] + ` ` + col[1]); err != nil {
 				return err
 			}
 		}
@@ -170,13 +199,13 @@ func (s *Store) insertDoc(d Document) error {
 	scope := d.EffectiveScope()
 	_, err := s.db.Exec(`INSERT INTO documents(
 		id, state, error_reason, orig_name, rel_path, sha256, size_bytes, mime,
-		title, sender, doc_type, doc_date, amount, currency, deadline, deadline_calc,
+		title, sender, doc_type, folder, summary, doc_date, amount, currency, deadline, deadline_calc,
 		line_sum_error, ocr_status, paired_file,
 		duplicate_of, duplicate_kind, duplicate_score, text_simhash,
 		tags_json, uncertain_json, pages_json, structured_json, scope, scope_owner, version, created_at, updated_at
-	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		d.ID, d.State, d.ErrorReason, d.OrigName, d.RelPath, d.SHA256, d.SizeBytes, d.Mime,
-		d.Title, d.Sender, d.DocType, d.DocDate, d.Amount, d.Currency, d.Deadline, d.DeadlineCalc,
+		d.Title, d.Sender, d.DocType, d.Folder, d.Summary, d.DocDate, d.Amount, d.Currency, d.Deadline, d.DeadlineCalc,
 		d.LineSumError, d.OCRStatus, d.PairedFile,
 		d.DuplicateOf, d.DuplicateKind, d.DuplicateScore, d.textSimHash,
 		tags, uncert, pages, structJSON, scope, d.ScopeOwner, d.Version, d.CreatedAt, d.UpdatedAt)
@@ -192,12 +221,12 @@ func saveDocExec(ex dbExecer, d Document) error {
 	structJSON := structuredJSONForDB(d.StructuredJSON)
 	scope := d.EffectiveScope()
 	res, err := ex.Exec(`UPDATE documents SET
-		state=?, error_reason=?, rel_path=?, title=?, sender=?, doc_type=?, doc_date=?,
+		state=?, error_reason=?, rel_path=?, title=?, sender=?, doc_type=?, folder=?, summary=?, doc_date=?,
 		amount=?, currency=?, deadline=?, deadline_calc=?,
 		line_sum_error=?, ocr_status=?, paired_file=?,
 		duplicate_of=?, duplicate_kind=?, duplicate_score=?, text_simhash=?,
 		tags_json=?, uncertain_json=?, pages_json=?, structured_json=?, scope=?, scope_owner=?, version=?, updated_at=? WHERE id=?`,
-		d.State, d.ErrorReason, d.RelPath, d.Title, d.Sender, d.DocType, d.DocDate,
+		d.State, d.ErrorReason, d.RelPath, d.Title, d.Sender, d.DocType, d.Folder, d.Summary, d.DocDate,
 		d.Amount, d.Currency, d.Deadline, d.DeadlineCalc,
 		d.LineSumError, d.OCRStatus, d.PairedFile,
 		d.DuplicateOf, d.DuplicateKind, d.DuplicateScore, d.textSimHash,

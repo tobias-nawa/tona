@@ -1,216 +1,132 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Rules & retention dialog for the Documents tab (#280, #283).
-import { docsApi } from "./api.js";
+// Shared DOM/SVG helpers, folder-tree builder, line items table, and cited-page focus for Documents.
 
+const SVG_NS = "http://www.w3.org/2000/svg";
 const $ = (id) => document.getElementById(id);
 
-const RULE_TYPES = ["Invoice", "Tax", "Contract", "Letter", "Insurance", "Health", "Receipt", "Other"];
+export function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
 
-export class DocRulesDialog {
-  constructor(onChanged) {
-    this.onChanged = onChanged;
-    this.policies = [];
-    this.dialog = $("doc-rules-dialog");
-    this.wire();
+export function svgIcon(paths, cls = "ic ic-sm") {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", cls);
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("aria-hidden", "true");
+  for (const d of paths) {
+    const p = document.createElementNS(SVG_NS, "path");
+    p.setAttribute("d", d);
+    svg.append(p);
   }
+  return svg;
+}
 
-  wire() {
-    $("doc-rules-open").addEventListener("click", () => this.open());
-    $("doc-rules-close").addEventListener("click", () => this.dialog.close());
-    $("doc-rule-form").addEventListener("submit", (ev) => this.addRule(ev));
-    $("doc-retention-save").addEventListener("click", () => this.saveRetention());
-    const sel = $("doc-rule-type");
-    sel.replaceChildren();
-    for (const t of RULE_TYPES) {
-      const opt = document.createElement("option");
-      opt.value = t;
-      opt.textContent = t;
-      sel.append(opt);
+export const FOLDER_ICON = ["M2.5 4.5a1.5 1.5 0 0 1 1.5-1.5h3l1.5 1.5H12a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5H4a1.5 1.5 0 0 1-1.5-1.5v-7.5Z"];
+export const CHEVRON_ICON = ["M4 6l4 4 4-4"];
+
+export function formatFolderLabel(folder) {
+  return folder ? folder.replaceAll("/", " / ") : "Unsorted";
+}
+
+export function docNeedsAttention(d) {
+  if (!d) return false;
+  if (d.state === "failed" || d.duplicate_of || d.line_sum_error) return true;
+  if ((d.uncertain || []).includes("ocr")) return true;
+  const ocr = (d.ocr_status || "").toLowerCase();
+  return Boolean(ocr) && !ocr.includes("completed");
+}
+
+export function buildFolderTreeData(folders, folderCounts) {
+  const root = { name: "", path: "", children: new Map(), count: 0 };
+  for (const full of folders || []) {
+    const parts = full.split("/").filter(Boolean);
+    let node = root;
+    let acc = "";
+    for (const part of parts) {
+      acc = acc ? `${acc}/${part}` : part;
+      if (!node.children.has(part)) {
+        node.children.set(part, {
+          name: part,
+          path: acc,
+          children: new Map(),
+          count: Number(folderCounts?.[acc] || 0),
+        });
+      }
+      node = node.children.get(part);
     }
   }
-
-  notice(msg) {
-    const n = $("doc-rules-notice");
-    n.textContent = msg || "";
-    n.hidden = !msg;
-  }
-
-  async open() {
-    this.notice("");
-    if (!this.dialog.open) this.dialog.showModal();
-    await this.load();
-  }
-
-  async load() {
-    try {
-      const [rulesRes, retRes] = await Promise.all([docsApi.rules(), docsApi.retention()]);
-      this.renderRules(rulesRes.rules || []);
-      this.policies = retRes.policies || [];
-      this.renderRetention(this.policies);
-    } catch (err) {
-      this.notice(err.message);
-    }
-  }
-
-  renderRules(rules) {
-    const ul = $("doc-rules-list");
-    ul.replaceChildren();
-    if (!rules.length) {
-      const li = document.createElement("li");
-      li.className = "muted small";
-      li.textContent = "No rules yet. Edit a document's sender, type, or tags to create one automatically.";
-      ul.append(li);
-      return;
-    }
-    for (const r of rules) {
-      const li = document.createElement("li");
-      li.className = "doc-rule-item";
-      const span = document.createElement("span");
-      span.textContent = r.summary || r.match_sender;
-      const del = document.createElement("button");
-      del.type = "button";
-      del.className = "doc-btn";
-      del.textContent = "Delete";
-      del.addEventListener("click", async () => {
-        try {
-          await docsApi.deleteRule(r.id);
-          await this.load();
-        } catch (err) {
-          this.notice(err.message);
-        }
-      });
-      li.append(span, del);
-      ul.append(li);
-    }
-  }
-
-  renderRetention(policies) {
-    const box = $("doc-retention-list");
-    box.replaceChildren();
-    for (const p of policies) {
-      const row = document.createElement("div");
-      row.className = "doc-ret-row";
-      const lbl = document.createElement("span");
-      lbl.textContent = p.doc_type;
-      const inp = document.createElement("input");
-      inp.type = "number";
-      inp.min = "0";
-      inp.max = "100";
-      inp.value = String(p.years);
-      inp.dataset.docType = p.doc_type;
-      inp.setAttribute("aria-label", `${p.doc_type} retention years`);
-      const note = document.createElement("span");
-      note.className = "muted small";
-      note.textContent = p.note || "";
-      row.append(lbl, inp, note);
-      box.append(row);
-    }
-  }
-
-  async addRule(ev) {
-    ev.preventDefault();
-    const matchSender = $("doc-rule-match").value.trim();
-    const setDocType = $("doc-rule-type").value;
-    const addTags = $("doc-rule-tags").value.split(",").map((s) => s.trim()).filter(Boolean);
-    if (!matchSender) {
-      this.notice("Enter a sender name to match.");
-      return;
-    }
-    try {
-      this.notice("");
-      await docsApi.createRule({ match_sender: matchSender, set_doc_type: setDocType, set_sender: matchSender, add_tags: addTags });
-      $("doc-rule-match").value = "";
-      $("doc-rule-tags").value = "";
-      await this.load();
-    } catch (err) {
-      this.notice(err.message);
-    }
-  }
-
-  async saveRetention() {
-    const inputs = [...$("doc-retention-list").querySelectorAll("input[data-doc-type]")];
-    const next = inputs.map((inp) => {
-      const orig = this.policies.find((p) => p.doc_type === inp.dataset.docType);
-      return { doc_type: inp.dataset.docType, years: Math.max(0, Number(inp.value) || 0), note: orig?.note || "" };
-    });
-    try {
-      this.notice("");
-      await docsApi.updateRetention(next);
-      this.dialog.close();
-      if (this.onChanged) await this.onChanged();
-    } catch (err) {
-      this.notice(err.message);
-    }
-  }
+  return root;
 }
 
 export function renderLineItems(doc) {
   const errEl = $("doc-line-sum-err");
-  errEl.textContent = doc.line_sum_error || "";
-  errEl.hidden = !doc.line_sum_error;
+  if (errEl) {
+    errEl.textContent = doc.line_sum_error || "";
+    errEl.hidden = !doc.line_sum_error;
+  }
   const box = $("doc-line-items");
+  if (!box) return false;
   const items = doc.line_items || [];
   if (!items.length) {
     box.replaceChildren();
     box.hidden = true;
-    return;
+    return false;
   }
   box.hidden = false;
   box.replaceChildren();
-  const head = document.createElement("div");
-  head.className = "doc-lines-head";
-  const label = document.createElement("span");
-  label.textContent = `Line items (${items.length})`;
-  const badge = document.createElement("span");
-  badge.className = doc.line_sum_error ? "doc-sum-err" : "doc-sum-ok";
-  badge.textContent = doc.line_sum_error ? "Sum mismatch" : "Sum verified";
+  const head = el("div", "doc-lines-head");
+  const label = el("span", "", `Extracted line items (${items.length})`);
+  const badge = el("span", doc.line_sum_error ? "doc-sum-err" : "doc-sum-ok", doc.line_sum_error ? "Sum mismatch" : "Sum verified");
   head.append(label, badge);
   box.append(head, buildLineItemsTable(items));
+  return true;
 }
 
 function buildLineItemsTable(items) {
-  const tbl = document.createElement("table");
-  tbl.className = "doc-lines-table";
+  const tbl = el("table", "doc-lines-table");
   const thead = document.createElement("thead");
   const hr = document.createElement("tr");
-  for (const [txt, cls] of [["Service", ""], ["Region", ""], ["Type", ""], ["Amount", "num"], ["Page", "num"]]) {
-    const th = document.createElement("th");
-    th.textContent = txt;
-    if (cls) th.className = cls;
-    hr.append(th);
+  for (const [txt, cls] of [["Description", ""], ["Region", ""], ["Amount", "num"], ["Page", "num"]]) {
+    hr.append(el("th", cls, txt));
   }
   thead.append(hr);
   const tbody = document.createElement("tbody");
   for (const it of items.slice(0, 100)) {
-    tbody.append(buildLineItemRow(it));
+    const tr = document.createElement("tr");
+    const desc = [it.service, it.cost_type].filter(Boolean).join(" · ") || "Item";
+    const amt = `${Number(it.amount || 0).toFixed(2)} ${it.currency || ""}`.trim();
+    for (const [val, cls] of [[desc, ""], [it.region || "", ""], [amt, "num"], [`p.${it.page || 1}`, "num"]]) {
+      tr.append(el("td", cls, val));
+    }
+    tbody.append(tr);
   }
   tbl.append(thead, tbody);
   return tbl;
 }
 
-// focusCitedPage scrolls the cited document page card into view inside the Documents detail pane (#639).
-export function focusCitedPage(box, page) {
-  if (!box || !page) {
-    return;
+export function buildRowRightCue(d, amt) {
+  if (d.duplicate_of) return el("span", "doc-row-meta-right is-accent", "Duplicate");
+  if (d.state === "failed") return el("span", "doc-row-meta-right is-danger", "Failed");
+  if (d.line_sum_error) return el("span", "doc-row-meta-right is-accent", "Sum mismatch");
+  if (docNeedsAttention(d)) return el("span", "doc-row-meta-right is-accent", "Needs attention");
+  if (d.deadline) {
+    const days = Math.floor((Date.parse(`${d.deadline}T00:00:00Z`) - Date.now()) / 86400000);
+    const cls = days < 0 ? "doc-row-meta-right mono is-danger" : days <= 14 ? "doc-row-meta-right mono is-accent" : "doc-row-meta-right mono";
+    return el("span", cls, `Due ${d.deadline}`);
   }
-  const target = box.querySelector(`.doc-page[data-page="${Number(page)}"]`) || box.querySelector(".doc-page");
-  if (!target || typeof target.scrollIntoView !== "function") {
-    return;
-  }
-  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
-  target.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "nearest" });
+  if (d.doc_date && amt) return el("span", "doc-row-meta-right mono", d.doc_date);
+  return null;
 }
 
-function buildLineItemRow(it) {
-  const tr = document.createElement("tr");
-  const amt = `${Number(it.amount || 0).toFixed(2)} ${it.currency || ""}`.trim();
-  const cells = [[it.service || "", ""], [it.region || "", ""], [it.cost_type || "", ""], [amt, "num"], [`p.${it.page || 1}`, "num"]];
-  for (const [val, cls] of cells) {
-    const td = document.createElement("td");
-    td.textContent = val;
-    if (cls) td.className = cls;
-    tr.append(td);
-  }
-  return tr;
+// focusCitedPage scrolls the cited document page card into view inside the Documents detail pane (#639).
+export function focusCitedPage(box, page) {
+  if (!box || !page) return;
+  const target = box.querySelector(`.doc-page[data-page="${Number(page)}"]`) || box.querySelector(".doc-page");
+  if (!target || typeof target.scrollIntoView !== "function") return;
+  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+  target.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "nearest" });
 }

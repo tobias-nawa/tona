@@ -228,7 +228,7 @@ func TestModelExtractorStructuredRequestAndFallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if doc2.State != StateNeedsYou || doc2.Sender != "Acme" || doc2.Amount != "55.00" {
+	if doc2.State != StateFiled || doc2.Sender != "Acme" || doc2.Amount != "55.00" {
 		t.Fatalf("heuristic fallback failed: %+v", doc2)
 	}
 }

@@ -4,7 +4,6 @@ package documents
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -142,8 +141,13 @@ func (s *Store) persistProcessed(d *Document, items []LineItem, summary string) 
 
 func (s *Store) shouldAutoFile(d Document) bool {
 	st, err := s.Settings()
-	return err == nil && st.AutoFileWhenSure && len(d.Uncertain) == 0 &&
-		d.DuplicateOf == "" && d.LineSumError == "" && allFieldsGrounded(d.Fields)
+	if err != nil || !st.AutoFileWhenSure {
+		return false
+	}
+	if DocNeedsAttention(d) || !allFieldsGrounded(d.Fields) {
+		return false
+	}
+	return d.Folder != "" || d.DocType != "Other"
 }
 
 func (s *Store) failDoc(d Document, err error) (Document, error) {
@@ -170,9 +174,16 @@ func (s *Store) applyExtraction(ctx context.Context, d *Document, fullText strin
 	d.DeadlineCalc = ""
 	d.DuplicateOf, d.DuplicateKind, d.DuplicateScore = "", "", 0
 
+	knownFolders := s.KnownFolders(40)
+	st, _ := s.Settings()
 	if s.Extractor != nil && strings.TrimSpace(fullText) != "" && !extract.IsArchive(d.OrigName) {
 		if resp, err := s.Extractor.Extract(ctx, ExtractRequest{
-			OrigName: d.OrigName, Pages: d.Pages, Schemas: schemas, KnownSenders: s.KnownSenders(20),
+			OrigName:          d.OrigName,
+			Pages:             d.Pages,
+			Schemas:           schemas,
+			KnownSenders:      s.KnownSenders(20),
+			KnownFolders:      knownFolders,
+			FilingPreferences: st.FilingPreferences,
 		}); err == nil {
 			source = "model"
 			applyModelResponse(d, resp, fullText, &raw)
@@ -184,6 +195,12 @@ func (s *Store) applyExtraction(ctx context.Context, d *Document, fullText strin
 		}
 	}
 	s.applyLearnedRules(d, raw, fullText)
+	if d.Folder == "" {
+		d.Folder = proposeFolder(d.OrigName, d.DocType, firstNonEmpty(raw["sender"], raw["office"], raw["party"], d.Sender), fullText, knownFolders)
+	}
+	if d.Summary == "" {
+		d.Summary = proposeSummary(d.DocType, d.Title, fullText)
+	}
 
 	calc, hasCalc := ComputeDeadline(d.DocType, firstNonEmpty(raw["date"], raw["start_date"], d.DocDate), fullText)
 	if hasCalc {
@@ -211,8 +228,16 @@ func applyModelResponse(d *Document, resp ExtractResponse, fullText string, raw 
 	} else {
 		d.Title = fallbackDocTitle(d.OrigName, fullText)
 	}
-	if tags := filterExtractedTags(resp.Tags); len(tags) > 0 {
-		d.Tags = tags
+	if resp.Folder != "" {
+		if clean, err := SanitizeFolderPath(resp.Folder); err == nil && clean != "" {
+			d.Folder = clean
+		}
+	}
+	if resp.Summary != "" {
+		d.Summary = trimSummary(resp.Summary)
+	}
+	if resp.Tags != nil {
+		d.Tags = filterExtractedTags(resp.Tags)
 	}
 	if len(resp.Fields) > 0 {
 		*raw = resp.Fields
@@ -322,163 +347,4 @@ func (s *Store) indexDoc(d Document) {
 	rev := fmt.Sprintf("%d:%s", d.Version, d.UpdatedAt)
 	pages := pageStringsWithMeta(d.OrigName, d.Pages, d.StructuredJSON)
 	_ = s.Index.IndexDocument(d.ID, rev, title, pages)
-}
-
-// UpdateFields applies user or model edits, learns rules from user corrections, bumps version, and syncs fields/search.
-func (s *Store) UpdateFields(id string, patch FieldPatch, actor string) (Document, error) {
-	d, err := s.Get(id)
-	if err != nil {
-		return Document{}, err
-	}
-	prev := d
-	if actor == "" {
-		actor = "user"
-	}
-	applyPatch(&d, patch)
-	s.syncPatchedFields(&d, patch, actor)
-	d.Version++
-	d.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
-	if err := s.saveDoc(d); err != nil {
-		return Document{}, err
-	}
-	if err := s.saveFields(d.ID, d.DocType, d.Sender, d.Fields); err != nil {
-		return Document{}, err
-	}
-	if err := s.recordVersion(d, actor, "Edited fields"); err != nil {
-		return Document{}, err
-	}
-	if actor == "user" && !d.IsLocal() {
-		s.learnRuleFromCorrection(prev, d)
-	}
-	s.gen.Add(1)
-	s.indexDoc(d)
-	s.syncDeadlineReminder(d)
-	if policies, err := s.RetentionPolicies(); err == nil {
-		applyRetention(&d, policies, time.Now().UTC())
-	}
-	return d, nil
-}
-
-func (s *Store) syncPatchedFields(d *Document, patch FieldPatch, actor string) {
-	schemas, _ := s.Schemas()
-	raw := map[string]string{}
-	for _, f := range d.Fields {
-		raw[f.Key] = f.Value
-	}
-	for k, v := range patch.Fields {
-		raw[k] = strings.TrimSpace(v)
-	}
-	applyTopLevelToRaw(d, raw)
-	fields, _ := GroundFields(d.DocType, schemas, raw, d.Pages, actor)
-	if actor == "user" {
-		for i := range fields {
-			fields[i].NeedsReview = false
-		}
-	}
-	d.Fields = fields
-	syncTopLevelFromFields(d, fields)
-}
-
-func applyTopLevelToRaw(d *Document, raw map[string]string) {
-	switch strings.ToLower(d.DocType) {
-	case "tax":
-		raw["office"], raw["amount"], raw["currency"], raw["objection_deadline"] = d.Sender, d.Amount, d.Currency, d.Deadline
-	case "contract":
-		raw["party"], raw["start_date"], raw["monthly_amount"], raw["currency"] = d.Sender, d.DocDate, d.Amount, d.Currency
-	default:
-		raw["sender"], raw["date"], raw["amount"], raw["currency"] = d.Sender, d.DocDate, d.Amount, d.Currency
-		raw["due_date"], raw["deadline"] = d.Deadline, d.Deadline
-	}
-}
-
-// File moves the original file untouched into <Type>/<Year>/<readable-name>.<ext> and marks the document filed.
-func (s *Store) File(id, actor string) (Document, error) {
-	d, err := s.Get(id)
-	if err != nil {
-		return Document{}, err
-	}
-	if actor == "" {
-		actor = "user"
-	}
-	targetRel := s.filedRelPath(d)
-	if targetRel != d.RelPath {
-		movedRel, err := s.moveFile(d.RelPath, targetRel)
-		if err != nil {
-			return Document{}, err
-		}
-		d.RelPath = movedRel
-	}
-	d.State = StateFiled
-	d.ErrorReason = ""
-	d.Uncertain = []string{}
-	for i := range d.Fields {
-		d.Fields[i].NeedsReview = false
-	}
-	d.Version++
-	d.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
-	if err := s.saveDoc(d); err != nil {
-		return Document{}, err
-	}
-	if err := s.saveFields(d.ID, d.DocType, d.Sender, d.Fields); err != nil {
-		return Document{}, err
-	}
-	if err := s.recordVersion(d, actor, "Filed to "+d.RelPath); err != nil {
-		return Document{}, err
-	}
-	s.gen.Add(1)
-	return d, nil
-}
-
-// Undo restores the previous version snapshot (including moving the file back if undoing a filing action).
-func (s *Store) Undo(id string) (Document, error) {
-	cur, err := s.Get(id)
-	if err != nil {
-		return Document{}, err
-	}
-	rows, err := s.db.Query(`SELECT version, snapshot_json FROM document_versions WHERE doc_id = ? ORDER BY version DESC LIMIT 2`, id)
-	if err != nil {
-		return Document{}, err
-	}
-	defer rows.Close()
-	var snaps []string
-	for rows.Next() {
-		var ver int
-		var snap string
-		if err := rows.Scan(&ver, &snap); err != nil {
-			return Document{}, err
-		}
-		snaps = append(snaps, snap)
-	}
-	if len(snaps) < 2 {
-		return Document{}, errors.New("nothing to undo")
-	}
-	var prev Document
-	if err := json.Unmarshal([]byte(snaps[1]), &prev); err != nil {
-		return Document{}, err
-	}
-	prev.Pages = cur.Pages
-	prev.textSimHash = cur.textSimHash
-	prev.Scope = cur.Scope
-	prev.ScopeOwner = cur.ScopeOwner
-	if prev.RelPath != cur.RelPath {
-		movedRel, err := s.moveFile(cur.RelPath, prev.RelPath)
-		if err != nil {
-			return Document{}, err
-		}
-		prev.RelPath = movedRel
-	}
-	prev.Version = cur.Version + 1
-	prev.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
-	if err := s.saveDoc(prev); err != nil {
-		return Document{}, err
-	}
-	if err := s.saveFields(prev.ID, prev.DocType, prev.Sender, prev.Fields); err != nil {
-		return Document{}, err
-	}
-	if err := s.recordVersion(prev, "user", "Undid last change"); err != nil {
-		return Document{}, err
-	}
-	s.gen.Add(1)
-	s.indexDoc(prev)
-	return prev, nil
 }

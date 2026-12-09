@@ -1,81 +1,105 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Documents tab & inbox: list, side views, file upload/drop, inline File/Edit/Retry/Undo, and page-position highlight.
+// AI-native Documents workspace: smart views, collapsible hierarchical folder tree with drag-and-drop,
+// calm hairline document list, read-first detail inspector, inline Reorganize, and per-document chat.
 import { docsApi } from "./api.js";
-import { DocRulesDialog, focusCitedPage, renderLineItems } from "./documents-meta.js";
+import { DocumentsChat } from "./documents-chat.js";
+import { DocumentsDetail } from "./documents-detail.js";
+import {
+  CHEVRON_ICON,
+  FOLDER_ICON,
+  buildFolderTreeData,
+  buildRowRightCue,
+  docNeedsAttention,
+  el,
+  formatFolderLabel,
+  svgIcon,
+} from "./documents-meta.js";
+import { DocumentsReorg } from "./documents-reorg.js";
 import { attachDropZone } from "./drop-overlay.js";
-import { syncScopeButton } from "./scope.js";
 
 const $ = (id) => document.getElementById(id);
 
-const DOC_TYPES = ["Invoice", "Tax", "Contract", "Letter", "Insurance", "Health", "Receipt", "Other"];
-const STATE_LABELS = { reading: "Reading", needs_you: "Needs you", filed: "Filed", failed: "Failed" };
-
-function el(tag, cls, text) {
-  const node = document.createElement(tag);
-  if (cls) node.className = cls;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
 export class Documents {
-  constructor(setScreen) {
+  constructor(setScreen, openChat = null) {
     this.setScreen = setScreen;
-    this.view = "inbox";
+    this.openChat = openChat;
+    this.view = "all"; // "all" | "deadlines" | "attention" | "folder" | "reorganize"
+    this.folder = "";
     this.docType = "";
+    this.filter = "";
     this.docs = [];
+    this.folders = [];
+    this.counts = {};
+    this.expanded = new Set();
+    this.expandedInit = false;
     this.selected = null;
-    this.versions = [];
-    this.highlight = "";
-    this.citedPage = null;
     this._refreshing = null;
+    this._refreshQueued = false;
     this.loaded = false;
-    this.rulesDialog = new DocRulesDialog(() => this.refresh());
+    this.toastTimer = null;
+    this.undoAction = null;
+
+    this.chat = new DocumentsChat({
+      getDoc: () => this.detail.doc,
+      openChat: (chatId) => this.openChat?.(chatId),
+      onNotice: (msg) => this.notice(msg),
+    });
+    this.detail = new DocumentsDetail({
+      getFolders: () => this.folders,
+      onMove: (id, folder) => this.moveDocument(id, folder),
+      onChanged: (toast) => this.afterMutation(toast),
+      onDeleted: (title) => this.afterDelete(title),
+      onBack: () => this.setScreen("documents"),
+      onNotice: (msg) => this.notice(msg),
+      onChatRender: (doc) => this.chat.render(doc),
+    });
+    this.reorg = new DocumentsReorg({
+      onClose: () => {
+        this.view = "all";
+        this.folder = "";
+        this.syncModeVisibility();
+        this.refresh();
+      },
+      onApplied: (res) => this.afterReorgApplied(res),
+      onNotice: (msg) => this.notice(msg),
+    });
     this.wire();
   }
 
   wire() {
     $("doc-add").addEventListener("click", () => $("doc-file-input").click());
     $("doc-file-input").addEventListener("change", (ev) => this.handleFiles(ev.target.files));
-    $("doc-back").addEventListener("click", () => this.setScreen("documents"));
-    $("doc-auto-file").addEventListener("click", () => {
-      const next = $("doc-auto-file").getAttribute("aria-checked") !== "true";
-      this.toggleAutoFile(next);
-    });
-    $("doc-form").addEventListener("submit", (ev) => this.saveFields(ev));
-    $("doc-detail-file").addEventListener("click", () => this.fileDoc(this.selected?.id));
-    $("doc-scope")?.addEventListener("click", () => this.toggleScope());
-    $("doc-detail-undo").addEventListener("click", () => this.undoDoc(this.selected?.id));
-    $("doc-detail-retry").addEventListener("click", () => this.retryDoc(this.selected?.id));
     $("doc-export-ics").addEventListener("click", () => docsApi.exportICS().catch((err) => this.notice(err.message)));
-    $("doc-dup-keep-new").addEventListener("click", () => this.resolveDuplicate("keep_new"));
-    $("doc-dup-keep-existing").addEventListener("click", () => this.resolveDuplicate("keep_existing"));
-    $("doc-dup-keep-both").addEventListener("click", () => this.resolveDuplicate("keep_both"));
+    $("doc-filter-input").addEventListener("input", (ev) => {
+      this.filter = ev.target.value;
+      this.renderList();
+    });
+    $("doc-reorg-btn").addEventListener("click", () => this.openReorganize());
+    $("doc-new-folder-btn").addEventListener("click", () => this.toggleNewFolderForm());
+    $("doc-new-folder-form").addEventListener("submit", (ev) => this.createFolder(ev));
+    $("doc-toast-undo").addEventListener("click", () => this.runToastUndo());
     for (const btn of document.querySelectorAll("[data-doc-view]")) {
       btn.addEventListener("click", () => {
         this.view = btn.dataset.docView;
+        this.folder = "";
         this.docType = "";
+        this.syncModeVisibility();
         this.refresh();
       });
     }
-    $("doc-drop").addEventListener("click", () => $("doc-file-input").click());
-    const docDropOpts = {
+    const dropOpts = {
       title: "Drop files to add to Documents",
-      subtitle: "PDFs, scans, invoices, Office docs, emails, or text",
+      subtitle: "Tona reads and sorts them automatically into your folder tree",
       onDrop: (files) => this.handleFiles(files),
     };
-    attachDropZone($("doc-list-main"), docDropOpts);
-    attachDropZone($("panel-documents"), { ...docDropOpts, compact: true });
-    for (const id of ["doc-f-title", "doc-f-sender", "doc-f-date", "doc-f-amount", "doc-f-deadline"]) {
-      const input = $(id);
-      input.addEventListener("mouseenter", () => this.setHighlight(input.value));
-      input.addEventListener("focus", () => this.setHighlight(input.value));
-      input.addEventListener("mouseleave", () => this.setHighlight(""));
-    }
+    attachDropZone($("doc-list-main"), dropOpts);
+    attachDropZone($("panel-documents"), { ...dropOpts, compact: true });
   }
 
   async show() {
     this.loaded = true;
+    this.syncModeVisibility();
     await this.refresh();
   }
 
@@ -85,313 +109,330 @@ export class Documents {
     n.hidden = !msg;
   }
 
-  refresh() {
-    if (this._refreshing) return this._refreshing;
-    this._refreshing = this.doRefresh().finally(() => { this._refreshing = null; });
-    return this._refreshing;
+  showToast(msg, undoAction = null) {
+    const t = $("doc-toast");
+    $("doc-toast-msg").textContent = msg;
+    this.undoAction = undoAction;
+    $("doc-toast-undo").hidden = !undoAction;
+    t.hidden = false;
+    clearTimeout(this.toastTimer);
+    this.toastTimer = setTimeout(() => {
+      t.hidden = true;
+    }, 6500);
   }
 
-  async doRefresh() {
+  async runToastUndo() {
+    const act = this.undoAction;
+    this.undoAction = null;
+    $("doc-toast").hidden = true;
+    if (!act) return;
     try {
-      this.notice("");
-      const data = await docsApi.list(this.view, this.docType);
-      this.docs = data.documents || [];
-      this.renderCounts(data.counts || {});
-      $("doc-auto-file").setAttribute("aria-checked", String(Boolean(data.settings?.auto_file_when_sure)));
-      this.renderHeading();
-      this.renderList();
-      if (this.selected) {
-        const still = this.docs.find((d) => d.id === this.selected.id);
-        if (still) await this.open(still.id, false, this.citedPage);
-        else this.clearDetail();
-      }
+      await act();
+      await this.refresh();
+      this.showToast("Change undone.");
     } catch (err) {
       this.notice(err.message);
     }
   }
 
-  renderHeading() {
-    const labels = {
-      inbox: "Inbox",
-      deadlines: "Deadlines",
-      all: "All documents",
-      unpaid_month: "Unpaid this month",
-      tax_2025: "Tax 2025",
-      past_retention: "Past retention",
-    };
-    $("doc-list-title").textContent = this.docType || labels[this.view] || "Documents";
-    $("doc-export-ics").hidden = this.view !== "deadlines";
+  syncModeVisibility() {
+    const isReorg = this.view === "reorganize";
+    $("doc-reorg-workspace").hidden = !isReorg;
+    $("doc-list-main").hidden = isReorg;
+    $("doc-detail-main").hidden = isReorg;
+    $("doc-reorg-btn").setAttribute("aria-current", isReorg ? "true" : "false");
   }
 
-  renderCounts(counts) {
-    $("doc-count-inbox").textContent = String(counts.inbox || 0);
-    $("doc-count-deadlines").textContent = String(counts.deadlines || 0);
-    $("doc-count-all").textContent = String(counts.all || 0);
-    $("doc-count-retention").textContent = String(counts.past_retention || 0);
+  async openReorganize() {
+    this.view = "reorganize";
+    this.folder = "";
+    this.syncModeVisibility();
+    this.renderSidebarActive();
+    await this.reorg.open();
+  }
+
+  refresh() {
+    if (this._refreshing) {
+      this._refreshQueued = true;
+      return this._refreshing.then(() => (this._refreshQueued ? this.refresh() : undefined));
+    }
+    this._refreshQueued = false;
+    this._refreshing = this.doRefresh().finally(() => {
+      this._refreshing = null;
+    });
+    return this._refreshing;
+  }
+
+  applyListData(data) {
+    this.docs = data.documents || [];
+    this.folders = data.folders || [];
+    this.counts = data.counts || {};
+    if (!this.expandedInit) {
+      for (const f of this.folders) {
+        const top = f.split("/")[0];
+        if (top) this.expanded.add(top);
+      }
+      this.expandedInit = true;
+    }
+  }
+
+  async doRefresh() {
+    try {
+      this.notice("");
+      const apiView = this.view === "reorganize" ? "all" : this.view;
+      this.applyListData(await docsApi.list(apiView, this.folder, this.docType));
+      if (this.view === "attention" && Number(this.counts.attention || 0) === 0) {
+        this.view = "all";
+        this.applyListData(await docsApi.list("all", "", ""));
+      }
+      this.renderSidebar();
+      if (this.view === "reorganize") return;
+      this.renderHeading();
+      this.renderList();
+      await this.syncSelection();
+    } catch (err) {
+      this.notice(err.message);
+    }
+  }
+
+  async syncSelection() {
+    const visible = this.visibleDocs();
+    if (this.selected) {
+      const still = visible.find((d) => d.id === this.selected.id);
+      if (still) {
+        await this.open(still.id, false, this.detail.citedPage);
+        return;
+      }
+    }
+    if (visible.length > 0 && window.innerWidth > 760) {
+      await this.open(visible[0].id, false, null);
+    } else if (!visible.length) {
+      this.selected = null;
+      this.detail.clear();
+    }
+  }
+
+  renderSidebar() {
+    $("doc-count-all").textContent = String(this.counts.all || 0);
+    $("doc-count-deadlines").textContent = String(this.counts.deadlines || 0);
+    const att = Number(this.counts.attention || 0);
+    $("doc-count-attention").textContent = String(att);
+    $("doc-nav-attention").hidden = att === 0;
+    this.renderSidebarActive();
+    const host = $("doc-folder-tree");
+    host.replaceChildren();
+    const tree = buildFolderTreeData(this.folders, this.counts.folders || {});
+    this.renderFolderNodes(tree, host);
+  }
+
+  renderSidebarActive() {
     for (const btn of document.querySelectorAll("[data-doc-view]")) {
-      const active = !this.docType && btn.dataset.docView === this.view;
+      const active = !this.folder && btn.dataset.docView === this.view;
       btn.setAttribute("aria-current", active ? "true" : "false");
     }
-    const list = $("doc-types");
-    list.replaceChildren();
-    const byType = counts.by_type || {};
-    for (const name of Object.keys(byType).sort()) {
-      const li = document.createElement("li");
-      const btn = el("button", "doc-nav-btn");
+    $("doc-reorg-btn").setAttribute("aria-current", this.view === "reorganize" ? "true" : "false");
+  }
+
+  renderFolderNodes(node, container) {
+    const kids = [...node.children.values()].sort((a, b) => a.name.localeCompare(b.name));
+    for (const child of kids) {
+      const hasKids = child.children.size > 0;
+      const isExp = this.expanded.has(child.path);
+      const wrap = document.createElement("div");
+      const btn = el("button", "doc-tree-btn");
       btn.type = "button";
-      btn.setAttribute("aria-current", this.docType === name ? "true" : "false");
-      btn.append(el("span", "", name), el("span", "doc-count", String(byType[name])));
+      btn.dataset.folderPath = child.path;
+      btn.setAttribute("aria-current", this.view === "folder" && this.folder === child.path ? "true" : "false");
+      if (hasKids) {
+        const chev = el("span", "doc-chev-btn");
+        chev.setAttribute("aria-expanded", String(isExp));
+        chev.append(svgIcon(CHEVRON_ICON, "ic ic-xs"));
+        chev.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          if (this.expanded.has(child.path)) this.expanded.delete(child.path);
+          else this.expanded.add(child.path);
+          this.renderSidebar();
+        });
+        btn.append(chev);
+      } else {
+        btn.append(el("span", "doc-chev-spacer"));
+      }
+      btn.append(svgIcon(FOLDER_ICON), el("span", "doc-tree-name", child.name), el("span", "doc-tree-count", String(child.count)));
       btn.addEventListener("click", () => {
-        this.view = "all";
-        this.docType = name;
+        this.view = "folder";
+        this.folder = child.path;
+        this.docType = "";
+        this.syncModeVisibility();
         this.refresh();
       });
-      li.append(btn);
-      list.append(li);
+      this.wireFolderDropTarget(btn, child.path);
+      wrap.append(btn);
+      if (hasKids) {
+        const sub = el("div", "doc-folder-children");
+        sub.hidden = !isExp;
+        this.renderFolderNodes(child, sub);
+        wrap.append(sub);
+      }
+      container.append(wrap);
     }
+  }
+
+  wireFolderDropTarget(btn, folderPath) {
+    btn.addEventListener("dragover", (ev) => {
+      if (ev.dataTransfer?.types.includes("text/tona-doc-id")) {
+        ev.preventDefault();
+        btn.classList.add("is-drop-target");
+      }
+    });
+    btn.addEventListener("dragleave", () => btn.classList.remove("is-drop-target"));
+    btn.addEventListener("drop", (ev) => {
+      ev.preventDefault();
+      btn.classList.remove("is-drop-target");
+      const docId = ev.dataTransfer?.getData("text/tona-doc-id");
+      if (docId) this.moveDocument(docId, folderPath);
+    });
+  }
+
+  visibleDocs() {
+    const q = this.filter.trim().toLowerCase();
+    if (!q) return this.docs;
+    return this.docs.filter((d) =>
+      `${d.title || ""} ${d.orig_name || ""} ${d.sender || ""} ${d.folder || ""} ${d.amount || ""} ${d.summary || ""}`
+        .toLowerCase()
+        .includes(q),
+    );
+  }
+
+  renderHeading() {
+    const visible = this.visibleDocs();
+    const titleEl = $("doc-list-title");
+    const subEl = $("doc-list-sub");
+    if (this.view === "deadlines") {
+      titleEl.textContent = "Deadlines";
+      subEl.textContent = `${visible.length} upcoming deadlines across all folders`;
+    } else if (this.view === "attention") {
+      titleEl.textContent = "Needs attention";
+      subEl.textContent = "Duplicates, unreadable scans, or sum mismatches";
+    } else if (this.view === "folder" && this.folder) {
+      titleEl.textContent = formatFolderLabel(this.folder);
+      subEl.textContent = `${visible.length} ${visible.length === 1 ? "document" : "documents"} in this folder`;
+    } else {
+      titleEl.textContent = "All documents";
+      subEl.textContent = `${visible.length} ${visible.length === 1 ? "document" : "documents"} · sorted automatically`;
+    }
+    $("doc-export-ics").hidden = this.view !== "deadlines";
   }
 
   renderList() {
     const ul = $("doc-rows");
     ul.replaceChildren();
-    $("doc-list-empty").hidden = this.docs.length > 0;
-    for (const d of this.docs) {
+    const visible = this.visibleDocs();
+    $("doc-list-empty").hidden = visible.length > 0;
+    if (!visible.length) {
+      $("doc-list-empty").textContent = this.filter
+        ? "No matching documents in this view."
+        : "No documents in this view yet. Drop files here or click Add document.";
+      return;
+    }
+    for (const d of visible) {
       ul.append(this.buildRow(d));
     }
   }
 
   buildRow(d) {
     const li = el("li", "doc-row");
+    li.draggable = true;
+    li.dataset.docId = d.id;
     li.setAttribute("aria-current", this.selected?.id === d.id ? "true" : "false");
+    li.addEventListener("dragstart", (ev) => {
+      ev.dataTransfer?.setData("text/tona-doc-id", d.id);
+      li.classList.add("is-dragging");
+    });
+    li.addEventListener("dragend", () => li.classList.remove("is-dragging"));
     li.addEventListener("click", () => this.open(d.id, true));
 
     const top = el("div", "doc-row-top");
-    const title = el("span", "doc-row-title", d.title || d.orig_name);
-    if ((d.uncertain || []).includes("title")) title.append(el("span", "doc-q", "?"));
-    top.append(title, el("span", `doc-state ${d.state}`, STATE_LABELS[d.state] || d.state));
-    li.append(top, this.buildRowMeta(d));
+    top.append(el("span", "doc-row-title", d.title || d.orig_name));
+    const amt = d.amount ? `${d.amount} ${d.currency || ""}`.trim() : "";
+    top.append(el("span", "doc-row-right", amt || d.doc_date || ""));
 
-    if (d.state === "failed" && d.error_reason) {
-      li.append(el("p", "doc-err", d.error_reason));
+    const meta = el("div", "doc-row-meta");
+    const left = el("span", "doc-row-meta-left");
+    const parts = [];
+    if (d.folder && (this.view !== "folder" || d.folder !== this.folder)) {
+      parts.push(el("span", "doc-meta-folder", formatFolderLabel(d.folder)));
     }
-    li.append(this.buildRowActions(d));
-    return li;
-  }
-
-  buildRowMeta(d) {
-    const meta = el("div", "doc-meta");
-    const uncert = new Set(d.uncertain || []);
-    const addMeta = (label, val, key) => {
-      if (!val && !uncert.has(key)) return;
-      const span = el("span", "", val ? `${label}: ${val}` : `${label}: unknown`);
-      if (uncert.has(key)) span.append(el("span", "doc-q", "?"));
-      meta.append(span);
-    };
-    addMeta("Sender", d.sender, "sender");
-    addMeta("Type", d.doc_type, "doc_type");
-    addMeta("Date", d.doc_date, "doc_date");
-    addMeta("Amount", d.amount ? `${d.amount} ${d.currency || ""}`.trim() : "", "amount");
-    if (d.deadline) {
-      addMeta("Deadline", d.deadline, "deadline");
-      const days = Math.floor((Date.parse(`${d.deadline}T00:00:00Z`) - Date.now()) / 86400000);
-      if (days < 0) meta.append(el("span", "doc-badge-overdue", "Overdue"));
-      else if (days <= 14) meta.append(el("span", "doc-badge-soon", "Soon"));
+    if (d.sender) {
+      parts.push(el("span", "", d.sender));
     }
-    if (d.duplicate_of) meta.append(el("span", "doc-badge-soon", "Duplicate"));
-    if (d.past_retention) meta.append(el("span", "doc-badge-soon", "Past retention"));
-    if ((d.tags || []).length) meta.append(el("span", "", `Tags: ${d.tags.join(", ")}`));
-    return meta;
-  }
-
-  buildRowActions(d) {
-    const actions = el("div", "doc-row-actions");
-    if (d.state === "failed") {
-      const retry = el("button", "doc-btn primary", "Try again");
-      retry.type = "button";
-      retry.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        this.retryDoc(d.id);
-      });
-      actions.append(retry);
-    } else if (d.state !== "filed") {
-      const fileBtn = el("button", "doc-btn primary", "File");
-      fileBtn.type = "button";
-      fileBtn.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        this.fileDoc(d.id);
-      });
-      actions.append(fileBtn);
-    }
-    const editBtn = el("button", "doc-btn", "Edit");
-    editBtn.type = "button";
-    editBtn.addEventListener("click", (ev) => {
-      ev.stopPropagation();
-      this.open(d.id, true);
+    parts.forEach((node, idx) => {
+      if (idx > 0) left.append(el("span", "doc-meta-sep", "·"));
+      left.append(node);
     });
-    actions.append(editBtn);
-    return actions;
+    meta.append(left);
+
+    const right = buildRowRightCue(d, amt);
+    if (right) meta.append(right);
+    li.append(top, meta);
+    return li;
   }
 
   async open(id, switchPhone, page = null) {
     try {
       const res = await docsApi.get(id);
       this.selected = res.document;
-      this.versions = res.versions || [];
-      this.citedPage = page ? Number(page) : null;
       this.renderList();
-      this.renderDetail();
+      this.detail.setDocument(res.document, res.versions || [], page);
       if (switchPhone) this.setScreen("document");
-      if (this.citedPage) focusCitedPage($("doc-pages"), this.citedPage);
     } catch (err) {
       this.notice(err.message);
     }
   }
 
-  async toggleScope() {
-    if (!this.selected) return;
+  async moveDocument(id, folder) {
     try {
-      const res = await docsApi.setScope(this.selected.id, this.selected.scope === "local" ? "shared" : "local", this.selected.scope_owner || "");
+      this.notice("");
+      const res = await docsApi.patch(id, { folder });
+      const top = folder.split("/")[0];
+      if (top) this.expanded.add(top);
       this.selected = res.document;
-      this.renderDetail();
-    } catch (err) { this.notice(err.message); }
-  }
-
-  clearDetail() {
-    this.selected = null;
-    this.versions = [];
-    $("doc-detail-empty").hidden = false;
-    $("doc-detail-body").hidden = true;
-    if ($("app").dataset.screen === "document") {
-      this.setScreen("documents");
+      await this.refresh();
+      const sender = (res.document?.sender || "").trim();
+      const learned = sender ? ` · learned for ${sender}` : "";
+      this.showToast(`Moved to ${formatFolderLabel(folder)}${learned}`, () => docsApi.undo(id));
+    } catch (err) {
+      this.notice(err.message);
     }
   }
 
-  renderDetail() {
-    const d = this.selected;
-    if (!d) return this.clearDetail();
-    $("doc-detail-empty").hidden = true;
-    $("doc-detail-body").hidden = false;
-    $("doc-detail-title").textContent = d.title || d.orig_name;
-    syncScopeButton("doc-scope", "doc-scope-label", d.scope === "local", "document");
-    const stateEl = $("doc-detail-state");
-    stateEl.className = `doc-state ${d.state}`;
-    stateEl.textContent = STATE_LABELS[d.state] || d.state;
-    $("doc-detail-path").textContent = d.rel_path;
-    const errEl = $("doc-detail-error");
-    errEl.textContent = d.error_reason || "";
-    errEl.hidden = !d.error_reason;
-    this.renderDetailNotes(d);
-
-    const uncert = new Set(d.uncertain || []);
-    const setField = (id, labelId, baseLabel, val, key) => {
-      $(id).value = val || "";
-      const lbl = $(labelId);
-      lbl.textContent = baseLabel;
-      if (uncert.has(key)) lbl.append(el("span", "doc-q", "?"));
-    };
-    setField("doc-f-title", "doc-l-title", "Title", d.title, "title");
-    setField("doc-f-sender", "doc-l-sender", "Sender", d.sender, "sender");
-    setField("doc-f-date", "doc-l-date", "Date", d.doc_date, "doc_date");
-    setField("doc-f-amount", "doc-l-amount", "Amount", d.amount, "amount");
-    setField("doc-f-deadline", "doc-l-deadline", "Deadline", d.deadline, "deadline");
-    $("doc-f-tags").value = (d.tags || []).join(", ");
-
-    const sel = $("doc-f-type");
-    sel.replaceChildren();
-    for (const t of DOC_TYPES) {
-      const opt = document.createElement("option");
-      opt.value = t;
-      opt.textContent = t;
-      sel.append(opt);
+  toggleNewFolderForm() {
+    const form = $("doc-new-folder-form");
+    form.hidden = !form.hidden;
+    if (!form.hidden) {
+      const inp = $("doc-new-folder-input");
+      inp.value = "";
+      inp.focus();
     }
-    sel.value = DOC_TYPES.includes(d.doc_type) ? d.doc_type : "Other";
-    const typeLbl = $("doc-l-type");
-    typeLbl.textContent = "Type";
-    if (uncert.has("doc_type")) typeLbl.append(el("span", "doc-q", "?"));
-
-    $("doc-detail-file").hidden = d.state === "filed" || d.state === "failed";
-    $("doc-detail-retry").hidden = d.state !== "failed";
-    $("doc-detail-undo").disabled = this.versions.length < 2;
-    $("doc-detail-ver").textContent = `v${d.version} (${this.versions.length} saved)`;
-    this.renderPages();
   }
 
-  renderDetailNotes(d) {
-    renderLineItems(d);
-    const ocrEl = $("doc-ocr-status");
-    if (ocrEl) {
-      const st = (d.ocr_status || "").trim();
-      if (!st) {
-        ocrEl.textContent = "";
-        ocrEl.hidden = true;
-      } else if (st.toLowerCase().includes("completed")) {
-        ocrEl.textContent = "OCR completed: text was extracted from scanned pages.";
-        ocrEl.hidden = false;
-      } else {
-        ocrEl.textContent = `${st}. Load a vision OCR model and click Try again to extract text.`;
-        ocrEl.hidden = false;
-      }
-    }
-    const dupBanner = $("doc-dup-banner");
-    dupBanner.hidden = !d.duplicate_of;
-    if (d.duplicate_of) {
-      const kind = d.duplicate_kind === "exact_hash" ? "Exact content duplicate" : "Near-duplicate text";
-      $("doc-dup-text").textContent = `${kind} of ${d.duplicate_of}. Choose which version stays.`;
-    }
-    const calcEl = $("doc-deadline-calc");
-    calcEl.textContent = d.deadline_calc ? `Deadline calculation: ${d.deadline_calc}` : "";
-    calcEl.hidden = !d.deadline_calc;
-    const retEl = $("doc-retain-note");
-    if (!d.retain_until) {
-      retEl.textContent = "";
-      retEl.hidden = true;
-      return;
-    }
-    retEl.textContent = d.past_retention
-      ? `Past suggested retention (${d.retain_until}). Tona never auto-deletes.`
-      : `Suggested retention until ${d.retain_until}.`;
-    retEl.hidden = false;
-  }
-
-  setHighlight(term) {
-    const clean = (term || "").trim();
-    if (clean === this.highlight) return;
-    this.highlight = clean;
-    this.renderPages();
-  }
-
-  renderPages() {
-    const box = $("doc-pages");
-    box.replaceChildren();
-    const pages = this.selected?.pages || [];
-    if (!pages.length) {
-      box.append(el("p", "muted", "No extracted page text yet."));
-      return;
-    }
-    const needle = this.highlight.toLowerCase();
-    for (const p of pages) {
-      const cited = this.citedPage === p.n;
-      const head = el("h4", cited ? "is-cited" : "", `Page ${p.n} (${(p.words || []).length} words)`);
-      head.dataset.page = String(p.n);
-      box.append(head);
-      const pre = el("div", cited ? "doc-page is-cited" : "doc-page");
-      pre.dataset.page = String(p.n);
-      const text = p.text || "";
-      if (!needle || !text.toLowerCase().includes(needle)) {
-        pre.textContent = text || "(empty page)";
-      } else {
-        const low = text.toLowerCase();
-        let pos = 0;
-        let idx = low.indexOf(needle, pos);
-        while (idx >= 0) {
-          if (idx > pos) pre.append(document.createTextNode(text.slice(pos, idx)));
-          pre.append(el("mark", "", text.slice(idx, idx + needle.length)));
-          pos = idx + needle.length;
-          idx = low.indexOf(needle, pos);
-        }
-        if (pos < text.length) pre.append(document.createTextNode(text.slice(pos)));
-      }
-      box.append(pre);
+  async createFolder(ev) {
+    ev.preventDefault();
+    const inp = $("doc-new-folder-input");
+    const raw = inp.value.trim();
+    if (!raw) return;
+    try {
+      this.notice("");
+      const res = await docsApi.createFolder(raw);
+      $("doc-new-folder-form").hidden = true;
+      const top = res.path.split("/")[0];
+      if (top) this.expanded.add(top);
+      this.view = "folder";
+      this.folder = res.path;
+      this.syncModeVisibility();
+      await this.refresh();
+      this.showToast(`Created folder ${formatFolderLabel(res.path)}.`);
+    } catch (err) {
+      this.notice(err.message);
     }
   }
 
@@ -399,95 +440,57 @@ export class Documents {
     if (!files || !files.length) return;
     try {
       this.notice("");
-      let lastId = null;
+      let lastDoc = null;
       for (const file of files) {
         const res = await docsApi.uploadFile(file);
-        lastId = res.document?.id || lastId;
+        lastDoc = res.document || lastDoc;
       }
       $("doc-file-input").value = "";
+      if (this.view === "reorganize") {
+        this.view = "all";
+        this.syncModeVisibility();
+      }
+      if (lastDoc?.folder) {
+        const top = lastDoc.folder.split("/")[0];
+        if (top) this.expanded.add(top);
+      }
       await this.refresh();
-      if (lastId) await this.open(lastId, false);
+      if (lastDoc) {
+        await this.open(lastDoc.id, false);
+        if (docNeedsAttention(lastDoc)) {
+          this.showToast(`Added "${lastDoc.title || lastDoc.orig_name}" to Needs attention.`);
+        } else {
+          this.showToast(`Filed in ${formatFolderLabel(lastDoc.folder)}.`, () => docsApi.undo(lastDoc.id));
+        }
+      }
     } catch (err) {
       this.notice(err.message);
     }
   }
 
-  async saveFields(ev) {
-    ev.preventDefault();
-    if (!this.selected) return;
-    const tags = $("doc-f-tags").value.split(",").map((s) => s.trim()).filter(Boolean);
-    try {
-      this.notice("");
-      await docsApi.patch(this.selected.id, {
-        title: $("doc-f-title").value,
-        sender: $("doc-f-sender").value,
-        doc_type: $("doc-f-type").value,
-        doc_date: $("doc-f-date").value,
-        amount: $("doc-f-amount").value,
-        deadline: $("doc-f-deadline").value,
-        tags,
-        uncertain: [],
-      });
-      await this.refresh();
-    } catch (err) {
-      this.notice(err.message);
+  async afterMutation(toast) {
+    await this.refresh();
+    if (toast?.msg) {
+      const undo = toast.undoDocId ? () => docsApi.undo(toast.undoDocId) : null;
+      this.showToast(toast.msg, undo);
     }
   }
 
-  async fileDoc(id) {
-    if (!id) return;
-    try {
-      this.notice("");
-      await docsApi.file(id);
-      await this.refresh();
-    } catch (err) {
-      this.notice(err.message);
-    }
+  async afterDelete(title) {
+    this.selected = null;
+    if ($("app").dataset.screen === "document") this.setScreen("documents");
+    await this.refresh();
+    this.showToast(`Deleted "${title}".`);
   }
 
-  async retryDoc(id) {
-    if (!id) return;
-    try {
-      this.notice("");
-      await docsApi.retry(id);
-      await this.refresh();
-    } catch (err) {
-      this.notice(err.message);
-    }
-  }
-
-  async undoDoc(id) {
-    if (!id) return;
-    try {
-      this.notice("");
-      await docsApi.undo(id);
-      await this.refresh();
-    } catch (err) {
-      this.notice(err.message);
-    }
-  }
-
-  async toggleAutoFile(next) {
-    const btn = $("doc-auto-file");
-    btn.setAttribute("aria-checked", String(next));
-    try {
-      this.notice("");
-      await docsApi.updateSettings({ auto_file_when_sure: next });
-    } catch (err) {
-      btn.setAttribute("aria-checked", String(!next));
-      this.notice(err.message);
-    }
-  }
-
-  async resolveDuplicate(action) {
-    if (!this.selected) return;
-    try {
-      this.notice("");
-      const res = await docsApi.resolveDuplicate(this.selected.id, action);
-      this.selected = res.document || null;
-      await this.refresh();
-    } catch (err) {
-      this.notice(err.message);
-    }
+  async afterReorgApplied(res) {
+    this.view = "all";
+    this.folder = "";
+    this.expandedInit = false;
+    this.syncModeVisibility();
+    await this.refresh();
+    const n = Number(res?.moved_count || 0);
+    const label = n === 1 ? "1 document moved" : `${n} documents moved`;
+    this.showToast(`Applied folder structure (${label}).`, () => docsApi.reorgUndo(res.batch_id));
   }
 }

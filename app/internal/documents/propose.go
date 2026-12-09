@@ -68,6 +68,8 @@ func proposeFields(origName string, pages []parseclient.Page) proposal {
 func classifyType(origName, text string) string {
 	low := strings.ToLower(origName + " " + text)
 	switch {
+	case hasAny(low, "manual", "handbuch", "anleitung", "betriebshandbuch", "kurzanleitung", "user guide", "quickstart"):
+		return "Manual"
 	case hasAny(low, "tax", "finanzamt", "steuer", "einkommensteuer", "irs", "w-2"):
 		return "Tax"
 	case hasAny(low, "invoice", "rechnung", "amount due", "zahlbar", "iban"):
@@ -85,6 +87,90 @@ func classifyType(origName, text string) string {
 	default:
 		return "Other"
 	}
+}
+
+// proposeFolder derives a sensible hierarchical folder path when the LLM is unavailable or omits folder.
+func proposeFolder(origName, docType, sender, text string, knownFolders []string) string {
+	low := strings.ToLower(origName + " " + sender + " " + text)
+	if matched := matchKnownFolder(low, sender, knownFolders); matched != "" {
+		return matched
+	}
+	senderSeg := cleanFolderSegment(sender)
+	switch docType {
+	case "Manual":
+		return "Manuals"
+	case "Invoice":
+		if senderSeg != "" {
+			return "Invoices/" + senderSeg
+		}
+		return "Invoices"
+	case "Tax":
+		return "Finance/Tax"
+	case "Insurance":
+		return "Finance/Insurance"
+	case "Contract":
+		return "Contracts"
+	case "Health":
+		return "Health"
+	case "Receipt":
+		return "Receipts"
+	case "Letter":
+		return "Letters"
+	default:
+		if strings.TrimSpace(text) != "" {
+			return "Documents"
+		}
+		return ""
+	}
+}
+
+func matchKnownFolder(lowText, sender string, knownFolders []string) string {
+	if len(knownFolders) == 0 {
+		return ""
+	}
+	senderLow := strings.ToLower(strings.TrimSpace(sender))
+	for _, f := range knownFolders {
+		parts := strings.Split(f, "/")
+		leaf := strings.ToLower(parts[len(parts)-1])
+		if len(leaf) >= 3 && (strings.Contains(senderLow, leaf) || strings.Contains(lowText, leaf)) {
+			return f
+		}
+	}
+	// Follow existing Cloud/<Provider> sibling pattern for known cloud providers.
+	for _, f := range knownFolders {
+		if strings.HasPrefix(strings.ToLower(f), "cloud/") {
+			for _, prov := range []string{"AWS", "Azure", "IONOS", "Hetzner", "GCP", "Cloudflare", "DigitalOcean"} {
+				if strings.Contains(lowText, strings.ToLower(prov)) {
+					return "Cloud/" + prov
+				}
+			}
+			break
+		}
+	}
+	return ""
+}
+
+// proposeSummary builds a concise 1-2 sentence fallback summary for non-invoice documents when the LLM is offline.
+func proposeSummary(docType, title, text string) string {
+	if docType == "Invoice" || docType == "Receipt" {
+		return ""
+	}
+	var kept []string
+	titleLow := strings.ToLower(strings.TrimSpace(title))
+	for _, line := range strings.Split(text, "\n") {
+		clean := strings.TrimSpace(strings.TrimLeft(line, "#*-• "))
+		if len(clean) < 12 {
+			continue
+		}
+		if strings.ToLower(clean) == titleLow {
+			continue
+		}
+		kept = append(kept, clean)
+		if len(strings.Join(kept, " ")) >= 220 || len(kept) >= 3 {
+			break
+		}
+	}
+	return trimSummary(strings.Join(kept, " "))
 }
 
 func hasAny(s string, words ...string) bool {
