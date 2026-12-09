@@ -21,13 +21,19 @@ Limits per file: input 50 MiB, output text 12 MiB, scanned page images 2 MiB per
 an inflation above 200 to 1 refused. A limit that is hit ends the read; the result keeps what was read and says
 `truncated`. Every string in the output is untrusted data.
 
-## Sandbox (Linux)
+## Sandbox
 
-Done in a C constructor before the Go runtime starts a second thread (`internal/sandbox`): no_new_privs, descriptors above 2
-closed, resource limits (data 2 GiB, CPU 50 s, no file writes), Landlock (no file system, no TCP or UDP bind or connect),
-seccomp (an allow-list; opening files fails with EPERM, sockets, exec, ptrace and the like kill the process; threads
-yes, processes no; no executable mappings). The process stops itself after 60 s. `tona-parse` refuses to read on a system
-without a sandbox (macOS and Windows have none yet; there the build has no PDF reader either).
+- **Linux (`sandbox_linux.c`):** Done in a C constructor before the Go runtime starts a second thread: `no_new_privs`,
+  descriptors above 2 closed, resource limits (data 2 GiB, CPU 50 s, no file writes, no core dumps), Landlock (no file
+  system, no TCP or UDP bind or connect), and seccomp (an allow-list; opening files fails with `EPERM`, sockets, exec,
+  ptrace and the like kill the process; threads yes, processes no; no executable mappings).
+- **macOS (`sandbox_darwin.go`):** POSIX `setrlimit` caps (data 2 GiB, address space 16 GiB, CPU 50/55 s, file writes 0,
+  core dumps 0, open descriptors 64) and cleared environment variables, paired with strict stdio-only CLI confinement.
+- **Windows (`sandbox_windows.go`):** Win32 Job Object capping committed memory (2 GiB), user CPU time (55 s), and
+  active processes (1, preventing child spawns) with kill-on-close, die-on-unhandled-exception, UI restrictions, error
+  dialog suppression, and cleared environment variables.
+
+The process stops itself after 60 s and refuses to read on a platform without an active sandbox.
 
 ## Tests
 

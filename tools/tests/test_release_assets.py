@@ -44,6 +44,8 @@ def _windows_exe_assets() -> set[str]:
 def test_every_macos_macho_asset_is_signed_and_notarized() -> None:
     built_macho = _macos_macho_assets()
     assert "macos-arm64-tona-agent" in built_macho
+    assert "macos-arm64-tona-parse" in built_macho
+    assert "macos-arm64-libpdfium.dylib" in built_macho
 
     macos_job = _extract_job_block(ROOT / ".github/workflows/release.yml", "build-macos")
     notary_match = re.search(r"^\s*for bin in ([^;]+);\s*do$", macos_job, re.MULTILINE)
@@ -68,23 +70,28 @@ def test_windows_exe_count_and_dry_run_match_release_build_windows() -> None:
     assert "windows-x86_64-tona-agent.exe" in built_exes
     assert "windows-x86_64-cuda-tona-agent.exe" in built_exes
     assert "windows-x86_64-hip-tona-agent.exe" in built_exes
+    assert "windows-x86_64-tona-parse.exe" in built_exes
+    assert "windows-x86_64-cuda-tona-parse.exe" in built_exes
+    assert "windows-x86_64-hip-tona-parse.exe" in built_exes
 
     cpu_cuda_exes = {exe for exe in built_exes if not exe.startswith("windows-x86_64-hip-")}
     hip_exes = {exe for exe in built_exes if exe.startswith("windows-x86_64-hip-")}
 
     windows_job = _extract_job_block(ROOT / ".github/workflows/release.yml", "build-windows")
-    count_match = re.search(r"\$exes\.Count\s+-ne\s+(\d+)", windows_job)
-    assert count_match, "Windows .exe count assertion not found in build-windows"
-    assert int(count_match.group(1)) == len(cpu_cuda_exes), (
-        f"release.yml build-windows expects {count_match.group(1)} .exe binaries, "
-        f"but scripts/release-build-windows.sh builds {len(cpu_cuda_exes)} ({sorted(cpu_cuda_exes)})"
+    count_match = re.search(r"\$bins\.Count\s+-ne\s+(\d+)", windows_job)
+    assert count_match, "Windows binary count assertion not found in build-windows"
+    # 10 .exe binaries + 2 pdfium.dll (CPU + CUDA)
+    assert int(count_match.group(1)) == len(cpu_cuda_exes) + 2, (
+        f"release.yml build-windows expects {count_match.group(1)} binaries, "
+        f"but scripts/release-build-windows.sh builds {len(cpu_cuda_exes)} .exe + 2 pdfium.dll"
     )
+    assert "files-folder-filter: exe,dll" in windows_job
 
     hip_job = _extract_job_block(ROOT / ".github/workflows/release.yml", "build-windows-hip")
     hip_count = re.search(r"\$bins\.Count\s+-ne\s+(\d+)", hip_job)
     assert hip_count, "Windows HIP binary count assertion not found in build-windows-hip"
-    # 4 .exe binaries + libomp.dll
-    assert int(hip_count.group(1)) == len(hip_exes) + 1
+    # 5 .exe binaries + libomp.dll + pdfium.dll
+    assert int(hip_count.group(1)) == len(hip_exes) + 2
     assert "files-folder-filter: exe,dll" in hip_job
 
     manifest_job = _extract_job_block(ROOT / ".github/workflows/release.yml", "manifest")

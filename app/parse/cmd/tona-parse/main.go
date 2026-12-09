@@ -40,6 +40,8 @@ var wallLimit = 60 * time.Second
 var probe func(args []string) int
 
 func main() {
+	// Apply OS-level restrictions before reading flags or any untrusted bytes from stdin.
+	sandbox.Apply()
 	// Few threads: each costs stack and allocator space, and the work is one document in one stream
 	runtime.GOMAXPROCS(4)
 	// Collect before the DATA limit of the sandbox (2 GiB) is near

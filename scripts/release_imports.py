@@ -6,11 +6,11 @@
     dumpbin /dependents tona-server.exe | python3 -I scripts/release_imports.py tona-server.exe
 
 Every DLL the program imports (also delay-loaded) must be a Windows system DLL, nvcuda.dll (the NVIDIA display
-driver), amdhip64_7.dll (the AMD Radeon display driver HIP 7.x runtime), or vcomp140.dll (OpenMP of the Visual C++
-Redistributable, which `tona.exe` installs from Microsoft when it is missing: installer/core/win/vcredist.h). Anything
-else would be a file the release does not ship, and the program would not start on a clean Windows: the build fails. A
-DLL the release ships next to the programs is listed in RELEASE_DLLS, the one place of the hook
-(docs/maintain/release.md, "Windows runtime files"); it is empty.
+driver), amdhip64_7.dll (the AMD Radeon display driver HIP 7.x runtime), vcomp140.dll (OpenMP of the Visual C++
+Redistributable, which `tona.exe` installs from Microsoft when it is missing: installer/core/win/vcredist.h), or a DLL
+shipped next to the programs in RELEASE_DLLS (pinned pdfium.dll for tona-parse.exe) or passed via `--allow-dll` (such
+as libomp.dll for windows-x86_64-hip). Anything else would be a file the release does not ship, and the program would
+not start on a clean Windows: the build fails.
 """
 
 import re
@@ -19,7 +19,7 @@ import sys
 # DLLs the release ships next to the programs (the file names as dumpbin prints them, lower case). Nothing from
 # NVIDIA, AMD, or Microsoft's Visual C++ runtime ships; a name goes here only after the license is cleared
 # (docs/contribute/licenses.md).
-RELEASE_DLLS: frozenset[str] = frozenset()
+RELEASE_DLLS: frozenset[str] = frozenset({"pdfium.dll"})
 
 # Not part of Windows itself, but present where Tona can run (GPU display driver) or installed by tona (VC++ Redist)
 EXTERNAL_OK = frozenset({"nvcuda.dll", "amdhip64_7.dll", "vcomp140.dll"})

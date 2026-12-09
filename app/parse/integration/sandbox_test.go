@@ -2,14 +2,10 @@
 // SPDX-License-Identifier: MIT
 //go:build linux && cgo
 
-// Package integration runs the built tona-parse as a hostile document would behave. It is its own package because a
-// test binary that links tona-parse would sandbox itself.
 package integration
 
 import (
-	"bytes"
 	"encoding/json"
-	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -22,59 +18,12 @@ import (
 	"time"
 )
 
-// probeBinary builds tona-parse with the probe tag once per test run. The tests below start it as a hostile document
-// would behave: after the sandbox is on, it tries to read a file, connect, start a process.
 // secretText is in the file the probes must not read; it shows up in the output only when they could.
 const secretText = "TONA-SECRET-CONTENT-7"
 
-const (
-	exitFailed  = 1
-	exitUsage   = 2
-	exitTimeout = 4
-)
-
 func probeBinary(t *testing.T) string {
 	t.Helper()
-	bin := filepath.Join(t.TempDir(), "tona-parse")
-	out, err := exec.Command("go", "build", "-tags", "probe", "-o", bin, "../cmd/tona-parse").CombinedOutput()
-	if err != nil {
-		t.Fatalf("go build: %v\n%s", err, out)
-	}
-	return bin
-}
-
-type outcome struct {
-	stdout, stderr string
-	code           int
-	signal         syscall.Signal
-}
-
-func (o outcome) String() string {
-	return fmt.Sprintf("stdout=%q stderr=%q code=%d signal=%v", strings.TrimSpace(o.stdout), strings.TrimSpace(o.stderr), o.code, o.signal)
-}
-
-func start(t *testing.T, bin string, stdin []byte, args ...string) outcome {
-	t.Helper()
-	cmd := exec.Command(bin, args...)
-	cmd.Stdin = bytes.NewReader(stdin)
-	var so, se bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &so, &se
-	done := make(chan error, 1)
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	go func() { done <- cmd.Wait() }()
-	select {
-	case <-done:
-	case <-time.After(40 * time.Second):
-		_ = cmd.Process.Kill()
-		t.Fatalf("%v did not end", args)
-	}
-	o := outcome{stdout: so.String(), stderr: se.String(), code: cmd.ProcessState.ExitCode()}
-	if ws, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
-		o.signal = ws.Signal()
-	}
-	return o
+	return parserBinary(t, true)
 }
 
 // stopped reports whether a probe was stopped: it printed BLOCKED, or the sandbox killed the process. It never
@@ -83,7 +32,7 @@ func stopped(o outcome) bool {
 	if strings.Contains(o.stdout, "ALLOWED") {
 		return false
 	}
-	return strings.Contains(o.stdout, "BLOCKED") || o.signal == syscall.SIGSYS
+	return strings.Contains(o.stdout, "BLOCKED") || (o.signaled && o.sig == int(syscall.SIGSYS))
 }
 
 func mustStop(t *testing.T, bin string, args ...string) outcome {
@@ -212,7 +161,7 @@ func TestPrlimit64AllowsSelfAndBlocksOtherProcesses(t *testing.T) {
 	bin := probeBinary(t)
 	for _, arg := range []string{"0", "self"} {
 		o := start(t, bin, nil, "--kind", "csv", "prlimit", arg)
-		if !strings.Contains(o.stdout, "ALLOWED") || o.signal != 0 {
+		if !strings.Contains(o.stdout, "ALLOWED") || o.signaled {
 			t.Fatalf("prlimit(%s) should succeed: %v", arg, o)
 		}
 	}
@@ -227,7 +176,7 @@ func TestMemoryLimit(t *testing.T) {
 	if strings.Contains(o.stdout, "ALLOWED") {
 		t.Fatalf("3000 MiB were granted: %v", o)
 	}
-	if o.code == 0 && o.signal == 0 {
+	if o.code == 0 && !o.signaled {
 		t.Fatalf("the process went on: %v", o)
 	}
 }

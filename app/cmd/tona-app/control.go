@@ -71,6 +71,13 @@ func openParserFor(self, envBin string) documents.Parser {
 	return &parseclient.Client{Binary: bin}
 }
 
+func parserBinaryName(goos string) string {
+	if goos == "windows" {
+		return "tona-parse.exe"
+	}
+	return "tona-parse"
+}
+
 func findParser(self, envBin string) (string, error) {
 	if envBin = strings.TrimSpace(envBin); envBin != "" {
 		p, err := filepath.Abs(envBin)
@@ -79,14 +86,9 @@ func findParser(self, envBin string) (string, error) {
 		}
 		return p, usableBinary(p)
 	}
-	name := "tona-parse"
-	if runtime.GOOS == "windows" {
-		name = "tona-parse.exe"
-	}
-	if self != "" {
-		if p := filepath.Join(filepath.Dir(self), name); usableBinary(p) == nil {
-			return p, nil
-		}
+	name := parserBinaryName(runtime.GOOS)
+	if p := findSiblingParser(self, name); p != "" {
+		return p, nil
 	}
 	p, err := exec.LookPath(name)
 	if err != nil {
@@ -99,6 +101,23 @@ func findParser(self, envBin string) (string, error) {
 		return "", err
 	}
 	return p, nil
+}
+
+// findSiblingParser looks for tona-parse next to tona-app (checking both the invoked path and its symlink target,
+// because os.Executable on macOS returns the symlink path when launched via a symlink).
+func findSiblingParser(self, name string) string {
+	if self == "" {
+		return ""
+	}
+	if p := filepath.Join(filepath.Dir(self), name); usableBinary(p) == nil {
+		return p
+	}
+	if resolved, err := filepath.EvalSymlinks(self); err == nil && resolved != self {
+		if p := filepath.Join(filepath.Dir(resolved), name); usableBinary(p) == nil {
+			return p
+		}
+	}
+	return ""
 }
 
 func usableBinary(p string) error {

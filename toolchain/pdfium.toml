@@ -14,3 +14,5 @@ license = "BSD-3-Clause AND Apache-2.0 (PDFium and its third-party libraries, se
 [pdfium.sha256]
 "pdfium-linux-x64.tgz" = "384ab5c51882408a143a21f9c14dcd2caf1f75280ae41c554d0489b46c3dba9f"
 "pdfium-linux-arm64.tgz" = "c6ed1a91234aede0cfafdc09c401b83bd44ac69deafc4599fda75d511c36403e"
+"pdfium-mac-arm64.tgz" = "30b0c3f55448840f0947b54bedbe35185bbaccbadd35b8cd960270d6fa6caf80"
+"pdfium-win-x64.tgz" = "cee2b0e9990bc67c0721774932961b9dbf2766046c10eec925acd4cfba6fdfe3"

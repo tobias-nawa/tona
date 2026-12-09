@@ -1,5 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
+//go:build (linux || darwin || windows) && cgo
 // The only file that sees PDFium's headers; pdf_cgo.go calls these wrappers with plain C types. The input is copied
 // into C memory because FPDF_LoadMemDocument64 keeps the pointer until the document is closed.
 #include <stdlib.h>
@@ -20,18 +21,19 @@ void tona_pdf_destroy(void) { FPDF_DestroyLibrary(); }
 void tona_free(void *p) { free(p); }
 
 // tona_pdf_open returns NULL on failure and PDFium's error code in *err.
-struct tona_pdf *tona_pdf_open(const void *data, size_t size, unsigned long *err) {
+struct tona_pdf *tona_pdf_open(const void *data, unsigned long long size, unsigned long *err) {
+    size_t n = (size_t)size;
     struct tona_pdf *h = calloc(1, sizeof *h);
-    void *copy = malloc(size > 0 ? size : 1);
+    void *copy = malloc(n > 0 ? n : 1);
     if (h == NULL || copy == NULL) {
         free(h);
         free(copy);
         *err = 0;
         return NULL;
     }
-    memcpy(copy, data, size);
+    if (n > 0) memcpy(copy, data, n);
     h->copy = copy;
-    h->doc = FPDF_LoadMemDocument64(copy, size, NULL);
+    h->doc = FPDF_LoadMemDocument64(copy, n, NULL);
     if (h->doc == NULL) {
         *err = FPDF_GetLastError();
         free(copy);

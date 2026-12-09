@@ -104,4 +104,30 @@ func TestOpenParserDiscovery(t *testing.T) {
 	if got := openParserFor(filepath.Join(sibDir, "tona-app"), filepath.Join(envDir, "missing")); got != nil {
 		t.Fatalf("missing env parser = %#v, want nil", got)
 	}
+
+	// Symlinked tona-app still finds tona-parse next to the real binary (macOS/Linux installs).
+	if runtime.GOOS != "windows" {
+		linkDir := t.TempDir()
+		realApp := makeFakeExec(t, sibDir, "tona-app")
+		linkApp := filepath.Join(linkDir, "tona-app")
+		if err := os.Symlink(realApp, linkApp); err != nil {
+			t.Fatal(err)
+		}
+		got = openParserFor(linkApp, "")
+		cl, ok = got.(*parseclient.Client)
+		if !ok || cl.Binary != sibBin {
+			t.Fatalf("symlink sibling parser = %#v, want %q", got, sibBin)
+		}
+	}
+}
+
+func TestParserBinaryName(t *testing.T) {
+	if got := parserBinaryName("windows"); got != "tona-parse.exe" {
+		t.Fatalf("windows binary name = %q, want tona-parse.exe", got)
+	}
+	for _, goos := range []string{"linux", "darwin"} {
+		if got := parserBinaryName(goos); got != "tona-parse" {
+			t.Fatalf("%s binary name = %q, want tona-parse", goos, got)
+		}
+	}
 }

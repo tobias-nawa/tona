@@ -1,6 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-//go:build linux && cgo
+//go:build (linux || darwin || windows) && cgo
 
 package integration
 
@@ -12,7 +12,6 @@ import (
 	"image"
 	_ "image/jpeg"
 	_ "image/png"
-	"os"
 	"strings"
 	"testing"
 )
@@ -57,20 +56,9 @@ type renderedOutput struct {
 	Sandbox     string `json:"sandbox"`
 }
 
-func assertActiveSandbox(t *testing.T, status string) {
-	t.Helper()
-	if !strings.Contains(status, "seccomp+rlimit") {
-		t.Fatalf("expected active sandbox, got %q", status)
-	}
-	if lsm, err := os.ReadFile("/sys/kernel/security/lsm"); err == nil && strings.Contains(string(lsm), "landlock") &&
-		!strings.HasPrefix(status, "landlock+") {
-		t.Fatalf("kernel has Landlock but sandbox says %q", status)
-	}
-}
-
 func assertRenderedPage(t *testing.T, o outcome, wantPage, wantCount, wantMaxDim int) []byte {
 	t.Helper()
-	if o.code != 0 || o.signal != 0 {
+	if o.code != 0 || o.signaled {
 		t.Fatalf("tona-parse pdf-render failed: %v", o)
 	}
 	var res renderedOutput
@@ -99,7 +87,7 @@ func assertRenderedPage(t *testing.T, o outcome, wantPage, wantCount, wantMaxDim
 }
 
 func TestRenderPDFPageInsideSandbox(t *testing.T) {
-	bin := probeBinary(t)
+	bin := parserBinary(t, false)
 	pdfBytes := buildTextPDFForSandbox("First Page Invoice", "Second Page Appendix")
 
 	o1 := start(t, bin, pdfBytes, "--kind", "pdf-render", "--page", "1", "--max-dim", "800")
@@ -114,7 +102,7 @@ func TestRenderPDFPageInsideSandbox(t *testing.T) {
 }
 
 func TestRenderPDFPageErrorsInsideSandbox(t *testing.T) {
-	bin := probeBinary(t)
+	bin := parserBinary(t, false)
 	pdfBytes := buildTextPDFForSandbox("Only Page")
 
 	if o := start(t, bin, pdfBytes, "--kind", "pdf-render", "--page", "0"); o.code != exitUsage || o.stdout != "" {

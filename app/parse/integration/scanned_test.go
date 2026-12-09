@@ -1,6 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-//go:build linux && cgo
+//go:build (linux || darwin || windows) && cgo
 
 package integration
 
@@ -61,9 +61,9 @@ func buildScannedPDFForSandbox(t *testing.T) []byte {
 }
 
 func TestScannedPDFRendersImageInsideSandbox(t *testing.T) {
-	bin := probeBinary(t)
+	bin := parserBinary(t, false)
 	o := start(t, bin, buildScannedPDFForSandbox(t), "--kind", "pdf")
-	if o.code != 0 || o.signal != 0 {
+	if o.code != 0 || o.signaled {
 		t.Fatalf("tona-parse failed inside sandbox on scanned PDF: %v", o)
 	}
 	var res struct {

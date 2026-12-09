@@ -47,8 +47,10 @@ macOS (Apple silicon, macOS 15+): prefix `macos-arm64-`, built by `scripts/relea
 | `macos-arm64-tona` | `bin/tona` | OpenSSL linked statically |
 | `macos-arm64-tona-app` | `bin/tona-app` | local browser chat and notes app (Go static PIE) |
 | `macos-arm64-tona-agent` | `bin/tona-agent` | always-on schedule and notification daemon (Go static PIE) |
+| `macos-arm64-tona-parse` | `bin/tona-parse` | sandboxed document parser (Go PIE with cgo and pinned PDFium) |
+| `macos-arm64-libpdfium.dylib` | `bin/libpdfium.dylib` | pinned PDFium (`chromium/8152`), install name `@loader_path/libpdfium.dylib`, Developer ID signed and notarized |
 | `macos-arm64-Assets.car` | `bin/Assets.car` | compiled macOS asset catalog with Light and Dark `AppIcon` appearances (`xcrun actool`), copied into `~/Applications/tona.app` |
-| `macos-arm64-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, libomp, OpenSSL, embedded font licenses |
+| `macos-arm64-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, PDFium, libomp, OpenSSL, embedded font licenses |
 
 Windows (x86-64, NVIDIA CUDA and AMD HIP): prefixes `windows-x86_64-` (unified entry-point and CPU build), `windows-x86_64-cuda-` (CUDA server), and `windows-x86_64-hip-` (HIP server), built by `scripts/release-build-windows.sh` (Git Bash on Windows runners).
 
@@ -58,18 +60,24 @@ Windows (x86-64, NVIDIA CUDA and AMD HIP): prefixes `windows-x86_64-` (unified e
 | `windows-x86_64-tona-server.exe` | `bin/tona-server.exe` | CPU reference server (`windows-x86_64`) |
 | `windows-x86_64-tona-app.exe` | `bin/tona-app.exe` | local browser chat and notes app (Go static PIE) |
 | `windows-x86_64-tona-agent.exe` | `bin/tona-agent.exe` | always-on schedule and notification daemon (Go static PIE) |
-| `windows-x86_64-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, OpenSSL, embedded font licenses, and Visual C++ runtime notice |
+| `windows-x86_64-tona-parse.exe` | `bin/tona-parse.exe` | sandboxed document parser (Go PIE with cgo and pinned PDFium) |
+| `windows-x86_64-pdfium.dll` | `bin/pdfium.dll` | pinned PDFium (`chromium/8152`), Authenticode-signed |
+| `windows-x86_64-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, PDFium, OpenSSL, embedded font licenses, and Visual C++ runtime notice |
 | `windows-x86_64-cuda-tona-server.exe` | `bin/tona-server.exe` | CUDA backend, fatbinary for `sm_80`, `sm_86`, `sm_89`, `sm_120`; the manifest check requires this name |
 | `windows-x86_64-cuda-tona.exe` | `bin/tona.exe` | installed `tona.exe` for NVIDIA CUDA; OpenSSL linked statically |
 | `windows-x86_64-cuda-tona-app.exe` | `bin/tona-app.exe` | local browser chat and notes app (byte-identical copy of `windows-x86_64-tona-app.exe`) |
 | `windows-x86_64-cuda-tona-agent.exe` | `bin/tona-agent.exe` | always-on schedule and notification daemon (byte-identical copy of `windows-x86_64-tona-agent.exe`) |
-| `windows-x86_64-cuda-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, OpenSSL, embedded font licenses, notes on the CUDA runtime and the Visual C++ runtime |
+| `windows-x86_64-cuda-tona-parse.exe` | `bin/tona-parse.exe` | sandboxed document parser (Go PIE with cgo and pinned PDFium) |
+| `windows-x86_64-cuda-pdfium.dll` | `bin/pdfium.dll` | pinned PDFium (`chromium/8152`), Authenticode-signed |
+| `windows-x86_64-cuda-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, PDFium, OpenSSL, embedded font licenses, notes on the CUDA runtime and the Visual C++ runtime |
 | `windows-x86_64-hip-tona-server.exe` | `bin/tona-server.exe` | HIP backend, fatbinary for `gfx1101`, `gfx1200`, `gfx1201`; imports `amdhip64_7.dll` from the AMD display driver and shipped `libomp.dll` |
 | `windows-x86_64-hip-tona.exe` | `bin/tona.exe` | installed `tona.exe` for AMD HIP; OpenSSL linked statically |
 | `windows-x86_64-hip-tona-app.exe` | `bin/tona-app.exe` | local browser chat and notes app (Go static PIE) |
 | `windows-x86_64-hip-tona-agent.exe` | `bin/tona-agent.exe` | always-on schedule and notification daemon (Go static PIE) |
+| `windows-x86_64-hip-tona-parse.exe` | `bin/tona-parse.exe` | sandboxed document parser (Go PIE with cgo and pinned PDFium) |
+| `windows-x86_64-hip-pdfium.dll` | `bin/pdfium.dll` | pinned PDFium (`chromium/8152`), Authenticode-signed |
 | `windows-x86_64-hip-libomp.dll` | `bin/libomp.dll` | upstream LLVM OpenMP runtime built with static `/MT` CRT (Authenticode-signed) |
-| `windows-x86_64-hip-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, OpenSSL, LLVM OpenMP (`libomp.dll`), embedded font licenses, AMD HIP runtime note |
+| `windows-x86_64-hip-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, PDFium, OpenSSL, LLVM OpenMP (`libomp.dll`), embedded font licenses, AMD HIP runtime note |
 
 The Mac has no `runtime/`, and neither has Windows. Official macOS release binaries are Developer ID signed and notarized
 (local dry-runs without `TONA_REQUIRE_SIGNING=1` still use ad-hoc signing). Homebrew packages are unpinned, so the attestation is the proof there
@@ -80,8 +88,9 @@ there; `TONA_RELEASE` still makes the PE files deterministic (`/Brepro`, `/pathm
 ### macOS Developer ID signing and notarization (required)
 
 The `build-macos` job in `.github/workflows/release.yml` runs in the protected `release` environment, signs
-(`TONA_REQUIRE_SIGNING=1`) and notarizes all five macOS release binaries (`macos-arm64-tona`,
-`macos-arm64-tona-server`, `macos-arm64-libomp.dylib`, `macos-arm64-tona-app`, `macos-arm64-tona-agent`), and fails closed if any of the six
+(`TONA_REQUIRE_SIGNING=1`) and notarizes all seven macOS release binaries (`macos-arm64-tona`,
+`macos-arm64-tona-server`, `macos-arm64-libomp.dylib`, `macos-arm64-tona-app`, `macos-arm64-tona-agent`,
+`macos-arm64-tona-parse`, `macos-arm64-libpdfium.dylib`), and fails closed if any of the six
 environment secrets below is missing. Local dry-runs of `scripts/release-build-macos.sh` without
 `TONA_REQUIRE_SIGNING=1` still use ad-hoc signing:
 
@@ -104,7 +113,7 @@ environment secrets below is missing. Local dry-runs of `scripts/release-build-m
 
 ### Windows runtime files
 
-No DLL ships for CPU or CUDA; `windows-x86_64-hip` ships upstream LLVM `libomp.dll` (built with `/MT` by `scripts/ci-libomp-windows.sh`, Authenticode-signed, licensed under `release/licenses/llvm-LICENSE.TXT`). Linked in: the C runtime (`/MT`, `CMAKE_MSVC_RUNTIME_LIBRARY` / `-fms-runtime-lib=static` in the `TONA_RELEASE` block of `engine/CMakeLists.txt`), the CUDA runtime (`CUDA::cudart_static`, listed in Attachment A of the CUDA Toolkit EULA) and OpenSSL 3.5.10 (static libraries from the pinned tarball, `scripts/ci-openssl-windows.sh`; `release/licenses/openssl-LICENSE.txt` goes into the license asset). Still imported, and not shipped:
+All three Windows variants ship pinned `pdfium.dll` (`chromium/8152`, Authenticode-signed, licensed under `release/licenses/pdfium-LICENSES.txt`) next to `tona-parse.exe`; `windows-x86_64-hip` additionally ships upstream LLVM `libomp.dll` (built with `/MT` by `scripts/ci-libomp-windows.sh`, Authenticode-signed, licensed under `release/licenses/llvm-LICENSE.TXT`). Linked in: the C runtime (`/MT`, `CMAKE_MSVC_RUNTIME_LIBRARY` / `-fms-runtime-lib=static` in the `TONA_RELEASE` block of `engine/CMakeLists.txt`), the CUDA runtime (`CUDA::cudart_static`, listed in Attachment A of the CUDA Toolkit EULA) and OpenSSL 3.5.10 (static libraries from the pinned tarball, `scripts/ci-openssl-windows.sh`; `release/licenses/openssl-LICENSE.txt` goes into the license asset). Still imported, and not shipped:
 
 | Import | From | What happens without it |
 |---|---|---|
@@ -113,10 +122,10 @@ No DLL ships for CPU or CUDA; `windows-x86_64-hip` ships upstream LLVM `libomp.d
 | `amdhip64_7.dll` | AMD Radeon display driver | no AMD HIP runtime; install a current AMD Radeon Windows driver |
 | `vcomp140.dll` (OpenMP, CPU/CUDA) | Visual C++ Redistributable | `tona.exe` installs it from Microsoft (`installer/core/win/vcredist.cpp`: signature check, then run, administrator rights asked by Windows) |
 
-The build runs `dumpbin /dependents` on all three programs (`tona-server.exe`, `tona.exe`, `tona-app.exe`) through `scripts/release_imports.py` and fails on any other DLL.
+The build runs `dumpbin /dependents` on all shipped programs and DLLs (`tona-server.exe`, `tona.exe`, `tona-app.exe`, `tona-agent.exe`, `tona-parse.exe`, `pdfium.dll`, and `libomp.dll` for HIP) through `scripts/release_imports.py` and fails on any other DLL.
 A file that may ship later (after its license is cleared) is added in two places: `RELEASE_DLLS` in
 `scripts/release_imports.py` and `WINDOWS_RUNTIME_FILES` in `scripts/release-build-windows.sh`; it then ships as
-`bin/<name>` next to the programs. All shipped `.exe` binaries are Authenticode-signed and RFC 3161 timestamped via Azure Artifact Signing.
+`bin/<name>` next to the programs. All shipped `.exe` and `.dll` binaries are Authenticode-signed and RFC 3161 timestamped via Azure Artifact Signing.
 
 ```
 ~/.local/share/tona/

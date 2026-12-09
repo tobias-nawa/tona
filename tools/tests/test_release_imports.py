@@ -65,6 +65,8 @@ def test_other_files_fail(name):
 
 
 def test_the_release_list_is_the_hook(monkeypatch):
+    assert "pdfium.dll" in ri.RELEASE_DLLS
+    assert ri.refused(DUMPBIN + "\n    pdfium.dll\n") == []
     monkeypatch.setattr(ri, "RELEASE_DLLS", frozenset({"libssl-3-x64.dll"}))
     assert ri.refused(DUMPBIN + "\n    libssl-3-x64.dll\n") == []
 

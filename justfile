@@ -151,9 +151,22 @@ parse:
     #!/usr/bin/env bash
     set -euo pipefail
     eval "$(scripts/pdfium.sh env)"
+    pdfium_dir=$(scripts/pdfium.sh)
     mkdir -p work/build/parse
-    scripts/go.sh -C app/parse build -trimpath -buildmode=pie -o {{quote(justfile_directory() / "work/build/parse/tona-parse")}} ./cmd/tona-parse
-    cp "$(scripts/pdfium.sh)/lib/libpdfium.so" work/build/parse/
+    case "$(uname -s)" in
+    Darwin)
+        scripts/go.sh -C app/parse build -trimpath -buildmode=pie -o {{quote(justfile_directory() / "work/build/parse/tona-parse")}} ./cmd/tona-parse
+        cp "$pdfium_dir/lib/libpdfium.dylib" work/build/parse/
+        ;;
+    MINGW* | MSYS* | CYGWIN*)
+        scripts/go.sh -C app/parse build -trimpath -buildmode=pie -o "$(cygpath -m {{quote(justfile_directory() / "work/build/parse/tona-parse.exe")}})" ./cmd/tona-parse
+        cp "$pdfium_dir/bin/pdfium.dll" work/build/parse/
+        ;;
+    *)
+        scripts/go.sh -C app/parse build -trimpath -buildmode=pie -o {{quote(justfile_directory() / "work/build/parse/tona-parse")}} ./cmd/tona-parse
+        cp "$pdfium_dir/lib/libpdfium.so" work/build/parse/
+        ;;
+    esac
 
 # Build and start tona-app on 127.0.0.1:8667 against the engine on 8662 (options: just app-run --help), e.g. just app-run --open
 [group('app')]

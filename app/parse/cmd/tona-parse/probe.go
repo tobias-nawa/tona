@@ -1,6 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-//go:build probe
+//go:build probe && linux
 
 package main
 

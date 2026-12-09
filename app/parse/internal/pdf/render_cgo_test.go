@@ -1,6 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-//go:build linux && cgo
+//go:build (linux || darwin || windows) && cgo
 
 package pdf
 

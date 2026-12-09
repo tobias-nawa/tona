@@ -1,6 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-//go:build linux && cgo
+//go:build (linux || darwin || windows) && cgo
 
 package integration
 
@@ -61,7 +61,7 @@ func workbook(t *testing.T, sheetBody string) []byte {
 // finish runs one file through the built binary and decodes the answer; it reports the time. Memory is held by the DATA limit of the sandbox: a parse that needed more would not answer.
 func finish(t *testing.T, kind string, data []byte) (result, outcome, time.Duration) {
 	t.Helper()
-	bin := probeBinary(t)
+	bin := parserBinary(t, false)
 	began := time.Now()
 	o := start(t, bin, data, "--kind", kind)
 	took := time.Since(began)
@@ -152,8 +152,8 @@ func TestHostilePDFEndsWell(t *testing.T) {
 	loop := "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[2 0 R 3 0 R]/Count 999999999>>endobj\n" +
 		"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 99999999 99999999]>>endobj\ntrailer<</Root 1 0 R/Size 4>>\n%%EOF\n"
 	_, o, took := finish(t, "pdf", []byte(loop))
-	if o.signal != 0 || took > 10*time.Second {
-		t.Fatalf("signal %v after %v: %v", o.signal, took, o)
+	if o.signaled || took > 10*time.Second {
+		t.Fatalf("signal %d after %v: %v", o.sig, took, o)
 	}
 }
 
@@ -163,7 +163,7 @@ func TestGarbageNeverCrashes(t *testing.T) {
 	for _, kind := range []string{"pdf", "xlsx", "ods", "csv"} {
 		for i, data := range junk {
 			_, o, _ := finish(t, kind, data)
-			if o.signal != 0 || o.code > exitFailed {
+			if o.signaled || o.code > exitFailed {
 				t.Errorf("%s #%d: %v", kind, i, o)
 			}
 		}

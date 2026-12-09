@@ -19,11 +19,13 @@
 #                                linked statically (the Mac has no OpenSSL to rely on)
 #   tona-app                     local browser chat and notes app (Go static PIE)
 #   tona-agent                   always-on schedule and notification daemon (Go static PIE)
+#   tona-parse                   sandboxed document parser (Go PIE with cgo and pinned PDFium)
+#   libpdfium.dylib              pinned native PDFium library placed next to tona-parse (install name @loader_path)
 #   Assets.car                   compiled macOS asset catalog (Light/Dark AppIcon appearances for ~/Applications/tona.app)
 #   libomp.dylib                 Homebrew's OpenMP runtime, its install name changed to @loader_path: Apple clang ships
 #                                none and a user without Homebrew would not start the server
 #   LICENSES.txt                 Tona, vendored code, PDFium, transcribe.cpp, libomp (LLVM) and OpenSSL
-# tona-parse + libpdfium are Linux-only today (no macOS PDFium pin or sandbox yet); libtranscribe is optional and fetched on demand via scripts/transcribe.sh.
+# libtranscribe is optional and fetched on demand via scripts/transcribe.sh.
 # The updater inside `tona` runs on macOS as on Linux (docs/use/update.md). Not reproducible bit for bit: the Homebrew packages are not
 # pinned (docs/maintain/release.md), so the attestation of the CI build is the proof for these assets, not a local rebuild.
 set -euo pipefail
@@ -131,6 +133,19 @@ CGO_ENABLED=0 GOCACHE="$work/gocache" GOMODCACHE="$work/gomodcache" \
     "$src/scripts/go.sh" -C "$src/app" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="-s -w" \
     -o "$agent_bin" ./cmd/tona-agent
 
+parse_bin=$work/tona-parse
+pdfium_dir=$("$src/scripts/pdfium.sh")
+echo "== tona-parse (Go PIE with cgo and pinned PDFium)"
+(
+    eval "$("$src/scripts/pdfium.sh" env)"
+    # Keep build paths out of the release binary; install_name_tool below points libpdfium.dylib at @loader_path.
+    export CGO_CFLAGS="$CGO_CFLAGS -mmacosx-version-min=$min_macos -ffile-prefix-map=$src=. -ffile-prefix-map=$work=build"
+    export CGO_LDFLAGS="-L$pdfium_dir/lib -lpdfium -mmacosx-version-min=$min_macos"
+    GOCACHE="$work/gocache" GOMODCACHE="$work/gomodcache" \
+        "$src/scripts/go.sh" -C "$src/app/parse" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="-s -w" \
+        -o "$parse_bin" ./cmd/tona-parse
+)
+
 xcassets=$work/Assets.xcassets
 compiled_assets=$work/compiled-assets
 mkdir -p "$compiled_assets"
@@ -157,34 +172,41 @@ add_file "$engine_build/tona.metallib" $p-tona.metallib bin/tona.metallib 0644
 add_file "$engine_build/tona" $p-tona bin/tona 0755
 add_file "$app_bin" $p-tona-app bin/tona-app 0755
 add_file "$agent_bin" $p-tona-agent bin/tona-agent 0755
+add_file "$parse_bin" $p-tona-parse bin/tona-parse 0755
+add_file "$pdfium_dir/lib/libpdfium.dylib" $p-libpdfium.dylib bin/libpdfium.dylib 0644
 add_file "$compiled_assets/Assets.car" $p-Assets.car bin/Assets.car 0644
 add_file "$libomp" $p-libomp.dylib bin/libomp.dylib 0644
 
-# The server finds libomp next to itself. The install name is rewritten, then both files are signed again: an arm64
-# program without a valid (ad-hoc) signature is killed by the kernel, and install_name_tool invalidates it.
+# The server finds libomp and tona-parse finds libpdfium next to themselves. The install names are rewritten, then all
+# Mach-O files are signed again: an arm64 program without a valid signature is killed by the kernel, and
+# install_name_tool invalidates it.
 omp_ref=$(otool -L "$out/$p-tona-server" | awk '/libomp\.dylib/ {print $1}')
 [ -n "$omp_ref" ] || die "tona-server does not link libomp.dylib; the OpenMP flags of macos_openmp.cmake changed?"
-chmod u+w "$out/$p-tona-server" "$out/$p-libomp.dylib"
+pdfium_ref=$(otool -L "$out/$p-tona-parse" | awk '/libpdfium\.dylib/ {print $1}')
+[ -n "$pdfium_ref" ] || die "tona-parse does not link libpdfium.dylib"
+chmod u+w "$out/$p-tona-server" "$out/$p-libomp.dylib" "$out/$p-tona-parse" "$out/$p-libpdfium.dylib"
 install_name_tool -id @loader_path/libomp.dylib "$out/$p-libomp.dylib"
 install_name_tool -change "$omp_ref" @loader_path/libomp.dylib "$out/$p-tona-server"
-chmod 0755 "$out/$p-tona-server"
-chmod 0644 "$out/$p-libomp.dylib"
+install_name_tool -id @loader_path/libpdfium.dylib "$out/$p-libpdfium.dylib"
+install_name_tool -change "$pdfium_ref" @loader_path/libpdfium.dylib "$out/$p-tona-parse"
+chmod 0755 "$out/$p-tona-server" "$out/$p-tona-parse"
+chmod 0644 "$out/$p-libomp.dylib" "$out/$p-libpdfium.dylib"
 if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
     codesign --force --timestamp --options runtime --sign "$APPLE_SIGNING_IDENTITY" \
-        "$out/$p-libomp.dylib" "$out/$p-tona-server" "$out/$p-tona" "$out/$p-tona-app" "$out/$p-tona-agent"
+        "$out/$p-libomp.dylib" "$out/$p-libpdfium.dylib" "$out/$p-tona-server" "$out/$p-tona" "$out/$p-tona-app" "$out/$p-tona-agent" "$out/$p-tona-parse"
 elif [ "${TONA_REQUIRE_SIGNING:-0}" = 1 ]; then
     die "TONA_REQUIRE_SIGNING=1 requires APPLE_SIGNING_IDENTITY (refusing ad-hoc fallback)"
 else
-    codesign --force --sign - "$out/$p-libomp.dylib" "$out/$p-tona-server" "$out/$p-tona-app" "$out/$p-tona-agent"
+    codesign --force --sign - "$out/$p-libomp.dylib" "$out/$p-libpdfium.dylib" "$out/$p-tona-server" "$out/$p-tona-app" "$out/$p-tona-agent" "$out/$p-tona-parse"
 fi
 
 # A program may depend on the system only: /usr/lib, /System, and what this release ships next to it. A Homebrew path
 # would start on this Mac and fail on every other (the equivalent of scripts/release_needed.py)
-for f in tona-server tona tona-app tona-agent libomp.dylib; do
+for f in tona-server tona tona-app tona-agent tona-parse libomp.dylib libpdfium.dylib; do
     refs=$(otool -L "$out/$p-$f" | tail -n +2 | awk '{print $1}' | grep -v -e '^/usr/lib/' -e '^/System/' -e '^@loader_path/' || true)
     [ -z "$refs" ] || die "$f depends on files outside the system: $refs"
 done
-codesign --verify "$out/$p-tona-server" "$out/$p-libomp.dylib" "$out/$p-tona" "$out/$p-tona-app" "$out/$p-tona-agent"
+codesign --verify "$out/$p-tona-server" "$out/$p-libomp.dylib" "$out/$p-libpdfium.dylib" "$out/$p-tona" "$out/$p-tona-app" "$out/$p-tona-agent" "$out/$p-tona-parse"
 
 own=$p-tona-LICENSES.txt
 {

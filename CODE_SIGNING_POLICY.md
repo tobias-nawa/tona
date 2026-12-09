@@ -9,10 +9,10 @@ Official release assets published on GitHub Releases are protected as follows:
 | Platform | Signed artifacts | Signing method | Status |
 |---|---|---|---|
 | All platforms | `manifest.json` (covers every asset's size and SHA-256) and all release assets | Offline minisign on YubiKey 5 PIV Ed25519 hardware tokens (`release/main.pub`, backup `release/backup.pub`) and GitHub build attestations (`actions/attest`) | Active |
-| macOS (`macos-arm64-*`) | `tona`, `tona-server`, `tona-app`, `tona-agent`, `libomp.dylib` | Apple Developer ID Application signing and Apple notarization | Active |
-| Windows (`windows-x86_64-*`, `windows-x86_64-cuda-*`, `windows-x86_64-hip-*`) | `tona.exe`, `tona-server.exe`, `tona-app.exe`, `tona-agent.exe`, and `libomp.dll` (HIP) | Authenticode via Microsoft [Azure Artifact Signing](https://learn.microsoft.com/azure/artifact-signing/) (`CN=Tobias Nawa, O=Tobias Nawa, L=Puchheim, S=Bavaria, C=DE`, RFC 3161 timestamped) | Active |
+| macOS (`macos-arm64-*`) | `tona`, `tona-server`, `tona-app`, `tona-agent`, `tona-parse`, `libomp.dylib`, `libpdfium.dylib` | Apple Developer ID Application signing and Apple notarization | Active |
+| Windows (`windows-x86_64-*`, `windows-x86_64-cuda-*`, `windows-x86_64-hip-*`) | `tona.exe`, `tona-server.exe`, `tona-app.exe`, `tona-agent.exe`, `tona-parse.exe`, `pdfium.dll`, and `libomp.dll` (HIP) | Authenticode via Microsoft [Azure Artifact Signing](https://learn.microsoft.com/azure/artifact-signing/) (`CN=Tobias Nawa, O=Tobias Nawa, L=Puchheim, S=Bavaria, C=DE`, RFC 3161 timestamped) | Active |
 
-Third-party system and driver DLLs on Windows (`nvcuda.dll`, `amdhip64_7.dll`, `vcomp140.dll`) are not shipped. The NVIDIA CUDA runtime (`cudart_static.lib`) is statically linked under NVIDIA CUDA Toolkit EULA Attachment A. The Windows HIP build ships upstream LLVM `libomp.dll` (Apache-2.0 with LLVM exception, Authenticode-signed) built with the static C runtime. Every shipped binary's runtime imports are checked during the release build (`scripts/release_imports.py`, `scripts/release_needed.py`).
+Third-party system and driver DLLs on Windows (`nvcuda.dll`, `amdhip64_7.dll`, `vcomp140.dll`) are not shipped. The NVIDIA CUDA runtime (`cudart_static.lib`) is statically linked under NVIDIA CUDA Toolkit EULA Attachment A. All three Windows variants ship pinned `pdfium.dll` next to `tona-parse.exe` (Authenticode-signed), and the Windows HIP build additionally ships upstream LLVM `libomp.dll` (Apache-2.0 with LLVM exception, Authenticode-signed) built with the static C runtime. Every shipped binary's runtime imports are checked during the release build (`scripts/release_imports.py`, `scripts/release_needed.py`).
 
 ## Build provenance
 
