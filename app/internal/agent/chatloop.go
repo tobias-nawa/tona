@@ -50,7 +50,7 @@ func (r *ChatRunner) Run(ctx context.Context, chat string, history []engine.Mess
 	answer := chats.Message{Role: "assistant"}
 	calls := 0
 	for step := 0; step < MaxSteps; step++ {
-		stream, err := r.Engine.ChatTools(ctx, convo, tools.Tools())
+		stream, err := r.Engine.ChatTools(ctx, convo, chatTools(tools))
 		if err != nil {
 			if step == 0 {
 				return answer, err
@@ -125,7 +125,11 @@ func makeStepEmitter(emit Emit, hasPriorText bool) Emit {
 func runChatTool(ctx context.Context, tools *Canvas, c engine.ToolCall, calls int, emit Emit) Result {
 	res := Result{Text: "Too many function calls in this request.", Summary: "Stopped: too many calls", Failed: true}
 	if calls <= MaxCalls {
-		res = tools.CallWithContext(ctx, c.Function.Name, c.Function.Arguments, emit)
+		if c.Function.Name == "read_source" {
+			res = tools.readSourcePaginated(c.Function.Arguments)
+		} else {
+			res = tools.CallWithContext(ctx, c.Function.Name, c.Function.Arguments, emit)
+		}
 	}
 	if len(res.Text) > maxResult {
 		res.Text = res.Text[:maxResult] + "\n[cut]"

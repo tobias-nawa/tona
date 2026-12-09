@@ -43,6 +43,7 @@ type rawAttachment struct {
 type validatedAttachments struct {
 	meta      []chats.Attachment
 	imageURLs []string
+	images    []validatedImage
 	textNotes []string
 	sourceIDs []string
 }
@@ -69,13 +70,9 @@ func validateAttachments(items []rawAttachment, srcStore *sources.Store, chatID 
 		}
 		switch it.Kind {
 		case "image":
-			meta, url, err := validateImage(it)
-			if err != nil {
+			if err := appendImageAttachment(&out, it, scope, srcStore, chatID); err != nil {
 				return validatedAttachments{}, err
 			}
-			meta.Scope = scope
-			out.meta = append(out.meta, meta)
-			out.imageURLs = append(out.imageURLs, url)
 		case "text":
 			meta, note, err := validateTextFile(it)
 			if err != nil {
@@ -237,28 +234,28 @@ func validateSpreadsheet(it rawAttachment, srcStore *sources.Store, chatID strin
 	return meta, note, nil
 }
 
-func validateImage(it rawAttachment) (chats.Attachment, string, error) {
+func validateImage(it rawAttachment) (chats.Attachment, string, []byte, error) {
 	mime := strings.ToLower(strings.TrimSpace(it.Mime))
 	if !allowedImageMimes[mime] {
-		return chats.Attachment{}, "", errors.New("only PNG, JPEG, GIF, and WebP images are supported")
+		return chats.Attachment{}, "", nil, errors.New("only PNG, JPEG, GIF, and WebP images are supported")
 	}
 	prefix := "data:" + mime + ";base64,"
 	if !strings.HasPrefix(it.DataURL, prefix) {
-		return chats.Attachment{}, "", errors.New("image must be a base64 data URI matching its MIME type")
+		return chats.Attachment{}, "", nil, errors.New("image must be a base64 data URI matching its MIME type")
 	}
 	b64 := strings.TrimSpace(it.DataURL[len(prefix):])
 	if len(b64) == 0 || (len(b64)/4)*3 > maxImageBytes+3 {
-		return chats.Attachment{}, "", errors.New("image is empty or exceeds the 8 MB limit")
+		return chats.Attachment{}, "", nil, errors.New("image is empty or exceeds the 8 MB limit")
 	}
 	raw, err := base64.StdEncoding.DecodeString(b64)
 	if err != nil || len(raw) == 0 || len(raw) > maxImageBytes {
-		return chats.Attachment{}, "", errors.New("invalid base64 image data")
+		return chats.Attachment{}, "", nil, errors.New("invalid base64 image data")
 	}
 	if !matchesImageMagic(mime, raw) {
-		return chats.Attachment{}, "", errors.New("image bytes do not match declared file type")
+		return chats.Attachment{}, "", nil, errors.New("image bytes do not match declared file type")
 	}
 	name := cleanAttachName(it.Name, "image."+strings.TrimPrefix(mime, "image/"))
-	return chats.Attachment{Name: name, Kind: "image", Mime: mime, Size: len(raw)}, prefix + b64, nil
+	return chats.Attachment{Name: name, Kind: "image", Mime: mime, Size: len(raw)}, prefix + b64, raw, nil
 }
 
 func matchesImageMagic(mime string, raw []byte) bool {
@@ -316,7 +313,7 @@ func cleanMime(raw string) string {
 }
 
 func composeEngineHistory(c chats.Chat, att validatedAttachments, srcStore *sources.Store) []engine.Message {
-	msgs := historyWithAttachments(c, srcStore, len(att.textNotes) > 0)
+	msgs := historyWithAttachments(c, srcStore, len(att.textNotes) > 0, len(att.imageURLs) > 0)
 	if len(msgs) == 0 || (len(att.imageURLs) == 0 && len(att.textNotes) == 0) {
 		return msgs
 	}
@@ -334,20 +331,13 @@ func composeEngineHistory(c chats.Chat, att validatedAttachments, srcStore *sour
 		last.Content = fullText
 		return msgs
 	}
-	parts := make([]engine.ContentPart, 0, 1+len(att.imageURLs))
-	if strings.TrimSpace(fullText) != "" {
-		parts = append(parts, engine.ContentPart{Type: "text", Text: fullText})
-	}
-	for _, u := range att.imageURLs {
-		parts = append(parts, engine.ContentPart{Type: "image_url", ImageURL: &engine.ImageURL{URL: u}})
-	}
-	last.Parts = parts
+	last.Parts = buildMultimodalParts(fullText, att.imageURLs)
 	return msgs
 }
 
-// historyWithAttachments builds the prompt window and re-emits compact source_id references for earlier user turns
-// so follow-up turns remember attached PDFs, documents, and spreadsheets and can inspect them via read_source.
-func historyWithAttachments(c chats.Chat, srcStore *sources.Store, hasCurrentNotes bool) []engine.Message {
+// historyWithAttachments builds the prompt window, re-attaches up to maxHistoryImages recent chat images on their
+// turns, and re-emits compact source_id references for earlier documents and spreadsheets.
+func historyWithAttachments(c chats.Chat, srcStore *sources.Store, hasCurrentNotes, hasCurrentImages bool) []engine.Message {
 	win := chats.ActiveWindow(c)
 	out := make([]engine.Message, 0, len(win.Messages)+1)
 	if win.Summary != "" {
@@ -356,6 +346,7 @@ func historyWithAttachments(c chats.Chat, srcStore *sources.Store, hasCurrentNot
 			Content: "Summary of earlier conversation:\n" + win.Summary,
 		})
 	}
+	histImages := collectHistoryImages(c.ID, win.Messages, srcStore, hasCurrentImages)
 	lastIdx := len(win.Messages) - 1
 	for i, m := range win.Messages {
 		content := m.Content
@@ -368,10 +359,15 @@ func historyWithAttachments(c chats.Chat, srcStore *sources.Store, hasCurrentNot
 				}
 			}
 		}
-		if content == "" {
+		imgs := histImages[i]
+		if content == "" && len(imgs) == 0 {
 			continue
 		}
-		out = append(out, engine.Message{Role: m.Role, Content: content})
+		msg := engine.Message{Role: m.Role, Content: content}
+		if len(imgs) > 0 {
+			msg.Parts = buildMultimodalParts(content, imgs)
+		}
+		out = append(out, msg)
 	}
 	return out
 }
@@ -379,7 +375,7 @@ func historyWithAttachments(c chats.Chat, srcStore *sources.Store, hasCurrentNot
 func formatHistoryAttachmentRefs(chatID string, atts []chats.Attachment, srcStore *sources.Store) string {
 	var lines []string
 	for _, a := range atts {
-		if a.SourceID == "" {
+		if a.SourceID == "" || a.Kind == "image" {
 			continue
 		}
 		if srcStore != nil {

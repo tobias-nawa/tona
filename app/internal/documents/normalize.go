@@ -151,29 +151,70 @@ func normalizeDecimalString(s string) (string, bool) {
 	lastCom := strings.LastIndexByte(s, ',')
 	switch {
 	case lastDot >= 0 && lastCom >= 0:
-		if lastCom > lastDot {
-			return sign + strings.ReplaceAll(strings.ReplaceAll(s, ".", ""), ",", "."), true
+		norm, ok := parseBothSeps(s, lastDot, lastCom)
+		if !ok {
+			return "", false
 		}
-		return sign + strings.ReplaceAll(s, ",", ""), true
+		return sign + norm, true
 	case lastCom >= 0:
-		return sign + parseSingleSep(s, ','), true
+		norm, ok := parseSingleSep(s, ',')
+		if !ok {
+			return "", false
+		}
+		return sign + norm, true
 	case lastDot >= 0:
-		return sign + parseSingleSep(s, '.'), true
+		norm, ok := parseSingleSep(s, '.')
+		if !ok {
+			return "", false
+		}
+		return sign + norm, true
 	default:
 		return sign + s, true
 	}
 }
 
-func parseSingleSep(s string, sep byte) string {
+func parseBothSeps(s string, lastDot, lastCom int) (string, bool) {
+	if lastCom > lastDot {
+		if strings.Count(s, ",") != 1 || !validThousandsGroups(s[:lastCom], '.') {
+			return "", false
+		}
+		return strings.ReplaceAll(strings.ReplaceAll(s, ".", ""), ",", "."), true
+	}
+	if strings.Count(s, ".") != 1 || !validThousandsGroups(s[:lastDot], ',') {
+		return "", false
+	}
+	return strings.ReplaceAll(s, ",", ""), true
+}
+
+func parseSingleSep(s string, sep byte) (string, bool) {
 	parts := strings.Split(s, string(sep))
 	if len(parts) > 2 {
-		return strings.Join(parts, "")
+		if !validThousandsGroups(s, sep) {
+			return "", false
+		}
+		return strings.Join(parts, ""), true
+	}
+	if parts[0] == "" || parts[1] == "" {
+		return "", false
 	}
 	frac := parts[1]
 	if len(frac) == 3 && len(parts[0]) >= 1 && len(parts[0]) <= 3 && parts[0] != "0" {
-		return parts[0] + frac
+		return parts[0] + frac, true
 	}
-	return parts[0] + "." + frac
+	return parts[0] + "." + frac, true
+}
+
+func validThousandsGroups(s string, sep byte) bool {
+	parts := strings.Split(s, string(sep))
+	if len(parts) < 2 || len(parts[0]) < 1 || len(parts[0]) > 3 {
+		return false
+	}
+	for _, p := range parts[1:] {
+		if len(p) != 3 {
+			return false
+		}
+	}
+	return true
 }
 
 func hasDigit(s string) bool {
