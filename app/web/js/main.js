@@ -8,6 +8,7 @@ import { BatchJobs } from "./batch-jobs.js";
 import { Canvas } from "./canvas.js";
 import { ChatView } from "./chat.js";
 import { ModelSwitcher } from "./composer-models.js";
+import { wireDialogs, wireGlobalKeys } from "./dialogs.js";
 import { ChatList } from "./list.js";
 import { Documents } from "./documents.js";
 import { EngineControl } from "./engine.js";
@@ -425,42 +426,6 @@ function openSettings() {
   aboutLicenses.load();
 }
 
-function dialogs() {
-  $("settings-open").addEventListener("click", openSettings);
-  $("rail-status").addEventListener("click", openSettings);
-  $("settings-close").addEventListener("click", () => shell.restoreView(selectTab, screen));
-  $("signout").addEventListener("click", async () => {
-    await api.signOut().catch(() => null);
-    location.reload();
-  });
-  $("rename").addEventListener("click", () => {
-    $("rename-input").value = $("chat-title").textContent;
-    $("rename-dialog").showModal();
-  });
-  $("rename-cancel").addEventListener("click", () => $("rename-dialog").close());
-  $("rename-form").addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    $("rename-dialog").close();
-    try {
-      view.cb.updated(await api.rename(current, $("rename-input").value));
-    } catch (err) {
-      view.notice(err.message);
-    }
-  });
-  $("delete").addEventListener("click", () => $("delete-dialog").showModal());
-  $("delete-cancel").addEventListener("click", () => $("delete-dialog").close());
-  $("delete-confirm").addEventListener("click", async () => {
-    $("delete-dialog").close();
-    try {
-      await api.remove(current);
-      list.drop(current);
-      newChat();
-    } catch (err) {
-      view.notice(err.message);
-    }
-  });
-}
-
 async function start() {
   initTheme();
   if (!(await signIn())) {
@@ -475,24 +440,13 @@ async function start() {
   $("scheduled-open").addEventListener("click", () => scheduled.openView(""));
   $("knowledge-open").addEventListener("click", () => knowledge.openView());
   tabs();
-  dialogs();
-  shell.wire();
-  $("new-chat").addEventListener("click", newChat);
-  document.addEventListener("keydown", (ev) => {
-    if (ev.defaultPrevented) {
-      return;
-    }
-    if (ev.key === "Escape" && !document.querySelector("dialog[open]")) {
-      if (view.stop()) {
-        ev.preventDefault();
-      }
-    } else if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === "n") {
-      if (!document.querySelector("dialog[open]")) {
-        ev.preventDefault();
-        newChat();
-      }
-    }
+  wireDialogs({
+    api, view, list, shell, openSettings, newChat,
+    getCurrent: () => current,
+    restoreView: () => shell.restoreView(selectTab, screen),
   });
+  $("new-chat").addEventListener("click", newChat);
+  wireGlobalKeys(view, newChat);
   const { chats } = await api.chats();
   list.set(chats);
   newChat();
