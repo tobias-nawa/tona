@@ -36,8 +36,9 @@ public struct AttachSheetView: View {
 
             Divider().overlay(palette.lineSubtle)
 
+            let photoLabel = appState.t("attach.photo")
             PhotosPicker(selection: $selectedPhoto, matching: .images) {
-                rowContent(title: appState.t("attach.photo"), icon: "photo", palette: palette)
+                rowContent(title: photoLabel, icon: "photo", palette: palette)
             }
             .buttonStyle(.plain)
 

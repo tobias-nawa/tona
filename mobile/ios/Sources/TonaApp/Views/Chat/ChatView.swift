@@ -177,7 +177,7 @@ public struct ChatView: View {
                 }
                 .foregroundStyle(chatVM.isCanvasOpen ? palette.ink : palette.inkSoft)
                 .padding(.horizontal, 10)
-                .frame(minWidth: 44, height: 40)
+                .frame(minWidth: 44, minHeight: 40, maxHeight: 40)
                 .background(chatVM.isCanvasOpen ? palette.activeSoft : Color.clear)
                 .clipShape(RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous))
             }
