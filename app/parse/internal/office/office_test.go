@@ -87,3 +87,38 @@ func TestParseRTFEPUBAndBomb(t *testing.T) {
 		t.Fatalf("expected bomb refusal, got %v", err)
 	}
 }
+
+func TestParseDOCXPreservesFullTextOver32KiB(t *testing.T) {
+	var body strings.Builder
+	body.WriteString(`<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>`)
+	// ~64 KiB of distinct paragraphs.
+	for i := 0; i < 1024; i++ {
+		body.WriteString(`<w:p><w:r><w:t>`)
+		body.WriteString(strings.Repeat("word ", 12))
+		body.WriteString(`TAILMARK</w:t></w:r></w:p>`)
+	}
+	body.WriteString(`<w:p><w:r><w:t>FINAL_SENTINEL_64K</w:t></w:r></w:p></w:body></w:document>`)
+	docx := makeZip(t, map[string]string{"word/document.xml": body.String()})
+	res, err := ParseDOCX(docx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Truncated {
+		t.Fatalf("64 KiB DOCX should not be truncated: pages=%d", len(res.Pages))
+	}
+	if len(res.Pages) < 2 {
+		t.Fatalf("expected 64 KiB DOCX to split across multiple pages, got %d", len(res.Pages))
+	}
+	var total strings.Builder
+	for i, p := range res.Pages {
+		if p.N != i+1 {
+			t.Fatalf("page %d numbered %d", i+1, p.N)
+		}
+		total.WriteString(p.Text)
+		total.WriteByte('\n')
+	}
+	full := total.String()
+	if len(full) < 60<<10 || !strings.Contains(full, "FINAL_SENTINEL_64K") {
+		t.Fatalf("64 KiB DOCX text truncated: len=%d", len(full))
+	}
+}

@@ -41,6 +41,17 @@ func (s *Store) Get(id string) (Todo, error) {
 func (s *Store) Create(in CreateInput) (Todo, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	var count int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM todos WHERE dismissed = 0`).Scan(&count); err != nil {
+		return Todo{}, err
+	}
+	limit := s.maxTodos
+	if limit <= 0 {
+		limit = MaxTodos
+	}
+	if count >= limit {
+		return Todo{}, ErrTooMany
+	}
 	now := s.now()
 	existingLists, err := s.listNamesLocked()
 	if err != nil {

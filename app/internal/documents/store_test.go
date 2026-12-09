@@ -262,3 +262,60 @@ func TestOpenEnforcesOwnerOnlyDBPerms(t *testing.T) {
 		t.Fatalf("documents.db perm want 0600, got %v err=%v", dbInfo, err)
 	}
 }
+
+func TestStoreRejectsSymlinkEscapes(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink creation requires elevated privileges on Windows")
+	}
+	outside := t.TempDir()
+	secretPath := filepath.Join(outside, "secret.txt")
+	if err := os.WriteFile(secretPath, []byte("OUTSIDE-SECRET"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Open rejects a symlinked root directory.
+	linkRoot := filepath.Join(t.TempDir(), "link-root")
+	if err := os.Symlink(outside, linkRoot); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := Open(linkRoot); err == nil {
+		_ = st.Close()
+		t.Fatal("expected Open to reject symlinked root directory")
+	}
+
+	// 2. Reading a document whose file was replaced by a symlink pointing outside root is rejected.
+	st := mustOpen(t)
+	doc, err := st.Ingest(context.Background(), "plain.txt", []byte("inside content"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	docFull := filepath.Join(st.Root(), filepath.FromSlash(doc.RelPath))
+	if err := os.Remove(docFull); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(secretPath, docFull); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.FileBytes(doc.ID); err == nil {
+		t.Fatal("expected FileBytes to reject symlink pointing outside root")
+	}
+
+	// 3. Creating or moving into a symlinked folder pointing outside root is rejected.
+	escapedFolder := filepath.Join(st.Root(), "EscapeFolder")
+	if err := os.Symlink(outside, escapedFolder); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateFolder("EscapeFolder/Sub"); err == nil {
+		t.Fatal("expected CreateFolder to reject symlinked parent folder")
+	}
+	doc2, err := st.Ingest(context.Background(), "note2.txt", []byte("do not leak outside"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.MoveDocument(doc2.ID, "EscapeFolder", "user"); err == nil {
+		t.Fatal("expected MoveDocument to reject symlinked destination folder")
+	}
+	if entries, _ := os.ReadDir(outside); len(entries) != 1 {
+		t.Fatalf("symlink escape wrote files outside root: %v", entries)
+	}
+}

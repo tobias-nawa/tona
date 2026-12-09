@@ -5,8 +5,7 @@ package documents
 import (
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
+	"path"
 	"sort"
 	"strings"
 	"time"
@@ -298,11 +297,7 @@ func (s *Store) CreateFolder(rawPath string) (string, error) {
 	if clean == "" {
 		return "", errors.New("folder path is required")
 	}
-	full, err := s.safeJoin(clean)
-	if err != nil {
-		return "", err
-	}
-	if err := os.MkdirAll(full, 0o700); err != nil {
+	if err := s.mkdirAllRel(clean); err != nil {
 		return "", err
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
@@ -341,21 +336,9 @@ func (s *Store) DeleteFolder(rawPath string) error {
 	); err != nil {
 		return err
 	}
-	if full, err := s.safeJoin(clean); err == nil {
-		_ = os.Remove(full)
-		_ = removeEmptyParents(filepath.Dir(full), s.root)
-	}
+	_ = s.removeRel(clean)
+	s.removeEmptyParentsRel(path.Dir(clean))
 	s.gen.Add(1)
-	return nil
-}
-
-func removeEmptyParents(dir, root string) error {
-	for dir != root && strings.HasPrefix(dir, root+string(filepath.Separator)) {
-		if err := os.Remove(dir); err != nil {
-			return nil
-		}
-		dir = filepath.Dir(dir)
-	}
 	return nil
 }
 
@@ -374,15 +357,13 @@ func (s *Store) MoveDocument(id, targetFolder, actor string) (Document, error) {
 func (s *Store) relocateToFolder(d *Document) error {
 	targetRel := s.filedRelPath(*d)
 	if targetRel != d.RelPath {
-		oldFull, _ := s.safeJoin(d.RelPath)
+		oldDir := path.Dir(strings.ReplaceAll(d.RelPath, "\\", "/"))
 		movedRel, err := s.moveFile(d.RelPath, targetRel)
 		if err != nil {
 			return err
 		}
 		d.RelPath = movedRel
-		if oldFull != "" {
-			_ = removeEmptyParents(filepath.Dir(oldFull), s.root)
-		}
+		s.removeEmptyParentsRel(oldDir)
 	}
 	if d.State == StateNeedsYou && !DocNeedsAttention(*d) {
 		d.State = StateFiled

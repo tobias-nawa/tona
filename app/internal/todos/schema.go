@@ -74,6 +74,8 @@ var (
 	ErrInvalid = errors.New("invalid todo")
 	// ErrLocalHidden is returned when a caller tries to access a local-scoped source from shared Todos.
 	ErrLocalHidden = errors.New("source is local-only")
+	// ErrTooMany is returned when the persisted todo count reaches MaxTodos.
+	ErrTooMany = errors.New("maximum number of todos reached")
 )
 
 // Subtask is one checklist step attached to a todo.
@@ -192,11 +194,12 @@ CREATE TABLE IF NOT EXISTS todo_lists (
 
 // Store manages persisted todos and live workspace aggregation; it is safe for concurrent use.
 type Store struct {
-	db    *sql.DB
-	mu    sync.Mutex
-	now   func() time.Time
-	notes *notes.Store
-	docs  *documents.Store
+	db       *sql.DB
+	mu       sync.Mutex
+	now      func() time.Time
+	notes    *notes.Store
+	docs     *documents.Store
+	maxTodos int
 }
 
 // Open opens or creates the todos SQLite database at path (mode 0600 inside a 0700 directory).

@@ -42,19 +42,28 @@ func extractRTF(data []byte) (*Result, error) {
 	}, nil
 }
 
+const maxRTFGroupDepth = 1024
+
 func stripRTF(data []byte) string {
 	stack := []rtfGroup{{skip: false, uc: 1}}
+	overflow := 0
 	var out strings.Builder
 	i := 0
 	for i < len(data) && out.Len() < maxExtractedText {
 		b := data[i]
 		switch b {
 		case '{':
-			top := stack[len(stack)-1]
-			stack = append(stack, rtfGroup{skip: top.skip, uc: top.uc})
+			if len(stack) < maxRTFGroupDepth {
+				top := stack[len(stack)-1]
+				stack = append(stack, rtfGroup{skip: top.skip, uc: top.uc})
+			} else {
+				overflow++
+			}
 			i++
 		case '}':
-			if len(stack) > 1 {
+			if overflow > 0 {
+				overflow--
+			} else if len(stack) > 1 {
 				stack = stack[:len(stack)-1]
 			}
 			i++

@@ -5,13 +5,15 @@ package documents
 import (
 	"encoding/json"
 	"errors"
-	"path/filepath"
+	"path"
 	"strings"
 	"time"
 )
 
 // UpdateFields applies user or model edits, moves the file on disk when folder changes, learns rules, bumps version, and syncs search.
 func (s *Store) UpdateFields(id string, patch FieldPatch, actor string) (Document, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	d, err := s.Get(id)
 	if err != nil {
 		return Document{}, err
@@ -88,6 +90,12 @@ func applyTopLevelToRaw(d *Document, raw map[string]string) {
 
 // File moves the original file untouched into its folder (or <Type>/<Year>/) and marks the document filed.
 func (s *Store) File(id, actor string) (Document, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.fileLocked(id, actor)
+}
+
+func (s *Store) fileLocked(id, actor string) (Document, error) {
 	d, err := s.Get(id)
 	if err != nil {
 		return Document{}, err
@@ -97,15 +105,13 @@ func (s *Store) File(id, actor string) (Document, error) {
 	}
 	targetRel := s.filedRelPath(d)
 	if targetRel != d.RelPath {
-		oldFull, _ := s.safeJoin(d.RelPath)
+		oldDir := path.Dir(strings.ReplaceAll(d.RelPath, "\\", "/"))
 		movedRel, err := s.moveFile(d.RelPath, targetRel)
 		if err != nil {
 			return Document{}, err
 		}
 		d.RelPath = movedRel
-		if oldFull != "" {
-			_ = removeEmptyParents(filepath.Dir(oldFull), s.root)
-		}
+		s.removeEmptyParentsRel(oldDir)
 	}
 	d.State = StateFiled
 	d.ErrorReason = ""
@@ -130,6 +136,8 @@ func (s *Store) File(id, actor string) (Document, error) {
 
 // Undo restores the previous version snapshot (including moving the file back if undoing a filing or move action).
 func (s *Store) Undo(id string) (Document, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	cur, err := s.Get(id)
 	if err != nil {
 		return Document{}, err
@@ -169,15 +177,13 @@ func (s *Store) Undo(id string) (Document, error) {
 	prev.ScopeOwner = cur.ScopeOwner
 	populatePreviewMeta(&prev)
 	if prev.RelPath != cur.RelPath {
-		oldFull, _ := s.safeJoin(cur.RelPath)
+		oldDir := path.Dir(strings.ReplaceAll(cur.RelPath, "\\", "/"))
 		movedRel, err := s.moveFile(cur.RelPath, prev.RelPath)
 		if err != nil {
 			return Document{}, err
 		}
 		prev.RelPath = movedRel
-		if oldFull != "" {
-			_ = removeEmptyParents(filepath.Dir(oldFull), s.root)
-		}
+		s.removeEmptyParentsRel(oldDir)
 	}
 	prev.Version = cur.Version + 1
 	prev.UpdatedAt = time.Now().UTC().Format(time.RFC3339)

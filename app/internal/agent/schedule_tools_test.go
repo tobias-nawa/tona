@@ -153,3 +153,40 @@ func TestScheduleResumeAgentJobRequiresApproval(t *testing.T) {
 	}
 	assertJobPaused(t, st, job.ID, false)
 }
+
+func TestSchedulePauseDocumentDeadlineRequiresApproval(t *testing.T) {
+	st := openTestScheduleStore(t)
+	due := time.Now().Add(48 * time.Hour).UTC()
+	docJob, err := st.UpsertDocumentDeadline(schedule.DocumentDeadline{
+		SourceRef: "doc:inv-1",
+		Title:     "Invoice due",
+		DueAt:     due,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pauseArgs := fmt.Sprintf(`{"action":"pause","id":%q,"paused":true}`, docJob.ID)
+
+	// Unconfigured approvals must fail closed on pausing a document deadline reminder.
+	noApproval := &Canvas{Schedule: st}
+	if res := noApproval.callSchedule(context.Background(), pauseArgs, nil); !res.Failed || res.ScheduleChanged {
+		t.Fatalf("expected pausing document deadline without approvals to fail closed, got %+v", res)
+	}
+	assertJobPaused(t, st, docJob.ID, false)
+
+	// Declined approval keeps deadline reminder active.
+	approvals := &schedule.Approvals{}
+	withApproval := &Canvas{Schedule: st, ScheduleApprovals: approvals}
+	res, declinedReq := runScheduleWithDecision(withApproval, approvals, pauseArgs, false)
+	if !res.Failed || res.ScheduleChanged || declinedReq.Action != "pause" {
+		t.Fatalf("expected declined pause to fail closed, res=%+v req=%+v", res, declinedReq)
+	}
+	assertJobPaused(t, st, docJob.ID, false)
+
+	// Approved pause pauses the deadline reminder.
+	res, approvedReq := runScheduleWithDecision(withApproval, approvals, pauseArgs, true)
+	if res.Failed || !res.ScheduleChanged || approvedReq.Action != "pause" {
+		t.Fatalf("expected approved pause to succeed, res=%+v req=%+v", res, approvedReq)
+	}
+	assertJobPaused(t, st, docJob.ID, true)
+}

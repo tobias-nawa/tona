@@ -10,21 +10,26 @@ import (
 	"unicode"
 )
 
-// LocalHit is one candidate match from the user's local notes or documents index.
+// LocalHit is one candidate match from the user's local notes, documents, or sources index.
 type LocalHit struct {
-	Kind    string // "note" or "document"
+	Kind    string // "note", "document", or "source"
 	Src     string
 	Title   string
 	Text    string // full chunk text or snippet
 	Snippet string
 }
 
-// LocalSearcher searches the user's local notes and documents index for potential private data overlap.
+// LocalSearcher searches the user's local notes, documents, and sources index for potential private data overlap.
 type LocalSearcher interface {
 	SearchLocal(query string, limit int) ([]LocalHit, error)
 }
 
-// LeakMatch describes one local note or document whose text overlapped an outgoing query or URL.
+// ChatLocalSearcher searches chat-local documents and sources scoped to chatID (excluded from the shared index).
+type ChatLocalSearcher interface {
+	SearchChatLocal(chatID, query string, limit int) ([]LocalHit, error)
+}
+
+// LeakMatch describes one local note, document, or source whose text overlapped an outgoing query or URL.
 type LeakMatch struct {
 	Kind    string `json:"kind"`
 	Title   string `json:"title"`
@@ -38,11 +43,17 @@ type GuardResult struct {
 	Matches   []LeakMatch `json:"matches,omitempty"`
 }
 
-// PrivacyGuard checks outgoing queries and URLs against the user's local notes and documents.
+// PrivacyGuard checks outgoing queries and URLs against the user's local notes, documents, and sources.
 // Even when "always skip this step" is enabled, a triggered guard forces an explicit approval prompt.
 type PrivacyGuard struct {
-	Local LocalSearcher
+	Local     LocalSearcher
+	ChatLocal ChatLocalSearcher
 }
+
+const (
+	guardWindowRunes = 180
+	guardWindowWords = 10
+)
 
 var (
 	encodedBlobRe = regexp.MustCompile(`^[A-Za-z0-9+/=_-]{28,}$`)
@@ -59,14 +70,24 @@ var (
 
 // CheckQueries inspects a list of proposed search queries for distinctive local document/note overlap or encoded blobs.
 func (g *PrivacyGuard) CheckQueries(queries []string) GuardResult {
+	return g.CheckQueriesForChat("", queries)
+}
+
+// CheckQueriesForChat inspects proposed search queries against shared local data and chat-local docs/sources for chatID.
+func (g *PrivacyGuard) CheckQueriesForChat(chatID string, queries []string) GuardResult {
 	var all []LeakMatch
 	seen := map[string]bool{}
 	var encoded string
+	var checkErr error
 	for _, q := range queries {
 		if blob := findEncodedBlob(q); blob != "" && encoded == "" {
 			encoded = blob
 		}
-		for _, m := range g.checkText(q) {
+		hits, err := g.checkText(chatID, q)
+		if err != nil && checkErr == nil {
+			checkErr = err
+		}
+		for _, m := range hits {
 			key := m.Kind + "|" + m.Title + "|" + m.Matched
 			if !seen[key] {
 				seen[key] = true
@@ -74,11 +95,16 @@ func (g *PrivacyGuard) CheckQueries(queries []string) GuardResult {
 			}
 		}
 	}
-	return summarizeGuard(all, encoded)
+	return summarizeGuard(all, encoded, checkErr)
 }
 
 // CheckURL inspects an outgoing URL (host, path, and query string) for local document/note overlap or encoded blobs.
 func (g *PrivacyGuard) CheckURL(rawURL string) GuardResult {
+	return g.CheckURLForChat("", rawURL)
+}
+
+// CheckURLForChat inspects an outgoing URL against shared local data and chat-local docs/sources for chatID.
+func (g *PrivacyGuard) CheckURLForChat(chatID, rawURL string) GuardResult {
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return GuardResult{}
@@ -93,15 +119,19 @@ func (g *PrivacyGuard) CheckURL(rawURL string) GuardResult {
 	if blob == "" {
 		blob = findEncodedBlob(u.Path)
 	}
-	return summarizeGuard(g.checkText(combined), blob)
+	hits, checkErr := g.checkText(chatID, combined)
+	return summarizeGuard(hits, blob, checkErr)
 }
 
-func summarizeGuard(matches []LeakMatch, encoded string) GuardResult {
+func summarizeGuard(matches []LeakMatch, encoded string, checkErr error) GuardResult {
 	if len(matches) > 0 {
 		first := matches[0]
 		kindLabel := "note"
-		if first.Kind == "document" {
+		switch first.Kind {
+		case "document":
 			kindLabel = "document"
+		case "source":
+			kindLabel = "source"
 		}
 		reason := fmt.Sprintf("Contains text matching your %s %q (%s).", kindLabel, first.Title, first.Matched)
 		return GuardResult{Triggered: true, Reason: reason, Matches: matches}
@@ -112,24 +142,33 @@ func summarizeGuard(matches []LeakMatch, encoded string) GuardResult {
 			Reason:    "Contains a long encoded or high-entropy token that needs review before sending.",
 		}
 	}
+	if checkErr != nil {
+		return GuardResult{
+			Triggered: true,
+			Reason:    "Could not verify outgoing request against local notes, documents, and sources; review before sending.",
+		}
+	}
 	return GuardResult{}
 }
 
-func (g *PrivacyGuard) checkText(text string) []LeakMatch {
-	if g == nil || g.Local == nil {
-		return nil
+func (g *PrivacyGuard) checkText(chatID, text string) ([]LeakMatch, error) {
+	if g == nil || (g.Local == nil && g.ChatLocal == nil) {
+		return nil, nil
 	}
 	clean := strings.TrimSpace(text)
 	if clean == "" {
-		return nil
+		return nil, nil
 	}
 	tokens := extractTokens(clean)
 	if len(tokens) == 0 {
-		return nil
+		return nil, nil
 	}
-	candidates := g.gatherCandidates(clean, tokens)
+	candidates, err := g.gatherCandidates(chatID, tokens)
+	if err != nil {
+		return nil, err
+	}
 	if len(candidates) == 0 {
-		return nil
+		return nil, nil
 	}
 	phrases := extractPhrases(tokens)
 	idents := extractIdentifiers(tokens)
@@ -147,37 +186,121 @@ func (g *PrivacyGuard) checkText(text string) []LeakMatch {
 			}
 		}
 	}
-	return matches
+	return matches, nil
 }
 
-func (g *PrivacyGuard) gatherCandidates(full string, tokens []string) []LocalHit {
+func (g *PrivacyGuard) gatherCandidates(chatID string, tokens []string) ([]LocalHit, error) {
 	byKey := map[string]LocalHit{}
-	add := func(q string) {
-		hits, err := g.Local.SearchLocal(q, 5)
-		if err != nil {
-			return
-		}
-		for _, h := range hits {
-			key := h.Kind + ":" + h.Src
-			if _, exists := byKey[key]; !exists {
-				byKey[key] = h
-			}
+	queried := map[string]bool{}
+	probes := buildGuardProbes(tokens)
+	for _, q := range probes {
+		if err := g.probeLocalQuery(q, queried, byKey); err != nil {
+			return nil, err
 		}
 	}
-	add(full)
-	probed := 0
-	for _, tok := range extractIdentifiers(tokens) {
-		add(tok)
-		probed++
-		if probed >= 4 {
-			break
+	if g.ChatLocal != nil && strings.TrimSpace(chatID) != "" {
+		hits, err := g.ChatLocal.SearchChatLocal(chatID, "", 50)
+		if err != nil {
+			return nil, err
 		}
+		mergeHits(byKey, hits)
 	}
 	out := make([]LocalHit, 0, len(byKey))
 	for _, h := range byKey {
 		out = append(out, h)
 	}
+	return out, nil
+}
+
+func buildGuardProbes(tokens []string) []string {
+	probes := buildSearchWindows(tokens)
+	for _, tok := range extractIdentifiers(tokens) {
+		probes = append(probes, clipRunes(tok, guardWindowRunes))
+	}
+	for _, tok := range extractContentWords(tokens) {
+		probes = append(probes, clipRunes(tok, guardWindowRunes))
+	}
+	return probes
+}
+
+func (g *PrivacyGuard) probeLocalQuery(q string, queried map[string]bool, byKey map[string]LocalHit) error {
+	q = strings.TrimSpace(q)
+	if g.Local == nil || q == "" || queried[q] {
+		return nil
+	}
+	queried[q] = true
+	hits, err := g.Local.SearchLocal(q, 5)
+	if err != nil {
+		return err
+	}
+	mergeHits(byKey, hits)
+	return nil
+}
+
+func mergeHits(byKey map[string]LocalHit, hits []LocalHit) {
+	for _, h := range hits {
+		key := h.Kind + ":" + h.Src
+		if _, exists := byKey[key]; !exists {
+			byKey[key] = h
+		}
+	}
+}
+
+// buildSearchWindows splits tokens into overlapping windows <= guardWindowRunes and <= guardWindowWords so
+// index.Index.Search's 200-rune / 12-term cap can never hide trailing terms.
+func buildSearchWindows(tokens []string) []string {
+	var out []string
+	for start := 0; start < len(tokens); {
+		if rs := []rune(tokens[start]); len(rs) > guardWindowRunes {
+			out = append(out, splitLongToken(rs)...)
+			start++
+			continue
+		}
+		end, runeLen := start, 0
+		for end < len(tokens) && end-start < guardWindowWords {
+			tl := len([]rune(tokens[end]))
+			sep := 0
+			if end > start {
+				sep = 1
+			}
+			if runeLen+sep+tl > guardWindowRunes {
+				break
+			}
+			runeLen += sep + tl
+			end++
+		}
+		if end == start {
+			end = start + 1
+		}
+		out = append(out, strings.Join(tokens[start:end], " "))
+		if end >= len(tokens) {
+			break
+		}
+		step := max(1, (end-start)/2)
+		start += step
+	}
 	return out
+}
+
+func splitLongToken(rs []rune) []string {
+	var out []string
+	step := guardWindowRunes / 2
+	for i := 0; i < len(rs); i += step {
+		end := min(len(rs), i+guardWindowRunes)
+		out = append(out, string(rs[i:end]))
+		if end == len(rs) {
+			break
+		}
+	}
+	return out
+}
+
+func clipRunes(s string, maxRunes int) string {
+	rs := []rune(s)
+	if len(rs) <= maxRunes {
+		return s
+	}
+	return string(rs[:maxRunes])
 }
 
 func matchAgainstHit(hay string, idents, phrases, words []string) string {

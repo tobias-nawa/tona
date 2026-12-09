@@ -65,35 +65,19 @@ func (s *Store) writeUnique(dir, base string, data []byte) (string, error) {
 		if i > 1 {
 			rel = filepath.ToSlash(filepath.Join(dir, fmt.Sprintf("%s-%d%s", stem, i, ext)))
 		}
-		full, err := s.safeJoin(rel)
-		if err != nil {
-			return "", err
-		}
-		if err := os.MkdirAll(filepath.Dir(full), 0o700); err != nil {
-			return "", err
-		}
-		f, err := os.OpenFile(full, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		err := s.writeFileExclRel(rel, data)
 		if errors.Is(err, os.ErrExist) {
 			continue
 		}
 		if err != nil {
 			return "", err
 		}
-		_, werr := f.Write(data)
-		cerr := f.Close()
-		if werr != nil {
-			return "", werr
-		}
-		return rel, cerr
+		return rel, nil
 	}
 	return "", errors.New("could not allocate unique filename")
 }
 
 func (s *Store) moveFile(fromRel, toRel string) (string, error) {
-	src, err := s.safeJoin(fromRel)
-	if err != nil {
-		return "", err
-	}
 	ext := filepath.Ext(toRel)
 	stem := strings.TrimSuffix(toRel, ext)
 	for i := 1; i < 1000; i++ {
@@ -101,17 +85,11 @@ func (s *Store) moveFile(fromRel, toRel string) (string, error) {
 		if i > 1 {
 			cand = fmt.Sprintf("%s-%d%s", stem, i, ext)
 		}
-		dst, err := s.safeJoin(cand)
-		if err != nil {
-			return "", err
-		}
-		if _, err := os.Stat(dst); err == nil {
+		err := s.renameRel(fromRel, cand)
+		if errors.Is(err, os.ErrExist) {
 			continue
 		}
-		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
-			return "", err
-		}
-		if err := os.Rename(src, dst); err != nil {
+		if err != nil {
 			return "", err
 		}
 		return filepath.ToSlash(cand), nil
@@ -120,20 +98,23 @@ func (s *Store) moveFile(fromRel, toRel string) (string, error) {
 }
 
 func (s *Store) safeJoin(rel string) (string, error) {
-	if strings.ContainsAny(rel, "\x00\r\n") {
+	clean, err := cleanRel(rel)
+	if err != nil {
 		return "", errors.New("invalid document path")
 	}
-	slash := strings.ReplaceAll(rel, "\\", "/")
-	for _, seg := range strings.Split(slash, "/") {
-		if seg == ".." {
-			return "", errors.New("invalid document path")
+	if s.rootFS != nil {
+		parts := strings.Split(clean, "/")
+		for i := range parts {
+			info, lerr := s.rootFS.Lstat(strings.Join(parts[:i+1], "/"))
+			if errors.Is(lerr, os.ErrNotExist) {
+				break
+			}
+			if lerr != nil || info.Mode()&os.ModeSymlink != 0 {
+				return "", ErrUnsafePath
+			}
 		}
 	}
-	clean := filepath.Clean(filepath.FromSlash(slash))
-	if filepath.IsAbs(clean) || clean == "." || strings.HasPrefix(clean, "..") {
-		return "", errors.New("invalid document path")
-	}
-	full := filepath.Join(s.root, clean)
+	full := filepath.Join(s.root, filepath.FromSlash(clean))
 	relCheck, err := filepath.Rel(s.root, full)
 	if err != nil || relCheck == "." || strings.HasPrefix(relCheck, "..") || filepath.IsAbs(relCheck) {
 		return "", errors.New("path escapes documents folder")

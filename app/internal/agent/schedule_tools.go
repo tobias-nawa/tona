@@ -113,12 +113,16 @@ func (c *Canvas) schedulePause(ctx context.Context, a scheduleArgs, emit Emit) R
 		paused = *a.Paused
 	}
 	id := strings.TrimSpace(a.ID)
+	existing, err := c.Schedule.Get(id)
+	if err != nil {
+		return fail("Updating scheduled entry failed", "Error: "+err.Error())
+	}
 	if !paused {
-		existing, err := c.Schedule.Get(id)
-		if err != nil {
-			return fail("Updating scheduled entry failed", "Error: "+err.Error())
-		}
 		if denied, ok := c.confirmScheduleAction(ctx, "resume", existing, emit); !ok {
+			return denied
+		}
+	} else if existing.Kind == schedule.KindDocument {
+		if denied, ok := c.confirmScheduleAction(ctx, "pause", existing, emit); !ok {
 			return denied
 		}
 	}
@@ -165,8 +169,11 @@ func (c *Canvas) confirmScheduleAction(ctx context.Context, action string, job s
 		}, false
 	}
 	prefix := "Resume: "
-	if action == "delete" {
+	switch action {
+	case "delete":
 		prefix = "Delete: "
+	case "pause":
+		prefix = "Pause: "
 	}
 	prop := schedule.ProposalItem{
 		Title:            prefix + job.Title,

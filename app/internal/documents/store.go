@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -159,7 +160,9 @@ type FieldPatch struct {
 
 // Store owns the documents folder and its .tona/documents.db database.
 type Store struct {
+	mu              sync.Mutex
 	root            string
+	rootFS          *os.Root
 	db              *sql.DB
 	gen             atomic.Uint64
 	Extractor       Extractor        // optional LLM field extractor (#278); falls back to heuristics when nil
@@ -178,32 +181,51 @@ func Open(root string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	metaDir := filepath.Join(abs, ".tona")
-	for _, dir := range []string{abs, filepath.Join(abs, "Inbox"), metaDir} {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := os.MkdirAll(abs, 0o700); err != nil {
+		return nil, err
+	}
+	info, err := os.Lstat(abs)
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return nil, fmt.Errorf("documents folder %s must be a directory, not a symbolic link", abs)
+	}
+	rootFS, err := os.OpenRoot(abs)
+	if err != nil {
+		return nil, fmt.Errorf("open documents root: %w", err)
+	}
+	s := &Store{root: abs, rootFS: rootFS}
+	for _, dir := range []string{"Inbox", ".tona"} {
+		if err := s.mkdirAllRel(dir); err != nil {
+			_ = rootFS.Close()
 			return nil, err
 		}
 	}
 	if runtime.GOOS != "windows" {
-		_ = os.Chmod(metaDir, 0o700)
+		if d, err := rootFS.Open(".tona"); err == nil {
+			_ = d.Chmod(0o700)
+			_ = d.Close()
+		}
 	}
-	dbPath := filepath.Join(metaDir, "documents.db")
-	f, err := os.OpenFile(dbPath, os.O_RDWR|os.O_CREATE, 0o600)
+	dbPath := filepath.Join(abs, ".tona", "documents.db")
+	f, err := rootFS.OpenFile(".tona/documents.db", os.O_RDWR|os.O_CREATE|openFlags, 0o600)
 	if err != nil {
+		_ = rootFS.Close()
 		return nil, err
 	}
 	_ = f.Close()
 	db, err := sql.Open("sqlite", dbPath+"?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)")
 	if err != nil {
+		_ = rootFS.Close()
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
 	if err := migrate.Run(db, dbPath, schemaSteps()); err != nil {
 		_ = db.Close()
+		_ = rootFS.Close()
 		return nil, fmt.Errorf("migrate documents schema: %w", err)
 	}
 	chmodOwnerOnlyDB(dbPath)
-	return &Store{root: abs, db: db}, nil
+	s.db = db
+	return s, nil
 }
 
 func chmodOwnerOnlyDB(dbPath string) {
@@ -223,8 +245,17 @@ func (s *Store) Root() string { return s.root }
 // Gen returns a monotonically increasing revision counter bumped on every document write or delete.
 func (s *Store) Gen() uint64 { return s.gen.Load() }
 
-// Close closes the underlying SQLite database.
-func (s *Store) Close() error { return s.db.Close() }
+// Close closes the underlying SQLite database and root directory handle.
+func (s *Store) Close() error {
+	var err error
+	if s.db != nil {
+		err = errors.Join(err, s.db.Close())
+	}
+	if s.rootFS != nil {
+		err = errors.Join(err, s.rootFS.Close())
+	}
+	return err
+}
 
 // Settings returns the current document settings (auto_file_when_sure is true by default).
 func (s *Store) Settings() (Settings, error) {
@@ -386,6 +417,12 @@ func (s *Store) List(f Filter) ([]Document, Counts, error) {
 // Delete removes a document's database record (cascading fields/versions/lines), its file on disk,
 // and purges its indexed chunks immediately (#279).
 func (s *Store) Delete(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.deleteLocked(id)
+}
+
+func (s *Store) deleteLocked(id string) error {
 	d, err := s.Get(id)
 	if err != nil {
 		return err
@@ -393,9 +430,7 @@ func (s *Store) Delete(id string) error {
 	if _, err := s.db.Exec(`DELETE FROM documents WHERE id = ?`, id); err != nil {
 		return err
 	}
-	if full, err := s.safeJoin(d.RelPath); err == nil {
-		_ = os.Remove(full)
-	}
+	_ = s.removeRel(d.RelPath)
 	s.purgeVersionArchive(id)
 	s.PurgeThumbCache(id)
 	s.gen.Add(1)
@@ -411,11 +446,7 @@ func (s *Store) FileBytes(id string) ([]byte, Document, error) {
 	if err != nil {
 		return nil, Document{}, err
 	}
-	full, err := s.safeJoin(d.RelPath)
-	if err != nil {
-		return nil, Document{}, err
-	}
-	data, err := os.ReadFile(full)
+	data, err := s.readFileRel(d.RelPath)
 	return data, d, err
 }
 

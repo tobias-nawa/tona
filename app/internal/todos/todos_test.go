@@ -4,6 +4,8 @@ package todos
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -269,5 +271,59 @@ func TestPlanMyDayProposeApplyAndUndo(t *testing.T) {
 	restored2, _ := st.Get(t2.ID)
 	if restored2.DueDate != "2026-04-20" {
 		t.Fatalf("undo did not restore t2 due date: got %q", restored2.DueDate)
+	}
+}
+
+func TestTwoWaySyncSkipsFencesHandlesLineDriftAndEnforcesMaxTodos(t *testing.T) {
+	st, ns, _ := openTestStore(t)
+
+	// 1. Line drift: another checkbox replaces line 2 and original checkbox shifts to line 4.
+	if _, err := ns.Create("", "Shift", "# Shift\n- [ ] Task A\n- [ ] Task B\n"); err != nil {
+		t.Fatal(err)
+	}
+	list, err := st.List("all", "")
+	if err != nil || len(list.Todos) != 2 {
+		t.Fatalf("initial list: %+v err=%v", list.Todos, err)
+	}
+	var taskB Todo
+	for _, item := range list.Todos {
+		if item.Title == "Task B" {
+			taskB = item
+		}
+	}
+	pg, _ := ns.Page("Shift")
+	// Insert a different checkbox at Task B's original line (line 3) and shift Task B to line 4.
+	if _, err := ns.Save("Shift", "# Shift\n- [ ] Task A\n- [ ] Other Task\n- [ ] Task B\n", pg.Rev); err != nil {
+		t.Fatal(err)
+	}
+	if err := syncNoteCheckbox(ns, taskB.SourceRef, taskB.Title, true, nil); err != nil {
+		t.Fatalf("sync shifted checkbox failed: %v", err)
+	}
+	afterShift, _ := ns.Page("Shift")
+	if !strings.Contains(afterShift.Text, "- [ ] Other Task\n- [x] Task B\n") {
+		t.Fatalf("wrong checkbox toggled after line drift:\n%s", afterShift.Text)
+	}
+
+	// 2. Fenced code block at hintIdx must NEVER be mutated.
+	if _, err := ns.Create("", "Fenced", "# Fenced\n```\n- [ ] Code sample\n```\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := syncNoteCheckbox(ns, "Fenced#3", "Code sample", true, nil); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expected ErrNotFound for fenced checkbox, got %v", err)
+	}
+	afterFence, _ := ns.Page("Fenced")
+	if strings.Contains(afterFence.Text, "- [x] Code sample") {
+		t.Fatalf("fenced code block was mutated:\n%s", afterFence.Text)
+	}
+
+	// 3. Enforce MaxTodos cap in Store.Create.
+	st.maxTodos = 3
+	for i := 0; i < 3; i++ {
+		if _, err := st.Create(CreateInput{Title: fmt.Sprintf("Item %d", i)}); err != nil {
+			t.Fatalf("create %d failed: %v", i, err)
+		}
+	}
+	if _, err := st.Create(CreateInput{Title: "Overflow"}); !errors.Is(err, ErrTooMany) {
+		t.Fatalf("expected ErrTooMany at cap, got %v", err)
 	}
 }

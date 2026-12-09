@@ -219,3 +219,35 @@ func (s *Store) LocalIdentifiers() []string {
 	}
 	return out
 }
+
+// OwnedLocalTexts returns full extracted texts of local-only documents owned by owner (used by PrivacyGuard).
+func (s *Store) OwnedLocalTexts(owner string, limit int) ([]TextHit, error) {
+	owner = strings.TrimSpace(owner)
+	if owner == "" {
+		return nil, nil
+	}
+	if limit <= 0 {
+		limit = 50
+	}
+	rows, err := s.db.Query(`SELECT id, orig_name, title, pages_json, structured_json FROM documents
+		WHERE scope = 'local' AND scope_owner = ? ORDER BY updated_at DESC LIMIT ?`, owner, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []TextHit
+	for rows.Next() {
+		var id, origName, title, pagesJSON, structJSON string
+		if err := rows.Scan(&id, &origName, &title, &pagesJSON, &structJSON); err != nil {
+			return nil, err
+		}
+		if title == "" {
+			title = origName
+		}
+		var pages []parseclient.Page
+		_ = json.Unmarshal([]byte(pagesJSON), &pages)
+		joined := strings.Join(pageStringsWithMeta(origName, pages, json.RawMessage(structJSON)), "\n")
+		out = append(out, TextHit{DocID: id, Title: title, Page: 1, Snippet: joined})
+	}
+	return out, rows.Err()
+}

@@ -356,6 +356,9 @@ func (e *Env) move(a args) Result {
 	if !e.canAccess(a.Path) || e.hasBlockedSubtree(a.Path) || (a.Parent != "" && !e.canAccess(a.Parent)) {
 		return localBlocked("Moving " + a.Path)
 	}
+	if e.Notes != nil && e.Notes.IsLocal(a.Path) && (a.Parent == "" || !e.Notes.IsLocal(a.Parent)) {
+		return localBlocked("Moving " + a.Path)
+	}
 	to, err := e.Notes.MoveAs(e.Actor, a.Path, a.Parent)
 	if err != nil {
 		return problem("Moving "+a.Path, err)
@@ -465,7 +468,7 @@ func (e *Env) remove(a args) Result {
 	}
 	if pages > 1 || size > askBytes || e.deleted+pages >= askPages {
 		q := fmt.Sprintf("Delete %s, %d pages with %d bytes of text? You can bring them back from Changes.", a.Path, pages, size)
-		if !e.Ask(q) {
+		if e.Ask == nil || !e.Ask(q) {
 			return declined("Kept " + a.Path + " (not allowed)")
 		}
 	}

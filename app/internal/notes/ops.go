@@ -288,6 +288,7 @@ func (s *Store) check(from, to []string) (int, error) {
 // moved pages or that leaves them (a relative link changes when its page changes folder).
 func (s *Store) relocate(from, to []string) error {
 	fs, ts := dirOf(from), dirOf(to)
+	wasLocal := s.isLocalLocked(fs, from, true)
 	mapPath := func(p string) string {
 		if isPrefix(p, fs) {
 			return ts + p[len(fs):]
@@ -338,7 +339,15 @@ func (s *Store) relocate(from, to []string) error {
 		}
 	}
 	s.remapScopesLocked(fs, ts)
-	return nil
+	return s.preserveLocalScopeLocked(wasLocal, ts, to)
+}
+
+func (s *Store) preserveLocalScopeLocked(wasLocal bool, ts string, to []string) error {
+	if !wasLocal || s.isLocalLocked(ts, to, true) {
+		return nil
+	}
+	s.scopes[ts] = ScopeLocal
+	return s.saveScopesLocked()
 }
 
 // rewriteDest returns the new destination for a link of the page that moves from `from` to `at`; ok is false when the

@@ -9,8 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
@@ -91,6 +91,12 @@ func (s *Store) AddFileVersion(ctx context.Context, id, origName string, data []
 }
 
 func (s *Store) addFileVersion(ctx context.Context, id string, up versionUpload, parser Parser) (Document, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.addFileVersionLocked(ctx, id, up, parser)
+}
+
+func (s *Store) addFileVersionLocked(ctx context.Context, id string, up versionUpload, parser Parser) (Document, error) {
 	cleanName, err := validateUploadInput(up.origName, up.data)
 	if err != nil {
 		return Document{}, err
@@ -109,9 +115,8 @@ func (s *Store) addFileVersion(ctx context.Context, id string, up versionUpload,
 		return Document{}, err
 	}
 	if err := s.insertArchivedVersion(d, prevNum, archRel); err != nil {
-		if full, jerr := s.safeJoin(archRel); jerr == nil {
-			_ = os.Remove(full)
-		}
+		// archRel was newly created via O_CREATE|O_EXCL by this call, so removing it never deletes a committed archive.
+		_ = s.removeRel(archRel)
 		return Document{}, err
 	}
 	newRel, err := s.replaceActiveFile(d.RelPath, cleanName, up.data)
@@ -208,8 +213,10 @@ func (s *Store) persistVersionUpdate(d *Document, items []LineItem, prevState, s
 		return err
 	}
 	s.gen.Add(1)
-	s.indexDoc(*d)
-	s.syncDeadlineReminder(*d)
+	if !d.IsLocal() {
+		s.indexDoc(*d)
+		s.syncDeadlineReminder(*d)
+	}
 	if policies, err := s.RetentionPolicies(); err == nil {
 		applyRetention(d, policies, time.Now().UTC())
 	}
@@ -236,11 +243,7 @@ func (s *Store) FileVersionBytes(id string, versionNum int) ([]byte, FileVersion
 	if err != nil {
 		return nil, FileVersion{}, err
 	}
-	full, err := s.safeJoin(fv.StoredRelPath)
-	if err != nil {
-		return nil, FileVersion{}, err
-	}
-	raw, err := os.ReadFile(full)
+	raw, err := s.readFileRel(fv.StoredRelPath)
 	return raw, fv, err
 }
 
@@ -285,57 +288,29 @@ func (s *Store) writeVersionArchive(docID string, versionNum int, origName strin
 	if !isSafeCacheID(docID) || versionNum < 1 {
 		return "", errors.New("invalid document version archive key")
 	}
-	base := fmt.Sprintf("v%d_%s", versionNum, safeBaseName(origName))
-	rel := filepath.ToSlash(filepath.Join(".tona", "versions", docID, base))
-	full, err := s.safeJoin(rel)
-	if err != nil {
+	safe := safeBaseName(origName)
+	ext := filepath.Ext(safe)
+	stem := strings.TrimSuffix(safe, ext)
+	dir := path.Join(".tona", "versions", docID)
+	if err := s.mkdirAllRel(dir); err != nil {
 		return "", err
 	}
-	versionsRoot := filepath.Join(s.root, ".tona", "versions")
-	docDir := filepath.Dir(full)
-	if checkRel, rerr := filepath.Rel(versionsRoot, full); rerr != nil || strings.HasPrefix(checkRel, "..") || filepath.IsAbs(checkRel) {
-		return "", errors.New("version archive path escapes versions directory")
-	}
-	for _, dir := range []string{versionsRoot, docDir} {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
+	for i := 0; i < 64; i++ {
+		base := fmt.Sprintf("v%d_%s%s", versionNum, stem, ext)
+		if i > 0 {
+			base = fmt.Sprintf("v%d_%s_%s%s", versionNum, stem, randomHex(4), ext)
+		}
+		rel := path.Join(dir, base)
+		err := s.writeFileExclRel(rel, data)
+		if errors.Is(err, os.ErrExist) {
+			continue
+		}
+		if err != nil {
 			return "", err
 		}
-		if runtime.GOOS != "windows" {
-			_ = os.Chmod(dir, 0o700)
-		}
+		return rel, nil
 	}
-	if err := writeOwnerFileAtomic(docDir, full, data); err != nil {
-		return "", err
-	}
-	return rel, nil
-}
-
-func writeOwnerFileAtomic(dir, target string, data []byte) error {
-	tmp, err := os.CreateTemp(dir, ".ver-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmp.Name()
-	if runtime.GOOS != "windows" {
-		_ = tmp.Chmod(0o600)
-	}
-	_, werr := tmp.Write(data)
-	cerr := tmp.Close()
-	if werr != nil || cerr != nil {
-		_ = os.Remove(tmpPath)
-		if werr != nil {
-			return werr
-		}
-		return cerr
-	}
-	if err := os.Rename(tmpPath, target); err != nil {
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	if runtime.GOOS != "windows" {
-		_ = os.Chmod(target, 0o600)
-	}
-	return nil
+	return "", errors.New("could not allocate unique version archive file")
 }
 
 func (s *Store) replaceActiveFile(oldRel, newOrigName string, data []byte) (string, error) {
@@ -348,9 +323,7 @@ func (s *Store) replaceActiveFile(oldRel, newOrigName string, data []byte) (stri
 		return "", err
 	}
 	if oldRel != "" && oldRel != newRel {
-		if oldFull, jerr := s.safeJoin(oldRel); jerr == nil {
-			_ = os.Remove(oldFull)
-		}
+		_ = s.removeRel(oldRel)
 	}
 	return newRel, nil
 }

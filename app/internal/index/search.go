@@ -49,6 +49,7 @@ type Hit struct {
 	Loc     string  `json:"loc,omitempty"`
 	Page    int     `json:"page,omitempty"`
 	Snippet string  `json:"snippet"`
+	Body    string  `json:"-"` // full chunk body for in-process callers (e.g. PrivacyGuard); omitted from JSON API
 	Score   float64 `json:"score"`
 }
 
@@ -132,6 +133,7 @@ func (ix *Index) fuse(lists [][]int64, terms []term, opt Options) ([]Hit, error)
 			return nil, err
 		}
 		h.Score = score[id]
+		h.Body = body
 		h.Snippet = snippet(body, h.Loc, terms)
 		if h.Kind == KindDocument {
 			h.Page = parsePageLoc(h.Loc)

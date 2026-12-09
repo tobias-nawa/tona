@@ -127,7 +127,7 @@ func (ws *workspaceState) openCore(deps workspaceDeps) error {
 }
 
 func (ws *workspaceState) openServices(deps workspaceDeps) error {
-	webSvc, err := openWebSearch(deps.dataDir, ws.stores.sources, ws.stores.chats, ws.syncer)
+	webSvc, err := openWebSearch(deps.dataDir, ws.stores.sources, ws.stores.docs, ws.stores.chats, ws.syncer)
 	if err != nil {
 		return err
 	}

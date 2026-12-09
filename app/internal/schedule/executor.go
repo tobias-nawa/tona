@@ -17,18 +17,21 @@ import (
 )
 
 const (
-	jobMaxSteps  = 6
-	jobMaxCalls  = 16
-	jobMaxResult = 16 << 10
+	jobMaxSteps       = 6
+	jobMaxCalls       = 16
+	jobMaxResult      = 16 << 10
+	jobMaxStreamBytes = 64 << 10
+	defaultJobTimeout = 5 * time.Minute
 )
 
 // Executor runs scheduled agent jobs with strict permission scoping, daily caps, loop prevention, and undo snapshots.
 type Executor struct {
-	Store     *Store
-	Engine    *engine.Client
-	Notes     *notes.Store
-	Documents *documents.Store
-	DocSearch documents.TextSearcher
+	Store      *Store
+	Engine     *engine.Client
+	Notes      *notes.Store
+	Documents  *documents.Store
+	DocSearch  documents.TextSearcher
+	JobTimeout time.Duration // optional override; defaults to defaultJobTimeout (5 min)
 }
 
 // RunJob executes one scheduled agent job now, records run history + undo snapshot, and advances the job schedule.
@@ -55,7 +58,13 @@ func (e *Executor) RunJob(ctx context.Context, job Job) (Job, RunRecord, error) 
 	if e.Engine == nil {
 		return Job{}, RunRecord{}, errors.New("schedule executor: engine client is not configured")
 	}
-	return e.executeModelJob(ctx, job, started)
+	timeout := e.JobTimeout
+	if timeout <= 0 {
+		timeout = defaultJobTimeout
+	}
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	return e.executeModelJob(runCtx, job, started)
 }
 
 func (e *Executor) executeModelJob(ctx context.Context, job Job, started time.Time) (Job, RunRecord, error) {
@@ -122,7 +131,11 @@ func (r *jobRunState) loop(ctx context.Context) (summary, status, resultRef stri
 		}
 		text, toolCalls, err := collectJobStream(stream)
 		stream.Close()
-		if text != "" {
+		if text != "" && final.Len() < jobMaxStreamBytes {
+			rem := jobMaxStreamBytes - final.Len()
+			if len(text) > rem {
+				text = clipUTF8Bytes(text, rem)
+			}
 			final.WriteString(text)
 		}
 		if err != nil {
@@ -167,8 +180,27 @@ func collectJobStream(s *engine.Stream) (string, []engine.ToolCall, error) {
 		if err != nil {
 			return text.String(), nil, err
 		}
+		if len(d.Text) == 0 {
+			continue
+		}
+		rem := jobMaxStreamBytes - text.Len()
+		if len(d.Text) >= rem {
+			text.WriteString(clipUTF8Bytes(d.Text, rem))
+			return text.String(), s.Calls(), nil
+		}
 		text.WriteString(d.Text)
 	}
+}
+
+func clipUTF8Bytes(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	cut := maxBytes
+	for cut > 0 && s[cut]&0xC0 == 0x80 {
+		cut--
+	}
+	return s[:cut]
 }
 
 func jobSystemPrompt(job Job) string {

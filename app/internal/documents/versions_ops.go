@@ -6,9 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
-	"strings"
+	"path"
 	"time"
 
 	"github.com/tobias-nawa/tona/app/internal/parseclient"
@@ -62,6 +60,8 @@ func (s *Store) renderHistoricalPDFPage(ctx context.Context, d Document, fv File
 
 // RestoreFileVersion promotes a historical version as the new latest version (v<N+1>), archiving current vN untouched.
 func (s *Store) RestoreFileVersion(ctx context.Context, id string, versionNum int, parser Parser) (Document, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	d, err := s.Get(id)
 	if err != nil {
 		return Document{}, err
@@ -78,11 +78,13 @@ func (s *Store) RestoreFileVersion(ctx context.Context, id string, versionNum in
 		return Document{}, err
 	}
 	note := fmt.Sprintf("Restored from v%d", versionNum)
-	return s.addFileVersion(ctx, id, versionUpload{origName: fv.OrigName, data: raw, note: note}, parser)
+	return s.addFileVersionLocked(ctx, id, versionUpload{origName: fv.OrigName, data: raw, note: note}, parser)
 }
 
 // SplitFileVersion detaches one file version into its own standalone document without losing any other version.
 func (s *Store) SplitFileVersion(ctx context.Context, id string, versionNum int, parser Parser) (SplitResult, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	d, err := s.Get(id)
 	if err != nil {
 		return SplitResult{}, err
@@ -107,14 +109,9 @@ func (s *Store) SplitFileVersion(ctx context.Context, id string, versionNum int,
 	if err != nil {
 		return SplitResult{}, err
 	}
-	standalone, err := s.ingestStandalone(ctx, splitFV.OrigName, splitBytes, parser)
+	standalone, err := s.ingestStandaloneLocked(ctx, splitFV.OrigName, splitBytes, parser, d.Scope, d.ScopeOwner)
 	if err != nil {
 		return SplitResult{}, err
-	}
-	if d.IsLocal() {
-		if scoped, serr := s.SetScope(standalone.ID, ScopeLocal, d.ScopeOwner); serr == nil {
-			standalone = scoped
-		}
 	}
 	return SplitResult{Document: standalone, Parent: parent}, nil
 }
@@ -131,9 +128,7 @@ func (s *Store) revertToPreviousVersion(ctx context.Context, d Document, prevNum
 	if _, err := s.db.Exec(`DELETE FROM document_file_versions WHERE document_id = ? AND version_num = ?`, d.ID, prevNum); err != nil {
 		return Document{}, err
 	}
-	if full, jerr := s.safeJoin(prevFV.StoredRelPath); jerr == nil {
-		_ = os.Remove(full)
-	}
+	_ = s.removeRel(prevFV.StoredRelPath)
 	return s.activateNewVersion(ctx, d, versionPayload{
 		origName:     prevFV.OrigName,
 		relPath:      newRel,
@@ -176,9 +171,7 @@ func (s *Store) removeArchivedVersion(d Document, versionNum int) (Document, err
 	if err := tx.Commit(); err != nil {
 		return Document{}, err
 	}
-	if full, jerr := s.safeJoin(fv.StoredRelPath); jerr == nil {
-		_ = os.Remove(full)
-	}
+	_ = s.removeRel(fv.StoredRelPath)
 	s.PurgeThumbCache(d.ID)
 	s.gen.Add(1)
 	return d, nil
@@ -186,6 +179,8 @@ func (s *Store) removeArchivedVersion(d Document, versionNum int) (Document, err
 
 // ResolveVersionCandidate handles user review of an uncertain "Possible new version" flag (attach or keep_separate).
 func (s *Store) ResolveVersionCandidate(ctx context.Context, id, action string, parser Parser) (Document, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	d, err := s.Get(id)
 	if err != nil {
 		return Document{}, err
@@ -199,11 +194,11 @@ func (s *Store) ResolveVersionCandidate(ctx context.Context, id, action string, 
 		if err != nil {
 			return Document{}, err
 		}
-		target, err := s.AddFileVersion(ctx, d.VersionOf, d.OrigName, raw, "Attached from "+d.OrigName, parser)
+		target, err := s.addFileVersionLocked(ctx, d.VersionOf, versionUpload{origName: d.OrigName, data: raw, note: "Attached from " + d.OrigName}, parser)
 		if err != nil {
 			return Document{}, err
 		}
-		if err := s.Delete(d.ID); err != nil {
+		if err := s.deleteLocked(d.ID); err != nil {
 			return Document{}, err
 		}
 		return target, nil
@@ -239,13 +234,7 @@ func (s *Store) purgeVersionArchive(docID string) {
 	if !isSafeCacheID(docID) {
 		return
 	}
-	versionsRoot := filepath.Join(s.root, ".tona", "versions")
-	target := filepath.Join(versionsRoot, docID)
-	rel, err := filepath.Rel(versionsRoot, target)
-	if err != nil || rel != docID || strings.Contains(rel, "..") {
-		return
-	}
-	_ = os.RemoveAll(target)
+	_ = s.removeAllRel(path.Join(".tona", "versions", docID))
 }
 
 func (s *Store) populateVersionOfMeta(d *Document) {
