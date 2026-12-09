@@ -1015,6 +1015,7 @@
         <button class="settings-cat is-active" type="button" data-settings-cat="appearance">Appearance</button>
         <button class="settings-cat" type="button" data-settings-cat="engine">Engine &amp; Status</button>
         <button class="settings-cat" type="button" data-settings-cat="privacy">Sources &amp; Privacy</button>
+        <button class="settings-cat" type="button" data-settings-cat="devices">Devices</button>
         <button class="settings-cat" type="button" data-settings-cat="about">About &amp; Licenses</button>
       </nav>
       <div class="settings-body">
@@ -1065,6 +1066,47 @@
               <button id="src-forget" class="toggle" type="button" role="switch" aria-checked="false" aria-label="Forget sources after 90 days without use">
                 <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
               </button>
+            </div>
+          </div>
+
+          <div class="settings-group" id="set-sec-devices">
+            <div class="settings-group-head">
+              <h3>Connect phone &amp; Devices</h3>
+              <span id="devices-sessions-count" class="muted small"></span>
+            </div>
+            <div class="settings-row" id="devices-local-row">
+              <div class="settings-row-info">
+                <span class="settings-row-label">Local-only mode</span>
+                <span class="settings-row-desc">Reachable on this computer only. Start with <code>tona app --lan</code> or <code>tona app --server-only --lan</code> to connect a phone on your network.</span>
+              </div>
+            </div>
+            <div class="settings-row" id="devices-lan-row" hidden>
+              <div class="settings-row-info">
+                <span class="settings-row-label">Phone pairing</span>
+                <span id="devices-base-url" class="settings-row-desc mono"></span>
+              </div>
+              <button id="devices-qr-btn" class="ghost sm" type="button">Show QR code</button>
+            </div>
+            <div id="devices-qr-panel" class="devices-qr-panel" hidden>
+              <div id="devices-qr-plate" class="devices-qr-plate"></div>
+              <div class="devices-qr-side">
+                <p class="devices-qr-hint">Scan with your phone camera to sign in.</p>
+                <p id="devices-qr-meta" class="devices-qr-meta">Expires in 5 min · single use</p>
+                <div class="devices-qr-acts">
+                  <button id="devices-qr-copy" class="ghost sm" type="button">Copy link</button>
+                  <button id="devices-qr-refresh" class="ghost sm" type="button">New QR code</button>
+                  <button id="devices-qr-hide" class="plain" type="button">Hide</button>
+                </div>
+              </div>
+            </div>
+            <p id="devices-http-note" class="devices-note" hidden>Plain HTTP is active. Browser voice dictation on phones requires HTTPS (for example Tailscale Serve, Caddy, or <code>--tls-cert</code>).</p>
+            <p id="devices-error" class="devices-note is-error" role="alert" hidden></p>
+            <div class="settings-row">
+              <div class="settings-row-info">
+                <span class="settings-row-label">Active sessions</span>
+                <span class="settings-row-desc">Sign out every phone and browser immediately.</span>
+              </div>
+              <button id="devices-revoke-all" class="ghost sm" type="button">Sign out all devices</button>
             </div>
           </div>
 

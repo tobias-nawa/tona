@@ -80,9 +80,12 @@ def parse_ready_line(line: str) -> tuple[str, int, int, int]:
 class Fixture:
     """The fixture on three ephemeral ports (never 8662). `link` signs in; `engine(state)` switches the engine."""
 
-    def __init__(self, binary: Path):
+    def __init__(self, binary: Path, extra_args: list[str] | None = None):
+        cmd = [str(binary), "-port", "0", "-control-port", "0", "-engine-port", "0"]
+        if extra_args:
+            cmd.extend(extra_args)
         self.proc = subprocess.Popen(
-            [str(binary), "-port", "0", "-control-port", "0", "-engine-port", "0"],
+            cmd,
             stdout=subprocess.PIPE,
             text=True,
         )

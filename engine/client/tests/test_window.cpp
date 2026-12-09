@@ -132,6 +132,10 @@ void test_display_env_and_mode() {
     EXPECT(select_launch_mode({"--no-open"}, linux_x11) == LaunchMode::Headless);
     EXPECT(select_launch_mode({"-no-open"}, desktop_other) == LaunchMode::Headless);
     EXPECT(select_launch_mode({"--open=false"}, linux_x11) == LaunchMode::Headless);
+    EXPECT(select_launch_mode({"--server-only"}, linux_x11) == LaunchMode::Headless);
+    EXPECT(select_launch_mode({"--server-only", "--lan"}, desktop_other) == LaunchMode::Headless);
+    EXPECT(select_launch_mode({"--server-only", "--browser"}, linux_x11) == LaunchMode::Headless);
+    EXPECT(select_launch_mode({"--server-only", "--help"}, linux_x11) == LaunchMode::Passthrough);
     EXPECT(select_launch_mode({"url"}, linux_x11) == LaunchMode::UrlOnly);
     EXPECT(select_launch_mode({"url", "--port", "8668"}, linux_x11) == LaunchMode::UrlOnly);
     EXPECT(select_launch_mode({"--help"}, linux_x11) == LaunchMode::Passthrough);

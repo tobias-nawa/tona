@@ -334,6 +334,34 @@ Bundled in releases on Linux, macOS, and Windows. Launch it with `tona app` ([ap
 The engine must run on `http://127.0.0.1:8662`; the app listens on `http://127.0.0.1:8667`. On Windows, the app
 packages pass `go test` and run against `tona-server --backend cuda` in Edge at 1280 and 400 px.
 
+#### Connect a phone or run headless
+
+By default `tona app` listens only on `127.0.0.1:8667` so nothing is exposed on your network. Opt in when you want to
+open the app from a phone or tablet on the same LAN, or run it headless on a workstation:
+
+```sh
+tona app --lan                                                  # desktop window + phone access on your LAN IP
+tona app --server-only --lan                                    # headless server; prints pairing URL and QR code
+tona app url --lan --qr                                         # print the LAN sign-in link and QR code anytime
+```
+
+Voice dictation in mobile browsers requires HTTPS. Two options provide TLS cleanly:
+
+- **Reverse proxy (Tailscale Serve, Caddy, or Traefik):** Keep `tona-app` on `127.0.0.1:8667`, point your HTTPS proxy
+  at `http://127.0.0.1:8667`, and pass `--public-url` so host/origin checks, `Secure` session cookies, and QR codes use
+  the HTTPS address:
+  ```sh
+  tona app --server-only --public-url https://workstation.example.ts.net
+  ```
+- **Direct HTTPS on LAN (`mkcert` or own PEM certificate):** Pass `--tls-cert` and `--tls-key` (TLS 1.2 minimum, TLS
+  1.3 preferred):
+  ```sh
+  tona app --server-only --lan --tls-cert cert.pem --tls-key key.pem
+  ```
+
+You can also generate a single-use 5-minute pairing QR code or sign out all devices at once under **Settings -> Connect
+phone & Devices**. Use `--host 192.168.1.50` to bind one specific interface address instead of `0.0.0.0`.
+
 ### Common errors
 
 | Error | Fix |

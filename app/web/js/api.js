@@ -59,6 +59,9 @@ export const api = {
   remove: (id) => json("DELETE", `/api/chats/${encodeURIComponent(id)}`),
   updateStatus: () => json("GET", "/api/update-status"),
   licenses: () => json("GET", "/api/licenses"),
+  devicesInfo: () => json("GET", "/api/devices/info"),
+  createPair: () => json("POST", "/api/pair/create", {}),
+  revokeAllSessions: () => json("POST", "/api/sessions/revoke-all", {}),
 };
 
 // search answers the search field with hits of every kind, a few per kind.

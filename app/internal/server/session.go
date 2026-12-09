@@ -23,24 +23,32 @@ const (
 type sessions struct {
 	token  [sha256.Size]byte // hash of the app token, so the compare takes the same time for every input
 	cookie string
+	secure bool
+	pairs  *PairStore
 	mu     sync.Mutex
 	ids    map[string]time.Time // id -> expiry
 	now    func() time.Time
 }
 
-func newSessions(token, port string) *sessions {
+func newSessions(token, port string, secure bool, pairs *PairStore) *sessions {
+	if pairs == nil {
+		pairs = NewPairStore()
+	}
 	return &sessions{
 		token:  sha256.Sum256([]byte(token)),
 		cookie: "tona_app_" + port, // one name per port, so two instances do not overwrite each other's cookie
+		secure: secure,
+		pairs:  pairs,
 		ids:    map[string]time.Time{},
 		now:    time.Now,
 	}
 }
 
-// login checks the token and starts a session.
+// login checks the app token or a single-use pairing token and starts a session.
 func (s *sessions) login(w http.ResponseWriter, token string) bool {
 	got := sha256.Sum256([]byte(token))
-	if subtle.ConstantTimeCompare(got[:], s.token[:]) != 1 {
+	validApp := subtle.ConstantTimeCompare(got[:], s.token[:]) == 1
+	if !validApp && !s.pairs.Redeem(token) {
 		return false
 	}
 	var b [32]byte
@@ -54,9 +62,35 @@ func (s *sessions) login(w http.ResponseWriter, token string) bool {
 	s.mu.Unlock()
 	http.SetCookie(w, &http.Cookie{
 		Name: s.cookie, Value: id, Path: "/", MaxAge: int(sessionLife.Seconds()),
-		HttpOnly: true, SameSite: http.SameSiteStrictMode,
+		HttpOnly: true, Secure: s.secure, SameSite: http.SameSiteStrictMode,
 	})
 	return true
+}
+
+// count returns the number of active non-expired sessions.
+func (s *sessions) count() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	for id, exp := range s.ids {
+		if !now.Before(exp) {
+			delete(s.ids, id)
+		}
+	}
+	return len(s.ids)
+}
+
+// revokeAll immediately invalidates every active session and clears the current cookie.
+func (s *sessions) revokeAll(w http.ResponseWriter) int {
+	s.mu.Lock()
+	n := len(s.ids)
+	clear(s.ids)
+	s.mu.Unlock()
+	http.SetCookie(w, &http.Cookie{
+		Name: s.cookie, Value: "", Path: "/", MaxAge: -1,
+		HttpOnly: true, Secure: s.secure, SameSite: http.SameSiteStrictMode,
+	})
+	return n
 }
 
 // valid reports whether the request carries a live session.
@@ -82,7 +116,7 @@ func (s *sessions) logout(w http.ResponseWriter, r *http.Request) {
 		s.mu.Unlock()
 	}
 	http.SetCookie(w, &http.Cookie{
-		Name: s.cookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode,
+		Name: s.cookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: s.secure, SameSite: http.SameSiteStrictMode,
 	})
 }
 
