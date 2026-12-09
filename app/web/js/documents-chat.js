@@ -1,0 +1,146 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// Sticky bottom per-document chat dock ("Ask about ...") with streaming answers and "Continue in Chat ->".
+import { api, send } from "./api.js";
+import { el } from "./documents-meta.js";
+
+const $ = (id) => document.getElementById(id);
+
+export class DocumentsChat {
+  constructor(cb) {
+    this.cb = cb; // { getDoc(), openChat(chatId), onNotice(msg) }
+    this.threads = new Map(); // docId -> { chatId, turns: [{ q, a, error }] }
+    this.controller = null;
+    this.wire();
+  }
+
+  wire() {
+    $("doc-chat-form")?.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      this.submit();
+    });
+  }
+
+  render(doc) {
+    const thread = $("doc-chat-thread");
+    const input = $("doc-chat-input");
+    if (!thread || !input) return;
+    if (!doc) {
+      thread.replaceChildren();
+      thread.hidden = true;
+      input.placeholder = "Ask about this document…";
+      return;
+    }
+    const title = doc.title || doc.orig_name || "this document";
+    const clipped = title.length > 34 ? `${title.slice(0, 34)}…` : title;
+    input.placeholder = `Ask about "${clipped}"…`;
+    const entry = this.threads.get(doc.id);
+    const turns = entry?.turns || [];
+    thread.replaceChildren();
+    thread.hidden = turns.length === 0;
+    for (const turn of turns) {
+      thread.append(this.buildTurn(doc, entry.chatId, turn));
+    }
+    if (turns.length) {
+      thread.scrollTop = thread.scrollHeight;
+    }
+  }
+
+  buildTurn(doc, chatId, turn) {
+    const frag = document.createDocumentFragment();
+    frag.append(el("div", "doc-chat-q", turn.q));
+    const ans = el("div", "doc-chat-a");
+    ans.append(el("div", "", turn.a || (turn.streaming ? "Thinking…" : "")));
+    if (!turn.streaming) {
+      const foot = el("div", "doc-chat-a-foot");
+      foot.append(el("span", "", `Source: ${doc.orig_name || doc.title || "document"}`));
+      if (chatId && this.cb.openChat) {
+        const btn = el("button", "doc-chat-continue", "Continue in Chat →");
+        btn.type = "button";
+        btn.addEventListener("click", () => this.cb.openChat(chatId));
+        foot.append(btn);
+      }
+      ans.append(foot);
+    }
+    frag.append(ans);
+    return frag;
+  }
+
+  setBusy(on) {
+    const input = $("doc-chat-input");
+    const btn = $("doc-chat-send");
+    if (input) input.disabled = on;
+    if (btn) btn.disabled = on;
+  }
+
+  async submit() {
+    const doc = this.cb.getDoc();
+    const input = $("doc-chat-input");
+    if (!doc || !input || this.controller) return;
+    const question = input.value.trim();
+    if (!question) return;
+    input.value = "";
+    let entry = this.threads.get(doc.id);
+    if (!entry) {
+      entry = { chatId: "", turns: [] };
+      this.threads.set(doc.id, entry);
+    }
+    const turn = { q: question, a: "", streaming: true };
+    entry.turns.push(turn);
+    this.render(doc);
+    this.setBusy(true);
+    this.controller = new AbortController();
+    try {
+      if (!entry.chatId) {
+        const chat = await api.createChat();
+        entry.chatId = chat.id;
+        await api.rename(chat.id, doc.title || doc.orig_name || "Document chat").catch(() => null);
+      }
+      const prompt = this.buildPrompt(doc, question, entry.turns.length === 1);
+      await send(entry.chatId, prompt, this.controller.signal, (name, data) => {
+        if (name === "delta" && data?.text) {
+          turn.a += data.text;
+          this.render(this.cb.getDoc());
+        } else if (name === "error" && data?.message) {
+          turn.a = turn.a || data.message;
+        }
+      });
+      if (!turn.a.trim()) {
+        turn.a = this.fallbackAnswer(doc);
+      }
+    } catch (err) {
+      if (err.name !== "AbortError") {
+        turn.a = turn.a || err.message || this.fallbackAnswer(doc);
+      }
+    } finally {
+      turn.streaming = false;
+      this.controller = null;
+      this.setBusy(false);
+      this.render(this.cb.getDoc());
+      input.focus();
+    }
+  }
+
+  buildPrompt(doc, question, includeContext) {
+    if (!includeContext) return question;
+    const parts = [
+      `Document: "${doc.title || doc.orig_name}" (id: ${doc.id}, file: ${doc.orig_name})`,
+    ];
+    if (doc.folder) parts.push(`Folder: ${doc.folder}`);
+    if (doc.sender) parts.push(`Sender: ${doc.sender}`);
+    if (doc.doc_date) parts.push(`Date: ${doc.doc_date}`);
+    if (doc.amount) parts.push(`Amount: ${doc.amount} ${doc.currency || ""}`.trim());
+    if (doc.deadline) parts.push(`Deadline: ${doc.deadline}`);
+    if (doc.summary) parts.push(`Summary: ${doc.summary}`);
+    const pageSnippet = (doc.pages || []).map((p) => p.text || "").join("\n").trim().slice(0, 3000);
+    if (pageSnippet) parts.push(`Excerpt:\n${pageSnippet}`);
+    parts.push(`Question: ${question}`);
+    return parts.join("\n");
+  }
+
+  fallbackAnswer(doc) {
+    if (doc.summary) return doc.summary;
+    const bits = [doc.sender, doc.doc_date, doc.amount ? `${doc.amount} ${doc.currency || ""}`.trim() : ""].filter(Boolean);
+    return bits.length ? `${doc.title || doc.orig_name}: ${bits.join(" · ")}.` : `Opened ${doc.orig_name}.`;
+  }
+}

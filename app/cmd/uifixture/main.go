@@ -336,18 +336,38 @@ func seed(dir string) (*chats.Store, *notes.Store, *documents.Store, error) {
 
 func seedDocuments(docs *documents.Store) error {
 	ctx := context.Background()
-	if _, err := docs.Ingest(ctx, "electricity-bill-march.txt", []byte(
+	elec, err := docs.Ingest(ctx, "electricity-bill-march.txt", []byte(
 		"Electricity Invoice March 2025\nDate: 2025-03-14\nTotal: 148.50 EUR\nDue by: 2025-03-31\n",
-	), nil); err != nil {
-		return err
-	}
-	tax, err := docs.Ingest(ctx, "tax-assessment-2025.txt", []byte(
-		"Income Tax Assessment 2025\nFrom: Finanzamt\nDate: 2025-02-10\n",
 	), nil)
 	if err != nil {
 		return err
 	}
-	if _, err := docs.File(tax.ID, "user"); err != nil {
+	if _, err := docs.MoveDocument(elec.ID, "Finance/Utilities", "model"); err != nil {
+		return err
+	}
+	awsBody := []byte("AWS Europe Invoice March 2026\nFrom: Amazon Web Services\nDate: 2026-03-31\nTotal: 148.20 EUR\nDue by: 2026-04-14\n")
+	aws, err := docs.Ingest(ctx, "aws-invoice-2026-03.txt", awsBody, nil)
+	if err != nil {
+		return err
+	}
+	if _, err := docs.MoveDocument(aws.ID, "Cloud/AWS", "model"); err != nil {
+		return err
+	}
+	if _, err := docs.Ingest(ctx, "aws-invoice-2026-03-scan.txt", awsBody, nil); err != nil {
+		return err
+	}
+	manual, err := docs.Ingest(ctx, "helios-9-manual.txt", []byte(
+		"# Helios-9 Compressor Manual\nOperating and maintenance handbook for the Helios-9 compressor.\nPermitted ambient temperature: -10 C to +45 C. Replace air filter every 500 operating hours.\n",
+	), nil)
+	if err != nil {
+		return err
+	}
+	if _, err := docs.MoveDocument(manual.ID, "Manuals/Workshop", "model"); err != nil {
+		return err
+	}
+	if _, err := docs.Ingest(ctx, "tax-assessment-2025.txt", []byte(
+		"Income Tax Assessment 2025\nFrom: Finanzamt\nDate: 2025-02-10\n",
+	), nil); err != nil {
 		return err
 	}
 	if _, err := docs.Ingest(ctx, "corrupt-scan.pdf", []byte("%PDF-1.4\n%broken\n"), nil); err != nil {

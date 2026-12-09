@@ -241,6 +241,8 @@ func BuildExtractionJSONSchema(schemas []TypeSchema, docType string) json.RawMes
 		"properties": map[string]any{
 			"doc_type": map[string]any{"type": "string", "enum": types},
 			"title":    map[string]any{"type": "string"},
+			"folder":   map[string]any{"type": []string{"string", "null"}},
+			"summary":  map[string]any{"type": []string{"string", "null"}},
 			"tags":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 			"fields": map[string]any{
 				"type":                 "object",

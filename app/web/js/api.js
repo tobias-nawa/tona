@@ -108,11 +108,12 @@ export const scheduledApi = {
   updateNotifications: (body) => json("POST", "/api/agent/notifications", body),
 };
 
-// Documents inbox, filing, versions, deadlines, retention, duplicates, and learned rules (#276-#283).
+// Documents workspace: hierarchical folders, auto-sort, versions, deadlines, duplicates, and AI reorganize.
 export const docsApi = {
-  list: (view, type) => {
+  list: (view, folder, type) => {
     const params = {};
     if (view) params.view = view;
+    if (folder) params.folder = folder;
     if (type) params.type = type;
     const qs = q(params);
     return json("GET", qs ? `/api/documents?${qs}` : "/api/documents");
@@ -138,6 +139,11 @@ export const docsApi = {
   undo: (id) => json("POST", `/api/documents/${encodeURIComponent(id)}/undo`, {}),
   remove: (id) => json("DELETE", `/api/documents/${encodeURIComponent(id)}`),
   updateSettings: (settings) => json("PATCH", "/api/documents/settings", settings),
+  createFolder: (path) => json("POST", "/api/documents/folders", { path }),
+  deleteFolder: (path) => json("DELETE", `/api/documents/folders?${q({ path })}`),
+  reorgPropose: (instruction = "", history = []) => json("POST", "/api/documents/reorganize/propose", { instruction, history }),
+  reorgApply: (moves, preferences = "") => json("POST", "/api/documents/reorganize/apply", { moves, preferences }),
+  reorgUndo: (batchId = "") => json("POST", "/api/documents/reorganize/undo", { batch_id: batchId }),
   deadlines: () => json("GET", "/api/documents/deadlines"),
   async exportICS() {
     const res = await call("GET", "/api/documents/deadlines.ics");

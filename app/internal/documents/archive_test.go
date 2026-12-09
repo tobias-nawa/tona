@@ -34,8 +34,8 @@ func TestIngestArchiveSafeFilingAndTextSniffing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Ingest archive: %v", err)
 	}
-	if doc.State != StateNeedsYou {
-		t.Errorf("archive state = %q, want %q", doc.State, StateNeedsYou)
+	if doc.State != StateFiled {
+		t.Errorf("archive state = %q, want %q", doc.State, StateFiled)
 	}
 	if len(doc.Pages) != 1 || doc.Pages[0].Text != extract.ArchiveNotice {
 		t.Errorf("archive pages = %+v, want ArchiveNotice", doc.Pages)
@@ -54,7 +54,7 @@ func TestIngestArchiveSafeFilingAndTextSniffing(t *testing.T) {
 		t.Fatalf("Ingest .rb: %v", err)
 	}
 	wantText := "Gr\u00f6\u00dfe: 42 \u20ac"
-	if rb.State != StateNeedsYou || len(rb.Pages) == 0 || !strings.Contains(rb.Pages[0].Text, wantText) {
+	if rb.State != StateFiled || len(rb.Pages) == 0 || !strings.Contains(rb.Pages[0].Text, wantText) {
 		t.Errorf(".rb doc pages = %+v, state = %q", rb.Pages, rb.State)
 	}
 }

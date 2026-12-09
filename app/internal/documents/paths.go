@@ -20,6 +20,11 @@ import (
 )
 
 func (s *Store) filedRelPath(d Document) string {
+	ext := strings.ToLower(filepath.Ext(d.OrigName))
+	name := filedFileName(d, ext)
+	if folder, err := SanitizeFolderPath(d.Folder); err == nil && folder != "" {
+		return filepath.ToSlash(filepath.Join(filepath.FromSlash(folder), name+ext))
+	}
 	dirType := slugFolder(d.DocType)
 	if dirType == "" {
 		dirType = "Other"
@@ -28,7 +33,10 @@ func (s *Store) filedRelPath(d Document) string {
 	if len(d.DocDate) >= 4 && isDigits(d.DocDate[:4]) {
 		year = d.DocDate[:4]
 	}
-	ext := strings.ToLower(filepath.Ext(d.OrigName))
+	return filepath.ToSlash(filepath.Join(dirType, year, name+ext))
+}
+
+func filedFileName(d Document, ext string) string {
 	parts := []string{}
 	if d.DocDate != "" {
 		parts = append(parts, slugPart(d.DocDate))
@@ -46,7 +54,7 @@ func (s *Store) filedRelPath(d Document) string {
 	if len(name) > 72 {
 		name = strings.TrimRight(name[:72], "-")
 	}
-	return filepath.ToSlash(filepath.Join(dirType, year, name+ext))
+	return name
 }
 
 func (s *Store) writeUnique(dir, base string, data []byte) (string, error) {
@@ -112,12 +120,22 @@ func (s *Store) moveFile(fromRel, toRel string) (string, error) {
 }
 
 func (s *Store) safeJoin(rel string) (string, error) {
-	clean := filepath.Clean(filepath.FromSlash(rel))
-	if filepath.IsAbs(clean) || strings.HasPrefix(clean, "..") {
+	if strings.ContainsAny(rel, "\x00\r\n") {
+		return "", errors.New("invalid document path")
+	}
+	slash := strings.ReplaceAll(rel, "\\", "/")
+	for _, seg := range strings.Split(slash, "/") {
+		if seg == ".." {
+			return "", errors.New("invalid document path")
+		}
+	}
+	clean := filepath.Clean(filepath.FromSlash(slash))
+	if filepath.IsAbs(clean) || clean == "." || strings.HasPrefix(clean, "..") {
 		return "", errors.New("invalid document path")
 	}
 	full := filepath.Join(s.root, clean)
-	if !strings.HasPrefix(full, s.root+string(filepath.Separator)) {
+	relCheck, err := filepath.Rel(s.root, full)
+	if err != nil || relCheck == "." || strings.HasPrefix(relCheck, "..") || filepath.IsAbs(relCheck) {
 		return "", errors.New("path escapes documents folder")
 	}
 	return full, nil

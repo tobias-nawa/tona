@@ -61,6 +61,8 @@ type Document struct {
 	Title          string             `json:"title"`
 	Sender         string             `json:"sender"`
 	DocType        string             `json:"doc_type"`
+	Folder         string             `json:"folder"`
+	Summary        string             `json:"summary,omitempty"`
 	DocDate        string             `json:"doc_date"`
 	Amount         string             `json:"amount"`
 	Currency       string             `json:"currency"`
@@ -98,34 +100,40 @@ type Version struct {
 	CreatedAt string `json:"created_at"`
 }
 
-// Counts feeds the sidebar navigation (Inbox, Deadlines, All documents, retention, duplicates, and types).
+// Counts feeds the sidebar navigation (All, Deadlines, Needs attention, folders, and legacy counts).
 type Counts struct {
 	Inbox         int            `json:"inbox"`
 	Deadlines     int            `json:"deadlines"`
+	Attention     int            `json:"attention"`
 	All           int            `json:"all"`
 	PastRetention int            `json:"past_retention"`
 	Duplicates    int            `json:"duplicates"`
 	ByType        map[string]int `json:"by_type"`
+	Folders       map[string]int `json:"folders"`
 }
 
-// Settings holds user preferences for the Documents tab. AutoFileWhenSure is off by default.
+// Settings holds user preferences for the Documents workspace. AutoFileWhenSure is on by default.
 type Settings struct {
-	AutoFileWhenSure bool     `json:"auto_file_when_sure"`
-	WatchFolders     []string `json:"watch_folders"`
+	AutoFileWhenSure  bool     `json:"auto_file_when_sure"`
+	WatchFolders      []string `json:"watch_folders"`
+	FilingPreferences string   `json:"filing_preferences"`
 }
 
-// Filter narrows List results by sidebar view or document type.
+// Filter narrows List results by sidebar view, folder path, or document type.
 type Filter struct {
-	View    string // "inbox", "deadlines", "all", "unpaid_month", "tax_2025", "past_retention", "duplicates"
+	View    string // "all", "deadlines", "attention", "folder", "inbox", "unpaid_month", "tax_2025", "past_retention", "duplicates"
+	Folder  string
 	DocType string
 	Now     time.Time // optional clock override for deterministic tests
 }
 
-// FieldPatch carries user or model edits to a document's metadata and schema fields.
+// FieldPatch carries user or model edits to a document's metadata, folder, summary, and schema fields.
 type FieldPatch struct {
 	Title     *string           `json:"title,omitempty"`
 	Sender    *string           `json:"sender,omitempty"`
 	DocType   *string           `json:"doc_type,omitempty"`
+	Folder    *string           `json:"folder,omitempty"`
+	Summary   *string           `json:"summary,omitempty"`
 	DocDate   *string           `json:"doc_date,omitempty"`
 	Amount    *string           `json:"amount,omitempty"`
 	Currency  *string           `json:"currency,omitempty"`
@@ -144,6 +152,7 @@ type Store struct {
 	gen           atomic.Uint64
 	Extractor     Extractor        // optional LLM field extractor (#278); falls back to heuristics when nil
 	QueryPlanner  QueryPlanner     // optional LLM QueryPlan generator (#281); falls back to InferQueryPlan when nil
+	Reorganizer   Reorganizer      // optional LLM full-tree folder reorganizer (#656); falls back to deterministic planner
 	OCR           OCRClient        // optional vision OCR client (#274/#275); degrades gracefully when nil or unavailable
 	Transcriber   AudioTranscriber // optional speech-to-text client for audio uploads; degrades cleanly when nil
 	Index         SearchIndex      // optional shared search index (#279)
@@ -208,9 +217,9 @@ func (s *Store) Gen() uint64 { return s.gen.Load() }
 // Close closes the underlying SQLite database.
 func (s *Store) Close() error { return s.db.Close() }
 
-// Settings returns the current document settings (auto_file_when_sure is false by default).
+// Settings returns the current document settings (auto_file_when_sure is true by default).
 func (s *Store) Settings() (Settings, error) {
-	out := Settings{WatchFolders: []string{}}
+	out := Settings{AutoFileWhenSure: true, WatchFolders: []string{}}
 	rows, err := s.db.Query(`SELECT k, v FROM document_settings`)
 	if err != nil {
 		return out, err
@@ -226,6 +235,8 @@ func (s *Store) Settings() (Settings, error) {
 			out.AutoFileWhenSure = v == "true"
 		case "watch_folders":
 			_ = json.Unmarshal([]byte(v), &out.WatchFolders)
+		case "filing_preferences":
+			out.FilingPreferences = v
 		}
 	}
 	if out.WatchFolders == nil {
@@ -239,6 +250,7 @@ func (s *Store) UpdateSettings(st Settings) (Settings, error) {
 	if st.WatchFolders == nil {
 		st.WatchFolders = []string{}
 	}
+	st.FilingPreferences = strings.TrimSpace(st.FilingPreferences)
 	auto := "false"
 	if st.AutoFileWhenSure {
 		auto = "true"
@@ -247,7 +259,12 @@ func (s *Store) UpdateSettings(st Settings) (Settings, error) {
 	if err != nil {
 		return st, err
 	}
-	for _, kv := range [][2]string{{"auto_file_when_sure", auto}, {"watch_folders", string(wf)}} {
+	pairs := [][2]string{
+		{"auto_file_when_sure", auto},
+		{"watch_folders", string(wf)},
+		{"filing_preferences", st.FilingPreferences},
+	}
+	for _, kv := range pairs {
 		if _, err := s.db.Exec(
 			`INSERT INTO document_settings(k, v) VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v`,
 			kv[0], kv[1],
@@ -261,7 +278,7 @@ func (s *Store) UpdateSettings(st Settings) (Settings, error) {
 // Get loads one document by id, including its per-page text, word boxes, grounded fields, line items, and retention.
 func (s *Store) Get(id string) (Document, error) {
 	row := s.db.QueryRow(`SELECT id, state, error_reason, orig_name, rel_path, sha256, size_bytes, mime,
-		title, sender, doc_type, doc_date, amount, currency, deadline, deadline_calc,
+		title, sender, doc_type, folder, summary, doc_date, amount, currency, deadline, deadline_calc,
 		line_sum_error, ocr_status, paired_file,
 		duplicate_of, duplicate_kind, duplicate_score, text_simhash,
 		tags_json, uncertain_json, pages_json, structured_json, scope, scope_owner, version, created_at, updated_at FROM documents WHERE id = ?`, id)
@@ -311,7 +328,7 @@ func (s *Store) List(f Filter) ([]Document, Counts, error) {
 	}
 	policies, _ := s.RetentionPolicies()
 	rows, err := s.db.Query(`SELECT id, state, error_reason, orig_name, rel_path, sha256, size_bytes, mime,
-		title, sender, doc_type, doc_date, amount, currency, deadline, deadline_calc,
+		title, sender, doc_type, folder, summary, doc_date, amount, currency, deadline, deadline_calc,
 		line_sum_error, ocr_status, paired_file,
 		duplicate_of, duplicate_kind, duplicate_score, text_simhash,
 		tags_json, uncertain_json, '[]', '{}', scope, scope_owner, version, created_at, updated_at
@@ -333,6 +350,15 @@ func (s *Store) List(f Filter) ([]Document, Counts, error) {
 		return nil, Counts{}, err
 	}
 	counts := computeCounts(all)
+	if explicit, err := s.explicitFolders(); err == nil {
+		for _, p := range explicit {
+			for _, anc := range folderAncestors(p) {
+				if _, ok := counts.Folders[anc]; !ok {
+					counts.Folders[anc] = 0
+				}
+			}
+		}
+	}
 	out := []Document{}
 	for _, d := range all {
 		if matchesFilter(d, f, now) {
@@ -381,62 +407,13 @@ func applyRetention(d *Document, policies []RetentionPolicy, now time.Time) {
 	d.PastRetention = IsPastRetention(d.RetainUntil, now)
 }
 
-func computeCounts(all []Document) Counts {
-	c := Counts{All: len(all), ByType: map[string]int{}}
-	for _, d := range all {
-		if d.State != StateFiled {
-			c.Inbox++
-		}
-		if d.Deadline != "" {
-			c.Deadlines++
-		}
-		if d.PastRetention {
-			c.PastRetention++
-		}
-		if d.DuplicateOf != "" {
-			c.Duplicates++
-		}
-		t := d.DocType
-		if t == "" {
-			t = "Other"
-		}
-		c.ByType[t]++
-	}
-	return c
-}
-
-func matchesFilter(d Document, f Filter, now time.Time) bool {
-	if f.DocType != "" && !strings.EqualFold(d.DocType, f.DocType) {
-		return false
-	}
-	switch f.View {
-	case "", "inbox":
-		return d.State != StateFiled
-	case "deadlines":
-		return d.Deadline != ""
-	case "past_retention":
-		return d.PastRetention
-	case "duplicates":
-		return d.DuplicateOf != ""
-	case "all":
-		return true
-	case "unpaid_month":
-		ym := now.Format("2006-01")
-		return d.State != StateFiled && d.Amount != "" && (strings.HasPrefix(d.Deadline, ym) || strings.HasPrefix(d.DocDate, ym))
-	case "tax_2025":
-		return strings.EqualFold(d.DocType, "Tax") && strings.HasPrefix(d.DocDate, "2025")
-	default:
-		return true
-	}
-}
-
 type scanner interface{ Scan(dest ...any) error }
 
 func scanDoc(sc scanner, withPages bool) (Document, error) {
 	var d Document
 	var tagsJSON, uncertJSON, pagesJSON, structJSON string
 	err := sc.Scan(&d.ID, &d.State, &d.ErrorReason, &d.OrigName, &d.RelPath, &d.SHA256, &d.SizeBytes, &d.Mime,
-		&d.Title, &d.Sender, &d.DocType, &d.DocDate, &d.Amount, &d.Currency, &d.Deadline, &d.DeadlineCalc,
+		&d.Title, &d.Sender, &d.DocType, &d.Folder, &d.Summary, &d.DocDate, &d.Amount, &d.Currency, &d.Deadline, &d.DeadlineCalc,
 		&d.LineSumError, &d.OCRStatus, &d.PairedFile,
 		&d.DuplicateOf, &d.DuplicateKind, &d.DuplicateScore, &d.textSimHash,
 		&tagsJSON, &uncertJSON, &pagesJSON, &structJSON, &d.Scope, &d.ScopeOwner, &d.Version, &d.CreatedAt, &d.UpdatedAt)

@@ -107,11 +107,18 @@ func (c *Canvas) queryDocuments(raw string) Result {
 		for _, r := range res.Rows[:limit] {
 			page := max(1, r.Page)
 			link := docCitationLink(r.Title, r.DocID, page)
+			folderTag := ""
+			if r.Folder != "" {
+				folderTag = "[" + r.Folder + "] "
+			}
 			if r.Snippet != "" {
-				fmt.Fprintf(&sb, "- %s: %s\n", link, r.Snippet)
+				fmt.Fprintf(&sb, "- %s%s: %s\n", folderTag, link, r.Snippet)
 			} else {
-				fmt.Fprintf(&sb, "- %s | %s | %s %s | %s\n",
-					r.DocDate, r.Sender, r.Value, r.Currency, link)
+				fmt.Fprintf(&sb, "- %s%s | %s | %s %s | %s\n",
+					folderTag, r.DocDate, r.Sender, r.Value, r.Currency, link)
+			}
+			if r.Summary != "" {
+				fmt.Fprintf(&sb, "  summary: %s\n", r.Summary)
 			}
 			if sj := documents.CompactStructuredPreview(r.StructuredJSON, 1024); sj != "" {
 				fmt.Fprintf(&sb, "  structured: %s\n", sj)

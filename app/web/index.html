@@ -485,7 +485,7 @@
     </section>
 
     <section id="view-documents" class="workspace-sheet" aria-label="Documents">
-      <aside id="panel-documents" class="sheet-subpane" role="tabpanel" aria-labelledby="tab-documents">
+      <aside id="panel-documents" class="sheet-subpane doc-tree-pane" role="tabpanel" aria-labelledby="tab-documents">
         <div class="panel-head phone">
           <h2>Documents</h2>
           <div class="panel-head-acts">
@@ -494,85 +494,193 @@
             <button id="settings-open-documents" class="plain" type="button">Settings</button>
           </div>
         </div>
-        <button id="doc-add" class="doc-add-btn" type="button">+ Add document</button>
+        <button id="doc-add" class="doc-cta-primary" type="button">
+          <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>
+          <span>Add document</span>
+        </button>
         <input id="doc-file-input" class="sr" type="file" multiple accept=".pdf,.docx,.pptx,.xlsx,.xlsm,.odt,.ods,.odp,.rtf,.epub,.eml,.txt,.md,.markdown,.csv,.tsv,.json,.jsonl,.yaml,.yml,.toml,.ini,.conf,.html,.htm,.xml,.ics,.vcf,.log,.sql,.py,.go,.ts,.tsx,.js,.jsx,.rs,.c,.cpp,.h,.sh,.java,.cs,.rb,.php,.kt,.swift,.vue,.proto,.ps1,.tex,.cmake,.png,.jpg,.jpeg,.webp,.gif,.bmp,.tif,.tiff,.svg,.heic,.heif,.avif,.wav,.mp3,.m4a,.flac,.ogg,.opus,.webm,.zip,.tar,.tgz,.gz,.bz2,.xz,.7z,.rar">
-        <ul class="doc-nav" aria-label="Document views">
-          <li><button class="doc-nav-btn" type="button" data-doc-view="inbox" aria-current="true"><span>Inbox</span><span id="doc-count-inbox" class="doc-count">0</span></button></li>
-          <li><button class="doc-nav-btn" type="button" data-doc-view="deadlines"><span>Deadlines</span><span id="doc-count-deadlines" class="doc-count">0</span></button></li>
-          <li><button class="doc-nav-btn" type="button" data-doc-view="all"><span>All documents</span><span id="doc-count-all" class="doc-count">0</span></button></li>
-        </ul>
-        <p class="doc-side-group">Types</p>
-        <ul id="doc-types" class="doc-nav" aria-label="Document types"></ul>
-        <p class="doc-side-group">Saved views</p>
-        <ul class="doc-nav" aria-label="Saved views">
-          <li><button class="doc-nav-btn" type="button" data-doc-view="unpaid_month"><span>Unpaid this month</span></button></li>
-          <li><button class="doc-nav-btn" type="button" data-doc-view="tax_2025"><span>Tax 2025</span></button></li>
-          <li><button class="doc-nav-btn" type="button" data-doc-view="past_retention"><span>Past retention</span><span id="doc-count-retention" class="doc-count">0</span></button></li>
-        </ul>
-        <div class="doc-auto">
-          <span>Auto-file when sure</span>
-          <button id="doc-auto-file" class="toggle" type="button" role="switch" aria-checked="false" aria-label="Auto-file when sure">
-            <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
+        <div class="doc-tree-section" aria-label="Document views">
+          <button class="doc-tree-btn" type="button" data-doc-view="all" aria-current="true">
+            <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" rx="2"/><path d="M5.5 6h5M5.5 9h5"/></svg>
+            <span class="doc-tree-name">All documents</span>
+            <span id="doc-count-all" class="doc-tree-count">0</span>
+          </button>
+          <button class="doc-tree-btn" type="button" data-doc-view="deadlines">
+            <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.2"/></svg>
+            <span class="doc-tree-name">Deadlines</span>
+            <span id="doc-count-deadlines" class="doc-tree-count">0</span>
+          </button>
+          <button id="doc-nav-attention" class="doc-tree-btn is-attention" type="button" data-doc-view="attention" hidden>
+            <span class="doc-att-dot" aria-hidden="true"></span>
+            <span class="doc-tree-name">Needs attention</span>
+            <span id="doc-count-attention" class="doc-tree-count">0</span>
           </button>
         </div>
-        <button id="doc-rules-open" class="doc-nav-btn" type="button"><span>Rules &amp; retention</span></button>
-      </aside>
-      <section id="doc-list-main" class="doc-main" aria-label="Documents inbox">
-        <div class="doc-head">
-          <h2 id="doc-list-title">Inbox</h2>
-          <button id="doc-export-ics" class="doc-btn" type="button" hidden>Export .ics</button>
+        <div class="doc-tree-section doc-folders-sec" aria-label="Folders">
+          <div class="doc-tree-head">
+            <span class="doc-tree-label">Folders</span>
+            <button id="doc-new-folder-btn" class="doc-icon-btn" type="button" title="New folder" aria-label="New folder">
+              <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>
+            </button>
+          </div>
+          <form id="doc-new-folder-form" class="doc-new-folder-form" hidden>
+            <input id="doc-new-folder-input" type="text" placeholder="e.g. Cloud/AWS" autocomplete="off" aria-label="New folder path">
+            <button class="doc-btn-sm primary" type="submit">Add</button>
+          </form>
+          <div id="doc-folder-tree" class="doc-folder-tree"></div>
         </div>
-        <p id="doc-notice" class="notice" role="alert" hidden></p>
-        <div id="doc-drop" class="doc-drop">Drop PDFs, text files, or scans here, or click Add document.</div>
-        <p id="doc-list-empty" class="welcome" hidden>No documents in this view.</p>
+        <div class="doc-tree-footer">
+          <button id="doc-reorg-btn" class="doc-tree-btn doc-reorg-nav" type="button">
+            <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2l1.2 3.1 3.1 1.2-3.1 1.2L8 10.8 6.8 7.7 3.7 6.5l3.1-1.2L8 2.2Z"/><path d="M12.5 10.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6.6-1.4Z"/></svg>
+            <span class="doc-tree-name">Reorganize</span>
+          </button>
+        </div>
+      </aside>
+
+      <section id="doc-list-main" class="doc-main" aria-label="Document list">
+        <div class="doc-list-head">
+          <div class="doc-list-title-wrap">
+            <h2 id="doc-list-title">All documents</h2>
+            <p id="doc-list-sub" class="doc-list-sub"></p>
+          </div>
+          <div class="doc-list-head-acts">
+            <button id="doc-export-ics" class="doc-btn-ghost" type="button" hidden>Export .ics</button>
+          </div>
+        </div>
+        <p id="doc-notice" class="notice doc-notice" role="alert" hidden></p>
+        <div class="doc-filter-row">
+          <div class="doc-filter-wrap">
+            <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7.2" cy="7.2" r="4.5"/><path d="M13.2 13.2l-2.6-2.6"/></svg>
+            <input id="doc-filter-input" class="doc-filter-input" type="search" placeholder="Filter in this view…" autocomplete="off" aria-label="Filter documents in this view">
+          </div>
+        </div>
+        <p id="doc-list-empty" class="doc-empty-state" hidden>No documents in this view yet. Drop files here or click Add document.</p>
         <ul id="doc-rows" class="doc-rows" aria-label="Document list"></ul>
       </section>
+
       <section id="doc-detail-main" class="doc-detail" aria-label="Document details">
-        <p id="doc-detail-empty" class="welcome">Pick a document to inspect fields and page positions.</p>
-        <div id="doc-detail-body" class="doc-detail-body" hidden>
-          <button id="doc-back" class="pback phone" type="button">Documents</button>
-          <div class="doc-detail-head">
-            <h3 id="doc-detail-title">Document</h3>
-            <button id="doc-scope" class="doc-scope-btn" type="button" title="Remember in this document only" aria-label="Remember in this document only" aria-pressed="false">
-              <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7"/></svg>
-              <span id="doc-scope-label" class="note-scope-label"></span>
-            </button>
-            <span id="doc-detail-state" class="doc-state"></span>
-          </div>
-          <p id="doc-detail-path" class="doc-path"></p>
-          <p id="doc-detail-error" class="doc-err" hidden></p>
-          <p id="doc-ocr-status" class="doc-ocr-note" role="status" hidden></p>
-          <div id="doc-dup-banner" class="doc-dup-banner" hidden>
-            <p id="doc-dup-text" class="doc-dup-text"></p>
-            <div class="doc-row-actions">
-              <button id="doc-dup-keep-new" class="doc-btn primary" type="button">Keep this one</button>
-              <button id="doc-dup-keep-existing" class="doc-btn" type="button">Keep existing</button>
-              <button id="doc-dup-keep-both" class="doc-btn" type="button">Keep both</button>
+        <p id="doc-detail-empty" class="welcome">Pick a document to inspect details, summary, and text.</p>
+        <div id="doc-detail-body" class="doc-detail-wrap" hidden>
+          <div class="doc-detail-scroll">
+            <div class="doc-detail-topbar">
+              <div class="doc-detail-top-left">
+                <button id="doc-back" class="doc-icon-btn phone" type="button" aria-label="Back to documents">
+                  <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5L5.5 8l4.5 4.5"/></svg>
+                </button>
+                <div class="doc-crumb-wrap">
+                  <button id="doc-folder-crumb" class="doc-folder-crumb" type="button" aria-haspopup="menu" aria-expanded="false" title="Move to another folder">
+                    <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5a1.5 1.5 0 0 1 1.5-1.5h3l1.5 1.5H12a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5H4a1.5 1.5 0 0 1-1.5-1.5v-7.5Z"/></svg>
+                    <span id="doc-folder-label">Documents</span>
+                    <svg class="ic ic-xs doc-crumb-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
+                  </button>
+                  <div id="doc-folder-popover" class="doc-popover" role="menu" hidden></div>
+                </div>
+              </div>
+              <div class="doc-detail-top-acts">
+                <button id="doc-scope" class="doc-scope-btn" type="button" title="Remember in this document only" aria-label="Remember in this document only" aria-pressed="false">
+                  <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7"/></svg>
+                  <span id="doc-scope-label" class="note-scope-label"></span>
+                </button>
+                <button id="doc-more-btn" class="doc-icon-btn" type="button" title="More actions" aria-label="More actions" aria-haspopup="menu" aria-expanded="false">
+                  <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="8" r="1" fill="currentColor"/><circle cx="8" cy="8" r="1" fill="currentColor"/><circle cx="12.5" cy="8" r="1" fill="currentColor"/></svg>
+                </button>
+                <div id="doc-more-menu" class="doc-popover align-right" role="menu" hidden>
+                  <button id="doc-act-edit" class="doc-pop-item" type="button" role="menuitem">Edit details</button>
+                  <button id="doc-act-undo" class="doc-pop-item" type="button" role="menuitem">Undo</button>
+                  <div class="doc-pop-sep"></div>
+                  <button id="doc-act-delete" class="doc-pop-item is-danger" type="button" role="menuitem">Delete</button>
+                </div>
+              </div>
             </div>
-          </div>
-          <form id="doc-form" class="doc-form">
-            <div class="doc-field full"><label id="doc-l-title" for="doc-f-title">Title</label><input id="doc-f-title" autocomplete="off"></div>
-            <div class="doc-field"><label id="doc-l-sender" for="doc-f-sender">Sender</label><input id="doc-f-sender" autocomplete="off"></div>
-            <div class="doc-field"><label id="doc-l-type" for="doc-f-type">Type</label><select id="doc-f-type"></select></div>
-            <div class="doc-field"><label id="doc-l-date" for="doc-f-date">Date</label><input id="doc-f-date" placeholder="YYYY-MM-DD" autocomplete="off"></div>
-            <div class="doc-field"><label id="doc-l-amount" for="doc-f-amount">Amount</label><input id="doc-f-amount" placeholder="0.00" autocomplete="off"></div>
-            <div class="doc-field"><label id="doc-l-deadline" for="doc-f-deadline">Deadline</label><input id="doc-f-deadline" placeholder="YYYY-MM-DD" autocomplete="off"></div>
-            <div class="doc-field"><label for="doc-f-tags">Tags</label><input id="doc-f-tags" placeholder="comma separated" autocomplete="off"></div>
-            <p id="doc-deadline-calc" class="doc-calc full" hidden></p>
-            <p id="doc-retain-note" class="doc-calc full" hidden></p>
-            <div class="doc-form-actions">
-              <button id="doc-detail-save" class="doc-btn" type="submit">Save</button>
-              <button id="doc-detail-file" class="doc-btn primary" type="button">File</button>
-              <button id="doc-detail-retry" class="doc-btn primary" type="button" hidden>Try again</button>
-              <button id="doc-detail-undo" class="doc-btn" type="button">Undo</button>
-              <span id="doc-detail-ver" class="doc-ver"></span>
+
+            <h3 id="doc-detail-title" class="doc-detail-title">Document</h3>
+            <p id="doc-detail-path" class="doc-path"></p>
+
+            <div id="doc-attention-box" class="doc-attention-box" hidden>
+              <p id="doc-attention-text" class="doc-attention-text"></p>
+              <div id="doc-dup-actions" class="doc-attention-acts" hidden>
+                <button id="doc-dup-keep-existing" class="doc-btn-sm primary" type="button">Keep existing &amp; remove copy</button>
+                <button id="doc-dup-keep-new" class="doc-btn-sm" type="button">Replace with this one</button>
+                <button id="doc-dup-keep-both" class="doc-btn-sm ghost" type="button">Keep both</button>
+              </div>
+              <div id="doc-retry-actions" class="doc-attention-acts" hidden>
+                <button id="doc-detail-retry" class="doc-btn-sm primary" type="button">Try again</button>
+              </div>
             </div>
-          </form>
-          <p id="doc-line-sum-err" class="doc-err" hidden></p>
-          <div id="doc-line-items" class="doc-lines" aria-label="Invoice line items" hidden></div>
-          <div id="doc-pages" class="doc-pages" aria-label="Extracted pages"></div>
+            <p id="doc-ocr-status" class="doc-ocr-note" role="status" hidden></p>
+
+            <div id="doc-meta-strip" class="doc-meta-strip" title="Click any field to edit"></div>
+
+            <form id="doc-form" class="doc-edit-form" hidden>
+              <div class="doc-field full"><label id="doc-l-title" for="doc-f-title">Title</label><input id="doc-f-title" autocomplete="off"></div>
+              <div class="doc-field"><label id="doc-l-sender" for="doc-f-sender">Sender</label><input id="doc-f-sender" autocomplete="off"></div>
+              <div class="doc-field"><label id="doc-l-date" for="doc-f-date">Date</label><input id="doc-f-date" placeholder="YYYY-MM-DD" autocomplete="off"></div>
+              <div class="doc-field"><label id="doc-l-amount" for="doc-f-amount">Amount</label><input id="doc-f-amount" placeholder="0.00" autocomplete="off"></div>
+              <div class="doc-field"><label id="doc-l-deadline" for="doc-f-deadline">Deadline</label><input id="doc-f-deadline" placeholder="YYYY-MM-DD" autocomplete="off"></div>
+              <div class="doc-field full"><label for="doc-f-tags">Tags</label><input id="doc-f-tags" placeholder="comma separated" autocomplete="off"></div>
+              <p id="doc-deadline-calc" class="doc-calc full" hidden></p>
+              <p id="doc-retain-note" class="doc-calc full" hidden></p>
+              <div class="doc-edit-acts">
+                <span id="doc-detail-ver" class="doc-ver"></span>
+                <button id="doc-edit-cancel" class="doc-btn-sm ghost" type="button">Cancel</button>
+                <button id="doc-detail-save" class="doc-btn-sm primary" type="submit">Save</button>
+              </div>
+            </form>
+
+            <p id="doc-line-sum-err" class="doc-err" hidden></p>
+            <div id="doc-line-items" class="doc-lines" aria-label="Extracted line items" hidden></div>
+            <div id="doc-summary-wrap" class="doc-summary-wrap" hidden>
+              <p class="doc-section-cap">Summary</p>
+              <p id="doc-detail-summary" class="doc-summary-text"></p>
+            </div>
+            <div id="doc-pages" class="doc-pages" aria-label="Extracted pages"></div>
+          </div>
+
+          <div class="doc-chat-dock" aria-label="Ask about this document">
+            <div id="doc-chat-thread" class="doc-chat-thread" hidden></div>
+            <form id="doc-chat-form" class="doc-composer">
+              <input id="doc-chat-input" type="text" placeholder="Ask about this document…" autocomplete="off">
+              <button id="doc-chat-send" class="doc-send-btn" type="submit" aria-label="Send" title="Send">
+                <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 12.5V3.5M4.5 7L8 3.5 11.5 7"/></svg>
+              </button>
+            </form>
+          </div>
         </div>
       </section>
+
+      <section id="doc-reorg-workspace" class="doc-reorg-workspace" aria-label="Reorganize folders" hidden>
+        <div class="doc-reorg-head">
+          <div>
+            <h2>Reorganize folders</h2>
+            <p class="doc-list-sub">Review the proposed folder structure, refine it below, or apply it with one click.</p>
+          </div>
+          <div class="doc-reorg-acts">
+            <button id="doc-reorg-cancel" class="doc-btn-md" type="button">Reject</button>
+            <button id="doc-reorg-apply" class="doc-btn-md primary" type="button">Accept proposal</button>
+          </div>
+        </div>
+        <div class="doc-reorg-scroll">
+          <div class="doc-reorg-inner">
+            <p id="doc-reorg-note" class="doc-reorg-note"></p>
+            <div id="doc-reorg-history" class="doc-reorg-history" hidden></div>
+            <p id="doc-reorg-cap" class="doc-section-cap">Proposed folder tree</p>
+            <div id="doc-reorg-tree" class="doc-reorg-tree"></div>
+          </div>
+        </div>
+        <div class="doc-reorg-dock">
+          <form id="doc-reorg-form" class="doc-composer doc-reorg-composer">
+            <input id="doc-reorg-input" type="text" placeholder="What should be different? e.g. Keep manuals flat or group cloud under Finance/Cloud…" autocomplete="off">
+            <button id="doc-reorg-send" class="doc-send-btn" type="submit" aria-label="Update proposal" title="Update proposal">
+              <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 12.5V3.5M4.5 7L8 3.5 11.5 7"/></svg>
+            </button>
+          </form>
+        </div>
+      </section>
+
+      <div id="doc-toast" class="doc-toast" role="status" hidden>
+        <span id="doc-toast-msg" class="doc-toast-msg"></span>
+        <button id="doc-toast-undo" class="doc-toast-btn" type="button" hidden>Undo</button>
+      </div>
     </section>
 
     <section id="view-sources" class="workspace-sheet" aria-label="Sources">
@@ -958,31 +1066,6 @@
     </section>
   </div>
 </main>
-
-<dialog id="doc-rules-dialog" class="doc-rules-dialog" aria-labelledby="doc-rules-title">
-  <h2 id="doc-rules-title">Document rules &amp; retention</h2>
-  <p id="doc-rules-notice" class="notice" role="alert" hidden></p>
-  <section class="doc-dialog-sec">
-    <h3>Learned rules</h3>
-    <p class="muted small">When you correct a document's sender, type, or tags, Tona saves a rule and proposes it next time.</p>
-    <ul id="doc-rules-list" class="doc-rules-list"></ul>
-    <form id="doc-rule-form" class="doc-rule-form">
-      <input id="doc-rule-match" placeholder="Match sender (e.g. Stadtwerke)" autocomplete="off">
-      <select id="doc-rule-type" aria-label="Rule document type"></select>
-      <input id="doc-rule-tags" placeholder="Tags (comma separated)" autocomplete="off">
-      <button class="doc-btn primary" type="submit">Add rule</button>
-    </form>
-  </section>
-  <section class="doc-dialog-sec">
-    <h3>Retention per type</h3>
-    <p class="muted small">Defaults are suggestions only (0 = keep). Tona never deletes documents automatically.</p>
-    <div id="doc-retention-list" class="doc-retention-list"></div>
-    <div class="btns">
-      <button id="doc-retention-save" class="doc-btn primary" type="button">Save retention</button>
-      <button id="doc-rules-close" class="doc-btn" type="button">Close</button>
-    </div>
-  </section>
-</dialog>
 
 <dialog id="src-delete-dialog" aria-labelledby="src-delete-title">
   <h2 id="src-delete-title">Delete this source?</h2>

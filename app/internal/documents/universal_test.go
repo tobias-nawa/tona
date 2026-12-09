@@ -66,13 +66,13 @@ func TestIngestUniversalOfficeAndXRechnung(t *testing.T) {
 		"word/document.xml": `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Invoice March 2026</w:t></w:r></w:p><w:p><w:r><w:t>From: Studio North</w:t></w:r></w:p><w:p><w:r><w:t>Date: 2026-03-05</w:t></w:r></w:p><w:p><w:r><w:t>Total: 320.00 EUR</w:t></w:r></w:p></w:body></w:document>`,
 	})
 	doc, err := st.Ingest(context.Background(), "studio.docx", docx, nil)
-	if err != nil || doc.State != StateNeedsYou || doc.DocType != "Invoice" || doc.Sender != "Studio North" {
+	if err != nil || doc.State != StateFiled || doc.DocType != "Invoice" || doc.Sender != "Studio North" {
 		t.Fatalf("docx ingest failed: err=%v doc=%+v", err, doc)
 	}
 
 	cii := `<?xml version="1.0"?><rsm:CrossIndustryInvoice xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100" xmlns:ram="urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100" xmlns:udt="urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100"><rsm:ExchangedDocument><ram:ID>XR-77</ram:ID><ram:IssueDateTime><udt:DateTimeString format="102">20260401</udt:DateTimeString></ram:IssueDateTime></rsm:ExchangedDocument><rsm:SupplyChainTradeTransaction><ram:ApplicableHeaderTradeAgreement><ram:SellerTradeParty><ram:Name>Alpine Power AG</ram:Name></ram:SellerTradeParty></ram:ApplicableHeaderTradeAgreement><ram:ApplicableHeaderTradeSettlement><ram:InvoiceCurrencyCode>EUR</ram:InvoiceCurrencyCode><ram:SpecifiedTradePaymentTerms><ram:DueDateDateTime><udt:DateTimeString format="102">20260501</udt:DateTimeString></ram:DueDateDateTime></ram:SpecifiedTradePaymentTerms><ram:SpecifiedTradeSettlementHeaderMonetarySummation><ram:DuePayableAmount>199.50</ram:DuePayableAmount></ram:SpecifiedTradeSettlementHeaderMonetarySummation></ram:ApplicableHeaderTradeSettlement></rsm:SupplyChainTradeTransaction></rsm:CrossIndustryInvoice>`
 	xmlDoc, err := st.Ingest(context.Background(), "einvoice.xml", []byte(cii), nil)
-	if err != nil || xmlDoc.State != StateNeedsYou || xmlDoc.DocType != "Invoice" {
+	if err != nil || xmlDoc.State != StateFiled || xmlDoc.DocType != "Invoice" {
 		t.Fatalf("xrechnung ingest failed: err=%v doc=%+v", err, xmlDoc)
 	}
 	if xmlDoc.Sender != "Alpine Power AG" || xmlDoc.Amount != "199.50" || xmlDoc.Deadline != "2026-05-01" {
@@ -91,7 +91,7 @@ func TestIngestODSTabularAndSVG(t *testing.T) {
 	}
 
 	svgDoc, err := st.Ingest(context.Background(), "chart.svg", []byte(`<svg xmlns="http://www.w3.org/2000/svg"><title>Sales Q1</title><text>Total 500 EUR</text></svg>`), nil)
-	if err != nil || svgDoc.State != StateNeedsYou || svgDoc.OCRStatus != "" || !strings.Contains(svgDoc.Pages[0].Text, "Sales Q1") {
+	if err != nil || svgDoc.State != StateFiled || svgDoc.OCRStatus != "" || !strings.Contains(svgDoc.Pages[0].Text, "Sales Q1") {
 		t.Fatalf("svg ingest failed: err=%v doc=%+v", err, svgDoc)
 	}
 }
@@ -143,7 +143,7 @@ func TestIngestAudioOfflineFallbackAndOnlineRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if retried.State != StateNeedsYou || !strings.Contains(retried.Pages[0].Text, "Ship universal formats by Friday.") {
+	if retried.State != StateFiled || !strings.Contains(retried.Pages[0].Text, "Ship universal formats by Friday.") {
 		t.Fatalf("audio retry failed: %+v", retried)
 	}
 }
@@ -196,11 +196,11 @@ func TestIngestRoutesOfficeThroughSandboxedParserFirst(t *testing.T) {
 		{"note.rtf", parseclient.RTF},
 	}
 	for _, tc := range cases {
-		doc, err := st.Ingest(context.Background(), tc.file, []byte("stub-bytes"), mp)
+		doc, err := st.Ingest(context.Background(), tc.file, []byte("stub-bytes-"+tc.file), mp)
 		if err != nil {
 			t.Fatalf("ingest %s: %v", tc.file, err)
 		}
-		if doc.State != StateNeedsYou || len(doc.Pages) == 0 || !strings.Contains(doc.Pages[0].Text, "Sandboxed output for "+string(tc.want)) {
+		if doc.State != StateFiled || len(doc.Pages) == 0 || !strings.Contains(doc.Pages[0].Text, "Sandboxed output for "+string(tc.want)) {
 			t.Fatalf("%s did not use sandboxed parser output: %+v", tc.file, doc)
 		}
 	}
@@ -216,7 +216,7 @@ func TestIngestRoutesOfficeThroughSandboxedParserFirst(t *testing.T) {
 	// Unsupported format (.eml) must bypass Parser.Parse and use pure-Go extract.
 	eml := "From: Alice <alice@example.com>\r\nSubject: Hello\r\n\r\nBody text."
 	emlDoc, err := st.Ingest(context.Background(), "mail.eml", []byte(eml), mp)
-	if err != nil || emlDoc.State != StateNeedsYou || len(mp.calls) != len(cases) {
+	if err != nil || emlDoc.State != StateFiled || len(mp.calls) != len(cases) {
 		t.Fatalf("eml should not invoke parser: err=%v calls=%d doc=%+v", err, len(mp.calls), emlDoc)
 	}
 
@@ -230,7 +230,7 @@ func TestIngestRoutesOfficeThroughSandboxedParserFirst(t *testing.T) {
 		"word/document.xml": `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Fallback OK</w:t></w:r></w:p></w:body></w:document>`,
 	})
 	fbDoc, err := st.Ingest(context.Background(), "fallback.docx", docx, noSandbox)
-	if err != nil || fbDoc.State != StateNeedsYou || !strings.Contains(fbDoc.Pages[0].Text, "Fallback OK") {
+	if err != nil || fbDoc.State != StateFiled || !strings.Contains(fbDoc.Pages[0].Text, "Fallback OK") {
 		t.Fatalf("ErrNoSandbox fallback failed: err=%v doc=%+v", err, fbDoc)
 	}
 }

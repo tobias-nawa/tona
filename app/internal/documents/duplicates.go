@@ -225,6 +225,11 @@ func (s *Store) clearDuplicateFlag(d Document, summary string) (Document, error)
 	d.DuplicateKind = ""
 	d.DuplicateScore = 0
 	d.Uncertain = removeItem(d.Uncertain, "duplicate")
+	if d.State == StateNeedsYou && s.shouldAutoFile(d) {
+		if err := s.relocateToFolder(&d); err != nil {
+			return Document{}, err
+		}
+	}
 	d.Version++
 	d.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 	if err := s.saveDoc(d); err != nil {
