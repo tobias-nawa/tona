@@ -371,6 +371,7 @@ tona_unit_test(pass_cost_model
                ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp ${CMAKE_CURRENT_LIST_DIR}/cache/prefix_store.cpp
                ${CMAKE_CURRENT_LIST_DIR}/draft.cpp ${CMAKE_CURRENT_LIST_DIR}/verify.cpp
                ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/warm_up.cpp ${CMAKE_CURRENT_LIST_DIR}/warm_up_text.cpp
                ${PROJECT_SOURCE_DIR}/base/progress.cpp
                LIBS tona_cpu tona_chat_lib ${TONA_THREAD_LIB} OpenMP::OpenMP_CXX)
 target_link_options(test_pass_cost_model PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)

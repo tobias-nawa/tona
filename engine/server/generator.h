@@ -259,6 +259,7 @@ public:
     const CheckpointPolicy& checkpoint_policy() const { return ckpt_policy_; }
     // Online pass-cost model t(width, slots, depth) and idle recalibration hooks (#174, #181).
     const PassCostModel& pass_cost_model() const { return pass_cost_; }
+    void set_pass_cost_observing(bool observing) { pass_cost_.set_observing(observing); }
     void reset_pass_costs_for_recalibration(bool keep_current = true) {
         pass_cost_.reset_for_recalibration(keep_current);
     }

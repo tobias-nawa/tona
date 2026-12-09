@@ -74,6 +74,8 @@ public:
 
     void set_deterministic(bool deterministic) { deterministic_ = deterministic; }
     bool deterministic() const { return deterministic_; }
+    void set_observing(bool observing) { observing_ = observing; }
+    bool observing() const { return observing_; }
     bool has_backend_prior() const { return has_backend_prior_; }
     bool dirty() const { return dirty_; }
     double recent_rel_error() const { return recent_rel_err_; }
@@ -152,6 +154,7 @@ private:
 
     bool has_backend_prior_ = false;
     bool deterministic_ = false;
+    bool observing_ = true;
     bool dirty_ = false;
     bool pin_step_ = false;
     bool pin_fill_ = false;

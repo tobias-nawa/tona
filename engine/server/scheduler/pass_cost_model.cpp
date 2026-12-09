@@ -25,7 +25,8 @@ namespace tona::server {
 
 namespace {
 
-constexpr const char* kCacheTag = "tona-pass-cost-v1";
+// v2 invalidates v1 caches that recorded cold-clock post-load warm-up samples into width_ms (#89).
+constexpr const char* kCacheTag = "tona-pass-cost-v2";
 
 // Reference cold-start tables measured on hip-gfx1200 (research/measurements/2026-10-23-verify-pass.md,
 // 2026-10-25-width-8.md, 2026-10-26-parallel.md, 2026-11-12-verify-pass.md).
@@ -334,7 +335,7 @@ void PassCostModel::rls_update(const std::array<double, kDim>& phi, double ms) {
 }
 
 bool PassCostModel::observe_pass(int width, int slots, int64_t depth, double ms) {
-    if (deterministic_ || !valid_pass_sample(width, slots, depth, ms)) return false;
+    if (deterministic_ || !observing_ || !valid_pass_sample(width, slots, depth, ms)) return false;
     const double pre_pred = eval_fit(width, slots, depth);
     if (samples_ >= kMinOutlierSamples) {
         if (ms > kOutlierRatio * pre_pred || ms < pre_pred / kOutlierRatio) {
@@ -363,7 +364,7 @@ bool PassCostModel::observe_pass(int width, int slots, int64_t depth, double ms)
 }
 
 bool PassCostModel::update_drafter(double& cur, uint64_t& count, bool pinned, double ms) {
-    if (deterministic_ || pinned) return false;
+    if (deterministic_ || !observing_ || pinned) return false;
     if (!std::isfinite(ms) || ms < kMinSampleMs || ms > kMaxDrafterMs) return false;
     if (count >= kMinOutlierSamples && (ms > kOutlierRatio * cur || ms < cur / kOutlierRatio)) {
         ++outliers_;

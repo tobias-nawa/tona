@@ -1,0 +1,5 @@
+date: 2026-12-09
+question: Does Issue #89 bimodal speed (2K prefill and 30K 8-token decode) still reproduce on RX 9060 XT, and does keeping warm-up timings out of PassCostModel fix 8-token decode?
+setup: Coder IQ1_M + MTP Q8_0, RX 9060 XT (gfx1200); Stage 1 (10 starts 2K text+write at ctx 262144 + 10 starts 30000:8 at ctx 140000, 20 ms sysfs GPU trace); Stage 2 (TONA_DRAFT_LOG + KFD evicted_ms); Stage 3 (10 paired AB/BA rounds 30000:8, 2 TONA_DETERMINISTIC=1 rounds, 3 rounds 2000:200)
+result: **Decode** `30000:8` bimodal 4-pass slow starts cut from 7/10 (54.9 to 71.1, median 57.01, sd 6.91 tok/s) to 0/10 (57.4 to 61.9, median 60.41, sd 1.38 tok/s, +6.0% median, 5x lower sd, Fisher p = 0.0031) by suppressing `PassCostModel` observation during cold-clock `warm_up()` and bumping cache tag to `v2`; `TONA_DETERMINISTIC=1` SHAs 100% identical; `2000:200` **decode** 70.88 vs 72.03 tok/s (+1.6%); remaining 2K **prefill** outliers (1,334 to 1,462 vs 1,536 to 1,897 tok/s) trace 1:1 to KFD `evicted_ms` (92 to 264 ms)
+file: 2026-12-09-issue89-bimodal-speed.md
