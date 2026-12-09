@@ -158,7 +158,13 @@ class TonaAppViewModel internal constructor(
     }
 
     fun syncNow() {
-        viewModelScope.launch { syncEngine.syncNow() }
+        viewModelScope.launch {
+            if (_state.value.offlineDemo) {
+                syncEngine.flushDemoOutbox()
+            } else {
+                syncEngine.syncNow()
+            }
+        }
     }
 
     fun dismissConflictNotice() = syncEngine.dismissConflictNotices()

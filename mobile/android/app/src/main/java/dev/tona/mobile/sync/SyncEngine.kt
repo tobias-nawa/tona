@@ -299,6 +299,19 @@ class SyncEngine(
         return upload
     }
 
+    fun flushDemoOutbox(): SyncStatus {
+        if (!connectivity.isOnline.value) return refreshStatus()
+        val now = clockMs()
+        updateSnapshot { cur ->
+            cur.copy(
+                outbox = emptyList(),
+                pendingUploads = emptyList(),
+                lastSyncEpochMs = now,
+            )
+        }
+        return _status.value
+    }
+
     suspend fun syncNow(): SyncStatus = syncMutex.withLock {
         val activeTransport = transport
         if (!connectivity.isOnline.value || activeTransport == null) {
