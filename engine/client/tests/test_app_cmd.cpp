@@ -71,6 +71,9 @@ void test_build_app_args() {
     EXPECT(build_app_args({"--no-open"}).empty());
     EXPECT((build_app_args({"--no-open", "--port", "8668"}) == std::vector<std::string>{"--port", "8668"}));
     EXPECT((build_app_args({"--port", "8668", "-no-open"}) == std::vector<std::string>{"--port", "8668"}));
+    EXPECT((build_app_args({"--server-only", "--lan"}) == std::vector<std::string>{"--server-only", "--lan"}));
+    EXPECT((build_app_args({"--server-only", "--lan", "--port", "8668"}, window::LaunchMode::Headless) ==
+            std::vector<std::string>{"--server-only", "--lan", "--port", "8668"}));
     EXPECT((build_app_args({"--open"}) == std::vector<std::string>{"--open"}));
     EXPECT((build_app_args({"-open", "--port", "8668"}) == std::vector<std::string>{"-open", "--port", "8668"}));
     EXPECT((build_app_args({"--open=false"}) == std::vector<std::string>{"--open=false"}));
@@ -128,6 +131,10 @@ void test_run_app_command_posix_exec() {
 
     EXPECT(run_app_command_with(env, {"--no-open", "--port", "8668"}, err, self_exe, headless) == 0);
     EXPECT(read_text(log_file.string()) == "--port 8668\n");
+
+    EXPECT(run_app_command_with(env, {"--server-only", "--lan"}, err, self_exe,
+                                AppRuntime{.display = window::DisplayEnv{.is_linux = true, .has_display = true}}) == 0);
+    EXPECT(read_text(log_file.string()) == "--server-only --lan\n");
 
     EXPECT(run_app_command_with(env, {"url"}, err, self_exe, headless) == 0);
     EXPECT(read_text(log_file.string()) == "url\n");

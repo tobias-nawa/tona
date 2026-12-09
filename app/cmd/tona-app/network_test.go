@@ -1,0 +1,197 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+package main
+
+import (
+	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"math/big"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/tobias-nawa/tona/app/internal/server"
+)
+
+func TestResolveNetPlanDefaultsAndLAN(t *testing.T) {
+	fakeIPs := func() []string { return []string{"192.168.1.50", "10.0.0.5"} }
+	fakeHost := func() (string, error) { return "workstation", nil }
+
+	p, err := resolveNetPlan(options{port: "8667"}, fakeIPs, fakeHost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.listenAddr != "127.0.0.1:8667" || p.lanEnabled || p.tlsEnabled {
+		t.Fatalf("default bind = %+v", p)
+	}
+	if p.baseURL != "http://127.0.0.1:8667" || len(p.allowedHosts) != 0 {
+		t.Fatalf("default base/hosts = %+v", p)
+	}
+
+	p, err = resolveNetPlan(options{port: "8667", lan: true}, fakeIPs, fakeHost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.listenAddr != "0.0.0.0:8667" || !p.lanEnabled || p.baseURL != "http://192.168.1.50:8667" {
+		t.Fatalf("--lan plan = %+v", p)
+	}
+	for _, want := range []string{"192.168.1.50", "10.0.0.5", "workstation", "workstation.local"} {
+		if !slices.Contains(p.allowedHosts, want) {
+			t.Errorf("--lan allowedHosts %v missing %q", p.allowedHosts, want)
+		}
+	}
+}
+
+func TestResolveNetPlanHostAndPublicURL(t *testing.T) {
+	fakeIPs := func() []string { return []string{"192.168.1.50"} }
+	fakeHost := func() (string, error) { return "workstation", nil }
+
+	p, err := resolveNetPlan(options{port: "8667", host: "192.168.1.50"}, fakeIPs, fakeHost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.listenAddr != "192.168.1.50:8667" || !p.lanEnabled || p.baseURL != "http://192.168.1.50:8667" {
+		t.Fatalf("--host plan = %+v", p)
+	}
+
+	p, err = resolveNetPlan(options{port: "8667", publicURL: "https://tona.tail12345.ts.net/"}, fakeIPs, fakeHost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.listenAddr != "127.0.0.1:8667" || p.lanEnabled {
+		t.Fatalf("--public-url bind = %+v", p)
+	}
+	if p.publicOrigin != "https://tona.tail12345.ts.net" || p.baseURL != "https://tona.tail12345.ts.net" {
+		t.Fatalf("--public-url origin/base = %+v", p)
+	}
+}
+
+func TestResolveNetPlanRejectsBadFlags(t *testing.T) {
+	noIPs := func() []string { return nil }
+	noHost := func() (string, error) { return "", nil }
+	bad := []options{
+		{port: "8667", tlsCert: "cert.pem"},
+		{port: "8667", tlsKey: "key.pem"},
+		{port: "8667", host: "*"},
+		{port: "8667", host: "example.com"},
+		{port: "8667", lan: true, host: "192.168.1.50"},
+		{port: "8667", publicURL: "https://*.example"},
+		{port: "8667", publicURL: "ftp://tona.example"},
+	}
+	for _, o := range bad {
+		if _, err := resolveNetPlan(o, noIPs, noHost); err == nil {
+			t.Errorf("resolveNetPlan(%+v) unexpectedly succeeded", o)
+		}
+	}
+}
+
+func TestAnnounceServerHeadlessPrintsPairingQR(t *testing.T) {
+	pairs := server.NewPairStore()
+	plan := netPlan{
+		listenAddr: "0.0.0.0:8667",
+		lanEnabled: true,
+		baseURL:    "http://192.168.1.50:8667",
+		localURL:   "http://127.0.0.1:8667",
+	}
+	var buf bytes.Buffer
+	o := options{port: "8667", engineURL: "http://127.0.0.1:8662", serverOnly: true, lan: true}
+	announceServer(&buf, true, o, plan, strings.Repeat("ab", 32), pairs)
+	out := buf.String()
+	if !strings.Contains(out, "Sign in: http://192.168.1.50:8667/#token=") {
+		t.Fatalf("missing pairing URL in output:\n%s", out)
+	}
+	for _, ch := range []string{"▀", "▄", "█", " "} {
+		if !strings.Contains(out, ch) {
+			t.Errorf("missing QR half-block %q in output", ch)
+		}
+	}
+	// Extract pairing token and confirm it redeems once from PairStore.
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, "Sign in: ") {
+			tok := strings.SplitN(line, "#token=", 2)[1]
+			if !pairs.Redeem(tok) {
+				t.Fatalf("printed pairing token failed Redeem")
+			}
+			if pairs.Redeem(tok) {
+				t.Fatalf("printed pairing token redeemed twice")
+			}
+		}
+	}
+	// Non-tty without --print-url keeps token out of service logs.
+	buf.Reset()
+	announceServer(&buf, false, o, plan, strings.Repeat("ab", 32), pairs)
+	if strings.Contains(buf.String(), "#token=") {
+		t.Fatalf("service log leaked token:\n%s", buf.String())
+	}
+}
+
+func TestListenAppNativeTLS(t *testing.T) {
+	dir := t.TempDir()
+	certPath, keyPath := writeSelfSignedCert(t, dir)
+	plan := netPlan{listenNet: "tcp4", listenAddr: "127.0.0.1:0", tlsEnabled: true}
+	ln, err := listenApp(plan, options{port: "0", tlsCert: certPath, tlsKey: keyPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("ok"))
+	})}
+	go func() { _ = srv.Serve(ln) }()
+	defer srv.Close()
+
+	cl := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}} //nolint:gosec
+	resp, err := cl.Get("https://" + ln.Addr().String() + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || resp.TLS == nil || resp.TLS.Version < tls.VersionTLS12 {
+		t.Fatalf("TLS response status=%d tls=%+v", resp.StatusCode, resp.TLS)
+	}
+}
+
+func writeSelfSignedCert(t *testing.T, dir string) (string, string) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "127.0.0.1"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		IPAddresses:  []net.IP{net.ParseIP("127.0.0.1")},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	certPath := filepath.Join(dir, "cert.pem")
+	keyPath := filepath.Join(dir, "key.pem")
+	if err := os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	keyDER, err := x509.MarshalECPrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return certPath, keyPath
+}

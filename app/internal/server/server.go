@@ -68,11 +68,18 @@ type Config struct {
 	Version           string                // optional app version for /api/update-status and /api/licenses
 	StatePath         string                // optional override for ~/.local/share/tona/state.json
 	LicensePath       string                // optional override for tona-LICENSES.txt
+	AllowedHosts      []string              // optional LAN IPs or hostnames allowed on Port in addition to loopback
+	PublicURL         string                // optional reverse-proxy origin (e.g. https://tona.tailnet.ts.net)
+	LANEnabled        bool                  // true when listening beyond loopback (--lan or non-loopback --host)
+	TLS               bool                  // true when serving native HTTPS (--tls-cert/--tls-key)
+	BaseURL           string                // canonical base URL for QR pairing links
+	PairTokens        *PairStore            // optional shared pairing token store (created if nil)
 }
 
 // New returns the handler with every check in front of every route.
 func New(cfg Config) http.Handler {
-	s := &api{cfg: cfg, sessions: newSessions(cfg.Token, cfg.Port)}
+	secure := cfg.TLS || strings.HasPrefix(strings.ToLower(cfg.PublicURL), "https://")
+	s := &api{cfg: cfg, sessions: newSessions(cfg.Token, cfg.Port, secure, cfg.PairTokens)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/session", s.login)
 	mux.HandleFunc("GET /api/session", s.sessions.require(func(w http.ResponseWriter, _ *http.Request) {
@@ -110,6 +117,7 @@ func New(cfg Config) http.Handler {
 	s.scopeRoutes(mux)
 	s.updateStatusRoutes(mux)
 	s.licenseRoutes(mux)
+	s.deviceRoutes(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "No such API route.")
 	})
@@ -119,7 +127,15 @@ func New(cfg Config) http.Handler {
 	// The standard library's check against cross-origin writes (Go 1.25) sits behind the own, stricter one as a
 	// second layer.
 	cop := http.NewCrossOriginProtection()
-	return headers(newGuard(cfg.Port).check(cop.Handler(mux)))
+	if cfg.PublicURL != "" {
+		if origin, _, _, err := ParsePublicURL(cfg.PublicURL); err == nil {
+			_ = cop.AddTrustedOrigin(origin)
+		}
+	}
+	g := newGuard(guardConfig{
+		port: cfg.Port, allowedHosts: cfg.AllowedHosts, publicURL: cfg.PublicURL, tls: cfg.TLS,
+	})
+	return headers(g.check(cop.Handler(mux)))
 }
 
 // NewHTTPServer wraps the handler with the timeouts of a local server. There is no write timeout: an answer streams

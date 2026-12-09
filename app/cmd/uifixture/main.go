@@ -174,6 +174,7 @@ func main() {
 	portFlag := flag.String("port", "", "port of the app (0 for an ephemeral port)")
 	ctlFlag := flag.String("control-port", "", "port that switches the fake engine (0 for an ephemeral port)")
 	engineFlag := flag.String("engine-port", "", "port of the fake engine (0 for an ephemeral port)")
+	lanTest := flag.Bool("lan-test", false, "expose LAN pairing UI on loopback for browser tests")
 	flag.Parse()
 	port, err := parsePort(*portFlag)
 	if err != nil {
@@ -192,13 +193,13 @@ func main() {
 		log.Fatal(err)
 	}
 	defer os.RemoveAll(dir)
-	if err := run(dir, port, ctlPort, enginePort); err != nil {
+	if err := run(dir, port, ctlPort, enginePort, *lanTest); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(dir string, port, ctlPort, enginePort int) error {
-	fx, err := startFixture(dir, port, ctlPort, enginePort)
+func run(dir string, port, ctlPort, enginePort int, lanTest bool) error {
+	fx, err := startFixtureOpts(dir, port, ctlPort, enginePort, lanTest)
 	if err != nil {
 		return err
 	}

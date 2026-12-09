@@ -13,6 +13,7 @@ from chart_views import CHARTS
 from citations_views import CITATIONS
 from clock_views import CLOCK
 from compact_views import COMPACT
+from devices_views import DEVICES
 from documents_views import DOCUMENTS
 from dropzone_views import DROPZONE
 from harness import Checker, expect, settle, shot, wait_until
@@ -460,4 +461,5 @@ ALL = [
     *SCOPE_UPDATES,
     *CITATIONS,
     *HISTORY,
+    *DEVICES,
 ]

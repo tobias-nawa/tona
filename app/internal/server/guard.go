@@ -3,7 +3,10 @@
 package server
 
 import (
+	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 )
 
@@ -24,11 +27,88 @@ type guard struct {
 	origins map[string]bool // Origin values of its own pages
 }
 
-func newGuard(port string) *guard {
+type guardConfig struct {
+	port         string
+	allowedHosts []string
+	publicURL    string
+	tls          bool
+}
+
+// ParsePublicURL validates a --public-url value and returns its normalized origin, Host header value, and HTTPS flag.
+func ParsePublicURL(raw string) (origin, host string, isHTTPS bool, err error) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return "", "", false, fmt.Errorf("--public-url %q: %w", raw, err)
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "https" && scheme != "http" {
+		return "", "", false, fmt.Errorf("--public-url %q: use https:// or http://", raw)
+	}
+	if u.Host == "" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return "", "", false, fmt.Errorf("--public-url %q: give only scheme and host (no user, query, or fragment)", raw)
+	}
+	if u.Path != "" && u.Path != "/" {
+		return "", "", false, fmt.Errorf("--public-url %q: path prefixes are not supported", raw)
+	}
+	if !isSafeHostValue(u.Host) {
+		return "", "", false, fmt.Errorf("--public-url %q: invalid host", raw)
+	}
+	host = normalizeHostPort(scheme, u.Hostname(), u.Port())
+	return scheme + "://" + host, host, scheme == "https", nil
+}
+
+func normalizeHostPort(scheme, hostname, port string) string {
+	h := strings.ToLower(hostname)
+	if (scheme == "https" && port == "443") || (scheme == "http" && port == "80") {
+		port = ""
+	}
+	if port != "" {
+		return net.JoinHostPort(h, port)
+	}
+	if strings.Contains(h, ":") {
+		return "[" + h + "]"
+	}
+	return h
+}
+
+func isSafeHostValue(h string) bool {
+	if h == "" || strings.Contains(h, "*") {
+		return false
+	}
+	for i := range len(h) {
+		if h[i] <= 0x20 || h[i] == 0x7f || h[i] == '/' || h[i] == '\\' {
+			return false
+		}
+	}
+	return true
+}
+
+func newGuard(cfg guardConfig) *guard {
 	g := &guard{hosts: map[string]bool{}, origins: map[string]bool{}}
-	for _, h := range []string{"127.0.0.1", "localhost"} {
-		g.hosts[h+":"+port] = true
-		g.origins["http://"+h+":"+port] = true
+	scheme := "http"
+	if cfg.tls {
+		scheme = "https"
+	}
+	addHost := func(h string) {
+		clean := strings.TrimSpace(strings.ToLower(h))
+		clean = strings.TrimPrefix(strings.TrimSuffix(clean, "]"), "[")
+		if !isSafeHostValue(clean) {
+			return
+		}
+		hp := net.JoinHostPort(clean, cfg.port)
+		g.hosts[hp] = true
+		g.origins[scheme+"://"+hp] = true
+	}
+	addHost("127.0.0.1")
+	addHost("localhost")
+	for _, h := range cfg.allowedHosts {
+		addHost(h)
+	}
+	if cfg.publicURL != "" {
+		if origin, host, _, err := ParsePublicURL(cfg.publicURL); err == nil {
+			g.hosts[host] = true
+			g.origins[origin] = true
+		}
 	}
 	return g
 }
@@ -88,7 +168,7 @@ func (g *guard) check(next http.Handler) http.Handler {
 
 // refuse returns why a request from a browser is not from this app, or "".
 func (g *guard) refuse(r *http.Request, api bool) string {
-	if origin := r.Header.Get("Origin"); origin != "" && !g.origins[origin] {
+	if origin := r.Header.Get("Origin"); origin != "" && !g.origins[strings.ToLower(origin)] {
 		return "foreign origin"
 	}
 	if api {

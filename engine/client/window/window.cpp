@@ -50,6 +50,10 @@ bool is_no_open_flag(std::string_view arg) {
     return arg == "--no-open" || arg == "-no-open" || arg == "--open=false" || arg == "-open=false";
 }
 
+bool is_server_only_flag(std::string_view arg) {
+    return arg == "--server-only" || arg == "-server-only" || arg == "--server-only=true" || arg == "-server-only=true";
+}
+
 bool is_browser_flag(std::string_view arg) {
     return arg == "--browser" || arg == "-browser" || arg == "--open" || arg == "-open" || arg.starts_with("--open=") ||
            arg.starts_with("-open=");
@@ -104,11 +108,14 @@ bool can_open_native(const DisplayEnv& env) {
 
 LaunchMode select_launch_mode(const std::vector<std::string>& args, const DisplayEnv& env) {
     if (!args.empty() && args[0] == "url") return LaunchMode::UrlOnly;
+    bool force_headless = false;
     bool want_headless = false;
     bool want_browser = false;
     for (const std::string& arg : args) {
         if (is_help_flag(arg)) return LaunchMode::Passthrough;
-        if (is_no_open_flag(arg)) {
+        if (is_server_only_flag(arg)) {
+            force_headless = true;
+        } else if (is_no_open_flag(arg)) {
             want_headless = true;
             want_browser = false;
         } else if (is_browser_flag(arg)) {
@@ -116,7 +123,7 @@ LaunchMode select_launch_mode(const std::vector<std::string>& args, const Displa
             want_headless = false;
         }
     }
-    if (want_headless) return LaunchMode::Headless;
+    if (force_headless || want_headless) return LaunchMode::Headless;
     if (want_browser) return LaunchMode::Browser;
     return can_open_native(env) ? LaunchMode::Native : LaunchMode::Browser;
 }

@@ -29,7 +29,7 @@ func TestParseFlags(t *testing.T) {
 }
 
 func TestSignInURLKeepsTheTokenInTheFragment(t *testing.T) {
-	u := signInURL("8667", "abc")
+	u := signInURL("http://127.0.0.1:8667", "abc")
 	if u != "http://127.0.0.1:8667/#token=abc" || strings.Contains(u, "?") {
 		t.Errorf("signInURL = %q", u)
 	}

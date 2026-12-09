@@ -32,7 +32,7 @@ _tona_completions() {
             COMPREPLY=( $(compgen -W "--url --tab --start" -- "${cur}") )
             ;;
         app)
-            COMPREPLY=( $(compgen -W "--browser --no-open url" -- "${cur}") )
+            COMPREPLY=( $(compgen -W "--browser --no-open --server-only --lan --host --tls-cert --tls-key --public-url --qr url" -- "${cur}") )
             ;;
         setup)
             COMPREPLY=( $(compgen -W "--yes --models --print --json --dry-run --help" -- "${cur}") )
@@ -125,7 +125,7 @@ _tona() {
 
     case "$words[2]" in
         top) _arguments '--url[server URL]:url:' '--tab[initial tab]:tab:(start models agents settings)' '--start[start server if down]' ;;
-        app) _arguments '--browser[open in the web browser]' '--no-open[do not open a window or browser]' '1:action:(url)' ;;
+        app) _arguments '--browser[open in the web browser]' '--no-open[do not open a window or browser]' '--server-only[headless server with QR code]' '--lan[listen on LAN for phone access]' '--host[bind IP address]:ip:' '--tls-cert[TLS certificate PEM]:file:_files' '--tls-key[TLS key PEM]:file:_files' '--public-url[reverse-proxy URL]:url:' '--qr[print Unicode QR code]' '1:action:(url)' ;;
         setup) _arguments '--yes[accept defaults]' '--models[model ids]:models:' '--print[print plan]' '--json[JSON output]' '--dry-run[no changes]' '--help[show help]' ;;
         status|doctor) _arguments '--json[JSON output]' ;;
         api) _arguments '--show-key[reveal API key]' '--json[JSON output]' ;;
@@ -224,7 +224,7 @@ Register-ArgumentCompleter -Native -CommandName tona -ScriptBlock {
         $sub = $elements[1].Extent.Text
         $pool = switch ($sub) {
             'top'         { @('--url', '--tab', '--start') }
-            'app'         { @('--browser', '--no-open', 'url') }
+            'app'         { @('--browser', '--no-open', '--server-only', '--lan', '--host', '--tls-cert', '--tls-key', '--public-url', '--qr', 'url') }
             'setup'       { @('--yes', '--models', '--print', '--json', '--dry-run', '--help') }
             'status'      { @('--json') }
             'doctor'      { @('--json') }

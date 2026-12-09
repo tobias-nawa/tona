@@ -52,7 +52,9 @@ const canvasClockTickEvery = 2 * time.Second
 type options struct {
 	port, engineURL, keyFile, dataDir, tokenFile string
 	engineControl, engineLog                     string
+	host, tlsCert, tlsKey, publicURL             string
 	newToken, open, printURL                     bool
+	serverOnly, lan, qr                          bool
 }
 
 func main() {
@@ -94,6 +96,13 @@ func parseFlags(args []string) (options, error) {
 	fl.BoolVar(&o.newToken, "new-token", false, "replace the sign-in token; every browser signs in again")
 	fl.BoolVar(&o.open, "open", false, "open the sign-in link in the browser")
 	fl.BoolVar(&o.printURL, "print-url", false, "print the sign-in link even when stdout is not a terminal")
+	fl.BoolVar(&o.serverOnly, "server-only", false, "headless server mode: never open a window or browser; print pairing URL and QR code")
+	fl.BoolVar(&o.lan, "lan", false, "bind on 0.0.0.0 so phones and tablets on your LAN can connect")
+	fl.StringVar(&o.host, "host", "", "bind on a specific IP address (default 127.0.0.1)")
+	fl.StringVar(&o.tlsCert, "tls-cert", "", "PEM certificate file for native HTTPS (pair with --tls-key)")
+	fl.StringVar(&o.tlsKey, "tls-key", "", "PEM private key file for native HTTPS (pair with --tls-cert)")
+	fl.StringVar(&o.publicURL, "public-url", "", "external reverse-proxy URL (e.g. https://tona.tailnet.ts.net)")
+	fl.BoolVar(&o.qr, "qr", false, "print a compact Unicode QR code for the sign-in URL")
 	if err := fl.Parse(args); err != nil {
 		return o, err
 	}
@@ -104,21 +113,10 @@ func parseFlags(args []string) (options, error) {
 	if err != nil || n < 1024 || n > 65535 || o.port == "8662" {
 		return o, fmt.Errorf("--port %q: give a free port from 1024 to 65535, not the engine's 8662", o.port)
 	}
-	return o, nil
-}
-
-func signInURL(port, token string) string {
-	// The fragment never reaches a server or its logs; the page sends it once and removes it from the address bar
-	return "http://127.0.0.1:" + port + "/#token=" + token
-}
-
-func showURL(o options) error {
-	token, err := server.LoadToken(o.tokenFile, o.newToken)
-	if err != nil {
-		return err
+	if _, err := resolveNetPlan(o, detectLANIPs, os.Hostname); err != nil {
+		return o, err
 	}
-	fmt.Println(signInURL(o.port, token))
-	return nil
+	return o, nil
 }
 
 type appStores struct {
@@ -161,16 +159,24 @@ func openStores(dataDir string) (appStores, error) {
 	return appStores{chats: store, notes: pages, sources: files, canvas: sheets, docs: docs}, nil
 }
 
-func run(o options) error {
+func openAuthAndEngine(o options) (string, *engine.Client, error) {
 	token, err := server.LoadToken(o.tokenFile, o.newToken)
 	if err != nil {
-		return err
+		return "", nil, err
 	}
 	key, err := engine.ReadKeyFile(o.keyFile)
 	if err != nil {
-		return err
+		return "", nil, err
 	}
 	eng, err := engine.New(o.engineURL, key)
+	if err != nil {
+		return "", nil, err
+	}
+	return token, eng, nil
+}
+
+func run(o options) error {
+	token, eng, err := openAuthAndEngine(o)
 	if err != nil {
 		return err
 	}
@@ -184,10 +190,10 @@ func run(o options) error {
 	if err != nil {
 		return err
 	}
-	// tcp4 on 127.0.0.1 only: no other machine reaches the app, whatever the firewall says
-	ln, err := net.Listen("tcp4", "127.0.0.1:"+o.port)
+	// Default is tcp4 on 127.0.0.1 only; --lan or --host opts in to wider binding.
+	plan, ln, err := openAppListener(o)
 	if err != nil {
-		return fmt.Errorf("port %s is busy: another tona-app runs there, or start with --port (%w)", o.port, err)
+		return err
 	}
 	hist, err := agent.OpenHistory(filepath.Join(o.dataDir, "notes-chat.json"))
 	if err != nil {
@@ -227,7 +233,8 @@ func run(o options) error {
 		return err
 	}
 	defer batch.stop()
-	srv := server.NewHTTPServer(server.New(server.Config{
+	pairStore := server.NewPairStore()
+	cfg := server.Config{
 		Port: o.port, Token: token, Engine: eng, Chats: st.chats, Notes: st.notes, Sources: st.sources,
 		Canvas: st.canvas, Documents: st.docs, Parser: parser,
 		ChatAgent: &agent.ChatRunner{
@@ -237,8 +244,10 @@ func run(o options) error {
 		WebSearch: webSvc, Schedule: sched, Clock: clk, ScheduleApprovals: schedApprovals, JobExecutor: exec,
 		BatchJobs: batch.store, BatchProcessor: batch.proc, BatchRunner: batch.runner, ForegroundBusy: batch.busy,
 		Control: ctl, Models: models, AgentDaemon: agentClient, NotifyPolicy: notifyPol, Notifier: osNotifier, Agent: runner, Search: syncer, Web: ui,
-	}))
-	announce(o, token)
+	}
+	applyNetConfig(&cfg, plan, pairStore)
+	srv := server.NewHTTPServer(server.New(cfg))
+	announceServer(os.Stdout, isTerminal(os.Stdout), o, plan, token, pairStore)
 	return serve(srv, ln)
 }
 
@@ -321,22 +330,6 @@ func openSchedule(dataDir string, eng *engine.Client, pages *notes.Store, docs *
 		_ = sched.Close()
 	}
 	return sched, clk, exec, cleanup, nil
-}
-
-// announce prints the sign-in link only to a terminal or when --print-url is set: a service log keeps no token.
-func announce(o options, token string) {
-	fmt.Printf("tona-app on http://127.0.0.1:%s, engine %s\n", o.port, o.engineURL)
-	link := signInURL(o.port, token)
-	if o.printURL || isTerminal(os.Stdout) {
-		fmt.Printf("Sign in: %s\n", link)
-	} else {
-		fmt.Println("Sign-in link: run `tona app url`")
-	}
-	if o.open {
-		if err := openBrowser(link); err != nil {
-			log.Printf("could not open the browser: %v", err)
-		}
-	}
 }
 
 func serve(srv *http.Server, ln net.Listener) error {

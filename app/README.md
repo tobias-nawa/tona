@@ -6,7 +6,8 @@ A local browser app for chatting with your Tona models, writing and linking Mark
 tona app                    # start on http://127.0.0.1:8667 in a native desktop window (falls back to the browser)
 tona app --browser          # start and open in your web browser
 tona app --no-open          # start headless without opening a window or browser
-tona app url                # print the sign-in link again
+tona app --server-only --lan # headless LAN server: prints a single-use pairing URL and Unicode QR code
+tona app url [--lan] [--qr] # print the sign-in link (and optional QR code) again
 ```
 
 From a checkout, build with `just app` (or build and run directly with `just app-run`). The engine listens on `http://127.0.0.1:8662` (`tona start`); without it the chat says so and keeps your message.
@@ -203,6 +204,12 @@ The routes behind "install a model from the chat" (the chat card follows). tona-
 | `--new-token` | replace the token: every browser signs in again |
 | `--open` | open the sign-in link in the browser (passed by `tona app --browser`; default `tona app` opens a native OS WebView window and falls back to the browser when unavailable; pass `tona app --no-open` to skip) |
 | `--print-url` | print the sign-in link even when stdout is not a terminal (used by `tona app` over an internal pipe to hand the link to the native window) |
+| `--server-only` | headless server mode: never opens a window or browser; prints a single-use pairing URL and compact Unicode QR code to the terminal |
+| `--lan` | bind on `0.0.0.0:<port>` and allow loopback plus detected private LAN IPv4 addresses and local hostname |
+| `--host` | bind on a specific IP address (default `127.0.0.1`) |
+| `--tls-cert`, `--tls-key` | PEM certificate and private key for native HTTPS (TLS 1.2 min / TLS 1.3); marks session cookies `Secure` |
+| `--public-url` | exact reverse-proxy origin (e.g. `https://workstation.example.ts.net`); adds that host/origin to the guard, marks session cookies `Secure` for `https://`, and uses it in pairing QR codes |
+| `--qr` | print a compact Unicode QR code with `tona app url` |
 
 ## Security
 

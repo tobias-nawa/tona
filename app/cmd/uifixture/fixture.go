@@ -197,6 +197,10 @@ func openWorkspaceStores(dir string, core *coreStores, fx *runningFixture) (*wor
 }
 
 func startFixture(dir string, port, ctlPort, enginePort int) (*runningFixture, error) {
+	return startFixtureOpts(dir, port, ctlPort, enginePort, false)
+}
+
+func startFixtureOpts(dir string, port, ctlPort, enginePort int, lanTest bool) (*runningFixture, error) {
 	b, err := bindListeners(port, ctlPort, enginePort, filepath.Join(dir, "active-model"))
 	if err != nil {
 		return nil, err
@@ -236,14 +240,19 @@ func startFixture(dir string, port, ctlPort, enginePort int) (*runningFixture, e
 		History: core.hist, Confirms: &agent.Confirms{},
 	}
 	stateJSONPath := filepath.Join(dir, "state.json")
-	fx.appSrv = server.NewHTTPServer(server.New(server.Config{
+	cfg := server.Config{
 		Port: strconv.Itoa(b.appPort), Token: token, Engine: core.client, Chats: core.chats, Notes: core.notes,
 		Sources: ws.files, Canvas: ws.sheets, Documents: core.docs, ChatAgent: chatAgent, WebSearch: ws.webSvc,
 		Schedule: ws.sched, Clock: ws.clk, ScheduleApprovals: schedApprovals, JobExecutor: jobExec,
 		BatchJobs: ws.batch.store, BatchProcessor: ws.batch.proc, BatchRunner: ws.batch.runner,
 		Search: core.syncer, Control: ctl, Models: models, Agent: runner, Web: web.Files,
 		Version: "1.0.0", StatePath: stateJSONPath,
-	}))
+	}
+	if lanTest {
+		cfg.LANEnabled = true
+		cfg.BaseURL = fmt.Sprintf("http://127.0.0.1:%d", b.appPort)
+	}
+	fx.appSrv = server.NewHTTPServer(server.New(cfg))
 	fx.appSrv.Addr = fmt.Sprintf("127.0.0.1:%d", b.appPort)
 	fx.ctlSrv = controlServer(controlOpts{
 		port: strconv.Itoa(b.ctlPort), stateFile: stateFile, batchFolder: ws.batch.folder,
