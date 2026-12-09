@@ -1,0 +1,205 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+
+package sync
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+// Operation kinds accepted by POST /api/sync/push.
+const (
+	OpTodoUpsert  = "todo.upsert"
+	OpTodoPatch   = "todo.patch"
+	OpTodoDelete  = "todo.delete"
+	OpTodoReorder = "todo.reorder"
+	OpNoteSave    = "note.save"
+)
+
+// Per-operation statuses returned by POST /api/sync/push.
+const (
+	StatusApplied      = "applied"
+	StatusDuplicate    = "duplicate"
+	StatusConflictCopy = "conflict_copy"
+	StatusRejected     = "rejected"
+)
+
+// MaxPushOps caps the number of operations accepted in a single POST /api/sync/push batch.
+const MaxPushOps = 200
+
+// MaxClientIDLen caps the client_id string length.
+const MaxClientIDLen = 128
+
+// MaxOpIDLen caps the op_id string length.
+const MaxOpIDLen = 128
+
+// FixedNanoLayout is a fixed-width UTC RFC3339Nano format whose lexicographical order matches chronological order.
+const FixedNanoLayout = "2006-01-02T15:04:05.000000000Z"
+
+// PullResponse is the JSON payload returned by GET /api/sync?since=<int64>.
+type PullResponse struct {
+	Cursor     int64              `json:"cursor"`
+	ServerTime string             `json:"server_time"`
+	Todos      any                `json:"todos"`
+	Notes      []NoteSyncItem     `json:"notes"`
+	Documents  []DocumentSyncItem `json:"documents"`
+	Chats      []ChatSyncItem     `json:"chats"`
+}
+
+// NoteSyncItem describes one note delta or snapshot entry in GET /api/sync.
+type NoteSyncItem struct {
+	Path      string `json:"path"`
+	Rev       int64  `json:"rev"`
+	UpdatedAt string `json:"updated_at"`
+	Deleted   bool   `json:"deleted"`
+}
+
+// DocumentSyncItem describes one document summary in GET /api/sync.
+type DocumentSyncItem struct {
+	ID        string `json:"id"`
+	Title     string `json:"title"`
+	DocType   string `json:"doc_type"`
+	Folder    string `json:"folder"`
+	UpdatedAt string `json:"updated_at"`
+	State     string `json:"state"`
+}
+
+// ChatSyncItem describes one chat summary in GET /api/sync.
+type ChatSyncItem struct {
+	ID        string `json:"id"`
+	Title     string `json:"title"`
+	UpdatedAt string `json:"updated_at"`
+}
+
+// PushRequest is the JSON body accepted by POST /api/sync/push.
+type PushRequest struct {
+	ClientID string   `json:"client_id"`
+	Ops      []PushOp `json:"ops"`
+}
+
+// PushOp describes one client-queued mutation in POST /api/sync/push.
+type PushOp struct {
+	OpID     string          `json:"op_id"`
+	Kind     string          `json:"kind"`
+	EntityID string          `json:"entity_id"`
+	ClientTS string          `json:"client_ts"`
+	BaseRev  int64           `json:"base_rev"`
+	Payload  json.RawMessage `json:"payload"`
+}
+
+// PushResponse is the JSON payload returned by POST /api/sync/push.
+type PushResponse struct {
+	Cursor     int64      `json:"cursor"`
+	ServerTime string     `json:"server_time"`
+	Results    []OpResult `json:"results"`
+}
+
+// OpResult is the per-operation outcome returned by POST /api/sync/push.
+type OpResult struct {
+	OpID         string          `json:"op_id"`
+	Status       string          `json:"status"`
+	EntityID     string          `json:"entity_id"`
+	ConflictPath string          `json:"conflict_path"`
+	Todo         json.RawMessage `json:"todo,omitempty"`
+	NoteRev      int64           `json:"note_rev,omitempty"`
+	Error        string          `json:"error"`
+}
+
+// NoteSavePayload is the payload for a note.save push operation.
+type NoteSavePayload struct {
+	Path    string  `json:"path,omitempty"`
+	Text    *string `json:"text,omitempty"`
+	Content *string `json:"content,omitempty"`
+}
+
+// ParseTS parses an RFC3339Nano timestamp or an HLC string of the form "<RFC3339Nano>-<suffix>".
+func ParseTS(raw string) (time.Time, string, bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return time.Time{}, "", false
+	}
+	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+		return t.UTC(), "", true
+	}
+	if idx := strings.IndexByte(s, 'Z'); idx > 0 && idx+1 < len(s) && s[idx+1] == '-' {
+		if t, err := time.Parse(time.RFC3339Nano, s[:idx+1]); err == nil {
+			return t.UTC(), s[idx+2:], true
+		}
+	}
+	return time.Time{}, "", false
+}
+
+// NormalizeTS validates an optional client timestamp, falling back to now when raw is empty.
+func NormalizeTS(raw string, now time.Time) (string, bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return now.UTC().Format(FixedNanoLayout), true
+	}
+	t, suffix, ok := ParseTS(s)
+	if !ok {
+		return "", false
+	}
+	if suffix != "" {
+		return t.UTC().Format(FixedNanoLayout) + "-" + suffix, true
+	}
+	return t.UTC().Format(FixedNanoLayout), true
+}
+
+// CompareTS compares two RFC3339Nano or HLC timestamps chronologically.
+// Returns -1 if a < b, 0 if a == b, +1 if a > b. Empty timestamps sort before non-empty ones.
+func CompareTS(a, b string) int {
+	a, b = strings.TrimSpace(a), strings.TrimSpace(b)
+	if a == b {
+		return 0
+	}
+	if a == "" {
+		return -1
+	}
+	if b == "" {
+		return 1
+	}
+	ta, sa, oka := ParseTS(a)
+	tb, sb, okb := ParseTS(b)
+	if oka && okb {
+		if ta.Before(tb) {
+			return -1
+		}
+		if ta.After(tb) {
+			return 1
+		}
+		return strings.Compare(sa, sb)
+	}
+	return strings.Compare(a, b)
+}
+
+// ConflictCopyName builds a safe page name "<base> (Offline conflict YYYY-MM-DD HHMM)" within maxRunes.
+// Pass attempt > 1 to disambiguate multiple conflicts within the same minute.
+func ConflictCopyName(base string, at time.Time, attempt, maxRunes int) string {
+	stamp := at.UTC().Format("2006-01-02 1504")
+	suffix := fmt.Sprintf(" (Offline conflict %s)", stamp)
+	if attempt > 1 {
+		suffix = fmt.Sprintf(" (Offline conflict %s %d)", stamp, attempt)
+	}
+	suffixRunes := utf8.RuneCountInString(suffix)
+	budget := maxRunes - suffixRunes
+	if budget < 1 {
+		budget = 1
+	}
+	trimmed := truncateClean(base, budget)
+	if trimmed == "" {
+		trimmed = "Note"
+	}
+	return trimmed + suffix
+}
+
+func truncateClean(s string, maxRunes int) string {
+	r := []rune(strings.TrimSpace(s))
+	if len(r) > maxRunes {
+		r = r[:maxRunes]
+	}
+	return strings.TrimRight(string(r), " .")
+}

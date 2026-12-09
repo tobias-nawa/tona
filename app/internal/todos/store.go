@@ -6,6 +6,8 @@ import (
 	"errors"
 	"strings"
 	"time"
+
+	syncpkg "github.com/tobias-nawa/tona/app/internal/sync"
 )
 
 // List returns aggregated shared todos filtered by view/listName, plus live counts and lists.
@@ -48,6 +50,17 @@ func (s *Store) Create(in CreateInput) (Todo, error) {
 	if err != nil {
 		return Todo{}, err
 	}
+	sortKey, err := s.resolveCreateSortKeyLocked(t.ID, in.SortKey)
+	if err != nil {
+		return Todo{}, err
+	}
+	t.SortKey = sortKey
+	t.FieldClocks = initialFieldClocks(now.UTC().Format(syncpkg.FixedNanoLayout))
+	rev, err := s.nextSyncRevLocked()
+	if err != nil {
+		return Todo{}, err
+	}
+	t.SyncRev = rev
 	if err := s.upsertRowLocked(t, false); err != nil {
 		return Todo{}, err
 	}
@@ -87,6 +100,10 @@ func resolveNewFields(in CreateInput, now time.Time, existingLists []string) (ti
 }
 
 func buildNewTodo(in CreateInput, now time.Time, existingLists []string) (Todo, error) {
+	id, err := resolveNewID(in.ID)
+	if err != nil {
+		return Todo{}, err
+	}
 	title, dueDate, listName, err := resolveNewFields(in, now, existingLists)
 	if err != nil {
 		return Todo{}, err
@@ -113,13 +130,15 @@ func buildNewTodo(in CreateInput, now time.Time, existingLists []string) (Todo, 
 	}
 	bucket, label := BucketForDate(dueDate, now)
 	return Todo{
-		ID:          newID(),
+		ID:          id,
 		Title:       cleanT,
 		DueDate:     dueDate,
 		DueBucket:   bucket,
 		DueLabel:    label,
 		ListName:    cleanL,
-		Done:        false,
+		Priority:    clampPriority(in.Priority),
+		Notes:       truncateRunes(strings.TrimSpace(in.Notes), MaxNotes),
+		Done:        in.Done,
 		Subtasks:    subs,
 		SourceKind:  kind,
 		SourceRef:   strings.TrimSpace(in.SourceRef),
@@ -130,6 +149,27 @@ func buildNewTodo(in CreateInput, now time.Time, existingLists []string) (Todo, 
 		CreatedAt:   now,
 		UpdatedAt:   now,
 	}, nil
+}
+
+func resolveNewID(raw string) (string, error) {
+	id := strings.TrimSpace(raw)
+	if id == "" {
+		return newID(), nil
+	}
+	if !ValidClientID(id) {
+		return "", ErrInvalid
+	}
+	return id, nil
+}
+
+func clampPriority(p int) int {
+	if p < 0 {
+		return 0
+	}
+	if p > 4 {
+		return 4
+	}
+	return p
 }
 
 // Update edits a manual, note-backed, or document-deadline todo. Changes to note-backed todos sync 2-way to Markdown.
@@ -158,6 +198,18 @@ func (s *Store) Update(id string, in UpdateInput) (Todo, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if updated.SortKey == "" {
+		sk, err := s.resolveCreateSortKeyLocked(updated.ID, "")
+		if err != nil {
+			return Todo{}, err
+		}
+		updated.SortKey = sk
+	}
+	rev, err := s.nextSyncRevLocked()
+	if err != nil {
+		return Todo{}, err
+	}
+	updated.SyncRev = rev
 	if err := s.upsertRowLocked(updated, false); err != nil {
 		return Todo{}, err
 	}
@@ -177,7 +229,7 @@ func (s *Store) Toggle(id string) (Todo, error) {
 	return s.Update(id, UpdateInput{Done: &next})
 }
 
-// Delete removes a manual todo or dismisses a virtual note/document todo so it stays hidden.
+// Delete soft-deletes a manual/AI todo with a sync tombstone or dismisses a virtual note/document todo.
 func (s *Store) Delete(id string) error {
 	cur, err := s.Get(id)
 	if err != nil {
@@ -185,12 +237,19 @@ func (s *Store) Delete(id string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if cur.SourceKind == SourceManual || cur.SourceKind == SourceAI {
-		_, err := s.db.Exec(`DELETE FROM todos WHERE id = ?`, id)
+	now := s.now()
+	ts := now.UTC().Format(syncpkg.FixedNanoLayout)
+	cur.DeletedAt = ts
+	cur.UpdatedAt = now
+	cur.FieldClocks = cloneClocks(cur.FieldClocks)
+	cur.FieldClocks["deleted_at"] = ts
+	rev, err := s.nextSyncRevLocked()
+	if err != nil {
 		return err
 	}
-	cur.UpdatedAt = s.now()
-	return s.upsertRowLocked(cur, true)
+	cur.SyncRev = rev
+	dismissed := cur.SourceKind != SourceManual && cur.SourceKind != SourceAI
+	return s.upsertRowLocked(cur, dismissed)
 }
 
 // Restore restores a previously deleted manual todo or undismisses a virtual todo.
@@ -201,14 +260,30 @@ func (s *Store) Restore(t Todo) (Todo, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
+	ts := now.UTC().Format(syncpkg.FixedNanoLayout)
 	t.UpdatedAt = now
+	t.DeletedAt = ""
 	if t.CreatedAt.IsZero() {
 		t.CreatedAt = now
 	}
 	if t.Scope == "" {
 		t.Scope = ScopeShared
 	}
+	if t.SortKey == "" || !syncpkg.Valid(t.SortKey) {
+		sk, err := s.resolveCreateSortKeyLocked(t.ID, "")
+		if err != nil {
+			return Todo{}, err
+		}
+		t.SortKey = sk
+	}
+	t.FieldClocks = cloneClocks(t.FieldClocks)
+	t.FieldClocks["deleted_at"] = ts
 	t.DueBucket, t.DueLabel = BucketForDate(t.DueDate, now)
+	rev, err := s.nextSyncRevLocked()
+	if err != nil {
+		return Todo{}, err
+	}
+	t.SyncRev = rev
 	if err := s.upsertRowLocked(t, false); err != nil {
 		return Todo{}, err
 	}
@@ -235,50 +310,89 @@ func (s *Store) CreateList(name string) (ListEntry, error) {
 
 func applyUpdate(cur Todo, in UpdateInput, now time.Time) (Todo, bool, error) {
 	out := cur
+	out.FieldClocks = cloneClocks(cur.FieldClocks)
+	ts := now.UTC().Format(syncpkg.FixedNanoLayout)
+	titleChanged, err := applyCoreUpdate(&out, cur.Title, in, now, ts)
+	if err != nil {
+		return Todo{}, false, err
+	}
+	if err := applyExtraUpdate(&out, in, ts); err != nil {
+		return Todo{}, false, err
+	}
+	out.DueBucket, out.DueLabel = BucketForDate(out.DueDate, now)
+	out.UpdatedAt = now
+	return out, titleChanged, nil
+}
+
+func applyCoreUpdate(out *Todo, prevTitle string, in UpdateInput, now time.Time, ts string) (bool, error) {
 	titleChanged := false
 	if in.Title != nil {
 		t, err := cleanTitle(*in.Title)
 		if err != nil {
-			return Todo{}, false, err
+			return false, err
 		}
-		titleChanged = t != cur.Title
+		titleChanged = t != prevTitle
 		out.Title = t
+		out.FieldClocks["title"] = ts
 	}
 	if in.DueDate != nil {
 		d := strings.TrimSpace(*in.DueDate)
 		if d != "" {
 			if _, err := time.Parse("2006-01-02", d); err != nil {
-				return Todo{}, false, ErrInvalid
+				return false, ErrInvalid
 			}
 		}
 		out.DueDate = d
+		out.FieldClocks["due_date"] = ts
 	} else if in.DueBucket != nil {
 		d, ok := DateForBucket(*in.DueBucket, now)
 		if !ok {
-			return Todo{}, false, ErrInvalid
+			return false, ErrInvalid
 		}
 		out.DueDate = d
+		out.FieldClocks["due_date"] = ts
 	}
 	if in.ListName != nil {
 		l, err := cleanListName(*in.ListName)
 		if err != nil {
-			return Todo{}, false, err
+			return false, err
 		}
 		out.ListName = l
+		out.FieldClocks["list_name"] = ts
 	}
 	if in.Done != nil {
 		out.Done = *in.Done
+		out.FieldClocks["done"] = ts
+	}
+	return titleChanged, nil
+}
+
+func applyExtraUpdate(out *Todo, in UpdateInput, ts string) error {
+	if in.Priority != nil {
+		out.Priority = clampPriority(*in.Priority)
+		out.FieldClocks["priority"] = ts
+	}
+	if in.Notes != nil {
+		out.Notes = truncateRunes(strings.TrimSpace(*in.Notes), MaxNotes)
+		out.FieldClocks["notes"] = ts
+	}
+	if in.SortKey != nil {
+		k := strings.TrimSpace(*in.SortKey)
+		if !syncpkg.Valid(k) {
+			return ErrInvalid
+		}
+		out.SortKey = k
+		out.FieldClocks["sort_key"] = ts
 	}
 	if in.Subtasks != nil {
 		subs, err := cleanSubtasks(*in.Subtasks)
 		if err != nil {
-			return Todo{}, false, err
+			return err
 		}
 		out.Subtasks = subs
+		out.FieldClocks["subtasks"] = ts
 	}
-	out.DueBucket, out.DueLabel = BucketForDate(out.DueDate, now)
-	out.UpdatedAt = now
-	return out, titleChanged, nil
+	return nil
 }
 
 func (s *Store) collectAllShared() ([]Todo, []ListEntry, error) {
@@ -301,7 +415,7 @@ func (s *Store) collectAllShared() ([]Todo, []ListEntry, error) {
 	}
 	out := make([]Todo, 0, len(stored))
 	for _, r := range stored {
-		if r.dismissed || r.todo.Scope == ScopeLocal {
+		if r.dismissed || r.todo.DeletedAt != "" || r.todo.Scope == ScopeLocal {
 			continue
 		}
 		if r.todo.SourceKind == SourceNote || r.todo.SourceKind == SourceDoc {
@@ -326,7 +440,7 @@ func mergeVirtual(live Todo, ov storedRow, doneFromLive bool, now time.Time) (To
 	if ov.todo.ID == "" {
 		return live, true
 	}
-	if ov.dismissed || ov.todo.Scope == ScopeLocal {
+	if ov.dismissed || ov.todo.DeletedAt != "" || ov.todo.Scope == ScopeLocal {
 		return Todo{}, false
 	}
 	merged := live
@@ -338,7 +452,12 @@ func mergeVirtual(live Todo, ov storedRow, doneFromLive bool, now time.Time) (To
 	}
 	merged.DueDate = ov.todo.DueDate
 	merged.ListName = ov.todo.ListName
+	merged.Priority = ov.todo.Priority
+	merged.Notes = ov.todo.Notes
 	merged.Subtasks = ov.todo.Subtasks
+	merged.SortKey = ov.todo.SortKey
+	merged.FieldClocks = ov.todo.FieldClocks
+	merged.SyncRev = ov.todo.SyncRev
 	merged.DueBucket, merged.DueLabel = BucketForDate(merged.DueDate, now)
 	merged.UpdatedAt = ov.todo.UpdatedAt
 	return merged, true

@@ -119,6 +119,7 @@ func New(cfg Config) http.Handler {
 	s.noteChatRoutes(mux)
 	s.scheduledRoutes(mux)
 	s.todoRoutes(mux)
+	s.syncRoutes(mux)
 	s.agentStatusRoutes(mux)
 	s.batchJobRoutes(mux)
 	s.sourceRoutes(mux)

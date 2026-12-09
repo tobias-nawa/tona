@@ -85,6 +85,43 @@ func (s *Store) CreateAs(a Actor, parent, name, text string) (Page, error) {
 	return s.page(segs)
 }
 
+// CreatePathAs creates a page at full path pagePath, creating any missing parent folders safely under the notes root.
+func (s *Store) CreatePathAs(a Actor, pagePath, text string) (Page, error) {
+	segs, err := ParsePage(pagePath)
+	if err != nil {
+		return Page{}, err
+	}
+	if err := CleanText(text); err != nil {
+		return Page{}, err
+	}
+	ps := segs[:len(segs)-1]
+	name := segs[len(segs)-1]
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.checkRoom(len(segs)); err != nil {
+		return Page{}, err
+	}
+	if err := s.freeName(ps, name, ""); err != nil {
+		return Page{}, err
+	}
+	if len(ps) > 0 {
+		if err := s.mkdirAll(dirOf(ps)); err != nil {
+			return Page{}, err
+		}
+	}
+	if err := s.writeFile(fileOf(segs), []byte(text)); err != nil {
+		return Page{}, err
+	}
+	id, err := s.addVersion(segs, text)
+	if err != nil {
+		return Page{}, err
+	}
+	if _, err := s.record(a, Entry{Op: "create", Path: dirOf(segs), After: id}); err != nil {
+		return Page{}, err
+	}
+	return s.page(segs)
+}
+
 // Save replaces the text of a page. rev is the Rev the caller read; another value means the page changed meanwhile.
 func (s *Store) Save(p, text, expect string) (Page, error) {
 	return s.SaveAs(Actor{}, p, text, expect)

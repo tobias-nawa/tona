@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: MIT
 package notes
 
-import "strconv"
+import (
+	"strconv"
+	"time"
+)
 
 // Stamp says which state of a page the search index holds: the size and modification time of its file, read without
 // opening it. Pages changed outside tona-app show up here too.
@@ -47,3 +50,78 @@ func (s *Store) Text(p string) (string, error) {
 
 // Gen changes with every operation of the journal: create, save, rename, move, delete, undo and restore.
 func (s *Store) Gen() uint64 { return s.gen.Load() }
+
+// SyncPageInfo holds metadata for one shared note page used by the delta sync protocol.
+type SyncPageInfo struct {
+	Path         string
+	ContentRev   string
+	VersionCount int
+	ModTime      time.Time
+}
+
+// SyncPages lists all non-local regular pages with their content revision hash, version count, and modification time.
+func (s *Store) SyncPages() ([]SyncPageInfo, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	all, err := s.pages(false)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]SyncPageInfo, 0, len(all))
+	for _, segs := range all {
+		p := dirOf(segs)
+		if s.isLocalLocked(p, segs, true) {
+			continue
+		}
+		info, err := s.lstat(fileOf(segs))
+		if err != nil {
+			continue
+		}
+		text, err := s.readText(segs)
+		if err != nil {
+			continue
+		}
+		out = append(out, SyncPageInfo{
+			Path:         p,
+			ContentRev:   rev(text),
+			VersionCount: len(s.versionIDs(segs)),
+			ModTime:      info.ModTime().UTC(),
+		})
+	}
+	return out, nil
+}
+
+// PageSyncInfo returns sync metadata for one page and reports whether the page is local-only.
+func (s *Store) PageSyncInfo(p string) (SyncPageInfo, bool, error) {
+	segs, err := ParsePage(p)
+	if err != nil {
+		return SyncPageInfo{}, false, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	file, err := s.must(segs)
+	if err != nil {
+		return SyncPageInfo{}, false, err
+	}
+	var text string
+	var mod time.Time
+	if file {
+		if text, err = s.readText(segs); err != nil {
+			return SyncPageInfo{}, false, err
+		}
+		if info, err := s.lstat(fileOf(segs)); err == nil {
+			mod = info.ModTime().UTC()
+		}
+	}
+	if mod.IsZero() {
+		mod = s.now().UTC()
+	}
+	canonical := dirOf(segs)
+	isLocal := s.effectiveScopeLocked(canonical, segs, text) == ScopeLocal
+	return SyncPageInfo{
+		Path:         canonical,
+		ContentRev:   rev(text),
+		VersionCount: len(s.versionIDs(segs)),
+		ModTime:      mod,
+	}, isLocal, nil
+}
