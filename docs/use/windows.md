@@ -127,7 +127,7 @@ lists MSVC 195x and Visual Studio 2026 as supported hosts. One forum report says
 
 ## WSL2
 
-WSL2 runs through the Windows WDDM driver (`/dev/dxg`) and Hyper-V memory/I/O virtualization. TDR still applies, and RAM/disk numbers differ from native Linux. Treat WSL2 as a separate target, not a stand-in for native Linux or native Windows measurements.
+WSL2 runs through the Windows WDDM driver (`/dev/dxg`) and Hyper-V memory/I/O virtualization. TDR still applies, and RAM/disk numbers differ from native Linux. Treat WSL2 as a separate target, not a stand-in for native Linux or native Windows measurements. For experimental WSL2 setup instructions, see [wsl.md](wsl.md).
 
 ## What differs from Linux
 

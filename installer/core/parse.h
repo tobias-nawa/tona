@@ -4,6 +4,8 @@
 // text, not a path, so that tests can feed them invented machines; the callers in hw.cpp and disk.cpp read the files.
 #pragma once
 
+#include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <cstdlib>
 #include <format>
@@ -88,10 +90,14 @@ inline uint32_t pci_device_of(const std::string& id) {
     return v > 0xFFFFFFFFULL ? 0 : static_cast<uint32_t>(v >> 16);
 }
 
-// The query of nvidia-smi that nvidia_rows reads
+// The query of nvidia-smi that nvidia_rows reads (args only so callers can specify /usr/lib/wsl/lib/nvidia-smi)
+inline constexpr const char* kNvidiaQueryArgs =
+    "--query-gpu=name,memory.total,memory.used,compute_cap,pci.device_id --format=csv,noheader,nounits";
+// The same without the two fields that drivers before 2020 do not know
+inline constexpr const char* kNvidiaQueryOldArgs =
+    "--query-gpu=name,memory.total,memory.used --format=csv,noheader,nounits";
 inline constexpr const char* kNvidiaQuery =
     "nvidia-smi --query-gpu=name,memory.total,memory.used,compute_cap,pci.device_id --format=csv,noheader,nounits";
-// The same without the two fields that drivers before 2020 do not know
 inline constexpr const char* kNvidiaQueryOld =
     "nvidia-smi --query-gpu=name,memory.total,memory.used --format=csv,noheader,nounits";
 
@@ -100,6 +106,7 @@ inline std::vector<NvidiaRow> nvidia_rows(const std::string& csv) {
     std::vector<NvidiaRow> rows;
     std::istringstream in(csv);
     for (std::string line; std::getline(in, line);) {
+        if (trim(line).empty()) continue;
         std::istringstream cols(line);
         std::string name, total, used, cap, id;
         std::getline(cols, name, ',');
@@ -110,6 +117,73 @@ inline std::vector<NvidiaRow> nvidia_rows(const std::string& csv) {
         rows.push_back({trim(name), num(trim(total)), num(trim(used)), sm_name(trim(cap)), pci_device_of(trim(id))});
     }
     return rows;
+}
+
+// True when /proc/version identifies a Windows Subsystem for Linux kernel (contains "microsoft" or "wsl").
+inline bool is_wsl_kernel(const std::string& proc_version) {
+    std::string lower = proc_version;
+    std::transform(lower.begin(), lower.end(), lower.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return lower.contains("microsoft") || lower.contains("wsl");
+}
+
+struct RocmRow {
+    std::string name;         // Marketing Name, e.g. "AMD Radeon RX 9060 XT"
+    std::string arch;         // gfx target name, e.g. "gfx1200"
+    uint32_t pci_device = 0;  // Chip ID, e.g. 0x7590
+    int64_t vram_bytes = 0;   // Largest GLOBAL memory pool size in bytes
+};
+
+namespace detail {
+
+struct RocmAgentParse {
+    RocmRow row;
+    bool is_gpu = false;
+    bool in_global_pool = false;
+};
+
+inline void flush_rocm_agent(RocmAgentParse& cur, std::vector<RocmRow>& out) {
+    if (cur.is_gpu && !cur.row.arch.empty()) out.push_back(std::move(cur.row));
+    cur = RocmAgentParse{};
+}
+
+inline void feed_rocm_kv(RocmAgentParse& cur, const std::string& key, const std::string& val) {
+    if (key == "Name" && cur.row.arch.empty() && val.starts_with("gfx")) {
+        cur.row.arch = val;
+    } else if (key == "Marketing Name" && cur.row.name.empty()) {
+        cur.row.name = val;
+    } else if (key == "Device Type") {
+        cur.is_gpu = (val == "GPU");
+    } else if (key == "Chip ID" && cur.row.pci_device == 0) {
+        const int64_t chip = num(val);
+        if (chip > 0 && chip <= 0xFFFF) cur.row.pci_device = static_cast<uint32_t>(chip);
+    } else if (key == "Segment") {
+        cur.in_global_pool = val.starts_with("GLOBAL");
+    } else if (key == "Size" && cur.in_global_pool) {
+        const int64_t kb = num(val);
+        if (kb > 0) cur.row.vram_bytes = std::max(cur.row.vram_bytes, kb * int64_t{1024});
+    }
+}
+
+}  // namespace detail
+
+// Parses GPU agents from `rocminfo` output (used on WSL2 where /sys/bus/pci and /sys/class/drm are absent).
+inline std::vector<RocmRow> rocm_rows(const std::string& text) {
+    std::vector<RocmRow> out;
+    detail::RocmAgentParse cur;
+    std::istringstream in(text);
+    for (std::string line; std::getline(in, line);) {
+        const std::string t = trim(line);
+        if (t.starts_with("Agent ")) {
+            detail::flush_rocm_agent(cur, out);
+            continue;
+        }
+        const size_t sep = t.find(':');
+        if (sep == std::string::npos) continue;
+        detail::feed_rocm_kv(cur, trim(t.substr(0, sep)), trim(t.substr(sep + 1)));
+    }
+    detail::flush_rocm_agent(cur, out);
+    return out;
 }
 
 }  // namespace tona::install::parse

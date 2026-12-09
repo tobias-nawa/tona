@@ -31,7 +31,7 @@ std::string gpu_line(const Gpu& g) {
 }  // namespace
 
 std::string hardware_text(const Hardware& h, const Module* m) {
-    std::string o = std::format("System:  {}\n", h.distro_name);
+    std::string o = std::format("System:  {}{}\n", h.distro_name, h.wsl ? " (WSL2)" : "");
     const char* simd = h.avx512 ? ", AVX-512" : h.avx2 ? ", AVX2" : "";
     o += std::format("CPU:     {} ({} cores, {} threads{})\n", h.cpu, h.cores, h.threads, simd);
     o += std::format("RAM:     {} ({} free){}\n", gb(h.ram_total), gb(h.ram_avail),

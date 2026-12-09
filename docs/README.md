@@ -5,7 +5,7 @@ The [project README](../README.md) comes first. Project governance and roles: [G
 | Folder | For | Pages |
 |---|---|---|
 | `docs/` | everyone | [install](install.md), [how-it-works](how-it-works.md), [roadmap](roadmap.md), [glossary](glossary.md) |
-| [use/](use/) | users | [features](use/features.md), [installer](use/installer.md), [client](use/client.md), [update](use/update.md), [environment](use/environment.md), [prompt-cache](use/prompt-cache.md), [text-mark](use/text-mark.md), [macos](use/macos.md), [windows](use/windows.md), [tona-types](use/tona-types.md) |
+| [use/](use/) | users | [features](use/features.md), [installer](use/installer.md), [client](use/client.md), [update](use/update.md), [environment](use/environment.md), [prompt-cache](use/prompt-cache.md), [text-mark](use/text-mark.md), [macos](use/macos.md), [windows](use/windows.md), [wsl](use/wsl.md), [tona-types](use/tona-types.md) |
 | [contribute/](contribute/) | contributors | [development](contribute/development.md), [testing](contribute/testing.md), [verification](contribute/verification.md), [measurement](contribute/measurement.md), [shared-machine](contribute/shared-machine.md), [optimize-for-your-hardware](contribute/optimize-for-your-hardware.md), [add-a-model](contribute/add-a-model.md), [style](contribute/style.md), [github](contribute/github.md), [licenses](contribute/licenses.md), [licence-policy](contribute/licence-policy.md) |
 | [maintain/](maintain/) | maintainers | [maintainer](maintain/maintainer.md), [release](maintain/release.md) |
 | [security/audits/](security/audits/README.md) | security reviewers | [audit report index](security/audits/README.md), [audit checklist](security/audit-checklist.md) |

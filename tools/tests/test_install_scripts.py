@@ -286,6 +286,140 @@ def test_install_sh_rejects_unsupported_platform(tmp_path: Path) -> None:
     assert "unsupported platform (Linux aarch64)" in r.stderr
 
 
+def test_install_sh_wsl_missing_dxg_fails_with_hint(tmp_path: Path) -> None:
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    write_exec(
+        fake_bin / "uname",
+        '#!/bin/sh\ncase "$1" in -s) echo Linux ;; -m) echo x86_64 ;; *) echo Linux ;; esac\n',
+    )
+    write_exec(fake_bin / "curl", "#!/bin/sh\necho curl should not run >&2\nexit 99\n")
+    proc_ver = tmp_path / "proc_version"
+    proc_ver.write_text("Linux version 6.6.36.3-microsoft-standard-WSL2\n", encoding="utf-8")
+
+    r = subprocess.run(
+        ["sh", str(INSTALL_SH), "--wsl"],
+        env={
+            "PATH": f"{fake_bin}:{os.environ['PATH']}",
+            "TONA_PROC_VERSION": str(proc_ver),
+            "TONA_DXG_DEV": str(tmp_path / "missing-dxg"),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r.returncode != 0
+    assert "WSL2 support is experimental" in r.stderr
+    assert "/dev/dxg not found" in r.stderr
+    assert "wsl --update" in r.stderr
+
+
+def test_install_sh_wsl_flag_cuda_strips_flag_and_runs(tmp_path: Path) -> None:
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    log = tmp_path / "run.log"
+    tmp_root = tmp_path / "tmp"
+    tmp_root.mkdir()
+    dxg = tmp_path / "dxg"
+    dxg.write_text("", encoding="utf-8")
+    wsl_lib = tmp_path / "wsl_lib"
+    wsl_lib.mkdir()
+    (wsl_lib / "libcuda.so.1").write_text("", encoding="utf-8")
+    proc_ver = tmp_path / "proc_version"
+    proc_ver.write_text("Linux version 6.12.0-native\n", encoding="utf-8")
+
+    payload = f'#!/bin/sh\nprintf "ran:%s\\n" "$*" >> "{log}"\n'.encode()
+    digest = hashlib.sha256(payload).hexdigest()
+    write_exec(
+        fake_bin / "uname",
+        '#!/bin/sh\ncase "$1" in -s) echo Linux ;; -m) echo x86_64 ;; *) echo Linux ;; esac\n',
+    )
+    write_exec(fake_bin / "ldconfig", "#!/bin/sh\nexit 0\n")
+    make_fake_curl(fake_bin, log, payload, f"{digest}  linux-x86_64-tona\n")
+
+    r = subprocess.run(
+        ["sh", str(INSTALL_SH), "--wsl", "--yes"],
+        env={
+            "PATH": f"{fake_bin}:{os.environ['PATH']}",
+            "TMPDIR": str(tmp_root),
+            "TONA_VERSION": "v1.2.3",
+            "TONA_PROC_VERSION": str(proc_ver),
+            "TONA_DXG_DEV": str(dxg),
+            "TONA_WSL_LIB_DIR": str(wsl_lib),
+            "TONA_ROCM_DIR": str(tmp_path / "no-rocm"),
+        },
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r.returncode == 0, r.stderr
+    assert "WSL2 support is experimental" in r.stderr
+    assert "detected NVIDIA CUDA runtime in WSL2" in r.stderr
+    lines = log.read_text(encoding="utf-8").splitlines()
+    assert lines[-1] == "ran:--yes"
+    assert list(tmp_root.iterdir()) == []
+
+
+def test_install_sh_wsl_autodetect_rocm_and_darwin_rejection(tmp_path: Path) -> None:
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    log = tmp_path / "run.log"
+    tmp_root = tmp_path / "tmp"
+    tmp_root.mkdir()
+    dxg = tmp_path / "dxg"
+    dxg.write_text("", encoding="utf-8")
+    rocm = tmp_path / "rocm"
+    (rocm / "lib").mkdir(parents=True)
+    (rocm / "lib/libhsa-runtime64.so").write_text("", encoding="utf-8")
+    proc_ver = tmp_path / "proc_version"
+    proc_ver.write_text("Linux version 6.6.36.3-microsoft-standard-WSL2\n", encoding="utf-8")
+
+    payload = f'#!/bin/sh\nprintf "ran\\n" >> "{log}"\n'.encode()
+    digest = hashlib.sha256(payload).hexdigest()
+    write_exec(
+        fake_bin / "uname",
+        '#!/bin/sh\ncase "$1" in -s) echo Linux ;; -m) echo x86_64 ;; *) echo Linux ;; esac\n',
+    )
+    write_exec(fake_bin / "ldconfig", "#!/bin/sh\nexit 0\n")
+    make_fake_curl(fake_bin, log, payload, f"{digest}  linux-x86_64-tona\n")
+
+    r = subprocess.run(
+        ["sh", str(INSTALL_SH)],
+        env={
+            "PATH": f"{fake_bin}:{os.environ['PATH']}",
+            "TMPDIR": str(tmp_root),
+            "TONA_PROC_VERSION": str(proc_ver),
+            "TONA_DXG_DEV": str(dxg),
+            "TONA_WSL_LIB_DIR": str(tmp_path / "no-wsl-lib"),
+            "TONA_ROCM_DIR": str(rocm),
+        },
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r.returncode == 0, r.stderr
+    assert "WSL2 support is experimental" in r.stderr
+    assert "detected AMD ROCm runtime in WSL2" in r.stderr
+    assert "ran" in log.read_text(encoding="utf-8").splitlines()
+
+    # --wsl is rejected on macOS
+    write_exec(
+        fake_bin / "uname",
+        '#!/bin/sh\ncase "$1" in -s) echo Darwin ;; -m) echo arm64 ;; *) echo Darwin ;; esac\n',
+    )
+    r_mac = subprocess.run(
+        ["sh", str(INSTALL_SH), "--wsl"],
+        env={"PATH": f"{fake_bin}:{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r_mac.returncode != 0
+    assert "--wsl is only supported on Linux under WSL2" in r_mac.stderr
+
+
 def test_install_ps1_safety_validation_and_verification() -> None:
     text = INSTALL_PS1.read_text(encoding="utf-8")
     assert "windows-x86_64-tona.exe" in text

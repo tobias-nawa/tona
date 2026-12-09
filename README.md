@@ -47,6 +47,14 @@ Windows (NVIDIA RTX 30 / 40 / 50 series, PowerShell):
 irm https://github.com/tobias-nawa/tona/releases/latest/download/install.ps1 | iex
 ```
 
+### Windows Subsystem for Linux (WSL2, experimental)
+
+```sh
+curl -fsSL https://github.com/tobias-nawa/tona/releases/latest/download/install.sh | sh -s -- --wsl
+```
+
+See [WSL2 guide](docs/use/wsl.md) for prerequisites (`/dev/dxg`, Windows GPU driver) and limitations.
+
 [Install and build from source](docs/install.md) · [Setup guide](docs/use/installer.md)
 
 ## Features

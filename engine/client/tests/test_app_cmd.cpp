@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "client/commands/app_cmd.h"
+#include "client/commands/browser_open.h"
 #include "client/tests/client_testkit.h"
 #include "core/sys.h"
 
@@ -225,6 +226,55 @@ void test_run_app_command_native_lifecycle() {
 }
 #endif
 
+void test_browser_command_wsl_and_sanitization() {
+    const std::string url = "http://127.0.0.1:8667/#token=deadbeef";
+
+    // Native Linux uses xdg-open
+    BrowserEnv linux_env;
+    linux_env.xdg_open = "/usr/bin/xdg-open";
+    EXPECT((select_browser_command(url, linux_env) == std::vector<std::string>{"/usr/bin/xdg-open", url}));
+
+    // macOS uses open
+    BrowserEnv mac_env;
+    mac_env.is_macos = true;
+    EXPECT((select_browser_command(url, mac_env) == std::vector<std::string>{"open", url}));
+
+    // WSL2 with DISPLAY and xdg-open keeps xdg-open
+    BrowserEnv wsl_disp;
+    wsl_disp.is_wsl = true;
+    wsl_disp.has_display = true;
+    wsl_disp.xdg_open = "/usr/bin/xdg-open";
+    wsl_disp.wslview = "/usr/bin/wslview";
+    wsl_disp.cmd_exe = "/mnt/c/Windows/System32/cmd.exe";
+    EXPECT((select_browser_command(url, wsl_disp) == std::vector<std::string>{"/usr/bin/xdg-open", url}));
+
+    // WSL2 headless prefers wslview over cmd.exe
+    BrowserEnv wsl_headless = wsl_disp;
+    wsl_headless.has_display = false;
+    EXPECT((select_browser_command(url, wsl_headless) == std::vector<std::string>{"/usr/bin/wslview", url}));
+
+    // WSL2 without xdg-open or wslview falls back to cmd.exe /c start "" <url>
+    BrowserEnv wsl_cmd;
+    wsl_cmd.is_wsl = true;
+    wsl_cmd.cmd_exe = "/mnt/c/Windows/System32/cmd.exe";
+    EXPECT((select_browser_command(url, wsl_cmd) ==
+            std::vector<std::string>{"/mnt/c/Windows/System32/cmd.exe", "/c", "start", "", url}));
+
+    // Rejects cmd.exe shell injection characters and non-loopback URLs
+    for (const char* bad : {
+             "http://127.0.0.1:8667/?a=1&calc.exe",
+             "http://127.0.0.1:8667/|whoami",
+             "http://127.0.0.1:8667/%PATH%",
+             "http://127.0.0.1:8667/^&calc",
+             "http://127.0.0.1:8667/\"&calc",
+             "http://127.0.0.1:8667/;id",
+             "https://evil.example/#token=1",
+         }) {
+        EXPECT(!is_safe_cmd_exe_url(bad));
+        EXPECT(select_browser_command(bad, wsl_cmd).empty());
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -232,6 +282,7 @@ int main() {
         test_find_app_binary();
         test_build_app_args();
         test_run_app_command_missing();
+        test_browser_command_wsl_and_sanitization();
 #ifndef _WIN32
         test_run_app_command_posix_exec();
         test_run_app_command_native_lifecycle();

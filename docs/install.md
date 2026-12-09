@@ -7,6 +7,7 @@ Two paths: **Use Tona** installs a signed release, **Build from source** builds 
 | run Tona on Linux (AMD or NVIDIA GPU) | [Linux (AMD and NVIDIA)](#linux-amd-and-nvidia) |
 | run Tona on a Mac with Apple silicon | [macOS](#macos-apple-silicon) |
 | run Tona on Windows with an NVIDIA GPU | [Windows, NVIDIA](#windows-nvidia) |
+| run Tona in WSL2 on Windows 11 (experimental) | [WSL2 (experimental)](use/wsl.md) |
 | build and test on Linux without a GPU | [Linux, no GPU](#linux-without-a-gpu) |
 | build for AMD Linux (ROCm) | [Linux, AMD](#linux-amd-rocm) |
 | build the CUDA backend on Linux | [Linux, NVIDIA](#linux-nvidia-cuda) |
@@ -24,6 +25,7 @@ Support levels: [backends/README.md](backends/README.md#tiers). Platform status:
 | Linux x86-64, NVIDIA RTX 30 / 40 / 50 series | yes | supported |
 | macOS 15+, Apple silicon (M1–M5, 16 GB+) | yes | supported |
 | Windows 11 x64, NVIDIA RTX 30 / 40 / 50 series | yes | supported |
+| Windows 11 WSL2, NVIDIA CUDA (`/dev/dxg`) | yes (`install.sh --wsl`) | experimental ([wsl.md](use/wsl.md)) |
 | Windows, AMD GPUs | no | experimental / build from source |
 | CPU only, other GPUs | no | not supported (`tona setup` exits 3; `--backend cpu` is for tests) |
 
@@ -122,6 +124,14 @@ Prefer a direct binary download without a script? Download `windows-x86_64-tona.
 `tona.exe` runs the guided setup ([installer.md](use/installer.md)): it checks the signed release, installs it into
 `%LOCALAPPDATA%\tona`, installs the Microsoft Visual C++ runtime if it is missing (Windows asks for administrator rights),
 downloads the model and, with "At login" in the Options step, starts the server as a background process of your user now and at every login (else `tona start`). Official Windows releases are Authenticode-signed via Microsoft Azure Artifact Signing ([CODE_SIGNING_POLICY.md](../CODE_SIGNING_POLICY.md)). Details: [windows.md](use/windows.md#install).
+
+### Windows Subsystem for Linux (WSL2, experimental)
+
+Requires Windows 11 with updated WSL2 (`wsl --update`), `/dev/dxg`, and a current Windows NVIDIA GPU driver ([wsl.md](use/wsl.md)).
+
+```sh
+curl -fsSL https://github.com/tobias-nawa/tona/releases/latest/download/install.sh | sh -s -- --wsl
+```
 
 ## Build from source
 

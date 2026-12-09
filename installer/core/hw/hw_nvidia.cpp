@@ -4,6 +4,10 @@
 // their memory here) and Windows (no sysfs: every row is a card) share it.
 #include "core/hw/hw_nvidia.h"
 
+#if !defined(__APPLE__) && !defined(_WIN32)
+#include <unistd.h>
+#endif
+
 #include <string>
 
 #include "core/hw.h"
@@ -11,6 +15,20 @@
 #include "core/sys.h"
 
 namespace tona::install {
+
+namespace {
+
+std::string find_nvidia_smi() {
+    if (which("nvidia-smi")) return "nvidia-smi";
+#if !defined(__APPLE__) && !defined(_WIN32)
+    // WSL2 mounts the Windows NVIDIA driver utilities under /usr/lib/wsl/lib, which may be absent from non-login PATH.
+    constexpr const char* kWslSmi = "/usr/lib/wsl/lib/nvidia-smi";
+    if (access(kWslSmi, X_OK) == 0) return kWslSmi;
+#endif
+    return {};
+}
+
+}  // namespace
 
 void apply_nvidia_rows(std::vector<Gpu>& gpus, const std::vector<parse::NvidiaRow>& rows, bool add_missing) {
     for (const parse::NvidiaRow& row : rows) {
@@ -33,9 +51,10 @@ void apply_nvidia_rows(std::vector<Gpu>& gpus, const std::vector<parse::NvidiaRo
 }
 
 void detect_nvidia(Hardware& h, bool add_missing) {
-    if (!which("nvidia-smi")) return;
-    RunResult r = run(parse::kNvidiaQuery);
-    if (r.status != 0) r = run(parse::kNvidiaQueryOld);  // a driver that does not know compute_cap
+    const std::string smi = find_nvidia_smi();
+    if (smi.empty()) return;
+    RunResult r = run(smi + " " + parse::kNvidiaQueryArgs);
+    if (r.status != 0) r = run(smi + " " + parse::kNvidiaQueryOldArgs);  // a driver that does not know compute_cap
     if (r.status != 0) return;
     apply_nvidia_rows(h.gpus, parse::nvidia_rows(r.out), add_missing);
 }

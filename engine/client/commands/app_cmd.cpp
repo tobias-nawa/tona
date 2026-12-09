@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 #include "client/commands/app_cmd.h"
 
+#include "client/commands/browser_open.h"
+
 #ifdef _WIN32
 #include <windows.h>
 
@@ -208,29 +210,7 @@ int run_native_win32(const fs::path& binary, const std::vector<std::string>& arg
 
 #else
 
-bool open_url_in_browser(const std::string& url) {
-    if (!window::is_allowed_loopback_url(url)) return false;
-#if defined(__APPLE__)
-    const char* opener = "open";
-#else
-    const char* opener = "xdg-open";
-#endif
-    const pid_t child = ::fork();
-    if (child < 0) return false;
-    if (child == 0) {
-        // Double-fork so the desktop opener is reparented to init and never blocks or leaves a zombie.
-        const pid_t grand = ::fork();
-        if (grand == 0) {
-            ::execlp(opener, opener, url.c_str(), nullptr);
-            ::_exit(127);
-        }
-        ::_exit(grand < 0 ? 1 : 0);
-    }
-    int status = 0;
-    while (::waitpid(child, &status, 0) < 0 && errno == EINTR) {
-    }
-    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
-}
+bool open_url_in_browser(const std::string& url) { return open_url_in_browser_posix(url); }
 
 int wait_child_posix(pid_t pid, bool ignore_tty_signals) {
     struct sigaction ignore{};

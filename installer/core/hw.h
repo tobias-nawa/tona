@@ -37,6 +37,8 @@ struct Hardware {
     std::string disk_path;    // the folder that was measured for (the install folder, or the checkout)
     DiskSpeed disk_speed;     // measured (measure_disk), otherwise measured = false
     bool kfd_access = false;  // /dev/kfd readable and writable (group render)
+    bool wsl = false;         // Linux running under Windows Subsystem for Linux (/proc/version or /dev/dxg)
+    bool dxg_access = false;  // /dev/dxg readable and writable (WSL2 GPU passthrough)
 };
 
 // CPU read bandwidth of RAM in GB/s: threads read their own slice of a 512 MiB buffer, best of 3 passes; 0 if the

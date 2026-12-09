@@ -113,6 +113,54 @@ void test_nvidia_rows() {
     expect(pci_device_of("0x1F9510DE") == 0x1F95 && pci_device_of("[N/A]") == 0, "pci_device_of");
 }
 
+void test_wsl_kernel() {
+    expect(is_wsl_kernel("Linux version 6.6.36.3-microsoft-standard-WSL2 (root@build) #1 SMP"), "standard WSL2");
+    expect(is_wsl_kernel("Linux version 5.15.153.1-Microsoft-Standard (gcc)"), "mixed case Microsoft");
+    expect(is_wsl_kernel("Linux version 6.1.21-custom-wsl"), "lowercase wsl");
+    expect(!is_wsl_kernel("Linux version 6.14.2-300.fc44.x86_64 (mockbuild@host)"), "native Linux");
+    expect(!is_wsl_kernel(""), "empty proc version");
+}
+
+const char* const kRocmInfo =
+    "*******\n"
+    "Agent 1\n"
+    "*******\n"
+    "  Name:                    AMD Ryzen 9 9950X 16-Core Processor\n"
+    "  Marketing Name:          AMD Ryzen 9 9950X 16-Core Processor\n"
+    "  Device Type:             CPU\n"
+    "  Pool Info:\n"
+    "    Pool 1\n"
+    "      Segment:                 GLOBAL; FLAGS: FINE GRAINED\n"
+    "      Size:                    63391112(0x3c74588) KB\n"
+    "*******\n"
+    "Agent 2\n"
+    "*******\n"
+    "  Name:                    gfx1200\n"
+    "  Marketing Name:          AMD Radeon RX 9060 XT\n"
+    "  Vendor Name:             AMD\n"
+    "  Device Type:             GPU\n"
+    "  Chip ID:                 30096(0x7590)\n"
+    "  Pool Info:\n"
+    "    Pool 1\n"
+    "      Segment:                 GLOBAL; FLAGS: COARSE GRAINED\n"
+    "      Size:                    16695296(0xfec000) KB\n"
+    "    Pool 2\n"
+    "      Segment:                 GROUP\n"
+    "      Size:                    64(0x40) KB\n"
+    "  ISA Info:\n"
+    "    ISA 1\n"
+    "      Name:                    amdgcn-amd-amdhsa--gfx1200\n";
+
+void test_rocm_rows() {
+    const auto rows = rocm_rows(kRocmInfo);
+    expect(rows.size() == 1, "only GPU agents returned");
+    expect(rows[0].arch == "gfx1200", "gfx arch kept before ISA Name");
+    expect(rows[0].name == "AMD Radeon RX 9060 XT", "marketing name");
+    expect(rows[0].pci_device == 0x7590, "Chip ID parsed as PCI device");
+    expect(rows[0].vram_bytes == 16695296LL * 1024LL, "GLOBAL pool KB converted to bytes");
+    expect(rocm_rows("").empty(), "empty rocminfo");
+}
+
 }  // namespace
 
 int main() {
@@ -123,6 +171,8 @@ int main() {
         test_mount_source();
         test_gfx_name();
         test_nvidia_rows();
+        test_wsl_kernel();
+        test_rocm_rows();
     } catch (const std::exception& e) {
         std::fprintf(stderr, "exception: %s\n", e.what());
         return 1;

@@ -151,6 +151,8 @@ public:
         std::vector<Note> n;
         const Gpu* g = pick(h);
         if (!g) n.push_back({true, "no supported NVIDIA GPU (RTX 30 / 40 / 50 series) found"});
+        if (h.wsl && !h.dxg_access)
+            n.push_back({true, "no access to /dev/dxg: run wsl --update and install the latest Windows GPU driver"});
         if (!h.avx2) n.push_back({true, "this CPU has no AVX2 (x86-64-v3 required): " + h.cpu});
         const auto& mem = model_memory_of(s.model);
         const double need = std::min(kMinVramGb + std::max(0, s.seqs - 1) * mem.vram_seq_gb, mem.vram_min_gb(s.seqs));
