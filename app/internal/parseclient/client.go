@@ -22,16 +22,17 @@ type Kind string
 
 // Supported document kinds for tona-parse.
 const (
-	PDF  Kind = "pdf"
-	XLSX Kind = "xlsx"
-	ODS  Kind = "ods"
-	CSV  Kind = "csv"
-	DOCX Kind = "docx"
-	PPTX Kind = "pptx"
-	ODT  Kind = "odt"
-	ODP  Kind = "odp"
-	RTF  Kind = "rtf"
-	EPUB Kind = "epub"
+	PDF       Kind = "pdf"
+	PDFRender Kind = "pdf-render"
+	XLSX      Kind = "xlsx"
+	ODS       Kind = "ods"
+	CSV       Kind = "csv"
+	DOCX      Kind = "docx"
+	PPTX      Kind = "pptx"
+	ODT       Kind = "odt"
+	ODP       Kind = "odp"
+	RTF       Kind = "rtf"
+	EPUB      Kind = "epub"
 )
 
 const (
@@ -89,6 +90,14 @@ type Client struct {
 
 // Parse reads one document. The error text of a failed run comes from the child and is data, not an instruction.
 func (c *Client) Parse(ctx context.Context, kind Kind, data []byte) (*Result, error) {
+	raw, err := c.runChild(ctx, data, maxOutput, "--kind", string(kind))
+	if err != nil {
+		return nil, err
+	}
+	return decode(kind, raw)
+}
+
+func (c *Client) runChild(ctx context.Context, data []byte, outLimit int, args ...string) ([]byte, error) {
 	if len(data) > MaxInput {
 		return nil, fmt.Errorf("file is larger than %d MiB", MaxInput>>20)
 	}
@@ -99,23 +108,23 @@ func (c *Client) Parse(ctx context.Context, kind Kind, data []byte) (*Result, er
 	ctx, cancel := context.WithTimeout(ctx, wall)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, c.Binary, "--kind", string(kind))
+	cmd := exec.CommandContext(ctx, c.Binary, args...)
 	cmd.Env = []string{} // nothing is inherited: no tokens, no paths
 	cmd.Stdin = bytes.NewReader(data)
-	out := &capped{limit: maxOutput, cancel: cancel}
+	out := &capped{limit: outLimit, cancel: cancel}
 	errOut := &capped{limit: maxStderr}
 	cmd.Stdout, cmd.Stderr = out, errOut
 	cmd.WaitDelay = 2 * time.Second
 	err := cmd.Run()
 	switch {
 	case out.over:
-		return nil, fmt.Errorf("document reader wrote more than %d MiB", maxOutput>>20)
+		return nil, fmt.Errorf("document reader wrote more than %d MiB", outLimit>>20)
 	case ctx.Err() != nil:
 		return nil, fmt.Errorf("document reader ran out of time (%v)", wall)
 	case err != nil:
 		return nil, runError(err, errOut.String())
 	}
-	return decode(kind, out.Bytes())
+	return out.Bytes(), nil
 }
 
 func runError(err error, stderr string) error {

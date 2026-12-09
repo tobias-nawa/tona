@@ -62,8 +62,8 @@ func Parse(data []byte, deadline time.Time) (*doc.Result, error) {
 	}
 	defer C.tona_pdf_close(h)
 
-	res := &doc.Result{Kind: "pdf"}
 	count := int(C.tona_pdf_pages(h))
+	res := &doc.Result{Kind: "pdf", PageCount: count}
 	budget := &doc.Budget{}
 	xobjs := ExtractXObjectImages(data)
 	for i := 0; i < count; i++ {
@@ -136,8 +136,62 @@ func attachScannedImage(h *C.struct_tona_pdf, i int, page *doc.Page, xobjs []Ext
 	page.ImageBase64 = base64.StdEncoding.EncodeToString(img.Data)
 }
 
+// RenderPage renders one 1-based PDF page into a capped PNG or JPEG image.
+// maxDim bounds the longest rendered edge in pixels (defaulting to doc.DefaultRenderDim and
+// clamped to [doc.MinRenderDim, doc.MaxRenderDim]).
+func RenderPage(data []byte, page int, maxDim int, deadline time.Time) (*doc.RenderedPage, error) {
+	if page < 1 {
+		return nil, fmt.Errorf("%w: %d", ErrPageOutOfRange, page)
+	}
+	if time.Now().After(deadline) {
+		return nil, errors.New("time limit reached before rendering")
+	}
+	// PDFium is not thread-safe and keeps thread-local state: every call stays on one OS thread.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
+	C.tona_pdf_init()
+	defer C.tona_pdf_destroy()
+
+	var code C.ulong
+	var in unsafe.Pointer
+	if len(data) > 0 {
+		in = unsafe.Pointer(&data[0])
+	}
+	h := C.tona_pdf_open(in, C.ulong(len(data)), &code)
+	if h == nil {
+		return nil, loadError(uint(code))
+	}
+	defer C.tona_pdf_close(h)
+
+	count := int(C.tona_pdf_pages(h))
+	if count <= 0 || page > count {
+		return nil, fmt.Errorf("%w: requested page %d of %d", ErrPageOutOfRange, page, count)
+	}
+	idx := page - 1
+	wPt, hPt := pageSize(h, idx)
+	w, ht := PageRenderDimsWithMax(wPt, hPt, maxDim)
+	img, ok := renderPageImageAt(h, idx, w, ht)
+	if !ok || len(img.Data) == 0 {
+		return nil, fmt.Errorf("page %d could not be rendered within %d bytes", page, doc.MaxPageImageBytes)
+	}
+	return &doc.RenderedPage{
+		Kind:        "pdf-render",
+		Page:        page,
+		PageCount:   count,
+		Width:       img.Width,
+		Height:      img.Height,
+		ImageMime:   img.Mime,
+		ImageBase64: base64.StdEncoding.EncodeToString(img.Data),
+	}, nil
+}
+
 func renderPageImage(h *C.struct_tona_pdf, i int, widthPt, heightPt float64) (ExtractedImage, bool) {
 	w, ht := PageRenderDims(widthPt, heightPt)
+	return renderPageImageAt(h, i, w, ht)
+}
+
+func renderPageImageAt(h *C.struct_tona_pdf, i, w, ht int) (ExtractedImage, bool) {
 	p := C.tona_pdf_render_page(h, C.int(i), C.int(w), C.int(ht))
 	if p == nil {
 		return ExtractedImage{}, false

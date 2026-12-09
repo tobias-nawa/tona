@@ -16,8 +16,8 @@ import (
 
 // The test binary stands in for tona-parse: a copy named fake-<mode>(.exe) behaves as the mode says and exits.
 func TestMain(m *testing.M) {
-	if len(os.Args) > 1 && os.Args[1] == "--kind" {
-		os.Exit(fake(os.Args[2]))
+	if len(os.Args) > 2 && os.Args[1] == "--kind" {
+		os.Exit(fake(os.Args[2], os.Args[3:]))
 	}
 	os.Exit(m.Run())
 }
@@ -29,19 +29,21 @@ func fakeMode() string {
 	return strings.TrimPrefix(name, "fake-")
 }
 
-func fake(kind string) int {
-	switch fakeMode() {
-	case "big":
+func fake(kind string, extra []string) int {
+	switch mode := fakeMode(); {
+	case strings.HasPrefix(mode, "render-"):
+		return fakeRender(mode, kind, extra)
+	case mode == "big":
 		for i := 0; i < 20; i++ {
 			fmt.Print(strings.Repeat("x", 1<<20))
 		}
 		return 0
-	case "hang":
+	case mode == "hang":
 		time.Sleep(time.Minute)
 		return 0
-	case "exit3":
+	case mode == "exit3":
 		return exitSandbox
-	case "env":
+	case mode == "env":
 		n := 0
 		for _, kv := range os.Environ() {
 			if strings.HasPrefix(kv, "TONA_SECRET_TOKEN=") {
@@ -50,7 +52,7 @@ func fake(kind string) int {
 		}
 		fmt.Printf(`{"kind":%q,"warnings":["%d"]}`, kind, n)
 		return 0
-	case "ok":
+	case mode == "ok":
 		fmt.Printf(`{"kind":%q,"pages":[{"n":1,"text":"a"},{"n":2,"text":"b | c"}],"sandbox":"fake"}`, kind)
 		return 0
 	}

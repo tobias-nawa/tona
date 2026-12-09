@@ -24,17 +24,38 @@ const (
 	MaxCellBytes = 32 << 10
 	// MaxXMLDepth is the deepest element nesting accepted.
 	MaxXMLDepth = 256
+	// MinRenderDim is the smallest pixel cap accepted for PDF page rendering.
+	MinRenderDim = 64
+	// MaxRenderDim caps the longest rendered edge in pixels for full-page viewing.
+	MaxRenderDim = 1600
+	// DefaultRenderDim is the longest rendered edge when the caller omits max-dim.
+	DefaultRenderDim = 1600
 )
 
 // Result is the one JSON document tona-parse writes. Every string in it is untrusted data.
 type Result struct {
 	Kind      string   `json:"kind"`
+	PageCount int      `json:"page_count,omitempty"`
 	Pages     []Page   `json:"pages,omitempty"`
 	Sheets    []Sheet  `json:"sheets,omitempty"`
 	Warnings  []string `json:"warnings,omitempty"`
 	Truncated bool     `json:"truncated,omitempty"`
 	// Sandbox names the restrictions that were active while the file was read (see package sandbox).
 	Sandbox string `json:"sandbox,omitempty"`
+}
+
+// RenderedPage is the JSON document tona-parse writes for --kind pdf-render.
+// Page is 1-based; PageCount is the total page count of the PDF.
+// Width and Height are the rendered image dimensions in pixels.
+type RenderedPage struct {
+	Kind        string `json:"kind"`
+	Page        int    `json:"page"`
+	PageCount   int    `json:"page_count"`
+	Width       int    `json:"width"`
+	Height      int    `json:"height"`
+	ImageMime   string `json:"image_mime"`
+	ImageBase64 string `json:"image_base64"`
+	Sandbox     string `json:"sandbox,omitempty"`
 }
 
 // Word is one word on a PDF page with its bounding box in top-left page points.
