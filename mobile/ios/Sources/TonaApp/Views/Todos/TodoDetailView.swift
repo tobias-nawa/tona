@@ -80,12 +80,6 @@ public struct TodoDetailView: View {
                 .foregroundStyle(palette.accent)
                 .accessibilityIdentifier("todo.detail.doneButton")
             }
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button(appState.t("common.done")) {
-                    dismissKeyboard()
-                }
-            }
         }
     }
 

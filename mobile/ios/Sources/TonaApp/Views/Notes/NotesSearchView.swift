@@ -207,7 +207,7 @@ public struct NotesSearchView: View {
                         }
                     }
                     if let snippet, !snippet.isEmpty {
-                        Text(snippet)
+                        Text(cleanSnippet(snippet))
                             .font(.system(size: 12.5))
                             .foregroundStyle(palette.muted)
                             .lineLimit(1)
@@ -228,5 +228,19 @@ public struct NotesSearchView: View {
             .contentShape(Rectangle())
             Divider().overlay(palette.lineSubtle)
         }
+    }
+
+    private func cleanSnippet(_ raw: String) -> String {
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        while text.hasPrefix("#") || text.hasPrefix("- ") || text.hasPrefix("* ") {
+            if text.hasPrefix("#") {
+                text = String(text.dropFirst()).trimmingCharacters(in: .whitespaces)
+            } else {
+                text = String(text.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+            }
+        }
+        return text
+            .replacingOccurrences(of: "`", with: "")
+            .replacingOccurrences(of: "**", with: "")
     }
 }

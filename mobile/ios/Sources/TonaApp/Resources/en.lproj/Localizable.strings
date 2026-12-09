@@ -67,9 +67,9 @@
 "chat.earlier" = "Earlier";
 "chat.emptyTitle" = "Start a local chat";
 "chat.emptySub" = "Ask across your documents, notes, and todos on your local host.";
-"chat.starter1" = "Summarize open invoices due this week";
-"chat.starter2" = "Check Helios-9 bolt torque and seal spec";
-"chat.starter3" = "List March AWS costs for Q1 tax";
+"chat.starter1" = "Summarize my recent documents";
+"chat.starter2" = "List open tasks due this week";
+"chat.starter3" = "Search my notes for key decisions";
 "chat.transcribedToast" = "Transcribed via native audio";
 "chat.attachedToast" = "Attached {name}";
 "chat.uploadedToast" = "Uploaded {name}";
@@ -157,7 +157,7 @@
 "settings.preferences" = "Preferences";
 "settings.language" = "Language";
 "settings.appearance" = "Appearance";
-"settings.system" = "Automatic";
+"settings.system" = "System";
 "settings.light" = "Light";
 "settings.dark" = "Dark";
 "settings.footer" = "tona mobile \U00b7 v0.9.0 \U00b7 Offline-First";

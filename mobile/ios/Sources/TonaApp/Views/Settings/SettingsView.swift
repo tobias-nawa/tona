@@ -120,7 +120,7 @@ public struct SettingsView: View {
                             case .dark: return appState.t("settings.dark")
                             }
                         }
-                        .frame(width: 224)
+                        .frame(width: 244)
                     }
                     .frame(minHeight: 54)
                     Divider().overlay(palette.lineSubtle)
@@ -240,7 +240,7 @@ public struct SettingsView: View {
             Text(ep.name)
                 .font(.system(size: 14.5, weight: .medium))
                 .foregroundStyle(palette.ink)
-            Text("\(ep.hostDisplay) \u{00B7} \(appState.t(statusKey))")
+            Text(ep.transport == .demo ? appState.t(statusKey) : "\(ep.hostDisplay) \u{00B7} \(appState.t(statusKey))")
                 .font(.system(size: 12, design: .monospaced))
                 .foregroundStyle(palette.muted)
             if !appState.isDemoMode {

@@ -71,12 +71,6 @@ public struct DocumentDetailView: View {
                     .font(.system(size: 13, weight: .semibold, design: .monospaced))
                     .foregroundStyle(palette.muted)
             }
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button(appState.t("common.done")) {
-                    askFocused = false
-                }
-            }
         }
         .task {
             if let data = await workspaceVM.fetchPreviewData(documentID: document.id, isOnline: appState.isHostReachable),

@@ -67,9 +67,9 @@
 "chat.earlier" = "Fr\U00fcher";
 "chat.emptyTitle" = "Lokalen Chat starten";
 "chat.emptySub" = "Durchsuche deine Dokumente, Notizen, Aufgaben auf deinem Host.";
-"chat.starter1" = "Offene Rechnungen dieser Woche zusammenfassen";
-"chat.starter2" = "Helios-9 Drehmoment samt Dichtung pr\U00fcfen";
-"chat.starter3" = "AWS-Kosten im M\U00e4rz f\U00fcr Q1-Steuer auflisten";
+"chat.starter1" = "Aktuelle Dokumente zusammenfassen";
+"chat.starter2" = "Offene Aufgaben dieser Woche auflisten";
+"chat.starter3" = "Notizen nach wichtigen Entscheidungen durchsuchen";
 "chat.transcribedToast" = "Per nativem Audio transkribiert";
 "chat.attachedToast" = "{name} angeh\U00e4ngt";
 "chat.uploadedToast" = "{name} hochgeladen";
@@ -157,7 +157,7 @@
 "settings.preferences" = "Einstellungen";
 "settings.language" = "Sprache";
 "settings.appearance" = "Darstellung";
-"settings.system" = "Automatisch";
+"settings.system" = "System";
 "settings.light" = "Hell";
 "settings.dark" = "Dunkel";
 "settings.footer" = "tona Mobil \U00b7 v0.9.0 \U00b7 Offline-First";

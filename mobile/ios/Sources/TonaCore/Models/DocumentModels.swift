@@ -160,13 +160,17 @@ public struct TonaDocument: Codable, Equatable, Hashable, Identifiable, Sendable
     }
 
     public var displayAmount: String {
-        if amount.isEmpty { return "-" }
-        if amount.contains("\u{20AC}") || amount.contains("$") {
-            return amount
+        let trimmed = amount.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return "-" }
+        if trimmed.contains("\u{20AC}") || trimmed.contains("$") {
+            return trimmed
         }
-        if currency.uppercased() == "EUR" { return "\u{20AC}\(amount)" }
-        if currency.uppercased() == "USD" { return "$\(amount)" }
-        return currency.isEmpty ? amount : "\(amount) \(currency)"
+        // Only prepend currency symbol for numeric amounts, not page counts like "12 pp".
+        let isMonetary = trimmed.allSatisfy { $0.isNumber || $0 == "." || $0 == "," || $0 == "-" || $0 == "+" || $0 == " " }
+        if !isMonetary { return trimmed }
+        if currency.uppercased() == "EUR" { return "\u{20AC}\(trimmed)" }
+        if currency.uppercased() == "USD" { return "$\(trimmed)" }
+        return currency.isEmpty ? trimmed : "\(trimmed) \(currency)"
     }
 }
 
