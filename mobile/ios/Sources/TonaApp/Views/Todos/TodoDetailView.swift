@@ -3,6 +3,7 @@
 
 import SwiftUI
 import TonaCore
+import UIKit
 
 public struct TodoDetailView: View {
     @State private var item: TodoItem
@@ -57,11 +58,15 @@ public struct TodoDetailView: View {
                 }
                 .padding(16)
             }
+            .scrollDismissesKeyboard(.interactively)
+            .onTapGesture { dismissKeyboard() }
 
             stickyAskBar(palette: palette)
         }
         .background(palette.sheet.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(palette.sheet, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button(item.done ? appState.t("todos.reopen") : appState.t("common.done")) {
@@ -74,6 +79,12 @@ public struct TodoDetailView: View {
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(palette.accent)
                 .accessibilityIdentifier("todo.detail.doneButton")
+            }
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button(appState.t("common.done")) {
+                    dismissKeyboard()
+                }
             }
         }
     }
@@ -262,7 +273,12 @@ public struct TodoDetailView: View {
     private func sendAsk() {
         let q = askText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
+        dismissKeyboard()
         askText = ""
         appState.askInChat(prompt: appState.t("todos.askPromptPrefix", args: ["title": item.title, "question": q]))
+    }
+
+    private func dismissKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 }

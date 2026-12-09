@@ -72,6 +72,8 @@ public struct TodosView: View {
                     .padding(.horizontal, 16)
                     .padding(.bottom, 24)
                 }
+                .scrollDismissesKeyboard(.interactively)
+                .onTapGesture { quickAddFocused = false }
                 .refreshable {
                     await workspaceVM.loadTodos(
                         isOnline: appState.isHostReachable,

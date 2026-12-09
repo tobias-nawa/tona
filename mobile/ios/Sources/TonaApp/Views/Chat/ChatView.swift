@@ -241,6 +241,8 @@ public struct ChatView: View {
                     .frame(maxWidth: .infinity)
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
+            .onTapGesture { composerFocused = false }
             .onChange(of: chatVM.activeChat?.messages.count ?? 0) { _, _ in
                 if let lastID = chatVM.activeChat?.messages.last?.id {
                     withAnimation(.easeOut(duration: 0.14)) {

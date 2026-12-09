@@ -22,6 +22,7 @@ public struct DocumentDetailView: View {
     @State private var previewImage: UIImage?
     @State private var showZoomViewer = false
     @State private var askText = ""
+    @FocusState private var askFocused: Bool
 
     public init(document: TonaDocument) {
         self.document = document
@@ -55,16 +56,26 @@ public struct DocumentDetailView: View {
                 }
                 .padding(16)
             }
+            .scrollDismissesKeyboard(.interactively)
+            .onTapGesture { askFocused = false }
 
             stickyAskBar(palette: palette)
         }
         .background(palette.sheet.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(palette.sheet, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Text(document.displayAmount)
                     .font(.system(size: 13, weight: .semibold, design: .monospaced))
                     .foregroundStyle(palette.muted)
+            }
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button(appState.t("common.done")) {
+                    askFocused = false
+                }
             }
         }
         .task {
@@ -195,6 +206,7 @@ public struct DocumentDetailView: View {
                 TextField(appState.t("docs.askPlaceholder"), text: $askText)
                     .font(.system(size: 16))
                     .foregroundStyle(palette.ink)
+                    .focused($askFocused)
                     .disabled(!online)
                     .onSubmit { sendAsk() }
                 Button(action: sendAsk) {
@@ -224,6 +236,7 @@ public struct DocumentDetailView: View {
     private func sendAsk() {
         let q = askText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
+        askFocused = false
         askText = ""
         appState.askInChat(prompt: appState.t("docs.askPromptPrefix", args: ["name": document.origName, "question": q]))
     }

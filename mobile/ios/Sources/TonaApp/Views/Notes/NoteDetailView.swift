@@ -87,6 +87,9 @@ public struct NoteDetailView: View {
         }
         .background(palette.sheet.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(palette.sheet, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .scrollDismissesKeyboard(.interactively)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if !versions.isEmpty {

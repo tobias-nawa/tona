@@ -11,6 +11,7 @@ public struct NotesSearchView: View {
 
     @State private var query = ""
     @State private var navigationPath: [String] = []
+    @FocusState private var searchFocused: Bool
 
     public init() {}
 
@@ -25,6 +26,7 @@ public struct NotesSearchView: View {
                     TextField(appState.t("notes.searchPlaceholder"), text: $query)
                         .font(.system(size: 16))
                         .foregroundStyle(palette.ink)
+                        .focused($searchFocused)
                         .textInputAutocapitalization(.never)
                         .accessibilityIdentifier("notes.searchField")
                     if !query.isEmpty {
@@ -66,6 +68,8 @@ public struct NotesSearchView: View {
                     .padding(.horizontal, 16)
                     .padding(.bottom, 24)
                 }
+                .scrollDismissesKeyboard(.interactively)
+                .onTapGesture { searchFocused = false }
                 .refreshable {
                     await workspaceVM.loadNotes(
                         isOnline: appState.isHostReachable,
