@@ -1,35 +1,35 @@
 /* Copyright the Tona contributors. */
 /* SPDX-License-Identifier: MIT */
-/* Chart canvas widgets (#105): v2.1 light + Nordic Matte Graphite palettes, hover-revealed ghost export controls. */
+/* Chart canvas widgets (#105): v2.2 Ocean-Navy Light + Steel-Blue Dark palettes, hover-revealed ghost export controls. */
 
 :root {
-  --chart-0: #0b353a;
-  --chart-1: #0b7a80;
-  --chart-2: #256388;
+  --chart-0: #102a43;
+  --chart-1: #1270a8;
+  --chart-2: #2d5f8b;
   --chart-3: #516c7d;
-  --chart-4: #1a5a62;
+  --chart-4: #1c4e73;
   --chart-5: #64748b;
   --chart-pt-ring: #ffffff;
 }
 
 :root[data-theme="dark"] {
-  --chart-0: #5fa8ad;
+  --chart-0: #64a8d8;
   --chart-1: #8d98aa;
-  --chart-2: #4b828e;
-  --chart-3: #6b7687;
-  --chart-4: #7ab4b8;
-  --chart-5: #a7b0be;
+  --chart-2: #4a85b0;
+  --chart-3: #768396;
+  --chart-4: #84bde3;
+  --chart-5: #a7b3c4;
   --chart-pt-ring: #1c1d21;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --chart-0: #5fa8ad;
+    --chart-0: #64a8d8;
     --chart-1: #8d98aa;
-    --chart-2: #4b828e;
-    --chart-3: #6b7687;
-    --chart-4: #7ab4b8;
-    --chart-5: #a7b0be;
+    --chart-2: #4a85b0;
+    --chart-3: #768396;
+    --chart-4: #84bde3;
+    --chart-5: #a7b3c4;
     --chart-pt-ring: #1c1d21;
   }
 }

@@ -16,16 +16,21 @@ Use these files unmodified when writing about or linking to Tona.
 
 ## Colors
 
+The Tuna pixel mark uses the same ocean-blue app-icon palette in both Light and Dark themes so brand identity never shifts with color scheme.
+
 | Name | Hex | Role |
 |---|---|---|
+| Tuna Dorsal | `#38bdf8` | Upper body pixels of the Tuna mark (Light and Dark; brand mark only, never UI chrome) |
+| Tuna Mid | `#22a6b3` | Mid-body pixels of the Tuna mark (Light and Dark) |
+| Tuna Fin | `#177b88` | Pectoral fin pixels of the Tuna mark (Light and Dark) |
+| Tuna Belly | `#f4fbff` (light) / `#eef8fb` (dark) | Lower body pixels of the Tuna mark with subtle depth shadow |
+| Tuna Eye | `#0c1829` | Eye pixel of the Tuna mark (Light and Dark) |
+| Ocean Navy | `#102a43` (light) / `#1d557a` (dark) | Primary CTA fill and light-mode wordmark (`#f1f5f9` wordmark in dark mode) |
+| Ocean Steel Blue | `#1270a8` (light) / `#64a8d8` (dark) | Interactive accent: inline links, focus rings, and chart series 0 |
 | Nordic Mist | `#f8fcff` -> `#e3eff8` | Default light app icon tile gradient (inner rim `#cde0ed`, fish dorsal `#1278b8`) |
 | Deep Navy | `#1c3356` -> `#0e1c33` | Dark companion app icon tile gradient (inner rim `#2b4975`, fish dorsal `#38bdf8`) |
-| Deep Petrol | `#0b353a` | Primary CTA, light-mode wordmark and tuna dorsal |
-| Ocean Teal | `#0b7a80` | Focus rings, light-mode mid-body, active cues (`#2c7b82` belly for 4.5:1 contrast) |
-| Sea-Glass Teal | `#5fa8ad` | Nordic Matte Graphite dark-mode accent and tuna dorsal (`#33747a` belly, `#a7d1d4` fin) |
-| Mint | `#34d399` | Live local indicator, dark-mode cursor |
 
-In the `tona-app` topbar and sign-in view, the inline SVG lockup uses a tight-cropped `viewBox="8 16 254 64"` rendered at `26px` height in the `44px` topbar (`30px` on sign-in) so the tuna mark stays crisp and aligned on the left rail axis.
+In the `tona-app` topbar and sign-in view, the inline SVG lockup uses `viewBox="8 14 256 68"` with `overflow: visible`, wraps the fish layers in `<g class="tuna-fish">` for its subtle app-icon drop-shadow, and renders at `26px` height in the `44px` topbar (`32px` on sign-in).
 
 Do not use orange, amber, or yellow with the Tona mark. Full UI color tokens: [docs/app/design-guide.md](../app/design-guide.md).
 

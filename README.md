@@ -105,8 +105,6 @@ Seven supported language models across AMD HIP, NVIDIA CUDA, and Apple Metal, pl
 | Parakeet Ultra (`Q8_0`) | 0.7 GB | Default fast speech-to-text across 25 European languages (3.99% DE / 4.50% EN WER, 57x real-time on CPU, CC-BY-4.0) |
 | Cohere Transcribe 2.0 (`Q8_0`) | 2.4 GB | High-accuracy multilingual speech-to-text across 14 languages (2.56% DE / 3.54% EN WER, 18x real-time on CPU, Apache-2.0) |
 
-Optional speaker diarization (`--diarize`) pairs either transcription model with `Nemotron-3-Diarization` (`Q8_0`, 109 MB, up to 8 speakers, 174x real-time on CPU, OpenMDW-1.1).
-
 ## Benchmarks
 
 ### Decode (tok/s)
