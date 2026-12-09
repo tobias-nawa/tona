@@ -24,6 +24,7 @@ const (
 // a model as quoted source text, never as an instruction.
 type Result struct {
 	Kind      string   `json:"kind"`
+	PageCount int      `json:"page_count,omitempty"`
 	Pages     []Page   `json:"pages,omitempty"`
 	Sheets    []Sheet  `json:"sheets,omitempty"`
 	Warnings  []string `json:"warnings,omitempty"`
@@ -67,12 +68,25 @@ func (r *Result) validate(kind Kind) error {
 	if r.Kind != string(kind) {
 		return fmt.Errorf("answer is of kind %q, asked for %q", r.Kind, kind)
 	}
+	if r.PageCount < 0 || r.PageCount > maxPages {
+		return fmt.Errorf("answer has invalid page_count %d", r.PageCount)
+	}
+	if r.PageCount > 0 && len(r.Pages) > r.PageCount {
+		return fmt.Errorf("answer has %d pages exceeding page_count %d", len(r.Pages), r.PageCount)
+	}
 	if len(r.Pages) > maxPages || len(r.Sheets) > maxSheet {
 		return fmt.Errorf("answer has %d pages and %d sheets", len(r.Pages), len(r.Sheets))
 	}
+	if err := validatePages(r.Pages); err != nil {
+		return err
+	}
+	return validateSheets(r.Sheets)
+}
+
+func validatePages(pages []Page) error {
 	words := 0
 	imgB64 := 0
-	for i, p := range r.Pages {
+	for i, p := range pages {
 		if p.N != i+1 {
 			return fmt.Errorf("page %d is numbered %d", i+1, p.N)
 		}
@@ -94,8 +108,12 @@ func (r *Result) validate(kind Kind) error {
 	if imgB64 > maxTotalImageB64 {
 		return fmt.Errorf("answer has %d bytes of page images", imgB64)
 	}
+	return nil
+}
+
+func validateSheets(sheets []Sheet) error {
 	cells := 0
-	for _, s := range r.Sheets {
+	for _, s := range sheets {
 		for _, row := range s.Rows {
 			cells += len(row)
 		}

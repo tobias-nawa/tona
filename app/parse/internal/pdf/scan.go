@@ -5,6 +5,7 @@ package pdf
 import (
 	"bytes"
 	"compress/zlib"
+	"errors"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -16,6 +17,13 @@ import (
 	"unicode"
 
 	"github.com/tobias-nawa/tona/parse/internal/doc"
+)
+
+var (
+	// ErrRenderUnsupported reports that native PDF rendering is unavailable in this build.
+	ErrRenderUnsupported = errors.New("PDF rendering is not supported on this system yet")
+	// ErrPageOutOfRange reports that the requested 1-based page number is outside [1, page_count].
+	ErrPageOutOfRange = errors.New("PDF page out of range")
 )
 
 const (
@@ -31,8 +39,10 @@ const (
 	maxXObjectDim = 4096
 	// maxFlateRaw caps inflated FlateDecode image streams to prevent zip-bomb expansion.
 	maxFlateRaw = 32 << 20
-	// jpegFallbackQuality is used when a rendered page PNG exceeds doc.MaxPageImageBytes.
+	// jpegFallbackQuality is used when a rendered page PNG exceeds the page byte cap.
 	jpegFallbackQuality = 85
+	// jpegLowQuality is used when jpegFallbackQuality still exceeds the page byte cap.
+	jpegLowQuality = 70
 )
 
 // ExtractedImage is one scanned page image encoded as PNG or JPEG bytes.
@@ -86,13 +96,36 @@ func PageRenderDims(widthPt, heightPt float64) (int, int) {
 	return min(iw, maxRenderDim), min(ih, maxRenderDim)
 }
 
+// PageRenderDimsWithMax converts PDF page dimensions in points into bounded pixel dimensions
+// whose longest edge fits within maxDim (defaulting to doc.DefaultRenderDim and clamped to
+// [doc.MinRenderDim, doc.MaxRenderDim]).
+func PageRenderDimsWithMax(widthPt, heightPt float64, maxDim int) (int, int) {
+	if maxDim <= 0 {
+		maxDim = doc.DefaultRenderDim
+	}
+	maxDim = min(max(maxDim, doc.MinRenderDim), doc.MaxRenderDim)
+	if !finitePositive(widthPt) || !finitePositive(heightPt) {
+		widthPt, heightPt = 595.0, 842.0 // A4 points fallback
+	}
+	longest := math.Max(widthPt, heightPt)
+	scale := float64(maxDim) / longest
+	w := int(math.Round(widthPt * scale))
+	h := int(math.Round(heightPt * scale))
+	return min(max(w, 1), maxDim), min(max(h, 1), maxDim)
+}
+
 func finitePositive(v float64) bool {
 	return !math.IsNaN(v) && !math.IsInf(v, 0) && v > 0
 }
 
 // EncodeBGRAImage converts tightly packed BGRA pixels (4 bytes/pixel) into a capped PNG (or JPEG if PNG is too large).
 func EncodeBGRAImage(bgra []byte, w, h int) (ExtractedImage, bool) {
-	if w <= 0 || h <= 0 || len(bgra) < w*h*4 {
+	return EncodeBGRAImageLimit(bgra, w, h, doc.MaxPageImageBytes)
+}
+
+// EncodeBGRAImageLimit converts tightly packed BGRA pixels (4 bytes/pixel) into a PNG or JPEG within maxBytes.
+func EncodeBGRAImageLimit(bgra []byte, w, h, maxBytes int) (ExtractedImage, bool) {
+	if w <= 0 || h <= 0 || maxBytes <= 0 || len(bgra) < w*h*4 {
 		return ExtractedImage{}, false
 	}
 	img := image.NewNRGBA(image.Rect(0, 0, w, h))
@@ -103,18 +136,24 @@ func EncodeBGRAImage(bgra []byte, w, h int) (ExtractedImage, bool) {
 		dst[i+2] = bgra[i]   // B
 		dst[i+3] = 255       // opaque white-composited page
 	}
-	return encodeCappedImage(img, w, h)
+	return encodeCappedImageLimit(img, w, h, maxBytes)
 }
 
 func encodeCappedImage(img image.Image, w, h int) (ExtractedImage, bool) {
+	return encodeCappedImageLimit(img, w, h, doc.MaxPageImageBytes)
+}
+
+func encodeCappedImageLimit(img image.Image, w, h, maxBytes int) (ExtractedImage, bool) {
 	var pngBuf bytes.Buffer
 	enc := png.Encoder{CompressionLevel: png.BestSpeed}
-	if err := enc.Encode(&pngBuf, img); err == nil && pngBuf.Len() <= doc.MaxPageImageBytes {
+	if err := enc.Encode(&pngBuf, img); err == nil && pngBuf.Len() <= maxBytes {
 		return ExtractedImage{Mime: "image/png", Data: pngBuf.Bytes(), Width: w, Height: h}, true
 	}
-	var jpgBuf bytes.Buffer
-	if err := jpeg.Encode(&jpgBuf, img, &jpeg.Options{Quality: jpegFallbackQuality}); err == nil && jpgBuf.Len() <= doc.MaxPageImageBytes {
-		return ExtractedImage{Mime: "image/jpeg", Data: jpgBuf.Bytes(), Width: w, Height: h}, true
+	for _, q := range []int{jpegFallbackQuality, jpegLowQuality} {
+		var jpgBuf bytes.Buffer
+		if err := jpeg.Encode(&jpgBuf, img, &jpeg.Options{Quality: q}); err == nil && jpgBuf.Len() <= maxBytes {
+			return ExtractedImage{Mime: "image/jpeg", Data: jpgBuf.Bytes(), Width: w, Height: h}, true
+		}
 	}
 	return ExtractedImage{}, false
 }

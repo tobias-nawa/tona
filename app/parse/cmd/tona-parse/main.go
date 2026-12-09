@@ -50,7 +50,9 @@ func main() {
 func run(args []string, in io.Reader, out, errOut io.Writer) int {
 	fs := flag.NewFlagSet("tona-parse", flag.ContinueOnError)
 	fs.SetOutput(errOut)
-	kind := fs.String("kind", "", "pdf, xlsx, ods, csv, docx, pptx, odt, odp, rtf or epub")
+	kind := fs.String("kind", "", "pdf, pdf-render, xlsx, ods, csv, docx, pptx, odt, odp, rtf or epub")
+	page := fs.Int("page", 1, "1-based page number for --kind pdf-render")
+	maxDim := fs.Int("max-dim", doc.DefaultRenderDim, "maximum rendered edge in pixels for --kind pdf-render")
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
 	}
@@ -68,7 +70,11 @@ func run(args []string, in io.Reader, out, errOut io.Writer) int {
 		fmt.Fprintf(errOut, "tona-parse: input is unreadable or larger than %d MiB\n", doc.MaxInput>>20)
 		return exitFailed
 	}
-	res, err := parse(*kind, data, start.Add(wallLimit*5/6))
+	deadline := start.Add(wallLimit * 5 / 6)
+	if *kind == "pdf-render" {
+		return runRender(data, *page, *maxDim, deadline, out, errOut)
+	}
+	res, err := parse(*kind, data, deadline)
 	if err != nil {
 		fmt.Fprintf(errOut, "tona-parse: %v\n", err)
 		if errors.Is(err, errKind) {
@@ -77,19 +83,49 @@ func run(args []string, in io.Reader, out, errOut io.Writer) int {
 		return exitFailed
 	}
 	res.Sandbox = sandbox.Status()
-	if err := json.NewEncoder(out).Encode(res); err != nil {
+	return writeJSON(res, out, errOut)
+}
+
+func runRender(data []byte, page, maxDim int, deadline time.Time, out, errOut io.Writer) int {
+	if page < 1 {
+		fmt.Fprintln(errOut, "tona-parse: --page must be >= 1")
+		return exitUsage
+	}
+	if maxDim < 0 {
+		fmt.Fprintln(errOut, "tona-parse: --max-dim must be >= 0")
+		return exitUsage
+	}
+	if !hasPDFHeader(data) {
+		fmt.Fprintln(errOut, "tona-parse: not a PDF: no %PDF- header")
+		return exitFailed
+	}
+	rendered, err := pdf.RenderPage(data, page, maxDim, deadline)
+	if err != nil {
+		fmt.Fprintf(errOut, "tona-parse: %v\n", err)
+		return exitFailed
+	}
+	rendered.Sandbox = sandbox.Status()
+	return writeJSON(rendered, out, errOut)
+}
+
+func writeJSON(v any, out, errOut io.Writer) int {
+	if err := json.NewEncoder(out).Encode(v); err != nil {
 		fmt.Fprintf(errOut, "tona-parse: %v\n", err)
 		return exitFailed
 	}
 	return 0
 }
 
-var errKind = errors.New("--kind must be pdf, xlsx, ods, csv, docx, pptx, odt, odp, rtf or epub")
+func hasPDFHeader(data []byte) bool {
+	return bytes.Contains(data[:min(len(data), 1024)], []byte("%PDF-"))
+}
+
+var errKind = errors.New("--kind must be pdf, pdf-render, xlsx, ods, csv, docx, pptx, odt, odp, rtf or epub")
 
 func parse(kind string, data []byte, deadline time.Time) (*doc.Result, error) {
 	switch kind {
 	case "pdf":
-		if !bytes.Contains(data[:min(len(data), 1024)], []byte("%PDF-")) {
+		if !hasPDFHeader(data) {
 			return nil, errors.New("not a PDF: no %PDF- header")
 		}
 		return pdf.Parse(data, deadline)

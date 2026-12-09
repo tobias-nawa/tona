@@ -16,3 +16,8 @@ import (
 func Parse([]byte, time.Time) (*doc.Result, error) {
 	return nil, errors.New("PDF is not supported on this system yet")
 }
+
+// RenderPage always fails with ErrRenderUnsupported: PDF rendering requires native PDFium (Linux with cgo).
+func RenderPage([]byte, int, int, time.Time) (*doc.RenderedPage, error) {
+	return nil, ErrRenderUnsupported
+}

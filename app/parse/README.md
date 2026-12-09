@@ -4,13 +4,15 @@ Reads one document from standard input and writes its text as one JSON document 
 one process per file (`app/internal/parseclient`). It is its own Go module so `tona-app` stays cgo-free without linking PDFium.
 
 ```sh
-just parse                                            # work/build/parse/tona-parse and libpdfium.so
-work/build/parse/tona-parse --kind pdf < file.pdf     # pdf, xlsx, ods or csv
+just parse                                                                  # work/build/parse/tona-parse and libpdfium.so
+work/build/parse/tona-parse --kind pdf < file.pdf                           # pdf, xlsx, ods or csv
+work/build/parse/tona-parse --kind pdf-render --page 1 --max-dim 800 < f.pdf
 ```
 
 | Kind | Reader | Output |
 |---|---|---|
-| `pdf` | PDFium (native, cgo; `toolchain/pdfium.toml`) | `pages`: text and word boxes per page; scanned pages without extractable text set `needs_ocr` and carry a capped PNG/JPEG page rendering |
+| `pdf` | PDFium (native, cgo; `toolchain/pdfium.toml`) | `page_count` and `pages`: text and word boxes per page; scanned pages without extractable text set `needs_ocr` and carry a capped PNG/JPEG page rendering |
+| `pdf-render` | PDFium (native, cgo; `toolchain/pdfium.toml`) | one rendered page (`page`, `page_count`, `width`, `height`, `image_mime`, `image_base64`) capped at 2 MiB and 1600 px longest edge |
 | `xlsx` | own, standard library | `sheets`: rows of cell text; stored formula results; dates as ISO text |
 | `ods` | own, standard library | same |
 | `csv` | `encoding/csv` | same, one sheet; delimiter from the first line |
