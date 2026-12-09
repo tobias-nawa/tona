@@ -139,6 +139,9 @@ void test_run_app_command_posix_exec() {
     EXPECT(run_app_command_with(env, {"url"}, err, self_exe, headless) == 0);
     EXPECT(read_text(log_file.string()) == "url\n");
 
+    EXPECT(run_app_command_with(env, {"backup", "verify", "a.zip"}, err, self_exe, headless) == 0);
+    EXPECT(read_text(log_file.string()) == "backup verify a.zip\n");
+
     // Propagates non-zero exit code from tona-app
     touch_file(app_exe, "#!/bin/sh\nexit 42\n");
     fs::permissions(app_exe, fs::perms::owner_all);

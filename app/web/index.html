@@ -30,6 +30,7 @@
 <link rel="stylesheet" href="/dropzone.css">
 <link rel="stylesheet" href="/notes-history.css">
 <link rel="stylesheet" href="/todos.css">
+<link rel="stylesheet" href="/backup.css">
 <script type="module" src="/js/main.js"></script>
 </head>
 <body>
@@ -1342,6 +1343,7 @@
         <button class="settings-cat" type="button" data-settings-cat="engine">Engine &amp; Status</button>
         <button class="settings-cat" type="button" data-settings-cat="privacy">Sources &amp; Privacy</button>
         <button class="settings-cat" type="button" data-settings-cat="devices">Devices</button>
+        <button class="settings-cat" type="button" data-settings-cat="backup">Backup</button>
         <button class="settings-cat" type="button" data-settings-cat="about">About &amp; Licenses</button>
       </nav>
       <div class="settings-body">
@@ -1436,6 +1438,92 @@
             </div>
           </div>
 
+          <div class="settings-group" id="set-sec-backup">
+            <div class="settings-group-head">
+              <h3>Backup &amp; Restore</h3>
+              <span id="backup-head-status" class="muted small">Schedule off</span>
+            </div>
+            <p id="backup-notice" class="backup-note" role="status" aria-live="polite" hidden></p>
+            <div class="settings-row">
+              <div class="settings-row-info">
+                <span class="settings-row-label">Manual backup</span>
+                <span class="settings-row-desc">Save notes, documents, chats, canvas, sources, and workspace databases into one verifiable archive.</span>
+              </div>
+              <div class="backup-acts">
+                <button id="backup-download-btn" class="send sm" type="button">Download backup</button>
+                <button id="backup-restore-open" class="ghost sm" type="button">Verify &amp; restore…</button>
+              </div>
+            </div>
+            <div class="settings-row">
+              <div class="settings-row-info">
+                <span class="settings-row-label">Encrypt download</span>
+                <span class="settings-row-desc">Protect the downloaded file with AES-256-GCM passphrase encryption (.tona-backup).</span>
+              </div>
+              <button id="backup-dl-encrypt" class="toggle" type="button" role="switch" aria-checked="false" aria-label="Encrypt downloaded backup">
+                <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
+              </button>
+            </div>
+            <div id="backup-dl-pass-row" class="backup-pass-row" hidden>
+              <label for="backup-dl-pass" class="settings-row-desc">Download passphrase</label>
+              <input id="backup-dl-pass" class="backup-input" type="password" placeholder="Enter passphrase for encrypted download" autocomplete="new-password">
+            </div>
+
+            <div class="backup-subhead">
+              <h4>Automatic local backups</h4>
+            </div>
+            <div class="backup-form">
+              <div class="settings-row">
+                <div class="settings-row-info">
+                  <span class="settings-row-label">Schedule</span>
+                  <span class="settings-row-desc">Run automatically while tona-app is open.</span>
+                </div>
+                <div id="backup-schedule-seg" class="seg" role="radiogroup" aria-label="Backup schedule">
+                  <button type="button" class="seg-btn" role="radio" data-backup-sched="off" aria-checked="true">Off</button>
+                  <button type="button" class="seg-btn" role="radio" data-backup-sched="daily" aria-checked="false" tabindex="-1">Daily</button>
+                  <button type="button" class="seg-btn" role="radio" data-backup-sched="weekly" aria-checked="false" tabindex="-1">Weekly</button>
+                </div>
+              </div>
+              <div class="backup-inline-grid">
+                <div class="backup-field">
+                  <label for="backup-target-dir">Local folder</label>
+                  <input id="backup-target-dir" class="backup-input mono" type="text" placeholder="/path/to/external-drive-or-sync-folder" autocomplete="off">
+                </div>
+                <div id="backup-hour-wrap" class="backup-field" hidden>
+                  <label for="backup-hour">Time</label>
+                  <select id="backup-hour" class="backup-select mono" aria-label="Backup hour"></select>
+                </div>
+              </div>
+              <div class="settings-row">
+                <div class="settings-row-info">
+                  <span class="settings-row-label">Keep last</span>
+                  <span class="settings-row-desc">Older Tona archives in this folder are pruned automatically; other files are never touched.</span>
+                </div>
+                <div class="backup-keep-wrap">
+                  <input id="backup-keep-count" class="backup-input backup-num mono" type="number" min="1" max="90" value="7" aria-label="Keep last backups">
+                </div>
+              </div>
+              <div class="settings-row">
+                <div class="settings-row-info">
+                  <span class="settings-row-label">Encrypt scheduled backups</span>
+                  <span class="settings-row-desc">Store passphrase locally (mode 0600) and write encrypted .tona-backup files.</span>
+                </div>
+                <button id="backup-sched-encrypt" class="toggle" type="button" role="switch" aria-checked="false" aria-label="Encrypt scheduled backups">
+                  <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
+                </button>
+              </div>
+              <div id="backup-sched-pass-row" class="backup-pass-row" hidden>
+                <label for="backup-sched-pass" class="settings-row-desc">Schedule passphrase</label>
+                <input id="backup-sched-pass" class="backup-input" type="password" placeholder="Enter passphrase for scheduled backups" autocomplete="new-password">
+              </div>
+              <div class="backup-acts">
+                <button id="backup-save-btn" class="ghost sm" type="button">Save</button>
+                <button id="backup-run-now-btn" class="ghost sm" type="button">Run now</button>
+              </div>
+              <p id="backup-last-status" class="backup-status-line">No automatic backups created yet.</p>
+              <ul id="backup-list" class="backup-list" aria-label="Recent backups in folder" hidden></ul>
+            </div>
+          </div>
+
           <div class="settings-group" id="set-sec-about">
             <div class="settings-group-head">
               <h3 id="about-heading">About &amp; Licenses</h3>
@@ -1459,6 +1547,42 @@
     </section>
   </div>
 </main>
+
+<dialog id="backup-restore-dialog" class="wide" aria-labelledby="backup-restore-title">
+  <h2 id="backup-restore-title">Verify &amp; restore backup</h2>
+  <p>Verify checksums and SQLite database integrity before replacing your workspace. A timestamped safety copy of your current workspace is created automatically.</p>
+  <p id="backup-restore-error" class="backup-note is-error" role="alert" hidden></p>
+  <div id="backup-restore-folder-row" class="backup-dialog-file" hidden>
+    <span id="backup-restore-folder-name" class="backup-dialog-file-name"></span>
+    <button id="backup-restore-switch-file" class="plain" type="button">Change file</button>
+  </div>
+  <div id="backup-restore-file-row">
+    <label class="lbl" for="backup-restore-file">Backup archive (.zip or .tona-backup)</label>
+    <input id="backup-restore-file" class="backup-file-input" type="file" accept=".zip,.tona-backup">
+  </div>
+  <label class="lbl" for="backup-restore-pass">Passphrase (only for encrypted .tona-backup)</label>
+  <input id="backup-restore-pass" type="password" placeholder="Leave blank for unencrypted .zip" autocomplete="off">
+  <div id="backup-verify-summary" class="backup-summary" hidden>
+    <p class="backup-summary-title">Backup verified</p>
+    <dl class="backup-summary-facts">
+      <dt>Created</dt><dd id="backup-sum-created" class="mono"></dd>
+      <dt>Contents</dt><dd id="backup-sum-files" class="mono"></dd>
+      <dt>Databases</dt><dd id="backup-sum-dbs"></dd>
+      <dt>Format</dt><dd id="backup-sum-enc"></dd>
+    </dl>
+    <p class="backup-summary-safety">Restoring saves a timestamped safety copy of your current workspace before replacing files.</p>
+  </div>
+  <div id="backup-restore-done" class="backup-restore-done" role="status" hidden>
+    <p id="backup-restore-done-files"></p>
+    <p>Safety copy: <code id="backup-restore-done-safety"></code></p>
+    <p>Restart <code>tona-app</code> to load the restored workspace.</p>
+  </div>
+  <div class="btns">
+    <button class="ghost" type="button" id="backup-restore-cancel">Close</button>
+    <button class="ghost" type="button" id="backup-verify-btn">Verify</button>
+    <button class="danger" type="button" id="backup-restore-confirm" disabled>Restore workspace</button>
+  </div>
+</dialog>
 
 <dialog id="kg-reset-dialog" aria-labelledby="kg-reset-title">
   <h2 id="kg-reset-title">Reset knowledge graph?</h2>

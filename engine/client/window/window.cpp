@@ -108,6 +108,7 @@ bool can_open_native(const DisplayEnv& env) {
 
 LaunchMode select_launch_mode(const std::vector<std::string>& args, const DisplayEnv& env) {
     if (!args.empty() && args[0] == "url") return LaunchMode::UrlOnly;
+    if (!args.empty() && args[0] == "backup") return LaunchMode::Passthrough;
     bool force_headless = false;
     bool want_headless = false;
     bool want_browser = false;

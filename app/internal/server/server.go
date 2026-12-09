@@ -10,11 +10,13 @@ import (
 	"io/fs"
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/tobias-nawa/tona/app/internal/agent"
 	"github.com/tobias-nawa/tona/app/internal/agentd"
+	"github.com/tobias-nawa/tona/app/internal/backup"
 	"github.com/tobias-nawa/tona/app/internal/batchjobs"
 	"github.com/tobias-nawa/tona/app/internal/canvas"
 	"github.com/tobias-nawa/tona/app/internal/chats"
@@ -46,40 +48,42 @@ type Config struct {
 	Engine            *engine.Client
 	Chats             *chats.Store
 	Notes             *notes.Store
-	Sources           *sources.Store          // nil: sources routes answer unavailable
-	Canvas            *canvas.Store           // nil: canvas routes answer unavailable
-	Documents         *documents.Store        // nil: documents routes answer unavailable
-	Parser            documents.Parser        // nil: documents use plain-text fallback
-	PDFRenderer       parseclient.PDFRenderer // nil: falls back to Parser if it implements PDFRenderer
-	Schedule          *schedule.Store         // nil: scheduled routes answer unavailable
-	Clock             *schedule.Clock         // nil: no startup catch-up summary
-	ScheduleApprovals *schedule.Approvals     // nil: schedule approval routes answer not found (#292)
-	JobExecutor       *schedule.Executor      // nil: on-demand scheduled job runs unavailable (#292)
-	Todos             *todos.Store            // nil: todos routes answer unavailable (#637)
-	BatchJobs         *batchjobs.Store        // nil: folder batch job routes answer unavailable (#61)
-	BatchProcessor    *batchjobs.Processor    // nil: constructed from Engine + Parser
-	BatchRunner       *batchjobs.Runner       // nil: batch jobs stay queued until a runner is wired
-	ForegroundBusy    *atomic.Int32           // optional counter incremented during foreground chat streams
-	Search            Searcher                // nil: the search route answers that it is not available
-	Knowledge         *knowledge.Syncer       // nil: workspace knowledge graph routes answer unavailable (#638)
-	Agent             *agent.Runner           // the chat about the notes
-	ChatAgent         *agent.ChatRunner       // the chats, with the functions for their canvas
-	WebSearch         *websearch.Service      // nil: web search routes answer unavailable (#106)
-	Control           *enginectl.Controller   // nil: the app cannot start or stop the engine
-	Models            *modelctl.Controller    // nil: the app cannot install models
-	AgentDaemon       *agentd.Client          // nil: tona-agent daemon status unavailable
-	NotifyPolicy      *notify.Policy          // nil: in-app notification pause/quiet-hours fallback unavailable
-	Notifier          notify.Notifier         // nil: native OS desktop notifications skipped (tests/headless)
-	Web               fs.FS                   // the UI files, index.html at the root
-	Version           string                  // optional app version for /api/update-status and /api/licenses
-	StatePath         string                  // optional override for ~/.local/share/tona/state.json
-	LicensePath       string                  // optional override for tona-LICENSES.txt
-	AllowedHosts      []string                // optional LAN IPs or hostnames allowed on Port in addition to loopback
-	PublicURL         string                  // optional reverse-proxy origin (e.g. https://tona.tailnet.ts.net)
-	LANEnabled        bool                    // true when listening beyond loopback (--lan or non-loopback --host)
-	TLS               bool                    // true when serving native HTTPS (--tls-cert/--tls-key)
-	BaseURL           string                  // canonical base URL for QR pairing links
-	PairTokens        *PairStore              // optional shared pairing token store (created if nil)
+	Sources           *sources.Store                               // nil: sources routes answer unavailable
+	Canvas            *canvas.Store                                // nil: canvas routes answer unavailable
+	Documents         *documents.Store                             // nil: documents routes answer unavailable
+	Parser            documents.Parser                             // nil: documents use plain-text fallback
+	PDFRenderer       parseclient.PDFRenderer                      // nil: falls back to Parser if it implements PDFRenderer
+	Schedule          *schedule.Store                              // nil: scheduled routes answer unavailable
+	Clock             *schedule.Clock                              // nil: no startup catch-up summary
+	ScheduleApprovals *schedule.Approvals                          // nil: schedule approval routes answer not found (#292)
+	JobExecutor       *schedule.Executor                           // nil: on-demand scheduled job runs unavailable (#292)
+	Todos             *todos.Store                                 // nil: todos routes answer unavailable (#637)
+	BatchJobs         *batchjobs.Store                             // nil: folder batch job routes answer unavailable (#61)
+	BatchProcessor    *batchjobs.Processor                         // nil: constructed from Engine + Parser
+	BatchRunner       *batchjobs.Runner                            // nil: batch jobs stay queued until a runner is wired
+	ForegroundBusy    *atomic.Int32                                // optional counter incremented during foreground chat streams
+	Search            Searcher                                     // nil: the search route answers that it is not available
+	Knowledge         *knowledge.Syncer                            // nil: workspace knowledge graph routes answer unavailable (#638)
+	Agent             *agent.Runner                                // the chat about the notes
+	ChatAgent         *agent.ChatRunner                            // the chats, with the functions for their canvas
+	WebSearch         *websearch.Service                           // nil: web search routes answer unavailable (#106)
+	Control           *enginectl.Controller                        // nil: the app cannot start or stop the engine
+	Models            *modelctl.Controller                         // nil: the app cannot install models
+	AgentDaemon       *agentd.Client                               // nil: tona-agent daemon status unavailable
+	NotifyPolicy      *notify.Policy                               // nil: in-app notification pause/quiet-hours fallback unavailable
+	Notifier          notify.Notifier                              // nil: native OS desktop notifications skipped (tests/headless)
+	Backup            *backup.Scheduler                            // nil: workspace backup routes answer unavailable (#680)
+	WithClosedStores  func(fn func() error) (func(*Config), error) // optional: close/reopen workspace stores around live restore (#680)
+	Web               fs.FS                                        // the UI files, index.html at the root
+	Version           string                                       // optional app version for /api/update-status and /api/licenses
+	StatePath         string                                       // optional override for ~/.local/share/tona/state.json
+	LicensePath       string                                       // optional override for tona-LICENSES.txt
+	AllowedHosts      []string                                     // optional LAN IPs or hostnames allowed on Port in addition to loopback
+	PublicURL         string                                       // optional reverse-proxy origin (e.g. https://tona.tailnet.ts.net)
+	LANEnabled        bool                                         // true when listening beyond loopback (--lan or non-loopback --host)
+	TLS               bool                                         // true when serving native HTTPS (--tls-cert/--tls-key)
+	BaseURL           string                                       // canonical base URL for QR pairing links
+	PairTokens        *PairStore                                   // optional shared pairing token store (created if nil)
 }
 
 // New returns the handler with every check in front of every route.
@@ -126,6 +130,7 @@ func New(cfg Config) http.Handler {
 	s.updateStatusRoutes(mux)
 	s.licenseRoutes(mux)
 	s.deviceRoutes(mux)
+	s.backupRoutes(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "No such API route.")
 	})
@@ -143,7 +148,7 @@ func New(cfg Config) http.Handler {
 	g := newGuard(guardConfig{
 		port: cfg.Port, allowedHosts: cfg.AllowedHosts, publicURL: cfg.PublicURL, tls: cfg.TLS,
 	})
-	return headers(g.check(cop.Handler(mux)))
+	return headers(g.check(cop.Handler(s.withStoreLock(mux))))
 }
 
 // NewHTTPServer wraps the handler with the timeouts of a local server. There is no write timeout: an answer streams
@@ -172,6 +177,20 @@ func static(web fs.FS) http.Handler {
 type api struct {
 	cfg      Config
 	sessions *sessions
+	storeMu  sync.RWMutex
+}
+
+// withStoreLock serializes live workspace restore (exclusive Lock) against all other requests (shared RLock).
+func (s *api) withStoreLock(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/api/backup/restore" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		s.storeMu.RLock()
+		defer s.storeMu.RUnlock()
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (s *api) login(w http.ResponseWriter, r *http.Request) {

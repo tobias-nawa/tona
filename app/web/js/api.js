@@ -426,3 +426,49 @@ export const todosApi = {
   askList: (body, signal, onEvent) => stream("/api/todos/ask", body, signal, onEvent),
   ask: (id, body, signal, onEvent) => stream(`/api/todos/${sid(id)}/ask`, body, signal, onEvent),
 };
+
+// Workspace backup, verification, restore, and local folder schedule (#680).
+export const backupApi = {
+  config: () => json("GET", "/api/backup/config"),
+  updateConfig: (body) => json("PATCH", "/api/backup/config", body),
+  createInFolder: (passphrase = "") =>
+    json("POST", "/api/backup/create", passphrase ? { mode: "folder", passphrase } : { mode: "folder" }),
+  async download(passphrase = "") {
+    const body = passphrase ? { mode: "download", passphrase } : { mode: "download" };
+    const res = await call("POST", "/api/backup/create", body);
+    const name = res.headers.get("X-Backup-Filename") || (passphrase ? "tona-backup.tona-backup" : "tona-backup.zip");
+    saveBlob(await res.blob(), name);
+    return name;
+  },
+  verifyFolderFile: (filename, passphrase = "") =>
+    json("POST", "/api/backup/verify", passphrase ? { filename, passphrase } : { filename }),
+  restoreFolderFile: (filename, passphrase = "") =>
+    json("POST", "/api/backup/restore", passphrase ? { filename, passphrase, confirm: true } : { filename, confirm: true }),
+  async verifyUpload(file, passphrase = "") {
+    const form = new FormData();
+    form.append("file", file, file.name || "backup.zip");
+    if (passphrase) form.append("passphrase", passphrase);
+    const res = await fetch("/api/backup/verify", {
+      method: "POST",
+      headers: { "X-Tona-App": "1" },
+      credentials: "same-origin",
+      body: form,
+    });
+    if (!res.ok) throw await errorOf(res);
+    return res.json();
+  },
+  async restoreUpload(file, passphrase = "") {
+    const form = new FormData();
+    form.append("file", file, file.name || "backup.zip");
+    form.append("confirm", "true");
+    if (passphrase) form.append("passphrase", passphrase);
+    const res = await fetch("/api/backup/restore", {
+      method: "POST",
+      headers: { "X-Tona-App": "1" },
+      credentials: "same-origin",
+      body: form,
+    });
+    if (!res.ok) throw await errorOf(res);
+    return res.json();
+  },
+};
