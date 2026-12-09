@@ -13,7 +13,7 @@
 
 Local AI assistant and coding engine for PC, Mac, iOS, and Android.
 
-Runs 30B-70B models starting from 8 GB GPUs and 16 GB Macs (up to 494 tok/s decode on RTX 5090), combining a private desktop and mobile workspace for chat, notes, scanned PDFs, tasks, speech-to-text, and background jobs with direct support for coding agents like Claude Code, OpenCode, Junie, and Pi.
+Runs 30B-70B models starting from 8 GB GPUs and 16 GB Macs (up to 494 tok/s decode on RTX 5090), combining a private desktop and mobile workspace for chat, notes, documents, tasks, speech-to-text, and background jobs with direct support for coding agents like Claude Code, OpenCode, Junie, and Pi.
 
 ![tona coding engine, desktop app, and mobile app](docs/images/tona-hero-triptych.png)
 
