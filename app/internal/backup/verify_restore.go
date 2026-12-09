@@ -185,7 +185,12 @@ func findManifestFile(files []*zip.File) (*zip.File, error) {
 
 func isForbiddenArchiveEntry(name string) bool {
 	lower := strings.ToLower(name)
-	if lower == PassphraseFilename || path.Base(lower) == PassphraseFilename {
+	base := path.Base(lower)
+	if lower == PassphraseFilename || base == PassphraseFilename {
+		return true
+	}
+	// Reject paired device token databases so an archive cannot inject or revive device credentials (#710).
+	if base == "devices.db" || strings.HasPrefix(base, "devices.db-") {
 		return true
 	}
 	for _, suffix := range []string{"-wal", "-shm", "-journal"} {

@@ -3,13 +3,17 @@
 package server
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
+
+	"github.com/tobias-nawa/tona/app/internal/devices"
 )
 
 const (
@@ -17,40 +21,78 @@ const (
 	maxSessions = 32 // browsers and profiles of one user; the oldest goes first
 )
 
-// sessions are random ids that live in memory only. The cookie never carries the token: cookies are not isolated by
-// port (RFC 6265, section 8.5), so any other server on 127.0.0.1 a browser visits sees it. A restart of tona-app ends
-// every session.
-type sessions struct {
-	token  [sha256.Size]byte // hash of the app token, so the compare takes the same time for every input
-	cookie string
-	secure bool
-	pairs  *PairStore
-	mu     sync.Mutex
-	ids    map[string]time.Time // id -> expiry
-	now    func() time.Time
+type deviceIDContextKey struct{}
+
+func withDeviceID(r *http.Request, id string) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), deviceIDContextKey{}, id))
 }
 
-func newSessions(token, port string, secure bool, pairs *PairStore) *sessions {
+func currentDeviceID(ctx context.Context) string {
+	id, _ := ctx.Value(deviceIDContextKey{}).(string)
+	return id
+}
+
+type sessionEntry struct {
+	expires  time.Time
+	deviceID string // non-empty when created from a paired device or persistent device token
+}
+
+// sessions are random ids that live in memory only. The cookie never carries the app or device token:
+// cookies are not isolated by port (RFC 6265, section 8.5), so any other server on 127.0.0.1 a browser
+// visits sees it. Paired mobile devices reconnect seamlessly across restarts using hashed device tokens
+// stored in devices.db (#710).
+type sessions struct {
+	token   [sha256.Size]byte // hash of the app token, so the compare takes the same time for every input
+	cookie  string
+	secure  bool
+	pairs   *PairStore
+	mu      sync.Mutex
+	devices *devices.Store
+	ids     map[string]sessionEntry // session id -> expiry + optional device_id
+	now     func() time.Time
+}
+
+func newSessions(token, port string, secure bool, pairs *PairStore, devStore *devices.Store) *sessions {
 	if pairs == nil {
 		pairs = NewPairStore()
 	}
 	return &sessions{
-		token:  sha256.Sum256([]byte(token)),
-		cookie: "tona_app_" + port, // one name per port, so two instances do not overwrite each other's cookie
-		secure: secure,
-		pairs:  pairs,
-		ids:    map[string]time.Time{},
-		now:    time.Now,
+		token:   sha256.Sum256([]byte(token)),
+		cookie:  "tona_app_" + port, // one name per port, so two instances do not overwrite each other's cookie
+		secure:  secure,
+		pairs:   pairs,
+		devices: devStore,
+		ids:     map[string]sessionEntry{},
+		now:     time.Now,
 	}
 }
 
-// login checks the app token or a single-use pairing token and starts a session.
-func (s *sessions) login(w http.ResponseWriter, token string) bool {
-	got := sha256.Sum256([]byte(token))
-	validApp := subtle.ConstantTimeCompare(got[:], s.token[:]) == 1
-	if !validApp && !s.pairs.Redeem(token) {
-		return false
+func (s *sessions) deviceStore() *devices.Store {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.devices
+}
+
+// setDevices swaps the devices store after live workspace restore and evicts device-bound sessions
+// that belonged to the previous workspace while keeping unbound local browser sessions active.
+func (s *sessions) setDevices(devStore *devices.Store) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.devices = devStore
+	for id, e := range s.ids {
+		if e.deviceID != "" {
+			delete(s.ids, id)
+		}
 	}
+}
+
+func (s *sessions) isMasterToken(token string) bool {
+	got := sha256.Sum256([]byte(token))
+	return subtle.ConstantTimeCompare(got[:], s.token[:]) == 1
+}
+
+// issueSession mints a new random in-memory session cookie optionally bound to deviceID.
+func (s *sessions) issueSession(w http.ResponseWriter, deviceID string) bool {
 	var b [32]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		return false
@@ -58,7 +100,7 @@ func (s *sessions) login(w http.ResponseWriter, token string) bool {
 	id := hex.EncodeToString(b[:])
 	s.mu.Lock()
 	s.prune()
-	s.ids[id] = s.now().Add(sessionLife)
+	s.ids[id] = sessionEntry{expires: s.now().Add(sessionLife), deviceID: deviceID}
 	s.mu.Unlock()
 	http.SetCookie(w, &http.Cookie{
 		Name: s.cookie, Value: id, Path: "/", MaxAge: int(sessionLife.Seconds()),
@@ -67,46 +109,116 @@ func (s *sessions) login(w http.ResponseWriter, token string) bool {
 	return true
 }
 
+func (s *sessions) clearCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{
+		Name: s.cookie, Value: "", Path: "/", MaxAge: -1,
+		HttpOnly: true, Secure: s.secure, SameSite: http.SameSiteStrictMode,
+	})
+}
+
 // count returns the number of active non-expired sessions.
 func (s *sessions) count() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
-	for id, exp := range s.ids {
-		if !now.Before(exp) {
+	for id, e := range s.ids {
+		if !now.Before(e.expires) {
 			delete(s.ids, id)
 		}
 	}
 	return len(s.ids)
 }
 
-// revokeAll immediately invalidates every active session and clears the current cookie.
-func (s *sessions) revokeAll(w http.ResponseWriter) int {
-	s.mu.Lock()
-	n := len(s.ids)
-	clear(s.ids)
-	s.mu.Unlock()
-	http.SetCookie(w, &http.Cookie{
-		Name: s.cookie, Value: "", Path: "/", MaxAge: -1,
-		HttpOnly: true, Secure: s.secure, SameSite: http.SameSiteStrictMode,
-	})
-	return n
-}
-
-// valid reports whether the request carries a live session.
-func (s *sessions) valid(r *http.Request) bool {
-	c, err := r.Cookie(s.cookie)
-	if err != nil {
-		return false
+// revokeDevice immediately evicts every in-memory session bound to deviceID.
+func (s *sessions) revokeDevice(deviceID string) int {
+	if deviceID == "" {
+		return 0
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	exp, ok := s.ids[c.Value]
-	if !ok || !s.now().Before(exp) {
-		delete(s.ids, c.Value)
-		return false
+	evicted := 0
+	for id, e := range s.ids {
+		if e.deviceID == deviceID {
+			delete(s.ids, id)
+			evicted++
+		}
 	}
-	return true
+	return evicted
+}
+
+// revokeAll immediately invalidates every active session, revokes all persistent device tokens,
+// and clears the current cookie.
+func (s *sessions) revokeAll(w http.ResponseWriter) (int, int, error) {
+	s.mu.Lock()
+	n := len(s.ids)
+	clear(s.ids)
+	devStore := s.devices
+	s.mu.Unlock()
+	s.clearCookie(w)
+	if devStore == nil {
+		return n, 0, nil
+	}
+	revDevices, err := devStore.RevokeAll()
+	return n, revDevices, err
+}
+
+// authenticate checks the session cookie first, then an Authorization: Bearer tona_dev_... header.
+// It returns the bound device ID (empty for master-token browser sessions) and whether auth succeeded.
+func (s *sessions) authenticate(r *http.Request) (string, bool) {
+	if devID, ok := s.authenticateCookie(r); ok {
+		return devID, true
+	}
+	return s.authenticateBearer(r)
+}
+
+func (s *sessions) authenticateCookie(r *http.Request) (string, bool) {
+	c, err := r.Cookie(s.cookie)
+	if err != nil {
+		return "", false
+	}
+	s.mu.Lock()
+	e, ok := s.ids[c.Value]
+	if !ok || !s.now().Before(e.expires) {
+		delete(s.ids, c.Value)
+		s.mu.Unlock()
+		return "", false
+	}
+	devStore := s.devices
+	s.mu.Unlock()
+	if e.deviceID != "" && devStore != nil {
+		_ = devStore.TouchThrottled(e.deviceID)
+	}
+	return e.deviceID, true
+}
+
+func (s *sessions) authenticateBearer(r *http.Request) (string, bool) {
+	tok, ok := parseBearerToken(r.Header.Get("Authorization"))
+	if !ok || !devices.IsDeviceToken(tok) {
+		return "", false
+	}
+	devStore := s.deviceStore()
+	if devStore == nil {
+		return "", false
+	}
+	dev, valid, err := devStore.Authenticate(tok, false)
+	if err != nil || !valid {
+		return "", false
+	}
+	return dev.ID, true
+}
+
+func parseBearerToken(header string) (string, bool) {
+	if len(header) < 8 || !strings.EqualFold(header[:7], "Bearer ") {
+		return "", false
+	}
+	tok := strings.TrimSpace(header[7:])
+	return tok, tok != ""
+}
+
+// valid reports whether the request carries a live session or valid persistent device token.
+func (s *sessions) valid(r *http.Request) bool {
+	_, ok := s.authenticate(r)
+	return ok
 }
 
 func (s *sessions) logout(w http.ResponseWriter, r *http.Request) {
@@ -115,22 +227,20 @@ func (s *sessions) logout(w http.ResponseWriter, r *http.Request) {
 		delete(s.ids, c.Value)
 		s.mu.Unlock()
 	}
-	http.SetCookie(w, &http.Cookie{
-		Name: s.cookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: s.secure, SameSite: http.SameSiteStrictMode,
-	})
+	s.clearCookie(w)
 }
 
 // prune drops expired sessions and, above the cap, the one that expires first. The caller holds mu.
 func (s *sessions) prune() {
 	now := s.now()
 	oldest, first := "", time.Time{}
-	for id, exp := range s.ids {
-		if !now.Before(exp) {
+	for id, e := range s.ids {
+		if !now.Before(e.expires) {
 			delete(s.ids, id)
 			continue
 		}
-		if oldest == "" || exp.Before(first) {
-			oldest, first = id, exp
+		if oldest == "" || e.expires.Before(first) {
+			oldest, first = id, e.expires
 		}
 	}
 	if len(s.ids) >= maxSessions {
@@ -138,12 +248,16 @@ func (s *sessions) prune() {
 	}
 }
 
-// require answers 401 to a request without a session.
+// require answers 401 to a request without a live session or valid persistent device token.
 func (s *sessions) require(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !s.valid(r) {
+		devID, ok := s.authenticate(r)
+		if !ok {
 			writeError(w, http.StatusUnauthorized, "signed_out", "Open the link that tona-app prints to sign in.")
 			return
+		}
+		if devID != "" {
+			r = withDeviceID(r, devID)
 		}
 		next(w, r)
 	}

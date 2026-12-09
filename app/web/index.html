@@ -1476,6 +1476,14 @@
             </div>
             <p id="devices-http-note" class="devices-note" hidden><span data-i18n="settings.http_note_pre">Plain HTTP is active. Browser voice dictation on phones requires HTTPS (for example Tailscale Serve, Caddy, or</span> <code>--tls-cert</code><span data-i18n="settings.http_note_post">).</span></p>
             <p id="devices-error" class="devices-note is-error" role="alert" hidden></p>
+            <div class="devices-paired-section">
+              <div class="settings-row-info">
+                <span class="settings-row-label" data-i18n="settings.paired_devices_label">Paired devices</span>
+                <span class="settings-row-desc" data-i18n="settings.paired_devices_desc">Devices paired via QR code stay signed in across restarts until removed.</span>
+              </div>
+              <p id="devices-empty" class="devices-empty" data-i18n="settings.paired_devices_empty">No paired devices yet.</p>
+              <ul id="devices-list" class="devices-list" hidden></ul>
+            </div>
             <div class="settings-row">
               <div class="settings-row-info">
                 <span class="settings-row-label" data-i18n="settings.active_sessions_label">Active sessions</span>

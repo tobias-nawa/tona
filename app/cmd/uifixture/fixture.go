@@ -17,6 +17,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/backup"
 	"github.com/tobias-nawa/tona/app/internal/canvas"
 	"github.com/tobias-nawa/tona/app/internal/chats"
+	"github.com/tobias-nawa/tona/app/internal/devices"
 	"github.com/tobias-nawa/tona/app/internal/documents"
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/index"
@@ -198,6 +199,7 @@ type workspaceStores struct {
 	batch  fixtureBatch
 	kg     *knowledge.Syncer
 	todos  *todos.Store
+	devs   *devices.Store
 }
 
 func openWorkspaceStores(dir string, core *coreStores, fx *runningFixture) (*workspaceStores, error) {
@@ -242,8 +244,13 @@ func openWorkspaceStores(dir string, core *coreStores, fx *runningFixture) (*wor
 		return nil, err
 	}
 	fx.onClose(func() { _ = todoStore.Close() })
+	devStore, err := devices.Open(filepath.Join(dir, "devices.db"))
+	if err != nil {
+		return nil, err
+	}
+	fx.onClose(func() { _ = devStore.Close() })
 	return &workspaceStores{
-		sched: sched, clk: clk, files: files, sheets: sheets, webSvc: webSvc, batch: batch, kg: kg, todos: todoStore,
+		sched: sched, clk: clk, files: files, sheets: sheets, webSvc: webSvc, batch: batch, kg: kg, todos: todoStore, devs: devStore,
 	}, nil
 }
 
@@ -298,7 +305,7 @@ func startFixtureOpts(dir string, port, ctlPort, enginePort int, opts fixtureOpt
 		Knowledge: ws.kg, ChatAgent: chatAgent, WebSearch: ws.webSvc,
 		Schedule: ws.sched, Clock: ws.clk, ScheduleApprovals: schedApprovals, JobExecutor: jobExec, Todos: ws.todos,
 		BatchJobs: ws.batch.store, BatchProcessor: ws.batch.proc, BatchRunner: ws.batch.runner,
-		Search: core.syncer, Control: ctl, Models: models, Backup: backupSched, Agent: runner, Web: web.Files,
+		Search: core.syncer, Control: ctl, Models: models, Backup: backupSched, Agent: runner, Devices: ws.devs, Web: web.Files,
 		Version: "1.0.0", StatePath: stateJSONPath, SettingsPath: filepath.Join(dir, "settings.json"),
 	}
 	if opts.lanTest {

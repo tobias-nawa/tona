@@ -1,11 +1,22 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Settings -> Connect phone & Devices: LAN/public URL info, single-use QR pairing, and Sign out all devices (#668).
+// Settings -> Connect phone & Devices: LAN/public URL info, single-use QR pairing, paired device list
+// with individual revocation, and Sign out all devices (#668, #710).
 import { api } from "./api.js";
-import { onLocaleChange, t } from "./i18n.js";
+import { formatDate, onLocaleChange, t } from "./i18n.js";
 
 const $ = (id) => document.getElementById(id);
 const SVG_NS = "http://www.w3.org/2000/svg";
+
+const PLATFORM_BRANDS = {
+  ios: "iOS",
+  android: "Android",
+  web: "Web",
+};
+
+function platformLabel(platform) {
+  return PLATFORM_BRANDS[platform] || t("settings.device_platform_other", null, "Device");
+}
 
 function buildQRSVG(modules) {
   const size = Array.isArray(modules) ? modules.length : 0;
@@ -61,10 +72,32 @@ function formatExpiry(msLeft) {
   return t("settings.qr_expires_s", { secs: rem }, `Expires in ${rem}s · single use`);
 }
 
+function formatLastSeen(iso) {
+  const ts = Date.parse(iso || "");
+  if (!Number.isFinite(ts)) {
+    return t("settings.device_recently_active", null, "Recently active");
+  }
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) {
+    return t("settings.device_last_seen_now", null, "Last seen just now");
+  }
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) {
+    return t("settings.device_last_seen_min", { count: diffMin }, `Last seen ${diffMin}m ago`);
+  }
+  const diffHours = Math.floor(diffMin / 60);
+  if (diffHours < 24) {
+    return t("settings.device_last_seen_hours", { count: diffHours }, `Last seen ${diffHours}h ago`);
+  }
+  const formatted = formatDate(ts, { month: "short", day: "numeric" });
+  return t("settings.device_last_seen_date", { date: formatted }, `Last seen ${formatted}`);
+}
+
 export class DevicesPanel {
   constructor() {
     this.wired = false;
     this.lastInfo = null;
+    this.lastDevices = null;
     this.pairURL = "";
     this.expiresAt = 0;
     this.timer = null;
@@ -85,6 +118,9 @@ export class DevicesPanel {
       if (this.lastInfo) {
         this.renderInfo(this.lastInfo);
       }
+      if (this.lastDevices) {
+        this.renderDevices(this.lastDevices);
+      }
       if (this.expiresAt > 0) {
         const el = $("devices-qr-meta");
         if (el) {
@@ -98,8 +134,9 @@ export class DevicesPanel {
     this.wire();
     this.setError("");
     try {
-      const info = await api.devicesInfo();
+      const [info, listRes] = await Promise.all([api.devicesInfo(), api.devices()]);
       this.renderInfo(info);
+      this.renderDevices(listRes?.devices || []);
     } catch (err) {
       this.setError(err?.message || t("error.load_devices", null, "Could not load device status."));
     }
@@ -123,6 +160,69 @@ export class DevicesPanel {
     } else {
       this.hideQR();
       $("devices-http-note").hidden = true;
+    }
+  }
+
+  renderDevices(list) {
+    const emptyEl = $("devices-empty");
+    const listEl = $("devices-list");
+    if (!emptyEl || !listEl) {
+      return;
+    }
+    const items = Array.isArray(list) ? list : [];
+    this.lastDevices = items;
+    emptyEl.hidden = items.length > 0;
+    listEl.hidden = items.length === 0;
+    const nodes = items.map((dev) => this.buildDeviceRow(dev));
+    listEl.replaceChildren(...nodes);
+  }
+
+  buildDeviceRow(dev) {
+    const li = document.createElement("li");
+    li.className = "devices-item";
+    li.dataset.deviceId = dev.id || "";
+
+    const info = document.createElement("div");
+    info.className = "devices-item-info";
+
+    const fallbackName = t("settings.paired_device_default", null, "Paired device");
+    const baseName = dev.name || fallbackName;
+    const name = document.createElement("span");
+    name.className = "devices-item-name";
+    name.textContent = dev.current
+      ? t("settings.device_current", { name: baseName }, `${baseName} (This device)`)
+      : baseName;
+
+    const meta = document.createElement("span");
+    meta.className = "devices-item-meta";
+    meta.textContent = `${platformLabel(dev.platform)} · ${formatLastSeen(dev.last_seen_at)}`;
+
+    info.append(name, meta);
+
+    const removeBtn = document.createElement("button");
+    removeBtn.type = "button";
+    removeBtn.className = "btn btn-sm btn-danger-ghost devices-remove-btn";
+    removeBtn.textContent = t("settings.remove_device", null, "Remove");
+    removeBtn.setAttribute("aria-label", t("settings.remove_device_aria", { name: baseName }, `Remove ${baseName}`));
+    removeBtn.addEventListener("click", () => this.revokeOne(dev, removeBtn));
+
+    li.append(info, removeBtn);
+    return li;
+  }
+
+  async revokeOne(dev, btn) {
+    this.setError("");
+    if (btn) btn.disabled = true;
+    try {
+      await api.revokeDevice(dev.id);
+      if (dev.current) {
+        location.reload();
+        return;
+      }
+      await this.load();
+    } catch (err) {
+      this.setError(err?.message || t("error.remove_device", null, "Could not remove paired device."));
+      if (btn) btn.disabled = false;
     }
   }
 

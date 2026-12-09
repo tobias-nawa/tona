@@ -215,6 +215,23 @@ a.ext { color: var(--teal); font-size: 13px; text-underline-offset: 3px; }
 }
 .devices-note code, .settings-row-desc code { white-space: nowrap; }
 .devices-note.is-error { border-left-color: var(--danger); color: var(--ink); }
+.devices-paired-section {
+  display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) 0;
+  border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+}
+.devices-empty { margin: 0; font-size: 13px; color: var(--muted); padding: var(--sp-1) 0; }
+.devices-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.devices-item {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4);
+  padding: var(--sp-2) 0; border-top: 1px solid var(--line);
+}
+.devices-item:first-child { border-top: 0; }
+.devices-item-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.devices-item-name {
+  font-size: 13.5px; font-weight: 500; color: var(--ink);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.devices-item-meta { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 /* Dialogs */
 dialog {
@@ -307,6 +324,7 @@ dialog.wide .plainlist { max-height: 55vh; overflow-y: auto; margin-bottom: 16px
   .settings-body { padding: var(--sp-4) var(--sp-4) var(--sp-8); }
   .settings-row { flex-direction: column; align-items: stretch; gap: var(--sp-2); }
   .devices-qr-panel { flex-direction: column; align-items: flex-start; gap: var(--sp-3); }
+  .devices-remove-btn { min-height: 44px; padding: 0 var(--sp-3); }
   .qr-svg { width: 192px; height: 192px; }
   .seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
   .seg-btn { min-height: 44px; min-width: 44px; font-size: 14px; justify-content: center; }

@@ -194,6 +194,9 @@ func TestVerifyRejectsSQLiteSidecarsAndPassphrase(t *testing.T) {
 		"documents/.tona/documents.db-WAL",
 		PassphraseFilename,
 		"nested/" + PassphraseFilename,
+		"devices.db",
+		"nested/devices.db",
+		"devices.db-pre-migrate",
 	} {
 		zp := filepath.Join(dir, "bad-"+strings.ReplaceAll(forbidden, "/", "_")+".zip")
 		writeCustomZip(t, zp, map[string][]byte{
@@ -221,5 +224,30 @@ func TestVerifyRejectsCaseCollidingManifestEntries(t *testing.T) {
 		if !errors.Is(err, ErrCorruptArchive) || !strings.Contains(err.Error(), "case-colliding") {
 			t.Errorf("case collision %v: err = %v; want ErrCorruptArchive(case-colliding)", pair, err)
 		}
+	}
+}
+
+func TestCreateExcludesDevicesDB(t *testing.T) {
+	parent := t.TempDir()
+	dataDir := filepath.Join(parent, "data")
+	if err := os.MkdirAll(filepath.Join(dataDir, "notes"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dataDir, "notes", "a.md"), []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dataDir, "devices.db"), []byte("secret-device-hashes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	outPath := filepath.Join(parent, "out.zip")
+	res, err := Create(CreateOptions{DataDir: dataDir, OutPath: outPath})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if res.FileCount != 1 {
+		t.Fatalf("FileCount = %d, want 1 (devices.db must be excluded)", res.FileCount)
+	}
+	if _, err := Verify(outPath, ""); err != nil {
+		t.Fatalf("Verify: %v", err)
 	}
 }

@@ -142,9 +142,30 @@ func postBackupMultipart(t *testing.T, client *http.Client, url string, archive 
 	return resp
 }
 
-// TestLiveServerWorkspaceRestore verifies full workspaceRuntime lifecycle (all 6 SQLite WAL DBs +
-// notes os.Root + background workers) across POST /api/backup/restore so Windows atomic rename succeeds
-// and the running server immediately serves restored data.
+func pairTestDevice(t *testing.T, client *http.Client, baseURL, name, platform string) string {
+	t.Helper()
+	pairRaw := mustHTTPJSON(t, client, http.MethodPost, baseURL+"/api/pair/create", `{}`, http.StatusOK)
+	var pairPayload struct {
+		URL string `json:"url"`
+	}
+	if err := json.Unmarshal([]byte(pairRaw), &pairPayload); err != nil {
+		t.Fatalf("parse pair response: %v", err)
+	}
+	pairTok := strings.SplitN(pairPayload.URL, "#token=", 2)[1]
+	authBody, _ := json.Marshal(map[string]string{"token": pairTok, "device_name": name, "platform": platform})
+	authRaw := mustHTTPJSON(t, client, http.MethodPost, baseURL+"/api/auth", string(authBody), http.StatusOK)
+	var out struct {
+		DeviceToken string `json:"device_token"`
+	}
+	if err := json.Unmarshal([]byte(authRaw), &out); err != nil || out.DeviceToken == "" {
+		t.Fatalf("parse device auth %q: %v", authRaw, err)
+	}
+	return out.DeviceToken
+}
+
+// TestLiveServerWorkspaceRestore verifies full workspaceRuntime lifecycle (all SQLite WAL DBs including
+// devices.db + notes os.Root + background workers) across POST /api/backup/restore so Windows atomic rename
+// succeeds and the running server immediately serves restored data.
 func TestLiveServerWorkspaceRestore(t *testing.T) {
 	parent := t.TempDir()
 	dataDir := filepath.Join(parent, "data")
@@ -170,7 +191,8 @@ func TestLiveServerWorkspaceRestore(t *testing.T) {
 	t.Cleanup(ts.Close)
 	client := loginTestApp(t, ts, "runtime-restore-tok")
 
-	// Seed a note + SQLite todo, create a backup archive, then mutate both.
+	// Seed a paired device, note, and SQLite todo; create a backup archive, then mutate.
+	preTok := pairTestDevice(t, client, ts.URL, "Pre-restore iPhone", "ios")
 	noteRaw := mustHTTPJSON(t, client, http.MethodPost, ts.URL+"/api/notes/pages", `{"name":"work","text":"Before backup"}`, http.StatusCreated)
 	var createdNote struct {
 		Rev string `json:"rev"`
@@ -199,5 +221,15 @@ func TestLiveServerWorkspaceRestore(t *testing.T) {
 	gotTodos := mustHTTPJSON(t, client, http.MethodGet, ts.URL+"/api/todos?view=all", "", http.StatusOK)
 	if !strings.Contains(gotTodos, "Keep original task") || strings.Contains(gotTodos, "Mutated extra task") {
 		t.Fatalf("restored todos = %s; want only Keep original task", gotTodos)
+	}
+	// devices.db is excluded from portable workspace backups: restored workspace rejects pre-restore tokens
+	// and accepts fresh pairings on the reopened devices.db.
+	if got := mustHTTPJSON(t, client, http.MethodGet, ts.URL+"/api/devices", "", http.StatusOK); strings.Contains(got, "Pre-restore iPhone") {
+		t.Fatalf("pre-restore device survived restore: %s", got)
+	}
+	mustHTTPJSON(t, client, http.MethodPost, ts.URL+"/api/auth", `{"token":"`+preTok+`"}`, http.StatusUnauthorized)
+	pairTestDevice(t, client, ts.URL, "Post-restore Pixel", "android")
+	if got := mustHTTPJSON(t, client, http.MethodGet, ts.URL+"/api/devices", "", http.StatusOK); !strings.Contains(got, "Post-restore Pixel") {
+		t.Fatalf("post-restore device not persisted on reopened devices.db: %s", got)
 	}
 }
