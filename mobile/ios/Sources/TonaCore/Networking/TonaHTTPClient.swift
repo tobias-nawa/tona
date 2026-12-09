@@ -337,9 +337,9 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
             deviceToken: decoded?.deviceToken,
             deviceID: decoded?.deviceID
         )
-        sessionLock.lock()
-        pairedSession = updated
-        sessionLock.unlock()
+        sessionLock.withLock {
+            pairedSession = updated
+        }
         try? sessionStore?.save(updated)
         return updated
     }
