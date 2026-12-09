@@ -3,6 +3,7 @@
 // The state of the engine: a banner above the chat, sidebar status cue, and Start/Stop in Settings. tona-app asks
 // the server, which runs the fixed `tona start` or `tona stop` of the installation; nothing here names a command.
 import { api } from "./api.js";
+import { onLocaleChange, t } from "./i18n.js";
 import { choose } from "./notes-dialogs.js";
 
 const $ = (id) => document.getElementById(id);
@@ -10,30 +11,33 @@ const SLOW_MS = 15000;
 const FAST_MS = 2000;
 const SETTLE_MS = 60000; // a service that was started may need this long to answer
 
-const STATUS_LABELS = {
-  stopped: "Stopped",
-  loading: "Loading",
-  running: "Running",
-  coding: "Coding active",
-  idle: "Idle",
+const STATUS_KEYS = {
+  stopped: "engine.status_stopped",
+  loading: "engine.status_loading",
+  running: "engine.status_running",
+  coding: "engine.status_coding",
+  idle: "engine.status_idle",
 };
 
 function engineState(s) {
   if (!s.running) {
-    return "not running";
+    return t("engine.state_not_running", null, "not running");
   }
   if (s.loading) {
-    return "loading the model";
+    return t("engine.state_loading", null, "loading the model");
   }
   if (s.error) {
     return s.error;
   }
-  let base = s.n_ctx ? `ready, context ${s.n_ctx} tokens` : "ready";
+  let base = s.n_ctx ? t("engine.state_ready_ctx", { ctx: s.n_ctx }, `ready, context ${s.n_ctx} tokens`) : t("engine.state_ready", null, "ready");
   if (s.lookback_enabled) {
-    base = `${base} · Lookback active`;
+    base = `${base} · ${t("engine.state_lookback", null, "Lookback active")}`;
   }
   if (s.coding_active) {
-    return s.coding_project ? `${base} · coding active (${s.coding_project})` : `${base} · coding active`;
+    const coding = s.coding_project
+      ? t("engine.state_coding_project", { project: s.coding_project })
+      : t("engine.state_coding", null, "coding active");
+    return `${base} · ${coding}`;
   }
   return base;
 }
@@ -52,12 +56,14 @@ function busy(status, job) {
 // describe returns the banner text for a state, or "" when the engine is ready.
 function describe(status, job) {
   if (busy(status, job)) {
-    return job.action === "stop" ? "Stopping the engine..." : "Starting the engine...";
+    return job.action === "stop" ? t("engine.banner_stopping", null, "Stopping the engine...") : t("engine.banner_starting", null, "Starting the engine...");
   }
   if (!status.running) {
-    return job && job.state === "failed" ? `The engine did not ${job.action}.` : "The Tona engine is not running.";
+    return job && job.state === "failed"
+      ? t("engine.banner_failed", { action: job.action }, `The engine did not ${job.action}.`)
+      : t("engine.banner_not_running", null, "The Tona engine is not running.");
   }
-  return status.loading ? "The engine is loading its model." : "";
+  return status.loading ? t("engine.banner_loading", null, "The engine is loading its model.") : "";
 }
 
 export class EngineControl {
@@ -86,6 +92,13 @@ export class EngineControl {
         clearTimeout(this.timer);
       }
     });
+    onLocaleChange(() => {
+      this.paintRailStatus();
+      this.paintSchedulerBanner();
+      if (this.seenStatus) {
+        this.refresh();
+      }
+    });
   }
 
   async yieldGPU() {
@@ -96,7 +109,7 @@ export class EngineControl {
     this.yielding = true;
     if (btn) {
       btn.disabled = true;
-      btn.textContent = "Returning...";
+      btn.textContent = t("chat.returning_gpu", null, "Returning...");
     }
     try {
       await api.engineYield();
@@ -106,7 +119,7 @@ export class EngineControl {
       this.yielding = false;
       if (btn) {
         btn.disabled = false;
-        btn.textContent = "Return GPU";
+        btn.textContent = t("chat.return_gpu", null, "Return GPU");
       }
       await this.refresh();
     }
@@ -123,7 +136,9 @@ export class EngineControl {
       return;
     }
     const sec = Math.floor(this.waitingSinceS || 0);
-    txt.textContent = sec >= 1 ? `Coding agent waiting for GPU (${sec}s)` : "Coding agent waiting for GPU";
+    txt.textContent = sec >= 1
+      ? t("engine.coding_waiting_sec", { seconds: sec }, `Coding agent waiting for GPU (${sec}s)`)
+      : t("engine.coding_waiting", null, "Coding agent waiting for GPU");
     bar.hidden = false;
   }
 
@@ -149,8 +164,10 @@ export class EngineControl {
       state = "coding";
     }
     btn.dataset.state = state;
-    label.textContent = STATUS_LABELS[state];
-    btn.title = state === "coding" && this.codingProject ? `Coding active (${this.codingProject})` : "Engine status";
+    label.textContent = t(STATUS_KEYS[state]);
+    btn.title = state === "coding" && this.codingProject
+      ? t("engine.state_coding_project", { project: this.codingProject })
+      : t("engine.status_title", null, "Engine status");
     btn.hidden = state === "idle";
   }
 
@@ -217,7 +234,7 @@ export class EngineControl {
     const running = busy(status, job);
     const text = describe(status, job);
     const down = !status.running && !running;
-    const hint = down && !control ? " Start it with: tona start" : "";
+    const hint = down && !control ? ` ${t("engine.banner_start_hint", null, "Start it with: tona start")}` : "";
     const failed = down && job && job.state === "failed";
     const log = failed ? [job.output, job.log].filter(Boolean).join("\n\n") : "";
     this.show(text && text + hint, down && control, log);

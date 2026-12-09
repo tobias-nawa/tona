@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Pure DOM editorial Entity Inspector and grounded Q&A thread renderer (#638).
 import { KIND_LABELS, SOURCE_KIND_LABELS } from "./graph-layout.js";
+import { t } from "./i18n.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -24,19 +25,20 @@ export function renderEntityInspector(detail, { onSelectEntity, onOpenSource, me
   }
   $("kg-insp-kind").textContent = KIND_LABELS[ent.kind] || ent.kind || "Topic";
   $("kg-insp-title").textContent = ent.name || "";
-  $("kg-insp-summary").textContent = ent.summary || "No summary available yet.";
+  $("kg-insp-summary").textContent = ent.summary || t("knowledge.no_summary", null, "No summary available yet.");
 
   const pinBtn = $("kg-insp-pin");
   pinBtn.classList.toggle("is-pinned", Boolean(ent.pinned));
   pinBtn.setAttribute("aria-pressed", String(Boolean(ent.pinned)));
-  pinBtn.title = ent.pinned ? "Unpin topic" : "Pin topic";
-  pinBtn.setAttribute("aria-label", ent.pinned ? "Unpin topic" : "Pin topic");
+  const pinLabel = ent.pinned ? t("knowledge.unpin_topic", null, "Unpin topic") : t("knowledge.pin_topic", null, "Pin topic");
+  pinBtn.title = pinLabel;
+  pinBtn.setAttribute("aria-label", pinLabel);
 
   renderConnections(detail.connections || [], onSelectEntity);
   renderSources(detail.sources || [], onOpenSource);
 
   const input = $("kg-chat-input");
-  input.placeholder = `Ask about ${ent.name}...`;
+  input.placeholder = t("knowledge.ask_topic_named", { name: ent.name }, `Ask about ${ent.name}...`);
   renderChatThread($("kg-chat-thread"), messages || [], onOpenSource);
 }
 
@@ -49,7 +51,7 @@ function renderConnections(conns, onSelectEntity) {
     const btn = el("button", "kg-rel-row");
     btn.type = "button";
     btn.dataset.entityId = c.entity_id;
-    btn.append(el("span", "kg-rel-verb", c.label || "related to"), el("span", "kg-rel-target", c.name || ""));
+    btn.append(el("span", "kg-rel-verb", c.label || t("knowledge.related_to", null, "related to")), el("span", "kg-rel-target", c.name || ""));
     btn.addEventListener("click", () => onSelectEntity(c.entity_id));
     list.append(btn);
   }

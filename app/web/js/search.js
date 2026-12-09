@@ -4,14 +4,15 @@
 // per group; Enter opens the first one. The server answers from its index, so a hit is never older than the last save.
 import { api } from "./api.js";
 import { isApplePlatform } from "./chat-actions.js";
+import { onLocaleChange, t } from "./i18n.js";
 
 const $ = (id) => document.getElementById(id);
 const GROUPS = [
-  ["note", "Notes"],
-  ["chat", "Chats"],
-  ["document", "Documents"],
-  ["source", "Sources"],
-  ["code", "Code"],
+  ["note", "nav.notes", "Notes"],
+  ["chat", "nav.chats", "Chats"],
+  ["document", "nav.documents", "Documents"],
+  ["source", "nav.sources", "Sources"],
+  ["code", "search.group_code", "Code"],
 ];
 const DEBOUNCE_MS = 150;
 
@@ -32,6 +33,7 @@ export class Search {
     this.results = $("search-results");
     this.count = $("search-count");
     this.wire();
+    onLocaleChange(() => this.renderHits());
   }
 
   wire() {
@@ -139,26 +141,28 @@ export class Search {
       if (this.count) {
         this.count.textContent = "";
       }
-      this.message("Type to search your notes, chats, documents, and sources.");
+      this.message(t("search.empty_prompt", null, "Type to search your notes, chats, documents, and sources."));
       return;
     }
     const filtered = this.kind === "all" ? this.rawHits : this.rawHits.filter((h) => h.kind === this.kind);
     if (this.count) {
-      this.count.textContent = filtered.length === 1 ? "1 result" : `${filtered.length} results`;
+      this.count.textContent = filtered.length === 1
+        ? t("search.results_one", null, "1 result")
+        : t("search.results_other", { count: filtered.length }, `${filtered.length} results`);
     }
     if (filtered.length === 0) {
-      this.message(`Nothing found for "${this.query}".`);
+      this.message(t("search.no_results", { query: this.query }, `Nothing found for "${this.query}".`));
       return;
     }
     const re = highlighter(this.query);
     const nodes = [];
-    for (const [kind, label] of GROUPS) {
+    for (const [kind, labelKey, fallback] of GROUPS) {
       const own = filtered.filter((h) => h.kind === kind);
       if (own.length === 0) {
         continue;
       }
       const head = document.createElement("h3");
-      head.textContent = label;
+      head.textContent = t(labelKey, null, fallback);
       const ul = document.createElement("ul");
       ul.className = "hits";
       for (const h of own) {
@@ -177,7 +181,7 @@ export class Search {
     b.dataset.i = String(i);
     const title = document.createElement("span");
     title.className = "hit-title";
-    title.append(...marked(h.title || "Untitled", re));
+    title.append(...marked(h.title || t("common.untitled", null, "Untitled"), re));
     if (h.loc && !h.title.endsWith(h.loc)) {
       const loc = document.createElement("span");
       loc.className = "hit-loc";

@@ -1,8 +1,20 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Monoline SVG lock icons and scope toggle helpers for chats, attachments, and notes (#606, strict CSP, DOM only).
+import { t } from "./i18n.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
+const SCOPE_KEYS = {
+  chat: ["scope.chat_only", "scope.chat_remember", "scope.chat_remembered"],
+  note: ["scope.note_only", "scope.note_remember", "scope.note_remembered"],
+  document: ["scope.document_only", "scope.document_remember", "scope.document_remembered"],
+  source: ["scope.source_only", "scope.source_remember", "scope.source_remembered"],
+};
+
+function scopeTexts(noun = "document") {
+  const [onlyKey, remKey, doneKey] = SCOPE_KEYS[noun] || SCOPE_KEYS.document;
+  return { activeLabel: t(onlyKey), sharedTitle: t(remKey), localTitle: t(doneKey) };
+}
 
 // lockIcon builds a 1.5px monoline padlock SVG (closed when locked, open shackle when shared).
 export function lockIcon(locked, cls = "ic ic-sm") {
@@ -23,11 +35,8 @@ export function lockIcon(locked, cls = "ic ic-sm") {
 }
 
 // applyScopeButton updates icon, aria-pressed, title, and optional status label on a lock toggle button.
-export function applyScopeButton(
-  btn,
-  locked,
-  { labelEl = null, iconClass = "ic ic-sm", sharedTitle, localTitle, activeLabel = "This chat only" },
-) {
+export function applyScopeButton(btn, locked, opts = {}) {
+  const { labelEl = null, iconClass = "ic ic-sm", sharedTitle, localTitle, activeLabel = t("scope.chat_only") } = opts;
   btn.setAttribute("aria-pressed", String(locked));
   const title = locked ? localTitle : sharedTitle;
   btn.title = title;
@@ -50,12 +59,7 @@ export function syncScopeButton(btnId, labelId, locked, noun = "document") {
   if (!btn) {
     return;
   }
-  applyScopeButton(btn, locked, {
-    labelEl: document.getElementById(labelId),
-    activeLabel: `This ${noun} only`,
-    sharedTitle: `Remember in this ${noun} only`,
-    localTitle: `Remembered in this ${noun} only`,
-  });
+  applyScopeButton(btn, locked, { labelEl: document.getElementById(labelId), ...scopeTexts(noun) });
 }
 
 // scopeActionButton creates the per-message lock toggle button for chat rows.
@@ -67,12 +71,7 @@ export function scopeActionButton(initialScope, onToggle) {
   const label = document.createElement("span");
   label.className = "msg-act-label";
   btn.append(lockIcon(locked, "ic ic-sm"), label);
-  const titles = {
-    activeLabel: "This chat only",
-    sharedTitle: "Remember in this chat only",
-    localTitle: "Remembered in this chat only",
-  };
-  applyScopeButton(btn, locked, { labelEl: label, iconClass: "ic ic-sm", ...titles });
+  applyScopeButton(btn, locked, { labelEl: label, iconClass: "ic ic-sm", ...scopeTexts("chat") });
   btn.addEventListener("click", async () => {
     const next = locked ? "shared" : "local";
     btn.disabled = true;
@@ -80,7 +79,7 @@ export function scopeActionButton(initialScope, onToggle) {
       const ok = await onToggle(next);
       if (ok !== false) {
         locked = next === "local";
-        applyScopeButton(btn, locked, { labelEl: label, iconClass: "ic ic-sm", ...titles });
+        applyScopeButton(btn, locked, { labelEl: label, iconClass: "ic ic-sm", ...scopeTexts("chat") });
         btn.closest("li.msg")?.classList.toggle("is-local", locked);
       }
     } finally {
@@ -99,12 +98,7 @@ export function attachScopeButton(initialScope, onToggle) {
   const label = document.createElement("span");
   label.className = "attach-chip-badge";
   btn.append(lockIcon(locked, "ic ic-xs"), label);
-  const titles = {
-    activeLabel: "This chat only",
-    sharedTitle: "Remember in this chat only",
-    localTitle: "Remembered in this chat only",
-  };
-  applyScopeButton(btn, locked, { labelEl: label, iconClass: "ic ic-xs", ...titles });
+  applyScopeButton(btn, locked, { labelEl: label, iconClass: "ic ic-xs", ...scopeTexts("chat") });
   btn.addEventListener("click", async (ev) => {
     ev.stopPropagation();
     const next = locked ? "shared" : "local";
@@ -113,7 +107,7 @@ export function attachScopeButton(initialScope, onToggle) {
       const ok = await onToggle(next);
       if (ok !== false) {
         locked = next === "local";
-        applyScopeButton(btn, locked, { labelEl: label, iconClass: "ic ic-xs", ...titles });
+        applyScopeButton(btn, locked, { labelEl: label, iconClass: "ic ic-xs", ...scopeTexts("chat") });
         btn.closest(".attach-chip")?.classList.toggle("is-local", locked);
       }
     } finally {

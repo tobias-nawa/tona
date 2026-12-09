@@ -5,6 +5,7 @@
 import { docsApi } from "./api.js";
 import { el } from "./documents-meta.js";
 import { attachDropZone } from "./drop-overlay.js";
+import { onLocaleChange, t } from "./i18n.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -16,6 +17,7 @@ export class DocumentsVersions {
     this.selected = null; // null or FileVersion (historical when !selected.is_current)
     this.open = false;
     this.wire();
+    onLocaleChange(() => this.doc && this.render());
   }
 
   wire() {
@@ -35,8 +37,8 @@ export class DocumentsVersions {
     $("doc-ver-separate")?.addEventListener("click", () => this.resolveCandidate("keep_separate"));
 
     attachDropZone($("doc-detail-main"), {
-      title: "Drop file to upload as new version",
-      subtitle: "Previous version is archived untouched",
+      title: () => t("docs.ver_drop_title"),
+      subtitle: () => t("docs.ver_drop_sub"),
       canDrop: () => Boolean(this.doc),
       onDrop: (files) => {
         if (files?.[0]) this.uploadFile(files[0]);
@@ -103,7 +105,7 @@ export class DocumentsVersions {
     const count = Math.max(1, Number(d.version_count || this.fileVersions.length || 1));
     const cur = this.activeVersion();
     label.textContent = cur ? `v${cur.version_num}/${count}` : `v${count}`;
-    btn.title = count > 1 ? `Version history (${count} versions)` : "Version v1 · Upload new version";
+    btn.title = count > 1 ? t("docs.ver_history_count", { count }) : t("docs.ver_single_title");
     btn.setAttribute("aria-expanded", String(this.open));
     btn.classList.toggle("is-historical", Boolean(cur));
 
@@ -111,7 +113,7 @@ export class DocumentsVersions {
     if (!this.open) return;
 
     const cap = $("doc-version-bar-count");
-    if (cap) cap.textContent = count === 1 ? "1 version" : `${count} versions`;
+    if (cap) cap.textContent = count === 1 ? t("docs.ver_count_one") : t("docs.ver_count_other", { count });
     this.renderList();
     this.renderHistActionBar();
   }
@@ -135,12 +137,12 @@ export class DocumentsVersions {
 
     const left = el("span", "doc-ver-row-left");
     left.append(el("span", "doc-ver-num mono", `v${fv.version_num}`));
-    if (fv.is_current) left.append(el("span", "doc-ver-current", "Current"));
+    if (fv.is_current) left.append(el("span", "doc-ver-current", t("docs.ver_current")));
     const meta = formatVersionMeta(fv);
     if (meta) left.append(el("span", "doc-ver-meta", meta));
     row.append(left);
 
-    const rightText = isSelected ? "Viewing" : fv.orig_name || "";
+    const rightText = isSelected ? t("docs.ver_viewing") : fv.orig_name || "";
     row.append(el("span", isSelected ? "doc-ver-cue is-active" : "doc-ver-cue mono", rightText));
     return row;
   }
@@ -151,8 +153,10 @@ export class DocumentsVersions {
     const cur = this.activeVersion();
     bar.hidden = !cur;
     if (!cur) return;
-    $("doc-ver-viewing-label").textContent = `Viewing v${cur.version_num} · ${cur.orig_name || ""}`.trim();
-    $("doc-ver-download").textContent = `Download v${cur.version_num}`;
+    $("doc-ver-viewing-label").textContent = cur.orig_name
+      ? t("docs.ver_viewing_label", { num: cur.version_num, name: cur.orig_name })
+      : t("docs.ver_viewing_short", { num: cur.version_num });
+    $("doc-ver-download").textContent = t("docs.ver_download_num", { num: cur.version_num });
   }
 
   async uploadFile(file) {
@@ -163,7 +167,7 @@ export class DocumentsVersions {
       const next = res.document?.version_count || (this.doc.version_count || 1) + 1;
       this.selected = null;
       this.open = true;
-      this.cb.onChanged?.({ msg: `Uploaded v${next} (${file.name}).` });
+      this.cb.onChanged?.({ msg: t("docs.ver_toast_uploaded", { num: next, name: file.name }) });
     } catch (err) {
       this.cb.onNotice?.(err.message);
     }
@@ -187,7 +191,7 @@ export class DocumentsVersions {
       const res = await docsApi.restoreVersion(this.doc.id, cur.version_num);
       const next = res.document?.version_count || (this.doc.version_count || 1) + 1;
       this.selected = null;
-      this.cb.onChanged?.({ msg: `Restored v${cur.version_num} as v${next}.` });
+      this.cb.onChanged?.({ msg: t("docs.ver_toast_restored", { from: cur.version_num, to: next }) });
     } catch (err) {
       this.cb.onNotice?.(err.message);
     }
@@ -201,7 +205,7 @@ export class DocumentsVersions {
       const res = await docsApi.splitVersion(this.doc.id, num);
       this.selected = null;
       this.open = false;
-      this.cb.onOpenDoc?.(res.document?.id || this.doc.id, `Split v${num} into its own document.`);
+      this.cb.onOpenDoc?.(res.document?.id || this.doc.id, t("docs.ver_toast_split", { num }));
     } catch (err) {
       this.cb.onNotice?.(err.message);
     }
@@ -215,8 +219,8 @@ export class DocumentsVersions {
       const targetId = res.document?.id || this.doc.id;
       const msg =
         action === "attach"
-          ? `Attached as v${res.document?.version_count || 2}.`
-          : "Kept as separate document.";
+          ? t("docs.ver_toast_attached", { num: res.document?.version_count || 2 })
+          : t("docs.ver_toast_kept_separate");
       this.cb.onOpenDoc?.(targetId, msg);
     } catch (err) {
       this.cb.onNotice?.(err.message);

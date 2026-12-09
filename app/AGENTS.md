@@ -2,6 +2,7 @@
 
 Read the root [AGENTS.md](../AGENTS.md) and [app/README.md](README.md) first. Before editing UI, CSS, or HTML mockups,
 follow the `app-design` skill (`tools/agent_files/app-design.md`) and [docs/app/design-guide.md](../docs/app/design-guide.md).
+Before adding or translating UI strings under `app/locales/`, follow [docs/contribute/localization.md](../docs/contribute/localization.md).
 Before editing agent prompts or tool schemas under `app/internal/agent/` or `app/internal/documents/query_plan.go`,
 follow the `local-tool-design` skill (`tools/agent_files/local-tool-design.md`).
 

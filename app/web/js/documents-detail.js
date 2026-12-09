@@ -3,6 +3,7 @@
 // Read-first document detail inspector: folder breadcrumb popover, overflow menu, attention banner,
 // click-to-edit metadata strip, extracted line items or summary, and page text with search highlighting.
 import { docsApi } from "./api.js";
+import { onLocaleChange, t } from "./i18n.js";
 import { el, focusCitedPage, formatFolderLabel, renderLineItems } from "./documents-meta.js";
 import { DocumentsVersions } from "./documents-versions.js";
 import { DocumentsViewer } from "./documents-viewer.js";
@@ -28,6 +29,7 @@ export class DocumentsDetail {
     });
     this.wire();
     this.wireViewerAndActions();
+    onLocaleChange(() => this.doc && this.render());
   }
 
   wire() {
@@ -108,7 +110,7 @@ export class DocumentsDetail {
     const wrap = $("doc-extracted-wrap");
     if (wrap) wrap.hidden = !this.showExtracted;
     const item = $("doc-act-text");
-    if (item) item.textContent = this.showExtracted ? "Hide extracted text" : "View extracted text";
+    if (item) item.textContent = t(this.showExtracted ? "docs.hide_extracted_text" : "docs.view_extracted_text");
   }
 
   closePopovers() {
@@ -193,8 +195,8 @@ export class DocumentsDetail {
 
   applyAttentionMessage(d, textEl, retryActs) {
     if (d.version_of) {
-      textEl.textContent = `Possible new version of "${d.version_of_title || d.version_of}".`;
-      $("doc-ver-attach").textContent = `Attach as v${d.version_of_next || 2}`;
+      textEl.textContent = t("docs.ver_possible_new", { title: d.version_of_title || d.version_of });
+      $("doc-ver-attach").textContent = t("docs.ver_attach_num", { num: d.version_of_next || 2 });
       $("doc-cand-ver-actions").hidden = false;
       return true;
     }
@@ -214,7 +216,7 @@ export class DocumentsDetail {
       return true;
     }
     if (d.auto_attached_version > 0 && d.auto_attached_version === d.version_count && d.version_count > 1) {
-      textEl.textContent = `Auto-attached as v${d.version_count}. Original v${d.version_count - 1} is archived untouched.`;
+      textEl.textContent = t("docs.ver_auto_attached_detail", { current: d.version_count, previous: d.version_count - 1 });
       $("doc-auto-ver-actions").hidden = false;
       return true;
     }
@@ -260,10 +262,10 @@ export class DocumentsDetail {
     const isManual = (d.doc_type || "").toLowerCase() === "manual";
     const amtText = d.amount ? `${d.amount} ${d.currency || ""}`.trim() : "";
     const fields = [
-      ["Sender", d.sender, false, "doc-f-sender", true],
-      ["Date", d.doc_date, true, "doc-f-date", true],
-      ["Amount", amtText, true, "doc-f-amount", !isManual || Boolean(amtText)],
-      ["Deadline", d.deadline, true, "doc-f-deadline", !isManual || Boolean(d.deadline)],
+      [t("docs.field_sender", null, "Sender"), d.sender, false, "doc-f-sender", true],
+      [t("docs.field_date", null, "Date"), d.doc_date, true, "doc-f-date", true],
+      [t("docs.field_amount", null, "Amount"), amtText, true, "doc-f-amount", !isManual || Boolean(amtText)],
+      [t("docs.field_deadline", null, "Deadline"), d.deadline, true, "doc-f-deadline", !isManual || Boolean(d.deadline)],
     ];
     for (const [label, val, mono, targetId, show] of fields) {
       if (!show) continue;

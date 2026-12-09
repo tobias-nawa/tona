@@ -3,6 +3,7 @@
 // Inline full-pane Reorganize workspace (replaces center + right panes while keeping the live folder tree visible).
 import { docsApi } from "./api.js";
 import { FOLDER_ICON, el, svgIcon } from "./documents-meta.js";
+import { t } from "./i18n.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -40,13 +41,13 @@ export class DocumentsReorg {
   async propose(instruction) {
     this.loading = true;
     this.setBusy(true);
-    $("doc-reorg-note").textContent = "Analyzing your folder structure…";
+    $("doc-reorg-note").textContent = t("docs.reorg_analyzing", null, "Analyzing your folder structure…");
     $("doc-reorg-tree").replaceChildren();
     try {
       this.proposal = await docsApi.reorgPropose(instruction, this.history);
       this.renderProposal();
     } catch (err) {
-      $("doc-reorg-note").textContent = err.message || "Could not generate a reorganization proposal.";
+      $("doc-reorg-note").textContent = err.message || t("docs.reorg_error", null, "Could not generate a reorganization proposal.");
     } finally {
       this.loading = false;
       this.setBusy(false);
@@ -65,11 +66,13 @@ export class DocumentsReorg {
   renderProposal() {
     const prop = this.proposal;
     if (!prop) return;
-    $("doc-reorg-note").textContent = prop.explanation || "Proposed folder tree:";
+    $("doc-reorg-note").textContent = prop.explanation || t("docs.reorg_tree_cap", null, "Proposed folder tree");
     const movesCount = (prop.moves || []).length;
-    $("doc-reorg-cap").textContent = movesCount
-      ? `Proposed folder tree (${movesCount} ${movesCount === 1 ? "document" : "documents"} moved)`
-      : "Proposed folder tree (no files moved; preference saved for future uploads)";
+    $("doc-reorg-cap").textContent = movesCount === 1
+      ? t("docs.reorg_moved_one", null, "Proposed folder tree (1 document moved)")
+      : movesCount > 1
+        ? t("docs.reorg_moved_other", { count: movesCount }, `Proposed folder tree (${movesCount} documents moved)`)
+        : t("docs.reorg_no_moves", null, "Proposed folder tree (no files moved; preference saved for future uploads)");
 
     const hist = $("doc-reorg-history");
     hist.replaceChildren();
@@ -82,7 +85,7 @@ export class DocumentsReorg {
     host.replaceChildren();
     const tree = buildProposedHierarchy(prop.proposed_tree || []);
     if (tree.children.size === 0) {
-      host.append(el("p", "muted", "No shared documents to reorganize yet."));
+      host.append(el("p", "muted", t("docs.reorg_empty", null, "No shared documents to reorganize yet.")));
       return;
     }
     renderProposedNodes(tree, host);
@@ -134,7 +137,7 @@ function renderProposedNodes(node, container) {
     const row = el("div", child.isNew ? "doc-rt-folder is-new" : "doc-rt-folder");
     row.append(svgIcon(FOLDER_ICON), el("span", "", child.name), el("span", "doc-tree-count", String(child.count)));
     if (child.isNew) {
-      row.append(el("span", "doc-rt-badge", "New"));
+      row.append(el("span", "doc-rt-badge", t("docs.reorg_badge_new", null, "New")));
     }
     wrap.append(row);
 
@@ -144,9 +147,9 @@ function renderProposedNodes(node, container) {
       const dr = el("div", d.moved ? "doc-rt-doc is-moved" : "doc-rt-doc");
       dr.append(el("span", "", d.title));
       if (d.moved && d.from) {
-        dr.append(el("span", "doc-rt-from", `from ${d.from}`));
+        dr.append(el("span", "doc-rt-from", t("docs.reorg_from", { folder: d.from }, `from ${d.from}`)));
       } else if (d.moved) {
-        dr.append(el("span", "doc-rt-from", "new location"));
+        dr.append(el("span", "doc-rt-from", t("docs.reorg_new_location", null, "new location")));
       }
       sub.append(dr);
     }

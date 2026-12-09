@@ -65,8 +65,13 @@ def is_german(line: str) -> bool:
     return bool(UMLAUT.search(line)) or len(GERMAN_WORDS.findall(line)) >= 2
 
 
+def is_non_english_locale(rel: str) -> bool:
+    """Non-English XLIFF 2.0 catalogs under app/locales/ hold localized target strings by design."""
+    return rel.startswith("app/locales/") and rel.endswith(".xlf") and rel != "app/locales/en.xlf"
+
+
 def german_lines(rel: str, text: str) -> Iterator[tuple[int, str]]:
-    if rel.startswith(GERMAN_OK_PATHS) or TEST_DIR.match(rel):
+    if rel.startswith(GERMAN_OK_PATHS) or TEST_DIR.match(rel) or is_non_english_locale(rel):
         return
     for n, line in enumerate(text.splitlines(), 1):
         if is_german(URL.sub("", line)):

@@ -4,11 +4,14 @@
 // Strict CSP: zero inline styles, zero innerHTML; all DOM nodes built with createElement and textContent.
 import { docsApi } from "./api.js";
 import { el, formatFolderLabel } from "./documents-meta.js";
+import { onLocaleChange, t } from "./i18n.js";
 
 const $ = (id) => document.getElementById(id);
 const ZOOM_STEPS = [75, 100, 125, 150, 175, 200];
 const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "webp"]);
 const KV_RE = /^([A-Za-z][A-Za-z0-9 _-]{1,24}):\s+(.+)$/;
+const HEADING_STRIP_RE = new RegExp("^#+\\s*");
+const HEADING_MATCH_RE = new RegExp("^(#{1,3})\\s+(.+)$");
 
 export class DocumentsViewer {
   constructor(cb) {
@@ -20,6 +23,7 @@ export class DocumentsViewer {
     this.mode = "reader"; // "pdf" | "image" | "reader"
     this.returnFocus = null;
     this.wire();
+    onLocaleChange(() => this.isOpen() && this.renderViewer());
   }
 
   wire() {
@@ -68,7 +72,7 @@ export class DocumentsViewer {
       imgWrap.hidden = false;
       paper.hidden = true;
       img.dataset.docId = targetKey;
-      img.alt = `${viewDoc.title || viewDoc.orig_name} — Page 1 preview`;
+      img.alt = t("docs.preview_page1_named_alt", { name: viewDoc.title || viewDoc.orig_name });
       img.src =
         version && !version.is_current
           ? docsApi.versionPreviewUrl(doc.id, version.version_num, 1)
@@ -154,7 +158,7 @@ export class DocumentsViewer {
     const showPaging = this.mode !== "image" && total > 1;
     $("doc-vw-page-group").hidden = !showPaging;
     $("doc-vw-page-sep").hidden = !showPaging;
-    $("doc-vw-page-label").textContent = `Page ${this.page} of ${total}`;
+    $("doc-vw-page-label").textContent = t("docs.viewer_page_of", { page: this.page, total });
     $("doc-vw-prev").disabled = this.page <= 1;
     $("doc-vw-next").disabled = this.page >= total;
     this.setZoom(this.zoom);
@@ -166,7 +170,7 @@ export class DocumentsViewer {
       const url = this.version
         ? docsApi.versionPreviewUrl(d.id, this.version.version_num, this.page)
         : docsApi.pageUrl(d.id, this.page, d.version_count || 1);
-      this.renderRasterPage(url, `${viewDoc.title || viewDoc.orig_name} — Page ${this.page} of ${total}`);
+      this.renderRasterPage(url, t("docs.viewer_page_named_alt", { name: viewDoc.title || viewDoc.orig_name, page: this.page, total }));
     } else if (this.mode === "image") {
       const url = this.version
         ? docsApi.versionPreviewUrl(d.id, this.version.version_num, 1)
@@ -296,9 +300,8 @@ function viewerModeFor(doc) {
 function previewMetaLabel(doc, version = null) {
   const fmt = docExtLabel(doc);
   const verPrefix = version && !version.is_current ? `v${version.version_num} · ` : "";
-  if (IMAGE_EXTS.has(docExt(doc))) return `${verPrefix}Image · ${fmt}`;
-  const total = totalPagesOf(doc);
-  return total === 1 ? `${verPrefix}Page 1 of 1 · ${fmt}` : `${verPrefix}Page 1 of ${total} · ${fmt}`;
+  if (IMAGE_EXTS.has(docExt(doc))) return verPrefix + t("docs.preview_image_meta", { format: fmt });
+  return verPrefix + t("docs.preview_page_meta", { total: totalPagesOf(doc), format: fmt });
 }
 
 function pageTextAt(doc, pageNum) {
@@ -313,7 +316,7 @@ function renderPaperCard(container, doc, pageNum, compact) {
   const top = el("div", "doc-paper-top");
   const col = el("div", "doc-paper-meta-col");
   col.append(
-    el("span", "doc-paper-brand", doc.sender || doc.title || "Document"),
+    el("span", "doc-paper-brand", doc.sender || doc.title || t("docs.document")),
     el("span", "doc-paper-file", doc.orig_name || ""),
   );
   top.append(col, el("span", "doc-paper-tag", docExtLabel(doc)));
@@ -322,7 +325,7 @@ function renderPaperCard(container, doc, pageNum, compact) {
   const body = el("div", "doc-paper-body");
   const text = pageTextAt(doc, pageNum).trim();
   if (!text) {
-    body.append(el("p", "doc-paper-p", doc.summary || doc.error_reason || "No preview text extracted yet."));
+    body.append(el("p", "doc-paper-p", doc.summary || doc.error_reason || t("docs.preview_no_text")));
   } else {
     appendCompactPreviewBlocks(body, text, compact ? 5 : 16);
   }
@@ -333,7 +336,7 @@ function appendCompactPreviewBlocks(body, text, maxLines) {
   const lines = text.split("\n").map((l) => l.trim()).filter(Boolean).slice(0, maxLines);
   for (const line of lines) {
     if (line.startsWith("#")) {
-      body.append(el("p", "doc-paper-h", line.replace(/^#+\s*/, "")));
+      body.append(el("p", "doc-paper-h", line.replace(HEADING_STRIP_RE, "")));
       continue;
     }
     const kv = KV_RE.exec(line);
@@ -355,13 +358,13 @@ function renderFormattedReader(container, doc, pageNum) {
     el("span", "doc-paper-brand", doc.title || doc.orig_name),
     el("span", "doc-paper-file", doc.orig_name || ""),
   );
-  const badge = totalPagesOf(doc) > 1 ? `Page ${pageNum} of ${totalPagesOf(doc)}` : docExtLabel(doc);
+  const badge = totalPagesOf(doc) > 1 ? t("docs.viewer_page_of", { page: pageNum, total: totalPagesOf(doc) }) : docExtLabel(doc);
   top.append(col, el("span", "doc-paper-tag", badge));
   container.append(top);
 
   const text = pageTextAt(doc, pageNum).trim();
   if (!text) {
-    container.append(el("p", "", doc.summary || doc.error_reason || "No readable content extracted for this page."));
+    container.append(el("p", "", doc.summary || doc.error_reason || t("docs.viewer_no_content")));
     return;
   }
   appendReaderBlocks(container, text);
@@ -377,9 +380,9 @@ function appendReaderBlocks(container, text) {
       continue;
     }
     if (line.startsWith("#")) {
-      const m = /^(#{1,3})\s+(.+)$/.exec(line);
+      const m = HEADING_MATCH_RE.exec(line);
       const tag = m ? `h${m[1].length}` : "h2";
-      container.append(el(tag, "", m ? m[2] : line.replace(/^#+\s*/, "")));
+      container.append(el(tag, "", m ? m[2] : line.replace(HEADING_STRIP_RE, "")));
       i++;
       continue;
     }

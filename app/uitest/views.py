@@ -19,6 +19,8 @@ from documents_views import DOCUMENTS
 from dropzone_views import DROPZONE
 from harness import Checker, expect, settle, shot, wait_until
 from history_views import HISTORY
+from i18n_audit import I18N_AUDIT
+from i18n_views import I18N
 from knowledge_views import KNOWLEDGE
 from live_views import LIVE
 from scheduled_jobs_views import SCHEDULED_JOBS
@@ -466,4 +468,6 @@ ALL = [
     *DEVICES,
     *TODOS,
     *BACKUP,
+    *I18N,
+    *I18N_AUDIT,
 ]

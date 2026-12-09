@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Per-message 1-click actions (Copy, Save to notes, Regenerate, Edit, Scope lock) and SVG icon builders (strict CSP, DOM only).
+import { t } from "./i18n.js";
 import { scopeActionButton } from "./scope.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -75,38 +76,38 @@ export function assistantActions(text, opts = {}) {
   const row = document.createElement("div");
   row.className = "msg-acts";
   row.append(
-    actionButton(ICONS.copy, "Copy answer", (_btn, label) => {
-      copyText(text).then(() => flashLabel(label, "Copied")).catch(() => null);
+    actionButton(ICONS.copy, t("chat.copy_answer", null, "Copy answer"), (_btn, label) => {
+      copyText(text).then(() => flashLabel(label, t("common.copied", null, "Copied"))).catch(() => null);
     }),
   );
   if (onSaveNote) {
     row.append(
-      actionButton(ICONS.note, "Save to notes", async (btn, label) => {
+      actionButton(ICONS.note, t("chat.save_to_notes", null, "Save to notes"), async (btn, label) => {
         btn.disabled = true;
         const ok = await onSaveNote(text);
         btn.disabled = false;
         if (ok) {
-          flashLabel(label, "Saved", 1800);
+          flashLabel(label, t("common.saved", null, "Saved"), 1800);
         }
       }),
     );
   }
   if (canRegenerate && onRegenerate) {
     row.append(
-      actionButton(ICONS.retry, "Regenerate", () => onRegenerate()),
+      actionButton(ICONS.retry, t("chat.regenerate", null, "Regenerate"), () => onRegenerate()),
     );
   }
   if (onToggleScope) {
     row.append(scopeActionButton(scope, onToggleScope));
   }
   if (onSendCanvas) {
-    const btn = actionButton(ICONS.canvas, "Send to canvas", async (b, label) => {
+    const btn = actionButton(ICONS.canvas, t("chat.send_to_canvas", null, "Send to canvas"), async (b, label) => {
       b.disabled = true;
       const ok = await onSendCanvas(text);
       b.disabled = false;
       if (ok) {
         b.classList.add("is-flashing");
-        flashLabel(label, "Sent to canvas", 1800);
+        flashLabel(label, t("chat.sent_to_canvas", null, "Sent to canvas"), 1800);
         clearTimeout(b._canvasFlash);
         b._canvasFlash = setTimeout(() => b.classList.remove("is-flashing"), 1850);
       }
@@ -125,7 +126,7 @@ export function userActions(text, onEdit, opts = {}) {
     row.append(scopeActionButton(opts.scope || "", opts.onToggleScope));
   }
   if (onEdit) {
-    row.append(actionButton(ICONS.edit, "Reuse prompt", () => onEdit(text)));
+    row.append(actionButton(ICONS.edit, t("chat.reuse_prompt", null, "Reuse prompt"), () => onEdit(text)));
   }
   return row;
 }
@@ -141,11 +142,15 @@ export function welcomeScreen() {
   li.className = "welcome";
   const h = document.createElement("h3");
   h.className = "welcome-title";
-  h.textContent = "What are you working on?";
+  h.textContent = t("chat.welcome_title", null, "What are you working on?");
   const p = document.createElement("p");
   p.className = "welcome-sub";
   const shortcut = isApplePlatform() ? "\u2318K" : "Ctrl K";
-  p.textContent = `Attach PDFs, images, spreadsheets, or audio, or press ${shortcut} to search.`;
+  p.textContent = t(
+    "chat.welcome_sub",
+    { shortcut },
+    `Attach PDFs, images, spreadsheets, or audio, or press ${shortcut} to search.`,
+  );
   li.append(h, p);
   return li;
 }

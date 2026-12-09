@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Quiet model switcher inside the composer footer: backed by GET /api/models and POST /api/models/use.
 import { ApiError, modelsApi } from "./api.js";
+import { onLocaleChange, t } from "./i18n.js";
 import { choose } from "./notes-dialogs.js";
 
 const $ = (id) => document.getElementById(id);
@@ -39,6 +40,7 @@ export class ModelSwitcher {
     this.loaded = false;
     this.timer = null;
     this.wire();
+    onLocaleChange(() => this.paint());
   }
 
   wire() {
@@ -76,13 +78,13 @@ export class ModelSwitcher {
 
   paint() {
     if (this.switching) {
-      this.label.textContent = "Switching...";
+      this.label.textContent = t("chat.switching_model", null, "Switching...");
       this.btn.disabled = true;
       this.btn.classList.remove("has-models");
       return;
     }
     if (!this.active) {
-      this.label.textContent = "No model";
+      this.label.textContent = t("chat.no_model", null, "No model");
       this.btn.disabled = true;
       this.btn.classList.remove("has-models");
       this.close();
@@ -177,8 +179,9 @@ export class ModelSwitcher {
     if (!dlg || !msg) {
       return;
     }
-    const proj = info.coding_project ? ` on ${info.coding_project}` : "";
-    msg.textContent = `A coding agent is active${proj}. Wait for it to finish, or switch now?`;
+    msg.textContent = info.coding_project
+      ? t("chat.switch_model_body_project", { project: info.coding_project })
+      : t("chat.switch_model_body");
     const yes = await choose(dlg, { "switch-confirm-ok": true, "switch-confirm-cancel": false });
     if (yes) {
       await this.choose(model, true);
@@ -197,7 +200,7 @@ export class ModelSwitcher {
         } else {
           this.switching = false;
           this.paint();
-          this.onError?.(job.message || "Could not switch models.");
+          this.onError?.(job.message || t("error.switch_models", null, "Could not switch models."));
         }
       } catch (err) {
         this.switching = false;

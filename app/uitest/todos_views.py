@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-from harness import expect, wait_until
+from harness import expect, settle, wait_until
 
 WAIT = 15000
 
@@ -224,7 +224,7 @@ def test_todos_plan_and_wcag_contrast(env) -> None:
 
     # Dark mode WCAG contrast check on 2-column list.
     page.evaluate("document.documentElement.dataset.theme = 'dark'")
-    page.wait_for_timeout(50)
+    settle(0.15)
     dark_fails = page.evaluate(WCAG_TODOS_JS)
     expect(not dark_fails, f"Dark mode WCAG contrast < 4.5:1: {dark_fails}")
 

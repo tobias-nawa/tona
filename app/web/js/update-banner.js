@@ -3,6 +3,7 @@
 // Classic dismissible top update banner backed by GET /api/update-status (zero network calls, strict CSP).
 import { api } from "./api.js";
 import { copyText } from "./chat-actions.js";
+import { onLocaleChange, t } from "./i18n.js";
 
 const $ = (id) => document.getElementById(id);
 const DISMISS_KEY = "tona_update_dismissed";
@@ -18,6 +19,11 @@ export class UpdateBanner {
     this.command = "tona update";
     this.copyTimer = null;
     this.wire();
+    onLocaleChange(() => {
+      if (this.version && this.verEl) {
+        this.verEl.textContent = t("update.available", { version: this.version });
+      }
+    });
   }
 
   wire() {
@@ -51,7 +57,7 @@ export class UpdateBanner {
     }
     this.version = status.version;
     this.command = status.command || "tona update";
-    this.verEl.textContent = `Update available: v${this.version}`;
+    this.verEl.textContent = t("update.available", { version: this.version }, `Update available: v${this.version}`);
     this.cmdEl.textContent = this.command;
     this.el.hidden = false;
   }
@@ -62,10 +68,10 @@ export class UpdateBanner {
         if (!this.copyBtn) {
           return;
         }
-        this.copyBtn.textContent = "Copied";
+        this.copyBtn.textContent = t("common.copied", null, "Copied");
         clearTimeout(this.copyTimer);
         this.copyTimer = setTimeout(() => {
-          this.copyBtn.textContent = "Copy";
+          this.copyBtn.textContent = t("common.copy", null, "Copy");
         }, 1400);
       })
       .catch(() => null);

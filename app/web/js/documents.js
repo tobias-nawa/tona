@@ -16,6 +16,7 @@ import {
   svgIcon,
 } from "./documents-meta.js";
 import { DocumentsReorg } from "./documents-reorg.js";
+import { onLocaleChange, t } from "./i18n.js";
 import { attachDropZone } from "./drop-overlay.js";
 
 const $ = (id) => document.getElementById(id);
@@ -66,6 +67,7 @@ export class Documents {
       onNotice: (msg) => this.notice(msg),
     });
     this.wire();
+    onLocaleChange(() => this.loaded && this.render());
   }
 
   wire() {
@@ -306,17 +308,17 @@ export class Documents {
     const titleEl = $("doc-list-title");
     const subEl = $("doc-list-sub");
     if (this.view === "deadlines") {
-      titleEl.textContent = "Deadlines";
-      subEl.textContent = `${visible.length} upcoming deadlines across all folders`;
+      titleEl.textContent = t("docs.deadlines", null, "Deadlines");
+      subEl.textContent = t("docs.sub_deadlines", { count: visible.length });
     } else if (this.view === "attention") {
-      titleEl.textContent = "Needs attention";
-      subEl.textContent = "Duplicates, unreadable scans, or sum mismatches";
+      titleEl.textContent = t("docs.needs_attention", null, "Needs attention");
+      subEl.textContent = t("docs.sub_attention");
     } else if (this.view === "folder" && this.folder) {
       titleEl.textContent = formatFolderLabel(this.folder);
-      subEl.textContent = `${visible.length} ${visible.length === 1 ? "document" : "documents"} in this folder`;
+      subEl.textContent = t(visible.length === 1 ? "docs.sub_folder_one" : "docs.sub_folder_other", { count: visible.length });
     } else {
-      titleEl.textContent = "All documents";
-      subEl.textContent = `${visible.length} ${visible.length === 1 ? "document" : "documents"} · sorted automatically`;
+      titleEl.textContent = t("docs.all_documents", null, "All documents");
+      subEl.textContent = t(visible.length === 1 ? "docs.sub_all_one" : "docs.sub_all_other", { count: visible.length });
     }
     $("doc-export-ics").hidden = this.view !== "deadlines";
   }
@@ -327,9 +329,7 @@ export class Documents {
     const visible = this.visibleDocs();
     $("doc-list-empty").hidden = visible.length > 0;
     if (!visible.length) {
-      $("doc-list-empty").textContent = this.filter
-        ? "No matching documents in this view."
-        : "No documents in this view yet. Drop files here or click Add document.";
+      $("doc-list-empty").textContent = t(this.filter ? "docs.list_empty_filter" : "docs.list_empty");
       return;
     }
     for (const d of visible) {
@@ -458,7 +458,7 @@ export class Documents {
       if (lastDoc) {
         await this.open(lastDoc.id, false);
         if (autoAttached) {
-          this.showToast(`Auto-attached as v${lastDoc.version_count || 2}.`);
+          this.showToast(t("docs.ver_auto_attached_toast", { num: lastDoc.version_count || 2 }));
         } else if (docNeedsAttention(lastDoc)) {
           this.showToast(`Added "${lastDoc.title || lastDoc.orig_name}" to Needs attention.`);
         } else {

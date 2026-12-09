@@ -8,6 +8,7 @@ import { CompactRecovery, compactDivider } from "./chat-compact.js";
 import { MessageQueue } from "./chat-queue.js";
 import { messageNode, noteNameFrom, ranLine } from "./chat-render.js";
 import { ComposerAttachments } from "./composer-attach.js";
+import { onLocaleChange, t } from "./i18n.js";
 import { buildModelCard } from "./model-card.js";
 import { buildWebApprovalCard, decorateAutoRanLine } from "./web-approval.js";
 import { buildScheduleApprovalCard } from "./scheduled-approval.js";
@@ -53,6 +54,7 @@ export class ChatView {
     });
     this.compacting = false;
     this.wire();
+    onLocaleChange(() => { if (!this.activeChatId) { $("chat-title").textContent = t("nav.new_chat"); this.list.querySelector(".welcome")?.replaceWith(welcomeScreen()); } });
   }
 
   wire() {
@@ -221,7 +223,7 @@ export class ChatView {
       this.lastUserAttachments = [];
       this.activeChatId = nextId;
     }
-    this.chatTitle = chat ? chat.title : "New chat";
+    this.chatTitle = chat ? chat.title : t("nav.new_chat", null, "New chat");
     $("chat-title").textContent = this.chatTitle;
     $("rename").disabled = !chat;
     $("delete").disabled = !chat;

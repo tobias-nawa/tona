@@ -49,7 +49,7 @@ def test_devices_loopback_and_qr_pairing(env) -> None:
     lan_fx = Fixture(fixture_binary(), extra_args=["-lan-test"])
     browser = env.ctx.browser
     size = {"width": 400, "height": 800} if env.phone else {"width": 1280, "height": 800}
-    desk_ctx = browser.new_context(viewport=size, color_scheme="light", reduced_motion="reduce")
+    desk_ctx = browser.new_context(viewport=size, color_scheme="light", reduced_motion="reduce", locale="en-US")
     phone_ctx = browser.new_context(viewport={"width": 400, "height": 800}, color_scheme="light")
     replay_ctx = browser.new_context(viewport={"width": 400, "height": 800}, color_scheme="light")
     try:

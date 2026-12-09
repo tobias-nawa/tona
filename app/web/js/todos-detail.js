@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Right editorial detail pane for Workspace Todos: Due/List popovers, source jump, inline Steps, and task AI dock.
 import { todosApi } from "./api.js";
+import { onLocaleChange, t as tr } from "./i18n.js";
 
 const $ = (id) => document.getElementById(id);
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -28,10 +29,10 @@ export function makeListIconSvg() {
 }
 
 const DUE_OPTIONS = [
-  ["today", "Today"],
-  ["tomorrow", "Tomorrow"],
-  ["week", "Next week"],
-  ["none", "No due date"],
+  ["today", "todos.today"],
+  ["tomorrow", "todos.tomorrow"],
+  ["week", "todos.next_week"],
+  ["none", "todos.no_due_date"],
 ];
 
 export class TodoDetail {
@@ -42,6 +43,9 @@ export class TodoDetail {
     this.chats = new Map();
     this.askAbort = null;
     this.wire();
+    onLocaleChange(() => {
+      if (this.current) this.render(this.current, this.lists);
+    });
   }
 
   wire() {
@@ -89,9 +93,9 @@ export class TodoDetail {
       titleEl.value = t.title || "";
     }
     this.growTitle();
-    $("todo-due-trigger-text").textContent = t.due_label || "Set due date";
+    $("todo-due-trigger-text").textContent = t.due_label || tr("todos.set_due_date");
     $("todo-due-trigger").classList.toggle("is-overdue", t.due_bucket === "overdue");
-    $("todo-list-trigger-text").textContent = t.list_name || "List";
+    $("todo-list-trigger-text").textContent = t.list_name || tr("todos.list_label");
     this.renderOrigin(t);
     this.renderSubtasks(t);
     this.renderChat(t.id);
@@ -113,10 +117,10 @@ export class TodoDetail {
     $("todo-origin-label").textContent = t.source_label || "";
     const jump = $("todo-origin-jump");
     if (t.source_kind === "note") {
-      jump.textContent = "Open note \u2192";
+      jump.textContent = tr("todos.open_note");
       jump.hidden = false;
     } else if (t.source_kind === "doc") {
-      jump.textContent = "Open document \u2192";
+      jump.textContent = tr("todos.open_document");
       jump.hidden = false;
     } else {
       jump.hidden = true;
@@ -136,7 +140,7 @@ export class TodoDetail {
       chk.className = "todo-chk";
       chk.setAttribute("role", "checkbox");
       chk.setAttribute("aria-checked", String(Boolean(st.done)));
-      chk.setAttribute("aria-label", st.done ? "Mark step open" : "Mark step done");
+      chk.setAttribute("aria-label", tr(st.done ? "todos.mark_step_open_aria" : "todos.mark_step_done_aria"));
       if (st.done) chk.append(makeCheckSvg());
       chk.addEventListener("click", () => this.toggleSubtask(idx));
       const label = document.createElement("span");
@@ -177,12 +181,12 @@ export class TodoDetail {
     this.closePopovers();
     if (!open || !this.current) return;
     pop.replaceChildren();
-    for (const [bucket, label] of DUE_OPTIONS) {
+    for (const [bucket, key] of DUE_OPTIONS) {
       const b = document.createElement("button");
       b.type = "button";
       b.className = `todo-pop-item${this.current.due_bucket === bucket ? " is-active" : ""}`;
       b.setAttribute("role", "menuitem");
-      b.textContent = label;
+      b.textContent = tr(key);
       b.addEventListener("click", () => {
         this.closePopovers();
         this.cb.onPatch(this.current.id, { due_bucket: bucket });
@@ -206,7 +210,7 @@ export class TodoDetail {
       b.type = "button";
       b.className = `todo-pop-item${(this.current.list_name || "") === name ? " is-active" : ""}`;
       b.setAttribute("role", "menuitem");
-      b.textContent = name || "No list";
+      b.textContent = name || tr("todos.no_list");
       b.addEventListener("click", () => {
         this.closePopovers();
         this.cb.onPatch(this.current.id, { list_name: name });
@@ -256,7 +260,7 @@ export class TodoDetail {
       { role: "user", content: m.q },
       { role: "assistant", content: m.a },
     ]);
-    const entry = { q, a: "Thinking\u2026" };
+    const entry = { q, a: tr("common.thinking") };
     const list = [...(this.chats.get(todoId) || []), entry];
     this.chats.set(todoId, list);
     this.renderChat(todoId);
@@ -276,7 +280,7 @@ export class TodoDetail {
       });
     } catch (err) {
       if (err.name === "AbortError") return;
-      entry.a = err.message || "Could not reach the Tona engine.";
+      entry.a = err.message || tr("todos.error_engine");
       if (this.current?.id === todoId) this.renderChat(todoId);
     }
   }
