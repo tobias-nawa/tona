@@ -28,7 +28,7 @@ class AndroidSecurityAuditTest {
     // TONA-2026-12-A2-002: Reject file:// URIs, own-app authorities, and oversized share streams.
     @Test
     fun shareUriValidatorRejectsFileUrisOwnAuthorityAndOversizedStreams() {
-        val ownPkg = "dev.tona.mobile"
+        val ownPkg = "com.tobiasnawa.tona.mobile"
         assertFalse(ShareUriValidator.isAllowedUri("file", "", ownPkg))
         assertFalse(ShareUriValidator.isAllowedUri("file", null, ownPkg))
         assertFalse(ShareUriValidator.isAllowedUri("http", "example.com", ownPkg))

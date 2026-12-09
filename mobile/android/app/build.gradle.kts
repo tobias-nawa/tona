@@ -12,7 +12,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "dev.tona.mobile"
+        applicationId = "com.tobiasnawa.tona.mobile"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
