@@ -74,12 +74,7 @@ public struct NoteDetailView: View {
                             .clipShape(RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous))
                             .accessibilityIdentifier("note.editor")
                     } else {
-                        Text(bodyText)
-                            .font(.system(size: 14.5))
-                            .lineSpacing(5)
-                            .foregroundStyle(palette.inkBody)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        MarkdownBodyView(markdown: bodyText, palette: palette)
                     }
                 }
                 .padding(16)

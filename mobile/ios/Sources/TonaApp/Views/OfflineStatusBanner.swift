@@ -31,9 +31,9 @@ public struct OfflineStatusBanner: View {
     public var body: some View {
         let palette = TonaPalette.forScheme(scheme)
         HStack(spacing: 8) {
-            Rectangle()
+            Capsule()
                 .fill(accentBarColor(palette: palette))
-                .frame(width: 3)
+                .frame(width: 3, height: 18)
 
             statusIcon(palette: palette)
 
@@ -53,8 +53,10 @@ public struct OfflineStatusBanner: View {
                     .accessibilityIdentifier("offline.banner.syncNow")
             }
         }
+        .padding(.leading, 8)
         .padding(.trailing, 12)
         .padding(.vertical, 8)
+        .fixedSize(horizontal: false, vertical: true)
         .background(palette.surface)
         .clipShape(RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous))
         .padding(.horizontal, 16)
