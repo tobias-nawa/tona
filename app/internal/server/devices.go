@@ -12,6 +12,15 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/qr"
 )
 
+// API compatibility handshake advertised by GET /api/devices/info so mobile and desktop clients
+// can detect version skew and supported features cleanly (#710).
+const (
+	APIVersion   = 1
+	MinClientAPI = 1
+)
+
+var apiCapabilities = []string{"sync_v1", "device_tokens_v1", "backup_v1"}
+
 type authRequest struct {
 	Token       string `json:"token"`
 	DeviceToken string `json:"device_token,omitempty"`
@@ -203,6 +212,9 @@ func (s *api) devicesInfo(w http.ResponseWriter, _ *http.Request) {
 		"public_url":      s.cfg.PublicURL,
 		"active_sessions": s.sessions.count(),
 		"paired_devices":  pairedCount,
+		"api_version":     APIVersion,
+		"min_client_api":  MinClientAPI,
+		"capabilities":    apiCapabilities,
 	})
 }
 

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -178,10 +179,13 @@ func TestDevicesInfoAndPairCreate(t *testing.T) {
 		t.Fatalf("GET /api/devices/info: %d %s", infoRes.Code, infoRes.Body)
 	}
 	var info struct {
-		LANEnabled     bool   `json:"lan_enabled"`
-		HTTPS          bool   `json:"https"`
-		BaseURL        string `json:"base_url"`
-		ActiveSessions int    `json:"active_sessions"`
+		LANEnabled     bool     `json:"lan_enabled"`
+		HTTPS          bool     `json:"https"`
+		BaseURL        string   `json:"base_url"`
+		ActiveSessions int      `json:"active_sessions"`
+		APIVersion     int      `json:"api_version"`
+		MinClientAPI   int      `json:"min_client_api"`
+		Capabilities   []string `json:"capabilities"`
 	}
 	if err := json.Unmarshal(infoRes.Body.Bytes(), &info); err != nil {
 		t.Fatal(err)
@@ -192,6 +196,7 @@ func TestDevicesInfoAndPairCreate(t *testing.T) {
 	if info.BaseURL != "http://192.168.1.50:"+testPort {
 		t.Fatalf("base_url = %q", info.BaseURL)
 	}
+	assertDevicesAPICapabilities(t, info.APIVersion, info.MinClientAPI, info.Capabilities)
 
 	pairRes := f.do(t, f.api(http.MethodPost, "/api/pair/create", `{}`))
 	if pairRes.Code != http.StatusOK {
@@ -211,6 +216,18 @@ func TestDevicesInfoAndPairCreate(t *testing.T) {
 	}
 	if pair.ExpiresInSeconds != 300 || pair.QRSize < 21 || len(pair.Modules) != pair.QRSize {
 		t.Fatalf("unexpected QR payload: size=%d rows=%d exp=%d", pair.QRSize, len(pair.Modules), pair.ExpiresInSeconds)
+	}
+}
+
+func assertDevicesAPICapabilities(t *testing.T, apiVer, minClient int, caps []string) {
+	t.Helper()
+	if apiVer != 1 || minClient != 1 {
+		t.Fatalf("api_version=%d min_client_api=%d, want 1/1", apiVer, minClient)
+	}
+	for _, want := range []string{"sync_v1", "device_tokens_v1", "backup_v1"} {
+		if !slices.Contains(caps, want) {
+			t.Errorf("capabilities %v missing %q", caps, want)
+		}
 	}
 }
 
