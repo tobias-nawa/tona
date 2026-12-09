@@ -23,11 +23,11 @@ import (
 // Objective size ceilings with ~15-20% headroom above the current baseline (tools/agent_files/local-tool-design.md).
 // Update these only alongside a measured tool-calling eval (`just test-app-tools`).
 const (
-	maxChatSystemBytes  = 1700  // #611 baseline: 1437 bytes; #631: 1660 bytes
+	maxChatSystemBytes  = 1700  // #611 baseline: 1437 bytes; #631: 1660 bytes; #688 weekday: 1671 bytes
 	maxNotesSystemBytes = 700   // #611 baseline: 594 bytes (+17.8%)
-	maxChatToolCount    = 32    // #611 (18) + #641 (1) + #640 (1) + #631 (7) + #637 todo tools (3) = 30
+	maxChatToolCount    = 32    // #611 (18) + #641 (1) + #640 (1) + #631 (7) + #637 (3) + #688 (1) = 31
 	maxNotesToolCount   = 12    // #611 (10) + #631 attach_source_to_page (1) = 11
-	maxChatToolsBytes   = 15500 // 30 chat tools (~14.5 KB)
+	maxChatToolsBytes   = 15500 // 31 chat tools (~15.0 KB)
 	maxNotesToolsBytes  = 3100  // 11 notes tools: 2794 bytes (+11.0%)
 	maxToolDescChars    = 125   // #611 baseline: 106 chars (query_documents, +17.9%)
 	maxParamDescChars   = 98    // #611 baseline: 82 chars (schedule.when, +19.5%)

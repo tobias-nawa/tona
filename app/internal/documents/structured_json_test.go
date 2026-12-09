@@ -39,7 +39,7 @@ func TestStructuredJSONMigrationAndPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rawDB.Exec(`ALTER TABLE documents DROP COLUMN structured_json`); err != nil {
+	if _, err := rawDB.Exec(`ALTER TABLE documents DROP COLUMN structured_json; PRAGMA user_version = 0;`); err != nil {
 		t.Fatal(err)
 	}
 	_ = rawDB.Close()

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tobias-nawa/tona/app/internal/migrate"
 	_ "modernc.org/sqlite" // pure-Go SQLite driver already pinned in app/go.mod
 )
 
@@ -172,12 +173,25 @@ func Open(dbPath string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schemaSQL); err != nil {
+	if err := migrate.Run(db, dbPath, schemaSteps()); err != nil {
 		_ = db.Close()
-		return nil, fmt.Errorf("init batch_jobs schema: %w", err)
+		return nil, fmt.Errorf("batch_jobs schema: %w", err)
 	}
 	chmodOwnerOnlyDB(dbPath)
 	return &Store{db: db}, nil
+}
+
+func schemaSteps() []migrate.Step {
+	return []migrate.Step{
+		{
+			Version: 1,
+			Name:    "initial_batchjobs_schema",
+			Up: func(tx *sql.Tx) error {
+				_, err := tx.Exec(schemaSQL)
+				return err
+			},
+		},
+	}
 }
 
 func chmodOwnerOnlyDB(dbPath string) {

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/tobias-nawa/tona/app/internal/migrate"
 	_ "modernc.org/sqlite" // pure-Go SQLite driver pinned in app/go.mod
 )
 
@@ -217,9 +218,9 @@ func Open(dbPath string) (*Store, error) {
 		return nil, fmt.Errorf("open knowledge db: %w", err)
 	}
 	db.SetMaxOpenConns(1)
-	if err := migrate(db); err != nil {
+	if err := migrate.Run(db, abs, schemaSteps()); err != nil {
 		_ = db.Close()
-		return nil, err
+		return nil, fmt.Errorf("knowledge schema: %w", err)
 	}
 	chmodOwnerOnly(abs)
 	return &Store{path: abs, db: db}, nil
@@ -256,22 +257,17 @@ func buildDSN(abs string) string {
 	return (&url.URL{Scheme: "file", Path: p, RawQuery: q.Encode()}).String()
 }
 
-func migrate(db *sql.DB) error {
-	var v int
-	if err := db.QueryRow("PRAGMA user_version").Scan(&v); err != nil {
-		return fmt.Errorf("knowledge schema version: %w", err)
+func schemaSteps() []migrate.Step {
+	return []migrate.Step{
+		{
+			Version: 1,
+			Name:    "initial_knowledge_schema",
+			Up: func(tx *sql.Tx) error {
+				_, err := tx.Exec(schemaDDL)
+				return err
+			},
+		},
 	}
-	if v == schemaVersion {
-		return nil
-	}
-	if v > schemaVersion {
-		return fmt.Errorf("knowledge schema version %d is newer than supported %d", v, schemaVersion)
-	}
-	if _, err := db.Exec(schemaDDL); err != nil {
-		return fmt.Errorf("init knowledge schema: %w", err)
-	}
-	_, err := db.Exec(fmt.Sprintf("PRAGMA user_version = %d", schemaVersion))
-	return err
 }
 
 func chmodOwnerOnly(dbPath string) {

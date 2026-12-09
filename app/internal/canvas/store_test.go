@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -225,7 +226,7 @@ func TestIDsAndFiles(t *testing.T) {
 		}
 	}
 	info, err := os.Stat(filepath.Join(dir, chat+".json"))
-	if err != nil || info.Mode().Perm() != 0o600 {
+	if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) {
 		t.Errorf("file: %v %v", info, err)
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 1 {

@@ -83,7 +83,7 @@ func TestChatSystemPromptAndNotesPrompt(t *testing.T) {
 	fixed := time.Date(2026, 12, 8, 16, 45, 59, 0, time.UTC)
 	got := chatSystemAt(fixed)
 	for _, want := range []string{
-		"Current date: 2026-12-08 (UTC).",
+		"Current date: Tuesday, 2026-12-08 (UTC).",
 		"Always reply in the user's language.",
 		"lacks a required detail (such as location or timeframe)",
 		"code snippets in chat",
@@ -120,7 +120,7 @@ func TestToolSchemasAreLeanAndHideHostInternals(t *testing.T) {
 	c := &Canvas{Documents: &documents.Store{}, Web: &websearch.Service{}, Schedule: &schedule.Store{}, Notes: &notes.Store{}, Sources: &sources.Store{}}
 	chatTools := c.Tools()
 	notesTools := Tools()
-	if len(chatTools) != 27 || len(notesTools) != 11 {
+	if len(chatTools) != 28 || len(notesTools) != 11 {
 		t.Fatalf("tool counts changed: chat=%d notes=%d", len(chatTools), len(notesTools))
 	}
 	chatBytes := checkToolSet(t, "chat", chatTools)
@@ -131,7 +131,7 @@ func TestToolSchemasAreLeanAndHideHostInternals(t *testing.T) {
 	if notesBytes > 2800 {
 		t.Errorf("notes tool schemas regressed to %d bytes (limit 2800)", notesBytes)
 	}
-	t.Logf("schema bytes: chat=%d (27 tools), notes=%d (11 tools)", chatBytes, notesBytes)
+	t.Logf("schema bytes: chat=%d (28 tools), notes=%d (11 tools)", chatBytes, notesBytes)
 }
 
 func checkToolSet(t *testing.T, label string, tools []engine.Tool) int {

@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/tobias-nawa/tona/app/internal/migrate"
 	_ "modernc.org/sqlite" // registers the sqlite driver
 )
 
@@ -168,11 +169,7 @@ CREATE TABLE IF NOT EXISTS meta (
 ) WITHOUT ROWID;
 `
 
-const migrateV1ToV2 = `
-ALTER TABLE jobs ADD COLUMN prompt TEXT NOT NULL DEFAULT '';
-ALTER TABLE jobs ADD COLUMN model TEXT NOT NULL DEFAULT '';
-ALTER TABLE jobs ADD COLUMN permissions_json TEXT NOT NULL DEFAULT '{}';
-ALTER TABLE jobs ADD COLUMN expected_duration_sec INTEGER NOT NULL DEFAULT 0;
+const scheduleRunsDDL = `
 CREATE TABLE IF NOT EXISTS schedule_runs (
   run_id TEXT PRIMARY KEY,
   job_id TEXT NOT NULL,
@@ -190,6 +187,35 @@ CREATE TABLE IF NOT EXISTS schedule_runs (
 CREATE INDEX IF NOT EXISTS schedule_runs_job ON schedule_runs(job_id, started_at DESC);
 CREATE INDEX IF NOT EXISTS schedule_runs_day ON schedule_runs(started_at);
 `
+
+func schemaSteps() []migrate.Step {
+	return []migrate.Step{
+		{
+			Version: 1,
+			Name:    "initial_schedule_schema",
+			Up: func(tx *sql.Tx) error {
+				_, err := tx.Exec(ddl)
+				return err
+			},
+		},
+		{
+			Version: 2,
+			Name:    "agent_jobs_and_runs",
+			Up: func(tx *sql.Tx) error {
+				if err := migrate.EnsureColumns(tx, "jobs", [][2]string{
+					{"prompt", "TEXT NOT NULL DEFAULT ''"},
+					{"model", "TEXT NOT NULL DEFAULT ''"},
+					{"permissions_json", "TEXT NOT NULL DEFAULT '{}'"},
+					{"expected_duration_sec", "INTEGER NOT NULL DEFAULT 0"},
+				}); err != nil {
+					return err
+				}
+				_, err := tx.Exec(scheduleRunsDDL)
+				return err
+			},
+		},
+	}
+}
 
 // Job is one entry in the Scheduled list.
 type Job struct {
@@ -289,11 +315,11 @@ func Open(path string) (*Store, error) {
 		return nil, fmt.Errorf("schedule database: %w", err)
 	}
 	db.SetMaxOpenConns(4)
-	s := &Store{db: db, now: func() time.Time { return time.Now().UTC() }}
-	if err := s.prepare(); err != nil {
+	if err := migrate.Run(db, path, schemaSteps()); err != nil {
 		_ = db.Close()
-		return nil, err
+		return nil, fmt.Errorf("schedule schema: %w", err)
 	}
+	s := &Store{db: db, now: func() time.Time { return time.Now().UTC() }}
 	chmodOwnerOnlyDB(path)
 	return s, nil
 }
@@ -321,38 +347,6 @@ func (s *Store) SetDocumentDoneHook(fn func(sourceRef string, done bool) error) 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.onDocumentDone = fn
-}
-
-func (s *Store) prepare() error {
-	var v int
-	if err := s.db.QueryRow("PRAGMA user_version").Scan(&v); err != nil {
-		return fmt.Errorf("schedule schema version: %w", err)
-	}
-	switch v {
-	case schemaVersion:
-		return nil
-	case 0:
-		return s.execMigration(ddl)
-	case 1:
-		return s.execMigration(migrateV1ToV2)
-	default:
-		return fmt.Errorf("schedule schema version %d, want %d", v, schemaVersion)
-	}
-}
-
-func (s *Store) execMigration(sqlText string) error {
-	tx, err := s.db.Begin()
-	if err != nil {
-		return fmt.Errorf("schedule schema tx: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.Exec(sqlText); err != nil {
-		return fmt.Errorf("schedule schema: %w", err)
-	}
-	if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", schemaVersion)); err != nil {
-		return fmt.Errorf("schedule schema version: %w", err)
-	}
-	return tx.Commit()
 }
 
 func uriPath(path string) string {

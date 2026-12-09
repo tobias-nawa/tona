@@ -103,6 +103,12 @@ func Open(dir string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("notes folder: %w", err)
 	}
+	ok := false
+	defer func() {
+		if !ok {
+			_ = root.Close()
+		}
+	}()
 	s := &Store{dir: dir, root: root, now: func() time.Time { return time.Now().UTC() }, idx: map[string]idxEntry{}, scopes: map[string]string{}}
 	for _, d := range []string{histVersion, histTrash} {
 		if err := s.mkdirAll(d); err != nil {
@@ -115,6 +121,7 @@ func Open(dir string) (*Store, error) {
 	if err := s.loadScopes(); err != nil {
 		return nil, err
 	}
+	ok = true
 	return s, nil
 }
 

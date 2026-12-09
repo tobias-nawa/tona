@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -179,8 +180,9 @@ func TestPersistenceAndRestartResume(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "batch-jobs.db")
 
 	st := mustOpenStore(t, dbPath)
+	defer st.Close()
 	info, err := os.Stat(dbPath)
-	if err != nil || info.Mode().Perm() != 0o600 {
+	if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) {
 		t.Fatalf("db perms want 0600, err=%v info=%v", err, info)
 	}
 	job, err := st.CreateJob(CreateRequest{Folder: dir, Task: TaskExtractInvoices, ScheduleMode: ScheduleNow})

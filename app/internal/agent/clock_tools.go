@@ -22,6 +22,47 @@ type clockArgs struct {
 	After           string `json:"after"`
 }
 
+type currentTimeOutput struct {
+	Time24h   string `json:"time_24h"`
+	Time12h   string `json:"time_12h"`
+	TimeFull  string `json:"time_full"`
+	Weekday   string `json:"weekday"`
+	Date      string `json:"date"`
+	Timezone  string `json:"timezone"`
+	UTCOffset string `json:"utc_offset"`
+}
+
+func currentTimeTool() engine.Tool {
+	return tool(
+		"get_current_time",
+		"Return the current local time, weekday, date, and timezone.",
+		`{"type":"object","properties":{},"required":[]}`,
+	)
+}
+
+func (c *Canvas) callCurrentTime() Result {
+	now := nowFunc()
+	tz, _ := now.Zone()
+	if strings.TrimSpace(tz) == "" {
+		tz = now.Format("MST")
+	}
+	payload := currentTimeOutput{
+		Time24h:   now.Format("15:04"),
+		Time12h:   now.Format("3:04 PM"),
+		TimeFull:  now.Format("15:04:05"),
+		Weekday:   now.Weekday().String(),
+		Date:      now.Format("2006-01-02"),
+		Timezone:  tz,
+		UTCOffset: now.Format("-07:00"),
+	}
+	raw, _ := json.Marshal(payload)
+	return Result{
+		Text:    string(raw),
+		Summary: fmt.Sprintf("Checked current time (%s %s)", payload.Time24h, tz),
+		Changed: false,
+	}
+}
+
 func clockTool() engine.Tool {
 	return tool(
 		"add_clock_widget",
