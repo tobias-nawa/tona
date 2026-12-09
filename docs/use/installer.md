@@ -11,6 +11,10 @@ When your hardware is ready, setup opens directly on step 1 with a one-line hard
 | 1. Languages & Coding | spoken languages (`English`, `Deutsch`, `Français`, `Español`, `Italiano`, plus `+ More` for global languages) and optional coding languages (`Python`, `JS / TS`, `Rust`, `Go`, `C#`, `C / C++`, `None`) | English plus OS locale, `None` for coding |
 | 2. Recommended | all supported models inline: `Recommended` pre-checked on top followed by a `More models` divider, with role, size, decode speed, and a detail line showing write and read speeds plus license for the focused model | minimal covering set |
 
+![Guided two-step setup](../images/installer-setup.png)
+
+![Setup model recommendations](../images/installer-models.png)
+
 Press `o` on step 2 to adjust parallel agents, context per agent, RAM room priority, install directory, login start, idle unload, server access, port, and API key (`e` opens deeper engine tuning; `i` opens full model details).
 
 **Keys:** Enter continue or install & start, arrows or `Tab` move, Space toggle, `o` options, `i` model details, `e` advanced engine tuning, Esc or Backspace back, `?` help, `q` quit (not while a step runs), `p` recheck free space, `l` log. Below 80 x 24 only a "too small" notice shows. `NO_COLOR` switches colors off; classic Windows PowerShell (`conhost.exe` without `WT_SESSION` or `TERM_PROGRAM`) uses reverse-video highlights so selections stay readable on a blue background.
