@@ -3,16 +3,29 @@
 package backup
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"runtime"
+)
+
+const (
+	// frameHeaderSize is uint32 ciphertext length (4) + flags byte (1).
+	frameHeaderSize = 5
+	frameFlagMore   = byte(0x00)
+	frameFlagFinal  = byte(0x01)
+	// chunkAADSize is header (37) + uint64 chunk index (8) + flags (1) = 46 bytes.
+	chunkAADSize = HeaderSize + 8 + 1
 )
 
 // IsEncryptedBytes reports whether a byte prefix begins with the encrypted backup envelope magic.
@@ -35,101 +48,309 @@ func IsEncryptedFile(path string) (bool, error) {
 	return IsEncryptedBytes(head[:n]), nil
 }
 
-// EncryptEnvelope wraps a plaintext zip archive in a TONABKP1 AES-256-GCM envelope.
-// The full 37-byte header (magic, version, salt, nonce) is bound as GCM additional authenticated data.
+// EncryptEnvelope wraps plaintext zip bytes in a chunked TONABKP1 AES-256-GCM envelope.
 func EncryptEnvelope(plainZip []byte, passphrase string) ([]byte, error) {
-	if passphrase == "" {
-		return nil, ErrPassphraseRequired
+	var out bytes.Buffer
+	if _, err := encryptStreamChunked(bytes.NewReader(plainZip), &out, passphrase, StreamChunkSize); err != nil {
+		return nil, err
 	}
-	header := make([]byte, HeaderSize)
+	return out.Bytes(), nil
+}
+
+// DecryptEnvelope authenticates and decrypts a chunked TONABKP1 AES-256-GCM envelope back to zip bytes.
+func DecryptEnvelope(raw []byte, passphrase string) ([]byte, error) {
+	if int64(len(raw)) > MaxEncryptedBytes {
+		return nil, fmt.Errorf("%w: encrypted backup exceeds maximum size", ErrZipBomb)
+	}
+	var out bytes.Buffer
+	if err := decryptStream(bytes.NewReader(raw), &out, passphrase); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
+
+func newChunkGCM(passphrase string, salt []byte) (cipher.AEAD, error) {
+	key, err := pbkdf2.Key(sha256.New, passphrase, salt, PBKDF2Iterations, KeySize)
+	if err != nil {
+		return nil, fmt.Errorf("derive backup key: %w", err)
+	}
+	defer zeroBytes(key)
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, fmt.Errorf("init cipher: %w", err)
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, fmt.Errorf("init gcm: %w", err)
+	}
+	return gcm, nil
+}
+
+func deriveChunkNonce(dst, baseNonce []byte, chunkIdx uint64) {
+	copy(dst, baseNonce)
+	var idx [8]byte
+	binary.BigEndian.PutUint64(idx[:], chunkIdx)
+	// XOR big-endian chunk index into the trailing 8 bytes of the 96-bit base nonce so every chunk has a unique nonce.
+	for i := 0; i < 8; i++ {
+		dst[4+i] ^= idx[i]
+	}
+}
+
+func buildChunkAAD(dst, header []byte, chunkIdx uint64, flags byte) {
+	copy(dst[:HeaderSize], header)
+	binary.BigEndian.PutUint64(dst[HeaderSize:HeaderSize+8], chunkIdx)
+	dst[HeaderSize+8] = flags
+}
+
+func encryptStreamChunked(r io.Reader, w io.Writer, passphrase string, chunkSize int) (int64, error) {
+	if passphrase == "" {
+		return 0, ErrPassphraseRequired
+	}
+	if chunkSize <= 0 || chunkSize > StreamChunkSize {
+		chunkSize = StreamChunkSize
+	}
+	header, baseNonce, gcm, err := initEncryptHeader(passphrase)
+	if err != nil {
+		return 0, err
+	}
+	bw := bufio.NewWriterSize(w, 64<<10)
+	if _, err := bw.Write(header[:]); err != nil {
+		return 0, fmt.Errorf("write encrypted header: %w", err)
+	}
+	written, err := writeEncryptedChunks(r, bw, gcm, header[:], baseNonce, chunkSize)
+	if err != nil {
+		return 0, err
+	}
+	if err := bw.Flush(); err != nil {
+		return 0, fmt.Errorf("flush encrypted archive: %w", err)
+	}
+	return int64(HeaderSize) + written, nil
+}
+
+func initEncryptHeader(passphrase string) ([HeaderSize]byte, []byte, cipher.AEAD, error) {
+	var header [HeaderSize]byte
 	copy(header[0:8], EnvelopeMagic)
 	header[8] = EnvelopeVersion
 	salt := header[9 : 9+SaltSize]
-	nonce := header[9+SaltSize : HeaderSize]
+	baseNonce := header[9+SaltSize : HeaderSize]
 	if _, err := io.ReadFull(rand.Reader, salt); err != nil {
-		return nil, fmt.Errorf("generate salt: %w", err)
+		return header, nil, nil, fmt.Errorf("generate salt: %w", err)
 	}
-	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
-		return nil, fmt.Errorf("generate nonce: %w", err)
+	if _, err := io.ReadFull(rand.Reader, baseNonce); err != nil {
+		return header, nil, nil, fmt.Errorf("generate nonce: %w", err)
 	}
-	key, err := pbkdf2.Key(sha256.New, passphrase, salt, PBKDF2Iterations, KeySize)
+	gcm, err := newChunkGCM(passphrase, salt)
 	if err != nil {
-		return nil, fmt.Errorf("derive backup key: %w", err)
+		return header, nil, nil, err
 	}
-	defer zeroBytes(key)
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, fmt.Errorf("init cipher: %w", err)
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, fmt.Errorf("init gcm: %w", err)
-	}
-	out := make([]byte, HeaderSize, HeaderSize+len(plainZip)+gcm.Overhead())
-	copy(out, header)
-	return gcm.Seal(out, nonce, plainZip, header), nil
+	return header, baseNonce, gcm, nil
 }
 
-// DecryptEnvelope authenticates and decrypts a TONABKP1 AES-256-GCM envelope back to zip bytes.
-func DecryptEnvelope(raw []byte, passphrase string) ([]byte, error) {
-	if len(raw) < HeaderSize+16 || !IsEncryptedBytes(raw) {
-		return nil, ErrCorruptArchive
+func writeEncryptedChunks(r io.Reader, w io.Writer, gcm cipher.AEAD, header, baseNonce []byte, chunkSize int) (int64, error) {
+	// Read chunkSize+1 bytes so a 1-byte lookahead cleanly identifies the final chunk without an extra empty frame.
+	buf := make([]byte, chunkSize+1)
+	ctBuf := make([]byte, 0, chunkSize+gcm.Overhead())
+	var frameHdr [frameHeaderSize]byte
+	var nonce [NonceSize]byte
+	var aad [chunkAADSize]byte
+
+	n, readErr := readChunk(r, buf)
+	if readErr != nil {
+		return 0, readErr
 	}
-	if raw[8] != EnvelopeVersion {
-		return nil, fmt.Errorf("%w: unsupported envelope version %d", ErrCorruptArchive, raw[8])
+	var chunkIdx uint64
+	var totalWritten int64
+	for {
+		isFinal := n <= chunkSize
+		plainLen := n
+		flags := frameFlagFinal
+		if !isFinal {
+			plainLen = chunkSize
+			flags = frameFlagMore
+		}
+		deriveChunkNonce(nonce[:], baseNonce, chunkIdx)
+		buildChunkAAD(aad[:], header, chunkIdx, flags)
+		ct := gcm.Seal(ctBuf[:0], nonce[:], buf[:plainLen], aad[:])
+		binary.BigEndian.PutUint32(frameHdr[0:4], uint32(len(ct)))
+		frameHdr[4] = flags
+		if _, err := w.Write(frameHdr[:]); err != nil {
+			return 0, fmt.Errorf("write encrypted frame header: %w", err)
+		}
+		if _, err := w.Write(ct); err != nil {
+			return 0, fmt.Errorf("write encrypted frame body: %w", err)
+		}
+		totalWritten += int64(frameHeaderSize + len(ct))
+		if isFinal {
+			return totalWritten, nil
+		}
+		buf[0] = buf[chunkSize]
+		more, err := readChunk(r, buf[1:])
+		if err != nil {
+			return 0, err
+		}
+		n = 1 + more
+		chunkIdx++
+	}
+}
+
+func readChunk(r io.Reader, buf []byte) (int, error) {
+	n, err := io.ReadFull(r, buf)
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return 0, fmt.Errorf("read backup plaintext: %w", err)
+	}
+	return n, nil
+}
+
+func decryptStream(r io.Reader, w io.Writer, passphrase string) error {
+	br := bufio.NewReaderSize(r, 64<<10)
+	var header [HeaderSize]byte
+	if _, err := io.ReadFull(br, header[:]); err != nil {
+		return ErrCorruptArchive
+	}
+	if !IsEncryptedBytes(header[:]) {
+		return ErrCorruptArchive
+	}
+	if header[8] != EnvelopeVersion {
+		return fmt.Errorf("%w: unsupported envelope version %d", ErrCorruptArchive, header[8])
 	}
 	if passphrase == "" {
-		return nil, ErrPassphraseRequired
+		return ErrPassphraseRequired
 	}
-	header := raw[:HeaderSize]
-	salt := raw[9 : 9+SaltSize]
-	nonce := raw[9+SaltSize : HeaderSize]
-	ciphertext := raw[HeaderSize:]
-	key, err := pbkdf2.Key(sha256.New, passphrase, salt, PBKDF2Iterations, KeySize)
-	if err != nil {
-		return nil, fmt.Errorf("derive backup key: %w", err)
-	}
-	defer zeroBytes(key)
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, fmt.Errorf("init cipher: %w", err)
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, fmt.Errorf("init gcm: %w", err)
-	}
-	plain, err := gcm.Open(nil, nonce, ciphertext, header)
-	if err != nil {
-		return nil, ErrBadPassphrase
-	}
-	return plain, nil
-}
-
-func encryptZipFile(srcZipPath, dstPath, passphrase string) (int64, error) {
-	plain, err := os.ReadFile(srcZipPath)
-	if err != nil {
-		return 0, fmt.Errorf("read staged zip: %w", err)
-	}
-	enc, err := EncryptEnvelope(plain, passphrase)
-	if err != nil {
-		return 0, err
-	}
-	if err := atomicWriteBytes(dstPath, enc, 0o600); err != nil {
-		return 0, err
-	}
-	return int64(len(enc)), nil
-}
-
-func decryptFileToZip(srcPath, dstZipPath, passphrase string) error {
-	raw, err := os.ReadFile(srcPath)
-	if err != nil {
-		return fmt.Errorf("read encrypted backup: %w", err)
-	}
-	plain, err := DecryptEnvelope(raw, passphrase)
+	gcm, err := newChunkGCM(passphrase, header[9:9+SaltSize])
 	if err != nil {
 		return err
 	}
-	return atomicWriteBytes(dstZipPath, plain, 0o600)
+	bw := bufio.NewWriterSize(w, 64<<10)
+	if err := readEncryptedChunks(br, bw, gcm, header[:], header[9+SaltSize:HeaderSize]); err != nil {
+		return err
+	}
+	return bw.Flush()
+}
+
+func readEncryptedChunks(r io.Reader, w io.Writer, gcm cipher.AEAD, header, baseNonce []byte) error {
+	overhead := gcm.Overhead()
+	maxFrame := uint32(StreamChunkSize + overhead)
+	ctBuf := make([]byte, 0, maxFrame)
+	ptBuf := make([]byte, 0, StreamChunkSize)
+	var frameHdr [frameHeaderSize]byte
+	var nonce [NonceSize]byte
+	var aad [chunkAADSize]byte
+	var chunkIdx uint64
+	var totalPlain int64
+
+	for {
+		if _, err := io.ReadFull(r, frameHdr[:]); err != nil {
+			return ErrCorruptArchive
+		}
+		frameLen := binary.BigEndian.Uint32(frameHdr[0:4])
+		flags := frameHdr[4]
+		if frameLen < uint32(overhead) || frameLen > maxFrame || (flags != frameFlagMore && flags != frameFlagFinal) {
+			return ErrCorruptArchive
+		}
+		ct := ctBuf[:frameLen]
+		if _, err := io.ReadFull(r, ct); err != nil {
+			return ErrCorruptArchive
+		}
+		deriveChunkNonce(nonce[:], baseNonce, chunkIdx)
+		buildChunkAAD(aad[:], header, chunkIdx, flags)
+		plain, err := gcm.Open(ptBuf[:0], nonce[:], ct, aad[:])
+		if err != nil {
+			return ErrBadPassphrase
+		}
+		totalPlain += int64(len(plain))
+		if totalPlain > MaxUncompressedBytes {
+			return ErrZipBomb
+		}
+		if len(plain) > 0 {
+			if _, err := w.Write(plain); err != nil {
+				return fmt.Errorf("write decrypted archive: %w", err)
+			}
+		}
+		if flags == frameFlagFinal {
+			return ensureStreamEOF(r)
+		}
+		chunkIdx++
+	}
+}
+
+func ensureStreamEOF(r io.Reader) error {
+	var extra [1]byte
+	n, err := r.Read(extra[:])
+	if n > 0 || (err != nil && !errors.Is(err, io.EOF)) {
+		return ErrCorruptArchive
+	}
+	return nil
+}
+
+func encryptZipFile(srcZipPath, dstPath, passphrase string) (int64, error) {
+	info, err := os.Stat(srcZipPath)
+	if err != nil {
+		return 0, fmt.Errorf("stat staged zip: %w", err)
+	}
+	if info.Size() > MaxUncompressedBytes {
+		return 0, fmt.Errorf("%w: backup archive exceeds maximum size", ErrZipBomb)
+	}
+	src, err := os.Open(srcZipPath)
+	if err != nil {
+		return 0, fmt.Errorf("open staged zip: %w", err)
+	}
+	defer src.Close()
+	return streamToAtomicFile(dstPath, func(w io.Writer) (int64, error) {
+		return encryptStreamChunked(src, w, passphrase, StreamChunkSize)
+	})
+}
+
+func decryptFileToZip(srcPath, dstZipPath, passphrase string) error {
+	info, err := os.Stat(srcPath)
+	if err != nil {
+		return fmt.Errorf("stat encrypted backup: %w", err)
+	}
+	if info.Size() > MaxEncryptedBytes {
+		return fmt.Errorf("%w: encrypted backup exceeds maximum size", ErrZipBomb)
+	}
+	src, err := os.Open(srcPath)
+	if err != nil {
+		return fmt.Errorf("open encrypted backup: %w", err)
+	}
+	defer src.Close()
+	_, err = streamToAtomicFile(dstZipPath, func(w io.Writer) (int64, error) {
+		return 0, decryptStream(src, w, passphrase)
+	})
+	return err
+}
+
+func streamToAtomicFile(dstPath string, writeFn func(io.Writer) (int64, error)) (int64, error) {
+	dir := filepath.Dir(dstPath)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return 0, err
+	}
+	tmp, err := os.CreateTemp(dir, ".tona-stream-*")
+	if err != nil {
+		return 0, err
+	}
+	tmpPath := tmp.Name()
+	ok := false
+	defer func() {
+		if !ok {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if runtime.GOOS != "windows" {
+		_ = tmp.Chmod(0o600)
+	}
+	n, writeErr := writeFn(tmp)
+	closeErr := tmp.Close()
+	if writeErr != nil {
+		return 0, writeErr
+	}
+	if closeErr != nil {
+		return 0, closeErr
+	}
+	if err := os.Rename(tmpPath, dstPath); err != nil {
+		return 0, err
+	}
+	ok = true
+	return n, nil
 }
 
 func zeroBytes(b []byte) {

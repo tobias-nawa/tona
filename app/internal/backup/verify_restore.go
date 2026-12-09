@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -182,18 +183,40 @@ func findManifestFile(files []*zip.File) (*zip.File, error) {
 	return manifestFile, nil
 }
 
+func isForbiddenArchiveEntry(name string) bool {
+	lower := strings.ToLower(name)
+	if lower == PassphraseFilename || path.Base(lower) == PassphraseFilename {
+		return true
+	}
+	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
+		if strings.HasSuffix(lower, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
 func indexManifestEntries(entries []ManifestEntry) (map[string]ManifestEntry, error) {
 	expected := make(map[string]ManifestEntry, len(entries))
+	seenLower := make(map[string]string, len(entries))
 	for _, entry := range entries {
 		if err := validateZipPath(entry.Path); err != nil {
 			return nil, err
 		}
-		if entry.Path == ManifestName || entry.Size < 0 || len(entry.SHA256) != 64 {
+		if strings.EqualFold(entry.Path, ManifestName) || entry.Size < 0 || len(entry.SHA256) != 64 {
 			return nil, fmt.Errorf("%w: invalid manifest entry %q", ErrCorruptArchive, entry.Path)
+		}
+		if isForbiddenArchiveEntry(entry.Path) {
+			return nil, fmt.Errorf("%w: forbidden archive entry %q", ErrCorruptArchive, entry.Path)
 		}
 		if _, dup := expected[entry.Path]; dup {
 			return nil, fmt.Errorf("%w: duplicate manifest entry %q", ErrCorruptArchive, entry.Path)
 		}
+		folded := strings.ToLower(entry.Path)
+		if prev, clash := seenLower[folded]; clash {
+			return nil, fmt.Errorf("%w: case-colliding manifest entries %q and %q", ErrCorruptArchive, prev, entry.Path)
+		}
+		seenLower[folded] = entry.Path
 		expected[entry.Path] = entry
 	}
 	return expected, nil
@@ -251,6 +274,9 @@ func (st *extractState) handleFile(f *zip.File) error {
 	}
 	if err := validateZipPath(f.Name); err != nil {
 		return err
+	}
+	if isForbiddenArchiveEntry(f.Name) {
+		return fmt.Errorf("%w: forbidden archive entry %q", ErrCorruptArchive, f.Name)
 	}
 	if f.Name == ManifestName {
 		return nil

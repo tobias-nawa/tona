@@ -462,3 +462,20 @@ func TestBackupAPILiveRestoreWithClosedStores(t *testing.T) {
 		t.Fatalf("lifecycle counts closed=%d opened=%d; want 2, 2", h.closed, h.opened)
 	}
 }
+
+func TestBackupAPIError500DoesNotLeakPaths(t *testing.T) {
+	rec := httptest.NewRecorder()
+	writeBackupError(rec, os.ErrNotExist)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d; want 500", rec.Code)
+	}
+	rec2 := httptest.NewRecorder()
+	writeBackupError(rec2, &os.PathError{Op: "rename", Path: "/private/home/alice/tona-data", Err: os.ErrPermission})
+	body := rec2.Body.String()
+	if rec2.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d; want 500", rec2.Code)
+	}
+	if strings.Contains(body, "/private/home/alice") {
+		t.Fatalf("500 response leaked local path: %s", body)
+	}
+}

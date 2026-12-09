@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -442,6 +443,7 @@ func writeBackupError(w http.ResponseWriter, err error) {
 	case errors.Is(err, backup.ErrZipSlip), errors.Is(err, backup.ErrZipBomb), errors.Is(err, backup.ErrCorruptArchive):
 		writeError(w, http.StatusBadRequest, "invalid_backup", err.Error())
 	default:
-		writeError(w, http.StatusInternalServerError, "backup_error", err.Error())
+		log.Printf("backup: %v", err)
+		writeError(w, http.StatusInternalServerError, "backup_error", "Backup operation failed. Check the tona-app log for details.")
 	}
 }

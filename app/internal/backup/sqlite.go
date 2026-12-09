@@ -36,10 +36,18 @@ func isSQLiteFile(path string) bool {
 }
 
 func buildSQLiteDSN(absPath string) string {
+	return buildSQLiteDSNWithQuery(absPath, "_pragma=busy_timeout(5000)")
+}
+
+func buildReadOnlySQLiteDSN(absPath string) string {
+	return buildSQLiteDSNWithQuery(absPath, "mode=ro&immutable=1&_pragma=query_only(ON)&_pragma=busy_timeout(5000)")
+}
+
+func buildSQLiteDSNWithQuery(absPath, rawQuery string) string {
 	u := &url.URL{
 		Scheme:   "file",
 		Path:     filepath.ToSlash(absPath),
-		RawQuery: "_pragma=busy_timeout(5000)",
+		RawQuery: rawQuery,
 	}
 	if runtime.GOOS == "windows" && len(u.Path) >= 2 && u.Path[1] == ':' {
 		u.Path = "/" + u.Path
@@ -85,13 +93,13 @@ func SnapshotSQLite(srcPath, dstPath string) error {
 	return nil
 }
 
-// CheckSQLiteIntegrity runs PRAGMA integrity_check against a standalone SQLite database file.
+// CheckSQLiteIntegrity runs PRAGMA integrity_check strictly read-only against a standalone SQLite database file.
 func CheckSQLiteIntegrity(dbPath string) error {
 	absPath, err := filepath.Abs(dbPath)
 	if err != nil {
 		return fmt.Errorf("resolve sqlite path: %w", err)
 	}
-	db, err := sql.Open("sqlite", buildSQLiteDSN(absPath))
+	db, err := sql.Open("sqlite", buildReadOnlySQLiteDSN(absPath))
 	if err != nil {
 		return fmt.Errorf("open sqlite %s: %w", filepath.Base(dbPath), err)
 	}

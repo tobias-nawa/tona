@@ -30,6 +30,10 @@ const (
 
 	// HeaderSize is magic (8) + version (1) + salt (16) + nonce (12) = 37 bytes.
 	HeaderSize = len(EnvelopeMagic) + 1 + SaltSize + NonceSize
+	// StreamChunkSize is the plaintext chunk size (1 MiB) for streaming AES-256-GCM frames.
+	StreamChunkSize = 1 << 20
+	// MaxEncryptedBytes caps encrypted backup file size before key derivation or decryption.
+	MaxEncryptedBytes int64 = MaxUncompressedBytes + (1 << 20)
 
 	// MaxArchiveEntries caps the number of zip entries accepted during verification to block entry floods.
 	MaxArchiveEntries = 100000
