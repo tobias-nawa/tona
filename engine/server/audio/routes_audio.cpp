@@ -101,7 +101,13 @@ bool parse_diarize_fields(const httplib::MultipartFormData& form, tona::audio::T
 }
 
 bool parse_optional_fields(const httplib::MultipartFormData& form, ParsedAudioForm& out, std::string& err) {
-    if (form.has_field("model")) out.req.model = form.get_field("model");
+    if (form.has_field("model")) {
+        out.req.model = form.get_field("model");
+        if (!out.req.model.empty() && !tona::audio::is_valid_audio_model_id(out.req.model)) {
+            err = "model must be a valid model identifier (letters, digits, '.', '_', '-')";
+            return false;
+        }
+    }
     if (form.has_field("language")) out.req.language = form.get_field("language");
     if (form.has_field("prompt")) out.req.prompt = form.get_field("prompt");
     if (form.has_field("response_format")) {
@@ -157,8 +163,11 @@ void handle_transcriptions(ServerContext& ctx, const httplib::Request& req, http
     if (!parse_optional_fields(req.form, parsed, err)) {
         return audio_error(res, 400, "invalid_request_error", "invalid_parameter", err);
     }
-    if (!ctx.audio) ctx.audio = std::make_shared<tona::audio::AudioService>();
-    const auto result = ctx.audio->transcribe_bytes(parsed.file_bytes, parsed.filename, parsed.req);
+    const std::shared_ptr<tona::audio::AudioService> svc = ctx.audio;
+    if (!svc) {
+        return audio_error(res, 503, "server_error", "audio_runtime_missing", "Audio service is not initialized");
+    }
+    const auto result = svc->transcribe_bytes(parsed.file_bytes, parsed.filename, parsed.req);
     if (!result.ok()) return send_service_error(res, result.error);
 
     const bool include_words = parsed.req.word_timestamps || parsed.req.diarize;
@@ -170,6 +179,8 @@ void handle_transcriptions(ServerContext& ctx, const httplib::Request& req, http
 }  // namespace
 
 void register_audio_routes(ServerContext& ctx) {
+    // Initialize AudioService once on the main thread before svr.listen() starts worker threads.
+    if (!ctx.audio) ctx.audio = std::make_shared<tona::audio::AudioService>();
     // Allow up to max_audio_bytes plus multipart header overhead (default 256 MB + 4 MB) on the transport layer;
     // non-audio JSON routes enforce ctx.opt.max_json_body_bytes individually in register_gate and register_json_post.
     constexpr size_t kMultipartOverhead = 4ULL << 20;

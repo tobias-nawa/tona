@@ -38,6 +38,17 @@ void test_plan() {
         }
 }
 
+void test_plan_extreme_aspect() {
+    const TowerDims d = qwen_dims();
+    // Extreme aspect ratios must never overflow the token budget
+    const Plan wide = plan_image(16384, 1, d, Budget{.max_tokens = 256});
+    EXPECT(wide.px_w % 32 == 0 && wide.px_h % 32 == 0 && wide.tokens() >= 1 && wide.tokens() <= 256);
+    const Plan tall = plan_image(1, 16384, d, Budget{.max_tokens = 256});
+    EXPECT(tall.px_w % 32 == 0 && tall.px_h % 32 == 0 && tall.tokens() >= 1 && tall.tokens() <= 256);
+    const Plan tiny_cap = plan_image(16384, 1, d, Budget{.max_tokens = 1, .min_tokens = 1});
+    EXPECT(tiny_cap.tokens() == 1);
+}
+
 Image flat(int w, int h, uint8_t v) {
     Image im;
     im.w = w, im.h = h, im.rgb.assign(size_t(w) * h * 3, v);
@@ -81,6 +92,7 @@ void test_normalize_and_positions() {
 int main() {
     return tona::test::run("vision_preprocess", [] {
         test_plan();
+        test_plan_extreme_aspect();
         test_resize();
         test_normalize_and_positions();
     });

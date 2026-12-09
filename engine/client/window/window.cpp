@@ -59,25 +59,67 @@ bool is_browser_flag(std::string_view arg) {
            arg.starts_with("-open=");
 }
 
-}  // namespace
+bool starts_with_icase(std::string_view s, std::string_view prefix) {
+    if (s.size() < prefix.size()) return false;
+    for (size_t i = 0; i < prefix.size(); i++) {
+        char a = s[i];
+        char b = prefix[i];
+        if (a >= 'A' && a <= 'Z') a = static_cast<char>(a + ('a' - 'A'));
+        if (b >= 'A' && b <= 'Z') b = static_cast<char>(b + ('a' - 'A'));
+        if (a != b) return false;
+    }
+    return true;
+}
 
-bool is_allowed_loopback_url(std::string_view url) {
+bool is_http_or_https_url(std::string_view url) {
     if (url.empty() || has_control_or_space(url)) return false;
-    constexpr std::string_view kIpv4Prefix = "http://127.0.0.1:";
-    constexpr std::string_view kHostPrefix = "http://localhost:";
-    std::string_view tail;
-    if (url.starts_with(kIpv4Prefix)) {
-        tail = url.substr(kIpv4Prefix.size());
-    } else if (url.starts_with(kHostPrefix)) {
-        tail = url.substr(kHostPrefix.size());
+    std::string_view rest;
+    if (starts_with_icase(url, "https://")) {
+        rest = url.substr(8);
+    } else if (starts_with_icase(url, "http://")) {
+        rest = url.substr(7);
     } else {
         return false;
     }
+    return !rest.empty() && rest.front() != '/' && rest.front() != '?' && rest.front() != '#';
+}
+
+std::string_view loopback_origin(std::string_view url) {
+    if (url.empty() || has_control_or_space(url)) return {};
+    constexpr std::string_view kIpv4Prefix = "http://127.0.0.1:";
+    constexpr std::string_view kHostPrefix = "http://localhost:";
+    size_t prefix_len = 0;
+    if (url.starts_with(kIpv4Prefix)) {
+        prefix_len = kIpv4Prefix.size();
+    } else if (url.starts_with(kHostPrefix)) {
+        prefix_len = kHostPrefix.size();
+    } else {
+        return {};
+    }
+    const std::string_view tail = url.substr(prefix_len);
     size_t port_end = 0;
-    if (!parse_port(tail, port_end)) return false;
-    if (port_end == tail.size()) return true;
-    const char next = tail[port_end];
-    return next == '/' || next == '?' || next == '#';
+    if (!parse_port(tail, port_end)) return {};
+    if (port_end != tail.size()) {
+        const char next = tail[port_end];
+        if (next != '/' && next != '?' && next != '#') return {};
+    }
+    return url.substr(0, prefix_len + port_end);
+}
+
+}  // namespace
+
+bool is_allowed_loopback_url(std::string_view url) { return !loopback_origin(url).empty(); }
+
+bool is_same_loopback_origin(std::string_view url, std::string_view allowed_origin) {
+    const std::string_view a = loopback_origin(url);
+    const std::string_view b = loopback_origin(allowed_origin);
+    return !a.empty() && a == b;
+}
+
+NavAction classify_navigation(std::string_view url, std::string_view allowed_origin) {
+    if (url == "about:blank" || is_same_loopback_origin(url, allowed_origin)) return NavAction::Allow;
+    if (is_http_or_https_url(url)) return NavAction::OpenExternal;
+    return NavAction::Block;
 }
 
 Spec clamp_spec(Spec spec) {

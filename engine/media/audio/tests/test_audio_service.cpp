@@ -181,6 +181,57 @@ void test_dynamic_library_and_model_resolution() {
     missing_req.model = "not-installed-model";
     const auto missing = live.transcribe_bytes(make_tiny_wav(1600, 16000), "clip.wav", missing_req);
     EXPECT(!missing.ok() && missing.error.kind == AudioErrorKind::ModelMissing);
+
+    // Loading more than kMaxCachedAudioBackends distinct valid models evicts old entries cleanly
+    for (size_t i = 0; i < kMaxCachedAudioBackends + 2; i++) {
+        const std::string mid = "model-" + std::to_string(i);
+        fs::create_directories(tmp.path() / mid);
+        std::ofstream(tmp.path() / mid / "m.gguf") << "stub";
+        TranscribeRequest mreq;
+        mreq.model = mid;
+        EXPECT(live.transcribe_bytes(make_tiny_wav(1600, 16000), "clip.wav", mreq).ok());
+    }
+}
+
+void test_model_id_validation_and_containment() {
+    EXPECT(is_valid_audio_model_id("parakeet-ultra"));
+    EXPECT(is_valid_audio_model_id("nemotron-3-diarization"));
+    EXPECT(is_valid_audio_model_id("a"));
+    EXPECT(is_valid_audio_model_id("Model_1.2-beta"));
+    EXPECT(!is_valid_audio_model_id(""));
+    EXPECT(!is_valid_audio_model_id("/etc/passwd"));
+    EXPECT(!is_valid_audio_model_id("../foo"));
+    EXPECT(!is_valid_audio_model_id("foo..bar"));
+    EXPECT(!is_valid_audio_model_id(".hidden"));
+    EXPECT(!is_valid_audio_model_id("foo/bar"));
+    EXPECT(!is_valid_audio_model_id("C:\\Windows\\win.ini"));
+    EXPECT(!is_valid_audio_model_id(std::string(65, 'a')));
+
+    const tona::test::TempDir tmp("audio-contain");
+    const fs::path models_root = tmp.path() / "models";
+    const fs::path outside = tmp.path() / "outside.gguf";
+    fs::create_directories(models_root / "parakeet-ultra");
+    std::ofstream(outside) << "secret";
+    // Direct local file path must never resolve through resolve_audio_model_path
+    EXPECT(resolve_audio_model_path(outside.string(), models_root.string()).empty());
+    EXPECT(resolve_audio_model_path("/etc/passwd", models_root.string()).empty());
+    EXPECT(resolve_audio_model_path("../outside", models_root.string()).empty());
+#ifndef _WIN32
+    // Symlink escaping models_dir must be rejected by canonical containment check
+    fs::create_symlink(outside, models_root / "parakeet-ultra" / "escape.gguf");
+    EXPECT(resolve_audio_model_path("parakeet-ultra", models_root.string()).empty());
+#endif
+
+    // AudioService rejects traversal/path model ids with InvalidInput before loading any backend
+    auto mock = std::make_shared<MockBackend>();
+    AudioService svc(mock);
+    TranscribeRequest bad_req;
+    bad_req.model = "/etc/passwd";
+    const auto r1 = svc.transcribe_bytes(make_tiny_wav(1600, 16000), "clip.wav", bad_req);
+    EXPECT(!r1.ok() && r1.error.kind == AudioErrorKind::InvalidInput);
+    bad_req.model = "../foo";
+    const auto r2 = svc.transcribe_bytes(make_tiny_wav(1600, 16000), "clip.wav", bad_req);
+    EXPECT(!r2.ok() && r2.error.kind == AudioErrorKind::InvalidInput);
 }
 
 void test_diarize_and_loader_error_paths() {
@@ -229,6 +280,7 @@ int main(int argc, char** argv) {
         test_backend_policy_and_discovery();
         test_service_with_mock_backend();
         test_dynamic_library_and_model_resolution();
+        test_model_id_validation_and_containment();
         test_diarize_and_loader_error_paths();
     });
 }

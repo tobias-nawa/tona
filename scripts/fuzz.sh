@@ -16,7 +16,7 @@ secs=${1:-300}
 out=${FUZZ_OUT:-work/fuzz}
 wanted=("$@")
 # The C++ targets need clang++; `parse` alone needs only the pinned Go
-if [ ${#wanted[@]} -eq 0 ] || [[ " ${wanted[*]} " =~ \ (api|gguf|minisig)\  ]]; then
+if [ ${#wanted[@]} -eq 0 ] || [[ " ${wanted[*]} " =~ \ (api|gguf|minisig|image)\  ]]; then
     CXX=${FUZZ_CXX:-$(find work/rocm-10.1/lib -path '*/site-packages/_rocm_sdk_core/lib/llvm/bin/clang++' 2>/dev/null | sort | head -1)}
     [ -n "$CXX" ] || { echo "fuzz: no clang++ (set FUZZ_CXX, or run scripts/setup.sh)" >&2; exit 2; }
 fi

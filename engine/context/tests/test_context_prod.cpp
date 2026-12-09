@@ -166,6 +166,36 @@ void test_persist_roundtrip_and_permissions() {
     CHECK(!fs::exists(ram_only.path));
 }
 
+void test_persist_symlink_guard() {
+#ifndef _WIN32
+    // Pre-planted symlink at <target>.tmp must be unlinked and never followed to overwrite the target.
+    TempCacheDir sym_dir("symlink_guard");
+    const fs::path sentinel = sym_dir.path.parent_path() / "tmp_lookback_sentinel.txt";
+    {
+        std::ofstream s(sentinel);
+        s << "untouched";
+    }
+    PersistConfig sym_cfg;
+    sym_cfg.enabled = true;
+    sym_cfg.dir = sym_dir.path;
+    PersistStore sym_store(sym_cfg);
+    std::unordered_map<uint64_t, SectionSummary> sums;
+    sums[1] = {"Guard summary", 4, true, "", ""};
+    Ledger ledger;
+    CHECK(sym_store.save(42, sums, ledger, 2000));
+    const fs::path tmp_link = sym_store.file_for(42).string() + ".tmp";
+    fs::create_symlink(sentinel, tmp_link);
+    CHECK(sym_store.save(42, sums, ledger, 2001));
+    {
+        std::ifstream s(sentinel);
+        const std::string body((std::istreambuf_iterator<char>(s)), {});
+        CHECK(body == "untouched");
+    }
+    std::error_code rm_ec;
+    fs::remove(sentinel, rm_ec);
+#endif
+}
+
 void test_persist_ttl_lru_and_corrupt() {
     TempCacheDir tmp("ttllru");
     PersistConfig cfg;
@@ -315,6 +345,7 @@ int main() {
     try {
         test_ram_archive_cap_formula();
         test_persist_roundtrip_and_permissions();
+        test_persist_symlink_guard();
         test_persist_ttl_lru_and_corrupt();
         test_stage1_observation_masking();
         test_multilingual_german_and_eu_cues();

@@ -18,14 +18,9 @@ namespace tona::server {
 namespace {
 
 // Constant-time comparison via SHA-256 digests so neither length nor early byte mismatches leak timing.
-bool authorized(const ServerContext& ctx, const httplib::Request& req) {
+bool has_valid_api_key(const ServerContext& ctx, const httplib::Request& req) {
     const std::string& api_key = ctx.opt.api_key;
-    const bool status_like =
-        req.path == "/status" || req.path == "/tona/v1/status" || req.path == "/tona/v1/capabilities";
-    const bool needs_auth = req.path.starts_with("/v1/") || req.path.starts_with("/admin/") ||
-                            (req.path.starts_with("/tona/v1/") && !status_like) ||
-                            (status_like && !is_loopback_bind(ctx.opt.host));
-    if (api_key.empty() || !needs_auth) return true;
+    if (api_key.empty()) return false;
     std::string got = req.get_header_value("x-api-key");
     if (got.empty()) {
         const std::string a = req.get_header_value("Authorization");
@@ -36,6 +31,16 @@ bool authorized(const ServerContext& ctx, const httplib::Request& req) {
     volatile uint8_t d = 0;
     for (size_t i = 0; i < da.size(); i++) d = static_cast<uint8_t>(d | (da[i] ^ db[i]));
     return d == 0;
+}
+
+bool authorized(const ServerContext& ctx, const httplib::Request& req) {
+    const bool status_like =
+        req.path == "/status" || req.path == "/tona/v1/status" || req.path == "/tona/v1/capabilities";
+    const bool needs_auth = req.path.starts_with("/v1/") || req.path.starts_with("/admin/") ||
+                            (req.path.starts_with("/tona/v1/") && !status_like) ||
+                            (status_like && !is_loopback_bind(ctx.opt.host));
+    if (ctx.opt.api_key.empty() || !needs_auth) return true;
+    return has_valid_api_key(ctx, req);
 }
 
 json lifecycle_json(const ServerContext& ctx, const LifecycleSnapshot& snap) {
@@ -125,7 +130,7 @@ int64_t slot_n_ctx(const ServerContext& ctx, const ModelSlot& slot, bool loaded)
     return slot.spec.n_ctx > 0 ? slot.spec.n_ctx : ctx.opt.ctx;
 }
 
-void handle_health(ServerContext& ctx, httplib::Response& res) {
+void handle_health(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
     ModelSlot& slot = ctx.active();
     const std::string active_id = slot_model_id(ctx, slot);
     const auto lease = slot.lifecycle ? slot.lifecycle->try_lease() : ModelLifecycle::Lease{};
@@ -147,7 +152,8 @@ void handle_health(ServerContext& ctx, httplib::Response& res) {
     }
     const int64_t n_ctx = slot_n_ctx(ctx, slot, true);
     json body = {{"status", "ok"}, {"state", "loaded"}, {"model", active_id}, {"n_ctx", n_ctx}};
-    add_coding_fields(ctx, active_id, body);
+    // Omit local workspace project name and coding activity on unauthenticated non-loopback /health requests.
+    if (is_loopback_bind(ctx.opt.host) || has_valid_api_key(ctx, req)) add_coding_fields(ctx, active_id, body);
     res.set_content(body.dump(), "application/json");
 }
 
@@ -390,7 +396,8 @@ void register_status_routes(ServerContext& ctx) {
         res.set_content(status_body(ctx).dump(-1, ' ', false, json::error_handler_t::replace), "application/json");
     });
     // n_ctx: context size for clients (just claude derives CLAUDE_CODE_MAX_CONTEXT_TOKENS from it)
-    ctx.svr.Get("/health", [&ctx](const httplib::Request&, httplib::Response& res) { handle_health(ctx, res); });
+    ctx.svr.Get("/health",
+                [&ctx](const httplib::Request& req, httplib::Response& res) { handle_health(ctx, req, res); });
     ctx.svr.Get("/v1/models", [&ctx](const httplib::Request&, httplib::Response& res) { handle_models(ctx, res); });
     register_json_post(ctx, "/admin/load", false,
                        [&ctx](const httplib::Request&, httplib::Response& res) { handle_admin_load(ctx, res); });

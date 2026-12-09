@@ -172,11 +172,39 @@ void test_embeddings_lifecycle_and_pool() {
     EXPECT(r_503 && r_503->status == 503);
 }
 
+void test_health_omits_coding_project_on_unauth_non_loopback() {
+    EmbedServer srv;
+    srv.ctx.opt.host = "0.0.0.0";
+    srv.ctx.opt.api_key = "health-auth-key-0123456789";
+    srv.ctx.ready = true;
+    srv.start();
+
+    auto guard = srv.ctx.coding.enter("coder-iq1_m", "secret-workspace");
+    httplib::Client cli("127.0.0.1", srv.port);
+
+    // Unauthenticated /health on a non-loopback bind must not leak coding_project or coding_active
+    auto unauth = cli.Get("/health");
+    EXPECT(unauth && unauth->status == 200);
+    const json uj = json::parse(unauth->body);
+    EXPECT(uj["status"] == "ok" && !uj.contains("coding_project") && !uj.contains("coding_active"));
+
+    // Wrong API key on /health also omits coding_project
+    auto bad_auth = cli.Get("/health", httplib::Headers{{"x-api-key", "wrong-key-0000000000000000"}});
+    EXPECT(bad_auth && bad_auth->status == 200 && !json::parse(bad_auth->body).contains("coding_project"));
+
+    // Valid API key on /health includes coding_project
+    auto authed = cli.Get("/health", httplib::Headers{{"x-api-key", srv.ctx.opt.api_key}});
+    EXPECT(authed && authed->status == 200);
+    const json aj = json::parse(authed->body);
+    EXPECT(aj["coding_active"] == true && aj["coding_project"] == "secret-workspace");
+}
+
 }  // namespace
 
 int main() {
     return tona::test::run("embeddings_routes", [] {
         test_embeddings_happy_path_and_errors();
         test_embeddings_lifecycle_and_pool();
+        test_health_omits_coding_project_on_unauth_non_loopback();
     });
 }

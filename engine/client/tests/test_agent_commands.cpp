@@ -3,6 +3,9 @@
 // What each agent module makes of a context: program, arguments, environment and the files it writes. No process, no
 // server (the launcher with a fake agent is test_agent_launch.cpp).
 #include <algorithm>
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
 
 #include "client/agents/agent.h"
 #include "client/env.h"
@@ -174,7 +177,20 @@ void test_pi_creates_its_directory_and_file() {
     AgentContext c = context(dir.path().string());
     AgentCommand cmd;
     EXPECT(pi_command(c, {}, cmd).empty());
-    EXPECT(json::parse(read_text(c.settings.pi_dir + "/models.json"))["providers"].contains("tona"));
+    const std::string models_file = c.settings.pi_dir + "/models.json";
+    EXPECT(json::parse(read_text(models_file))["providers"].contains("tona"));
+#ifndef _WIN32
+    struct stat st{};
+    EXPECT(::stat(models_file.c_str(), &st) == 0 && (st.st_mode & 0777) == 0600);
+    // Updating an existing 0600 models.json keeps 0600 and ignores any pre-planted .tmp symlink.
+    const std::string sentinel = dir.path().string() + "/sentinel.txt";
+    std::ofstream(sentinel) << "keep";
+    const std::string tmp_link = models_file + "." + std::to_string(pid()) + ".tmp";
+    fs::create_symlink(sentinel, tmp_link);
+    EXPECT(pi_command(c, {}, cmd).empty());
+    EXPECT(::stat(models_file.c_str(), &st) == 0 && (st.st_mode & 0777) == 0600);
+    EXPECT(read_text(sentinel) == "keep");
+#endif
 }
 
 void test_pi_and_opencode_expose_all_installed_models() {

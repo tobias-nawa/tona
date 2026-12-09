@@ -2,8 +2,11 @@
 // SPDX-License-Identifier: MIT
 // Linux native WebView window: loads GTK 3 and WebKitGTK at runtime via dlopen with zero build-time dependencies.
 #include <dlfcn.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 #include <string>
+#include <string_view>
 
 #include "client/window/window.h"
 #include "client/window/window_linux_internal.h"
@@ -39,19 +42,94 @@ bool load_gtk_symbols(const DynLoader& loader, void* gtk, GtkWebKitApi& api, std
                     resolve_sym(loader, gtk, "gtk_widget_show_all", api.gtk_widget_show_all, reason) &&
                     resolve_sym(loader, gtk, "gtk_main", api.gtk_main, reason) &&
                     resolve_sym(loader, gtk, "gtk_main_quit", api.gtk_main_quit, reason);
-    if (ok) resolve_optional_sym(loader, gtk, "gtk_window_set_icon_name", api.gtk_window_set_icon_name);
+    if (ok) {
+        resolve_optional_sym(loader, gtk, "gtk_window_set_icon_name", api.gtk_window_set_icon_name);
+        resolve_optional_sym(loader, gtk, "gtk_show_uri_on_window", api.gtk_show_uri_on_window);
+    }
     return ok;
 }
 
 bool load_webkit_symbols(const DynLoader& loader, LoadedGtkWebKit& out, std::string& reason) {
-    if (!resolve_sym(loader, out.webkit_handle, "webkit_web_view_new", out.api.webkit_web_view_new, reason)) {
-        return false;
-    }
-    if (!resolve_sym(loader, out.webkit_handle, "webkit_web_view_load_uri", out.api.webkit_web_view_load_uri, reason)) {
-        return false;
-    }
+    void* wk = out.webkit_handle;
+    auto& api = out.api;
+    const bool ok =
+        resolve_sym(loader, wk, "webkit_web_view_new", api.webkit_web_view_new, reason) &&
+        resolve_sym(loader, wk, "webkit_web_view_load_uri", api.webkit_web_view_load_uri, reason) &&
+        resolve_sym(loader, wk, "webkit_web_view_get_settings", api.webkit_web_view_get_settings, reason) &&
+        resolve_sym(loader, wk, "webkit_settings_set_enable_developer_extras",
+                    api.webkit_settings_set_enable_developer_extras, reason) &&
+        resolve_sym(loader, wk, "webkit_policy_decision_use", api.webkit_policy_decision_use, reason) &&
+        resolve_sym(loader, wk, "webkit_policy_decision_ignore", api.webkit_policy_decision_ignore, reason) &&
+        resolve_sym(loader, wk, "webkit_navigation_policy_decision_get_navigation_action",
+                    api.webkit_navigation_policy_decision_get_navigation_action, reason) &&
+        resolve_sym(loader, wk, "webkit_navigation_action_get_request", api.webkit_navigation_action_get_request,
+                    reason) &&
+        resolve_sym(loader, wk, "webkit_uri_request_get_uri", api.webkit_uri_request_get_uri, reason);
+    if (!ok) return false;
     void* gobj_src = out.gobject_handle != nullptr ? out.gobject_handle : out.gtk_handle;
-    return resolve_sym(loader, gobj_src, "g_signal_connect_data", out.api.g_signal_connect_data, reason);
+    return resolve_sym(loader, gobj_src, "g_signal_connect_data", api.g_signal_connect_data, reason);
+}
+
+struct NavPolicyState {
+    const GtkWebKitApi* api = nullptr;
+    GtkWindow* win = nullptr;
+    std::string allowed_origin;
+};
+
+void open_external_uri(const NavPolicyState& st, const char* uri) {
+    if (uri == nullptr || uri[0] == '\0') return;
+    if (st.api->gtk_show_uri_on_window != nullptr) {
+        (void)st.api->gtk_show_uri_on_window(st.win, uri, 0, nullptr);
+        return;
+    }
+    const pid_t pid = ::fork();
+    if (pid == 0) {
+        const pid_t grand = ::fork();
+        if (grand == 0) {
+            const char* argv[] = {"xdg-open", uri, nullptr};
+            ::execvp("xdg-open", const_cast<char* const*>(argv));
+            _exit(127);
+        }
+        _exit(0);
+    }
+    if (pid > 0) (void)::waitpid(pid, nullptr, 0);
+}
+
+const char* uri_from_action(const GtkWebKitApi& api, WebKitNavigationAction* action) {
+    if (action == nullptr) return nullptr;
+    WebKitURIRequest* req = api.webkit_navigation_action_get_request(action);
+    return req != nullptr ? api.webkit_uri_request_get_uri(req) : nullptr;
+}
+
+int on_decide_policy(WebKitWebView* /*web_view*/, WebKitPolicyDecision* decision, int decision_type, void* user_data) {
+    const auto* st = static_cast<const NavPolicyState*>(user_data);
+    if (st == nullptr || st->api == nullptr || decision == nullptr) return 0;
+    if (decision_type == kWebKitPolicyResponse) return 0;
+    if (decision_type != kWebKitPolicyNavigationAction && decision_type != kWebKitPolicyNewWindowAction) {
+        st->api->webkit_policy_decision_ignore(decision);
+        return 1;
+    }
+    WebKitNavigationAction* action = st->api->webkit_navigation_policy_decision_get_navigation_action(decision);
+    const char* uri = uri_from_action(*st->api, action);
+    const NavAction act =
+        uri != nullptr ? classify_navigation(std::string_view(uri), st->allowed_origin) : NavAction::Block;
+    if (decision_type == kWebKitPolicyNavigationAction && act == NavAction::Allow) {
+        st->api->webkit_policy_decision_use(decision);
+        return 1;
+    }
+    if (act == NavAction::OpenExternal) open_external_uri(*st, uri);
+    st->api->webkit_policy_decision_ignore(decision);
+    return 1;
+}
+
+GtkWidget* on_create_webview(WebKitWebView* /*web_view*/, WebKitNavigationAction* action, void* user_data) {
+    const auto* st = static_cast<const NavPolicyState*>(user_data);
+    if (st == nullptr || st->api == nullptr) return nullptr;
+    const char* uri = uri_from_action(*st->api, action);
+    if (uri != nullptr && classify_navigation(std::string_view(uri), st->allowed_origin) == NavAction::OpenExternal) {
+        open_external_uri(*st, uri);
+    }
+    return nullptr;
 }
 
 void* dl_open_now(const char* name) { return ::dlopen(name, RTLD_LAZY | RTLD_LOCAL); }
@@ -141,6 +219,13 @@ Result run_gtk_window(const GtkWebKitApi& api, const Spec& spec, std::string& re
         reason = "webkit_web_view_new returned null";
         return Result::Failed;
     }
+    if (WebKitSettings* settings = api.webkit_web_view_get_settings(view)) {
+        api.webkit_settings_set_enable_developer_extras(settings, 0);
+    }
+    NavPolicyState policy{&api, win, s.url};
+    api.g_signal_connect_data(view, "decide-policy", reinterpret_cast<GCallback>(&on_decide_policy), &policy, nullptr,
+                              0);
+    api.g_signal_connect_data(view, "create", reinterpret_cast<GCallback>(&on_create_webview), &policy, nullptr, 0);
     api.gtk_container_add(win, view);
     api.webkit_web_view_load_uri(view, s.url.c_str());
     api.g_signal_connect_data(win, "destroy", api.gtk_main_quit, nullptr, nullptr, 0);

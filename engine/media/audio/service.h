@@ -8,20 +8,29 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "media/audio/transcribe_dyn.h"
 #include "media/audio/types.h"
 
 namespace tona::audio {
 
+inline constexpr size_t kMaxCachedAudioBackends = 8;
+
 struct ServiceConfig {
     std::string library_path;
     std::string models_dir;
     std::string default_model = "parakeet-ultra";
     std::string diarization_model = "nemotron-3-diarization";
+    // Optional explicit local GGUF paths for CLI/tests (never populated from network requests).
+    std::string asr_model_path;
+    std::string diarization_model_path;
 };
 
-// Resolves a speech model id (e.g. "parakeet-ultra") to a local GGUF file path, or empty if absent.
+// Strict allowlist for network-supplied speech model ids: ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ without "..".
+bool is_valid_audio_model_id(std::string_view model_id);
+
+// Resolves a speech model id (e.g. "parakeet-ultra") to a local GGUF file path inside models_dir, or empty if absent.
 std::string resolve_audio_model_path(const std::string& model_id, const std::string& models_dir);
 
 class AudioService {
@@ -44,6 +53,7 @@ private:
     std::shared_ptr<AudioBackend> injected_;
     std::shared_ptr<TranscribeLibrary> lib_;
     std::map<std::string, std::shared_ptr<AudioBackend>> cache_;
+    std::vector<std::string> cache_order_;
 };
 
 }  // namespace tona::audio

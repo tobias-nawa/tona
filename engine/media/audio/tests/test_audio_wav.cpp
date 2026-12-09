@@ -8,8 +8,13 @@
 #include <filesystem>
 #include <fstream>
 #include <numbers>
+#include <sstream>
 #include <string>
 #include <vector>
+
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 #include "media/audio/wav.h"
 #include "testing/test_support.h"
@@ -211,6 +216,96 @@ void test_errors_and_ffmpeg_fallback() {
 #endif
 }
 
+#ifndef _WIN32
+bool has_ffmpeg_in_path() {
+    const char* path = std::getenv("PATH");
+    if (!path) return false;
+    std::istringstream dirs(path);
+    for (std::string d; std::getline(dirs, d, ':');) {
+        if (d.empty()) continue;
+        if (::access((d + "/ffmpeg").c_str(), X_OK) == 0) return true;
+    }
+    return false;
+}
+#endif
+
+void test_ffmpeg_hardening_and_sample_caps() {
+    // Low-sample-rate 8-bit WAV whose resampled 16 kHz output exceeds kMaxDecodedSamples (115,200,000) is rejected
+    // before allocation: 7,500,000 samples at 1000 Hz -> 120,000,000 samples at 16 kHz (> kMaxDecodedSamples).
+    const std::string low_rate_payload(7500000, static_cast<char>(128));
+    const std::string low_rate_wav = make_wav(1, 1, 1000, 8, low_rate_payload);
+    const auto capped = decode_audio_to_pcm16k(low_rate_wav, "long.wav");
+    EXPECT(!capped.ok() && capped.error.kind == AudioErrorKind::PayloadTooLarge);
+    const std::vector<float> big_in(7500000, 0.0f);
+    EXPECT(resample_mono(big_in, 1000, 16000).empty());
+
+#ifndef _WIN32
+    // Verify ffmpeg invocation passes -protocol_whitelist, -format_whitelist, strips non-allowlisted extension
+    // (.sdp -> .bin), and creates temp file with mode 0600.
+    const tona::test::TempDir tmp("audio-sec");
+    const auto inspect_script = tmp.path() / "inspect_ffmpeg.sh";
+    const auto args_log = tmp.path() / "args.txt";
+    const auto mode_log = tmp.path() / "mode.txt";
+    const auto path_log = tmp.path() / "path.txt";
+    {
+        std::ofstream f(inspect_script);
+        f << "#!/bin/sh\n"
+             "printf '%s\\n' \"$@\" > \""
+          << args_log.string()
+          << "\"\n"
+             "prev=''\n"
+             "for a in \"$@\"; do\n"
+             "  if [ \"$prev\" = '-i' ]; then\n"
+             "    printf '%s' \"$a\" > \""
+          << path_log.string()
+          << "\"\n"
+             "    stat -c '%a' \"$a\" > \""
+          << mode_log.string() << R"(" 2>/dev/null || stat -f '%Lp' "$a" > ")" << mode_log.string()
+          << "\"\n"
+             "  fi\n"
+             "  prev=$a\n"
+             "done\n"
+             "printf '\\000\\000\\000\\000'\n";
+    }
+    std::filesystem::permissions(inspect_script, std::filesystem::perms::owner_all);
+    setenv("TONA_FFMPEG_BIN", inspect_script.c_str(), 1);
+    const auto inspected = decode_audio_to_pcm16k("v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\n", "attack.sdp");
+    EXPECT(inspected.ok() && inspected.value.size() == 1);
+    {
+        std::ifstream a(args_log);
+        const std::string args((std::istreambuf_iterator<char>(a)), {});
+        EXPECT(args.contains("-protocol_whitelist\nfile,pipe\n"));
+        EXPECT(args.contains("-format_whitelist\nmp3,mov,m4a,ogg,flac,matroska,webm,aac,wav,aiff,caf\n"));
+    }
+    {
+        std::ifstream m(mode_log);
+        std::string mode;
+        m >> mode;
+        EXPECT(mode == "600");
+    }
+    {
+        std::ifstream p(path_log);
+        std::string tmp_path;
+        p >> tmp_path;
+        EXPECT(tmp_path.ends_with(".bin"));
+    }
+    unsetenv("TONA_FFMPEG_BIN");
+
+    // If real ffmpeg is installed, verify HLS #EXTM3U playlist referencing file:///etc/passwd and .sdp are rejected.
+    if (has_ffmpeg_in_path()) {
+        const std::string hls =
+            "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:10\n#EXTINF:10.0,\nfile:///etc/passwd\n#EXT-X-ENDLIST\n";
+        const auto r_hls = decode_audio_to_pcm16k(hls, "list.m3u8");
+        EXPECT(!r_hls.ok() && r_hls.error.kind == AudioErrorKind::InvalidInput);
+        const std::string sdp =
+            "v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=x\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\n"
+            "m=audio 5004 RTP/AVP 0\r\n";
+        const auto r_sdp = decode_audio_to_pcm16k(sdp, "stream.sdp");
+        EXPECT(!r_sdp.ok() && r_sdp.error.kind == AudioErrorKind::InvalidInput);
+    }
+#endif
+}
+
 }  // namespace
 
 int main() {
@@ -219,5 +314,6 @@ int main() {
         test_other_bit_depths_and_extensible();
         test_resample_sine_48k_to_16k();
         test_errors_and_ffmpeg_fallback();
+        test_ffmpeg_hardening_and_sample_caps();
     });
 }
