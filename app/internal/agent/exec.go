@@ -155,14 +155,15 @@ func (e *Env) hasBlockedSubtree(p string) bool {
 	if err != nil {
 		return false
 	}
-	norm := strings.Join(segs, "/")
-	open := e.openNorm()
-	prefix := norm + "/"
+	normLow := strings.ToLower(strings.Join(segs, "/"))
+	openLow := strings.ToLower(e.openNorm())
+	prefix := normLow + "/"
 	for _, lp := range e.Notes.LocalPaths() {
-		if lp == open {
+		lpLow := strings.ToLower(lp)
+		if openLow != "" && lpLow == openLow {
 			continue
 		}
-		if lp == norm || strings.HasPrefix(lp, prefix) {
+		if lpLow == normLow || strings.HasPrefix(lpLow, prefix) {
 			return true
 		}
 	}

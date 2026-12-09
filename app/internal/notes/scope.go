@@ -76,30 +76,93 @@ func hasLocalFrontmatter(text string) bool {
 	return false
 }
 
-func (s *Store) effectiveScopeLocked(p, text string) string {
-	if s.scopes[p] == ScopeLocal || hasLocalFrontmatter(text) {
+func isPrefixFold(path, dir string) bool {
+	lp, ld := strings.ToLower(path), strings.ToLower(dir)
+	return lp == ld || strings.HasPrefix(lp, ld+"/")
+}
+
+func (s *Store) hasSidecarLocalLocked(p string) bool {
+	for k, v := range s.scopes {
+		if v == ScopeLocal && isPrefixFold(p, k) {
+			return true
+		}
+	}
+	return false
+}
+
+func findChildFold(kids []child, seg string) (child, bool) {
+	for _, c := range kids {
+		if strings.EqualFold(c.name, seg) {
+			return c, true
+		}
+	}
+	return child{}, false
+}
+
+// hasFrontmatterLocalAncestorLocked walks segs from top to leaf, matching existing pages case-insensitively
+// so APFS/NTFS case-variant paths inherit frontmatter `scope: local` on all operating systems.
+func (s *Store) hasFrontmatterLocalAncestorLocked(segs []string) bool {
+	cur := make([]string, 0, len(segs))
+	for _, seg := range segs {
+		next := append(cur, seg)
+		if file, err := s.exists(fileOf(next)); err == nil && file {
+			cur = next
+			if text, rerr := s.readText(cur); rerr == nil && hasLocalFrontmatter(text) {
+				return true
+			}
+			continue
+		}
+		if s.isDir(dirOf(next)) {
+			cur = next
+			continue
+		}
+		kids, err := s.children(cur)
+		if err != nil {
+			return false
+		}
+		matched, ok := findChildFold(kids, seg)
+		if !ok {
+			return false
+		}
+		cur = append(cur, matched.name)
+		if matched.file {
+			if text, rerr := s.readText(cur); rerr == nil && hasLocalFrontmatter(text) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (s *Store) effectiveScopeLocked(p string, segs []string, text string) string {
+	if hasLocalFrontmatter(text) || s.hasSidecarLocalLocked(p) {
+		return ScopeLocal
+	}
+	if len(segs) > 1 && s.hasFrontmatterLocalAncestorLocked(segs[:len(segs)-1]) {
 		return ScopeLocal
 	}
 	return ScopeShared
 }
 
-func (s *Store) isLocalLocked(p string, segs []string, hasFile bool) bool {
-	if s.scopes[p] == ScopeLocal {
+func (s *Store) isLocalLocked(p string, segs []string, _ bool) bool {
+	if s.hasSidecarLocalLocked(p) {
 		return true
 	}
-	if !hasFile {
-		return false
-	}
-	text, err := s.readText(segs)
-	return err == nil && hasLocalFrontmatter(text)
+	return s.hasFrontmatterLocalAncestorLocked(segs)
 }
 
 func (s *Store) remapScopesLocked(from, to string) {
 	changed := false
+	fromSegs := strings.Split(from, "/")
 	next := make(map[string]string, len(s.scopes))
 	for k, v := range s.scopes {
-		if isPrefix(k, from) {
-			next[to+k[len(from):]] = v
+		if isPrefixFold(k, from) {
+			kSegs := strings.Split(k, "/")
+			remapped := to
+			if len(kSegs) > len(fromSegs) {
+				remapped = to + "/" + strings.Join(kSegs[len(fromSegs):], "/")
+			}
+			next[remapped] = v
 			changed = true
 		} else {
 			next[k] = v
@@ -127,10 +190,13 @@ func (s *Store) SetScope(p, scope string) (Page, error) {
 		return Page{}, err
 	}
 	key := dirOf(segs)
+	for k := range s.scopes {
+		if strings.EqualFold(k, key) {
+			delete(s.scopes, k)
+		}
+	}
 	if norm == ScopeLocal {
 		s.scopes[key] = ScopeLocal
-	} else {
-		delete(s.scopes, key)
 	}
 	if err := s.saveScopesLocked(); err != nil {
 		return Page{}, err
@@ -139,7 +205,8 @@ func (s *Store) SetScope(p, scope string) (Page, error) {
 	return s.page(segs)
 }
 
-// IsLocal reports whether a note path is marked local-only via sidecar metadata or YAML frontmatter.
+// IsLocal reports whether a note path (or any ancestor, matched case-insensitively) is local-only via sidecar metadata
+// or YAML frontmatter.
 func (s *Store) IsLocal(p string) bool {
 	segs, err := ParsePage(p)
 	if err != nil {
@@ -147,11 +214,7 @@ func (s *Store) IsLocal(p string) bool {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	file, _, err := s.state(segs)
-	if err != nil {
-		return false
-	}
-	return s.isLocalLocked(dirOf(segs), segs, file)
+	return s.isLocalLocked(dirOf(segs), segs, false)
 }
 
 // LocalPaths returns all note paths marked local-only via sidecar scopes or YAML frontmatter
@@ -162,8 +225,9 @@ func (s *Store) LocalPaths() []string {
 	seen := make(map[string]bool, len(s.scopes))
 	out := make([]string, 0, len(s.scopes))
 	for p, v := range s.scopes {
-		if v == ScopeLocal && !seen[p] {
-			seen[p] = true
+		low := strings.ToLower(p)
+		if v == ScopeLocal && !seen[low] {
+			seen[low] = true
 			out = append(out, p)
 		}
 	}
@@ -173,8 +237,9 @@ func (s *Store) LocalPaths() []string {
 	}
 	for _, segs := range all {
 		p := dirOf(segs)
-		if !seen[p] && s.isLocalLocked(p, segs, true) {
-			seen[p] = true
+		low := strings.ToLower(p)
+		if !seen[low] && s.isLocalLocked(p, segs, true) {
+			seen[low] = true
 			out = append(out, p)
 		}
 	}
