@@ -36,7 +36,7 @@ std::string windows_powershell_exe(const std::string& system_root) {
     std::string root = system_root.empty() ? std::string("C:\\Windows") : system_root;
     while (!root.empty() && (root.back() == '\\' || root.back() == '/')) root.pop_back();
     if (root.empty()) root = "C:\\Windows";
-    return root + "\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
+    return root + R"(\System32\WindowsPowerShell\v1.0\powershell.exe)";
 }
 
 namespace {
