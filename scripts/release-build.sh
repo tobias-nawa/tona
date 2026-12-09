@@ -179,7 +179,7 @@ python3 "$src/scripts/release_needed.py" --runpath-only "$engine_build/tona" ||
     die "a program has a RUNPATH entry that is not relative to \$ORIGIN (see above)"
 
 # Licence texts of the shipped ROCm parts, one file, in this order: the overview table, the vendored texts of
-# licenses/ (LLVM, the third-party code inside the libraries, the sysdeps libraries) and the licence files that the
+# release/licenses/ (LLVM, the third-party code inside the libraries, the sysdeps libraries) and the licence files that the
 # wheels carry for hip, comgr, rocr and rocprofiler-register. The wheels have none for LLVM proper (their LLVM file has
 # 6 lines and is not the licence), none for the code statically linked into the AMD libraries (libhsakmt, ELFIO, glog,
 # fmt, device libraries) and a NOTICES.txt that covers software we do not ship (rocgdb, bash, glibc), so those two
@@ -187,8 +187,8 @@ python3 "$src/scripts/release_needed.py" --runpath-only "$engine_build/tona" ||
 docs=$ROCM_PATH/share/doc
 license=rocm-$lock12-LICENSES.txt
 {
-    cat "$src/licenses/overview.txt"
-    for f in licenses/llvm-LICENSE.TXT licenses/llvm-third-party.txt licenses/rocm-extra.txt licenses/rocm-sysdeps.txt; do
+    cat "$src/release/licenses/overview.txt"
+    for f in release/licenses/llvm-LICENSE.TXT release/licenses/llvm-third-party.txt release/licenses/rocm-extra.txt release/licenses/rocm-sysdeps.txt; do
         [ -f "$src/$f" ] || die "licence file $f missing in the source"
         printf '\n==== %s ====\n\n' "$f"
         cat "$src/$f"
@@ -212,9 +212,9 @@ own=tona-LICENSES.txt
     for f in \
         "$src"/engine/third_party/LICENSE-* \
         "$src"/app/web/fonts/OFL-*.txt \
-        "$src/licenses/go-app-LICENSES.txt" \
-        "$src/licenses/pdfium-LICENSES.txt" \
-        "$src/licenses/transcribe-LICENSE.txt"; do
+        "$src/release/licenses/go-app-LICENSES.txt" \
+        "$src/release/licenses/pdfium-LICENSES.txt" \
+        "$src/release/licenses/transcribe-LICENSE.txt"; do
         printf '\n==== %s ====\n\n' "${f#"$src"/}"
         cat "$f"
     done

@@ -75,7 +75,7 @@ SPDX-FileCopyrightText = "Copyright (c) Ornith authors"
 SPDX-License-Identifier = "MIT"
 
 [[annotations]]
-path = "licenses/**"
+path = "release/licenses/**"
 precedence = "override"
 SPDX-FileCopyrightText = "Respective third-party authors (see file headers)"
 SPDX-License-Identifier = "LicenseRef-ThirdParty-Notices"

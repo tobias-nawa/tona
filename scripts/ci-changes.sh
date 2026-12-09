@@ -72,7 +72,7 @@ classify() {
     esac
     # Not C++ and read by nothing the engine jobs build. A Python test or a gate can still read them, except documentation
     case "$f" in
-        docs/* | research/* | communication/* | *.md | LICENSE | licenses/*) return ;;
+        docs/* | research/* | communication/* | *.md | LICENSE | release/licenses/*) return ;;
         tools/* | bench/* | app/* | .github/* | .agents/* | .claude/* | .gitattributes | .gitignore | .aider.conf.yml | .clangd | pyproject.toml | ruff.toml)
             on[py]=true; return ;;
         scripts/*.sh) ;;

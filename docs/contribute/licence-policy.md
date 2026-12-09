@@ -205,7 +205,7 @@ summarized by a tool, so quote the original before you rely on a wording).
 | License | Link | Read |
 |---|---|---|
 | MIT | [LICENSE](../../LICENSE) | full (repository) |
-| Apache-2.0 WITH LLVM-exception, Apache-2.0 (OpenSSL) | `licenses/llvm-LICENSE.TXT`, `licenses/openssl-LICENSE.txt` | full (repository) |
+| Apache-2.0 WITH LLVM-exception, Apache-2.0 (OpenSSL) | `release/licenses/llvm-LICENSE.TXT`, `release/licenses/openssl-LICENSE.txt` | full (repository) |
 | Qwen Community License 1.0 | `data/mini-models/licenses/qwen-community-1.0.txt` | full (repository) |
 | OpenMDW-1.1 | `data/mini-models/licenses/openmdw-1.1.txt` | full (repository) |
 | Qwen Research License Agreement (release 2026-09-20) | <https://huggingface.co/Qwen/Qwen-Image-2.1/raw/main/LICENSE> | excerpt |

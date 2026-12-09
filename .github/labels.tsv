@@ -1,4 +1,4 @@
-# Label set of the repository (at most 16, docs/maintain/maintainer.md). Columns, tab separated: name, colour, description.
+# Label set of the repository (at most 17, docs/maintain/maintainer.md). Columns, tab separated: name, colour, description.
 # .github/workflows/labels.yml (scripts/sync-labels.sh) creates or updates them on push to main; nothing else manages labels.
 accepted	0e8a16	A maintainer accepted the proposal; a pull request may follow
 needs-info	fbca04	Waiting for reporter: incomplete template, missing details or unmeasured claim (AGENTS.md rule 2)
@@ -10,6 +10,7 @@ help-wanted	008672	Accepted; a contributor is welcome to take it
 wontfix	ffffff	Will not be done; the reason is in the issue
 orphaned	b60205	Backend without an active owner (docs/maintain/maintainer.md, backend contribution)
 bug	d73a4a	Something does not work as documented
+security	B60205	Security vulnerability or hardening fix
 backend	1d76db	A backend for other hardware; its own label per accepted backend
 docs	0075ca	Documentation only
 model	1d76db	A proposal for a new model to build in, optimize and offer

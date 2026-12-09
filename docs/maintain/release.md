@@ -100,7 +100,7 @@ Both `build-macos` and `build-windows` are bound to the protected GitHub Actions
 
 No DLL ships. Linked in: the C runtime (`/MT`, `CMAKE_MSVC_RUNTIME_LIBRARY` in the `TONA_RELEASE` block of
 `engine/CMakeLists.txt`), the CUDA runtime (`CUDA::cudart_static`, listed in Attachment A of the CUDA Toolkit EULA) and
-OpenSSL 3.5.10 (static libraries from the pinned tarball, `scripts/ci-openssl-windows.sh`; `licenses/openssl-LICENSE.txt` goes into the license asset). Still imported, and not shipped:
+OpenSSL 3.5.10 (static libraries from the pinned tarball, `scripts/ci-openssl-windows.sh`; `release/licenses/openssl-LICENSE.txt` goes into the license asset). Still imported, and not shipped:
 
 | Import | From | What happens without it |
 |---|---|---|
@@ -155,7 +155,7 @@ Source: AMD TheRock tag `therock-10.1`, <https://github.com/ROCm/TheRock/tree/th
 <https://sourceware.org/elfutils/ftp/0.195/elfutils-0.195.tar.bz2> and
 <https://github.com/numactl/numactl/releases/download/v2.0.19/numactl-2.0.19.tar.gz>; AMD mirror
 `https://rocm-third-party-deps.s3.us-east-2.amazonaws.com/`). Versions and licenses of all bundled libraries:
-`licenses/rocm-sysdeps.txt`.
+`release/licenses/rocm-sysdeps.txt`.
 
 `libgomp.so.1` / `libomp.so` (one file, SONAME `libomp.so`) ships under both names; the system `libgomp` lacks
 `__kmpc_*`. `scripts/release-build.sh` fails through `scripts/release_needed.py` when `tona-server` needs a library that
@@ -163,7 +163,7 @@ is neither shipped nor base system (libc, libm, libstdc++, libgcc_s, loader); te
 
 ## License texts
 
-`licenses/` holds checked-in texts with a pinned source URL (commit) in each header; nothing is downloaded at build time.
+`release/licenses/` holds checked-in texts with a pinned source URL (commit) in each header; nothing is downloaded at build time.
 Pins: ROCm/llvm-project `d6f6cb69...`, ROCm/rocm-systems `7da43026...` (submodules of the TheRock tag). Research:
 `research/28-release-licenses.md`; `tools/tests/test_release_licenses.py` checks the markers.
 
@@ -171,7 +171,7 @@ On every ROCm version change (new `toolchain/rocm-*.lock`):
 
 - [ ] Read the new pins from the TheRock tag (`compiler/amd-llvm`, `rocm-systems`, glog and fmt submodules of
   `projects/rocprofiler-register/external`); update the header URLs.
-- [ ] Diff license files at the new pins against `licenses/` (`llvm/LICENSE.TXT`, `libhsakmt/LICENSE.md`, glog
+- [ ] Diff license files at the new pins against `release/licenses/` (`llvm/LICENSE.TXT`, `libhsakmt/LICENSE.md`, glog
   `COPYING`, fmt `LICENSE`, `amd/device-libs/LICENSE.TXT`, `COPYRIGHT.regex`, `BLAKE3/LICENSE`) and the excerpts
   (xxhash.cpp, regcomp.c, ConvertUTF.cpp, UnicodeNameToCodepointGenerated.cpp, MD5.cpp, elfio.hpp, topology.c,
   virtgpu_drm.h); check line ranges.
@@ -180,7 +180,7 @@ On every ROCm version change (new `toolchain/rocm-*.lock`):
   names; compare `ldd` with the previous list.
 - [ ] Compare the wheels' license files (`share/doc/hip`, `amd_comgr`, `rocr`, `rocprofiler-register`) with upstream at
   the pins; `hip/LICENSE.md` must still be there.
-- [ ] Check `licenses/rocm-sysdeps.txt` against the recipes of the new tag.
+- [ ] Check `release/licenses/rocm-sysdeps.txt` against the recipes of the new tag.
 - [ ] `release-build.sh`, read the top of `LICENSES.txt`; `just test` passes.
 
 ## Release branches and release candidates

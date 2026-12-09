@@ -165,9 +165,9 @@ own=$p-tona-LICENSES.txt
     for f in \
         "$src"/engine/third_party/LICENSE-* \
         "$src"/app/web/fonts/OFL-*.txt \
-        "$src/licenses/go-app-LICENSES.txt" \
-        "$src/licenses/pdfium-LICENSES.txt" \
-        "$src/licenses/transcribe-LICENSE.txt"; do
+        "$src/release/licenses/go-app-LICENSES.txt" \
+        "$src/release/licenses/pdfium-LICENSES.txt" \
+        "$src/release/licenses/transcribe-LICENSE.txt"; do
         printf '\n==== %s ====\n\n' "${f#"$src"/}"
         cat "$f"
     done

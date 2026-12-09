@@ -16,10 +16,22 @@ just test                       # everything without GPU and model, what CI runs
 
 Requirements: [docs/contribute/development.md](docs/contribute/development.md). macOS: [docs/use/macos.md](docs/use/macos.md). Windows: [docs/use/windows.md](docs/use/windows.md).
 
+## Repository layout
+
+| Directory | Contents |
+|---|---|
+| `engine/` | C++23 inference engine (`base/`, `gguf/`, `models/<arch>/`, `cpu/`, `core/`, `backends/{hip,cuda,metal}/`, `server/`, `apps/`, `update/`, `testing/`) |
+| `installer/` | `tona setup` CLI and TUI: hardware detection, model recommendation, service setup |
+| `app/` | Go local web app (`tona-app`), background schedule daemon (`tona-agent`), embedded UI (`app/web/`), Playwright suite (`app/uitest/`), sandboxed parser (`app/parse/`); see [app/AGENTS.md](app/AGENTS.md) |
+| `mobile/` | Native iOS/iPadOS (`mobile/ios/`) and Android (`mobile/android/`) companion apps; see [mobile/README.md](mobile/README.md) and [mobile/AGENTS.md](mobile/AGENTS.md) |
+| `tools/` | Code gates (`tools/gates/`), agent skills source (`tools/agent_files/`), hardware/quiet checks, and Python test suite (`tools/tests/`) |
+| `release/` | Public release signing keys (`main.pub`, `backup.pub`) and vendored third-party release license notices (`release/licenses/`) |
+
 ## Before you open a pull request
 
 - `feat` or `perf`: an issue with the label `accepted` first; CI checks it. Undiscussed work may be closed.
-- A clear bug fix: an issue, or `Fixes #n` in the text. The title ends in `(#n)` and the text has `Closes #n`; CI checks both.
+- A clear bug fix: an issue labeled `bug`, or `Fixes #n` in the text. The title ends in `(#n)` and the text has `Closes #n`; CI checks both.
+- Security issues: report private vulnerabilities through GitHub Private Vulnerability Reporting per [SECURITY.md](SECURITY.md) (never a public issue). Public security audit and hardening tracking issues carry the `security` label.
 - Docs, a typo, a broken link: open the pull request directly.
 - Issues labeled `help-wanted` or `good first issue`: small, self-contained tasks for new contributors. Coding agents (including Tona) are welcome as long as you understand the change and pass all gates.
 
@@ -50,15 +62,16 @@ with the missing details any time.
 | Improve docs or tests | none for small ones, else Feature or change | PR template field `Change type: none`; links resolve, no weaker test |
 | Add a model | Propose a model | [docs/contribute/add-a-model.md](docs/contribute/add-a-model.md): admission criteria, onboarding checklist, lifecycle |
 | New or tuned hardware | Backend proposal | [docs/contribute/optimize-for-your-hardware.md](docs/contribute/optimize-for-your-hardware.md): test conditions, measurements, a named owner |
+| Add an app or UI feature | Feature or change | [app/AGENTS.md](app/AGENTS.md), [docs/architecture/app-api.md](docs/architecture/app-api.md), [docs/architecture/data-model.md](docs/architecture/data-model.md) |
+| Add a mobile feature | Feature or change | [mobile/AGENTS.md](mobile/AGENTS.md), [docs/architecture/app-api.md](docs/architecture/app-api.md), [docs/architecture/data-model.md](docs/architecture/data-model.md) |
 | Anything else | Feature or change | the problem first; shared code needs a before/after on the affected profiles |
 
-**Hardware:** tell your agent "optimize Tona for my hardware"; it hands you a finished pull request text.
+### Contributor checklists
 
-**A new model:** follow [docs/contribute/add-a-model.md](docs/contribute/add-a-model.md). The proposal gives purpose,
-license (link), size and formats, and why it beats the current offer (`data/modeldb/offer.json`), with sources. The pull
-request brings the record in `data/modeldb/models/` ([README](data/modeldb/README.md)), the pin in
-`toolchain/models.toml`, the built-in model path with measurements, and an offer card. Say in the issue who builds it
-in; a model that is only "downloaded and run" does not belong here.
+- **Adding a model:** follow [docs/contribute/add-a-model.md](docs/contribute/add-a-model.md). Add the record under `data/modeldb/models/` ([README](data/modeldb/README.md)), pin SHA-256 hashes and license in `toolchain/models.toml`, add the CPU oracle and backend path with symmetric benchmark measurements, and update the offer card (`data/modeldb/offer.json`). A model that is only "downloaded and run" does not belong here.
+- **Optimizing hardware:** follow [docs/contribute/optimize-for-your-hardware.md](docs/contribute/optimize-for-your-hardware.md) (or ask your coding agent to "optimize Tona for my hardware"). Cite prior art, run `tools/hw_report.py` and `tools/quiet_check.py` before and after, verify bit-exact tokens (`TONA_DETERMINISTIC=1`), compare with `scripts/ab.py`, and record the run in `research/measurements/` and [BENCHMARKS.md](BENCHMARKS.md).
+- **Adding an app or UI feature:** respect Go package layers (`app/internal/layers_test.go`) and strict CSP (zero inline scripts/styles, zero `innerHTML`). Add XLIFF catalog entries for every new UI string, append a forward-only `PRAGMA user_version` migration via `app/internal/migrate` for any SQLite schema change ([data-model.md](docs/architecture/data-model.md)), run Go race tests (`scripts/go.sh -C app test -race -count=1 ./...`), and run the Playwright WCAG, i18n, and screenshot audit (`just test-ui`, updating `docs/images/tona-app-chat.png` when layout changes).
+- **Adding a mobile feature:** follow [mobile/AGENTS.md](mobile/AGENTS.md) and the shared contract in [app-api.md](docs/architecture/app-api.md). Route offline writes through the idempotent outbox (`op_id`), base-62 fractional `sort_key` ordering, and `/api/sync` + `/api/sync/push`; maintain English and German string parity in the same commit; keep iOS at zero external dependencies and Android 100% FOSS/F-Droid compatible; and run `just test-mobile-ios` or `just test-mobile-android` with UI tests covering the new flow.
 
 ## What you can verify without a supported GPU
 

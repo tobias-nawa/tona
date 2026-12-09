@@ -160,6 +160,16 @@ parse:
 app-run *args: app
     {{app_bin}} {{args}}
 
+# Run Android unit and Compose/Robolectric UI tests (requires JDK 17+ and Android SDK)
+[group('mobile')]
+test-mobile-android *args:
+    cd mobile/android && ./gradlew testDebugUnitTest {{args}}
+
+# Run cross-platform iOS SwiftPM unit tests (`TonaCoreTests`, macOS or Linux; `TonaAppUITests` needs Xcode on macOS)
+[group('mobile')]
+test-mobile-ios *args:
+    cd mobile/ios && swift test {{args}}
+
 # Decode measurement: three prompts, runs runs each, median and range
 [group('measure')]
 bench runs="3" *env_vars: build

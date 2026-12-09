@@ -1,9 +1,9 @@
 # AGENTS.md
 
 Instructions for every contributor, human or agent. Read this file completely before changing anything. `CLAUDE.md` and
-`GEMINI.md` import it (`@AGENTS.md`). Before editing `engine/backends/<name>/` or `app/`, read that directory's
-`AGENTS.md` (not every harness loads nested files automatically). If prose here conflicts with live code or automated
-gates, the code and gates win; update this file in a follow-up.
+`GEMINI.md` import it (`@AGENTS.md`). Before editing `engine/backends/<name>/`, `app/`, or `mobile/`, read that
+directory's `AGENTS.md` (not every harness loads nested files automatically). If prose here conflicts with live code or
+automated gates, the code and gates win; update this file in a follow-up.
 
 **If the user says "optimize Tona for my hardware" (or similar), follow
 [docs/contribute/optimize-for-your-hardware.md](docs/contribute/optimize-for-your-hardware.md) from start to end,
@@ -138,6 +138,7 @@ Backend-specific safety rules (watchdogs, GPU hangs, memory limits): `engine/bac
 |---|---|
 | `engine/` | C++23 engine: `base/`, `gguf/`, `models/<arch>/`, `cpu/`, `core/`, `backends/{hip,cuda,metal}/`, `server/`, `apps/`, `update/`, `testing/` |
 | `app/` | Go browser app (`tona-app`), web UI (`app/web/`), Playwright tests (`app/uitest/`), sandboxed parser (`app/parse/`); see `app/AGENTS.md` |
+| `mobile/` | Native iOS/iPadOS (`mobile/ios/`) and Android (`mobile/android/`) companion apps; see `mobile/AGENTS.md` |
 | `installer/` | `tona setup`: hardware detection, recommendation, service setup |
 | `scripts/`, `tools/`, `bench/` | benchmarks, helpers, gates (`tools/agent_files/`, `tools/gates/`, `tools/hw_report.py`, `tools/quiet_check.py`) |
 | `docs/`, `research/` | documentation ([docs/README.md](docs/README.md), [docs/hardware/](docs/hardware/README.md)) and working research/measurements archive |

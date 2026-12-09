@@ -21,7 +21,7 @@ GO_REQ_RE = re.compile(r"^\s*(?:require\s+)?([a-z0-9][\w.\-]*\.[a-z]{2,}/\S+)\s+
 ROCM_PKG_RE = re.compile(r"^([A-Za-z0-9._-]+)==([A-Za-z0-9._+-]+)")
 NOASSERTION = "NOASSERTION"
 
-# Compiled Go modules of ./cmd/tona-app (matches licenses/go-app-LICENSES.txt)
+# Compiled Go modules of ./cmd/tona-app (matches release/licenses/go-app-LICENSES.txt)
 GO_MODULE_LICENCES: dict[str, str] = {
     "github.com/dustin/go-humanize": "MIT",
     "github.com/google/uuid": "BSD-3-Clause",

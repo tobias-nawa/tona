@@ -134,15 +134,15 @@ write_tona_licenses() {
         for f in \
             "$repo"/engine/third_party/LICENSE-* \
             "$repo"/app/web/fonts/OFL-*.txt \
-            "$repo/licenses/go-app-LICENSES.txt" \
-            "$repo/licenses/pdfium-LICENSES.txt" \
-            "$repo/licenses/transcribe-LICENSE.txt"; do
+            "$repo/release/licenses/go-app-LICENSES.txt" \
+            "$repo/release/licenses/pdfium-LICENSES.txt" \
+            "$repo/release/licenses/transcribe-LICENSE.txt"; do
             [ -f "$f" ] || continue
             printf '\n==== %s ====\n\n' "${f#"$repo"/}"
             cat "$f"
         done
         if [ "$os" = Darwin ]; then
-            for f in "$repo/licenses/llvm-LICENSE.TXT" "$repo/licenses/openssl-LICENSE.txt"; do
+            for f in "$repo/release/licenses/llvm-LICENSE.TXT" "$repo/release/licenses/openssl-LICENSE.txt"; do
                 [ -f "$f" ] || continue
                 printf '\n==== %s ====\n\n' "${f#"$repo"/}"
                 cat "$f"
