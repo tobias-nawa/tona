@@ -199,7 +199,7 @@ func run(o options) error {
 	if err != nil {
 		return err
 	}
-	ix, syncer, stopIndex, err := openIndex(o.dataDir, eng, st)
+	ix, syncer, kg, stopIndex, err := openIndexAndKnowledge(o.dataDir, eng, st)
 	if err != nil {
 		return err
 	}
@@ -236,10 +236,10 @@ func run(o options) error {
 	pairStore := server.NewPairStore()
 	cfg := server.Config{
 		Port: o.port, Token: token, Engine: eng, Chats: st.chats, Notes: st.notes, Sources: st.sources,
-		Canvas: st.canvas, Documents: st.docs, Parser: parser,
+		Canvas: st.canvas, Documents: st.docs, Parser: parser, Knowledge: kg,
 		ChatAgent: &agent.ChatRunner{
 			Engine: eng, Canvas: st.canvas, Sources: st.sources, Notes: st.notes, NoteSearch: syncer.FindNotes, Documents: st.docs,
-			DocSearch: docTextSearcher{syncer}, Web: webSvc, Schedule: sched, ScheduleApprovals: schedApprovals,
+			DocSearch: docTextSearcher{syncer}, Knowledge: kg, Web: webSvc, Schedule: sched, ScheduleApprovals: schedApprovals,
 		},
 		WebSearch: webSvc, Schedule: sched, Clock: clk, ScheduleApprovals: schedApprovals, JobExecutor: exec,
 		BatchJobs: batch.store, BatchProcessor: batch.proc, BatchRunner: batch.runner, ForegroundBusy: batch.busy,

@@ -45,6 +45,9 @@ func (s *api) setChatMessageScope(w http.ResponseWriter, r *http.Request) {
 		scopeChatError(w, err)
 		return
 	}
+	if s.cfg.Knowledge != nil {
+		_ = s.cfg.Knowledge.SyncChat(chatID)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"message": msg, "scope": msg.EffectiveScope()})
 }
 
@@ -57,7 +60,13 @@ func (s *api) setChatAttachmentScope(w http.ResponseWriter, chatID string, msgId
 	if att.SourceID != "" && s.cfg.Sources != nil {
 		if src, err := s.cfg.Sources.Get(att.SourceID); err == nil && src.VisibleTo(chatID) {
 			_, _ = s.cfg.Sources.SetScope(att.SourceID, att.Scope, chatID)
+			if att.Scope == sources.ScopeLocal && s.cfg.Knowledge != nil {
+				_ = s.cfg.Knowledge.PurgeSourceItem(att.SourceID)
+			}
 		}
+	}
+	if s.cfg.Knowledge != nil {
+		_ = s.cfg.Knowledge.SyncChat(chatID)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"attachment": att, "scope": att.Scope})
 }
@@ -87,6 +96,9 @@ func (s *api) setSourceScope(w http.ResponseWriter, r *http.Request) {
 		sourceError(w, err)
 		return
 	}
+	if src.IsLocal() && s.cfg.Knowledge != nil {
+		_ = s.cfg.Knowledge.PurgeSourceItem(src.ID)
+	}
 	writeJSON(w, http.StatusOK, s.view(src))
 }
 
@@ -110,8 +122,13 @@ func (s *api) setDocumentScope(w http.ResponseWriter, r *http.Request) {
 		writeDocError(w, err)
 		return
 	}
-	if doc.IsLocal() && s.cfg.Schedule != nil {
-		_ = s.cfg.Schedule.DeleteDocumentDeadline("doc:" + doc.ID)
+	if doc.IsLocal() {
+		if s.cfg.Schedule != nil {
+			_ = s.cfg.Schedule.DeleteDocumentDeadline("doc:" + doc.ID)
+		}
+		if s.cfg.Knowledge != nil {
+			_ = s.cfg.Knowledge.PurgeDocument(doc.ID)
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"document": doc})
 }
@@ -129,6 +146,9 @@ func (s *api) setNoteScope(w http.ResponseWriter, r *http.Request) {
 		path = strings.TrimSpace(body.Path)
 	}
 	pg, err := s.cfg.Notes.SetScope(path, body.Scope)
+	if err == nil && pg.Scope == "local" && s.cfg.Knowledge != nil {
+		_ = s.cfg.Knowledge.PurgeNote(pg.Path)
+	}
 	reply(w, http.StatusOK, pg, err)
 }
 

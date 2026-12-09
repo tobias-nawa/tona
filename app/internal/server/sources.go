@@ -153,9 +153,13 @@ func (s *api) sourceKeep(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *api) sourceDelete(w http.ResponseWriter, r *http.Request) {
-	if err := s.cfg.Sources.Delete(r.PathValue("id")); err != nil {
+	id := r.PathValue("id")
+	if err := s.cfg.Sources.Delete(id); err != nil {
 		sourceError(w, err)
 		return
+	}
+	if s.cfg.Knowledge != nil {
+		_ = s.cfg.Knowledge.PurgeSourceItem(id)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

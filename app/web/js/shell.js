@@ -15,7 +15,8 @@ export class ShellChrome {
 
   syncRail() {
     const app = $("app");
-    const autoCompact = app.dataset.section === "chats" && app.dataset.canvas === "open";
+    const autoCompact = (app.dataset.section === "chats" && app.dataset.canvas === "open") ||
+      app.dataset.section === "knowledge";
     const mode = this.railManual || (autoCompact ? "compact" : "expanded");
     app.dataset.rail = mode;
     $("rail-toggle")?.setAttribute("aria-expanded", String(mode === "expanded"));

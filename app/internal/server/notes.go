@@ -65,6 +65,9 @@ func (s *api) noteSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pg, err := s.cfg.Notes.Save(b.Path, b.Text, b.Rev)
+	if err == nil && pg.Scope == notes.ScopeLocal && s.cfg.Knowledge != nil {
+		_ = s.cfg.Knowledge.PurgeNote(pg.Path)
+	}
 	reply(w, http.StatusOK, pg, err)
 }
 
@@ -95,6 +98,9 @@ func (s *api) noteDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	e, err := s.cfg.Notes.Delete(b.Path, b.Children)
+	if err == nil && s.cfg.Knowledge != nil {
+		_ = s.cfg.Knowledge.PurgeNote(b.Path)
+	}
 	reply(w, http.StatusOK, e, err)
 }
 
