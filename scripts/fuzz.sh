@@ -49,7 +49,7 @@ fuzz() {
 [ -z "${CXX:-}" ] || fuzz image engine/media/image/{image_decode,sha256}.cpp
 [ -z "${CXX:-}" ] || fuzz schema engine/server/schema/{schema_compile,schema_automaton,schema_mask}.cpp \
     engine/gguf/{tokenizer,pretok_pixtral,gguf,quant,quant_iq1,quant_tile}.cpp
-[ -z "${CXX:-}" ] || fuzz wav engine/media/audio/wav.cpp
+[ -z "${CXX:-}" ] || fuzz wav engine/media/audio/{wav,ffmpeg_decode}.cpp
 [ -z "${CXX:-}" ] || fuzz checkpoint engine/server/checkpoint_file.cpp engine/server/cache/prefix_store.cpp
 # fuzz_parse: Go fuzz functions of app/parse (own module, needs the pinned Go and, for PDF, the pinned native PDFium)
 fuzz_parse() {
