@@ -1,0 +1,115 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+
+package dev.tona.mobile.data
+
+internal object TonaStateReducers {
+    fun appendDemoReply(state: TonaUiState, prompt: String, idStamp: String): TonaUiState {
+        val userMsg = ChatMessage(id = "u-$idStamp", role = "user", text = prompt)
+        val replyMsg = DemoRepository.demoReplyFor(prompt, idStamp)
+        val target = state.activeChat
+        if (target == null) {
+            val created = ChatThread(
+                id = "c-$idStamp",
+                title = prompt.take(36),
+                group = "today",
+                updated = "Just now",
+                messages = listOf(userMsg, replyMsg),
+                widgets = emptyList(),
+            )
+            return state.copy(chats = listOf(created) + state.chats, activeChatId = created.id)
+        }
+        val updated = target.copy(messages = target.messages + userMsg + replyMsg)
+        return state.copy(chats = state.chats.map { if (it.id == updated.id) updated else it })
+    }
+
+    fun appendMessages(state: TonaUiState, chatId: String, extra: List<ChatMessage>): TonaUiState =
+        state.copy(
+            chats = state.chats.map { c ->
+                if (c.id == chatId) c.copy(messages = c.messages + extra) else c
+            },
+        )
+
+    fun updateStreaming(
+        state: TonaUiState,
+        chatId: String,
+        msgId: String,
+        text: String,
+        streaming: Boolean,
+    ): TonaUiState = state.copy(
+        chats = state.chats.map { c ->
+            if (c.id != chatId) {
+                c
+            } else {
+                c.copy(
+                    messages = c.messages.map { m ->
+                        if (m.id == msgId) {
+                            m.copy(
+                                text = text,
+                                paragraphs = TonaJsonMappers.textToParagraphs(text),
+                                streaming = streaming,
+                            )
+                        } else {
+                            m
+                        }
+                    },
+                )
+            }
+        },
+    )
+
+    fun updateCalculator(
+        state: TonaUiState,
+        widgetId: String,
+        expression: String,
+        recordHistory: Boolean,
+    ): TonaUiState {
+        val chatId = state.activeChatId ?: return state
+        return state.copy(
+            chats = state.chats.map { c ->
+                if (c.id != chatId) {
+                    c
+                } else {
+                    c.copy(widgets = updateCalcWidget(c.widgets, widgetId, expression, recordHistory))
+                }
+            },
+        )
+    }
+
+    private fun updateCalcWidget(
+        widgets: List<CanvasWidget>,
+        widgetId: String,
+        expression: String,
+        recordHistory: Boolean,
+    ): List<CanvasWidget> = widgets.map { w ->
+        if (w is CanvasWidget.Calculator && w.id == widgetId) {
+            val evaluated = FormulaEvaluator.evaluate(expression)
+            val newHistory = if (recordHistory && evaluated != null) {
+                (listOf(CalcHistoryEntry(expression, evaluated)) + w.history).take(6)
+            } else {
+                w.history
+            }
+            w.copy(expression = expression, history = newHistory)
+        } else {
+            w
+        }
+    }
+
+    fun updateNoteBody(
+        state: TonaUiState,
+        noteId: String,
+        versionIndex: Int,
+        body: String,
+    ): TonaUiState = state.copy(
+        notes = state.notes.map { note ->
+            if (note.id != noteId) {
+                note
+            } else {
+                val versions = note.versions.mapIndexed { idx, v ->
+                    if (idx == versionIndex) v.copy(body = body) else v
+                }
+                note.copy(versions = versions, updated = "Just now")
+            }
+        },
+    )
+}

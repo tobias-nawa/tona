@@ -1,0 +1,241 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+
+package dev.tona.mobile.ui.chat
+
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import dev.tona.mobile.R
+import dev.tona.mobile.data.VoiceRecorder
+import dev.tona.mobile.ui.theme.TonaTheme
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+@Composable
+fun VoiceDictationSheetContent(
+    offlineDemo: Boolean,
+    onTranscribe: suspend (ByteArray) -> Result<String>,
+    onSendTranscript: (String) -> Unit,
+    onCancel: () -> Unit,
+) {
+    val colors = TonaTheme.colors
+    val scope = rememberCoroutineScope()
+    val recorder = remember { VoiceRecorder() }
+    var elapsedSeconds by remember { mutableIntStateOf(0) }
+    var transcribing by remember { mutableStateOf(false) }
+    var errorText by remember { mutableStateOf<String?>(null) }
+    val bars = remember { mutableStateListOf<Float>().apply { repeat(24) { add(0.25f) } } }
+
+    VoicePermissionAndCapture(offlineDemo, recorder, bars)
+    LaunchedEffect(offlineDemo) {
+        while (true) {
+            delay(1000)
+            elapsedSeconds += 1
+            if (offlineDemo && bars.isNotEmpty()) {
+                bars.removeAt(0)
+                bars.add(((elapsedSeconds * 37) % 70 + 25) / 100f)
+            }
+        }
+    }
+    DisposableEffect(Unit) { onDispose { recorder.cancel() } }
+
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        VoiceSheetHeader(elapsedSeconds)
+        VoiceWaveformBox(bars)
+        if (offlineDemo) {
+            Text(
+                text = "\"${stringResource(R.string.voice_sample_transcript)}\"",
+                color = colors.inkBody,
+                fontSize = 14.sp,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(colors.surface).padding(12.dp),
+            )
+        }
+        errorText?.let { Text(text = it, color = colors.danger, fontSize = 13.sp) }
+        VoiceLanCaption()
+        VoiceActionButtons(
+            transcribing = transcribing,
+            onCancel = { recorder.cancel(); onCancel() },
+            onSend = {
+                transcribing = true
+                errorText = null
+                scope.launch {
+                    val wav = if (offlineDemo) ByteArray(0) else recorder.stopAndBuildWav()
+                    val res = onTranscribe(wav)
+                    transcribing = false
+                    res.onSuccess { txt ->
+                        if (txt.isNotBlank()) onSendTranscript(txt) else errorText = "No speech detected."
+                    }.onFailure { err -> errorText = err.message ?: "Transcription failed." }
+                }
+            },
+        )
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun VoicePermissionAndCapture(
+    offlineDemo: Boolean,
+    recorder: VoiceRecorder,
+    bars: MutableList<Float>,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var hasPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED,
+        )
+    }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        hasPermission = it
+    }
+    LaunchedEffect(hasPermission, offlineDemo) {
+        if (!offlineDemo && !hasPermission) {
+            launcher.launch(Manifest.permission.RECORD_AUDIO)
+        } else if (!offlineDemo && hasPermission) {
+            recorder.start { amp ->
+                scope.launch {
+                    if (bars.isNotEmpty()) bars.removeAt(0)
+                    bars.add(amp.coerceIn(0.12f, 1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VoiceSheetHeader(elapsedSeconds: Int) {
+    val colors = TonaTheme.colors
+    val mins = (elapsedSeconds / 60).toString().padStart(2, '0')
+    val secs = (elapsedSeconds % 60).toString().padStart(2, '0')
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(stringResource(R.string.voice_listening), color = colors.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Text("$mins:$secs", color = colors.accent, fontFamily = FontFamily.Monospace, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun VoiceWaveformBox(bars: List<Float>) {
+    val colors = TonaTheme.colors
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(76.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.subpane)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        Canvas(modifier = Modifier.fillMaxWidth().height(52.dp)) {
+            val count = bars.size.coerceAtLeast(1)
+            val slot = size.width / count
+            val barW = (slot * 0.5f).coerceAtMost(6.dp.toPx())
+            bars.forEachIndexed { idx, level ->
+                val h = (size.height * level).coerceAtLeast(6.dp.toPx())
+                drawRoundRect(
+                    color = colors.accent,
+                    topLeft = Offset(idx * slot + (slot - barW) / 2f, (size.height - h) / 2f),
+                    size = Size(barW, h),
+                    cornerRadius = CornerRadius(barW / 2f, barW / 2f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VoiceLanCaption() {
+    val colors = TonaTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.CheckCircle, null, tint = colors.muted, modifier = Modifier.size(14.dp))
+        Spacer(Modifier.size(6.dp))
+        Text(stringResource(R.string.voice_lan_caption), color = colors.muted, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun VoiceActionButtons(
+    transcribing: Boolean,
+    onCancel: () -> Unit,
+    onSend: () -> Unit,
+) {
+    val colors = TonaTheme.colors
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedButton(
+            onClick = onCancel,
+            modifier = Modifier.weight(1f).height(44.dp),
+            shape = RoundedCornerShape(8.dp),
+            enabled = !transcribing,
+        ) {
+            Text(stringResource(R.string.cancel), color = colors.ink)
+        }
+        Button(
+            onClick = onSend,
+            modifier = Modifier.weight(1f).height(44.dp),
+            shape = RoundedCornerShape(8.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = colors.cta, contentColor = colors.ctaInk),
+            enabled = !transcribing,
+        ) {
+            if (transcribing) {
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.ctaInk)
+            } else {
+                Text(stringResource(R.string.send))
+            }
+        }
+    }
+}

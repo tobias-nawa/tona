@@ -1,0 +1,340 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+
+package dev.tona.mobile.ui.todos
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.tona.mobile.R
+import dev.tona.mobile.data.TodoItem
+import dev.tona.mobile.data.TodoStep
+import dev.tona.mobile.data.TonaAppViewModel
+import dev.tona.mobile.ui.theme.TonaTheme
+
+@Composable
+fun TodoDetailScreen(
+    item: TodoItem,
+    showBack: Boolean,
+    viewModel: TonaAppViewModel,
+    onJumpSource: (type: String, id: String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = TonaTheme.colors
+    var askText by remember { mutableStateOf("") }
+
+    Column(modifier = modifier.fillMaxSize().background(colors.sheet)) {
+        TodoDetailTopBar(
+            done = item.done,
+            showBack = showBack,
+            onBack = { viewModel.openTodo(null) },
+            onToggleDone = { viewModel.toggleTodo(item.id) },
+        )
+        HorizontalDivider(color = colors.lineSubtle)
+
+        Column(
+            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            BasicTextField(
+                value = item.title,
+                onValueChange = { viewModel.updateTodo(item.copy(title = it)) },
+                textStyle = TextStyle(color = colors.ink, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, lineHeight = 26.sp),
+                cursorBrush = SolidColor(colors.accent),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            TodoPropertyStrip(item = item, onUpdate = viewModel::updateTodo)
+            HorizontalDivider(color = colors.lineSubtle)
+            TodoSourceCard(item = item, onJumpSource = onJumpSource)
+            TodoStepsSection(item = item, onUpdate = viewModel::updateTodo)
+        }
+
+        HorizontalDivider(color = colors.lineSubtle)
+        StickyAskBar(
+            value = askText,
+            placeholder = stringResource(R.string.ask_task_placeholder),
+            onValueChange = { askText = it },
+            onSend = {
+                if (askText.isNotBlank()) {
+                    viewModel.askAboutContext(item.title, askText)
+                    askText = ""
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun TodoDetailTopBar(
+    done: Boolean,
+    showBack: Boolean,
+    onBack: () -> Unit,
+    onToggleDone: () -> Unit,
+) {
+    val colors = TonaTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (showBack) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back), tint = colors.ink)
+            }
+        } else {
+            Spacer(Modifier.size(8.dp))
+        }
+        TextButton(onClick = onToggleDone) {
+            Text(stringResource(if (done) R.string.reopen else R.string.done), color = colors.inkSoft)
+        }
+    }
+}
+
+@Composable
+private fun TodoPropertyStrip(item: TodoItem, onUpdate: (TodoItem) -> Unit) {
+    val dueOptions = listOf("Today", "Apr 14", "Apr 16", "Apr 21")
+    val listOptions = listOf("Finance / Tax", "Workshop", "Cloud / AWS", "Cloud / Ops")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        PropertyChipMenu(
+            icon = Icons.Outlined.CalendarToday,
+            label = "${stringResource(R.string.due)}: ${item.due}",
+            options = dueOptions,
+            onSelect = { onUpdate(item.copy(due = it)) },
+        )
+        PropertyChipMenu(
+            icon = Icons.Outlined.Folder,
+            label = item.listName,
+            options = listOptions,
+            onSelect = { onUpdate(item.copy(listName = it)) },
+        )
+    }
+}
+
+@Composable
+private fun PropertyChipMenu(
+    icon: ImageVector,
+    label: String,
+    options: List<String>,
+    onSelect: (String) -> Unit,
+) {
+    val colors = TonaTheme.colors
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .background(colors.surface)
+                .clickable { expanded = true }
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(icon, null, tint = colors.inkSoft, modifier = Modifier.size(14.dp))
+            Text(label, color = colors.inkSoft, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, containerColor = colors.sheet) {
+            options.forEach { opt ->
+                DropdownMenuItem(
+                    text = { Text(opt, color = colors.ink) },
+                    onClick = { expanded = false; onSelect(opt) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TodoSourceCard(item: TodoItem, onJumpSource: (String, String) -> Unit) {
+    val label = item.sourceLabel ?: return
+    val type = item.sourceType ?: return
+    val id = item.sourceId ?: return
+    val colors = TonaTheme.colors
+    Column(
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.subpane).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(stringResource(R.string.source_label), color = colors.muted, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+        Row(
+            modifier = Modifier.clickable { onJumpSource(type, id) },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(Icons.Outlined.Description, null, tint = colors.accent, modifier = Modifier.size(15.dp))
+            Text(label, color = colors.accent, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+        }
+    }
+}
+
+@Composable
+private fun TodoStepsSection(item: TodoItem, onUpdate: (TodoItem) -> Unit) {
+    val colors = TonaTheme.colors
+    var newStep by remember { mutableStateOf("") }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(stringResource(R.string.steps_label), color = colors.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text(item.steps.size.toString(), color = colors.muted, fontSize = 12.sp)
+        }
+        item.steps.forEachIndexed { idx, step ->
+            TodoStepRow(step) {
+                val next = item.steps.mapIndexed { i, st -> if (i == idx) st.copy(done = !st.done) else st }
+                onUpdate(item.copy(steps = next))
+            }
+            HorizontalDivider(color = colors.lineSubtle)
+        }
+        AddStepField(value = newStep, onValueChange = { newStep = it }) {
+            val clean = newStep.trim()
+            if (clean.isNotEmpty()) {
+                onUpdate(item.copy(steps = item.steps + TodoStep(clean, false)))
+                newStep = ""
+            }
+        }
+    }
+}
+
+@Composable
+private fun TodoStepRow(step: TodoStep, onToggle: () -> Unit) {
+    val colors = TonaTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(18.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(if (step.done) colors.inkSoft else colors.sheet)
+                .border(1.5.dp, if (step.done) colors.inkSoft else colors.lineStrong, RoundedCornerShape(4.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (step.done) Icon(Icons.Outlined.Check, null, tint = colors.sheet, modifier = Modifier.size(12.dp))
+        }
+        Text(
+            text = step.text,
+            color = if (step.done) colors.muted else colors.inkBody,
+            fontSize = 14.sp,
+            textDecoration = if (step.done) TextDecoration.LineThrough else TextDecoration.None,
+        )
+    }
+}
+
+@Composable
+private fun AddStepField(value: String, onValueChange: (String) -> Unit, onSubmit: () -> Unit) {
+    val colors = TonaTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(42.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(colors.subpane)
+            .border(1.dp, colors.line, RoundedCornerShape(8.dp))
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(Icons.Outlined.Add, null, tint = colors.muted, modifier = Modifier.size(16.dp))
+        Box(modifier = Modifier.weight(1f)) {
+            if (value.isEmpty()) Text(stringResource(R.string.add_step_placeholder), color = colors.faint, fontSize = 14.sp)
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = TextStyle(color = colors.ink, fontSize = 14.sp),
+                cursorBrush = SolidColor(colors.accent),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { onSubmit() }),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun StickyAskBar(
+    value: String,
+    placeholder: String,
+    onValueChange: (String) -> Unit,
+    onSend: () -> Unit,
+) {
+    val colors = TonaTheme.colors
+    Box(modifier = Modifier.fillMaxWidth().background(colors.sheet).padding(horizontal = 12.dp, vertical = 10.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(colors.sheet)
+                .border(1.dp, colors.lineStrong, RoundedCornerShape(16.dp))
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(modifier = Modifier.weight(1f)) {
+                if (value.isEmpty()) Text(placeholder, color = colors.faint, fontSize = 15.sp)
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    singleLine = true,
+                    textStyle = TextStyle(color = colors.ink, fontSize = 15.sp),
+                    cursorBrush = SolidColor(colors.accent),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = { onSend() }),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Box(
+                modifier = Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)).background(colors.cta).clickable(onClick = onSend),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Outlined.ArrowUpward, stringResource(R.string.send), tint = colors.ctaInk, modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+}

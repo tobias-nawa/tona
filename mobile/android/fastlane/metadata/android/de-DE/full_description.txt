@@ -1,0 +1,5 @@
+tona ist der quelloffene Android-Begleiter für deinen lokalen tona-Server.
+
+Verbinde dich per kurzlebigem QR-Code über dein Heimnetz oder einen privaten HTTPS-Tunnel. Chatte mit deinen lokalen Modellen, nutze Diagramme und den Rechner im Canvas, diktiere Sprachnachrichten direkt per LAN-HTTP, scanne Belege mit CameraX, teile PDFs aus anderen Apps direkt in deine Dokumente, verwalte Aufgaben und durchsuche versionierte Notizen.
+
+Vollständig mit freien Open-Source-Bibliotheken gebaut (keine Google Play Services, kein Firebase, kein Tracking). Enthält einen Offline-Demomodus zum Ausprobieren vor der Serverkopplung.
