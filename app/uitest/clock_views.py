@@ -16,7 +16,7 @@ def _open_canvas(page, env) -> tuple[str, str]:
         return "#canvas-sheet", "#cv-add-clock-sheet"
     if page.get_attribute("#app", "data-canvas") != "open":
         page.click("#canvas-toggle")
-    page.wait_for_selector("#canvas-pane .blk", timeout=WAIT)
+    page.wait_for_selector("#canvas-pane .widget", timeout=WAIT)
     return "#canvas-pane", "#cv-add-clock"
 
 

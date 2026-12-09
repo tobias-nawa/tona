@@ -276,7 +276,7 @@ function appendMiddleSection(root, cl, draft, updateDisplay, commit) {
   }
 }
 
-function makeCommitter(block, handlers) {
+function makeCommitter(widget, handlers) {
   let saving = false;
   return async (next) => {
     if (saving || !handlers.onSave) {
@@ -284,25 +284,25 @@ function makeCommitter(block, handlers) {
     }
     saving = true;
     try {
-      await handlers.onSave(block, next);
+      await handlers.onSave(widget, next);
     } finally {
       saving = false;
     }
   };
 }
 
-function makeFireTrigger(block, cl, handlers) {
+function makeFireTrigger(widget, cl, handlers) {
   return async () => {
     if (!handlers.onFire || cl.fired) {
       return;
     }
-    const key = `${block.id}:${cl.target_at}`;
+    const key = `${widget.id}:${cl.target_at}`;
     if (firingKeys.has(key)) {
       return;
     }
     firingKeys.add(key);
     try {
-      await handlers.onFire(block);
+      await handlers.onFire(widget);
     } finally {
       firingKeys.delete(key);
     }
@@ -328,16 +328,16 @@ function buildReadout(root, mode) {
   return { main, tenths, progress, status };
 }
 
-export function renderClockBlock(block, handlers = {}) {
-  const cl = normalizeClockState(block.content?.clock);
+export function renderClockWidget(widget, handlers = {}) {
+  const cl = normalizeClockState(widget.content?.clock);
   const root = el("div", "clk-widget");
   root.dataset.mode = cl.mode;
   root.dataset.running = String(cl.running);
   root.dataset.fired = String(cl.fired);
 
   const draft = { durationSec: cl.duration_sec, alarmTime: cl.alarm_time || defaultAlarmTime(), message: cl.message };
-  const commit = makeCommitter(block, handlers);
-  const triggerFire = makeFireTrigger(block, cl, handlers);
+  const commit = makeCommitter(widget, handlers);
+  const triggerFire = makeFireTrigger(widget, cl, handlers);
   const onSwitchMode = (mode) =>
     commit(
       idleClock(

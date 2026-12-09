@@ -1,6 +1,6 @@
 /* Copyright the Tona contributors. */
 /* SPDX-License-Identifier: MIT */
-/* Chart canvas blocks (#105): light/dark SVG palettes, attribution, export bar, and note images. */
+/* Chart canvas widgets (#105): light/dark SVG palettes, attribution, export bar, and note images. */
 
 :root {
   --chart-0: #0f3b3e;

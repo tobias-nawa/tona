@@ -74,10 +74,10 @@ func handleUXPolishToolTurn(w http.ResponseWriter, msgs []struct {
 				{"text": "Average daily spread stays steady at 8 to 9 °C."},
 			},
 		})
-		writeToolCallSSE(w, "call_ux_kp", "add_keypoints_block", string(args))
+		writeToolCallSSE(w, "call_ux_kp", "add_keypoints_widget", string(args))
 		return true
 	}
-	if strings.HasPrefix(toolText, "Added block ") {
+	if strings.HasPrefix(toolText, "Added widget ") {
 		for _, m := range msgs {
 			if m.Role == "user" && strings.Contains(strings.ToLower(m.Content), "plot highs and lows") {
 				writeTextSSE(w, "Temperatures peak midweek at **21 °C** on Wednesday before easing to **16 °C** on Friday. I added the 5-day line chart and key points to your canvas.")

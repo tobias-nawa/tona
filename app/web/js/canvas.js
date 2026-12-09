@@ -1,6 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Canvas pane controller: loads versioned blocks for the open chat, handles edit/move/delete/history, and audio jump marks.
+// Canvas pane controller: loads versioned widgets for the open chat, handles edit/move/delete/history, and audio jump marks.
 import { canvasApi as api, sourcesApi } from "./api.js";
 import { evalCalc, parsePrevAnswer } from "./calc-eval.js";
 import { ChartDialogHelper, chartSlug, currentTheme } from "./canvas-chart-dialog.js";
@@ -17,7 +17,7 @@ export class Canvas {
     this.cb = callbacks; // onOpen(), onNoteInserted(path, openNow)
     this.chat = null;
     this.title = "";
-    this.blocks = [];
+    this.widgets = [];
     this.deleted = [];
     this.editing = null;
     this.chartHelper = new ChartDialogHelper();
@@ -32,25 +32,25 @@ export class Canvas {
       $(id).addEventListener("click", () => this.openCalculator());
     }
     for (const id of ["cv-add-clock", "cv-add-clock-sheet"]) {
-      $(id).addEventListener("click", () => this.addClockBlock());
+      $(id).addEventListener("click", () => this.addClockWidget());
     }
     for (const id of ["cv-deleted", "cv-deleted-sheet"]) {
       $(id).addEventListener("click", () => this.openDeleted());
     }
-    $("blk-type").addEventListener("change", () => this.fields());
-    $("blk-cancel").addEventListener("click", () => $("blk-dialog").close());
-    $("blk-form").addEventListener("submit", (ev) => {
+    $("wgt-type").addEventListener("change", () => this.fields());
+    $("wgt-cancel").addEventListener("click", () => $("wgt-dialog").close());
+    $("wgt-form").addEventListener("submit", (ev) => {
       ev.preventDefault();
       this.save();
     });
-    $("blk-history-close").addEventListener("click", () => $("blk-history").close());
+    $("wgt-history-close").addEventListener("click", () => $("wgt-history").close());
   }
 
   async open(chat, title) {
     this.chat = chat;
     this.title = title || "Canvas";
     if (!chat) {
-      this.blocks = [];
+      this.widgets = [];
       this.deleted = [];
       this.draw();
       return;
@@ -87,7 +87,7 @@ export class Canvas {
     await this.act(async () => {
       const res = await api.list(id);
       if (id === this.chat) {
-        this.blocks = res.blocks;
+        this.widgets = res.widgets;
         this.deleted = res.deleted;
         this.draw();
       }
@@ -95,50 +95,50 @@ export class Canvas {
   }
 
   draw() {
-    const n = this.blocks.length;
-    const count = n === 0 ? "" : `${n} ${n === 1 ? "block" : "blocks"}`;
+    const n = this.widgets.length;
+    const count = n === 0 ? "" : `${n} ${n === 1 ? "widget" : "widgets"}`;
     for (const suffix of ["", "-sheet"]) {
       $(`cv-title${suffix}`).textContent = this.title || "Canvas";
       $(`cv-count${suffix}`).textContent = count;
-      const list = $(`cv-blocks${suffix}`);
-      list.replaceChildren(...this.blocks.map((b, i) => this.card(b, i)));
+      const list = $(`cv-widgets${suffix}`);
+      list.replaceChildren(...this.widgets.map((w, i) => this.card(w, i)));
       $(`cv-empty${suffix}`).hidden = n > 0;
       $(`cv-deleted${suffix}`).hidden = this.deleted.length === 0;
-      $(`cv-deleted${suffix}`).textContent = `Deleted blocks (${this.deleted.length})`;
+      $(`cv-deleted${suffix}`).textContent = `Deleted widgets (${this.deleted.length})`;
       $(`cv-add${suffix}`).disabled = !this.chat;
       $(`cv-add-calc${suffix}`).disabled = !this.chat;
       $(`cv-add-clock${suffix}`).disabled = !this.chat;
     }
   }
 
-  card(b, i) {
-    const box = el("div", "blk");
-    box.dataset.id = b.id;
-    const last = i === this.blocks.length - 1;
+  card(w, i) {
+    const box = el("div", "widget");
+    box.dataset.id = w.id;
+    const last = i === this.widgets.length - 1;
     const actions = [
-      ["Edit", () => this.openEditor(b)],
-      ["History", () => this.openHistory(b)],
+      ["Edit", () => this.openEditor(w)],
+      ["History", () => this.openHistory(w)],
     ];
     if (i > 0) {
-      actions.push(["Up", () => this.move(b, i - 1)]);
+      actions.push(["Up", () => this.move(w, i - 1)]);
     }
     if (!last) {
-      actions.push(["Down", () => this.move(b, i + 1)]);
+      actions.push(["Down", () => this.move(w, i + 1)]);
     }
-    actions.push(["Delete", () => this.remove(b)]);
+    actions.push(["Delete", () => this.remove(w)]);
     const chartHandlers = {
-      onExportSVG: (blk) => this.exportChart(blk, "svg"),
-      onExportPNG: (blk) => this.exportChart(blk, "png"),
-      onInsertNote: (blk) => this.insertChartNote(blk),
+      onExportSVG: (wgt) => this.exportChart(wgt, "svg"),
+      onExportPNG: (wgt) => this.exportChart(wgt, "png"),
+      onInsertNote: (wgt) => this.insertChartNote(wgt),
     };
     const calcHandlers = {
-      onSave: (blk, content, opts) => this.saveCalculator(blk, content, opts),
+      onSave: (wgt, content, opts) => this.saveCalculator(wgt, content, opts),
     };
     const clockHandlers = {
-      onSave: (blk, clock) => this.saveClock(blk, clock),
-      onFire: (blk) => this.fireClock(blk),
+      onSave: (wgt, clock) => this.saveClock(wgt, clock),
+      onFire: (wgt) => this.fireClock(wgt),
     };
-    box.append(header(b, actions), bodyNode(b, (t, source) => this.jump(t, source), chartHandlers, calcHandlers, clockHandlers));
+    box.append(header(w, actions), bodyNode(w, (t, source) => this.jump(t, source), chartHandlers, calcHandlers, clockHandlers));
     return box;
   }
 
@@ -146,8 +146,8 @@ export class Canvas {
     return $("canvas-sheet").open ? $("canvas-sheet") : document.querySelector(".canvas");
   }
 
-  focusCalculatorInput(blockId, selectText = false) {
-    const input = this.activeRoot()?.querySelector(`.blk[data-id="${blockId}"] .calc-input`);
+  focusCalculatorInput(widgetId, selectText = false) {
+    const input = this.activeRoot()?.querySelector(`.widget[data-id="${widgetId}"] .calc-input`);
     if (!input) {
       return;
     }
@@ -162,7 +162,7 @@ export class Canvas {
     if (!this.chat) {
       return;
     }
-    const existing = this.blocks.find((b) => b.type === "calculator");
+    const existing = this.widgets.find((w) => w.type === "calculator");
     if (existing) {
       this.focusCalculatorInput(existing.id, false);
       return;
@@ -174,20 +174,20 @@ export class Canvas {
     });
   }
 
-  replaceBlock(updated) {
-    const idx = this.blocks.findIndex((item) => item.id === updated.id);
+  replaceWidget(updated) {
+    const idx = this.widgets.findIndex((item) => item.id === updated.id);
     if (idx >= 0) {
-      this.blocks[idx] = updated;
+      this.widgets[idx] = updated;
       this.draw();
       return true;
     }
     return false;
   }
 
-  async saveCalculator(b, content, opts = {}) {
+  async saveCalculator(w, content, opts = {}) {
     await this.act(async () => {
-      const updated = await api.edit(this.chat, b.id, { content, rev: b.rev });
-      if (!this.replaceBlock(updated)) {
+      const updated = await api.edit(this.chat, w.id, { content, rev: w.rev });
+      if (!this.replaceWidget(updated)) {
         await this.reload();
       }
       if (opts.focusInput) {
@@ -196,7 +196,7 @@ export class Canvas {
     });
   }
 
-  async addClockBlock() {
+  async addClockWidget() {
     if (!this.chat) {
       return;
     }
@@ -211,41 +211,41 @@ export class Canvas {
     });
   }
 
-  async saveClock(b, clock) {
+  async saveClock(w, clock) {
     await this.act(async () => {
-      const updated = await api.edit(this.chat, b.id, { content: { clock }, rev: b.rev });
-      this.replaceBlock(updated);
+      const updated = await api.edit(this.chat, w.id, { content: { clock }, rev: w.rev });
+      this.replaceWidget(updated);
     });
   }
 
-  async fireClock(b) {
+  async fireClock(w) {
     await this.act(async () => {
-      const res = await api.fireClock(this.chat, b.id);
-      if (res && res.block) {
-        this.replaceBlock(res.block);
+      const res = await api.fireClock(this.chat, w.id);
+      if (res && res.widget) {
+        this.replaceWidget(res.widget);
       }
     });
   }
 
-  async exportChart(b, ext) {
+  async exportChart(w, ext) {
     await this.act(async () => {
-      const filename = `${chartSlug(b.title)}.${ext}`;
-      await api.exportChart(this.chat, b.id, ext, filename, currentTheme());
+      const filename = `${chartSlug(w.title)}.${ext}`;
+      await api.exportChart(this.chat, w.id, ext, filename, currentTheme());
     });
   }
 
-  async insertChartNote(b) {
-    await this.chartHelper.openInsertNote(this.chat, b, async (res) => {
+  async insertChartNote(w) {
+    await this.chartHelper.openInsertNote(this.chat, w, async (res) => {
       if ($("canvas-sheet").open) {
         $("canvas-sheet").close();
       }
-      this.notice(`Inserted "${b.title}" into note ${res.path}.`);
+      this.notice(`Inserted "${w.title}" into note ${res.path}.`);
       await this.cb.onNoteInserted?.(res.path, true);
     });
   }
 
   canJump() {
-    return this.blocks.some((b) => b.type === "audio" || b.type === "transcript");
+    return this.widgets.some((w) => w.type === "audio" || w.type === "transcript");
   }
 
   jump(seconds, source) {
@@ -269,45 +269,45 @@ export class Canvas {
     }
   }
 
-  async move(b, to) {
+  async move(w, to) {
     await this.act(async () => {
-      await api.move(this.chat, b.id, to);
+      await api.move(this.chat, w.id, to);
       await this.reload();
     });
   }
 
-  async remove(b) {
+  async remove(w) {
     await this.act(async () => {
-      await api.remove(this.chat, b.id);
+      await api.remove(this.chat, w.id);
       await this.reload();
-      this.notice(`Deleted "${b.title}". Use Deleted blocks (${this.deleted.length}) to restore it.`);
+      this.notice(`Deleted "${w.title}". Use Deleted widgets (${this.deleted.length}) to restore it.`);
     });
   }
 
   fields() {
-    const type = $("blk-type").value;
+    const type = $("wgt-type").value;
     const media = type === "image" || type === "audio";
     const isChart = type === "chart";
     const isClock = type === "clock";
-    $("blk-body-row").hidden = media || isChart || isClock;
-    $("blk-source-row").hidden = !(media || isChart || type === "transcript");
-    $("blk-caption-row").hidden = !media;
-    $("blk-chart-fields").hidden = !isChart;
+    $("wgt-body-row").hidden = media || isChart || isClock;
+    $("wgt-source-row").hidden = !(media || isChart || type === "transcript");
+    $("wgt-caption-row").hidden = !media;
+    $("wgt-chart-fields").hidden = !isChart;
     if (isChart) {
-      $("blk-hint").textContent = "Choose a spreadsheet from Sources; tona-app computes every value directly.";
+      $("wgt-hint").textContent = "Choose a spreadsheet from Sources; tona-app computes every value directly.";
       this.chartHelper.loadSources(this.editing);
       return;
     }
     if (isClock) {
-      $("blk-hint").textContent = "Configure timer, stopwatch, or alarm directly on the clock card.";
+      $("wgt-hint").textContent = "Configure timer, stopwatch, or alarm directly on the clock card.";
       return;
     }
-    $("blk-hint").textContent = HINTS[type] || "Choose a file from Sources.";
+    $("wgt-hint").textContent = HINTS[type] || "Choose a file from Sources.";
     this.sources(type);
   }
 
   async sources(type) {
-    const select = $("blk-source");
+    const select = $("wgt-source");
     const want = type === "image" ? IMAGE : AUDIO;
     try {
       const { sources } = await sourcesApi.list("", "");
@@ -318,25 +318,25 @@ export class Canvas {
         select.value = this.editing.content.source;
       }
     } catch (err) {
-      $("blk-error").textContent = err.message;
-      $("blk-error").hidden = false;
+      $("wgt-error").textContent = err.message;
+      $("wgt-error").hidden = false;
     }
   }
 
-  openEditor(block) {
-    this.editing = block;
-    $("blk-error").hidden = true;
-    $("blk-heading").textContent = block ? `Edit ${typeName[block.type].toLowerCase()}` : "Add a block";
-    const type = $("blk-type");
+  openEditor(widget) {
+    this.editing = widget;
+    $("wgt-error").hidden = true;
+    $("wgt-heading").textContent = widget ? `Edit ${typeName[widget.type].toLowerCase()}` : "Add a widget";
+    const type = $("wgt-type");
     type.replaceChildren(...TYPES.map((t) => new Option(typeName[t], t)));
-    type.value = block ? block.type : "text";
-    type.disabled = block !== null;
-    $("blk-title").value = block ? block.title : "";
-    $("blk-body").value = block ? encode(block.type, block.content) : "";
-    $("blk-caption").value = block ? block.content.caption || "" : "";
+    type.value = widget ? widget.type : "text";
+    type.disabled = widget !== null;
+    $("wgt-title").value = widget ? widget.title : "";
+    $("wgt-body").value = widget ? encode(widget.type, widget.content) : "";
+    $("wgt-caption").value = widget ? widget.content.caption || "" : "";
     this.fields();
-    $("blk-dialog").showModal();
-    $("blk-title").focus();
+    $("wgt-dialog").showModal();
+    $("wgt-title").focus();
   }
 
   content(type) {
@@ -344,14 +344,14 @@ export class Canvas {
       return this.editing ? this.editing.content : { clock: { mode: "timer", duration_sec: 300 } };
     }
     if (type === "image" || type === "audio") {
-      const source = $("blk-source").value;
+      const source = $("wgt-source").value;
       if (!source) {
         throw new Error("Choose a file from Sources. Upload it there first.");
       }
-      return { source, caption: $("blk-caption").value.trim() };
+      return { source, caption: $("wgt-caption").value.trim() };
     }
     if (type === "calculator") {
-      const expr = $("blk-body").value.trim();
+      const expr = $("wgt-body").value.trim();
       const history = this.editing?.content?.history || [];
       if (!expr) {
         return { expression: "", result: "", history };
@@ -363,14 +363,14 @@ export class Canvas {
       }
       return { expression: expr, result: res.formatted, history };
     }
-    const c = decode(type, $("blk-body").value);
-    return type === "transcript" ? { ...c, source: $("blk-source").value } : c;
+    const c = decode(type, $("wgt-body").value);
+    return type === "transcript" ? { ...c, source: $("wgt-source").value } : c;
   }
 
   async save() {
-    const type = $("blk-type").value;
+    const type = $("wgt-type").value;
     try {
-      const title = $("blk-title").value.trim();
+      const title = $("wgt-title").value.trim();
       if (type === "chart") {
         const spec = this.chartHelper.readSpec(this.editing);
         if (this.editing) {
@@ -386,24 +386,24 @@ export class Canvas {
           await api.add(this.chat, { type, title, content, after: "" });
         }
       }
-      $("blk-dialog").close();
+      $("wgt-dialog").close();
       await this.reload();
     } catch (err) {
-      $("blk-error").textContent = err.message || String(err);
-      $("blk-error").hidden = false;
+      $("wgt-error").textContent = err.message || String(err);
+      $("wgt-error").hidden = false;
     }
   }
 
-  async openHistory(b) {
+  async openHistory(w) {
     await this.act(async () => {
-      const { versions } = await api.versions(this.chat, b.id);
-      $("blk-history-title").textContent = `History of ${b.title}`;
-      $("blk-history-list").replaceChildren(...versions.map((v, i) => this.versionRow(b, v, i === 0)));
-      $("blk-history").showModal();
+      const { versions } = await api.versions(this.chat, w.id);
+      $("wgt-history-title").textContent = `History of ${w.title}`;
+      $("wgt-history-list").replaceChildren(...versions.map((v, i) => this.versionRow(w, v, i === 0)));
+      $("wgt-history").showModal();
     });
   }
 
-  versionRow(b, v, current) {
+  versionRow(w, v, current) {
     const row = el("li", "vrow");
     const who = v.by === "you" ? "you" : "tona";
     const stamp = new Date(v.time).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
@@ -414,9 +414,9 @@ export class Canvas {
       const back = el("button", "textlink", "Restore");
       back.type = "button";
       back.addEventListener("click", async () => {
-        $("blk-history").close();
+        $("wgt-history").close();
         await this.act(async () => {
-          await api.restore(this.chat, b.id, v.id);
+          await api.restore(this.chat, w.id, v.id);
           await this.reload();
         });
       });
@@ -426,23 +426,23 @@ export class Canvas {
   }
 
   openDeleted() {
-    $("blk-history-title").textContent = "Deleted blocks";
-    const rows = this.deleted.map((b) => {
+    $("wgt-history-title").textContent = "Deleted widgets";
+    const rows = this.deleted.map((w) => {
       const row = el("li", "vrow");
-      row.append(el("span", "", `${b.title} (${typeName[b.type].toLowerCase()})`));
+      row.append(el("span", "", `${w.title} (${typeName[w.type].toLowerCase()})`));
       const back = el("button", "textlink", "Restore");
       back.type = "button";
       back.addEventListener("click", async () => {
-        $("blk-history").close();
+        $("wgt-history").close();
         await this.act(async () => {
-          await api.undelete(this.chat, b.id);
+          await api.undelete(this.chat, w.id);
           await this.reload();
         });
       });
       row.append(back);
       return row;
     });
-    $("blk-history-list").replaceChildren(...rows);
-    $("blk-history").showModal();
+    $("wgt-history-list").replaceChildren(...rows);
+    $("wgt-history").showModal();
   }
 }

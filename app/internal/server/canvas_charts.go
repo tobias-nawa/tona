@@ -134,13 +134,13 @@ func (s *api) canvasChartUpdate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	cur, err := s.cfg.Canvas.Get(id, r.PathValue("block"))
+	cur, err := s.cfg.Canvas.Get(id, r.PathValue("widget"))
 	if err != nil {
 		canvasError(w, err)
 		return
 	}
 	if cur.Type != canvas.Chart || cur.Content.Chart == nil {
-		writeError(w, http.StatusBadRequest, "not_chart", "This block is not a chart.")
+		writeError(w, http.StatusBadRequest, "not_chart", "This widget is not a chart.")
 		return
 	}
 	var body struct {
@@ -183,33 +183,33 @@ func (s *api) canvasChartUpdate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, b)
 }
 
-func (s *api) getChartBlock(w http.ResponseWriter, r *http.Request) (canvas.Block, bool) {
+func (s *api) getChartWidget(w http.ResponseWriter, r *http.Request) (canvas.Widget, bool) {
 	id, ok := s.chatID(w, r)
 	if !ok {
-		return canvas.Block{}, false
+		return canvas.Widget{}, false
 	}
-	b, err := s.cfg.Canvas.Get(id, r.PathValue("block"))
+	wgt, err := s.cfg.Canvas.Get(id, r.PathValue("widget"))
 	if err != nil {
 		canvasError(w, err)
-		return canvas.Block{}, false
+		return canvas.Widget{}, false
 	}
-	if b.Type != canvas.Chart || b.Content.Chart == nil {
-		writeError(w, http.StatusBadRequest, "not_chart", "This block is not a chart.")
-		return canvas.Block{}, false
+	if wgt.Type != canvas.Chart || wgt.Content.Chart == nil {
+		writeError(w, http.StatusBadRequest, "not_chart", "This widget is not a chart.")
+		return canvas.Widget{}, false
 	}
-	return b, true
+	return wgt, true
 }
 
 func (s *api) canvasChartSVG(w http.ResponseWriter, r *http.Request) {
-	b, ok := s.getChartBlock(w, r)
+	wgt, ok := s.getChartWidget(w, r)
 	if !ok {
 		return
 	}
-	svg := charts.RenderSVG(*b.Content.Chart, charts.RenderOptions{
+	svg := charts.RenderSVG(*wgt.Content.Chart, charts.RenderOptions{
 		Theme: r.URL.Query().Get("theme"),
-		Title: b.Title,
+		Title: wgt.Title,
 	})
-	name := chartSlug(b.Title) + ".svg"
+	name := chartSlug(wgt.Title) + ".svg"
 	h := w.Header()
 	h.Set("Content-Type", "image/svg+xml; charset=utf-8")
 	h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
@@ -219,19 +219,19 @@ func (s *api) canvasChartSVG(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *api) canvasChartPNG(w http.ResponseWriter, r *http.Request) {
-	b, ok := s.getChartBlock(w, r)
+	wgt, ok := s.getChartWidget(w, r)
 	if !ok {
 		return
 	}
-	pngBytes, err := charts.RenderPNG(*b.Content.Chart, charts.RenderOptions{
+	pngBytes, err := charts.RenderPNG(*wgt.Content.Chart, charts.RenderOptions{
 		Theme: r.URL.Query().Get("theme"),
-		Title: b.Title,
+		Title: wgt.Title,
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "render", "tona-app could not render the chart PNG.")
 		return
 	}
-	name := chartSlug(b.Title) + ".png"
+	name := chartSlug(wgt.Title) + ".png"
 	h := w.Header()
 	h.Set("Content-Type", "image/png")
 	h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
@@ -244,7 +244,7 @@ func (s *api) canvasChartInsertNote(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "unavailable", "Notes are not configured.")
 		return
 	}
-	b, ok := s.getChartBlock(w, r)
+	wgt, ok := s.getChartWidget(w, r)
 	if !ok {
 		return
 	}
@@ -258,14 +258,14 @@ func (s *api) canvasChartInsertNote(w http.ResponseWriter, r *http.Request) {
 	}
 	pngSourceID := ""
 	if s.cfg.Sources != nil {
-		if pngBytes, err := charts.RenderPNG(*b.Content.Chart, charts.RenderOptions{Theme: body.Theme, Title: b.Title}); err == nil {
-			if src, err := s.cfg.Sources.Add(chartSlug(b.Title)+".png", sources.Uploaded, "Chart export", bytes.NewReader(pngBytes)); err == nil {
+		if pngBytes, err := charts.RenderPNG(*wgt.Content.Chart, charts.RenderOptions{Theme: body.Theme, Title: wgt.Title}); err == nil {
+			if src, err := s.cfg.Sources.Add(chartSlug(wgt.Title)+".png", sources.Uploaded, "Chart export", bytes.NewReader(pngBytes)); err == nil {
 				pngSourceID = src.ID
 			}
 		}
 	}
-	section := formatChartNoteSection(b.Title, *b.Content.Chart, pngSourceID, strings.TrimSpace(body.Path) != "")
-	pg, err := s.writeChartToNote(body.Path, body.Name, b.Title, section)
+	section := formatChartNoteSection(wgt.Title, *wgt.Content.Chart, pngSourceID, strings.TrimSpace(body.Path) != "")
+	pg, err := s.writeChartToNote(body.Path, body.Name, wgt.Title, section)
 	if err != nil {
 		noteError(w, err)
 		return
@@ -274,8 +274,8 @@ func (s *api) canvasChartInsertNote(w http.ResponseWriter, r *http.Request) {
 		if pngSourceID != "" {
 			_ = s.cfg.Sources.RecordUse(pngSourceID, sources.Use{Kind: "note", Ref: pg.Path, Title: pg.Name})
 		}
-		if b.Content.Source != "" {
-			_ = s.cfg.Sources.RecordUse(b.Content.Source, sources.Use{Kind: "note", Ref: pg.Path, Title: pg.Name})
+		if wgt.Content.Source != "" {
+			_ = s.cfg.Sources.RecordUse(wgt.Content.Source, sources.Use{Kind: "note", Ref: pg.Path, Title: pg.Name})
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"path": pg.Path, "name": pg.Name, "image_source": pngSourceID})

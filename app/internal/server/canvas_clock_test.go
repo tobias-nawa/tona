@@ -125,10 +125,10 @@ func TestServerClockWatcherFiresInBackground(t *testing.T) {
 	if res["fired"] != false {
 		t.Fatalf("expected fired=false after watcher, got %+v", res)
 	}
-	raw, _ := json.Marshal(res["block"])
-	var blk canvas.Block
-	if err := json.Unmarshal(raw, &blk); err != nil || !blk.Content.Clock.Fired || blk.Content.Clock.Running {
-		t.Fatalf("unexpected block after watcher: %+v (%v)", blk.Content.Clock, err)
+	raw, _ := json.Marshal(res["widget"])
+	var wgt canvas.Widget
+	if err := json.Unmarshal(raw, &wgt); err != nil || !wgt.Content.Clock.Fired || wgt.Content.Clock.Running {
+		t.Fatalf("unexpected widget after watcher: %+v (%v)", wgt.Content.Clock, err)
 	}
 	if len(notifier.list()) != 1 {
 		t.Fatalf("expected 1 total notification, got %d", len(notifier.list()))
@@ -136,7 +136,7 @@ func TestServerClockWatcherFiresInBackground(t *testing.T) {
 }
 
 func TestClockNotificationDefaults(t *testing.T) {
-	timerNotif := ClockNotification(canvas.Block{
+	timerNotif := ClockNotification(canvas.Widget{
 		ID:      "aaaabbbbccccdddd",
 		Type:    canvas.Clock,
 		Content: canvas.Content{Clock: &canvas.ClockState{Mode: canvas.ClockTimer, DurationSec: 60}},
@@ -144,7 +144,7 @@ func TestClockNotificationDefaults(t *testing.T) {
 	if timerNotif.Title != "Timer finished" || timerNotif.Body != "Countdown complete" {
 		t.Errorf("timer default notif: %+v", timerNotif)
 	}
-	alarmNotif := ClockNotification(canvas.Block{
+	alarmNotif := ClockNotification(canvas.Widget{
 		ID:      "1111222233334444",
 		Type:    canvas.Clock,
 		Content: canvas.Content{Clock: &canvas.ClockState{Mode: canvas.ClockAlarm, AlarmTime: "07:00"}},

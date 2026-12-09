@@ -18,7 +18,7 @@ tool lists and bloated schemas cause attention dilution, wrong-tool picks, and h
   tokens total.
 - Cut filler prose from every description. If a parameter name or `enum` already explains the field (`kind`, `sender`,
   `name`, `values`), omit its `description` completely.
-- For edit or update tools that mirror a create tool (`update_chart`, `edit_block`), keep identical property names and
+- For edit or update tools that mirror a create tool (`update_chart`, `edit_widget`), keep identical property names and
   JSON types, but omit repeated descriptions already given on the create tool.
 
 ## 2. Separate system prompt from tool descriptions (zero duplication)
@@ -35,7 +35,7 @@ right layer:
 | Parameter schema | Concrete type, enum, and a 2-8 word hint or tiny example only where models mis-type values | Repeated prose from the system prompt or sibling tools |
 
 - State the prompt-injection trust boundary once in the system prompt covering all tool outputs (sources, documents,
-  canvas blocks, web snippets, fetched pages). Do not repeat it on individual tools.
+  canvas widgets, web snippets, fetched pages). Do not repeat it on individual tools.
 - State the language rule clearly and place final-reply language guidance near the end of the system prompt when tools
   return English strings, so multi-turn replies do not drift back to English.
 

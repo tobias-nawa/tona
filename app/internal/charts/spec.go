@@ -87,7 +87,7 @@ type Series struct {
 	Values []float64 `json:"values"`
 }
 
-// Computed is the exact result stored in a Canvas chart block and rendered as SVG or PNG.
+// Computed is the exact result stored in a Canvas chart widget and rendered as SVG or PNG.
 type Computed struct {
 	Spec       Spec     `json:"spec"`
 	Categories []string `json:"categories"`

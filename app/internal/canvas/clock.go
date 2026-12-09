@@ -39,10 +39,10 @@ type ClockState struct {
 	Laps        []int64 `json:"laps,omitempty"`
 }
 
-// DueClock identifies a clock block that transitioned to fired on a server-side watcher pass.
+// DueClock identifies a clock widget that transitioned to fired on a server-side watcher pass.
 type DueClock struct {
 	ChatID string
-	Block  Block
+	Widget Widget
 }
 
 // NormalizeAlarmTime validates a 24-hour HH:MM string and returns it zero-padded.
@@ -160,46 +160,46 @@ func cleanClockLaps(in []int64) ([]int64, error) {
 	return out, nil
 }
 
-func markClockFired(b *Block, at time.Time) {
-	cl := b.Content.Clock
+func markClockFired(w *Widget, at time.Time) {
+	cl := w.Content.Clock
 	cl.Fired = true
 	cl.Running = false
 	cl.StartedAt = 0
 	if cl.Mode == ClockTimer && cl.DurationSec > 0 {
 		cl.ElapsedMs = int64(cl.DurationSec) * 1000
 	}
-	addVersion(b, Model, "fired", at)
+	addVersion(w, Model, "fired", at)
 }
 
-// FireClock atomically marks a due clock block as fired and reports whether this call triggered it.
-// Repeated calls on an already-fired block return firedNow=false so notifications are sent strictly once.
-func (s *Store) FireClock(chat, id string, now time.Time) (Block, bool, error) {
+// FireClock atomically marks a due clock widget as fired and reports whether this call triggered it.
+// Repeated calls on an already-fired widget return firedNow=false so notifications are sent strictly once.
+func (s *Store) FireClock(chat, id string, now time.Time) (Widget, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f, err := s.load(chat)
 	if err != nil {
-		return Block{}, false, err
+		return Widget{}, false, err
 	}
 	i, err := s.index(f, id)
-	if err != nil || f.Blocks[i].Deleted {
-		return Block{}, false, ErrNotFound
+	if err != nil || f.Widgets[i].Deleted {
+		return Widget{}, false, ErrNotFound
 	}
-	b := &f.Blocks[i]
-	if b.Type != Clock || b.Content.Clock == nil {
-		return Block{}, false, ErrInvalid
+	w := &f.Widgets[i]
+	if w.Type != Clock || w.Content.Clock == nil {
+		return Widget{}, false, ErrInvalid
 	}
-	cl := b.Content.Clock
+	cl := w.Content.Clock
 	if cl.Fired || cl.TargetAt <= 0 || now.UnixMilli()+clockFireGraceMs < cl.TargetAt {
-		return b.View(), false, nil
+		return w.View(), false, nil
 	}
-	markClockFired(b, s.now())
+	markClockFired(w, s.now())
 	if err := s.save(chat, f); err != nil {
-		return Block{}, false, err
+		return Widget{}, false, err
 	}
-	return b.View(), true, nil
+	return w.View(), true, nil
 }
 
-// FireDueClocks scans all canvas files and atomically marks every due running clock block as fired.
+// FireDueClocks scans all canvas files and atomically marks every due running clock widget as fired.
 func (s *Store) FireDueClocks(now time.Time) ([]DueClock, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -229,17 +229,17 @@ func (s *Store) fireDueChatLocked(cid string, nowMs int64) []DueClock {
 		return nil
 	}
 	var fired []DueClock
-	for i := range f.Blocks {
-		b := &f.Blocks[i]
-		if b.Deleted || b.Type != Clock || b.Content.Clock == nil {
+	for i := range f.Widgets {
+		w := &f.Widgets[i]
+		if w.Deleted || w.Type != Clock || w.Content.Clock == nil {
 			continue
 		}
-		cl := b.Content.Clock
+		cl := w.Content.Clock
 		if !cl.Running || cl.Fired || cl.TargetAt <= 0 || nowMs < cl.TargetAt {
 			continue
 		}
-		markClockFired(b, s.now())
-		fired = append(fired, DueClock{ChatID: cid, Block: b.View()})
+		markClockFired(w, s.now())
+		fired = append(fired, DueClock{ChatID: cid, Widget: w.View()})
 	}
 	if len(fired) == 0 {
 		return nil

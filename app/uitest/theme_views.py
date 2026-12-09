@@ -78,7 +78,7 @@ def test_theme_controls_and_views(env) -> None:
     page.wait_for_selector("#messages li >> nth=1", timeout=WAIT)
     if not env.phone:
         page.click("#canvas-toggle")
-        page.wait_for_selector("#canvas-pane .blk", timeout=WAIT)
+        page.wait_for_selector("#canvas-pane .widget", timeout=WAIT)
         _no_hscroll(page, "dark-chat-canvas")
         page.click("#canvas-close")
     else:

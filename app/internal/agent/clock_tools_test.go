@@ -25,17 +25,17 @@ func setupClockToolTest(t *testing.T) (*Canvas, *canvas.Store, time.Time) {
 	return &Canvas{Store: st, Chat: strings.Repeat("ef", 16)}, st, fixed
 }
 
-func TestAddClockBlockTimerAutostart(t *testing.T) {
+func TestAddClockWidgetTimerAutostart(t *testing.T) {
 	c, st, fixed := setupClockToolTest(t)
-	res := c.Call("add_clock_block", `{"title":"Pasta timer","mode":"timer","duration_seconds":600,"message":"Pasta ready"}`)
+	res := c.Call("add_clock_widget", `{"title":"Pasta timer","mode":"timer","duration_seconds":600,"message":"Pasta ready"}`)
 	if res.Failed || !res.Changed {
 		t.Fatalf("timer failed: %+v", res)
 	}
-	blocks, err := st.List(c.Chat)
-	if err != nil || len(blocks) != 1 {
-		t.Fatalf("expected 1 timer block, got %d (%v)", len(blocks), err)
+	widgets, err := st.List(c.Chat)
+	if err != nil || len(widgets) != 1 {
+		t.Fatalf("expected 1 timer widget, got %d (%v)", len(widgets), err)
 	}
-	t1 := blocks[0].Content.Clock
+	t1 := widgets[0].Content.Clock
 	if t1 == nil || !t1.Running || t1.StartedAt != fixed.UnixMilli() || t1.TargetAt != fixed.Add(10*time.Minute).UnixMilli() {
 		t.Errorf("running timer mismatch: %+v", t1)
 	}
@@ -44,48 +44,48 @@ func TestAddClockBlockTimerAutostart(t *testing.T) {
 	}
 }
 
-func TestAddClockBlockTimerStopped(t *testing.T) {
+func TestAddClockWidgetTimerStopped(t *testing.T) {
 	c, st, _ := setupClockToolTest(t)
-	res := c.Call("add_clock_block", `{"title":"Tea","mode":"timer","duration_seconds":180,"autostart":false}`)
+	res := c.Call("add_clock_widget", `{"title":"Tea","mode":"timer","duration_seconds":180,"autostart":false}`)
 	if res.Failed || !res.Changed {
 		t.Fatalf("stopped timer failed: %+v", res)
 	}
-	blocks, err := st.List(c.Chat)
-	if err != nil || len(blocks) != 1 {
-		t.Fatalf("expected 1 timer block, got %d (%v)", len(blocks), err)
+	widgets, err := st.List(c.Chat)
+	if err != nil || len(widgets) != 1 {
+		t.Fatalf("expected 1 timer widget, got %d (%v)", len(widgets), err)
 	}
-	t2 := blocks[0].Content.Clock
+	t2 := widgets[0].Content.Clock
 	if t2 == nil || t2.Running || t2.TargetAt != 0 || t2.DurationSec != 180 {
 		t.Errorf("stopped timer mismatch: %+v", t2)
 	}
 }
 
-func TestAddClockBlockStopwatchAndAlarmTools(t *testing.T) {
+func TestAddClockWidgetStopwatchAndAlarmTools(t *testing.T) {
 	c, st, fixed := setupClockToolTest(t)
-	res := c.Call("add_clock_block", `{"title":"Lap tracker","mode":"stopwatch"}`)
+	res := c.Call("add_clock_widget", `{"title":"Lap tracker","mode":"stopwatch"}`)
 	if res.Failed || !res.Changed {
 		t.Fatalf("stopwatch failed: %+v", res)
 	}
-	res2 := c.Call("add_clock_block", `{"title":"Morning call","mode":"alarm","alarm_time":"16:30","message":"Call with Ms. Huber"}`)
+	res2 := c.Call("add_clock_widget", `{"title":"Morning call","mode":"alarm","alarm_time":"16:30","message":"Call with Ms. Huber"}`)
 	if res2.Failed || !res2.Changed {
 		t.Fatalf("alarm failed: %+v", res2)
 	}
-	blocks, err := st.List(c.Chat)
-	if err != nil || len(blocks) != 2 {
-		t.Fatalf("expected 2 blocks, got %d (%v)", len(blocks), err)
+	widgets, err := st.List(c.Chat)
+	if err != nil || len(widgets) != 2 {
+		t.Fatalf("expected 2 widgets, got %d (%v)", len(widgets), err)
 	}
-	sw := blocks[0].Content.Clock
+	sw := widgets[0].Content.Clock
 	if sw == nil || sw.Mode != canvas.ClockStopwatch || sw.Running {
 		t.Errorf("stopwatch mismatch: %+v", sw)
 	}
-	al := blocks[1].Content.Clock
+	al := widgets[1].Content.Clock
 	wantAlarm := time.Date(2026, 12, 8, 16, 30, 0, 0, fixed.Location()).UnixMilli()
 	if al == nil || !al.Running || al.AlarmTime != "16:30" || al.TargetAt != wantAlarm {
 		t.Errorf("alarm mismatch: %+v", al)
 	}
 }
 
-func TestAddClockBlockToolErrors(t *testing.T) {
+func TestAddClockWidgetToolErrors(t *testing.T) {
 	st, err := canvas.Open(filepath.Join(t.TempDir(), "canvas"), func(string, string) bool { return false })
 	if err != nil {
 		t.Fatal(err)
@@ -98,7 +98,7 @@ func TestAddClockBlockToolErrors(t *testing.T) {
 		`{"title":"X","mode":"alarm","alarm_time":"99:00"}`,
 		`{"title":"","mode":"stopwatch"}`,
 	} {
-		if res := c.Call("add_clock_block", raw); !res.Failed {
+		if res := c.Call("add_clock_widget", raw); !res.Failed {
 			t.Errorf("expected failure for %s, got %+v", raw, res)
 		}
 	}

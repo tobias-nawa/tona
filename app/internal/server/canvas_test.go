@@ -21,10 +21,10 @@ func TestCanvasFlowOverHTTP(t *testing.T) {
 	a := noteCall(t, f, "POST", base, `{"type":"text","title":"Notes","content":{"text":"one"}}`, http.StatusCreated)
 	b := noteCall(t, f, "POST", base, `{"type":"table","title":"Table","content":{"columns":["A"],"rows":[["1"]]}}`, http.StatusCreated)
 	if a["by"] != "you" || a["rev"].(float64) != 1 {
-		t.Errorf("block: %v", a)
+		t.Errorf("widget: %v", a)
 	}
 	list := noteCall(t, f, "GET", base, "", http.StatusOK)
-	if len(list["blocks"].([]any)) != 2 || list["blocks"].([]any)[0].(map[string]any)["versions"] != nil {
+	if len(list["widgets"].([]any)) != 2 || list["widgets"].([]any)[0].(map[string]any)["versions"] != nil {
 		t.Errorf("list: %v", list)
 	}
 	id := a["id"].(string)
@@ -34,7 +34,7 @@ func TestCanvasFlowOverHTTP(t *testing.T) {
 	}
 	noteCall(t, f, "PUT", base+"/"+id, `{"content":{"text":"stale"},"rev":1}`, http.StatusConflict)
 	noteCall(t, f, "POST", base+"/"+b["id"].(string)+"/move", `{"to":0}`, http.StatusNoContent)
-	if l := noteCall(t, f, "GET", base, "", http.StatusOK)["blocks"].([]any); l[0].(map[string]any)["type"] != "table" {
+	if l := noteCall(t, f, "GET", base, "", http.StatusOK)["widgets"].([]any); l[0].(map[string]any)["type"] != "table" {
 		t.Errorf("move: %v", l)
 	}
 	vs := noteCall(t, f, "GET", base+"/"+id+"/versions", "", http.StatusOK)["versions"].([]any)
@@ -48,7 +48,7 @@ func TestCanvasFlowOverHTTP(t *testing.T) {
 	}
 	noteCall(t, f, "DELETE", base+"/"+id, "", http.StatusNoContent)
 	gone := noteCall(t, f, "GET", base, "", http.StatusOK)
-	if len(gone["blocks"].([]any)) != 1 || len(gone["deleted"].([]any)) != 1 {
+	if len(gone["widgets"].([]any)) != 1 || len(gone["deleted"].([]any)) != 1 {
 		t.Errorf("after delete: %v", gone)
 	}
 	noteCall(t, f, "POST", base+"/"+id+"/undelete", `{}`, http.StatusOK)
@@ -78,7 +78,7 @@ func uploadFile(t *testing.T, f *fixture, name, body string) string {
 	return strings.Split(strings.Split(res.Body.String(), `"id":"`)[1], `"`)[0]
 }
 
-func TestImageAndAudioBlocksComeFromSources(t *testing.T) {
+func TestImageAndAudioWidgetsComeFromSources(t *testing.T) {
 	f := newFixture(t, "http://127.0.0.1:1", "")
 	chat := newChat(t, f)
 	base := "/api/chats/" + chat + "/canvas"
@@ -128,12 +128,12 @@ func TestCanvasRoutesNeedEveryCheck(t *testing.T) {
 	f := newFixture(t, "http://127.0.0.1:1", "")
 	chat := newChat(t, f)
 	base := "/api/chats/" + chat + "/canvas"
-	blk := "0123456789abcdef"
+	wgt := "0123456789abcdef"
 	routes := []struct{ method, path, body string }{
 		{"GET", base, ""}, {"POST", base, `{"type":"text","title":"x","content":{"text":"x"}}`},
-		{"PUT", base + "/" + blk, `{"title":"x"}`}, {"DELETE", base + "/" + blk, ""},
-		{"POST", base + "/" + blk + "/move", `{"to":0}`}, {"POST", base + "/" + blk + "/undelete", `{}`},
-		{"GET", base + "/" + blk + "/versions", ""}, {"POST", base + "/" + blk + "/restore", `{"version":"x"}`},
+		{"PUT", base + "/" + wgt, `{"title":"x"}`}, {"DELETE", base + "/" + wgt, ""},
+		{"POST", base + "/" + wgt + "/move", `{"to":0}`}, {"POST", base + "/" + wgt + "/undelete", `{}`},
+		{"GET", base + "/" + wgt + "/versions", ""}, {"POST", base + "/" + wgt + "/restore", `{"version":"x"}`},
 	}
 	for _, r := range routes {
 		req := f.api(r.method, r.path, r.body)

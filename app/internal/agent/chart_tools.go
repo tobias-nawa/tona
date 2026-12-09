@@ -46,10 +46,10 @@ func chartTools() []engine.Tool {
 			`{"type":"object","properties":{"source":{"type":"string","description":"Source id (or doc:<id>)."},"sheet":{"type":"string","description":"Optional sheet name."}},"required":["source"]}`),
 		tool("create_chart",
 			"Create a chart on the canvas from a spreadsheet (source + x) or inline data (categories + series).",
-			`{"type":"object","properties":{`+createProps+`,"after":{"type":"string","description":"Block id to insert after."}},"required":["title","kind"]}`),
+			`{"type":"object","properties":{`+createProps+`,"after":{"type":"string","description":"Widget id to insert after."}},"required":["title","kind"]}`),
 		tool("update_chart",
-			"Update an existing chart block by id (pass only changed fields).",
-			`{"type":"object","properties":{"id":{"type":"string","description":"Chart block id."},`+updateProps+`,"clear_filters":{"type":"boolean","description":"Remove all filters."}},"required":["id"]}`),
+			"Update an existing chart widget by id (pass only changed fields).",
+			`{"type":"object","properties":{"id":{"type":"string","description":"Chart widget id."},`+updateProps+`,"clear_filters":{"type":"boolean","description":"Remove all filters."}},"required":["id"]}`),
 	}
 }
 
@@ -140,13 +140,13 @@ func (c *Canvas) createChart(raw string) Result {
 	if !strings.HasPrefix(sourceRef, "doc:") {
 		srcID = sourceRef
 	}
-	b, err := c.Store.Add(c.Chat, canvas.Model, canvas.Chart, title, canvas.Content{Source: srcID, Chart: computed}, a.After)
+	w, err := c.Store.Add(c.Chat, canvas.Model, canvas.Chart, title, canvas.Content{Source: srcID, Chart: computed}, a.After)
 	if err != nil {
 		return canvasProblem("Adding chart", err)
 	}
 	return Result{
-		Text:    chartToolReport("Created chart block "+b.ID, computed),
-		Summary: fmt.Sprintf("Added %s chart %q from %s (%s)", computed.Spec.Kind, b.Title, computed.Spec.File, computed.Spec.Sheet),
+		Text:    chartToolReport("Created chart widget "+w.ID, computed),
+		Summary: fmt.Sprintf("Added %s chart %q from %s (%s)", computed.Spec.Kind, w.Title, computed.Spec.File, computed.Spec.Sheet),
 		Changed: true,
 	}
 }
@@ -170,13 +170,13 @@ func (c *Canvas) createInlineChart(a chartArgs) Result {
 	if err != nil {
 		return fail("Creating chart failed", "Error: "+err.Error())
 	}
-	b, err := c.Store.Add(c.Chat, canvas.Model, canvas.Chart, title, canvas.Content{Chart: computed}, a.After)
+	w, err := c.Store.Add(c.Chat, canvas.Model, canvas.Chart, title, canvas.Content{Chart: computed}, a.After)
 	if err != nil {
 		return canvasProblem("Adding chart", err)
 	}
 	return Result{
-		Text:    chartToolReport("Created chart block "+b.ID, computed),
-		Summary: fmt.Sprintf("Added %s chart %q", computed.Spec.Kind, b.Title),
+		Text:    chartToolReport("Created chart widget "+w.ID, computed),
+		Summary: fmt.Sprintf("Added %s chart %q", computed.Spec.Kind, w.Title),
 		Changed: true,
 	}
 }
@@ -191,7 +191,7 @@ func (c *Canvas) updateChart(raw string) Result {
 		return canvasProblem("Updating chart", err)
 	}
 	if cur.Type != canvas.Chart || cur.Content.Chart == nil {
-		return fail("Updating chart failed", "Error: that block is not a chart; use edit_block for other block types.")
+		return fail("Updating chart failed", "Error: that widget is not a chart; use edit_widget for other widget types.")
 	}
 	if strings.TrimSpace(a.Source) == "" && (cur.Content.Chart.Spec.Source == "" || len(a.Categories) > 0 || len(a.Series) > 0) {
 		return c.updateInlineChart(cur, a)
@@ -199,7 +199,7 @@ func (c *Canvas) updateChart(raw string) Result {
 	return c.updateWorkbookChart(cur, a)
 }
 
-func (c *Canvas) updateWorkbookChart(cur canvas.Block, a chartArgs) Result {
+func (c *Canvas) updateWorkbookChart(cur canvas.Widget, a chartArgs) Result {
 	spec := mergeChartSpec(cur.Content.Chart.Spec, a)
 	wb, sourceRef, err := c.loadWorkbook(spec.Source)
 	if err != nil {
@@ -220,18 +220,18 @@ func (c *Canvas) updateWorkbookChart(cur canvas.Block, a chartArgs) Result {
 		srcID = sourceRef
 	}
 	next := canvas.Content{Source: srcID, Chart: computed}
-	b, err := c.Store.Edit(c.Chat, cur.ID, canvas.Model, &title, &next, 0)
+	w, err := c.Store.Edit(c.Chat, cur.ID, canvas.Model, &title, &next, 0)
 	if err != nil {
 		return canvasProblem("Updating chart", err)
 	}
 	return Result{
-		Text:    chartToolReport(fmt.Sprintf("Updated chart block %s (v%d)", b.ID, b.Rev), computed),
-		Summary: fmt.Sprintf("Updated chart %q (v%d)", b.Title, b.Rev),
+		Text:    chartToolReport(fmt.Sprintf("Updated chart widget %s (v%d)", w.ID, w.Rev), computed),
+		Summary: fmt.Sprintf("Updated chart %q (v%d)", w.Title, w.Rev),
 		Changed: true,
 	}
 }
 
-func (c *Canvas) updateInlineChart(cur canvas.Block, a chartArgs) Result {
+func (c *Canvas) updateInlineChart(cur canvas.Widget, a chartArgs) Result {
 	prev := cur.Content.Chart
 	spec := mergeChartSpec(prev.Spec, a)
 	cats := prev.Categories
@@ -261,13 +261,13 @@ func (c *Canvas) updateInlineChart(cur canvas.Block, a chartArgs) Result {
 		return fail("Updating chart failed", "Error: "+err.Error())
 	}
 	next := canvas.Content{Chart: computed}
-	b, err := c.Store.Edit(c.Chat, cur.ID, canvas.Model, &title, &next, 0)
+	w, err := c.Store.Edit(c.Chat, cur.ID, canvas.Model, &title, &next, 0)
 	if err != nil {
 		return canvasProblem("Updating chart", err)
 	}
 	return Result{
-		Text:    chartToolReport(fmt.Sprintf("Updated chart block %s (v%d)", b.ID, b.Rev), computed),
-		Summary: fmt.Sprintf("Updated chart %q (v%d)", b.Title, b.Rev),
+		Text:    chartToolReport(fmt.Sprintf("Updated chart widget %s (v%d)", w.ID, w.Rev), computed),
+		Summary: fmt.Sprintf("Updated chart %q (v%d)", w.Title, w.Rev),
 		Changed: true,
 	}
 }

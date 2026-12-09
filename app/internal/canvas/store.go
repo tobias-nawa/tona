@@ -17,11 +17,11 @@ import (
 )
 
 var (
-	chatID  = regexp.MustCompile(`^[0-9a-f]{32}$`) // chat ids are made by the app: only this form becomes a path
-	blockID = regexp.MustCompile(`^[0-9a-f]{16}$`)
+	chatID   = regexp.MustCompile(`^[0-9a-f]{32}$`) // chat ids are made by the app: only this form becomes a path
+	widgetID = regexp.MustCompile(`^[0-9a-f]{16}$`)
 )
 
-// Version is one state of a block; every change adds one.
+// Version is one state of a widget; every change adds one.
 type Version struct {
 	ID      string    `json:"id"`
 	Time    time.Time `json:"time"`
@@ -31,12 +31,12 @@ type Version struct {
 	Note    string    `json:"note"` // "created", "edited", "restored", "deleted", "brought back"
 }
 
-// Block is one block of a canvas. Versions are kept in the file and left out of what the page gets.
-type Block struct {
+// Widget is one widget of a canvas. Versions are kept in the file and left out of what the page gets.
+type Widget struct {
 	ID       string    `json:"id"`
 	Type     string    `json:"type"`
 	Title    string    `json:"title"`
-	By       string    `json:"by"` // who made the block
+	By       string    `json:"by"` // who made the widget
 	Content  Content   `json:"content"`
 	Rev      int       `json:"rev"`
 	Created  time.Time `json:"created"`
@@ -45,14 +45,14 @@ type Block struct {
 	Versions []Version `json:"versions,omitempty"`
 }
 
-// View is a block as the page gets it.
-func (b Block) View() Block {
-	b.Versions = nil
-	return b
+// View is a widget as the page gets it.
+func (w Widget) View() Widget {
+	w.Versions = nil
+	return w
 }
 
 type file struct {
-	Blocks []Block `json:"blocks"`
+	Widgets []Widget `json:"widgets"`
 }
 
 // SourceCheck says whether a source id names a source of the kind ("image" or "audio").
@@ -63,7 +63,7 @@ type Store struct {
 	mu    sync.Mutex
 	dir   string
 	check SourceCheck
-	// Used, when set, is told about every image or audio source a block names, so Sources can show where it is used.
+	// Used, when set, is told about every image or audio source a widget names, so Sources can show where it is used.
 	Used func(chat, source string)
 	now  func() time.Time
 }
@@ -95,11 +95,17 @@ func (s *Store) load(chat string) (file, error) {
 	if err != nil {
 		return file{}, err
 	}
-	var f file
-	if len(data) > MaxFileBytes || json.Unmarshal(data, &f) != nil {
-		return file{}, errors.New("canvas: damaged file") // not guessed at: the user's blocks are not replaced
+	var raw struct {
+		Widgets []Widget `json:"widgets"`
+		Blocks  []Widget `json:"blocks"`
 	}
-	return f, nil
+	if len(data) > MaxFileBytes || json.Unmarshal(data, &raw) != nil {
+		return file{}, errors.New("canvas: damaged file") // not guessed at: the user's widgets are not replaced
+	}
+	if len(raw.Widgets) == 0 && len(raw.Blocks) > 0 {
+		return file{Widgets: raw.Blocks}, nil
+	}
+	return file{Widgets: raw.Widgets}, nil
 }
 
 func (s *Store) save(chat string, f file) error {
@@ -136,10 +142,10 @@ func newID() string {
 }
 
 func (s *Store) index(f file, id string) (int, error) {
-	if !blockID.MatchString(id) {
+	if !widgetID.MatchString(id) {
 		return 0, ErrNotFound
 	}
-	i := slices.IndexFunc(f.Blocks, func(b Block) bool { return b.ID == id })
+	i := slices.IndexFunc(f.Widgets, func(w Widget) bool { return w.ID == id })
 	if i < 0 {
 		return 0, ErrNotFound
 	}
@@ -148,107 +154,107 @@ func (s *Store) index(f file, id string) (int, error) {
 
 func live(f file) int {
 	n := 0
-	for _, b := range f.Blocks {
-		if !b.Deleted {
+	for _, w := range f.Widgets {
+		if !w.Deleted {
 			n++
 		}
 	}
 	return n
 }
 
-// List returns the blocks in order, without deleted ones and without versions.
-func (s *Store) List(chat string) ([]Block, error) {
+// List returns the widgets in order, without deleted ones and without versions.
+func (s *Store) List(chat string) ([]Widget, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f, err := s.load(chat)
 	if err != nil {
 		return nil, err
 	}
-	out := []Block{}
-	for _, b := range f.Blocks {
-		if !b.Deleted {
-			out = append(out, b.View())
+	out := []Widget{}
+	for _, w := range f.Widgets {
+		if !w.Deleted {
+			out = append(out, w.View())
 		}
 	}
 	return out, nil
 }
 
-// Get returns a single live block by id, without its version history.
-func (s *Store) Get(chat, id string) (Block, error) {
+// Get returns a single live widget by id, without its version history.
+func (s *Store) Get(chat, id string) (Widget, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f, err := s.load(chat)
 	if err != nil {
-		return Block{}, err
+		return Widget{}, err
 	}
 	i, err := s.index(f, id)
-	if err != nil || f.Blocks[i].Deleted {
-		return Block{}, ErrNotFound
+	if err != nil || f.Widgets[i].Deleted {
+		return Widget{}, ErrNotFound
 	}
-	return f.Blocks[i].View(), nil
+	return f.Widgets[i].View(), nil
 }
 
-// Deleted returns the deleted blocks, which can be brought back.
-func (s *Store) Deleted(chat string) ([]Block, error) {
+// Deleted returns the deleted widgets, which can be brought back.
+func (s *Store) Deleted(chat string) ([]Widget, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f, err := s.load(chat)
 	if err != nil {
 		return nil, err
 	}
-	out := []Block{}
-	for _, b := range f.Blocks {
-		if b.Deleted {
-			out = append(out, b.View())
+	out := []Widget{}
+	for _, w := range f.Widgets {
+		if w.Deleted {
+			out = append(out, w.View())
 		}
 	}
 	return out, nil
 }
 
-func addVersion(b *Block, by, note string, at time.Time) {
-	b.Versions = append(b.Versions, Version{ID: newID(), Time: at, By: by, Title: b.Title, Content: b.Content, Note: note})
-	if len(b.Versions) > MaxVersions {
-		b.Versions = b.Versions[len(b.Versions)-MaxVersions:]
+func addVersion(w *Widget, by, note string, at time.Time) {
+	w.Versions = append(w.Versions, Version{ID: newID(), Time: at, By: by, Title: w.Title, Content: w.Content, Note: note})
+	if len(w.Versions) > MaxVersions {
+		w.Versions = w.Versions[len(w.Versions)-MaxVersions:]
 	}
-	b.Rev++
-	b.Updated = at
+	w.Rev++
+	w.Updated = at
 }
 
 func checkBy(by string) bool { return by == You || by == Model }
 
-// Add appends a block after the block with id after ("" for the end) and returns it.
-func (s *Store) Add(chat, by, typ, title string, c Content, after string) (Block, error) {
+// Add appends a widget after the widget with id after ("" for the end) and returns it.
+func (s *Store) Add(chat, by, typ, title string, c Content, after string) (Widget, error) {
 	title = cleanLine(title, MaxTitle)
 	if !checkBy(by) || title == "" {
-		return Block{}, ErrInvalid
+		return Widget{}, ErrInvalid
 	}
 	c, err := clean(typ, c, s.check)
 	if err != nil {
-		return Block{}, err
+		return Widget{}, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f, err := s.load(chat)
 	if err != nil {
-		return Block{}, err
+		return Widget{}, err
 	}
-	if live(f) >= MaxBlocks {
-		return Block{}, ErrFull
+	if live(f) >= MaxWidgets {
+		return Widget{}, ErrFull
 	}
 	at := s.now()
-	b := Block{ID: newID(), Type: typ, Title: title, By: by, Content: c, Created: at}
-	addVersion(&b, by, "created", at)
-	pos := len(f.Blocks)
+	w := Widget{ID: newID(), Type: typ, Title: title, By: by, Content: c, Created: at}
+	addVersion(&w, by, "created", at)
+	pos := len(f.Widgets)
 	if after != "" {
 		i, err := s.index(f, after)
 		if err != nil {
-			return Block{}, err
+			return Widget{}, err
 		}
 		pos = i + 1
 	}
-	f.Blocks = slices.Insert(f.Blocks, pos, b)
+	f.Widgets = slices.Insert(f.Widgets, pos, w)
 	s.used(chat, c)
-	return b.View(), s.save(chat, f)
+	return w.View(), s.save(chat, f)
 }
 
 func (s *Store) used(chat string, c Content) {
@@ -257,58 +263,58 @@ func (s *Store) used(chat string, c Content) {
 	}
 }
 
-// Edit changes the title and/or the content of a block. rev is the revision the editor started from; a block that
-// changed since is a conflict (0 skips the check, for the model, which reads the block just before).
-func (s *Store) Edit(chat, id, by string, title *string, c *Content, rev int) (Block, error) {
-	return s.change(chat, id, by, "edited", rev, func(b *Block) error {
+// Edit changes the title and/or the content of a widget. rev is the revision the editor started from; a widget that
+// changed since is a conflict (0 skips the check, for the model, which reads the widget just before).
+func (s *Store) Edit(chat, id, by string, title *string, c *Content, rev int) (Widget, error) {
+	return s.change(chat, id, by, "edited", rev, func(w *Widget) error {
 		if title != nil {
 			t := cleanLine(*title, MaxTitle)
 			if t == "" {
 				return ErrInvalid
 			}
-			b.Title = t
+			w.Title = t
 		}
 		if c != nil {
-			nc, err := clean(b.Type, *c, s.check)
+			nc, err := clean(w.Type, *c, s.check)
 			if err != nil {
 				return err
 			}
-			b.Content = nc
+			w.Content = nc
 			s.used(chat, nc)
 		}
 		return nil
 	})
 }
 
-func (s *Store) change(chat, id, by, note string, rev int, apply func(*Block) error) (Block, error) {
+func (s *Store) change(chat, id, by, note string, rev int, apply func(*Widget) error) (Widget, error) {
 	if !checkBy(by) {
-		return Block{}, ErrInvalid
+		return Widget{}, ErrInvalid
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f, err := s.load(chat)
 	if err != nil {
-		return Block{}, err
+		return Widget{}, err
 	}
 	i, err := s.index(f, id)
 	if err != nil {
-		return Block{}, err
+		return Widget{}, err
 	}
-	b := &f.Blocks[i]
-	if b.Deleted && note != "brought back" {
-		return Block{}, ErrNotFound
+	w := &f.Widgets[i]
+	if w.Deleted && note != "brought back" {
+		return Widget{}, ErrNotFound
 	}
-	if rev != 0 && rev != b.Rev {
-		return Block{}, ErrConflict
+	if rev != 0 && rev != w.Rev {
+		return Widget{}, ErrConflict
 	}
-	if err := apply(b); err != nil {
-		return Block{}, err
+	if err := apply(w); err != nil {
+		return Widget{}, err
 	}
-	addVersion(b, by, note, s.now())
-	return b.View(), s.save(chat, f)
+	addVersion(w, by, note, s.now())
+	return w.View(), s.save(chat, f)
 }
 
-// Move puts a block at position to among the live blocks (0 is the top).
+// Move puts a widget at position to among the live widgets (0 is the top).
 func (s *Store) Move(chat, id string, to int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -317,38 +323,38 @@ func (s *Store) Move(chat, id string, to int) error {
 		return err
 	}
 	i, err := s.index(f, id)
-	if err != nil || f.Blocks[i].Deleted {
+	if err != nil || f.Widgets[i].Deleted {
 		return ErrNotFound
 	}
-	b := f.Blocks[i]
-	f.Blocks = slices.Delete(f.Blocks, i, i+1)
-	var liveAt []int // positions of live blocks in the file
-	for j, o := range f.Blocks {
+	w := f.Widgets[i]
+	f.Widgets = slices.Delete(f.Widgets, i, i+1)
+	var liveAt []int // positions of live widgets in the file
+	for j, o := range f.Widgets {
 		if !o.Deleted {
 			liveAt = append(liveAt, j)
 		}
 	}
 	to = min(max(to, 0), len(liveAt))
-	pos := len(f.Blocks)
+	pos := len(f.Widgets)
 	if to < len(liveAt) {
 		pos = liveAt[to]
 	}
-	f.Blocks = slices.Insert(f.Blocks, pos, b)
+	f.Widgets = slices.Insert(f.Widgets, pos, w)
 	return s.save(chat, f)
 }
 
-// Delete hides a block; its versions stay, and Undelete brings it back.
+// Delete hides a widget; its versions stay, and Undelete brings it back.
 func (s *Store) Delete(chat, id, by string) error {
-	_, err := s.change(chat, id, by, "deleted", 0, func(b *Block) error { b.Deleted = true; return nil })
+	_, err := s.change(chat, id, by, "deleted", 0, func(w *Widget) error { w.Deleted = true; return nil })
 	return err
 }
 
-// Undelete brings a deleted block back where it was.
-func (s *Store) Undelete(chat, id, by string) (Block, error) {
-	return s.change(chat, id, by, "brought back", 0, func(b *Block) error { b.Deleted = false; return nil })
+// Undelete brings a deleted widget back where it was.
+func (s *Store) Undelete(chat, id, by string) (Widget, error) {
+	return s.change(chat, id, by, "brought back", 0, func(w *Widget) error { w.Deleted = false; return nil })
 }
 
-// Versions returns the versions of a block, newest first.
+// Versions returns the versions of a widget, newest first.
 func (s *Store) Versions(chat, id string) ([]Version, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -360,19 +366,19 @@ func (s *Store) Versions(chat, id string) ([]Version, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := slices.Clone(f.Blocks[i].Versions)
+	out := slices.Clone(f.Widgets[i].Versions)
 	slices.Reverse(out)
 	return out, nil
 }
 
 // Restore makes an earlier version the current state; that is a new version, so nothing is lost.
-func (s *Store) Restore(chat, id, by, version string) (Block, error) {
-	return s.change(chat, id, by, "restored", 0, func(b *Block) error {
-		i := slices.IndexFunc(b.Versions, func(v Version) bool { return v.ID == version })
+func (s *Store) Restore(chat, id, by, version string) (Widget, error) {
+	return s.change(chat, id, by, "restored", 0, func(w *Widget) error {
+		i := slices.IndexFunc(w.Versions, func(v Version) bool { return v.ID == version })
 		if i < 0 {
 			return ErrNotFound
 		}
-		b.Title, b.Content = b.Versions[i].Title, b.Versions[i].Content
+		w.Title, w.Content = w.Versions[i].Title, w.Versions[i].Content
 		return nil
 	})
 }

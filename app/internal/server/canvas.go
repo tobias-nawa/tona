@@ -12,7 +12,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/sources"
 )
 
-// maxCanvasBody caps a request that carries block content (a long transcript is a few hundred KiB).
+// maxCanvasBody caps a request that carries widget content (a long transcript is a few hundred KiB).
 const maxCanvasBody = 2 << 20
 
 func (s *api) requireCanvas(next http.HandlerFunc) http.HandlerFunc {
@@ -30,18 +30,18 @@ func (s *api) canvasRoutes(mux *http.ServeMux) {
 	const base = "/api/chats/{id}/canvas"
 	mux.HandleFunc("GET "+base, r(s.canvasList))
 	mux.HandleFunc("POST "+base, r(s.canvasAdd))
-	mux.HandleFunc("PUT "+base+"/{block}", r(s.canvasEdit))
-	mux.HandleFunc("DELETE "+base+"/{block}", r(s.canvasDelete))
-	mux.HandleFunc("POST "+base+"/{block}/move", r(s.canvasMove))
-	mux.HandleFunc("POST "+base+"/{block}/undelete", r(s.canvasUndelete))
-	mux.HandleFunc("GET "+base+"/{block}/versions", r(s.canvasVersions))
-	mux.HandleFunc("POST "+base+"/{block}/restore", r(s.canvasRestore))
+	mux.HandleFunc("PUT "+base+"/{widget}", r(s.canvasEdit))
+	mux.HandleFunc("DELETE "+base+"/{widget}", r(s.canvasDelete))
+	mux.HandleFunc("POST "+base+"/{widget}/move", r(s.canvasMove))
+	mux.HandleFunc("POST "+base+"/{widget}/undelete", r(s.canvasUndelete))
+	mux.HandleFunc("GET "+base+"/{widget}/versions", r(s.canvasVersions))
+	mux.HandleFunc("POST "+base+"/{widget}/restore", r(s.canvasRestore))
 	mux.HandleFunc("POST "+base+"/chart", r(s.canvasChartCreate))
-	mux.HandleFunc("PUT "+base+"/{block}/chart", r(s.canvasChartUpdate))
-	mux.HandleFunc("GET "+base+"/{block}/chart.svg", r(s.canvasChartSVG))
-	mux.HandleFunc("GET "+base+"/{block}/chart.png", r(s.canvasChartPNG))
-	mux.HandleFunc("POST "+base+"/{block}/insert-note", r(s.canvasChartInsertNote))
-	mux.HandleFunc("POST "+base+"/{block}/clock/fire", r(s.canvasClockFire))
+	mux.HandleFunc("PUT "+base+"/{widget}/chart", r(s.canvasChartUpdate))
+	mux.HandleFunc("GET "+base+"/{widget}/chart.svg", r(s.canvasChartSVG))
+	mux.HandleFunc("GET "+base+"/{widget}/chart.png", r(s.canvasChartPNG))
+	mux.HandleFunc("POST "+base+"/{widget}/insert-note", r(s.canvasChartInsertNote))
+	mux.HandleFunc("POST "+base+"/{widget}/clock/fire", r(s.canvasClockFire))
 	mux.HandleFunc("GET /api/sources/{id}/sheets", s.requireSources(s.sourceSheets))
 	mux.HandleFunc("GET /media/{id}", s.requireSources(s.media))
 }
@@ -61,7 +61,7 @@ func (s *api) canvasList(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	blocks, err := s.cfg.Canvas.List(id)
+	widgets, err := s.cfg.Canvas.List(id)
 	if err != nil {
 		canvasError(w, err)
 		return
@@ -71,7 +71,7 @@ func (s *api) canvasList(w http.ResponseWriter, r *http.Request) {
 		canvasError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"blocks": blocks, "deleted": gone})
+	writeJSON(w, http.StatusOK, map[string]any{"widgets": widgets, "deleted": gone})
 }
 
 func (s *api) canvasSourceAllowed(chatID, sourceID string) bool {
@@ -101,12 +101,12 @@ func (s *api) canvasAdd(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "source_restricted", "This source is restricted to another chat.")
 		return
 	}
-	b, err := s.cfg.Canvas.Add(id, canvas.You, body.Type, body.Title, body.Content, body.After)
+	wgt, err := s.cfg.Canvas.Add(id, canvas.You, body.Type, body.Title, body.Content, body.After)
 	if err != nil {
 		canvasError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, b)
+	writeJSON(w, http.StatusCreated, wgt)
 }
 
 func (s *api) canvasEdit(w http.ResponseWriter, r *http.Request) {
@@ -126,12 +126,12 @@ func (s *api) canvasEdit(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "source_restricted", "This source is restricted to another chat.")
 		return
 	}
-	b, err := s.cfg.Canvas.Edit(id, r.PathValue("block"), canvas.You, body.Title, body.Content, body.Rev)
+	wgt, err := s.cfg.Canvas.Edit(id, r.PathValue("widget"), canvas.You, body.Title, body.Content, body.Rev)
 	if err != nil {
 		canvasError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, b)
+	writeJSON(w, http.StatusOK, wgt)
 }
 
 func (s *api) canvasDelete(w http.ResponseWriter, r *http.Request) {
@@ -139,7 +139,7 @@ func (s *api) canvasDelete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := s.cfg.Canvas.Delete(id, r.PathValue("block"), canvas.You); err != nil {
+	if err := s.cfg.Canvas.Delete(id, r.PathValue("widget"), canvas.You); err != nil {
 		canvasError(w, err)
 		return
 	}
@@ -155,7 +155,7 @@ func (s *api) canvasMove(w http.ResponseWriter, r *http.Request) {
 	if !readJSONMax(w, r, &body, 1<<10) {
 		return
 	}
-	if err := s.cfg.Canvas.Move(id, r.PathValue("block"), body.To); err != nil {
+	if err := s.cfg.Canvas.Move(id, r.PathValue("widget"), body.To); err != nil {
 		canvasError(w, err)
 		return
 	}
@@ -171,12 +171,12 @@ func (s *api) canvasUndelete(w http.ResponseWriter, r *http.Request) {
 	if !readJSONMax(w, r, &body, 1<<10) {
 		return
 	}
-	b, err := s.cfg.Canvas.Undelete(id, r.PathValue("block"), canvas.You)
+	wgt, err := s.cfg.Canvas.Undelete(id, r.PathValue("widget"), canvas.You)
 	if err != nil {
 		canvasError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, b)
+	writeJSON(w, http.StatusOK, wgt)
 }
 
 func (s *api) canvasVersions(w http.ResponseWriter, r *http.Request) {
@@ -184,7 +184,7 @@ func (s *api) canvasVersions(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	vs, err := s.cfg.Canvas.Versions(id, r.PathValue("block"))
+	vs, err := s.cfg.Canvas.Versions(id, r.PathValue("widget"))
 	if err != nil {
 		canvasError(w, err)
 		return
@@ -201,12 +201,12 @@ func (s *api) canvasRestore(w http.ResponseWriter, r *http.Request) {
 	if !readJSONMax(w, r, &body, 1<<10) {
 		return
 	}
-	b, err := s.cfg.Canvas.Restore(id, r.PathValue("block"), canvas.You, body.Version)
+	wgt, err := s.cfg.Canvas.Restore(id, r.PathValue("widget"), canvas.You, body.Version)
 	if err != nil {
 		canvasError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, b)
+	writeJSON(w, http.StatusOK, wgt)
 }
 
 // media serves an image or audio source to the page's own <img> and <audio> tags, which cannot send the API header:
@@ -236,15 +236,15 @@ func (s *api) media(w http.ResponseWriter, r *http.Request) {
 func canvasError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, canvas.ErrNotFound):
-		writeError(w, http.StatusNotFound, "not_found", "This block does not exist.")
+		writeError(w, http.StatusNotFound, "not_found", "This widget does not exist.")
 	case errors.Is(err, canvas.ErrInvalid):
-		writeError(w, http.StatusBadRequest, "invalid", "Give a title and content within the limits of the block type.")
+		writeError(w, http.StatusBadRequest, "invalid", "Give a title and content within the limits of the widget type.")
 	case errors.Is(err, canvas.ErrSource):
 		writeError(w, http.StatusBadRequest, "source", "Choose an image or audio file from Sources.")
 	case errors.Is(err, canvas.ErrConflict):
-		writeError(w, http.StatusConflict, "conflict", "The block changed meanwhile. Reload it and try again.")
+		writeError(w, http.StatusConflict, "conflict", "The widget changed meanwhile. Reload it and try again.")
 	case errors.Is(err, canvas.ErrFull):
-		writeError(w, http.StatusConflict, "full", "The canvas is full. Delete some blocks first.")
+		writeError(w, http.StatusConflict, "full", "The canvas is full. Delete some widgets first.")
 	default:
 		log.Printf("canvas: %v", err)
 		writeError(w, http.StatusInternalServerError, "store", "tona-app could not save the canvas.")

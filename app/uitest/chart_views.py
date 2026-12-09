@@ -21,7 +21,7 @@ def _open_canvas(page, env) -> str:
         return "#canvas-sheet"
     if page.get_attribute("#app", "data-canvas") != "open":
         page.click("#canvas-toggle")
-    page.wait_for_selector("#canvas-pane .blk", timeout=WAIT)
+    page.wait_for_selector("#canvas-pane .widget", timeout=WAIT)
     return "#canvas-pane"
 
 
@@ -40,14 +40,14 @@ def _verify_seeded_charts(page, env) -> tuple[str, object]:
     expect("Region: North, South" in text, "filter attribution shown")
     expect(page.locator(f"{root} .chart-svg").count() == 3, "three chart SVGs rendered")
     _no_hscroll(page, "charts-seeded-light")
-    return root, page.locator(f"{root} .blk", has_text="Regional revenue vs. cost")
+    return root, page.locator(f"{root} .widget", has_text="Regional revenue vs. cost")
 
 
 def _verify_exports_and_note(page, bar_card) -> None:
-    bar_card.locator(".bact button >> text=History").click()
-    page.wait_for_selector("#blk-history[open]", timeout=WAIT)
-    expect(page.locator("#blk-history-list li").count() >= 2, "chart history records versions")
-    page.click("#blk-history-close")
+    bar_card.locator(".wact button >> text=History").click()
+    page.wait_for_selector("#wgt-history[open]", timeout=WAIT)
+    expect(page.locator("#wgt-history-list li").count() >= 2, "chart history records versions")
+    page.click("#wgt-history-close")
 
     with page.expect_download(timeout=WAIT) as dl_svg:
         bar_card.locator(".chart-acts button >> text=SVG").click()

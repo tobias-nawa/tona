@@ -132,13 +132,13 @@
 :root[data-theme="dark"] .code-block { background: var(--compose-bg); }
 :root[data-theme="dark"] .doc-row,
 :root[data-theme="dark"] .doc-page,
-:root[data-theme="dark"] .blk,
+:root[data-theme="dark"] .widget,
 :root[data-theme="dark"] .model-card,
 :root[data-theme="dark"] .approve { background: var(--compose-bg); }
 :root[data-theme="dark"] .doc-row[aria-current="true"] { background: var(--surface); }
 :root[data-theme="dark"] .doc-page mark { background: var(--mark-bg); color: var(--ink); }
-:root[data-theme="dark"] .bact .textlink { color: var(--ink-soft); text-decoration: none; }
-:root[data-theme="dark"] .bact .textlink:hover { color: var(--ink); text-decoration: underline; }
+:root[data-theme="dark"] .wact .textlink { color: var(--ink-soft); text-decoration: none; }
+:root[data-theme="dark"] .wact .textlink:hover { color: var(--ink); text-decoration: underline; }
 :root[data-theme="dark"] .toggle-track { background: rgba(255, 255, 255, 0.22); }
 :root[data-theme="dark"] .toggle[aria-checked="true"] .toggle-track { background: var(--cta); }
 
@@ -165,13 +165,13 @@
   :root:not([data-theme="light"]) .code-block { background: var(--compose-bg); }
   :root:not([data-theme="light"]) .doc-row,
   :root:not([data-theme="light"]) .doc-page,
-  :root:not([data-theme="light"]) .blk,
+  :root:not([data-theme="light"]) .widget,
   :root:not([data-theme="light"]) .model-card,
   :root:not([data-theme="light"]) .approve { background: var(--compose-bg); }
   :root:not([data-theme="light"]) .doc-row[aria-current="true"] { background: var(--surface); }
   :root:not([data-theme="light"]) .doc-page mark { background: var(--mark-bg); color: var(--ink); }
-  :root:not([data-theme="light"]) .bact .textlink { color: var(--ink-soft); text-decoration: none; }
-  :root:not([data-theme="light"]) .bact .textlink:hover { color: var(--ink); text-decoration: underline; }
+  :root:not([data-theme="light"]) .wact .textlink { color: var(--ink-soft); text-decoration: none; }
+  :root:not([data-theme="light"]) .wact .textlink:hover { color: var(--ink); text-decoration: underline; }
   :root:not([data-theme="light"]) .toggle-track { background: rgba(255, 255, 255, 0.22); }
   :root:not([data-theme="light"]) .toggle[aria-checked="true"] .toggle-track { background: var(--cta); }
 

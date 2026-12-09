@@ -1,6 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Pure-DOM Calculator canvas block renderer (strict CSP: zero innerHTML, zero inline styles, zero eval).
+// Pure-DOM Calculator canvas widget renderer (strict CSP: zero innerHTML, zero inline styles, zero eval).
 import { MAX_CALC_EXPRESSION, MAX_CALC_HISTORY, evalCalc, parsePrevAnswer } from "./calc-eval.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -185,11 +185,11 @@ function wirePreview(dom, prevAns) {
   return { state, update };
 }
 
-export function renderCalcBlock(block, handlers = {}) {
-  const content = block.content || {};
+export function renderCalcWidget(widget, handlers = {}) {
+  const content = widget.content || {};
   const history = Array.isArray(content.history) ? content.history : [];
   const wrap = node("div", "calc-widget");
-  wrap.dataset.blockId = block.id;
+  wrap.dataset.widgetId = widget.id;
 
   const dom = createFormDom(content.expression || "");
   const preview = wirePreview(dom, parsePrevAnswer(content));
@@ -207,7 +207,7 @@ export function renderCalcBlock(block, handlers = {}) {
       return;
     }
     const nextHistory = [...history, { expression: raw, result: evaluated.formatted }].slice(-MAX_CALC_HISTORY);
-    await handlers.onSave?.(block, { expression: raw, result: evaluated.formatted, history: nextHistory }, { focusInput: true });
+    await handlers.onSave?.(widget, { expression: raw, result: evaluated.formatted, history: nextHistory }, { focusInput: true });
   });
 
   wrap.append(dom.form);
@@ -219,7 +219,7 @@ export function renderCalcBlock(block, handlers = {}) {
       dom.input.setSelectionRange(dom.input.value.length, dom.input.value.length);
     };
     const insert = (res) => load(shouldAppendResult(dom.input.value) ? `${dom.input.value.trimEnd()} ${res}` : res);
-    const clear = () => handlers.onSave?.(block, { expression: "", result: "", history: [] }, { focusInput: true });
+    const clear = () => handlers.onSave?.(widget, { expression: "", result: "", history: [] }, { focusInput: true });
     wrap.append(buildHistorySection(history, load, insert, clear));
   }
 

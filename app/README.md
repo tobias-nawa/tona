@@ -23,7 +23,7 @@ Releases bundle `tona-app` next to `tona` and `tona-server` on Linux, macOS, and
 | Documents | upload PDF, Office/LibreOffice (`.docx`, `.pptx`, `.odt`, `.ods`, `.odp`, `.rtf`, `.epub`, `.eml`), structured data/e-invoices/code (`.txt`, `.md`, `.csv`, `.tsv`, `.xlsx`, `.json`, `.jsonl`, `.yaml`, `.toml`, `.ini`, `.html`, `.xml`, `.ics`, `.vcf`, source code), images/scans (`.png`, `.jpg`, `.webp`, `.gif` including animated contact sheets, `.bmp`, multi-page `.tiff`, `.svg`, `.heic`/`.avif`), and audio recordings (`.wav`, `.mp3`, `.m4a`, `.flac`, `.ogg`, `.opus`, `.webm`); Inbox review with extracted fields and source highlight, File, Saved views, automatic filing toggle; works without the engine ([Documents](#documents)) |
 | Sources | upload (button or drop), list with search and filters, detail, extracted Markdown text for Office/ODF/RTF/EPUB/EML, structured data/HTML/XML/SVG, spreadsheets (`.xlsx`/`.xlsm`/`.ods`/`.csv`/`.tsv`), and transcribed audio, delete as purge, forget after 90 days; works without the engine ([Sources](#sources)) |
 | Web search | editable query approval card, automatic privacy guard against local notes and documents, unchanged result-link fetching, arbitrary URL approval, and citable web sources ([Web search](#web-search)) |
-| Canvas | versioned blocks per chat (text, table, chart from spreadsheets, image, audio, transcript, key points), chat functions, SVG/PNG chart export, insert into note, audio time marks ([Canvas](#canvas)) |
+| Canvas | versioned widgets per chat (text, table, chart from spreadsheets, calculator, clock, image, audio, transcript, key points), chat functions, SVG/PNG chart export, insert into note, audio time marks ([Canvas](#canvas)) |
 | Scheduled | one-off and recurring reminders, document deadlines, scheduled agent jobs with chat approval, 20-runs/day cap, run history, 1-click Undo, and persistent folder batch jobs with 3-sample preview ([Scheduled](#scheduled)) |
 | Knowledge | interactive SVG knowledge graph backed by Lookback v2 (`/api/knowledge/graph`): concentric scopes, files, and typed entries with bi-temporal history arrows and click-through inspector ([Knowledge](#knowledge)) |
 | Engine | Start in the chat banner, Start and Stop in Settings; progress while the model loads; the output and the log tail when a start fails ([Engine control](#engine-control)) |
@@ -116,15 +116,15 @@ Only `tona-app` sends approved web searches and page fetches. The engine server 
 
 ## Canvas
 
-Each chat has a collapsible canvas pane on desktop (and a bottom sheet on phones) holding versioned blocks added by the user or the model. Stored as one JSON file per chat in `<data-dir>/canvas/`.
+Each chat has a collapsible canvas pane on desktop (and a bottom sheet on phones) holding versioned widgets added by the user or the model. Stored as one JSON file per chat in `<data-dir>/canvas/`.
 
 | Part | Rule |
 |---|---|
-| Blocks | text (Markdown), table (up to 12 columns, 200 rows), chart (bar, line, horizontal bar computed deterministically in Go from spreadsheets), image and audio (from Sources), transcript (lines with timestamps), and key points (optional timestamps); up to 100 blocks per chat |
+| Widgets | text (Markdown), table (up to 12 columns, 200 rows), chart (bar, line, horizontal bar computed deterministically in Go from spreadsheets), calculator, clock (timer, stopwatch, alarm), image and audio (from Sources), transcript (lines with timestamps), and key points (optional timestamps); up to 100 widgets per chat |
 | Charts | attach `.xlsx`, `.csv`, or `.tsv` in chat or Sources; the model supplies only the chart specification (sheet, columns, kind, filters, colors), `tona-app` computes every value with exact rational arithmetic (`math/big.Rat`), tracks file and sheet attribution, versions follow-up changes, exports SVG and PNG, and inserts into a note |
-| Attribution | every block shows "added by you" or "added by tona"; version history records who edited it |
-| Editing | edit, reorder up/down, delete, restore deleted blocks, and restore earlier versions (up to 50 versions per block) |
-| Chat functions | list/add/edit/delete blocks, inspect spreadsheets, create/update charts, and list/read sources with the same limits as notes chat (10 steps, 30 calls, 16 KiB per result); calls show above the answer |
+| Attribution | every widget shows "added by you" or "added by tona"; version history records who edited it |
+| Editing | edit, reorder up/down, delete, restore deleted widgets, and restore earlier versions (up to 50 versions per widget) |
+| Chat functions | list/add/edit/delete widgets, calculate, add clock widgets, inspect spreadsheets, create/update charts, and list/read sources with the same limits as notes chat (10 steps, 30 calls, 16 KiB per result); calls show above the answer |
 | Time marks | timestamps such as `12:31` in answers jump to the matching audio position and highlight the transcript line when audio or a transcript exists on the canvas |
 | Media | `/media/<source id>` serves only png, jpeg, gif, webp, and common audio types with `nosniff`, sandbox CSP, and range seeking (never SVG) |
 

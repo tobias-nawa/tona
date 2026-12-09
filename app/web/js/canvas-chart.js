@@ -1,6 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Interactive SVG renderer for Canvas chart blocks (strict CSP: createElementNS only, zero innerHTML or inline styles).
+// Interactive SVG renderer for Canvas chart widgets (strict CSP: createElementNS only, zero innerHTML or inline styles).
 import { createCrosshair, createTooltip, wireDatum } from "./canvas-chart-tip.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -386,8 +386,8 @@ function attribution(ch) {
   return parts.join(" · ");
 }
 
-export function renderChartBlock(b, handlers = {}) {
-  const ch = b.content?.chart;
+export function renderChartWidget(w, handlers = {}) {
+  const ch = w.content?.chart;
   const box = div("chart-box");
   if (!ch) {
     box.append(div("muted small", "Chart data is unavailable."));
@@ -405,7 +405,7 @@ export function renderChartBlock(b, handlers = {}) {
   box.append(top);
 
   const plot = div("chart-plot");
-  const svg = svgEl("svg", { class: "chart-svg", role: "img", "aria-label": b.title || "Chart" });
+  const svg = svgEl("svg", { class: "chart-svg", role: "img", "aria-label": w.title || "Chart" });
   const kind = ch.spec?.kind || "bar";
   if (kind === "line") {
     drawLine(svg, ch, readout);
@@ -424,9 +424,9 @@ export function renderChartBlock(b, handlers = {}) {
   }
   const acts = div("chart-acts");
   const buttons = [
-    ["SVG", () => handlers.onExportSVG?.(b)],
-    ["PNG", () => handlers.onExportPNG?.(b)],
-    ["Insert into note", () => handlers.onInsertNote?.(b)],
+    ["SVG", () => handlers.onExportSVG?.(w)],
+    ["PNG", () => handlers.onExportPNG?.(w)],
+    ["Insert into note", () => handlers.onInsertNote?.(w)],
   ];
   for (const [label, run] of buttons) {
     const btn = document.createElement("button");

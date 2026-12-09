@@ -182,7 +182,7 @@ def test_ux_code_highlight_tooltip_canvas_send_and_rtl(env) -> None:
     if env.phone:
         page.click("#canvas-sheet [data-close]")
 
-    # 4. One-click Send-to-canvas button on assistant message creates a text block with dir="auto".
+    # 4. One-click Send-to-canvas button on assistant message creates a text widget with dir="auto".
     asst = page.locator("#messages li.msg.assistant").first
     asst.hover()
     btn = asst.locator('button[aria-label="Send to canvas"]')
@@ -192,8 +192,8 @@ def test_ux_code_highlight_tooltip_canvas_send_and_rtl(env) -> None:
         page.click("#canvas-open")
         page.wait_for_selector("#canvas-sheet[open]", timeout=15000)
     wait_until(
-        lambda: page.locator(f"{root} .blk .md[dir='auto']").count() >= 1,
-        "canvas text block added with dir=auto",
+        lambda: page.locator(f"{root} .widget .md[dir='auto']").count() >= 1,
+        "canvas text widget added with dir=auto",
     )
     expect(not console_errors, f"console/page errors: {console_errors}")
 
