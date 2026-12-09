@@ -4,9 +4,10 @@ package main
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
+
+	"github.com/tobias-nawa/tona/app/internal/browser"
 )
 
 // configPath is a file in the Tona config folder, next to the engine key (~/.config/tona on Linux).
@@ -104,18 +105,5 @@ func defaultDataDir() string {
 // openBrowser hands the link to the desktop's opener. The link is an argument of that program for a moment, which
 // other local users may see in the process list (SECURITY.md: a hostile local user is out of scope).
 func openBrowser(link string) error {
-	var cmd *exec.Cmd
-	switch runtime.GOOS {
-	case "windows":
-		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", link)
-	case "darwin":
-		cmd = exec.Command("open", link)
-	default:
-		cmd = exec.Command("xdg-open", link)
-	}
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	go func() { _ = cmd.Wait() }()
-	return nil
+	return browser.Open(link)
 }

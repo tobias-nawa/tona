@@ -13,6 +13,7 @@
 #include <thread>
 
 #include "core/hw/hw_nvidia.h"
+#include "core/hw/hw_rocm.h"
 #include "core/parse.h"
 #include "core/sys.h"
 
@@ -53,6 +54,10 @@ void detect_os(Hardware& h) {
     h.distro = field(osr, "ID", '=');
     h.distro_like = field(osr, "ID_LIKE", '=');
     h.distro_name = field(osr, "PRETTY_NAME", '=');
+    std::error_code ec;
+    const bool has_dxg = fs::exists("/dev/dxg", ec);
+    h.dxg_access = has_dxg && access("/dev/dxg", R_OK | W_OK) == 0;
+    h.wsl = parse::is_wsl_kernel(read_file("/proc/version")) || has_dxg;
 }
 
 void detect_cpu_and_memory(Hardware& h) {
@@ -123,7 +128,10 @@ void detect_gpus(Hardware& h) {
         minors.push_back(render_minor(dev));
     }
     detect_amd_arch(h.gpus, minors);
-    detect_nvidia(h, false);  // NVIDIA does not report VRAM through sysfs
+    // WSL2 exposes GPUs through /dev/dxg instead of /sys/bus/pci and /sys/class/drm: add cards from nvidia-smi and
+    // rocminfo directly when sysfs has none.
+    detect_nvidia(h, h.wsl);
+    if (h.wsl) detect_rocm(h);
 }
 
 #endif

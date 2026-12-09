@@ -9,12 +9,11 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os/exec"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/tobias-nawa/tona/app/internal/browser"
 	"github.com/tobias-nawa/tona/app/internal/notify"
 	"github.com/tobias-nawa/tona/app/internal/schedule"
 )
@@ -393,18 +392,5 @@ func openLoopbackURL(raw string) error {
 	if err := validateLoopbackURL(raw); err != nil {
 		return err
 	}
-	var cmd *exec.Cmd
-	switch runtime.GOOS {
-	case "windows":
-		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", raw)
-	case "darwin":
-		cmd = exec.Command("open", raw)
-	default:
-		cmd = exec.Command("xdg-open", raw)
-	}
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	go func() { _ = cmd.Wait() }()
-	return nil
+	return browser.Open(raw)
 }

@@ -142,9 +142,14 @@ double pin_all_gb(const std::string& model) {
 double kv_gb(const Settings& s) { return s.ctx * KV_BYTES_PER_POS * s.seqs / GB; }
 
 const GpuSpec* gpu_spec(const Gpu* g) {
-    if (g)
-        for (const GpuSpec& x : GPUS)
-            if (x.pci_device == g->pci_device) return &x;
+    if (!g) return nullptr;
+    for (const GpuSpec& x : GPUS)
+        if (x.pci_device == g->pci_device) return &x;
+    if (g->pci_device == 0) {
+        if (g->arch == "gfx1200") return &GPUS[0];
+        if (g->arch == "gfx1201") return &GPUS[1];
+        if (g->arch == "gfx1101") return &GPUS[3];
+    }
     return nullptr;
 }
 
@@ -195,6 +200,16 @@ void check_cpu(const Hardware& h, std::vector<Note>& n) {
         n.push_back({true, "this CPU has no AVX2 (x86-64-v3 required): " + h.cpu});
     else if (!h.avx512 || !h.avx512_vnni)
         n.push_back({false, "no AVX-512 VNNI on this CPU (" + h.cpu + "): CPU experts use the slower AVX2 path"});
+}
+
+void check_gpu_access(const Hardware& h, std::vector<Note>& n) {
+    if (h.os != "linux") return;
+    if (h.wsl) {
+        if (!h.dxg_access)
+            n.push_back({true, "no access to /dev/dxg: run wsl --update and install the latest Windows GPU driver"});
+        return;
+    }
+    if (!h.kfd_access) n.push_back({true, "no access to /dev/kfd: add the user to the group render"});
 }
 
 class HipGfx1200 final : public Module {
@@ -261,8 +276,7 @@ public:
         std::vector<Note> n;
         if (!pick(h)) n.push_back({true, "no supported AMD RDNA3/RDNA4 GPU (gfx1101/gfx1200/gfx1201) found"});
         check_cpu(h, n);
-        if (h.os == "linux" && !h.kfd_access)
-            n.push_back({true, "no access to /dev/kfd: add the user to the group render"});
+        check_gpu_access(h, n);
         const auto& mem = model_memory_of(s.model);
         const double need = std::min(kMinVramGb + std::max(0, s.seqs - 1) * mem.vram_seq_gb, mem.vram_min_gb(s.seqs));
         const double pin_gb = mem.pin_all_gb();
@@ -298,6 +312,13 @@ public:
 
     std::vector<Package> packages(const Hardware& h) const override {
         if (h.os != "linux") return {};
+        if (h.wsl) {
+            Package dxg = Package{.id = "/dev/dxg",
+                                  .purpose = "WSL2 GPU passthrough device",
+                                  .hint = "run wsl --update on Windows and install the latest Windows GPU driver"};
+            dxg.found = h.dxg_access;
+            return {dxg};
+        }
         Package kfd = Package{.id = "/dev/kfd",
                               .purpose = "access to the GPU (group render)",
                               .hint = "sudo usermod -aG render $USER, then log in again"};

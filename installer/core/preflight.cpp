@@ -52,6 +52,11 @@ PreflightItem runtime_item(const Hardware& h, const Module* module, bool vc_runt
         return {"VC++ runtime", detail, vc_runtime_ok};
     }
     if (h.os == "macos") return {"Runtime", "Metal runtime ready", true};
+    if (h.wsl) {
+        const std::string detail =
+            h.dxg_access ? "/dev/dxg ready (WSL2 experimental)" : "/dev/dxg missing (run wsl --update)";
+        return {"GPU access", detail, h.dxg_access};
+    }
     const bool needs_kfd = module ? module->name().starts_with("hip") : has_discrete_amd_gpu(h);
     if (needs_kfd) {
         const std::string detail = h.kfd_access ? "/dev/kfd readable" : "/dev/kfd not readable (join render group)";
@@ -75,6 +80,7 @@ SupportNotice hardware_support(const Hardware& h, const Module* module, const Hw
     const bool pc_mem_ok = match.budget.vram_gb >= 7.5 && match.budget.ram_gb >= 15.0;
     const bool mac_mem_ok = match.budget.ram_gb >= 15.0;
     if (name == "hip-gfx1200") {
+        if (h.wsl && pc_mem_ok) return {SupportLevel::Experimental, "experimental", "AMD Radeon HIP backend on WSL2."};
         if (h.os == "linux" && pc_mem_ok)
             return {SupportLevel::Supported, "supported", "AMD Radeon HIP backend on Linux."};
         return {SupportLevel::Untested, "untested", "AMD HIP backend matches, below 8 GB VRAM / 16 GB RAM."};
@@ -84,6 +90,7 @@ SupportNotice hardware_support(const Hardware& h, const Module* module, const Hw
         return {SupportLevel::Untested, "untested", "Apple Silicon backend matches, below 16 GB unified memory."};
     }
     if (name == "cuda") {
+        if (h.wsl && pc_mem_ok) return {SupportLevel::Experimental, "experimental", "NVIDIA CUDA backend on WSL2."};
         if (pc_mem_ok) return {SupportLevel::Supported, "supported", "NVIDIA CUDA backend (RTX 30/40/50 series)."};
         return {SupportLevel::Untested, "untested", "NVIDIA CUDA backend matches, below 8 GB VRAM / 16 GB RAM."};
     }

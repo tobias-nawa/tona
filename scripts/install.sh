@@ -1,9 +1,9 @@
 #!/bin/sh
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
-# Downloads Tona for Linux (x86-64) or macOS (Apple silicon) into a temporary directory, verifies the SHA-256 checksum
-# (and macOS code signature), runs the guided setup (`tona`), and removes the temporary directory on exit. All setup
-# logic lives in the signed `tona` binary.
+# Downloads Tona for Linux (x86-64, including experimental WSL2) or macOS (Apple silicon) into a temporary directory,
+# verifies the SHA-256 checksum (and macOS code signature), runs the guided setup (`tona`), and removes the temporary
+# directory on exit. All setup logic lives in the signed `tona` binary.
 set -eu
 
 nl='
@@ -14,6 +14,63 @@ valid_match() {
     esac
     printf '%s\n' "$1" | grep -Eq "$2"
 }
+
+is_wsl_env() {
+    if [ -e "$dxg_dev" ]; then
+        return 0
+    fi
+    if [ -r "$proc_version" ] && grep -qiE 'microsoft|wsl' "$proc_version"; then
+        return 0
+    fi
+    return 1
+}
+
+has_wsl_cuda() {
+    if command -v nvidia-smi >/dev/null 2>&1 || [ -x "$wsl_lib_dir/nvidia-smi" ]; then
+        return 0
+    fi
+    if [ -e "$wsl_lib_dir/libcuda.so.1" ]; then
+        return 0
+    fi
+    if command -v ldconfig >/dev/null 2>&1 && ldconfig -p 2>/dev/null | grep -q 'libcuda\.so\.1'; then
+        return 0
+    fi
+    return 1
+}
+
+has_wsl_rocm() {
+    if command -v rocminfo >/dev/null 2>&1 || [ -d "$rocm_dir" ]; then
+        return 0
+    fi
+    for p in "$rocm_dir/lib/libhsa-runtime64.so" "$wsl_lib_dir/libhsa-runtime64.so"; do
+        if [ -e "$p" ]; then
+            return 0
+        fi
+    done
+    if command -v ldconfig >/dev/null 2>&1 && ldconfig -p 2>/dev/null | grep -q 'libhsa-runtime64\.so'; then
+        return 0
+    fi
+    return 1
+}
+
+wsl_flag=0
+arg_count=$#
+arg_idx=0
+while [ "$arg_idx" -lt "$arg_count" ]; do
+    arg=$1
+    shift
+    if [ "$arg" = "--wsl" ]; then
+        wsl_flag=1
+    else
+        set -- "$@" "$arg"
+    fi
+    arg_idx=$((arg_idx + 1))
+done
+
+proc_version="${TONA_PROC_VERSION:-/proc/version}"
+dxg_dev="${TONA_DXG_DEV:-/dev/dxg}"
+wsl_lib_dir="${TONA_WSL_LIB_DIR:-/usr/lib/wsl/lib}"
+rocm_dir="${TONA_ROCM_DIR:-/opt/rocm}"
 
 repo="${TONA_RELEASE_REPO:-tobias-nawa/tona}"
 if ! valid_match "$repo" '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'; then
@@ -45,6 +102,35 @@ case "$os:$arch" in
         exit 1
         ;;
 esac
+
+if [ "$wsl_flag" = 1 ] && [ "$os" != "Linux" ]; then
+    printf 'tona: --wsl is only supported on Linux under WSL2\n' >&2
+    exit 1
+fi
+
+is_wsl=0
+if [ "$os" = "Linux" ] && { [ "$wsl_flag" = 1 ] || is_wsl_env; }; then
+    is_wsl=1
+fi
+
+if [ "$is_wsl" = 1 ]; then
+    printf 'tona: WSL2 support is experimental (see https://github.com/%s/blob/main/docs/use/wsl.md)\n' "$repo" >&2
+    if [ ! -e "$dxg_dev" ]; then
+        printf 'tona: /dev/dxg not found; update WSL2 via "wsl --update" on Windows and install the latest Windows GPU driver\n' >&2
+        exit 1
+    fi
+    if has_wsl_cuda; then
+        printf 'tona: detected NVIDIA CUDA runtime in WSL2 (setup will select linux-x86_64-cuda)\n' >&2
+        if [ -x "$wsl_lib_dir/nvidia-smi" ] && ! command -v nvidia-smi >/dev/null 2>&1; then
+            PATH="$wsl_lib_dir:$PATH"
+            export PATH
+        fi
+    elif has_wsl_rocm; then
+        printf 'tona: detected AMD ROCm runtime in WSL2 (setup will select linux-x86_64-gfx1200)\n' >&2
+    else
+        printf 'tona: no NVIDIA CUDA (nvidia-smi / libcuda.so.1) or AMD ROCm (/opt/rocm / rocminfo) runtime found in WSL2; install the latest Windows GPU driver\n' >&2
+    fi
+fi
 
 if [ "$version" = "latest" ]; then
     base_url="https://github.com/$repo/releases/latest/download"
