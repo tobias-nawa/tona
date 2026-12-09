@@ -16,7 +16,7 @@ public final class ShareViewController: UIViewController {
             sessionStore: sessionStore,
             loadPayload: { [weak self] in await self?.extractFirstAttachment() },
             onCancel: { [weak self] in
-                self?.extensionContext?.cancelRequest(withError: NSError(domain: "ai.tona.share", code: 0))
+                self?.extensionContext?.cancelRequest(withError: NSError(domain: "com.tobiasnawa.tona.mobile.share", code: 0))
             },
             onFinished: { [weak self] in
                 self?.extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)

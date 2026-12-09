@@ -11,7 +11,7 @@ public final class BonjourBrowser: ObservableObject {
     @Published public private(set) var isSearching: Bool = false
 
     private var browser: NWBrowser?
-    private let queue = DispatchQueue(label: "ai.tona.mobile.bonjour")
+    private let queue = DispatchQueue(label: "com.tobiasnawa.tona.mobile.bonjour")
 
     public init() {}
 

@@ -20,7 +20,7 @@ public actor SyncEngine {
 
     #if canImport(Network)
     private var pathMonitor: NWPathMonitor?
-    private let monitorQueue = DispatchQueue(label: "ai.tona.mobile.sync.reachability")
+    private let monitorQueue = DispatchQueue(label: "com.tobiasnawa.tona.mobile.sync.reachability")
     #endif
 
     public init(

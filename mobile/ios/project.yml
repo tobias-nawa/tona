@@ -1,6 +1,6 @@
 name: TonaMobile
 options:
-  bundleIdPrefix: ai.tona
+  bundleIdPrefix: com.tobiasnawa.tona
   deploymentTarget:
     iOS: "17.0"
   xcodeVersion: "15.4"
@@ -29,7 +29,7 @@ targets:
           - TonaApp.entitlements
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: ai.tona.mobile
+        PRODUCT_BUNDLE_IDENTIFIER: com.tobiasnawa.tona.mobile
         PRODUCT_NAME: TonaApp
         INFOPLIST_FILE: Sources/TonaApp/Info.plist
         CODE_SIGN_ENTITLEMENTS: Sources/TonaApp/TonaApp.entitlements
@@ -53,7 +53,7 @@ targets:
           - TonaShareExtension.entitlements
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: ai.tona.mobile.share
+        PRODUCT_BUNDLE_IDENTIFIER: com.tobiasnawa.tona.mobile.share
         PRODUCT_NAME: TonaShareExtension
         INFOPLIST_FILE: Sources/TonaShareExtension/Info.plist
         CODE_SIGN_ENTITLEMENTS: Sources/TonaShareExtension/TonaShareExtension.entitlements
@@ -70,7 +70,7 @@ targets:
       - path: Tests/TonaAppUITests
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: ai.tona.mobile.uitests
+        PRODUCT_BUNDLE_IDENTIFIER: com.tobiasnawa.tona.mobile.uitests
         PRODUCT_NAME: TonaAppUITests
         TEST_TARGET_NAME: TonaApp
         GENERATE_INFOPLIST_FILE: "YES"
