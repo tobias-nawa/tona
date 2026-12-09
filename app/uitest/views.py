@@ -16,6 +16,7 @@ from compact_views import COMPACT
 from documents_views import DOCUMENTS
 from dropzone_views import DROPZONE
 from harness import Checker, expect, settle, shot, wait_until
+from history_views import HISTORY
 from knowledge_views import KNOWLEDGE
 from live_views import LIVE
 from scheduled_jobs_views import SCHEDULED_JOBS
@@ -458,4 +459,5 @@ ALL = [
     *BATCH_JOBS,
     *SCOPE_UPDATES,
     *CITATIONS,
+    *HISTORY,
 ]

@@ -27,6 +27,7 @@
 <link rel="stylesheet" href="/scope-updates.css">
 <link rel="stylesheet" href="/citations.css">
 <link rel="stylesheet" href="/dropzone.css">
+<link rel="stylesheet" href="/notes-history.css">
 <script type="module" src="/js/main.js"></script>
 </head>
 <body>
@@ -407,8 +408,13 @@
           <button id="note-back" class="pback phone" type="button">Pages</button>
           <div class="note-bar">
             <p id="note-path" class="path">
-              <span id="note-path-text"></span> · <button id="note-versions-open" class="textlink" type="button">History</button>
-              · <span id="note-versions-count">0 versions</span>
+              <span id="note-path-text"></span>
+              <span class="note-path-sep" aria-hidden="true">·</span>
+              <button id="note-versions-open" class="nh-trigger" type="button" aria-expanded="false" aria-controls="note-history-bar">
+                <svg class="ic ic-xs" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.4-3.5L3 6"/><path d="M3 3v3h3"/><path d="M8 5.5V8l1.8 1.1"/></svg>
+                <span>History</span>
+                <span id="note-versions-count" class="nh-count">0 versions</span>
+              </button>
             </p>
             <div class="note-actions">
               <span id="note-status" class="muted small" role="status"></span>
@@ -434,10 +440,29 @@
           </p>
           <button id="note-ask" class="textlink phone askbtn" type="button">Ask tona about this page</button>
           <p id="note-notice" class="notice" role="alert" hidden></p>
-          <p id="note-vbanner" class="notice" hidden>
-            <span id="note-vbanner-text"></span>
-            <button id="note-vback" class="textlink" type="button">Back to the page</button>
-          </p>
+          <div id="note-history-bar" class="nh-bar" role="region" aria-label="Version history" hidden>
+            <div class="nh-top">
+              <div class="nh-info">
+                <span id="note-history-label" class="nh-label">Version 1 of 1</span>
+                <span id="note-history-meta" class="nh-meta"></span>
+              </div>
+              <div class="nh-actions">
+                <button id="note-history-diff" class="ghost sm nh-diff-btn" type="button" aria-pressed="false">Show changes</button>
+                <button id="note-history-restore" class="send sm" type="button" hidden>Restore this version</button>
+                <button id="note-history-done" class="plain" type="button">Done</button>
+              </div>
+            </div>
+            <div class="nh-scrub">
+              <button id="note-history-prev" class="icon-btn icon-btn-sm nh-step" type="button" title="Previous version (Left arrow)" aria-label="Previous version">
+                <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8 10 12.5"/></svg>
+              </button>
+              <label for="note-history-slider" class="sr">Select version</label>
+              <input id="note-history-slider" class="nh-slider" type="range" min="0" max="0" step="1" value="0">
+              <button id="note-history-next" class="icon-btn icon-btn-sm nh-step" type="button" title="Next version (Right arrow)" aria-label="Next version">
+                <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg>
+              </button>
+            </div>
+          </div>
           <article id="note-view" class="md" dir="auto" aria-label="Page text"></article>
           <div id="note-rec-bar" class="rec-bar rec-bar-inline" role="status" aria-live="polite" hidden>
             <div class="rec-left">
@@ -1267,14 +1292,6 @@
     <button class="ghost" type="button" id="note-dirty-cancel">Stay</button>
     <button class="ghost" type="button" id="note-dirty-discard">Discard</button>
     <button class="send" type="button" id="note-dirty-save">Save</button>
-  </div>
-</dialog>
-
-<dialog id="note-versions-dialog" class="wide" aria-labelledby="note-versions-title">
-  <h2 id="note-versions-title">History</h2>
-  <ul id="note-versions" class="plainlist"></ul>
-  <div class="btns">
-    <button class="send" type="button" id="note-versions-close">Close</button>
   </div>
 </dialog>
 

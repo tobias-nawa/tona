@@ -112,24 +112,6 @@ export function linkRow(box, paths, open, empty) {
   }));
 }
 
-export function versionNodes(versions, actions) {
-  return versions.map((v, i) => {
-    const li = el("li", "vrow");
-    li.append(el("span", "", `${when(v.time)}, ${v.size} bytes${i === 0 ? ", newest" : ""}`));
-    const view = el("button", "plain", "View");
-    view.type = "button";
-    view.addEventListener("click", () => actions.view(v));
-    li.append(view);
-    if (i > 0) {
-      const restore = el("button", "plain", "Restore");
-      restore.type = "button";
-      restore.addEventListener("click", () => actions.restore(v));
-      li.append(restore);
-    }
-    return li;
-  });
-}
-
 // describe says in one line what a journal entry did.
 export function describe(e) {
   const pages = e.pages > 1 ? ` with ${e.pages - 1} child pages` : "";
