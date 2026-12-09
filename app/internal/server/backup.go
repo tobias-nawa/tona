@@ -426,6 +426,7 @@ func (s *api) runRestoreLocked(archivePath, passphrase string) (*backup.RestoreR
 	})
 	if apply != nil {
 		apply(&s.cfg)
+		s.sessions.setDevices(s.cfg.Devices)
 	}
 	return res, err
 }

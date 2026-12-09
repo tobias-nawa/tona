@@ -11,6 +11,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/agent"
 	"github.com/tobias-nawa/tona/app/internal/backup"
 	"github.com/tobias-nawa/tona/app/internal/canvas"
+	"github.com/tobias-nawa/tona/app/internal/devices"
 	"github.com/tobias-nawa/tona/app/internal/documents"
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/enginectl"
@@ -66,6 +67,7 @@ type workspaceDeps struct {
 
 type workspaceState struct {
 	stores      appStores
+	devices     *devices.Store
 	hist        *agent.History
 	syncer      *index.Syncer
 	kg          *knowledge.Syncer
@@ -99,6 +101,13 @@ func (ws *workspaceState) openCore(deps workspaceDeps) error {
 	}
 	ws.stores = st
 	ws.addCleanup(st.close)
+
+	devStore, err := devices.Open(filepath.Join(deps.dataDir, "devices.db"))
+	if err != nil {
+		return err
+	}
+	ws.devices = devStore
+	ws.addCleanup(func() { _ = devStore.Close() })
 
 	hist, err := agent.OpenHistory(filepath.Join(deps.dataDir, "notes-chat.json"))
 	if err != nil {
@@ -207,6 +216,7 @@ func (ws *workspaceState) applyToConfig(cfg *server.Config) {
 	cfg.Backup = ws.backupSched
 	cfg.Agent = ws.runner
 	cfg.Search = ws.syncer
+	cfg.Devices = ws.devices
 }
 
 // workspaceRuntime owns all workspace-scoped stores and background workers so live restore can

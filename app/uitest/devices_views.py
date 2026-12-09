@@ -30,22 +30,44 @@ def _check_qr_contrast(page, label: str) -> None:
     expect(wide <= 0, f"{label}: horizontal overflow {wide}px")
 
 
+def _verify_paired_list_and_revoke(desk, phone, env) -> None:
+    # Reopen Settings to refresh the paired device list and verify WCAG contrast in Light and Dark.
+    desk.reload(wait_until="networkidle")
+    desk.wait_for_selector("#app:not([hidden])", timeout=WAIT)
+    _open_settings(desk, env)
+    desk.wait_for_selector("#devices-list li.devices-item", timeout=WAIT)
+    expect(desk.locator("#devices-empty").is_hidden(), "empty state hidden once a device is paired")
+    _check_qr_contrast(desk, "devices-paired-light")
+    desk.emulate_media(color_scheme="dark")
+    _check_qr_contrast(desk, "devices-paired-dark")
+    desk.emulate_media(color_scheme="light")
+
+    # Individual Remove revokes only the paired phone, keeping desktop signed in.
+    desk.click("#devices-list li.devices-item .devices-remove-btn")
+    desk.wait_for_selector("#devices-empty:not([hidden])", timeout=WAIT)
+    expect(desk.locator("#app").is_visible(), "desktop stays signed in after removing one device")
+    phone.reload(wait_until="networkidle")
+    phone.wait_for_selector("#signin:not([hidden])", timeout=WAIT)
+
+
 def test_devices_loopback_and_qr_pairing(env) -> None:
     """Default loopback mode shows the calm local-only hint; LAN mode renders a crisp single-use QR code that signs
-    in a second device once and revokes all sessions on click, passing WCAG 2.2 AA in Light and Dark."""
-    # 1. Default loopback-only fixture: shows calm local-only row + Sign out all devices.
+    in a second device once, lists it under Paired devices with individual Remove, and revokes all sessions on click,
+    passing WCAG 2.2 AA in Light and Dark."""
+    # 1. Default loopback-only fixture: shows calm local-only row + empty paired list + Sign out all devices.
     page = env.open()
     _open_settings(page, env)
     wait_until(lambda: "active session" in page.inner_text("#devices-sessions-count"), "session count loads")
     expect(page.locator("#devices-local-row").is_visible(), "local-only row is visible by default")
     expect(page.locator("#devices-lan-row").is_hidden(), "LAN row stays hidden on loopback")
+    expect(page.locator("#devices-empty").is_visible(), "empty paired devices notice shown by default")
     expect("tona app --lan" in page.inner_text("#devices-local-row"), "local-only row explains --lan flag")
     _check_qr_contrast(page, "devices-local-light")
     page.emulate_media(color_scheme="dark")
     _check_qr_contrast(page, "devices-local-dark")
     page.emulate_media(color_scheme="light")
 
-    # 2. LAN-enabled test fixture (bound strictly to loopback in CI): QR pairing + single-use + revoke-all.
+    # 2. LAN-enabled test fixture (bound strictly to loopback in CI): QR pairing + single-use + remove + revoke-all.
     lan_fx = Fixture(fixture_binary(), extra_args=["-lan-test"])
     browser = env.ctx.browser
     size = {"width": 400, "height": 800} if env.phone else {"width": 1280, "height": 800}
@@ -86,11 +108,11 @@ def test_devices_loopback_and_qr_pairing(env) -> None:
         replay.goto(pair_url)
         replay.wait_for_selector("#signin:not([hidden])", timeout=WAIT)
 
-        # Sign out all devices invalidates both desktop and phone sessions immediately.
+        _verify_paired_list_and_revoke(desk, phone, env)
+
+        # Sign out all devices invalidates the remaining desktop session immediately.
         desk.click("#devices-revoke-all")
         desk.wait_for_selector("#signin:not([hidden])", timeout=WAIT)
-        phone.reload(wait_until="networkidle")
-        phone.wait_for_selector("#signin:not([hidden])", timeout=WAIT)
     finally:
         replay_ctx.close()
         phone_ctx.close()

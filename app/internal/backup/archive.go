@@ -190,6 +190,11 @@ func shouldSkipFile(relPosix, name string) bool {
 	if lower == "index.db" || strings.HasPrefix(lower, "index.db-") {
 		return true
 	}
+	// Paired device credentials are machine-local and must stay out of portable workspace backups,
+	// so restoring a backup on another machine cannot carry over or re-enable old device tokens (#710).
+	if lower == "devices.db" || strings.HasPrefix(lower, "devices.db-") {
+		return true
+	}
 	for _, suffix := range []string{"-wal", "-shm", "-journal", ".tmp", ".part", ".lock", ".gguf", ".safetensors"} {
 		if strings.HasSuffix(lower, suffix) {
 			return true

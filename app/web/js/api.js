@@ -68,6 +68,8 @@ export const api = {
   updateStatus: () => json("GET", "/api/update-status"),
   licenses: () => json("GET", "/api/licenses"),
   devicesInfo: () => json("GET", "/api/devices/info"),
+  devices: () => json("GET", "/api/devices"),
+  revokeDevice: (id) => json("DELETE", `/api/devices/${encodeURIComponent(id)}`),
   createPair: () => json("POST", "/api/pair/create", {}),
   revokeAllSessions: () => json("POST", "/api/sessions/revoke-all", {}),
   i18n: (locale = "") => json("GET", locale ? `/api/i18n?${q({ locale })}` : "/api/i18n"),

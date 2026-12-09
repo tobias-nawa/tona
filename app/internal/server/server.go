@@ -20,6 +20,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/batchjobs"
 	"github.com/tobias-nawa/tona/app/internal/canvas"
 	"github.com/tobias-nawa/tona/app/internal/chats"
+	"github.com/tobias-nawa/tona/app/internal/devices"
 	"github.com/tobias-nawa/tona/app/internal/documents"
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/enginectl"
@@ -87,6 +88,7 @@ type Config struct {
 	TLS               bool                                         // true when serving native HTTPS (--tls-cert/--tls-key)
 	BaseURL           string                                       // canonical base URL for QR pairing links
 	PairTokens        *PairStore                                   // optional shared pairing token store (created if nil)
+	Devices           *devices.Store                               // optional persistent paired device store (devices.db, #710)
 }
 
 // New returns the handler with every check in front of every route.
@@ -102,12 +104,12 @@ func New(cfg Config) http.Handler {
 	}
 	s := &api{
 		cfg:      cfg,
-		sessions: newSessions(cfg.Token, cfg.Port, secure, cfg.PairTokens),
+		sessions: newSessions(cfg.Token, cfg.Port, secure, cfg.PairTokens, cfg.Devices),
 		catalog:  cat,
 		settings: newSettingsStore(cfg.SettingsPath, cat),
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /api/session", s.login)
+	mux.HandleFunc("POST /api/session", s.loginSession)
 	mux.HandleFunc("GET /api/session", s.sessions.require(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
@@ -211,20 +213,6 @@ func (s *api) withStoreLock(next http.Handler) http.Handler {
 		defer s.storeMu.RUnlock()
 		next.ServeHTTP(w, r)
 	})
-}
-
-func (s *api) login(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Token string `json:"token"`
-	}
-	if !readJSON(w, r, &body) {
-		return
-	}
-	if !s.sessions.login(w, body.Token) {
-		writeError(w, http.StatusUnauthorized, "bad_token", "This link is not valid. Open the link that tona-app prints.")
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
 }
 
 // readJSON decodes a JSON body of at most maxBody bytes, sent as application/json (which a cross-origin form cannot
