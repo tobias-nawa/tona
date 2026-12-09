@@ -66,6 +66,14 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             isReturnDefaultValues = true
+            all {
+                // Use Google's Maven Central mirror so shared CI runners do not hit HTTP 429 from repo1.
+                it.systemProperty(
+                    "robolectric.dependency.repo.url",
+                    "https://maven-central.storage-download.googleapis.com/maven2",
+                )
+                it.systemProperty("robolectric.dependency.repo.id", "google-maven-central-mirror")
+            }
         }
     }
 }
