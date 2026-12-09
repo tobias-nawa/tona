@@ -58,12 +58,21 @@ bool parse_optional_fields(const nlohmann::json& j, State& out, std::string& why
 }
 
 #ifdef _WIN32
-bool is_missing_parent(const std::filesystem::path& path) {
+// Distinguishes first run (install root does not exist yet) from a non-directory parent on Windows.
+bool classify_missing_parent(const std::filesystem::path& path, bool& missing, std::string& why) {
     const auto parent = path.parent_path();
     if (parent.empty()) return false;
-    if (GetFileAttributesW(parent.c_str()) != INVALID_FILE_ATTRIBUTES) return false;
-    const DWORD err = GetLastError();
-    return err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND;
+    const DWORD attr = GetFileAttributesW(parent.c_str());
+    if (attr == INVALID_FILE_ATTRIBUTES) {
+        const DWORD perr = GetLastError();
+        if (perr == ERROR_FILE_NOT_FOUND || perr == ERROR_PATH_NOT_FOUND) {
+            missing = true;
+            return true;
+        }
+        return false;
+    }
+    if ((attr & FILE_ATTRIBUTE_DIRECTORY) == 0) why = "install root is not a directory";
+    return false;
 }
 
 bool read_state_file(const std::filesystem::path& path, std::string& out, bool& missing, std::string& why) {
@@ -71,11 +80,12 @@ bool read_state_file(const std::filesystem::path& path, std::string& out, bool& 
                            FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
     if (h == INVALID_HANDLE_VALUE) {
         const DWORD err = GetLastError();
-        if (err == ERROR_FILE_NOT_FOUND || (err == ERROR_PATH_NOT_FOUND && is_missing_parent(path))) {
+        if (err == ERROR_FILE_NOT_FOUND) {
             missing = true;
             return true;
         }
-        why = "cannot open: error " + std::to_string(err);
+        if (err == ERROR_PATH_NOT_FOUND && classify_missing_parent(path, missing, why)) return true;
+        if (why.empty()) why = "cannot open: error " + std::to_string(err);
         return false;
     }
     BY_HANDLE_FILE_INFORMATION info{};

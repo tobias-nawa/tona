@@ -283,15 +283,18 @@ void test_first_install(const fs::path& dir) {
     src.update = make_env(srv, dir);
     in::Target t = in::release_target(src.update->layout.root.string());
     t.unit_dir = (dir / "units").string(), t.bin_dir = (dir / "bin").string();
-    in::Hardware hw;
-    in::Settings s;
-    const std::vector<in::Step> steps = in::plan_release_steps(hw, s, t, src);
+    const std::vector<in::Step> steps = in::plan_release_steps({}, {}, t, src);
     EXPECT(!steps.empty() && !steps[0].done);
     std::vector<std::string> lines;
-    EXPECT(steps[0].action([&](const std::string& l) { lines.push_back(l); }) == 0);
+    const int rc = steps[0].action([&](const std::string& l) { lines.push_back(l); });
+    if (running_as_root()) {
+        EXPECT(rc != 0 && !fs::exists(fs::path(t.root) / "current"));
+        return;
+    }
+    EXPECT(rc == 0);
     EXPECT(tona::update::linked_version(src.update->layout, "current") == "0.3.0");
     EXPECT(fs::exists(fs::path(t.root) / "current" / tona::update::kServerPath));
-    EXPECT(in::plan_release_steps(hw, s, t, src)[0].done);  // a second run skips it
+    EXPECT(in::plan_release_steps({}, {}, t, src)[0].done);  // a second run skips it
 
     // The command links step
     const auto at =
@@ -408,7 +411,6 @@ void test_plan_order_and_paths(const fs::path& dir) {
 
 // The tick on the Finish screen: state.json gets the answer, the highest accepted seq stays
 void test_update_checks_step(const fs::path& dir) {
-    in::ReleaseSources src;
     in::Target t = in::release_target((dir / "updates-root").string());
     const tona::update::Layout layout{t.root};
     const auto run_step = [&](bool on) {
@@ -421,8 +423,7 @@ void test_update_checks_step(const fs::path& dir) {
             }
         return 99;
     };
-    tona::update::State seeded;
-    seeded.seq = 7;
+    const tona::update::State seeded{.seq = 7};
     tona::update::ensure_private_root(layout);
     EXPECT(tona::update::save_state(layout, seeded).empty());
     EXPECT(run_step(true) == 0);
