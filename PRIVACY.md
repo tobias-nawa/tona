@@ -20,6 +20,16 @@ Tona makes network requests only when you trigger or enable them:
 
 If you configure `tona-server` to listen beyond loopback (`0.0.0.0`) on your own network, traffic travels over plain HTTP unless you place an SSH tunnel or TLS reverse proxy in front of it ([SECURITY.md](SECURITY.md)).
 
+## Mobile apps (iOS, iPadOS, and Android)
+
+The official Tona companion apps collect no telemetry, analytics, crash reports, advertising identifiers, or usage statistics, include zero third-party tracking SDKs, and never contact developer-operated or third-party cloud servers.
+
+- **Direct connection to your own server:** Chats, notes, documents, todos, and voice recordings are sent only to the self-hosted `tona-app` instance you pair over your local Wi-Fi network (LAN) or your own VPN/HTTPS endpoint. Public hosts require HTTPS.
+- **On-device credentials and offline cache:** Session cookies and server URLs are stored locally in the iOS Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`) or Android Keystore (`EncryptedSharedPreferences`), with Android cloud Auto Backup disabled (`android:allowBackup="false"`).
+- **Camera, microphone, biometrics, and local network:** Camera access (QR pairing and document scanning), microphone access (16 kHz WAV voice dictation), Face ID / Touch ID / BiometricPrompt lock, and local network / Bonjour / NSD discovery (`_tona._tcp`) stay strictly on-device and run only when you trigger them. Temporary voice recordings are deleted after upload or cancellation.
+- **Offline demo mode:** Selecting "Try offline demo" loads bundled sample data locally on your device and makes zero network requests.
+- **Deleting mobile data:** Use `Settings -> Sign out & disconnect` (or `Revoke all sessions`) inside the app to clear local credentials, or uninstall the app to remove all local caches.
+
 ## Removing local data
 
 Run `tona uninstall` to remove Tona (you can choose whether to keep or delete downloaded models), or remove `~/.config/tona` and `~/.local/share/tona` directly.
