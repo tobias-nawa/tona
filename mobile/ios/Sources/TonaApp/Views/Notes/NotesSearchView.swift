@@ -75,7 +75,7 @@ public struct NotesSearchView: View {
             }
             .background(palette.sheet.ignoresSafeArea())
             .navigationTitle(appState.t("notes.heading"))
-            .navigationBarTitleDisplayMode(.large)
+            .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: String.self) { path in
                 NoteDetailView(notePath: path)
             }

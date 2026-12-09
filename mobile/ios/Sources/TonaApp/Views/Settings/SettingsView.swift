@@ -138,7 +138,7 @@ public struct SettingsView: View {
             }
             .background(palette.sheet.ignoresSafeArea())
             .navigationTitle(appState.t("settings.heading"))
-            .navigationBarTitleDisplayMode(.large)
+            .navigationBarTitleDisplayMode(.inline)
         }
     }
 

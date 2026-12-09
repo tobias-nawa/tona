@@ -81,7 +81,7 @@ public struct TodosView: View {
             }
             .background(palette.sheet.ignoresSafeArea())
             .navigationTitle(appState.t("todos.heading"))
-            .navigationBarTitleDisplayMode(.large)
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(isReordering ? appState.t("todos.reorderDone") : appState.t("todos.reorder")) {
