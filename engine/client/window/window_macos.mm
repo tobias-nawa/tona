@@ -11,6 +11,7 @@
 
 @interface TonaWindowDelegate : NSObject <NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate>
 @property(nonatomic, weak) NSWindow* window;
+@property(nonatomic, copy) NSString* allowedOrigin;
 @end
 
 namespace {
@@ -31,15 +32,12 @@ void stop_app_loop() {
     if (wakeup != nil) [app postEvent:wakeup atStart:YES];
 }
 
-bool is_http_or_https(NSURL* url) {
-    NSString* scheme = url.scheme.lowercaseString;
-    return [scheme isEqualToString:@"http"] || [scheme isEqualToString:@"https"];
-}
-
-bool is_internal_webview_url(NSURL* url) {
-    if (url == nil || url.absoluteString == nil) return false;
-    const std::string_view sv(url.absoluteString.UTF8String);
-    return sv == "about:blank" || tona::client::window::is_allowed_loopback_url(sv);
+tona::client::window::NavAction classify_nsurl(NSURL* url, NSString* allowedOrigin) {
+    if (url == nil || url.absoluteString == nil || allowedOrigin == nil) return tona::client::window::NavAction::Block;
+    const char* raw_url = url.absoluteString.UTF8String;
+    const char* raw_origin = allowedOrigin.UTF8String;
+    if (raw_url == nullptr || raw_origin == nullptr) return tona::client::window::NavAction::Block;
+    return tona::client::window::classify_navigation(std::string_view(raw_url), std::string_view(raw_origin));
 }
 
 NSMenuItem* make_edit_menu_item() {
@@ -98,11 +96,12 @@ NSMenu* build_main_menu(NSString* title) {
                     decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler {
     (void)webView;
     NSURL* url = navigationAction.request.URL;
-    if (is_internal_webview_url(url)) {
+    const auto action = classify_nsurl(url, self.allowedOrigin);
+    if (action == tona::client::window::NavAction::Allow) {
         decisionHandler(WKNavigationActionPolicyAllow);
         return;
     }
-    if (is_http_or_https(url)) [[NSWorkspace sharedWorkspace] openURL:url];
+    if (action == tona::client::window::NavAction::OpenExternal) [[NSWorkspace sharedWorkspace] openURL:url];
     decisionHandler(WKNavigationActionPolicyCancel);
 }
 
@@ -114,7 +113,9 @@ NSMenu* build_main_menu(NSString* title) {
     (void)configuration;
     (void)windowFeatures;
     NSURL* url = navigationAction.request.URL;
-    if (url != nil && is_http_or_https(url)) [[NSWorkspace sharedWorkspace] openURL:url];
+    if (url != nil && classify_nsurl(url, self.allowedOrigin) == tona::client::window::NavAction::OpenExternal) {
+        [[NSWorkspace sharedWorkspace] openURL:url];
+    }
     return nil;
 }
 
@@ -162,6 +163,7 @@ Result open_native(const Spec& spec, std::string& reason) {
 
         TonaWindowDelegate* delegate = [[TonaWindowDelegate alloc] init];
         delegate.window = win;
+        delegate.allowedOrigin = [NSString stringWithUTF8String:s.url.c_str()];
         app.delegate = delegate;
         win.delegate = delegate;
         view.navigationDelegate = delegate;

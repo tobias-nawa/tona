@@ -3,83 +3,26 @@
 // Windows native WebView window: Win32 window hosting the pre-installed Microsoft Edge WebView2 Runtime.
 #include <windows.h>
 
-// Keep <windows.h> above COM headers so clang-format does not reorder them
+// Keep <windows.h> above COM and Shell headers so clang-format does not reorder them
 #include <objbase.h>
-#include <unknwn.h>
+#include <shellapi.h>
 
-#include <cstdint>
+#include <cwctype>
+#include <filesystem>
 #include <string>
 
 #include "client/window/window.h"
+#include "client/window/window_win_abi.h"
 
 namespace tona::client::window {
 
 namespace {
 
-// Minimal COM vtable declarations for the Microsoft Edge WebView2 ABI (avoids shipping WebView2.h or
-// WebView2Loader.dll).
-struct ICoreWebView2;
-struct ICoreWebView2Controller;
-struct ICoreWebView2Environment;
-
-struct ICoreWebView2CreateCoreWebView2ControllerCompletedHandler : IUnknown {
-    virtual HRESULT STDMETHODCALLTYPE Invoke(HRESULT result, ICoreWebView2Controller* created_controller) = 0;
-};
-
-struct ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler : IUnknown {
-    virtual HRESULT STDMETHODCALLTYPE Invoke(HRESULT result, ICoreWebView2Environment* created_environment) = 0;
-};
-
-struct ICoreWebView2Environment : IUnknown {
-    virtual HRESULT STDMETHODCALLTYPE CreateCoreWebView2Controller(
-        HWND parent_window, ICoreWebView2CreateCoreWebView2ControllerCompletedHandler* handler) = 0;
-};
-
-struct ICoreWebView2 : IUnknown {
-    virtual HRESULT STDMETHODCALLTYPE get_Settings(IUnknown** settings) = 0;
-    virtual HRESULT STDMETHODCALLTYPE get_Source(LPWSTR* uri) = 0;
-    virtual HRESULT STDMETHODCALLTYPE Navigate(LPCWSTR uri) = 0;
-};
-
-// Vtable order matches Microsoft WebView2.h IID {4d00c0d1-9434-4eb6-8078-8697a560334f}.
-struct ICoreWebView2Controller : IUnknown {
-    virtual HRESULT STDMETHODCALLTYPE get_IsVisible(BOOL* is_visible) = 0;
-    virtual HRESULT STDMETHODCALLTYPE put_IsVisible(BOOL is_visible) = 0;
-    virtual HRESULT STDMETHODCALLTYPE get_Bounds(RECT* bounds) = 0;
-    virtual HRESULT STDMETHODCALLTYPE put_Bounds(RECT bounds) = 0;
-    virtual HRESULT STDMETHODCALLTYPE get_ZoomFactor(double* zoom) = 0;
-    virtual HRESULT STDMETHODCALLTYPE put_ZoomFactor(double zoom) = 0;
-    virtual HRESULT STDMETHODCALLTYPE add_ZoomFactorChanged(IUnknown* handler, int64_t* token) = 0;
-    virtual HRESULT STDMETHODCALLTYPE remove_ZoomFactorChanged(int64_t token) = 0;
-    virtual HRESULT STDMETHODCALLTYPE SetBoundsAndZoomFactor(RECT bounds, double zoom) = 0;
-    virtual HRESULT STDMETHODCALLTYPE MoveFocus(int reason) = 0;
-    virtual HRESULT STDMETHODCALLTYPE add_MoveFocusRequested(IUnknown* handler, int64_t* token) = 0;
-    virtual HRESULT STDMETHODCALLTYPE remove_MoveFocusRequested(int64_t token) = 0;
-    virtual HRESULT STDMETHODCALLTYPE add_GotFocus(IUnknown* handler, int64_t* token) = 0;
-    virtual HRESULT STDMETHODCALLTYPE remove_GotFocus(int64_t token) = 0;
-    virtual HRESULT STDMETHODCALLTYPE add_LostFocus(IUnknown* handler, int64_t* token) = 0;
-    virtual HRESULT STDMETHODCALLTYPE remove_LostFocus(int64_t token) = 0;
-    virtual HRESULT STDMETHODCALLTYPE add_AcceleratorKeyPressed(IUnknown* handler, int64_t* token) = 0;
-    virtual HRESULT STDMETHODCALLTYPE remove_AcceleratorKeyPressed(int64_t token) = 0;
-    virtual HRESULT STDMETHODCALLTYPE get_ParentWindow(HWND* parent) = 0;
-    virtual HRESULT STDMETHODCALLTYPE put_ParentWindow(HWND parent) = 0;
-    virtual HRESULT STDMETHODCALLTYPE NotifyParentWindowPositionChanged() = 0;
-    virtual HRESULT STDMETHODCALLTYPE Close() = 0;
-    virtual HRESULT STDMETHODCALLTYPE get_CoreWebView2(ICoreWebView2** webview) = 0;
-};
-
-constexpr GUID kIidEnvHandler = {0x4e8a3389, 0xc9d8, 0x4bd2, {0xb6, 0xb5, 0x12, 0x4f, 0xee, 0x6c, 0xc1, 0x4d}};
-constexpr GUID kIidCtrlHandler = {0x6c4819f3, 0xc9b7, 0x4260, {0x81, 0x27, 0xc9, 0xf5, 0xbd, 0xe7, 0xf6, 0x8c}};
-
-using CreateEnvPublicFn = HRESULT(STDAPICALLTYPE*)(PCWSTR browser_folder, PCWSTR user_data_folder, IUnknown* options,
-                                                   ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler* handler);
-using CreateEnvInternalFn =
-    HRESULT(STDAPICALLTYPE*)(bool check_running, int runtime_type, PCWSTR user_data_folder, IUnknown* options,
-                             ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler* handler);
+using namespace win_abi;
+namespace fs = std::filesystem;
 
 struct WebViewLoader {
     HMODULE module = nullptr;
-    CreateEnvPublicFn create_public = nullptr;
     CreateEnvInternalFn create_internal = nullptr;
 };
 
@@ -87,6 +30,7 @@ struct WindowState {
     HWND hwnd = nullptr;
     ICoreWebView2Controller* controller = nullptr;
     std::wstring url;
+    std::string allowed_origin;
     int min_width = kDefaultMinWidth;
     int min_height = kDefaultMinHeight;
     bool ready = false;
@@ -101,6 +45,15 @@ std::wstring utf8_to_wide(const std::string& s) {
     std::wstring w(static_cast<size_t>(n), L'\0');
     MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), w.data(), n);
     return w;
+}
+
+std::string wide_to_utf8(LPCWSTR w) {
+    if (w == nullptr || w[0] == L'\0') return {};
+    const int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, nullptr, 0, nullptr, nullptr);
+    if (n <= 1) return {};
+    std::string s(static_cast<size_t>(n - 1), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w, -1, s.data(), n - 1, nullptr, nullptr);
+    return s;
 }
 
 std::wstring read_reg_string(HKEY root, const wchar_t* subkey, const wchar_t* name) {
@@ -125,54 +78,62 @@ std::wstring env_wide(const wchar_t* name) {
     return out;
 }
 
+bool is_valid_version_token(const std::wstring& pv) {
+    if (pv.empty() || pv.size() > 64 || pv.find(L"..") != std::wstring::npos) return false;
+    for (const wchar_t ch : pv) {
+        if ((ch < L'0' || ch > L'9') && ch != L'.') return false;
+    }
+    return true;
+}
+
+std::wstring to_lower_wide(std::wstring s) {
+    for (wchar_t& c : s) c = static_cast<wchar_t>(std::towlower(c));
+    return s;
+}
+
+bool is_under_edge_webview_dir(const fs::path& dll_path, const std::wstring& pf_env) {
+    if (pf_env.empty()) return false;
+    std::error_code ec;
+    const fs::path root = fs::canonical(fs::path(pf_env) / L"Microsoft" / L"EdgeWebView", ec);
+    if (ec || root.empty()) return false;
+    const fs::path target = fs::canonical(dll_path, ec);
+    if (ec || target.empty()) return false;
+    const std::wstring root_s = to_lower_wide(root.wstring()) + L"\\";
+    const std::wstring target_s = to_lower_wide(target.wstring());
+    return target_s.starts_with(root_s);
+}
+
 std::wstring find_embedded_webview_dll() {
     constexpr const wchar_t* kMachineKey =
         L"SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}";
-    constexpr const wchar_t* kUserKey =
-        L"Software\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}";
 #if defined(_M_ARM64)
     constexpr const wchar_t* kArch = L"arm64";
 #else
     constexpr const wchar_t* kArch = L"x64";
 #endif
-    const std::wstring machine_pv = read_reg_string(HKEY_LOCAL_MACHINE, kMachineKey, L"pv");
-    if (!machine_pv.empty()) {
-        const std::wstring pf86 = env_wide(L"ProgramFiles(x86)");
-        if (!pf86.empty()) {
-            const std::wstring dll = pf86 + L"\\Microsoft\\EdgeWebView\\Application\\" + machine_pv + L"\\EBWebView\\" +
-                                     kArch + L"\\EmbeddedBrowserWebView.dll";
-            if (GetFileAttributesW(dll.c_str()) != INVALID_FILE_ATTRIBUTES) return dll;
-        }
-    }
-    const std::wstring user_pv = read_reg_string(HKEY_CURRENT_USER, kUserKey, L"pv");
-    if (!user_pv.empty()) {
-        const std::wstring local = env_wide(L"LocalAppData");
-        if (!local.empty()) {
-            const std::wstring dll = local + L"\\Microsoft\\EdgeWebView\\Application\\" + user_pv + L"\\EBWebView\\" +
-                                     kArch + L"\\EmbeddedBrowserWebView.dll";
-            if (GetFileAttributesW(dll.c_str()) != INVALID_FILE_ATTRIBUTES) return dll;
+    const std::wstring pv = read_reg_string(HKEY_LOCAL_MACHINE, kMachineKey, L"pv");
+    if (!is_valid_version_token(pv)) return {};
+    for (const wchar_t* env_name : {L"ProgramFiles(x86)", L"ProgramFiles"}) {
+        const std::wstring pf = env_wide(env_name);
+        if (pf.empty()) continue;
+        const fs::path candidate = fs::path(pf) / L"Microsoft" / L"EdgeWebView" / L"Application" / pv / L"EBWebView" /
+                                   kArch / L"EmbeddedBrowserWebView.dll";
+        std::error_code ec;
+        if (fs::is_regular_file(candidate, ec) && is_under_edge_webview_dir(candidate, pf)) {
+            return fs::canonical(candidate, ec).wstring();
         }
     }
     return {};
 }
 
 bool load_webview2(WebViewLoader& out, std::string& reason) {
-    if (HMODULE loader = LoadLibraryW(L"WebView2Loader.dll")) {
-        auto fn =
-            reinterpret_cast<CreateEnvPublicFn>(GetProcAddress(loader, "CreateCoreWebView2EnvironmentWithOptions"));
-        if (fn != nullptr) {
-            out.module = loader;
-            out.create_public = fn;
-            return true;
-        }
-        FreeLibrary(loader);
-    }
+    // Load only the system EdgeWebView runtime DLL from its canonical Program Files path (never bare CWD DLL lookup).
     const std::wstring dll = find_embedded_webview_dll();
     if (dll.empty()) {
         reason = "Microsoft Edge WebView2 Runtime not found";
         return false;
     }
-    HMODULE mod = LoadLibraryW(dll.c_str());
+    HMODULE mod = LoadLibraryExW(dll.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (mod == nullptr) {
         reason = "failed to load EmbeddedBrowserWebView.dll";
         return false;
@@ -187,6 +148,97 @@ bool load_webview2(WebViewLoader& out, std::string& reason) {
     out.create_internal = fn;
     return true;
 }
+
+class NavStartingHandler final : public ICoreWebView2NavigationStartingEventHandler {
+public:
+    explicit NavStartingHandler(WindowState* state) : state_(state) {}
+
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
+        if (ppv == nullptr) return E_POINTER;
+        if (IsEqualIID(riid, IID_IUnknown) || IsEqualIID(riid, kIidNavHandler)) {
+            *ppv = static_cast<ICoreWebView2NavigationStartingEventHandler*>(this);
+            AddRef();
+            return S_OK;
+        }
+        *ppv = nullptr;
+        return E_NOINTERFACE;
+    }
+
+    ULONG STDMETHODCALLTYPE AddRef() override { return static_cast<ULONG>(InterlockedIncrement(&refs_)); }
+
+    ULONG STDMETHODCALLTYPE Release() override {
+        const ULONG n = static_cast<ULONG>(InterlockedDecrement(&refs_));
+        if (n == 0) delete this;
+        return n;
+    }
+
+    HRESULT STDMETHODCALLTYPE Invoke(ICoreWebView2* /*sender*/,
+                                     ICoreWebView2NavigationStartingEventArgs* args) override {
+        if (args == nullptr) return S_OK;
+        LPWSTR raw_uri = nullptr;
+        if (FAILED(args->get_Uri(&raw_uri)) || raw_uri == nullptr) {
+            args->put_Cancel(TRUE);
+            return S_OK;
+        }
+        const std::string utf8_uri = wide_to_utf8(raw_uri);
+        const NavAction action = classify_navigation(utf8_uri, state_->allowed_origin);
+        if (action != NavAction::Allow) {
+            args->put_Cancel(TRUE);
+            if (action == NavAction::OpenExternal) {
+                ShellExecuteW(nullptr, L"open", raw_uri, nullptr, nullptr, SW_SHOWNORMAL);
+            }
+        }
+        CoTaskMemFree(raw_uri);
+        return S_OK;
+    }
+
+private:
+    LONG refs_ = 1;
+    WindowState* state_ = nullptr;
+};
+
+class NewWindowHandler final : public ICoreWebView2NewWindowRequestedEventHandler {
+public:
+    explicit NewWindowHandler(WindowState* state) : state_(state) {}
+
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
+        if (ppv == nullptr) return E_POINTER;
+        if (IsEqualIID(riid, IID_IUnknown) || IsEqualIID(riid, kIidNewWinHandler)) {
+            *ppv = static_cast<ICoreWebView2NewWindowRequestedEventHandler*>(this);
+            AddRef();
+            return S_OK;
+        }
+        *ppv = nullptr;
+        return E_NOINTERFACE;
+    }
+
+    ULONG STDMETHODCALLTYPE AddRef() override { return static_cast<ULONG>(InterlockedIncrement(&refs_)); }
+
+    ULONG STDMETHODCALLTYPE Release() override {
+        const ULONG n = static_cast<ULONG>(InterlockedDecrement(&refs_));
+        if (n == 0) delete this;
+        return n;
+    }
+
+    HRESULT STDMETHODCALLTYPE Invoke(ICoreWebView2* /*sender*/,
+                                     ICoreWebView2NewWindowRequestedEventArgs* args) override {
+        if (args == nullptr) return S_OK;
+        args->put_Handled(TRUE);
+        LPWSTR raw_uri = nullptr;
+        if (SUCCEEDED(args->get_Uri(&raw_uri)) && raw_uri != nullptr) {
+            const std::string utf8_uri = wide_to_utf8(raw_uri);
+            if (classify_navigation(utf8_uri, state_->allowed_origin) == NavAction::OpenExternal) {
+                ShellExecuteW(nullptr, L"open", raw_uri, nullptr, nullptr, SW_SHOWNORMAL);
+            }
+            CoTaskMemFree(raw_uri);
+        }
+        return S_OK;
+    }
+
+private:
+    LONG refs_ = 1;
+    WindowState* state_ = nullptr;
+};
 
 class CtrlHandler final : public ICoreWebView2CreateCoreWebView2ControllerCompletedHandler {
 public:
@@ -226,6 +278,21 @@ public:
         controller->put_IsVisible(TRUE);
         ICoreWebView2* webview = nullptr;
         if (SUCCEEDED(controller->get_CoreWebView2(&webview)) && webview != nullptr) {
+            ICoreWebView2Settings* settings = nullptr;
+            if (SUCCEEDED(webview->get_Settings(&settings)) && settings != nullptr) {
+                settings->put_AreDevToolsEnabled(FALSE);
+                settings->Release();
+            }
+            int64_t nav_token = 0;
+            auto* nav_handler = new NavStartingHandler(state_);
+            webview->add_NavigationStarting(nav_handler, &nav_token);
+            nav_handler->Release();
+
+            int64_t win_token = 0;
+            auto* win_handler = new NewWindowHandler(state_);
+            webview->add_NewWindowRequested(win_handler, &win_token);
+            win_handler->Release();
+
             webview->Navigate(state_->url.c_str());
             webview->Release();
         }
@@ -361,6 +428,7 @@ Result open_native(const Spec& spec, std::string& reason) {
     const Spec s = clamp_spec(spec);
     WindowState state;
     state.url = utf8_to_wide(s.url);
+    state.allowed_origin = s.url;
     state.min_width = s.min_width;
     state.min_height = s.min_height;
     state.hwnd = create_host_window(s, state);
@@ -374,9 +442,7 @@ Result open_native(const Spec& spec, std::string& reason) {
     const PCWSTR data_ptr = user_data.empty() ? nullptr : user_data.c_str();
     auto* env_handler = new EnvHandler(&state);
     // runtime_type 0 = Evergreen WebView2 Runtime in EmbeddedBrowserWebView.dll.
-    const HRESULT env_hr = loader.create_public != nullptr
-                               ? loader.create_public(nullptr, data_ptr, nullptr, env_handler)
-                               : loader.create_internal(true, 0, data_ptr, nullptr, env_handler);
+    const HRESULT env_hr = loader.create_internal(true, 0, data_ptr, nullptr, env_handler);
     env_handler->Release();
     if (FAILED(env_hr)) {
         DestroyWindow(state.hwnd);

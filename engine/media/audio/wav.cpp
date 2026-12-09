@@ -3,30 +3,13 @@
 #include "media/audio/wav.h"
 
 #include <algorithm>
-#include <cctype>
-#include <cerrno>
 #include <cmath>
 #include <cstdint>
-#include <cstdio>
-#include <cstdlib>
 #include <cstring>
-#include <filesystem>
-#include <fstream>
+#include <limits>
 #include <numbers>
-#include <random>
 
-#ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
-#else
-#include <sys/types.h>
-#include <sys/wait.h>
-#include <unistd.h>
-#endif
-
-#include "base/env.h"
+#include "media/audio/ffmpeg_decode.h"
 
 namespace tona::audio {
 
@@ -35,6 +18,9 @@ namespace {
 constexpr uint16_t kWavFmtPcm = 1;
 constexpr uint16_t kWavFmtFloat = 3;
 constexpr uint16_t kWavFmtExtensible = 0xFFFE;
+
+static_assert(kMaxDecodedSamples <= static_cast<size_t>(std::numeric_limits<int>::max()),
+              "kMaxDecodedSamples must fit in int32 for C ABI");
 
 struct WavFormat {
     uint16_t tag = 0;
@@ -112,6 +98,7 @@ std::vector<float> decode_frames(const uint8_t* data, size_t size, const WavForm
     const size_t bps = fmt.bits_per_sample / 8;
     const size_t frame_bytes = bps * fmt.channels;
     const size_t n_frames = size / frame_bytes;
+    if (n_frames == 0 || n_frames > kMaxDecodedSamples) return {};
     std::vector<float> out(n_frames);
     const float inv_ch = 1.0f / static_cast<float>(fmt.channels);
     for (size_t i = 0; i < n_frames; i++) {
@@ -127,134 +114,6 @@ double sinc(double x) {
     if (std::abs(x) < 1e-12) return 1.0;
     const double px = std::numbers::pi * x;
     return std::sin(px) / px;
-}
-
-std::string temp_audio_path(const std::string& filename) {
-    std::random_device rd;
-    const uint64_t token = (static_cast<uint64_t>(rd()) << 32) | rd();
-    std::string ext = ".bin";
-    if (!filename.empty()) {
-        const std::string candidate = std::filesystem::path(filename).extension().string();
-        if (candidate.size() >= 2 && candidate.size() <= 8) {
-            const bool safe = std::all_of(candidate.begin() + 1, candidate.end(),
-                                          [](unsigned char c) { return std::isalnum(c) != 0; });
-            if (safe) ext = candidate;
-        }
-    }
-    std::error_code ec;
-    const auto base = std::filesystem::temp_directory_path(ec);
-    return (base / ("tona-audio-" + std::to_string(token) + ext)).string();
-}
-
-struct ScopedFile {
-    std::string path;
-    ~ScopedFile() {
-        if (!path.empty()) {
-            std::error_code ec;
-            std::filesystem::remove(path, ec);
-        }
-    }
-};
-
-#ifndef _WIN32
-constexpr size_t kMaxDecodedSamples = 16000ULL * 3600ULL * 6ULL;  // 6 hours at 16 kHz (~1.38 GB float32)
-
-// Spawns ffmpeg directly without a shell so filenames and environment paths cannot inject commands.
-bool run_ffmpeg_posix(const std::string& bin, const std::string& input_path, std::string& pcm_bytes, bool& not_found) {
-    int pipefd[2];
-    if (pipe(pipefd) != 0) return false;
-    const pid_t pid = fork();
-    if (pid < 0) {
-        close(pipefd[0]);
-        close(pipefd[1]);
-        return false;
-    }
-    if (pid == 0) {
-        close(pipefd[0]);
-        dup2(pipefd[1], STDOUT_FILENO);
-        close(pipefd[1]);
-        FILE* devnull = std::fopen("/dev/null", "w");
-        if (devnull) {
-            dup2(fileno(devnull), STDERR_FILENO);
-            std::fclose(devnull);
-        }
-        const char* argv[] = {bin.c_str(), "-nostdin", "-v",      "error",     "-i",  input_path.c_str(),
-                              "-f",        "f32le",    "-acodec", "pcm_f32le", "-ac", "1",
-                              "-ar",       "16000",    "pipe:1",  nullptr};
-        execvp(bin.c_str(), const_cast<char* const*>(argv));
-        _exit(errno == ENOENT ? 127 : 126);
-    }
-    close(pipefd[1]);
-    char buf[16384];
-    for (;;) {
-        const ssize_t n = read(pipefd[0], buf, sizeof(buf));
-        if (n <= 0) break;
-        if (pcm_bytes.size() + static_cast<size_t>(n) > kMaxDecodedSamples * sizeof(float)) {
-            close(pipefd[0]);
-            waitpid(pid, nullptr, 0);
-            return false;
-        }
-        pcm_bytes.append(buf, static_cast<size_t>(n));
-    }
-    close(pipefd[0]);
-    int status = 0;
-    if (waitpid(pid, &status, 0) < 0) return false;
-    if (WIFEXITED(status) && WEXITSTATUS(status) == 127) {
-        not_found = true;
-        return false;
-    }
-    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
-}
-#endif
-
-AudioResult<std::vector<float>> decode_with_ffmpeg(std::string_view bytes, const std::string& filename) {
-    AudioResult<std::vector<float>> res;
-    const char* env_bin = tona::env::text("TONA_FFMPEG_BIN");
-    const std::string bin = (env_bin && *env_bin) ? std::string(env_bin) : std::string("ffmpeg");
-    if (bin == "none") {
-        res.error = {AudioErrorKind::UnsupportedFormat, "unsupported_audio_format",
-                     "Unsupported audio format. WAV files work built-in; install ffmpeg to transcribe MP3, M4A, OGG, "
-                     "FLAC, MP4, or MKV files."};
-        return res;
-    }
-    ScopedFile tmp{temp_audio_path(filename)};
-    {
-        std::ofstream out(tmp.path, std::ios::binary);
-        if (!out) {
-            res.error = {AudioErrorKind::InferenceFailed, "audio_temp_failed",
-                         "Could not write temporary file for audio decoding"};
-            return res;
-        }
-        out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-    }
-#ifdef _WIN32
-    res.error = {AudioErrorKind::UnsupportedFormat, "unsupported_audio_format",
-                 "Unsupported audio format. WAV files work built-in; convert MP3, M4A, OGG, FLAC, MP4, or MKV to "
-                 "16 kHz WAV with ffmpeg before transcribing."};
-    return res;
-#else
-    std::string raw_pcm;
-    bool not_found = false;
-    if (!run_ffmpeg_posix(bin, tmp.path, raw_pcm, not_found)) {
-        if (not_found) {
-            res.error = {AudioErrorKind::UnsupportedFormat, "unsupported_audio_format",
-                         "Unsupported audio format. WAV files work built-in; install ffmpeg to transcribe MP3, M4A, "
-                         "OGG, FLAC, MP4, or MKV files."};
-        } else {
-            res.error = {AudioErrorKind::InvalidInput, "audio_decode_failed",
-                         "ffmpeg could not decode the uploaded audio file"};
-        }
-        return res;
-    }
-    const size_t n = raw_pcm.size() / sizeof(float);
-    if (n == 0) {
-        res.error = {AudioErrorKind::InvalidInput, "empty_audio", "Decoded audio contains no samples"};
-        return res;
-    }
-    res.value.resize(n);
-    std::memcpy(res.value.data(), raw_pcm.data(), n * sizeof(float));
-    return res;
-#endif
 }
 
 }  // namespace
@@ -301,6 +160,10 @@ AudioResult<PcmAudio> decode_wav_mono(std::string_view bytes) {
         res.error = {AudioErrorKind::InvalidInput, "empty_audio", "WAV data chunk contains no audio frames"};
         return res;
     }
+    if (pcm_size / frame_bytes > kMaxDecodedSamples) {
+        res.error = {AudioErrorKind::PayloadTooLarge, "audio_too_long", "WAV audio exceeds maximum supported duration"};
+        return res;
+    }
     res.value.sample_rate = static_cast<int>(fmt.sample_rate);
     res.value.samples = decode_frames(pcm_ptr, pcm_size, fmt);
     return res;
@@ -308,9 +171,13 @@ AudioResult<PcmAudio> decode_wav_mono(std::string_view bytes) {
 
 std::vector<float> resample_mono(const std::vector<float>& input, int src_rate, int target_rate) {
     if (input.empty() || src_rate <= 0 || target_rate <= 0) return {};
+    if (input.size() > kMaxDecodedSamples) return {};
     if (src_rate == target_rate) return input;
     const double ratio = static_cast<double>(target_rate) / static_cast<double>(src_rate);
-    const size_t out_len = std::max<size_t>(1, static_cast<size_t>(std::llround(input.size() * ratio)));
+    const double exact_len = static_cast<double>(input.size()) * ratio;
+    if (!std::isfinite(exact_len) || exact_len > static_cast<double>(kMaxDecodedSamples)) return {};
+    const size_t out_len = std::max<size_t>(1, static_cast<size_t>(std::llround(exact_len)));
+    if (out_len > kMaxDecodedSamples) return {};
     std::vector<float> out(out_len, 0.0f);
     // Lanczos-3 windowed sinc; scale cutoff when downsampling to prevent aliasing above target Nyquist.
     constexpr int kLobes = 3;
@@ -346,7 +213,18 @@ AudioResult<std::vector<float>> decode_audio_to_pcm16k(std::string_view bytes, c
             res.error = std::move(wav.error);
             return res;
         }
+        const double ratio = static_cast<double>(kTargetSampleRate) / static_cast<double>(wav.value.sample_rate);
+        if (static_cast<double>(wav.value.samples.size()) * ratio > static_cast<double>(kMaxDecodedSamples)) {
+            res.error = {AudioErrorKind::PayloadTooLarge, "audio_too_long",
+                         "Decoded audio exceeds maximum supported duration"};
+            return res;
+        }
         res.value = resample_mono(wav.value.samples, wav.value.sample_rate, kTargetSampleRate);
+        if (res.value.empty()) {
+            res.error = {AudioErrorKind::PayloadTooLarge, "audio_too_long",
+                         "Decoded audio exceeds maximum supported duration"};
+            return res;
+        }
         return res;
     }
     return decode_with_ffmpeg(bytes, filename);

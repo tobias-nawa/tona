@@ -12,6 +12,9 @@
 
 namespace tona::audio {
 
+// 2 hours at 16 kHz (~460 MB float32), strictly below INT32_MAX for libtranscribe's int n_samples ABI.
+inline constexpr size_t kMaxDecodedSamples = 16000ULL * 3600ULL * 2ULL;
+
 struct PcmAudio {
     std::vector<float> samples;  // Mono float32 normalized to [-1.0, 1.0]
     int sample_rate = 0;

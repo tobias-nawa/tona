@@ -10,10 +10,17 @@
 #include <sstream>
 #include <vector>
 
-#ifndef _WIN32
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+#include <cerrno>
 #endif
 
 #include "base/lookback_paths.h"
@@ -57,36 +64,37 @@ bool parse_hex64(std::string_view s, uint64_t& out) {
     return true;
 }
 
-bool write_private_atomic(const fs::path& target, const std::string& payload) {
-    const fs::path tmp = target.string() + ".tmp";
+bool write_tmp_file(const fs::path& tmp, const std::string& payload) {
 #ifdef _WIN32
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        if (!out) return false;
-        out.write(payload.data(), static_cast<std::streamsize>(payload.size()));
-        if (!out.good()) return false;
+    DeleteFileW(tmp.c_str());
+    HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                           FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    size_t written = 0;
+    bool ok = true;
+    while (written < payload.size()) {
+        const DWORD chunk = static_cast<DWORD>(std::min<size_t>(payload.size() - written, 0x7fffffffU));
+        DWORD n = 0;
+        if (!WriteFile(h, payload.data() + written, chunk, &n, nullptr) || n == 0) {
+            ok = false;
+            break;
+        }
+        written += n;
     }
-    std::error_code ec;
-    fs::rename(tmp, target, ec);
-    if (ec) {
-        fs::remove(target, ec);
-        ec.clear();
-        fs::rename(tmp, target, ec);
-    }
-    if (ec) {
-        fs::remove(tmp, ec);
-        return false;
-    }
-    return true;
+    CloseHandle(h);
+    if (!ok) DeleteFileW(tmp.c_str());
+    return ok;
 #else
+    (void)::unlink(tmp.c_str());
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
-    const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, static_cast<mode_t>(0600));
+    const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, static_cast<mode_t>(0600));
     if (fd < 0) return false;
     (void)::fchmod(fd, static_cast<mode_t>(0600));
     size_t written = 0;
     bool ok = true;
     while (written < payload.size()) {
         const ssize_t n = ::write(fd, payload.data() + written, payload.size() - written);
+        if (n < 0 && errno == EINTR) continue;
         if (n <= 0) {
             ok = false;
             break;
@@ -94,19 +102,28 @@ bool write_private_atomic(const fs::path& target, const std::string& payload) {
         written += static_cast<size_t>(n);
     }
     if (::close(fd) != 0) ok = false;
-    if (!ok) {
-        std::error_code ec;
-        fs::remove(tmp, ec);
-        return false;
-    }
+    if (!ok) (void)::unlink(tmp.c_str());
+    return ok;
+#endif
+}
+
+bool write_private_atomic(const fs::path& target, const std::string& payload) {
+    const fs::path tmp = target.string() + ".tmp";
+    if (!write_tmp_file(tmp, payload)) return false;
     std::error_code ec;
     fs::rename(tmp, target, ec);
+#ifdef _WIN32
+    if (ec) {
+        fs::remove(target, ec);
+        ec.clear();
+        fs::rename(tmp, target, ec);
+    }
+#endif
     if (ec) {
         fs::remove(tmp, ec);
         return false;
     }
     return true;
-#endif
 }
 
 struct CacheFile {
@@ -177,12 +194,22 @@ fs::path PersistStore::file_for(uint64_t session_fp) const { return dir_ / (hex6
 bool PersistStore::ensure_dir() const {
     if (!active()) return false;
     std::error_code ec;
+#ifdef _WIN32
     fs::create_directories(dir_, ec);
-    if (ec) return false;
-#ifndef _WIN32
-    if (::chmod(dir_.c_str(), static_cast<mode_t>(0700)) != 0) return false;
+    return !ec;
+#else
+    const fs::path parent = dir_.parent_path();
+    if (!parent.empty()) {
+        fs::create_directories(parent, ec);
+        if (ec) return false;
+    }
+    // Create the leaf cache directory atomically with mode 0700 to avoid a 0755 -> 0700 permission race window.
+    if (::mkdir(dir_.c_str(), static_cast<mode_t>(0700)) == 0) return true;
+    if (errno != EEXIST) return false;
+    struct stat st{};
+    if (::lstat(dir_.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) return false;
+    return ::chmod(dir_.c_str(), static_cast<mode_t>(0700)) == 0;
 #endif
-    return true;
 }
 
 bool PersistStore::load(uint64_t session_fp, std::unordered_map<uint64_t, SectionSummary>& summaries,

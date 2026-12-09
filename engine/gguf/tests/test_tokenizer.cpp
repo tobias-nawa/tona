@@ -207,6 +207,15 @@ void test_unsupported_vocabularies(const Fixture& f) {
     EXPECT(tbos.add_bos() && tbos.bos() == f.id.eos);
     bad = f.vocab, bad.types.pop_back();
     EXPECT(tona::test::throws([&] { load(bad); }));
+    // Out-of-bounds eos_token_id and bos_token_id must throw
+    bad = f.vocab, bad.eos = static_cast<uint32_t>(f.vocab.tokens.size());
+    EXPECT(tona::test::throws([&] { load(bad); }));
+    bad = f.vocab, bad.eos = 0xFFFFFFFFU;
+    EXPECT(tona::test::throws([&] { load(bad); }));
+    bad = f.vocab, bad.has_bos = true, bad.bos = static_cast<uint32_t>(f.vocab.tokens.size());
+    EXPECT(tona::test::throws([&] { load(bad); }));
+    bad = f.vocab, bad.has_bos = true, bad.bos = 0xFFFFFFFFU;
+    EXPECT(tona::test::throws([&] { load(bad); }));
     EXPECT(!tona::test::throws([&] { load(f.vocab); }));
 }
 

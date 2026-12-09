@@ -22,6 +22,9 @@ bool vc_runtime_present();
 // quietly without a restart (exit codes 0 and 3010 count), delete the file
 std::string vcredist_script(const std::string& file);
 
+// Canonical path to Windows PowerShell under %SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe.
+std::string windows_powershell_exe(const std::string& system_root);
+
 // The plan step; `done` when the runtime is present
 Step vcredist_step(const Target& t);
 

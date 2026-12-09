@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Unit tests for native OS WebView window helpers: loopback URL allowlist, sizing, launch mode, and Linux dlopen
 // loader.
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <optional>
@@ -77,6 +78,27 @@ void test_loopback_url_allowlist() {
     EXPECT(!is_allowed_loopback_url("http://example.com:8667/"));
     EXPECT(!is_allowed_loopback_url("http://127.0.0.1:8667/ bad"));
     EXPECT(!is_allowed_loopback_url("http://127.0.0.1:8667/\n"));
+
+    // Exact pinned origin checks (scheme + host + port)
+    const std::string_view origin = "http://127.0.0.1:8667/#token=secret";
+    EXPECT(is_same_loopback_origin("http://127.0.0.1:8667/chat", origin));
+    EXPECT(is_same_loopback_origin("http://127.0.0.1:8667", origin));
+    EXPECT(!is_same_loopback_origin("http://127.0.0.1:8662/", origin));
+    EXPECT(!is_same_loopback_origin("http://localhost:8667/", origin));
+    EXPECT(!is_same_loopback_origin("https://127.0.0.1:8667/", origin));
+    EXPECT(!is_same_loopback_origin("file:///etc/passwd", origin));
+    EXPECT(!is_same_loopback_origin("https://example.com/", origin));
+
+    // Navigation classification: same origin & about:blank allowed, external http(s) opened externally, all else
+    // blocked
+    EXPECT(classify_navigation("http://127.0.0.1:8667/settings", origin) == NavAction::Allow);
+    EXPECT(classify_navigation("about:blank", origin) == NavAction::Allow);
+    EXPECT(classify_navigation("https://example.com/docs", origin) == NavAction::OpenExternal);
+    EXPECT(classify_navigation("http://127.0.0.1:8662/status", origin) == NavAction::OpenExternal);
+    EXPECT(classify_navigation("file:///etc/passwd", origin) == NavAction::Block);
+    EXPECT(classify_navigation("javascript:alert(1)", origin) == NavAction::Block);
+    EXPECT(classify_navigation("data:text/html,<script>", origin) == NavAction::Block);
+    EXPECT(classify_navigation("", origin) == NavAction::Block);
 }
 
 void test_clamp_spec() {
@@ -188,10 +210,27 @@ struct FakeGtkState {
     int min_height = 0;
     std::string uri;
     std::string signal;
+    std::vector<std::string> signals;
+    int dev_extras = -1;
     bool showed = false;
     bool ran_main = false;
     int dummy_win = 1;
     int dummy_view = 2;
+    int dummy_settings = 3;
+    int dummy_decision = 4;
+    int dummy_action = 5;
+    int dummy_req = 6;
+    std::string nav_uri;
+    int policy_uses = 0;
+    int policy_ignores = 0;
+    std::vector<std::string> external_uris;
+    using DecideFn = int (*)(void*, void*, int, void*);
+    using CreateFn = void* (*)(void*, void*, void*);
+    DecideFn decide_cb = nullptr;
+    void* decide_data = nullptr;
+    CreateFn create_cb = nullptr;
+    void* create_data = nullptr;
+    bool probe_policy_in_main = false;
 };
 
 FakeGtkState* g_fake = nullptr;
@@ -211,12 +250,50 @@ void fake_gtk_widget_set_size_request(void*, int w, int h) {
 }
 void fake_gtk_container_add(void*, void*) {}
 void fake_gtk_widget_show_all(void*) { g_fake->showed = true; }
-void fake_gtk_main() { g_fake->ran_main = true; }
+int fake_gtk_show_uri_on_window(void*, const char* uri, uint32_t, void**) {
+    g_fake->external_uris.emplace_back(uri);
+    return 1;
+}
+void fake_gtk_main() {
+    g_fake->ran_main = true;
+    if (!g_fake->probe_policy_in_main || g_fake->decide_cb == nullptr || g_fake->create_cb == nullptr) return;
+    g_fake->nav_uri = "http://127.0.0.1:8667/chat";
+    (void)g_fake->decide_cb(&g_fake->dummy_view, &g_fake->dummy_decision, detail::kWebKitPolicyNavigationAction,
+                            g_fake->decide_data);
+    g_fake->nav_uri = "https://example.com/";
+    (void)g_fake->decide_cb(&g_fake->dummy_view, &g_fake->dummy_decision, detail::kWebKitPolicyNavigationAction,
+                            g_fake->decide_data);
+    g_fake->nav_uri = "file:///etc/passwd";
+    (void)g_fake->decide_cb(&g_fake->dummy_view, &g_fake->dummy_decision, detail::kWebKitPolicyNavigationAction,
+                            g_fake->decide_data);
+    g_fake->nav_uri = "http://127.0.0.1:8662/status";
+    (void)g_fake->decide_cb(&g_fake->dummy_view, &g_fake->dummy_decision, detail::kWebKitPolicyNavigationAction,
+                            g_fake->decide_data);
+    g_fake->nav_uri = "https://external.example/";
+    (void)g_fake->create_cb(&g_fake->dummy_view, &g_fake->dummy_action, g_fake->create_data);
+    g_fake->nav_uri = "file:///etc/shadow";
+    (void)g_fake->create_cb(&g_fake->dummy_view, &g_fake->dummy_action, g_fake->create_data);
+}
 void fake_gtk_main_quit() {}
 void* fake_webkit_web_view_new() { return g_fake->fail_view ? nullptr : &g_fake->dummy_view; }
 void fake_webkit_web_view_load_uri(void*, const char* uri) { g_fake->uri = uri; }
-unsigned long fake_g_signal_connect_data(void*, const char* sig, detail::GCallback, void*, void*, int) {
+void* fake_webkit_web_view_get_settings(void*) { return &g_fake->dummy_settings; }
+void fake_webkit_settings_set_enable_developer_extras(void*, int enabled) { g_fake->dev_extras = enabled; }
+void fake_webkit_policy_decision_use(void*) { g_fake->policy_uses++; }
+void fake_webkit_policy_decision_ignore(void*) { g_fake->policy_ignores++; }
+void* fake_webkit_nav_action(void*) { return &g_fake->dummy_action; }
+void* fake_webkit_action_req(void*) { return &g_fake->dummy_req; }
+const char* fake_webkit_req_uri(void*) { return g_fake->nav_uri.c_str(); }
+unsigned long fake_g_signal_connect_data(void*, const char* sig, detail::GCallback cb, void* data, void*, int) {
     g_fake->signal = sig;
+    g_fake->signals.emplace_back(sig);
+    if (std::string_view(sig) == "decide-policy") {
+        g_fake->decide_cb = reinterpret_cast<FakeGtkState::DecideFn>(cb);
+        g_fake->decide_data = data;
+    } else if (std::string_view(sig) == "create") {
+        g_fake->create_cb = reinterpret_cast<FakeGtkState::CreateFn>(cb);
+        g_fake->create_data = data;
+    }
     return 1;
 }
 
@@ -264,8 +341,17 @@ void* fake_find_sym(void*, const char* name) {
         {"gtk_widget_show_all", reinterpret_cast<void*>(&fake_gtk_widget_show_all)},
         {"gtk_main", reinterpret_cast<void*>(&fake_gtk_main)},
         {"gtk_main_quit", reinterpret_cast<void*>(&fake_gtk_main_quit)},
+        {"gtk_show_uri_on_window", reinterpret_cast<void*>(&fake_gtk_show_uri_on_window)},
         {"webkit_web_view_new", reinterpret_cast<void*>(&fake_webkit_web_view_new)},
         {"webkit_web_view_load_uri", reinterpret_cast<void*>(&fake_webkit_web_view_load_uri)},
+        {"webkit_web_view_get_settings", reinterpret_cast<void*>(&fake_webkit_web_view_get_settings)},
+        {"webkit_settings_set_enable_developer_extras",
+         reinterpret_cast<void*>(&fake_webkit_settings_set_enable_developer_extras)},
+        {"webkit_policy_decision_use", reinterpret_cast<void*>(&fake_webkit_policy_decision_use)},
+        {"webkit_policy_decision_ignore", reinterpret_cast<void*>(&fake_webkit_policy_decision_ignore)},
+        {"webkit_navigation_policy_decision_get_navigation_action", reinterpret_cast<void*>(&fake_webkit_nav_action)},
+        {"webkit_navigation_action_get_request", reinterpret_cast<void*>(&fake_webkit_action_req)},
+        {"webkit_uri_request_get_uri", reinterpret_cast<void*>(&fake_webkit_req_uri)},
         {"g_signal_connect_data", reinterpret_cast<void*>(&fake_g_signal_connect_data)},
         {"g_set_prgname", reinterpret_cast<void*>(&fake_g_set_prgname)},
     };
@@ -326,12 +412,18 @@ void test_linux_loader_paths() {
     EXPECT(detail::run_gtk_window(loaded.api, Spec{.url = "http://127.0.0.1:8667/"}, reason) == Result::Failed);
 
     gtk.fail_view = false;
+    gtk.probe_policy_in_main = true;
     EXPECT(detail::run_gtk_window(loaded.api, Spec{.url = "http://127.0.0.1:8667/#token=xyz"}, reason) ==
            Result::Closed);
     EXPECT(gtk.title == "tona" && gtk.icon_name == "tona" && gtk.prgname == "tona");
     EXPECT(gtk.width == 1200 && gtk.height == 800);
     EXPECT(gtk.min_width == 420 && gtk.min_height == 560);
     EXPECT(gtk.uri == "http://127.0.0.1:8667/#token=xyz" && gtk.signal == "destroy");
+    EXPECT(gtk.dev_extras == 0);
+    EXPECT(gtk.policy_uses == 1 && gtk.policy_ignores == 3);
+    EXPECT(gtk.external_uris.size() == 3 && gtk.external_uris[0] == "https://example.com/" &&
+           gtk.external_uris[1] == "http://127.0.0.1:8662/status" &&
+           gtk.external_uris[2] == "https://external.example/");
     EXPECT(gtk.showed && gtk.ran_main);
     loaded.close();
     g_fake = nullptr;

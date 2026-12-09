@@ -12,7 +12,11 @@
 //   tona start|stop|restart|update|autostart|uninstall|--version
 // Variables: TONA_PORT, TONA_START_CMD, TONA_TOOLS, TONA_EFFORT and more; see docs/use/environment.md.
 #ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
 #include <io.h>
+#include <windows.h>
 #else
 #include <unistd.h>
 #endif
@@ -196,6 +200,10 @@ int run_app(int argc, char** argv) {
 }  // namespace
 
 int main(int argc, char** argv) {
+#ifdef _WIN32
+    // Prevent DLL search-order hijacking from the current working directory.
+    (void)SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+#endif
     try {
         return run_app(argc, argv);
     } catch (const std::exception& e) {

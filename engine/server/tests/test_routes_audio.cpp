@@ -176,6 +176,16 @@ void test_formats_and_diarization() {
     check_diarized_formats(cli, auth, wav);
 }
 
+void check_bad_model_params(httplib::Client& cli, const std::string& small_wav) {
+    // Path traversal / arbitrary local path in model parameter must be rejected with HTTP 400
+    for (const char* bad_model : {"/etc/passwd", "../foo", "a..b", "C:\\Windows\\win.ini", "sub/model"}) {
+        const auto bad_m = cli.Post(
+            "/v1/audio/transcriptions",
+            httplib::UploadFormDataItems{{"file", small_wav, "a.wav", "audio/wav"}, {"model", bad_model, "", ""}});
+        EXPECT(bad_m && bad_m->status == 400 && json::parse(bad_m->body)["error"]["code"] == "invalid_parameter");
+    }
+}
+
 void test_error_envelopes() {
     auto stub = std::make_shared<StubAudioBackend>();
     AudioTestServer ts;
@@ -221,6 +231,7 @@ void test_error_envelopes() {
                                    httplib::UploadFormDataItems{{"file", small_wav, "a.wav", "audio/wav"},
                                                                 {"timestamp_granularities[]", "char", "", ""}});
     EXPECT(bad_gran && bad_gran->status == 400);
+    check_bad_model_params(cli, small_wav);
 
 #ifndef _WIN32
     // Unsupported container without ffmpeg -> 400

@@ -32,6 +32,8 @@ enum class Result { Closed, Unavailable, Failed };
 
 enum class LaunchMode { Native, Browser, Headless, UrlOnly, Passthrough };
 
+enum class NavAction { Allow, OpenExternal, Block };
+
 struct DisplayEnv {
     bool is_linux = false;
     bool has_display = false;
@@ -42,6 +44,13 @@ struct DisplayEnv {
 // Strictly allow loopback HTTP URLs: http://127.0.0.1:<port>/... or http://localhost:<port>/...
 // Rejects non-loopback hosts, userinfo, other schemes, control characters, and invalid ports.
 bool is_allowed_loopback_url(std::string_view url);
+
+// True only when both URLs are valid loopback HTTP URLs with the exact same scheme, host, and port.
+bool is_same_loopback_origin(std::string_view url, std::string_view allowed_origin);
+
+// Classify a WebView navigation target against the pinned loopback origin.
+// Allows exact same loopback origin and about:blank, routes external http(s) to the browser, and blocks all else.
+NavAction classify_navigation(std::string_view url, std::string_view allowed_origin);
 
 // Clamp dimensions to safe bounds (ensuring min <= initial size) and normalize empty titles to "tona".
 Spec clamp_spec(Spec spec);

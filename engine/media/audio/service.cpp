@@ -3,6 +3,7 @@
 #include "media/audio/service.h"
 
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <utility>
 
@@ -16,12 +17,32 @@ namespace fs = std::filesystem;
 
 namespace {
 
-std::string first_gguf_in(const fs::path& dir) {
+bool is_ascii_alnum(unsigned char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+}
+
+bool is_contained_in(const fs::path& candidate, const fs::path& root) {
     std::error_code ec;
-    if (!fs::is_directory(dir, ec)) return {};
+    const fs::path c_root = fs::weakly_canonical(root, ec);
+    if (ec || c_root.empty()) return false;
+    const fs::path c_cand = fs::weakly_canonical(candidate, ec);
+    if (ec || c_cand.empty()) return false;
+    auto rit = c_root.begin();
+    auto cit = c_cand.begin();
+    for (; rit != c_root.end(); ++rit, ++cit) {
+        if (cit == c_cand.end() || *cit != *rit) return false;
+    }
+    return cit != c_cand.end();
+}
+
+std::string first_gguf_in(const fs::path& dir, const fs::path& root) {
+    std::error_code ec;
+    if (!fs::is_directory(dir, ec) || !is_contained_in(dir, root)) return {};
     std::vector<std::string> files;
     for (const auto& entry : fs::directory_iterator(dir, ec)) {
-        if (entry.is_regular_file(ec) && entry.path().extension() == ".gguf") files.push_back(entry.path().string());
+        if (entry.is_regular_file(ec) && entry.path().extension() == ".gguf" && is_contained_in(entry.path(), root)) {
+            files.push_back(entry.path().string());
+        }
     }
     std::sort(files.begin(), files.end());
     return files.empty() ? std::string{} : files.front();
@@ -36,21 +57,32 @@ std::string default_models_dir(const std::string& configured) {
 
 }  // namespace
 
+bool is_valid_audio_model_id(std::string_view model_id) {
+    if (model_id.empty() || model_id.size() > 64) return false;
+    if (!is_ascii_alnum(static_cast<unsigned char>(model_id.front()))) return false;
+    if (model_id.contains("..")) return false;
+    for (const char ch : model_id) {
+        const auto c = static_cast<unsigned char>(ch);
+        if (!is_ascii_alnum(c) && ch != '.' && ch != '_' && ch != '-') return false;
+    }
+    return true;
+}
+
 std::string resolve_audio_model_path(const std::string& model_id, const std::string& models_dir) {
+    const std::string id = model_id.empty() ? std::string("parakeet-ultra") : model_id;
+    if (!is_valid_audio_model_id(id)) return {};
     std::error_code ec;
-    if (!model_id.empty() && fs::is_regular_file(model_id, ec)) return model_id;
-    if (model_id == "nemotron-3-diarization") {
+    if (id == "nemotron-3-diarization") {
         if (const char* d = tona::env::text("TONA_AUDIO_DIARIZE_MODEL"); d && *d && fs::is_regular_file(d, ec))
             return d;
     } else if (const char* m = tona::env::text("TONA_AUDIO_MODEL"); m && *m && fs::is_regular_file(m, ec)) {
         return m;
     }
     const fs::path root(default_models_dir(models_dir));
-    const std::string id = model_id.empty() ? std::string("parakeet-ultra") : model_id;
-    if (const std::string direct = first_gguf_in(root / id); !direct.empty()) return direct;
-    if (const std::string sub = first_gguf_in(root / "audio" / id); !sub.empty()) return sub;
+    if (const std::string direct = first_gguf_in(root / id, root); !direct.empty()) return direct;
+    if (const std::string sub = first_gguf_in(root / "audio" / id, root); !sub.empty()) return sub;
     const fs::path flat = root / "audio" / (id + ".gguf");
-    if (fs::is_regular_file(flat, ec)) return flat.string();
+    if (fs::is_regular_file(flat, ec) && is_contained_in(flat, root)) return flat.string();
     return {};
 }
 
@@ -62,11 +94,19 @@ AudioService::AudioService(std::shared_ptr<AudioBackend> backend, ServiceConfig 
 AudioResult<std::shared_ptr<AudioBackend>> AudioService::get_backend(const std::string& model_id) {
     std::lock_guard lk(mu_);
     AudioResult<std::shared_ptr<AudioBackend>> res;
+    if (!model_id.empty() && !is_valid_audio_model_id(model_id)) {
+        res.error = {AudioErrorKind::InvalidInput, "invalid_model", "Audio model identifier is invalid"};
+        return res;
+    }
     if (injected_) {
         res.value = injected_;
         return res;
     }
     const std::string effective_id = model_id.empty() ? cfg_.default_model : model_id;
+    if (!is_valid_audio_model_id(effective_id)) {
+        res.error = {AudioErrorKind::InvalidInput, "invalid_model", "Audio model identifier is invalid"};
+        return res;
+    }
     if (auto it = cache_.find(effective_id); it != cache_.end()) {
         res.value = it->second;
         return res;
@@ -77,17 +117,24 @@ AudioResult<std::shared_ptr<AudioBackend>> AudioService::get_backend(const std::
         if (!res.ok()) return res;
         lib_ = std::move(lib);
     }
-    const std::string asr_path = resolve_audio_model_path(effective_id, cfg_.models_dir);
+    const std::string asr_path = (!cfg_.asr_model_path.empty() && effective_id == cfg_.default_model)
+                                     ? cfg_.asr_model_path
+                                     : resolve_audio_model_path(effective_id, cfg_.models_dir);
     if (asr_path.empty()) {
         res.error = {AudioErrorKind::ModelMissing, "audio_runtime_missing",
-                     "Audio model '" + effective_id +
-                         "' is not installed yet. Run `tona setup` or place the GGUF under " +
-                         default_models_dir(cfg_.models_dir) + "/" + effective_id + "/."};
+                     "Audio model '" + effective_id + "' is not installed yet. Run `tona setup`."};
         return res;
     }
-    const std::string diar_path = resolve_audio_model_path(cfg_.diarization_model, cfg_.models_dir);
+    const std::string diar_path = !cfg_.diarization_model_path.empty()
+                                      ? cfg_.diarization_model_path
+                                      : resolve_audio_model_path(cfg_.diarization_model, cfg_.models_dir);
     auto backend = make_transcribe_backend(lib_, asr_path, diar_path);
+    if (cache_.size() >= kMaxCachedAudioBackends && !cache_order_.empty()) {
+        cache_.erase(cache_order_.front());
+        cache_order_.erase(cache_order_.begin());
+    }
     cache_[effective_id] = backend;
+    cache_order_.push_back(effective_id);
     res.value = std::move(backend);
     return res;
 }
@@ -96,6 +143,10 @@ AudioResult<TranscriptionResult> AudioService::transcribe_bytes(std::string_view
                                                                 const std::string& filename,
                                                                 const TranscribeRequest& req) {
     AudioResult<TranscriptionResult> res;
+    if (!req.model.empty() && !is_valid_audio_model_id(req.model)) {
+        res.error = {AudioErrorKind::InvalidInput, "invalid_model", "Audio model identifier is invalid"};
+        return res;
+    }
     if (audio_bytes.size() > kMaxUploadBytes) {
         res.error = {AudioErrorKind::PayloadTooLarge, "payload_too_large", "Audio file exceeds the 256 MB size limit"};
         return res;

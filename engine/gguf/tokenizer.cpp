@@ -327,9 +327,13 @@ void split_around(std::string_view text, const Frag& f, const std::string& st, i
     }
 }
 
-void read_bos(const Gguf& g, bool& add_bos, int32_t& bos) {
+void read_bos(const Gguf& g, size_t n_vocab, bool& add_bos, int32_t& bos) {
     add_bos = g.has("tokenizer.ggml.add_bos_token") && std::get<bool>(g.kv().at("tokenizer.ggml.add_bos_token").v);
-    if (g.has("tokenizer.ggml.bos_token_id")) bos = (int32_t)g.get_uint("tokenizer.ggml.bos_token_id");
+    if (g.has("tokenizer.ggml.bos_token_id")) {
+        const uint64_t raw = g.get_uint("tokenizer.ggml.bos_token_id");
+        if (raw >= n_vocab) throw std::runtime_error("Tokenizer: bos_token_id out of range");
+        bos = static_cast<int32_t>(raw);
+    }
     if (add_bos && bos < 0) throw std::runtime_error("Tokenizer: add_bos_token = true without bos_token_id");
 }
 
@@ -342,11 +346,11 @@ Tokenizer::Tokenizer(const Gguf& g) {
     const PreTokenizer& pt = pre_tokenizer_for(pre);
     split_ = pt.split;
     ignore_merges_ = pt.ignore_merges;
-    read_bos(g, add_bos_, bos_);
 
     tokens_ = string_array(g, "tokenizer.ggml.tokens");
     for (int64_t t : g.get_int_array("tokenizer.ggml.token_type")) types_.push_back((int32_t)t);
     if (types_.size() != tokens_.size()) throw std::runtime_error("Tokenizer: token_type does not match tokens");
+    read_bos(g, tokens_.size(), add_bos_, bos_);
     to_id_.reserve(tokens_.size());
     for (int32_t i = 0; i < (int32_t)tokens_.size(); i++) to_id_[tokens_[i]] = i;  // the last one wins, as in llama.cpp
 
@@ -364,7 +368,9 @@ Tokenizer::Tokenizer(const Gguf& g) {
         if (types_[i] == T_CONTROL || types_[i] == T_USER || types_[i] == T_UNKNOWN) special_.push_back(i);
     std::stable_sort(special_.begin(), special_.end(),
                      [&](int32_t a, int32_t b) { return tokens_[a].size() > tokens_[b].size(); });
-    eos_ = (int32_t)g.get_uint("tokenizer.ggml.eos_token_id");
+    const uint64_t raw_eos = g.get_uint("tokenizer.ggml.eos_token_id");
+    if (raw_eos >= tokens_.size()) throw std::runtime_error("Tokenizer: eos_token_id out of range");
+    eos_ = static_cast<int32_t>(raw_eos);
 }
 
 int32_t Tokenizer::find(const std::string& text) const {

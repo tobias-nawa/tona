@@ -40,6 +40,11 @@ void test_renderers() {
     const std::string spaced = in::render_desktop_entry("/home/my user/tona/bin/tona");
     EXPECT(spaced.contains("Exec=\"/home/my user/tona/bin/tona\" app\n"));
 
+    // CR/LF must be stripped and % field codes doubled per FreeDesktop Desktop Entry spec
+    const std::string injected = in::render_desktop_entry("/home/user/100%u\nExec=evil\r/tona");
+    EXPECT(injected.contains("Exec=/home/user/100%%uExec=evil/tona app\n"));
+    EXPECT(!injected.contains("\nExec=evil"));
+
     const std::string plist = in::render_macos_info_plist();
     EXPECT(plist.contains("<key>CFBundleName</key>\n  <string>tona</string>"));
     EXPECT(plist.contains("<key>CFBundleDisplayName</key>\n  <string>tona</string>"));

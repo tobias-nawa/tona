@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <limits>
 #include <utility>
 
 #ifdef _WIN32
@@ -153,10 +154,11 @@ bool verify_abi_sizes(const TranscribeLibrary& lib, bool check_diarize) {
 
 AudioError load_model_handle(const TranscribeLibrary& lib, const std::string& model_path, int backend, const char* role,
                              abi::Model*& out_model) {
-    if (model_path.empty() || !fs::is_regular_file(model_path)) {
+    std::error_code ec;
+    if (model_path.empty() || !fs::is_regular_file(model_path, ec)) {
         return {AudioErrorKind::ModelMissing, "audio_model_missing",
-                std::string("Audio ") + role + " model not found (" + model_path +
-                    "). Install audio models via `tona setup` or set TONA_AUDIO_MODEL."};
+                std::string("Audio ") + role +
+                    " model not found. Install audio models via `tona setup` or set TONA_AUDIO_MODEL."};
     }
     abi::ModelLoadParams mp{};
     lib.model_load_params_init(&mp);
@@ -165,7 +167,7 @@ AudioError load_model_handle(const TranscribeLibrary& lib, const std::string& mo
     if (mst != abi::kOk || !out_model) {
         out_model = nullptr;
         return {AudioErrorKind::InferenceFailed, "audio_model_load_failed",
-                "Failed to load audio model " + model_path + ": " + status_text(lib, mst)};
+                std::string("Failed to load audio ") + role + " model: " + status_text(lib, mst)};
     }
     return {};
 }
@@ -254,6 +256,11 @@ public:
                                                 const TranscribeRequest& req) override {
         std::lock_guard lk(mu_);
         AudioResult<TranscriptionResult> res;
+        if (pcm16k.size() > static_cast<size_t>(std::numeric_limits<int>::max())) {
+            res.error = {AudioErrorKind::PayloadTooLarge, "audio_too_long",
+                         "Audio sample count exceeds maximum supported size"};
+            return res;
+        }
         const int backend = select_transcribe_backend(pcm16k.size());
         res.error = ensure_asr_loaded(asr_, asr_path_, backend);
         if (!res.ok()) return res;
@@ -279,6 +286,11 @@ public:
     AudioResult<std::vector<SpeakerSpan>> diarize(const std::vector<float>& pcm16k, int /*max_speakers*/) override {
         std::lock_guard lk(mu_);
         AudioResult<std::vector<SpeakerSpan>> res;
+        if (pcm16k.size() > static_cast<size_t>(std::numeric_limits<int>::max())) {
+            res.error = {AudioErrorKind::PayloadTooLarge, "audio_too_long",
+                         "Audio sample count exceeds maximum supported size"};
+            return res;
+        }
         // Nemotron-3-Diarization (~109 MB) runs at 26x+ RT on 1 CPU thread without touching LLM VRAM.
         res.error = ensure_diarize_loaded(diar_, diar_path_, abi::kBackendCpu);
         if (!res.ok()) return res;

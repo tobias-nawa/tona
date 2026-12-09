@@ -36,11 +36,18 @@ std::string env_or_empty(const char* name) {
 }
 
 std::string escape_desktop_exec_arg(std::string_view arg) {
-    // FreeDesktop Desktop Entry Specification: quote arguments containing reserved characters or spaces.
-    constexpr std::string_view kReserved = " \t\n\"'\\><~|&;$*?#()`";
-    if (arg.find_first_of(kReserved) == std::string_view::npos && !arg.empty()) return std::string(arg);
-    std::string out = "\"";
+    // FreeDesktop Desktop Entry Specification: strip CR/LF, escape % field codes, and quote reserved characters.
+    std::string clean;
+    clean.reserve(arg.size());
     for (const char c : arg) {
+        if (c == '\r' || c == '\n') continue;
+        if (c == '%') clean.push_back('%');
+        clean.push_back(c);
+    }
+    constexpr std::string_view kReserved = " \t\"'\\><~|&;$*?#()`";
+    if (clean.find_first_of(kReserved) == std::string_view::npos && !clean.empty()) return clean;
+    std::string out = "\"";
+    for (const char c : clean) {
         if (c == '"' || c == '\\' || c == '$' || c == '`') out.push_back('\\');
         out.push_back(c);
     }

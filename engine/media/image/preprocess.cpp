@@ -94,15 +94,25 @@ std::vector<uint8_t> pass_v(const std::vector<uint8_t>& src, int w, int out_h, c
 Plan plan_image(int w, int h, const TowerDims& d, const Budget& b) {
     if (w <= 0 || h <= 0) throw std::invalid_argument("image has no pixels");
     const int align = d.patch * d.merge, cell = align * align;
-    const int max_px = b.max_tokens * cell, min_px = b.min_tokens * cell;
+    const int64_t max_px = int64_t(b.max_tokens) * cell, min_px = int64_t(b.min_tokens) * cell;
     if (b.max_tokens < 1 || b.min_tokens < 1 || max_px < min_px) throw std::invalid_argument("bad image token budget");
     int wb = std::max(align, round_by(float(w), align)), hb = std::max(align, round_by(float(h), align));
     if (int64_t(hb) * wb > max_px) {
-        const float beta = std::sqrt(float(h) * float(w) / float(max_px));
+        const float beta = std::max(1.0f, std::sqrt(float(hb) * float(wb) / float(max_px)));
         hb = std::max(align, floor_by(float(h) / beta, align)), wb = std::max(align, floor_by(float(w) / beta, align));
     } else if (int64_t(hb) * wb < min_px) {
         const float beta = std::sqrt(float(min_px) / (float(h) * float(w)));
         hb = ceil_by(float(h) * beta, align), wb = ceil_by(float(w) * beta, align);
+    }
+    // Enforce hb * wb <= max_px even for extreme aspect ratios where one side clamped up to align.
+    if (int64_t(hb) * wb > max_px) {
+        if (wb >= hb) {
+            wb = std::max(align, static_cast<int>((max_px / hb) / align) * align);
+            if (int64_t(hb) * wb > max_px) hb = std::max(align, static_cast<int>((max_px / wb) / align) * align);
+        } else {
+            hb = std::max(align, static_cast<int>((max_px / wb) / align) * align);
+            if (int64_t(hb) * wb > max_px) wb = std::max(align, static_cast<int>((max_px / hb) / align) * align);
+        }
     }
     Plan p;
     p.px_w = wb, p.px_h = hb, p.grid_w = wb / d.patch, p.grid_h = hb / d.patch;
