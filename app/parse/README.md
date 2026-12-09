@@ -27,8 +27,9 @@ an inflation above 200 to 1 refused. A limit that is hit ends the read; the resu
   descriptors above 2 closed, resource limits (data 2 GiB, CPU 50 s, no file writes, no core dumps), Landlock (no file
   system, no TCP or UDP bind or connect), and seccomp (an allow-list; opening files fails with `EPERM`, sockets, exec,
   ptrace and the like kill the process; threads yes, processes no; no executable mappings).
-- **macOS (`sandbox_darwin.go`):** POSIX `setrlimit` caps (data 2 GiB, address space 16 GiB, CPU 50/55 s, file writes 0,
-  core dumps 0, open descriptors 64) and cleared environment variables, paired with strict stdio-only CLI confinement.
+- **macOS (`sandbox_darwin.go`):** POSIX `setrlimit` caps (CPU 50/55 s, file writes 0, core dumps 0, open descriptors
+  64), Go `debug.SetMemoryLimit` (2 GiB ceiling; XNU rejects `RLIMIT_DATA`/`RLIMIT_AS` on arm64), and cleared
+  environment variables, paired with strict stdio-only CLI confinement.
 - **Windows (`sandbox_windows.go`):** Win32 Job Object capping committed memory (2 GiB), user CPU time (55 s), and
   active processes (1, preventing child spawns) with kill-on-close, die-on-unhandled-exception, UI restrictions, error
   dialog suppression, and cleared environment variables.

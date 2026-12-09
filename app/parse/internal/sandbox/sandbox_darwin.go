@@ -3,8 +3,10 @@
 //go:build darwin
 
 // Package sandbox applies macOS process restrictions for tona-parse before any untrusted document bytes are read:
-//   - enforces POSIX setrlimit caps on data, virtual address space, CPU time, file writes (0), core dumps (0),
-//     and open file descriptors;
+//   - enforces POSIX setrlimit caps on CPU time (50/55 s), file writes (0), core dumps (0), and open descriptors
+//     (at most 64);
+//   - enforces the Go heap memory ceiling via runtime/debug.SetMemoryLimit (macOS arm64 XNU returns EINVAL for
+//     setrlimit on RLIMIT_DATA and RLIMIT_AS because of Mach VM and dyld shared cache reservations);
 //   - clears all inherited environment variables.
 //
 // Seatbelt sandbox_init is intentionally not used because Apple deprecated the public API (macos 10.8) and
@@ -15,15 +17,15 @@ package sandbox
 import (
 	"fmt"
 	"os"
+	"runtime/debug"
 	"sync"
 	"syscall"
 )
 
 const (
-	// Resource caps match sandbox_linux.c: 2 GiB data cap, 16 GiB address-space roof, 50/55 s CPU backstop,
-	// 0-byte file writes and core dumps, and at most 64 open file descriptors.
-	limitData    uint64 = 2 << 30
-	limitAS      uint64 = 16 << 30
+	// Resource caps match sandbox_linux.c: 2 GiB memory ceiling, 50/55 s CPU backstop, 0-byte file writes and core
+	// dumps, and at most 64 open file descriptors.
+	limitData    int64  = 2 << 30
 	limitCPUSoft uint64 = 50
 	limitCPUHard uint64 = 55
 	limitNoFile  uint64 = 64
@@ -35,7 +37,7 @@ var (
 	status    = "none"
 )
 
-// Apply enforces macOS resource limits and clears the environment.
+// Apply enforces macOS resource limits, sets the Go memory limit, and clears the environment.
 // Any failure terminates the process with exit code 3 before untrusted input is read.
 func Apply() {
 	applyOnce.Do(func() {
@@ -47,8 +49,6 @@ func Apply() {
 			{syscall.RLIMIT_CORE, 0, 0},
 			{syscall.RLIMIT_FSIZE, 0, 0},
 			{syscall.RLIMIT_CPU, limitCPUSoft, limitCPUHard},
-			{syscall.RLIMIT_DATA, limitData, limitData},
-			{syscall.RLIMIT_AS, limitAS, limitAS},
 			{syscall.RLIMIT_NOFILE, limitNoFile, limitNoFile},
 		}
 		for _, lim := range limits {
@@ -57,6 +57,7 @@ func Apply() {
 				os.Exit(exitSandbox)
 			}
 		}
+		debug.SetMemoryLimit(limitData)
 		os.Clearenv()
 		status = "rlimit+stdio"
 	})
