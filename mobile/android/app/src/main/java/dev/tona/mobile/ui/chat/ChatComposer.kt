@@ -112,19 +112,20 @@ internal fun ChatComposer(
                     modifier = Modifier.size(20.dp),
                 )
             }
+            val canSend = enabled && value.isNotBlank()
             Box(
                 modifier = Modifier
                     .size(36.dp)
                     .testTag(TestTags.CHAT_SEND_BUTTON)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(if (enabled) colors.cta else colors.surface)
-                    .clickable(enabled = enabled, onClick = onSend),
+                    .background(if (canSend) colors.cta else colors.surface)
+                    .clickable(enabled = canSend, onClick = onSend),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Icons.Outlined.ArrowUpward,
                     contentDescription = stringResource(R.string.send),
-                    tint = if (enabled) colors.ctaInk else colors.muted,
+                    tint = if (canSend) colors.ctaInk else colors.faint,
                     modifier = Modifier.size(18.dp),
                 )
             }

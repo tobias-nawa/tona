@@ -21,8 +21,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
-import androidx.compose.material.icons.automirrored.outlined.ViewSidebar
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -174,14 +175,23 @@ private fun CitedParagraph(
                         tag = seg.docId,
                         styles = TextLinkStyles(
                             style = SpanStyle(
-                                color = colors.accent,
-                                fontWeight = FontWeight.Medium,
+                                color = colors.inkSoft,
+                                fontWeight = FontWeight.Normal,
                                 textDecoration = TextDecoration.Underline,
                             ),
                         ),
                         linkInteractionListener = { onOpenDocument(seg.docId) },
                     )
-                    withLink(link) { append("${seg.label} [${seg.index}]") }
+                    withLink(link) {
+                        append(seg.label)
+                        withStyle(
+                            SpanStyle(
+                                color = colors.muted,
+                                fontSize = 12.sp,
+                                textDecoration = TextDecoration.None,
+                            ),
+                        ) { append(" [${seg.index}]") }
+                    }
                 }
             }
         }
@@ -204,26 +214,26 @@ private fun SourcesStrip(
             text = stringResource(R.string.sources_label),
             color = colors.muted,
             fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
+            fontWeight = FontWeight.Normal,
             modifier = Modifier.padding(top = 4.dp, end = 2.dp),
         )
         sources.forEach { src ->
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(colors.surface)
+                    .clip(RoundedCornerShape(6.dp))
+                    .border(1.dp, colors.lineSubtle, RoundedCornerShape(6.dp))
                     .clickable { onOpenDocument(src.docId) }
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Description,
                     contentDescription = null,
-                    tint = colors.inkSoft,
-                    modifier = Modifier.size(13.dp),
+                    tint = colors.muted,
+                    modifier = Modifier.size(12.dp),
                 )
-                Text(text = src.label, color = colors.inkSoft, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Text(text = src.label, color = colors.muted, fontSize = 12.sp, fontWeight = FontWeight.Normal)
             }
         }
     }
@@ -239,25 +249,24 @@ private fun CanvasInlineCue(widgetCount: Int, onOpenCanvas: () -> Unit) {
     }
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(colors.subpane)
+            .clip(RoundedCornerShape(6.dp))
             .clickable(onClick = onOpenCanvas)
-            .padding(horizontal = 10.dp, vertical = 7.dp),
+            .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Icon(
-            imageVector = Icons.AutoMirrored.Outlined.ViewSidebar,
+            imageVector = Icons.Outlined.GridView,
             contentDescription = null,
-            tint = colors.accent,
-            modifier = Modifier.size(14.dp),
+            tint = colors.muted,
+            modifier = Modifier.size(13.dp),
         )
-        Text(text = cueText, color = colors.accent, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+        Text(text = cueText, color = colors.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
         Icon(
-            imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
             contentDescription = null,
-            tint = colors.accent,
-            modifier = Modifier.size(14.dp),
+            tint = colors.muted,
+            modifier = Modifier.size(15.dp),
         )
     }
 }

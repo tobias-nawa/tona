@@ -20,8 +20,8 @@
     <string name="connect">Verbinden</string>
     <string name="server_url_placeholder">http://192.168.1.50:8667</string>
 
-    <string name="demo_banner">Offline-Demomodus · Nur Beispieldaten</string>
-    <string name="connect_server">Server verbinden</string>
+    <string name="demo_banner">Demomodus</string>
+    <string name="connect_server">Verbinden</string>
 
     <string name="sync_status_synced">Synchronisiert</string>
     <string name="sync_status_syncing">Synchronisiert…</string>
