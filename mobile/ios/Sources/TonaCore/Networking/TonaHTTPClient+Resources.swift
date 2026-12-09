@@ -7,6 +7,39 @@ import FoundationNetworking
 #endif
 
 extension TonaHTTPClient {
+    public static func sanitizeMultipartFilename(_ raw: String, fallback: String = "dictation.wav") -> String {
+        let stripped = raw.unicodeScalars.filter { scalar in
+            let v = scalar.value
+            if v < 0x20 || v == 0x7F { return false }
+            if scalar == "\"" || scalar == "/" || scalar == "\\" { return false }
+            return true
+        }
+        let cleaned = String(String.UnicodeScalarView(stripped)).trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.isEmpty ? fallback : cleaned
+    }
+
+    public static func sanitizeLanguageCode(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.count <= 16 else { return nil }
+        let parts = trimmed.split(separator: "-", omittingEmptySubsequences: false)
+        guard let primary = parts.first, (2...3).contains(primary.count),
+              primary.unicodeScalars.allSatisfy({ ($0.value >= 65 && $0.value <= 90) || ($0.value >= 97 && $0.value <= 122) }) else {
+            return nil
+        }
+        for subtag in parts.dropFirst() {
+            guard (2...8).contains(subtag.count),
+                  subtag.unicodeScalars.allSatisfy({
+                      ($0.value >= 48 && $0.value <= 57)
+                          || ($0.value >= 65 && $0.value <= 90)
+                          || ($0.value >= 97 && $0.value <= 122)
+                  }) else {
+                return nil
+            }
+        }
+        return trimmed
+    }
+
     public func listCanvasWidgets(chatID: String) async throws -> [CanvasWidget] {
         struct CanvasResp: Decodable { let widgets: [CanvasWidget]? }
         let req = makeRequest(path: "/api/chats/\(escapePath(chatID))/canvas", method: "GET")
@@ -93,7 +126,7 @@ extension TonaHTTPClient {
     }
 
     public func uploadDocument(filename: String, data: Data) async throws -> TonaDocument {
-        let safeName = filename.isEmpty ? "scan.pdf" : filename
+        let safeName = Self.sanitizeMultipartFilename(filename, fallback: "scan.pdf")
         var req = makeRequest(
             path: "/api/documents",
             method: "POST",
@@ -216,7 +249,7 @@ extension TonaHTTPClient {
         return try TonaJSONCoding.makeDecoder().decode(AudioTranscript.self, from: data)
     }
 
-    private func buildMultipartAudio(
+    internal func buildMultipartAudio(
         boundary: String,
         data: Data,
         filename: String,
@@ -228,7 +261,7 @@ extension TonaHTTPClient {
                 body.append(encoded)
             }
         }
-        let safeName = filename.isEmpty ? "dictation.wav" : filename
+        let safeName = Self.sanitizeMultipartFilename(filename, fallback: "dictation.wav")
         append("--\(boundary)\r\n")
         append("Content-Disposition: form-data; name=\"file\"; filename=\"\(safeName)\"\r\n")
         append("Content-Type: audio/wav\r\n\r\n")
@@ -237,10 +270,10 @@ extension TonaHTTPClient {
         append("--\(boundary)\r\n")
         append("Content-Disposition: form-data; name=\"response_format\"\r\n\r\n")
         append("verbose_json\r\n")
-        if let language, !language.isEmpty {
+        if let safeLang = Self.sanitizeLanguageCode(language) {
             append("--\(boundary)\r\n")
             append("Content-Disposition: form-data; name=\"language\"\r\n\r\n")
-            append("\(language)\r\n")
+            append("\(safeLang)\r\n")
         }
         append("--\(boundary)--\r\n")
         return body

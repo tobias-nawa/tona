@@ -9,6 +9,8 @@ public struct DocumentScannerView: View {
     public let onCompletedPDF: (Data) -> Void
     public let onCancel: () -> Void
 
+    @EnvironmentObject private var appState: AppState
+
     public var body: some View {
         if VNDocumentCameraViewController.isSupported {
             VisionKitScannerRepresentable(onCompletedPDF: onCompletedPDF, onCancel: onCancel)
@@ -18,11 +20,11 @@ public struct DocumentScannerView: View {
                 Image(systemName: "doc.viewfinder")
                     .font(.system(size: 36))
                     .foregroundStyle(TonaPalette.dark.accent)
-                Text("VisionKit document scanner requires a camera-equipped iPhone or iPad.")
+                Text(appState.t("docs.scannerUnavailable"))
                     .font(.system(size: 14))
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 32)
-                Button("Close", action: onCancel)
+                Button(appState.t("common.close"), action: onCancel)
                     .buttonStyle(TonaPrimaryButtonStyle())
             }
         }

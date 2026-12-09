@@ -47,6 +47,10 @@ public struct TodoItem: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var sourceRef: String?
     public var sourceLabel: String?
     public var excerpt: String?
+    public var sortKey: String?
+    public var fieldClocks: [String: String]?
+    public var deletedAt: Date?
+    public var syncRev: Int64?
 
     enum CodingKeys: String, CodingKey {
         case id, title, done, subtasks, excerpt
@@ -57,6 +61,10 @@ public struct TodoItem: Codable, Equatable, Hashable, Identifiable, Sendable {
         case sourceKind = "source_kind"
         case sourceRef = "source_ref"
         case sourceLabel = "source_label"
+        case sortKey = "sort_key"
+        case fieldClocks = "field_clocks"
+        case deletedAt = "deleted_at"
+        case syncRev = "sync_rev"
     }
 
     public init(
@@ -65,7 +73,11 @@ public struct TodoItem: Codable, Equatable, Hashable, Identifiable, Sendable {
         dueBucket: String = "today",
         dueLabel: String? = nil,
         listName: String? = nil,
-        subtasks: [TodoSubtask] = []
+        subtasks: [TodoSubtask] = [],
+        sortKey: String? = nil,
+        fieldClocks: [String: String]? = nil,
+        deletedAt: Date? = nil,
+        syncRev: Int64? = nil
     ) {
         self.id = id
         self.title = title
@@ -79,6 +91,45 @@ public struct TodoItem: Codable, Equatable, Hashable, Identifiable, Sendable {
         self.sourceRef = nil
         self.sourceLabel = nil
         self.excerpt = nil
+        self.sortKey = sortKey
+        self.fieldClocks = fieldClocks
+        self.deletedAt = deletedAt
+        self.syncRev = syncRev
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decode(String.self, forKey: .id)
+        self.title = try container.decodeIfPresent(String.self, forKey: .title) ?? ""
+        self.dueDate = try container.decodeIfPresent(String.self, forKey: .dueDate)
+        self.dueBucket = try container.decodeIfPresent(String.self, forKey: .dueBucket) ?? "today"
+        self.dueLabel = try container.decodeIfPresent(String.self, forKey: .dueLabel)
+        self.listName = try container.decodeIfPresent(String.self, forKey: .listName)
+        self.done = try container.decodeIfPresent(Bool.self, forKey: .done) ?? false
+        self.subtasks = try container.decodeIfPresent([TodoSubtask].self, forKey: .subtasks) ?? []
+        self.sourceKind = try container.decodeIfPresent(String.self, forKey: .sourceKind) ?? "manual"
+        self.sourceRef = try container.decodeIfPresent(String.self, forKey: .sourceRef)
+        self.sourceLabel = try container.decodeIfPresent(String.self, forKey: .sourceLabel)
+        self.excerpt = try container.decodeIfPresent(String.self, forKey: .excerpt)
+        self.sortKey = try container.decodeIfPresent(String.self, forKey: .sortKey)
+        if let stringClocks = try? container.decodeIfPresent([String: String].self, forKey: .fieldClocks) {
+            self.fieldClocks = stringClocks
+        } else if let intClocks = try? container.decodeIfPresent([String: Int64].self, forKey: .fieldClocks) {
+            self.fieldClocks = intClocks.mapValues { String($0) }
+        } else {
+            self.fieldClocks = nil
+        }
+        if let rawDeleted = try? container.decodeIfPresent(String.self, forKey: .deletedAt),
+           rawDeleted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            self.deletedAt = nil
+        } else {
+            self.deletedAt = try? container.decodeIfPresent(Date.self, forKey: .deletedAt)
+        }
+        self.syncRev = try container.decodeIfPresent(Int64.self, forKey: .syncRev)
+    }
+
+    public var isDeleted: Bool {
+        deletedAt != nil
     }
 
     public func withSource(_ source: TodoSource, dueDate: String? = nil) -> TodoItem {
@@ -141,12 +192,14 @@ public struct TodoUpdateRequest: Codable, Equatable, Sendable {
     public var listName: String?
     public var done: Bool?
     public var subtasks: [TodoSubtask]?
+    public var sortKey: String?
 
     enum CodingKeys: String, CodingKey {
         case title, done, subtasks
         case dueDate = "due_date"
         case dueBucket = "due_bucket"
         case listName = "list_name"
+        case sortKey = "sort_key"
     }
 
     public init(
@@ -155,7 +208,8 @@ public struct TodoUpdateRequest: Codable, Equatable, Sendable {
         dueBucket: String? = nil,
         listName: String? = nil,
         done: Bool? = nil,
-        subtasks: [TodoSubtask]? = nil
+        subtasks: [TodoSubtask]? = nil,
+        sortKey: String? = nil
     ) {
         self.title = title
         self.dueDate = dueDate
@@ -163,5 +217,6 @@ public struct TodoUpdateRequest: Codable, Equatable, Sendable {
         self.listName = listName
         self.done = done
         self.subtasks = subtasks
+        self.sortKey = sortKey
     }
 }

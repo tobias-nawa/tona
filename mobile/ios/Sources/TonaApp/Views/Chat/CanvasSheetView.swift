@@ -41,6 +41,7 @@ public struct CanvasSheetView: View {
                         .frame(width: 44, height: 44)
                 }
                 .accessibilityLabel(appState.t("common.close"))
+                .accessibilityIdentifier("canvas.closeButton")
             }
             .padding(.leading, 16)
             .padding(.trailing, 8)
@@ -67,6 +68,8 @@ public struct CanvasSheetView: View {
             }
         }
         .background(palette.shell.ignoresSafeArea())
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("canvas.sheet")
     }
 
     @ViewBuilder
@@ -76,7 +79,7 @@ public struct CanvasSheetView: View {
             ChartWidgetCard(widget: widget)
         case "calculator":
             CalculatorWidgetCard(widget: widget) { expr in
-                Task { await chatVM.evaluateCalculator(widgetID: widget.id, expression: expr) }
+                Task { await chatVM.evaluateCalculator(widgetID: widget.id, expression: expr, isOnline: appState.isHostReachable) }
             } onCopy: { val in
                 UIPasteboard.general.string = val
                 appState.showToast("\(appState.t("common.copied")): \(val)")

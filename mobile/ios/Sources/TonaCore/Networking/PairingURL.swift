@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 public struct ParsedPairingLink: Equatable, Sendable {
     public let baseURL: URL
@@ -17,12 +20,46 @@ public struct ParsedPairingLink: Equatable, Sendable {
     }
 }
 
+public struct PendingPairingRequest: Equatable, Identifiable, Sendable {
+    public let id: String
+    public let rawURL: String
+    public let parsed: ParsedPairingLink
+    public let replacesExistingHost: String?
+
+    public init(
+        id: String = UUIDv7.generate(),
+        rawURL: String,
+        parsed: ParsedPairingLink,
+        replacesExistingHost: String? = nil
+    ) {
+        self.id = id
+        self.rawURL = rawURL
+        self.parsed = parsed
+        self.replacesExistingHost = replacesExistingHost
+    }
+
+    public var targetHost: String {
+        guard let host = parsed.baseURL.host else { return parsed.baseURL.absoluteString }
+        if let port = parsed.baseURL.port, port != 80, port != 443 {
+            return "\(host):\(port)"
+        }
+        return host
+    }
+
+    public var targetScheme: String {
+        (parsed.baseURL.scheme ?? "http").uppercased()
+    }
+}
+
 public enum PairingURLError: Error, Equatable, LocalizedError, Sendable {
     case emptyInput
     case invalidURL
     case unsupportedScheme
     case missingHost
     case invalidToken
+    case missingToken
+    case appLocked
+    case unverifiedSession
 
     public var errorDescription: String? {
         switch self {
@@ -31,11 +68,76 @@ public enum PairingURLError: Error, Equatable, LocalizedError, Sendable {
         case .unsupportedScheme: return "Only http and https server URLs are supported."
         case .missingHost: return "The server URL must include a host name or IP address."
         case .invalidToken: return "The pairing token format is not valid."
+        case .missingToken: return "A valid pairing token is required to pair with a host."
+        case .appLocked: return "Unlock tona before reviewing a pairing link."
+        case .unverifiedSession: return "Host session could not be verified. Scan a fresh pairing QR code."
         }
     }
 }
 
-public enum PairingURLParser {
+/// Security policy guarding deep-link pairing and preventing unverified tokenless session persistence.
+public enum PairingPolicy: Sendable {
+    public static func stageDeepLink(
+        _ rawURL: String,
+        isLocked: Bool,
+        existingSession: PairedSession?
+    ) throws -> PendingPairingRequest {
+        guard !isLocked else {
+            throw PairingURLError.appLocked
+        }
+        let parsed = try PairingURLParser.parse(rawURL)
+        guard let token = parsed.token, !token.isEmpty else {
+            throw PairingURLError.missingToken
+        }
+        let existingHost: String? = existingSession.map { session in
+            let host = session.baseURL.host ?? session.serverName
+            if let port = session.baseURL.port, port != 80, port != 443 {
+                return "\(host):\(port)"
+            }
+            return host
+        }
+        return PendingPairingRequest(
+            rawURL: rawURL,
+            parsed: parsed,
+            replacesExistingHost: existingHost
+        )
+    }
+
+    public static func pairVerified(
+        rawURL: String,
+        serverName: String? = nil,
+        sessionStore: SessionStoreProtocol,
+        urlSession: URLSession? = nil
+    ) async throws -> PairedSession {
+        let parsed = try PairingURLParser.parse(rawURL)
+        if let token = parsed.token, !token.isEmpty {
+            let session = try await TonaHTTPClient.pair(
+                link: parsed,
+                serverName: serverName,
+                urlSession: urlSession
+            )
+            try sessionStore.save(session)
+            return session
+        }
+
+        // Reject unverified tokenless manual URLs unless the host explicitly confirms an open session.
+        let candidate = PairedSession(
+            serverName: serverName?.isEmpty == false ? serverName! : (parsed.baseURL.host ?? "Tona Host"),
+            baseURL: parsed.baseURL,
+            cookieHeader: "",
+            transport: parsed.transport
+        )
+        let probeClient = TonaHTTPClient(pairedSession: candidate, urlSession: urlSession)
+        let verified = (try? await probeClient.verifySession()) ?? false
+        guard verified else {
+            throw PairingURLError.unverifiedSession
+        }
+        try sessionStore.save(candidate)
+        return candidate
+    }
+}
+
+public enum PairingURLParser: Sendable {
     public static func parse(_ rawInput: String) throws -> ParsedPairingLink {
         let trimmed = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw PairingURLError.emptyInput }

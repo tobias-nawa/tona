@@ -66,13 +66,31 @@ targets:
       - package: TonaCore
         product: TonaCore
 
+  TonaAppUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: Tests/TonaAppUITests
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ai.tona.mobile.uitests
+        PRODUCT_NAME: TonaAppUITests
+        TEST_TARGET_NAME: TonaApp
+        GENERATE_INFOPLIST_FILE: "YES"
+    dependencies:
+      - target: TonaApp
+
 schemes:
   TonaApp:
     build:
       targets:
         TonaApp: all
         TonaShareExtension: all
+        TonaAppUITests: [test]
     run:
       config: Debug
     test:
       config: Debug
+      targets:
+        - name: TonaAppUITests

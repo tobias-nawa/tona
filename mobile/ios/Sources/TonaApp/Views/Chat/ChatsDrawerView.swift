@@ -56,7 +56,7 @@ public struct ChatsDrawerView: View {
 
                     Button {
                         chatVM.startNewChat()
-                        appState.showToast("Started a new chat")
+                        appState.showToast(appState.t("chat.newChatToast"))
                     } label: {
                         HStack(spacing: 10) {
                             Image(systemName: "plus")
@@ -79,6 +79,7 @@ public struct ChatsDrawerView: View {
                     .buttonStyle(.plain)
                     .padding(.horizontal, 12)
                     .padding(.bottom, 8)
+                    .accessibilityIdentifier("chat.newChatButton")
 
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 2) {
@@ -132,7 +133,7 @@ public struct ChatsDrawerView: View {
     private func threadRow(_ item: ChatMeta, palette: TonaPalette) -> some View {
         let isActive = chatVM.activeChat?.id == item.id
         return Button {
-            Task { await chatVM.selectChat(id: item.id) }
+            Task { await chatVM.selectChat(id: item.id, isOnline: appState.isHostReachable || appState.isDemoMode) }
         } label: {
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title)
@@ -150,5 +151,6 @@ public struct ChatsDrawerView: View {
             .clipShape(RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous))
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("chat.thread.\(item.id)")
     }
 }

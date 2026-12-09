@@ -6,9 +6,30 @@ import Foundation
 import FoundationNetworking
 #endif
 
+/// Blocks all HTTP redirects so manually attached session cookies cannot leak cross-origin.
+public final class NoRedirectSessionDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    public override init() {
+        super.init()
+    }
+
+    public func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
+    }
+}
+
 public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
     public let isDemoMode: Bool = false
     public let serverEndpoint: ServerEndpoint
+
+    private static let pathSegmentAllowed = CharacterSet(
+        charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
+    )
 
     private let pairedSession: PairedSession
     private let urlSession: URLSession
@@ -16,9 +37,26 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
     private let decoder: JSONDecoder
     private let encoder: JSONEncoder
 
-    public init(pairedSession: PairedSession, urlSession: URLSession = .shared) {
+    public static func makeHardenedConfiguration(protocolClasses: [AnyClass]? = nil) -> URLSessionConfiguration {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpCookieStorage = nil
+        config.httpShouldSetCookies = false
+        config.httpCookieAcceptPolicy = .never
+        config.urlCache = nil
+        if let protocolClasses {
+            config.protocolClasses = protocolClasses
+        }
+        return config
+    }
+
+    public static func makeHardenedSession(protocolClasses: [AnyClass]? = nil) -> URLSession {
+        let config = makeHardenedConfiguration(protocolClasses: protocolClasses)
+        return URLSession(configuration: config, delegate: NoRedirectSessionDelegate(), delegateQueue: nil)
+    }
+
+    public init(pairedSession: PairedSession, urlSession: URLSession? = nil) {
         self.pairedSession = pairedSession
-        self.urlSession = urlSession
+        self.urlSession = urlSession ?? Self.makeHardenedSession()
         self.origin = PairingURLParser.originString(for: pairedSession.baseURL)
         self.serverEndpoint = ServerEndpoint(
             name: pairedSession.serverName,
@@ -32,34 +70,47 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
     public static func pair(
         link: ParsedPairingLink,
         serverName: String? = nil,
-        urlSession: URLSession = .shared
+        urlSession: URLSession? = nil
     ) async throws -> PairedSession {
         guard let token = link.token, !token.isEmpty else {
             throw PairingURLError.invalidToken
         }
+        let sessionToUse = urlSession ?? makeHardenedSession()
         let endpoint = link.baseURL.appendingPathComponent("api/session")
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
+        request.httpShouldHandleCookies = false
         request.setValue("1", forHTTPHeaderField: "X-Tona-App")
         request.setValue(link.origin, forHTTPHeaderField: "Origin")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: ["token": token])
 
-        let (data, response) = try await urlSession.data(for: request)
+        let (data, response) = try await sessionToUse.data(for: request)
         guard let http = response as? HTTPURLResponse else {
             throw TonaAPIError(statusCode: 0, code: "network", message: "Invalid server response.")
+        }
+        if (300...399).contains(http.statusCode) {
+            throw TonaAPIError(
+                statusCode: http.statusCode,
+                code: "redirect_blocked",
+                message: "HTTP redirects are blocked during pairing."
+            )
         }
         guard (200...299).contains(http.statusCode) else {
             throw TonaAPIError.decode(statusCode: http.statusCode, data: data)
         }
         let cookie = extractCookie(from: http, url: endpoint) ?? ""
-        let resolvedName = serverName?.isEmpty == false ? serverName! : (link.baseURL.host ?? "Tona Server")
+        let resolvedName = serverName?.isEmpty == false ? serverName! : (link.baseURL.host ?? "Tona Host")
         return PairedSession(
             serverName: resolvedName,
             baseURL: link.baseURL,
             cookieHeader: cookie,
             transport: link.transport
         )
+    }
+
+    public static func escapePathSegment(_ segment: String) -> String {
+        segment.addingPercentEncoding(withAllowedCharacters: pathSegmentAllowed) ?? ""
     }
 
     public func verifySession() async throws -> Bool {
@@ -148,12 +199,13 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
 
     internal func makeRequest(path: String, method: String, queryItems: [URLQueryItem] = []) -> URLRequest {
         var components = URLComponents(url: pairedSession.baseURL, resolvingAgainstBaseURL: false)!
-        components.path = path
+        components.percentEncodedPath = path
         if !queryItems.isEmpty {
             components.queryItems = queryItems
         }
         var request = URLRequest(url: components.url ?? pairedSession.baseURL)
         request.httpMethod = method
+        request.httpShouldHandleCookies = false
         request.setValue("1", forHTTPHeaderField: "X-Tona-App")
         if method != "GET" && method != "HEAD" {
             request.setValue(origin, forHTTPHeaderField: "Origin")
@@ -186,13 +238,20 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
     }
 
     internal func ensureSuccess(http: HTTPURLResponse, data: Data) throws {
+        if (300...399).contains(http.statusCode) {
+            throw TonaAPIError(
+                statusCode: http.statusCode,
+                code: "redirect_blocked",
+                message: "HTTP redirects are blocked to protect session credentials."
+            )
+        }
         guard (200...299).contains(http.statusCode) else {
             throw TonaAPIError.decode(statusCode: http.statusCode, data: data)
         }
     }
 
     internal func escapePath(_ segment: String) -> String {
-        segment.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? segment
+        Self.escapePathSegment(segment)
     }
 
     private func runSSEStream(
@@ -216,6 +275,13 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
         let (bytes, response) = try await urlSession.bytes(for: request)
         guard let http = response as? HTTPURLResponse else {
             throw TonaAPIError(statusCode: 0, code: "network", message: "Invalid stream response.")
+        }
+        if (300...399).contains(http.statusCode) {
+            throw TonaAPIError(
+                statusCode: http.statusCode,
+                code: "redirect_blocked",
+                message: "HTTP redirects are blocked to protect session credentials."
+            )
         }
         guard (200...299).contains(http.statusCode) else {
             var errorData = Data()

@@ -26,10 +26,11 @@ public struct NotesSearchView: View {
                         .font(.system(size: 16))
                         .foregroundStyle(palette.ink)
                         .textInputAutocapitalization(.never)
+                        .accessibilityIdentifier("notes.searchField")
                     if !query.isEmpty {
                         Button {
                             query = ""
-                            Task { await workspaceVM.performSearch("") }
+                            Task { await workspaceVM.performSearch("", isOnline: appState.isHostReachable) }
                         } label: {
                             Image(systemName: "xmark.circle.fill")
                                 .foregroundStyle(palette.muted)
@@ -45,6 +46,15 @@ public struct NotesSearchView: View {
                 .padding(.top, 12)
                 .padding(.bottom, 8)
 
+                if !appState.isHostReachable && !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text(appState.t("hostOnly.searchHint"))
+                        .font(.system(size: 12))
+                        .foregroundStyle(palette.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 6)
+                }
+
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -56,7 +66,12 @@ public struct NotesSearchView: View {
                     .padding(.horizontal, 16)
                     .padding(.bottom, 24)
                 }
-                .refreshable { await workspaceVM.loadNotes() }
+                .refreshable {
+                    await workspaceVM.loadNotes(
+                        isOnline: appState.isHostReachable,
+                        isDemoMode: appState.isDemoMode || appState.isUITesting
+                    )
+                }
             }
             .background(palette.sheet.ignoresSafeArea())
             .navigationTitle(appState.t("notes.heading"))
@@ -72,7 +87,7 @@ public struct NotesSearchView: View {
                 }
             }
             .onChange(of: query) { _, newValue in
-                Task { await workspaceVM.performSearch(newValue) }
+                Task { await workspaceVM.performSearch(newValue, isOnline: appState.isHostReachable) }
             }
             .onChange(of: appState.pendingNotePath) { _, newPath in
                 if let newPath {
@@ -93,10 +108,18 @@ public struct NotesSearchView: View {
         VStack(alignment: .leading, spacing: 0) {
             groupHeader(appState.t("notes.recent"), count: workspaceVM.notePages.count, palette: palette)
             ForEach(workspaceVM.notePages) { node in
+                let isPending = appState.syncSnapshot.pendingNotePaths.contains(node.path)
                 NavigationLink(value: node.path) {
-                    noteRow(title: node.name, snippet: node.snippet, date: node.updatedLabel, palette: palette)
+                    noteRow(
+                        title: node.name,
+                        snippet: node.snippet,
+                        date: node.updatedLabel,
+                        isPendingSync: isPending,
+                        palette: palette
+                    )
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("note.row.\(node.path)")
             }
         }
     }
@@ -111,7 +134,7 @@ public struct NotesSearchView: View {
                 groupHeader(appState.t("notes.heading"), count: noteHits.count, palette: palette)
                 ForEach(noteHits) { hit in
                     NavigationLink(value: hit.src) {
-                        noteRow(title: hit.title, snippet: hit.snippet, date: nil, palette: palette)
+                        noteRow(title: hit.title, snippet: hit.snippet, date: nil, isPendingSync: false, palette: palette)
                     }
                     .buttonStyle(.plain)
                 }
@@ -122,7 +145,7 @@ public struct NotesSearchView: View {
                     Button {
                         appState.openDocument(id: hit.src)
                     } label: {
-                        noteRow(title: hit.title, snippet: hit.snippet, date: nil, palette: palette)
+                        noteRow(title: hit.title, snippet: hit.snippet, date: nil, isPendingSync: false, palette: palette)
                     }
                     .buttonStyle(.plain)
                 }
@@ -133,7 +156,7 @@ public struct NotesSearchView: View {
                     Button {
                         appState.openChat(id: hit.src)
                     } label: {
-                        noteRow(title: hit.title, snippet: hit.snippet, date: nil, palette: palette)
+                        noteRow(title: hit.title, snippet: hit.snippet, date: nil, isPendingSync: false, palette: palette)
                     }
                     .buttonStyle(.plain)
                 }
@@ -160,13 +183,30 @@ public struct NotesSearchView: View {
         .padding(.bottom, 6)
     }
 
-    private func noteRow(title: String, snippet: String?, date: String?, palette: TonaPalette) -> some View {
+    private func noteRow(
+        title: String,
+        snippet: String?,
+        date: String?,
+        isPendingSync: Bool,
+        palette: TonaPalette
+    ) -> some View {
         VStack(spacing: 0) {
             HStack(alignment: .top, spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(title)
-                        .font(.system(size: 14.5, weight: .medium))
-                        .foregroundStyle(palette.ink)
+                    HStack(spacing: 6) {
+                        Text(title)
+                            .font(.system(size: 14.5, weight: .medium))
+                            .foregroundStyle(palette.ink)
+                        if isPendingSync {
+                            Text(appState.t("sync.pendingBadge"))
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(palette.accent)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(palette.activeSoft)
+                                .clipShape(Capsule())
+                        }
+                    }
                     if let snippet, !snippet.isEmpty {
                         Text(snippet)
                             .font(.system(size: 12.5))

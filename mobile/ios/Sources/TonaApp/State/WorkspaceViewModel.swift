@@ -14,6 +14,7 @@ public final class WorkspaceViewModel: ObservableObject {
     @Published public var documents: [TonaDocument] = []
     @Published public var documentFolders: [String] = []
     @Published public var selectedFolder: String = "all"
+    @Published public var pendingUploads: [PendingUpload] = []
 
     @Published public var notePages: [NoteNode] = []
     @Published public var searchQuery: String = ""
@@ -21,9 +22,17 @@ public final class WorkspaceViewModel: ObservableObject {
     @Published public var errorMessage: String?
 
     private var client: TonaClientProtocol
+    private let offlineStore: OfflineWorkspaceStore
+    private let syncEngine: SyncEngine
 
-    public init(client: TonaClientProtocol) {
+    public init(
+        client: TonaClientProtocol,
+        offlineStore: OfflineWorkspaceStore,
+        syncEngine: SyncEngine
+    ) {
         self.client = client
+        self.offlineStore = offlineStore
+        self.syncEngine = syncEngine
     }
 
     public func replaceClient(_ newClient: TonaClientProtocol) {
@@ -34,21 +43,22 @@ public final class WorkspaceViewModel: ObservableObject {
         self.searchHits = []
     }
 
-    public func loadAll() async {
-        await loadTodos()
-        await loadDocuments()
-        await loadNotes()
+    public func loadAll(isOnline: Bool, isDemoMode: Bool) async {
+        await loadTodos(isOnline: isOnline, isDemoMode: isDemoMode)
+        await loadDocuments(isOnline: isOnline, isDemoMode: isDemoMode)
+        await loadNotes(isOnline: isOnline, isDemoMode: isDemoMode)
     }
 
-    public func loadTodos() async {
-        do {
-            let resp = try await client.listTodos(view: todoFilter.rawValue, listName: nil)
-            todos = resp.todos
-            todoCounts = resp.counts
-            todoLists = resp.lists
-        } catch {
-            errorMessage = error.localizedDescription
+    public func loadTodos(isOnline: Bool = false, isDemoMode: Bool = false) async {
+        if isOnline && !isDemoMode {
+            if let resp = try? await client.listTodos(view: "all", listName: nil) {
+                try? await offlineStore.cacheRemoteSnapshot(todos: resp.todos)
+            }
         }
+        let cached = await offlineStore.todoListResponse(view: todoFilter.rawValue, listName: nil)
+        todos = cached.todos
+        todoCounts = cached.counts
+        todoLists = cached.lists
     }
 
     public func addTodo(raw: String) async {
@@ -56,7 +66,7 @@ public final class WorkspaceViewModel: ObservableObject {
         guard !trimmed.isEmpty else { return }
         let bucket = todoFilter == .upcoming ? "week" : "today"
         do {
-            _ = try await client.createTodo(raw: trimmed, dueBucket: bucket, listName: nil)
+            _ = try await syncEngine.createTodo(title: trimmed, dueBucket: bucket, listName: nil)
             await loadTodos()
         } catch {
             errorMessage = error.localizedDescription
@@ -65,10 +75,7 @@ public final class WorkspaceViewModel: ObservableObject {
 
     public func toggleTodo(_ item: TodoItem) async {
         do {
-            let updated = try await client.toggleTodo(id: item.id)
-            if let idx = todos.firstIndex(where: { $0.id == updated.id }) {
-                todos[idx] = updated
-            }
+            _ = try await syncEngine.toggleTodo(id: item.id)
             await loadTodos()
         } catch {
             errorMessage = error.localizedDescription
@@ -77,10 +84,7 @@ public final class WorkspaceViewModel: ObservableObject {
 
     public func updateTodo(id: String, request: TodoUpdateRequest) async -> TodoItem? {
         do {
-            let updated = try await client.updateTodo(id: id, request: request)
-            if let idx = todos.firstIndex(where: { $0.id == updated.id }) {
-                todos[idx] = updated
-            }
+            let updated = try await syncEngine.updateTodo(id: id, request: request)
             await loadTodos()
             return updated
         } catch {
@@ -89,80 +93,169 @@ public final class WorkspaceViewModel: ObservableObject {
         }
     }
 
-    public func loadDocuments() async {
+    public func deleteTodo(id: String) async {
         do {
-            let folderArg = selectedFolder == "all" ? nil : selectedFolder
-            let resp = try await client.listDocuments(folder: folderArg)
-            documents = resp.documents
-            documentFolders = resp.folders
+            try await syncEngine.deleteTodo(id: id)
+            await loadTodos()
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 
-    public func uploadScannedDocument(filename: String, pdfData: Data) async -> TonaDocument? {
+    public func reorderTodo(id: String, beforeID: String?, afterID: String?) async {
         do {
-            let doc = try await client.uploadDocument(filename: filename, data: pdfData)
-            selectedFolder = doc.folder.isEmpty ? "all" : doc.folder
+            _ = try await syncEngine.reorderTodo(id: id, beforeID: beforeID, afterID: afterID)
+            await loadTodos()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    public func moveTodo(in list: [TodoItem], fromIndex: Int, toIndex: Int) async {
+        guard fromIndex >= 0, fromIndex < list.count, toIndex >= 0, toIndex < list.count, fromIndex != toIndex else {
+            return
+        }
+        let moving = list[fromIndex]
+        var remaining = list
+        remaining.remove(at: fromIndex)
+        let insertionIndex = min(toIndex, remaining.count)
+        let beforeID = insertionIndex > 0 ? remaining[insertionIndex - 1].id : nil
+        let afterID = insertionIndex < remaining.count ? remaining[insertionIndex].id : nil
+        await reorderTodo(id: moving.id, beforeID: beforeID, afterID: afterID)
+    }
+
+    public func loadDocuments(isOnline: Bool = false, isDemoMode: Bool = false) async {
+        if isOnline && !isDemoMode {
+            if let resp = try? await client.listDocuments(folder: nil) {
+                try? await offlineStore.cacheRemoteSnapshot(documents: resp.documents)
+            }
+        }
+        let folderArg = selectedFolder == "all" ? nil : selectedFolder
+        let cached = await offlineStore.cachedDocuments(folder: folderArg)
+        documents = cached.documents
+        documentFolders = cached.folders
+        pendingUploads = await offlineStore.pendingUploads()
+    }
+
+    public func uploadScannedDocument(
+        filename: String,
+        pdfData: Data,
+        isOnline: Bool,
+        isDemoMode: Bool
+    ) async -> (document: TonaDocument?, queued: Bool) {
+        if isDemoMode && isOnline {
+            if let doc = try? await client.uploadDocument(filename: filename, data: pdfData) {
+                try? await offlineStore.cacheRemoteSnapshot(documents: [doc] + documents)
+                selectedFolder = doc.folder.isEmpty ? "all" : doc.folder
+                await loadDocuments()
+                return (doc, false)
+            }
+        }
+        do {
+            let outcome = try await syncEngine.queueDocumentUpload(
+                filename: filename,
+                mimeType: "application/pdf",
+                data: pdfData
+            )
+            if let doc = outcome.uploadedDocument {
+                selectedFolder = doc.folder.isEmpty ? "all" : doc.folder
+                await loadDocuments()
+                return (doc, false)
+            }
             await loadDocuments()
-            return doc
+            return (nil, true)
+        } catch {
+            errorMessage = error.localizedDescription
+            return (nil, false)
+        }
+    }
+
+    public func fetchDocument(id: String, isOnline: Bool = false) async -> TonaDocument? {
+        if let cached = documents.first(where: { $0.id == id }) {
+            return cached
+        }
+        let storeDocs = await offlineStore.cachedDocuments().documents
+        if let cached = storeDocs.first(where: { $0.id == id }) {
+            return cached
+        }
+        guard isOnline else { return nil }
+        return try? await client.getDocument(id: id)
+    }
+
+    public func fetchPreviewData(documentID: String, isOnline: Bool) async -> Data? {
+        guard isOnline else { return nil }
+        return try? await client.fetchDocumentPreview(id: documentID)
+    }
+
+    public func fetchPageData(documentID: String, page: Int, isOnline: Bool) async -> Data? {
+        guard isOnline else { return nil }
+        return try? await client.fetchDocumentPage(id: documentID, page: page, maxDim: 1600)
+    }
+
+    public func loadNotes(isOnline: Bool = false, isDemoMode: Bool = false) async {
+        if isOnline && !isDemoMode {
+            if let tree = try? await client.listNoteTree() {
+                let nodes = tree.flatMap { $0.flattenedPages() }
+                let cachedNotes = nodes.map { node in
+                    CachedNote(
+                        path: node.path,
+                        name: node.name,
+                        text: "",
+                        rev: "1",
+                        updatedLabel: node.updatedLabel,
+                        snippet: node.snippet
+                    )
+                }
+                try? await offlineStore.cacheRemoteSnapshot(notes: cachedNotes)
+            }
+        }
+        notePages = await offlineStore.cachedNoteNodes()
+    }
+
+    public func fetchNotePage(path: String, isOnline: Bool) async -> NotePage? {
+        if let cached = await offlineStore.cachedNotePage(path: path), !cached.text.isEmpty || !isOnline {
+            return cached
+        }
+        guard isOnline else { return await offlineStore.cachedNotePage(path: path) }
+        if let remote = try? await client.getNotePage(path: path) {
+            try? await offlineStore.cacheNotePage(remote)
+            return remote
+        }
+        return await offlineStore.cachedNotePage(path: path)
+    }
+
+    public func saveNotePage(path: String, name: String, text: String, rev: String) async -> NotePage? {
+        do {
+            let saved = try await syncEngine.saveNote(path: path, name: name, text: text, baseRev: rev)
+            await loadNotes()
+            return saved
         } catch {
             errorMessage = error.localizedDescription
             return nil
         }
     }
 
-    public func fetchDocument(id: String) async -> TonaDocument? {
-        if let cached = documents.first(where: { $0.id == id }) {
-            return cached
-        }
-        return try? await client.getDocument(id: id)
+    public func fetchNoteVersions(path: String, isOnline: Bool) async -> [NoteVersion] {
+        guard isOnline else { return [] }
+        return (try? await client.listNoteVersions(path: path)) ?? []
     }
 
-    public func fetchPreviewData(documentID: String) async -> Data? {
-        try? await client.fetchDocumentPreview(id: documentID)
+    public func fetchNoteVersionText(path: String, versionID: String, isOnline: Bool) async -> String? {
+        guard isOnline else { return nil }
+        return try? await client.getNoteVersionText(path: path, versionID: versionID)
     }
 
-    public func fetchPageData(documentID: String, page: Int) async -> Data? {
-        try? await client.fetchDocumentPage(id: documentID, page: page, maxDim: 1600)
-    }
-
-    public func loadNotes() async {
-        do {
-            let tree = try await client.listNoteTree()
-            notePages = tree.flatMap { $0.flattenedPages() }
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-    }
-
-    public func fetchNotePage(path: String) async -> NotePage? {
-        try? await client.getNotePage(path: path)
-    }
-
-    public func saveNotePage(path: String, text: String, rev: String) async -> NotePage? {
-        try? await client.saveNotePage(path: path, text: text, rev: rev)
-    }
-
-    public func fetchNoteVersions(path: String) async -> [NoteVersion] {
-        (try? await client.listNoteVersions(path: path)) ?? []
-    }
-
-    public func fetchNoteVersionText(path: String, versionID: String) async -> String? {
-        try? await client.getNoteVersionText(path: path, versionID: versionID)
-    }
-
-    public func performSearch(_ query: String) async {
+    public func performSearch(_ query: String, isOnline: Bool) async {
         searchQuery = query
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             searchHits = []
             return
         }
-        do {
-            searchHits = try await client.search(query: trimmed, limit: 6)
-        } catch {
-            searchHits = []
+        if isOnline, let remoteHits = try? await client.search(query: trimmed, limit: 6), !remoteHits.isEmpty {
+            searchHits = remoteHits
+            return
         }
+        searchHits = await offlineStore.searchOffline(query: trimmed, limit: 6)
     }
 }

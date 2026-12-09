@@ -37,6 +37,8 @@ public struct SettingsView: View {
                     .buttonStyle(.plain)
                     Divider().overlay(palette.lineSubtle)
 
+                    syncSection(palette: palette)
+
                     sectionTitle(appState.t("settings.security"), palette: palette)
 
                     HStack {
@@ -47,6 +49,7 @@ public struct SettingsView: View {
                         Toggle("", isOn: $appState.requireBiometrics)
                             .labelsHidden()
                             .tint(palette.accent)
+                            .accessibilityIdentifier("settings.faceIdToggle")
                     }
                     .frame(minHeight: 52)
                     Divider().overlay(palette.lineSubtle)
@@ -93,6 +96,7 @@ public struct SettingsView: View {
                         TonaSegmentedControl(
                             items: AppLanguage.allCases,
                             selection: $appState.language,
+                            idPrefix: "settings.language",
                             label: \.displayName
                         )
                         .frame(width: 170)
@@ -107,7 +111,8 @@ public struct SettingsView: View {
                         Spacer()
                         TonaSegmentedControl(
                             items: AppAppearance.allCases,
-                            selection: $appState.appearance
+                            selection: $appState.appearance,
+                            idPrefix: "settings.appearance"
                         ) { mode in
                             switch mode {
                             case .system: return appState.t("settings.system")
@@ -115,12 +120,12 @@ public struct SettingsView: View {
                             case .dark: return appState.t("settings.dark")
                             }
                         }
-                        .frame(width: 210)
+                        .frame(width: 224)
                     }
                     .frame(minHeight: 54)
                     Divider().overlay(palette.lineSubtle)
 
-                    Text("tona mobile \u{00B7} v0.9.0 \u{00B7} SwiftUI")
+                    Text(appState.t("settings.footer"))
                         .font(.system(size: 12, design: .monospaced))
                         .foregroundStyle(palette.faint)
                         .frame(maxWidth: .infinity)
@@ -142,6 +147,82 @@ public struct SettingsView: View {
                 }
             }
         }
+    }
+
+    private func syncSection(palette: TonaPalette) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            sectionTitle(appState.t("sync.sectionTitle"), palette: palette)
+
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(appState.t("sync.offlineMode"))
+                        .font(.system(size: 14.5, weight: .medium))
+                        .foregroundStyle(palette.ink)
+                    Text(appState.t("sync.offlineModeHint"))
+                        .font(.system(size: 12))
+                        .foregroundStyle(palette.muted)
+                }
+                Spacer()
+                Toggle(
+                    "",
+                    isOn: Binding(
+                        get: { appState.isManualOffline },
+                        set: { next in Task { await appState.setManualOffline(next) } }
+                    )
+                )
+                .labelsHidden()
+                .tint(palette.accent)
+                .accessibilityIdentifier("settings.offlineModeToggle")
+            }
+            .frame(minHeight: 56)
+            Divider().overlay(palette.lineSubtle)
+
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(syncStatusSummary)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(palette.ink)
+                        .accessibilityIdentifier("settings.syncStatusLabel")
+                    Text(lastSyncSummary)
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(palette.muted)
+                }
+                Spacer()
+                Button(appState.t("sync.syncNow")) {
+                    Task { await appState.syncNow() }
+                }
+                .font(.system(size: 13.5, weight: .semibold))
+                .foregroundStyle(appState.isHostReachable ? palette.accent : palette.faint)
+                .buttonStyle(.plain)
+                .disabled(!appState.isHostReachable || appState.syncSnapshot.syncState == .syncing)
+                .accessibilityIdentifier("settings.syncNowButton")
+            }
+            .frame(minHeight: 54)
+            Divider().overlay(palette.lineSubtle)
+        }
+    }
+
+    private var syncStatusSummary: String {
+        switch appState.syncSnapshot.syncState {
+        case .synced:
+            return appState.t("sync.synced")
+        case .syncing:
+            return appState.t("sync.syncing")
+        case let .offline(pending):
+            if pending == 0 { return appState.t("sync.offlineNoPending") }
+            if pending == 1 { return appState.t("sync.offlinePendingOne") }
+            return appState.tf("sync.offlinePendingMany", count: pending)
+        case let .error(msg):
+            return appState.t("sync.error", args: ["message": msg])
+        }
+    }
+
+    private var lastSyncSummary: String {
+        guard let last = appState.syncSnapshot.lastSyncDate else {
+            return appState.t("sync.neverSynced")
+        }
+        let formatted = last.formatted(date: .omitted, time: .shortened)
+        return appState.t("sync.lastSynced", args: ["time": formatted])
     }
 
     private func sectionTitle(_ title: String, palette: TonaPalette) -> some View {

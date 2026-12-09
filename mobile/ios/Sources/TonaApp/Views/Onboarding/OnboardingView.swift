@@ -73,6 +73,7 @@ public struct OnboardingView: View {
         TonaSegmentedControl(
             items: AppLanguage.allCases,
             selection: $appState.language,
+            idPrefix: "onboarding.language",
             label: \.displayName
         )
         .frame(maxWidth: 220)
@@ -91,6 +92,7 @@ public struct OnboardingView: View {
         }
         .buttonStyle(TonaPrimaryButtonStyle())
         .disabled(appState.isPairing)
+        .accessibilityIdentifier("onboarding.scanQRButton")
     }
 
     private func bonjourSection(palette: TonaPalette) -> some View {
@@ -216,6 +218,7 @@ public struct OnboardingView: View {
             .font(.system(size: 13.5, weight: .medium))
             .foregroundStyle(palette.accent)
             .frame(minHeight: 38)
+            .accessibilityIdentifier("onboarding.manualButton")
 
             Button(appState.t("onboarding.tryDemo")) {
                 Task { await appState.enterOfflineDemo() }
@@ -223,6 +226,7 @@ public struct OnboardingView: View {
             .font(.system(size: 13.5, weight: .medium))
             .foregroundStyle(palette.muted)
             .frame(minHeight: 38)
+            .accessibilityIdentifier("onboarding.tryDemoButton")
         }
         .padding(.top, 24)
     }

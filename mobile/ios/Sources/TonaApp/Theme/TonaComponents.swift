@@ -44,13 +44,20 @@ public struct TonaSecondaryButtonStyle: ButtonStyle {
 public struct TonaSegmentedControl<Item: Hashable & Identifiable>: View {
     public let items: [Item]
     @Binding public var selection: Item
+    public let idPrefix: String?
     public let label: (Item) -> String
 
     @Environment(\.colorScheme) private var scheme
 
-    public init(items: [Item], selection: Binding<Item>, label: @escaping (Item) -> String) {
+    public init(
+        items: [Item],
+        selection: Binding<Item>,
+        idPrefix: String? = nil,
+        label: @escaping (Item) -> String
+    ) {
         self.items = items
         self._selection = selection
+        self.idPrefix = idPrefix
         self.label = label
     }
 
@@ -74,11 +81,17 @@ public struct TonaSegmentedControl<Item: Hashable & Identifiable>: View {
                         .shadow(color: active ? Color.black.opacity(scheme == .dark ? 0.34 : 0.06) : .clear, radius: 2, y: 1)
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier(segmentIdentifier(for: item))
             }
         }
         .padding(3)
         .background(palette.surface)
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private func segmentIdentifier(for item: Item) -> String {
+        guard let prefix = idPrefix else { return "" }
+        return "\(prefix).\(item.id)"
     }
 }
 

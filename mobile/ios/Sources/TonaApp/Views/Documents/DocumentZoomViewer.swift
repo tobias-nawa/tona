@@ -87,7 +87,11 @@ public struct DocumentZoomViewer: View {
         }
         .background(palette.shell.ignoresSafeArea())
         .task(id: currentPage) {
-            if let data = await workspaceVM.fetchPageData(documentID: document.id, page: currentPage),
+            if let data = await workspaceVM.fetchPageData(
+                documentID: document.id,
+                page: currentPage,
+                isOnline: appState.isHostReachable
+            ),
                let img = UIImage(data: data) {
                 pageImage = img
             }
@@ -118,7 +122,7 @@ public struct DocumentZoomViewer: View {
                 Divider()
             }
             HStack {
-                Text("Total").fontWeight(.bold)
+                Text(appState.t("docs.total")).fontWeight(.bold)
                 Spacer()
                 Text(document.displayAmount).font(.system(size: 14, weight: .bold, design: .monospaced))
             }

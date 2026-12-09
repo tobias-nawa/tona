@@ -11,6 +11,7 @@ public struct TodoDetailView: View {
 
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var workspaceVM: WorkspaceViewModel
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
 
     private let dueOptions = ["Today", "Apr 14", "Apr 16", "Apr 21"]
@@ -25,10 +26,11 @@ public struct TodoDetailView: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    TextField("Task title", text: $item.title, axis: .vertical)
+                    TextField(appState.t("todos.titlePlaceholder"), text: $item.title, axis: .vertical)
                         .font(.system(size: 20, weight: .semibold))
                         .foregroundStyle(palette.ink)
                         .onSubmit { saveTitle() }
+                        .accessibilityIdentifier("todo.detail.title")
 
                     propertyStrip(palette: palette)
 
@@ -37,6 +39,21 @@ public struct TodoDetailView: View {
                     }
 
                     stepsSection(palette: palette)
+
+                    Button(role: .destructive) {
+                        Task {
+                            await workspaceVM.deleteTodo(id: item.id)
+                            dismiss()
+                        }
+                    } label: {
+                        Label(appState.t("todos.delete"), systemImage: "trash")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(palette.danger)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 8)
+                    .accessibilityIdentifier("todo.detail.deleteButton")
                 }
                 .padding(16)
             }
@@ -56,16 +73,18 @@ public struct TodoDetailView: View {
                 }
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(palette.accent)
+                .accessibilityIdentifier("todo.detail.doneButton")
             }
         }
     }
 
     private func propertyStrip(palette: TonaPalette) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let dueDisplay = item.effectiveDueText == "Today" ? appState.t("todos.today") : item.effectiveDueText
+        return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Menu {
                     ForEach(dueOptions, id: \.self) { opt in
-                        Button(opt) {
+                        Button(opt == "Today" ? appState.t("todos.today") : opt) {
                             item.dueLabel = opt
                             Task {
                                 _ = await workspaceVM.updateTodo(id: item.id, request: TodoUpdateRequest(dueDate: opt))
@@ -73,7 +92,7 @@ public struct TodoDetailView: View {
                         }
                     }
                 } label: {
-                    Label("\(appState.t("todos.due")): \(item.effectiveDueText)", systemImage: "calendar")
+                    Label("\(appState.t("todos.due")): \(dueDisplay)", systemImage: "calendar")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(palette.inkSoft)
                         .padding(.horizontal, 10)
@@ -92,7 +111,7 @@ public struct TodoDetailView: View {
                         }
                     }
                 } label: {
-                    Label(item.listName ?? "General", systemImage: "folder")
+                    Label(item.listName ?? appState.t("todos.general"), systemImage: "folder")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(palette.inkSoft)
                         .padding(.horizontal, 10)
@@ -182,22 +201,29 @@ public struct TodoDetailView: View {
     }
 
     private func stickyAskBar(palette: TonaPalette) -> some View {
-        VStack(spacing: 0) {
+        let online = appState.isHostReachable
+        return VStack(spacing: 8) {
             Divider().overlay(palette.lineSubtle)
+            if !online {
+                HostOnlyNoticeBanner(message: appState.t("hostOnly.notice"), accessibilityID: "todo.hostOnlyBanner")
+                    .padding(.horizontal, 12)
+                    .padding(.top, 8)
+            }
             HStack(spacing: 8) {
                 TextField(appState.t("todos.askPlaceholder"), text: $askText)
                     .font(.system(size: 16))
                     .foregroundStyle(palette.ink)
+                    .disabled(!online)
                     .onSubmit { sendAsk() }
                 Button(action: sendAsk) {
                     Image(systemName: "arrow.up")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(palette.ctaInk)
                         .frame(width: 34, height: 34)
-                        .background(palette.cta)
+                        .background(online ? palette.cta : palette.muted.opacity(0.45))
                         .clipShape(RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous))
                 }
-                .disabled(askText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(!online || askText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
@@ -208,7 +234,7 @@ public struct TodoDetailView: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: TonaRadius.lg, style: .continuous))
             .padding(.horizontal, 12)
-            .padding(.vertical, 10)
+            .padding(.bottom, 10)
         }
         .background(palette.sheet)
     }
@@ -237,6 +263,6 @@ public struct TodoDetailView: View {
         let q = askText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
         askText = ""
-        appState.askInChat(prompt: "Regarding task \"\(item.title)\": \(q)")
+        appState.askInChat(prompt: appState.t("todos.askPromptPrefix", args: ["title": item.title, "question": q]))
     }
 }

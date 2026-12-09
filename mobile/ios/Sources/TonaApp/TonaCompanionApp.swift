@@ -22,11 +22,14 @@ public struct TonaCompanionApp: App {
                     await appState.bootstrap()
                 }
                 .onOpenURL { url in
-                    Task { await appState.pair(rawURL: url.absoluteString) }
+                    // Stage deep links for explicit confirmation instead of auto-pairing.
+                    appState.handleIncomingPairingURL(url)
                 }
                 .onChange(of: scenePhase) { _, newPhase in
                     if newPhase == .background {
-                        appState.lockManager.lockIfRequired(enabled: appState.requireBiometrics && !appState.showOnboarding)
+                        appState.lockManager.lockIfRequired(
+                            enabled: appState.requireBiometrics && !appState.showOnboarding && !appState.isUITesting
+                        )
                     }
                 }
         }

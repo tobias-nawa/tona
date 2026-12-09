@@ -65,7 +65,7 @@ public struct ChatView: View {
                 } else {
                     draftText += " " + transcript
                 }
-                appState.showToast("Transcribed via native audio")
+                appState.showToast(appState.t("chat.transcribedToast"))
             }
             .presentationDetents([.medium])
         }
@@ -81,7 +81,7 @@ public struct ChatView: View {
                 },
                 onPhotoSelected: { name in
                     showAttachSheet = false
-                    appState.showToast("Attached \(name)")
+                    appState.showToast(appState.t("chat.attachedToast", args: ["name": name]))
                 }
             )
             .presentationDetents([.height(260)])
@@ -91,9 +91,17 @@ public struct ChatView: View {
                 onCompletedPDF: { pdfData in
                     showDocScanner = false
                     Task {
-                        if let doc = await workspaceVM.uploadScannedDocument(filename: "scan.pdf", pdfData: pdfData) {
-                            appState.showToast("Saved & auto-filed to \(doc.folder)")
+                        let outcome = await workspaceVM.uploadScannedDocument(
+                            filename: "scan.pdf",
+                            pdfData: pdfData,
+                            isOnline: appState.isHostReachable,
+                            isDemoMode: appState.isDemoMode
+                        )
+                        if let doc = outcome.document {
+                            appState.showToast(appState.t("docs.savedToast", args: ["folder": doc.folder]))
                             appState.openDocument(id: doc.id)
+                        } else if outcome.queued {
+                            appState.showToast(appState.t("docs.queuedToast", args: ["name": "scan.pdf"]))
                         }
                     }
                 },
@@ -105,9 +113,18 @@ public struct ChatView: View {
                url.startAccessingSecurityScopedResource() {
                 defer { url.stopAccessingSecurityScopedResource() }
                 if let data = try? Data(contentsOf: url) {
+                    let filename = url.lastPathComponent
                     Task {
-                        if let doc = await workspaceVM.uploadScannedDocument(filename: url.lastPathComponent, pdfData: data) {
-                            appState.showToast("Uploaded \(doc.origName)")
+                        let outcome = await workspaceVM.uploadScannedDocument(
+                            filename: filename,
+                            pdfData: data,
+                            isOnline: appState.isHostReachable,
+                            isDemoMode: appState.isDemoMode
+                        )
+                        if let doc = outcome.document {
+                            appState.showToast(appState.t("chat.uploadedToast", args: ["name": doc.origName]))
+                        } else if outcome.queued {
+                            appState.showToast(appState.t("docs.queuedToast", args: ["name": filename]))
                         }
                     }
                 }
@@ -127,12 +144,13 @@ public struct ChatView: View {
                         .frame(width: 44, height: 44)
                 }
                 .accessibilityLabel(appState.t("chat.title"))
+                .accessibilityIdentifier("chat.drawerButton")
             }
 
             Menu {
                 ForEach(chatVM.models) { model in
                     Button {
-                        Task { await chatVM.selectModel(model) }
+                        Task { await chatVM.selectModel(model, isOnline: appState.isHostReachable) }
                     } label: {
                         HStack {
                             Text(model.name)
@@ -159,6 +177,7 @@ public struct ChatView: View {
                 .padding(.horizontal, 6)
                 .frame(height: 36)
             }
+            .disabled(!appState.isHostReachable)
 
             Spacer(minLength: 4)
 
@@ -182,6 +201,7 @@ public struct ChatView: View {
                 .clipShape(RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous))
             }
             .accessibilityLabel(appState.t("canvas.title"))
+            .accessibilityIdentifier("chat.canvasButton")
         }
         .padding(.horizontal, 8)
         .frame(height: 48)
@@ -214,7 +234,11 @@ public struct ChatView: View {
                     .frame(maxWidth: .infinity)
                 } else {
                     EmptyChatWelcomeView { prompt in
-                        Task { await chatVM.sendMessage(prompt) }
+                        guard appState.isHostReachable else {
+                            appState.showToast(appState.t("hostOnly.notice"))
+                            return
+                        }
+                        Task { await chatVM.sendMessage(prompt, isOnline: true) }
                     }
                     .padding(24)
                     .frame(maxWidth: 520)
@@ -232,7 +256,18 @@ public struct ChatView: View {
     }
 
     private func composerDock(palette: TonaPalette) -> some View {
-        VStack(spacing: 0) {
+        let online = appState.isHostReachable
+        return VStack(spacing: 6) {
+            if !online {
+                HostOnlyNoticeBanner(
+                    message: appState.t("hostOnly.notice"),
+                    accessibilityID: "chat.hostOnlyBanner"
+                )
+                .frame(maxWidth: 712)
+                .padding(.horizontal, 12)
+                .padding(.top, 8)
+            }
+
             HStack(spacing: 6) {
                 Button {
                     showAttachSheet = true
@@ -249,16 +284,19 @@ public struct ChatView: View {
                     .font(.system(size: 16))
                     .foregroundStyle(palette.ink)
                     .focused($composerFocused)
+                    .disabled(!online)
                     .onSubmit { sendDraft() }
+                    .accessibilityIdentifier("chat.composerField")
 
                 Button {
                     showVoiceSheet = true
                 } label: {
                     Image(systemName: "mic")
                         .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(palette.inkSoft)
+                        .foregroundStyle(online ? palette.inkSoft : palette.faint)
                         .frame(width: 34, height: 34)
                 }
+                .disabled(!online)
                 .accessibilityLabel(appState.t("voice.listening"))
 
                 Button(action: sendDraft) {
@@ -266,11 +304,12 @@ public struct ChatView: View {
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(palette.ctaInk)
                         .frame(width: 34, height: 34)
-                        .background(palette.cta)
+                        .background(online ? palette.cta : palette.muted.opacity(0.45))
                         .clipShape(RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous))
                 }
-                .disabled(draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || chatVM.isStreaming)
+                .disabled(!online || draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || chatVM.isStreaming)
                 .accessibilityLabel(appState.t("common.send"))
+                .accessibilityIdentifier("chat.sendButton")
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
@@ -283,17 +322,18 @@ public struct ChatView: View {
             .shadow(color: Color.black.opacity(scheme == .dark ? 0.32 : 0.05), radius: 8, y: 2)
             .frame(maxWidth: 712)
             .padding(.horizontal, 12)
-            .padding(.top, 8)
+            .padding(.top, online ? 8 : 2)
             .padding(.bottom, 10)
         }
         .background(palette.sheet)
     }
 
     private func sendDraft() {
+        guard appState.isHostReachable else { return }
         let text = draftText
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         draftText = ""
         composerFocused = false
-        Task { await chatVM.sendMessage(text) }
+        Task { await chatVM.sendMessage(text, isOnline: true) }
     }
 }

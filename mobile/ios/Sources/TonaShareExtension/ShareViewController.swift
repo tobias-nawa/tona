@@ -80,7 +80,9 @@ private struct ShareSheetView: View {
     let onCancel: () -> Void
     let onFinished: () -> Void
 
-    @State private var filename: String = "Loading\u{2026}"
+    private let language: AppLanguage = L10n.systemDefault()
+
+    @State private var filename: String = L10n.t("share.loading", language: L10n.systemDefault())
     @State private var payloadData: Data?
     @State private var statusMessage: String?
     @State private var isUploading = false
@@ -88,10 +90,10 @@ private struct ShareSheetView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Text("Save to tona")
+                Text(L10n.t("share.title", language: language))
                     .font(.system(size: 17, weight: .semibold))
                 Spacer()
-                Button("Cancel", action: onCancel)
+                Button(L10n.t("common.cancel", language: language), action: onCancel)
                     .font(.system(size: 14, weight: .medium))
             }
 
@@ -100,11 +102,14 @@ private struct ShareSheetView: View {
                     .font(.system(size: 13.5, weight: .semibold, design: .monospaced))
                     .lineLimit(1)
                 if let session {
-                    Text("Server: \(session.serverName) \u{00B7} \(session.baseURL.host ?? "")")
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(.secondary)
+                    Text(L10n.t("share.hostLabel", language: language, args: [
+                        "name": session.serverName,
+                        "host": session.baseURL.host ?? "",
+                    ]))
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(.secondary)
                 } else {
-                    Text("Open tona first to pair with your local server.")
+                    Text(L10n.t("share.pairFirst", language: language))
                         .font(.system(size: 12.5))
                         .foregroundStyle(.red)
                 }
@@ -127,7 +132,7 @@ private struct ShareSheetView: View {
             } label: {
                 HStack {
                     if isUploading { ProgressView().tint(.white) }
-                    Text(isUploading ? "Uploading\u{2026}" : "Save to tona")
+                    Text(L10n.t(isUploading ? "share.uploading" : "share.title", language: language))
                         .font(.system(size: 15, weight: .semibold))
                 }
                 .frame(maxWidth: .infinity, minHeight: 44)
@@ -143,7 +148,7 @@ private struct ShareSheetView: View {
                 filename = item.filename
                 payloadData = item.data
             } else {
-                filename = "No supported PDF or image found."
+                filename = L10n.t("share.noAttachment", language: language)
             }
         }
     }
@@ -156,12 +161,20 @@ private struct ShareSheetView: View {
             do {
                 let client = TonaHTTPClient(pairedSession: session)
                 let doc = try await client.uploadDocument(filename: filename, data: data)
-                statusMessage = "Filed into \(doc.folder)."
+                statusMessage = L10n.t("share.filedStatus", language: language, args: ["folder": doc.folder])
                 try? await Task.sleep(nanoseconds: 500_000_000)
                 onFinished()
             } catch {
-                statusMessage = error.localizedDescription
-                isUploading = false
+                // Queue locally into OfflineWorkspaceStore when host is unreachable on LAN/VPN.
+                let store = OfflineWorkspaceStore()
+                if (try? await store.queueUpload(filename: filename, data: data)) != nil {
+                    statusMessage = L10n.t("share.queuedStatus", language: language)
+                    try? await Task.sleep(nanoseconds: 700_000_000)
+                    onFinished()
+                } else {
+                    statusMessage = error.localizedDescription
+                    isUploading = false
+                }
             }
         }
     }
