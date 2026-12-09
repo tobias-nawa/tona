@@ -11,7 +11,7 @@
   --kg-edge: var(--line-strong);
   --kg-grid-dot: var(--line-strong);
   --kg-text-muted: var(--muted);
-  --kg-placeholder: var(--muted);
+  --kg-placeholder: var(--placeholder);
   --kg-dot-org: var(--petrol);
   --kg-dot-system: var(--teal);
   --kg-dot-other: var(--muted);
@@ -25,7 +25,7 @@
   --kg-edge: var(--border-hover);
   --kg-grid-dot: var(--line-strong);
   --kg-text-muted: var(--ink-soft);
-  --kg-placeholder: var(--ink-soft);
+  --kg-placeholder: var(--placeholder);
   --kg-dot-org: var(--neutral-cue);
   --kg-dot-system: var(--teal);
   --kg-dot-other: var(--ink-soft);
@@ -324,4 +324,8 @@
   .kg-send-btn { width: 44px; height: 44px; }
   .kg-inspector { position: absolute; inset: 0; width: 100%; z-index: 20; border-left: 0; }
   .kg-rel-row, .kg-src-row, .kg-index-row { min-height: 44px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kg-main *, .kg-main *::before, .kg-main *::after { transition: none !important; }
 }
