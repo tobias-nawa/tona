@@ -48,7 +48,13 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
-        run: scripts/ci-changes.sh "$EVENT" "$(scripts/pr-base.sh "$EVENT" "$BASE_REF")" "$PR_HEAD"
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            base=$(git show "refs/remotes/origin/${BASE_REF}:scripts/pr-base.sh" | bash -s -- "$EVENT" "$BASE_REF")
+            git show "refs/remotes/origin/${BASE_REF}:scripts/ci-changes.sh" | bash -s -- "$EVENT" "$base" "$PR_HEAD"
+          else
+            scripts/ci-changes.sh "$EVENT" "$(scripts/pr-base.sh "$EVENT" "$BASE_REF")" "$PR_HEAD"
+          fi
 
   fuzz:
     needs: changes

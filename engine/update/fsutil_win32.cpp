@@ -4,6 +4,9 @@
 // directory junctions (IO_REPARSE_TAG_MOUNT_POINT) so unprivileged users work without Admin or Developer Mode.
 #include <windows.h>
 #include <winioctl.h>
+// after windows.h
+#include <accctrl.h>
+#include <aclapi.h>
 
 #include <cctype>
 #include <cstdint>
@@ -146,6 +149,116 @@ std::string normalize_relative(const fs::path& target, const fs::path& parent) {
         t[0] = p[0];
     const fs::path rel = fs::path(t).lexically_relative(fs::path(p));
     return rel.empty() ? t : rel.generic_string();
+}
+
+bool current_token_info(TOKEN_INFORMATION_CLASS cls, std::vector<BYTE>& buf) {
+    HANDLE token = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return false;
+    DWORD n = 0;
+    GetTokenInformation(token, cls, nullptr, 0, &n);
+    buf.resize(n);
+    const bool ok = n > 0 && GetTokenInformation(token, cls, buf.data(), n, &n) != 0;
+    CloseHandle(token);
+    return ok;
+}
+
+// Protected owner-only DACL for newly created install directories (matching installer/core/win/owner_only.cpp)
+struct OwnerOnlySecurity {
+    std::vector<BYTE> user_buf;
+    std::vector<BYTE> owner_buf;
+    SECURITY_DESCRIPTOR sd{};
+    PACL acl = nullptr;
+    SECURITY_ATTRIBUTES sa{};
+
+    OwnerOnlySecurity() {
+        if (!current_token_info(TokenUser, user_buf) || !current_token_info(TokenOwner, owner_buf))
+            throw FsError("cannot read the user of this process");
+        EXPLICIT_ACCESSW access{};
+        access.grfAccessPermissions = FILE_ALL_ACCESS;
+        access.grfAccessMode = SET_ACCESS;
+        access.grfInheritance = OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE;
+        access.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+        access.Trustee.TrusteeType = TRUSTEE_IS_USER;
+        access.Trustee.ptstrName = reinterpret_cast<LPWSTR>(user_sid());
+        if (SetEntriesInAclW(1, &access, nullptr, &acl) != ERROR_SUCCESS) throw FsError("cannot build owner-only ACL");
+        if (!InitializeSecurityDescriptor(&sd, SECURITY_DESCRIPTOR_REVISION) ||
+            !SetSecurityDescriptorControl(&sd, SE_DACL_PROTECTED, SE_DACL_PROTECTED) ||
+            !SetSecurityDescriptorDacl(&sd, TRUE, acl, FALSE)) {
+            LocalFree(acl);
+            acl = nullptr;
+            throw FsError("cannot initialize owner-only security descriptor");
+        }
+        sa.nLength = sizeof sa;
+        sa.lpSecurityDescriptor = &sd;
+        sa.bInheritHandle = FALSE;
+    }
+
+    ~OwnerOnlySecurity() {
+        if (acl != nullptr) LocalFree(acl);
+    }
+
+    OwnerOnlySecurity(const OwnerOnlySecurity&) = delete;
+    OwnerOnlySecurity& operator=(const OwnerOnlySecurity&) = delete;
+
+    PSID user_sid() const { return reinterpret_cast<const TOKEN_USER*>(user_buf.data())->User.Sid; }
+    // Default owner assigned by Windows to newly created objects (equals user_sid for standard users,
+    // BUILTIN\Administrators for elevated tokens).
+    PSID token_owner_sid() const { return reinterpret_cast<const TOKEN_OWNER*>(owner_buf.data())->Owner; }
+};
+
+bool is_own_sid(PSID owner, PSID user_sid, PSID token_owner_sid) {
+    if (owner == nullptr) return false;
+    return EqualSid(owner, user_sid) != 0 || (token_owner_sid != nullptr && EqualSid(owner, token_owner_sid) != 0);
+}
+
+bool is_allowed_writer_sid(PSID sid, PSID owner_sid) {
+    return EqualSid(sid, owner_sid) != 0 || IsWellKnownSid(sid, WinLocalSystemSid) != 0 ||
+           IsWellKnownSid(sid, WinBuiltinAdministratorsSid) != 0 || IsWellKnownSid(sid, WinCreatorOwnerSid) != 0;
+}
+
+void verify_private_dir_acl(const fs::path& dir, PSID user_sid, PSID token_owner_sid) {
+    PSID owner = nullptr;
+    PACL acl = nullptr;
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    if (GetNamedSecurityInfoW(dir.c_str(), SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+                              &owner, nullptr, &acl, nullptr, &sd) != ERROR_SUCCESS)
+        throw FsError("cannot read permissions of " + dir.string());
+    if (!is_own_sid(owner, user_sid, token_owner_sid)) {
+        LocalFree(sd);
+        throw FsError("install root " + dir.string() + " belongs to another user; choose another folder");
+    }
+    if (acl == nullptr) {
+        LocalFree(sd);
+        throw FsError("install root is open to everyone: " + dir.string());
+    }
+    constexpr DWORD kWriteMask = FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_EA | FILE_WRITE_ATTRIBUTES |
+                                 FILE_DELETE_CHILD | DELETE | WRITE_DAC | WRITE_OWNER | GENERIC_WRITE | GENERIC_ALL;
+    for (DWORD i = 0; i < acl->AceCount; ++i) {
+        void* raw = nullptr;
+        if (!GetAce(acl, i, &raw)) {
+            LocalFree(sd);
+            throw FsError("cannot inspect permissions of " + dir.string());
+        }
+        const auto* hdr = static_cast<const ACE_HEADER*>(raw);
+        if (hdr->AceType == ACCESS_ALLOWED_ACE_TYPE) {
+            const auto* ace = static_cast<const ACCESS_ALLOWED_ACE*>(raw);
+            if ((ace->Mask & kWriteMask) != 0 &&
+                !is_allowed_writer_sid(const_cast<PSID>(reinterpret_cast<const void*>(&ace->SidStart)), user_sid)) {
+                LocalFree(sd);
+                throw FsError("install root is writable by other users: " + dir.string());
+            }
+        } else if (hdr->AceType == ACCESS_ALLOWED_OBJECT_ACE_TYPE) {
+            LocalFree(sd);
+            throw FsError("install root has unsupported object permission entry: " + dir.string());
+        }
+    }
+    LocalFree(sd);
+}
+
+fs::path strip_trailing_sep(const fs::path& p) {
+    fs::path norm = p.lexically_normal();
+    if (!norm.has_filename() && norm.has_parent_path()) norm = norm.parent_path();
+    return norm;
 }
 
 }  // namespace
@@ -291,15 +404,23 @@ void rename_noreplace(const std::string& from, const std::string& to) {
 }
 
 void ensure_private_root(const Layout& layout) {
+    const OwnerOnlySecurity sec;
+    const fs::path root = strip_trailing_sep(layout.root);
     std::error_code ec;
-    if (!fs::exists(layout.root, ec)) {
-        fs::create_directories(layout.root, ec);
-        if (ec) throw FsError("cannot create " + layout.root.string() + ": " + ec.message());
+    if (const fs::path parent = root.parent_path(); !parent.empty()) {
+        fs::create_directories(parent, ec);
+        if (ec) throw FsError("cannot create " + parent.string() + ": " + ec.message());
     }
-    if (!is_real_dir(layout.root)) throw FsError("install root is not a directory");
+    if (!CreateDirectoryW(root.c_str(), const_cast<SECURITY_ATTRIBUTES*>(&sec.sa)) &&
+        GetLastError() != ERROR_ALREADY_EXISTS)
+        fail_win("cannot create " + root.string());
+    if (!is_real_dir(root)) throw FsError("install root is not a directory");
+    verify_private_dir_acl(root, sec.user_sid(), sec.token_owner_sid());
     for (const fs::path& sub : {layout.versions(), layout.runtime_parent(), layout.staging()}) {
-        if (!CreateDirectoryW(sub.c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS)
+        if (!CreateDirectoryW(sub.c_str(), const_cast<SECURITY_ATTRIBUTES*>(&sec.sa)) &&
+            GetLastError() != ERROR_ALREADY_EXISTS)
             throw FsError("cannot create " + sub.string());
+        if (!is_real_dir(sub)) throw FsError("install directory is not a directory: " + sub.string());
     }
 }
 

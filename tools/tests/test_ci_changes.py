@@ -205,9 +205,17 @@ def test_every_job_runs_on_main():
 
 def test_clang_tidy_lints_the_change_on_a_pull_request_and_everything_on_main():
     text = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
-    assert 'if [ "$EVENT" = pull_request ]; then scope=(--base "$(scripts/pr-base.sh' in text
-    assert "else scope=(--all); fi" in text
+    assert 'base=$(git show "refs/remotes/origin/${BASE_REF}:scripts/pr-base.sh"' in text
+    assert 'scope=(--base "$base")' in text
+    assert "scope=(--all)" in text
     assert "workflow_dispatch:" in text.split("\njobs:\n", 1)[0]
+
+
+def test_workflows_run_change_classifier_from_trusted_base_branch():
+    for wf in ("tests", "fuzz", "check"):
+        text = (ROOT / f".github/workflows/{wf}.yml").read_text(encoding="utf-8")
+        assert 'git show "refs/remotes/origin/${BASE_REF}:scripts/pr-base.sh"' in text, wf
+        assert 'git show "refs/remotes/origin/${BASE_REF}:scripts/ci-changes.sh"' in text, wf
 
 
 def test_draft_guards_stay():

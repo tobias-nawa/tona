@@ -19,6 +19,9 @@
 #include <vector>
 
 #include "base/io/httplib_include.h"
+#ifdef _WIN32
+#include <windows.h>
+#endif
 #include "testing/test_support.h"
 #include "third_party/nlohmann/json.hpp"
 #include "update/crypto.h"
@@ -33,7 +36,13 @@ namespace up = tona::update;
 // break the private-root check. Tests that install skip as root and say so; test_update_install checks the refusal.
 inline bool running_as_root() {
 #ifdef _WIN32
-    return false;
+    HANDLE token = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return false;
+    TOKEN_ELEVATION elev{};
+    DWORD len = 0;
+    const BOOL ok = GetTokenInformation(token, TokenElevation, &elev, sizeof elev, &len);
+    CloseHandle(token);
+    return ok && elev.TokenIsElevated != 0;
 #else
     return ::geteuid() == 0;
 #endif

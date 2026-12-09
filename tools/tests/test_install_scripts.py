@@ -191,7 +191,7 @@ def test_install_sh_macos_verifies_codesign_before_execution(tmp_path: Path) -> 
         exit_code = 0 if should_pass else 1
         write_exec(
             fake_bin / "codesign",
-            f'#!/bin/sh\nprintf "codesign:%s %s\\n" "$1" "$2" >> "{log}"\nexit {exit_code}\n',
+            f'#!/bin/sh\nprintf "codesign:%s\\n" "$*" >> "{log}"\nexit {exit_code}\n',
         )
 
         r = subprocess.run(
@@ -203,7 +203,11 @@ def test_install_sh_macos_verifies_codesign_before_execution(tmp_path: Path) -> 
             check=False,
         )
         lines = log.read_text(encoding="utf-8").splitlines()
-        assert "codesign:--verify --strict" in lines
+        cs_lines = [line for line in lines if line.startswith("codesign:")]
+        assert len(cs_lines) == 1
+        assert cs_lines[0].startswith("codesign:--verify --strict -R ")
+        assert "1.2.840.113635.100.6.2.6" in cs_lines[0]
+        assert "1.2.840.113635.100.6.1.13" in cs_lines[0]
         if should_pass:
             assert r.returncode == 0, r.stderr
             assert "ran" in lines
@@ -212,6 +216,40 @@ def test_install_sh_macos_verifies_codesign_before_execution(tmp_path: Path) -> 
             assert "code signature verification failed" in r.stderr
             assert "ran" not in lines
         assert list(tmp_root.iterdir()) == []
+
+
+def test_install_sh_macos_custom_repo_uses_unpinned_codesign(tmp_path: Path) -> None:
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    log = tmp_path / "run.log"
+    tmp_root = tmp_path / "tmp"
+    tmp_root.mkdir()
+
+    payload = f'#!/bin/sh\nprintf "ran\\n" >> "{log}"\n'.encode()
+    digest = hashlib.sha256(payload).hexdigest()
+    write_exec(
+        fake_bin / "uname",
+        '#!/bin/sh\ncase "$1" in -s) echo Darwin ;; -m) echo arm64 ;; *) echo Darwin ;; esac\n',
+    )
+    make_fake_curl(fake_bin, log, payload, f"{digest}  macos-arm64-tona\n")
+    write_exec(fake_bin / "codesign", f'#!/bin/sh\nprintf "codesign:%s\\n" "$*" >> "{log}"\n')
+
+    r = subprocess.run(
+        ["sh", str(INSTALL_SH)],
+        env={
+            "PATH": f"{fake_bin}:{os.environ['PATH']}",
+            "TMPDIR": str(tmp_root),
+            "TONA_RELEASE_REPO": "other/fork",
+        },
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r.returncode == 0, r.stderr
+    cs_lines = [line for line in log.read_text(encoding="utf-8").splitlines() if line.startswith("codesign:")]
+    assert len(cs_lines) == 1
+    assert " -R " not in cs_lines[0]
 
 
 @pytest.mark.parametrize(
@@ -431,7 +469,13 @@ def test_install_ps1_safety_validation_and_verification() -> None:
     assert "Get-FileHash -Algorithm SHA256" in text
     assert "Get-AuthenticodeSignature" in text
     assert "$sig.Status -ne 'Valid'" in text
-    assert "CN=Tobias Nawa" in text
+    assert r"(?<![^\s,])CN=Tobias Nawa(,|\z)" in text
+    subject_re = re.compile(r"(?<![^\s,])CN=Tobias Nawa(,|$)")
+    assert subject_re.search("CN=Tobias Nawa, O=Tobias Nawa, L=Puchheim, S=Bavaria, C=DE")
+    assert subject_re.search("C=DE, CN=Tobias Nawa")
+    assert not subject_re.search("CN=Tobias Nawa Evil, O=Evil")
+    assert not subject_re.search("OU=CN=Tobias Nawa, CN=Evil")
+    assert not subject_re.search("XCN=Tobias Nawa")
     # Verification must happen before executing the downloaded binary.
     assert text.index("Get-FileHash -Algorithm SHA256") < text.index("& $bin @args")
     assert text.index("Get-AuthenticodeSignature") < text.index("& $bin @args")
