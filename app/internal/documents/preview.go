@@ -155,7 +155,7 @@ func (s *Store) PurgeThumbCache(docID string) {
 	if err != nil {
 		return
 	}
-	prefix := docID + "_p"
+	prefix := docID + "_"
 	for _, entry := range entries {
 		name := entry.Name()
 		if !entry.IsDir() && strings.HasPrefix(name, prefix) && strings.HasSuffix(name, ".png") {

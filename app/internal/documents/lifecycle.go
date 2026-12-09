@@ -157,6 +157,13 @@ func (s *Store) Undo(id string) (Document, error) {
 	}
 	prev.Pages = cur.Pages
 	prev.PageCount = cur.PageCount
+	prev.OrigName = cur.OrigName
+	prev.SHA256 = cur.SHA256
+	prev.SizeBytes = cur.SizeBytes
+	prev.Mime = cur.Mime
+	prev.VersionCount = cur.VersionCount
+	prev.VersionNote = cur.VersionNote
+	prev.AutoAttachedVersion = cur.AutoAttachedVersion
 	prev.textSimHash = cur.textSimHash
 	prev.Scope = cur.Scope
 	prev.ScopeOwner = cur.ScopeOwner

@@ -34,7 +34,7 @@ export function formatFolderLabel(folder) {
 
 export function docNeedsAttention(d) {
   if (!d) return false;
-  if (d.state === "failed" || d.duplicate_of || d.line_sum_error) return true;
+  if (d.state === "failed" || d.duplicate_of || d.version_of || d.line_sum_error) return true;
   if ((d.uncertain || []).includes("ocr")) return true;
   const ocr = (d.ocr_status || "").toLowerCase();
   return Boolean(ocr) && !ocr.includes("completed");
@@ -110,6 +110,7 @@ function buildLineItemsTable(items) {
 
 export function buildRowRightCue(d, amt) {
   if (d.duplicate_of) return el("span", "doc-row-meta-right is-accent", "Duplicate");
+  if (d.version_of) return el("span", "doc-row-meta-right is-accent", "Possible version");
   if (d.state === "failed") return el("span", "doc-row-meta-right is-danger", "Failed");
   if (d.line_sum_error) return el("span", "doc-row-meta-right is-accent", "Sum mismatch");
   if (docNeedsAttention(d)) return el("span", "doc-row-meta-right is-accent", "Needs attention");

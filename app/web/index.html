@@ -601,6 +601,12 @@
                   </button>
                   <div id="doc-folder-popover" class="doc-popover" role="menu" hidden></div>
                 </div>
+                <button id="doc-version-btn" class="doc-version-pill" type="button" aria-expanded="false" aria-controls="doc-version-bar" title="Version history">
+                  <svg class="ic ic-xs" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.2"/></svg>
+                  <span id="doc-version-label" class="mono">v1</span>
+                  <svg class="ic ic-xs doc-crumb-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
+                </button>
+                <input id="doc-version-file-input" class="sr" type="file" aria-label="Upload new version">
               </div>
               <div class="doc-detail-top-acts">
                 <button id="doc-download-btn" class="doc-icon-btn" type="button" title="Download document" aria-label="Download document">
@@ -616,6 +622,7 @@
                 <div id="doc-more-menu" class="doc-popover align-right" role="menu" hidden>
                   <button id="doc-act-viewer" class="doc-pop-item" type="button" role="menuitem">Open in viewer</button>
                   <button id="doc-act-download" class="doc-pop-item" type="button" role="menuitem">Download</button>
+                  <button id="doc-act-upload-ver" class="doc-pop-item" type="button" role="menuitem">Upload new version</button>
                   <button id="doc-act-edit" class="doc-pop-item" type="button" role="menuitem">Edit details</button>
                   <button id="doc-act-text" class="doc-pop-item" type="button" role="menuitem">View extracted text</button>
                   <button id="doc-act-undo" class="doc-pop-item" type="button" role="menuitem">Undo</button>
@@ -638,6 +645,13 @@
               <div id="doc-retry-actions" class="doc-attention-acts" hidden>
                 <button id="doc-detail-retry" class="doc-btn-sm primary" type="button">Try again</button>
               </div>
+              <div id="doc-cand-ver-actions" class="doc-attention-acts" hidden>
+                <button id="doc-ver-attach" class="doc-btn-sm primary" type="button">Attach as v2</button>
+                <button id="doc-ver-separate" class="doc-btn-sm ghost" type="button">Keep as separate document</button>
+              </div>
+              <div id="doc-auto-ver-actions" class="doc-attention-acts" hidden>
+                <button id="doc-ver-split" class="doc-btn-sm" type="button">Split as separate document</button>
+              </div>
             </div>
             <p id="doc-ocr-status" class="doc-ocr-note" role="status" hidden></p>
 
@@ -658,6 +672,25 @@
                 <button id="doc-detail-save" class="doc-btn-sm primary" type="submit">Save</button>
               </div>
             </form>
+
+            <div id="doc-version-bar" class="doc-version-bar" aria-label="Version history" hidden>
+              <div class="doc-version-bar-head">
+                <div class="doc-version-bar-title">
+                  <span class="doc-section-cap">Version history</span>
+                  <span id="doc-version-bar-count" class="doc-version-count">1 version</span>
+                </div>
+                <button id="doc-version-upload-btn" class="doc-btn-sm" type="button">Upload new version</button>
+              </div>
+              <div id="doc-version-list" class="doc-version-list"></div>
+              <div id="doc-version-hist-bar" class="doc-version-hist-bar" hidden>
+                <span id="doc-ver-viewing-label" class="doc-ver-viewing"></span>
+                <div class="doc-version-hist-acts">
+                  <button id="doc-ver-download" class="doc-btn-sm" type="button">Download v1</button>
+                  <button id="doc-ver-restore" class="doc-btn-sm primary" type="button">Restore as latest</button>
+                  <button id="doc-ver-latest" class="doc-btn-sm ghost" type="button">Back to latest</button>
+                </div>
+              </div>
+            </div>
 
             <div id="doc-preview-wrap" class="doc-preview-section">
               <div class="doc-preview-head">

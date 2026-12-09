@@ -174,4 +174,89 @@ def test_documents(env) -> None:
     _check_attention_reorg_and_chat(env, page)
 
 
-DOCUMENTS = [test_documents]
+def _assert_light_dark_contrast(page, label: str) -> None:
+    assert_wcag_contrast(page, f"{label}-light")
+    page.emulate_media(color_scheme="dark")
+    settle()
+    assert_wcag_contrast(page, f"{label}-dark")
+    page.emulate_media(color_scheme="light")
+    settle()
+
+
+def _check_auto_attach_and_split(env, page) -> None:
+    v5_text = (
+        b"# Helios-9 Compressor Manual\n"
+        b"Operating and maintenance handbook for the Helios-9 compressor.\n"
+        b"Permitted ambient temperature: -20 C to +55 C. Replace air filter every 700 operating hours.\n"
+    )
+    page.set_input_files(
+        "#doc-file-input",
+        {"name": "helios-9-manual-v5.txt", "mimeType": "text/plain", "buffer": v5_text},
+    )
+    _wait_text(page, "#doc-version-label", "v5")
+    page.wait_for_selector("#doc-auto-ver-actions:not([hidden])", timeout=WAIT)
+    _assert_light_dark_contrast(page, f"documents-auto-version-{env.tag}")
+    page.click("#doc-ver-split")
+    _wait_text(page, "#doc-version-label", "v1")
+    expect("700 operating hours" in page.inner_text("#doc-preview-paper"), "split standalone doc holds v5 text")
+
+
+def test_document_versions(env) -> None:
+    """Inline version switcher: inspect historical v1, download, restore as v3, upload v4, auto-attach & split."""
+    page = env.open()
+    env.to_list(page)
+    page.click("#tab-documents")
+    page.wait_for_selector("#doc-rows .doc-row", timeout=WAIT)
+    page.locator("#doc-rows .doc-row", has_text="Helios-9 Compressor Manual").click()
+    page.wait_for_selector("#doc-detail-body:not([hidden])", timeout=WAIT)
+
+    _wait_text(page, "#doc-version-label", "v2")
+    expect("500 operating hours" in page.inner_text("#doc-preview-paper"), "latest v2 text rendered in preview")
+    page.click("#doc-version-btn")
+    page.wait_for_selector("#doc-version-bar:not([hidden])", timeout=WAIT)
+    expect(page.locator("#doc-version-list .doc-ver-row").count() == 2, "version list shows v2 and v1")
+    _no_hscroll(page, "documents-versions-open")
+    _assert_light_dark_contrast(page, f"documents-versions-{env.tag}")
+
+    # Switch to historical v1 and inspect preview, viewer, and download.
+    page.locator('#doc-version-list .doc-ver-row[data-version-num="1"]').click()
+    page.wait_for_selector("#doc-version-hist-bar:not([hidden])", timeout=WAIT)
+    _wait_text(page, "#doc-preview-meta", "v1")
+    _wait_text(page, "#doc-preview-paper", "400 operating hours")
+    _assert_light_dark_contrast(page, f"documents-versions-hist-{env.tag}")
+
+    page.click("#doc-open-viewer")
+    page.wait_for_selector("#doc-viewer-modal:not([hidden])", timeout=WAIT)
+    expect("400 operating hours" in page.inner_text("#doc-vw-reader"), "viewer displays historical v1 text")
+    page.keyboard.press("Escape")
+    wait_until(lambda: not page.locator("#doc-viewer-modal").is_visible(), "Escape closes historical viewer")
+
+    with page.expect_download(timeout=WAIT) as dl_info:
+        page.click("#doc-ver-download")
+    expect(dl_info.value.suggested_filename == "helios-9-manual.txt", "historical v1 download serves original filename")
+
+    # Restore v1 as latest -> creates v3 while preserving v1 and v2.
+    page.click("#doc-ver-restore")
+    _wait_text(page, "#doc-version-label", "v3")
+    wait_until(lambda: page.locator("#doc-version-list .doc-ver-row").count() == 3, "restore preserves all 3 versions")
+    _wait_text(page, "#doc-preview-paper", "400 operating hours")
+
+    # Upload an explicit new version v4 via the version file input.
+    v4_text = (
+        b"# Helios-9 Compressor Manual\n"
+        b"Operating and maintenance handbook for the Helios-9 compressor.\n"
+        b"Permitted ambient temperature: -15 C to +50 C. Replace air filter every 600 operating hours.\n"
+    )
+    page.set_input_files(
+        "#doc-version-file-input",
+        {"name": "helios-9-manual-v4.txt", "mimeType": "text/plain", "buffer": v4_text},
+    )
+    _wait_text(page, "#doc-version-label", "v4")
+    wait_until(lambda: page.locator("#doc-version-list .doc-ver-row").count() == 4, "explicit upload creates v4")
+    _wait_text(page, "#doc-preview-paper", "600 operating hours")
+
+    _check_auto_attach_and_split(env, page)
+    _no_hscroll(page, "documents-versions-end")
+
+
+DOCUMENTS = [test_documents, test_document_versions]

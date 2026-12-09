@@ -42,6 +42,13 @@ func (s *api) documentRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/documents/{id}/preview", s.sessions.require(s.documentPreview))
 	mux.HandleFunc("GET /api/documents/{id}/page/{n}", s.sessions.require(s.documentPage))
 	mux.HandleFunc("GET /api/documents/{id}/download", s.sessions.require(s.documentDownload))
+	mux.HandleFunc("GET /api/documents/{id}/versions", s.sessions.require(s.listDocumentVersions))
+	mux.HandleFunc("POST /api/documents/{id}/versions", s.sessions.require(s.uploadDocumentVersion))
+	mux.HandleFunc("GET /api/documents/{id}/versions/{num}/download", s.sessions.require(s.downloadDocumentVersion))
+	mux.HandleFunc("GET /api/documents/{id}/versions/{num}/preview", s.sessions.require(s.previewDocumentVersion))
+	mux.HandleFunc("POST /api/documents/{id}/versions/{num}/restore", s.sessions.require(s.restoreDocumentVersion))
+	mux.HandleFunc("POST /api/documents/{id}/versions/{num}/split", s.sessions.require(s.splitDocumentVersion))
+	mux.HandleFunc("POST /api/documents/{id}/resolve-version", s.sessions.require(s.resolveDocumentVersion))
 	mux.HandleFunc("PATCH /api/documents/{id}", s.sessions.require(s.patchDocument))
 	mux.HandleFunc("PUT /api/documents/{id}", s.sessions.require(s.patchDocument))
 	mux.HandleFunc("POST /api/documents/{id}/file", s.sessions.require(s.fileDocument))
@@ -106,7 +113,10 @@ func (s *api) uploadDocument(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"document": doc})
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"document":      doc,
+		"auto_attached": doc.AutoAttachedVersion > 0 && doc.AutoAttachedVersion == doc.VersionCount,
+	})
 }
 
 func readDocumentUpload(w http.ResponseWriter, r *http.Request) (string, []byte, bool) {
@@ -165,11 +175,17 @@ func (s *api) getDocument(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "store_error", "Could not read version history.")
 		return
 	}
+	fileVers, err := s.cfg.Documents.ListFileVersions(id)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "store_error", "Could not read file versions.")
+		return
+	}
 	schemas, _ := s.cfg.Documents.Schemas()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"document": doc,
-		"versions": vers,
-		"schema":   documents.SchemaFor(schemas, doc.DocType),
+		"document":      doc,
+		"versions":      vers,
+		"file_versions": fileVers,
+		"schema":        documents.SchemaFor(schemas, doc.DocType),
 	})
 }
 
@@ -369,6 +385,10 @@ func (s *api) queryDocumentFields(w http.ResponseWriter, r *http.Request) {
 func writeDocError(w http.ResponseWriter, err error) {
 	if errors.Is(err, documents.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "not_found", "Document not found.")
+		return
+	}
+	if errors.Is(err, documents.ErrVersionNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "Document version not found.")
 		return
 	}
 	writeError(w, http.StatusBadRequest, "bad_request", err.Error())

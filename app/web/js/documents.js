@@ -49,6 +49,7 @@ export class Documents {
       getFolders: () => this.folders,
       onMove: (id, folder) => this.moveDocument(id, folder),
       onChanged: (toast) => this.afterMutation(toast),
+      onOpenDoc: (id, msg) => this.openAfterVersion(id, msg),
       onDeleted: (title) => this.afterDelete(title),
       onBack: () => this.setScreen("documents"),
       onNotice: (msg) => this.notice(msg),
@@ -116,11 +117,8 @@ export class Documents {
     $("doc-toast-undo").hidden = !undoAction;
     t.hidden = false;
     clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => {
-      t.hidden = true;
-    }, 6500);
+    this.toastTimer = setTimeout(() => { t.hidden = true; }, 6500);
   }
-
   async runToastUndo() {
     const act = this.undoAction;
     this.undoAction = null;
@@ -382,7 +380,7 @@ export class Documents {
       const res = await docsApi.get(id);
       this.selected = res.document;
       this.renderList();
-      this.detail.setDocument(res.document, res.versions || [], page);
+      this.detail.setDocument(res.document, res.versions || [], page, res.file_versions || []);
       if (switchPhone) this.setScreen("document");
     } catch (err) {
       this.notice(err.message);
@@ -441,9 +439,11 @@ export class Documents {
     try {
       this.notice("");
       let lastDoc = null;
+      let autoAttached = false;
       for (const file of files) {
         const res = await docsApi.uploadFile(file);
         lastDoc = res.document || lastDoc;
+        autoAttached = Boolean(res.auto_attached);
       }
       $("doc-file-input").value = "";
       if (this.view === "reorganize") {
@@ -457,7 +457,9 @@ export class Documents {
       await this.refresh();
       if (lastDoc) {
         await this.open(lastDoc.id, false);
-        if (docNeedsAttention(lastDoc)) {
+        if (autoAttached) {
+          this.showToast(`Auto-attached as v${lastDoc.version_count || 2}.`);
+        } else if (docNeedsAttention(lastDoc)) {
           this.showToast(`Added "${lastDoc.title || lastDoc.orig_name}" to Needs attention.`);
         } else {
           this.showToast(`Filed in ${formatFolderLabel(lastDoc.folder)}.`, () => docsApi.undo(lastDoc.id));
@@ -467,22 +469,22 @@ export class Documents {
       this.notice(err.message);
     }
   }
-
+  async openAfterVersion(id, msg) {
+    this.selected = id ? { id } : null;
+    await this.refresh();
+    if (id) await this.open(id, false);
+    if (msg) this.showToast(msg);
+  }
   async afterMutation(toast) {
     await this.refresh();
-    if (toast?.msg) {
-      const undo = toast.undoDocId ? () => docsApi.undo(toast.undoDocId) : null;
-      this.showToast(toast.msg, undo);
-    }
+    if (toast?.msg) this.showToast(toast.msg, toast.undoDocId ? () => docsApi.undo(toast.undoDocId) : null);
   }
-
   async afterDelete(title) {
     this.selected = null;
     if ($("app").dataset.screen === "document") this.setScreen("documents");
     await this.refresh();
     this.showToast(`Deleted "${title}".`);
   }
-
   async afterReorgApplied(res) {
     this.view = "all";
     this.folder = "";
@@ -490,7 +492,6 @@ export class Documents {
     this.syncModeVisibility();
     await this.refresh();
     const n = Number(res?.moved_count || 0);
-    const label = n === 1 ? "1 document moved" : `${n} documents moved`;
-    this.showToast(`Applied folder structure (${label}).`, () => docsApi.reorgUndo(res.batch_id));
+    this.showToast(`Applied folder structure (${n === 1 ? "1 document moved" : `${n} documents moved`}).`, () => docsApi.reorgUndo(res.batch_id));
   }
 }

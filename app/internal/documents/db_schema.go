@@ -46,6 +46,12 @@ CREATE TABLE IF NOT EXISTS documents (
 	scope TEXT NOT NULL DEFAULT 'shared',
 	scope_owner TEXT NOT NULL DEFAULT '',
 	version INTEGER NOT NULL DEFAULT 1,
+	version_count INTEGER NOT NULL DEFAULT 1,
+	version_note TEXT NOT NULL DEFAULT '',
+	version_of TEXT NOT NULL DEFAULT '',
+	version_score REAL NOT NULL DEFAULT 0,
+	version_reason TEXT NOT NULL DEFAULT '',
+	auto_attached_version INTEGER NOT NULL DEFAULT 0,
 	created_at TEXT NOT NULL,
 	updated_at TEXT NOT NULL
 );
@@ -63,6 +69,24 @@ CREATE TABLE IF NOT EXISTS document_versions (
 	FOREIGN KEY(doc_id) REFERENCES documents(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_doc_versions_doc ON document_versions(doc_id, version);
+CREATE TABLE IF NOT EXISTS document_file_versions (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	document_id TEXT NOT NULL,
+	version_num INTEGER NOT NULL,
+	stored_rel_path TEXT NOT NULL DEFAULT '',
+	orig_name TEXT NOT NULL DEFAULT '',
+	sha256 TEXT NOT NULL DEFAULT '',
+	size_bytes INTEGER NOT NULL DEFAULT 0,
+	page_count INTEGER NOT NULL DEFAULT 0,
+	note TEXT NOT NULL DEFAULT '',
+	extracted_text TEXT NOT NULL DEFAULT '',
+	pages_json TEXT NOT NULL DEFAULT '[]',
+	summary TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL,
+	UNIQUE(document_id, version_num),
+	FOREIGN KEY(document_id) REFERENCES documents(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_doc_file_versions_doc ON document_file_versions(document_id, version_num DESC);
 CREATE TABLE IF NOT EXISTS document_settings (
 	k TEXT PRIMARY KEY,
 	v TEXT NOT NULL
@@ -157,6 +181,12 @@ func ensureDocumentColumns(db *sql.DB) error {
 		{"structured_json", "TEXT NOT NULL DEFAULT '{}'"},
 		{"scope", "TEXT NOT NULL DEFAULT 'shared'"},
 		{"scope_owner", "TEXT NOT NULL DEFAULT ''"},
+		{"version_count", "INTEGER NOT NULL DEFAULT 1"},
+		{"version_note", "TEXT NOT NULL DEFAULT ''"},
+		{"version_of", "TEXT NOT NULL DEFAULT ''"},
+		{"version_score", "REAL NOT NULL DEFAULT 0"},
+		{"version_reason", "TEXT NOT NULL DEFAULT ''"},
+		{"auto_attached_version", "INTEGER NOT NULL DEFAULT 0"},
 	}); err != nil {
 		return err
 	}
@@ -199,18 +229,23 @@ func (s *Store) insertDoc(d Document) error {
 	tags, uncert, pages := marshalMeta(d)
 	structJSON := structuredJSONForDB(d.StructuredJSON)
 	scope := d.EffectiveScope()
+	verCount := max(d.VersionCount, 1)
 	_, err := s.db.Exec(`INSERT INTO documents(
 		id, state, error_reason, orig_name, rel_path, sha256, size_bytes, mime,
 		title, sender, doc_type, folder, summary, doc_date, amount, currency, deadline, deadline_calc,
 		line_sum_error, ocr_status, paired_file,
 		duplicate_of, duplicate_kind, duplicate_score, text_simhash,
-		tags_json, uncertain_json, pages_json, page_count, structured_json, scope, scope_owner, version, created_at, updated_at
-	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		tags_json, uncertain_json, pages_json, page_count, structured_json, scope, scope_owner, version,
+		version_count, version_note, version_of, version_score, version_reason, auto_attached_version,
+		created_at, updated_at
+	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		d.ID, d.State, d.ErrorReason, d.OrigName, d.RelPath, d.SHA256, d.SizeBytes, d.Mime,
 		d.Title, d.Sender, d.DocType, d.Folder, d.Summary, d.DocDate, d.Amount, d.Currency, d.Deadline, d.DeadlineCalc,
 		d.LineSumError, d.OCRStatus, d.PairedFile,
 		d.DuplicateOf, d.DuplicateKind, d.DuplicateScore, d.textSimHash,
-		tags, uncert, pages, d.PageCount, structJSON, scope, d.ScopeOwner, d.Version, d.CreatedAt, d.UpdatedAt)
+		tags, uncert, pages, d.PageCount, structJSON, scope, d.ScopeOwner, d.Version,
+		verCount, d.VersionNote, d.VersionOf, d.VersionScore, d.VersionReason, d.AutoAttachedVersion,
+		d.CreatedAt, d.UpdatedAt)
 	return err
 }
 
@@ -222,17 +257,24 @@ func saveDocExec(ex dbExecer, d Document) error {
 	tags, uncert, pages := marshalMeta(d)
 	structJSON := structuredJSONForDB(d.StructuredJSON)
 	scope := d.EffectiveScope()
+	verCount := max(d.VersionCount, 1)
 	res, err := ex.Exec(`UPDATE documents SET
-		state=?, error_reason=?, rel_path=?, title=?, sender=?, doc_type=?, folder=?, summary=?, doc_date=?,
+		state=?, error_reason=?, orig_name=?, rel_path=?, sha256=?, size_bytes=?, mime=?,
+		title=?, sender=?, doc_type=?, folder=?, summary=?, doc_date=?,
 		amount=?, currency=?, deadline=?, deadline_calc=?,
 		line_sum_error=?, ocr_status=?, paired_file=?,
 		duplicate_of=?, duplicate_kind=?, duplicate_score=?, text_simhash=?,
-		tags_json=?, uncertain_json=?, pages_json=?, page_count=?, structured_json=?, scope=?, scope_owner=?, version=?, updated_at=? WHERE id=?`,
-		d.State, d.ErrorReason, d.RelPath, d.Title, d.Sender, d.DocType, d.Folder, d.Summary, d.DocDate,
+		tags_json=?, uncertain_json=?, pages_json=?, page_count=?, structured_json=?, scope=?, scope_owner=?, version=?,
+		version_count=?, version_note=?, version_of=?, version_score=?, version_reason=?, auto_attached_version=?,
+		updated_at=? WHERE id=?`,
+		d.State, d.ErrorReason, d.OrigName, d.RelPath, d.SHA256, d.SizeBytes, d.Mime,
+		d.Title, d.Sender, d.DocType, d.Folder, d.Summary, d.DocDate,
 		d.Amount, d.Currency, d.Deadline, d.DeadlineCalc,
 		d.LineSumError, d.OCRStatus, d.PairedFile,
 		d.DuplicateOf, d.DuplicateKind, d.DuplicateScore, d.textSimHash,
-		tags, uncert, pages, d.PageCount, structJSON, scope, d.ScopeOwner, d.Version, d.UpdatedAt, d.ID)
+		tags, uncert, pages, d.PageCount, structJSON, scope, d.ScopeOwner, d.Version,
+		verCount, d.VersionNote, d.VersionOf, d.VersionScore, d.VersionReason, d.AutoAttachedVersion,
+		d.UpdatedAt, d.ID)
 	if err != nil {
 		return err
 	}

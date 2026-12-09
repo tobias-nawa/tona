@@ -358,12 +358,17 @@ func seedDocuments(docs *documents.Store) error {
 		return err
 	}
 	manual, err := docs.Ingest(ctx, "helios-9-manual.txt", []byte(
-		"# Helios-9 Compressor Manual\nOperating and maintenance handbook for the Helios-9 compressor.\nPermitted ambient temperature: -10 C to +45 C. Replace air filter every 500 operating hours.\n",
+		"# Helios-9 Compressor Manual\nOperating and maintenance handbook for the Helios-9 compressor.\nPermitted ambient temperature: -5 C to +40 C. Replace air filter every 400 operating hours.\n",
 	), nil)
 	if err != nil {
 		return err
 	}
 	if _, err := docs.MoveDocument(manual.ID, "Manuals/Workshop", "model"); err != nil {
+		return err
+	}
+	if _, err := docs.AddFileVersion(ctx, manual.ID, "helios-9-manual.txt", []byte(
+		"# Helios-9 Compressor Manual\nOperating and maintenance handbook for the Helios-9 compressor.\nPermitted ambient temperature: -10 C to +45 C. Replace air filter every 500 operating hours.\n",
+	), "Updated temperature range", nil); err != nil {
 		return err
 	}
 	if _, err := docs.Ingest(ctx, "tax-assessment-2025.txt", []byte(

@@ -50,47 +50,55 @@ type SearchIndex interface {
 
 // Document is one user document with its proposed or confirmed fields and extracted page positions.
 type Document struct {
-	ID             string             `json:"id"`
-	State          string             `json:"state"`
-	ErrorReason    string             `json:"error_reason,omitempty"`
-	OrigName       string             `json:"orig_name"`
-	RelPath        string             `json:"rel_path"`
-	SHA256         string             `json:"sha256"`
-	SizeBytes      int64              `json:"size_bytes"`
-	Mime           string             `json:"mime"`
-	FileExt        string             `json:"file_ext,omitempty"`
-	PageCount      int                `json:"page_count"`
-	HasPreview     bool               `json:"has_preview"`
-	Title          string             `json:"title"`
-	Sender         string             `json:"sender"`
-	DocType        string             `json:"doc_type"`
-	Folder         string             `json:"folder"`
-	Summary        string             `json:"summary,omitempty"`
-	DocDate        string             `json:"doc_date"`
-	Amount         string             `json:"amount"`
-	Currency       string             `json:"currency"`
-	Deadline       string             `json:"deadline"`
-	DeadlineCalc   string             `json:"deadline_calc,omitempty"`
-	LineSumError   string             `json:"line_sum_error,omitempty"`
-	OCRStatus      string             `json:"ocr_status,omitempty"`
-	PairedFile     string             `json:"paired_file,omitempty"`
-	RetainUntil    string             `json:"retain_until,omitempty"`
-	PastRetention  bool               `json:"past_retention,omitempty"`
-	DuplicateOf    string             `json:"duplicate_of,omitempty"`
-	DuplicateKind  string             `json:"duplicate_kind,omitempty"`
-	DuplicateScore float64            `json:"duplicate_score,omitempty"`
-	Tags           []string           `json:"tags"`
-	Uncertain      []string           `json:"uncertain"`
-	Fields         []FieldValue       `json:"fields,omitempty"`
-	LineItems      []LineItem         `json:"line_items,omitempty"`
-	Pages          []parseclient.Page `json:"pages,omitempty"`
-	StructuredJSON json.RawMessage    `json:"structured_json,omitempty"`
-	Scope          string             `json:"scope,omitempty"`
-	ScopeOwner     string             `json:"scope_owner,omitempty"`
-	Version        int                `json:"version"`
-	CreatedAt      string             `json:"created_at"`
-	UpdatedAt      string             `json:"updated_at"`
-	textSimHash    string
+	ID                  string             `json:"id"`
+	State               string             `json:"state"`
+	ErrorReason         string             `json:"error_reason,omitempty"`
+	OrigName            string             `json:"orig_name"`
+	RelPath             string             `json:"rel_path"`
+	SHA256              string             `json:"sha256"`
+	SizeBytes           int64              `json:"size_bytes"`
+	Mime                string             `json:"mime"`
+	FileExt             string             `json:"file_ext,omitempty"`
+	PageCount           int                `json:"page_count"`
+	HasPreview          bool               `json:"has_preview"`
+	Title               string             `json:"title"`
+	Sender              string             `json:"sender"`
+	DocType             string             `json:"doc_type"`
+	Folder              string             `json:"folder"`
+	Summary             string             `json:"summary,omitempty"`
+	DocDate             string             `json:"doc_date"`
+	Amount              string             `json:"amount"`
+	Currency            string             `json:"currency"`
+	Deadline            string             `json:"deadline"`
+	DeadlineCalc        string             `json:"deadline_calc,omitempty"`
+	LineSumError        string             `json:"line_sum_error,omitempty"`
+	OCRStatus           string             `json:"ocr_status,omitempty"`
+	PairedFile          string             `json:"paired_file,omitempty"`
+	RetainUntil         string             `json:"retain_until,omitempty"`
+	PastRetention       bool               `json:"past_retention,omitempty"`
+	DuplicateOf         string             `json:"duplicate_of,omitempty"`
+	DuplicateKind       string             `json:"duplicate_kind,omitempty"`
+	DuplicateScore      float64            `json:"duplicate_score,omitempty"`
+	Tags                []string           `json:"tags"`
+	Uncertain           []string           `json:"uncertain"`
+	Fields              []FieldValue       `json:"fields,omitempty"`
+	LineItems           []LineItem         `json:"line_items,omitempty"`
+	Pages               []parseclient.Page `json:"pages,omitempty"`
+	StructuredJSON      json.RawMessage    `json:"structured_json,omitempty"`
+	Scope               string             `json:"scope,omitempty"`
+	ScopeOwner          string             `json:"scope_owner,omitempty"`
+	Version             int                `json:"version"`
+	VersionCount        int                `json:"version_count"`
+	VersionNote         string             `json:"version_note,omitempty"`
+	VersionOf           string             `json:"version_of,omitempty"`
+	VersionOfTitle      string             `json:"version_of_title,omitempty"`
+	VersionOfNext       int                `json:"version_of_next,omitempty"`
+	VersionScore        float64            `json:"version_score,omitempty"`
+	VersionReason       string             `json:"version_reason,omitempty"`
+	AutoAttachedVersion int                `json:"auto_attached_version,omitempty"`
+	CreatedAt           string             `json:"created_at"`
+	UpdatedAt           string             `json:"updated_at"`
+	textSimHash         string
 }
 
 // Version records one immutable snapshot of a document's fields and path so any change can be undone.
@@ -150,16 +158,17 @@ type FieldPatch struct {
 
 // Store owns the documents folder and its .tona/documents.db database.
 type Store struct {
-	root          string
-	db            *sql.DB
-	gen           atomic.Uint64
-	Extractor     Extractor        // optional LLM field extractor (#278); falls back to heuristics when nil
-	QueryPlanner  QueryPlanner     // optional LLM QueryPlan generator (#281); falls back to InferQueryPlan when nil
-	Reorganizer   Reorganizer      // optional LLM full-tree folder reorganizer (#656); falls back to deterministic planner
-	OCR           OCRClient        // optional vision OCR client (#274/#275); degrades gracefully when nil or unavailable
-	Transcriber   AudioTranscriber // optional speech-to-text client for audio uploads; degrades cleanly when nil
-	Index         SearchIndex      // optional shared search index (#279)
-	DeadlinesSink DeadlineSink     // optional reminder sink into schedule.Store (#280)
+	root            string
+	db              *sql.DB
+	gen             atomic.Uint64
+	Extractor       Extractor        // optional LLM field extractor (#278); falls back to heuristics when nil
+	QueryPlanner    QueryPlanner     // optional LLM QueryPlan generator (#281); falls back to InferQueryPlan when nil
+	Reorganizer     Reorganizer      // optional LLM full-tree folder reorganizer (#656); falls back to deterministic planner
+	VersionDetector VersionDetector  // optional LLM version detector (#659); falls back to deterministic signals when nil
+	OCR             OCRClient        // optional vision OCR client (#274/#275); degrades gracefully when nil or unavailable
+	Transcriber     AudioTranscriber // optional speech-to-text client for audio uploads; degrades cleanly when nil
+	Index           SearchIndex      // optional shared search index (#279)
+	DeadlinesSink   DeadlineSink     // optional reminder sink into schedule.Store (#280)
 }
 
 // Open initializes the documents directory, Inbox/, .tona/, and .tona/documents.db.
@@ -284,7 +293,9 @@ func (s *Store) Get(id string) (Document, error) {
 		title, sender, doc_type, folder, summary, doc_date, amount, currency, deadline, deadline_calc,
 		line_sum_error, ocr_status, paired_file,
 		duplicate_of, duplicate_kind, duplicate_score, text_simhash,
-		tags_json, uncertain_json, pages_json, page_count, structured_json, scope, scope_owner, version, created_at, updated_at FROM documents WHERE id = ?`, id)
+		tags_json, uncertain_json, pages_json, page_count, structured_json, scope, scope_owner, version,
+		version_count, version_note, version_of, version_score, version_reason, auto_attached_version,
+		created_at, updated_at FROM documents WHERE id = ?`, id)
 	d, err := scanDoc(row, true)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Document{}, ErrNotFound
@@ -292,6 +303,7 @@ func (s *Store) Get(id string) (Document, error) {
 	if err != nil {
 		return Document{}, err
 	}
+	s.populateVersionOfMeta(&d)
 	if fields, err := s.Fields(id); err == nil {
 		d.Fields = fields
 	}
@@ -334,7 +346,9 @@ func (s *Store) List(f Filter) ([]Document, Counts, error) {
 		title, sender, doc_type, folder, summary, doc_date, amount, currency, deadline, deadline_calc,
 		line_sum_error, ocr_status, paired_file,
 		duplicate_of, duplicate_kind, duplicate_score, text_simhash,
-		tags_json, uncertain_json, '[]', page_count, '{}', scope, scope_owner, version, created_at, updated_at
+		tags_json, uncertain_json, '[]', page_count, '{}', scope, scope_owner, version,
+		version_count, version_note, version_of, version_score, version_reason, auto_attached_version,
+		created_at, updated_at
 		FROM documents ORDER BY updated_at DESC, id DESC`)
 	if err != nil {
 		return nil, Counts{}, err
@@ -352,6 +366,7 @@ func (s *Store) List(f Filter) ([]Document, Counts, error) {
 	if err := rows.Err(); err != nil {
 		return nil, Counts{}, err
 	}
+	populateVersionOfMetaList(all)
 	counts := computeCounts(all)
 	if explicit, err := s.explicitFolders(); err == nil {
 		for _, p := range explicit {
@@ -384,6 +399,7 @@ func (s *Store) Delete(id string) error {
 	if full, err := s.safeJoin(d.RelPath); err == nil {
 		_ = os.Remove(full)
 	}
+	s.purgeVersionArchive(id)
 	s.PurgeThumbCache(id)
 	s.gen.Add(1)
 	if s.Index != nil {
@@ -420,9 +436,14 @@ func scanDoc(sc scanner, withPages bool) (Document, error) {
 		&d.Title, &d.Sender, &d.DocType, &d.Folder, &d.Summary, &d.DocDate, &d.Amount, &d.Currency, &d.Deadline, &d.DeadlineCalc,
 		&d.LineSumError, &d.OCRStatus, &d.PairedFile,
 		&d.DuplicateOf, &d.DuplicateKind, &d.DuplicateScore, &d.textSimHash,
-		&tagsJSON, &uncertJSON, &pagesJSON, &d.PageCount, &structJSON, &d.Scope, &d.ScopeOwner, &d.Version, &d.CreatedAt, &d.UpdatedAt)
+		&tagsJSON, &uncertJSON, &pagesJSON, &d.PageCount, &structJSON, &d.Scope, &d.ScopeOwner, &d.Version,
+		&d.VersionCount, &d.VersionNote, &d.VersionOf, &d.VersionScore, &d.VersionReason, &d.AutoAttachedVersion,
+		&d.CreatedAt, &d.UpdatedAt)
 	if err != nil {
 		return Document{}, err
+	}
+	if d.VersionCount < 1 {
+		d.VersionCount = 1
 	}
 	d.Scope = d.EffectiveScope()
 	_ = json.Unmarshal([]byte(tagsJSON), &d.Tags)

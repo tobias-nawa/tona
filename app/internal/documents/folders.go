@@ -166,7 +166,7 @@ func folderMatches(docFolder, filterFolder string) bool {
 
 // DocNeedsAttention reports whether a document has a real exception that requires user review.
 func DocNeedsAttention(d Document) bool {
-	if d.State == StateFailed || d.DuplicateOf != "" || d.LineSumError != "" {
+	if d.State == StateFailed || d.DuplicateOf != "" || d.VersionOf != "" || d.LineSumError != "" {
 		return true
 	}
 	if hasItem(d.Uncertain, "ocr") {
@@ -414,7 +414,7 @@ func computeCounts(all []Document) Counts {
 			t = "Other"
 		}
 		c.ByType[t]++
-		if d.Folder != "" && d.DuplicateOf == "" && d.State != StateFailed {
+		if d.Folder != "" && d.DuplicateOf == "" && d.VersionOf == "" && d.State != StateFailed {
 			for _, anc := range folderAncestors(d.Folder) {
 				c.Folders[anc]++
 			}
@@ -438,7 +438,7 @@ func matchesFolderFilter(d Document, f Filter) bool {
 		return false
 	}
 	if f.View == "" || f.View == "folder" || f.View == "all" {
-		return d.DuplicateOf == "" && d.State != StateFailed
+		return d.DuplicateOf == "" && d.VersionOf == "" && d.State != StateFailed
 	}
 	return matchesViewFilter(d, f.View, f.Now)
 }

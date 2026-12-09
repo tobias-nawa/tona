@@ -135,8 +135,41 @@ export const docsApi = {
     return res.json();
   },
   get: (id) => json("GET", `/api/documents/${encodeURIComponent(id)}`),
-  previewUrl: (id) => `/api/documents/${encodeURIComponent(id)}/preview`,
-  pageUrl: (id, page) => `/api/documents/${encodeURIComponent(id)}/page/${Number(page)}`,
+  previewUrl: (id, ver = 1) => {
+    const base = `/api/documents/${encodeURIComponent(id)}/preview`;
+    return ver > 1 ? `${base}?v=${Number(ver)}` : base;
+  },
+  pageUrl: (id, page, ver = 1) => {
+    const base = `/api/documents/${encodeURIComponent(id)}/page/${Number(page)}`;
+    return ver > 1 ? `${base}?v=${Number(ver)}` : base;
+  },
+  versions: (id) => json("GET", `/api/documents/${encodeURIComponent(id)}/versions`),
+  async uploadVersion(id, file, note = "") {
+    const form = new FormData();
+    form.append("file", file, file.name || "document");
+    if (note) form.append("note", note);
+    const res = await fetch(`/api/documents/${encodeURIComponent(id)}/versions`, {
+      method: "POST",
+      headers: { "X-Tona-App": "1" },
+      credentials: "same-origin",
+      body: form,
+    });
+    if (!res.ok) {
+      throw await errorOf(res);
+    }
+    return res.json();
+  },
+  versionPreviewUrl: (id, num, page = 1) => {
+    const base = `/api/documents/${encodeURIComponent(id)}/versions/${Number(num)}/preview`;
+    return page > 1 ? `${base}?page=${Number(page)}` : base;
+  },
+  async downloadVersion(id, num, name) {
+    const res = await call("GET", `/api/documents/${encodeURIComponent(id)}/versions/${Number(num)}/download`);
+    saveBlob(await res.blob(), name || "document");
+  },
+  restoreVersion: (id, num) => json("POST", `/api/documents/${encodeURIComponent(id)}/versions/${Number(num)}/restore`, {}),
+  splitVersion: (id, num) => json("POST", `/api/documents/${encodeURIComponent(id)}/versions/${Number(num)}/split`, {}),
+  resolveVersion: (id, action) => json("POST", `/api/documents/${encodeURIComponent(id)}/resolve-version`, { action }),
   async download(id, name) {
     const res = await call("GET", `/api/documents/${encodeURIComponent(id)}/download`);
     saveBlob(await res.blob(), name || "document");
