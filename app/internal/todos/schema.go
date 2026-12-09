@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -55,8 +56,16 @@ const (
 	MaxListName = 60
 	MaxSubtasks = 50
 	MaxExcerpt  = 600
+	MaxNotes    = 4000
 	MaxTodos    = 2000
 )
+
+var validClientIDRe = regexp.MustCompile(`^[a-zA-Z0-9_-]{8,64}$`)
+
+// ValidClientID reports whether id is a valid client-supplied identifier (such as UUIDv7).
+func ValidClientID(id string) bool {
+	return validClientIDRe.MatchString(id)
+}
 
 var (
 	// ErrNotFound is returned when a todo ID cannot be resolved.
@@ -75,22 +84,28 @@ type Subtask struct {
 
 // Todo represents a manual, note-backed, document-deadline, or AI-captured task.
 type Todo struct {
-	ID          string    `json:"id"`
-	Title       string    `json:"title"`
-	DueDate     string    `json:"due_date,omitempty"`
-	DueBucket   string    `json:"due_bucket"`
-	DueLabel    string    `json:"due_label,omitempty"`
-	ListName    string    `json:"list_name,omitempty"`
-	Done        bool      `json:"done"`
-	Subtasks    []Subtask `json:"subtasks"`
-	SourceKind  string    `json:"source_kind"`
-	SourceRef   string    `json:"source_ref,omitempty"`
-	SourceLabel string    `json:"source_label,omitempty"`
-	Excerpt     string    `json:"excerpt,omitempty"`
-	Scope       string    `json:"scope"`
-	ScopeOwner  string    `json:"scope_owner,omitempty"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID          string            `json:"id"`
+	Title       string            `json:"title"`
+	DueDate     string            `json:"due_date,omitempty"`
+	DueBucket   string            `json:"due_bucket"`
+	DueLabel    string            `json:"due_label,omitempty"`
+	ListName    string            `json:"list_name,omitempty"`
+	Priority    int               `json:"priority,omitempty"`
+	Notes       string            `json:"notes,omitempty"`
+	Done        bool              `json:"done"`
+	Subtasks    []Subtask         `json:"subtasks"`
+	SourceKind  string            `json:"source_kind"`
+	SourceRef   string            `json:"source_ref,omitempty"`
+	SourceLabel string            `json:"source_label,omitempty"`
+	Excerpt     string            `json:"excerpt,omitempty"`
+	Scope       string            `json:"scope"`
+	ScopeOwner  string            `json:"scope_owner,omitempty"`
+	SortKey     string            `json:"sort_key,omitempty"`
+	FieldClocks map[string]string `json:"field_clocks,omitempty"`
+	DeletedAt   string            `json:"deleted_at,omitempty"`
+	SyncRev     int64             `json:"sync_rev,omitempty"`
+	CreatedAt   time.Time         `json:"created_at"`
+	UpdatedAt   time.Time         `json:"updated_at"`
 }
 
 // Counts holds live sidebar badge counters for the 4 core views.
@@ -117,11 +132,16 @@ type ListResponse struct {
 
 // CreateInput holds fields for creating a manual or AI-captured todo.
 type CreateInput struct {
+	ID          string // optional client-supplied UUIDv7 (^[a-zA-Z0-9_-]{8,64}$)
 	Title       string
 	Raw         string // optional quick-add line parsed for #List and due dates
 	DueDate     string
 	DueBucket   string
 	ListName    string
+	Priority    int
+	Notes       string
+	Done        bool
+	SortKey     string
 	Subtasks    []Subtask
 	SourceKind  string
 	SourceRef   string
@@ -137,7 +157,10 @@ type UpdateInput struct {
 	DueDate   *string
 	DueBucket *string
 	ListName  *string
+	Priority  *int
+	Notes     *string
 	Done      *bool
+	SortKey   *string
 	Subtasks  *[]Subtask
 }
 
@@ -217,6 +240,11 @@ func schemaSteps() []migrate.Step {
 				_, err := tx.Exec(ddl)
 				return err
 			},
+		},
+		{
+			Version: 2,
+			Name:    "offline_sync_columns_fractional_keys_tombstones_idempotency",
+			Up:      migrateV2OfflineSync,
 		},
 	}
 }
@@ -305,4 +333,26 @@ func normalizeScope(raw string) (string, error) {
 	default:
 		return "", ErrInvalid
 	}
+}
+
+func marshalFieldClocks(in map[string]string) string {
+	if len(in) == 0 {
+		return "{}"
+	}
+	b, err := json.Marshal(in)
+	if err != nil {
+		return "{}"
+	}
+	return string(b)
+}
+
+func parseFieldClocks(raw string) map[string]string {
+	if strings.TrimSpace(raw) == "" {
+		return map[string]string{}
+	}
+	var out map[string]string
+	if err := json.Unmarshal([]byte(raw), &out); err != nil || out == nil {
+		return map[string]string{}
+	}
+	return out
 }

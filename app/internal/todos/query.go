@@ -4,21 +4,28 @@ package todos
 
 import (
 	"database/sql"
+	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
 
-const selectTodoCols = `id, title, due_date, due_bucket, list_name, done, subtasks_json,
-	source_kind, source_ref, source_label, excerpt, scope, scope_owner, dismissed, created_at, updated_at`
+const selectTodoCols = `id, title, due_date, due_bucket, list_name, priority, notes, done, subtasks_json,
+	source_kind, source_ref, source_label, excerpt, scope, scope_owner, dismissed,
+	sort_key, field_clocks_json, deleted_at, sync_rev, created_at, updated_at`
 
 type storedRow struct {
 	todo      Todo
 	dismissed bool
 }
 
+type rowScanner interface {
+	Scan(dest ...any) error
+}
+
 func (s *Store) loadStoredLocked(now time.Time) ([]storedRow, error) {
-	rows, err := s.db.Query(`SELECT ` + selectTodoCols + ` FROM todos ORDER BY created_at DESC, id ASC`)
+	rows, err := s.db.Query(`SELECT ` + selectTodoCols + ` FROM todos ORDER BY sort_key ASC, created_at ASC, id ASC`)
 	if err != nil {
 		return nil, err
 	}
@@ -34,20 +41,33 @@ func (s *Store) loadStoredLocked(now time.Time) ([]storedRow, error) {
 	return out, rows.Err()
 }
 
-func scanStoredRow(rows *sql.Rows, now time.Time) (storedRow, error) {
+func (s *Store) loadStoredByIDLocked(id string, now time.Time) (storedRow, bool, error) {
+	row := s.db.QueryRow(`SELECT `+selectTodoCols+` FROM todos WHERE id = ?`, id)
+	r, err := scanStoredRow(row, now)
+	if errors.Is(err, sql.ErrNoRows) {
+		return storedRow{}, false, nil
+	}
+	if err != nil {
+		return storedRow{}, false, err
+	}
+	return r, true, nil
+}
+
+func scanStoredRow(rows rowScanner, now time.Time) (storedRow, error) {
 	var t Todo
 	var doneInt, dismInt int
-	var subJSON, createdStr, updatedStr string
+	var subJSON, clocksJSON, createdStr, updatedStr string
 	err := rows.Scan(
-		&t.ID, &t.Title, &t.DueDate, &t.DueBucket, &t.ListName, &doneInt, &subJSON,
-		&t.SourceKind, &t.SourceRef, &t.SourceLabel, &t.Excerpt, &t.Scope, &t.ScopeOwner,
-		&dismInt, &createdStr, &updatedStr,
+		&t.ID, &t.Title, &t.DueDate, &t.DueBucket, &t.ListName, &t.Priority, &t.Notes, &doneInt, &subJSON,
+		&t.SourceKind, &t.SourceRef, &t.SourceLabel, &t.Excerpt, &t.Scope, &t.ScopeOwner, &dismInt,
+		&t.SortKey, &clocksJSON, &t.DeletedAt, &t.SyncRev, &createdStr, &updatedStr,
 	)
 	if err != nil {
 		return storedRow{}, err
 	}
 	t.Done = doneInt != 0
 	t.Subtasks = parseSubtasks(subJSON)
+	t.FieldClocks = parseFieldClocks(clocksJSON)
 	t.CreatedAt, _ = time.Parse(time.RFC3339Nano, createdStr)
 	t.UpdatedAt, _ = time.Parse(time.RFC3339Nano, updatedStr)
 	t.DueBucket, t.DueLabel = BucketForDate(t.DueDate, now)
@@ -63,20 +83,56 @@ func (s *Store) upsertRowLocked(t Todo, dismissed bool) error {
 		dismInt = 1
 	}
 	_, err := s.db.Exec(`INSERT INTO todos (
-		id, title, due_date, due_bucket, list_name, done, subtasks_json,
-		source_kind, source_ref, source_label, excerpt, scope, scope_owner, dismissed, created_at, updated_at
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		id, title, due_date, due_bucket, list_name, priority, notes, done, subtasks_json,
+		source_kind, source_ref, source_label, excerpt, scope, scope_owner, dismissed,
+		sort_key, field_clocks_json, deleted_at, sync_rev, created_at, updated_at
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT(id) DO UPDATE SET
 		title=excluded.title, due_date=excluded.due_date, due_bucket=excluded.due_bucket,
-		list_name=excluded.list_name, done=excluded.done, subtasks_json=excluded.subtasks_json,
+		list_name=excluded.list_name, priority=excluded.priority, notes=excluded.notes,
+		done=excluded.done, subtasks_json=excluded.subtasks_json,
 		source_kind=excluded.source_kind, source_ref=excluded.source_ref, source_label=excluded.source_label,
 		excerpt=excluded.excerpt, scope=excluded.scope, scope_owner=excluded.scope_owner,
-		dismissed=excluded.dismissed, updated_at=excluded.updated_at`,
-		t.ID, t.Title, t.DueDate, t.DueBucket, t.ListName, doneInt, marshalSubtasks(t.Subtasks),
+		dismissed=excluded.dismissed, sort_key=excluded.sort_key, field_clocks_json=excluded.field_clocks_json,
+		deleted_at=excluded.deleted_at, sync_rev=excluded.sync_rev, updated_at=excluded.updated_at`,
+		t.ID, t.Title, t.DueDate, t.DueBucket, t.ListName, t.Priority, t.Notes, doneInt, marshalSubtasks(t.Subtasks),
 		t.SourceKind, t.SourceRef, t.SourceLabel, t.Excerpt, t.Scope, t.ScopeOwner, dismInt,
+		t.SortKey, marshalFieldClocks(t.FieldClocks), t.DeletedAt, t.SyncRev,
 		t.CreatedAt.UTC().Format(time.RFC3339Nano), t.UpdatedAt.UTC().Format(time.RFC3339Nano),
 	)
 	return err
+}
+
+func (s *Store) readSyncCursorLocked() (int64, error) {
+	var raw string
+	err := s.db.QueryRow(`SELECT value FROM sync_meta WHERE key = 'seq'`).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	seq, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+	if err != nil || seq < 0 {
+		return 0, nil
+	}
+	return seq, nil
+}
+
+func (s *Store) nextSyncRevLocked() (int64, error) {
+	cur, err := s.readSyncCursorLocked()
+	if err != nil {
+		return 0, err
+	}
+	next := cur + 1
+	_, err = s.db.Exec(
+		`INSERT INTO sync_meta (key, value) VALUES ('seq', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+		strconv.FormatInt(next, 10),
+	)
+	if err != nil {
+		return 0, err
+	}
+	return next, nil
 }
 
 func (s *Store) ensureListLocked(name string, now time.Time) error {
@@ -219,15 +275,31 @@ func sortTodos(list []Todo) {
 		if ra, rb := bucketRank(a.DueBucket), bucketRank(b.DueBucket); ra != rb {
 			return ra - rb
 		}
+		if c := compareSortKeys(a.SortKey, b.SortKey); c != 0 {
+			return c
+		}
 		if a.DueDate != b.DueDate {
 			return strings.Compare(a.DueDate, b.DueDate)
 		}
-		if !a.UpdatedAt.Equal(b.UpdatedAt) {
-			if a.UpdatedAt.After(b.UpdatedAt) {
+		if !a.CreatedAt.Equal(b.CreatedAt) {
+			if a.CreatedAt.Before(b.CreatedAt) {
 				return -1
 			}
 			return 1
 		}
 		return strings.Compare(a.ID, b.ID)
 	})
+}
+
+func compareSortKeys(a, b string) int {
+	switch {
+	case a == "" && b == "":
+		return 0
+	case a == "":
+		return 1
+	case b == "":
+		return -1
+	default:
+		return strings.Compare(a, b)
+	}
 }

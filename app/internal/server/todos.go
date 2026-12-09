@@ -24,6 +24,7 @@ func (s *api) todoRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/todos/ask", r(s.askTodoList))
 	mux.HandleFunc("PATCH /api/todos/{id}", r(s.updateTodo))
 	mux.HandleFunc("POST /api/todos/{id}/toggle", r(s.toggleTodo))
+	mux.HandleFunc("POST /api/todos/{id}/reorder", r(s.reorderTodo))
 	mux.HandleFunc("DELETE /api/todos/{id}", r(s.deleteTodo))
 	mux.HandleFunc("POST /api/todos/{id}/ask", r(s.askTodo))
 }
@@ -68,11 +69,15 @@ func (s *api) createTodo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
+		ID          string          `json:"id,omitempty"`
 		Raw         string          `json:"raw,omitempty"`
 		Title       string          `json:"title,omitempty"`
 		DueDate     string          `json:"due_date,omitempty"`
 		DueBucket   string          `json:"due_bucket,omitempty"`
 		ListName    string          `json:"list_name,omitempty"`
+		Priority    int             `json:"priority,omitempty"`
+		Notes       string          `json:"notes,omitempty"`
+		SortKey     string          `json:"sort_key,omitempty"`
 		Subtasks    []todos.Subtask `json:"subtasks,omitempty"`
 		SourceKind  string          `json:"source_kind,omitempty"`
 		SourceRef   string          `json:"source_ref,omitempty"`
@@ -83,11 +88,15 @@ func (s *api) createTodo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	created, err := s.cfg.Todos.Create(todos.CreateInput{
+		ID:          body.ID,
 		Raw:         body.Raw,
 		Title:       body.Title,
 		DueDate:     body.DueDate,
 		DueBucket:   body.DueBucket,
 		ListName:    body.ListName,
+		Priority:    body.Priority,
+		Notes:       body.Notes,
+		SortKey:     body.SortKey,
 		Subtasks:    body.Subtasks,
 		SourceKind:  body.SourceKind,
 		SourceRef:   body.SourceRef,
@@ -110,7 +119,10 @@ func (s *api) updateTodo(w http.ResponseWriter, r *http.Request) {
 		DueDate   *string          `json:"due_date,omitempty"`
 		DueBucket *string          `json:"due_bucket,omitempty"`
 		ListName  *string          `json:"list_name,omitempty"`
+		Priority  *int             `json:"priority,omitempty"`
+		Notes     *string          `json:"notes,omitempty"`
 		Done      *bool            `json:"done,omitempty"`
+		SortKey   *string          `json:"sort_key,omitempty"`
 		Subtasks  *[]todos.Subtask `json:"subtasks,omitempty"`
 	}
 	if !readJSONMax(w, r, &body, 32<<10) {
@@ -121,7 +133,10 @@ func (s *api) updateTodo(w http.ResponseWriter, r *http.Request) {
 		DueDate:   body.DueDate,
 		DueBucket: body.DueBucket,
 		ListName:  body.ListName,
+		Priority:  body.Priority,
+		Notes:     body.Notes,
 		Done:      body.Done,
+		SortKey:   body.SortKey,
 		Subtasks:  body.Subtasks,
 	})
 	if err != nil {
@@ -136,6 +151,22 @@ func (s *api) toggleTodo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	updated, err := s.cfg.Todos.Toggle(r.PathValue("id"))
+	if err != nil {
+		writeTodoError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
+}
+
+func (s *api) reorderTodo(w http.ResponseWriter, r *http.Request) {
+	if !s.requireTodos(w) {
+		return
+	}
+	var body todos.SyncReorderPayload
+	if !readJSONMax(w, r, &body, 4<<10) {
+		return
+	}
+	updated, err := s.cfg.Todos.Reorder(r.PathValue("id"), body)
 	if err != nil {
 		writeTodoError(w, err)
 		return
