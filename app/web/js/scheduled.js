@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: MIT
 // Scheduled view, quick-add plain-words preview, edit dialog and in-app due/catch-up banners (#290).
 import { scheduledApi } from "./api.js";
+import { t } from "./i18n.js";
 import { openRunHistoryDialog } from "./scheduled-approval.js";
 import { ScheduledNotifyBar, wireScheduledDrawer } from "./scheduled-notify.js";
 
 const $ = (id) => document.getElementById(id);
 
-const KIND_LABELS = { reminder: "Reminder", agent: "Agent job", document: "Document deadline" };
+const KIND_KEYS = { reminder: "scheduled.reminder", agent: "scheduled.kind_agent", document: "scheduled.kind_document" };
 
 function el(tag, cls, text) {
   const node = document.createElement(tag);
@@ -317,19 +318,11 @@ export class Scheduled {
     const byAgent = active.filter((x) => x.creator === "agent").length;
     const byDoc = active.filter((x) => x.creator === "document").length;
     const parts = [];
-    if (byYou > 0) {
-      parts.push(`${byYou} created by you`);
-    }
-    if (byAgent > 0) {
-      parts.push(`${byAgent} by the agent`);
-    }
-    if (byDoc > 0) {
-      parts.push(`${byDoc} from documents`);
-    }
-    if (this.dailyRunsUsed > 0) {
-      parts.push(`${this.dailyRunsUsed}/${this.dailyRunsLimit} agent runs today`);
-    }
-    $("sched-summary").textContent = parts.length > 0 ? parts.join(" · ") : "No active entries";
+    if (byYou > 0) parts.push(t("scheduled.summary_by_you", { count: byYou }));
+    if (byAgent > 0) parts.push(t("scheduled.summary_by_agent", { count: byAgent }));
+    if (byDoc > 0) parts.push(t("scheduled.summary_from_docs", { count: byDoc }));
+    if (this.dailyRunsUsed > 0) parts.push(t("scheduled.summary_runs_today", { used: this.dailyRunsUsed, limit: this.dailyRunsLimit }));
+    $("sched-summary").textContent = parts.length > 0 ? parts.join(" · ") : t("scheduled.no_active");
   }
 
   filteredItems() {
@@ -353,7 +346,7 @@ export class Scheduled {
 
   buildWhen(item) {
     const col = el("div", item.due_now ? "sched-when due" : "sched-when");
-    col.append(document.createTextNode(item.due_now ? "Due now" : item.when_label));
+    col.append(document.createTextNode(item.due_now ? t("scheduled.due_now") : item.when_label));
     col.append(el("small", "", item.when_sub));
     return col;
   }
@@ -361,7 +354,7 @@ export class Scheduled {
   buildWhat(item) {
     const col = el("div", "sched-what");
     col.append(el("b", "", item.title));
-    const kindWord = KIND_LABELS[item.kind] || "Reminder";
+    const kindWord = t(KIND_KEYS[item.kind] || "scheduled.reminder");
     const sub = item.details ? `${kindWord} · ${item.details}` : kindWord;
     col.append(el("span", "sched-sub", sub));
     if (item.last_run_at) {
@@ -395,21 +388,21 @@ export class Scheduled {
     const who = el("span", item.creator === "agent" ? "sched-who agent" : "sched-who", item.creator_label);
     acts.append(who);
     if (item.kind === "agent") {
-      const runBtn = el("button", "ghost sm", "Run now");
+      const runBtn = el("button", "ghost sm", t("scheduled.run_now"));
       runBtn.type = "button";
       runBtn.addEventListener("click", () => this.runJobNow(item, runBtn));
-      const histBtn = el("button", "ghost sm", "History");
+      const histBtn = el("button", "ghost sm", t("scheduled.history"));
       histBtn.type = "button";
       histBtn.addEventListener("click", () => this.openHistory(item));
       acts.append(runBtn, histBtn);
     }
-    const pauseBtn = el("button", "ghost sm", item.paused ? "Resume" : "Pause");
+    const pauseBtn = el("button", "ghost sm", t(item.paused ? "scheduled.resume" : "scheduled.pause"));
     pauseBtn.type = "button";
     pauseBtn.addEventListener("click", () => this.togglePause(item));
-    const editBtn = el("button", "ghost sm", "Edit");
+    const editBtn = el("button", "ghost sm", t("common.edit"));
     editBtn.type = "button";
     editBtn.addEventListener("click", () => this.openEdit(item));
-    const doneBtn = el("button", "ghost sm", "Done");
+    const doneBtn = el("button", "ghost sm", t("common.done"));
     doneBtn.type = "button";
     doneBtn.addEventListener("click", () => this.markDone(item));
     acts.append(pauseBtn, editBtn, doneBtn);

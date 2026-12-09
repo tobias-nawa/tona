@@ -1,0 +1,170 @@
+/* Copyright the Tona contributors. */
+/* SPDX-License-Identifier: MIT */
+/* First-run onboarding overlay and Settings -> Appearance -> Language select (Ultra-Calm v2.2, WCAG 2.2 AA). */
+
+.settings-row > .mono {
+  white-space: nowrap;
+  flex: none;
+}
+
+.settings-select,
+.onboard-select {
+  height: 36px;
+  min-width: 156px;
+  padding: 0 var(--sp-6) 0 var(--sp-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background-color: var(--input-bg);
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 110ms ease, box-shadow 110ms ease, background-color 110ms ease;
+}
+
+.settings-select:hover,
+.onboard-select:hover {
+  border-color: var(--border-hover);
+}
+
+.settings-select:focus,
+.onboard-select:focus {
+  outline: none;
+  border-color: var(--teal);
+  box-shadow: 0 0 0 3px var(--teal-ring);
+}
+
+.onboard-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--sp-6) var(--sp-4);
+  background: var(--shell-bg);
+  overflow-y: auto;
+}
+
+.onboard-card {
+  width: 100%;
+  max-width: 440px;
+  padding: var(--sp-8);
+  border-radius: var(--r-md);
+  background: var(--sheet-bg);
+  box-shadow: var(--card-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-6);
+}
+
+.onboard-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-3);
+}
+
+.onboard-logo {
+  height: 32px;
+  width: auto;
+  display: block;
+  overflow: visible;
+}
+
+.onboard-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.onboard-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  line-height: 1.25;
+}
+
+.onboard-sub {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.onboard-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.onboard-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.onboard-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.onboard-select {
+  width: 100%;
+}
+
+.onboard-seg {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.onboard-seg .seg-btn {
+  width: 100%;
+  justify-content: center;
+}
+
+.onboard-cta {
+  width: 100%;
+  height: 40px;
+  font-size: 14px;
+}
+
+.onboard-error {
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  border-left: 3px solid var(--danger);
+  color: var(--ink);
+  font-size: 13px;
+}
+
+@media (max-width: 760px) {
+  .settings-select,
+  .onboard-select {
+    height: 44px;
+    font-size: 16px;
+  }
+
+  .onboard-overlay {
+    padding: var(--sp-4);
+  }
+
+  .onboard-card {
+    padding: var(--sp-6);
+  }
+
+  .onboard-seg .seg-btn {
+    min-height: 44px;
+    font-size: 14px;
+  }
+
+  .onboard-cta {
+    height: 44px;
+    font-size: 15px;
+  }
+}

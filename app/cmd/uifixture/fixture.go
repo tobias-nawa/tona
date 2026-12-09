@@ -122,8 +122,40 @@ type coreStores struct {
 	ctx    context.Context
 }
 
-func openCoreStores(dir string, engAddr string, fx *runningFixture) (*coreStores, error) {
-	store, pages, docs, err := seed(dir)
+type fixtureOpts struct {
+	lanTest bool
+	fresh   bool
+}
+
+func openEmptyCore(dir string) (*chats.Store, *notes.Store, *documents.Store, error) {
+	store, err := chats.Open(filepath.Join(dir, "chats"))
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	pages, err := notes.Open(filepath.Join(dir, "notes"))
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	docs, err := documents.Open(filepath.Join(dir, "documents"))
+	if err != nil {
+		_ = pages.Close()
+		return nil, nil, nil, err
+	}
+	return store, pages, docs, nil
+}
+
+func openCoreStores(dir string, engAddr string, fx *runningFixture, fresh bool) (*coreStores, error) {
+	var (
+		store *chats.Store
+		pages *notes.Store
+		docs  *documents.Store
+		err   error
+	)
+	if fresh {
+		store, pages, docs, err = openEmptyCore(dir)
+	} else {
+		store, pages, docs, err = seed(dir)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -216,10 +248,10 @@ func openWorkspaceStores(dir string, core *coreStores, fx *runningFixture) (*wor
 }
 
 func startFixture(dir string, port, ctlPort, enginePort int) (*runningFixture, error) {
-	return startFixtureOpts(dir, port, ctlPort, enginePort, false)
+	return startFixtureOpts(dir, port, ctlPort, enginePort, fixtureOpts{})
 }
 
-func startFixtureOpts(dir string, port, ctlPort, enginePort int, lanTest bool) (*runningFixture, error) {
+func startFixtureOpts(dir string, port, ctlPort, enginePort int, opts fixtureOpts) (*runningFixture, error) {
 	b, err := bindListeners(port, ctlPort, enginePort, filepath.Join(dir, "active-model"))
 	if err != nil {
 		return nil, err
@@ -233,7 +265,7 @@ func startFixtureOpts(dir string, port, ctlPort, enginePort int, lanTest bool) (
 			fx.close()
 		}
 	}()
-	core, err := openCoreStores(dir, b.eng.addr, fx)
+	core, err := openCoreStores(dir, b.eng.addr, fx, opts.fresh)
 	if err != nil {
 		return nil, err
 	}
@@ -267,9 +299,9 @@ func startFixtureOpts(dir string, port, ctlPort, enginePort int, lanTest bool) (
 		Schedule: ws.sched, Clock: ws.clk, ScheduleApprovals: schedApprovals, JobExecutor: jobExec, Todos: ws.todos,
 		BatchJobs: ws.batch.store, BatchProcessor: ws.batch.proc, BatchRunner: ws.batch.runner,
 		Search: core.syncer, Control: ctl, Models: models, Backup: backupSched, Agent: runner, Web: web.Files,
-		Version: "1.0.0", StatePath: stateJSONPath,
+		Version: "1.0.0", StatePath: stateJSONPath, SettingsPath: filepath.Join(dir, "settings.json"),
 	}
-	if lanTest {
+	if opts.lanTest {
 		cfg.LANEnabled = true
 		cfg.BaseURL = fmt.Sprintf("http://127.0.0.1:%d", b.appPort)
 	}

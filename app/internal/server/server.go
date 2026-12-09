@@ -23,6 +23,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/documents"
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/enginectl"
+	"github.com/tobias-nawa/tona/app/internal/i18n"
 	"github.com/tobias-nawa/tona/app/internal/knowledge"
 	"github.com/tobias-nawa/tona/app/internal/modelctl"
 	"github.com/tobias-nawa/tona/app/internal/notes"
@@ -77,6 +78,8 @@ type Config struct {
 	Web               fs.FS                                        // the UI files, index.html at the root
 	Version           string                                       // optional app version for /api/update-status and /api/licenses
 	StatePath         string                                       // optional override for ~/.local/share/tona/state.json
+	SettingsPath      string                                       // optional path for persisted UI settings (locale, onboarded)
+	I18n              *i18n.Catalog                                // optional localization catalog (defaults to embedded app/locales)
 	LicensePath       string                                       // optional override for tona-LICENSES.txt
 	AllowedHosts      []string                                     // optional LAN IPs or hostnames allowed on Port in addition to loopback
 	PublicURL         string                                       // optional reverse-proxy origin (e.g. https://tona.tailnet.ts.net)
@@ -89,7 +92,20 @@ type Config struct {
 // New returns the handler with every check in front of every route.
 func New(cfg Config) http.Handler {
 	secure := cfg.TLS || strings.HasPrefix(strings.ToLower(cfg.PublicURL), "https://")
-	s := &api{cfg: cfg, sessions: newSessions(cfg.Token, cfg.Port, secure, cfg.PairTokens)}
+	cat := cfg.I18n
+	if cat == nil {
+		var err error
+		cat, err = i18n.Default()
+		if err != nil {
+			panic("server: embedded i18n catalog failed to load: " + err.Error())
+		}
+	}
+	s := &api{
+		cfg:      cfg,
+		sessions: newSessions(cfg.Token, cfg.Port, secure, cfg.PairTokens),
+		catalog:  cat,
+		settings: newSettingsStore(cfg.SettingsPath, cat),
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/session", s.login)
 	mux.HandleFunc("GET /api/session", s.sessions.require(func(w http.ResponseWriter, _ *http.Request) {
@@ -131,6 +147,7 @@ func New(cfg Config) http.Handler {
 	s.licenseRoutes(mux)
 	s.deviceRoutes(mux)
 	s.backupRoutes(mux)
+	s.i18nRoutes(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "No such API route.")
 	})
@@ -178,6 +195,8 @@ type api struct {
 	cfg      Config
 	sessions *sessions
 	storeMu  sync.RWMutex
+	catalog  *i18n.Catalog
+	settings *settingsStore
 }
 
 // withStoreLock serializes live workspace restore (exclusive Lock) against all other requests (shared RLock).

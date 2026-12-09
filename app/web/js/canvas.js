@@ -6,6 +6,7 @@ import { evalCalc, parsePrevAnswer } from "./calc-eval.js";
 import { ChartDialogHelper, chartSlug, currentTheme } from "./canvas-chart-dialog.js";
 import { HINTS, decode, encode } from "./canvas-codec.js";
 import { bodyNode, el, header, typeName } from "./canvas-view.js";
+import { formatDateTime, onLocaleChange, t } from "./i18n.js";
 
 const $ = (id) => document.getElementById(id);
 const AUDIO = /\.(mp3|wav|ogg|oga|opus|m4a|aac|flac)$/i;
@@ -22,6 +23,7 @@ export class Canvas {
     this.editing = null;
     this.chartHelper = new ChartDialogHelper();
     this.wire();
+    onLocaleChange(() => this.chat && this.render());
   }
 
   wire() {
@@ -96,16 +98,16 @@ export class Canvas {
 
   draw() {
     const n = this.widgets.length;
-    const count = n === 0 ? "" : `${n} ${n === 1 ? "widget" : "widgets"}`;
+    const count = n === 0 ? "" : t(n === 1 ? "canvas.widget_count_one" : "canvas.widget_count_other", { count: n });
     this.cb.onCountChange?.(n);
     for (const suffix of ["", "-sheet"]) {
-      $(`cv-title${suffix}`).textContent = this.title || "Canvas";
+      $(`cv-title${suffix}`).textContent = this.title || t("nav.canvas");
       $(`cv-count${suffix}`).textContent = count;
       const list = $(`cv-widgets${suffix}`);
       list.replaceChildren(...this.widgets.map((w, i) => this.card(w, i)));
       $(`cv-empty${suffix}`).hidden = n > 0;
       $(`cv-deleted${suffix}`).hidden = this.deleted.length === 0;
-      const delLabel = `Deleted widgets (${this.deleted.length})`;
+      const delLabel = t("canvas.deleted_count", { count: this.deleted.length });
       if (suffix === "" && $("cv-deleted-label")) {
         $("cv-deleted-label").textContent = delLabel;
       } else {
@@ -412,7 +414,7 @@ export class Canvas {
   async openHistory(w) {
     await this.act(async () => {
       const { versions } = await api.versions(this.chat, w.id);
-      $("wgt-history-title").textContent = `History of ${w.title}`;
+      $("wgt-history-title").textContent = t("canvas.history_of", { title: w.title });
       $("wgt-history-list").replaceChildren(...versions.map((v, i) => this.versionRow(w, v, i === 0)));
       $("wgt-history").showModal();
     });
@@ -420,13 +422,13 @@ export class Canvas {
 
   versionRow(w, v, current) {
     const row = el("li", "vrow");
-    const who = v.by === "you" ? "you" : "tona";
-    const stamp = new Date(v.time).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
-    row.append(el("span", "", `${stamp}, ${v.note} by ${who}`));
+    const who = v.by === "you" ? t("canvas.who_you") : "tona";
+    const stamp = formatDateTime(v.time);
+    row.append(el("span", "", t("canvas.version_by", { stamp, note: v.note, who })));
     if (current) {
-      row.append(el("span", "muted", "current"));
+      row.append(el("span", "muted", t("canvas.version_current")));
     } else {
-      const back = el("button", "textlink", "Restore");
+      const back = el("button", "textlink", t("canvas.restore"));
       back.type = "button";
       back.addEventListener("click", async () => {
         $("wgt-history").close();
@@ -441,11 +443,11 @@ export class Canvas {
   }
 
   openDeleted() {
-    $("wgt-history-title").textContent = "Deleted widgets";
+    $("wgt-history-title").textContent = t("canvas.deleted_widgets");
     const rows = this.deleted.map((w) => {
       const row = el("li", "vrow");
       row.append(el("span", "", `${w.title} (${typeName[w.type].toLowerCase()})`));
-      const back = el("button", "textlink", "Restore");
+      const back = el("button", "textlink", t("canvas.restore"));
       back.type = "button";
       back.addEventListener("click", async () => {
         $("wgt-history").close();

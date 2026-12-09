@@ -25,12 +25,20 @@ async function call(method, path, body, signal) {
   return res;
 }
 
+let formatStatusError = (status) => `tona-app answered ${status}`;
+
+export function setStatusErrorFormatter(fn) {
+  if (typeof fn === "function") {
+    formatStatusError = fn;
+  }
+}
+
 async function errorOf(res) {
   try {
     const body = await res.json();
     return new ApiError(res.status, body.error || "error", body.message || res.statusText, body);
   } catch {
-    return new ApiError(res.status, "error", `tona-app answered ${res.status}`);
+    return new ApiError(res.status, "error", formatStatusError(res.status));
   }
 }
 
@@ -62,6 +70,9 @@ export const api = {
   devicesInfo: () => json("GET", "/api/devices/info"),
   createPair: () => json("POST", "/api/pair/create", {}),
   revokeAllSessions: () => json("POST", "/api/sessions/revoke-all", {}),
+  i18n: (locale = "") => json("GET", locale ? `/api/i18n?${q({ locale })}` : "/api/i18n"),
+  settings: () => json("GET", "/api/settings"),
+  updateSettings: (patch) => json("PATCH", "/api/settings", patch),
 };
 
 // search answers the search field with hits of every kind, a few per kind.

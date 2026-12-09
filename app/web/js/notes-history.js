@@ -3,6 +3,7 @@
 // Inline Version history timeline scrubber and line diff view for Notes (#658).
 // All DOM nodes are created with document.createElement and textContent (strict CSP, zero innerHTML).
 import { notesApi as api } from "./api.js";
+import { formatDateTime, onLocaleChange, t } from "./i18n.js";
 
 const $ = (id) => document.getElementById(id);
 const MAX_DP_CELLS = 250000;
@@ -109,7 +110,7 @@ export function diffLines(oldText, newText) {
 function diffStatsNode(added, removed) {
   const stats = el("span", "nh-diff-stats");
   if (added === 0 && removed === 0) {
-    stats.append(el("span", "nh-stat-eq", "No changes"));
+    stats.append(el("span", "nh-stat-eq", t("notes.diff_none", null, "No changes")));
     return stats;
   }
   if (added > 0) {
@@ -139,7 +140,7 @@ export function renderDiff(oldText, newText, title) {
   head.append(el("span", "nh-diff-title", title), diffStatsNode(added, removed));
   wrap.append(head);
   if (added === 0 && removed === 0) {
-    wrap.append(el("p", "nh-diff-empty", "No differences between these versions."));
+    wrap.append(el("p", "nh-diff-empty", t("notes.diff_empty", null, "No differences between these versions.")));
     return wrap;
   }
   const body = el("div", "nh-diff-body");
@@ -163,7 +164,7 @@ function formatSize(bytes) {
 }
 
 function formatTime(iso) {
-  return new Date(iso).toLocaleString();
+  return formatDateTime(iso);
 }
 
 export class NotesHistory {
@@ -188,6 +189,12 @@ export class NotesHistory {
     $("note-history-restore").addEventListener("click", () => this.restore());
     $("note-history-done").addEventListener("click", () => this.close(true));
     document.addEventListener("keydown", (ev) => this.onKeyDown(ev));
+    onLocaleChange(() => {
+      this.paintCount();
+      if (this.active) {
+        this.syncBar();
+      }
+    });
   }
 
   onKeyDown(ev) {
@@ -226,8 +233,14 @@ export class NotesHistory {
       this.cache.clear();
     }
     this.versions = [...newestFirst].reverse();
+    this.paintCount();
+  }
+
+  paintCount() {
     const count = this.versions.length;
-    $("note-versions-count").textContent = `${count} version${count === 1 ? "" : "s"}`;
+    $("note-versions-count").textContent = count === 1
+      ? t("notes.versions_count_one", null, "1 version")
+      : t("notes.versions_count_other", { count }, `${count} versions`);
   }
 
   reset() {
@@ -338,7 +351,7 @@ export class NotesHistory {
     if (seq !== this.reqSeq || !this.active) {
       return;
     }
-    const title = `Changes from Version ${fromIdx + 1} to Current`;
+    const title = t("notes.diff_title", { from: fromIdx + 1 }, `Changes from Version ${fromIdx + 1} to Current`);
     $("note-view").replaceChildren(renderDiff(fromText, toText, title));
   }
 
@@ -357,13 +370,17 @@ export class NotesHistory {
     diffBtn.setAttribute("aria-pressed", String(this.showDiff && total >= 2));
     $("note-history-restore").hidden = total === 0 || isCurrent;
     if (total === 0) {
-      $("note-history-label").textContent = "No saved versions";
-      $("note-history-meta").textContent = "Edit and save this page to start version history.";
-      slider.setAttribute("aria-valuetext", "No saved versions");
+      const empty = t("notes.no_saved_versions", null, "No saved versions");
+      $("note-history-label").textContent = empty;
+      $("note-history-meta").textContent = t("notes.no_saved_versions_hint", null, "Edit and save this page to start version history.");
+      slider.setAttribute("aria-valuetext", empty);
       return;
     }
     const v = this.versions[this.index];
-    const label = isCurrent ? `Version ${this.index + 1} of ${total} · Current` : `Version ${this.index + 1} of ${total}`;
+    const vars = { index: this.index + 1, total };
+    const label = isCurrent
+      ? t("notes.version_of_current", vars, `Version ${this.index + 1} of ${total} · Current`)
+      : t("notes.version_of", vars, `Version ${this.index + 1} of ${total}`);
     const meta = `${formatTime(v.time)} · ${formatSize(v.size)}`;
     $("note-history-label").textContent = label;
     $("note-history-meta").textContent = meta;

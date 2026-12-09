@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Settings -> Connect phone & Devices: LAN/public URL info, single-use QR pairing, and Sign out all devices (#668).
 import { api } from "./api.js";
+import { onLocaleChange, t } from "./i18n.js";
 
 const $ = (id) => document.getElementById(id);
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -12,7 +13,7 @@ function buildQRSVG(modules) {
   svg.setAttribute("class", "qr-svg");
   svg.setAttribute("viewBox", `0 0 ${size} ${size}`);
   svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", "Phone pairing QR code");
+  svg.setAttribute("aria-label", t("settings.qr_aria", null, "Phone pairing QR code"));
   svg.setAttribute("shape-rendering", "crispEdges");
 
   const bg = document.createElementNS(SVG_NS, "rect");
@@ -46,23 +47,24 @@ function buildQRSVG(modules) {
 
 function formatExpiry(msLeft) {
   if (msLeft <= 0) {
-    return "Link expired · generate a new QR code";
+    return t("settings.qr_expired", null, "Link expired · generate a new QR code");
   }
   const secs = Math.ceil(msLeft / 1000);
   if (secs >= 295) {
-    return "Expires in 5 min · single use";
+    return t("settings.qr_expires_5m", null, "Expires in 5 min · single use");
   }
   const mins = Math.floor(secs / 60);
   const rem = secs % 60;
   if (mins > 0) {
-    return `Expires in ${mins}m ${String(rem).padStart(2, "0")}s · single use`;
+    return t("settings.qr_expires_ms", { mins, secs: String(rem).padStart(2, "0") }, `Expires in ${mins}m ${String(rem).padStart(2, "0")}s · single use`);
   }
-  return `Expires in ${rem}s · single use`;
+  return t("settings.qr_expires_s", { secs: rem }, `Expires in ${rem}s · single use`);
 }
 
 export class DevicesPanel {
   constructor() {
     this.wired = false;
+    this.lastInfo = null;
     this.pairURL = "";
     this.expiresAt = 0;
     this.timer = null;
@@ -79,6 +81,17 @@ export class DevicesPanel {
     $("devices-qr-hide")?.addEventListener("click", () => this.hideQR());
     $("devices-qr-copy")?.addEventListener("click", () => this.copyLink());
     $("devices-revoke-all")?.addEventListener("click", () => this.revokeAll());
+    onLocaleChange(() => {
+      if (this.lastInfo) {
+        this.renderInfo(this.lastInfo);
+      }
+      if (this.expiresAt > 0) {
+        const el = $("devices-qr-meta");
+        if (el) {
+          el.textContent = formatExpiry(this.expiresAt - Date.now());
+        }
+      }
+    });
   }
 
   async load() {
@@ -88,15 +101,18 @@ export class DevicesPanel {
       const info = await api.devicesInfo();
       this.renderInfo(info);
     } catch (err) {
-      this.setError(err?.message || "Could not load device status.");
+      this.setError(err?.message || t("error.load_devices", null, "Could not load device status."));
     }
   }
 
   renderInfo(info) {
+    this.lastInfo = info;
     const countEl = $("devices-sessions-count");
     const n = Number(info.active_sessions || 0);
     if (countEl) {
-      countEl.textContent = n === 1 ? "1 active session" : `${n} active sessions`;
+      countEl.textContent = n === 1
+        ? t("settings.sessions_one", null, "1 active session")
+        : t("settings.sessions_other", { count: n }, `${n} active sessions`);
     }
     const remote = Boolean(info.lan_enabled || info.public_url);
     $("devices-local-row").hidden = remote;
@@ -126,7 +142,7 @@ export class DevicesPanel {
       $("devices-qr-panel").hidden = false;
       this.startCountdown();
     } catch (err) {
-      this.setError(err?.message || "Could not create a pairing QR code.");
+      this.setError(err?.message || t("error.create_qr", null, "Could not create a pairing QR code."));
     } finally {
       if (btn) btn.disabled = false;
       if (refresh) refresh.disabled = false;
@@ -175,14 +191,14 @@ export class DevicesPanel {
     try {
       await navigator.clipboard?.writeText(this.pairURL);
       if (btn) {
-        btn.textContent = "Copied";
+        btn.textContent = t("common.copied", null, "Copied");
         clearTimeout(this.copyTimer);
         this.copyTimer = setTimeout(() => {
-          btn.textContent = "Copy link";
+          btn.textContent = t("settings.copy_link", null, "Copy link");
         }, 1500);
       }
     } catch {
-      this.setError("Could not copy link to the clipboard.");
+      this.setError(t("error.copy_link", null, "Could not copy link to the clipboard."));
     }
   }
 
@@ -194,7 +210,7 @@ export class DevicesPanel {
       await api.revokeAllSessions();
       location.reload();
     } catch (err) {
-      this.setError(err?.message || "Could not sign out all devices.");
+      this.setError(err?.message || t("error.sign_out_all", null, "Could not sign out all devices."));
       if (btn) btn.disabled = false;
     }
   }

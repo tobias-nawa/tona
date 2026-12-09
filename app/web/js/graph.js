@@ -5,6 +5,7 @@ import { knowledgeApi } from "./api.js";
 import { renderChatThread, renderEntityInspector } from "./graph-inspector.js";
 import { computeEdgeGeometry, computeEntityLayout, filterEntities, neighborSet } from "./graph-layout.js";
 import { drawGraphSVG, renderIndexList, renderSideList } from "./graph-svg.js";
+import { t } from "./i18n.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -305,8 +306,8 @@ export class KnowledgeGraph {
     const total = (this.data.stats && this.data.stats.total) || (this.data.entities || []).length;
     const edgeCount = (this.data.edges || []).length;
     $("kg-sub").textContent = total > 0
-      ? `${total} topics · ${edgeCount} connections across notes, documents, audio, and chats`
-      : "Automatically linked across notes, documents, audio, and chats";
+      ? t("knowledge.subtitle_stats", { topics: total, connections: edgeCount })
+      : t("knowledge.subtitle");
 
     const filtered = filterEntities(this.data.entities, this.data.edges, this.filterKind, this.query);
     this.renderSide(filtered.entities);

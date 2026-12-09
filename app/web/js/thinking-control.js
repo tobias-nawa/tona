@@ -1,6 +1,8 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // 4-level thinking effort selector (Off / Low / Medium / High) inside the chat composer footer.
+import { onLocaleChange, t } from "./i18n.js";
+
 const $ = (id) => document.getElementById(id);
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -8,10 +10,10 @@ export const STORAGE_KEY = "tona_thinking_effort";
 export const DEFAULT_EFFORT = "none";
 
 export const EFFORT_LEVELS = [
-  { id: "none", label: "Off", desc: "Instant replies, no thinking" },
-  { id: "low", label: "Low", desc: "Brief reasoning for quick checks" },
-  { id: "medium", label: "Medium", desc: "Balanced reasoning for daily work" },
-  { id: "high", label: "High", desc: "Deep reasoning for complex work" },
+  { id: "none", labelKey: "chat.thinking_off", descKey: "chat.thinking_off_desc", label: "Off", desc: "Instant replies, no thinking" },
+  { id: "low", labelKey: "chat.thinking_low", descKey: "chat.thinking_low_desc", label: "Low", desc: "Brief reasoning for quick checks" },
+  { id: "medium", labelKey: "chat.thinking_medium", descKey: "chat.thinking_medium_desc", label: "Medium", desc: "Balanced reasoning for daily work" },
+  { id: "high", labelKey: "chat.thinking_high", descKey: "chat.thinking_high_desc", label: "High", desc: "Deep reasoning for complex work" },
 ];
 
 const VALID_IDS = new Set(EFFORT_LEVELS.map((lvl) => lvl.id));
@@ -62,10 +64,10 @@ function optionNode(lvl, selected, onPick) {
   copy.className = "think-opt-copy";
   const name = document.createElement("span");
   name.className = "think-opt-name";
-  name.textContent = lvl.label;
+  name.textContent = t(lvl.labelKey, null, lvl.label);
   const desc = document.createElement("span");
   desc.className = "think-opt-desc";
-  desc.textContent = lvl.desc;
+  desc.textContent = t(lvl.descKey, null, lvl.desc);
   copy.append(name, desc);
   const check = document.createElement("span");
   check.className = "think-opt-check";
@@ -88,6 +90,7 @@ export class ThinkingControl {
     }
     this.wire();
     this.paint();
+    onLocaleChange(() => this.paint());
   }
 
   value() {
@@ -147,10 +150,12 @@ export class ThinkingControl {
 
   paint() {
     const cur = EFFORT_LEVELS.find((l) => l.id === this.effort) || EFFORT_LEVELS[0];
-    this.label.textContent = cur.label;
+    const lbl = t(cur.labelKey, null, cur.label);
+    const aria = t("chat.thinking_label", { level: lbl }, `Thinking effort: ${lbl}`);
+    this.label.textContent = lbl;
     this.btn.dataset.effort = cur.id;
-    this.btn.setAttribute("aria-label", `Thinking effort: ${cur.label}`);
-    this.btn.title = `Thinking effort: ${cur.label}`;
+    this.btn.setAttribute("aria-label", aria);
+    this.btn.title = aria;
     const nodes = EFFORT_LEVELS.map((lvl) =>
       optionNode(lvl, lvl.id === cur.id, (id) => {
         this.set(id);

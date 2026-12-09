@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/tobias-nawa/tona/app/internal/i18n"
 )
 
 // Embedded UI fonts under the SIL Open Font License 1.1:
@@ -64,5 +66,28 @@ func TestNoInlineCodeOrRemoteResources(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestHTMLI18nKeysExistInCatalog(t *testing.T) {
+	cat, err := i18n.Default()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, en := cat.Resolve("en")
+	data, err := fs.ReadFile(Files, "index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	attrRe := regexp.MustCompile(`data-i18n(?:-[a-z]+)?="([^"]+)"`)
+	matches := attrRe.FindAllStringSubmatch(string(data), -1)
+	if len(matches) == 0 {
+		t.Fatal("index.html has no data-i18n attributes")
+	}
+	for _, m := range matches {
+		key := m[1]
+		if _, ok := en[key]; !ok {
+			t.Errorf("index.html references unknown i18n key %q", key)
+		}
 	}
 }

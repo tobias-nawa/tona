@@ -1,0 +1,240 @@
+# Copyright the Tona contributors.
+# SPDX-License-Identifier: MIT
+"""Playwright tests for XLIFF 2.0 EN/DE localization, first-run onboarding language picker,
+Settings -> Appearance -> Language live switch, persistence, and WCAG 2.2 AA contrast in Light and Dark (#662)."""
+
+from __future__ import annotations
+
+import os
+import re
+from pathlib import Path
+
+from contrast import assert_wcag_contrast
+from harness import Fixture, expect, fixture_binary, settle, wait_until
+
+WAIT = 15000
+RAW_KEY_RE = re.compile(
+    r"\b(?:nav|common|signin|update|onboarding|chat|canvas|todos|notes|docs|sources|scheduled|knowledge|search|settings|backup|scope|engine|time|error)\.[a-z0-9_]+\b"
+)
+
+
+def _no_hscroll(page, label: str) -> None:
+    wide = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+    expect(wide <= 0, f"{label}: horizontal overflow {wide}px")
+
+
+def _no_raw_keys(page, label: str) -> None:
+    text = page.evaluate("document.body.innerText")
+    bad = RAW_KEY_RE.findall(text)
+    expect(not bad, f"{label}: raw i18n keys visible: {bad[:5]}")
+
+
+def _maybe_shot(page, name: str) -> None:
+    out_dir = os.environ.get("TONA_I18N_SHOTS_DIR", "").strip()
+    if not out_dir:
+        return
+    dest = Path(out_dir)
+    dest.mkdir(parents=True, exist_ok=True)
+    page.evaluate("document.fonts.ready.then(() => true)")
+    page.screenshot(path=str(dest / f"{name}.png"), animations="disabled", caret="hide", timeout=WAIT)
+
+
+def _check_view(page, label: str, shot_name: str = "") -> None:
+    _no_hscroll(page, label)
+    _no_raw_keys(page, label)
+    rep = assert_wcag_contrast(page, label)
+    expect(rep["minRatio"] >= 4.5, f"{label}: min contrast {rep['minRatio']} < 4.5")
+    if shot_name:
+        _maybe_shot(page, shot_name)
+
+
+def _open_settings(page, env) -> None:
+    if env.phone:
+        env.to_list(page)
+        if page.locator("#tab-chats").is_visible():
+            page.click("#tab-chats")
+        page.click("#settings-open-phone")
+    else:
+        page.click("#settings-open")
+    page.wait_for_selector("#view-settings", state="visible", timeout=WAIT)
+
+
+def _assert_german_settings(page) -> None:
+    expect(page.get_attribute("html", "lang") == "de", "html lang switches to de")
+    text = page.inner_text("#view-settings")
+    for expected in (
+        "Einstellungen",
+        "Erscheinungsbild",
+        "Sprache",
+        "System",
+        "Hell",
+        "Dunkel",
+        "Alle Ger\u00e4te abmelden",
+    ):
+        expect(expected in text, f"German Settings missing {expected!r}")
+
+
+def _audit_german_todos(page, env, mode: str) -> None:
+    tag = env.tag
+    env.to_list(page)
+    page.click("#tab-todos")
+    page.wait_for_selector("#view-todos", state="visible", timeout=WAIT)
+    wait_until(lambda: page.inner_text("#todo-list-title") == "Heute", "Todos heading localized to Heute")
+    if not env.phone:
+        nav_text = page.inner_text("#panel-todos")
+        for expected in ("Heute", "Demn\u00e4chst", "Alle offenen", "Erledigt", "Meinen Tag planen"):
+            expect(expected in nav_text, f"German Todos sidebar missing {expected!r}")
+    _check_view(page, f"i18n-de-todos-{mode}-{tag}", f"de-todos-{mode}-{tag}")
+
+
+def _audit_german_doc_viewer_and_versions(page, env, mode: str) -> None:
+    tag = env.tag
+    env.to_list(page)
+    page.click("#tab-documents")
+    page.wait_for_selector("#doc-rows .doc-row", timeout=WAIT)
+    expect("Neu ordnen" in page.inner_text("#view-documents"), "Documents shows Neu ordnen")
+    _check_view(page, f"i18n-de-docs-{mode}-{tag}", f"de-docs-{mode}-{tag}")
+
+    page.locator("#doc-rows .doc-row", has_text="Helios-9 Compressor Manual").click()
+    page.wait_for_selector("#doc-detail-body:not([hidden])", timeout=WAIT)
+    page.click("#doc-version-btn")
+    page.wait_for_selector("#doc-version-bar:not([hidden])", timeout=WAIT)
+    ver_text = page.inner_text("#doc-version-bar")
+    expect("Versionsverlauf" in ver_text, f"German version bar missing Versionsverlauf: {ver_text!r}")
+    expect("Datei ersetzen" in ver_text, f"German version bar missing Datei ersetzen: {ver_text!r}")
+    page.locator('#doc-version-list .doc-ver-row[data-version-num="1"]').click()
+    page.wait_for_selector("#doc-version-hist-bar:not([hidden])", timeout=WAIT)
+    hist_text = page.inner_text("#doc-version-hist-bar")
+    expect("Diese Version wiederherstellen" in hist_text, f"German version bar missing restore CTA: {hist_text!r}")
+    _check_view(page, f"i18n-de-doc-versions-{mode}-{tag}", f"de-doc-versions-{mode}-{tag}")
+    page.click("#doc-ver-latest")
+    page.click("#doc-version-btn")
+    if env.phone and page.locator("#doc-back").is_visible():
+        page.click("#doc-back")
+
+    page.locator("#doc-rows .doc-row", has_text="Electricity Invoice March 2025").click()
+    page.wait_for_selector("#doc-detail-body:not([hidden])", timeout=WAIT)
+    wait_until(lambda: "Seite 1 von 2" in page.inner_text("#doc-preview-meta"), "PDF preview meta localized")
+    page.click("#doc-open-viewer")
+    page.wait_for_selector("#doc-viewer-modal:not([hidden])", timeout=WAIT)
+    wait_until(lambda: page.inner_text("#doc-vw-page-label") == "Seite 1 von 2", "PDF viewer page label localized")
+    wait_until(lambda: page.locator("#doc-vw-loading").is_hidden(), "PDF viewer page image finished loading")
+    expect("Herunterladen" in page.inner_text("#doc-vw-download"), "PDF viewer download localized")
+    _check_view(page, f"i18n-de-doc-viewer-{mode}-{tag}", f"de-doc-viewer-{mode}-{tag}")
+    page.click("#doc-vw-close")
+    wait_until(lambda: not page.locator("#doc-viewer-modal").is_visible(), "German PDF viewer closes cleanly")
+    if env.phone and page.locator("#doc-back").is_visible():
+        page.click("#doc-back")
+
+
+def _audit_german_views(page, env, mode: str) -> None:
+    tag = env.tag
+    _open_settings(page, env)
+    _assert_german_settings(page)
+    _check_view(page, f"i18n-de-settings-{mode}-{tag}", f"de-settings-{mode}-{tag}")
+
+    if env.phone:
+        page.click("#settings-close")
+        page.click("#new-chat")
+    else:
+        page.click("#new-chat")
+    page.wait_for_selector("#chat-title", state="visible", timeout=WAIT)
+    expect(page.inner_text("#chat-title") == "Neuer Chat", "Chat title localized to Neuer Chat")
+    _check_view(page, f"i18n-de-chat-{mode}-{tag}", f"de-chat-{mode}-{tag}")
+
+    _audit_german_todos(page, env, mode)
+    _audit_german_doc_viewer_and_versions(page, env, mode)
+
+    env.to_list(page)
+    page.click("#tab-notes")
+    page.wait_for_selector("#note-tree >> text=Reading list", timeout=WAIT)
+    page.click("#note-tree >> text=Reading list")
+    page.wait_for_selector("#note-body:not([hidden])", timeout=WAIT)
+    _check_view(page, f"i18n-de-notes-{mode}-{tag}", f"de-notes-{mode}-{tag}")
+    if env.phone:
+        page.click("#note-back")
+
+
+def test_i18n_settings_language_switch(env) -> None:
+    """Seeded workspace skips onboarding; Settings Language switches EN<->DE live, persists, and passes WCAG AA."""
+    errors: list[str] = []
+    page = env.open()
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    expect(page.locator("#onboarding").is_hidden(), "existing workspace skips first-run onboarding")
+
+    _open_settings(page, env)
+    expect(page.input_value("#lang-select") == "en", "English selected by default")
+    page.select_option("#lang-select", "de")
+    wait_until(lambda: page.get_attribute("html", "lang") == "de", "switching Settings language updates html[lang]")
+    settle()
+
+    _audit_german_views(page, env, "light")
+    page.emulate_media(color_scheme="dark")
+    settle()
+    _audit_german_views(page, env, "dark")
+    page.emulate_media(color_scheme="light")
+
+    # Reload and verify German persists from settings.json.
+    page.reload(wait_until="networkidle")
+    page.wait_for_selector("#app:not([hidden])", timeout=WAIT)
+    wait_until(lambda: page.get_attribute("html", "lang") == "de", "German persists across reload")
+    expect(page.locator("#onboarding").is_hidden(), "onboarding stays hidden after reload")
+
+    # Switch back to English live.
+    _open_settings(page, env)
+    page.select_option("#lang-select", "en")
+    wait_until(lambda: page.get_attribute("html", "lang") == "en", "switching back to English applies live")
+    expect("Settings" in page.inner_text("#view-settings"), "English labels restored live")
+    expect(not errors, f"unexpected console/page errors: {errors}")
+
+
+def test_i18n_first_run_onboarding(env) -> None:
+    """Genuine fresh workspace shows calm onboarding overlay with live EN->DE switching, theme toggle, and WCAG AA."""
+    fresh_fx = Fixture(fixture_binary(), extra_args=["-fresh"])
+    browser = env.ctx.browser
+    size = {"width": 400, "height": 800} if env.phone else {"width": 1280, "height": 800}
+    ctx = browser.new_context(viewport=size, color_scheme="light", reduced_motion="reduce", locale="en-US")
+    errors: list[str] = []
+    try:
+        page = ctx.new_page()
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(fresh_fx.link)
+        page.wait_for_selector("#onboarding:not([hidden])", timeout=WAIT)
+        expect("Welcome to tona" in page.inner_text("#onboarding"), "English onboarding headline shown")
+        expect(page.inner_text("#onboard-continue") == "Continue", "English primary CTA shown")
+        expect(page.locator("#onboarding .onboard-logo .tuna-fish").count() == 1, "Tuna brand mark rendered")
+
+        _check_view(page, f"onboarding-en-light-{env.tag}", f"onboarding-en-light-{env.tag}")
+
+        # Live EN -> DE switch on onboarding without page reload.
+        page.select_option("#onboard-lang", "de")
+        wait_until(lambda: page.get_attribute("html", "lang") == "de", "onboarding language picker switches live to de")
+        settle()
+        card_text = page.inner_text("#onboarding")
+        for expected in ("Willkommen bei tona", "Sprache", "Erscheinungsbild", "Hell", "Dunkel", "Weiter"):
+            expect(expected in card_text, f"German onboarding missing {expected!r}")
+        _check_view(page, f"onboarding-de-light-{env.tag}", f"onboarding-de-light-{env.tag}")
+
+        # Switch theme live to Dark inside onboarding and audit WCAG 2.2 AA contrast.
+        page.click('#onboard-theme-seg [data-theme-opt="dark"]')
+        wait_until(lambda: page.get_attribute("html", "data-theme") == "dark", "onboarding Dark toggle applies live")
+        settle()
+        _check_view(page, f"onboarding-de-dark-{env.tag}", f"onboarding-de-dark-{env.tag}")
+
+        # Complete onboarding via Weiter CTA and verify persistence across reload.
+        page.click("#onboard-continue")
+        wait_until(lambda: page.locator("#onboarding").is_hidden(), "onboarding dismisses on Continue/Weiter")
+        expect(page.inner_text("#chat-title") == "Neuer Chat", "workspace opens in selected German locale")
+        _no_raw_keys(page, f"post-onboarding-de-{env.tag}")
+
+        page.reload(wait_until="networkidle")
+        page.wait_for_selector("#app:not([hidden])", timeout=WAIT)
+        wait_until(lambda: page.get_attribute("html", "lang") == "de", "locale persists after onboarding")
+        expect(page.locator("#onboarding").is_hidden(), "onboarding never reappears once completed")
+        expect(not errors, f"unexpected console/page errors: {errors}")
+    finally:
+        ctx.close()
+        fresh_fx.close()
+
+
+I18N = [test_i18n_settings_language_switch, test_i18n_first_run_onboarding]

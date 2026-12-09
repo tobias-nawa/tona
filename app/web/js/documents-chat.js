@@ -3,6 +3,7 @@
 // Sticky bottom per-document chat dock ("Ask about ...") with streaming answers and "Continue in Chat ->".
 import { api, send } from "./api.js";
 import { el } from "./documents-meta.js";
+import { t } from "./i18n.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -28,12 +29,12 @@ export class DocumentsChat {
     if (!doc) {
       thread.replaceChildren();
       thread.hidden = true;
-      input.placeholder = "Ask about this document…";
+      input.placeholder = t("docs.ask_placeholder");
       return;
     }
-    const title = doc.title || doc.orig_name || "this document";
+    const title = doc.title || doc.orig_name || t("docs.document");
     const clipped = title.length > 34 ? `${title.slice(0, 34)}…` : title;
-    input.placeholder = `Ask about "${clipped}"…`;
+    input.placeholder = t("docs.ask_named_placeholder", { title: clipped });
     const entry = this.threads.get(doc.id);
     const turns = entry?.turns || [];
     thread.replaceChildren();
@@ -50,12 +51,12 @@ export class DocumentsChat {
     const frag = document.createDocumentFragment();
     frag.append(el("div", "doc-chat-q", turn.q));
     const ans = el("div", "doc-chat-a");
-    ans.append(el("div", "", turn.a || (turn.streaming ? "Thinking…" : "")));
+    ans.append(el("div", "", turn.a || (turn.streaming ? t("common.thinking") : "")));
     if (!turn.streaming) {
       const foot = el("div", "doc-chat-a-foot");
-      foot.append(el("span", "", `Source: ${doc.orig_name || doc.title || "document"}`));
+      foot.append(el("span", "", t("docs.chat_source", { name: doc.orig_name || doc.title || t("docs.document") })));
       if (chatId && this.cb.openChat) {
-        const btn = el("button", "doc-chat-continue", "Continue in Chat →");
+        const btn = el("button", "doc-chat-continue", t("docs.chat_continue"));
         btn.type = "button";
         btn.addEventListener("click", () => this.cb.openChat(chatId));
         foot.append(btn);

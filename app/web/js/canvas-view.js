@@ -6,6 +6,7 @@ import { renderCalcWidget } from "./canvas-calc.js";
 import { renderChartWidget } from "./canvas-chart.js";
 import { renderClockWidget } from "./canvas-clock.js";
 import { formatTime } from "./canvas-codec.js";
+import { t } from "./i18n.js";
 import { renderMarkdown } from "./markdown.js";
 
 export function el(tag, cls, text) {
@@ -150,17 +151,26 @@ function actionIcon(label) {
   return svg;
 }
 
+const ACTION_KEYS = {
+  Edit: "common.edit",
+  History: "canvas.history",
+  Up: "canvas.move_up",
+  Down: "canvas.move_down",
+  Delete: "common.delete",
+};
+
 export function header(w, actions) {
   const h = el("div", "wh");
   h.append(el("b", "", w.title));
   const bar = el("span", "wact");
-  for (const [label, run] of actions) {
-    const cls = label === "Delete" ? "icon-btn icon-btn-sm is-danger" : "icon-btn icon-btn-sm";
+  for (const [id, run] of actions) {
+    const cls = id === "Delete" ? "icon-btn icon-btn-sm is-danger" : "icon-btn icon-btn-sm";
     const a = el("button", cls);
+    const label = ACTION_KEYS[id] ? t(ACTION_KEYS[id]) : id;
     a.type = "button";
     a.title = label;
     a.setAttribute("aria-label", label);
-    a.append(actionIcon(label));
+    a.append(actionIcon(id));
     a.addEventListener("click", run);
     bar.append(a);
   }

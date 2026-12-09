@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Inline full-pane "Plan my day" workspace: AI focus proposal, refinement loop, and atomic apply with undo.
 import { todosApi } from "./api.js";
+import { onLocaleChange, t as tr } from "./i18n.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -14,6 +15,9 @@ export class TodoPlanner {
     this.allByID = new Map();
     this.busy = false;
     this.wire();
+    onLocaleChange(() => {
+      if (!$("todo-plan-workspace")?.hidden && !this.busy) this.render();
+    });
   }
 
   wire() {
@@ -25,7 +29,7 @@ export class TodoPlanner {
   async open() {
     this.turns = [];
     this.history = [];
-    $("todo-plan-note").textContent = "Building your focus plan for today\u2026";
+    $("todo-plan-note").textContent = tr("todos.plan_building");
     $("todo-plan-focus").replaceChildren();
     $("todo-plan-defer").replaceChildren();
     $("todo-plan-defer-wrap").hidden = true;
@@ -60,7 +64,7 @@ export class TodoPlanner {
       }
       this.render();
     } catch (err) {
-      $("todo-plan-note").textContent = err.message || "Could not build a plan right now.";
+      $("todo-plan-note").textContent = err.message || tr("todos.plan_error_build");
     } finally {
       this.busy = false;
       $("todo-plan-apply").disabled = false;
@@ -90,7 +94,7 @@ export class TodoPlanner {
       });
       await this.cb.onApplied(res);
     } catch (err) {
-      $("todo-plan-note").textContent = err.message || "Could not apply the plan.";
+      $("todo-plan-note").textContent = err.message || tr("todos.plan_error_apply");
     } finally {
       this.busy = false;
       $("todo-plan-apply").disabled = false;
@@ -101,10 +105,10 @@ export class TodoPlanner {
     $("todo-plan-note").textContent = this.proposal.note;
     const focus = this.proposal.focus_ids.map((id) => this.allByID.get(id)).filter(Boolean);
     const defer = this.proposal.defer_ids.map((id) => this.allByID.get(id)).filter(Boolean);
-    $("todo-plan-cap").textContent = `Recommended focus for today (${focus.length})`;
-    this.fillList($("todo-plan-focus"), focus, "Today", false);
+    $("todo-plan-cap").textContent = tr("todos.plan_focus_cap", { count: focus.length });
+    this.fillList($("todo-plan-focus"), focus, tr("todos.today"), false);
     $("todo-plan-defer-wrap").hidden = defer.length === 0;
-    this.fillList($("todo-plan-defer"), defer, "Tomorrow", true);
+    this.fillList($("todo-plan-defer"), defer, tr("todos.tomorrow"), true);
     this.renderHistory();
   }
 

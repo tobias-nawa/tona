@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Settings -> Backup & Restore: manual download, local scheduled backups, verify and restore dialog (#680).
 import { backupApi } from "./api.js";
+import { onLocaleChange, t } from "./i18n.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -25,9 +26,9 @@ function formatHour(hour) {
 }
 
 function scheduleHeadText(cfg) {
-  if (!cfg.enabled || cfg.schedule === "off") return "Schedule off";
-  const label = cfg.schedule === "weekly" ? "Weekly" : "Daily";
-  return `${label} at ${formatHour(cfg.hour)}`;
+  if (!cfg.enabled || cfg.schedule === "off") return t("backup.schedule_off");
+  const label = t(cfg.schedule === "weekly" ? "backup.sched_weekly" : "backup.sched_daily");
+  return t("backup.schedule_at", { schedule: label, hour: formatHour(cfg.hour) });
 }
 
 export class BackupPanel {
@@ -37,6 +38,8 @@ export class BackupPanel {
     this.hasPassphrase = false;
     this.dialogFolderFile = "";
     this.verified = false;
+    this.lastCfg = null;
+    onLocaleChange(() => this.lastCfg && this.applyConfig(this.lastCfg));
   }
 
   wire() {
@@ -89,11 +92,12 @@ export class BackupPanel {
       const cfg = await backupApi.config();
       this.applyConfig(cfg);
     } catch (err) {
-      this.setNotice(err?.message || "Could not load backup settings.", "error");
+      this.setNotice(err?.message || t("backup.err_load"), "error");
     }
   }
 
   applyConfig(cfg) {
+    this.lastCfg = cfg;
     this.hasPassphrase = Boolean(cfg.has_passphrase);
     const sched = cfg.enabled ? cfg.schedule || "off" : "off";
     this.setScheduleUI(sched);
@@ -106,9 +110,7 @@ export class BackupPanel {
     $("backup-sched-pass-row").hidden = !enc;
     const passInput = $("backup-sched-pass");
     passInput.value = "";
-    passInput.placeholder = this.hasPassphrase
-      ? "Passphrase saved (leave blank to keep)"
-      : "Enter passphrase for scheduled backups";
+    passInput.placeholder = t(this.hasPassphrase ? "backup.sched_pass_saved_placeholder" : "backup.sched_pass_placeholder");
     this.renderLastStatus(cfg);
     this.renderBackups(cfg.backups || []);
   }
@@ -131,16 +133,17 @@ export class BackupPanel {
     const el = $("backup-last-status");
     if (!el) return;
     if (!cfg.last_run_at && !cfg.last_status) {
-      el.textContent = "No automatic backups created yet.";
+      el.textContent = t("backup.no_auto_yet");
       return;
     }
     const when = formatTime(cfg.last_run_at);
     if (cfg.last_status === "error") {
-      el.textContent = `Last run failed (${when}): ${cfg.last_error || "unknown error"}`;
+      el.textContent = t("backup.last_failed", { when, error: cfg.last_error || t("backup.unknown_error") });
       return;
     }
-    const filePart = cfg.last_file ? ` · ${cfg.last_file}` : "";
-    el.textContent = `Last backup: ${when}${filePart}`;
+    el.textContent = cfg.last_file
+      ? t("backup.last_backup_file", { when, file: cfg.last_file })
+      : t("backup.last_backup", { when });
   }
 
   renderBackups(list) {
@@ -167,7 +170,7 @@ export class BackupPanel {
     name.textContent = item.filename;
     const meta = document.createElement("span");
     meta.className = "backup-item-meta";
-    const encText = item.encrypted ? "Encrypted" : "Zip";
+    const encText = t(item.encrypted ? "backup.kind_encrypted" : "backup.kind_zip");
     meta.textContent = `${formatTime(item.modified_at)} · ${formatBytes(item.size)} · ${encText}`;
     main.append(name, meta);
 
@@ -176,12 +179,12 @@ export class BackupPanel {
     const verifyBtn = document.createElement("button");
     verifyBtn.type = "button";
     verifyBtn.className = "plain";
-    verifyBtn.textContent = "Verify";
+    verifyBtn.textContent = t("backup.verify_btn");
     verifyBtn.addEventListener("click", () => this.openRestoreDialog(item.filename, true));
     const restoreBtn = document.createElement("button");
     restoreBtn.type = "button";
     restoreBtn.className = "ghost sm";
-    restoreBtn.textContent = "Restore";
+    restoreBtn.textContent = t("backup.restore_btn");
     restoreBtn.addEventListener("click", () => this.openRestoreDialog(item.filename, false));
     acts.append(verifyBtn, restoreBtn);
     li.append(main, acts);
@@ -213,7 +216,7 @@ export class BackupPanel {
     const enc = $("backup-dl-encrypt").getAttribute("aria-checked") === "true";
     const pass = enc ? $("backup-dl-pass").value : "";
     if (enc && !pass) {
-      this.setNotice("Enter a passphrase to download an encrypted backup.", "error");
+      this.setNotice(t("backup.err_need_pass"), "error");
       $("backup-dl-pass")?.focus();
       return;
     }
@@ -221,9 +224,9 @@ export class BackupPanel {
     btn.disabled = true;
     try {
       const filename = await backupApi.download(pass);
-      this.setNotice(`Downloaded ${filename}.`, "ok");
+      this.setNotice(t("backup.msg_downloaded", { file: filename }), "ok");
     } catch (err) {
-      this.setNotice(err?.message || "Could not create workspace backup.", "error");
+      this.setNotice(err?.message || t("backup.err_create"), "error");
     } finally {
       btn.disabled = false;
     }
@@ -249,9 +252,9 @@ export class BackupPanel {
     try {
       const cfg = await backupApi.updateConfig(payload);
       this.applyConfig(cfg);
-      this.setNotice("Backup settings saved.", "ok");
+      this.setNotice(t("backup.msg_saved"), "ok");
     } catch (err) {
-      this.setNotice(err?.message || "Could not save backup settings.", "error");
+      this.setNotice(err?.message || t("backup.err_save"), "error");
     } finally {
       btn.disabled = false;
     }
@@ -268,9 +271,9 @@ export class BackupPanel {
       } else {
         await this.load();
       }
-      this.setNotice(`Created ${res.filename} (${res.file_count} files, ${formatBytes(res.size)}).`, "ok");
+      this.setNotice(t("backup.msg_created", { file: res.filename, count: res.file_count, size: formatBytes(res.size) }), "ok");
     } catch (err) {
-      this.setNotice(err?.message || "Backup run failed.", "error");
+      this.setNotice(err?.message || t("backup.err_run"), "error");
     } finally {
       btn.disabled = false;
     }
@@ -315,7 +318,7 @@ export class BackupPanel {
     const pass = $("backup-restore-pass").value;
     const file = $("backup-restore-file").files?.[0] || null;
     if (!this.dialogFolderFile && !file) {
-      this.setDialogError("Choose a .zip or .tona-backup file first.");
+      this.setDialogError(t("backup.err_choose_file"));
       return;
     }
     const btn = $("backup-verify-btn");
@@ -328,20 +331,19 @@ export class BackupPanel {
       this.verified = true;
       $("backup-restore-confirm").disabled = false;
     } catch (err) {
-      this.setDialogError(err?.message || "Backup verification failed.");
+      this.setDialogError(err?.message || t("backup.err_verify"));
     } finally {
       btn.disabled = false;
     }
   }
 
   renderVerifySummary(res) {
-    $("backup-sum-created").textContent = formatTime(res.created_at) || res.created_at || "Unknown";
-    $("backup-sum-files").textContent = `${res.file_count} files (${formatBytes(res.total_bytes)})`;
-    const dbWord = res.db_count === 1 ? "SQLite database" : "SQLite databases";
+    $("backup-sum-created").textContent = formatTime(res.created_at) || res.created_at || t("common.unknown");
+    $("backup-sum-files").textContent = t("backup.sum_files", { count: res.file_count, size: formatBytes(res.total_bytes) });
     $("backup-sum-dbs").textContent = res.db_checks_ok
-      ? `${res.db_count} ${dbWord} passed integrity check`
-      : "Integrity check failed";
-    $("backup-sum-enc").textContent = res.encrypted ? "Encrypted (.tona-backup)" : "Unencrypted (.zip)";
+      ? t(res.db_count === 1 ? "backup.sum_dbs_ok_one" : "backup.sum_dbs_ok_other", { count: res.db_count })
+      : t("backup.sum_dbs_fail");
+    $("backup-sum-enc").textContent = t(res.encrypted ? "backup.format_encrypted" : "backup.format_unencrypted");
     $("backup-verify-summary").hidden = false;
   }
 
@@ -356,12 +358,12 @@ export class BackupPanel {
       const res = this.dialogFolderFile
         ? await backupApi.restoreFolderFile(this.dialogFolderFile, pass)
         : await backupApi.restoreUpload(file, pass);
-      $("backup-restore-done-files").textContent = `Restored ${res.restored_files} files.`;
-      $("backup-restore-done-safety").textContent = res.safety_backup || "(new workspace)";
+      $("backup-restore-done-files").textContent = t("backup.done_files", { count: res.restored_files });
+      $("backup-restore-done-safety").textContent = res.safety_backup || t("backup.new_workspace");
       $("backup-restore-done").hidden = false;
       this.verified = false;
     } catch (err) {
-      this.setDialogError(err?.message || "Workspace restore failed.");
+      this.setDialogError(err?.message || t("backup.err_restore"));
       btn.disabled = false;
     }
   }

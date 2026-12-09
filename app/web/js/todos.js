@@ -2,21 +2,16 @@
 // SPDX-License-Identifier: MIT
 // Unified Workspace Todos controller: 4 core views, user lists, quick-add parser preview, 2-way note sync, and undo.
 import { todosApi } from "./api.js";
+import { onLocaleChange, t as tr } from "./i18n.js";
 import { TodoDetail, makeCheckSvg, makeListIconSvg } from "./todos-detail.js";
 import { TodoPlanner } from "./todos-plan.js";
 
 const $ = (id) => document.getElementById(id);
-
-const VIEW_TITLES = {
-  today: "Today",
-  upcoming: "Upcoming",
-  all: "All open",
-  completed: "Completed",
-};
+const VIEW_KEYS = { today: "todos.today", upcoming: "todos.upcoming", all: "todos.all_open", completed: "todos.completed" };
 
 function previewQuickAdd(raw, activeView, lists) {
   let text = raw.trim();
-  let dueLabel = activeView === "today" ? "Today" : "";
+  let dueLabel = activeView === "today" ? tr("todos.today") : "";
   let listName = activeView.startsWith("list:") ? activeView.slice(5) : "";
   const tagM = text.match(/(?:^|\s)#([\p{L}\p{N}_-]{1,40})/u);
   if (tagM) {
@@ -28,11 +23,11 @@ function previewQuickAdd(raw, activeView, lists) {
   if (isoM) {
     dueLabel = isoM[1];
   } else if (/\b(?:today|heute)\b/i.test(text)) {
-    dueLabel = "Today";
+    dueLabel = tr("todos.today");
   } else if (/\b(?:tomorrow|morgen)\b/i.test(text)) {
-    dueLabel = "Tomorrow";
+    dueLabel = tr("todos.tomorrow");
   } else if (/\b(?:next\s+week|n(?:\u00e4|ae)chste\s+woche|monday|tuesday|wednesday|thursday|friday|saturday|sunday|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)\b/i.test(text)) {
-    dueLabel = "Next week";
+    dueLabel = tr("todos.next_week");
   }
   return [dueLabel, listName].filter(Boolean).join(" \u00b7 ");
 }
@@ -63,6 +58,7 @@ export class Todos {
       onApplied: (res) => this.afterPlanApplied(res),
     });
     this.wire();
+    onLocaleChange(() => this.loaded && this.render());
   }
 
   wire() {
@@ -159,7 +155,7 @@ export class Todos {
       this.lists = resp.lists || [];
       this.render();
     } catch (err) {
-      this.notice(err.message || "Could not load todos.");
+      this.notice(err.message || tr("todos.error_load"));
     }
   }
 
@@ -182,7 +178,7 @@ export class Todos {
     await this.refresh();
     const prev = res.previous || [];
     const undoFn = prev.length > 0 ? () => todosApi.applyPlan({ restore: prev }) : null;
-    this.showToast("Daily plan applied to Today.", undoFn);
+    this.showToast(tr("todos.toast_plan_applied"), undoFn);
   }
 
   closeDetail() {
@@ -246,16 +242,16 @@ export class Todos {
   }
 
   renderList() {
-    const title = this.view.startsWith("list:") ? this.view.slice(5) : (VIEW_TITLES[this.view] || "Todos");
+    const title = this.view.startsWith("list:") ? this.view.slice(5) : tr(VIEW_KEYS[this.view] || "nav.todos");
     $("todo-list-title").textContent = title;
     const n = this.todos.length;
-    $("todo-list-meta").textContent = `${n} ${n === 1 ? "task" : "tasks"}`;
+    $("todo-list-meta").textContent = tr(n === 1 ? "todos.count_one" : "todos.count_other", { count: n });
     const host = $("todo-scroll");
     host.replaceChildren();
     if (n === 0) {
       const p = document.createElement("p");
       p.className = "todo-empty";
-      p.textContent = "All clear in this view.";
+      p.textContent = tr("todos.empty_view");
       host.append(p);
       return;
     }
@@ -273,13 +269,13 @@ export class Todos {
       host.append(ul);
     };
     if (this.view === "today") {
-      addGroup("Overdue", this.todos.filter((t) => t.due_bucket === "overdue"), true, false);
-      addGroup("Today", this.todos.filter((t) => t.due_bucket === "today"), false, true);
+      addGroup(tr("todos.overdue"), this.todos.filter((t) => t.due_bucket === "overdue"), true, false);
+      addGroup(tr("todos.today"), this.todos.filter((t) => t.due_bucket === "today"), false, true);
     } else if (this.view === "upcoming") {
-      addGroup("Overdue", this.todos.filter((t) => t.due_bucket === "overdue"), true, false);
-      addGroup("Today", this.todos.filter((t) => t.due_bucket === "today"), false, true);
-      addGroup("Tomorrow", this.todos.filter((t) => t.due_bucket === "tomorrow"), false, true);
-      addGroup("Next week", this.todos.filter((t) => t.due_bucket === "week"), false, false);
+      addGroup(tr("todos.overdue"), this.todos.filter((t) => t.due_bucket === "overdue"), true, false);
+      addGroup(tr("todos.today"), this.todos.filter((t) => t.due_bucket === "today"), false, true);
+      addGroup(tr("todos.tomorrow"), this.todos.filter((t) => t.due_bucket === "tomorrow"), false, true);
+      addGroup(tr("todos.next_week"), this.todos.filter((t) => t.due_bucket === "week"), false, false);
     } else {
       addGroup("", this.todos, false, false);
     }
@@ -302,7 +298,7 @@ export class Todos {
     chk.className = "todo-chk";
     chk.setAttribute("role", "checkbox");
     chk.setAttribute("aria-checked", String(Boolean(t.done)));
-    chk.setAttribute("aria-label", t.done ? "Reopen task" : "Complete task");
+    chk.setAttribute("aria-label", tr(t.done ? "todos.reopen_task_aria" : "todos.complete_task_aria"));
     if (t.done) chk.append(makeCheckSvg());
     chk.addEventListener("click", (ev) => {
       ev.stopPropagation();
@@ -378,7 +374,7 @@ export class Todos {
       $("todo-quick-add-hint").hidden = true;
       await this.refresh();
       this.showToast(
-        created.list_name ? `Added to ${created.list_name}.` : "Task added.",
+        created.list_name ? tr("todos.toast_added_list", { list: created.list_name }) : tr("todos.toast_added"),
         () => todosApi.remove(created.id),
       );
     } catch (err) {
@@ -392,8 +388,8 @@ export class Todos {
       if (t.source_kind === "note") this.cb.onNoteChanged?.();
       await this.refresh();
       const msg = updated.done
-        ? (t.source_kind === "note" ? "Completed (synced to note)." : "Completed.")
-        : "Reopened.";
+        ? tr(t.source_kind === "note" ? "todos.toast_completed_synced" : "todos.toast_completed")
+        : tr("todos.toast_reopened");
       this.showToast(msg, () => todosApi.toggle(t.id));
     } catch (err) {
       this.notice(err.message);
@@ -418,7 +414,7 @@ export class Todos {
         this.setPhoneScreen("list");
       }
       await this.refresh();
-      this.showToast("Task removed.", () => todosApi.restore(t));
+      this.showToast(tr("todos.toast_removed"), () => todosApi.restore(t));
     } catch (err) {
       this.notice(err.message);
     }
@@ -463,7 +459,7 @@ export class Todos {
       { role: "user", content: m.q },
       { role: "assistant", content: m.a },
     ]);
-    const entry = { q, a: "Thinking\u2026" };
+    const entry = { q, a: tr("common.thinking") };
     this.listChats.push(entry);
     this.renderListChat();
     if (this.listAskAbort) this.listAskAbort.abort();
@@ -489,7 +485,7 @@ export class Todos {
       });
     } catch (err) {
       if (err.name === "AbortError") return;
-      entry.a = err.message || "Could not reach the Tona engine.";
+      entry.a = err.message || tr("todos.error_engine");
       this.renderListChat();
     }
   }

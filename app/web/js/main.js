@@ -19,6 +19,8 @@ import { Search } from "./search.js";
 import { ShellChrome } from "./shell.js";
 import { Sources } from "./sources.js";
 import { initTheme } from "./theme.js";
+import { initI18n } from "./i18n.js";
+import { showOnboarding } from "./onboarding.js";
 import { ThinkingControl } from "./thinking-control.js";
 import { Todos } from "./todos.js";
 import { SettingsPanels } from "./settings.js";
@@ -259,7 +261,7 @@ const settingsPanels = new SettingsPanels();
 async function signIn() {
   const token = new URLSearchParams(location.hash.slice(1)).get("token");
   if (token) {
-    history.replaceState(null, "", "/");
+    history.replaceState(null, "", "/" + location.search);
     try {
       await api.signIn(token);
     } catch (err) {
@@ -429,6 +431,7 @@ async function start() {
     $("signin").hidden = false;
     return;
   }
+  const i18nState = await initI18n();
   $("app").hidden = false;
   $("scheduled-open").hidden = false;
   $("knowledge-open").hidden = false;
@@ -447,6 +450,7 @@ async function start() {
   const { chats } = await api.chats();
   list.set(chats);
   newChat();
+  showOnboarding(i18nState, () => $("input")?.focus());
   checkEngine().then(() => {
     if (!models.loaded) {
       models.refresh();

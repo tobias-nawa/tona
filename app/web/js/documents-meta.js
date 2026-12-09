@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Shared DOM/SVG helpers, folder-tree builder, line items table, and cited-page focus for Documents.
+import { t } from "./i18n.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const $ = (id) => document.getElementById(id);
@@ -29,7 +30,7 @@ export const FOLDER_ICON = ["M2.5 4.5a1.5 1.5 0 0 1 1.5-1.5h3l1.5 1.5H12a1.5 1.5
 export const CHEVRON_ICON = ["M4 6l4 4 4-4"];
 
 export function formatFolderLabel(folder) {
-  return folder ? folder.replaceAll("/", " / ") : "Unsorted";
+  return folder ? folder.replaceAll("/", " / ") : t("docs.unsorted");
 }
 
 export function docNeedsAttention(d) {
@@ -79,8 +80,8 @@ export function renderLineItems(doc) {
   box.hidden = false;
   box.replaceChildren();
   const head = el("div", "doc-lines-head");
-  const label = el("span", "", `Extracted line items (${items.length})`);
-  const badge = el("span", doc.line_sum_error ? "doc-sum-err" : "doc-sum-ok", doc.line_sum_error ? "Sum mismatch" : "Sum verified");
+  const label = el("span", "", t("docs.line_items_count", { count: items.length }));
+  const badge = el("span", doc.line_sum_error ? "doc-sum-err" : "doc-sum-ok", t(doc.line_sum_error ? "docs.sum_mismatch" : "docs.sum_verified"));
   head.append(label, badge);
   box.append(head, buildLineItemsTable(items));
   return true;
@@ -90,16 +91,16 @@ function buildLineItemsTable(items) {
   const tbl = el("table", "doc-lines-table");
   const thead = document.createElement("thead");
   const hr = document.createElement("tr");
-  for (const [txt, cls] of [["Description", ""], ["Region", ""], ["Amount", "num"], ["Page", "num"]]) {
-    hr.append(el("th", cls, txt));
+  for (const [key, cls] of [["docs.col_description", ""], ["docs.col_region", ""], ["docs.field_amount", "num"], ["docs.col_page", "num"]]) {
+    hr.append(el("th", cls, t(key)));
   }
   thead.append(hr);
   const tbody = document.createElement("tbody");
   for (const it of items.slice(0, 100)) {
     const tr = document.createElement("tr");
-    const desc = [it.service, it.cost_type].filter(Boolean).join(" · ") || "Item";
+    const desc = [it.service, it.cost_type].filter(Boolean).join(" · ") || t("docs.item_fallback");
     const amt = `${Number(it.amount || 0).toFixed(2)} ${it.currency || ""}`.trim();
-    for (const [val, cls] of [[desc, ""], [it.region || "", ""], [amt, "num"], [`p.${it.page || 1}`, "num"]]) {
+    for (const [val, cls] of [[desc, ""], [it.region || "", ""], [amt, "num"], [t("docs.page_short", { page: it.page || 1 }), "num"]]) {
       tr.append(el("td", cls, val));
     }
     tbody.append(tr);
@@ -109,15 +110,15 @@ function buildLineItemsTable(items) {
 }
 
 export function buildRowRightCue(d, amt) {
-  if (d.duplicate_of) return el("span", "doc-row-meta-right is-accent", "Duplicate");
-  if (d.version_of) return el("span", "doc-row-meta-right is-accent", "Possible version");
-  if (d.state === "failed") return el("span", "doc-row-meta-right is-danger", "Failed");
-  if (d.line_sum_error) return el("span", "doc-row-meta-right is-accent", "Sum mismatch");
-  if (docNeedsAttention(d)) return el("span", "doc-row-meta-right is-accent", "Needs attention");
+  if (d.duplicate_of) return el("span", "doc-row-meta-right is-accent", t("docs.badge_duplicate"));
+  if (d.version_of) return el("span", "doc-row-meta-right is-accent", t("docs.possible_version"));
+  if (d.state === "failed") return el("span", "doc-row-meta-right is-danger", t("docs.badge_failed"));
+  if (d.line_sum_error) return el("span", "doc-row-meta-right is-accent", t("docs.sum_mismatch"));
+  if (docNeedsAttention(d)) return el("span", "doc-row-meta-right is-accent", t("docs.needs_attention"));
   if (d.deadline) {
     const days = Math.floor((Date.parse(`${d.deadline}T00:00:00Z`) - Date.now()) / 86400000);
     const cls = days < 0 ? "doc-row-meta-right mono is-danger" : days <= 14 ? "doc-row-meta-right mono is-accent" : "doc-row-meta-right mono";
-    return el("span", cls, `Due ${d.deadline}`);
+    return el("span", cls, t("docs.due_date", { date: d.deadline }));
   }
   if (d.doc_date && amt) return el("span", "doc-row-meta-right mono", d.doc_date);
   return null;

@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // DOM rendering helpers for the Sources tab (strict CSP, textContent only).
+import { formatDate, t } from "./i18n.js";
 
 function el(tag, cls, text) {
   const node = document.createElement(tag);
@@ -23,12 +24,12 @@ export function size(bytes) {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-const KINDS = { uploaded: "uploaded", fetched: "fetched", web: "web" };
-export const kindName = (kind) => KINDS[kind] || kind;
-const KIND_GROUP = { uploaded: "Uploaded", fetched: "Fetched", web: "Web" };
+const KIND_KEYS = { uploaded: "sources.kind_uploaded", fetched: "sources.kind_fetched", web: "sources.kind_web" };
+export const kindName = (kind) => (KIND_KEYS[kind] ? t(KIND_KEYS[kind], null, kind) : kind);
+const KIND_GROUP_KEYS = { uploaded: "sources.uploaded", fetched: "sources.fetched", web: "sources.web" };
 
 export function day(iso) {
-  return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  return formatDate(iso);
 }
 
 function row(src, selected, pick) {
@@ -45,9 +46,9 @@ export function listNodes(sources, selected, pick) {
   const rest = sources.filter((s) => !s.forgotten_soon);
   const out = [];
   if (soon.length > 0) {
-    out.push(el("h3", "grp grp-soon", "Forgotten soon"), ...soon.map((s) => row(s, selected, pick)));
+    out.push(el("h3", "grp grp-soon", t("sources.forgotten_soon", null, "Forgotten soon")), ...soon.map((s) => row(s, selected, pick)));
     if (rest.length > 0) {
-      out.push(el("h3", "grp", "Everything else"));
+      out.push(el("h3", "grp", t("sources.everything_else", null, "Everything else")));
     }
   }
   out.push(...rest.map((s) => row(s, selected, pick)));
@@ -72,20 +73,27 @@ export function typeName(name) {
 export function facts(src) {
   const parts = [`${typeName(src.name)}, ${size(src.size)}`];
   if (src.pages > 0) {
-    parts.push(`${src.pages} pages`);
+    parts.push(t("sources.pages_count", { count: src.pages }, `${src.pages} pages`));
   }
-  parts.push(src.origin, `added ${day(src.added)}`);
-  parts.push(src.has_text ? "text version (.md)" : "original only");
+  parts.push(src.origin, t("sources.added_on", { date: day(src.added) }, `added ${day(src.added)}`));
+  parts.push(src.has_text ? t("sources.has_text", null, "text version (.md)") : t("sources.original_only", null, "original only"));
   return parts;
 }
 
 export function pathText(src) {
-  return `Sources / ${KIND_GROUP[src.kind] || src.kind}`;
+  const grp = KIND_GROUP_KEYS[src.kind] ? t(KIND_GROUP_KEYS[src.kind], null, src.kind) : src.kind;
+  return `${t("nav.sources", null, "Sources")} / ${grp}`;
 }
 
 export function usedNodes(src) {
   if (!src.used_in || src.used_in.length === 0) {
-    return [el("span", "muted", "Not used yet.")];
+    return [el("span", "muted", t("sources.not_used", null, "Not used yet."))];
   }
-  return src.used_in.map((u) => el("span", "wl", `${u.kind === "chat" ? "Chat" : "Note"}: ${u.title || u.ref}`));
+  return src.used_in.map((u) => {
+    const title = u.title || u.ref;
+    const text = u.kind === "chat"
+      ? t("sources.used_chat", { title }, `Chat: ${title}`)
+      : t("sources.used_note", { title }, `Note: ${title}`);
+    return el("span", "wl", text);
+  });
 }

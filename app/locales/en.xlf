@@ -1,0 +1,5843 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright the Tona contributors. -->
+<!-- SPDX-License-Identifier: MIT -->
+<xliff version="2.0" xmlns="urn:oasis:names:tc:xliff:document:2.0" srcLang="en">
+  <file id="tona-app">
+    <notes>
+      <note category="locale-name">English</note>
+      <note category="locale-native-name">English</note>
+    </notes>
+    <unit id="nav.workspace_topbar">
+      <notes>
+        <note category="context">ARIA label for the global 44px topbar.</note>
+      </notes>
+      <segment>
+        <source>Workspace topbar</source>
+      </segment>
+    </unit>
+    <unit id="nav.workspace_navigation">
+      <notes>
+        <note category="context">ARIA label for the left sidebar navigation rail.</note>
+      </notes>
+      <segment>
+        <source>Workspace navigation</source>
+      </segment>
+    </unit>
+    <unit id="nav.sections">
+      <notes>
+        <note category="context">ARIA label for the primary workspace section tabs.</note>
+      </notes>
+      <segment>
+        <source>Sections</source>
+      </segment>
+    </unit>
+    <unit id="nav.toggle_sidebar">
+      <notes>
+        <note category="context">Tooltip and ARIA label for the desktop sidebar collapse/expand button.</note>
+      </notes>
+      <segment>
+        <source>Toggle sidebar</source>
+      </segment>
+    </unit>
+    <unit id="nav.menu">
+      <notes>
+        <note category="context">Tooltip, ARIA label, and mobile back button label for the navigation menu.</note>
+      </notes>
+      <segment>
+        <source>Menu</source>
+      </segment>
+    </unit>
+    <unit id="nav.new_chat">
+      <notes>
+        <note category="context">Primary sidebar button and default title for starting a new chat. Keep concise (1-3 words).</note>
+      </notes>
+      <segment>
+        <source>New chat</source>
+      </segment>
+    </unit>
+    <unit id="nav.search">
+      <notes>
+        <note category="context">Sidebar navigation button, page heading, and mobile shortcut for global search. Keep concise (1-2 words).</note>
+      </notes>
+      <segment>
+        <source>Search</source>
+      </segment>
+    </unit>
+    <unit id="nav.search_shortcut">
+      <notes>
+        <note category="context">Tooltip on desktop sidebar Search button showing the keyboard shortcut.</note>
+      </notes>
+      <segment>
+        <source>Search (Ctrl K)</source>
+      </segment>
+    </unit>
+    <unit id="nav.chats">
+      <notes>
+        <note category="context">Sidebar tab, mobile panel heading, and search filter pill for chats.</note>
+      </notes>
+      <segment>
+        <source>Chats</source>
+      </segment>
+    </unit>
+    <unit id="nav.notes">
+      <notes>
+        <note category="context">Sidebar tab, mobile panel heading, and search filter pill for notes.</note>
+      </notes>
+      <segment>
+        <source>Notes</source>
+      </segment>
+    </unit>
+    <unit id="nav.documents">
+      <notes>
+        <note category="context">Sidebar tab, mobile panel heading, folder root breadcrumb, and search filter pill for documents.</note>
+      </notes>
+      <segment>
+        <source>Documents</source>
+      </segment>
+    </unit>
+    <unit id="nav.sources">
+      <notes>
+        <note category="context">Sidebar tab, mobile panel heading, and search filter pill for sources.</note>
+      </notes>
+      <segment>
+        <source>Sources</source>
+      </segment>
+    </unit>
+    <unit id="nav.scheduled">
+      <notes>
+        <note category="context">Sidebar item, mobile shortcut, and page heading for scheduled reminders and jobs.</note>
+      </notes>
+      <segment>
+        <source>Scheduled</source>
+      </segment>
+    </unit>
+    <unit id="nav.knowledge">
+      <notes>
+        <note category="context">Sidebar item and page heading for the workspace knowledge graph.</note>
+      </notes>
+      <segment>
+        <source>Knowledge</source>
+      </segment>
+    </unit>
+    <unit id="nav.recents">
+      <notes>
+        <note category="context">Section label above recent chats in the desktop sidebar.</note>
+      </notes>
+      <segment>
+        <source>Recents</source>
+      </segment>
+    </unit>
+    <unit id="nav.settings">
+      <notes>
+        <note category="context">Sidebar footer button, mobile shortcut, and Settings navigation heading.</note>
+      </notes>
+      <segment>
+        <source>Settings</source>
+      </segment>
+    </unit>
+    <unit id="nav.canvas">
+      <notes>
+        <note category="context">Topbar toggle button, pane heading, and mobile sheet title for the Canvas workbench. Keep brand term Canvas untranslated.</note>
+      </notes>
+      <segment>
+        <source>Canvas</source>
+      </segment>
+    </unit>
+    <unit id="nav.back">
+      <notes>
+        <note category="context">Mobile back button returning from Search or Settings.</note>
+      </notes>
+      <segment>
+        <source>Back</source>
+      </segment>
+    </unit>
+    <unit id="common.save">
+      <notes>
+        <note category="context">Primary save button in editors, forms, and dialogs.</note>
+      </notes>
+      <segment>
+        <source>Save</source>
+      </segment>
+    </unit>
+    <unit id="common.cancel">
+      <notes>
+        <note category="context">Secondary cancel button in dialogs and inline forms.</note>
+      </notes>
+      <segment>
+        <source>Cancel</source>
+      </segment>
+    </unit>
+    <unit id="common.delete">
+      <notes>
+        <note category="context">Destructive delete button in menus, toolbars, and confirmation dialogs.</note>
+      </notes>
+      <segment>
+        <source>Delete</source>
+      </segment>
+    </unit>
+    <unit id="common.close">
+      <notes>
+        <note category="context">Close button for dialogs, sheets, and panels.</note>
+      </notes>
+      <segment>
+        <source>Close</source>
+      </segment>
+    </unit>
+    <unit id="common.done">
+      <notes>
+        <note category="context">Button to finish editing or close version history.</note>
+      </notes>
+      <segment>
+        <source>Done</source>
+      </segment>
+    </unit>
+    <unit id="common.edit">
+      <notes>
+        <note category="context">Button to switch a note or item into edit mode.</note>
+      </notes>
+      <segment>
+        <source>Edit</source>
+      </segment>
+    </unit>
+    <unit id="common.rename">
+      <notes>
+        <note category="context">Button to rename a chat or note.</note>
+      </notes>
+      <segment>
+        <source>Rename</source>
+      </segment>
+    </unit>
+    <unit id="common.move">
+      <notes>
+        <note category="context">Button to move a note to another parent page.</note>
+      </notes>
+      <segment>
+        <source>Move</source>
+      </segment>
+    </unit>
+    <unit id="common.undo">
+      <notes>
+        <note category="context">Action button to revert the latest change.</note>
+      </notes>
+      <segment>
+        <source>Undo</source>
+      </segment>
+    </unit>
+    <unit id="common.copy">
+      <notes>
+        <note category="context">Button to copy text or a CLI command to the clipboard.</note>
+      </notes>
+      <segment>
+        <source>Copy</source>
+      </segment>
+    </unit>
+    <unit id="common.copied">
+      <notes>
+        <note category="context">Temporary confirmation label after copying to the clipboard.</note>
+      </notes>
+      <segment>
+        <source>Copied</source>
+      </segment>
+    </unit>
+    <unit id="common.add">
+      <notes>
+        <note category="context">Submit button in compact add forms (for example adding a folder).</note>
+      </notes>
+      <segment>
+        <source>Add</source>
+      </segment>
+    </unit>
+    <unit id="common.open">
+      <notes>
+        <note category="context">Action button in reminder banners to open the relevant view.</note>
+      </notes>
+      <segment>
+        <source>Open</source>
+      </segment>
+    </unit>
+    <unit id="common.dismiss">
+      <notes>
+        <note category="context">Action button to close a banner or preview without applying.</note>
+      </notes>
+      <segment>
+        <source>Dismiss</source>
+      </segment>
+    </unit>
+    <unit id="common.stop">
+      <notes>
+        <note category="context">Button to stop streaming a reply, recording audio, or stopping the engine.</note>
+      </notes>
+      <segment>
+        <source>Stop</source>
+      </segment>
+    </unit>
+    <unit id="common.start">
+      <notes>
+        <note category="context">Button on the engine-down banner to start the local engine.</note>
+      </notes>
+      <segment>
+        <source>Start</source>
+      </segment>
+    </unit>
+    <unit id="common.send">
+      <notes>
+        <note category="context">Submit button and ARIA label for chat composers.</note>
+      </notes>
+      <segment>
+        <source>Send</source>
+      </segment>
+    </unit>
+    <unit id="common.later">
+      <notes>
+        <note category="context">Action button in a due reminder banner to snooze it.</note>
+      </notes>
+      <segment>
+        <source>Later</source>
+      </segment>
+    </unit>
+    <unit id="common.all">
+      <notes>
+        <note category="context">Filter pill showing every category or status.</note>
+      </notes>
+      <segment>
+        <source>All</source>
+      </segment>
+    </unit>
+    <unit id="common.ok">
+      <notes>
+        <note category="context">Confirmation button in simple dialogs.</note>
+      </notes>
+      <segment>
+        <source>OK</source>
+      </segment>
+    </unit>
+    <unit id="common.hide">
+      <notes>
+        <note category="context">Button to hide the QR pairing panel.</note>
+      </notes>
+      <segment>
+        <source>Hide</source>
+      </segment>
+    </unit>
+    <unit id="common.reset">
+      <notes>
+        <note category="context">Button to reset the knowledge graph.</note>
+      </notes>
+      <segment>
+        <source>Reset</source>
+      </segment>
+    </unit>
+    <unit id="common.export">
+      <notes>
+        <note category="context">Button to export data (for example Knowledge JSON).</note>
+      </notes>
+      <segment>
+        <source>Export</source>
+      </segment>
+    </unit>
+    <unit id="common.insert">
+      <notes>
+        <note category="context">Submit button in the Insert chart into note dialog.</note>
+      </notes>
+      <segment>
+        <source>Insert</source>
+      </segment>
+    </unit>
+    <unit id="common.title">
+      <notes>
+        <note category="context">Form label for a title input.</note>
+      </notes>
+      <segment>
+        <source>Title</source>
+      </segment>
+    </unit>
+    <unit id="common.name">
+      <notes>
+        <note category="context">Form label and placeholder for a page or item name.</note>
+      </notes>
+      <segment>
+        <source>Name</source>
+      </segment>
+    </unit>
+    <unit id="common.type">
+      <notes>
+        <note category="context">Form label for selecting a widget type.</note>
+      </notes>
+      <segment>
+        <source>Type</source>
+      </segment>
+    </unit>
+    <unit id="common.content">
+      <notes>
+        <note category="context">Form label for a widget body textarea.</note>
+      </notes>
+      <segment>
+        <source>Content</source>
+      </segment>
+    </unit>
+    <unit id="common.details">
+      <notes>
+        <note category="context">Form label for optional details on a scheduled entry.</note>
+      </notes>
+      <segment>
+        <source>Details</source>
+      </segment>
+    </unit>
+    <unit id="common.try_again">
+      <notes>
+        <note category="context">Retry button shown when document extraction fails.</note>
+      </notes>
+      <segment>
+        <source>Try again</source>
+      </segment>
+    </unit>
+    <unit id="common.more_actions">
+      <notes>
+        <note category="context">Tooltip and ARIA label for an overflow menu button.</note>
+      </notes>
+      <segment>
+        <source>More actions</source>
+      </segment>
+    </unit>
+    <unit id="common.saved">
+      <notes>
+        <note category="context">Brief confirmation flash after saving an answer to Notes.</note>
+      </notes>
+      <segment>
+        <source>Saved</source>
+      </segment>
+    </unit>
+    <unit id="common.untitled">
+      <notes>
+        <note category="context">Fallback title shown when a search hit has no title.</note>
+      </notes>
+      <segment>
+        <source>Untitled</source>
+      </segment>
+    </unit>
+    <unit id="common.unknown">
+      <notes>
+        <note category="context">Initial placeholder in Settings before engine status loads.</note>
+      </notes>
+      <segment>
+        <source>unknown</source>
+      </segment>
+    </unit>
+    <unit id="signin.heading">
+      <notes>
+        <note category="context">Main heading on the token sign-in screen.</note>
+      </notes>
+      <segment>
+        <source>Sign in to tona</source>
+      </segment>
+    </unit>
+    <unit id="signin.prompt">
+      <notes>
+        <note category="context">Instruction paragraph on the token sign-in screen.</note>
+      </notes>
+      <segment>
+        <source>Open the link that tona-app printed when it started.</source>
+      </segment>
+    </unit>
+    <unit id="signin.reprint_prefix">
+      <notes>
+        <note category="context">Prefix text before the inline command `tona-app url` on the sign-in screen.</note>
+      </notes>
+      <segment>
+        <source>To print it again:</source>
+      </segment>
+    </unit>
+    <unit id="update.available">
+      <notes>
+        <note category="context">Title text in the top update banner. Preserve {version}.</note>
+      </notes>
+      <segment>
+        <source>Update available: v{version}</source>
+      </segment>
+    </unit>
+    <unit id="update.run_prefix">
+      <notes>
+        <note category="context">Prefix text before the inline command `tona update` in the update banner.</note>
+      </notes>
+      <segment>
+        <source>Run</source>
+      </segment>
+    </unit>
+    <unit id="update.dismiss_aria">
+      <notes>
+        <note category="context">Tooltip and ARIA label for the close button on the update banner.</note>
+      </notes>
+      <segment>
+        <source>Dismiss update notice</source>
+      </segment>
+    </unit>
+    <unit id="onboarding.dialog_aria">
+      <notes>
+        <note category="context">ARIA label for the first-run welcome overlay.</note>
+      </notes>
+      <segment>
+        <source>Welcome to tona</source>
+      </segment>
+    </unit>
+    <unit id="onboarding.title">
+      <notes>
+        <note category="context">Calm headline on the single-screen first-run onboarding card.</note>
+      </notes>
+      <segment>
+        <source>Welcome to tona</source>
+      </segment>
+    </unit>
+    <unit id="onboarding.subtitle">
+      <notes>
+        <note category="context">Short supporting line under the onboarding headline explaining language and theme can be changed later.</note>
+      </notes>
+      <segment>
+        <source>Choose your language and appearance. You can change both anytime in Settings.</source>
+      </segment>
+    </unit>
+    <unit id="onboarding.language_label">
+      <notes>
+        <note category="context">Field label above the Language dropdown on the onboarding card.</note>
+      </notes>
+      <segment>
+        <source>Language</source>
+      </segment>
+    </unit>
+    <unit id="onboarding.theme_label">
+      <notes>
+        <note category="context">Field label above the Appearance segmented control on the onboarding card.</note>
+      </notes>
+      <segment>
+        <source>Appearance</source>
+      </segment>
+    </unit>
+    <unit id="onboarding.continue">
+      <notes>
+        <note category="context">Single primary CTA button on the onboarding card that saves preferences and enters the workspace.</note>
+      </notes>
+      <segment>
+        <source>Continue</source>
+      </segment>
+    </unit>
+    <unit id="chat.welcome_title">
+      <notes>
+        <note category="context">Centered heading shown in an empty new chat.</note>
+      </notes>
+      <segment>
+        <source>What are you working on?</source>
+      </segment>
+    </unit>
+    <unit id="chat.welcome_sub">
+      <notes>
+        <note category="context">Subtitle below the empty chat heading. Preserve {shortcut} (Ctrl K or Cmd K).</note>
+      </notes>
+      <segment>
+        <source>Attach PDFs, images, spreadsheets, or audio, or press {shortcut} to search.</source>
+      </segment>
+    </unit>
+    <unit id="chat.input_placeholder">
+      <notes>
+        <note category="context">Placeholder inside the main chat composer textarea.</note>
+      </notes>
+      <segment>
+        <source>Ask anything...</source>
+      </segment>
+    </unit>
+    <unit id="chat.message_label">
+      <notes>
+        <note category="context">Screen-reader label for chat message textareas.</note>
+      </notes>
+      <segment>
+        <source>Message</source>
+      </segment>
+    </unit>
+    <unit id="chat.messages_label">
+      <notes>
+        <note category="context">ARIA label for the chat message list.</note>
+      </notes>
+      <segment>
+        <source>Messages</source>
+      </segment>
+    </unit>
+    <unit id="chat.actions_aria">
+      <notes>
+        <note category="context">Tooltip and ARIA label for the desktop chat overflow menu button.</note>
+      </notes>
+      <segment>
+        <source>Chat actions</source>
+      </segment>
+    </unit>
+    <unit id="chat.options_aria">
+      <notes>
+        <note category="context">Tooltip and ARIA label for the mobile chat options button.</note>
+      </notes>
+      <segment>
+        <source>Chat options</source>
+      </segment>
+    </unit>
+    <unit id="chat.this_chat">
+      <notes>
+        <note category="context">Heading of the mobile chat options dialog.</note>
+      </notes>
+      <segment>
+        <source>This chat</source>
+      </segment>
+    </unit>
+    <unit id="chat.rename_chat">
+      <notes>
+        <note category="context">Menu item and dialog heading for renaming the active chat.</note>
+      </notes>
+      <segment>
+        <source>Rename chat</source>
+      </segment>
+    </unit>
+    <unit id="chat.delete_chat">
+      <notes>
+        <note category="context">Menu item for deleting the active chat.</note>
+      </notes>
+      <segment>
+        <source>Delete chat</source>
+      </segment>
+    </unit>
+    <unit id="chat.delete_confirm_title">
+      <notes>
+        <note category="context">Heading of the confirmation dialog when deleting a chat.</note>
+      </notes>
+      <segment>
+        <source>Delete this chat?</source>
+      </segment>
+    </unit>
+    <unit id="chat.delete_confirm_body">
+      <notes>
+        <note category="context">Body text explaining that deleting a chat removes its local file.</note>
+      </notes>
+      <segment>
+        <source>The chat file is removed from this PC.</source>
+      </segment>
+    </unit>
+    <unit id="chat.start_new_chat">
+      <notes>
+        <note category="context">Button in the context-compaction recovery bar to open a fresh chat.</note>
+      </notes>
+      <segment>
+        <source>Start new chat</source>
+      </segment>
+    </unit>
+    <unit id="chat.queued">
+      <notes>
+        <note category="context">Status tag shown on a queued follow-up message while a reply streams.</note>
+      </notes>
+      <segment>
+        <source>Queued</source>
+      </segment>
+    </unit>
+    <unit id="chat.send_now">
+      <notes>
+        <note category="context">Button to interrupt the current reply and send the queued message immediately.</note>
+      </notes>
+      <segment>
+        <source>Send now</source>
+      </segment>
+    </unit>
+    <unit id="chat.cancel_queued_aria">
+      <notes>
+        <note category="context">Tooltip and ARIA label for removing a queued message.</note>
+      </notes>
+      <segment>
+        <source>Cancel queued message</source>
+      </segment>
+    </unit>
+    <unit id="chat.attach_aria">
+      <notes>
+        <note category="context">Tooltip and ARIA label for the paperclip attachment button in the chat composer.</note>
+      </notes>
+      <segment>
+        <source>Attach PDF, document, image, spreadsheet, text, or audio file</source>
+      </segment>
+    </unit>
+    <unit id="chat.attached_files_aria">
+      <notes>
+        <note category="context">ARIA label for the strip of attached file chips in the composer.</note>
+      </notes>
+      <segment>
+        <source>Attached files</source>
+      </segment>
+    </unit>
+    <unit id="chat.dictate_aria">
+      <notes>
+        <note category="context">Tooltip and ARIA label for the microphone dictation button in the chat composer.</note>
+      </notes>
+      <segment>
+        <source>Dictate message</source>
+      </segment>
+    </unit>
+    <unit id="chat.no_model">
+      <notes>
+        <note category="context">Label shown in the composer model selector when no model is loaded.</note>
+      </notes>
+      <segment>
+        <source>No model</source>
+      </segment>
+    </unit>
+    <unit id="chat.switching_model">
+      <notes>
+        <note category="context">Label shown in the composer model selector while switching models.</note>
+      </notes>
+      <segment>
+        <source>Switching...</source>
+      </segment>
+    </unit>
+    <unit id="chat.choose_model_aria">
+      <notes>
+        <note category="context">ARIA label for the model selector listbox.</note>
+      </notes>
+      <segment>
+        <source>Choose model</source>
+      </segment>
+    </unit>
+    <unit id="chat.thinking_aria">
+      <notes>
+        <note category="context">ARIA label for the thinking effort selector listbox.</note>
+      </notes>
+      <segment>
+        <source>Thinking effort</source>
+      </segment>
+    </unit>
+    <unit id="chat.thinking_label">
+      <notes>
+        <note category="context">Tooltip and ARIA label for the thinking effort trigger button. Preserve {level}.</note>
+      </notes>
+      <segment>
+        <source>Thinking effort: {level}</source>
+      </segment>
+    </unit>
+    <unit id="chat.thinking_off">
+      <notes>
+        <note category="context">Short label for disabled thinking effort.</note>
+      </notes>
+      <segment>
+        <source>Off</source>
+      </segment>
+    </unit>
+    <unit id="chat.thinking_off_desc">
+      <notes>
+        <note category="context">Description for Off thinking effort option.</note>
+      </notes>
+      <segment>
+        <source>Instant replies, no thinking</source>
+      </segment>
+    </unit>
+    <unit id="chat.thinking_low">
+      <notes>
+        <note category="context">Short label for low thinking effort.</note>
+      </notes>
+      <segment>
+        <source>Low</source>
+      </segment>
+    </unit>
+    <unit id="chat.thinking_low_desc">
+      <notes>
+        <note category="context">Description for Low thinking effort option.</note>
+      </notes>
+      <segment>
+        <source>Brief reasoning for quick checks</source>
+      </segment>
+    </unit>
+    <unit id="chat.thinking_medium">
+      <notes>
+        <note category="context">Short label for medium thinking effort.</note>
+      </notes>
+      <segment>
+        <source>Medium</source>
+      </segment>
+    </unit>
+    <unit id="chat.thinking_medium_desc">
+      <notes>
+        <note category="context">Description for Medium thinking effort option.</note>
+      </notes>
+      <segment>
+        <source>Balanced reasoning for daily work</source>
+      </segment>
+    </unit>
+    <unit id="chat.thinking_high">
+      <notes>
+        <note category="context">Short label for high thinking effort.</note>
+      </notes>
+      <segment>
+        <source>High</source>
+      </segment>
+    </unit>
+    <unit id="chat.thinking_high_desc">
+      <notes>
+        <note category="context">Description for High thinking effort option.</note>
+      </notes>
+      <segment>
+        <source>Deep reasoning for complex work</source>
+      </segment>
+    </unit>
+    <unit id="chat.copy_answer">
+      <notes>
+        <note category="context">Tooltip and ARIA label for copying an assistant reply.</note>
+      </notes>
+      <segment>
+        <source>Copy answer</source>
+      </segment>
+    </unit>
+    <unit id="chat.save_to_notes">
+      <notes>
+        <note category="context">Tooltip and ARIA label for saving an assistant reply as a note.</note>
+      </notes>
+      <segment>
+        <source>Save to notes</source>
+      </segment>
+    </unit>
+    <unit id="chat.regenerate">
+      <notes>
+        <note category="context">Tooltip and ARIA label for regenerating the last assistant reply.</note>
+      </notes>
+      <segment>
+        <source>Regenerate</source>
+      </segment>
+    </unit>
+    <unit id="chat.send_to_canvas">
+      <notes>
+        <note category="context">Tooltip and ARIA label for sending an assistant reply to Canvas.</note>
+      </notes>
+      <segment>
+        <source>Send to canvas</source>
+      </segment>
+    </unit>
+    <unit id="chat.sent_to_canvas">
+      <notes>
+        <note category="context">Brief confirmation flash after sending an assistant reply to Canvas.</note>
+      </notes>
+      <segment>
+        <source>Sent to canvas</source>
+      </segment>
+    </unit>
+    <unit id="chat.reuse_prompt">
+      <notes>
+        <note category="context">Tooltip and ARIA label for copying the last user prompt back into the composer.</note>
+      </notes>
+      <segment>
+        <source>Reuse prompt</source>
+      </segment>
+    </unit>
+    <unit id="chat.return_gpu">
+      <notes>
+        <note category="context">Button in the GPU scheduler banner to yield the GPU to a waiting coding agent.</note>
+      </notes>
+      <segment>
+        <source>Return GPU</source>
+      </segment>
+    </unit>
+    <unit id="chat.returning_gpu">
+      <notes>
+        <note category="context">Busy button label while yielding the GPU.</note>
+      </notes>
+      <segment>
+        <source>Returning...</source>
+      </segment>
+    </unit>
+    <unit id="chat.recording_initial">
+      <notes>
+        <note category="context">Initial status text shown when voice recording starts.</note>
+      </notes>
+      <segment>
+        <source>Recording 0:00</source>
+      </segment>
+    </unit>
+    <unit id="chat.audio_transcription_aria">
+      <notes>
+        <note category="context">ARIA label for the audio transcription card above the composer.</note>
+      </notes>
+      <segment>
+        <source>Audio transcription</source>
+      </segment>
+    </unit>
+    <unit id="chat.dismiss_recording_aria">
+      <notes>
+        <note category="context">Tooltip and ARIA label for closing the audio transcription card.</note>
+      </notes>
+      <segment>
+        <source>Dismiss recording</source>
+      </segment>
+    </unit>
+    <unit id="chat.identify_speakers">
+      <notes>
+        <note category="context">Toggle label for enabling speaker diarization during transcription.</note>
+      </notes>
+      <segment>
+        <source>Identify speakers</source>
+      </segment>
+    </unit>
+    <unit id="chat.transcribe_recording">
+      <notes>
+        <note category="context">Primary button to start transcribing an audio file.</note>
+      </notes>
+      <segment>
+        <source>Transcribe recording</source>
+      </segment>
+    </unit>
+    <unit id="chat.transcribing">
+      <notes>
+        <note category="context">Progress status shown while audio is being transcribed.</note>
+      </notes>
+      <segment>
+        <source>Transcribing...</source>
+      </segment>
+    </unit>
+    <unit id="chat.save_as_note">
+      <notes>
+        <note category="context">Button to save an audio transcript as a note.</note>
+      </notes>
+      <segment>
+        <source>Save as note</source>
+      </segment>
+    </unit>
+    <unit id="chat.insert_into_chat">
+      <notes>
+        <note category="context">Button to insert an audio transcript into the chat composer.</note>
+      </notes>
+      <segment>
+        <source>Insert into chat</source>
+      </segment>
+    </unit>
+    <unit id="chat.switch_model_title">
+      <notes>
+        <note category="context">Dialog heading when switching models while a coding agent is active.</note>
+      </notes>
+      <segment>
+        <source>Switch model now?</source>
+      </segment>
+    </unit>
+    <unit id="chat.switch_model_body">
+      <notes>
+        <note category="context">Default body text for the coding-agent model-switch confirmation dialog.</note>
+      </notes>
+      <segment>
+        <source>A coding agent is active. Wait for it to finish, or switch now?</source>
+      </segment>
+    </unit>
+    <unit id="chat.switch_model_body_project">
+      <notes>
+        <note category="context">Body text for the coding-agent model-switch confirmation dialog when a project name is known. Preserve {project}.</note>
+      </notes>
+      <segment>
+        <source>A coding agent is active on {project}. Wait for it to finish, or switch now?</source>
+      </segment>
+    </unit>
+    <unit id="chat.switch_now">
+      <notes>
+        <note category="context">Confirm button to switch models immediately despite an active coding agent.</note>
+      </notes>
+      <segment>
+        <source>Switch now</source>
+      </segment>
+    </unit>
+    <unit id="canvas.add_widget">
+      <notes>
+        <note category="context">Menu item in desktop chat overflow menu to open the Add widget dialog.</note>
+      </notes>
+      <segment>
+        <source>Add widget…</source>
+      </segment>
+    </unit>
+    <unit id="canvas.add_widget_heading">
+      <notes>
+        <note category="context">Heading of the Add widget dialog.</note>
+      </notes>
+      <segment>
+        <source>Add a widget</source>
+      </segment>
+    </unit>
+    <unit id="canvas.add_widget_short">
+      <notes>
+        <note category="context">Button in mobile Canvas sheet to add a widget.</note>
+      </notes>
+      <segment>
+        <source>+ Widget</source>
+      </segment>
+    </unit>
+    <unit id="canvas.calculator">
+      <notes>
+        <note category="context">Menu item to add a Calculator widget to Canvas.</note>
+      </notes>
+      <segment>
+        <source>Calculator</source>
+      </segment>
+    </unit>
+    <unit id="canvas.add_calculator_short">
+      <notes>
+        <note category="context">Button in mobile Canvas sheet to add a Calculator widget.</note>
+      </notes>
+      <segment>
+        <source>+ Calculator</source>
+      </segment>
+    </unit>
+    <unit id="canvas.clock">
+      <notes>
+        <note category="context">Menu item to add a Clock/Timer widget to Canvas.</note>
+      </notes>
+      <segment>
+        <source>Clock</source>
+      </segment>
+    </unit>
+    <unit id="canvas.add_clock_short">
+      <notes>
+        <note category="context">Button in mobile Canvas sheet to add a Clock widget.</note>
+      </notes>
+      <segment>
+        <source>+ Clock</source>
+      </segment>
+    </unit>
+    <unit id="canvas.deleted_widgets">
+      <notes>
+        <note category="context">Menu item and mobile button to view recently deleted Canvas widgets.</note>
+      </notes>
+      <segment>
+        <source>Deleted widgets</source>
+      </segment>
+    </unit>
+    <unit id="canvas.close_aria">
+      <notes>
+        <note category="context">Tooltip and ARIA label for closing the Canvas pane.</note>
+      </notes>
+      <segment>
+        <source>Close canvas</source>
+      </segment>
+    </unit>
+    <unit id="canvas.empty">
+      <notes>
+        <note category="context">Empty state message inside the Canvas pane when a chat has no widgets.</note>
+      </notes>
+      <segment>
+        <source>Documents and artifacts from this chat will appear here.</source>
+      </segment>
+    </unit>
+    <unit id="canvas.file_from_sources">
+      <notes>
+        <note category="context">Form label for choosing a file from Sources inside the widget dialog.</note>
+      </notes>
+      <segment>
+        <source>File from Sources</source>
+      </segment>
+    </unit>
+    <unit id="canvas.sheet">
+      <notes>
+        <note category="context">Form label for selecting a spreadsheet sheet when building a chart widget.</note>
+      </notes>
+      <segment>
+        <source>Sheet</source>
+      </segment>
+    </unit>
+    <unit id="canvas.chart_kind">
+      <notes>
+        <note category="context">Form label for choosing bar, line, or horizontal bar chart.</note>
+      </notes>
+      <segment>
+        <source>Chart kind</source>
+      </segment>
+    </unit>
+    <unit id="canvas.chart_bar">
+      <notes>
+        <note category="context">Chart type option: vertical bar chart.</note>
+      </notes>
+      <segment>
+        <source>Bar</source>
+      </segment>
+    </unit>
+    <unit id="canvas.chart_line">
+      <notes>
+        <note category="context">Chart type option: line chart.</note>
+      </notes>
+      <segment>
+        <source>Line</source>
+      </segment>
+    </unit>
+    <unit id="canvas.chart_horizontal_bar">
+      <notes>
+        <note category="context">Chart type option: horizontal bar chart.</note>
+      </notes>
+      <segment>
+        <source>Horizontal bar</source>
+      </segment>
+    </unit>
+    <unit id="canvas.chart_x">
+      <notes>
+        <note category="context">Form label for choosing the X-axis category column.</note>
+      </notes>
+      <segment>
+        <source>Category (X) column</source>
+      </segment>
+    </unit>
+    <unit id="canvas.chart_y">
+      <notes>
+        <note category="context">Form label for choosing the Y-axis numeric value column.</note>
+      </notes>
+      <segment>
+        <source>Value (Y) column</source>
+      </segment>
+    </unit>
+    <unit id="canvas.chart_agg">
+      <notes>
+        <note category="context">Form label for choosing chart value aggregation.</note>
+      </notes>
+      <segment>
+        <source>Aggregation</source>
+      </segment>
+    </unit>
+    <unit id="canvas.chart_agg_sum">
+      <notes>
+        <note category="context">Aggregation option: sum.</note>
+      </notes>
+      <segment>
+        <source>Sum</source>
+      </segment>
+    </unit>
+    <unit id="canvas.chart_agg_avg">
+      <notes>
+        <note category="context">Aggregation option: average.</note>
+      </notes>
+      <segment>
+        <source>Average</source>
+      </segment>
+    </unit>
+    <unit id="canvas.chart_agg_count">
+      <notes>
+        <note category="context">Aggregation option: row count.</note>
+      </notes>
+      <segment>
+        <source>Count</source>
+      </segment>
+    </unit>
+    <unit id="canvas.chart_agg_none">
+      <notes>
+        <note category="context">Aggregation option: raw row values without grouping.</note>
+      </notes>
+      <segment>
+        <source>None (row values)</source>
+      </segment>
+    </unit>
+    <unit id="canvas.chart_filter_col">
+      <notes>
+        <note category="context">Form label for an optional chart filter column.</note>
+      </notes>
+      <segment>
+        <source>Filter column (optional)</source>
+      </segment>
+    </unit>
+    <unit id="canvas.chart_filter_col_placeholder">
+      <notes>
+        <note category="context">Example placeholder for chart filter column.</note>
+      </notes>
+      <segment>
+        <source>e.g. Region</source>
+      </segment>
+    </unit>
+    <unit id="canvas.chart_filter_vals">
+      <notes>
+        <note category="context">Form label for optional comma-separated chart filter values.</note>
+      </notes>
+      <segment>
+        <source>Filter values (comma separated, optional)</source>
+      </segment>
+    </unit>
+    <unit id="canvas.chart_filter_vals_placeholder">
+      <notes>
+        <note category="context">Example placeholder for chart filter values.</note>
+      </notes>
+      <segment>
+        <source>e.g. North, South</source>
+      </segment>
+    </unit>
+    <unit id="canvas.caption">
+      <notes>
+        <note category="context">Form label for a media widget caption.</note>
+      </notes>
+      <segment>
+        <source>Caption</source>
+      </segment>
+    </unit>
+    <unit id="canvas.history_title">
+      <notes>
+        <note category="context">Dialog heading for a Canvas widget's version history.</note>
+      </notes>
+      <segment>
+        <source>History</source>
+      </segment>
+    </unit>
+    <unit id="canvas.insert_chart_title">
+      <notes>
+        <note category="context">Dialog heading for inserting a Canvas chart into a note.</note>
+      </notes>
+      <segment>
+        <source>Insert chart into note</source>
+      </segment>
+    </unit>
+    <unit id="canvas.destination_page">
+      <notes>
+        <note category="context">Form label for choosing the target note page.</note>
+      </notes>
+      <segment>
+        <source>Destination page</source>
+      </segment>
+    </unit>
+    <unit id="canvas.new_page_name">
+      <notes>
+        <note category="context">Form label for entering a new note page name.</note>
+      </notes>
+      <segment>
+        <source>New page name</source>
+      </segment>
+    </unit>
+    <unit id="notes.search_placeholder">
+      <notes>
+        <note category="context">Placeholder and label for filtering the Notes page tree.</note>
+      </notes>
+      <segment>
+        <source>Search notes</source>
+      </segment>
+    </unit>
+    <unit id="notes.pages">
+      <notes>
+        <note category="context">ARIA label and mobile back button label for the Notes page tree.</note>
+      </notes>
+      <segment>
+        <source>Pages</source>
+      </segment>
+    </unit>
+    <unit id="notes.page">
+      <notes>
+        <note category="context">Default heading and mobile back button label for a single note page.</note>
+      </notes>
+      <segment>
+        <source>Page</source>
+      </segment>
+    </unit>
+    <unit id="notes.new_page">
+      <notes>
+        <note category="context">Button in Notes tree and dialog heading for creating a new page.</note>
+      </notes>
+      <segment>
+        <source>New page</source>
+      </segment>
+    </unit>
+    <unit id="notes.empty_tree">
+      <notes>
+        <note category="context">Empty state message in the Notes tree when no Markdown pages exist.</note>
+      </notes>
+      <segment>
+        <source>No pages yet. Notes are Markdown files in a folder on this PC.</source>
+      </segment>
+    </unit>
+    <unit id="notes.empty_main">
+      <notes>
+        <note category="context">Empty state message in the Notes editor pane when no page is selected.</note>
+      </notes>
+      <segment>
+        <source>Pick a page, or create one with New page.</source>
+      </segment>
+    </unit>
+    <unit id="notes.changes">
+      <notes>
+        <note category="context">Footer button and dialog heading for the Notes change journal.</note>
+      </notes>
+      <segment>
+        <source>Changes</source>
+      </segment>
+    </unit>
+    <unit id="notes.history">
+      <notes>
+        <note category="context">Button next to the note path that opens the inline Version history bar.</note>
+      </notes>
+      <segment>
+        <source>History</source>
+      </segment>
+    </unit>
+    <unit id="notes.version_history_aria">
+      <notes>
+        <note category="context">ARIA region label for the inline note Version history scrubber.</note>
+      </notes>
+      <segment>
+        <source>Version history</source>
+      </segment>
+    </unit>
+    <unit id="notes.versions_count_one">
+      <notes>
+        <note category="context">Version count badge when a note has exactly 1 saved version.</note>
+      </notes>
+      <segment>
+        <source>1 version</source>
+      </segment>
+    </unit>
+    <unit id="notes.versions_count_other">
+      <notes>
+        <note category="context">Version count badge when a note has 0 or 2+ saved versions. Preserve {count}.</note>
+      </notes>
+      <segment>
+        <source>{count} versions</source>
+      </segment>
+    </unit>
+    <unit id="notes.version_of">
+      <notes>
+        <note category="context">Scrubber label for a historical note version. Preserve {index} and {total}.</note>
+      </notes>
+      <segment>
+        <source>Version {index} of {total}</source>
+      </segment>
+    </unit>
+    <unit id="notes.version_of_current">
+      <notes>
+        <note category="context">Scrubber label for the latest note version. Preserve {index} and {total}.</note>
+      </notes>
+      <segment>
+        <source>Version {index} of {total} · Current</source>
+      </segment>
+    </unit>
+    <unit id="notes.no_saved_versions">
+      <notes>
+        <note category="context">Scrubber heading when a note has no saved snapshots yet.</note>
+      </notes>
+      <segment>
+        <source>No saved versions</source>
+      </segment>
+    </unit>
+    <unit id="notes.no_saved_versions_hint">
+      <notes>
+        <note category="context">Helper text when a note has no saved snapshots yet.</note>
+      </notes>
+      <segment>
+        <source>Edit and save this page to start version history.</source>
+      </segment>
+    </unit>
+    <unit id="notes.show_changes">
+      <notes>
+        <note category="context">Toggle button in Version history to view the line diff against the current version.</note>
+      </notes>
+      <segment>
+        <source>Show changes</source>
+      </segment>
+    </unit>
+    <unit id="notes.restore_version">
+      <notes>
+        <note category="context">Primary action button in Version history to restore the selected older version.</note>
+      </notes>
+      <segment>
+        <source>Restore this version</source>
+      </segment>
+    </unit>
+    <unit id="notes.prev_version_aria">
+      <notes>
+        <note category="context">ARIA label for stepping to the previous note version.</note>
+      </notes>
+      <segment>
+        <source>Previous version</source>
+      </segment>
+    </unit>
+    <unit id="notes.prev_version_title">
+      <notes>
+        <note category="context">Tooltip for stepping to the previous note version with keyboard hint.</note>
+      </notes>
+      <segment>
+        <source>Previous version (Left arrow)</source>
+      </segment>
+    </unit>
+    <unit id="notes.next_version_aria">
+      <notes>
+        <note category="context">ARIA label for stepping to the next note version.</note>
+      </notes>
+      <segment>
+        <source>Next version</source>
+      </segment>
+    </unit>
+    <unit id="notes.next_version_title">
+      <notes>
+        <note category="context">Tooltip for stepping to the next note version with keyboard hint.</note>
+      </notes>
+      <segment>
+        <source>Next version (Right arrow)</source>
+      </segment>
+    </unit>
+    <unit id="notes.select_version_aria">
+      <notes>
+        <note category="context">Screen-reader label for the Version history range slider.</note>
+      </notes>
+      <segment>
+        <source>Select version</source>
+      </segment>
+    </unit>
+    <unit id="notes.diff_title">
+      <notes>
+        <note category="context">Header of the inline note version diff view. Preserve {from}.</note>
+      </notes>
+      <segment>
+        <source>Changes from Version {from} to Current</source>
+      </segment>
+    </unit>
+    <unit id="notes.diff_none">
+      <notes>
+        <note category="context">Badge text in the diff header when zero lines differ.</note>
+      </notes>
+      <segment>
+        <source>No changes</source>
+      </segment>
+    </unit>
+    <unit id="notes.diff_empty">
+      <notes>
+        <note category="context">Body text in the diff box when two versions are identical.</note>
+      </notes>
+      <segment>
+        <source>No differences between these versions.</source>
+      </segment>
+    </unit>
+    <unit id="notes.scope_aria">
+      <notes>
+        <note category="context">Tooltip and ARIA label for locking a note to local scope.</note>
+      </notes>
+      <segment>
+        <source>Remember in this note only</source>
+      </segment>
+    </unit>
+    <unit id="notes.dictate_aria">
+      <notes>
+        <note category="context">Tooltip and ARIA label for dictating audio into the active note.</note>
+      </notes>
+      <segment>
+        <source>Dictate into note</source>
+      </segment>
+    </unit>
+    <unit id="notes.ask_about_page">
+      <notes>
+        <note category="context">Mobile button to open the side chat about the current note page.</note>
+      </notes>
+      <segment>
+        <source>Ask tona about this page</source>
+      </segment>
+    </unit>
+    <unit id="notes.page_text_aria">
+      <notes>
+        <note category="context">ARIA label for the rendered note article and Markdown editor textarea.</note>
+      </notes>
+      <segment>
+        <source>Page text</source>
+      </segment>
+    </unit>
+    <unit id="notes.pages_under_prefix">
+      <notes>
+        <note category="context">Heading prefix before a parent page name listing its child pages.</note>
+      </notes>
+      <segment>
+        <source>Pages under</source>
+      </segment>
+    </unit>
+    <unit id="notes.linked_from">
+      <notes>
+        <note category="context">Heading above the list of backlinks pointing to this note.</note>
+      </notes>
+      <segment>
+        <source>Linked from</source>
+      </segment>
+    </unit>
+    <unit id="notes.chat_aria">
+      <notes>
+        <note category="context">ARIA label for the Notes side chat panel.</note>
+      </notes>
+      <segment>
+        <source>Chat about the notes</source>
+      </segment>
+    </unit>
+    <unit id="notes.ask_about_notes">
+      <notes>
+        <note category="context">Header text in the Notes side chat panel.</note>
+      </notes>
+      <segment>
+        <source>Ask tona about your notes</source>
+      </segment>
+    </unit>
+    <unit id="notes.new_conversation">
+      <notes>
+        <note category="context">Button to clear and restart the Notes side chat.</note>
+      </notes>
+      <segment>
+        <source>New conversation</source>
+      </segment>
+    </unit>
+    <unit id="notes.also_prefix">
+      <notes>
+        <note category="context">Lead-in label before quick prompt suggestions in Notes side chat.</note>
+      </notes>
+      <segment>
+        <source>Also:</source>
+      </segment>
+    </unit>
+    <unit id="notes.prompt_summarize">
+      <notes>
+        <note category="context">Quick prompt button in Notes side chat.</note>
+      </notes>
+      <segment>
+        <source>summarize this page</source>
+      </segment>
+    </unit>
+    <unit id="notes.prompt_related">
+      <notes>
+        <note category="context">Quick prompt button in Notes side chat.</note>
+      </notes>
+      <segment>
+        <source>find related pages</source>
+      </segment>
+    </unit>
+    <unit id="notes.prompt_checklist">
+      <notes>
+        <note category="context">Quick prompt button in Notes side chat.</note>
+      </notes>
+      <segment>
+        <source>turn notes into a checklist</source>
+      </segment>
+    </unit>
+    <unit id="notes.prompt_rename">
+      <notes>
+        <note category="context">Quick prompt button in Notes side chat.</note>
+      </notes>
+      <segment>
+        <source>rename a page</source>
+      </segment>
+    </unit>
+    <unit id="notes.chat_placeholder">
+      <notes>
+        <note category="context">Placeholder for the Notes side chat textarea.</note>
+      </notes>
+      <segment>
+        <source>Ask or tell tona what to do</source>
+      </segment>
+    </unit>
+    <unit id="notes.below">
+      <notes>
+        <note category="context">Form label for selecting the parent page when creating or moving a note.</note>
+      </notes>
+      <segment>
+        <source>Below</source>
+      </segment>
+    </unit>
+    <unit id="notes.delete_confirm_title">
+      <notes>
+        <note category="context">Dialog heading when deleting a note page.</note>
+      </notes>
+      <segment>
+        <source>Delete this page?</source>
+      </segment>
+    </unit>
+    <unit id="notes.unsaved_title">
+      <notes>
+        <note category="context">Dialog heading when leaving a note with unsaved edits.</note>
+      </notes>
+      <segment>
+        <source>Unsaved changes</source>
+      </segment>
+    </unit>
+    <unit id="notes.unsaved_body">
+      <notes>
+        <note category="context">Body text asking whether to save unsaved note edits.</note>
+      </notes>
+      <segment>
+        <source>Save the page first?</source>
+      </segment>
+    </unit>
+    <unit id="notes.stay">
+      <notes>
+        <note category="context">Button to remain on the edited note without leaving.</note>
+      </notes>
+      <segment>
+        <source>Stay</source>
+      </segment>
+    </unit>
+    <unit id="notes.discard">
+      <notes>
+        <note category="context">Button to discard unsaved note edits.</note>
+      </notes>
+      <segment>
+        <source>Discard</source>
+      </segment>
+    </unit>
+    <unit id="docs.add_document">
+      <notes>
+        <note category="context">Primary button in the Documents sidebar to upload documents.</note>
+      </notes>
+      <segment>
+        <source>Add document</source>
+      </segment>
+    </unit>
+    <unit id="docs.views_aria">
+      <notes>
+        <note category="context">ARIA label for the Documents filter navigation group.</note>
+      </notes>
+      <segment>
+        <source>Document views</source>
+      </segment>
+    </unit>
+    <unit id="docs.all_documents">
+      <notes>
+        <note category="context">Sidebar view and list heading showing all documents.</note>
+      </notes>
+      <segment>
+        <source>All documents</source>
+      </segment>
+    </unit>
+    <unit id="docs.deadlines">
+      <notes>
+        <note category="context">Sidebar view showing documents with extracted deadlines.</note>
+      </notes>
+      <segment>
+        <source>Deadlines</source>
+      </segment>
+    </unit>
+    <unit id="docs.needs_attention">
+      <notes>
+        <note category="context">Sidebar view showing documents with errors or duplicates needing review.</note>
+      </notes>
+      <segment>
+        <source>Needs attention</source>
+      </segment>
+    </unit>
+    <unit id="docs.folders">
+      <notes>
+        <note category="context">Section heading and ARIA label for the Documents folder tree.</note>
+      </notes>
+      <segment>
+        <source>Folders</source>
+      </segment>
+    </unit>
+    <unit id="docs.new_folder">
+      <notes>
+        <note category="context">Tooltip and ARIA label for creating a new document folder.</note>
+      </notes>
+      <segment>
+        <source>New folder</source>
+      </segment>
+    </unit>
+    <unit id="docs.new_folder_placeholder">
+      <notes>
+        <note category="context">Example folder path placeholder when creating a folder.</note>
+      </notes>
+      <segment>
+        <source>e.g. Cloud/AWS</source>
+      </segment>
+    </unit>
+    <unit id="docs.new_folder_aria">
+      <notes>
+        <note category="context">ARIA label for the new folder path input.</note>
+      </notes>
+      <segment>
+        <source>New folder path</source>
+      </segment>
+    </unit>
+    <unit id="docs.reorganize">
+      <notes>
+        <note category="context">Sidebar footer button to open the AI folder Reorganize workspace.</note>
+      </notes>
+      <segment>
+        <source>Reorganize</source>
+      </segment>
+    </unit>
+    <unit id="docs.export_ics">
+      <notes>
+        <note category="context">Button in the Deadlines view to export deadlines as an .ics calendar file.</note>
+      </notes>
+      <segment>
+        <source>Export .ics</source>
+      </segment>
+    </unit>
+    <unit id="docs.filter_placeholder">
+      <notes>
+        <note category="context">Placeholder for the live filter box in the Documents list.</note>
+      </notes>
+      <segment>
+        <source>Filter in this view…</source>
+      </segment>
+    </unit>
+    <unit id="docs.filter_aria">
+      <notes>
+        <note category="context">ARIA label for the Documents list filter input.</note>
+      </notes>
+      <segment>
+        <source>Filter documents in this view</source>
+      </segment>
+    </unit>
+    <unit id="docs.list_empty">
+      <notes>
+        <note category="context">Empty state message in the Documents list.</note>
+      </notes>
+      <segment>
+        <source>No documents in this view yet. Drop files here or click Add document.</source>
+      </segment>
+    </unit>
+    <unit id="docs.list_aria">
+      <notes>
+        <note category="context">ARIA label for the Documents list pane.</note>
+      </notes>
+      <segment>
+        <source>Document list</source>
+      </segment>
+    </unit>
+    <unit id="docs.details_aria">
+      <notes>
+        <note category="context">ARIA label for the Document details pane.</note>
+      </notes>
+      <segment>
+        <source>Document details</source>
+      </segment>
+    </unit>
+    <unit id="docs.detail_empty">
+      <notes>
+        <note category="context">Empty state message when no document is selected.</note>
+      </notes>
+      <segment>
+        <source>Pick a document to inspect details, summary, and text.</source>
+      </segment>
+    </unit>
+    <unit id="docs.back_aria">
+      <notes>
+        <note category="context">Mobile back button ARIA label inside Document details.</note>
+      </notes>
+      <segment>
+        <source>Back to documents</source>
+      </segment>
+    </unit>
+    <unit id="docs.move_folder_title">
+      <notes>
+        <note category="context">Tooltip on the folder breadcrumb button in Document details.</note>
+      </notes>
+      <segment>
+        <source>Move to another folder</source>
+      </segment>
+    </unit>
+    <unit id="docs.scope_aria">
+      <notes>
+        <note category="context">Tooltip and ARIA label for locking a document to local scope.</note>
+      </notes>
+      <segment>
+        <source>Remember in this document only</source>
+      </segment>
+    </unit>
+    <unit id="docs.edit_details">
+      <notes>
+        <note category="context">Menu item in Document details overflow menu to open the metadata form.</note>
+      </notes>
+      <segment>
+        <source>Edit details</source>
+      </segment>
+    </unit>
+    <unit id="docs.document">
+      <notes>
+        <note category="context">Fallback heading for a document in the detail pane.</note>
+      </notes>
+      <segment>
+        <source>Document</source>
+      </segment>
+    </unit>
+    <unit id="docs.dup_keep_existing">
+      <notes>
+        <note category="context">Button in duplicate-document resolution box to keep the older document.</note>
+      </notes>
+      <segment>
+        <source>Keep existing &amp; remove copy</source>
+      </segment>
+    </unit>
+    <unit id="docs.dup_keep_new">
+      <notes>
+        <note category="context">Button in duplicate-document resolution box to replace the older document with the new upload.</note>
+      </notes>
+      <segment>
+        <source>Replace with this one</source>
+      </segment>
+    </unit>
+    <unit id="docs.dup_keep_both">
+      <notes>
+        <note category="context">Button in duplicate-document resolution box to keep both copies.</note>
+      </notes>
+      <segment>
+        <source>Keep both</source>
+      </segment>
+    </unit>
+    <unit id="docs.meta_strip_title">
+      <notes>
+        <note category="context">Tooltip on the document metadata strip.</note>
+      </notes>
+      <segment>
+        <source>Click any field to edit</source>
+      </segment>
+    </unit>
+    <unit id="docs.field_sender">
+      <notes>
+        <note category="context">Form label for document sender/issuer.</note>
+      </notes>
+      <segment>
+        <source>Sender</source>
+      </segment>
+    </unit>
+    <unit id="docs.field_date">
+      <notes>
+        <note category="context">Form label for document date.</note>
+      </notes>
+      <segment>
+        <source>Date</source>
+      </segment>
+    </unit>
+    <unit id="docs.field_amount">
+      <notes>
+        <note category="context">Form label for document monetary amount.</note>
+      </notes>
+      <segment>
+        <source>Amount</source>
+      </segment>
+    </unit>
+    <unit id="docs.field_deadline">
+      <notes>
+        <note category="context">Form label for document deadline date.</note>
+      </notes>
+      <segment>
+        <source>Deadline</source>
+      </segment>
+    </unit>
+    <unit id="docs.field_tags">
+      <notes>
+        <note category="context">Form label for document tags.</note>
+      </notes>
+      <segment>
+        <source>Tags</source>
+      </segment>
+    </unit>
+    <unit id="docs.field_tags_placeholder">
+      <notes>
+        <note category="context">Placeholder explaining comma-separated tag input.</note>
+      </notes>
+      <segment>
+        <source>comma separated</source>
+      </segment>
+    </unit>
+    <unit id="docs.line_items_aria">
+      <notes>
+        <note category="context">ARIA label for extracted invoice line items.</note>
+      </notes>
+      <segment>
+        <source>Extracted line items</source>
+      </segment>
+    </unit>
+    <unit id="docs.summary">
+      <notes>
+        <note category="context">Section label above a document's extracted summary.</note>
+      </notes>
+      <segment>
+        <source>Summary</source>
+      </segment>
+    </unit>
+    <unit id="docs.extracted_pages_aria">
+      <notes>
+        <note category="context">ARIA label for extracted document page text.</note>
+      </notes>
+      <segment>
+        <source>Extracted pages</source>
+      </segment>
+    </unit>
+    <unit id="docs.ask_placeholder">
+      <notes>
+        <note category="context">Placeholder in the document Q&amp;A composer.</note>
+      </notes>
+      <segment>
+        <source>Ask about this document…</source>
+      </segment>
+    </unit>
+    <unit id="docs.ask_aria">
+      <notes>
+        <note category="context">ARIA label for the document Q&amp;A dock.</note>
+      </notes>
+      <segment>
+        <source>Ask about this document</source>
+      </segment>
+    </unit>
+    <unit id="docs.reorg_title">
+      <notes>
+        <note category="context">Heading of the full-pane Reorganize folders workspace.</note>
+      </notes>
+      <segment>
+        <source>Reorganize folders</source>
+      </segment>
+    </unit>
+    <unit id="docs.reorg_sub">
+      <notes>
+        <note category="context">Subtitle explaining how to review or refine a folder reorganization proposal.</note>
+      </notes>
+      <segment>
+        <source>Review the proposed folder structure, refine it below, or apply it with one click.</source>
+      </segment>
+    </unit>
+    <unit id="docs.reorg_reject">
+      <notes>
+        <note category="context">Secondary button to close Reorganize without moving files.</note>
+      </notes>
+      <segment>
+        <source>Reject</source>
+      </segment>
+    </unit>
+    <unit id="docs.reorg_accept">
+      <notes>
+        <note category="context">Primary button to apply the proposed folder moves.</note>
+      </notes>
+      <segment>
+        <source>Accept proposal</source>
+      </segment>
+    </unit>
+    <unit id="docs.reorg_tree_cap">
+      <notes>
+        <note category="context">Default section caption above the proposed folder tree.</note>
+      </notes>
+      <segment>
+        <source>Proposed folder tree</source>
+      </segment>
+    </unit>
+    <unit id="docs.reorg_analyzing">
+      <notes>
+        <note category="context">Loading status text while generating a folder reorganization proposal.</note>
+      </notes>
+      <segment>
+        <source>Analyzing your folder structure…</source>
+      </segment>
+    </unit>
+    <unit id="docs.reorg_error">
+      <notes>
+        <note category="context">Fallback error text when generating a reorganization proposal fails.</note>
+      </notes>
+      <segment>
+        <source>Could not generate a reorganization proposal.</source>
+      </segment>
+    </unit>
+    <unit id="docs.reorg_moved_one">
+      <notes>
+        <note category="context">Caption above proposed folder tree when 1 document moves.</note>
+      </notes>
+      <segment>
+        <source>Proposed folder tree (1 document moved)</source>
+      </segment>
+    </unit>
+    <unit id="docs.reorg_moved_other">
+      <notes>
+        <note category="context">Caption above proposed folder tree when multiple documents move. Preserve {count}.</note>
+      </notes>
+      <segment>
+        <source>Proposed folder tree ({count} documents moved)</source>
+      </segment>
+    </unit>
+    <unit id="docs.reorg_no_moves">
+      <notes>
+        <note category="context">Caption above proposed folder tree when no files move.</note>
+      </notes>
+      <segment>
+        <source>Proposed folder tree (no files moved; preference saved for future uploads)</source>
+      </segment>
+    </unit>
+    <unit id="docs.reorg_empty">
+      <notes>
+        <note category="context">Empty state in Reorganize when no shared documents exist.</note>
+      </notes>
+      <segment>
+        <source>No shared documents to reorganize yet.</source>
+      </segment>
+    </unit>
+    <unit id="docs.reorg_badge_new">
+      <notes>
+        <note category="context">Small badge on a newly proposed folder in Reorganize.</note>
+      </notes>
+      <segment>
+        <source>New</source>
+      </segment>
+    </unit>
+    <unit id="docs.reorg_from">
+      <notes>
+        <note category="context">Label showing a document's previous folder in Reorganize. Preserve {folder}.</note>
+      </notes>
+      <segment>
+        <source>from {folder}</source>
+      </segment>
+    </unit>
+    <unit id="docs.reorg_new_location">
+      <notes>
+        <note category="context">Label shown when a previously unfiled document gets a folder in Reorganize.</note>
+      </notes>
+      <segment>
+        <source>new location</source>
+      </segment>
+    </unit>
+    <unit id="docs.reorg_input_placeholder">
+      <notes>
+        <note category="context">Placeholder for refining the reorganization proposal via natural language.</note>
+      </notes>
+      <segment>
+        <source>What should be different? e.g. Keep manuals flat or group cloud under Finance/Cloud…</source>
+      </segment>
+    </unit>
+    <unit id="docs.reorg_update_aria">
+      <notes>
+        <note category="context">Tooltip and ARIA label for sending a refinement instruction in Reorganize.</note>
+      </notes>
+      <segment>
+        <source>Update proposal</source>
+      </segment>
+    </unit>
+    <unit id="sources.search_placeholder">
+      <notes>
+        <note category="context">Placeholder and label for filtering the Sources list.</note>
+      </notes>
+      <segment>
+        <source>Search sources</source>
+      </segment>
+    </unit>
+    <unit id="sources.filter_aria">
+      <notes>
+        <note category="context">ARIA label for the Sources kind filter strip.</note>
+      </notes>
+      <segment>
+        <source>Filter sources</source>
+      </segment>
+    </unit>
+    <unit id="sources.uploaded">
+      <notes>
+        <note category="context">Filter chip and group heading for user-uploaded files.</note>
+      </notes>
+      <segment>
+        <source>Uploaded</source>
+      </segment>
+    </unit>
+    <unit id="sources.fetched">
+      <notes>
+        <note category="context">Filter chip and group heading for fetched files.</note>
+      </notes>
+      <segment>
+        <source>Fetched</source>
+      </segment>
+    </unit>
+    <unit id="sources.web">
+      <notes>
+        <note category="context">Filter chip and group heading for web search sources.</note>
+      </notes>
+      <segment>
+        <source>Web</source>
+      </segment>
+    </unit>
+    <unit id="sources.skip_web_approval">
+      <notes>
+        <note category="context">Toggle label in Sources sidebar to auto-approve web searches.</note>
+      </notes>
+      <segment>
+        <source>Skip web search approval</source>
+      </segment>
+    </unit>
+    <unit id="sources.skip_web_approval_aria">
+      <notes>
+        <note category="context">Full ARIA label for the skip web search approval toggle.</note>
+      </notes>
+      <segment>
+        <source>Skip web search approval when no note or document matches</source>
+      </segment>
+    </unit>
+    <unit id="sources.add_file">
+      <notes>
+        <note category="context">Footer button in Sources sidebar to upload files.</note>
+      </notes>
+      <segment>
+        <source>+ Add file</source>
+      </segment>
+    </unit>
+    <unit id="sources.choose_files_aria">
+      <notes>
+        <note category="context">Screen-reader label for the hidden Sources file input.</note>
+      </notes>
+      <segment>
+        <source>Choose files</source>
+      </segment>
+    </unit>
+    <unit id="sources.welcome">
+      <notes>
+        <note category="context">Empty state message in Sources detail pane when nothing is selected.</note>
+      </notes>
+      <segment>
+        <source>Choose a source, or add a file with Add file or drag and drop.</source>
+      </segment>
+    </unit>
+    <unit id="sources.source">
+      <notes>
+        <note category="context">Default heading for a single source.</note>
+      </notes>
+      <segment>
+        <source>Source</source>
+      </segment>
+    </unit>
+    <unit id="sources.keep_forever">
+      <notes>
+        <note category="context">Button to exempt a source from 90-day automatic forgetting.</note>
+      </notes>
+      <segment>
+        <source>Keep forever</source>
+      </segment>
+    </unit>
+    <unit id="sources.open_original">
+      <notes>
+        <note category="context">Button to download or open the original source file.</note>
+      </notes>
+      <segment>
+        <source>Open original</source>
+      </segment>
+    </unit>
+    <unit id="sources.text_md">
+      <notes>
+        <note category="context">Button to open or copy the extracted Markdown text of a source.</note>
+      </notes>
+      <segment>
+        <source>Text (.md)</source>
+      </segment>
+    </unit>
+    <unit id="sources.scope_aria">
+      <notes>
+        <note category="context">Tooltip and ARIA label for locking a source to local scope.</note>
+      </notes>
+      <segment>
+        <source>Remember in this source only</source>
+      </segment>
+    </unit>
+    <unit id="sources.text_version_aria">
+      <notes>
+        <note category="context">ARIA label for the extracted text preview of a source.</note>
+      </notes>
+      <segment>
+        <source>Text version</source>
+      </segment>
+    </unit>
+    <unit id="sources.used_in">
+      <notes>
+        <note category="context">Heading above the list of chats and notes that reference a source.</note>
+      </notes>
+      <segment>
+        <source>Used in</source>
+      </segment>
+    </unit>
+    <unit id="sources.not_used">
+      <notes>
+        <note category="context">Muted text shown when a source is not referenced anywhere yet.</note>
+      </notes>
+      <segment>
+        <source>Not used yet.</source>
+      </segment>
+    </unit>
+    <unit id="sources.forgotten_soon">
+      <notes>
+        <note category="context">Group heading for sources scheduled to be removed within a week.</note>
+      </notes>
+      <segment>
+        <source>Forgotten soon</source>
+      </segment>
+    </unit>
+    <unit id="sources.everything_else">
+      <notes>
+        <note category="context">Group heading for remaining sources below Forgotten soon.</note>
+      </notes>
+      <segment>
+        <source>Everything else</source>
+      </segment>
+    </unit>
+    <unit id="sources.delete_confirm_title">
+      <notes>
+        <note category="context">Confirmation dialog heading when deleting a source.</note>
+      </notes>
+      <segment>
+        <source>Delete this source?</source>
+      </segment>
+    </unit>
+    <unit id="sources.kind_uploaded">
+      <notes>
+        <note category="context">Lowercase source kind label shown in list metadata.</note>
+      </notes>
+      <segment>
+        <source>uploaded</source>
+      </segment>
+    </unit>
+    <unit id="sources.kind_fetched">
+      <notes>
+        <note category="context">Lowercase source kind label shown in list metadata.</note>
+      </notes>
+      <segment>
+        <source>fetched</source>
+      </segment>
+    </unit>
+    <unit id="sources.kind_web">
+      <notes>
+        <note category="context">Source kind label for web items shown in list metadata.</note>
+      </notes>
+      <segment>
+        <source>web</source>
+      </segment>
+    </unit>
+    <unit id="sources.pages_count">
+      <notes>
+        <note category="context">Page count in source metadata. Preserve {count}.</note>
+      </notes>
+      <segment>
+        <source>{count} pages</source>
+      </segment>
+    </unit>
+    <unit id="sources.added_on">
+      <notes>
+        <note category="context">Added date in source metadata. Preserve {date}.</note>
+      </notes>
+      <segment>
+        <source>added {date}</source>
+      </segment>
+    </unit>
+    <unit id="sources.has_text">
+      <notes>
+        <note category="context">Metadata badge indicating a source has an extracted Markdown text version.</note>
+      </notes>
+      <segment>
+        <source>text version (.md)</source>
+      </segment>
+    </unit>
+    <unit id="sources.original_only">
+      <notes>
+        <note category="context">Metadata badge indicating only the binary original is stored.</note>
+      </notes>
+      <segment>
+        <source>original only</source>
+      </segment>
+    </unit>
+    <unit id="sources.used_chat">
+      <notes>
+        <note category="context">Backlink label for a chat referencing a source. Preserve {title}.</note>
+      </notes>
+      <segment>
+        <source>Chat: {title}</source>
+      </segment>
+    </unit>
+    <unit id="sources.used_note">
+      <notes>
+        <note category="context">Backlink label for a note referencing a source. Preserve {title}.</note>
+      </notes>
+      <segment>
+        <source>Note: {title}</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.new_job">
+      <notes>
+        <note category="context">Primary CTA button in the Scheduled page header.</note>
+      </notes>
+      <segment>
+        <source>New job</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.notifications_aria">
+      <notes>
+        <note category="context">Tooltip and ARIA label for the notification bell icon in Scheduled.</note>
+      </notes>
+      <segment>
+        <source>Notifications and quiet hours</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.notifications_title">
+      <notes>
+        <note category="context">Header inside the notifications popover.</note>
+      </notes>
+      <segment>
+        <source>Notifications</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.notifications_prefs_aria">
+      <notes>
+        <note category="context">ARIA dialog label for the notifications popover.</note>
+      </notes>
+      <segment>
+        <source>Notification preferences</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.quiet_hours">
+      <notes>
+        <note category="context">Checkbox label for enabling quiet hours.</note>
+      </notes>
+      <segment>
+        <source>Quiet hours</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.quiet_start_aria">
+      <notes>
+        <note category="context">ARIA label for quiet hours start time input.</note>
+      </notes>
+      <segment>
+        <source>Quiet hours start</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.quiet_end_aria">
+      <notes>
+        <note category="context">ARIA label for quiet hours end time input.</note>
+      </notes>
+      <segment>
+        <source>Quiet hours end</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.to">
+      <notes>
+        <note category="context">Connector word between quiet hours start and end times.</note>
+      </notes>
+      <segment>
+        <source>to</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.pause_alerts">
+      <notes>
+        <note category="context">Row label next to the Pause 1h alerts toggle button.</note>
+      </notes>
+      <segment>
+        <source>Pause alerts</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.pause_1h">
+      <notes>
+        <note category="context">Button to pause notifications for 1 hour.</note>
+      </notes>
+      <segment>
+        <source>Pause 1h</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.enable_browser_alerts">
+      <notes>
+        <note category="context">Button to request browser notification permission.</note>
+      </notes>
+      <segment>
+        <source>Enable browser alerts</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.filter_aria">
+      <notes>
+        <note category="context">ARIA label for the Scheduled category filter tabs.</note>
+      </notes>
+      <segment>
+        <source>Filter scheduled items</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.reminders">
+      <notes>
+        <note category="context">Filter tab for reminders.</note>
+      </notes>
+      <segment>
+        <source>Reminders</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.agent_jobs">
+      <notes>
+        <note category="context">Filter tab for recurring agent jobs.</note>
+      </notes>
+      <segment>
+        <source>Agent jobs</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.from_documents">
+      <notes>
+        <note category="context">Filter tab for deadlines extracted from documents.</note>
+      </notes>
+      <segment>
+        <source>From documents</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.folder_batches">
+      <notes>
+        <note category="context">Filter tab for background folder batch jobs.</note>
+      </notes>
+      <segment>
+        <source>Folder batches</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.paused">
+      <notes>
+        <note category="context">Filter tab for paused scheduled entries.</note>
+      </notes>
+      <segment>
+        <source>Paused</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.entries_aria">
+      <notes>
+        <note category="context">ARIA label for the list of scheduled entries.</note>
+      </notes>
+      <segment>
+        <source>Scheduled entries</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.empty">
+      <notes>
+        <note category="context">Empty state message in Scheduled list.</note>
+      </notes>
+      <segment>
+        <source>Nothing scheduled here yet.</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_empty">
+      <notes>
+        <note category="context">Empty state message in Folder batches tab.</note>
+      </notes>
+      <segment>
+        <source>No folder batch jobs yet. Click New job to test a folder on 3 samples and start a run.</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_list_aria">
+      <notes>
+        <note category="context">ARIA label for the list of folder batch jobs.</note>
+      </notes>
+      <segment>
+        <source>Folder batch jobs</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.report">
+      <notes>
+        <note category="context">Default heading for a batch job report.</note>
+      </notes>
+      <segment>
+        <source>Report</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.report_aria">
+      <notes>
+        <note category="context">ARIA label for the batch job report section.</note>
+      </notes>
+      <segment>
+        <source>Batch job report</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.report_filter_aria">
+      <notes>
+        <note category="context">ARIA label for batch job report status filter chips.</note>
+      </notes>
+      <segment>
+        <source>Filter report files</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.needs_look">
+      <notes>
+        <note category="context">Filter chip for batch files needing review.</note>
+      </notes>
+      <segment>
+        <source>Needs a look</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.failed">
+      <notes>
+        <note category="context">Filter chip for failed batch files.</note>
+      </notes>
+      <segment>
+        <source>Failed</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.new_scheduled_job">
+      <notes>
+        <note category="context">Heading and ARIA label for the New scheduled job slide-over drawer.</note>
+      </notes>
+      <segment>
+        <source>New scheduled job</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.close_drawer_aria">
+      <notes>
+        <note category="context">ARIA label for the close button on the Scheduled drawer.</note>
+      </notes>
+      <segment>
+        <source>Close drawer</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.new_job_type_aria">
+      <notes>
+        <note category="context">ARIA label for switching between Reminder and Folder batch in the drawer.</note>
+      </notes>
+      <segment>
+        <source>New job type</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.reminder">
+      <notes>
+        <note category="context">Tab and kind label for a reminder.</note>
+      </notes>
+      <segment>
+        <source>Reminder</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.folder_batch">
+      <notes>
+        <note category="context">Tab label for creating a folder batch job.</note>
+      </notes>
+      <segment>
+        <source>Folder batch</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.title_placeholder">
+      <notes>
+        <note category="context">Example placeholder for a reminder title.</note>
+      </notes>
+      <segment>
+        <source>Pay quarterly tax</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.when">
+      <notes>
+        <note category="context">Form label for the natural-language schedule input.</note>
+      </notes>
+      <segment>
+        <source>When</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.when_placeholder">
+      <notes>
+        <note category="context">Example placeholder for natural-language schedule text.</note>
+      </notes>
+      <segment>
+        <source>e.g. every first Monday 9:00</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.if_closed">
+      <notes>
+        <note category="context">Form label for missed-schedule policy when tona was closed.</note>
+      </notes>
+      <segment>
+        <source>If tona was closed</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.policy_catch_up">
+      <notes>
+        <note category="context">Select option to run missed schedules on next app start.</note>
+      </notes>
+      <segment>
+        <source>Catch up at start</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.policy_skip">
+      <notes>
+        <note category="context">Select option to skip missed schedules.</note>
+      </notes>
+      <segment>
+        <source>Skip if missed</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.add_reminder">
+      <notes>
+        <note category="context">Primary submit button to create a reminder.</note>
+      </notes>
+      <segment>
+        <source>Add reminder</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.batch_note">
+      <notes>
+        <note category="context">Explanatory note at top of the Folder batch creation form.</note>
+      </notes>
+      <segment>
+        <source>Run a task across a local folder in the background. Originals stay read-only and are never modified or deleted.</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.local_folder_path">
+      <notes>
+        <note category="context">Form label for the local folder path input.</note>
+      </notes>
+      <segment>
+        <source>Local folder path</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.folder_placeholder">
+      <notes>
+        <note category="context">Example path placeholder for a batch folder.</note>
+      </notes>
+      <segment>
+        <source>/path/to/invoices-or-scans</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.task">
+      <notes>
+        <note category="context">Form label for selecting the batch processing task.</note>
+      </notes>
+      <segment>
+        <source>Task</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.task_invoices">
+      <notes>
+        <note category="context">Batch task option: extract invoices.</note>
+      </notes>
+      <segment>
+        <source>Extract invoices</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.task_ocr">
+      <notes>
+        <note category="context">Batch task option: OCR scans.</note>
+      </notes>
+      <segment>
+        <source>OCR scans</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.task_audio">
+      <notes>
+        <note category="context">Batch task option: transcribe audio.</note>
+      </notes>
+      <segment>
+        <source>Transcribe audio</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.task_tag">
+      <notes>
+        <note category="context">Batch task option: tag and summarize files.</note>
+      </notes>
+      <segment>
+        <source>Tag &amp; summarize</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.schedule">
+      <notes>
+        <note category="context">Form label for selecting when a batch job runs.</note>
+      </notes>
+      <segment>
+        <source>Schedule</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.sched_idle">
+      <notes>
+        <note category="context">Batch schedule option: run only while idle.</note>
+      </notes>
+      <segment>
+        <source>When idle (pauses while you work)</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.sched_now">
+      <notes>
+        <note category="context">Batch schedule option: start immediately in background.</note>
+      </notes>
+      <segment>
+        <source>Run now (background priority)</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.sched_overnight">
+      <notes>
+        <note category="context">Batch schedule option: overnight window.</note>
+      </notes>
+      <segment>
+        <source>Overnight (22:00-07:00)</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.label_optional">
+      <notes>
+        <note category="context">Form label for optional batch job title.</note>
+      </notes>
+      <segment>
+        <source>Label (optional)</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.label_placeholder">
+      <notes>
+        <note category="context">Placeholder indicating the batch job label is auto-generated if empty.</note>
+      </notes>
+      <segment>
+        <source>Auto-filled from folder and task</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.test_samples">
+      <notes>
+        <note category="context">Secondary button to preview a batch job on 3 sample files.</note>
+      </notes>
+      <segment>
+        <source>Test on 3 samples</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.start_job">
+      <notes>
+        <note category="context">Primary submit button to start a folder batch job.</note>
+      </notes>
+      <segment>
+        <source>Start job</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.sample_preview">
+      <notes>
+        <note category="context">Heading for the 3-sample batch preview section.</note>
+      </notes>
+      <segment>
+        <source>3-sample preview</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.edit_entry">
+      <notes>
+        <note category="context">Dialog heading for editing an existing scheduled entry.</note>
+      </notes>
+      <segment>
+        <source>Edit scheduled entry</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.schedule_blank_hint">
+      <notes>
+        <note category="context">Form label for updating a schedule in the edit dialog.</note>
+      </notes>
+      <segment>
+        <source>Schedule (leave blank to keep current)</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.run_history">
+      <notes>
+        <note category="context">Dialog heading for viewing past runs of a scheduled job.</note>
+      </notes>
+      <segment>
+        <source>Run history</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.no_runs">
+      <notes>
+        <note category="context">Empty state inside the Run history dialog.</note>
+      </notes>
+      <segment>
+        <source>No runs recorded yet.</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.kind_agent">
+      <notes>
+        <note category="context">Kind label on an agent job row.</note>
+      </notes>
+      <segment>
+        <source>Agent job</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.kind_document">
+      <notes>
+        <note category="context">Kind label on a document deadline row.</note>
+      </notes>
+      <segment>
+        <source>Document deadline</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.index_aria">
+      <notes>
+        <note category="context">ARIA label for the Knowledge left sidebar.</note>
+      </notes>
+      <segment>
+        <source>Knowledge index</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.search_placeholder">
+      <notes>
+        <note category="context">Placeholder for searching topics in Knowledge.</note>
+      </notes>
+      <segment>
+        <source>Search knowledge...</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.search_aria">
+      <notes>
+        <note category="context">Screen-reader label for the Knowledge search input.</note>
+      </notes>
+      <segment>
+        <source>Search knowledge</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.filter_aria">
+      <notes>
+        <note category="context">ARIA label for the Knowledge entity type filters.</note>
+      </notes>
+      <segment>
+        <source>Filter knowledge by type</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.all_topics">
+      <notes>
+        <note category="context">Filter button showing all Knowledge topics.</note>
+      </notes>
+      <segment>
+        <source>All topics</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.organizations">
+      <notes>
+        <note category="context">Filter button for organization entities.</note>
+      </notes>
+      <segment>
+        <source>Organizations</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.people">
+      <notes>
+        <note category="context">Filter button for person entities.</note>
+      </notes>
+      <segment>
+        <source>People</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.systems_projects">
+      <notes>
+        <note category="context">Filter button for systems and projects entities.</note>
+      </notes>
+      <segment>
+        <source>Systems &amp; projects</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.decisions">
+      <notes>
+        <note category="context">Filter button for decision entities.</note>
+      </notes>
+      <segment>
+        <source>Decisions</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.topics_aria">
+      <notes>
+        <note category="context">ARIA label for the scrollable list of Knowledge topics.</note>
+      </notes>
+      <segment>
+        <source>Topics</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.rebuild">
+      <notes>
+        <note category="context">Footer button to rebuild the knowledge graph.</note>
+      </notes>
+      <segment>
+        <source>Rebuild</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.rebuild_title">
+      <notes>
+        <note category="context">Tooltip and ARIA label for rebuilding the knowledge graph.</note>
+      </notes>
+      <segment>
+        <source>Rebuild knowledge graph</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.export_title">
+      <notes>
+        <note category="context">Tooltip for exporting the knowledge graph as JSON.</note>
+      </notes>
+      <segment>
+        <source>Export knowledge graph JSON</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.reset_title">
+      <notes>
+        <note category="context">Tooltip for resetting the knowledge graph.</note>
+      </notes>
+      <segment>
+        <source>Reset knowledge graph</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.subtitle">
+      <notes>
+        <note category="context">Subtitle under the Knowledge heading.</note>
+      </notes>
+      <segment>
+        <source>Automatically linked across notes, documents, audio, and chats</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.view_mode_aria">
+      <notes>
+        <note category="context">ARIA label for the Graph / Index segmented toggle.</note>
+      </notes>
+      <segment>
+        <source>Knowledge view mode</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.mode_graph">
+      <notes>
+        <note category="context">Segmented control button for the SVG Graph view.</note>
+      </notes>
+      <segment>
+        <source>Graph</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.mode_index">
+      <notes>
+        <note category="context">Segmented control button for the Index list view.</note>
+      </notes>
+      <segment>
+        <source>Index</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.graph_aria">
+      <notes>
+        <note category="context">ARIA role label on the Knowledge SVG canvas.</note>
+      </notes>
+      <segment>
+        <source>Knowledge graph</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.zoom_controls_aria">
+      <notes>
+        <note category="context">ARIA label for the graph zoom button bar.</note>
+      </notes>
+      <segment>
+        <source>Graph zoom controls</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.zoom_out">
+      <notes>
+        <note category="context">Tooltip and ARIA label for zooming out the graph.</note>
+      </notes>
+      <segment>
+        <source>Zoom out</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.zoom_fit">
+      <notes>
+        <note category="context">Short button label to fit the entire graph into view.</note>
+      </notes>
+      <segment>
+        <source>Fit</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.zoom_fit_title">
+      <notes>
+        <note category="context">Tooltip and ARIA label for fitting the graph into view.</note>
+      </notes>
+      <segment>
+        <source>Fit graph</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.zoom_in">
+      <notes>
+        <note category="context">Tooltip and ARIA label for zooming in the graph.</note>
+      </notes>
+      <segment>
+        <source>Zoom in</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.empty_title">
+      <notes>
+        <note category="context">Empty state heading when the knowledge graph has no topics.</note>
+      </notes>
+      <segment>
+        <source>No knowledge topics yet</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.empty_copy">
+      <notes>
+        <note category="context">Empty state description explaining automatic linking and local privacy.</note>
+      </notes>
+      <segment>
+        <source>Shared notes, documents, audio transcripts, chats, and sources are linked here automatically. Items marked local stay private and are never indexed.</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.rebuild_graph">
+      <notes>
+        <note category="context">Button inside the Knowledge empty state to trigger a graph rebuild.</note>
+      </notes>
+      <segment>
+        <source>Rebuild graph</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.ask_graph_placeholder">
+      <notes>
+        <note category="context">Placeholder for the global Knowledge Q&amp;A composer.</note>
+      </notes>
+      <segment>
+        <source>Ask your knowledge graph...</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.ask_graph_aria">
+      <notes>
+        <note category="context">Screen-reader label for the global Knowledge Q&amp;A input.</note>
+      </notes>
+      <segment>
+        <source>Ask your knowledge graph</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.topic_details_aria">
+      <notes>
+        <note category="context">ARIA label for the right-hand Knowledge topic inspector.</note>
+      </notes>
+      <segment>
+        <source>Topic details</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.pin_topic">
+      <notes>
+        <note category="context">Tooltip and ARIA label for pinning a topic.</note>
+      </notes>
+      <segment>
+        <source>Pin topic</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.unpin_topic">
+      <notes>
+        <note category="context">Tooltip and ARIA label for unpinning a pinned topic.</note>
+      </notes>
+      <segment>
+        <source>Unpin topic</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.close_details">
+      <notes>
+        <note category="context">Tooltip and ARIA label for closing the topic inspector.</note>
+      </notes>
+      <segment>
+        <source>Close details</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.connections">
+      <notes>
+        <note category="context">Section label above connected entities in the topic inspector.</note>
+      </notes>
+      <segment>
+        <source>Connections</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.ask_topic_placeholder">
+      <notes>
+        <note category="context">Default placeholder in the topic inspector Q&amp;A composer.</note>
+      </notes>
+      <segment>
+        <source>Ask about this topic...</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.ask_topic_named">
+      <notes>
+        <note category="context">Topic-specific placeholder in the inspector Q&amp;A composer. Preserve {name}.</note>
+      </notes>
+      <segment>
+        <source>Ask about {name}...</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.ask_topic_aria">
+      <notes>
+        <note category="context">Screen-reader label for the topic inspector Q&amp;A input.</note>
+      </notes>
+      <segment>
+        <source>Ask about this topic</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.no_summary">
+      <notes>
+        <note category="context">Fallback text in the inspector when an entity has no summary yet.</note>
+      </notes>
+      <segment>
+        <source>No summary available yet.</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.related_to">
+      <notes>
+        <note category="context">Fallback relationship verb between two connected topics.</note>
+      </notes>
+      <segment>
+        <source>related to</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.reset_confirm_title">
+      <notes>
+        <note category="context">Confirmation dialog heading when resetting the knowledge graph.</note>
+      </notes>
+      <segment>
+        <source>Reset knowledge graph?</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.reset_confirm_body">
+      <notes>
+        <note category="context">Confirmation dialog body explaining that source files remain untouched.</note>
+      </notes>
+      <segment>
+        <source>This clears all extracted topics, links, and pins from knowledge.db. Your notes, documents, chats, and sources stay untouched.</source>
+      </segment>
+    </unit>
+    <unit id="search.input_aria">
+      <notes>
+        <note category="context">Screen-reader label for the global Search input.</note>
+      </notes>
+      <segment>
+        <source>Search notes, chats, documents, and sources</source>
+      </segment>
+    </unit>
+    <unit id="search.input_placeholder">
+      <notes>
+        <note category="context">Placeholder inside the global Search input.</note>
+      </notes>
+      <segment>
+        <source>Search chats, notes, documents, and sources…</source>
+      </segment>
+    </unit>
+    <unit id="search.filter_aria">
+      <notes>
+        <note category="context">ARIA label for the Search category filter pills.</note>
+      </notes>
+      <segment>
+        <source>Filter search results</source>
+      </segment>
+    </unit>
+    <unit id="search.empty_prompt">
+      <notes>
+        <note category="context">Helper text shown in Search before the user types a query.</note>
+      </notes>
+      <segment>
+        <source>Type to search your notes, chats, documents, and sources.</source>
+      </segment>
+    </unit>
+    <unit id="search.results_one">
+      <notes>
+        <note category="context">Result counter when Search returns exactly 1 hit.</note>
+      </notes>
+      <segment>
+        <source>1 result</source>
+      </segment>
+    </unit>
+    <unit id="search.results_other">
+      <notes>
+        <note category="context">Result counter when Search returns 0 or 2+ hits. Preserve {count}.</note>
+      </notes>
+      <segment>
+        <source>{count} results</source>
+      </segment>
+    </unit>
+    <unit id="search.no_results">
+      <notes>
+        <note category="context">Message shown when a Search query returns zero hits. Preserve {query}.</note>
+      </notes>
+      <segment>
+        <source>Nothing found for "{query}".</source>
+      </segment>
+    </unit>
+    <unit id="search.group_code">
+      <notes>
+        <note category="context">Group heading for code search hits.</note>
+      </notes>
+      <segment>
+        <source>Code</source>
+      </segment>
+    </unit>
+    <unit id="settings.categories_aria">
+      <notes>
+        <note category="context">ARIA label for the left category navigation in Settings.</note>
+      </notes>
+      <segment>
+        <source>Settings categories</source>
+      </segment>
+    </unit>
+    <unit id="settings.cat_appearance">
+      <notes>
+        <note category="context">Settings category button and section heading for Appearance.</note>
+      </notes>
+      <segment>
+        <source>Appearance</source>
+      </segment>
+    </unit>
+    <unit id="settings.cat_engine">
+      <notes>
+        <note category="context">Settings category button and section heading for Engine &amp; Status.</note>
+      </notes>
+      <segment>
+        <source>Engine &amp; Status</source>
+      </segment>
+    </unit>
+    <unit id="settings.cat_privacy">
+      <notes>
+        <note category="context">Settings category button and section heading for Sources &amp; Privacy.</note>
+      </notes>
+      <segment>
+        <source>Sources &amp; Privacy</source>
+      </segment>
+    </unit>
+    <unit id="settings.cat_devices">
+      <notes>
+        <note category="context">Settings category button for Devices.</note>
+      </notes>
+      <segment>
+        <source>Devices</source>
+      </segment>
+    </unit>
+    <unit id="settings.cat_about">
+      <notes>
+        <note category="context">Settings category button and section heading for About &amp; Licenses.</note>
+      </notes>
+      <segment>
+        <source>About &amp; Licenses</source>
+      </segment>
+    </unit>
+    <unit id="settings.theme_label">
+      <notes>
+        <note category="context">Row label for the Theme segmented control in Settings -&gt; Appearance.</note>
+      </notes>
+      <segment>
+        <source>Theme</source>
+      </segment>
+    </unit>
+    <unit id="settings.theme_desc">
+      <notes>
+        <note category="context">Short description under Theme in Settings -&gt; Appearance.</note>
+      </notes>
+      <segment>
+        <source>Light, dark, or match your system.</source>
+      </segment>
+    </unit>
+    <unit id="settings.theme_system">
+      <notes>
+        <note category="context">Theme option matching OS appearance.</note>
+      </notes>
+      <segment>
+        <source>System</source>
+      </segment>
+    </unit>
+    <unit id="settings.theme_light">
+      <notes>
+        <note category="context">Theme option for Light mode.</note>
+      </notes>
+      <segment>
+        <source>Light</source>
+      </segment>
+    </unit>
+    <unit id="settings.theme_dark">
+      <notes>
+        <note category="context">Theme option for Dark mode.</note>
+      </notes>
+      <segment>
+        <source>Dark</source>
+      </segment>
+    </unit>
+    <unit id="settings.language_label">
+      <notes>
+        <note category="context">Row label for the Language dropdown in Settings -&gt; Appearance.</note>
+      </notes>
+      <segment>
+        <source>Language</source>
+      </segment>
+    </unit>
+    <unit id="settings.language_desc">
+      <notes>
+        <note category="context">Short description under Language in Settings -&gt; Appearance.</note>
+      </notes>
+      <segment>
+        <source>Interface language for menus, labels, and dialogs.</source>
+      </segment>
+    </unit>
+    <unit id="settings.typography_label">
+      <notes>
+        <note category="context">Row label for bundled fonts info in Settings -&gt; Appearance.</note>
+      </notes>
+      <segment>
+        <source>Typography</source>
+      </segment>
+    </unit>
+    <unit id="settings.typography_desc">
+      <notes>
+        <note category="context">Description of the self-hosted fonts in Settings -&gt; Appearance.</note>
+      </notes>
+      <segment>
+        <source>IBM Plex Sans for UI and prose, JetBrains Mono for code and readouts.</source>
+      </segment>
+    </unit>
+    <unit id="settings.bundled_ofl">
+      <notes>
+        <note category="context">Short badge noting the fonts are bundled under SIL OFL.</note>
+      </notes>
+      <segment>
+        <source>Bundled OFL</source>
+      </segment>
+    </unit>
+    <unit id="settings.engine_label">
+      <notes>
+        <note category="context">Definition term for the engine URL in Settings -&gt; Engine &amp; Status.</note>
+      </notes>
+      <segment>
+        <source>Engine</source>
+      </segment>
+    </unit>
+    <unit id="settings.state_label">
+      <notes>
+        <note category="context">Definition term for the engine status in Settings -&gt; Engine &amp; Status.</note>
+      </notes>
+      <segment>
+        <source>State</source>
+      </segment>
+    </unit>
+    <unit id="settings.start_engine">
+      <notes>
+        <note category="context">Button to start the local Tona engine from Settings.</note>
+      </notes>
+      <segment>
+        <source>Start engine</source>
+      </segment>
+    </unit>
+    <unit id="settings.stop_engine">
+      <notes>
+        <note category="context">Button to stop the local Tona engine from Settings.</note>
+      </notes>
+      <segment>
+        <source>Stop engine</source>
+      </segment>
+    </unit>
+    <unit id="settings.stop_engine_title">
+      <notes>
+        <note category="context">Confirmation dialog heading when stopping the engine.</note>
+      </notes>
+      <segment>
+        <source>Stop the engine?</source>
+      </segment>
+    </unit>
+    <unit id="settings.stop_engine_body">
+      <notes>
+        <note category="context">Confirmation dialog body explaining active replies stop immediately.</note>
+      </notes>
+      <segment>
+        <source>Answers that are being written end now. The engine stays off until you start it again.</source>
+      </segment>
+    </unit>
+    <unit id="settings.forget_sources_label">
+      <notes>
+        <note category="context">Row label for automatic 90-day source cleanup toggle.</note>
+      </notes>
+      <segment>
+        <source>Forget unused sources</source>
+      </segment>
+    </unit>
+    <unit id="settings.forget_sources_desc">
+      <notes>
+        <note category="context">Description explaining the 90-day unused source cleanup policy.</note>
+      </notes>
+      <segment>
+        <source>Remove sources unused for 90 days. Sources marked Keep forever stay; others show under Forgotten soon a week before.</source>
+      </segment>
+    </unit>
+    <unit id="settings.forget_sources_aria">
+      <notes>
+        <note category="context">ARIA label for the 90-day source cleanup toggle switch.</note>
+      </notes>
+      <segment>
+        <source>Forget sources after 90 days without use</source>
+      </segment>
+    </unit>
+    <unit id="settings.devices_heading">
+      <notes>
+        <note category="context">Section heading in Settings for phone pairing and sessions.</note>
+      </notes>
+      <segment>
+        <source>Connect phone &amp; Devices</source>
+      </segment>
+    </unit>
+    <unit id="settings.local_only_label">
+      <notes>
+        <note category="context">Row label shown when tona-app is bound to loopback only.</note>
+      </notes>
+      <segment>
+        <source>Local-only mode</source>
+      </segment>
+    </unit>
+    <unit id="settings.local_only_desc_pre">
+      <notes>
+        <note category="context">Prefix before CLI flag `tona app --lan` in Local-only mode description.</note>
+      </notes>
+      <segment>
+        <source>Reachable on this computer only. Start with</source>
+      </segment>
+    </unit>
+    <unit id="settings.local_only_desc_or">
+      <notes>
+        <note category="context">Conjunction between the two CLI examples in Local-only mode description.</note>
+      </notes>
+      <segment>
+        <source>or</source>
+      </segment>
+    </unit>
+    <unit id="settings.local_only_desc_post">
+      <notes>
+        <note category="context">Suffix after CLI flag examples in Local-only mode description.</note>
+      </notes>
+      <segment>
+        <source>to connect a phone on your network.</source>
+      </segment>
+    </unit>
+    <unit id="settings.phone_pairing">
+      <notes>
+        <note category="context">Row label for LAN QR phone pairing.</note>
+      </notes>
+      <segment>
+        <source>Phone pairing</source>
+      </segment>
+    </unit>
+    <unit id="settings.show_qr">
+      <notes>
+        <note category="context">Button to generate and reveal a single-use pairing QR code.</note>
+      </notes>
+      <segment>
+        <source>Show QR code</source>
+      </segment>
+    </unit>
+    <unit id="settings.qr_scan_hint">
+      <notes>
+        <note category="context">Instruction next to the rendered pairing QR code.</note>
+      </notes>
+      <segment>
+        <source>Scan with your phone camera to sign in.</source>
+      </segment>
+    </unit>
+    <unit id="settings.qr_expires_5m">
+      <notes>
+        <note category="context">Initial QR code expiry notice.</note>
+      </notes>
+      <segment>
+        <source>Expires in 5 min · single use</source>
+      </segment>
+    </unit>
+    <unit id="settings.qr_expires_ms">
+      <notes>
+        <note category="context">Live QR code countdown with minutes and seconds. Preserve {mins} and {secs}.</note>
+      </notes>
+      <segment>
+        <source>Expires in {mins}m {secs}s · single use</source>
+      </segment>
+    </unit>
+    <unit id="settings.qr_expires_s">
+      <notes>
+        <note category="context">Live QR code countdown under one minute. Preserve {secs}.</note>
+      </notes>
+      <segment>
+        <source>Expires in {secs}s · single use</source>
+      </segment>
+    </unit>
+    <unit id="settings.qr_expired">
+      <notes>
+        <note category="context">Notice shown when a pairing QR code has expired.</note>
+      </notes>
+      <segment>
+        <source>Link expired · generate a new QR code</source>
+      </segment>
+    </unit>
+    <unit id="settings.qr_aria">
+      <notes>
+        <note category="context">ARIA label on the pairing QR SVG image.</note>
+      </notes>
+      <segment>
+        <source>Phone pairing QR code</source>
+      </segment>
+    </unit>
+    <unit id="settings.copy_link">
+      <notes>
+        <note category="context">Button to copy the single-use pairing link.</note>
+      </notes>
+      <segment>
+        <source>Copy link</source>
+      </segment>
+    </unit>
+    <unit id="settings.new_qr">
+      <notes>
+        <note category="context">Button to generate a fresh pairing QR code.</note>
+      </notes>
+      <segment>
+        <source>New QR code</source>
+      </segment>
+    </unit>
+    <unit id="settings.http_note_pre">
+      <notes>
+        <note category="context">Prefix before `--tls-cert` in the plain HTTP phone dictation note.</note>
+      </notes>
+      <segment>
+        <source>Plain HTTP is active. Browser voice dictation on phones requires HTTPS (for example Tailscale Serve, Caddy, or</source>
+      </segment>
+    </unit>
+    <unit id="settings.http_note_post">
+      <notes>
+        <note category="context">Closing punctuation after `--tls-cert` in the plain HTTP note.</note>
+      </notes>
+      <segment>
+        <source>).</source>
+      </segment>
+    </unit>
+    <unit id="settings.active_sessions_label">
+      <notes>
+        <note category="context">Row label for active browser/phone sessions.</note>
+      </notes>
+      <segment>
+        <source>Active sessions</source>
+      </segment>
+    </unit>
+    <unit id="settings.active_sessions_desc">
+      <notes>
+        <note category="context">Description under Active sessions row.</note>
+      </notes>
+      <segment>
+        <source>Sign out every phone and browser immediately.</source>
+      </segment>
+    </unit>
+    <unit id="settings.sign_out_all">
+      <notes>
+        <note category="context">Button to revoke all active sessions across devices.</note>
+      </notes>
+      <segment>
+        <source>Sign out all devices</source>
+      </segment>
+    </unit>
+    <unit id="settings.sessions_one">
+      <notes>
+        <note category="context">Header count when 1 session is active.</note>
+      </notes>
+      <segment>
+        <source>1 active session</source>
+      </segment>
+    </unit>
+    <unit id="settings.sessions_other">
+      <notes>
+        <note category="context">Header count when 0 or 2+ sessions are active. Preserve {count}.</note>
+      </notes>
+      <segment>
+        <source>{count} active sessions</source>
+      </segment>
+    </unit>
+    <unit id="settings.about_notice">
+      <notes>
+        <note category="context">Summary paragraph in Settings -&gt; About &amp; Licenses.</note>
+      </notes>
+      <segment>
+        <source>Tona runs locally on your PC and connects your chats, notes, and documents so your assistant gets smarter with everything you add. Nothing leaves your machine.</source>
+      </segment>
+    </unit>
+    <unit id="settings.third_party_licenses">
+      <notes>
+        <note category="context">Disclosure summary label for viewing bundled third-party licenses.</note>
+      </notes>
+      <segment>
+        <source>Third-Party Licenses</source>
+      </segment>
+    </unit>
+    <unit id="settings.session_label">
+      <notes>
+        <note category="context">Row label for the current browser session.</note>
+      </notes>
+      <segment>
+        <source>Session</source>
+      </segment>
+    </unit>
+    <unit id="settings.session_desc">
+      <notes>
+        <note category="context">Description under Session row in About &amp; Licenses.</note>
+      </notes>
+      <segment>
+        <source>Sign out of this browser session.</source>
+      </segment>
+    </unit>
+    <unit id="settings.sign_out">
+      <notes>
+        <note category="context">Button to sign out of the current browser session.</note>
+      </notes>
+      <segment>
+        <source>Sign out</source>
+      </segment>
+    </unit>
+    <unit id="engine.status_stopped">
+      <notes>
+        <note category="context">Compact rail indicator label when the engine is stopped.</note>
+      </notes>
+      <segment>
+        <source>Stopped</source>
+      </segment>
+    </unit>
+    <unit id="engine.status_loading">
+      <notes>
+        <note category="context">Compact rail indicator label when the engine is loading a model.</note>
+      </notes>
+      <segment>
+        <source>Loading</source>
+      </segment>
+    </unit>
+    <unit id="engine.status_running">
+      <notes>
+        <note category="context">Compact rail indicator label when the engine is streaming a reply.</note>
+      </notes>
+      <segment>
+        <source>Running</source>
+      </segment>
+    </unit>
+    <unit id="engine.status_coding">
+      <notes>
+        <note category="context">Compact rail indicator label when a coding agent is using the engine.</note>
+      </notes>
+      <segment>
+        <source>Coding active</source>
+      </segment>
+    </unit>
+    <unit id="engine.status_idle">
+      <notes>
+        <note category="context">Compact rail indicator label when the engine is idle.</note>
+      </notes>
+      <segment>
+        <source>Idle</source>
+      </segment>
+    </unit>
+    <unit id="engine.status_title">
+      <notes>
+        <note category="context">Default tooltip on the sidebar engine status button.</note>
+      </notes>
+      <segment>
+        <source>Engine status</source>
+      </segment>
+    </unit>
+    <unit id="engine.status_open_settings">
+      <notes>
+        <note category="context">Initial tooltip on the sidebar engine status button.</note>
+      </notes>
+      <segment>
+        <source>Engine status. Open settings</source>
+      </segment>
+    </unit>
+    <unit id="engine.state_not_running">
+      <notes>
+        <note category="context">Engine state line in Settings when the engine is stopped.</note>
+      </notes>
+      <segment>
+        <source>not running</source>
+      </segment>
+    </unit>
+    <unit id="engine.state_loading">
+      <notes>
+        <note category="context">Engine state line in Settings while loading a model.</note>
+      </notes>
+      <segment>
+        <source>loading the model</source>
+      </segment>
+    </unit>
+    <unit id="engine.state_ready">
+      <notes>
+        <note category="context">Engine state line in Settings when ready without context size.</note>
+      </notes>
+      <segment>
+        <source>ready</source>
+      </segment>
+    </unit>
+    <unit id="engine.state_ready_ctx">
+      <notes>
+        <note category="context">Engine state line in Settings when ready with context size. Preserve {ctx}.</note>
+      </notes>
+      <segment>
+        <source>ready, context {ctx} tokens</source>
+      </segment>
+    </unit>
+    <unit id="engine.state_lookback">
+      <notes>
+        <note category="context">Suffix appended to engine state when Lookback is enabled.</note>
+      </notes>
+      <segment>
+        <source>Lookback active</source>
+      </segment>
+    </unit>
+    <unit id="engine.state_coding">
+      <notes>
+        <note category="context">Suffix appended to engine state when a coding agent is active.</note>
+      </notes>
+      <segment>
+        <source>coding active</source>
+      </segment>
+    </unit>
+    <unit id="engine.state_coding_project">
+      <notes>
+        <note category="context">Suffix appended to engine state with project name. Preserve {project}.</note>
+      </notes>
+      <segment>
+        <source>coding active ({project})</source>
+      </segment>
+    </unit>
+    <unit id="engine.banner_starting">
+      <notes>
+        <note category="context">Banner message while starting the local engine.</note>
+      </notes>
+      <segment>
+        <source>Starting the engine...</source>
+      </segment>
+    </unit>
+    <unit id="engine.banner_stopping">
+      <notes>
+        <note category="context">Banner message while stopping the local engine.</note>
+      </notes>
+      <segment>
+        <source>Stopping the engine...</source>
+      </segment>
+    </unit>
+    <unit id="engine.banner_not_running">
+      <notes>
+        <note category="context">Banner message when the local engine is offline.</note>
+      </notes>
+      <segment>
+        <source>The Tona engine is not running.</source>
+      </segment>
+    </unit>
+    <unit id="engine.banner_loading">
+      <notes>
+        <note category="context">Banner message while the engine loads its model.</note>
+      </notes>
+      <segment>
+        <source>The engine is loading its model.</source>
+      </segment>
+    </unit>
+    <unit id="engine.banner_failed">
+      <notes>
+        <note category="context">Banner message when a start or stop command failed. Preserve {action}.</note>
+      </notes>
+      <segment>
+        <source>The engine did not {action}.</source>
+      </segment>
+    </unit>
+    <unit id="engine.banner_start_hint">
+      <notes>
+        <note category="context">CLI hint appended when engine control is disabled.</note>
+      </notes>
+      <segment>
+        <source>Start it with: tona start</source>
+      </segment>
+    </unit>
+    <unit id="engine.coding_waiting">
+      <notes>
+        <note category="context">Scheduler banner message when a coding agent is waiting for GPU.</note>
+      </notes>
+      <segment>
+        <source>Coding agent waiting for GPU</source>
+      </segment>
+    </unit>
+    <unit id="engine.coding_waiting_sec">
+      <notes>
+        <note category="context">Scheduler banner message with wait duration. Preserve {seconds}.</note>
+      </notes>
+      <segment>
+        <source>Coding agent waiting for GPU ({seconds}s)</source>
+      </segment>
+    </unit>
+    <unit id="time.just_now">
+      <notes>
+        <note category="context">Relative timestamp for events less than 1 minute ago.</note>
+      </notes>
+      <segment>
+        <source>Just now</source>
+      </segment>
+    </unit>
+    <unit id="time.minutes_ago">
+      <notes>
+        <note category="context">Relative timestamp in minutes. Preserve {count}.</note>
+      </notes>
+      <segment>
+        <source>{count} min ago</source>
+      </segment>
+    </unit>
+    <unit id="time.hours_ago">
+      <notes>
+        <note category="context">Relative timestamp in hours. Preserve {count}.</note>
+      </notes>
+      <segment>
+        <source>{count} h ago</source>
+      </segment>
+    </unit>
+    <unit id="time.days_ago">
+      <notes>
+        <note category="context">Relative timestamp in days. Preserve {count}.</note>
+      </notes>
+      <segment>
+        <source>{count} d ago</source>
+      </segment>
+    </unit>
+    <unit id="error.load_devices">
+      <notes>
+        <note category="context">Error shown when fetching device pairing info fails.</note>
+      </notes>
+      <segment>
+        <source>Could not load device status.</source>
+      </segment>
+    </unit>
+    <unit id="error.create_qr">
+      <notes>
+        <note category="context">Error shown when generating a pairing QR code fails.</note>
+      </notes>
+      <segment>
+        <source>Could not create a pairing QR code.</source>
+      </segment>
+    </unit>
+    <unit id="error.copy_link">
+      <notes>
+        <note category="context">Error shown when writing a pairing link to the clipboard fails.</note>
+      </notes>
+      <segment>
+        <source>Could not copy link to the clipboard.</source>
+      </segment>
+    </unit>
+    <unit id="error.sign_out_all">
+      <notes>
+        <note category="context">Error shown when revoking all device sessions fails.</note>
+      </notes>
+      <segment>
+        <source>Could not sign out all devices.</source>
+      </segment>
+    </unit>
+    <unit id="error.load_licenses">
+      <notes>
+        <note category="context">Error shown when fetching third-party licenses fails.</note>
+      </notes>
+      <segment>
+        <source>Could not load third-party license text.</source>
+      </segment>
+    </unit>
+    <unit id="error.switch_models">
+      <notes>
+        <note category="context">Error shown when switching local models fails.</note>
+      </notes>
+      <segment>
+        <source>Could not switch models.</source>
+      </segment>
+    </unit>
+    <unit id="error.server_status">
+      <notes>
+        <note category="context">Fallback HTTP error message from API client. Preserve {status}.</note>
+      </notes>
+      <segment>
+        <source>tona-app answered {status}</source>
+      </segment>
+    </unit>
+    <unit id="nav.todos">
+      <notes>
+        <note category="context">Primary sidebar navigation tab label for Workspace Todos. Keep concise.</note>
+      </notes>
+      <segment>
+        <source>Todos</source>
+      </segment>
+    </unit>
+    <unit id="common.create">
+      <notes>
+        <note category="context">Generic primary dialog submit button to create a new item such as a list.</note>
+      </notes>
+      <segment>
+        <source>Create</source>
+      </segment>
+    </unit>
+    <unit id="common.download">
+      <notes>
+        <note category="context">Action button or menu item to download a file to disk.</note>
+      </notes>
+      <segment>
+        <source>Download</source>
+      </segment>
+    </unit>
+    <unit id="common.thinking">
+      <notes>
+        <note category="context">Temporary status text while the local AI model generates a reply.</note>
+      </notes>
+      <segment>
+        <source>Thinking…</source>
+      </segment>
+    </unit>
+    <unit id="todos.workspace_aria">
+      <notes>
+        <note category="context">Accessible landmark label for the Workspace Todos section.</note>
+      </notes>
+      <segment>
+        <source>Workspace Todos</source>
+      </segment>
+    </unit>
+    <unit id="todos.views_aria">
+      <notes>
+        <note category="context">Accessible label for the left Todos navigation pane.</note>
+      </notes>
+      <segment>
+        <source>Todo views</source>
+      </segment>
+    </unit>
+    <unit id="todos.list_aria">
+      <notes>
+        <note category="context">Accessible label for the center Todos list pane.</note>
+      </notes>
+      <segment>
+        <source>Todo list</source>
+      </segment>
+    </unit>
+    <unit id="todos.details_aria">
+      <notes>
+        <note category="context">Accessible label for the right Todo details inspector pane.</note>
+      </notes>
+      <segment>
+        <source>Todo details</source>
+      </segment>
+    </unit>
+    <unit id="todos.today">
+      <notes>
+        <note category="context">Smart view name, group heading, and due-date option for tasks due today.</note>
+      </notes>
+      <segment>
+        <source>Today</source>
+      </segment>
+    </unit>
+    <unit id="todos.tomorrow">
+      <notes>
+        <note category="context">Group heading, due-date option, and planner tag for tasks due tomorrow.</note>
+      </notes>
+      <segment>
+        <source>Tomorrow</source>
+      </segment>
+    </unit>
+    <unit id="todos.next_week">
+      <notes>
+        <note category="context">Group heading and due-date option for tasks due next week.</note>
+      </notes>
+      <segment>
+        <source>Next week</source>
+      </segment>
+    </unit>
+    <unit id="todos.upcoming">
+      <notes>
+        <note category="context">Smart view name for upcoming tasks across the coming week.</note>
+      </notes>
+      <segment>
+        <source>Upcoming</source>
+      </segment>
+    </unit>
+    <unit id="todos.all_open">
+      <notes>
+        <note category="context">Smart view name for all incomplete tasks in the workspace.</note>
+      </notes>
+      <segment>
+        <source>All open</source>
+      </segment>
+    </unit>
+    <unit id="todos.completed">
+      <notes>
+        <note category="context">Smart view name for finished tasks.</note>
+      </notes>
+      <segment>
+        <source>Completed</source>
+      </segment>
+    </unit>
+    <unit id="todos.overdue">
+      <notes>
+        <note category="context">Group heading for tasks past their due date.</note>
+      </notes>
+      <segment>
+        <source>Overdue</source>
+      </segment>
+    </unit>
+    <unit id="todos.lists">
+      <notes>
+        <note category="context">Section heading in the Todos sidebar above user-created task lists.</note>
+      </notes>
+      <segment>
+        <source>Lists</source>
+      </segment>
+    </unit>
+    <unit id="todos.list_label">
+      <notes>
+        <note category="context">Default pill label in the Todo detail pane when no list is assigned.</note>
+      </notes>
+      <segment>
+        <source>List</source>
+      </segment>
+    </unit>
+    <unit id="todos.no_list">
+      <notes>
+        <note category="context">Menu option in the Todo list picker to remove a task from any list.</note>
+      </notes>
+      <segment>
+        <source>No list</source>
+      </segment>
+    </unit>
+    <unit id="todos.new_list">
+      <notes>
+        <note category="context">Button tooltip and dialog heading for creating a new task list.</note>
+      </notes>
+      <segment>
+        <source>New list</source>
+      </segment>
+    </unit>
+    <unit id="todos.list_name">
+      <notes>
+        <note category="context">Input label in the New list dialog.</note>
+      </notes>
+      <segment>
+        <source>List name</source>
+      </segment>
+    </unit>
+    <unit id="todos.list_name_placeholder">
+      <notes>
+        <note category="context">Example placeholder inside the New list name input.</note>
+      </notes>
+      <segment>
+        <source>e.g. Personal</source>
+      </segment>
+    </unit>
+    <unit id="todos.plan_my_day">
+      <notes>
+        <note category="context">Sidebar button and heading for the inline daily focus planner.</note>
+      </notes>
+      <segment>
+        <source>Plan my day</source>
+      </segment>
+    </unit>
+    <unit id="todos.views_mobile">
+      <notes>
+        <note category="context">Compact phone topbar button to open the Todos views drawer.</note>
+      </notes>
+      <segment>
+        <source>Views</source>
+      </segment>
+    </unit>
+    <unit id="todos.new_task_aria">
+      <notes>
+        <note category="context">Screen-reader label for the quick-add task input.</note>
+      </notes>
+      <segment>
+        <source>New task</source>
+      </segment>
+    </unit>
+    <unit id="todos.quick_add_placeholder">
+      <notes>
+        <note category="context">Placeholder for the quick-add task bar showing natural date and tag syntax.</note>
+      </notes>
+      <segment>
+        <source>New task… (e.g. tomorrow #Personal)</source>
+      </segment>
+    </unit>
+    <unit id="todos.talk_about_tasks">
+      <notes>
+        <note category="context">Screen-reader label for the list-level Todos AI chat input.</note>
+      </notes>
+      <segment>
+        <source>Talk about your tasks</source>
+      </segment>
+    </unit>
+    <unit id="todos.talk_about_tasks_placeholder">
+      <notes>
+        <note category="context">Placeholder in the bottom composer for talking to AI about tasks in the active view.</note>
+      </notes>
+      <segment>
+        <source>Talk about your tasks…</source>
+      </segment>
+    </unit>
+    <unit id="todos.count_one">
+      <notes>
+        <note category="context">Task count metadata in the Todos list header when count is 1. Preserve {count}.</note>
+      </notes>
+      <segment>
+        <source>{count} task</source>
+      </segment>
+    </unit>
+    <unit id="todos.count_other">
+      <notes>
+        <note category="context">Task count metadata in the Todos list header for 0 or 2+ tasks. Preserve {count}.</note>
+      </notes>
+      <segment>
+        <source>{count} tasks</source>
+      </segment>
+    </unit>
+    <unit id="todos.empty_view">
+      <notes>
+        <note category="context">Calm empty-state message when a Todos view has no tasks.</note>
+      </notes>
+      <segment>
+        <source>All clear in this view.</source>
+      </segment>
+    </unit>
+    <unit id="todos.complete_task_aria">
+      <notes>
+        <note category="context">Accessible checkbox label to mark an open task complete.</note>
+      </notes>
+      <segment>
+        <source>Complete task</source>
+      </segment>
+    </unit>
+    <unit id="todos.reopen_task_aria">
+      <notes>
+        <note category="context">Accessible checkbox label to mark a completed task open again.</note>
+      </notes>
+      <segment>
+        <source>Reopen task</source>
+      </segment>
+    </unit>
+    <unit id="todos.close_details">
+      <notes>
+        <note category="context">Icon button tooltip and accessible label to close the Todo detail pane.</note>
+      </notes>
+      <segment>
+        <source>Close details</source>
+      </segment>
+    </unit>
+    <unit id="todos.delete_task">
+      <notes>
+        <note category="context">Icon button tooltip and accessible label to delete the selected task.</note>
+      </notes>
+      <segment>
+        <source>Delete task</source>
+      </segment>
+    </unit>
+    <unit id="todos.mark_done_aria">
+      <notes>
+        <note category="context">Accessible label for the completion checkbox inside the Todo detail header.</note>
+      </notes>
+      <segment>
+        <source>Mark done</source>
+      </segment>
+    </unit>
+    <unit id="todos.task_title_aria">
+      <notes>
+        <note category="context">Screen-reader label for the editable task title textarea.</note>
+      </notes>
+      <segment>
+        <source>Task title</source>
+      </segment>
+    </unit>
+    <unit id="todos.set_due_date">
+      <notes>
+        <note category="context">Default due-date button text in the Todo detail pane when no due date is set.</note>
+      </notes>
+      <segment>
+        <source>Set due date</source>
+      </segment>
+    </unit>
+    <unit id="todos.no_due_date">
+      <notes>
+        <note category="context">Due-date popover option to clear a task due date.</note>
+      </notes>
+      <segment>
+        <source>No due date</source>
+      </segment>
+    </unit>
+    <unit id="todos.source">
+      <notes>
+        <note category="context">Section caption in the Todo detail pane showing the originating note or document.</note>
+      </notes>
+      <segment>
+        <source>Source</source>
+      </segment>
+    </unit>
+    <unit id="todos.open_note">
+      <notes>
+        <note category="context">Link button in the Todo detail pane that jumps to the source note.</note>
+      </notes>
+      <segment>
+        <source>Open note →</source>
+      </segment>
+    </unit>
+    <unit id="todos.open_document">
+      <notes>
+        <note category="context">Link button in the Todo detail pane that jumps to the source document.</note>
+      </notes>
+      <segment>
+        <source>Open document →</source>
+      </segment>
+    </unit>
+    <unit id="todos.steps">
+      <notes>
+        <note category="context">Section caption above subtasks inside the Todo detail pane.</note>
+      </notes>
+      <segment>
+        <source>Steps</source>
+      </segment>
+    </unit>
+    <unit id="todos.add_step_aria">
+      <notes>
+        <note category="context">Screen-reader label for the inline subtask input.</note>
+      </notes>
+      <segment>
+        <source>Add step</source>
+      </segment>
+    </unit>
+    <unit id="todos.add_step_placeholder">
+      <notes>
+        <note category="context">Placeholder inside the inline subtask input.</note>
+      </notes>
+      <segment>
+        <source>+ Add step…</source>
+      </segment>
+    </unit>
+    <unit id="todos.mark_step_done_aria">
+      <notes>
+        <note category="context">Accessible checkbox label to mark a subtask done.</note>
+      </notes>
+      <segment>
+        <source>Mark step done</source>
+      </segment>
+    </unit>
+    <unit id="todos.mark_step_open_aria">
+      <notes>
+        <note category="context">Accessible checkbox label to mark a completed subtask open again.</note>
+      </notes>
+      <segment>
+        <source>Mark step open</source>
+      </segment>
+    </unit>
+    <unit id="todos.ask_task_aria">
+      <notes>
+        <note category="context">Screen-reader label for the per-task AI input in the Todo detail pane.</note>
+      </notes>
+      <segment>
+        <source>Ask AI about this task</source>
+      </segment>
+    </unit>
+    <unit id="todos.ask_task_placeholder">
+      <notes>
+        <note category="context">Placeholder for the per-task AI input in the Todo detail pane.</note>
+      </notes>
+      <segment>
+        <source>Ask AI about this task…</source>
+      </segment>
+    </unit>
+    <unit id="todos.plan_sub">
+      <notes>
+        <note category="context">Subtitle under the Plan my day workspace heading.</note>
+      </notes>
+      <segment>
+        <source>Focused suggestion for today. Apply it or refine below.</source>
+      </segment>
+    </unit>
+    <unit id="todos.plan_apply">
+      <notes>
+        <note category="context">Primary button that applies the suggested daily focus plan.</note>
+      </notes>
+      <segment>
+        <source>Apply to Today</source>
+      </segment>
+    </unit>
+    <unit id="todos.plan_defer_heading">
+      <notes>
+        <note category="context">Section caption in Plan my day above tasks suggested to move to tomorrow.</note>
+      </notes>
+      <segment>
+        <source>Move to tomorrow</source>
+      </segment>
+    </unit>
+    <unit id="todos.plan_refine_aria">
+      <notes>
+        <note category="context">Screen-reader label for the Plan my day refinement input.</note>
+      </notes>
+      <segment>
+        <source>Refine plan</source>
+      </segment>
+    </unit>
+    <unit id="todos.plan_refine_placeholder">
+      <notes>
+        <note category="context">Placeholder inside the Plan my day refinement composer.</note>
+      </notes>
+      <segment>
+        <source>Refine… e.g. focus on Work or include tax</source>
+      </segment>
+    </unit>
+    <unit id="todos.plan_update_aria">
+      <notes>
+        <note category="context">Accessible submit button label to refine the daily plan.</note>
+      </notes>
+      <segment>
+        <source>Update plan</source>
+      </segment>
+    </unit>
+    <unit id="todos.plan_building">
+      <notes>
+        <note category="context">Status text shown while the AI builds the daily focus plan.</note>
+      </notes>
+      <segment>
+        <source>Building your focus plan for today…</source>
+      </segment>
+    </unit>
+    <unit id="todos.plan_error_build">
+      <notes>
+        <note category="context">Fallback error when requesting a daily plan proposal fails.</note>
+      </notes>
+      <segment>
+        <source>Could not build a plan right now.</source>
+      </segment>
+    </unit>
+    <unit id="todos.plan_error_apply">
+      <notes>
+        <note category="context">Fallback error when applying the daily plan fails.</note>
+      </notes>
+      <segment>
+        <source>Could not apply the plan.</source>
+      </segment>
+    </unit>
+    <unit id="todos.plan_focus_cap">
+      <notes>
+        <note category="context">Section caption above recommended focus tasks in Plan my day. Preserve {count}.</note>
+      </notes>
+      <segment>
+        <source>Recommended focus for today ({count})</source>
+      </segment>
+    </unit>
+    <unit id="todos.toast_plan_applied">
+      <notes>
+        <note category="context">Toast confirmation after applying the daily plan to Today.</note>
+      </notes>
+      <segment>
+        <source>Daily plan applied to Today.</source>
+      </segment>
+    </unit>
+    <unit id="todos.toast_added">
+      <notes>
+        <note category="context">Toast confirmation after quick-adding a task without a specific list.</note>
+      </notes>
+      <segment>
+        <source>Task added.</source>
+      </segment>
+    </unit>
+    <unit id="todos.toast_added_list">
+      <notes>
+        <note category="context">Toast confirmation after quick-adding a task to a named list. Preserve {list}.</note>
+      </notes>
+      <segment>
+        <source>Added to {list}.</source>
+      </segment>
+    </unit>
+    <unit id="todos.toast_completed">
+      <notes>
+        <note category="context">Toast confirmation after marking a task complete.</note>
+      </notes>
+      <segment>
+        <source>Completed.</source>
+      </segment>
+    </unit>
+    <unit id="todos.toast_completed_synced">
+      <notes>
+        <note category="context">Toast confirmation after completing a task synced back to a note checkbox.</note>
+      </notes>
+      <segment>
+        <source>Completed (synced to note).</source>
+      </segment>
+    </unit>
+    <unit id="todos.toast_reopened">
+      <notes>
+        <note category="context">Toast confirmation after reopening a completed task.</note>
+      </notes>
+      <segment>
+        <source>Reopened.</source>
+      </segment>
+    </unit>
+    <unit id="todos.toast_removed">
+      <notes>
+        <note category="context">Toast confirmation after deleting a task.</note>
+      </notes>
+      <segment>
+        <source>Task removed.</source>
+      </segment>
+    </unit>
+    <unit id="todos.error_load">
+      <notes>
+        <note category="context">Fallback error when loading tasks from the server fails.</note>
+      </notes>
+      <segment>
+        <source>Could not load todos.</source>
+      </segment>
+    </unit>
+    <unit id="todos.error_engine">
+      <notes>
+        <note category="context">Fallback error when the local Tona engine cannot be reached for task AI.</note>
+      </notes>
+      <segment>
+        <source>Could not reach the Tona engine.</source>
+      </segment>
+    </unit>
+    <unit id="docs.download_aria">
+      <notes>
+        <note category="context">Icon button tooltip and accessible label in document detail topbar to download the active file.</note>
+      </notes>
+      <segment>
+        <source>Download document</source>
+      </segment>
+    </unit>
+    <unit id="docs.open_in_viewer">
+      <notes>
+        <note category="context">Overflow menu item to open the current document in the full-screen viewer.</note>
+      </notes>
+      <segment>
+        <source>Open in viewer</source>
+      </segment>
+    </unit>
+    <unit id="docs.open_viewer">
+      <notes>
+        <note category="context">Compact button above the Page-1 preview card to launch the full-screen viewer.</note>
+      </notes>
+      <segment>
+        <source>Open viewer</source>
+      </segment>
+    </unit>
+    <unit id="docs.open_full_viewer">
+      <notes>
+        <note category="context">Footer cue inside the Page-1 preview card indicating clicking opens the full viewer.</note>
+      </notes>
+      <segment>
+        <source>Open full viewer</source>
+      </segment>
+    </unit>
+    <unit id="docs.open_viewer_aria">
+      <notes>
+        <note category="context">Accessible button label on the clickable Page-1 preview card.</note>
+      </notes>
+      <segment>
+        <source>Open document in viewer</source>
+      </segment>
+    </unit>
+    <unit id="docs.replace_file">
+      <notes>
+        <note category="context">Action button and menu item to upload a newer revision of the current document file.</note>
+      </notes>
+      <segment>
+        <source>Replace file</source>
+      </segment>
+    </unit>
+    <unit id="docs.view_extracted_text">
+      <notes>
+        <note category="context">Overflow menu item to reveal the raw extracted or OCR text of a document.</note>
+      </notes>
+      <segment>
+        <source>View extracted text</source>
+      </segment>
+    </unit>
+    <unit id="docs.hide_extracted_text">
+      <notes>
+        <note category="context">Overflow menu item and close tooltip to hide the raw extracted text section.</note>
+      </notes>
+      <segment>
+        <source>Hide extracted text</source>
+      </segment>
+    </unit>
+    <unit id="docs.extracted_text">
+      <notes>
+        <note category="context">Section caption above the expandable extracted document text.</note>
+      </notes>
+      <segment>
+        <source>Extracted text</source>
+      </segment>
+    </unit>
+    <unit id="docs.extracted_text_sub">
+      <notes>
+        <note category="context">Helper subtitle explaining how extracted document text is used.</note>
+      </notes>
+      <segment>
+        <source>Used for search, AI answers, and citations.</source>
+      </segment>
+    </unit>
+    <unit id="docs.preview">
+      <notes>
+        <note category="context">Section caption above the Page-1 document preview card.</note>
+      </notes>
+      <segment>
+        <source>Preview</source>
+      </segment>
+    </unit>
+    <unit id="docs.preview_page1_alt">
+      <notes>
+        <note category="context">Default alt text for the Page-1 preview image.</note>
+      </notes>
+      <segment>
+        <source>Page 1 preview</source>
+      </segment>
+    </unit>
+    <unit id="docs.preview_page1_named_alt">
+      <notes>
+        <note category="context">Alt text for the Page-1 preview image with document title. Preserve {name}.</note>
+      </notes>
+      <segment>
+        <source>{name} - Page 1 preview</source>
+      </segment>
+    </unit>
+    <unit id="docs.preview_image_meta">
+      <notes>
+        <note category="context">Metadata label in the preview card footer for image files. Preserve {format}.</note>
+      </notes>
+      <segment>
+        <source>Image · {format}</source>
+      </segment>
+    </unit>
+    <unit id="docs.preview_page_meta">
+      <notes>
+        <note category="context">Metadata label in the preview card footer for paged documents. Preserve {total} and {format}.</note>
+      </notes>
+      <segment>
+        <source>Page 1 of {total} · {format}</source>
+      </segment>
+    </unit>
+    <unit id="docs.preview_no_text">
+      <notes>
+        <note category="context">Fallback text in the formatted paper preview card when no text was extracted yet.</note>
+      </notes>
+      <segment>
+        <source>No preview text extracted yet.</source>
+      </segment>
+    </unit>
+    <unit id="docs.viewer_prev_page">
+      <notes>
+        <note category="context">Tooltip and accessible label for the previous-page button in the Document Viewer.</note>
+      </notes>
+      <segment>
+        <source>Previous page</source>
+      </segment>
+    </unit>
+    <unit id="docs.viewer_next_page">
+      <notes>
+        <note category="context">Tooltip and accessible label for the next-page button in the Document Viewer.</note>
+      </notes>
+      <segment>
+        <source>Next page</source>
+      </segment>
+    </unit>
+    <unit id="docs.viewer_page_of">
+      <notes>
+        <note category="context">Page counter in the Document Viewer toolbar and reader badge. Preserve {page} and {total}.</note>
+      </notes>
+      <segment>
+        <source>Page {page} of {total}</source>
+      </segment>
+    </unit>
+    <unit id="docs.viewer_page_named_alt">
+      <notes>
+        <note category="context">Alt text for a rendered document page in the Document Viewer. Preserve {name}, {page}, and {total}.</note>
+      </notes>
+      <segment>
+        <source>{name} - Page {page} of {total}</source>
+      </segment>
+    </unit>
+    <unit id="docs.viewer_zoom_out_title">
+      <notes>
+        <note category="context">Tooltip for the Document Viewer zoom-out button with keyboard shortcut.</note>
+      </notes>
+      <segment>
+        <source>Zoom out (-)</source>
+      </segment>
+    </unit>
+    <unit id="docs.viewer_zoom_out_aria">
+      <notes>
+        <note category="context">Accessible label for the Document Viewer zoom-out button.</note>
+      </notes>
+      <segment>
+        <source>Zoom out</source>
+      </segment>
+    </unit>
+    <unit id="docs.viewer_zoom_in_title">
+      <notes>
+        <note category="context">Tooltip for the Document Viewer zoom-in button with keyboard shortcut.</note>
+      </notes>
+      <segment>
+        <source>Zoom in (+)</source>
+      </segment>
+    </unit>
+    <unit id="docs.viewer_zoom_in_aria">
+      <notes>
+        <note category="context">Accessible label for the Document Viewer zoom-in button.</note>
+      </notes>
+      <segment>
+        <source>Zoom in</source>
+      </segment>
+    </unit>
+    <unit id="docs.viewer_zoom_fit_title">
+      <notes>
+        <note category="context">Tooltip for the Document Viewer reset-zoom button with keyboard shortcut.</note>
+      </notes>
+      <segment>
+        <source>Reset zoom (0)</source>
+      </segment>
+    </unit>
+    <unit id="docs.viewer_zoom_fit">
+      <notes>
+        <note category="context">Compact toolbar button label in the Document Viewer to reset zoom to 100%.</note>
+      </notes>
+      <segment>
+        <source>Fit</source>
+      </segment>
+    </unit>
+    <unit id="docs.viewer_close_title">
+      <notes>
+        <note category="context">Tooltip for the Document Viewer close button with Escape shortcut.</note>
+      </notes>
+      <segment>
+        <source>Close (Esc)</source>
+      </segment>
+    </unit>
+    <unit id="docs.viewer_close_aria">
+      <notes>
+        <note category="context">Accessible label for the Document Viewer close button.</note>
+      </notes>
+      <segment>
+        <source>Close document viewer</source>
+      </segment>
+    </unit>
+    <unit id="docs.viewer_loading_page">
+      <notes>
+        <note category="context">Loading indicator while a rendered PDF page loads inside the Document Viewer.</note>
+      </notes>
+      <segment>
+        <source>Loading page…</source>
+      </segment>
+    </unit>
+    <unit id="docs.viewer_page_img_alt">
+      <notes>
+        <note category="context">Default alt text for the rendered page image in the Document Viewer.</note>
+      </notes>
+      <segment>
+        <source>Document page</source>
+      </segment>
+    </unit>
+    <unit id="docs.viewer_no_content">
+      <notes>
+        <note category="context">Fallback text in the formatted Document Viewer when a page has no extracted content.</note>
+      </notes>
+      <segment>
+        <source>No readable content extracted for this page.</source>
+      </segment>
+    </unit>
+    <unit id="docs.ver_history">
+      <notes>
+        <note category="context">Title and section heading for the inline document file version history bar.</note>
+      </notes>
+      <segment>
+        <source>Version history</source>
+      </segment>
+    </unit>
+    <unit id="docs.ver_history_count">
+      <notes>
+        <note category="context">Tooltip on the version pill when a document has multiple versions. Preserve {count}.</note>
+      </notes>
+      <segment>
+        <source>Version history ({count} versions)</source>
+      </segment>
+    </unit>
+    <unit id="docs.ver_single_title">
+      <notes>
+        <note category="context">Tooltip on the version pill when a document currently has only v1.</note>
+      </notes>
+      <segment>
+        <source>Version v1 · Replace file</source>
+      </segment>
+    </unit>
+    <unit id="docs.ver_count_one">
+      <notes>
+        <note category="context">Version count label in the version history bar for a single version.</note>
+      </notes>
+      <segment>
+        <source>1 version</source>
+      </segment>
+    </unit>
+    <unit id="docs.ver_count_other">
+      <notes>
+        <note category="context">Version count label in the version history bar for multiple versions. Preserve {count}.</note>
+      </notes>
+      <segment>
+        <source>{count} versions</source>
+      </segment>
+    </unit>
+    <unit id="docs.ver_current">
+      <notes>
+        <note category="context">Badge marking the active latest version in the document version list.</note>
+      </notes>
+      <segment>
+        <source>Current</source>
+      </segment>
+    </unit>
+    <unit id="docs.ver_viewing">
+      <notes>
+        <note category="context">Right-aligned status cue on the currently selected row in the document version list.</note>
+      </notes>
+      <segment>
+        <source>Viewing</source>
+      </segment>
+    </unit>
+    <unit id="docs.ver_viewing_label">
+      <notes>
+        <note category="context">Banner label when previewing a historical document version with filename. Preserve {num} and {name}.</note>
+      </notes>
+      <segment>
+        <source>Viewing v{num} · {name}</source>
+      </segment>
+    </unit>
+    <unit id="docs.ver_viewing_short">
+      <notes>
+        <note category="context">Banner label when previewing a historical document version without filename. Preserve {num}.</note>
+      </notes>
+      <segment>
+        <source>Viewing v{num}</source>
+      </segment>
+    </unit>
+    <unit id="docs.ver_download_num">
+      <notes>
+        <note category="context">Button to download a selected historical document version. Preserve {num}.</note>
+      </notes>
+      <segment>
+        <source>Download v{num}</source>
+      </segment>
+    </unit>
+    <unit id="docs.ver_restore">
+      <notes>
+        <note category="context">Primary action button to restore a historical document version as the newest version.</note>
+      </notes>
+      <segment>
+        <source>Restore this version</source>
+      </segment>
+    </unit>
+    <unit id="docs.ver_back_to_latest">
+      <notes>
+        <note category="context">Ghost button in the historical version banner to return to the latest version.</note>
+      </notes>
+      <segment>
+        <source>Back to latest</source>
+      </segment>
+    </unit>
+    <unit id="docs.ver_attach_num">
+      <notes>
+        <note category="context">Attention action button to attach a candidate file as a newer version. Preserve {num}.</note>
+      </notes>
+      <segment>
+        <source>Attach as v{num}</source>
+      </segment>
+    </unit>
+    <unit id="docs.ver_keep_separate">
+      <notes>
+        <note category="context">Attention action button to keep a candidate version as an independent document.</note>
+      </notes>
+      <segment>
+        <source>Keep as separate document</source>
+      </segment>
+    </unit>
+    <unit id="docs.ver_split_separate">
+      <notes>
+        <note category="context">Attention action button to split an auto-attached version into its own document.</note>
+      </notes>
+      <segment>
+        <source>Split as separate document</source>
+      </segment>
+    </unit>
+    <unit id="docs.ver_possible_new">
+      <notes>
+        <note category="context">Attention message when an uploaded file looks like a new version of an existing document. Preserve {title}.</note>
+      </notes>
+      <segment>
+        <source>Possible new version of "{title}".</source>
+      </segment>
+    </unit>
+    <unit id="docs.ver_auto_attached_detail">
+      <notes>
+        <note category="context">Attention message after auto-attaching a new file version. Preserve {current} and {previous}.</note>
+      </notes>
+      <segment>
+        <source>Auto-attached as v{current}. Original v{previous} is archived untouched.</source>
+      </segment>
+    </unit>
+    <unit id="docs.ver_auto_attached_toast">
+      <notes>
+        <note category="context">Toast confirmation when an uploaded file is automatically attached as a new version. Preserve {num}.</note>
+      </notes>
+      <segment>
+        <source>Auto-attached as v{num}.</source>
+      </segment>
+    </unit>
+    <unit id="docs.ver_drop_title">
+      <notes>
+        <note category="context">Drop overlay headline when dragging a file onto an open document detail pane.</note>
+      </notes>
+      <segment>
+        <source>Drop file to replace as new version</source>
+      </segment>
+    </unit>
+    <unit id="docs.ver_drop_sub">
+      <notes>
+        <note category="context">Drop overlay subtitle reassuring the user that the previous file version is preserved.</note>
+      </notes>
+      <segment>
+        <source>Previous version is archived untouched</source>
+      </segment>
+    </unit>
+    <unit id="docs.ver_toast_uploaded">
+      <notes>
+        <note category="context">Toast confirmation after uploading a new document file version. Preserve {num} and {name}.</note>
+      </notes>
+      <segment>
+        <source>Uploaded v{num} ({name}).</source>
+      </segment>
+    </unit>
+    <unit id="docs.ver_toast_restored">
+      <notes>
+        <note category="context">Toast confirmation after restoring a historical version as the newest revision. Preserve {from} and {to}.</note>
+      </notes>
+      <segment>
+        <source>Restored v{from} as v{to}.</source>
+      </segment>
+    </unit>
+    <unit id="docs.ver_toast_split">
+      <notes>
+        <note category="context">Toast confirmation after splitting a version into its own document. Preserve {num}.</note>
+      </notes>
+      <segment>
+        <source>Split v{num} into its own document.</source>
+      </segment>
+    </unit>
+    <unit id="docs.ver_toast_attached">
+      <notes>
+        <note category="context">Toast confirmation after attaching a candidate file as a new version. Preserve {num}.</note>
+      </notes>
+      <segment>
+        <source>Attached as v{num}.</source>
+      </segment>
+    </unit>
+    <unit id="docs.ver_toast_kept_separate">
+      <notes>
+        <note category="context">Toast confirmation after keeping a version candidate as a separate document.</note>
+      </notes>
+      <segment>
+        <source>Kept as separate document.</source>
+      </segment>
+    </unit>
+    <unit id="docs.possible_version">
+      <notes>
+        <note category="context">Compact status badge on a document row indicating a possible version match.</note>
+      </notes>
+      <segment>
+        <source>Possible version</source>
+      </segment>
+    </unit>
+    <unit id="docs.unsorted">
+      <notes>
+        <note category="context">Fallback folder label for documents without a folder.</note>
+      </notes>
+      <segment>
+        <source>Unsorted</source>
+      </segment>
+    </unit>
+    <unit id="docs.line_items_count">
+      <notes>
+        <note category="context">Header above the extracted invoice line-items table. Preserve {count}.</note>
+      </notes>
+      <segment>
+        <source>Extracted line items ({count})</source>
+      </segment>
+    </unit>
+    <unit id="docs.sum_mismatch">
+      <notes>
+        <note category="context">Status badge when extracted invoice line items do not match the total.</note>
+      </notes>
+      <segment>
+        <source>Sum mismatch</source>
+      </segment>
+    </unit>
+    <unit id="docs.sum_verified">
+      <notes>
+        <note category="context">Status badge when extracted invoice line items match the total.</note>
+      </notes>
+      <segment>
+        <source>Sum verified</source>
+      </segment>
+    </unit>
+    <unit id="docs.col_description">
+      <notes>
+        <note category="context">Column header for description in the extracted line-items table.</note>
+      </notes>
+      <segment>
+        <source>Description</source>
+      </segment>
+    </unit>
+    <unit id="docs.col_region">
+      <notes>
+        <note category="context">Column header for region in the extracted line-items table.</note>
+      </notes>
+      <segment>
+        <source>Region</source>
+      </segment>
+    </unit>
+    <unit id="docs.col_page">
+      <notes>
+        <note category="context">Column header for page number in the extracted line-items table.</note>
+      </notes>
+      <segment>
+        <source>Page</source>
+      </segment>
+    </unit>
+    <unit id="docs.item_fallback">
+      <notes>
+        <note category="context">Fallback description for a line item without service or cost-type metadata.</note>
+      </notes>
+      <segment>
+        <source>Item</source>
+      </segment>
+    </unit>
+    <unit id="docs.page_short">
+      <notes>
+        <note category="context">Abbreviated page number inside the line-items table. Preserve {page}.</note>
+      </notes>
+      <segment>
+        <source>p.{page}</source>
+      </segment>
+    </unit>
+    <unit id="docs.badge_duplicate">
+      <notes>
+        <note category="context">Compact status badge on a document row marking a duplicate.</note>
+      </notes>
+      <segment>
+        <source>Duplicate</source>
+      </segment>
+    </unit>
+    <unit id="docs.badge_failed">
+      <notes>
+        <note category="context">Compact status badge on a document row when parsing failed.</note>
+      </notes>
+      <segment>
+        <source>Failed</source>
+      </segment>
+    </unit>
+    <unit id="docs.due_date">
+      <notes>
+        <note category="context">Compact deadline badge on a document row. Preserve {date}.</note>
+      </notes>
+      <segment>
+        <source>Due {date}</source>
+      </segment>
+    </unit>
+    <unit id="docs.sub_deadlines">
+      <notes>
+        <note category="context">Subtitle under the Deadlines heading in Documents. Preserve {count}.</note>
+      </notes>
+      <segment>
+        <source>{count} upcoming deadlines across all folders</source>
+      </segment>
+    </unit>
+    <unit id="docs.sub_attention">
+      <notes>
+        <note category="context">Subtitle under the Needs attention heading in Documents.</note>
+      </notes>
+      <segment>
+        <source>Duplicates, unreadable scans, or sum mismatches</source>
+      </segment>
+    </unit>
+    <unit id="docs.sub_folder_one">
+      <notes>
+        <note category="context">Subtitle under a folder heading when count is 1. Preserve {count}.</note>
+      </notes>
+      <segment>
+        <source>{count} document in this folder</source>
+      </segment>
+    </unit>
+    <unit id="docs.sub_folder_other">
+      <notes>
+        <note category="context">Subtitle under a folder heading for 0 or 2+ documents. Preserve {count}.</note>
+      </notes>
+      <segment>
+        <source>{count} documents in this folder</source>
+      </segment>
+    </unit>
+    <unit id="docs.sub_all_one">
+      <notes>
+        <note category="context">Subtitle under All documents when count is 1. Preserve {count}.</note>
+      </notes>
+      <segment>
+        <source>{count} document · sorted automatically</source>
+      </segment>
+    </unit>
+    <unit id="docs.sub_all_other">
+      <notes>
+        <note category="context">Subtitle under All documents for 0 or 2+ documents. Preserve {count}.</note>
+      </notes>
+      <segment>
+        <source>{count} documents · sorted automatically</source>
+      </segment>
+    </unit>
+    <unit id="docs.list_empty_filter">
+      <notes>
+        <note category="context">Empty state in Documents when a text filter returns no matches.</note>
+      </notes>
+      <segment>
+        <source>No matching documents in this view.</source>
+      </segment>
+    </unit>
+    <unit id="docs.ask_named_placeholder">
+      <notes>
+        <note category="context">Placeholder in the bottom per-document chat box with the active document title. Preserve {title}.</note>
+      </notes>
+      <segment>
+        <source>Ask about "{title}"…</source>
+      </segment>
+    </unit>
+    <unit id="docs.chat_source">
+      <notes>
+        <note category="context">Source attribution footer under a per-document AI answer. Preserve {name}.</note>
+      </notes>
+      <segment>
+        <source>Source: {name}</source>
+      </segment>
+    </unit>
+    <unit id="docs.chat_continue">
+      <notes>
+        <note category="context">Link button under a per-document AI answer to continue the conversation in Chats.</note>
+      </notes>
+      <segment>
+        <source>Continue in Chat →</source>
+      </segment>
+    </unit>
+    <unit id="scope.chat_only">
+      <notes>
+        <note category="context">Active privacy badge on a chat message or attachment kept private to this chat.</note>
+      </notes>
+      <segment>
+        <source>This chat only</source>
+      </segment>
+    </unit>
+    <unit id="scope.chat_remember">
+      <notes>
+        <note category="context">Tooltip and accessible label on the lock toggle to keep a chat message private to this chat.</note>
+      </notes>
+      <segment>
+        <source>Remember in this chat only</source>
+      </segment>
+    </unit>
+    <unit id="scope.chat_remembered">
+      <notes>
+        <note category="context">Tooltip and accessible label when a chat message is locked to this chat only.</note>
+      </notes>
+      <segment>
+        <source>Remembered in this chat only</source>
+      </segment>
+    </unit>
+    <unit id="scope.note_only">
+      <notes>
+        <note category="context">Active privacy badge and icon label for a note kept private to this note.</note>
+      </notes>
+      <segment>
+        <source>This note only</source>
+      </segment>
+    </unit>
+    <unit id="scope.note_remember">
+      <notes>
+        <note category="context">Tooltip and accessible label on the lock toggle to keep a note private to this note.</note>
+      </notes>
+      <segment>
+        <source>Remember in this note only</source>
+      </segment>
+    </unit>
+    <unit id="scope.note_remembered">
+      <notes>
+        <note category="context">Tooltip and accessible label when a note is locked to this note only.</note>
+      </notes>
+      <segment>
+        <source>Remembered in this note only</source>
+      </segment>
+    </unit>
+    <unit id="scope.document_only">
+      <notes>
+        <note category="context">Active privacy badge on a document kept private to this document.</note>
+      </notes>
+      <segment>
+        <source>This document only</source>
+      </segment>
+    </unit>
+    <unit id="scope.document_remember">
+      <notes>
+        <note category="context">Tooltip and accessible label on the lock toggle to keep a document private to this document.</note>
+      </notes>
+      <segment>
+        <source>Remember in this document only</source>
+      </segment>
+    </unit>
+    <unit id="scope.document_remembered">
+      <notes>
+        <note category="context">Tooltip and accessible label when a document is locked to this document only.</note>
+      </notes>
+      <segment>
+        <source>Remembered in this document only</source>
+      </segment>
+    </unit>
+    <unit id="scope.source_only">
+      <notes>
+        <note category="context">Active privacy badge on a source kept private to this source.</note>
+      </notes>
+      <segment>
+        <source>This source only</source>
+      </segment>
+    </unit>
+    <unit id="scope.source_remember">
+      <notes>
+        <note category="context">Tooltip and accessible label on the lock toggle to keep a source private to this source.</note>
+      </notes>
+      <segment>
+        <source>Remember in this source only</source>
+      </segment>
+    </unit>
+    <unit id="scope.source_remembered">
+      <notes>
+        <note category="context">Tooltip and accessible label when a source is locked to this source only.</note>
+      </notes>
+      <segment>
+        <source>Remembered in this source only</source>
+      </segment>
+    </unit>
+    <unit id="canvas.widget_count_one">
+      <notes>
+        <note category="context">Canvas header count label when 1 widget is present. Preserve {count}.</note>
+      </notes>
+      <segment>
+        <source>{count} widget</source>
+      </segment>
+    </unit>
+    <unit id="canvas.widget_count_other">
+      <notes>
+        <note category="context">Canvas header count label when 2+ widgets are present. Preserve {count}.</note>
+      </notes>
+      <segment>
+        <source>{count} widgets</source>
+      </segment>
+    </unit>
+    <unit id="canvas.deleted_count">
+      <notes>
+        <note category="context">Button label showing how many deleted Canvas widgets can be restored. Preserve {count}.</note>
+      </notes>
+      <segment>
+        <source>Deleted widgets ({count})</source>
+      </segment>
+    </unit>
+    <unit id="canvas.history">
+      <notes>
+        <note category="context">Widget card action tooltip and accessible label to inspect widget history.</note>
+      </notes>
+      <segment>
+        <source>History</source>
+      </segment>
+    </unit>
+    <unit id="canvas.move_up">
+      <notes>
+        <note category="context">Widget card action tooltip and accessible label to move a widget up.</note>
+      </notes>
+      <segment>
+        <source>Up</source>
+      </segment>
+    </unit>
+    <unit id="canvas.move_down">
+      <notes>
+        <note category="context">Widget card action tooltip and accessible label to move a widget down.</note>
+      </notes>
+      <segment>
+        <source>Down</source>
+      </segment>
+    </unit>
+    <unit id="canvas.history_of">
+      <notes>
+        <note category="context">Dialog heading when viewing version history for a Canvas widget. Preserve {title}.</note>
+      </notes>
+      <segment>
+        <source>History of {title}</source>
+      </segment>
+    </unit>
+    <unit id="canvas.version_by">
+      <notes>
+        <note category="context">Canvas widget version history row description. Preserve {stamp}, {note}, and {who}.</note>
+      </notes>
+      <segment>
+        <source>{stamp}, {note} by {who}</source>
+      </segment>
+    </unit>
+    <unit id="canvas.version_current">
+      <notes>
+        <note category="context">Muted badge marking the current version in Canvas widget history.</note>
+      </notes>
+      <segment>
+        <source>current</source>
+      </segment>
+    </unit>
+    <unit id="canvas.restore">
+      <notes>
+        <note category="context">Action button in Canvas history or deleted widgets dialog to restore a widget.</note>
+      </notes>
+      <segment>
+        <source>Restore</source>
+      </segment>
+    </unit>
+    <unit id="canvas.who_you">
+      <notes>
+        <note category="context">Actor label when the user made a Canvas widget edit (used in canvas.version_by).</note>
+      </notes>
+      <segment>
+        <source>you</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.summary_by_you">
+      <notes>
+        <note category="context">Scheduled view summary segment for user-created entries. Preserve {count}.</note>
+      </notes>
+      <segment>
+        <source>{count} created by you</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.summary_by_agent">
+      <notes>
+        <note category="context">Scheduled view summary segment for agent-created entries. Preserve {count}.</note>
+      </notes>
+      <segment>
+        <source>{count} by the agent</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.summary_from_docs">
+      <notes>
+        <note category="context">Scheduled view summary segment for document deadlines. Preserve {count}.</note>
+      </notes>
+      <segment>
+        <source>{count} from documents</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.summary_runs_today">
+      <notes>
+        <note category="context">Scheduled view summary segment for daily agent runs. Preserve {used} and {limit}.</note>
+      </notes>
+      <segment>
+        <source>{used}/{limit} agent runs today</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.no_active">
+      <notes>
+        <note category="context">Scheduled view summary fallback when no active entries exist.</note>
+      </notes>
+      <segment>
+        <source>No active entries</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.due_now">
+      <notes>
+        <note category="context">Badge text in Scheduled list when a reminder or job is due right now.</note>
+      </notes>
+      <segment>
+        <source>Due now</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.run_now">
+      <notes>
+        <note category="context">Action button on a scheduled agent job row to run it immediately.</note>
+      </notes>
+      <segment>
+        <source>Run now</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.history">
+      <notes>
+        <note category="context">Action button on a scheduled agent job row to open its run history.</note>
+      </notes>
+      <segment>
+        <source>History</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.pause">
+      <notes>
+        <note category="context">Action button on a scheduled entry row to pause it.</note>
+      </notes>
+      <segment>
+        <source>Pause</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.resume">
+      <notes>
+        <note category="context">Action button on a paused scheduled entry row to resume it.</note>
+      </notes>
+      <segment>
+        <source>Resume</source>
+      </segment>
+    </unit>
+    <unit id="knowledge.subtitle_stats">
+      <notes>
+        <note category="context">Knowledge Graph header subtitle showing extracted topic and connection counts. Preserve {topics} and {connections}.</note>
+      </notes>
+      <segment>
+        <source>{topics} topics · {connections} connections across notes, documents, audio, and chats</source>
+      </segment>
+    </unit>
+    <unit id="settings.cat_backup">
+      <notes>
+        <note category="context">Settings sidebar category button for Workspace Backup and Restore.</note>
+      </notes>
+      <segment>
+        <source>Backup</source>
+      </segment>
+    </unit>
+    <unit id="backup.heading">
+      <notes>
+        <note category="context">Section heading in Settings for Backup and Restore.</note>
+      </notes>
+      <segment>
+        <source>Backup &amp; Restore</source>
+      </segment>
+    </unit>
+    <unit id="backup.schedule_off">
+      <notes>
+        <note category="context">Header status pill in Settings -> Backup when automatic backups are disabled.</note>
+      </notes>
+      <segment>
+        <source>Schedule off</source>
+      </segment>
+    </unit>
+    <unit id="backup.schedule_at">
+      <notes>
+        <note category="context">Header status pill in Settings -> Backup showing frequency and local hour. Preserve {schedule} and {hour}.</note>
+      </notes>
+      <segment>
+        <source>{schedule} at {hour}</source>
+      </segment>
+    </unit>
+    <unit id="backup.manual_label">
+      <notes>
+        <note category="context">Row label in Settings -> Backup for on-demand manual backup export.</note>
+      </notes>
+      <segment>
+        <source>Manual backup</source>
+      </segment>
+    </unit>
+    <unit id="backup.manual_desc">
+      <notes>
+        <note category="context">Row description explaining what a manual workspace backup archive contains.</note>
+      </notes>
+      <segment>
+        <source>Save notes, documents, chats, canvas, sources, and workspace databases into one verifiable archive.</source>
+      </segment>
+    </unit>
+    <unit id="backup.download_btn">
+      <notes>
+        <note category="context">Primary button in Settings -> Backup to download an on-demand workspace archive.</note>
+      </notes>
+      <segment>
+        <source>Download backup</source>
+      </segment>
+    </unit>
+    <unit id="backup.verify_restore_btn">
+      <notes>
+        <note category="context">Secondary button in Settings -> Backup to open the verify and restore dialog.</note>
+      </notes>
+      <segment>
+        <source>Verify &amp; restore…</source>
+      </segment>
+    </unit>
+    <unit id="backup.encrypt_dl_label">
+      <notes>
+        <note category="context">Toggle row label to encrypt a manually downloaded backup archive.</note>
+      </notes>
+      <segment>
+        <source>Encrypt download</source>
+      </segment>
+    </unit>
+    <unit id="backup.encrypt_dl_desc">
+      <notes>
+        <note category="context">Row description explaining AES-256-GCM passphrase encryption for .tona-backup files.</note>
+      </notes>
+      <segment>
+        <source>Protect the downloaded file with AES-256-GCM passphrase encryption (.tona-backup).</source>
+      </segment>
+    </unit>
+    <unit id="backup.encrypt_dl_aria">
+      <notes>
+        <note category="context">Accessible switch label for encrypting downloaded backups.</note>
+      </notes>
+      <segment>
+        <source>Encrypt downloaded backup</source>
+      </segment>
+    </unit>
+    <unit id="backup.dl_pass_label">
+      <notes>
+        <note category="context">Input label for the passphrase used when downloading an encrypted backup.</note>
+      </notes>
+      <segment>
+        <source>Download passphrase</source>
+      </segment>
+    </unit>
+    <unit id="backup.dl_pass_placeholder">
+      <notes>
+        <note category="context">Placeholder inside the encrypted download passphrase input.</note>
+      </notes>
+      <segment>
+        <source>Enter passphrase for encrypted download</source>
+      </segment>
+    </unit>
+    <unit id="backup.auto_heading">
+      <notes>
+        <note category="context">Subheading in Settings -> Backup for scheduled local folder backups.</note>
+      </notes>
+      <segment>
+        <source>Automatic local backups</source>
+      </segment>
+    </unit>
+    <unit id="backup.schedule_label">
+      <notes>
+        <note category="context">Row label for choosing the automatic backup cadence.</note>
+      </notes>
+      <segment>
+        <source>Schedule</source>
+      </segment>
+    </unit>
+    <unit id="backup.schedule_desc">
+      <notes>
+        <note category="context">Row description explaining that scheduled backups run while tona-app is open.</note>
+      </notes>
+      <segment>
+        <source>Run automatically while tona-app is open.</source>
+      </segment>
+    </unit>
+    <unit id="backup.schedule_aria">
+      <notes>
+        <note category="context">Accessible radiogroup label for backup schedule cadence.</note>
+      </notes>
+      <segment>
+        <source>Backup schedule</source>
+      </segment>
+    </unit>
+    <unit id="backup.sched_off">
+      <notes>
+        <note category="context">Segmented option to disable scheduled backups.</note>
+      </notes>
+      <segment>
+        <source>Off</source>
+      </segment>
+    </unit>
+    <unit id="backup.sched_daily">
+      <notes>
+        <note category="context">Segmented option and status label for daily scheduled backups.</note>
+      </notes>
+      <segment>
+        <source>Daily</source>
+      </segment>
+    </unit>
+    <unit id="backup.sched_weekly">
+      <notes>
+        <note category="context">Segmented option and status label for weekly scheduled backups.</note>
+      </notes>
+      <segment>
+        <source>Weekly</source>
+      </segment>
+    </unit>
+    <unit id="backup.local_folder_label">
+      <notes>
+        <note category="context">Input label for the destination folder path for automatic local backups.</note>
+      </notes>
+      <segment>
+        <source>Local folder</source>
+      </segment>
+    </unit>
+    <unit id="backup.local_folder_placeholder">
+      <notes>
+        <note category="context">Example path placeholder in the local backup folder input.</note>
+      </notes>
+      <segment>
+        <source>/path/to/external-drive-or-sync-folder</source>
+      </segment>
+    </unit>
+    <unit id="backup.time_label">
+      <notes>
+        <note category="context">Label for the hour selector in automatic local backups.</note>
+      </notes>
+      <segment>
+        <source>Time</source>
+      </segment>
+    </unit>
+    <unit id="backup.hour_aria">
+      <notes>
+        <note category="context">Accessible label for the backup hour dropdown.</note>
+      </notes>
+      <segment>
+        <source>Backup hour</source>
+      </segment>
+    </unit>
+    <unit id="backup.keep_last_label">
+      <notes>
+        <note category="context">Row label for the retention count of automatic backups.</note>
+      </notes>
+      <segment>
+        <source>Keep last</source>
+      </segment>
+    </unit>
+    <unit id="backup.keep_last_desc">
+      <notes>
+        <note category="context">Row description explaining automatic pruning of older Tona backup archives only.</note>
+      </notes>
+      <segment>
+        <source>Older Tona archives in this folder are pruned automatically; other files are never touched.</source>
+      </segment>
+    </unit>
+    <unit id="backup.keep_last_aria">
+      <notes>
+        <note category="context">Accessible label for the numeric retention count input.</note>
+      </notes>
+      <segment>
+        <source>Keep last backups</source>
+      </segment>
+    </unit>
+    <unit id="backup.encrypt_sched_label">
+      <notes>
+        <note category="context">Row label and switch aria-label to encrypt scheduled backups.</note>
+      </notes>
+      <segment>
+        <source>Encrypt scheduled backups</source>
+      </segment>
+    </unit>
+    <unit id="backup.encrypt_sched_desc">
+      <notes>
+        <note category="context">Row description explaining local 0600 passphrase storage for scheduled .tona-backup files.</note>
+      </notes>
+      <segment>
+        <source>Store passphrase locally (mode 0600) and write encrypted .tona-backup files.</source>
+      </segment>
+    </unit>
+    <unit id="backup.sched_pass_label">
+      <notes>
+        <note category="context">Input label for the passphrase used by scheduled backups.</note>
+      </notes>
+      <segment>
+        <source>Schedule passphrase</source>
+      </segment>
+    </unit>
+    <unit id="backup.sched_pass_placeholder">
+      <notes>
+        <note category="context">Placeholder for entering a new passphrase for scheduled backups.</note>
+      </notes>
+      <segment>
+        <source>Enter passphrase for scheduled backups</source>
+      </segment>
+    </unit>
+    <unit id="backup.sched_pass_saved_placeholder">
+      <notes>
+        <note category="context">Placeholder shown when a scheduled backup passphrase is already stored.</note>
+      </notes>
+      <segment>
+        <source>Passphrase saved (leave blank to keep)</source>
+      </segment>
+    </unit>
+    <unit id="backup.no_auto_yet">
+      <notes>
+        <note category="context">Status line shown when no automatic local backup has run yet.</note>
+      </notes>
+      <segment>
+        <source>No automatic backups created yet.</source>
+      </segment>
+    </unit>
+    <unit id="backup.recent_list_aria">
+      <notes>
+        <note category="context">Accessible label for the list of recent backup archives found in the local folder.</note>
+      </notes>
+      <segment>
+        <source>Recent backups in folder</source>
+      </segment>
+    </unit>
+    <unit id="backup.last_failed">
+      <notes>
+        <note category="context">Status line when the last automatic backup run failed. Preserve {when} and {error}.</note>
+      </notes>
+      <segment>
+        <source>Last run failed ({when}): {error}</source>
+      </segment>
+    </unit>
+    <unit id="backup.last_backup">
+      <notes>
+        <note category="context">Status line showing the timestamp of the last automatic backup. Preserve {when}.</note>
+      </notes>
+      <segment>
+        <source>Last backup: {when}</source>
+      </segment>
+    </unit>
+    <unit id="backup.last_backup_file">
+      <notes>
+        <note category="context">Status line showing the timestamp and filename of the last automatic backup. Preserve {when} and {file}.</note>
+      </notes>
+      <segment>
+        <source>Last backup: {when} · {file}</source>
+      </segment>
+    </unit>
+    <unit id="backup.unknown_error">
+      <notes>
+        <note category="context">Fallback error text when a failed backup run has no error detail.</note>
+      </notes>
+      <segment>
+        <source>unknown error</source>
+      </segment>
+    </unit>
+    <unit id="backup.kind_encrypted">
+      <notes>
+        <note category="context">Short format label in a backup list row for encrypted .tona-backup archives.</note>
+      </notes>
+      <segment>
+        <source>Encrypted</source>
+      </segment>
+    </unit>
+    <unit id="backup.kind_zip">
+      <notes>
+        <note category="context">Short format label in a backup list row for unencrypted .zip archives.</note>
+      </notes>
+      <segment>
+        <source>Zip</source>
+      </segment>
+    </unit>
+    <unit id="backup.verify_btn">
+      <notes>
+        <note category="context">Action button on a backup row and inside the restore dialog to verify archive integrity.</note>
+      </notes>
+      <segment>
+        <source>Verify</source>
+      </segment>
+    </unit>
+    <unit id="backup.restore_btn">
+      <notes>
+        <note category="context">Action button on a backup row to open the restore flow for that archive.</note>
+      </notes>
+      <segment>
+        <source>Restore</source>
+      </segment>
+    </unit>
+    <unit id="backup.err_load">
+      <notes>
+        <note category="context">Error banner shown when loading backup settings fails.</note>
+      </notes>
+      <segment>
+        <source>Could not load backup settings.</source>
+      </segment>
+    </unit>
+    <unit id="backup.err_need_pass">
+      <notes>
+        <note category="context">Validation message when encrypted download is toggled on without entering a passphrase.</note>
+      </notes>
+      <segment>
+        <source>Enter a passphrase to download an encrypted backup.</source>
+      </segment>
+    </unit>
+    <unit id="backup.msg_downloaded">
+      <notes>
+        <note category="context">Confirmation banner after downloading a workspace backup archive. Preserve {file}.</note>
+      </notes>
+      <segment>
+        <source>Downloaded {file}.</source>
+      </segment>
+    </unit>
+    <unit id="backup.err_create">
+      <notes>
+        <note category="context">Error banner shown when creating a downloadable workspace backup fails.</note>
+      </notes>
+      <segment>
+        <source>Could not create workspace backup.</source>
+      </segment>
+    </unit>
+    <unit id="backup.msg_saved">
+      <notes>
+        <note category="context">Confirmation banner after saving automatic backup settings.</note>
+      </notes>
+      <segment>
+        <source>Backup settings saved.</source>
+      </segment>
+    </unit>
+    <unit id="backup.err_save">
+      <notes>
+        <note category="context">Error banner shown when saving automatic backup settings fails.</note>
+      </notes>
+      <segment>
+        <source>Could not save backup settings.</source>
+      </segment>
+    </unit>
+    <unit id="backup.msg_created">
+      <notes>
+        <note category="context">Confirmation banner after running an immediate folder backup. Preserve {file}, {count}, and {size}.</note>
+      </notes>
+      <segment>
+        <source>Created {file} ({count} files, {size}).</source>
+      </segment>
+    </unit>
+    <unit id="backup.err_run">
+      <notes>
+        <note category="context">Error banner shown when running an immediate folder backup fails.</note>
+      </notes>
+      <segment>
+        <source>Backup run failed.</source>
+      </segment>
+    </unit>
+    <unit id="backup.restore_dialog_title">
+      <notes>
+        <note category="context">Dialog heading for verifying and restoring a workspace backup.</note>
+      </notes>
+      <segment>
+        <source>Verify &amp; restore backup</source>
+      </segment>
+    </unit>
+    <unit id="backup.restore_dialog_intro">
+      <notes>
+        <note category="context">Introductory explanation inside the Verify and restore backup dialog.</note>
+      </notes>
+      <segment>
+        <source>Verify checksums and SQLite database integrity before replacing your workspace. A timestamped safety copy of your current workspace is created automatically.</source>
+      </segment>
+    </unit>
+    <unit id="backup.change_file">
+      <notes>
+        <note category="context">Button inside the restore dialog to switch from a folder archive to uploading a file.</note>
+      </notes>
+      <segment>
+        <source>Change file</source>
+      </segment>
+    </unit>
+    <unit id="backup.archive_file_label">
+      <notes>
+        <note category="context">File picker label inside the Verify and restore backup dialog.</note>
+      </notes>
+      <segment>
+        <source>Backup archive (.zip or .tona-backup)</source>
+      </segment>
+    </unit>
+    <unit id="backup.restore_pass_label">
+      <notes>
+        <note category="context">Passphrase input label inside the Verify and restore backup dialog.</note>
+      </notes>
+      <segment>
+        <source>Passphrase (only for encrypted .tona-backup)</source>
+      </segment>
+    </unit>
+    <unit id="backup.restore_pass_placeholder">
+      <notes>
+        <note category="context">Placeholder inside the restore dialog passphrase input.</note>
+      </notes>
+      <segment>
+        <source>Leave blank for unencrypted .zip</source>
+      </segment>
+    </unit>
+    <unit id="backup.summary_title">
+      <notes>
+        <note category="context">Heading shown in the restore dialog after an archive passes verification.</note>
+      </notes>
+      <segment>
+        <source>Backup verified</source>
+      </segment>
+    </unit>
+    <unit id="backup.summary_created">
+      <notes>
+        <note category="context">Fact list label for backup creation timestamp.</note>
+      </notes>
+      <segment>
+        <source>Created</source>
+      </segment>
+    </unit>
+    <unit id="backup.summary_contents">
+      <notes>
+        <note category="context">Fact list label for backup file count and total size.</note>
+      </notes>
+      <segment>
+        <source>Contents</source>
+      </segment>
+    </unit>
+    <unit id="backup.summary_databases">
+      <notes>
+        <note category="context">Fact list label for SQLite database integrity check result.</note>
+      </notes>
+      <segment>
+        <source>Databases</source>
+      </segment>
+    </unit>
+    <unit id="backup.summary_format">
+      <notes>
+        <note category="context">Fact list label for backup archive encryption format.</note>
+      </notes>
+      <segment>
+        <source>Format</source>
+      </segment>
+    </unit>
+    <unit id="backup.summary_safety">
+      <notes>
+        <note category="context">Safety reassurance shown in the verified backup summary before confirming restore.</note>
+      </notes>
+      <segment>
+        <source>Restoring saves a timestamped safety copy of your current workspace before replacing files.</source>
+      </segment>
+    </unit>
+    <unit id="backup.done_safety_prefix">
+      <notes>
+        <note category="context">Prefix before the safety copy path after restoring a backup.</note>
+      </notes>
+      <segment>
+        <source>Safety copy:</source>
+      </segment>
+    </unit>
+    <unit id="backup.done_restart_prefix">
+      <notes>
+        <note category="context">Text before the literal tona-app code token in the post-restore restart instruction.</note>
+      </notes>
+      <segment>
+        <source>Restart</source>
+      </segment>
+    </unit>
+    <unit id="backup.done_restart_suffix">
+      <notes>
+        <note category="context">Text after the literal tona-app code token in the post-restore restart instruction.</note>
+      </notes>
+      <segment>
+        <source>to load the restored workspace.</source>
+      </segment>
+    </unit>
+    <unit id="backup.restore_workspace_btn">
+      <notes>
+        <note category="context">Destructive confirmation button inside the backup restore dialog.</note>
+      </notes>
+      <segment>
+        <source>Restore workspace</source>
+      </segment>
+    </unit>
+    <unit id="backup.err_choose_file">
+      <notes>
+        <note category="context">Validation error when clicking Verify without selecting a backup file.</note>
+      </notes>
+      <segment>
+        <source>Choose a .zip or .tona-backup file first.</source>
+      </segment>
+    </unit>
+    <unit id="backup.err_verify">
+      <notes>
+        <note category="context">Fallback error message when backup archive verification fails.</note>
+      </notes>
+      <segment>
+        <source>Backup verification failed.</source>
+      </segment>
+    </unit>
+    <unit id="backup.sum_files">
+      <notes>
+        <note category="context">Contents summary in the verified backup panel. Preserve {count} and {size}.</note>
+      </notes>
+      <segment>
+        <source>{count} files ({size})</source>
+      </segment>
+    </unit>
+    <unit id="backup.sum_dbs_ok_one">
+      <notes>
+        <note category="context">Database check summary when 1 SQLite database passed integrity check. Preserve {count}.</note>
+      </notes>
+      <segment>
+        <source>{count} SQLite database passed integrity check</source>
+      </segment>
+    </unit>
+    <unit id="backup.sum_dbs_ok_other">
+      <notes>
+        <note category="context">Database check summary when multiple SQLite databases passed integrity check. Preserve {count}.</note>
+      </notes>
+      <segment>
+        <source>{count} SQLite databases passed integrity check</source>
+      </segment>
+    </unit>
+    <unit id="backup.sum_dbs_fail">
+      <notes>
+        <note category="context">Database check summary when SQLite integrity verification failed.</note>
+      </notes>
+      <segment>
+        <source>Integrity check failed</source>
+      </segment>
+    </unit>
+    <unit id="backup.format_encrypted">
+      <notes>
+        <note category="context">Format value in the verified backup summary for encrypted archives.</note>
+      </notes>
+      <segment>
+        <source>Encrypted (.tona-backup)</source>
+      </segment>
+    </unit>
+    <unit id="backup.format_unencrypted">
+      <notes>
+        <note category="context">Format value in the verified backup summary for unencrypted zip archives.</note>
+      </notes>
+      <segment>
+        <source>Unencrypted (.zip)</source>
+      </segment>
+    </unit>
+    <unit id="backup.done_files">
+      <notes>
+        <note category="context">Success summary after restoring files from a backup archive. Preserve {count}.</note>
+      </notes>
+      <segment>
+        <source>Restored {count} files.</source>
+      </segment>
+    </unit>
+    <unit id="backup.new_workspace">
+      <notes>
+        <note category="context">Fallback text for safety copy path when restoring into an empty new workspace.</note>
+      </notes>
+      <segment>
+        <source>(new workspace)</source>
+      </segment>
+    </unit>
+    <unit id="backup.err_restore">
+      <notes>
+        <note category="context">Fallback error message when restoring a workspace backup fails.</note>
+      </notes>
+      <segment>
+        <source>Workspace restore failed.</source>
+      </segment>
+    </unit>
+  </file>
+</xliff>

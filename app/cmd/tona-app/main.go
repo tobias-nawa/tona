@@ -251,6 +251,7 @@ func run(o options) error {
 		Port: o.port, Token: token, Engine: eng, Parser: parser, PDFRenderer: asPDFRenderer(parser),
 		ScheduleApprovals: schedApprovals, Control: ctl, Models: models, AgentDaemon: agentClient,
 		Notifier: osNotifier, WithClosedStores: rt.withClosedStores, Web: ui,
+		SettingsPath: filepath.Join(o.dataDir, "settings.json"),
 	}
 	rt.applyToConfig(&cfg)
 	applyNetConfig(&cfg, plan, pairStore)

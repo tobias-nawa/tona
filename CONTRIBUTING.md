@@ -49,6 +49,7 @@ with the missing details any time.
 | Fix a bug | Bug | a test that fails without the fix; PR template field `Change type: bugfix` with a prior-art search for the same failure |
 | Improve docs or tests | none for small ones, else Feature or change | PR template field `Change type: none`; links resolve, no weaker test |
 | Add a model | Propose a model | [docs/contribute/add-a-model.md](docs/contribute/add-a-model.md): admission criteria, onboarding checklist, lifecycle |
+| Translate the app UI | Feature or change | [docs/contribute/localization.md](docs/contribute/localization.md): XLIFF 2.0 catalog, native terminology, parity and WCAG checks |
 | New or tuned hardware | Backend proposal | [docs/contribute/optimize-for-your-hardware.md](docs/contribute/optimize-for-your-hardware.md): test conditions, measurements, a named owner |
 | Anything else | Feature or change | the problem first; shared code needs a before/after on the affected profiles |
 

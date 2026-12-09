@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Pieces of the notes screen that only build DOM nodes from data: the tree, the backlinks, the version list and the
 // journal. All text goes in with textContent.
+import { formatDateTime, t } from "./i18n.js";
 import { lockIcon } from "./scope.js";
 
 function el(tag, cls, text) {
@@ -16,7 +17,7 @@ function el(tag, cls, text) {
 }
 
 function when(iso) {
-  return new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  return formatDateTime(iso);
 }
 
 // treeNodes builds the nested list of pages: a triangle for pages with child pages, then the name. ui is
@@ -38,7 +39,7 @@ export function treeNodes(nodes, ui) {
     row.append(button);
     if (n.scope === "local") {
       const ic = lockIcon(true, "ic ic-xs pg-lock");
-      ic.setAttribute("aria-label", "This note only");
+      ic.setAttribute("aria-label", t("scope.note_only"));
       row.append(ic);
     }
     li.append(row);
