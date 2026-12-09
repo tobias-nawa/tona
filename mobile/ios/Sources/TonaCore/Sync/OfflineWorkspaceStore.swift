@@ -336,7 +336,7 @@ public actor OfflineWorkspaceStore {
     public func markDemoSynced(now: Date = Date()) throws {
         state.outbox = []
         state.pendingUploads = []
-        state.lastSyncAt = now
+        state.lastSyncDate = now
         try persist()
     }
 
