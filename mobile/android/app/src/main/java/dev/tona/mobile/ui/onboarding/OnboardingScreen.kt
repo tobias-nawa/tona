@@ -52,7 +52,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.tona.mobile.R
 import dev.tona.mobile.data.AppLanguage
-import dev.tona.mobile.data.DemoRepository
 import dev.tona.mobile.data.DiscoveredServer
 import dev.tona.mobile.data.TonaUiState
 import dev.tona.mobile.ui.TestTags
@@ -70,8 +69,8 @@ fun OnboardingScreen(
 ) {
     val colors = TonaTheme.colors
     var manualOpen by remember { mutableStateOf(false) }
-    var manualUrl by remember { mutableStateOf("http://192.168.1.50:8667") }
-    val servers = state.discoveredServers.ifEmpty { DemoRepository.demoDiscoveredServers }
+    var manualUrl by remember { mutableStateOf("") }
+    val servers = state.discoveredServers
 
     Box(
         modifier = Modifier
@@ -96,7 +95,9 @@ fun OnboardingScreen(
                 Spacer(Modifier.height(12.dp))
                 OnboardingErrorNotice(it)
             }
-            DiscoveredServersSection(servers = servers, onPairServer = onPairServer)
+            if (servers.isNotEmpty()) {
+                DiscoveredServersSection(servers = servers, onPairServer = onPairServer)
+            }
             if (manualOpen) {
                 Spacer(Modifier.height(12.dp))
                 ManualUrlCard(
@@ -181,11 +182,10 @@ private fun DiscoveredServersSection(
     Spacer(Modifier.height(24.dp))
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.Start,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(stringResource(R.string.discovered_on_lan), color = colors.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-        Text("_tona._tcp.", color = colors.faint, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
     }
     Spacer(Modifier.height(8.dp))
     HorizontalDivider(color = colors.lineSubtle)
