@@ -134,10 +134,7 @@ std::time_t time_of(const json& obj, const char* key) {
     return t;
 }
 
-bool known_platform(std::string_view p) {
-    return p == kPlatformLinux || p == kPlatformLinuxCuda || p == kPlatformMacos || p == kPlatformWindows ||
-           p == kPlatformWindowsCuda || p == kPlatformAny;
-}
+bool known_platform(std::string_view p) { return is_known_platform(p) || p == kPlatformAny; }
 
 ManifestFile file_of(const json& entry) {
     expect_keys(entry, {"asset", "path", "platform", "size", "sha256", "mode"}, "file entry");

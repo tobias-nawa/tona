@@ -24,8 +24,8 @@ struct ReleaseSources {
     ModelSource models;
 };
 
-// Release manifest platform for this machine and settings: on Windows, picks windows-x86_64-cuda when a supported
-// NVIDIA GPU is present (unless the CPU backend was asked for) and windows-x86_64 otherwise.
+// Release manifest platform for this machine and settings: on Windows, picks windows-x86_64-hip for supported AMD
+// RDNA3/RDNA4 GPUs, windows-x86_64-cuda for supported NVIDIA GPUs, and windows-x86_64 otherwise.
 std::string release_platform(const Hardware& h, const Settings& s);
 
 std::vector<Step> plan_release_steps(const Hardware& h, const Settings& s, const Target& t, const ReleaseSources& src);

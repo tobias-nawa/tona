@@ -11,6 +11,7 @@
 #include "core/context_plan.h"
 #include "core/describe.h"
 #include "core/flow.h"
+#include "core/hw/hw_amd.h"
 #include "core/model_memory.h"
 #include "core/module.h"
 #include "core/pkgs.h"
@@ -55,20 +56,6 @@ constexpr double RAM_OVERHEAD_GB = 6.4;
 // RAM left for experts on the reference PC: 58 GB limit, 7.4 GB KV (2 conversations at 256K), the overhead above
 constexpr double REFERENCE_RAM_FOR_EXPERTS_GB = 44;
 
-// GPUs of this backend by PCI device id: GB/s the GPU reads its memory at and compute units. 0x7590 is the RX 9060 XT,
-// 16 GB and 8 GB with the same chip: 315 GB/s measured of 320 GB/s peak (research/measurements/2026-10-22-micro),
-// 32 CUs. A gfx1200 card not in this table gets no estimate.
-struct GpuSpec {
-    uint32_t pci_device;
-    double gbs, units;
-};
-constexpr GpuSpec GPUS[] = {
-    {0x7590, 315, 32},  // RX 9060 XT (gfx1200, measured 315 GB/s, 32 CUs)
-    {0x7550, 640, 64},  // RX 9070 / 9070 XT (gfx1201, 640 GB/s GDDR6, 64 CUs)
-    {0x7551, 640, 64},  // Radeon AI PRO R9700 (gfx1201, 640 GB/s GDDR6, 64 CUs)
-    {0x747e, 624, 60},  // RX 7800 XT (gfx1101, 624 GB/s GDDR6, 60 CUs)
-    {0x7470, 432, 54},  // RX 7700 XT (gfx1101, 432 GB/s GDDR6, 54 CUs)
-};
 constexpr double REFERENCE_VRAM_GB = 15;  // the 16 GB card's size class
 constexpr double REFERENCE_RAM_GBS = 72;  // docs/backends/hip-rx9060xt.md: 72 GB/s read, both CCDs
 // The reference PC's drive in the unit of the setup's probe (DiskSpeed::seq_mb_s, sequential 1 MiB reads, which this
@@ -141,14 +128,13 @@ double pin_all_gb(const std::string& model) {
 
 double kv_gb(const Settings& s) { return s.ctx * KV_BYTES_PER_POS * s.seqs / GB; }
 
-const GpuSpec* gpu_spec(const Gpu* g) {
+const AmdGpuSpec* gpu_spec(const Gpu* g) {
     if (!g) return nullptr;
-    for (const GpuSpec& x : GPUS)
-        if (x.pci_device == g->pci_device) return &x;
+    if (const AmdGpuSpec* s = find_amd_gpu_spec(g->pci_device)) return s;
     if (g->pci_device == 0) {
-        if (g->arch == "gfx1200") return &GPUS[0];
-        if (g->arch == "gfx1201") return &GPUS[1];
-        if (g->arch == "gfx1101") return &GPUS[3];
+        if (g->arch == "gfx1200") return &kAmdGpuSpecs[0];
+        if (g->arch == "gfx1201") return &kAmdGpuSpecs[1];
+        if (g->arch == "gfx1101") return &kAmdGpuSpecs[3];
     }
     return nullptr;
 }
@@ -156,7 +142,7 @@ const GpuSpec* gpu_spec(const Gpu* g) {
 // What the speed model reads from this machine under these settings (speed.h)
 Machine machine_of(const Hardware& h, const Settings& s, const Gpu* g, const std::string& model) {
     Machine m;
-    if (const GpuSpec* spec = gpu_spec(g)) m.gpu_gbs = spec->gbs, m.units = spec->units;
+    if (const AmdGpuSpec* spec = gpu_spec(g)) m.gpu_gbs = spec->gbs, m.units = spec->units;
     const auto& mem = model_memory_of(model);
     m.fast_gb = std::max(0.0, s.vram_gb - mem.vram_base_gb - (s.seqs - 1) * VRAM_SEQ_GB);
     m.ram_gb = std::max(0.0, s.ram_gb - kv_gb(s) - RAM_OVERHEAD_GB);
@@ -185,12 +171,12 @@ Anchor reference_anchor(const offer::ModelCard& card, const offer::Rate& r, cons
     return a;
 }
 
-// Same GPU and memory size, as much RAM as the reference and within 20 % of its bandwidth (an unknown bandwidth
+// Same GPU and memory size, as much RAM as the reference and within 20% of its bandwidth (an unknown bandwidth
 // widens the range instead)
 bool reference_class(const Hardware& h, const Gpu& g) {
     const bool ram_bw = h.ram_gbs <= 0 || (h.ram_gbs > 0.8 * REFERENCE_RAM_GBS && h.ram_gbs < 1.25 * REFERENCE_RAM_GBS);
-    return g.pci_device == GPUS[0].pci_device && g.vram_total / GB > REFERENCE_VRAM_GB && h.ram_total > 60 * GB &&
-           ram_bw;
+    return g.pci_device == kAmdGpuSpecs[0].pci_device && g.vram_total / GB > REFERENCE_VRAM_GB &&
+           h.ram_total > 60 * GB && ram_bw;
 }
 
 bool supported_hip_arch(const std::string& arch) { return arch == "gfx1200" || arch == "gfx1201" || arch == "gfx1101"; }
@@ -218,6 +204,7 @@ public:
     std::string title() const override { return "AMD RDNA3/RDNA4 (gfx1101/gfx1200/gfx1201), HIP"; }
 
     const Gpu* pick(const Hardware& h) const override {
+        if (h.os != "linux" && h.os != "windows") return nullptr;
         const Gpu* best = nullptr;
         for (const Gpu& g : h.gpus)
             if (g.vendor == "AMD" && supported_hip_arch(g.arch) && !g.integrated &&
@@ -238,6 +225,8 @@ public:
         s.seqs = s.ram_gb >= 24 ? 2 : 1;
         s.ctx = auto_context(s);
         s.prompt_cache_gb = h.disk_free > 150 * GB ? 16 : 4;
+        // Linux adds ~/.local/bin to the shell profile; Windows has none (the user adds current/bin to PATH)
+        s.shell = h.os == "linux";
         return s;
     }
 

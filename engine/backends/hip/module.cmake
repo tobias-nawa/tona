@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # HIP backend (backends/hip/): the library tona_gpu, its tools (tona-hip-*) and GPU tests. Only with the toolchain
 # active (source toolchain/env.sh). The programs that link it are in apps/module.cmake.
-if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
+if(TONA_USE_HIP)
     set(CMAKE_HIP_COMPILER $ENV{TONA_HIPCXX})
     set(CMAKE_HIP_ARCHITECTURES ${TONA_HIP_ARCHS})
     if(WIN32)
@@ -206,9 +206,12 @@ if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
     set_property(GLOBAL APPEND PROPERTY TONA_REGISTERED_BACKENDS tona::gpu)
     set_property(GLOBAL APPEND PROPERTY TONA_BACKEND_LIBS tona_gpu)
     tona_openmp_for_pragmas(tona_gpu)
-    # The HIP link of the executables needs the OpenMP runtime of the toolchain: find_package(OpenMP) names the one of the
-    # system compiler, and the host code of the HIP sources now calls __kmpc_*
-    target_link_options(tona_gpu PUBLIC $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
+    # The HIP link of the executables needs the OpenMP runtime of the toolchain on Linux: find_package(OpenMP) names
+    # the system compiler's, and HIP host code calls __kmpc_*. On Windows, OpenMP::OpenMP_CXX supplies the pinned
+    # upstream libomp.lib so amdclang++ never pulls in MSVC's non-redistributable libomp140.x86_64.dll.
+    if(NOT WIN32)
+        target_link_options(tona_gpu PUBLIC $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
+    endif()
     # Register cap of the matvec chain (amdgpu_waves_per_eu), measured in research/measurements/2026-10-23-megakernel
     set(TONA_CHAIN_WAVES 8 CACHE STRING "Waves per SIMD for k_chain_* and k_mega (measurements/2026-10-23-megakernel)")
     target_compile_definitions(tona_gpu PRIVATE CHAIN_WAVES=${TONA_CHAIN_WAVES})
@@ -227,13 +230,15 @@ if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
     target_link_libraries(tona-hip-gen PRIVATE tona_gpu tona_cpu)
     set_source_files_properties(${TONA_SERVER_SOURCES} PROPERTIES LANGUAGE HIP)
     tona_openmp_for_pragmas(test_lilicorr)
-    target_link_options(test_lilicorr PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
     tona_openmp_for_pragmas(test_preempt)
-    target_link_options(test_preempt PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
     tona_openmp_for_pragmas(test_watermark_gen)
-    target_link_options(test_watermark_gen PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
     tona_openmp_for_pragmas(test_kv_pool)
-    target_link_options(test_kv_pool PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
+    if(NOT WIN32)
+        target_link_options(test_lilicorr PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
+        target_link_options(test_preempt PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
+        target_link_options(test_watermark_gen PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
+        target_link_options(test_kv_pool PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
+    endif()
     # N2c of Bolt: every block of the GPU program against the oracle's trace (needs the model and the GPU)
     add_executable(tona-hip-layers ${CMAKE_CURRENT_LIST_DIR}/tools/tona_hip_layers.cpp)
     set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/tools/tona_hip_layers.cpp PROPERTIES LANGUAGE HIP)

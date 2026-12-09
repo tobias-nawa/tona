@@ -44,10 +44,21 @@ def test_names_are_read_in_order_without_repeats():
 
 def test_system_driver_and_openmp_dlls_pass():
     assert ri.refused(DUMPBIN) == []
+    assert ri.refused(DUMPBIN + "\n    amdhip64_7.dll\n") == []
 
 
 @pytest.mark.parametrize(
-    "name", ["cudart64_13.dll", "cublasLt64_13.dll", "msvcp140.dll", "vcruntime140.dll", "libssl-3-x64.dll"]
+    "name",
+    [
+        "cudart64_13.dll",
+        "cublasLt64_13.dll",
+        "amd_comgr0702.dll",
+        "hiprtc0702.dll",
+        "libomp140.x86_64.dll",
+        "msvcp140.dll",
+        "vcruntime140.dll",
+        "libssl-3-x64.dll",
+    ],
 )
 def test_other_files_fail(name):
     assert ri.refused(DUMPBIN + f"\n    {name}\n") == [name.lower()]
@@ -68,3 +79,7 @@ def test_main_refuses_empty_input_and_unknown_dlls(monkeypatch, capsys):
     assert "evil.dll" in capsys.readouterr().err
     monkeypatch.setattr("sys.stdin", io.StringIO(DUMPBIN))
     assert ri.main(["x", "tona.exe"]) == 0
+    monkeypatch.setattr("sys.stdin", io.StringIO(DUMPBIN + "\n    libomp.dll\n"))
+    assert ri.main(["x", "tona-server.exe"]) == 1
+    monkeypatch.setattr("sys.stdin", io.StringIO(DUMPBIN + "\n    libomp.dll\n"))
+    assert ri.main(["x", "--allow-dll", "libomp.dll", "tona-server.exe"]) == 0

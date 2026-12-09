@@ -1,13 +1,14 @@
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
-# The Windows build environment of the CI jobs that build with MSVC (tests.yml: engine-windows, engine-windows-cuda,
-# release-build-windows; release.yml: build-windows): MSVC (vcvars64) and OpenSSL put into the environment of the following
-# steps through GITHUB_ENV and GITHUB_PATH, and with -Cuda the pinned CUDA toolkit 13.5.0. One place for the pins.
+# The Windows build environment of the CI jobs that build with MSVC or Clang HIP (tests.yml: engine-windows,
+# engine-windows-cuda, release-build-windows; release.yml: build-windows, build-windows-hip): MSVC (vcvars64) and
+# OpenSSL put into the environment of the following steps through GITHUB_ENV and GITHUB_PATH, with -Cuda the pinned
+# CUDA toolkit 13.5.0, and with -Hip the pinned AMD ROCm 7.2.1 core SDK wheel. One place for the pins.
 #
-#   pwsh scripts/ci-windows-toolchain.ps1 [-Cuda] [-NoOpenSSL]
+#   pwsh scripts/ci-windows-toolchain.ps1 [-Cuda] [-Hip] [-NoOpenSSL]
 #
 # -NoOpenSSL: the release jobs build OpenSSL from the pinned tarball (scripts/ci-openssl-windows.sh) instead.
-param([switch]$Cuda, [switch]$NoOpenSSL)
+param([switch]$Cuda, [switch]$Hip, [switch]$NoOpenSSL)
 $ErrorActionPreference = 'Stop'
 $env:CUDA_REDIST = 'https://developer.download.nvidia.com/compute/cuda/redist'
 
@@ -107,4 +108,30 @@ if ($Cuda) {
   (Join-Path $root 'bin') | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
   Get-ChildItem $root | Format-Table Name -AutoSize
   & (Join-Path $root 'bin\nvcc.exe') --version
+}
+
+if ($Hip) {
+  $ErrorActionPreference = 'Stop'
+  # Official AMD ROCm 7.2.1 Windows core wheel (includes Clang 22 HIP compiler, headers, bitcode, amdhip64.lib).
+  # Build-only SDK (not shipped); end users rely on amdhip64_7.dll from the AMD Radeon Windows display driver.
+  $whlUrl = 'https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/rocm_sdk_core-7.2.1-py3-none-win_amd64.whl'
+  $whlSha = 'f68989d48df71cbfc3cb68bf705dc37c0f56e9666feddb59a1a0f5ff7539fe1c'
+  $root = Join-Path $env:RUNNER_TEMP 'rocm-7.2.1'
+  $dl = Join-Path $env:RUNNER_TEMP 'rocm-dl'
+  New-Item -ItemType Directory -Force -Path $root, $dl | Out-Null
+  $whl = Join-Path $dl 'rocm_sdk_core-7.2.1-py3-none-win_amd64.whl'
+  & curl.exe -fsSL --retry 3 --connect-timeout 30 --max-time 600 -o $whl $whlUrl
+  if ($LASTEXITCODE -ne 0) { throw "curl failed downloading $whlUrl ($LASTEXITCODE)" }
+  $got = (Get-FileHash -Algorithm SHA256 -Path $whl).Hash
+  if ($got -ine $whlSha) { throw "sha256 mismatch for rocm_sdk_core-7.2.1: $got" }
+  & tar.exe -xf $whl -C $root
+  if ($LASTEXITCODE -ne 0) { throw "tar failed extracting $whl ($LASTEXITCODE)" }
+  $rocmPath = Join-Path $root '_rocm_sdk_core'
+  $hipCxx = Join-Path $rocmPath 'lib\llvm\bin\amdclang++.exe'
+  if (-not (Test-Path $hipCxx)) { throw "amdclang++.exe not found at $hipCxx" }
+  "ROCM_PATH=$rocmPath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+  "TONA_HIPCXX=$hipCxx" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+  (Join-Path $rocmPath 'bin') | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+  (Join-Path $rocmPath 'lib\llvm\bin') | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+  & $hipCxx --version
 }

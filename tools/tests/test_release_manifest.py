@@ -222,6 +222,7 @@ def test_merge_refuses_builds_that_disagree(tmp_path):
 
 
 WINDOWS = "windows-x86_64-cuda"
+WINDOWS_HIP = "windows-x86_64-hip"
 LINUX_CUDA = "linux-x86_64-cuda"
 
 
@@ -271,24 +272,45 @@ def test_windows_build_without_the_exe_server_is_refused(tmp_path):
         windows_part(tmp_path, server_path="bin/tona-server")
 
 
+def windows_hip_part(root: Path, server_path: str = "bin/tona-server.exe") -> Path:
+    assets = root / "win-hip"
+    assets.mkdir()
+    files = {"win-hip-tona-server.exe": server_path, "win-hip-tona.exe": "bin/tona.exe"}
+    specs = []
+    for asset, path in files.items():
+        (assets / asset).write_bytes(asset.encode())
+        specs += ["--file", f"{asset}:{path}:0755:{WINDOWS_HIP}"]
+    out = root / "win-hip.json"
+    run(create_args(assets, out, specs))
+    return out
+
+
 def test_merge_joins_all_four_platforms(tmp_path):
     parts = [
         part(tmp_path, "linux", LINUX),
         linux_cuda_part(tmp_path),
         part(tmp_path, "mac", MACOS),
         windows_part(tmp_path),
+        windows_hip_part(tmp_path),
     ]
     merged = tmp_path / "merged.json"
     run(["merge", "--output", str(merged), *[a for p in parts for a in ("--manifest", str(p))]])
     manifest = json.loads(merged.read_text())
-    assert {f["platform"] for f in manifest["files"]} == {LINUX, LINUX_CUDA, MACOS, WINDOWS}
+    assert {f["platform"] for f in manifest["files"]} == {LINUX, LINUX_CUDA, MACOS, WINDOWS, WINDOWS_HIP}
     rm.validate(manifest)
 
 
 def test_windows_release_names_its_server_with_the_extension(tmp_path):
     assets = tmp_path / "assets"
     assets.mkdir()
-    for name in ("cpu-server.exe", "cpu-tona.exe", "cuda-server.exe", "cuda-tona.exe"):
+    for name in (
+        "cpu-server.exe",
+        "cpu-tona.exe",
+        "cuda-server.exe",
+        "cuda-tona.exe",
+        "hip-server.exe",
+        "hip-tona.exe",
+    ):
         (assets / name).write_bytes(f"windows {name}\n".encode())
     ok = [
         "--file",
@@ -299,11 +321,19 @@ def test_windows_release_names_its_server_with_the_extension(tmp_path):
         "cuda-server.exe:bin/tona-server.exe:0755:windows-x86_64-cuda",
         "--file",
         "cuda-tona.exe:bin/tona.exe:0755:windows-x86_64-cuda",
+        "--file",
+        "hip-server.exe:bin/tona-server.exe:0755:windows-x86_64-hip",
+        "--file",
+        "hip-tona.exe:bin/tona.exe:0755:windows-x86_64-hip",
     ]
     out = tmp_path / "manifest.json"
     run(create_args(assets, out, ok))
-    assert {f["platform"] for f in json.loads(out.read_text())["files"]} == {"windows-x86_64", "windows-x86_64-cuda"}
-    for platform in ("windows-x86_64", "windows-x86_64-cuda"):
+    assert {f["platform"] for f in json.loads(out.read_text())["files"]} == {
+        "windows-x86_64",
+        "windows-x86_64-cuda",
+        "windows-x86_64-hip",
+    }
+    for platform in ("windows-x86_64", "windows-x86_64-cuda", "windows-x86_64-hip"):
         wrong = ["--file", f"cpu-server.exe:bin/tona-server:0755:{platform}"]
         with pytest.raises(rm.ManifestError, match=r"bin/tona-server\.exe"):
             run(create_args(assets, out, wrong))

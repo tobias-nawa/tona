@@ -12,6 +12,7 @@
 #include <sstream>
 #include <thread>
 
+#include "core/hw/hw_amd.h"
 #include "core/hw/hw_nvidia.h"
 #include "core/hw/hw_rocm.h"
 #include "core/parse.h"
@@ -29,9 +30,9 @@ using parse::num;
 
 // names of known cards (PCI device id); for others only vendor and id are shown
 std::string gpu_name(uint32_t vendor, uint32_t device) {
-    if (vendor == 0x1002 && device == 0x7590) return "Radeon RX 9060 XT";
-    if (vendor == 0x1002 && device == 0x7550) return "Radeon RX 9070 / 9070 XT";
-    if (vendor == 0x1002 && device == 0x7551) return "Radeon AI PRO R9700";
+    if (vendor == 0x1002) {
+        if (const AmdGpuSpec* spec = find_amd_gpu_spec(device)) return spec->name;
+    }
     return {};
 }
 

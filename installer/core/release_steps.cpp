@@ -435,15 +435,21 @@ std::string linux_release_platform(const Hardware& h, const Settings& s) {
     return std::string(update::kPlatformLinux);
 }
 
+std::string windows_release_platform(const Hardware& h, const Settings& s) {
+    if (s.backend == "cpu") return std::string(update::kPlatformWindows);
+    if (s.backend == "hip" || s.backend == "hip-gfx1200") return std::string(update::kPlatformWindowsHip);
+    if (s.backend == "cuda") return std::string(update::kPlatformWindowsCuda);
+    if (const Module* m = find_module(h)) {
+        if (m->name() == "hip-gfx1200") return std::string(update::kPlatformWindowsHip);
+        if (m->name() == "cuda") return std::string(update::kPlatformWindowsCuda);
+    }
+    return std::string(update::kPlatformWindows);
+}
+
 }  // namespace
 
 std::string release_platform(const Hardware& h, const Settings& s) {
-    if (h.os == "windows") {
-        if (s.backend == "cpu") return std::string(update::kPlatformWindows);
-        if (s.backend == "cuda" || cuda_nvidia_module().pick(h) != nullptr)
-            return std::string(update::kPlatformWindowsCuda);
-        return std::string(update::kPlatformWindows);
-    }
+    if (h.os == "windows") return windows_release_platform(h, s);
     if (h.os == "macos") return std::string(update::kPlatformMacos);
     if (h.os == "linux") return linux_release_platform(h, s);
     return std::string(update::kPlatform);
