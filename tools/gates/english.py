@@ -43,6 +43,8 @@ GERMAN_OK_PATHS = (
     "scripts/effort_tasks.py",
     "scripts/make_prose_corpus.py",
     "tools/coactivation_drive.py",
+    "mobile/android/app/src/main/res/values-de/",
+    "mobile/android/fastlane/metadata/android/de-DE/",
 )
 # This file holds the patterns it searches for.
 SELF_FILES = {"tools/gates/english.py"}

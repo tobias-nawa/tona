@@ -1,0 +1,192 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+
+package dev.tona.mobile.ui.notes
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.tona.mobile.R
+import dev.tona.mobile.data.NoteItem
+import dev.tona.mobile.data.TonaAppViewModel
+import dev.tona.mobile.ui.theme.TonaTheme
+import kotlin.math.roundToInt
+
+@Composable
+fun NoteDetailScreen(
+    note: NoteItem,
+    showBack: Boolean,
+    viewModel: TonaAppViewModel,
+    modifier: Modifier = Modifier,
+) {
+    val colors = TonaTheme.colors
+    var showHistory by remember(note.id) { mutableStateOf(false) }
+    var editing by remember(note.id) { mutableStateOf(false) }
+    val maxIdx = (note.versions.size - 1).coerceAtLeast(0)
+    var versionIdx by remember(note.id, note.versions.size) { mutableIntStateOf(maxIdx) }
+    val currentVersion = note.versions.getOrNull(versionIdx.coerceIn(0, maxIdx))
+    var draftBody by remember(note.id, versionIdx, currentVersion?.body) {
+        mutableStateOf(currentVersion?.body.orEmpty())
+    }
+    LaunchedEffect(currentVersion?.body) {
+        if (!editing) draftBody = currentVersion?.body.orEmpty()
+    }
+
+    Column(modifier = modifier.fillMaxSize().background(colors.sheet)) {
+        NoteDetailTopBar(
+            showBack = showBack,
+            showHistory = showHistory,
+            editing = editing,
+            onBack = { viewModel.openNote(null) },
+            onToggleHistory = { showHistory = !showHistory },
+            onToggleEdit = {
+                if (editing) viewModel.saveNoteBody(note.id, versionIdx, draftBody)
+                editing = !editing
+            },
+        )
+        HorizontalDivider(color = colors.lineSubtle)
+        if (showHistory && note.versions.size > 1) {
+            NoteVersionBar(
+                label = currentVersion?.label.orEmpty(),
+                versionIdx = versionIdx,
+                maxIdx = maxIdx,
+                onSelect = { versionIdx = it },
+            )
+            HorizontalDivider(color = colors.lineSubtle)
+        }
+        NoteBodyPane(
+            title = note.title,
+            body = draftBody,
+            editing = editing,
+            onBodyChange = { draftBody = it },
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun NoteDetailTopBar(
+    showBack: Boolean,
+    showHistory: Boolean,
+    editing: Boolean,
+    onBack: () -> Unit,
+    onToggleHistory: () -> Unit,
+    onToggleEdit: () -> Unit,
+) {
+    val colors = TonaTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (showBack) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back), tint = colors.ink)
+            }
+        } else {
+            Spacer(Modifier.size(8.dp))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onToggleHistory) {
+                Text(stringResource(R.string.version_history), color = if (showHistory) colors.accent else colors.inkSoft)
+            }
+            TextButton(onClick = onToggleEdit) {
+                Text(stringResource(if (editing) R.string.done else R.string.edit), color = colors.accent, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun NoteVersionBar(
+    label: String,
+    versionIdx: Int,
+    maxIdx: Int,
+    onSelect: (Int) -> Unit,
+) {
+    val colors = TonaTheme.colors
+    Column(modifier = Modifier.fillMaxWidth().background(colors.subpane).padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(stringResource(R.string.version_history), color = colors.muted, fontSize = 12.sp)
+            Text(label, color = colors.accent, fontFamily = FontFamily.Monospace, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Slider(
+            value = versionIdx.toFloat(),
+            onValueChange = { onSelect(it.roundToInt().coerceIn(0, maxIdx)) },
+            valueRange = 0f..maxIdx.toFloat(),
+            steps = (maxIdx - 1).coerceAtLeast(0),
+            colors = SliderDefaults.colors(thumbColor = colors.accent, activeTrackColor = colors.accent, inactiveTrackColor = colors.lineStrong),
+        )
+    }
+}
+
+@Composable
+private fun NoteBodyPane(
+    title: String,
+    body: String,
+    editing: Boolean,
+    onBodyChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = TonaTheme.colors
+    Column(
+        modifier = modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Text(title, color = colors.ink, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.4).sp)
+        if (editing) {
+            BasicTextField(
+                value = body,
+                onValueChange = onBodyChange,
+                textStyle = TextStyle(color = colors.ink, fontFamily = FontFamily.Monospace, fontSize = 13.5.sp, lineHeight = 22.sp),
+                cursorBrush = SolidColor(colors.accent),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(colors.subpane)
+                    .border(1.dp, colors.lineStrong, RoundedCornerShape(8.dp))
+                    .padding(12.dp),
+            )
+        } else {
+            Text(body, color = colors.inkBody, fontSize = 14.5.sp, lineHeight = 24.sp)
+        }
+    }
+}

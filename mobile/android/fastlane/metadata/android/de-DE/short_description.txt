@@ -1,0 +1,1 @@
+Lokaler KI-Begleiter für Chat, Dokumente, Notizen und Aufgaben im eigenen Netz.

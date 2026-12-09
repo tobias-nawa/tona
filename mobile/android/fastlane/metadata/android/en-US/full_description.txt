@@ -1,0 +1,5 @@
+tona is the open-source Android companion for your local tona server.
+
+Connect over your local network or private HTTPS tunnel with a short-lived QR code. Chat with your local models, view charts and calculator widgets on Canvas, dictate voice notes over LAN HTTP, scan receipts and PDFs with CameraX, share files from other apps directly into your Documents archive, manage Todos, and browse versioned Notes.
+
+Built with 100% open-source libraries (zero Google Play Services, zero Firebase, zero tracking). Includes an offline demo mode to explore the interface before connecting a server.

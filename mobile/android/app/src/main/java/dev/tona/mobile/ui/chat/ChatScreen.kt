@@ -1,0 +1,272 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+
+package dev.tona.mobile.ui.chat
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ViewSidebar
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.tona.mobile.R
+import dev.tona.mobile.data.ModelOption
+import dev.tona.mobile.data.TonaUiState
+import dev.tona.mobile.ui.components.TonaMark
+import dev.tona.mobile.ui.theme.TonaTheme
+
+data class ChatCallbacks(
+    val onOpenChatsDrawer: () -> Unit,
+    val onSelectModel: (ModelOption) -> Unit,
+    val onToggleCanvas: () -> Unit,
+    val onSendMessage: (String) -> Unit,
+    val onOpenDocument: (String) -> Unit,
+    val onOpenVoiceSheet: () -> Unit,
+    val onOpenDocScanner: () -> Unit,
+    val onBrowseFiles: () -> Unit,
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ChatScreen(
+    state: TonaUiState,
+    callbacks: ChatCallbacks,
+    modifier: Modifier = Modifier,
+) {
+    val colors = TonaTheme.colors
+    var inputText by remember { mutableStateOf("") }
+    var attachSheetOpen by remember { mutableStateOf(false) }
+    val activeChat = state.activeChat
+    val widgetCount = activeChat?.widgets?.size ?: 0
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(activeChat?.messages?.size) {
+        val count = activeChat?.messages?.size ?: 0
+        if (count > 0) listState.animateScrollToItem(count - 1)
+    }
+
+    Column(modifier = modifier.fillMaxSize().background(colors.sheet)) {
+        ChatTopBar(
+            state = state,
+            widgetCount = widgetCount,
+            onOpenDrawer = callbacks.onOpenChatsDrawer,
+            onSelectModel = callbacks.onSelectModel,
+            onToggleCanvas = callbacks.onToggleCanvas,
+        )
+        HorizontalDivider(color = colors.lineSubtle)
+
+        if (activeChat == null || activeChat.messages.isEmpty()) {
+            EmptyChatView(onSelectStarter = callbacks.onSendMessage, modifier = Modifier.weight(1f))
+        } else {
+            val lastAsstIdx = activeChat.messages.indexOfLast { it.role == "assistant" }
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                itemsIndexed(activeChat.messages, key = { _, m -> m.id }) { idx, msg ->
+                    if (msg.role == "user") {
+                        UserMessageBubble(msg.text)
+                    } else {
+                        AssistantMessageBlock(
+                            message = msg,
+                            widgetCount = if (idx == lastAsstIdx) widgetCount else 0,
+                            onOpenDocument = callbacks.onOpenDocument,
+                            onOpenCanvas = callbacks.onToggleCanvas,
+                        )
+                    }
+                }
+            }
+        }
+
+        ChatComposer(
+            value = inputText,
+            onValueChange = { inputText = it },
+            onAttach = { attachSheetOpen = true },
+            onVoice = callbacks.onOpenVoiceSheet,
+            onSend = {
+                if (inputText.isNotBlank()) {
+                    callbacks.onSendMessage(inputText)
+                    inputText = ""
+                }
+            },
+        )
+    }
+
+    if (attachSheetOpen) {
+        ModalBottomSheet(onDismissRequest = { attachSheetOpen = false }, containerColor = colors.sheet) {
+            AttachBottomSheetContent(
+                onScanDoc = { attachSheetOpen = false; callbacks.onOpenDocScanner() },
+                onBrowseFiles = { attachSheetOpen = false; callbacks.onBrowseFiles() },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChatTopBar(
+    state: TonaUiState,
+    widgetCount: Int,
+    onOpenDrawer: () -> Unit,
+    onSelectModel: (ModelOption) -> Unit,
+    onToggleCanvas: () -> Unit,
+) {
+    val colors = TonaTheme.colors
+    var modelMenuOpen by remember { mutableStateOf(false) }
+
+    Row(
+        modifier = Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+            IconButton(onClick = onOpenDrawer) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.ViewSidebar,
+                    contentDescription = stringResource(R.string.chats_title),
+                    tint = colors.inkSoft,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            ModelSelectorTrigger(
+                activeModel = state.activeModel,
+                models = state.models,
+                offlineDemo = state.offlineDemo,
+                expanded = modelMenuOpen,
+                onToggle = { modelMenuOpen = !modelMenuOpen },
+                onSelect = { modelMenuOpen = false; onSelectModel(it) },
+            )
+        }
+        CanvasToggleButton(widgetCount = widgetCount, canvasOpen = state.canvasOpen, onClick = onToggleCanvas)
+    }
+}
+
+@Composable
+private fun ModelSelectorTrigger(
+    activeModel: String,
+    models: List<ModelOption>,
+    offlineDemo: Boolean,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onSelect: (ModelOption) -> Unit,
+) {
+    val colors = TonaTheme.colors
+    Box {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(onClick = onToggle)
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TonaMark(height = 18.dp)
+            Text(
+                text = activeModel,
+                color = colors.ink,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (offlineDemo) {
+                Box(Modifier.size(7.dp).clip(CircleShape).background(colors.accent))
+            }
+            Icon(
+                imageVector = Icons.Outlined.KeyboardArrowDown,
+                contentDescription = null,
+                tint = colors.muted,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = onToggle, containerColor = colors.sheet) {
+            models.forEach { option ->
+                val selected = option.name == activeModel
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = option.name,
+                            color = colors.ink,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        )
+                    },
+                    trailingIcon = if (selected) {
+                        { Icon(Icons.Outlined.Check, null, tint = colors.accent, modifier = Modifier.size(16.dp)) }
+                    } else {
+                        null
+                    },
+                    onClick = { onSelect(option) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CanvasToggleButton(widgetCount: Int, canvasOpen: Boolean, onClick: () -> Unit) {
+    val colors = TonaTheme.colors
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (canvasOpen) colors.activeSoft else colors.sheet)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Outlined.ViewSidebar,
+            contentDescription = stringResource(R.string.canvas_title),
+            tint = colors.inkSoft,
+            modifier = Modifier.size(18.dp),
+        )
+        if (widgetCount > 0) {
+            Text(
+                text = widgetCount.toString(),
+                color = colors.neutralCue,
+                fontSize = 12.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+    }
+}

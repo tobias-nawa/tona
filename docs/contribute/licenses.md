@@ -108,3 +108,4 @@ Shipped in releases (with full license texts in `*-tona-LICENSES.txt` and `rocm-
 | azure/login, azure/artifact-signing-action | `.github/workflows/release.yml` (Windows Authenticode signing via OIDC) | MIT |
 | github/codeql-action | `.github/workflows/codeql.yml`, `scorecard.yml` | MIT |
 | ossf/scorecard-action | `.github/workflows/scorecard.yml` | Apache-2.0 |
+| Android companion FOSS stack (Android Gradle Plugin, Kotlin, AndroidX Core/AppCompat/Activity/Lifecycle/Navigation/Compose/Material3/CameraX/Biometric/Security-Crypto, ZXing `com.google.zxing:core`, OkHttp / OkHttp-SSE, kotlinx.serialization, kotlinx.coroutines, JUnit 4 test-only) | `mobile/android/gradle/libs.versions.toml` (native Android companion app, zero Google Play Services / Firebase / ML Kit) | Apache-2.0 (JUnit 4: EPL-1.0, test only) |

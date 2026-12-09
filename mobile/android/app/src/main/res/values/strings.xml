@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright the Tona contributors. -->
+<!-- SPDX-License-Identifier: MIT -->
+<resources>
+    <string name="app_name">tona</string>
+    <string name="share_activity_label">Save to tona</string>
+
+    <string name="tab_chat">Chat</string>
+    <string name="tab_todos">Todos</string>
+    <string name="tab_docs">Docs</string>
+    <string name="tab_notes">Notes</string>
+    <string name="tab_settings">Settings</string>
+
+    <string name="onboarding_welcome">Welcome to tona</string>
+    <string name="onboarding_subtitle">Connect to your local tona server on your network.</string>
+    <string name="scan_qr_code">Scan QR code</string>
+    <string name="discovered_on_lan">Discovered on local network</string>
+    <string name="enter_server_manually">Enter server URL manually</string>
+    <string name="try_offline_demo">Try offline demo</string>
+    <string name="connect">Connect</string>
+    <string name="server_url_placeholder">http://192.168.1.50:8667</string>
+
+    <string name="demo_banner">Offline demo mode · Sample data only</string>
+    <string name="connect_server">Connect server</string>
+
+    <string name="chats_title">Chats</string>
+    <string name="search_chats_placeholder">Search chats…</string>
+    <string name="new_chat">New chat</string>
+    <string name="today">Today</string>
+    <string name="upcoming">Upcoming</string>
+    <string name="lists">Lists</string>
+    <string name="earlier">Earlier</string>
+    <string name="no_matches">No matching items.</string>
+
+    <string name="empty_chat_title">Start a local chat</string>
+    <string name="empty_chat_subtitle">Ask across your documents, notes, and todos on your local server.</string>
+    <string name="starter_1">Summarize open invoices due this week</string>
+    <string name="starter_2">Check Helios-9 bolt torque and seal spec</string>
+    <string name="starter_3">List March AWS costs for Q1 tax</string>
+    <string name="chat_placeholder">Message tona…</string>
+    <string name="sources_label">Sources</string>
+    <string name="voice_dictation">Voice dictation</string>
+    <string name="attach_title">Add to chat</string>
+    <string name="attach_scan">Scan document with camera</string>
+    <string name="attach_browse">Browse documents</string>
+
+    <string name="canvas_title">Canvas</string>
+    <string name="canvas_empty">No widgets in this chat yet. Ask tona for a chart, calculation, or structured summary.</string>
+    <string name="canvas_added_one">Added 1 widget to Canvas</string>
+    <string name="canvas_added_many">Added %1$d widgets to Canvas</string>
+    <string name="widget_singular">1 widget</string>
+    <string name="widget_plural">%1$d widgets</string>
+    <string name="calc_placeholder">Enter expression…</string>
+    <string name="copy">Copy</string>
+
+    <string name="voice_listening">Listening</string>
+    <string name="voice_lan_caption">Native audio · works on LAN HTTP</string>
+    <string name="voice_sample_transcript">Summarize the Sonnenberg invoice and add a reminder for Friday.</string>
+
+    <string name="add_task_placeholder">Add a task…</string>
+    <string name="ask_task_placeholder">Ask about this task…</string>
+    <string name="ask_doc_placeholder">Ask about this document…</string>
+    <string name="source_label">Source</string>
+    <string name="steps_label">Steps</string>
+    <string name="add_step_placeholder">Add a step…</string>
+    <string name="due">Due</string>
+    <string name="reopen">Reopen</string>
+
+    <string name="documents_heading">Documents</string>
+    <string name="all_documents">All documents</string>
+    <string name="scan">Scan</string>
+    <string name="page_preview_title">Page 1 preview</string>
+    <string name="page_preview_subtitle">Tap to open pinch-zoom viewer</string>
+    <string name="summary">Summary</string>
+    <string name="extracted_line_items">Extracted line items</string>
+    <string name="no_summary_yet">No summary generated yet.</string>
+
+    <string name="notes_heading">Notes</string>
+    <string name="search_all_placeholder">Search chats, notes, documents…</string>
+    <string name="recent_notes">Recent notes</string>
+    <string name="version_history">Version history</string>
+    <string name="edit">Edit</string>
+
+    <string name="settings_heading">Settings</string>
+    <string name="settings_server">Server</string>
+    <string name="connected_lan">Connected via LAN</string>
+    <string name="connected_demo">Offline demo mode</string>
+    <string name="switch_server">Switch / Pair new server</string>
+    <string name="settings_security">Security</string>
+    <string name="biometric_unlock">Biometric unlock</string>
+    <string name="biometric_locked_title">tona is locked</string>
+    <string name="biometric_unlock_cta">Unlock</string>
+    <string name="biometric_prompt_subtitle">Confirm your identity to access your local server.</string>
+    <string name="sign_out_disconnect">Sign out &amp; disconnect</string>
+    <string name="sign_out_all_devices">Sign out all devices</string>
+    <string name="settings_preferences">Preferences</string>
+    <string name="language">Language</string>
+    <string name="appearance">Appearance</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+
+    <string name="qr_hint">Point at the QR code in tona desktop -> Settings -> Mobile</string>
+    <string name="camera_permission_needed">Camera permission is needed to scan QR codes and documents.</string>
+    <string name="scanner_edges_detected">Document edges detected</string>
+    <string name="scanner_auto_crop">Auto-crop: On</string>
+    <string name="scanner_cropped">Cropped</string>
+    <string name="scanner_auto_file">Auto-file destination</string>
+    <string name="retake">Retake</string>
+    <string name="save_to_tona">Save to tona</string>
+
+    <string name="share_filing_title">Auto-filing with local AI</string>
+    <string name="share_auto_folder_hint">Automatic folder via tona server</string>
+
+    <string name="back">Back</string>
+    <string name="cancel">Cancel</string>
+    <string name="close">Close</string>
+    <string name="done">Done</string>
+    <string name="send">Send</string>
+</resources>
