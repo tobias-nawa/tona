@@ -3895,6 +3895,123 @@
         <target>Alle Geräte abmelden</target>
       </segment>
     </unit>
+    <unit id="settings.paired_devices_label">
+      <notes>
+        <note category="context">Label for the list of persistently paired devices under Settings -&gt; Devices.</note>
+      </notes>
+      <segment>
+        <source>Paired devices</source>
+        <target>Gekoppelte Geräte</target>
+      </segment>
+    </unit>
+    <unit id="settings.paired_devices_desc">
+      <notes>
+        <note category="context">Description explaining that QR-paired devices stay signed in across restarts.</note>
+      </notes>
+      <segment>
+        <source>Devices paired via QR code stay signed in across restarts until removed.</source>
+        <target>Per QR-Code gekoppelte Geräte bleiben über Neustarts hinweg angemeldet, bis du sie entfernst.</target>
+      </segment>
+    </unit>
+    <unit id="settings.paired_devices_empty">
+      <notes>
+        <note category="context">Empty state message shown when no mobile or remote devices are paired.</note>
+      </notes>
+      <segment>
+        <source>No paired devices yet.</source>
+        <target>Noch keine gekoppelten Geräte.</target>
+      </segment>
+    </unit>
+    <unit id="settings.paired_device_default">
+      <notes>
+        <note category="context">Fallback name for a paired device without a custom name.</note>
+      </notes>
+      <segment>
+        <source>Paired device</source>
+        <target>Gekoppeltes Gerät</target>
+      </segment>
+    </unit>
+    <unit id="settings.device_current">
+      <notes>
+        <note category="context">Label identifying the currently active paired device. Keep {name}.</note>
+      </notes>
+      <segment>
+        <source>{name} (This device)</source>
+        <target>{name} (Dieses Gerät)</target>
+      </segment>
+    </unit>
+    <unit id="settings.device_platform_other">
+      <notes>
+        <note category="context">Generic platform label for a paired device that is not iOS, Android, or Web.</note>
+      </notes>
+      <segment>
+        <source>Device</source>
+        <target>Gerät</target>
+      </segment>
+    </unit>
+    <unit id="settings.device_recently_active">
+      <notes>
+        <note category="context">Fallback activity timestamp when a paired device has no parseable last-seen date.</note>
+      </notes>
+      <segment>
+        <source>Recently active</source>
+        <target>Kürzlich aktiv</target>
+      </segment>
+    </unit>
+    <unit id="settings.device_last_seen_now">
+      <notes>
+        <note category="context">Relative last-seen label for a paired device active within the last minute.</note>
+      </notes>
+      <segment>
+        <source>Last seen just now</source>
+        <target>Zuletzt aktiv: gerade eben</target>
+      </segment>
+    </unit>
+    <unit id="settings.device_last_seen_min">
+      <notes>
+        <note category="context">Relative last-seen label in minutes for a paired device. Keep {count}.</note>
+      </notes>
+      <segment>
+        <source>Last seen {count}m ago</source>
+        <target>Zuletzt aktiv: vor {count} Min.</target>
+      </segment>
+    </unit>
+    <unit id="settings.device_last_seen_hours">
+      <notes>
+        <note category="context">Relative last-seen label in hours for a paired device. Keep {count}.</note>
+      </notes>
+      <segment>
+        <source>Last seen {count}h ago</source>
+        <target>Zuletzt aktiv: vor {count} Std.</target>
+      </segment>
+    </unit>
+    <unit id="settings.device_last_seen_date">
+      <notes>
+        <note category="context">Calendar date last-seen label for a paired device. Keep {date}.</note>
+      </notes>
+      <segment>
+        <source>Last seen {date}</source>
+        <target>Zuletzt aktiv: {date}</target>
+      </segment>
+    </unit>
+    <unit id="settings.remove_device">
+      <notes>
+        <note category="context">Button label to revoke and remove one paired device.</note>
+      </notes>
+      <segment>
+        <source>Remove</source>
+        <target>Entfernen</target>
+      </segment>
+    </unit>
+    <unit id="settings.remove_device_aria">
+      <notes>
+        <note category="context">Accessible label for removing one named paired device. Keep {name}.</note>
+      </notes>
+      <segment>
+        <source>Remove {name}</source>
+        <target>{name} entfernen</target>
+      </segment>
+    </unit>
     <unit id="settings.sessions_one">
       <notes>
         <note category="context">Header count when 1 session is active.</note>
@@ -4226,6 +4343,15 @@
       <segment>
         <source>Could not sign out all devices.</source>
         <target>Alle Geräte konnten nicht abgemeldet werden.</target>
+      </segment>
+    </unit>
+    <unit id="error.remove_device">
+      <notes>
+        <note category="context">Error shown when revoking a single paired device fails.</note>
+      </notes>
+      <segment>
+        <source>Could not remove paired device.</source>
+        <target>Gekoppeltes Gerät konnte nicht entfernt werden.</target>
       </segment>
     </unit>
     <unit id="error.load_licenses">
