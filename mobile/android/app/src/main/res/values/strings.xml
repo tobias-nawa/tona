@@ -54,9 +54,9 @@
 
     <string name="empty_chat_title">Start a local chat</string>
     <string name="empty_chat_subtitle">Ask across your documents, notes, and todos on your local server.</string>
-    <string name="starter_1">Summarize open invoices due this week</string>
-    <string name="starter_2">Check Helios-9 bolt torque and seal spec</string>
-    <string name="starter_3">List March AWS costs for Q1 tax</string>
+    <string name="starter_1">Summarize my recent documents</string>
+    <string name="starter_2">List open tasks due this week</string>
+    <string name="starter_3">Search my notes for key decisions</string>
     <string name="chat_placeholder">Message tona…</string>
     <string name="sources_label">Sources</string>
     <string name="voice_dictation">Voice dictation</string>

@@ -29,6 +29,7 @@ data class SyncOperation(
     val kind: String,
     @SerialName("entity_id") val entityId: String,
     @SerialName("ts_ms") val timestampMs: Long,
+    @SerialName("base_rev") val baseRev: Long = 0L,
     val payload: JsonObject = JsonObject(emptyMap()),
 )
 

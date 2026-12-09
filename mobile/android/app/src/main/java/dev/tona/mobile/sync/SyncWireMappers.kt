@@ -4,6 +4,7 @@
 package dev.tona.mobile.sync
 
 import dev.tona.mobile.data.TonaJsonMappers
+import java.time.Instant
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
@@ -26,7 +27,8 @@ internal object SyncWireMappers {
                             put("op_id", op.opId)
                             put("kind", op.kind)
                             put("entity_id", op.entityId)
-                            put("ts_ms", op.timestampMs)
+                            put("client_ts", Instant.ofEpochMilli(op.timestampMs).toString())
+                            put("base_rev", op.baseRev)
                             put("payload", op.payload)
                         },
                     )
@@ -44,8 +46,11 @@ internal object SyncWireMappers {
             SyncPushOpResult(
                 opId = opId,
                 status = status,
-                rev = obj.long("rev", 0L),
-                conflictCopyPath = obj.str("conflict_copy").ifBlank { obj.str("conflict_copy_path") }.ifBlank { null },
+                rev = obj.long("note_rev", obj.long("rev", 0L)),
+                conflictCopyPath = obj.str("conflict_path")
+                    .ifBlank { obj.str("conflict_copy") }
+                    .ifBlank { obj.str("conflict_copy_path") }
+                    .ifBlank { null },
                 error = obj.str("error").ifBlank { null },
             )
         }
@@ -66,14 +71,15 @@ internal object SyncWireMappers {
         if (obj == null) return null
         val id = obj.str("id").ifBlank { return null }
         val clocks = (obj["field_clocks"] as? JsonObject).orEmpty().mapNotNull { (k, v) ->
-            val ts = runCatching { v.jsonPrimitive.longOrNull }.getOrNull() ?: return@mapNotNull null
+            val ts = parseTimestampMs(v.jsonPrimitive.contentOrNull, v.jsonPrimitive.longOrNull) ?: return@mapNotNull null
             k to ts
         }.toMap()
         val steps = (obj["subtasks"] as? JsonArray).orEmpty().mapNotNull { st ->
             val so = st as? JsonObject ?: return@mapNotNull null
-            CachedTodoStep(text = so.str("title").ifBlank { so.str("text") }, done = so.bool("done"))
+            CachedTodoStep(text = so.str("text").ifBlank { so.str("title") }, done = so.bool("done"))
         }
-        val deletedAt = obj["deleted_at"]?.jsonPrimitive?.longOrNull
+        val deletedEl = obj["deleted_at"]?.jsonPrimitive
+        val deletedAt = parseTimestampMs(deletedEl?.contentOrNull, deletedEl?.longOrNull)
         return CachedTodo(
             id = id,
             title = obj.str("title"),
@@ -123,4 +129,13 @@ internal object SyncWireMappers {
 
     private fun JsonObject.long(key: String, fallback: Long): Long =
         this[key]?.jsonPrimitive?.longOrNull ?: fallback
+
+    private fun parseTimestampMs(raw: String?, numeric: Long?): Long? {
+        if (numeric != null) return numeric
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty()) return null
+        val zIdx = trimmed.indexOf('Z')
+        val iso = if (zIdx > 0) trimmed.substring(0, zIdx + 1) else trimmed
+        return runCatching { Instant.parse(iso).toEpochMilli() }.getOrNull()
+    }
 }

@@ -54,9 +54,9 @@
 
     <string name="empty_chat_title">Lokalen Chat starten</string>
     <string name="empty_chat_subtitle">Durchsuche deine Dokumente, Notizen und Aufgaben auf deinem lokalen Server.</string>
-    <string name="starter_1">Offene Rechnungen dieser Woche zusammenfassen</string>
-    <string name="starter_2">Helios-9 Drehmoment und Dichtung prüfen</string>
-    <string name="starter_3">AWS-Kosten im März für die Q1-Steuer auflisten</string>
+    <string name="starter_1">Aktuelle Dokumente zusammenfassen</string>
+    <string name="starter_2">Offene Aufgaben dieser Woche auflisten</string>
+    <string name="starter_3">Notizen nach wichtigen Entscheidungen durchsuchen</string>
     <string name="chat_placeholder">Nachricht an tona…</string>
     <string name="sources_label">Quellen</string>
     <string name="voice_dictation">Spracheingabe</string>
@@ -129,7 +129,7 @@
     <string name="signed_out_banner">Abgemeldet</string>
     <string name="signed_out_all_banner">Alle Geräte abgemeldet</string>
     <string name="paired_banner">Gekoppelt mit %1$s (%2$s)</string>
-    <string name="settings_preferences">Einstellungen</string>
+    <string name="settings_preferences">Präferenzen</string>
     <string name="language">Sprache</string>
     <string name="language_english">Englisch</string>
     <string name="language_german">Deutsch</string>

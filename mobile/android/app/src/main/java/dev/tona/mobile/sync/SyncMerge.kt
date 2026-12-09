@@ -5,7 +5,6 @@ package dev.tona.mobile.sync
 
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -97,7 +96,8 @@ internal object SyncMerge {
         put("title", todo.title)
         put("done", todo.done)
         put("due_bucket", todo.bucket)
-        put("due_date", todo.due)
+        val isoDue = todo.due.trim().takeIf { Regex("""^\d{4}-\d{2}-\d{2}$""").matches(it) }.orEmpty()
+        if (isoDue.isNotEmpty()) put("due_date", isoDue)
         put("list_name", todo.listName)
         put("sort_key", todo.sortKey)
         put(
@@ -105,15 +105,11 @@ internal object SyncMerge {
             JsonArray(
                 todo.steps.map { step ->
                     buildJsonObject {
-                        put("title", step.text)
+                        put("text", step.text)
                         put("done", step.done)
                     }
                 },
             ),
-        )
-        put(
-            "field_clocks",
-            JsonObject(todo.fieldClocks.mapValues { (_, v) -> JsonPrimitive(v) }),
         )
     }
 }

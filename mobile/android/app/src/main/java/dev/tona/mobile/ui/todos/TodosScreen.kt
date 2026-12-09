@@ -9,6 +9,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -42,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -49,6 +52,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.tona.mobile.R
@@ -107,11 +111,13 @@ private fun TodosFilterAndQuickAdd(
     onQuickAdd: (String) -> Unit,
 ) {
     val colors = TonaTheme.colors
+    val focusManager = LocalFocusManager.current
     var quickAddText by remember { mutableStateOf("") }
     val submit: () -> Unit = {
         if (quickAddText.isNotBlank()) {
             onQuickAdd(quickAddText)
             quickAddText = ""
+            focusManager.clearFocus()
         }
     }
     Column(
@@ -234,6 +240,7 @@ private fun groupTodos(
         TodoViewFilter.LISTS -> todos.groupBy { it.listName }.entries.map { it.key to it.value }
     }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TodoListRow(
     item: TodoItem,
@@ -285,17 +292,22 @@ private fun TodoListRow(
                 fontWeight = FontWeight.Medium,
                 textDecoration = if (item.done) TextDecoration.LineThrough else TextDecoration.None,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 if (item.due.isNotBlank() && !(viewFilter == TodoViewFilter.TODAY && item.due == "Today")) {
-                    Text(item.due, color = colors.muted, fontSize = 12.sp)
+                    Text(item.due, color = colors.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (viewFilter != TodoViewFilter.LISTS && item.listName.isNotBlank()) {
-                    Text(item.listName, color = colors.muted, fontSize = 12.sp)
+                    Text(item.listName, color = colors.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (item.pendingSync) {
-                    Text(stringResource(R.string.pending_sync_badge), color = colors.accent, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                    Text(stringResource(R.string.pending_sync_badge), color = colors.accent, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                 }
-                item.sourceLabel?.let { Text(it, color = colors.accent, fontSize = 12.sp, fontWeight = FontWeight.Medium) }
+                item.sourceLabel?.let {
+                    Text(it, color = colors.accent, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {

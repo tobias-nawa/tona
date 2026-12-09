@@ -116,7 +116,13 @@ private fun RecentNotesList(
             }
         }
         items(notes, key = { it.id }) { note ->
-            val snippet = note.versions.lastOrNull()?.body?.lines()?.dropWhile { it.startsWith('#') || it.isBlank() }?.joinToString(" ").orEmpty()
+            val snippet = note.versions.lastOrNull()?.body
+                ?.lines()
+                ?.dropWhile { it.startsWith('#') || it.isBlank() }
+                ?.joinToString(" ") { it.trim().removePrefix("- ").removePrefix("* ") }
+                ?.replace("`", "")
+                ?.replace("**", "")
+                .orEmpty()
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

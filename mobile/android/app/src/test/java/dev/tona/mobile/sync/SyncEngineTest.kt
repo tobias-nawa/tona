@@ -201,4 +201,32 @@ class SyncEngineTest {
         assertTrue(engine.visibleTodos().none { it.id == "t-deleted" })
         assertTrue(engine.visibleDocuments().any { it.id == "doc-99" })
     }
+
+    @Test
+    fun syncWireEncoderMatchesServerPushProtocol() {
+        val todo = CachedTodo(
+            id = "01960000-0000-7000-8000-000000000001",
+            title = "Live test",
+            done = false,
+            bucket = "today",
+            due = "Today",
+            listName = "QA",
+            sortKey = "V",
+            steps = listOf(CachedTodoStep("Step one", true)),
+        )
+        val op = SyncOperation(
+            opId = "01960000-0000-7000-8000-000000000002",
+            kind = SyncOpKind.TODO_UPSERT,
+            entityId = todo.id,
+            timestampMs = 1_765_310_000_000L,
+            baseRev = 3L,
+            payload = SyncMerge.todoPayload(todo),
+        )
+        val raw = SyncWireMappers.encodePushBody("android-client", listOf(op))
+        assertTrue(raw.contains("\"client_ts\":\""))
+        assertTrue(raw.contains("\"base_rev\":3"))
+        assertTrue(!raw.contains("\"ts_ms\""))
+        assertTrue(raw.contains("\"text\":\"Step one\""))
+        assertTrue(!raw.contains("\"due_date\":\"Today\""))
+    }
 }

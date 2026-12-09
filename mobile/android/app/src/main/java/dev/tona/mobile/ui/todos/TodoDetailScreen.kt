@@ -348,15 +348,16 @@ internal fun StickyAskBar(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
+            val canSend = enabled && value.isNotBlank()
             Box(
                 modifier = Modifier
                     .size(34.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(if (enabled) colors.cta else colors.surface)
-                    .clickable(enabled = enabled, onClick = onSend),
+                    .background(if (canSend) colors.cta else colors.surface)
+                    .clickable(enabled = canSend, onClick = onSend),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Outlined.ArrowUpward, stringResource(R.string.send), tint = if (enabled) colors.ctaInk else colors.muted, modifier = Modifier.size(18.dp))
+                Icon(Icons.Outlined.ArrowUpward, stringResource(R.string.send), tint = if (canSend) colors.ctaInk else colors.muted, modifier = Modifier.size(18.dp))
             }
         }
     }

@@ -173,7 +173,7 @@ class TonaAppViewModel internal constructor(
         client = null
         loadSeededWorkspace(
             offlineDemo = true,
-            server = ServerProfile("Offline Demo", "http://192.168.1.50:8667", "192.168.1.50:8667", "Demo"),
+            server = ServerProfile("Offline Demo", "", "", "Demo"),
             transport = null,
         )
     }
@@ -483,15 +483,9 @@ class TonaAppViewModel internal constructor(
             val banner = str(if (revokeAll) R.string.signed_out_all_banner else R.string.signed_out_banner)
             _state.update {
                 it.copy(
-                    showOnboarding = true,
-                    offlineDemo = false,
-                    chats = emptyList(),
-                    activeChatId = null,
-                    todos = emptyList(),
-                    documents = emptyList(),
-                    pendingUploads = emptyList(),
-                    notes = emptyList(),
-                    statusBanner = banner,
+                    showOnboarding = true, offlineDemo = false, chats = emptyList(), activeChatId = null,
+                    todos = emptyList(), documents = emptyList(), pendingUploads = emptyList(),
+                    notes = emptyList(), statusBanner = banner,
                 )
             }
         }

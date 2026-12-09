@@ -3,6 +3,7 @@
 
 package dev.tona.mobile.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -110,6 +111,15 @@ private fun AppContentRouter(
     var showVoiceSheet by remember { mutableStateOf(false) }
     var showDocZoom by remember { mutableStateOf(false) }
 
+    BackHandler(enabled = showQrScanner || showDocScanner || showDocZoom || showVoiceSheet) {
+        when {
+            showVoiceSheet -> showVoiceSheet = false
+            showDocZoom -> showDocZoom = false
+            showDocScanner -> showDocScanner = false
+            showQrScanner -> showQrScanner = false
+        }
+    }
+
     when {
         showQrScanner -> QrScannerScreen(
             onCodeScanned = { raw -> showQrScanner = false; viewModel.pairWithUrl(raw) },
@@ -172,6 +182,21 @@ private fun AdaptiveMainShell(
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+
+    val hasDetailOpen = !isTablet && (
+        (state.activeTab == MainTab.TODOS && state.activeTodoId != null) ||
+            (state.activeTab == MainTab.DOCS && state.activeDocId != null) ||
+            (state.activeTab == MainTab.NOTES && state.activeNoteId != null)
+        )
+    BackHandler(enabled = drawerState.isOpen || state.canvasOpen || hasDetailOpen) {
+        when {
+            drawerState.isOpen -> scope.launch { drawerState.close() }
+            state.canvasOpen -> viewModel.setCanvasOpen(false)
+            state.activeTab == MainTab.TODOS && state.activeTodoId != null -> viewModel.openTodo(null)
+            state.activeTab == MainTab.DOCS && state.activeDocId != null -> viewModel.openDocument(null)
+            state.activeTab == MainTab.NOTES && state.activeNoteId != null -> viewModel.openNote(null)
+        }
+    }
 
     LaunchedEffect(state.statusBanner, state.errorMessage) {
         val msg = state.statusBanner ?: state.errorMessage ?: return@LaunchedEffect

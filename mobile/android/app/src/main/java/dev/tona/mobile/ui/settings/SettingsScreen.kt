@@ -89,7 +89,8 @@ private fun ServerSettingsSection(state: TonaUiState, onSwitchServer: () -> Unit
     Column(modifier = Modifier.padding(vertical = 10.dp)) {
         Text(state.server.name, color = colors.ink, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
         val mode = stringResource(if (state.offlineDemo) R.string.connected_demo else R.string.connected_lan)
-        Text("${state.server.hostLabel} · $mode", color = colors.muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+        val subtitle = if (state.offlineDemo || state.server.hostLabel.isBlank()) mode else "${state.server.hostLabel} · $mode"
+        Text(subtitle, color = colors.muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
     }
     HorizontalDivider(color = colors.lineSubtle)
     Row(modifier = Modifier.fillMaxWidth().clickable(onClick = onSwitchServer).padding(vertical = 14.dp)) {

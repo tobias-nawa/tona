@@ -238,10 +238,10 @@ class SyncEngine(
             kind = SyncOpKind.NOTE_SAVE,
             entityId = path,
             timestampMs = now,
+            baseRev = baseRev.toLongOrNull() ?: 0L,
             payload = buildJsonObject {
                 put("path", path)
                 put("text", body)
-                put("base_rev", baseRev)
             },
         )
         updateSnapshot { cur ->
