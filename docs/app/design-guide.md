@@ -276,6 +276,12 @@ flush `y = 44px` `12px`-rounded elevated sheet (`#ffffff` light, `#1c1d21` dark)
 | Context | Do | Don't |
 |---|---|---|
 | Form / dialog footer | `Secondary` + `Primary`, right-aligned | Two `Primary` buttons side-by-side |
+| List / Graph default | Serene 2-column layout; open closable editorial detail pane on click | Permanent 3-column walls of stacked boxes and dropdowns |
+| Quick creation | One single inline Quick-Add bar aligned with the list column | Duplicate Primary `+ New ...` sidebar button + Quick-Add bar |
+| Detail metadata | One borderless inline property strip with popovers (`Due`, `List`, `Folder`) | 4-pill button strips, native `<select>` boxes, or stacked cards |
+| Talk about it chat | At most ONE visible chat box (list dock auto-hides when detail opens) | Two chat inputs visible simultaneously on one screen |
+| Row & section labels | Show date/context only when it adds new info beyond the group header | Repeating `Today` on every row inside the `Today` group |
+| Completed checkboxes | Calm neutral `--ink-soft` fill | Bright or dark `--cta` fills competing with Primary CTAs |
 | Widget header & footer | `28px` Ghost icon buttons + `...` overflow | Underlined link clusters (`Edit History Up Delete`, `SVG PNG`) |
 | Alerts and notices | Neutral `--surface` + `3px` left accent bar | Full pastel pink, peach, or amber background washes |
 | Full-view workflows | Full-pane inline workspace inside main sheet | Stacked modal dialogs over lists or details |

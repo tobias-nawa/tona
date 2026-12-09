@@ -60,8 +60,18 @@ Before editing any UI code or writing an HTML mockup, state in 5 lines:
   `Danger` (ghost-danger in menus, solid `--danger-bg` only in destructive confirm dialogs), and `Icon Button` (`16px`
   `1.5px` monoline SVG). Inputs and selects use `36px` desktop height (`16px` font on phone) to match `lg` buttons.
 - **Full-pane inline workspaces over stacked modals:** When a workflow replaces the current list or detail view (such as
-  Reorganize, multi-step reviews, or Search), render a full-pane inline workspace inside the main sheet instead of
-  stacking modals. Use slide-over drawers (`460px`) for creation forms and dialogs only for focused confirmations.
+  Reorganize, Plan my day, or Search), render a full-pane inline workspace inside the main sheet instead of stacking
+  modals. Use slide-over drawers (`460px`) for creation forms and dialogs only for focused confirmations.
+- **Serene 2-column defaults and open editorial details:** List-first and graph views (`Todos`, `Knowledge`) default to
+  a calm 2-column layout and open a closable right-hand editorial detail/inspector pane on click (never permanent
+  3-column walls of widgets). Inside detail panes, use ONE borderless inline property strip with popovers (never
+  4-button pill groups or native `<select>` boxes), at most ONE quiet tonal context block (`Source`, `Summary`), and
+  borderless inline inputs.
+- **One entry point, one chat box, zero redundant labels:** Never duplicate a Primary `+ New ...` sidebar button above
+  an inline Quick-Add bar, never repeat a group heading on every row below it (no `Today` label under `Today`), never
+  split a unified list into redundant sidebar source silos, and render completed checkboxes in neutral `--ink-soft`
+  (never dark `--cta`). A list/graph bottom "Talk about it" composer must auto-hide whenever a detail/inspector pane or
+  full-pane planner opens so **never more than one chat box is visible at once**.
 - **AI-workbench Canvas and progressive disclosure:** Canvas holds AI output widgets without `by tona` / `by you`
   labels and without manual bottom `+ Add widget` / `+ Calculator` / `+ Clock` button bars (place manual additions in
   the topbar `...` menu). Keep message actions, widget header/footer controls, Calculator `Copy`, and chart hover
@@ -79,9 +89,11 @@ Reject any draft that contains any of the following:
 - Pastel pink or amber washes on alert/notice boxes (use neutral `--surface` + crisp `3px` left accent bar), washed-out
   pastel neutral backgrounds, orange/amber/yellow chrome near the Tuna mark, neon emerald status dots on light surfaces,
   or permanent healthy-state indicators (show engine status only when offline or requiring user action).
-- Stacked modals where a full-pane inline workspace fits, two competing Primary dark blocks, two simultaneous active
-  sidebar rows, a redundant `Chats` nav item above `Recents`, decorative badges (`Local`, `Private`, `Runs on this PC`),
-  emoji UI icons, glassmorphism, or card-in-card nesting.
+- Stacked modals where a full-pane inline workspace fits, two competing Primary dark blocks, two simultaneous chat boxes
+  on screen, a Primary `+ New` button duplicated next to an inline Quick-Add bar, stacked mini-cards or native
+  `<select>` dropdowns inside editorial detail panes, redundant row labels repeating their section header, two
+  simultaneous active sidebar rows, a redundant `Chats` nav item above `Recents`, decorative badges (`Local`, `Private`,
+  `Runs on this PC`), emoji UI icons, glassmorphism, or card-in-card nesting.
 - Absolutely positioned `Copy` buttons overlapping `<pre>` code lines, animations over `200ms`, or layout-triggering
   transitions. Keep transitions in `100ms` to `150ms` on `transform`, `opacity`, `color`, `background-color`, and
   `border-color`.
