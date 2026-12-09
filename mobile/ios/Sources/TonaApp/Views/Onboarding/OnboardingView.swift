@@ -10,7 +10,7 @@ public struct OnboardingView: View {
 
     @State private var showQRScanner = false
     @State private var showManualEntry = false
-    @State private var manualURL = "http://192.168.1.50:8667"
+    @State private var manualURL = ""
 
     public init() {}
 
@@ -21,7 +21,9 @@ public struct OnboardingView: View {
                 heroSection(palette: palette)
                 languagePicker
                 scanQRButton
-                bonjourSection(palette: palette)
+                if !appState.bonjour.discoveredServers.isEmpty {
+                    bonjourSection(palette: palette)
+                }
 
                 if showManualEntry {
                     manualURLCard(palette: palette)
@@ -102,9 +104,6 @@ public struct OnboardingView: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(palette.muted)
                 Spacer()
-                Text("_tona._tcp.local.")
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(palette.faint)
             }
             .padding(.top, 24)
 
