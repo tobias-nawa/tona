@@ -151,13 +151,13 @@ std::string normalize_relative(const fs::path& target, const fs::path& parent) {
     return rel.empty() ? t : rel.generic_string();
 }
 
-bool current_user_sid(std::vector<BYTE>& buf) {
+bool current_token_info(TOKEN_INFORMATION_CLASS cls, std::vector<BYTE>& buf) {
     HANDLE token = nullptr;
     if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return false;
     DWORD n = 0;
-    GetTokenInformation(token, TokenUser, nullptr, 0, &n);
+    GetTokenInformation(token, cls, nullptr, 0, &n);
     buf.resize(n);
-    const bool ok = n > 0 && GetTokenInformation(token, TokenUser, buf.data(), n, &n) != 0;
+    const bool ok = n > 0 && GetTokenInformation(token, cls, buf.data(), n, &n) != 0;
     CloseHandle(token);
     return ok;
 }
@@ -165,12 +165,14 @@ bool current_user_sid(std::vector<BYTE>& buf) {
 // Protected owner-only DACL for newly created install directories (matching installer/core/win/owner_only.cpp)
 struct OwnerOnlySecurity {
     std::vector<BYTE> user_buf;
+    std::vector<BYTE> owner_buf;
     SECURITY_DESCRIPTOR sd{};
     PACL acl = nullptr;
     SECURITY_ATTRIBUTES sa{};
 
     OwnerOnlySecurity() {
-        if (!current_user_sid(user_buf)) throw FsError("cannot read the user of this process");
+        if (!current_token_info(TokenUser, user_buf) || !current_token_info(TokenOwner, owner_buf))
+            throw FsError("cannot read the user of this process");
         EXPLICIT_ACCESSW access{};
         access.grfAccessPermissions = FILE_ALL_ACCESS;
         access.grfAccessMode = SET_ACCESS;
@@ -199,22 +201,29 @@ struct OwnerOnlySecurity {
     OwnerOnlySecurity& operator=(const OwnerOnlySecurity&) = delete;
 
     PSID user_sid() const { return reinterpret_cast<const TOKEN_USER*>(user_buf.data())->User.Sid; }
+    // Default owner assigned by Windows to newly created objects (equals user_sid for standard users,
+    // BUILTIN\Administrators for elevated tokens).
+    PSID token_owner_sid() const { return reinterpret_cast<const TOKEN_OWNER*>(owner_buf.data())->Owner; }
 };
+
+bool is_own_sid(PSID owner, PSID user_sid, PSID token_owner_sid) {
+    if (owner == nullptr) return false;
+    return EqualSid(owner, user_sid) != 0 || (token_owner_sid != nullptr && EqualSid(owner, token_owner_sid) != 0);
+}
 
 bool is_allowed_writer_sid(PSID sid, PSID owner_sid) {
     return EqualSid(sid, owner_sid) != 0 || IsWellKnownSid(sid, WinLocalSystemSid) != 0 ||
            IsWellKnownSid(sid, WinBuiltinAdministratorsSid) != 0 || IsWellKnownSid(sid, WinCreatorOwnerSid) != 0;
 }
 
-void verify_private_dir_acl(const fs::path& dir, PSID user_sid) {
+void verify_private_dir_acl(const fs::path& dir, PSID user_sid, PSID token_owner_sid) {
     PSID owner = nullptr;
     PACL acl = nullptr;
     PSECURITY_DESCRIPTOR sd = nullptr;
     if (GetNamedSecurityInfoW(dir.c_str(), SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
                               &owner, nullptr, &acl, nullptr, &sd) != ERROR_SUCCESS)
         throw FsError("cannot read permissions of " + dir.string());
-    const bool owner_ok = owner != nullptr && EqualSid(owner, user_sid) != 0;
-    if (!owner_ok) {
+    if (!is_own_sid(owner, user_sid, token_owner_sid)) {
         LocalFree(sd);
         throw FsError("install root " + dir.string() + " belongs to another user; choose another folder");
     }
@@ -406,7 +415,7 @@ void ensure_private_root(const Layout& layout) {
         GetLastError() != ERROR_ALREADY_EXISTS)
         fail_win("cannot create " + root.string());
     if (!is_real_dir(root)) throw FsError("install root is not a directory");
-    verify_private_dir_acl(root, sec.user_sid());
+    verify_private_dir_acl(root, sec.user_sid(), sec.token_owner_sid());
     for (const fs::path& sub : {layout.versions(), layout.runtime_parent(), layout.staging()}) {
         if (!CreateDirectoryW(sub.c_str(), const_cast<SECURITY_ATTRIBUTES*>(&sec.sa)) &&
             GetLastError() != ERROR_ALREADY_EXISTS)
