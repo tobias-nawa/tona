@@ -1,0 +1,283 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// Right editorial detail pane for Workspace Todos: Due/List popovers, source jump, inline Steps, and task AI dock.
+import { todosApi } from "./api.js";
+
+const $ = (id) => document.getElementById(id);
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+export function makeCheckSvg() {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(SVG_NS, "path");
+  path.setAttribute("d", "M3.5 8.5l3 3 6-6.5");
+  svg.append(path);
+  return svg;
+}
+
+export function makeListIconSvg() {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", "ic ic-sm");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(SVG_NS, "path");
+  path.setAttribute("d", "M3 4.5h10M3 8h10M3 11.5h6");
+  svg.append(path);
+  return svg;
+}
+
+const DUE_OPTIONS = [
+  ["today", "Today"],
+  ["tomorrow", "Tomorrow"],
+  ["week", "Next week"],
+  ["none", "No due date"],
+];
+
+export class TodoDetail {
+  constructor(cb) {
+    this.cb = cb;
+    this.current = null;
+    this.lists = [];
+    this.chats = new Map();
+    this.askAbort = null;
+    this.wire();
+  }
+
+  wire() {
+    $("todo-detail-close").addEventListener("click", () => this.cb.onClose());
+    $("todo-detail-delete").addEventListener("click", () => {
+      if (this.current) this.cb.onDelete(this.current);
+    });
+    $("todo-detail-chk").addEventListener("click", () => {
+      if (this.current) this.cb.onToggle(this.current);
+    });
+    $("todo-detail-title").addEventListener("change", () => this.saveTitle());
+    $("todo-detail-title").addEventListener("input", () => this.growTitle());
+    $("todo-due-trigger").addEventListener("click", (ev) => this.toggleDuePopover(ev));
+    $("todo-list-trigger").addEventListener("click", (ev) => this.toggleListPopover(ev));
+    $("todo-origin-jump").addEventListener("click", () => this.jumpToOrigin());
+    $("todo-subtask-form").addEventListener("submit", (ev) => this.addSubtask(ev));
+    $("todo-chat-form").addEventListener("submit", (ev) => this.askTaskAI(ev));
+    document.addEventListener("click", () => this.closePopovers());
+  }
+
+  closePopovers() {
+    $("todo-due-popover").hidden = true;
+    $("todo-list-popover").hidden = true;
+    $("todo-due-trigger").setAttribute("aria-expanded", "false");
+    $("todo-list-trigger").setAttribute("aria-expanded", "false");
+  }
+
+  render(todo, lists) {
+    this.current = todo || null;
+    this.lists = lists || [];
+    const pane = $("todo-detail");
+    if (!this.current) {
+      pane.hidden = true;
+      this.closePopovers();
+      return;
+    }
+    pane.hidden = false;
+    const t = this.current;
+    const chk = $("todo-detail-chk");
+    chk.setAttribute("aria-checked", String(Boolean(t.done)));
+    chk.replaceChildren();
+    if (t.done) chk.append(makeCheckSvg());
+    const titleEl = $("todo-detail-title");
+    if (document.activeElement !== titleEl) {
+      titleEl.value = t.title || "";
+    }
+    this.growTitle();
+    $("todo-due-trigger-text").textContent = t.due_label || "Set due date";
+    $("todo-due-trigger").classList.toggle("is-overdue", t.due_bucket === "overdue");
+    $("todo-list-trigger-text").textContent = t.list_name || "List";
+    this.renderOrigin(t);
+    this.renderSubtasks(t);
+    this.renderChat(t.id);
+  }
+
+  growTitle() {
+    const el = $("todo-detail-title");
+    const lines = Math.max(1, Math.min(6, Math.ceil((el.value.length || 1) / 28)));
+    el.rows = lines;
+  }
+
+  renderOrigin(t) {
+    const wrap = $("todo-origin-wrap");
+    if (!t.source_label && !t.excerpt) {
+      wrap.hidden = true;
+      return;
+    }
+    wrap.hidden = false;
+    $("todo-origin-label").textContent = t.source_label || "";
+    const jump = $("todo-origin-jump");
+    if (t.source_kind === "note") {
+      jump.textContent = "Open note \u2192";
+      jump.hidden = false;
+    } else if (t.source_kind === "doc") {
+      jump.textContent = "Open document \u2192";
+      jump.hidden = false;
+    } else {
+      jump.hidden = true;
+    }
+    $("todo-origin-excerpt").textContent = t.excerpt || "";
+  }
+
+  renderSubtasks(t) {
+    const host = $("todo-subtask-list");
+    host.replaceChildren();
+    const list = t.subtasks || [];
+    list.forEach((st, idx) => {
+      const row = document.createElement("div");
+      row.className = `todo-subtask-row${st.done ? " is-done" : ""}`;
+      const chk = document.createElement("button");
+      chk.type = "button";
+      chk.className = "todo-chk";
+      chk.setAttribute("role", "checkbox");
+      chk.setAttribute("aria-checked", String(Boolean(st.done)));
+      chk.setAttribute("aria-label", st.done ? "Mark step open" : "Mark step done");
+      if (st.done) chk.append(makeCheckSvg());
+      chk.addEventListener("click", () => this.toggleSubtask(idx));
+      const label = document.createElement("span");
+      label.textContent = st.text;
+      row.append(chk, label);
+      host.append(row);
+    });
+  }
+
+  renderChat(todoId) {
+    const msgs = this.chats.get(todoId) || [];
+    const host = $("todo-chat-thread");
+    host.replaceChildren();
+    host.hidden = msgs.length === 0;
+    for (const m of msgs) {
+      const q = document.createElement("div");
+      q.className = "todo-chat-q";
+      q.textContent = m.q;
+      const a = document.createElement("div");
+      a.className = "todo-chat-a";
+      a.textContent = m.a;
+      host.append(q, a);
+    }
+    if (msgs.length > 0) host.scrollTop = host.scrollHeight;
+  }
+
+  async saveTitle() {
+    if (!this.current) return;
+    const next = $("todo-detail-title").value.trim();
+    if (!next || next === this.current.title) return;
+    await this.cb.onPatch(this.current.id, { title: next });
+  }
+
+  toggleDuePopover(ev) {
+    ev.stopPropagation();
+    const pop = $("todo-due-popover");
+    const open = pop.hidden;
+    this.closePopovers();
+    if (!open || !this.current) return;
+    pop.replaceChildren();
+    for (const [bucket, label] of DUE_OPTIONS) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = `todo-pop-item${this.current.due_bucket === bucket ? " is-active" : ""}`;
+      b.setAttribute("role", "menuitem");
+      b.textContent = label;
+      b.addEventListener("click", () => {
+        this.closePopovers();
+        this.cb.onPatch(this.current.id, { due_bucket: bucket });
+      });
+      pop.append(b);
+    }
+    pop.hidden = false;
+    $("todo-due-trigger").setAttribute("aria-expanded", "true");
+  }
+
+  toggleListPopover(ev) {
+    ev.stopPropagation();
+    const pop = $("todo-list-popover");
+    const open = pop.hidden;
+    this.closePopovers();
+    if (!open || !this.current) return;
+    pop.replaceChildren();
+    const names = this.lists.map((l) => l.name);
+    for (const name of [...names, ""]) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = `todo-pop-item${(this.current.list_name || "") === name ? " is-active" : ""}`;
+      b.setAttribute("role", "menuitem");
+      b.textContent = name || "No list";
+      b.addEventListener("click", () => {
+        this.closePopovers();
+        this.cb.onPatch(this.current.id, { list_name: name });
+      });
+      pop.append(b);
+    }
+    pop.hidden = false;
+    $("todo-list-trigger").setAttribute("aria-expanded", "true");
+  }
+
+  jumpToOrigin() {
+    if (!this.current) return;
+    if (this.current.source_kind === "note" && this.current.source_ref) {
+      const pagePath = this.current.source_ref.split("#")[0];
+      this.cb.onOpenNote?.(pagePath);
+    } else if (this.current.source_kind === "doc" && this.current.source_ref) {
+      this.cb.onOpenDocument?.(this.current.source_ref);
+    }
+  }
+
+  async toggleSubtask(idx) {
+    if (!this.current) return;
+    const next = (this.current.subtasks || []).map((st, i) => (i === idx ? { ...st, done: !st.done } : st));
+    await this.cb.onPatch(this.current.id, { subtasks: next });
+  }
+
+  async addSubtask(ev) {
+    ev.preventDefault();
+    if (!this.current) return;
+    const inp = $("todo-subtask-input");
+    const text = inp.value.trim();
+    if (!text) return;
+    const next = [...(this.current.subtasks || []), { text, done: false }];
+    inp.value = "";
+    await this.cb.onPatch(this.current.id, { subtasks: next });
+  }
+
+  async askTaskAI(ev) {
+    ev.preventDefault();
+    if (!this.current) return;
+    const inp = $("todo-chat-input");
+    const q = inp.value.trim();
+    if (!q) return;
+    inp.value = "";
+    const todoId = this.current.id;
+    const history = (this.chats.get(todoId) || []).flatMap((m) => [
+      { role: "user", content: m.q },
+      { role: "assistant", content: m.a },
+    ]);
+    const entry = { q, a: "Thinking\u2026" };
+    const list = [...(this.chats.get(todoId) || []), entry];
+    this.chats.set(todoId, list);
+    this.renderChat(todoId);
+    if (this.askAbort) this.askAbort.abort();
+    this.askAbort = new AbortController();
+    let acc = "";
+    try {
+      await todosApi.ask(todoId, { content: q, history }, this.askAbort.signal, (name, data) => {
+        if (name === "delta" && data.text) {
+          acc += data.text;
+          entry.a = acc;
+          if (this.current?.id === todoId) this.renderChat(todoId);
+        } else if (name === "done" && data.content) {
+          entry.a = data.content;
+          if (this.current?.id === todoId) this.renderChat(todoId);
+        }
+      });
+    } catch (err) {
+      if (err.name === "AbortError") return;
+      entry.a = err.message || "Could not reach the Tona engine.";
+      if (this.current?.id === todoId) this.renderChat(todoId);
+    }
+  }
+}

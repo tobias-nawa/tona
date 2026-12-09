@@ -26,6 +26,7 @@ from scope_updates_views import SCOPE_UPDATES
 from sources_views import SOURCES
 from theme_views import THEME
 from thinking_views import THINKING
+from todos_views import TODOS
 from ux_polish_views import UX_POLISH
 from web_search_views import WEB_SEARCH
 
@@ -462,4 +463,5 @@ ALL = [
     *CITATIONS,
     *HISTORY,
     *DEVICES,
+    *TODOS,
 ]

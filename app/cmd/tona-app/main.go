@@ -37,6 +37,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/schedule"
 	"github.com/tobias-nawa/tona/app/internal/server"
 	"github.com/tobias-nawa/tona/app/internal/sources"
+	"github.com/tobias-nawa/tona/app/internal/todos"
 	"github.com/tobias-nawa/tona/app/internal/websearch"
 	"github.com/tobias-nawa/tona/app/web"
 )
@@ -126,6 +127,13 @@ type appStores struct {
 	sources *sources.Store
 	canvas  *canvas.Store
 	docs    *documents.Store
+	todos   *todos.Store
+}
+
+func (s appStores) close() {
+	_ = s.todos.Close()
+	_ = s.docs.Close()
+	_ = s.notes.Close()
 }
 
 func openStores(dataDir string) (appStores, error) {
@@ -155,9 +163,16 @@ func openStores(dataDir string) (appStores, error) {
 		_ = pages.Close()
 		return appStores{}, err
 	}
+	todoStore, err := todos.Open(filepath.Join(dataDir, "todos.db"))
+	if err != nil {
+		_ = docs.Close()
+		_ = pages.Close()
+		return appStores{}, err
+	}
+	todoStore.SetSources(pages, docs)
 	sheets.Used = func(chat, source string) { recordCanvasUse(files, store, chat, source) }
 	go forgetLoop(files)
-	return appStores{chats: store, notes: pages, sources: files, canvas: sheets, docs: docs}, nil
+	return appStores{chats: store, notes: pages, sources: files, canvas: sheets, docs: docs, todos: todoStore}, nil
 }
 
 func openAuthAndEngine(o options) (string, *engine.Client, error) {
@@ -185,8 +200,7 @@ func run(o options) error {
 	if err != nil {
 		return err
 	}
-	defer st.notes.Close()
-	defer st.docs.Close()
+	defer st.close()
 	ui, err := fs.Sub(web.Files, ".")
 	if err != nil {
 		return err
@@ -240,9 +254,9 @@ func run(o options) error {
 		Canvas: st.canvas, Documents: st.docs, Parser: parser, PDFRenderer: asPDFRenderer(parser), Knowledge: kg,
 		ChatAgent: &agent.ChatRunner{
 			Engine: eng, Canvas: st.canvas, Sources: st.sources, Notes: st.notes, NoteSearch: syncer.FindNotes, Documents: st.docs,
-			DocSearch: docTextSearcher{syncer}, Knowledge: kg, Web: webSvc, Schedule: sched, ScheduleApprovals: schedApprovals,
+			DocSearch: docTextSearcher{syncer}, Knowledge: kg, Web: webSvc, Schedule: sched, ScheduleApprovals: schedApprovals, Todos: st.todos,
 		},
-		WebSearch: webSvc, Schedule: sched, Clock: clk, ScheduleApprovals: schedApprovals, JobExecutor: exec,
+		WebSearch: webSvc, Schedule: sched, Clock: clk, ScheduleApprovals: schedApprovals, JobExecutor: exec, Todos: st.todos,
 		BatchJobs: batch.store, BatchProcessor: batch.proc, BatchRunner: batch.runner, ForegroundBusy: batch.busy,
 		Control: ctl, Models: models, AgentDaemon: agentClient, NotifyPolicy: notifyPol, Notifier: osNotifier, Agent: runner, Search: syncer, Web: ui,
 	}

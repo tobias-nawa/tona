@@ -432,6 +432,7 @@ export class ChatView {
     if (data.note_changed) this.cb.noteSaved?.();
     if (data.sources?.length) this.cb.onWebSources?.();
     if (data.schedule_changed) this.cb.onScheduleChanged?.();
+    if (data.todo_changed) this.cb.onTodoChanged?.();
     this.scroll();
   }
 

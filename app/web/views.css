@@ -253,8 +253,8 @@ dialog.wide .plainlist { max-height: 55vh; overflow-y: auto; margin-bottom: 16px
   .panel-head.phone { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 4px 0 6px; }
   .panel-head h2 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.015em; }
   .panel-head-acts { display: flex; align-items: center; gap: 4px; }
-  .tabs { flex-direction: row; gap: 4px; background: var(--surface); padding: 3px; border-radius: 10px; }
-  .tabs .nav-row { flex: 1; min-width: 0; justify-content: center; padding: 0 4px; font-size: 13px; border-radius: 7px; }
+  .tabs { flex-direction: row; gap: 2px; background: var(--surface); padding: 3px; border-radius: 10px; }
+  .tabs .nav-row { flex: 1; min-width: 0; justify-content: center; padding: 0 3px; font-size: 12px; border-radius: 7px; }
   .tabs .nav-row .ic { display: none; }
   .tabs .nav-row .nav-label { flex: 0 1 auto; }
   .tabs .nav-row[aria-selected="true"] { background: var(--seg-active); box-shadow: var(--seg-shadow); color: var(--ink); font-weight: 600; }

@@ -51,7 +51,7 @@ export class ShellChrome {
   }
 
   restoreView(selectTab, setScreen) {
-    const tabSet = new Set(["chats", "notes", "documents", "sources"]);
+    const tabSet = new Set(["chats", "todos", "notes", "documents", "sources"]);
     if (tabSet.has(this.prevView.section) && selectTab) {
       selectTab(this.prevView.section);
       setScreen(this.prevView.screen);

@@ -16,6 +16,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/notes"
 	"github.com/tobias-nawa/tona/app/internal/schedule"
 	"github.com/tobias-nawa/tona/app/internal/sources"
+	"github.com/tobias-nawa/tona/app/internal/todos"
 	"github.com/tobias-nawa/tona/app/internal/websearch"
 )
 
@@ -24,9 +25,9 @@ import (
 const (
 	maxChatSystemBytes  = 1700  // #611 baseline: 1437 bytes; #631: 1660 bytes
 	maxNotesSystemBytes = 700   // #611 baseline: 594 bytes (+17.8%)
-	maxChatToolCount    = 29    // #611 (18) + #641 calculate (1) + #640 clock (1) + #631 chat note tools (7) = 27
+	maxChatToolCount    = 32    // #611 (18) + #641 (1) + #640 (1) + #631 (7) + #637 todo tools (3) = 30
 	maxNotesToolCount   = 12    // #611 (10) + #631 attach_source_to_page (1) = 11
-	maxChatToolsBytes   = 15500 // 27 chat tools: 13899 bytes (+11.5%)
+	maxChatToolsBytes   = 15500 // 30 chat tools (~14.5 KB)
 	maxNotesToolsBytes  = 3100  // 11 notes tools: 2794 bytes (+11.0%)
 	maxToolDescChars    = 125   // #611 baseline: 106 chars (query_documents, +17.9%)
 	maxParamDescChars   = 98    // #611 baseline: 82 chars (schedule.when, +19.5%)
@@ -39,6 +40,7 @@ func fullChatTools() []engine.Tool {
 		Schedule:  &schedule.Store{},
 		Notes:     &notes.Store{},
 		Sources:   &sources.Store{},
+		Todos:     &todos.Store{},
 	}
 	return c.Tools()
 }

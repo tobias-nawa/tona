@@ -19,6 +19,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/notes"
 	"github.com/tobias-nawa/tona/app/internal/schedule"
 	"github.com/tobias-nawa/tona/app/internal/sources"
+	"github.com/tobias-nawa/tona/app/internal/todos"
 	"github.com/tobias-nawa/tona/app/internal/websearch"
 )
 
@@ -37,6 +38,7 @@ type Canvas struct {
 	Web               *websearch.Service
 	Schedule          *schedule.Store
 	ScheduleApprovals *schedule.Approvals
+	Todos             *todos.Store
 	Chat              string // the chat id, made by the app
 	directReminders   int
 }
@@ -163,6 +165,9 @@ func (c *Canvas) Tools() []engine.Tool {
 			list = append(list, attachSourceTool())
 		}
 	}
+	if c.Todos != nil {
+		list = append(list, todoTools()...)
+	}
 	return list
 }
 
@@ -209,6 +214,8 @@ func (c *Canvas) callSpecial(name, raw string) (Result, bool) {
 		return c.callNoteTool(name, raw), true
 	case "attach_source_to_page":
 		return c.attachSourceToPage(raw), true
+	case "list_todos", "add_todo", "complete_todo":
+		return c.callTodoTool(name, raw), true
 	default:
 		return Result{}, false
 	}

@@ -24,6 +24,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/schedule"
 	"github.com/tobias-nawa/tona/app/internal/server"
 	"github.com/tobias-nawa/tona/app/internal/sources"
+	"github.com/tobias-nawa/tona/app/internal/todos"
 	"github.com/tobias-nawa/tona/app/internal/websearch"
 	"github.com/tobias-nawa/tona/app/web"
 )
@@ -163,6 +164,7 @@ type workspaceStores struct {
 	webSvc *websearch.Service
 	batch  fixtureBatch
 	kg     *knowledge.Syncer
+	todos  *todos.Store
 }
 
 func openWorkspaceStores(dir string, core *coreStores, fx *runningFixture) (*workspaceStores, error) {
@@ -202,8 +204,13 @@ func openWorkspaceStores(dir string, core *coreStores, fx *runningFixture) (*wor
 	if _, err := kg.Sync(core.ctx); err != nil {
 		return nil, err
 	}
+	todoStore, err := seedTodos(dir, core.notes, core.docs)
+	if err != nil {
+		return nil, err
+	}
+	fx.onClose(func() { _ = todoStore.Close() })
 	return &workspaceStores{
-		sched: sched, clk: clk, files: files, sheets: sheets, webSvc: webSvc, batch: batch, kg: kg,
+		sched: sched, clk: clk, files: files, sheets: sheets, webSvc: webSvc, batch: batch, kg: kg, todos: todoStore,
 	}, nil
 }
 
@@ -244,7 +251,7 @@ func startFixtureOpts(dir string, port, ctlPort, enginePort int, lanTest bool) (
 	chatAgent := &agent.ChatRunner{
 		Engine: core.client, Canvas: ws.sheets, Sources: ws.files, Documents: core.docs,
 		Notes: core.notes, NoteSearch: core.syncer.FindNotes,
-		Web: ws.webSvc, Schedule: ws.sched, ScheduleApprovals: schedApprovals,
+		Web: ws.webSvc, Schedule: ws.sched, ScheduleApprovals: schedApprovals, Todos: ws.todos,
 	}
 	runner := &agent.Runner{
 		Engine: core.client, Notes: core.notes, Sources: ws.files, Find: core.syncer.FindNotes,
@@ -255,7 +262,7 @@ func startFixtureOpts(dir string, port, ctlPort, enginePort int, lanTest bool) (
 		Port: strconv.Itoa(b.appPort), Token: token, Engine: core.client, Chats: core.chats, Notes: core.notes,
 		Sources: ws.files, Canvas: ws.sheets, Documents: core.docs, Parser: fixturePDFParser{}, PDFRenderer: fixturePDFParser{},
 		Knowledge: ws.kg, ChatAgent: chatAgent, WebSearch: ws.webSvc,
-		Schedule: ws.sched, Clock: ws.clk, ScheduleApprovals: schedApprovals, JobExecutor: jobExec,
+		Schedule: ws.sched, Clock: ws.clk, ScheduleApprovals: schedApprovals, JobExecutor: jobExec, Todos: ws.todos,
 		BatchJobs: ws.batch.store, BatchProcessor: ws.batch.proc, BatchRunner: ws.batch.runner,
 		Search: core.syncer, Control: ctl, Models: models, Agent: runner, Web: web.Files,
 		Version: "1.0.0", StatePath: stateJSONPath,
