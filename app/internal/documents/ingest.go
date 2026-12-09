@@ -4,9 +4,7 @@ package documents
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -15,18 +13,20 @@ import (
 )
 
 // Ingest stores the original untouched file in Inbox/, extracts text with page positions, proposes fields,
-// runs deterministic grounding, deadline calculation, learned rules, and duplicate checks, and transitions to
-// needs_you, filed (only if auto_file_when_sure is on and nothing is uncertain or duplicated), or failed.
+// runs deterministic grounding, deadline calculation, learned rules, new-version detection, and duplicate checks,
+// and transitions to needs_you, filed (only if auto_file_when_sure is on and nothing is uncertain or duplicated), or failed.
 func (s *Store) Ingest(ctx context.Context, origName string, data []byte, parser Parser) (Document, error) {
-	cleanName := filepath.Base(strings.TrimSpace(origName))
-	if cleanName == "" || cleanName == "." || cleanName == string(filepath.Separator) {
-		return Document{}, errors.New("filename is required")
-	}
-	if len(data) == 0 {
-		return Document{}, errors.New("file is empty")
-	}
-	if len(data) > MaxFileBytes {
-		return Document{}, fmt.Errorf("file is larger than %d MiB", MaxFileBytes>>20)
+	return s.ingestWithOptions(ctx, origName, data, parser, true)
+}
+
+func (s *Store) ingestStandalone(ctx context.Context, origName string, data []byte, parser Parser) (Document, error) {
+	return s.ingestWithOptions(ctx, origName, data, parser, false)
+}
+
+func (s *Store) ingestWithOptions(ctx context.Context, origName string, data []byte, parser Parser, checkVersion bool) (Document, error) {
+	cleanName, err := validateUploadInput(origName, data)
+	if err != nil {
+		return Document{}, err
 	}
 	var preParsed *parseclient.Result
 	var preErr error
@@ -37,6 +37,42 @@ func (s *Store) Ingest(ctx context.Context, origName string, data []byte, parser
 		}
 		preParsed, preErr = res, err
 	}
+	shaHex := sha256Hex(data)
+	var prePages []parseclient.Page
+	var prePageCount int
+	var preMeta *extract.StructuredMeta
+	var vm versionMatch
+	if preErr == nil && checkVersion {
+		if preParsed != nil {
+			prePages = pagesFromParseResult(preParsed)
+			prePageCount = max(preParsed.PageCount, len(prePages))
+		} else {
+			prePages, prePageCount, preMeta, preErr = s.extractDocPages(ctx, cleanName, data, parser)
+		}
+		if preErr == nil {
+			vm = s.detectNewVersion(ctx, cleanName, shaHex, joinPageText(prePages), prePages)
+			if vm.Action == VersionActionAutoAttach {
+				return s.addFileVersion(ctx, vm.TargetID, versionUpload{
+					origName: cleanName, data: data, note: vm.Reason, autoAttached: true,
+				}, parser)
+			}
+		}
+	}
+	return s.insertAndProcess(ctx, cleanName, data, shaHex, ingestPreState{
+		pages: prePages, pageCount: prePageCount, meta: preMeta, preErr: preErr, preParsed: preParsed, match: vm,
+	}, parser)
+}
+
+type ingestPreState struct {
+	pages     []parseclient.Page
+	pageCount int
+	meta      *extract.StructuredMeta
+	preErr    error
+	preParsed *parseclient.Result
+	match     versionMatch
+}
+
+func (s *Store) insertAndProcess(ctx context.Context, cleanName string, data []byte, shaHex string, pre ingestPreState, parser Parser) (Document, error) {
 	id := newID()
 	relPath, err := s.writeUnique("Inbox", safeBaseName(cleanName), data)
 	if err != nil {
@@ -44,30 +80,41 @@ func (s *Store) Ingest(ctx context.Context, origName string, data []byte, parser
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
 	d := Document{
-		ID:        id,
-		State:     StateReading,
-		OrigName:  cleanName,
-		RelPath:   relPath,
-		SHA256:    sha256Hex(data),
-		SizeBytes: int64(len(data)),
-		Mime:      mimeOf(cleanName),
-		Title:     firstTitle(cleanName, ""),
-		DocType:   "Other",
-		Tags:      []string{},
-		Uncertain: []string{},
-		Version:   1,
-		CreatedAt: now,
-		UpdatedAt: now,
+		ID:           id,
+		State:        StateReading,
+		OrigName:     cleanName,
+		RelPath:      relPath,
+		SHA256:       shaHex,
+		SizeBytes:    int64(len(data)),
+		Mime:         mimeOf(cleanName),
+		Title:        firstTitle(cleanName, ""),
+		DocType:      "Other",
+		Tags:         []string{},
+		Uncertain:    []string{},
+		Version:      1,
+		VersionCount: 1,
+		CreatedAt:    now,
+		UpdatedAt:    now,
+	}
+	if pre.match.Action == VersionActionPossibleVersion {
+		d.VersionOf = pre.match.TargetID
+		d.VersionOfTitle = pre.match.TargetTitle
+		d.VersionScore = pre.match.Score
+		d.VersionReason = pre.match.Reason
 	}
 	if err := s.insertDoc(d); err != nil {
 		return Document{}, err
 	}
-	if preErr != nil {
-		return s.failDoc(d, normalizeParserError(preErr))
+	if pre.preErr != nil {
+		return s.failDoc(d, normalizeParserError(pre.preErr))
 	}
-	if preParsed != nil {
-		d.PageCount = max(preParsed.PageCount, len(preParsed.Pages))
-		return s.processPages(ctx, d, data, pagesFromParseResult(preParsed), nil, "Initial read")
+	if len(pre.pages) > 0 || pre.preParsed != nil {
+		pages := pre.pages
+		if len(pages) == 0 && pre.preParsed != nil {
+			pages = pagesFromParseResult(pre.preParsed)
+		}
+		d.PageCount = max(pre.pageCount, len(pages))
+		return s.processPages(ctx, d, data, pages, pre.meta, "Initial read")
 	}
 	return s.process(ctx, d, data, parser, "Initial read")
 }
@@ -289,7 +336,10 @@ func finalizeUncertain(s *Store, d *Document, fullText string, uncert *[]string)
 	if strings.TrimSpace(fullText) == "" {
 		*uncert = append(*uncert, "title")
 	}
-	if dup, ok := s.findDuplicate(d.ID, d.SHA256, fullText); ok {
+	if d.VersionOf != "" {
+		s.populateVersionOfMeta(d)
+		*uncert = append(*uncert, "possible_version")
+	} else if dup, ok := s.findDuplicate(d.ID, d.SHA256, fullText); ok {
 		d.DuplicateOf = dup.DocID
 		d.DuplicateKind = dup.Kind
 		d.DuplicateScore = dup.Score

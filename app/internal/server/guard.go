@@ -204,11 +204,23 @@ func isSameOriginDocImage(r *http.Request) bool {
 	if !ok {
 		return false
 	}
-	parts := strings.Split(rest, "/")
-	if len(parts) == 2 && parts[0] != "" && parts[1] == "preview" {
-		return true
+	return isDocImageSubpath(strings.Split(rest, "/"))
+}
+
+func isDocImageSubpath(parts []string) bool {
+	if len(parts) < 2 || parts[0] == "" {
+		return false
 	}
-	return len(parts) == 3 && parts[0] != "" && parts[1] == "page" && parts[2] != ""
+	switch len(parts) {
+	case 2:
+		return parts[1] == "preview"
+	case 3:
+		return parts[1] == "page" && parts[2] != ""
+	case 4:
+		return parts[1] == "versions" && parts[2] != "" && parts[3] == "preview"
+	default:
+		return false
+	}
 }
 
 // refusePage: another site may link to the app (a navigation), but may not load its scripts or styles.

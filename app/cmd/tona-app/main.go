@@ -295,6 +295,7 @@ func openIndex(dataDir string, eng *engine.Client, st appStores) (*index.Index, 
 	st.docs.Extractor = &documents.ModelExtractor{Client: eng}
 	st.docs.QueryPlanner = &documents.ModelQueryPlanner{Client: eng}
 	st.docs.Reorganizer = &documents.ModelReorganizer{Client: eng}
+	st.docs.VersionDetector = &documents.ModelVersionDetector{Client: eng}
 	st.docs.OCR = &documents.ModelOCR{Client: eng}
 	transcriber := &documents.ModelTranscriber{Client: eng}
 	st.docs.Transcriber = transcriber

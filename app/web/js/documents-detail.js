@@ -4,6 +4,7 @@
 // click-to-edit metadata strip, extracted line items or summary, and page text with search highlighting.
 import { docsApi } from "./api.js";
 import { el, focusCitedPage, formatFolderLabel, renderLineItems } from "./documents-meta.js";
+import { DocumentsVersions } from "./documents-versions.js";
 import { DocumentsViewer } from "./documents-viewer.js";
 import { syncScopeButton } from "./scope.js";
 
@@ -11,7 +12,7 @@ const $ = (id) => document.getElementById(id);
 
 export class DocumentsDetail {
   constructor(cb) {
-    this.cb = cb; // { getFolders(), onMove(id, folder), onChanged(toast), onDeleted(), onBack(), onNotice(msg), onChatRender(doc) }
+    this.cb = cb; // { getFolders(), onMove(id, folder), onChanged(toast), onOpenDoc(id, toast), onDeleted(), onBack(), onNotice(msg), onChatRender(doc) }
     this.doc = null;
     this.versions = [];
     this.editing = false;
@@ -19,6 +20,12 @@ export class DocumentsDetail {
     this.highlight = "";
     this.citedPage = null;
     this.viewer = new DocumentsViewer({ onNotice: (msg) => this.cb.onNotice(msg) });
+    this.versionUI = new DocumentsVersions({
+      onSelectVersion: (fv) => this.onVersionSelected(fv),
+      onChanged: (toast) => this.cb.onChanged(toast),
+      onOpenDoc: (id, msg) => this.cb.onOpenDoc?.(id, msg),
+      onNotice: (msg) => this.cb.onNotice(msg),
+    });
     this.wire();
     this.wireViewerAndActions();
   }
@@ -58,10 +65,10 @@ export class DocumentsDetail {
   }
 
   wireViewerAndActions() {
-    $("doc-download-btn")?.addEventListener("click", () => this.viewer.download(this.doc));
+    $("doc-download-btn")?.addEventListener("click", () => this.viewer.download(this.doc, this.versionUI.activeVersion()));
     $("doc-act-download")?.addEventListener("click", () => {
       this.closePopovers();
-      this.viewer.download(this.doc);
+      this.viewer.download(this.doc, this.versionUI.activeVersion());
     });
     $("doc-act-viewer")?.addEventListener("click", () => this.openViewer());
     $("doc-open-viewer")?.addEventListener("click", () => this.openViewer());
@@ -76,10 +83,16 @@ export class DocumentsDetail {
     $("doc-extracted-close")?.addEventListener("click", () => this.toggleExtractedText(false));
   }
 
+  onVersionSelected(fv) {
+    if (!this.doc) return;
+    this.viewer.renderPreview(this.doc, fv);
+    this.renderPages(fv);
+  }
+
   openViewer() {
     if (!this.doc) return;
     this.closePopovers();
-    this.viewer.open(this.doc, this.citedPage || 1);
+    this.viewer.open(this.doc, this.citedPage || 1, this.versionUI.activeVersion());
   }
 
   toggleExtractedText(force = null) {
@@ -107,13 +120,14 @@ export class DocumentsDetail {
     $("doc-more-btn")?.setAttribute("aria-expanded", "false");
   }
 
-  setDocument(doc, versions, citedPage = null) {
+  setDocument(doc, versions, citedPage = null, fileVersions = null) {
     const sameDoc = this.doc?.id === doc?.id;
     this.doc = doc;
     this.versions = versions || [];
     this.citedPage = citedPage ? Number(citedPage) : null;
     this.editing = false;
     this.showExtracted = this.citedPage ? true : sameDoc && this.showExtracted;
+    this.versionUI.setDocument(doc, fileVersions);
     this.render();
     if (this.citedPage) focusCitedPage($("doc-pages"), this.citedPage);
   }
@@ -123,6 +137,7 @@ export class DocumentsDetail {
     this.versions = [];
     this.editing = false;
     this.showExtracted = false;
+    this.versionUI.clear();
     this.viewer.close();
     $("doc-detail-empty").hidden = false;
     $("doc-detail-body").hidden = true;
@@ -149,11 +164,13 @@ export class DocumentsDetail {
     $("doc-act-undo").disabled = this.versions.length < 2;
     $("doc-detail-ver").textContent = `v${d.version} (${this.versions.length} saved)`;
 
+    const activeVer = this.versionUI.activeVersion();
     this.renderAttention(d);
     this.renderMetadata(d);
-    this.viewer.renderPreview(d);
+    this.versionUI.render();
+    this.viewer.renderPreview(d, activeVer);
     this.renderBodySections(d);
-    this.renderPages();
+    this.renderPages(activeVer);
     this.syncExtractedVisibility();
     this.cb.onChatRender(d);
   }
@@ -161,41 +178,68 @@ export class DocumentsDetail {
   renderAttention(d) {
     const box = $("doc-attention-box");
     const textEl = $("doc-attention-text");
-    const dupActs = $("doc-dup-actions");
     const retryActs = $("doc-retry-actions");
-    dupActs.hidden = true;
-    retryActs.hidden = true;
+    this.hideAttentionActions();
+    box.hidden = !this.applyAttentionMessage(d, textEl, retryActs);
+    this.renderOCRStatus(d, box, textEl, retryActs);
+  }
+
+  hideAttentionActions() {
+    for (const id of ["doc-dup-actions", "doc-retry-actions", "doc-cand-ver-actions", "doc-auto-ver-actions"]) {
+      const node = $(id);
+      if (node) node.hidden = true;
+    }
+  }
+
+  applyAttentionMessage(d, textEl, retryActs) {
+    if (d.version_of) {
+      textEl.textContent = `Possible new version of "${d.version_of_title || d.version_of}".`;
+      $("doc-ver-attach").textContent = `Attach as v${d.version_of_next || 2}`;
+      $("doc-cand-ver-actions").hidden = false;
+      return true;
+    }
     if (d.duplicate_of) {
       const kind = d.duplicate_kind === "exact_hash" ? "Exact duplicate" : "Near-duplicate";
       textEl.textContent = `${kind} of ${d.duplicate_of}. Choose which version stays.`;
-      dupActs.hidden = false;
-      box.hidden = false;
-    } else if (d.state === "failed") {
+      $("doc-dup-actions").hidden = false;
+      return true;
+    }
+    if (d.state === "failed") {
       textEl.textContent = d.error_reason || "Could not read this file.";
       retryActs.hidden = false;
-      box.hidden = false;
-    } else if (d.line_sum_error) {
-      textEl.textContent = d.line_sum_error;
-      box.hidden = false;
-    } else {
-      box.hidden = true;
+      return true;
     }
+    if (d.line_sum_error) {
+      textEl.textContent = d.line_sum_error;
+      return true;
+    }
+    if (d.auto_attached_version > 0 && d.auto_attached_version === d.version_count && d.version_count > 1) {
+      textEl.textContent = `Auto-attached as v${d.version_count}. Original v${d.version_count - 1} is archived untouched.`;
+      $("doc-auto-ver-actions").hidden = false;
+      return true;
+    }
+    return false;
+  }
+
+  renderOCRStatus(d, box, textEl, retryActs) {
     const ocrEl = $("doc-ocr-status");
     const st = (d.ocr_status || "").trim();
     if (!st) {
       ocrEl.textContent = "";
       ocrEl.hidden = true;
-    } else if (st.toLowerCase().includes("completed")) {
+      return;
+    }
+    if (st.toLowerCase().includes("completed")) {
       ocrEl.textContent = "OCR completed: text extracted from scanned pages.";
       ocrEl.hidden = false;
-    } else {
-      ocrEl.textContent = `${st}. Load a vision OCR model and click Try again to extract text.`;
-      ocrEl.hidden = false;
-      if (box.hidden) {
-        textEl.textContent = "Text could not be extracted from this scan yet.";
-        retryActs.hidden = false;
-        box.hidden = false;
-      }
+      return;
+    }
+    ocrEl.textContent = `${st}. Load a vision OCR model and click Try again to extract text.`;
+    ocrEl.hidden = false;
+    if (box.hidden) {
+      textEl.textContent = "Text could not be extracted from this scan yet.";
+      retryActs.hidden = false;
+      box.hidden = false;
     }
   }
 
@@ -270,10 +314,10 @@ export class DocumentsDetail {
     this.renderPages();
   }
 
-  renderPages() {
+  renderPages(version = null) {
     const box = $("doc-pages");
     box.replaceChildren();
-    const pages = this.doc?.pages || [];
+    const pages = version && !version.is_current ? version.pages || [] : this.doc?.pages || [];
     if (!pages.length) {
       box.append(el("p", "muted", "No extracted page text yet."));
       return;
@@ -285,21 +329,7 @@ export class DocumentsDetail {
       head.dataset.page = String(p.n);
       const pre = el("div", cited ? "doc-page is-cited" : "doc-page");
       pre.dataset.page = String(p.n);
-      const text = p.text || "";
-      if (!needle || !text.toLowerCase().includes(needle)) {
-        pre.textContent = text || "(empty page)";
-      } else {
-        const low = text.toLowerCase();
-        let pos = 0;
-        let idx = low.indexOf(needle, pos);
-        while (idx >= 0) {
-          if (idx > pos) pre.append(document.createTextNode(text.slice(pos, idx)));
-          pre.append(el("mark", "", text.slice(idx, idx + needle.length)));
-          pos = idx + needle.length;
-          idx = low.indexOf(needle, pos);
-        }
-        if (pos < text.length) pre.append(document.createTextNode(text.slice(pos)));
-      }
+      renderHighlightedText(pre, p.text || "", needle);
       box.append(head, pre);
     }
   }
@@ -435,4 +465,21 @@ export class DocumentsDetail {
       this.cb.onNotice(err.message);
     }
   }
+}
+
+function renderHighlightedText(pre, text, needle) {
+  if (!needle || !text.toLowerCase().includes(needle)) {
+    pre.textContent = text || "(empty page)";
+    return;
+  }
+  const low = text.toLowerCase();
+  let pos = 0;
+  let idx = low.indexOf(needle, pos);
+  while (idx >= 0) {
+    if (idx > pos) pre.append(document.createTextNode(text.slice(pos, idx)));
+    pre.append(el("mark", "", text.slice(idx, idx + needle.length)));
+    pos = idx + needle.length;
+    idx = low.indexOf(needle, pos);
+  }
+  if (pos < text.length) pre.append(document.createTextNode(text.slice(pos)));
 }

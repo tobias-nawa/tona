@@ -14,6 +14,7 @@ export class DocumentsViewer {
   constructor(cb) {
     this.cb = cb; // { onNotice(msg) }
     this.doc = null;
+    this.version = null;
     this.page = 1;
     this.zoom = 100;
     this.mode = "reader"; // "pdf" | "image" | "reader"
@@ -31,7 +32,7 @@ export class DocumentsViewer {
     $("doc-vw-zoom-out")?.addEventListener("click", () => this.stepZoom(-1));
     $("doc-vw-zoom-in")?.addEventListener("click", () => this.stepZoom(1));
     $("doc-vw-zoom-fit")?.addEventListener("click", () => this.setZoom(100));
-    $("doc-vw-download")?.addEventListener("click", () => this.download(this.doc));
+    $("doc-vw-download")?.addEventListener("click", () => this.download(this.doc, this.version));
     document.addEventListener("keydown", (ev) => this.onKeydown(ev));
   }
 
@@ -40,34 +41,38 @@ export class DocumentsViewer {
     return Boolean(modal && !modal.hidden);
   }
 
-  renderPreview(doc) {
+  renderPreview(doc, version = null) {
     const wrap = $("doc-preview-wrap");
     if (!wrap || !doc) return;
+    const viewDoc = docForVersion(doc, version);
     const imgWrap = $("doc-preview-img-wrap");
     const img = $("doc-preview-img");
     const paper = $("doc-preview-paper");
     const meta = $("doc-preview-meta");
 
-    meta.textContent = previewMetaLabel(doc);
-    renderPaperCard(paper, doc, 1, true);
+    meta.textContent = previewMetaLabel(viewDoc, version);
+    renderPaperCard(paper, viewDoc, 1, true);
 
-    if (doc.has_preview && doc.state !== "failed") {
-      const targetId = doc.id;
+    if (viewDoc.has_preview && viewDoc.state !== "failed") {
+      const targetKey = `${doc.id}:${version?.version_num || doc.version_count || 1}`;
       img.onload = () => {
-        if (img.dataset.docId !== targetId) return;
+        if (img.dataset.docId !== targetKey) return;
         imgWrap.hidden = false;
         paper.hidden = true;
       };
       img.onerror = () => {
-        if (img.dataset.docId !== targetId) return;
+        if (img.dataset.docId !== targetKey) return;
         imgWrap.hidden = true;
         paper.hidden = false;
       };
       imgWrap.hidden = false;
       paper.hidden = true;
-      img.dataset.docId = targetId;
-      img.alt = `${doc.title || doc.orig_name} — Page 1 preview`;
-      img.src = docsApi.previewUrl(doc.id);
+      img.dataset.docId = targetKey;
+      img.alt = `${viewDoc.title || viewDoc.orig_name} — Page 1 preview`;
+      img.src =
+        version && !version.is_current
+          ? docsApi.versionPreviewUrl(doc.id, version.version_num, 1)
+          : docsApi.previewUrl(doc.id, doc.version_count || 1);
       return;
     }
 
@@ -77,17 +82,20 @@ export class DocumentsViewer {
     paper.hidden = false;
   }
 
-  open(doc, initialPage = 1) {
+  open(doc, initialPage = 1, version = null) {
     if (!doc) return;
     this.doc = doc;
+    this.version = version && !version.is_current ? version : null;
+    const viewDoc = docForVersion(doc, this.version);
     this.returnFocus = document.activeElement;
     this.zoom = 100;
-    this.mode = viewerModeFor(doc);
-    this.page = clampPage(initialPage, totalPagesOf(doc));
+    this.mode = viewerModeFor(viewDoc);
+    this.page = clampPage(initialPage, totalPagesOf(viewDoc));
 
-    $("doc-vw-title").textContent = doc.title || doc.orig_name;
-    $("doc-vw-folder").textContent = `${formatFolderLabel(doc.folder)} · ${doc.orig_name}`;
-    $("doc-vw-badge").textContent = docExtLabel(doc);
+    $("doc-vw-title").textContent = viewDoc.title || viewDoc.orig_name;
+    const verTag = this.version ? `v${this.version.version_num} · ` : "";
+    $("doc-vw-folder").textContent = `${formatFolderLabel(doc.folder)} · ${verTag}${viewDoc.orig_name}`;
+    $("doc-vw-badge").textContent = docExtLabel(viewDoc);
     $("doc-viewer-modal").hidden = false;
     this.renderViewer();
     $("doc-vw-close")?.focus();
@@ -139,7 +147,8 @@ export class DocumentsViewer {
   renderViewer() {
     const d = this.doc;
     if (!d) return;
-    const total = totalPagesOf(d);
+    const viewDoc = docForVersion(d, this.version);
+    const total = totalPagesOf(viewDoc);
     this.page = clampPage(this.page, total);
 
     const showPaging = this.mode !== "image" && total > 1;
@@ -154,11 +163,17 @@ export class DocumentsViewer {
     if (stage) stage.scrollTop = 0;
 
     if (this.mode === "pdf") {
-      this.renderRasterPage(docsApi.pageUrl(d.id, this.page), `${d.title || d.orig_name} — Page ${this.page} of ${total}`);
+      const url = this.version
+        ? docsApi.versionPreviewUrl(d.id, this.version.version_num, this.page)
+        : docsApi.pageUrl(d.id, this.page, d.version_count || 1);
+      this.renderRasterPage(url, `${viewDoc.title || viewDoc.orig_name} — Page ${this.page} of ${total}`);
     } else if (this.mode === "image") {
-      this.renderRasterPage(docsApi.previewUrl(d.id), d.title || d.orig_name);
+      const url = this.version
+        ? docsApi.versionPreviewUrl(d.id, this.version.version_num, 1)
+        : docsApi.previewUrl(d.id, d.version_count || 1);
+      this.renderRasterPage(url, viewDoc.title || viewDoc.orig_name);
     } else {
-      this.renderReaderPage(d, this.page);
+      this.renderReaderPage(viewDoc, this.page);
     }
   }
 
@@ -222,14 +237,31 @@ export class DocumentsViewer {
     }
   }
 
-  async download(doc) {
+  async download(doc, version = null) {
     if (!doc) return;
     try {
+      if (version && !version.is_current) {
+        await docsApi.downloadVersion(doc.id, version.version_num, version.orig_name || doc.orig_name || "document");
+        return;
+      }
       await docsApi.download(doc.id, doc.orig_name || doc.title || "document");
     } catch (err) {
       this.cb.onNotice?.(err.message);
     }
   }
+}
+
+function docForVersion(doc, version) {
+  if (!version || version.is_current) return doc;
+  return {
+    ...doc,
+    orig_name: version.orig_name || doc.orig_name,
+    file_ext: version.file_ext || doc.file_ext,
+    page_count: version.page_count || 0,
+    has_preview: Boolean(version.has_preview),
+    pages: version.pages || [],
+    summary: version.summary || doc.summary,
+  };
 }
 
 function docExt(doc) {
@@ -261,11 +293,12 @@ function viewerModeFor(doc) {
   return "reader";
 }
 
-function previewMetaLabel(doc) {
+function previewMetaLabel(doc, version = null) {
   const fmt = docExtLabel(doc);
-  if (IMAGE_EXTS.has(docExt(doc))) return `Image · ${fmt}`;
+  const verPrefix = version && !version.is_current ? `v${version.version_num} · ` : "";
+  if (IMAGE_EXTS.has(docExt(doc))) return `${verPrefix}Image · ${fmt}`;
   const total = totalPagesOf(doc);
-  return total === 1 ? `Page 1 of 1 · ${fmt}` : `Page 1 of ${total} · ${fmt}`;
+  return total === 1 ? `${verPrefix}Page 1 of 1 · ${fmt}` : `${verPrefix}Page 1 of ${total} · ${fmt}`;
 }
 
 function pageTextAt(doc, pageNum) {
