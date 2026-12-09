@@ -4,6 +4,9 @@
 import Foundation
 import SwiftUI
 import TonaCore
+#if canImport(UIKit)
+import UIKit
+#endif
 
 public enum AppTab: String, CaseIterable, Identifiable, Hashable {
     case chat
@@ -40,6 +43,9 @@ public final class AppState: ObservableObject {
 
     @Published public var syncSnapshot: SyncSnapshot = SyncSnapshot()
     @Published public var isManualOffline: Bool = false
+    @Published public var compatibilityStatus: CompatibilityStatus = .compatible
+    @Published public var serverDevicesInfo: DevicesInfo?
+    @Published public var compatibilityBannerDismissed: Bool = false
 
     @Published public var pendingDocumentID: String?
     @Published public var pendingNotePath: String?
@@ -94,7 +100,7 @@ public final class AppState: ObservableObject {
             let store = OfflineWorkspaceStore()
             self.offlineStore = store
             if let existing = sessionStore.load() {
-                let httpClient = TonaHTTPClient(pairedSession: existing)
+                let httpClient = TonaHTTPClient(pairedSession: existing, sessionStore: sessionStore)
                 self.client = httpClient
                 self.syncEngine = SyncEngine(store: store, transport: httpClient, initialOffline: false)
                 self.showOnboarding = false
@@ -128,6 +134,10 @@ public final class AppState: ObservableObject {
     public var currentClient: TonaClientProtocol { client }
     public var serverEndpoint: ServerEndpoint { client.serverEndpoint }
     public var isHostReachable: Bool { syncSnapshot.isOnline }
+    public var hasPersistentDeviceToken: Bool {
+        guard let http = client as? TonaHTTPClient else { return false }
+        return !(http.currentSession.deviceToken ?? "").isEmpty
+    }
 
     public var preferredColorScheme: ColorScheme? {
         switch appearance {
@@ -166,8 +176,28 @@ public final class AppState: ObservableObject {
                 showOnboarding = true
                 return
             }
+            await checkServerCompatibility()
         }
         await refreshAll()
+    }
+
+    public func checkServerCompatibility() async {
+        guard !isDemoMode && !isUITesting else {
+            compatibilityStatus = .compatible
+            return
+        }
+        guard await syncEngine.isOnline else { return }
+        guard let info = try? await client.fetchDevicesInfo() else { return }
+        serverDevicesInfo = info
+        let evaluated = APICompatibility.evaluateCompatibility(server: info.compatibilityInfo)
+        if evaluated != compatibilityStatus {
+            compatibilityBannerDismissed = false
+        }
+        compatibilityStatus = evaluated
+    }
+
+    public func dismissCompatibilityBanner() {
+        compatibilityBannerDismissed = true
     }
 
     public func refreshAll() async {
@@ -182,6 +212,9 @@ public final class AppState: ObservableObject {
     public func enterOfflineDemo() async {
         let demo = OfflineDemoClient()
         switchClient(to: demo, isDemo: true)
+        compatibilityStatus = .compatible
+        serverDevicesInfo = nil
+        compatibilityBannerDismissed = false
         await syncEngine.setTransport(nil)
         await seedStoreFromDemoIfNeeded()
         showOnboarding = false
@@ -236,12 +269,18 @@ public final class AppState: ObservableObject {
         defer { isPairing = false }
 
         do {
+            #if canImport(UIKit)
+            let deviceName = UIDevice.current.name
+            #else
+            let deviceName = "Tona iOS"
+            #endif
             let session = try await PairingPolicy.pairVerified(
                 rawURL: rawURL,
                 serverName: serverName,
+                deviceName: deviceName,
                 sessionStore: sessionStore
             )
-            let httpClient = TonaHTTPClient(pairedSession: session)
+            let httpClient = TonaHTTPClient(pairedSession: session, sessionStore: sessionStore)
             switchClient(to: httpClient, isDemo: false)
             await syncEngine.setTransport(httpClient)
             showOnboarding = false
@@ -250,6 +289,7 @@ public final class AppState: ObservableObject {
                 "name": session.serverName,
                 "host": serverEndpoint.hostDisplay,
             ]))
+            await checkServerCompatibility()
             await refreshAll()
         } catch {
             pairingError = error.localizedDescription
@@ -276,11 +316,15 @@ public final class AppState: ObservableObject {
         isManualOffline = offline
         await syncEngine.setManualOffline(offline)
         let online = await syncEngine.isOnline
+        if online {
+            await checkServerCompatibility()
+        }
         await workspaceVM.loadAll(isOnline: online, isDemoMode: isDemoMode || isUITesting)
         await chatVM.loadInitial(isOnline: online || isDemoMode)
     }
 
     public func syncNow() async {
+        await checkServerCompatibility()
         _ = await syncEngine.syncNow()
         let online = await syncEngine.isOnline
         await workspaceVM.loadAll(isOnline: online, isDemoMode: isDemoMode || isUITesting)

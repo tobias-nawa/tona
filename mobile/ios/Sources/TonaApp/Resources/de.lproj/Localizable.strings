@@ -45,6 +45,13 @@
 "sync.offlineMode" = "Offline-Modus";
 "sync.offlineModeHint" = "Host-Verbindung pausieren, lokal weiterarbeiten";
 
+"compat.appUpdateRequired" = "Bitte Tona f\U00fcr iOS aktualisieren (Host ben\U00f6tigt API v{n}).";
+"compat.serverUpdateRequired" = "Dein Desktop-Tona-Host ist \U00e4lter. Bitte aktualisieren f\U00fcr Offline-Sync, dauerhafte Kopplung.";
+"compat.serverUpdateRequiredVersion" = "Dein Desktop-Tona-Host ({version}) ist \U00e4lter. Bitte aktualisieren f\U00fcr vollen Funktionsumfang.";
+"compat.degraded" = "Einige Funktionen fehlen auf diesem Host ({caps}).";
+"compat.hostApiVersion" = "Host-API v{n}";
+"compat.persistentDevice" = "Dauerhafte Ger\U00e4tekopplung aktiv";
+
 "hostOnly.notice" = "Erfordert Verbindung zum Tona-Host (LAN oder VPN)";
 "hostOnly.chatHint" = "Gespeicherte Nachrichten offline lesbar. Neue Eingaben ben\U00f6tigen den Tona-Host (LAN oder VPN).";
 "hostOnly.docsHint" = "Gespeicherte Dokumente offline lesbar. Texterkennung l\U00e4uft bei Verbindung im LAN/VPN.";

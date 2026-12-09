@@ -215,3 +215,75 @@ public struct NoteConflictBanner: View {
         .accessibilityIdentifier("note.conflictBanner")
     }
 }
+
+/// Calm inline banner surfacing host/app API version mismatches or degraded capabilities.
+public struct CompatibilityStatusBanner: View {
+    public let status: CompatibilityStatus
+    public let onDismiss: (() -> Void)?
+
+    @EnvironmentObject private var appState: AppState
+    @Environment(\.colorScheme) private var scheme
+
+    public init(status: CompatibilityStatus, onDismiss: (() -> Void)? = nil) {
+        self.status = status
+        self.onDismiss = onDismiss
+    }
+
+    public var body: some View {
+        let palette = TonaPalette.forScheme(scheme)
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: iconName)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(isBlocking ? palette.danger : palette.muted)
+                Text(messageText)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(palette.inkSoft)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 6)
+                if !isBlocking, let onDismiss {
+                    Button(appState.t("common.dismiss"), action: onDismiss)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(palette.muted)
+                        .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(palette.surface)
+            Divider().overlay(palette.lineSubtle)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("compatibility.banner")
+    }
+
+    private var isBlocking: Bool {
+        if case .appUpdateRequired = status { return true }
+        return false
+    }
+
+    private var iconName: String {
+        switch status {
+        case .appUpdateRequired: return "exclamationmark.triangle"
+        case .serverUpdateRequired: return "arrow.triangle.2.circlepath"
+        case .degraded, .compatible: return "info.circle"
+        }
+    }
+
+    private var messageText: String {
+        switch status {
+        case .compatible:
+            return ""
+        case let .appUpdateRequired(minClientAPI):
+            return appState.tf("compat.appUpdateRequired", count: minClientAPI)
+        case let .serverUpdateRequired(serverVersion, _):
+            if let version = serverVersion, !version.isEmpty {
+                return appState.t("compat.serverUpdateRequiredVersion", args: ["version": version])
+            }
+            return appState.t("compat.serverUpdateRequired")
+        case let .degraded(missing):
+            let caps = missing.sorted().joined(separator: ", ")
+            return appState.t("compat.degraded", args: ["caps": caps])
+        }
+    }
+}

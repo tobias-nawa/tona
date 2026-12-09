@@ -106,6 +106,7 @@ public enum PairingPolicy: Sendable {
     public static func pairVerified(
         rawURL: String,
         serverName: String? = nil,
+        deviceName: String? = nil,
         sessionStore: SessionStoreProtocol,
         urlSession: URLSession? = nil
     ) async throws -> PairedSession {
@@ -114,6 +115,7 @@ public enum PairingPolicy: Sendable {
             let session = try await TonaHTTPClient.pair(
                 link: parsed,
                 serverName: serverName,
+                deviceName: deviceName,
                 urlSession: urlSession
             )
             try sessionStore.save(session)

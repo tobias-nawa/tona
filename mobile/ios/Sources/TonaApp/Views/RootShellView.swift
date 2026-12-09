@@ -188,6 +188,19 @@ public struct RootShellView: View {
                 onConnect: { appState.showOnboarding = true }
             )
         }
+
+        if !appState.isDemoMode && !appState.isUITesting && appState.compatibilityStatus != .compatible {
+            let allowDismiss: Bool = {
+                if case .appUpdateRequired = appState.compatibilityStatus { return false }
+                return true
+            }()
+            if !allowDismiss || !appState.compatibilityBannerDismissed {
+                CompatibilityStatusBanner(
+                    status: appState.compatibilityStatus,
+                    onDismiss: allowDismiss ? { appState.dismissCompatibilityBanner() } : nil
+                )
+            }
+        }
     }
 
     private func sidebarRow(tab: AppTab, title: String, icon: String, palette: TonaPalette) -> some View {

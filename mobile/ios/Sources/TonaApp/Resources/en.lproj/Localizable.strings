@@ -45,6 +45,13 @@
 "sync.offlineMode" = "Offline mode";
 "sync.offlineModeHint" = "Pause host traffic to work from cached data";
 
+"compat.appUpdateRequired" = "Update Tona for iOS to connect (host requires API v{n}).";
+"compat.serverUpdateRequired" = "Your desktop Tona host is older than this app. Update desktop Tona for offline sync and persistent pairing.";
+"compat.serverUpdateRequiredVersion" = "Your desktop Tona host ({version}) is older than this app. Update desktop Tona for full features.";
+"compat.degraded" = "Some features are unavailable on this host ({caps}).";
+"compat.hostApiVersion" = "Host API v{n}";
+"compat.persistentDevice" = "Persistent device pairing active";
+
 "hostOnly.notice" = "Requires connection to your Tona host (LAN or VPN)";
 "hostOnly.chatHint" = "Reading cached messages offline. Sending new prompts requires your Tona host (LAN or VPN).";
 "hostOnly.docsHint" = "Viewing cached documents offline. OCR and indexing run when back on LAN or VPN.";

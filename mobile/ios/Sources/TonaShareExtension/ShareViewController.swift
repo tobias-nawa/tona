@@ -13,6 +13,7 @@ public final class ShareViewController: UIViewController {
         super.viewDidLoad()
         let rootView = ShareSheetView(
             session: sessionStore.load(),
+            sessionStore: sessionStore,
             loadPayload: { [weak self] in await self?.extractFirstAttachment() },
             onCancel: { [weak self] in
                 self?.extensionContext?.cancelRequest(withError: NSError(domain: "ai.tona.share", code: 0))
@@ -76,6 +77,7 @@ public final class ShareViewController: UIViewController {
 
 private struct ShareSheetView: View {
     let session: PairedSession?
+    let sessionStore: SessionStoreProtocol
     let loadPayload: () async -> (filename: String, data: Data)?
     let onCancel: () -> Void
     let onFinished: () -> Void
@@ -159,7 +161,7 @@ private struct ShareSheetView: View {
         statusMessage = nil
         Task {
             do {
-                let client = TonaHTTPClient(pairedSession: session)
+                let client = TonaHTTPClient(pairedSession: session, sessionStore: sessionStore)
                 let doc = try await client.uploadDocument(filename: filename, data: data)
                 statusMessage = L10n.t("share.filedStatus", language: language, args: ["folder": doc.folder])
                 try? await Task.sleep(nanoseconds: 500_000_000)

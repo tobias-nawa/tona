@@ -241,14 +241,34 @@ public struct SettingsView: View {
         case .https: statusKey = "settings.connectedHttps"
         case .lan: statusKey = "settings.connectedLan"
         }
-        return VStack(alignment: .leading, spacing: 2) {
+        return VStack(alignment: .leading, spacing: 3) {
             Text(ep.name)
                 .font(.system(size: 14.5, weight: .medium))
                 .foregroundStyle(palette.ink)
             Text("\(ep.hostDisplay) \u{00B7} \(appState.t(statusKey))")
                 .font(.system(size: 12, design: .monospaced))
                 .foregroundStyle(palette.muted)
+            if !appState.isDemoMode {
+                if let info = appState.serverDevicesInfo, info.apiVersion > 0 {
+                    let apiLabel = appState.tf("compat.hostApiVersion", count: info.apiVersion)
+                    let suffix = appState.hasPersistentDeviceToken
+                        ? " \u{00B7} \(appState.t("compat.persistentDevice"))"
+                        : ""
+                    Text("\(apiLabel)\(suffix)")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(palette.muted)
+                } else if appState.hasPersistentDeviceToken {
+                    Text(appState.t("compat.persistentDevice"))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(palette.muted)
+                }
+            }
+            if !appState.isDemoMode && appState.compatibilityStatus != .compatible {
+                CompatibilityStatusBanner(status: appState.compatibilityStatus)
+                    .padding(.top, 6)
+            }
         }
         .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+        .padding(.vertical, 6)
     }
 }
