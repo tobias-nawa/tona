@@ -1,0 +1,119 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+
+import Foundation
+#if canImport(Security)
+import Security
+#endif
+
+public protocol SessionStoreProtocol: Sendable {
+    func save(_ session: PairedSession) throws
+    func load() -> PairedSession?
+    func clear() throws
+}
+
+public final class InMemorySessionStore: SessionStoreProtocol, @unchecked Sendable {
+    private let lock = NSLock()
+    private var current: PairedSession?
+
+    public init(initial: PairedSession? = nil) {
+        self.current = initial
+    }
+
+    public func save(_ session: PairedSession) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        current = session
+    }
+
+    public func load() -> PairedSession? {
+        lock.lock()
+        defer { lock.unlock() }
+        return current
+    }
+
+    public func clear() throws {
+        lock.lock()
+        defer { lock.unlock() }
+        current = nil
+    }
+}
+
+#if canImport(Security)
+public enum KeychainStoreError: Error, LocalizedError, Sendable {
+    case encodingFailed
+    case osStatus(OSStatus)
+
+    public var errorDescription: String? {
+        switch self {
+        case .encodingFailed: return "Could not encode session for Keychain."
+        case let .osStatus(code): return "Keychain operation failed (\(code))."
+        }
+    }
+}
+
+public final class KeychainSessionStore: SessionStoreProtocol, Sendable {
+    public static let defaultService = "ai.tona.mobile.session"
+    public static let defaultAccount = "paired-server"
+
+    private let service: String
+    private let account: String
+    private let accessGroup: String?
+
+    public init(
+        service: String = KeychainSessionStore.defaultService,
+        account: String = KeychainSessionStore.defaultAccount,
+        accessGroup: String? = nil
+    ) {
+        self.service = service
+        self.account = account
+        self.accessGroup = accessGroup
+    }
+
+    public func save(_ session: PairedSession) throws {
+        guard let data = try? TonaJSONCoding.makeEncoder().encode(session) else {
+            throw KeychainStoreError.encodingFailed
+        }
+        try? clear()
+        var query = baseQuery()
+        query[kSecValueData as String] = data
+        query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        let status = SecItemAdd(query as CFDictionary, nil)
+        guard status == errSecSuccess else {
+            throw KeychainStoreError.osStatus(status)
+        }
+    }
+
+    public func load() -> PairedSession? {
+        var query = baseQuery()
+        query[kSecReturnData as String] = kCFBooleanTrue
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+
+        var result: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        guard status == errSecSuccess, let data = result as? Data else {
+            return nil
+        }
+        return try? TonaJSONCoding.makeDecoder().decode(PairedSession.self, from: data)
+    }
+
+    public func clear() throws {
+        let status = SecItemDelete(baseQuery() as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            throw KeychainStoreError.osStatus(status)
+        }
+    }
+
+    private func baseQuery() -> [String: Any] {
+        var query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+        ]
+        if let accessGroup, !accessGroup.isEmpty {
+            query[kSecAttrAccessGroup as String] = accessGroup
+        }
+        return query
+    }
+}
+#endif

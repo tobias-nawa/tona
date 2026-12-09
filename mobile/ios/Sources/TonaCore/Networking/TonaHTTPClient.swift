@@ -1,0 +1,269 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
+    public let isDemoMode: Bool = false
+    public let serverEndpoint: ServerEndpoint
+
+    private let pairedSession: PairedSession
+    private let urlSession: URLSession
+    private let origin: String
+    private let decoder: JSONDecoder
+    private let encoder: JSONEncoder
+
+    public init(pairedSession: PairedSession, urlSession: URLSession = .shared) {
+        self.pairedSession = pairedSession
+        self.urlSession = urlSession
+        self.origin = PairingURLParser.originString(for: pairedSession.baseURL)
+        self.serverEndpoint = ServerEndpoint(
+            name: pairedSession.serverName,
+            baseURL: pairedSession.baseURL,
+            transport: pairedSession.transport
+        )
+        self.decoder = TonaJSONCoding.makeDecoder()
+        self.encoder = TonaJSONCoding.makeEncoder()
+    }
+
+    public static func pair(
+        link: ParsedPairingLink,
+        serverName: String? = nil,
+        urlSession: URLSession = .shared
+    ) async throws -> PairedSession {
+        guard let token = link.token, !token.isEmpty else {
+            throw PairingURLError.invalidToken
+        }
+        let endpoint = link.baseURL.appendingPathComponent("api/session")
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.setValue("1", forHTTPHeaderField: "X-Tona-App")
+        request.setValue(link.origin, forHTTPHeaderField: "Origin")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["token": token])
+
+        let (data, response) = try await urlSession.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw TonaAPIError(statusCode: 0, code: "network", message: "Invalid server response.")
+        }
+        guard (200...299).contains(http.statusCode) else {
+            throw TonaAPIError.decode(statusCode: http.statusCode, data: data)
+        }
+        let cookie = extractCookie(from: http, url: endpoint) ?? ""
+        let resolvedName = serverName?.isEmpty == false ? serverName! : (link.baseURL.host ?? "Tona Server")
+        return PairedSession(
+            serverName: resolvedName,
+            baseURL: link.baseURL,
+            cookieHeader: cookie,
+            transport: link.transport
+        )
+    }
+
+    public func verifySession() async throws -> Bool {
+        let req = makeRequest(path: "/api/session", method: "GET")
+        let (_, http) = try await sendRaw(req)
+        return (200...299).contains(http.statusCode)
+    }
+
+    public func signOut() async throws {
+        let req = makeRequest(path: "/api/session", method: "DELETE")
+        _ = try await sendRaw(req)
+    }
+
+    public func revokeAllSessions() async throws -> Int {
+        struct RevokeResp: Decodable { let revoked: Int }
+        let req = try makeJSONRequest(path: "/api/sessions/revoke-all", method: "POST", body: EmptyBody())
+        let resp: RevokeResp = try await sendJSON(req)
+        return resp.revoked
+    }
+
+    public func fetchDevicesInfo() async throws -> DevicesInfo {
+        let req = makeRequest(path: "/api/devices/info", method: "GET")
+        return try await sendJSON(req)
+    }
+
+    public func listModels() async throws -> [ModelInfo] {
+        struct ModelsResp: Decodable { let models: [ModelInfo]? }
+        let req = makeRequest(path: "/api/models", method: "GET")
+        let resp: ModelsResp = try await sendJSON(req)
+        return resp.models ?? []
+    }
+
+    public func useModel(id: String) async throws {
+        struct Body: Encodable { let id: String }
+        let req = try makeJSONRequest(path: "/api/models/use", method: "POST", body: Body(id: id))
+        let (data, http) = try await sendRaw(req)
+        try ensureSuccess(http: http, data: data)
+    }
+
+    public func listChats() async throws -> [ChatMeta] {
+        struct ChatsResp: Decodable { let chats: [ChatMeta]? }
+        let req = makeRequest(path: "/api/chats", method: "GET")
+        let resp: ChatsResp = try await sendJSON(req)
+        return resp.chats ?? []
+    }
+
+    public func createChat(title: String) async throws -> ChatDetail {
+        struct Body: Encodable { let title: String }
+        let req = try makeJSONRequest(path: "/api/chats", method: "POST", body: Body(title: title))
+        return try await sendJSON(req)
+    }
+
+    public func getChat(id: String) async throws -> ChatDetail {
+        let req = makeRequest(path: "/api/chats/\(escapePath(id))", method: "GET")
+        return try await sendJSON(req)
+    }
+
+    public func deleteChat(id: String) async throws {
+        let req = makeRequest(path: "/api/chats/\(escapePath(id))", method: "DELETE")
+        let (data, http) = try await sendRaw(req)
+        try ensureSuccess(http: http, data: data)
+    }
+
+    public func streamMessage(
+        chatID: String,
+        content: String,
+        attachments: [ChatAttachment]
+    ) -> AsyncThrowingStream<ChatStreamEvent, Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    try await self.runSSEStream(
+                        chatID: chatID,
+                        content: content,
+                        attachments: attachments,
+                        continuation: continuation
+                    )
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    internal func makeRequest(path: String, method: String, queryItems: [URLQueryItem] = []) -> URLRequest {
+        var components = URLComponents(url: pairedSession.baseURL, resolvingAgainstBaseURL: false)!
+        components.path = path
+        if !queryItems.isEmpty {
+            components.queryItems = queryItems
+        }
+        var request = URLRequest(url: components.url ?? pairedSession.baseURL)
+        request.httpMethod = method
+        request.setValue("1", forHTTPHeaderField: "X-Tona-App")
+        if method != "GET" && method != "HEAD" {
+            request.setValue(origin, forHTTPHeaderField: "Origin")
+        }
+        if !pairedSession.cookieHeader.isEmpty {
+            request.setValue(pairedSession.cookieHeader, forHTTPHeaderField: "Cookie")
+        }
+        return request
+    }
+
+    internal func makeJSONRequest<T: Encodable>(path: String, method: String, body: T) throws -> URLRequest {
+        var request = makeRequest(path: path, method: method)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try encoder.encode(body)
+        return request
+    }
+
+    internal func sendRaw(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let (data, response) = try await urlSession.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw TonaAPIError(statusCode: 0, code: "network", message: "Invalid HTTP response.")
+        }
+        return (data, http)
+    }
+
+    internal func sendJSON<T: Decodable>(_ request: URLRequest) async throws -> T {
+        let (data, http) = try await sendRaw(request)
+        try ensureSuccess(http: http, data: data)
+        return try decoder.decode(T.self, from: data)
+    }
+
+    internal func ensureSuccess(http: HTTPURLResponse, data: Data) throws {
+        guard (200...299).contains(http.statusCode) else {
+            throw TonaAPIError.decode(statusCode: http.statusCode, data: data)
+        }
+    }
+
+    internal func escapePath(_ segment: String) -> String {
+        segment.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? segment
+    }
+
+    private func runSSEStream(
+        chatID: String,
+        content: String,
+        attachments: [ChatAttachment],
+        continuation: AsyncThrowingStream<ChatStreamEvent, Error>.Continuation
+    ) async throws {
+        struct SendBody: Encodable {
+            let content: String
+            let attachments: [ChatAttachment]?
+        }
+        var request = try makeJSONRequest(
+            path: "/api/chats/\(escapePath(chatID))/messages",
+            method: "POST",
+            body: SendBody(content: content, attachments: attachments.isEmpty ? nil : attachments)
+        )
+        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+
+        #if canImport(Darwin)
+        let (bytes, response) = try await urlSession.bytes(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw TonaAPIError(statusCode: 0, code: "network", message: "Invalid stream response.")
+        }
+        guard (200...299).contains(http.statusCode) else {
+            var errorData = Data()
+            for try await byte in bytes { errorData.append(byte) }
+            throw TonaAPIError.decode(statusCode: http.statusCode, data: errorData)
+        }
+        var parser = SSEParser()
+        for try await line in bytes.lines {
+            if let frame = parser.feedLine(line), let event = SSEParser.decodeChatEvent(from: frame) {
+                continuation.yield(event)
+            }
+        }
+        if let frame = parser.finish(), let event = SSEParser.decodeChatEvent(from: frame) {
+            continuation.yield(event)
+        }
+        #else
+        let (data, http) = try await sendRaw(request)
+        try ensureSuccess(http: http, data: data)
+        let text = String(data: data, encoding: .utf8) ?? ""
+        var parser = SSEParser()
+        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            if let frame = parser.feedLine(String(line)), let event = SSEParser.decodeChatEvent(from: frame) {
+                continuation.yield(event)
+            }
+        }
+        if let frame = parser.finish(), let event = SSEParser.decodeChatEvent(from: frame) {
+            continuation.yield(event)
+        }
+        #endif
+    }
+
+    private static func extractCookie(from response: HTTPURLResponse, url: URL) -> String? {
+        if let rawHeader = response.value(forHTTPHeaderField: "Set-Cookie"),
+           let cookie = PairingURLParser.extractSessionCookie(from: rawHeader) {
+            return cookie
+        }
+        var stringFields: [String: String] = [:]
+        for (key, value) in response.allHeaderFields {
+            if let k = key as? String, let v = value as? String {
+                stringFields[k] = v
+            }
+        }
+        let cookies = HTTPCookie.cookies(withResponseHeaderFields: stringFields, for: url)
+        if let match = cookies.first(where: { $0.name.hasPrefix("tona_app_") }) {
+            return "\(match.name)=\(match.value)"
+        }
+        return nil
+    }
+}
+
+private struct EmptyBody: Encodable {}

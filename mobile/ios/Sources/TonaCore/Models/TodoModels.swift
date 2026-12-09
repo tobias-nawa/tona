@@ -1,0 +1,167 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+
+import Foundation
+
+public enum TodoFilterView: String, CaseIterable, Identifiable, Sendable {
+    case today
+    case upcoming
+    case lists
+
+    public var id: String { rawValue }
+}
+
+public struct TodoSubtask: Codable, Equatable, Hashable, Identifiable, Sendable {
+    public var id: String { "\(text)-\(done)" }
+    public var text: String
+    public var done: Bool
+
+    public init(text: String, done: Bool = false) {
+        self.text = text
+        self.done = done
+    }
+}
+
+public struct TodoSource: Equatable, Hashable, Sendable {
+    public let kind: String
+    public let ref: String?
+    public let label: String?
+
+    public init(kind: String = "manual", ref: String? = nil, label: String? = nil) {
+        self.kind = kind
+        self.ref = ref
+        self.label = label
+    }
+}
+
+public struct TodoItem: Codable, Equatable, Hashable, Identifiable, Sendable {
+    public let id: String
+    public var title: String
+    public var dueDate: String?
+    public var dueBucket: String
+    public var dueLabel: String?
+    public var listName: String?
+    public var done: Bool
+    public var subtasks: [TodoSubtask]
+    public var sourceKind: String
+    public var sourceRef: String?
+    public var sourceLabel: String?
+    public var excerpt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, done, subtasks, excerpt
+        case dueDate = "due_date"
+        case dueBucket = "due_bucket"
+        case dueLabel = "due_label"
+        case listName = "list_name"
+        case sourceKind = "source_kind"
+        case sourceRef = "source_ref"
+        case sourceLabel = "source_label"
+    }
+
+    public init(
+        id: String,
+        title: String,
+        dueBucket: String = "today",
+        dueLabel: String? = nil,
+        listName: String? = nil,
+        subtasks: [TodoSubtask] = []
+    ) {
+        self.id = id
+        self.title = title
+        self.dueDate = nil
+        self.dueBucket = dueBucket
+        self.dueLabel = dueLabel
+        self.listName = listName
+        self.done = false
+        self.subtasks = subtasks
+        self.sourceKind = "manual"
+        self.sourceRef = nil
+        self.sourceLabel = nil
+        self.excerpt = nil
+    }
+
+    public func withSource(_ source: TodoSource, dueDate: String? = nil) -> TodoItem {
+        var copy = self
+        copy.dueDate = dueDate
+        copy.sourceKind = source.kind
+        copy.sourceRef = source.ref
+        copy.sourceLabel = source.label
+        return copy
+    }
+
+    public var effectiveDueText: String {
+        if let label = dueLabel, !label.isEmpty { return label }
+        if let date = dueDate, !date.isEmpty { return date }
+        return dueBucket == "today" ? "Today" : ""
+    }
+}
+
+public struct TodoCounts: Codable, Equatable, Sendable {
+    public let today: Int
+    public let upcoming: Int
+    public let all: Int
+    public let completed: Int
+
+    public init(today: Int = 0, upcoming: Int = 0, all: Int = 0, completed: Int = 0) {
+        self.today = today
+        self.upcoming = upcoming
+        self.all = all
+        self.completed = completed
+    }
+}
+
+public struct TodoListEntry: Codable, Equatable, Hashable, Identifiable, Sendable {
+    public var id: String { name }
+    public let name: String
+    public let count: Int
+
+    public init(name: String, count: Int) {
+        self.name = name
+        self.count = count
+    }
+}
+
+public struct TodoListResponse: Codable, Equatable, Sendable {
+    public let todos: [TodoItem]
+    public let counts: TodoCounts
+    public let lists: [TodoListEntry]
+
+    public init(todos: [TodoItem], counts: TodoCounts, lists: [TodoListEntry]) {
+        self.todos = todos
+        self.counts = counts
+        self.lists = lists
+    }
+}
+
+public struct TodoUpdateRequest: Codable, Equatable, Sendable {
+    public var title: String?
+    public var dueDate: String?
+    public var dueBucket: String?
+    public var listName: String?
+    public var done: Bool?
+    public var subtasks: [TodoSubtask]?
+
+    enum CodingKeys: String, CodingKey {
+        case title, done, subtasks
+        case dueDate = "due_date"
+        case dueBucket = "due_bucket"
+        case listName = "list_name"
+    }
+
+    public init(
+        title: String? = nil,
+        dueDate: String? = nil,
+        dueBucket: String? = nil,
+        listName: String? = nil,
+        done: Bool? = nil,
+        subtasks: [TodoSubtask]? = nil
+    ) {
+        self.title = title
+        self.dueDate = dueDate
+        self.dueBucket = dueBucket
+        self.listName = listName
+        self.done = done
+        self.subtasks = subtasks
+    }
+}

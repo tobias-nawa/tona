@@ -1,0 +1,70 @@
+/* Copyright the Tona contributors. */
+/* SPDX-License-Identifier: MIT */
+
+"tab.chat" = "Chat";
+"tab.todos" = "Todos";
+"tab.docs" = "Docs";
+"tab.notes" = "Notes";
+"tab.settings" = "Settings";
+
+"onboarding.welcome" = "Welcome to tona";
+"onboarding.subtitle" = "Connect to your local tona server on your network.";
+"onboarding.scanQR" = "Scan QR code";
+"onboarding.discovered" = "Discovered via Bonjour";
+"onboarding.enterManual" = "Enter server URL manually";
+"onboarding.tryDemo" = "Try offline demo";
+"onboarding.connect" = "Connect";
+
+"demo.banner" = "Offline demo mode \U00b7 Sample data only";
+"demo.connectServer" = "Connect server";
+
+"chat.placeholder" = "Message tona\U2026";
+"chat.sources" = "Sources";
+"chat.title" = "Chats";
+"chat.searchPlaceholder" = "Search chats\U2026";
+"chat.newChat" = "New chat";
+"chat.today" = "Today";
+"chat.earlier" = "Earlier";
+
+"canvas.title" = "Canvas";
+"canvas.addedOne" = "Added 1 widget to Canvas";
+"canvas.addedMany" = "Added {n} widgets to Canvas";
+
+"voice.listening" = "Listening";
+"voice.caption" = "Native audio \U00b7 works on LAN HTTP";
+
+"todos.heading" = "Todos";
+"todos.today" = "Today";
+"todos.upcoming" = "Upcoming";
+"todos.lists" = "Lists";
+"todos.addPlaceholder" = "Add a task\U2026";
+"todos.askPlaceholder" = "Ask about this task\U2026";
+
+"docs.heading" = "Documents";
+"docs.all" = "All documents";
+"docs.scan" = "Scan";
+"docs.previewTitle" = "Page 1 preview";
+"docs.previewSub" = "Tap to open pinch-zoom viewer";
+"docs.summary" = "Summary";
+"docs.lineItems" = "Extracted line items";
+"docs.askPlaceholder" = "Ask about this document\U2026";
+
+"notes.heading" = "Notes";
+"notes.searchPlaceholder" = "Search chats, notes, documents\U2026";
+"notes.recent" = "Recent notes";
+"notes.versionHistory" = "Version history";
+"notes.edit" = "Edit";
+
+"settings.heading" = "Settings";
+"settings.server" = "Server";
+"settings.switchServer" = "Switch / Pair new server";
+"settings.security" = "Security";
+"settings.faceId" = "Require Face ID";
+"settings.signOut" = "Sign out & disconnect";
+"settings.revokeAll" = "Revoke all sessions";
+"settings.preferences" = "Preferences";
+"settings.language" = "Language";
+"settings.appearance" = "Appearance";
+"settings.system" = "System";
+"settings.light" = "Light";
+"settings.dark" = "Dark";

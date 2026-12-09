@@ -1,0 +1,70 @@
+/* Copyright the Tona contributors. */
+/* SPDX-License-Identifier: MIT */
+
+"tab.chat" = "Chat";
+"tab.todos" = "Aufgaben";
+"tab.docs" = "Doks";
+"tab.notes" = "Notizen";
+"tab.settings" = "Optionen";
+
+"onboarding.welcome" = "Willkommen bei tona";
+"onboarding.subtitle" = "Verbinde dich mit deinem lokalen tona-Server im Netzwerk.";
+"onboarding.scanQR" = "QR-Code scannen";
+"onboarding.discovered" = "Per Bonjour gefunden";
+"onboarding.enterManual" = "Server-URL manuell eingeben";
+"onboarding.tryDemo" = "Offline-Demo testen";
+"onboarding.connect" = "Verbinden";
+
+"demo.banner" = "Offline-Demomodus \U00b7 Nur Beispieldaten";
+"demo.connectServer" = "Server verbinden";
+
+"chat.placeholder" = "Nachricht an tona\U2026";
+"chat.sources" = "Quellen";
+"chat.title" = "Chats";
+"chat.searchPlaceholder" = "Chats durchsuchen\U2026";
+"chat.newChat" = "Neuer Chat";
+"chat.today" = "Heute";
+"chat.earlier" = "Fr\U00fcher";
+
+"canvas.title" = "Canvas";
+"canvas.addedOne" = "1 Widget im Canvas";
+"canvas.addedMany" = "{n} Widgets im Canvas";
+
+"voice.listening" = "Aufnahme l\U00e4uft";
+"voice.caption" = "Natives Audio \U00b7 funktioniert per LAN-HTTP";
+
+"todos.heading" = "Aufgaben";
+"todos.today" = "Heute";
+"todos.upcoming" = "Demn\U00e4chst";
+"todos.lists" = "Listen";
+"todos.addPlaceholder" = "Aufgabe hinzuf\U00fcgen\U2026";
+"todos.askPlaceholder" = "Zu dieser Aufgabe fragen\U2026";
+
+"docs.heading" = "Dokumente";
+"docs.all" = "Alle Dokumente";
+"docs.scan" = "Scannen";
+"docs.previewTitle" = "Vorschau Seite 1";
+"docs.previewSub" = "Tippen f\U00fcr Zoom-Ansicht";
+"docs.summary" = "Zusammenfassung";
+"docs.lineItems" = "Erkannte Positionen";
+"docs.askPlaceholder" = "Zu diesem Dokument fragen\U2026";
+
+"notes.heading" = "Notizen";
+"notes.searchPlaceholder" = "Chats, Notizen, Dokumente suchen\U2026";
+"notes.recent" = "Letzte Notizen";
+"notes.versionHistory" = "Verlauf";
+"notes.edit" = "Bearbeiten";
+
+"settings.heading" = "Einstellungen";
+"settings.server" = "Server";
+"settings.switchServer" = "Server wechseln / neu koppeln";
+"settings.security" = "Sicherheit";
+"settings.faceId" = "Face ID erfordern";
+"settings.signOut" = "Abmelden & trennen";
+"settings.revokeAll" = "Alle Sitzungen widerrufen";
+"settings.preferences" = "Einstellungen";
+"settings.language" = "Sprache";
+"settings.appearance" = "Darstellung";
+"settings.system" = "System";
+"settings.light" = "Hell";
+"settings.dark" = "Dunkel";

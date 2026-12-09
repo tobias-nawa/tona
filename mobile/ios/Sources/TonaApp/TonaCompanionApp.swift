@@ -1,0 +1,34 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+
+import SwiftUI
+import TonaCore
+
+@main
+public struct TonaCompanionApp: App {
+    @StateObject private var appState = AppState()
+    @Environment(\.scenePhase) private var scenePhase
+
+    public init() {}
+
+    public var body: some Scene {
+        WindowGroup {
+            RootShellView()
+                .environmentObject(appState)
+                .environmentObject(appState.chatVM)
+                .environmentObject(appState.workspaceVM)
+                .preferredColorScheme(appState.preferredColorScheme)
+                .task {
+                    await appState.bootstrap()
+                }
+                .onOpenURL { url in
+                    Task { await appState.pair(rawURL: url.absoluteString) }
+                }
+                .onChange(of: scenePhase) { _, newPhase in
+                    if newPhase == .background {
+                        appState.lockManager.lockIfRequired(enabled: appState.requireBiometrics && !appState.showOnboarding)
+                    }
+                }
+        }
+    }
+}

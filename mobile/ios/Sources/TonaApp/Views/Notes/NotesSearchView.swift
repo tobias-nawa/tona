@@ -1,0 +1,193 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+
+import SwiftUI
+import TonaCore
+
+public struct NotesSearchView: View {
+    @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var workspaceVM: WorkspaceViewModel
+    @Environment(\.colorScheme) private var scheme
+
+    @State private var query = ""
+    @State private var navigationPath: [String] = []
+
+    public init() {}
+
+    public var body: some View {
+        let palette = TonaPalette.forScheme(scheme)
+        NavigationStack(path: $navigationPath) {
+            VStack(spacing: 0) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 14))
+                        .foregroundStyle(palette.muted)
+                    TextField(appState.t("notes.searchPlaceholder"), text: $query)
+                        .font(.system(size: 16))
+                        .foregroundStyle(palette.ink)
+                        .textInputAutocapitalization(.never)
+                    if !query.isEmpty {
+                        Button {
+                            query = ""
+                            Task { await workspaceVM.performSearch("") }
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(palette.muted)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .frame(height: 44)
+                .background(palette.surface)
+                .clipShape(RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous))
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, 8)
+
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            recentNotesSection(palette: palette)
+                        } else {
+                            searchResultsSection(palette: palette)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 24)
+                }
+                .refreshable { await workspaceVM.loadNotes() }
+            }
+            .background(palette.sheet.ignoresSafeArea())
+            .navigationTitle(appState.t("notes.heading"))
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(for: String.self) { path in
+                NoteDetailView(notePath: path)
+            }
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Text(appState.t("notes.heading"))
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(palette.ink)
+                }
+            }
+            .onChange(of: query) { _, newValue in
+                Task { await workspaceVM.performSearch(newValue) }
+            }
+            .onChange(of: appState.pendingNotePath) { _, newPath in
+                if let newPath {
+                    appState.pendingNotePath = nil
+                    navigationPath = [newPath]
+                }
+            }
+            .onAppear {
+                if let pending = appState.pendingNotePath {
+                    appState.pendingNotePath = nil
+                    navigationPath = [pending]
+                }
+            }
+        }
+    }
+
+    private func recentNotesSection(palette: TonaPalette) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            groupHeader(appState.t("notes.recent"), count: workspaceVM.notePages.count, palette: palette)
+            ForEach(workspaceVM.notePages) { node in
+                NavigationLink(value: node.path) {
+                    noteRow(title: node.name, snippet: node.snippet, date: node.updatedLabel, palette: palette)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func searchResultsSection(palette: TonaPalette) -> some View {
+        let noteHits = workspaceVM.searchHits.filter { $0.kind == "note" }
+        let docHits = workspaceVM.searchHits.filter { $0.kind == "document" }
+        let chatHits = workspaceVM.searchHits.filter { $0.kind == "chat" }
+
+        return VStack(alignment: .leading, spacing: 0) {
+            if !noteHits.isEmpty {
+                groupHeader(appState.t("notes.heading"), count: noteHits.count, palette: palette)
+                ForEach(noteHits) { hit in
+                    NavigationLink(value: hit.src) {
+                        noteRow(title: hit.title, snippet: hit.snippet, date: nil, palette: palette)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            if !docHits.isEmpty {
+                groupHeader(appState.t("docs.heading"), count: docHits.count, palette: palette)
+                ForEach(docHits) { hit in
+                    Button {
+                        appState.openDocument(id: hit.src)
+                    } label: {
+                        noteRow(title: hit.title, snippet: hit.snippet, date: nil, palette: palette)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            if !chatHits.isEmpty {
+                groupHeader(appState.t("chat.title"), count: chatHits.count, palette: palette)
+                ForEach(chatHits) { hit in
+                    Button {
+                        appState.openChat(id: hit.src)
+                    } label: {
+                        noteRow(title: hit.title, snippet: hit.snippet, date: nil, palette: palette)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            if noteHits.isEmpty && docHits.isEmpty && chatHits.isEmpty {
+                Text(appState.t("notes.noMatches"))
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(palette.muted)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 32)
+            }
+        }
+    }
+
+    private func groupHeader(_ title: String, count: Int, palette: TonaPalette) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Text("\(count)").font(.system(size: 12, design: .monospaced))
+        }
+        .font(.system(size: 12, weight: .semibold))
+        .foregroundStyle(palette.muted)
+        .padding(.top, 14)
+        .padding(.bottom, 6)
+    }
+
+    private func noteRow(title: String, snippet: String?, date: String?, palette: TonaPalette) -> some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .top, spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title)
+                        .font(.system(size: 14.5, weight: .medium))
+                        .foregroundStyle(palette.ink)
+                    if let snippet, !snippet.isEmpty {
+                        Text(snippet)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(palette.muted)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 8)
+                if let date, !date.isEmpty {
+                    Text(date)
+                        .font(.system(size: 12))
+                        .foregroundStyle(palette.faint)
+                }
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(palette.faint)
+                    .padding(.top, 3)
+            }
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+            Divider().overlay(palette.lineSubtle)
+        }
+    }
+}
