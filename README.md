@@ -55,8 +55,6 @@ irm https://github.com/tobias-nawa/tona/releases/latest/download/install.ps1 | i
 - Zero-wait compaction (Lookback): summarizes long coding sessions in the background with no pause, keeps the prompt cache hot, and remembers decisions and reversals.
 - Desktop protection: automatically gives back GPU memory and RAM under load so your browser, IDE, builds, and desktop stay smooth while models run.
 - Multi-agent coding out of the box: run `tona claude`, `opencode`, `junie`, and `pi` in parallel with shared prompt caches so agents never wait on each other.
-- Offline speech-to-text (`tona transcribe`): transcribes audio at 57x real-time on CPU (down to 2.56% WER).
-- Always-on jobs and notifications (`tona-agent`): ~15 MB idle daemon (no GPU loaded) for recurring jobs and native desktop notifications.
 
 ## Hardware
 
@@ -67,10 +65,6 @@ irm https://github.com/tobias-nawa/tona/releases/latest/download/install.ps1 | i
 | macOS (Apple Silicon M1–M5) | Apple Metal | 16 GB+ unified memory | [macOS guide](docs/use/macos.md) |
 
 Other hardware: tell your coding agent "optimize Tona for my hardware" ([docs/contribute/optimize-for-your-hardware.md](docs/contribute/optimize-for-your-hardware.md)).
-
-![Guided two-step setup](docs/images/installer-setup.png)
-
-![Setup model recommendations](docs/images/installer-models.png)
 
 ## Use
 
@@ -96,8 +90,6 @@ Other hardware: tell your coding agent "optimize Tona for my hardware" ([docs/co
 
 ## Models
 
-Seven supported language models across AMD HIP, NVIDIA CUDA, and Apple Metal, plus two speech-to-text models and optional speaker diarization, downloaded from Hugging Face under their own licenses.
-
 | Model | Size | Strengths |
 |---|---|---|
 | Inkling 2 Mini | 11.9 GB | Top coding (64/78 across 6 languages), agent tool calls, math, and 5-language chat (88.0% DE/EN/FR/ES/IT); runs from 8 GB VRAM |
@@ -109,6 +101,8 @@ Seven supported language models across AMD HIP, NVIDIA CUDA, and Apple Metal, pl
 | Kolibri 1.1 (`IQ2_XS`) | 21.3 GB | Apache-2.0 German and English assistant (84.2% DE/EN/FR/ES/IT, 99.0% web search); runs from 8 GB VRAM + 64 GB RAM (12–32 GB GPUs + 32 GB RAM, 32 GB Macs) |
 | Parakeet Ultra (`Q8_0`) | 0.7 GB | Default fast speech-to-text across 25 European languages (3.99% DE / 4.50% EN WER, 57x real-time on CPU, CC-BY-4.0) |
 | Cohere Transcribe 2.0 (`Q8_0`) | 2.4 GB | High-accuracy multilingual speech-to-text across 14 languages (2.56% DE / 3.54% EN WER, 18x real-time on CPU, Apache-2.0) |
+
+*Models download from Hugging Face under their own licenses.*
 
 ## Benchmarks
 
@@ -164,7 +158,7 @@ Seven supported language models across AMD HIP, NVIDIA CUDA, and Apple Metal, pl
 
 *Reports: [DE/EN/FR/ES](research/measurements/2026-12-05-multilingual-quality-6models-9060xt.md) · [IT](research/measurements/2026-12-07-multilingual-quality-italian-rtx5090.md) · [BENCHMARKS.md](BENCHMARKS.md).*
 
-### Speech-to-text and diarization (`google/fleurs` test split, 30 DE + 30 EN clips, CPU)
+### Speech-to-text (CPU)
 
 | Model | Size | DE WER | EN WER | CPU speed (8 threads) | Peak RSS |
 |---|---:|---:|---:|---:|---:|

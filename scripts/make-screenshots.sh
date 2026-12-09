@@ -32,7 +32,7 @@ fi
 
 png() {
     # 192 dpi: the 80 x 24 terminal comes out about 1400 px wide, sharp on a README
-    magick -density 192 "RSVG:$1" "${1%.svg}.png"
+    magick -background none -density 192 "RSVG:$1" "${1%.svg}.png"
 }
 
 installer() {
