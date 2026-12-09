@@ -35,7 +35,6 @@ namespace {
 constexpr uint16_t kWavFmtPcm = 1;
 constexpr uint16_t kWavFmtFloat = 3;
 constexpr uint16_t kWavFmtExtensible = 0xFFFE;
-constexpr size_t kMaxDecodedSamples = 16000ULL * 3600ULL * 6ULL;  // 6 hours at 16 kHz (~1.38 GB float32)
 
 struct WavFormat {
     uint16_t tag = 0;
@@ -158,6 +157,8 @@ struct ScopedFile {
 };
 
 #ifndef _WIN32
+constexpr size_t kMaxDecodedSamples = 16000ULL * 3600ULL * 6ULL;  // 6 hours at 16 kHz (~1.38 GB float32)
+
 // Spawns ffmpeg directly without a shell so filenames and environment paths cannot inject commands.
 bool run_ffmpeg_posix(const std::string& bin, const std::string& input_path, std::string& pcm_bytes, bool& not_found) {
     int pipefd[2];

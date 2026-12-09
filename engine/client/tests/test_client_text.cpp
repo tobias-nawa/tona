@@ -3,6 +3,7 @@
 // Texts and number formats of the client: no empty text, no duplicate keys, number format
 #include <set>
 
+#include "client/commands/doctor.h"
 #include "client/views/text.h"
 #include "testing/test_support.h"
 
@@ -32,6 +33,24 @@ void test_numbers() {
     EXPECT(fdec(14.1) == "14.1" && fdec(14.0, 0) == "14");
 }
 
+void test_doctor_win32_details() {
+    Facts f;
+    tona::install::Hardware wh;
+    wh.os = "windows";
+    apply_hw_facts(wh, f);
+    f.server_binary_exists = true, f.model_present = true, f.drafter_present = true;
+    std::string models_detail, unit_detail;
+    for (const Check& c : run_checks(f)) {
+        if (c.name == "models") models_detail = c.detail;
+        if (c.name == "unit") unit_detail = c.detail;
+    }
+    EXPECT(models_detail == "ok" && unit_detail == "no service manager");
+    f.windows = false;
+    for (const Check& c : run_checks(f))
+        if (c.name == "unit") unit_detail = c.detail;
+    EXPECT(unit_detail == "no systemd");
+}
+
 }  // namespace
 
 int main() {
@@ -39,5 +58,6 @@ int main() {
         test_every_key_has_a_text();
         test_lookup_and_fill();
         test_numbers();
+        test_doctor_win32_details();
     });
 }

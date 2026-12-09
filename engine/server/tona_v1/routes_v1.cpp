@@ -39,14 +39,20 @@ bool require_admin_confirm(const httplib::Request& req, httplib::Response& res) 
     return false;
 }
 
+#if __cplusplus >= 202302L
+bool has_sub(std::string_view s, std::string_view sub) { return s.contains(sub); }
+#else
+bool has_sub(std::string_view s, std::string_view sub) { return s.find(sub) != std::string_view::npos; }
+#endif
+
 std::string infer_slot_task(const ServerContext& ctx, const ModelSlot& slot, const std::string& id) {
     if (!slot.task.empty()) return slot.task;
     const std::string low = lower_copy(id);
-    if (ctx.embedding || slot.embed != nullptr || low.contains("embed")) return "embeddings";
-    if (low.contains("docling") || low.contains("ocr")) return "documents";
-    if (low.contains("coder") || low.contains("inkling")) return "coding";
-    if (low.contains("ornith") || low.contains("qwen4") || low.contains("kolibri") || low.contains("nemotron") ||
-        low.contains("ministral"))
+    if (ctx.embedding || slot.embed != nullptr || has_sub(low, "embed")) return "embeddings";
+    if (has_sub(low, "docling") || has_sub(low, "ocr")) return "documents";
+    if (has_sub(low, "coder") || has_sub(low, "inkling")) return "coding";
+    if (has_sub(low, "ornith") || has_sub(low, "qwen4") || has_sub(low, "kolibri") || has_sub(low, "nemotron") ||
+        has_sub(low, "ministral"))
         return "knowledge";
     return "chat";
 }

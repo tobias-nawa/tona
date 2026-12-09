@@ -10,7 +10,14 @@
 #include <cstring>
 #include <random>
 #include <set>
+#include <string_view>
 #include <vector>
+
+#if __cplusplus >= 202302L
+static inline bool has_sub(std::string_view s, std::string_view sub) { return s.contains(sub); }
+#else
+static inline bool has_sub(std::string_view s, std::string_view sub) { return s.find(sub) != std::string_view::npos; }
+#endif
 
 #include "backends/hip/kernels/matvec/matvec.h"
 #include "cpu/detmath.h"
@@ -131,7 +138,7 @@ int main(int argc, char** argv) {
     int bad = check_silu();
     std::set<uint32_t> seen;
     for (const auto& t : g.tensors()) {
-        if (!t.name.contains("_exps") || seen.contains(t.type)) continue;
+        if (!has_sub(t.name, "_exps") || seen.contains(t.type)) continue;
         seen.insert(t.type);
         bad += check_expert_type(t, rng, nd);
     }

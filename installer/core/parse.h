@@ -90,6 +90,16 @@ inline uint32_t pci_device_of(const std::string& id) {
     return v > 0xFFFFFFFFULL ? 0 : static_cast<uint32_t>(v >> 16);
 }
 
+// Windows 11 keeps "Windows 10" in the registry ProductName value; builds >= 22000 are Windows 11.
+inline std::string win32_os_name(std::string product, const std::string& build) {
+    if (product.empty()) return "Windows";
+    if (num(build) >= 22000) {
+        if (const size_t pos = product.find("Windows 10"); pos != std::string::npos)
+            product.replace(pos, 10, "Windows 11");
+    }
+    return build.empty() ? product : product + " (build " + build + ")";
+}
+
 // The query of nvidia-smi that nvidia_rows reads (args only so callers can specify /usr/lib/wsl/lib/nvidia-smi)
 inline constexpr const char* kNvidiaQueryArgs =
     "--query-gpu=name,memory.total,memory.used,compute_cap,pci.device_id --format=csv,noheader,nounits";

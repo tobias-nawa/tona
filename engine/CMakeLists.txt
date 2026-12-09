@@ -10,11 +10,16 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
-# Set before any target exists: unit tests that compile server sources which the GPU part below marks as HIP would
-# otherwise get an empty HIP_ARCHITECTURES (it is initialized when the target is created)
+# Set before any target exists: unit tests that compile server or HIP platform sources marked as HIP below would
+# otherwise get empty HIP_ARCHITECTURES and default HIP_STANDARD (both are initialized when the target is created)
 if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
     set(TONA_HIP_ARCHS "gfx1200" CACHE STRING "HIP GPU offload targets (semicolon-separated, e.g. gfx1200;gfx1201)")
     set(CMAKE_HIP_ARCHITECTURES ${TONA_HIP_ARCHS})
+    if(WIN32)
+        set(CMAKE_HIP_STANDARD 20)
+    else()
+        set(CMAKE_HIP_STANDARD 23)
+    endif()
 endif()
 # GCC objects are also linked by the HIP linker (lld), which expects PIE
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)

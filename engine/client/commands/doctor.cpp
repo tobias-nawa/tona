@@ -40,6 +40,7 @@ bool toolchain_needed(bool release, const install::Module* module) {
 void apply_hw_facts(const install::Hardware& h, Facts& f) {
     f.ram_total_gb = (double)h.ram_total / 1e9;
     f.unified_memory = h.os == "macos";
+    f.windows = h.os == "windows";
     for (const install::Gpu& g : h.gpus)
         if (!g.integrated) {
             f.vram_total_gb = std::max(f.vram_total_gb, (double)g.vram_total / 1e9);
@@ -87,7 +88,8 @@ std::vector<Check> file_checks(const Facts& f) {
     std::vector<Check> out;
     out.push_back(check("binaries", f.server_binary_exists, f.server_binary, f.release ? "tona setup" : "just build"));
     if (f.toolchain_needed) out.push_back(check("toolchain", f.toolchain_exists, f.toolchain_path, "scripts/setup.sh"));
-    std::string models = f.model_id + (f.model_present ? " ok" : " missing");
+    std::string models =
+        f.model_id.empty() ? (f.model_present ? "ok" : "missing") : f.model_id + (f.model_present ? " ok" : " missing");
     if (!f.drafter_id.empty()) models += ", " + f.drafter_id + (f.drafter_present ? " ok" : " missing");
     out.push_back(check("models", f.model_present && f.drafter_present, models,
                         "tona models (then d on the model), or tona setup --models " + f.model_id));
@@ -104,8 +106,8 @@ std::vector<Check> state_checks(const Facts& f) {
                                                               : "busy";
     out.push_back(check("port", f.port_state != PortState::Busy, std::format("{} {}", f.port, port_word),
                         std::format("another program holds port {}: tona config set port {}", f.port, f.port + 1)));
-    out.push_back(check("unit", f.unit_state != "failed",
-                        f.unit_state.empty() ? (f.background ? "background process" : "no systemd") : f.unit_state,
+    const char* unit_fallback = f.background ? "background process" : f.windows ? "no service manager" : "no systemd";
+    out.push_back(check("unit", f.unit_state != "failed", f.unit_state.empty() ? unit_fallback : f.unit_state,
                         "systemctl --user reset-failed tona-server; journalctl --user -u tona-server -n 30"));
     const bool ram_ok = f.ram_limit_gb <= 0 || f.ram_total_gb <= 0 || f.ram_limit_gb <= f.ram_total_gb - 4;
     out.push_back(check("ram", ram_ok, std::format("limit {:g} of {:.0f} GB", f.ram_limit_gb, f.ram_total_gb),

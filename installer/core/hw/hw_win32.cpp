@@ -12,6 +12,7 @@
 
 #include "core/hw.h"
 #include "core/hw/hw_nvidia.h"
+#include "core/parse.h"
 #include "core/sys.h"
 
 namespace tona::install {
@@ -31,7 +32,7 @@ void detect_os_win32(Hardware& h) {
     const char* key = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
     const std::string product = read_reg_str(key, "ProductName");
     const std::string build = read_reg_str(key, "CurrentBuildNumber");
-    h.distro_name = product.empty() ? "Windows" : (build.empty() ? product : product + " (build " + build + ")");
+    h.distro_name = parse::win32_os_name(product, build);
 }
 
 void detect_cpu_win32(Hardware& h) {

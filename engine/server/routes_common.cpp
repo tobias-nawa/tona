@@ -258,6 +258,12 @@ bool check_app_scheduler_guard(ServerContext& ctx, const httplib::Request& req, 
 
 namespace {
 
+#if __cplusplus >= 202302L
+bool has_sub(std::string_view s, std::string_view sub) { return s.contains(sub); }
+#else
+bool has_sub(std::string_view s, std::string_view sub) { return s.find(sub) != std::string_view::npos; }
+#endif
+
 int64_t model_disk_bytes(const std::string& model_path) {
     if (model_path.empty()) return 0;
     std::error_code ec;
@@ -265,7 +271,7 @@ int64_t model_disk_bytes(const std::string& model_path) {
     if (!std::filesystem::is_regular_file(p, ec)) return 0;
     int64_t total = 0;
     const std::string name = p.filename().string();
-    if (name.contains("-00001-of-")) {
+    if (has_sub(name, "-00001-of-")) {
         for (const auto& e : std::filesystem::directory_iterator(p.parent_path(), ec)) {
             if (!e.is_regular_file(ec)) continue;
             const std::string fn = e.path().filename().string();

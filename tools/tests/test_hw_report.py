@@ -307,3 +307,77 @@ def test_win32_cpu_and_gpu_probes(monkeypatch):
     )
     monkeypatch.setitem(sys.modules, "winreg", fake_winreg)
     assert hw_win32._cpu_brand_registry() == "Registry CPU"
+
+
+def test_win32_display_vram_qwmemorysize(monkeypatch):
+    import sys
+    import types
+
+    import hw_win32
+
+    v710_bytes = 13589544960  # 12.65625 GiB -> 12.7 GiB
+    ps_json = json.dumps(
+        [
+            {"Name": "Microsoft Hyper-V Video", "AdapterRAM": None, "PNPDeviceID": "VMBUS\\{DA0A7802}"},
+            {
+                "Name": "AMD Radeon PRO V710 MxGPU",
+                "AdapterRAM": 4293918720,
+                "DriverVersion": "32.0.31019.6049",
+                "PNPDeviceID": r"PCI\VEN_1002&DEV_7461&SUBSYS_0E341002&REV_00\5&1FF87442&0&0",
+            },
+        ]
+    )
+    # Without registry override, AdapterRAM caps at 4.0 GiB
+    capped = hw_win32.parse_video_controllers(ps_json)
+    assert capped[1]["vram_gib"] == 4.0
+    # Registry qwMemorySize by DriverDesc or VEN/DEV overrides the 32-bit AdapterRAM cap
+    by_name = hw_win32.parse_video_controllers(ps_json, {"amd radeon pro v710 mxgpu": v710_bytes})
+    assert by_name[0]["vram_gib"] is None and by_name[1]["vram_gib"] == 12.7
+    by_pci = hw_win32.parse_video_controllers(ps_json, {"VEN_1002&DEV_7461": v710_bytes})
+    assert by_pci[1]["vram_gib"] == 12.7
+    assert hw_win32._decode_reg_qword(v710_bytes.to_bytes(8, "little")) == v710_bytes
+    assert hw_win32._decode_reg_qword("bad") == 0
+
+    class FakeSubKey:
+        def __init__(self, values):
+            self.values = values
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    subkeys = {
+        "0000": {"DriverDesc": "Microsoft Hyper-V Video"},
+        "0001": {
+            "DriverDesc": "AMD Radeon PRO V710 MxGPU",
+            "MatchingDeviceId": r"PCI\VEN_1002&DEV_7461&REV_00",
+            "HardwareInformation.qwMemorySize": v710_bytes,
+        },
+        "Properties": {},
+    }
+    names = list(subkeys)
+
+    def open_key(parent, name):
+        if parent == 1:
+            return FakeSubKey(None)
+        return FakeSubKey(subkeys[name])
+
+    def enum_key(key, idx):
+        if idx >= len(names):
+            raise OSError("end")
+        return names[idx]
+
+    def query_val(key, field):
+        if field not in key.values:
+            raise OSError("missing")
+        return key.values[field], 1
+
+    fake_winreg = types.SimpleNamespace(
+        HKEY_LOCAL_MACHINE=1, OpenKey=open_key, EnumKey=enum_key, QueryValueEx=query_val
+    )
+    monkeypatch.setitem(sys.modules, "winreg", fake_winreg)
+    reg = hw_win32._display_vram_registry()
+    assert reg["amd radeon pro v710 mxgpu"] == v710_bytes
+    assert reg["VEN_1002&DEV_7461"] == v710_bytes

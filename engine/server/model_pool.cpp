@@ -241,7 +241,11 @@ std::string pick_model_gguf(const fs::path& dir) {
     if (files.empty()) return {};
     std::sort(files.begin(), files.end());
     for (const std::string& f : files)
+#if __cplusplus >= 202302L
         if (f.contains("-00001-of-")) return f;
+#else
+        if (f.find("-00001-of-") != std::string::npos) return f;
+#endif
     return files.front();
 }
 

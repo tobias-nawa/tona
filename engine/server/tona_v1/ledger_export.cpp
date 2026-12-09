@@ -33,10 +33,16 @@ bool has_file_extension(std::string_view token) {
     return token.size() > 6 && token.ends_with(".cmake");
 }
 
+#if __cplusplus >= 202302L
+bool has_ch(std::string_view s, char c) { return s.contains(c); }
+#else
+bool has_ch(std::string_view s, char c) { return s.find(c) != std::string_view::npos; }
+#endif
+
 bool looks_like_file_path(std::string_view token) {
-    if (token.empty() || token.contains(' ')) return false;
+    if (token.empty() || has_ch(token, ' ')) return false;
     if (token.starts_with("http://") || token.starts_with("https://")) return false;
-    return token.contains('/') || has_file_extension(token);
+    return has_ch(token, '/') || has_file_extension(token);
 }
 
 json extract_files(const context::LedgerItem& item) {
