@@ -1,181 +1,192 @@
 /* Copyright the Tona contributors. */
 /* SPDX-License-Identifier: MIT */
-/* Calm Studio Dark theme (harmonized with D1 Deep Navy) and Settings Appearance segmented control. */
+/* Nordic Matte Graphite Dark Mode: warm-neutral matte charcoal (#141518 shell / #1c1d21 sheets)
+   paired with Deep Nordic Petrol (#1f6266) and Sea-Glass Teal (#5fa8ad), zero electric neon. */
 
-/* Settings Appearance 3-way segmented control (System | Light | Dark) */
-.theme-row { align-items: center; margin-bottom: 0; border-bottom: 0; }
-.seg {
-  display: inline-flex; align-items: center; gap: 2px; padding: 3px;
-  border-radius: 9px; background: var(--surface); border: 1px solid var(--line); flex: none;
-}
-.seg-btn {
-  border: 0; border-radius: 7px; padding: 5px 11px; background: transparent;
-  font-size: 12.5px; font-weight: 500; color: var(--ink-soft);
-  transition: background-color 110ms ease, color 110ms ease, box-shadow 110ms ease;
-}
-.seg-btn:hover { color: var(--ink); }
-.seg-btn[aria-checked="true"] {
-  background: var(--seg-active); color: var(--ink); font-weight: 600;
-  box-shadow: var(--seg-shadow);
-}
-
-@media (max-width: 760px) {
-  .theme-row { flex-direction: column; align-items: stretch; gap: 10px; }
-  .seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
-  .seg-btn { min-height: 44px; min-width: 44px; font-size: 14px; padding: 0 8px; }
-}
-
-/* Explicit dark selection */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --canvas: #111317;
-  --rail: #171a20;
-  --pane: #14171d;
-  --surface: #1c2028;
-  --hover: #232832;
-  --active: #272d38;
-  --line: rgba(255, 255, 255, 0.08);
-  --line-strong: rgba(255, 255, 255, 0.14);
-  --ink: #eef1f4;
-  --ink-body: #dde2e8;
-  --ink-soft: #9aa3ae;
-  --nav-ink: #cdd4dc;
-  --code-ink: #e4e8ee;
-  --muted: #86909c;
-  --placeholder: #68727f;
-  --dot-idle: #5e6775;
-  --petrol: #5ec8e5;
-  --petrol-dark: #38bdf8;
-  --cta: #1c6e8c;
-  --cta-hover: #1e7a9c;
-  --teal: #38bdf8;
-  --teal-ring: rgba(56, 189, 248, 0.16);
-  --mark-bg: rgba(56, 189, 248, 0.18);
-  --danger: #f26b63;
-  --danger-bg: #b92c25;
-  --danger-hover: #d1362e;
-  --compose-bg: #181c23;
-  --dialog-bg: #181c23;
-  --input-bg: #14171d;
-  --seg-active: #272d38;
-  --seg-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.10);
-  --backdrop: rgba(0, 0, 0, 0.62);
-  --shadow-compose: none;
-  --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.48);
-  --shadow-dialog: 0 0 0 1px rgba(255, 255, 255, 0.14), 0 24px 64px rgba(0, 0, 0, 0.56);
+  --shell-bg: #141518;
+  --rail: #141518;
+  --pane: #141518;
+  --canvas: #1c1d21;
+  --sheet-bg: #1c1d21;
+  --surface: #25272c;
+  --hover: #2c2f36;
+  --active: #2a2d34;
+  --active-border: rgba(255, 255, 255, 0.05);
+  --compose-bg: #222429;
+  --card-bg: #1c1d21;
+  --input-bg: #25272c;
+  --dialog-bg: #222429;
+  --code-bg: #18191d;
+  --seg-active: #2a2d34;
+
+  --line: rgba(255, 255, 255, 0.06);
+  --line-strong: rgba(255, 255, 255, 0.11);
+  --border-hover: rgba(255, 255, 255, 0.18);
+
+  --petrol: #5fa8ad;
+  --petrol-hover: #73b7bc;
+  --petrol-dark: #33747a;
+  --cta: #1f6266;
+  --cta-hover: #27757a;
+  --cta-ink: #f4f7f7;
+  --teal: #5fa8ad;
+  --teal-soft: rgba(95, 168, 173, 0.12);
+  --teal-ring: rgba(95, 168, 173, 0.22);
+  --mark-bg: rgba(95, 168, 173, 0.18);
+  --neutral-cue: #b4bac6;
+  --danger: #d97770;
+  --danger-bg: #a83c36;
+  --danger-hover: #bd4740;
+  --danger-soft: rgba(217, 119, 112, 0.13);
+  --success: #6fb28f;
+  --success-soft: rgba(111, 178, 143, 0.13);
+
+  --muted: #707683;
+  --ink-soft: #9ea4b0;
+  --nav-ink: #c6cbd4;
+  --ink-body: #d5d8df;
+  --ink: #e5e7eb;
+  --code-ink: #d5d8df;
+  --placeholder: #686e7a;
+  --dot-idle: #5d6370;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.26);
+  --shadow-md: 0 2px 8px rgba(0, 0, 0, 0.30), 0 1px 2px rgba(0, 0, 0, 0.20);
+  --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.50), 0 0 0 1px rgba(255, 255, 255, 0.07);
+  --card-shadow: 0 1px 3px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(255, 255, 255, 0.045);
+  --compose-shadow: 0 2px 10px rgba(0, 0, 0, 0.22), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --seg-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --backdrop: rgba(0, 0, 0, 0.60);
+  --shadow-compose: var(--compose-shadow);
+  --shadow-popover: var(--shadow-lg);
+  --shadow-dialog: 0 0 0 1px rgba(255, 255, 255, 0.09), 0 24px 64px rgba(0, 0, 0, 0.56);
   --shadow-overlay: -12px 0 36px rgba(0, 0, 0, 0.48);
-  --shadow-tab: inset 0 0 0 1px rgba(255, 255, 255, 0.10);
-  --toggle-thumb: #eef1f4;
+  --shadow-tab: var(--seg-shadow);
+  --toggle-thumb: #e5e7eb;
+
+  /* Calm Nordic Matte Graphite Tuna lockup */
+  --logo-dorsal: #5fa8ad;
+  --logo-mid: #33747a;
+  --logo-fin: #235257;
+  --logo-belly: #a7d1d4;
+  --logo-eye: #8de2c8;
+  --logo-word: #e5e7eb;
 }
 
-/* System dark mode (live match when user has not explicitly picked Light) */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --canvas: #111317;
-    --rail: #171a20;
-    --pane: #14171d;
-    --surface: #1c2028;
-    --hover: #232832;
-    --active: #272d38;
-    --line: rgba(255, 255, 255, 0.08);
-    --line-strong: rgba(255, 255, 255, 0.14);
-    --ink: #eef1f4;
-    --ink-body: #dde2e8;
-    --ink-soft: #9aa3ae;
-    --nav-ink: #cdd4dc;
-    --code-ink: #e4e8ee;
-    --muted: #86909c;
-    --placeholder: #68727f;
-    --dot-idle: #5e6775;
-    --petrol: #5ec8e5;
-    --petrol-dark: #38bdf8;
-    --cta: #1c6e8c;
-    --cta-hover: #1e7a9c;
-    --teal: #38bdf8;
-    --teal-ring: rgba(56, 189, 248, 0.16);
-    --mark-bg: rgba(56, 189, 248, 0.18);
-    --danger: #f26b63;
-    --danger-bg: #b92c25;
-    --danger-hover: #d1362e;
-    --compose-bg: #181c23;
-    --dialog-bg: #181c23;
-    --input-bg: #14171d;
-    --seg-active: #272d38;
-    --seg-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.10);
-    --backdrop: rgba(0, 0, 0, 0.62);
-    --shadow-compose: none;
-    --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.48);
-    --shadow-dialog: 0 0 0 1px rgba(255, 255, 255, 0.14), 0 24px 64px rgba(0, 0, 0, 0.56);
+    --shell-bg: #141518;
+    --rail: #141518;
+    --pane: #141518;
+    --canvas: #1c1d21;
+    --sheet-bg: #1c1d21;
+    --surface: #25272c;
+    --hover: #2c2f36;
+    --active: #2a2d34;
+    --active-border: rgba(255, 255, 255, 0.05);
+    --compose-bg: #222429;
+    --card-bg: #1c1d21;
+    --input-bg: #25272c;
+    --dialog-bg: #222429;
+    --code-bg: #18191d;
+    --seg-active: #2a2d34;
+
+    --line: rgba(255, 255, 255, 0.06);
+    --line-strong: rgba(255, 255, 255, 0.11);
+    --border-hover: rgba(255, 255, 255, 0.18);
+
+    --petrol: #5fa8ad;
+    --petrol-hover: #73b7bc;
+    --petrol-dark: #33747a;
+    --cta: #1f6266;
+    --cta-hover: #27757a;
+    --cta-ink: #f4f7f7;
+    --teal: #5fa8ad;
+    --teal-soft: rgba(95, 168, 173, 0.12);
+    --teal-ring: rgba(95, 168, 173, 0.22);
+    --mark-bg: rgba(95, 168, 173, 0.18);
+    --neutral-cue: #b4bac6;
+    --danger: #d97770;
+    --danger-bg: #a83c36;
+    --danger-hover: #bd4740;
+    --danger-soft: rgba(217, 119, 112, 0.13);
+    --success: #6fb28f;
+    --success-soft: rgba(111, 178, 143, 0.13);
+
+    --muted: #707683;
+    --ink-soft: #9ea4b0;
+    --nav-ink: #c6cbd4;
+    --ink-body: #d5d8df;
+    --ink: #e5e7eb;
+    --code-ink: #d5d8df;
+    --placeholder: #686e7a;
+    --dot-idle: #5d6370;
+
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.26);
+    --shadow-md: 0 2px 8px rgba(0, 0, 0, 0.30), 0 1px 2px rgba(0, 0, 0, 0.20);
+    --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.50), 0 0 0 1px rgba(255, 255, 255, 0.07);
+    --card-shadow: 0 1px 3px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(255, 255, 255, 0.045);
+    --compose-shadow: 0 2px 10px rgba(0, 0, 0, 0.22), 0 0 0 1px rgba(255, 255, 255, 0.06);
+    --seg-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+    --backdrop: rgba(0, 0, 0, 0.60);
+    --shadow-compose: var(--compose-shadow);
+    --shadow-popover: var(--shadow-lg);
+    --shadow-dialog: 0 0 0 1px rgba(255, 255, 255, 0.09), 0 24px 64px rgba(0, 0, 0, 0.56);
     --shadow-overlay: -12px 0 36px rgba(0, 0, 0, 0.48);
-    --shadow-tab: inset 0 0 0 1px rgba(255, 255, 255, 0.10);
-    --toggle-thumb: #eef1f4;
+    --shadow-tab: var(--seg-shadow);
+    --toggle-thumb: #e5e7eb;
+
+    --logo-dorsal: #5fa8ad;
+    --logo-mid: #33747a;
+    --logo-fin: #235257;
+    --logo-belly: #a7d1d4;
+    --logo-eye: #8de2c8;
+    --logo-word: #e5e7eb;
   }
 }
 
-/* Inline Tuna brand logo dark palette (matches docs/brand/tona-logo-dark.svg & D1 Deep Navy) */
-:root[data-theme="dark"] .tuna-top { fill: #38bdf8; }
-:root[data-theme="dark"] .tuna-mid { fill: #22a6b3; }
-:root[data-theme="dark"] .tuna-fin { fill: #177b88; }
-:root[data-theme="dark"] .tuna-belly { fill: #eef8fb; }
-:root[data-theme="dark"] .tuna-eye { fill: #0c1829; }
-:root[data-theme="dark"] .tuna-word { fill: #eef1f4; }
+/* Dark Restraint Rule: +, checkmarks, counts, active nav icons, and Calc = stay calm neutral (#b4bac6) */
+:root[data-theme="dark"] .nav-row.nav-new,
+:root[data-theme="dark"] .nav-row.nav-new .ic,
+:root[data-theme="dark"] .sched-count,
+:root[data-theme="dark"] .canvas-toggle-count,
+:root[data-theme="dark"] .canvas-toggle[aria-expanded="true"] .ic,
+:root[data-theme="dark"] .ran-line b,
+:root[data-theme="dark"] .calc-eq { color: var(--neutral-cue); }
 
+:root[data-theme="dark"] .sheet-subpane { background: rgba(255, 255, 255, 0.015); }
 :root[data-theme="dark"] .ghost,
+:root[data-theme="dark"] .btn-secondary,
 :root[data-theme="dark"] .doc-btn,
 :root[data-theme="dark"] .doc-add-btn { background: var(--surface); }
 :root[data-theme="dark"] .ghost:hover:not(:disabled),
+:root[data-theme="dark"] .btn-secondary:hover:not(:disabled),
 :root[data-theme="dark"] .doc-btn:hover:not(:disabled),
 :root[data-theme="dark"] .doc-add-btn:hover { background: var(--hover); }
-:root[data-theme="dark"] .doc-btn.primary { background: var(--cta); border-color: var(--cta); }
-:root[data-theme="dark"] .doc-btn.primary:hover:not(:disabled) { background: var(--cta-hover); border-color: var(--cta-hover); }
-:root[data-theme="dark"] .code-block { background: var(--compose-bg); }
-:root[data-theme="dark"] .doc-row,
-:root[data-theme="dark"] .doc-page,
-:root[data-theme="dark"] .widget,
-:root[data-theme="dark"] .model-card,
-:root[data-theme="dark"] .approve { background: var(--compose-bg); }
-:root[data-theme="dark"] .doc-row[aria-current="true"] { background: var(--surface); }
-:root[data-theme="dark"] .doc-page mark { background: var(--mark-bg); color: var(--ink); }
-:root[data-theme="dark"] .wact .textlink { color: var(--ink-soft); text-decoration: none; }
-:root[data-theme="dark"] .wact .textlink:hover { color: var(--ink); text-decoration: underline; }
-:root[data-theme="dark"] .toggle-track { background: rgba(255, 255, 255, 0.22); }
+:root[data-theme="dark"] .toggle-track { background: rgba(255, 255, 255, 0.18); }
 :root[data-theme="dark"] .toggle[aria-checked="true"] .toggle-track { background: var(--cta); }
 
-@media (max-width: 760px) {
-  :root[data-theme="dark"] .tabs .nav-row.tab[aria-selected="true"] { background: var(--active); color: var(--ink); }
-}
-
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .tuna-top { fill: #38bdf8; }
-  :root:not([data-theme="light"]) .tuna-mid { fill: #22a6b3; }
-  :root:not([data-theme="light"]) .tuna-fin { fill: #177b88; }
-  :root:not([data-theme="light"]) .tuna-belly { fill: #eef8fb; }
-  :root:not([data-theme="light"]) .tuna-eye { fill: #0c1829; }
-  :root:not([data-theme="light"]) .tuna-word { fill: #eef1f4; }
+  :root:not([data-theme="light"]) .nav-row.nav-new,
+  :root:not([data-theme="light"]) .nav-row.nav-new .ic,
+  :root:not([data-theme="light"]) .sched-count,
+  :root:not([data-theme="light"]) .canvas-toggle-count,
+  :root:not([data-theme="light"]) .canvas-toggle[aria-expanded="true"] .ic,
+  :root:not([data-theme="light"]) .ran-line b,
+  :root:not([data-theme="light"]) .calc-eq { color: var(--neutral-cue); }
 
+  :root:not([data-theme="light"]) .sheet-subpane { background: rgba(255, 255, 255, 0.015); }
   :root:not([data-theme="light"]) .ghost,
+  :root:not([data-theme="light"]) .btn-secondary,
   :root:not([data-theme="light"]) .doc-btn,
   :root:not([data-theme="light"]) .doc-add-btn { background: var(--surface); }
   :root:not([data-theme="light"]) .ghost:hover:not(:disabled),
+  :root:not([data-theme="light"]) .btn-secondary:hover:not(:disabled),
   :root:not([data-theme="light"]) .doc-btn:hover:not(:disabled),
   :root:not([data-theme="light"]) .doc-add-btn:hover { background: var(--hover); }
-  :root:not([data-theme="light"]) .doc-btn.primary { background: var(--cta); border-color: var(--cta); }
-  :root:not([data-theme="light"]) .doc-btn.primary:hover:not(:disabled) { background: var(--cta-hover); border-color: var(--cta-hover); }
-  :root:not([data-theme="light"]) .code-block { background: var(--compose-bg); }
-  :root:not([data-theme="light"]) .doc-row,
-  :root:not([data-theme="light"]) .doc-page,
-  :root:not([data-theme="light"]) .widget,
-  :root:not([data-theme="light"]) .model-card,
-  :root:not([data-theme="light"]) .approve { background: var(--compose-bg); }
-  :root:not([data-theme="light"]) .doc-row[aria-current="true"] { background: var(--surface); }
-  :root:not([data-theme="light"]) .doc-page mark { background: var(--mark-bg); color: var(--ink); }
-  :root:not([data-theme="light"]) .wact .textlink { color: var(--ink-soft); text-decoration: none; }
-  :root:not([data-theme="light"]) .wact .textlink:hover { color: var(--ink); text-decoration: underline; }
-  :root:not([data-theme="light"]) .toggle-track { background: rgba(255, 255, 255, 0.22); }
+  :root:not([data-theme="light"]) .toggle-track { background: rgba(255, 255, 255, 0.18); }
   :root:not([data-theme="light"]) .toggle[aria-checked="true"] .toggle-track { background: var(--cta); }
-
-  @media (max-width: 760px) {
-    :root:not([data-theme="light"]) .tabs .nav-row.tab[aria-selected="true"] { background: var(--active); color: var(--ink); }
-  }
 }

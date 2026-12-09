@@ -1,45 +1,36 @@
 /* Copyright the Tona contributors. */
 /* SPDX-License-Identifier: MIT */
-/* Quiet 4-level thinking effort selector inside the chat composer footer (Light v3 + Calm Studio Dark). */
+/* Quiet 4-level thinking effort selector inside the chat composer footer (v2.1 Light + Nordic Matte Graphite). */
 
 .think-wrap { position: relative; flex: none; }
 .think-btn {
-  padding: 4px 8px; gap: 4px; font-size: 12.5px; color: var(--ink-soft);
-  border-radius: 7px; white-space: nowrap;
+  padding: 0 var(--sp-2); gap: 4px; font-size: 12.5px; color: var(--ink-soft);
+  border-radius: var(--r-sm); white-space: nowrap;
   transition: background-color 110ms ease, color 110ms ease;
 }
-.think-btn .think-ic { color: var(--muted); transition: color 110ms ease; }
-.think-btn .think-chev { color: var(--muted); }
+.think-btn .think-ic, .think-btn .think-chev { color: var(--muted); transition: color 110ms ease; }
 .think-btn[data-effort="low"],
 .think-btn[data-effort="medium"],
 .think-btn[data-effort="high"] {
-  background: var(--surface);
-  color: var(--teal);
-  font-weight: 500;
+  background: var(--surface); color: var(--teal); font-weight: 500;
 }
 .think-btn[data-effort="low"] .think-ic,
 .think-btn[data-effort="medium"] .think-ic,
-.think-btn[data-effort="high"] .think-ic {
-  color: var(--teal);
-}
+.think-btn[data-effort="high"] .think-ic { color: var(--teal); }
 .think-btn[data-effort="low"]:hover,
 .think-btn[data-effort="medium"]:hover,
-.think-btn[data-effort="high"]:hover {
-  background: var(--hover);
-  color: var(--teal);
-}
+.think-btn[data-effort="high"]:hover { background: var(--hover); color: var(--teal); }
 
 .think-menu {
   position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 30;
   min-width: 260px; max-width: min(304px, calc(100vw - 32px)); padding: 4px;
-  border-radius: 10px; background: var(--dialog-bg); border: 1px solid var(--line-strong);
-  box-shadow: var(--shadow-popover); display: flex; flex-direction: column; gap: 2px;
+  border-radius: var(--r-md); background: var(--dialog-bg); border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-lg); display: flex; flex-direction: column; gap: 2px;
 }
 .think-opt {
   display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%;
-  padding: 7px 10px; border: 0; border-radius: 7px; background: transparent;
-  text-align: left; color: var(--ink);
-  transition: background-color 110ms ease;
+  padding: 7px 10px; border: 0; border-radius: var(--r-sm); background: transparent;
+  text-align: left; color: var(--ink); transition: background-color 100ms ease;
 }
 .think-opt:hover { background: var(--hover); }
 .think-opt[aria-selected="true"] { background: var(--surface); }

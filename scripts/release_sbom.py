@@ -138,12 +138,12 @@ STATIC_DEPS: tuple[tuple[str, str, str, str, str, str], ...] = (
         "pkg:github/google/fonts@5026800714d07231937d92eb4cceabf06e05d74e",
     ),
     (
-        "font-schibsted-grotesk",
-        "Schibsted Grotesk",
-        "5026800714d07231937d92eb4cceabf06e05d74e",
-        "https://github.com/google/fonts",
+        "font-ibm-plex-sans",
+        "IBM Plex Sans",
+        "@ibm/plex-sans@1.3.6",
+        "https://github.com/IBM/plex/releases/tag/%40ibm%2Fplex-sans%401.3.6",
         "OFL-1.1",
-        "pkg:github/google/fonts@5026800714d07231937d92eb4cceabf06e05d74e",
+        "pkg:github/IBM/plex@%40ibm%2Fplex-sans%401.3.6",
     ),
     (
         "cuda-cudart-static",

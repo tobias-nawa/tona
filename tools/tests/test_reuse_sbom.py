@@ -80,7 +80,7 @@ def test_release_sbom_generates_deterministic_spdx23(tmp_path):
         "FTXUI",
         "OpenSSL",
         "JetBrains Mono",
-        "Schibsted Grotesk",
+        "IBM Plex Sans",
         "NVIDIA CUDA Runtime (cudart_static)",
         "LLVM OpenMP Runtime (libomp)",
         "go-stdlib",

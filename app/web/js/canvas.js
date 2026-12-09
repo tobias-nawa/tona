@@ -97,6 +97,7 @@ export class Canvas {
   draw() {
     const n = this.widgets.length;
     const count = n === 0 ? "" : `${n} ${n === 1 ? "widget" : "widgets"}`;
+    this.cb.onCountChange?.(n);
     for (const suffix of ["", "-sheet"]) {
       $(`cv-title${suffix}`).textContent = this.title || "Canvas";
       $(`cv-count${suffix}`).textContent = count;
@@ -104,7 +105,12 @@ export class Canvas {
       list.replaceChildren(...this.widgets.map((w, i) => this.card(w, i)));
       $(`cv-empty${suffix}`).hidden = n > 0;
       $(`cv-deleted${suffix}`).hidden = this.deleted.length === 0;
-      $(`cv-deleted${suffix}`).textContent = `Deleted widgets (${this.deleted.length})`;
+      const delLabel = `Deleted widgets (${this.deleted.length})`;
+      if (suffix === "" && $("cv-deleted-label")) {
+        $("cv-deleted-label").textContent = delLabel;
+      } else {
+        $(`cv-deleted${suffix}`).textContent = delLabel;
+      }
       $(`cv-add${suffix}`).disabled = !this.chat;
       $(`cv-add-calc${suffix}`).disabled = !this.chat;
       $(`cv-add-clock${suffix}`).disabled = !this.chat;
@@ -162,6 +168,9 @@ export class Canvas {
     if (!this.chat) {
       return;
     }
+    if (!$("canvas-sheet").open) {
+      this.cb.onOpen?.();
+    }
     const existing = this.widgets.find((w) => w.type === "calculator");
     if (existing) {
       this.focusCalculatorInput(existing.id, false);
@@ -199,6 +208,9 @@ export class Canvas {
   async addClockWidget() {
     if (!this.chat) {
       return;
+    }
+    if (!$("canvas-sheet").open) {
+      this.cb.onOpen?.();
     }
     await this.act(async () => {
       await api.add(this.chat, {
@@ -387,6 +399,9 @@ export class Canvas {
         }
       }
       $("wgt-dialog").close();
+      if (!this.editing && !$("canvas-sheet").open) {
+        this.cb.onOpen?.();
+      }
       await this.reload();
     } catch (err) {
       $("wgt-error").textContent = err.message || String(err);

@@ -3,7 +3,7 @@
 // Scheduled view, quick-add plain-words preview, edit dialog and in-app due/catch-up banners (#290).
 import { scheduledApi } from "./api.js";
 import { openRunHistoryDialog } from "./scheduled-approval.js";
-import { ScheduledNotifyBar } from "./scheduled-notify.js";
+import { ScheduledNotifyBar, wireScheduledDrawer } from "./scheduled-notify.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -29,10 +29,12 @@ function formatDuration(ms) {
 }
 
 export class Scheduled {
-  constructor({ onOpenView, onOpenNote, onBack }) {
+  constructor({ onOpenView, onOpenNote, onBack, onShowBatch, onDrawerOpen }) {
     this.onOpenView = onOpenView;
     this.onOpenNote = onOpenNote;
     this.onBack = onBack;
+    this.onShowBatch = onShowBatch;
+    this.onDrawerOpen = onDrawerOpen;
     this.items = [];
     this.due = [];
     this.catchUp = null;
@@ -48,6 +50,12 @@ export class Scheduled {
     this.notifyBar = new ScheduledNotifyBar({
       onOpenView: (id) => this.openView(id),
       onNotice: (msg) => this.notice(msg),
+    });
+    this.drawer = wireScheduledDrawer({
+      onOpen: () => {
+        this.notifyBar.closePopover();
+        this.onDrawerOpen?.(this.filter === "batch" ? "batch" : "reminders");
+      },
     });
     this.wire();
   }
@@ -82,14 +90,26 @@ export class Scheduled {
 
   wireFilters() {
     for (const btn of document.querySelectorAll("#sched-filters .sched-tab")) {
-      btn.addEventListener("click", () => {
-        this.filter = btn.dataset.filter;
-        for (const b of document.querySelectorAll("#sched-filters .sched-tab")) {
-          b.setAttribute("aria-selected", String(b === btn));
-        }
-        this.renderList();
-      });
+      btn.addEventListener("click", () => this.setFilter(btn.dataset.filter));
     }
+  }
+
+  setFilter(name) {
+    this.filter = name || "all";
+    for (const b of document.querySelectorAll("#sched-filters .sched-tab")) {
+      b.setAttribute("aria-selected", String(b.dataset.filter === this.filter));
+    }
+    const isBatch = this.filter === "batch";
+    $("sched-reminders-pane").hidden = isBatch;
+    $("batch-jobs-pane").hidden = !isBatch;
+    this.onShowBatch?.(isBatch);
+    if (!isBatch) {
+      this.renderList();
+    }
+  }
+
+  closeDrawer() {
+    this.drawer.close();
   }
 
   wireQuickAdd() {
@@ -220,6 +240,10 @@ export class Scheduled {
       this.addValid = false;
       $("sched-add-submit").disabled = true;
       this.showPreview($("sched-add-preview"), "", false);
+      this.closeDrawer();
+      if (this.filter === "batch") {
+        this.setFilter("all");
+      }
       await this.refresh();
     } catch (err) {
       this.notice(err.message);

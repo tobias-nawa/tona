@@ -36,9 +36,12 @@ def test_ux_ocr_status_and_lookback_label(env) -> None:
         page.click("#settings-open-phone")
     else:
         page.click("#settings-open")
-    page.wait_for_selector("#settings[open]", timeout=15000)
+    page.wait_for_selector("#view-settings", state="visible", timeout=15000)
     wait_until(lambda: "Lookback active" in page.inner_text("#engine-state"), "Settings shows Lookback active")
-    page.click("#settings-close")
+    if env.phone:
+        page.click("#settings-close")
+    else:
+        page.click("#new-chat")
     page.unroute("**/api/status", _inject_lookback)
 
     _open_tab(env, page, "#tab-documents")
@@ -121,7 +124,7 @@ def test_ux_escape_menu_thinking_bound_and_source_search(env) -> None:
 
     page.route("**/api/search**", _source_search)
     page.keyboard.press("Control+k")
-    page.wait_for_selector("#search-dialog[open]", timeout=15000)
+    page.wait_for_selector("#view-search", state="visible", timeout=15000)
     page.fill("#search-input", "inverter")
     page.wait_for_selector("#search-results button.hit", timeout=15000)
     page.click("#search-results button.hit")
@@ -243,7 +246,7 @@ def test_ux_notes_tree_overflow_search_padding_and_canvas_clear(env) -> None:
 
     # 2. Ctrl+K search results list keeps bottom padding so the final hit is never clipped by the footer.
     page.keyboard.press("Control+k")
-    page.wait_for_selector("#search-dialog[open]", timeout=15000)
+    page.wait_for_selector("#view-search", state="visible", timeout=15000)
     res_pad = page.evaluate(
         "() => parseFloat(getComputedStyle(document.getElementById('search-results')).paddingBottom)"
     )

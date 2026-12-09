@@ -93,8 +93,10 @@ function formatSeconds(sec) {
 }
 
 export class BatchJobs {
-  constructor() {
+  constructor({ onStarted } = {}) {
+    this.onStarted = onStarted;
     this.mode = "reminders";
+    this.paneVisible = false;
     this.jobs = [];
     this.selectedID = "";
     this.reportFilter = "all";
@@ -133,9 +135,13 @@ export class BatchJobs {
     const isBatch = this.mode === "batch";
     $("sched-mode-reminders").setAttribute("aria-selected", String(!isBatch));
     $("sched-mode-batch").setAttribute("aria-selected", String(isBatch));
-    $("sched-reminders-pane").hidden = isBatch;
-    $("batch-jobs-pane").hidden = !isBatch;
-    if (isBatch) {
+    $("sched-drawer-reminder").hidden = isBatch;
+    $("sched-drawer-batch").hidden = !isBatch;
+  }
+
+  setPaneVisible(visible) {
+    this.paneVisible = Boolean(visible);
+    if (this.paneVisible) {
       this.refresh();
       this.startPolling();
     } else {
@@ -148,7 +154,7 @@ export class BatchJobs {
       return;
     }
     this.pollTimer = setInterval(() => {
-      if (this.mode !== "batch" || $("app").dataset.section !== "scheduled") {
+      if (!this.paneVisible || $("app").dataset.section !== "scheduled") {
         this.stopPolling();
         return;
       }
@@ -224,6 +230,7 @@ export class BatchJobs {
       if (res && res.job) {
         this.selectedID = res.job.id;
       }
+      this.onStarted?.();
       await this.refresh();
     } catch (err) {
       this.notice(err.message);

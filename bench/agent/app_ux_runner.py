@@ -227,8 +227,16 @@ class Explorer:
         """Switch desktop or phone sidebar tab (chats, notes, documents, sources)."""
         if self.page.locator("#back").is_visible():
             self.page.click("#back")
-        self.page.click(f"#tab-{tab}")
-        self.page.wait_for_selector(f"#panel-{tab}:not([hidden])", timeout=UI_WAIT_MS)
+        tab_btn = self.page.locator(f"#tab-{tab}")
+        if tab == "chats" and not tab_btn.is_visible():
+            if self.page.locator("#chat-list .item").count() > 0:
+                self.page.locator("#chat-list .item").first.click()
+            else:
+                self.page.click("#new-chat")
+            self.page.wait_for_selector('#app[data-section="chats"]', timeout=UI_WAIT_MS)
+        else:
+            tab_btn.click()
+            self.page.wait_for_selector(f'#app[data-section="{tab}"], #panel-{tab}:not([hidden])', timeout=UI_WAIT_MS)
         time.sleep(0.25)
 
     def new_chat(self) -> None:

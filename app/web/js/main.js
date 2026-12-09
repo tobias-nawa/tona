@@ -15,6 +15,7 @@ import { KnowledgeGraph } from "./graph.js";
 import { Notes } from "./notes.js";
 import { Scheduled } from "./scheduled.js";
 import { Search } from "./search.js";
+import { ShellChrome } from "./shell.js";
 import { Sources } from "./sources.js";
 import { initTheme } from "./theme.js";
 import { ThinkingControl } from "./thinking-control.js";
@@ -34,7 +35,13 @@ const notes = new Notes(screen, (file) => {
   audioPanel?.openFile(file);
 });
 const canvas = new Canvas({
-  onOpen: () => setCanvas(true),
+  onOpen: () => shell.setCanvas(true),
+  onCountChange: (n) => {
+    const el = $("canvas-toggle-count");
+    if (el) {
+      el.textContent = n > 0 ? String(n) : "";
+    }
+  },
   onNoteInserted: async (path, openNow) => {
     if (notes.loaded) {
       await notes.loadTree();
@@ -52,17 +59,20 @@ const docs = new Documents(screen);
 const sources = new Sources(screen);
 let selectTab = null;
 let pickSection = null;
+const shell = new ShellChrome({
+  onOpenScheduled: () => scheduled.openView(""),
+  onOpenSettings: () => openSettings(),
+  onPhoneMenu: () => screen("list"),
+});
 const scheduled = new Scheduled({
   onOpenView: () => {
-    if (selectTab) {
-      selectTab("chats");
-    }
-    setCanvas(false);
+    shell.closeChatMenu();
+    shell.setCanvas(false);
     $("app").dataset.section = "scheduled";
     screen("scheduled");
-    if (batchJobs.mode === "batch") {
-      batchJobs.refresh();
-      batchJobs.startPolling();
+    shell.syncRail();
+    if (scheduled.filter === "batch") {
+      batchJobs.setPaneVisible(true);
     }
   },
   onOpenNote: async (path) => {
@@ -78,16 +88,23 @@ const scheduled = new Scheduled({
     }
     screen("list");
   },
+  onShowBatch: (on) => batchJobs.setPaneVisible(on),
+  onDrawerOpen: (mode) => batchJobs.setMode(mode),
 });
-const batchJobs = new BatchJobs();
+const batchJobs = new BatchJobs({
+  onStarted: () => {
+    scheduled.closeDrawer();
+    scheduled.setFilter("batch");
+  },
+});
 const knowledge = new KnowledgeGraph({
   onOpenView: () => {
-    if (selectTab) {
-      selectTab("chats");
-    }
-    setCanvas(false);
+    shell.closeChatMenu();
+    shell.setCanvas(false);
+    batchJobs.setPaneVisible(false);
     $("app").dataset.section = "knowledge";
     screen("knowledge");
+    shell.syncRail();
   },
   onBack: () => {
     if (pickSection) {
@@ -109,7 +126,7 @@ const view = new ChatView({
     jump: (t) => canvas.jump(t),
     changed: () => {
       canvas.reload();
-      setCanvas(true);
+      shell.setCanvas(true);
     },
   },
   updated: (meta) => {
@@ -285,24 +302,25 @@ async function openHit(hit, pick) {
 function tabs() {
   const all = ["chats", "notes", "documents", "sources"];
   const setTab = (name) => {
+    shell.closeChatMenu();
     if (name !== "chats") {
-      setCanvas(false);
+      shell.setCanvas(false);
     }
+    batchJobs.setPaneVisible(false);
     $("app").dataset.section = name;
     if (name === "notes") {
       notes.show();
     } else if (name === "documents") {
       docs.show();
-    }
-    if (name === "sources") {
+    } else if (name === "sources") {
       sources.show();
     }
     for (const t of all) {
       const on = t === name;
       $(`tab-${t}`).setAttribute("aria-selected", String(on));
       $(`tab-${t}`).tabIndex = on ? 0 : -1;
-      $(`panel-${t}`).hidden = !on;
     }
+    shell.syncRail();
   };
   const pick = (name) => {
     setTab(name);
@@ -310,7 +328,17 @@ function tabs() {
   };
   selectTab = setTab;
   pickSection = pick;
-  new Search((hit) => openHit(hit, pick));
+  new Search((hit) => openHit(hit, pick), {
+    onOpenView: () => {
+      shell.rememberView();
+      shell.closeChatMenu();
+      batchJobs.setPaneVisible(false);
+      $("app").dataset.section = "search";
+      screen("search");
+      shell.syncRail();
+    },
+    onCloseView: () => shell.restoreView(selectTab, screen),
+  });
   all.forEach((t, i) => {
     const tab = $(`tab-${t}`);
     tab.addEventListener("click", () => pick(t));
@@ -326,66 +354,22 @@ function tabs() {
   });
 }
 
-function setCanvas(openPane) {
-  if (openPane) {
-    $("app").dataset.canvas = "open";
-  } else {
-    delete $("app").dataset.canvas;
-  }
-  $("canvas-toggle").setAttribute("aria-expanded", String(openPane));
-}
-
-function setRail(openRail) {
-  if (openRail) {
-    delete $("app").dataset.rail;
-  } else {
-    $("app").dataset.rail = "closed";
-  }
-  $("rail-toggle").setAttribute("aria-expanded", String(openRail));
-}
-
 function openSettings() {
+  shell.rememberView();
+  shell.closeChatMenu();
+  batchJobs.setPaneVisible(false);
+  $("app").dataset.section = "settings";
+  screen("settings");
+  shell.syncRail();
   checkEngine();
   sources.loadForget();
   aboutLicenses.load();
-  $("settings").showModal();
-}
-
-// chrome wires desktop collapsible rail/canvas and phone drawer/sheet controls.
-function chrome() {
-  $("rail-toggle").addEventListener("click", () => setRail(false));
-  $("rail-expand").addEventListener("click", () => setRail(true));
-  $("rail-close").addEventListener("click", () => screen("chat"));
-  $("canvas-toggle").addEventListener("click", () => setCanvas($("app").dataset.canvas !== "open"));
-  $("canvas-close").addEventListener("click", () => setCanvas(false));
-  $("back").addEventListener("click", () => screen("list"));
-  $("scheduled-open-phone").addEventListener("click", () => scheduled.openView(""));
-  $("scheduled-open-notes").addEventListener("click", () => scheduled.openView(""));
-  $("scheduled-open-documents").addEventListener("click", () => scheduled.openView(""));
-  $("scheduled-open-sources").addEventListener("click", () => scheduled.openView(""));
-  $("settings-open-phone").addEventListener("click", openSettings);
-  $("settings-open-notes").addEventListener("click", openSettings);
-  $("settings-open-documents").addEventListener("click", openSettings);
-  $("settings-open-sources").addEventListener("click", openSettings);
-  $("canvas-open").addEventListener("click", () => $("canvas-sheet").showModal());
-  $("more").addEventListener("click", () => $("chat-sheet").showModal());
-  $("sheet-rename").addEventListener("click", () => {
-    $("chat-sheet").close();
-    $("rename").click();
-  });
-  $("sheet-delete").addEventListener("click", () => {
-    $("chat-sheet").close();
-    $("delete").click();
-  });
-  for (const button of document.querySelectorAll("dialog [data-close]")) {
-    button.addEventListener("click", () => button.closest("dialog").close());
-  }
 }
 
 function dialogs() {
   $("settings-open").addEventListener("click", openSettings);
   $("rail-status").addEventListener("click", openSettings);
-  $("settings-close").addEventListener("click", () => $("settings").close());
+  $("settings-close").addEventListener("click", () => shell.restoreView(selectTab, screen));
   $("signout").addEventListener("click", async () => {
     await api.signOut().catch(() => null);
     location.reload();
@@ -433,7 +417,7 @@ async function start() {
   $("knowledge-open").addEventListener("click", () => knowledge.openView());
   tabs();
   dialogs();
-  chrome();
+  shell.wire();
   $("new-chat").addEventListener("click", newChat);
   document.addEventListener("keydown", (ev) => {
     if (ev.defaultPrevented) {

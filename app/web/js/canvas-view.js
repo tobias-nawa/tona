@@ -128,14 +128,39 @@ export function bodyNode(w, jump, chartHandlers, calcHandlers, clockHandlers) {
   }
 }
 
+const SVG_NS = "http://www.w3.org/2000/svg";
+const ACTION_ICONS = {
+  Edit: ["M11.3 2.7a1.5 1.5 0 0 1 2.1 2.1L5.8 12.4 3 13l.6-2.8 7.7-7.5Z"],
+  History: ["M3.5 8a4.5 4.5 0 1 0 1.3-3.2L3.5 6", "M3.5 3.2V6h2.8", "M8 5.8V8l1.6 1"],
+  Up: ["M8 12.5v-9", "M4.5 7 8 3.5 11.5 7"],
+  Down: ["M8 3.5v9", "M4.5 9 8 12.5 11.5 9"],
+  Delete: ["M3.5 4.5h9", "M6 4.5V3h4v1.5", "M5 4.5l.5 8.5h5l.5-8.5"],
+};
+
+function actionIcon(label) {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", "ic ic-sm");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("aria-hidden", "true");
+  for (const d of ACTION_ICONS[label] || []) {
+    const p = document.createElementNS(SVG_NS, "path");
+    p.setAttribute("d", d);
+    svg.append(p);
+  }
+  return svg;
+}
+
 export function header(w, actions) {
   const h = el("div", "wh");
-  const who = w.by === "you" ? "added by you" : "added by tona";
-  h.append(el("b", "", w.title), el("span", "", who));
+  h.append(el("b", "", w.title));
   const bar = el("span", "wact");
   for (const [label, run] of actions) {
-    const a = el("button", "textlink", label);
+    const cls = label === "Delete" ? "icon-btn icon-btn-sm is-danger" : "icon-btn icon-btn-sm";
+    const a = el("button", cls);
     a.type = "button";
+    a.title = label;
+    a.setAttribute("aria-label", label);
+    a.append(actionIcon(label));
     a.addEventListener("click", run);
     bar.append(a);
   }

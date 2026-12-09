@@ -17,13 +17,20 @@ const DEBOUNCE_MS = 150;
 
 export class Search {
   // go(hit) opens the hit in its own area.
-  constructor(go) {
+  constructor(go, { onOpenView, onCloseView } = {}) {
     this.go = go;
+    this.onOpenView = onOpenView;
+    this.onCloseView = onCloseView;
     this.timer = null;
     this.abort = null;
-    this.dialog = $("search-dialog");
+    this.active = false;
+    this.rawHits = [];
+    this.query = "";
+    this.kind = "all";
+    this.view = $("view-search");
     this.input = $("search-input");
     this.results = $("search-results");
+    this.count = $("search-count");
     this.wire();
   }
 
@@ -40,15 +47,18 @@ export class Search {
       if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "k") {
         ev.preventDefault();
         this.open();
+      } else if (ev.key === "Escape" && this.active && !document.querySelector("dialog[open]")) {
+        ev.preventDefault();
+        this.close();
       }
     });
     for (const id of ["search-open", "search-open-phone", "search-open-notes", "search-open-documents", "search-open-sources"]) {
-      $(id).addEventListener("click", () => this.open());
+      $(id)?.addEventListener("click", () => this.open());
     }
-    $("search-close").addEventListener("click", () => this.dialog.close());
+    $("search-close")?.addEventListener("click", () => this.close());
+    this.wireFilters();
     this.input.addEventListener("input", () => this.typed());
-    this.dialog.addEventListener("keydown", (ev) => this.keys(ev));
-    this.dialog.addEventListener("close", () => this.abort?.abort());
+    this.view.addEventListener("keydown", (ev) => this.keys(ev));
     this.results.addEventListener("click", (ev) => {
       const row = ev.target.closest("button[data-i]");
       if (row) {
@@ -57,12 +67,33 @@ export class Search {
     });
   }
 
-  open() {
-    if (!this.dialog.open) {
-      this.dialog.showModal();
+  wireFilters() {
+    const pills = [...document.querySelectorAll("#search-filters .filter-pill")];
+    for (const pill of pills) {
+      pill.addEventListener("click", () => {
+        this.kind = pill.dataset.searchKind || "all";
+        for (const p of pills) {
+          p.setAttribute("aria-pressed", String(p === pill));
+        }
+        this.renderHits();
+      });
     }
+  }
+
+  open() {
+    this.active = true;
+    this.onOpenView?.();
     this.input.select();
     this.input.focus();
+  }
+
+  close() {
+    if (!this.active) {
+      return;
+    }
+    this.active = false;
+    this.abort?.abort();
+    this.onCloseView?.();
   }
 
   typed() {
@@ -97,19 +128,32 @@ export class Search {
   }
 
   show(hits, query) {
+    this.rawHits = hits;
+    this.query = query;
+    this.renderHits();
+  }
+
+  renderHits() {
     this.hits = [];
-    if (!query) {
-      this.message("Type to search your notes, chats, and documents.");
+    if (!this.query) {
+      if (this.count) {
+        this.count.textContent = "";
+      }
+      this.message("Type to search your notes, chats, documents, and sources.");
       return;
     }
-    if (hits.length === 0) {
-      this.message(`Nothing found for "${query}".`);
+    const filtered = this.kind === "all" ? this.rawHits : this.rawHits.filter((h) => h.kind === this.kind);
+    if (this.count) {
+      this.count.textContent = filtered.length === 1 ? "1 result" : `${filtered.length} results`;
+    }
+    if (filtered.length === 0) {
+      this.message(`Nothing found for "${this.query}".`);
       return;
     }
-    const re = highlighter(query);
+    const re = highlighter(this.query);
     const nodes = [];
     for (const [kind, label] of GROUPS) {
-      const own = hits.filter((h) => h.kind === kind);
+      const own = filtered.filter((h) => h.kind === kind);
       if (own.length === 0) {
         continue;
       }
@@ -150,9 +194,8 @@ export class Search {
 
   keys(ev) {
     if (ev.key === "Escape") {
-      // One Escape closes, as in every command palette; the search field would first clear its text instead
       ev.preventDefault();
-      this.dialog.close();
+      this.close();
       return;
     }
     const rows = [...this.results.querySelectorAll("button[data-i]")];
@@ -175,7 +218,8 @@ export class Search {
   pick(i) {
     const hit = this.hits?.[i];
     if (hit) {
-      this.dialog.close();
+      this.active = false;
+      this.abort?.abort();
       this.go(hit);
     }
   }

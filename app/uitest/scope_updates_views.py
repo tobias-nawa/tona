@@ -21,7 +21,7 @@ def _open_settings(env, page) -> None:
         page.click("#settings-open-phone")
     else:
         page.click("#settings-open")
-    page.wait_for_selector("#settings[open]", timeout=15000)
+    page.wait_for_selector("#view-settings", state="visible", timeout=15000)
 
 
 def test_scope_lock_toggles_and_isolation(env) -> None:
@@ -109,7 +109,10 @@ def test_update_banner_and_about_licenses(env) -> None:
     expect("Nothing leaves your machine." in notice, f"unexpected workspace notice: {notice!r}")
     page.click("#about-licenses-details summary")
     wait_until(lambda: len(page.inner_text("#about-licenses-text").strip()) > 40, "third-party licenses rendered")
-    page.click("#settings-close")
+    if env.phone:
+        page.click("#settings-close")
+    else:
+        page.click("#new-chat")
 
 
 SCOPE_UPDATES = [

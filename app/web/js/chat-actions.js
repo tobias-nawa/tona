@@ -70,7 +70,8 @@ export function copyText(text) {
 }
 
 // assistantActions returns the quiet action row under an assistant answer.
-export function assistantActions(text, { canRegenerate = false, onRegenerate, onSaveNote, onSendCanvas, scope = "", onToggleScope }) {
+export function assistantActions(text, opts = {}) {
+  const { canRegenerate = false, onRegenerate, onSaveNote, onSendCanvas, scope = "", onToggleScope } = opts;
   const row = document.createElement("div");
   row.className = "msg-acts";
   row.append(
@@ -144,7 +145,7 @@ export function welcomeScreen() {
   const p = document.createElement("p");
   p.className = "welcome-sub";
   const shortcut = isApplePlatform() ? "\u2318K" : "Ctrl K";
-  p.textContent = `Attach images, spreadsheets, or audio, or press ${shortcut} to search.`;
+  p.textContent = `Attach PDFs, images, spreadsheets, or audio, or press ${shortcut} to search.`;
   li.append(h, p);
   return li;
 }

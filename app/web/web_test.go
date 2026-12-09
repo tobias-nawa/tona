@@ -11,13 +11,17 @@ import (
 	"testing"
 )
 
-// The fonts are unmodified files of github.com/google/fonts at commit 5026800714d07231937d92eb4cceabf06e05d74e
-// (ofl/schibstedgrotesk, ofl/jetbrainsmono), both under the SIL Open Font License 1.1, which travels with them.
+// Embedded UI fonts under the SIL Open Font License 1.1:
+// - IBM Plex Sans from github.com/IBM/plex release @ibm/plex-sans@1.3.6 (complete woff2 + LICENSE.txt).
+// - JetBrains Mono from github.com/google/fonts at commit 5026800714d07231937d92eb4cceabf06e05d74e.
 var fonts = map[string]string{
-	"fonts/SchibstedGrotesk.ttf":     "6ceeadf6be8e1fd7687011c7fa38ed0edd1abe967a0b73d97caec183552e823d",
-	"fonts/JetBrainsMono.ttf":        "48715a42ec242c21e9f02692891e147d022299a52e48d5e413e1a942193ffeda",
-	"fonts/OFL-SchibstedGrotesk.txt": "3b4f3063b6ac7c1e403e2c4a5e8ef3a58190ff83ed7b15af66511858699139ce",
-	"fonts/OFL-JetBrainsMono.txt":    "b2fe5e8987594e9ffd1d2ca52a2f5d73eb8335243893c5d6254b5ad69269591d",
+	"fonts/IBMPlexSans-Regular.woff2":  "78efbe80177406a1b80d5925e706e3366290bf0d5309d7b0bd2d7f0d607f3c4c",
+	"fonts/IBMPlexSans-Medium.woff2":   "0497fab52b9c10f9efbec00be509b16d449a1e277098f03af929ef1e7cbddb54",
+	"fonts/IBMPlexSans-SemiBold.woff2": "0fe2655c3c88b0b4c578b0046333fde7fb60d18419b9d07b4a1e115ac893e7f6",
+	"fonts/IBMPlexSans-Bold.woff2":     "0ee7512b5d3b040fe7c0b874df0965b357777d3929f627dfea202ff63834d05d",
+	"fonts/OFL-IBMPlexSans.txt":        "37784b44044a4ffd9256702b7c0982c37e5c8887ba90c6dca0479aea93dc898d",
+	"fonts/JetBrainsMono.ttf":          "48715a42ec242c21e9f02692891e147d022299a52e48d5e413e1a942193ffeda",
+	"fonts/OFL-JetBrainsMono.txt":      "b2fe5e8987594e9ffd1d2ca52a2f5d73eb8335243893c5d6254b5ad69269591d",
 }
 
 func TestFontsAreThePinnedFiles(t *testing.T) {

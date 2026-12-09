@@ -44,7 +44,8 @@ def _verify_seeded_charts(page, env) -> tuple[str, object]:
 
 
 def _verify_exports_and_note(page, bar_card) -> None:
-    bar_card.locator(".wact button >> text=History").click()
+    bar_card.hover()
+    bar_card.locator('.wact button[aria-label="History"]').click()
     page.wait_for_selector("#wgt-history[open]", timeout=WAIT)
     expect(page.locator("#wgt-history-list li").count() >= 2, "chart history records versions")
     page.click("#wgt-history-close")

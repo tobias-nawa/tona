@@ -23,8 +23,12 @@ from app_ux_runner import (
 
 
 def _close_canvas_if_open(ex: Explorer) -> None:
-    if ex.page.get_attribute("#app", "data-canvas") == "open" and ex.page.locator("#canvas-close").is_visible():
+    if ex.page.get_attribute("#app", "data-canvas") != "open":
+        return
+    if ex.page.locator("#canvas-close").is_visible():
         ex.page.click("#canvas-close")
+    elif ex.page.locator("#canvas-toggle").is_visible():
+        ex.page.click("#canvas-toggle")
 
 
 def _verify_f1_notes(ex: Explorer) -> None:
@@ -33,7 +37,9 @@ def _verify_f1_notes(ex: Explorer) -> None:
     ex.wait_until(lambda: ex.page.locator("#note-tree .pgname").count() > 0, timeout_s=8.0)
     tree_names = [t.strip() for t in ex.page.locator("#note-tree .pgname").all_inner_texts()]
     opened_md = ""
-    target = ex.page.locator("#note-tree .pgname", has_text=re.compile(r"Sonnenberg|Kunde", re.I))
+    target = ex.page.locator("#note-tree .pgname", has_text=re.compile(r"Sonnenberg", re.I))
+    if target.count() == 0:
+        target = ex.page.locator("#note-tree .pgname", has_text=re.compile(r"Kunde", re.I))
     if target.count() > 0:
         target.first.click()
         ex.page.wait_for_selector("#note-body:not([hidden])", timeout=UI_WAIT_MS)
@@ -207,6 +213,7 @@ def run_flow_2(ex: Explorer) -> None:
     if helios_btn.count() > 0:
         helios_btn.first.click()
         ex.page.wait_for_selector("#note-body:not([hidden])", timeout=UI_WAIT_MS)
+        ex.wait_until(lambda: "helios" in ex.page.inner_text("#note-title").lower(), timeout_s=8.0)
         note_text = ex.page.inner_text("#note-view").strip()
     has_facts = contains_any(note_text, prompts.F2_NOTE_NEEDLES)
     has_pdf_ref = "helios-9-handbuch" in note_text.lower()

@@ -8,7 +8,10 @@
 <link rel="icon" type="image/svg+xml" href="/icon.svg">
 <link rel="icon" type="image/svg+xml" href="/icon-dark.svg" media="(prefers-color-scheme: dark)">
 <script src="/js/theme-init.js"></script>
+<link rel="stylesheet" href="/tokens.css">
+<link rel="stylesheet" href="/shell.css">
 <link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/views.css">
 <link rel="stylesheet" href="/code.css">
 <link rel="stylesheet" href="/documents.css">
 <link rel="stylesheet" href="/dark.css">
@@ -63,91 +66,318 @@
 </div>
 
 <main id="signin" class="signin" hidden>
-  <svg class="signin-logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 276 96" role="img" aria-label="tona">
-    <g class="tuna-top" fill="#0e7c7b"><rect x="58" y="18" width="5" height="5" rx="1.2"/><rect x="64" y="18" width="5" height="5" rx="1.2"/><rect x="10" y="24" width="5" height="5" rx="1.2"/><rect x="52" y="24" width="5" height="5" rx="1.2"/><rect x="58" y="24" width="5" height="5" rx="1.2"/><rect x="16" y="30" width="5" height="5" rx="1.2"/><rect x="22" y="30" width="5" height="5" rx="1.2"/><rect x="40" y="30" width="5" height="5" rx="1.2"/><rect x="52" y="30" width="5" height="5" rx="1.2"/><rect x="58" y="30" width="5" height="5" rx="1.2"/><rect x="64" y="30" width="5" height="5" rx="1.2"/><rect x="70" y="30" width="5" height="5" rx="1.2"/><rect x="76" y="30" width="5" height="5" rx="1.2"/><rect x="22" y="36" width="5" height="5" rx="1.2"/><rect x="28" y="36" width="5" height="5" rx="1.2"/><rect x="40" y="36" width="5" height="5" rx="1.2"/><rect x="46" y="36" width="5" height="5" rx="1.2"/><rect x="52" y="36" width="5" height="5" rx="1.2"/><rect x="58" y="36" width="5" height="5" rx="1.2"/><rect x="64" y="36" width="5" height="5" rx="1.2"/><rect x="70" y="36" width="5" height="5" rx="1.2"/><rect x="76" y="36" width="5" height="5" rx="1.2"/><rect x="82" y="36" width="5" height="5" rx="1.2"/><rect x="88" y="36" width="5" height="5" rx="1.2"/><rect x="94" y="36" width="5" height="5" rx="1.2"/><rect x="28" y="42" width="5" height="5" rx="1.2"/><rect x="34" y="42" width="5" height="5" rx="1.2"/><rect x="40" y="42" width="5" height="5" rx="1.2"/><rect x="46" y="42" width="5" height="5" rx="1.2"/><rect x="52" y="42" width="5" height="5" rx="1.2"/><rect x="58" y="42" width="5" height="5" rx="1.2"/><rect x="64" y="42" width="5" height="5" rx="1.2"/><rect x="70" y="42" width="5" height="5" rx="1.2"/><rect x="76" y="42" width="5" height="5" rx="1.2"/><rect x="82" y="42" width="5" height="5" rx="1.2"/><rect x="88" y="42" width="5" height="5" rx="1.2"/><rect x="94" y="42" width="5" height="5" rx="1.2"/><rect x="100" y="42" width="5" height="5" rx="1.2"/></g>
-    <g class="tuna-mid" fill="#0f3b3e"><rect x="64" y="24" width="5" height="5" rx="1.2"/><rect x="82" y="30" width="5" height="5" rx="1.2"/><rect x="106" y="42" width="5" height="5" rx="1.2"/><rect x="28" y="48" width="5" height="5" rx="1.2"/><rect x="34" y="48" width="5" height="5" rx="1.2"/><rect x="40" y="48" width="5" height="5" rx="1.2"/><rect x="46" y="48" width="5" height="5" rx="1.2"/><rect x="52" y="48" width="5" height="5" rx="1.2"/><rect x="58" y="48" width="5" height="5" rx="1.2"/><rect x="64" y="48" width="5" height="5" rx="1.2"/><rect x="70" y="48" width="5" height="5" rx="1.2"/><rect x="76" y="48" width="5" height="5" rx="1.2"/><rect x="82" y="48" width="5" height="5" rx="1.2"/><rect x="88" y="48" width="5" height="5" rx="1.2"/><rect x="94" y="48" width="5" height="5" rx="1.2"/><rect x="100" y="48" width="5" height="5" rx="1.2"/><rect x="112" y="48" width="5" height="5" rx="1.2"/><rect x="22" y="54" width="5" height="5" rx="1.2"/><rect x="28" y="54" width="5" height="5" rx="1.2"/><rect x="118" y="54" width="5" height="5" rx="1.2"/><rect x="16" y="60" width="5" height="5" rx="1.2"/><rect x="22" y="60" width="5" height="5" rx="1.2"/><rect x="10" y="66" width="5" height="5" rx="1.2"/><rect x="58" y="66" width="5" height="5" rx="1.2"/><rect x="64" y="66" width="5" height="5" rx="1.2"/><rect x="64" y="72" width="5" height="5" rx="1.2"/></g>
-    <g class="tuna-fin" fill="#0a2a2d"><rect x="40" y="54" width="5" height="5" rx="1.2"/><rect x="46" y="54" width="5" height="5" rx="1.2"/><rect x="52" y="54" width="5" height="5" rx="1.2"/><rect x="58" y="54" width="5" height="5" rx="1.2"/><rect x="46" y="60" width="5" height="5" rx="1.2"/><rect x="52" y="60" width="5" height="5" rx="1.2"/><rect x="58" y="60" width="5" height="5" rx="1.2"/></g>
-    <g class="tuna-belly" fill="#5ea6a7"><rect x="64" y="54" width="5" height="5" rx="1.2"/><rect x="70" y="54" width="5" height="5" rx="1.2"/><rect x="76" y="54" width="5" height="5" rx="1.2"/><rect x="82" y="54" width="5" height="5" rx="1.2"/><rect x="88" y="54" width="5" height="5" rx="1.2"/><rect x="94" y="54" width="5" height="5" rx="1.2"/><rect x="100" y="54" width="5" height="5" rx="1.2"/><rect x="106" y="54" width="5" height="5" rx="1.2"/><rect x="112" y="54" width="5" height="5" rx="1.2"/><rect x="64" y="60" width="5" height="5" rx="1.2"/><rect x="70" y="60" width="5" height="5" rx="1.2"/><rect x="76" y="60" width="5" height="5" rx="1.2"/><rect x="82" y="60" width="5" height="5" rx="1.2"/><rect x="88" y="60" width="5" height="5" rx="1.2"/><rect x="94" y="60" width="5" height="5" rx="1.2"/><rect x="100" y="60" width="5" height="5" rx="1.2"/><rect x="106" y="60" width="5" height="5" rx="1.2"/><rect x="76" y="66" width="5" height="5" rx="1.2"/><rect x="82" y="66" width="5" height="5" rx="1.2"/><rect x="88" y="66" width="5" height="5" rx="1.2"/><rect x="94" y="66" width="5" height="5" rx="1.2"/></g>
-    <g class="tuna-eye" fill="#34d399"><rect x="106" y="48" width="5" height="5" rx="1.2"/></g>
-    <text class="tuna-word" x="140" y="64" font-family="JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="50" font-weight="700" letter-spacing="-1" fill="#0f3b3e">tona</text>
+  <svg class="signin-logo" xmlns="http://www.w3.org/2000/svg" viewBox="8 16 254 64" role="img" aria-label="tona">
+    <g class="tuna-top"><rect x="58" y="18" width="5" height="5" rx="1.2"/><rect x="64" y="18" width="5" height="5" rx="1.2"/><rect x="10" y="24" width="5" height="5" rx="1.2"/><rect x="52" y="24" width="5" height="5" rx="1.2"/><rect x="58" y="24" width="5" height="5" rx="1.2"/><rect x="16" y="30" width="5" height="5" rx="1.2"/><rect x="22" y="30" width="5" height="5" rx="1.2"/><rect x="40" y="30" width="5" height="5" rx="1.2"/><rect x="52" y="30" width="5" height="5" rx="1.2"/><rect x="58" y="30" width="5" height="5" rx="1.2"/><rect x="64" y="30" width="5" height="5" rx="1.2"/><rect x="70" y="30" width="5" height="5" rx="1.2"/><rect x="76" y="30" width="5" height="5" rx="1.2"/><rect x="22" y="36" width="5" height="5" rx="1.2"/><rect x="28" y="36" width="5" height="5" rx="1.2"/><rect x="40" y="36" width="5" height="5" rx="1.2"/><rect x="46" y="36" width="5" height="5" rx="1.2"/><rect x="52" y="36" width="5" height="5" rx="1.2"/><rect x="58" y="36" width="5" height="5" rx="1.2"/><rect x="64" y="36" width="5" height="5" rx="1.2"/><rect x="70" y="36" width="5" height="5" rx="1.2"/><rect x="76" y="36" width="5" height="5" rx="1.2"/><rect x="82" y="36" width="5" height="5" rx="1.2"/><rect x="88" y="36" width="5" height="5" rx="1.2"/><rect x="94" y="36" width="5" height="5" rx="1.2"/><rect x="28" y="42" width="5" height="5" rx="1.2"/><rect x="34" y="42" width="5" height="5" rx="1.2"/><rect x="40" y="42" width="5" height="5" rx="1.2"/><rect x="46" y="42" width="5" height="5" rx="1.2"/><rect x="52" y="42" width="5" height="5" rx="1.2"/><rect x="58" y="42" width="5" height="5" rx="1.2"/><rect x="64" y="42" width="5" height="5" rx="1.2"/><rect x="70" y="42" width="5" height="5" rx="1.2"/><rect x="76" y="42" width="5" height="5" rx="1.2"/><rect x="82" y="42" width="5" height="5" rx="1.2"/><rect x="88" y="42" width="5" height="5" rx="1.2"/><rect x="94" y="42" width="5" height="5" rx="1.2"/><rect x="100" y="42" width="5" height="5" rx="1.2"/></g>
+    <g class="tuna-mid"><rect x="64" y="24" width="5" height="5" rx="1.2"/><rect x="82" y="30" width="5" height="5" rx="1.2"/><rect x="106" y="42" width="5" height="5" rx="1.2"/><rect x="28" y="48" width="5" height="5" rx="1.2"/><rect x="34" y="48" width="5" height="5" rx="1.2"/><rect x="40" y="48" width="5" height="5" rx="1.2"/><rect x="46" y="48" width="5" height="5" rx="1.2"/><rect x="52" y="48" width="5" height="5" rx="1.2"/><rect x="58" y="48" width="5" height="5" rx="1.2"/><rect x="64" y="48" width="5" height="5" rx="1.2"/><rect x="70" y="48" width="5" height="5" rx="1.2"/><rect x="76" y="48" width="5" height="5" rx="1.2"/><rect x="82" y="48" width="5" height="5" rx="1.2"/><rect x="88" y="48" width="5" height="5" rx="1.2"/><rect x="94" y="48" width="5" height="5" rx="1.2"/><rect x="100" y="48" width="5" height="5" rx="1.2"/><rect x="112" y="48" width="5" height="5" rx="1.2"/><rect x="22" y="54" width="5" height="5" rx="1.2"/><rect x="28" y="54" width="5" height="5" rx="1.2"/><rect x="118" y="54" width="5" height="5" rx="1.2"/><rect x="16" y="60" width="5" height="5" rx="1.2"/><rect x="22" y="60" width="5" height="5" rx="1.2"/><rect x="10" y="66" width="5" height="5" rx="1.2"/><rect x="58" y="66" width="5" height="5" rx="1.2"/><rect x="64" y="66" width="5" height="5" rx="1.2"/><rect x="64" y="72" width="5" height="5" rx="1.2"/></g>
+    <g class="tuna-fin"><rect x="40" y="54" width="5" height="5" rx="1.2"/><rect x="46" y="54" width="5" height="5" rx="1.2"/><rect x="52" y="54" width="5" height="5" rx="1.2"/><rect x="58" y="54" width="5" height="5" rx="1.2"/><rect x="46" y="60" width="5" height="5" rx="1.2"/><rect x="52" y="60" width="5" height="5" rx="1.2"/><rect x="58" y="60" width="5" height="5" rx="1.2"/></g>
+    <g class="tuna-belly"><rect x="64" y="54" width="5" height="5" rx="1.2"/><rect x="70" y="54" width="5" height="5" rx="1.2"/><rect x="76" y="54" width="5" height="5" rx="1.2"/><rect x="82" y="54" width="5" height="5" rx="1.2"/><rect x="88" y="54" width="5" height="5" rx="1.2"/><rect x="94" y="54" width="5" height="5" rx="1.2"/><rect x="100" y="54" width="5" height="5" rx="1.2"/><rect x="106" y="54" width="5" height="5" rx="1.2"/><rect x="112" y="54" width="5" height="5" rx="1.2"/><rect x="64" y="60" width="5" height="5" rx="1.2"/><rect x="70" y="60" width="5" height="5" rx="1.2"/><rect x="76" y="60" width="5" height="5" rx="1.2"/><rect x="82" y="60" width="5" height="5" rx="1.2"/><rect x="88" y="60" width="5" height="5" rx="1.2"/><rect x="94" y="60" width="5" height="5" rx="1.2"/><rect x="100" y="60" width="5" height="5" rx="1.2"/><rect x="106" y="60" width="5" height="5" rx="1.2"/><rect x="76" y="66" width="5" height="5" rx="1.2"/><rect x="82" y="66" width="5" height="5" rx="1.2"/><rect x="88" y="66" width="5" height="5" rx="1.2"/><rect x="94" y="66" width="5" height="5" rx="1.2"/></g>
+    <g class="tuna-eye"><rect x="106" y="48" width="5" height="5" rx="1.2"/></g>
+    <text class="tuna-word" x="138" y="64" font-family="JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="50" font-weight="700" letter-spacing="-1.5">tona</text>
   </svg>
   <h1>Sign in to tona</h1>
   <p id="signin-text">Open the link that tona-app printed when it started.</p>
   <p class="muted">To print it again: <code>tona-app url</code></p>
 </main>
 
-<main id="app" class="cols" data-screen="chat" data-section="chats" hidden>
-  <nav id="rail" class="side" aria-label="Chats, notes, documents and sources">
-    <div class="rail-head">
-      <svg class="brand-logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 276 96" role="img" aria-label="tona">
-        <g class="tuna-top" fill="#0e7c7b"><rect x="58" y="18" width="5" height="5" rx="1.2"/><rect x="64" y="18" width="5" height="5" rx="1.2"/><rect x="10" y="24" width="5" height="5" rx="1.2"/><rect x="52" y="24" width="5" height="5" rx="1.2"/><rect x="58" y="24" width="5" height="5" rx="1.2"/><rect x="16" y="30" width="5" height="5" rx="1.2"/><rect x="22" y="30" width="5" height="5" rx="1.2"/><rect x="40" y="30" width="5" height="5" rx="1.2"/><rect x="52" y="30" width="5" height="5" rx="1.2"/><rect x="58" y="30" width="5" height="5" rx="1.2"/><rect x="64" y="30" width="5" height="5" rx="1.2"/><rect x="70" y="30" width="5" height="5" rx="1.2"/><rect x="76" y="30" width="5" height="5" rx="1.2"/><rect x="22" y="36" width="5" height="5" rx="1.2"/><rect x="28" y="36" width="5" height="5" rx="1.2"/><rect x="40" y="36" width="5" height="5" rx="1.2"/><rect x="46" y="36" width="5" height="5" rx="1.2"/><rect x="52" y="36" width="5" height="5" rx="1.2"/><rect x="58" y="36" width="5" height="5" rx="1.2"/><rect x="64" y="36" width="5" height="5" rx="1.2"/><rect x="70" y="36" width="5" height="5" rx="1.2"/><rect x="76" y="36" width="5" height="5" rx="1.2"/><rect x="82" y="36" width="5" height="5" rx="1.2"/><rect x="88" y="36" width="5" height="5" rx="1.2"/><rect x="94" y="36" width="5" height="5" rx="1.2"/><rect x="28" y="42" width="5" height="5" rx="1.2"/><rect x="34" y="42" width="5" height="5" rx="1.2"/><rect x="40" y="42" width="5" height="5" rx="1.2"/><rect x="46" y="42" width="5" height="5" rx="1.2"/><rect x="52" y="42" width="5" height="5" rx="1.2"/><rect x="58" y="42" width="5" height="5" rx="1.2"/><rect x="64" y="42" width="5" height="5" rx="1.2"/><rect x="70" y="42" width="5" height="5" rx="1.2"/><rect x="76" y="42" width="5" height="5" rx="1.2"/><rect x="82" y="42" width="5" height="5" rx="1.2"/><rect x="88" y="42" width="5" height="5" rx="1.2"/><rect x="94" y="42" width="5" height="5" rx="1.2"/><rect x="100" y="42" width="5" height="5" rx="1.2"/></g>
-        <g class="tuna-mid" fill="#0f3b3e"><rect x="64" y="24" width="5" height="5" rx="1.2"/><rect x="82" y="30" width="5" height="5" rx="1.2"/><rect x="106" y="42" width="5" height="5" rx="1.2"/><rect x="28" y="48" width="5" height="5" rx="1.2"/><rect x="34" y="48" width="5" height="5" rx="1.2"/><rect x="40" y="48" width="5" height="5" rx="1.2"/><rect x="46" y="48" width="5" height="5" rx="1.2"/><rect x="52" y="48" width="5" height="5" rx="1.2"/><rect x="58" y="48" width="5" height="5" rx="1.2"/><rect x="64" y="48" width="5" height="5" rx="1.2"/><rect x="70" y="48" width="5" height="5" rx="1.2"/><rect x="76" y="48" width="5" height="5" rx="1.2"/><rect x="82" y="48" width="5" height="5" rx="1.2"/><rect x="88" y="48" width="5" height="5" rx="1.2"/><rect x="94" y="48" width="5" height="5" rx="1.2"/><rect x="100" y="48" width="5" height="5" rx="1.2"/><rect x="112" y="48" width="5" height="5" rx="1.2"/><rect x="22" y="54" width="5" height="5" rx="1.2"/><rect x="28" y="54" width="5" height="5" rx="1.2"/><rect x="118" y="54" width="5" height="5" rx="1.2"/><rect x="16" y="60" width="5" height="5" rx="1.2"/><rect x="22" y="60" width="5" height="5" rx="1.2"/><rect x="10" y="66" width="5" height="5" rx="1.2"/><rect x="58" y="66" width="5" height="5" rx="1.2"/><rect x="64" y="66" width="5" height="5" rx="1.2"/><rect x="64" y="72" width="5" height="5" rx="1.2"/></g>
-        <g class="tuna-fin" fill="#0a2a2d"><rect x="40" y="54" width="5" height="5" rx="1.2"/><rect x="46" y="54" width="5" height="5" rx="1.2"/><rect x="52" y="54" width="5" height="5" rx="1.2"/><rect x="58" y="54" width="5" height="5" rx="1.2"/><rect x="46" y="60" width="5" height="5" rx="1.2"/><rect x="52" y="60" width="5" height="5" rx="1.2"/><rect x="58" y="60" width="5" height="5" rx="1.2"/></g>
-        <g class="tuna-belly" fill="#5ea6a7"><rect x="64" y="54" width="5" height="5" rx="1.2"/><rect x="70" y="54" width="5" height="5" rx="1.2"/><rect x="76" y="54" width="5" height="5" rx="1.2"/><rect x="82" y="54" width="5" height="5" rx="1.2"/><rect x="88" y="54" width="5" height="5" rx="1.2"/><rect x="94" y="54" width="5" height="5" rx="1.2"/><rect x="100" y="54" width="5" height="5" rx="1.2"/><rect x="106" y="54" width="5" height="5" rx="1.2"/><rect x="112" y="54" width="5" height="5" rx="1.2"/><rect x="64" y="60" width="5" height="5" rx="1.2"/><rect x="70" y="60" width="5" height="5" rx="1.2"/><rect x="76" y="60" width="5" height="5" rx="1.2"/><rect x="82" y="60" width="5" height="5" rx="1.2"/><rect x="88" y="60" width="5" height="5" rx="1.2"/><rect x="94" y="60" width="5" height="5" rx="1.2"/><rect x="100" y="60" width="5" height="5" rx="1.2"/><rect x="106" y="60" width="5" height="5" rx="1.2"/><rect x="76" y="66" width="5" height="5" rx="1.2"/><rect x="82" y="66" width="5" height="5" rx="1.2"/><rect x="88" y="66" width="5" height="5" rx="1.2"/><rect x="94" y="66" width="5" height="5" rx="1.2"/></g>
-        <g class="tuna-eye" fill="#34d399"><rect x="106" y="48" width="5" height="5" rx="1.2"/></g>
-        <text class="tuna-word" x="140" y="64" font-family="JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="50" font-weight="700" letter-spacing="-1" fill="#0f3b3e">tona</text>
+<main id="app" class="app-shell" data-screen="chat" data-section="chats" data-rail="expanded" hidden>
+  <header id="app-topbar" class="app-topbar" aria-label="Workspace topbar">
+    <div class="app-topbar-left">
+      <button id="rail-toggle" class="icon-btn icon-btn-sm desk" type="button" title="Toggle sidebar" aria-label="Toggle sidebar" aria-expanded="true">
+        <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.2" y="2.5" width="11.6" height="11" rx="2"/><path d="M6 2.5v11"/></svg>
+      </button>
+      <button id="back" class="icon-btn phone" type="button" title="Menu" aria-label="Menu">
+        <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/></svg>
+      </button>
+      <svg class="brand-logo" xmlns="http://www.w3.org/2000/svg" viewBox="8 16 254 64" role="img" aria-label="tona">
+        <g class="tuna-top"><rect x="58" y="18" width="5" height="5" rx="1.2"/><rect x="64" y="18" width="5" height="5" rx="1.2"/><rect x="10" y="24" width="5" height="5" rx="1.2"/><rect x="52" y="24" width="5" height="5" rx="1.2"/><rect x="58" y="24" width="5" height="5" rx="1.2"/><rect x="16" y="30" width="5" height="5" rx="1.2"/><rect x="22" y="30" width="5" height="5" rx="1.2"/><rect x="40" y="30" width="5" height="5" rx="1.2"/><rect x="52" y="30" width="5" height="5" rx="1.2"/><rect x="58" y="30" width="5" height="5" rx="1.2"/><rect x="64" y="30" width="5" height="5" rx="1.2"/><rect x="70" y="30" width="5" height="5" rx="1.2"/><rect x="76" y="30" width="5" height="5" rx="1.2"/><rect x="22" y="36" width="5" height="5" rx="1.2"/><rect x="28" y="36" width="5" height="5" rx="1.2"/><rect x="40" y="36" width="5" height="5" rx="1.2"/><rect x="46" y="36" width="5" height="5" rx="1.2"/><rect x="52" y="36" width="5" height="5" rx="1.2"/><rect x="58" y="36" width="5" height="5" rx="1.2"/><rect x="64" y="36" width="5" height="5" rx="1.2"/><rect x="70" y="36" width="5" height="5" rx="1.2"/><rect x="76" y="36" width="5" height="5" rx="1.2"/><rect x="82" y="36" width="5" height="5" rx="1.2"/><rect x="88" y="36" width="5" height="5" rx="1.2"/><rect x="94" y="36" width="5" height="5" rx="1.2"/><rect x="28" y="42" width="5" height="5" rx="1.2"/><rect x="34" y="42" width="5" height="5" rx="1.2"/><rect x="40" y="42" width="5" height="5" rx="1.2"/><rect x="46" y="42" width="5" height="5" rx="1.2"/><rect x="52" y="42" width="5" height="5" rx="1.2"/><rect x="58" y="42" width="5" height="5" rx="1.2"/><rect x="64" y="42" width="5" height="5" rx="1.2"/><rect x="70" y="42" width="5" height="5" rx="1.2"/><rect x="76" y="42" width="5" height="5" rx="1.2"/><rect x="82" y="42" width="5" height="5" rx="1.2"/><rect x="88" y="42" width="5" height="5" rx="1.2"/><rect x="94" y="42" width="5" height="5" rx="1.2"/><rect x="100" y="42" width="5" height="5" rx="1.2"/></g>
+        <g class="tuna-mid"><rect x="64" y="24" width="5" height="5" rx="1.2"/><rect x="82" y="30" width="5" height="5" rx="1.2"/><rect x="106" y="42" width="5" height="5" rx="1.2"/><rect x="28" y="48" width="5" height="5" rx="1.2"/><rect x="34" y="48" width="5" height="5" rx="1.2"/><rect x="40" y="48" width="5" height="5" rx="1.2"/><rect x="46" y="48" width="5" height="5" rx="1.2"/><rect x="52" y="48" width="5" height="5" rx="1.2"/><rect x="58" y="48" width="5" height="5" rx="1.2"/><rect x="64" y="48" width="5" height="5" rx="1.2"/><rect x="70" y="48" width="5" height="5" rx="1.2"/><rect x="76" y="48" width="5" height="5" rx="1.2"/><rect x="82" y="48" width="5" height="5" rx="1.2"/><rect x="88" y="48" width="5" height="5" rx="1.2"/><rect x="94" y="48" width="5" height="5" rx="1.2"/><rect x="100" y="48" width="5" height="5" rx="1.2"/><rect x="112" y="48" width="5" height="5" rx="1.2"/><rect x="22" y="54" width="5" height="5" rx="1.2"/><rect x="28" y="54" width="5" height="5" rx="1.2"/><rect x="118" y="54" width="5" height="5" rx="1.2"/><rect x="16" y="60" width="5" height="5" rx="1.2"/><rect x="22" y="60" width="5" height="5" rx="1.2"/><rect x="10" y="66" width="5" height="5" rx="1.2"/><rect x="58" y="66" width="5" height="5" rx="1.2"/><rect x="64" y="66" width="5" height="5" rx="1.2"/><rect x="64" y="72" width="5" height="5" rx="1.2"/></g>
+        <g class="tuna-fin"><rect x="40" y="54" width="5" height="5" rx="1.2"/><rect x="46" y="54" width="5" height="5" rx="1.2"/><rect x="52" y="54" width="5" height="5" rx="1.2"/><rect x="58" y="54" width="5" height="5" rx="1.2"/><rect x="46" y="60" width="5" height="5" rx="1.2"/><rect x="52" y="60" width="5" height="5" rx="1.2"/><rect x="58" y="60" width="5" height="5" rx="1.2"/></g>
+        <g class="tuna-belly"><rect x="64" y="54" width="5" height="5" rx="1.2"/><rect x="70" y="54" width="5" height="5" rx="1.2"/><rect x="76" y="54" width="5" height="5" rx="1.2"/><rect x="82" y="54" width="5" height="5" rx="1.2"/><rect x="88" y="54" width="5" height="5" rx="1.2"/><rect x="94" y="54" width="5" height="5" rx="1.2"/><rect x="100" y="54" width="5" height="5" rx="1.2"/><rect x="106" y="54" width="5" height="5" rx="1.2"/><rect x="112" y="54" width="5" height="5" rx="1.2"/><rect x="64" y="60" width="5" height="5" rx="1.2"/><rect x="70" y="60" width="5" height="5" rx="1.2"/><rect x="76" y="60" width="5" height="5" rx="1.2"/><rect x="82" y="60" width="5" height="5" rx="1.2"/><rect x="88" y="60" width="5" height="5" rx="1.2"/><rect x="94" y="60" width="5" height="5" rx="1.2"/><rect x="100" y="60" width="5" height="5" rx="1.2"/><rect x="106" y="60" width="5" height="5" rx="1.2"/><rect x="76" y="66" width="5" height="5" rx="1.2"/><rect x="82" y="66" width="5" height="5" rx="1.2"/><rect x="88" y="66" width="5" height="5" rx="1.2"/><rect x="94" y="66" width="5" height="5" rx="1.2"/></g>
+        <g class="tuna-eye"><rect x="106" y="48" width="5" height="5" rx="1.2"/></g>
+        <text class="tuna-word" x="138" y="64" font-family="JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="50" font-weight="700" letter-spacing="-1.5">tona</text>
       </svg>
-      <button id="rail-toggle" class="icon-btn desk" type="button" title="Collapse sidebar" aria-label="Collapse sidebar" aria-expanded="true">
-        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
-      </button>
-      <button id="rail-close" class="icon-btn phone" type="button" title="Back to chat" aria-label="Back to chat">
-        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
-      </button>
     </div>
-
-    <div class="rail-nav">
-      <button id="new-chat" class="nav-row nav-new" type="button">
-        <svg class="ic ic-teal" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-        <span class="nav-label">New chat</span>
+    <div class="app-topbar-right">
+      <button id="canvas-toggle" class="canvas-toggle topbar-chat-only desk" type="button" aria-expanded="false" aria-controls="canvas-pane">
+        <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.2" y="2.5" width="11.6" height="11" rx="2"/><path d="M9.8 2.5v11"/></svg>
+        <span>Canvas</span>
+        <span id="canvas-toggle-count" class="canvas-toggle-count"></span>
       </button>
-      <button id="search-open" class="nav-row desk" type="button" aria-keyshortcuts="Control+K" hidden>
-        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <span class="nav-label">Search</span>
-        <kbd class="nav-kbd">Ctrl K</kbd>
+      <button id="chat-more-btn" class="icon-btn icon-btn-sm topbar-chat-only desk" type="button" aria-label="Chat actions" title="Chat actions" aria-haspopup="menu" aria-expanded="false">
+        <svg class="ic ic-fill" viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg>
       </button>
-      <div class="tabs" role="tablist" aria-label="Sections">
-        <button id="tab-chats" class="nav-row tab" role="tab" type="button" aria-selected="true" aria-controls="panel-chats">
-          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-          <span class="nav-label">Chats</span>
+      <div id="chat-more-menu" class="popover-menu" role="menu" hidden>
+        <button id="rename" class="pop-item" type="button" role="menuitem" disabled>
+          <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M11.3 2.7a1.5 1.5 0 0 1 2.1 2.1L5.8 12.4 3 13l.6-2.8 7.7-7.5Z"/></svg>
+          <span>Rename chat</span>
         </button>
-        <button id="tab-notes" class="nav-row tab" role="tab" type="button" aria-selected="false" aria-controls="panel-notes" tabindex="-1">
-          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
-          <span class="nav-label">Notes</span>
+        <div class="pop-sep" role="separator"></div>
+        <button id="cv-add" class="pop-item" type="button" role="menuitem" disabled>
+          <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>
+          <span>Add widget…</span>
         </button>
-        <button id="tab-documents" class="nav-row tab" role="tab" type="button" aria-selected="false" aria-controls="panel-documents" tabindex="-1">
-          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-          <span class="nav-label">Documents</span>
+        <button id="cv-add-calc" class="pop-item" type="button" role="menuitem" disabled>
+          <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2.5" width="10" height="11" rx="1.5"/><path d="M5.5 6h5M5.5 9h2M9.5 9h1M5.5 11.2h2M9.5 11.2h1"/></svg>
+          <span>Calculator</span>
         </button>
-        <button id="tab-sources" class="nav-row tab" role="tab" type="button" aria-selected="false" aria-controls="panel-sources" tabindex="-1">
-          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-          <span class="nav-label">Sources</span>
+        <button id="cv-add-clock" class="pop-item" type="button" role="menuitem" disabled>
+          <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.2"/></svg>
+          <span>Clock</span>
+        </button>
+        <button id="cv-deleted" class="pop-item" type="button" role="menuitem" hidden>
+          <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.4-3.5L3 6"/><path d="M3 3v3h3"/></svg>
+          <span id="cv-deleted-label">Deleted widgets</span>
+        </button>
+        <div class="pop-sep" role="separator"></div>
+        <button id="delete" class="pop-item is-danger" type="button" role="menuitem" disabled>
+          <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 4.5h9M6 4.5V3h4v1.5M5 4.5l.5 8.5h5l.5-8.5"/></svg>
+          <span>Delete chat</span>
         </button>
       </div>
-      <button id="scheduled-open" class="nav-row desk" type="button" hidden>
-        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
-        <span class="nav-label">Scheduled</span>
-        <span id="scheduled-count" class="sched-count" hidden></span>
+      <button id="canvas-open" class="icon-btn topbar-chat-only phone" type="button" title="Canvas" aria-label="Canvas">
+        <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.2" y="2.5" width="11.6" height="11" rx="2"/><path d="M9.8 2.5v11"/></svg>
       </button>
-      <button id="knowledge-open" class="nav-row" type="button" hidden>
-        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.5"/><circle cx="5" cy="6" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="18" r="2"/><path d="M10 10.5 6.6 7.4M14 10.5l3.4-3.1M10 13.5l-3.4 3.1M14 13.5l3.4 3.1"/></svg>
-        <span class="nav-label">Knowledge</span>
+      <button id="more" class="icon-btn topbar-chat-only phone" type="button" aria-label="Chat options" title="Chat options" disabled>
+        <svg class="ic ic-fill" viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="12.5" cy="8" r="1.2"/></svg>
       </button>
     </div>
+  </header>
 
-    <div class="rail-body">
-      <section id="panel-chats" class="panel" role="tabpanel" aria-labelledby="tab-chats">
-        <div class="panel-head phone">
-          <h2>Chats</h2>
-          <div class="panel-head-acts">
-            <button id="scheduled-open-phone" class="plain" type="button">Scheduled <span class="sched-count-phone" hidden></span></button>
-            <button id="search-open-phone" class="plain" type="button">Search</button>
-            <button id="settings-open-phone" class="plain" type="button">Settings</button>
+  <div class="cols">
+    <nav id="rail" class="side" aria-label="Workspace navigation">
+      <div class="rail-nav">
+        <button id="new-chat" class="nav-row nav-new" type="button" title="New chat">
+          <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>
+          <span class="nav-label">New chat</span>
+        </button>
+        <button id="search-open" class="nav-row desk" type="button" title="Search (Ctrl K)" aria-keyshortcuts="Control+K" hidden>
+          <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7.2" cy="7.2" r="4.5"/><path d="M13.2 13.2l-2.6-2.6"/></svg>
+          <span class="nav-label">Search</span>
+          <kbd class="nav-kbd">Ctrl K</kbd>
+        </button>
+        <div class="tabs" role="tablist" aria-label="Sections">
+          <button id="tab-chats" class="nav-row tab" role="tab" type="button" aria-selected="true" aria-controls="panel-chats" title="Chats">
+            <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4a1.5 1.5 0 0 1 1.5-1.5h7A1.5 1.5 0 0 1 13 4v6a1.5 1.5 0 0 1-1.5 1.5H6l-3 2V4Z"/></svg>
+            <span class="nav-label">Chats</span>
+          </button>
+          <button id="tab-notes" class="nav-row tab" role="tab" type="button" aria-selected="false" aria-controls="panel-notes" tabindex="-1" title="Notes">
+            <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h5.5L13 6v7.5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1Z"/><path d="M9.5 2.5V6H13"/></svg>
+            <span class="nav-label">Notes</span>
+          </button>
+          <button id="tab-documents" class="nav-row tab" role="tab" type="button" aria-selected="false" aria-controls="panel-documents" tabindex="-1" title="Documents">
+            <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5a1.5 1.5 0 0 1 1.5-1.5h3l1.3 1.5H12a1.5 1.5 0 0 1 1.5 1.5v5.5A1.5 1.5 0 0 1 12 13H4a1.5 1.5 0 0 1-1.5-1.5v-7Z"/></svg>
+            <span class="nav-label">Documents</span>
+          </button>
+          <button id="tab-sources" class="nav-row tab" role="tab" type="button" aria-selected="false" aria-controls="panel-sources" tabindex="-1" title="Sources">
+            <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2.5" width="10" height="11" rx="1.5"/><path d="M5.5 6h5M5.5 8.5h5M5.5 11h3"/></svg>
+            <span class="nav-label">Sources</span>
+          </button>
+        </div>
+        <button id="scheduled-open" class="nav-row desk" type="button" title="Scheduled" hidden>
+          <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.2"/></svg>
+          <span class="nav-label">Scheduled</span>
+          <span id="scheduled-count" class="sched-count" hidden></span>
+        </button>
+        <button id="knowledge-open" class="nav-row" type="button" title="Knowledge" hidden>
+          <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="4.5" cy="4.5" r="1.5"/><circle cx="11.5" cy="4.5" r="1.5"/><circle cx="8" cy="11.5" r="1.5"/><path d="M5.7 5.5l1.6 4.7M10.3 5.5l-1.6 4.7M6 4.5h4"/></svg>
+          <span class="nav-label">Knowledge</span>
+        </button>
+      </div>
+
+      <div class="rail-body">
+        <section id="panel-chats" class="panel" role="tabpanel" aria-labelledby="tab-chats">
+          <div class="panel-head phone">
+            <h2>Chats</h2>
+            <div class="panel-head-acts">
+              <button id="scheduled-open-phone" class="plain" type="button">Scheduled <span class="sched-count-phone" hidden></span></button>
+              <button id="search-open-phone" class="plain" type="button">Search</button>
+              <button id="settings-open-phone" class="plain" type="button">Settings</button>
+            </div>
+          </div>
+          <div class="rail-label desk">Recents</div>
+          <ul id="chat-list" class="list"></ul>
+        </section>
+      </div>
+
+      <div class="rail-foot desk">
+        <button id="settings-open" class="nav-row rail-settings" type="button" title="Settings" hidden>
+          <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 2.2v1.4M8 12.4v1.4M2.2 8h1.4M12.4 8h1.4M3.9 3.9l1 1M11.1 11.1l1 1M12.1 3.9l-1 1M4.9 11.1l-1 1"/></svg>
+          <span>Settings</span>
+        </button>
+        <button id="rail-status" class="rail-status" type="button" data-state="idle" title="Engine status. Open settings" hidden>
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="rail-status-text">Idle</span>
+        </button>
+      </div>
+    </nav>
+
+    <section class="chat" aria-labelledby="chat-title">
+      <header class="chat-head">
+        <div class="chat-head-left">
+          <h2 id="chat-title">New chat</h2>
+        </div>
+      </header>
+      <div id="engine-banner" class="notice" role="status" hidden>
+        <span id="engine-banner-text"></span>
+        <button id="engine-start" class="send sm" type="button" hidden>Start</button>
+        <pre id="engine-log" class="log" hidden></pre>
+      </div>
+      <div id="scheduler-banner" class="notice sched-banner" role="status" aria-live="polite" hidden>
+        <span id="scheduler-banner-text" class="sched-text"></span>
+        <button id="scheduler-yield" class="ghost sm sched-yield" type="button">Return GPU</button>
+      </div>
+      <p id="notice" class="notice" role="alert" hidden></p>
+      <ol id="messages" class="msgs" aria-label="Messages"></ol>
+      <p id="status" class="sr" role="status"></p>
+      <div class="compose-wrap">
+        <div id="compact-recovery" class="recovery-bar" role="status" aria-live="polite" hidden>
+          <span id="recovery-dot" class="recovery-dot" aria-hidden="true" hidden></span>
+          <span id="recovery-text" class="recovery-text"></span>
+          <div id="recovery-acts" class="recovery-acts" hidden>
+            <button id="compact-new" class="ghost sm" type="button">Start new chat</button>
           </div>
         </div>
-        <div class="rail-label desk">Recents</div>
-        <ul id="chat-list" class="list"></ul>
-      </section>
-      <section id="panel-notes" class="panel" role="tabpanel" aria-labelledby="tab-notes" hidden>
+        <div id="queue-bar" class="queue-bar" role="status" aria-live="polite" hidden>
+          <span class="queue-tag">Queued</span>
+          <span id="queue-text" class="queue-text"></span>
+          <span id="queue-more" class="queue-more" hidden></span>
+          <div class="queue-acts">
+            <button id="queue-send-now" class="quiet-btn queue-now" type="button">Send now</button>
+            <button id="queue-cancel" class="icon-btn queue-cancel" type="button" aria-label="Cancel queued message" title="Cancel queued message">
+              <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+            </button>
+          </div>
+        </div>
+        <div id="rec-bar" class="rec-bar" role="status" aria-live="polite" hidden>
+          <div class="rec-left">
+            <span class="rec-dot" aria-hidden="true"></span>
+            <span id="rec-status" class="rec-status">Recording 0:00</span>
+          </div>
+          <div class="rec-acts">
+            <button id="rec-stop" class="send sm" type="button">Stop</button>
+            <button id="rec-cancel" class="ghost sm" type="button">Cancel</button>
+          </div>
+        </div>
+        <div id="audio-card" class="audio-card" aria-label="Audio transcription" hidden>
+          <div class="audio-head">
+            <div class="audio-title-wrap">
+              <span id="audio-name" class="audio-name"></span>
+              <span id="audio-meta" class="audio-meta"></span>
+            </div>
+            <button id="audio-close" class="icon-btn" type="button" aria-label="Dismiss recording" title="Dismiss recording">
+              <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+            </button>
+          </div>
+          <div id="audio-setup" class="audio-setup">
+            <div class="audio-toggle-wrap">
+              <span>Identify speakers</span>
+              <button id="audio-diarize" class="toggle" type="button" role="switch" aria-checked="false" aria-label="Identify speakers">
+                <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
+              </button>
+            </div>
+            <button id="audio-transcribe" class="send sm" type="button">Transcribe recording</button>
+          </div>
+          <div id="audio-progress" class="audio-progress" role="status" hidden>
+            <span class="recovery-dot" aria-hidden="true"></span>
+            <span id="audio-progress-text">Transcribing...</span>
+          </div>
+          <div id="audio-result" hidden>
+            <div id="audio-segments" class="audio-segments"></div>
+            <div class="audio-acts">
+              <button id="audio-save-note" class="ghost sm" type="button">Save as note</button>
+              <button id="audio-insert" class="send sm" type="button">Insert into chat</button>
+            </div>
+          </div>
+        </div>
+        <form id="compose" class="compose">
+          <div id="attach-chips" class="attach-chips" aria-label="Attached files" hidden></div>
+          <label for="input" class="sr">Message</label>
+          <textarea id="input" rows="1" dir="auto" placeholder="Ask anything..." autocomplete="off"></textarea>
+          <div class="compose-foot">
+            <div class="compose-tools">
+              <input id="attach-input" class="sr" type="file" multiple accept=".pdf,.docx,.pptx,.odt,.odp,.rtf,.epub,.eml,image/png,image/jpeg,image/gif,image/webp,audio/*,.wav,.mp3,.m4a,.ogg,.opus,.flac,.mp4,.webm,.xlsx,.xlsm,.ods,.csv,.tsv,.txt,.md,.markdown,.json,.jsonl,.yaml,.yml,.toml,.ini,.conf,.xml,.ics,.vcf,.log,.go,.rs,.py,.js,.ts,.tsx,.jsx,.c,.h,.cpp,.hpp,.sh,.sql,.java,.cs,.html,.htm,.css,.zip,.tar,.tgz,.gz,.bz2,.xz,.7z,.rar">
+              <button id="attach-btn" class="icon-btn icon-btn-sm attach-btn" type="button" title="Attach PDF, document, image, spreadsheet, text, or audio file" aria-label="Attach PDF, document, image, spreadsheet, text, or audio file">
+                <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.44 11.05 12.25 20.24a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+              </button>
+              <button id="mic-btn" class="icon-btn icon-btn-sm mic-btn" type="button" title="Dictate message" aria-label="Dictate message" aria-pressed="false">
+                <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 17v5M8 22h8"/></svg>
+              </button>
+              <div class="model-wrap">
+                <button id="model-btn" class="quiet-btn model-btn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="model-menu" disabled>
+                  <span id="model-name">No model</span>
+                  <svg class="ic ic-xs model-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                </button>
+                <div id="model-menu" class="model-menu" role="listbox" aria-label="Choose model" hidden></div>
+              </div>
+              <div class="think-wrap">
+                <button id="think-btn" class="quiet-btn think-btn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="think-menu" aria-label="Thinking effort: Off" title="Thinking effort: Off" data-effort="none">
+                  <svg class="ic ic-sm think-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.3h6c0-1 .4-1.8 1-2.3A7 7 0 0 0 12 2z"/></svg>
+                  <span id="think-label">Off</span>
+                  <svg class="ic ic-xs think-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                </button>
+                <div id="think-menu" class="think-menu" role="listbox" aria-label="Thinking effort" hidden></div>
+              </div>
+            </div>
+            <div class="compose-acts">
+              <button id="stop" class="ghost sm" type="button" hidden>Stop</button>
+              <button id="send" class="send-icon" type="submit" aria-label="Send" title="Send">
+                <svg class="ic ic-send" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <aside id="canvas-pane" class="canvas" aria-label="Canvas">
+      <div class="chead">
+        <div class="chead-left">
+          <h3 id="cv-title">Canvas</h3>
+          <span id="cv-count" class="canvas-state"></span>
+        </div>
+        <button id="canvas-close" class="icon-btn icon-btn-sm" type="button" title="Close canvas" aria-label="Close canvas">
+          <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="canvas-body">
+        <p id="cv-notice" class="notice" role="alert" hidden></p>
+        <div id="cv-widgets" class="cvwidgets"></div>
+        <p id="cv-empty" class="widget cv-empty-card">Documents and artifacts from this chat will appear here.</p>
+      </div>
+    </aside>
+
+    <section id="view-search" class="workspace-sheet" aria-labelledby="search-heading">
+      <div class="workspace-scroll">
+        <div class="list-page-inner">
+          <button id="search-close" class="pback phone" type="button">Back</button>
+          <div class="search-head">
+            <div class="search-head-left">
+              <h2 id="search-heading">Search</h2>
+              <span id="search-count" class="muted small"></span>
+            </div>
+          </div>
+          <div class="search-page-box">
+            <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7.2" cy="7.2" r="4.5"/><path d="M13.2 13.2l-2.6-2.6"/></svg>
+            <label for="search-input" class="sr">Search notes, chats, documents, and sources</label>
+            <input id="search-input" class="search-page-input" type="search" placeholder="Search chats, notes, documents, and sources…" autocomplete="off" maxlength="200">
+            <span class="nav-kbd desk">Esc</span>
+          </div>
+          <div id="search-filters" class="filter-strip" role="group" aria-label="Filter search results">
+            <button class="filter-pill" type="button" data-search-kind="all" aria-pressed="true">All</button>
+            <button class="filter-pill" type="button" data-search-kind="chat" aria-pressed="false">Chats</button>
+            <button class="filter-pill" type="button" data-search-kind="note" aria-pressed="false">Notes</button>
+            <button class="filter-pill" type="button" data-search-kind="document" aria-pressed="false">Documents</button>
+            <button class="filter-pill" type="button" data-search-kind="source" aria-pressed="false">Sources</button>
+          </div>
+          <div id="search-results" class="results" aria-live="polite">
+            <p class="muted">Type to search your notes, chats, documents, and sources.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-notes" class="workspace-sheet" aria-label="Notes">
+      <aside id="panel-notes" class="sheet-subpane" role="tabpanel" aria-labelledby="tab-notes">
         <div class="panel-head phone">
           <h2>Notes</h2>
           <div class="panel-head-acts">
@@ -166,8 +396,92 @@
           <button id="note-undo" class="plain" type="button">Undo</button>
           <button id="note-history" class="plain" type="button">Changes</button>
         </div>
+      </aside>
+      <section id="note-main" class="notes-main" aria-label="Page">
+        <p id="note-empty" class="welcome">Pick a page, or create one with New page.</p>
+        <div id="note-body" class="note" hidden>
+          <button id="note-back" class="pback phone" type="button">Pages</button>
+          <div class="note-bar">
+            <p id="note-path" class="path">
+              <span id="note-path-text"></span> · <button id="note-versions-open" class="textlink" type="button">History</button>
+              · <span id="note-versions-count">0 versions</span>
+            </p>
+            <div class="note-actions">
+              <span id="note-status" class="muted small" role="status"></span>
+              <button id="note-scope" class="note-scope-btn" type="button" title="Remember in this note only" aria-label="Remember in this note only" aria-pressed="false">
+                <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7"/></svg>
+                <span id="note-scope-label" class="note-scope-label"></span>
+              </button>
+              <button id="note-mic-btn" class="icon-btn icon-btn-sm mic-btn" type="button" title="Dictate into note" aria-label="Dictate into note" aria-pressed="false" hidden>
+                <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 17v5M8 22h8"/></svg>
+              </button>
+              <button id="note-save" class="send sm" type="button" hidden>Save</button>
+              <button id="note-done" class="plain" type="button" hidden>Done</button>
+              <button id="note-edit" class="plain" type="button">Edit</button>
+              <button id="note-rename" class="plain" type="button">Rename</button>
+              <button id="note-move" class="plain" type="button">Move</button>
+              <button id="note-delete" class="plain" type="button">Delete</button>
+            </div>
+          </div>
+          <h2 id="note-title" class="note-title">Page</h2>
+          <p id="note-mark" class="added" hidden>
+            <span id="note-mark-text"></span>
+            <button id="note-mark-undo" class="textlink" type="button">Undo</button>
+          </p>
+          <button id="note-ask" class="textlink phone askbtn" type="button">Ask tona about this page</button>
+          <p id="note-notice" class="notice" role="alert" hidden></p>
+          <p id="note-vbanner" class="notice" hidden>
+            <span id="note-vbanner-text"></span>
+            <button id="note-vback" class="textlink" type="button">Back to the page</button>
+          </p>
+          <article id="note-view" class="md" dir="auto" aria-label="Page text"></article>
+          <div id="note-rec-bar" class="rec-bar rec-bar-inline" role="status" aria-live="polite" hidden>
+            <div class="rec-left">
+              <span class="rec-dot" aria-hidden="true"></span>
+              <span id="note-rec-status" class="rec-status">Recording 0:00</span>
+            </div>
+            <div class="rec-acts">
+              <button id="note-rec-stop" class="send sm" type="button">Stop</button>
+              <button id="note-rec-cancel" class="ghost sm" type="button">Cancel</button>
+            </div>
+          </div>
+          <label for="note-editor" class="sr">Page text</label>
+          <textarea id="note-editor" class="editor" dir="auto" spellcheck="true" autocomplete="off" maxlength="262144" hidden></textarea>
+          <div id="note-kids" class="kids" hidden>
+            <b>Pages under <span id="note-kids-name"></span></b>
+            <span id="note-kids-list" class="linkrow"></span>
+          </div>
+          <div class="back">
+            <b>Linked from</b>
+            <span id="note-backlinks" class="linkrow"></span>
+          </div>
+        </div>
       </section>
-      <section id="panel-documents" class="panel" role="tabpanel" aria-labelledby="tab-documents" hidden>
+      <aside id="note-chat" class="side-chat" aria-label="Chat about the notes">
+        <div class="chat-top">
+          <button id="note-chat-back" class="pback phone" type="button">Page</button>
+          <span class="muted small">Ask tona about your notes</span>
+          <button id="note-chat-reset" class="plain" type="button">New conversation</button>
+        </div>
+        <ol id="note-chat-msgs" class="msgs" aria-label="Messages" aria-live="polite"></ol>
+        <p id="note-chat-notice" class="notice" role="alert" hidden></p>
+        <p class="try">Also:
+          <button class="textlink" type="button" data-prompt="Summarize this page.">summarize this page</button>,
+          <button class="textlink" type="button" data-prompt="Find pages related to this page and link them.">find related pages</button>,
+          <button class="textlink" type="button" data-prompt="Turn this page into a checklist.">turn notes into a checklist</button>,
+          <button class="textlink" type="button" data-prompt="Suggest a better name for this page and rename it.">rename a page</button>
+        </p>
+        <form id="note-chat-form" class="compose compose-inline">
+          <label for="note-chat-input" class="sr">Message</label>
+          <textarea id="note-chat-input" rows="1" dir="auto" placeholder="Ask or tell tona what to do" autocomplete="off"></textarea>
+          <button id="note-chat-stop" class="ghost sm" type="button" hidden>Stop</button>
+          <button id="note-chat-send" class="send sm" type="submit">Send</button>
+        </form>
+      </aside>
+    </section>
+
+    <section id="view-documents" class="workspace-sheet" aria-label="Documents">
+      <aside id="panel-documents" class="sheet-subpane" role="tabpanel" aria-labelledby="tab-documents">
         <div class="panel-head phone">
           <h2>Documents</h2>
           <div class="panel-head-acts">
@@ -198,8 +512,67 @@
           </button>
         </div>
         <button id="doc-rules-open" class="doc-nav-btn" type="button"><span>Rules &amp; retention</span></button>
+      </aside>
+      <section id="doc-list-main" class="doc-main" aria-label="Documents inbox">
+        <div class="doc-head">
+          <h2 id="doc-list-title">Inbox</h2>
+          <button id="doc-export-ics" class="doc-btn" type="button" hidden>Export .ics</button>
+        </div>
+        <p id="doc-notice" class="notice" role="alert" hidden></p>
+        <div id="doc-drop" class="doc-drop">Drop PDFs, text files, or scans here, or click Add document.</div>
+        <p id="doc-list-empty" class="welcome" hidden>No documents in this view.</p>
+        <ul id="doc-rows" class="doc-rows" aria-label="Document list"></ul>
       </section>
-      <section id="panel-sources" class="panel" role="tabpanel" aria-labelledby="tab-sources" hidden>
+      <section id="doc-detail-main" class="doc-detail" aria-label="Document details">
+        <p id="doc-detail-empty" class="welcome">Pick a document to inspect fields and page positions.</p>
+        <div id="doc-detail-body" class="doc-detail-body" hidden>
+          <button id="doc-back" class="pback phone" type="button">Documents</button>
+          <div class="doc-detail-head">
+            <h3 id="doc-detail-title">Document</h3>
+            <button id="doc-scope" class="doc-scope-btn" type="button" title="Remember in this document only" aria-label="Remember in this document only" aria-pressed="false">
+              <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7"/></svg>
+              <span id="doc-scope-label" class="note-scope-label"></span>
+            </button>
+            <span id="doc-detail-state" class="doc-state"></span>
+          </div>
+          <p id="doc-detail-path" class="doc-path"></p>
+          <p id="doc-detail-error" class="doc-err" hidden></p>
+          <p id="doc-ocr-status" class="doc-ocr-note" role="status" hidden></p>
+          <div id="doc-dup-banner" class="doc-dup-banner" hidden>
+            <p id="doc-dup-text" class="doc-dup-text"></p>
+            <div class="doc-row-actions">
+              <button id="doc-dup-keep-new" class="doc-btn primary" type="button">Keep this one</button>
+              <button id="doc-dup-keep-existing" class="doc-btn" type="button">Keep existing</button>
+              <button id="doc-dup-keep-both" class="doc-btn" type="button">Keep both</button>
+            </div>
+          </div>
+          <form id="doc-form" class="doc-form">
+            <div class="doc-field full"><label id="doc-l-title" for="doc-f-title">Title</label><input id="doc-f-title" autocomplete="off"></div>
+            <div class="doc-field"><label id="doc-l-sender" for="doc-f-sender">Sender</label><input id="doc-f-sender" autocomplete="off"></div>
+            <div class="doc-field"><label id="doc-l-type" for="doc-f-type">Type</label><select id="doc-f-type"></select></div>
+            <div class="doc-field"><label id="doc-l-date" for="doc-f-date">Date</label><input id="doc-f-date" placeholder="YYYY-MM-DD" autocomplete="off"></div>
+            <div class="doc-field"><label id="doc-l-amount" for="doc-f-amount">Amount</label><input id="doc-f-amount" placeholder="0.00" autocomplete="off"></div>
+            <div class="doc-field"><label id="doc-l-deadline" for="doc-f-deadline">Deadline</label><input id="doc-f-deadline" placeholder="YYYY-MM-DD" autocomplete="off"></div>
+            <div class="doc-field"><label for="doc-f-tags">Tags</label><input id="doc-f-tags" placeholder="comma separated" autocomplete="off"></div>
+            <p id="doc-deadline-calc" class="doc-calc full" hidden></p>
+            <p id="doc-retain-note" class="doc-calc full" hidden></p>
+            <div class="doc-form-actions">
+              <button id="doc-detail-save" class="doc-btn" type="submit">Save</button>
+              <button id="doc-detail-file" class="doc-btn primary" type="button">File</button>
+              <button id="doc-detail-retry" class="doc-btn primary" type="button" hidden>Try again</button>
+              <button id="doc-detail-undo" class="doc-btn" type="button">Undo</button>
+              <span id="doc-detail-ver" class="doc-ver"></span>
+            </div>
+          </form>
+          <p id="doc-line-sum-err" class="doc-err" hidden></p>
+          <div id="doc-line-items" class="doc-lines" aria-label="Invoice line items" hidden></div>
+          <div id="doc-pages" class="doc-pages" aria-label="Extracted pages"></div>
+        </div>
+      </section>
+    </section>
+
+    <section id="view-sources" class="workspace-sheet" aria-label="Sources">
+      <aside id="panel-sources" class="sheet-subpane" role="tabpanel" aria-labelledby="tab-sources">
         <div class="panel-head phone">
           <h2>Sources</h2>
           <div class="panel-head-acts">
@@ -230,583 +603,357 @@
           <label for="src-file" class="sr">Choose files</label>
           <input id="src-file" type="file" multiple hidden>
         </div>
-      </section>
-    </div>
-
-    <div class="rail-foot desk">
-      <button id="settings-open" class="nav-row rail-settings" type="button" hidden>
-        <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-        <span>Settings</span>
-      </button>
-      <button id="rail-status" class="rail-status" type="button" data-state="idle" title="Engine status. Open settings" hidden>
-        <span class="status-dot" aria-hidden="true"></span>
-        <span id="rail-status-text">Idle</span>
-      </button>
-    </div>
-  </nav>
-
-  <section class="chat" aria-labelledby="chat-title">
-    <header class="chat-head">
-      <div class="chat-head-left">
-        <button id="rail-expand" class="icon-btn rail-expand" type="button" title="Open sidebar" aria-label="Open sidebar">
-          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
-        </button>
-        <button id="back" class="icon-btn phone" type="button" title="Menu" aria-label="Menu">
-          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
-        </button>
-        <h2 id="chat-title">New chat</h2>
-      </div>
-      <div class="actions">
-        <button id="rename" class="quiet-btn desk" type="button" disabled>Rename</button>
-        <button id="delete" class="quiet-btn desk" type="button" disabled>Delete</button>
-        <button id="canvas-toggle" class="quiet-btn canvas-btn desk" type="button" aria-expanded="false" aria-controls="canvas-pane">
-          <svg class="ic ic-teal" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
-          <span>Canvas</span>
-        </button>
-        <button id="canvas-open" class="icon-btn phone" type="button" title="Canvas" aria-label="Canvas">
-          <svg class="ic ic-teal" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
-        </button>
-        <button id="more" class="icon-btn phone" type="button" aria-label="Chat options" title="Chat options" disabled>
-          <svg class="ic ic-fill" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="18" cy="12" r="1.5"/></svg>
-        </button>
-      </div>
-    </header>
-    <div id="engine-banner" class="notice" role="status" hidden>
-      <span id="engine-banner-text"></span>
-      <button id="engine-start" class="send sm" type="button" hidden>Start</button>
-      <pre id="engine-log" class="log" hidden></pre>
-    </div>
-    <div id="scheduler-banner" class="notice sched-banner" role="status" aria-live="polite" hidden>
-      <span id="scheduler-banner-text" class="sched-text"></span>
-      <button id="scheduler-yield" class="ghost sm sched-yield" type="button">Return GPU</button>
-    </div>
-    <p id="notice" class="notice" role="alert" hidden></p>
-    <ol id="messages" class="msgs" aria-label="Messages"></ol>
-    <p id="status" class="sr" role="status"></p>
-    <div class="compose-wrap">
-      <div id="compact-recovery" class="recovery-bar" role="status" aria-live="polite" hidden>
-        <span id="recovery-dot" class="recovery-dot" aria-hidden="true" hidden></span>
-        <span id="recovery-text" class="recovery-text"></span>
-        <div id="recovery-acts" class="recovery-acts" hidden>
-          <button id="compact-new" class="ghost sm" type="button">Start new chat</button>
-        </div>
-      </div>
-      <div id="queue-bar" class="queue-bar" role="status" aria-live="polite" hidden>
-        <span class="queue-tag">Queued</span>
-        <span id="queue-text" class="queue-text"></span>
-        <span id="queue-more" class="queue-more" hidden></span>
-        <div class="queue-acts">
-          <button id="queue-send-now" class="quiet-btn queue-now" type="button">Send now</button>
-          <button id="queue-cancel" class="icon-btn queue-cancel" type="button" aria-label="Cancel queued message" title="Cancel queued message">
-            <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
-          </button>
-        </div>
-      </div>
-      <div id="rec-bar" class="rec-bar" role="status" aria-live="polite" hidden>
-        <div class="rec-left">
-          <span class="rec-dot" aria-hidden="true"></span>
-          <span id="rec-status" class="rec-status">Recording 0:00</span>
-        </div>
-        <div class="rec-acts">
-          <button id="rec-stop" class="send sm" type="button">Stop</button>
-          <button id="rec-cancel" class="ghost sm" type="button">Cancel</button>
-        </div>
-      </div>
-      <div id="audio-card" class="audio-card" aria-label="Audio transcription" hidden>
-        <div class="audio-head">
-          <div class="audio-title-wrap">
-            <span id="audio-name" class="audio-name"></span>
-            <span id="audio-meta" class="audio-meta"></span>
+      </aside>
+      <section id="src-main" class="notes-main" aria-label="Source">
+        <p id="src-welcome" class="welcome">Choose a source, or add a file with Add file or drag and drop.</p>
+        <div id="src-body" class="note" hidden>
+          <button id="src-back" class="pback phone" type="button">Sources</button>
+          <p id="src-path" class="path"></p>
+          <h2 id="src-title" class="note-title">Source</h2>
+          <p id="src-meta" class="meta"></p>
+          <p id="src-soon" class="added" hidden>
+            <span id="src-soon-text"></span>
+            <button id="src-soon-keep" class="textlink" type="button">Keep forever</button>
+          </p>
+          <p id="src-notice" class="notice" role="alert" hidden></p>
+          <div class="note-actions src-actions">
+            <button id="src-open" class="btn btn-ghost btn-sm" type="button">Open original</button>
+            <button id="src-text" class="btn btn-ghost btn-sm" type="button">Text (.md)</button>
+            <button id="src-keep" class="btn btn-ghost btn-sm" type="button">Keep forever</button>
+            <button id="src-scope" class="note-scope-btn" type="button" title="Remember in this source only" aria-label="Remember in this source only" aria-pressed="false">
+              <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7"/></svg>
+              <span id="src-scope-label" class="note-scope-label"></span>
+            </button>
+            <button id="src-delete" class="btn btn-danger-ghost btn-sm" type="button">Delete</button>
           </div>
-          <button id="audio-close" class="icon-btn" type="button" aria-label="Dismiss recording" title="Dismiss recording">
-            <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          <article id="src-view" class="md" aria-label="Text version"></article>
+          <div class="kids">
+            <b>Used in</b>
+            <span id="src-used" class="linkrow"></span>
+          </div>
+        </div>
+      </section>
+    </section>
+
+    <section id="scheduled-main" class="sched-main" aria-labelledby="sched-heading">
+      <div class="sched-inner">
+        <button id="sched-back" class="pback phone" type="button">Chats</button>
+        <div class="sched-head">
+          <div class="sched-title-grp">
+            <h2 id="sched-heading">Scheduled</h2>
+            <span id="sched-summary" class="muted small"></span>
+          </div>
+          <div class="sched-head-acts">
+            <button id="btn-sched-notif" class="icon-btn" type="button" aria-label="Notifications and quiet hours" title="Notifications and quiet hours" aria-haspopup="dialog" aria-expanded="false">
+              <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M12 6.2a4 4 0 1 0-8 0c0 3.2-1.3 4.3-1.3 4.3h10.6S12 9.4 12 6.2Z"/><path d="M6.7 13a1.5 1.5 0 0 0 2.6 0"/></svg>
+            </button>
+            <button id="btn-sched-new" class="btn btn-primary has-icon" type="button">
+              <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>
+              <span>New job</span>
+            </button>
+            <div id="sched-notif-pop" class="notif-popover" role="dialog" aria-label="Notification preferences" hidden>
+              <div class="notif-pop-head">
+                <span class="notif-pop-title">Notifications</span>
+                <span id="sched-agent-state" class="muted small"></span>
+              </div>
+              <div id="sched-notify-bar" class="sched-notify-bar" hidden>
+                <div class="sched-notify-controls">
+                  <div class="notif-pop-row">
+                    <label class="sched-qh-label">
+                      <input id="sched-qh-enabled" type="checkbox">
+                      <span>Quiet hours</span>
+                    </label>
+                    <div class="sched-qh-times">
+                      <input id="sched-qh-start" class="sched-qh-time" type="time" value="22:00" aria-label="Quiet hours start">
+                      <span class="muted small">to</span>
+                      <input id="sched-qh-end" class="sched-qh-time" type="time" value="07:00" aria-label="Quiet hours end">
+                    </div>
+                  </div>
+                  <div class="notif-pop-row">
+                    <span>Pause alerts</span>
+                    <button id="sched-notify-pause" class="ghost sm" type="button" aria-pressed="false">Pause 1h</button>
+                  </div>
+                  <button id="sched-notify-perm" class="ghost sm" type="button" hidden>Enable browser alerts</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="sched-filters" class="sched-seg" role="tablist" aria-label="Filter scheduled items">
+          <button class="sched-tab" type="button" role="tab" data-filter="all" aria-selected="true">All</button>
+          <button class="sched-tab" type="button" role="tab" data-filter="reminder" aria-selected="false">Reminders</button>
+          <button class="sched-tab" type="button" role="tab" data-filter="agent" aria-selected="false">Agent jobs</button>
+          <button class="sched-tab" type="button" role="tab" data-filter="document" aria-selected="false">From documents</button>
+          <button id="sched-filter-batch" class="sched-tab" type="button" role="tab" data-filter="batch" aria-selected="false">Folder batches</button>
+          <button class="sched-tab" type="button" role="tab" data-filter="paused" aria-selected="false">Paused</button>
+        </div>
+
+        <div id="sched-reminders-pane">
+          <p id="sched-notice" class="notice sched-notice" role="alert" hidden></p>
+          <ul id="sched-list" class="sched-list" aria-label="Scheduled entries"></ul>
+          <p id="sched-empty" class="welcome" hidden>Nothing scheduled here yet.</p>
+        </div>
+
+        <div id="batch-jobs-pane" class="bj-pane" hidden>
+          <p id="bj-notice" class="notice" role="alert" hidden></p>
+          <ul id="bj-list" class="bj-list" aria-label="Folder batch jobs"></ul>
+          <p id="bj-empty" class="welcome" hidden>No folder batch jobs yet. Click New job to test a folder on 3 samples and start a run.</p>
+          <section id="bj-report" class="bj-card bj-report-sec" aria-label="Batch job report" hidden>
+            <div class="bj-head">
+              <div>
+                <h3 id="bj-report-title">Report</h3>
+                <span id="bj-report-meta" class="bj-meta"></span>
+              </div>
+              <button id="bj-report-close" class="plain" type="button">Close</button>
+            </div>
+            <div id="bj-report-filters" class="bj-filters" role="group" aria-label="Filter report files">
+              <button class="bj-chip on" type="button" data-status="all" aria-pressed="true">All</button>
+              <button class="bj-chip" type="button" data-status="needs_review" aria-pressed="false">Needs a look</button>
+              <button class="bj-chip" type="button" data-status="failed" aria-pressed="false">Failed</button>
+              <button class="bj-chip" type="button" data-status="done" aria-pressed="false">Done</button>
+            </div>
+            <ul id="bj-report-list" class="bj-items"></ul>
+          </section>
+        </div>
+      </div>
+
+      <div id="sched-drawer-backdrop" class="sched-drawer-backdrop" hidden></div>
+      <aside id="sched-drawer" class="sched-drawer" role="dialog" aria-label="New scheduled job" hidden>
+        <div class="sched-drawer-head">
+          <h3>New scheduled job</h3>
+          <button id="btn-sched-drawer-close" class="icon-btn icon-btn-sm" type="button" aria-label="Close drawer">
+            <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
           </button>
         </div>
-        <div id="audio-setup" class="audio-setup">
-          <div class="audio-toggle-wrap">
-            <span>Identify speakers</span>
-            <button id="audio-diarize" class="toggle" type="button" role="switch" aria-checked="false" aria-label="Identify speakers">
+        <div class="sched-drawer-body">
+          <div id="sched-mode-tabs" class="bj-mode-tabs" role="tablist" aria-label="New job type">
+            <button id="sched-mode-reminders" class="bj-mode-tab" type="button" role="tab" aria-selected="true" aria-controls="sched-drawer-reminder">Reminder</button>
+            <button id="sched-mode-batch" class="bj-mode-tab" type="button" role="tab" aria-selected="false" aria-controls="sched-drawer-batch">Folder batch</button>
+          </div>
+
+          <div id="sched-drawer-reminder" role="tabpanel" aria-labelledby="sched-mode-reminders">
+            <form id="sched-add-form" class="sched-add">
+              <div class="sched-add-grid">
+                <div class="bj-field">
+                  <label for="sched-add-title">Title</label>
+                  <input id="sched-add-title" class="sched-input" type="text" placeholder="Pay quarterly tax" maxlength="120" autocomplete="off">
+                </div>
+                <div class="bj-field">
+                  <label for="sched-add-when">When</label>
+                  <input id="sched-add-when" class="sched-input" type="text" placeholder="e.g. every first Monday 9:00" maxlength="120" autocomplete="off">
+                </div>
+                <div class="bj-field">
+                  <label for="sched-add-policy">If tona was closed</label>
+                  <select id="sched-add-policy" class="sched-select">
+                    <option value="catch_up">Catch up at start</option>
+                    <option value="skip">Skip if missed</option>
+                  </select>
+                </div>
+              </div>
+              <p id="sched-add-preview" class="sched-preview muted small" aria-live="polite" hidden></p>
+              <div class="bj-form-acts">
+                <button id="sched-add-submit" class="send sm" type="submit" disabled>Add reminder</button>
+              </div>
+            </form>
+          </div>
+
+          <div id="sched-drawer-batch" class="bj-pane" role="tabpanel" aria-labelledby="sched-mode-batch" hidden>
+            <form id="bj-form" class="bj-card">
+              <p class="bj-note">Run a task across a local folder in the background. Originals stay read-only and are never modified or deleted.</p>
+              <div class="bj-grid">
+                <div class="bj-field full">
+                  <label for="bj-folder">Local folder path</label>
+                  <input id="bj-folder" class="bj-input mono" type="text" placeholder="/path/to/invoices-or-scans" autocomplete="off">
+                </div>
+                <div class="bj-field">
+                  <label for="bj-task">Task</label>
+                  <select id="bj-task" class="bj-select">
+                    <option value="extract_invoices">Extract invoices</option>
+                    <option value="ocr_scans">OCR scans</option>
+                    <option value="transcribe_audio">Transcribe audio</option>
+                    <option value="tag_summarize">Tag &amp; summarize</option>
+                  </select>
+                </div>
+                <div class="bj-field">
+                  <label for="bj-schedule">Schedule</label>
+                  <select id="bj-schedule" class="bj-select">
+                    <option value="when_idle">When idle (pauses while you work)</option>
+                    <option value="now">Run now (background priority)</option>
+                    <option value="overnight">Overnight (22:00-07:00)</option>
+                  </select>
+                </div>
+                <div class="bj-field full">
+                  <label for="bj-title">Label (optional)</label>
+                  <input id="bj-title" class="bj-input" type="text" placeholder="Auto-filled from folder and task" maxlength="120" autocomplete="off">
+                </div>
+              </div>
+              <div class="bj-form-acts">
+                <button id="bj-preview-btn" class="ghost sm" type="button">Test on 3 samples</button>
+                <button id="bj-start-btn" class="send sm" type="submit">Start job</button>
+              </div>
+            </form>
+            <section id="bj-preview" class="bj-card" aria-label="Sample preview" hidden>
+              <div class="bj-section-divider"></div>
+              <div class="bj-head">
+                <div>
+                  <h3>3-sample preview</h3>
+                  <span id="bj-preview-summary" class="bj-meta"></span>
+                </div>
+                <button id="bj-preview-close" class="plain" type="button">Dismiss</button>
+              </div>
+              <ul id="bj-preview-list" class="bj-items"></ul>
+            </section>
+          </div>
+        </div>
+      </aside>
+    </section>
+
+    <section id="knowledge-main" class="kg-main" aria-labelledby="kg-heading">
+      <header class="kg-bar">
+        <div class="kg-bar-left">
+          <button id="kg-back" class="pback phone" type="button">Menu</button>
+          <h2 id="kg-heading">Knowledge</h2>
+          <span id="kg-stats" class="kg-stats"></span>
+        </div>
+        <div class="kg-bar-controls">
+          <div id="kg-filters" class="kg-filters" role="group" aria-label="Filter knowledge nodes">
+            <button class="chip on" type="button" data-kind="all" aria-pressed="true">All</button>
+            <button class="chip" type="button" data-kind="decisions" aria-pressed="false">Decisions</button>
+            <button class="chip" type="button" data-kind="rules" aria-pressed="false">Rules</button>
+            <button class="chip" type="button" data-kind="tasks" aria-pressed="false">Tasks</button>
+            <button class="chip" type="button" data-kind="files" aria-pressed="false">Files</button>
+          </div>
+          <div class="kg-hist-wrap">
+            <span>Show history</span>
+            <button id="kg-history-toggle" class="toggle kg-toggle" type="button" role="switch" aria-checked="true" aria-label="Show history (superseded entries)">
               <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
             </button>
           </div>
-          <button id="audio-transcribe" class="send sm" type="button">Transcribe recording</button>
-        </div>
-        <div id="audio-progress" class="audio-progress" role="status" hidden>
-          <span class="recovery-dot" aria-hidden="true"></span>
-          <span id="audio-progress-text">Transcribing...</span>
-        </div>
-        <div id="audio-result" hidden>
-          <div id="audio-segments" class="audio-segments"></div>
-          <div class="audio-acts">
-            <button id="audio-save-note" class="ghost sm" type="button">Save as note</button>
-            <button id="audio-insert" class="send sm" type="button">Insert into chat</button>
+          <label for="kg-search" class="sr">Filter knowledge graph</label>
+          <input id="kg-search" class="kg-search" type="search" placeholder="Filter nodes..." autocomplete="off" maxlength="80">
+          <div class="kg-zoom" role="group" aria-label="Graph zoom controls">
+            <button id="kg-zoom-out" class="kg-zoom-btn" type="button" title="Zoom out" aria-label="Zoom out">-</button>
+            <button id="kg-zoom-reset" class="kg-zoom-btn" type="button" title="Reset view" aria-label="Reset view">Reset</button>
+            <button id="kg-zoom-in" class="kg-zoom-btn" type="button" title="Zoom in" aria-label="Zoom in">+</button>
+            <button id="kg-refresh" class="icon-btn icon-btn-sm" type="button" title="Refresh knowledge graph" aria-label="Refresh knowledge graph">
+              <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>
+            </button>
           </div>
         </div>
+      </header>
+      <p id="kg-notice" class="notice" role="alert" hidden></p>
+      <div class="kg-body">
+        <div class="kg-stage">
+          <svg id="kg-svg" class="kg-svg" role="img" aria-label="Knowledge graph"></svg>
+          <div id="kg-key" class="kg-key" aria-hidden="true" hidden>
+            <span class="kg-key-item"><span class="kg-swatch kg-swatch-decision"></span>Decision</span>
+            <span class="kg-key-item"><span class="kg-swatch kg-swatch-rule"></span>Rule</span>
+            <span class="kg-key-item"><span class="kg-swatch kg-swatch-goal"></span>Goal</span>
+            <span class="kg-key-item"><span class="kg-swatch kg-swatch-task"></span>Open task</span>
+            <span class="kg-key-item"><span class="kg-swatch kg-swatch-sup"></span>Superseded</span>
+          </div>
+          <div id="kg-empty" class="kg-empty" hidden>
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.5"/><circle cx="5" cy="6" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="18" r="2"/><path d="M10 10.5 6.6 7.4M14 10.5l3.4-3.1M10 13.5l-3.4 3.1M14 13.5l3.4 3.1"/></svg>
+            <h3 id="kg-empty-title">No knowledge entries yet</h3>
+            <p id="kg-empty-copy">Decisions, rules, tasks, and file states appear here automatically as you chat with Lookback enabled.</p>
+            <button id="kg-empty-refresh" class="ghost sm" type="button">Refresh</button>
+          </div>
+        </div>
+        <aside id="kg-inspector" class="kg-inspector" aria-label="Node details" hidden>
+          <div class="kg-insp-bar">
+            <span>Details</span>
+            <button id="kg-insp-close" class="icon-btn icon-btn-sm" type="button" title="Close details" aria-label="Close details">
+              <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+            </button>
+          </div>
+          <div id="kg-insp-body" class="kg-insp-body"></div>
+        </aside>
       </div>
-      <form id="compose" class="compose">
-        <div id="attach-chips" class="attach-chips" aria-label="Attached files" hidden></div>
-        <label for="input" class="sr">Message</label>
-        <textarea id="input" rows="1" dir="auto" placeholder="Ask anything..." autocomplete="off"></textarea>
-        <div class="compose-foot">
-          <div class="compose-tools">
-            <input id="attach-input" class="sr" type="file" multiple accept=".pdf,.docx,.pptx,.odt,.odp,.rtf,.epub,.eml,image/png,image/jpeg,image/gif,image/webp,audio/*,.wav,.mp3,.m4a,.ogg,.opus,.flac,.mp4,.webm,.xlsx,.xlsm,.ods,.csv,.tsv,.txt,.md,.markdown,.json,.jsonl,.yaml,.yml,.toml,.ini,.conf,.xml,.ics,.vcf,.log,.go,.rs,.py,.js,.ts,.tsx,.jsx,.c,.h,.cpp,.hpp,.sh,.sql,.java,.cs,.html,.htm,.css,.zip,.tar,.tgz,.gz,.bz2,.xz,.7z,.rar">
-            <button id="attach-btn" class="icon-btn attach-btn" type="button" title="Attach PDF, document, image, spreadsheet, text, or audio file" aria-label="Attach PDF, document, image, spreadsheet, text, or audio file">
-              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.44 11.05 12.25 20.24a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
-            </button>
-            <button id="mic-btn" class="icon-btn mic-btn" type="button" title="Dictate message" aria-label="Dictate message" aria-pressed="false">
-              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 17v5M8 22h8"/></svg>
-            </button>
-            <div class="model-wrap">
-              <button id="model-btn" class="quiet-btn model-btn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="model-menu" disabled>
-                <span id="model-name">No model</span>
-                <svg class="ic ic-xs model-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+    </section>
+
+    <section id="view-settings" class="workspace-sheet" aria-labelledby="settings-title">
+      <nav class="settings-nav" aria-label="Settings categories">
+        <span class="settings-nav-title">Settings</span>
+        <button class="settings-cat is-active" type="button" data-settings-cat="appearance">Appearance</button>
+        <button class="settings-cat" type="button" data-settings-cat="engine">Engine &amp; Status</button>
+        <button class="settings-cat" type="button" data-settings-cat="privacy">Sources &amp; Privacy</button>
+        <button class="settings-cat" type="button" data-settings-cat="about">About &amp; Licenses</button>
+      </nav>
+      <div class="settings-body">
+        <div class="settings-col">
+          <button id="settings-close" class="pback phone" type="button">Back</button>
+          <h2 id="settings-title" class="sr">Settings</h2>
+          <div class="settings-group" id="set-sec-appearance">
+            <div class="settings-group-head"><h3>Appearance</h3></div>
+            <div class="settings-row">
+              <div class="settings-row-info">
+                <span class="settings-row-label">Theme</span>
+                <span class="settings-row-desc">Light, dark, or match your system.</span>
+              </div>
+              <div id="theme-seg" class="seg" role="radiogroup" aria-label="Appearance">
+                <button type="button" class="seg-btn" role="radio" data-theme-opt="system" aria-checked="true">System</button>
+                <button type="button" class="seg-btn" role="radio" data-theme-opt="light" aria-checked="false" tabindex="-1">Light</button>
+                <button type="button" class="seg-btn" role="radio" data-theme-opt="dark" aria-checked="false" tabindex="-1">Dark</button>
+              </div>
+            </div>
+            <div class="settings-row">
+              <div class="settings-row-info">
+                <span class="settings-row-label">Typography</span>
+                <span class="settings-row-desc">IBM Plex Sans for UI and prose, JetBrains Mono for code and readouts.</span>
+              </div>
+              <span class="mono muted small">Bundled OFL</span>
+            </div>
+          </div>
+
+          <div class="settings-group" id="set-sec-engine">
+            <div class="settings-group-head"><h3>Engine &amp; Status</h3></div>
+            <dl class="facts">
+              <dt>Engine</dt><dd id="engine-url">unknown</dd>
+              <dt>State</dt><dd id="engine-state">unknown</dd>
+            </dl>
+            <div class="engine-btns" id="engine-btns" hidden>
+              <button id="engine-start-settings" class="ghost sm" type="button">Start engine</button>
+              <button id="engine-stop" class="ghost sm" type="button">Stop engine</button>
+            </div>
+          </div>
+
+          <div class="settings-group" id="set-sec-privacy">
+            <div class="settings-group-head"><h3>Sources &amp; Privacy</h3></div>
+            <div class="settings-row">
+              <div class="settings-row-info">
+                <span class="settings-row-label">Forget unused sources</span>
+                <span class="settings-row-desc">Remove sources unused for 90 days. Sources marked Keep forever stay; others show under Forgotten soon a week before.</span>
+              </div>
+              <button id="src-forget" class="toggle" type="button" role="switch" aria-checked="false" aria-label="Forget sources after 90 days without use">
+                <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
               </button>
-              <div id="model-menu" class="model-menu" role="listbox" aria-label="Choose model" hidden></div>
-            </div>
-            <div class="think-wrap">
-              <button id="think-btn" class="quiet-btn think-btn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="think-menu" aria-label="Thinking effort: Off" title="Thinking effort: Off" data-effort="none">
-                <svg class="ic ic-sm think-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.3h6c0-1 .4-1.8 1-2.3A7 7 0 0 0 12 2z"/></svg>
-                <span id="think-label">Off</span>
-                <svg class="ic ic-xs think-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-              </button>
-              <div id="think-menu" class="think-menu" role="listbox" aria-label="Thinking effort" hidden></div>
             </div>
           </div>
-          <div class="compose-acts">
-            <button id="stop" class="ghost sm" type="button" hidden>Stop</button>
-            <button id="send" class="send-icon" type="submit" aria-label="Send" title="Send">
-              <svg class="ic ic-send" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
-            </button>
-          </div>
-        </div>
-      </form>
-    </div>
-  </section>
 
-  <section id="note-main" class="notes-main" aria-label="Page">
-    <p id="note-empty" class="welcome">Pick a page, or create one with New page.</p>
-    <div id="note-body" class="note" hidden>
-      <button id="note-back" class="pback phone" type="button">Pages</button>
-      <div class="note-bar">
-        <p id="note-path" class="path">
-          <span id="note-path-text"></span> · <button id="note-versions-open" class="textlink" type="button">History</button>
-          · <span id="note-versions-count">0 versions</span>
-        </p>
-        <div class="note-actions">
-          <span id="note-status" class="muted small" role="status"></span>
-          <button id="note-scope" class="note-scope-btn" type="button" title="Remember in this note only" aria-label="Remember in this note only" aria-pressed="false">
-            <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7"/></svg>
-            <span id="note-scope-label" class="note-scope-label"></span>
-          </button>
-          <button id="note-mic-btn" class="icon-btn mic-btn" type="button" title="Dictate into note" aria-label="Dictate into note" aria-pressed="false" hidden>
-            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 17v5M8 22h8"/></svg>
-          </button>
-          <button id="note-save" class="send sm" type="button" hidden>Save</button>
-          <button id="note-done" class="plain" type="button" hidden>Done</button>
-          <button id="note-edit" class="plain" type="button">Edit</button>
-          <button id="note-rename" class="plain" type="button">Rename</button>
-          <button id="note-move" class="plain" type="button">Move</button>
-          <button id="note-delete" class="plain" type="button">Delete</button>
-        </div>
-      </div>
-      <h2 id="note-title" class="note-title">Page</h2>
-      <p id="note-mark" class="added" hidden>
-        <span id="note-mark-text"></span>
-        <button id="note-mark-undo" class="textlink" type="button">Undo</button>
-      </p>
-      <button id="note-ask" class="textlink phone askbtn" type="button">Ask tona about this page</button>
-      <p id="note-notice" class="notice" role="alert" hidden></p>
-      <p id="note-vbanner" class="notice" hidden>
-        <span id="note-vbanner-text"></span>
-        <button id="note-vback" class="textlink" type="button">Back to the page</button>
-      </p>
-      <article id="note-view" class="md" dir="auto" aria-label="Page text"></article>
-      <div id="note-rec-bar" class="rec-bar rec-bar-inline" role="status" aria-live="polite" hidden>
-        <div class="rec-left">
-          <span class="rec-dot" aria-hidden="true"></span>
-          <span id="note-rec-status" class="rec-status">Recording 0:00</span>
-        </div>
-        <div class="rec-acts">
-          <button id="note-rec-stop" class="send sm" type="button">Stop</button>
-          <button id="note-rec-cancel" class="ghost sm" type="button">Cancel</button>
-        </div>
-      </div>
-      <label for="note-editor" class="sr">Page text</label>
-      <textarea id="note-editor" class="editor" dir="auto" spellcheck="true" autocomplete="off" maxlength="262144" hidden></textarea>
-      <div id="note-kids" class="kids" hidden>
-        <b>Pages under <span id="note-kids-name"></span></b>
-        <span id="note-kids-list" class="linkrow"></span>
-      </div>
-      <div class="back">
-        <b>Linked from</b>
-        <span id="note-backlinks" class="linkrow"></span>
-      </div>
-    </div>
-  </section>
-
-  <section id="src-main" class="notes-main" aria-label="Source">
-    <p id="src-welcome" class="welcome">Choose a source, or add a file with Add file or drag and drop.</p>
-    <div id="src-body" class="note" hidden>
-      <button id="src-back" class="pback phone" type="button">Sources</button>
-      <p id="src-path" class="path"></p>
-      <h2 id="src-title" class="note-title">Source</h2>
-      <p id="src-meta" class="meta"></p>
-      <p id="src-soon" class="added" hidden>
-        <span id="src-soon-text"></span>
-        <button id="src-soon-keep" class="textlink" type="button">Keep forever</button>
-      </p>
-      <p id="src-notice" class="notice" role="alert" hidden></p>
-      <div class="note-actions src-actions">
-        <button id="src-open" class="textlink" type="button">Open original</button>
-        <button id="src-text" class="textlink" type="button">Text (.md)</button>
-        <button id="src-keep" class="textlink" type="button">Keep forever</button>
-        <button id="src-scope" class="note-scope-btn" type="button" title="Remember in this source only" aria-label="Remember in this source only" aria-pressed="false">
-          <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7"/></svg>
-          <span id="src-scope-label" class="note-scope-label"></span>
-        </button>
-        <button id="src-delete" class="textlink" type="button">Delete</button>
-      </div>
-      <article id="src-view" class="md" aria-label="Text version"></article>
-      <div class="kids">
-        <b>Used in</b>
-        <span id="src-used" class="linkrow"></span>
-      </div>
-    </div>
-  </section>
-
-  <aside id="note-chat" class="side-chat" aria-label="Chat about the notes">
-    <div class="chat-top">
-      <button id="note-chat-back" class="pback phone" type="button">Page</button>
-      <span class="muted small">Ask tona about your notes</span>
-      <button id="note-chat-reset" class="plain" type="button">New conversation</button>
-    </div>
-    <ol id="note-chat-msgs" class="msgs" aria-label="Messages" aria-live="polite"></ol>
-    <p id="note-chat-notice" class="notice" role="alert" hidden></p>
-    <p class="try">Also:
-      <button class="textlink" type="button" data-prompt="Summarize this page.">summarize this page</button>,
-      <button class="textlink" type="button" data-prompt="Find pages related to this page and link them.">find related pages</button>,
-      <button class="textlink" type="button" data-prompt="Turn this page into a checklist.">turn notes into a checklist</button>,
-      <button class="textlink" type="button" data-prompt="Suggest a better name for this page and rename it.">rename a page</button>
-    </p>
-    <form id="note-chat-form" class="compose compose-inline">
-      <label for="note-chat-input" class="sr">Message</label>
-      <textarea id="note-chat-input" rows="1" dir="auto" placeholder="Ask or tell tona what to do" autocomplete="off"></textarea>
-      <button id="note-chat-stop" class="ghost sm" type="button" hidden>Stop</button>
-      <button id="note-chat-send" class="send sm" type="submit">Send</button>
-    </form>
-  </aside>
-
-  <section id="doc-list-main" class="doc-main" aria-label="Documents inbox">
-    <div class="doc-head">
-      <h2 id="doc-list-title">Inbox</h2>
-      <button id="doc-export-ics" class="doc-btn" type="button" hidden>Export .ics</button>
-    </div>
-    <p id="doc-notice" class="notice" role="alert" hidden></p>
-    <div id="doc-drop" class="doc-drop">Drop PDFs, text files, or scans here, or click Add document.</div>
-    <p id="doc-list-empty" class="welcome" hidden>No documents in this view.</p>
-    <ul id="doc-rows" class="doc-rows" aria-label="Document list"></ul>
-  </section>
-
-  <section id="doc-detail-main" class="doc-detail" aria-label="Document details">
-    <p id="doc-detail-empty" class="welcome">Pick a document to inspect fields and page positions.</p>
-    <div id="doc-detail-body" class="doc-detail-body" hidden>
-      <button id="doc-back" class="pback phone" type="button">Documents</button>
-      <div class="doc-detail-head">
-        <h3 id="doc-detail-title">Document</h3>
-        <button id="doc-scope" class="doc-scope-btn" type="button" title="Remember in this document only" aria-label="Remember in this document only" aria-pressed="false">
-          <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7"/></svg>
-          <span id="doc-scope-label" class="note-scope-label"></span>
-        </button>
-        <span id="doc-detail-state" class="doc-state"></span>
-      </div>
-      <p id="doc-detail-path" class="doc-path"></p>
-      <p id="doc-detail-error" class="doc-err" hidden></p>
-      <p id="doc-ocr-status" class="doc-ocr-note" role="status" hidden></p>
-      <div id="doc-dup-banner" class="doc-dup-banner" hidden>
-        <p id="doc-dup-text" class="doc-dup-text"></p>
-        <div class="doc-row-actions">
-          <button id="doc-dup-keep-new" class="doc-btn primary" type="button">Keep this</button>
-          <button id="doc-dup-keep-existing" class="doc-btn" type="button">Keep existing</button>
-          <button id="doc-dup-keep-both" class="doc-btn" type="button">Keep both</button>
-        </div>
-      </div>
-      <form id="doc-form" class="doc-form">
-        <div class="doc-field full"><label id="doc-l-title" for="doc-f-title">Title</label><input id="doc-f-title" autocomplete="off"></div>
-        <div class="doc-field"><label id="doc-l-sender" for="doc-f-sender">Sender</label><input id="doc-f-sender" autocomplete="off"></div>
-        <div class="doc-field"><label id="doc-l-type" for="doc-f-type">Type</label><select id="doc-f-type"></select></div>
-        <div class="doc-field"><label id="doc-l-date" for="doc-f-date">Date</label><input id="doc-f-date" placeholder="YYYY-MM-DD" autocomplete="off"></div>
-        <div class="doc-field"><label id="doc-l-amount" for="doc-f-amount">Amount</label><input id="doc-f-amount" placeholder="0.00" autocomplete="off"></div>
-        <div class="doc-field"><label id="doc-l-deadline" for="doc-f-deadline">Deadline</label><input id="doc-f-deadline" placeholder="YYYY-MM-DD" autocomplete="off"></div>
-        <div class="doc-field"><label for="doc-f-tags">Tags</label><input id="doc-f-tags" placeholder="comma separated" autocomplete="off"></div>
-        <p id="doc-deadline-calc" class="doc-calc full" hidden></p>
-        <p id="doc-retain-note" class="doc-calc full" hidden></p>
-        <div class="doc-form-actions">
-          <button id="doc-detail-save" class="doc-btn" type="submit">Save</button>
-          <button id="doc-detail-file" class="doc-btn primary" type="button">File</button>
-          <button id="doc-detail-retry" class="doc-btn primary" type="button" hidden>Try again</button>
-          <button id="doc-detail-undo" class="doc-btn" type="button">Undo</button>
-          <span id="doc-detail-ver" class="doc-ver"></span>
-        </div>
-      </form>
-      <p id="doc-line-sum-err" class="doc-err" hidden></p>
-      <div id="doc-line-items" class="doc-lines" aria-label="Invoice line items" hidden></div>
-      <div id="doc-pages" class="doc-pages" aria-label="Extracted pages"></div>
-    </div>
-  </section>
-
-  <aside id="canvas-pane" class="canvas" aria-label="Canvas">
-    <div class="chead">
-      <div class="chead-left">
-        <h3 id="cv-title">Canvas</h3>
-        <span id="cv-count" class="canvas-state"></span>
-      </div>
-      <button id="canvas-close" class="icon-btn" type="button" title="Close canvas" aria-label="Close canvas">
-        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
-      </button>
-    </div>
-    <div class="canvas-body">
-      <p id="cv-notice" class="notice" role="alert" hidden></p>
-      <div id="cv-widgets" class="cvwidgets"></div>
-      <p id="cv-empty" class="muted small">Documents and artifacts from this chat will appear here.</p>
-      <div class="cv-actions">
-        <button id="cv-add" class="add" type="button" disabled>+ Add widget (text, table, chart, media)</button>
-        <button id="cv-add-calc" class="add add-calc" type="button" disabled>+ Calculator</button>
-        <button id="cv-add-clock" class="add add-clock" type="button" disabled>+ Clock</button>
-      </div>
-      <button id="cv-deleted" class="textlink small cv-del" type="button" hidden>Deleted widgets</button>
-    </div>
-  </aside>
-
-  <section id="scheduled-main" class="sched-main" aria-labelledby="sched-heading">
-    <div class="sched-inner">
-      <button id="sched-back" class="pback phone" type="button">Chats</button>
-      <div class="sched-head">
-        <h2 id="sched-heading">Scheduled</h2>
-        <span id="sched-summary" class="muted small"></span>
-      </div>
-      <div id="sched-notify-bar" class="sched-notify-bar" hidden>
-        <span id="sched-agent-state" class="muted small"></span>
-        <div class="sched-notify-controls">
-          <button id="sched-notify-perm" class="ghost sm" type="button" hidden>Enable browser alerts</button>
-          <button id="sched-notify-pause" class="ghost sm" type="button" aria-pressed="false">Pause 1h</button>
-          <label class="sched-qh-label">
-            <input id="sched-qh-enabled" type="checkbox">
-            <span>Quiet hours</span>
-          </label>
-          <input id="sched-qh-start" class="sched-qh-time" type="time" value="22:00" aria-label="Quiet hours start">
-          <span class="muted small">to</span>
-          <input id="sched-qh-end" class="sched-qh-time" type="time" value="07:00" aria-label="Quiet hours end">
-        </div>
-      </div>
-      <div id="sched-mode-tabs" class="bj-mode-tabs" role="tablist" aria-label="Scheduled mode">
-        <button id="sched-mode-reminders" class="bj-mode-tab" type="button" role="tab" aria-selected="true" aria-controls="sched-reminders-pane">Reminders &amp; agent jobs</button>
-        <button id="sched-mode-batch" class="bj-mode-tab" type="button" role="tab" aria-selected="false" aria-controls="batch-jobs-pane">Folder batch jobs</button>
-      </div>
-      <div id="sched-reminders-pane" role="tabpanel" aria-labelledby="sched-mode-reminders">
-      <form id="sched-add-form" class="sched-add">
-        <div class="sched-add-row">
-          <label for="sched-add-title" class="sr">Reminder title</label>
-          <input id="sched-add-title" class="sched-input" type="text" placeholder="Add a reminder" maxlength="120" autocomplete="off">
-          <label for="sched-add-when" class="sr">When</label>
-          <input id="sched-add-when" class="sched-input" type="text" placeholder="When, e.g. every first Monday 9:00" maxlength="120" autocomplete="off">
-          <label for="sched-add-policy" class="sr">If tona was closed</label>
-          <select id="sched-add-policy" class="sched-select">
-            <option value="catch_up">Catch up at start</option>
-            <option value="skip">Skip if missed</option>
-          </select>
-          <button id="sched-add-submit" class="send sm" type="submit" disabled>Add</button>
-        </div>
-        <p id="sched-add-preview" class="sched-preview muted small" aria-live="polite" hidden></p>
-      </form>
-      <div id="sched-filters" class="sched-seg" role="tablist" aria-label="Filter scheduled items">
-        <button class="sched-tab" type="button" role="tab" data-filter="all" aria-selected="true">All</button>
-        <button class="sched-tab" type="button" role="tab" data-filter="reminder" aria-selected="false">Reminders</button>
-        <button class="sched-tab" type="button" role="tab" data-filter="agent" aria-selected="false">Agent jobs</button>
-        <button class="sched-tab" type="button" role="tab" data-filter="document" aria-selected="false">From documents</button>
-        <button class="sched-tab" type="button" role="tab" data-filter="paused" aria-selected="false">Paused</button>
-      </div>
-      <p id="sched-notice" class="notice sched-notice" role="alert" hidden></p>
-      <ul id="sched-list" class="sched-list" aria-label="Scheduled entries"></ul>
-      <p id="sched-empty" class="welcome" hidden>Nothing scheduled here yet.</p>
-      </div>
-      <div id="batch-jobs-pane" class="bj-pane" role="tabpanel" aria-labelledby="sched-mode-batch" hidden>
-        <form id="bj-form" class="bj-card">
-          <p class="bj-note">Run a task across a local folder in the background. Originals stay read-only and are never modified or deleted.</p>
-          <div class="bj-grid">
-            <div class="bj-field full">
-              <label for="bj-folder">Local folder path</label>
-              <input id="bj-folder" class="bj-input mono" type="text" placeholder="/path/to/invoices-or-scans" autocomplete="off">
+          <div class="settings-group" id="set-sec-about">
+            <div class="settings-group-head">
+              <h3 id="about-heading">About &amp; Licenses</h3>
+              <span id="about-version" class="about-ver">MIT</span>
             </div>
-            <div class="bj-field">
-              <label for="bj-task">Task</label>
-              <select id="bj-task" class="bj-select">
-                <option value="extract_invoices">Extract invoices</option>
-                <option value="ocr_scans">OCR scans</option>
-                <option value="transcribe_audio">Transcribe audio</option>
-                <option value="tag_summarize">Tag &amp; summarize</option>
-              </select>
-            </div>
-            <div class="bj-field">
-              <label for="bj-schedule">Schedule</label>
-              <select id="bj-schedule" class="bj-select">
-                <option value="when_idle">When idle (pauses while you work)</option>
-                <option value="now">Run now (background priority)</option>
-                <option value="overnight">Overnight (22:00-07:00)</option>
-              </select>
-            </div>
-            <div class="bj-field full">
-              <label for="bj-title">Label (optional)</label>
-              <input id="bj-title" class="bj-input" type="text" placeholder="Auto-filled from folder and task" maxlength="120" autocomplete="off">
+            <p id="about-notice" class="about-notice">Tona runs locally on your PC and connects your chats, notes, and documents so your assistant gets smarter with everything you add. Nothing leaves your machine.</p>
+            <details id="about-licenses-details" class="licenses-details">
+              <summary class="licenses-summary">Third-Party Licenses</summary>
+              <pre id="about-licenses-text" class="licenses-pre" tabindex="0"></pre>
+            </details>
+            <div class="settings-row">
+              <div class="settings-row-info">
+                <span class="settings-row-label">Session</span>
+                <span class="settings-row-desc">Sign out of this browser session.</span>
+              </div>
+              <button id="signout" class="ghost sm" type="button">Sign out</button>
             </div>
           </div>
-          <div class="bj-form-acts">
-            <button id="bj-preview-btn" class="ghost sm" type="button">Test on 3 samples</button>
-            <button id="bj-start-btn" class="send sm" type="submit">Start job</button>
-          </div>
-        </form>
-        <p id="bj-notice" class="notice" role="alert" hidden></p>
-        <section id="bj-preview" class="bj-card" aria-label="Sample preview" hidden>
-          <div class="bj-head">
-            <div>
-              <h3>3-sample preview</h3>
-              <span id="bj-preview-summary" class="bj-meta"></span>
-            </div>
-            <button id="bj-preview-close" class="plain" type="button">Dismiss</button>
-          </div>
-          <ul id="bj-preview-list" class="bj-items"></ul>
-        </section>
-        <ul id="bj-list" class="bj-list" aria-label="Folder batch jobs"></ul>
-        <p id="bj-empty" class="welcome" hidden>No folder batch jobs yet. Test a folder on 3 samples first, then start the run.</p>
-        <section id="bj-report" class="bj-card" aria-label="Batch job report" hidden>
-          <div class="bj-head">
-            <div>
-              <h3 id="bj-report-title">Report</h3>
-              <span id="bj-report-meta" class="bj-meta"></span>
-            </div>
-            <button id="bj-report-close" class="plain" type="button">Close</button>
-          </div>
-          <div id="bj-report-filters" class="bj-filters" role="group" aria-label="Filter report files">
-            <button class="bj-chip on" type="button" data-status="all" aria-pressed="true">All</button>
-            <button class="bj-chip" type="button" data-status="needs_review" aria-pressed="false">Needs a look</button>
-            <button class="bj-chip" type="button" data-status="failed" aria-pressed="false">Failed</button>
-            <button class="bj-chip" type="button" data-status="done" aria-pressed="false">Done</button>
-          </div>
-          <ul id="bj-report-list" class="bj-items"></ul>
-        </section>
-      </div>
-    </div>
-  </section>
-
-  <section id="knowledge-main" class="kg-main" aria-labelledby="kg-heading">
-    <header class="kg-bar">
-      <div class="kg-bar-left">
-        <button id="kg-back" class="pback phone" type="button">Menu</button>
-        <h2 id="kg-heading">Knowledge</h2>
-        <span id="kg-stats" class="kg-stats"></span>
-      </div>
-      <div class="kg-bar-controls">
-        <div id="kg-filters" class="kg-filters" role="group" aria-label="Filter knowledge nodes">
-          <button class="chip on" type="button" data-kind="all" aria-pressed="true">All</button>
-          <button class="chip" type="button" data-kind="decisions" aria-pressed="false">Decisions</button>
-          <button class="chip" type="button" data-kind="rules" aria-pressed="false">Rules</button>
-          <button class="chip" type="button" data-kind="tasks" aria-pressed="false">Tasks</button>
-          <button class="chip" type="button" data-kind="files" aria-pressed="false">Files</button>
-        </div>
-        <div class="kg-hist-wrap">
-          <span>Show history</span>
-          <button id="kg-history-toggle" class="toggle kg-toggle" type="button" role="switch" aria-checked="true" aria-label="Show history (superseded entries)">
-            <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
-          </button>
-        </div>
-        <label for="kg-search" class="sr">Filter knowledge graph</label>
-        <input id="kg-search" class="kg-search" type="search" placeholder="Filter nodes..." autocomplete="off" maxlength="80">
-        <div class="kg-zoom" role="group" aria-label="Graph zoom controls">
-          <button id="kg-zoom-out" class="kg-zoom-btn" type="button" title="Zoom out" aria-label="Zoom out">-</button>
-          <button id="kg-zoom-reset" class="kg-zoom-btn" type="button" title="Reset view" aria-label="Reset view">Reset</button>
-          <button id="kg-zoom-in" class="kg-zoom-btn" type="button" title="Zoom in" aria-label="Zoom in">+</button>
-          <button id="kg-refresh" class="icon-btn" type="button" title="Refresh knowledge graph" aria-label="Refresh knowledge graph">
-            <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>
-          </button>
         </div>
       </div>
-    </header>
-    <p id="kg-notice" class="notice" role="alert" hidden></p>
-    <div class="kg-body">
-      <div class="kg-stage">
-        <svg id="kg-svg" class="kg-svg" role="img" aria-label="Knowledge graph"></svg>
-        <div id="kg-key" class="kg-key" aria-hidden="true" hidden>
-          <span class="kg-key-item"><span class="kg-swatch kg-swatch-decision"></span>Decision</span>
-          <span class="kg-key-item"><span class="kg-swatch kg-swatch-rule"></span>Rule</span>
-          <span class="kg-key-item"><span class="kg-swatch kg-swatch-goal"></span>Goal</span>
-          <span class="kg-key-item"><span class="kg-swatch kg-swatch-task"></span>Open task</span>
-          <span class="kg-key-item"><span class="kg-swatch kg-swatch-sup"></span>Superseded</span>
-        </div>
-        <div id="kg-empty" class="kg-empty" hidden>
-          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.5"/><circle cx="5" cy="6" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="18" r="2"/><path d="M10 10.5 6.6 7.4M14 10.5l3.4-3.1M10 13.5l-3.4 3.1M14 13.5l3.4 3.1"/></svg>
-          <h3 id="kg-empty-title">No knowledge entries yet</h3>
-          <p id="kg-empty-copy">Decisions, rules, tasks, and file states appear here automatically as you chat with Lookback enabled.</p>
-          <button id="kg-empty-refresh" class="ghost sm" type="button">Refresh</button>
-        </div>
-      </div>
-      <aside id="kg-inspector" class="kg-inspector" aria-label="Node details" hidden>
-        <div class="kg-insp-bar">
-          <span>Details</span>
-          <button id="kg-insp-close" class="icon-btn" type="button" title="Close details" aria-label="Close details">
-            <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
-          </button>
-        </div>
-        <div id="kg-insp-body" class="kg-insp-body"></div>
-      </aside>
-    </div>
-  </section>
+    </section>
+  </div>
 </main>
-
-<dialog id="settings" aria-labelledby="settings-title">
-  <h2 id="settings-title">Settings</h2>
-  <dl class="facts">
-    <dt>Engine</dt><dd id="engine-url">unknown</dd>
-    <dt>State</dt><dd id="engine-state">unknown</dd>
-  </dl>
-  <div class="btns engine-btns" id="engine-btns" hidden>
-    <button id="engine-start-settings" class="ghost" type="button">Start engine</button>
-    <button id="engine-stop" class="ghost" type="button">Stop engine</button>
-  </div>
-  <div class="check-row theme-row">
-    <div class="check-copy">
-      <b>Appearance</b>
-      <span class="muted small">Light, dark, or match your system.</span>
-    </div>
-    <div id="theme-seg" class="seg" role="radiogroup" aria-label="Appearance">
-      <button type="button" class="seg-btn" role="radio" data-theme-opt="system" aria-checked="true">System</button>
-      <button type="button" class="seg-btn" role="radio" data-theme-opt="light" aria-checked="false" tabindex="-1">Light</button>
-      <button type="button" class="seg-btn" role="radio" data-theme-opt="dark" aria-checked="false" tabindex="-1">Dark</button>
-    </div>
-  </div>
-  <div class="check-row">
-    <div class="check-copy">
-      <b>Forget unused sources</b>
-      <span class="muted small">Remove sources unused for 90 days. Sources marked Keep forever stay; others show under Forgotten soon a week before.</span>
-    </div>
-    <button id="src-forget" class="toggle" type="button" role="switch" aria-checked="false" aria-label="Forget sources after 90 days without use">
-      <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
-    </button>
-  </div>
-  <section class="about-sec" aria-labelledby="about-heading">
-    <div class="about-head">
-      <h3 id="about-heading">About &amp; Licenses</h3>
-      <span id="about-version" class="about-ver">MIT</span>
-    </div>
-    <p id="about-notice" class="about-notice">Tona runs locally on your PC and connects your chats, notes, and documents so your assistant gets smarter with everything you add. Nothing leaves your machine.</p>
-    <details id="about-licenses-details" class="licenses-details">
-      <summary class="licenses-summary">Third-Party Licenses</summary>
-      <pre id="about-licenses-text" class="licenses-pre" tabindex="0"></pre>
-    </details>
-  </section>
-  <div class="btns">
-    <button id="signout" class="ghost" type="button">Sign out</button>
-    <button id="settings-close" class="send" type="button">Close</button>
-  </div>
-</dialog>
 
 <dialog id="doc-rules-dialog" class="doc-rules-dialog" aria-labelledby="doc-rules-title">
   <h2 id="doc-rules-title">Document rules &amp; retention</h2>
@@ -842,13 +989,6 @@
   </div>
 </dialog>
 
-<dialog id="search-dialog" class="wide search" aria-label="Search">
-  <label for="search-input" class="sr">Search notes, chats, and documents</label>
-  <input id="search-input" type="search" placeholder="Search notes, chats, and documents" autocomplete="off" maxlength="200">
-  <div id="search-results" class="results" aria-live="polite"><p class="muted">Type to search your notes, chats, and documents.</p></div>
-  <div class="btns"><button id="search-close" class="ghost" type="button">Close</button></div>
-</dialog>
-
 <dialog id="engine-stop-dialog" aria-labelledby="engine-stop-title">
   <h2 id="engine-stop-title">Stop the engine?</h2>
   <p>Answers that are being written end now. The engine stays off until you start it again.</p>
@@ -868,19 +1008,19 @@
 </dialog>
 
 <dialog id="canvas-sheet" class="sheet" aria-labelledby="cv-title-sheet">
-  <div class="chead chead-sheet">
+  <div class="chead-sheet">
     <h2 id="cv-title-sheet">Canvas</h2>
     <span id="cv-count-sheet" class="canvas-state"></span>
   </div>
   <p id="cv-notice-sheet" class="notice" role="alert" hidden></p>
   <div id="cv-widgets-sheet" class="cvwidgets"></div>
   <p id="cv-empty-sheet" class="muted small">Documents and artifacts from this chat will appear here.</p>
-  <div class="cv-actions">
-    <button id="cv-add-sheet" class="add" type="button" disabled>+ Add widget (text, table, chart, media)</button>
-    <button id="cv-add-calc-sheet" class="add add-calc" type="button" disabled>+ Calculator</button>
-    <button id="cv-add-clock-sheet" class="add add-clock" type="button" disabled>+ Clock</button>
+  <div class="cv-sheet-acts">
+    <button id="cv-add-sheet" class="btn btn-secondary btn-sm" type="button" disabled>+ Widget</button>
+    <button id="cv-add-calc-sheet" class="btn btn-secondary btn-sm" type="button" disabled>+ Calculator</button>
+    <button id="cv-add-clock-sheet" class="btn btn-secondary btn-sm" type="button" disabled>+ Clock</button>
   </div>
-  <button id="cv-deleted-sheet" class="textlink small cv-del" type="button" hidden>Deleted widgets</button>
+  <button id="cv-deleted-sheet" class="plain small cv-del" type="button" hidden>Deleted widgets</button>
   <button class="bigbtn ghost" type="button" data-close>Close</button>
 </dialog>
 

@@ -8,14 +8,7 @@ import re
 import time
 
 import app_ux_prompts as prompts
-from app_ux_runner import (
-    DESKTOP_VP,
-    PHONE_VP,
-    UI_WAIT_MS,
-    Explorer,
-    contains_any,
-    snapshot_folder,
-)
+from app_ux_runner import DESKTOP_VP, PHONE_VP, UI_WAIT_MS, Explorer, contains_any, snapshot_folder
 
 
 def run_flow_5(ex: Explorer) -> None:
@@ -118,8 +111,14 @@ def run_flow_6(ex: Explorer) -> None:
     )
 
     mark = ex.mark()
-    ex.page.click("#sched-mode-batch")
-    ex.page.wait_for_selector("#batch-jobs-pane:not([hidden])", timeout=UI_WAIT_MS)
+    if ex.page.locator("#btn-sched-new").is_visible():
+        ex.page.click("#btn-sched-new")
+        ex.page.wait_for_selector("#sched-drawer:not([hidden])", timeout=UI_WAIT_MS)
+        ex.page.click("#sched-mode-batch")
+        ex.page.wait_for_selector("#sched-drawer-batch:not([hidden])", timeout=UI_WAIT_MS)
+    else:
+        ex.page.click("#sched-mode-batch")
+        ex.page.wait_for_selector("#batch-jobs-pane:not([hidden])", timeout=UI_WAIT_MS)
     ex.page.fill("#bj-folder", str(batch_dir))
     ex.page.select_option("#bj-task", "tag_summarize")
     ex.page.fill("#bj-title", prompts.F6_BATCH_TITLE)
@@ -142,6 +141,8 @@ def run_flow_6(ex: Explorer) -> None:
         mark,
         "f6-batch-preview",
     )
+    if ex.page.locator("#btn-sched-drawer-close").is_visible():
+        ex.page.click("#btn-sched-drawer-close")
 
     mark = ex.mark()
     after_hashes = snapshot_folder(batch_dir)
@@ -210,7 +211,7 @@ def _run_f7_ctrl_k_search(ex: Explorer, seg_text: str) -> None:
     any_hits = False
     for idx, query in enumerate(queries):
         ex.page.keyboard.press("Control+k")
-        ex.page.wait_for_selector("#search-dialog[open]", timeout=UI_WAIT_MS)
+        ex.page.wait_for_selector('#search-dialog[open], #app[data-section="search"] #search-input', timeout=UI_WAIT_MS)
         ex.page.fill("#search-input", query)
         ex.wait_until(
             lambda: (
@@ -225,7 +226,13 @@ def _run_f7_ctrl_k_search(ex: Explorer, seg_text: str) -> None:
         if idx == 0:
             ex.snap("f7-ctrl-k-search")
         ex.page.keyboard.press("Escape")
-        ex.wait_until(lambda: not ex.page.locator("#search-dialog").is_visible(), timeout_s=4.0)
+        ex.wait_until(
+            lambda: (
+                not ex.page.locator("#search-dialog").is_visible()
+                and ex.page.get_attribute("#app", "data-section") != "search"
+            ),
+            timeout_s=4.0,
+        )
     ex.record("global-search-ctrl-k", "pass" if any_hits else "warn", f"queries={', '.join(hit_summary)}", mark)
 
 
@@ -273,11 +280,20 @@ def _f8_switch_model(ex: Explorer) -> None:
 
 def _f8_rename_and_reload(ex: Explorer) -> None:
     mark = ex.mark()
+    if not ex.page.locator("#rename").is_visible() and ex.page.locator("#chat-more-btn").is_visible():
+        ex.page.click("#chat-more-btn")
     ex.page.click("#rename")
     ex.page.wait_for_selector("#rename-dialog[open]", timeout=UI_WAIT_MS)
     ex.page.fill("#rename-input", prompts.F8_RENAMED_CHAT)
     ex.page.press("#rename-input", "Enter")
-    chat_ok = ex.wait_until(lambda: ex.page.inner_text("#chat-title").strip() == prompts.F8_RENAMED_CHAT, timeout_s=8.0)
+    chat_ok = ex.wait_until(
+        lambda: (
+            ex.page.inner_text("#chat-title").strip() == prompts.F8_RENAMED_CHAT
+            if ex.page.locator("#chat-title").count() > 0
+            else prompts.F8_RENAMED_CHAT in ex.page.inner_text("#chat-list")
+        ),
+        timeout_s=8.0,
+    )
 
     ex.goto_tab("notes")
     if ex.page.locator("#note-tree .pgname").count() == 0:
@@ -325,7 +341,7 @@ def _f8_rename_and_reload(ex: Explorer) -> None:
 def _f8_theme_and_mobile(ex: Explorer) -> None:
     mark = ex.mark()
     ex.page.click("#settings-open")
-    ex.page.wait_for_selector("#settings[open]", timeout=UI_WAIT_MS)
+    ex.page.wait_for_selector('#settings[open], #app[data-section="settings"] #view-settings', timeout=UI_WAIT_MS)
     ex.page.click('#theme-seg [data-theme-opt="dark"]')
     time.sleep(0.2)
     dark_attr = ex.page.evaluate("document.documentElement.dataset.theme || ''")
@@ -335,18 +351,16 @@ def _f8_theme_and_mobile(ex: Explorer) -> None:
     light_attr = ex.page.evaluate("document.documentElement.dataset.theme || ''")
     ex.snap("f8-settings-light")
 
-    about_loc = ex.page.locator(
-        '#settings button:has-text("About"), #settings button:has-text("Licen"), '
-        '#settings summary:has-text("About"), #settings summary:has-text("Licen"), '
-        '#settings a:has-text("Licen")'
-    )
+    if ex.page.locator('.settings-cat[data-settings-cat="about"]').is_visible():
+        ex.page.click('.settings-cat[data-settings-cat="about"]')
+    about_loc = ex.page.locator('#about-licenses-details summary, #settings summary:has-text("Licen")')
     about_found = about_loc.count() > 0
     if about_found:
         about_loc.first.click()
         time.sleep(0.3)
         ex.snap("f8-settings-about-licenses")
     engine_state = ex.page.inner_text("#engine-state").strip()
-    ex.page.click("#settings-close")
+    ex.page.click("#settings-close") if ex.page.locator("#settings-close").is_visible() else ex.goto_tab("chats")
     ex.record(
         "theme-and-settings-about",
         "pass" if (dark_attr == "dark" and light_attr == "light") else "fail",

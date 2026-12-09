@@ -6,10 +6,10 @@ from __future__ import annotations
 
 from harness import expect, settle, wait_until
 
-DARK_BG = "rgb(17, 19, 23)"
-DARK_INK = "rgb(238, 241, 244)"
-LIGHT_BG = "rgb(255, 255, 255)"
-LIGHT_INK = "rgb(17, 18, 20)"
+DARK_BG = "rgb(20, 21, 24)"
+DARK_INK = "rgb(229, 231, 235)"
+LIGHT_BG = "rgb(242, 244, 247)"
+LIGHT_INK = "rgb(15, 20, 25)"
 WAIT = 15000
 
 
@@ -30,7 +30,14 @@ def _open_settings(page, env) -> None:
         page.click("#settings-open-phone")
     else:
         page.click("#settings-open")
-    page.wait_for_selector("#settings[open]", timeout=WAIT)
+    page.wait_for_selector("#view-settings", state="visible", timeout=WAIT)
+
+
+def _close_settings(page, env) -> None:
+    if env.phone:
+        page.click("#settings-close")
+    else:
+        page.click("#new-chat")
 
 
 def test_theme_switching(env) -> None:
@@ -65,7 +72,7 @@ def test_theme_controls_and_views(env) -> None:
     page.click('#theme-seg [data-theme-opt="dark"]')
     wait_until(lambda: _colors(page) == (DARK_BG, DARK_INK), "manual Dark mode applies immediately")
     expect(page.evaluate("localStorage.getItem('tona_theme')") == "dark", "dark preference persisted")
-    page.click("#settings-close")
+    _close_settings(page, env)
 
     page.reload(wait_until="networkidle")
     page.wait_for_selector("#app", state="visible", timeout=WAIT)
@@ -79,8 +86,10 @@ def test_theme_controls_and_views(env) -> None:
     if not env.phone:
         page.click("#canvas-toggle")
         page.wait_for_selector("#canvas-pane .widget", timeout=WAIT)
+        expect(page.get_attribute("#app", "data-rail") == "compact", "opening Canvas auto-collapses icon rail")
         _no_hscroll(page, "dark-chat-canvas")
-        page.click("#canvas-close")
+        page.click("#canvas-toggle")
+        expect(page.get_attribute("#app", "data-rail") == "expanded", "closing Canvas restores rail")
     else:
         _no_hscroll(page, "dark-chat")
         page.click("#back")
@@ -104,7 +113,8 @@ def test_theme_controls_and_views(env) -> None:
 
     # Switch to Light on a dark browser, verify persistence, then keyboard-reset to System
     page.emulate_media(color_scheme="dark")
-    page.click("#tab-chats")
+    if env.phone:
+        page.click("#tab-chats")
     _open_settings(page, env)
     page.click('#theme-seg [data-theme-opt="light"]')
     wait_until(lambda: _colors(page) == (LIGHT_BG, LIGHT_INK), "manual Light overrides dark browser")
@@ -114,7 +124,7 @@ def test_theme_controls_and_views(env) -> None:
         "ArrowLeft selects System",
     )
     wait_until(lambda: _colors(page) == (DARK_BG, DARK_INK), "System restores dark browser theme")
-    page.click("#settings-close")
+    _close_settings(page, env)
 
 
 THEME = [test_theme_switching, test_theme_controls_and_views]

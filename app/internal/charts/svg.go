@@ -28,22 +28,22 @@ type themeColors struct {
 func themeOf(name string) themeColors {
 	if strings.EqualFold(strings.TrimSpace(name), "dark") {
 		return themeColors{
-			bg:      "#181c23",
-			ink:     "#eef1f4",
-			soft:    "#9aa3ae",
-			muted:   "#86909c",
-			grid:    "#2a303c",
-			axis:    "#3f4857",
+			bg:      "#1c1d21",
+			ink:     "#e5e7eb",
+			soft:    "#9ea4b0",
+			muted:   "#707683",
+			grid:    "#282a30",
+			axis:    "#353840",
 			palette: DarkPalette,
 		}
 	}
 	return themeColors{
 		bg:      "#ffffff",
-		ink:     "#111214",
-		soft:    "#4a4e56",
-		muted:   "#7b808a",
-		grid:    "#e9e9ec",
-		axis:    "#d8d9de",
+		ink:     "#0f1419",
+		soft:    "#424b57",
+		muted:   "#5d6775",
+		grid:    "#e2e5ea",
+		axis:    "#cbd2dc",
 		palette: DefaultPalette,
 	}
 }
@@ -165,7 +165,7 @@ func RenderSVG(c Computed, opts RenderOptions) string {
 }
 
 func writeSVGHeader(sb *strings.Builder, c Computed, lay chartLayout, th themeColors) {
-	const font = `Schibsted Grotesk, system-ui, -apple-system, sans-serif`
+	const font = `IBM Plex Sans, system-ui, -apple-system, sans-serif`
 	fmt.Fprintf(sb,
 		`  <text x="24" y="34" font-family="%s" font-size="16" font-weight="600" fill="%s">%s</text>`+"\n",
 		font, th.ink, html.EscapeString(clipLabel(lay.title, 76)))
@@ -259,7 +259,7 @@ func writeSVGLine(sb *strings.Builder, c Computed, lay chartLayout, th themeColo
 func writeSVGHorizontalBar(sb *strings.Builder, c Computed, lay chartLayout, th themeColors) {
 	sc := computeScale(c.Series, true)
 	const mono = `JetBrains Mono, ui-monospace, monospace`
-	const font = `Schibsted Grotesk, system-ui, -apple-system, sans-serif`
+	const font = `IBM Plex Sans, system-ui, -apple-system, sans-serif`
 	for _, t := range sc.ticks {
 		tx := mapX(t, sc, lay)
 		fmt.Fprintf(sb,
@@ -318,7 +318,7 @@ func writeSVGYGrid(sb *strings.Builder, sc scale, lay chartLayout, th themeColor
 }
 
 func writeSVGXLabel(sb *strings.Builder, cat string, x, y float64, nCats int, th themeColors) {
-	const font = `Schibsted Grotesk, system-ui, -apple-system, sans-serif`
+	const font = `IBM Plex Sans, system-ui, -apple-system, sans-serif`
 	lbl := clipLabel(cat, 14)
 	if nCats > 8 {
 		fmt.Fprintf(sb,

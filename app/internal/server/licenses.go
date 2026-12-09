@@ -125,7 +125,7 @@ Go standard library & compiled Go modules (tona-app)
 ==============================================================================
 Embedded UI fonts
 ==============================================================================
-- Schibsted Grotesk (SIL Open Font License 1.1)
+- IBM Plex Sans (SIL Open Font License 1.1)
 - JetBrains Mono (SIL Open Font License 1.1)
 
 ==============================================================================
