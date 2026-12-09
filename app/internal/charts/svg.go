@@ -29,21 +29,21 @@ func themeOf(name string) themeColors {
 	if strings.EqualFold(strings.TrimSpace(name), "dark") {
 		return themeColors{
 			bg:      "#1c1d21",
-			ink:     "#e5e7eb",
-			soft:    "#9ea4b0",
-			muted:   "#707683",
+			ink:     "#e5e8ee",
+			soft:    "#c4cbd6",
+			muted:   "#a1abb9",
 			grid:    "#282a30",
-			axis:    "#353840",
+			axis:    "#393d48",
 			palette: DarkPalette,
 		}
 	}
 	return themeColors{
 		bg:      "#ffffff",
-		ink:     "#0f1419",
-		soft:    "#424b57",
-		muted:   "#5d6775",
-		grid:    "#e2e5ea",
-		axis:    "#cbd2dc",
+		ink:     "#0f1722",
+		soft:    "#394656",
+		muted:   "#505d6d",
+		grid:    "#e3e7ee",
+		axis:    "#cbd3de",
 		palette: DefaultPalette,
 	}
 }

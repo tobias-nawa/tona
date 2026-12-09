@@ -1,7 +1,7 @@
 /* Copyright the Tona contributors. */
 /* SPDX-License-Identifier: MIT */
-/* Tona Design System v2.1 (Ultra-Calm): self-hosted fonts, 4px/8px spatial scale, shape tiers,
-   perceptual 12-step Light Mode tokens, icon baselines, and button/control primitives. */
+/* Tona Design System v2.2 (Ultra-Calm Ocean-Navy): self-hosted fonts, 4px/8px spatial scale, shape tiers,
+   perceptual 12-step Light Mode tokens (WCAG 2.2 AA+), icon baselines, and button/control primitives. */
 
 @font-face {
   font-family: "IBM Plex Sans";
@@ -67,9 +67,10 @@
   --sheet-bg: #ffffff;
 
   /* Steps 3-5: Interactive UI fills */
-  --surface: #eef0f3;
-  --hover: #e6e9ef;
+  --surface: #eef1f5;
+  --hover: #e8ecf2;
   --active: #ffffff;
+  --active-soft: #eef2f7;
   --active-border: rgba(15, 23, 42, 0.06);
   --compose-bg: #ffffff;
   --card-bg: #ffffff;
@@ -83,34 +84,36 @@
   --line-strong: rgba(15, 23, 42, 0.13);
   --border-hover: rgba(15, 23, 42, 0.22);
 
-  /* Steps 9-10: Solid brand & semantic accents */
-  --petrol: #0b353a;
-  --petrol-hover: #0e4a50;
-  --petrol-dark: #072427;
-  --cta: #0b353a;
-  --cta-hover: #0e4a50;
+  /* Steps 9-10: Solid Ocean-Navy / Steel-Blue & semantic accents */
+  --petrol: #102a43;
+  --petrol-hover: #183b5c;
+  --petrol-dark: #0a1d30;
+  --cta: #102a43;
+  --cta-hover: #183b5c;
   --cta-ink: #ffffff;
-  --teal: #0b7a80;
-  --teal-soft: rgba(11, 122, 128, 0.09);
-  --teal-ring: rgba(11, 122, 128, 0.16);
-  --mark-bg: rgba(11, 122, 128, 0.14);
-  --neutral-cue: #0b7a80;
+  --teal: #1270a8;
+  --teal-soft: rgba(18, 112, 168, 0.10);
+  --teal-ring: rgba(18, 112, 168, 0.18);
+  --mark-bg: rgba(18, 112, 168, 0.14);
+  --neutral-cue: #1270a8;
   --danger: #be2620;
   --danger-bg: #be2620;
   --danger-hover: #9f1e19;
-  --danger-soft: rgba(190, 38, 32, 0.08);
+  --danger-soft: rgba(190, 38, 32, 0.09);
   --success: #1a6b42;
-  --success-soft: rgba(26, 107, 66, 0.09);
+  --success-soft: rgba(26, 107, 66, 0.10);
 
-  /* Steps 11-12: High-contrast ink */
-  --muted: #5d6775;
-  --ink-soft: #3d4652;
-  --nav-ink: #2b323c;
-  --ink-body: #1c222b;
-  --ink: #0f1419;
-  --code-ink: #1c222b;
-  --placeholder: #7a8494;
-  --dot-idle: #94a0b0;
+  /* Steps 11-12: High-contrast ink (WCAG 2.2 AA+ >= 4.5:1 on every surface) */
+  --faint: #5b6776;
+  --muted: #505d6d;
+  --ink-soft: #394656;
+  --ink-2: #394656;
+  --nav-ink: #273342;
+  --ink-body: #1b2431;
+  --ink: #0f1722;
+  --code-ink: #1b2431;
+  --placeholder: #5b6776;
+  --dot-idle: #6b7787;
 
   /* Elevation ladder (Surfaces over borders) */
   --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
@@ -127,13 +130,14 @@
   --shadow-tab: var(--shadow-sm);
   --toggle-thumb: #ffffff;
 
-  /* Brand lockup v2 Light fills */
-  --logo-dorsal: #0a6f75;
-  --logo-mid: #0b3438;
-  --logo-fin: #072427;
-  --logo-belly: #2c7b82;
-  --logo-eye: #34d399;
-  --logo-word: #0b3438;
+  /* Unified Ocean-Blue App-Icon Tuna lockup (identical fish across Light and Dark) */
+  --tuna-top: #38bdf8;
+  --tuna-mid: #22a6b3;
+  --tuna-fin: #177b88;
+  --tuna-belly: #f4fbff;
+  --tuna-eye: #0c1829;
+  --tuna-word: #102a43;
+  --tuna-shadow: drop-shadow(0 1.4px 2px rgba(10, 42, 68, 0.44)) drop-shadow(0 0.5px 0.7px rgba(10, 42, 68, 0.30));
 
   /* Typefaces */
   --font: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji";
@@ -154,6 +158,7 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 button, input, textarea, select { font: inherit; color: inherit; }
+input::placeholder, textarea::placeholder { color: var(--placeholder); opacity: 1; }
 button { cursor: pointer; }
 button:disabled { cursor: default; opacity: 0.42; }
 :focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
@@ -171,13 +176,14 @@ code {
 }
 pre code { background: none; padding: 0; color: inherit; border-radius: 0; }
 
-/* Brand lockup fills driven by theme tokens */
-.tuna-top { fill: var(--logo-dorsal); }
-.tuna-mid { fill: var(--logo-mid); }
-.tuna-fin { fill: var(--logo-fin); }
-.tuna-belly { fill: var(--logo-belly); }
-.tuna-eye { fill: var(--logo-eye); }
-.tuna-word { fill: var(--logo-word); }
+/* Unified Ocean-Blue Tuna brand lockup fills driven by theme tokens */
+.tuna-fish { filter: var(--tuna-shadow); }
+.tuna-top { fill: var(--tuna-top); }
+.tuna-mid { fill: var(--tuna-mid); }
+.tuna-fin { fill: var(--tuna-fin); }
+.tuna-belly { fill: var(--tuna-belly); }
+.tuna-eye { fill: var(--tuna-eye); }
+.tuna-word { fill: var(--tuna-word); }
 
 /* Crisp 1.5px monoline SVG icon baseline */
 .ic {
@@ -317,6 +323,6 @@ pre code { background: none; padding: 0; color: inherit; border-radius: 0; }
   max-width: 480px; margin: 14vh auto 0; padding: 0 var(--sp-6);
   display: grid; gap: var(--sp-3);
 }
-.signin-logo { height: 32px; width: auto; display: block; margin-bottom: var(--sp-2); }
+.signin-logo { height: 32px; width: auto; display: block; margin-bottom: var(--sp-2); overflow: visible; }
 .signin h1 { margin: 0; font-size: 26px; font-weight: 600; letter-spacing: -0.025em; }
 .signin p { margin: 0; color: var(--ink-soft); }

@@ -1,33 +1,33 @@
 /* Copyright the Tona contributors. */
 /* SPDX-License-Identifier: MIT */
-/* Knowledge Graph view: v2.1 flush 12px sheet, dot-grid SVG canvas, Nordic Matte Graphite dark tokens (#113). */
+/* Knowledge Graph view: v2.2 flush 12px sheet, dot-grid SVG canvas, Ocean-Navy & Steel-Blue tokens (#113). */
 
 :root {
   --kg-grid-dot: rgba(15, 23, 42, 0.12);
   --kg-guide: rgba(15, 23, 42, 0.08);
   --kg-edge: rgba(15, 23, 42, 0.16);
-  --kg-edge-hist: #7a8494;
+  --kg-edge-hist: #5b6776;
   --kg-node-bg: #ffffff;
-  --kg-mod-bg: #eef0f3;
-  --kg-kind-decision: #0b353a;
-  --kg-kind-rule: #0b7a80;
-  --kg-kind-goal: #256388;
-  --kg-kind-task: #516c7d;
-  --kg-kind-fact: #5d6775;
+  --kg-mod-bg: #eef1f5;
+  --kg-kind-decision: #102a43;
+  --kg-kind-rule: #1270a8;
+  --kg-kind-goal: #2d5f8b;
+  --kg-kind-task: #3e596d;
+  --kg-kind-fact: #505d6d;
 }
 
 :root[data-theme="dark"] {
   --kg-grid-dot: rgba(255, 255, 255, 0.09);
   --kg-guide: rgba(255, 255, 255, 0.06);
   --kg-edge: rgba(255, 255, 255, 0.14);
-  --kg-edge-hist: #707683;
+  --kg-edge-hist: #909aad;
   --kg-node-bg: #222429;
-  --kg-mod-bg: #25272c;
-  --kg-kind-decision: #5fa8ad;
-  --kg-kind-rule: #7ab4b8;
-  --kg-kind-goal: #8d98aa;
-  --kg-kind-task: #6fb28f;
-  --kg-kind-fact: #9ea4b0;
+  --kg-mod-bg: #25272d;
+  --kg-kind-decision: #64a8d8;
+  --kg-kind-rule: #84bde3;
+  --kg-kind-goal: #a1abb9;
+  --kg-kind-task: #63b389;
+  --kg-kind-fact: #c4cbd6;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -35,14 +35,14 @@
     --kg-grid-dot: rgba(255, 255, 255, 0.09);
     --kg-guide: rgba(255, 255, 255, 0.06);
     --kg-edge: rgba(255, 255, 255, 0.14);
-    --kg-edge-hist: #707683;
+    --kg-edge-hist: #909aad;
     --kg-node-bg: #222429;
-    --kg-mod-bg: #25272c;
-    --kg-kind-decision: #5fa8ad;
-    --kg-kind-rule: #7ab4b8;
-    --kg-kind-goal: #8d98aa;
-    --kg-kind-task: #6fb28f;
-    --kg-kind-fact: #9ea4b0;
+    --kg-mod-bg: #25272d;
+    --kg-kind-decision: #64a8d8;
+    --kg-kind-rule: #84bde3;
+    --kg-kind-goal: #a1abb9;
+    --kg-kind-task: #63b389;
+    --kg-kind-fact: #c4cbd6;
   }
 }
 

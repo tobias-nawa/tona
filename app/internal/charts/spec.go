@@ -33,24 +33,24 @@ const (
 	MaxFilters    = 8
 )
 
-// DefaultPalette matches app/web/tokens.css (Deep Petrol, Ocean Teal, and calm maritime neutrals).
+// DefaultPalette matches app/web/tokens.css (Ocean Navy, Steel Blue, and calm maritime slate).
 var DefaultPalette = []string{
-	"#0b353a",
-	"#0b7a80",
-	"#256388",
+	"#102a43",
+	"#1270a8",
+	"#2d5f8b",
 	"#516c7d",
-	"#1a5a62",
+	"#1c4e73",
 	"#64748b",
 }
 
-// DarkPalette harmonizes with app/web/dark.css (Nordic Matte Graphite: Sea-Glass Teal + cool slate).
+// DarkPalette harmonizes with app/web/dark.css (Nordic Matte Graphite: Steel Sky + cool slate).
 var DarkPalette = []string{
-	"#5fa8ad",
+	"#64a8d8",
 	"#8d98aa",
-	"#4b828e",
-	"#6b7687",
-	"#7ab4b8",
-	"#a7b0be",
+	"#4a85b0",
+	"#768396",
+	"#84bde3",
+	"#a7b3c4",
 }
 
 var hexColorPattern = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
@@ -102,7 +102,7 @@ func ValidKind(k string) bool {
 	return k == KindBar || k == KindLine || k == KindHorizontalBar
 }
 
-// ValidColor reports whether c is a 6-digit hex color such as "#0e7c7b".
+// ValidColor reports whether c is a 6-digit hex color such as "#1270a8".
 func ValidColor(c string) bool {
 	return hexColorPattern.MatchString(strings.TrimSpace(c))
 }

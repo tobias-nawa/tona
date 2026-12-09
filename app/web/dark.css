@@ -1,7 +1,7 @@
 /* Copyright the Tona contributors. */
 /* SPDX-License-Identifier: MIT */
-/* Nordic Matte Graphite Dark Mode: warm-neutral matte charcoal (#141518 shell / #1c1d21 sheets)
-   paired with Deep Nordic Petrol (#1f6266) and Sea-Glass Teal (#5fa8ad), zero electric neon. */
+/* Nordic Matte Graphite Dark Mode: warm-neutral matte charcoal (#141518 shell / #1c1d21 sheets / #25272d surface)
+   paired with Ocean Navy (#1d557a) and calm desaturated Steel Sky (#64a8d8), WCAG 2.2 AA+ verified. */
 
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -10,13 +10,14 @@
   --pane: #141518;
   --canvas: #1c1d21;
   --sheet-bg: #1c1d21;
-  --surface: #25272c;
+  --surface: #25272d;
   --hover: #2c2f36;
-  --active: #2a2d34;
+  --active: #262932;
+  --active-soft: #232730;
   --active-border: rgba(255, 255, 255, 0.05);
   --compose-bg: #222429;
   --card-bg: #1c1d21;
-  --input-bg: #25272c;
+  --input-bg: #25272d;
   --dialog-bg: #222429;
   --code-bg: #18191d;
   --seg-active: #2a2d34;
@@ -25,32 +26,34 @@
   --line-strong: rgba(255, 255, 255, 0.11);
   --border-hover: rgba(255, 255, 255, 0.18);
 
-  --petrol: #5fa8ad;
-  --petrol-hover: #73b7bc;
-  --petrol-dark: #33747a;
-  --cta: #1f6266;
-  --cta-hover: #27757a;
-  --cta-ink: #f4f7f7;
-  --teal: #5fa8ad;
-  --teal-soft: rgba(95, 168, 173, 0.12);
-  --teal-ring: rgba(95, 168, 173, 0.22);
-  --mark-bg: rgba(95, 168, 173, 0.18);
-  --neutral-cue: #b4bac6;
-  --danger: #d97770;
+  --petrol: #64a8d8;
+  --petrol-hover: #7bb6e0;
+  --petrol-dark: #1d557a;
+  --cta: #1d557a;
+  --cta-hover: #256894;
+  --cta-ink: #f3f7fa;
+  --teal: #64a8d8;
+  --teal-soft: rgba(100, 168, 216, 0.14);
+  --teal-ring: rgba(100, 168, 216, 0.24);
+  --mark-bg: rgba(100, 168, 216, 0.20);
+  --neutral-cue: #b8c0cc;
+  --danger: #e87a75;
   --danger-bg: #a83c36;
   --danger-hover: #bd4740;
-  --danger-soft: rgba(217, 119, 112, 0.13);
-  --success: #6fb28f;
-  --success-soft: rgba(111, 178, 143, 0.13);
+  --danger-soft: rgba(232, 122, 117, 0.14);
+  --success: #63b389;
+  --success-soft: rgba(99, 179, 137, 0.14);
 
-  --muted: #707683;
-  --ink-soft: #9ea4b0;
-  --nav-ink: #c6cbd4;
-  --ink-body: #d5d8df;
-  --ink: #e5e7eb;
-  --code-ink: #d5d8df;
-  --placeholder: #686e7a;
-  --dot-idle: #5d6370;
+  --faint: #909aad;
+  --muted: #a1abb9;
+  --ink-soft: #c4cbd6;
+  --ink-2: #c4cbd6;
+  --nav-ink: #ccd2dc;
+  --ink-body: #d6dbe3;
+  --ink: #e5e8ee;
+  --code-ink: #d6dbe3;
+  --placeholder: #909aad;
+  --dot-idle: #7c8594;
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.26);
   --shadow-md: 0 2px 8px rgba(0, 0, 0, 0.30), 0 1px 2px rgba(0, 0, 0, 0.20);
@@ -64,15 +67,16 @@
   --shadow-dialog: 0 0 0 1px rgba(255, 255, 255, 0.09), 0 24px 64px rgba(0, 0, 0, 0.56);
   --shadow-overlay: -12px 0 36px rgba(0, 0, 0, 0.48);
   --shadow-tab: var(--seg-shadow);
-  --toggle-thumb: #e5e7eb;
+  --toggle-thumb: #e5e8ee;
 
-  /* Calm Nordic Matte Graphite Tuna lockup */
-  --logo-dorsal: #5fa8ad;
-  --logo-mid: #33747a;
-  --logo-fin: #235257;
-  --logo-belly: #a7d1d4;
-  --logo-eye: #8de2c8;
-  --logo-word: #e5e7eb;
+  /* Unified Ocean-Blue App-Icon Tuna lockup with subtle rim highlight and grounding shadow */
+  --tuna-top: #38bdf8;
+  --tuna-mid: #22a6b3;
+  --tuna-fin: #177b88;
+  --tuna-belly: #eef8fb;
+  --tuna-eye: #0c1829;
+  --tuna-word: #f1f5f9;
+  --tuna-shadow: drop-shadow(0 0 3px rgba(145, 205, 245, 0.28)) drop-shadow(0 1.5px 1.8px rgba(2, 7, 16, 0.68));
 }
 
 @media (prefers-color-scheme: dark) {
@@ -83,13 +87,14 @@
     --pane: #141518;
     --canvas: #1c1d21;
     --sheet-bg: #1c1d21;
-    --surface: #25272c;
+    --surface: #25272d;
     --hover: #2c2f36;
-    --active: #2a2d34;
+    --active: #262932;
+    --active-soft: #232730;
     --active-border: rgba(255, 255, 255, 0.05);
     --compose-bg: #222429;
     --card-bg: #1c1d21;
-    --input-bg: #25272c;
+    --input-bg: #25272d;
     --dialog-bg: #222429;
     --code-bg: #18191d;
     --seg-active: #2a2d34;
@@ -98,32 +103,34 @@
     --line-strong: rgba(255, 255, 255, 0.11);
     --border-hover: rgba(255, 255, 255, 0.18);
 
-    --petrol: #5fa8ad;
-    --petrol-hover: #73b7bc;
-    --petrol-dark: #33747a;
-    --cta: #1f6266;
-    --cta-hover: #27757a;
-    --cta-ink: #f4f7f7;
-    --teal: #5fa8ad;
-    --teal-soft: rgba(95, 168, 173, 0.12);
-    --teal-ring: rgba(95, 168, 173, 0.22);
-    --mark-bg: rgba(95, 168, 173, 0.18);
-    --neutral-cue: #b4bac6;
-    --danger: #d97770;
+    --petrol: #64a8d8;
+    --petrol-hover: #7bb6e0;
+    --petrol-dark: #1d557a;
+    --cta: #1d557a;
+    --cta-hover: #256894;
+    --cta-ink: #f3f7fa;
+    --teal: #64a8d8;
+    --teal-soft: rgba(100, 168, 216, 0.14);
+    --teal-ring: rgba(100, 168, 216, 0.24);
+    --mark-bg: rgba(100, 168, 216, 0.20);
+    --neutral-cue: #b8c0cc;
+    --danger: #e87a75;
     --danger-bg: #a83c36;
     --danger-hover: #bd4740;
-    --danger-soft: rgba(217, 119, 112, 0.13);
-    --success: #6fb28f;
-    --success-soft: rgba(111, 178, 143, 0.13);
+    --danger-soft: rgba(232, 122, 117, 0.14);
+    --success: #63b389;
+    --success-soft: rgba(99, 179, 137, 0.14);
 
-    --muted: #707683;
-    --ink-soft: #9ea4b0;
-    --nav-ink: #c6cbd4;
-    --ink-body: #d5d8df;
-    --ink: #e5e7eb;
-    --code-ink: #d5d8df;
-    --placeholder: #686e7a;
-    --dot-idle: #5d6370;
+    --faint: #909aad;
+    --muted: #a1abb9;
+    --ink-soft: #c4cbd6;
+    --ink-2: #c4cbd6;
+    --nav-ink: #ccd2dc;
+    --ink-body: #d6dbe3;
+    --ink: #e5e8ee;
+    --code-ink: #d6dbe3;
+    --placeholder: #909aad;
+    --dot-idle: #7c8594;
 
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.26);
     --shadow-md: 0 2px 8px rgba(0, 0, 0, 0.30), 0 1px 2px rgba(0, 0, 0, 0.20);
@@ -137,18 +144,19 @@
     --shadow-dialog: 0 0 0 1px rgba(255, 255, 255, 0.09), 0 24px 64px rgba(0, 0, 0, 0.56);
     --shadow-overlay: -12px 0 36px rgba(0, 0, 0, 0.48);
     --shadow-tab: var(--seg-shadow);
-    --toggle-thumb: #e5e7eb;
+    --toggle-thumb: #e5e8ee;
 
-    --logo-dorsal: #5fa8ad;
-    --logo-mid: #33747a;
-    --logo-fin: #235257;
-    --logo-belly: #a7d1d4;
-    --logo-eye: #8de2c8;
-    --logo-word: #e5e7eb;
+    --tuna-top: #38bdf8;
+    --tuna-mid: #22a6b3;
+    --tuna-fin: #177b88;
+    --tuna-belly: #eef8fb;
+    --tuna-eye: #0c1829;
+    --tuna-word: #f1f5f9;
+    --tuna-shadow: drop-shadow(0 0 3px rgba(145, 205, 245, 0.28)) drop-shadow(0 1.5px 1.8px rgba(2, 7, 16, 0.68));
   }
 }
 
-/* Dark Restraint Rule: +, checkmarks, counts, active nav icons, and Calc = stay calm neutral (#b4bac6) */
+/* Dark Restraint Rule: +, checkmarks, counts, active nav icons, and Calc = stay calm neutral (#b8c0cc) */
 :root[data-theme="dark"] .nav-row.nav-new,
 :root[data-theme="dark"] .nav-row.nav-new .ic,
 :root[data-theme="dark"] .sched-count,
@@ -160,11 +168,13 @@
 :root[data-theme="dark"] .sheet-subpane { background: rgba(255, 255, 255, 0.015); }
 :root[data-theme="dark"] .ghost,
 :root[data-theme="dark"] .btn-secondary,
-:root[data-theme="dark"] .doc-btn,
+:root[data-theme="dark"] .doc-btn:not(.primary),
+:root[data-theme="dark"] .doc-row-actions .doc-btn.primary,
 :root[data-theme="dark"] .doc-add-btn { background: var(--surface); }
 :root[data-theme="dark"] .ghost:hover:not(:disabled),
 :root[data-theme="dark"] .btn-secondary:hover:not(:disabled),
-:root[data-theme="dark"] .doc-btn:hover:not(:disabled),
+:root[data-theme="dark"] .doc-btn:not(.primary):hover:not(:disabled),
+:root[data-theme="dark"] .doc-row-actions .doc-btn.primary:hover:not(:disabled),
 :root[data-theme="dark"] .doc-add-btn:hover { background: var(--hover); }
 :root[data-theme="dark"] .toggle-track { background: rgba(255, 255, 255, 0.18); }
 :root[data-theme="dark"] .toggle[aria-checked="true"] .toggle-track { background: var(--cta); }
@@ -181,11 +191,13 @@
   :root:not([data-theme="light"]) .sheet-subpane { background: rgba(255, 255, 255, 0.015); }
   :root:not([data-theme="light"]) .ghost,
   :root:not([data-theme="light"]) .btn-secondary,
-  :root:not([data-theme="light"]) .doc-btn,
+  :root:not([data-theme="light"]) .doc-btn:not(.primary),
+  :root:not([data-theme="light"]) .doc-row-actions .doc-btn.primary,
   :root:not([data-theme="light"]) .doc-add-btn { background: var(--surface); }
   :root:not([data-theme="light"]) .ghost:hover:not(:disabled),
   :root:not([data-theme="light"]) .btn-secondary:hover:not(:disabled),
-  :root:not([data-theme="light"]) .doc-btn:hover:not(:disabled),
+  :root:not([data-theme="light"]) .doc-btn:not(.primary):hover:not(:disabled),
+  :root:not([data-theme="light"]) .doc-row-actions .doc-btn.primary:hover:not(:disabled),
   :root:not([data-theme="light"]) .doc-add-btn:hover { background: var(--hover); }
   :root:not([data-theme="light"]) .toggle-track { background: rgba(255, 255, 255, 0.18); }
   :root:not([data-theme="light"]) .toggle[aria-checked="true"] .toggle-track { background: var(--cta); }

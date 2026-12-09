@@ -3,37 +3,23 @@
 /* Folder batch jobs: flat hairline list rows, slide-over drawer form, 3-sample flat preview, zero nested cards (#61). */
 
 :root {
-  --bj-ok-ink: #1a6b42;
-  --bj-ok-bg: rgba(26, 107, 66, 0.09);
-  --bj-warn-ink: #7d3e1e;
-  --bj-warn-bg: rgba(125, 62, 30, 0.09);
-  --bj-err-ink: #be2620;
-  --bj-err-bg: rgba(190, 38, 32, 0.09);
-  --bj-run-ink: #0b353a;
-  --bj-run-bg: rgba(11, 122, 128, 0.09);
+  --bj-ok-ink: var(--success);
+  --bj-ok-bg: var(--success-soft);
+  --bj-warn-ink: var(--teal);
+  --bj-warn-bg: var(--teal-soft);
+  --bj-err-ink: var(--danger);
+  --bj-err-bg: var(--danger-soft);
+  --bj-run-ink: var(--petrol);
+  --bj-run-bg: var(--teal-soft);
 }
 
 :root[data-theme="dark"] {
-  --bj-ok-ink: #6fb28f;
-  --bj-ok-bg: rgba(111, 178, 143, 0.13);
-  --bj-warn-ink: #cca378;
-  --bj-warn-bg: rgba(204, 163, 120, 0.14);
-  --bj-err-ink: #d97770;
-  --bj-err-bg: rgba(217, 119, 112, 0.13);
-  --bj-run-ink: #7ab4b8;
-  --bj-run-bg: rgba(95, 168, 173, 0.14);
+  --bj-run-ink: #84bde3;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bj-ok-ink: #6fb28f;
-    --bj-ok-bg: rgba(111, 178, 143, 0.13);
-    --bj-warn-ink: #cca378;
-    --bj-warn-bg: rgba(204, 163, 120, 0.14);
-    --bj-err-ink: #d97770;
-    --bj-err-bg: rgba(217, 119, 112, 0.13);
-    --bj-run-ink: #7ab4b8;
-    --bj-run-bg: rgba(95, 168, 173, 0.14);
+    --bj-run-ink: #84bde3;
   }
 }
 

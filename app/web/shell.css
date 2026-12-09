@@ -21,7 +21,7 @@
   display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-1);
   min-width: 0; position: relative;
 }
-.brand-logo { height: 25px; width: auto; display: block; flex: none; }
+.brand-logo { height: 26px; width: auto; display: block; flex: none; overflow: visible; }
 .app-shell:not([data-section="chats"]) .topbar-chat-only { display: none; }
 
 /* Borderless soft-surface Canvas toggle in topbar */
@@ -101,8 +101,8 @@
 
 .nav-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav-kbd {
-  font-family: var(--mono); font-size: 10.5px; color: var(--muted);
-  opacity: 0.78; flex: none; border: 0; padding: 0; margin: 0; background: none;
+  font-family: var(--mono); font-size: 10.5px; color: var(--faint);
+  flex: none; border: 0; padding: 0; margin: 0; background: none;
 }
 .sched-count, .sched-count-phone {
   font-family: var(--mono); font-size: 11.5px; font-variant-numeric: tabular-nums;
