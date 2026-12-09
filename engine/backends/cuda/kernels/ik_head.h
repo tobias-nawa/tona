@@ -78,8 +78,12 @@ static __global__ void k_ik_softcap(float* logits, const float* raw, int width, 
     const int64_t i = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= (int64_t)n_tok * width) return;
     const int row = (int)(i / width), col = (int)(i % width);
-    const float x = raw ? (col < real ? raw[(int64_t)row * real + col] : 0.0f) : logits[i];
-    logits[i] = col >= real ? -INFINITY : (cap != 0.0f ? cap * tanhf(x / cap) : x);
+    if (col >= real) {
+        logits[i] = -INFINITY;
+        return;
+    }
+    const float x = raw ? raw[(int64_t)row * real + col] : logits[i];
+    logits[i] = cap != 0.0f ? cap * tanhf(x / cap) : x;
 }
 
 inline void launch_ik_rmsnorm(const IkNormArgs& a, cudaStream_t s) { k_ik_rmsnorm<<<a.n_tok, 256, 0, s>>>(a); }
