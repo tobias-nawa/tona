@@ -60,7 +60,7 @@ def test_note_edit(env: Env) -> None:
 def test_note_history(env: Env) -> None:
     page = open_reading_list(env)
     page.click("#note-versions-open")
-    page.wait_for_selector("#note-versions-dialog[open]", timeout=WAIT)
+    page.wait_for_selector("#note-history-bar:not([hidden])", timeout=WAIT)
     settle()
     env.shot(page, "note-history")
 

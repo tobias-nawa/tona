@@ -10,7 +10,8 @@ import { attachDropZone, attachFilesToNote } from "./drop-overlay.js";
 import { renderMarkdown } from "./markdown.js";
 import { NotesChat } from "./notes-chat.js";
 import { askDirty, askName, confirmDelete } from "./notes-dialogs.js";
-import { flatten, journalNodes, linkRow, pathLine, searchNodes, treeNodes, versionNodes } from "./notes-view.js";
+import { NotesHistory } from "./notes-history.js";
+import { flatten, journalNodes, linkRow, pathLine, searchNodes, treeNodes } from "./notes-view.js";
 import { syncScopeButton } from "./scope.js";
 
 const $ = (id) => document.getElementById(id);
@@ -27,6 +28,18 @@ export class Notes {
     this.collapsed = new Set();
     this.links = new Map();
     this.chat = new NotesChat({ page: () => (this.page ? this.page.path : ""), changed: () => this.afterModel(), screen });
+    this.versionHistory = new NotesHistory({
+      settle: () => this.settle(),
+      refreshVersions: () => this.versions(),
+      exitEdit: () => {
+        this.editing = false;
+        this.mode();
+      },
+      renderSnapshot: (text) => this.renderPageView(text),
+      onRestore: (v) => this.restoreVersion(v),
+      onExit: () => this.page && this.renderPageView(this.page.text),
+      onError: (err) => this.fail(err),
+    });
     this.wire();
   }
 
@@ -45,10 +58,9 @@ export class Notes {
     $("note-undo").addEventListener("click", () => this.undo());
     $("note-history").addEventListener("click", () => this.history());
     $("note-history-close").addEventListener("click", () => $("note-history-dialog").close());
-    $("note-versions-open").addEventListener("click", () => this.openVersions());
-    $("note-versions-close").addEventListener("click", () => $("note-versions-dialog").close());
+    $("note-versions-open").addEventListener("click", () => this.versionHistory.toggle());
     $("note-back").addEventListener("click", async () => (await this.settle()) && this.screen("notes"));
-    $("note-vback").addEventListener("click", () => this.render());
+    this.versionHistory.wire();
     const editor = $("note-editor");
     editor.addEventListener("input", () => this.edited());
     editor.addEventListener("keydown", (ev) => {
@@ -208,6 +220,7 @@ export class Notes {
 
   // clear shows the empty state, after the open page is gone.
   clear() {
+    this.versionHistory.reset();
     this.page = null;
     this.dirty = false;
     this.editing = false;
@@ -216,22 +229,26 @@ export class Notes {
     this.drawTree();
   }
 
+  renderPageView(text) {
+    $("note-view").replaceChildren(
+      renderMarkdown(text, this.links, (path) => this.open(path), (id, name) => this.downloadSource(id, name)),
+    );
+  }
+
   // render shows the page, rendered, or the editor when editing.
   render() {
     const p = this.page;
+    this.versionHistory.close(false);
     $("note-empty").hidden = true;
     $("note-body").hidden = false;
     $("note-title").textContent = p.name;
     $("note-path-text").textContent = pathLine(p.path);
     syncScopeButton("note-scope", "note-scope-label", p.scope === "local", "note");
-    $("note-vbanner").hidden = true;
     $("note-mark").hidden = !p.edit;
     $("note-mark-text").textContent = p.edit ? `Changed by tona: ${p.edit.label}` : "";
     this.links = new Map(p.links.map((l) => [l.raw, l]));
     $("note-editor").value = p.text;
-    $("note-view").replaceChildren(
-      renderMarkdown(p.text, this.links, (path) => this.open(path), (id, name) => this.downloadSource(id, name)),
-    );
+    this.renderPageView(p.text);
     this.rows();
     this.mode();
   }
@@ -275,6 +292,7 @@ export class Notes {
   }
 
   edit() {
+    this.versionHistory.close(false);
     this.editing = true;
     this.mode();
     $("note-editor").focus();
@@ -312,50 +330,29 @@ export class Notes {
   }
 
   async versions() {
+    if (!this.page) {
+      return;
+    }
     const path = this.page.path;
     try {
       const { versions } = await api.versions(path);
       if (this.page && this.page.path === path) {
-        $("note-versions-count").textContent = `${versions.length} version${versions.length === 1 ? "" : "s"}`;
-        $("note-versions").replaceChildren(
-          ...versionNodes(versions, { view: (v) => this.viewVersion(v), restore: (v) => this.restoreVersion(v) }),
-        );
+        this.versionHistory.setVersions(path, versions);
       }
     } catch (err) {
       this.fail(err);
     }
   }
 
-  openVersions() {
-    $("note-versions-dialog").showModal();
-  }
-
-  async viewVersion(v) {
-    if (!(await this.settle())) {
-      return;
-    }
-    try {
-      const { text } = await api.version(this.page.path, v.id);
-      this.editing = false;
-      this.mode();
-      $("note-view").replaceChildren(renderMarkdown(text, this.links, (path) => this.open(path)));
-      $("note-vbanner-text").textContent = `Version from ${new Date(v.time).toLocaleString()}. Not saved as the page.`;
-      $("note-vbanner").hidden = false;
-      $("note-versions-dialog").close();
-    } catch (err) {
-      this.fail(err);
-    }
-  }
-
   async restoreVersion(v) {
-    if (!(await this.settle())) {
+    if (!this.page || !(await this.settle())) {
       return;
     }
     try {
       this.page = await api.restore(this.page.path, v.id);
-      $("note-versions-dialog").close();
+      this.versionHistory.close(false);
       this.render();
-      this.versions();
+      await this.versions();
     } catch (err) {
       this.fail(err);
     }
