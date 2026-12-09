@@ -24,6 +24,7 @@ bool is_cmd_safe_char(char c) {
 }
 
 #ifndef _WIN32
+#ifndef __APPLE__
 bool env_non_empty(const char* name) {
     const char* v = std::getenv(name);
     return v != nullptr && v[0] != '\0';
@@ -35,6 +36,7 @@ std::string find_cmd_exe() {
     if (::access(kWinCmd, X_OK) == 0) return kWinCmd;
     return {};
 }
+#endif
 
 BrowserEnv probe_browser_env() {
     BrowserEnv env;
