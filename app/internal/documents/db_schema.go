@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS documents (
 	tags_json TEXT NOT NULL DEFAULT '[]',
 	uncertain_json TEXT NOT NULL DEFAULT '[]',
 	pages_json TEXT NOT NULL DEFAULT '[]',
+	page_count INTEGER NOT NULL DEFAULT 0,
 	structured_json TEXT NOT NULL DEFAULT '{}',
 	scope TEXT NOT NULL DEFAULT 'shared',
 	scope_owner TEXT NOT NULL DEFAULT '',
@@ -152,6 +153,7 @@ func ensureDocumentColumns(db *sql.DB) error {
 		{"duplicate_kind", "TEXT NOT NULL DEFAULT ''"},
 		{"duplicate_score", "REAL NOT NULL DEFAULT 0"},
 		{"text_simhash", "TEXT NOT NULL DEFAULT ''"},
+		{"page_count", "INTEGER NOT NULL DEFAULT 0"},
 		{"structured_json", "TEXT NOT NULL DEFAULT '{}'"},
 		{"scope", "TEXT NOT NULL DEFAULT 'shared'"},
 		{"scope_owner", "TEXT NOT NULL DEFAULT ''"},
@@ -202,13 +204,13 @@ func (s *Store) insertDoc(d Document) error {
 		title, sender, doc_type, folder, summary, doc_date, amount, currency, deadline, deadline_calc,
 		line_sum_error, ocr_status, paired_file,
 		duplicate_of, duplicate_kind, duplicate_score, text_simhash,
-		tags_json, uncertain_json, pages_json, structured_json, scope, scope_owner, version, created_at, updated_at
-	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		tags_json, uncertain_json, pages_json, page_count, structured_json, scope, scope_owner, version, created_at, updated_at
+	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		d.ID, d.State, d.ErrorReason, d.OrigName, d.RelPath, d.SHA256, d.SizeBytes, d.Mime,
 		d.Title, d.Sender, d.DocType, d.Folder, d.Summary, d.DocDate, d.Amount, d.Currency, d.Deadline, d.DeadlineCalc,
 		d.LineSumError, d.OCRStatus, d.PairedFile,
 		d.DuplicateOf, d.DuplicateKind, d.DuplicateScore, d.textSimHash,
-		tags, uncert, pages, structJSON, scope, d.ScopeOwner, d.Version, d.CreatedAt, d.UpdatedAt)
+		tags, uncert, pages, d.PageCount, structJSON, scope, d.ScopeOwner, d.Version, d.CreatedAt, d.UpdatedAt)
 	return err
 }
 
@@ -225,12 +227,12 @@ func saveDocExec(ex dbExecer, d Document) error {
 		amount=?, currency=?, deadline=?, deadline_calc=?,
 		line_sum_error=?, ocr_status=?, paired_file=?,
 		duplicate_of=?, duplicate_kind=?, duplicate_score=?, text_simhash=?,
-		tags_json=?, uncertain_json=?, pages_json=?, structured_json=?, scope=?, scope_owner=?, version=?, updated_at=? WHERE id=?`,
+		tags_json=?, uncertain_json=?, pages_json=?, page_count=?, structured_json=?, scope=?, scope_owner=?, version=?, updated_at=? WHERE id=?`,
 		d.State, d.ErrorReason, d.RelPath, d.Title, d.Sender, d.DocType, d.Folder, d.Summary, d.DocDate,
 		d.Amount, d.Currency, d.Deadline, d.DeadlineCalc,
 		d.LineSumError, d.OCRStatus, d.PairedFile,
 		d.DuplicateOf, d.DuplicateKind, d.DuplicateScore, d.textSimHash,
-		tags, uncert, pages, structJSON, scope, d.ScopeOwner, d.Version, d.UpdatedAt, d.ID)
+		tags, uncert, pages, d.PageCount, structJSON, scope, d.ScopeOwner, d.Version, d.UpdatedAt, d.ID)
 	if err != nil {
 		return err
 	}

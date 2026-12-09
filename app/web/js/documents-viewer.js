@@ -1,0 +1,459 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// Visual Page-1 Preview card and full-viewport Built-In Document Viewer (PDF pages, images, and formatted reader).
+// Strict CSP: zero inline styles, zero innerHTML; all DOM nodes built with createElement and textContent.
+import { docsApi } from "./api.js";
+import { el, formatFolderLabel } from "./documents-meta.js";
+
+const $ = (id) => document.getElementById(id);
+const ZOOM_STEPS = [75, 100, 125, 150, 175, 200];
+const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "webp"]);
+const KV_RE = /^([A-Za-z][A-Za-z0-9 _-]{1,24}):\s+(.+)$/;
+
+export class DocumentsViewer {
+  constructor(cb) {
+    this.cb = cb; // { onNotice(msg) }
+    this.doc = null;
+    this.page = 1;
+    this.zoom = 100;
+    this.mode = "reader"; // "pdf" | "image" | "reader"
+    this.returnFocus = null;
+    this.wire();
+  }
+
+  wire() {
+    $("doc-vw-close")?.addEventListener("click", () => this.close());
+    $("doc-viewer-modal")?.addEventListener("click", (ev) => {
+      if (ev.target === $("doc-viewer-modal")) this.close();
+    });
+    $("doc-vw-prev")?.addEventListener("click", () => this.stepPage(-1));
+    $("doc-vw-next")?.addEventListener("click", () => this.stepPage(1));
+    $("doc-vw-zoom-out")?.addEventListener("click", () => this.stepZoom(-1));
+    $("doc-vw-zoom-in")?.addEventListener("click", () => this.stepZoom(1));
+    $("doc-vw-zoom-fit")?.addEventListener("click", () => this.setZoom(100));
+    $("doc-vw-download")?.addEventListener("click", () => this.download(this.doc));
+    document.addEventListener("keydown", (ev) => this.onKeydown(ev));
+  }
+
+  isOpen() {
+    const modal = $("doc-viewer-modal");
+    return Boolean(modal && !modal.hidden);
+  }
+
+  renderPreview(doc) {
+    const wrap = $("doc-preview-wrap");
+    if (!wrap || !doc) return;
+    const imgWrap = $("doc-preview-img-wrap");
+    const img = $("doc-preview-img");
+    const paper = $("doc-preview-paper");
+    const meta = $("doc-preview-meta");
+
+    meta.textContent = previewMetaLabel(doc);
+    renderPaperCard(paper, doc, 1, true);
+
+    if (doc.has_preview && doc.state !== "failed") {
+      const targetId = doc.id;
+      img.onload = () => {
+        if (img.dataset.docId !== targetId) return;
+        imgWrap.hidden = false;
+        paper.hidden = true;
+      };
+      img.onerror = () => {
+        if (img.dataset.docId !== targetId) return;
+        imgWrap.hidden = true;
+        paper.hidden = false;
+      };
+      imgWrap.hidden = false;
+      paper.hidden = true;
+      img.dataset.docId = targetId;
+      img.alt = `${doc.title || doc.orig_name} — Page 1 preview`;
+      img.src = docsApi.previewUrl(doc.id);
+      return;
+    }
+
+    img.dataset.docId = "";
+    img.removeAttribute("src");
+    imgWrap.hidden = true;
+    paper.hidden = false;
+  }
+
+  open(doc, initialPage = 1) {
+    if (!doc) return;
+    this.doc = doc;
+    this.returnFocus = document.activeElement;
+    this.zoom = 100;
+    this.mode = viewerModeFor(doc);
+    this.page = clampPage(initialPage, totalPagesOf(doc));
+
+    $("doc-vw-title").textContent = doc.title || doc.orig_name;
+    $("doc-vw-folder").textContent = `${formatFolderLabel(doc.folder)} · ${doc.orig_name}`;
+    $("doc-vw-badge").textContent = docExtLabel(doc);
+    $("doc-viewer-modal").hidden = false;
+    this.renderViewer();
+    $("doc-vw-close")?.focus();
+  }
+
+  close() {
+    const modal = $("doc-viewer-modal");
+    if (!modal || modal.hidden) return;
+    modal.hidden = true;
+    const prev = this.returnFocus;
+    this.returnFocus = null;
+    if (prev && typeof prev.focus === "function") prev.focus();
+  }
+
+  stepPage(delta) {
+    if (!this.doc) return;
+    const total = totalPagesOf(this.doc);
+    const next = clampPage(this.page + delta, total);
+    if (next === this.page) return;
+    this.page = next;
+    this.renderViewer();
+  }
+
+  stepZoom(delta) {
+    const idx = ZOOM_STEPS.indexOf(this.zoom);
+    const cur = idx >= 0 ? idx : 1;
+    const next = Math.max(0, Math.min(ZOOM_STEPS.length - 1, cur + delta));
+    this.setZoom(ZOOM_STEPS[next]);
+  }
+
+  setZoom(pct) {
+    this.zoom = ZOOM_STEPS.includes(pct) ? pct : 100;
+    this.applyZoomClasses();
+    $("doc-vw-zoom-label").textContent = `${this.zoom}%`;
+    $("doc-vw-zoom-out").disabled = this.zoom <= ZOOM_STEPS[0];
+    $("doc-vw-zoom-in").disabled = this.zoom >= ZOOM_STEPS[ZOOM_STEPS.length - 1];
+  }
+
+  applyZoomClasses() {
+    const cls = `doc-vw-zoom-${this.zoom}`;
+    for (const id of ["doc-vw-img-wrap", "doc-vw-reader"]) {
+      const node = $(id);
+      if (!node) continue;
+      for (const z of ZOOM_STEPS) node.classList.remove(`doc-vw-zoom-${z}`);
+      node.classList.add(cls);
+    }
+  }
+
+  renderViewer() {
+    const d = this.doc;
+    if (!d) return;
+    const total = totalPagesOf(d);
+    this.page = clampPage(this.page, total);
+
+    const showPaging = this.mode !== "image" && total > 1;
+    $("doc-vw-page-group").hidden = !showPaging;
+    $("doc-vw-page-sep").hidden = !showPaging;
+    $("doc-vw-page-label").textContent = `Page ${this.page} of ${total}`;
+    $("doc-vw-prev").disabled = this.page <= 1;
+    $("doc-vw-next").disabled = this.page >= total;
+    this.setZoom(this.zoom);
+
+    const stage = $("doc-vw-stage");
+    if (stage) stage.scrollTop = 0;
+
+    if (this.mode === "pdf") {
+      this.renderRasterPage(docsApi.pageUrl(d.id, this.page), `${d.title || d.orig_name} — Page ${this.page} of ${total}`);
+    } else if (this.mode === "image") {
+      this.renderRasterPage(docsApi.previewUrl(d.id), d.title || d.orig_name);
+    } else {
+      this.renderReaderPage(d, this.page);
+    }
+  }
+
+  renderRasterPage(url, altText) {
+    const imgWrap = $("doc-vw-img-wrap");
+    const img = $("doc-vw-img");
+    const reader = $("doc-vw-reader");
+    const loading = $("doc-vw-loading");
+    const key = `${this.doc.id}:${this.page}:${url}`;
+
+    reader.hidden = true;
+    imgWrap.hidden = false;
+    loading.hidden = false;
+    img.dataset.loadKey = key;
+    img.alt = altText;
+    img.onload = () => {
+      if (img.dataset.loadKey !== key) return;
+      loading.hidden = true;
+    };
+    img.onerror = () => {
+      if (img.dataset.loadKey !== key) return;
+      loading.hidden = true;
+      this.renderReaderPage(this.doc, this.page);
+    };
+    img.src = url;
+  }
+
+  renderReaderPage(doc, pageNum) {
+    const imgWrap = $("doc-vw-img-wrap");
+    const reader = $("doc-vw-reader");
+    $("doc-vw-loading").hidden = true;
+    imgWrap.hidden = true;
+    reader.hidden = false;
+    renderFormattedReader(reader, doc, pageNum);
+  }
+
+  onKeydown(ev) {
+    if (!this.isOpen()) return;
+    if (ev.key === "Escape") {
+      ev.preventDefault();
+      this.close();
+      return;
+    }
+    const tag = document.activeElement?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    if (ev.key === "ArrowLeft") {
+      ev.preventDefault();
+      this.stepPage(-1);
+    } else if (ev.key === "ArrowRight") {
+      ev.preventDefault();
+      this.stepPage(1);
+    } else if (ev.key === "+" || ev.key === "=") {
+      ev.preventDefault();
+      this.stepZoom(1);
+    } else if (ev.key === "-" || ev.key === "_") {
+      ev.preventDefault();
+      this.stepZoom(-1);
+    } else if (ev.key === "0") {
+      ev.preventDefault();
+      this.setZoom(100);
+    }
+  }
+
+  async download(doc) {
+    if (!doc) return;
+    try {
+      await docsApi.download(doc.id, doc.orig_name || doc.title || "document");
+    } catch (err) {
+      this.cb.onNotice?.(err.message);
+    }
+  }
+}
+
+function docExt(doc) {
+  if (doc?.file_ext) return String(doc.file_ext).toLowerCase();
+  const name = doc?.orig_name || "";
+  const dot = name.lastIndexOf(".");
+  return dot > 0 ? name.slice(dot + 1).toLowerCase() : "txt";
+}
+
+function docExtLabel(doc) {
+  return docExt(doc).toUpperCase();
+}
+
+function totalPagesOf(doc) {
+  const pc = Number(doc?.page_count || 0);
+  const pl = Array.isArray(doc?.pages) ? doc.pages.length : 0;
+  return Math.max(1, pc, pl);
+}
+
+function clampPage(page, total) {
+  return Math.max(1, Math.min(Math.max(1, total), Number(page) || 1));
+}
+
+function viewerModeFor(doc) {
+  if (!doc || doc.state === "failed") return "reader";
+  const ext = docExt(doc);
+  if (ext === "pdf" && doc.has_preview) return "pdf";
+  if (IMAGE_EXTS.has(ext) && doc.has_preview) return "image";
+  return "reader";
+}
+
+function previewMetaLabel(doc) {
+  const fmt = docExtLabel(doc);
+  if (IMAGE_EXTS.has(docExt(doc))) return `Image · ${fmt}`;
+  const total = totalPagesOf(doc);
+  return total === 1 ? `Page 1 of 1 · ${fmt}` : `Page 1 of ${total} · ${fmt}`;
+}
+
+function pageTextAt(doc, pageNum) {
+  const pages = doc?.pages || [];
+  const exact = pages.find((p) => Number(p.n) === pageNum);
+  if (exact) return exact.text || "";
+  return pages[pageNum - 1]?.text || "";
+}
+
+function renderPaperCard(container, doc, pageNum, compact) {
+  container.replaceChildren();
+  const top = el("div", "doc-paper-top");
+  const col = el("div", "doc-paper-meta-col");
+  col.append(
+    el("span", "doc-paper-brand", doc.sender || doc.title || "Document"),
+    el("span", "doc-paper-file", doc.orig_name || ""),
+  );
+  top.append(col, el("span", "doc-paper-tag", docExtLabel(doc)));
+  container.append(top);
+
+  const body = el("div", "doc-paper-body");
+  const text = pageTextAt(doc, pageNum).trim();
+  if (!text) {
+    body.append(el("p", "doc-paper-p", doc.summary || doc.error_reason || "No preview text extracted yet."));
+  } else {
+    appendCompactPreviewBlocks(body, text, compact ? 5 : 16);
+  }
+  container.append(body);
+}
+
+function appendCompactPreviewBlocks(body, text, maxLines) {
+  const lines = text.split("\n").map((l) => l.trim()).filter(Boolean).slice(0, maxLines);
+  for (const line of lines) {
+    if (line.startsWith("#")) {
+      body.append(el("p", "doc-paper-h", line.replace(/^#+\s*/, "")));
+      continue;
+    }
+    const kv = KV_RE.exec(line);
+    if (kv) {
+      const row = el("div", "doc-paper-kv");
+      row.append(el("span", "doc-paper-k", kv[1]), el("span", "doc-paper-v", kv[2]));
+      body.append(row);
+      continue;
+    }
+    body.append(el("p", "doc-paper-p", line));
+  }
+}
+
+function renderFormattedReader(container, doc, pageNum) {
+  container.replaceChildren();
+  const top = el("div", "doc-paper-top");
+  const col = el("div", "doc-paper-meta-col");
+  col.append(
+    el("span", "doc-paper-brand", doc.title || doc.orig_name),
+    el("span", "doc-paper-file", doc.orig_name || ""),
+  );
+  const badge = totalPagesOf(doc) > 1 ? `Page ${pageNum} of ${totalPagesOf(doc)}` : docExtLabel(doc);
+  top.append(col, el("span", "doc-paper-tag", badge));
+  container.append(top);
+
+  const text = pageTextAt(doc, pageNum).trim();
+  if (!text) {
+    container.append(el("p", "", doc.summary || doc.error_reason || "No readable content extracted for this page."));
+    return;
+  }
+  appendReaderBlocks(container, text);
+}
+
+function appendReaderBlocks(container, text) {
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i].trim();
+    if (!line) {
+      i++;
+      continue;
+    }
+    if (line.startsWith("#")) {
+      const m = /^(#{1,3})\s+(.+)$/.exec(line);
+      const tag = m ? `h${m[1].length}` : "h2";
+      container.append(el(tag, "", m ? m[2] : line.replace(/^#+\s*/, "")));
+      i++;
+      continue;
+    }
+    if (isTableRow(line)) {
+      i = appendTableBlock(container, lines, i);
+      continue;
+    }
+    if (isBulletLine(line)) {
+      i = appendListBlock(container, lines, i, false);
+      continue;
+    }
+    if (isOrderedLine(line)) {
+      i = appendListBlock(container, lines, i, true);
+      continue;
+    }
+    if (KV_RE.test(line)) {
+      i = appendKVBlock(container, lines, i);
+      continue;
+    }
+    i = appendParagraphBlock(container, lines, i);
+  }
+}
+
+function isTableRow(line) {
+  return line.startsWith("|") && line.endsWith("|") && line.split("|").length >= 3;
+}
+
+function isTableSep(line) {
+  return /^\|[\s:|-]+\|$/.test(line);
+}
+
+function isBulletLine(line) {
+  return /^[-*•]\s+/.test(line);
+}
+
+function isOrderedLine(line) {
+  return /^\d+[.)]\s+/.test(line);
+}
+
+function splitTableCells(line) {
+  return line.slice(1, -1).split("|").map((c) => c.trim());
+}
+
+function appendTableBlock(container, lines, start) {
+  const rows = [];
+  let i = start;
+  while (i < lines.length && isTableRow(lines[i].trim())) {
+    const trimmed = lines[i].trim();
+    if (!isTableSep(trimmed)) rows.push(splitTableCells(trimmed));
+    i++;
+  }
+  if (!rows.length) return i;
+  const wrap = el("div", "doc-vw-table-wrap");
+  const tbl = el("table", "doc-vw-table");
+  const thead = document.createElement("thead");
+  const hr = document.createElement("tr");
+  for (const h of rows[0]) hr.append(el("th", "", h));
+  thead.append(hr);
+  const tbody = document.createElement("tbody");
+  for (const r of rows.slice(1)) {
+    const tr = document.createElement("tr");
+    for (const c of r) tr.append(el("td", "", c));
+    tbody.append(tr);
+  }
+  tbl.append(thead, tbody);
+  wrap.append(tbl);
+  container.append(wrap);
+  return i;
+}
+
+function appendListBlock(container, lines, start, ordered) {
+  const list = document.createElement(ordered ? "ol" : "ul");
+  const match = ordered ? isOrderedLine : isBulletLine;
+  const strip = ordered ? /^\d+[.)]\s+/ : /^[-*•]\s+/;
+  let i = start;
+  while (i < lines.length && match(lines[i].trim())) {
+    list.append(el("li", "", lines[i].trim().replace(strip, "")));
+    i++;
+  }
+  container.append(list);
+  return i;
+}
+
+function appendKVBlock(container, lines, start) {
+  const grid = el("div", "doc-vw-reader-meta");
+  let i = start;
+  while (i < lines.length) {
+    const m = KV_RE.exec(lines[i].trim());
+    if (!m) break;
+    grid.append(el("span", "doc-vw-reader-k", m[1]), el("span", "doc-vw-reader-v", m[2]));
+    i++;
+  }
+  container.append(grid);
+  return i;
+}
+
+function appendParagraphBlock(container, lines, start) {
+  const parts = [];
+  let i = start;
+  while (i < lines.length) {
+    const trimmed = lines[i].trim();
+    if (!trimmed || trimmed.startsWith("#") || isTableRow(trimmed) || isBulletLine(trimmed) || isOrderedLine(trimmed) || KV_RE.test(trimmed)) {
+      break;
+    }
+    parts.push(trimmed);
+    i++;
+  }
+  container.append(el("p", "", parts.join(" ")));
+  return i;
+}

@@ -126,13 +126,20 @@ def _audit_views_in_mode(page, env, mode: str) -> float:
     if env.phone:
         page.click("#note-back")
 
-    # Documents
+    # Documents (Detail with Page-1 Preview + Built-In Document Viewer modal)
     env.to_list(page)
     page.click("#tab-documents")
     page.wait_for_selector("#doc-rows .doc-row", timeout=WAIT)
     page.locator("#doc-rows .doc-row", has_text="Electricity Invoice").click()
     page.wait_for_selector("#doc-detail-body:not([hidden])", timeout=WAIT)
     check("documents")
+    page.click("#doc-open-viewer")
+    page.wait_for_selector("#doc-viewer-modal:not([hidden])", timeout=WAIT)
+    check("documents-viewer")
+    page.click("#doc-vw-close")
+    wait_until(
+        lambda: not page.locator("#doc-viewer-modal").is_visible(), "closed document viewer after contrast check"
+    )
     if env.phone:
         page.click("#doc-back")
 

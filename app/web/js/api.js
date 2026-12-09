@@ -135,6 +135,12 @@ export const docsApi = {
     return res.json();
   },
   get: (id) => json("GET", `/api/documents/${encodeURIComponent(id)}`),
+  previewUrl: (id) => `/api/documents/${encodeURIComponent(id)}/preview`,
+  pageUrl: (id, page) => `/api/documents/${encodeURIComponent(id)}/page/${Number(page)}`,
+  async download(id, name) {
+    const res = await call("GET", `/api/documents/${encodeURIComponent(id)}/download`);
+    saveBlob(await res.blob(), name || "document");
+  },
   patch: (id, patch) => json("PATCH", `/api/documents/${encodeURIComponent(id)}`, patch),
   setScope: (id, scope, scopeOwner = "") => json("PATCH", `/api/documents/${encodeURIComponent(id)}/scope`, { scope, scope_owner: scopeOwner }),
   file: (id) => json("POST", `/api/documents/${encodeURIComponent(id)}/file`, {}),

@@ -86,25 +86,26 @@ func formatSecStamp(sec float64) string {
 	return fmt.Sprintf("%d:%02d", m, s)
 }
 
-func (s *Store) extractDocPages(ctx context.Context, origName string, data []byte, parser Parser) ([]parseclient.Page, *extract.StructuredMeta, error) {
+func (s *Store) extractDocPages(ctx context.Context, origName string, data []byte, parser Parser) ([]parseclient.Page, int, *extract.StructuredMeta, error) {
 	if extract.IsEncryptedOffice(data) {
-		return nil, nil, errors.New("Password-protected file")
+		return nil, 0, nil, errors.New("Password-protected file")
 	}
 	if extract.IsAudio(origName) {
 		pages, meta, err := s.transcribeAudioPages(ctx, origName, data)
-		return pages, meta, err
+		return pages, len(pages), meta, err
 	}
 	if parser != nil {
 		if kind, ok := parseclient.KindOf(origName); ok {
 			res, err := parser.Parse(ctx, kind, data)
 			if err == nil {
-				return pagesFromParseResult(res), nil, nil
+				pages := pagesFromParseResult(res)
+				return pages, max(res.PageCount, len(pages)), nil, nil
 			}
 			if !errors.Is(err, parseclient.ErrNoSandbox) {
-				return nil, nil, normalizeParserError(err)
+				return nil, 0, nil, normalizeParserError(err)
 			}
 			if kind == parseclient.PDF || kind == parseclient.XLSX {
-				return nil, nil, err
+				return nil, 0, nil, err
 			}
 		}
 	}
@@ -113,14 +114,15 @@ func (s *Store) extractDocPages(ctx context.Context, origName string, data []byt
 		res, err := extract.Extract(ctx, origName, data)
 		if err != nil {
 			if errors.Is(err, extract.ErrPasswordProtected) {
-				return nil, nil, errors.New("Password-protected file")
+				return nil, 0, nil, errors.New("Password-protected file")
 			}
-			return nil, nil, err
+			return nil, 0, nil, err
 		}
-		return pagesFromExtract(res), res.Meta, nil
+		pages := pagesFromExtract(res)
+		return pages, len(pages), res.Meta, nil
 	}
 	pages, err := extractPages(ctx, origName, data, parser)
-	return pages, nil, err
+	return pages, len(pages), nil, err
 }
 
 func pagesFromParseResult(res *parseclient.Result) []parseclient.Page {

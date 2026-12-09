@@ -34,7 +34,6 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/index"
 	"github.com/tobias-nawa/tona/app/internal/modelctl"
 	"github.com/tobias-nawa/tona/app/internal/notes"
-	"github.com/tobias-nawa/tona/app/internal/parseclient"
 	"github.com/tobias-nawa/tona/app/internal/sources"
 )
 
@@ -337,9 +336,10 @@ func seed(dir string) (*chats.Store, *notes.Store, *documents.Store, error) {
 
 func seedDocuments(docs *documents.Store) error {
 	ctx := context.Background()
-	elec, err := docs.Ingest(ctx, "electricity-bill-march.txt", []byte(
-		"Electricity Invoice March 2025\nDate: 2025-03-14\nTotal: 148.50 EUR\nDue by: 2025-03-31\n",
-	), nil)
+	elec, err := docs.Ingest(ctx, "electricity-bill-march.pdf", []byte(
+		"Electricity Invoice March 2025\nFrom: Stadtwerke\nDate: 2025-03-14\nTotal: 148.50 EUR\nDue by: 2025-03-31\n\f"+
+			"Page 2: Meter readings and tariff breakdown\nPrevious meter: 14210 kWh\nCurrent meter: 14635 kWh\nNet consumption: 425 kWh\n",
+	), fixturePDFParser{})
 	if err != nil {
 		return err
 	}
@@ -394,15 +394,6 @@ func seedSources(dir string) (*sources.Store, error) {
 	}
 	files.Parser = fixturePDFParser{}
 	return files, nil
-}
-
-type fixturePDFParser struct{}
-
-func (fixturePDFParser) Parse(_ context.Context, kind parseclient.Kind, data []byte) (*parseclient.Result, error) {
-	if kind != parseclient.PDF {
-		return nil, parseclient.ErrNoSandbox
-	}
-	return &parseclient.Result{Kind: string(kind), Pages: []parseclient.Page{{N: 1, Text: string(data)}}}, nil
 }
 
 // seedCanvas opens the canvas store and adds sample widgets to the "Rust lifetimes" chat for browser tests.

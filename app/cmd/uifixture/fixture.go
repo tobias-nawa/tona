@@ -253,7 +253,8 @@ func startFixtureOpts(dir string, port, ctlPort, enginePort int, lanTest bool) (
 	stateJSONPath := filepath.Join(dir, "state.json")
 	cfg := server.Config{
 		Port: strconv.Itoa(b.appPort), Token: token, Engine: core.client, Chats: core.chats, Notes: core.notes,
-		Sources: ws.files, Canvas: ws.sheets, Documents: core.docs, Knowledge: ws.kg, ChatAgent: chatAgent, WebSearch: ws.webSvc,
+		Sources: ws.files, Canvas: ws.sheets, Documents: core.docs, Parser: fixturePDFParser{}, PDFRenderer: fixturePDFParser{},
+		Knowledge: ws.kg, ChatAgent: chatAgent, WebSearch: ws.webSvc,
 		Schedule: ws.sched, Clock: ws.clk, ScheduleApprovals: schedApprovals, JobExecutor: jobExec,
 		BatchJobs: ws.batch.store, BatchProcessor: ws.batch.proc, BatchRunner: ws.batch.runner,
 		Search: core.syncer, Control: ctl, Models: models, Agent: runner, Web: web.Files,

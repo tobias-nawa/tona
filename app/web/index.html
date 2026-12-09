@@ -14,6 +14,7 @@
 <link rel="stylesheet" href="/views.css">
 <link rel="stylesheet" href="/code.css">
 <link rel="stylesheet" href="/documents.css">
+<link rel="stylesheet" href="/documents-viewer.css">
 <link rel="stylesheet" href="/dark.css">
 <link rel="stylesheet" href="/audio.css">
 <link rel="stylesheet" href="/charts.css">
@@ -602,6 +603,9 @@
                 </div>
               </div>
               <div class="doc-detail-top-acts">
+                <button id="doc-download-btn" class="doc-icon-btn" type="button" title="Download document" aria-label="Download document">
+                  <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v7.5m0 0-2.5-2.5M8 10l2.5-2.5"/><path d="M3 12.5h10"/></svg>
+                </button>
                 <button id="doc-scope" class="doc-scope-btn" type="button" title="Remember in this document only" aria-label="Remember in this document only" aria-pressed="false">
                   <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7"/></svg>
                   <span id="doc-scope-label" class="note-scope-label"></span>
@@ -610,7 +614,10 @@
                   <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="8" r="1" fill="currentColor"/><circle cx="8" cy="8" r="1" fill="currentColor"/><circle cx="12.5" cy="8" r="1" fill="currentColor"/></svg>
                 </button>
                 <div id="doc-more-menu" class="doc-popover align-right" role="menu" hidden>
+                  <button id="doc-act-viewer" class="doc-pop-item" type="button" role="menuitem">Open in viewer</button>
+                  <button id="doc-act-download" class="doc-pop-item" type="button" role="menuitem">Download</button>
                   <button id="doc-act-edit" class="doc-pop-item" type="button" role="menuitem">Edit details</button>
+                  <button id="doc-act-text" class="doc-pop-item" type="button" role="menuitem">View extracted text</button>
                   <button id="doc-act-undo" class="doc-pop-item" type="button" role="menuitem">Undo</button>
                   <div class="doc-pop-sep"></div>
                   <button id="doc-act-delete" class="doc-pop-item is-danger" type="button" role="menuitem">Delete</button>
@@ -652,13 +659,44 @@
               </div>
             </form>
 
+            <div id="doc-preview-wrap" class="doc-preview-section">
+              <div class="doc-preview-head">
+                <p class="doc-section-cap">Preview</p>
+                <button id="doc-open-viewer" class="doc-btn-ghost" type="button">
+                  <svg class="ic ic-xs" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5l-5 5M6.5 13.5h-4v-4M2.5 13.5l5-5"/></svg>
+                  <span>Open viewer</span>
+                </button>
+              </div>
+              <div id="doc-preview-card" class="doc-preview-card" role="button" tabindex="0" aria-label="Open document in viewer">
+                <div id="doc-preview-img-wrap" class="doc-preview-img-wrap" hidden>
+                  <img id="doc-preview-img" class="doc-preview-img" alt="Page 1 preview">
+                </div>
+                <div id="doc-preview-paper" class="doc-paper-sheet" hidden></div>
+                <div class="doc-preview-foot">
+                  <span id="doc-preview-meta" class="mono"></span>
+                  <span class="doc-preview-cue">Open full viewer</span>
+                </div>
+              </div>
+            </div>
+
             <p id="doc-line-sum-err" class="doc-err" hidden></p>
             <div id="doc-line-items" class="doc-lines" aria-label="Extracted line items" hidden></div>
             <div id="doc-summary-wrap" class="doc-summary-wrap" hidden>
               <p class="doc-section-cap">Summary</p>
               <p id="doc-detail-summary" class="doc-summary-text"></p>
             </div>
-            <div id="doc-pages" class="doc-pages" aria-label="Extracted pages"></div>
+            <div id="doc-extracted-wrap" class="doc-extracted-wrap" hidden>
+              <div class="doc-extracted-head">
+                <div>
+                  <p class="doc-section-cap">Extracted text</p>
+                  <p class="doc-extracted-sub">Used for search, AI answers, and citations.</p>
+                </div>
+                <button id="doc-extracted-close" class="doc-icon-btn" type="button" title="Hide extracted text" aria-label="Hide extracted text">
+                  <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+                </button>
+              </div>
+              <div id="doc-pages" class="doc-pages" aria-label="Extracted pages"></div>
+            </div>
           </div>
 
           <div class="doc-chat-dock" aria-label="Ask about this document">
@@ -1456,5 +1494,53 @@
     <button class="send" type="button" id="sched-history-close" data-close>Close</button>
   </div>
 </dialog>
+
+<div id="doc-viewer-modal" class="doc-viewer-backdrop" hidden>
+  <div class="doc-viewer-dialog" role="dialog" aria-modal="true" aria-labelledby="doc-vw-title">
+    <div class="doc-viewer-bar">
+      <div class="doc-vw-title-group">
+        <div class="doc-vw-title-col">
+          <h2 id="doc-vw-title" class="doc-vw-title">Document</h2>
+          <p id="doc-vw-folder" class="doc-vw-folder"></p>
+        </div>
+        <span id="doc-vw-badge" class="doc-vw-badge mono">PDF</span>
+      </div>
+      <div class="doc-vw-controls">
+        <div id="doc-vw-page-group" class="doc-vw-group">
+          <button id="doc-vw-prev" class="doc-icon-btn" type="button" title="Previous page" aria-label="Previous page">
+            <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5L5.5 8l4.5 4.5"/></svg>
+          </button>
+          <span id="doc-vw-page-label" class="doc-vw-status mono">Page 1 of 1</span>
+          <button id="doc-vw-next" class="doc-icon-btn" type="button" title="Next page" aria-label="Next page">
+            <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5"/></svg>
+          </button>
+        </div>
+        <span id="doc-vw-page-sep" class="doc-vw-sep" aria-hidden="true"></span>
+        <div id="doc-vw-zoom-group" class="doc-vw-group">
+          <button id="doc-vw-zoom-out" class="doc-icon-btn" type="button" title="Zoom out (-)" aria-label="Zoom out">
+            <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9"/></svg>
+          </button>
+          <span id="doc-vw-zoom-label" class="doc-vw-zoom mono">100%</span>
+          <button id="doc-vw-zoom-in" class="doc-icon-btn" type="button" title="Zoom in (+)" aria-label="Zoom in">
+            <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>
+          </button>
+          <button id="doc-vw-zoom-fit" class="doc-btn-ghost" type="button" title="Reset zoom (0)">Fit</button>
+        </div>
+        <span class="doc-vw-sep" aria-hidden="true"></span>
+        <button id="doc-vw-download" class="doc-btn-sm" type="button">Download</button>
+        <button id="doc-vw-close" class="doc-icon-btn" type="button" title="Close (Esc)" aria-label="Close document viewer">
+          <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+        </button>
+      </div>
+    </div>
+    <div id="doc-vw-stage" class="doc-viewer-stage">
+      <p id="doc-vw-loading" class="doc-vw-loading" hidden>Loading page…</p>
+      <div id="doc-vw-img-wrap" class="doc-vw-img-wrap doc-vw-zoom-100" hidden>
+        <img id="doc-vw-img" class="doc-vw-img" alt="Document page">
+      </div>
+      <article id="doc-vw-reader" class="doc-vw-reader doc-vw-zoom-100" hidden></article>
+    </div>
+  </div>
+</div>
 </body>
 </html>
