@@ -1,0 +1,166 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+
+import AVFoundation
+import SwiftUI
+import UIKit
+
+public struct QRScannerView: View {
+    public let hint: String
+    public let cancelLabel: String
+    public let onScanned: (String) -> Void
+    public let onCancel: () -> Void
+
+    @State private var permissionDenied = false
+
+    public var body: some View {
+        ZStack {
+            Color(hex: 0x0C0F15).ignoresSafeArea()
+
+            if permissionDenied {
+                VStack(spacing: 14) {
+                    Image(systemName: "camera.fill")
+                        .font(.system(size: 28))
+                        .foregroundStyle(Color(hex: 0x64A8D8))
+                    Text("Camera access is disabled. Enable Camera in iOS Settings or enter the server URL manually.")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Color(hex: 0xC4CBD6))
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 32)
+                }
+            } else {
+                QRCameraPreviewRepresentable(onCodeFound: onScanned)
+                    .ignoresSafeArea()
+            }
+
+            VStack {
+                HStack {
+                    Text("QR")
+                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(Color(hex: 0xE5E8EE))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(Color(hex: 0x1D222C))
+                        .clipShape(Capsule())
+                    Spacer()
+                    Button(cancelLabel, action: onCancel)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Color(hex: 0xE5E8EE))
+                        .padding(.horizontal, 14)
+                        .frame(height: 36)
+                        .background(Color(hex: 0x1D222C))
+                        .clipShape(RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous))
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 16)
+
+                Spacer()
+
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(Color(hex: 0x64A8D8), lineWidth: 2.5)
+                    .frame(width: 224, height: 224)
+
+                Text(hint)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Color(hex: 0xE5E8EE))
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 36)
+                    .padding(.top, 18)
+
+                Spacer()
+            }
+        }
+        .task {
+            let status = AVCaptureDevice.authorizationStatus(for: .video)
+            if status == .denied || status == .restricted {
+                permissionDenied = true
+            } else if status == .notDetermined {
+                let granted = await AVCaptureDevice.requestAccess(for: .video)
+                permissionDenied = !granted
+            }
+        }
+    }
+}
+
+private struct QRCameraPreviewRepresentable: UIViewControllerRepresentable {
+    let onCodeFound: (String) -> Void
+
+    func makeUIViewController(context: Context) -> QRScannerController {
+        let controller = QRScannerController()
+        controller.onCodeFound = onCodeFound
+        return controller
+    }
+
+    func updateUIViewController(_ uiViewController: QRScannerController, context: Context) {}
+}
+
+private final class QRScannerController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
+    var onCodeFound: ((String) -> Void)?
+    private let session = AVCaptureSession()
+    private var previewLayer: AVCaptureVideoPreviewLayer?
+    private var didEmit = false
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .black
+        configureSession()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        previewLayer?.frame = view.bounds
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        if !session.isRunning {
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                self?.session.startRunning()
+            }
+        }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if session.isRunning {
+            session.stopRunning()
+        }
+    }
+
+    private func configureSession() {
+        guard let device = AVCaptureDevice.default(for: .video),
+              let input = try? AVCaptureDeviceInput(device: device),
+              session.canAddInput(input) else {
+            return
+        }
+        session.addInput(input)
+
+        let output = AVCaptureMetadataOutput()
+        guard session.canAddOutput(output) else { return }
+        session.addOutput(output)
+        output.setMetadataObjectsDelegate(self, queue: .main)
+        output.metadataObjectTypes = [.qr]
+
+        let layer = AVCaptureVideoPreviewLayer(session: session)
+        layer.videoGravity = .resizeAspectFill
+        layer.frame = view.bounds
+        view.layer.addSublayer(layer)
+        previewLayer = layer
+    }
+
+    func metadataOutput(
+        _ output: AVCaptureMetadataOutput,
+        didOutput metadataObjects: [AVMetadataObject],
+        from connection: AVCaptureConnection
+    ) {
+        guard !didEmit,
+              let readable = metadataObjects.first as? AVMetadataMachineReadableCodeObject,
+              let value = readable.stringValue,
+              !value.isEmpty else {
+            return
+        }
+        didEmit = true
+        session.stopRunning()
+        onCodeFound?(value)
+    }
+}

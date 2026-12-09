@@ -1,0 +1,152 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+
+import Foundation
+
+public struct ParsedPairingLink: Equatable, Sendable {
+    public let baseURL: URL
+    public let token: String?
+    public let origin: String
+    public let transport: ServerTransport
+
+    public init(baseURL: URL, token: String?, origin: String, transport: ServerTransport) {
+        self.baseURL = baseURL
+        self.token = token
+        self.origin = origin
+        self.transport = transport
+    }
+}
+
+public enum PairingURLError: Error, Equatable, LocalizedError, Sendable {
+    case emptyInput
+    case invalidURL
+    case unsupportedScheme
+    case missingHost
+    case invalidToken
+
+    public var errorDescription: String? {
+        switch self {
+        case .emptyInput: return "Enter a server URL or scan a pairing QR code."
+        case .invalidURL: return "The server URL is not valid."
+        case .unsupportedScheme: return "Only http and https server URLs are supported."
+        case .missingHost: return "The server URL must include a host name or IP address."
+        case .invalidToken: return "The pairing token format is not valid."
+        }
+    }
+}
+
+public enum PairingURLParser {
+    public static func parse(_ rawInput: String) throws -> ParsedPairingLink {
+        let trimmed = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw PairingURLError.emptyInput }
+
+        let normalizedInput = unwrapCustomScheme(trimmed)
+        let candidate = ensureScheme(normalizedInput)
+        guard let components = URLComponents(string: candidate) else {
+            throw PairingURLError.invalidURL
+        }
+
+        let scheme = (components.scheme ?? "").lowercased()
+        guard scheme == "http" || scheme == "https" else {
+            throw PairingURLError.unsupportedScheme
+        }
+        guard let host = components.host, !host.isEmpty else {
+            throw PairingURLError.missingHost
+        }
+
+        let token = try extractToken(from: components)
+        var baseComponents = URLComponents()
+        baseComponents.scheme = scheme
+        baseComponents.host = host
+        baseComponents.port = components.port
+
+        guard let baseURL = baseComponents.url else {
+            throw PairingURLError.invalidURL
+        }
+
+        let origin = buildOrigin(scheme: scheme, host: host, port: components.port)
+        let transport: ServerTransport = scheme == "https" ? .https : .lan
+        return ParsedPairingLink(baseURL: baseURL, token: token, origin: origin, transport: transport)
+    }
+
+    public static func originString(for url: URL) -> String {
+        let scheme = (url.scheme ?? "http").lowercased()
+        let host = url.host ?? "127.0.0.1"
+        return buildOrigin(scheme: scheme, host: host, port: url.port)
+    }
+
+    public static func extractSessionCookie(from setCookieHeader: String) -> String? {
+        // Handle comma-separated Set-Cookie headers while ignoring Expires dates.
+        let parts = setCookieHeader.components(separatedBy: ",")
+        for part in parts {
+            let trimmed = part.trimmingCharacters(in: .whitespaces)
+            guard let pair = trimmed.split(separator: ";", maxSplits: 1).first else { continue }
+            let cookieKV = pair.trimmingCharacters(in: .whitespaces)
+            if cookieKV.hasPrefix("tona_app_") && cookieKV.contains("=") {
+                return cookieKV
+            }
+        }
+        return nil
+    }
+
+    private static func unwrapCustomScheme(_ input: String) -> String {
+        guard input.lowercased().hasPrefix("tona://"),
+              let components = URLComponents(string: input),
+              let embedded = components.queryItems?.first(where: { $0.name == "url" })?.value,
+              !embedded.isEmpty else {
+            return input
+        }
+        return embedded
+    }
+
+    private static func ensureScheme(_ input: String) -> String {
+        if input.contains("://") { return input }
+        return "http://\(input)"
+    }
+
+    private static func extractToken(from components: URLComponents) throws -> String? {
+        if let fragment = components.fragment, !fragment.isEmpty {
+            if let token = parseKeyValue(fragment, key: "token") {
+                try validateToken(token)
+                return token
+            }
+        }
+        if let queryToken = components.queryItems?.first(where: { $0.name == "token" })?.value,
+           !queryToken.isEmpty {
+            try validateToken(queryToken)
+            return queryToken
+        }
+        return nil
+    }
+
+    private static func parseKeyValue(_ raw: String, key: String) -> String? {
+        for pair in raw.split(separator: "&") {
+            let parts = pair.split(separator: "=", maxSplits: 1)
+            if parts.count == 2 && String(parts[0]) == key {
+                return String(parts[1]).removingPercentEncoding ?? String(parts[1])
+            }
+        }
+        return nil
+    }
+
+    private static func validateToken(_ token: String) throws {
+        guard token.count >= 8 && token.count <= 256 else {
+            throw PairingURLError.invalidToken
+        }
+        let allowed = CharacterSet(charactersIn: "0123456789abcdefABCDEF-_")
+        guard token.unicodeScalars.allSatisfy({ allowed.contains($0) }) else {
+            throw PairingURLError.invalidToken
+        }
+    }
+
+    private static func buildOrigin(scheme: String, host: String, port: Int?) -> String {
+        let formattedHost = host.contains(":") ? "[\(host)]" : host
+        if let port {
+            let isDefault = (scheme == "http" && port == 80) || (scheme == "https" && port == 443)
+            if !isDefault {
+                return "\(scheme)://\(formattedHost):\(port)"
+            }
+        }
+        return "\(scheme)://\(formattedHost)"
+    }
+}

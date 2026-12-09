@@ -1,0 +1,124 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+
+import Foundation
+
+public struct NoteNode: Codable, Equatable, Hashable, Identifiable, Sendable {
+    public var id: String { path }
+    public let path: String
+    public let name: String
+    public let virtual: Bool?
+    public let scope: String?
+    public let children: [NoteNode]?
+    public let snippet: String?
+    public let updatedLabel: String?
+
+    enum CodingKeys: String, CodingKey {
+        case path, name, virtual, scope, children, snippet
+        case updatedLabel = "updated_label"
+    }
+
+    public init(
+        path: String,
+        name: String,
+        virtual: Bool? = nil,
+        children: [NoteNode]? = nil,
+        snippet: String? = nil,
+        updatedLabel: String? = nil
+    ) {
+        self.path = path
+        self.name = name
+        self.virtual = virtual
+        self.scope = nil
+        self.children = children
+        self.snippet = snippet
+        self.updatedLabel = updatedLabel
+    }
+
+    public func flattenedPages() -> [NoteNode] {
+        var result: [NoteNode] = []
+        if virtual != true {
+            result.append(self)
+        }
+        for child in children ?? [] {
+            result.append(contentsOf: child.flattenedPages())
+        }
+        return result
+    }
+}
+
+public struct NotePage: Codable, Equatable, Hashable, Identifiable, Sendable {
+    public var id: String { path }
+    public let path: String
+    public let name: String
+    public var text: String
+    public var rev: String
+
+    public init(path: String, name: String, text: String, rev: String = "1") {
+        self.path = path
+        self.name = name
+        self.text = text
+        self.rev = rev
+    }
+}
+
+public struct NoteVersion: Codable, Equatable, Hashable, Identifiable, Sendable {
+    public let id: String
+    public let time: Date
+    public let size: Int64
+    public let label: String?
+
+    public init(id: String, time: Date = Date(), size: Int64 = 0, label: String? = nil) {
+        self.id = id
+        self.time = time
+        self.size = size
+        self.label = label
+    }
+
+    public var displayLabel: String {
+        if let label, !label.isEmpty { return label }
+        let formatter = DateFormatter()
+        formatter.dateFormat = "MMM dd, HH:mm"
+        return formatter.string(from: time)
+    }
+}
+
+public struct SearchHit: Codable, Equatable, Hashable, Identifiable, Sendable {
+    public var id: String { "\(kind):\(src):\(page ?? 0)" }
+    public let kind: String
+    public let src: String
+    public let title: String
+    public let loc: String?
+    public let page: Int?
+    public let snippet: String
+    public let score: Double
+
+    public init(
+        kind: String,
+        src: String,
+        title: String,
+        snippet: String = "",
+        page: Int? = nil,
+        score: Double = 1.0
+    ) {
+        self.kind = kind
+        self.src = src
+        self.title = title
+        self.loc = nil
+        self.page = page
+        self.snippet = snippet
+        self.score = score
+    }
+}
+
+public struct AudioTranscript: Codable, Equatable, Sendable {
+    public let text: String
+    public let language: String?
+    public let duration: Double?
+
+    public init(text: String, language: String? = nil, duration: Double? = nil) {
+        self.text = text
+        self.language = language
+        self.duration = duration
+    }
+}

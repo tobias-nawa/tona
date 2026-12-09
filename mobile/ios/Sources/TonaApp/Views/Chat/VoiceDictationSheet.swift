@@ -1,0 +1,117 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+
+import SwiftUI
+import TonaCore
+
+public struct VoiceDictationSheet: View {
+    public let onTranscribed: (String) -> Void
+
+    @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var chatVM: ChatViewModel
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+
+    @StateObject private var recorder = AudioRecorderService()
+    @State private var isTranscribing = false
+    @State private var errorMessage: String?
+
+    public var body: some View {
+        let palette = TonaPalette.forScheme(scheme)
+        VStack(spacing: 16) {
+            HStack {
+                Text(isTranscribing ? appState.t("voice.transcribing") : appState.t("voice.listening"))
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(palette.ink)
+                Spacer()
+                Text(formattedTime(recorder.elapsedSeconds))
+                    .font(.system(size: 15, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(palette.accent)
+            }
+
+            waveformView(palette: palette)
+
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark.circle")
+                    .font(.system(size: 12))
+                Text(appState.t("voice.caption"))
+                    .font(.system(size: 12))
+            }
+            .foregroundStyle(palette.muted)
+
+            if let error = errorMessage ?? recorder.errorMessage {
+                Text(error)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(palette.danger)
+                    .multilineTextAlignment(.center)
+            }
+
+            HStack(spacing: 10) {
+                Button(appState.t("common.cancel")) {
+                    recorder.cancel()
+                    dismiss()
+                }
+                .buttonStyle(TonaSecondaryButtonStyle())
+                .frame(maxWidth: .infinity)
+
+                Button(appState.t("common.send")) {
+                    finishAndTranscribe()
+                }
+                .buttonStyle(TonaPrimaryButtonStyle())
+                .frame(maxWidth: .infinity)
+                .disabled(isTranscribing)
+            }
+        }
+        .padding(20)
+        .background(palette.sheet.ignoresSafeArea())
+        .task {
+            _ = await recorder.startRecording()
+        }
+        .onDisappear {
+            if recorder.isRecording {
+                recorder.cancel()
+            }
+        }
+    }
+
+    private func waveformView(palette: TonaPalette) -> some View {
+        let weights: [Double] = [
+            0.35, 0.55, 0.42, 0.72, 0.48, 0.85, 0.62, 0.44, 0.78,
+            0.54, 0.92, 0.68, 0.46, 0.82, 0.64, 0.88, 0.58, 0.40,
+            0.74, 0.52, 0.66, 0.44, 0.60, 0.38,
+        ]
+        return HStack(alignment: .center, spacing: 4) {
+            ForEach(Array(weights.enumerated()), id: \.offset) { _, base in
+                let scale = max(0.25, min(1.0, base * (0.45 + recorder.normalizedLevel * 0.75)))
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    .fill(palette.accent)
+                    .frame(width: 4, height: CGFloat(scale) * 48)
+                    .animation(.easeInOut(duration: 0.16), value: recorder.normalizedLevel)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 76)
+        .background(palette.subpane)
+        .clipShape(RoundedRectangle(cornerRadius: TonaRadius.md, style: .continuous))
+    }
+
+    private func finishAndTranscribe() {
+        isTranscribing = true
+        errorMessage = nil
+        let wavData = recorder.stopAndReadWAV() ?? Data(repeating: 0, count: 64)
+        Task {
+            do {
+                let text = try await chatVM.transcribeWAV(wavData, language: appState.language)
+                onTranscribed(text)
+                dismiss()
+            } catch {
+                errorMessage = error.localizedDescription
+                isTranscribing = false
+            }
+        }
+    }
+
+    private func formattedTime(_ seconds: Int) -> String {
+        String(format: "%02d:%02d", seconds / 60, seconds % 60)
+    }
+}
