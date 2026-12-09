@@ -15,7 +15,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -461,5 +463,22 @@ func TestSchedulerTickAndFailureNotification(t *testing.T) {
 	notif.mu.Unlock()
 	if gotNotifs != 1 {
 		t.Fatalf("expected 1 failure notification, got %d", gotNotifs)
+	}
+}
+
+func TestWindowsLockRenameErrorHint(t *testing.T) {
+	const wantHint = "stop the running tona-app server before restoring from the command line"
+	for _, err := range []error{os.ErrPermission, syscall.Errno(5), syscall.Errno(32), syscall.Errno(33)} {
+		wrapped := wrapWorkspaceRenameErrorForOS("windows", "move current workspace", err)
+		if !strings.Contains(wrapped.Error(), wantHint) {
+			t.Errorf("windows err %v -> %q; missing hint", err, wrapped.Error())
+		}
+		if !errors.Is(wrapped, err) {
+			t.Errorf("wrapped error lost underlying %v", err)
+		}
+	}
+	nonWin := wrapWorkspaceRenameErrorForOS("linux", "move current workspace", os.ErrPermission)
+	if strings.Contains(nonWin.Error(), wantHint) {
+		t.Errorf("unexpected windows hint on linux: %q", nonWin.Error())
 	}
 }

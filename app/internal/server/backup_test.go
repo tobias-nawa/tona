@@ -12,9 +12,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/tobias-nawa/tona/app/internal/backup"
+	"github.com/tobias-nawa/tona/app/internal/notes"
+	"github.com/tobias-nawa/tona/app/internal/todos"
 )
 
 func newBackupTestServer(t *testing.T) (*httptest.Server, *http.Client, string, string) {
@@ -292,4 +295,170 @@ func postMultipart(t *testing.T, client *http.Client, url string, fileBytes []by
 		t.Fatalf("multipart POST %s: %v", url, err)
 	}
 	return resp
+}
+
+type liveBackupHarness struct {
+	dataDir string
+	mu      sync.Mutex
+	pages   *notes.Store
+	todos   *todos.Store
+	closed  int
+	opened  int
+}
+
+func (h *liveBackupHarness) openStores() (*notes.Store, *todos.Store, error) {
+	p, err := notes.Open(filepath.Join(h.dataDir, "notes"))
+	if err != nil {
+		return nil, nil, err
+	}
+	td, err := todos.Open(filepath.Join(h.dataDir, "todos.db"))
+	if err != nil {
+		_ = p.Close()
+		return nil, nil, err
+	}
+	td.SetSources(p, nil)
+	return p, td, nil
+}
+
+func (h *liveBackupHarness) closeCurrent() {
+	if h.todos != nil {
+		_ = h.todos.Close()
+		h.todos = nil
+	}
+	if h.pages != nil {
+		_ = h.pages.Close()
+		h.pages = nil
+	}
+}
+
+func (h *liveBackupHarness) withClosedStores(fn func() error) (func(*Config), error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.closeCurrent()
+	h.closed++
+	fnErr := fn()
+	p, td, openErr := h.openStores()
+	if openErr != nil {
+		return nil, openErr
+	}
+	h.pages = p
+	h.todos = td
+	h.opened++
+	return func(cfg *Config) {
+		cfg.Notes = p
+		cfg.Todos = td
+	}, fnErr
+}
+
+func assertLiveNoteAndTodo(t *testing.T, client *http.Client, baseURL, wantNote, wantTodo string) {
+	t.Helper()
+	nResp, err := client.Get(baseURL + "/api/notes/page?path=hello")
+	if err != nil {
+		t.Fatalf("GET note: %v", err)
+	}
+	nBody, _ := io.ReadAll(nResp.Body)
+	_ = nResp.Body.Close()
+	if nResp.StatusCode != http.StatusOK || !strings.Contains(string(nBody), wantNote) {
+		t.Fatalf("GET note = %d %s; want %q", nResp.StatusCode, string(nBody), wantNote)
+	}
+	tResp, err := client.Get(baseURL + "/api/todos?view=all")
+	if err != nil {
+		t.Fatalf("GET todos: %v", err)
+	}
+	tBody, _ := io.ReadAll(tResp.Body)
+	_ = tResp.Body.Close()
+	if tResp.StatusCode != http.StatusOK || !strings.Contains(string(tBody), wantTodo) {
+		t.Fatalf("GET todos = %d %s; want %q", tResp.StatusCode, string(tBody), wantTodo)
+	}
+}
+
+func seedAndDownloadLiveBackup(t *testing.T, client *http.Client, baseURL string) ([]byte, string) {
+	t.Helper()
+	rNote := doJSONReq(t, client, http.MethodPost, baseURL+"/api/notes/pages", []byte(`{"name":"hello","text":"Original live note"}`))
+	var createdNote struct {
+		Rev string `json:"rev"`
+	}
+	_ = json.NewDecoder(rNote.Body).Decode(&createdNote)
+	_ = rNote.Body.Close()
+	if rNote.StatusCode != http.StatusCreated || createdNote.Rev == "" {
+		t.Fatalf("create note status = %d rev=%q", rNote.StatusCode, createdNote.Rev)
+	}
+	rTodo := doJSONReq(t, client, http.MethodPost, baseURL+"/api/todos", []byte(`{"title":"Original live todo"}`))
+	_ = rTodo.Body.Close()
+	if rTodo.StatusCode != http.StatusCreated {
+		t.Fatalf("create todo status = %d", rTodo.StatusCode)
+	}
+	dlResp := doJSONReq(t, client, http.MethodPost, baseURL+"/api/backup/create", []byte(`{"mode":"download"}`))
+	archiveBytes, _ := io.ReadAll(dlResp.Body)
+	_ = dlResp.Body.Close()
+	if dlResp.StatusCode != http.StatusOK {
+		t.Fatalf("download backup status = %d", dlResp.StatusCode)
+	}
+	return archiveBytes, createdNote.Rev
+}
+
+func TestBackupAPILiveRestoreWithClosedStores(t *testing.T) {
+	parent := t.TempDir()
+	h := &liveBackupHarness{dataDir: filepath.Join(parent, "data")}
+	p, td, err := h.openStores()
+	if err != nil {
+		t.Fatalf("open initial stores: %v", err)
+	}
+	h.pages, h.todos = p, td
+	t.Cleanup(func() {
+		h.mu.Lock()
+		h.closeCurrent()
+		h.mu.Unlock()
+	})
+	ts := httptest.NewServer(New(Config{
+		Port: "8667", Token: "live-tok", Notes: p, Todos: td,
+		Backup: backup.NewScheduler(h.dataDir, "1.0.0", nil), WithClosedStores: h.withClosedStores,
+		Web: os.DirFS(t.TempDir()),
+	}))
+	t.Cleanup(ts.Close)
+	client := signedInClient(t, ts, "live-tok")
+
+	archiveBytes, rev := seedAndDownloadLiveBackup(t, client, ts.URL)
+	mutNotePayload, _ := json.Marshal(map[string]string{"path": "hello", "rev": rev, "text": "Mutated note after backup"})
+	rMutNote := doJSONReq(t, client, http.MethodPut, ts.URL+"/api/notes/page", mutNotePayload)
+	_ = rMutNote.Body.Close()
+	if rMutNote.StatusCode != http.StatusOK {
+		t.Fatalf("mutate note status = %d", rMutNote.StatusCode)
+	}
+	rMutTodo := doJSONReq(t, client, http.MethodPost, ts.URL+"/api/todos", []byte(`{"title":"Extra todo after backup"}`))
+	_ = rMutTodo.Body.Close()
+	assertLiveNoteAndTodo(t, client, ts.URL, "Mutated note after backup", "Extra todo after backup")
+
+	// Fire concurrent reads while restoring to verify RWMutex serialization under -race.
+	var wg sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			resp, err := client.Get(ts.URL + "/api/todos")
+			if err == nil {
+				_, _ = io.Copy(io.Discard, resp.Body)
+				_ = resp.Body.Close()
+			}
+		}()
+	}
+	restResp := postMultipart(t, client, ts.URL+"/api/backup/restore", archiveBytes, "", "true")
+	restBody, _ := io.ReadAll(restResp.Body)
+	_ = restResp.Body.Close()
+	wg.Wait()
+	if restResp.StatusCode != http.StatusOK {
+		t.Fatalf("live restore status = %d: %s", restResp.StatusCode, string(restBody))
+	}
+	assertLiveNoteAndTodo(t, client, ts.URL, "Original live note", "Original live todo")
+
+	// A failed restore (corrupt upload) must still reopen stores so the server remains healthy.
+	badResp := postMultipart(t, client, ts.URL+"/api/backup/restore", []byte("not-a-valid-zip"), "", "true")
+	_ = badResp.Body.Close()
+	if badResp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("corrupt restore status = %d; want 400", badResp.StatusCode)
+	}
+	assertLiveNoteAndTodo(t, client, ts.URL, "Original live note", "Original live todo")
+	if h.closed != 2 || h.opened != 2 {
+		t.Fatalf("lifecycle counts closed=%d opened=%d; want 2, 2", h.closed, h.opened)
+	}
 }

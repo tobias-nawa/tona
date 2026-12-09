@@ -50,8 +50,18 @@ def _check_contrast(page, label: str, shot_name: str = "") -> None:
 def _set_color_scheme(page, scheme: str) -> None:
     page.emulate_media(color_scheme=scheme, reduced_motion="reduce")
     page.evaluate(
-        "() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {})))"
-        ".then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))"
+        """() => {
+            void getComputedStyle(document.documentElement).backgroundColor;
+            const finite = document.getAnimations().filter((a) => {
+                const t = a.effect && a.effect.getTiming();
+                return t && t.iterations !== Infinity;
+            });
+            const settled = Promise.all(finite.map((a) => a.finished.catch(() => {})));
+            const cap = new Promise((r) => setTimeout(r, 500));
+            return Promise.race([settled, cap]).then(
+                () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+            );
+        }"""
     )
 
 

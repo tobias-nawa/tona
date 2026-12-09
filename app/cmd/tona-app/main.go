@@ -22,13 +22,14 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/tobias-nawa/tona/app/internal/agent"
+	"github.com/tobias-nawa/tona/app/internal/agentd"
 	"github.com/tobias-nawa/tona/app/internal/canvas"
 	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/documents"
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/index"
 	"github.com/tobias-nawa/tona/app/internal/notes"
+	"github.com/tobias-nawa/tona/app/internal/notify"
 	"github.com/tobias-nawa/tona/app/internal/schedule"
 	"github.com/tobias-nawa/tona/app/internal/server"
 	"github.com/tobias-nawa/tona/app/internal/sources"
@@ -123,18 +124,28 @@ func parseFlags(args []string) (options, error) {
 }
 
 type appStores struct {
-	chats   *chats.Store
-	notes   *notes.Store
-	sources *sources.Store
-	canvas  *canvas.Store
-	docs    *documents.Store
-	todos   *todos.Store
+	chats      *chats.Store
+	notes      *notes.Store
+	sources    *sources.Store
+	canvas     *canvas.Store
+	docs       *documents.Store
+	todos      *todos.Store
+	stopForget func()
 }
 
 func (s appStores) close() {
-	_ = s.todos.Close()
-	_ = s.docs.Close()
-	_ = s.notes.Close()
+	if s.stopForget != nil {
+		s.stopForget()
+	}
+	if s.todos != nil {
+		_ = s.todos.Close()
+	}
+	if s.docs != nil {
+		_ = s.docs.Close()
+	}
+	if s.notes != nil {
+		_ = s.notes.Close()
+	}
 }
 
 func openStores(dataDir string) (appStores, error) {
@@ -172,8 +183,20 @@ func openStores(dataDir string) (appStores, error) {
 	}
 	todoStore.SetSources(pages, docs)
 	sheets.Used = func(chat, source string) { recordCanvasUse(files, store, chat, source) }
-	go forgetLoop(files)
-	return appStores{chats: store, notes: pages, sources: files, canvas: sheets, docs: docs, todos: todoStore}, nil
+	ctx, cancel := context.WithCancel(context.Background())
+	forgetDone := make(chan struct{})
+	go func() {
+		forgetLoop(ctx, files)
+		close(forgetDone)
+	}()
+	stopForget := func() {
+		cancel()
+		<-forgetDone
+	}
+	return appStores{
+		chats: store, notes: pages, sources: files, canvas: sheets,
+		docs: docs, todos: todoStore, stopForget: stopForget,
+	}, nil
 }
 
 func openAuthAndEngine(o options) (string, *engine.Client, error) {
@@ -197,73 +220,39 @@ func run(o options) error {
 	if err != nil {
 		return err
 	}
-	st, err := openStores(o.dataDir)
-	if err != nil {
-		return err
-	}
-	defer st.close()
 	ui, err := fs.Sub(web.Files, ".")
 	if err != nil {
 		return err
 	}
-	// Default is tcp4 on 127.0.0.1 only; --lan or --host opts in to wider binding.
-	plan, ln, err := openAppListener(o)
-	if err != nil {
-		return err
-	}
-	hist, err := agent.OpenHistory(filepath.Join(o.dataDir, "notes-chat.json"))
-	if err != nil {
-		return err
-	}
-	ix, syncer, kg, stopIndex, err := openIndexAndKnowledge(o.dataDir, eng, st)
-	if err != nil {
-		return err
-	}
-	defer stopIndex()
-	_ = ix
-	runner := &agent.Runner{Engine: eng, Notes: st.notes, Sources: st.sources, Find: syncer.FindNotes, History: hist, Confirms: &agent.Confirms{}}
 	ctl, models, closeCtl, err := openControlAndModels(o, eng.URL())
 	if err != nil {
 		return err
 	}
 	defer closeCtl()
-	sched, clk, exec, stopSched, err := openSchedule(o.dataDir, eng, st.notes, st.docs, docTextSearcher{syncer})
-	if err != nil {
-		return err
-	}
-	defer stopSched()
-	st.docs.DeadlinesSink = scheduleDeadlineSink{sched}
-	webSvc, err := openWebSearch(o.dataDir, st.sources, st.chats, syncer)
-	if err != nil {
-		return err
-	}
 	schedApprovals, parser := &schedule.Approvals{}, openParser()
-	st.sources.Parser = parser
-	notifyPol, agentClient, osNotifier, stopNotify, err := openNotify(o.dataDir, st.canvas)
+	agentClient := agentd.NewClient(agentd.DefaultPort, configPath("agent-token"))
+	osNotifier := notify.NewOSNotifier("Tona", nil)
+	defer func() { _ = osNotifier.Close() }()
+	rt, err := newWorkspaceRuntime(workspaceDeps{
+		dataDir: o.dataDir, eng: eng, parser: parser,
+		schedApprovals: schedApprovals, osNotifier: osNotifier,
+	})
 	if err != nil {
 		return err
 	}
-	defer stopNotify()
-	batch, err := openBatchJobs(o.dataDir, eng, parser)
+	defer rt.close()
+	// Default is tcp4 on 127.0.0.1 only; --lan or --host opts in to wider binding.
+	plan, ln, err := openAppListener(o)
 	if err != nil {
 		return err
 	}
-	defer batch.stop()
-	backupSched, stopBackup := openBackupScheduler(o.dataDir, osNotifier)
-	defer stopBackup()
 	pairStore := server.NewPairStore()
 	cfg := server.Config{
-		Port: o.port, Token: token, Engine: eng, Chats: st.chats, Notes: st.notes, Sources: st.sources,
-		Canvas: st.canvas, Documents: st.docs, Parser: parser, PDFRenderer: asPDFRenderer(parser), Knowledge: kg,
-		ChatAgent: &agent.ChatRunner{
-			Engine: eng, Canvas: st.canvas, Sources: st.sources, Notes: st.notes, NoteSearch: syncer.FindNotes, Documents: st.docs,
-			DocSearch: docTextSearcher{syncer}, Knowledge: kg, Web: webSvc, Schedule: sched, ScheduleApprovals: schedApprovals, Todos: st.todos,
-		},
-		WebSearch: webSvc, Schedule: sched, Clock: clk, ScheduleApprovals: schedApprovals, JobExecutor: exec, Todos: st.todos,
-		BatchJobs: batch.store, BatchProcessor: batch.proc, BatchRunner: batch.runner, ForegroundBusy: batch.busy,
-		Control: ctl, Models: models, AgentDaemon: agentClient, NotifyPolicy: notifyPol, Notifier: osNotifier,
-		Backup: backupSched, Agent: runner, Search: syncer, Web: ui,
+		Port: o.port, Token: token, Engine: eng, Parser: parser, PDFRenderer: asPDFRenderer(parser),
+		ScheduleApprovals: schedApprovals, Control: ctl, Models: models, AgentDaemon: agentClient,
+		Notifier: osNotifier, WithClosedStores: rt.withClosedStores, Web: ui,
 	}
+	rt.applyToConfig(&cfg)
 	applyNetConfig(&cfg, plan, pairStore)
 	srv := server.NewHTTPServer(server.New(cfg))
 	announceServer(os.Stdout, isTerminal(os.Stdout), o, plan, token, pairStore)
@@ -351,14 +340,24 @@ func isTerminal(f *os.File) bool {
 
 // forgetLoop deletes the sources past the "forget after 90 days" setting (off by default): at the start and then every
 // hour, which is fine-grained enough for a limit counted in days.
-func forgetLoop(files *sources.Store) {
-	for {
+func forgetLoop(ctx context.Context, files *sources.Store) {
+	sweep := func() {
 		if n, err := files.Sweep(); err != nil {
 			log.Printf("sources: forgetting failed: %v", err)
 		} else if n > 0 {
 			log.Printf("sources: forgot %d sources not used for 90 days", n)
 		}
-		time.Sleep(time.Hour)
+	}
+	sweep()
+	t := time.NewTicker(time.Hour)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			sweep()
+		}
 	}
 }
 

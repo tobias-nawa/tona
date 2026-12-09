@@ -252,7 +252,7 @@ type backupArchiveInput struct {
 	cleanup    func()
 }
 
-func (s *api) parseArchiveInput(w http.ResponseWriter, r *http.Request) (*backupArchiveInput, bool) {
+func (s *api) parseArchiveInput(w http.ResponseWriter, r *http.Request, sched *backup.Scheduler) (*backupArchiveInput, bool) {
 	ct := r.Header.Get("Content-Type")
 	if strings.HasPrefix(ct, "multipart/form-data") {
 		return s.parseMultipartArchive(w, r)
@@ -270,12 +270,12 @@ func (s *api) parseArchiveInput(w http.ResponseWriter, r *http.Request) (*backup
 		writeError(w, http.StatusBadRequest, "bad_request", "Select a valid backup filename.")
 		return nil, false
 	}
-	cfg, err := s.cfg.Backup.Store().Load()
+	cfg, err := sched.Store().Load()
 	if err != nil || strings.TrimSpace(cfg.TargetDir) == "" {
 		writeError(w, http.StatusBadRequest, "bad_request", "Configure a local backup folder first.")
 		return nil, false
 	}
-	if err := backup.ValidateTargetDir(s.cfg.Backup.DataDir(), cfg.TargetDir, true); err != nil {
+	if err := backup.ValidateTargetDir(sched.DataDir(), cfg.TargetDir, true); err != nil {
 		writeBackupError(w, err)
 		return nil, false
 	}
@@ -357,7 +357,7 @@ func (s *api) backupVerify(w http.ResponseWriter, r *http.Request) {
 	if !s.requireBackup(w) {
 		return
 	}
-	in, ok := s.parseArchiveInput(w, r)
+	in, ok := s.parseArchiveInput(w, r, s.cfg.Backup)
 	if !ok {
 		return
 	}
@@ -371,10 +371,14 @@ func (s *api) backupVerify(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *api) backupRestore(w http.ResponseWriter, r *http.Request) {
-	if !s.requireBackup(w) {
+	s.storeMu.RLock()
+	sched := s.cfg.Backup
+	s.storeMu.RUnlock()
+	if sched == nil {
+		writeError(w, http.StatusServiceUnavailable, "unavailable", "Workspace backups are not available.")
 		return
 	}
-	in, ok := s.parseArchiveInput(w, r)
+	in, ok := s.parseArchiveInput(w, r, sched)
 	if !ok {
 		return
 	}
@@ -383,7 +387,7 @@ func (s *api) backupRestore(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "confirmation_required", "Confirm restore before replacing the workspace.")
 		return
 	}
-	res, err := backup.Restore(in.path, s.cfg.Backup.DataDir(), in.passphrase)
+	res, err := s.runRestoreLocked(in.path, in.passphrase)
 	if err != nil {
 		writeBackupError(w, err)
 		return
@@ -396,6 +400,33 @@ func (s *api) backupRestore(w http.ResponseWriter, r *http.Request) {
 		"encrypted":           res.Encrypted,
 		"restart_recommended": true,
 	})
+}
+
+// runRestoreLocked takes an exclusive lock over all API requests, closes live workspace handles via WithClosedStores,
+// swaps the workspace directory, and applies the reopened stores before unlocking so requests immediately serve restored data.
+func (s *api) runRestoreLocked(archivePath, passphrase string) (*backup.RestoreResult, error) {
+	s.storeMu.Lock()
+	defer s.storeMu.Unlock()
+	if s.cfg.Backup == nil {
+		return nil, fmt.Errorf("%w: workspace backups are not available", backup.ErrInvalidConfig)
+	}
+	dataDir := s.cfg.Backup.DataDir()
+	withClosed := s.cfg.WithClosedStores
+	var res *backup.RestoreResult
+	if withClosed == nil {
+		var err error
+		res, err = backup.Restore(archivePath, dataDir, passphrase)
+		return res, err
+	}
+	apply, err := withClosed(func() error {
+		var rErr error
+		res, rErr = backup.Restore(archivePath, dataDir, passphrase)
+		return rErr
+	})
+	if apply != nil {
+		apply(&s.cfg)
+	}
+	return res, err
 }
 
 func writeBackupError(w http.ResponseWriter, err error) {

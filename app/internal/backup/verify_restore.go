@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -76,7 +77,7 @@ func swapWorkspaceDir(absData, extractDir string, now time.Time) (string, error)
 	if _, err := os.Stat(absData); err == nil {
 		safetyPath = uniqueSafetyPath(absData, now)
 		if err := os.Rename(absData, safetyPath); err != nil {
-			return "", fmt.Errorf("move current workspace to safety backup: %w", err)
+			return "", wrapWorkspaceRenameError("move current workspace to safety backup", err)
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", fmt.Errorf("inspect current workspace: %w", err)
@@ -85,9 +86,35 @@ func swapWorkspaceDir(absData, extractDir string, now time.Time) (string, error)
 		if safetyPath != "" {
 			_ = os.Rename(safetyPath, absData)
 		}
-		return "", fmt.Errorf("activate restored workspace: %w", err)
+		return "", wrapWorkspaceRenameError("activate restored workspace", err)
 	}
 	return safetyPath, nil
+}
+
+func wrapWorkspaceRenameError(op string, err error) error {
+	return wrapWorkspaceRenameErrorForOS(runtime.GOOS, op, err)
+}
+
+func wrapWorkspaceRenameErrorForOS(goos, op string, err error) error {
+	if isWindowsLockError(goos, err) {
+		return fmt.Errorf("%s: %w (stop the running tona-app server before restoring from the command line)", op, err)
+	}
+	return fmt.Errorf("%s: %w", op, err)
+}
+
+func isWindowsLockError(goos string, err error) bool {
+	if goos != "windows" {
+		return false
+	}
+	if errors.Is(err, os.ErrPermission) {
+		return true
+	}
+	var errno syscall.Errno
+	if errors.As(err, &errno) {
+		// Win32 System Error Codes: ERROR_ACCESS_DENIED (5), ERROR_SHARING_VIOLATION (32), ERROR_LOCK_VIOLATION (33).
+		return errno == 5 || errno == 32 || errno == 33
+	}
+	return false
 }
 
 func uniqueSafetyPath(absData string, now time.Time) string {
