@@ -37,6 +37,7 @@ struct Facts {
     bool background = false;
     bool unified_memory = false;
     bool key_needed = false, key_exists = false;
+    bool windows = false;
 };
 
 struct Check {

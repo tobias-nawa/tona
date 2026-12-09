@@ -26,7 +26,14 @@
 #include <random>
 #include <sstream>
 #include <stdexcept>
+#include <string_view>
 #include <vector>
+
+#if __cplusplus >= 202302L
+static inline bool has_sub(std::string_view s, std::string_view sub) { return s.contains(sub); }
+#else
+static inline bool has_sub(std::string_view s, std::string_view sub) { return s.find(sub) != std::string_view::npos; }
+#endif
 
 #include "backends/hip/kernels/gemm/gemm.h"
 #include "backends/hip/kernels/matvec/matvec_dev.h"
@@ -267,7 +274,7 @@ void run_exps_type(uint32_t type, uint64_t in, const std::vector<const TensorInf
 int run_exps(const Gguf& g, const Options& o, int cus) {
     std::map<std::pair<uint32_t, uint64_t>, std::vector<const TensorInfo*>> by;
     for (const auto& t : g.tensors())
-        if (t.name.contains("_exps") && t.dims.size() == 3) by[{t.type, t.dims[0]}].push_back(&t);
+        if (has_sub(t.name, "_exps") && t.dims.size() == 3) by[{t.type, t.dims[0]}].push_back(&t);
     printf(
         "| Type | Row length | Rows per expert | L | nb | large GB/s | Phase (%d exp.) us | GB/s |\n"
         "|---|---:|---:|---:|---:|---:|---:|---:|\n",
@@ -328,7 +335,7 @@ void launch_abl_type(uint32_t type, int mode, int nb, const AblRun& r) {
 int run_abl(const Gguf& g, const Options& o, int blocks) {
     std::map<std::pair<uint32_t, uint64_t>, std::vector<const TensorInfo*>> by;
     for (const auto& t : g.tensors())
-        if (t.name.contains("_exps") && t.dims.size() == 3) by[{t.type, t.dims[0]}].push_back(&t);
+        if (has_sub(t.name, "_exps") && t.dims.size() == 3) by[{t.type, t.dims[0]}].push_back(&t);
     printf(
         "| Type | nb | loads only GB/s | decode GB/s | decode + dot, x in registers GB/s | row_q8 GB/s | decode, sign "
         "masks by arithmetic GB/s |\n"

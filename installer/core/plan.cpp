@@ -8,9 +8,10 @@
 namespace tona::install {
 
 std::vector<std::string> models_of(const Settings& s) {
-    std::vector<std::string> out = {s.model};
+    std::vector<std::string> out;
+    if (!s.model.empty()) out.push_back(s.model);
     for (const std::string& m : s.models)
-        if (m != s.model) out.push_back(m);
+        if (!m.empty() && m != s.model) out.push_back(m);
     return out;
 }
 

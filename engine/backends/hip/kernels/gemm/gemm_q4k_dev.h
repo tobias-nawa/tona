@@ -11,10 +11,10 @@
 #include "backends/hip/kernels/gemm/gemm_dev.h"
 #include "backends/hip/kernels/matvec/matvec_dev.h"
 
-#ifndef TONA_HIP_RDNA3
 namespace tona::gpu {
 namespace {
 
+#ifndef TONA_HIP_RDNA3
 using half2v = _Float16 __attribute__((ext_vector_type(2)));
 
 constexpr int Q4K_LD = 64;  // 64 halves = 128 B/row (no padding; XOR swizzle eliminates bank conflicts)
@@ -122,7 +122,7 @@ __device__ __forceinline__ void q4k_stage_sb(_Float16* sb, int dr, int dh, int k
 }
 
 template <int TT>
-__global__ __launch_bounds__(256, 2) void k_gemm_q4k(GemmQArgs a) {
+__device__ __forceinline__ void q4k_run(GemmQArgs a) {
     constexpr int NI = TT / 32, XR = TT / 32;
     __shared__ __attribute__((aligned(16))) _Float16 sa[TT * Q4K_LD], sb[BN * Q4K_LD];
     const int b = blockIdx.x;
@@ -176,7 +176,17 @@ __global__ __launch_bounds__(256, 2) void k_gemm_q4k(GemmQArgs a) {
     }
     if (!half || wave < 4) store_tile_q<NI, 2>(&S, o, f, acc);
 }
+#endif
+
+// Always defined so the host stub matches every offload arch; launch_gemm_q only dispatches it on gfx12.
+template <int TT>
+__global__ __launch_bounds__(256, 2) void k_gemm_q4k(GemmQArgs a) {
+#ifdef TONA_HIP_RDNA3
+    (void)a;
+#else
+    q4k_run<TT>(a);
+#endif
+}
 
 }  // namespace
 }  // namespace tona::gpu
-#endif

@@ -27,6 +27,7 @@
 #include "core/release_steps.h"
 #include "core/report.h"
 #include "core/sys.h"
+#include "nlohmann/json.hpp"
 #include "offer/offer.h"
 #include "testing/test_support.h"
 
@@ -121,6 +122,16 @@ void test_text() {
     const in::PlanDoc plan = in::make_plan(none, nullptr, {}, {}, true, "models");
     const std::string text = in::plan_text(plan);
     EXPECT(has(text, "ERROR: no backend runs on this hardware") && !has(text, "Download:") && !has(text, "Models:"));
+    const auto j = nlohmann::json::parse(in::plan_json(plan));
+    EXPECT(j["hardware"]["backend"].is_null() && j["models"].is_array() && j["models"].empty());
+    EXPECT(in::models_of(in::Settings{}).empty());
+    EXPECT(in::parse::win32_os_name("Windows 10 Pro", "26100") == "Windows 11 Pro (build 26100)");
+    EXPECT(in::parse::win32_os_name("Windows 10 Pro", "22000") == "Windows 11 Pro (build 22000)");
+    EXPECT(in::parse::win32_os_name("Windows 10 Pro", "19045") == "Windows 10 Pro (build 19045)");
+    EXPECT(in::parse::win32_os_name("Windows 11 Home", "22631") == "Windows 11 Home (build 22631)");
+    EXPECT(in::parse::win32_os_name("Windows Server 2025", "26100") == "Windows Server 2025 (build 26100)");
+    EXPECT(in::parse::win32_os_name("", "26100") == "Windows");
+    EXPECT(in::parse::win32_os_name("Windows 10 Pro", "") == "Windows 10 Pro");
     // Windows checkout packages use winget hints (not bash pipes) and do not hardcode a single coding agent
     const std::vector<in::Package> pk = in::check_packages(h, {}, false);
     bool has_winget = false, has_single_agent = false;

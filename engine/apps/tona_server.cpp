@@ -385,20 +385,29 @@ void register_routes(ServerContext& ctx, const char* model_path) {
     tona::server::register_audio_routes(ctx);
 }
 
+void print_usage(FILE* out) {
+    fprintf(out,
+            "Tona. Usage: tona-server MODEL.gguf [--dflash DRAFTER.gguf | --mtp MTP.gguf] [--host H] [--port P] "
+            "[--ctx N] [--thinking on|off] [--profile FILE] [--api-key-file FILE] [--backend NAME|auto] [--mmproj "
+            "FILE] [--no-vision] [--models-catalog FILE] [--models-dir DIR] [--lazy-load] [--idle-unload S] "
+            "[--idle-exit S] [--allow-no-auth]\n"
+            "       tona-server --list-backends\n"
+            "       tona-server --help\n");
+}
+
 }  // namespace
 
 static int run(int argc, char** argv) {
+    if (argc >= 2 && (std::string(argv[1]) == "--help" || std::string(argv[1]) == "-h")) {
+        print_usage(stdout);
+        return 0;
+    }
     if (argc == 2 && std::string(argv[1]) == "--list-backends") {
         std::fputs(tona::backend::registry::support_matrix().c_str(), stdout);
         return 0;
     }
     if (argc < 2) {
-        fprintf(stderr,
-                "Tona. Usage: tona-server MODEL.gguf [--dflash DRAFTER.gguf | --mtp MTP.gguf] [--host H] [--port P] "
-                "[--ctx N] [--thinking on|off] [--profile FILE] [--api-key-file FILE] [--backend NAME|auto] [--mmproj "
-                "FILE] [--no-vision] [--models-catalog FILE] [--models-dir DIR] [--lazy-load] [--idle-unload S] "
-                "[--idle-exit S] [--allow-no-auth]\n"
-                "       tona-server --list-backends\n");
+        print_usage(stderr);
         return 2;
     }
     ServerContext ctx;

@@ -86,11 +86,74 @@ def _vendor_from_pnp(pnp: str, name: str) -> str:
     return UNKNOWN
 
 
-def _video_controller_entry(item: dict) -> dict:
+def _pnp_ven_dev(pnp: str) -> str:
+    m = re.search(r"VEN_([0-9A-Fa-f]{4})&DEV_([0-9A-Fa-f]{4})", pnp or "", re.IGNORECASE)
+    return f"VEN_{m.group(1).upper()}&DEV_{m.group(2).upper()}" if m else ""
+
+
+def _decode_reg_qword(val) -> int:
+    if isinstance(val, int) and val > 0:
+        return val
+    if isinstance(val, (bytes, bytearray)) and len(val) in (4, 8):
+        return int.from_bytes(val, "little")
+    return 0
+
+
+def _read_display_subkey(winreg, root, sub: str, out: dict[str, int]) -> None:
+    try:
+        with winreg.OpenKey(root, sub) as key:
+            raw, _ = winreg.QueryValueEx(key, "HardwareInformation.qwMemorySize")
+            size = _decode_reg_qword(raw)
+            if size <= 0:
+                return
+            for field, norm in (("DriverDesc", lambda s: s.strip().lower()), ("MatchingDeviceId", _pnp_ven_dev)):
+                try:
+                    val, _ = winreg.QueryValueEx(key, field)
+                except OSError:
+                    continue
+                k = norm(str(val or ""))
+                if k and size > out.get(k, 0):
+                    out[k] = size
+    except OSError:
+        return
+
+
+def _display_vram_registry() -> dict[str, int]:
+    """Reads 64-bit HardwareInformation.qwMemorySize from the Windows display class registry key.
+
+    Win32_VideoController.AdapterRAM is a 32-bit uint32 capped at ~4.0 GiB; the display driver writes the full 64-bit
+    VRAM size into HardwareInformation.qwMemorySize under Control\\Class\\{4d36e968...}.
+    """
+    out: dict[str, int] = {}
+    try:
+        import winreg
+
+        base = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, base) as root:
+            idx = 0
+            while True:
+                try:
+                    sub = winreg.EnumKey(root, idx)
+                except OSError:
+                    break
+                idx += 1
+                if sub.isdigit():
+                    _read_display_subkey(winreg, root, sub, out)
+    except (ImportError, OSError):
+        return {}
+    return out
+
+
+def _video_controller_entry(item: dict, qw_memory: dict[str, int] | None = None) -> dict:
     name = str(item.get("Name") or "").strip() or UNKNOWN
+    pnp = str(item.get("PNPDeviceID") or "")
     raw_ram = item.get("AdapterRAM")
     ram = int(raw_ram) if isinstance(raw_ram, (int, float)) and raw_ram > 0 else 0
-    vendor = _vendor_from_pnp(str(item.get("PNPDeviceID") or ""), name)
+    if qw_memory:
+        qw = qw_memory.get(name.lower(), 0) or qw_memory.get(_pnp_ven_dev(pnp), 0)
+        if qw > 0:
+            ram = qw
+    vendor = _vendor_from_pnp(pnp, name)
     entry = {
         "vendor": vendor,
         "name": name,
@@ -105,14 +168,14 @@ def _video_controller_entry(item: dict) -> dict:
     return entry
 
 
-def parse_video_controllers(out: str) -> list[dict]:
+def parse_video_controllers(out: str, qw_memory: dict[str, int] | None = None) -> list[dict]:
     """Parses PowerShell JSON for Win32_VideoController (fallback when nvidia-smi is absent)."""
     try:
         data = json.loads(out or "[]")
     except ValueError:
         return []
     items = [data] if isinstance(data, dict) else data if isinstance(data, list) else []
-    return [_video_controller_entry(item) for item in items if isinstance(item, dict)]
+    return [_video_controller_entry(item, qw_memory) for item in items if isinstance(item, dict)]
 
 
 def parse_nvcc_version(out: str) -> str:
@@ -177,7 +240,7 @@ def gpus(run_fn) -> list[dict]:
         "Get-CimInstance Win32_VideoController | "
         "Select-Object Name,AdapterRAM,DriverVersion,PNPDeviceID | ConvertTo-Json -Compress",
     )
-    return parse_video_controllers(ps_out)
+    return parse_video_controllers(ps_out, _display_vram_registry())
 
 
 def memory() -> dict:

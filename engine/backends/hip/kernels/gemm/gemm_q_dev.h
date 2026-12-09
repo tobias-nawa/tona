@@ -7,6 +7,7 @@
 #pragma once
 
 #include <cstdlib>
+#include <cstring>
 
 #include "backends/hip/kernels/gemm/gemm_deq_dev.h"
 #include "backends/hip/kernels/gemm/gemm_dev.h"
@@ -160,6 +161,11 @@ __global__ __launch_bounds__(256) void k_gemm_q2(GemmQArgs a) {
 namespace tona::gpu {
 namespace {
 
+template <uint32_t TY>
+constexpr bool q2_has_iq_tabs() {
+    return TY == 16 || TY == 17 || TY == 18 || TY == 19 || TY == 21 || TY == 22 || TY == 29;
+}
+
 #ifndef TONA_HIP_RDNA3
 // Per-format minimal LDS table loader: allocates and copies only the table(s) TY actually reads (0 B for non-IQ
 // formats, 1-3 KB for IQ2_XXS/IQ2_XS/IQ3_XXS/IQ3_S, 8 KB for IQ2_S) instead of TABS_DECL's unconditional 14 KB.
@@ -168,11 +174,6 @@ __device__ __forceinline__ void copy_tab16(void* dst, const void* src, int bytes
     const uint4* s4 = reinterpret_cast<const uint4*>(src);
     uint4* d4 = reinterpret_cast<uint4*>(dst);
     for (int i = (int)threadIdx.x; i < bytes / 16; i += 256) d4[i] = s4[i];
-}
-
-template <uint32_t TY>
-constexpr bool q2_has_iq_tabs() {
-    return TY == 16 || TY == 17 || TY == 18 || TY == 19 || TY == 21 || TY == 22 || TY == 29;
 }
 
 struct SwizDst {
@@ -280,11 +281,16 @@ __device__ __forceinline__ void load_swiz_tabs(Tabs& tabs) {
         lds_sync();
     }
 }
+#endif
 
+// Always defined so the host stub matches every offload arch; launch_gemm_q only dispatches it on gfx12.
 template <uint32_t TY, int TT, bool L1 = false>
 __global__ __launch_bounds__(256, (TT == 64 || !q2_has_iq_tabs<TY>() || (L1 && q2_l1_capable<TY>()))
                                       ? 2
                                       : 1) void k_gemm_q2_swiz(GemmQArgs a) {
+#ifdef TONA_HIP_RDNA3
+    (void)a;
+#else
     constexpr int NI = TT / 32, XR = TT / 32;
     Tabs tabs{};
     load_swiz_tabs<TY, L1>(tabs);
@@ -324,8 +330,18 @@ __global__ __launch_bounds__(256, (TT == 64 || !q2_has_iq_tabs<TY>() || (L1 && q
         }
     }
     if (active) store_tile_q<NI, 2>(&S, o, f, acc);
-}
 #endif
+}
+
+bool gemm_q_is_gfx12() {
+    static const bool is_gfx12 = [] {
+        int dev = 0;
+        hipDeviceProp_t prop{};
+        if (hipGetDevice(&dev) != hipSuccess || hipGetDeviceProperties(&prop, dev) != hipSuccess) return false;
+        return std::strncmp(prop.gcnArchName, "gfx12", 5) == 0;
+    }();
+    return is_gfx12;
+}
 
 using QLauncher = void (*)(const GemmQArgs&, int, bool, bool, hipStream_t);
 
@@ -339,9 +355,8 @@ bool iq_l1_enabled() {
 
 template <uint32_t TY>
 void launch_gemm_q(const GemmQArgs& a, int tiles, bool k64, bool wide, hipStream_t stream) {
-#ifndef TONA_HIP_RDNA3
     static const bool legacy = tona::env::flag("TONA_GEMMQ_LEGACY");
-    if (k64 && !legacy) {
+    if (k64 && !legacy && gemm_q_is_gfx12()) {
         if constexpr (TY == 12) {
             if (wide)
                 k_gemm_q4k<128><<<tiles, 256, 0, stream>>>(a);
@@ -362,7 +377,6 @@ void launch_gemm_q(const GemmQArgs& a, int tiles, bool k64, bool wide, hipStream
         }
         return;
     }
-#endif
     if (k64 && wide)
         k_gemm_q2<TY, 128><<<tiles, 256, 0, stream>>>(a);
     else if (k64)

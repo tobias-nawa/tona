@@ -129,7 +129,7 @@ struct WaveStart {
 __device__ __forceinline__ WaveStart topk_wave_start(const TopkLds& L, int need_eq) {
     int out = 0, eq_before = 0;
     for (int j = 0; j < (int)threadIdx.x / WAVE; j++) {
-        out += L.wave_gt[j] + std::clamp(need_eq - eq_before, 0, L.wave_eq[j]);
+        out += L.wave_gt[j] + std::min(std::max(need_eq - eq_before, 0), L.wave_eq[j]);
         eq_before += L.wave_eq[j];
     }
     return {out, std::max(0, need_eq - eq_before)};

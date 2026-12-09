@@ -7,8 +7,15 @@
 #include <cmath>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
+
+#if __cplusplus >= 202302L
+static inline bool has_sub(std::string_view s, std::string_view sub) { return s.contains(sub); }
+#else
+static inline bool has_sub(std::string_view s, std::string_view sub) { return s.find(sub) != std::string_view::npos; }
+#endif
 
 #include "backends/hip/models/granite_docling/backend.h"
 #include "backends/hip/models/granite_docling/forward.h"
@@ -152,8 +159,8 @@ std::string write_synth_gguf(const TempDir& dir, const std::string& name, const 
     w.align(32);
     uint32_t seed = 20261207u;
     for (const auto& [tname, dims] : specs) {
-        const bool is_norm = tname.contains("norm") || tname.contains("ln");
-        const bool is_bias = tname.contains("bias");
+        const bool is_norm = has_sub(tname, "norm") || has_sub(tname, "ln");
+        const bool is_bias = has_sub(tname, "bias");
         uint64_t elems = 1;
         for (uint64_t dim : dims) elems *= dim;
         for (uint64_t i = 0; i < elems; ++i) {
