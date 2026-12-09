@@ -333,6 +333,13 @@ public actor OfflineWorkspaceStore {
         return newConflicts
     }
 
+    public func markDemoSynced(now: Date = Date()) throws {
+        state.outbox = []
+        state.pendingUploads = []
+        state.lastSyncAt = now
+        try persist()
+    }
+
     public func applyPullDelta(_ delta: SyncPullResponse, now: Date = Date()) throws {
         mergeRemoteTodos(delta.todos)
         mergeRemoteNotes(delta.notes)

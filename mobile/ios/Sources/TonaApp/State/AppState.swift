@@ -317,13 +317,23 @@ public final class AppState: ObservableObject {
         await syncEngine.setManualOffline(offline)
         let online = await syncEngine.isOnline
         if online {
-            await checkServerCompatibility()
+            if isDemoMode && !isUITesting {
+                _ = await syncEngine.flushDemoOutbox()
+            } else {
+                await checkServerCompatibility()
+            }
         }
         await workspaceVM.loadAll(isOnline: online, isDemoMode: isDemoMode || isUITesting)
         await chatVM.loadInitial(isOnline: online || isDemoMode)
     }
 
     public func syncNow() async {
+        if isDemoMode && !isUITesting {
+            _ = await syncEngine.flushDemoOutbox()
+            let online = await syncEngine.isOnline
+            await workspaceVM.loadAll(isOnline: online, isDemoMode: true)
+            return
+        }
         await checkServerCompatibility()
         _ = await syncEngine.syncNow()
         let online = await syncEngine.isOnline

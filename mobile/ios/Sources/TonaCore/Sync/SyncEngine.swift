@@ -130,6 +130,17 @@ public actor SyncEngine {
     }
 
     @discardableResult
+    public func flushDemoOutbox() async -> SyncSnapshot {
+        guard isOnline else {
+            await broadcastSnapshot()
+            return await snapshot()
+        }
+        lastErrorMessage = nil
+        try? await store.markDemoSynced()
+        await broadcastSnapshot()
+        return await snapshot()
+    }
+
     public func syncNow() async -> SyncSnapshot {
         guard isOnline else {
             await broadcastSnapshot()
