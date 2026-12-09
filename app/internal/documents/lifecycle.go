@@ -156,9 +156,11 @@ func (s *Store) Undo(id string) (Document, error) {
 		return Document{}, err
 	}
 	prev.Pages = cur.Pages
+	prev.PageCount = cur.PageCount
 	prev.textSimHash = cur.textSimHash
 	prev.Scope = cur.Scope
 	prev.ScopeOwner = cur.ScopeOwner
+	populatePreviewMeta(&prev)
 	if prev.RelPath != cur.RelPath {
 		oldFull, _ := s.safeJoin(cur.RelPath)
 		movedRel, err := s.moveFile(cur.RelPath, prev.RelPath)

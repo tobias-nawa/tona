@@ -33,6 +33,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/modelctl"
 	"github.com/tobias-nawa/tona/app/internal/notes"
 	"github.com/tobias-nawa/tona/app/internal/notify"
+	"github.com/tobias-nawa/tona/app/internal/parseclient"
 	"github.com/tobias-nawa/tona/app/internal/schedule"
 	"github.com/tobias-nawa/tona/app/internal/server"
 	"github.com/tobias-nawa/tona/app/internal/sources"
@@ -236,7 +237,7 @@ func run(o options) error {
 	pairStore := server.NewPairStore()
 	cfg := server.Config{
 		Port: o.port, Token: token, Engine: eng, Chats: st.chats, Notes: st.notes, Sources: st.sources,
-		Canvas: st.canvas, Documents: st.docs, Parser: parser, Knowledge: kg,
+		Canvas: st.canvas, Documents: st.docs, Parser: parser, PDFRenderer: asPDFRenderer(parser), Knowledge: kg,
 		ChatAgent: &agent.ChatRunner{
 			Engine: eng, Canvas: st.canvas, Sources: st.sources, Notes: st.notes, NoteSearch: syncer.FindNotes, Documents: st.docs,
 			DocSearch: docTextSearcher{syncer}, Knowledge: kg, Web: webSvc, Schedule: sched, ScheduleApprovals: schedApprovals,
@@ -249,6 +250,11 @@ func run(o options) error {
 	srv := server.NewHTTPServer(server.New(cfg))
 	announceServer(os.Stdout, isTerminal(os.Stdout), o, plan, token, pairStore)
 	return serve(srv, ln)
+}
+
+func asPDFRenderer(p documents.Parser) parseclient.PDFRenderer {
+	r, _ := p.(parseclient.PDFRenderer)
+	return r
 }
 
 func openControlAndModels(o options, engURL string) (*enginectl.Controller, *modelctl.Controller, func(), error) {

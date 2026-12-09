@@ -58,6 +58,9 @@ type Document struct {
 	SHA256         string             `json:"sha256"`
 	SizeBytes      int64              `json:"size_bytes"`
 	Mime           string             `json:"mime"`
+	FileExt        string             `json:"file_ext,omitempty"`
+	PageCount      int                `json:"page_count"`
+	HasPreview     bool               `json:"has_preview"`
 	Title          string             `json:"title"`
 	Sender         string             `json:"sender"`
 	DocType        string             `json:"doc_type"`
@@ -281,7 +284,7 @@ func (s *Store) Get(id string) (Document, error) {
 		title, sender, doc_type, folder, summary, doc_date, amount, currency, deadline, deadline_calc,
 		line_sum_error, ocr_status, paired_file,
 		duplicate_of, duplicate_kind, duplicate_score, text_simhash,
-		tags_json, uncertain_json, pages_json, structured_json, scope, scope_owner, version, created_at, updated_at FROM documents WHERE id = ?`, id)
+		tags_json, uncertain_json, pages_json, page_count, structured_json, scope, scope_owner, version, created_at, updated_at FROM documents WHERE id = ?`, id)
 	d, err := scanDoc(row, true)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Document{}, ErrNotFound
@@ -331,7 +334,7 @@ func (s *Store) List(f Filter) ([]Document, Counts, error) {
 		title, sender, doc_type, folder, summary, doc_date, amount, currency, deadline, deadline_calc,
 		line_sum_error, ocr_status, paired_file,
 		duplicate_of, duplicate_kind, duplicate_score, text_simhash,
-		tags_json, uncertain_json, '[]', '{}', scope, scope_owner, version, created_at, updated_at
+		tags_json, uncertain_json, '[]', page_count, '{}', scope, scope_owner, version, created_at, updated_at
 		FROM documents ORDER BY updated_at DESC, id DESC`)
 	if err != nil {
 		return nil, Counts{}, err
@@ -381,6 +384,7 @@ func (s *Store) Delete(id string) error {
 	if full, err := s.safeJoin(d.RelPath); err == nil {
 		_ = os.Remove(full)
 	}
+	s.PurgeThumbCache(id)
 	s.gen.Add(1)
 	if s.Index != nil {
 		return s.Index.RemoveDocument(id)
@@ -416,7 +420,7 @@ func scanDoc(sc scanner, withPages bool) (Document, error) {
 		&d.Title, &d.Sender, &d.DocType, &d.Folder, &d.Summary, &d.DocDate, &d.Amount, &d.Currency, &d.Deadline, &d.DeadlineCalc,
 		&d.LineSumError, &d.OCRStatus, &d.PairedFile,
 		&d.DuplicateOf, &d.DuplicateKind, &d.DuplicateScore, &d.textSimHash,
-		&tagsJSON, &uncertJSON, &pagesJSON, &structJSON, &d.Scope, &d.ScopeOwner, &d.Version, &d.CreatedAt, &d.UpdatedAt)
+		&tagsJSON, &uncertJSON, &pagesJSON, &d.PageCount, &structJSON, &d.Scope, &d.ScopeOwner, &d.Version, &d.CreatedAt, &d.UpdatedAt)
 	if err != nil {
 		return Document{}, err
 	}
@@ -433,5 +437,6 @@ func scanDoc(sc scanner, withPages bool) (Document, error) {
 		_ = json.Unmarshal([]byte(pagesJSON), &d.Pages)
 		d.StructuredJSON = NormalizeStructuredJSON([]byte(structJSON))
 	}
+	populatePreviewMeta(&d)
 	return d, nil
 }

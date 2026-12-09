@@ -4,6 +4,7 @@
 // click-to-edit metadata strip, extracted line items or summary, and page text with search highlighting.
 import { docsApi } from "./api.js";
 import { el, focusCitedPage, formatFolderLabel, renderLineItems } from "./documents-meta.js";
+import { DocumentsViewer } from "./documents-viewer.js";
 import { syncScopeButton } from "./scope.js";
 
 const $ = (id) => document.getElementById(id);
@@ -14,9 +15,12 @@ export class DocumentsDetail {
     this.doc = null;
     this.versions = [];
     this.editing = false;
+    this.showExtracted = false;
     this.highlight = "";
     this.citedPage = null;
+    this.viewer = new DocumentsViewer({ onNotice: (msg) => this.cb.onNotice(msg) });
     this.wire();
+    this.wireViewerAndActions();
   }
 
   wire() {
@@ -53,6 +57,47 @@ export class DocumentsDetail {
     }
   }
 
+  wireViewerAndActions() {
+    $("doc-download-btn")?.addEventListener("click", () => this.viewer.download(this.doc));
+    $("doc-act-download")?.addEventListener("click", () => {
+      this.closePopovers();
+      this.viewer.download(this.doc);
+    });
+    $("doc-act-viewer")?.addEventListener("click", () => this.openViewer());
+    $("doc-open-viewer")?.addEventListener("click", () => this.openViewer());
+    $("doc-preview-card")?.addEventListener("click", () => this.openViewer());
+    $("doc-preview-card")?.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        this.openViewer();
+      }
+    });
+    $("doc-act-text")?.addEventListener("click", () => this.toggleExtractedText());
+    $("doc-extracted-close")?.addEventListener("click", () => this.toggleExtractedText(false));
+  }
+
+  openViewer() {
+    if (!this.doc) return;
+    this.closePopovers();
+    this.viewer.open(this.doc, this.citedPage || 1);
+  }
+
+  toggleExtractedText(force = null) {
+    this.closePopovers();
+    this.showExtracted = force === null ? !this.showExtracted : Boolean(force);
+    this.syncExtractedVisibility();
+    if (this.showExtracted) {
+      $("doc-extracted-wrap")?.scrollIntoView({ behavior: "auto", block: "nearest" });
+    }
+  }
+
+  syncExtractedVisibility() {
+    const wrap = $("doc-extracted-wrap");
+    if (wrap) wrap.hidden = !this.showExtracted;
+    const item = $("doc-act-text");
+    if (item) item.textContent = this.showExtracted ? "Hide extracted text" : "View extracted text";
+  }
+
   closePopovers() {
     const pop = $("doc-folder-popover");
     const menu = $("doc-more-menu");
@@ -63,10 +108,12 @@ export class DocumentsDetail {
   }
 
   setDocument(doc, versions, citedPage = null) {
+    const sameDoc = this.doc?.id === doc?.id;
     this.doc = doc;
     this.versions = versions || [];
     this.citedPage = citedPage ? Number(citedPage) : null;
     this.editing = false;
+    this.showExtracted = this.citedPage ? true : sameDoc && this.showExtracted;
     this.render();
     if (this.citedPage) focusCitedPage($("doc-pages"), this.citedPage);
   }
@@ -75,6 +122,8 @@ export class DocumentsDetail {
     this.doc = null;
     this.versions = [];
     this.editing = false;
+    this.showExtracted = false;
+    this.viewer.close();
     $("doc-detail-empty").hidden = false;
     $("doc-detail-body").hidden = true;
     this.cb.onChatRender(null);
@@ -102,8 +151,10 @@ export class DocumentsDetail {
 
     this.renderAttention(d);
     this.renderMetadata(d);
+    this.viewer.renderPreview(d);
     this.renderBodySections(d);
     this.renderPages();
+    this.syncExtractedVisibility();
     this.cb.onChatRender(d);
   }
 

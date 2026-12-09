@@ -66,6 +66,7 @@ func (s *Store) Ingest(ctx context.Context, origName string, data []byte, parser
 		return s.failDoc(d, normalizeParserError(preErr))
 	}
 	if preParsed != nil {
+		d.PageCount = max(preParsed.PageCount, len(preParsed.Pages))
 		return s.processPages(ctx, d, data, pagesFromParseResult(preParsed), nil, "Initial read")
 	}
 	return s.process(ctx, d, data, parser, "Initial read")
@@ -77,8 +78,10 @@ func (s *Store) Retry(ctx context.Context, id string, parser Parser) (Document, 
 	if err != nil {
 		return Document{}, err
 	}
+	s.PurgeThumbCache(id)
 	d.State = StateReading
 	d.ErrorReason = ""
+	d.PageCount = 0
 	d.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 	if err := s.saveDoc(d); err != nil {
 		return Document{}, err
@@ -87,15 +90,22 @@ func (s *Store) Retry(ctx context.Context, id string, parser Parser) (Document, 
 }
 
 func (s *Store) process(ctx context.Context, d Document, data []byte, parser Parser, summary string) (Document, error) {
-	pages, meta, err := s.extractDocPages(ctx, d.OrigName, data, parser)
+	pages, pageCount, meta, err := s.extractDocPages(ctx, d.OrigName, data, parser)
 	if err != nil {
 		return s.failDoc(d, err)
+	}
+	if pageCount > d.PageCount {
+		d.PageCount = pageCount
 	}
 	return s.processPages(ctx, d, data, pages, meta, summary)
 }
 
 func (s *Store) processPages(ctx context.Context, d Document, data []byte, pages []parseclient.Page, meta *extract.StructuredMeta, summary string) (Document, error) {
 	ocrDegraded := s.runOCRStep(ctx, &d, data, pages)
+	if len(d.Pages) > d.PageCount {
+		d.PageCount = len(d.Pages)
+	}
+	populatePreviewMeta(&d)
 	fullText := joinPageText(d.Pages)
 	d.textSimHash, _ = TextSimHash(fullText)
 	s.applyExtraction(ctx, &d, fullText, meta)
@@ -154,6 +164,7 @@ func (s *Store) failDoc(d Document, err error) (Document, error) {
 	d.State = StateFailed
 	d.ErrorReason = err.Error()
 	d.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	populatePreviewMeta(&d)
 	if serr := s.saveDoc(d); serr != nil {
 		return Document{}, serr
 	}

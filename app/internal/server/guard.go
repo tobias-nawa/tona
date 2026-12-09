@@ -178,7 +178,7 @@ func (g *guard) refuse(r *http.Request, api bool) string {
 }
 
 func refuseAPI(r *http.Request) string {
-	if r.Header.Get(apiHeader) != "1" {
+	if r.Header.Get(apiHeader) != "1" && !isSameOriginDocImage(r) {
 		return "missing " + apiHeader + " header"
 	}
 	if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" {
@@ -188,6 +188,27 @@ func refuseAPI(r *http.Request) string {
 		return "missing origin"
 	}
 	return ""
+}
+
+// isSameOriginDocImage lets the app's own <img> tags load document previews and rendered PDF pages under
+// img-src 'self' without loosening CSP: browsers send SameSite=Strict cookies plus Fetch Metadata headers
+// (Sec-Fetch-Site: same-origin, Sec-Fetch-Dest: image) that cross-site pages cannot forge.
+func isSameOriginDocImage(r *http.Request) bool {
+	if !safeMethod(r.Method) {
+		return false
+	}
+	if r.Header.Get("Sec-Fetch-Site") != "same-origin" || r.Header.Get("Sec-Fetch-Dest") != "image" {
+		return false
+	}
+	rest, ok := strings.CutPrefix(r.URL.Path, "/api/documents/")
+	if !ok {
+		return false
+	}
+	parts := strings.Split(rest, "/")
+	if len(parts) == 2 && parts[0] != "" && parts[1] == "preview" {
+		return true
+	}
+	return len(parts) == 3 && parts[0] != "" && parts[1] == "page" && parts[2] != ""
 }
 
 // refusePage: another site may link to the app (a navigation), but may not load its scripts or styles.
