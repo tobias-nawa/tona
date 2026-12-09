@@ -115,6 +115,11 @@ public:
 private:
     static void refuse_root() {
 #ifdef _WIN32
+#if defined(TONA_E2E_PUBLIC_KEY) && defined(TONA_RELEASE_BUILD)
+#error "TONA_E2E_PUBLIC_KEY must never be set in a release build"
+#endif
+#ifndef TONA_E2E_PUBLIC_KEY
+        // Skipped only in throw-away e2e_cpu.py builds (elevated Windows CI runners); forbidden in TONA_RELEASE builds.
         HANDLE token = nullptr;
         if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
             throw FsError("cannot verify process elevation");
@@ -124,6 +129,7 @@ private:
         CloseHandle(token);
         if (!ok) throw FsError("cannot verify process elevation");
         if (elev.TokenIsElevated != 0) throw FsError("refusing to install as Administrator");
+#endif
 #else
         if (::geteuid() == 0) throw FsError("refusing to install as root");
 #endif
