@@ -126,6 +126,35 @@ Evidence (goldens, quality check, benchmarks) is per model: a pull request names
   maintainer.
 - **Not supported:** no GPU backend for this hardware yet.
 
+### Hosted CI and per-profile hardware checks
+
+Pull requests merge on hosted GitHub checks (`check-ok`, `tests-ok`, `pr-meta-ok`) without blocking on local GPUs.
+Each supported backend has hosted build and unit test coverage in `.github/workflows/tests.yml`, paired with
+per-profile `hw/<profile>` commit statuses verified on real hardware before a stable release:
+
+| Backend | Profiles | Hosted CI (`tests.yml`) | Hardware status (`scripts/gpu-status.sh`) |
+|---|---|---|---|
+| CPU reference | - | `engine-cpu-tests`, `mini-tokens`, `e2e-cpu`, `engine-sanitizers`, `ubuntu-no-gpu`, `coverage` | - |
+| Apple Metal | `metal-m1max` | `engine-macos` (macOS 15 ARM64: compiles Metal kernels, runs unit tests and `e2e-cpu`) | `hw/metal-m1max` |
+| NVIDIA CUDA | `cuda-sm89`, `cuda-sm120` | `engine-windows-cuda` (pinned CUDA 13.5.0 redist + MSVC: compiles `sm_89`/`sm_120`, runs unit tests) and `release-build-windows` | `hw/cuda-sm89`, `hw/cuda-sm120` |
+| AMD HIP | `hip-gfx1200` | `engine-cpu-tests` (HIP host unit tests) and `ubuntu-no-gpu` (pinned ROCm 10.1 wheels via `scripts/setup.sh --no-gpu` + ROCm `clang-tidy` on changed C++/HIP files) | `hw/hip-gfx1200` |
+
+Full HIP device linking runs in `.github/workflows/release.yml` (`build`) rather than on every pull request in
+`tests.yml`, because unpacking ~7 GB of ROCm wheels and compiling device objects needs ~15 GB of disk space and
+15+ minutes on GitHub Ubuntu runners.
+
+- **Per-profile status posting:** run `scripts/gpu-status.sh --profile <profile> --head <sha> --post` on the target
+  machine (for example `--profile hip-gfx1200`, `--profile cuda-sm89`, `--profile cuda-sm120`, or `--profile metal-m1max`).
+  `tools/select_checks.py` maps changed paths to affected `hw/<profile>` contexts and names a counter-candidate profile
+  when shared code (`engine/core/`, `engine/models/`, `engine/cpu/`, `engine/gguf/`, `engine/base/`, `engine/server/`) changes.
+- **Non-blocking hardware workflow:** `.github/workflows/hw-checks.yml` runs on `workflow_dispatch` (with a profile
+  selector), nightly (`schedule`), or when a pull request gets the `hw-check` label. It summarizes recorded `hw/<profile>`
+  statuses and runs hosted CPU and Metal smoke checks without blocking pull request merges.
+- **Release gate:** `.github/workflows/release.yml` (`hw-preflight`) checks that all tier-1 `hw/<profile>` statuses are
+  green and `BENCHMARKS.md` is present before starting multi-platform release builds. Release candidates (`vX.Y.Z-rc.N`)
+  warn instead of failing. Maintainers can bypass the gate in an emergency with `workflow_dispatch` (`skip_hw_gate=true`
+  on a `vX.Y.Z` tag ref) or repository variable `TONA_RELEASE_SKIP_HW_GATE=true`.
+
 ### Time limits
 
 Procedure: [maintainer.md](../maintain/maintainer.md#4-backend-contribution). An experimental backend never blocks a release.

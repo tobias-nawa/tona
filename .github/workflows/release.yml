@@ -13,6 +13,13 @@ name: release
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      skip_hw_gate:
+        description: "Bypass the tier-1 hw/<profile> status gate (run with --ref vX.Y.Z only)"
+        required: false
+        default: false
+        type: boolean
 
 permissions: {}
 
@@ -21,8 +28,54 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  hw-preflight:
+    name: hw-preflight
+    # Verifies tier-1 hw/<profile> commit statuses and BENCHMARKS.md before starting multi-platform builds.
+    # Release candidates (vX.Y.Z-rc.N) warn instead of failing; stable tags require all tier-1 statuses unless
+    # bypassed explicitly via workflow_dispatch skip_hw_gate=true or repository variable TONA_RELEASE_SKIP_HW_GATE=true.
+    permissions:
+      contents: read
+      statuses: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify release tag ref
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [ "$REF_TYPE" != "tag" ]; then
+            echo "error: release workflow must run on a vX.Y.Z tag ref (got ref_type=$REF_TYPE, ref_name=$TAG)" >&2
+            exit 1
+          fi
+          case "$TAG" in
+            v[0-9]*.[0-9]*.[0-9]*) ;;
+            *) echo "tag '$TAG' is not vX.Y.Z" >&2; exit 1 ;;
+          esac
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify tier-1 hardware statuses and benchmark record
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          COMMIT_SHA: ${{ github.sha }}
+          TAG: ${{ github.ref_name }}
+          INPUT_SKIP: ${{ inputs.skip_hw_gate }}
+          VAR_SKIP: ${{ vars.TONA_RELEASE_SKIP_HW_GATE }}
+        run: |
+          args=(--repo "$REPO" --sha "$COMMIT_SHA" --profile all --require-tier1 --benchmarks BENCHMARKS.md --summary "$GITHUB_STEP_SUMMARY")
+          case "$TAG" in
+            *-rc.*) args+=(--prerelease) ;;
+          esac
+          if [ "$INPUT_SKIP" = "true" ] || [ "$VAR_SKIP" = "true" ]; then
+            args+=(--skip-gate)
+          fi
+          python3 -I tools/hw_status_report.py "${args[@]}"
+
   build:
     name: build
+    needs: hw-preflight
     permissions:
       contents: read
     runs-on: ubuntu-24.04
@@ -77,6 +130,7 @@ jobs:
 
   build-linux-cuda:
     name: build-linux-cuda
+    needs: hw-preflight
     permissions:
       contents: read
     runs-on: ubuntu-24.04
@@ -118,6 +172,7 @@ jobs:
 
   build-macos:
     name: build-macos
+    needs: hw-preflight
     environment: release
     permissions:
       contents: read
@@ -227,6 +282,7 @@ jobs:
 
   build-windows:
     name: build-windows
+    needs: hw-preflight
     environment: release
     permissions:
       contents: read

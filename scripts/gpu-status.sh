@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
-# Runs the local golden checks that need the GPU and the model, and reports the result to GitHub as the commit status
-# `maintainer-verify` (a required check of the rulesets; only users with write access can set a status, so a fork cannot fake
-# it). GitHub runners have no RDNA4 GPU, so this is the maintainer's step before merging a pull request.
+# Runs the local golden checks that need the GPU and the model, and reports the result to GitHub as a commit status:
+# `hw/<profile>` when `--profile <name>` is given (e.g. `hw/hip-gfx1200`, `hw/cuda-sm89`, `hw/cuda-sm120`,
+# `hw/metal-m1max`), or `maintainer-verify` when `--profile` is omitted (kept for ruleset compatibility). Only users
+# with write access can set a status, so a fork cannot fake it.
 #
-# Usage: scripts/gpu-status.sh [--post] [--head REF] [--own] [--base REF] [--build DIR] [--keep-going]
+# Usage: scripts/gpu-status.sh [--post] [--profile NAME] [--head REF] [--own] [--base REF] [--build DIR] [--keep-going]
 #   without --post  runs the checks and only prints the status it would set
 #   --post          sets the status on the checked commit with `gh api repos/{owner}/{repo}/statuses/<sha>`
+#   --profile NAME  hardware profile ID (e.g. hip-gfx1200, cuda-sm89, cuda-sm120, metal-m1max); posts context hw/NAME
+#                   instead of maintainer-verify and skips checks when the change does not affect NAME
 #   --head REF      the commit to check (default HEAD): a pull request head fetched into this repository
 #   --own           allow running from a checkout that is not part of the base branch (see below)
 #   --base REF      what the pull request is compared with (default: origin/main, else main)
@@ -43,6 +46,7 @@ GH=${GPU_STATUS_GH:-gh}
 
 post=0
 own=0
+profile=
 head=HEAD
 base=
 build=work/build/engine
@@ -51,6 +55,7 @@ while [[ $# -gt 0 ]]; do
     case $1 in
         --post) post=1 ;;
         --own) own=1 ;;
+        --profile) profile=${2:?--profile needs a profile name}; shift ;;
         --head) head=${2:?--head needs a ref}; shift ;;
         --base) base=${2:?--base needs a ref}; shift ;;
         --build) build=${2:?--build needs a directory}; shift ;;
@@ -60,6 +65,15 @@ while [[ $# -gt 0 ]]; do
     esac
     shift
 done
+
+context=maintainer-verify
+if [[ -n $profile ]]; then
+    if [[ ! $profile =~ ^[a-z0-9][a-z0-9._-]*$ ]]; then
+        echo "gpu-status: invalid profile name '$profile' (use lowercase letters, digits, '.', '_', '-')" >&2
+        exit 2
+    fi
+    context="hw/$profile"
+fi
 
 if [[ -z $base ]]; then
     if git rev-parse --verify -q origin/main >/dev/null; then base=origin/main; else base=main; fi
@@ -79,7 +93,7 @@ if [[ -n $(git status --porcelain --untracked-files=no) ]]; then
 fi
 
 state=success
-all_goldens='{"class": "C5", "goldens": ["gpu", "cpu plan", "prefill", "prefill dflash", "server"], "skipped_count": 0, "needs": []}'
+all_goldens='{"class": "C5", "goldens": ["gpu", "cpu plan", "prefill", "prefill dflash", "server"], "profiles": ["*"], "skipped_count": 0, "needs": []}'
 plan=$(python3 tools/select_checks.py --base "$base" --head "$sha" --build "$build" --json) || plan=
 if [[ -z $plan ]]; then
     echo "gpu-status: tools/select_checks.py failed, all golden checks run" >&2
@@ -93,11 +107,28 @@ class=$(field class)
 needs=$(field needs "; ")
 skipped_count=$(field skipped_count)
 mapfile -t chosen < <(field goldens $'\n')
+mapfile -t affected_profiles < <(field profiles $'\n')
+profile_affected=1
+if [[ -n $profile ]]; then
+    profile_affected=0
+    family=${profile%%-*}
+    for p in "${affected_profiles[@]}"; do
+        [[ -z $p ]] && continue
+        if [[ $p == "*" || $p == "$profile" || ${p%%-*} == "$family" ]]; then
+            profile_affected=1
+            break
+        fi
+    done
+fi
 # Cheapest first, so a red check ends the block early (run times: GOLDEN_SECONDS in tools/select_checks.py)
 selected=()
-for name in "prefill dflash" "gpu" "cpu plan" "server" "prefill"; do
-    for c in "${chosen[@]}"; do [[ $c == "$name" ]] && selected+=("$name"); done
-done
+if [[ $profile_affected -eq 1 ]]; then
+    for name in "prefill dflash" "gpu" "cpu plan" "server" "prefill"; do
+        for c in "${chosen[@]}"; do [[ $c == "$name" ]] && selected+=("$name"); done
+    done
+else
+    for c in "${chosen[@]}"; do [[ -n $c ]] && skipped_count=$((skipped_count + 1)); done
+fi
 results=()
 ran=()
 run() {
@@ -123,7 +154,11 @@ for name in "${selected[@]}"; do
     esac
 done
 if [[ ${#results[@]} -eq 0 ]]; then
-    description="$class: no golden check needed"
+    if [[ -n $profile && $profile_affected -eq 0 ]]; then
+        description="$class: no golden check needed for $profile"
+    else
+        description="$class: no golden check needed"
+    fi
 elif [[ $state == success ]]; then
     description="$class: golden identical ($(IFS=';'; echo "${ran[*]}"))"
 else
@@ -135,12 +170,12 @@ fi
 [[ $skipped_count -eq 0 ]] || description+="; skipped $skipped_count"
 description=${description:0:140}  # GitHub cuts a status description at 140 characters
 
-echo "Status maintainer-verify on $sha: $state - $description"
+echo "Status $context on $sha: $state - $description"
 if [[ $post -eq 0 ]]; then
     echo "Dry run. With --post this would run:"
-    echo "  $GH api repos/{owner}/{repo}/statuses/$sha -f state=$state -f context=maintainer-verify -f description=\"$description\""
+    echo "  $GH api repos/{owner}/{repo}/statuses/$sha -f state=$state -f context=$context -f description=\"$description\""
     [[ $state == success ]]
     exit
 fi
-"$GH" api "repos/{owner}/{repo}/statuses/$sha" -f state="$state" -f context=maintainer-verify -f description="$description"
+"$GH" api "repos/{owner}/{repo}/statuses/$sha" -f state="$state" -f context="$context" -f description="$description"
 [[ $state == success ]]

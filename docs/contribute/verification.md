@@ -36,16 +36,20 @@ handled, not swallowed; a suppression (`NOLINT`, `noqa`) names one rule and the 
 | `ui-app` | browser tests and screenshot baselines of `tona-app` (`app/uitest/`) |
 | `hardening` | FORTIFY_SOURCE=3, stack protector, CET, PIE, full RELRO (`tools/check_hardening.py`) |
 | `fuzz.yml` | libFuzzer on API, GGUF and signature parsers: 60 s per target per PR, 30 min nightly |
+| `hw-checks.yml` | non-blocking per-profile `hw/<profile>` status summary plus hosted CPU and Metal smoke (`workflow_dispatch`, nightly, or PR label `hw-check`) |
+| `release.yml` (`hw-preflight`) | release-time check that all tier-1 `hw/<profile>` statuses are green and `BENCHMARKS.md` is present (`v*-rc.*` warns; bypass via `skip_hw_gate`) |
 
 ### Automations
 
 A bot comment on every pull request (`pr-bot.yml`, one comment, updated in place; first line `**Pull request checks**`)
-says how to fix a failed title, prior-art or pull request text check, which checks your change needs (from the file
-paths; `python3 tools/select_checks.py` gives the exact list locally), and welcomes a first contribution. It is a script
-with fixed text (`tools/pr_bot.py`), not a model, and it never runs code of your pull request.
+says how to fix a failed title, prior-art or pull request text check, which checks, backends, `hw/<profile>` statuses,
+and counter-candidate profile your change needs (from the file paths; `python3 tools/select_checks.py` gives the exact
+list locally), and welcomes a first contribution. It is a script with fixed text (`tools/pr_bot.py`), not a model, and
+it never runs code of your pull request.
 
-No workflow runs GPU tests, golden comparison or speed. The maintainer sets the status `maintainer-verify` after
-`scripts/gpu-status.sh --post`.
+No workflow runs GPU tests, golden comparison or speed. Maintainers and backend owners post per-profile `hw/<profile>`
+commit statuses via `scripts/gpu-status.sh --profile <profile> --post` (or the legacy `maintainer-verify` status when
+`--profile` is omitted).
 
 ## 2. Host code (C++ that does not run on the GPU)
 
@@ -66,13 +70,27 @@ No workflow runs GPU tests, golden comparison or speed. The maintainer sets the 
    Whoever changes tokens on purpose (AGENTS.md rule 3) re-records every affected reference in the same PR and names
    the commit and reason in the measurement file.
 
-### The `maintainer-verify` status
+### Per-profile `hw/<profile>` and `maintainer-verify` statuses
 
-`scripts/gpu-status.sh [--post] [--head REF] [--build DIR]` runs the golden checks `tools/select_checks.py` names and,
-with `--post`, sets the commit status `maintainer-verify` through `gh api` (without it, it only shows what it would set). The
-description names the change class, what ran and skipped, and the real-model runs still needed, e.g. `C3: golden
+`scripts/gpu-status.sh [--post] [--profile NAME] [--head REF] [--build DIR]` runs the golden checks
+`tools/select_checks.py` names and, with `--post`, sets a commit status through `gh api` (without `--post`, it prints
+what it would set):
+
+- With `--profile <name>` (for example `hip-gfx1200`, `cuda-sm89`, `cuda-sm120`, `metal-m1max`), it posts `hw/<name>`
+  and skips golden runs when the change does not affect that profile's backend family.
+- Without `--profile`, it posts `maintainer-verify` for compatibility with repositories that still require that check in
+  the `main` ruleset.
+
+The description names the change class, what ran and skipped, and the real-model runs still needed, e.g. `C3: golden
 identical (server); needs: long-context run; skipped 4`. Documents get `C0`, scripts `C1`. Checks run cheapest first and
 stop at the first red; `--keep-going` runs all. `scripts/isa-diff.py` stays manual.
+
+**Non-blocking PR merges vs. release hardware gate:** pull requests merge on hosted CI (`check-ok`, `tests-ok`,
+`pr-meta-ok`) without waiting on local hardware. Per-profile `hw/<profile>` statuses are summarized by
+`.github/workflows/hw-checks.yml` (non-blocking) and enforced before stable releases by `.github/workflows/release.yml`
+(`hw-preflight`). To remove `maintainer-verify` from required pull request checks on GitHub: open
+**Settings -> Rules -> Rulesets -> `main` -> Require status checks to pass**, remove `maintainer-verify` (leaving
+`check-ok`, `tests-ok`, `pr-meta-ok`), and save.
 
 ### Reviewing a pull request from someone else
 
@@ -125,7 +143,10 @@ Documents, `research/`, `*.md`: gates only. `scripts/`, `tools/`, `bench/`: gate
 own build and tests. **All** checks: `toolchain/`, the golden scripts and prompt, `scripts/build-mtp-vocab.py`,
 `tools/gen_tables.py`, CMake files outside `engine/`, and anything the tool cannot decide (it never checks less). A
 change of `engine/CMakeLists.txt` configures base and HEAD and compares the build commands of `tona-hip-gen` and
-`tona-server`. The tool also flags when bit-exactness and speed before/after apply (`engine/backends/hip/`, `engine/cpu/`,
+`tona-server`. The tool also prints affected hardware profiles (`profiles`), per-profile status contexts (`hw/<profile>`),
+and a counter-candidate profile (`counter-candidate`) whenever shared code (`engine/core/`, `engine/models/`,
+`engine/cpu/`, `engine/gguf/`, `engine/base/`, `engine/server/`) changes. It flags when bit-exactness and speed
+before/after apply (`engine/backends/hip/`, `engine/cpu/`,
 quantization) and **long-context run needed** (context length, KV cache, RoPE/YaRN, indexer, top-k attention, stash,
 prompt cache, memory planning) or **pressure series needed** (memory, pinning, stalls), by file name.
 

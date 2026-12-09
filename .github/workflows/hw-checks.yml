@@ -1,0 +1,125 @@
+name: hw-checks
+
+# Non-blocking hardware status summary and hosted backend smoke checks (issues #10 and #54).
+# Pull requests merge on hosted CI (`check-ok`, `tests-ok`, `pr-meta-ok`) without waiting on local GPUs.
+# This workflow runs on demand (`workflow_dispatch`), nightly (`schedule`), or when a pull request gets the
+# `hw-check` label. It never holds `statuses: write` (only maintainers and backend owners post `hw/<profile>`
+# commit statuses locally via `scripts/gpu-status.sh --profile <profile> --post`).
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: "Hardware profile to summarize and smoke-check"
+        required: false
+        default: all
+        type: choice
+        options:
+          - all
+          - hip-gfx1200
+          - cuda-sm89
+          - cuda-sm120
+          - metal-m1max
+  schedule:
+    # Nightly summary and hosted backend smoke (03:17 UTC)
+    - cron: "17 3 * * *"
+  pull_request:
+    # Opt-in per PR via the `hw-check` label; never required by the ruleset of main.
+    types: [labeled]
+
+permissions: {}
+
+concurrency:
+  group: hw-checks-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  hw-status-summary:
+    name: hw-status-summary
+    if: github.event_name != 'pull_request' || github.event.label.name == 'hw-check'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      statuses: read
+    outputs:
+      run_cpu: ${{ steps.summary.outputs.run_cpu }}
+      run_metal: ${{ steps.summary.outputs.run_metal }}
+      profiles: ${{ steps.summary.outputs.profiles }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Summarize per-profile hardware statuses
+        id: summary
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          COMMIT_SHA: ${{ github.sha }}
+          INPUT_PROFILE: ${{ inputs.profile }}
+        run: |
+          target_sha="${PR_HEAD:-$COMMIT_SHA}"
+          profile="${INPUT_PROFILE:-all}"
+          args=(--repo "$REPO" --sha "$target_sha" --profile "$profile" --summary "$GITHUB_STEP_SUMMARY" --github-output "$GITHUB_OUTPUT")
+          if [ "$EVENT" = "pull_request" ]; then
+            base="$(scripts/pr-base.sh "$EVENT" "$BASE_REF")"
+            git diff --no-renames --name-only "$base...$target_sha" > "$RUNNER_TEMP/pr-files.txt"
+            args+=(--pr-files "$RUNNER_TEMP/pr-files.txt")
+          fi
+          python3 -I tools/hw_status_report.py "${args[@]}"
+
+  hosted-cpu-smoke:
+    name: hosted-cpu-smoke
+    needs: hw-status-summary
+    if: needs.hw-status-summary.outputs.run_cpu == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      CC: gcc-14
+      CXX: g++-14
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Packages
+        run: sudo apt-get install -y --no-install-recommends g++-14 gcc-14 cmake ninja-build libssl-dev
+      - name: Configure and build CPU reference and checker
+        run: |
+          cmake -S engine -B build/engine -G Ninja -DTONA_MARCH=x86-64-v3 -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent
+          cmake --build build/engine --target tona-ref tona-check -j4
+      - name: CPU mini-model token and backend smoke
+        env:
+          OMP_NUM_THREADS: "4"
+        run: |
+          python3 -I tools/mini_token_check.py compare --build build/engine --models build/models
+          python3 -I tools/cpu_backend_check.py --build build/engine --models build/models
+
+  hosted-metal-smoke:
+    name: hosted-metal-smoke
+    needs: hw-status-summary
+    if: needs.hw-status-summary.outputs.run_metal == 'true'
+    runs-on: macos-15
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Packages
+        run: brew install libomp openssl@3 ninja
+      - name: Metal toolchain
+        run: |
+          xcrun metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
+          xcrun metal --version
+      - name: Build and test Metal backend
+        run: |
+          cmake -S engine -B build/mtl -G Ninja -DTONA_BACKEND_METAL=ON -DCMAKE_BUILD_TYPE=Release -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)"
+          cmake --build build/mtl
+          ctest --test-dir build/mtl -L unit --output-on-failure --no-tests=error
