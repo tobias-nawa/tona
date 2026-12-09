@@ -19,19 +19,19 @@ Runs 30B-70B models starting from 8 GB GPUs and 16 GB Macs (up to 494 tok/s deco
 
 | Coding engine | Desktop app | iOS and Android |
 |---|---|---|
-| OpenAI and Anthropic API on `127.0.0.1:8662` | Local chat, Canvas widgets, and Markdown notes (`tona app`) | Native mobile clients paired with `tona app --lan` |
-| Direct launch for `tona claude`, `opencode`, `junie`, and `pi` | Scanned PDF OCR, built-in viewer, todos, and knowledge graph | Voice dictation, camera document scan, and push reminders |
-| Shared prompt caches, Lookback compaction, automatic VRAM yield | Offline speech-to-text (57x real-time on CPU) and background jobs | Same chats, Canvas, notes, documents, and todos over LAN or VPN |
+| Drop-in OpenAI and Anthropic local API | Local chat, Canvas widgets, and Markdown notes | Native apps for phone and tablet via QR pairing |
+| Direct launch for Claude Code, OpenCode, Junie, and Pi | Document management, built-in viewer, todos, and knowledge graph | Voice dictation, camera document scan, and reminders |
+| Shared prompt caches, zero-wait compaction, desktop protection | Offline speech-to-text (57x real-time on CPU) and background jobs | Same chats, Canvas, notes, documents, and todos over LAN or VPN |
 
 ## App
 
-One local workspace for chat, Markdown notes, scanned PDFs, todos, and audio transcripts. Launch with `tona app` (native window or `tona app --browser`, light and dark themes; [details](app/README.md)).
+One local workspace for chat, Markdown notes, documents, todos, and audio transcripts. Launch with `tona app` (native window or `tona app --browser`, light and dark themes; [details](app/README.md)).
 
 - Chat and Canvas: local answers with 4-level thinking effort, model switching, inline citations, charts, and calculators.
-- Notes and documents: plain Markdown notes with inline version history, hierarchical folders with automatic filing, scanned PDF OCR, extracted fields, built-in document viewer, and local search.
+- Notes and documents: plain Markdown notes with version history, AI document management (auto-filing into folders, key field extraction, file versioning, built-in viewer), and local search.
 - Todos, knowledge graph, and background jobs: unified workspace tasks, local entity graph across notes and files, recurring reminders, and unattended folder jobs (`tona-agent`, ~15 MB idle RAM with no GPU loaded).
 - Offline audio: dictation and transcription (`tona transcribe`, down to 2.56% WER on CPU).
-- iOS and Android companions (preview): native SwiftUI and Jetpack Compose apps for phone and tablet connecting to your own `tona app --lan` or `tona app --server-only --lan` instance via single-use QR pairing.
+- iOS and Android apps (preview): native apps for phone and tablet that connect to your PC or Mac via QR code for chat, voice, camera document scanning, notes, and tasks.
 
 ## Install
 
@@ -52,9 +52,9 @@ irm https://github.com/tobias-nawa/tona/releases/latest/download/install.ps1 | i
 ## Features
 
 - 30B-70B on your GPU or Mac: runs large models starting from 8 GB GPUs and 16 GB Macs, up to 494 tok/s decode on RTX 5090.
-- Lookback continuous compaction: compacts long sessions continuously in the background with zero pause, keeps the prompt cache hot, and tracks decisions and reversals.
-- Built for a working desktop: yields VRAM and RAM automatically under load so Tona runs alongside builds, IDEs, and desktop apps.
-- Multi-agent coding out of the box: `tona claude`, `opencode`, `junie`, and `pi` with shared prompt caches and interleaved prefill so agents do not block each other.
+- Zero-wait compaction (Lookback): summarizes long coding sessions in the background with no pause, keeps the prompt cache hot, and remembers decisions and reversals.
+- Desktop protection: automatically gives back GPU memory and RAM under load so your browser, IDE, builds, and desktop stay smooth while models run.
+- Multi-agent coding out of the box: run `tona claude`, `opencode`, `junie`, and `pi` in parallel with shared prompt caches so agents never wait on each other.
 - Offline speech-to-text (`tona transcribe`): transcribes audio at 57x real-time on CPU (down to 2.56% WER).
 - Always-on jobs and notifications (`tona-agent`): ~15 MB idle daemon (no GPU loaded) for recurring jobs and native desktop notifications.
 
