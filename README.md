@@ -9,6 +9,7 @@
 [![CI](https://github.com/tobias-nawa/tona/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/tobias-nawa/tona/actions/workflows/check.yml?query=branch%3Amain)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/tobias-nawa/tona/badge)](https://scorecard.dev/viewer/?uri=github.com/tobias-nawa/tona)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17556/badge)](https://www.bestpractices.dev/projects/17556)
+[![Sponsor](https://img.shields.io/badge/Sponsor-GitHub-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/tobias-nawa)
 
 Local AI assistant and coder for PC and Mac.
 
