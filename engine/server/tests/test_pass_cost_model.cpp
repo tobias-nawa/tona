@@ -20,6 +20,7 @@
 #include "models/model_registry.h"
 #include "server/generator.h"
 #include "server/scheduler/pass_cost_model.h"
+#include "server/warm_up.h"
 #include "testing/lilicorr_fixture.h"
 #include "testing/test_support.h"
 
@@ -242,14 +243,19 @@ void test_cache_round_trip_and_invalidation() {
         EXPECT(miss.fit().samples == 0);
     }
 
-    // Corrupt cache file is rejected cleanly.
+    // Corrupt cache file and legacy v1 tag are rejected cleanly.
     {
         std::ofstream bad(writer.cache_file_path(), std::ios::trunc);
-        bad << "tona-pass-cost-v1 123456789abcdef0 hip-gfx1200 build-v1\n-5.0 1.0 1.0 0.1 1.0 1.0 5.0 10\n";
+        bad << "tona-pass-cost-v2 123456789abcdef0 hip-gfx1200 build-v1\n-5.0 1.0 1.0 0.1 1.0 1.0 5.0 10\n";
     }
     PassCostModel bad_reader;
     bad_reader.configure(nullptr, false);
     bad_reader.bind_cache(key, cdir);
+    EXPECT(!bad_reader.load_cache());
+    {
+        std::ofstream v1(writer.cache_file_path(), std::ios::trunc);
+        v1 << "tona-pass-cost-v1 123456789abcdef0 hip-gfx1200 build-v1\n20.0 10.0 6.0 0.0 1.2 1.5 6.3 200\n";
+    }
     EXPECT(!bad_reader.load_cache());
 
     // Env helpers: TONA_BUILD_ID, TONA_PASS_COST_CACHE_DIR, TONA_COSTS_CACHE=0.
@@ -445,6 +451,39 @@ void test_generator_online_fit_and_cache_restart() {
     EXPECT(is_near(gen2.pass_cost_model().fit().base_ms, 14.0, 1e-6));
 }
 
+void test_warm_up_does_not_poison_pass_cost() {
+    const TempDir dir("pass-cost-warmup");
+    const auto model = load_model(tona::test::lc::write_tiny_bolt(dir, "tiny.gguf"));
+    std::vector<std::string> toks;
+    std::vector<int32_t> types;
+    for (uint32_t i = 0; i < model->dims().vocab; ++i) {
+        toks.push_back(i == 11 ? "<eos>" : std::string(1, static_cast<char>('a' + i)));
+        types.push_back(i == 11 ? 3 : 1);
+    }
+    tona::test::GgufWriter w;
+    w.header(0, 7);
+    w.kv_str("tokenizer.ggml.model", "gpt2"), w.kv_str("tokenizer.ggml.pre", "qwen35");
+    w.kv_arr_str("tokenizer.ggml.tokens", toks), w.kv_arr_i32("tokenizer.ggml.token_type", types);
+    w.kv_arr_str("tokenizer.ggml.merges", {}), w.kv_u32("tokenizer.ggml.eos_token_id", 11);
+    w.kv_str("general.architecture", "test");
+    const auto tok_path = dir.path() / "tok.gguf";
+    w.save(tok_path);
+    const Gguf tok_file(tok_path.string());
+    const Tokenizer tok(tok_file);
+    const server::ChatFormat& chat = server::chat_format(model->chat_family());
+    const EnvGuard g_off("TONA_COSTS_CACHE", "0");
+    double clock_ms = 100.0;
+    TimedMtpBackend be(model->dims().vocab, clock_ms);
+    server::Generator gen(*model, be, nullptr, tok, chat);
+    gen.set_slice_clock([&] { return clock_ms; });
+    const PassCostFit before = gen.pass_cost_model().fit();
+    EXPECT(server::warm_up(gen, tok, "hip-gfx1200") > 0.0);
+    const PassCostFit after = gen.pass_cost_model().fit();
+    EXPECT(after.samples == 0 && !gen.pass_cost_model().dirty());
+    EXPECT(is_near(after.width_ms, before.width_ms, 1e-9) && is_near(after.mtp_fill_ms, before.mtp_fill_ms, 1e-9));
+    EXPECT(gen.pass_cost_model().observing());
+}
+
 }  // namespace
 
 int main() {
@@ -454,5 +493,6 @@ int main() {
     test_cache_round_trip_and_invalidation();
     test_deterministic_freeze_and_recalibration_hooks();
     test_generator_online_fit_and_cache_restart();
+    test_warm_up_does_not_poison_pass_cost();
     return tona::test::finish("test_pass_cost_model");
 }
