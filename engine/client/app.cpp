@@ -25,6 +25,7 @@
 #include "client/history.h"
 #include "client/views/format.h"
 #include "client/views/screen.h"
+#include "client/views/term.h"
 #include "client/views/text.h"
 #include "client/views/view.h"
 #include "core/config.h"
@@ -79,7 +80,7 @@ Center::Center(Env env, CenterOptions opts, std::unique_ptr<Control> control)
     ui_.launches = load_launches(env_.state_dir);
     std::error_code ec;
     ui_.agents.agent = default_agent();
-    ui_.agents.project = fs::current_path(ec).string();
+    ui_.agents.project = top::sanitize_terminal_text(fs::current_path(ec).string());
     ui_.languages = detect_languages(ui_.agents.project);
     const std::string effort = ui_.config.s.effort;
     ui_.agents.effort = effort == "low" ? 0 : effort == "high" ? 2 : 1;
@@ -119,7 +120,7 @@ void Center::background(const std::string& what, std::function<std::string()> wo
         const std::string err = work();
         post([what = what, err = err](UiState& ui) {
             ui.job.clear(), ui.restarting = false;
-            if (!err.empty()) ui.message = what + ": " + err;
+            if (!err.empty()) ui.message = top::sanitize_terminal_text(what + ": " + err);
         });
         busy_ = false;
     });
@@ -174,8 +175,11 @@ void Center::refresh_update() {
     u.checking = v.phase == update::UpdateView::Phase::Checking;
     u.downloading = v.phase == update::UpdateView::Phase::Downloading;
     u.fraction = v.download_bytes ? (double)v.done_bytes / (double)v.download_bytes : 0;
-    u.version = v.version, u.message = v.message, u.failed = v.failed;
-    u.changelog = v.changelog, u.download_mb = (double)v.download_bytes / 1e6;
+    u.version = top::sanitize_terminal_text(v.version);
+    u.message = top::sanitize_terminal_text(v.message);
+    u.failed = v.failed;
+    u.changelog = top::sanitize_terminal_text(v.changelog);
+    u.download_mb = (double)v.download_bytes / 1e6;
 }
 
 void Center::refresh_loaded() {

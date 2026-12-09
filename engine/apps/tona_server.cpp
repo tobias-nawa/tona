@@ -45,14 +45,6 @@ using tona::server::ServerOptions;
 
 namespace {
 
-void set_env_var(const char* name, const std::string& v) {
-#ifdef _WIN32
-    _putenv_s(name, v.c_str());
-#else
-    setenv(name, v.c_str(), 1);
-#endif
-}
-
 // 0: ok, otherwise the exit code
 int read_api_key(const std::string& path, std::string& key) {
     std::ifstream f(path);
@@ -87,6 +79,7 @@ bool text_option(const std::string& a, const std::string& v, ServerOptions& opt)
                          {"--mtp", &opt.mtp_path},
                          {"--backend", &opt.backend},
                          {"--mmproj", &opt.mmproj_path},
+                         {"--profile", &opt.profile_path},
                          {"--models-catalog", &opt.models_catalog_path},
                          {"--models-dir", &opt.models_dir}};
     for (const Entry& e : map) {
@@ -113,8 +106,6 @@ int apply_option(const std::string& a, const std::string& v, ServerOptions& opt)
     if (const int rc = numeric_option(a, v, opt); rc >= 0) return rc;
     if (a == "--thinking")
         opt.think_default = v == "on";
-    else if (a == "--profile")
-        set_env_var("TONA_EXPERT_PROFILE", v);
     else if (a == "--api-key-file") {
         if (const int rc = read_api_key(v, opt.api_key)) return rc;
     } else {
@@ -281,7 +272,6 @@ void load_all(ServerContext& ctx, ModelSlot& c) {
     } guard{c};
     const auto t0 = std::chrono::steady_clock::now();
     tona::progress::begin("Open model");
-    if (!c.spec.profile_path.empty()) set_env_var("TONA_EXPERT_PROFILE", c.spec.profile_path);
     const std::string dflash_path = c.spec.drafter_flag == "--dflash" ? c.spec.drafter_path : std::string{};
     const std::string mtp_path = c.spec.drafter_flag == "--mtp" ? c.spec.drafter_path : std::string{};
     const int64_t slot_ctx = c.spec.n_ctx > 0 ? c.spec.n_ctx : opt.ctx;
@@ -305,6 +295,7 @@ void load_all(ServerContext& ctx, ModelSlot& c) {
     bo.feat_layers = c.dfl ? c.dfl->target_layers() : std::vector<int64_t>{};
     bo.drafter = c.dg.get();
     bo.mtp = c.mtp.get();
+    bo.profile_path = !c.spec.profile_path.empty() ? c.spec.profile_path : opt.profile_path;
     c.backend = tona::backend::registry::create(opt.backend, *c.model, bo);
     c.gen = std::make_unique<tona::server::Generator>(*c.model, *c.backend, c.dfl.get(), *c.tok, *c.chat);
     const double warm_s = tona::server::warm_up(
@@ -348,6 +339,7 @@ void attach_lifecycle(ServerContext& ctx, ModelSlot& slot, bool lazy) {
         lcfg, [&ctx, &slot] { load_all(ctx, slot); }, [&ctx, &slot] { unload_all(ctx, slot); },
         [&ctx] {
             fprintf(stderr, "idle exit: stopping tona-server\n");
+            ctx.scheduler.shutdown();
             ctx.svr.stop();
         });
 }
@@ -440,7 +432,10 @@ static int run(int argc, char** argv) {
         fprintf(stderr, "Error: cannot listen on %s:%d\n", opt.host.c_str(), opt.port);
         return 1;
     }
-    tona::server::SignalStopGuard sig_guard([&ctx] { ctx.svr.stop(); });
+    tona::server::SignalStopGuard sig_guard([&ctx] {
+        ctx.scheduler.shutdown();
+        ctx.svr.stop();
+    });
     std::thread http([&] { ctx.svr.listen_after_bind(); });
     fprintf(stderr, "Tona (tona-server) on http://%s:%d (%s), %s, %s (%zu model%s)\n", opt.host.c_str(), opt.port,
             ctx.embedding ? "OpenAI: /v1/embeddings" : "Anthropic: /v1/messages, OpenAI: /v1/chat/completions",
@@ -448,7 +443,7 @@ static int run(int argc, char** argv) {
             opt.lazy_load ? "ready on demand (model unloaded)" : "loading ...", ctx.pool.size(),
             ctx.pool.size() == 1 ? "" : "s");
     if (!opt.lazy_load) {
-        if (const std::string err = ctx.active().lifecycle->load_now(); !err.empty()) {
+        if (const std::string err = ctx.active()->lifecycle->load_now(); !err.empty()) {
             fprintf(stderr, "Error: %s\n", err.c_str());
             {
                 std::lock_guard lk(ctx.load_mu);
@@ -457,9 +452,9 @@ static int run(int argc, char** argv) {
             // Give tona time to pick up the error
             std::this_thread::sleep_for(std::chrono::seconds(tona::env::integer("TONA_ERROR_LINGER_S", 3)));
             ctx.scheduler.shutdown();
-            ctx.pool.shutdown_all();
             ctx.svr.stop();
             http.join();
+            ctx.pool.shutdown_all();
             return 1;
         }
     }

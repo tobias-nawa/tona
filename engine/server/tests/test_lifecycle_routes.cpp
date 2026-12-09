@@ -90,7 +90,7 @@ void test_disabled_lifecycle_routes() {
     check(r2 && r2->status == 501, "admin/unload returns 501 when lifecycle disabled");
 
     httplib::Response res;
-    auto lease = acquire_request_lease(ts.ctx.active(), res, true);
+    auto lease = acquire_request_lease(*ts.ctx.active(), res, true);
     check(lease != nullptr, "acquire_request_lease succeeds when lifecycle disabled");
 }
 
@@ -114,7 +114,7 @@ void test_on_demand_status_health_models_and_admin() {
     ts.ctx.opt.lazy_load = true;
     LifecycleConfig cfg;
     cfg.lazy_load = true;
-    ts.ctx.active().lifecycle = std::make_unique<ModelLifecycle>(
+    ts.ctx.active()->lifecycle = std::make_unique<ModelLifecycle>(
         cfg,
         [&] {
             if (fail_load) throw std::runtime_error("load boom");
@@ -138,7 +138,7 @@ void test_on_demand_status_health_models_and_admin() {
     check(st1 && st1->status == 200 && json::parse(st1->body)["ready"].get<bool>(), "status shows ready");
 
     {
-        auto lease = ts.ctx.active().lifecycle->try_lease();
+        auto lease = ts.ctx.active()->lifecycle->try_lease();
         auto u_busy = cli.Post("/admin/unload", auth, "", "application/json");
         check(u_busy && u_busy->status == 202 && json::parse(u_busy->body)["status"] == "unloading_when_idle",
               "admin/unload returns 202 while busy");
@@ -155,7 +155,7 @@ void test_loading_503_and_acquire_request_lease() {
     ts.ctx.opt.lazy_load = true;
     LifecycleConfig cfg;
     cfg.lazy_load = true;
-    ts.ctx.active().lifecycle = std::make_unique<ModelLifecycle>(
+    ts.ctx.active()->lifecycle = std::make_unique<ModelLifecycle>(
         cfg,
         [&] {
             if (fail_load) throw std::runtime_error("no vram");
@@ -165,7 +165,7 @@ void test_loading_503_and_acquire_request_lease() {
     ts.start();
 
     httplib::Client cli("127.0.0.1", ts.port);
-    std::thread loader([&] { ts.ctx.active().lifecycle->load_now(); });
+    std::thread loader([&] { ts.ctx.active()->lifecycle->load_now(); });
     gate.wait_entered();
     auto h_load = cli.Get("/health");
     check(h_load && h_load->status == 503, "health returns 503 while loading");
@@ -176,17 +176,17 @@ void test_loading_503_and_acquire_request_lease() {
 
     // acquire_request_lease succeeds when loaded
     httplib::Response ok_res;
-    auto ok_lease = acquire_request_lease(ts.ctx.active(), ok_res, true);
+    auto ok_lease = acquire_request_lease(*ts.ctx.active(), ok_res, true);
     check(ok_lease != nullptr, "acquire_request_lease returns lease when loaded");
     ok_lease.reset();
 
     // Unload, then fail next load -> 503 in both OpenAI and Anthropic formats and via HTTP routes
-    ts.ctx.active().lifecycle->request_unload();
+    ts.ctx.active()->lifecycle->request_unload();
     fail_load = true;
     httplib::Response oai_res, ant_res;
-    check(acquire_request_lease(ts.ctx.active(), oai_res, true) == nullptr && oai_res.status == 503,
+    check(acquire_request_lease(*ts.ctx.active(), oai_res, true) == nullptr && oai_res.status == 503,
           "acquire_request_lease OpenAI 503");
-    check(acquire_request_lease(ts.ctx.active(), ant_res, false) == nullptr && ant_res.status == 503,
+    check(acquire_request_lease(*ts.ctx.active(), ant_res, false) == nullptr && ant_res.status == 503,
           "acquire_request_lease Anthropic 503");
     auto r_msg = cli.Post("/v1/messages", "{}", "application/json");
     check(r_msg && r_msg->status == 503, "/v1/messages returns 503 when on-demand load fails");
@@ -216,7 +216,7 @@ void test_watermark_detect_triggers_on_demand_load() {
     ts.ctx.opt.lazy_load = true;
     LifecycleConfig cfg;
     cfg.lazy_load = true;
-    ts.ctx.active().lifecycle = std::make_unique<ModelLifecycle>(
+    ts.ctx.active()->lifecycle = std::make_unique<ModelLifecycle>(
         cfg,
         [&] {
             loads++;
@@ -234,7 +234,7 @@ void test_loaded_chat_and_messages_routes() {
     tona::test::TempDir dir("lifecycle_routes");
     const std::string path = tona::test::lc::write_tiny_bolt(dir, "tiny.gguf");
     TestServer ts;
-    ModelSlot& slot = ts.ctx.active();
+    ModelSlot& slot = *ts.ctx.active();
     slot.model = tona::load_model(path);
     slot.chat = &tona::server::chat_format(slot.model->chat_family());
     slot.tok = std::make_unique<tona::Tokenizer>(slot.model->gguf());
@@ -299,9 +299,9 @@ void test_lan_status_auth_and_unload_gate() {
         ts.ctx.opt.api_key = kGood;
         LifecycleConfig cfg;
         cfg.lazy_load = false;
-        ts.ctx.active().lifecycle =
+        ts.ctx.active()->lifecycle =
             std::make_unique<ModelLifecycle>(cfg, [&] { ts.ctx.ready = true; }, [&] { ts.ctx.ready = false; });
-        ts.ctx.active().lifecycle->load_now();
+        ts.ctx.active()->lifecycle->load_now();
         ts.start();
         httplib::Client cli("127.0.0.1", ts.port);
         auto r_st = cli.Get("/status");
@@ -385,7 +385,7 @@ void test_multi_slot_models_switch_and_hot_swap_routes() {
     ts.ctx.opt.ctx = 131072;
     ts.ctx.opt.lazy_load = true;
     ts.ctx.pool.set_default_identity("coder-iq1_m", "Coder IQ1_M");
-    ModelSlot& a = ts.ctx.active();
+    ModelSlot& a = *ts.ctx.active();
     a.spec.n_ctx = 262144;
     ModelSlot& b = ts.ctx.pool.add("ornith-1.5-35b-a3b");
     b.display_name = "Ornith 1.5";
@@ -463,7 +463,7 @@ void test_setup_server_pool_catalog_and_dir() {
     ctx.opt.models_dir = dir.path().string(), ctx.opt.mtp_path = "mtp.gguf", ctx.opt.ctx = 65536;
     int attached = 0;
     setup_server_pool(ctx, m1.string(), [&](ModelSlot&, bool) { attached++; });
-    check(attached == 2 && ctx.pool.size() == 2 && ctx.active().spec.drafter_flag == "--mtp", "setup models_dir");
+    check(attached == 2 && ctx.pool.size() == 2 && ctx.active()->spec.drafter_flag == "--mtp", "setup models_dir");
     check(ctx.refresh_models && ctx.refresh_models() == 0, "refresh_models idempotent");
 
     ServerContext ctx2;
@@ -474,7 +474,7 @@ void test_setup_server_pool_catalog_and_dir() {
                               .dump();
     ctx2.opt.models_catalog_path = cat.string();
     setup_server_pool(ctx2, m1.string(), [&](ModelSlot&, bool) {});
-    check(ctx2.pool.size() == 2 && ctx2.active().spec.drafter_flag == "--dflash", "setup array JSON catalog");
+    check(ctx2.pool.size() == 2 && ctx2.active()->spec.drafter_flag == "--dflash", "setup array JSON catalog");
 }
 
 }  // namespace

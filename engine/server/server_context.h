@@ -35,6 +35,7 @@ struct ServerOptions {
     std::string backend;  // --backend, else TONA_BACKEND, else "auto"
     // Vision input: on when the model has a tower (an mmproj file next to it or --mmproj); --no-vision opts out
     std::string mmproj_path;
+    std::string profile_path;  // --profile expert profile file
     bool vision = true;
     // Multi-model hot-swap catalog (--models-catalog JSON file or --models-dir scan)
     std::string models_catalog_path;
@@ -123,8 +124,8 @@ struct ServerContext {
     // Declared after pool so the Lookback thread joins and cancels background jobs before slots tear down
     std::unique_ptr<ContextHook> context;
 
-    ModelSlot& active() { return pool.active(); }
-    const ModelSlot& active() const { return pool.active(); }
+    std::shared_ptr<ModelSlot> active() { return pool.active(); }
+    std::shared_ptr<const ModelSlot> active() const { return pool.active(); }
 };
 
 std::vector<int32_t> prompt_of(const ModelSlot& slot, const Request& q);
@@ -146,11 +147,11 @@ void send_payload_too_large(httplib::Response& res, bool openai_format);
 void register_json_post(ServerContext& ctx, const std::string& pattern, bool openai_format,
                         std::function<void(const httplib::Request&, httplib::Response&)> handler);
 // Resolves the requested "model" field from req_body against ctx.pool; sends 404 and returns nullptr if unknown.
-ModelSlot* resolve_request_slot(ServerContext& ctx, const std::string& req_body, httplib::Response& res,
-                                bool openai_format);
+std::shared_ptr<ModelSlot> resolve_request_slot(ServerContext& ctx, const std::string& req_body, httplib::Response& res,
+                                                bool openai_format);
 // Acquires a lifecycle lease for a /v1/* request, performing an exclusive hot-swap through ctx.pool if needed; on
 // failure sends 503 and returns null.
-std::shared_ptr<ModelLifecycle::Lease> acquire_request_lease(ServerContext& ctx, ModelSlot& slot,
+std::shared_ptr<ModelLifecycle::Lease> acquire_request_lease(ServerContext& ctx, const std::shared_ptr<ModelSlot>& slot,
                                                              httplib::Response& res, bool openai_format);
 // Single-slot overload without pool-level swapping (for direct unit tests).
 std::shared_ptr<ModelLifecycle::Lease> acquire_request_lease(ModelSlot& slot, httplib::Response& res,

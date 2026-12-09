@@ -21,6 +21,11 @@ double clamp_progress(double p) {
     return std::clamp(p, 0.0, 1.0);
 }
 
+std::string clamp_text(std::string s, size_t max_bytes) {
+    if (s.size() > max_bytes) s.resize(max_bytes);
+    return s;
+}
+
 }  // namespace
 
 const char* bg_job_status_name(BgJobStatus status) {
@@ -61,7 +66,16 @@ json bg_job_json(const BgJobSnapshot& job) {
             {"error", job.error.empty() ? json(nullptr) : json(job.error)}};
 }
 
-JobStore::JobStore(size_t max_finished) : max_finished_(std::max<size_t>(1, max_finished)) {}
+JobStore::JobStore(size_t max_finished, size_t max_active)
+    : max_finished_(std::max<size_t>(1, max_finished)), max_active_(std::max<size_t>(1, max_active)) {}
+
+size_t JobStore::active_count_locked() const {
+    size_t n = 0;
+    for (const auto& rec : jobs_) {
+        if (!is_terminal_job_status(rec.snap.status)) n++;
+    }
+    return n;
+}
 
 JobStore::Record* JobStore::find_locked(const std::string& id) {
     for (auto& rec : jobs_) {
@@ -99,14 +113,15 @@ void JobStore::prune_finished_locked() {
 std::string JobStore::create(std::string kind, std::string label, std::string message,
                              std::shared_ptr<std::atomic<bool>>* cancel_flag) {
     std::lock_guard lk(mu_);
+    if (active_count_locked() >= max_active_) return {};
     const int64_t now = epoch_now_s();
     Record rec;
     rec.snap.id = "job-" + std::to_string(next_seq_++);
     rec.snap.kind = kind.empty() ? "custom" : std::move(kind);
-    rec.snap.label = std::move(label);
+    rec.snap.label = clamp_text(std::move(label), kMaxLabelBytes);
     rec.snap.status = BgJobStatus::Queued;
     rec.snap.progress = 0.0;
-    rec.snap.message = std::move(message);
+    rec.snap.message = clamp_text(std::move(message), kMaxMessageBytes);
     rec.snap.created_at = now;
     rec.snap.updated_at = now;
     rec.cancel_flag = std::make_shared<std::atomic<bool>>(false);
@@ -121,7 +136,7 @@ bool JobStore::start(const std::string& id, std::string message) {
     Record* rec = find_locked(id);
     if (!rec || is_terminal_job_status(rec->snap.status)) return false;
     rec->snap.status = BgJobStatus::Running;
-    if (!message.empty()) rec->snap.message = std::move(message);
+    if (!message.empty()) rec->snap.message = clamp_text(std::move(message), kMaxMessageBytes);
     rec->snap.updated_at = epoch_now_s();
     return true;
 }
@@ -132,7 +147,7 @@ bool JobStore::update_progress(const std::string& id, double progress, std::stri
     if (!rec || is_terminal_job_status(rec->snap.status)) return false;
     if (rec->snap.status == BgJobStatus::Queued) rec->snap.status = BgJobStatus::Running;
     rec->snap.progress = clamp_progress(progress);
-    if (!message.empty()) rec->snap.message = std::move(message);
+    if (!message.empty()) rec->snap.message = clamp_text(std::move(message), kMaxMessageBytes);
     rec->snap.updated_at = epoch_now_s();
     return true;
 }
@@ -144,7 +159,7 @@ bool JobStore::complete(const std::string& id, json result, std::string message)
     rec->snap.status = BgJobStatus::Completed;
     rec->snap.progress = 1.0;
     rec->snap.result = std::move(result);
-    if (!message.empty()) rec->snap.message = std::move(message);
+    if (!message.empty()) rec->snap.message = clamp_text(std::move(message), kMaxMessageBytes);
     rec->snap.updated_at = epoch_now_s();
     prune_finished_locked();
     return true;
@@ -155,7 +170,7 @@ bool JobStore::fail(const std::string& id, std::string error) {
     Record* rec = find_locked(id);
     if (!rec || is_terminal_job_status(rec->snap.status)) return false;
     rec->snap.status = BgJobStatus::Failed;
-    rec->snap.error = std::move(error);
+    rec->snap.error = clamp_text(std::move(error), kMaxMessageBytes);
     rec->snap.updated_at = epoch_now_s();
     prune_finished_locked();
     return true;
@@ -195,11 +210,7 @@ std::vector<BgJobSnapshot> JobStore::list(std::string_view status_filter, std::s
 
 size_t JobStore::active_count() const {
     std::lock_guard lk(mu_);
-    size_t n = 0;
-    for (const auto& rec : jobs_) {
-        if (!is_terminal_job_status(rec.snap.status)) n++;
-    }
-    return n;
+    return active_count_locked();
 }
 
 void JobStore::clear() {

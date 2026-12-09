@@ -166,10 +166,13 @@ bool ContextHook::can_run_background(const ModelSlot& slot) const {
     if (quit_ || !set_.enabled() || !set_.summaries) return false;
     const int64_t idle_ms = foreground_idle_ms();
     if (idle_ms < static_cast<int64_t>(set_.idle_s * 1000.0)) return false;
+    ModelLifecycle::Lease lease;
     if (slot.lifecycle) {
         const LifecycleSnapshot snap = slot.lifecycle->snapshot();
         // Never wake an Unloaded/Loading/Unloading/Exiting model, and immediately yield when unload is pending (#311)
         if (snap.state != ModelState::Loaded || snap.unload_pending || snap.active_leases > 0) return false;
+        lease = slot.lifecycle->try_lease(true);
+        if (!lease) return false;
     }
     return slot.engine != nullptr && slot.tok != nullptr && slot.chat != nullptr;
 }
@@ -264,10 +267,10 @@ Request ContextHook::make_idle_request(std::vector<Message> msgs, int max_tokens
 }
 
 bool ContextHook::run_idle_job(ModelSlot& slot, std::vector<Message> msgs, int max_tokens, std::string& out) {
-    // Non-blocking lease: succeeds ONLY if already Loaded; never triggers a load (#311)
+    // Non-blocking lease: succeeds ONLY if already Loaded and not draining; never triggers a load (#311)
     ModelLifecycle::Lease lease;
     if (slot.lifecycle) {
-        lease = slot.lifecycle->try_lease();
+        lease = slot.lifecycle->try_lease(true);
         if (!lease) return false;
     }
     if (!slot.engine || !slot.tok || !slot.chat) return false;
@@ -303,7 +306,8 @@ bool ContextHook::run_idle_job(ModelSlot& slot, std::vector<Message> msgs, int m
 }
 
 bool ContextHook::summarize_one() {
-    ModelSlot& slot = ctx_.active();
+    const auto slot_ptr = ctx_.active();
+    ModelSlot& slot = *slot_ptr;
     if (!can_run_background(slot)) return false;
     const auto work = store_.next_work();
     if (!work) return false;

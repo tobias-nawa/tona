@@ -7,6 +7,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "base/json_safe.h"
 #include "context/text.h"
 
 namespace tona::context {
@@ -156,7 +157,7 @@ std::string format_key_list(const json& obj, size_t limit) {
 std::string summarize_json(std::string_view header, std::string_view content) {
     const std::string trimmed = trim(content);
     if (trimmed.empty() || (trimmed.front() != '{' && trimmed.front() != '[')) return "";
-    const json parsed = json::parse(trimmed, nullptr, false);
+    const json parsed = tona::safe_json_parse<json>(trimmed);
     if (parsed.is_discarded()) return "";
 
     std::string out(header);

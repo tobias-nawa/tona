@@ -10,6 +10,7 @@
 #include <string_view>
 #include <vector>
 
+#include "base/json_safe.h"
 #include "gguf/tokenizer.h"
 #include "third_party/nlohmann/json.hpp"
 
@@ -19,11 +20,18 @@ using nlohmann::json;
 
 inline constexpr int kMaxDepth = 16;
 inline constexpr int kMaxCompileDepth = 32;
-inline constexpr int kMaxJsonNestingDepth = 64;
+inline constexpr int kMaxJsonNestingDepth = tona::kMaxJsonNestingDepth;
 inline constexpr int kMaxStack = 24;
 inline constexpr uint8_t kMaxWs = 16;
 inline constexpr uint16_t kNoNode = 0xFFFF;
 inline constexpr uint16_t kAddProp = 0xFFFF;
+// Strict bounds keeping all node, property, enum, and byte indices strictly below uint16_t sentinels.
+inline constexpr size_t kMaxSchemaNodes = 8192;
+inline constexpr size_t kMaxPropsPerObject = 4096;
+inline constexpr size_t kMaxEnumLiterals = 4096;
+inline constexpr size_t kMaxAnyOfAlts = 4096;
+inline constexpr size_t kMaxLiteralBytes = 4096;
+inline constexpr size_t kMaxSchemaStringBytes = size_t(1) << 20;
 
 enum class NodeKind : uint8_t { Null, Bool, Integer, Number, String, Enum, Array, Object, AnyOf, Any };
 

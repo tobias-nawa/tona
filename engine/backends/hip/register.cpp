@@ -34,7 +34,8 @@ std::unique_ptr<backend::Backend> make(const ModelBase& m, const backend::Create
         return std::make_unique<inkling::Backend>(model_as<Inkling2LoopModel>(m), o.max_ctx, o.drafter);
     if (m.arch() == ArchId::Mistral3) return ministral3::create(model_as<Mistral3Model>(m), o.max_ctx);
     if (m.arch() == ArchId::GraniteDocling) return granite_docling::create(model_as<GraniteDoclingModel>(m), o.max_ctx);
-    return std::make_unique<Mega>(m, MegaOptions{-1, o.max_ctx, 0, true, o.feat_layers, o.drafter, o.mtp, true});
+    return std::make_unique<Mega>(
+        m, MegaOptions{-1, o.max_ctx, 0, true, o.feat_layers, o.drafter, o.mtp, true, o.profile_path});
 }
 
 // ggml types with a kernel in the megakernel for the Coder: the cases of dispatch_float in

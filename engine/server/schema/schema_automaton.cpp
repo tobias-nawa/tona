@@ -70,8 +70,11 @@ void step_any_value(const CompiledSchema& s, const Branch& br, uint8_t c, std::v
 }
 
 void step_val_start_enum(const CompiledSchema& s, const Branch& br, uint8_t c, std::vector<Branch>& out) {
-    const SchemaNode& node = s.nodes[br.frames[br.depth - 1].node];
-    const auto [lo, hi] = narrow_enum(node.literals, 0, static_cast<uint16_t>(node.literals.size()), 0, c);
+    const uint16_t nid = br.frames[br.depth - 1].node;
+    if (nid >= s.nodes.size()) return;
+    const SchemaNode& node = s.nodes[nid];
+    const auto hi_all = static_cast<uint16_t>(std::min<size_t>(node.literals.size(), kMaxEnumLiterals));
+    const auto [lo, hi] = narrow_enum(node.literals, 0, hi_all, 0, c);
     if (lo >= hi) return;
     Branch next = br;
     if (lo + 1 == hi && node.literals[lo].size() == 1) {
@@ -125,8 +128,29 @@ void step_val_start_scalar(NodeKind kind, const Branch& br, uint8_t c, std::vect
         f.phase = kStrBody, f.sub = kUtf8Ready, push_unique(out, next);
 }
 
-void step_val_start(const CompiledSchema& s, const Branch& br, uint8_t c, std::vector<Branch>& out) {
+void step_val_start(const CompiledSchema& s, const Branch& br, uint8_t c, std::vector<Branch>& out,
+                    NodeBitset* visited = nullptr);
+
+void step_val_start_anyof(const CompiledSchema& s, const Branch& br, const SchemaNode& node, uint8_t c,
+                          std::vector<Branch>& out, NodeBitset* visited) {
+    if (out.size() >= kMaxBranches) return;
+    const uint16_t nid = br.frames[br.depth - 1].node;
+    NodeBitset local_vis(visited ? 0 : s.nodes.size());
+    NodeBitset* vis = visited ? visited : &local_vis;
+    if (!vis->mark(nid)) return;
+    for (const uint16_t alt : node.alts) {
+        if (out.size() >= kMaxBranches) return;
+        if (alt >= s.nodes.size()) continue;
+        Branch sub = br;
+        sub.frames[sub.depth - 1] = Frame{alt, 0, 0, 0, kValStart, 0};
+        step_val_start(s, sub, c, out, vis);
+    }
+}
+
+void step_val_start(const CompiledSchema& s, const Branch& br, uint8_t c, std::vector<Branch>& out,
+                    NodeBitset* visited) {
     const Frame& f0 = br.frames[br.depth - 1];
+    if (f0.node >= s.nodes.size()) return;
     if (is_ws(c)) {
         if (f0.sub < kMaxWs) {
             Branch next = br;
@@ -143,11 +167,7 @@ void step_val_start(const CompiledSchema& s, const Branch& br, uint8_t c, std::v
     if (node.kind == NodeKind::Enum) return step_val_start_enum(s, br, c, out);
     if (node.kind == NodeKind::Array || node.kind == NodeKind::Object) return step_val_start_container(s, br, c, out);
     if (node.kind == NodeKind::Any) return step_any_value(s, br, c, out);
-    for (const uint16_t alt : node.alts) {
-        Branch sub = br;
-        sub.frames[sub.depth - 1] = Frame{alt, 0, 0, 0, kValStart, 0};
-        step_branch(s, sub, c, out);
-    }
+    step_val_start_anyof(s, br, node, c, out, visited);
 }
 
 void step_number_int(bool is_int, Branch& next, uint8_t c, std::vector<Branch>& out) {
@@ -244,9 +264,11 @@ void step_array_phase(const CompiledSchema& s, const Branch& br, uint8_t c, std:
         return;
     }
     if (br.depth < kMaxStack) {
+        const uint16_t item_node = s.nodes[f0.node].item_node;
+        if (item_node >= s.nodes.size()) return;
         Branch next = br;
         next.frames[next.depth - 1].phase = kArrAfterItem, next.frames[next.depth - 1].sub = 0;
-        next.frames[next.depth++] = Frame{s.nodes[f0.node].item_node, 0, 0, 0, kValStart, 0};
+        next.frames[next.depth++] = Frame{item_node, 0, 0, 0, kValStart, 0};
         step_branch(s, next, c, out);
     }
 }
@@ -268,13 +290,14 @@ void step_obj_open_or_comma(const CompiledSchema& s, const Branch& br, uint8_t c
         return;
     }
     if (c != '"') return;
-    for (size_t j = f0.a; j < node.props.size(); j++) {
+    const size_t nprops = std::min<size_t>(node.props.size(), kMaxPropsPerObject);
+    for (size_t j = f0.a; j < nprops; j++) {
         Branch next = br;
         next.frames[next.depth - 1] = Frame{f0.node, static_cast<uint16_t>(j), 0, 1, kObjKey, 0};
         push_unique(out, next);
         if (node.props[j].required) return;
     }
-    if (node.additional_node != kNoNode && br.depth < kMaxStack) {
+    if (node.additional_node < s.nodes.size() && br.depth < kMaxStack) {
         Branch next = br;
         next.frames[next.depth - 1] = Frame{f0.node, kAddProp, 0, 0, kObjAfterKey, 0};
         next.frames[next.depth++] = Frame{s.any_string_node, 0, 0, 0, kStrBody, kUtf8Ready};
@@ -282,21 +305,25 @@ void step_obj_open_or_comma(const CompiledSchema& s, const Branch& br, uint8_t c
     }
 }
 
-void step_obj_after_key_or_val(const SchemaNode& node, const Branch& br, uint8_t c, std::vector<Branch>& out) {
+void step_obj_after_key_or_val(const CompiledSchema& s, const SchemaNode& node, const Branch& br, uint8_t c,
+                               std::vector<Branch>& out) {
     const Frame& f0 = br.frames[br.depth - 1];
     if (f0.phase == kObjAfterKey) {
         if (c != ':' || br.depth >= kMaxStack) return;
-        Branch next = br;
+        if (f0.a != kAddProp && f0.a >= node.props.size()) return;
         const uint16_t val = f0.a == kAddProp ? node.additional_node : node.props[f0.a].value_node;
-        const uint16_t nxt =
-            f0.a == kAddProp ? static_cast<uint16_t>(node.props.size()) : static_cast<uint16_t>(f0.a + 1);
+        if (val >= s.nodes.size()) return;
+        Branch next = br;
+        const uint16_t nxt = f0.a == kAddProp
+                                 ? static_cast<uint16_t>(std::min<size_t>(node.props.size(), kMaxPropsPerObject))
+                                 : static_cast<uint16_t>(f0.a + 1);
         next.frames[next.depth - 1] = Frame{f0.node, nxt, 0, 0, kObjAfterVal, 0};
         next.frames[next.depth++] = Frame{val, 0, 0, 0, kValStart, 0};
         push_unique(out, next);
     } else if (c == '}' && obj_can_close(node, f0.a)) {
         Branch next = br;
         next.depth--, next.nesting--, push_unique(out, next);
-    } else if (c == ',' && (f0.a < node.props.size() || node.additional_node != kNoNode)) {
+    } else if (c == ',' && (f0.a < node.props.size() || node.additional_node < s.nodes.size())) {
         Branch next = br;
         next.frames[next.depth - 1].phase = kObjAfterComma, next.frames[next.depth - 1].sub = 0;
         push_unique(out, next);
@@ -308,8 +335,9 @@ void step_object_phase(const CompiledSchema& s, const Branch& br, uint8_t c, std
     const SchemaNode& node = s.nodes[f0.node];
     if (f0.phase == kObjAfterOpen || f0.phase == kObjAfterComma) return step_obj_open_or_comma(s, br, c, out);
     if (f0.phase == kObjKey) {
+        if (f0.a >= node.props.size()) return;
         const std::string& lit = node.props[f0.a].key_lit;
-        if (c != static_cast<uint8_t>(lit[f0.pos])) return;
+        if (f0.pos >= lit.size() || c != static_cast<uint8_t>(lit[f0.pos])) return;
         Branch next = br;
         Frame& f = next.frames[next.depth - 1];
         if (++f.pos == lit.size()) f.phase = kObjAfterKey, f.pos = 0, f.sub = 0;
@@ -324,12 +352,13 @@ void step_object_phase(const CompiledSchema& s, const Branch& br, uint8_t c, std
         }
         return;
     }
-    step_obj_after_key_or_val(node, br, c, out);
+    step_obj_after_key_or_val(s, node, br, c, out);
 }
 
 void step_enum_match(const CompiledSchema& s, const Branch& br, uint8_t c, std::vector<Branch>& out) {
     const Frame& f = br.frames[br.depth - 1];
     const auto& lits = s.nodes[f.node].literals;
+    if (f.a > f.b || f.b > lits.size()) return;
     const auto [lo, hi] = narrow_enum(lits, f.a, f.b, f.pos, c);
     if (lo >= hi) return;
     Branch next = br;
@@ -342,8 +371,9 @@ void step_enum_match(const CompiledSchema& s, const Branch& br, uint8_t c, std::
 }
 
 void step_branch(const CompiledSchema& s, const Branch& br, uint8_t c, std::vector<Branch>& out) {
-    if (br.depth == 0) return;
+    if (br.depth == 0 || out.size() >= kMaxBranches) return;
     const Frame& f = br.frames[br.depth - 1];
+    if (f.node >= s.nodes.size()) return;
     if (can_pop(s, f)) {
         Branch popped = br;
         popped.depth--;

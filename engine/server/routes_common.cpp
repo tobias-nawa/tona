@@ -134,10 +134,10 @@ std::string peek_request_model(const std::string& body) {
     return {};
 }
 
-ModelSlot* resolve_request_slot(ServerContext& ctx, const std::string& req_body, httplib::Response& res,
-                                bool openai_format) {
+std::shared_ptr<ModelSlot> resolve_request_slot(ServerContext& ctx, const std::string& req_body, httplib::Response& res,
+                                                bool openai_format) {
     const std::string requested = peek_request_model(req_body);
-    if (ModelSlot* slot = ctx.pool.resolve(requested)) return slot;
+    if (auto slot = ctx.pool.resolve(requested)) return slot;
     const std::string msg = "model not found: " + requested;
     if (openai_format)
         send_error(res, 404, {{"error", {{"message", msg}, {"type", "invalid_request_error"}}}});
@@ -146,9 +146,11 @@ ModelSlot* resolve_request_slot(ServerContext& ctx, const std::string& req_body,
     return nullptr;
 }
 
-std::shared_ptr<ModelLifecycle::Lease> acquire_request_lease(ServerContext& ctx, ModelSlot& slot,
+std::shared_ptr<ModelLifecycle::Lease> acquire_request_lease(ServerContext& ctx, const std::shared_ptr<ModelSlot>& slot,
                                                              httplib::Response& res, bool openai_format) {
-    if (!slot.lifecycle) return std::make_shared<ModelLifecycle::Lease>();
+    if (!slot)
+        return finish_lease({ModelLifecycle::Lease{}, ModelState::Exiting, "model was removed"}, res, openai_format);
+    if (!slot->lifecycle) return std::make_shared<ModelLifecycle::Lease>();
     return finish_lease(ctx.pool.acquire_lease(slot, !ctx.scheduler.co_resident()), res, openai_format);
 }
 
@@ -247,10 +249,11 @@ bool check_app_scheduler_guard(ServerContext& ctx, const httplib::Request& req, 
         return true;
     const std::string cm = ctx.coding.model();
     const std::string proj = ctx.coding.project();
+    const auto active_slot = ctx.active();
     json body = {{"error", "coding_active"},
                  {"message", "Coding agent is active. Answering here unloads the coding model."},
                  {"coding_active", true},
-                 {"coding_model", cm.empty() ? slot_model_id(ctx, ctx.active()) : cm}};
+                 {"coding_model", cm.empty() ? slot_model_id(ctx, *active_slot) : cm}};
     if (!proj.empty()) body["coding_project"] = proj;
     send_error(res, 409, body);
     return false;
@@ -286,7 +289,9 @@ int64_t model_disk_bytes(const std::string& model_path) {
 }  // namespace
 
 ModelFootprint estimate_slot_footprint(const ModelSlot& slot, bool unified) {
-    if (slot.backend) {
+    const auto lease = slot.lifecycle ? slot.lifecycle->try_lease() : ModelLifecycle::Lease{};
+    const bool loaded = !slot.lifecycle || static_cast<bool>(lease);
+    if (loaded && slot.backend) {
         const auto& info = slot.backend->info();
         const int64_t vram = static_cast<int64_t>(info.vram_bytes);
         const int64_t ram = static_cast<int64_t>(info.pinned_bytes + (info.kv_host ? info.kv_bytes : 0));
@@ -300,7 +305,7 @@ ModelFootprint estimate_slot_footprint(const ModelSlot& slot, bool unified) {
 }
 
 void refresh_scheduler_co_residency(ServerContext& ctx) {
-    const std::vector<ModelSlot*> slots = ctx.pool.all();
+    const std::vector<std::shared_ptr<ModelSlot>> slots = ctx.pool.all();
     if (slots.size() < 2) return;
     const HardwareBudget hw = hardware_budget_from_status(system_status());
     const ModelFootprint a = estimate_slot_footprint(*slots[0], hw.unified);
@@ -325,9 +330,11 @@ size_t load_and_register_catalog(ServerContext& ctx, const std::string& primary_
 void setup_server_pool(ServerContext& ctx, const std::string& model_path,
                        const std::function<void(ModelSlot&, bool)>& attach_fn) {
     const ServerOptions& opt = ctx.opt;
-    ModelSlot& primary = ctx.active();
+    auto primary_ptr = ctx.active();
+    ModelSlot& primary = *primary_ptr;
     primary.spec.model_path = model_path;
     primary.spec.mmproj_path = opt.mmproj_path;
+    if (primary.spec.profile_path.empty()) primary.spec.profile_path = opt.profile_path;
     primary.spec.n_ctx = opt.ctx;
     if (!opt.dflash_path.empty()) {
         primary.spec.drafter_flag = "--dflash";

@@ -25,7 +25,7 @@ namespace tona::gpu {
 
 // TONA_EXPERT_PROFILE=file: use counts per (layer, expert), counted per token (see write_profile for the format)
 void Mega::load_profile() {
-    const char* path = env::text("TONA_EXPERT_PROFILE");
+    const char* path = !profile_path_.empty() ? profile_path_.c_str() : env::text("TONA_EXPERT_PROFILE");
     if (!path) return;
     profile_ = backend::read_expert_profile(path, experts_, "gpu::Mega");
 }

@@ -292,6 +292,40 @@ void test_size_overflow_is_refused(const std::string& dir) {
     EXPECT(!read_checkpoint(path, {FP, h.tokens, VOCAB, STATE}, l, got));
 }
 
+void test_v5_kv_plane_overflow_is_refused(const std::string& dir) {
+    const HostSnap h = make_snap();
+    const std::string path = dir + "/v5_overflow.bin";
+    const uint64_t half = uint64_t{1} << 63;
+    const uint64_t planes[2] = {half, half};  // sum wraps uint64_t/size_t to 0
+    const SegHash sh = compute_seg_hash(FP, 0, h.tokens.size(), h.tokens.data());
+    const DiskSegRef ref{sh.lo, sh.hi, 0, h.tokens.size(), 0, 0};
+    const DiskHead hd{
+        DISK_MAGIC, DISK_VERSION_SHARED, FP, h.tokens.size(), h.pos, h.commit, h.parity, 0, 0, h.state.size(), 0, 0, 0};
+    const DiskV5Ext ext{h.tokens.size(), 0, 0, 0, 1, 2, 0, 0};
+    std::vector<char> bytes;
+    auto add = [&](const void* p, size_t n) {
+        bytes.insert(bytes.end(), static_cast<const char*>(p), static_cast<const char*>(p) + n);
+    };
+    add(&hd, sizeof hd);
+    add(&ext, sizeof ext);
+    add(planes, sizeof planes);
+    add(&ref, sizeof ref);
+    add(h.tokens.data(), h.tokens.size() * sizeof(int32_t));
+    add(h.state.data(), h.state.size());
+    spit(path, bytes);
+    HostSnap got;
+    std::vector<float> l;
+    EXPECT(!read_checkpoint(path, {FP, h.tokens, VOCAB, STATE}, l, got));
+
+    // Direct materialize_snap with overflowing plane widths must safely return empty kv instead of OOB memcpy.
+    SharedSnap bad;
+    bad.local.tokens = h.tokens;
+    bad.prefix_tokens = 0;
+    tona::backend::SnapLayout bad_layout{{static_cast<size_t>(half), static_cast<size_t>(half)}, 0, 0, 0};
+    const HostSnap mat = materialize_snap(bad, bad_layout);
+    EXPECT(mat.kv.empty());
+}
+
 }  // namespace
 
 int main() {
@@ -312,5 +346,6 @@ int main() {
         test_absurd_token_count(dir);
         test_previous_version_is_refused_and_delta_survives(dir);
         test_size_overflow_is_refused(dir);
+        test_v5_kv_plane_overflow_is_refused(dir);
     });
 }

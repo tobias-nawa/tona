@@ -111,8 +111,9 @@ bool read_checkpoint_seg_refs(const std::string& path, uint64_t fingerprint, std
 struct CheckpointExpect {
     uint64_t fingerprint;
     const std::vector<int32_t>& tokens;
-    size_t vocab;        // logits (a file may also hold none)
-    size_t state_bytes;  // of the backend
+    size_t vocab;                                 // logits (a file may also hold none)
+    size_t state_bytes;                           // of the backend
+    const backend::SnapLayout* layout = nullptr;  // when non-null and splittable, v5 layout must match
 };
 
 // Reads a v4 or v5 checkpoint into logits and a complete HostSnap (reconstructing from .seg files for v5).

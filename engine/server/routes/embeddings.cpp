@@ -52,9 +52,9 @@ std::string base64_f32(const std::vector<float>& v) {
 }
 
 void handle(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
-    ModelSlot* slot = resolve_request_slot(ctx, req.body, res, true);
+    const auto slot = resolve_request_slot(ctx, req.body, res, true);
     if (!slot) return;
-    auto lease = acquire_request_lease(*slot, res, true);
+    auto lease = acquire_request_lease(ctx, slot, res, true);
     if (!lease) return;
     if (!slot->embed) {
         res.set_header("Retry-After", "5");

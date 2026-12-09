@@ -109,13 +109,17 @@ bool head_v5_matches(const DiskHead& hd, uint64_t fingerprint) {
     return hd.magic == DISK_MAGIC && hd.version == DISK_VERSION_SHARED && hd.fingerprint == fingerprint;
 }
 
-bool expected_v4_size(const DiskHead& hd, uint64_t& out) {
-    out = sizeof hd;
+bool add_payload_size(const DiskHead& hd, uint64_t& out) {
     uint64_t tok_b = 0, log_b = 0;
     if (!mul_u64(hd.ntok, sizeof(int32_t), tok_b) || !mul_u64(hd.n_logits, sizeof(float), log_b)) return false;
     for (const uint64_t p : {tok_b, log_b, hd.n_state, hd.n_kv, hd.n_pool, hd.n_dring})
         if (!add_u64(out, p)) return false;
     return true;
+}
+
+bool expected_v4_size(const DiskHead& hd, uint64_t& out) {
+    out = sizeof hd;
+    return add_payload_size(hd, out);
 }
 
 bool expected_v5_meta_size(const DiskV5Ext& ext, uint64_t& out) {
@@ -128,12 +132,18 @@ bool expected_v5_meta_size(const DiskV5Ext& ext, uint64_t& out) {
 }
 
 bool expected_v5_size(const DiskHead& hd, const DiskV5Ext& ext, uint64_t& out) {
-    if (!expected_v5_meta_size(ext, out)) return false;
-    uint64_t tok_b = 0, log_b = 0;
-    if (!mul_u64(hd.ntok, sizeof(int32_t), tok_b) || !mul_u64(hd.n_logits, sizeof(float), log_b)) return false;
-    for (const uint64_t p : {tok_b, log_b, hd.n_state, hd.n_kv, hd.n_pool, hd.n_dring})
-        if (!add_u64(out, p)) return false;
-    return true;
+    return expected_v5_meta_size(ext, out) && add_payload_size(hd, out);
+}
+
+bool read_snap_payload(std::ifstream& in, const DiskHead& hd, std::vector<float>& logits, backend::HostSnap& h) {
+    h.tokens.resize(hd.ntok), logits.resize(hd.n_logits);
+    h.state.resize(hd.n_state), h.kv.resize(hd.n_kv), h.pool.resize(hd.n_pool), h.dring.resize(hd.n_dring);
+    h.pos = hd.pos, h.commit = hd.commit, h.parity = hd.parity, h.rope_delta = hd.rope_delta;
+    in.read(reinterpret_cast<char*>(h.tokens.data()), static_cast<std::streamsize>(hd.ntok * sizeof(int32_t)));
+    in.read(reinterpret_cast<char*>(logits.data()), static_cast<std::streamsize>(hd.n_logits * sizeof(float)));
+    for (auto* v : {&h.state, &h.kv, &h.pool, &h.dring})
+        in.read(reinterpret_cast<char*>(v->data()), static_cast<std::streamsize>(v->size()));
+    return static_cast<bool>(in);
 }
 
 bool seg_ids_match(const SegHead& sh, uint64_t fp, const DiskSegRef& ref) {
@@ -185,23 +195,55 @@ bool validate_v5_segments(uint64_t fp, const DiskHead& hd, const DiskV5Ext& ext,
                           const std::vector<int32_t>& tokens, const backend::SnapLayout& layout) {
     if (ext.prefix_tokens > hd.ntok || ext.pool_prefix_rows > ext.total_pool_rows) return false;
     if (!v5_seg_chain_ok(fp, ext, refs, tokens)) return false;
-    uint64_t suf_kv = 0, suf_pool_rows = 0, suf_pool = 0;
-    if (!mul_u64(hd.ntok - ext.prefix_tokens, layout.kv_bytes_per_token(), suf_kv) || hd.n_kv != suf_kv) return false;
+    uint64_t tot_kv = 0, suf_kv = 0, tot_pool_rows = 0, tot_pool = 0, suf_pool_rows = 0, suf_pool = 0;
+    const uint64_t kv_per_tok = layout.kv_bytes_per_token();
+    if (!mul_u64(hd.ntok, kv_per_tok, tot_kv) || tot_kv > std::numeric_limits<size_t>::max()) return false;
+    if (!mul_u64(hd.ntok - ext.prefix_tokens, kv_per_tok, suf_kv) || hd.n_kv != suf_kv) return false;
     if (ext.pool_planes == 0) return hd.n_pool == 0;
+    if (!mul_u64(ext.total_pool_rows, ext.pool_planes, tot_pool_rows) ||
+        !mul_u64(tot_pool_rows, ext.pool_row_bytes, tot_pool) || tot_pool > std::numeric_limits<size_t>::max())
+        return false;
     if (!mul_u64(ext.total_pool_rows - ext.pool_prefix_rows, ext.pool_planes, suf_pool_rows)) return false;
     return mul_u64(suf_pool_rows, ext.pool_row_bytes, suf_pool) && hd.n_pool == suf_pool;
+}
+
+bool layout_matches(const backend::SnapLayout& a, const backend::SnapLayout& b) {
+    return a.kv_plane_bytes == b.kv_plane_bytes && a.pool_planes == b.pool_planes &&
+           a.pool_row_bytes == b.pool_row_bytes && a.pool_block == b.pool_block;
 }
 
 bool parse_v5_layout(const DiskV5Ext& ext, const std::vector<uint64_t>& planes, backend::SnapLayout& layout) {
     layout.kv_plane_bytes.clear();
     layout.kv_plane_bytes.reserve(planes.size());
+    uint64_t kv_sum = 0;
     for (const uint64_t w : planes) {
-        if (w == 0) return false;
+        if (w == 0 || w > std::numeric_limits<size_t>::max() || !add_u64(kv_sum, w)) return false;
         layout.kv_plane_bytes.push_back(static_cast<size_t>(w));
+    }
+    if (kv_sum == 0 || kv_sum > std::numeric_limits<size_t>::max()) return false;
+    if (ext.pool_row_bytes > std::numeric_limits<size_t>::max()) return false;
+    if (ext.pool_planes > 0) {
+        uint64_t row_all = 0;
+        if (ext.pool_row_bytes == 0 || !mul_u64(ext.pool_planes, ext.pool_row_bytes, row_all) ||
+            row_all > std::numeric_limits<size_t>::max())
+            return false;
     }
     layout.pool_planes = ext.pool_planes;
     layout.pool_row_bytes = static_cast<size_t>(ext.pool_row_bytes);
     layout.pool_block = ext.pool_block;
+    return true;
+}
+
+bool load_v5_segments(const std::string& path, uint64_t fp, const std::vector<DiskSegRef>& refs,
+                      const backend::SnapLayout& layout, SharedSnap& sh) {
+    const std::string dir = std::filesystem::path(path).parent_path().string();
+    const std::string seg_dir = dir.empty() ? "." : dir;
+    sh.segments.reserve(refs.size());
+    for (const DiskSegRef& r : refs) {
+        std::shared_ptr<KvSegment> seg;
+        if (!read_segment_file(segment_path(seg_dir, fp, {r.hash_lo, r.hash_hi}), fp, r, layout, seg)) return false;
+        sh.segments.push_back(std::move(seg));
+    }
     return true;
 }
 
@@ -218,32 +260,30 @@ bool read_v5_checkpoint(std::ifstream& in, const std::string& path, const DiskHe
     in.read(reinterpret_cast<char*>(refs.data()), static_cast<std::streamsize>(refs.size() * sizeof(DiskSegRef)));
     backend::SnapLayout layout;
     if (!in || !parse_v5_layout(ext, planes, layout)) return false;
+    if (want.layout && want.layout->splittable() && !layout_matches(layout, *want.layout)) return false;
     SharedSnap sh;
     sh.prefix_tokens = static_cast<size_t>(ext.prefix_tokens);
     sh.pool_prefix_rows = static_cast<size_t>(ext.pool_prefix_rows);
     sh.total_pool_rows = static_cast<size_t>(ext.total_pool_rows);
-    auto& h = sh.local;
-    h.tokens.resize(hd.ntok), logits.resize(hd.n_logits);
-    h.state.resize(hd.n_state), h.kv.resize(hd.n_kv), h.pool.resize(hd.n_pool), h.dring.resize(hd.n_dring);
-    h.pos = hd.pos, h.commit = hd.commit, h.parity = hd.parity, h.rope_delta = hd.rope_delta;
-    in.read(reinterpret_cast<char*>(h.tokens.data()), static_cast<std::streamsize>(hd.ntok * sizeof(int32_t)));
-    in.read(reinterpret_cast<char*>(logits.data()), static_cast<std::streamsize>(hd.n_logits * sizeof(float)));
-    for (auto* v : {&h.state, &h.kv, &h.pool, &h.dring})
-        in.read(reinterpret_cast<char*>(v->data()), static_cast<std::streamsize>(v->size()));
-    if (!in || h.tokens != want.tokens || !validate_v5_segments(want.fingerprint, hd, ext, refs, h.tokens, layout))
+    if (!read_snap_payload(in, hd, logits, sh.local) || sh.local.tokens != want.tokens ||
+        !validate_v5_segments(want.fingerprint, hd, ext, refs, sh.local.tokens, layout))
         return false;
-    const std::string dir = std::filesystem::path(path).parent_path().string();
-    const std::string seg_dir = dir.empty() ? "." : dir;
-    sh.segments.reserve(refs.size());
-    for (const DiskSegRef& r : refs) {
-        std::shared_ptr<KvSegment> seg;
-        if (!read_segment_file(segment_path(seg_dir, want.fingerprint, {r.hash_lo, r.hash_hi}), want.fingerprint, r,
-                               layout, seg))
-            return false;
-        sh.segments.push_back(std::move(seg));
-    }
+    if (!load_v5_segments(path, want.fingerprint, refs, layout, sh)) return false;
     out = materialize_snap(sh, layout);
     return true;
+}
+
+bool open_checked_segment(const std::string& path, uint64_t fingerprint, const DiskSegRef& ref,
+                          const backend::SnapLayout& layout, std::ifstream& in, SegHead& sh) {
+    in.open(path, std::ios::binary);
+    if (!in.read(reinterpret_cast<char*>(&sh), sizeof sh) || !seg_head_matches(sh, fingerprint, ref, layout))
+        return false;
+    uint64_t expect = sizeof sh;
+    if (!add_u64(expect, static_cast<uint64_t>(sh.n_kv_planes) * sizeof(uint64_t)) || !add_u64(expect, sh.n_kv) ||
+        !add_u64(expect, sh.n_pool))
+        return false;
+    std::error_code ec;
+    return !ec && std::filesystem::file_size(path, ec) == expect && !ec && seg_planes_match(in, layout);
 }
 
 }  // namespace
@@ -284,22 +324,12 @@ bool write_checkpoint(const std::string& path, uint64_t fingerprint, const std::
 bool write_segment_file(const std::string& path, uint64_t fingerprint, const KvSegment& seg,
                         const backend::SnapLayout& layout) {
     if (!layout.splittable() || layout.kv_plane_bytes.size() > kMaxPlanesOrSegs) return false;
-    const SegHead sh{SEG_MAGIC,
-                     SEG_VERSION,
-                     fingerprint,
-                     seg.id.lo,
-                     seg.id.hi,
-                     seg.start_tok,
-                     seg.end_tok,
-                     seg.pool_start_row,
-                     seg.pool_end_row,
-                     seg.kv.size(),
-                     seg.pool.size(),
-                     layout.pool_row_bytes,
-                     static_cast<uint32_t>(layout.kv_plane_bytes.size()),
-                     static_cast<uint32_t>(layout.pool_planes),
-                     layout.pool_block,
-                     0};
+    const auto n_planes = static_cast<uint32_t>(layout.kv_plane_bytes.size());
+    const auto pool_planes = static_cast<uint32_t>(layout.pool_planes);
+    const SegHead sh{SEG_MAGIC,        SEG_VERSION,   fingerprint,       seg.id.lo,
+                     seg.id.hi,        seg.start_tok, seg.end_tok,       seg.pool_start_row,
+                     seg.pool_end_row, seg.kv.size(), seg.pool.size(),   layout.pool_row_bytes,
+                     n_planes,         pool_planes,   layout.pool_block, 0};
     std::vector<uint64_t> planes;
     planes.reserve(layout.kv_plane_bytes.size());
     for (const size_t w : layout.kv_plane_bytes) planes.push_back(w);
@@ -313,40 +343,23 @@ bool write_segment_file(const std::string& path, uint64_t fingerprint, const KvS
 
 bool valid_segment_file(const std::string& path, uint64_t fingerprint, const KvSegment& seg,
                         const backend::SnapLayout& layout) {
-    std::ifstream in(path, std::ios::binary);
+    std::ifstream in;
     SegHead sh{};
     const DiskSegRef ref{seg.id.lo, seg.id.hi, seg.start_tok, seg.end_tok, seg.pool_start_row, seg.pool_end_row};
-    if (!in.read(reinterpret_cast<char*>(&sh), sizeof sh) || !seg_head_matches(sh, fingerprint, ref, layout))
-        return false;
-    uint64_t expect = sizeof sh;
-    if (!add_u64(expect, static_cast<uint64_t>(sh.n_kv_planes) * sizeof(uint64_t)) || !add_u64(expect, sh.n_kv) ||
-        !add_u64(expect, sh.n_pool))
-        return false;
-    std::error_code ec;
-    if (std::filesystem::file_size(path, ec) != expect || ec) return false;
-    return seg_planes_match(in, layout);
+    return open_checked_segment(path, fingerprint, ref, layout, in, sh);
 }
 
 bool read_segment_file(const std::string& path, uint64_t fingerprint, const DiskSegRef& ref,
                        const backend::SnapLayout& layout, std::shared_ptr<KvSegment>& out) {
-    std::ifstream in(path, std::ios::binary);
+    std::ifstream in;
     SegHead sh{};
-    if (!in.read(reinterpret_cast<char*>(&sh), sizeof sh) || !seg_head_matches(sh, fingerprint, ref, layout))
-        return false;
-    uint64_t expect = sizeof sh;
-    if (!add_u64(expect, static_cast<uint64_t>(sh.n_kv_planes) * sizeof(uint64_t)) || !add_u64(expect, sh.n_kv) ||
-        !add_u64(expect, sh.n_pool))
-        return false;
-    std::error_code ec;
-    if (std::filesystem::file_size(path, ec) != expect || ec || !seg_planes_match(in, layout)) return false;
+    if (!open_checked_segment(path, fingerprint, ref, layout, in, sh)) return false;
     auto seg = std::make_shared<KvSegment>();
     seg->id = {sh.hash_lo, sh.hash_hi};
-    seg->start_tok = static_cast<size_t>(sh.start_tok);
-    seg->end_tok = static_cast<size_t>(sh.end_tok);
-    seg->pool_start_row = static_cast<size_t>(sh.pool_start_row);
+    seg->start_tok = static_cast<size_t>(sh.start_tok), seg->end_tok = static_cast<size_t>(sh.end_tok);
+    seg->pool_start_row = static_cast<size_t>(sh.pool_start_row),
     seg->pool_end_row = static_cast<size_t>(sh.pool_end_row);
-    seg->kv.resize(static_cast<size_t>(sh.n_kv));
-    seg->pool.resize(static_cast<size_t>(sh.n_pool));
+    seg->kv.resize(static_cast<size_t>(sh.n_kv)), seg->pool.resize(static_cast<size_t>(sh.n_pool));
     in.read(reinterpret_cast<char*>(seg->kv.data()), static_cast<std::streamsize>(seg->kv.size()));
     in.read(reinterpret_cast<char*>(seg->pool.data()), static_cast<std::streamsize>(seg->pool.size()));
     if (!in) return false;
@@ -363,14 +376,11 @@ bool write_shared_checkpoint(const std::string& path, uint64_t fingerprint, cons
     const DiskHead hd{DISK_MAGIC,    DISK_VERSION_SHARED, fingerprint,   h.tokens.size(), h.pos,       h.commit,
                       h.parity,      h.rope_delta,        logits.size(), h.state.size(),  h.kv.size(), h.pool.size(),
                       h.dring.size()};
-    const DiskV5Ext ext{snap.prefix_tokens,
-                        snap.pool_prefix_rows,
-                        snap.total_pool_rows,
-                        layout.pool_row_bytes,
-                        static_cast<uint32_t>(snap.segments.size()),
-                        static_cast<uint32_t>(layout.kv_plane_bytes.size()),
-                        static_cast<uint32_t>(layout.pool_planes),
-                        layout.pool_block};
+    const auto n_segs = static_cast<uint32_t>(snap.segments.size());
+    const auto n_planes = static_cast<uint32_t>(layout.kv_plane_bytes.size());
+    const auto pool_planes = static_cast<uint32_t>(layout.pool_planes);
+    const DiskV5Ext ext{snap.prefix_tokens, snap.pool_prefix_rows, snap.total_pool_rows, layout.pool_row_bytes, n_segs,
+                        n_planes,           pool_planes,           layout.pool_block};
     std::vector<uint64_t> planes;
     planes.reserve(layout.kv_plane_bytes.size());
     for (const size_t w : layout.kv_plane_bytes) planes.push_back(w);
@@ -479,14 +489,7 @@ bool read_checkpoint(const std::string& path, const CheckpointExpect& want, std:
     std::error_code ec;
     uint64_t size = 0;
     if (!expected_v4_size(hd, size) || std::filesystem::file_size(path, ec) != size || ec) return false;
-    h.tokens.resize(hd.ntok), logits.resize(hd.n_logits);
-    h.state.resize(hd.n_state), h.kv.resize(hd.n_kv), h.pool.resize(hd.n_pool), h.dring.resize(hd.n_dring);
-    h.pos = hd.pos, h.commit = hd.commit, h.parity = hd.parity, h.rope_delta = hd.rope_delta;
-    in.read(reinterpret_cast<char*>(h.tokens.data()), static_cast<std::streamsize>(hd.ntok * sizeof(int32_t)));
-    in.read(reinterpret_cast<char*>(logits.data()), static_cast<std::streamsize>(hd.n_logits * sizeof(float)));
-    for (auto* v : {&h.state, &h.kv, &h.pool, &h.dring})
-        in.read(reinterpret_cast<char*>(v->data()), static_cast<std::streamsize>(v->size()));
-    if (in && h.tokens == want.tokens) return true;
+    if (read_snap_payload(in, hd, logits, h) && h.tokens == want.tokens) return true;
     h = backend::HostSnap{};  // the vectors are not zero-filled: a short read must not leave stale bytes behind
     return false;
 }

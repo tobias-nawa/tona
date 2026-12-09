@@ -23,12 +23,14 @@ const char* model_state_name(ModelState s) {
     return "unknown";
 }
 
-ModelLifecycle::Lease::Lease(Lease&& other) noexcept : owner_(std::exchange(other.owner_, nullptr)) {}
+ModelLifecycle::Lease::Lease(Lease&& other) noexcept
+    : owner_(std::exchange(other.owner_, nullptr)), pin_(std::move(other.pin_)) {}
 
 ModelLifecycle::Lease& ModelLifecycle::Lease::operator=(Lease&& other) noexcept {
     if (this != &other) {
         release();
         owner_ = std::exchange(other.owner_, nullptr);
+        pin_ = std::move(other.pin_);
     }
     return *this;
 }
@@ -36,6 +38,7 @@ ModelLifecycle::Lease& ModelLifecycle::Lease::operator=(Lease&& other) noexcept 
 ModelLifecycle::Lease::~Lease() { release(); }
 
 void ModelLifecycle::Lease::release() {
+    auto keep = std::move(pin_);
     if (ModelLifecycle* o = std::exchange(owner_, nullptr)) o->release_lease();
 }
 
@@ -64,7 +67,7 @@ void ModelLifecycle::release_lease() {
 
 ModelLifecycle::Lease ModelLifecycle::try_lease(bool respect_drain) {
     std::lock_guard lk(mu_);
-    if (state_ != ModelState::Loaded || (respect_drain && unload_when_idle_)) return {};
+    if (stop_ || state_ != ModelState::Loaded || (respect_drain && unload_when_idle_)) return {};
     active_leases_++;
     return Lease(this);
 }
@@ -221,8 +224,12 @@ void ModelLifecycle::shutdown() {
     {
         std::unique_lock lk(mu_);
         stop_ = true;
+        unload_when_idle_ = true;
         cv_.notify_all();
-        cv_.wait(lk, [&] { return state_ != ModelState::Loading && state_ != ModelState::Unloading; });
+        cv_.wait(lk, [&] {
+            return state_ != ModelState::Loading && state_ != ModelState::Unloading && waiting_requesters_ == 0 &&
+                   active_leases_ == 0;
+        });
         state_ = ModelState::Exiting;
     }
     cv_.notify_all();

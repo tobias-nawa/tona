@@ -5,6 +5,7 @@
 // serialized exclusive GPU hot-swaps so at most one model holds VRAM at a time.
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -38,12 +39,13 @@ struct ModelSlotSpec {
     int64_t n_ctx = 0;  // 0: inherit ServerOptions::ctx
 };
 
-struct ModelSlot {
+struct ModelSlot : std::enable_shared_from_this<ModelSlot> {
     std::string id;
     std::string display_name;
     std::string task;  // optional catalog task ("coding", "knowledge", "documents", "embeddings", "chat")
     std::vector<std::string> aliases;
     ModelSlotSpec spec;
+    std::atomic<bool> removed{false};
     // Declaration order is reverse destruction order: lifecycle stops first, then engine/gen/backend/model
     std::unique_ptr<tona::ModelBase> model;
     const ChatFormat* chat = nullptr;
@@ -88,7 +90,7 @@ struct SwitchResult {
     bool found = false;
     bool ok = false;
     std::string error;
-    ModelSlot* slot = nullptr;
+    std::shared_ptr<ModelSlot> slot;
 };
 
 struct RemoveResult {
@@ -120,8 +122,8 @@ public:
     bool is_active(const ModelSlot& slot) const;
 
     // Exact match on slot id or aliases (no fallback).
-    ModelSlot* find(const std::string& id);
-    const ModelSlot* find(const std::string& id) const;
+    std::shared_ptr<ModelSlot> find(const std::string& id);
+    std::shared_ptr<const ModelSlot> find(const std::string& id) const;
 
     // Resolves requested_model to a slot:
     // - empty or "default" -> active default slot
@@ -129,11 +131,12 @@ public:
     // - single-slot pool -> default slot
     // - multi-slot pool with "claude-*" alias (Claude Code subagents) -> active default slot
     // - multi-slot pool with unknown id -> nullptr
-    ModelSlot* resolve(const std::string& requested_model);
-    const ModelSlot* resolve(const std::string& requested_model) const;
+    std::shared_ptr<ModelSlot> resolve(const std::string& requested_model);
+    std::shared_ptr<const ModelSlot> resolve(const std::string& requested_model) const;
 
     // Acquires a lifecycle lease on target; when evict_others is true (single-model GPU budget), drains and unloads
     // any other loaded slot under swap_mu_ first. When false (co-resident budget), keeps other loaded slots resident.
+    ModelLifecycle::LeaseResult acquire_lease(const std::shared_ptr<ModelSlot>& target, bool evict_others = true);
     ModelLifecycle::LeaseResult acquire_lease(ModelSlot& target, bool evict_others = true);
 
     // Switches the active default slot to id live in-process: drains and unloads other loaded slots when evict_others
@@ -147,19 +150,20 @@ public:
     // Shuts down every registered slot's lifecycle thread cleanly.
     void shutdown_all();
 
-    ModelSlot& active();
-    const ModelSlot& active() const;
-    std::vector<ModelSlot*> all();
+    std::shared_ptr<ModelSlot> active();
+    std::shared_ptr<const ModelSlot> active() const;
+    std::vector<std::shared_ptr<ModelSlot>> all();
     size_t size() const;
 
 private:
-    ModelSlot* find_locked(const std::string& id) const;
-    ModelSlot* resolve_locked(const std::string& requested_model) const;
+    std::shared_ptr<ModelSlot> find_locked(const std::string& id) const;
+    std::shared_ptr<ModelSlot> resolve_locked(const std::string& requested_model) const;
+    bool contains(const ModelSlot& slot) const;
     bool drain_others_locked(const ModelSlot& keep);
 
     mutable std::mutex mu_;
     std::mutex swap_mu_;  // serializes exclusive unload-then-load transitions across slots
-    std::vector<std::unique_ptr<ModelSlot>> slots_;
+    std::vector<std::shared_ptr<ModelSlot>> slots_;
     size_t default_idx_ = 0;
 };
 

@@ -408,6 +408,25 @@ static void test_qwen4_render() {
     expect("qwen4 parser", ev.size() == 2 && ev[0].delta == "plan" && ev[1].delta == "done");
 }
 
+static void test_deeply_nested_tool_call_safe() {
+    const std::string deep = std::string(100000, '[') + std::string(100000, ']');
+    const json tools = json::parse(
+        R"([{"type":"function","function":{"name":"f","parameters":{"type":"object","properties":{"x":{"type":"array"}}}}}])");
+    const auto p1 = tona::server::chat_format(tona::ChatFamily::Qwen3Coder).make_parser(false, tools);
+    auto ev1 = p1->feed("<tool_call>" + deep + "</tool_call>");
+    auto f1 = p1->finish();
+    ev1.insert(ev1.end(), f1.begin(), f1.end());
+    expect("deep json tool_call no crash", ev1.empty() || ev1[0].call.args.is_object());
+
+    const auto p2 = tona::server::chat_format(tona::ChatFamily::Qwen3Coder).make_parser(false, tools);
+    auto ev2 = p2->feed("<tool_call><function=f><parameter=x>" + deep + "</parameter></function></tool_call>");
+    auto f2 = p2->finish();
+    ev2.insert(ev2.end(), f2.begin(), f2.end());
+    expect("deep param tool_call no crash", !ev2.empty() &&
+                                                ev2[0].kind == tona::server::OutputParser::Event::tool_call &&
+                                                ev2[0].call.args.contains("x") && ev2[0].call.args["x"].is_string());
+}
+
 static void run_all() {
     test_format_facts();
     test_nemotron_render();
@@ -423,6 +442,7 @@ static void run_all() {
     json pr;
     test_prefill(pr);
     test_tool_choice(pr);
+    test_deeply_nested_tool_call_safe();
 }
 
 int main() {

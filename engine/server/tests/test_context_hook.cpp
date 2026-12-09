@@ -112,7 +112,7 @@ void test_never_wakes_unloaded_model() {
     std::atomic<int> loads{0};
     LifecycleConfig lcfg;
     lcfg.lazy_load = true;
-    ctx.active().lifecycle = std::make_unique<ModelLifecycle>(lcfg, [&] { loads++; }, [] {});
+    ctx.active()->lifecycle = std::make_unique<ModelLifecycle>(lcfg, [&] { loads++; }, [] {});
 
     ContextSettings set;
     set.mode = LookbackMode::Auto;
@@ -123,8 +123,8 @@ void test_never_wakes_unloaded_model() {
 
     std::this_thread::sleep_for(std::chrono::milliseconds(350));
     CHECK(loads.load() == 0);
-    CHECK(!hook.can_run_background(ctx.active()));
-    CHECK(ctx.active().lifecycle->state() == ModelState::Unloaded);
+    CHECK(!hook.can_run_background(*ctx.active()));
+    CHECK(ctx.active()->lifecycle->state() == ModelState::Unloaded);
 }
 
 void test_yields_on_foreground_and_cancel() {
@@ -162,8 +162,8 @@ void test_yields_when_unload_pending() {
     ServerContext ctx;
     LifecycleConfig lcfg;
     lcfg.lazy_load = false;
-    ctx.active().lifecycle = std::make_unique<ModelLifecycle>(lcfg, [] {}, [] {});
-    CHECK(ctx.active().lifecycle->load_now().empty());
+    ctx.active()->lifecycle = std::make_unique<ModelLifecycle>(lcfg, [] {}, [] {});
+    CHECK(ctx.active()->lifecycle->load_now().empty());
 
     ContextSettings set;
     set.mode = LookbackMode::On;
@@ -172,11 +172,11 @@ void test_yields_when_unload_pending() {
     set.params.n_ctx = 4096;
     ContextHook hook(ctx, set);
 
-    auto res = ctx.active().lifecycle->acquire_lease();
+    auto res = ctx.active()->lifecycle->acquire_lease();
     CHECK(static_cast<bool>(res));
-    CHECK(!ctx.active().lifecycle->request_unload());
-    CHECK(ctx.active().lifecycle->snapshot().unload_pending);
-    CHECK(!hook.can_run_background(ctx.active()));
+    CHECK(!ctx.active()->lifecycle->request_unload());
+    CHECK(ctx.active()->lifecycle->snapshot().unload_pending);
+    CHECK(!hook.can_run_background(*ctx.active()));
     res.lease.release();
 }
 
@@ -204,7 +204,7 @@ void test_rewrite_and_status() {
     q.msgs.push_back({"user", "Switch rates now.", "", {}});
     q.msgs.push_back({"assistant", "Reversal: use rates_new.json, not from rates_old.csv any more.", "", {}});
 
-    hook.rewrite(ctx.active(), q);
+    hook.rewrite(*ctx.active(), q);
     const json st = hook.status();
     CHECK(st["mode"] == "on");
     CHECK(st["enabled"] == true);
@@ -272,7 +272,7 @@ void test_effort_switch_and_deterministic_reserve() {
         q.thinking = true;
         q.effort = "high";
         q.max_tokens = 4000;
-        det_hook.rewrite(ctx.active(), q);
+        det_hook.rewrite(*ctx.active(), q);
         CHECK(det_hook.status()["compactions"].get<int64_t>() == 0);
     }
 
@@ -283,14 +283,14 @@ void test_effort_switch_and_deterministic_reserve() {
         Request q_off = base;
         q_off.thinking = false;
         q_off.max_tokens = 1000;
-        hook.rewrite(ctx.active(), q_off);
+        hook.rewrite(*ctx.active(), q_off);
         CHECK(hook.status()["compactions"].get<int64_t>() == 0);
 
         Request q_high = base;
         q_high.thinking = true;
         q_high.effort = "high";
         q_high.max_tokens = 4000;
-        hook.rewrite(ctx.active(), q_high);
+        hook.rewrite(*ctx.active(), q_high);
         CHECK(hook.status()["compactions"].get<int64_t>() == 1);
     }
 }

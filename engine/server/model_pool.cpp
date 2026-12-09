@@ -8,6 +8,8 @@
 #include <sstream>
 #include <utility>
 
+#include "base/json_safe.h"
+
 namespace fs = std::filesystem;
 
 namespace tona::server {
@@ -31,7 +33,7 @@ ModelSlot& ModelPool::add(std::string id, bool make_default) {
             return *slots_[i];
         }
     }
-    auto slot = std::make_unique<ModelSlot>();
+    auto slot = std::make_shared<ModelSlot>();
     slot->id = std::move(id);
     slots_.push_back(std::move(slot));
     if (make_default || slots_.size() == 1) default_idx_ = slots_.size() - 1;
@@ -84,97 +86,112 @@ bool ModelPool::is_active(const ModelSlot& slot) const {
     return !slots_.empty() && slots_[default_idx_].get() == &slot;
 }
 
-ModelSlot* ModelPool::find_locked(const std::string& id) const {
+std::shared_ptr<ModelSlot> ModelPool::find_locked(const std::string& id) const {
     if (id.empty()) return nullptr;
     for (const auto& s : slots_)
-        if (matches_slot(*s, id)) return s.get();
+        if (matches_slot(*s, id)) return s;
     return nullptr;
 }
 
-ModelSlot* ModelPool::find(const std::string& id) {
+std::shared_ptr<ModelSlot> ModelPool::find(const std::string& id) {
     std::lock_guard<std::mutex> lock(mu_);
     return find_locked(id);
 }
 
-const ModelSlot* ModelPool::find(const std::string& id) const {
+std::shared_ptr<const ModelSlot> ModelPool::find(const std::string& id) const {
     std::lock_guard<std::mutex> lock(mu_);
     return find_locked(id);
 }
 
-ModelSlot* ModelPool::resolve_locked(const std::string& requested_model) const {
+std::shared_ptr<ModelSlot> ModelPool::resolve_locked(const std::string& requested_model) const {
     if (slots_.empty()) return nullptr;
-    if (requested_model.empty() || requested_model == "default") return slots_[default_idx_].get();
-    if (ModelSlot* exact = find_locked(requested_model)) return exact;
+    if (requested_model.empty() || requested_model == "default") return slots_[default_idx_];
+    if (auto exact = find_locked(requested_model)) return exact;
     // Single-model servers accept arbitrary client model names; multi-model servers still map Claude Code's
     // claude-* subagent aliases onto the active slot so subagents keep working during live switching.
-    if (slots_.size() == 1 || requested_model.starts_with("claude-")) return slots_[default_idx_].get();
+    if (slots_.size() == 1 || requested_model.starts_with("claude-")) return slots_[default_idx_];
     return nullptr;
 }
 
-ModelSlot* ModelPool::resolve(const std::string& requested_model) {
+std::shared_ptr<ModelSlot> ModelPool::resolve(const std::string& requested_model) {
     std::lock_guard<std::mutex> lock(mu_);
     return resolve_locked(requested_model);
 }
 
-const ModelSlot* ModelPool::resolve(const std::string& requested_model) const {
+std::shared_ptr<const ModelSlot> ModelPool::resolve(const std::string& requested_model) const {
     std::lock_guard<std::mutex> lock(mu_);
     return resolve_locked(requested_model);
+}
+
+bool ModelPool::contains(const ModelSlot& slot) const {
+    std::lock_guard<std::mutex> lock(mu_);
+    for (const auto& s : slots_)
+        if (s.get() == &slot) return true;
+    return false;
 }
 
 bool ModelPool::drain_others_locked(const ModelSlot& keep) {
-    for (ModelSlot* other : all()) {
-        if (other == &keep || !other->lifecycle) continue;
+    for (const auto& other : all()) {
+        if (other.get() == &keep || !other->lifecycle) continue;
         if (other->lifecycle->state() == ModelState::Unloaded) continue;
         if (!other->lifecycle->drain_and_unload()) return false;
     }
     return true;
 }
 
-ModelLifecycle::LeaseResult ModelPool::acquire_lease(ModelSlot& target, bool evict_others) {
-    if (!target.lifecycle) return {ModelLifecycle::Lease{}, ModelState::Loaded, {}};
-    if (auto lease = target.lifecycle->try_lease(true)) return {std::move(lease), ModelState::Loaded, {}};
+ModelLifecycle::LeaseResult ModelPool::acquire_lease(const std::shared_ptr<ModelSlot>& target, bool evict_others) {
+    if (!target || target->removed.load(std::memory_order_acquire))
+        return {ModelLifecycle::Lease{}, ModelState::Exiting, "model was removed"};
+    if (!target->lifecycle) return {ModelLifecycle::Lease{}, ModelState::Loaded, {}};
+    if (auto lease = target->lifecycle->try_lease(true)) {
+        lease.pin(target);
+        return {std::move(lease), ModelState::Loaded, {}};
+    }
     std::lock_guard<std::mutex> swap_lock(swap_mu_);
-    if (auto lease = target.lifecycle->try_lease(true)) return {std::move(lease), ModelState::Loaded, {}};
-    if (evict_others && !drain_others_locked(target))
+    if (target->removed.load(std::memory_order_acquire) || !contains(*target))
+        return {ModelLifecycle::Lease{}, ModelState::Exiting, "model was removed"};
+    if (auto lease = target->lifecycle->try_lease(true)) {
+        lease.pin(target);
+        return {std::move(lease), ModelState::Loaded, {}};
+    }
+    if (evict_others && !drain_others_locked(*target))
         return {ModelLifecycle::Lease{}, ModelState::Exiting, "server is exiting"};
-    auto got = target.lifecycle->acquire_lease(true, true);
-    if (got) set_active(target);
+    auto got = target->lifecycle->acquire_lease(true, true);
+    if (got) {
+        got.lease.pin(target);
+        set_active(*target);
+    }
     return got;
 }
 
+ModelLifecycle::LeaseResult ModelPool::acquire_lease(ModelSlot& target, bool evict_others) {
+    return acquire_lease(target.weak_from_this().lock(), evict_others);
+}
+
 SwitchResult ModelPool::switch_to(const std::string& id, bool evict_others) {
-    ModelSlot* target = find(id);
-    if (!target) return {false, false, "model not found: " + id, nullptr};
     std::lock_guard<std::mutex> swap_lock(swap_mu_);
+    std::shared_ptr<ModelSlot> target = find(id);
+    if (!target) return {false, false, "model not found: " + id, nullptr};
     if (!target->lifecycle) {
         set_active(*target);
-        return {true, true, {}, target};
+        return {true, true, {}, std::move(target)};
     }
-    if (evict_others && !drain_others_locked(*target)) return {true, false, "server is exiting", target};
+    if (evict_others && !drain_others_locked(*target)) return {true, false, "server is exiting", std::move(target)};
     set_active(*target);
     std::string err = target->lifecycle->load_now();
-    return {true, err.empty(), std::move(err), target};
+    return {true, err.empty(), std::move(err), std::move(target)};
 }
 
 RemoveResult ModelPool::remove(const std::string& id) {
     std::lock_guard<std::mutex> swap_lock(swap_mu_);
-    ModelSlot* target = nullptr;
-    {
-        std::lock_guard<std::mutex> lock(mu_);
-        target = find_locked(id);
-        if (!target) return {false, false, false, "model not found: " + id};
-        if (slots_.size() <= 1) return {true, false, true, "cannot remove the last remaining model slot"};
-    }
-    if (target->lifecycle) {
-        (void)target->lifecycle->drain_and_unload();
-        target->lifecycle->shutdown();
-    }
-    std::unique_ptr<ModelSlot> doomed;
+    std::shared_ptr<ModelSlot> target;
     {
         std::lock_guard<std::mutex> lock(mu_);
         for (size_t i = 0; i < slots_.size(); ++i) {
-            if (slots_[i].get() != target) continue;
-            doomed = std::move(slots_[i]);
+            if (!matches_slot(*slots_[i], id)) continue;
+            if (slots_.size() <= 1) return {true, false, true, "cannot remove the last remaining model slot"};
+            target = slots_[i];
+            target->removed.store(true, std::memory_order_release);
             slots_.erase(slots_.begin() + static_cast<ptrdiff_t>(i));
             if (default_idx_ == i)
                 default_idx_ = 0;
@@ -182,31 +199,33 @@ RemoveResult ModelPool::remove(const std::string& id) {
                 default_idx_--;
             break;
         }
+        if (!target) return {false, false, false, "model not found: " + id};
+    }
+    if (target->lifecycle) {
+        (void)target->lifecycle->drain_and_unload();
+        target->lifecycle->shutdown();
     }
     return {true, true, false, {}};
 }
 
 void ModelPool::shutdown_all() {
-    for (ModelSlot* s : all())
+    for (const auto& s : all())
         if (s->lifecycle) s->lifecycle->shutdown();
 }
 
-ModelSlot& ModelPool::active() {
+std::shared_ptr<ModelSlot> ModelPool::active() {
     std::lock_guard<std::mutex> lock(mu_);
-    return *slots_[default_idx_];
+    return slots_[default_idx_];
 }
 
-const ModelSlot& ModelPool::active() const {
+std::shared_ptr<const ModelSlot> ModelPool::active() const {
     std::lock_guard<std::mutex> lock(mu_);
-    return *slots_[default_idx_];
+    return slots_[default_idx_];
 }
 
-std::vector<ModelSlot*> ModelPool::all() {
+std::vector<std::shared_ptr<ModelSlot>> ModelPool::all() {
     std::lock_guard<std::mutex> lock(mu_);
-    std::vector<ModelSlot*> out;
-    out.reserve(slots_.size());
-    for (const auto& s : slots_) out.push_back(s.get());
-    return out;
+    return slots_;
 }
 
 size_t ModelPool::size() const {
@@ -294,7 +313,7 @@ std::vector<ModelCatalogEntry> load_model_catalog_file(const std::string& path) 
     if (!f) return out;
     std::stringstream ss;
     ss << f.rdbuf();
-    const json doc = json::parse(ss.str(), nullptr, false);
+    const json doc = tona::safe_json_parse<json>(ss.str());
     const json* arr = nullptr;
     if (doc.is_array())
         arr = &doc;
@@ -337,10 +356,11 @@ size_t register_catalog_entries(ModelPool& pool, const std::vector<ModelCatalogE
     for (const ModelCatalogEntry& e : entries) {
         if (e.id.empty() || e.spec.model_path.empty()) continue;
         const bool is_primary = !primary_norm.empty() && norm_path(e.spec.model_path) == primary_norm;
-        if (is_primary && pool.identity_of(pool.active()).id == "default") {
+        const auto active_slot = pool.active();
+        if (is_primary && pool.identity_of(*active_slot).id == "default") {
             pool.set_default_identity(e.id, e.display_name);
-            if (pool.active().task.empty() && !e.task.empty()) pool.active().task = e.task;
-            fill_primary_spec(pool.active(), e);
+            if (active_slot->task.empty() && !e.task.empty()) active_slot->task = e.task;
+            fill_primary_spec(*active_slot, e);
             continue;
         }
         if (pool.find(e.id) != nullptr) continue;

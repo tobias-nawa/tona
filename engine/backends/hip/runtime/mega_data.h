@@ -40,6 +40,7 @@ struct MegaExpertData {
     backend::ExpertLayout experts_;
     std::vector<uint32_t> use_;
     std::vector<uint32_t> profile_;
+    std::string profile_path_;
     // TONA_VRAM_GOVERNOR=1: slots in blocks of virtual memory that go back to the driver under pressure
     // (mega_elastic.h)
     ElasticPool elastic_;

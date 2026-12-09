@@ -4,6 +4,7 @@
 #include <charconv>
 #include <unordered_set>
 
+#include "base/json_safe.h"
 #include "context/ledger.h"
 
 namespace tona::context {
@@ -216,7 +217,7 @@ DiffResult Ledger::apply_json_diff(const std::string& raw, int section_id, const
     DiffResult out;
     const std::string candidate = extract_json_object(raw);
     if (!candidate.empty()) {
-        const json doc = json::parse(candidate, nullptr, false);
+        const json doc = tona::safe_json_parse<json>(candidate);
         if (!doc.is_discarded() && doc.is_object()) {
             out.parsed_json = true;
             if (doc.contains("section_summary") && doc["section_summary"].is_string()) {

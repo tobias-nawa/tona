@@ -63,7 +63,7 @@ class Arena {
 public:
     // nullptr if TONA_METAL_ARENA_GB is 0, or unset and the model fits the working set; "auto" or unset: the budget
     // from the free memory at load(); without a profile (TONA_EXPERT_PROFILE) all experts rank equal
-    static std::unique_ptr<Arena> create(Device& dev, const Qwen4ExpModel& m);
+    static std::unique_ptr<Arena> create(Device& dev, const Qwen4ExpModel& m, const std::string& profile_path = {});
     ~Arena();
     Arena(const Arena&) = delete;
     Arena& operator=(const Arena&) = delete;

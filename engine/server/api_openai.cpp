@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // OpenAI /v1/chat/completions request -> Request
+#include "base/json_safe.h"
 #include "server/api.h"
 #include "server/api_internal.h"
 #include "server/schema/json_schema.h"
@@ -9,16 +10,13 @@ namespace tona::server {
 
 namespace {
 
-// Tool call arguments arrive as a JSON string; unparsable ones become an empty object
+// Tool call arguments arrive as a JSON string; unparsable or over-nested ones become an empty object
 ToolCall read_call(const json& t) {
     const json& f = t.at("function");
     json args = f.contains("arguments") ? f["arguments"] : json::object();
     if (args.is_string()) {
-        try {
-            args = json::parse(args.get<std::string>());
-        } catch (const std::exception&) {
-            args = json::object();
-        }
+        const json parsed = tona::safe_json_parse<json>(args.get<std::string>());
+        args = parsed.is_discarded() ? json::object() : parsed;
     }
     return {t.value("id", ""), f.value("name", ""), args};
 }
