@@ -1,10 +1,14 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Unit tests for `tona app`: binary discovery, argument forwarding, native window lifecycle, and browser fallback.
+#include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "client/commands/app_cmd.h"
@@ -229,8 +233,9 @@ void test_run_app_command_native_lifecycle() {
 void test_browser_command_wsl_and_sanitization() {
     const std::string url = "http://127.0.0.1:8667/#token=deadbeef";
 
-    // Native Linux uses xdg-open
+    // Native Linux uses xdg-open (both explicit path and bare fallback)
     BrowserEnv linux_env;
+    EXPECT((select_browser_command(url, linux_env) == std::vector<std::string>{"xdg-open", url}));
     linux_env.xdg_open = "/usr/bin/xdg-open";
     EXPECT((select_browser_command(url, linux_env) == std::vector<std::string>{"/usr/bin/xdg-open", url}));
 
@@ -260,6 +265,15 @@ void test_browser_command_wsl_and_sanitization() {
     EXPECT((select_browser_command(url, wsl_cmd) ==
             std::vector<std::string>{"/mnt/c/Windows/System32/cmd.exe", "/c", "start", "", url}));
 
+    // WSL2 headless falls back to xdg-open if neither wslview nor cmd.exe exists, and empty if nothing exists
+    BrowserEnv wsl_xdg_only;
+    wsl_xdg_only.is_wsl = true;
+    wsl_xdg_only.xdg_open = "/usr/bin/xdg-open";
+    EXPECT((select_browser_command(url, wsl_xdg_only) == std::vector<std::string>{"/usr/bin/xdg-open", url}));
+    BrowserEnv wsl_none;
+    wsl_none.is_wsl = true;
+    EXPECT(select_browser_command(url, wsl_none).empty());
+
     // Rejects cmd.exe shell injection characters and non-loopback URLs
     for (const char* bad : {
              "http://127.0.0.1:8667/?a=1&calc.exe",
@@ -275,6 +289,86 @@ void test_browser_command_wsl_and_sanitization() {
     }
 }
 
+#if defined(__linux__)
+class ScopedEnvVar {
+public:
+    ScopedEnvVar(const char* name, const std::optional<std::string>& value) : name_(name) {
+        if (const char* cur = std::getenv(name)) old_ = std::string(cur);
+        if (value)
+            ::setenv(name_, value->c_str(), 1);
+        else
+            ::unsetenv(name_);
+    }
+    ScopedEnvVar(const ScopedEnvVar&) = delete;
+    ScopedEnvVar& operator=(const ScopedEnvVar&) = delete;
+    ~ScopedEnvVar() {
+        if (old_)
+            ::setenv(name_, old_->c_str(), 1);
+        else
+            ::unsetenv(name_);
+    }
+
+private:
+    const char* name_;
+    std::optional<std::string> old_;
+};
+
+bool wait_for_file(const fs::path& p) {
+    for (int i = 0; i < 50; i++) {
+        if (fs::exists(p) && fs::file_size(p) > 0) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    return fs::exists(p);
+}
+
+void test_open_url_in_browser_posix_linux() {
+    TempDir dir("browser-open-posix");
+    const fs::path fake_bin = dir.path() / "bin";
+    const fs::path xdg_log = dir.path() / "xdg.log";
+    const fs::path cmd_log = dir.path() / "cmd.log";
+    const fs::path fake_xdg = fake_bin / "xdg-open";
+    const fs::path fake_cmd = fake_bin / "cmd.exe";
+    touch_file(fake_xdg, "#!/bin/sh\necho \"$*\" > \"" + xdg_log.string() + "\"\n");
+    touch_file(fake_cmd, "#!/bin/sh\necho \"$*\" > \"" + cmd_log.string() + "\"\n");
+    fs::permissions(fake_xdg, fs::perms::owner_all);
+    fs::permissions(fake_cmd, fs::perms::owner_all);
+
+    const std::string url = "http://127.0.0.1:8667/#token=feedface";
+    // Rejects non-loopback URLs without spawning a child
+    {
+        const ScopedEnvVar path_guard("PATH", fake_bin.string());
+        const ScopedEnvVar wsl_guard("WSL_DISTRO_NAME", std::nullopt);
+        const ScopedEnvVar disp_guard("DISPLAY", std::nullopt);
+        const ScopedEnvVar wayland_guard("WAYLAND_DISPLAY", std::nullopt);
+        EXPECT(!open_url_in_browser_posix("https://evil.example/#token=bad"));
+    }
+    // WSL2 with DISPLAY=1 and fake xdg-open (plus cmd.exe absent from PATH so find_cmd_exe fallback runs)
+    {
+        const fs::path xdg_only_bin = dir.path() / "xdg-only";
+        const fs::path xdg_only = xdg_only_bin / "xdg-open";
+        touch_file(xdg_only, "#!/bin/sh\necho \"$*\" > \"" + xdg_log.string() + "\"\n");
+        fs::permissions(xdg_only, fs::perms::owner_all);
+        const ScopedEnvVar path_guard("PATH", xdg_only_bin.string());
+        const ScopedEnvVar wsl_guard("WSL_DISTRO_NAME", std::string("Ubuntu"));
+        const ScopedEnvVar disp_guard("DISPLAY", std::string(":0"));
+        const ScopedEnvVar wayland_guard("WAYLAND_DISPLAY", std::nullopt);
+        EXPECT(open_url_in_browser_posix(url));
+        EXPECT(wait_for_file(xdg_log));
+        EXPECT(read_text(xdg_log.string()) == url + "\n");
+    }
+    // WSL2 headless without wslview invokes fake cmd.exe /c start "" <url>
+    {
+        const ScopedEnvVar path_guard("PATH", fake_bin.string());
+        const ScopedEnvVar wsl_guard("WSL_DISTRO_NAME", std::string("Ubuntu"));
+        const ScopedEnvVar disp_guard("DISPLAY", std::nullopt);
+        const ScopedEnvVar wayland_guard("WAYLAND_DISPLAY", std::nullopt);
+        EXPECT(open_url_in_browser_posix(url));
+        EXPECT(wait_for_file(cmd_log));
+        EXPECT(read_text(cmd_log.string()) == "/c start  " + url + "\n");
+    }
+}
+#endif
+
 }  // namespace
 
 int main() {
@@ -286,6 +380,9 @@ int main() {
 #ifndef _WIN32
         test_run_app_command_posix_exec();
         test_run_app_command_native_lifecycle();
+#endif
+#if defined(__linux__)
+        test_open_url_in_browser_posix_linux();
 #endif
     });
 }
