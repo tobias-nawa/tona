@@ -139,6 +139,8 @@ public struct SettingsView: View {
             .background(palette.sheet.ignoresSafeArea())
             .navigationTitle(appState.t("settings.heading"))
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(palette.sheet, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
         }
     }
 

@@ -57,6 +57,8 @@ public struct DocumentsView: View {
             .background(palette.sheet.ignoresSafeArea())
             .navigationTitle(appState.t("docs.heading"))
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(palette.sheet, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .navigationDestination(for: TonaDocument.self) { doc in
                 DocumentDetailView(document: doc)
             }
