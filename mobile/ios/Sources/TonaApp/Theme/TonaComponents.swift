@@ -104,26 +104,23 @@ public struct DemoModeBanner: View {
 
     public var body: some View {
         let palette = TonaPalette.forScheme(scheme)
-        HStack(spacing: 8) {
-            Rectangle()
-                .fill(palette.accent)
-                .frame(width: 3)
-            Text(message)
-                .font(.system(size: 12.5))
-                .foregroundStyle(palette.inkSoft)
-                .lineLimit(1)
-            Spacer(minLength: 4)
-            Button(actionTitle, action: onConnect)
-                .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(palette.accent)
-                .buttonStyle(.plain)
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Text(message)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(palette.muted)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                Button(actionTitle, action: onConnect)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(palette.inkSoft)
+                    .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 7)
+            .background(palette.surface)
+            Divider().overlay(palette.lineSubtle)
         }
-        .padding(.trailing, 12)
-        .padding(.vertical, 8)
-        .background(palette.surface)
-        .clipShape(RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous))
-        .padding(.horizontal, 16)
-        .padding(.bottom, 6)
     }
 }
 

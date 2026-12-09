@@ -138,8 +138,8 @@ public struct ChatView: View {
                 Button {
                     chatVM.isDrawerOpen.toggle()
                 } label: {
-                    Image(systemName: "sidebar.left")
-                        .font(.system(size: 17))
+                    Image(systemName: "line.3.horizontal")
+                        .font(.system(size: 17, weight: .medium))
                         .foregroundStyle(palette.inkSoft)
                         .frame(width: 44, height: 44)
                 }
@@ -161,15 +161,11 @@ public struct ChatView: View {
                     }
                 }
             } label: {
-                HStack(spacing: 8) {
-                    TonaMarkView(height: 18, showWordmark: false)
+                HStack(spacing: 6) {
                     Text(chatVM.activeModelName)
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.system(size: 14.5, weight: .semibold))
                         .foregroundStyle(palette.ink)
                         .lineLimit(1)
-                    if appState.isDemoMode {
-                        Circle().fill(palette.accent).frame(width: 7, height: 7)
-                    }
                     Image(systemName: "chevron.down")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(palette.muted)
@@ -186,18 +182,18 @@ public struct ChatView: View {
                 chatVM.isCanvasOpen.toggle()
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "rectangle.righthalf.inset.filled")
+                    Image(systemName: "square.grid.2x2")
                         .font(.system(size: 15))
                     if !chatVM.widgets.isEmpty {
                         Text("\(chatVM.widgets.count)")
-                            .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(palette.neutralCue)
+                            .font(.system(size: 12, weight: .medium, design: .monospaced))
+                            .foregroundStyle(palette.muted)
                     }
                 }
                 .foregroundStyle(chatVM.isCanvasOpen ? palette.ink : palette.inkSoft)
                 .padding(.horizontal, 10)
                 .frame(minWidth: 44, minHeight: 40, maxHeight: 40)
-                .background(chatVM.isCanvasOpen ? palette.activeSoft : Color.clear)
+                .background(chatVM.isCanvasOpen ? palette.surface : Color.clear)
                 .clipShape(RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous))
             }
             .accessibilityLabel(appState.t("canvas.title"))
@@ -257,6 +253,7 @@ public struct ChatView: View {
 
     private func composerDock(palette: TonaPalette) -> some View {
         let online = appState.isHostReachable
+        let canSend = online && !draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !chatVM.isStreaming
         return VStack(spacing: 6) {
             if !online {
                 HostOnlyNoticeBanner(
@@ -302,12 +299,12 @@ public struct ChatView: View {
                 Button(action: sendDraft) {
                     Image(systemName: "arrow.up")
                         .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(palette.ctaInk)
+                        .foregroundStyle(canSend ? palette.ctaInk : palette.faint)
                         .frame(width: 34, height: 34)
-                        .background(online ? palette.cta : palette.muted.opacity(0.45))
+                        .background(canSend ? palette.cta : palette.surface)
                         .clipShape(RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous))
                 }
-                .disabled(!online || draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || chatVM.isStreaming)
+                .disabled(!canSend)
                 .accessibilityLabel(appState.t("common.send"))
                 .accessibilityIdentifier("chat.sendButton")
             }
@@ -316,10 +313,10 @@ public struct ChatView: View {
             .background(palette.sheet)
             .overlay(
                 RoundedRectangle(cornerRadius: TonaRadius.lg, style: .continuous)
-                    .stroke(composerFocused ? palette.accent : palette.lineStrong, lineWidth: composerFocused ? 1.5 : 1)
+                    .stroke(composerFocused ? palette.lineStrong : palette.line, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: TonaRadius.lg, style: .continuous))
-            .shadow(color: Color.black.opacity(scheme == .dark ? 0.32 : 0.05), radius: 8, y: 2)
+            .shadow(color: Color.black.opacity(scheme == .dark ? 0.32 : 0.04), radius: 6, y: 2)
             .frame(maxWidth: 712)
             .padding(.horizontal, 12)
             .padding(.top, online ? 8 : 2)

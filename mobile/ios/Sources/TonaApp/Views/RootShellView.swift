@@ -187,7 +187,6 @@ public struct RootShellView: View {
                 actionTitle: appState.t("demo.connectServer"),
                 onConnect: { appState.showOnboarding = true }
             )
-            .padding(.top, topPadding)
         }
     }
 

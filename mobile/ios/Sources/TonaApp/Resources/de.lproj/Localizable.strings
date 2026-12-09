@@ -25,8 +25,8 @@
 "pairing.tokenRequired" = "G\U00fcltiger Kopplungs-Token oder gepr\U00fcfte Host-Sitzung erforderlich.";
 "pairing.pairedToast" = "Gekoppelt mit {name} \U00b7 {host}";
 
-"demo.banner" = "Offline-Demomodus \U00b7 Nur Beispieldaten";
-"demo.connectServer" = "Host verbinden";
+"demo.banner" = "Demomodus";
+"demo.connectServer" = "Verbinden";
 
 "sync.offlineNoPending" = "Offline \U00b7 Lokaler Arbeitsbereich aktiv";
 "sync.offlinePendingOne" = "Offline \U00b7 1 ausstehende \U00c4nderung";

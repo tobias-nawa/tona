@@ -25,8 +25,8 @@
 "pairing.tokenRequired" = "A valid pairing token or verified host session is required.";
 "pairing.pairedToast" = "Paired with {name} \U00b7 {host}";
 
-"demo.banner" = "Offline demo mode \U00b7 Sample data only";
-"demo.connectServer" = "Connect host";
+"demo.banner" = "Demo mode";
+"demo.connectServer" = "Connect";
 
 "sync.offlineNoPending" = "Offline \U00b7 Cached workspace available";
 "sync.offlinePendingOne" = "Offline \U00b7 1 pending change";
