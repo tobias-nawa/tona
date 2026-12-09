@@ -21,8 +21,7 @@ import { Sources } from "./sources.js";
 import { initTheme } from "./theme.js";
 import { ThinkingControl } from "./thinking-control.js";
 import { Todos } from "./todos.js";
-import { AboutLicenses } from "./about-licenses.js";
-import { DevicesPanel } from "./devices.js";
+import { SettingsPanels } from "./settings.js";
 import { UpdateBanner } from "./update-banner.js";
 
 const $ = (id) => document.getElementById(id);
@@ -254,8 +253,7 @@ const models = new ModelSwitcher({
 });
 const thinking = new ThinkingControl();
 const updateBanner = new UpdateBanner();
-const aboutLicenses = new AboutLicenses();
-const devicesPanel = new DevicesPanel();
+const settingsPanels = new SettingsPanels();
 
 // signIn sends the token of the link once and removes it from the address bar and the history entry.
 async function signIn() {
@@ -422,8 +420,7 @@ function openSettings() {
   shell.syncRail();
   checkEngine();
   sources.loadForget();
-  devicesPanel.load();
-  aboutLicenses.load();
+  settingsPanels.load();
 }
 
 async function start() {

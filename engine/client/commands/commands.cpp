@@ -55,6 +55,8 @@ std::string usage_text() {
            "                               open the local chat and notes app in a native window (--browser: open in\n"
            "                               the web browser; --no-open/--server-only: start headless; --lan: allow\n"
            "                               phones on your LAN; url: print the sign-in link)\n"
+           "  tona backup create|verify|restore [flags]\n"
+           "                               create, verify, or restore an encrypted or zip workspace backup\n"
            "  tona setup                   the guided setup again: models, tasks, options (tona setup --help)\n"
            "  tona start | stop | restart  the server on, off, stop then start\n"
            "  tona status [--json]         server, model, conversations, memory; exit 3 when the server is down\n"

@@ -23,17 +23,12 @@ import (
 	"time"
 
 	"github.com/tobias-nawa/tona/app/internal/agent"
-	"github.com/tobias-nawa/tona/app/internal/agentd"
 	"github.com/tobias-nawa/tona/app/internal/canvas"
 	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/documents"
 	"github.com/tobias-nawa/tona/app/internal/engine"
-	"github.com/tobias-nawa/tona/app/internal/enginectl"
 	"github.com/tobias-nawa/tona/app/internal/index"
-	"github.com/tobias-nawa/tona/app/internal/modelctl"
 	"github.com/tobias-nawa/tona/app/internal/notes"
-	"github.com/tobias-nawa/tona/app/internal/notify"
-	"github.com/tobias-nawa/tona/app/internal/parseclient"
 	"github.com/tobias-nawa/tona/app/internal/schedule"
 	"github.com/tobias-nawa/tona/app/internal/server"
 	"github.com/tobias-nawa/tona/app/internal/sources"
@@ -63,6 +58,12 @@ func main() {
 	log.SetFlags(0)
 	log.SetPrefix("tona-app: ")
 	args := os.Args[1:]
+	if len(args) > 0 && args[0] == "backup" {
+		if err := runBackupCLI(args[1:], os.Stdout); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	printURL := len(args) > 0 && args[0] == "url"
 	if printURL {
 		args = args[1:]
@@ -248,6 +249,8 @@ func run(o options) error {
 		return err
 	}
 	defer batch.stop()
+	backupSched, stopBackup := openBackupScheduler(o.dataDir, osNotifier)
+	defer stopBackup()
 	pairStore := server.NewPairStore()
 	cfg := server.Config{
 		Port: o.port, Token: token, Engine: eng, Chats: st.chats, Notes: st.notes, Sources: st.sources,
@@ -258,46 +261,13 @@ func run(o options) error {
 		},
 		WebSearch: webSvc, Schedule: sched, Clock: clk, ScheduleApprovals: schedApprovals, JobExecutor: exec, Todos: st.todos,
 		BatchJobs: batch.store, BatchProcessor: batch.proc, BatchRunner: batch.runner, ForegroundBusy: batch.busy,
-		Control: ctl, Models: models, AgentDaemon: agentClient, NotifyPolicy: notifyPol, Notifier: osNotifier, Agent: runner, Search: syncer, Web: ui,
+		Control: ctl, Models: models, AgentDaemon: agentClient, NotifyPolicy: notifyPol, Notifier: osNotifier,
+		Backup: backupSched, Agent: runner, Search: syncer, Web: ui,
 	}
 	applyNetConfig(&cfg, plan, pairStore)
 	srv := server.NewHTTPServer(server.New(cfg))
 	announceServer(os.Stdout, isTerminal(os.Stdout), o, plan, token, pairStore)
 	return serve(srv, ln)
-}
-
-func asPDFRenderer(p documents.Parser) parseclient.PDFRenderer {
-	r, _ := p.(parseclient.PDFRenderer)
-	return r
-}
-
-func openControlAndModels(o options, engURL string) (*enginectl.Controller, *modelctl.Controller, func(), error) {
-	ctl, err := openControl(o, engURL)
-	if err != nil || ctl == nil {
-		return nil, nil, func() {}, err
-	}
-	models := modelctl.New(ctl.Bin())
-	return ctl, models, func() {
-		models.Close()
-		ctl.Close()
-	}, nil
-}
-
-func openNotify(dataDir string, sheets *canvas.Store) (*notify.Policy, *agentd.Client, notify.Notifier, func(), error) {
-	pol, err := notify.OpenPolicy(filepath.Join(dataDir, "notify-policy.json"))
-	if err != nil {
-		return nil, nil, nil, nil, err
-	}
-	osNotifier := notify.NewOSNotifier("Tona", nil)
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() { server.WatchClocks(ctx, sheets, osNotifier, canvasClockTickEvery); close(done) }()
-	cleanup := func() {
-		cancel()
-		<-done
-		_ = osNotifier.Close()
-	}
-	return pol, agentd.NewClient(agentd.DefaultPort, configPath("agent-token")), osNotifier, cleanup, nil
 }
 
 func openIndex(dataDir string, eng *engine.Client, st appStores) (*index.Index, *index.Syncer, func(), error) {

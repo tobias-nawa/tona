@@ -172,18 +172,20 @@ int run_app(int argc, char** argv) {
         if (rc != kExitUsage) maybe_emit_update_notice(args, env, std::cerr, has_stderr_tty());
         return rc;
     }
+    if (word == "backup") return run_app_command(env, args, std::cerr);
     if (is_command(word)) return run_screenless(args, env);
     if (word.empty() || word == "top") return run_default(args, env);
     if (word.starts_with("--")) return run_center(args, env, false);
     if (!is_agent(word) && !is_lifecycle(word)) {
-        std::cerr << "tona: unknown command '" << word
-                  << "'. Commands: tona | tona app | tona setup | tona status | tona api | tona models | tona "
-                     "licence | tona accept | "
-                  << "tona use | tona config | tona doctor | tona detect | tona transcribe | tona claude | tona "
-                     "opencode | tona junie | "
-                     "tona pi | tona "
-                  << "start | tona stop | tona restart | tona update | tona autostart | tona uninstall | "
-                  << "tona completions | tona --version\n";
+        std::cerr
+            << "tona: unknown command '" << word
+            << "'. Commands: tona | tona app | tona backup | tona setup | tona status | tona api | tona models | tona "
+               "licence | tona accept | "
+            << "tona use | tona config | tona doctor | tona detect | tona transcribe | tona claude | tona "
+               "opencode | tona junie | "
+               "tona pi | tona "
+            << "start | tona stop | tona restart | tona update | tona autostart | tona uninstall | "
+            << "tona completions | tona --version\n";
         return 2;
     }
     if (const std::string err = layout_error(env); !err.empty()) return std::cerr << "tona: " << err << "\n", 1;

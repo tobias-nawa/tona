@@ -1,0 +1,416 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+package server
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/tobias-nawa/tona/app/internal/backup"
+)
+
+// maxBackupUploadBytes caps multipart backup archive uploads at 256 MiB.
+const maxBackupUploadBytes int64 = 256 << 20
+
+func (s *api) backupRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/backup/config", s.sessions.require(s.backupGetConfig))
+	mux.HandleFunc("PATCH /api/backup/config", s.sessions.require(s.backupUpdateConfig))
+	mux.HandleFunc("POST /api/backup/create", s.sessions.require(s.backupCreate))
+	mux.HandleFunc("POST /api/backup/verify", s.sessions.require(s.backupVerify))
+	mux.HandleFunc("POST /api/backup/restore", s.sessions.require(s.backupRestore))
+}
+
+type backupConfigResponse struct {
+	backup.Config
+	HasPassphrase bool                 `json:"has_passphrase"`
+	Backups       []backup.ArchiveInfo `json:"backups"`
+}
+
+func (s *api) requireBackup(w http.ResponseWriter) bool {
+	if s.cfg.Backup == nil {
+		writeError(w, http.StatusServiceUnavailable, "unavailable", "Workspace backups are not available.")
+		return false
+	}
+	return true
+}
+
+func (s *api) buildBackupConfigResponse() (backupConfigResponse, error) {
+	cfg, err := s.cfg.Backup.Store().Load()
+	if err != nil {
+		return backupConfigResponse{}, err
+	}
+	list, err := backup.ListBackups(cfg.TargetDir)
+	if err != nil || list == nil {
+		list = []backup.ArchiveInfo{}
+	}
+	return backupConfigResponse{
+		Config:        cfg,
+		HasPassphrase: s.cfg.Backup.Store().HasPassphrase(),
+		Backups:       list,
+	}, nil
+}
+
+func (s *api) backupGetConfig(w http.ResponseWriter, _ *http.Request) {
+	if !s.requireBackup(w) {
+		return
+	}
+	resp, err := s.buildBackupConfigResponse()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "backup_error", "Could not read backup configuration.")
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+type backupConfigPatch struct {
+	Enabled         *bool   `json:"enabled"`
+	Schedule        *string `json:"schedule"`
+	Hour            *int    `json:"hour"`
+	TargetDir       *string `json:"target_dir"`
+	KeepCount       *int    `json:"keep_count"`
+	EncryptEnabled  *bool   `json:"encrypt_enabled"`
+	Passphrase      *string `json:"passphrase"`
+	ClearPassphrase bool    `json:"clear_passphrase"`
+}
+
+func applyBackupPatch(cfg *backup.Config, patch backupConfigPatch) {
+	if patch.Schedule != nil {
+		cfg.Schedule = strings.ToLower(strings.TrimSpace(*patch.Schedule))
+		if patch.Enabled == nil {
+			cfg.Enabled = cfg.Schedule != backup.ScheduleOff
+		}
+	}
+	if patch.Enabled != nil {
+		cfg.Enabled = *patch.Enabled
+	}
+	if cfg.Schedule == backup.ScheduleOff {
+		cfg.Enabled = false
+	}
+	if patch.Hour != nil {
+		cfg.Hour = *patch.Hour
+	}
+	if patch.TargetDir != nil {
+		cfg.TargetDir = strings.TrimSpace(*patch.TargetDir)
+	}
+	if patch.KeepCount != nil {
+		cfg.KeepCount = *patch.KeepCount
+	}
+	if patch.EncryptEnabled != nil {
+		cfg.EncryptEnabled = *patch.EncryptEnabled
+	}
+}
+
+func updateBackupPassphrase(store *backup.ConfigStore, cfg backup.Config, patch backupConfigPatch) (int, string, string) {
+	hasNew := patch.Passphrase != nil && *patch.Passphrase != ""
+	willHave := hasNew || (!patch.ClearPassphrase && store.HasPassphrase())
+	if cfg.EncryptEnabled && !willHave {
+		return http.StatusBadRequest, "passphrase_required", "Enter a passphrase to enable backup encryption."
+	}
+	if patch.ClearPassphrase {
+		if err := store.SetPassphrase(""); err != nil {
+			return http.StatusInternalServerError, "backup_error", "Could not clear the saved passphrase."
+		}
+		return 0, "", ""
+	}
+	if hasNew {
+		if err := store.SetPassphrase(*patch.Passphrase); err != nil {
+			return http.StatusInternalServerError, "backup_error", "Could not save the backup passphrase."
+		}
+	}
+	return 0, "", ""
+}
+
+func (s *api) backupUpdateConfig(w http.ResponseWriter, r *http.Request) {
+	if !s.requireBackup(w) {
+		return
+	}
+	var patch backupConfigPatch
+	if !readJSON(w, r, &patch) {
+		return
+	}
+	store := s.cfg.Backup.Store()
+	cfg, err := store.Load()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "backup_error", "Could not read backup configuration.")
+		return
+	}
+	applyBackupPatch(&cfg, patch)
+	if err := backup.ValidateConfig(s.cfg.Backup.DataDir(), cfg); err != nil {
+		writeBackupError(w, err)
+		return
+	}
+	if status, code, msg := updateBackupPassphrase(store, cfg, patch); status != 0 {
+		writeError(w, status, code, msg)
+		return
+	}
+	if err := store.Save(cfg); err != nil {
+		writeError(w, http.StatusInternalServerError, "backup_error", "Could not save backup configuration.")
+		return
+	}
+	resp, err := s.buildBackupConfigResponse()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "backup_error", "Could not reload backup configuration.")
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *api) backupCreate(w http.ResponseWriter, r *http.Request) {
+	if !s.requireBackup(w) {
+		return
+	}
+	var body struct {
+		Mode       string `json:"mode"`
+		Passphrase string `json:"passphrase"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	mode := strings.ToLower(strings.TrimSpace(body.Mode))
+	if mode == "" {
+		mode = "download"
+	}
+	switch mode {
+	case "folder":
+		s.backupCreateToFolder(w, r, body.Passphrase)
+	case "download":
+		s.backupCreateDownload(w, body.Passphrase)
+	default:
+		writeError(w, http.StatusBadRequest, "bad_request", "Mode must be download or folder.")
+	}
+}
+
+func (s *api) backupCreateToFolder(w http.ResponseWriter, r *http.Request, passphrase string) {
+	res, err := s.cfg.Backup.RunNow(r.Context(), passphrase)
+	if err != nil {
+		writeBackupError(w, err)
+		return
+	}
+	resp, _ := s.buildBackupConfigResponse()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":         true,
+		"filename":   res.Filename,
+		"size":       res.Size,
+		"encrypted":  res.Encrypted,
+		"file_count": res.FileCount,
+		"created_at": res.CreatedAt,
+		"config":     resp,
+	})
+}
+
+func (s *api) backupCreateDownload(w http.ResponseWriter, passphrase string) {
+	tmpDir, err := os.MkdirTemp("", "tona-dl-backup-*")
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "backup_error", "Could not prepare backup download.")
+		return
+	}
+	if runtime.GOOS != "windows" {
+		_ = os.Chmod(tmpDir, 0o700)
+	}
+	defer os.RemoveAll(tmpDir)
+	res, err := backup.Create(backup.CreateOptions{
+		DataDir:    s.cfg.Backup.DataDir(),
+		OutPath:    tmpDir,
+		Passphrase: passphrase,
+		AppVersion: s.cfg.Version,
+	})
+	if err != nil {
+		writeBackupError(w, err)
+		return
+	}
+	f, err := os.Open(res.Path)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "backup_error", "Could not open backup archive.")
+		return
+	}
+	defer f.Close()
+	ctype := "application/zip"
+	if res.Encrypted {
+		ctype = "application/octet-stream"
+	}
+	w.Header().Set("Content-Type", ctype)
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, res.Filename))
+	w.Header().Set("Content-Length", strconv.FormatInt(res.Size, 10))
+	w.Header().Set("X-Backup-Filename", res.Filename)
+	w.Header().Set("X-Backup-File-Count", strconv.Itoa(res.FileCount))
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.Copy(w, f)
+}
+
+type backupArchiveInput struct {
+	path       string
+	passphrase string
+	confirm    bool
+	cleanup    func()
+}
+
+func (s *api) parseArchiveInput(w http.ResponseWriter, r *http.Request) (*backupArchiveInput, bool) {
+	ct := r.Header.Get("Content-Type")
+	if strings.HasPrefix(ct, "multipart/form-data") {
+		return s.parseMultipartArchive(w, r)
+	}
+	var body struct {
+		Filename   string `json:"filename"`
+		Passphrase string `json:"passphrase"`
+		Confirm    bool   `json:"confirm"`
+	}
+	if !readJSON(w, r, &body) {
+		return nil, false
+	}
+	name := strings.TrimSpace(body.Filename)
+	if !backup.ArchiveNamePattern.MatchString(name) {
+		writeError(w, http.StatusBadRequest, "bad_request", "Select a valid backup filename.")
+		return nil, false
+	}
+	cfg, err := s.cfg.Backup.Store().Load()
+	if err != nil || strings.TrimSpace(cfg.TargetDir) == "" {
+		writeError(w, http.StatusBadRequest, "bad_request", "Configure a local backup folder first.")
+		return nil, false
+	}
+	if err := backup.ValidateTargetDir(s.cfg.Backup.DataDir(), cfg.TargetDir, true); err != nil {
+		writeBackupError(w, err)
+		return nil, false
+	}
+	full := filepath.Join(cfg.TargetDir, name)
+	if filepath.Dir(full) != filepath.Clean(cfg.TargetDir) {
+		writeError(w, http.StatusBadRequest, "bad_request", "Invalid backup path.")
+		return nil, false
+	}
+	info, err := os.Lstat(full)
+	if err != nil || !info.Mode().IsRegular() {
+		writeError(w, http.StatusNotFound, "not_found", "Backup file not found in the configured folder.")
+		return nil, false
+	}
+	return &backupArchiveInput{
+		path:       full,
+		passphrase: body.Passphrase,
+		confirm:    body.Confirm,
+		cleanup:    func() {},
+	}, true
+}
+
+func (s *api) parseMultipartArchive(w http.ResponseWriter, r *http.Request) (*backupArchiveInput, bool) {
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Now().Add(2 * time.Minute))
+	defer func() { _ = rc.SetReadDeadline(time.Time{}) }()
+	r.Body = http.MaxBytesReader(w, r.Body, maxBackupUploadBytes)
+	if err := r.ParseMultipartForm(8 << 20); err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			writeError(w, http.StatusRequestEntityTooLarge, "too_large", "Backup file exceeds the 256 MiB upload limit.")
+		} else {
+			writeError(w, http.StatusBadRequest, "bad_request", "Invalid multipart backup upload.")
+		}
+		return nil, false
+	}
+	defer func() { _ = r.MultipartForm.RemoveAll() }()
+	src, _, err := r.FormFile("file")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "Attach a backup file.")
+		return nil, false
+	}
+	defer src.Close()
+	tmpDir, err := os.MkdirTemp("", "tona-up-backup-*")
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "backup_error", "Could not stage uploaded backup.")
+		return nil, false
+	}
+	if runtime.GOOS != "windows" {
+		_ = os.Chmod(tmpDir, 0o700)
+	}
+	dstPath := filepath.Join(tmpDir, "upload.archive")
+	dst, err := os.OpenFile(dstPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		_ = os.RemoveAll(tmpDir)
+		writeError(w, http.StatusInternalServerError, "backup_error", "Could not write uploaded backup.")
+		return nil, false
+	}
+	if _, err := io.Copy(dst, src); err != nil {
+		_ = dst.Close()
+		_ = os.RemoveAll(tmpDir)
+		writeError(w, http.StatusBadRequest, "bad_request", "Could not read uploaded backup.")
+		return nil, false
+	}
+	if err := dst.Close(); err != nil {
+		_ = os.RemoveAll(tmpDir)
+		writeError(w, http.StatusInternalServerError, "backup_error", "Could not finalize uploaded backup.")
+		return nil, false
+	}
+	confirm := strings.EqualFold(strings.TrimSpace(r.FormValue("confirm")), "true")
+	return &backupArchiveInput{
+		path:       dstPath,
+		passphrase: r.FormValue("passphrase"),
+		confirm:    confirm,
+		cleanup:    func() { _ = os.RemoveAll(tmpDir) },
+	}, true
+}
+
+func (s *api) backupVerify(w http.ResponseWriter, r *http.Request) {
+	if !s.requireBackup(w) {
+		return
+	}
+	in, ok := s.parseArchiveInput(w, r)
+	if !ok {
+		return
+	}
+	defer in.cleanup()
+	res, err := backup.Verify(in.path, in.passphrase)
+	if err != nil {
+		writeBackupError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *api) backupRestore(w http.ResponseWriter, r *http.Request) {
+	if !s.requireBackup(w) {
+		return
+	}
+	in, ok := s.parseArchiveInput(w, r)
+	if !ok {
+		return
+	}
+	defer in.cleanup()
+	if !in.confirm {
+		writeError(w, http.StatusBadRequest, "confirmation_required", "Confirm restore before replacing the workspace.")
+		return
+	}
+	res, err := backup.Restore(in.path, s.cfg.Backup.DataDir(), in.passphrase)
+	if err != nil {
+		writeBackupError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":                  true,
+		"restored_files":      res.RestoredFiles,
+		"safety_backup":       res.SafetyBackup,
+		"created_at":          res.CreatedAt,
+		"encrypted":           res.Encrypted,
+		"restart_recommended": true,
+	})
+}
+
+func writeBackupError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, backup.ErrPassphraseRequired):
+		writeError(w, http.StatusBadRequest, "passphrase_required", err.Error())
+	case errors.Is(err, backup.ErrBadPassphrase):
+		writeError(w, http.StatusBadRequest, "bad_passphrase", err.Error())
+	case errors.Is(err, backup.ErrRecursiveTarget):
+		writeError(w, http.StatusBadRequest, "recursive_target", err.Error())
+	case errors.Is(err, backup.ErrInvalidConfig):
+		writeError(w, http.StatusBadRequest, "invalid_config", err.Error())
+	case errors.Is(err, backup.ErrZipSlip), errors.Is(err, backup.ErrZipBomb), errors.Is(err, backup.ErrCorruptArchive):
+		writeError(w, http.StatusBadRequest, "invalid_backup", err.Error())
+	default:
+		writeError(w, http.StatusInternalServerError, "backup_error", err.Error())
+	}
+}

@@ -15,6 +15,7 @@ import (
 
 	"github.com/tobias-nawa/tona/app/internal/agent"
 	"github.com/tobias-nawa/tona/app/internal/agentd"
+	"github.com/tobias-nawa/tona/app/internal/backup"
 	"github.com/tobias-nawa/tona/app/internal/batchjobs"
 	"github.com/tobias-nawa/tona/app/internal/canvas"
 	"github.com/tobias-nawa/tona/app/internal/chats"
@@ -70,6 +71,7 @@ type Config struct {
 	AgentDaemon       *agentd.Client          // nil: tona-agent daemon status unavailable
 	NotifyPolicy      *notify.Policy          // nil: in-app notification pause/quiet-hours fallback unavailable
 	Notifier          notify.Notifier         // nil: native OS desktop notifications skipped (tests/headless)
+	Backup            *backup.Scheduler       // nil: workspace backup routes answer unavailable (#680)
 	Web               fs.FS                   // the UI files, index.html at the root
 	Version           string                  // optional app version for /api/update-status and /api/licenses
 	StatePath         string                  // optional override for ~/.local/share/tona/state.json
@@ -126,6 +128,7 @@ func New(cfg Config) http.Handler {
 	s.updateStatusRoutes(mux)
 	s.licenseRoutes(mux)
 	s.deviceRoutes(mux)
+	s.backupRoutes(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "No such API route.")
 	})

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/tobias-nawa/tona/app/internal/agent"
+	"github.com/tobias-nawa/tona/app/internal/backup"
 	"github.com/tobias-nawa/tona/app/internal/canvas"
 	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/documents"
@@ -258,13 +259,14 @@ func startFixtureOpts(dir string, port, ctlPort, enginePort int, lanTest bool) (
 		History: core.hist, Confirms: &agent.Confirms{},
 	}
 	stateJSONPath := filepath.Join(dir, "state.json")
+	backupSched := backup.NewScheduler(dir, "1.0.0", nil)
 	cfg := server.Config{
 		Port: strconv.Itoa(b.appPort), Token: token, Engine: core.client, Chats: core.chats, Notes: core.notes,
 		Sources: ws.files, Canvas: ws.sheets, Documents: core.docs, Parser: fixturePDFParser{}, PDFRenderer: fixturePDFParser{},
 		Knowledge: ws.kg, ChatAgent: chatAgent, WebSearch: ws.webSvc,
 		Schedule: ws.sched, Clock: ws.clk, ScheduleApprovals: schedApprovals, JobExecutor: jobExec, Todos: ws.todos,
 		BatchJobs: ws.batch.store, BatchProcessor: ws.batch.proc, BatchRunner: ws.batch.runner,
-		Search: core.syncer, Control: ctl, Models: models, Agent: runner, Web: web.Files,
+		Search: core.syncer, Control: ctl, Models: models, Backup: backupSched, Agent: runner, Web: web.Files,
 		Version: "1.0.0", StatePath: stateJSONPath,
 	}
 	if lanTest {

@@ -138,6 +138,7 @@ void test_display_env_and_mode() {
     EXPECT(select_launch_mode({"--server-only", "--help"}, linux_x11) == LaunchMode::Passthrough);
     EXPECT(select_launch_mode({"url"}, linux_x11) == LaunchMode::UrlOnly);
     EXPECT(select_launch_mode({"url", "--port", "8668"}, linux_x11) == LaunchMode::UrlOnly);
+    EXPECT(select_launch_mode({"backup", "create", "--out", "/backups"}, linux_x11) == LaunchMode::Passthrough);
     EXPECT(select_launch_mode({"--help"}, linux_x11) == LaunchMode::Passthrough);
     EXPECT(select_launch_mode({"--browser", "-h"}, linux_x11) == LaunchMode::Passthrough);
 }
