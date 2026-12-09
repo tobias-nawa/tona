@@ -1,0 +1,348 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+package todos
+
+import (
+	"errors"
+	"strings"
+	"time"
+)
+
+// List returns aggregated shared todos filtered by view/listName, plus live counts and lists.
+func (s *Store) List(view, listName string) (ListResponse, error) {
+	all, explicitLists, err := s.collectAllShared()
+	if err != nil {
+		return ListResponse{}, err
+	}
+	counts := computeCounts(all)
+	lists := buildListEntries(all, explicitLists)
+	filtered := filterByView(all, view, listName)
+	sortTodos(filtered)
+	return ListResponse{Todos: filtered, Counts: counts, Lists: lists}, nil
+}
+
+// Get returns one shared todo by ID (manual, note-backed, or document-deadline).
+func (s *Store) Get(id string) (Todo, error) {
+	all, _, err := s.collectAllShared()
+	if err != nil {
+		return Todo{}, err
+	}
+	for _, t := range all {
+		if t.ID == id {
+			return t, nil
+		}
+	}
+	return Todo{}, ErrNotFound
+}
+
+// Create inserts a manual or AI-captured todo, parsing quick-add syntax when Raw is given.
+func (s *Store) Create(in CreateInput) (Todo, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	existingLists, err := s.listNamesLocked()
+	if err != nil {
+		return Todo{}, err
+	}
+	t, err := buildNewTodo(in, now, existingLists)
+	if err != nil {
+		return Todo{}, err
+	}
+	if err := s.upsertRowLocked(t, false); err != nil {
+		return Todo{}, err
+	}
+	if t.ListName != "" {
+		_ = s.ensureListLocked(t.ListName, now)
+	}
+	return t, nil
+}
+
+func resolveNewFields(in CreateInput, now time.Time, existingLists []string) (title, dueDate, listName string, err error) {
+	title, dueDate, listName = in.Title, strings.TrimSpace(in.DueDate), in.ListName
+	if strings.TrimSpace(in.Raw) != "" {
+		parsed := ParseQuickAdd(in.Raw, now, existingLists)
+		if strings.TrimSpace(title) == "" {
+			title = parsed.Title
+		}
+		if dueDate == "" && strings.TrimSpace(in.DueBucket) == "" {
+			dueDate = parsed.DueDate
+		}
+		if strings.TrimSpace(listName) == "" {
+			listName = parsed.ListName
+		}
+	}
+	if dueDate == "" && strings.TrimSpace(in.DueBucket) != "" {
+		d, ok := DateForBucket(in.DueBucket, now)
+		if !ok {
+			return "", "", "", ErrInvalid
+		}
+		dueDate = d
+	}
+	if dueDate != "" {
+		if _, err := time.Parse("2006-01-02", dueDate); err != nil {
+			return "", "", "", ErrInvalid
+		}
+	}
+	return title, dueDate, listName, nil
+}
+
+func buildNewTodo(in CreateInput, now time.Time, existingLists []string) (Todo, error) {
+	title, dueDate, listName, err := resolveNewFields(in, now, existingLists)
+	if err != nil {
+		return Todo{}, err
+	}
+	cleanT, err := cleanTitle(title)
+	if err != nil {
+		return Todo{}, err
+	}
+	cleanL, err := cleanListName(listName)
+	if err != nil {
+		return Todo{}, err
+	}
+	subs, err := cleanSubtasks(in.Subtasks)
+	if err != nil {
+		return Todo{}, err
+	}
+	scope, err := normalizeScope(in.Scope)
+	if err != nil {
+		return Todo{}, err
+	}
+	kind := strings.TrimSpace(in.SourceKind)
+	if kind == "" {
+		kind = SourceManual
+	}
+	bucket, label := BucketForDate(dueDate, now)
+	return Todo{
+		ID:          newID(),
+		Title:       cleanT,
+		DueDate:     dueDate,
+		DueBucket:   bucket,
+		DueLabel:    label,
+		ListName:    cleanL,
+		Done:        false,
+		Subtasks:    subs,
+		SourceKind:  kind,
+		SourceRef:   strings.TrimSpace(in.SourceRef),
+		SourceLabel: truncateRunes(strings.TrimSpace(in.SourceLabel), 120),
+		Excerpt:     truncateRunes(strings.TrimSpace(in.Excerpt), MaxExcerpt),
+		Scope:       scope,
+		ScopeOwner:  strings.TrimSpace(in.ScopeOwner),
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}, nil
+}
+
+// Update edits a manual, note-backed, or document-deadline todo. Changes to note-backed todos sync 2-way to Markdown.
+func (s *Store) Update(id string, in UpdateInput) (Todo, error) {
+	cur, err := s.Get(id)
+	if err != nil {
+		return Todo{}, err
+	}
+	s.mu.Lock()
+	ns := s.notes
+	now := s.now()
+	s.mu.Unlock()
+
+	updated, titleChanged, err := applyUpdate(cur, in, now)
+	if err != nil {
+		return Todo{}, err
+	}
+	if cur.SourceKind == SourceNote && (updated.Done != cur.Done || titleChanged) {
+		var newTitle *string
+		if titleChanged {
+			newTitle = &updated.Title
+		}
+		if err := syncNoteCheckbox(ns, cur.SourceRef, cur.Title, updated.Done, newTitle); err != nil {
+			return Todo{}, err
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.upsertRowLocked(updated, false); err != nil {
+		return Todo{}, err
+	}
+	if updated.ListName != "" {
+		_ = s.ensureListLocked(updated.ListName, now)
+	}
+	return updated, nil
+}
+
+// Toggle flips the done state of a todo (including 2-way note Markdown sync).
+func (s *Store) Toggle(id string) (Todo, error) {
+	cur, err := s.Get(id)
+	if err != nil {
+		return Todo{}, err
+	}
+	next := !cur.Done
+	return s.Update(id, UpdateInput{Done: &next})
+}
+
+// Delete removes a manual todo or dismisses a virtual note/document todo so it stays hidden.
+func (s *Store) Delete(id string) error {
+	cur, err := s.Get(id)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if cur.SourceKind == SourceManual || cur.SourceKind == SourceAI {
+		_, err := s.db.Exec(`DELETE FROM todos WHERE id = ?`, id)
+		return err
+	}
+	cur.UpdatedAt = s.now()
+	return s.upsertRowLocked(cur, true)
+}
+
+// Restore restores a previously deleted manual todo or undismisses a virtual todo.
+func (s *Store) Restore(t Todo) (Todo, error) {
+	if strings.TrimSpace(t.ID) == "" {
+		return Todo{}, ErrInvalid
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	t.UpdatedAt = now
+	if t.CreatedAt.IsZero() {
+		t.CreatedAt = now
+	}
+	if t.Scope == "" {
+		t.Scope = ScopeShared
+	}
+	t.DueBucket, t.DueLabel = BucketForDate(t.DueDate, now)
+	if err := s.upsertRowLocked(t, false); err != nil {
+		return Todo{}, err
+	}
+	if t.ListName != "" {
+		_ = s.ensureListLocked(t.ListName, now)
+	}
+	return t, nil
+}
+
+// CreateList adds a named user list if it does not already exist.
+func (s *Store) CreateList(name string) (ListEntry, error) {
+	clean, err := cleanListName(name)
+	if err != nil || clean == "" {
+		return ListEntry{}, ErrInvalid
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	if err := s.ensureListLocked(clean, now); err != nil {
+		return ListEntry{}, err
+	}
+	return ListEntry{Name: clean, CreatedAt: now}, nil
+}
+
+func applyUpdate(cur Todo, in UpdateInput, now time.Time) (Todo, bool, error) {
+	out := cur
+	titleChanged := false
+	if in.Title != nil {
+		t, err := cleanTitle(*in.Title)
+		if err != nil {
+			return Todo{}, false, err
+		}
+		titleChanged = t != cur.Title
+		out.Title = t
+	}
+	if in.DueDate != nil {
+		d := strings.TrimSpace(*in.DueDate)
+		if d != "" {
+			if _, err := time.Parse("2006-01-02", d); err != nil {
+				return Todo{}, false, ErrInvalid
+			}
+		}
+		out.DueDate = d
+	} else if in.DueBucket != nil {
+		d, ok := DateForBucket(*in.DueBucket, now)
+		if !ok {
+			return Todo{}, false, ErrInvalid
+		}
+		out.DueDate = d
+	}
+	if in.ListName != nil {
+		l, err := cleanListName(*in.ListName)
+		if err != nil {
+			return Todo{}, false, err
+		}
+		out.ListName = l
+	}
+	if in.Done != nil {
+		out.Done = *in.Done
+	}
+	if in.Subtasks != nil {
+		subs, err := cleanSubtasks(*in.Subtasks)
+		if err != nil {
+			return Todo{}, false, err
+		}
+		out.Subtasks = subs
+	}
+	out.DueBucket, out.DueLabel = BucketForDate(out.DueDate, now)
+	out.UpdatedAt = now
+	return out, titleChanged, nil
+}
+
+func (s *Store) collectAllShared() ([]Todo, []ListEntry, error) {
+	s.mu.Lock()
+	ns, ds, now := s.notes, s.docs, s.now()
+	stored, err := s.loadStoredLocked(now)
+	if err != nil {
+		s.mu.Unlock()
+		return nil, nil, err
+	}
+	explicitLists, err := s.loadListsLocked()
+	s.mu.Unlock()
+	if err != nil {
+		return nil, nil, err
+	}
+
+	byID := make(map[string]storedRow, len(stored))
+	for _, r := range stored {
+		byID[r.todo.ID] = r
+	}
+	out := make([]Todo, 0, len(stored))
+	for _, r := range stored {
+		if r.dismissed || r.todo.Scope == ScopeLocal {
+			continue
+		}
+		if r.todo.SourceKind == SourceNote || r.todo.SourceKind == SourceDoc {
+			continue
+		}
+		out = append(out, r.todo)
+	}
+	for _, nt := range scanNoteTodos(ns, now) {
+		if merged, ok := mergeVirtual(nt, byID[nt.ID], true, now); ok {
+			out = append(out, merged)
+		}
+	}
+	for _, dt := range scanDocumentTodos(ds, now) {
+		if merged, ok := mergeVirtual(dt, byID[dt.ID], false, now); ok {
+			out = append(out, merged)
+		}
+	}
+	return out, explicitLists, nil
+}
+
+func mergeVirtual(live Todo, ov storedRow, doneFromLive bool, now time.Time) (Todo, bool) {
+	if ov.todo.ID == "" {
+		return live, true
+	}
+	if ov.dismissed || ov.todo.Scope == ScopeLocal {
+		return Todo{}, false
+	}
+	merged := live
+	if !doneFromLive {
+		merged.Done = ov.todo.Done
+		if ov.todo.Title != "" {
+			merged.Title = ov.todo.Title
+		}
+	}
+	merged.DueDate = ov.todo.DueDate
+	merged.ListName = ov.todo.ListName
+	merged.Subtasks = ov.todo.Subtasks
+	merged.DueBucket, merged.DueLabel = BucketForDate(merged.DueDate, now)
+	merged.UpdatedAt = ov.todo.UpdatedAt
+	return merged, true
+}
+
+// IsNotFound reports whether err indicates a missing todo.
+func IsNotFound(err error) bool { return errors.Is(err, ErrNotFound) }

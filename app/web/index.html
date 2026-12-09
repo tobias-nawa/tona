@@ -29,6 +29,7 @@
 <link rel="stylesheet" href="/citations.css">
 <link rel="stylesheet" href="/dropzone.css">
 <link rel="stylesheet" href="/notes-history.css">
+<link rel="stylesheet" href="/todos.css">
 <script type="module" src="/js/main.js"></script>
 </head>
 <body>
@@ -165,6 +166,11 @@
           <button id="tab-chats" class="nav-row tab" role="tab" type="button" aria-selected="true" aria-controls="panel-chats" title="Chats">
             <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4a1.5 1.5 0 0 1 1.5-1.5h7A1.5 1.5 0 0 1 13 4v6a1.5 1.5 0 0 1-1.5 1.5H6l-3 2V4Z"/></svg>
             <span class="nav-label">Chats</span>
+          </button>
+          <button id="tab-todos" class="nav-row tab" role="tab" type="button" aria-selected="false" aria-controls="panel-todos" tabindex="-1" title="Todos">
+            <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" rx="2.5"/><path d="M5.5 8.2l1.8 1.8 3.4-3.8"/></svg>
+            <span class="nav-label">Todos</span>
+            <span id="rail-todo-count" class="todo-rail-count" hidden></span>
           </button>
           <button id="tab-notes" class="nav-row tab" role="tab" type="button" aria-selected="false" aria-controls="panel-notes" tabindex="-1" title="Notes">
             <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h5.5L13 6v7.5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1Z"/><path d="M9.5 2.5V6H13"/></svg>
@@ -379,6 +385,187 @@
             <p class="muted">Type to search your notes, chats, documents, and sources.</p>
           </div>
         </div>
+      </div>
+    </section>
+
+    <section id="view-todos" class="workspace-sheet" data-phone-screen="list" aria-label="Workspace Todos">
+      <aside id="panel-todos" class="todo-nav-pane" role="tabpanel" aria-labelledby="tab-todos" aria-label="Todo views">
+        <div class="todo-nav-section">
+          <button class="todo-view-btn" type="button" data-todo-view="today" aria-current="true">
+            <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.2"/></svg>
+            <span class="todo-view-name">Today</span>
+            <span id="todo-cnt-today" class="todo-view-count">0</span>
+          </button>
+          <button class="todo-view-btn" type="button" data-todo-view="upcoming">
+            <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10.5" rx="2"/><path d="M2.5 6.5h11M5.5 2v2M10.5 2v2"/></svg>
+            <span class="todo-view-name">Upcoming</span>
+            <span id="todo-cnt-upcoming" class="todo-view-count">0</span>
+          </button>
+          <button class="todo-view-btn" type="button" data-todo-view="all">
+            <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" rx="2"/><path d="M5.5 6h5M5.5 9.5h5"/></svg>
+            <span class="todo-view-name">All open</span>
+            <span id="todo-cnt-all" class="todo-view-count">0</span>
+          </button>
+          <button class="todo-view-btn" type="button" data-todo-view="completed">
+            <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-6.5"/></svg>
+            <span class="todo-view-name">Completed</span>
+            <span id="todo-cnt-completed" class="todo-view-count">0</span>
+          </button>
+        </div>
+
+        <div class="todo-nav-section">
+          <div class="todo-nav-head">
+            <span class="todo-nav-head-label">Lists</span>
+            <button id="todo-new-list" class="icon-btn icon-btn-sm" type="button" title="New list" aria-label="New list">
+              <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>
+            </button>
+          </div>
+          <div id="todo-project-list"></div>
+        </div>
+
+        <div class="todo-pane-footer">
+          <button id="todo-plan-open" class="btn btn-ghost todo-plan-btn" type="button">
+            <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2l1.2 3.1 3.1 1.2-3.1 1.2L8 10.8 6.8 7.7 3.7 6.5l3.1-1.2L8 2.2Z"/><path d="M12.5 10.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6.6-1.4Z"/></svg>
+            <span>Plan my day</span>
+          </button>
+        </div>
+      </aside>
+
+      <section id="todo-list-pane" class="todo-list-pane" aria-label="Todo list">
+        <div class="todo-phone-bar">
+          <button id="todo-phone-views" class="btn btn-ghost" type="button">Views</button>
+          <button id="todo-phone-plan" class="btn btn-ghost" type="button">Plan my day</button>
+        </div>
+        <div class="todo-list-shell">
+          <div class="todo-list-head">
+            <h1 id="todo-list-title" class="todo-list-title">Today</h1>
+            <span id="todo-list-meta" class="todo-list-meta"></span>
+          </div>
+          <form id="todo-quick-add-form" class="todo-quick-add">
+            <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>
+            <label for="todo-quick-add-input" class="sr">New task</label>
+            <input id="todo-quick-add-input" type="text" placeholder="New task… (e.g. tomorrow #Personal)" autocomplete="off" maxlength="300">
+            <span id="todo-quick-add-hint" class="todo-quick-hint" hidden></span>
+          </form>
+          <p id="todo-notice" class="notice" role="alert" hidden></p>
+          <div id="todo-scroll" class="todo-scroll"></div>
+        </div>
+        <div id="todo-list-chat-dock" class="todo-list-chat-dock">
+          <div class="todo-list-chat-inner">
+            <div id="todo-list-chat-thread" class="todo-chat-thread" hidden></div>
+            <form id="todo-list-chat-form" class="todo-composer">
+              <label for="todo-list-chat-input" class="sr">Talk about your tasks</label>
+              <input id="todo-list-chat-input" type="text" placeholder="Talk about your tasks…" autocomplete="off" maxlength="4000">
+              <button id="todo-list-chat-send" class="todo-send-btn" type="submit" aria-label="Send">
+                <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 12.5V3.5M4.5 7L8 3.5 11.5 7"/></svg>
+              </button>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <section id="todo-detail" class="todo-detail-pane" aria-label="Todo details" hidden>
+        <div class="todo-detail-scroll">
+          <div class="todo-detail-top">
+            <button id="todo-detail-close" class="icon-btn icon-btn-sm" type="button" title="Close details" aria-label="Close details">
+              <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+            </button>
+            <button id="todo-detail-delete" class="icon-btn icon-btn-sm" type="button" title="Delete task" aria-label="Delete task">
+              <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 4.5h9M6 4.5V3h4v1.5M5 4.5l.5 8.5h5l.5-8.5"/></svg>
+            </button>
+          </div>
+
+          <div class="todo-detail-title-row">
+            <button id="todo-detail-chk" class="todo-chk" type="button" role="checkbox" aria-checked="false" aria-label="Mark done"></button>
+            <label for="todo-detail-title" class="sr">Task title</label>
+            <textarea id="todo-detail-title" class="todo-detail-title-input" rows="2" maxlength="300"></textarea>
+          </div>
+
+          <div class="todo-detail-props">
+            <button id="todo-due-trigger" class="todo-prop-trigger" type="button" aria-haspopup="menu" aria-expanded="false">
+              <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10.5" rx="2"/><path d="M2.5 6.5h11M5.5 2v2M10.5 2v2"/></svg>
+              <span id="todo-due-trigger-text">Set due date</span>
+            </button>
+            <button id="todo-list-trigger" class="todo-prop-trigger" type="button" aria-haspopup="menu" aria-expanded="false">
+              <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M3 8h10M3 11.5h6"/></svg>
+              <span id="todo-list-trigger-text">List</span>
+            </button>
+            <div id="todo-due-popover" class="todo-popover" role="menu" hidden></div>
+            <div id="todo-list-popover" class="todo-popover todo-popover-list" role="menu" hidden></div>
+          </div>
+
+          <div id="todo-origin-wrap" hidden>
+            <p class="todo-section-cap">Source</p>
+            <div class="todo-origin-box">
+              <div class="todo-origin-head">
+                <span id="todo-origin-label"></span>
+                <button id="todo-origin-jump" class="todo-origin-jump" type="button"></button>
+              </div>
+              <p id="todo-origin-excerpt" class="todo-origin-excerpt"></p>
+            </div>
+          </div>
+
+          <div>
+            <p class="todo-section-cap">Steps</p>
+            <div id="todo-subtask-list" class="todo-subtask-list"></div>
+            <form id="todo-subtask-form">
+              <label for="todo-subtask-input" class="sr">Add step</label>
+              <input id="todo-subtask-input" class="todo-subtask-input" type="text" placeholder="+ Add step…" autocomplete="off" maxlength="300">
+            </form>
+          </div>
+        </div>
+
+        <div class="todo-chat-dock">
+          <div id="todo-chat-thread" class="todo-chat-thread" hidden></div>
+          <form id="todo-chat-form" class="todo-composer">
+            <label for="todo-chat-input" class="sr">Ask AI about this task</label>
+            <input id="todo-chat-input" type="text" placeholder="Ask AI about this task…" autocomplete="off" maxlength="4000">
+            <button id="todo-chat-send" class="todo-send-btn" type="submit" aria-label="Send">
+              <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 12.5V3.5M4.5 7L8 3.5 11.5 7"/></svg>
+            </button>
+          </form>
+        </div>
+      </section>
+
+      <section id="todo-plan-workspace" class="todo-plan-workspace" aria-label="Plan my day" hidden>
+        <div class="todo-plan-head">
+          <div>
+            <h2>Plan my day</h2>
+            <p class="todo-plan-sub">Focused suggestion for today. Apply it or refine below.</p>
+          </div>
+          <div class="todo-plan-acts">
+            <button id="todo-plan-cancel" class="btn btn-secondary" type="button">Cancel</button>
+            <button id="todo-plan-apply" class="btn btn-primary" type="button">Apply to Today</button>
+          </div>
+        </div>
+        <div class="todo-plan-scroll">
+          <div class="todo-plan-inner">
+            <p id="todo-plan-note" class="todo-plan-note"></p>
+            <div id="todo-plan-hist" class="todo-plan-hist" hidden></div>
+            <div>
+              <p id="todo-plan-cap" class="todo-section-cap">Today</p>
+              <div id="todo-plan-focus" class="todo-plan-list"></div>
+            </div>
+            <div id="todo-plan-defer-wrap" hidden>
+              <p class="todo-section-cap">Move to tomorrow</p>
+              <div id="todo-plan-defer" class="todo-plan-list"></div>
+            </div>
+          </div>
+        </div>
+        <div class="todo-plan-dock">
+          <form id="todo-plan-form" class="todo-composer">
+            <label for="todo-plan-input" class="sr">Refine plan</label>
+            <input id="todo-plan-input" type="text" placeholder="Refine… e.g. focus on Work or include tax" autocomplete="off" maxlength="500">
+            <button id="todo-plan-send" class="todo-send-btn" type="submit" aria-label="Update plan">
+              <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 12.5V3.5M4.5 7L8 3.5 11.5 7"/></svg>
+            </button>
+          </form>
+        </div>
+      </section>
+
+      <div id="todo-toast" class="todo-toast" role="status" hidden>
+        <span id="todo-toast-msg"></span>
+        <button id="todo-toast-undo" class="todo-toast-btn" type="button" hidden>Undo</button>
       </div>
     </section>
 
@@ -1494,7 +1681,6 @@
     <button class="send" type="button" id="sched-history-close" data-close>Close</button>
   </div>
 </dialog>
-
 <div id="doc-viewer-modal" class="doc-viewer-backdrop" hidden>
   <div class="doc-viewer-dialog" role="dialog" aria-modal="true" aria-labelledby="doc-vw-title">
     <div class="doc-viewer-bar">
@@ -1542,5 +1728,16 @@
     </div>
   </div>
 </div>
+<dialog id="todo-list-dialog" aria-labelledby="todo-list-dialog-title">
+  <form id="todo-list-form" method="dialog">
+    <h2 id="todo-list-dialog-title">New list</h2>
+    <label for="todo-list-name-input" class="lbl">List name</label>
+    <input id="todo-list-name-input" maxlength="60" required autocomplete="off" placeholder="e.g. Personal">
+    <div class="btns">
+      <button class="ghost" type="button" id="todo-list-cancel">Cancel</button>
+      <button class="send" type="submit" id="todo-list-save">Create</button>
+    </div>
+  </form>
+</dialog>
 </body>
 </html>

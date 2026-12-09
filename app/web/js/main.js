@@ -19,6 +19,7 @@ import { ShellChrome } from "./shell.js";
 import { Sources } from "./sources.js";
 import { initTheme } from "./theme.js";
 import { ThinkingControl } from "./thinking-control.js";
+import { Todos } from "./todos.js";
 import { AboutLicenses } from "./about-licenses.js";
 import { DevicesPanel } from "./devices.js";
 import { UpdateBanner } from "./update-banner.js";
@@ -64,6 +65,21 @@ const docs = new Documents(screen, async (chatId) => {
 const sources = new Sources(screen);
 let selectTab = null;
 let pickSection = null;
+const todos = new Todos({
+  openNote: async (path) => {
+    if (pickSection) pickSection("notes");
+    await notes.show();
+    await notes.open(path);
+  },
+  openDocument: async (id) => {
+    docs.view = "all";
+    docs.docType = "";
+    if (pickSection) pickSection("documents");
+    await docs.show();
+    await docs.open(id, true);
+  },
+  onNoteChanged: () => (notes.loaded ? notes.loadTree() : null),
+});
 const shell = new ShellChrome({
   onOpenScheduled: () => scheduled.openView(""),
   onOpenSettings: () => openSettings(),
@@ -204,6 +220,7 @@ const view = new ChatView({
     await notes.open(path);
   },
   onScheduleChanged: () => scheduled.refresh(),
+  onTodoChanged: () => (todos.loaded ? todos.refresh() : todos.refreshCount()),
   getThinkingEffort: () => thinking.value(),
 });
 audioPanel = new AudioTranscriptPanel({
@@ -339,7 +356,7 @@ async function openHit(hit, pick) {
 }
 
 function tabs() {
-  const all = ["chats", "notes", "documents", "sources"];
+  const all = ["chats", "todos", "notes", "documents", "sources"];
   const setTab = (name) => {
     shell.closeChatMenu();
     if (name !== "chats") {
@@ -347,7 +364,9 @@ function tabs() {
     }
     batchJobs.setPaneVisible(false);
     $("app").dataset.section = name;
-    if (name === "notes") {
+    if (name === "todos") {
+      todos.show();
+    } else if (name === "notes") {
       notes.show();
     } else if (name === "documents") {
       docs.show();
@@ -483,6 +502,7 @@ async function start() {
     }
   });
   scheduled.start();
+  todos.refreshCount();
   updateBanner.check();
 }
 

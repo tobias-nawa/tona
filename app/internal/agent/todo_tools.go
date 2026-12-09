@@ -1,0 +1,171 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+package agent
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/tobias-nawa/tona/app/internal/engine"
+	"github.com/tobias-nawa/tona/app/internal/todos"
+)
+
+func todoTools() []engine.Tool {
+	return []engine.Tool{
+		tool("list_todos", "List workspace todos across manual tasks, note checkboxes, and document deadlines.",
+			`{"type":"object","properties":{"view":{"type":"string","enum":["today","upcoming","all","completed"]},"list":{"type":"string"}},"required":[]}`),
+		tool("add_todo", "Add a task to the workspace todo list.",
+			`{"type":"object","properties":{"title":{"type":"string"},"due":{"type":"string","description":"today, tomorrow, next week, or YYYY-MM-DD."},"list":{"type":"string"}},"required":["title"]}`),
+		tool("complete_todo", "Mark a workspace todo done or reopen it by id or title.",
+			`{"type":"object","properties":{"id":{"type":"string"},"title":{"type":"string"},"done":{"type":"boolean"}},"required":[]}`),
+	}
+}
+
+func (c *Canvas) callTodoTool(name, raw string) Result {
+	if c.Todos == nil {
+		return fail("Todos unavailable", "Error: todos store is not configured")
+	}
+	switch name {
+	case "list_todos":
+		return c.callListTodos(raw)
+	case "add_todo":
+		return c.callAddTodo(raw)
+	case "complete_todo":
+		return c.callCompleteTodo(raw)
+	default:
+		return fail("Unknown todo function", "Error: unknown todo function")
+	}
+}
+
+func (c *Canvas) callListTodos(raw string) Result {
+	var a struct {
+		View string `json:"view"`
+		List string `json:"list"`
+	}
+	if len(raw) > 4<<10 || (strings.TrimSpace(raw) != "" && json.Unmarshal([]byte(raw), &a) != nil) {
+		return fail("Unreadable arguments for list_todos", "Error: arguments must be a JSON object")
+	}
+	view := strings.TrimSpace(a.View)
+	if strings.TrimSpace(a.List) != "" {
+		view = "list"
+	} else if view == "" {
+		view = "today"
+	}
+	resp, err := c.Todos.List(view, a.List)
+	if err != nil {
+		return fail("Listing todos failed", "Error: could not read todos")
+	}
+	if len(resp.Todos) == 0 {
+		return Result{
+			Text:    fmt.Sprintf("No todos in view %q (today=%d, upcoming=%d, all_open=%d, completed=%d).", view, resp.Counts.Today, resp.Counts.Upcoming, resp.Counts.All, resp.Counts.Completed),
+			Summary: "Checked todos (0 found)",
+		}
+	}
+	var b strings.Builder
+	limit := min(len(resp.Todos), 40)
+	for i := 0; i < limit; i++ {
+		t := resp.Todos[i]
+		mark := "[ ]"
+		if t.Done {
+			mark = "[x]"
+		}
+		fmt.Fprintf(&b, "%s %s | id=%s | due=%s | list=%s | source=%s\n",
+			mark, t.Title, t.ID, t.DueDate, t.ListName, t.SourceLabel)
+	}
+	return Result{
+		Text:    b.String(),
+		Summary: fmt.Sprintf("Listed %d todos (%s)", len(resp.Todos), view),
+	}
+}
+
+func (c *Canvas) callAddTodo(raw string) Result {
+	var a struct {
+		Title string `json:"title"`
+		Due   string `json:"due"`
+		List  string `json:"list"`
+	}
+	if len(raw) > 8<<10 || json.Unmarshal([]byte(raw), &a) != nil {
+		return fail("Unreadable arguments for add_todo", "Error: arguments must be a JSON object")
+	}
+	in := todos.CreateInput{
+		Raw:        a.Title,
+		ListName:   a.List,
+		SourceKind: todos.SourceAI,
+	}
+	due := strings.TrimSpace(a.Due)
+	if due != "" {
+		if len(due) == 10 && due[4] == '-' && due[7] == '-' {
+			in.DueDate = due
+		} else {
+			in.Raw = strings.TrimSpace(a.Title + " " + due)
+		}
+	}
+	created, err := c.Todos.Create(in)
+	if err != nil {
+		return fail("Adding todo failed", "Error: invalid todo title or due date")
+	}
+	return Result{
+		Text:        fmt.Sprintf("Added todo %s: %s (due=%s, list=%s)", created.ID, created.Title, created.DueDate, created.ListName),
+		Summary:     fmt.Sprintf("Added todo %q", created.Title),
+		TodoChanged: true,
+	}
+}
+
+func (c *Canvas) callCompleteTodo(raw string) Result {
+	var a struct {
+		ID    string `json:"id"`
+		Title string `json:"title"`
+		Done  *bool  `json:"done"`
+	}
+	if len(raw) > 4<<10 || json.Unmarshal([]byte(raw), &a) != nil {
+		return fail("Unreadable arguments for complete_todo", "Error: arguments must be a JSON object")
+	}
+	done := true
+	if a.Done != nil {
+		done = *a.Done
+	}
+	id := strings.TrimSpace(a.ID)
+	if id == "" && strings.TrimSpace(a.Title) != "" {
+		id = c.findTodoIDByTitle(a.Title, done)
+	}
+	if id == "" {
+		return fail("Todo not found", "Error: specify a valid todo id or matching title from list_todos")
+	}
+	updated, err := c.Todos.Update(id, todos.UpdateInput{Done: &done})
+	if err != nil {
+		return fail("Updating todo failed", "Error: todo not found or could not be updated")
+	}
+	verb := "Completed"
+	if !updated.Done {
+		verb = "Reopened"
+	}
+	return Result{
+		Text:        fmt.Sprintf("%s todo %s: %s", verb, updated.ID, updated.Title),
+		Summary:     fmt.Sprintf("%s todo %q", verb, updated.Title),
+		TodoChanged: true,
+	}
+}
+
+func (c *Canvas) findTodoIDByTitle(query string, wantDone bool) string {
+	view := "all"
+	if !wantDone {
+		view = "completed"
+	}
+	resp, err := c.Todos.List(view, "")
+	if err != nil {
+		return ""
+	}
+	q := strings.ToLower(strings.TrimSpace(query))
+	for _, t := range resp.Todos {
+		if strings.EqualFold(t.Title, q) {
+			return t.ID
+		}
+	}
+	for _, t := range resp.Todos {
+		if strings.Contains(strings.ToLower(t.Title), q) {
+			return t.ID
+		}
+	}
+	return ""
+}

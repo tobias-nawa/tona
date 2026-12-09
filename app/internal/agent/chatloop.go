@@ -16,6 +16,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/notes"
 	"github.com/tobias-nawa/tona/app/internal/schedule"
 	"github.com/tobias-nawa/tona/app/internal/sources"
+	"github.com/tobias-nawa/tona/app/internal/todos"
 	"github.com/tobias-nawa/tona/app/internal/websearch"
 )
 
@@ -39,6 +40,7 @@ type ChatRunner struct {
 	Web               *websearch.Service     // optional: exposes web_search and web_fetch with approval (#106)
 	Schedule          *schedule.Store        // optional: exposes schedule tool (#292)
 	ScheduleApprovals *schedule.Approvals    // optional: "Schedule these?" approval broker (#292)
+	Todos             *todos.Store           // optional: exposes list_todos, add_todo, complete_todo (#637)
 }
 
 // Run asks the engine with the history and runs the calls it makes. It returns an error only before anything was
@@ -46,7 +48,7 @@ type ChatRunner struct {
 func (r *ChatRunner) Run(ctx context.Context, chat string, history []engine.Message, emit Emit) (chats.Message, error) {
 	tools := &Canvas{
 		Store: r.Canvas, Sources: r.Sources, Notes: r.Notes, NoteSearch: r.NoteSearch, Documents: r.Documents, DocSearch: r.DocSearch,
-		Web: r.Web, Schedule: r.Schedule, ScheduleApprovals: r.ScheduleApprovals, Chat: chat,
+		Web: r.Web, Schedule: r.Schedule, ScheduleApprovals: r.ScheduleApprovals, Todos: r.Todos, Chat: chat,
 	}
 	convo := append([]engine.Message{{Role: "system", Content: r.buildSystemPrompt(ctx, history)}}, history...)
 	var text, reasoning strings.Builder
@@ -155,6 +157,9 @@ func runChatTool(ctx context.Context, tools *Canvas, c engine.ToolCall, calls in
 	}
 	if res.NoteChanged {
 		payload["note_changed"] = true
+	}
+	if res.TodoChanged {
+		payload["todo_changed"] = true
 	}
 	emit("tool", payload)
 	return res

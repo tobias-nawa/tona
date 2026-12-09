@@ -1,0 +1,294 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// Package todos persists manual workspace tasks and aggregates live Markdown note checkboxes and document deadlines
+// while enforcing scope=local privacy isolation (#637).
+package todos
+
+import (
+	"crypto/rand"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/tobias-nawa/tona/app/internal/documents"
+	"github.com/tobias-nawa/tona/app/internal/notes"
+
+	_ "modernc.org/sqlite" // registers the sqlite driver
+)
+
+// Source kinds for unified workspace todos.
+const (
+	SourceManual = "manual"
+	SourceNote   = "note"
+	SourceDoc    = "doc"
+	SourceAI     = "ai"
+)
+
+// Due date buckets used across Today, Upcoming, and All views.
+const (
+	BucketOverdue  = "overdue"
+	BucketToday    = "today"
+	BucketTomorrow = "tomorrow"
+	BucketWeek     = "week"
+	BucketNone     = "none"
+)
+
+// Visibility scopes for todos (#606, #637).
+const (
+	ScopeShared = "shared"
+	ScopeLocal  = "local"
+)
+
+// Input validation caps.
+const (
+	MaxTitle    = 300
+	MaxListName = 60
+	MaxSubtasks = 50
+	MaxExcerpt  = 600
+	MaxTodos    = 2000
+)
+
+var (
+	// ErrNotFound is returned when a todo ID cannot be resolved.
+	ErrNotFound = errors.New("todo not found")
+	// ErrInvalid is returned for malformed titles, lists, dates, or scopes.
+	ErrInvalid = errors.New("invalid todo")
+	// ErrLocalHidden is returned when a caller tries to access a local-scoped source from shared Todos.
+	ErrLocalHidden = errors.New("source is local-only")
+)
+
+// Subtask is one checklist step attached to a todo.
+type Subtask struct {
+	Text string `json:"text"`
+	Done bool   `json:"done"`
+}
+
+// Todo represents a manual, note-backed, document-deadline, or AI-captured task.
+type Todo struct {
+	ID          string    `json:"id"`
+	Title       string    `json:"title"`
+	DueDate     string    `json:"due_date,omitempty"`
+	DueBucket   string    `json:"due_bucket"`
+	DueLabel    string    `json:"due_label,omitempty"`
+	ListName    string    `json:"list_name,omitempty"`
+	Done        bool      `json:"done"`
+	Subtasks    []Subtask `json:"subtasks"`
+	SourceKind  string    `json:"source_kind"`
+	SourceRef   string    `json:"source_ref,omitempty"`
+	SourceLabel string    `json:"source_label,omitempty"`
+	Excerpt     string    `json:"excerpt,omitempty"`
+	Scope       string    `json:"scope"`
+	ScopeOwner  string    `json:"scope_owner,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// Counts holds live sidebar badge counters for the 4 core views.
+type Counts struct {
+	Today     int `json:"today"`
+	Upcoming  int `json:"upcoming"`
+	All       int `json:"all"`
+	Completed int `json:"completed"`
+}
+
+// ListEntry is one user list with its open task count.
+type ListEntry struct {
+	Name      string    `json:"name"`
+	Count     int       `json:"count"`
+	CreatedAt time.Time `json:"created_at,omitzero"`
+}
+
+// ListResponse is returned by GET /api/todos.
+type ListResponse struct {
+	Todos  []Todo      `json:"todos"`
+	Counts Counts      `json:"counts"`
+	Lists  []ListEntry `json:"lists"`
+}
+
+// CreateInput holds fields for creating a manual or AI-captured todo.
+type CreateInput struct {
+	Title       string
+	Raw         string // optional quick-add line parsed for #List and due dates
+	DueDate     string
+	DueBucket   string
+	ListName    string
+	Subtasks    []Subtask
+	SourceKind  string
+	SourceRef   string
+	SourceLabel string
+	Excerpt     string
+	Scope       string
+	ScopeOwner  string
+}
+
+// UpdateInput holds partial updates for PATCH /api/todos/{id}.
+type UpdateInput struct {
+	Title     *string
+	DueDate   *string
+	DueBucket *string
+	ListName  *string
+	Done      *bool
+	Subtasks  *[]Subtask
+}
+
+const ddl = `
+CREATE TABLE IF NOT EXISTS todos (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  due_date TEXT NOT NULL DEFAULT '',
+  due_bucket TEXT NOT NULL DEFAULT 'none',
+  list_name TEXT NOT NULL DEFAULT '',
+  done INTEGER NOT NULL DEFAULT 0,
+  subtasks_json TEXT NOT NULL DEFAULT '[]',
+  source_kind TEXT NOT NULL DEFAULT 'manual',
+  source_ref TEXT NOT NULL DEFAULT '',
+  source_label TEXT NOT NULL DEFAULT '',
+  excerpt TEXT NOT NULL DEFAULT '',
+  scope TEXT NOT NULL DEFAULT 'shared',
+  scope_owner TEXT NOT NULL DEFAULT '',
+  dismissed INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS todos_open_due ON todos(dismissed, done, due_date);
+CREATE TABLE IF NOT EXISTS todo_lists (
+  name TEXT PRIMARY KEY,
+  created_at TEXT NOT NULL
+);
+`
+
+// Store manages persisted todos and live workspace aggregation; it is safe for concurrent use.
+type Store struct {
+	db    *sql.DB
+	mu    sync.Mutex
+	now   func() time.Time
+	notes *notes.Store
+	docs  *documents.Store
+}
+
+// Open opens or creates the todos SQLite database at path (mode 0600 inside a 0700 directory).
+func Open(path string) (*Store, error) {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, fmt.Errorf("todos directory: %w", err)
+	}
+	if runtime.GOOS != "windows" {
+		_ = os.Chmod(dir, 0o700)
+	}
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("todos database: %w", err)
+	}
+	_ = f.Close()
+	q := url.Values{}
+	for _, p := range []string{"busy_timeout(5000)", "journal_mode(WAL)", "synchronous(NORMAL)", "secure_delete(1)"} {
+		q.Add("_pragma", p)
+	}
+	dsn := (&url.URL{Scheme: "file", Path: uriPath(path), RawQuery: q.Encode()}).String()
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("todos database: %w", err)
+	}
+	db.SetMaxOpenConns(4)
+	if _, err := db.Exec(ddl); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("todos schema: %w", err)
+	}
+	chmodOwnerOnlyDB(path)
+	return &Store{db: db, now: func() time.Time { return time.Now().UTC() }}, nil
+}
+
+// SetSources wires optional Notes and Documents stores for live workspace aggregation and 2-way note sync.
+func (s *Store) SetSources(n *notes.Store, d *documents.Store) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.notes = n
+	s.docs = d
+}
+
+// SetNow overrides the wall clock (for deterministic unit tests).
+func (s *Store) SetNow(fn func() time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if fn == nil {
+		s.now = func() time.Time { return time.Now().UTC() }
+		return
+	}
+	s.now = fn
+}
+
+// Close closes the underlying SQLite database.
+func (s *Store) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.db.Close()
+}
+
+func uriPath(p string) string {
+	slashed := filepath.ToSlash(p)
+	if runtime.GOOS == "windows" && len(slashed) >= 2 && slashed[1] == ':' {
+		return "/" + slashed
+	}
+	return slashed
+}
+
+func chmodOwnerOnlyDB(dbPath string) {
+	if runtime.GOOS == "windows" {
+		return
+	}
+	for _, p := range []string{dbPath, dbPath + "-wal", dbPath + "-shm"} {
+		if err := os.Chmod(p, 0o600); err != nil && !errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+	}
+}
+
+func newID() string {
+	var b [12]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return fmt.Sprintf("t%d", time.Now().UnixNano())
+	}
+	return "t_" + hex.EncodeToString(b[:])
+}
+
+func marshalSubtasks(in []Subtask) string {
+	if len(in) == 0 {
+		return "[]"
+	}
+	b, err := json.Marshal(in)
+	if err != nil {
+		return "[]"
+	}
+	return string(b)
+}
+
+func parseSubtasks(raw string) []Subtask {
+	if strings.TrimSpace(raw) == "" {
+		return []Subtask{}
+	}
+	var out []Subtask
+	if err := json.Unmarshal([]byte(raw), &out); err != nil || out == nil {
+		return []Subtask{}
+	}
+	return out
+}
+
+func normalizeScope(raw string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", ScopeShared:
+		return ScopeShared, nil
+	case ScopeLocal:
+		return ScopeLocal, nil
+	default:
+		return "", ErrInvalid
+	}
+}

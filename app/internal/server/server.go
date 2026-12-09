@@ -28,6 +28,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/parseclient"
 	"github.com/tobias-nawa/tona/app/internal/schedule"
 	"github.com/tobias-nawa/tona/app/internal/sources"
+	"github.com/tobias-nawa/tona/app/internal/todos"
 	"github.com/tobias-nawa/tona/app/internal/websearch"
 )
 
@@ -54,6 +55,7 @@ type Config struct {
 	Clock             *schedule.Clock         // nil: no startup catch-up summary
 	ScheduleApprovals *schedule.Approvals     // nil: schedule approval routes answer not found (#292)
 	JobExecutor       *schedule.Executor      // nil: on-demand scheduled job runs unavailable (#292)
+	Todos             *todos.Store            // nil: todos routes answer unavailable (#637)
 	BatchJobs         *batchjobs.Store        // nil: folder batch job routes answer unavailable (#61)
 	BatchProcessor    *batchjobs.Processor    // nil: constructed from Engine + Parser
 	BatchRunner       *batchjobs.Runner       // nil: batch jobs stay queued until a runner is wired
@@ -112,6 +114,7 @@ func New(cfg Config) http.Handler {
 	s.searchRoutes(mux)
 	s.noteChatRoutes(mux)
 	s.scheduledRoutes(mux)
+	s.todoRoutes(mux)
 	s.agentStatusRoutes(mux)
 	s.batchJobRoutes(mux)
 	s.sourceRoutes(mux)

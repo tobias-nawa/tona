@@ -374,3 +374,22 @@ export const batchJobsApi = {
   retry: (id) => json("POST", `/api/batch-jobs/${sid(id)}/retry`, {}),
   remove: (id) => json("DELETE", `/api/batch-jobs/${sid(id)}`),
 };
+
+// Unified Workspace Todos (#637).
+export const todosApi = {
+  list: (view = "today", list = "") => {
+    const params = { view };
+    if (list) params.list = list;
+    return json("GET", `/api/todos?${q(params)}`);
+  },
+  create: (body) => json("POST", "/api/todos", body),
+  update: (id, body) => json("PATCH", `/api/todos/${sid(id)}`, body),
+  toggle: (id) => json("POST", `/api/todos/${sid(id)}/toggle`, {}),
+  remove: (id) => json("DELETE", `/api/todos/${sid(id)}`),
+  restore: (todo) => json("POST", "/api/todos/restore", todo),
+  createList: (name) => json("POST", "/api/todos/lists", { name }),
+  proposePlan: (body) => json("POST", "/api/todos/plan/propose", body),
+  applyPlan: (body) => json("POST", "/api/todos/plan/apply", body),
+  askList: (body, signal, onEvent) => stream("/api/todos/ask", body, signal, onEvent),
+  ask: (id, body, signal, onEvent) => stream(`/api/todos/${sid(id)}/ask`, body, signal, onEvent),
+};

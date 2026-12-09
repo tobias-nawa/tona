@@ -73,6 +73,7 @@
 
 /* Strictly ONE active sidebar item at any time */
 #app[data-section="search"] #search-open,
+#app[data-section="todos"] #tab-todos,
 #app[data-section="notes"] #tab-notes,
 #app[data-section="documents"] #tab-documents,
 #app[data-section="sources"] #tab-sources,
@@ -86,6 +87,7 @@
   box-shadow: var(--shadow-sm);
 }
 #app[data-section="search"] #search-open .ic,
+#app[data-section="todos"] #tab-todos .ic,
 #app[data-section="notes"] #tab-notes .ic,
 #app[data-section="documents"] #tab-documents .ic,
 #app[data-section="sources"] #tab-sources .ic,
@@ -177,6 +179,7 @@
   #app[data-rail="compact"] .nav-label,
   #app[data-rail="compact"] .nav-kbd,
   #app[data-rail="compact"] .sched-count,
+  #app[data-rail="compact"] .todo-rail-count,
   #app[data-rail="compact"] .rail-body,
   #app[data-rail="compact"] .rail-foot .nav-row span,
   #app[data-rail="compact"] .rail-status { display: none; }
@@ -202,6 +205,7 @@
   #app[data-section="chats"] .chat { display: flex; }
   #app[data-section="chats"][data-canvas="open"] .canvas { display: flex; }
   #app[data-section="search"] #view-search { display: flex; }
+  #app[data-section="todos"] #view-todos { display: flex; }
   #app[data-section="notes"] #view-notes { display: flex; }
   #app[data-section="documents"] #view-documents { display: flex; }
   #app[data-section="sources"] #view-sources { display: flex; }

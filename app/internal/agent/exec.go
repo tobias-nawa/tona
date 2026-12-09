@@ -34,6 +34,7 @@ type Result struct {
 	NoteChanged     bool
 	AutoApproved    bool
 	ScheduleChanged bool
+	TodoChanged     bool
 	Sources         []chats.WebSource
 	Citations       []chats.Citation
 }
