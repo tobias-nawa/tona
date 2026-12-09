@@ -11,6 +11,7 @@
 #include <thread>
 
 #include "core/hw.h"
+#include "core/hw/hw_amd.h"
 #include "core/hw/hw_nvidia.h"
 #include "core/parse.h"
 #include "core/sys.h"
@@ -78,13 +79,6 @@ void detect_memory_win32(Hardware& h) {
     h.ram_avail = static_cast<int64_t>(ms.ullAvailPhys);
 }
 
-std::string amd_arch_win32(uint32_t device) {
-    if (device == 0x7590) return "gfx1200";
-    if (device == 0x7550 || device == 0x7551) return "gfx1201";
-    if (device == 0x747e || device == 0x7470) return "gfx1101";
-    return {};
-}
-
 // Detect discrete AMD GPUs via DXGI (dynamically loaded so no extra import lib is required).
 void detect_amd_win32(Hardware& h) {
     HMODULE mod = LoadLibraryA("dxgi.dll");
@@ -102,7 +96,7 @@ void detect_amd_win32(Hardware& h) {
                 g.pci_vendor = desc.VendorId;
                 g.pci_device = desc.DeviceId;
                 g.vendor = "AMD";
-                g.arch = amd_arch_win32(desc.DeviceId);
+                g.arch = amd_arch_for_device(desc.DeviceId);
                 char name[256] = {};
                 WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, name, sizeof name, nullptr, nullptr);
                 g.name = trim(name);

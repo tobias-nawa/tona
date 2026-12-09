@@ -20,6 +20,7 @@
 #include "core/describe.h"
 #include "core/flow.h"
 #include "core/hw.h"
+#include "core/hw/hw_amd.h"
 #include "core/hw/hw_nvidia.h"
 #include "core/module.h"
 #include "core/parse.h"
@@ -142,13 +143,70 @@ void test_text() {
     EXPECT(has_winget && !has_single_agent);
 }
 
+in::Hardware radeon_v710() {
+    in::Hardware h;
+    h.os = "windows", h.distro = "windows", h.distro_name = "Windows 11 Pro (build 26100)";
+    h.cpu = "AMD EPYC 9V84 96-Core Processor", h.cpu_vendor = "AuthenticAMD", h.cores = 8, h.threads = 16;
+    h.avx2 = true, h.avx512 = true, h.avx512_vnni = true;
+    h.ram_total = static_cast<int64_t>(80.0 * kGiB), h.ram_avail = static_cast<int64_t>(70.0 * kGiB);
+    h.disk_free = static_cast<int64_t>(200e9);
+    in::Gpu g;
+    g.vendor = "AMD", g.pci_vendor = 0x1002, g.pci_device = 0x7461;
+    g.name = "AMD Radeon PRO V710 MxGPU", g.arch = in::amd_arch_for_device(g.pci_device);
+    g.vram_total = static_cast<int64_t>(28.0 * kGiB);
+    h.gpus.push_back(g);
+    return h;
+}
+
+void test_windows_amd_hip() {
+    EXPECT(in::amd_arch_for_device(0x7461) == "gfx1101");
+    EXPECT(in::amd_arch_for_device(0x7460) == "gfx1101");
+    EXPECT(in::amd_arch_for_device(0x747e) == "gfx1101");
+    EXPECT(in::amd_arch_for_device(0x7470) == "gfx1101");
+    EXPECT(in::amd_arch_for_device(0x7590) == "gfx1200");
+    EXPECT(in::amd_arch_for_device(0x7550) == "gfx1201");
+    EXPECT(in::amd_arch_for_device(0x7551) == "gfx1201");
+    EXPECT(in::amd_arch_for_device(0x1234).empty());
+
+    const in::Hardware h = radeon_v710();
+    const in::Module* m = in::find_module(h);
+    EXPECT(m && m->name() == "hip-gfx1200");
+    if (!m) return;
+    const in::Settings s = m->recommend(h);
+    EXPECT(s.backend == "hip" && !s.shell && s.vram_gb > 28.0 && s.ram_gb > 70.0);
+    // Windows skips /dev/kfd checks and packages
+    EXPECT(m->packages(h).empty());
+    for (const in::Note& n : m->check(h, s)) EXPECT(!n.warn);
+    EXPECT(m->estimate(h, s, "ornith-1.5-35b-a3b").decode.hi > 0);
+
+    // macOS never picks HIP even with an AMD GPU struct
+    in::Hardware mac = h;
+    mac.os = "macos";
+    EXPECT(!in::hip_gfx1200_module().pick(mac));
+}
+
 void test_release_platform_selection() {
     const in::Hardware gpu_box = rtx_pro_6000();
+    const in::Hardware amd_box = radeon_v710();
     in::Settings s;
     EXPECT(in::release_platform(gpu_box, s) == "windows-x86_64-cuda");
+    EXPECT(in::release_platform(amd_box, s) == "windows-x86_64-hip");
+    s.backend = "hip";
+    EXPECT(in::release_platform(gpu_box, s) == "windows-x86_64-hip");
+    s.backend = "hip-gfx1200";
+    EXPECT(in::release_platform(gpu_box, s) == "windows-x86_64-hip");
+    s.backend = "cuda";
+    EXPECT(in::release_platform(amd_box, s) == "windows-x86_64-cuda");
     s.backend = "cpu";
     EXPECT(in::release_platform(gpu_box, s) == "windows-x86_64");
+    EXPECT(in::release_platform(amd_box, s) == "windows-x86_64");
     s.backend.clear();
+    // Dual AMD + NVIDIA on Windows matches find_module() (largest VRAM wins)
+    in::Hardware dual = amd_box;
+    dual.gpus.push_back(gpu_box.gpus[0]);  // 97 GB NVIDIA > 28 GB AMD
+    EXPECT(in::release_platform(dual, s) == "windows-x86_64-cuda");
+    dual.gpus[1].vram_total = static_cast<int64_t>(16 * kGiB);  // 28 GB AMD > 16 GB NVIDIA
+    EXPECT(in::release_platform(dual, s) == "windows-x86_64-hip");
     in::Hardware no_gpu = gpu_box;
     no_gpu.gpus.clear();
     EXPECT(in::release_platform(no_gpu, s) == "windows-x86_64");
@@ -305,6 +363,7 @@ int main() {
         return run("windows", [&] {
             test_detection_rows();
             test_module();
+            test_windows_amd_hip();
             test_class_of_a_big_machine();
             test_text();
             test_release_platform_selection();

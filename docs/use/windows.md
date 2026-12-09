@@ -1,10 +1,10 @@
 # Windows
 
-Tona runs natively on Windows 11 x64 with an NVIDIA RTX 30, 40, or 50 series GPU, with no Git, Visual Studio, or CUDA Toolkit required.
+Tona runs natively on Windows 11 x64 with an NVIDIA RTX 30, 40, or 50 series GPU or an AMD Radeon RDNA3 (`RX 7700/7800 XT`, `Radeon PRO W7700/V710`) or RDNA4 (`RX 9060/9070`, `Radeon AI PRO R9700`) GPU, with no Git, Visual Studio, CUDA Toolkit, or AMD ROCm SDK required.
 
 ## Install
 
-Requires a current NVIDIA display driver.
+Requires a current NVIDIA display driver or AMD Radeon Windows display driver (which includes `amdhip64_7.dll` in `System32`; no separate ROCm SDK installation is required).
 
 ```powershell
 irm https://github.com/tobias-nawa/tona/releases/latest/download/install.ps1 | iex
@@ -17,7 +17,7 @@ releases are Authenticode-signed via Microsoft Azure Artifact Signing ([CODE_SIG
 and can also be verified by hand with Tona's minisign signature and GitHub build attestation
 ([release.md](../maintain/release.md#check-a-release-by-hand-users), [update.md](update.md#checking-a-release-by-hand)). What it does:
 
-1. Detects the GPU (`nvidia-smi`), recommends models, shows the plan, and asks.
+1. Detects the GPU (`nvidia-smi` for NVIDIA, DXGI for AMD), recommends models, shows the plan, and asks.
 2. Fetches the signed release, checks the minisign signature of `manifest.json` and the SHA-256 of every file, installs
    `tona.exe`, `tona-server.exe` and `tona-app.exe` into `%LOCALAPPDATA%\tona\versions\<version>\bin` and activates the new version.
    Nothing is installed as administrator.
@@ -142,20 +142,20 @@ WSL2 runs through the Windows WDDM driver (`/dev/dxg`) and Hyper-V memory/I/O vi
 | Install root and config | `~/.local/share/tona`, `~/.config/tona` | `%LOCALAPPDATA%\tona` |
 | Updater `current` link (`engine/update/fsutil_win32.cpp`) | symlink | unprivileged NTFS directory junction (`IO_REPARSE_TAG_MOUNT_POINT`) |
 | Control center and process launch (`tona.exe`) | POSIX termios, `fork`/`exec` | Win32 console VT mode, `CreateProcess` (`engine/client/views/term.cpp`, `engine/client/agents/agent_launch.cpp`, `engine/update/proc_win32.cpp`) |
-| Installer hardware probe (`installer/core/hw/hw_win32.cpp`) | `/proc`, `/sys`, `kfd` | CPUID, `GlobalMemoryStatusEx`, registry, `nvidia-smi` |
+| Installer hardware probe (`installer/core/hw/hw_win32.cpp`) | `/proc`, `/sys`, `kfd` | CPUID, `GlobalMemoryStatusEx`, registry, DXGI (AMD), `nvidia-smi` |
 | Hardware and quiet probes | `/proc`, `/sys`, `kfd` | `tools/hw_win32.py` (`winreg`, `GlobalMemoryStatusEx`, `GetSystemTimes`, `nvidia-smi`) |
 | Background runs (20+ min) | `nohup`, `systemd-run --user` | PowerShell `Start-Process` redirecting output into `work\` |
 
 ## Install and run (user path)
 
-A Windows release ships two platforms per version (built by `scripts/release-build-windows.sh`): `windows-x86_64-cuda`
-(one build for NVIDIA RTX 30 series or newer GPUs) and `windows-x86_64` (CPU backend, for Windows PCs without a
-supported NVIDIA GPU). `tona setup` picks by the detected GPU and installs under `%LOCALAPPDATA%\tona`, the same layout
-as on Linux:
+A Windows release ships three platforms per version (built by `scripts/release-build-windows.sh`): `windows-x86_64-cuda`
+(one build for NVIDIA RTX 30 series or newer GPUs), `windows-x86_64-hip` (one build for AMD RDNA3 `gfx1101` and RDNA4
+`gfx1200`/`gfx1201` GPUs), and `windows-x86_64` (CPU backend, for Windows PCs without a supported GPU). `tona setup`
+picks by the detected GPU and installs under `%LOCALAPPDATA%\tona`, the same layout as on Linux:
 
 | Path | Content |
 |---|---|
-| `versions\<v>\bin\` | `tona.exe`, `tona-server.exe`, `tona-app.exe`, the license texts |
+| `versions\<v>\bin\` | `tona.exe`, `tona-server.exe`, `tona-app.exe`, `tona-agent.exe`, `libomp.dll` (HIP), the license texts |
 | `current` | directory junction to the active version (no administrator needed); `current\bin` is the folder of the command |
 | `models\`, `prompt-cache\`, `profiles\` | models, checkpoints, expert profiles |
 | `config\` | `tona.conf` and `api-key` |
@@ -167,7 +167,7 @@ keep "command tona" ticked on the last page); `tona uninstall` removes the entry
 | Command | What it does on Windows |
 |---|---|
 | `tona app` | opens the local chat and notes app (`tona-app.exe`) in a native desktop window (or from the Start Menu `tona` shortcut) |
-| `tona setup` | detects the NVIDIA GPU (`nvidia-smi`: name, memory, RTX 30 / 40 / 50 series generation), picks the CUDA module, installs the models |
+| `tona setup` | detects the GPU (`nvidia-smi` for NVIDIA, DXGI for AMD RDNA3/RDNA4), picks the matching backend, installs the release and models |
 | `tona start` | runs `tona start --foreground` as a detached background process of your user, output in `state\server.log`; the server is its child in a job object, so ending it ends the server |
 | `tona stop` | ends the process named by `state\server.pid` if it is still a `tona` or `tona-server`, else says "not running" |
 | `tona autostart on` | a value `Tona` in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` starts `tona start` at login |
@@ -178,9 +178,6 @@ Stopping ends the process at once (no graceful shutdown); checkpoints on the SSD
 
 ### Runtime files
 
-The release ships two programs and no DLL. The C runtime (`/MT`), the CUDA runtime (`cudart_static`) and OpenSSL are
-linked in. The programs import only Windows system DLLs, `nvcuda.dll` (the NVIDIA display driver) and `vcomp140.dll`
-(OpenMP of the Visual C++ Redistributable, which the setup installs when it is missing); the release build checks this
-with `dumpbin /dependents` ([release.md](../maintain/release.md#windows-runtime-files)).
+The CPU and CUDA releases ship programs and no DLLs. The HIP release ships upstream LLVM `libomp.dll` (Authenticode-signed, built with the static C runtime) next to `tona-server.exe`. The C runtime (`/MT`), the CUDA runtime (`cudart_static`), and OpenSSL are linked in. The programs import only Windows system DLLs, `nvcuda.dll` (NVIDIA display driver), `amdhip64_7.dll` (AMD Radeon display driver), `vcomp140.dll` (OpenMP of the Visual C++ Redistributable for CPU/CUDA builds, which setup installs when missing), and `libomp.dll` (shipped with HIP); the release build checks this with `dumpbin /dependents` ([release.md](../maintain/release.md#windows-runtime-files)).
 
-`tona-server.exe` computes every matrix in its own CUDA GEMM kernels and has no `cuBLASLt` dependency.
+`tona-server.exe` computes every matrix in its own CUDA or HIP GEMM kernels and has no `cuBLASLt` or `rocBLAS` dependency.

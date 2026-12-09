@@ -3,7 +3,7 @@
 How a release is built, checked, signed and published, and how the signing keys are kept.
 
 A tag `vX.Y.Z` starts `.github/workflows/release.yml`: it builds Linux ROCm assets in the pinned Ubuntu 24.04 container (`glibc 2.39`, `g++-14`), Linux CUDA assets on Ubuntu 24.04 (`glibc 2.39`), macOS
-assets on a macOS runner and Windows assets on a Windows runner (`build`, `build-linux-cuda`, `build-macos`, `build-windows`), joins the manifests (`manifest`, `scripts/release-merge.sh`), attests
+assets on a macOS runner and Windows assets on Windows runners (`build`, `build-linux-cuda`, `build-macos`, `build-windows`, `build-windows-hip`), joins the manifests (`manifest`, `scripts/release-merge.sh`), attests
 every asset and creates a **draft** release. The workflow requires the six `APPLE_*` secrets for macOS Developer ID signing and notarization (failing closed if any is missing) and holds no minisign or publish secrets; it cannot sign the manifest or publish. The maintainer
 checks the draft locally, signs `manifest.json` with minisign and publishes (`scripts/release-sign.sh`); `tona` trusts
 that signature, the attestation is the second proof.
@@ -11,7 +11,7 @@ that signature, the attestation is the second proof.
 ## Assets and install layout
 
 Every file is its own asset; `manifest.json` maps each to its path and platform (`linux-x86_64-gfx1200`, `linux-x86_64-cuda`, `macos-arm64`,
-`windows-x86_64`, `windows-x86_64-cuda`, `any`).
+`windows-x86_64`, `windows-x86_64-cuda`, `windows-x86_64-hip`, `any`).
 
 Linux ROCm (`linux-x86_64-gfx1200`, built by `scripts/release-build.sh`):
 
@@ -50,11 +50,11 @@ macOS (Apple silicon, macOS 15+): prefix `macos-arm64-`, built by `scripts/relea
 | `macos-arm64-Assets.car` | `bin/Assets.car` | compiled macOS asset catalog with Light and Dark `AppIcon` appearances (`xcrun actool`), copied into `~/Applications/tona.app` |
 | `macos-arm64-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, libomp, OpenSSL, embedded font licenses |
 
-Windows (x86-64, NVIDIA CUDA, RTX 30 / 40 / 50 series): prefixes `windows-x86_64-` (unified entry-point and CPU build) and `windows-x86_64-cuda-` (CUDA server), built by `scripts/release-build-windows.sh` (Git Bash on a Windows runner).
+Windows (x86-64, NVIDIA CUDA and AMD HIP): prefixes `windows-x86_64-` (unified entry-point and CPU build), `windows-x86_64-cuda-` (CUDA server), and `windows-x86_64-hip-` (HIP server), built by `scripts/release-build-windows.sh` (Git Bash on Windows runners).
 
 | Asset | Path | Notes |
 |---|---|---|
-| `windows-x86_64-tona.exe` | `bin/tona.exe` | unified Windows entry-point download (auto-detects NVIDIA GPU and installs `windows-x86_64-cuda`); OpenSSL linked statically |
+| `windows-x86_64-tona.exe` | `bin/tona.exe` | unified Windows entry-point download (auto-detects NVIDIA or AMD GPU and installs the matching release); OpenSSL linked statically |
 | `windows-x86_64-tona-server.exe` | `bin/tona-server.exe` | CPU reference server (`windows-x86_64`) |
 | `windows-x86_64-tona-app.exe` | `bin/tona-app.exe` | local browser chat and notes app (Go static PIE) |
 | `windows-x86_64-tona-agent.exe` | `bin/tona-agent.exe` | always-on schedule and notification daemon (Go static PIE) |
@@ -64,6 +64,12 @@ Windows (x86-64, NVIDIA CUDA, RTX 30 / 40 / 50 series): prefixes `windows-x86_64
 | `windows-x86_64-cuda-tona-app.exe` | `bin/tona-app.exe` | local browser chat and notes app (byte-identical copy of `windows-x86_64-tona-app.exe`) |
 | `windows-x86_64-cuda-tona-agent.exe` | `bin/tona-agent.exe` | always-on schedule and notification daemon (byte-identical copy of `windows-x86_64-tona-agent.exe`) |
 | `windows-x86_64-cuda-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, OpenSSL, embedded font licenses, notes on the CUDA runtime and the Visual C++ runtime |
+| `windows-x86_64-hip-tona-server.exe` | `bin/tona-server.exe` | HIP backend, fatbinary for `gfx1101`, `gfx1200`, `gfx1201`; imports `amdhip64_7.dll` from the AMD display driver and shipped `libomp.dll` |
+| `windows-x86_64-hip-tona.exe` | `bin/tona.exe` | installed `tona.exe` for AMD HIP; OpenSSL linked statically |
+| `windows-x86_64-hip-tona-app.exe` | `bin/tona-app.exe` | local browser chat and notes app (Go static PIE) |
+| `windows-x86_64-hip-tona-agent.exe` | `bin/tona-agent.exe` | always-on schedule and notification daemon (Go static PIE) |
+| `windows-x86_64-hip-libomp.dll` | `bin/libomp.dll` | upstream LLVM OpenMP runtime built with static `/MT` CRT (Authenticode-signed) |
+| `windows-x86_64-hip-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, OpenSSL, LLVM OpenMP (`libomp.dll`), embedded font licenses, AMD HIP runtime note |
 
 The Mac has no `runtime/`, and neither has Windows. Official macOS release binaries are Developer ID signed and notarized
 (local dry-runs without `TONA_REQUIRE_SIGNING=1` still use ad-hoc signing). Homebrew packages are unpinned, so the attestation is the proof there
@@ -90,23 +96,22 @@ environment secrets below is missing. Local dry-runs of `scripts/release-build-m
 
 ### Protecting release signing secrets
 
-Both `build-macos` and `build-windows` are bound to the protected GitHub Actions `release` environment (`environment: release`), restricted to `v*` tags. All six `APPLE_*` secrets and the three Azure OIDC identifiers (`AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`) live in that environment rather than as global repository secrets, so no non-tag workflow or pull request can use them. Minisign keys never enter GitHub Actions and stay offline on the maintainer's machine. See [CODE_SIGNING_POLICY.md](../../CODE_SIGNING_POLICY.md).
+`build-macos`, `build-windows`, and `build-windows-hip` are bound to the protected GitHub Actions `release` environment (`environment: release`), restricted to `v*` tags. All six `APPLE_*` secrets and the three Azure OIDC identifiers (`AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`) live in that environment rather than as global repository secrets, so no non-tag workflow or pull request can use them. Minisign keys never enter GitHub Actions and stay offline on the maintainer's machine. See [CODE_SIGNING_POLICY.md](../../CODE_SIGNING_POLICY.md).
 
 ### Windows Authenticode signing (Azure Artifact Signing)
 
-`build-windows` authenticates via GitHub Actions OIDC (`azure/login`, no static Azure secret) to the Azure Artifact Signing account `tobiasnawa-signing` (`https://neu.codesigning.azure.net`, certificate profile `tobiasnawa-public`, `Public Trust`), signs all eight Windows `.exe` binaries (`windows-x86_64-*` and `windows-x86_64-cuda-*`) with SHA-256 and an RFC 3161 timestamp (`http://timestamp.acs.microsoft.com`), verifies every signature with `Get-AuthenticodeSignature` (fail closed), and refreshes `manifest.json` and `SHA256SUMS` after signing.
+`build-windows` and `build-windows-hip` authenticate via GitHub Actions OIDC (`azure/login`, no static Azure secret) to the Azure Artifact Signing account `tobiasnawa-signing` (`https://neu.codesigning.azure.net`, certificate profile `tobiasnawa-public`, `Public Trust`), sign every Windows `.exe` and `.dll` release binary (`windows-x86_64-*`, `windows-x86_64-cuda-*`, `windows-x86_64-hip-*`) with SHA-256 and an RFC 3161 timestamp (`http://timestamp.acs.microsoft.com`), verify every signature with `Get-AuthenticodeSignature` (fail closed), and refresh `manifest.json` and `SHA256SUMS` after signing.
 
 ### Windows runtime files
 
-No DLL ships. Linked in: the C runtime (`/MT`, `CMAKE_MSVC_RUNTIME_LIBRARY` in the `TONA_RELEASE` block of
-`engine/CMakeLists.txt`), the CUDA runtime (`CUDA::cudart_static`, listed in Attachment A of the CUDA Toolkit EULA) and
-OpenSSL 3.5.10 (static libraries from the pinned tarball, `scripts/ci-openssl-windows.sh`; `release/licenses/openssl-LICENSE.txt` goes into the license asset). Still imported, and not shipped:
+No DLL ships for CPU or CUDA; `windows-x86_64-hip` ships upstream LLVM `libomp.dll` (built with `/MT` by `scripts/ci-libomp-windows.sh`, Authenticode-signed, licensed under `release/licenses/llvm-LICENSE.TXT`). Linked in: the C runtime (`/MT`, `CMAKE_MSVC_RUNTIME_LIBRARY` / `-fms-runtime-lib=static` in the `TONA_RELEASE` block of `engine/CMakeLists.txt`), the CUDA runtime (`CUDA::cudart_static`, listed in Attachment A of the CUDA Toolkit EULA) and OpenSSL 3.5.10 (static libraries from the pinned tarball, `scripts/ci-openssl-windows.sh`; `release/licenses/openssl-LICENSE.txt` goes into the license asset). Still imported, and not shipped:
 
 | Import | From | What happens without it |
 |---|---|---|
 | Windows system DLLs | Windows | n/a |
-| `nvcuda.dll` | NVIDIA display driver | no GPU, `tona setup` finds no backend |
-| `vcomp140.dll` (OpenMP) | Visual C++ Redistributable | `tona.exe` installs it from Microsoft (`installer/core/vcredist.cpp`: signature check, then run, administrator rights asked by Windows) |
+| `nvcuda.dll` | NVIDIA display driver | no NVIDIA GPU, `tona setup` finds no CUDA backend |
+| `amdhip64_7.dll` | AMD Radeon display driver | no AMD HIP runtime; install a current AMD Radeon Windows driver |
+| `vcomp140.dll` (OpenMP, CPU/CUDA) | Visual C++ Redistributable | `tona.exe` installs it from Microsoft (`installer/core/win/vcredist.cpp`: signature check, then run, administrator rights asked by Windows) |
 
 The build runs `dumpbin /dependents` on all three programs (`tona-server.exe`, `tona.exe`, `tona-app.exe`) through `scripts/release_imports.py` and fails on any other DLL.
 A file that may ship later (after its license is cleared) is added in two places: `RELEASE_DLLS` in

@@ -28,6 +28,7 @@ PLATFORMS = (
     "macos-arm64",
     "windows-x86_64",
     "windows-x86_64-cuda",
+    "windows-x86_64-hip",
     "any",
 )
 # Fields that one release has once: the per-platform builds of one tag must agree on them before they are merged

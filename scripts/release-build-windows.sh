@@ -2,28 +2,34 @@
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
 # Build the Windows release assets from a clean copy of HEAD (git archive) and write them flat into OUTDIR with a
-# manifest part (manifest.json) for windows-x86_64 (CPU backend), windows-x86_64-cuda (CUDA fatbinary), or both. The
-# Linux build (release-build.sh) and the macOS build (release-build-macos.sh) write their own parts; scripts/release-merge.sh
-# joins them into the manifest that gets signed (docs/maintain/release.md). Runs in Git Bash, as the other scripts do on
-# Windows (docs/use/windows.md), in CI (.github/workflows/release.yml) and on a Windows machine.
+# manifest part (manifest.json) for windows-x86_64 (CPU backend), windows-x86_64-cuda (CUDA fatbinary),
+# windows-x86_64-hip (AMD HIP fatbinary), or both CPU and CUDA. The Linux builds (release-build.sh,
+# release-build-linux-cuda.sh) and the macOS build (release-build-macos.sh) write their own parts;
+# scripts/release-merge.sh joins them into the manifest that gets signed (docs/maintain/release.md). Runs in Git Bash,
+# as the other scripts do on Windows (docs/use/windows.md), in CI (.github/workflows/release.yml) and on a Windows PC.
 #
-#   scripts/release-build-windows.sh OUTDIR [--variant both|cpu|cuda] [--version X.Y.Z] [--seq N]
-#                                    [--expires-days D] [--changelog-file FILE] [--work DIR] [--cuda-archs "80;86;89;120"]
+#   scripts/release-build-windows.sh OUTDIR [--variant both|cpu|cuda|hip] [--version X.Y.Z] [--seq N]
+#                                    [--expires-days D] [--changelog-file FILE] [--work DIR]
+#                                    [--cuda-archs "80;86;89;120"] [--hip-archs "gfx1101;gfx1200;gfx1201"]
 #
 # Options as in release-build.sh. Needs, on PATH, from a Visual Studio x64 environment (vcvars64): cl, dumpbin, cmake, ninja;
-# nvcc of the CUDA Toolkit (CUDA_PATH) for the cuda/both variants; OpenSSL 3 as static /MT libraries (OPENSSL_ROOT_DIR;
-# scripts/ci-openssl-windows.sh builds them from the pinned tarball); python3, git.
+# nvcc of the CUDA Toolkit (CUDA_PATH) for the cuda/both variants; ROCm core SDK (ROCM_PATH) and upstream LLVM OpenMP
+# (LIBOMP_ROOT_DIR, built by scripts/ci-libomp-windows.sh) for the hip variant; OpenSSL 3 as static /MT libraries
+# (OPENSSL_ROOT_DIR; scripts/ci-openssl-windows.sh builds them from the pinned tarball); python3, git.
 #
 # What each platform ships (flat asset names, docs/maintain/release.md):
-#   <platform>-tona-server.exe   the server (CPU backend for windows-x86_64; CUDA fatbinary for windows-x86_64-cuda)
-#   <platform>-tona.exe          setup, control centre, commands, agents and updater in one program
+#   <platform>-tona-server.exe   the server (CPU for windows-x86_64, CUDA for windows-x86_64-cuda, HIP for windows-x86_64-hip)
+#   <platform>-tona.exe          setup, control center, commands, agents and updater in one program
 #   <platform>-tona-app.exe      local browser chat and notes app (Go static PIE)
 #   <platform>-tona-agent.exe    always-on schedule and notification daemon (Go static PIE)
-#   <platform>-tona-LICENSES.txt Tona, vendored code, PDFium, transcribe.cpp, OpenSSL, CUDA runtime (CUDA variant) and MSVC runtime note
-# No DLL ships (tona-parse + PDFium are Linux-only today; libtranscribe is optional and fetched on demand). The C runtime (/MT), the CUDA runtime (cudart_static) and OpenSSL are linked in. What the programs still
-# import is checked with dumpbin and scripts/release_imports.py: Windows system DLLs, nvcuda.dll (the display driver) and
-# vcomp140.dll (OpenMP; `tona.exe` installs the Visual C++ Redistributable from Microsoft when it is missing). A DLL that may
-# ship goes into scripts/release_imports.py (RELEASE_DLLS) and into WINDOWS_RUNTIME_FILES below: the one hook.
+#   <platform>-libomp.dll        (windows-x86_64-hip only) upstream LLVM OpenMP runtime built with static /MT CRT
+#   <platform>-tona-LICENSES.txt Tona, vendored code, PDFium, transcribe.cpp, OpenSSL, and backend runtime notes
+# No DLL ships for CPU/CUDA (tona-parse + PDFium are Linux-only today; libtranscribe is optional and fetched on demand).
+# The C runtime (/MT), the CUDA runtime (cudart_static) and OpenSSL are linked in. What the programs still import is
+# checked with dumpbin and scripts/release_imports.py: Windows system DLLs, nvcuda.dll (NVIDIA driver), amdhip64_7.dll
+# (AMD Radeon display driver), vcomp140.dll (OpenMP for MSVC builds; `tona.exe` installs VC++ Redist when missing), and
+# libomp.dll for windows-x86_64-hip (shipped next to the programs and Authenticode-signed). A DLL that may ship for all
+# variants goes into scripts/release_imports.py (RELEASE_DLLS) and WINDOWS_RUNTIME_FILES below: the one hook.
 #
 # Not reproducible bit for bit by this repository's rebuild (docs/maintain/release.md): the Visual Studio of the runner
 # image is not pinned here, so the attestation of the CI build is the proof for these assets, as for macOS.
@@ -38,10 +44,10 @@ WINDOWS_RUNTIME_FILES=()
 
 case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) ;; *) die "this script builds on Windows, in Git Bash" ;; esac
 repo=$(cd "$(dirname "$0")/.." && pwd)
-[ $# -ge 1 ] || die "usage: release-build-windows.sh OUTDIR [--variant both|cpu|cuda] [--version X.Y.Z] [--seq N] [--expires-days D] [--changelog-file FILE] [--work DIR] [--cuda-archs LIST]"
+[ $# -ge 1 ] || die "usage: release-build-windows.sh OUTDIR [--variant both|cpu|cuda|hip] [--version X.Y.Z] [--seq N] [--expires-days D] [--changelog-file FILE] [--work DIR] [--cuda-archs LIST] [--hip-archs LIST]"
 out=$1
 shift
-variant=both version="" seq=1 expires_days=180 changelog_file="" work="" cuda_archs="80;86;89;120"
+variant=both version="" seq=1 expires_days=180 changelog_file="" work="" cuda_archs="80;86;89;120" hip_archs="gfx1101;gfx1200;gfx1201"
 while [ $# -gt 0 ]; do
     case $1 in
     --variant) variant=${2:?}; shift 2 ;;
@@ -51,12 +57,13 @@ while [ $# -gt 0 ]; do
     --changelog-file) changelog_file=${2:?}; shift 2 ;;
     --work) work=${2:?}; shift 2 ;;
     --cuda-archs) cuda_archs=${2:?}; shift 2 ;;
+    --hip-archs) hip_archs=${2:?}; shift 2 ;;
     *) die "unknown option $1" ;;
     esac
 done
 case $variant in
-both | cpu | cuda) ;;
-*) die "unknown --variant '$variant' (use both, cpu, or cuda)" ;;
+both | cpu | cuda | hip) ;;
+*) die "unknown --variant '$variant' (use both, cpu, cuda, or hip)" ;;
 esac
 
 cd "$repo"
@@ -83,6 +90,14 @@ done
 if [ "$variant" = both ] || [ "$variant" = cuda ]; then
     [ -n "${CUDA_PATH:-}" ] || die "CUDA_PATH is not set (required for the cuda variant)"
     command -v nvcc >/dev/null || [ -x "$CUDA_PATH/bin/nvcc.exe" ] || die "nvcc is required for the cuda variant"
+fi
+if [ "$variant" = hip ]; then
+    [ -n "${ROCM_PATH:-}" ] || die "ROCM_PATH is not set (required for the hip variant)"
+    [ -x "$ROCM_PATH/lib/llvm/bin/amdclang++.exe" ] || die "amdclang++.exe not found under ROCM_PATH ($ROCM_PATH)"
+    [ -x "$ROCM_PATH/lib/llvm/bin/clang++.exe" ] || die "clang++.exe not found under ROCM_PATH ($ROCM_PATH)"
+    [ -n "${LIBOMP_ROOT_DIR:-}" ] || die "LIBOMP_ROOT_DIR is not set (upstream LLVM libomp built by scripts/ci-libomp-windows.sh)"
+    [ -f "$LIBOMP_ROOT_DIR/bin/libomp.dll" ] || die "libomp.dll not found under LIBOMP_ROOT_DIR ($LIBOMP_ROOT_DIR)"
+    [ -f "$LIBOMP_ROOT_DIR/lib/libomp.lib" ] || die "libomp.lib not found under LIBOMP_ROOT_DIR ($LIBOMP_ROOT_DIR)"
 fi
 
 mkdir -p "$out"
@@ -142,9 +157,17 @@ write_licenses() { # PLATFORM OUTFILE
                 "Toolkit EULA lists as distributable: https://docs.nvidia.com/cuda/eula/index.html. The NVIDIA display driver" \
                 "supplies nvcuda.dll."
         fi
+        if [ "$p" = windows-x86_64-hip ]; then
+            printf '\n==== libomp.dll (LLVM OpenMP runtime): release/licenses/llvm-LICENSE.TXT ====\n\n'
+            cat "$src/release/licenses/llvm-LICENSE.TXT"
+            printf '\n==== AMD HIP runtime ====\n\n'
+            printf '%s\n' "tona-server.exe imports amdhip64_7.dll from the standard AMD Radeon Windows display driver;" \
+                "no AMD ROCm SDK files ship with Tona."
+        fi
         printf '\n==== Microsoft Visual C++ runtime ====\n\n'
-        printf '%s\n' "The C runtime is linked statically. OpenMP (vcomp140.dll) comes from the Microsoft Visual C++ Redistributable," \
-            "which tona.exe installs from Microsoft's download when it is missing; it is not part of Tona."
+        printf '%s\n' "The C runtime is linked statically. OpenMP (vcomp140.dll, used by CPU and CUDA builds) comes from the" \
+            "Microsoft Visual C++ Redistributable, which tona.exe installs from Microsoft's download when it is missing;" \
+            "it is not part of Tona."
     } >"$dst"
 }
 
@@ -157,8 +180,9 @@ build_variant() { # PLATFORM BUILD_DIR EXTRA_CMAKE...
     cmake -S "$(cygpath -m "$src/engine")" -B "$(cygpath -m "$bdir")" -G Ninja -DCMAKE_BUILD_TYPE=Release \
         -DTONA_RELEASE=ON -DTONA_MODEL=NUL -DTONA_LLAMACPP_BUILD=NUL \
         "-DOPENSSL_ROOT_DIR=$ossl" "-DOPENSSL_INCLUDE_DIR=$ossl/include" "-DOPENSSL_SSL_LIBRARY=$ossl/lib/libssl.lib" \
-        "-DOPENSSL_CRYPTO_LIBRARY=$ossl/lib/libcrypto.lib" -DOPENSSL_USE_STATIC_LIBS=TRUE -DOPENSSL_MSVC_STATIC_RT=TRUE \
-        "-DCMAKE_EXE_LINKER_FLAGS=ws2_32.lib crypt32.lib advapi32.lib user32.lib" "$@" >/dev/null
+        "-DOPENSSL_CRYPTO_LIBRARY=$ossl/lib/libcrypto.lib" "-DSSL_EAY=$ossl/lib/libssl.lib" \
+        "-DLIB_EAY=$ossl/lib/libcrypto.lib" -DOPENSSL_USE_STATIC_LIBS=TRUE -DOPENSSL_MSVC_STATIC_RT=TRUE \
+        "$@" >/dev/null
     cmake --build "$(cygpath -m "$bdir")" -j"$jobs" --target tona-server tona
 
     echo "== Assets ($p) into $out"
@@ -166,15 +190,24 @@ build_variant() { # PLATFORM BUILD_DIR EXTRA_CMAKE...
     add_file "$p" "$bdir/tona.exe" "$p-tona.exe" bin/tona.exe 0755
     add_file "$p" "$app_bin" "$p-tona-app.exe" bin/tona-app.exe 0755
     add_file "$p" "$agent_bin" "$p-tona-agent.exe" bin/tona-agent.exe 0755
+    local -a extra_imports=()
+    if [ "$p" = windows-x86_64-hip ]; then
+        add_file "$p" "$LIBOMP_ROOT_DIR/bin/libomp.dll" "$p-libomp.dll" bin/libomp.dll 0644
+        MSYS_NO_PATHCONV=1 dumpbin /dependents "$(cygpath -w "$out/$p-libomp.dll")" |
+            python3 -I "$repo/scripts/release_imports.py" libomp.dll ||
+            die "$p/libomp.dll imports a non-system DLL"
+        extra_imports=(--allow-dll libomp.dll)
+    fi
     for entry in ${WINDOWS_RUNTIME_FILES[@]+"${WINDOWS_RUNTIME_FILES[@]}"}; do
         local name=${entry%%|*}
         add_file "$p" "${entry#*|}" "$p-$name" "bin/$name" 0644
     done
 
-    # A program may import Windows system DLLs, nvcuda.dll and vcomp140.dll only (scripts/release_imports.py): anything else
-    # is a file that is not shipped, and the program would not start on a clean Windows
+    # A program may import Windows system DLLs, GPU display driver DLLs, vcomp140.dll, and (for HIP) libomp.dll only:
+    # anything else is a file that is not shipped, and the program would not start on a clean Windows
     for f in tona-server.exe tona.exe tona-app.exe tona-agent.exe; do
-        MSYS_NO_PATHCONV=1 dumpbin /dependents "$(cygpath -w "$out/$p-$f")" | python3 -I "$repo/scripts/release_imports.py" "$f" ||
+        MSYS_NO_PATHCONV=1 dumpbin /dependents "$(cygpath -w "$out/$p-$f")" |
+            python3 -I "$repo/scripts/release_imports.py" "${extra_imports[@]}" "$f" ||
             die "$p/$f imports a file the release does not ship"
     done
 
@@ -185,11 +218,29 @@ build_variant() { # PLATFORM BUILD_DIR EXTRA_CMAKE...
 }
 
 if [ "$variant" = both ] || [ "$variant" = cpu ]; then
-    build_variant windows-x86_64 "$work/engine-cpu" -DTONA_BACKEND_CUDA=OFF
+    build_variant windows-x86_64 "$work/engine-cpu" -DTONA_BACKEND_CUDA=OFF -DTONA_BACKEND_HIP=OFF \
+        "-DCMAKE_EXE_LINKER_FLAGS=ws2_32.lib crypt32.lib advapi32.lib user32.lib"
 fi
 if [ "$variant" = both ] || [ "$variant" = cuda ]; then
-    build_variant windows-x86_64-cuda "$work/engine-cuda" -DTONA_BACKEND_CUDA=ON "-DTONA_CUDA_ARCHS=$cuda_archs" \
-        "-DCMAKE_CUDA_COMPILER=$(cygpath -m "$CUDA_PATH")/bin/nvcc.exe"
+    build_variant windows-x86_64-cuda "$work/engine-cuda" -DTONA_BACKEND_CUDA=ON -DTONA_BACKEND_HIP=OFF \
+        "-DCMAKE_EXE_LINKER_FLAGS=ws2_32.lib crypt32.lib advapi32.lib user32.lib" \
+        "-DTONA_CUDA_ARCHS=$cuda_archs" "-DCMAKE_CUDA_COMPILER=$(cygpath -m "$CUDA_PATH")/bin/nvcc.exe"
+fi
+if [ "$variant" = hip ]; then
+    rocm=$(cygpath -m "$ROCM_PATH")
+    libomp=$(cygpath -m "$LIBOMP_ROOT_DIR")
+    export ROCM_PATH="$rocm"
+    export TONA_HIPCXX="$rocm/lib/llvm/bin/amdclang++.exe"
+    build_variant windows-x86_64-hip "$work/engine-hip" -DTONA_BACKEND_CUDA=OFF -DTONA_BACKEND_HIP=ON \
+        "-DCMAKE_EXE_LINKER_FLAGS=-lws2_32 -lcrypt32 -ladvapi32 -luser32" \
+        "-DTONA_HIP_ARCHS=$hip_archs" \
+        "-DCMAKE_CXX_COMPILER=$rocm/lib/llvm/bin/clang++.exe" \
+        "-DCMAKE_HIP_COMPILER=$rocm/lib/llvm/bin/amdclang++.exe" \
+        "-DCMAKE_HIP_FLAGS=--rocm-path=$rocm --rocm-device-lib-path=$rocm/lib/llvm/amdgcn/bitcode" \
+        "-DCMAKE_CXX_FLAGS=-isystem $libomp/include" \
+        "-DOpenMP_CXX_FLAGS=-fopenmp=libomp" \
+        "-DOpenMP_CXX_LIB_NAMES=libomp" \
+        "-DOpenMP_libomp_LIBRARY=$libomp/lib/libomp.lib"
 fi
 
 echo "== Manifest part and SHA256SUMS"

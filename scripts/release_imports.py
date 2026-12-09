@@ -6,22 +6,23 @@
     dumpbin /dependents tona-server.exe | python3 -I scripts/release_imports.py tona-server.exe
 
 Every DLL the program imports (also delay-loaded) must be a Windows system DLL, nvcuda.dll (the NVIDIA display
-driver) or vcomp140.dll (OpenMP of the Visual C++ Redistributable, which `tona.exe` installs from Microsoft when it
-is missing: installer/core/vcredist.h). Anything else would be a file the release does not ship, and the program
-would not start on a clean Windows: the build fails. A DLL the release ships next to the programs is listed in
-RELEASE_DLLS, the one place of the hook (docs/maintain/release.md, "Windows runtime files"); it is empty.
+driver), amdhip64_7.dll (the AMD Radeon display driver HIP 7.x runtime), or vcomp140.dll (OpenMP of the Visual C++
+Redistributable, which `tona.exe` installs from Microsoft when it is missing: installer/core/win/vcredist.h). Anything
+else would be a file the release does not ship, and the program would not start on a clean Windows: the build fails. A
+DLL the release ships next to the programs is listed in RELEASE_DLLS, the one place of the hook
+(docs/maintain/release.md, "Windows runtime files"); it is empty.
 """
 
 import re
 import sys
 
 # DLLs the release ships next to the programs (the file names as dumpbin prints them, lower case). Nothing from
-# NVIDIA or Microsoft's Visual C++ runtime ships; a name goes here only after the licence is cleared
+# NVIDIA, AMD, or Microsoft's Visual C++ runtime ships; a name goes here only after the license is cleared
 # (docs/contribute/licenses.md).
 RELEASE_DLLS: frozenset[str] = frozenset()
 
-# Not part of Windows itself, but present where Tona can run (driver) or installed by tona (VC++ Redistributable)
-EXTERNAL_OK = frozenset({"nvcuda.dll", "vcomp140.dll"})
+# Not part of Windows itself, but present where Tona can run (GPU display driver) or installed by tona (VC++ Redist)
+EXTERNAL_OK = frozenset({"nvcuda.dll", "amdhip64_7.dll", "vcomp140.dll"})
 
 # The system DLLs the programs may use. api-ms-win-* and ext-ms-win-* are API sets of Windows.
 SYSTEM_DLLS = frozenset(
@@ -47,27 +48,37 @@ def imported_dlls(dumpbin_output: str) -> list[str]:
     return seen
 
 
-def is_allowed(name: str) -> bool:
+def is_allowed(name: str, extra: frozenset[str] = frozenset()) -> bool:
     return (
         name in SYSTEM_DLLS
         or name in EXTERNAL_OK
         or name in RELEASE_DLLS
+        or name in extra
         or name.startswith(("api-ms-win-", "ext-ms-win-"))
     )
 
 
-def refused(dumpbin_output: str) -> list[str]:
-    return [name for name in imported_dlls(dumpbin_output) if not is_allowed(name)]
+def refused(dumpbin_output: str, extra: frozenset[str] = frozenset()) -> list[str]:
+    return [name for name in imported_dlls(dumpbin_output) if not is_allowed(name, extra)]
 
 
 def main(argv: list[str]) -> int:
-    program = argv[1] if len(argv) > 1 else "the program"
+    program = "the program"
+    extra: set[str] = set()
+    i = 1
+    while i < len(argv):
+        if argv[i] == "--allow-dll" and i + 1 < len(argv):
+            extra.add(argv[i + 1].lower())
+            i += 2
+        else:
+            program = argv[i]
+            i += 1
     text = sys.stdin.read()
     names = imported_dlls(text)
     if not names:
         print(f"release_imports: no DLL found in the dumpbin output for {program}", file=sys.stderr)
         return 1
-    bad = refused(text)
+    bad = refused(text, frozenset(extra))
     if bad:
         print(f"release_imports: {program} imports files the release does not ship: {', '.join(bad)}", file=sys.stderr)
         return 1
