@@ -164,6 +164,7 @@ static __global__ void k_gd_attn_decode_s1(AttnDecArgs a) {
         if (tid == 0) sm[0] = sm[0] + sm[1] + sm[2] + sm[3];
         __syncthreads();
         const float sc = sm[0];
+        __syncthreads();
         const float nm = fmaxf(m, sc);
         const float al = (m == -INFINITY) ? 0.0f : expf(m - nm);
         const float pw = expf(sc - nm);

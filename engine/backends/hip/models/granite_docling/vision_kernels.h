@@ -148,6 +148,7 @@ __global__ void __launch_bounds__(256) k_gd_vit_layernorm(VitLnArgs a) {
     }
     __syncthreads();
     const float mean = sm[0];
+    __syncthreads();
     float v = 0.0f;
     for (int i = tid; i < a.d; i += 256) {
         const float df = xr[i] - mean;
@@ -184,6 +185,7 @@ __global__ void __launch_bounds__(128) k_gd_vit_mha(VitMhaArgs a) {
         if (tid == 0) sm[0] = sm[0] + sm[1] + sm[2] + sm[3];
         __syncthreads();
         const float s = sm[0];
+        __syncthreads();
         const float mn = fmaxf(m, s);
         const float al = l > 0.0f ? expf(m - mn) : 0.0f;
         const float p = expf(s - mn);
@@ -241,6 +243,7 @@ __global__ void __launch_bounds__(256)
     }
     __syncthreads();
     const float max_v = sm[0];
+    __syncthreads();
     float sum = 0.0f;
     for (int i = tid; i < n_tok; i += 256) sum += expf(att_logits[i] - max_v);
     for (int o = 16; o > 0; o >>= 1) sum += __shfl_xor(sum, o, 32);
