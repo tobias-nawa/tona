@@ -16,7 +16,7 @@ from pathlib import Path
 from common import repo_root, report, tracked_files
 
 # Vendored and quoted third-party text: not ours, so not scanned.
-THIRD_PARTY = ("engine/third_party/", "licenses/", "bench/corpus/")
+THIRD_PARTY = ("engine/third_party/", "release/licenses/", "bench/corpus/")
 # Inputs that tests make up (German strings): never real data.
 TEST_PATHS = ("engine/testing/", "installer/tests/", "tools/tests/")
 TEST_DIR = re.compile(r"^engine/(?:.+/)?tests/")  # the tests next to every engine module

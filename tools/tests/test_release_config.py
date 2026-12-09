@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 MAX_LABEL_DESCRIPTION = 100
-MAX_LABELS = 16
+MAX_LABELS = 17
 
 MACOS_SIGNING_SECRETS = (
     "APPLE_CERT_P12_BASE64",

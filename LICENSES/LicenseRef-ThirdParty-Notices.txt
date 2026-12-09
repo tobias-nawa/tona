@@ -1,5 +1,5 @@
-Third-party licence notice archives under licenses/ reproduce the verbatim
+Third-party licence notice archives under release/licenses/ reproduce the verbatim
 licences and copyright notices of third-party runtimes and libraries shipped
 with Tona releases (ROCm, LLVM, OpenSSL, Go standard library and Go modules).
-Each file in licenses/ states the exact upstream licence(s) and source URL(s)
+Each file in release/licenses/ states the exact upstream licence(s) and source URL(s)
 for every component it covers.

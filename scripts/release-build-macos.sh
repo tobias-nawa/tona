@@ -193,16 +193,16 @@ own=$p-tona-LICENSES.txt
     for f in \
         "$src"/engine/third_party/LICENSE-* \
         "$src"/app/web/fonts/OFL-*.txt \
-        "$src/licenses/go-app-LICENSES.txt" \
-        "$src/licenses/pdfium-LICENSES.txt" \
-        "$src/licenses/transcribe-LICENSE.txt"; do
+        "$src/release/licenses/go-app-LICENSES.txt" \
+        "$src/release/licenses/pdfium-LICENSES.txt" \
+        "$src/release/licenses/transcribe-LICENSE.txt"; do
         printf '\n==== %s ====\n\n' "${f#"$src"/}"
         cat "$f"
     done
-    printf '\n==== libomp.dylib (LLVM OpenMP runtime, from Homebrew libomp): licenses/llvm-LICENSE.TXT ====\n\n'
-    cat "$src/licenses/llvm-LICENSE.TXT"
-    printf '\n==== OpenSSL 3 (statically linked into tona): licenses/openssl-LICENSE.txt ====\n\n'
-    cat "$src/licenses/openssl-LICENSE.txt"
+    printf '\n==== libomp.dylib (LLVM OpenMP runtime, from Homebrew libomp): release/licenses/llvm-LICENSE.TXT ====\n\n'
+    cat "$src/release/licenses/llvm-LICENSE.TXT"
+    printf '\n==== OpenSSL 3 (statically linked into tona): release/licenses/openssl-LICENSE.txt ====\n\n'
+    cat "$src/release/licenses/openssl-LICENSE.txt"
 } >"$out/$own"
 chmod 0644 "$out/$own"
 specs+=("--file" "$own:bin/tona-LICENSES.txt:0644:macos-arm64")

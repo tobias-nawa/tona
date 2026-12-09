@@ -127,14 +127,14 @@ write_licenses() { # PLATFORM OUTFILE
         for f in \
             "$src"/engine/third_party/LICENSE-* \
             "$src"/app/web/fonts/OFL-*.txt \
-            "$src/licenses/go-app-LICENSES.txt" \
-            "$src/licenses/pdfium-LICENSES.txt" \
-            "$src/licenses/transcribe-LICENSE.txt"; do
+            "$src/release/licenses/go-app-LICENSES.txt" \
+            "$src/release/licenses/pdfium-LICENSES.txt" \
+            "$src/release/licenses/transcribe-LICENSE.txt"; do
             printf '\n==== %s ====\n\n' "${f#"$src"/}"
             cat "$f"
         done
-        printf '\n==== OpenSSL 3 (statically linked into tona.exe): licenses/openssl-LICENSE.txt ====\n\n'
-        cat "$src/licenses/openssl-LICENSE.txt"
+        printf '\n==== OpenSSL 3 (statically linked into tona.exe): release/licenses/openssl-LICENSE.txt ====\n\n'
+        cat "$src/release/licenses/openssl-LICENSE.txt"
         if [ "$p" = windows-x86_64-cuda ]; then
             printf '\n==== NVIDIA CUDA runtime ====\n\n'
             printf '%s\n' "Copyright (c) NVIDIA Corporation." \

@@ -190,6 +190,13 @@ repos:
         files: ^(engine|installer)/
         pass_filenames: false
 
+      - id: case-collisions
+        name: no case-insensitive path collisions (macOS APFS / Windows NTFS)
+        language: python
+        entry: python tools/gates/case_collisions.py
+        pass_filenames: false
+        always_run: true
+
       - id: spdx
         name: Copyright and SPDX-License-Identifier headers on first-party sources
         language: python

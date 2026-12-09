@@ -1,6 +1,6 @@
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
-"""licenses/ and all four release-build scripts: what every platform's LICENSES.txt must contain."""
+"""release/licenses/ and all four release-build scripts: what every platform's LICENSES.txt must contain."""
 
 import hashlib
 import re
@@ -8,7 +8,7 @@ import re
 import pytest
 from conftest import ROOT
 
-LICENSES = ROOT / "licenses"
+LICENSES = ROOT / "release/licenses"
 # Vendored in the order release-build.sh concatenates them (after overview.txt)
 VENDORED = ["llvm-LICENSE.TXT", "llvm-third-party.txt", "rocm-extra.txt", "rocm-sysdeps.txt"]
 SCRIPT = (ROOT / "scripts/release-build.sh").read_text(encoding="utf-8")
@@ -103,16 +103,16 @@ def test_every_excerpt_names_source_and_pin():
 def test_overview_names_every_vendored_file():
     overview = (LICENSES / "overview.txt").read_text(encoding="utf-8")
     for name in VENDORED[:-1]:
-        assert f"licenses/{name}" in overview
-    assert "licenses/rocm-sysdeps.txt" in overview
+        assert f"release/licenses/{name}" in overview
+    assert "release/licenses/rocm-sysdeps.txt" in overview
     assert "libomp.so" in overview and "libgomp.so.1" in overview
 
 
 def test_script_uses_vendored_files_and_not_the_wheel_notices():
     section = SCRIPT.split("license=rocm-")[1].split("chmod")[0]
     for name in VENDORED:
-        assert f"licenses/{name}" in section
-    assert '"$src/licenses/overview.txt"' in section
+        assert f"release/licenses/{name}" in section
+    assert '"$src/release/licenses/overview.txt"' in section
     assert "NOTICES.txt" not in section
     assert "llvm/Support/LICENSE.TXT" not in section
     assert "curl" not in SCRIPT
@@ -124,13 +124,13 @@ def test_all_four_release_scripts_ship_complete_tona_licenses(rel_path):
     assert '"$src/LICENSE"' in text
     assert '"$src"/engine/third_party/LICENSE-*' in text
     assert '"$src"/app/web/fonts/OFL-*.txt' in text
-    assert '"$src/licenses/go-app-LICENSES.txt"' in text
-    assert '"$src/licenses/pdfium-LICENSES.txt"' in text
-    assert '"$src/licenses/transcribe-LICENSE.txt"' in text
+    assert '"$src/release/licenses/go-app-LICENSES.txt"' in text
+    assert '"$src/release/licenses/pdfium-LICENSES.txt"' in text
+    assert '"$src/release/licenses/transcribe-LICENSE.txt"' in text
     if "macos" in rel_path or "windows" in rel_path:
-        assert '"$src/licenses/openssl-LICENSE.txt"' in text
+        assert '"$src/release/licenses/openssl-LICENSE.txt"' in text
     if "macos" in rel_path:
-        assert '"$src/licenses/llvm-LICENSE.TXT"' in text
+        assert '"$src/release/licenses/llvm-LICENSE.TXT"' in text
     if "cuda" in rel_path or "windows" in rel_path:
         assert "Copyright (c) NVIDIA Corporation." in text
 
@@ -196,8 +196,8 @@ def test_install_local_assembles_complete_licenses():
         '"$repo/LICENSE"',
         '"$repo"/engine/third_party/LICENSE-*',
         '"$repo"/app/web/fonts/OFL-*.txt',
-        '"$repo/licenses/go-app-LICENSES.txt"',
-        '"$repo/licenses/pdfium-LICENSES.txt"',
-        '"$repo/licenses/transcribe-LICENSE.txt"',
+        '"$repo/release/licenses/go-app-LICENSES.txt"',
+        '"$repo/release/licenses/pdfium-LICENSES.txt"',
+        '"$repo/release/licenses/transcribe-LICENSE.txt"',
     ):
         assert marker in text, f"install-local.sh missing license source {marker!r}"

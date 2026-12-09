@@ -26,8 +26,8 @@ line):
 - `pr-bot.yml`: keeps one comment per pull request (text gates, needed checks, welcome); it is a script with fixed
   text, not a model ([github.md](../contribute/github.md)).
 
-Labels (`.github/labels.tsv`, at most 16): `accepted`, `needs-info`, `needs-repro`, `confirmed`, `cannot-repro`,
-`owner-needed`, `help-wanted`, `wontfix`, `orphaned`, `bug`, `backend`, `docs`, `model`, `feature`, `author-verified`,
+Labels (`.github/labels.tsv`, at most 17): `accepted`, `needs-info`, `needs-repro`, `confirmed`, `cannot-repro`,
+`owner-needed`, `help-wanted`, `wontfix`, `orphaned`, `bug`, `security`, `backend`, `docs`, `model`, `feature`, `author-verified`,
 `author-unverified`, plus one label per accepted backend. The two author labels are set by
 the bot, not by hand. The next step of an issue is exactly one of `needs-info`, `needs-repro`, `confirmed`,
 `owner-needed`, `wontfix`, `help-wanted`. Replies S1 to S7 are at the end.

@@ -16,7 +16,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-SKIP_DIRS = ("research/", "data/", "engine/third_party/", "licenses/", "release/")
+SKIP_DIRS = ("research/", "data/", "engine/third_party/", "release/")
 MAX_FILE_BYTES = 400_000
 
 
