@@ -48,8 +48,11 @@ def _check_contrast(page, label: str, shot_name: str = "") -> None:
 
 
 def _set_color_scheme(page, scheme: str) -> None:
-    page.emulate_media(color_scheme=scheme)
-    page.evaluate("() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))")
+    page.emulate_media(color_scheme=scheme, reduced_motion="reduce")
+    page.evaluate(
+        "() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {})))"
+        ".then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))"
+    )
 
 
 def _check_light_dark(page, env, prefix: str, shot_prefix: str = "") -> None:
