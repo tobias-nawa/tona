@@ -1,6 +1,6 @@
 # Google Play and F-Droid submission kit
 
-Store listing text, Google Play Data Safety answers, and App Access review instructions for Tona on Android (`dev.tona.mobile`).
+Store listing text, Google Play Data Safety answers, and App Access review instructions for Tona on Android (`com.tobiasnawa.tona.mobile`).
 
 Release procedure: [docs/maintain/mobile-stores.md](../../docs/maintain/mobile-stores.md). Fastlane and F-Droid localized files (`en-US` and `de-DE`) live in `mobile/android/fastlane/metadata/android/`.
 

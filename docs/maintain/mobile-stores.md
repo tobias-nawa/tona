@@ -34,15 +34,15 @@ Register these identifiers in the Apple Developer Portal under your team account
 
 | Identifier type | Value | Purpose |
 |---|---|---|
-| App Group | `group.dev.tona.mobile` | Shared container between `TonaApp` and `TonaShareExtension` |
-| App ID (main app) | `dev.tona.mobile` | Main iOS/iPadOS application; enable the App Groups capability and attach `group.dev.tona.mobile` |
-| App ID (Share Extension) | `dev.tona.mobile.share` | iOS Share Sheet target; enable the App Groups capability and attach `group.dev.tona.mobile` |
+| App Group | `group.com.tobiasnawa.tona.mobile` | Shared container between `TonaApp` and `TonaShareExtension` |
+| App ID (main app) | `com.tobiasnawa.tona.mobile` | Main iOS/iPadOS application; enable the App Groups capability and attach `group.com.tobiasnawa.tona.mobile` |
+| App ID (Share Extension) | `com.tobiasnawa.tona.mobile.share` | iOS Share Sheet target; enable the App Groups capability and attach `group.com.tobiasnawa.tona.mobile` |
 
-Confirm `mobile/ios/project.yml` and both `.entitlements` files match `dev.tona.mobile`, `dev.tona.mobile.share`, and `group.dev.tona.mobile` before archiving.
+Confirm `mobile/ios/project.yml` and both `.entitlements` files match `com.tobiasnawa.tona.mobile`, `com.tobiasnawa.tona.mobile.share`, and `group.com.tobiasnawa.tona.mobile` before archiving.
 
 ### 2. App Store Connect record (one-time setup)
 
-1. In App Store Connect, create a new iOS app bound to Bundle ID `dev.tona.mobile`, SKU `tona-mobile`, primary language English (U.S.), and add German (`de-DE`) as a secondary localization.
+1. In App Store Connect, create a new iOS app bound to Bundle ID `com.tobiasnawa.tona.mobile`, SKU `tona-mobile`, primary language English (U.S.), and add German (`de-DE`) as a secondary localization.
 2. Fill App Information, App Privacy ("Data Not Collected"), Pricing ("Free"), and App Review Notes from [mobile/store/app-store-listing.md](../../mobile/store/app-store-listing.md).
 3. Set the Privacy Policy URL to `https://github.com/tobias-nawa/tona/blob/main/PRIVACY.md`.
 4. Generate an App Store Connect API key (`.p8`) with the App Manager role for headless CLI uploads. Keep the `.p8` file outside the repository with `chmod 600`.
@@ -100,7 +100,7 @@ Never commit `.p12`, `.jks`, or keystore passwords to git. Export the public cer
 
 ### 2. Play Console setup (one-time setup)
 
-1. Create the app in Google Play Console with package name `dev.tona.mobile`, default language English (United States), free distribution, no ads.
+1. Create the app in Google Play Console with package name `com.tobiasnawa.tona.mobile`, default language English (United States), free distribution, no ads.
 2. Enable Play App Signing so Google manages the distribution key while you retain the upload key.
 3. Fill Store Listing (`en-US` and `de-DE`), Privacy Policy URL (`https://github.com/tobias-nawa/tona/blob/main/PRIVACY.md`), App Access ("Try offline demo"), and Data Safety ("No data collected, no data shared") from [mobile/store/play-store-listing.md](../../mobile/store/play-store-listing.md).
 4. Complete the Content Rating (IARC), Target Audience (18+ or 13+, not designed for children), News/Health/Financial declarations ("No"), and Government Apps ("No").

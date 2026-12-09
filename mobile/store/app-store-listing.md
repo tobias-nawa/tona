@@ -1,6 +1,6 @@
 # Apple App Store submission kit
 
-Store listing text, Privacy Nutrition Label answers, Export Compliance declarations, and App Review notes for Tona on iOS and iPadOS (`dev.tona.mobile`).
+Store listing text, Privacy Nutrition Label answers, Export Compliance declarations, and App Review notes for Tona on iOS and iPadOS (`com.tobiasnawa.tona.mobile`).
 
 Release procedure: [docs/maintain/mobile-stores.md](../../docs/maintain/mobile-stores.md).
 
