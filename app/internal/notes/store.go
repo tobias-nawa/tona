@@ -314,7 +314,7 @@ func (s *Store) page(segs []string) (Page, error) {
 		}
 	}
 	pg.Rev = rev(pg.Text)
-	pg.Scope = s.effectiveScopeLocked(pg.Path, pg.Text)
+	pg.Scope = s.effectiveScopeLocked(pg.Path, segs, pg.Text)
 	pg.Links = s.linkInfo(segs, pg.Text)
 	pg.Backlinks = s.backlinks(pg.Path, pg.Scope == ScopeLocal)
 	pg.Edit = s.editOf(pg.Path)

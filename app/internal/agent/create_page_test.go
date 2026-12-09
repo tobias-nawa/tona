@@ -74,6 +74,7 @@ func TestCreatePageRejectsTraversalInvalidChildAndLocalParents(t *testing.T) {
 		{"case variant of sidecar local parent", `{"parent":"privatesidecar/Sub","name":"Child","text":"x"}`},
 		{"frontmatter local parent", `{"parent":"PrivateFront","name":"Child","text":"x"}`},
 		{"nested under frontmatter local parent", `{"parent":"PrivateFront/Sub","name":"Child","text":"x"}`},
+		{"case variant of frontmatter local parent", `{"parent":"privatefront/Sub","name":"Child","text":"x"}`},
 	}
 	for _, tc := range blocked {
 		if res := c.Call("create_page", tc.args); !res.Failed {
@@ -83,6 +84,20 @@ func TestCreatePageRejectsTraversalInvalidChildAndLocalParents(t *testing.T) {
 	for _, forbidden := range []string{"ShouldNotExist", "Safe", "PrivateSidecar/Sub", "PrivateFront/Sub"} {
 		if _, err := store.Page(forbidden); err == nil {
 			t.Errorf("blocked create_page left stray page %q behind", forbidden)
+		}
+	}
+
+	// Case-variant read/write/rename/delete against local notes and parent subtrees must also be blocked.
+	env := &Env{Notes: store, Actor: notes.Actor{By: "model", Label: "Test"}}
+	for _, tc := range []struct{ tool, args string }{
+		{"read_page", `{"path":"privatesidecar"}`},
+		{"write_page", `{"path":"privatesidecar","text":"overwrite"}`},
+		{"append_to_page", `{"path":"privatefront","text":"extra"}`},
+		{"rename_page", `{"path":"privatesidecar","name":"Public"}`},
+		{"delete_page", `{"path":"privatefront"}`},
+	} {
+		if res := env.Call(tc.tool, tc.args); !res.Failed {
+			t.Errorf("case-variant %s(%s) must be blocked: %+v", tc.tool, tc.args, res)
 		}
 	}
 }
