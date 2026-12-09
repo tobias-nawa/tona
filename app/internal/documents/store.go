@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/tobias-nawa/tona/app/internal/migrate"
 	"github.com/tobias-nawa/tona/app/internal/parseclient"
 	_ "modernc.org/sqlite" // pure-Go SQLite driver already pinned in app/go.mod
 )
@@ -197,13 +198,9 @@ func Open(root string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schemaSQL); err != nil {
+	if err := migrate.Run(db, dbPath, schemaSteps()); err != nil {
 		_ = db.Close()
-		return nil, fmt.Errorf("init documents schema: %w", err)
-	}
-	if err := ensureDocumentColumns(db); err != nil {
-		_ = db.Close()
-		return nil, fmt.Errorf("upgrade documents schema: %w", err)
+		return nil, fmt.Errorf("migrate documents schema: %w", err)
 	}
 	chmodOwnerOnlyDB(dbPath)
 	return &Store{root: abs, db: db}, nil

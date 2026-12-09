@@ -148,7 +148,7 @@ func (c *Canvas) Tools() []engine.Tool {
 			obj(str("query", "Optional substring filter."))),
 		tool("read_source", "Read the extracted text of a source by id.", obj(idProp, "id")),
 	}
-	list = append(list, calculateTool(), clockTool())
+	list = append(list, calculateTool(), currentTimeTool(), clockTool())
 	list = append(list, chartTools()...)
 	if c.Documents != nil {
 		list = append(list, queryDocumentsTool())
@@ -208,6 +208,8 @@ func (c *Canvas) callSpecial(name, raw string) (Result, bool) {
 		return c.createChart(raw), true
 	case "update_chart":
 		return c.updateChart(raw), true
+	case "get_current_time":
+		return c.callCurrentTime(), true
 	case "add_clock_widget":
 		return c.addClock(raw), true
 	case "list_pages", "search_notes", "read_page", "create_page", "write_page", "append_to_page":
@@ -470,7 +472,7 @@ func chatSystemAt(now time.Time) string {
 	}
 	var b strings.Builder
 	b.WriteString("You are tona, a local assistant. Always reply in the user's language. ")
-	fmt.Fprintf(&b, "Current date: %s (%s). ", now.Format("2006-01-02"), tz)
+	fmt.Fprintf(&b, "Current date: %s (%s). ", now.Format("Monday, 2006-01-02"), tz)
 	b.WriteString("If you do not know, a tool returns no data, or a request lacks a required detail (such as location or timeframe), say so or ask briefly instead of guessing. ")
 	b.WriteString("Keep conversation, short answers, and code snippets in chat unless asked to place them on the canvas. ")
 	b.WriteString("Use the canvas for results to keep, view, or export: structured text, tables, charts, transcripts, key points, or media from Sources. ")

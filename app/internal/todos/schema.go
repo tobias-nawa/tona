@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/tobias-nawa/tona/app/internal/documents"
+	"github.com/tobias-nawa/tona/app/internal/migrate"
 	"github.com/tobias-nawa/tona/app/internal/notes"
 
 	_ "modernc.org/sqlite" // registers the sqlite driver
@@ -199,12 +200,25 @@ func Open(path string) (*Store, error) {
 		return nil, fmt.Errorf("todos database: %w", err)
 	}
 	db.SetMaxOpenConns(4)
-	if _, err := db.Exec(ddl); err != nil {
+	if err := migrate.Run(db, path, schemaSteps()); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("todos schema: %w", err)
 	}
 	chmodOwnerOnlyDB(path)
 	return &Store{db: db, now: func() time.Time { return time.Now().UTC() }}, nil
+}
+
+func schemaSteps() []migrate.Step {
+	return []migrate.Step{
+		{
+			Version: 1,
+			Name:    "initial_todos_schema",
+			Up: func(tx *sql.Tx) error {
+				_, err := tx.Exec(ddl)
+				return err
+			},
+		},
+	}
 }
 
 // SetSources wires optional Notes and Documents stores for live workspace aggregation and 2-way note sync.

@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -61,8 +62,11 @@ func TestAddListAndTextVersion(t *testing.T) {
 	if b.String() != "%PDF-1.7 binary" || src.Size != 15 {
 		t.Errorf("original: %q %+v", b.String(), src)
 	}
-	info, _ := os.Stat(filepath.Join(dir, md.ID, "original"))
-	if info.Mode().Perm() != 0o600 {
+	info, err := os.Stat(filepath.Join(dir, md.ID, "original"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Errorf("mode %v", info.Mode())
 	}
 	if all, _ := s.List(Filter{}); len(all) != 2 {

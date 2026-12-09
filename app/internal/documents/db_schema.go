@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/tobias-nawa/tona/app/internal/migrate"
 )
 
 const schemaSQL = `
@@ -164,9 +166,24 @@ CREATE TABLE IF NOT EXISTS document_reorg_batches (
 );
 `
 
+func schemaSteps() []migrate.Step {
+	return []migrate.Step{
+		{
+			Version: 1,
+			Name:    "initial_documents_schema",
+			Up: func(tx *sql.Tx) error {
+				if _, err := tx.Exec(schemaSQL); err != nil {
+					return err
+				}
+				return ensureDocumentColumns(tx)
+			},
+		},
+	}
+}
+
 // ensureDocumentColumns safely upgrades existing documents.db files created before newer releases.
-func ensureDocumentColumns(db *sql.DB) error {
-	if err := ensureTableColumns(db, "documents", [][2]string{
+func ensureDocumentColumns(tx *sql.Tx) error {
+	if err := migrate.EnsureColumns(tx, "documents", [][2]string{
 		{"folder", "TEXT NOT NULL DEFAULT ''"},
 		{"summary", "TEXT NOT NULL DEFAULT ''"},
 		{"deadline_calc", "TEXT NOT NULL DEFAULT ''"},
@@ -190,39 +207,13 @@ func ensureDocumentColumns(db *sql.DB) error {
 	}); err != nil {
 		return err
 	}
-	if err := ensureTableColumns(db, "document_rules", [][2]string{
+	if err := migrate.EnsureColumns(tx, "document_rules", [][2]string{
 		{"set_folder", "TEXT NOT NULL DEFAULT ''"},
 	}); err != nil {
 		return err
 	}
-	_, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_documents_folder ON documents(folder)`)
+	_, err := tx.Exec(`CREATE INDEX IF NOT EXISTS idx_documents_folder ON documents(folder)`)
 	return err
-}
-
-func ensureTableColumns(db *sql.DB, table string, extras [][2]string) error {
-	have := map[string]bool{}
-	rows, err := db.Query(`PRAGMA table_info(` + table + `)`)
-	if err != nil {
-		return err
-	}
-	for rows.Next() {
-		var cid int
-		var name, ctype string
-		var notnull, pk int
-		var dflt sql.NullString
-		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err == nil {
-			have[name] = true
-		}
-	}
-	_ = rows.Close()
-	for _, col := range extras {
-		if !have[col[0]] {
-			if _, err := db.Exec(`ALTER TABLE ` + table + ` ADD COLUMN ` + col[0] + ` ` + col[1]); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
 }
 
 func (s *Store) insertDoc(d Document) error {

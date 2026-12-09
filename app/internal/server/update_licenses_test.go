@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -155,12 +156,24 @@ func TestUpdateStatusHardeningChecksSemverAndStatePath(t *testing.T) {
 	if st := readUpdateStatus(bigState, "1.0.0"); st.Available {
 		t.Fatalf("oversized state.json should not report available: %+v", st)
 	}
-	// defaultStateFilePath honors TONA_INSTALL_DIR and XDG_DATA_HOME consistently.
+	assertDefaultStateFilePath(t, dir)
+}
+
+func assertDefaultStateFilePath(t *testing.T, dir string) {
+	t.Helper()
+	// defaultStateFilePath honors TONA_INSTALL_DIR and the platform data directory consistently.
 	t.Setenv("TONA_INSTALL_DIR", filepath.Join(dir, "install"))
 	if got := defaultStateFilePath(); got != filepath.Join(dir, "install", "state.json") {
 		t.Fatalf("TONA_INSTALL_DIR ignored: %q", got)
 	}
 	t.Setenv("TONA_INSTALL_DIR", "")
+	if runtime.GOOS == "windows" {
+		t.Setenv("LOCALAPPDATA", filepath.Join(dir, "localappdata"))
+		if got := defaultStateFilePath(); got != filepath.Join(dir, "localappdata", "tona", "state.json") {
+			t.Fatalf("LOCALAPPDATA ignored: %q", got)
+		}
+		return
+	}
 	t.Setenv("XDG_DATA_HOME", filepath.Join(dir, "xdg"))
 	if got := defaultStateFilePath(); got != filepath.Join(dir, "xdg", "tona", "state.json") {
 		t.Fatalf("XDG_DATA_HOME ignored: %q", got)

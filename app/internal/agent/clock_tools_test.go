@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -82,6 +83,39 @@ func TestAddClockWidgetStopwatchAndAlarmTools(t *testing.T) {
 	wantAlarm := time.Date(2026, 12, 8, 16, 30, 0, 0, fixed.Location()).UnixMilli()
 	if al == nil || !al.Running || al.AlarmTime != "16:30" || al.TargetAt != wantAlarm {
 		t.Errorf("alarm mismatch: %+v", al)
+	}
+}
+
+func TestGetCurrentTimeTool(t *testing.T) {
+	loc := time.FixedZone("CET", 3600)
+	fixed := time.Date(2026, 12, 9, 14, 7, 26, 0, loc)
+	prevNow := nowFunc
+	nowFunc = func() time.Time { return fixed }
+	t.Cleanup(func() { nowFunc = prevNow })
+
+	c := &Canvas{}
+	res := c.Call("get_current_time", `{}`)
+	if res.Failed || res.Changed || res.NoteChanged {
+		t.Fatalf("get_current_time unexpected flags: %+v", res)
+	}
+	var got currentTimeOutput
+	if err := json.Unmarshal([]byte(res.Text), &got); err != nil {
+		t.Fatalf("unmarshal get_current_time output %q: %v", res.Text, err)
+	}
+	want := currentTimeOutput{
+		Time24h:   "14:07",
+		Time12h:   "2:07 PM",
+		TimeFull:  "14:07:26",
+		Weekday:   "Wednesday",
+		Date:      "2026-12-09",
+		Timezone:  "CET",
+		UTCOffset: "+01:00",
+	}
+	if got != want {
+		t.Fatalf("get_current_time = %+v, want %+v", got, want)
+	}
+	if !strings.Contains(res.Summary, "14:07") || !strings.Contains(res.Summary, "CET") {
+		t.Errorf("unexpected summary: %q", res.Summary)
 	}
 }
 
