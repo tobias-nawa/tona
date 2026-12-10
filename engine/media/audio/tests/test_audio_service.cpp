@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "media/audio/service.h"
+#include "models/audio/tests/mini_nemotron_diar_fixture.h"
 #include "models/audio/tests/mini_parakeet_fixture.h"
 #include "testing/test_support.h"
 
@@ -345,11 +346,37 @@ void test_native_audio_service_path() {
     EXPECT(ok.ok());
     EXPECT(!ok.value.text.empty() && !ok.value.words.empty() && !ok.value.segments.empty());
 
-    // Diarization returns clean unimplemented error in Phase 1 native path.
+    // Missing diarization model returns clean audio_model_missing error in native path.
     TranscribeRequest diar_req;
     diar_req.diarize = true;
     const auto d_err = svc.transcribe_bytes(wav, "clip.wav", diar_req);
-    EXPECT(!d_err.ok() && d_err.error.code == "native_diarize_unimplemented");
+    EXPECT(!d_err.ok() && d_err.error.kind == AudioErrorKind::ModelMissing &&
+           d_err.error.code == "audio_model_missing");
+
+    // Corrupt diarization GGUF returns clean native_diarize_load_failed error.
+    const fs::path bad_diar = tmp.path() / "corrupt-diar.gguf";
+    std::ofstream(bad_diar) << "not-a-gguf";
+    ServiceConfig bad_diar_cfg = cfg;
+    bad_diar_cfg.diarization_model_path = bad_diar.string();
+    AudioService bad_diar_svc(bad_diar_cfg);
+    const auto bd_res = bad_diar_svc.transcribe_bytes(wav, "clip.wav", diar_req);
+    EXPECT(!bd_res.ok() && bd_res.error.code == "native_diarize_load_failed");
+
+    // Wrong-role model in diarization slot returns clean native_diarize_failed error.
+    ServiceConfig wrong_role_cfg = cfg;
+    wrong_role_cfg.diarization_model_path = (ok_dir / "parakeet-mini.gguf").string();
+    AudioService wrong_role_svc(wrong_role_cfg);
+    const auto wr_res = wrong_role_svc.transcribe_bytes(wav, "clip.wav", diar_req);
+    EXPECT(!wr_res.ok() && wr_res.error.code == "native_diarize_failed");
+
+    // Valid native Parakeet + Nemotron-3-Diarization GGUF runs ASR + diarization + diarize_merge end-to-end.
+    const fs::path diar_dir = tmp.path() / "audio" / "nemotron-3-diarization";
+    fs::create_directories(diar_dir);
+    tona::models::audio::test::write_mini_nemotron_diar_gguf((diar_dir / "nemotron-diar-mini.gguf").string());
+    AudioService diar_svc(cfg);
+    const auto d_ok = diar_svc.transcribe_bytes(wav, "clip.wav", diar_req);
+    EXPECT(d_ok.ok() && !d_ok.value.segments.empty());
+    EXPECT(d_ok.value.segments.front().speaker == "SPEAKER_00");
 
     // Corrupt GGUF returns clean native_audio_load_failed error.
     TranscribeRequest bad_req;

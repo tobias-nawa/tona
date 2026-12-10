@@ -13,6 +13,7 @@
 #include "base/env.h"
 #include "gguf/gguf.h"
 #include "models/audio/cohere_v2/model.h"
+#include "models/audio/nemotron_diar/model.h"
 #include "models/audio/parakeet/model.h"
 
 namespace tona::models::audio {
@@ -94,6 +95,9 @@ std::unique_ptr<AudioModel> load_cpu_model(const std::string& gguf_path) {
     }
     if (arch == "cohere_v2") {
         return cohere_v2::load_cohere_v2_cpu(std::move(gguf));
+    }
+    if (arch == "nemotron3_diar") {
+        return nemotron_diar::load_nemotron_diar_cpu(std::move(gguf));
     }
     throw std::runtime_error("unsupported native audio GGUF architecture: " + arch);
 }

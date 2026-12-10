@@ -63,10 +63,12 @@ bool use_native_audio_backend() {
 
 class NativeAsrBackend final : public AudioBackend {
 public:
-    explicit NativeAsrBackend(std::unique_ptr<tona::models::audio::AudioModel> model) : model_(std::move(model)) {}
+    NativeAsrBackend(std::unique_ptr<tona::models::audio::AudioModel> model, std::string diar_path)
+        : model_(std::move(model)), diar_path_(std::move(diar_path)) {}
 
     AudioResult<TranscriptionResult> transcribe(const std::vector<float>& pcm16k,
                                                 const TranscribeRequest& req) override {
+        std::lock_guard lk(mu_);
         AudioResult<TranscriptionResult> res;
         try {
             tona::models::audio::AudioRunOptions opts;
@@ -94,15 +96,42 @@ public:
         return res;
     }
 
-    AudioResult<std::vector<SpeakerSpan>> diarize(const std::vector<float>&, int) override {
+    AudioResult<std::vector<SpeakerSpan>> diarize(const std::vector<float>& pcm16k, int max_speakers) override {
+        std::lock_guard lk(mu_);
         AudioResult<std::vector<SpeakerSpan>> res;
-        res.error = {AudioErrorKind::InferenceFailed, "native_diarize_unimplemented",
-                     "Native speaker diarization is not enabled yet"};
+        if (!diar_model_) {
+            std::error_code ec;
+            if (diar_path_.empty() || !fs::is_regular_file(diar_path_, ec)) {
+                res.error = {AudioErrorKind::ModelMissing, "audio_model_missing",
+                             "Audio diarization model not found. Install audio models via `tona setup`."};
+                return res;
+            }
+            try {
+                diar_model_ = tona::models::audio::load_cpu_model(diar_path_);
+            } catch (const std::exception& e) {
+                res.error = {AudioErrorKind::InferenceFailed, "native_diarize_load_failed", e.what()};
+                return res;
+            }
+        }
+        try {
+            tona::models::audio::AudioRunOptions opts;
+            opts.max_speakers = max_speakers;
+            const auto spans = diar_model_->diarize(pcm16k.data(), pcm16k.size(), opts);
+            res.value.reserve(spans.size());
+            for (const auto& sp : spans) {
+                res.value.push_back(SpeakerSpan{sp.speaker_id, sp.start_ms, sp.end_ms, sp.confidence});
+            }
+        } catch (const std::exception& e) {
+            res.error = {AudioErrorKind::InferenceFailed, "native_diarize_failed", e.what()};
+        }
         return res;
     }
 
 private:
+    std::mutex mu_;
     std::unique_ptr<tona::models::audio::AudioModel> model_;
+    std::string diar_path_;
+    std::unique_ptr<tona::models::audio::AudioModel> diar_model_;
 };
 
 }  // namespace
@@ -143,9 +172,12 @@ AudioService::AudioService(std::shared_ptr<AudioBackend> backend, ServiceConfig 
 
 AudioResult<std::shared_ptr<AudioBackend>> AudioService::create_backend_locked(const std::string& asr_path) {
     AudioResult<std::shared_ptr<AudioBackend>> res;
+    const std::string diar_path = !cfg_.diarization_model_path.empty()
+                                      ? cfg_.diarization_model_path
+                                      : resolve_audio_model_path(cfg_.diarization_model, cfg_.models_dir);
     if (use_native_audio_backend()) {
         try {
-            res.value = std::make_shared<NativeAsrBackend>(tona::models::audio::load_cpu_model(asr_path));
+            res.value = std::make_shared<NativeAsrBackend>(tona::models::audio::load_cpu_model(asr_path), diar_path);
         } catch (const std::exception& e) {
             res.error = {AudioErrorKind::InferenceFailed, "native_audio_load_failed", e.what()};
         }
@@ -157,9 +189,6 @@ AudioResult<std::shared_ptr<AudioBackend>> AudioService::create_backend_locked(c
         if (!res.ok()) return res;
         lib_ = std::move(lib);
     }
-    const std::string diar_path = !cfg_.diarization_model_path.empty()
-                                      ? cfg_.diarization_model_path
-                                      : resolve_audio_model_path(cfg_.diarization_model, cfg_.models_dir);
     res.value = make_transcribe_backend(lib_, asr_path, diar_path);
     return res;
 }
