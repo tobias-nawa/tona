@@ -100,4 +100,4 @@ Every HTTP response sets these headers before route handlers execute (`app/inter
 Client invariants across all three clients:
 
 - **Web (`app/web/`):** zero inline `<script>`, zero inline `style="..."`, zero `innerHTML`/`outerHTML`/`insertAdjacentHTML` sinks. Render all untrusted text and model replies with `document.createElement` and `textContent`.
-- **iOS (`mobile/ios/`) and Android (`mobile/android/`):** store session cookies only in iOS Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`) or Android Keystore (`EncryptedSharedPreferences`). Permit cleartext HTTP only on private LAN/loopback addresses; require HTTPS for public hosts. Always send `X-Tona-App: 1` and a matching `Origin` header on `/api/` calls.
+- **iOS (`mobile/ios/`) and Android (`mobile/android/`):** store session cookies only in iOS Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`) or Android Keystore (AES-256-GCM). Permit cleartext HTTP only on private LAN/loopback addresses; require HTTPS for public hosts. Always send `X-Tona-App: 1` and a matching `Origin` header on `/api/` calls.

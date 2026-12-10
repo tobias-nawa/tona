@@ -5,8 +5,11 @@ package dev.tona.mobile.data
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
 import java.util.Locale
 
 data class StoredSession(
@@ -19,74 +22,70 @@ data class StoredSession(
 )
 
 /**
- * Stores authentication sessions strictly in Android Keystore-backed [EncryptedSharedPreferences]
- * (TONA-2026-12-A2-006). If Android Keystore is unavailable, sessions stay strictly in memory and
- * are NEVER persisted to unencrypted SharedPreferences. Non-sensitive UI preferences live in a
- * separate private preferences file.
+ * Stores authentication sessions encrypted with Android Keystore AES-256-GCM
+ * (`TONA-2026-12-A2-006`). When Android Keystore is unavailable, sessions stay strictly in
+ * memory and are NEVER written to unencrypted `SharedPreferences`. Non-sensitive UI
+ * preferences live in a separate private preferences file.
  */
 class SessionStore internal constructor(
     private val securePrefs: SharedPreferences?,
     private val uiPrefs: SharedPreferences,
-    val keystoreUnavailable: Boolean = securePrefs == null,
+    private val cipher: SessionCipher? = null,
+    val keystoreUnavailable: Boolean = securePrefs == null || cipher == null,
 ) {
     @Volatile
     private var inMemorySession: StoredSession? = null
 
     constructor(context: Context) : this(
-        securePrefs = openEncryptedPrefs(context.applicationContext),
-        uiPrefs = context.applicationContext.getSharedPreferences(UI_PREFS_NAME, Context.MODE_PRIVATE),
+        appContext = context.applicationContext,
+        secure = openSecureStorage(context.applicationContext),
+    )
+
+    private constructor(
+        appContext: Context,
+        secure: Pair<SharedPreferences, SessionCipher>?,
+    ) : this(
+        securePrefs = secure?.first,
+        uiPrefs = appContext.getSharedPreferences(UI_PREFS_NAME, Context.MODE_PRIVATE),
+        cipher = secure?.second,
+        keystoreUnavailable = secure == null,
     )
 
     fun loadSession(): StoredSession? {
         inMemorySession?.let { return it }
         val prefs = securePrefs ?: return null
-        val baseUrl = prefs.getString(KEY_BASE_URL, null)?.takeIf { it.isNotBlank() } ?: return null
-        val cookie = prefs.getString(KEY_COOKIE, null).orEmpty()
-        val deviceToken = prefs.getString(KEY_DEVICE_TOKEN, null)?.takeIf { it.isNotBlank() }
-        if (cookie.isBlank() && deviceToken == null) return null
-        val deviceId = prefs.getString(KEY_DEVICE_ID, null)?.takeIf { it.isNotBlank() }
-        val name = prefs.getString(KEY_SERVER_NAME, null).orEmpty().ifBlank { "Local Server" }
-        val transport = prefs.getString(KEY_TRANSPORT, null).orEmpty().ifBlank {
-            if (baseUrl.startsWith("https://")) "HTTPS" else "LAN"
+        val activeCipher = cipher ?: return null
+        val envelope = readEnvelopeOrClear(prefs) ?: return null
+        val payload = activeCipher.decrypt(envelope, SESSION_AAD)
+        val session = payload?.let(::decodeSession)
+        if (session == null) {
+            // Corrupt ciphertext, key reset, or malformed JSON: wipe so the user cleanly re-pairs.
+            prefs.edit().remove(KEY_SESSION_BLOB).apply()
+            return null
         }
-        return StoredSession(
-            serverName = name,
-            baseUrl = baseUrl,
-            cookieHeader = cookie,
-            transport = transport,
-            deviceToken = deviceToken,
-            deviceId = deviceId,
-        )
+        inMemorySession = session
+        return session
     }
 
     /**
-     * Persists the session when Android Keystore is available; returns `false` if Keystore failed
-     * and the session could only be kept in memory.
+     * Encrypts and persists the session when Android Keystore is available; returns `false` if
+     * Keystore is unavailable or encryption fails, keeping the session in memory only.
      */
     fun saveSession(session: StoredSession): Boolean {
         inMemorySession = session
         val prefs = securePrefs ?: return false
+        val activeCipher = cipher ?: return false
+        val envelope = activeCipher.encrypt(encodeSession(session), SESSION_AAD) ?: return false
         prefs.edit()
-            .putString(KEY_SERVER_NAME, session.serverName)
-            .putString(KEY_BASE_URL, session.baseUrl)
-            .putString(KEY_COOKIE, session.cookieHeader)
-            .putString(KEY_TRANSPORT, session.transport)
-            .putString(KEY_DEVICE_TOKEN, session.deviceToken)
-            .putString(KEY_DEVICE_ID, session.deviceId)
+            .clear()
+            .putString(KEY_SESSION_BLOB, envelope)
             .apply()
         return true
     }
 
     fun clearSession() {
         inMemorySession = null
-        securePrefs?.edit()
-            ?.remove(KEY_SERVER_NAME)
-            ?.remove(KEY_BASE_URL)
-            ?.remove(KEY_COOKIE)
-            ?.remove(KEY_TRANSPORT)
-            ?.remove(KEY_DEVICE_TOKEN)
-            ?.remove(KEY_DEVICE_ID)
-            ?.apply()
+        securePrefs?.edit()?.clear()?.apply()
     }
 
     fun isBiometricEnabled(): Boolean = uiPrefs.getBoolean(KEY_BIOMETRIC, false)
@@ -114,9 +113,28 @@ class SessionStore internal constructor(
         uiPrefs.edit().putString(KEY_THEME, theme.id).apply()
     }
 
+    private fun readEnvelopeOrClear(prefs: SharedPreferences): String? {
+        val envelope = try {
+            prefs.getString(KEY_SESSION_BLOB, null)
+        } catch (_: ClassCastException) {
+            prefs.edit().clear().apply()
+            return null
+        }
+        if (envelope == null) {
+            // Clear unreadable legacy EncryptedSharedPreferences entries on upgrade.
+            if (prefs.all.isNotEmpty()) {
+                prefs.edit().clear().apply()
+            }
+            return null
+        }
+        return envelope
+    }
+
     companion object {
         private const val SECURE_PREFS_NAME = "tona_secure_session"
         private const val UI_PREFS_NAME = "tona_ui_prefs"
+        internal const val KEY_SESSION_BLOB = "session_v1"
+        internal const val SESSION_AAD = "dev.tona.mobile:tona_secure_session:session_v1"
         private const val KEY_SERVER_NAME = "server_name"
         private const val KEY_BASE_URL = "base_url"
         private const val KEY_COOKIE = "session_cookie"
@@ -127,32 +145,49 @@ class SessionStore internal constructor(
         private const val KEY_LANGUAGE = "language"
         private const val KEY_THEME = "theme"
 
-        private fun openEncryptedPrefs(appContext: Context): SharedPreferences? {
-            return try {
-                createEncryptedPrefs(appContext)
-            } catch (_: Exception) {
-                // Keystore key invalidation (e.g., backup restore): wipe corrupted store and retry once.
-                runCatching { appContext.deleteSharedPreferences(SECURE_PREFS_NAME) }
-                try {
-                    createEncryptedPrefs(appContext)
-                } catch (_: Exception) {
-                    // Fail closed: never fall back to plaintext storage for session cookies.
-                    null
-                }
-            }
+        private fun openSecureStorage(appContext: Context): Pair<SharedPreferences, SessionCipher>? {
+            val cipher = AesGcmSessionCipher.openAndroidKeystore(
+                onKeyReset = { appContext.deleteSharedPreferences(SECURE_PREFS_NAME) },
+            ) ?: return null
+            val prefs = runCatching {
+                appContext.getSharedPreferences(SECURE_PREFS_NAME, Context.MODE_PRIVATE)
+            }.getOrNull() ?: return null
+            return prefs to cipher
         }
 
-        private fun createEncryptedPrefs(appContext: Context): SharedPreferences {
-            val masterKey = MasterKey.Builder(appContext)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build()
-            return EncryptedSharedPreferences.create(
-                appContext,
-                SECURE_PREFS_NAME,
-                masterKey,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+        private fun encodeSession(session: StoredSession): String = buildJsonObject {
+            put(KEY_SERVER_NAME, session.serverName)
+            put(KEY_BASE_URL, session.baseUrl)
+            put(KEY_COOKIE, session.cookieHeader)
+            put(KEY_TRANSPORT, session.transport)
+            session.deviceToken?.let { put(KEY_DEVICE_TOKEN, it) }
+            session.deviceId?.let { put(KEY_DEVICE_ID, it) }
+        }.toString()
+
+        private fun decodeSession(payload: String): StoredSession? {
+            val obj = runCatching {
+                TonaJsonMappers.json.parseToJsonElement(payload).jsonObject
+            }.getOrNull() ?: return null
+            val baseUrl = obj.optionalString(KEY_BASE_URL)?.takeIf { it.isNotBlank() } ?: return null
+            val cookie = obj.optionalString(KEY_COOKIE).orEmpty()
+            val deviceToken = obj.optionalString(KEY_DEVICE_TOKEN)?.takeIf { it.isNotBlank() }
+            if (cookie.isBlank() && deviceToken == null) return null
+            val deviceId = obj.optionalString(KEY_DEVICE_ID)?.takeIf { it.isNotBlank() }
+            val name = obj.optionalString(KEY_SERVER_NAME).orEmpty().ifBlank { "Local Server" }
+            val transport = obj.optionalString(KEY_TRANSPORT).orEmpty().ifBlank {
+                if (baseUrl.startsWith("https://")) "HTTPS" else "LAN"
+            }
+            return StoredSession(
+                serverName = name,
+                baseUrl = baseUrl,
+                cookieHeader = cookie,
+                transport = transport,
+                deviceToken = deviceToken,
+                deviceId = deviceId,
             )
         }
+
+        private fun JsonObject.optionalString(key: String): String? =
+            (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
     }
 }

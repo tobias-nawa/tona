@@ -6,6 +6,7 @@ package dev.tona.mobile.security
 import android.content.SharedPreferences
 import androidx.biometric.BiometricManager
 import com.sun.net.httpserver.HttpServer
+import dev.tona.mobile.data.AesGcmSessionCipher
 import dev.tona.mobile.data.BiometricPolicy
 import dev.tona.mobile.data.PairingUrl
 import dev.tona.mobile.data.SessionStore
@@ -16,12 +17,16 @@ import dev.tona.mobile.data.TonaClient
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.net.InetSocketAddress
+import java.util.Base64
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
 
 class AndroidSecurityAuditTest {
 
@@ -75,11 +80,12 @@ class AndroidSecurityAuditTest {
         }
     }
 
-    // TONA-2026-12-A2-006: Fail closed when EncryptedSharedPreferences / Keystore is unavailable.
+    // TONA-2026-12-A2-006: Fail closed when Android Keystore is unavailable.
     @Test
     fun sessionStoreNeverPersistsCookieToPlaintextPrefsOnKeystoreFailure() {
+        val securePrefs = InMemorySharedPreferences()
         val uiPrefs = InMemorySharedPreferences()
-        val store = SessionStore(securePrefs = null, uiPrefs = uiPrefs, keystoreUnavailable = true)
+        val store = SessionStore(securePrefs = securePrefs, uiPrefs = uiPrefs, cipher = null)
 
         assertTrue(store.keystoreUnavailable)
         val persisted = store.saveSession(
@@ -87,12 +93,116 @@ class AndroidSecurityAuditTest {
         )
         assertFalse("saveSession must return false when Keystore is unavailable", persisted)
         assertEquals("tona_session=topsecret", store.loadSession()?.cookieHeader)
+        assertTrue("Secure prefs must remain empty without a cipher", securePrefs.all.isEmpty())
         assertTrue("Plaintext UI prefs must NEVER contain session_cookie", uiPrefs.all.isEmpty())
 
         // Simulating app restart with a fresh SessionStore instance: cookie is gone (in-memory only).
-        val restarted = SessionStore(securePrefs = null, uiPrefs = uiPrefs, keystoreUnavailable = true)
+        val restarted = SessionStore(securePrefs = securePrefs, uiPrefs = uiPrefs, cipher = null)
         assertNull(restarted.loadSession())
     }
+
+    @Test
+    fun aesGcmCipherRoundTripsAndUsesUniqueIvPerWrite() {
+        val cipher = AesGcmSessionCipher.forTestKey(newAes256Key())
+        val plaintext = """{"cookie":"tona_session=abc123","url":"https://tona.local"}"""
+        val aad = SessionStore.SESSION_AAD
+
+        val first = cipher.encrypt(plaintext, aad)
+        val second = cipher.encrypt(plaintext, aad)
+        assertNotNull(first)
+        assertNotNull(second)
+        assertTrue(first!!.startsWith(AesGcmSessionCipher.ENVELOPE_PREFIX))
+        assertTrue(second!!.startsWith(AesGcmSessionCipher.ENVELOPE_PREFIX))
+        assertNotEquals("Identical plaintext must produce distinct ciphertexts", first, second)
+
+        val iv1 = decodeEnvelopeBytes(first).copyOfRange(0, AesGcmSessionCipher.GCM_IV_BYTES)
+        val iv2 = decodeEnvelopeBytes(second).copyOfRange(0, AesGcmSessionCipher.GCM_IV_BYTES)
+        assertFalse("Each write must use a fresh 12-byte random IV", iv1.contentEquals(iv2))
+
+        assertEquals(plaintext, cipher.decrypt(first, aad))
+        assertEquals(plaintext, cipher.decrypt(second, aad))
+    }
+
+    @Test
+    fun aesGcmCipherRejectsTamperedIvCiphertextTagAndWrongAad() {
+        val cipher = AesGcmSessionCipher.forTestKey(newAes256Key())
+        val aad = SessionStore.SESSION_AAD
+        val envelope = cipher.encrypt("tona_session=topsecret", aad)!!
+        val raw = decodeEnvelopeBytes(envelope)
+
+        // Flip a bit in the 12-byte IV.
+        val badIv = raw.copyOf().also { it[0] = (it[0].toInt() xor 0x01).toByte() }
+        assertNull(cipher.decrypt(encodeEnvelopeBytes(badIv), aad))
+
+        // Flip a bit in the ciphertext body.
+        val badBody = raw.copyOf().also { it[AesGcmSessionCipher.GCM_IV_BYTES] = (it[AesGcmSessionCipher.GCM_IV_BYTES].toInt() xor 0x80).toByte() }
+        assertNull(cipher.decrypt(encodeEnvelopeBytes(badBody), aad))
+
+        // Flip a bit in the trailing 16-byte GCM tag.
+        val badTag = raw.copyOf().also { it[it.lastIndex] = (it[it.lastIndex].toInt() xor 0x01).toByte() }
+        assertNull(cipher.decrypt(encodeEnvelopeBytes(badTag), aad))
+
+        // Wrong AAD, wrong version prefix, truncated bytes, and invalid Base64 all fail closed.
+        assertNull(cipher.decrypt(envelope, "wrong_aad"))
+        assertNull(cipher.decrypt("v2:" + envelope.removePrefix("v1:"), aad))
+        assertNull(cipher.decrypt("v1:not-valid-base64!!!", aad))
+        assertNull(cipher.decrypt(encodeEnvelopeBytes(raw.copyOfRange(0, 10)), aad))
+    }
+
+    @Test
+    fun sessionStoreRecoversGracefullyFromTamperedCorruptAndLegacyPayloads() {
+        val securePrefs = InMemorySharedPreferences()
+        val uiPrefs = InMemorySharedPreferences()
+        val keyA = AesGcmSessionCipher.forTestKey(newAes256Key())
+        val session = StoredSession(
+            serverName = "Studio PC",
+            baseUrl = "https://tona.example.com",
+            cookieHeader = "tona_session=secret_cookie",
+            transport = "HTTPS",
+            deviceToken = "tona_dev_token_1",
+            deviceId = "dev-724",
+        )
+
+        val writer = SessionStore(securePrefs, uiPrefs, keyA)
+        assertTrue(writer.saveSession(session))
+        val stored = securePrefs.getString(SessionStore.KEY_SESSION_BLOB, null)!!
+        assertFalse(stored.contains("secret_cookie"))
+        assertFalse(stored.contains("tona_dev_token_1"))
+        assertFalse(stored.contains("tona.example.com"))
+
+        // Tamper stored ciphertext: loadSession returns null and clears invalid entry.
+        val tamperedRaw = decodeEnvelopeBytes(stored).also { it[it.lastIndex] = (it[it.lastIndex].toInt() xor 0xFF).toByte() }
+        securePrefs.edit().putString(SessionStore.KEY_SESSION_BLOB, encodeEnvelopeBytes(tamperedRaw)).apply()
+        assertNull(SessionStore(securePrefs, uiPrefs, keyA).loadSession())
+        assertFalse("Corrupt session entry must be cleared", securePrefs.contains(SessionStore.KEY_SESSION_BLOB))
+
+        // Keystore reset / rotated key: loadSession returns null, clears stale blob, and allows clean re-pair.
+        assertTrue(SessionStore(securePrefs, uiPrefs, keyA).saveSession(session))
+        val keyB = AesGcmSessionCipher.forTestKey(newAes256Key())
+        val afterReset = SessionStore(securePrefs, uiPrefs, keyB)
+        assertNull(afterReset.loadSession())
+        assertFalse(securePrefs.contains(SessionStore.KEY_SESSION_BLOB))
+        assertTrue(afterReset.saveSession(session))
+        assertEquals(session, SessionStore(securePrefs, uiPrefs, keyB).loadSession())
+
+        // Legacy EncryptedSharedPreferences keys: cleared cleanly on upgrade without crashing.
+        securePrefs.edit()
+            .clear()
+            .putString("__androidx_security_crypto_encrypted_prefs_key_keyset__", "legacy_tink_keyset")
+            .putString("AX7_encrypted_key_name", "legacy_tink_ciphertext")
+            .apply()
+        assertNull(SessionStore(securePrefs, uiPrefs, keyB).loadSession())
+        assertTrue("Legacy EncryptedSharedPreferences entries must be wiped", securePrefs.all.isEmpty())
+    }
+
+    private fun newAes256Key(): SecretKey =
+        KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+
+    private fun decodeEnvelopeBytes(envelope: String): ByteArray =
+        Base64.getDecoder().decode(envelope.removePrefix(AesGcmSessionCipher.ENVELOPE_PREFIX))
+
+    private fun encodeEnvelopeBytes(bytes: ByteArray): String =
+        AesGcmSessionCipher.ENVELOPE_PREFIX + Base64.getEncoder().encodeToString(bytes)
 
     // TONA-2026-12-A2-007: Biometric policy fails closed on hardware unavailability.
     @Test

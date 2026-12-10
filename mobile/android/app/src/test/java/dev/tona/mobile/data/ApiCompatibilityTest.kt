@@ -14,6 +14,7 @@ import org.junit.Test
 import java.net.InetSocketAddress
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import javax.crypto.KeyGenerator
 
 class ApiCompatibilityTest {
 
@@ -95,7 +96,9 @@ class ApiCompatibilityTest {
     fun sessionStorePersistsAndRestoresDeviceTokenAndIdInSecurePrefsOnly() {
         val securePrefs = MapSharedPreferences()
         val uiPrefs = MapSharedPreferences()
-        val store = SessionStore(securePrefs = securePrefs, uiPrefs = uiPrefs, keystoreUnavailable = false)
+        val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+        val cipher = AesGcmSessionCipher.forTestKey(key)
+        val store = SessionStore(securePrefs = securePrefs, uiPrefs = uiPrefs, cipher = cipher, keystoreUnavailable = false)
 
         val saved = store.saveSession(
             StoredSession(
@@ -109,8 +112,16 @@ class ApiCompatibilityTest {
         )
         assertTrue(saved)
         assertTrue("UI prefs must never hold device_token", uiPrefs.all.isEmpty())
+        val rawStored = securePrefs.getString(SessionStore.KEY_SESSION_BLOB, null).orEmpty()
+        assertTrue("Stored session must use versioned encrypted envelope", rawStored.startsWith("v1:"))
+        assertFalse("Ciphertext must never expose plaintext device_token", rawStored.contains("tona_dev_abc123"))
 
-        val reloaded = SessionStore(securePrefs = securePrefs, uiPrefs = uiPrefs, keystoreUnavailable = false).loadSession()
+        val reloaded = SessionStore(
+            securePrefs = securePrefs,
+            uiPrefs = uiPrefs,
+            cipher = cipher,
+            keystoreUnavailable = false,
+        ).loadSession()
         assertEquals("tona_dev_abc123", reloaded?.deviceToken)
         assertEquals("dev-01", reloaded?.deviceId)
         assertEquals("Studio PC", reloaded?.serverName)
