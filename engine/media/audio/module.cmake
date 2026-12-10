@@ -6,7 +6,7 @@
 add_library(tona_audio
     ${CMAKE_CURRENT_LIST_DIR}/wav.cpp
     ${CMAKE_CURRENT_LIST_DIR}/native_decode.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/codecs_impl.cpp
+    ${PROJECT_SOURCE_DIR}/third_party/audio_codecs_impl.cpp
     ${CMAKE_CURRENT_LIST_DIR}/platform_decode.cpp
     ${CMAKE_CURRENT_LIST_DIR}/diarize_merge.cpp
     ${CMAKE_CURRENT_LIST_DIR}/format.cpp

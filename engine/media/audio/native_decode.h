@@ -39,7 +39,7 @@ void mix_interleaved_to_mono(const float* src, size_t frames, int channels, std:
 AudioResult<std::vector<float>> decode_native_audio(std::string_view bytes, const std::string& filename,
                                                     size_t max_output_samples = kMaxDecodedSamples);
 
-// Internal per-codec streaming decoders (implemented in codecs_impl.cpp and platform_decode.cpp).
+// Internal per-codec streaming decoders (implemented in third_party/audio_codecs_impl.cpp and platform_decode.cpp).
 AudioResult<std::vector<float>> decode_mp3_pcm16k(std::string_view bytes, size_t max_output_samples);
 AudioResult<std::vector<float>> decode_flac_pcm16k(std::string_view bytes, size_t max_output_samples);
 AudioResult<std::vector<float>> decode_vorbis_pcm16k(std::string_view bytes, size_t max_output_samples);

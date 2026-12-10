@@ -19,7 +19,7 @@ Taken unchanged; `httplib.h` is the file of the tag `v0.69.0` (tag commit `22a57
 `stb_image.h` decodes PNG, JPEG and GIF of the image parts of the API (`engine/media/image/image_decode.cpp`, a fuzz target covers it); the
 code defines `STBI_ONLY_PNG`, `STBI_ONLY_JPEG`, `STBI_ONLY_GIF`, `STBI_NO_STDIO` and a dimension limit before the include.
 
-`dr_mp3.h`, `dr_flac.h`, and `stb_vorbis.c` decode MP3, FLAC, and OGG Vorbis audio streams in-process (`engine/media/audio/codecs_impl.cpp`, covered by `fuzz_audio`); the code defines `DR_MP3_NO_STDIO`, `DR_MP3_ONLY_MP3`, `DR_FLAC_NO_STDIO`, `STB_VORBIS_NO_STDIO`, `STB_VORBIS_NO_PUSHDATA_API`, `STB_VORBIS_NO_INTEGER_CONVERSION`, and `STB_VORBIS_NO_COMMENTS`, bounds `stb_vorbis` to an 8 MiB `stb_vorbis_alloc` arena, and streams frames with strict output sample caps.
+`dr_mp3.h`, `dr_flac.h`, and `stb_vorbis.c` decode MP3, FLAC, and OGG Vorbis audio streams in-process (compiled via first-party MIT wrapper `audio_codecs_impl.cpp`, covered by `fuzz_audio`); the code defines `DR_MP3_NO_STDIO`, `DR_MP3_ONLY_MP3`, `DR_FLAC_NO_STDIO`, `STB_VORBIS_NO_STDIO`, `STB_VORBIS_NO_PUSHDATA_API`, `STB_VORBIS_NO_INTEGER_CONVERSION`, and `STB_VORBIS_NO_COMMENTS`, bounds `stb_vorbis` to an 8 MiB `stb_vorbis_alloc` arena, and streams frames with strict output sample caps.
 
 Code ported or taken from [llama.cpp / ggml](https://github.com/ggml-org/llama.cpp) (b11822), MIT (`LICENSE-ggml`):
 
