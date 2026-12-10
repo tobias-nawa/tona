@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "backends/metal/device.h"
+#include "backends/metal/guards.h"
 #include "core/memory/ram_governor.h"
 #include "models/qwen4exp/qwen4exp.h"
 
@@ -189,7 +190,7 @@ private:
     std::atomic<bool> sig_stopped_{false};
     Device* dev_ = nullptr;
     uint32_t layers_ = 0, experts_ = 0;
-    std::vector<int> fds_;             // per file of the model, F_NOCACHE
+    std::vector<ScopedFd> fds_;        // per file of the model, F_NOCACHE (RAII-closed on ctor unwind and teardown)
     std::vector<ExpertPiece> pieces_;  // [layer][matrix][expert]
     std::vector<int64_t> slot_;        // [layer][expert]: offset of the expert's first piece in the arena, -1: cold
     std::vector<uint64_t> span_;       // [layer]: bytes of one expert's three slots

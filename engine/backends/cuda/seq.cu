@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <stdexcept>
 
+#include "backends/cuda/kv_realloc.h"
 #include "backends/cuda/seq.h"
 #include "base/env.h"
 #include "core/memory/kv_dynamic.h"
@@ -120,46 +121,24 @@ bool ensure_seq_kv(SeqState& s, const SeqLayout& l, int64_t needed_pos, int64_t 
     const int64_t new_cap = backend::kv_next_step(s.kv_cap, needed_pos, max_ctx, kv_step_init_env());
     if (new_cap <= s.kv_cap) return false;
     const int64_t live_pos = std::min(s.kv_cap, std::max(s.pos, s.has_saved ? s.snap_pos : int64_t(0)));
-    const size_t new_bytes = static_cast<size_t>(new_cap) * l.kv_half_one;
-    const size_t copy_bytes = static_cast<size_t>(std::max<int64_t>(0, live_pos)) * l.kv_half_one;
-    std::vector<DevBuf> new_k, new_v;
-    new_k.reserve(l.n_attn);
-    new_v.reserve(l.n_attn);
-    for (uint32_t i = 0; i < l.n_attn; ++i) {
-        new_k.emplace_back(new_bytes);
-        new_v.emplace_back(new_bytes);
-    }
-    if (copy_bytes > 0) {
-        for (uint32_t i = 0; i < l.n_attn; ++i) {
-            cuda_check(cudaMemcpyAsync(new_k[i].raw(), s.kv_k[i].raw(), copy_bytes, cudaMemcpyDeviceToDevice, st),
-                       "grow kv_k");
-            cuda_check(cudaMemcpyAsync(new_v[i].raw(), s.kv_v[i].raw(), copy_bytes, cudaMemcpyDeviceToDevice, st),
-                       "grow kv_v");
-        }
-        cuda_check(cudaStreamSynchronize(st), "grow kv sync");
-    }
-    s.kv_k = std::move(new_k);
-    s.kv_v = std::move(new_v);
-    s.kv_cap = new_cap;
+    const KvGrowSpec spec{l.n_attn, new_cap, static_cast<size_t>(new_cap) * l.kv_half_one,
+                          static_cast<size_t>(std::max<int64_t>(0, live_pos)) * l.kv_half_one};
+    grow_kv_layers(
+        s.kv_k, s.kv_v, s.kv_cap, spec, [](size_t bytes) { return DevBuf(bytes); },
+        [st](DevBuf& dst, const DevBuf& src, size_t bytes, bool is_k) {
+            cuda_check(cudaMemcpyAsync(dst.raw(), src.raw(), bytes, cudaMemcpyDeviceToDevice, st),
+                       is_k ? "grow kv_k" : "grow kv_v");
+            cuda_check(cudaStreamSynchronize(st), "grow kv sync");
+        });
     return true;
 }
 
 bool shrink_seq_kv(SeqState& s, const SeqLayout& l, int64_t max_ctx, cudaStream_t st) {
     (void)st;
+    if (l.n_attn == 0) return false;
     const int64_t init_cap = backend::kv_step_init(max_ctx, kv_step_init_env());
-    if (s.kv_cap <= init_cap || l.n_attn == 0) return false;
-    const size_t bytes = static_cast<size_t>(init_cap) * l.kv_half_one;
-    std::vector<DevBuf> new_k, new_v;
-    new_k.reserve(l.n_attn);
-    new_v.reserve(l.n_attn);
-    for (uint32_t i = 0; i < l.n_attn; ++i) {
-        new_k.emplace_back(bytes);
-        new_v.emplace_back(bytes);
-    }
-    s.kv_k = std::move(new_k);
-    s.kv_v = std::move(new_v);
-    s.kv_cap = init_cap;
-    return true;
+    const KvShrinkSpec spec{init_cap, static_cast<size_t>(init_cap) * l.kv_half_one};
+    return shrink_kv_layers(s.kv_k, s.kv_v, s.kv_cap, spec, [](size_t bytes) { return DevBuf(bytes); });
 }
 
 void clear_seq(SeqState& s, cudaStream_t st) {

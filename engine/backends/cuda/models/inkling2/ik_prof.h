@@ -47,8 +47,18 @@ class IkProf {
 public:
     IkProf() : on_(env::integer("TONA_IK_PROF", 0) > 0), kinds_(env::integer("TONA_IK_PROF", 0) == 2) {
         if (!on_) return;
-        events_.resize(kMaxMarks);
-        for (auto& e : events_) cuda_check(cudaEventCreate(&e), "event");
+        events_.reserve(kMaxMarks);
+        try {
+            for (int i = 0; i < kMaxMarks; ++i) {
+                cudaEvent_t e = nullptr;
+                cuda_check(cudaEventCreate(&e), "event");
+                events_.push_back(e);
+            }
+        } catch (...) {
+            for (auto& e : events_) cudaEventDestroy(e);
+            events_.clear();
+            throw;
+        }
     }
     ~IkProf() {
         if (!on_) return;

@@ -39,11 +39,11 @@ uint64_t round_up(uint64_t n, uint64_t a) { return (n + a - 1) / a * a; }
 // the read-ahead of a fault brought in pages evicted before use
 // (research/measurements/2026-11-15-mac-coder-baseline.md, "The cold read path on macOS"). Aligned reads take xnu's
 // direct path.
-int open_nocache(const std::string& path) {
-    const int fd = open(path.c_str(), O_RDONLY);
-    if (fd < 0) throw std::runtime_error("Metal arena: cannot open " + path);
-    fcntl(fd, F_NOCACHE, 1);
-    fcntl(fd, F_RDAHEAD, 0);
+ScopedFd open_nocache(const std::string& path) {
+    ScopedFd fd(open(path.c_str(), O_RDONLY));
+    if (!fd) throw std::runtime_error("Metal arena: cannot open " + path);
+    fcntl(fd.get(), F_NOCACHE, 1);
+    fcntl(fd.get(), F_RDAHEAD, 0);
     return fd;
 }
 
@@ -89,6 +89,7 @@ std::unique_ptr<Arena> Arena::create(Device& dev, const Qwen4ExpModel& m, const 
 Arena::Arena(Device& dev, const Qwen4ExpModel& m, int64_t budget, std::vector<uint32_t> profile)
     : budget_(budget), profile_(std::move(profile)), layers_(m.hp().n_layer), experts_(m.hp().n_expert) {
     const Gguf& g = m.gguf();
+    fds_.reserve((size_t)g.files());
     for (int f = 0; f < g.files(); f++) fds_.push_back(open_nocache(g.file_path(f)));
     const auto page = (uint64_t)getpagesize();
     pieces_.resize((size_t)layers_ * 3 * experts_);
@@ -106,7 +107,7 @@ Arena::Arena(Device& dev, const Qwen4ExpModel& m, int64_t budget, std::vector<ui
             for (uint32_t e = 0; e < experts_; e++) {
                 const uint64_t at = g.file_offset(*ts[k]) + (uint64_t)e * s.expert_bytes;
                 ExpertPiece& p = pieces_[((size_t)l * 3 + k) * experts_ + e];
-                p.fd = fds_[ts[k]->file];
+                p.fd = fds_[ts[k]->file].get();
                 p.file_at = at / page * page;
                 p.bytes = round_up(at + s.expert_bytes, page) - p.file_at;
                 p.skew = at - p.file_at;
@@ -217,7 +218,7 @@ Arena::~Arena() {
     }
     stop_governor();
     if (ahead_group_) dispatch_group_wait((dispatch_group_t)ahead_group_, DISPATCH_TIME_FOREVER);
-    for (int fd : fds_) close(fd);
+    fds_.clear();
     if (stats_.stops) print_stats(stats_);
     try {
         write_profile();

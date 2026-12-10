@@ -144,7 +144,8 @@ void Arena::fill_in_steps() {
 int64_t Arena::drop_cache() const {
     const auto page = (uint64_t)getpagesize();
     const int64_t before = free_pages();
-    for (int fd : fds_) {
+    for (const ScopedFd& sfd : fds_) {
+        const int fd = sfd.get();
         struct stat st{};
         if (fstat(fd, &st) != 0) continue;
         void* a = mmap(nullptr, (size_t)st.st_size, PROT_READ, MAP_SHARED, fd, 0);

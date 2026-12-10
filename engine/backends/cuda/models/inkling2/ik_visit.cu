@@ -115,27 +115,33 @@ void IkForward::Impl::attention_core(const Inkling2Visit& v, float* in[3]) {
     float *kk = sc("kk", T * kvn), *vv = sc("vv", T * kvn), *kd = sc("kd", T * 32), *vd = sc("vd", T * 32);
     // The K chain, the V chain and the output gate run on side streams (one graph branch each) while Q, R and the
     // sink run here; they join before the clips (K, V) and before the gate multiplication (gate)
-    cudaStream_t main_st = st;
-    fork();
-    st = side[kSideK];
-    mv(*L.k, qx_in, vi[1], in[1], kp);
-    if (!L.local) mv(*L.k_conv_proj, qx_in, vi[1], in[1], kd);
+    struct StreamRestore {
+        cudaStream_t& cur;
+        cudaStream_t orig;
+        ~StreamRestore() { cur = orig; }
+    };
     {
-        IkConvArgs ca = conv_args(S.hist_k, kp, w32(*L.k_conv), kk, L.local ? nullptr : kd, kvn);
-        if (!wide_pass) ca.trail = S.trail_k.as<float>();
-        run_conv(ca);
+        StreamRestore restore{st, st};
+        fork();
+        st = side_streams[kSideK].get();
+        mv(*L.k, qx_in, vi[1], in[1], kp);
+        if (!L.local) mv(*L.k_conv_proj, qx_in, vi[1], in[1], kd);
+        {
+            IkConvArgs ca = conv_args(S.hist_k, kp, w32(*L.k_conv), kk, L.local ? nullptr : kd, kvn);
+            if (!wide_pass) ca.trail = S.trail_k.as<float>();
+            run_conv(ca);
+        }
+        st = side_streams[kSideV].get();
+        mv(*L.v, qx_in, vi[2], in[2], vp);
+        if (!L.local) mv(*L.v_conv_proj, qx_in, vi[2], in[2], vd);
+        {
+            IkConvArgs ca = conv_args(S.hist_v, vp, w32(*L.v_conv), vv, L.local ? nullptr : vd, kvn);
+            if (!wide_pass) ca.trail = S.trail_v.as<float>();
+            run_conv(ca);
+        }
+        st = side_streams[kSideG].get();
+        mv(*L.gate, qx_in, 0, in[0], sc("g", T * nh * hd));
     }
-    st = side[kSideV];
-    mv(*L.v, qx_in, vi[2], in[2], vp);
-    if (!L.local) mv(*L.v_conv_proj, qx_in, vi[2], in[2], vd);
-    {
-        IkConvArgs ca = conv_args(S.hist_v, vp, w32(*L.v_conv), vv, L.local ? nullptr : vd, kvn);
-        if (!wide_pass) ca.trail = S.trail_v.as<float>();
-        run_conv(ca);
-    }
-    st = side[kSideG];
-    mv(*L.gate, qx_in, 0, in[0], sc("g", T * nh * hd));
-    st = main_st;
     mv(*L.q, qx_in, 0, in[0], q);
     mv(*L.rel, qx_in, 0, in[0], r);
     mv(*L.sink, qx_in, 0, in[0], sc("sink", T * nh));

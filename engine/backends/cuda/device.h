@@ -155,12 +155,22 @@ inline void cuda_memcpy_h2d(void* dst, const void* src, size_t bytes, PinnedBuf&
 
 class CudaStream {
 public:
-    CudaStream() { cuda_check(cudaStreamCreateWithFlags(&st_, cudaStreamNonBlocking), "cudaStreamCreate"); }
+    explicit CudaStream(unsigned flags = cudaStreamNonBlocking) {
+        cuda_check(cudaStreamCreateWithFlags(&st_, flags), "cudaStreamCreate");
+    }
     ~CudaStream() {
         if (st_) cudaStreamDestroy(st_);
     }
     CudaStream(const CudaStream&) = delete;
     CudaStream& operator=(const CudaStream&) = delete;
+    CudaStream(CudaStream&& o) noexcept : st_(std::exchange(o.st_, nullptr)) {}
+    CudaStream& operator=(CudaStream&& o) noexcept {
+        if (this != &o) {
+            if (st_) cudaStreamDestroy(st_);
+            st_ = std::exchange(o.st_, nullptr);
+        }
+        return *this;
+    }
     cudaStream_t get() const { return st_; }
     void sync() const { cuda_check(cudaStreamSynchronize(st_), "cudaStreamSynchronize"); }
 
@@ -170,12 +180,22 @@ private:
 
 class CudaEvent {
 public:
-    CudaEvent() { cuda_check(cudaEventCreateWithFlags(&ev_, cudaEventDisableTiming), "cudaEventCreate"); }
+    explicit CudaEvent(unsigned flags = cudaEventDisableTiming) {
+        cuda_check(cudaEventCreateWithFlags(&ev_, flags), "cudaEventCreate");
+    }
     ~CudaEvent() {
         if (ev_) cudaEventDestroy(ev_);
     }
     CudaEvent(const CudaEvent&) = delete;
     CudaEvent& operator=(const CudaEvent&) = delete;
+    CudaEvent(CudaEvent&& o) noexcept : ev_(std::exchange(o.ev_, nullptr)) {}
+    CudaEvent& operator=(CudaEvent&& o) noexcept {
+        if (this != &o) {
+            if (ev_) cudaEventDestroy(ev_);
+            ev_ = std::exchange(o.ev_, nullptr);
+        }
+        return *this;
+    }
     cudaEvent_t get() const { return ev_; }
 
 private:
