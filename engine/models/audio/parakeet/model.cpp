@@ -1,0 +1,290 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+#include "models/audio/parakeet/model.h"
+
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+#include <utility>
+
+#include "models/audio/dsp/mel.h"
+#include "models/audio/dsp/sp_decode.h"
+#include "models/audio/parakeet/encoder_cpu.h"
+#include "models/audio/parakeet/tdt_decode.h"
+#include "models/audio/parakeet/vad.h"
+
+namespace tona::models::audio::parakeet {
+
+namespace {
+
+int get_int_or(const Gguf& g, const std::string& key, int fallback) {
+    auto it = g.kv().find(key);
+    if (it == g.kv().end()) return fallback;
+    if (const auto* u = std::get_if<uint64_t>(&it->second.v)) return static_cast<int>(*u);
+    if (const auto* i = std::get_if<int64_t>(&it->second.v)) return static_cast<int>(*i);
+    return fallback;
+}
+
+float get_float_or(const Gguf& g, const std::string& key, float fallback) {
+    auto it = g.kv().find(key);
+    if (it == g.kv().end()) return fallback;
+    if (const auto* d = std::get_if<double>(&it->second.v)) return static_cast<float>(*d);
+    if (const auto* u = std::get_if<uint64_t>(&it->second.v)) return static_cast<float>(*u);
+    if (const auto* i = std::get_if<int64_t>(&it->second.v)) return static_cast<float>(*i);
+    return fallback;
+}
+
+bool get_bool_or(const Gguf& g, const std::string& key, bool fallback) {
+    auto it = g.kv().find(key);
+    if (it == g.kv().end()) return fallback;
+    if (const auto* b = std::get_if<bool>(&it->second.v)) return *b;
+    return fallback;
+}
+
+std::string get_str_or(const Gguf& g, const std::string& key, const std::string& fallback) {
+    auto it = g.kv().find(key);
+    if (it == g.kv().end()) return fallback;
+    if (const auto* s = std::get_if<std::string>(&it->second.v)) return *s;
+    return fallback;
+}
+
+std::vector<std::string> load_vocab(const Gguf& g) {
+    auto it = g.kv().find("tokenizer.ggml.tokens");
+    if (it == g.kv().end()) throw std::runtime_error("parakeet: missing tokenizer.ggml.tokens");
+    const auto* arr = std::get_if<GgufArray>(&it->second.v);
+    if (!arr) throw std::runtime_error("parakeet: tokenizer.ggml.tokens is not an array");
+    std::vector<std::string> vocab;
+    vocab.reserve(arr->size());
+    for (const auto& item : *arr) {
+        const auto* s = std::get_if<std::string>(&item.v);
+        if (!s) throw std::runtime_error("parakeet: non-string entry in tokenizer.ggml.tokens");
+        vocab.push_back(*s);
+    }
+    return vocab;
+}
+
+const TensorInfo* req_tensor(const Gguf& g, const std::string& name) {
+    const TensorInfo* t = g.find(name);
+    if (!t) throw std::runtime_error("parakeet: missing tensor '" + name + "'");
+    return t;
+}
+
+const float* req_f32(const Gguf& g, const std::string& name) {
+    const TensorInfo* t = req_tensor(g, name);
+    if (t->type != 0) throw std::runtime_error("parakeet: expected F32 tensor '" + name + "'");
+    return reinterpret_cast<const float*>(t->data);
+}
+
+ParakeetHparams parse_hparams(const Gguf& g) {
+    if (g.get_string("general.architecture") != "parakeet") {
+        throw std::runtime_error("parakeet: unexpected general.architecture");
+    }
+    ParakeetHparams hp;
+    hp.sample_rate = get_int_or(g, "stt.frontend.sample_rate", 16000);
+    hp.n_fft = get_int_or(g, "stt.frontend.n_fft", 512);
+    hp.win_length = get_int_or(g, "stt.frontend.win_length", 400);
+    hp.hop_length = get_int_or(g, "stt.frontend.hop_length", 160);
+    hp.n_mels = get_int_or(g, "stt.frontend.num_mels", 128);
+    hp.pre_emphasis = get_float_or(g, "stt.frontend.pre_emphasis", 0.97f);
+    hp.f_min = get_float_or(g, "stt.frontend.f_min", 0.0f);
+    hp.f_max = get_float_or(g, "stt.frontend.f_max", 8000.0f);
+
+    hp.n_layers = get_int_or(g, "stt.parakeet.encoder.n_layers", 24);
+    hp.d_model = get_int_or(g, "stt.parakeet.encoder.d_model", 1024);
+    hp.n_heads = get_int_or(g, "stt.parakeet.encoder.n_heads", 8);
+    hp.d_ff = get_int_or(g, "stt.parakeet.encoder.d_ff", 4096);
+    hp.conv_kernel = get_int_or(g, "stt.parakeet.encoder.conv_kernel", 9);
+    hp.subsampling_factor = get_int_or(g, "stt.parakeet.encoder.subsampling_factor", 8);
+    hp.subsampling_channels = get_int_or(g, "stt.parakeet.encoder.subsampling_channels", 256);
+    hp.xscaling = get_bool_or(g, "stt.parakeet.encoder.xscaling", false);
+
+    hp.pred_hidden = get_int_or(g, "stt.parakeet.predictor.hidden", 640);
+    hp.pred_layers = get_int_or(g, "stt.parakeet.predictor.n_layers", 2);
+    hp.pred_vocab = get_int_or(g, "stt.parakeet.predictor.vocab", 8193);
+    hp.blank_id = get_int_or(g, "tokenizer.ggml.blank_token_id", hp.pred_vocab - 1);
+    hp.unk_id = get_int_or(g, "tokenizer.ggml.unknown_token_id", 0);
+    hp.joint_hidden = get_int_or(g, "stt.parakeet.joint.hidden", 640);
+    hp.num_extra_outputs = get_int_or(g, "stt.parakeet.joint.num_extra_outputs", 5);
+    hp.max_symbols = get_int_or(g, "stt.parakeet.tdt.max_symbols", 10);
+    hp.global_symbol_budget = (get_str_or(g, "stt.parakeet.tdt.symbol_budget", "global") == "global");
+    if (g.has("stt.parakeet.tdt.durations")) {
+        const auto raw = g.get_int_array("stt.parakeet.tdt.durations");
+        hp.durations.clear();
+        for (int64_t v : raw) hp.durations.push_back(static_cast<int>(v));
+    }
+
+    hp.has_vad = (g.find("vad.proj.weight") != nullptr);
+    hp.vad_hidden = get_int_or(g, "stt.parakeet.vad.hidden", 128);
+    hp.vad_ctx_kernel = get_int_or(g, "stt.parakeet.vad.context_kernel", 5);
+    hp.vad_threshold = get_float_or(g, "stt.parakeet.vad.speech_threshold", 0.5f);
+    hp.vad_min_speech_s = get_float_or(g, "stt.parakeet.vad.min_speech_seconds", 0.1f);
+    hp.vad_min_gap_s = get_float_or(g, "stt.parakeet.vad.min_gap_seconds", 0.1f);
+    hp.max_segment_s = get_float_or(g, "stt.parakeet.segmenter.max_segment_seconds", 30.0f);
+    hp.min_segment_s = get_float_or(g, "stt.parakeet.segmenter.min_segment_seconds", 1.0f);
+    hp.min_pause_s = get_float_or(g, "stt.parakeet.segmenter.min_pause_seconds", 0.2f);
+    hp.scan_block_s = get_float_or(g, "stt.parakeet.segmenter.scan_block_seconds", 120.0f);
+
+    if (hp.d_model <= 0 || hp.n_heads <= 0 || hp.d_model % hp.n_heads != 0) {
+        throw std::runtime_error("parakeet: invalid d_model / n_heads");
+    }
+    if (hp.subsampling_factor != 8) {
+        throw std::runtime_error("parakeet: only 8x Conv2D subsampling is supported");
+    }
+    return hp;
+}
+
+ParakeetBlockWeights load_block(const Gguf& g, int idx, int d_model) {
+    const std::string p = "enc.blocks." + std::to_string(idx) + ".";
+    ParakeetBlockWeights b;
+    b.norm_ff1_w = req_f32(g, p + "norm_ff1.weight");
+    b.norm_ff1_b = req_f32(g, p + "norm_ff1.bias");
+    b.ff1_l1 = req_tensor(g, p + "ff1.linear1.weight");
+    b.ff1_l2 = req_tensor(g, p + "ff1.linear2.weight");
+
+    b.norm_attn_w = req_f32(g, p + "norm_attn.weight");
+    b.norm_attn_b = req_f32(g, p + "norm_attn.bias");
+    b.attn_q = req_tensor(g, p + "attn.linear_q.weight");
+    b.attn_k = req_tensor(g, p + "attn.linear_k.weight");
+    b.attn_v = req_tensor(g, p + "attn.linear_v.weight");
+    b.attn_out = req_tensor(g, p + "attn.linear_out.weight");
+    b.attn_pos = req_tensor(g, p + "attn.linear_pos.weight");
+    b.pos_bias_u = req_f32(g, p + "attn.pos_bias_u");
+    b.pos_bias_v = req_f32(g, p + "attn.pos_bias_v");
+
+    b.norm_conv_w = req_f32(g, p + "norm_conv.weight");
+    b.norm_conv_b = req_f32(g, p + "norm_conv.bias");
+    b.conv_pw1 = req_tensor(g, p + "conv.pointwise1.weight");
+    b.conv_dw_w = req_f32(g, p + "conv.depthwise.weight");
+    b.conv_pw2 = req_tensor(g, p + "conv.pointwise2.weight");
+    b.conv_bn =
+        ops::fold_batch_norm_1d(req_f32(g, p + "conv.bn.weight"), req_f32(g, p + "conv.bn.bias"),
+                                req_f32(g, p + "conv.bn.running_mean"), req_f32(g, p + "conv.bn.running_var"), d_model);
+
+    b.norm_ff2_w = req_f32(g, p + "norm_ff2.weight");
+    b.norm_ff2_b = req_f32(g, p + "norm_ff2.bias");
+    b.ff2_l1 = req_tensor(g, p + "ff2.linear1.weight");
+    b.ff2_l2 = req_tensor(g, p + "ff2.linear2.weight");
+
+    b.norm_out_w = req_f32(g, p + "norm_out.weight");
+    b.norm_out_b = req_f32(g, p + "norm_out.bias");
+    return b;
+}
+
+ParakeetWeights load_weights(const Gguf& g, const ParakeetHparams& hp) {
+    ParakeetWeights w;
+    w.sub_conv0_w = req_f32(g, "enc.pre_encode.conv.0.weight");
+    w.sub_conv0_b = req_f32(g, "enc.pre_encode.conv.0.bias");
+    w.sub_conv2_w = req_f32(g, "enc.pre_encode.conv.2.weight");
+    w.sub_conv2_b = req_f32(g, "enc.pre_encode.conv.2.bias");
+    w.sub_conv3_w = req_f32(g, "enc.pre_encode.conv.3.weight");
+    w.sub_conv3_b = req_f32(g, "enc.pre_encode.conv.3.bias");
+    w.sub_conv5_w = req_f32(g, "enc.pre_encode.conv.5.weight");
+    w.sub_conv5_b = req_f32(g, "enc.pre_encode.conv.5.bias");
+    w.sub_conv6_w = req_f32(g, "enc.pre_encode.conv.6.weight");
+    w.sub_conv6_b = req_f32(g, "enc.pre_encode.conv.6.bias");
+    w.sub_out_w = req_tensor(g, "enc.pre_encode.out.weight");
+    w.sub_out_b = req_f32(g, "enc.pre_encode.out.bias");
+
+    w.blocks.reserve(static_cast<size_t>(hp.n_layers));
+    for (int i = 0; i < hp.n_layers; ++i) {
+        w.blocks.push_back(load_block(g, i, hp.d_model));
+    }
+
+    w.pred_embed = req_tensor(g, "pred.embed.weight");
+    w.lstm.resize(static_cast<size_t>(hp.pred_layers));
+    for (int l = 0; l < hp.pred_layers; ++l) {
+        const std::string p = "pred.lstm." + std::to_string(l) + ".";
+        w.lstm[static_cast<size_t>(l)] = {req_tensor(g, p + "Wx"), req_tensor(g, p + "Wh"), req_f32(g, p + "bias")};
+    }
+
+    w.joint_enc_w = req_tensor(g, "joint.enc.weight");
+    w.joint_enc_b = req_f32(g, "joint.enc.bias");
+    w.joint_pred_w = req_tensor(g, "joint.pred.weight");
+    w.joint_pred_b = req_f32(g, "joint.pred.bias");
+    w.joint_out_w = req_tensor(g, "joint.out.weight");
+    w.joint_out_b = req_f32(g, "joint.out.bias");
+
+    if (hp.has_vad) {
+        w.vad_proj_w = req_f32(g, "vad.proj.weight");
+        w.vad_proj_b = req_f32(g, "vad.proj.bias");
+        w.vad_ctx_w = req_f32(g, "vad.ctx.weight");
+        w.vad_ctx_b = req_f32(g, "vad.ctx.bias");
+        w.vad_out_w = req_f32(g, "vad.out.weight");
+        w.vad_out_b = req_f32(g, "vad.out.bias");
+    }
+    w.vocab = load_vocab(g);
+    return w;
+}
+
+dsp::MelConfig make_mel_config(const ParakeetHparams& hp) {
+    dsp::MelConfig cfg;
+    cfg.sample_rate = hp.sample_rate;
+    cfg.n_fft = hp.n_fft;
+    cfg.win_length = hp.win_length;
+    cfg.hop_length = hp.hop_length;
+    cfg.n_mels = hp.n_mels;
+    cfg.f_min = hp.f_min;
+    cfg.f_max = hp.f_max;
+    cfg.pre_emphasis = hp.pre_emphasis;
+    cfg.drop_last_frame = true;
+    cfg.pad_mode = dsp::PadMode::Reflect;
+    cfg.window_kind = dsp::WindowKind::HannPeriodic;
+    cfg.normalize = dsp::NormalizeMode::PerFeature;
+    return cfg;
+}
+
+}  // namespace
+
+ParakeetModel::ParakeetModel(std::unique_ptr<Gguf> gguf)
+    : gguf_(std::move(gguf)), hp_(parse_hparams(*gguf_)), w_(load_weights(*gguf_, hp_)) {}
+
+AudioTranscript ParakeetModel::transcribe(const float* pcm16k, size_t n_samples, const AudioRunOptions& opts) {
+    AudioTranscript res;
+    res.duration_s = static_cast<double>(n_samples) / static_cast<double>(hp_.sample_rate);
+    if (!pcm16k || n_samples == 0) return res;
+
+    const int n_threads = resolve_audio_threads(opts.n_threads);
+    const dsp::MelConfig mel_cfg = make_mel_config(hp_);
+    const int frame_ms = (hp_.hop_length * hp_.subsampling_factor * 1000) / hp_.sample_rate;
+
+    std::vector<SampleSpan> spans;
+    if (res.duration_s > static_cast<double>(hp_.max_segment_s)) {
+        spans = segment_long_audio(hp_, w_, pcm16k, n_samples, n_threads);
+    } else {
+        spans.push_back(SampleSpan{0, n_samples});
+    }
+
+    for (const SampleSpan& span : spans) {
+        if (span.end <= span.start) continue;
+        const size_t chunk_len = span.end - span.start;
+        const dsp::MelSpectrogram mel = dsp::compute_mel_spectrogram(pcm16k + span.start, chunk_len, mel_cfg);
+        if (mel.n_frames <= 0) continue;
+
+        int t_enc = 0;
+        const std::vector<float> enc_out = run_encoder_cpu(hp_, w_, mel, t_enc, n_threads);
+        if (t_enc <= 0) continue;
+
+        const std::vector<dsp::TimedToken> tokens = run_tdt_decode(hp_, w_, enc_out.data(), t_enc, n_threads);
+        if (tokens.empty()) continue;
+
+        const int64_t offset_ms =
+            static_cast<int64_t>(std::llround(static_cast<double>(span.start) * 1000.0 / hp_.sample_rate));
+        dsp::SpDecodeConfig dec_cfg{frame_ms, offset_ms, hp_.blank_id, hp_.unk_id};
+        AudioSegment seg;
+        seg.text = dsp::decode_sp_tokens(w_.vocab, tokens, dec_cfg, seg.words);
+        if (seg.text.empty()) continue;
+        seg.start_ms = seg.words.empty() ? offset_ms : seg.words.front().start_ms;
+        seg.end_ms = seg.words.empty() ? offset_ms : seg.words.back().end_ms;
+        for (const auto& wd : seg.words) res.words.push_back(wd);
+        if (!res.text.empty()) res.text.push_back(' ');
+        res.text.append(seg.text);
+        res.segments.push_back(std::move(seg));
+    }
+    return res;
+}
+
+std::unique_ptr<AudioModel> load_parakeet_cpu(std::unique_ptr<Gguf> gguf) {
+    return std::make_unique<ParakeetModel>(std::move(gguf));
+}
+
+}  // namespace tona::models::audio::parakeet

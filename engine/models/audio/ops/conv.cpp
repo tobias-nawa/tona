@@ -1,0 +1,273 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+#include "models/audio/ops/conv.h"
+
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+
+#include "cpu/team_pool.h"
+#include "models/audio/ops/gemm_f16.h"
+
+namespace tona::models::audio::ops {
+
+namespace {
+
+float conv2d_dot_3x3(const Conv2dArgs& args, int ho, int wo, int oc) {
+    const int c_in = args.c_in;
+    float acc = args.bias ? args.bias[oc] : 0.0f;
+    const float* w_oc = args.weight + static_cast<size_t>(oc) * c_in * 9;
+    for (int kh = 0; kh < 3; ++kh) {
+        const int hi = ho * 2 + kh - 1;
+        if (hi < 0 || hi >= args.h_in) continue;
+        for (int kw = 0; kw < 3; ++kw) {
+            const int wi = wo * 2 + kw - 1;
+            if (wi < 0 || wi >= args.w_in) continue;
+            const float* x = args.in + (static_cast<size_t>(hi) * args.w_in + wi) * c_in;
+            const int kidx = kh * 3 + kw;
+            for (int ic = 0; ic < c_in; ++ic) {
+                acc += x[ic] * w_oc[static_cast<size_t>(ic) * 9 + kidx];
+            }
+        }
+    }
+    return (args.relu && acc < 0.0f) ? 0.0f : acc;
+}
+
+void conv2d_row(const Conv2dArgs& args, int ho, int w_out) {
+    for (int wo = 0; wo < w_out; ++wo) {
+        float* dst = args.out + (static_cast<size_t>(ho) * w_out + wo) * args.c_out;
+        for (int oc = 0; oc < args.c_out; ++oc) {
+            dst[oc] = conv2d_dot_3x3(args, ho, wo, oc);
+        }
+    }
+}
+
+void init_and_relu_pixel(float* dst, const float* bias, int c) {
+    if (bias) {
+        std::copy_n(bias, c, dst);
+    } else {
+        std::fill_n(dst, c, 0.0f);
+    }
+}
+
+void apply_relu_vec(float* dst, int c) {
+    for (int i = 0; i < c; ++i) {
+        if (dst[i] < 0.0f) dst[i] = 0.0f;
+    }
+}
+
+void dw_conv2d_pixel(const Conv2dArgs& args, const std::vector<float>& w_k_c, int ho, int wo, float* dst) {
+    const int c = args.c_in;
+    init_and_relu_pixel(dst, args.bias, c);
+    for (int kh = 0; kh < 3; ++kh) {
+        const int hi = ho * 2 + kh - 1;
+        if (hi < 0 || hi >= args.h_in) continue;
+        for (int kw = 0; kw < 3; ++kw) {
+            const int wi = wo * 2 + kw - 1;
+            if (wi < 0 || wi >= args.w_in) continue;
+            const float* x = args.in + (static_cast<size_t>(hi) * args.w_in + wi) * c;
+            const float* w = w_k_c.data() + static_cast<size_t>(kh * 3 + kw) * c;
+            for (int ch = 0; ch < c; ++ch) dst[ch] += x[ch] * w[ch];
+        }
+    }
+    if (args.relu) apply_relu_vec(dst, c);
+}
+
+void dw_conv2d_row(const Conv2dArgs& args, const std::vector<float>& w_k_c, int ho, int w_out) {
+    for (int wo = 0; wo < w_out; ++wo) {
+        float* dst = args.out + (static_cast<size_t>(ho) * w_out + wo) * args.c_in;
+        dw_conv2d_pixel(args, w_k_c, ho, wo, dst);
+    }
+}
+
+void dw_conv1d_step(const Conv1dArgs& args, const std::vector<float>& w_k_c, int to) {
+    const int c = args.c_in;
+    float* dst = args.out + static_cast<size_t>(to) * c;
+    if (args.bias) {
+        std::copy_n(args.bias, c, dst);
+    } else {
+        std::fill_n(dst, c, 0.0f);
+    }
+    for (int k = 0; k < args.kernel; ++k) {
+        const int ti = to * args.stride + k * args.dilation - args.pad;
+        if (ti < 0 || ti >= args.t_in) continue;
+        const float* x = args.in + static_cast<size_t>(ti) * c;
+        const float* w = w_k_c.data() + static_cast<size_t>(k) * c;
+        for (int ch = 0; ch < c; ++ch) {
+            dst[ch] += x[ch] * w[ch];
+        }
+    }
+    if (args.bn) {
+        for (int ch = 0; ch < c; ++ch) {
+            dst[ch] = dst[ch] * args.bn->scale[static_cast<size_t>(ch)] + args.bn->shift[static_cast<size_t>(ch)];
+        }
+    }
+}
+
+}  // namespace
+
+FoldedBatchNorm1d fold_batch_norm_1d(const float* weight, const float* bias, const float* running_mean,
+                                     const float* running_var, int channels, float eps) {
+    FoldedBatchNorm1d out;
+    out.scale.resize(static_cast<size_t>(channels));
+    out.shift.resize(static_cast<size_t>(channels));
+    for (int c = 0; c < channels; ++c) {
+        const double inv_std = 1.0 / std::sqrt(static_cast<double>(running_var[c]) + static_cast<double>(eps));
+        const double s = static_cast<double>(weight[c]) * inv_std;
+        out.scale[static_cast<size_t>(c)] = static_cast<float>(s);
+        out.shift[static_cast<size_t>(c)] =
+            static_cast<float>(static_cast<double>(bias[c]) - static_cast<double>(running_mean[c]) * s);
+    }
+    return out;
+}
+
+void conv2d_c1_pixel(const Conv2dArgs& args, const std::vector<float>& w_k_oc, int ho, int wo, float* dst) {
+    const int c_out = args.c_out;
+    init_and_relu_pixel(dst, args.bias, c_out);
+    for (int kh = 0; kh < 3; ++kh) {
+        const int hi = ho * 2 + kh - 1;
+        if (hi < 0 || hi >= args.h_in) continue;
+        for (int kw = 0; kw < 3; ++kw) {
+            const int wi = wo * 2 + kw - 1;
+            if (wi < 0 || wi >= args.w_in) continue;
+            const float x = args.in[static_cast<size_t>(hi) * args.w_in + wi];
+            const float* w = w_k_oc.data() + static_cast<size_t>(kh * 3 + kw) * c_out;
+            for (int oc = 0; oc < c_out; ++oc) dst[oc] += x * w[oc];
+        }
+    }
+    if (args.relu) apply_relu_vec(dst, c_out);
+}
+
+void conv2d_c1_row(const Conv2dArgs& args, const std::vector<float>& w_k_oc, int ho, int w_out) {
+    for (int wo = 0; wo < w_out; ++wo) {
+        float* dst = args.out + (static_cast<size_t>(ho) * w_out + wo) * args.c_out;
+        conv2d_c1_pixel(args, w_k_oc, ho, wo, dst);
+    }
+}
+
+void conv2d_3x3_s2_f32(const Conv2dArgs& args) {
+    const int h_out = conv_s2_out_dim(args.h_in);
+    const int w_out = conv_s2_out_dim(args.w_in);
+    if (h_out == 0 || w_out == 0) return;
+    const int nt = (args.n_threads > 1 && h_out >= 8) ? std::min(args.n_threads, h_out) : 1;
+    if (args.c_in == 1) {
+        // Transpose [c_out, 9] -> [9, c_out] so the inner loop over c_out auto-vectorizes across SIMD lanes.
+        std::vector<float> w_k_oc(static_cast<size_t>(9) * args.c_out);
+        for (int oc = 0; oc < args.c_out; ++oc) {
+            for (int k = 0; k < 9; ++k) {
+                w_k_oc[static_cast<size_t>(k) * args.c_out + oc] = args.weight[static_cast<size_t>(oc) * 9 + k];
+            }
+        }
+        if (nt <= 1) {
+            for (int ho = 0; ho < h_out; ++ho) conv2d_c1_row(args, w_k_oc, ho, w_out);
+            return;
+        }
+        tona::cpu::TeamPool::instance().run(nt, [&](tona::cpu::Team& team) {
+            team.blocks(h_out, [&](int64_t ho) { conv2d_c1_row(args, w_k_oc, static_cast<int>(ho), w_out); });
+        });
+        return;
+    }
+    if (nt <= 1) {
+        for (int ho = 0; ho < h_out; ++ho) conv2d_row(args, ho, w_out);
+        return;
+    }
+    tona::cpu::TeamPool::instance().run(nt, [&](tona::cpu::Team& team) {
+        team.blocks(h_out, [&](int64_t ho) { conv2d_row(args, static_cast<int>(ho), w_out); });
+    });
+}
+
+void dw_conv2d_3x3_s2_f32(const Conv2dArgs& args) {
+    if (args.c_in != args.c_out) throw std::invalid_argument("dw_conv2d_3x3_s2_f32: c_in must equal c_out");
+    const int h_out = conv_s2_out_dim(args.h_in);
+    const int w_out = conv_s2_out_dim(args.w_in);
+    if (h_out == 0 || w_out == 0) return;
+    // Transpose [C, 9] -> [9, C] once so the inner loop vectorizes across channels.
+    std::vector<float> w_k_c(static_cast<size_t>(9) * args.c_in);
+    for (int ch = 0; ch < args.c_in; ++ch) {
+        for (int k = 0; k < 9; ++k) {
+            w_k_c[static_cast<size_t>(k) * args.c_in + ch] = args.weight[static_cast<size_t>(ch) * 9 + k];
+        }
+    }
+    const int nt = (args.n_threads > 1 && h_out >= 8) ? std::min(args.n_threads, h_out) : 1;
+    if (nt <= 1) {
+        for (int ho = 0; ho < h_out; ++ho) dw_conv2d_row(args, w_k_c, ho, w_out);
+        return;
+    }
+    tona::cpu::TeamPool::instance().run(nt, [&](tona::cpu::Team& team) {
+        team.blocks(h_out, [&](int64_t ho) { dw_conv2d_row(args, w_k_c, static_cast<int>(ho), w_out); });
+    });
+}
+
+void pw_conv2d_1x1_f32(const Conv2dArgs& args) {
+    const int64_t m = static_cast<int64_t>(args.h_in) * args.w_in;
+    gemm_f32(GemmF32Args{args.in, args.weight, args.bias, args.out, m, args.c_in, args.c_out, args.n_threads, false});
+    if (args.relu) {
+        const size_t total = static_cast<size_t>(m) * args.c_out;
+        for (size_t i = 0; i < total; ++i) {
+            if (args.out[i] < 0.0f) args.out[i] = 0.0f;
+        }
+    }
+}
+
+void conv1d_step(const Conv1dArgs& args, const std::vector<float>& w_okc, int to) {
+    float* dst = args.out + static_cast<size_t>(to) * args.c_out;
+    for (int oc = 0; oc < args.c_out; ++oc) {
+        float acc = args.bias ? args.bias[oc] : 0.0f;
+        for (int k = 0; k < args.kernel; ++k) {
+            const int ti = to * args.stride + k * args.dilation - args.pad;
+            if (ti < 0 || ti >= args.t_in) continue;
+            const float* x = args.in + static_cast<size_t>(ti) * args.c_in;
+            const float* w = w_okc.data() + (static_cast<size_t>(oc) * args.kernel + k) * args.c_in;
+            for (int ic = 0; ic < args.c_in; ++ic) acc += x[ic] * w[ic];
+        }
+        dst[oc] = acc;
+    }
+}
+
+void conv1d_f32(const Conv1dArgs& args) {
+    const int eff_k = (args.kernel - 1) * args.dilation + 1;
+    const int t_out = (args.t_in + 2 * args.pad - eff_k) / args.stride + 1;
+    if (t_out <= 0) return;
+    // Repack weight [c_out, c_in, k] -> [c_out, k, c_in] so each kernel tap is a contiguous dot product.
+    std::vector<float> w_okc(static_cast<size_t>(args.c_out) * args.kernel * args.c_in);
+    for (int oc = 0; oc < args.c_out; ++oc) {
+        for (int ic = 0; ic < args.c_in; ++ic) {
+            for (int k = 0; k < args.kernel; ++k) {
+                const size_t src = (static_cast<size_t>(oc) * args.c_in + ic) * args.kernel + k;
+                const size_t dst = (static_cast<size_t>(oc) * args.kernel + k) * args.c_in + ic;
+                w_okc[dst] = args.weight[src];
+            }
+        }
+    }
+    const int nt = (args.n_threads > 1 && t_out >= 16) ? std::min(args.n_threads, t_out) : 1;
+    if (nt <= 1) {
+        for (int to = 0; to < t_out; ++to) conv1d_step(args, w_okc, to);
+        return;
+    }
+    tona::cpu::TeamPool::instance().run(nt, [&](tona::cpu::Team& team) {
+        team.blocks(t_out, [&](int64_t to) { conv1d_step(args, w_okc, static_cast<int>(to)); });
+    });
+}
+
+void dw_conv1d_f32(const Conv1dArgs& args) {
+    if (args.c_in != args.c_out) throw std::invalid_argument("dw_conv1d_f32: c_in must equal c_out");
+    const int eff_k = (args.kernel - 1) * args.dilation + 1;
+    const int t_out = (args.t_in + 2 * args.pad - eff_k) / args.stride + 1;
+    if (t_out <= 0) return;
+    std::vector<float> w_k_c(static_cast<size_t>(args.kernel) * args.c_in);
+    for (int ch = 0; ch < args.c_in; ++ch) {
+        for (int k = 0; k < args.kernel; ++k) {
+            w_k_c[static_cast<size_t>(k) * args.c_in + ch] = args.weight[static_cast<size_t>(ch) * args.kernel + k];
+        }
+    }
+    const int nt = (args.n_threads > 1 && t_out >= 16) ? std::min(args.n_threads, t_out) : 1;
+    if (nt <= 1) {
+        for (int to = 0; to < t_out; ++to) dw_conv1d_step(args, w_k_c, to);
+        return;
+    }
+    tona::cpu::TeamPool::instance().run(nt, [&](tona::cpu::Team& team) {
+        team.blocks(t_out, [&](int64_t to) { dw_conv1d_step(args, w_k_c, static_cast<int>(to)); });
+    });
+}
+
+}  // namespace tona::models::audio::ops

@@ -178,6 +178,7 @@ set(TONA_MODEL ${CMAKE_CURRENT_SOURCE_DIR}/../work/models/coder-iq1_m/Qwen3.8-Fl
 include(models/module.cmake)
 include(cpu/module.cmake)
 include(models/qwen3_embed/module.cmake)
+include(models/audio/module.cmake)
 include(offer/module.cmake)
 include(gguf/module.cmake)
 include(watermark/module.cmake)

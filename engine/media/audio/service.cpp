@@ -10,6 +10,7 @@
 #include "base/env.h"
 #include "media/audio/diarize_merge.h"
 #include "media/audio/wav.h"
+#include "models/audio/registry.h"
 
 namespace tona::audio {
 
@@ -55,6 +56,55 @@ std::string default_models_dir(const std::string& configured) {
     return "work/models";
 }
 
+bool use_native_audio_backend() {
+    const char* flag = tona::env::text("TONA_AUDIO_NATIVE");
+    return flag && flag[0] == '1' && flag[1] == '\0';
+}
+
+class NativeAsrBackend final : public AudioBackend {
+public:
+    explicit NativeAsrBackend(std::unique_ptr<tona::models::audio::AudioModel> model) : model_(std::move(model)) {}
+
+    AudioResult<TranscriptionResult> transcribe(const std::vector<float>& pcm16k,
+                                                const TranscribeRequest& req) override {
+        AudioResult<TranscriptionResult> res;
+        try {
+            tona::models::audio::AudioRunOptions opts;
+            opts.language = req.language;
+            opts.prompt = req.prompt;
+            opts.word_timestamps = req.word_timestamps;
+            const auto tr = model_->transcribe(pcm16k.data(), pcm16k.size(), opts);
+            res.value.text = tr.text;
+            res.value.language = tr.language;
+            res.value.duration_s = tr.duration_s;
+            for (const auto& w : tr.words) {
+                res.value.words.push_back(Word{w.text, w.start_ms, w.end_ms, ""});
+            }
+            for (const auto& s : tr.segments) {
+                Segment seg;
+                seg.text = s.text;
+                seg.start_ms = s.start_ms;
+                seg.end_ms = s.end_ms;
+                for (const auto& w : s.words) seg.words.push_back(Word{w.text, w.start_ms, w.end_ms, ""});
+                res.value.segments.push_back(std::move(seg));
+            }
+        } catch (const std::exception& e) {
+            res.error = {AudioErrorKind::InferenceFailed, "native_audio_failed", e.what()};
+        }
+        return res;
+    }
+
+    AudioResult<std::vector<SpeakerSpan>> diarize(const std::vector<float>&, int) override {
+        AudioResult<std::vector<SpeakerSpan>> res;
+        res.error = {AudioErrorKind::InferenceFailed, "native_diarize_unimplemented",
+                     "Native speaker diarization is not enabled yet"};
+        return res;
+    }
+
+private:
+    std::unique_ptr<tona::models::audio::AudioModel> model_;
+};
+
 }  // namespace
 
 bool is_valid_audio_model_id(std::string_view model_id) {
@@ -91,6 +141,29 @@ AudioService::AudioService(ServiceConfig cfg) : cfg_(std::move(cfg)) {}
 AudioService::AudioService(std::shared_ptr<AudioBackend> backend, ServiceConfig cfg)
     : cfg_(std::move(cfg)), injected_(std::move(backend)) {}
 
+AudioResult<std::shared_ptr<AudioBackend>> AudioService::create_backend_locked(const std::string& asr_path) {
+    AudioResult<std::shared_ptr<AudioBackend>> res;
+    if (use_native_audio_backend()) {
+        try {
+            res.value = std::make_shared<NativeAsrBackend>(tona::models::audio::load_cpu_model(asr_path));
+        } catch (const std::exception& e) {
+            res.error = {AudioErrorKind::InferenceFailed, "native_audio_load_failed", e.what()};
+        }
+        return res;
+    }
+    if (!lib_) {
+        auto lib = std::make_shared<TranscribeLibrary>();
+        res.error = lib->load(cfg_.library_path);
+        if (!res.ok()) return res;
+        lib_ = std::move(lib);
+    }
+    const std::string diar_path = !cfg_.diarization_model_path.empty()
+                                      ? cfg_.diarization_model_path
+                                      : resolve_audio_model_path(cfg_.diarization_model, cfg_.models_dir);
+    res.value = make_transcribe_backend(lib_, asr_path, diar_path);
+    return res;
+}
+
 AudioResult<std::shared_ptr<AudioBackend>> AudioService::get_backend(const std::string& model_id) {
     std::lock_guard lk(mu_);
     AudioResult<std::shared_ptr<AudioBackend>> res;
@@ -111,12 +184,6 @@ AudioResult<std::shared_ptr<AudioBackend>> AudioService::get_backend(const std::
         res.value = it->second;
         return res;
     }
-    if (!lib_) {
-        auto lib = std::make_shared<TranscribeLibrary>();
-        res.error = lib->load(cfg_.library_path);
-        if (!res.ok()) return res;
-        lib_ = std::move(lib);
-    }
     const std::string asr_path = (!cfg_.asr_model_path.empty() && effective_id == cfg_.default_model)
                                      ? cfg_.asr_model_path
                                      : resolve_audio_model_path(effective_id, cfg_.models_dir);
@@ -125,18 +192,15 @@ AudioResult<std::shared_ptr<AudioBackend>> AudioService::get_backend(const std::
                      "Audio model '" + effective_id + "' is not installed yet. Run `tona setup`."};
         return res;
     }
-    const std::string diar_path = !cfg_.diarization_model_path.empty()
-                                      ? cfg_.diarization_model_path
-                                      : resolve_audio_model_path(cfg_.diarization_model, cfg_.models_dir);
-    auto backend = make_transcribe_backend(lib_, asr_path, diar_path);
+    auto created = create_backend_locked(asr_path);
+    if (!created.ok()) return created;
     if (cache_.size() >= kMaxCachedAudioBackends && !cache_order_.empty()) {
         cache_.erase(cache_order_.front());
         cache_order_.erase(cache_order_.begin());
     }
-    cache_[effective_id] = backend;
+    cache_[effective_id] = created.value;
     cache_order_.push_back(effective_id);
-    res.value = std::move(backend);
-    return res;
+    return created;
 }
 
 AudioResult<TranscriptionResult> AudioService::transcribe_bytes(std::string_view audio_bytes,

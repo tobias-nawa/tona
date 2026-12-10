@@ -20,7 +20,7 @@ models = ["base", "gguf", "cpu", "models/*"]
 core = ["base", "gguf", "models", "models/*"]
 context = ["base", "models/chat"]
 server = ["base", "gguf", "cpu", "models", "models/*", "core", "context", "media", "watermark"]
-media = ["base", "gguf", "models", "core"]
+media = ["base", "gguf", "models", "models/audio", "core"]
 watermark = ["base", "gguf"]
 
 # Backends: never the server, never another backend. The runtime and the shared kernels of a backend do not include
