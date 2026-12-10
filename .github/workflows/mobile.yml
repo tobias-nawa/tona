@@ -1,18 +1,33 @@
 name: mobile
 
-# Runs Android (JVM unit, localization parity, Compose + Robolectric Phone/Tablet UI tests, debug APK)
-# and iOS (SwiftPM unit tests, XcodeGen project generation, Simulator build/XCUITest) when mobile/ changes.
+# Runs Android (JVM unit, localization parity, Compose + Robolectric UI tests, live wire sync, debug APK)
+# and iOS (SwiftPM unit tests, live wire sync, XcodeGen project generation, Simulator build/XCUITest)
+# when mobile/ or the tona-app wire-protocol packages change.
 
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "mobile/**"
+      - "app/cmd/tona-app/**"
+      - "app/internal/server/**"
+      - "app/internal/sync/**"
+      - "app/internal/devices/**"
+      - "app/internal/todos/**"
+      - "app/internal/notes/**"
+      - "scripts/test-mobile-wire.sh"
       - ".github/workflows/mobile.yml"
   push:
     branches: [main]
     paths:
       - "mobile/**"
+      - "app/cmd/tona-app/**"
+      - "app/internal/server/**"
+      - "app/internal/sync/**"
+      - "app/internal/devices/**"
+      - "app/internal/todos/**"
+      - "app/internal/notes/**"
+      - "scripts/test-mobile-wire.sh"
       - ".github/workflows/mobile.yml"
 
 permissions: {}
@@ -43,6 +58,15 @@ jobs:
           restore-keys: |
             gradle-${{ runner.os }}-
 
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            work/go
+            ~/go/pkg/mod
+          key: go-mobile-wire-${{ runner.os }}-${{ hashFiles('toolchain/go.toml', 'app/go.sum') }}
+          restore-keys: |
+            go-mobile-wire-${{ runner.os }}-
+
       - name: Run Android unit, i18n, Robolectric UI tests and assembleDebug
         working-directory: mobile/android
         run: |
@@ -65,6 +89,12 @@ jobs:
           chmod +x ./gradlew
           ./gradlew --no-daemon --stacktrace testDebugUnitTest assembleDebug
 
+      - name: Run live Android <-> tona-app wire integration tests
+        run: |
+          set -euo pipefail
+          chmod +x scripts/test-mobile-wire.sh
+          ./scripts/test-mobile-wire.sh --android
+
   ios-tests:
     name: ios-tests
     runs-on: macos-15
@@ -76,11 +106,26 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            work/go
+            ~/go/pkg/mod
+          key: go-mobile-wire-${{ runner.os }}-${{ hashFiles('toolchain/go.toml', 'app/go.sum') }}
+          restore-keys: |
+            go-mobile-wire-${{ runner.os }}-
+
       - name: Run SwiftPM unit and localization parity tests
         working-directory: mobile/ios
         run: |
           set -euo pipefail
           swift test
+
+      - name: Run live iOS TonaCore <-> tona-app wire integration tests
+        run: |
+          set -euo pipefail
+          chmod +x scripts/test-mobile-wire.sh
+          ./scripts/test-mobile-wire.sh --ios
 
       - name: Generate Xcode project and run iOS Simulator tests
         working-directory: mobile/ios
