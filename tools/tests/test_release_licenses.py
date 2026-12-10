@@ -85,6 +85,8 @@ def test_go_app_licenses_cover_stdlib_and_compiled_modules():
         "modernc.org/memory",
         "golang.org/x/sys",
         "github.com/dustin/go-humanize",
+        "github.com/gen2brain/gav1d",
+        "Alliance for Open Media Patent License 1.0",
         "github.com/google/uuid",
         "github.com/remyoudompheng/bigfft",
     ]

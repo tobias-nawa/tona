@@ -4,7 +4,10 @@ go 1.27.0
 
 toolchain go1.27.4
 
-require modernc.org/sqlite v1.63.0
+require (
+	github.com/gen2brain/gav1d v0.4.1
+	modernc.org/sqlite v1.63.0
+)
 
 require (
 	github.com/dustin/go-humanize v1.1.0 // indirect
