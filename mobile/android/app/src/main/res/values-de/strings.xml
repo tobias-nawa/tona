@@ -17,6 +17,7 @@
     <string name="discovered_on_lan">Im lokalen Netzwerk gefunden</string>
     <string name="enter_server_manually">Server-URL manuell eingeben</string>
     <string name="try_offline_demo">Offline-Demo testen</string>
+    <string name="get_server_github">Noch keinen Server installiert? tona auf GitHub laden</string>
     <string name="connect">Verbinden</string>
     <string name="server_url_placeholder">http://192.168.1.50:8667</string>
 

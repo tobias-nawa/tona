@@ -14,6 +14,7 @@
 "onboarding.scanning" = "Suche im lokalen Netzwerk\U2026";
 "onboarding.enterManual" = "Host-URL manuell eingeben";
 "onboarding.tryDemo" = "Offline-Demo testen";
+"onboarding.getServer" = "Noch keinen Server installiert? tona auf GitHub laden";
 "onboarding.connect" = "Verbinden";
 "onboarding.urlPlaceholder" = "http://192.168.1.50:8667/#token=beispiel";
 

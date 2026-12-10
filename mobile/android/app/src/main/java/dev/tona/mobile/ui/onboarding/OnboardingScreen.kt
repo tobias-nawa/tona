@@ -24,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.QrCodeScanner
@@ -43,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -198,12 +200,19 @@ private fun DiscoveredServersSection(
 @Composable
 private fun OnboardingFooter(onToggleManual: () -> Unit, onEnterDemo: () -> Unit) {
     val colors = TonaTheme.colors
+    val uriHandler = LocalUriHandler.current
     Spacer(Modifier.height(20.dp))
     TextButton(onClick = onToggleManual) {
         Text(stringResource(R.string.enter_server_manually), color = colors.accent, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
     }
     TextButton(onClick = onEnterDemo, modifier = Modifier.testTag(TestTags.ONBOARDING_DEMO_BUTTON)) {
         Text(stringResource(R.string.try_offline_demo), color = colors.muted, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+    }
+    Spacer(Modifier.height(4.dp))
+    TextButton(onClick = { runCatching { uriHandler.openUri("https://github.com/tobias-nawa/tona") } }) {
+        Text(stringResource(R.string.get_server_github), color = colors.muted, fontSize = 12.5.sp)
+        Spacer(Modifier.size(4.dp))
+        Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, tint = colors.muted, modifier = Modifier.size(13.dp))
     }
 }
 

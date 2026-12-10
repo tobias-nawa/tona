@@ -226,6 +226,21 @@ public struct OnboardingView: View {
             .foregroundStyle(palette.muted)
             .frame(minHeight: 38)
             .accessibilityIdentifier("onboarding.tryDemoButton")
+
+            if let repoURL = URL(string: "https://github.com/tobias-nawa/tona") {
+                Link(destination: repoURL) {
+                    HStack(spacing: 4) {
+                        Text(appState.t("onboarding.getServer"))
+                        Image(systemName: "arrow.up.right")
+                            .font(.system(size: 10.5, weight: .semibold))
+                    }
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(palette.muted)
+                    .frame(minHeight: 34)
+                }
+                .padding(.top, 6)
+                .accessibilityIdentifier("onboarding.getServerLink")
+            }
         }
         .padding(.top, 24)
     }
