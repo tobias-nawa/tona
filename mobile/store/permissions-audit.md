@@ -45,7 +45,7 @@ Complete audit of declared OS permissions, usage descriptions, entitlements, and
 | `android:allowBackup` | `false` | Prevents Android Auto Backup from copying local workspace cache or session metadata to cloud backup storage |
 | `android:networkSecurityConfig` | `@xml/network_security_config` | Permits LAN IPv4/local-domain cleartext at the platform layer while `TonaClient` (`PrivateLanCleartextInterceptor` and `PairingUrl`) strictly rejects cleartext HTTP to any non-private public host before a socket opens |
 | `ShareReceiverActivity` | `ACTION_SEND` (`application/pdf`, `image/*`, `text/plain`) and `ACTION_SEND_MULTIPLE` (`application/pdf`, `image/*`) | Files shared documents directly into the user's local server archive |
-| `SessionStore.kt` | `EncryptedSharedPreferences` (Android Keystore `AES256_GCM` / `AES256_SIV`) | Encrypts stored server URL and session cookie at rest |
+| `SessionStore.kt` | `AndroidKeyStore` (`AES/GCM/NoPadding`, 256-bit key, random 96-bit IV) | Encrypts stored server URL, device token, and session cookie at rest |
 
 ## Absent high-risk permissions verification
 

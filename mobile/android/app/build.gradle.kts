@@ -138,7 +138,6 @@ dependencies {
 
     implementation(libs.zxing.core)
     implementation(libs.androidx.biometric)
-    implementation(libs.androidx.security.crypto)
 
     implementation(libs.okhttp)
     implementation(libs.okhttp.sse)
