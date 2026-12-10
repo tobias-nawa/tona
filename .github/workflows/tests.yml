@@ -44,6 +44,7 @@ name: tests
 #                                                      compiling the C++ engine
 #   ui-app               app                           app/ only (Go unit/race/cross-compile tests for app/ and
 #                                                      app/parse/, plus headless browser UI tests)
+#   backup-remote-integration app                      app/ only: S3 (VersityGW), WebDAV & SFTP (rclone) containers
 #   engine-sanitizers    parsers                       the update parsers take untrusted input; the rest after merge
 #   engine-openssl4      installer                     only the updater, client and installer touch OpenSSL
 #   hardening            (main only)                   release flags of the whole engine; a flag break shows on main
@@ -1146,6 +1147,21 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  backup-remote-integration:
+    needs: changes
+    if: (needs.changes.outputs.app == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
+    name: backup-remote-integration
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run remote backup container tests (VersityGW S3, rclone WebDAV and SFTP)
+        run: scripts/test-backup-containers.sh
+
   release-build-windows:
     needs: changes
     # Dry run of the Windows release build (scripts/release-build-windows.sh, the script of the job build-windows in
@@ -1255,7 +1271,7 @@ jobs:
     # The one check the ruleset requires for this workflow: skipped jobs count as fine, failed or cancelled ones do not.
     name: tests-ok
     if: always()
-    needs: [changes, engine-cpu-tests, engine-sanitizers, engine-openssl4, clang-tidy, hardening, mini-tokens, e2e-cpu, ubuntu-no-gpu, coverage, coverage-py, engine-macos, engine-windows, engine-windows-cuda, ui-app, release-build-windows]
+    needs: [changes, engine-cpu-tests, engine-sanitizers, engine-openssl4, clang-tidy, hardening, mini-tokens, e2e-cpu, ubuntu-no-gpu, coverage, coverage-py, engine-macos, engine-windows, engine-windows-cuda, ui-app, backup-remote-integration, release-build-windows]
     runs-on: ubuntu-24.04
     permissions: {}
     steps:

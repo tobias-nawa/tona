@@ -1,0 +1,312 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+package server
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+
+	"github.com/tobias-nawa/tona/app/internal/backup"
+)
+
+type backupConfigPatch struct {
+	Enabled            *bool                `json:"enabled"`
+	Schedule           *string              `json:"schedule"`
+	Hour               *int                 `json:"hour"`
+	TargetType         *string              `json:"target_type"`
+	TargetDir          *string              `json:"target_dir"`
+	S3                 *backup.S3Config     `json:"s3"`
+	WebDAV             *backup.WebDAVConfig `json:"webdav"`
+	SFTP               *backup.SFTPConfig   `json:"sftp"`
+	S3SecretKey        *string              `json:"s3_secret_key"`
+	WebDAVPassword     *string              `json:"webdav_password"`
+	SFTPPassword       *string              `json:"sftp_password"`
+	SFTPPrivateKey     *string              `json:"sftp_private_key"`
+	SFTPKeyPassphrase  *string              `json:"sftp_key_passphrase"`
+	ClearRemoteSecrets bool                 `json:"clear_remote_secrets"`
+	KeepCount          *int                 `json:"keep_count"`
+	EncryptEnabled     *bool                `json:"encrypt_enabled"`
+	Passphrase         *string              `json:"passphrase"`
+	ClearPassphrase    bool                 `json:"clear_passphrase"`
+}
+
+func applyBackupPatch(cfg *backup.Config, patch backupConfigPatch) {
+	if patch.Schedule != nil {
+		cfg.Schedule = strings.ToLower(strings.TrimSpace(*patch.Schedule))
+		if patch.Enabled == nil {
+			cfg.Enabled = cfg.Schedule != backup.ScheduleOff
+		}
+	}
+	if patch.Enabled != nil {
+		cfg.Enabled = *patch.Enabled
+	}
+	if cfg.Schedule == backup.ScheduleOff {
+		cfg.Enabled = false
+	}
+	if patch.Hour != nil {
+		cfg.Hour = *patch.Hour
+	}
+	if patch.TargetType != nil {
+		cfg.TargetType = strings.ToLower(strings.TrimSpace(*patch.TargetType))
+	}
+	if patch.TargetDir != nil {
+		cfg.TargetDir = strings.TrimSpace(*patch.TargetDir)
+	}
+	applyRemoteConfigPatch(cfg, patch)
+	if patch.KeepCount != nil {
+		cfg.KeepCount = *patch.KeepCount
+	}
+	if patch.EncryptEnabled != nil {
+		cfg.EncryptEnabled = *patch.EncryptEnabled
+	} else if cfg.IsRemote() {
+		cfg.EncryptEnabled = true
+	}
+}
+
+func updateBackupPassphrase(store *backup.ConfigStore, cfg backup.Config, patch backupConfigPatch) (int, string, string) {
+	hasNew := patch.Passphrase != nil && *patch.Passphrase != ""
+	willHave := hasNew || (!patch.ClearPassphrase && store.HasPassphrase())
+	if cfg.EncryptEnabled && !willHave {
+		return http.StatusBadRequest, "passphrase_required", "Enter a passphrase to enable backup encryption."
+	}
+	if patch.ClearPassphrase {
+		if err := store.SetPassphrase(""); err != nil {
+			return http.StatusInternalServerError, "backup_error", "Could not clear the saved passphrase."
+		}
+		return 0, "", ""
+	}
+	if hasNew {
+		if err := store.SetPassphrase(*patch.Passphrase); err != nil {
+			return http.StatusInternalServerError, "backup_error", "Could not save the backup passphrase."
+		}
+	}
+	return 0, "", ""
+}
+
+func applyRemoteConfigPatch(cfg *backup.Config, patch backupConfigPatch) {
+	if patch.S3 != nil {
+		cfg.S3 = backup.S3Config{
+			Endpoint:          strings.TrimSpace(patch.S3.Endpoint),
+			Bucket:            strings.TrimSpace(patch.S3.Bucket),
+			Region:            strings.TrimSpace(patch.S3.Region),
+			Prefix:            strings.TrimSpace(patch.S3.Prefix),
+			AccessKey:         strings.TrimSpace(patch.S3.AccessKey),
+			PathStyle:         patch.S3.PathStyle,
+			AllowInsecureHTTP: patch.S3.AllowInsecureHTTP,
+		}
+	}
+	if patch.WebDAV != nil {
+		cfg.WebDAV = backup.WebDAVConfig{
+			URL:               strings.TrimSpace(patch.WebDAV.URL),
+			Prefix:            strings.TrimSpace(patch.WebDAV.Prefix),
+			Username:          strings.TrimSpace(patch.WebDAV.Username),
+			AuthMode:          strings.ToLower(strings.TrimSpace(patch.WebDAV.AuthMode)),
+			AllowInsecureHTTP: patch.WebDAV.AllowInsecureHTTP,
+		}
+	}
+	if patch.SFTP != nil {
+		cfg.SFTP = backup.SFTPConfig{
+			Host:               strings.TrimSpace(patch.SFTP.Host),
+			Port:               patch.SFTP.Port,
+			Username:           strings.TrimSpace(patch.SFTP.Username),
+			RemotePath:         strings.TrimSpace(patch.SFTP.RemotePath),
+			AuthMode:           strings.ToLower(strings.TrimSpace(patch.SFTP.AuthMode)),
+			HostKeyFingerprint: strings.TrimSpace(patch.SFTP.HostKeyFingerprint),
+		}
+	}
+}
+
+func applyRemoteSecretsPatch(sec *backup.RemoteSecrets, patch backupConfigPatch) {
+	if patch.ClearRemoteSecrets {
+		*sec = backup.RemoteSecrets{}
+	}
+	if patch.S3SecretKey != nil && *patch.S3SecretKey != "" {
+		sec.S3SecretKey = *patch.S3SecretKey
+	}
+	if patch.WebDAVPassword != nil && *patch.WebDAVPassword != "" {
+		sec.WebDAVPassword = *patch.WebDAVPassword
+	}
+	if patch.SFTPPassword != nil && *patch.SFTPPassword != "" {
+		sec.SFTPPassword = *patch.SFTPPassword
+	}
+	if patch.SFTPPrivateKey != nil && *patch.SFTPPrivateKey != "" {
+		sec.SFTPPrivateKey = *patch.SFTPPrivateKey
+	}
+	if patch.SFTPKeyPassphrase != nil {
+		sec.SFTPKeyPassphrase = *patch.SFTPKeyPassphrase
+	}
+}
+
+func (s *api) backupRun(w http.ResponseWriter, r *http.Request) {
+	if !s.requireBackup(w) {
+		return
+	}
+	var body struct {
+		Passphrase string `json:"passphrase"`
+	}
+	if r.Body != nil {
+		err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body)
+		if err != nil && !errors.Is(err, io.EOF) {
+			writeError(w, http.StatusBadRequest, "bad_request", "Invalid JSON body.")
+			return
+		}
+	}
+	s.backupCreateToFolder(w, r, body.Passphrase)
+}
+
+func (s *api) backupListArchives(w http.ResponseWriter, r *http.Request) {
+	if !s.requireBackup(w) {
+		return
+	}
+	cfg, err := s.cfg.Backup.Store().Load()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "backup_error", "Could not read backup configuration.")
+		return
+	}
+	list, err := s.cfg.Backup.ListActiveBackups(r.Context())
+	if err != nil {
+		writeBackupError(w, err)
+		return
+	}
+	if list == nil {
+		list = []backup.ArchiveInfo{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"target_type": cfg.EffectiveTargetType(),
+		"archives":    list,
+	})
+}
+
+func (s *api) backupRemoteTest(w http.ResponseWriter, r *http.Request) {
+	if !s.requireBackup(w) {
+		return
+	}
+	var patch backupConfigPatch
+	if r.Body != nil {
+		err := json.NewDecoder(io.LimitReader(r.Body, 2<<20)).Decode(&patch)
+		if err != nil && !errors.Is(err, io.EOF) {
+			writeError(w, http.StatusBadRequest, "bad_request", "Invalid JSON body.")
+			return
+		}
+	}
+	store := s.cfg.Backup.Store()
+	cfg, err := store.Load()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "backup_error", "Could not read backup configuration.")
+		return
+	}
+	sec, err := store.LoadSecrets()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "backup_error", "Could not read remote backup credentials.")
+		return
+	}
+	applyBackupPatch(&cfg, patch)
+	applyRemoteSecretsPatch(&sec, patch)
+	if !cfg.IsRemote() {
+		writeError(w, http.StatusBadRequest, "invalid_config", "Select S3, WebDAV, or SFTP to test a remote connection.")
+		return
+	}
+	res, err := backup.TestRemoteConnection(r.Context(), cfg, sec)
+	if err != nil {
+		if errors.Is(err, backup.ErrHostKeyMismatch) {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error":                err.Error(),
+				"code":                 "host_key_mismatch",
+				"host_key_fingerprint": res.HostKeyFingerprint,
+				"host_key_type":        res.HostKeyType,
+			})
+			return
+		}
+		writeBackupError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+type remoteArchiveRequest struct {
+	Filename   string `json:"filename"`
+	Passphrase string `json:"passphrase"`
+	Confirm    bool   `json:"confirm"`
+}
+
+func (s *api) backupRemoteVerify(w http.ResponseWriter, r *http.Request) {
+	if !s.requireBackup(w) {
+		return
+	}
+	var body remoteArchiveRequest
+	if !readJSON(w, r, &body) {
+		return
+	}
+	filename := strings.TrimSpace(body.Filename)
+	if err := backup.ValidateRemoteFilename(filename); err != nil {
+		writeBackupError(w, err)
+		return
+	}
+	target, _, err := s.cfg.Backup.OpenActiveRemote()
+	if err != nil {
+		writeBackupError(w, err)
+		return
+	}
+	tmpPath, cleanup, err := backup.DownloadRemoteToTemp(r.Context(), target, filename)
+	if err != nil {
+		writeBackupError(w, err)
+		return
+	}
+	defer cleanup()
+	res, err := backup.Verify(tmpPath, body.Passphrase)
+	if err != nil {
+		writeBackupError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *api) backupRemoteRestore(w http.ResponseWriter, r *http.Request) {
+	s.storeMu.RLock()
+	sched := s.cfg.Backup
+	s.storeMu.RUnlock()
+	if sched == nil {
+		writeError(w, http.StatusServiceUnavailable, "unavailable", "Workspace backups are not available.")
+		return
+	}
+	var body remoteArchiveRequest
+	if !readJSON(w, r, &body) {
+		return
+	}
+	if !body.Confirm {
+		writeError(w, http.StatusBadRequest, "confirmation_required", "Confirm restore before replacing the workspace.")
+		return
+	}
+	filename := strings.TrimSpace(body.Filename)
+	if err := backup.ValidateRemoteFilename(filename); err != nil {
+		writeBackupError(w, err)
+		return
+	}
+	target, _, err := sched.OpenActiveRemote()
+	if err != nil {
+		writeBackupError(w, err)
+		return
+	}
+	tmpPath, cleanup, err := backup.DownloadRemoteToTemp(r.Context(), target, filename)
+	if err != nil {
+		writeBackupError(w, err)
+		return
+	}
+	defer cleanup()
+	res, err := s.runRestoreLocked(tmpPath, body.Passphrase)
+	if err != nil {
+		writeBackupError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":                  true,
+		"restored_files":      res.RestoredFiles,
+		"safety_backup":       res.SafetyBackup,
+		"created_at":          res.CreatedAt,
+		"encrypted":           res.Encrypted,
+		"restart_recommended": true,
+	})
+}

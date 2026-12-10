@@ -205,7 +205,7 @@ type api struct {
 // withStoreLock serializes live workspace restore (exclusive Lock) against all other requests (shared RLock).
 func (s *api) withStoreLock(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost && r.URL.Path == "/api/backup/restore" {
+		if r.Method == http.MethodPost && (r.URL.Path == "/api/backup/restore" || r.URL.Path == "/api/backup/remote/restore") {
 			next.ServeHTTP(w, r)
 			return
 		}

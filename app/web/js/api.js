@@ -440,10 +440,13 @@ export const todosApi = {
   ask: (id, body, signal, onEvent) => stream(`/api/todos/${sid(id)}/ask`, body, signal, onEvent),
 };
 
-// Workspace backup, verification, restore, and local folder schedule (#680).
+// Workspace backup, verification, restore, and local/remote backup targets (#680, #681).
 export const backupApi = {
   config: () => json("GET", "/api/backup/config"),
   updateConfig: (body) => json("PATCH", "/api/backup/config", body),
+  runNow: (passphrase = "") => json("POST", "/api/backup/run", passphrase ? { passphrase } : {}),
+  archives: () => json("GET", "/api/backup/archives"),
+  testRemote: (body) => json("POST", "/api/backup/remote/test", body),
   createInFolder: (passphrase = "") =>
     json("POST", "/api/backup/create", passphrase ? { mode: "folder", passphrase } : { mode: "folder" }),
   async download(passphrase = "") {
@@ -457,6 +460,10 @@ export const backupApi = {
     json("POST", "/api/backup/verify", passphrase ? { filename, passphrase } : { filename }),
   restoreFolderFile: (filename, passphrase = "") =>
     json("POST", "/api/backup/restore", passphrase ? { filename, passphrase, confirm: true } : { filename, confirm: true }),
+  verifyRemoteFile: (filename, passphrase = "") =>
+    json("POST", "/api/backup/remote/verify", passphrase ? { filename, passphrase } : { filename }),
+  restoreRemoteFile: (filename, passphrase = "") =>
+    json("POST", "/api/backup/remote/restore", passphrase ? { filename, passphrase, confirm: true } : { filename, confirm: true }),
   async verifyUpload(file, passphrase = "") {
     const form = new FormData();
     form.append("file", file, file.name || "backup.zip");

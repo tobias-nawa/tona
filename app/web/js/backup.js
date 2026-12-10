@@ -1,7 +1,8 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Settings -> Backup & Restore: manual download, local scheduled backups, verify and restore dialog (#680).
+// Settings -> Backup & Restore: manual download, local and remote scheduled backups, verify and restore (#680, #681).
 import { backupApi } from "./api.js";
+import { BackupRemoteForm } from "./backup-remote.js";
 import { onLocaleChange, t } from "./i18n.js";
 
 const $ = (id) => document.getElementById(id);
@@ -36,9 +37,14 @@ export class BackupPanel {
     this.wired = false;
     this.schedule = "off";
     this.hasPassphrase = false;
-    this.dialogFolderFile = "";
+    this.dialogSourceFile = "";
+    this.dialogSourceIsRemote = false;
     this.verified = false;
     this.lastCfg = null;
+    this.remote = new BackupRemoteForm(
+      (kind) => this.syncEncryptionForTarget(kind),
+      (msg, kind) => this.setNotice(msg, kind),
+    );
     onLocaleChange(() => this.lastCfg && this.applyConfig(this.lastCfg));
   }
 
@@ -46,12 +52,14 @@ export class BackupPanel {
     if (this.wired) return;
     this.wired = true;
     this.populateHours();
+    this.remote.wire();
     $("backup-download-btn")?.addEventListener("click", () => this.downloadNow());
     $("backup-dl-encrypt")?.addEventListener("click", () => this.toggleDownloadEncrypt());
     $("backup-sched-encrypt")?.addEventListener("click", () => this.toggleSchedEncrypt());
     $("backup-save-btn")?.addEventListener("click", () => this.saveConfig());
-    $("backup-run-now-btn")?.addEventListener("click", () => this.runFolderBackup());
-    $("backup-restore-open")?.addEventListener("click", () => this.openRestoreDialog(""));
+    $("backup-run-now-btn")?.addEventListener("click", () => this.runBackupNow());
+    $("backup-refresh-list-btn")?.addEventListener("click", () => this.loadRemoteArchives(true));
+    $("backup-restore-open")?.addEventListener("click", () => this.openRestoreDialog("", false));
     this.wireScheduleSeg();
     this.wireRestoreDialog();
   }
@@ -70,15 +78,14 @@ export class BackupPanel {
   wireScheduleSeg() {
     const seg = $("backup-schedule-seg");
     if (!seg) return;
-    const btns = [...seg.querySelectorAll("[data-backup-sched]")];
-    for (const btn of btns) {
+    for (const btn of seg.querySelectorAll("[data-backup-sched]")) {
       btn.addEventListener("click", () => this.setScheduleUI(btn.dataset.backupSched));
     }
   }
 
   wireRestoreDialog() {
     $("backup-restore-cancel")?.addEventListener("click", () => $("backup-restore-dialog").close());
-    $("backup-restore-switch-file")?.addEventListener("click", () => this.setDialogSource(""));
+    $("backup-restore-switch-file")?.addEventListener("click", () => this.setDialogSource("", false));
     $("backup-restore-file")?.addEventListener("change", () => this.resetVerification());
     $("backup-restore-pass")?.addEventListener("input", () => this.resetVerification());
     $("backup-verify-btn")?.addEventListener("click", () => this.verifyArchive());
@@ -91,6 +98,9 @@ export class BackupPanel {
     try {
       const cfg = await backupApi.config();
       this.applyConfig(cfg);
+      if (cfg.target_type && cfg.target_type !== "local") {
+        await this.loadRemoteArchives(false);
+      }
     } catch (err) {
       this.setNotice(err?.message || t("backup.err_load"), "error");
     }
@@ -105,14 +115,28 @@ export class BackupPanel {
     $("backup-hour").value = String(Number(cfg.hour ?? 2));
     $("backup-target-dir").value = cfg.target_dir || "";
     $("backup-keep-count").value = String(Number(cfg.keep_count || 7));
-    const enc = Boolean(cfg.encrypt_enabled);
+    const enc = Boolean(cfg.encrypt_enabled) || (cfg.target_type && cfg.target_type !== "local");
     $("backup-sched-encrypt").setAttribute("aria-checked", String(enc));
-    $("backup-sched-pass-row").hidden = !enc;
+    this.remote.applyConfig(cfg);
     const passInput = $("backup-sched-pass");
     passInput.value = "";
     passInput.placeholder = t(this.hasPassphrase ? "backup.sched_pass_saved_placeholder" : "backup.sched_pass_placeholder");
     this.renderLastStatus(cfg);
-    this.renderBackups(cfg.backups || []);
+    if (!cfg.target_type || cfg.target_type === "local") {
+      this.renderBackups(cfg.backups || [], false);
+    }
+  }
+
+  syncEncryptionForTarget(kind) {
+    const isRemote = kind !== "local";
+    $("backup-sched-encrypt-row").hidden = isRemote;
+    if (isRemote) {
+      $("backup-sched-encrypt").setAttribute("aria-checked", "true");
+      $("backup-sched-pass-row").hidden = false;
+    } else {
+      const enc = $("backup-sched-encrypt").getAttribute("aria-checked") === "true";
+      $("backup-sched-pass-row").hidden = !enc;
+    }
   }
 
   setScheduleUI(sched) {
@@ -146,7 +170,7 @@ export class BackupPanel {
       : t("backup.last_backup", { when });
   }
 
-  renderBackups(list) {
+  renderBackups(list, isRemote) {
     const ul = $("backup-list");
     if (!ul) return;
     ul.replaceChildren();
@@ -155,12 +179,12 @@ export class BackupPanel {
       return;
     }
     for (const item of list) {
-      ul.append(this.buildBackupRow(item));
+      ul.append(this.buildBackupRow(item, isRemote));
     }
     ul.hidden = false;
   }
 
-  buildBackupRow(item) {
+  buildBackupRow(item, isRemote) {
     const li = document.createElement("li");
     li.className = "backup-item";
     const main = document.createElement("div");
@@ -180,12 +204,12 @@ export class BackupPanel {
     verifyBtn.type = "button";
     verifyBtn.className = "plain";
     verifyBtn.textContent = t("backup.verify_btn");
-    verifyBtn.addEventListener("click", () => this.openRestoreDialog(item.filename, true));
+    verifyBtn.addEventListener("click", () => this.openRestoreDialog(item.filename, isRemote, true));
     const restoreBtn = document.createElement("button");
     restoreBtn.type = "button";
     restoreBtn.className = "ghost sm";
     restoreBtn.textContent = t("backup.restore_btn");
-    restoreBtn.addEventListener("click", () => this.openRestoreDialog(item.filename, false));
+    restoreBtn.addEventListener("click", () => this.openRestoreDialog(item.filename, isRemote, false));
     acts.append(verifyBtn, restoreBtn);
     li.append(main, acts);
     return li;
@@ -204,6 +228,7 @@ export class BackupPanel {
   }
 
   toggleSchedEncrypt() {
+    if (this.remote.isRemote()) return;
     const sw = $("backup-sched-encrypt");
     const next = sw.getAttribute("aria-checked") !== "true";
     sw.setAttribute("aria-checked", String(next));
@@ -234,8 +259,10 @@ export class BackupPanel {
 
   async saveConfig() {
     this.setNotice("", "");
-    const enc = $("backup-sched-encrypt").getAttribute("aria-checked") === "true";
+    const isRemote = this.remote.isRemote();
+    const enc = isRemote || $("backup-sched-encrypt").getAttribute("aria-checked") === "true";
     const payload = {
+      ...this.remote.buildPayload(),
       enabled: this.schedule !== "off",
       schedule: this.schedule,
       hour: Number($("backup-hour").value || 0),
@@ -244,15 +271,14 @@ export class BackupPanel {
       encrypt_enabled: enc,
     };
     const pass = $("backup-sched-pass").value;
-    if (enc && pass) {
-      payload.passphrase = pass;
-    }
+    if (enc && pass) payload.passphrase = pass;
     const btn = $("backup-save-btn");
     btn.disabled = true;
     try {
       const cfg = await backupApi.updateConfig(payload);
       this.applyConfig(cfg);
       this.setNotice(t("backup.msg_saved"), "ok");
+      if (isRemote) await this.loadRemoteArchives(false);
     } catch (err) {
       this.setNotice(err?.message || t("backup.err_save"), "error");
     } finally {
@@ -260,17 +286,18 @@ export class BackupPanel {
     }
   }
 
-  async runFolderBackup() {
+  async runBackupNow() {
     this.setNotice("", "");
     const btn = $("backup-run-now-btn");
     btn.disabled = true;
     try {
-      const res = await backupApi.createInFolder();
+      const res = await backupApi.runNow();
       if (res.config) {
         this.applyConfig(res.config);
       } else {
         await this.load();
       }
+      if (this.remote.isRemote()) await this.loadRemoteArchives(false);
       this.setNotice(t("backup.msg_created", { file: res.filename, count: res.file_count, size: formatBytes(res.size) }), "ok");
     } catch (err) {
       this.setNotice(err?.message || t("backup.err_run"), "error");
@@ -279,26 +306,40 @@ export class BackupPanel {
     }
   }
 
-  openRestoreDialog(folderFilename, autoVerify = false) {
-    this.setDialogSource(folderFilename || "");
+  async loadRemoteArchives(showErrors) {
+    const btn = $("backup-refresh-list-btn");
+    if (btn) btn.disabled = true;
+    try {
+      const res = await backupApi.archives();
+      this.renderBackups(res.archives || [], res.target_type && res.target_type !== "local");
+    } catch (err) {
+      if (showErrors) this.setNotice(err?.message || t("backup.err_list_remote"), "error");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  openRestoreDialog(filename, isRemote = false, autoVerify = false) {
+    this.setDialogSource(filename || "", isRemote);
     $("backup-restore-pass").value = "";
     $("backup-restore-file").value = "";
     $("backup-restore-done").hidden = true;
     this.setDialogError("");
     this.resetVerification();
     $("backup-restore-dialog").showModal();
-    if (autoVerify && folderFilename && !folderFilename.endsWith(".tona-backup")) {
+    if (autoVerify && filename && !filename.endsWith(".tona-backup")) {
       this.verifyArchive();
     }
   }
 
-  setDialogSource(folderFilename) {
-    this.dialogFolderFile = folderFilename || "";
-    const hasFolderFile = Boolean(this.dialogFolderFile);
-    $("backup-restore-folder-row").hidden = !hasFolderFile;
-    $("backup-restore-file-row").hidden = hasFolderFile;
-    if (hasFolderFile) {
-      $("backup-restore-folder-name").textContent = this.dialogFolderFile;
+  setDialogSource(filename, isRemote) {
+    this.dialogSourceFile = filename || "";
+    this.dialogSourceIsRemote = Boolean(filename && isRemote);
+    const hasFile = Boolean(this.dialogSourceFile);
+    $("backup-restore-folder-row").hidden = !hasFile;
+    $("backup-restore-file-row").hidden = hasFile;
+    if (hasFile) {
+      $("backup-restore-folder-name").textContent = this.dialogSourceFile;
     }
     this.resetVerification();
   }
@@ -317,16 +358,14 @@ export class BackupPanel {
     $("backup-restore-confirm").disabled = true;
     const pass = $("backup-restore-pass").value;
     const file = $("backup-restore-file").files?.[0] || null;
-    if (!this.dialogFolderFile && !file) {
+    if (!this.dialogSourceFile && !file) {
       this.setDialogError(t("backup.err_choose_file"));
       return;
     }
     const btn = $("backup-verify-btn");
     btn.disabled = true;
     try {
-      const res = this.dialogFolderFile
-        ? await backupApi.verifyFolderFile(this.dialogFolderFile, pass)
-        : await backupApi.verifyUpload(file, pass);
+      const res = await this.callVerifyAPI(file, pass);
       this.renderVerifySummary(res);
       this.verified = true;
       $("backup-restore-confirm").disabled = false;
@@ -335,6 +374,12 @@ export class BackupPanel {
     } finally {
       btn.disabled = false;
     }
+  }
+
+  callVerifyAPI(file, pass) {
+    if (!this.dialogSourceFile) return backupApi.verifyUpload(file, pass);
+    if (this.dialogSourceIsRemote) return backupApi.verifyRemoteFile(this.dialogSourceFile, pass);
+    return backupApi.verifyFolderFile(this.dialogSourceFile, pass);
   }
 
   renderVerifySummary(res) {
@@ -355,9 +400,7 @@ export class BackupPanel {
     const btn = $("backup-restore-confirm");
     btn.disabled = true;
     try {
-      const res = this.dialogFolderFile
-        ? await backupApi.restoreFolderFile(this.dialogFolderFile, pass)
-        : await backupApi.restoreUpload(file, pass);
+      const res = await this.callRestoreAPI(file, pass);
       $("backup-restore-done-files").textContent = t("backup.done_files", { count: res.restored_files });
       $("backup-restore-done-safety").textContent = res.safety_backup || t("backup.new_workspace");
       $("backup-restore-done").hidden = false;
@@ -366,6 +409,12 @@ export class BackupPanel {
       this.setDialogError(err?.message || t("backup.err_restore"));
       btn.disabled = false;
     }
+  }
+
+  callRestoreAPI(file, pass) {
+    if (!this.dialogSourceFile) return backupApi.restoreUpload(file, pass);
+    if (this.dialogSourceIsRemote) return backupApi.restoreRemoteFile(this.dialogSourceFile, pass);
+    return backupApi.restoreFolderFile(this.dialogSourceFile, pass);
   }
 
   setNotice(msg, kind) {

@@ -36,7 +36,10 @@ ANDROID_TEST_LIBS = frozenset(
 GO_MODULE_LICENCES: dict[str, str] = {
     "github.com/dustin/go-humanize": "MIT",
     "github.com/google/uuid": "BSD-3-Clause",
+    "github.com/kr/fs": "BSD-3-Clause",
+    "github.com/pkg/sftp": "BSD-2-Clause",
     "github.com/remyoudompheng/bigfft": "BSD-3-Clause",
+    "golang.org/x/crypto": "BSD-3-Clause",
     "golang.org/x/sys": "BSD-3-Clause",
     "modernc.org/libc": "BSD-3-Clause AND MIT",
     "modernc.org/mathutil": "BSD-3-Clause",

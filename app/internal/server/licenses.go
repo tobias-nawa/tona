@@ -117,9 +117,12 @@ Go standard library & compiled Go modules (tona-app)
 - modernc.org/libc, modernc.org/mathutil, modernc.org/memory (BSD-3-Clause)
 - github.com/dustin/go-humanize (MIT)
 - github.com/google/uuid (BSD-3-Clause)
+- github.com/kr/fs (BSD-3-Clause)
 - github.com/mattn/go-isatty (MIT)
 - github.com/ncruces/go-strftime (MIT)
+- github.com/pkg/sftp (BSD-2-Clause)
 - github.com/remyoudompheng/bigfft (BSD-3-Clause)
+- golang.org/x/crypto (BSD-3-Clause)
 - golang.org/x/sys (BSD-3-Clause)
 
 ==============================================================================

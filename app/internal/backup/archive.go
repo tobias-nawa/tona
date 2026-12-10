@@ -184,7 +184,7 @@ func shouldSkipDir(relPosix, name string) bool {
 
 func shouldSkipFile(relPosix, name string) bool {
 	lower := strings.ToLower(name)
-	if relPosix == ManifestName || relPosix == PassphraseFilename {
+	if relPosix == ManifestName || relPosix == PassphraseFilename || relPosix == RemoteSecretsFilename {
 		return true
 	}
 	if lower == "index.db" || strings.HasPrefix(lower, "index.db-") {
