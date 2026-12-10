@@ -49,27 +49,50 @@ const (
 	// MaxKeepCount is the maximum allowed retention count.
 	MaxKeepCount = 90
 
-	// ConfigFilename stores scheduled local backup settings in the workspace data directory (mode 0600).
+	// ConfigFilename stores scheduled local and remote backup settings in the workspace data directory (mode 0600).
 	ConfigFilename = "backup-config.json"
 	// PassphraseFilename stores the optional scheduled encryption passphrase separately (mode 0600).
 	PassphraseFilename = "backup-passphrase"
+	// RemoteSecretsFilename stores remote target credentials separately (mode 0600), never in backup-config.json.
+	RemoteSecretsFilename = "backup-remote-secrets.json"
 
 	ScheduleOff    = "off"
 	ScheduleDaily  = "daily"
 	ScheduleWeekly = "weekly"
+
+	TargetLocal  = "local"
+	TargetS3     = "s3"
+	TargetWebDAV = "webdav"
+	TargetSFTP   = "sftp"
+
+	WebDAVAuthBasic  = "basic"
+	WebDAVAuthBearer = "bearer"
+
+	SFTPAuthKey      = "key"
+	SFTPAuthPassword = "password"
+
+	DefaultS3Region = "us-east-1"
+	DefaultSFTPPort = 22
 )
 
 // ArchiveNamePattern matches only backup files created by Tona so retention pruning never touches other files.
 var ArchiveNamePattern = regexp.MustCompile(`^tona-backup-\d{4}-\d{2}-\d{2}-\d{6}\.(zip|tona-backup)$`)
 
 var (
-	ErrPassphraseRequired = errors.New("this backup is encrypted; enter its passphrase")
-	ErrBadPassphrase      = errors.New("wrong passphrase or corrupted backup archive")
-	ErrCorruptArchive     = errors.New("backup archive is corrupted or incomplete")
-	ErrZipSlip            = errors.New("backup archive contains an unsafe path")
-	ErrZipBomb            = errors.New("backup archive exceeds the maximum uncompressed size")
-	ErrRecursiveTarget    = errors.New("backup folder cannot be inside the Tona data directory")
-	ErrInvalidConfig      = errors.New("invalid backup configuration")
+	ErrPassphraseRequired       = errors.New("this backup is encrypted; enter its passphrase")
+	ErrBadPassphrase            = errors.New("wrong passphrase or corrupted backup archive")
+	ErrCorruptArchive           = errors.New("backup archive is corrupted or incomplete")
+	ErrZipSlip                  = errors.New("backup archive contains an unsafe path")
+	ErrZipBomb                  = errors.New("backup archive exceeds the maximum uncompressed size")
+	ErrRecursiveTarget          = errors.New("backup folder cannot be inside the Tona data directory")
+	ErrInvalidConfig            = errors.New("invalid backup configuration")
+	ErrRemoteEncryptionRequired = errors.New("remote backups require client-side encryption (.tona-backup)")
+	ErrInsecureScheme           = errors.New("remote endpoint must use HTTPS unless insecure HTTP is explicitly enabled")
+	ErrInvalidRemoteFilename    = errors.New("invalid remote backup filename")
+	ErrHostKeyUnknown           = errors.New("SFTP server host key is not trusted yet")
+	ErrHostKeyMismatch          = errors.New("SFTP server host key does not match the pinned fingerprint")
+	ErrRemoteAuth               = errors.New("remote backup authentication failed")
+	ErrRemoteNotFound           = errors.New("remote backup target or file not found")
 )
 
 // Manifest records the exact contents and SHA-256 digests of a workspace backup archive.
@@ -127,21 +150,116 @@ type RestoreResult struct {
 	Encrypted     bool   `json:"encrypted"`
 }
 
-// Config is persisted to <dataDir>/backup-config.json (never holds a passphrase).
-type Config struct {
-	Enabled        bool   `json:"enabled"`
-	Schedule       string `json:"schedule"`
-	Hour           int    `json:"hour"`
-	TargetDir      string `json:"target_dir"`
-	KeepCount      int    `json:"keep_count"`
-	EncryptEnabled bool   `json:"encrypt_enabled"`
-	LastRunAt      string `json:"last_run_at,omitempty"`
-	LastStatus     string `json:"last_status,omitempty"`
-	LastError      string `json:"last_error,omitempty"`
-	LastFile       string `json:"last_file,omitempty"`
+// S3Config holds non-secret settings for an S3-compatible remote backup target.
+type S3Config struct {
+	Endpoint          string `json:"endpoint,omitempty"`
+	Bucket            string `json:"bucket,omitempty"`
+	Region            string `json:"region,omitempty"`
+	Prefix            string `json:"prefix,omitempty"`
+	AccessKey         string `json:"access_key,omitempty"`
+	PathStyle         bool   `json:"path_style,omitempty"`
+	AllowInsecureHTTP bool   `json:"allow_insecure_http,omitempty"`
 }
 
-// ArchiveInfo describes one backup archive found in the configured local target folder.
+// WebDAVConfig holds non-secret settings for a WebDAV remote backup target.
+type WebDAVConfig struct {
+	URL               string `json:"url,omitempty"`
+	Prefix            string `json:"prefix,omitempty"`
+	Username          string `json:"username,omitempty"`
+	AuthMode          string `json:"auth_mode,omitempty"`
+	AllowInsecureHTTP bool   `json:"allow_insecure_http,omitempty"`
+}
+
+// SFTPConfig holds non-secret settings for an SFTP remote backup target.
+type SFTPConfig struct {
+	Host               string `json:"host,omitempty"`
+	Port               int    `json:"port,omitempty"`
+	Username           string `json:"username,omitempty"`
+	RemotePath         string `json:"remote_path,omitempty"`
+	AuthMode           string `json:"auth_mode,omitempty"`
+	HostKeyFingerprint string `json:"host_key_fingerprint,omitempty"`
+}
+
+// RemoteSecrets stores sensitive remote credentials in backup-remote-secrets.json (mode 0600).
+type RemoteSecrets struct {
+	S3SecretKey       string `json:"s3_secret_key,omitempty"`
+	WebDAVPassword    string `json:"webdav_password,omitempty"`
+	SFTPPassword      string `json:"sftp_password,omitempty"`
+	SFTPPrivateKey    string `json:"sftp_private_key,omitempty"`
+	SFTPKeyPassphrase string `json:"sftp_key_passphrase,omitempty"`
+}
+
+// RemoteSecretFlags reports which remote credentials are stored without revealing their values.
+type RemoteSecretFlags struct {
+	HasS3SecretKey       bool `json:"has_s3_secret_key"`
+	HasWebDAVPassword    bool `json:"has_webdav_password"`
+	HasSFTPPassword      bool `json:"has_sftp_password"`
+	HasSFTPPrivateKey    bool `json:"has_sftp_private_key"`
+	HasSFTPKeyPassphrase bool `json:"has_sftp_key_passphrase"`
+}
+
+// HostKeyError reports an unpinned or mismatched SFTP server host key along with the presented SHA-256 fingerprint.
+type HostKeyError struct {
+	Err         error
+	Fingerprint string
+	Expected    string
+	KeyType     string
+}
+
+func (e *HostKeyError) Error() string {
+	if e.Expected != "" {
+		return e.Err.Error() + ": got " + e.Fingerprint + " (" + e.KeyType + "), expected " + e.Expected
+	}
+	if e.Fingerprint != "" {
+		return e.Err.Error() + ": server presented " + e.Fingerprint + " (" + e.KeyType + ")"
+	}
+	return e.Err.Error()
+}
+
+func (e *HostKeyError) Unwrap() error { return e.Err }
+
+// RemoteTestResult summarizes a remote target connectivity and authentication check.
+type RemoteTestResult struct {
+	OK                 bool   `json:"ok"`
+	TargetType         string `json:"target_type"`
+	Message            string `json:"message,omitempty"`
+	HostKeyFingerprint string `json:"host_key_fingerprint,omitempty"`
+	HostKeyType        string `json:"host_key_type,omitempty"`
+	NeedsHostKeyTrust  bool   `json:"needs_host_key_trust,omitempty"`
+}
+
+// Config is persisted to <dataDir>/backup-config.json (never holds passphrases or remote secrets).
+type Config struct {
+	Enabled        bool         `json:"enabled"`
+	Schedule       string       `json:"schedule"`
+	Hour           int          `json:"hour"`
+	TargetType     string       `json:"target_type"`
+	TargetDir      string       `json:"target_dir"`
+	S3             S3Config     `json:"s3,omitempty"`
+	WebDAV         WebDAVConfig `json:"webdav,omitempty"`
+	SFTP           SFTPConfig   `json:"sftp,omitempty"`
+	KeepCount      int          `json:"keep_count"`
+	EncryptEnabled bool         `json:"encrypt_enabled"`
+	LastRunAt      string       `json:"last_run_at,omitempty"`
+	LastStatus     string       `json:"last_status,omitempty"`
+	LastError      string       `json:"last_error,omitempty"`
+	LastFile       string       `json:"last_file,omitempty"`
+}
+
+// EffectiveTargetType returns TargetLocal when TargetType is omitted for backwards compatibility.
+func (c Config) EffectiveTargetType() string {
+	if c.TargetType == "" {
+		return TargetLocal
+	}
+	return c.TargetType
+}
+
+// IsRemote reports whether the configured backup target is S3, WebDAV, or SFTP.
+func (c Config) IsRemote() bool {
+	return c.EffectiveTargetType() != TargetLocal
+}
+
+// ArchiveInfo describes one backup archive found in the configured local or remote target.
 type ArchiveInfo struct {
 	Filename   string `json:"filename"`
 	Size       int64  `json:"size"`
@@ -149,12 +267,13 @@ type ArchiveInfo struct {
 	Encrypted  bool   `json:"encrypted"`
 }
 
-// DefaultConfig returns the initial backup schedule state (off, keep 7 backups, 02:00 local).
+// DefaultConfig returns the initial backup schedule state (off, local folder, keep 7 backups, 02:00 local).
 func DefaultConfig() Config {
 	return Config{
-		Enabled:   false,
-		Schedule:  ScheduleOff,
-		Hour:      2,
-		KeepCount: DefaultKeepCount,
+		Enabled:    false,
+		Schedule:   ScheduleOff,
+		Hour:       2,
+		TargetType: TargetLocal,
+		KeepCount:  DefaultKeepCount,
 	}
 }

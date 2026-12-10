@@ -129,5 +129,20 @@ def test_backup_settings_schedule_verify_and_restore(env) -> None:
         expect("Restart tona-app" in done_text, "restart hint shown after restore")
         page.click("#backup-restore-cancel")
 
+        # 5. Switch through S3, WebDAV, and SFTP target forms and verify WCAG 2.2 AA contrast in Light & Dark.
+        for kind, panel_sel in (
+            ("s3", "#backup-s3-fields"),
+            ("webdav", "#backup-webdav-fields"),
+            ("sftp", "#backup-sftp-fields"),
+        ):
+            page.click(f'#backup-target-seg [data-backup-target="{kind}"]')
+            page.wait_for_selector(panel_sel, state="visible", timeout=WAIT)
+            expect(page.locator("#backup-remote-enc-note").is_visible(), f"{kind}: remote encryption note visible")
+            expect(page.locator("#backup-test-btn").is_visible(), f"{kind}: test connection button visible")
+            page.locator(panel_sel).scroll_into_view_if_needed()
+            _check_light_dark(page, env, f"backup-{kind}", f"backup-{kind}")
+        page.click('#backup-target-seg [data-backup-target="local"]')
+        page.wait_for_selector("#backup-local-fields", state="visible", timeout=WAIT)
+
 
 BACKUP = [test_backup_settings_schedule_verify_and_restore]

@@ -21,6 +21,26 @@
   outline: none; border-color: var(--teal); box-shadow: 0 0 0 3px var(--teal-ring);
 }
 .backup-inline-grid { display: grid; grid-template-columns: 1fr 120px; gap: var(--sp-3); align-items: end; }
+#backup-hour-wrap { max-width: 120px; }
+.backup-remote-panel { display: flex; flex-direction: column; gap: var(--sp-3); }
+.backup-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); align-items: end; }
+.backup-grid-host { display: grid; grid-template-columns: 1fr 112px; gap: var(--sp-3); align-items: end; }
+.backup-textarea {
+  width: 100%; min-height: 92px; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm); background: var(--input-bg); color: var(--ink); font-size: 12.5px;
+  line-height: 1.45; resize: vertical; transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+.backup-textarea:focus { outline: none; border-color: var(--teal); box-shadow: 0 0 0 3px var(--teal-ring); }
+.backup-trust-box {
+  display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3);
+  border-radius: var(--r-sm); background: var(--surface); border-left: 3px solid var(--teal);
+}
+.backup-trust-title { margin: 0; font-size: 13px; font-weight: 600; color: var(--ink); }
+.backup-trust-fp {
+  margin: 0; font-family: var(--mono); font-size: 12.5px; color: var(--ink);
+  overflow-wrap: anywhere; user-select: all;
+}
+.backup-trust-desc { margin: 0; font-size: 12.5px; color: var(--ink-soft); line-height: 1.45; }
 .backup-keep-wrap { display: flex; align-items: center; gap: var(--sp-2); }
 .backup-num { width: 88px; flex: none; }
 .backup-pass-row { display: flex; flex-direction: column; gap: 6px; padding-bottom: var(--sp-1); }
@@ -87,9 +107,11 @@
 .backup-restore-done code { overflow-wrap: anywhere; white-space: normal; }
 
 @media (max-width: 760px) {
-  .backup-inline-grid { grid-template-columns: 1fr; }
+  .backup-inline-grid, .backup-grid-2, .backup-grid-host { grid-template-columns: 1fr; }
+  #backup-hour-wrap { max-width: none; }
   .settings-row > .backup-acts { flex-wrap: wrap; }
   .backup-input, .backup-select, .backup-file-input { min-height: 44px; font-size: 16px; }
+  .backup-textarea { font-size: 16px; }
   .backup-num { width: 100%; }
   .backup-item { flex-direction: column; align-items: stretch; gap: var(--sp-2); }
   .backup-item-acts { justify-content: flex-end; }

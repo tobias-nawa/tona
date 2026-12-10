@@ -24,15 +24,22 @@ const maxBackupUploadBytes int64 = 256 << 20
 func (s *api) backupRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/backup/config", s.sessions.require(s.backupGetConfig))
 	mux.HandleFunc("PATCH /api/backup/config", s.sessions.require(s.backupUpdateConfig))
+	mux.HandleFunc("PUT /api/backup/config", s.sessions.require(s.backupUpdateConfig))
 	mux.HandleFunc("POST /api/backup/create", s.sessions.require(s.backupCreate))
+	mux.HandleFunc("POST /api/backup/run", s.sessions.require(s.backupRun))
+	mux.HandleFunc("GET /api/backup/archives", s.sessions.require(s.backupListArchives))
+	mux.HandleFunc("POST /api/backup/remote/test", s.sessions.require(s.backupRemoteTest))
+	mux.HandleFunc("POST /api/backup/remote/verify", s.sessions.require(s.backupRemoteVerify))
+	mux.HandleFunc("POST /api/backup/remote/restore", s.sessions.require(s.backupRemoteRestore))
 	mux.HandleFunc("POST /api/backup/verify", s.sessions.require(s.backupVerify))
 	mux.HandleFunc("POST /api/backup/restore", s.sessions.require(s.backupRestore))
 }
 
 type backupConfigResponse struct {
 	backup.Config
-	HasPassphrase bool                 `json:"has_passphrase"`
-	Backups       []backup.ArchiveInfo `json:"backups"`
+	HasPassphrase bool                     `json:"has_passphrase"`
+	RemoteSecrets backup.RemoteSecretFlags `json:"remote_secrets"`
+	Backups       []backup.ArchiveInfo     `json:"backups"`
 }
 
 func (s *api) requireBackup(w http.ResponseWriter) bool {
@@ -44,17 +51,21 @@ func (s *api) requireBackup(w http.ResponseWriter) bool {
 }
 
 func (s *api) buildBackupConfigResponse() (backupConfigResponse, error) {
-	cfg, err := s.cfg.Backup.Store().Load()
+	store := s.cfg.Backup.Store()
+	cfg, err := store.Load()
 	if err != nil {
 		return backupConfigResponse{}, err
 	}
-	list, err := backup.ListBackups(cfg.TargetDir)
-	if err != nil || list == nil {
-		list = []backup.ArchiveInfo{}
+	list := []backup.ArchiveInfo{}
+	if !cfg.IsRemote() {
+		if local, lErr := backup.ListBackups(cfg.TargetDir); lErr == nil && local != nil {
+			list = local
+		}
 	}
 	return backupConfigResponse{
 		Config:        cfg,
-		HasPassphrase: s.cfg.Backup.Store().HasPassphrase(),
+		HasPassphrase: store.HasPassphrase(),
+		RemoteSecrets: store.SecretFlags(),
 		Backups:       list,
 	}, nil
 }
@@ -71,64 +82,6 @@ func (s *api) backupGetConfig(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
-type backupConfigPatch struct {
-	Enabled         *bool   `json:"enabled"`
-	Schedule        *string `json:"schedule"`
-	Hour            *int    `json:"hour"`
-	TargetDir       *string `json:"target_dir"`
-	KeepCount       *int    `json:"keep_count"`
-	EncryptEnabled  *bool   `json:"encrypt_enabled"`
-	Passphrase      *string `json:"passphrase"`
-	ClearPassphrase bool    `json:"clear_passphrase"`
-}
-
-func applyBackupPatch(cfg *backup.Config, patch backupConfigPatch) {
-	if patch.Schedule != nil {
-		cfg.Schedule = strings.ToLower(strings.TrimSpace(*patch.Schedule))
-		if patch.Enabled == nil {
-			cfg.Enabled = cfg.Schedule != backup.ScheduleOff
-		}
-	}
-	if patch.Enabled != nil {
-		cfg.Enabled = *patch.Enabled
-	}
-	if cfg.Schedule == backup.ScheduleOff {
-		cfg.Enabled = false
-	}
-	if patch.Hour != nil {
-		cfg.Hour = *patch.Hour
-	}
-	if patch.TargetDir != nil {
-		cfg.TargetDir = strings.TrimSpace(*patch.TargetDir)
-	}
-	if patch.KeepCount != nil {
-		cfg.KeepCount = *patch.KeepCount
-	}
-	if patch.EncryptEnabled != nil {
-		cfg.EncryptEnabled = *patch.EncryptEnabled
-	}
-}
-
-func updateBackupPassphrase(store *backup.ConfigStore, cfg backup.Config, patch backupConfigPatch) (int, string, string) {
-	hasNew := patch.Passphrase != nil && *patch.Passphrase != ""
-	willHave := hasNew || (!patch.ClearPassphrase && store.HasPassphrase())
-	if cfg.EncryptEnabled && !willHave {
-		return http.StatusBadRequest, "passphrase_required", "Enter a passphrase to enable backup encryption."
-	}
-	if patch.ClearPassphrase {
-		if err := store.SetPassphrase(""); err != nil {
-			return http.StatusInternalServerError, "backup_error", "Could not clear the saved passphrase."
-		}
-		return 0, "", ""
-	}
-	if hasNew {
-		if err := store.SetPassphrase(*patch.Passphrase); err != nil {
-			return http.StatusInternalServerError, "backup_error", "Could not save the backup passphrase."
-		}
-	}
-	return 0, "", ""
-}
-
 func (s *api) backupUpdateConfig(w http.ResponseWriter, r *http.Request) {
 	if !s.requireBackup(w) {
 		return
@@ -143,13 +96,29 @@ func (s *api) backupUpdateConfig(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "backup_error", "Could not read backup configuration.")
 		return
 	}
+	sec, err := store.LoadSecrets()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "backup_error", "Could not read remote backup credentials.")
+		return
+	}
 	applyBackupPatch(&cfg, patch)
+	applyRemoteSecretsPatch(&sec, patch)
 	if err := backup.ValidateConfig(s.cfg.Backup.DataDir(), cfg); err != nil {
 		writeBackupError(w, err)
 		return
 	}
+	if cfg.IsRemote() {
+		if _, err := backup.NewRemoteTarget(cfg, sec); err != nil {
+			writeBackupError(w, err)
+			return
+		}
+	}
 	if status, code, msg := updateBackupPassphrase(store, cfg, patch); status != 0 {
 		writeError(w, status, code, msg)
+		return
+	}
+	if err := store.SaveSecrets(sec); err != nil {
+		writeError(w, http.StatusInternalServerError, "backup_error", "Could not save remote backup credentials.")
 		return
 	}
 	if err := store.Save(cfg); err != nil {
@@ -180,12 +149,12 @@ func (s *api) backupCreate(w http.ResponseWriter, r *http.Request) {
 		mode = "download"
 	}
 	switch mode {
-	case "folder":
+	case "folder", "remote":
 		s.backupCreateToFolder(w, r, body.Passphrase)
 	case "download":
 		s.backupCreateDownload(w, body.Passphrase)
 	default:
-		writeError(w, http.StatusBadRequest, "bad_request", "Mode must be download or folder.")
+		writeError(w, http.StatusBadRequest, "bad_request", "Mode must be download, folder, or remote.")
 	}
 }
 
@@ -439,6 +408,20 @@ func writeBackupError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "bad_passphrase", err.Error())
 	case errors.Is(err, backup.ErrRecursiveTarget):
 		writeError(w, http.StatusBadRequest, "recursive_target", err.Error())
+	case errors.Is(err, backup.ErrRemoteEncryptionRequired):
+		writeError(w, http.StatusBadRequest, "remote_encryption_required", err.Error())
+	case errors.Is(err, backup.ErrInsecureScheme):
+		writeError(w, http.StatusBadRequest, "insecure_scheme", err.Error())
+	case errors.Is(err, backup.ErrInvalidRemoteFilename):
+		writeError(w, http.StatusBadRequest, "invalid_filename", err.Error())
+	case errors.Is(err, backup.ErrHostKeyUnknown):
+		writeError(w, http.StatusBadRequest, "host_key_unknown", err.Error())
+	case errors.Is(err, backup.ErrHostKeyMismatch):
+		writeError(w, http.StatusBadRequest, "host_key_mismatch", err.Error())
+	case errors.Is(err, backup.ErrRemoteAuth):
+		writeError(w, http.StatusBadRequest, "remote_auth", err.Error())
+	case errors.Is(err, backup.ErrRemoteNotFound):
+		writeError(w, http.StatusNotFound, "not_found", err.Error())
 	case errors.Is(err, backup.ErrInvalidConfig):
 		writeError(w, http.StatusBadRequest, "invalid_config", err.Error())
 	case errors.Is(err, backup.ErrZipSlip), errors.Is(err, backup.ErrZipBomb), errors.Is(err, backup.ErrCorruptArchive):

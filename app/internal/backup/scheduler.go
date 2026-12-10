@@ -57,6 +57,9 @@ func (cs *ConfigStore) loadLocked() (Config, error) {
 	if cfg.Schedule == "" {
 		cfg.Schedule = ScheduleOff
 	}
+	if cfg.TargetType == "" {
+		cfg.TargetType = TargetLocal
+	}
 	return cfg, nil
 }
 
@@ -116,7 +119,7 @@ func (cs *ConfigStore) SetPassphrase(passphrase string) error {
 	return atomicWriteBytes(cs.passphrasePath(), []byte(passphrase), 0o600)
 }
 
-// ValidateConfig checks schedule fields and verifies targetDir does not nest inside dataDir.
+// ValidateConfig checks schedule fields and target-specific settings (local folder or remote target).
 func ValidateConfig(dataDir string, cfg Config) error {
 	switch cfg.Schedule {
 	case ScheduleOff, ScheduleDaily, ScheduleWeekly:
@@ -128,6 +131,10 @@ func ValidateConfig(dataDir string, cfg Config) error {
 	}
 	if cfg.KeepCount < MinKeepCount || cfg.KeepCount > MaxKeepCount {
 		return fmt.Errorf("%w: keep_count must be between %d and %d", ErrInvalidConfig, MinKeepCount, MaxKeepCount)
+	}
+	targetType := cfg.EffectiveTargetType()
+	if targetType != TargetLocal {
+		return validateRemoteConfig(cfg)
 	}
 	target := strings.TrimSpace(cfg.TargetDir)
 	if target != "" {
@@ -316,7 +323,7 @@ func (s *Scheduler) Run(ctx context.Context, interval time.Duration) {
 
 // IsDue reports whether a scheduled backup should run at local time now.
 func IsDue(cfg Config, now time.Time) bool {
-	if !cfg.Enabled || cfg.Schedule == ScheduleOff || strings.TrimSpace(cfg.TargetDir) == "" {
+	if !cfg.Enabled || cfg.Schedule == ScheduleOff || !hasTargetConfigured(cfg) {
 		return false
 	}
 	local := now.In(time.Local)
@@ -358,8 +365,8 @@ func (s *Scheduler) Tick(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
-// RunNow executes an immediate local folder backup, prunes old archives, and records status.
-func (s *Scheduler) RunNow(_ context.Context, overridePassphrase string) (*CreateResult, error) {
+// RunNow executes an immediate local or remote backup, prunes old archives, and records status.
+func (s *Scheduler) RunNow(ctx context.Context, overridePassphrase string) (*CreateResult, error) {
 	s.runMu.Lock()
 	defer s.runMu.Unlock()
 	cfg, err := s.store.Load()
@@ -367,6 +374,9 @@ func (s *Scheduler) RunNow(_ context.Context, overridePassphrase string) (*Creat
 		return nil, err
 	}
 	now := s.now()
+	if cfg.IsRemote() {
+		return s.runRemoteLocked(ctx, cfg, now, overridePassphrase)
+	}
 	if err := ValidateTargetDir(s.dataDir, cfg.TargetDir, true); err != nil {
 		s.recordError(cfg, now, err)
 		return nil, err

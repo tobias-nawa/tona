@@ -1524,9 +1524,21 @@
             </div>
 
             <div class="backup-subhead">
-              <h4 data-i18n="backup.auto_heading">Automatic local backups</h4>
+              <h4 data-i18n="backup.auto_heading">Automatic backups</h4>
             </div>
             <div class="backup-form">
+              <div class="settings-row">
+                <div class="settings-row-info">
+                  <span class="settings-row-label" data-i18n="backup.target_label">Target</span>
+                  <span class="settings-row-desc" data-i18n="backup.target_desc">Keep backups offline in a local folder or upload encrypted archives to S3, WebDAV, or SFTP.</span>
+                </div>
+                <div id="backup-target-seg" class="seg" role="radiogroup" aria-label="Backup target" data-i18n-aria="backup.target_aria">
+                  <button type="button" class="seg-btn" role="radio" data-backup-target="local" aria-checked="true" data-i18n="backup.target_local">Local folder</button>
+                  <button type="button" class="seg-btn" role="radio" data-backup-target="s3" aria-checked="false" tabindex="-1" data-i18n="backup.target_s3">S3</button>
+                  <button type="button" class="seg-btn" role="radio" data-backup-target="webdav" aria-checked="false" tabindex="-1" data-i18n="backup.target_webdav">WebDAV</button>
+                  <button type="button" class="seg-btn" role="radio" data-backup-target="sftp" aria-checked="false" tabindex="-1" data-i18n="backup.target_sftp">SFTP</button>
+                </div>
+              </div>
               <div class="settings-row">
                 <div class="settings-row-info">
                   <span class="settings-row-label" data-i18n="backup.schedule_label">Schedule</span>
@@ -1539,7 +1551,7 @@
                 </div>
               </div>
               <div class="backup-inline-grid">
-                <div class="backup-field">
+                <div id="backup-local-fields" class="backup-field">
                   <label for="backup-target-dir" data-i18n="backup.local_folder_label">Local folder</label>
                   <input id="backup-target-dir" class="backup-input mono" type="text" placeholder="/path/to/external-drive-or-sync-folder" data-i18n-placeholder="backup.local_folder_placeholder" autocomplete="off">
                 </div>
@@ -1548,16 +1560,165 @@
                   <select id="backup-hour" class="backup-select mono" aria-label="Backup hour" data-i18n-aria="backup.hour_aria"></select>
                 </div>
               </div>
+
+              <div id="backup-s3-fields" class="backup-remote-panel" hidden>
+                <div class="backup-grid-2">
+                  <div class="backup-field">
+                    <label for="backup-s3-endpoint" data-i18n="backup.s3_endpoint_label">Endpoint URL</label>
+                    <input id="backup-s3-endpoint" class="backup-input mono" type="url" placeholder="https://s3.eu-central-1.amazonaws.com" data-i18n-placeholder="backup.s3_endpoint_placeholder" autocomplete="off">
+                  </div>
+                  <div class="backup-field">
+                    <label for="backup-s3-bucket" data-i18n="backup.s3_bucket_label">Bucket</label>
+                    <input id="backup-s3-bucket" class="backup-input mono" type="text" placeholder="my-tona-backups" data-i18n-placeholder="backup.s3_bucket_placeholder" autocomplete="off">
+                  </div>
+                </div>
+                <div class="backup-grid-2">
+                  <div class="backup-field">
+                    <label for="backup-s3-region" data-i18n="backup.s3_region_label">Region</label>
+                    <input id="backup-s3-region" class="backup-input mono" type="text" placeholder="us-east-1" data-i18n-placeholder="backup.s3_region_placeholder" autocomplete="off">
+                  </div>
+                  <div class="backup-field">
+                    <label for="backup-s3-prefix" data-i18n="backup.remote_prefix_label">Folder prefix (optional)</label>
+                    <input id="backup-s3-prefix" class="backup-input mono" type="text" placeholder="tona/workstation" data-i18n-placeholder="backup.remote_prefix_placeholder" autocomplete="off">
+                  </div>
+                </div>
+                <div class="backup-grid-2">
+                  <div class="backup-field">
+                    <label for="backup-s3-access-key" data-i18n="backup.s3_access_key_label">Access key ID</label>
+                    <input id="backup-s3-access-key" class="backup-input mono" type="text" autocomplete="off">
+                  </div>
+                  <div class="backup-field">
+                    <label for="backup-s3-secret-key" data-i18n="backup.s3_secret_key_label">Secret access key</label>
+                    <input id="backup-s3-secret-key" class="backup-input" type="password" placeholder="Enter secret access key" data-i18n-placeholder="backup.s3_secret_key_placeholder" autocomplete="new-password">
+                  </div>
+                </div>
+                <div class="settings-row">
+                  <div class="settings-row-info">
+                    <span class="settings-row-label" data-i18n="backup.s3_path_style_label">Path-style URLs</span>
+                    <span class="settings-row-desc" data-i18n="backup.s3_path_style_desc">Enabled automatically for custom endpoints, IP addresses, and localhost.</span>
+                  </div>
+                  <button id="backup-s3-path-style" class="toggle" type="button" role="switch" aria-checked="false" aria-label="Path-style URLs" data-i18n-aria="backup.s3_path_style_label">
+                    <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
+                  </button>
+                </div>
+                <div class="settings-row">
+                  <div class="settings-row-info">
+                    <span class="settings-row-label" data-i18n="backup.allow_http_label">Allow insecure HTTP</span>
+                    <span class="settings-row-desc" data-i18n="backup.allow_http_desc">Only enable for trusted local LAN or NAS servers without HTTPS.</span>
+                  </div>
+                  <button id="backup-s3-allow-http" class="toggle" type="button" role="switch" aria-checked="false" aria-label="Allow insecure HTTP" data-i18n-aria="backup.allow_http_label">
+                    <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
+                  </button>
+                </div>
+              </div>
+
+              <div id="backup-webdav-fields" class="backup-remote-panel" hidden>
+                <div class="backup-grid-2">
+                  <div class="backup-field">
+                    <label for="backup-webdav-url" data-i18n="backup.webdav_url_label">WebDAV URL</label>
+                    <input id="backup-webdav-url" class="backup-input mono" type="url" placeholder="https://cloud.example.com/remote.php/dav/files/alice" data-i18n-placeholder="backup.webdav_url_placeholder" autocomplete="off">
+                  </div>
+                  <div class="backup-field">
+                    <label for="backup-webdav-prefix" data-i18n="backup.remote_prefix_label">Folder prefix (optional)</label>
+                    <input id="backup-webdav-prefix" class="backup-input mono" type="text" placeholder="tona/workstation" data-i18n-placeholder="backup.remote_prefix_placeholder" autocomplete="off">
+                  </div>
+                </div>
+                <div class="backup-grid-2">
+                  <div class="backup-field">
+                    <label for="backup-webdav-auth" data-i18n="backup.auth_method_label">Authentication</label>
+                    <select id="backup-webdav-auth" class="backup-select" aria-label="WebDAV authentication" data-i18n-aria="backup.webdav_auth_aria">
+                      <option value="basic" data-i18n="backup.webdav_auth_basic">Username &amp; password (Basic)</option>
+                      <option value="bearer" data-i18n="backup.webdav_auth_bearer">Bearer token</option>
+                    </select>
+                  </div>
+                  <div id="backup-webdav-user-wrap" class="backup-field">
+                    <label for="backup-webdav-user" data-i18n="backup.username_label">Username</label>
+                    <input id="backup-webdav-user" class="backup-input" type="text" autocomplete="off">
+                  </div>
+                </div>
+                <div class="backup-field">
+                  <label id="backup-webdav-pass-label" for="backup-webdav-pass" data-i18n="backup.password_label">Password</label>
+                  <input id="backup-webdav-pass" class="backup-input" type="password" placeholder="Enter password or app token" data-i18n-placeholder="backup.webdav_pass_placeholder" autocomplete="new-password">
+                </div>
+                <div class="settings-row">
+                  <div class="settings-row-info">
+                    <span class="settings-row-label" data-i18n="backup.allow_http_label">Allow insecure HTTP</span>
+                    <span class="settings-row-desc" data-i18n="backup.allow_http_desc">Only enable for trusted local LAN or NAS servers without HTTPS.</span>
+                  </div>
+                  <button id="backup-webdav-allow-http" class="toggle" type="button" role="switch" aria-checked="false" aria-label="Allow insecure HTTP" data-i18n-aria="backup.allow_http_label">
+                    <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
+                  </button>
+                </div>
+              </div>
+
+              <div id="backup-sftp-fields" class="backup-remote-panel" hidden>
+                <div class="backup-grid-host">
+                  <div class="backup-field">
+                    <label for="backup-sftp-host" data-i18n="backup.sftp_host_label">Host</label>
+                    <input id="backup-sftp-host" class="backup-input mono" type="text" placeholder="backup.example.com" data-i18n-placeholder="backup.sftp_host_placeholder" autocomplete="off">
+                  </div>
+                  <div class="backup-field">
+                    <label for="backup-sftp-port" data-i18n="backup.sftp_port_label">Port</label>
+                    <input id="backup-sftp-port" class="backup-input mono" type="number" min="1" max="65535" value="22">
+                  </div>
+                </div>
+                <div class="backup-grid-2">
+                  <div class="backup-field">
+                    <label for="backup-sftp-user" data-i18n="backup.username_label">Username</label>
+                    <input id="backup-sftp-user" class="backup-input mono" type="text" autocomplete="off">
+                  </div>
+                  <div class="backup-field">
+                    <label for="backup-sftp-path" data-i18n="backup.sftp_path_label">Remote path</label>
+                    <input id="backup-sftp-path" class="backup-input mono" type="text" placeholder="backups/tona" data-i18n-placeholder="backup.sftp_path_placeholder" autocomplete="off">
+                  </div>
+                </div>
+                <div class="backup-field">
+                  <label for="backup-sftp-auth" data-i18n="backup.auth_method_label">Authentication</label>
+                  <select id="backup-sftp-auth" class="backup-select" aria-label="SFTP authentication" data-i18n-aria="backup.sftp_auth_aria">
+                    <option value="key" data-i18n="backup.sftp_auth_key">SSH private key</option>
+                    <option value="password" data-i18n="backup.sftp_auth_password">Password</option>
+                  </select>
+                </div>
+                <div id="backup-sftp-key-wrap" class="backup-remote-panel">
+                  <div class="backup-field">
+                    <label for="backup-sftp-key" data-i18n="backup.sftp_key_label">SSH private key (OpenSSH or PEM)</label>
+                    <textarea id="backup-sftp-key" class="backup-textarea mono" placeholder="Paste OpenSSH or PEM private key" data-i18n-placeholder="backup.sftp_key_placeholder" autocomplete="off"></textarea>
+                  </div>
+                  <div class="backup-field">
+                    <label for="backup-sftp-key-pass" data-i18n="backup.sftp_key_pass_label">Key passphrase (optional)</label>
+                    <input id="backup-sftp-key-pass" class="backup-input" type="password" placeholder="Leave blank if key is unencrypted" data-i18n-placeholder="backup.sftp_key_pass_placeholder" autocomplete="new-password">
+                  </div>
+                </div>
+                <div id="backup-sftp-pass-wrap" class="backup-field" hidden>
+                  <label for="backup-sftp-pass" data-i18n="backup.password_label">Password</label>
+                  <input id="backup-sftp-pass" class="backup-input" type="password" placeholder="Enter SFTP password" data-i18n-placeholder="backup.sftp_pass_placeholder" autocomplete="new-password">
+                </div>
+                <div class="backup-field">
+                  <label for="backup-sftp-fp" data-i18n="backup.sftp_fp_label">Pinned host key fingerprint (SHA-256)</label>
+                  <input id="backup-sftp-fp" class="backup-input mono" type="text" placeholder="SHA256:... (click Test connection to fetch)" data-i18n-placeholder="backup.sftp_fp_placeholder" autocomplete="off">
+                </div>
+                <div id="backup-sftp-trust-box" class="backup-trust-box" hidden>
+                  <p class="backup-trust-title" data-i18n="backup.sftp_trust_title">Verify SFTP server host key</p>
+                  <p id="backup-sftp-trust-fp" class="backup-trust-fp"></p>
+                  <p class="backup-trust-desc" data-i18n="backup.sftp_trust_desc">Compare this SHA-256 fingerprint with your server before trusting it. Connections are refused if the key changes.</p>
+                  <div class="backup-acts">
+                    <button id="backup-sftp-trust-btn" class="ghost sm" type="button" data-i18n="backup.sftp_trust_btn">Trust fingerprint</button>
+                  </div>
+                </div>
+              </div>
+
+              <p id="backup-remote-enc-note" class="backup-note" hidden data-i18n="backup.remote_enc_required">Client-side AES-256-GCM encryption (.tona-backup) is always enabled for remote targets. Your backup passphrase never leaves this machine.</p>
+
               <div class="settings-row">
                 <div class="settings-row-info">
                   <span class="settings-row-label" data-i18n="backup.keep_last_label">Keep last</span>
-                  <span class="settings-row-desc" data-i18n="backup.keep_last_desc">Older Tona archives in this folder are pruned automatically; other files are never touched.</span>
+                  <span class="settings-row-desc" data-i18n="backup.keep_last_desc">Older Tona archives in this target are pruned automatically; other files are never touched.</span>
                 </div>
                 <div class="backup-keep-wrap">
                   <input id="backup-keep-count" class="backup-input backup-num mono" type="number" min="1" max="90" value="7" aria-label="Keep last backups" data-i18n-aria="backup.keep_last_aria">
                 </div>
               </div>
-              <div class="settings-row">
+              <div id="backup-sched-encrypt-row" class="settings-row">
                 <div class="settings-row-info">
                   <span class="settings-row-label" data-i18n="backup.encrypt_sched_label">Encrypt scheduled backups</span>
                   <span class="settings-row-desc" data-i18n="backup.encrypt_sched_desc">Store passphrase locally (mode 0600) and write encrypted .tona-backup files.</span>
@@ -1567,12 +1728,14 @@
                 </button>
               </div>
               <div id="backup-sched-pass-row" class="backup-pass-row" hidden>
-                <label for="backup-sched-pass" class="settings-row-desc" data-i18n="backup.sched_pass_label">Schedule passphrase</label>
+                <label for="backup-sched-pass" class="settings-row-desc" data-i18n="backup.sched_pass_label">Backup passphrase</label>
                 <input id="backup-sched-pass" class="backup-input" type="password" placeholder="Enter passphrase for scheduled backups" data-i18n-placeholder="backup.sched_pass_placeholder" autocomplete="new-password">
               </div>
               <div class="backup-acts">
+                <button id="backup-test-btn" class="ghost sm" type="button" hidden data-i18n="backup.test_connection_btn">Test connection</button>
                 <button id="backup-save-btn" class="ghost sm" type="button" data-i18n="common.save">Save</button>
                 <button id="backup-run-now-btn" class="ghost sm" type="button" data-i18n="scheduled.run_now">Run now</button>
+                <button id="backup-refresh-list-btn" class="ghost sm" type="button" hidden data-i18n="backup.refresh_list_btn">Refresh list</button>
               </div>
               <p id="backup-last-status" class="backup-status-line" data-i18n="backup.no_auto_yet">No automatic backups created yet.</p>
               <ul id="backup-list" class="backup-list" aria-label="Recent backups in folder" data-i18n-aria="backup.recent_list_aria" hidden></ul>

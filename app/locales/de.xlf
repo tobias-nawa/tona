@@ -6120,11 +6120,11 @@
     </unit>
     <unit id="backup.auto_heading">
       <notes>
-        <note category="context">Subheading in Settings -> Backup for scheduled local folder backups.</note>
+        <note category="context">Subheading in Settings -> Backup for scheduled local and remote backups.</note>
       </notes>
       <segment>
-        <source>Automatic local backups</source>
-        <target>Automatische lokale Backups</target>
+        <source>Automatic backups</source>
+        <target>Automatische Backups</target>
       </segment>
     </unit>
     <unit id="backup.schedule_label">
@@ -6231,8 +6231,8 @@
         <note category="context">Row description explaining automatic pruning of older Tona backup archives only.</note>
       </notes>
       <segment>
-        <source>Older Tona archives in this folder are pruned automatically; other files are never touched.</source>
-        <target>Ältere Tona-Archive in diesem Ordner werden automatisch entfernt; andere Dateien bleiben unberührt.</target>
+        <source>Older Tona archives in this target are pruned automatically; other files are never touched.</source>
+        <target>Ältere Tona-Archive an diesem Ziel werden automatisch entfernt; andere Dateien bleiben unberührt.</target>
       </segment>
     </unit>
     <unit id="backup.keep_last_aria">
@@ -6264,11 +6264,11 @@
     </unit>
     <unit id="backup.sched_pass_label">
       <notes>
-        <note category="context">Input label for the passphrase used by scheduled backups.</note>
+        <note category="context">Input label for the encryption passphrase used by scheduled local or remote backups.</note>
       </notes>
       <segment>
-        <source>Schedule passphrase</source>
-        <target>Zeitplan-Passphrase</target>
+        <source>Backup passphrase</source>
+        <target>Backup-Passphrase</target>
       </segment>
     </unit>
     <unit id="backup.sched_pass_placeholder">
@@ -6692,6 +6692,528 @@
       <segment>
         <source>Workspace restore failed.</source>
         <target>Wiederherstellung des Arbeitsbereichs fehlgeschlagen.</target>
+      </segment>
+    </unit>
+    <unit id="backup.target_label">
+      <notes>
+        <note category="context">Row label for choosing between local folder and remote backup targets.</note>
+      </notes>
+      <segment>
+        <source>Target</source>
+        <target>Ziel</target>
+      </segment>
+    </unit>
+    <unit id="backup.target_desc">
+      <notes>
+        <note category="context">Row description explaining local folder and encrypted remote backup target options.</note>
+      </notes>
+      <segment>
+        <source>Keep backups offline in a local folder or upload encrypted archives to S3, WebDAV, or SFTP.</source>
+        <target>Speichere Backups offline in einem lokalen Ordner oder lade verschlüsselte Archive zu S3, WebDAV oder SFTP hoch.</target>
+      </segment>
+    </unit>
+    <unit id="backup.target_aria">
+      <notes>
+        <note category="context">Accessible radiogroup label for backup target selection.</note>
+      </notes>
+      <segment>
+        <source>Backup target</source>
+        <target>Backup-Ziel</target>
+      </segment>
+    </unit>
+    <unit id="backup.target_local">
+      <notes>
+        <note category="context">Segmented option for offline local folder backups.</note>
+      </notes>
+      <segment>
+        <source>Local folder</source>
+        <target>Lokaler Ordner</target>
+      </segment>
+    </unit>
+    <unit id="backup.target_s3">
+      <notes>
+        <note category="context">Segmented option for S3-compatible remote backup targets.</note>
+      </notes>
+      <segment>
+        <source>S3</source>
+        <target>S3</target>
+      </segment>
+    </unit>
+    <unit id="backup.target_webdav">
+      <notes>
+        <note category="context">Segmented option for WebDAV remote backup targets.</note>
+      </notes>
+      <segment>
+        <source>WebDAV</source>
+        <target>WebDAV</target>
+      </segment>
+    </unit>
+    <unit id="backup.target_sftp">
+      <notes>
+        <note category="context">Segmented option for SFTP remote backup targets.</note>
+      </notes>
+      <segment>
+        <source>SFTP</source>
+        <target>SFTP</target>
+      </segment>
+    </unit>
+    <unit id="backup.s3_endpoint_label">
+      <notes>
+        <note category="context">Input label for the S3-compatible server endpoint URL.</note>
+      </notes>
+      <segment>
+        <source>Endpoint URL</source>
+        <target>Endpunkt-URL</target>
+      </segment>
+    </unit>
+    <unit id="backup.s3_endpoint_placeholder">
+      <notes>
+        <note category="context">Example HTTPS URL placeholder for an S3-compatible endpoint.</note>
+      </notes>
+      <segment>
+        <source>https://s3.eu-central-1.amazonaws.com</source>
+        <target>https://s3.eu-central-1.amazonaws.com</target>
+      </segment>
+    </unit>
+    <unit id="backup.s3_bucket_label">
+      <notes>
+        <note category="context">Input label for the S3 bucket name.</note>
+      </notes>
+      <segment>
+        <source>Bucket</source>
+        <target>Bucket</target>
+      </segment>
+    </unit>
+    <unit id="backup.s3_bucket_placeholder">
+      <notes>
+        <note category="context">Example bucket name placeholder in the S3 backup form.</note>
+      </notes>
+      <segment>
+        <source>my-tona-backups</source>
+        <target>meine-tona-backups</target>
+      </segment>
+    </unit>
+    <unit id="backup.s3_region_label">
+      <notes>
+        <note category="context">Input label for the S3 signing region.</note>
+      </notes>
+      <segment>
+        <source>Region</source>
+        <target>Region</target>
+      </segment>
+    </unit>
+    <unit id="backup.s3_region_placeholder">
+      <notes>
+        <note category="context">Default AWS/S3 region code placeholder.</note>
+      </notes>
+      <segment>
+        <source>us-east-1</source>
+        <target>us-east-1</target>
+      </segment>
+    </unit>
+    <unit id="backup.remote_prefix_label">
+      <notes>
+        <note category="context">Input label for the optional subfolder prefix on S3 or WebDAV.</note>
+      </notes>
+      <segment>
+        <source>Folder prefix (optional)</source>
+        <target>Ordner-Präfix (optional)</target>
+      </segment>
+    </unit>
+    <unit id="backup.remote_prefix_placeholder">
+      <notes>
+        <note category="context">Example folder prefix placeholder for S3 or WebDAV backups.</note>
+      </notes>
+      <segment>
+        <source>tona/workstation</source>
+        <target>tona/arbeitsplatz</target>
+      </segment>
+    </unit>
+    <unit id="backup.s3_access_key_label">
+      <notes>
+        <note category="context">Input label for the S3 access key ID.</note>
+      </notes>
+      <segment>
+        <source>Access key ID</source>
+        <target>Access Key ID</target>
+      </segment>
+    </unit>
+    <unit id="backup.s3_secret_key_label">
+      <notes>
+        <note category="context">Input label for the S3 secret access key.</note>
+      </notes>
+      <segment>
+        <source>Secret access key</source>
+        <target>Secret Access Key</target>
+      </segment>
+    </unit>
+    <unit id="backup.s3_secret_key_placeholder">
+      <notes>
+        <note category="context">Placeholder for entering an S3 secret access key.</note>
+      </notes>
+      <segment>
+        <source>Enter secret access key</source>
+        <target>Secret Access Key eingeben</target>
+      </segment>
+    </unit>
+    <unit id="backup.s3_path_style_label">
+      <notes>
+        <note category="context">Switch label for forcing S3 path-style URLs.</note>
+      </notes>
+      <segment>
+        <source>Path-style URLs</source>
+        <target>Pfadbasierte URLs (Path-Style)</target>
+      </segment>
+    </unit>
+    <unit id="backup.s3_path_style_desc">
+      <notes>
+        <note category="context">Description explaining automatic path-style selection for custom S3 endpoints.</note>
+      </notes>
+      <segment>
+        <source>Enabled automatically for custom endpoints, IP addresses, and localhost.</source>
+        <target>Wird für eigene Endpunkte, IP-Adressen und localhost automatisch aktiviert.</target>
+      </segment>
+    </unit>
+    <unit id="backup.allow_http_label">
+      <notes>
+        <note category="context">Switch label to explicitly permit unencrypted HTTP for local LAN or NAS endpoints.</note>
+      </notes>
+      <segment>
+        <source>Allow insecure HTTP</source>
+        <target>Unsicheres HTTP erlauben</target>
+      </segment>
+    </unit>
+    <unit id="backup.allow_http_desc">
+      <notes>
+        <note category="context">Description warning that insecure HTTP should only be enabled on trusted local LAN or NAS servers.</note>
+      </notes>
+      <segment>
+        <source>Only enable for trusted local LAN or NAS servers without HTTPS.</source>
+        <target>Nur für vertrauenswürdige lokale LAN- oder NAS-Server ohne HTTPS aktivieren.</target>
+      </segment>
+    </unit>
+    <unit id="backup.webdav_url_label">
+      <notes>
+        <note category="context">Input label for the WebDAV base URL.</note>
+      </notes>
+      <segment>
+        <source>WebDAV URL</source>
+        <target>WebDAV-URL</target>
+      </segment>
+    </unit>
+    <unit id="backup.webdav_url_placeholder">
+      <notes>
+        <note category="context">Example HTTPS URL placeholder for a WebDAV endpoint.</note>
+      </notes>
+      <segment>
+        <source>https://cloud.example.com/remote.php/dav/files/alice</source>
+        <target>https://cloud.example.com/remote.php/dav/files/alice</target>
+      </segment>
+    </unit>
+    <unit id="backup.auth_method_label">
+      <notes>
+        <note category="context">Dropdown label for choosing the remote authentication mode.</note>
+      </notes>
+      <segment>
+        <source>Authentication</source>
+        <target>Authentifizierung</target>
+      </segment>
+    </unit>
+    <unit id="backup.webdav_auth_aria">
+      <notes>
+        <note category="context">Accessible label for the WebDAV authentication method selector.</note>
+      </notes>
+      <segment>
+        <source>WebDAV authentication</source>
+        <target>WebDAV-Authentifizierung</target>
+      </segment>
+    </unit>
+    <unit id="backup.webdav_auth_basic">
+      <notes>
+        <note category="context">Option in WebDAV authentication dropdown for HTTP Basic auth.</note>
+      </notes>
+      <segment>
+        <source>Username &amp; password (Basic)</source>
+        <target>Benutzername &amp; Passwort (Basic)</target>
+      </segment>
+    </unit>
+    <unit id="backup.webdav_auth_bearer">
+      <notes>
+        <note category="context">Option in WebDAV authentication dropdown for Bearer token auth.</note>
+      </notes>
+      <segment>
+        <source>Bearer token</source>
+        <target>Bearer-Token</target>
+      </segment>
+    </unit>
+    <unit id="backup.username_label">
+      <notes>
+        <note category="context">Input label for remote account username on WebDAV or SFTP.</note>
+      </notes>
+      <segment>
+        <source>Username</source>
+        <target>Benutzername</target>
+      </segment>
+    </unit>
+    <unit id="backup.password_label">
+      <notes>
+        <note category="context">Input label for remote account password.</note>
+      </notes>
+      <segment>
+        <source>Password</source>
+        <target>Passwort</target>
+      </segment>
+    </unit>
+    <unit id="backup.bearer_token_label">
+      <notes>
+        <note category="context">Input label for WebDAV bearer token when bearer auth is selected.</note>
+      </notes>
+      <segment>
+        <source>Bearer token</source>
+        <target>Bearer-Token</target>
+      </segment>
+    </unit>
+    <unit id="backup.webdav_pass_placeholder">
+      <notes>
+        <note category="context">Placeholder for entering a WebDAV password or bearer token.</note>
+      </notes>
+      <segment>
+        <source>Enter password or app token</source>
+        <target>Passwort oder App-Token eingeben</target>
+      </segment>
+    </unit>
+    <unit id="backup.sftp_host_label">
+      <notes>
+        <note category="context">Input label for the SFTP server hostname or IP address.</note>
+      </notes>
+      <segment>
+        <source>Host</source>
+        <target>Host</target>
+      </segment>
+    </unit>
+    <unit id="backup.sftp_host_placeholder">
+      <notes>
+        <note category="context">Example hostname placeholder for an SFTP server.</note>
+      </notes>
+      <segment>
+        <source>backup.example.com</source>
+        <target>backup.example.com</target>
+      </segment>
+    </unit>
+    <unit id="backup.sftp_port_label">
+      <notes>
+        <note category="context">Input label for the SFTP TCP port number.</note>
+      </notes>
+      <segment>
+        <source>Port</source>
+        <target>Port</target>
+      </segment>
+    </unit>
+    <unit id="backup.sftp_path_label">
+      <notes>
+        <note category="context">Input label for the target directory path on the SFTP server.</note>
+      </notes>
+      <segment>
+        <source>Remote path</source>
+        <target>Zielpfad auf dem Server</target>
+      </segment>
+    </unit>
+    <unit id="backup.sftp_path_placeholder">
+      <notes>
+        <note category="context">Example remote directory path placeholder for SFTP backups.</note>
+      </notes>
+      <segment>
+        <source>backups/tona</source>
+        <target>backups/tona</target>
+      </segment>
+    </unit>
+    <unit id="backup.sftp_auth_aria">
+      <notes>
+        <note category="context">Accessible label for the SFTP authentication method selector.</note>
+      </notes>
+      <segment>
+        <source>SFTP authentication</source>
+        <target>SFTP-Authentifizierung</target>
+      </segment>
+    </unit>
+    <unit id="backup.sftp_auth_key">
+      <notes>
+        <note category="context">Option in SFTP authentication dropdown for SSH private key authentication.</note>
+      </notes>
+      <segment>
+        <source>SSH private key</source>
+        <target>Privater SSH-Schlüssel</target>
+      </segment>
+    </unit>
+    <unit id="backup.sftp_auth_password">
+      <notes>
+        <note category="context">Option in SFTP authentication dropdown for password authentication.</note>
+      </notes>
+      <segment>
+        <source>Password</source>
+        <target>Passwort</target>
+      </segment>
+    </unit>
+    <unit id="backup.sftp_key_label">
+      <notes>
+        <note category="context">Textarea label for pasting an OpenSSH or PEM private key.</note>
+      </notes>
+      <segment>
+        <source>SSH private key (OpenSSH or PEM)</source>
+        <target>Privater SSH-Schlüssel (OpenSSH oder PEM)</target>
+      </segment>
+    </unit>
+    <unit id="backup.sftp_key_placeholder">
+      <notes>
+        <note category="context">Placeholder for pasting an OpenSSH or PEM private key.</note>
+      </notes>
+      <segment>
+        <source>Paste OpenSSH or PEM private key</source>
+        <target>Privaten OpenSSH- oder PEM-Schlüssel einfügen</target>
+      </segment>
+    </unit>
+    <unit id="backup.sftp_key_pass_label">
+      <notes>
+        <note category="context">Input label for an optional passphrase decrypting the SSH private key.</note>
+      </notes>
+      <segment>
+        <source>Key passphrase (optional)</source>
+        <target>Schlüssel-Passphrase (optional)</target>
+      </segment>
+    </unit>
+    <unit id="backup.sftp_key_pass_placeholder">
+      <notes>
+        <note category="context">Placeholder for the optional SSH private key passphrase input.</note>
+      </notes>
+      <segment>
+        <source>Leave blank if key is unencrypted</source>
+        <target>Leer lassen, falls der Schlüssel unverschlüsselt ist</target>
+      </segment>
+    </unit>
+    <unit id="backup.sftp_pass_placeholder">
+      <notes>
+        <note category="context">Placeholder for entering an SFTP password.</note>
+      </notes>
+      <segment>
+        <source>Enter SFTP password</source>
+        <target>SFTP-Passwort eingeben</target>
+      </segment>
+    </unit>
+    <unit id="backup.sftp_fp_label">
+      <notes>
+        <note category="context">Input label for the pinned SFTP host key SHA-256 fingerprint.</note>
+      </notes>
+      <segment>
+        <source>Pinned host key fingerprint (SHA-256)</source>
+        <target>Fixierter Host-Key-Fingerabdruck (SHA-256)</target>
+      </segment>
+    </unit>
+    <unit id="backup.sftp_fp_placeholder">
+      <notes>
+        <note category="context">Placeholder instructing the user to click Test connection to fetch the server host key fingerprint.</note>
+      </notes>
+      <segment>
+        <source>SHA256:... (click Test connection to fetch)</source>
+        <target>SHA256:... (zum Abrufen „Verbindung testen“ klicken)</target>
+      </segment>
+    </unit>
+    <unit id="backup.sftp_trust_title">
+      <notes>
+        <note category="context">Title of the inline host key verification panel when connecting to a new SFTP server.</note>
+      </notes>
+      <segment>
+        <source>Verify SFTP server host key</source>
+        <target>SFTP-Host-Key prüfen</target>
+      </segment>
+    </unit>
+    <unit id="backup.sftp_trust_desc">
+      <notes>
+        <note category="context">Explanation asking the user to compare the presented SHA-256 host key before pinning it.</note>
+      </notes>
+      <segment>
+        <source>Compare this SHA-256 fingerprint with your server before trusting it. Connections are refused if the key changes.</source>
+        <target>Vergleiche diesen SHA-256-Fingerabdruck mit deinem Server, bevor du ihm vertraust. Bei einer Schlüsseländerung wird die Verbindung abgelehnt.</target>
+      </segment>
+    </unit>
+    <unit id="backup.sftp_trust_btn">
+      <notes>
+        <note category="context">Action button that pins the presented SFTP host key fingerprint.</note>
+      </notes>
+      <segment>
+        <source>Trust fingerprint</source>
+        <target>Fingerabdruck vertrauen</target>
+      </segment>
+    </unit>
+    <unit id="backup.sftp_trust_needed">
+      <notes>
+        <note category="context">Inline notice shown after probing an unpinned SFTP server host key.</note>
+      </notes>
+      <segment>
+        <source>Verify and trust the SFTP host key fingerprint below, then test again.</source>
+        <target>Prüfe und bestätige den SFTP-Host-Key-Fingerabdruck unten und teste dann erneut.</target>
+      </segment>
+    </unit>
+    <unit id="backup.remote_enc_required">
+      <notes>
+        <note category="context">Notice shown for S3, WebDAV, and SFTP explaining that client-side AES-256-GCM encryption is mandatory.</note>
+      </notes>
+      <segment>
+        <source>Client-side AES-256-GCM encryption (.tona-backup) is always enabled for remote targets. Your backup passphrase never leaves this machine.</source>
+        <target>Clientseitige AES-256-GCM-Verschlüsselung (.tona-backup) ist für Remote-Ziele immer aktiv. Deine Backup-Passphrase verlässt dieses Gerät nie.</target>
+      </segment>
+    </unit>
+    <unit id="backup.test_connection_btn">
+      <notes>
+        <note category="context">Button to test connectivity and credentials for a remote backup target.</note>
+      </notes>
+      <segment>
+        <source>Test connection</source>
+        <target>Verbindung testen</target>
+      </segment>
+    </unit>
+    <unit id="backup.refresh_list_btn">
+      <notes>
+        <note category="context">Button to reload the list of backup archives stored on the remote target.</note>
+      </notes>
+      <segment>
+        <source>Refresh list</source>
+        <target>Liste aktualisieren</target>
+      </segment>
+    </unit>
+    <unit id="backup.secret_saved_placeholder">
+      <notes>
+        <note category="context">Placeholder shown in remote secret inputs when a credential is already saved locally.</note>
+      </notes>
+      <segment>
+        <source>Saved (leave blank to keep)</source>
+        <target>Gespeichert (leer lassen zum Behalten)</target>
+      </segment>
+    </unit>
+    <unit id="backup.msg_remote_ok">
+      <notes>
+        <note category="context">Inline confirmation notice when a remote backup connection test succeeds.</note>
+      </notes>
+      <segment>
+        <source>Remote connection verified.</source>
+        <target>Remote-Verbindung bestätigt.</target>
+      </segment>
+    </unit>
+    <unit id="backup.err_remote_test">
+      <notes>
+        <note category="context">Fallback error message when a remote backup connection test fails.</note>
+      </notes>
+      <segment>
+        <source>Remote connection test failed.</source>
+        <target>Remote-Verbindungstest fehlgeschlagen.</target>
+      </segment>
+    </unit>
+    <unit id="backup.err_list_remote">
+      <notes>
+        <note category="context">Fallback error message when listing archives from the remote backup target fails.</note>
+      </notes>
+      <segment>
+        <source>Could not list remote backups.</source>
+        <target>Remote-Backups konnten nicht geladen werden.</target>
       </segment>
     </unit>
   </file>
