@@ -47,6 +47,7 @@ public:
 
 private:
     AudioResult<std::shared_ptr<AudioBackend>> get_backend(const std::string& model_id);
+    AudioResult<std::shared_ptr<AudioBackend>> create_backend_locked(const std::string& asr_path);
 
     ServiceConfig cfg_;
     std::mutex mu_;

@@ -13,7 +13,7 @@ add_library(tona_audio
     ${CMAKE_CURRENT_LIST_DIR}/transcribe_dyn.cpp
     ${CMAKE_CURRENT_LIST_DIR}/service.cpp)
 target_include_directories(tona_audio PUBLIC ${PROJECT_SOURCE_DIR})
-target_link_libraries(tona_audio PUBLIC tona_model)
+target_link_libraries(tona_audio PUBLIC tona_model tona_audio_models)
 if(APPLE)
     target_link_libraries(tona_audio PUBLIC "-framework AudioToolbox" "-framework CoreFoundation")
 elseif(WIN32)

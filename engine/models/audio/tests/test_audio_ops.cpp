@@ -1,0 +1,213 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <vector>
+
+#include "gguf/quant.h"
+#include "models/audio/ops/attn.h"
+#include "models/audio/ops/conv.h"
+#include "models/audio/ops/gemm_f16.h"
+#include "models/audio/ops/gemm_q8.h"
+#include "models/audio/ops/norm_act.h"
+
+namespace {
+
+using namespace tona;
+using namespace tona::models::audio::ops;
+
+int g_failures = 0;
+
+void check(bool cond, const char* msg) {
+    if (!cond) {
+        std::fprintf(stderr, "FAIL: %s\n", msg);
+        ++g_failures;
+    }
+}
+
+float det_val(int idx) { return std::sin(static_cast<float>(idx) * 0.37f) * 1.5f; }
+
+std::vector<BlockQ8_0> make_q8_weights(const std::vector<float>& w_f32, int64_t n, int64_t k) {
+    const int64_t nb = k / kQ8Block;
+    std::vector<BlockQ8_0> blocks(static_cast<size_t>(n * nb));
+    for (int64_t r = 0; r < n; ++r) {
+        for (int64_t b = 0; b < nb; ++b) {
+            const float* src = w_f32.data() + r * k + b * kQ8Block;
+            float amax = 0.0f;
+            for (int j = 0; j < kQ8Block; ++j) amax = std::max(amax, std::fabs(src[j]));
+            const float d = amax / 127.0f;
+            const float id = (d != 0.0f) ? (1.0f / d) : 0.0f;
+            BlockQ8_0& blk = blocks[static_cast<size_t>(r * nb + b)];
+            blk.d = fp32_to_fp16(d);
+            for (int j = 0; j < kQ8Block; ++j) {
+                blk.qs[j] = static_cast<int8_t>(std::clamp(static_cast<int>(std::lroundf(src[j] * id)), -127, 127));
+            }
+        }
+    }
+    return blocks;
+}
+
+void test_gemm_q8_and_simd_parity() {
+    constexpr int64_t kM = 17;
+    constexpr int64_t kK = 160;  // 5 blocks (odd count exercises both pair-512 and tail-256)
+    constexpr int64_t kN = 19;
+    std::vector<float> a_f32(static_cast<size_t>(kM * kK));
+    std::vector<float> w_f32(static_cast<size_t>(kN * kK));
+    std::vector<float> bias(static_cast<size_t>(kN));
+    for (size_t i = 0; i < a_f32.size(); ++i) a_f32[i] = det_val(static_cast<int>(i));
+    for (size_t i = 0; i < w_f32.size(); ++i) w_f32[i] = det_val(static_cast<int>(i) + 1000);
+    for (size_t i = 0; i < bias.size(); ++i) bias[i] = 0.1f * static_cast<float>(i);
+
+    auto w_blocks = make_q8_weights(w_f32, kN, kK);
+    TensorInfo w_info;
+    w_info.dims = {static_cast<uint64_t>(kK), static_cast<uint64_t>(kN)};
+    w_info.type = 8;
+    w_info.data = reinterpret_cast<const uint8_t*>(w_blocks.data());
+
+    // Exact F32 oracle.
+    std::vector<float> ref(static_cast<size_t>(kM * kN), 0.0f);
+    gemm_f32(GemmF32Args{a_f32.data(), w_f32.data(), bias.data(), ref.data(), kM, kK, kN, 1, false});
+
+    Q8Matrix qa;
+    quantize_f32_to_q8(a_f32.data(), kM, kK, qa, 2);
+
+    std::vector<float> out_scalar(static_cast<size_t>(kM * kN));
+    std::vector<float> out_auto_1t(static_cast<size_t>(kM * kN));
+    std::vector<float> out_auto_4t(static_cast<size_t>(kM * kN));
+    gemm_q8_0(GemmQ8Args{&qa, &w_info, bias.data(), out_scalar.data(), 1, false, Q8Kernel::Scalar});
+    gemm_q8_0(GemmQ8Args{&qa, &w_info, bias.data(), out_auto_1t.data(), 1, false, Q8Kernel::Auto});
+    gemm_q8_0(GemmQ8Args{&qa, &w_info, bias.data(), out_auto_4t.data(), 4, false, Q8Kernel::Auto});
+
+    // Bit-exact across SIMD kernels and thread counts.
+    check(std::memcmp(out_scalar.data(), out_auto_1t.data(), out_scalar.size() * sizeof(float)) == 0,
+          "Q8_0 SIMD kernel bit-exact vs scalar");
+    check(std::memcmp(out_auto_1t.data(), out_auto_4t.data(), out_auto_1t.size() * sizeof(float)) == 0,
+          "Q8_0 GEMM bit-identical across 1 vs 4 threads");
+
+    // Relative error vs F32 oracle < 1e-2.
+    double diff_sq = 0.0;
+    double ref_sq = 0.0;
+    for (size_t i = 0; i < ref.size(); ++i) {
+        const double d = static_cast<double>(out_auto_1t[i]) - static_cast<double>(ref[i]);
+        diff_sq += d * d;
+        ref_sq += static_cast<double>(ref[i]) * static_cast<double>(ref[i]);
+    }
+    const double rel = std::sqrt(diff_sq / std::max(ref_sq, 1e-12));
+    check(rel < 1e-2, "Q8_0 GEMM relative L2 error vs F32 oracle < 1e-2");
+}
+
+void test_gemm_f16() {
+    constexpr int64_t kM = 8, kK = 64, kN = 12;
+    std::vector<float> a(kM * kK), w_f32(kN * kK), bias(kN);
+    std::vector<uint16_t> w_f16(kN * kK);
+    for (size_t i = 0; i < a.size(); ++i) a[i] = det_val(static_cast<int>(i));
+    for (size_t i = 0; i < w_f32.size(); ++i) {
+        w_f16[i] = fp32_to_fp16(det_val(static_cast<int>(i) + 50));
+        w_f32[i] = fp16_to_fp32(w_f16[i]);
+    }
+    for (size_t i = 0; i < bias.size(); ++i) bias[i] = 0.25f;
+
+    std::vector<float> out_f16(kM * kN), out_ref(kM * kN);
+    gemm_f16(GemmF16Args{a.data(), w_f16.data(), bias.data(), out_f16.data(), kM, kK, kN, 2, false});
+    gemm_f32(GemmF32Args{a.data(), w_f32.data(), bias.data(), out_ref.data(), kM, kK, kN, 1, false});
+    for (size_t i = 0; i < out_f16.size(); ++i) {
+        check(std::fabs(out_f16[i] - out_ref[i]) < 1e-4f, "F16 GEMM matches dequantized F32");
+    }
+}
+
+void test_conv_and_bn_folding() {
+    const std::vector<float> w = {2.0f, 0.5f};
+    const std::vector<float> b = {0.1f, -0.3f};
+    const std::vector<float> mean = {0.25f, -0.5f};
+    const std::vector<float> var = {4.0f, 0.25f};
+    const auto bn = fold_batch_norm_1d(w.data(), b.data(), mean.data(), var.data(), 2, 1e-5f);
+
+    // Depthwise 1D conv k=3 pad=1 with identity kernel [0, 1, 0] + folded BN equals exact BN formula.
+    const std::vector<float> in = {1.0f, 2.0f, -1.0f, 0.5f, 3.0f, -2.0f};
+    const std::vector<float> kw = {0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f};
+    std::vector<float> out(in.size());
+    dw_conv1d_f32(Conv1dArgs{in.data(), kw.data(), nullptr, out.data(), 3, 2, 2, 3, 1, 1, 1, &bn, 1});
+    for (int t = 0; t < 3; ++t) {
+        for (int c = 0; c < 2; ++c) {
+            const float x = in[static_cast<size_t>(t) * 2 + c];
+            const float expected = (x - mean[static_cast<size_t>(c)]) / std::sqrt(var[static_cast<size_t>(c)] + 1e-5f) *
+                                       w[static_cast<size_t>(c)] +
+                                   b[static_cast<size_t>(c)];
+            check(std::fabs(out[static_cast<size_t>(t) * 2 + c] - expected) < 1e-5f, "DWConv1D + folded BN exact");
+        }
+    }
+
+    // Conv2D 3x3 s2 output dimension and ReLU.
+    std::vector<float> img(size_t{6} * 8, 1.0f);
+    std::vector<float> cw(size_t{2} * 9, 1.0f);
+    std::vector<float> cb = {-100.0f, 0.0f};
+    std::vector<float> c2_out(size_t{3} * 4 * 2);
+    conv2d_3x3_s2_f32(Conv2dArgs{img.data(), cw.data(), cb.data(), c2_out.data(), 6, 8, 1, 2, true, 2});
+    check(c2_out[0] == 0.0f && c2_out[1] == 4.0f, "Conv2D 3x3 s2 ReLU and corner sum");
+}
+
+void test_relpos_rope_and_groupnorm() {
+    // rel_shift: verify out[0, i, j] = in[0, i, (T - 1) - i + j]
+    constexpr int kT = 4;
+    constexpr size_t kRawCols = static_cast<size_t>(2 * kT - 1);
+    std::vector<float> raw(static_cast<size_t>(kT) * kRawCols);
+    for (int i = 0; i < kT; ++i) {
+        for (int m = 0; m < 2 * kT - 1; ++m)
+            raw[static_cast<size_t>(i) * kRawCols + m] = static_cast<float>((kT - 1) - m);
+    }
+    std::vector<float> shifted(static_cast<size_t>(kT) * kT);
+    rel_shift(raw.data(), shifted.data(), 1, kT);
+    for (int i = 0; i < kT; ++i) {
+        for (int j = 0; j < kT; ++j) {
+            check(shifted[static_cast<size_t>(i) * kT + j] == static_cast<float>(i - j), "rel_shift distance i - j");
+        }
+    }
+
+    // NeoX RoPE preserves L2 norm of every vector.
+    std::vector<float> rx = {1.0f, 2.0f, 3.0f, 4.0f, -1.0f, 0.5f, 2.0f, -0.5f};
+    const float norm_before = rx[0] * rx[0] + rx[1] * rx[1] + rx[2] * rx[2] + rx[3] * rx[3];
+    rope_neox_inplace(RopeNeoxArgs{rx.data(), 2, 1, 4, 3, 10000.0f});
+    const float norm_after = rx[0] * rx[0] + rx[1] * rx[1] + rx[2] * rx[2] + rx[3] * rx[3];
+    check(std::fabs(norm_before - norm_after) < 1e-4f, "NeoX RoPE preserves norm");
+
+    // GroupNorm(1) produces zero mean, unit variance across [T, C].
+    std::vector<float> gx = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f};
+    std::vector<float> gy(6);
+    group_norm(GroupNormArgs{gx.data(), nullptr, nullptr, gy.data(), 2, 3, 1, 1e-5f});
+    double mean = 0.0;
+    for (float v : gy) mean += v;
+    check(std::fabs(mean / 6.0) < 1e-5, "GroupNorm(1) zero mean");
+
+    // RelPos SDPA determinism across 1 vs 2 threads.
+    constexpr int kH = 2, kD = 8;
+    constexpr size_t kHd = static_cast<size_t>(kH) * kD;
+    constexpr size_t kQSize = static_cast<size_t>(kT) * kHd;
+    std::vector<float> q(kQSize), k(kQSize), v(kQSize), p(kRawCols * kHd);
+    std::vector<float> u(kHd, 0.1f), vb(kHd, -0.1f);
+    for (size_t i = 0; i < q.size(); ++i) q[i] = det_val(static_cast<int>(i));
+    for (size_t i = 0; i < k.size(); ++i) k[i] = det_val(static_cast<int>(i) + 17);
+    for (size_t i = 0; i < v.size(); ++i) v[i] = det_val(static_cast<int>(i) + 31);
+    for (size_t i = 0; i < p.size(); ++i) p[i] = det_val(static_cast<int>(i) + 53);
+    std::vector<float> o1(kQSize), o2(kQSize);
+    sdpa_relpos(RelPosSdpaArgs{q.data(), k.data(), v.data(), p.data(), u.data(), vb.data(), o1.data(), kT, kH, kD, 1});
+    sdpa_relpos(RelPosSdpaArgs{q.data(), k.data(), v.data(), p.data(), u.data(), vb.data(), o2.data(), kT, kH, kD, 2});
+    check(std::memcmp(o1.data(), o2.data(), o1.size() * sizeof(float)) == 0, "RelPos SDPA bit-exact 1 vs 2 threads");
+}
+
+}  // namespace
+
+int main() {
+    test_gemm_q8_and_simd_parity();
+    test_gemm_f16();
+    test_conv_and_bn_folding();
+    test_relpos_rope_and_groupnorm();
+    if (g_failures > 0) {
+        std::fprintf(stderr, "test_audio_ops: %d failure(s)\n", g_failures);
+        return EXIT_FAILURE;
+    }
+    std::printf("test_audio_ops: ok\n");
+    return EXIT_SUCCESS;
+}
