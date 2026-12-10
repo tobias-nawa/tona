@@ -21,10 +21,12 @@ public final class ChatViewModel: ObservableObject {
     @Published public var drawerSearch: String = ""
 
     private var client: TonaClientProtocol
+    private let offlineStore: OfflineWorkspaceStore
     private var streamTask: Task<Void, Never>?
 
-    public init(client: TonaClientProtocol) {
+    public init(client: TonaClientProtocol, offlineStore: OfflineWorkspaceStore) {
         self.client = client
+        self.offlineStore = offlineStore
     }
 
     public func replaceClient(_ newClient: TonaClientProtocol) {
@@ -37,41 +39,59 @@ public final class ChatViewModel: ObservableObject {
         self.streamingText = ""
     }
 
-    public func loadInitial() async {
-        do {
-            async let loadedModels = client.listModels()
-            async let loadedChats = client.listChats()
-            let (modelList, chatList) = try await (loadedModels, loadedChats)
-            models = modelList
-            if let loaded = modelList.first(where: \.isLoaded) ?? modelList.first {
-                activeModelName = loaded.name
+    public func loadInitial(isOnline: Bool = true) async {
+        if isOnline {
+            do {
+                async let loadedModels = client.listModels()
+                async let loadedChats = client.listChats()
+                let (modelList, chatList) = try await (loadedModels, loadedChats)
+                models = modelList
+                if let loaded = modelList.first(where: \.isLoaded) ?? modelList.first {
+                    activeModelName = loaded.name
+                }
+                chats = chatList
+                try? await offlineStore.cacheRemoteSnapshot(chats: chatList)
+                if let first = chatList.first {
+                    await selectChat(id: first.id, isOnline: true)
+                } else {
+                    activeChat = nil
+                    widgets = []
+                }
+                return
+            } catch {
+                // Fall back seamlessly to cached chat history when host is unreachable.
             }
-            chats = chatList
-            if let first = chatList.first {
-                await selectChat(id: first.id)
-            } else {
-                activeChat = nil
-                widgets = []
-            }
-        } catch {
-            errorMessage = error.localizedDescription
+        }
+
+        let cachedChats = await offlineStore.cachedChats()
+        chats = cachedChats
+        if let first = cachedChats.first {
+            await selectChat(id: first.id, isOnline: false)
         }
     }
 
-    public func selectChat(id: String) async {
+    public func selectChat(id: String, isOnline: Bool = true) async {
         streamTask?.cancel()
         isStreaming = false
         streamingText = ""
-        do {
-            async let detail = client.getChat(id: id)
-            async let canvas = client.listCanvasWidgets(chatID: id)
-            let (chat, canvasWidgets) = try await (detail, canvas)
-            activeChat = chat
-            widgets = canvasWidgets
-            isDrawerOpen = false
-        } catch {
-            errorMessage = error.localizedDescription
+        if isOnline {
+            do {
+                async let detail = client.getChat(id: id)
+                async let canvas = client.listCanvasWidgets(chatID: id)
+                let (chat, canvasWidgets) = try await (detail, canvas)
+                activeChat = chat
+                widgets = canvasWidgets
+                isDrawerOpen = false
+                try? await offlineStore.cacheChatDetail(chat, widgets: canvasWidgets)
+                return
+            } catch {
+                // Fall back to cached chat detail below.
+            }
         }
+
+        activeChat = await offlineStore.cachedChatDetail(id: id)
+        widgets = await offlineStore.cachedCanvasWidgets(chatID: id)
+        isDrawerOpen = false
     }
 
     public func startNewChat() {
@@ -84,7 +104,8 @@ public final class ChatViewModel: ObservableObject {
         isCanvasOpen = false
     }
 
-    public func selectModel(_ model: ModelInfo) async {
+    public func selectModel(_ model: ModelInfo, isOnline: Bool) async {
+        guard isOnline else { return }
         activeModelName = model.name
         do {
             try await client.useModel(id: model.id)
@@ -94,7 +115,8 @@ public final class ChatViewModel: ObservableObject {
         }
     }
 
-    public func sendMessage(_ rawText: String, attachments: [ChatAttachment] = []) async {
+    public func sendMessage(_ rawText: String, attachments: [ChatAttachment] = [], isOnline: Bool = true) async {
+        guard isOnline else { return }
         let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || !attachments.isEmpty else { return }
 
@@ -123,12 +145,16 @@ public final class ChatViewModel: ObservableObject {
 
             if let updated = try? await client.getChat(id: current.id) {
                 activeChat = updated
-            }
-            if let updatedWidgets = try? await client.listCanvasWidgets(chatID: current.id) {
-                widgets = updatedWidgets
+                if let updatedWidgets = try? await client.listCanvasWidgets(chatID: current.id) {
+                    widgets = updatedWidgets
+                    try? await offlineStore.cacheChatDetail(updated, widgets: updatedWidgets)
+                } else {
+                    try? await offlineStore.cacheChatDetail(updated)
+                }
             }
             if let refreshedChats = try? await client.listChats() {
                 chats = refreshedChats
+                try? await offlineStore.cacheRemoteSnapshot(chats: refreshedChats)
             }
             isStreaming = false
             streamingText = ""
@@ -139,7 +165,7 @@ public final class ChatViewModel: ObservableObject {
         }
     }
 
-    public func evaluateCalculator(widgetID: String, expression: String) async {
+    public func evaluateCalculator(widgetID: String, expression: String, isOnline: Bool) async {
         guard let chatID = activeChat?.id,
               let idx = widgets.firstIndex(where: { $0.id == widgetID }),
               let result = FormulaEvaluator.evaluate(expression) else {
@@ -157,6 +183,7 @@ public final class ChatViewModel: ObservableObject {
         widget.content.history = history
         widgets[idx] = widget
 
+        guard isOnline else { return }
         let updateReq = CalculatorUpdateRequest(
             chatID: chatID,
             widgetID: widgetID,

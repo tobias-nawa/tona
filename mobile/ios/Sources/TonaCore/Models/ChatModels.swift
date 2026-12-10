@@ -9,11 +9,35 @@ public struct ChatMeta: Codable, Equatable, Hashable, Identifiable, Sendable {
     public let created: Date
     public var updated: Date
 
+    enum CodingKeys: String, CodingKey {
+        case id, title, created, updated
+        case updatedAt = "updated_at"
+    }
+
     public init(id: String, title: String, created: Date = Date(), updated: Date = Date()) {
         self.id = id
         self.title = title
         self.created = created
         self.updated = updated
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decode(String.self, forKey: .id)
+        self.title = try container.decodeIfPresent(String.self, forKey: .title) ?? ""
+        let decodedUpdated = (try? container.decodeIfPresent(Date.self, forKey: .updated))
+            ?? (try? container.decodeIfPresent(Date.self, forKey: .updatedAt))
+            ?? Date()
+        self.updated = decodedUpdated
+        self.created = (try? container.decodeIfPresent(Date.self, forKey: .created)) ?? decodedUpdated
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(title, forKey: .title)
+        try container.encode(created, forKey: .created)
+        try container.encode(updated, forKey: .updated)
     }
 }
 

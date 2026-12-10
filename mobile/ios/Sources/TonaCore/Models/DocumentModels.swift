@@ -67,10 +67,54 @@ public struct TonaDocument: Codable, Equatable, Hashable, Identifiable, Sendable
         case origName = "orig_name"
         case docType = "doc_type"
         case docDate = "doc_date"
+        case updatedAt = "updated_at"
         case pageCount = "page_count"
         case hasPreview = "has_preview"
         case fileExt = "file_ext"
         case lineItems = "line_items"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decode(String.self, forKey: .id)
+        self.state = try container.decodeIfPresent(String.self, forKey: .state) ?? "filed"
+        let decodedTitle = try container.decodeIfPresent(String.self, forKey: .title) ?? ""
+        self.title = decodedTitle
+        self.origName = try container.decodeIfPresent(String.self, forKey: .origName) ?? decodedTitle
+        self.sender = try container.decodeIfPresent(String.self, forKey: .sender) ?? ""
+        self.docType = try container.decodeIfPresent(String.self, forKey: .docType) ?? "document"
+        self.folder = try container.decodeIfPresent(String.self, forKey: .folder) ?? ""
+        self.summary = try container.decodeIfPresent(String.self, forKey: .summary)
+        let rawDocDate = try container.decodeIfPresent(String.self, forKey: .docDate)
+        let rawUpdated = try container.decodeIfPresent(String.self, forKey: .updatedAt)
+        self.docDate = rawDocDate ?? rawUpdated ?? ""
+        self.amount = try container.decodeIfPresent(String.self, forKey: .amount) ?? ""
+        self.currency = try container.decodeIfPresent(String.self, forKey: .currency) ?? "EUR"
+        self.deadline = try container.decodeIfPresent(String.self, forKey: .deadline)
+        self.pageCount = try container.decodeIfPresent(Int.self, forKey: .pageCount)
+        self.hasPreview = try container.decodeIfPresent(Bool.self, forKey: .hasPreview)
+        self.fileExt = try container.decodeIfPresent(String.self, forKey: .fileExt)
+        self.lineItems = try container.decodeIfPresent([DocumentLineItem].self, forKey: .lineItems)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(state, forKey: .state)
+        try container.encode(origName, forKey: .origName)
+        try container.encode(title, forKey: .title)
+        try container.encode(sender, forKey: .sender)
+        try container.encode(docType, forKey: .docType)
+        try container.encode(folder, forKey: .folder)
+        try container.encodeIfPresent(summary, forKey: .summary)
+        try container.encode(docDate, forKey: .docDate)
+        try container.encode(amount, forKey: .amount)
+        try container.encode(currency, forKey: .currency)
+        try container.encodeIfPresent(deadline, forKey: .deadline)
+        try container.encodeIfPresent(pageCount, forKey: .pageCount)
+        try container.encodeIfPresent(hasPreview, forKey: .hasPreview)
+        try container.encodeIfPresent(fileExt, forKey: .fileExt)
+        try container.encodeIfPresent(lineItems, forKey: .lineItems)
     }
 
     public init(
@@ -116,13 +160,17 @@ public struct TonaDocument: Codable, Equatable, Hashable, Identifiable, Sendable
     }
 
     public var displayAmount: String {
-        if amount.isEmpty { return "-" }
-        if amount.contains("\u{20AC}") || amount.contains("$") {
-            return amount
+        let trimmed = amount.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return "-" }
+        if trimmed.contains("\u{20AC}") || trimmed.contains("$") {
+            return trimmed
         }
-        if currency.uppercased() == "EUR" { return "\u{20AC}\(amount)" }
-        if currency.uppercased() == "USD" { return "$\(amount)" }
-        return currency.isEmpty ? amount : "\(amount) \(currency)"
+        // Only prepend currency symbol for numeric amounts, not page counts like "12 pp".
+        let isMonetary = trimmed.allSatisfy { $0.isNumber || $0 == "." || $0 == "," || $0 == "-" || $0 == "+" || $0 == " " }
+        if !isMonetary { return trimmed }
+        if currency.uppercased() == "EUR" { return "\u{20AC}\(trimmed)" }
+        if currency.uppercased() == "USD" { return "$\(trimmed)" }
+        return currency.isEmpty ? trimmed : "\(trimmed) \(currency)"
     }
 }
 

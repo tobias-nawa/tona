@@ -22,52 +22,55 @@ public struct DocumentsView: View {
                 Divider().overlay(palette.lineSubtle)
 
                 ScrollView {
-                    LazyVStack(spacing: 0) {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        if !appState.isHostReachable {
+                            HostOnlyNoticeBanner(
+                                message: appState.t("hostOnly.docsHint"),
+                                accessibilityID: "docs.offlineNotice"
+                            )
+                            .padding(.top, 12)
+                            .padding(.bottom, 6)
+                        }
+
+                        if !workspaceVM.pendingUploads.isEmpty {
+                            pendingUploadsSection(palette: palette)
+                        }
+
                         ForEach(workspaceVM.documents) { doc in
                             NavigationLink(value: doc) {
                                 docRow(doc, palette: palette)
                             }
                             .buttonStyle(.plain)
+                            .accessibilityIdentifier("doc.row.\(doc.id)")
                         }
                     }
                     .padding(.horizontal, 16)
                     .padding(.bottom, 24)
                 }
-                .refreshable { await workspaceVM.loadDocuments() }
+                .refreshable {
+                    await workspaceVM.loadDocuments(
+                        isOnline: appState.isHostReachable,
+                        isDemoMode: appState.isDemoMode || appState.isUITesting
+                    )
+                }
             }
             .background(palette.sheet.ignoresSafeArea())
             .navigationTitle(appState.t("docs.heading"))
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(palette.sheet, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .navigationDestination(for: TonaDocument.self) { doc in
                 DocumentDetailView(document: doc)
             }
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(appState.t("docs.heading"))
-                            .font(.system(size: 20, weight: .semibold))
-                            .foregroundStyle(palette.ink)
-                        Text("\(workspaceVM.documents.count)")
-                            .font(.system(size: 12.5, weight: .medium, design: .monospaced))
-                            .foregroundStyle(palette.muted)
-                    }
-                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         showScanner = true
                     } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "doc.viewfinder")
-                                .font(.system(size: 13))
-                            Text(appState.t("docs.scan"))
-                                .font(.system(size: 13, weight: .medium))
-                        }
-                        .foregroundStyle(palette.ctaInk)
-                        .padding(.horizontal, 10)
-                        .frame(height: 34)
-                        .background(palette.cta)
-                        .clipShape(RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous))
+                        Label(appState.t("docs.scan"), systemImage: "doc.viewfinder")
                     }
+                    .tint(palette.accent)
+                    .accessibilityIdentifier("docs.scanButton")
                 }
             }
             .fullScreenCover(isPresented: $showScanner) {
@@ -75,9 +78,17 @@ public struct DocumentsView: View {
                     onCompletedPDF: { pdfData in
                         showScanner = false
                         Task {
-                            if let doc = await workspaceVM.uploadScannedDocument(filename: "scan.pdf", pdfData: pdfData) {
-                                appState.showToast("Saved & auto-filed to \(doc.folder)")
+                            let result = await workspaceVM.uploadScannedDocument(
+                                filename: "scan.pdf",
+                                pdfData: pdfData,
+                                isOnline: appState.isHostReachable,
+                                isDemoMode: appState.isDemoMode
+                            )
+                            if let doc = result.document {
+                                appState.showToast(appState.t("docs.savedToast", args: ["folder": doc.folder]))
                                 navigationPath = [doc]
+                            } else if result.queued {
+                                appState.showToast(appState.t("docs.queuedToast", args: ["name": "scan.pdf"]))
                             }
                         }
                     },
@@ -93,6 +104,46 @@ public struct DocumentsView: View {
         }
     }
 
+    private func pendingUploadsSection(palette: TonaPalette) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(appState.t("docs.pendingUploadsTitle"))
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(palette.muted)
+                .padding(.top, 12)
+            ForEach(workspaceVM.pendingUploads) { item in
+                HStack(spacing: 10) {
+                    Image(systemName: "arrow.up.doc")
+                        .font(.system(size: 15))
+                        .foregroundStyle(palette.accent)
+                        .frame(width: 34, height: 34)
+                        .background(palette.activeSoft)
+                        .clipShape(RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.filename)
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundStyle(palette.ink)
+                            .lineLimit(1)
+                        Text(appState.t("docs.queuedBadge"))
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(palette.accent)
+                            .accessibilityIdentifier("docs.queuedBadge")
+                    }
+                    Spacer()
+                }
+                .padding(10)
+                .background(palette.subpane)
+                .overlay(
+                    RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous)
+                        .stroke(palette.line, lineWidth: 1)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous))
+            }
+            Divider().overlay(palette.lineSubtle).padding(.top, 6)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("docs.pendingUploadsSection")
+    }
+
     private func folderStrip(palette: TonaPalette) -> some View {
         let folders = ["all"] + workspaceVM.documentFolders
         return ScrollView(.horizontal, showsIndicators: false) {
@@ -101,7 +152,12 @@ public struct DocumentsView: View {
                     let active = workspaceVM.selectedFolder == folder
                     Button {
                         workspaceVM.selectedFolder = folder
-                        Task { await workspaceVM.loadDocuments() }
+                        Task {
+                            await workspaceVM.loadDocuments(
+                                isOnline: appState.isHostReachable,
+                                isDemoMode: appState.isDemoMode || appState.isUITesting
+                            )
+                        }
                     } label: {
                         Text(folder == "all" ? appState.t("docs.all") : folder)
                             .font(.system(size: 12.5, weight: active ? .semibold : .medium))
@@ -167,7 +223,7 @@ public struct DocumentsView: View {
         guard let id else { return }
         appState.pendingDocumentID = nil
         Task {
-            if let doc = await workspaceVM.fetchDocument(id: id) {
+            if let doc = await workspaceVM.fetchDocument(id: id, isOnline: appState.isHostReachable) {
                 navigationPath = [doc]
             }
         }

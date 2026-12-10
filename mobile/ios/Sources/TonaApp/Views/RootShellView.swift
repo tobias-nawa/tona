@@ -38,38 +38,74 @@ public struct RootShellView: View {
             }
         }
         .background(palette.sheet.ignoresSafeArea())
+        .alert(
+            appState.t("pairing.confirmTitle"),
+            isPresented: Binding(
+                get: { appState.pendingPairingRequest != nil },
+                set: { if !$0 { appState.cancelPendingPairing() } }
+            ),
+            presenting: appState.pendingPairingRequest
+        ) { _ in
+            Button(appState.t("common.cancel"), role: .cancel) {
+                appState.cancelPendingPairing()
+            }
+            Button(appState.t("pairing.confirmAction")) {
+                Task { await appState.confirmPendingPairing() }
+            }
+        } message: { request in
+            if let existing = request.replacesExistingHost, !existing.isEmpty {
+                Text(appState.t("pairing.confirmReplaceMessage", args: [
+                    "host": request.targetHost,
+                    "scheme": request.targetScheme,
+                    "existing": existing,
+                ]))
+            } else {
+                Text(appState.t("pairing.confirmMessage", args: [
+                    "host": request.targetHost,
+                    "scheme": request.targetScheme,
+                ]))
+            }
+        }
     }
 
     private func iphoneTabShell(palette: TonaPalette) -> some View {
         VStack(spacing: 0) {
-            if appState.isDemoMode {
-                DemoModeBanner(
-                    message: appState.t("demo.banner"),
-                    actionTitle: appState.t("demo.connectServer"),
-                    onConnect: { appState.showOnboarding = true }
-                )
-                .padding(.top, 4)
-            }
+            topStatusBanners(topPadding: 4)
 
             TabView(selection: $appState.selectedTab) {
                 ChatView(isSplitLayout: false)
-                    .tabItem { Label(appState.t("tab.chat"), systemImage: "bubble.left") }
+                    .tabItem {
+                        Label(appState.t("tab.chat"), systemImage: "bubble.left")
+                            .accessibilityIdentifier("tab.chat")
+                    }
                     .tag(AppTab.chat)
 
                 TodosView()
-                    .tabItem { Label(appState.t("tab.todos"), systemImage: "checkmark.square") }
+                    .tabItem {
+                        Label(appState.t("tab.todos"), systemImage: "checkmark.square")
+                            .accessibilityIdentifier("tab.todos")
+                    }
                     .tag(AppTab.todos)
 
                 DocumentsView()
-                    .tabItem { Label(appState.t("tab.docs"), systemImage: "folder") }
+                    .tabItem {
+                        Label(appState.t("tab.docs"), systemImage: "folder")
+                            .accessibilityIdentifier("tab.docs")
+                    }
                     .tag(AppTab.docs)
 
                 NotesSearchView()
-                    .tabItem { Label(appState.t("tab.notes"), systemImage: "doc.text") }
+                    .tabItem {
+                        Label(appState.t("tab.notes"), systemImage: "doc.text")
+                            .accessibilityIdentifier("tab.notes")
+                    }
                     .tag(AppTab.notes)
 
                 SettingsView()
-                    .tabItem { Label(appState.t("tab.settings"), systemImage: "gearshape") }
+                    .tabItem {
+                        Label(appState.t("tab.settings"), systemImage: "gearshape")
+                            .accessibilityIdentifier("tab.settings")
+                    }
                     .tag(AppTab.settings)
             }
             .tint(palette.accent)
@@ -88,6 +124,7 @@ public struct RootShellView: View {
                             .foregroundStyle(palette.accent)
                             .fontWeight(.medium)
                     }
+                    .accessibilityIdentifier("chat.newChatButton")
 
                     sidebarRow(tab: .chat, title: appState.t("tab.chat"), icon: "bubble.left", palette: palette)
                     sidebarRow(tab: .todos, title: appState.t("tab.todos"), icon: "checkmark.square", palette: palette)
@@ -108,6 +145,7 @@ public struct RootShellView: View {
                                     .font(.system(size: 14, weight: isCurrent ? .semibold : .regular))
                                     .foregroundStyle(isCurrent ? palette.accent : palette.inkBody)
                             }
+                            .accessibilityIdentifier("chat.thread.\(chat.id)")
                         }
                     }
                 }
@@ -121,14 +159,7 @@ public struct RootShellView: View {
             }
         } detail: {
             VStack(spacing: 0) {
-                if appState.isDemoMode {
-                    DemoModeBanner(
-                        message: appState.t("demo.banner"),
-                        actionTitle: appState.t("demo.connectServer"),
-                        onConnect: { appState.showOnboarding = true }
-                    )
-                    .padding(.top, 8)
-                }
+                topStatusBanners(topPadding: 8)
 
                 switch appState.selectedTab {
                 case .chat: ChatView(isSplitLayout: true)
@@ -143,6 +174,35 @@ public struct RootShellView: View {
         .tint(palette.accent)
     }
 
+    @ViewBuilder
+    private func topStatusBanners(topPadding: CGFloat) -> some View {
+        if OfflineStatusBanner.shouldDisplay(snapshot: appState.syncSnapshot) {
+            OfflineStatusBanner(snapshot: appState.syncSnapshot) {
+                Task { await appState.syncNow() }
+            }
+            .padding(.top, topPadding)
+        } else if appState.isDemoMode {
+            DemoModeBanner(
+                message: appState.t("demo.banner"),
+                actionTitle: appState.t("demo.connectServer"),
+                onConnect: { appState.showOnboarding = true }
+            )
+        }
+
+        if !appState.isDemoMode && !appState.isUITesting && appState.compatibilityStatus != .compatible {
+            let allowDismiss: Bool = {
+                if case .appUpdateRequired = appState.compatibilityStatus { return false }
+                return true
+            }()
+            if !allowDismiss || !appState.compatibilityBannerDismissed {
+                CompatibilityStatusBanner(
+                    status: appState.compatibilityStatus,
+                    onDismiss: allowDismiss ? { appState.dismissCompatibilityBanner() } : nil
+                )
+            }
+        }
+    }
+
     private func sidebarRow(tab: AppTab, title: String, icon: String, palette: TonaPalette) -> some View {
         Button {
             appState.selectedTab = tab
@@ -152,6 +212,7 @@ public struct RootShellView: View {
                 .font(.system(size: 14, weight: active ? .semibold : .regular))
                 .foregroundStyle(active ? palette.accent : palette.ink)
         }
+        .accessibilityIdentifier("tab.\(tab.rawValue)")
     }
 
     private func biometricLockOverlay(palette: TonaPalette) -> some View {
@@ -162,15 +223,16 @@ public struct RootShellView: View {
                 .foregroundStyle(palette.ink)
             Button(appState.t("lock.unlock")) {
                 Task {
-                    _ = await appState.lockManager.unlock(reason: appState.t("lock.unlock"))
+                    await appState.unlockBiometrics()
                 }
             }
             .buttonStyle(TonaPrimaryButtonStyle())
+            .accessibilityIdentifier("lock.unlockButton")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(palette.sheet.ignoresSafeArea())
         .task {
-            _ = await appState.lockManager.unlock(reason: appState.t("lock.unlock"))
+            await appState.unlockBiometrics()
         }
     }
 }

@@ -1,0 +1,237 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+
+import Foundation
+
+extension OfflineWorkspaceStore {
+    public func createTodoOffline(
+        title: String,
+        dueBucket: String = "today",
+        listName: String? = nil,
+        timestamp: String = SyncClock.nowTimestamp()
+    ) throws -> (TodoItem, SyncOperation) {
+        let active = activeTodos()
+        let firstKey = active.first?.sortKey
+        let sortKey = FractionalIndex.between(nil, firstKey)
+        let id = UUIDv7.generate()
+        let clocks: [String: String] = [
+            "title": timestamp,
+            "due_bucket": timestamp,
+            "list_name": timestamp,
+            "done": timestamp,
+            "sort_key": timestamp,
+        ]
+        let item = TodoItem(
+            id: id,
+            title: title.trimmingCharacters(in: .whitespacesAndNewlines),
+            dueBucket: dueBucket,
+            dueLabel: dueBucket == "today" ? "Today" : nil,
+            listName: listName,
+            sortKey: sortKey,
+            fieldClocks: clocks
+        )
+        state.todos.insert(item, at: 0)
+        state.todos = SyncMerge.sortTodos(state.todos)
+        let op = SyncOperation(
+            kind: .todoUpsert,
+            entityID: item.id,
+            clientTS: timestamp,
+            baseRev: 0,
+            payload: SyncOpPayload(
+                title: item.title,
+                dueBucket: item.dueBucket,
+                dueLabel: item.dueLabel,
+                listName: item.listName,
+                done: item.done,
+                subtasks: item.subtasks,
+                sortKey: item.sortKey,
+                fieldClocks: clocks
+            )
+        )
+        appendOutbox(op)
+        try persist()
+        return (item, op)
+    }
+
+    public func toggleTodoOffline(
+        id: String,
+        timestamp: String = SyncClock.nowTimestamp()
+    ) throws -> (TodoItem, SyncOperation)? {
+        guard let idx = state.todos.firstIndex(where: { $0.id == id && !$0.isDeleted }) else {
+            return nil
+        }
+        state.todos[idx].done.toggle()
+        var clocks = state.todos[idx].fieldClocks ?? [:]
+        clocks["done"] = timestamp
+        state.todos[idx].fieldClocks = clocks
+        let updated = state.todos[idx]
+        let op = SyncOperation(
+            kind: .todoPatch,
+            entityID: id,
+            clientTS: timestamp,
+            baseRev: updated.syncRev ?? 0,
+            payload: SyncOpPayload(done: updated.done, fieldClocks: ["done": timestamp])
+        )
+        appendOutbox(op)
+        try persist()
+        return (updated, op)
+    }
+
+    public func updateTodoOffline(
+        id: String,
+        request: TodoUpdateRequest,
+        timestamp: String = SyncClock.nowTimestamp()
+    ) throws -> (TodoItem, SyncOperation)? {
+        guard let idx = state.todos.firstIndex(where: { $0.id == id && !$0.isDeleted }) else {
+            return nil
+        }
+        var clocks = state.todos[idx].fieldClocks ?? [:]
+        var changedClocks: [String: String] = [:]
+        if let title = request.title {
+            state.todos[idx].title = title
+            clocks["title"] = timestamp
+            changedClocks["title"] = timestamp
+        }
+        if let due = request.dueDate {
+            state.todos[idx].dueDate = due
+            state.todos[idx].dueLabel = due
+            clocks["due_date"] = timestamp
+            clocks["due_label"] = timestamp
+            changedClocks["due_date"] = timestamp
+            changedClocks["due_label"] = timestamp
+        }
+        if let bucket = request.dueBucket {
+            state.todos[idx].dueBucket = bucket
+            clocks["due_bucket"] = timestamp
+            changedClocks["due_bucket"] = timestamp
+        }
+        if let list = request.listName {
+            state.todos[idx].listName = list
+            clocks["list_name"] = timestamp
+            changedClocks["list_name"] = timestamp
+        }
+        if let done = request.done {
+            state.todos[idx].done = done
+            clocks["done"] = timestamp
+            changedClocks["done"] = timestamp
+        }
+        if let subtasks = request.subtasks {
+            state.todos[idx].subtasks = subtasks
+            clocks["subtasks"] = timestamp
+            changedClocks["subtasks"] = timestamp
+        }
+        if let sortKey = request.sortKey {
+            state.todos[idx].sortKey = sortKey
+            clocks["sort_key"] = timestamp
+            changedClocks["sort_key"] = timestamp
+        }
+        state.todos[idx].fieldClocks = clocks
+        let updated = state.todos[idx]
+        let op = SyncOperation(
+            kind: .todoPatch,
+            entityID: id,
+            clientTS: timestamp,
+            baseRev: updated.syncRev ?? 0,
+            payload: SyncOpPayload(
+                title: request.title,
+                dueDate: request.dueDate,
+                dueBucket: request.dueBucket,
+                dueLabel: request.dueDate,
+                listName: request.listName,
+                done: request.done,
+                subtasks: request.subtasks,
+                sortKey: request.sortKey,
+                fieldClocks: changedClocks
+            )
+        )
+        appendOutbox(op)
+        try persist()
+        return (updated, op)
+    }
+
+    public func deleteTodoOffline(
+        id: String,
+        timestamp: String = SyncClock.nowTimestamp()
+    ) throws -> SyncOperation? {
+        guard let idx = state.todos.firstIndex(where: { $0.id == id && !$0.isDeleted }) else {
+            return nil
+        }
+        let now = Date()
+        state.todos[idx].deletedAt = now
+        var clocks = state.todos[idx].fieldClocks ?? [:]
+        clocks["deleted_at"] = timestamp
+        state.todos[idx].fieldClocks = clocks
+        let op = SyncOperation(
+            kind: .todoDelete,
+            entityID: id,
+            clientTS: timestamp,
+            baseRev: state.todos[idx].syncRev ?? 0,
+            payload: SyncOpPayload(fieldClocks: ["deleted_at": timestamp], deletedAt: now)
+        )
+        appendOutbox(op)
+        try persist()
+        return op
+    }
+
+    public func reorderTodoOffline(
+        id: String,
+        beforeID: String?,
+        afterID: String?,
+        timestamp: String = SyncClock.nowTimestamp()
+    ) throws -> (TodoItem, SyncOperation)? {
+        state.todos = SyncMerge.assignMissingSortKeys(state.todos)
+        guard let idx = state.todos.firstIndex(where: { $0.id == id && !$0.isDeleted }) else {
+            return nil
+        }
+        let leftKey = beforeID.flatMap { bid in state.todos.first(where: { $0.id == bid })?.sortKey }
+        let rightKey = afterID.flatMap { aid in state.todos.first(where: { $0.id == aid })?.sortKey }
+        let newKey = FractionalIndex.between(leftKey, rightKey)
+        state.todos[idx].sortKey = newKey
+        var clocks = state.todos[idx].fieldClocks ?? [:]
+        clocks["sort_key"] = timestamp
+        state.todos[idx].fieldClocks = clocks
+        let updated = state.todos[idx]
+        state.todos = SyncMerge.sortTodos(state.todos)
+
+        let op = SyncOperation(
+            kind: .todoReorder,
+            entityID: id,
+            clientTS: timestamp,
+            baseRev: updated.syncRev ?? 0,
+            payload: SyncOpPayload(sortKey: newKey, fieldClocks: ["sort_key": timestamp])
+        )
+        appendOutbox(op)
+        try persist()
+        return (updated, op)
+    }
+
+    public func saveNoteOffline(
+        path: String,
+        name: String,
+        text: String,
+        baseRev: String,
+        timestamp: String = SyncClock.nowTimestamp()
+    ) throws -> (NotePage, SyncOperation) {
+        let now = Date()
+        let cached = CachedNote(
+            path: path,
+            name: name,
+            text: text,
+            rev: baseRev,
+            updatedAt: now,
+            updatedLabel: state.notes[path]?.updatedLabel
+        )
+        state.notes[path] = cached
+        let numericBaseRev = Int64(baseRev) ?? 0
+        let op = SyncOperation(
+            kind: .noteSave,
+            entityID: path,
+            clientTS: timestamp,
+            baseRev: numericBaseRev,
+            payload: SyncOpPayload(path: path, name: name, text: text, rev: baseRev)
+        )
+        appendOutbox(op)
+        try persist()
+        return (cached.asNotePage, op)
+    }
+}

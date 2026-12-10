@@ -22,6 +22,7 @@ public struct DocumentDetailView: View {
     @State private var previewImage: UIImage?
     @State private var showZoomViewer = false
     @State private var askText = ""
+    @FocusState private var askFocused: Bool
 
     public init(document: TonaDocument) {
         self.document = document
@@ -55,11 +56,15 @@ public struct DocumentDetailView: View {
                 }
                 .padding(16)
             }
+            .scrollDismissesKeyboard(.interactively)
+            .onTapGesture { askFocused = false }
 
             stickyAskBar(palette: palette)
         }
         .background(palette.sheet.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(palette.sheet, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Text(document.displayAmount)
@@ -68,7 +73,7 @@ public struct DocumentDetailView: View {
             }
         }
         .task {
-            if let data = await workspaceVM.fetchPreviewData(documentID: document.id),
+            if let data = await workspaceVM.fetchPreviewData(documentID: document.id, isOnline: appState.isHostReachable),
                let img = UIImage(data: data) {
                 previewImage = img
             }
@@ -153,7 +158,7 @@ public struct DocumentDetailView: View {
             Text(appState.t("docs.summary"))
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(palette.muted)
-            Text(document.summary ?? "No summary extracted yet.")
+            Text(document.summary ?? appState.t("docs.noSummary"))
                 .font(.system(size: 14))
                 .lineSpacing(4)
                 .foregroundStyle(palette.inkBody)
@@ -183,22 +188,30 @@ public struct DocumentDetailView: View {
     }
 
     private func stickyAskBar(palette: TonaPalette) -> some View {
-        VStack(spacing: 0) {
+        let online = appState.isHostReachable
+        return VStack(spacing: 8) {
             Divider().overlay(palette.lineSubtle)
+            if !online {
+                HostOnlyNoticeBanner(message: appState.t("hostOnly.notice"), accessibilityID: "doc.hostOnlyBanner")
+                    .padding(.horizontal, 12)
+                    .padding(.top, 8)
+            }
             HStack(spacing: 8) {
                 TextField(appState.t("docs.askPlaceholder"), text: $askText)
                     .font(.system(size: 16))
                     .foregroundStyle(palette.ink)
+                    .focused($askFocused)
+                    .disabled(!online)
                     .onSubmit { sendAsk() }
                 Button(action: sendAsk) {
                     Image(systemName: "arrow.up")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(palette.ctaInk)
                         .frame(width: 34, height: 34)
-                        .background(palette.cta)
+                        .background(online ? palette.cta : palette.muted.opacity(0.45))
                         .clipShape(RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous))
                 }
-                .disabled(askText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(!online || askText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
@@ -209,7 +222,7 @@ public struct DocumentDetailView: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: TonaRadius.lg, style: .continuous))
             .padding(.horizontal, 12)
-            .padding(.vertical, 10)
+            .padding(.bottom, 10)
         }
         .background(palette.sheet)
     }
@@ -217,7 +230,8 @@ public struct DocumentDetailView: View {
     private func sendAsk() {
         let q = askText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
+        askFocused = false
         askText = ""
-        appState.askInChat(prompt: "About \(document.origName): \(q)")
+        appState.askInChat(prompt: appState.t("docs.askPromptPrefix", args: ["name": document.origName, "question": q]))
     }
 }

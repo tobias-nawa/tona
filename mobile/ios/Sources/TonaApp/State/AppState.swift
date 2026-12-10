@@ -4,6 +4,9 @@
 import Foundation
 import SwiftUI
 import TonaCore
+#if canImport(UIKit)
+import UIKit
+#endif
 
 public enum AppTab: String, CaseIterable, Identifiable, Hashable {
     case chat
@@ -21,7 +24,11 @@ public final class AppState: ObservableObject {
     @Published public var showOnboarding: Bool = true
     @Published public var isDemoMode: Bool = false
     @Published public var language: AppLanguage {
-        didSet { UserDefaults.standard.set(language.rawValue, forKey: Keys.language) }
+        didSet {
+            if !isUITesting {
+                UserDefaults.standard.set(language.rawValue, forKey: Keys.language)
+            }
+        }
     }
     @Published public var appearance: AppAppearance {
         didSet { UserDefaults.standard.set(appearance.rawValue, forKey: Keys.appearance) }
@@ -32,18 +39,30 @@ public final class AppState: ObservableObject {
     @Published public var toastMessage: String?
     @Published public var pairingError: String?
     @Published public var isPairing: Bool = false
+    @Published public var pendingPairingRequest: PendingPairingRequest?
+
+    @Published public var syncSnapshot: SyncSnapshot = SyncSnapshot()
+    @Published public var isManualOffline: Bool = false
+    @Published public var compatibilityStatus: CompatibilityStatus = .compatible
+    @Published public var serverDevicesInfo: DevicesInfo?
+    @Published public var compatibilityBannerDismissed: Bool = false
 
     @Published public var pendingDocumentID: String?
     @Published public var pendingNotePath: String?
 
+    public let offlineStore: OfflineWorkspaceStore
+    public let syncEngine: SyncEngine
     public let chatVM: ChatViewModel
     public let workspaceVM: WorkspaceViewModel
     public let lockManager = BiometricLockManager()
     public let bonjour = BonjourBrowser()
+    public let isUITesting: Bool
 
     private let sessionStore: SessionStoreProtocol
     private var client: TonaClientProtocol
     private var toastTask: Task<Void, Never>?
+    private var syncObserverTask: Task<Void, Never>?
+    private var deferredDeepLinkURL: URL?
 
     private enum Keys {
         static let language = "tona.mobile.language"
@@ -51,31 +70,74 @@ public final class AppState: ObservableObject {
         static let biometrics = "tona.mobile.biometrics"
     }
 
-    public init(sessionStore: SessionStoreProtocol = KeychainSessionStore()) {
+    public init(
+        sessionStore: SessionStoreProtocol = KeychainSessionStore(),
+        launchArguments: [String] = ProcessInfo.processInfo.arguments
+    ) {
         self.sessionStore = sessionStore
-        let savedLang = UserDefaults.standard.string(forKey: Keys.language).flatMap(AppLanguage.init) ?? .en
-        let savedAppearance = UserDefaults.standard.string(forKey: Keys.appearance).flatMap(AppAppearance.init) ?? .system
-        self.language = savedLang
-        self.appearance = savedAppearance
-        self.requireBiometrics = UserDefaults.standard.bool(forKey: Keys.biometrics)
+        let uiTesting = launchArguments.contains("--ui-testing")
+        let uiTestingOffline = launchArguments.contains("--ui-testing-offline")
+        self.isUITesting = uiTesting
 
-        if let existing = sessionStore.load() {
-            let httpClient = TonaHTTPClient(pairedSession: existing)
-            self.client = httpClient
+        let resolvedLang = Self.resolveInitialLanguage(arguments: launchArguments, uiTesting: uiTesting)
+        let savedAppearance = UserDefaults.standard.string(forKey: Keys.appearance).flatMap(AppAppearance.init) ?? .system
+        self.language = resolvedLang
+        self.appearance = savedAppearance
+        self.requireBiometrics = uiTesting ? false : UserDefaults.standard.bool(forKey: Keys.biometrics)
+
+        if uiTesting {
+            let tempDir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("tona-uitest-\(UUIDv7.generate())", isDirectory: true)
+            let store = OfflineWorkspaceStore(directoryURL: tempDir)
+            let mockTransport = MockSyncTransport.seededForTesting()
+            self.offlineStore = store
+            self.syncEngine = SyncEngine(store: store, transport: mockTransport, initialOffline: uiTestingOffline)
+            self.isManualOffline = uiTestingOffline
+            self.client = OfflineDemoClient()
             self.showOnboarding = false
             self.isDemoMode = false
         } else {
-            self.client = OfflineDemoClient()
-            self.showOnboarding = true
-            self.isDemoMode = true
+            let store = OfflineWorkspaceStore()
+            self.offlineStore = store
+            if let existing = sessionStore.load() {
+                let httpClient = TonaHTTPClient(pairedSession: existing, sessionStore: sessionStore)
+                self.client = httpClient
+                self.syncEngine = SyncEngine(store: store, transport: httpClient, initialOffline: false)
+                self.showOnboarding = false
+                self.isDemoMode = false
+            } else {
+                self.client = OfflineDemoClient()
+                self.syncEngine = SyncEngine(store: store, transport: nil, initialOffline: false)
+                self.showOnboarding = true
+                self.isDemoMode = true
+            }
         }
 
-        self.chatVM = ChatViewModel(client: self.client)
-        self.workspaceVM = WorkspaceViewModel(client: self.client)
+        self.chatVM = ChatViewModel(client: self.client, offlineStore: self.offlineStore)
+        self.workspaceVM = WorkspaceViewModel(
+            client: self.client,
+            offlineStore: self.offlineStore,
+            syncEngine: self.syncEngine
+        )
+
+        if AppLockPolicy.shouldLockOnColdLaunch(
+            hasExistingSession: !self.showOnboarding && !self.isDemoMode,
+            requireBiometrics: self.requireBiometrics,
+            isUITesting: uiTesting
+        ) {
+            self.lockManager.lockIfRequired(enabled: true)
+        }
+
+        startObservingSync()
     }
 
     public var currentClient: TonaClientProtocol { client }
     public var serverEndpoint: ServerEndpoint { client.serverEndpoint }
+    public var isHostReachable: Bool { syncSnapshot.isOnline }
+    public var hasPersistentDeviceToken: Bool {
+        guard let http = client as? TonaHTTPClient else { return false }
+        return !(http.currentSession.deviceToken ?? "").isEmpty
+    }
 
     public var preferredColorScheme: ColorScheme? {
         switch appearance {
@@ -86,36 +148,119 @@ public final class AppState: ObservableObject {
     }
 
     public func t(_ key: String) -> String {
-        TonaStrings.text(key, language: language)
+        L10n.t(key, language: language)
+    }
+
+    public func t(_ key: String, args: [String: String]) -> String {
+        L10n.t(key, language: language, args: args)
     }
 
     public func tf(_ key: String, count: Int) -> String {
-        TonaStrings.format(key, count: count, language: language)
+        L10n.count(key, count, language: language)
     }
 
     public func bootstrap() async {
         guard !showOnboarding else { return }
-        if !isDemoMode {
-            let ok = (try? await client.verifySession()) ?? false
-            if !ok {
+        guard !lockManager.isLocked else { return }
+
+        if isUITesting {
+            await seedStoreFromDemoIfNeeded()
+            await syncEngine.setManualOffline(isManualOffline)
+            await refreshAll()
+            return
+        }
+
+        await syncEngine.startReachabilityMonitoring()
+        if !isDemoMode && isHostReachable {
+            if let ok = try? await client.verifySession(), !ok {
                 showOnboarding = true
                 return
             }
+            await checkServerCompatibility()
         }
         await refreshAll()
     }
 
+    public func checkServerCompatibility() async {
+        guard !isDemoMode && !isUITesting else {
+            compatibilityStatus = .compatible
+            return
+        }
+        guard await syncEngine.isOnline else { return }
+        guard let info = try? await client.fetchDevicesInfo() else { return }
+        serverDevicesInfo = info
+        let evaluated = APICompatibility.evaluateCompatibility(server: info.compatibilityInfo)
+        if evaluated != compatibilityStatus {
+            compatibilityBannerDismissed = false
+        }
+        compatibilityStatus = evaluated
+    }
+
+    public func dismissCompatibilityBanner() {
+        compatibilityBannerDismissed = true
+    }
+
     public func refreshAll() async {
-        await chatVM.loadInitial()
-        await workspaceVM.loadAll()
+        let online = await syncEngine.isOnline
+        if online && !isDemoMode {
+            _ = await syncEngine.syncNow()
+        }
+        await chatVM.loadInitial(isOnline: online || isDemoMode)
+        await workspaceVM.loadAll(isOnline: online, isDemoMode: isDemoMode || isUITesting)
     }
 
     public func enterOfflineDemo() async {
         let demo = OfflineDemoClient()
         switchClient(to: demo, isDemo: true)
+        compatibilityStatus = .compatible
+        serverDevicesInfo = nil
+        compatibilityBannerDismissed = false
+        await syncEngine.setTransport(nil)
+        await seedStoreFromDemoIfNeeded()
         showOnboarding = false
         selectedTab = .chat
         await refreshAll()
+    }
+
+    /// Stages incoming `tona://` deep links for explicit user confirmation instead of auto-pairing.
+    public func handleIncomingPairingURL(_ url: URL) {
+        if lockManager.isLocked {
+            deferredDeepLinkURL = url
+            showToast(t("pairing.lockedNotice"))
+            return
+        }
+        let existing = sessionStore.load()
+        do {
+            let staged = try PairingPolicy.stageDeepLink(
+                url.absoluteString,
+                isLocked: lockManager.isLocked,
+                existingSession: existing
+            )
+            pendingPairingRequest = staged
+        } catch {
+            pairingError = error.localizedDescription
+            showToast(error.localizedDescription)
+        }
+    }
+
+    public func confirmPendingPairing() async {
+        guard let request = pendingPairingRequest else { return }
+        pendingPairingRequest = nil
+        await pair(rawURL: request.rawURL)
+    }
+
+    public func cancelPendingPairing() {
+        pendingPairingRequest = nil
+    }
+
+    public func unlockBiometrics() async {
+        let unlocked = await lockManager.unlock(reason: t("lock.unlock"))
+        guard unlocked else { return }
+        if let deferred = deferredDeepLinkURL {
+            deferredDeepLinkURL = nil
+            handleIncomingPairingURL(deferred)
+        }
+        await bootstrap()
     }
 
     public func pair(rawURL: String, serverName: String? = nil) async {
@@ -124,24 +269,27 @@ public final class AppState: ObservableObject {
         defer { isPairing = false }
 
         do {
-            let parsed = try PairingURLParser.parse(rawURL)
-            let session: PairedSession
-            if parsed.token != nil {
-                session = try await TonaHTTPClient.pair(link: parsed, serverName: serverName)
-            } else {
-                session = PairedSession(
-                    serverName: serverName ?? (parsed.baseURL.host ?? "Tona Server"),
-                    baseURL: parsed.baseURL,
-                    cookieHeader: "",
-                    transport: parsed.transport
-                )
-            }
-            try sessionStore.save(session)
-            let httpClient = TonaHTTPClient(pairedSession: session)
+            #if canImport(UIKit)
+            let deviceName = UIDevice.current.name
+            #else
+            let deviceName = "Tona iOS"
+            #endif
+            let session = try await PairingPolicy.pairVerified(
+                rawURL: rawURL,
+                serverName: serverName,
+                deviceName: deviceName,
+                sessionStore: sessionStore
+            )
+            let httpClient = TonaHTTPClient(pairedSession: session, sessionStore: sessionStore)
             switchClient(to: httpClient, isDemo: false)
+            await syncEngine.setTransport(httpClient)
             showOnboarding = false
             selectedTab = .chat
-            showToast("Paired with \(session.serverName) \u{00B7} \(serverEndpoint.hostDisplay)")
+            showToast(t("pairing.pairedToast", args: [
+                "name": session.serverName,
+                "host": serverEndpoint.hostDisplay,
+            ]))
+            await checkServerCompatibility()
             await refreshAll()
         } catch {
             pairingError = error.localizedDescription
@@ -149,7 +297,7 @@ public final class AppState: ObservableObject {
     }
 
     public func signOut(revokeAll: Bool) async {
-        if !isDemoMode {
+        if !isDemoMode && isHostReachable {
             if revokeAll {
                 _ = try? await client.revokeAllSessions()
             } else {
@@ -159,8 +307,41 @@ public final class AppState: ObservableObject {
         try? sessionStore.clear()
         let demo = OfflineDemoClient()
         switchClient(to: demo, isDemo: true)
+        await syncEngine.setTransport(nil)
         showOnboarding = true
-        showToast(revokeAll ? "Revoked all sessions" : "Signed out")
+        showToast(t(revokeAll ? "settings.revokedAllToast" : "settings.signedOutToast"))
+    }
+
+    public func setManualOffline(_ offline: Bool) async {
+        isManualOffline = offline
+        await syncEngine.setManualOffline(offline)
+        let online = await syncEngine.isOnline
+        if online {
+            if isDemoMode && !isUITesting {
+                _ = await syncEngine.flushDemoOutbox()
+            } else {
+                await checkServerCompatibility()
+            }
+        }
+        await workspaceVM.loadAll(isOnline: online, isDemoMode: isDemoMode || isUITesting)
+        await chatVM.loadInitial(isOnline: online || isDemoMode)
+    }
+
+    public func syncNow() async {
+        if isDemoMode && !isUITesting {
+            _ = await syncEngine.flushDemoOutbox()
+            let online = await syncEngine.isOnline
+            await workspaceVM.loadAll(isOnline: online, isDemoMode: true)
+            return
+        }
+        await checkServerCompatibility()
+        _ = await syncEngine.syncNow()
+        let online = await syncEngine.isOnline
+        await workspaceVM.loadAll(isOnline: online, isDemoMode: isDemoMode || isUITesting)
+    }
+
+    public func dismissConflictNotice(id: String) async {
+        await syncEngine.dismissConflictNotice(id: id)
     }
 
     public func openDocument(id: String) {
@@ -175,12 +356,17 @@ public final class AppState: ObservableObject {
 
     public func openChat(id: String) {
         selectedTab = .chat
-        Task { await chatVM.selectChat(id: id) }
+        let online = isHostReachable || isDemoMode
+        Task { await chatVM.selectChat(id: id, isOnline: online) }
     }
 
     public func askInChat(prompt: String) {
+        guard isHostReachable else {
+            showToast(t("hostOnly.notice"))
+            return
+        }
         selectedTab = .chat
-        Task { await chatVM.sendMessage(prompt) }
+        Task { await chatVM.sendMessage(prompt, isOnline: true) }
     }
 
     public func showToast(_ message: String) {
@@ -199,5 +385,49 @@ public final class AppState: ObservableObject {
         self.isDemoMode = isDemo
         chatVM.replaceClient(newClient)
         workspaceVM.replaceClient(newClient)
+    }
+
+    private func startObservingSync() {
+        syncObserverTask?.cancel()
+        let engine = self.syncEngine
+        syncObserverTask = Task { [weak self] in
+            let stream = await engine.stateStream()
+            for await snap in stream {
+                guard let self, !Task.isCancelled else { break }
+                self.syncSnapshot = snap
+            }
+        }
+    }
+
+    private func seedStoreFromDemoIfNeeded() async {
+        let noteEntries = OfflineDemoSeed.makeNotes().map { page, _ in
+            CachedNote(path: page.path, name: page.name, text: page.text, rev: page.rev)
+        }
+        let chats = OfflineDemoSeed.makeChats()
+        try? await offlineStore.seedIfEmpty(
+            todos: OfflineDemoSeed.makeTodos(),
+            notes: noteEntries,
+            documents: OfflineDemoSeed.makeDocuments(),
+            chats: chats.map(\.meta),
+            chatDetails: chats,
+            widgets: OfflineDemoSeed.makeCanvasWidgets()
+        )
+    }
+
+    private static func resolveInitialLanguage(arguments: [String], uiTesting: Bool) -> AppLanguage {
+        if let idx = arguments.firstIndex(of: "--ui-testing-locale"), idx + 1 < arguments.count {
+            let code = arguments[idx + 1].lowercased()
+            if let parsed = AppLanguage(rawValue: code) {
+                return parsed
+            }
+        }
+        if uiTesting {
+            return .en
+        }
+        if let saved = UserDefaults.standard.string(forKey: Keys.language),
+           let parsed = AppLanguage(rawValue: saved) {
+            return parsed
+        }
+        return L10n.systemDefault()
     }
 }

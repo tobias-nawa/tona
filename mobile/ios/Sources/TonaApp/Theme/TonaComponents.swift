@@ -44,13 +44,20 @@ public struct TonaSecondaryButtonStyle: ButtonStyle {
 public struct TonaSegmentedControl<Item: Hashable & Identifiable>: View {
     public let items: [Item]
     @Binding public var selection: Item
+    public let idPrefix: String?
     public let label: (Item) -> String
 
     @Environment(\.colorScheme) private var scheme
 
-    public init(items: [Item], selection: Binding<Item>, label: @escaping (Item) -> String) {
+    public init(
+        items: [Item],
+        selection: Binding<Item>,
+        idPrefix: String? = nil,
+        label: @escaping (Item) -> String
+    ) {
         self.items = items
         self._selection = selection
+        self.idPrefix = idPrefix
         self.label = label
     }
 
@@ -67,18 +74,26 @@ public struct TonaSegmentedControl<Item: Hashable & Identifiable>: View {
                     Text(label(item))
                         .font(.system(size: 13, weight: active ? .semibold : .medium))
                         .foregroundStyle(active ? palette.ink : palette.muted)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                         .frame(maxWidth: .infinity, minHeight: 30)
-                        .padding(.horizontal, 10)
+                        .padding(.horizontal, 8)
                         .background(active ? palette.sheet : Color.clear)
                         .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                         .shadow(color: active ? Color.black.opacity(scheme == .dark ? 0.34 : 0.06) : .clear, radius: 2, y: 1)
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier(segmentIdentifier(for: item))
             }
         }
         .padding(3)
         .background(palette.surface)
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private func segmentIdentifier(for item: Item) -> String {
+        guard let prefix = idPrefix else { return "" }
+        return "\(prefix).\(item.id)"
     }
 }
 
@@ -91,26 +106,23 @@ public struct DemoModeBanner: View {
 
     public var body: some View {
         let palette = TonaPalette.forScheme(scheme)
-        HStack(spacing: 8) {
-            Rectangle()
-                .fill(palette.accent)
-                .frame(width: 3)
-            Text(message)
-                .font(.system(size: 12.5))
-                .foregroundStyle(palette.inkSoft)
-                .lineLimit(1)
-            Spacer(minLength: 4)
-            Button(actionTitle, action: onConnect)
-                .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(palette.accent)
-                .buttonStyle(.plain)
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Text(message)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(palette.muted)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                Button(actionTitle, action: onConnect)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(palette.inkSoft)
+                    .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 7)
+            .background(palette.surface)
+            Divider().overlay(palette.lineSubtle)
         }
-        .padding(.trailing, 12)
-        .padding(.vertical, 8)
-        .background(palette.surface)
-        .clipShape(RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous))
-        .padding(.horizontal, 16)
-        .padding(.bottom, 6)
     }
 }
 

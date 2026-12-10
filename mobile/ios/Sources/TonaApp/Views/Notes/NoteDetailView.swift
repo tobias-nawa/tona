@@ -13,6 +13,7 @@ public struct NoteDetailView: View {
 
     @State private var page: NotePage?
     @State private var bodyText: String = ""
+    @State private var editBaselineText: String = ""
     @State private var versions: [NoteVersion] = []
     @State private var showHistory = false
     @State private var versionIndex: Double = 0
@@ -24,6 +25,9 @@ public struct NoteDetailView: View {
 
     public var body: some View {
         let palette = TonaPalette.forScheme(scheme)
+        let isPendingSync = appState.syncSnapshot.pendingNotePaths.contains(notePath)
+        let matchingConflict = appState.syncSnapshot.conflictNotices.first { $0.originalPath == notePath }
+
         VStack(spacing: 0) {
             if showHistory && !versions.isEmpty {
                 versionScrubber(palette: palette)
@@ -31,9 +35,30 @@ public struct NoteDetailView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text(page?.name ?? notePath)
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundStyle(palette.ink)
+                    if let conflict = matchingConflict {
+                        NoteConflictBanner(
+                            notice: conflict,
+                            onOpenCopy: { appState.openNote(path: conflict.conflictCopyPath) },
+                            onDismiss: { Task { await appState.dismissConflictNotice(id: conflict.id) } }
+                        )
+                    }
+
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(page?.name ?? notePath)
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundStyle(palette.ink)
+                        Spacer()
+                        if isPendingSync {
+                            Text(appState.t("sync.pendingBadge"))
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(palette.accent)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(palette.activeSoft)
+                                .clipShape(Capsule())
+                                .accessibilityIdentifier("note.pendingSyncBadge")
+                        }
+                    }
 
                     if isEditing {
                         TextEditor(text: $bodyText)
@@ -48,13 +73,9 @@ public struct NoteDetailView: View {
                                     .stroke(palette.lineStrong, lineWidth: 1)
                             )
                             .clipShape(RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous))
+                            .accessibilityIdentifier("note.editor")
                     } else {
-                        Text(bodyText)
-                            .font(.system(size: 14.5))
-                            .lineSpacing(5)
-                            .foregroundStyle(palette.inkBody)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        MarkdownBodyView(markdown: bodyText, palette: palette)
                     }
                 }
                 .padding(16)
@@ -62,21 +83,28 @@ public struct NoteDetailView: View {
         }
         .background(palette.sheet.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(palette.sheet, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .scrollDismissesKeyboard(.interactively)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Button(appState.t("notes.versionHistory")) {
-                    withAnimation(.easeInOut(duration: 0.14)) {
-                        showHistory.toggle()
+                if !versions.isEmpty {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.14)) {
+                            showHistory.toggle()
+                        }
+                    } label: {
+                        Image(systemName: "clock.arrow.circlepath")
                     }
+                    .accessibilityLabel(appState.t("notes.versionHistory"))
                 }
-                .font(.system(size: 13.5, weight: .medium))
-                .foregroundStyle(palette.inkSoft)
 
                 Button(isEditing ? appState.t("common.done") : appState.t("notes.edit")) {
                     toggleEditMode()
                 }
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(palette.accent)
+                .accessibilityIdentifier("note.editButton")
             }
         }
         .task {
@@ -108,7 +136,11 @@ public struct NoteDetailView: View {
                     let target = min(max(0, Int(newValue.rounded())), versions.count - 1)
                     let versionID = versions[target].id
                     Task {
-                        if let text = await workspaceVM.fetchNoteVersionText(path: notePath, versionID: versionID) {
+                        if let text = await workspaceVM.fetchNoteVersionText(
+                            path: notePath,
+                            versionID: versionID,
+                            isOnline: appState.isHostReachable
+                        ) {
                             bodyText = text
                         }
                     }
@@ -122,8 +154,9 @@ public struct NoteDetailView: View {
     }
 
     private func loadNote() async {
-        async let fetchedPage = workspaceVM.fetchNotePage(path: notePath)
-        async let fetchedVersions = workspaceVM.fetchNoteVersions(path: notePath)
+        let online = appState.isHostReachable
+        async let fetchedPage = workspaceVM.fetchNotePage(path: notePath, isOnline: online)
+        async let fetchedVersions = workspaceVM.fetchNoteVersions(path: notePath, isOnline: online)
         let (loadedPage, loadedVersions) = await (fetchedPage, fetchedVersions)
         page = loadedPage
         bodyText = loadedPage?.text ?? ""
@@ -132,16 +165,28 @@ public struct NoteDetailView: View {
     }
 
     private func toggleEditMode() {
-        if isEditing, let current = page {
+        if isEditing {
+            isEditing = false
+            guard bodyText != editBaselineText else { return }
+            let currentName = page?.name ?? notePath
+            let currentRev = page?.rev ?? "1"
+            let pathToSave = page?.path ?? notePath
+            let textToSave = bodyText
             Task {
-                if let saved = await workspaceVM.saveNotePage(path: current.path, text: bodyText, rev: current.rev) {
+                if let saved = await workspaceVM.saveNotePage(
+                    path: pathToSave,
+                    name: currentName,
+                    text: textToSave,
+                    rev: currentRev
+                ) {
                     page = saved
-                    versions = await workspaceVM.fetchNoteVersions(path: notePath)
+                    versions = await workspaceVM.fetchNoteVersions(path: notePath, isOnline: appState.isHostReachable)
                     versionIndex = Double(max(0, versions.count - 1))
-                    await workspaceVM.loadNotes()
                 }
             }
+        } else {
+            editBaselineText = bodyText
+            isEditing = true
         }
-        isEditing.toggle()
     }
 }

@@ -65,7 +65,7 @@ public struct ChatView: View {
                 } else {
                     draftText += " " + transcript
                 }
-                appState.showToast("Transcribed via native audio")
+                appState.showToast(appState.t("chat.transcribedToast"))
             }
             .presentationDetents([.medium])
         }
@@ -81,7 +81,7 @@ public struct ChatView: View {
                 },
                 onPhotoSelected: { name in
                     showAttachSheet = false
-                    appState.showToast("Attached \(name)")
+                    appState.showToast(appState.t("chat.attachedToast", args: ["name": name]))
                 }
             )
             .presentationDetents([.height(260)])
@@ -91,9 +91,17 @@ public struct ChatView: View {
                 onCompletedPDF: { pdfData in
                     showDocScanner = false
                     Task {
-                        if let doc = await workspaceVM.uploadScannedDocument(filename: "scan.pdf", pdfData: pdfData) {
-                            appState.showToast("Saved & auto-filed to \(doc.folder)")
+                        let outcome = await workspaceVM.uploadScannedDocument(
+                            filename: "scan.pdf",
+                            pdfData: pdfData,
+                            isOnline: appState.isHostReachable,
+                            isDemoMode: appState.isDemoMode
+                        )
+                        if let doc = outcome.document {
+                            appState.showToast(appState.t("docs.savedToast", args: ["folder": doc.folder]))
                             appState.openDocument(id: doc.id)
+                        } else if outcome.queued {
+                            appState.showToast(appState.t("docs.queuedToast", args: ["name": "scan.pdf"]))
                         }
                     }
                 },
@@ -105,9 +113,18 @@ public struct ChatView: View {
                url.startAccessingSecurityScopedResource() {
                 defer { url.stopAccessingSecurityScopedResource() }
                 if let data = try? Data(contentsOf: url) {
+                    let filename = url.lastPathComponent
                     Task {
-                        if let doc = await workspaceVM.uploadScannedDocument(filename: url.lastPathComponent, pdfData: data) {
-                            appState.showToast("Uploaded \(doc.origName)")
+                        let outcome = await workspaceVM.uploadScannedDocument(
+                            filename: filename,
+                            pdfData: data,
+                            isOnline: appState.isHostReachable,
+                            isDemoMode: appState.isDemoMode
+                        )
+                        if let doc = outcome.document {
+                            appState.showToast(appState.t("chat.uploadedToast", args: ["name": doc.origName]))
+                        } else if outcome.queued {
+                            appState.showToast(appState.t("docs.queuedToast", args: ["name": filename]))
                         }
                     }
                 }
@@ -121,18 +138,19 @@ public struct ChatView: View {
                 Button {
                     chatVM.isDrawerOpen.toggle()
                 } label: {
-                    Image(systemName: "sidebar.left")
-                        .font(.system(size: 17))
+                    Image(systemName: "line.3.horizontal")
+                        .font(.system(size: 17, weight: .medium))
                         .foregroundStyle(palette.inkSoft)
                         .frame(width: 44, height: 44)
                 }
                 .accessibilityLabel(appState.t("chat.title"))
+                .accessibilityIdentifier("chat.drawerButton")
             }
 
             Menu {
                 ForEach(chatVM.models) { model in
                     Button {
-                        Task { await chatVM.selectModel(model) }
+                        Task { await chatVM.selectModel(model, isOnline: appState.isHostReachable) }
                     } label: {
                         HStack {
                             Text(model.name)
@@ -143,15 +161,11 @@ public struct ChatView: View {
                     }
                 }
             } label: {
-                HStack(spacing: 8) {
-                    TonaMarkView(height: 18, showWordmark: false)
+                HStack(spacing: 6) {
                     Text(chatVM.activeModelName)
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.system(size: 14.5, weight: .semibold))
                         .foregroundStyle(palette.ink)
                         .lineLimit(1)
-                    if appState.isDemoMode {
-                        Circle().fill(palette.accent).frame(width: 7, height: 7)
-                    }
                     Image(systemName: "chevron.down")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(palette.muted)
@@ -159,6 +173,7 @@ public struct ChatView: View {
                 .padding(.horizontal, 6)
                 .frame(height: 36)
             }
+            .disabled(!appState.isHostReachable)
 
             Spacer(minLength: 4)
 
@@ -167,21 +182,22 @@ public struct ChatView: View {
                 chatVM.isCanvasOpen.toggle()
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "rectangle.righthalf.inset.filled")
+                    Image(systemName: "square.grid.2x2")
                         .font(.system(size: 15))
                     if !chatVM.widgets.isEmpty {
                         Text("\(chatVM.widgets.count)")
-                            .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(palette.neutralCue)
+                            .font(.system(size: 12, weight: .medium, design: .monospaced))
+                            .foregroundStyle(palette.muted)
                     }
                 }
                 .foregroundStyle(chatVM.isCanvasOpen ? palette.ink : palette.inkSoft)
                 .padding(.horizontal, 10)
                 .frame(minWidth: 44, minHeight: 40, maxHeight: 40)
-                .background(chatVM.isCanvasOpen ? palette.activeSoft : Color.clear)
+                .background(chatVM.isCanvasOpen ? palette.surface : Color.clear)
                 .clipShape(RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous))
             }
             .accessibilityLabel(appState.t("canvas.title"))
+            .accessibilityIdentifier("chat.canvasButton")
         }
         .padding(.horizontal, 8)
         .frame(height: 48)
@@ -214,13 +230,19 @@ public struct ChatView: View {
                     .frame(maxWidth: .infinity)
                 } else {
                     EmptyChatWelcomeView { prompt in
-                        Task { await chatVM.sendMessage(prompt) }
+                        guard appState.isHostReachable else {
+                            appState.showToast(appState.t("hostOnly.notice"))
+                            return
+                        }
+                        Task { await chatVM.sendMessage(prompt, isOnline: true) }
                     }
                     .padding(24)
                     .frame(maxWidth: 520)
                     .frame(maxWidth: .infinity)
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
+            .onTapGesture { composerFocused = false }
             .onChange(of: chatVM.activeChat?.messages.count ?? 0) { _, _ in
                 if let lastID = chatVM.activeChat?.messages.last?.id {
                     withAnimation(.easeOut(duration: 0.14)) {
@@ -232,7 +254,19 @@ public struct ChatView: View {
     }
 
     private func composerDock(palette: TonaPalette) -> some View {
-        VStack(spacing: 0) {
+        let online = appState.isHostReachable
+        let canSend = online && !draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !chatVM.isStreaming
+        return VStack(spacing: 6) {
+            if !online {
+                HostOnlyNoticeBanner(
+                    message: appState.t("hostOnly.notice"),
+                    accessibilityID: "chat.hostOnlyBanner"
+                )
+                .frame(maxWidth: 712)
+                .padding(.horizontal, 12)
+                .padding(.top, 8)
+            }
+
             HStack(spacing: 6) {
                 Button {
                     showAttachSheet = true
@@ -249,51 +283,56 @@ public struct ChatView: View {
                     .font(.system(size: 16))
                     .foregroundStyle(palette.ink)
                     .focused($composerFocused)
+                    .disabled(!online)
                     .onSubmit { sendDraft() }
+                    .accessibilityIdentifier("chat.composerField")
 
                 Button {
                     showVoiceSheet = true
                 } label: {
                     Image(systemName: "mic")
                         .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(palette.inkSoft)
+                        .foregroundStyle(online ? palette.inkSoft : palette.faint)
                         .frame(width: 34, height: 34)
                 }
+                .disabled(!online)
                 .accessibilityLabel(appState.t("voice.listening"))
 
                 Button(action: sendDraft) {
                     Image(systemName: "arrow.up")
                         .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(palette.ctaInk)
+                        .foregroundStyle(canSend ? palette.ctaInk : palette.faint)
                         .frame(width: 34, height: 34)
-                        .background(palette.cta)
+                        .background(canSend ? palette.cta : palette.surface)
                         .clipShape(RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous))
                 }
-                .disabled(draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || chatVM.isStreaming)
+                .disabled(!canSend)
                 .accessibilityLabel(appState.t("common.send"))
+                .accessibilityIdentifier("chat.sendButton")
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
             .background(palette.sheet)
             .overlay(
                 RoundedRectangle(cornerRadius: TonaRadius.lg, style: .continuous)
-                    .stroke(composerFocused ? palette.accent : palette.lineStrong, lineWidth: composerFocused ? 1.5 : 1)
+                    .stroke(composerFocused ? palette.lineStrong : palette.line, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: TonaRadius.lg, style: .continuous))
-            .shadow(color: Color.black.opacity(scheme == .dark ? 0.32 : 0.05), radius: 8, y: 2)
+            .shadow(color: Color.black.opacity(scheme == .dark ? 0.32 : 0.04), radius: 6, y: 2)
             .frame(maxWidth: 712)
             .padding(.horizontal, 12)
-            .padding(.top, 8)
+            .padding(.top, online ? 8 : 2)
             .padding(.bottom, 10)
         }
         .background(palette.sheet)
     }
 
     private func sendDraft() {
+        guard appState.isHostReachable else { return }
         let text = draftText
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         draftText = ""
         composerFocused = false
-        Task { await chatVM.sendMessage(text) }
+        Task { await chatVM.sendMessage(text, isOnline: true) }
     }
 }

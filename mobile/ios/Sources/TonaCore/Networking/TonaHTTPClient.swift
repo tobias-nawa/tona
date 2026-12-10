@@ -6,19 +6,79 @@ import Foundation
 import FoundationNetworking
 #endif
 
+/// Blocks all HTTP redirects so manually attached session cookies or device tokens cannot leak cross-origin.
+public final class NoRedirectSessionDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    public override init() {
+        super.init()
+    }
+
+    public func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
+    }
+}
+
+private struct PairExchangeResponse: Decodable {
+    let ok: Bool?
+    let deviceID: String?
+    let deviceToken: String?
+    let deviceName: String?
+    let platform: String?
+
+    enum CodingKeys: String, CodingKey {
+        case ok, platform
+        case deviceID = "device_id"
+        case deviceToken = "device_token"
+        case deviceName = "device_name"
+    }
+}
+
 public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
     public let isDemoMode: Bool = false
     public let serverEndpoint: ServerEndpoint
 
-    private let pairedSession: PairedSession
+    private static let pathSegmentAllowed = CharacterSet(
+        charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
+    )
+
+    private let sessionLock = NSLock()
+    private var pairedSession: PairedSession
+    private let sessionStore: SessionStoreProtocol?
     private let urlSession: URLSession
     private let origin: String
     private let decoder: JSONDecoder
     private let encoder: JSONEncoder
 
-    public init(pairedSession: PairedSession, urlSession: URLSession = .shared) {
+    public static func makeHardenedConfiguration(protocolClasses: [AnyClass]? = nil) -> URLSessionConfiguration {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpCookieStorage = nil
+        config.httpShouldSetCookies = false
+        config.httpCookieAcceptPolicy = .never
+        config.urlCache = nil
+        if let protocolClasses {
+            config.protocolClasses = protocolClasses
+        }
+        return config
+    }
+
+    public static func makeHardenedSession(protocolClasses: [AnyClass]? = nil) -> URLSession {
+        let config = makeHardenedConfiguration(protocolClasses: protocolClasses)
+        return URLSession(configuration: config, delegate: NoRedirectSessionDelegate(), delegateQueue: nil)
+    }
+
+    public init(
+        pairedSession: PairedSession,
+        urlSession: URLSession? = nil,
+        sessionStore: SessionStoreProtocol? = nil
+    ) {
         self.pairedSession = pairedSession
-        self.urlSession = urlSession
+        self.sessionStore = sessionStore
+        self.urlSession = urlSession ?? Self.makeHardenedSession()
         self.origin = PairingURLParser.originString(for: pairedSession.baseURL)
         self.serverEndpoint = ServerEndpoint(
             name: pairedSession.serverName,
@@ -29,37 +89,69 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
         self.encoder = TonaJSONCoding.makeEncoder()
     }
 
+    public var currentSession: PairedSession {
+        sessionLock.lock()
+        defer { sessionLock.unlock() }
+        return pairedSession
+    }
+
     public static func pair(
         link: ParsedPairingLink,
         serverName: String? = nil,
-        urlSession: URLSession = .shared
+        deviceName: String? = nil,
+        platform: String = "ios",
+        urlSession: URLSession? = nil
     ) async throws -> PairedSession {
         guard let token = link.token, !token.isEmpty else {
             throw PairingURLError.invalidToken
         }
-        let endpoint = link.baseURL.appendingPathComponent("api/session")
-        var request = URLRequest(url: endpoint)
-        request.httpMethod = "POST"
-        request.setValue("1", forHTTPHeaderField: "X-Tona-App")
-        request.setValue(link.origin, forHTTPHeaderField: "Origin")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: ["token": token])
+        let sessionToUse = urlSession ?? makeHardenedSession()
+        let resolvedDeviceName = (deviceName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+            ? deviceName!.trimmingCharacters(in: .whitespacesAndNewlines)
+            : "Tona iOS"
 
-        let (data, response) = try await urlSession.data(for: request)
-        guard let http = response as? HTTPURLResponse else {
-            throw TonaAPIError(statusCode: 0, code: "network", message: "Invalid server response.")
+        // Prefer persistent per-device token exchange (/api/pair/exchange), falling back to legacy /api/session on 404/405.
+        let exchangeEndpoint = link.baseURL.appendingPathComponent("api/pair/exchange")
+        let exchangeBody: [String: String] = [
+            "token": token,
+            "device_name": resolvedDeviceName,
+            "platform": platform,
+        ]
+        var (data, http, usedEndpoint) = try await postPairingRequest(
+            endpoint: exchangeEndpoint,
+            origin: link.origin,
+            body: exchangeBody,
+            urlSession: sessionToUse
+        )
+        if http.statusCode == 404 || http.statusCode == 405 {
+            let legacyEndpoint = link.baseURL.appendingPathComponent("api/session")
+            (data, http, usedEndpoint) = try await postPairingRequest(
+                endpoint: legacyEndpoint,
+                origin: link.origin,
+                body: ["token": token],
+                urlSession: sessionToUse
+            )
         }
+
         guard (200...299).contains(http.statusCode) else {
             throw TonaAPIError.decode(statusCode: http.statusCode, data: data)
         }
-        let cookie = extractCookie(from: http, url: endpoint) ?? ""
-        let resolvedName = serverName?.isEmpty == false ? serverName! : (link.baseURL.host ?? "Tona Server")
+        let cookie = extractCookie(from: http, url: usedEndpoint) ?? ""
+        let decoded = try? JSONDecoder().decode(PairExchangeResponse.self, from: data)
+        let resolvedName = serverName?.isEmpty == false ? serverName! : (link.baseURL.host ?? "Tona Host")
         return PairedSession(
             serverName: resolvedName,
             baseURL: link.baseURL,
             cookieHeader: cookie,
-            transport: link.transport
+            transport: link.transport,
+            deviceToken: decoded?.deviceToken,
+            deviceID: decoded?.deviceID,
+            deviceName: decoded?.deviceName ?? resolvedDeviceName
         )
+    }
+
+    public static func escapePathSegment(_ segment: String) -> String {
+        segment.addingPercentEncoding(withAllowedCharacters: pathSegmentAllowed) ?? ""
     }
 
     public func verifySession() async throws -> Bool {
@@ -70,7 +162,7 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
 
     public func signOut() async throws {
         let req = makeRequest(path: "/api/session", method: "DELETE")
-        _ = try await sendRaw(req)
+        _ = try await sendRaw(req, allowAuthRetry: false)
     }
 
     public func revokeAllSessions() async throws -> Int {
@@ -147,20 +239,20 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
     }
 
     internal func makeRequest(path: String, method: String, queryItems: [URLQueryItem] = []) -> URLRequest {
-        var components = URLComponents(url: pairedSession.baseURL, resolvingAgainstBaseURL: false)!
-        components.path = path
+        let activeSession = currentSession
+        var components = URLComponents(url: activeSession.baseURL, resolvingAgainstBaseURL: false)!
+        components.percentEncodedPath = path
         if !queryItems.isEmpty {
             components.queryItems = queryItems
         }
-        var request = URLRequest(url: components.url ?? pairedSession.baseURL)
+        var request = URLRequest(url: components.url ?? activeSession.baseURL)
         request.httpMethod = method
+        request.httpShouldHandleCookies = false
         request.setValue("1", forHTTPHeaderField: "X-Tona-App")
         if method != "GET" && method != "HEAD" {
             request.setValue(origin, forHTTPHeaderField: "Origin")
         }
-        if !pairedSession.cookieHeader.isEmpty {
-            request.setValue(pairedSession.cookieHeader, forHTTPHeaderField: "Cookie")
-        }
+        applyAuthHeaders(to: &request, session: activeSession)
         return request
     }
 
@@ -171,10 +263,16 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
         return request
     }
 
-    internal func sendRaw(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+    internal func sendRaw(_ request: URLRequest, allowAuthRetry: Bool = true) async throws -> (Data, HTTPURLResponse) {
         let (data, response) = try await urlSession.data(for: request)
         guard let http = response as? HTTPURLResponse else {
             throw TonaAPIError(statusCode: 0, code: "network", message: "Invalid HTTP response.")
+        }
+        if http.statusCode == 401 && allowAuthRetry,
+           let refreshed = await attemptSilentDeviceTokenRefresh() {
+            var retried = request
+            applyAuthHeaders(to: &retried, session: refreshed)
+            return try await sendRaw(retried, allowAuthRetry: false)
         }
         return (data, http)
     }
@@ -186,13 +284,64 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
     }
 
     internal func ensureSuccess(http: HTTPURLResponse, data: Data) throws {
+        if (300...399).contains(http.statusCode) {
+            throw TonaAPIError(
+                statusCode: http.statusCode,
+                code: "redirect_blocked",
+                message: "HTTP redirects are blocked to protect session credentials."
+            )
+        }
         guard (200...299).contains(http.statusCode) else {
             throw TonaAPIError.decode(statusCode: http.statusCode, data: data)
         }
     }
 
     internal func escapePath(_ segment: String) -> String {
-        segment.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? segment
+        Self.escapePathSegment(segment)
+    }
+
+    private func applyAuthHeaders(to request: inout URLRequest, session: PairedSession) {
+        if let deviceToken = session.deviceToken, !deviceToken.isEmpty {
+            request.setValue("Bearer \(deviceToken)", forHTTPHeaderField: "Authorization")
+        }
+        if !session.cookieHeader.isEmpty {
+            request.setValue(session.cookieHeader, forHTTPHeaderField: "Cookie")
+        }
+    }
+
+    private func attemptSilentDeviceTokenRefresh() async -> PairedSession? {
+        let snapshot = currentSession
+        guard let deviceToken = snapshot.deviceToken, !deviceToken.isEmpty else {
+            return nil
+        }
+        let endpoint = snapshot.baseURL.appendingPathComponent("api/auth")
+        var body: [String: String] = [
+            "token": deviceToken,
+            "platform": "ios",
+        ]
+        if let deviceName = snapshot.deviceName, !deviceName.isEmpty {
+            body["device_name"] = deviceName
+        }
+        guard let (data, http, usedURL) = try? await Self.postPairingRequest(
+            endpoint: endpoint,
+            origin: origin,
+            body: body,
+            urlSession: urlSession
+        ), (200...299).contains(http.statusCode) else {
+            return nil
+        }
+        let newCookie = Self.extractCookie(from: http, url: usedURL)
+        let decoded = try? JSONDecoder().decode(PairExchangeResponse.self, from: data)
+        let updated = snapshot.updatingCredentials(
+            cookieHeader: newCookie,
+            deviceToken: decoded?.deviceToken,
+            deviceID: decoded?.deviceID
+        )
+        sessionLock.withLock {
+            pairedSession = updated
+        }
+        try? sessionStore?.save(updated)
+        return updated
     }
 
     private func runSSEStream(
@@ -216,6 +365,13 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
         let (bytes, response) = try await urlSession.bytes(for: request)
         guard let http = response as? HTTPURLResponse else {
             throw TonaAPIError(statusCode: 0, code: "network", message: "Invalid stream response.")
+        }
+        if (300...399).contains(http.statusCode) {
+            throw TonaAPIError(
+                statusCode: http.statusCode,
+                code: "redirect_blocked",
+                message: "HTTP redirects are blocked to protect session credentials."
+            )
         }
         guard (200...299).contains(http.statusCode) else {
             var errorData = Data()
@@ -245,6 +401,34 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
             continuation.yield(event)
         }
         #endif
+    }
+
+    private static func postPairingRequest(
+        endpoint: URL,
+        origin: String,
+        body: [String: String],
+        urlSession: URLSession
+    ) async throws -> (Data, HTTPURLResponse, URL) {
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.httpShouldHandleCookies = false
+        request.setValue("1", forHTTPHeaderField: "X-Tona-App")
+        request.setValue(origin, forHTTPHeaderField: "Origin")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+
+        let (data, response) = try await urlSession.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw TonaAPIError(statusCode: 0, code: "network", message: "Invalid server response.")
+        }
+        if (300...399).contains(http.statusCode) {
+            throw TonaAPIError(
+                statusCode: http.statusCode,
+                code: "redirect_blocked",
+                message: "HTTP redirects are blocked during pairing."
+            )
+        }
+        return (data, http, endpoint)
     }
 
     private static func extractCookie(from response: HTTPURLResponse, url: URL) -> String? {

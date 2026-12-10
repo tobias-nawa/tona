@@ -10,6 +10,8 @@ public struct TodosView: View {
     @Environment(\.colorScheme) private var scheme
 
     @State private var quickAddText = ""
+    @State private var isReordering = false
+    @FocusState private var quickAddFocused: Bool
 
     public init() {}
 
@@ -20,7 +22,8 @@ public struct TodosView: View {
                 VStack(spacing: 12) {
                     TonaSegmentedControl(
                         items: TodoFilterView.allCases,
-                        selection: $workspaceVM.todoFilter
+                        selection: $workspaceVM.todoFilter,
+                        idPrefix: "todos.filter"
                     ) { item in
                         switch item {
                         case .today: return appState.t("todos.today")
@@ -36,7 +39,18 @@ public struct TodosView: View {
                         TextField(appState.t("todos.addPlaceholder"), text: $quickAddText)
                             .font(.system(size: 16))
                             .foregroundStyle(palette.ink)
+                            .focused($quickAddFocused)
                             .onSubmit { submitQuickAdd() }
+                            .accessibilityIdentifier("todos.addField")
+                        if !quickAddText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            Button(appState.t("todos.addButton")) {
+                                submitQuickAdd()
+                            }
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundStyle(palette.accent)
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("todos.addButton")
+                        }
                     }
                     .padding(.horizontal, 12)
                     .frame(height: 44)
@@ -58,25 +72,39 @@ public struct TodosView: View {
                     .padding(.horizontal, 16)
                     .padding(.bottom, 24)
                 }
-                .refreshable { await workspaceVM.loadTodos() }
+                .scrollDismissesKeyboard(.interactively)
+                .onTapGesture { quickAddFocused = false }
+                .refreshable {
+                    await workspaceVM.loadTodos(
+                        isOnline: appState.isHostReachable,
+                        isDemoMode: appState.isDemoMode || appState.isUITesting
+                    )
+                }
             }
             .background(palette.sheet.ignoresSafeArea())
             .navigationTitle(appState.t("todos.heading"))
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(palette.sheet, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(appState.t("todos.heading"))
-                            .font(.system(size: 20, weight: .semibold))
-                            .foregroundStyle(palette.ink)
-                        Text("\(workspaceVM.todoCounts.upcoming)")
-                            .font(.system(size: 12.5, weight: .medium, design: .monospaced))
-                            .foregroundStyle(palette.muted)
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(isReordering ? appState.t("todos.reorderDone") : appState.t("todos.reorder")) {
+                        withAnimation(.easeInOut(duration: 0.14)) {
+                            isReordering.toggle()
+                        }
                     }
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundStyle(palette.accent)
+                    .accessibilityIdentifier("todos.reorderToggle")
                 }
             }
             .onChange(of: workspaceVM.todoFilter) { _, _ in
-                Task { await workspaceVM.loadTodos() }
+                Task {
+                    await workspaceVM.loadTodos(
+                        isOnline: appState.isHostReachable,
+                        isDemoMode: appState.isDemoMode || appState.isUITesting
+                    )
+                }
             }
         }
     }
@@ -85,29 +113,35 @@ public struct TodosView: View {
     private func todoContent(palette: TonaPalette) -> some View {
         switch workspaceVM.todoFilter {
         case .today:
-            ForEach(workspaceVM.todos) { item in
-                todoRow(item, hideTodayLabel: true, palette: palette)
-            }
+            todoSectionRows(workspaceVM.todos, hideTodayLabel: true, palette: palette)
         case .upcoming:
             let todayItems = workspaceVM.todos.filter { $0.dueBucket == "today" }
             let laterItems = workspaceVM.todos.filter { $0.dueBucket != "today" }
             groupHeader(appState.t("todos.today"), count: todayItems.count, palette: palette)
-            ForEach(todayItems) { item in
-                todoRow(item, hideTodayLabel: true, palette: palette)
-            }
+            todoSectionRows(todayItems, hideTodayLabel: true, palette: palette)
             groupHeader(appState.t("todos.upcoming"), count: laterItems.count, palette: palette)
-            ForEach(laterItems) { item in
-                todoRow(item, hideTodayLabel: false, palette: palette)
-            }
+            todoSectionRows(laterItems, hideTodayLabel: false, palette: palette)
         case .lists:
-            let grouped = Dictionary(grouping: workspaceVM.todos) { $0.listName ?? "General" }
+            let fallbackList = appState.t("todos.general")
+            let grouped = Dictionary(grouping: workspaceVM.todos) { $0.listName ?? fallbackList }
             ForEach(grouped.keys.sorted(), id: \.self) { listName in
                 let items = grouped[listName] ?? []
                 groupHeader(listName, count: items.filter { !$0.done }.count, palette: palette)
-                ForEach(items) { item in
-                    todoRow(item, hideTodayLabel: false, palette: palette)
-                }
+                todoSectionRows(items, hideTodayLabel: false, palette: palette)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func todoSectionRows(_ items: [TodoItem], hideTodayLabel: Bool, palette: TonaPalette) -> some View {
+        ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+            todoRow(
+                item,
+                index: index,
+                siblings: items,
+                hideTodayLabel: hideTodayLabel,
+                palette: palette
+            )
         }
     }
 
@@ -124,7 +158,13 @@ public struct TodosView: View {
         .padding(.bottom, 6)
     }
 
-    private func todoRow(_ item: TodoItem, hideTodayLabel: Bool, palette: TonaPalette) -> some View {
+    private func todoRow(
+        _ item: TodoItem,
+        index: Int,
+        siblings: [TodoItem],
+        hideTodayLabel: Bool,
+        palette: TonaPalette
+    ) -> some View {
         VStack(spacing: 0) {
             HStack(alignment: .top, spacing: 10) {
                 // Completed checkboxes use calm neutral inkSoft, never cta.
@@ -149,6 +189,8 @@ public struct TodosView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("todo.checkbox.\(item.id)")
+                .accessibilityValue(item.done ? "done" : "open")
 
                 NavigationLink {
                     TodoDetailView(item: item)
@@ -164,29 +206,77 @@ public struct TodosView: View {
                             metaLine(item: item, hideTodayLabel: hideTodayLabel, palette: palette)
                         }
                         Spacer(minLength: 8)
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(palette.faint)
+                        if !isReordering {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(palette.faint)
+                        }
                     }
                     .padding(.top, 4)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+
+                if isReordering {
+                    reorderControls(item: item, index: index, siblings: siblings, palette: palette)
+                }
             }
             .padding(.vertical, 8)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("todo.row.\(item.id)")
             Divider().overlay(palette.lineSubtle)
+        }
+    }
+
+    private func reorderControls(
+        item: TodoItem,
+        index: Int,
+        siblings: [TodoItem],
+        palette: TonaPalette
+    ) -> some View {
+        HStack(spacing: 4) {
+            Button {
+                Task { await workspaceVM.moveTodo(in: siblings, fromIndex: index, toIndex: index - 1) }
+            } label: {
+                Image(systemName: "arrow.up")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(index > 0 ? palette.accent : palette.faint)
+                    .frame(width: 28, height: 28)
+                    .background(palette.surface)
+                    .clipShape(RoundedRectangle(cornerRadius: TonaRadius.xs, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .disabled(index == 0)
+            .accessibilityLabel(appState.t("todos.moveUp"))
+            .accessibilityIdentifier("todo.moveUp.\(item.id)")
+
+            Button {
+                Task { await workspaceVM.moveTodo(in: siblings, fromIndex: index, toIndex: index + 1) }
+            } label: {
+                Image(systemName: "arrow.down")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(index + 1 < siblings.count ? palette.accent : palette.faint)
+                    .frame(width: 28, height: 28)
+                    .background(palette.surface)
+                    .clipShape(RoundedRectangle(cornerRadius: TonaRadius.xs, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .disabled(index + 1 >= siblings.count)
+            .accessibilityLabel(appState.t("todos.moveDown"))
+            .accessibilityIdentifier("todo.moveDown.\(item.id)")
         }
     }
 
     @ViewBuilder
     private func metaLine(item: TodoItem, hideTodayLabel: Bool, palette: TonaPalette) -> some View {
-        let due = item.effectiveDueText
-        let showDue = !due.isEmpty && !(hideTodayLabel && due == "Today")
+        let rawDue = item.effectiveDueText
+        let localizedDue = rawDue == "Today" ? appState.t("todos.today") : rawDue
+        let showDue = !localizedDue.isEmpty && !(hideTodayLabel && rawDue == "Today")
         let showList = workspaceVM.todoFilter != .lists && !(item.listName ?? "").isEmpty
         if showDue || showList || !(item.sourceLabel ?? "").isEmpty {
             HStack(spacing: 8) {
                 if showDue {
-                    Text(due).foregroundStyle(palette.muted)
+                    Text(localizedDue).foregroundStyle(palette.muted)
                 }
                 if showList, let list = item.listName {
                     Text(list).foregroundStyle(palette.muted)
@@ -205,6 +295,7 @@ public struct TodosView: View {
     private func submitQuickAdd() {
         let raw = quickAddText
         quickAddText = ""
+        quickAddFocused = false
         Task { await workspaceVM.addTodo(raw: raw) }
     }
 }

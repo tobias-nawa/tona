@@ -10,7 +10,7 @@ public struct OnboardingView: View {
 
     @State private var showQRScanner = false
     @State private var showManualEntry = false
-    @State private var manualURL = "http://192.168.1.50:8667"
+    @State private var manualURL = ""
 
     public init() {}
 
@@ -21,7 +21,9 @@ public struct OnboardingView: View {
                 heroSection(palette: palette)
                 languagePicker
                 scanQRButton
-                bonjourSection(palette: palette)
+                if !appState.bonjour.discoveredServers.isEmpty {
+                    bonjourSection(palette: palette)
+                }
 
                 if showManualEntry {
                     manualURLCard(palette: palette)
@@ -73,6 +75,7 @@ public struct OnboardingView: View {
         TonaSegmentedControl(
             items: AppLanguage.allCases,
             selection: $appState.language,
+            idPrefix: "onboarding.language",
             label: \.displayName
         )
         .frame(maxWidth: 220)
@@ -91,6 +94,7 @@ public struct OnboardingView: View {
         }
         .buttonStyle(TonaPrimaryButtonStyle())
         .disabled(appState.isPairing)
+        .accessibilityIdentifier("onboarding.scanQRButton")
     }
 
     private func bonjourSection(palette: TonaPalette) -> some View {
@@ -100,9 +104,6 @@ public struct OnboardingView: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(palette.muted)
                 Spacer()
-                Text("_tona._tcp.local.")
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(palette.faint)
             }
             .padding(.top, 24)
 
@@ -216,6 +217,7 @@ public struct OnboardingView: View {
             .font(.system(size: 13.5, weight: .medium))
             .foregroundStyle(palette.accent)
             .frame(minHeight: 38)
+            .accessibilityIdentifier("onboarding.manualButton")
 
             Button(appState.t("onboarding.tryDemo")) {
                 Task { await appState.enterOfflineDemo() }
@@ -223,6 +225,7 @@ public struct OnboardingView: View {
             .font(.system(size: 13.5, weight: .medium))
             .foregroundStyle(palette.muted)
             .frame(minHeight: 38)
+            .accessibilityIdentifier("onboarding.tryDemoButton")
         }
         .padding(.top, 24)
     }

@@ -53,7 +53,7 @@ public enum KeychainStoreError: Error, LocalizedError, Sendable {
 }
 
 public final class KeychainSessionStore: SessionStoreProtocol, Sendable {
-    public static let defaultService = "ai.tona.mobile.session"
+    public static let defaultService = "com.tobiasnawa.tona.mobile.session"
     public static let defaultAccount = "paired-server"
 
     private let service: String

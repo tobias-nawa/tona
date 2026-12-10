@@ -8,37 +8,112 @@
 "tab.settings" = "Settings";
 
 "onboarding.welcome" = "Welcome to tona";
-"onboarding.subtitle" = "Connect to your local tona server on your network.";
+"onboarding.subtitle" = "Connect to your local tona host on your network.";
 "onboarding.scanQR" = "Scan QR code";
 "onboarding.discovered" = "Discovered via Bonjour";
-"onboarding.enterManual" = "Enter server URL manually";
+"onboarding.scanning" = "Searching local network\U2026";
+"onboarding.enterManual" = "Enter host URL manually";
 "onboarding.tryDemo" = "Try offline demo";
 "onboarding.connect" = "Connect";
+"onboarding.urlPlaceholder" = "http://192.168.1.50:8667/#token=example";
 
-"demo.banner" = "Offline demo mode \U00b7 Sample data only";
-"demo.connectServer" = "Connect server";
+"pairing.confirmTitle" = "Pair with tona host?";
+"pairing.confirmMessage" = "Connect to {host} over {scheme}.";
+"pairing.confirmReplaceMessage" = "Connect to {host} over {scheme}. This replaces your currently paired host ({existing}).";
+"pairing.confirmAction" = "Pair host";
+"pairing.lockedNotice" = "Unlock tona to review this pairing link.";
+"pairing.tokenRequired" = "A valid pairing token or verified host session is required.";
+"pairing.pairedToast" = "Paired with {name} \U00b7 {host}";
+
+"demo.banner" = "Demo mode";
+"demo.connectServer" = "Connect";
+
+"sync.offlineNoPending" = "Offline \U00b7 Cached workspace available";
+"sync.offlinePendingOne" = "Offline \U00b7 1 pending change";
+"sync.offlinePendingMany" = "Offline \U00b7 {n} pending changes";
+"sync.onlinePendingOne" = "1 pending change ready to sync";
+"sync.onlinePendingMany" = "{n} pending changes ready to sync";
+"sync.syncing" = "Syncing\U2026";
+"sync.synced" = "Up to date";
+"sync.error" = "Sync paused: {message}";
+"sync.syncNow" = "Sync now";
+"sync.retry" = "Retry";
+"sync.pendingBadge" = "Pending sync";
+"sync.lastSynced" = "Last synced {time}";
+"sync.neverSynced" = "Not synced yet";
+"sync.sectionTitle" = "Offline & Sync";
+"sync.offlineMode" = "Offline mode";
+"sync.offlineModeHint" = "Pause host traffic to work from cached data";
+
+"compat.appUpdateRequired" = "Update Tona for iOS to connect (host requires API v{n}).";
+"compat.serverUpdateRequired" = "Your desktop Tona host is older than this app. Update desktop Tona for offline sync and persistent pairing.";
+"compat.serverUpdateRequiredVersion" = "Your desktop Tona host ({version}) is older than this app. Update desktop Tona for full features.";
+"compat.degraded" = "Some features are unavailable on this host ({caps}).";
+"compat.hostApiVersion" = "Host API v{n}";
+"compat.persistentDevice" = "Persistent device pairing active";
+
+"hostOnly.notice" = "Requires connection to your Tona host (LAN or VPN)";
+"hostOnly.chatHint" = "Reading cached messages offline. Sending new prompts requires your Tona host (LAN or VPN).";
+"hostOnly.docsHint" = "Viewing cached documents offline. OCR and indexing run when back on LAN or VPN.";
+"hostOnly.searchHint" = "Searching cached workspace offline";
 
 "chat.placeholder" = "Message tona\U2026";
 "chat.sources" = "Sources";
 "chat.title" = "Chats";
 "chat.searchPlaceholder" = "Search chats\U2026";
 "chat.newChat" = "New chat";
+"chat.newChatToast" = "Started a new chat";
 "chat.today" = "Today";
 "chat.earlier" = "Earlier";
+"chat.emptyTitle" = "Start a local chat";
+"chat.emptySub" = "Ask across your documents, notes, and todos on your local host.";
+"chat.starter1" = "Summarize my recent documents";
+"chat.starter2" = "List open tasks due this week";
+"chat.starter3" = "Search my notes for key decisions";
+"chat.transcribedToast" = "Transcribed via native audio";
+"chat.attachedToast" = "Attached {name}";
+"chat.uploadedToast" = "Uploaded {name}";
 
 "canvas.title" = "Canvas";
+"canvas.empty" = "No widgets in this chat yet. Ask tona for a chart, calculation, or structured summary.";
 "canvas.addedOne" = "Added 1 widget to Canvas";
 "canvas.addedMany" = "Added {n} widgets to Canvas";
+"canvas.widgetOne" = "1 widget";
+"canvas.widgetMany" = "{n} widgets";
+"canvas.calcPlaceholder" = "Enter expression\U2026";
 
 "voice.listening" = "Listening";
+"voice.transcribing" = "Transcribing\U2026";
 "voice.caption" = "Native audio \U00b7 works on LAN HTTP";
+"voice.sample" = "Summarize the Sonnenberg invoice and add a reminder for Friday.";
+"voice.insert" = "Insert";
+
+"attach.title" = "Add to chat";
+"attach.scan" = "Scan document with camera";
+"attach.photo" = "Choose photo";
+"attach.file" = "Browse files";
 
 "todos.heading" = "Todos";
 "todos.today" = "Today";
 "todos.upcoming" = "Upcoming";
 "todos.lists" = "Lists";
+"todos.general" = "General";
 "todos.addPlaceholder" = "Add a task\U2026";
+"todos.addButton" = "Add";
+"todos.titlePlaceholder" = "Task title";
 "todos.askPlaceholder" = "Ask about this task\U2026";
+"todos.askPromptPrefix" = "Regarding task \"{title}\": {question}";
+"todos.due" = "Due";
+"todos.list" = "List";
+"todos.source" = "Source";
+"todos.steps" = "Steps";
+"todos.addStep" = "Add a step\U2026";
+"todos.reopen" = "Reopen";
+"todos.delete" = "Delete task";
+"todos.reorder" = "Reorder";
+"todos.reorderDone" = "Done";
+"todos.moveUp" = "Move up";
+"todos.moveDown" = "Move down";
 
 "docs.heading" = "Documents";
 "docs.all" = "All documents";
@@ -46,25 +121,66 @@
 "docs.previewTitle" = "Page 1 preview";
 "docs.previewSub" = "Tap to open pinch-zoom viewer";
 "docs.summary" = "Summary";
+"docs.noSummary" = "No summary extracted yet.";
 "docs.lineItems" = "Extracted line items";
+"docs.total" = "Total";
 "docs.askPlaceholder" = "Ask about this document\U2026";
+"docs.askPromptPrefix" = "About {name}: {question}";
+"docs.savedToast" = "Saved and auto-filed to {folder}";
+"docs.queuedToast" = "Queued {name} for upload when back on LAN/VPN";
+"docs.queuedBadge" = "Queued for upload when back on LAN/VPN";
+"docs.pendingUploadsTitle" = "Pending uploads";
+"docs.scannerUnavailable" = "Document camera scanning requires a camera-equipped iPhone or iPad.";
 
 "notes.heading" = "Notes";
 "notes.searchPlaceholder" = "Search chats, notes, documents\U2026";
 "notes.recent" = "Recent notes";
 "notes.versionHistory" = "Version history";
 "notes.edit" = "Edit";
+"notes.noMatches" = "No matching items.";
+"notes.conflictTitle" = "Concurrent edit preserved";
+"notes.conflictBody" = "Your offline edit was saved as a separate conflict copy ({path}) so no text was lost.";
+"notes.openConflictCopy" = "Open copy";
 
 "settings.heading" = "Settings";
-"settings.server" = "Server";
-"settings.switchServer" = "Switch / Pair new server";
+"settings.server" = "Host";
+"settings.connectedLan" = "Connected via LAN";
+"settings.connectedHttps" = "Connected via HTTPS";
+"settings.connectedDemo" = "Offline demo mode";
+"settings.switchServer" = "Switch / Pair new host";
 "settings.security" = "Security";
 "settings.faceId" = "Require Face ID";
 "settings.signOut" = "Sign out & disconnect";
+"settings.signedOutToast" = "Signed out";
 "settings.revokeAll" = "Revoke all sessions";
+"settings.revokedAllToast" = "Revoked all sessions";
 "settings.preferences" = "Preferences";
 "settings.language" = "Language";
 "settings.appearance" = "Appearance";
 "settings.system" = "System";
 "settings.light" = "Light";
 "settings.dark" = "Dark";
+"settings.footer" = "tona mobile \U00b7 v0.9.0 \U00b7 Offline-First";
+
+"qr.hint" = "Point at the QR code in tona desktop -> Settings -> Mobile";
+"lock.title" = "tona is locked";
+"lock.unlock" = "Unlock with Face ID";
+
+"share.title" = "Save to tona";
+"share.loading" = "Loading\U2026";
+"share.hostLabel" = "Host: {name} \U00b7 {host}";
+"share.pairFirst" = "Open tona first to pair with your local host.";
+"share.uploading" = "Uploading\U2026";
+"share.filedStatus" = "Filed into {folder}.";
+"share.queuedStatus" = "Queued for upload when back on LAN/VPN.";
+"share.noAttachment" = "No supported PDF or image found.";
+
+"common.cancel" = "Cancel";
+"common.send" = "Send";
+"common.close" = "Close";
+"common.done" = "Done";
+"common.copy" = "Copy";
+"common.copied" = "Copied result";
+"common.save" = "Save";
+"common.back" = "Back";
+"common.dismiss" = "Dismiss";

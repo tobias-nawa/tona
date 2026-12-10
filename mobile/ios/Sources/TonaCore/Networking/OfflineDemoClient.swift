@@ -47,7 +47,16 @@ public actor OfflineDemoClient: TonaClientProtocol {
     public func revokeAllSessions() async throws -> Int { 1 }
 
     public func fetchDevicesInfo() async throws -> DevicesInfo {
-        DevicesInfo(lanEnabled: false, https: false, baseURL: serverEndpoint.baseURL.absoluteString, activeSessions: 1)
+        DevicesInfo(
+            lanEnabled: false,
+            https: false,
+            baseURL: serverEndpoint.baseURL.absoluteString,
+            activeSessions: 1,
+            apiVersion: APICompatibility.clientAPIVersion,
+            minClientAPI: 1,
+            capabilities: ["sync_v1", "device_tokens_v1", "backup_v1"],
+            version: "demo"
+        )
     }
 
     public func listModels() async throws -> [ModelInfo] { models }

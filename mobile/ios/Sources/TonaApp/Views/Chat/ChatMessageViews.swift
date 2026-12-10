@@ -60,7 +60,7 @@ public struct ChatMessageRow: View {
 
     private func inlineCitationLinks(_ citations: [Citation], palette: TonaPalette) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 ForEach(Array(citations.enumerated()), id: \.element.id) { index, cite in
                     Button {
                         if cite.kind == "note" {
@@ -69,14 +69,14 @@ public struct ChatMessageRow: View {
                             onOpenDocument(cite.id)
                         }
                     } label: {
-                        HStack(alignment: .top, spacing: 2) {
+                        HStack(alignment: .firstTextBaseline, spacing: 3) {
                             Text(cite.displayLabel)
-                                .underline()
-                                .font(.system(size: 13.5, weight: .medium))
-                            Text("\(index + 1)")
-                                .font(.system(size: 10, weight: .semibold))
+                                .font(.system(size: 13, weight: .regular))
+                                .foregroundStyle(palette.inkSoft)
+                            Text("[\(index + 1)]")
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(palette.muted)
                         }
-                        .foregroundStyle(palette.accent)
                     }
                     .buttonStyle(.plain)
                 }
@@ -102,13 +102,16 @@ public struct ChatMessageRow: View {
                             Image(systemName: cite.kind == "note" ? "doc.text" : "doc")
                                 .font(.system(size: 11))
                             Text(cite.title)
-                                .font(.system(size: 12, weight: .medium))
+                                .font(.system(size: 12, weight: .regular))
                                 .lineLimit(1)
                         }
-                        .foregroundStyle(palette.inkSoft)
-                        .padding(.horizontal, 10)
-                        .frame(height: 26)
-                        .background(palette.surface)
+                        .foregroundStyle(palette.muted)
+                        .padding(.horizontal, 9)
+                        .frame(height: 25)
+                        .background(palette.subpane)
+                        .overlay(
+                            Capsule().stroke(palette.line, lineWidth: 0.75)
+                        )
                         .clipShape(Capsule())
                     }
                     .buttonStyle(.plain)
@@ -123,17 +126,23 @@ public struct ChatMessageRow: View {
             : appState.tf("canvas.addedMany", count: count)
         return Button(action: onOpenCanvas) {
             HStack(spacing: 6) {
-                Image(systemName: "rectangle.righthalf.inset.filled")
+                Image(systemName: "square.grid.2x2")
                     .font(.system(size: 12))
+                    .foregroundStyle(palette.muted)
                 Text(label)
                     .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(palette.inkSoft)
                 Image(systemName: "arrow.right")
                     .font(.system(size: 11))
+                    .foregroundStyle(palette.muted)
             }
-            .foregroundStyle(palette.accent)
             .padding(.horizontal, 10)
-            .frame(height: 32)
-            .background(palette.subpane)
+            .frame(height: 30)
+            .background(Color.clear)
+            .overlay(
+                RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous)
+                    .stroke(palette.line, lineWidth: 1)
+            )
             .clipShape(RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous))
         }
         .buttonStyle(.plain)

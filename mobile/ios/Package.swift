@@ -23,7 +23,10 @@ let package = Package(
         .target(
             name: "TonaCore",
             dependencies: [],
-            path: "Sources/TonaCore"
+            path: "Sources/TonaCore",
+            resources: [
+                .process("Resources"),
+            ]
         ),
         .testTarget(
             name: "TonaCoreTests",
