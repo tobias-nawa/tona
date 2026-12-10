@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -59,6 +60,7 @@ import dev.tona.mobile.R
 import dev.tona.mobile.data.CalcHistoryEntry
 import dev.tona.mobile.data.CanvasWidget
 import dev.tona.mobile.data.FormulaEvaluator
+import dev.tona.mobile.ui.TestTags
 import dev.tona.mobile.ui.theme.TonaColors
 import dev.tona.mobile.ui.theme.TonaTheme
 import kotlin.math.max
@@ -72,7 +74,7 @@ fun CanvasPaneContent(
     modifier: Modifier = Modifier,
 ) {
     val colors = TonaTheme.colors
-    Column(modifier = modifier.fillMaxSize().background(colors.shell)) {
+    Column(modifier = modifier.fillMaxSize().testTag(TestTags.CANVAS_PANE).background(colors.shell)) {
         CanvasHeader(count = widgets.size, onClose = onClose)
         if (widgets.isEmpty()) {
             Box(
@@ -117,7 +119,7 @@ private fun CanvasHeader(count: Int, onClose: () -> Unit) {
             val countLabel = if (count == 1) stringResource(R.string.widget_singular) else stringResource(R.string.widget_plural, count)
             Text(countLabel, color = colors.muted, fontSize = 12.5.sp)
         }
-        IconButton(onClick = onClose) {
+        IconButton(onClick = onClose, modifier = Modifier.testTag(TestTags.CANVAS_CLOSE_BUTTON)) {
             Icon(Icons.Outlined.Close, stringResource(R.string.close), tint = colors.inkSoft, modifier = Modifier.size(20.dp))
         }
     }

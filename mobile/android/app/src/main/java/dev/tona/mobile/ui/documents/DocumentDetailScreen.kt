@@ -47,6 +47,8 @@ import androidx.compose.ui.unit.sp
 import dev.tona.mobile.R
 import dev.tona.mobile.data.DocumentItem
 import dev.tona.mobile.data.TonaAppViewModel
+import dev.tona.mobile.ui.TestTags
+import dev.tona.mobile.ui.components.HostOnlyDisabledNotice
 import dev.tona.mobile.ui.components.TonaSegmentedControl
 import dev.tona.mobile.ui.theme.TonaTheme
 import dev.tona.mobile.ui.todos.StickyAskBar
@@ -56,6 +58,7 @@ fun DocumentDetailScreen(
     doc: DocumentItem,
     previewBytes: ByteArray?,
     showBack: Boolean,
+    hostOnlyDisabled: Boolean,
     viewModel: TonaAppViewModel,
     onOpenZoom: () -> Unit,
     modifier: Modifier = Modifier,
@@ -83,12 +86,16 @@ fun DocumentDetailScreen(
             if (detailTab == "summary") DocumentSummaryCard(doc.summary) else DocumentLineItemsList(doc)
         }
         HorizontalDivider(color = colors.lineSubtle)
+        if (hostOnlyDisabled) {
+            HostOnlyDisabledNotice(tag = TestTags.DOC_HOST_ONLY_NOTICE)
+        }
         StickyAskBar(
             value = askText,
             placeholder = stringResource(R.string.ask_doc_placeholder),
+            enabled = !hostOnlyDisabled,
             onValueChange = { askText = it },
             onSend = {
-                if (askText.isNotBlank()) {
+                if (!hostOnlyDisabled && askText.isNotBlank()) {
                     viewModel.askAboutContext(doc.title, askText)
                     askText = ""
                 }
@@ -144,7 +151,7 @@ private fun DocumentPreviewCard(doc: DocumentItem, previewBytes: ByteArray?, onO
             Text(stringResource(R.string.page_preview_title), color = colors.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             Text(stringResource(R.string.page_preview_subtitle), color = colors.muted, fontSize = 12.5.sp)
             Spacer(Modifier.height(8.dp))
-            Text("${doc.pages} pp · PDF", color = colors.accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Text(stringResource(R.string.doc_pages_pdf, doc.pages), color = colors.accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
         }
     }
 }

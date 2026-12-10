@@ -100,6 +100,8 @@ fun VoiceDictationSheetContent(
         }
         errorText?.let { Text(text = it, color = colors.danger, fontSize = 13.sp) }
         VoiceLanCaption()
+        val noSpeechMsg = stringResource(R.string.voice_no_speech)
+        val failedMsg = stringResource(R.string.voice_failed)
         VoiceActionButtons(
             transcribing = transcribing,
             onCancel = { recorder.cancel(); onCancel() },
@@ -111,8 +113,8 @@ fun VoiceDictationSheetContent(
                     val res = onTranscribe(wav)
                     transcribing = false
                     res.onSuccess { txt ->
-                        if (txt.isNotBlank()) onSendTranscript(txt) else errorText = "No speech detected."
-                    }.onFailure { err -> errorText = err.message ?: "Transcription failed." }
+                        if (txt.isNotBlank()) onSendTranscript(txt) else errorText = noSpeechMsg
+                    }.onFailure { err -> errorText = err.message ?: failedMsg }
                 }
             },
         )

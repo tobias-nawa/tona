@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -31,10 +32,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.tona.mobile.BuildConfig
 import dev.tona.mobile.R
+import dev.tona.mobile.data.ApiCompatibility
 import dev.tona.mobile.data.AppLanguage
 import dev.tona.mobile.data.AppThemeMode
+import dev.tona.mobile.data.CompatibilityState
 import dev.tona.mobile.data.TonaAppViewModel
 import dev.tona.mobile.data.TonaUiState
+import dev.tona.mobile.ui.TestTags
 import dev.tona.mobile.ui.components.TonaSegmentedControl
 import dev.tona.mobile.ui.theme.TonaTheme
 
@@ -60,11 +64,12 @@ fun SettingsScreen(
         ) {
             Column(modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth()) {
                 ServerSettingsSection(state, viewModel::openOnboarding)
+                SyncSettingsSection(state, viewModel)
                 SecuritySettingsSection(state, viewModel)
                 PreferencesSettingsSection(state, viewModel)
                 Spacer(Modifier.height(24.dp))
                 Text(
-                    text = "tona mobile · v${BuildConfig.VERSION_NAME} · Jetpack Compose",
+                    text = stringResource(R.string.settings_version_footer, BuildConfig.VERSION_NAME),
                     color = colors.faint,
                     fontSize = 12.sp,
                     fontFamily = FontFamily.Monospace,
@@ -84,11 +89,78 @@ private fun ServerSettingsSection(state: TonaUiState, onSwitchServer: () -> Unit
     Column(modifier = Modifier.padding(vertical = 10.dp)) {
         Text(state.server.name, color = colors.ink, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
         val mode = stringResource(if (state.offlineDemo) R.string.connected_demo else R.string.connected_lan)
-        Text("${state.server.hostLabel} · $mode", color = colors.muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+        val subtitle = if (state.offlineDemo || state.server.hostLabel.isBlank()) mode else "${state.server.hostLabel} · $mode"
+        Text(subtitle, color = colors.muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
     }
     HorizontalDivider(color = colors.lineSubtle)
     Row(modifier = Modifier.fillMaxWidth().clickable(onClick = onSwitchServer).padding(vertical = 14.dp)) {
         Text(stringResource(R.string.switch_server), color = colors.accent, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+    }
+    HorizontalDivider(color = colors.lineSubtle)
+}
+
+@Composable
+private fun SyncSettingsSection(state: TonaUiState, viewModel: TonaAppViewModel) {
+    val colors = TonaTheme.colors
+    SectionLabel(stringResource(R.string.settings_sync))
+    val degraded = state.compatibility as? CompatibilityState.Degraded
+    if (degraded != null && ApiCompatibility.CAP_SYNC_V1 in degraded.missingCapabilities) {
+        Text(
+            text = stringResource(R.string.compat_degraded_sync),
+            color = colors.muted,
+            fontSize = 12.5.sp,
+            modifier = Modifier.testTag(TestTags.DEGRADED_SYNC_NOTICE).padding(vertical = 6.dp),
+        )
+        HorizontalDivider(color = colors.lineSubtle)
+    } else if (degraded != null && ApiCompatibility.CAP_DEVICE_TOKENS_V1 in degraded.missingCapabilities) {
+        Text(
+            text = stringResource(R.string.compat_degraded_device_tokens),
+            color = colors.muted,
+            fontSize = 12.5.sp,
+            modifier = Modifier.testTag(TestTags.DEGRADED_SYNC_NOTICE).padding(vertical = 6.dp),
+        )
+        HorizontalDivider(color = colors.lineSubtle)
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(stringResource(R.string.settings_offline_mode), color = colors.ink, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+            Text(
+                text = stringResource(R.string.settings_pending_changes, state.syncStatus.totalPending),
+                color = colors.muted,
+                fontSize = 12.sp,
+                fontFamily = FontFamily.Monospace,
+            )
+        }
+        Switch(
+            modifier = Modifier.testTag(TestTags.SETTINGS_OFFLINE_TOGGLE),
+            checked = !state.syncStatus.isOnline,
+            onCheckedChange = { offline -> viewModel.setOfflineOverride(offline) },
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = colors.sheet,
+                checkedTrackColor = colors.accent,
+                uncheckedThumbColor = colors.sheet,
+                uncheckedTrackColor = colors.lineStrong,
+            ),
+        )
+    }
+    HorizontalDivider(color = colors.lineSubtle)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(TestTags.SETTINGS_SYNC_NOW)
+            .clickable(enabled = state.syncStatus.isOnline) { viewModel.syncNow() }
+            .padding(vertical = 14.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.sync_now),
+            color = if (state.syncStatus.isOnline) colors.accent else colors.muted,
+            fontSize = 14.5.sp,
+            fontWeight = FontWeight.Medium,
+        )
     }
     HorizontalDivider(color = colors.lineSubtle)
 }
@@ -138,9 +210,13 @@ private fun PreferencesSettingsSection(state: TonaUiState, viewModel: TonaAppVie
     ) {
         Text(stringResource(R.string.language), color = colors.ink, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
         TonaSegmentedControl(
-            options = listOf(AppLanguage.EN to "English", AppLanguage.DE to "Deutsch"),
+            options = listOf(
+                AppLanguage.EN to stringResource(R.string.language_english),
+                AppLanguage.DE to stringResource(R.string.language_german),
+            ),
             selected = state.language,
             onSelect = viewModel::setLanguage,
+            optionTag = TestTags::settingsLanguage,
         )
     }
     HorizontalDivider(color = colors.lineSubtle)
@@ -156,6 +232,7 @@ private fun PreferencesSettingsSection(state: TonaUiState, viewModel: TonaAppVie
             onSelect = viewModel::setThemeMode,
             fillWidth = true,
             modifier = Modifier.fillMaxWidth(),
+            optionTag = TestTags::settingsTheme,
         )
     }
     HorizontalDivider(color = colors.lineSubtle)

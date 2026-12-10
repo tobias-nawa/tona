@@ -20,12 +20,32 @@
     <string name="connect">Verbinden</string>
     <string name="server_url_placeholder">http://192.168.1.50:8667</string>
 
-    <string name="demo_banner">Offline-Demomodus · Nur Beispieldaten</string>
-    <string name="connect_server">Server verbinden</string>
+    <string name="demo_banner">Demomodus</string>
+    <string name="connect_server">Verbinden</string>
+
+    <string name="sync_status_synced">Synchronisiert</string>
+    <string name="sync_status_syncing">Synchronisiert…</string>
+    <string name="sync_status_offline">Offline-Modus</string>
+    <string name="sync_status_offline_pending">Offline · %1$d ausstehend</string>
+    <string name="sync_status_pending">%1$d ausstehend</string>
+    <string name="sync_now">Jetzt synchronisieren</string>
+    <string name="sync_error_prefix">Sync-Fehler: %1$s</string>
+    <string name="sync_conflict_copy_notice">Parallele Bearbeitung als Konfliktkopie gesichert: %1$s</string>
+    <string name="offline_host_required">Erfordert Verbindung zu deinem Tona-Host (LAN oder VPN)</string>
+    <string name="upload_queued_badge">Wartet auf Upload bei Verbindung per LAN/VPN</string>
+    <string name="pending_uploads_heading">Ausstehende Uploads</string>
+    <string name="pending_sync_badge">Wartet auf Sync</string>
+    <string name="compat_server_update_required">Aktualisiere Tona auf deinem PC (tona update) für diese App.</string>
+    <string name="compat_app_update_required">Aktualisiere die Tona-App für diesen Server.</string>
+    <string name="compat_degraded_sync">Aktualisiere Tona auf deinem PC (tona update) für Offline-Sync.</string>
+    <string name="compat_degraded_device_tokens">Aktualisiere Tona auf deinem PC (tona update) für dauerhafte Geräteanmeldung.</string>
+    <string name="auth_revoked_notice">Dieses Gerät wurde am PC abgemeldet. Erneut koppeln zum Verbinden.</string>
+    <string name="repair_device_action">Neu koppeln</string>
 
     <string name="chats_title">Chats</string>
     <string name="search_chats_placeholder">Chats durchsuchen…</string>
     <string name="new_chat">Neuer Chat</string>
+    <string name="chat_messages_count">%1$s · %2$d Nachr.</string>
     <string name="today">Heute</string>
     <string name="upcoming">Demnächst</string>
     <string name="lists">Listen</string>
@@ -34,9 +54,9 @@
 
     <string name="empty_chat_title">Lokalen Chat starten</string>
     <string name="empty_chat_subtitle">Durchsuche deine Dokumente, Notizen und Aufgaben auf deinem lokalen Server.</string>
-    <string name="starter_1">Offene Rechnungen dieser Woche zusammenfassen</string>
-    <string name="starter_2">Helios-9 Drehmoment und Dichtung prüfen</string>
-    <string name="starter_3">AWS-Kosten im März für die Q1-Steuer auflisten</string>
+    <string name="starter_1">Aktuelle Dokumente zusammenfassen</string>
+    <string name="starter_2">Offene Aufgaben dieser Woche auflisten</string>
+    <string name="starter_3">Notizen nach wichtigen Entscheidungen durchsuchen</string>
     <string name="chat_placeholder">Nachricht an tona…</string>
     <string name="sources_label">Quellen</string>
     <string name="voice_dictation">Spracheingabe</string>
@@ -56,8 +76,11 @@
     <string name="voice_listening">Aufnahme läuft</string>
     <string name="voice_lan_caption">Natives Audio · funktioniert per LAN-HTTP</string>
     <string name="voice_sample_transcript">Fasse die Sonnenberg-Rechnung zusammen und erstelle eine Erinnerung für Freitag.</string>
+    <string name="voice_no_speech">Keine Sprache erkannt.</string>
+    <string name="voice_failed">Transkription fehlgeschlagen.</string>
 
     <string name="add_task_placeholder">Aufgabe hinzufügen…</string>
+    <string name="add_task_action">Aufgabe anlegen</string>
     <string name="ask_task_placeholder">Zu dieser Aufgabe fragen…</string>
     <string name="ask_doc_placeholder">Zu diesem Dokument fragen…</string>
     <string name="source_label">Quelle</string>
@@ -65,12 +88,17 @@
     <string name="add_step_placeholder">Schritt hinzufügen…</string>
     <string name="due">Fällig</string>
     <string name="reopen">Wieder öffnen</string>
+    <string name="todo_move_up">Aufgabe nach oben</string>
+    <string name="todo_move_down">Aufgabe nach unten</string>
+    <string name="todo_delete">Aufgabe löschen</string>
 
     <string name="documents_heading">Dokumente</string>
     <string name="all_documents">Alle Dokumente</string>
     <string name="scan">Scannen</string>
     <string name="page_preview_title">Vorschau Seite 1</string>
     <string name="page_preview_subtitle">Tippen für Zoom-Ansicht</string>
+    <string name="doc_pages_pdf">%1$d S. · PDF</string>
+    <string name="doc_total">Summe</string>
     <string name="summary">Zusammenfassung</string>
     <string name="extracted_line_items">Erkannte Positionen</string>
     <string name="no_summary_yet">Noch keine Zusammenfassung vorhanden.</string>
@@ -83,6 +111,9 @@
 
     <string name="settings_heading">Einstellungen</string>
     <string name="settings_server">Server</string>
+    <string name="settings_sync">Synchronisierung &amp; Offline</string>
+    <string name="settings_offline_mode">Offline arbeiten</string>
+    <string name="settings_pending_changes">Ausstehende Änderungen: %1$d</string>
     <string name="connected_lan">Verbunden über LAN</string>
     <string name="connected_demo">Offline-Demomodus</string>
     <string name="switch_server">Server wechseln / neu koppeln</string>
@@ -91,30 +122,45 @@
     <string name="biometric_locked_title">tona ist gesperrt</string>
     <string name="biometric_unlock_cta">Entsperren</string>
     <string name="biometric_prompt_subtitle">Bestätige deine Identität für den Zugriff auf deinen lokalen Server.</string>
+    <string name="biometric_unavailable_error">Biometrische Anmeldung ist derzeit nicht verfügbar.</string>
+    <string name="keystore_error_notice">Sicherer Speicher nicht verfügbar; Sitzung nur im Arbeitsspeicher.</string>
     <string name="sign_out_disconnect">Abmelden &amp; trennen</string>
     <string name="sign_out_all_devices">Alle Geräte abmelden</string>
-    <string name="settings_preferences">Einstellungen</string>
+    <string name="signed_out_banner">Abgemeldet</string>
+    <string name="signed_out_all_banner">Alle Geräte abgemeldet</string>
+    <string name="paired_banner">Gekoppelt mit %1$s (%2$s)</string>
+    <string name="settings_preferences">Präferenzen</string>
     <string name="language">Sprache</string>
+    <string name="language_english">Englisch</string>
+    <string name="language_german">Deutsch</string>
     <string name="appearance">Darstellung</string>
     <string name="theme_system">System</string>
     <string name="theme_light">Hell</string>
     <string name="theme_dark">Dunkel</string>
+    <string name="settings_version_footer">tona mobil · v%1$s · Android</string>
 
     <string name="qr_hint">Auf den QR-Code in tona Desktop -> Einstellungen -> Mobil richten</string>
     <string name="camera_permission_needed">Kamerazugriff wird zum Scannen von QR-Codes und Dokumenten benötigt.</string>
+    <string name="scanner_pill_capture">Kamera · %1$s</string>
+    <string name="scanner_pill_review">Kamera · %1$s</string>
     <string name="scanner_edges_detected">Dokumentränder erkannt</string>
     <string name="scanner_auto_crop">Zuschnitt: Ein</string>
     <string name="scanner_cropped">Zugeschnitten</string>
     <string name="scanner_auto_file">Automatischer Zielordner</string>
+    <string name="scanner_default_folder">Automatischer Ordner</string>
     <string name="retake">Neu aufnehmen</string>
     <string name="save_to_tona">In tona speichern</string>
 
     <string name="share_filing_title">Automatische Ablage per lokaler KI</string>
     <string name="share_auto_folder_hint">Automatischer Ordner über tona-Server</string>
+    <string name="share_single_file_summary">%1$s · %2$d KB</string>
+    <string name="share_files_count">%1$d Dateien</string>
+    <string name="share_queued_offline">Wartet auf Upload bei Verbindung per LAN/VPN</string>
 
     <string name="back">Zurück</string>
     <string name="cancel">Abbrechen</string>
     <string name="close">Schließen</string>
     <string name="done">Fertig</string>
     <string name="send">Senden</string>
+    <string name="dismiss">Schließen</string>
 </resources>

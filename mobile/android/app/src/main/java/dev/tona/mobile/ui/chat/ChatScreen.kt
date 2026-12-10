@@ -18,12 +18,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ViewSidebar
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -41,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -50,7 +51,8 @@ import androidx.compose.ui.unit.sp
 import dev.tona.mobile.R
 import dev.tona.mobile.data.ModelOption
 import dev.tona.mobile.data.TonaUiState
-import dev.tona.mobile.ui.components.TonaMark
+import dev.tona.mobile.ui.TestTags
+import dev.tona.mobile.ui.components.HostOnlyDisabledNotice
 import dev.tona.mobile.ui.theme.TonaTheme
 
 data class ChatCallbacks(
@@ -118,13 +120,17 @@ fun ChatScreen(
             }
         }
 
+        if (state.hostOnlyActionsDisabled) {
+            HostOnlyDisabledNotice(tag = TestTags.CHAT_HOST_ONLY_NOTICE)
+        }
         ChatComposer(
             value = inputText,
+            enabled = !state.hostOnlyActionsDisabled,
             onValueChange = { inputText = it },
             onAttach = { attachSheetOpen = true },
             onVoice = callbacks.onOpenVoiceSheet,
             onSend = {
-                if (inputText.isNotBlank()) {
+                if (!state.hostOnlyActionsDisabled && inputText.isNotBlank()) {
                     callbacks.onSendMessage(inputText)
                     inputText = ""
                 }
@@ -159,9 +165,12 @@ private fun ChatTopBar(
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-            IconButton(onClick = onOpenDrawer) {
+            IconButton(
+                onClick = onOpenDrawer,
+                modifier = Modifier.testTag(TestTags.CHAT_DRAWER_BUTTON),
+            ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.ViewSidebar,
+                    imageVector = Icons.Outlined.Menu,
                     contentDescription = stringResource(R.string.chats_title),
                     tint = colors.inkSoft,
                     modifier = Modifier.size(20.dp),
@@ -170,7 +179,6 @@ private fun ChatTopBar(
             ModelSelectorTrigger(
                 activeModel = state.activeModel,
                 models = state.models,
-                offlineDemo = state.offlineDemo,
                 expanded = modelMenuOpen,
                 onToggle = { modelMenuOpen = !modelMenuOpen },
                 onSelect = { modelMenuOpen = false; onSelectModel(it) },
@@ -184,7 +192,6 @@ private fun ChatTopBar(
 private fun ModelSelectorTrigger(
     activeModel: String,
     models: List<ModelOption>,
-    offlineDemo: Boolean,
     expanded: Boolean,
     onToggle: () -> Unit,
     onSelect: (ModelOption) -> Unit,
@@ -197,20 +204,16 @@ private fun ModelSelectorTrigger(
                 .clickable(onClick = onToggle)
                 .padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            TonaMark(height = 18.dp)
             Text(
                 text = activeModel,
                 color = colors.ink,
-                fontSize = 14.sp,
+                fontSize = 14.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (offlineDemo) {
-                Box(Modifier.size(7.dp).clip(CircleShape).background(colors.accent))
-            }
             Icon(
                 imageVector = Icons.Outlined.KeyboardArrowDown,
                 contentDescription = null,
@@ -246,15 +249,16 @@ private fun CanvasToggleButton(widgetCount: Int, canvasOpen: Boolean, onClick: (
     val colors = TonaTheme.colors
     Row(
         modifier = Modifier
+            .testTag(TestTags.CHAT_CANVAS_TOGGLE)
             .clip(RoundedCornerShape(8.dp))
             .background(if (canvasOpen) colors.activeSoft else colors.sheet)
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Icon(
-            imageVector = Icons.AutoMirrored.Outlined.ViewSidebar,
+            imageVector = Icons.Outlined.GridView,
             contentDescription = stringResource(R.string.canvas_title),
             tint = colors.inkSoft,
             modifier = Modifier.size(18.dp),
@@ -262,10 +266,10 @@ private fun CanvasToggleButton(widgetCount: Int, canvasOpen: Boolean, onClick: (
         if (widgetCount > 0) {
             Text(
                 text = widgetCount.toString(),
-                color = colors.neutralCue,
+                color = colors.muted,
                 fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Medium,
             )
         }
     }

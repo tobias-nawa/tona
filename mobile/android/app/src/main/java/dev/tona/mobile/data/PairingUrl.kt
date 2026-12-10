@@ -28,6 +28,9 @@ sealed interface PairingParseResult {
 object PairingUrl {
     private val HEX_TOKEN = Regex("^[0-9a-fA-F]{16,128}$")
     private val IPV4 = Regex("^(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})$")
+    // RFC 4193 ULA (fc00::/7) and RFC 4291 link-local (fe80::/10) require a full 4-hex-digit first group.
+    private val IPV6_ULA = Regex("^f[cd][0-9a-f]{2}:[0-9a-f:]+$")
+    private val IPV6_LINK_LOCAL = Regex("^fe[89ab][0-9a-f]:[0-9a-f:]+$")
 
     fun parse(rawInput: String, requireToken: Boolean = false): PairingParseResult {
         val trimmed = rawInput.trim()
@@ -74,15 +77,15 @@ object PairingUrl {
     }
 
     fun isPrivateLanHost(rawHost: String): Boolean {
-        val host = rawHost.trim().lowercase().trim('[', ']').trimEnd('.')
-        if (host == "localhost" || host == "::1") return true
-        if (host.endsWith(".local") || host.endsWith(".lan") || host.endsWith(".home.arpa")) {
+        val cleaned = rawHost.trim().lowercase().trim('[', ']').substringBefore('%').trimEnd('.')
+        if (cleaned == "localhost" || cleaned == "::1") return true
+        if (cleaned.endsWith(".local") || cleaned.endsWith(".lan") || cleaned.endsWith(".home.arpa")) {
             return true
         }
-        if (host.startsWith("fc") || host.startsWith("fd") || host.startsWith("fe80:")) {
-            return host.contains(':')
+        if (IPV6_ULA.matches(cleaned) || IPV6_LINK_LOCAL.matches(cleaned)) {
+            return true
         }
-        return isPrivateIpv4(host)
+        return isPrivateIpv4(cleaned)
     }
 
     private fun isPrivateIpv4(host: String): Boolean {

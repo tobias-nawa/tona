@@ -8,53 +8,112 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import dev.tona.mobile.R
+import dev.tona.mobile.sync.AndroidConnectivityObserver
+import dev.tona.mobile.sync.ConnectivityObserver
+import dev.tona.mobile.sync.OfflineWorkspaceStore
+import dev.tona.mobile.sync.SyncEngine
+import dev.tona.mobile.sync.SyncTransport
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-class TonaAppViewModel(application: Application) : AndroidViewModel(application) {
-    private val store = SessionStore(application)
+class TonaAppViewModel internal constructor(
+    application: Application,
+    private val store: SessionStore,
+    private val connectivity: ConnectivityObserver,
+    val syncEngine: SyncEngine,
+    private val enableNsdDiscovery: Boolean,
+) : AndroidViewModel(application) {
+
+    constructor(application: Application) : this(
+        application = application,
+        observer = AndroidConnectivityObserver(application),
+    )
+
+    private constructor(application: Application, observer: ConnectivityObserver) : this(
+        application = application,
+        store = SessionStore(application),
+        connectivity = observer,
+        syncEngine = SyncEngine(OfflineWorkspaceStore(application), observer),
+        enableNsdDiscovery = true,
+    )
+
     private var client: TonaClient? = null
     private var discoveryJob: Job? = null
 
-    private val _state = MutableStateFlow(buildInitialState())
+    private val _state = MutableStateFlow(
+        TonaRemoteActions.buildInitialUiState(store, syncEngine, str(R.string.keystore_error_notice)),
+    )
     val state: StateFlow<TonaUiState> = _state.asStateFlow()
 
     init {
+        observeSyncEngine()
         val saved = store.loadSession()
         if (saved != null) {
-            client = TonaClient(saved.baseUrl, saved.cookieHeader)
+            val live = TonaRemoteActions.buildClient(saved, store, _state)
+            client = live
+            syncEngine.attachTransport(live)
+            applyCachedSnapshot()
             refreshFromServer()
         }
-        startDiscovery()
+        if (enableNsdDiscovery) {
+            startDiscovery()
+        }
     }
 
-    private fun buildInitialState(): TonaUiState {
-        val saved = store.loadSession()
-        val bio = store.isBiometricEnabled()
-        val lang = store.loadLanguage()
-        val theme = store.loadTheme()
-        if (saved == null) {
-            return TonaUiState(
-                showOnboarding = true,
-                biometricEnabled = bio,
-                language = lang,
-                themeMode = theme,
+    override fun onCleared() {
+        super.onCleared()
+        connectivity.stop()
+    }
+
+    private fun observeSyncEngine() {
+        viewModelScope.launch {
+            syncEngine.status.collect { status -> _state.update { it.copy(syncStatus = status) } }
+        }
+        viewModelScope.launch {
+            syncEngine.snapshot.collect { snap ->
+                if (!_state.value.showOnboarding) {
+                    _state.update { cur ->
+                        val todos = syncEngine.visibleTodos()
+                        val notes = syncEngine.visibleNotes()
+                        val docs = syncEngine.visibleDocuments()
+                        cur.copy(
+                            todos = if (todos.isNotEmpty() || snap.todos.isNotEmpty()) todos else cur.todos,
+                            notes = if (notes.isNotEmpty() || snap.notes.isNotEmpty()) notes else cur.notes,
+                            documents = if (docs.isNotEmpty() || snap.documents.isNotEmpty()) docs else cur.documents,
+                            pendingUploads = snap.pendingUploads,
+                        )
+                    }
+                }
+            }
+        }
+        viewModelScope.launch {
+            connectivity.isOnline.drop(1).collect { online ->
+                if (online && !_state.value.showOnboarding) {
+                    if (client != null) refreshFromServer() else syncNow()
+                }
+            }
+        }
+    }
+
+    private fun applyCachedSnapshot() {
+        val snap = syncEngine.snapshot.value
+        _state.update { cur ->
+            val cachedChats = syncEngine.visibleChats()
+            cur.copy(
+                todos = syncEngine.visibleTodos(),
+                notes = syncEngine.visibleNotes(),
+                documents = syncEngine.visibleDocuments(),
+                pendingUploads = snap.pendingUploads,
+                chats = cachedChats.ifEmpty { cur.chats },
+                activeChatId = cur.activeChatId ?: cachedChats.firstOrNull()?.id,
             )
         }
-        val parsed = PairingUrl.parse(saved.baseUrl)
-        val hostLabel = (parsed as? PairingParseResult.Valid)?.value?.hostLabel ?: saved.baseUrl
-        return TonaUiState(
-            showOnboarding = false,
-            isLocked = bio,
-            biometricEnabled = bio,
-            language = lang,
-            themeMode = theme,
-            server = ServerProfile(saved.serverName, saved.baseUrl, hostLabel, saved.transport),
-        )
     }
 
     fun startDiscovery() {
@@ -66,12 +125,21 @@ class TonaAppViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun unlockBiometric() = _state.update { it.copy(isLocked = false) }
+    fun unlockBiometric() = _state.update { it.copy(isLocked = false, biometricError = null) }
+
+    fun setBiometricError(message: String) = _state.update { it.copy(biometricError = message) }
+
+    fun lockIfBiometricEnabled() {
+        val cur = _state.value
+        if (cur.biometricEnabled && !cur.showOnboarding) {
+            _state.update { it.copy(isLocked = true) }
+        }
+    }
 
     fun setLanguage(language: AppLanguage) {
         store.saveLanguage(language)
         _state.update { it.copy(language = language) }
-        AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(language.tag))
+        runCatching { AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(language.tag)) }
     }
 
     fun setThemeMode(mode: AppThemeMode) {
@@ -84,22 +152,62 @@ class TonaAppViewModel(application: Application) : AndroidViewModel(application)
         _state.update { it.copy(biometricEnabled = enabled) }
     }
 
+    fun setOfflineOverride(offline: Boolean?) {
+        syncEngine.setOfflineOverride(offline)
+        if (offline == false) syncNow()
+    }
+
+    fun syncNow() {
+        viewModelScope.launch {
+            if (_state.value.offlineDemo) {
+                syncEngine.flushDemoOutbox()
+            } else {
+                syncEngine.syncNow()
+            }
+        }
+    }
+
+    fun dismissConflictNotice() = syncEngine.dismissConflictNotices()
+
     fun enterOfflineDemo() {
         client = null
+        loadSeededWorkspace(
+            offlineDemo = true,
+            server = ServerProfile("Offline Demo", "", "", "Demo"),
+            transport = null,
+        )
+    }
+
+    fun enterPairedWorkspaceForTest(serverName: String, transport: SyncTransport) {
+        client = null
+        loadSeededWorkspace(
+            offlineDemo = false,
+            server = ServerProfile(serverName, "http://192.168.1.50:8667", "192.168.1.50:8667", "LAN"),
+            transport = transport,
+        )
+    }
+
+    private fun loadSeededWorkspace(offlineDemo: Boolean, server: ServerProfile, transport: SyncTransport?) {
         val chats = DemoRepository.initialChats()
+        val todos = DemoRepository.initialTodos()
+        val docs = DemoRepository.initialDocuments()
+        val notes = DemoRepository.initialNotes()
+        syncEngine.seedWorkspace(todos, notes, docs, chats)
+        if (transport != null) syncEngine.attachTransport(transport)
         _state.update {
             it.copy(
                 showOnboarding = false,
-                offlineDemo = true,
+                offlineDemo = offlineDemo,
                 activeTab = MainTab.CHAT,
-                server = ServerProfile("Offline Demo", "http://192.168.1.50:8667", "192.168.1.50:8667", "Demo"),
+                server = server,
                 models = DemoRepository.demoModels,
                 activeModel = DemoRepository.demoModels.first().name,
                 chats = chats,
                 activeChatId = chats.firstOrNull()?.id,
-                todos = DemoRepository.initialTodos(),
-                documents = DemoRepository.initialDocuments(),
-                notes = DemoRepository.initialNotes(),
+                todos = syncEngine.visibleTodos(),
+                documents = docs,
+                pendingUploads = syncEngine.snapshot.value.pendingUploads,
+                notes = syncEngine.visibleNotes(),
                 errorMessage = null,
             )
         }
@@ -118,31 +226,25 @@ class TonaAppViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private suspend fun completePairing(info: ParsedPairingUrl, displayName: String?) {
-        _state.update { it.copy(isBusy = true, errorMessage = null) }
-        val candidate = TonaClient(info.baseUrl)
-        val result = runCatching {
-            val token = info.token
-            if (token != null) {
-                candidate.exchangePairingToken(token)
-            } else {
-                if (!candidate.checkSession()) {
-                    throw TonaApiException(401, "Scan the QR code in tona desktop -> Settings -> Mobile.")
-                }
-                ""
-            }
-        }
-        result.onSuccess { cookie ->
-            val name = displayName?.ifBlank { null } ?: info.host
+        _state.update { it.copy(isBusy = true, errorMessage = null, authRevoked = false) }
+        val result = TonaRemoteActions.pairWithHost(info, displayName, str(R.string.qr_hint), store, _state)
+        result.onSuccess { (candidate, session) ->
             client = candidate
-            store.saveSession(StoredSession(name, info.baseUrl, cookie, info.transport))
+            syncEngine.attachTransport(candidate)
+            val persisted = store.saveSession(session)
+            val banner = if (persisted) {
+                getApplication<Application>().getString(R.string.paired_banner, session.serverName, info.hostLabel)
+            } else {
+                str(R.string.keystore_error_notice)
+            }
             _state.update {
                 it.copy(
                     isBusy = false,
                     showOnboarding = false,
                     offlineDemo = false,
                     activeTab = MainTab.CHAT,
-                    server = ServerProfile(name, info.baseUrl, info.hostLabel, info.transport),
-                    statusBanner = "Paired with $name (${info.hostLabel})",
+                    server = ServerProfile(session.serverName, info.baseUrl, info.hostLabel, info.transport),
+                    statusBanner = banner,
                 )
             }
             refreshFromServer()
@@ -153,33 +255,8 @@ class TonaAppViewModel(application: Application) : AndroidViewModel(application)
 
     fun refreshFromServer() {
         val activeClient = client ?: return
-        viewModelScope.launch {
-            _state.update { it.copy(isBusy = true) }
-            val models = runCatching { activeClient.listModels() }.getOrDefault(emptyList())
-            val chats = runCatching { activeClient.listChats() }.getOrDefault(emptyList())
-            val todos = runCatching { activeClient.listTodos() }.getOrDefault(emptyList())
-            val docs = runCatching { activeClient.listDocuments() }.getOrDefault(emptyList())
-            val notes = runCatching { activeClient.listNotes() }.getOrDefault(emptyList())
-            val firstChat = chats.firstOrNull()?.let { c ->
-                runCatching { activeClient.getChat(c.id) }.getOrDefault(c)
-            }
-            val merged = if (firstChat != null) listOf(firstChat) + chats.drop(1) else chats
-            val modelName = models.firstOrNull { it.loaded }?.name
-                ?: models.firstOrNull()?.name
-                ?: _state.value.activeModel
-            _state.update {
-                it.copy(
-                    isBusy = false,
-                    models = models.ifEmpty { it.models },
-                    activeModel = modelName,
-                    chats = merged,
-                    activeChatId = firstChat?.id ?: it.activeChatId,
-                    todos = todos,
-                    documents = docs,
-                    notes = notes,
-                )
-            }
-        }
+        if (!syncEngine.isOnline()) return
+        viewModelScope.launch { TonaRemoteActions.fetchRemoteSnapshot(activeClient, syncEngine, _state) }
     }
 
     fun selectTab(tab: MainTab) = _state.update {
@@ -189,16 +266,16 @@ class TonaAppViewModel(application: Application) : AndroidViewModel(application)
     fun selectModel(option: ModelOption) {
         _state.update { it.copy(activeModel = option.name) }
         val activeClient = client ?: return
+        if (!syncEngine.isOnline()) return
         viewModelScope.launch { runCatching { activeClient.selectModel(option.id) } }
     }
 
-    fun startNewChat() = _state.update {
-        it.copy(activeChatId = null, canvasOpen = false, activeTab = MainTab.CHAT)
-    }
+    fun startNewChat() = _state.update { it.copy(activeChatId = null, canvasOpen = false, activeTab = MainTab.CHAT) }
 
     fun selectChat(chatId: String) {
         _state.update { it.copy(activeChatId = chatId, activeTab = MainTab.CHAT) }
         val activeClient = client ?: return
+        if (!syncEngine.isOnline()) return
         viewModelScope.launch {
             runCatching { activeClient.getChat(chatId) }.onSuccess { full ->
                 _state.update { cur -> cur.copy(chats = cur.chats.map { if (it.id == full.id) full else it }) }
@@ -211,45 +288,17 @@ class TonaAppViewModel(application: Application) : AndroidViewModel(application)
     fun sendChatMessage(rawText: String) {
         val prompt = rawText.trim()
         if (prompt.isEmpty()) return
-        if (_state.value.offlineDemo || client == null) {
+        if (_state.value.hostOnlyActionsDisabled) {
+            _state.update { it.copy(statusBanner = str(R.string.offline_host_required)) }
+            return
+        }
+        val activeClient = client
+        if (_state.value.offlineDemo || activeClient == null) {
             val stamp = System.currentTimeMillis().toString()
             _state.update { TonaStateReducers.appendDemoReply(it, prompt, stamp) }
             return
         }
-        sendLiveMessage(prompt)
-    }
-
-    private fun sendLiveMessage(prompt: String) {
-        val activeClient = client ?: return
-        viewModelScope.launch {
-            val chatId = ensureLiveChat(activeClient, prompt) ?: return@launch
-            val stamp = System.currentTimeMillis().toString()
-            val userMsg = ChatMessage(id = "u-$stamp", role = "user", text = prompt)
-            val draftMsg = ChatMessage(id = "a-$stamp", role = "assistant", streaming = true)
-            _state.update { TonaStateReducers.appendMessages(it, chatId, listOf(userMsg, draftMsg)) }
-            runCatching {
-                activeClient.streamMessage(chatId, prompt) { partial ->
-                    _state.update { TonaStateReducers.updateStreaming(it, chatId, draftMsg.id, partial, true) }
-                }
-            }.onSuccess { full ->
-                _state.update { TonaStateReducers.updateStreaming(it, chatId, draftMsg.id, full, false) }
-                runCatching { activeClient.getChat(chatId) }.onSuccess { synced ->
-                    _state.update { cur -> cur.copy(chats = cur.chats.map { if (it.id == synced.id) synced else it }) }
-                }
-            }.onFailure { err ->
-                val msg = err.message ?: "Could not reach server."
-                _state.update { TonaStateReducers.updateStreaming(it, chatId, draftMsg.id, msg, false) }
-            }
-        }
-    }
-
-    private suspend fun ensureLiveChat(activeClient: TonaClient, prompt: String): String? {
-        _state.value.activeChatId?.let { return it }
-        return runCatching { activeClient.createChat(prompt.take(48)) }.onSuccess { created ->
-            _state.update { cur -> cur.copy(chats = listOf(created) + cur.chats, activeChatId = created.id) }
-        }.onFailure { err ->
-            _state.update { it.copy(errorMessage = err.message) }
-        }.getOrNull()?.id
+        viewModelScope.launch { TonaRemoteActions.streamLiveMessage(activeClient, prompt, _state) }
     }
 
     fun updateCalculatorExpression(widgetId: String, expression: String, recordHistory: Boolean) {
@@ -261,34 +310,46 @@ class TonaAppViewModel(application: Application) : AndroidViewModel(application)
     fun openTodo(id: String?) = _state.update { it.copy(activeTodoId = id) }
 
     fun toggleTodo(id: String) {
-        _state.update { cur -> cur.copy(todos = cur.todos.map { if (it.id == id) it.copy(done = !it.done) else it }) }
-        val activeClient = client ?: return
-        viewModelScope.launch { runCatching { activeClient.toggleTodo(id) } }
+        syncEngine.toggleTodo(id)
+        _state.update { it.copy(todos = syncEngine.visibleTodos()) }
+        if (syncEngine.isOnline()) syncNow()
     }
 
     fun addTodo(title: String) {
         val clean = title.trim()
         if (clean.isEmpty()) return
         val bucket = if (_state.value.todoView == TodoViewFilter.UPCOMING) "upcoming" else "today"
-        val local = TodoItem(
-            id = "t-${System.currentTimeMillis()}",
-            title = clean,
-            done = false,
-            bucket = bucket,
-            due = if (bucket == "upcoming") "Next week" else "Today",
-            listName = "Workshop",
-        )
-        _state.update { it.copy(todos = listOf(local) + it.todos) }
-        val activeClient = client ?: return
-        viewModelScope.launch {
-            runCatching { activeClient.createTodo(clean, bucket) }.onSuccess { saved ->
-                _state.update { cur -> cur.copy(todos = cur.todos.map { if (it.id == local.id) saved else it }) }
-            }
-        }
+        val due = if (bucket == "upcoming") "Next week" else "Today"
+        syncEngine.upsertTodo(title = clean, bucket = bucket, due = due, listName = "Workshop")
+        _state.update { it.copy(todos = syncEngine.visibleTodos()) }
+        if (syncEngine.isOnline()) syncNow()
     }
 
-    fun updateTodo(updated: TodoItem) = _state.update { cur ->
-        cur.copy(todos = cur.todos.map { if (it.id == updated.id) updated else it })
+    fun updateTodo(updated: TodoItem) {
+        syncEngine.patchTodo(updated)
+        _state.update { it.copy(todos = syncEngine.visibleTodos()) }
+        if (syncEngine.isOnline()) syncNow()
+    }
+
+    fun deleteTodo(id: String) {
+        syncEngine.deleteTodo(id)
+        _state.update { cur ->
+            cur.copy(todos = syncEngine.visibleTodos(), activeTodoId = if (cur.activeTodoId == id) null else cur.activeTodoId)
+        }
+        if (syncEngine.isOnline()) syncNow()
+    }
+
+    fun moveTodo(id: String, moveUp: Boolean) {
+        val visible = syncEngine.visibleTodos()
+        val idx = visible.indexOfFirst { it.id == id }
+        val targetIdx = if (moveUp) idx - 1 else idx + 1
+        if (idx < 0 || targetIdx !in visible.indices) return
+        val without = visible.filterNot { it.id == id }
+        val prevId = if (targetIdx > 0) without[targetIdx - 1].id else null
+        val nextId = if (targetIdx < without.size) without[targetIdx].id else null
+        syncEngine.reorderTodo(id = id, prevId = prevId, nextId = nextId)
+        _state.update { it.copy(todos = syncEngine.visibleTodos()) }
+        if (syncEngine.isOnline()) syncNow()
     }
 
     fun setDocFolder(folder: String) = _state.update { it.copy(selectedDocFolder = folder) }
@@ -305,39 +366,43 @@ class TonaAppViewModel(application: Application) : AndroidViewModel(application)
         }
         val id = docId ?: return
         val activeClient = client ?: return
+        if (!syncEngine.isOnline()) return
         viewModelScope.launch {
             val bytes = runCatching { activeClient.fetchDocumentPreview(id) }.getOrNull()
             if (_state.value.activeDocId == id) _state.update { it.copy(docPreviewBytes = bytes) }
         }
     }
 
-    fun uploadCapturedDocument(filename: String, bytes: ByteArray) {
+    fun uploadCapturedDocument(filename: String, bytes: ByteArray, mimeType: String = "image/jpeg") {
         val activeClient = client
-        if (_state.value.offlineDemo || activeClient == null) {
-            val added = DemoRepository.demoScannedDocument(System.currentTimeMillis().toString())
+        if (!syncEngine.isOnline()) {
+            syncEngine.queueUpload(filename, mimeType, bytes, suggestedFolder = "Inbox")
             _state.update {
                 it.copy(
-                    documents = listOf(added) + it.documents,
+                    pendingUploads = syncEngine.snapshot.value.pendingUploads,
                     activeTab = MainTab.DOCS,
-                    selectedDocFolder = added.folder,
-                    statusBanner = "Saved & auto-filed to ${added.folder}",
+                    statusBanner = str(R.string.upload_queued_badge),
                 )
             }
             return
         }
+        if (_state.value.offlineDemo || activeClient == null) {
+            val added = DemoRepository.demoScannedDocument(System.currentTimeMillis().toString())
+            _state.update {
+                it.copy(documents = listOf(added) + it.documents, activeTab = MainTab.DOCS, selectedDocFolder = added.folder)
+            }
+            return
+        }
         viewModelScope.launch {
-            _state.update { it.copy(isBusy = true) }
-            runCatching { activeClient.uploadDocument(filename, bytes) }.onSuccess { doc ->
-                _state.update {
-                    it.copy(
-                        isBusy = false,
-                        documents = listOf(doc) + it.documents,
-                        activeTab = MainTab.DOCS,
-                        selectedDocFolder = doc.folder,
-                        statusBanner = "Filed ${doc.filename} into ${doc.folder}",
-                    )
-                }
-            }.onFailure { err -> _state.update { it.copy(isBusy = false, errorMessage = err.message) } }
+            TonaRemoteActions.uploadOrQueueDocument(
+                activeClient,
+                syncEngine,
+                _state,
+                filename,
+                mimeType,
+                bytes,
+                str(R.string.upload_queued_badge),
+            )
         }
     }
 
@@ -352,6 +417,7 @@ class TonaAppViewModel(application: Application) : AndroidViewModel(application)
         }
         val id = noteId ?: return
         val activeClient = client ?: return
+        if (!syncEngine.isOnline()) return
         val note = _state.value.notes.firstOrNull { it.id == id } ?: return
         viewModelScope.launch {
             runCatching { activeClient.loadNoteDetail(note) }.onSuccess { loaded ->
@@ -362,13 +428,9 @@ class TonaAppViewModel(application: Application) : AndroidViewModel(application)
 
     fun saveNoteBody(noteId: String, versionIndex: Int, body: String) {
         val target = _state.value.notes.firstOrNull { it.id == noteId } ?: return
-        _state.update { TonaStateReducers.updateNoteBody(it, noteId, versionIndex, body) }
-        val activeClient = client ?: return
-        viewModelScope.launch {
-            runCatching { activeClient.saveNote(target.path, body, target.rev) }.onSuccess { rev ->
-                _state.update { cur -> cur.copy(notes = cur.notes.map { if (it.id == noteId) it.copy(rev = rev) else it }) }
-            }
-        }
+        syncEngine.saveNote(target.id, target.path, target.title, body, target.rev, versionIndex)
+        _state.update { it.copy(notes = syncEngine.visibleNotes()) }
+        if (syncEngine.isOnline()) syncNow()
     }
 
     fun updateSearchQuery(query: String) {
@@ -379,7 +441,7 @@ class TonaAppViewModel(application: Application) : AndroidViewModel(application)
             return
         }
         val activeClient = client
-        if (_state.value.offlineDemo || activeClient == null) {
+        if (_state.value.offlineDemo || activeClient == null || !syncEngine.isOnline()) {
             val s = _state.value
             _state.update { it.copy(searchHits = DemoRepository.demoSearch(trimmed, s.chats, s.documents, s.notes)) }
             return
@@ -391,16 +453,19 @@ class TonaAppViewModel(application: Application) : AndroidViewModel(application)
     }
 
     suspend fun transcribeVoice(wavBytes: ByteArray): Result<String> {
+        if (_state.value.hostOnlyActionsDisabled) return Result.failure(IllegalStateException(str(R.string.offline_host_required)))
         val activeClient = client
-        if (_state.value.offlineDemo || activeClient == null) {
-            return Result.success("Summarize the Sonnenberg invoice and add a reminder for Friday.")
-        }
+        if (_state.value.offlineDemo || activeClient == null) return Result.success(str(R.string.voice_sample_transcript))
         return runCatching { activeClient.transcribeAudio(wavBytes, _state.value.language.tag) }
     }
 
     fun askAboutContext(prefix: String, question: String) {
         val clean = question.trim()
         if (clean.isEmpty()) return
+        if (_state.value.hostOnlyActionsDisabled) {
+            _state.update { it.copy(statusBanner = str(R.string.offline_host_required)) }
+            return
+        }
         _state.update { it.copy(activeTab = MainTab.CHAT, activeTodoId = null, activeDocId = null) }
         sendChatMessage("[$prefix] $clean")
     }
@@ -412,21 +477,21 @@ class TonaAppViewModel(application: Application) : AndroidViewModel(application)
                 if (revokeAll) activeClient.revokeAllSessions() else activeClient.signOut()
             }
             client = null
+            syncEngine.attachTransport(null)
+            syncEngine.clearLocalWorkspace()
             store.clearSession()
+            val banner = str(if (revokeAll) R.string.signed_out_all_banner else R.string.signed_out_banner)
             _state.update {
                 it.copy(
-                    showOnboarding = true,
-                    offlineDemo = false,
-                    chats = emptyList(),
-                    activeChatId = null,
-                    todos = emptyList(),
-                    documents = emptyList(),
-                    notes = emptyList(),
-                    statusBanner = if (revokeAll) "Signed out all devices" else "Signed out",
+                    showOnboarding = true, offlineDemo = false, chats = emptyList(), activeChatId = null,
+                    todos = emptyList(), documents = emptyList(), pendingUploads = emptyList(),
+                    notes = emptyList(), statusBanner = banner,
                 )
             }
         }
     }
 
     fun clearBanner() = _state.update { it.copy(statusBanner = null, errorMessage = null) }
+
+    private fun str(resId: Int): String = getApplication<Application>().getString(resId)
 }

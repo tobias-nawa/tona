@@ -1,0 +1,113 @@
+name: mobile
+
+# Runs Android (JVM unit, localization parity, Compose + Robolectric Phone/Tablet UI tests, debug APK)
+# and iOS (SwiftPM unit tests, XcodeGen project generation, Simulator build/XCUITest) when mobile/ changes.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "mobile/**"
+      - ".github/workflows/mobile.yml"
+  push:
+    branches: [main]
+    paths:
+      - "mobile/**"
+      - ".github/workflows/mobile.yml"
+
+permissions: {}
+
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  android-tests:
+    name: android-tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.m2/repository
+          key: gradle-${{ runner.os }}-${{ hashFiles('mobile/android/**/*.gradle*', 'mobile/android/gradle/libs.versions.toml', 'mobile/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Run Android unit, i18n, Robolectric UI tests and assembleDebug
+        working-directory: mobile/android
+        run: |
+          set -euo pipefail
+          if [ -n "${JAVA_HOME_21_X64:-}" ] && [ -d "${JAVA_HOME_21_X64}" ]; then
+            export JAVA_HOME="${JAVA_HOME_21_X64}"
+          elif [ -n "${JAVA_HOME_17_X64:-}" ] && [ -d "${JAVA_HOME_17_X64}" ]; then
+            export JAVA_HOME="${JAVA_HOME_17_X64}"
+          fi
+          export PATH="${JAVA_HOME}/bin:${PATH}"
+          java -version
+
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          export ANDROID_HOME="${SDK_ROOT}"
+          export ANDROID_SDK_ROOT="${SDK_ROOT}"
+          if [ ! -d "${SDK_ROOT}/platforms/android-35" ]; then
+            yes | "${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" >/dev/null || true
+          fi
+
+          chmod +x ./gradlew
+          ./gradlew --no-daemon --stacktrace testDebugUnitTest assembleDebug
+
+  ios-tests:
+    name: ios-tests
+    runs-on: macos-15
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run SwiftPM unit and localization parity tests
+        working-directory: mobile/ios
+        run: |
+          set -euo pipefail
+          swift test
+
+      - name: Generate Xcode project and run iOS Simulator tests
+        working-directory: mobile/ios
+        run: |
+          set -euo pipefail
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen generate
+
+          SIM_ID="$(xcrun simctl list devices available | awk -F '[()]' '/iPhone/ {print $2; exit}')"
+          if [ -n "${SIM_ID}" ]; then
+            DEST="platform=iOS Simulator,id=${SIM_ID}"
+          else
+            DEST="generic/platform=iOS Simulator"
+          fi
+
+          if grep -Eq "bundle\.ui-testing|bundle\.unit-test|UITests" project.yml; then
+            xcodebuild -project TonaMobile.xcodeproj \
+              -scheme TonaApp \
+              -destination "${DEST}" \
+              CODE_SIGNING_ALLOWED=NO \
+              test
+          else
+            xcodebuild -project TonaMobile.xcodeproj \
+              -scheme TonaApp \
+              -destination "${DEST}" \
+              CODE_SIGNING_ALLOWED=NO \
+              build
+          fi

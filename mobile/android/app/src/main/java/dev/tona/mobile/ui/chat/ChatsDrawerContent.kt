@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -47,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.tona.mobile.R
 import dev.tona.mobile.data.ChatThread
+import dev.tona.mobile.ui.TestTags
 import dev.tona.mobile.ui.theme.TonaTheme
 
 @Composable
@@ -135,6 +137,7 @@ private fun NewChatButton(onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .testTag(TestTags.DRAWER_NEW_CHAT)
             .height(44.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(colors.subpane)
@@ -193,6 +196,7 @@ private fun ChatThreadRow(thread: ChatThread, selected: Boolean, onClick: () -> 
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .testTag(TestTags.chatThreadRow(thread.id))
             .clip(RoundedCornerShape(8.dp))
             .background(if (selected) colors.activeSoft else colors.sheet)
             .clickable(onClick = onClick)
@@ -208,7 +212,7 @@ private fun ChatThreadRow(thread: ChatThread, selected: Boolean, onClick: () -> 
             overflow = TextOverflow.Ellipsis,
         )
         Text(
-            text = "${thread.updated} · ${thread.messages.size} msg",
+            text = stringResource(R.string.chat_messages_count, thread.updated, thread.messages.size),
             color = colors.muted,
             fontSize = 12.sp,
             maxLines = 1,

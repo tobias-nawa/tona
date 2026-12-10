@@ -9,6 +9,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,16 +20,20 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ArrowDownward
+import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -38,12 +44,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.tona.mobile.R
@@ -51,6 +60,7 @@ import dev.tona.mobile.data.TodoItem
 import dev.tona.mobile.data.TodoViewFilter
 import dev.tona.mobile.data.TonaAppViewModel
 import dev.tona.mobile.data.TonaUiState
+import dev.tona.mobile.ui.TestTags
 import dev.tona.mobile.ui.components.TonaSegmentedControl
 import dev.tona.mobile.ui.theme.TonaTheme
 
@@ -74,6 +84,8 @@ fun TodosScreen(
             state = state,
             onToggle = viewModel::toggleTodo,
             onOpen = viewModel::openTodo,
+            onMove = viewModel::moveTodo,
+            onDelete = viewModel::deleteTodo,
             modifier = Modifier.weight(1f),
         )
     }
@@ -99,7 +111,15 @@ private fun TodosFilterAndQuickAdd(
     onQuickAdd: (String) -> Unit,
 ) {
     val colors = TonaTheme.colors
+    val focusManager = LocalFocusManager.current
     var quickAddText by remember { mutableStateOf("") }
+    val submit: () -> Unit = {
+        if (quickAddText.isNotBlank()) {
+            onQuickAdd(quickAddText)
+            quickAddText = ""
+            focusManager.clearFocus()
+        }
+    }
     Column(
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -122,11 +142,10 @@ private fun TodosFilterAndQuickAdd(
                 .clip(RoundedCornerShape(8.dp))
                 .background(colors.subpane)
                 .border(1.dp, colors.line, RoundedCornerShape(8.dp))
-                .padding(horizontal = 12.dp),
+                .padding(start = 12.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(Icons.Outlined.Add, null, tint = colors.muted, modifier = Modifier.size(18.dp))
             Box(modifier = Modifier.weight(1f)) {
                 if (quickAddText.isEmpty()) {
                     Text(stringResource(R.string.add_task_placeholder), color = colors.faint, fontSize = 15.sp)
@@ -138,16 +157,15 @@ private fun TodosFilterAndQuickAdd(
                     textStyle = TextStyle(color = colors.ink, fontSize = 15.sp),
                     cursorBrush = SolidColor(colors.accent),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(
-                        onDone = {
-                            if (quickAddText.isNotBlank()) {
-                                onQuickAdd(quickAddText)
-                                quickAddText = ""
-                            }
-                        },
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
+                    keyboardActions = KeyboardActions(onDone = { submit() }),
+                    modifier = Modifier.fillMaxWidth().testTag(TestTags.TODO_QUICK_ADD_FIELD),
                 )
+            }
+            IconButton(
+                onClick = submit,
+                modifier = Modifier.size(36.dp).testTag(TestTags.TODO_QUICK_ADD_BUTTON),
+            ) {
+                Icon(Icons.Outlined.Add, stringResource(R.string.add_task_action), tint = colors.accent, modifier = Modifier.size(18.dp))
             }
         }
     }
@@ -158,10 +176,16 @@ private fun TodosGroupedList(
     state: TonaUiState,
     onToggle: (String) -> Unit,
     onOpen: (String) -> Unit,
+    onMove: (String, Boolean) -> Unit,
+    onDelete: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = TonaTheme.colors
-    val groups = remember(state.todos, state.todoView) { groupTodos(state.todos, state.todoView) }
+    val todayLabel = stringResource(R.string.today)
+    val upcomingLabel = stringResource(R.string.upcoming)
+    val groups = remember(state.todos, state.todoView, todayLabel, upcomingLabel) {
+        groupTodos(state.todos, state.todoView, todayLabel, upcomingLabel)
+    }
     LazyColumn(
         modifier = modifier,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
@@ -178,13 +202,18 @@ private fun TodosGroupedList(
                     }
                 }
             }
-            items(items, key = { it.id }) { item ->
+            itemsIndexed(items, key = { _, it -> it.id }) { idx, item ->
                 TodoListRow(
                     item = item,
                     selected = item.id == state.activeTodoId,
                     viewFilter = state.todoView,
+                    canMoveUp = idx > 0,
+                    canMoveDown = idx < items.lastIndex,
                     onToggle = { onToggle(item.id) },
                     onOpen = { onOpen(item.id) },
+                    onMoveUp = { onMove(item.id, true) },
+                    onMoveDown = { onMove(item.id, false) },
+                    onDelete = { onDelete(item.id) },
                 )
                 HorizontalDivider(color = colors.lineSubtle)
             }
@@ -193,39 +222,55 @@ private fun TodosGroupedList(
     }
 }
 
-private fun groupTodos(todos: List<TodoItem>, filter: TodoViewFilter): List<Pair<String?, List<TodoItem>>> =
+private fun groupTodos(
+    todos: List<TodoItem>,
+    filter: TodoViewFilter,
+    todayLabel: String,
+    upcomingLabel: String,
+): List<Pair<String?, List<TodoItem>>> =
     when (filter) {
         TodoViewFilter.TODAY -> listOf(null to todos.filter { it.bucket == "today" })
         TodoViewFilter.UPCOMING -> {
             val open = todos.filter { !it.done }
             listOf(
-                "Today" to open.filter { it.bucket == "today" },
-                "Upcoming" to open.filter { it.bucket != "today" },
+                todayLabel to open.filter { it.bucket == "today" },
+                upcomingLabel to open.filter { it.bucket != "today" },
             )
         }
         TodoViewFilter.LISTS -> todos.groupBy { it.listName }.entries.map { it.key to it.value }
     }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TodoListRow(
     item: TodoItem,
     selected: Boolean,
     viewFilter: TodoViewFilter,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
     onToggle: () -> Unit,
     onOpen: () -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onDelete: () -> Unit,
 ) {
     val colors = TonaTheme.colors
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .testTag(TestTags.todoRow(item.id))
             .background(if (selected) colors.activeSoft else colors.sheet)
             .clickable(onClick = onOpen)
             .padding(vertical = 10.dp),
         verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(
-            modifier = Modifier.size(28.dp).clip(RoundedCornerShape(6.dp)).clickable(onClick = onToggle),
+            modifier = Modifier
+                .size(28.dp)
+                .testTag(TestTags.todoCheckbox(item.id))
+                .clip(RoundedCornerShape(6.dp))
+                .clickable(onClick = onToggle),
             contentAlignment = Alignment.Center,
         ) {
             Box(
@@ -247,14 +292,37 @@ private fun TodoListRow(
                 fontWeight = FontWeight.Medium,
                 textDecoration = if (item.done) TextDecoration.LineThrough else TextDecoration.None,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 if (item.due.isNotBlank() && !(viewFilter == TodoViewFilter.TODAY && item.due == "Today")) {
-                    Text(item.due, color = colors.muted, fontSize = 12.sp)
+                    Text(item.due, color = colors.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (viewFilter != TodoViewFilter.LISTS && item.listName.isNotBlank()) {
-                    Text(item.listName, color = colors.muted, fontSize = 12.sp)
+                    Text(item.listName, color = colors.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                item.sourceLabel?.let { Text(it, color = colors.accent, fontSize = 12.sp, fontWeight = FontWeight.Medium) }
+                if (item.pendingSync) {
+                    Text(stringResource(R.string.pending_sync_badge), color = colors.accent, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                }
+                item.sourceLabel?.let {
+                    Text(it, color = colors.accent, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (canMoveUp) {
+                IconButton(onClick = onMoveUp, modifier = Modifier.size(28.dp).testTag(TestTags.todoMoveUp(item.id))) {
+                    Icon(Icons.Outlined.ArrowUpward, stringResource(R.string.todo_move_up), tint = colors.muted, modifier = Modifier.size(15.dp))
+                }
+            }
+            if (canMoveDown) {
+                IconButton(onClick = onMoveDown, modifier = Modifier.size(28.dp).testTag(TestTags.todoMoveDown(item.id))) {
+                    Icon(Icons.Outlined.ArrowDownward, stringResource(R.string.todo_move_down), tint = colors.muted, modifier = Modifier.size(15.dp))
+                }
+            }
+            IconButton(onClick = onDelete, modifier = Modifier.size(28.dp).testTag(TestTags.todoDelete(item.id))) {
+                Icon(Icons.Outlined.DeleteOutline, stringResource(R.string.todo_delete), tint = colors.muted, modifier = Modifier.size(15.dp))
             }
         }
     }

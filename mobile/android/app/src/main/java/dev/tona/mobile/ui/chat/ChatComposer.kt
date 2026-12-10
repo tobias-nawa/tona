@@ -31,8 +31,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -40,11 +42,13 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.tona.mobile.R
+import dev.tona.mobile.ui.TestTags
 import dev.tona.mobile.ui.theme.TonaTheme
 
 @Composable
 internal fun ChatComposer(
     value: String,
+    enabled: Boolean = true,
     onValueChange: (String) -> Unit,
     onAttach: () -> Unit,
     onVoice: () -> Unit,
@@ -60,6 +64,7 @@ internal fun ChatComposer(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .alpha(if (enabled) 1f else 0.55f)
                 .clip(RoundedCornerShape(16.dp))
                 .background(colors.sheet)
                 .border(1.dp, colors.lineStrong, RoundedCornerShape(16.dp))
@@ -86,15 +91,20 @@ internal fun ChatComposer(
                 BasicTextField(
                     value = value,
                     onValueChange = onValueChange,
+                    enabled = enabled,
                     singleLine = true,
                     textStyle = TextStyle(color = colors.ink, fontSize = 15.5.sp),
                     cursorBrush = SolidColor(colors.accent),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = { onSend() }),
-                    modifier = Modifier.fillMaxWidth(),
+                    keyboardActions = KeyboardActions(onSend = { if (enabled) onSend() }),
+                    modifier = Modifier.fillMaxWidth().testTag(TestTags.CHAT_INPUT_FIELD),
                 )
             }
-            IconButton(onClick = onVoice, modifier = Modifier.size(36.dp)) {
+            IconButton(
+                onClick = onVoice,
+                enabled = enabled,
+                modifier = Modifier.size(36.dp).testTag(TestTags.CHAT_VOICE_BUTTON),
+            ) {
                 Icon(
                     imageVector = Icons.Outlined.Mic,
                     contentDescription = stringResource(R.string.voice_dictation),
@@ -102,18 +112,20 @@ internal fun ChatComposer(
                     modifier = Modifier.size(20.dp),
                 )
             }
+            val canSend = enabled && value.isNotBlank()
             Box(
                 modifier = Modifier
                     .size(36.dp)
+                    .testTag(TestTags.CHAT_SEND_BUTTON)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(colors.cta)
-                    .clickable(onClick = onSend),
+                    .background(if (canSend) colors.cta else colors.surface)
+                    .clickable(enabled = canSend, onClick = onSend),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Icons.Outlined.ArrowUpward,
                     contentDescription = stringResource(R.string.send),
-                    tint = colors.ctaInk,
+                    tint = if (canSend) colors.ctaInk else colors.faint,
                     modifier = Modifier.size(18.dp),
                 )
             }

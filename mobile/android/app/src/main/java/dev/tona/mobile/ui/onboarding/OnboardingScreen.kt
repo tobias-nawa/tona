@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -51,9 +52,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.tona.mobile.R
 import dev.tona.mobile.data.AppLanguage
-import dev.tona.mobile.data.DemoRepository
 import dev.tona.mobile.data.DiscoveredServer
 import dev.tona.mobile.data.TonaUiState
+import dev.tona.mobile.ui.TestTags
 import dev.tona.mobile.ui.components.TonaAppIconTile
 import dev.tona.mobile.ui.components.TonaSegmentedControl
 import dev.tona.mobile.ui.theme.TonaTheme
@@ -68,8 +69,8 @@ fun OnboardingScreen(
 ) {
     val colors = TonaTheme.colors
     var manualOpen by remember { mutableStateOf(false) }
-    var manualUrl by remember { mutableStateOf("http://192.168.1.50:8667") }
-    val servers = state.discoveredServers.ifEmpty { DemoRepository.demoDiscoveredServers }
+    var manualUrl by remember { mutableStateOf("") }
+    val servers = state.discoveredServers
 
     Box(
         modifier = Modifier
@@ -94,7 +95,9 @@ fun OnboardingScreen(
                 Spacer(Modifier.height(12.dp))
                 OnboardingErrorNotice(it)
             }
-            DiscoveredServersSection(servers = servers, onPairServer = onPairServer)
+            if (servers.isNotEmpty()) {
+                DiscoveredServersSection(servers = servers, onPairServer = onPairServer)
+            }
             if (manualOpen) {
                 Spacer(Modifier.height(12.dp))
                 ManualUrlCard(
@@ -139,9 +142,13 @@ private fun OnboardingHero(
     )
     Spacer(Modifier.height(20.dp))
     TonaSegmentedControl(
-        options = listOf(AppLanguage.EN to "English", AppLanguage.DE to "Deutsch"),
+        options = listOf(
+            AppLanguage.EN to stringResource(R.string.language_english),
+            AppLanguage.DE to stringResource(R.string.language_german),
+        ),
         selected = language,
         onSelect = onSelectLanguage,
+        optionTag = TestTags::settingsLanguage,
     )
     Spacer(Modifier.height(20.dp))
 }
@@ -175,11 +182,10 @@ private fun DiscoveredServersSection(
     Spacer(Modifier.height(24.dp))
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.Start,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(stringResource(R.string.discovered_on_lan), color = colors.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-        Text("_tona._tcp.", color = colors.faint, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
     }
     Spacer(Modifier.height(8.dp))
     HorizontalDivider(color = colors.lineSubtle)
@@ -196,7 +202,7 @@ private fun OnboardingFooter(onToggleManual: () -> Unit, onEnterDemo: () -> Unit
     TextButton(onClick = onToggleManual) {
         Text(stringResource(R.string.enter_server_manually), color = colors.accent, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
     }
-    TextButton(onClick = onEnterDemo) {
+    TextButton(onClick = onEnterDemo, modifier = Modifier.testTag(TestTags.ONBOARDING_DEMO_BUTTON)) {
         Text(stringResource(R.string.try_offline_demo), color = colors.muted, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
     }
 }

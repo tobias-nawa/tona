@@ -106,6 +106,7 @@ private fun TodosTabPane(
                 TodoDetailScreen(
                     item = detail,
                     showBack = false,
+                    hostOnlyDisabled = state.hostOnlyActionsDisabled,
                     viewModel = viewModel,
                     onJumpSource = onJumpSource,
                     modifier = Modifier.weight(1f),
@@ -116,6 +117,7 @@ private fun TodosTabPane(
         TodoDetailScreen(
             item = detail,
             showBack = true,
+            hostOnlyDisabled = state.hostOnlyActionsDisabled,
             viewModel = viewModel,
             onJumpSource = onJumpSource,
             modifier = modifier,
@@ -149,6 +151,7 @@ private fun DocsTabPane(
                     doc = detail,
                     previewBytes = state.docPreviewBytes,
                     showBack = false,
+                    hostOnlyDisabled = state.hostOnlyActionsDisabled,
                     viewModel = viewModel,
                     onOpenZoom = callbacks.onOpenDocZoom,
                     modifier = Modifier.weight(1f),
@@ -160,6 +163,7 @@ private fun DocsTabPane(
             doc = detail,
             previewBytes = state.docPreviewBytes,
             showBack = true,
+            hostOnlyDisabled = state.hostOnlyActionsDisabled,
             viewModel = viewModel,
             onOpenZoom = callbacks.onOpenDocZoom,
             modifier = modifier,

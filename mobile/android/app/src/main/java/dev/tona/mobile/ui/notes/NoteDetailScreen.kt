@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -47,6 +48,8 @@ import androidx.compose.ui.unit.sp
 import dev.tona.mobile.R
 import dev.tona.mobile.data.NoteItem
 import dev.tona.mobile.data.TonaAppViewModel
+import dev.tona.mobile.ui.TestTags
+import dev.tona.mobile.ui.components.MarkdownBody
 import dev.tona.mobile.ui.theme.TonaTheme
 import kotlin.math.roundToInt
 
@@ -66,6 +69,7 @@ fun NoteDetailScreen(
     var draftBody by remember(note.id, versionIdx, currentVersion?.body) {
         mutableStateOf(currentVersion?.body.orEmpty())
     }
+    var editBaselineBody by remember(note.id) { mutableStateOf("") }
     LaunchedEffect(currentVersion?.body) {
         if (!editing) draftBody = currentVersion?.body.orEmpty()
     }
@@ -78,8 +82,15 @@ fun NoteDetailScreen(
             onBack = { viewModel.openNote(null) },
             onToggleHistory = { showHistory = !showHistory },
             onToggleEdit = {
-                if (editing) viewModel.saveNoteBody(note.id, versionIdx, draftBody)
-                editing = !editing
+                if (editing) {
+                    editing = false
+                    if (draftBody != editBaselineBody) {
+                        viewModel.saveNoteBody(note.id, versionIdx, draftBody)
+                    }
+                } else {
+                    editBaselineBody = draftBody
+                    editing = true
+                }
             },
         )
         HorizontalDivider(color = colors.lineSubtle)
@@ -94,6 +105,8 @@ fun NoteDetailScreen(
         }
         NoteBodyPane(
             title = note.title,
+            pendingSync = note.pendingSync,
+            noteId = note.id,
             body = draftBody,
             editing = editing,
             onBodyChange = { draftBody = it },
@@ -128,7 +141,7 @@ private fun NoteDetailTopBar(
             TextButton(onClick = onToggleHistory) {
                 Text(stringResource(R.string.version_history), color = if (showHistory) colors.accent else colors.inkSoft)
             }
-            TextButton(onClick = onToggleEdit) {
+            TextButton(onClick = onToggleEdit, modifier = Modifier.testTag(TestTags.NOTE_EDIT_BUTTON)) {
                 Text(stringResource(if (editing) R.string.done else R.string.edit), color = colors.accent, fontWeight = FontWeight.SemiBold)
             }
         }
@@ -161,6 +174,8 @@ private fun NoteVersionBar(
 @Composable
 private fun NoteBodyPane(
     title: String,
+    pendingSync: Boolean,
+    noteId: String,
     body: String,
     editing: Boolean,
     onBodyChange: (String) -> Unit,
@@ -171,7 +186,18 @@ private fun NoteBodyPane(
         modifier = modifier.verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text(title, color = colors.ink, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.4).sp)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(title, color = colors.ink, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.4).sp)
+            if (pendingSync) {
+                Text(
+                    text = stringResource(R.string.pending_sync_badge),
+                    color = colors.accent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.testTag(TestTags.notePendingBadge(noteId)),
+                )
+            }
+        }
         if (editing) {
             BasicTextField(
                 value = body,
@@ -180,13 +206,14 @@ private fun NoteBodyPane(
                 cursorBrush = SolidColor(colors.accent),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .testTag(TestTags.NOTE_BODY_EDITOR)
                     .clip(RoundedCornerShape(8.dp))
                     .background(colors.subpane)
                     .border(1.dp, colors.lineStrong, RoundedCornerShape(8.dp))
                     .padding(12.dp),
             )
         } else {
-            Text(body, color = colors.inkBody, fontSize = 14.5.sp, lineHeight = 24.sp)
+            MarkdownBody(markdown = body)
         }
     }
 }

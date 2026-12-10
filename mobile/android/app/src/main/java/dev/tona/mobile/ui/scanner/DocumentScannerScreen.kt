@@ -78,9 +78,9 @@ fun DocumentScannerScreen(
         modifier = Modifier.fillMaxSize().background(DOC_BG).statusBarsPadding().navigationBarsPadding(),
     ) {
         val pill = if (capturedBytes == null) {
-            "CameraX · ${stringResource(R.string.scan)}"
+            stringResource(R.string.scanner_pill_capture, stringResource(R.string.scan))
         } else {
-            "CameraX · ${stringResource(R.string.scanner_cropped)}"
+            stringResource(R.string.scanner_pill_review, stringResource(R.string.scanner_cropped))
         }
         ScannerTopBar(pillText = pill, onCancel = onCancel)
         DocumentViewfinder(
@@ -205,7 +205,7 @@ private fun ReviewControlBar(onRetake: () -> Unit, onSave: () -> Unit) {
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(stringResource(R.string.scanner_auto_file), color = DOC_MUTED, fontSize = 13.sp)
-            Text("Cloud / AWS", color = DOC_STEEL, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.scanner_default_folder), color = DOC_STEEL, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedButton(onClick = onRetake, modifier = Modifier.weight(1f).height(44.dp), shape = RoundedCornerShape(8.dp)) {
