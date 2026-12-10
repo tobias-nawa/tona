@@ -40,7 +40,6 @@ Backend developer rules: `engine/backends/metal/AGENTS.md`.
 Requirements:
 
 - macOS 15 or newer on Apple silicon (Metal Shading Language 3.2); Xcode or Command Line Tools, CMake 3.28+, Ninja, just
-- `brew install libomp` (`engine/macos_openmp.cmake` looks under `$HOMEBREW_PREFIX/opt/libomp`)
 - `brew install openssl@3` and `-DOPENSSL_ROOT_DIR=$(brew --prefix openssl@3)` (`openssl@4` breaks `httplib.h` under `-Werror`)
 
 ```sh

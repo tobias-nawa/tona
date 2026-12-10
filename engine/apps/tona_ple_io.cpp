@@ -2,8 +2,6 @@
 // SPDX-License-Identifier: MIT
 // Random PLE row reads: mmap (6 threads) against O_DIRECT through io_uring.
 // Usage: tona-ple-io <gguf> [rows] [depth]
-#include <omp.h>
-
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -14,6 +12,7 @@
 
 #include "base/io/uring.h"
 #include "base/tona_args.h"
+#include "cpu/team_pool.h"
 #include "gguf/gguf.h"
 
 namespace {
@@ -41,9 +40,9 @@ int run(int argc, char** argv) {
         return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     };
     auto by_mmap = [&](const std::vector<int64_t>& rows) {
-#pragma omp parallel for schedule(static) num_threads(6)
-        for (int64_t i = 0; i < (int64_t)n; i++)
-            std::memcpy(&ref[(size_t)i * rb], t->data + (uint64_t)rows[(size_t)i] * rb, rb);
+        tona::cpu::parallel_for(
+            static_cast<int64_t>(n),
+            [&](int64_t i) { std::memcpy(&ref[(size_t)i * rb], t->data + (uint64_t)rows[(size_t)i] * rb, rb); }, 6);
     };
     for (int rep = 0; rep < 3; rep++) {
         double ms[6];

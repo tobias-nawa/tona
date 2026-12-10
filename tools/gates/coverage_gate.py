@@ -94,6 +94,9 @@ def measure_cpp(out: Path, jobs: int) -> Path:
     cmd = ["gcovr", "--root", ".", "--object-directory", str(build), "--filter", CPP_FILTER]
     for ex in CPP_EXCLUDES:
         cmd += ["--exclude", ex]
+    # TeamPool replaces OpenMP outlining in ref_ops::matvec, exposing the inner dot loop to gcov
+    # (> 2^32 genuine iterations across 184 unit tests at -O0); keep NegativeHitsError strict.
+    cmd += ["--gcov-suspicious-hits-threshold=100000000000"]
     cmd += ["--exclude-throw-branches", "--exclude-unreachable-branches", "--cobertura", str(xml)]
     cmd += ["--html-details", str(out / "cpp" / "index.html"), "--json-summary", str(out / "cpp-summary.json")]
     (out / "cpp").mkdir(parents=True, exist_ok=True)

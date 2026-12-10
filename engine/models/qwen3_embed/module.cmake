@@ -9,7 +9,7 @@ add_library(tona_qwen3_embed
     ${CMAKE_CURRENT_LIST_DIR}/cpu.cpp
     ${CMAKE_CURRENT_LIST_DIR}/service.cpp)
 target_include_directories(tona_qwen3_embed PUBLIC ${PROJECT_SOURCE_DIR})
-target_link_libraries(tona_qwen3_embed PUBLIC tona_cpu tona_model OpenMP::OpenMP_CXX)
+target_link_libraries(tona_qwen3_embed PUBLIC tona_cpu tona_model)
 if(NOT MSVC)
     # The CUDA kernels reproduce this arithmetic bit for bit (explicit fma only)
     set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/q8.cpp ${CMAKE_CURRENT_LIST_DIR}/cpu.cpp PROPERTIES

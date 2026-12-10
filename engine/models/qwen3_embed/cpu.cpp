@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstring>
 
+#include "cpu/team_pool.h"
 #include "gguf/quant.h"
 #include "models/qwen3_embed/embedder.h"
 #include "models/qwen3_embed/q8.h"
@@ -43,8 +44,7 @@ void attention(const Dims& dm, const float* q, const float* k, const float* v, i
     const int64_t hd = dm.head_dim, group = dm.n_head / dm.n_head_kv;
     const int64_t qd = dm.q_dim(), kd = dm.kv_dim();
     const float scale = 1.0f / std::sqrt((float)hd);
-#pragma omp parallel for schedule(dynamic)
-    for (int64_t i = 0; i < t * (int64_t)dm.n_head; i++) {
+    cpu::parallel_for_dynamic(t * (int64_t)dm.n_head, 1, [&](int64_t i) {
         const int64_t p = i / dm.n_head;
         const int64_t h = i % dm.n_head, kvh = h / group;
         const float* qv = q + p * qd + h * hd;
@@ -65,7 +65,7 @@ void attention(const Dims& dm, const float* q, const float* k, const float* v, i
             const float w = s[(size_t)j] / sum, *vv = v + j * kd + kvh * hd;
             for (int64_t c = 0; c < hd; c++) o[c] += w * vv[c];
         }
-    }
+    });
 }
 
 class CpuEmbedder final : public Embedder {

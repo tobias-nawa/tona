@@ -9,6 +9,7 @@
 #include <string>
 
 #include "base/nan_guard.h"
+#include "cpu/team_pool.h"
 #include "gguf/quant.h"
 #include "models/binder.h"
 #include "models/ref/ref_ops.h"
@@ -35,11 +36,11 @@ void matmul(const TensorInfo& w, const float* X, float* Y, int nb, const float* 
     const int64_t in = (int64_t)w.dims[0], out = (int64_t)w.dims[1];
     const GgmlTypeInfo* ti = ggml_type_info(w.type);
     const int64_t row_bytes = in / ti->block_elems * ti->block_bytes;
-#pragma omp parallel
-    {
-        std::vector<float> row(in);
-#pragma omp for schedule(static)
-        for (int64_t o = 0; o < out; o++) {
+    if (out <= 0) return;
+    const int nt = static_cast<int>(std::min<int64_t>(cpu::default_threads(), out));
+    cpu::TeamPool::instance().run(nt, [&](cpu::Team& team) {
+        std::vector<float> row(static_cast<size_t>(in));
+        team.blocks(out, [&](int64_t o) {
             dequantize_row(w.type, w.data + o * row_bytes, row.data(), in);
             for (int b = 0; b < nb; b++) {
                 double acc = 0;
@@ -48,8 +49,8 @@ void matmul(const TensorInfo& w, const float* X, float* Y, int nb, const float* 
                 const float v = (float)acc;
                 Y[(int64_t)b * out + o] = scale ? v * *scale : v;
             }
-        }
-    }
+        });
+    });
 }
 
 // A NaN logit breaks the order of the selector's list, which must hold top_k_ valid entries: the row without NaN (a
@@ -280,31 +281,27 @@ std::vector<float> DFlash::attend(const Layer& L, const std::vector<float>& q, c
     const AttnIn in{L, q, k, v, pos, n};
     const bool has_sinks = !L.attn_sinks.empty();
     std::vector<float> o((size_t)(n * qd));
-#ifdef _MSC_VER
-#pragma omp parallel for schedule(static)
-#else
-#pragma omp parallel for collapse(2) schedule(static)
-#endif
-    for (int t = 0; t < n; t++)
-        for (int64_t hh = 0; hh < n_head_; hh++) {
-            std::vector<double> s;
-            std::vector<const float*> vs;
-            gather_scores(in, t, hh, s, vs);
-            double mx = *std::max_element(s.begin(), s.end());
-            double sum = 0;
-            if (has_sinks) {
-                const double sk = (double)L.attn_sinks[(size_t)hh];
-                mx = std::max(mx, sk);
-                sum = std::exp(sk - mx);
-            }
-            for (auto& e : s) sum += (e = std::exp(e - mx));
-            float* oh = o.data() + t * qd + hh * hd_;
-            for (int64_t i = 0; i < hd_; i++) {
-                double acc = 0;
-                for (size_t c = 0; c < s.size(); c++) acc += s[c] * vs[c][i];
-                oh[i] = (float)(acc / sum);
-            }
+    cpu::parallel_for(static_cast<int64_t>(n) * n_head_, [&](int64_t idx) {
+        const int t = static_cast<int>(idx / n_head_);
+        const int64_t hh = idx % n_head_;
+        std::vector<double> s;
+        std::vector<const float*> vs;
+        gather_scores(in, t, hh, s, vs);
+        double mx = *std::max_element(s.begin(), s.end());
+        double sum = 0;
+        if (has_sinks) {
+            const double sk = (double)L.attn_sinks[(size_t)hh];
+            mx = std::max(mx, sk);
+            sum = std::exp(sk - mx);
         }
+        for (auto& e : s) sum += (e = std::exp(e - mx));
+        float* oh = o.data() + t * qd + hh * hd_;
+        for (int64_t i = 0; i < hd_; i++) {
+            double acc = 0;
+            for (size_t c = 0; c < s.size(); c++) acc += s[c] * vs[c][i];
+            oh[i] = (float)(acc / sum);
+        }
+    });
     return o;
 }
 
