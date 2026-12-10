@@ -134,11 +134,16 @@ class LiveServerWireIntegrationTest {
             assertNotNull("Expected a new fractional sort_key.", reorderedKey)
             assertNotEquals("Expected reorder sort_key to differ from initial key.", created.sortKey, reorderedKey)
             engine.saveNote(
-                noteId = "LiveAndroidNote",
-                path = "LiveAndroidNote",
-                title = "Live Android Note",
+                note = NoteItem(
+                    id = "LiveAndroidNote",
+                    path = "LiveAndroidNote",
+                    title = "Live Android Note",
+                    updated = "Today",
+                    rev = "",
+                    syncRev = 0L,
+                    versions = emptyList(),
+                ),
                 body = "# Live Android Note\nSynced over localhost wire.",
-                baseRev = "0",
                 versionIndex = 0,
             )
 
@@ -326,7 +331,7 @@ class LiveServerWireIntegrationTest {
             return response
         }
 
-        override suspend fun pullSync(since: Long): SyncDeltaResponse = delegate.pullSync(since)
+        override suspend fun pullSync(since: Long, epoch: String): SyncDeltaResponse = delegate.pullSync(since, epoch)
 
         override suspend fun uploadDocument(filename: String, bytes: ByteArray): DocumentItem =
             delegate.uploadDocument(filename, bytes)

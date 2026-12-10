@@ -81,10 +81,17 @@ internal object TonaRemoteActions {
         syncEngine: SyncEngine,
         state: MutableStateFlow<TonaUiState>,
     ): TonaClient? {
+        val wasOfflineDemo = state.value.offlineDemo
+        val previousBaseUrl = state.value.server.baseUrl.trimEnd('/')
         state.update { it.copy(isBusy = true, errorMessage = null, authRevoked = false) }
         val result = pairWithHost(config.info, config.displayName, config.qrHint, store, state)
         return result.fold(
             onSuccess = { (candidate, session) ->
+                val nextBaseUrl = config.info.baseUrl.trimEnd('/')
+                val resetWorkspace = wasOfflineDemo || (previousBaseUrl.isNotEmpty() && previousBaseUrl != nextBaseUrl)
+                if (resetWorkspace) {
+                    syncEngine.clearLocalWorkspace()
+                }
                 syncEngine.attachTransport(candidate)
                 val persisted = store.saveSessionAsync(session)
                 val banner = if (persisted) {
@@ -92,14 +99,21 @@ internal object TonaRemoteActions {
                 } else {
                     config.keystoreNotice
                 }
-                state.update {
-                    it.copy(
+                state.update { cur ->
+                    cur.copy(
                         isInitializing = false,
                         isBusy = false,
                         showOnboarding = false,
                         offlineDemo = false,
                         activeTab = MainTab.CHAT,
                         server = ServerProfile(session.serverName, config.info.baseUrl, config.info.hostLabel, config.info.transport),
+                        chats = if (resetWorkspace) emptyList() else cur.chats,
+                        activeChatId = if (resetWorkspace) null else cur.activeChatId,
+                        todos = if (resetWorkspace) emptyList() else cur.todos,
+                        documents = if (resetWorkspace) emptyList() else cur.documents,
+                        pendingUploads = if (resetWorkspace) emptyList() else cur.pendingUploads,
+                        notes = if (resetWorkspace) emptyList() else cur.notes,
+                        searchHits = if (resetWorkspace) emptyList() else cur.searchHits,
                         statusBanner = banner,
                     )
                 }
@@ -286,6 +300,57 @@ internal object TonaRemoteActions {
                 statusBanner = banner,
             )
         }
+    }
+
+    suspend fun loadNoteDetailAndCache(
+        activeClient: TonaClient,
+        syncEngine: SyncEngine,
+        note: NoteItem,
+        state: MutableStateFlow<TonaUiState>,
+    ) {
+        suspendRunCatching { activeClient.loadNoteDetail(note) }.onSuccess { loaded ->
+            syncEngine.updateCachedNote(loaded)
+            state.update { cur -> cur.copy(notes = cur.notes.map { if (it.id == loaded.id) loaded else it }) }
+        }
+    }
+
+    suspend fun loadNoteVersionBody(
+        activeClient: TonaClient,
+        note: NoteItem,
+        versionId: String,
+        state: MutableStateFlow<TonaUiState>,
+    ) {
+        suspendRunCatching { activeClient.loadNoteVersion(note.path, versionId) }.onSuccess { body ->
+            state.update { cur ->
+                val updated = cur.notes.map { n ->
+                    if (n.id != note.id) n else n.copy(
+                        versions = n.versions.map { v ->
+                            if (v.id == versionId) v.copy(body = body, loaded = true) else v
+                        },
+                    )
+                }
+                cur.copy(notes = updated)
+            }
+        }
+    }
+
+    fun mergeSnapshotIntoUiState(
+        cur: TonaUiState,
+        snap: dev.tona.mobile.sync.WorkspaceSnapshot,
+        syncEngine: SyncEngine,
+    ): TonaUiState {
+        val authoritative = snap.syncCursor > 0L || snap.lastSyncEpochMs > 0L
+        val todos = syncEngine.visibleTodos()
+        val notes = syncEngine.visibleNotes()
+        val docs = syncEngine.visibleDocuments()
+        val chats = syncEngine.visibleChats()
+        return cur.copy(
+            todos = if (authoritative || todos.isNotEmpty() || snap.todos.isNotEmpty()) todos else cur.todos,
+            notes = if (authoritative || notes.isNotEmpty() || snap.notes.isNotEmpty()) notes else cur.notes,
+            documents = if (authoritative || docs.isNotEmpty() || snap.documents.isNotEmpty()) docs else cur.documents,
+            chats = if (authoritative) chats else cur.chats,
+            pendingUploads = snap.pendingUploads,
+        )
     }
 
     fun applySeededWorkspace(

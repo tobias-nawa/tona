@@ -58,6 +58,7 @@ import dev.tona.mobile.data.ShareBatchUploader
 import dev.tona.mobile.data.ShareUriValidator
 import dev.tona.mobile.data.StoredSession
 import dev.tona.mobile.data.TonaClient
+import dev.tona.mobile.data.suspendRunCatching
 import dev.tona.mobile.sync.SyncEngine
 import dev.tona.mobile.ui.components.TonaAppIconTile
 import dev.tona.mobile.ui.theme.TonaAppTheme
@@ -173,7 +174,7 @@ class ShareReceiverActivity : AppCompatActivity() {
 
     private suspend fun queueItemsOffline(syncEngine: SyncEngine, items: List<PendingShareItem>) {
         for (item in items) {
-            runCatching {
+            suspendRunCatching {
                 syncEngine.queueUploadFile(
                     filename = item.filename,
                     mimeType = item.mimeType,

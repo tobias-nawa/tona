@@ -58,8 +58,8 @@ internal object SyncMutations {
         return cur.copy(
             todos = SyncMerge.mergeTodos(cur.todos, remoteTodos, pendingTodoIds),
             notes = SyncMerge.mergeNotes(cur.notes, notes.map { CachedNote.fromNoteItem(it, now) }, pendingNotePaths),
-            documents = SyncMerge.mergeById(cur.documents, documents.map { CachedDocument.fromDocumentItem(it) }) { it.id },
-            chats = SyncMerge.mergeById(cur.chats, chats.map { CachedChat.fromChatThread(it) }) { it.id },
+            documents = SyncMerge.mergeById(cur.documents, documents.map { CachedDocument.fromDocumentItem(it) }, { it.id }, { it.deleted }),
+            chats = SyncMerge.mergeById(cur.chats, chats.map { CachedChat.fromChatThread(it) }, { it.id }, { it.deleted }),
         )
     }
 
@@ -72,21 +72,22 @@ internal object SyncMutations {
         now: Long,
     ): Pair<WorkspaceSnapshot, TodoItem> {
         val id = UuidV7.generate(now)
+        val normalizedBucket = SyncMerge.normalizeDueBucket(bucket)
         val firstKey = cur.todos.filter { it.deletedAt == null }.minOfOrNull { it.sortKey }
         val sortKey = FractionalIndex.between(null, firstKey)
         val clocks = mapOf(
             "title" to now,
             "done" to now,
-            "bucket" to now,
-            "due" to now,
+            "due_date" to now,
             "list_name" to now,
             "sort_key" to now,
+            "subtasks" to now,
         )
         val todo = CachedTodo(
             id = id,
             title = title,
             done = false,
-            bucket = bucket,
+            bucket = normalizedBucket,
             due = due,
             listName = listName,
             sortKey = sortKey,
@@ -105,16 +106,16 @@ internal object SyncMutations {
 
     fun patchTodo(cur: WorkspaceSnapshot, item: TodoItem, now: Long): Pair<WorkspaceSnapshot, TodoItem> {
         val existing = cur.todos.firstOrNull { it.id == item.id }
+        val normalizedBucket = SyncMerge.normalizeDueBucket(item.bucket)
         val clocks = (existing?.fieldClocks ?: item.fieldClocks).toMutableMap()
         if (existing == null || existing.title != item.title) clocks["title"] = now
         if (existing == null || existing.done != item.done) clocks["done"] = now
-        if (existing == null || existing.due != item.due) clocks["due"] = now
+        if (existing == null || existing.due != item.due || existing.bucket != normalizedBucket) clocks["due_date"] = now
         if (existing == null || existing.listName != item.listName) clocks["list_name"] = now
-        if (existing == null || existing.bucket != item.bucket) clocks["bucket"] = now
         if (existing == null || existing.steps.map { it.text to it.done } != item.steps.map { it.text to it.done }) {
-            clocks["steps"] = now
+            clocks["subtasks"] = now
         }
-        val cached = CachedTodo.fromTodoItem(item).copy(
+        val cached = CachedTodo.fromTodoItem(item.copy(bucket = normalizedBucket)).copy(
             sortKey = existing?.sortKey ?: item.sortKey,
             fieldClocks = clocks,
         )
@@ -134,47 +135,57 @@ internal object SyncMutations {
 
     fun saveNote(
         cur: WorkspaceSnapshot,
-        noteId: String,
-        path: String,
-        title: String,
+        note: NoteItem,
         body: String,
-        baseRev: String,
         versionIndex: Int,
         now: Long,
     ): WorkspaceSnapshot {
+        val existing = cur.notes.firstOrNull { it.id == note.id || it.path == note.path }
+        val resolvedSyncRev = if (note.syncRev > 0L) note.syncRev else (existing?.syncRev ?: 0L)
+        val resolvedContentRev = note.rev.ifBlank { existing?.contentRev.orEmpty() }
         val op = SyncOperation(
             opId = UuidV7.generate(now),
             kind = SyncOpKind.NOTE_SAVE,
-            entityId = path,
+            entityId = note.path,
             timestampMs = now,
-            baseRev = baseRev.toLongOrNull() ?: 0L,
+            baseRev = resolvedSyncRev,
             payload = buildJsonObject {
-                put("path", path)
+                put("path", note.path)
                 put("text", body)
+                if (resolvedContentRev.isNotBlank()) put("content_rev", resolvedContentRev)
             },
         )
-        val nextNotes = cur.notes.map { note ->
-            if (note.id != noteId && note.path != path) {
-                note
+        val nextNotes = cur.notes.map { cached ->
+            if (cached.id != note.id && cached.path != note.path) {
+                cached
             } else {
-                val versions = if (note.versions.isEmpty()) {
+                val versions = if (cached.versions.isEmpty()) {
                     listOf(CachedNoteVersion("current", CachedNote.LABEL_CURRENT, body))
                 } else {
-                    note.versions.mapIndexed { idx, v -> if (idx == versionIndex) v.copy(body = body) else v }
+                    cached.versions.mapIndexed { idx, v -> if (idx == versionIndex) v.copy(body = body) else v }
                 }
-                note.copy(content = body, updatedAt = now, updatedLabel = CachedNote.LABEL_JUST_NOW, versions = versions)
+                cached.copy(
+                    content = body,
+                    syncRev = resolvedSyncRev,
+                    contentRev = resolvedContentRev,
+                    updatedAt = now,
+                    updatedLabel = CachedNote.LABEL_JUST_NOW,
+                    versions = versions,
+                    deleted = false,
+                )
             }
         }
-        val finalNotes = if (nextNotes.any { it.id == noteId || it.path == path }) {
+        val finalNotes = if (nextNotes.any { it.id == note.id || it.path == note.path }) {
             nextNotes
         } else {
             listOf(
                 CachedNote(
-                    id = noteId,
-                    path = path,
-                    title = title,
+                    id = note.id,
+                    path = note.path,
+                    title = note.title,
                     content = body,
-                    rev = baseRev,
+                    syncRev = resolvedSyncRev,
+                    contentRev = resolvedContentRev,
                     updatedAt = now,
                     updatedLabel = CachedNote.LABEL_JUST_NOW,
                     versions = listOf(CachedNoteVersion("current", CachedNote.LABEL_CURRENT, body)),
@@ -183,4 +194,90 @@ internal object SyncMutations {
         }
         return cur.copy(notes = finalNotes, outbox = cur.outbox + op)
     }
+
+    internal data class PushBatchOutcome(
+        val snapshot: WorkspaceSnapshot,
+        val settledIds: Set<String>,
+        val conflicts: List<String>,
+        val rejectedNotices: List<String>,
+    )
+
+    fun applyPushBatch(
+        cur: WorkspaceSnapshot,
+        batch: List<SyncOperation>,
+        resp: SyncPushResponse,
+        now: Long,
+    ): PushBatchOutcome {
+        val opById = batch.associateBy { it.opId }
+        val settledIds = resp.results.filter { it.status in SETTLED_STATUSES }.map { it.opId }.toSet()
+        val conflicts = resp.results.mapNotNull { it.conflictCopyPath?.takeIf { p -> p.isNotBlank() } }
+        val acceptedNoteRevs = LinkedHashMap<String, Long>()
+        val newlyQuarantined = mutableListOf<QuarantinedSyncOp>()
+        for (res in resp.results) {
+            val op = opById[res.opId] ?: continue
+            if (op.kind == SyncOpKind.NOTE_SAVE && res.status in ACCEPTED_STATUSES && res.rev > 0L) {
+                acceptedNoteRevs[op.entityId] = res.rev
+            } else if (res.status == STATUS_REJECTED) {
+                newlyQuarantined.add(
+                    QuarantinedSyncOp(
+                        opId = op.opId,
+                        kind = op.kind,
+                        entityId = op.entityId,
+                        error = res.error.orEmpty(),
+                        quarantinedAtMs = now,
+                    ),
+                )
+            }
+        }
+        val updatedNotes = if (acceptedNoteRevs.isEmpty()) {
+            cur.notes
+        } else {
+            cur.notes.map { n ->
+                val newRev = acceptedNoteRevs[n.path] ?: acceptedNoteRevs[n.id]
+                if (newRev != null) n.copy(syncRev = newRev) else n
+            }
+        }
+        val quarantined = (cur.quarantinedOps + newlyQuarantined).takeLast(MAX_QUARANTINED_OPS)
+        val notices = newlyQuarantined.map { q ->
+            val reason = q.error.ifBlank { "rejected" }
+            "${q.kind} (${q.entityId}): $reason"
+        }
+        val next = cur.copy(
+            notes = updatedNotes,
+            outbox = cur.outbox.filterNot { it.opId in settledIds },
+            quarantinedOps = quarantined,
+            syncCursor = maxOf(cur.syncCursor, resp.serverCursor),
+        )
+        return PushBatchOutcome(next, settledIds, conflicts, notices)
+    }
+
+    fun applyDelta(cur: WorkspaceSnapshot, delta: SyncDeltaResponse): WorkspaceSnapshot {
+        val pendingTodoIds = cur.outbox.filter { it.kind.startsWith("todo.") }.map { it.entityId }.toSet()
+        val pendingNotePaths = cur.outbox.filter { it.kind == SyncOpKind.NOTE_SAVE }.map { it.entityId }.toSet()
+        if (delta.reset) {
+            val pendingTodos = cur.todos.filter { it.id in pendingTodoIds }
+            val pendingNotes = cur.notes.filter { it.path in pendingNotePaths || it.id in pendingNotePaths }
+            return cur.copy(
+                syncCursor = delta.cursor,
+                syncEpoch = delta.epoch,
+                todos = SyncMerge.mergeTodos(pendingTodos, delta.todos, pendingTodoIds),
+                notes = SyncMerge.mergeNotes(pendingNotes, delta.notes, pendingNotePaths),
+                documents = delta.documents.filterNot { it.deleted },
+                chats = delta.chats.filterNot { it.deleted },
+            )
+        }
+        return cur.copy(
+            syncCursor = maxOf(cur.syncCursor, delta.cursor),
+            syncEpoch = delta.epoch.ifBlank { cur.syncEpoch },
+            todos = SyncMerge.mergeTodos(cur.todos, delta.todos, pendingTodoIds),
+            notes = SyncMerge.mergeNotes(cur.notes, delta.notes, pendingNotePaths),
+            documents = SyncMerge.mergeById(cur.documents, delta.documents, { it.id }, { it.deleted }),
+            chats = SyncMerge.mergeById(cur.chats, delta.chats, { it.id }, { it.deleted }),
+        )
+    }
+
+    private const val STATUS_REJECTED = "rejected"
+    private val ACCEPTED_STATUSES = setOf("applied", "duplicate", "ok")
+    private val SETTLED_STATUSES = setOf("applied", "duplicate", "ok", "conflict_copy", STATUS_REJECTED)
+    private const val MAX_QUARANTINED_OPS = 50
 }

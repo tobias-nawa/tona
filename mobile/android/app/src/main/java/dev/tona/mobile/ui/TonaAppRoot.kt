@@ -219,6 +219,13 @@ private fun AdaptiveMainShell(
         snackbarHostState.showSnackbar(msg)
         viewModel.clearBanner()
     }
+    val rejectedNotice = state.syncStatus.rejectedNotices.firstOrNull()
+    val rejectedText = rejectedNotice?.let { stringResource(R.string.sync_rejected_op_notice, it) }
+    LaunchedEffect(rejectedText) {
+        val msg = rejectedText ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg)
+        viewModel.dismissRejectedNotices()
+    }
 
     ModalNavigationDrawer(
         drawerState = drawerState,

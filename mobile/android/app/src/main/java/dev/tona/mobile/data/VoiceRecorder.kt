@@ -10,26 +10,26 @@ import android.media.MediaRecorder
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.min
 import kotlin.math.sqrt
 
 class VoiceRecorder(
     private val maxPcmBytes: Int = MAX_PCM_BYTES,
 ) {
+    private val lifecycleLock = Any()
     private var audioRecord: AudioRecord? = null
     private var captureThread: Thread? = null
+    private var activeStopFlag: AtomicBoolean? = null
     private val pcmStream = ByteArrayOutputStream()
-
-    @Volatile
-    private var recording = false
 
     @SuppressLint("MissingPermission")
     fun start(
         onAmplitude: (Float) -> Unit,
         onError: (Int) -> Unit = {},
         onMaxDurationReached: () -> Unit = {},
-    ): Boolean {
-        if (recording) return true
+    ): Boolean = synchronized(lifecycleLock) {
+        if (activeStopFlag?.get() == false) return true
         val minBuf = AudioRecord.getMinBufferSize(
             SAMPLE_RATE,
             AudioFormat.CHANNEL_IN_MONO,
@@ -48,8 +48,9 @@ class VoiceRecorder(
             return false
         }
         synchronized(pcmStream) { pcmStream.reset() }
+        val stopFlag = AtomicBoolean(false)
         audioRecord = record
-        recording = true
+        activeStopFlag = stopFlag
         record.startRecording()
         val sampleBufSize = (minBuf / 2).coerceAtLeast(256)
         captureThread = Thread({
@@ -59,9 +60,10 @@ class VoiceRecorder(
                 onAmplitude = onAmplitude,
                 onError = onError,
                 onMaxDurationReached = onMaxDurationReached,
+                stopFlag = stopFlag,
             )
         }, "tona-voice-capture").apply { start() }
-        return true
+        true
     }
 
     internal fun runCaptureLoop(
@@ -70,20 +72,26 @@ class VoiceRecorder(
         onAmplitude: (Float) -> Unit,
         onError: (Int) -> Unit = {},
         onMaxDurationReached: () -> Unit = {},
+        stopFlag: AtomicBoolean = AtomicBoolean(false),
     ) {
-        recording = true
         val buf = ShortArray(sampleBufSize.coerceAtLeast(1))
         val byteBuf = ByteArray(buf.size * 2)
         var totalBytes = 0
-        while (recording) {
+        while (!stopFlag.get() && !Thread.currentThread().isInterrupted) {
             val read = readSamples(buf, 0, buf.size)
+            if (stopFlag.get()) return
             if (read < 0) {
-                recording = false
+                stopFlag.set(true)
                 onError(read)
                 return
             }
             if (read == 0) {
-                runCatching { Thread.sleep(10L) }
+                try {
+                    Thread.sleep(10L)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return
+                }
                 continue
             }
             var sumSq = 0.0
@@ -104,36 +112,44 @@ class VoiceRecorder(
             val rms = sqrt(sumSq / read) / 32768.0
             onAmplitude(min(1f, (rms * 4.0).toFloat()))
             if (totalBytes >= maxPcmBytes) {
-                recording = false
+                stopFlag.set(true)
                 onMaxDurationReached()
                 return
             }
         }
     }
 
-    fun stopAndBuildWav(): ByteArray {
-        recording = false
-        runCatching { audioRecord?.stop() }
-        runCatching { captureThread?.join(500) }
-        runCatching { audioRecord?.release() }
-        audioRecord = null
-        captureThread = null
+    fun stopAndBuildWav(): ByteArray = synchronized(lifecycleLock) {
+        stopCaptureLocked(joinTimeoutMs = 500L)
         val pcm = synchronized(pcmStream) {
             val bytes = pcmStream.toByteArray()
             pcmStream.reset()
             bytes
         }
-        return encodeWav(pcm)
+        encodeWav(pcm)
     }
 
-    fun cancel() {
-        recording = false
-        runCatching { audioRecord?.stop() }
-        runCatching { captureThread?.join(300) }
-        runCatching { audioRecord?.release() }
-        audioRecord = null
-        captureThread = null
+    fun cancel() = synchronized(lifecycleLock) {
+        stopCaptureLocked(joinTimeoutMs = 300L)
         synchronized(pcmStream) { pcmStream.reset() }
+    }
+
+    internal fun attachTestSession(stopFlag: AtomicBoolean, thread: Thread) = synchronized(lifecycleLock) {
+        activeStopFlag = stopFlag
+        captureThread = thread
+    }
+
+    private fun stopCaptureLocked(joinTimeoutMs: Long) {
+        activeStopFlag?.set(true)
+        activeStopFlag = null
+        val record = audioRecord
+        audioRecord = null
+        val thread = captureThread
+        captureThread = null
+        runCatching { record?.stop() }
+        thread?.interrupt()
+        runCatching { thread?.join(joinTimeoutMs) }
+        runCatching { record?.release() }
     }
 
     companion object {

@@ -10,12 +10,71 @@ import android.os.Build
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
-import java.util.Collections
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 
 object NsdDiscovery {
     const val SERVICE_TYPE = "_tona._tcp."
+
+    internal class CallbackRegistry<T : Any> {
+        private val activeCallbacks = LinkedHashSet<T>()
+        private var closed = false
+
+        fun isClosed(): Boolean = synchronized(activeCallbacks) { closed }
+
+        fun register(
+            callback: T,
+            registerAction: () -> Unit,
+            unregisterAction: (T) -> Unit,
+        ): Boolean {
+            val added = synchronized(activeCallbacks) {
+                if (closed) return false
+                activeCallbacks.add(callback)
+                true
+            }
+            if (!added) return false
+            val ok = runCatching(registerAction).isSuccess
+            if (!ok) {
+                synchronized(activeCallbacks) { activeCallbacks.remove(callback) }
+                return false
+            }
+            val closedWhileRegistering = synchronized(activeCallbacks) {
+                if (closed) {
+                    activeCallbacks.remove(callback)
+                    true
+                } else {
+                    false
+                }
+            }
+            if (closedWhileRegistering) {
+                runCatching { unregisterAction(callback) }
+                return false
+            }
+            return true
+        }
+
+        fun remove(callback: T) {
+            synchronized(activeCallbacks) { activeCallbacks.remove(callback) }
+        }
+
+        fun closeAndDrain(
+            stopDiscovery: () -> Unit,
+            unregisterCallback: (T) -> Unit,
+            shutdownExecutor: () -> Unit,
+        ) {
+            runCatching(stopDiscovery)
+            val pending = synchronized(activeCallbacks) {
+                closed = true
+                val copy = activeCallbacks.toList()
+                activeCallbacks.clear()
+                copy
+            }
+            for (cb in pending) {
+                runCatching { unregisterCallback(cb) }
+            }
+            shutdownExecutor()
+        }
+    }
 
     fun discoverServers(context: Context): Flow<List<DiscoveredServer>> = callbackFlow {
         val nsdManager = context.applicationContext.getSystemService(Context.NSD_SERVICE) as? NsdManager
@@ -27,7 +86,7 @@ object NsdDiscovery {
         val executor = Executors.newSingleThreadExecutor()
         val foundLock = Any()
         val found = LinkedHashMap<String, DiscoveredServer>()
-        val activeCallbacks: MutableSet<Any> = Collections.synchronizedSet(LinkedHashSet())
+        val registry = CallbackRegistry<Any>()
 
         fun emitCurrent() {
             val snapshot = synchronized(foundLock) { found.values.toList() }
@@ -38,8 +97,9 @@ object NsdDiscovery {
             override fun onDiscoveryStarted(regType: String) = Unit
 
             override fun onServiceFound(serviceInfo: NsdServiceInfo) {
-                if (!serviceInfo.serviceType.contains("_tona")) return
-                resolveService(nsdManager, serviceInfo, executor, activeCallbacks) { server ->
+                if (registry.isClosed() || !serviceInfo.serviceType.contains("_tona")) return
+                resolveService(nsdManager, serviceInfo, executor, registry) { server ->
+                    if (registry.isClosed()) return@resolveService
                     synchronized(foundLock) {
                         found[server.hostLabel] = server
                     }
@@ -69,23 +129,18 @@ object NsdDiscovery {
         }
 
         awaitClose {
-            unregisterActiveCallbacks(nsdManager, activeCallbacks)
-            runCatching { nsdManager.stopServiceDiscovery(listener) }
-            executor.shutdownNow()
+            registry.closeAndDrain(
+                stopDiscovery = { nsdManager.stopServiceDiscovery(listener) },
+                unregisterCallback = { item -> unregisterCallbackItem(nsdManager, item) },
+                shutdownExecutor = { executor.shutdownNow() },
+            )
         }
     }
 
-    private fun unregisterActiveCallbacks(nsdManager: NsdManager, activeCallbacks: MutableSet<Any>) {
+    private fun unregisterCallbackItem(nsdManager: NsdManager, item: Any) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
-        val pending = synchronized(activeCallbacks) {
-            val copy = activeCallbacks.toList()
-            activeCallbacks.clear()
-            copy
-        }
-        for (item in pending) {
-            val cb = item as? NsdManager.ServiceInfoCallback ?: continue
-            runCatching { nsdManager.unregisterServiceInfoCallback(cb) }
-        }
+        val cb = item as? NsdManager.ServiceInfoCallback ?: return
+        nsdManager.unregisterServiceInfoCallback(cb)
     }
 
     @Suppress("DEPRECATION")
@@ -93,13 +148,13 @@ object NsdDiscovery {
         nsdManager: NsdManager,
         serviceInfo: NsdServiceInfo,
         executor: Executor,
-        activeCallbacks: MutableSet<Any>,
+        registry: CallbackRegistry<Any>,
         onResolved: (DiscoveredServer) -> Unit,
     ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val callback = object : NsdManager.ServiceInfoCallback {
                 override fun onServiceInfoCallbackRegistrationFailed(errorCode: Int) {
-                    activeCallbacks.remove(this)
+                    registry.remove(this)
                 }
 
                 override fun onServiceUpdated(info: NsdServiceInfo) {
@@ -113,25 +168,24 @@ object NsdDiscovery {
                             transport = "LAN",
                         ),
                     )
-                    activeCallbacks.remove(this)
+                    registry.remove(this)
                     runCatching { nsdManager.unregisterServiceInfoCallback(this) }
                 }
 
                 override fun onServiceLost() = Unit
 
                 override fun onServiceInfoCallbackUnregistered() {
-                    activeCallbacks.remove(this)
+                    registry.remove(this)
                 }
             }
-            activeCallbacks.add(callback)
-            val registered = runCatching {
-                nsdManager.registerServiceInfoCallback(serviceInfo, executor, callback)
-            }.isSuccess
-            if (!registered) {
-                activeCallbacks.remove(callback)
-            }
+            registry.register(
+                callback = callback,
+                registerAction = { nsdManager.registerServiceInfoCallback(serviceInfo, executor, callback) },
+                unregisterAction = { cb -> unregisterCallbackItem(nsdManager, cb) },
+            )
             return
         }
+        if (registry.isClosed()) return
         nsdManager.resolveService(
             serviceInfo,
             object : NsdManager.ResolveListener {

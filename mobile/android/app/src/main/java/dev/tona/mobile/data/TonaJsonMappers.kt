@@ -39,16 +39,21 @@ internal object TonaJsonMappers {
         val arr = root["chats"] as? JsonArray ?: return emptyList()
         return arr.mapNotNull { el ->
             val obj = el as? JsonObject ?: return@mapNotNull null
-            val id = obj.str("id").ifBlank { return@mapNotNull null }
-            ChatThread(
-                id = id,
-                title = obj.str("title").ifBlank { "Untitled chat" },
-                group = "today",
-                updated = formatShortTime(obj.str("updated_at").ifBlank { obj.str("updated") }),
-                messages = emptyList(),
-                widgets = emptyList(),
-            )
+            if (obj.bool("deleted")) return@mapNotNull null
+            parseChatObject(obj)
         }
+    }
+
+    internal fun parseChatObject(obj: JsonObject): ChatThread? {
+        val id = obj.str("id").ifBlank { return null }
+        return ChatThread(
+            id = id,
+            title = obj.str("title").ifBlank { "Untitled chat" },
+            group = "today",
+            updated = formatShortTime(obj.str("updated_at").ifBlank { obj.str("updated") }),
+            messages = emptyList(),
+            widgets = emptyList(),
+        )
     }
 
     fun parseChatDetail(root: JsonObject): ChatThread {
@@ -167,25 +172,30 @@ internal object TonaJsonMappers {
         val arr = root["documents"] as? JsonArray ?: return emptyList()
         return arr.mapNotNull { el ->
             val obj = el as? JsonObject ?: return@mapNotNull null
-            val id = obj.str("id").ifBlank { return@mapNotNull null }
-            val fields = (obj["fields"] as? JsonObject).orEmpty().map { (k, v) ->
-                DocumentLineItem(label = k, amount = v.primStr())
-            }
-            val currency = obj.str("currency")
-            val amount = obj.str("amount")
-            val formattedAmount = if (amount.isNotBlank() && currency.isNotBlank()) "$currency $amount" else amount
-            DocumentItem(
-                id = id,
-                title = obj.str("title").ifBlank { obj.str("filename") },
-                filename = obj.str("filename"),
-                folder = obj.str("folder").ifBlank { "Inbox" },
-                date = obj.str("doc_date").ifBlank { obj.str("deadline") },
-                amount = formattedAmount.ifBlank { "${obj.int("pages", 1)} pp" },
-                pages = obj.int("pages", 1),
-                summary = obj.str("summary"),
-                lineItems = fields,
-            )
+            if (obj.bool("deleted")) return@mapNotNull null
+            parseDocumentObject(obj)
         }
+    }
+
+    internal fun parseDocumentObject(obj: JsonObject): DocumentItem? {
+        val id = obj.str("id").ifBlank { return null }
+        val fields = (obj["fields"] as? JsonObject).orEmpty().map { (k, v) ->
+            DocumentLineItem(label = k, amount = v.primStr())
+        }
+        val currency = obj.str("currency")
+        val amount = obj.str("amount")
+        val formattedAmount = if (amount.isNotBlank() && currency.isNotBlank()) "$currency $amount" else amount
+        return DocumentItem(
+            id = id,
+            title = obj.str("title").ifBlank { obj.str("filename") },
+            filename = obj.str("filename"),
+            folder = obj.str("folder").ifBlank { "Inbox" },
+            date = obj.str("doc_date").ifBlank { obj.str("deadline") },
+            amount = formattedAmount.ifBlank { "${obj.int("pages", 1)} pp" },
+            pages = obj.int("pages", 1),
+            summary = obj.str("summary"),
+            lineItems = fields,
+        )
     }
 
     fun parseNotesTree(root: JsonObject): List<NoteItem> {

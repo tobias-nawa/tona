@@ -51,7 +51,7 @@ internal object DemoWorkspaceData {
             id = "t4",
             title = "Update Q2 backup retention policy in note",
             done = false,
-            bucket = "upcoming",
+            bucket = "week",
             due = "Apr 21",
             listName = "Cloud / Ops",
             sourceType = "note",

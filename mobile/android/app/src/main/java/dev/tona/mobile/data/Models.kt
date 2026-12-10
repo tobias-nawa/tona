@@ -211,6 +211,7 @@ data class NoteVersion(
     val id: String,
     val label: String,
     val body: String,
+    val loaded: Boolean = true,
 )
 
 @Immutable
@@ -220,6 +221,7 @@ data class NoteItem(
     val title: String,
     val updated: String,
     val rev: String = "",
+    val syncRev: Long = 0L,
     val versions: List<NoteVersion>,
     val pendingSync: Boolean = false,
 )

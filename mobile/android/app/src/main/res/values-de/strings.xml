@@ -32,6 +32,7 @@
     <string name="sync_now">Jetzt synchronisieren</string>
     <string name="sync_error_prefix">Sync-Fehler: %1$s</string>
     <string name="sync_conflict_copy_notice">Parallele Bearbeitung als Konfliktkopie gesichert: %1$s</string>
+    <string name="sync_rejected_op_notice">Ungültige Sync-Änderung übersprungen: %1$s</string>
     <string name="offline_host_required">Erfordert Verbindung zu deinem Tona-Host (LAN oder VPN)</string>
     <string name="upload_queued_badge">Wartet auf Upload bei Verbindung per LAN/VPN</string>
     <string name="pending_uploads_heading">Ausstehende Uploads</string>
@@ -107,6 +108,8 @@
     <string name="todo_move_up">Aufgabe nach oben</string>
     <string name="todo_move_down">Aufgabe nach unten</string>
     <string name="todo_delete">Aufgabe löschen</string>
+    <string name="todo_mark_complete">%1$s als erledigt markieren</string>
+    <string name="todo_mark_incomplete">%1$s als offen markieren</string>
 
     <string name="documents_heading">Dokumente</string>
     <string name="all_documents">Alle Dokumente</string>
@@ -160,7 +163,7 @@
     <string name="privacy_policy">Datenschutzerklärung</string>
     <string name="settings_version_footer">tona mobil · v%1$s · Android</string>
 
-    <string name="qr_hint">Auf den QR-Code in tona Desktop -> Einstellungen -> Mobil richten</string>
+    <string name="qr_hint">Auf den QR-Code in tona Desktop -> Einstellungen -> Geräte richten</string>
     <string name="camera_permission_needed">Kamerazugriff wird zum Scannen von QR-Codes und Dokumenten benötigt.</string>
     <string name="grant_camera_permission">Kamerazugriff erlauben</string>
     <string name="open_app_settings">Einstellungen öffnen</string>

@@ -120,10 +120,12 @@ data class CachedNote(
     val path: String,
     val title: String,
     val content: String = "",
-    val rev: String = "",
+    @SerialName("sync_rev") val syncRev: Long = 0L,
+    @SerialName("content_rev") val contentRev: String = "",
     @SerialName("updated_at") val updatedAt: Long = 0L,
     @SerialName("updated_label") val updatedLabel: String = "",
     val versions: List<CachedNoteVersion> = emptyList(),
+    val deleted: Boolean = false,
 ) {
     fun toNoteItem(pendingSync: Boolean = false): NoteItem {
         val resolvedVersions = versions.ifEmpty {
@@ -134,7 +136,8 @@ data class CachedNote(
             path = path,
             title = title,
             updated = updatedLabel.ifBlank { LABEL_RECENT },
-            rev = rev,
+            rev = contentRev,
+            syncRev = syncRev,
             versions = resolvedVersions,
             pendingSync = pendingSync,
         )
@@ -150,7 +153,8 @@ data class CachedNote(
             path = item.path,
             title = item.title,
             content = item.versions.lastOrNull()?.body.orEmpty(),
-            rev = item.rev,
+            syncRev = item.syncRev,
+            contentRev = item.rev,
             updatedAt = updatedAt,
             updatedLabel = item.updated,
             versions = item.versions.map { CachedNoteVersion(it.id, it.label, it.body) },
@@ -175,6 +179,7 @@ data class CachedDocument(
     val pages: Int = 1,
     val summary: String = "",
     @SerialName("line_items") val lineItems: List<CachedDocumentLine> = emptyList(),
+    val deleted: Boolean = false,
 ) {
     fun toDocumentItem(): DocumentItem = DocumentItem(
         id = id,
@@ -217,6 +222,7 @@ data class CachedChat(
     val group: String = "today",
     val updated: String = "",
     val messages: List<CachedChatMessage> = emptyList(),
+    val deleted: Boolean = false,
 ) {
     fun toChatThread(): ChatThread = ChatThread(
         id = id,
@@ -238,15 +244,27 @@ data class CachedChat(
     }
 }
 
+@Immutable
+@Serializable
+data class QuarantinedSyncOp(
+    @SerialName("op_id") val opId: String,
+    val kind: String,
+    @SerialName("entity_id") val entityId: String,
+    val error: String = "",
+    @SerialName("quarantined_at_ms") val quarantinedAtMs: Long = 0L,
+)
+
 @Serializable
 data class WorkspaceSnapshot(
     @SerialName("client_id") val clientId: String = UuidV7.generate(),
     @SerialName("sync_cursor") val syncCursor: Long = 0L,
+    @SerialName("sync_epoch") val syncEpoch: String = "",
     val todos: List<CachedTodo> = emptyList(),
     val notes: List<CachedNote> = emptyList(),
     val documents: List<CachedDocument> = emptyList(),
     val chats: List<CachedChat> = emptyList(),
     val outbox: List<SyncOperation> = emptyList(),
+    @SerialName("quarantined_ops") val quarantinedOps: List<QuarantinedSyncOp> = emptyList(),
     @SerialName("pending_uploads") val pendingUploads: List<PendingUpload> = emptyList(),
     @SerialName("last_sync_epoch_ms") val lastSyncEpochMs: Long = 0L,
 )
@@ -266,6 +284,8 @@ data class SyncPushResponse(
 
 data class SyncDeltaResponse(
     val cursor: Long,
+    val epoch: String = "",
+    val reset: Boolean = false,
     val todos: List<CachedTodo> = emptyList(),
     val notes: List<CachedNote> = emptyList(),
     val documents: List<CachedDocument> = emptyList(),
@@ -295,6 +315,7 @@ data class SyncStatus(
     val lastSyncEpochMs: Long = 0L,
     val phase: SyncPhase = SyncPhase.Synced,
     val conflictCopies: List<String> = emptyList(),
+    val rejectedNotices: List<String> = emptyList(),
 ) {
     val totalPending: Int get() = pendingCount + pendingUploadsCount
 }

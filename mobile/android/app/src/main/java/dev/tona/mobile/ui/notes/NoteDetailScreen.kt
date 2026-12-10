@@ -71,6 +71,11 @@ fun NoteDetailScreen(
         mutableStateOf(currentVersion?.body.orEmpty())
     }
     var editBaselineBody by rememberSaveable(note.id) { mutableStateOf("") }
+    LaunchedEffect(note.id, currentVersion?.id, currentVersion?.loaded) {
+        if (currentVersion != null && !currentVersion.loaded) {
+            viewModel.loadNoteVersion(note.id, currentVersion.id)
+        }
+    }
     LaunchedEffect(currentVersion?.body) {
         if (!editing) draftBody = currentVersion?.body.orEmpty()
     }
