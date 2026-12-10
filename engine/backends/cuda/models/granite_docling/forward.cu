@@ -178,6 +178,8 @@ void Forward::embed_token_into(int32_t token, float* dst) const {
         const float* r = backend::image_row(image_rows_, token);
         for (uint32_t i = 0; i < h_.d; ++i) dst[i] = r[i] * sc_.embedding;
     } else {
+        if (token < 0 || token >= static_cast<int32_t>(h_.vocab))
+            throw std::runtime_error("CUDA granite_docling: token outside vocabulary");
         const std::vector<float> e = ref::dequant(*m_.tok_embd(), token, h_.d);
         for (uint32_t i = 0; i < h_.d; ++i) dst[i] = e[i] * sc_.embedding;
     }
@@ -279,12 +281,13 @@ void Forward::emit_decode_step(int nb, const int64_t* pos_dev, int64_t pos0, int
 
 void Forward::ensure_decode_graph() {
     if (dec_graph_) return;
-    cudaGraph_t graph = nullptr;
-    cuda_check(cudaStreamBeginCapture(st_, cudaStreamCaptureModeRelaxed), "graph begin capture");
-    emit_decode_step(1, pos_dev_.as<int64_t>(), 0, 1);
-    cuda_check(cudaStreamEndCapture(st_, &graph), "graph end capture");
-    cuda_check(cudaGraphInstantiate(&dec_graph_, graph, nullptr, nullptr, 0), "graph instantiate");
-    cudaGraphDestroy(graph);
+    GraphHandle graph;
+    {
+        StreamCaptureGuard cap{st_, cudaStreamCaptureModeRelaxed};
+        emit_decode_step(1, pos_dev_.as<int64_t>(), 0, 1);
+        cap.end(graph);
+    }
+    cuda_check(cudaGraphInstantiate(&dec_graph_, graph.get(), nullptr, nullptr, 0), "graph instantiate");
 }
 
 void Forward::run_decode_one(int32_t tok, int n_logits, float* logits_out) {

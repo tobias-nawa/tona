@@ -10,6 +10,7 @@
 #include "backends/hip/models/granite_docling/forward.h"
 #include "backends/hip/models/granite_docling/kernels.h"
 #include "backends/hip/models/granite_docling/vision_hip.h"
+#include "backends/hip/platform/graph_raii.h"
 #include "backends/hip/platform/hip_device.h"
 #include "base/env.h"
 #include "core/memory/budget.h"
@@ -187,6 +188,8 @@ void Forward::embed_token_into(int32_t token, float* dst) const {
         const float* r = backend::image_row(image_rows_, token);
         for (uint32_t i = 0; i < h_.d; ++i) dst[i] = r[i] * sc_.embedding;
     } else {
+        if (token < 0 || token >= static_cast<int32_t>(h_.vocab))
+            throw std::runtime_error("HIP granite_docling: token outside vocabulary");
         const std::vector<float> e = ref::dequant(*m_.tok_embd(), token, h_.d);
         for (uint32_t i = 0; i < h_.d; ++i) dst[i] = e[i] * sc_.embedding;
     }
@@ -312,12 +315,13 @@ void Forward::record_decode_step(int64_t cur_pos, const int64_t* pos_dev, bool w
 
 void Forward::ensure_decode_graph() {
     if (decode_graph_) return;
-    hipGraph_t g = nullptr;
-    HIPCHECK(hipStreamBeginCapture(st_, hipStreamCaptureModeThreadLocal));
-    record_decode_step(0, pos_dev_, true);
-    HIPCHECK(hipStreamEndCapture(st_, &g));
-    HIPCHECK(hipGraphInstantiate(&decode_graph_, g, nullptr, nullptr, 0));
-    HIPCHECK(hipGraphDestroy(g));
+    HipGraphHandle g;
+    {
+        HipStreamCaptureGuard cap{st_, hipStreamCaptureModeThreadLocal};
+        record_decode_step(0, pos_dev_, true);
+        cap.end(g);
+    }
+    HIPCHECK(hipGraphInstantiate(&decode_graph_, g.get(), nullptr, nullptr, 0));
 }
 
 void Forward::stage_decode_input(int32_t token, bool with_pos) {

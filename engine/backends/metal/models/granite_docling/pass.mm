@@ -120,13 +120,19 @@ void Pass::fill_embeddings(Dispatch& d, const PassIn& in) {
                 const float* row = backend::image_row(in.image_rows, in.tokens[t]);
                 for (uint32_t i = 0; i < dim; ++i) dst[i] = row[i] * sc_.embedding;
             } else {
+                if (in.tokens[t] < 0 || in.tokens[t] >= static_cast<int32_t>(h_.vocab))
+                    throw std::runtime_error("Metal (granite_docling): token outside vocabulary");
                 dequantize_rows(te.type, te.data, in.tokens[t], 1, dim, dst);
                 for (uint32_t i = 0; i < dim; ++i) dst[i] *= sc_.embedding;
             }
         }
         return;
     }
-    for (int t = 0; t < in.nb; ++t) tok_.i32()[t] = in.tokens[t];
+    for (int t = 0; t < in.nb; ++t) {
+        if (in.tokens[t] < 0 || in.tokens[t] >= static_cast<int32_t>(h_.vocab))
+            throw std::runtime_error("Metal (granite_docling): token outside vocabulary");
+        tok_.i32()[t] = in.tokens[t];
+    }
     const Mat te = w_.mat(m_.tok_embd());
     d.run("gather_" + te.kernel_type, {te.w, tok_, R_}, GatherParams{dim, te.row_bytes, 1},
           MTLSizeMake(ceil_div(dim / 8, 64), static_cast<uint64_t>(in.nb), 1), n1(64));

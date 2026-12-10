@@ -488,7 +488,7 @@ void Forward::head_nll(const int32_t* tokens, int total, int base, int count, fl
 }
 
 void Forward::prefill(const int32_t* tokens, int n, std::vector<float>* nll) {
-    if (nll) nll->assign(n, 0.0f);
+    if (nll) nll->assign(n > 1 ? static_cast<size_t>(n - 1) : 0, 0.0f);
     for (int i = 0; i < n; i += chunk_) {
         const int c = std::min(chunk_, n - i);
         run(tokens + i, c, Logits::None, nll != nullptr);

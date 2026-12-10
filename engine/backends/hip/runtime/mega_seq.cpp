@@ -261,6 +261,7 @@ void Mega::make_room_for_slot(size_t need_vram) {
         HIPCHECK(hipDeviceSynchronize());
         const size_t freed = elastic_.shrink(cache_);
         if (freed == 0) break;
+        slot_map_dirty_ = true;
         vram_ = vram_ > freed ? vram_ - freed : 0;
         if (elastic_.governing()) elastic_.governor().applied(-1);
         elastic_.count(-1);

@@ -167,25 +167,38 @@ ShrinkPlan scan_shrink(const std::vector<SeqBuf>& bufs, const KvVmmArena& vmm, i
     return p;
 }
 
-size_t shrink_host_slot(std::vector<SeqBuf>& bufs, int s, int64_t step_init) {
+size_t shrink_host_slot(std::vector<SeqBuf>& bufs, int s, int64_t step_init, size_t& pin_total, SeqHost& host,
+                        bool& shrunk_any) {
     size_t freed = 0;
     for (SeqBuf& b : bufs) {
-        if (b.kind == backend::SlotBufKind::SteppedHost && b.cur_bytes[s] > b.initial_bytes())
-            freed += shrink_one_stepped_host(b, s, step_init);
+        if (b.kind != backend::SlotBufKind::SteppedHost || b.cur_bytes[s] <= b.initial_bytes()) continue;
+        const size_t delta = shrink_one_stepped_host(b, s, step_init);
+        if (delta == 0) continue;
+        shrunk_any = true;
+        if (s > 0) {
+            pin_total = pin_total > delta ? pin_total - delta : 0;
+            host.pin_bytes = host.pin_bytes > delta ? host.pin_bytes - delta : 0;
+        }
+        freed += delta;
     }
     return freed;
 }
 
-size_t shrink_vmm_slot(std::vector<SeqBuf>& bufs, KvVmmArena& vmm, int s) {
+size_t shrink_vmm_slot(std::vector<SeqBuf>& bufs, KvVmmArena& vmm, int s, size_t& vram_total, SeqHost& host,
+                       bool& shrunk_any) {
     size_t freed = 0;
     for (SeqBuf& b : bufs) {
         if (b.kind != backend::SlotBufKind::VmmDevice || b.vmm_id[s] < 0 || b.cur_bytes[s] == 0) continue;
         const int new_id = vmm.alloc_region(b.bytes);
         if (new_id < 0) continue;
-        freed += vmm.release_region(b.vmm_id[s]);
+        const size_t delta = vmm.release_region(b.vmm_id[s]);
         b.vmm_id[s] = new_id;
         b.dev[s] = vmm.base(new_id);
         b.cur_bytes[s] = 0;
+        shrunk_any = true;
+        vram_total = vram_total > delta ? vram_total - delta : 0;
+        if (s > 0) host.vram_bytes = host.vram_bytes > delta ? host.vram_bytes - delta : 0;
+        freed += delta;
     }
     return freed;
 }
@@ -193,17 +206,6 @@ size_t shrink_vmm_slot(std::vector<SeqBuf>& bufs, KvVmmArena& vmm, int s) {
 int64_t live_pos_of(const SeqHost& h, const LivePosInput& cur, bool is_cur) {
     if (is_cur) return compute_live_pos(cur);
     return compute_live_pos({h.pos, h.snap_pos, h.snap_valid, cur.mtp_on, h.mtp});
-}
-
-void sub_slot_vram(size_t& total, SeqHost& h, int s, size_t freed) {
-    total = total > freed ? total - freed : 0;
-    if (s > 0) h.vram_bytes = h.vram_bytes > freed ? h.vram_bytes - freed : 0;
-}
-
-void sub_slot_pin(size_t& total, SeqHost& h, int s, size_t freed) {
-    if (s <= 0) return;
-    total = total > freed ? total - freed : 0;
-    h.pin_bytes = h.pin_bytes > freed ? h.pin_bytes - freed : 0;
 }
 
 }  // namespace
@@ -265,11 +267,22 @@ void Mega::shrink_slot_kv(int s) {
     const ShrinkPlan plan = scan_shrink(seq_bufs_, kv_vmm_, s);
     if (!plan.host_grown && !plan.shrink_vmm) return;
 
-    const size_t freed_pin = plan.host_grown ? shrink_host_slot(seq_bufs_, s, kv_step_init_) : 0;
-    sub_slot_pin(pin_bytes_, seq_host_[s], s, freed_pin);
-    const size_t freed_vram = plan.shrink_vmm ? shrink_vmm_slot(seq_bufs_, kv_vmm_, s) : 0;
-    sub_slot_vram(vram_, seq_host_[s], s, freed_vram);
-    if (freed_pin == 0 && freed_vram == 0) return;
+    size_t freed_pin = 0;
+    size_t freed_vram = 0;
+    bool shrunk_any = false;
+    try {
+        if (plan.host_grown)
+            freed_pin = shrink_host_slot(seq_bufs_, s, kv_step_init_, pin_bytes_, seq_host_[s], shrunk_any);
+        if (plan.shrink_vmm) freed_vram = shrink_vmm_slot(seq_bufs_, kv_vmm_, s, vram_, seq_host_[s], shrunk_any);
+    } catch (...) {
+        if (shrunk_any) {
+            (s == cur_slot_ ? snap_valid_ : seq_host_[s].snap_valid) = false;
+            repatch_slot(s);
+        }
+        sync_kv_pool();
+        throw;
+    }
+    if (!shrunk_any) return;
     (s == cur_slot_ ? snap_valid_ : seq_host_[s].snap_valid) = false;
     repatch_slot(s);
     sync_kv_pool();

@@ -29,6 +29,13 @@ size_t tensor_arena_bytes(const TensorInfo& t, bool as_f32_1d) {
     return align256(as_f32_1d ? static_cast<size_t>(t.dims[0]) * sizeof(float) : t.bytes);
 }
 
+void dequant_token_row(const TensorInfo& emb, uint32_t vocab, uint32_t d, int32_t tok, float* dst) {
+    if (tok < 0 || tok >= static_cast<int32_t>(vocab))
+        throw std::runtime_error("CUDA mistral3: token outside vocabulary");
+    const std::vector<float> e = ref::dequant(emb, tok, d);
+    std::memcpy(dst, e.data(), static_cast<size_t>(d) * sizeof(float));
+}
+
 WeightView upload_weight(const TensorInfo& t, uint8_t* arena_base, size_t& off, cudaStream_t st) {
     WeightView w;
     w.ptr = arena_base + off;
@@ -247,17 +254,17 @@ void Forward::emit_decode_step(int nb, const int64_t* pos_dev, int64_t pos0, int
 
 void Forward::ensure_decode_graph() {
     if (dec_graph_) return;
-    cudaGraph_t graph = nullptr;
-    cuda_check(cudaStreamBeginCapture(st_, cudaStreamCaptureModeRelaxed), "graph begin capture");
-    emit_decode_step(1, pos_dev_.as<int64_t>(), 0, 1);
-    cuda_check(cudaStreamEndCapture(st_, &graph), "graph end capture");
-    cuda_check(cudaGraphInstantiate(&dec_graph_, graph, nullptr, nullptr, 0), "graph instantiate");
-    cudaGraphDestroy(graph);
+    GraphHandle graph;
+    {
+        StreamCaptureGuard cap{st_, cudaStreamCaptureModeRelaxed};
+        emit_decode_step(1, pos_dev_.as<int64_t>(), 0, 1);
+        cap.end(graph);
+    }
+    cuda_check(cudaGraphInstantiate(&dec_graph_, graph.get(), nullptr, nullptr, 0), "graph instantiate");
 }
 
 void Forward::run_decode_one(int32_t tok, int n_logits, float* logits_out) {
-    const std::vector<float> e = ref::dequant(*m_.tok_embd(), tok, h_.d);
-    std::memcpy(host_emb_.as<float>(), e.data(), static_cast<size_t>(h_.d) * sizeof(float));
+    dequant_token_row(*m_.tok_embd(), h_.vocab, h_.d, tok, host_emb_.as<float>());
     *host_pos_.as<int64_t>() = pos_;
     cuda_check(cudaMemcpyAsync(x_.raw(), host_emb_.as<float>(), static_cast<size_t>(h_.d) * sizeof(float),
                                cudaMemcpyHostToDevice, st_),
@@ -291,8 +298,7 @@ void Forward::run_narrow_batch(const int32_t* tokens, int n, int n_logits, float
         }
         float* he = host_emb_.as<float>();
         for (int t = 0; t < c; ++t) {
-            const std::vector<float> e = ref::dequant(*m_.tok_embd(), tokens[off + t], h_.d);
-            std::memcpy(he + static_cast<size_t>(t) * h_.d, e.data(), static_cast<size_t>(h_.d) * sizeof(float));
+            dequant_token_row(*m_.tok_embd(), h_.vocab, h_.d, tokens[off + t], he + static_cast<size_t>(t) * h_.d);
         }
         cuda_check(
             cudaMemcpyAsync(x_.raw(), he, static_cast<size_t>(c) * h_.d * sizeof(float), cudaMemcpyHostToDevice, st_),
@@ -317,8 +323,7 @@ void Forward::run_wide(const int32_t* tokens, int n, int n_logits, float* logits
     const int hd = static_cast<int>(h_.head_dim), nrot = static_cast<int>(h_.n_rot);
     float* he = host_emb_.as<float>();
     for (int t = 0; t < n; ++t) {
-        const std::vector<float> e = ref::dequant(*m_.tok_embd(), tokens[t], h_.d);
-        std::memcpy(he + static_cast<size_t>(t) * d, e.data(), static_cast<size_t>(d) * sizeof(float));
+        dequant_token_row(*m_.tok_embd(), h_.vocab, h_.d, tokens[t], he + static_cast<size_t>(t) * d);
     }
     cuda_check(cudaMemcpyAsync(x_.raw(), he, static_cast<size_t>(n) * d * sizeof(float), cudaMemcpyHostToDevice, st_),
                "copy wide emb");

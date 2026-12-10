@@ -23,6 +23,7 @@ tona_unit_test(hip_desktop_stability SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/tes
     ${CMAKE_CURRENT_LIST_DIR}/platform/cu_mask.cpp LIBS tona_backend)
 tona_unit_test(pcie_link SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_pcie_link.cpp
     ${CMAKE_CURRENT_LIST_DIR}/platform/pcie_link.cpp)
+tona_unit_test(sysfs_vram SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_sysfs_vram.cpp)
 if(NOT MSVC)  # backends/hip/kernels/prefill_check.h uses __builtin_inff
     tona_unit_test(pf_check SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_pf_check.cpp)
 endif()

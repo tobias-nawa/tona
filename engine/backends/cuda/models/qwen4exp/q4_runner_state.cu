@@ -26,18 +26,7 @@ namespace {
 
 template <typename Fn>
 void q4_launch_or_capture(CudaGraphExec& g, cudaStream_t st, Fn&& fn) {
-    if (!g) {
-        cuda_check(cudaStreamBeginCapture(st, cudaStreamCaptureModeThreadLocal), "q4 gbegin");
-        fn();
-        cudaGraph_t raw = nullptr;
-        cuda_check(cudaStreamEndCapture(st, &raw), "q4 gend");
-        cudaGraphExec_t exec = nullptr;
-        cudaError_t err = cudaGraphInstantiate(&exec, raw, 0);
-        cudaGraphDestroy(raw);
-        cuda_check(err, "q4 ginst");
-        g.set(exec);
-    }
-    cuda_check(cudaGraphLaunch(g.get(), st), "q4 glaunch");
+    launch_or_capture_graph(g, st, std::forward<Fn>(fn), cudaStreamCaptureModeThreadLocal);
 }
 
 }  // namespace

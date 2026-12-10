@@ -9,6 +9,7 @@
 #include "backends/hip/kernels/gemm/gemm.h"
 #include "backends/hip/models/ministral3/forward.h"
 #include "backends/hip/models/ministral3/kernels.h"
+#include "backends/hip/platform/graph_raii.h"
 #include "backends/hip/platform/hip_device.h"
 #include "base/env.h"
 #include "core/memory/budget.h"
@@ -305,15 +306,18 @@ void Forward::record_decode_step(int64_t cur_pos, const int64_t* pos_dev, bool w
 
 void Forward::ensure_decode_graph() {
     if (decode_graph_) return;
-    hipGraph_t g = nullptr;
-    HIPCHECK(hipStreamBeginCapture(st_, hipStreamCaptureModeThreadLocal));
-    record_decode_step(0, pos_dev_, true);
-    HIPCHECK(hipStreamEndCapture(st_, &g));
-    HIPCHECK(hipGraphInstantiate(&decode_graph_, g, nullptr, nullptr, 0));
-    HIPCHECK(hipGraphDestroy(g));
+    HipGraphHandle g;
+    {
+        HipStreamCaptureGuard cap{st_, hipStreamCaptureModeThreadLocal};
+        record_decode_step(0, pos_dev_, true);
+        cap.end(g);
+    }
+    HIPCHECK(hipGraphInstantiate(&decode_graph_, g.get(), nullptr, nullptr, 0));
 }
 
 void Forward::stage_decode_input(int32_t token, bool with_pos) {
+    if (token < 0 || token >= static_cast<int32_t>(h_.vocab))
+        throw std::runtime_error("HIP mistral3: token outside vocabulary");
     const std::vector<float> emb = ref::dequant(*m_.tok_embd(), token, h_.d);
     std::memcpy(host_emb_pin_, emb.data(), (size_t)h_.d * sizeof(float));
     HIPCHECK(hipMemcpyAsync(x_, host_emb_pin_, (size_t)h_.d * sizeof(float), hipMemcpyHostToDevice, st_));
@@ -427,6 +431,8 @@ void Forward::run_wide(const int32_t* tokens, int n, int n_logits, float* logits
     const int d = (int)h_.d;
     host_emb_.resize((size_t)n * d);
     for (int t = 0; t < n; ++t) {
+        if (tokens[t] < 0 || tokens[t] >= static_cast<int32_t>(h_.vocab))
+            throw std::runtime_error("HIP mistral3: token outside vocabulary");
         const std::vector<float> e = ref::dequant(*m_.tok_embd(), tokens[t], h_.d);
         std::memcpy(host_emb_.data() + (size_t)t * d, e.data(), (size_t)d * 4);
     }

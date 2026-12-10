@@ -266,7 +266,16 @@ public:
         has_saved_ = false;
         snap_tokens_.clear();
     }
-    void recover() override { reset(); }
+    void recover() override {
+        fw_->recover();
+        if (dr_) dr_->reset();
+        tokens_.clear();
+        pending_.clear();
+        draft_toks_.clear();
+        draft_probs_.clear();
+        has_saved_ = false;
+        snap_tokens_.clear();
+    }
     int64_t pos() const override { return (int64_t)tokens_.size(); }
     int64_t max_ctx() const override { return max_ctx_; }
     const std::vector<int32_t>& tokens() const override { return tokens_; }

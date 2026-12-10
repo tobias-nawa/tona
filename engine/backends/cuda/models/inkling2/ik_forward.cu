@@ -136,7 +136,7 @@ const __nv_bfloat16* IkForward::Impl::w16(const TensorInfo& t) {
 void IkForward::Impl::bind_quant(IkQuantX& q, int n_vecs, int8_t*& xq, kern::Q8Meta*& meta, __half*& xh) {
     xq = nullptr, meta = nullptr, xh = nullptr;
     if (!wide_pass) return;  // narrow Q8 quant runs across 72 SMs in launch_quantize_q8 (faster than 1-block fusion)
-    q.ensure_half((size_t)n_vecs * h.d);
+    if (q.ensure_half((size_t)n_vecs * h.d)) invalidate_graphs();
     xh = q.xh.as<__half>();
 }
 
@@ -146,12 +146,15 @@ void IkForward::Impl::attach_mix_quant(IkMixArgs& a, IkQuantX& q) {
 
 float* IkForward::Impl::sc(const char* name, size_t n) {
     DevBuf& b = scratch_[name];
-    if (b.bytes() < n * 4) b.alloc(n * 4);
+    if (b.bytes() < n * 4) {
+        if (b.bytes() > 0) invalidate_graphs();
+        b.alloc(n * 4);
+    }
     return b.as<float>();
 }
 
 void IkForward::Impl::to_half(IkQuantX& q, const float* x, size_t n) {
-    q.ensure_half(n);
+    if (q.ensure_half(n)) invalidate_graphs();
     k_ik_to_half<<<(unsigned)((n + 255) / 256), 256, 0, st>>>(x, q.xh.as<__half>(), (int64_t)n);
     prof.mark(kKindQuant);
 }
@@ -164,7 +167,7 @@ void IkForward::Impl::quantize(IkQuantX& q, const float* x, int k, int n_vecs) {
 }
 
 void IkForward::Impl::quantize_q8(IkQuantX& q, const float* x, int k, int n_vecs) {
-    q.ensure((size_t)k * n_vecs);
+    if (q.ensure((size_t)k * n_vecs)) invalidate_graphs();
     kern::launch_quantize_q8(x, q.xq.as<int8_t>(), q.meta.as<kern::Q8Meta>(), k, n_vecs, st);
     prof.mark(kKindQuant);
 }
@@ -328,7 +331,8 @@ void IkForward::Impl::head(int nl) {
         x = sc("feat_out", (size_t)nt * d) + (size_t)(nt - nl) * d;
     } else {
         float* cur = sc("cur", nt * d);
-        x = sc("head_x", nl * d);
+        // Narrow graphs capture up to 8 rows; wider NLL prefill passes use separate head scratch.
+        x = sc(nl > 8 ? "head_x_wide" : "head_x", (size_t)nl * d);
         const int skipped = nt - nl;
         tok_off = skipped;
         const int n_all = nt;
@@ -338,13 +342,14 @@ void IkForward::Impl::head(int nl) {
         rms(x, m.output_norm(), nl);
     }
     note("result_norm", 0, x, d);
-    quantize_q8(qx_head, x, (int)d, nl);
+    IkQuantX& qxh = nl > 8 ? qx_head_wide : qx_head;
+    quantize_q8(qxh, x, (int)d, nl);
     // the graph owns the buffers of up to 8 rows; a wider pass (the NLL of a prefill) uses its own, they may grow
     float* lg = sc(nl > 8 ? "logits_wide" : "logits", (size_t)nl * h.vocab);
     float* rows = sc(nl > 8 ? "logits_wide_raw" : "logits_raw", (size_t)nl * h.vocab_real);
     kern::MatvecArgs a{};
     const TensorInfo& w = *m.output();
-    a.w = raw(w).as<uint8_t>(), a.xq = qx_head.xq.as<int8_t>(), a.meta = qx_head.meta.as<kern::Q8Meta>(), a.xf = x;
+    a.w = raw(w).as<uint8_t>(), a.xq = qxh.xq.as<int8_t>(), a.meta = qxh.meta.as<kern::Q8Meta>(), a.xf = x;
     a.y = rows, a.row_bytes = type_row_bytes(w.type, (int)d), a.k = (int)d, a.out_rows = (int)h.vocab_real;
     a.n_used = 1, a.x_div = 1;
     for (int c = 0; c < nl; c += 8) {  // the matvec takes 8 tokens at a time

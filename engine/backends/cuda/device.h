@@ -12,6 +12,7 @@
 #include <string>
 #include <utility>
 
+#include "backends/cuda/graph_raii.h"
 #include "backends/cuda/plan.h"
 #include "base/env.h"
 
@@ -211,17 +212,49 @@ private:
     cudaGraphExec_t exec_ = nullptr;
 };
 
+struct CudaGraphDestroyer {
+    void operator()(cudaGraph_t g) const noexcept { (void)cudaGraphDestroy(g); }
+};
+
+struct CudaStreamCaptureEnder {
+    cudaError_t operator()(cudaStream_t st, cudaGraph_t* out) const noexcept { return cudaStreamEndCapture(st, out); }
+};
+
+using GraphHandle = GraphHandleT<cudaGraph_t, CudaGraphDestroyer>;
+
+// Begins CUDA stream capture on construction and ends it on unwind if end() was not reached.
+class StreamCaptureGuard {
+public:
+    explicit StreamCaptureGuard(cudaStream_t st, cudaStreamCaptureMode mode = cudaStreamCaptureModeThreadLocal,
+                                const char* ctx = "graph begin capture")
+        : inner_(begin(st, mode, ctx), CudaStreamCaptureEnder{}, CudaGraphDestroyer{}) {}
+
+    StreamCaptureGuard(const StreamCaptureGuard&) = delete;
+    StreamCaptureGuard& operator=(const StreamCaptureGuard&) = delete;
+
+    void end(GraphHandle& out, const char* ctx = "graph end capture") { cuda_check(inner_.end(out), ctx); }
+
+private:
+    static cudaStream_t begin(cudaStream_t st, cudaStreamCaptureMode mode, const char* ctx) {
+        cuda_check(cudaStreamBeginCapture(st, mode), ctx);
+        return st;
+    }
+
+    StreamCaptureGuardT<cudaStream_t, cudaGraph_t, CudaStreamCaptureEnder, CudaGraphDestroyer> inner_;
+};
+
 template <typename Fn>
-inline void launch_or_capture_graph(CudaGraphExec& g, cudaStream_t st, Fn&& fn) {
+inline void launch_or_capture_graph(CudaGraphExec& g, cudaStream_t st, Fn&& fn,
+                                    cudaStreamCaptureMode mode = cudaStreamCaptureModeThreadLocal) {
     if (!g) {
-        cuda_check(cudaStreamBeginCapture(st, cudaStreamCaptureModeThreadLocal), "graph begin capture");
-        fn();
-        cudaGraph_t raw = nullptr;
-        cuda_check(cudaStreamEndCapture(st, &raw), "graph end capture");
+        GraphHandle raw;
+        {
+            StreamCaptureGuard cap{st, mode};
+            fn();
+            cap.end(raw);
+        }
         cudaGraphExec_t exec = nullptr;
-        cudaError_t err = cudaGraphInstantiate(&exec, raw, 0);
-        cudaGraphDestroy(raw);
-        cuda_check(err, "graph instantiate");
+        cuda_check(cudaGraphInstantiate(&exec, raw.get(), 0), "graph instantiate");
         g.set(exec);
     }
     cuda_check(cudaGraphLaunch(g.get(), st), "cudaGraphLaunch");

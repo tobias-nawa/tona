@@ -202,6 +202,19 @@ int64_t Arena::auto_budget(Device& dev, uint64_t mapped, uint64_t gpu) const {
 }
 
 Arena::~Arena() {
+    sig_stopped_.store(true, std::memory_order_release);
+    for (int k = 0; k < 2; k++) {
+        if (sig_src_[k]) {
+            dispatch_source_cancel((dispatch_source_t)sig_src_[k]);
+            sig_src_[k] = nil;
+        }
+    }
+    if (sig_q_) {
+        // Barrier on the private serial queue drains any in-flight signal handler before members are destroyed.
+        dispatch_sync((dispatch_queue_t)sig_q_, ^{
+                      });
+        sig_q_ = nil;
+    }
     stop_governor();
     if (ahead_group_) dispatch_group_wait((dispatch_group_t)ahead_group_, DISPATCH_TIME_FOREVER);
     for (int fd : fds_) close(fd);
@@ -216,11 +229,13 @@ Arena::~Arena() {
 // With TONA_EXPERT_PROFILE_OUT, flush the profile between passes (under the pass lock) on SIGINT/SIGTERM without
 // bypassing tona-server's graceful shutdown and RAII teardown.
 void Arena::write_on_signal() {
+    dispatch_queue_t q = dispatch_queue_create("tona.metal.arena.signal", DISPATCH_QUEUE_SERIAL);
+    sig_q_ = q;
     for (int k = 0; k < 2; k++) {
         const int sig = k ? SIGTERM : SIGINT;
-        dispatch_source_t src = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, (uintptr_t)sig, 0,
-                                                       dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
+        dispatch_source_t src = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, (uintptr_t)sig, 0, q);
         dispatch_source_set_event_handler(src, ^{
+          if (sig_stopped_.load(std::memory_order_acquire)) return;
           std::lock_guard<std::mutex> hold(mu_);
           write_profile();
         });

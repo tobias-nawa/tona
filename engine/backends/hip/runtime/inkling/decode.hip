@@ -8,11 +8,21 @@
 #include <stdexcept>
 
 #include "backends/hip/kernels/forward_util.h"
+#include "backends/hip/platform/graph_raii.h"
 #include "backends/hip/runtime/inkling/forward.h"
 #include "backends/hip/runtime/inkling/kernels.h"
 #include "backends/hip/runtime/inkling/prof.h"
 
 namespace tona::gpu::inkling {
+
+namespace {
+
+struct StreamResetGuard {
+    hipStream_t& target;
+    ~StreamResetGuard() { target = nullptr; }
+};
+
+}  // namespace
 
 // Everything one token does on the device: norm of the embedding row, the 48 visits, the head
 void Forward::decode_body() {
@@ -28,19 +38,15 @@ void Forward::decode_body() {
 
 void Forward::capture_decode() {
     if (!cap_) HIPCHECK(hipStreamCreateWithFlags(&cap_, hipStreamNonBlocking));
-    hipGraph_t g = nullptr;
+    HipGraphHandle g;
     st_ = cap_;
-    try {
-        HIPCHECK(hipStreamBeginCapture(cap_, hipStreamCaptureModeThreadLocal));
+    {
+        StreamResetGuard reset{st_};
+        HipStreamCaptureGuard cap{cap_, hipStreamCaptureModeThreadLocal};
         decode_body();
-        HIPCHECK(hipStreamEndCapture(cap_, &g));
-    } catch (...) {
-        st_ = nullptr;
-        throw;
+        cap.end(g);
     }
-    st_ = nullptr;
-    HIPCHECK(hipGraphInstantiateWithFlags(&exec_, g, 0));
-    HIPCHECK(hipGraphDestroy(g));
+    HIPCHECK(hipGraphInstantiateWithFlags(&exec_, g.get(), 0));
 }
 
 const std::vector<float>& Forward::decode(int32_t token) {
@@ -84,19 +90,15 @@ void Forward::verify_body() {
 
 void Forward::capture_verify(int n) {
     if (!cap_) HIPCHECK(hipStreamCreateWithFlags(&cap_, hipStreamNonBlocking));
-    hipGraph_t g = nullptr;
+    HipGraphHandle g;
     st_ = cap_;
-    try {
-        HIPCHECK(hipStreamBeginCapture(cap_, hipStreamCaptureModeThreadLocal));
+    {
+        StreamResetGuard reset{st_};
+        HipStreamCaptureGuard cap{cap_, hipStreamCaptureModeThreadLocal};
         verify_body();
-        HIPCHECK(hipStreamEndCapture(cap_, &g));
-    } catch (...) {
-        st_ = nullptr;
-        throw;
+        cap.end(g);
     }
-    st_ = nullptr;
-    HIPCHECK(hipGraphInstantiateWithFlags(&verify_exec_[n], g, 0));
-    HIPCHECK(hipGraphDestroy(g));
+    HIPCHECK(hipGraphInstantiateWithFlags(&verify_exec_[n], g.get(), 0));
 }
 
 void Forward::verify_dispatch(int n) {
