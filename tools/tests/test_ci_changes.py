@@ -200,6 +200,7 @@ EXPECTED = {
     "coverage": {"shared", "hip", "cuda", "installer"},
     "ui-app": {"app"},
     "backup-remote-integration": {"app"},
+    "fullstack-e2e": {"shared", "app"},
     "engine-sanitizers": {"parsers"},
     "engine-openssl4": {"installer"},
     "hardening": set(),
@@ -208,7 +209,7 @@ EXPECTED = {
     "engine-windows-cuda": {"cuda", "windows"},
     "release-build-windows": {"cuda", "installer", "windows"},
 }
-LINUX_TIER = {"engine-cpu-tests", "clang-tidy", "mini-tokens", "e2e-cpu", "ubuntu-no-gpu", "coverage"}
+LINUX_TIER = {"engine-cpu-tests", "clang-tidy", "mini-tokens", "e2e-cpu", "ubuntu-no-gpu", "coverage", "fullstack-e2e"}
 
 
 def test_tests_jobs_read_the_areas_of_the_table():
