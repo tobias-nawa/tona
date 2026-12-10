@@ -215,3 +215,16 @@ def test_main_check_uses_the_given_reports(gate_env, monkeypatch):
         == 0
     )
     assert seen == {"cpp": "c.xml", "py": "p.xml"} and out.is_dir()
+
+
+def test_measure_cpp_passes_raised_suspicious_hits_threshold(monkeypatch, tmp_path):
+    cmds = []
+
+    def fake_run(cmd, **kw):
+        cmds.append(cmd)
+
+    monkeypatch.setattr(coverage_gate, "ROOT", tmp_path)
+    monkeypatch.setattr(coverage_gate, "run", fake_run)
+    coverage_gate.measure_cpp(tmp_path / "out", jobs=2)
+    gcovr_cmd = next(c for c in cmds if c and c[0] == "gcovr")
+    assert "--gcov-suspicious-hits-threshold=100000000000" in gcovr_cmd
