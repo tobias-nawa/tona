@@ -23,7 +23,7 @@ public final class NoRedirectSessionDelegate: NSObject, URLSessionTaskDelegate, 
     }
 }
 
-private struct PairExchangeResponse: Decodable {
+internal struct PairExchangeResponse: Decodable {
     let ok: Bool?
     let deviceID: String?
     let deviceToken: String?
@@ -49,10 +49,12 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
     private let sessionLock = NSLock()
     private var pairedSession: PairedSession
     private let sessionStore: SessionStoreProtocol?
-    private let urlSession: URLSession
-    private let origin: String
-    private let decoder: JSONDecoder
+    internal let urlSession: URLSession
+    private let ownsSession: Bool
+    internal let origin: String
+    internal let decoder: JSONDecoder
     private let encoder: JSONEncoder
+    internal let refreshCoordinator = AuthRefreshCoordinator()
 
     public static func makeHardenedConfiguration(protocolClasses: [AnyClass]? = nil) -> URLSessionConfiguration {
         let config = URLSessionConfiguration.ephemeral
@@ -78,7 +80,13 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
     ) {
         self.pairedSession = pairedSession
         self.sessionStore = sessionStore
-        self.urlSession = urlSession ?? Self.makeHardenedSession()
+        if let urlSession {
+            self.urlSession = urlSession
+            self.ownsSession = false
+        } else {
+            self.urlSession = Self.makeHardenedSession()
+            self.ownsSession = true
+        }
         self.origin = PairingURLParser.originString(for: pairedSession.baseURL)
         self.serverEndpoint = ServerEndpoint(
             name: pairedSession.serverName,
@@ -89,10 +97,23 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
         self.encoder = TonaJSONCoding.makeEncoder()
     }
 
+    deinit {
+        if ownsSession {
+            urlSession.finishTasksAndInvalidate()
+        }
+    }
+
     public var currentSession: PairedSession {
         sessionLock.lock()
         defer { sessionLock.unlock() }
         return pairedSession
+    }
+
+    internal func storeUpdatedSession(_ updated: PairedSession) {
+        sessionLock.lock()
+        pairedSession = updated
+        sessionLock.unlock()
+        try? sessionStore?.save(updated)
     }
 
     public static func pair(
@@ -106,9 +127,13 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
             throw PairingURLError.invalidToken
         }
         let sessionToUse = urlSession ?? makeHardenedSession()
-        let resolvedDeviceName = (deviceName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
-            ? deviceName!.trimmingCharacters(in: .whitespacesAndNewlines)
-            : "Tona iOS"
+        defer {
+            if urlSession == nil {
+                sessionToUse.finishTasksAndInvalidate()
+            }
+        }
+        let trimmedDevice = deviceName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let resolvedDeviceName = trimmedDevice.isEmpty ? "Tona iOS" : trimmedDevice
 
         // Prefer persistent per-device token exchange (/api/pair/exchange), falling back to legacy /api/session on 404/405.
         let exchangeEndpoint = link.baseURL.appendingPathComponent("api/pair/exchange")
@@ -138,7 +163,12 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
         }
         let cookie = extractCookie(from: http, url: usedEndpoint) ?? ""
         let decoded = try? JSONDecoder().decode(PairExchangeResponse.self, from: data)
-        let resolvedName = serverName?.isEmpty == false ? serverName! : (link.baseURL.host ?? "Tona Host")
+        let resolvedName: String
+        if let serverName, !serverName.isEmpty {
+            resolvedName = serverName
+        } else {
+            resolvedName = link.baseURL.host ?? "Tona Host"
+        }
         return PairedSession(
             serverName: resolvedName,
             baseURL: link.baseURL,
@@ -240,12 +270,17 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
 
     internal func makeRequest(path: String, method: String, queryItems: [URLQueryItem] = []) -> URLRequest {
         let activeSession = currentSession
-        var components = URLComponents(url: activeSession.baseURL, resolvingAgainstBaseURL: false)!
-        components.percentEncodedPath = path
-        if !queryItems.isEmpty {
-            components.queryItems = queryItems
+        let url: URL
+        if var components = URLComponents(url: activeSession.baseURL, resolvingAgainstBaseURL: false) {
+            components.percentEncodedPath = path
+            if !queryItems.isEmpty {
+                components.queryItems = queryItems
+            }
+            url = components.url ?? activeSession.baseURL
+        } else {
+            url = activeSession.baseURL
         }
-        var request = URLRequest(url: components.url ?? activeSession.baseURL)
+        var request = URLRequest(url: url)
         request.httpMethod = method
         request.httpShouldHandleCookies = false
         request.setValue("1", forHTTPHeaderField: "X-Tona-App")
@@ -273,7 +308,10 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
             )
         }
         if http.statusCode == 401 && allowAuthRetry,
-           let refreshed = await attemptSilentDeviceTokenRefresh() {
+           let refreshed = await attemptSilentDeviceTokenRefresh(
+               failedCookie: request.value(forHTTPHeaderField: "Cookie") ?? "",
+               failedAuthorization: request.value(forHTTPHeaderField: "Authorization")
+           ) {
             var retried = request
             applyAuthHeaders(to: &retried, session: refreshed)
             return try await sendRaw(retried, allowAuthRetry: false)
@@ -313,41 +351,6 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
         }
     }
 
-    private func attemptSilentDeviceTokenRefresh() async -> PairedSession? {
-        let snapshot = currentSession
-        guard let deviceToken = snapshot.deviceToken, !deviceToken.isEmpty else {
-            return nil
-        }
-        let endpoint = snapshot.baseURL.appendingPathComponent("api/auth")
-        var body: [String: String] = [
-            "token": deviceToken,
-            "platform": "ios",
-        ]
-        if let deviceName = snapshot.deviceName, !deviceName.isEmpty {
-            body["device_name"] = deviceName
-        }
-        guard let (data, http, usedURL) = try? await Self.postPairingRequest(
-            endpoint: endpoint,
-            origin: origin,
-            body: body,
-            urlSession: urlSession
-        ), (200...299).contains(http.statusCode) else {
-            return nil
-        }
-        let newCookie = Self.extractCookie(from: http, url: usedURL)
-        let decoded = try? JSONDecoder().decode(PairExchangeResponse.self, from: data)
-        let updated = snapshot.updatingCredentials(
-            cookieHeader: newCookie,
-            deviceToken: decoded?.deviceToken,
-            deviceID: decoded?.deviceID
-        )
-        sessionLock.withLock {
-            pairedSession = updated
-        }
-        try? sessionStore?.save(updated)
-        return updated
-    }
-
     private func runSSEStream(
         chatID: String,
         content: String,
@@ -366,14 +369,7 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
 
         #if canImport(Darwin)
-        let (bytes, response) = try await urlSession.bytes(for: request)
-        guard let http = response as? HTTPURLResponse else {
-            throw TonaAPIError(
-                statusCode: 0,
-                code: "network",
-                message: L10n.t("error.api.invalidStream", language: L10n.systemDefault())
-            )
-        }
+        let (bytes, http) = try await openSSEStreamBytes(for: request)
         if (300...399).contains(http.statusCode) {
             throw TonaAPIError(
                 statusCode: http.statusCode,
@@ -388,11 +384,11 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
         }
         var parser = SSEParser()
         for try await line in bytes.lines {
-            if let frame = parser.feedLine(line), let event = SSEParser.decodeChatEvent(from: frame) {
+            if let frame = parser.feedLine(line), let event = parser.decodeChatEvent(from: frame) {
                 continuation.yield(event)
             }
         }
-        if let frame = parser.finish(), let event = SSEParser.decodeChatEvent(from: frame) {
+        if let frame = parser.finish(), let event = parser.decodeChatEvent(from: frame) {
             continuation.yield(event)
         }
         #else
@@ -401,17 +397,50 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
         let text = String(data: data, encoding: .utf8) ?? ""
         var parser = SSEParser()
         for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
-            if let frame = parser.feedLine(String(line)), let event = SSEParser.decodeChatEvent(from: frame) {
+            if let frame = parser.feedLine(String(line)), let event = parser.decodeChatEvent(from: frame) {
                 continuation.yield(event)
             }
         }
-        if let frame = parser.finish(), let event = SSEParser.decodeChatEvent(from: frame) {
+        if let frame = parser.finish(), let event = parser.decodeChatEvent(from: frame) {
             continuation.yield(event)
         }
         #endif
     }
 
-    private static func postPairingRequest(
+    #if canImport(Darwin)
+    private func openSSEStreamBytes(
+        for request: URLRequest
+    ) async throws -> (URLSession.AsyncBytes, HTTPURLResponse) {
+        let (initialBytes, initialResponse) = try await urlSession.bytes(for: request)
+        guard let initialHTTP = initialResponse as? HTTPURLResponse else {
+            throw TonaAPIError(
+                statusCode: 0,
+                code: "network",
+                message: L10n.t("error.api.invalidStream", language: L10n.systemDefault())
+            )
+        }
+        if initialHTTP.statusCode == 401,
+           let refreshed = await attemptSilentDeviceTokenRefresh(
+               failedCookie: request.value(forHTTPHeaderField: "Cookie") ?? "",
+               failedAuthorization: request.value(forHTTPHeaderField: "Authorization")
+           ) {
+            var retried = request
+            applyAuthHeaders(to: &retried, session: refreshed)
+            let (retryBytes, retryResponse) = try await urlSession.bytes(for: retried)
+            guard let retryHTTP = retryResponse as? HTTPURLResponse else {
+                throw TonaAPIError(
+                    statusCode: 0,
+                    code: "network",
+                    message: L10n.t("error.api.invalidStream", language: L10n.systemDefault())
+                )
+            }
+            return (retryBytes, retryHTTP)
+        }
+        return (initialBytes, initialHTTP)
+    }
+    #endif
+
+    internal static func postPairingRequest(
         endpoint: URL,
         origin: String,
         body: [String: String],
@@ -443,7 +472,7 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
         return (data, http, endpoint)
     }
 
-    private static func extractCookie(from response: HTTPURLResponse, url: URL) -> String? {
+    internal static func extractCookie(from response: HTTPURLResponse, url: URL) -> String? {
         if let rawHeader = response.value(forHTTPHeaderField: "Set-Cookie"),
            let cookie = PairingURLParser.extractSessionCookie(from: rawHeader) {
             return cookie

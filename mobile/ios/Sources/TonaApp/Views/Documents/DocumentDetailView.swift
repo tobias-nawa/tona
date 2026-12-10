@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 
+import ImageIO
 import SwiftUI
 import TonaCore
 import UIKit
@@ -73,9 +74,13 @@ public struct DocumentDetailView: View {
             }
         }
         .task {
-            if let data = await workspaceVM.fetchPreviewData(documentID: document.id, isOnline: appState.isHostReachable),
-               let img = UIImage(data: data) {
-                previewImage = img
+            if let data = await workspaceVM.fetchPreviewData(documentID: document.id, isOnline: appState.isHostReachable) {
+                let decoded = await Task.detached(priority: .userInitiated) {
+                    Self.decodeThumbnail(from: data, maxPixelSize: 600)
+                }.value
+                if let decoded {
+                    previewImage = decoded
+                }
             }
         }
         .fullScreenCover(isPresented: $showZoomViewer) {
@@ -233,5 +238,25 @@ public struct DocumentDetailView: View {
         askFocused = false
         askText = ""
         appState.askInChat(prompt: appState.t("docs.askPromptPrefix", args: ["name": document.origName, "question": q]))
+    }
+
+    private nonisolated static func decodeThumbnail(from data: Data, maxPixelSize: Int) -> UIImage? {
+        autoreleasepool {
+            let sourceOptions: [CFString: Any] = [kCGImageSourceShouldCache: false]
+            guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions as CFDictionary) else {
+                return UIImage(data: data)
+            }
+            let thumbOptions: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCacheImmediately: true,
+                kCGImageSourceShouldCache: false,
+                kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+            ]
+            guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOptions as CFDictionary) else {
+                return UIImage(data: data)
+            }
+            return UIImage(cgImage: cgImage)
+        }
     }
 }

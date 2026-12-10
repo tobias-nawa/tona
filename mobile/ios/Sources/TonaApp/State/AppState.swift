@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 
+import Combine
 import Foundation
 import SwiftUI
 import TonaCore
@@ -62,6 +63,7 @@ public final class AppState: ObservableObject {
     private var client: TonaClientProtocol
     private var toastTask: Task<Void, Never>?
     private var syncObserverTask: Task<Void, Never>?
+    private var bonjourCancellable: AnyCancellable?
     private var deferredDeepLinkURL: URL?
 
     private enum Keys {
@@ -130,6 +132,9 @@ public final class AppState: ObservableObject {
             self.lockManager.lockIfRequired(enabled: true)
         }
 
+        self.bonjourCancellable = self.bonjour.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }
         startObservingSync()
     }
 
@@ -162,6 +167,7 @@ public final class AppState: ObservableObject {
     }
 
     public func bootstrap() async {
+        await offlineStore.preload()
         guard !showOnboarding else { return }
         guard !lockManager.isLocked else { return }
 
@@ -172,6 +178,7 @@ public final class AppState: ObservableObject {
             return
         }
 
+        _ = await syncEngine.drainShareInbox()
         await syncEngine.startReachabilityMonitoring()
         if !isDemoMode && isHostReachable {
             if let ok = try? await client.verifySession(), !ok {
@@ -181,6 +188,18 @@ public final class AppState: ObservableObject {
             await checkServerCompatibility()
         }
         await refreshAll()
+    }
+
+    public func handleSceneActive() async {
+        guard !showOnboarding, !lockManager.isLocked, !isUITesting else { return }
+        let ingested = await syncEngine.drainShareInbox()
+        if !ingested.isEmpty {
+            let online = await syncEngine.isOnline
+            if online && !isDemoMode {
+                _ = await syncEngine.syncNow()
+            }
+            await workspaceVM.loadDocuments(isOnline: online, isDemoMode: isDemoMode)
+        }
     }
 
     public func checkServerCompatibility() async {
@@ -319,6 +338,7 @@ public final class AppState: ObservableObject {
         compatibilityStatus = .compatible
         serverDevicesInfo = nil
         compatibilityBannerDismissed = false
+        await syncEngine.stopReachabilityMonitoring()
         let demo = OfflineDemoClient()
         switchClient(to: demo, isDemo: true)
         await syncEngine.setTransport(nil)

@@ -4,6 +4,52 @@
 import SwiftUI
 import TonaCore
 
+private final class AttributedProseCache: @unchecked Sendable {
+    static let shared = AttributedProseCache()
+
+    private struct CacheKey: Hashable {
+        let messageID: String
+        let content: String
+    }
+
+    private let lock = NSLock()
+    private var entries: [CacheKey: AttributedString] = [:]
+    private var order: [CacheKey] = []
+    private let maxEntries = 200
+
+    func attributedString(for messageID: String, content: String) -> AttributedString {
+        let key = CacheKey(messageID: messageID, content: content)
+        lock.lock()
+        if let cached = entries[key] {
+            lock.unlock()
+            return cached
+        }
+        lock.unlock()
+
+        let parsed: AttributedString
+        if let md = try? AttributedString(
+            markdown: content,
+            options: AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        ) {
+            parsed = md
+        } else {
+            parsed = AttributedString(content)
+        }
+
+        lock.lock()
+        if entries[key] == nil {
+            if entries.count >= maxEntries, let oldest = order.first {
+                order.removeFirst()
+                entries.removeValue(forKey: oldest)
+            }
+            entries[key] = parsed
+            order.append(key)
+        }
+        lock.unlock()
+        return parsed
+    }
+}
+
 public struct ChatMessageRow: View {
     public let message: ChatMessage
     public let canvasWidgetCount: Int
@@ -29,7 +75,7 @@ public struct ChatMessageRow: View {
             }
         } else {
             VStack(alignment: .leading, spacing: 10) {
-                Text(attributedProse(message.content, citations: message.citations ?? [], palette: palette))
+                Text(AttributedProseCache.shared.attributedString(for: message.id, content: message.content))
                     .font(.system(size: 15))
                     .lineSpacing(4)
                     .foregroundStyle(palette.inkBody)
@@ -46,16 +92,6 @@ public struct ChatMessageRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-    }
-
-    private func attributedProse(_ raw: String, citations: [Citation], palette: TonaPalette) -> AttributedString {
-        if let parsed = try? AttributedString(
-            markdown: raw,
-            options: AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        ) {
-            return parsed
-        }
-        return AttributedString(raw)
     }
 
     private func inlineCitationLinks(_ citations: [Citation], palette: TonaPalette) -> some View {
@@ -150,16 +186,20 @@ public struct ChatMessageRow: View {
 }
 
 public struct StreamingBubbleView: View {
-    public let text: String
+    @ObservedObject public var buffer: ChatStreamBuffer
     @Environment(\.colorScheme) private var scheme
+
+    public init(buffer: ChatStreamBuffer) {
+        self.buffer = buffer
+    }
 
     public var body: some View {
         let palette = TonaPalette.forScheme(scheme)
         HStack(alignment: .top, spacing: 8) {
-            if text.isEmpty {
+            if buffer.text.isEmpty {
                 ProgressView().scaleEffect(0.85)
             } else {
-                Text(text)
+                Text(buffer.text)
                     .font(.system(size: 15))
                     .lineSpacing(4)
                     .foregroundStyle(palette.inkBody)

@@ -144,7 +144,7 @@ public struct ChatMessage: Codable, Equatable, Hashable, Identifiable, Sendable 
     public var stopped: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case role, content, reasoning, attachments, ran, sources, citations, time, stopped
+        case id, role, content, reasoning, attachments, ran, sources, citations, time, stopped
     }
 
     public init(
@@ -167,12 +167,34 @@ public struct ChatMessage: Codable, Equatable, Hashable, Identifiable, Sendable 
         self.stopped = nil
     }
 
+    /// Deterministic FNV-1a 64-bit fallback ID stable across process launches when server JSON omits `id`.
+    public static func stableFallbackID(role: String, time: Date, content: String) -> String {
+        let millis = Int64((time.timeIntervalSince1970 * 1000.0).rounded())
+        var hash: UInt64 = 14_695_981_039_346_656_037
+        let prime: UInt64 = 1_099_511_628_211
+        for byte in role.utf8 {
+            hash ^= UInt64(byte)
+            hash &*= prime
+        }
+        hash ^= 0x1F
+        hash &*= prime
+        for byte in content.utf8 {
+            hash ^= UInt64(byte)
+            hash &*= prime
+        }
+        return "\(role)-\(millis)-\(String(hash, radix: 16))"
+    }
+
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let decodedRole = try container.decode(String.self, forKey: .role)
         let decodedContent = try container.decodeIfPresent(String.self, forKey: .content) ?? ""
         let decodedTime = try container.decodeIfPresent(Date.self, forKey: .time) ?? Date()
-        self.id = "\(decodedRole)-\(decodedTime.timeIntervalSince1970)-\(decodedContent.hashValue)"
+        if let decodedID = try container.decodeIfPresent(String.self, forKey: .id), !decodedID.isEmpty {
+            self.id = decodedID
+        } else {
+            self.id = Self.stableFallbackID(role: decodedRole, time: decodedTime, content: decodedContent)
+        }
         self.role = decodedRole
         self.content = decodedContent
         self.reasoning = try container.decodeIfPresent(String.self, forKey: .reasoning)
@@ -186,6 +208,7 @@ public struct ChatMessage: Codable, Equatable, Hashable, Identifiable, Sendable 
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
         try container.encode(role, forKey: .role)
         try container.encode(content, forKey: .content)
         try container.encodeIfPresent(reasoning, forKey: .reasoning)

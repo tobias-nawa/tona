@@ -32,7 +32,7 @@ public struct NotesSearchView: View {
                     if !query.isEmpty {
                         Button {
                             query = ""
-                            Task { await workspaceVM.performSearch("", isOnline: appState.isHostReachable) }
+                            workspaceVM.scheduleSearch("", isOnline: appState.isHostReachable, debounceNanoseconds: 0)
                         } label: {
                             Image(systemName: "xmark.circle.fill")
                                 .foregroundStyle(palette.muted)
@@ -86,7 +86,10 @@ public struct NotesSearchView: View {
                 NoteDetailView(notePath: path)
             }
             .onChange(of: query) { _, newValue in
-                Task { await workspaceVM.performSearch(newValue, isOnline: appState.isHostReachable) }
+                workspaceVM.scheduleSearch(newValue, isOnline: appState.isHostReachable)
+            }
+            .onDisappear {
+                workspaceVM.cancelSearch()
             }
             .onChange(of: appState.pendingNotePath) { _, newPath in
                 if let newPath {

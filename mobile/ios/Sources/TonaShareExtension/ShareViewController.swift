@@ -6,27 +6,35 @@ import TonaCore
 import UIKit
 import UniformTypeIdentifiers
 
-private struct SharedAttachment: Sendable {
-    let filename: String
-    let mimeType: String
-    let data: Data
-}
-
 public final class ShareViewController: UIViewController {
     private let sessionStore = KeychainSessionStore(
         accessGroup: KeychainSessionStore.resolvedAccessGroup()
     )
+    private let stagingDirectory: URL = OfflineWorkspaceStore.defaultDirectoryURL()
+        .appendingPathComponent("share-staging", isDirectory: true)
+        .appendingPathComponent(UUID().uuidString, isDirectory: true)
+
+    deinit {
+        try? FileManager.default.removeItem(at: stagingDirectory)
+    }
 
     public override func viewDidLoad() {
         super.viewDidLoad()
+        ShareAttachmentStager.ensureStagingDirectory(stagingDirectory)
         let rootView = ShareSheetView(
             session: sessionStore.load(),
             sessionStore: sessionStore,
-            loadPayloads: { [weak self] in await self?.extractAttachments() ?? [] },
+            loadPayloads: { [weak self] in
+                await self?.extractAttachments() ?? ExtractionSummary(attachments: [], skippedTooLarge: 0)
+            },
             onCancel: { [weak self] in
-                self?.extensionContext?.cancelRequest(withError: NSError(domain: "com.tobiasnawa.tona.mobile.share", code: 0))
+                self?.cleanupStaging()
+                self?.extensionContext?.cancelRequest(
+                    withError: NSError(domain: "com.tobiasnawa.tona.mobile.share", code: 0)
+                )
             },
             onFinished: { [weak self] in
+                self?.cleanupStaging()
                 self?.extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
             }
         )
@@ -43,128 +51,171 @@ public final class ShareViewController: UIViewController {
         host.didMove(toParent: self)
     }
 
-    private func extractAttachments() async -> [SharedAttachment] {
-        guard let items = extensionContext?.inputItems as? [NSExtensionItem] else { return [] }
-        var collected: [SharedAttachment] = []
+    private func cleanupStaging() {
+        try? FileManager.default.removeItem(at: stagingDirectory)
+    }
+
+    private func extractAttachments() async -> ExtractionSummary {
+        guard let items = extensionContext?.inputItems as? [NSExtensionItem] else {
+            return ExtractionSummary(attachments: [], skippedTooLarge: 0)
+        }
+        ShareAttachmentStager.ensureStagingDirectory(stagingDirectory)
+        var collected: [StagedAttachment] = []
+        var totalBytes = 0
+        var skippedTooLarge = 0
         var index = 1
+
         for item in items {
             for provider in item.attachments ?? [] {
-                if let file = await loadItem(
-                    from: provider,
-                    type: .pdf,
-                    fallbackName: "shared-document-\(index).pdf",
-                    fallbackMimeType: "application/pdf"
-                ) {
-                    collected.append(file)
-                    index += 1
+                let remaining = max(0, ShareAttachmentStager.maxAggregateBytes - totalBytes)
+                guard remaining > 0 else {
+                    skippedTooLarge += 1
                     continue
                 }
-                if let image = await loadItem(
-                    from: provider,
-                    type: .image,
-                    fallbackName: "shared-image-\(index).jpg",
-                    fallbackMimeType: "image/jpeg"
-                ) {
-                    collected.append(image)
+                let outcome = await stageProvider(provider, index: index, remainingBytes: remaining)
+                switch outcome {
+                case let .staged(attachment):
+                    collected.append(attachment)
+                    totalBytes += attachment.byteCount
                     index += 1
-                    continue
-                }
-                if let generic = await loadItem(
-                    from: provider,
-                    type: .fileURL,
-                    fallbackName: "shared-file-\(index).bin",
-                    fallbackMimeType: "application/octet-stream"
-                ) {
-                    collected.append(generic)
-                    index += 1
+                case .tooLarge:
+                    skippedTooLarge += 1
+                case .unavailable:
+                    break
                 }
             }
         }
-        return collected
+        return ExtractionSummary(attachments: collected, skippedTooLarge: skippedTooLarge)
     }
 
-    private func loadItem(
-        from provider: NSItemProvider,
+    private func stageProvider(
+        _ provider: NSItemProvider,
+        index: Int,
+        remainingBytes: Int
+    ) async -> StageOutcome {
+        let candidates: [(UTType, String, String, Bool)] = [
+            (.pdf, "shared-document-\(index).pdf", "application/pdf", false),
+            (.image, "shared-image-\(index).jpg", "image/jpeg", true),
+            (.fileURL, "shared-file-\(index).bin", "application/octet-stream", false),
+        ]
+        for (type, fallbackName, fallbackMime, isImage) in candidates {
+            guard provider.hasItemConformingToTypeIdentifier(type.identifier) else { continue }
+            let fileOutcome = await loadViaFileRepresentation(
+                provider: provider,
+                type: type,
+                fallbackName: fallbackName,
+                fallbackMimeType: fallbackMime,
+                isImageType: isImage,
+                remainingBytes: remainingBytes
+            )
+            if case .unavailable = fileOutcome {
+                let fallbackOutcome = await loadViaFallbackItem(
+                    provider: provider,
+                    type: type,
+                    fallbackName: fallbackName,
+                    fallbackMimeType: fallbackMime,
+                    isImageType: isImage,
+                    remainingBytes: remainingBytes
+                )
+                if case .unavailable = fallbackOutcome { continue }
+                return fallbackOutcome
+            }
+            return fileOutcome
+        }
+        return .unavailable
+    }
+
+    private func loadViaFileRepresentation(
+        provider: NSItemProvider,
         type: UTType,
         fallbackName: String,
-        fallbackMimeType: String
-    ) async -> SharedAttachment? {
-        guard provider.hasItemConformingToTypeIdentifier(type.identifier) else { return nil }
+        fallbackMimeType: String,
+        isImageType: Bool,
+        remainingBytes: Int
+    ) async -> StageOutcome {
+        let dir = stagingDirectory
         return await withCheckedContinuation { continuation in
-            provider.loadItem(forTypeIdentifier: type.identifier, options: nil) { rawItem, _ in
-                if let url = rawItem as? URL {
-                    let accessed = url.startAccessingSecurityScopedResource()
-                    defer {
-                        if accessed {
-                            url.stopAccessingSecurityScopedResource()
-                        }
-                    }
-                    if let data = try? Data(contentsOf: url) {
-                        let resolvedMime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? fallbackMimeType
-                        let attachment = Self.normalizeIfNeeded(
-                            filename: url.lastPathComponent,
-                            mimeType: resolvedMime,
-                            data: data,
-                            isImageType: type == .image
-                        )
-                        continuation.resume(returning: attachment)
-                        return
-                    }
-                } else if let data = rawItem as? Data {
-                    let attachment = Self.normalizeIfNeeded(
-                        filename: fallbackName,
-                        mimeType: fallbackMimeType,
-                        data: data,
-                        isImageType: type == .image
-                    )
-                    continuation.resume(returning: attachment)
+            provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { tempURL, _ in
+                guard let tempURL else {
+                    continuation.resume(returning: .unavailable)
                     return
-                } else if let image = rawItem as? UIImage {
-                    if let jpeg = image.jpegData(compressionQuality: 0.88) {
-                        continuation.resume(returning: SharedAttachment(filename: fallbackName, mimeType: "image/jpeg", data: jpeg))
-                        return
-                    }
-                    if let png = image.pngData() {
-                        let pngName = fallbackName.replacingOccurrences(of: ".jpg", with: ".png")
-                        continuation.resume(returning: SharedAttachment(filename: pngName, mimeType: "image/png", data: png))
-                        return
-                    }
                 }
-                continuation.resume(returning: nil)
+                let outcome = ShareAttachmentStager.stageFileOnDisk(
+                    sourceURL: tempURL,
+                    stagingDir: dir,
+                    fallbackName: fallbackName,
+                    fallbackMimeType: fallbackMimeType,
+                    isImageType: isImageType,
+                    remainingBytes: remainingBytes
+                )
+                continuation.resume(returning: outcome)
             }
         }
     }
 
-    private nonisolated static func normalizeIfNeeded(
-        filename: String,
-        mimeType: String,
-        data: Data,
-        isImageType: Bool
-    ) -> SharedAttachment {
-        let lowerExt = URL(fileURLWithPath: filename).pathExtension.lowercased()
-        let needsHEICConversion = isImageType && (lowerExt == "heic" || lowerExt == "heif" || mimeType.contains("heic") || mimeType.contains("heif"))
-        if needsHEICConversion,
-           let image = UIImage(data: data),
-           let jpeg = image.jpegData(compressionQuality: 0.88) {
-            let base = URL(fileURLWithPath: filename).deletingPathExtension().lastPathComponent
-            let jpegName = base.isEmpty ? "shared-image.jpg" : "\(base).jpg"
-            return SharedAttachment(filename: jpegName, mimeType: "image/jpeg", data: jpeg)
+    private func loadViaFallbackItem(
+        provider: NSItemProvider,
+        type: UTType,
+        fallbackName: String,
+        fallbackMimeType: String,
+        isImageType: Bool,
+        remainingBytes: Int
+    ) async -> StageOutcome {
+        let dir = stagingDirectory
+        return await withCheckedContinuation { continuation in
+            provider.loadItem(forTypeIdentifier: type.identifier, options: nil) { rawItem, _ in
+                let outcome = autoreleasepool { () -> StageOutcome in
+                    if let url = rawItem as? URL {
+                        let accessed = url.startAccessingSecurityScopedResource()
+                        defer {
+                            if accessed { url.stopAccessingSecurityScopedResource() }
+                        }
+                        return ShareAttachmentStager.stageFileOnDisk(
+                            sourceURL: url,
+                            stagingDir: dir,
+                            fallbackName: fallbackName,
+                            fallbackMimeType: fallbackMimeType,
+                            isImageType: isImageType,
+                            remainingBytes: remainingBytes
+                        )
+                    }
+                    if let data = rawItem as? Data {
+                        return ShareAttachmentStager.stageRawDataOnDisk(
+                            data: data,
+                            stagingDir: dir,
+                            fallbackName: fallbackName,
+                            fallbackMimeType: fallbackMimeType,
+                            isImageType: isImageType,
+                            remainingBytes: remainingBytes
+                        )
+                    }
+                    if let image = rawItem as? UIImage {
+                        return ShareAttachmentStager.stageUIImageOnDisk(
+                            image: image,
+                            stagingDir: dir,
+                            fallbackName: fallbackName,
+                            remainingBytes: remainingBytes
+                        )
+                    }
+                    return .unavailable
+                }
+                continuation.resume(returning: outcome)
+            }
         }
-        return SharedAttachment(filename: filename, mimeType: mimeType, data: data)
     }
 }
 
 private struct ShareSheetView: View {
     let session: PairedSession?
     let sessionStore: SessionStoreProtocol
-    let loadPayloads: () async -> [SharedAttachment]
+    let loadPayloads: () async -> ExtractionSummary
     let onCancel: () -> Void
     let onFinished: () -> Void
 
     private let language: AppLanguage = L10n.systemDefault()
 
     @State private var headline: String = L10n.t("share.loading", language: L10n.systemDefault())
-    @State private var attachments: [SharedAttachment] = []
+    @State private var attachments: [StagedAttachment] = []
     @State private var statusMessage: String?
     @State private var isUploading = false
 
@@ -231,14 +282,17 @@ private struct ShareSheetView: View {
         }
         .padding(20)
         .task {
-            let loaded = await loadPayloads()
-            attachments = loaded
-            if loaded.count == 1, let first = loaded.first {
+            let summary = await loadPayloads()
+            attachments = summary.attachments
+            if summary.attachments.count == 1, let first = summary.attachments.first {
                 headline = first.filename
-            } else if loaded.count > 1 {
-                headline = L10n.count("share.filesCount", loaded.count, language: language)
+            } else if summary.attachments.count > 1 {
+                headline = L10n.count("share.filesCount", summary.attachments.count, language: language)
             } else {
                 headline = L10n.t("share.noAttachment", language: language)
+            }
+            if summary.skippedTooLarge > 0 {
+                statusMessage = L10n.t("share.fileTooLarge", language: language)
             }
         }
     }
@@ -250,7 +304,6 @@ private struct ShareSheetView: View {
         let itemsToUpload = attachments
         Task {
             let client = TonaHTTPClient(pairedSession: session, sessionStore: sessionStore)
-            let store = OfflineWorkspaceStore()
             var uploadedCount = 0
             var queuedCount = 0
             var lastFolder = ""
@@ -258,11 +311,17 @@ private struct ShareSheetView: View {
 
             for item in itemsToUpload {
                 do {
-                    let doc = try await client.uploadDocument(filename: item.filename, data: item.data)
+                    let doc = try await Self.uploadSingleStagedItem(item, using: client)
+                    try? FileManager.default.removeItem(at: item.fileURL)
                     uploadedCount += 1
                     lastFolder = doc.folder
                 } catch {
-                    if (try? await store.queueUpload(filename: item.filename, mimeType: item.mimeType, data: item.data)) != nil {
+                    if (try? ShareInbox.enqueueFile(
+                        at: item.fileURL,
+                        filename: item.filename,
+                        mimeType: item.mimeType
+                    )) != nil {
+                        try? FileManager.default.removeItem(at: item.fileURL)
                         queuedCount += 1
                     } else {
                         lastError = error.localizedDescription
@@ -287,5 +346,13 @@ private struct ShareSheetView: View {
                 isUploading = false
             }
         }
+    }
+
+    private nonisolated static func uploadSingleStagedItem(
+        _ item: StagedAttachment,
+        using client: TonaHTTPClient
+    ) async throws -> TonaDocument {
+        let data = try Data(contentsOf: item.fileURL, options: .mappedIfSafe)
+        return try await client.uploadDocument(filename: item.filename, data: data)
     }
 }

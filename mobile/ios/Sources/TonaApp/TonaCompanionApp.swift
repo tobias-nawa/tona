@@ -33,6 +33,8 @@ public struct TonaCompanionApp: App {
                                 && !appState.isDemoMode
                                 && !appState.isUITesting
                         )
+                    } else if newPhase == .active {
+                        Task { await appState.handleSceneActive() }
                     }
                 }
         }

@@ -78,6 +78,7 @@
 "chat.uploadedToast" = "{name} hochgeladen";
 "chat.photoLoadFailed" = "Ausgew\U00e4hltes Foto konnte nicht geladen werden.";
 "chat.fileReadFailed" = "Ausgew\U00e4hlte Datei konnte nicht gelesen werden.";
+"chat.fileTooLarge" = "Die ausgew\U00e4hlte Datei \U00fcberschreitet das Limit von 50 MB.";
 "chat.uploadFailedToast" = "Upload fehlgeschlagen. Pr\U00fcfe die Host-Verbindung.";
 
 "canvas.title" = "Canvas";
@@ -194,6 +195,7 @@
 "share.filedManyStatus" = "{n} Dateien in tona gesichert.";
 "share.queuedManyStatus" = "{n} Dateien f\U00fcr Upload bei LAN/VPN-Verbindung vorgemerkt.";
 "share.noAttachment" = "Kein passendes PDF/Bild gefunden.";
+"share.fileTooLarge" = "Einige Dateien \U00fcberschritten das Limit von 50 MB und wurden \U00fcbersprungen.";
 
 "error.api.requestFailed" = "Anfrage fehlgeschlagen ({code}).";
 "error.api.httpStatus" = "Server meldete HTTP {code}.";

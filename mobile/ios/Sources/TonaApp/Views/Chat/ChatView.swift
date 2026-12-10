@@ -125,20 +125,7 @@ public struct ChatView: View {
         .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.pdf, .image, .plainText]) { result in
             switch result {
             case let .success(url):
-                let accessed = url.startAccessingSecurityScopedResource()
-                defer {
-                    if accessed {
-                        url.stopAccessingSecurityScopedResource()
-                    }
-                }
-                do {
-                    let data = try Data(contentsOf: url)
-                    let filename = url.lastPathComponent
-                    let mimeType = Self.mimeType(for: url)
-                    uploadAttachment(filename: filename, data: data, mimeType: mimeType, openOnSuccess: false)
-                } catch {
-                    appState.showToast(appState.t("chat.fileReadFailed"))
-                }
+                importFileOffMainActor(url: url)
             case let .failure(error):
                 appState.showToast(error.localizedDescription)
             }
@@ -234,7 +221,7 @@ public struct ChatView: View {
                             .id(message.id)
                         }
                         if chatVM.isStreaming {
-                            StreamingBubbleView(text: chatVM.streamingText)
+                            StreamingBubbleView(buffer: chatVM.streamBuffer)
                                 .id("streaming-tail")
                         }
                     }
@@ -378,7 +365,52 @@ public struct ChatView: View {
         }
     }
 
-    private static func mimeType(for url: URL) -> String {
+    private static let maxImportFileBytes = 50 * 1024 * 1024
+
+    private enum FileImportError: Error {
+        case tooLarge
+    }
+
+    private func importFileOffMainActor(url: URL) {
+        let tooLargeToast = appState.t("chat.fileTooLarge")
+        let readFailedToast = appState.t("chat.fileReadFailed")
+        let maxBytes = Self.maxImportFileBytes
+        Task {
+            do {
+                let loaded: (filename: String, data: Data, mimeType: String) = try await Task.detached(
+                    priority: .userInitiated
+                ) {
+                    let accessed = url.startAccessingSecurityScopedResource()
+                    defer {
+                        if accessed {
+                            url.stopAccessingSecurityScopedResource()
+                        }
+                    }
+                    let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+                    if size > maxBytes {
+                        throw FileImportError.tooLarge
+                    }
+                    let data = try Data(contentsOf: url)
+                    if data.count > maxBytes {
+                        throw FileImportError.tooLarge
+                    }
+                    return (url.lastPathComponent, data, Self.mimeType(for: url))
+                }.value
+                uploadAttachment(
+                    filename: loaded.filename,
+                    data: loaded.data,
+                    mimeType: loaded.mimeType,
+                    openOnSuccess: false
+                )
+            } catch FileImportError.tooLarge {
+                appState.showToast(tooLargeToast)
+            } catch {
+                appState.showToast(readFailedToast)
+            }
+        }
+    }
+
+    private nonisolated static func mimeType(for url: URL) -> String {
         if let utType = UTType(filenameExtension: url.pathExtension),
            let preferred = utType.preferredMIMEType {
             return preferred

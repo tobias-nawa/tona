@@ -21,7 +21,14 @@ public struct OnboardingView: View {
                 heroSection(palette: palette)
                 languagePicker
                 scanQRButton
-                bonjourSection(palette: palette)
+                BonjourDiscoverySection(
+                    bonjour: appState.bonjour,
+                    palette: palette,
+                    onSelectServer: { server in
+                        manualURL = server.baseURL.absoluteString
+                        showManualEntry = true
+                    }
+                )
 
                 if showManualEntry {
                     manualURLCard(palette: palette)
@@ -95,83 +102,6 @@ public struct OnboardingView: View {
         .buttonStyle(TonaPrimaryButtonStyle())
         .disabled(appState.isPairing)
         .accessibilityIdentifier("onboarding.scanQRButton")
-    }
-
-    private func bonjourSection(palette: TonaPalette) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(appState.t("onboarding.discovered"))
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(palette.muted)
-                Spacer()
-                if !appState.bonjour.isSearching {
-                    Button(appState.t("onboarding.rescan")) {
-                        appState.bonjour.start()
-                    }
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(palette.accent)
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.top, 24)
-
-            Divider().overlay(palette.lineSubtle)
-
-            if appState.bonjour.discoveredServers.isEmpty {
-                HStack(spacing: 10) {
-                    if appState.bonjour.isSearching {
-                        ProgressView().scaleEffect(0.8)
-                        Text(appState.t("onboarding.scanning"))
-                            .font(.system(size: 13))
-                            .foregroundStyle(palette.muted)
-                    } else {
-                        Image(systemName: "wifi")
-                            .font(.system(size: 13))
-                            .foregroundStyle(palette.muted)
-                        Text(appState.t("onboarding.noServers"))
-                            .font(.system(size: 13))
-                            .foregroundStyle(palette.muted)
-                    }
-                }
-                .padding(.vertical, 14)
-            } else {
-                ForEach(appState.bonjour.discoveredServers) { server in
-                    serverRow(server, palette: palette)
-                    Divider().overlay(palette.lineSubtle)
-                }
-            }
-        }
-    }
-
-    private func serverRow(_ server: ServerEndpoint, palette: TonaPalette) -> some View {
-        Button {
-            manualURL = server.baseURL.absoluteString
-            showManualEntry = true
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: server.transport == .https ? "server.rack" : "desktopcomputer")
-                    .font(.system(size: 16))
-                    .foregroundStyle(palette.inkSoft)
-                    .frame(width: 36, height: 36)
-                    .background(palette.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(server.name)
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(palette.ink)
-                    Text("\(server.hostDisplay) \u{00B7} \(server.transport.rawValue)")
-                        .font(.system(size: 12, design: .monospaced))
-                        .foregroundStyle(palette.muted)
-                }
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(palette.faint)
-            }
-            .frame(minHeight: 56)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 
     private func manualURLCard(palette: TonaPalette) -> some View {
@@ -260,5 +190,88 @@ public struct OnboardingView: View {
             }
         }
         .padding(.top, 24)
+    }
+}
+
+private struct BonjourDiscoverySection: View {
+    @EnvironmentObject private var appState: AppState
+    @ObservedObject var bonjour: BonjourBrowser
+    let palette: TonaPalette
+    let onSelectServer: (ServerEndpoint) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(appState.t("onboarding.discovered"))
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(palette.muted)
+                Spacer()
+                if !bonjour.isSearching {
+                    Button(appState.t("onboarding.rescan")) {
+                        bonjour.start()
+                    }
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(palette.accent)
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.top, 24)
+
+            Divider().overlay(palette.lineSubtle)
+
+            if bonjour.discoveredServers.isEmpty {
+                HStack(spacing: 10) {
+                    if bonjour.isSearching {
+                        ProgressView().scaleEffect(0.8)
+                        Text(appState.t("onboarding.scanning"))
+                            .font(.system(size: 13))
+                            .foregroundStyle(palette.muted)
+                    } else {
+                        Image(systemName: "wifi")
+                            .font(.system(size: 13))
+                            .foregroundStyle(palette.muted)
+                        Text(appState.t("onboarding.noServers"))
+                            .font(.system(size: 13))
+                            .foregroundStyle(palette.muted)
+                    }
+                }
+                .padding(.vertical, 14)
+            } else {
+                ForEach(bonjour.discoveredServers) { server in
+                    serverRow(server)
+                    Divider().overlay(palette.lineSubtle)
+                }
+            }
+        }
+    }
+
+    private func serverRow(_ server: ServerEndpoint) -> some View {
+        Button {
+            onSelectServer(server)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: server.transport == .https ? "server.rack" : "desktopcomputer")
+                    .font(.system(size: 16))
+                    .foregroundStyle(palette.inkSoft)
+                    .frame(width: 36, height: 36)
+                    .background(palette.surface)
+                    .clipShape(RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(server.name)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(palette.ink)
+                    Text("\(server.hostDisplay) \u{00B7} \(server.transport.rawValue)")
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(palette.muted)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(palette.faint)
+            }
+            .frame(minHeight: 56)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }

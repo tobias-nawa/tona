@@ -1,0 +1,201 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+
+import Foundation
+
+/// Immutable metadata descriptor written alongside `<id>.bin` inside the App Group `share-inbox/`
+/// directory so the Share Extension never mutates `workspace-state.json` directly.
+public struct ShareInboxItemMetadata: Codable, Equatable, Sendable {
+    public let id: String
+    public let filename: String
+    public let mimeType: String
+    public let payloadFileName: String
+    public let byteCount: Int
+    public let createdAt: Date
+
+    public init(
+        id: String = UUIDv7.generate(),
+        filename: String,
+        mimeType: String,
+        payloadFileName: String,
+        byteCount: Int,
+        createdAt: Date = Date()
+    ) {
+        self.id = id
+        self.filename = filename
+        self.mimeType = mimeType
+        self.payloadFileName = payloadFileName
+        self.byteCount = byteCount
+        self.createdAt = createdAt
+    }
+}
+
+/// Process-safe handoff queue under `<AppGroup>/TonaOffline/share-inbox/`.
+/// Writers place `<uuid>.bin` first and atomically write `<uuid>.json` last so readers
+/// only ingest complete payloads without contending on `workspace-state.json`.
+public enum ShareInbox: Sendable {
+    public static func directoryURL(
+        baseDirectory: URL = OfflineWorkspaceStore.defaultDirectoryURL()
+    ) -> URL {
+        baseDirectory.appendingPathComponent("share-inbox", isDirectory: true)
+    }
+
+    @discardableResult
+    public static func enqueueFile(
+        at sourceURL: URL,
+        filename: String,
+        mimeType: String = "application/octet-stream",
+        baseDirectory: URL = OfflineWorkspaceStore.defaultDirectoryURL()
+    ) throws -> ShareInboxItemMetadata {
+        let inboxDir = directoryURL(baseDirectory: baseDirectory)
+        ensureInboxDirectory(inboxDir)
+
+        let id = UUIDv7.generate()
+        let payloadName = "\(id).bin"
+        let payloadURL = inboxDir.appendingPathComponent(payloadName)
+        let metadataURL = inboxDir.appendingPathComponent("\(id).json")
+        let fm = FileManager.default
+
+        if fm.fileExists(atPath: payloadURL.path) {
+            try fm.removeItem(at: payloadURL)
+        }
+        try fm.copyItem(at: sourceURL, to: payloadURL)
+        applyFileProtection(at: payloadURL)
+
+        let resourceValues = try payloadURL.resourceValues(forKeys: [.fileSizeKey])
+        let byteCount = resourceValues.fileSize ?? 0
+        let resolvedName = filename.isEmpty ? "shared-file.bin" : filename
+        let metadata = ShareInboxItemMetadata(
+            id: id,
+            filename: resolvedName,
+            mimeType: mimeType,
+            payloadFileName: payloadName,
+            byteCount: byteCount
+        )
+        let encoded = try TonaJSONCoding.makeEncoder().encode(metadata)
+        try writeProtectedAtomic(data: encoded, to: metadataURL)
+        return metadata
+    }
+
+    @discardableResult
+    public static func enqueueData(
+        _ data: Data,
+        filename: String,
+        mimeType: String = "application/octet-stream",
+        baseDirectory: URL = OfflineWorkspaceStore.defaultDirectoryURL()
+    ) throws -> ShareInboxItemMetadata {
+        let inboxDir = directoryURL(baseDirectory: baseDirectory)
+        ensureInboxDirectory(inboxDir)
+
+        let id = UUIDv7.generate()
+        let payloadName = "\(id).bin"
+        let payloadURL = inboxDir.appendingPathComponent(payloadName)
+        let metadataURL = inboxDir.appendingPathComponent("\(id).json")
+
+        try writeProtectedAtomic(data: data, to: payloadURL)
+        let resolvedName = filename.isEmpty ? "shared-file.bin" : filename
+        let metadata = ShareInboxItemMetadata(
+            id: id,
+            filename: resolvedName,
+            mimeType: mimeType,
+            payloadFileName: payloadName,
+            byteCount: data.count
+        )
+        let encoded = try TonaJSONCoding.makeEncoder().encode(metadata)
+        try writeProtectedAtomic(data: encoded, to: metadataURL)
+        return metadata
+    }
+
+    internal static func ensureInboxDirectory(_ url: URL) {
+        let fm = FileManager.default
+        #if os(iOS)
+        let attrs: [FileAttributeKey: Any] = [
+            .protectionKey: FileProtectionType.completeUntilFirstUserAuthentication,
+        ]
+        #else
+        let attrs: [FileAttributeKey: Any]? = nil
+        #endif
+        try? fm.createDirectory(at: url, withIntermediateDirectories: true, attributes: attrs)
+    }
+
+    private static func applyFileProtection(at url: URL) {
+        #if os(iOS)
+        try? FileManager.default.setAttributes(
+            [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+            ofItemAtPath: url.path
+        )
+        #endif
+    }
+
+    private static func writeProtectedAtomic(data: Data, to url: URL) throws {
+        #if os(iOS)
+        try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        #else
+        try data.write(to: url, options: [.atomic])
+        #endif
+    }
+}
+
+extension OfflineWorkspaceStore {
+    nonisolated public var shareInboxDirectoryURL: URL {
+        ShareInbox.directoryURL(baseDirectory: directoryURL)
+    }
+
+    /// Moves completed `share-inbox/<uuid>.{json,bin}` items into `pendingUploads` and cleans up inbox files.
+    @discardableResult
+    public func drainShareInbox() throws -> [PendingUpload] {
+        ensureLoaded()
+        let inboxDir = shareInboxDirectoryURL
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: inboxDir.path) else {
+            return []
+        }
+        let entries = (try? fm.contentsOfDirectory(
+            at: inboxDir,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        )) ?? []
+        let metadataFiles = entries
+            .filter { $0.pathExtension.lowercased() == "json" }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+
+        var ingested: [PendingUpload] = []
+        for metaURL in metadataFiles {
+            guard let raw = try? Data(contentsOf: metaURL),
+                  let meta = try? decoder.decode(ShareInboxItemMetadata.self, from: raw) else {
+                continue
+            }
+            let payloadURL = inboxDir.appendingPathComponent(meta.payloadFileName)
+            guard fm.fileExists(atPath: payloadURL.path) else {
+                try? fm.removeItem(at: metaURL)
+                continue
+            }
+            let safeExt = URL(fileURLWithPath: meta.filename).pathExtension
+            let localName = safeExt.isEmpty ? "\(meta.id).bin" : "\(meta.id).\(safeExt)"
+            let destinationURL = uploadsDirectoryURL.appendingPathComponent(localName)
+            if fm.fileExists(atPath: destinationURL.path) {
+                try? fm.removeItem(at: destinationURL)
+            }
+            try fm.moveItem(at: payloadURL, to: destinationURL)
+            try? fm.removeItem(at: metaURL)
+
+            if !state.pendingUploads.contains(where: { $0.id == meta.id }) {
+                let upload = PendingUpload(
+                    id: meta.id,
+                    filename: meta.filename.isEmpty ? "shared-file.bin" : meta.filename,
+                    mimeType: meta.mimeType,
+                    localFileName: localName,
+                    byteCount: meta.byteCount,
+                    createdAt: meta.createdAt
+                )
+                state.pendingUploads.append(upload)
+                ingested.append(upload)
+            }
+        }
+
+        if !ingested.isEmpty {
+            try persist()
+        }
+        return ingested
+    }
+}

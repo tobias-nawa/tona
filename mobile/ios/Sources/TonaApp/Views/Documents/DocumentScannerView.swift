@@ -31,6 +31,10 @@ public struct DocumentScannerView: View {
     }
 }
 
+private struct UncheckedScanBox: @unchecked Sendable {
+    let scan: VNDocumentCameraScan
+}
+
 private struct VisionKitScannerRepresentable: UIViewControllerRepresentable {
     let onCompletedPDF: (Data) -> Void
     let onCancel: () -> Void
@@ -71,24 +75,32 @@ private struct VisionKitScannerRepresentable: UIViewControllerRepresentable {
             _ controller: VNDocumentCameraViewController,
             didFinishWith scan: VNDocumentCameraScan
         ) {
-            let pdfData = renderPDF(from: scan)
-            onCompletedPDF(pdfData)
+            let scanBox = UncheckedScanBox(scan: scan)
+            let deliver = onCompletedPDF
+            Task { @MainActor in
+                let pdfData = await Task.detached(priority: .userInitiated) {
+                    Self.renderPDF(from: scanBox.scan)
+                }.value
+                deliver(pdfData)
+            }
         }
 
-        private func renderPDF(from scan: VNDocumentCameraScan) -> Data {
-            let renderer = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 595, height: 842))
+        private nonisolated static func renderPDF(from scan: VNDocumentCameraScan) -> Data {
+            let pageBounds = CGRect(x: 0, y: 0, width: 595, height: 842)
+            let renderer = UIGraphicsPDFRenderer(bounds: pageBounds)
             return renderer.pdfData { context in
                 for index in 0..<scan.pageCount {
-                    let image = scan.imageOfPage(at: index)
-                    let pageBounds = CGRect(x: 0, y: 0, width: 595, height: 842)
-                    context.beginPage(withBounds: pageBounds, pageInfo: [:])
-                    let fitted = aspectFitRect(imageSize: image.size, in: pageBounds)
-                    image.draw(in: fitted)
+                    autoreleasepool {
+                        let image = scan.imageOfPage(at: index)
+                        context.beginPage(withBounds: pageBounds, pageInfo: [:])
+                        let fitted = aspectFitRect(imageSize: image.size, in: pageBounds)
+                        image.draw(in: fitted)
+                    }
                 }
             }
         }
 
-        private func aspectFitRect(imageSize: CGSize, in bounds: CGRect) -> CGRect {
+        private nonisolated static func aspectFitRect(imageSize: CGSize, in bounds: CGRect) -> CGRect {
             guard imageSize.width > 0, imageSize.height > 0 else { return bounds }
             let scale = min(bounds.width / imageSize.width, bounds.height / imageSize.height)
             let w = imageSize.width * scale

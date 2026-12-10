@@ -11,13 +11,16 @@ public struct VoiceDictationSheet: View {
     @EnvironmentObject private var chatVM: ChatViewModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.scenePhase) private var scenePhase
 
     @StateObject private var recorder = AudioRecorderService()
     @State private var isTranscribing = false
+    @State private var capturedWAVData: Data?
     @State private var errorMessage: String?
 
     public var body: some View {
         let palette = TonaPalette.forScheme(scheme)
+        let hasCapturedAudio = capturedWAVData != nil
         VStack(spacing: 16) {
             HStack {
                 Text(isTranscribing ? appState.t("voice.transcribing") : appState.t("voice.listening"))
@@ -48,24 +51,39 @@ public struct VoiceDictationSheet: View {
 
             HStack(spacing: 10) {
                 Button(appState.t("common.cancel")) {
+                    capturedWAVData = nil
                     recorder.cancel()
                     dismiss()
                 }
                 .buttonStyle(TonaSecondaryButtonStyle())
                 .frame(maxWidth: .infinity)
 
-                Button(appState.t("common.send")) {
-                    finishAndTranscribe()
+                if hasCapturedAudio {
+                    Button(appState.t("sync.retry")) {
+                        retryTranscription()
+                    }
+                    .buttonStyle(TonaPrimaryButtonStyle())
+                    .frame(maxWidth: .infinity)
+                    .disabled(isTranscribing)
+                } else {
+                    Button(appState.t("common.send")) {
+                        finishAndTranscribe()
+                    }
+                    .buttonStyle(TonaPrimaryButtonStyle())
+                    .frame(maxWidth: .infinity)
+                    .disabled(!recorder.isRecording || isTranscribing)
                 }
-                .buttonStyle(TonaPrimaryButtonStyle())
-                .frame(maxWidth: .infinity)
-                .disabled(!recorder.isRecording || isTranscribing)
             }
         }
         .padding(20)
         .background(palette.sheet.ignoresSafeArea())
         .task {
             _ = await recorder.startRecording()
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .background && recorder.isRecording {
+                recorder.cancel()
+            }
         }
         .onDisappear {
             if recorder.isRecording {
@@ -106,21 +124,40 @@ public struct VoiceDictationSheet: View {
     }
 
     private func finishAndTranscribe() {
-        guard let wavData = recorder.stopAndReadWAV(), !wavData.isEmpty else {
+        isTranscribing = true
+        errorMessage = nil
+        Task {
+            guard let wavData = await recorder.stopAndReadWAV(), !wavData.isEmpty else {
+                errorMessage = appState.t("voice.recordingFailed")
+                isTranscribing = false
+                return
+            }
+            capturedWAVData = wavData
+            await transcribe(wavData)
+        }
+    }
+
+    private func retryTranscription() {
+        guard let wavData = capturedWAVData, !wavData.isEmpty else {
             errorMessage = appState.t("voice.recordingFailed")
             return
         }
         isTranscribing = true
         errorMessage = nil
         Task {
-            do {
-                let text = try await chatVM.transcribeWAV(wavData, language: appState.language)
-                onTranscribed(text)
-                dismiss()
-            } catch {
-                errorMessage = error.localizedDescription
-                isTranscribing = false
-            }
+            await transcribe(wavData)
+        }
+    }
+
+    private func transcribe(_ wavData: Data) async {
+        do {
+            let text = try await chatVM.transcribeWAV(wavData, language: appState.language)
+            capturedWAVData = nil
+            onTranscribed(text)
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
+            isTranscribing = false
         }
     }
 

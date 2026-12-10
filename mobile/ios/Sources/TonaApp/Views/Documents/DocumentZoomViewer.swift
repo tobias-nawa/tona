@@ -91,9 +91,13 @@ public struct DocumentZoomViewer: View {
                 documentID: document.id,
                 page: currentPage,
                 isOnline: appState.isHostReachable
-            ),
-               let img = UIImage(data: data) {
-                pageImage = img
+            ) {
+                let decoded = await Task.detached(priority: .userInitiated) {
+                    UIImage(data: data)
+                }.value
+                if let decoded {
+                    pageImage = decoded
+                }
             }
         }
     }

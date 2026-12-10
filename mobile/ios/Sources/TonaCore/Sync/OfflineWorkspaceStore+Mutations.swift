@@ -10,6 +10,7 @@ extension OfflineWorkspaceStore {
         listName: String? = nil,
         timestamp: String = SyncClock.nowTimestamp()
     ) throws -> (TodoItem, SyncOperation) {
+        ensureLoaded()
         let active = activeTodos()
         let firstKey = active.first?.sortKey
         let sortKey = FractionalIndex.between(nil, firstKey)
@@ -57,6 +58,7 @@ extension OfflineWorkspaceStore {
         id: String,
         timestamp: String = SyncClock.nowTimestamp()
     ) throws -> (TodoItem, SyncOperation)? {
+        ensureLoaded()
         guard let idx = state.todos.firstIndex(where: { $0.id == id && !$0.isDeleted }) else {
             return nil
         }
@@ -82,6 +84,7 @@ extension OfflineWorkspaceStore {
         request: TodoUpdateRequest,
         timestamp: String = SyncClock.nowTimestamp()
     ) throws -> (TodoItem, SyncOperation)? {
+        ensureLoaded()
         guard let idx = state.todos.firstIndex(where: { $0.id == id && !$0.isDeleted }) else {
             return nil
         }
@@ -153,6 +156,7 @@ extension OfflineWorkspaceStore {
         id: String,
         timestamp: String = SyncClock.nowTimestamp()
     ) throws -> SyncOperation? {
+        ensureLoaded()
         guard let idx = state.todos.firstIndex(where: { $0.id == id && !$0.isDeleted }) else {
             return nil
         }
@@ -179,6 +183,7 @@ extension OfflineWorkspaceStore {
         afterID: String?,
         timestamp: String = SyncClock.nowTimestamp()
     ) throws -> (TodoItem, SyncOperation)? {
+        ensureLoaded()
         state.todos = SyncMerge.assignMissingSortKeys(state.todos)
         guard let idx = state.todos.firstIndex(where: { $0.id == id && !$0.isDeleted }) else {
             return nil
@@ -212,6 +217,7 @@ extension OfflineWorkspaceStore {
         baseRev: String,
         timestamp: String = SyncClock.nowTimestamp()
     ) throws -> (NotePage, SyncOperation) {
+        ensureLoaded()
         let now = Date()
         let cached = CachedNote(
             path: path,

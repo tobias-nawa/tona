@@ -4,6 +4,58 @@
 import Foundation
 import TonaCore
 
+/// Dedicated leaf observable that batches streaming tokens (~30 Hz) so only `StreamingBubbleView`
+/// invalidates during token generation instead of re-rendering the entire `ChatView` tree.
+@MainActor
+public final class ChatStreamBuffer: ObservableObject {
+    @Published public private(set) var text: String = ""
+
+    private var pendingText: String = ""
+    private var flushTask: Task<Void, Never>?
+    private var lastFlushUptime: UInt64 = 0
+    private let throttleNanoseconds: UInt64 = 33_000_000
+
+    public init() {}
+
+    public func append(_ delta: String) {
+        guard !delta.isEmpty else { return }
+        pendingText += delta
+        let now = DispatchTime.now().uptimeNanoseconds
+        if lastFlushUptime == 0 || now &- lastFlushUptime >= throttleNanoseconds {
+            flushNow()
+        } else if flushTask == nil {
+            let elapsed = now &- lastFlushUptime
+            let remaining = elapsed < throttleNanoseconds ? (throttleNanoseconds - elapsed) : 0
+            flushTask = Task { @MainActor [weak self] in
+                if remaining > 0 {
+                    try? await Task.sleep(nanoseconds: remaining)
+                }
+                guard let self, !Task.isCancelled else { return }
+                self.flushNow()
+            }
+        }
+    }
+
+    public func flushNow() {
+        flushTask?.cancel()
+        flushTask = nil
+        guard !pendingText.isEmpty else { return }
+        text += pendingText
+        pendingText = ""
+        lastFlushUptime = DispatchTime.now().uptimeNanoseconds
+    }
+
+    public func reset() {
+        flushTask?.cancel()
+        flushTask = nil
+        pendingText = ""
+        lastFlushUptime = 0
+        if !text.isEmpty {
+            text = ""
+        }
+    }
+}
+
 @MainActor
 public final class ChatViewModel: ObservableObject {
     @Published public var chats: [ChatMeta] = []
@@ -13,16 +65,18 @@ public final class ChatViewModel: ObservableObject {
     @Published public var activeModelName: String = "Ornith 1.5 35B"
 
     @Published public var isStreaming: Bool = false
-    @Published public var streamingText: String = ""
     @Published public var errorMessage: String?
 
     @Published public var isDrawerOpen: Bool = false
     @Published public var isCanvasOpen: Bool = false
     @Published public var drawerSearch: String = ""
 
+    public let streamBuffer = ChatStreamBuffer()
+
     private var client: TonaClientProtocol
     private let offlineStore: OfflineWorkspaceStore
     private var streamTask: Task<Void, Never>?
+    private var selectionGeneration: UInt64 = 0
 
     public init(client: TonaClientProtocol, offlineStore: OfflineWorkspaceStore) {
         self.client = client
@@ -30,13 +84,12 @@ public final class ChatViewModel: ObservableObject {
     }
 
     public func replaceClient(_ newClient: TonaClientProtocol) {
-        streamTask?.cancel()
+        cancelActiveStream()
+        selectionGeneration &+= 1
         self.client = newClient
         self.chats = []
         self.activeChat = nil
         self.widgets = []
-        self.isStreaming = false
-        self.streamingText = ""
     }
 
     public func loadInitial(isOnline: Bool = true) async {
@@ -71,33 +124,38 @@ public final class ChatViewModel: ObservableObject {
     }
 
     public func selectChat(id: String, isOnline: Bool = true) async {
-        streamTask?.cancel()
-        isStreaming = false
-        streamingText = ""
+        cancelActiveStream()
+        selectionGeneration &+= 1
+        let generation = selectionGeneration
+
         if isOnline {
             do {
                 async let detail = client.getChat(id: id)
                 async let canvas = client.listCanvasWidgets(chatID: id)
                 let (chat, canvasWidgets) = try await (detail, canvas)
+                guard generation == selectionGeneration else { return }
                 activeChat = chat
                 widgets = canvasWidgets
                 isDrawerOpen = false
                 try? await offlineStore.cacheChatDetail(chat, widgets: canvasWidgets)
                 return
             } catch {
+                guard generation == selectionGeneration else { return }
                 // Fall back to cached chat detail below.
             }
         }
 
-        activeChat = await offlineStore.cachedChatDetail(id: id)
-        widgets = await offlineStore.cachedCanvasWidgets(chatID: id)
+        let cachedDetail = await offlineStore.cachedChatDetail(id: id)
+        let cachedWidgets = await offlineStore.cachedCanvasWidgets(chatID: id)
+        guard generation == selectionGeneration else { return }
+        activeChat = cachedDetail
+        widgets = cachedWidgets
         isDrawerOpen = false
     }
 
     public func startNewChat() {
-        streamTask?.cancel()
-        isStreaming = false
-        streamingText = ""
+        cancelActiveStream()
+        selectionGeneration &+= 1
         activeChat = nil
         widgets = []
         isDrawerOpen = false
@@ -120,49 +178,18 @@ public final class ChatViewModel: ObservableObject {
         let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || !attachments.isEmpty else { return }
 
-        errorMessage = nil
-        do {
-            var current: ChatDetail
-            if let existing = activeChat {
-                current = existing
-            } else {
-                let title = trimmed.count > 40 ? String(trimmed.prefix(39)) + "\u{2026}" : trimmed
-                current = try await client.createChat(title: title)
-                chats.insert(current.meta, at: 0)
-            }
-
-            let optimisticUser = ChatMessage(role: "user", content: trimmed, attachments: attachments.isEmpty ? nil : attachments)
-            current.messages.append(optimisticUser)
-            activeChat = current
-
-            isStreaming = true
-            streamingText = ""
-
-            let stream = client.streamMessage(chatID: current.id, content: trimmed, attachments: attachments)
-            for try await event in stream {
-                handleStreamEvent(event, chatID: current.id)
-            }
-
-            if let updated = try? await client.getChat(id: current.id) {
-                activeChat = updated
-                if let updatedWidgets = try? await client.listCanvasWidgets(chatID: current.id) {
-                    widgets = updatedWidgets
-                    try? await offlineStore.cacheChatDetail(updated, widgets: updatedWidgets)
-                } else {
-                    try? await offlineStore.cacheChatDetail(updated)
-                }
-            }
-            if let refreshedChats = try? await client.listChats() {
-                chats = refreshedChats
-                try? await offlineStore.cacheRemoteSnapshot(chats: refreshedChats)
-            }
-            isStreaming = false
-            streamingText = ""
-        } catch {
-            isStreaming = false
-            streamingText = ""
-            errorMessage = error.localizedDescription
+        cancelActiveStream()
+        let generation = selectionGeneration
+        let task: Task<Void, Never> = Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.runSendMessage(
+                trimmed: trimmed,
+                attachments: attachments,
+                generation: generation
+            )
         }
+        streamTask = task
+        await task.value
     }
 
     public func evaluateCalculator(widgetID: String, expression: String, isOnline: Bool) async {
@@ -192,8 +219,10 @@ public final class ChatViewModel: ObservableObject {
             result: result,
             history: history
         ).withRevision(widget.rev)
-        if let saved = try? await client.updateCalculatorWidget(updateReq) {
-            widgets[idx] = saved
+        if let saved = try? await client.updateCalculatorWidget(updateReq),
+           activeChat?.id == chatID,
+           let currentIdx = widgets.firstIndex(where: { $0.id == widgetID }) {
+            widgets[currentIdx] = saved
         }
     }
 
@@ -212,6 +241,89 @@ public final class ChatViewModel: ObservableObject {
         return chats.filter { $0.title.lowercased().contains(q) }
     }
 
+    private func cancelActiveStream() {
+        streamTask?.cancel()
+        streamTask = nil
+        isStreaming = false
+        streamBuffer.reset()
+    }
+
+    private func runSendMessage(
+        trimmed: String,
+        attachments: [ChatAttachment],
+        generation: UInt64
+    ) async {
+        errorMessage = nil
+        var targetChatID: String?
+        do {
+            var current: ChatDetail
+            if let existing = activeChat {
+                current = existing
+            } else {
+                let title = trimmed.count > 40 ? String(trimmed.prefix(39)) + "\u{2026}" : trimmed
+                let created = try await client.createChat(title: title)
+                guard !Task.isCancelled, generation == selectionGeneration, activeChat == nil else { return }
+                current = created
+                chats.insert(current.meta, at: 0)
+            }
+            targetChatID = current.id
+
+            let optimisticUser = ChatMessage(
+                role: "user",
+                content: trimmed,
+                attachments: attachments.isEmpty ? nil : attachments
+            )
+            current.messages.append(optimisticUser)
+            activeChat = current
+
+            isStreaming = true
+            streamBuffer.reset()
+
+            let stream = client.streamMessage(chatID: current.id, content: trimmed, attachments: attachments)
+            for try await event in stream {
+                guard !Task.isCancelled, activeChat?.id == current.id else { return }
+                handleStreamEvent(event, chatID: current.id)
+            }
+
+            guard !Task.isCancelled, activeChat?.id == current.id else { return }
+            streamBuffer.flushNow()
+            isStreaming = false
+            streamBuffer.reset()
+
+            await refreshAfterStream(chatID: current.id)
+        } catch {
+            if Task.isCancelled || error is CancellationError {
+                return
+            }
+            if targetChatID == nil || activeChat?.id == targetChatID {
+                isStreaming = false
+                streamBuffer.reset()
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func refreshAfterStream(chatID: String) async {
+        if let updated = try? await client.getChat(id: chatID) {
+            guard !Task.isCancelled, activeChat?.id == chatID else { return }
+            activeChat = updated
+            if let updatedWidgets = try? await client.listCanvasWidgets(chatID: chatID) {
+                guard !Task.isCancelled, activeChat?.id == chatID else { return }
+                widgets = updatedWidgets
+                try? await offlineStore.cacheChatDetail(updated, widgets: updatedWidgets)
+            } else {
+                guard !Task.isCancelled, activeChat?.id == chatID else { return }
+                try? await offlineStore.cacheChatDetail(updated)
+            }
+        }
+        guard !Task.isCancelled else { return }
+        if let refreshedChats = try? await client.listChats() {
+            guard !Task.isCancelled else { return }
+            chats = refreshedChats
+            try? await offlineStore.cacheRemoteSnapshot(chats: refreshedChats)
+        }
+    }
+
     private func handleStreamEvent(_ event: ChatStreamEvent, chatID: String) {
         switch event {
         case let .start(meta):
@@ -219,12 +331,13 @@ public final class ChatViewModel: ObservableObject {
                 chats[idx] = meta
             }
         case let .delta(text, _):
-            streamingText += text
+            streamBuffer.append(text)
         case let .done(message):
+            streamBuffer.reset()
+            isStreaming = false
             if activeChat?.id == chatID {
                 activeChat?.messages.append(message)
             }
-            streamingText = ""
         case let .contextTooLong(message, _):
             errorMessage = message
         case let .error(_, message):

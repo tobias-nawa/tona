@@ -98,4 +98,91 @@ final class TonaHTTPClientTests: XCTestCase {
         XCTAssertEqual(doc.id, "d1")
         XCTAssertEqual(seenPaths, ["/api/sessions/revoke-all", "/api/documents"])
     }
+
+    func testConcurrent401ResponsesCoalesceIntoSingleRefreshCall() async throws {
+        let baseURL = try XCTUnwrap(URL(string: "https://tona.ts.net"))
+        let initialSession = PairedSession(
+            serverName: "Home Server",
+            baseURL: baseURL,
+            cookieHeader: "tona_app_8667=expired-cookie",
+            transport: .https,
+            deviceToken: "dev-token-123",
+            deviceID: "dev-1",
+            deviceName: "Test iPhone"
+        )
+        let sessionStore = InMemorySessionStore(initial: initialSession)
+        let client = TonaHTTPClient(
+            pairedSession: initialSession,
+            urlSession: makeMockSession(),
+            sessionStore: sessionStore
+        )
+        let counters = RefreshCounterState()
+
+        MockURLProtocol.handler = { request in
+            let url = request.url ?? baseURL
+            if url.path == "/api/auth" {
+                counters.incrementAuth()
+                Thread.sleep(forTimeInterval: 0.05)
+                let body = #"{"ok":true,"device_id":"dev-1","device_token":"dev-token-456"}"#
+                let headers = ["Set-Cookie": "tona_app_8667=fresh-cookie; Path=/; HttpOnly"]
+                guard let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: headers) else {
+                    throw URLError(.badServerResponse)
+                }
+                return (response, Data(body.utf8))
+            }
+            if request.value(forHTTPHeaderField: "Cookie") == "tona_app_8667=fresh-cookie" {
+                counters.incrementRetried()
+                guard let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil) else {
+                    throw URLError(.badServerResponse)
+                }
+                return (response, Data(#"{"models":[]}"#.utf8))
+            }
+            guard let unauthorized = HTTPURLResponse(url: url, statusCode: 401, httpVersion: nil, headerFields: nil) else {
+                throw URLError(.badServerResponse)
+            }
+            return (unauthorized, Data(#"{"error":"unauthorized"}"#.utf8))
+        }
+
+        let results: [[ModelInfo]] = try await withThrowingTaskGroup(of: [ModelInfo].self) { group in
+            for _ in 0..<5 {
+                group.addTask { try await client.listModels() }
+            }
+            var collected: [[ModelInfo]] = []
+            for try await models in group {
+                collected.append(models)
+            }
+            return collected
+        }
+
+        let counts = counters.snapshot()
+        XCTAssertEqual(results.count, 5)
+        XCTAssertEqual(counts.authCalls, 1)
+        XCTAssertEqual(counts.retriedCalls, 5)
+        XCTAssertEqual(client.currentSession.cookieHeader, "tona_app_8667=fresh-cookie")
+        XCTAssertEqual(sessionStore.load()?.deviceToken, "dev-token-456")
+    }
+}
+
+private final class RefreshCounterState: @unchecked Sendable {
+    private let lock = NSLock()
+    private var authCalls = 0
+    private var retriedCalls = 0
+
+    func incrementAuth() {
+        lock.lock()
+        authCalls += 1
+        lock.unlock()
+    }
+
+    func incrementRetried() {
+        lock.lock()
+        retriedCalls += 1
+        lock.unlock()
+    }
+
+    func snapshot() -> (authCalls: Int, retriedCalls: Int) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (authCalls, retriedCalls)
+    }
 }
