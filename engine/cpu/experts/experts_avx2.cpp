@@ -30,6 +30,7 @@ struct RowJob {
     uint32_t mask;
     float* y;
     int64_t ys;
+    int64_t y_row_off;
 };
 
 // Expand 32 sign bits to 32 bytes: 0xff where bit is 1, 0x00 where bit is 0
@@ -139,7 +140,7 @@ inline void rows_r(const RowJob& j, int64_t r) {
             if (!(j.mask >> b & 1)) continue;
             const __m128 h = _mm_add_ps(_mm256_castps256_ps128(acc[i][b]), _mm256_extractf128_ps(acc[i][b], 1));
             const __m128 q = _mm_add_ps(h, _mm_movehl_ps(h, h));
-            j.y[b * j.ys + r + i] = _mm_cvtss_f32(_mm_add_ss(q, _mm_shuffle_ps(q, q, 1)));
+            j.y[b * j.ys + (r - j.y_row_off) + i] = _mm_cvtss_f32(_mm_add_ss(q, _mm_shuffle_ps(q, q, 1)));
         }
 }
 
@@ -179,7 +180,7 @@ void rows_contiguous(const RowJob& j0, const MatvecJob& a, int n, int first) {
 
 template <uint32_t T>
 void rows(const MatvecJob& a) {
-    RowJob j{a.w, a.row_bytes, a.in / 32, a.xq, a.xm, a.xs, 1, a.y, a.ys};
+    RowJob j{a.w, a.row_bytes, a.in / 32, a.xq, a.xm, a.xs, 1, a.y, a.ys, a.y_row_off};
     int used[8], n = 0;
     for (int b = 0; b < a.nb; b++)
         if (a.mask >> b & 1) used[n++] = b;
@@ -270,7 +271,7 @@ void stage_down(const FfnCtx& c, Team& team) {
             const ExpertW& X = a.E[e];
             matvec_x({X.t_down, X.down, row_bytes_of(X.t_down, a.ff), a.ff, r0, r1,
                       c.s.aq.data() + static_cast<size_t>(e) * a.nb * a.ff, c.xa + static_cast<size_t>(e) * a.nb, a.ff,
-                      a.nb, c.mask[e], t - r0, kChunk});
+                      a.nb, c.mask[e], t, kChunk, r0});
             for (int b = 0; b < a.nb; b++) {
                 if (!(c.mask[e] >> b & 1)) continue;
                 int64_t* dst = c.y + b * a.d + r0;

@@ -40,6 +40,15 @@ ModelSlot& ModelPool::add(std::string id, bool make_default) {
     return *slots_.back();
 }
 
+bool ModelPool::add_populated(std::shared_ptr<ModelSlot> slot) {
+    if (!slot || slot->id.empty()) return false;
+    std::lock_guard<std::mutex> lock(mu_);
+    if (find_locked(slot->id) != nullptr) return false;
+    slots_.push_back(std::move(slot));
+    if (slots_.size() == 1) default_idx_ = 0;
+    return true;
+}
+
 void ModelPool::add_alias(ModelSlot& slot, std::string alias) {
     if (alias.empty()) return;
     std::lock_guard<std::mutex> lock(mu_);
@@ -147,6 +156,16 @@ ModelLifecycle::LeaseResult ModelPool::acquire_lease(const std::shared_ptr<Model
         lease.pin(target);
         return {std::move(lease), ModelState::Loaded, {}};
     }
+    if (!evict_others) {
+        if (target->removed.load(std::memory_order_acquire) || !contains(*target))
+            return {ModelLifecycle::Lease{}, ModelState::Exiting, "model was removed"};
+        auto got = target->lifecycle->acquire_lease(true, true);
+        if (got) {
+            got.lease.pin(target);
+            set_active(*target);
+        }
+        return got;
+    }
     std::lock_guard<std::mutex> swap_lock(swap_mu_);
     if (target->removed.load(std::memory_order_acquire) || !contains(*target))
         return {ModelLifecycle::Lease{}, ModelState::Exiting, "model was removed"};
@@ -154,8 +173,7 @@ ModelLifecycle::LeaseResult ModelPool::acquire_lease(const std::shared_ptr<Model
         lease.pin(target);
         return {std::move(lease), ModelState::Loaded, {}};
     }
-    if (evict_others && !drain_others_locked(*target))
-        return {ModelLifecycle::Lease{}, ModelState::Exiting, "server is exiting"};
+    if (!drain_others_locked(*target)) return {ModelLifecycle::Lease{}, ModelState::Exiting, "server is exiting"};
     auto got = target->lifecycle->acquire_lease(true, true);
     if (got) {
         got.lease.pin(target);
@@ -169,6 +187,14 @@ ModelLifecycle::LeaseResult ModelPool::acquire_lease(ModelSlot& target, bool evi
 }
 
 SwitchResult ModelPool::switch_to(const std::string& id, bool evict_others) {
+    if (!evict_others) {
+        std::shared_ptr<ModelSlot> target = find(id);
+        if (!target) return {false, false, "model not found: " + id, nullptr};
+        set_active(*target);
+        if (!target->lifecycle) return {true, true, {}, std::move(target)};
+        std::string err = target->lifecycle->load_now();
+        return {true, err.empty(), std::move(err), std::move(target)};
+    }
     std::lock_guard<std::mutex> swap_lock(swap_mu_);
     std::shared_ptr<ModelSlot> target = find(id);
     if (!target) return {false, false, "model not found: " + id, nullptr};
@@ -176,10 +202,25 @@ SwitchResult ModelPool::switch_to(const std::string& id, bool evict_others) {
         set_active(*target);
         return {true, true, {}, std::move(target)};
     }
-    if (evict_others && !drain_others_locked(*target)) return {true, false, "server is exiting", std::move(target)};
+    if (!drain_others_locked(*target)) return {true, false, "server is exiting", std::move(target)};
     set_active(*target);
     std::string err = target->lifecycle->load_now();
     return {true, err.empty(), std::move(err), std::move(target)};
+}
+
+LoadResult ModelPool::load_active(bool evict_others) {
+    if (!evict_others) {
+        const std::shared_ptr<ModelSlot> target = active();
+        if (!target || !target->lifecycle) return {false, false, {}};
+        std::string err = target->lifecycle->load_now();
+        return {true, err.empty(), std::move(err)};
+    }
+    std::lock_guard<std::mutex> swap_lock(swap_mu_);
+    const std::shared_ptr<ModelSlot> target = active();
+    if (!target || !target->lifecycle) return {false, false, {}};
+    if (!drain_others_locked(*target)) return {true, false, "server is exiting"};
+    std::string err = target->lifecycle->load_now();
+    return {true, err.empty(), std::move(err)};
 }
 
 RemoveResult ModelPool::remove(const std::string& id) {
@@ -351,6 +392,7 @@ std::vector<ModelCatalogEntry> scan_models_dir(const std::string& dir) {
 
 size_t register_catalog_entries(ModelPool& pool, const std::vector<ModelCatalogEntry>& entries,
                                 const std::string& primary_path, const SlotInitFn& on_new_slot) {
+    std::lock_guard<std::mutex> cat_lock(pool.catalog_mutex());
     const std::string primary_norm = norm_path(primary_path);
     size_t added = 0;
     for (const ModelCatalogEntry& e : entries) {
@@ -364,12 +406,18 @@ size_t register_catalog_entries(ModelPool& pool, const std::vector<ModelCatalogE
             continue;
         }
         if (pool.find(e.id) != nullptr) continue;
-        ModelSlot& slot = pool.add(e.id, false);
-        slot.display_name = e.display_name;
-        slot.task = e.task;
-        slot.spec = e.spec;
-        if (on_new_slot) on_new_slot(slot);
-        added++;
+        // Populate all metadata and attach lifecycle before publishing into slots_ under mu_.
+        auto slot = std::make_shared<ModelSlot>();
+        slot->id = e.id;
+        slot->display_name = e.display_name;
+        slot->task = e.task;
+        slot->spec = e.spec;
+        if (on_new_slot) on_new_slot(*slot);
+        if (pool.add_populated(slot)) {
+            added++;
+        } else if (slot->lifecycle) {
+            slot->lifecycle->shutdown();
+        }
     }
     return added;
 }

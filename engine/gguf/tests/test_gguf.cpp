@@ -6,6 +6,9 @@
 #include <filesystem>
 #include <string>
 #include <vector>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 #include "gguf/gguf.h"
 #include "testing/test_support.h"
@@ -211,6 +214,31 @@ void test_security_bounds(const fs::path& dir) {
     }
 }
 
+static void test_page_size_and_drop_release(const fs::path& dir) {
+    const size_t pg = tona::MappedFile::page_size();
+    EXPECT(pg >= 4096 && (pg & (pg - 1)) == 0);
+#ifndef _WIN32
+    const long os_pg = ::sysconf(_SC_PAGESIZE);
+    if (os_pg > 0) EXPECT(pg == static_cast<size_t>(os_pg));
+#endif
+    // Write a 3-page tensor so at least one full OS page lies strictly inside the tensor range.
+    const size_t n_floats = (pg * 3) / sizeof(float);
+    Writer w;
+    w.header(1, 0);
+    w.tensor("big", {n_floats}, 0, 0);
+    w.align();
+    for (size_t i = 0; i < n_floats; ++i) w.put<float>(static_cast<float>(i));
+    w.save(dir / "pages.gguf");
+
+    tona::Gguf g((dir / "pages.gguf").string());
+    const tona::TensorInfo* t = g.find("big");
+    EXPECT(t != nullptr && t->bytes == n_floats * sizeof(float));
+    // Sub-page range must be a safe no-op; full multi-page drop/release must succeed without EINVAL.
+    g.drop_range(*t, 0, pg / 2);
+    g.drop(*t);
+    EXPECT(g.release(*t) == t->bytes);
+}
+
 int main() {
     return tona::test::guard("gguf", [&] {
         tona::test::TempDir tmp("gguf");
@@ -221,6 +249,7 @@ int main() {
         test_alignment_type(dir);
         test_tile_type_only_for_layer_matrices(dir);
         test_security_bounds(dir);
+        test_page_size_and_drop_release(dir);
         return tona::test::finish("test_gguf");
     });
 }

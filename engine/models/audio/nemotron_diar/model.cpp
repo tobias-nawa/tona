@@ -62,20 +62,24 @@ std::vector<float> read_opt_f32_vec(const Gguf& g, const std::string& name, size
     return std::vector<float>(ptr, ptr + count);
 }
 
+bool all_positive(std::initializer_list<int> vals) {
+    return std::all_of(vals.begin(), vals.end(), [](int v) { return v > 0; });
+}
+
 void validate_hparams(const NemotronDiarHparams& hp) {
-    if (hp.d_model <= 0 || hp.n_heads <= 0 || hp.d_model % hp.n_heads != 0) {
-        throw std::runtime_error("nemotron_diar: invalid d_model / n_heads");
+    if (!all_positive({hp.sample_rate, hp.hop_length, hp.n_fft, hp.win_length, hp.n_mels, hp.output_hop}) ||
+        (hp.output_hop * 1000) / hp.sample_rate <= 0) {
+        throw std::runtime_error("nemotron_diar: invalid frontend audio hyperparameters");
     }
-    if (hp.n_layers <= 0 || hp.d_ff <= 0 || hp.head_d_model <= 0 || hp.max_speakers <= 0) {
-        throw std::runtime_error("nemotron_diar: invalid layer, head, or speaker dimensions");
+    if (!all_positive({hp.d_model, hp.n_heads, hp.n_layers, hp.d_ff, hp.head_d_model, hp.max_speakers,
+                       hp.subsampling_factor, hp.upsample_factor, hp.spkcache_len, hp.chunk_len}) ||
+        hp.d_model % hp.n_heads != 0) {
+        throw std::runtime_error("nemotron_diar: invalid model dimensions");
     }
-    if (hp.subsampling_factor <= 0 || hp.upsample_factor <= 0) {
-        throw std::runtime_error("nemotron_diar: invalid subsampling or upsample factor");
-    }
-    if (hp.spkcache_len <= 0 || hp.spkcache_len % hp.max_speakers != 0) {
+    if (hp.spkcache_len % hp.max_speakers != 0) {
         throw std::runtime_error("nemotron_diar: spkcache_len must be divisible by max_speakers");
     }
-    if (hp.chunk_len <= 0 || hp.fifo_len < 0 || hp.chunk_right_context < 0) {
+    if (hp.fifo_len < 0 || hp.chunk_right_context < 0) {
         throw std::runtime_error("nemotron_diar: invalid streaming window parameters");
     }
 }

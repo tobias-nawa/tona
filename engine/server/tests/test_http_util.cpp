@@ -96,6 +96,10 @@ void test_sse() {
 void test_error_body() {
     const json e = tona::server::anthropic_error("invalid_request_error", "bad");
     EXPECT(e["type"] == "error" && e["error"]["type"] == "invalid_request_error" && e["error"]["message"] == "bad");
+    // CORE-P0-6: malformed UTF-8 in error or tool-call JSON must serialize with U+FFFD replacement without throwing.
+    const json bad = tona::server::anthropic_error("api_error", std::string("bad\xFF\xFEutf8"));
+    const std::string dumped = bad.dump(-1, ' ', false, json::error_handler_t::replace);
+    EXPECT(dumped.contains("\xEF\xBF\xBD"));
 }
 
 void finish_later(Job& j, std::chrono::milliseconds after) {

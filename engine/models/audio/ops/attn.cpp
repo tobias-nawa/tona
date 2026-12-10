@@ -68,13 +68,13 @@ void softmax_inplace(float* scores, int n) {
     for (int j = 0; j < n; ++j) scores[j] *= inv;
 }
 
-void sdpa_head(const SdpaArgs& args, int h, bool causal) {
+void sdpa_head(const SdpaArgs& args, int h, bool causal, SdpaScratch& sc) {
     const int d = args.head_dim;
     const int kv_h = (args.n_kv_heads > 0) ? (h * args.n_kv_heads / args.n_heads) : h;
     const int q_stride = args.n_heads * d;
     const int kv_stride = (args.n_kv_heads > 0 ? args.n_kv_heads : args.n_heads) * d;
     const float scale = 1.0f / std::sqrt(static_cast<float>(d));
-    std::vector<float> scores(static_cast<size_t>(args.t_kv));
+    sc.scores.resize(static_cast<size_t>(args.t_kv));
 
     const size_t h_off = static_cast<size_t>(h) * d;
     const size_t kv_off = static_cast<size_t>(kv_h) * d;
@@ -84,14 +84,14 @@ void sdpa_head(const SdpaArgs& args, int h, bool causal) {
         const float* qi = args.q + static_cast<size_t>(i) * q_stride + h_off;
         for (int j = 0; j < j_end; ++j) {
             const float* kj = args.k + static_cast<size_t>(j) * kv_stride + kv_off;
-            scores[static_cast<size_t>(j)] = dot_f32(qi, kj, d) * scale;
+            sc.scores[static_cast<size_t>(j)] = dot_f32(qi, kj, d) * scale;
         }
-        softmax_inplace(scores.data(), j_end);
+        softmax_inplace(sc.scores.data(), j_end);
         float* oi = args.out + static_cast<size_t>(i) * q_stride + h_off;
         std::fill_n(oi, d, 0.0f);
         for (int j = 0; j < j_end; ++j) {
             const float* vj = args.v + static_cast<size_t>(j) * kv_stride + kv_off;
-            axpy_f32(oi, vj, scores[static_cast<size_t>(j)], d);
+            axpy_f32(oi, vj, sc.scores[static_cast<size_t>(j)], d);
         }
     }
 }
@@ -99,16 +99,20 @@ void sdpa_head(const SdpaArgs& args, int h, bool causal) {
 void run_sdpa_heads(const SdpaArgs& args, bool causal) {
     if (args.t_q <= 0 || args.t_kv <= 0 || args.n_heads <= 0) return;
     const int nt = (args.n_threads > 1 && args.n_heads > 1) ? std::min(args.n_threads, args.n_heads) : 1;
+    std::vector<SdpaScratch> local_sc;
+    auto& sc = args.scratch ? *args.scratch : local_sc;
+    if (sc.size() < static_cast<size_t>(nt)) sc.resize(static_cast<size_t>(nt));
     if (nt <= 1) {
-        for (int h = 0; h < args.n_heads; ++h) sdpa_head(args, h, causal);
+        for (int h = 0; h < args.n_heads; ++h) sdpa_head(args, h, causal, sc[0]);
         return;
     }
-    tona::cpu::TeamPool::instance().run(nt, [&](tona::cpu::Team& team) {
-        team.blocks(args.n_heads, [&](int64_t h) { sdpa_head(args, static_cast<int>(h), causal); });
+    tona::cpu::TeamPool::audio_instance().run(nt, [&](tona::cpu::Team& team) {
+        SdpaScratch& my_sc = sc[static_cast<size_t>(team.tid())];
+        team.blocks(args.n_heads, [&](int64_t h) { sdpa_head(args, static_cast<int>(h), causal, my_sc); });
     });
 }
 
-void relpos_head(const RelPosSdpaArgs& args, int h) {
+void relpos_head(const RelPosSdpaArgs& args, int h, RelPosScratch& sc) {
     const int t = args.t_len;
     const int d = args.head_dim;
     const int stride = args.n_heads * d;
@@ -119,38 +123,38 @@ void relpos_head(const RelPosSdpaArgs& args, int h) {
 
     // Pack head h into contiguous L2-resident buffers so K/V/P scans have unit stride instead of stride n_heads*d.
     const size_t h_off = static_cast<size_t>(h) * d;
-    std::vector<float> kh(static_cast<size_t>(t) * d);
-    std::vector<float> vh(static_cast<size_t>(t) * d);
-    std::vector<float> ph(static_cast<size_t>(p_len) * d);
+    sc.kh.resize(static_cast<size_t>(t) * d);
+    sc.vh.resize(static_cast<size_t>(t) * d);
+    sc.ph.resize(static_cast<size_t>(p_len) * d);
     for (int j = 0; j < t; ++j) {
-        std::copy_n(args.k + static_cast<size_t>(j) * stride + h_off, d, kh.data() + static_cast<size_t>(j) * d);
-        std::copy_n(args.v + static_cast<size_t>(j) * stride + h_off, d, vh.data() + static_cast<size_t>(j) * d);
+        std::copy_n(args.k + static_cast<size_t>(j) * stride + h_off, d, sc.kh.data() + static_cast<size_t>(j) * d);
+        std::copy_n(args.v + static_cast<size_t>(j) * stride + h_off, d, sc.vh.data() + static_cast<size_t>(j) * d);
     }
     for (int m = 0; m < p_len; ++m) {
-        std::copy_n(args.p + static_cast<size_t>(m) * stride + h_off, d, ph.data() + static_cast<size_t>(m) * d);
+        std::copy_n(args.p + static_cast<size_t>(m) * stride + h_off, d, sc.ph.data() + static_cast<size_t>(m) * d);
     }
 
-    std::vector<float> qu(static_cast<size_t>(d));
-    std::vector<float> qv(static_cast<size_t>(d));
-    std::vector<float> scores(static_cast<size_t>(t));
+    sc.qu.resize(static_cast<size_t>(d));
+    sc.qv.resize(static_cast<size_t>(d));
+    sc.scores.resize(static_cast<size_t>(t));
 
     for (int i = 0; i < t; ++i) {
         const float* qi = args.q + static_cast<size_t>(i) * stride + h_off;
         for (int c = 0; c < d; ++c) {
-            qu[static_cast<size_t>(c)] = qi[c] + u[c];
-            qv[static_cast<size_t>(c)] = qi[c] + v_bias[c];
+            sc.qu[static_cast<size_t>(c)] = qi[c] + u[c];
+            sc.qv[static_cast<size_t>(c)] = qi[c] + v_bias[c];
         }
         const int pos_base = (t - 1) - i;
         for (int j = 0; j < t; ++j) {
-            const float ac = dot_f32(qu.data(), kh.data() + static_cast<size_t>(j) * d, d);
-            const float bd = dot_f32(qv.data(), ph.data() + static_cast<size_t>(pos_base + j) * d, d);
-            scores[static_cast<size_t>(j)] = (ac + bd) * scale;
+            const float ac = dot_f32(sc.qu.data(), sc.kh.data() + static_cast<size_t>(j) * d, d);
+            const float bd = dot_f32(sc.qv.data(), sc.ph.data() + static_cast<size_t>(pos_base + j) * d, d);
+            sc.scores[static_cast<size_t>(j)] = (ac + bd) * scale;
         }
-        softmax_inplace(scores.data(), t);
+        softmax_inplace(sc.scores.data(), t);
         float* oi = args.out + static_cast<size_t>(i) * stride + h_off;
         std::fill_n(oi, d, 0.0f);
         for (int j = 0; j < t; ++j) {
-            axpy_f32(oi, vh.data() + static_cast<size_t>(j) * d, scores[static_cast<size_t>(j)], d);
+            axpy_f32(oi, sc.vh.data() + static_cast<size_t>(j) * d, sc.scores[static_cast<size_t>(j)], d);
         }
     }
 }
@@ -164,12 +168,16 @@ void sdpa_cross(const SdpaArgs& args) { run_sdpa_heads(args, false); }
 void sdpa_relpos(const RelPosSdpaArgs& args) {
     if (args.t_len <= 0 || args.n_heads <= 0) return;
     const int nt = (args.n_threads > 1 && args.n_heads > 1) ? std::min(args.n_threads, args.n_heads) : 1;
+    std::vector<RelPosScratch> local_sc;
+    auto& sc = args.scratch ? *args.scratch : local_sc;
+    if (sc.size() < static_cast<size_t>(nt)) sc.resize(static_cast<size_t>(nt));
     if (nt <= 1) {
-        for (int h = 0; h < args.n_heads; ++h) relpos_head(args, h);
+        for (int h = 0; h < args.n_heads; ++h) relpos_head(args, h, sc[0]);
         return;
     }
-    tona::cpu::TeamPool::instance().run(nt, [&](tona::cpu::Team& team) {
-        team.blocks(args.n_heads, [&](int64_t h) { relpos_head(args, static_cast<int>(h)); });
+    tona::cpu::TeamPool::audio_instance().run(nt, [&](tona::cpu::Team& team) {
+        RelPosScratch& my_sc = sc[static_cast<size_t>(team.tid())];
+        team.blocks(args.n_heads, [&](int64_t h) { relpos_head(args, static_cast<int>(h), my_sc); });
     });
 }
 

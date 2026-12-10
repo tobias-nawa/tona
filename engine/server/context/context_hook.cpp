@@ -120,11 +120,11 @@ ContextHook::ContextHook(ServerContext& ctx, ContextSettings s)
       th_([this] { loop(); }) {}
 
 ContextHook::~ContextHook() {
-    cancel_background();
     {
         std::lock_guard lk(mu_);
         quit_ = true;
     }
+    cancel_background();
     cv_.notify_all();
     if (th_.joinable()) th_.join();
 }
@@ -266,6 +266,11 @@ Request ContextHook::make_idle_request(std::vector<Message> msgs, int max_tokens
     return q;
 }
 
+static bool idle_preempted(const ModelSlot& slot, bool quit, int64_t idle_ms, bool cancelled) {
+    const bool unload_pending = slot.lifecycle && slot.lifecycle->snapshot().unload_pending;
+    return quit || idle_ms < 0 || unload_pending || cancelled;
+}
+
 bool ContextHook::run_idle_job(ModelSlot& slot, std::vector<Message> msgs, int max_tokens, std::string& out) {
     // Non-blocking lease: succeeds ONLY if already Loaded and not draining; never triggers a load (#311)
     ModelLifecycle::Lease lease;
@@ -284,6 +289,13 @@ bool ContextHook::run_idle_job(ModelSlot& slot, std::vector<Message> msgs, int m
     job->role = "idle";
     idle_jobs_++;
     track_bg_job(job);
+    // Re-check cancellation signals after publishing active_bg_job_ so a foreground request, unload, or shutdown that
+    // raced with prompt_of() cannot miss this job before it enters the engine queue.
+    if (idle_preempted(slot, quit_.load(), foreground_idle_ms(), job->cancel.load())) {
+        clear_bg_job();
+        idle_cancelled_++;
+        return false;
+    }
     slot.engine->submit(job);
 
     const auto parser = slot.chat->make_parser(false, json::array());

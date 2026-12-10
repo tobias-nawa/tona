@@ -347,6 +347,12 @@ TensorInfo read_tensor_info(Cursor& c, const MappedFile& f, int file_index) {
     return t;
 }
 
+const GgufValue& lookup(const std::map<std::string, GgufValue>& kv, const std::string& key) {
+    auto it = kv.find(key);
+    if (it == kv.end()) throw std::runtime_error(std::format("GGUF: key {} is missing", key));
+    return it->second;
+}
+
 }  // namespace
 
 void Gguf::parse(int fi, bool first) {
@@ -380,13 +386,24 @@ void Gguf::parse(int fi, bool first) {
     if (first) kv_ = std::move(kv);
 }
 
-void MappedFile::drop(const uint8_t* ptr, size_t n) const {
 #ifdef _WIN32
-    // Windows has no unprivileged MADV_DONTNEED for read-only file views
-    (void)ptr, (void)n;
+size_t MappedFile::page_size() {
+    SYSTEM_INFO si{};
+    GetSystemInfo(&si);
+    return si.dwPageSize ? static_cast<size_t>(si.dwPageSize) : size_t{4096};
+}
+// Windows has no unprivileged MADV_DONTNEED and cannot split a MapViewOfFile view in place
+void MappedFile::drop(const uint8_t*, size_t) const {}
+void MappedFile::release(const uint8_t*, size_t) const {}
 #else
+size_t MappedFile::page_size() {
+    static const long s = ::sysconf(_SC_PAGESIZE);
+    return s > 0 ? static_cast<size_t>(s) : size_t{4096};
+}
+
+void MappedFile::drop(const uint8_t* ptr, size_t n) const {
     // Whole pages only, otherwise the neighbors would be hit
-    const uintptr_t pg = 4096, a = (reinterpret_cast<uintptr_t>(ptr) + pg - 1) & ~(pg - 1),
+    const uintptr_t pg = page_size(), a = (reinterpret_cast<uintptr_t>(ptr) + pg - 1) & ~(pg - 1),
                     e = (reinterpret_cast<uintptr_t>(ptr) + n) & ~(pg - 1);
     if (e <= a) return;
     madvise(reinterpret_cast<void*>(a), e - a, MADV_DONTNEED);
@@ -394,23 +411,18 @@ void MappedFile::drop(const uint8_t* ptr, size_t n) const {
     // macOS has no POSIX_FADV_DONTNEED; there the madvise above is all (docs/use/macos.md)
     posix_fadvise(fd_, (off_t)(a - reinterpret_cast<uintptr_t>(data_)), (off_t)(e - a), POSIX_FADV_DONTNEED);
 #endif
-#endif
 }
 
 void MappedFile::release(const uint8_t* ptr, size_t n) const {
-#ifdef _WIN32
-    // Windows cannot split or replace a sub-range of a MapViewOfFile view in place
-    (void)ptr, (void)n;
-#else
-    const uintptr_t pg = 4096, a = (reinterpret_cast<uintptr_t>(ptr) + pg - 1) & ~(pg - 1),
+    const uintptr_t pg = page_size(), a = (reinterpret_cast<uintptr_t>(ptr) + pg - 1) & ~(pg - 1),
                     e = (reinterpret_cast<uintptr_t>(ptr) + n) & ~(pg - 1);
     if (e <= a) return;
     // PROT_NONE instead of munmap: the hole stays reserved, so a forgotten reader crashes instead of reading new memory
     void* r = mmap(reinterpret_cast<void*>(a), e - a, PROT_NONE,
                    MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED | MAP_NORESERVE, -1, 0);
     if (r == MAP_FAILED) throw std::runtime_error(std::format("{}: release: {}", path_, std::strerror(errno)));
-#endif
 }
+#endif
 
 size_t Gguf::release(const TensorInfo& t) const {
     files_[t.file]->release(t.data, t.bytes);
@@ -437,14 +449,6 @@ const TensorInfo* Gguf::find(const std::string& name) const {
     auto it = by_name_.find(name);
     return it == by_name_.end() ? nullptr : &tensors_[it->second];
 }
-
-namespace {
-const GgufValue& lookup(const std::map<std::string, GgufValue>& kv, const std::string& key) {
-    auto it = kv.find(key);
-    if (it == kv.end()) throw std::runtime_error(std::format("GGUF: key {} is missing", key));
-    return it->second;
-}
-}  // namespace
 
 uint64_t Gguf::get_uint(const std::string& key) const {
     const auto& v = lookup(kv_, key).v;

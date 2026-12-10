@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <utility>
 
 #include "base/core_layout.h"
 #include "base/env.h"
@@ -89,6 +90,17 @@ bool wait_change(WaitFlag& f, uint32_t old, uint32_t spin_us, TeamShared& shared
     return parked;
 }
 
+void TeamShared::capture_error(std::exception_ptr ep) {
+    {
+        std::lock_guard<std::mutex> lk(err_mu);
+        if (!err) err = std::move(ep);
+    }
+    failed.store(true, std::memory_order_seq_cst);
+    // Wake any peers waiting at an intra-call Team::barrier() so they unwind to the join barrier.
+    barrier.gen.v.fetch_add(1, std::memory_order_seq_cst);
+    if (barrier.gen.waiters.load(std::memory_order_seq_cst) > 0) wake_all(barrier.gen);
+}
+
 void barrier_arrive(TeamBarrier& b, int n, TeamShared& shared) {
     if (n <= 1) return;
     const uint32_t g = b.gen.v.load(std::memory_order_acquire);
@@ -104,8 +116,32 @@ void barrier_arrive(TeamBarrier& b, int n, TeamShared& shared) {
                 shared);
 }
 
+void barrier_arrive_abortable(TeamBarrier& b, int n, TeamShared& shared) {
+    if (shared.failed.load(std::memory_order_acquire)) throw TeamAbort{};
+    if (n <= 1) return;
+    const uint32_t g = b.gen.v.load(std::memory_order_acquire);
+    if (shared.failed.load(std::memory_order_acquire)) throw TeamAbort{};
+    if (b.arrived.fetch_add(1, std::memory_order_acq_rel) + 1 == static_cast<uint32_t>(n)) {
+        b.arrived.store(0, std::memory_order_relaxed);
+        b.gen.v.fetch_add(1, std::memory_order_seq_cst);
+        if (b.gen.waiters.load(std::memory_order_seq_cst) > 0) wake_all(b.gen);
+        if (shared.failed.load(std::memory_order_acquire)) throw TeamAbort{};
+        return;
+    }
+    wait_change(b.gen, g,
+                std::max(shared.incall_spin_us.load(std::memory_order_relaxed),
+                         shared.budget_us.load(std::memory_order_relaxed)),
+                shared);
+    if (shared.failed.load(std::memory_order_acquire)) throw TeamAbort{};
+}
+
 TeamPool& TeamPool::instance() {
     static TeamPool p;
+    return p;
+}
+
+TeamPool& TeamPool::audio_instance() {
+    static TeamPool p(core_layout::detect_performance_cores() > 0, StragglerParams{}, "cpu audio");
     return p;
 }
 
@@ -113,10 +149,11 @@ std::unique_ptr<TeamPool> TeamPool::create_for_test(bool hybrid, StragglerParams
     return std::unique_ptr<TeamPool>(new TeamPool(hybrid, straggler));
 }
 
-TeamPool::TeamPool() : TeamPool(core_layout::detect_performance_cores() > 0, StragglerParams{}) {}
+TeamPool::TeamPool() : TeamPool(core_layout::detect_performance_cores() > 0, StragglerParams{}, "cpu experts") {}
 
 // TONA_CPU_WAIT=passive|spin|adaptive forces a mode (measurement override); otherwise the class table decides
-TeamPool::TeamPool(bool hybrid, StragglerParams straggler) : straggler_params_(straggler), hybrid_(hybrid) {
+TeamPool::TeamPool(bool hybrid, StragglerParams straggler, const char* label)
+    : straggler_params_(straggler), hybrid_(hybrid) {
     for (auto& a : assign_) a.store(0, std::memory_order_relaxed);
     const char* forced = env::text("TONA_CPU_WAIT");
     class_ok_ = adaptive_wait_allowed(detect_cpu_id(), false);
@@ -134,14 +171,14 @@ TeamPool::TeamPool(bool hybrid, StragglerParams straggler) : straggler_params_(s
     shared_.budget_us.store(mode_ == 2 ? params_.cap_us : 0, std::memory_order_relaxed);
     shared_.incall_spin_us.store(mode_ == 2 ? kInCallSpinUs : 0, std::memory_order_relaxed);
     const WaitClass* cls = find_wait_class(detect_cpu_id());
-    std::fprintf(stderr, "cpu experts: wait %s%s%s\n",
+    std::fprintf(stderr, "%s: wait %s%s%s\n", label,
                  mode_ == 0   ? "adaptive"
                  : mode_ == 2 ? "spin"
                               : "passive",
                  cls ? ", class " : ", no measured class", cls ? cls->name : "");
 }
 
-int TeamPool::excluded_count() const { return static_cast<int>(std::count(excluded_.begin(), excluded_.end(), true)); }
+int TeamPool::excluded_count() const { return static_cast<int>(excluded_count_.load(std::memory_order_relaxed)); }
 
 // On battery the pool parks (spinning costs power); looked at every 2 s, a file read per power supply
 void TeamPool::check_power(uint64_t now) {
@@ -166,7 +203,30 @@ TeamPool::~TeamPool() {
     stop_.store(true, std::memory_order_seq_cst);
     go_.v.fetch_add(1u << 8, std::memory_order_seq_cst);
     wake_all(go_);
+    park_.v.fetch_add(1u, std::memory_order_seq_cst);
+    wake_all(park_);
     for (auto& t : threads_) t.join();
+}
+
+void TeamPool::invoke_body(void* ctx, Fn fn, Team& t) {
+    try {
+        fn(ctx, t);
+    } catch (const TeamAbort&) {
+        // Peer thread already captured the originating exception and woke barriers.
+        return;
+    } catch (...) {
+        shared_.capture_error(std::current_exception());
+    }
+}
+
+void TeamPool::park_inactive(uint32_t seen) {
+    const uint32_t pv = park_.v.load(std::memory_order_seq_cst);
+    park_.waiters.fetch_add(1, std::memory_order_seq_cst);
+    while (park_.v.load(std::memory_order_seq_cst) == pv && go_.v.load(std::memory_order_seq_cst) == seen &&
+           !stop_.load(std::memory_order_seq_cst)) {
+        park(park_.v, pv);
+    }
+    park_.waiters.fetch_sub(1, std::memory_order_seq_cst);
 }
 
 void TeamPool::grow(int workers) {
@@ -187,36 +247,36 @@ void TeamPool::worker_main(int tid, uint32_t seen) {
         const bool parked = wait_change(go_, seen, shared_.budget_us.load(std::memory_order_relaxed), shared_);
         seen = go_.v.load(std::memory_order_acquire);
         if (stop_.load(std::memory_order_acquire)) return;
-        // Not in this call's team: the master does not wait for this worker
-        if (tid >= static_cast<int>(seen & 0xffu)) continue;
+        // Not in this call's team: park on park_ so go_.waiters counts only active workers.
+        if (tid >= static_cast<int>(seen & 0xffu)) {
+            park_inactive(seen);
+            continue;
+        }
         if (parked) record_wake_us(shared_);
         Team t(tid, shared_);
-        fn_(ctx_, t);
+        invoke_body(ctx_, fn_, t);
         barrier_arrive(shared_.join, shared_.n, shared_);
     }
 }
 
 void TeamPool::worker_main_hybrid(int tid, uint32_t seen) {
-    bool skip_spin = false;
     for (;;) {
-        const uint32_t spin = skip_spin ? 0u : shared_.budget_us.load(std::memory_order_relaxed);
-        const bool parked = wait_change(go_, seen, spin, shared_);
+        const bool parked = wait_change(go_, seen, shared_.budget_us.load(std::memory_order_relaxed), shared_);
         seen = go_.v.load(std::memory_order_acquire);
         if (stop_.load(std::memory_order_acquire)) return;
         if (tid >= static_cast<int>(seen & 0xffu)) {
-            skip_spin = true;
+            park_inactive(seen);
             continue;
         }
         const uint64_t a = assign_[static_cast<size_t>(tid)].load(std::memory_order_relaxed);
         if (static_cast<uint32_t>(a >> 32) != (seen >> 8)) {
-            skip_spin = true;
+            park_inactive(seen);
             continue;
         }
-        skip_spin = false;
         if (parked) record_wake_us(shared_);
         const int rank = static_cast<int>(a & 0xffffffffu);
         Team t(rank, shared_);
-        fn_(ctx_, t);
+        invoke_body(ctx_, fn_, t);
         if (shared_.track_arrival) shared_.arrival[rank] = static_cast<int64_t>(now_ns());
         barrier_arrive(shared_.join, shared_.n, shared_);
     }
@@ -242,7 +302,9 @@ void TeamPool::watch_stragglers(int active_n) {
     // Not detector_.reprobe(): the detector is rebuilt when the team shrinks, so the pool counts the calls itself
     if (any_excluded_ && ++calls_excluded_ >= straggler_params_.reprobe_calls) {
         excluded_.fill(false);
+        excluded_count_.store(0, std::memory_order_relaxed);
         any_excluded_ = false;
+        reprobed_ = true;
         calls_excluded_ = 0;
         detector_members_ = 0;
         return;
@@ -255,7 +317,11 @@ void TeamPool::watch_stragglers(int active_n) {
     }
     const int rank = detector_.on_call(shared_.arrival, active_);
     if (rank <= 0) return;
-    excluded_[static_cast<size_t>(rank_tid_[static_cast<size_t>(rank)])] = true;
+    const size_t tid = static_cast<size_t>(rank_tid_[static_cast<size_t>(rank)]);
+    if (!excluded_[tid]) {
+        excluded_[tid] = true;
+        excluded_count_.fetch_add(1, std::memory_order_relaxed);
+    }
     any_excluded_ = true;
     calls_excluded_ = 0;
     std::fprintf(stderr, "cpu experts: member %d is a straggler, the team runs on %d threads\n", rank, active_n - 1);
@@ -271,9 +337,25 @@ void TeamPool::update_wait_budget() {
     if (mode_ == 0 && !on_battery_) shared_.budget_us.store(b, std::memory_order_relaxed);
 }
 
+void TeamPool::publish_and_wake(int n, bool wake_park) {
+    shared_.preempted.store(0, std::memory_order_relaxed);
+    shared_.wake_us.store(0, std::memory_order_relaxed);
+    shared_.t_publish_ns = now_ns();
+    check_power(shared_.t_publish_ns);
+    go_.v.store(gen_ | static_cast<uint32_t>(n), std::memory_order_seq_cst);
+    if (go_.waiters.load(std::memory_order_seq_cst) > 0) wake_all(go_);
+    if (wake_park) {
+        park_.v.fetch_add(1u, std::memory_order_seq_cst);
+        if (park_.waiters.load(std::memory_order_seq_cst) > 0) wake_all(park_);
+    }
+}
+
 void TeamPool::run_impl(int n, void* ctx, Fn fn) {
     std::lock_guard<std::mutex> lk(mu_);
     for (auto& l : shared_.loop) l.store(0, std::memory_order_relaxed);
+    shared_.failed.store(false, std::memory_order_relaxed);
+    shared_.err = nullptr;
+    shared_.barrier.arrived.store(0, std::memory_order_relaxed);
     if (n <= 1) {
         shared_.n = 1;
         Team t(0, shared_);
@@ -293,18 +375,22 @@ void TeamPool::run_impl(int n, void* ctx, Fn fn) {
         if (hybrid_) watch_stragglers(1);
         return;
     }
+    const bool wake_park = (n > prev_n_) || reprobed_;
+    prev_n_ = n;
+    reprobed_ = false;
     ctx_ = ctx;
     fn_ = fn;
-    shared_.preempted.store(0, std::memory_order_relaxed);
-    shared_.wake_us.store(0, std::memory_order_relaxed);
-    shared_.t_publish_ns = now_ns();
-    check_power(shared_.t_publish_ns);
-    go_.v.store(gen_ | static_cast<uint32_t>(n), std::memory_order_seq_cst);
-    if (go_.waiters.load(std::memory_order_seq_cst) > 0) wake_all(go_);
+    publish_and_wake(n, wake_park);
     Team t0(0, shared_);
-    fn(ctx, t0);
+    invoke_body(ctx, fn, t0);
     if (shared_.track_arrival) shared_.arrival[0] = static_cast<int64_t>(now_ns());
     barrier_arrive(shared_.join, active_n, shared_);
+    if (shared_.err) {
+        std::exception_ptr ep = std::exchange(shared_.err, nullptr);
+        shared_.barrier.arrived.store(0, std::memory_order_relaxed);
+        shared_.failed.store(false, std::memory_order_relaxed);
+        std::rethrow_exception(ep);
+    }
     if (hybrid_) watch_stragglers(active_n);
     update_wait_budget();
 }

@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -199,6 +200,48 @@ void test_invalid_gguf_rejected() {
     check(threw, "load_cpu_model rejects invalid nemotron3_diar hparams");
     std::error_code ec;
     std::filesystem::remove(bad_path, ec);
+
+    // Invalid sample_rate / output_hop rejected at load.
+    const std::filesystem::path bad_sr = std::filesystem::temp_directory_path() / "tona_test_nemotron_diar_bad_sr.gguf";
+    test::MiniGgufBuilder b2;
+    b2.kv_str("general.architecture", "nemotron3_diar");
+    b2.kv_i32("stt.frontend.sample_rate", 0);
+    b2.write(bad_sr.string());
+    bool threw_sr = false;
+    try {
+        (void)load_cpu_model(bad_sr.string());
+    } catch (const std::runtime_error&) {
+        threw_sr = true;
+    }
+    check(threw_sr, "load_cpu_model rejects sample_rate <= 0");
+    std::filesystem::remove(bad_sr, ec);
+}
+
+void test_aosc_rejects_nan_predictions() {
+    NemotronDiarHparams hp;
+    hp.d_model = 4;
+    hp.max_speakers = 2;
+    hp.spkcache_len = 8;
+    hp.spkcache_sil_frames_per_spk = 1;
+
+    const std::vector<float> sil(4, 0.0f);
+    AoscState state = init_aosc_state(hp, sil.data());
+    state.spkcache_frames = 12;
+    state.spkcache.assign(size_t{12} * 4, 1.0f);
+    state.spkcache_preds.assign(size_t{12} * 2, 0.1f);
+    const float nan_v = std::numeric_limits<float>::quiet_NaN();
+    for (int t = 0; t < 12; ++t) {
+        if (t % 3 == 0) {
+            state.spkcache_preds[static_cast<size_t>(t) * 2] = nan_v;
+        } else {
+            state.spkcache_preds[static_cast<size_t>(t) * 2 + (t % 2)] = 0.8f;
+        }
+    }
+    compress_spkcache(hp, state, 6);
+    check(state.spkcache_frames == 8, "compress_spkcache handles NaN predictions without UB");
+    bool all_emb_finite = true;
+    for (float v : state.spkcache) all_emb_finite = all_emb_finite && std::isfinite(v);
+    check(all_emb_finite, "compressed speaker cache embeddings remain finite with NaN inputs");
 }
 
 }  // namespace
@@ -208,6 +251,7 @@ int main() {
     test_hysteresis_span_extraction();
     test_synthetic_end_to_end_and_determinism();
     test_invalid_gguf_rejected();
+    test_aosc_rejects_nan_predictions();
     if (g_failures > 0) {
         std::fprintf(stderr, "test_nemotron_diar_mini: %d failure(s)\n", g_failures);
         return 1;

@@ -51,6 +51,15 @@ void test_reads(const std::filesystem::path& file) {
     rows.evict();
     rows.read(one, 1, last.data());
     EXPECT(row_ok(last.data(), ROWS - 1));
+
+    // Short read error mid-batch must drain all remaining inflight CQEs and leave the ring usable for subsequent reads.
+    const std::vector<int64_t> bad_batch = {0, 1, ROWS + 50, 2, 3, 4};
+    std::vector<uint8_t> bad_out(bad_batch.size() * static_cast<size_t>(ROW));
+    EXPECT(tona::test::throws([&] { small.read(bad_batch.data(), bad_batch.size(), bad_out.data()); }));
+    const int64_t ok_rows[3] = {5, 10, ROWS - 1};
+    std::vector<uint8_t> ok_out(3 * static_cast<size_t>(ROW));
+    small.read(ok_rows, 3, ok_out.data());
+    for (size_t i = 0; i < 3; ++i) EXPECT(row_ok(&ok_out[i * static_cast<size_t>(ROW)], ok_rows[i]));
 }
 
 void test_missing_file(const std::filesystem::path& dir) {

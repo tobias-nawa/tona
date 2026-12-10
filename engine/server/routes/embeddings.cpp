@@ -52,7 +52,8 @@ std::string base64_f32(const std::vector<float>& v) {
 }
 
 void handle(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
-    const auto slot = resolve_request_slot(ctx, req.body, res, true);
+    const json body = json::parse(req.body, nullptr, false);
+    const auto slot = resolve_request_slot(ctx, body, res, true);
     if (!slot) return;
     auto lease = acquire_request_lease(ctx, slot, res, true);
     if (!lease) return;
@@ -62,7 +63,7 @@ void handle(ServerContext& ctx, const httplib::Request& req, httplib::Response& 
                           {{"error", {{"message", "embedding model is not loaded"}, {"type", "server_error"}}}});
     }
     try {
-        const json body = json::parse(req.body);
+        if (body.is_discarded()) throw std::invalid_argument("invalid JSON request");
         const std::vector<std::string> texts = inputs_of(body);
         const std::string format = body.value("encoding_format", std::string("float"));
         if (format != "float" && format != "base64")

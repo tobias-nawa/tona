@@ -3,7 +3,22 @@
 // Scaled dot-product attention primitives (bidirectional, RelPos, causal GQA, cross-attention) with F32 accumulation.
 #pragma once
 
+#include <vector>
+
 namespace tona::models::audio::ops {
+
+struct SdpaScratch {
+    std::vector<float> scores;
+};
+
+struct RelPosScratch {
+    std::vector<float> kh;
+    std::vector<float> vh;
+    std::vector<float> ph;
+    std::vector<float> qu;
+    std::vector<float> qv;
+    std::vector<float> scores;
+};
 
 struct SdpaArgs {
     const float* q = nullptr;  // [t_q, n_heads, head_dim]
@@ -17,6 +32,7 @@ struct SdpaArgs {
     int head_dim = 0;
     int causal_offset = 0;  // query i attends to keys j <= causal_offset + i in causal mode
     int n_threads = 1;
+    std::vector<SdpaScratch>* scratch = nullptr;  // optional per-worker reusable scratch
 };
 
 struct RelPosSdpaArgs {
@@ -31,6 +47,7 @@ struct RelPosSdpaArgs {
     int n_heads = 0;
     int head_dim = 0;
     int n_threads = 1;
+    std::vector<RelPosScratch>* scratch = nullptr;  // optional per-worker reusable scratch
 };
 
 void sdpa_bidirectional(const SdpaArgs& args);

@@ -95,8 +95,22 @@ inline void quantize_row_fast(const float* src, int64_t k, int8_t* dst_q, float*
         const __m256 m01 = _mm256_max_ps(_mm256_andnot_ps(abs_mask, f0), _mm256_andnot_ps(abs_mask, f1));
         const __m256 m23 = _mm256_max_ps(_mm256_andnot_ps(abs_mask, f2), _mm256_andnot_ps(abs_mask, f3));
         const float amax = hmax256_ps(_mm256_max_ps(m01, m23));
-        const float d = amax / 127.0f;
-        const float id = (d != 0.0f) ? (1.0f / d) : 0.0f;
+        bool all_finite = std::isfinite(amax);
+        if (all_finite) {
+            for (int j = 0; j < ops::kQ8Block; ++j) {
+                if (!std::isfinite(v[j])) {
+                    all_finite = false;
+                    break;
+                }
+            }
+        }
+        const float d = all_finite ? (amax / 127.0f) : 0.0f;
+        const float id = (d > 0.0f && std::isfinite(d)) ? (1.0f / d) : 0.0f;
+        if (!all_finite || !(d > 0.0f) || !std::isfinite(id)) {
+            dst_d[b] = 0.0f;
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst_q + b * ops::kQ8Block), _mm256_setzero_si256());
+            continue;
+        }
         dst_d[b] = fp16_to_fp32(fp32_to_fp16(d));
         const __m256 vid = _mm256_set1_ps(id);
         const __m256i i0 = _mm256_cvtps_epi32(_mm256_min_ps(_mm256_max_ps(_mm256_mul_ps(f0, vid), v_lo), v_hi));
@@ -178,7 +192,7 @@ inline void quantize_f32_to_q8_fast(const float* x, int64_t rows, int64_t k, ops
         for (int64_t r = 0; r < rows; ++r) run_r(r);
         return;
     }
-    tona::cpu::TeamPool::instance().run(nt, [&](tona::cpu::Team& team) { team.blocks(rows, run_r); });
+    tona::cpu::TeamPool::audio_instance().run(nt, [&](tona::cpu::Team& team) { team.blocks(rows, run_r); });
 #else
     ops::quantize_f32_to_q8(x, rows, k, out, n_threads);
 #endif
@@ -251,7 +265,7 @@ inline void layer_norm_parallel(const LayerNormArgs& a) {
         for (int r = 0; r < a.rows; ++r) layer_norm_row(a, r);
         return;
     }
-    tona::cpu::TeamPool::instance().run(nt, [&](tona::cpu::Team& team) {
+    tona::cpu::TeamPool::audio_instance().run(nt, [&](tona::cpu::Team& team) {
         team.blocks(a.rows, [&](int64_t r) { layer_norm_row(a, static_cast<int>(r)); });
     });
 }
@@ -276,7 +290,7 @@ inline void gelu_erf_parallel(float* x, size_t n, int n_threads) {
         gelu_erf_range(x, 0, n);
         return;
     }
-    tona::cpu::TeamPool::instance().run(nt, [&](tona::cpu::Team& team) {
+    tona::cpu::TeamPool::audio_instance().run(nt, [&](tona::cpu::Team& team) {
         team.blocks(chunks, [&](int64_t c) {
             const size_t lo = static_cast<size_t>(c) * 4096;
             gelu_erf_range(x, lo, std::min(n, lo + 4096));

@@ -56,7 +56,7 @@ void apply_relu_vec(float* dst, int c) {
     }
 }
 
-void dw_conv2d_pixel(const Conv2dArgs& args, const std::vector<float>& w_k_c, int ho, int wo, float* dst) {
+void dw_conv2d_pixel(const Conv2dArgs& args, const float* w_k_c, int ho, int wo, float* dst) {
     const int c = args.c_in;
     init_and_relu_pixel(dst, args.bias, c);
     for (int kh = 0; kh < 3; ++kh) {
@@ -66,21 +66,21 @@ void dw_conv2d_pixel(const Conv2dArgs& args, const std::vector<float>& w_k_c, in
             const int wi = wo * 2 + kw - 1;
             if (wi < 0 || wi >= args.w_in) continue;
             const float* x = args.in + (static_cast<size_t>(hi) * args.w_in + wi) * c;
-            const float* w = w_k_c.data() + static_cast<size_t>(kh * 3 + kw) * c;
+            const float* w = w_k_c + static_cast<size_t>(kh * 3 + kw) * c;
             for (int ch = 0; ch < c; ++ch) dst[ch] += x[ch] * w[ch];
         }
     }
     if (args.relu) apply_relu_vec(dst, c);
 }
 
-void dw_conv2d_row(const Conv2dArgs& args, const std::vector<float>& w_k_c, int ho, int w_out) {
+void dw_conv2d_row(const Conv2dArgs& args, const float* w_k_c, int ho, int w_out) {
     for (int wo = 0; wo < w_out; ++wo) {
         float* dst = args.out + (static_cast<size_t>(ho) * w_out + wo) * args.c_in;
         dw_conv2d_pixel(args, w_k_c, ho, wo, dst);
     }
 }
 
-void dw_conv1d_step(const Conv1dArgs& args, const std::vector<float>& w_k_c, int to) {
+void dw_conv1d_step(const Conv1dArgs& args, const float* w_k_c, int to) {
     const int c = args.c_in;
     float* dst = args.out + static_cast<size_t>(to) * c;
     if (args.bias) {
@@ -92,7 +92,7 @@ void dw_conv1d_step(const Conv1dArgs& args, const std::vector<float>& w_k_c, int
         const int ti = to * args.stride + k * args.dilation - args.pad;
         if (ti < 0 || ti >= args.t_in) continue;
         const float* x = args.in + static_cast<size_t>(ti) * c;
-        const float* w = w_k_c.data() + static_cast<size_t>(k) * c;
+        const float* w = w_k_c + static_cast<size_t>(k) * c;
         for (int ch = 0; ch < c; ++ch) {
             dst[ch] += x[ch] * w[ch];
         }
@@ -105,6 +105,44 @@ void dw_conv1d_step(const Conv1dArgs& args, const std::vector<float>& w_k_c, int
 }
 
 }  // namespace
+
+std::vector<float> pack_conv2d_c1_3x3(const float* weight, int c_out) {
+    std::vector<float> out(static_cast<size_t>(9) * c_out);
+    for (int oc = 0; oc < c_out; ++oc) {
+        for (int k = 0; k < 9; ++k) {
+            out[static_cast<size_t>(k) * c_out + oc] = weight[static_cast<size_t>(oc) * 9 + k];
+        }
+    }
+    return out;
+}
+
+std::vector<float> pack_dw_conv2d_3x3(const float* weight, int channels) {
+    return pack_conv2d_c1_3x3(weight, channels);
+}
+
+std::vector<float> pack_conv1d_okc(const float* weight, int c_out, int c_in, int kernel) {
+    std::vector<float> out(static_cast<size_t>(c_out) * kernel * c_in);
+    for (int oc = 0; oc < c_out; ++oc) {
+        for (int ic = 0; ic < c_in; ++ic) {
+            for (int k = 0; k < kernel; ++k) {
+                const size_t src = (static_cast<size_t>(oc) * c_in + ic) * kernel + k;
+                const size_t dst = (static_cast<size_t>(oc) * kernel + k) * c_in + ic;
+                out[dst] = weight[src];
+            }
+        }
+    }
+    return out;
+}
+
+std::vector<float> pack_dw_conv1d_kc(const float* weight, int channels, int kernel) {
+    std::vector<float> out(static_cast<size_t>(kernel) * channels);
+    for (int ch = 0; ch < channels; ++ch) {
+        for (int k = 0; k < kernel; ++k) {
+            out[static_cast<size_t>(k) * channels + ch] = weight[static_cast<size_t>(ch) * kernel + k];
+        }
+    }
+    return out;
+}
 
 FoldedBatchNorm1d fold_batch_norm_1d(const float* weight, const float* bias, const float* running_mean,
                                      const float* running_var, int channels, float eps) {
@@ -121,7 +159,7 @@ FoldedBatchNorm1d fold_batch_norm_1d(const float* weight, const float* bias, con
     return out;
 }
 
-void conv2d_c1_pixel(const Conv2dArgs& args, const std::vector<float>& w_k_oc, int ho, int wo, float* dst) {
+void conv2d_c1_pixel(const Conv2dArgs& args, const float* w_k_oc, int ho, int wo, float* dst) {
     const int c_out = args.c_out;
     init_and_relu_pixel(dst, args.bias, c_out);
     for (int kh = 0; kh < 3; ++kh) {
@@ -131,14 +169,14 @@ void conv2d_c1_pixel(const Conv2dArgs& args, const std::vector<float>& w_k_oc, i
             const int wi = wo * 2 + kw - 1;
             if (wi < 0 || wi >= args.w_in) continue;
             const float x = args.in[static_cast<size_t>(hi) * args.w_in + wi];
-            const float* w = w_k_oc.data() + static_cast<size_t>(kh * 3 + kw) * c_out;
+            const float* w = w_k_oc + static_cast<size_t>(kh * 3 + kw) * c_out;
             for (int oc = 0; oc < c_out; ++oc) dst[oc] += x * w[oc];
         }
     }
     if (args.relu) apply_relu_vec(dst, c_out);
 }
 
-void conv2d_c1_row(const Conv2dArgs& args, const std::vector<float>& w_k_oc, int ho, int w_out) {
+void conv2d_c1_row(const Conv2dArgs& args, const float* w_k_oc, int ho, int w_out) {
     for (int wo = 0; wo < w_out; ++wo) {
         float* dst = args.out + (static_cast<size_t>(ho) * w_out + wo) * args.c_out;
         conv2d_c1_pixel(args, w_k_oc, ho, wo, dst);
@@ -151,18 +189,17 @@ void conv2d_3x3_s2_f32(const Conv2dArgs& args) {
     if (h_out == 0 || w_out == 0) return;
     const int nt = (args.n_threads > 1 && h_out >= 8) ? std::min(args.n_threads, h_out) : 1;
     if (args.c_in == 1) {
-        // Transpose [c_out, 9] -> [9, c_out] so the inner loop over c_out auto-vectorizes across SIMD lanes.
-        std::vector<float> w_k_oc(static_cast<size_t>(9) * args.c_out);
-        for (int oc = 0; oc < args.c_out; ++oc) {
-            for (int k = 0; k < 9; ++k) {
-                w_k_oc[static_cast<size_t>(k) * args.c_out + oc] = args.weight[static_cast<size_t>(oc) * 9 + k];
-            }
+        std::vector<float> tmp;
+        const float* w_k_oc = args.weight;
+        if (!args.weight_packed) {
+            tmp = pack_conv2d_c1_3x3(args.weight, args.c_out);
+            w_k_oc = tmp.data();
         }
         if (nt <= 1) {
             for (int ho = 0; ho < h_out; ++ho) conv2d_c1_row(args, w_k_oc, ho, w_out);
             return;
         }
-        tona::cpu::TeamPool::instance().run(nt, [&](tona::cpu::Team& team) {
+        tona::cpu::TeamPool::audio_instance().run(nt, [&](tona::cpu::Team& team) {
             team.blocks(h_out, [&](int64_t ho) { conv2d_c1_row(args, w_k_oc, static_cast<int>(ho), w_out); });
         });
         return;
@@ -171,7 +208,7 @@ void conv2d_3x3_s2_f32(const Conv2dArgs& args) {
         for (int ho = 0; ho < h_out; ++ho) conv2d_row(args, ho, w_out);
         return;
     }
-    tona::cpu::TeamPool::instance().run(nt, [&](tona::cpu::Team& team) {
+    tona::cpu::TeamPool::audio_instance().run(nt, [&](tona::cpu::Team& team) {
         team.blocks(h_out, [&](int64_t ho) { conv2d_row(args, static_cast<int>(ho), w_out); });
     });
 }
@@ -181,19 +218,18 @@ void dw_conv2d_3x3_s2_f32(const Conv2dArgs& args) {
     const int h_out = conv_s2_out_dim(args.h_in);
     const int w_out = conv_s2_out_dim(args.w_in);
     if (h_out == 0 || w_out == 0) return;
-    // Transpose [C, 9] -> [9, C] once so the inner loop vectorizes across channels.
-    std::vector<float> w_k_c(static_cast<size_t>(9) * args.c_in);
-    for (int ch = 0; ch < args.c_in; ++ch) {
-        for (int k = 0; k < 9; ++k) {
-            w_k_c[static_cast<size_t>(k) * args.c_in + ch] = args.weight[static_cast<size_t>(ch) * 9 + k];
-        }
+    std::vector<float> tmp;
+    const float* w_k_c = args.weight;
+    if (!args.weight_packed) {
+        tmp = pack_dw_conv2d_3x3(args.weight, args.c_in);
+        w_k_c = tmp.data();
     }
     const int nt = (args.n_threads > 1 && h_out >= 8) ? std::min(args.n_threads, h_out) : 1;
     if (nt <= 1) {
         for (int ho = 0; ho < h_out; ++ho) dw_conv2d_row(args, w_k_c, ho, w_out);
         return;
     }
-    tona::cpu::TeamPool::instance().run(nt, [&](tona::cpu::Team& team) {
+    tona::cpu::TeamPool::audio_instance().run(nt, [&](tona::cpu::Team& team) {
         team.blocks(h_out, [&](int64_t ho) { dw_conv2d_row(args, w_k_c, static_cast<int>(ho), w_out); });
     });
 }
@@ -209,7 +245,7 @@ void pw_conv2d_1x1_f32(const Conv2dArgs& args) {
     }
 }
 
-void conv1d_step(const Conv1dArgs& args, const std::vector<float>& w_okc, int to) {
+void conv1d_step(const Conv1dArgs& args, const float* w_okc, int to) {
     float* dst = args.out + static_cast<size_t>(to) * args.c_out;
     for (int oc = 0; oc < args.c_out; ++oc) {
         float acc = args.bias ? args.bias[oc] : 0.0f;
@@ -217,7 +253,7 @@ void conv1d_step(const Conv1dArgs& args, const std::vector<float>& w_okc, int to
             const int ti = to * args.stride + k * args.dilation - args.pad;
             if (ti < 0 || ti >= args.t_in) continue;
             const float* x = args.in + static_cast<size_t>(ti) * args.c_in;
-            const float* w = w_okc.data() + (static_cast<size_t>(oc) * args.kernel + k) * args.c_in;
+            const float* w = w_okc + (static_cast<size_t>(oc) * args.kernel + k) * args.c_in;
             for (int ic = 0; ic < args.c_in; ++ic) acc += x[ic] * w[ic];
         }
         dst[oc] = acc;
@@ -228,23 +264,18 @@ void conv1d_f32(const Conv1dArgs& args) {
     const int eff_k = (args.kernel - 1) * args.dilation + 1;
     const int t_out = (args.t_in + 2 * args.pad - eff_k) / args.stride + 1;
     if (t_out <= 0) return;
-    // Repack weight [c_out, c_in, k] -> [c_out, k, c_in] so each kernel tap is a contiguous dot product.
-    std::vector<float> w_okc(static_cast<size_t>(args.c_out) * args.kernel * args.c_in);
-    for (int oc = 0; oc < args.c_out; ++oc) {
-        for (int ic = 0; ic < args.c_in; ++ic) {
-            for (int k = 0; k < args.kernel; ++k) {
-                const size_t src = (static_cast<size_t>(oc) * args.c_in + ic) * args.kernel + k;
-                const size_t dst = (static_cast<size_t>(oc) * args.kernel + k) * args.c_in + ic;
-                w_okc[dst] = args.weight[src];
-            }
-        }
+    std::vector<float> tmp;
+    const float* w_okc = args.weight;
+    if (!args.weight_packed) {
+        tmp = pack_conv1d_okc(args.weight, args.c_out, args.c_in, args.kernel);
+        w_okc = tmp.data();
     }
     const int nt = (args.n_threads > 1 && t_out >= 16) ? std::min(args.n_threads, t_out) : 1;
     if (nt <= 1) {
         for (int to = 0; to < t_out; ++to) conv1d_step(args, w_okc, to);
         return;
     }
-    tona::cpu::TeamPool::instance().run(nt, [&](tona::cpu::Team& team) {
+    tona::cpu::TeamPool::audio_instance().run(nt, [&](tona::cpu::Team& team) {
         team.blocks(t_out, [&](int64_t to) { conv1d_step(args, w_okc, static_cast<int>(to)); });
     });
 }
@@ -254,18 +285,18 @@ void dw_conv1d_f32(const Conv1dArgs& args) {
     const int eff_k = (args.kernel - 1) * args.dilation + 1;
     const int t_out = (args.t_in + 2 * args.pad - eff_k) / args.stride + 1;
     if (t_out <= 0) return;
-    std::vector<float> w_k_c(static_cast<size_t>(args.kernel) * args.c_in);
-    for (int ch = 0; ch < args.c_in; ++ch) {
-        for (int k = 0; k < args.kernel; ++k) {
-            w_k_c[static_cast<size_t>(k) * args.c_in + ch] = args.weight[static_cast<size_t>(ch) * args.kernel + k];
-        }
+    std::vector<float> tmp;
+    const float* w_k_c = args.weight;
+    if (!args.weight_packed) {
+        tmp = pack_dw_conv1d_kc(args.weight, args.c_in, args.kernel);
+        w_k_c = tmp.data();
     }
     const int nt = (args.n_threads > 1 && t_out >= 16) ? std::min(args.n_threads, t_out) : 1;
     if (nt <= 1) {
         for (int to = 0; to < t_out; ++to) dw_conv1d_step(args, w_k_c, to);
         return;
     }
-    tona::cpu::TeamPool::instance().run(nt, [&](tona::cpu::Team& team) {
+    tona::cpu::TeamPool::audio_instance().run(nt, [&](tona::cpu::Team& team) {
         team.blocks(t_out, [&](int64_t to) { dw_conv1d_step(args, w_k_c, static_cast<int>(to)); });
     });
 }

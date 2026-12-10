@@ -304,29 +304,6 @@ private:
     std::priority_queue<Bigram, std::vector<Bigram>, bool (*)(const Bigram&, const Bigram&)> queue_;
 };
 
-// A piece of the input: text (off, len) or a finished token, as tokenizer_st_partition
-struct Frag {
-    int32_t id;  // -1 = text
-    size_t off, len;
-};
-
-// Splits one text fragment around every occurrence of the special token text st
-void split_around(std::string_view text, const Frag& f, const std::string& st, int32_t sid, std::vector<Frag>& next) {
-    size_t off = f.off, len = f.len;
-    while (true) {
-        const size_t m = text.substr(0, off + len).find(st, off);
-        if (m == std::string_view::npos) {
-            if (len) next.push_back({-1, off, len});
-            return;
-        }
-        if (m > off) next.push_back({-1, off, m - off});
-        next.push_back({sid, 0, 0});
-        const size_t r = m + st.size();
-        len = off + len - r;
-        off = r;
-    }
-}
-
 void read_bos(const Gguf& g, size_t n_vocab, bool& add_bos, int32_t& bos) {
     add_bos = g.has("tokenizer.ggml.add_bos_token") && std::get<bool>(g.kv().at("tokenizer.ggml.add_bos_token").v);
     if (g.has("tokenizer.ggml.bos_token_id")) {
@@ -368,6 +345,7 @@ Tokenizer::Tokenizer(const Gguf& g) {
         if (types_[i] == T_CONTROL || types_[i] == T_USER || types_[i] == T_UNKNOWN) special_.push_back(i);
     std::stable_sort(special_.begin(), special_.end(),
                      [&](int32_t a, int32_t b) { return tokens_[a].size() > tokens_[b].size(); });
+    special_idx_.build(special_, tokens_);
     const uint64_t raw_eos = g.get_uint("tokenizer.ggml.eos_token_id");
     if (raw_eos >= tokens_.size()) throw std::runtime_error("Tokenizer: eos_token_id out of range");
     eos_ = static_cast<int32_t>(raw_eos);
@@ -397,30 +375,54 @@ void Tokenizer::bpe(const std::string& word, std::vector<int32_t>& out) const {
     }
 }
 
-std::vector<int32_t> Tokenizer::encode(std::string_view text, Special sp) const {
-    std::vector<Frag> frags{{-1, 0, text.size()}};
+std::vector<int32_t> Tokenizer::encode_overlapping(std::string_view text, Special sp) const {
+    std::vector<detail::SpecialFrag> frags{{-1, 0, text.size()}};
     for (int32_t sid : special_) {
-        if (sp == Special::none) break;
         if (sp == Special::user && (types_[sid] == T_CONTROL || types_[sid] == T_UNKNOWN)) continue;
         const std::string& st = tokens_[sid];
         if (st.empty()) continue;
-        std::vector<Frag> next;
-        for (const Frag& f : frags) {
+        std::vector<detail::SpecialFrag> next;
+        for (const detail::SpecialFrag& f : frags) {
             if (f.id >= 0)
                 next.push_back(f);
             else
-                split_around(text, f, st, sid, next);
+                detail::split_around_special(text, f, st, sid, next);
         }
         frags = std::move(next);
     }
-
     std::vector<int32_t> out;
-    for (const Frag& f : frags) {
+    for (const detail::SpecialFrag& f : frags) {
         if (f.id >= 0)
             out.push_back(f.id);
         else
             encode_text(text.substr(f.off, f.len), out);
     }
+    return out;
+}
+
+std::vector<int32_t> Tokenizer::encode(std::string_view text, Special sp) const {
+    std::vector<int32_t> out;
+    if (text.empty()) return out;
+    if (sp == Special::none || special_.empty()) {
+        encode_text(text, out);
+        return out;
+    }
+    if (special_idx_.has_overlap) return encode_overlapping(text, sp);
+    const bool user_only = (sp == Special::user);
+    size_t text_start = 0;
+    size_t pos = 0;
+    while (pos < text.size()) {
+        const int32_t sid = special_idx_.match_at(text, pos, tokens_, types_, user_only);
+        if (sid < 0) {
+            ++pos;
+            continue;
+        }
+        if (pos > text_start) encode_text(text.substr(text_start, pos - text_start), out);
+        out.push_back(sid);
+        pos += tokens_[sid].size();
+        text_start = pos;
+    }
+    if (text_start < text.size()) encode_text(text.substr(text_start), out);
     return out;
 }
 

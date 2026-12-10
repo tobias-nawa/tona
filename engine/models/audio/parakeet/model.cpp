@@ -75,6 +75,33 @@ const float* req_f32(const Gguf& g, const std::string& name) {
     return reinterpret_cast<const float*>(t->data);
 }
 
+bool all_positive(std::initializer_list<int> vals) {
+    return std::all_of(vals.begin(), vals.end(), [](int v) { return v > 0; });
+}
+
+void validate_hparams(const ParakeetHparams& hp) {
+    if (!all_positive({hp.sample_rate, hp.hop_length, hp.n_fft, hp.win_length, hp.n_mels})) {
+        throw std::runtime_error("parakeet: invalid frontend audio hyperparameters");
+    }
+    if (hp.subsampling_factor != 8) {
+        throw std::runtime_error("parakeet: only 8x Conv2D subsampling is supported");
+    }
+    if ((hp.hop_length * hp.subsampling_factor * 1000) / hp.sample_rate <= 0) {
+        throw std::runtime_error("parakeet: derived frame_ms must be positive");
+    }
+    if (!all_positive({hp.d_model, hp.n_heads, hp.n_layers, hp.d_ff, hp.conv_kernel, hp.subsampling_channels}) ||
+        hp.d_model % hp.n_heads != 0) {
+        throw std::runtime_error("parakeet: invalid encoder dimensions");
+    }
+    if (!all_positive({hp.pred_hidden, hp.pred_layers, hp.pred_vocab, hp.joint_hidden, hp.max_symbols}) ||
+        hp.blank_id < 0 || hp.blank_id >= hp.pred_vocab) {
+        throw std::runtime_error("parakeet: invalid predictor / joint hyperparameters");
+    }
+    if (hp.max_segment_s <= 0.0f || (hp.has_vad && !all_positive({hp.vad_hidden, hp.vad_ctx_kernel}))) {
+        throw std::runtime_error("parakeet: invalid VAD / segmenter hyperparameters");
+    }
+}
+
 ParakeetHparams parse_hparams(const Gguf& g) {
     if (g.get_string("general.architecture") != "parakeet") {
         throw std::runtime_error("parakeet: unexpected general.architecture");
@@ -124,16 +151,11 @@ ParakeetHparams parse_hparams(const Gguf& g) {
     hp.min_pause_s = get_float_or(g, "stt.parakeet.segmenter.min_pause_seconds", 0.2f);
     hp.scan_block_s = get_float_or(g, "stt.parakeet.segmenter.scan_block_seconds", 120.0f);
 
-    if (hp.d_model <= 0 || hp.n_heads <= 0 || hp.d_model % hp.n_heads != 0) {
-        throw std::runtime_error("parakeet: invalid d_model / n_heads");
-    }
-    if (hp.subsampling_factor != 8) {
-        throw std::runtime_error("parakeet: only 8x Conv2D subsampling is supported");
-    }
+    validate_hparams(hp);
     return hp;
 }
 
-ParakeetBlockWeights load_block(const Gguf& g, int idx, int d_model) {
+ParakeetBlockWeights load_block(const Gguf& g, int idx, int d_model, int conv_kernel) {
     const std::string p = "enc.blocks." + std::to_string(idx) + ".";
     ParakeetBlockWeights b;
     b.norm_ff1_w = req_f32(g, p + "norm_ff1.weight");
@@ -155,6 +177,7 @@ ParakeetBlockWeights load_block(const Gguf& g, int idx, int d_model) {
     b.norm_conv_b = req_f32(g, p + "norm_conv.bias");
     b.conv_pw1 = req_tensor(g, p + "conv.pointwise1.weight");
     b.conv_dw_w = req_f32(g, p + "conv.depthwise.weight");
+    b.conv_dw_w_packed = ops::pack_dw_conv1d_kc(b.conv_dw_w, d_model, conv_kernel);
     b.conv_pw2 = req_tensor(g, p + "conv.pointwise2.weight");
     b.conv_bn =
         ops::fold_batch_norm_1d(req_f32(g, p + "conv.bn.weight"), req_f32(g, p + "conv.bn.bias"),
@@ -173,12 +196,15 @@ ParakeetBlockWeights load_block(const Gguf& g, int idx, int d_model) {
 ParakeetWeights load_weights(const Gguf& g, const ParakeetHparams& hp) {
     ParakeetWeights w;
     w.sub_conv0_w = req_f32(g, "enc.pre_encode.conv.0.weight");
+    w.sub_conv0_w_packed = ops::pack_conv2d_c1_3x3(w.sub_conv0_w, hp.subsampling_channels);
     w.sub_conv0_b = req_f32(g, "enc.pre_encode.conv.0.bias");
     w.sub_conv2_w = req_f32(g, "enc.pre_encode.conv.2.weight");
+    w.sub_conv2_w_packed = ops::pack_dw_conv2d_3x3(w.sub_conv2_w, hp.subsampling_channels);
     w.sub_conv2_b = req_f32(g, "enc.pre_encode.conv.2.bias");
     w.sub_conv3_w = req_f32(g, "enc.pre_encode.conv.3.weight");
     w.sub_conv3_b = req_f32(g, "enc.pre_encode.conv.3.bias");
     w.sub_conv5_w = req_f32(g, "enc.pre_encode.conv.5.weight");
+    w.sub_conv5_w_packed = ops::pack_dw_conv2d_3x3(w.sub_conv5_w, hp.subsampling_channels);
     w.sub_conv5_b = req_f32(g, "enc.pre_encode.conv.5.bias");
     w.sub_conv6_w = req_f32(g, "enc.pre_encode.conv.6.weight");
     w.sub_conv6_b = req_f32(g, "enc.pre_encode.conv.6.bias");
@@ -187,7 +213,7 @@ ParakeetWeights load_weights(const Gguf& g, const ParakeetHparams& hp) {
 
     w.blocks.reserve(static_cast<size_t>(hp.n_layers));
     for (int i = 0; i < hp.n_layers; ++i) {
-        w.blocks.push_back(load_block(g, i, hp.d_model));
+        w.blocks.push_back(load_block(g, i, hp.d_model, hp.conv_kernel));
     }
 
     w.pred_embed = req_tensor(g, "pred.embed.weight");
@@ -208,6 +234,7 @@ ParakeetWeights load_weights(const Gguf& g, const ParakeetHparams& hp) {
         w.vad_proj_w = req_f32(g, "vad.proj.weight");
         w.vad_proj_b = req_f32(g, "vad.proj.bias");
         w.vad_ctx_w = req_f32(g, "vad.ctx.weight");
+        w.vad_ctx_w_packed = ops::pack_conv1d_okc(w.vad_ctx_w, hp.vad_hidden, hp.vad_hidden, hp.vad_ctx_kernel);
         w.vad_ctx_b = req_f32(g, "vad.ctx.bias");
         w.vad_out_w = req_f32(g, "vad.out.weight");
         w.vad_out_b = req_f32(g, "vad.out.bias");

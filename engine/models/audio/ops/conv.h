@@ -28,7 +28,14 @@ struct Conv2dArgs {
     int c_out = 0;
     bool relu = false;
     int n_threads = 1;
+    bool weight_packed = false;  // true when weight was pre-packed via pack_* at model load time
 };
+
+// Load-time weight packers that avoid repeating runtime transposes on every inference call.
+std::vector<float> pack_conv2d_c1_3x3(const float* weight, int c_out);
+std::vector<float> pack_dw_conv2d_3x3(const float* weight, int channels);
+std::vector<float> pack_conv1d_okc(const float* weight, int c_out, int c_in, int kernel);
+std::vector<float> pack_dw_conv1d_kc(const float* weight, int channels, int kernel);
 
 inline int conv_s2_out_dim(int dim) { return (dim > 0) ? ((dim - 1) / 2 + 1) : 0; }
 
@@ -55,6 +62,7 @@ struct Conv1dArgs {
     int dilation = 1;
     const FoldedBatchNorm1d* bn = nullptr;  // optional fused affine BN after depthwise conv
     int n_threads = 1;
+    bool weight_packed = false;  // true when weight was pre-packed via pack_* at model load time
 };
 
 // General (possibly dilated) 1D convolution.

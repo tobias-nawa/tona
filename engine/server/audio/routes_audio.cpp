@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "media/audio/format.h"
@@ -22,7 +23,7 @@ struct ParsedAudioForm {
     tona::audio::TranscribeRequest req;
     tona::audio::ResponseFormat format = tona::audio::ResponseFormat::Json;
     std::string filename;
-    std::string file_bytes;
+    std::string_view file_bytes;
 };
 
 void audio_error(httplib::Response& res, int status, const std::string& type, const std::string& code,
@@ -144,11 +145,12 @@ void send_service_error(httplib::Response& res, const tona::audio::AudioError& e
 }
 
 void handle_transcriptions(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
-    if (!req.form.has_file("file")) {
+    const auto file_it = req.form.files.find("file");
+    if (file_it == req.form.files.end()) {
         return audio_error(res, 400, "invalid_request_error", "missing_file",
                            "multipart/form-data request must include a 'file' field");
     }
-    const httplib::FormData file = req.form.get_file("file");
+    const httplib::FormData& file = file_it->second;
     if (file.content.empty()) {
         return audio_error(res, 400, "invalid_request_error", "empty_file", "uploaded audio file is empty");
     }
@@ -158,7 +160,7 @@ void handle_transcriptions(ServerContext& ctx, const httplib::Request& req, http
     }
     ParsedAudioForm parsed;
     parsed.filename = file.filename;
-    parsed.file_bytes = file.content;
+    parsed.file_bytes = std::string_view(file.content);
     std::string err;
     if (!parse_optional_fields(req.form, parsed, err)) {
         return audio_error(res, 400, "invalid_request_error", "invalid_parameter", err);

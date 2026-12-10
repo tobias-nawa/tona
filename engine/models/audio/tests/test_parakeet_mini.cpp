@@ -216,12 +216,69 @@ void test_vad_and_long_form_segmenter() {
     std::filesystem::remove(novad_path, ec);
 }
 
+void test_vad_edge_duration_and_invalid_hparams() {
+    const auto tmp = std::filesystem::temp_directory_path();
+    // CORE-P0-2: audio lengths in [480001, 480159] (30.0001 s - 30.0099 s) previously infinite-looped when
+    // max_segment_s = 30.
+    const std::string vad30_path = (tmp / "tona_parakeet_vad30.gguf").string();
+    MiniParakeetOptions opts;
+    opts.with_vad = true;
+    opts.max_segment_s = 30.0f;
+    opts.min_segment_s = 1.0f;
+    opts.scan_block_s = 120.0f;
+    write_mini_parakeet_gguf(vad30_path, opts);
+    {
+        auto m = std::make_unique<ParakeetModel>(std::make_unique<Gguf>(vad30_path));
+        for (size_t n_samples : {size_t{480001}, size_t{480159}}) {
+            const std::vector<float> pcm(n_samples, 0.01f);
+            const auto spans = segment_long_audio(m->hparams(), m->weights(), pcm.data(), pcm.size(), 1);
+            check(spans.size() == 2 && spans[0].start == 0 && spans[0].end == 480000 && spans[1].start == 480000 &&
+                      spans[1].end == n_samples,
+                  "VAD segmenter terminates with exact spans on 30.0001-30.0099 s edge lengths");
+        }
+    }
+
+    // CORE-P0-9: invalid sample_rate or blank_id rejected at GGUF load time.
+    const std::string bad_sr = (tmp / "tona_parakeet_bad_sr.gguf").string();
+    MiniGgufBuilder b1;
+    b1.kv_str("general.architecture", "parakeet");
+    b1.kv_i32("stt.frontend.sample_rate", 0);
+    b1.write(bad_sr);
+    bool threw_sr = false;
+    try {
+        (void)load_cpu_model(bad_sr);
+    } catch (const std::runtime_error&) {
+        threw_sr = true;
+    }
+    check(threw_sr, "Parakeet rejects sample_rate <= 0 at load");
+
+    const std::string bad_blank = (tmp / "tona_parakeet_bad_blank.gguf").string();
+    MiniGgufBuilder b2;
+    b2.kv_str("general.architecture", "parakeet");
+    b2.kv_i32("stt.parakeet.predictor.vocab", 8);
+    b2.kv_i32("tokenizer.ggml.blank_token_id", 8);
+    b2.write(bad_blank);
+    bool threw_blank = false;
+    try {
+        (void)load_cpu_model(bad_blank);
+    } catch (const std::runtime_error&) {
+        threw_blank = true;
+    }
+    check(threw_blank, "Parakeet rejects out-of-range blank_id at load");
+
+    std::error_code ec;
+    std::filesystem::remove(vad30_path, ec);
+    std::filesystem::remove(bad_sr, ec);
+    std::filesystem::remove(bad_blank, ec);
+}
+
 }  // namespace
 
 int main() {
     test_registry_and_defaults();
     test_parakeet_end_to_end_and_determinism();
     test_vad_and_long_form_segmenter();
+    test_vad_edge_duration_and_invalid_hparams();
     if (g_failures > 0) {
         std::fprintf(stderr, "test_parakeet_mini: %d failure(s)\n", g_failures);
         return EXIT_FAILURE;

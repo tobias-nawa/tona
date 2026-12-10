@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <vector>
 
 #include "gguf/quant.h"
@@ -282,6 +283,62 @@ void test_sdpa_and_norm_variants() {
     check(std::isfinite(sw[0]) && std::isfinite(glu_out[0]), "SwiGLU and parallel GLU finite");
 }
 
+void test_audit_edge_cases_and_packed_conv() {
+    // CORE-P2-3: NaN / Inf / subnormal 1e-40f in quantize_f32_to_q8 must not cause UB.
+    std::vector<float> bad(128, 0.0f);
+    bad[0] = std::numeric_limits<float>::quiet_NaN();
+    bad[32] = std::numeric_limits<float>::infinity();
+    bad[64] = -std::numeric_limits<float>::infinity();
+    bad[96] = 1e-40f;
+    Q8Matrix qm;
+    quantize_f32_to_q8(bad.data(), 1, 128, qm, 1);
+    check(qm.d.size() == 4, "quantize_f32_to_q8 outputs 4 blocks");
+    for (size_t b = 0; b < 4; ++b) {
+        check(qm.d[b] == 0.0f, "NaN/Inf/subnormal overflow block zeroes scale");
+        for (size_t j = 0; j < 32; ++j) check(qm.q[b * 32 + j] == 0, "bad block zeroes quants");
+    }
+
+    // CORE-P2-4: group_norm returns cleanly on empty or invalid dimensions without div-by-zero or throw.
+    std::vector<float> gx(6, 1.0f), gy(6, 7.0f);
+    group_norm(GroupNormArgs{gx.data(), nullptr, nullptr, gy.data(), 0, 3, 1, 1e-5f});
+    group_norm(GroupNormArgs{gx.data(), nullptr, nullptr, gy.data(), 2, 0, 1, 1e-5f});
+    group_norm(GroupNormArgs{gx.data(), nullptr, nullptr, gy.data(), 2, 3, 0, 1e-5f});
+    group_norm(GroupNormArgs{gx.data(), nullptr, nullptr, gy.data(), 2, 3, 2, 1e-5f});
+    check(gy[0] == 7.0f, "group_norm leaves output untouched on invalid/empty dims");
+
+    // CORE-P1-6: pre-packed conv weights match unpacked conv bit-for-bit.
+    constexpr int kT = 16, kC = 4, kK = 3;
+    std::vector<float> seq(static_cast<size_t>(kT) * kC);
+    for (size_t i = 0; i < seq.size(); ++i) seq[i] = det_val(static_cast<int>(i));
+    std::vector<float> c1_w(static_cast<size_t>(kC) * kC * kK);
+    for (size_t i = 0; i < c1_w.size(); ++i) c1_w[i] = det_val(static_cast<int>(i) + 7);
+    const std::vector<float> c1_pk = pack_conv1d_okc(c1_w.data(), kC, kC, kK);
+    std::vector<float> o_raw(seq.size()), o_pk(seq.size());
+    conv1d_f32(Conv1dArgs{seq.data(), c1_w.data(), nullptr, o_raw.data(), kT, kC, kC, kK, 1, 1, 1, nullptr, 2, false});
+    conv1d_f32(Conv1dArgs{seq.data(), c1_pk.data(), nullptr, o_pk.data(), kT, kC, kC, kK, 1, 1, 1, nullptr, 2, true});
+    check(std::memcmp(o_raw.data(), o_pk.data(), o_raw.size() * sizeof(float)) == 0,
+          "Pre-packed Conv1D matches unpacked bit-for-bit");
+
+    std::vector<float> dw_w(static_cast<size_t>(kC) * kK);
+    for (size_t i = 0; i < dw_w.size(); ++i) dw_w[i] = det_val(static_cast<int>(i) + 19);
+    const std::vector<float> dw_pk = pack_dw_conv1d_kc(dw_w.data(), kC, kK);
+    dw_conv1d_f32(
+        Conv1dArgs{seq.data(), dw_w.data(), nullptr, o_raw.data(), kT, kC, kC, kK, 1, 1, 1, nullptr, 2, false});
+    dw_conv1d_f32(
+        Conv1dArgs{seq.data(), dw_pk.data(), nullptr, o_pk.data(), kT, kC, kC, kK, 1, 1, 1, nullptr, 2, true});
+    check(std::memcmp(o_raw.data(), o_pk.data(), o_raw.size() * sizeof(float)) == 0,
+          "Pre-packed DWConv1D matches unpacked bit-for-bit");
+
+    // Reusable SDPA scratch matches fresh scratch bit-for-bit across multiple calls.
+    std::vector<SdpaScratch> sdpa_sc;
+    std::vector<float> q(size_t{4} * 2 * 8, 0.25f), o1(q.size()), o2(q.size());
+    sdpa_bidirectional(SdpaArgs{q.data(), q.data(), q.data(), o1.data(), 4, 4, 2, 2, 8, 0, 2, nullptr});
+    sdpa_bidirectional(SdpaArgs{q.data(), q.data(), q.data(), o2.data(), 4, 4, 2, 2, 8, 0, 2, &sdpa_sc});
+    sdpa_bidirectional(SdpaArgs{q.data(), q.data(), q.data(), o2.data(), 4, 4, 2, 2, 8, 0, 2, &sdpa_sc});
+    check(std::memcmp(o1.data(), o2.data(), o1.size() * sizeof(float)) == 0,
+          "Reusable SdpaScratch bit-identical across calls");
+}
+
 }  // namespace
 
 int main() {
@@ -291,6 +348,7 @@ int main() {
     test_relpos_rope_and_groupnorm();
     test_conv_variants();
     test_sdpa_and_norm_variants();
+    test_audit_edge_cases_and_packed_conv();
     if (g_failures > 0) {
         std::fprintf(stderr, "test_audio_ops: %d failure(s)\n", g_failures);
         return EXIT_FAILURE;

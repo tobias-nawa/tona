@@ -124,7 +124,7 @@ void run_rope_sdpa(const RopeAttnArgs& a) {
         for (int h = 0; h < a.n_heads; ++h) run_rope_sdpa_head(a, h);
         return;
     }
-    tona::cpu::TeamPool::instance().run(nt, [&](tona::cpu::Team& team) {
+    tona::cpu::TeamPool::audio_instance().run(nt, [&](tona::cpu::Team& team) {
         team.blocks(a.n_heads, [&](int64_t h) { run_rope_sdpa_head(a, static_cast<int>(h)); });
     });
 }

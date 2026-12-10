@@ -80,6 +80,7 @@ struct ParakeetBlockWeights {
     const float* norm_conv_b = nullptr;
     const TensorInfo* conv_pw1 = nullptr;  // F16 [1, d_model, 2*d_model]
     const float* conv_dw_w = nullptr;      // F32 [conv_kernel, 1, d_model]
+    std::vector<float> conv_dw_w_packed;   // Pre-packed [conv_kernel, d_model]
     const TensorInfo* conv_pw2 = nullptr;  // F16 [1, d_model, d_model]
     ops::FoldedBatchNorm1d conv_bn;
 
@@ -101,12 +102,15 @@ struct ParakeetLstmLayerWeights {
 struct ParakeetWeights {
     // 8x depthwise-separable Conv2D subsampler
     const float* sub_conv0_w = nullptr;
+    std::vector<float> sub_conv0_w_packed;
     const float* sub_conv0_b = nullptr;
     const float* sub_conv2_w = nullptr;
+    std::vector<float> sub_conv2_w_packed;
     const float* sub_conv2_b = nullptr;
     const float* sub_conv3_w = nullptr;
     const float* sub_conv3_b = nullptr;
     const float* sub_conv5_w = nullptr;
+    std::vector<float> sub_conv5_w_packed;
     const float* sub_conv5_b = nullptr;
     const float* sub_conv6_w = nullptr;
     const float* sub_conv6_b = nullptr;
@@ -131,6 +135,7 @@ struct ParakeetWeights {
     const float* vad_proj_w = nullptr;
     const float* vad_proj_b = nullptr;
     const float* vad_ctx_w = nullptr;
+    std::vector<float> vad_ctx_w_packed;
     const float* vad_ctx_b = nullptr;
     const float* vad_out_w = nullptr;
     const float* vad_out_b = nullptr;

@@ -113,6 +113,7 @@ struct CohereEncBlockWeights {
     const TensorInfo* conv_pw1 = nullptr;
     const float* conv_pw1_b = nullptr;
     const float* conv_dw_w = nullptr;
+    std::vector<float> conv_dw_w_packed;
     const float* conv_dw_b = nullptr;
     ops::FoldedBatchNorm1d conv_bn;
     const TensorInfo* conv_pw2 = nullptr;
@@ -154,6 +155,7 @@ struct CohereBoundaryBlockWeights {
     const float* norm_w = nullptr;
     const float* norm_b = nullptr;
     const float* conv_w = nullptr;
+    std::vector<float> conv_w_packed;
     const float* conv_b = nullptr;
     const float* pw_w = nullptr;
     const float* pw_b = nullptr;
@@ -162,12 +164,15 @@ struct CohereBoundaryBlockWeights {
 struct CohereWeights {
     // 8x depthwise-separable Conv2D subsampler
     const float* sub_conv0_w = nullptr;
+    std::vector<float> sub_conv0_w_packed;
     const float* sub_conv0_b = nullptr;
     const float* sub_conv2_w = nullptr;
+    std::vector<float> sub_conv2_w_packed;
     const float* sub_conv2_b = nullptr;
     const float* sub_conv3_w = nullptr;
     const float* sub_conv3_b = nullptr;
     const float* sub_conv5_w = nullptr;
+    std::vector<float> sub_conv5_w_packed;
     const float* sub_conv5_b = nullptr;
     const float* sub_conv6_w = nullptr;
     const float* sub_conv6_b = nullptr;
@@ -192,6 +197,7 @@ struct CohereWeights {
     const float* bnd_enc_proj_b = nullptr;
     const float* bnd_subframe_emb = nullptr;
     const float* bnd_mel_proj_w = nullptr;
+    std::vector<float> bnd_mel_proj_w_packed;
     const float* bnd_mel_proj_b = nullptr;
     std::vector<CohereBoundaryBlockWeights> bnd_blocks;
     const float* bnd_cls_w = nullptr;

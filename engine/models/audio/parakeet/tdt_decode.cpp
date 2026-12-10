@@ -38,6 +38,9 @@ struct PredictorState {
 };
 
 void lookup_embed_row(const TensorInfo& embed, int token_id, float* dst, int dim) {
+    if (embed.dims.size() < 2 || token_id < 0 || static_cast<uint64_t>(token_id) >= embed.dims[1]) {
+        throw std::out_of_range("parakeet: predictor token_id out of embedding bounds");
+    }
     const int64_t row_bytes = type_row_bytes(embed.type, dim);
     const uint8_t* src = embed.data + static_cast<int64_t>(token_id) * row_bytes;
     dequantize_row(embed.type, src, dst, dim);
@@ -74,7 +77,8 @@ void predictor_step(const ParakeetWeights& w, int token_id, PredictorState& st, 
         }
         layer_in = hl.data();
     }
-    ops::linear_q8_0(layer_in, 1, *w.joint_pred_w, w.joint_pred_b, st.pred_proj.data(), n_threads);
+    ops::linear_q8_0(
+        ops::LinearQ8Args{layer_in, 1, w.joint_pred_w, w.joint_pred_b, st.pred_proj.data(), n_threads, &qx});
 }
 
 int argmax_range(const float* data, int n) {
@@ -103,7 +107,7 @@ std::vector<dsp::TimedToken> run_tdt_decode(const ParakeetHparams& hp, const Par
     }
 
     // Precompute encoder joint projection across all time frames in one GEMM.
-    std::vector<float> enc_proj(static_cast<size_t>(t_enc * jh));
+    std::vector<float> enc_proj(static_cast<size_t>(t_enc) * static_cast<size_t>(jh));
     ops::linear_q8_0(enc_out, t_enc, *w.joint_enc_w, w.joint_enc_b, enc_proj.data(), n_threads);
 
     PredictorState pred;
@@ -121,7 +125,7 @@ std::vector<dsp::TimedToken> run_tdt_decode(const ParakeetHparams& hp, const Par
     int total_symbols = 0;
 
     while (t < t_enc && total_symbols < max_total_symbols) {
-        const float* ep = enc_proj.data() + static_cast<size_t>(t * jh);
+        const float* ep = enc_proj.data() + static_cast<size_t>(t) * static_cast<size_t>(jh);
         for (int i = 0; i < jh; ++i) {
             const float sum = ep[i] + pred.pred_proj[static_cast<size_t>(i)];
             joint_h[static_cast<size_t>(i)] = (sum > 0.0f) ? sum : 0.0f;

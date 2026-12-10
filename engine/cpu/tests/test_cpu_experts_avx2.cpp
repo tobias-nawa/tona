@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstring>
 #include <exception>
+#include <limits>
 #include <random>
 #include <vector>
 
@@ -152,6 +153,35 @@ void check_ffn_bitexact(std::mt19937& gen, bool gated) {
     expect(nonzero, "dispatched experts_ffn produces non-zero output");
 }
 
+void check_kquant_row_bytes_and_quantize_edge_cases() {
+    // All K-quant types must reject row widths that are not multiples of 256.
+    for (uint32_t type : {16u, 17u, 18u, 19u, 21u, 22u, 23u, 29u, 12u, 14u}) {
+        bool threw = false;
+        try {
+            (void)tona::cpu::row_bytes(type, 128);
+        } catch (const std::runtime_error&) {
+            threw = true;
+        }
+        expect(threw, "K-quant row_bytes rejects non-multiple of 256");
+        expect(tona::cpu::row_bytes(type, 256) > 0, "K-quant row_bytes accepts 256");
+    }
+
+    // quantize_q8 must not invoke float-to-int UB on NaN, +/-Inf, or subnormal 1e-40f.
+    std::vector<float> bad(128, 0.0f);
+    bad[0] = std::numeric_limits<float>::quiet_NaN();
+    bad[32] = std::numeric_limits<float>::infinity();
+    bad[64] = -std::numeric_limits<float>::infinity();
+    bad[96] = 1e-40f;
+    std::vector<int8_t> q(128, 42);
+    std::vector<tona::cpu::Q8Meta> m(4);
+    tona::cpu::quantize_q8(bad.data(), 128, q.data(), m.data());
+    for (size_t b = 0; b < 3; ++b) {
+        expect(m[b].d == 0.0f && m[b].s0 == 0 && m[b].s1 == 0, "NaN/Inf block zeroes scale and sums");
+        for (size_t k = 0; k < 32; ++k) expect(q[b * 32 + k] == 0, "NaN/Inf block zeroes quants");
+    }
+    expect(std::isfinite(m[3].d), "subnormal block produces finite scale");
+}
+
 #endif
 
 }  // namespace
@@ -174,6 +204,7 @@ int main() {
         for (uint32_t type : {16u, 17u, 18u, 21u, 22u, 29u}) check_format(gen, type, 1024);
         check_ffn_bitexact(gen, true);
         check_ffn_bitexact(gen, false);
+        check_kquant_row_bytes_and_quantize_edge_cases();
         if (fails) return 1;
 #else
         std::puts("cpu_experts_avx2: skipped on non-x86_64");
