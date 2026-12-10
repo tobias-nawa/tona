@@ -1,6 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-//go:build linux && cgo
+//go:build (linux || darwin || windows) && cgo
 
 // Package pdf extracts the text of a PDF page by page with PDFium (native, through cgo). PDFium is memory-unsafe C++;
 // tona-parse runs it only inside the sandbox of package sandbox, and treats every crash as a failed file.
@@ -16,7 +16,7 @@ struct tona_char_box {
 void tona_pdf_init(void);
 void tona_pdf_destroy(void);
 void tona_free(void *p);
-struct tona_pdf *tona_pdf_open(const void *data, unsigned long size, unsigned long *err);
+struct tona_pdf *tona_pdf_open(const void *data, unsigned long long size, unsigned long *err);
 void tona_pdf_close(struct tona_pdf *h);
 int tona_pdf_pages(struct tona_pdf *h);
 int tona_pdf_page_size(struct tona_pdf *h, int i, double *width, double *height);
@@ -56,7 +56,7 @@ func Parse(data []byte, deadline time.Time) (*doc.Result, error) {
 	if len(data) > 0 {
 		in = unsafe.Pointer(&data[0])
 	}
-	h := C.tona_pdf_open(in, C.ulong(len(data)), &code)
+	h := C.tona_pdf_open(in, C.ulonglong(len(data)), &code)
 	if h == nil {
 		return nil, loadError(uint(code))
 	}
@@ -158,7 +158,7 @@ func RenderPage(data []byte, page int, maxDim int, deadline time.Time) (*doc.Ren
 	if len(data) > 0 {
 		in = unsafe.Pointer(&data[0])
 	}
-	h := C.tona_pdf_open(in, C.ulong(len(data)), &code)
+	h := C.tona_pdf_open(in, C.ulonglong(len(data)), &code)
 	if h == nil {
 		return nil, loadError(uint(code))
 	}

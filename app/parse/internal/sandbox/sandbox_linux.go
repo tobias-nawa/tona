@@ -22,6 +22,10 @@ extern const char *tona_sandbox_status(void);
 */
 import "C"
 
+// Apply is a no-op on Linux because the C constructor already installed Landlock, seccomp, and resource limits
+// before main started.
+func Apply() {}
+
 // Active reports whether the restrictions are in place. The constructor ends the process when it cannot set up the
 // parts it requires (seccomp, no_new_privs, limits), so Active is true whenever this code runs.
 func Active() bool { return Status() != "" && Status() != "none" }

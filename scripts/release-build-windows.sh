@@ -22,14 +22,17 @@
 #   <platform>-tona.exe          setup, control center, commands, agents and updater in one program
 #   <platform>-tona-app.exe      local browser chat and notes app (Go static PIE)
 #   <platform>-tona-agent.exe    always-on schedule and notification daemon (Go static PIE)
+#   <platform>-tona-parse.exe    sandboxed document parser (Go PIE with cgo and pinned PDFium)
+#   <platform>-pdfium.dll        pinned native PDFium library placed next to tona-parse.exe
 #   <platform>-libomp.dll        (windows-x86_64-hip only) upstream LLVM OpenMP runtime built with static /MT CRT
 #   <platform>-tona-LICENSES.txt Tona, vendored code, PDFium, transcribe.cpp, OpenSSL, and backend runtime notes
-# No DLL ships for CPU/CUDA (tona-parse + PDFium are Linux-only today; libtranscribe is optional and fetched on demand).
-# The C runtime (/MT), the CUDA runtime (cudart_static) and OpenSSL are linked in. What the programs still import is
-# checked with dumpbin and scripts/release_imports.py: Windows system DLLs, nvcuda.dll (NVIDIA driver), amdhip64_7.dll
-# (AMD Radeon display driver), vcomp140.dll (OpenMP for MSVC builds; `tona.exe` installs VC++ Redist when missing), and
-# libomp.dll for windows-x86_64-hip (shipped next to the programs and Authenticode-signed). A DLL that may ship for all
-# variants goes into scripts/release_imports.py (RELEASE_DLLS) and WINDOWS_RUNTIME_FILES below: the one hook.
+# All variants ship pinned pdfium.dll next to tona-parse.exe, and windows-x86_64-hip also ships upstream LLVM libomp.dll
+# (libtranscribe is optional and fetched on demand). The C runtime (/MT), the CUDA runtime (cudart_static) and OpenSSL
+# are linked in. What the programs still import is checked with dumpbin and scripts/release_imports.py: Windows system
+# DLLs, pdfium.dll, nvcuda.dll (NVIDIA driver), amdhip64_7.dll (AMD Radeon display driver), vcomp140.dll (OpenMP for
+# MSVC builds; `tona.exe` installs VC++ Redist when missing), and libomp.dll for windows-x86_64-hip (shipped next to the
+# programs and Authenticode-signed). A DLL that may ship for all variants goes into scripts/release_imports.py
+# (RELEASE_DLLS) and WINDOWS_RUNTIME_FILES below: the one hook.
 #
 # Not reproducible bit for bit by this repository's rebuild (docs/maintain/release.md): the Visual Studio of the runner
 # image is not pinned here, so the attestation of the CI build is the proof for these assets, as for macOS.
@@ -38,9 +41,29 @@ export LC_ALL=C TZ=UTC
 
 die() { printf 'release-build-windows: %s\n' "$*" >&2; exit 1; }
 
-# The hook for runtime files: "ASSET_NAME|SOURCE_FILE" per entry; each ships as bin/<name> next to the programs. Empty:
-# nothing from NVIDIA or Microsoft ships (docs/maintain/release.md, "Windows runtime files").
+# The hook for runtime files: "ASSET_NAME|SOURCE_FILE" per entry; each ships as bin/<name> next to the programs.
+# Populated below with pinned pdfium.dll; nothing from NVIDIA or Microsoft ships.
 WINDOWS_RUNTIME_FILES=()
+
+find_mingw_gcc() {
+    local cand
+    for cand in \
+        "${CC:-}" \
+        "$(command -v x86_64-w64-mingw32-gcc 2>/dev/null || true)" \
+        "/c/msys64/mingw64/bin/gcc.exe" \
+        "/c/msys64/ucrt64/bin/gcc.exe" \
+        "/c/mingw64/bin/gcc.exe" \
+        "/c/ProgramData/mingw64/mingw64/bin/gcc.exe" \
+        "/c/Strawberry/c/bin/gcc.exe" \
+        "$(command -v gcc 2>/dev/null || true)"; do
+        [ -n "$cand" ] && [ -x "$cand" ] || continue
+        if "$cand" -dumpmachine 2>/dev/null | grep -qi 'x86_64.*mingw'; then
+            printf '%s\n' "$cand"
+            return 0
+        fi
+    done
+    return 1
+}
 
 case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) ;; *) die "this script builds on Windows, in Git Bash" ;; esac
 repo=$(cd "$(dirname "$0")/.." && pwd)
@@ -125,6 +148,26 @@ CGO_ENABLED=0 GOCACHE="$(cygpath -m "$work/gocache")" GOMODCACHE="$(cygpath -m "
     "$src/scripts/go.sh" -C "$(cygpath -m "$src/app")" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="-s -w" \
     -o "$(cygpath -m "$agent_bin")" ./cmd/tona-agent
 
+parse_bin=$work/tona-parse.exe
+pdfium_dir=$("$src/scripts/pdfium.sh")
+WINDOWS_RUNTIME_FILES=("pdfium.dll|$pdfium_dir/bin/pdfium.dll")
+mingw_gcc=$(find_mingw_gcc) || die "MinGW-w64 x86_64 gcc is required to build tona-parse.exe with cgo"
+echo "== tona-parse.exe (Go PIE with cgo, MinGW $mingw_gcc, and pinned PDFium)"
+(
+    eval "$("$src/scripts/pdfium.sh" env)"
+    mingw_dir=$(dirname "$mingw_gcc")
+    cc_win=$(cygpath -m "$mingw_gcc")
+    src_win=$(cygpath -m "$src")
+    work_win=$(cygpath -m "$work")
+    # Put MinGW ahead of MSVC/Git Bash so cgo invokes GNU ld/as instead of MSVC link.exe or coreutils link.
+    export PATH="$mingw_dir:$PATH"
+    export CC="$cc_win"
+    export CGO_CFLAGS="$CGO_CFLAGS -ffile-prefix-map=$src_win=. -ffile-prefix-map=$work_win=build"
+    GOCACHE="$(cygpath -m "$work/gocache")" GOMODCACHE="$(cygpath -m "$work/gomodcache")" \
+        "$src/scripts/go.sh" -C "$(cygpath -m "$src/app/parse")" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="-s -w" \
+        -o "$(cygpath -m "$parse_bin")" ./cmd/tona-parse
+)
+
 jobs=${TONA_JOBS:-$(nproc)}
 ossl=$(cygpath -m "$OPENSSL_ROOT_DIR")  # static libraries from scripts/ci-openssl-windows.sh
 declare -a specs=()
@@ -190,6 +233,7 @@ build_variant() { # PLATFORM BUILD_DIR EXTRA_CMAKE...
     add_file "$p" "$bdir/tona.exe" "$p-tona.exe" bin/tona.exe 0755
     add_file "$p" "$app_bin" "$p-tona-app.exe" bin/tona-app.exe 0755
     add_file "$p" "$agent_bin" "$p-tona-agent.exe" bin/tona-agent.exe 0755
+    add_file "$p" "$parse_bin" "$p-tona-parse.exe" bin/tona-parse.exe 0755
     local -a extra_imports=()
     if [ "$p" = windows-x86_64-hip ]; then
         add_file "$p" "$LIBOMP_ROOT_DIR/bin/libomp.dll" "$p-libomp.dll" bin/libomp.dll 0644
@@ -203,11 +247,11 @@ build_variant() { # PLATFORM BUILD_DIR EXTRA_CMAKE...
         add_file "$p" "${entry#*|}" "$p-$name" "bin/$name" 0644
     done
 
-    # A program may import Windows system DLLs, GPU display driver DLLs, vcomp140.dll, and (for HIP) libomp.dll only:
-    # anything else is a file that is not shipped, and the program would not start on a clean Windows
-    for f in tona-server.exe tona.exe tona-app.exe tona-agent.exe; do
+    # A program may import Windows system DLLs, pdfium.dll, GPU display driver DLLs, vcomp140.dll, and (for HIP)
+    # libomp.dll only: anything else is a file that is not shipped, and the program would not start on a clean Windows
+    for f in tona-server.exe tona.exe tona-app.exe tona-agent.exe tona-parse.exe pdfium.dll; do
         MSYS_NO_PATHCONV=1 dumpbin /dependents "$(cygpath -w "$out/$p-$f")" |
-            python3 -I "$repo/scripts/release_imports.py" "${extra_imports[@]}" "$f" ||
+            python3 -I "$repo/scripts/release_imports.py" ${extra_imports[@]+"${extra_imports[@]}"} "$f" ||
             die "$p/$f imports a file the release does not ship"
     done
 

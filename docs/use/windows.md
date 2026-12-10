@@ -155,7 +155,7 @@ picks by the detected GPU and installs under `%LOCALAPPDATA%\tona`, the same lay
 
 | Path | Content |
 |---|---|
-| `versions\<v>\bin\` | `tona.exe`, `tona-server.exe`, `tona-app.exe`, `tona-agent.exe`, `libomp.dll` (HIP), the license texts |
+| `versions\<v>\bin\` | `tona.exe`, `tona-server.exe`, `tona-app.exe`, `tona-agent.exe`, `tona-parse.exe`, `pdfium.dll`, `libomp.dll` (HIP), the license texts |
 | `current` | directory junction to the active version (no administrator needed); `current\bin` is the folder of the command |
 | `models\`, `prompt-cache\`, `profiles\` | models, checkpoints, expert profiles |
 | `config\` | `tona.conf` and `api-key` |
@@ -178,6 +178,6 @@ Stopping ends the process at once (no graceful shutdown); checkpoints on the SSD
 
 ### Runtime files
 
-The CPU and CUDA releases ship programs and no DLLs. The HIP release ships upstream LLVM `libomp.dll` (Authenticode-signed, built with the static C runtime) next to `tona-server.exe`. The C runtime (`/MT`), the CUDA runtime (`cudart_static`), and OpenSSL are linked in. The programs import only Windows system DLLs, `nvcuda.dll` (NVIDIA display driver), `amdhip64_7.dll` (AMD Radeon display driver), `vcomp140.dll` (OpenMP of the Visual C++ Redistributable for CPU/CUDA builds, which setup installs when missing), and `libomp.dll` (shipped with HIP); the release build checks this with `dumpbin /dependents` ([release.md](../maintain/release.md#windows-runtime-files)).
+All Windows releases ship pinned `pdfium.dll` (Authenticode-signed) next to `tona-parse.exe`, and the HIP release additionally ships upstream LLVM `libomp.dll` (Authenticode-signed, built with the static C runtime) next to `tona-server.exe`. The C runtime (`/MT`), the CUDA runtime (`cudart_static`), and OpenSSL are linked in. The programs import only Windows system DLLs, `pdfium.dll`, `nvcuda.dll` (NVIDIA display driver), `amdhip64_7.dll` (AMD Radeon display driver), `vcomp140.dll` (OpenMP of the Visual C++ Redistributable for CPU/CUDA builds, which setup installs when missing), and `libomp.dll` (shipped with HIP); the release build checks this with `dumpbin /dependents` ([release.md](../maintain/release.md#windows-runtime-files)).
 
 `tona-server.exe` computes every matrix in its own CUDA or HIP GEMM kernels and has no `cuBLASLt` or `rocBLAS` dependency.

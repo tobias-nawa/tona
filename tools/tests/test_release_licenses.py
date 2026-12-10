@@ -189,6 +189,20 @@ def test_linux_release_scripts_ship_tona_parse_and_libpdfium(rel_path):
     assert "libpdfium.so" in text
 
 
+def test_macos_and_windows_release_scripts_ship_tona_parse_and_pdfium():
+    """macOS and Windows release builds ship tona-parse with pinned libpdfium.dylib / pdfium.dll next to it in bin/."""
+    mac = (ROOT / "scripts/release-build-macos.sh").read_text(encoding="utf-8")
+    assert '"$src/scripts/pdfium.sh"' in mac
+    assert "$p-tona-parse bin/tona-parse 0755" in mac
+    assert "$p-libpdfium.dylib bin/libpdfium.dylib 0644" in mac
+    assert "@loader_path/libpdfium.dylib" in mac
+
+    win = (ROOT / "scripts/release-build-windows.sh").read_text(encoding="utf-8")
+    assert '"$src/scripts/pdfium.sh"' in win
+    assert '"$p-tona-parse.exe" bin/tona-parse.exe 0755' in win
+    assert "pdfium.dll|$pdfium_dir/bin/pdfium.dll" in win
+
+
 def test_install_local_assembles_complete_licenses():
     """scripts/install-local.sh bundles Tona and third-party license texts into versions/dev/tona-LICENSES.txt."""
     text = (ROOT / "scripts/install-local.sh").read_text(encoding="utf-8")
