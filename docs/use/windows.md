@@ -21,13 +21,10 @@ and can also be verified by hand with Tona's minisign signature and GitHub build
 2. Fetches the signed release, checks the minisign signature of `manifest.json` and the SHA-256 of every file, installs
    `tona.exe`, `tona-server.exe` and `tona-app.exe` into `%LOCALAPPDATA%\tona\versions\<version>\bin` and activates the new version.
    Nothing is installed as administrator.
-3. Installs the Microsoft Visual C++ runtime (OpenMP, `vcomp140.dll`) if it is missing: downloads `vc_redist.x64.exe`
-   from Microsoft, runs it only if its Authenticode signature is valid and Microsoft's, and Windows asks for
-   administrator rights.
-4. Downloads and verifies the models, writes the settings and the API key.
-5. With "At login": registers `tona start` in the `Run` key of your user and starts the server in the background now
+3. Downloads and verifies the models, writes the settings and the API key.
+4. With "At login": registers `tona start` in the `Run` key of your user and starts the server in the background now
    (`tona start` otherwise).
-6. Installs a per-user `tona` Start Menu shortcut (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\tona.lnk`) and icon (`%LOCALAPPDATA%\tona\tona.ico`), both removed by `tona uninstall`.
+5. Installs a per-user `tona` Start Menu shortcut (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\tona.lnk`) and icon (`%LOCALAPPDATA%\tona\tona.ico`), both removed by `tona uninstall`.
 
 Then `tona app`, `tona status`, `tona start`, `tona stop`, `tona update`, `tona uninstall` ([commands below](#install-and-run-user-path)).
 Open a new terminal afterward: `tona` is then on your `PATH`.
@@ -178,6 +175,6 @@ Stopping ends the process at once (no graceful shutdown); checkpoints on the SSD
 
 ### Runtime files
 
-All Windows releases ship pinned `pdfium.dll` (Authenticode-signed) next to `tona-parse.exe`, and the HIP release additionally ships upstream LLVM `libomp.dll` (Authenticode-signed, built with the static C runtime) next to `tona-server.exe`. The C runtime (`/MT`), the CUDA runtime (`cudart_static`), and OpenSSL are linked in. The programs import only Windows system DLLs, `pdfium.dll`, `nvcuda.dll` (NVIDIA display driver), `amdhip64_7.dll` (AMD Radeon display driver), `vcomp140.dll` (OpenMP of the Visual C++ Redistributable for CPU/CUDA builds, which setup installs when missing), and `libomp.dll` (shipped with HIP); the release build checks this with `dumpbin /dependents` ([release.md](../maintain/release.md#windows-runtime-files)).
+All Windows releases ship pinned `pdfium.dll` (Authenticode-signed) next to `tona-parse.exe`, and the HIP release additionally ships upstream LLVM `libomp.dll` (Authenticode-signed, built with the static C runtime) next to `tona-server.exe`. The C runtime (`/MT`), the CUDA runtime (`cudart_static`), and OpenSSL are linked in, with no Visual C++ Redistributable required. The programs import only Windows system DLLs, `pdfium.dll`, `nvcuda.dll` (NVIDIA display driver), `amdhip64_7.dll` (AMD Radeon display driver), and `libomp.dll` (shipped with HIP); the release build checks this with `dumpbin /dependents` ([release.md](../maintain/release.md#windows-runtime-files)).
 
 `tona-server.exe` computes every matrix in its own CUDA or HIP GEMM kernels and has no `cuBLASLt` or `rocBLAS` dependency.

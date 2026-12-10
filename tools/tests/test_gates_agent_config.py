@@ -28,7 +28,6 @@ from conftest import commit_all, git, write
         "scripts/ci-windows-toolchain.ps1",
         "scripts/pr-base.sh",
         "scripts/pdfium.sh",
-        "scripts/transcribe.sh",
         "scripts/sync-labels.sh",
         "tools/pr_bot.py",
         "tools/issue_bot.py",

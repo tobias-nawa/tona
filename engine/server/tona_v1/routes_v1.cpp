@@ -9,7 +9,6 @@
 
 #include "base/progress.h"
 #include "media/audio/service.h"
-#include "media/audio/transcribe_dyn.h"
 #include "server/http_util.h"
 #include "server/system_status.h"
 #include "server/tona_v1/ledger_export.h"
@@ -116,20 +115,18 @@ void probe_audio_skills(const ServerContext& ctx, json& skills) {
     }
     const tona::audio::ServiceConfig cfg = ctx.audio ? ctx.audio->config() : tona::audio::ServiceConfig{};
     const std::string models_dir = cfg.models_dir.empty() ? ctx.opt.models_dir : cfg.models_dir;
-    const std::string lib = tona::audio::discover_transcribe_library(cfg.library_path);
-    if (lib.empty()) {
-        skills["transcription"] = skill_entry(false, "speech runtime not installed");
-        skills["diarization"] = skill_entry(false, "speech runtime not installed");
-        return;
-    }
-    const std::string asr = tona::audio::resolve_audio_model_path(cfg.default_model, models_dir);
+    const std::string asr = !cfg.asr_model_path.empty()
+                                ? cfg.asr_model_path
+                                : tona::audio::resolve_audio_model_path(cfg.default_model, models_dir);
     if (asr.empty()) {
         skills["transcription"] = skill_entry(false, "no speech model installed");
         skills["diarization"] = skill_entry(false, "no speech model installed");
         return;
     }
     skills["transcription"] = skill_entry(true);
-    const std::string diar = tona::audio::resolve_audio_model_path(cfg.diarization_model, models_dir);
+    const std::string diar = !cfg.diarization_model_path.empty()
+                                 ? cfg.diarization_model_path
+                                 : tona::audio::resolve_audio_model_path(cfg.diarization_model, models_dir);
     skills["diarization"] = skill_entry(!diar.empty(), "diarization model not installed");
 }
 

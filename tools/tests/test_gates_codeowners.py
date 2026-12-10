@@ -59,7 +59,6 @@ def test_the_real_file_keeps_the_protected_paths_with_the_maintainer():
         "scripts/ci-windows-toolchain.ps1",
         "scripts/pr-base.sh",
         "scripts/pdfium.sh",
-        "scripts/transcribe.sh",
         "scripts/sync-labels.sh",
         "tools/pr_bot.py",
         "tools/issue_bot.py",

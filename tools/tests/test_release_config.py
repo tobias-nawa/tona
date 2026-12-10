@@ -27,11 +27,6 @@ MACOS_RELEASE_BINARIES = (
     "macos-arm64-tona-agent",
     "macos-arm64-tona-parse",
     "macos-arm64-libpdfium.dylib",
-    "macos-arm64-libtranscribe.dylib",
-    "macos-arm64-libggml.dylib",
-    "macos-arm64-libggml-base.dylib",
-    "macos-arm64-libggml-cpu.dylib",
-    "macos-arm64-libggml-metal.dylib",
 )
 
 

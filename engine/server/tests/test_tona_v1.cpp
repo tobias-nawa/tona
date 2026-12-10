@@ -200,6 +200,7 @@ void test_capabilities_embeddings_only() {
     TestServer srv;
     srv.ctx.embedding = true;
     srv.ctx.opt.vision = false;
+    srv.ctx.opt.models_dir = "/nonexistent/tona-v1-empty-models";
     srv.ctx.ready = true;
     srv.ctx.pool.set_default_identity("qwen3-embed", "Qwen3 Embed");
     srv.start();

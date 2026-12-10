@@ -13,7 +13,7 @@
 
 namespace tona::audio {
 
-// 2 hours at 16 kHz (~460 MB float32), strictly below INT32_MAX for libtranscribe's int n_samples ABI.
+// 2 hours at 16 kHz (~460 MB float32), bounded to keep in-memory audio buffers predictable.
 inline constexpr size_t kMaxDecodedSamples = 16000ULL * 3600ULL * 2ULL;
 inline constexpr int kMinSampleRate = 1000;
 inline constexpr int kMaxSampleRate = 384000;

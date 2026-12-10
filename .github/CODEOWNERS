@@ -45,7 +45,6 @@ SKILL.md                                   @tobias-nawa
 /scripts/setup.sh                          @tobias-nawa
 /scripts/go.sh                             @tobias-nawa
 /scripts/pdfium.sh                         @tobias-nawa
-/scripts/transcribe.sh                     @tobias-nawa
 /docs/maintain/release.md @tobias-nawa
 /docs/contribute/github.md @tobias-nawa
 

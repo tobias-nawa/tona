@@ -29,12 +29,6 @@ def stage_fake_work(tmp_path: Path, version_tag: str = "v1") -> Path:
     write_exec(work / "build/parse/tona-parse", f"#!/bin/sh\necho parse-{version_tag}\n")
     (work / "build/parse/libpdfium.so").write_bytes(b"fake-pdfium-" + version_tag.encode())
 
-    transcribe_dir = work / "transcribe/v0.6.0/bundle"
-    transcribe_dir.mkdir(parents=True, exist_ok=True)
-    (transcribe_dir / "libtranscribe.so").write_bytes(b"fake-transcribe")
-    (transcribe_dir / "libggml.so").write_bytes(b"fake-ggml")
-    (transcribe_dir / "libggml-base.so").write_bytes(b"fake-ggml-base")
-
     fake_rocm = tmp_path / "fake-rocm"
     (fake_rocm / "lib").mkdir(parents=True, exist_ok=True)
     (fake_rocm / "lib/libamdhip64.so").write_bytes(b"fake-hip")
@@ -113,7 +107,7 @@ def test_yes_flag_installs_complete_release_layout(tmp_path: Path) -> None:
         assert path.is_file(), f"missing {exe}"
         assert stat.S_IMODE(path.stat().st_mode) == 0o755
 
-    for lib in ("libpdfium.so", "libtranscribe.so", "libggml.so", "libggml-base.so"):
+    for lib in ("libpdfium.so",):
         path = dev_bin / lib
         assert path.is_file(), f"missing {lib}"
         assert stat.S_IMODE(path.stat().st_mode) == 0o644
@@ -136,7 +130,7 @@ def test_yes_flag_installs_complete_release_layout(tmp_path: Path) -> None:
         lic_text = lic_path.read_text(encoding="utf-8")
         assert "The Go Authors" in lic_text
         assert "The PDFium Authors" in lic_text
-        assert "The transcribe.cpp authors" in lic_text
+        assert "transcribe.cpp" not in lic_text
 
     for hint in ("tona setup", "tona doctor", "tona uninstall"):
         assert hint in proc.stdout

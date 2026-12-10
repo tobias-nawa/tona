@@ -51,7 +51,6 @@ EXECUTED = [
     (r"^scripts/ci-windows-toolchain\.ps1$", "CI Windows toolchain script"),
     (r"^scripts/pr-base\.sh$", "CI pull request base resolver"),
     (r"^scripts/pdfium\.sh$", "PDFium download and install script"),
-    (r"^scripts/transcribe\.sh$", "transcribe download and install script"),
     (r"^scripts/sync-labels\.sh$", "repository label sync script"),
     (r"^tools/(pr_bot|issue_bot|author_verified)\.py$", "privileged repository automation script"),
     (r"^release/", "release signing public key or metadata"),

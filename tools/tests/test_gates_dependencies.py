@@ -178,15 +178,6 @@ def test_pdfium_browser_container_and_workflow_images():
     assert dependencies.pdfium_file("toolchain/pdfium.toml", pdf) == (["PDFium"], [])
     assert dependencies.pdfium_file("toolchain/pdfium.toml", pdf.replace(SHA, "bad"))[1]
 
-    tr = (
-        f'[transcribe]\nrelease = "v0.6.0"\ncommit = "{SHA}"\nlicense = "MIT"\n'
-        f'[transcribe.sha256]\n"a.tar.gz" = "{HASH}"\n'
-    )
-    assert dependencies.transcribe_file("toolchain/transcribe.toml", tr) == (["transcribe.cpp"], [])
-    assert dependencies.transcribe_file("toolchain/transcribe.toml", tr.replace("v0.6.0", "main"))[1]
-    assert dependencies.transcribe_file("toolchain/transcribe.toml", tr.replace(SHA, "bad"))[1]
-    assert dependencies.transcribe_file("toolchain/transcribe.toml", tr.replace(HASH, "short"))[1]
-
     br = f'version = "159.0.8154.6"\nsha256 = "{HASH}"\nsize = 1234\n'
     assert dependencies.browser_lock_file("app/uitest/browser.lock.toml", br) == (["Chrome for Testing"], [])
     assert dependencies.browser_lock_file("app/uitest/browser.lock.toml", br.replace(HASH, "bad"))[1]

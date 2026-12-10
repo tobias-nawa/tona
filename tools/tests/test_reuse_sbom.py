@@ -87,7 +87,6 @@ def test_release_sbom_generates_deterministic_spdx23(tmp_path):
         "IBM Plex Sans",
         "NVIDIA CUDA Runtime (cudart_static)",
         "LLVM OpenMP Runtime (libomp)",
-        "transcribe.cpp",
         "go-stdlib",
         "modernc.org/sqlite",
         "modernc.org/libc",
@@ -96,6 +95,7 @@ def test_release_sbom_generates_deterministic_spdx23(tmp_path):
         "androidx.compose:compose-bom",
     ):
         assert required in names, f"missing SBOM package {required!r}"
+    assert "transcribe.cpp" not in names
     assert "junit:junit" not in names
     assert "org.robolectric:robolectric" not in names
     ids = {p["SPDXID"] for p in doc["packages"]}
@@ -171,6 +171,7 @@ def test_release_sbom_generates_deterministic_mobile_spdx23(tmp_path):
     assert "com.squareup.okhttp3:okhttp" in names
     assert "com.google.zxing:core" in names
     assert "cpp-httplib" not in names
+    assert "transcribe.cpp" not in names
     assert "junit:junit" not in names
     apk_pkg = next(p for p in doc["packages"] if p["name"] == "tona-1.0.0-android-universal.apk")
     assert apk_pkg["checksums"] == [{"algorithm": "SHA256", "checksumValue": sbom_mod.sha256_of(apk_path)}]

@@ -242,22 +242,6 @@ def parse_cpp_and_runtime_packages(repo_root: Path) -> list[dict]:
                 "externalRefs": purl_ref(f"pkg:pypi/{pkg}@{ver}"),
             }
         )
-    transcribe_toml = tomllib.loads((repo_root / "toolchain/transcribe.toml").read_text(encoding="utf-8"))
-    tr = transcribe_toml["transcribe"]
-    tr_rel = str(tr["release"])
-    tr_repo = str(tr["repository"]).rstrip("/")
-    pkgs.append(
-        {
-            "SPDXID": spdx_id("dep", f"transcribe-cpp-{tr_rel}"),
-            "name": "transcribe.cpp",
-            "versionInfo": tr_rel,
-            "downloadLocation": f"{tr_repo}/releases/tag/{tr_rel}",
-            "filesAnalyzed": False,
-            "licenseConcluded": "MIT",
-            "licenseDeclared": "MIT",
-            "externalRefs": purl_ref(f"pkg:github/handy-computer/transcribe.cpp@{tr_rel}"),
-        }
-    )
     return pkgs
 
 

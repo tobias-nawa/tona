@@ -142,22 +142,6 @@ specs+=("--file" "linux-x86_64-gfx1200-libpdfium.so:bin/libpdfium.so:0644:linux-
 python3 "$src/scripts/release_needed.py" "$out/linux-x86_64-gfx1200-libpdfium.so" libpdfium.so ||
     die "libpdfium.so needs an unshipped library or has a non-\$ORIGIN RUNPATH (see above)"
 
-# Pinned speech-to-text runtime (libtranscribe.so and CPU ggml libraries) next to tona-server in bin/.
-# Audio runs on CPU by default (zero VRAM contention with loaded LLMs), so libggml-vulkan.so is omitted.
-transcribe_lib=$(TONA_TRANSCRIBE_LANE=cpu-vulkan TONA_TRANSCRIBE_DIR="$work/transcribe" "$src/scripts/transcribe.sh")
-transcribe_dir=$(dirname "$transcribe_lib")
-transcribe_shipped=(libtranscribe.so libggml.so libggml-base.so)
-mapfile -t transcribe_cpu_libs < <(find "$transcribe_dir" -maxdepth 1 -type f -name 'libggml-cpu-*.so' -printf '%f\n' | sort)
-[ "${#transcribe_cpu_libs[@]}" -gt 0 ] || die "no libggml-cpu-*.so backends found in $transcribe_dir"
-transcribe_shipped+=("${transcribe_cpu_libs[@]}")
-for tlib in "${transcribe_shipped[@]}"; do
-    [ -f "$transcribe_dir/$tlib" ] || die "missing $tlib in $transcribe_dir"
-    install -m 0644 "$transcribe_dir/$tlib" "$out/linux-x86_64-gfx1200-$tlib"
-    specs+=("--file" "linux-x86_64-gfx1200-$tlib:bin/$tlib:0644:linux-x86_64-gfx1200")
-    python3 "$src/scripts/release_needed.py" "$out/linux-x86_64-gfx1200-$tlib" "${transcribe_shipped[@]}" ||
-        die "$tlib needs an unshipped library or has a non-\$ORIGIN RUNPATH (see above)"
-done
-
 # The hardening of engine/cmake/hardening.cmake is in every compiled program of the release (PIE, full RELRO, canary,
 # FORTIFY, CET): the programs are the ones just added, not a list of names kept here
 [ "${#binaries[@]}" -gt 0 ] || die "no compiled program among the release assets"
@@ -229,8 +213,7 @@ own=tona-LICENSES.txt
         "$src"/engine/third_party/LICENSE-* \
         "$src"/app/web/fonts/OFL-*.txt \
         "$src/release/licenses/go-app-LICENSES.txt" \
-        "$src/release/licenses/pdfium-LICENSES.txt" \
-        "$src/release/licenses/transcribe-LICENSE.txt"; do
+        "$src/release/licenses/pdfium-LICENSES.txt"; do
         printf '\n==== %s ====\n\n' "${f#"$src"/}"
         cat "$f"
     done
