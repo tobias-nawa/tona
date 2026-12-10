@@ -406,64 +406,17 @@ def build_mobile_sbom(
     repo: str = "tobias-nawa/tona",
     assets_dir: Path | None = None,
 ) -> dict:
-    tag = f"mobile-v{version}"
-    root_id = "SPDXRef-Tona-Mobile-Release"
-    root_pkg = {
-        "SPDXID": root_id,
-        "name": "tona-mobile",
-        "versionInfo": version,
-        "downloadLocation": f"https://github.com/{repo}/releases/tag/{tag}",
-        "filesAnalyzed": False,
-        "licenseConcluded": "MIT",
-        "licenseDeclared": "MIT",
-        "supplier": "Person: Tobias Nawa",
-        "externalRefs": purl_ref(f"pkg:github/{repo}@{tag}"),
-        "comment": f"Built from commit {commit}",
-    }
+    import sys as _sys
 
-    artifacts: list[dict] = []
-    relationships: list[dict] = [
-        {"spdxElementId": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBES", "relatedSpdxElement": root_id}
-    ]
-    if assets_dir is not None and assets_dir.is_dir():
-        for path in sorted(assets_dir.iterdir()):
-            if not path.is_file() or path.is_symlink() or path.suffix not in (".apk", ".aab"):
-                continue
-            aid = spdx_id("asset", f"mobile-{path.name}")
-            artifacts.append(
-                {
-                    "SPDXID": aid,
-                    "name": path.name,
-                    "versionInfo": version,
-                    "downloadLocation": f"https://github.com/{repo}/releases/download/{tag}/{path.name}",
-                    "filesAnalyzed": False,
-                    "licenseConcluded": "MIT",
-                    "licenseDeclared": "MIT",
-                    "checksums": [{"algorithm": "SHA256", "checksumValue": sha256_of(path)}],
-                    "comment": f"platform=android mobile release {path.suffix.lstrip('.')}",
-                }
-            )
-            relationships.append({"spdxElementId": root_id, "relationshipType": "CONTAINS", "relatedSpdxElement": aid})
+    scripts_dir = str(Path(__file__).resolve().parent)
+    if scripts_dir not in _sys.path:
+        _sys.path.insert(0, scripts_dir)
+    from release_sbom_mobile import MobileSbomRequest, SbomHelpers
+    from release_sbom_mobile import build_mobile_sbom as _build
 
-    deps = parse_android_packages(repo_root)
-    for dep in deps:
-        relationships.append(
-            {"spdxElementId": root_id, "relationshipType": "DEPENDS_ON", "relatedSpdxElement": dep["SPDXID"]}
-        )
-
-    return {
-        "spdxVersion": "SPDX-2.3",
-        "dataLicense": "CC0-1.0",
-        "SPDXID": "SPDXRef-DOCUMENT",
-        "name": f"tona-mobile-v{version}",
-        "documentNamespace": f"https://github.com/{repo}/releases/tag/{tag}/tona-mobile-v{version}-sbom.spdx.json",
-        "creationInfo": {
-            "created": created,
-            "creators": ["Tool: tona-release-sbom-1.0", "Organization: Tona"],
-        },
-        "packages": [root_pkg, *artifacts, *deps],
-        "relationships": relationships,
-    }
+    req = MobileSbomRequest(version, commit, created, repo_root, repo, assets_dir)
+    helpers = SbomHelpers(purl_ref, spdx_id, sha256_of, parse_android_packages)
+    return _build(req, helpers)
 
 
 def main(argv: list[str] | None = None) -> int:
