@@ -222,7 +222,8 @@ struct Route {
     std::string location;         // with 3xx
     size_t cut_after = SIZE_MAX;  // send this many bytes, then drop the connection
     bool chunked = false;         // no Content-Length
-    int delay_ms = 0;             // before answering
+    bool reject_range_416 = false;
+    int delay_ms = 0;  // before answering
 };
 
 // httplib server on 127.0.0.1 and a free port, with counters per path
@@ -287,6 +288,10 @@ private:
             r = it->second;
         }
         if (r.delay_ms > 0) std::this_thread::sleep_for(std::chrono::milliseconds(r.delay_ms));
+        if (r.reject_range_416 && req.has_header("Range")) {
+            res.status = 416;
+            return;
+        }
         res.status = r.status;
         if (!r.location.empty()) res.set_header("Location", r.location);
         if (r.chunked) {

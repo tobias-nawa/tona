@@ -79,7 +79,14 @@ void test_resume() {
     s.set("/releases/g", whole);
     req.url = url(s, "/g");
     const auto bad = up::fetch(loopback(), req, [](const char*, size_t) { return true; });
-    EXPECT(!bad.ok);
+    EXPECT(!bad.ok && bad.status == 200 && bad.range_rejected);
+    // HTTP 416 Range Not Satisfiable also sets range_rejected so callers can discard stale partial files
+    Route bad_range(body);
+    bad_range.reject_range_416 = true;
+    s.set("/releases/h", bad_range);
+    req.url = url(s, "/h");
+    const auto r416 = up::fetch(loopback(), req, [](const char*, size_t) { return true; });
+    EXPECT(!r416.ok && r416.status == 416 && r416.range_rejected);
 }
 
 void test_no_identifying_headers() {

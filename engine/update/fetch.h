@@ -40,8 +40,9 @@ struct FetchResult {
     bool ok = false;
     std::string error;
     uint64_t bytes = 0;
-    std::string sha256;  // hex of the received bytes
-    int status = 0;      // HTTP status of the answer the transfer failed on (401, 403, 404, ...), else 0
+    std::string sha256;           // hex of the received bytes
+    int status = 0;               // HTTP status of the answer the transfer failed on (401, 403, 404, ...), else 0
+    bool range_rejected = false;  // true when offset > 0 and server replied 200, 416, or mismatched Content-Range
 };
 
 // Receives each chunk; false aborts the transfer

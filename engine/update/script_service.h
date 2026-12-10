@@ -6,6 +6,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "update/layout.h"
 
@@ -36,5 +37,10 @@ bool script_service_alive(const ScriptService& service);
 std::string process_name(int pid);
 // True while the process exists and is not a zombie
 bool process_running(int pid);
+
+// Builds a double-NUL-terminated Windows CreateProcessA environment block from `existing` ("KEY=VALUE" entries) with
+// `key=value` inserted or replaced. Deduplicates and sorts keys ASCII case-insensitively per MSDN requirements.
+std::vector<char> build_win_env_block(const std::vector<std::string>& existing, const std::string& key,
+                                      const std::string& value);
 
 }  // namespace tona::update

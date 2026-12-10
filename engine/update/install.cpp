@@ -80,13 +80,39 @@ struct StageCleanup {
     }
 };
 
+bool remove_link(const fs::path& link) {
+    std::error_code ec;
+    fs::remove(link, ec);
+    if (ec) return false;
+    const fs::file_status st = fs::symlink_status(link, ec);
+    return !ec && !fs::exists(st);
+}
+
+bool rollback_activation(const Layout& layout, const std::string& prev_current, const std::string& prev_previous,
+                         const std::string& activated) {
+    if (prev_current == activated) return true;
+    try {
+        if (prev_current.empty()) return remove_link(layout.current());
+        set_symlink_atomic("versions/" + prev_current, layout.current().string());
+        if (prev_previous.empty()) {
+            std::error_code ec;
+            fs::remove(layout.previous(), ec);
+        } else {
+            set_symlink_atomic("versions/" + prev_previous, layout.previous().string());
+        }
+        return linked_version(layout, "current") == prev_current;
+    } catch (const std::exception&) {
+        return false;
+    }
+}
+
 class Installer {
 public:
     Installer(const UpdateEnv& env, const Release& rel, const InstallHooks& hooks)
         : env_(env), rel_(rel), m_(rel.manifest), hooks_(hooks) {}
 
     InstallOutcome run() {
-        InstallOutcome out;
+        bool already_installed = false;
         refuse_root();
         ensure_private_root(env_.layout);
         RootLock lock((env_.layout.lock()).string());
@@ -96,19 +122,19 @@ public:
         const VerifyOutcome v = verify_release(env_, rel_.manifest_text, rel_.signature_text, st.state.seq);
         if (!v.ok) throw FsError(v.error);
         if (fs::exists(env_.layout.version(m_.version))) {
-            out.already_installed = true;
+            already_installed = true;
         } else {
             stage_and_commit();
         }
-        activate_version(env_.layout, m_.version);
         State next = st.state;
         next.seq = std::max(next.seq, m_.seq);
         if (!env_.platform.empty()) next.platform = env_.platform;
         next.available_version.clear();
         next.available_checked_at = 0;
-        if (std::string err = save_state(env_.layout, next); !err.empty()) throw FsError(err);
+        InstallOutcome out = commit_activation_and_state(env_.layout, m_.version, next);
+        out.already_installed = already_installed;
+        if (!out.ok) return out;
         prune(env_.layout);
-        out.ok = true;
         return out;
     }
 
@@ -225,6 +251,26 @@ private:
 };
 
 }  // namespace
+
+InstallOutcome commit_activation_and_state(const Layout& layout, const std::string& version, const State& next,
+                                           const std::function<std::string(const Layout&, const State&)>& writer) {
+    InstallOutcome out;
+    const std::string prev_current = linked_version(layout, "current");
+    const std::string prev_previous = linked_version(layout, "previous");
+    activate_version(layout, version);
+    const std::string err = writer ? writer(layout, next) : save_state(layout, next);
+    if (!err.empty()) {
+        if (rollback_activation(layout, prev_current, prev_previous, version)) {
+            out.error = err + " (activation rolled back)";
+        } else {
+            out.activation_changed = true;
+            out.error = err + " (rollback failed; current remains on " + version + ")";
+        }
+        return out;
+    }
+    out.ok = true;
+    return out;
+}
 
 InstallOutcome install_release(const UpdateEnv& env, const Release& release, const InstallHooks& hooks) {
     try {

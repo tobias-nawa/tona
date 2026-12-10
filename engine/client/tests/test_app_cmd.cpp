@@ -1,12 +1,17 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Unit tests for `tona app`: binary discovery, argument forwarding, native window lifecycle, and browser fallback.
+#ifndef _WIN32
+#include <csignal>
+#endif
+
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <optional>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -231,6 +236,50 @@ void test_run_app_command_native_lifecycle() {
     fs::permissions(app_exe, fs::perms::owner_all);
     EXPECT(run_app_command_with(env, {}, err, self_exe, rt) == 42);
 }
+
+void test_run_app_command_sigkill_and_exception_cleanup() {
+    TempDir dir("app-cmd-cleanup");
+    const fs::path bin_dir = dir.path() / "bin";
+    const fs::path self_exe = bin_dir / "tona";
+    const fs::path app_exe = bin_dir / "tona-app";
+    const fs::path pid_file = dir.path() / "child.pid";
+    touch_file(app_exe,
+               "#!/bin/sh\n"
+               "trap '' TERM\n"
+               "echo $$ > \"" +
+                   pid_file.string() +
+                   "\"\n"
+                   "echo 'Sign in: http://127.0.0.1:8668/#token=deadbeef'\n"
+                   "exec sleep 30\n");
+    fs::permissions(app_exe, fs::perms::owner_all);
+
+    const Env env = Env::for_release(dir.path().string());
+    AppRuntime rt;
+    rt.display = window::DisplayEnv{.is_linux = true, .has_display = true};
+    rt.stop_timeout_ms = 150;
+    rt.open_window = [](const window::Spec&, std::string&) { return window::Result::Closed; };
+    std::ostringstream err;
+    const auto t0 = std::chrono::steady_clock::now();
+    EXPECT(run_app_command_with(env, {}, err, self_exe, rt) == 0);
+    EXPECT(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(3));
+    const int wedged_pid = std::stoi(read_text(pid_file.string()));
+    EXPECT(wedged_pid > 0 && ::kill(wedged_pid, 0) != 0);
+
+    // Exception from open_window terminates the child and joins the drain thread instead of calling std::terminate()
+    fs::remove(pid_file);
+    rt.open_window = [](const window::Spec&, std::string&) -> window::Result {
+        throw std::runtime_error("simulated window throw");
+    };
+    bool caught = false;
+    try {
+        static_cast<void>(run_app_command_with(env, {}, err, self_exe, rt));
+    } catch (const std::runtime_error& ex) {
+        caught = std::string(ex.what()).contains("simulated window throw");
+    }
+    EXPECT(caught);
+    const int thrown_pid = std::stoi(read_text(pid_file.string()));
+    EXPECT(thrown_pid > 0 && ::kill(thrown_pid, 0) != 0);
+}
 #endif
 
 void test_browser_command_wsl_and_sanitization() {
@@ -383,6 +432,7 @@ int main() {
 #ifndef _WIN32
         test_run_app_command_posix_exec();
         test_run_app_command_native_lifecycle();
+        test_run_app_command_sigkill_and_exception_cleanup();
 #endif
 #if defined(__linux__)
         test_open_url_in_browser_posix_linux();

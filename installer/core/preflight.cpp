@@ -71,6 +71,15 @@ PreflightItem port_item(int port, PortState state) {
     return {"Local port", std::format("port {} free", port), true};
 }
 
+SupportNotice hip_support(const Hardware& h, bool pc_mem_ok) {
+    if (!pc_mem_ok)
+        return {SupportLevel::Untested, "untested", "AMD HIP backend matches, below 8 GB VRAM / 16 GB RAM."};
+    if (h.wsl) return {SupportLevel::Experimental, "experimental", "AMD Radeon HIP backend on WSL2."};
+    if (h.os == "linux") return {SupportLevel::Supported, "supported", "AMD Radeon HIP backend on Linux."};
+    if (h.os == "windows") return {SupportLevel::Supported, "supported", "AMD Radeon HIP backend on Windows."};
+    return {SupportLevel::Untested, "untested", "AMD HIP backend matches on an untested OS."};
+}
+
 }  // namespace
 
 SupportNotice hardware_support(const Hardware& h, const Module* module, const HwMatch& match) {
@@ -79,12 +88,7 @@ SupportNotice hardware_support(const Hardware& h, const Module* module, const Hw
     const std::string& name = module->name();
     const bool pc_mem_ok = match.budget.vram_gb >= 7.5 && match.budget.ram_gb >= 15.0;
     const bool mac_mem_ok = match.budget.ram_gb >= 15.0;
-    if (name == "hip-gfx1200") {
-        if (h.wsl && pc_mem_ok) return {SupportLevel::Experimental, "experimental", "AMD Radeon HIP backend on WSL2."};
-        if (h.os == "linux" && pc_mem_ok)
-            return {SupportLevel::Supported, "supported", "AMD Radeon HIP backend on Linux."};
-        return {SupportLevel::Untested, "untested", "AMD HIP backend matches, below 8 GB VRAM / 16 GB RAM."};
-    }
+    if (name == "hip-gfx1200") return hip_support(h, pc_mem_ok);
     if (name == "metal") {
         if (mac_mem_ok) return {SupportLevel::Supported, "supported", "Apple Silicon Metal backend."};
         return {SupportLevel::Untested, "untested", "Apple Silicon backend matches, below 16 GB unified memory."};

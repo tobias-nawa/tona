@@ -9,6 +9,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #ifdef __APPLE__
+#include <crt_externs.h>
 #include <libproc.h>
 #include <mach-o/dyld.h>
 #endif
@@ -21,10 +22,16 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <sstream>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
+
+#if !defined(_WIN32) && !defined(__APPLE__)
+extern char** environ;
+#endif
 
 namespace tona::install {
 
@@ -348,22 +355,90 @@ bool terminate_process(uint32_t pid, int wait_ms) {
 
 #else
 
+namespace {
+
+char** current_environ() {
+#ifdef __APPLE__
+    return *_NSGetEnviron();
+#else
+    return environ;
+#endif
+}
+
+// Builds a merged environment array in the parent before fork() so the child calls only async-signal-safe syscalls.
+std::vector<std::string> merge_posix_env(char* const* base_env,
+                                         const std::vector<std::pair<std::string, std::string>>& overrides) {
+    std::map<std::string, std::string> merged;
+    if (base_env != nullptr) {
+        for (char* const* p = base_env; *p != nullptr; ++p) {
+            const std::string_view entry(*p);
+            const size_t eq = entry.find('=');
+            if (eq != std::string_view::npos && eq > 0)
+                merged[std::string(entry.substr(0, eq))] = std::string(entry.substr(eq + 1));
+        }
+    }
+    for (const auto& [name, value] : overrides)
+        if (!name.empty() && !name.contains('=')) merged[name] = value;
+    std::vector<std::string> out;
+    out.reserve(merged.size());
+    for (const auto& [k, v] : merged) {
+        std::string line;
+        line.reserve(k.size() + 1 + v.size());
+        line.append(k);
+        line.push_back('=');
+        line.append(v);
+        out.push_back(std::move(line));
+    }
+    return out;
+}
+
+// Async-signal-safe stdio redirection in the forked child. Moves colliding descriptors out of 0/1/2 first, and clears
+// FD_CLOEXEC via fcntl() when open() already landed directly on its target descriptor.
+bool redirect_stdio(int in, int log) {
+    if (in == STDOUT_FILENO || in == STDERR_FILENO) {
+        const int moved = fcntl(in, F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
+        if (moved < 0) return false;
+        in = moved;
+    }
+    if (log == STDIN_FILENO) {
+        const int moved = fcntl(log, F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
+        if (moved < 0) return false;
+        log = moved;
+    }
+    const bool ok_in = (in == STDIN_FILENO) ? (fcntl(in, F_SETFD, 0) == 0) : (dup2(in, STDIN_FILENO) >= 0);
+    const bool ok_out = (log == STDOUT_FILENO) ? (fcntl(log, F_SETFD, 0) == 0) : (dup2(log, STDOUT_FILENO) >= 0);
+    const bool ok_err = (log == STDERR_FILENO) ? (fcntl(log, F_SETFD, 0) == 0) : (dup2(log, STDERR_FILENO) >= 0);
+    return ok_in && ok_out && ok_err;
+}
+
+}  // namespace
+
 uint32_t spawn_detached(const std::vector<std::string>& argv,
                         const std::vector<std::pair<std::string, std::string>>& env, const std::string& log_file) {
     if (argv.empty()) return 0;
-    const pid_t pid = fork();
-    if (pid != 0) return pid < 0 ? 0 : static_cast<uint32_t>(pid);
-    setsid();
-    const int log = open(log_file.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
-    const int in = open("/dev/null", O_RDONLY | O_CLOEXEC);
-    if (log < 0 || in < 0) _exit(126);
-    dup2(in, STDIN_FILENO), dup2(log, STDOUT_FILENO), dup2(log, STDERR_FILENO);
-    for (const auto& [name, value] : env) setenv(name.c_str(), value.c_str(), 1);
+    if (const std::filesystem::path parent = std::filesystem::path(log_file).parent_path(); !parent.empty()) {
+        std::error_code ec;
+        std::filesystem::create_directories(parent, ec);
+    }
     std::vector<char*> args;
     args.reserve(argv.size() + 1);
     for (const std::string& a : argv) args.push_back(const_cast<char*>(a.c_str()));
     args.push_back(nullptr);
-    execv(args[0], args.data());
+    std::vector<std::string> env_storage = merge_posix_env(current_environ(), env);
+    std::vector<char*> envp;
+    envp.reserve(env_storage.size() + 1);
+    for (std::string& e : env_storage) envp.push_back(e.data());
+    envp.push_back(nullptr);
+    const char* exe_path = args[0];
+    const char* log_path = log_file.c_str();
+
+    const pid_t pid = fork();
+    if (pid != 0) return pid < 0 ? 0 : static_cast<uint32_t>(pid);
+    setsid();
+    const int log = open(log_path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+    const int in = open("/dev/null", O_RDONLY | O_CLOEXEC);
+    if (log < 0 || in < 0 || !redirect_stdio(in, log)) _exit(126);
+    execve(exe_path, args.data(), envp.data());
     _exit(127);
 }
 
@@ -419,64 +494,5 @@ bool terminate_process(uint32_t pid, int wait_ms) {
 }
 
 #endif
-
-}  // namespace tona::install
-
-namespace tona::install {
-
-std::string with_separator(const std::string& path, char sep) {
-    std::string out = path;
-    for (char& c : out)
-        if (c == '/' || c == '\\') c = sep;
-    return out;
-}
-
-std::optional<std::string> find_git_bash(const std::string& git_exe, const std::function<std::string(const char*)>& env,
-                                         const std::function<bool(const std::string&)>& exists) {
-    // <git>/cmd/git.exe or <git>/bin/git.exe: two levels up is the Git for Windows folder
-    std::string base = with_separator(git_exe, '/');
-    for (int i = 0; i < 2; i++) {
-        const size_t cut = base.find_last_of('/');
-        base.resize(cut == std::string::npos ? 0 : cut);
-    }
-    std::vector<std::string> candidates;
-    if (!base.empty() && !git_exe.empty())
-        for (const char* sub : {"/bin/bash.exe", "/usr/bin/bash.exe"}) candidates.push_back(base + sub);
-    for (const char* var : {"ProgramFiles", "ProgramW6432", "LocalAppData"}) {
-        const std::string dir = env(var);
-        if (!dir.empty()) candidates.push_back(with_separator(dir, '/') + "/Git/bin/bash.exe");
-    }
-    for (const std::string& c : candidates)
-        if (exists(c)) return c;
-    return std::nullopt;
-}
-
-std::optional<std::string> git_bash() {
-#ifdef _WIN32
-    const std::optional<std::string> git = which("git");
-    return find_git_bash(
-        git.value_or(""),
-        [](const char* name) {
-            const char* v = std::getenv(name);
-            return std::string(v ? v : "");
-        },
-        [](const std::string& p) {
-            std::error_code ec;
-            return std::filesystem::is_regular_file(p, ec);
-        });
-#else
-    return std::nullopt;
-#endif
-}
-
-std::string windows_step_script(const std::string& repo, const std::string& cmd) {
-    return "cd " + quote(with_separator(repo, '/')) + " || exit 1\n" + cmd + "\n";
-}
-
-std::string bash_command_line(const std::string& bash, const std::string& script_path) {
-    // cmd.exe /C drops the first and the last quote of a line that starts with a quote and holds more than two
-    // (`"C:\Program Files\Git\bin\bash.exe" "x.sh"` then runs `C:\Program`); one more pair around the line keeps both
-    return "\"\"" + bash + "\" \"" + script_path + "\"\"";
-}
 
 }  // namespace tona::install

@@ -66,13 +66,37 @@ std::string path_value_without(const std::string& value, const std::string& dir)
     return entries.size() == before ? value : join(entries);
 }
 
+PathRegType choose_path_reg_type(PathRegType existing, const std::string& next) {
+    if (existing == PathRegType::ExpandSz || next.contains('%')) return PathRegType::ExpandSz;
+    return PathRegType::Sz;
+}
+
+PathUpdatePlan plan_user_path_update(const PathReadStatus& current, bool add, const std::string& dir) {
+    if (!current.ok) return {.error = current.error.empty() ? "cannot read the user PATH" : current.error};
+    if (!current.missing && current.type != PathRegType::Sz && current.type != PathRegType::ExpandSz)
+        return {.error = "unexpected registry type for user PATH"};
+    const std::string& old = current.missing ? std::string{} : current.value;
+    const std::string next = add ? path_value_with(old, dir) : path_value_without(old, dir);
+    const PathRegType write_type = choose_path_reg_type(current.type, next);
+    return {.ok = true, .changed = next != old, .write_type = write_type, .next = next};
+}
+
 #ifdef _WIN32
 
 namespace {
 
+struct PathReadResult {
+    bool ok = false;
+    bool missing = false;
+    DWORD type = REG_NONE;
+    std::wstring value = {};
+    std::string error = {};
+};
+
 std::wstring wide(const std::string& s) {
     if (s.empty()) return {};
     const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
+    if (n <= 0) return {};
     std::wstring w(static_cast<size_t>(n), L'\0');
     MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), w.data(), n);
     return w;
@@ -81,21 +105,49 @@ std::wstring wide(const std::string& s) {
 std::string narrow(const std::wstring& w) {
     if (w.empty()) return {};
     const int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
+    if (n <= 0) return {};
     std::string s(static_cast<size_t>(n), '\0');
     WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), s.data(), n, nullptr, nullptr);
     return s;
 }
 
-// The value as stored, with %variables unexpanded; empty when there is none
-std::string read_path(HKEY key) {
-    DWORD type = 0, bytes = 0;
-    if (RegQueryValueExW(key, L"Path", nullptr, &type, nullptr, &bytes) != ERROR_SUCCESS || bytes < sizeof(wchar_t))
-        return {};
-    std::wstring w(bytes / sizeof(wchar_t), L'\0');
-    if (RegQueryValueExW(key, L"Path", nullptr, &type, reinterpret_cast<BYTE*>(w.data()), &bytes) != ERROR_SUCCESS)
-        return {};
-    while (!w.empty() && w.back() == L'\0') w.pop_back();
-    return narrow(w);
+bool is_path_reg_type(DWORD type) { return type == REG_SZ || type == REG_EXPAND_SZ; }
+
+PathRegType to_path_reg_type(DWORD type) {
+    if (type == REG_SZ) return PathRegType::Sz;
+    if (type == REG_EXPAND_SZ) return PathRegType::ExpandSz;
+    return type == REG_NONE ? PathRegType::None : PathRegType::Other;
+}
+
+DWORD from_path_reg_type(PathRegType type) { return type == PathRegType::ExpandSz ? REG_EXPAND_SZ : REG_SZ; }
+
+// The value as stored, with %variables unexpanded. Treats only ERROR_FILE_NOT_FOUND as an absent Path value and retries
+// on ERROR_MORE_DATA so a concurrent write or transient error never collapses the existing PATH to empty.
+PathReadResult read_path(HKEY key) {
+    constexpr int kMaxAttempts = 5;  // initial size probe plus up to 4 retries on ERROR_MORE_DATA
+    DWORD bytes = 0;
+    for (int attempt = 0; attempt < kMaxAttempts; attempt++) {
+        DWORD type = REG_NONE;
+        std::wstring buf(bytes > 0 ? (bytes + sizeof(wchar_t) - 1) / sizeof(wchar_t) : 0, L'\0');
+        DWORD size = static_cast<DWORD>(buf.size() * sizeof(wchar_t));
+        BYTE* dst = buf.empty() ? nullptr : reinterpret_cast<BYTE*>(buf.data());
+        const LSTATUS st = RegQueryValueExW(key, L"Path", nullptr, &type, dst, &size);
+        if (st == ERROR_FILE_NOT_FOUND) return {.ok = true, .missing = true};
+        if (st == ERROR_MORE_DATA) {
+            bytes = size > bytes ? size : bytes + 256;
+            continue;
+        }
+        if (st != ERROR_SUCCESS) return {.error = "cannot read the user PATH (error " + std::to_string(st) + ")"};
+        if (!is_path_reg_type(type)) return {.error = "unexpected registry type for user PATH"};
+        if (dst == nullptr && size > 0) {
+            bytes = size;
+            continue;
+        }
+        buf.resize(size / sizeof(wchar_t));
+        while (!buf.empty() && buf.back() == L'\0') buf.pop_back();
+        return {.ok = true, .type = type, .value = std::move(buf)};
+    }
+    return {.error = "cannot read the user PATH (value changed while reading)"};
 }
 
 }  // namespace
@@ -106,12 +158,20 @@ std::string update_registry(bool add, const std::string& dir, bool& changed) {
     if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Environment", 0, nullptr, 0, KEY_QUERY_VALUE | KEY_SET_VALUE, nullptr,
                         &key, nullptr) != ERROR_SUCCESS)
         return "cannot open HKCU\\Environment";
-    const std::string old = read_path(key);
-    const std::string next = add ? path_value_with(old, dir) : path_value_without(old, dir);
-    std::string err;
-    if (next != old) {
-        const std::wstring w = wide(next);
-        if (RegSetValueExW(key, L"Path", 0, REG_EXPAND_SZ, reinterpret_cast<const BYTE*>(w.c_str()),
+    const PathReadResult got = read_path(key);
+    const PathReadStatus status{
+        .ok = got.ok,
+        .missing = got.missing,
+        .type = to_path_reg_type(got.type),
+        .value = got.ok ? narrow(got.value) : std::string{},
+        .error = got.error,
+    };
+    const PathUpdatePlan plan = plan_user_path_update(status, add, dir);
+    std::string err = plan.error;
+    if (plan.ok && plan.changed) {
+        const std::wstring w = wide(plan.next);
+        const DWORD reg_type = from_path_reg_type(plan.write_type);
+        if (RegSetValueExW(key, L"Path", 0, reg_type, reinterpret_cast<const BYTE*>(w.c_str()),
                            static_cast<DWORD>((w.size() + 1) * sizeof(wchar_t))) != ERROR_SUCCESS) {
             err = "cannot write the user PATH";
         } else {

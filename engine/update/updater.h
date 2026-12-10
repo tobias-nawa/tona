@@ -72,6 +72,9 @@ private:
     std::chrono::steady_clock::time_point last_check_{};
 };
 
+// Formats the UI status line for a failed install without claiming "nothing changed" when rollback failed.
+std::string install_failure_message(const InstallOutcome& in);
+
 // The updater of this process: layout and base from the environment, keys of the release build; restart through
 // systemctl on Linux, through `<root>/current/bin/tona start --foreground` and the pid file on macOS
 // (script_service.h). `status_url` is the local server whose restarts it manages. `note` receives a problem with the
