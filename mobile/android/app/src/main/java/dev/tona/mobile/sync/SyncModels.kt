@@ -3,6 +3,7 @@
 
 package dev.tona.mobile.sync
 
+import androidx.compose.runtime.Immutable
 import dev.tona.mobile.data.ChatMessage
 import dev.tona.mobile.data.ChatThread
 import dev.tona.mobile.data.DocumentItem
@@ -33,6 +34,7 @@ data class SyncOperation(
     val payload: JsonObject = JsonObject(emptyMap()),
 )
 
+@Immutable
 @Serializable
 data class PendingUpload(
     val id: String,
@@ -270,16 +272,22 @@ data class SyncDeltaResponse(
     val chats: List<CachedChat> = emptyList(),
 )
 
+@Immutable
 sealed interface SyncPhase {
+    @Immutable
     data object Synced : SyncPhase
 
+    @Immutable
     data object Syncing : SyncPhase
 
+    @Immutable
     data class Offline(val pendingCount: Int) : SyncPhase
 
+    @Immutable
     data class Error(val message: String) : SyncPhase
 }
 
+@Immutable
 data class SyncStatus(
     val isOnline: Boolean = true,
     val pendingCount: Int = 0,

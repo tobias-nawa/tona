@@ -38,6 +38,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLooper
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -80,7 +81,7 @@ class TonaUiFlowTest {
 
         // Verify offline host-only notice in Chat when going offline on phone.
         vm.setOfflineOverride(true)
-        composeRule.waitForIdle()
+        waitForCondition { !vm.state.value.syncStatus.isOnline }
         composeRule.onNodeWithTag(TestTags.CHAT_HOST_ONLY_NOTICE).assertIsDisplayed()
         composeRule.onNodeWithTag(TestTags.OFFLINE_BANNER).assertIsDisplayed()
 
@@ -120,22 +121,22 @@ class TonaUiFlowTest {
         composeRule.onNodeWithTag(TestTags.navTab(MainTab.TODOS)).performClick()
         composeRule.onNodeWithTag(TestTags.TODO_QUICK_ADD_FIELD).performTextInput("Inspect seal ring")
         composeRule.onNodeWithTag(TestTags.TODO_QUICK_ADD_BUTTON).performClick()
-        composeRule.waitForIdle()
+        waitForCondition { vm.state.value.todos.any { it.title == "Inspect seal ring" } }
         composeRule.onNodeWithText("Inspect seal ring").assertIsDisplayed()
 
         composeRule.onNodeWithTag(TestTags.todoCheckbox("t1")).performClick()
         composeRule.onNodeWithTag(TestTags.todoMoveDown("t1")).performClick()
-        composeRule.waitForIdle()
+        waitForCondition { vm.state.value.todos.firstOrNull { it.id == "t1" }?.done == true }
 
         // Switch offline -> verify offline banner, create & toggle task offline -> verify pending count.
         vm.setOfflineOverride(true)
-        composeRule.waitForIdle()
+        waitForCondition { !vm.state.value.syncStatus.isOnline }
         composeRule.onNodeWithTag(TestTags.OFFLINE_BANNER).assertIsDisplayed()
 
         composeRule.onNodeWithTag(TestTags.TODO_QUICK_ADD_FIELD).performTextInput("Offline flange check")
         composeRule.onNodeWithTag(TestTags.TODO_QUICK_ADD_BUTTON).performClick()
         composeRule.onNodeWithTag(TestTags.todoCheckbox("t2")).performClick()
-        composeRule.waitForIdle()
+        waitForCondition { vm.state.value.syncStatus.pendingCount >= 2 }
         assertTrue("Expected pending outbox ops while offline", vm.state.value.syncStatus.pendingCount >= 2)
 
         // Notes offline: open note, edit body, save -> verify pending sync badge.
@@ -144,13 +145,13 @@ class TonaUiFlowTest {
         composeRule.onNodeWithTag(TestTags.NOTE_EDIT_BUTTON).performClick()
         composeRule.onNodeWithTag(TestTags.NOTE_BODY_EDITOR).performTextInput("\nOffline edit line")
         composeRule.onNodeWithTag(TestTags.NOTE_EDIT_BUTTON).performClick()
-        composeRule.waitForIdle()
+        waitForCondition { vm.state.value.notes.any { it.id == "n1" && it.pendingSync } }
         composeRule.onNodeWithTag(TestTags.notePendingBadge("n1")).assertIsDisplayed()
 
         // Documents offline: queue upload & verify queued badge + host-only explanation.
         composeRule.onNodeWithTag(TestTags.navTab(MainTab.DOCS)).performClick()
         vm.uploadCapturedDocument("offline-scan.jpg", byteArrayOf(1, 2, 3, 4))
-        composeRule.waitForIdle()
+        waitForCondition { vm.state.value.pendingUploads.isNotEmpty() }
         composeRule.onNodeWithTag(TestTags.PENDING_UPLOADS_SECTION).assertIsDisplayed()
         composeRule.onAllNodesWithText("Queued for upload when back on LAN/VPN")[0].assertIsDisplayed()
 
@@ -161,10 +162,7 @@ class TonaUiFlowTest {
 
         // Reconnect online -> trigger Sync now -> verify outbox & uploads flush to 0 and conflict banner appears!
         vm.setOfflineOverride(false)
-        composeRule.waitForIdle()
-        composeRule.waitUntil(timeoutMillis = 5_000L) {
-            vm.state.value.syncStatus.totalPending == 0
-        }
+        waitForCondition { vm.state.value.syncStatus.totalPending == 0 && vm.state.value.syncStatus.conflictCopies.isNotEmpty() }
         assertEquals(0, vm.state.value.syncStatus.pendingCount)
         assertEquals(0, vm.state.value.syncStatus.pendingUploadsCount)
         assertEquals(listOf("offline-scan.jpg"), fakeTransport.uploadedFiles)
@@ -198,7 +196,7 @@ class TonaUiFlowTest {
         composeRule.onAllNodesWithText("Einstellungen")[0].assertIsDisplayed()
 
         composeRule.onNodeWithTag(TestTags.SETTINGS_OFFLINE_TOGGLE).performClick()
-        composeRule.waitForIdle()
+        waitForCondition { !vm.state.value.syncStatus.isOnline }
         composeRule.onNodeWithTag(TestTags.OFFLINE_BANNER).assertIsDisplayed()
 
         composeRule.onNodeWithTag(TestTags.settingsTheme(AppThemeMode.LIGHT)).performScrollTo().performClick()
@@ -208,6 +206,20 @@ class TonaUiFlowTest {
         assertEquals(AppThemeMode.LIGHT, vm.state.value.themeMode)
         assertEquals(AppLanguage.EN, vm.state.value.language)
         composeRule.onAllNodesWithText("Settings")[0].assertIsDisplayed()
+    }
+
+    private fun waitForCondition(timeoutMillis: Long = 5_000L, condition: () -> Boolean) {
+        val deadline = System.nanoTime() + timeoutMillis * 1_000_000L
+        while (!condition()) {
+            if (System.nanoTime() > deadline) {
+                error("Condition not satisfied within $timeoutMillis ms")
+            }
+            ShadowLooper.idleMainLooper()
+            composeRule.waitForIdle()
+            Thread.sleep(10L)
+        }
+        ShadowLooper.idleMainLooper()
+        composeRule.waitForIdle()
     }
 
     private fun buildTestViewModel(transport: SyncTransport = FakeSyncTransport()): TonaAppViewModel {

@@ -94,6 +94,15 @@ fun TonaAppRoot(
     val isTablet = widthSizeClass != WindowWidthSizeClass.Compact
 
     TonaAppTheme(themeMode = state.themeMode, language = state.language) {
+        if (state.isInitializing) {
+            Box(
+                modifier = Modifier.fillMaxSize().background(TonaTheme.colors.sheet),
+                contentAlignment = Alignment.Center,
+            ) {
+                TonaAppIconTile(tileSize = 56.dp)
+            }
+            return@TonaAppTheme
+        }
         if (state.isLocked) {
             BiometricLockScreen(errorText = state.biometricError, onUnlock = onRequestBiometricUnlock)
             return@TonaAppTheme
@@ -133,11 +142,15 @@ private fun AppContentRouter(
             onSaveScan = { name, bytes -> showDocScanner = false; viewModel.uploadCapturedDocument(name, bytes) },
             onCancel = { showDocScanner = false },
         )
-        showDocZoom && state.activeDocument != null -> DocumentZoomViewer(
-            doc = state.activeDocument!!,
-            previewBytes = state.docPreviewBytes,
-            onClose = { showDocZoom = false },
-        )
+        showDocZoom && state.activeDocument != null -> {
+            val activeDoc = state.activeDocument!!
+            val preview by viewModel.docPreview.collectAsStateWithLifecycle()
+            DocumentZoomViewer(
+                doc = activeDoc,
+                previewBytes = preview?.takeIf { it.docId == activeDoc.id }?.bytes,
+                onClose = { showDocZoom = false },
+            )
+        }
         state.showOnboarding -> OnboardingScreen(
             state = state,
             onSelectLanguage = viewModel::setLanguage,

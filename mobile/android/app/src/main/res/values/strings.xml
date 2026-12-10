@@ -93,6 +93,7 @@
     <string name="mic_permission_needed">Microphone permission is needed for voice dictation.</string>
     <string name="grant_mic_permission">Grant microphone permission</string>
     <string name="voice_mic_unavailable">Microphone is unavailable on this device.</string>
+    <string name="voice_max_duration">Maximum recording length reached.</string>
 
     <string name="add_task_placeholder">Add a task…</string>
     <string name="add_task_action">Add task</string>
@@ -189,5 +190,6 @@
     <string name="close">Close</string>
     <string name="done">Done</string>
     <string name="send">Send</string>
+    <string name="retry">Retry</string>
     <string name="dismiss">Dismiss</string>
 </resources>

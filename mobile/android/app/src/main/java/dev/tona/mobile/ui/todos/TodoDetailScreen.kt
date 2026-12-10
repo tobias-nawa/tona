@@ -38,17 +38,22 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -77,15 +82,48 @@ fun TodoDetailScreen(
     modifier: Modifier = Modifier,
 ) {
     val colors = TonaTheme.colors
+    val focusManager = LocalFocusManager.current
     var askText by rememberSaveable(item.id) { mutableStateOf("") }
+    var titleDraft by rememberSaveable(item.id) { mutableStateOf(item.title) }
+    var titleFocused by remember(item.id) { mutableStateOf(false) }
+    var deleted by remember(item.id) { mutableStateOf(false) }
+    val latestItem by rememberUpdatedState(item)
+    val latestDraft by rememberUpdatedState(titleDraft)
+
+    LaunchedEffect(item.id, item.title) {
+        if (!titleFocused) {
+            titleDraft = item.title
+        }
+    }
+
+    fun commitTitleIfChanged() {
+        if (deleted) return
+        val trimmed = latestDraft.trim()
+        if (trimmed.isNotEmpty() && trimmed != latestItem.title) {
+            viewModel.updateTodo(latestItem.copy(title = trimmed))
+        }
+    }
+
+    DisposableEffect(item.id) {
+        onDispose { commitTitleIfChanged() }
+    }
 
     Column(modifier = modifier.fillMaxSize().background(colors.sheet)) {
         TodoDetailTopBar(
             done = item.done,
             showBack = showBack,
-            onBack = { viewModel.openTodo(null) },
-            onDelete = { viewModel.deleteTodo(item.id) },
-            onToggleDone = { viewModel.toggleTodo(item.id) },
+            onBack = {
+                commitTitleIfChanged()
+                viewModel.openTodo(null)
+            },
+            onDelete = {
+                deleted = true
+                viewModel.deleteTodo(item.id)
+            },
+            onToggleDone = {
+                commitTitleIfChanged()
+                viewModel.toggleTodo(item.id)
+            },
         )
         HorizontalDivider(color = colors.lineSubtle)
 
@@ -94,11 +132,20 @@ fun TodoDetailScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             BasicTextField(
-                value = item.title,
-                onValueChange = { viewModel.updateTodo(item.copy(title = it)) },
+                value = titleDraft,
+                onValueChange = { titleDraft = it },
                 textStyle = TextStyle(color = colors.ink, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, lineHeight = 26.sp),
                 cursorBrush = SolidColor(colors.accent),
-                modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { commitTitleIfChanged(); focusManager.clearFocus() }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { state ->
+                        if (titleFocused && !state.isFocused) {
+                            commitTitleIfChanged()
+                        }
+                        titleFocused = state.isFocused
+                    },
             )
             TodoPropertyStrip(item = item, availableLists = availableLists, onUpdate = viewModel::updateTodo)
             HorizontalDivider(color = colors.lineSubtle)

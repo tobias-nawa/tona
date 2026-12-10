@@ -62,6 +62,7 @@ import dev.tona.mobile.R
 import dev.tona.mobile.data.VoiceRecorder
 import dev.tona.mobile.ui.TestTags
 import dev.tona.mobile.ui.theme.TonaTheme
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -82,9 +83,11 @@ fun VoiceDictationSheetContent(
     var elapsedSeconds by remember { mutableIntStateOf(0) }
     var transcribing by remember { mutableStateOf(false) }
     var recorderStarted by remember { mutableStateOf(offlineDemo) }
+    var capturedWav by remember { mutableStateOf<ByteArray?>(null) }
     var errorText by remember { mutableStateOf<String?>(null) }
     val bars = remember { mutableStateListOf<Float>().apply { repeat(24) { add(0.25f) } } }
     val micUnavailableMsg = stringResource(R.string.voice_mic_unavailable)
+    val maxDurationMsg = stringResource(R.string.voice_max_duration)
 
     var hasPermission by remember {
         mutableStateOf(
@@ -97,9 +100,18 @@ fun VoiceDictationSheetContent(
     }
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                hasPermission = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-                    PackageManager.PERMISSION_GRANTED
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    hasPermission = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                        PackageManager.PERMISSION_GRANTED
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    if (recorderStarted && !offlineDemo) {
+                        recorderStarted = false
+                        CoroutineScope(Dispatchers.IO).launch { recorder.cancel() }
+                    }
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -110,25 +122,38 @@ fun VoiceDictationSheetContent(
             permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
-    LaunchedEffect(hasPermission, offlineDemo) {
-        if (!offlineDemo && hasPermission) {
-            val started = recorder.start { amp ->
-                scope.launch {
-                    if (bars.isNotEmpty()) bars.removeAt(0)
-                    bars.add(amp.coerceIn(0.12f, 1f))
-                }
+    LaunchedEffect(hasPermission, offlineDemo, capturedWav) {
+        if (!offlineDemo && hasPermission && capturedWav == null) {
+            val started = withContext(Dispatchers.IO) {
+                recorder.start(
+                    onAmplitude = { amp ->
+                        scope.launch {
+                            if (bars.isNotEmpty()) bars.removeAt(0)
+                            bars.add(amp.coerceIn(0.12f, 1f))
+                        }
+                    },
+                    onError = {
+                        scope.launch {
+                            recorderStarted = false
+                            errorText = micUnavailableMsg
+                        }
+                    },
+                    onMaxDurationReached = {
+                        scope.launch {
+                            recorderStarted = false
+                            errorText = maxDurationMsg
+                        }
+                    },
+                )
             }
             recorderStarted = started
-            if (!started) {
-                errorText = micUnavailableMsg
-            } else {
-                errorText = null
-            }
-        } else if (!offlineDemo) {
+            errorText = if (!started) micUnavailableMsg else null
+        } else if (!offlineDemo && !hasPermission) {
             recorderStarted = false
         }
     }
     val canCapture = offlineDemo || (hasPermission && recorderStarted)
+    val canSubmit = canCapture || capturedWav != null
     LaunchedEffect(offlineDemo, canCapture, transcribing) {
         if (!canCapture || transcribing) return@LaunchedEffect
         while (true) {
@@ -140,7 +165,9 @@ fun VoiceDictationSheetContent(
             }
         }
     }
-    DisposableEffect(Unit) { onDispose { recorder.cancel() } }
+    DisposableEffect(Unit) {
+        onDispose { CoroutineScope(Dispatchers.IO).launch { recorder.cancel() } }
+    }
 
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
@@ -177,22 +204,40 @@ fun VoiceDictationSheetContent(
         val failedMsg = stringResource(R.string.voice_failed)
         VoiceActionButtons(
             transcribing = transcribing,
-            sendEnabled = canCapture,
-            onCancel = { recorder.cancel(); onCancel() },
+            sendEnabled = canSubmit,
+            isRetry = capturedWav != null,
+            onCancel = {
+                capturedWav = null
+                recorderStarted = false
+                CoroutineScope(Dispatchers.IO).launch { recorder.cancel() }
+                onCancel()
+            },
             onSend = {
                 transcribing = true
                 errorText = null
                 scope.launch {
-                    val wav = if (offlineDemo) {
-                        ByteArray(0)
-                    } else {
-                        withContext(Dispatchers.IO) { recorder.stopAndBuildWav() }
+                    val wav = capturedWav ?: run {
+                        recorderStarted = false
+                        val built = if (offlineDemo) {
+                            ByteArray(0)
+                        } else {
+                            withContext(Dispatchers.IO) { recorder.stopAndBuildWav() }
+                        }
+                        capturedWav = built
+                        built
                     }
                     val res = onTranscribe(wav)
                     transcribing = false
                     res.onSuccess { txt ->
-                        if (txt.isNotBlank()) onSendTranscript(txt) else errorText = noSpeechMsg
-                    }.onFailure { err -> errorText = err.message ?: failedMsg }
+                        if (txt.isNotBlank()) {
+                            capturedWav = null
+                            onSendTranscript(txt)
+                        } else {
+                            errorText = noSpeechMsg
+                        }
+                    }.onFailure { err ->
+                        errorText = err.message ?: failedMsg
+                    }
                 }
             },
         )
@@ -301,6 +346,7 @@ private fun VoiceLanCaption() {
 private fun VoiceActionButtons(
     transcribing: Boolean,
     sendEnabled: Boolean,
+    isRetry: Boolean,
     onCancel: () -> Unit,
     onSend: () -> Unit,
 ) {
@@ -324,7 +370,7 @@ private fun VoiceActionButtons(
             if (transcribing) {
                 CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.ctaInk)
             } else {
-                Text(stringResource(R.string.send))
+                Text(stringResource(if (isRetry) R.string.retry else R.string.send))
             }
         }
     }

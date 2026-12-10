@@ -10,6 +10,8 @@ import android.os.Build
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import java.util.Collections
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 
 object NsdDiscovery {
@@ -25,6 +27,7 @@ object NsdDiscovery {
         val executor = Executors.newSingleThreadExecutor()
         val foundLock = Any()
         val found = LinkedHashMap<String, DiscoveredServer>()
+        val activeCallbacks: MutableSet<Any> = Collections.synchronizedSet(LinkedHashSet())
 
         fun emitCurrent() {
             val snapshot = synchronized(foundLock) { found.values.toList() }
@@ -36,7 +39,7 @@ object NsdDiscovery {
 
             override fun onServiceFound(serviceInfo: NsdServiceInfo) {
                 if (!serviceInfo.serviceType.contains("_tona")) return
-                resolveService(nsdManager, serviceInfo, executor) { server ->
+                resolveService(nsdManager, serviceInfo, executor, activeCallbacks) { server ->
                     synchronized(foundLock) {
                         found[server.hostLabel] = server
                     }
@@ -57,9 +60,8 @@ object NsdDiscovery {
                 runCatching { nsdManager.stopServiceDiscovery(this) }
             }
 
-            override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {
-                runCatching { nsdManager.stopServiceDiscovery(this) }
-            }
+            // Do not call stopServiceDiscovery recursively when stopping has already failed.
+            override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) = Unit
         }
 
         runCatching {
@@ -67,8 +69,22 @@ object NsdDiscovery {
         }
 
         awaitClose {
+            unregisterActiveCallbacks(nsdManager, activeCallbacks)
             runCatching { nsdManager.stopServiceDiscovery(listener) }
             executor.shutdownNow()
+        }
+    }
+
+    private fun unregisterActiveCallbacks(nsdManager: NsdManager, activeCallbacks: MutableSet<Any>) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+        val pending = synchronized(activeCallbacks) {
+            val copy = activeCallbacks.toList()
+            activeCallbacks.clear()
+            copy
+        }
+        for (item in pending) {
+            val cb = item as? NsdManager.ServiceInfoCallback ?: continue
+            runCatching { nsdManager.unregisterServiceInfoCallback(cb) }
         }
     }
 
@@ -76,12 +92,15 @@ object NsdDiscovery {
     private fun resolveService(
         nsdManager: NsdManager,
         serviceInfo: NsdServiceInfo,
-        executor: java.util.concurrent.Executor,
+        executor: Executor,
+        activeCallbacks: MutableSet<Any>,
         onResolved: (DiscoveredServer) -> Unit,
     ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val callback = object : NsdManager.ServiceInfoCallback {
-                override fun onServiceInfoCallbackRegistrationFailed(errorCode: Int) = Unit
+                override fun onServiceInfoCallbackRegistrationFailed(errorCode: Int) {
+                    activeCallbacks.remove(this)
+                }
 
                 override fun onServiceUpdated(info: NsdServiceInfo) {
                     val host = info.hostAddresses.firstOrNull()?.hostAddress ?: return
@@ -94,14 +113,23 @@ object NsdDiscovery {
                             transport = "LAN",
                         ),
                     )
+                    activeCallbacks.remove(this)
                     runCatching { nsdManager.unregisterServiceInfoCallback(this) }
                 }
 
                 override fun onServiceLost() = Unit
 
-                override fun onServiceInfoCallbackUnregistered() = Unit
+                override fun onServiceInfoCallbackUnregistered() {
+                    activeCallbacks.remove(this)
+                }
             }
-            runCatching { nsdManager.registerServiceInfoCallback(serviceInfo, executor, callback) }
+            activeCallbacks.add(callback)
+            val registered = runCatching {
+                nsdManager.registerServiceInfoCallback(serviceInfo, executor, callback)
+            }.isSuccess
+            if (!registered) {
+                activeCallbacks.remove(callback)
+            }
             return
         }
         nsdManager.resolveService(

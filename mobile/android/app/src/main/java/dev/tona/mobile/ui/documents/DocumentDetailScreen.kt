@@ -3,7 +3,6 @@
 
 package dev.tona.mobile.ui.documents
 
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -31,14 +30,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -51,6 +48,7 @@ import dev.tona.mobile.data.TonaAppViewModel
 import dev.tona.mobile.ui.TestTags
 import dev.tona.mobile.ui.components.HostOnlyDisabledNotice
 import dev.tona.mobile.ui.components.TonaSegmentedControl
+import dev.tona.mobile.ui.components.rememberDecodedBitmap
 import dev.tona.mobile.ui.theme.TonaTheme
 import dev.tona.mobile.ui.todos.StickyAskBar
 
@@ -185,10 +183,10 @@ private fun DocumentLineItemsList(doc: DocumentItem) {
 
 @Composable
 private fun PageOneThumb(doc: DocumentItem, previewBytes: ByteArray?) {
-    val bmp = remember(previewBytes) { previewBytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } }
+    val bmp = rememberDecodedBitmap(previewBytes, maxWidthPx = 320, maxHeightPx = 420)
     if (bmp != null) {
         Image(
-            bitmap = bmp.asImageBitmap(),
+            bitmap = bmp,
             contentDescription = doc.title,
             contentScale = ContentScale.Crop,
             modifier = Modifier

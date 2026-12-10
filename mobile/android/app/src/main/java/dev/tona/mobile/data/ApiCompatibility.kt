@@ -3,6 +3,7 @@
 
 package dev.tona.mobile.data
 
+import androidx.compose.runtime.Immutable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -33,21 +34,27 @@ data class ServerInfo(
     }
 }
 
+@Immutable
 sealed interface CompatibilityState {
+    @Immutable
     data object Unknown : CompatibilityState
 
+    @Immutable
     data object Compatible : CompatibilityState
 
+    @Immutable
     data class Degraded(
         val missingCapabilities: Set<String>,
         val serverVersion: String = "",
     ) : CompatibilityState
 
+    @Immutable
     data class ServerUpdateRequired(
         val serverVersion: String,
         val serverApi: Int,
     ) : CompatibilityState
 
+    @Immutable
     data class AppUpdateRequired(
         val minClientApi: Int,
         val serverVersion: String = "",

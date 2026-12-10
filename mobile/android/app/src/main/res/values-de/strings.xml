@@ -93,6 +93,7 @@
     <string name="mic_permission_needed">Mikrofonzugriff wird für die Spracheingabe benötigt.</string>
     <string name="grant_mic_permission">Mikrofonzugriff erlauben</string>
     <string name="voice_mic_unavailable">Mikrofon ist auf diesem Gerät nicht verfügbar.</string>
+    <string name="voice_max_duration">Maximale Aufnahmedauer erreicht.</string>
 
     <string name="add_task_placeholder">Aufgabe hinzufügen…</string>
     <string name="add_task_action">Aufgabe anlegen</string>
@@ -189,5 +190,6 @@
     <string name="close">Schließen</string>
     <string name="done">Fertig</string>
     <string name="send">Senden</string>
+    <string name="retry">Erneut versuchen</string>
     <string name="dismiss">Schließen</string>
 </resources>

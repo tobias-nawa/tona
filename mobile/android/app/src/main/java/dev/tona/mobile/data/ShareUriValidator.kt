@@ -5,16 +5,21 @@ package dev.tona.mobile.data
 
 import android.content.ContentResolver
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
 import java.io.InputStream
 
 /**
  * Security validator for Android Share Intent URIs and stream reads (TONA-2026-12-A2-002).
  *
- * Enforces `content://` scheme only, rejects our own app's authority/storage, and bounds reads
- * to [MAX_SHARE_BYTES] (50 MiB) to prevent arbitrary private file reads and memory exhaustion.
+ * Enforces `content://` scheme only, rejects our own app's authority/storage, and bounds per-file
+ * reads to [MAX_SHARE_BYTES] (50 MiB), batch item counts to [MAX_SHARE_ITEMS] (10), and aggregate
+ * batch bytes to [MAX_AGGREGATE_SHARE_BYTES] (100 MiB).
  */
 object ShareUriValidator {
     const val MAX_SHARE_BYTES: Long = 50L * 1024L * 1024L
+    const val MAX_SHARE_ITEMS: Int = 10
+    const val MAX_AGGREGATE_SHARE_BYTES: Long = 100L * 1024L * 1024L
     private const val CHUNK_SIZE = 16 * 1024
 
     fun isAllowedUri(scheme: String?, authority: String?, ownPackageName: String): Boolean {
@@ -48,5 +53,46 @@ object ShareUriValidator {
             out.write(buf, 0, read)
         }
         return out.toByteArray()
+    }
+
+    /**
+     * Spools at most [maxBytes] from [input] directly into [targetFile] without buffering the full
+     * payload in memory. Returns the byte count written, or `null` (and deletes [targetFile]) if
+     * the stream exceeds [maxBytes].
+     */
+    fun copyBoundedToFile(
+        input: InputStream,
+        targetFile: File,
+        maxBytes: Long = MAX_SHARE_BYTES,
+    ): Long? {
+        require(maxBytes >= 0L) { "maxBytes must be non-negative" }
+        val buf = ByteArray(CHUNK_SIZE)
+        var total = 0L
+        var exceeded = false
+        try {
+            FileOutputStream(targetFile).use { out ->
+                while (true) {
+                    val read = input.read(buf)
+                    if (read <= 0) break
+                    total += read.toLong()
+                    if (total > maxBytes) {
+                        exceeded = true
+                        break
+                    }
+                    out.write(buf, 0, read)
+                }
+                if (!exceeded) {
+                    out.flush()
+                }
+            }
+            if (exceeded) {
+                runCatching { targetFile.delete() }
+                return null
+            }
+            return total
+        } catch (err: Exception) {
+            runCatching { targetFile.delete() }
+            throw err
+        }
     }
 }

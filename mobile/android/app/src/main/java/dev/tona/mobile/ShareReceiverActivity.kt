@@ -48,15 +48,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import dev.tona.mobile.data.AppLanguage
+import dev.tona.mobile.data.AppThemeMode
 import dev.tona.mobile.data.BiometricPolicy
 import dev.tona.mobile.data.PendingShareItem
-import dev.tona.mobile.data.SessionStore
+import dev.tona.mobile.data.SessionBootstrap
+import dev.tona.mobile.data.ShareBatchResult
+import dev.tona.mobile.data.ShareBatchUploader
 import dev.tona.mobile.data.ShareUriValidator
 import dev.tona.mobile.data.StoredSession
 import dev.tona.mobile.data.TonaClient
-import dev.tona.mobile.sync.OfflineWorkspaceStore
-import dev.tona.mobile.sync.PendingUpload
-import dev.tona.mobile.sync.UuidV7
+import dev.tona.mobile.sync.SyncEngine
 import dev.tona.mobile.ui.components.TonaAppIconTile
 import dev.tona.mobile.ui.theme.TonaAppTheme
 import dev.tona.mobile.ui.theme.TonaTheme
@@ -64,43 +66,52 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.util.Collections
 
 class ShareReceiverActivity : AppCompatActivity() {
-    private val unlockedState = mutableStateOf(true)
+    private val unlockedState = mutableStateOf(false)
     private val bioErrorState = mutableStateOf<String?>(null)
+    private val spooledFiles: MutableList<File> = Collections.synchronizedList(mutableListOf())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val store = SessionStore(this)
-        val offlineStore = OfflineWorkspaceStore(this)
-        val session = store.loadSession()
-        val requireBiometric = store.isBiometricEnabled()
-        unlockedState.value = savedInstanceState?.getBoolean(KEY_UNLOCKED, !requireBiometric) ?: !requireBiometric
+        val graph = TonaAppGraph.get(applicationContext)
+        val restoredUnlocked = savedInstanceState?.getBoolean(KEY_UNLOCKED, false) ?: false
 
         setContent {
+            var bootstrap by remember { mutableStateOf<SessionBootstrap?>(null) }
             var loadingItems by remember { mutableStateOf(true) }
             var items by remember { mutableStateOf<List<PendingShareItem>>(emptyList()) }
+
             LaunchedEffect(intent) {
                 loadingItems = true
+                val loadedBootstrap = graph.sessionStore.loadBootstrapAsync()
+                bootstrap = loadedBootstrap
+                unlockedState.value = if (loadedBootstrap.biometricEnabled) restoredUnlocked else true
                 items = withContext(Dispatchers.IO) { extractSharedItems(intent) }
                 loadingItems = false
             }
-            TonaAppTheme(themeMode = store.loadTheme(), language = store.loadLanguage()) {
-                if (!unlockedState.value) {
-                    ShareBiometricGate(
+
+            val currentBootstrap = bootstrap
+            TonaAppTheme(
+                themeMode = currentBootstrap?.themeMode ?: AppThemeMode.SYSTEM,
+                language = currentBootstrap?.language ?: AppLanguage.EN,
+            ) {
+                when {
+                    currentBootstrap == null -> ShareLoadingScreen()
+                    !unlockedState.value -> ShareBiometricGate(
                         errorText = bioErrorState.value,
                         onUnlock = ::promptBiometricUnlock,
                         onCancel = ::finish,
                     )
-                } else {
-                    ShareUploadScreen(
+                    else -> ShareUploadScreen(
                         loadingItems = loadingItems,
                         items = items,
-                        session = session,
-                        onQueueOffline = { pending ->
-                            withContext(Dispatchers.IO) { queueItemsOffline(offlineStore, pending) }
-                        },
+                        session = currentBootstrap.session,
+                        onQueueOffline = { pending -> queueItemsOffline(graph.syncEngine, pending) },
                         onClose = ::finish,
                     )
                 }
@@ -111,6 +122,20 @@ class ShareReceiverActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean(KEY_UNLOCKED, unlockedState.value)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        if (!isChangingConfigurations) {
+            val filesToDelete = synchronized(spooledFiles) {
+                val copy = spooledFiles.toList()
+                spooledFiles.clear()
+                copy
+            }
+            if (filesToDelete.isNotEmpty()) {
+                Thread { filesToDelete.forEach { runCatching { it.delete() } } }.start()
+            }
+        }
     }
 
     private fun promptBiometricUnlock() {
@@ -146,32 +171,22 @@ class ShareReceiverActivity : AppCompatActivity() {
         prompt.authenticate(info)
     }
 
-    private fun queueItemsOffline(offlineStore: OfflineWorkspaceStore, items: List<PendingShareItem>) {
-        var snapshot = offlineStore.load()
-        val added = items.mapNotNull { item ->
+    private suspend fun queueItemsOffline(syncEngine: SyncEngine, items: List<PendingShareItem>) {
+        for (item in items) {
             runCatching {
-                val now = System.currentTimeMillis()
-                val id = UuidV7.generate(now)
-                val rel = offlineStore.saveUploadBlob(id, item.bytes)
-                PendingUpload(
-                    id = id,
+                syncEngine.queueUploadFile(
                     filename = item.filename,
                     mimeType = item.mimeType,
-                    relativeFile = rel,
-                    sizeBytes = item.sizeBytes,
+                    sourceFile = item.spooledFile,
                     suggestedFolder = item.suggestedFolder,
-                    createdAtMs = now,
                 )
-            }.getOrNull()
-        }
-        if (added.isNotEmpty()) {
-            snapshot = snapshot.copy(pendingUploads = added + snapshot.pendingUploads)
-            offlineStore.save(snapshot)
+            }
         }
     }
 
     private fun extractSharedItems(intent: Intent?): List<PendingShareItem> {
         if (intent == null) return emptyList()
+        val spoolDir = File(cacheDir, SPOOL_DIR_NAME).apply { mkdirs() }
         val uris = mutableListOf<Uri>()
         when (intent.action) {
             Intent.ACTION_SEND -> {
@@ -181,14 +196,41 @@ class ShareReceiverActivity : AppCompatActivity() {
                     if (!plain.isNullOrBlank()) {
                         val bytes = plain.toByteArray(Charsets.UTF_8)
                         if (bytes.size.toLong() <= ShareUriValidator.MAX_SHARE_BYTES) {
-                            return listOf(PendingShareItem("shared-note.txt", "text/plain", bytes.size.toLong(), bytes))
+                            val file = createSpoolFile(spoolDir)
+                            val written = ShareUriValidator.copyBoundedToFile(
+                                ByteArrayInputStream(bytes),
+                                file,
+                                ShareUriValidator.MAX_SHARE_BYTES,
+                            ) ?: return emptyList()
+                            return listOf(PendingShareItem("shared-note.txt", "text/plain", written, file))
                         }
                     }
                 }
             }
-            Intent.ACTION_SEND_MULTIPLE -> uris.addAll(parcelableUriList(intent, Intent.EXTRA_STREAM))
+            Intent.ACTION_SEND_MULTIPLE -> uris.addAll(
+                parcelableUriList(intent, Intent.EXTRA_STREAM).take(ShareUriValidator.MAX_SHARE_ITEMS),
+            )
         }
-        return uris.mapNotNull { readUri(it, intent.type ?: "application/octet-stream") }
+        var remainingBudget = ShareUriValidator.MAX_AGGREGATE_SHARE_BYTES
+        val extracted = mutableListOf<PendingShareItem>()
+        for (uri in uris.take(ShareUriValidator.MAX_SHARE_ITEMS)) {
+            if (remainingBudget <= 0L) break
+            val perFileLimit = minOf(ShareUriValidator.MAX_SHARE_BYTES, remainingBudget)
+            val item = spoolUri(uri, intent.type ?: "application/octet-stream", spoolDir, perFileLimit) ?: continue
+            remainingBudget -= item.sizeBytes
+            extracted.add(item)
+        }
+        return extracted
+    }
+
+    private fun createSpoolFile(spoolDir: File): File {
+        val file = File.createTempFile("share-", ".bin", spoolDir)
+        file.setReadable(false, false)
+        file.setWritable(false, false)
+        file.setReadable(true, true)
+        file.setWritable(true, true)
+        spooledFiles.add(file)
+        return file
     }
 
     @Suppress("DEPRECATION")
@@ -207,16 +249,27 @@ class ShareReceiverActivity : AppCompatActivity() {
             intent.getParcelableArrayListExtra<Uri>(key).orEmpty()
         }
 
-    private fun readUri(uri: Uri, fallbackMime: String): PendingShareItem? {
+    private fun spoolUri(
+        uri: Uri,
+        fallbackMime: String,
+        spoolDir: File,
+        maxBytes: Long,
+    ): PendingShareItem? {
         if (!ShareUriValidator.isAllowedUri(uri.scheme, uri.authority, packageName)) {
             return null
         }
-        val bytes = runCatching {
-            contentResolver.openInputStream(uri)?.use { ShareUriValidator.readBoundedBytes(it) }
-        }.getOrNull() ?: return null
+        val target = createSpoolFile(spoolDir)
+        val written = runCatching {
+            contentResolver.openInputStream(uri)?.use { ShareUriValidator.copyBoundedToFile(it, target, maxBytes) }
+        }.getOrNull()
+        if (written == null) {
+            runCatching { target.delete() }
+            spooledFiles.remove(target)
+            return null
+        }
         val filename = queryDisplayName(uri) ?: "shared-document.pdf"
         val mime = contentResolver.getType(uri) ?: fallbackMime
-        return PendingShareItem(filename, mime, bytes.size.toLong(), bytes)
+        return PendingShareItem(filename, mime, written, target)
     }
 
     private fun queryDisplayName(uri: Uri): String? =
@@ -228,6 +281,17 @@ class ShareReceiverActivity : AppCompatActivity() {
 
     companion object {
         private const val KEY_UNLOCKED = "share_biometric_unlocked"
+        private const val SPOOL_DIR_NAME = "share_spool"
+    }
+}
+
+@Composable
+private fun ShareLoadingScreen() {
+    Box(
+        modifier = Modifier.fillMaxSize().background(TonaTheme.colors.sheet),
+        contentAlignment = Alignment.Center,
+    ) {
+        CircularProgressIndicator(color = TonaTheme.colors.accent)
     }
 }
 
@@ -331,16 +395,20 @@ private fun ShareUploadScreen(
                                 deviceToken = session.deviceToken,
                                 deviceId = session.deviceId,
                             )
-                            val res = runCatching { items.forEach { client.uploadDocument(it.filename, it.bytes) } }
+                            val outcome = ShareBatchUploader.uploadWithOfflineFallback(
+                                items = items,
+                                uploadItem = { item -> client.uploadDocumentFile(item.filename, item.spooledFile) },
+                                queueOffline = onQueueOffline,
+                            )
                             uploading = false
-                            res.onSuccess {
-                                onClose()
-                            }.onFailure {
-                                onQueueOffline(items)
-                                closing = true
-                                statusText = queuedMsg
-                                delay(1_200L)
-                                onClose()
+                            when (outcome) {
+                                ShareBatchResult.AllUploaded -> onClose()
+                                is ShareBatchResult.QueuedRemainder -> {
+                                    closing = true
+                                    statusText = queuedMsg
+                                    delay(1_200L)
+                                    onClose()
+                                }
                             }
                         }
                     }

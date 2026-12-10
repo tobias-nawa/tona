@@ -4,10 +4,11 @@
 package dev.tona.mobile.sync
 
 import android.content.Context
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.OutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.PosixFilePermission
@@ -15,7 +16,7 @@ import java.nio.file.attribute.PosixFilePermission
 /**
  * Atomic persistent local workspace store in app-private internal storage (`filesDir/tona_offline/`).
  *
- * Enforces owner-only (`0700` dir / `0600` file) permissions and atomic temp-file + fsync + rename writes.
+ * Enforces owner-only (`0700` dir / `0600` file) permissions and atomic unique temp-file + fsync + rename writes.
  */
 class OfflineWorkspaceStore(private val baseDir: File) {
     constructor(context: Context) : this(File(context.applicationContext.filesDir, STORE_DIR_NAME))
@@ -44,20 +45,42 @@ class OfflineWorkspaceStore(private val baseDir: File) {
     fun save(snapshot: WorkspaceSnapshot) = synchronized(lock) {
         ensureDirectories()
         val encoded = json.encodeToString(WorkspaceSnapshot.serializer(), snapshot)
-        writeAtomically(snapshotFile, encoded.toByteArray(Charsets.UTF_8))
+        writeAtomically(snapshotFile) { out ->
+            out.write(encoded.toByteArray(Charsets.UTF_8))
+        }
     }
 
     fun saveUploadBlob(id: String, bytes: ByteArray): String = synchronized(lock) {
         require(bytes.size.toLong() <= MAX_UPLOAD_BLOB_BYTES) {
             "Upload exceeds maximum offline queue size of 50 MiB."
         }
-        val safeId = sanitizeId(id)
-        ensureDirectories()
-        val relative = "$UPLOADS_DIR/$safeId.bin"
-        val target = resolveUploadFile(relative)
-            ?: throw IllegalArgumentException("Invalid upload path.")
-        writeAtomically(target, bytes)
-        relative
+        val targetInfo = prepareUploadTarget(id)
+        writeAtomically(targetInfo.second) { out -> out.write(bytes) }
+        targetInfo.first
+    }
+
+    fun saveUploadBlobFromFile(id: String, sourceFile: File): String = synchronized(lock) {
+        require(sourceFile.isFile) { "Source upload file does not exist." }
+        require(sourceFile.length() <= MAX_UPLOAD_BLOB_BYTES) {
+            "Upload exceeds maximum offline queue size of 50 MiB."
+        }
+        val targetInfo = prepareUploadTarget(id)
+        writeAtomically(targetInfo.second) { out ->
+            val buf = ByteArray(COPY_BUFFER_BYTES)
+            var total = 0L
+            FileInputStream(sourceFile).use { input ->
+                while (true) {
+                    val read = input.read(buf)
+                    if (read <= 0) break
+                    total += read.toLong()
+                    require(total <= MAX_UPLOAD_BLOB_BYTES) {
+                        "Upload exceeds maximum offline queue size of 50 MiB."
+                    }
+                    out.write(buf, 0, read)
+                }
+            }
+        }
+        targetInfo.first
     }
 
     fun readUploadBlob(relativeFile: String): ByteArray? = synchronized(lock) {
@@ -80,6 +103,15 @@ class OfflineWorkspaceStore(private val baseDir: File) {
         ensureDirectories()
     }
 
+    private fun prepareUploadTarget(id: String): Pair<String, File> {
+        val safeId = sanitizeId(id)
+        ensureDirectories()
+        val relative = "$UPLOADS_DIR/$safeId.bin"
+        val target = resolveUploadFile(relative)
+            ?: throw IllegalArgumentException("Invalid upload path.")
+        return relative to target
+    }
+
     private fun resolveUploadFile(relativeFile: String): File? {
         if (relativeFile.isBlank() || relativeFile.contains("..")) return null
         val canonicalUploads = uploadsDir.canonicalFile
@@ -95,29 +127,44 @@ class OfflineWorkspaceStore(private val baseDir: File) {
         applyOwnerOnlyPermissions(uploadsDir, isDirectory = true)
     }
 
-    private fun writeAtomically(target: File, data: ByteArray) {
+    private fun writeAtomically(target: File, writer: (OutputStream) -> Unit) {
         val parent = target.parentFile ?: baseDir
         if (!parent.exists()) parent.mkdirs()
-        val temp = File(parent, "${target.name}.tmp")
-        FileOutputStream(temp).use { fos ->
-            fos.write(data)
-            fos.flush()
-            runCatching { fos.fd.sync() }
+        val prefix = if (target.name == SNAPSHOT_FILE) {
+            "workspace"
+        } else {
+            target.nameWithoutExtension.filter { it.isLetterOrDigit() || it == '-' || it == '_' }
+                .take(24)
+                .padEnd(3, '_')
         }
-        applyOwnerOnlyPermissions(temp, isDirectory = false)
+        val temp = File.createTempFile(prefix, ".tmp", parent)
+        var moved = false
         try {
-            Files.move(
-                temp.toPath(),
-                target.toPath(),
-                StandardCopyOption.REPLACE_EXISTING,
-                StandardCopyOption.ATOMIC_MOVE,
-            )
-        } catch (_: Exception) {
-            if (!temp.renameTo(target)) {
-                Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            FileOutputStream(temp).use { fos ->
+                writer(fos)
+                fos.flush()
+                runCatching { fos.fd.sync() }
+            }
+            applyOwnerOnlyPermissions(temp, isDirectory = false)
+            try {
+                Files.move(
+                    temp.toPath(),
+                    target.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE,
+                )
+            } catch (_: Exception) {
+                if (!temp.renameTo(target)) {
+                    Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                }
+            }
+            moved = true
+            applyOwnerOnlyPermissions(target, isDirectory = false)
+        } finally {
+            if (!moved && temp.exists()) {
+                runCatching { temp.delete() }
             }
         }
-        applyOwnerOnlyPermissions(target, isDirectory = false)
     }
 
     private fun applyOwnerOnlyPermissions(file: File, isDirectory: Boolean) {
@@ -155,6 +202,7 @@ class OfflineWorkspaceStore(private val baseDir: File) {
         private const val STORE_DIR_NAME = "tona_offline"
         private const val SNAPSHOT_FILE = "workspace.json"
         private const val UPLOADS_DIR = "uploads"
+        private const val COPY_BUFFER_BYTES = 16 * 1024
         const val MAX_UPLOAD_BLOB_BYTES = 50L * 1024L * 1024L
     }
 }
