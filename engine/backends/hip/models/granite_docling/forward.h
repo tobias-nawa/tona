@@ -14,6 +14,7 @@
 
 #include "backends/hip/kernels/matvec/matvec.h"
 #include "backends/hip/models/granite_docling/plan.h"
+#include "backends/hip/platform/hip_raii.h"
 #include "core/image_rows.h"
 #include "models/granite_docling/granite_docling.h"
 
@@ -102,7 +103,7 @@ private:
     int64_t max_ctx_ = 0;
     int64_t pos_ = 0;
     size_t vram_bytes_ = 0;
-    hipStream_t st_ = nullptr;
+    HipStream st_;
     int prefill_chunk_ = 1024;
     int attn_splits_ = 32;
     bool fp8_on_ = false;
@@ -112,30 +113,30 @@ private:
     size_t w8_bytes_ = 0;
     const backend::ImageRows* image_rows_ = nullptr;
 
-    uint8_t* w_arena_ = nullptr;
+    HipDevPtr<uint8_t> w_arena_;
     const float* out_norm_ = nullptr;
     WeightView lm_head_{};
     std::vector<LayerWeights> layers_;
-    double* inv_freq_dev_ = nullptr;
+    HipDevPtr<double> inv_freq_dev_;
 
     // FP16 KV caches: [n_layer][max_ctx * n_kv * hd] each for K and V
-    _Float16* kv_buf_ = nullptr;
+    HipDevPtr<_Float16> kv_buf_;
     std::vector<_Float16*> kc_, vc_;
 
     // Scratch buffers (sized for prefill_chunk_)
-    float *x_ = nullptr, *xn_ = nullptr, *q_ = nullptr, *k_ = nullptr, *v_ = nullptr;
-    float *attn_o_ = nullptr, *g_ = nullptr, *u_ = nullptr, *act_ = nullptr, *logits_ = nullptr;
-    float *part_o_ = nullptr, *part_m_ = nullptr, *part_s_ = nullptr;
-    _Float16* x16_ = nullptr;
-    uint8_t *x8_ = nullptr, *w8_ = nullptr;
-    float *sx_ = nullptr, *sw_ = nullptr;
-    int8_t* xq_buf_ = nullptr;
-    Q8Meta* xq_meta_ = nullptr;
-    int64_t* pos_dev_ = nullptr;
-    float* host_emb_pin_ = nullptr;
-    int64_t* host_pos_pin_ = nullptr;
-    float* host_logits_pin_ = nullptr;
-    hipGraphExec_t decode_graph_ = nullptr;
+    HipDevPtr<float> x_, xn_, q_, k_, v_;
+    HipDevPtr<float> attn_o_, g_, u_, act_, logits_;
+    HipDevPtr<float> part_o_, part_m_, part_s_;
+    HipDevPtr<_Float16> x16_;
+    HipDevPtr<uint8_t> x8_, w8_;
+    HipDevPtr<float> sx_, sw_;
+    HipDevPtr<int8_t> xq_buf_;
+    HipDevPtr<Q8Meta> xq_meta_;
+    HipDevPtr<int64_t> pos_dev_;
+    HipHostPtr<float> host_emb_pin_;
+    HipHostPtr<int64_t> host_pos_pin_;
+    HipHostPtr<float> host_logits_pin_;
+    HipGraphExec decode_graph_;
     std::vector<float> host_emb_;
     std::unique_ptr<VisionForward> vision_;
 };

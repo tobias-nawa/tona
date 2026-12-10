@@ -1,0 +1,270 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+// Host unit tests for CUDA layer-by-layer dynamic KV reallocation and shrink-before-alloc (no CUDA SDK required).
+#include <algorithm>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
+#include "backends/cuda/kv_realloc.h"
+#include "testing/test_support.h"
+
+namespace {
+
+using tona::cuda::grow_kv_layers;
+using tona::cuda::KvGrowSpec;
+using tona::cuda::KvShrinkSpec;
+using tona::cuda::shrink_kv_layers;
+
+struct MemTracker {
+    size_t live = 0;
+    size_t peak = 0;
+    size_t min_live = SIZE_MAX;
+    size_t alloc_count = 0;
+    size_t fail_on_alloc = 0;  // 1-based allocation index to throw OOM, 0 = never
+    size_t copy_sync_calls = 0;
+    bool saw_zero_before_alloc = false;
+
+    void reset_stats() {
+        peak = live;
+        min_live = live;
+        alloc_count = 0;
+        fail_on_alloc = 0;
+        copy_sync_calls = 0;
+        saw_zero_before_alloc = false;
+    }
+};
+
+class FakeDevBuf {
+public:
+    FakeDevBuf() = default;
+    FakeDevBuf(MemTracker* tr, size_t n) : tr_(tr) {
+        if (tr_) {
+            ++tr_->alloc_count;
+            if (tr_->live == 0) tr_->saw_zero_before_alloc = true;
+            if (tr_->fail_on_alloc != 0 && tr_->alloc_count == tr_->fail_on_alloc)
+                throw std::runtime_error("CUDA cudaMalloc: out of memory");
+            data_.assign(n, 0);
+            tr_->live += n;
+            tr_->peak = std::max(tr_->peak, tr_->live);
+            tr_->min_live = std::min(tr_->min_live, tr_->live);
+        }
+    }
+    ~FakeDevBuf() { reset(); }
+    FakeDevBuf(const FakeDevBuf&) = delete;
+    FakeDevBuf& operator=(const FakeDevBuf&) = delete;
+    FakeDevBuf(FakeDevBuf&& o) noexcept : tr_(std::exchange(o.tr_, nullptr)), data_(std::move(o.data_)) {}
+    FakeDevBuf& operator=(FakeDevBuf&& o) noexcept {
+        if (this != &o) {
+            reset();
+            tr_ = std::exchange(o.tr_, nullptr);
+            data_ = std::move(o.data_);
+        }
+        return *this;
+    }
+
+    void reset() {
+        if (tr_ && !data_.empty()) {
+            tr_->live -= data_.size();
+            tr_->min_live = std::min(tr_->min_live, tr_->live);
+        }
+        data_.clear();
+        tr_ = nullptr;
+    }
+    uint8_t* raw() { return data_.empty() ? nullptr : data_.data(); }
+    const uint8_t* raw() const { return data_.empty() ? nullptr : data_.data(); }
+    size_t bytes() const { return data_.size(); }
+
+private:
+    MemTracker* tr_ = nullptr;
+    std::vector<uint8_t> data_;
+};
+
+void fill_pattern(FakeDevBuf& b, uint8_t seed) {
+    for (size_t i = 0; i < b.bytes(); ++i) b.raw()[i] = static_cast<uint8_t>((seed + i) & 0xFFu);
+}
+
+bool check_pattern(const FakeDevBuf& b, size_t n, uint8_t seed) {
+    if (b.bytes() < n || !b.raw()) return false;
+    for (size_t i = 0; i < n; ++i) {
+        if (b.raw()[i] != static_cast<uint8_t>((seed + i) & 0xFFu)) return false;
+    }
+    return true;
+}
+
+void init_layers(MemTracker& tr, size_t n_layers, size_t init_bytes, std::vector<FakeDevBuf>& kv_k,
+                 std::vector<FakeDevBuf>& kv_v) {
+    kv_k.clear();
+    kv_v.clear();
+    for (size_t i = 0; i < n_layers; ++i) {
+        kv_k.emplace_back(&tr, init_bytes);
+        kv_v.emplace_back(&tr, init_bytes);
+        fill_pattern(kv_k[i], static_cast<uint8_t>(10 + i));
+        fill_pattern(kv_v[i], static_cast<uint8_t>(110 + i));
+    }
+}
+
+void test_grow_layer_by_layer_bounds_peak_vram() {
+    constexpr size_t kLayers = 10;
+    constexpr size_t kRow = 4;
+    constexpr int64_t kOldCap = 16;
+    constexpr int64_t kNewCap = 32;
+    constexpr size_t kOldBytes = kOldCap * kRow;
+    constexpr size_t kNewBytes = kNewCap * kRow;
+    constexpr size_t kCopyBytes = 10 * kRow;
+
+    MemTracker tr;
+    std::vector<FakeDevBuf> kv_k, kv_v;
+    init_layers(tr, kLayers, kOldBytes, kv_k, kv_v);
+    int64_t kv_cap = kOldCap;
+    tr.reset_stats();
+
+    auto alloc_fn = [&](size_t bytes) { return FakeDevBuf(&tr, bytes); };
+    auto copy_fn = [&](FakeDevBuf& dst, const FakeDevBuf& src, size_t bytes, bool) {
+        std::memcpy(dst.raw(), src.raw(), bytes);
+        ++tr.copy_sync_calls;
+    };
+
+    grow_kv_layers(kv_k, kv_v, kv_cap, KvGrowSpec{kLayers, kNewCap, kNewBytes, kCopyBytes}, alloc_fn, copy_fn);
+
+    EXPECT(kv_cap == kNewCap);
+    EXPECT(tr.copy_sync_calls == 2 * kLayers);
+    // Peak occurs while the last half-layer (V of layer 9) coexists with its old buffer: 2*L*new + 1*old.
+    const size_t expected_peak = 2 * kLayers * kNewBytes + kOldBytes;
+    const size_t naive_2x_peak = 2 * kLayers * (kOldBytes + kNewBytes);
+    EXPECT(tr.peak == expected_peak);
+    EXPECT(tr.peak < naive_2x_peak);
+    EXPECT(tr.live == 2 * kLayers * kNewBytes);
+    for (size_t i = 0; i < kLayers; ++i) {
+        EXPECT(kv_k[i].bytes() == kNewBytes && kv_v[i].bytes() == kNewBytes);
+        EXPECT(check_pattern(kv_k[i], kCopyBytes, static_cast<uint8_t>(10 + i)));
+        EXPECT(check_pattern(kv_v[i], kCopyBytes, static_cast<uint8_t>(110 + i)));
+    }
+}
+
+void test_grow_partial_oom_keeps_consistent_state_and_allows_retry_or_shrink() {
+    constexpr size_t kLayers = 6;
+    constexpr size_t kOldBytes = 64;
+    constexpr size_t kNewBytes = 128;
+    constexpr size_t kCopyBytes = 40;
+
+    MemTracker tr;
+    std::vector<FakeDevBuf> kv_k, kv_v;
+    init_layers(tr, kLayers, kOldBytes, kv_k, kv_v);
+    int64_t kv_cap = 16;
+    tr.reset_stats();
+    // Fail on layer 3 V (after 3 full layers = 6 allocs + layer 3 K = 7th alloc, so 8th alloc fails).
+    tr.fail_on_alloc = 8;
+
+    auto alloc_fn = [&](size_t bytes) { return FakeDevBuf(&tr, bytes); };
+    auto copy_fn = [&](FakeDevBuf& dst, const FakeDevBuf& src, size_t bytes, bool) {
+        std::memcpy(dst.raw(), src.raw(), bytes);
+        ++tr.copy_sync_calls;
+    };
+
+    bool threw = false;
+    try {
+        grow_kv_layers(kv_k, kv_v, kv_cap, KvGrowSpec{kLayers, 32, kNewBytes, kCopyBytes}, alloc_fn, copy_fn);
+    } catch (const std::runtime_error&) {
+        threw = true;
+    }
+    EXPECT(threw);
+    EXPECT(kv_cap == 16);
+    // 7 buffers grew to kNewBytes, 5 remain at kOldBytes; zero leaked bytes.
+    EXPECT(tr.live == 7 * kNewBytes + 5 * kOldBytes);
+    for (size_t i = 0; i < kLayers; ++i) {
+        EXPECT(check_pattern(kv_k[i], kCopyBytes, static_cast<uint8_t>(10 + i)));
+        EXPECT(check_pattern(kv_v[i], kCopyBytes, static_cast<uint8_t>(110 + i)));
+    }
+
+    // Retrying finishes only the remaining 5 buffers without reallocating the 7 already grown.
+    tr.reset_stats();
+    grow_kv_layers(kv_k, kv_v, kv_cap, KvGrowSpec{kLayers, 32, kNewBytes, kCopyBytes}, alloc_fn, copy_fn);
+    EXPECT(kv_cap == 32);
+    EXPECT(tr.alloc_count == 5);
+    EXPECT(tr.live == 2 * kLayers * kNewBytes);
+    for (size_t i = 0; i < kLayers; ++i) {
+        EXPECT(check_pattern(kv_k[i], kCopyBytes, static_cast<uint8_t>(10 + i)));
+        EXPECT(check_pattern(kv_v[i], kCopyBytes, static_cast<uint8_t>(110 + i)));
+    }
+
+    // Another partial grow at cap == init_cap followed by shrink must still reclaim partially grown layers.
+    tr.reset_stats();
+    tr.fail_on_alloc = 4;
+    threw = false;
+    try {
+        grow_kv_layers(kv_k, kv_v, kv_cap, KvGrowSpec{kLayers, 64, 256, kCopyBytes}, alloc_fn, copy_fn);
+    } catch (const std::runtime_error&) {
+        threw = true;
+    }
+    EXPECT(threw && kv_cap == 32);
+    tr.reset_stats();
+    EXPECT(shrink_kv_layers(kv_k, kv_v, kv_cap, KvShrinkSpec{32, kNewBytes}, alloc_fn));
+    EXPECT(kv_cap == 32);
+    EXPECT(tr.live == 2 * kLayers * kNewBytes);
+}
+
+void test_shrink_frees_before_alloc_and_handles_oom() {
+    constexpr size_t kLayers = 8;
+    constexpr size_t kInitBytes = 64;
+    constexpr size_t kBigBytes = 256;
+
+    MemTracker tr;
+    std::vector<FakeDevBuf> kv_k, kv_v;
+    init_layers(tr, kLayers, kBigBytes, kv_k, kv_v);
+    int64_t kv_cap = 64;
+    tr.reset_stats();
+
+    auto alloc_fn = [&](size_t bytes) { return FakeDevBuf(&tr, bytes); };
+    EXPECT(shrink_kv_layers(kv_k, kv_v, kv_cap, KvShrinkSpec{16, kInitBytes}, alloc_fn));
+    EXPECT(kv_cap == 16);
+    EXPECT(tr.saw_zero_before_alloc);
+    EXPECT(tr.min_live == 0);
+    // Peak never exceeds the pre-shrink size (no old + new coexistence).
+    EXPECT(tr.peak == 2 * kLayers * kBigBytes);
+    EXPECT(tr.live == 2 * kLayers * kInitBytes);
+
+    // Calling shrink again when already at init_cap and uniform sizes is a no-op.
+    tr.reset_stats();
+    EXPECT(!shrink_kv_layers(kv_k, kv_v, kv_cap, KvShrinkSpec{16, kInitBytes}, alloc_fn));
+    EXPECT(tr.alloc_count == 0);
+
+    // Partial OOM during shrink leaves kv_cap == 0 with zero leaks, and a subsequent grow recovers cleanly.
+    init_layers(tr, kLayers, kBigBytes, kv_k, kv_v);
+    kv_cap = 64;
+    tr.reset_stats();
+    tr.fail_on_alloc = 5;
+    bool threw = false;
+    try {
+        (void)shrink_kv_layers(kv_k, kv_v, kv_cap, KvShrinkSpec{16, kInitBytes}, alloc_fn);
+    } catch (const std::runtime_error&) {
+        threw = true;
+    }
+    EXPECT(threw);
+    EXPECT(kv_cap == 0);
+    EXPECT(tr.live == 4 * kInitBytes);
+
+    tr.reset_stats();
+    auto noop_copy = [&](FakeDevBuf&, const FakeDevBuf&, size_t, bool) { ++tr.copy_sync_calls; };
+    grow_kv_layers(kv_k, kv_v, kv_cap, KvGrowSpec{kLayers, 16, kInitBytes, 0}, alloc_fn, noop_copy);
+    EXPECT(kv_cap == 16);
+    EXPECT(tr.alloc_count == 2 * kLayers - 4);
+    EXPECT(tr.live == 2 * kLayers * kInitBytes);
+}
+
+}  // namespace
+
+int main() {
+    try {
+        test_grow_layer_by_layer_bounds_peak_vram();
+        test_grow_partial_oom_keeps_consistent_state_and_allows_retry_or_shrink();
+        test_shrink_frees_before_alloc_and_handles_oom();
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "cuda_kv_realloc: unexpected exception: %s\n", e.what());
+        return 1;
+    }
+    return tona::test::finish("cuda_kv_realloc");
+}

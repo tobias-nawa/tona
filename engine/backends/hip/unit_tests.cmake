@@ -38,3 +38,4 @@ tona_unit_test(prompt_list SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_prompt_l
 tona_unit_test(kolibri_ops SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_kolibri_ops.cpp LIBS tona_cpu)
 tona_unit_test(granite_docling_hip_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_granite_docling_hip_plan.cpp
     LIBS tona_model)
+tona_unit_test(hip_scoped_handle SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_hip_scoped_handle.cpp)

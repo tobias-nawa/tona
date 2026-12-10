@@ -12,6 +12,7 @@ namespace {
 
 using tona::metal::PassSplitGuard;
 using tona::metal::ScopedBufT;
+using tona::metal::ScopedFdT;
 
 struct FakeBuf {
     int id = 0;
@@ -86,10 +87,60 @@ void test_scoped_buf_release_move_and_unwind() {
     EXPECT(dev.released.size() == 2);
 }
 
+struct FakeFdCloser {
+    std::vector<int>* closed = nullptr;
+    void operator()(int fd) const noexcept {
+        if (closed) closed->push_back(fd);
+    }
+};
+
+void test_scoped_fd_move_reset_and_partial_open_unwind() {
+    std::vector<int> closed;
+    FakeFdCloser closer{&closed};
+    using FakeFd = ScopedFdT<FakeFdCloser>;
+
+    {
+        FakeFd invalid(-1, closer);
+        EXPECT(!invalid && invalid.get() == -1);
+        FakeFd a(10, closer);
+        EXPECT(static_cast<bool>(a) && a.get() == 10);
+        FakeFd b(std::move(a));
+        EXPECT(b.get() == 10);
+        EXPECT(closed.empty());
+        FakeFd c(11, closer);
+        b = std::move(c);
+        EXPECT(closed.size() == 1 && closed[0] == 10);
+        b.reset();
+        EXPECT(closed.size() == 2 && closed[1] == 11);
+        b.reset();  // double reset is a no-op
+        EXPECT(closed.size() == 2);
+    }
+    // Moved-from a and c must not double-close on scope exit.
+    EXPECT(closed.size() == 2);
+
+    // Simulate Arena::Arena opening 4 shard FDs where shard 2 throws: shards 0 and 1 must be closed on unwind.
+    closed.clear();
+    bool caught = false;
+    try {
+        std::vector<FakeFd> fds;
+        fds.reserve(4);
+        for (int shard = 0; shard < 4; ++shard) {
+            if (shard == 2) throw std::runtime_error("Metal arena: cannot open shard 2");
+            fds.emplace_back(100 + shard, closer);
+        }
+    } catch (const std::runtime_error&) {
+        caught = true;
+    }
+    EXPECT(caught);
+    EXPECT(closed.size() == 2);
+    EXPECT(closed[0] == 100 && closed[1] == 101);
+}
+
 }  // namespace
 
 int main() {
     test_pass_split_guard_normal_and_exception();
     test_scoped_buf_release_move_and_unwind();
+    test_scoped_fd_move_reset_and_partial_open_unwind();
     return tona::test::finish("metal_guards");
 }

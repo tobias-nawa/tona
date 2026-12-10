@@ -142,14 +142,24 @@ void Runner::invalidate_slot_graphs(int slot_idx) {
 }
 
 bool Runner::ensure_kv_capacity(int slot_idx, int64_t needed_pos) {
-    if (!ensure_seq_kv(slots_[slot_idx], layout_, needed_pos, max_ctx_, stream_.get())) return false;
+    try {
+        if (!ensure_seq_kv(slots_[slot_idx], layout_, needed_pos, max_ctx_, stream_.get())) return false;
+    } catch (...) {
+        invalidate_slot_graphs(slot_idx);
+        throw;
+    }
     invalidate_slot_graphs(slot_idx);
     return true;
 }
 
 void Runner::reset() {
     clear_seq(slots_[cur_slot_], stream_.get());
-    if (shrink_seq_kv(slots_[cur_slot_], layout_, max_ctx_, stream_.get())) invalidate_slot_graphs(cur_slot_);
+    try {
+        if (shrink_seq_kv(slots_[cur_slot_], layout_, max_ctx_, stream_.get())) invalidate_slot_graphs(cur_slot_);
+    } catch (...) {
+        invalidate_slot_graphs(cur_slot_);
+        throw;
+    }
     fw_nb_[cur_slot_] = 0;
     if (mtp_) mtp_->on_reset(cur_slot_, stream_.get());
     stream_.sync();

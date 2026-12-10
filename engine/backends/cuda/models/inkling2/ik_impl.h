@@ -3,6 +3,7 @@
 // Internal state of IkForward (ik_forward.cu, ik_visit.cu): weights on the device, the state of every visit slot, the
 // block list of the depth attention and the scratch vectors of one token.
 #pragma once
+#include <array>
 #include <map>
 #include <string>
 #include <unordered_map>
@@ -97,7 +98,9 @@ struct IkForward::Impl {
     const float* w32(const TensorInfo& t);          // a small tensor as F32, uploaded once
     const __nv_bfloat16* w16(const TensorInfo& t);  // exact BF16 when lossless (half the bytes), else null
     const IkFp8Mat* fp8_mat(const TensorInfo& t);   // persistent E4M3 weight cache on sm_89+ (wide prefill)
-    int stream_slot(cudaStream_t s) const { return s == side[0] ? 1 : s == side[1] ? 2 : s == side[2] ? 3 : 0; }
+    int stream_slot(cudaStream_t s) const {
+        return s == side_streams[0].get() ? 1 : s == side_streams[1].get() ? 2 : s == side_streams[2].get() ? 3 : 0;
+    }
     // Scratch vector of n floats under a name, allocated on first use
     float* sc(const char* name, size_t n);
 
@@ -136,7 +139,7 @@ struct IkForward::Impl {
     void gemm_dense(const TensorInfo& w, IkQuantX& q, int vec, float* y);
     void group_experts(const int* ids, int n_pairs);
     void launch_experts(uint32_t type, const kern::MatvecArgs& a, const __half* xh);
-    void launch_pass(cudaGraphExec_t* exec);
+    void launch_pass(CudaGraphExec* exec);
     void fetch_logits(int n_log, float* out);
     void upload_inputs(const int32_t* tokens, int n);
     // State (ik_state.cu)
@@ -144,8 +147,8 @@ struct IkForward::Impl {
     std::vector<DevBuf*> hist_bufs();
     std::vector<IkSlot*> global_slots();
     void forward_body();  // the visits and the head up to the logits on the device
-    void capture_graph(cudaGraphExec_t& exec);
-    cudaGraphExec_t* graph_for(int n, int n_log);
+    void capture_graph(CudaGraphExec& exec);
+    CudaGraphExec* graph_for(int n, int n_log);
 
     // One visit
     void run_visit(const Inkling2Visit& v);
@@ -182,16 +185,19 @@ struct IkForward::Impl {
     std::vector<IkSlot> slots;
     std::vector<DevBuf> blocks, bank;  // the residual block states and the bank of the loop messages
     int n_blocks = 0, n_bank = 0, prelude_blocks = 0;
-    // One stream for everything; once the first token has allocated every buffer, a token is one replayed graph (the
-    // position is read from the device, TONA_IK_GRAPH_OFF=1 turns it off)
-    cudaStream_t st = nullptr, side[3] = {};
-    cudaEvent_t ev_fork = nullptr, ev_join[3] = {};
-    void fork();                                  // the side streams start after the work queued on st so far
-    void join(int k);                             // st waits for the work queued on side stream k
-    std::map<int, cudaGraphExec_t> graph_narrow;  // narrow passes (n <= 8), keyed by n * 16 + n_log
-    std::map<int, cudaGraphExec_t> graph_wide;    // a chunk of a size on the list (0 logits), by tokens
-    int max_pass;                                 // the widest pass: sizes buffers and the ring of the local layers
-    int wddm_flush_stride = 0;                    // >0 under WDDM watchdog: flush stream every N visits on wide pass
+    // One main stream plus three side streams for K/V/gate; once the first token has allocated every buffer, a token
+    // is one replayed graph (the position is read from the device, TONA_IK_GRAPH_OFF=1 turns it off).
+    CudaStream main_stream;
+    std::array<CudaStream, 3> side_streams;
+    CudaEvent ev_fork;
+    std::array<CudaEvent, 3> ev_join;
+    cudaStream_t st = nullptr;  // active non-owning stream (main_stream or a side stream during fork/join)
+    void fork();                // the side streams start after the work queued on st so far
+    void join(int k);           // st waits for the work queued on side stream k
+    std::map<int, CudaGraphExec> graph_narrow;  // narrow passes (n <= 8), keyed by n * 16 + n_log
+    std::map<int, CudaGraphExec> graph_wide;    // a chunk of a size on the list (0 logits), by tokens
+    int max_pass;                               // the widest pass: sizes buffers and the ring of the local layers
+    int wddm_flush_stride = 0;                  // >0 under WDDM watchdog: flush stream every N visits on wide pass
     bool use_graph = true, warmed = false, capturing = false;
     bool wide_pass = false;  // the pass in flight has more than 8 tokens: GEMMs on F16 activations
     DevBuf pos_dev, saved, hist_mark;

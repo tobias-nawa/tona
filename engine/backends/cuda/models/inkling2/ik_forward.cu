@@ -24,14 +24,11 @@ IkForward::Impl::Impl(const Inkling2LoopModel& model, int64_t max_ctx_, int max_
       max_ctx(max_ctx_),
       vram_experts(vram_experts_),
       vram_experts_by_layer(std::move(by_layer)),
+      main_stream(cudaStreamDefault),
+      side_streams{CudaStream{cudaStreamDefault}, CudaStream{cudaStreamDefault}, CudaStream{cudaStreamDefault}},
+      st(main_stream.get()),
       max_pass(max_pass_),
       wddm_flush_stride(std::max(0, wddm_flush_stride_)) {
-    cuda_check(cudaStreamCreate(&st), "stream");
-    cuda_check(cudaEventCreateWithFlags(&ev_fork, cudaEventDisableTiming), "event");
-    for (int k = 0; k < 3; ++k) {
-        cuda_check(cudaStreamCreate(&side[k]), "stream");
-        cuda_check(cudaEventCreateWithFlags(&ev_join[k], cudaEventDisableTiming), "event");
-    }
     pos_dev.alloc(8);
     row_part_buf.alloc(4 * kIkRowPartFloats * sizeof(float));
     use_graph = !env::flag("TONA_IK_GRAPH_OFF");
@@ -71,25 +68,16 @@ float* IkForward::Impl::row_part(cudaStream_t s) {
 }
 
 void IkForward::Impl::fork() {
-    cuda_check(cudaEventRecord(ev_fork, st), "fork");
-    for (cudaStream_t s : side) cuda_check(cudaStreamWaitEvent(s, ev_fork, 0), "fork");
+    cuda_check(cudaEventRecord(ev_fork.get(), st), "fork");
+    for (const CudaStream& s : side_streams) cuda_check(cudaStreamWaitEvent(s.get(), ev_fork.get(), 0), "fork");
 }
 
 void IkForward::Impl::join(int k) {
-    cuda_check(cudaEventRecord(ev_join[k], side[k]), "join");
-    cuda_check(cudaStreamWaitEvent(st, ev_join[k], 0), "join");
+    cuda_check(cudaEventRecord(ev_join[k].get(), side_streams[k].get()), "join");
+    cuda_check(cudaStreamWaitEvent(st, ev_join[k].get(), 0), "join");
 }
 
-IkForward::Impl::~Impl() {
-    for (int k = 0; k < 3; ++k) {
-        if (side[k]) cudaStreamDestroy(side[k]);
-        if (ev_join[k]) cudaEventDestroy(ev_join[k]);
-    }
-    if (ev_fork) cudaEventDestroy(ev_fork);
-    for (auto& g : graph_narrow) cudaGraphExecDestroy(g.second);
-    for (auto& g : graph_wide) cudaGraphExecDestroy(g.second);
-    if (st) cudaStreamDestroy(st);
-}
+IkForward::Impl::~Impl() = default;
 
 // Impl::reset() lives in ik_state.cu alongside state_bufs().
 
@@ -378,7 +366,7 @@ void IkForward::Impl::forward_body() {
 }
 
 // The whole token as one graph: the launches are the same every token, only the data differs
-void IkForward::Impl::capture_graph(cudaGraphExec_t& exec) {
+void IkForward::Impl::capture_graph(CudaGraphExec& exec) {
     IkCapGuard guard{st, prof, capturing};
     cuda_check(cudaStreamBeginCapture(st, cudaStreamCaptureModeThreadLocal), "capture");
     guard.active = capturing = true;
@@ -392,7 +380,9 @@ void IkForward::Impl::capture_graph(cudaGraphExec_t& exec) {
         cudaGraphGetNodes(guard.g, nullptr, &nodes);
         std::fprintf(stderr, "ik graph: %zu nodes per token\n", nodes);
     }
-    cuda_check(cudaGraphInstantiate(&exec, guard.g, 0), "graph instantiate");
+    cudaGraphExec_t raw = nullptr;
+    cuda_check(cudaGraphInstantiate(&raw, guard.g, 0), "graph instantiate");
+    exec.set(raw);
 }
 
 // The embedding rows are a host lookup (the table stays in RAM) and the log-length temperatures a host formula; both go
@@ -420,11 +410,11 @@ void IkForward::Impl::upload_inputs(const int32_t* tokens, int n) {
 }
 
 // The graph of the one-token pass when it can run, else the launches one by one
-void IkForward::Impl::launch_pass(cudaGraphExec_t* exec) {
+void IkForward::Impl::launch_pass(CudaGraphExec* exec) {
     prof.begin_step();
     if (use_graph && warmed && exec && !*exec) capture_graph(*exec);
     if (exec && *exec)
-        cuda_check(cudaGraphLaunch(*exec, st), "graph launch");
+        cuda_check(cudaGraphLaunch(exec->get(), st), "graph launch");
     else
         forward_body();
     prof.queued();
@@ -442,10 +432,10 @@ void IkForward::Impl::fetch_logits(int n_log, float* out) {
 
 // The graph of a pass shape: narrow passes (1..8 tokens, decode & speculative verify), or a power-of-two prefill chunk
 // without logits; null: the launches one by one
-cudaGraphExec_t* IkForward::Impl::graph_for(int n, int n_log) {
-    if (!wide_pass && n <= 8 && !trace) return &graph_narrow.try_emplace(n * 16 + n_log, nullptr).first->second;
+CudaGraphExec* IkForward::Impl::graph_for(int n, int n_log) {
+    if (!wide_pass && n <= 8 && !trace) return &graph_narrow[n * 16 + n_log];
     if (wddm_flush_stride > 0 && n >= 512) return nullptr;
-    if (n_log == 0 && n >= 128 && (n & (n - 1)) == 0) return &graph_wide.try_emplace(n, nullptr).first->second;
+    if (n_log == 0 && n >= 128 && (n & (n - 1)) == 0) return &graph_wide[n];
     return nullptr;
 }
 

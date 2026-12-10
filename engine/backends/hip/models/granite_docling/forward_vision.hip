@@ -7,6 +7,7 @@
 
 #include "backends/hip/kernels/forward_util.h"
 #include "backends/hip/models/granite_docling/forward.h"
+#include "backends/hip/models/granite_docling/kernels.h"
 #include "backends/hip/models/granite_docling/vision_hip.h"
 
 namespace tona::gpu::granite_docling {
@@ -41,15 +42,56 @@ void upload_deepstack_buf(const std::vector<int32_t>& img_slot, const GraniteDoc
 
 GraniteDoclingVisionOutput Forward::encode_vision(const VisionTileInput& in) {
     if (!m_.has_vision_weights()) throw std::runtime_error("HIP granite_docling: model has no vision weights");
-    if (!vision_) vision_ = std::make_unique<VisionForward>(m_.vision_weights(), h_.vision, st_);
+    if (!vision_) vision_ = std::make_unique<VisionForward>(m_.vision_weights(), h_.vision, st_.get());
     return vision_->encode(in);
+}
+
+void Forward::run_narrow_legacy(int64_t cur_pos, bool want_logits, const std::vector<const float*>* ds_host) {
+    const int d = (int)h_.d, ff = (int)h_.d_ff, nh = (int)h_.n_head, nkv = (int)h_.n_head_kv, hd = (int)h_.head_dim;
+    const int splits = (cur_pos + 1 >= 256) ? attn_splits_ : 1;
+    for (uint32_t l = 0; l < h_.n_layer; ++l) {
+        const LayerWeights& L = layers_[l];
+        launch_rmsnorm({x_.get(), L.attn_norm, xn_.get(), nullptr, d, 1, h_.rms_eps}, st_.get());
+        quantize_q8(xn_.get(), d, {xq_buf_.get(), xq_meta_.get()}, st_.get());
+        mv(L.q, xn_.get(), q_.get(), true);
+        mv(L.k, xn_.get(), k_.get(), true);
+        mv(L.v, xn_.get(), v_.get(), true);
+        launch_rope_kv(
+            {q_.get(), k_.get(), v_.get(), kc_[l], vc_[l], inv_freq_dev_.get(), nh, nkv, hd, (int)h_.n_rot, 1, cur_pos},
+            st_.get());
+        launch_attn_decode({q_.get(), kc_[l], vc_[l], part_o_.get(), part_m_.get(), part_s_.get(), attn_o_.get(),
+                            nullptr, nh, nkv, hd, 1, splits, cur_pos, sc_.attention},
+                           st_.get());
+        quantize_q8(attn_o_.get(), (int64_t)nh * hd, {xq_buf_.get(), xq_meta_.get()}, st_.get());
+        mv(L.o, attn_o_.get(), xn_.get(), true);
+        launch_scaled_add(x_.get(), xn_.get(), sc_.residual, d, st_.get());
+        launch_rmsnorm({x_.get(), L.ffn_norm, xn_.get(), nullptr, d, 1, h_.rms_eps}, st_.get());
+        quantize_q8(xn_.get(), d, {xq_buf_.get(), xq_meta_.get()}, st_.get());
+        mv(L.gate, xn_.get(), g_.get(), true);
+        mv(L.up, xn_.get(), u_.get(), true);
+        launch_swiglu(g_.get(), u_.get(), act_.get(), nullptr, ff, st_.get());
+        quantize_q8(act_.get(), ff, {xq_buf_.get(), xq_meta_.get()}, st_.get());
+        mv(L.down, act_.get(), xn_.get(), true);
+        launch_scaled_add(x_.get(), xn_.get(), sc_.residual, d, st_.get());
+        if (ds_host && l < ds_host->size() && (*ds_host)[l] != nullptr) {
+            HIPCHECK(
+                hipMemcpyAsync(xn_.get(), (*ds_host)[l], (size_t)d * sizeof(float), hipMemcpyHostToDevice, st_.get()));
+            launch_scaled_add(x_.get(), xn_.get(), 1.0f, d, st_.get());
+        }
+    }
+    if (want_logits) {
+        launch_rmsnorm({x_.get(), out_norm_, xn_.get(), nullptr, d, 1, h_.rms_eps}, st_.get());
+        quantize_q8(xn_.get(), d, {xq_buf_.get(), xq_meta_.get()}, st_.get());
+        mv(lm_head_, xn_.get(), logits_.get(), true);
+        if (sc_.inv_logits != 1.0f) launch_scale(logits_.get(), sc_.inv_logits, h_.vocab, st_.get());
+    }
 }
 
 void Forward::prefill_vision_narrow(const std::vector<int32_t>& img_slot, const GraniteDoclingVisionOutput& vision,
                                     int n, int n_logits, float* logits_out) {
     for (int t = 0; t < n; ++t) {
-        HIPCHECK(hipMemcpyAsync(x_, host_emb_.data() + (size_t)t * h_.d, (size_t)h_.d * sizeof(float),
-                                hipMemcpyHostToDevice, st_));
+        HIPCHECK(hipMemcpyAsync(x_.get(), host_emb_.data() + (size_t)t * h_.d, (size_t)h_.d * sizeof(float),
+                                hipMemcpyHostToDevice, st_.get()));
         std::vector<const float*> ds_ptrs;
         if (img_slot[(size_t)t] >= 0) {
             ds_ptrs.reserve(vision.deepstack.size());
@@ -60,7 +102,7 @@ void Forward::prefill_vision_narrow(const std::vector<int32_t>& img_slot, const 
         if (want_logits) fetch_logits_pinned(logits_out + (size_t)(t - (n - n_logits)) * h_.vocab);
     }
     pos_ += n;
-    if (n_logits == 0) HIPCHECK(hipStreamSynchronize(st_));
+    if (n_logits == 0) HIPCHECK(hipStreamSynchronize(st_.get()));
 }
 
 std::vector<int32_t> Forward::prepare_vision_embeddings(const std::vector<int32_t>& tokens,
@@ -98,7 +140,7 @@ void Forward::prefill_vision(const std::vector<int32_t>& tokens, const GraniteDo
         return;
     }
     DeepStackDeviceBuf ds_buf;
-    upload_deepstack_buf(img_slot, vision, ds_buf, st_);
+    upload_deepstack_buf(img_slot, vision, ds_buf, st_.get());
     for (int off = 0; off < n; off += prefill_chunk_) {
         const int c = std::min(prefill_chunk_, n - off);
         const int rem_after = n - (off + c);
@@ -106,12 +148,12 @@ void Forward::prefill_vision(const std::vector<int32_t>& tokens, const GraniteDo
         float* out = nl > 0 ? logits_out + (size_t)(n_logits - rem_after - nl) * h_.vocab : nullptr;
         run_wide_embedded(host_emb_.data() + (size_t)off * h_.d, c, nl, out, {&ds_buf.layers, ds_buf.img_slot + off});
     }
-    HIPCHECK(hipStreamSynchronize(st_));
+    HIPCHECK(hipStreamSynchronize(st_.get()));
 }
 
 void Forward::export_kv(uint8_t* dst, int64_t n_pos) const {
     if (n_pos <= 0) return;
-    HIPCHECK(hipStreamSynchronize(st_));
+    HIPCHECK(hipStreamSynchronize(st_.get()));
     const size_t bytes = (size_t)n_pos * h_.n_head_kv * h_.head_dim * sizeof(_Float16);
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
         HIPCHECK(hipMemcpy(dst, kc_[l], bytes, hipMemcpyDeviceToHost));
@@ -123,7 +165,7 @@ void Forward::export_kv(uint8_t* dst, int64_t n_pos) const {
 
 void Forward::import_kv(const uint8_t* src, int64_t n_pos) {
     if (n_pos <= 0) return;
-    HIPCHECK(hipStreamSynchronize(st_));
+    HIPCHECK(hipStreamSynchronize(st_.get()));
     const size_t bytes = (size_t)n_pos * h_.n_head_kv * h_.head_dim * sizeof(_Float16);
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
         HIPCHECK(hipMemcpy(kc_[l], src, bytes, hipMemcpyHostToDevice));

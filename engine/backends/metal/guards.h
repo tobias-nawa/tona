@@ -3,6 +3,10 @@
 // Header-only RAII scope guards for Metal pass split callbacks and transient device buffers (host-testable in C++).
 #pragma once
 
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
+
 #include <utility>
 
 namespace tona::metal {
@@ -62,5 +66,42 @@ private:
     DeviceT* dev_ = nullptr;
     BufT buf_{};
 };
+
+// Owns a POSIX-style integer file descriptor and closes it on scope exit (host-testable with a mock closer).
+template <typename CloseFn>
+class ScopedFdT {
+public:
+    explicit ScopedFdT(int fd = -1, CloseFn close_fn = CloseFn{}) noexcept : fd_(fd), close_(std::move(close_fn)) {}
+    ~ScopedFdT() { reset(); }
+    ScopedFdT(const ScopedFdT&) = delete;
+    ScopedFdT& operator=(const ScopedFdT&) = delete;
+    ScopedFdT(ScopedFdT&& o) noexcept : fd_(std::exchange(o.fd_, -1)), close_(std::move(o.close_)) {}
+    ScopedFdT& operator=(ScopedFdT&& o) noexcept {
+        if (this != &o) {
+            reset();
+            fd_ = std::exchange(o.fd_, -1);
+            close_ = std::move(o.close_);
+        }
+        return *this;
+    }
+
+    void reset(int next = -1) noexcept {
+        if (fd_ >= 0) close_(fd_);
+        fd_ = next;
+    }
+    int get() const noexcept { return fd_; }
+    explicit operator bool() const noexcept { return fd_ >= 0; }
+
+private:
+    int fd_ = -1;
+    CloseFn close_{};
+};
+
+#if !defined(_WIN32)
+struct PosixFdCloser {
+    void operator()(int fd) const noexcept { (void)::close(fd); }
+};
+using ScopedFd = ScopedFdT<PosixFdCloser>;
+#endif
 
 }  // namespace tona::metal
