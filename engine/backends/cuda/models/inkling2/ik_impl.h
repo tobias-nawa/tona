@@ -27,13 +27,18 @@ namespace tona::cuda {
 // An int8 copy of a vector the matvecs read (per 32 values with a scale)
 struct IkQuantX {
     DevBuf xq, meta, xh;     // xh: the F16 copy the GEMMs of the wide passes read
-    void ensure(size_t n) {  // room for n values
-        if (xq.bytes() >= n) return;
+    bool ensure(size_t n) {  // room for n values; returns true when an existing buffer reallocated
+        if (xq.bytes() >= n) return false;
+        const bool had = xq.bytes() > 0;
         xq.alloc(n);
         meta.alloc(n / 32 * sizeof(kern::Q8Meta));
+        return had;
     }
-    void ensure_half(size_t n) {
-        if (xh.bytes() < n * 2) xh.alloc(n * 2);
+    bool ensure_half(size_t n) {
+        if (xh.bytes() >= n * 2) return false;
+        const bool had = xh.bytes() > 0;
+        xh.alloc(n * 2);
+        return had;
     }
 };
 
@@ -81,6 +86,8 @@ struct IkForward::Impl {
          std::vector<int> vram_experts_by_layer = {}, int wddm_flush_stride = 0);
     ~Impl();
     void reset();
+    void invalidate_graphs();
+    void recover();
 
     // Weights
     const DevBuf& raw(const TensorInfo& t);                               // the bytes of a tensor, uploaded once
@@ -198,7 +205,7 @@ struct IkForward::Impl {
         return v.index == h.n_visits() - 1 && !trace && n_logits == 0 && feat_taps.empty() && nt > (int)h.conv;
     }
     IkProf prof;
-    IkQuantX qx_in, qx_o, qx_y, qx_act, qx_head;
+    IkQuantX qx_in, qx_o, qx_y, qx_act, qx_head, qx_head_wide;
 };
 
 }  // namespace tona::cuda

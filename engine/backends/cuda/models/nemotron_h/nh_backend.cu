@@ -64,8 +64,9 @@ public:
         if (o.mtp) nh_unsupported("an external MTP head");
         const int seqs = nh_seqs_from_env();
         const NhSeqLayout sl = compute_nh_seq_layout(m.hp(), m.layers());
-        const OffloadLimits lim =
-            nh_read_limits(dev_, max_ctx_, seqs, o.drafter ? NhDrafter::estimate_bytes(*o.drafter) - kDrafterSlack : 0);
+        const size_t est = o.drafter ? NhDrafter::estimate_bytes(*o.drafter) : 0;
+        const size_t dr_res = est > kDrafterSlack ? est - kDrafterSlack : 0;
+        const OffloadLimits lim = nh_read_limits(dev_, max_ctx_, seqs, dr_res);
         const NhOffloadPlan op = plan_nh_offload_vram(m.plan(), m.hp(), m.layers(), sl, lim);
         if (!op.base.dense_fits) {
             throw std::runtime_error("CUDA nemotron_h_moe: dense weights + KV require " +

@@ -16,8 +16,10 @@
 #include "backends/cuda/models/kolibri1/prefill.h"
 #include "backends/cuda/models/kolibri1/state.h"
 #include "backends/cuda/models/kolibri1/weights.h"
+#include "backends/cuda/plan.h"
 #include "backends/cuda/split_pick.h"
 #include "base/env.h"
+#include "base/stall.h"
 #include "core/backend.h"
 #include "models/kolibri1/kolibri1.h"
 
@@ -60,11 +62,34 @@ public:
     KolibriRunner& operator=(const KolibriRunner&) = delete;
 
     const float* forward(const int* slots, const int* n, int k, const int32_t* tok);
-    void prefill(const int32_t* tokens, int n, std::vector<float>* nll);
+    void prefill(const int32_t* tokens, int n, std::vector<float>* nll) {
+        if (n <= 0) return;
+        if (offload_) offload_->sync_copies();
+        prefill_->prefill(slots_[cur_slot_], offload_.get(), tokens, n, nll, stream_.get());
+    }
     int prefill_chunk() const { return prefill_ ? prefill_->chunk_size() : 0; }
-    void commit(int m);
-    void reset();
-    void recover();
+    void commit(int m) {
+        KolibriSeqState& st = slots_[cur_slot_];
+        if (m < 0 || m > static_cast<int>(st.pending.size()))
+            throw std::logic_error("CUDA kolibri1: commit out of range");
+        st.tokens.insert(st.tokens.end(), st.pending.begin(), st.pending.begin() + m);
+        st.pos += m;
+        st.pending.clear();
+    }
+    void reset() {
+        if (offload_) offload_->sync_copies();
+        slots_[cur_slot_].reset(stream_.get());
+        stream_.sync();
+    }
+    void recover() {
+        (void)cudaGetLastError();
+        if (offload_) offload_->sync_copies();
+        for (auto& row : graphs_)
+            for (auto& g : row) g.reset();
+        cuda_check(cudaDeviceSynchronize(), "kolibri recover sync");
+        for (auto& s : slots_) s.reset(stream_.get());
+        stream_.sync();
+    }
 
     void save_state() {
         slots_[cur_slot_].save_state(stream_.get());
@@ -84,7 +109,10 @@ public:
 
     int seqs() const { return static_cast<int>(slots_.size()); }
     int slot() const { return cur_slot_; }
-    void use_slot(int s);
+    void use_slot(int s) {
+        if (s < 0 || s >= static_cast<int>(slots_.size())) throw std::out_of_range("CUDA kolibri1: slot out of range");
+        cur_slot_ = s;
+    }
     const KolibriSeqState& cur() const { return slots_[cur_slot_]; }
     const KolibriSeqState& at(int s) const { return slots_[s]; }
     const KolibriSeqLayout& layout() const { return layout_; }
@@ -104,6 +132,7 @@ private:
     void run_moe(const KolibriDevLayer& dl, uint32_t l, int nb);
     void run_shared_expert(const KolibriDevMoe& dm, int nb);
     void launch_dense_mv(const DevMat& mat, const float* xf, const int8_t* xq, const void* xm, float* y, int nb);
+    void check_sync_timeout(cudaError_t err);
 
     DeviceInfo dev_;
     const KolibriWeights& w_;
@@ -117,7 +146,8 @@ private:
     std::unique_ptr<KolibriPrefillEngine> prefill_;
     LayerWorkPlan work_plan_;
     PinnedBuf h_logits_, h_nan_, h_step_;
-    std::vector<std::array<cudaGraphExec_t, backend::BMAX + 1>> graphs_;
+    std::vector<std::array<CudaGraphExec, backend::BMAX + 1>> graphs_;
+    WatchdogTracker watchdog_;
     bool use_graph_ = false;
     int attn_splits_ = 16;
     int cur_slot_ = 0;

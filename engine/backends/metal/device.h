@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "backends/metal/guards.h"
 #include "backends/metal/keepalive.h"
 
 namespace tona::metal {
@@ -64,6 +65,8 @@ private:
     id own_ = nil;  // id<MTLResidencySet>
     std::unique_ptr<Keepalive> keep_;
 };
+
+using ScopedBuf = ScopedBufT<Device, Buf>;
 
 // One dispatch: pipeline, buffers at indices 0.., constant bytes at the next index, threadgroups and their size
 struct Dispatch {

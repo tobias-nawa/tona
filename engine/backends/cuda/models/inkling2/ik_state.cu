@@ -30,6 +30,34 @@ std::vector<IkSlot*> IkForward::Impl::global_slots() {
     return v;
 }
 
+void IkForward::Impl::invalidate_graphs() {
+    if (capturing) return;
+    for (auto& g : graph_narrow) {
+        if (g.second) {
+            cudaGraphExecDestroy(g.second);
+            g.second = nullptr;
+        }
+    }
+    for (auto& g : graph_wide) {
+        if (g.second) {
+            cudaGraphExecDestroy(g.second);
+            g.second = nullptr;
+        }
+    }
+}
+
+void IkForward::Impl::recover() {
+    (void)cudaGetLastError();
+    capturing = false;
+    invalidate_graphs();
+    graph_narrow.clear();
+    graph_wide.clear();
+    cuda_check(cudaDeviceSynchronize(), "ik recover sync");
+    reset();
+}
+
+void IkForward::recover() { p_->recover(); }
+
 void IkForward::Impl::reset() {
     pos = 0;
     prof.clear();

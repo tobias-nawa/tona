@@ -90,7 +90,7 @@ __global__ void k_matvec_f32_exp(MatvecArgs a) {
     if (row >= a.out_rows) return;
     const int work_idx = blockIdx.y;
     const int exp_id = a.exp_ids[work_idx];
-    const int x_idx = work_idx / a.x_div;
+    const int x_idx = a.work_x_idx ? a.work_x_idx[work_idx] : (work_idx / a.x_div);
     const float* wrow = reinterpret_cast<const float*>(exp_base(a, exp_id) + static_cast<int64_t>(row) * a.row_bytes);
     const float* xb = a.xf + static_cast<int64_t>(x_idx) * a.k;
     float acc = 0.0f;
@@ -132,7 +132,7 @@ __global__ void k_matvec_f16_exp(MatvecArgs a) {
     if (row >= a.out_rows) return;
     const int work_idx = blockIdx.y;
     const int exp_id = a.exp_ids[work_idx];
-    const int x_idx = work_idx / a.x_div;
+    const int x_idx = a.work_x_idx ? a.work_x_idx[work_idx] : (work_idx / a.x_div);
     const uint16_t* wrow =
         reinterpret_cast<const uint16_t*>(exp_base(a, exp_id) + static_cast<int64_t>(row) * a.row_bytes);
     const float* xb = a.xf + static_cast<int64_t>(x_idx) * a.k;
@@ -296,9 +296,11 @@ inline void dispatch_f32_nb(const MatvecArgs& a, cudaStream_t st) {
 
 inline void dispatch_f32(const MatvecArgs& a, cudaStream_t st) {
     if (a.exp_ids) {
+        const int nw = (a.n_work > 0) ? a.n_work : (a.nb * a.n_used);
+        if (nw <= 0) return;
         const int threads = 256;
         const int rows_blk = (threads / 32) * 2;
-        dim3 grid((a.out_rows + rows_blk - 1) / rows_blk, a.nb * a.n_used);
+        dim3 grid((a.out_rows + rows_blk - 1) / rows_blk, nw);
         k_matvec_f32_exp<16><<<grid, threads, 0, st>>>(a);
         return;
     }
@@ -331,6 +333,14 @@ inline void dispatch_f32(const MatvecArgs& a, cudaStream_t st) {
 }
 
 template <bool IsBf16>
+inline void dispatch_f16_exp(const MatvecArgs& a, int rows_blk, int threads, cudaStream_t st) {
+    const int nw = (a.n_work > 0) ? a.n_work : (a.nb * a.n_used);
+    if (nw <= 0) return;
+    dim3 grid((a.out_rows + rows_blk - 1) / rows_blk, nw);
+    k_matvec_f16_exp<IsBf16, 16><<<grid, threads, 0, st>>>(a);
+}
+
+template <bool IsBf16>
 inline void dispatch_f16(const MatvecArgs& a, cudaStream_t st) {
     if (is_f16_v8_aligned(a)) {
         if (a.nb == 1 && a.out_rows >= 2048 && a.k <= 512 && (a.out_rows & 3) == 0) {
@@ -343,8 +353,7 @@ inline void dispatch_f16(const MatvecArgs& a, cudaStream_t st) {
     const int threads = 256;
     const int rows_blk = (threads / 32) * 2;
     if (a.exp_ids) {
-        dim3 grid((a.out_rows + rows_blk - 1) / rows_blk, a.nb * a.n_used);
-        k_matvec_f16_exp<IsBf16, 16><<<grid, threads, 0, st>>>(a);
+        dispatch_f16_exp<IsBf16>(a, rows_blk, threads, st);
         return;
     }
     const int blocks = (a.out_rows + rows_blk - 1) / rows_blk;

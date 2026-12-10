@@ -4,6 +4,7 @@
 # create a backend (backends/builtin.h), generated from the backends that registered themselves above
 option(TONA_BACKEND_METAL "Metal backend for Apple silicon (engine/backends/metal/AGENTS.md)" OFF)
 tona_unit_test(metal_granite_docling_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/metal/tests/test_metal_granite_docling_plan.cpp LIBS tona_model)
+tona_unit_test(metal_guards SOURCES ${CMAKE_CURRENT_LIST_DIR}/metal/tests/test_metal_guards.cpp)
 if(APPLE AND TONA_BACKEND_METAL)
     add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/metal)
 endif()
@@ -20,6 +21,7 @@ tona_unit_test(cuda_dll_search SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test
 tona_unit_test(cuda_prices SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_prices.cpp LIBS tona_model)
 tona_unit_test(cuda_granite_docling_plan
     SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_granite_docling_plan.cpp LIBS tona_model)
+tona_unit_test(cuda_graph_raii SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_graph_raii.cpp)
 if(TONA_BACKEND_CUDA)
     add_compile_definitions(TONA_HAVE_CUDA=1)
     add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/cuda)

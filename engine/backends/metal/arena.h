@@ -184,7 +184,9 @@ private:
     std::vector<uint32_t> loaded_, use_;  // the profile read at start, the uses counted (TONA_EXPERT_PROFILE_OUT)
     void write_profile() const;
     void write_on_signal();
+    id sig_q_ = nil;              // private serial dispatch_queue_t for signal sources
     id sig_src_[2] = {nil, nil};  // dispatch_source_t of SIGINT and SIGTERM
+    std::atomic<bool> sig_stopped_{false};
     Device* dev_ = nullptr;
     uint32_t layers_ = 0, experts_ = 0;
     std::vector<int> fds_;             // per file of the model, F_NOCACHE

@@ -20,18 +20,7 @@ namespace {
 
 template <typename Fn>
 void nh_launch_or_capture(CudaGraphExec& g, cudaStream_t st, Fn&& fn) {
-    if (!g) {
-        cuda_check(cudaStreamBeginCapture(st, cudaStreamCaptureModeThreadLocal), "nh gbegin");
-        fn();
-        cudaGraph_t raw = nullptr;
-        cuda_check(cudaStreamEndCapture(st, &raw), "nh gend");
-        cudaGraphExec_t exec = nullptr;
-        cudaError_t err = cudaGraphInstantiate(&exec, raw, 0);
-        cudaGraphDestroy(raw);
-        cuda_check(err, "nh ginst");
-        g.set(exec);
-    }
-    cuda_check(cudaGraphLaunch(g.get(), st), "nh glaunch");
+    launch_or_capture_graph(g, st, std::forward<Fn>(fn), cudaStreamCaptureModeThreadLocal);
 }
 
 }  // namespace
@@ -112,8 +101,8 @@ NhRunner::NhRunner(const DeviceInfo& dev, const NhWeights& w, const NemotronHMoe
     sh_late_ = (env::integer("TONA_CUDA_SH_LATE", 1) != 0);
     lat_fork_ = (env::integer("TONA_CUDA_LAT_FORK", 1) != 0);
     router_fused_ = static_cast<int>(env::integer("TONA_CUDA_ROUTER_FUSED", 2));
-    barrier_.alloc(128 * sizeof(unsigned));
-    cuda_check(cudaMemset(barrier_.raw(), 0, 128 * sizeof(unsigned)), "nh barrier init");
+    barrier_.alloc(std::max<size_t>(128, h_.n_layer) * sizeof(unsigned));
+    cuda_check(cudaMemset(barrier_.raw(), 0, barrier_.bytes()), "nh barrier init");
 
     mamba_idx_map_.assign(h_.n_layer, 0);
     attn_idx_map_.assign(h_.n_layer, 0);
@@ -230,7 +219,7 @@ void NhRunner::recover() {
     for (auto& g : graphs_hit_) g.reset();
     cuda_check(cudaDeviceSynchronize(), "nh recover sync");
     cuda_check(
-        cudaMemset(barrier_.raw(), 0, 128 * sizeof(unsigned)),
+        cudaMemset(barrier_.raw(), 0, barrier_.bytes()),
         "nh barrier reset");  // a pass cut off at a barrier leaves the counters off a multiple of the block count
     reset();
 }

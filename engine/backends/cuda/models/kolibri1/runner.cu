@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: MIT
 // CUDA forward pass runner implementation for Kolibri 1.1 (kolibri1), resident and offloaded MoE.
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <stdexcept>
 
@@ -105,18 +108,11 @@ KolibriRunner::KolibriRunner(const DeviceInfo& dev, const KolibriWeights& w, con
     h_nan_.alloc(sizeof(int));
     h_step_.alloc(sizeof(kern::StepParams));
     graphs_.resize(slots_.size());
-    for (auto& row : graphs_) row.fill(nullptr);
     use_graph_ = w_.resident() && !env::flag("TONA_CUDA_NO_GRAPH");
     stream_.sync();
 }
 
-KolibriRunner::~KolibriRunner() {
-    for (auto& row : graphs_) {
-        for (cudaGraphExec_t& g : row) {
-            if (g) cudaGraphExecDestroy(g);
-        }
-    }
-}
+KolibriRunner::~KolibriRunner() = default;
 
 void KolibriRunner::launch_dense_mv(const DevMat& mat, const float* xf, const int8_t* xq, const void* xm, float* y,
                                     int nb) {
@@ -418,7 +414,26 @@ void KolibriRunner::run_slot_kernels(KolibriSeqState& st, int nb) {
     launch_dense_mv(w_.output(), sc_.xn.as<float>(), sc_.xq.as<int8_t>(), sc_.xm.raw(), sc_.logits.as<float>(), nb);
 }
 
+void KolibriRunner::check_sync_timeout(cudaError_t err) {
+    if (err == cudaSuccess) return;
+    if (err == cudaErrorLaunchTimeout) {
+        const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        if (watchdog_.record_timeout(now)) {
+            std::fprintf(stderr, "CUDA kolibri1: repeated timeout within 60 s; exiting with EXIT_GPU_STALLED\n");
+            std::exit(backend::EXIT_GPU_STALLED);
+        }
+    }
+    cuda_check(err, "kolibri cudaStreamSynchronize");
+}
+
 void KolibriRunner::run_slot(int slot_idx, const int32_t* tokens, int nb, float* host_logits) {
+    if (slot_idx < 0 || slot_idx >= static_cast<int>(slots_.size()))
+        throw std::out_of_range("CUDA kolibri1: slot out of range");
+    if (nb < 1 || nb > backend::BMAX) throw std::logic_error("CUDA kolibri1: pass width out of range");
+    for (int i = 0; i < nb; ++i) {
+        if (tokens[i] < 0 || tokens[i] >= static_cast<int32_t>(h_.vocab))
+            throw std::runtime_error("CUDA kolibri1: token outside vocabulary");
+    }
     KolibriSeqState& st = slots_[slot_idx];
     if (st.pos + nb > max_ctx_) throw std::runtime_error("CUDA kolibri1: context length exceeded");
     st.pending.assign(tokens, tokens + nb);
@@ -432,16 +447,8 @@ void KolibriRunner::run_slot(int slot_idx, const int32_t* tokens, int nb, float*
     cuda_check(cudaMemcpyAsync(sc_.step.raw(), sp, sizeof(*sp), cudaMemcpyHostToDevice, s), "kolibri step h2d");
 
     if (use_graph_) {
-        cudaGraphExec_t& exec = graphs_[slot_idx][nb];
-        if (!exec) {
-            cudaGraph_t g = nullptr;
-            cuda_check(cudaStreamBeginCapture(s, cudaStreamCaptureModeRelaxed), "kolibri graph begin");
-            run_slot_kernels(st, nb);
-            cuda_check(cudaStreamEndCapture(s, &g), "kolibri graph end");
-            cuda_check(cudaGraphInstantiate(&exec, g, nullptr, nullptr, 0), "kolibri graph inst");
-            cudaGraphDestroy(g);
-        }
-        cuda_check(cudaGraphLaunch(exec, s), "kolibri graph launch");
+        launch_or_capture_graph(
+            graphs_[slot_idx][nb], s, [&] { run_slot_kernels(st, nb); }, cudaStreamCaptureModeRelaxed);
     } else {
         run_slot_kernels(st, nb);
     }
@@ -450,14 +457,20 @@ void KolibriRunner::run_slot(int slot_idx, const int32_t* tokens, int nb, float*
     cuda_check(cudaMemcpyAsync(host_logits, sc_.logits.raw(), lg_bytes, cudaMemcpyDeviceToHost, s), "kolibri lg d2h");
     cuda_check(cudaMemcpyAsync(h_nan_.as<void>(), sc_.nan_rows.raw(), sizeof(int), cudaMemcpyDeviceToHost, s),
                "kolibri nan d2h");
-    stream_.sync();
+    check_sync_timeout(cudaStreamSynchronize(s));
     const int nans = *h_nan_.as<int>();
     if (nans > 0) nan_rows_ += nans;
 }
 
 const float* KolibriRunner::forward(const int* slots, const int* n, int k, const int32_t* tok) {
+    if (k < 1 || k > static_cast<int>(slots_.size())) throw std::logic_error("CUDA kolibri1: invalid slot count");
     int total = 0;
-    for (int i = 0; i < k; ++i) total += n[i];
+    for (int i = 0; i < k; ++i) {
+        if (slots[i] < 0 || slots[i] >= static_cast<int>(slots_.size()))
+            throw std::out_of_range("CUDA kolibri1: slot out of range");
+        if (n[i] < 0 || n[i] > backend::BMAX) throw std::logic_error("CUDA kolibri1: pass width out of range");
+        total += n[i];
+    }
     if (total < 1 || total > backend::BMAX) throw std::logic_error("CUDA kolibri1: pass width out of range");
     int off = 0;
     for (int i = 0; i < k; ++i) {
@@ -466,35 +479,5 @@ const float* KolibriRunner::forward(const int* slots, const int* n, int k, const
         off += n[i];
     }
     return h_logits_.as<float>();
-}
-
-void KolibriRunner::prefill(const int32_t* tokens, int n, std::vector<float>* nll) {
-    if (n <= 0) return;
-    if (offload_) offload_->sync_copies();
-    prefill_->prefill(slots_[cur_slot_], offload_.get(), tokens, n, nll, stream_.get());
-}
-
-void KolibriRunner::commit(int m) {
-    KolibriSeqState& st = slots_[cur_slot_];
-    if (m < 0 || m > static_cast<int>(st.pending.size())) throw std::logic_error("CUDA kolibri1: commit out of range");
-    st.tokens.insert(st.tokens.end(), st.pending.begin(), st.pending.begin() + m);
-    st.pos += m;
-    st.pending.clear();
-}
-
-void KolibriRunner::reset() {
-    if (offload_) offload_->sync_copies();
-    slots_[cur_slot_].reset(stream_.get());
-    stream_.sync();
-}
-
-void KolibriRunner::recover() {
-    if (offload_) offload_->sync_copies();
-    stream_.sync();
-}
-
-void KolibriRunner::use_slot(int s) {
-    if (s < 0 || s >= static_cast<int>(slots_.size())) throw std::out_of_range("CUDA kolibri1: slot out of range");
-    cur_slot_ = s;
 }
 }  // namespace tona::cuda::kolibri

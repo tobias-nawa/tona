@@ -107,25 +107,28 @@ void Runner::run_cold(Slot& s, id<MTLCommandBuffer> cb, const PassIn& in) {
     std::vector<std::pair<uint32_t, uint64_t>> stops;  // layer, the value the CPU signals after its reads
     std::vector<size_t> ahead;                         // stops with a prediction of the next layer
     id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
-    pass_.split = [&](const char* name) {
-        if (std::strcmp(name, "cold") == 0) {
-            const uint64_t v = cold_val_ += 2;
-            const auto at = (uint32_t)(v - 1);
-            Dispatch{enc, dev_}.run("stop_flag", {cold_flag_}, at, MTLSizeMake(1, 1, 1), MTLSizeMake(1, 1, 1));
-            stops.emplace_back(pass_.cold_layer(), v);
-        } else if (std::strcmp(name, "ahead") == 0) {  // the prediction is written: word 1
-            const auto at = (uint32_t)(stops.back().second - 1);
-            Dispatch{enc, dev_}.run("stop_flag", {cold_flag_.at(4)}, at, MTLSizeMake(1, 1, 1), MTLSizeMake(1, 1, 1));
-            ahead.push_back(stops.size() - 1);
-        } else if (std::strcmp(name, "cold_wait") == 0) {
-            [enc endEncoding];
-            [cb encodeWaitForEvent:ev value:stops.back().second];
-            enc = [cb computeCommandEncoder];
-        }
-        return enc;
-    };
-    pass_.encode(enc, s.st, in);
-    pass_.split = nullptr;
+    {
+        PassSplitGuard guard{pass_.split, [&](const char* name) {
+                                 if (std::strcmp(name, "cold") == 0) {
+                                     const uint64_t v = cold_val_ += 2;
+                                     const auto at = (uint32_t)(v - 1);
+                                     Dispatch{enc, dev_}.run("stop_flag", {cold_flag_}, at, MTLSizeMake(1, 1, 1),
+                                                             MTLSizeMake(1, 1, 1));
+                                     stops.emplace_back(pass_.cold_layer(), v);
+                                 } else if (std::strcmp(name, "ahead") == 0) {  // the prediction is written: word 1
+                                     const auto at = (uint32_t)(stops.back().second - 1);
+                                     Dispatch{enc, dev_}.run("stop_flag", {cold_flag_.at(4)}, at, MTLSizeMake(1, 1, 1),
+                                                             MTLSizeMake(1, 1, 1));
+                                     ahead.push_back(stops.size() - 1);
+                                 } else if (std::strcmp(name, "cold_wait") == 0) {
+                                     [enc endEncoding];
+                                     [cb encodeWaitForEvent:ev value:stops.back().second];
+                                     enc = [cb computeCommandEncoder];
+                                 }
+                                 return enc;
+                             }};
+        pass_.encode(enc, s.st, in);
+    }
     [enc endEncoding];
     parts_.rows = pass_.rows_s(), parts_.positions = pass_.positions_s();
     [cb commit];

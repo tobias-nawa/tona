@@ -49,6 +49,8 @@ std::vector<float> build_vision_embeds(const GraniteDoclingModel& m, const Grani
                         h.d * sizeof(float));
             img_slots[s] = static_cast<int32_t>(img_cursor++);
         } else {
+            if (tokens[s] < 0 || tokens[s] >= static_cast<int32_t>(h.vocab))
+                throw std::runtime_error("Metal (granite_docling): token outside vocabulary");
             dequantize_rows(te.type, te.data, tokens[s], 1, h.d, dst);
         }
     }
@@ -194,35 +196,36 @@ void Runner::by_layer(State& st, const PassIn& in) {
     id<MTLComputeCommandEncoder> enc = nil;
     uint64_t cur_pos = 0;
     uint32_t cur_tok = 0;
-    pass_.concurrent = true;
-    pass_.split = [&](const char* name) {
-        [enc endEncoding];
-        [cb commit];
-        cbs.push_back({cb, cur_pos, cur_tok});
-        const bool is_att = std::strcmp(name, "attend") == 0;
-        cur_pos = is_att ? pass_.attend_pos : 0;
-        cur_tok = is_att ? pass_.attend_tok : 0;
-        cb = [dev_.queue() commandBuffer];
-        return enc = [cb computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
-    };
-    const uint32_t layers = pass_.layers();
-    for (uint32_t part = 0; part < layers + 2; ++part) {
-        cb = [dev_.queue() commandBuffer];
-        enc = [cb computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
-        cur_pos = 0;
-        cur_tok = 0;
-        if (part == 0)
-            pass_.begin(enc, in);
-        else if (part <= layers)
-            pass_.layer(enc, st, in, part - 1);
-        else
-            pass_.finish(enc, in);
-        [enc endEncoding];
-        [cb commit];
-        cbs.push_back({cb, cur_pos, cur_tok});
+    {
+        PassSplitGuard guard{pass_.split,
+                             [&](const char* name) {
+                                 [enc endEncoding];
+                                 [cb commit];
+                                 cbs.push_back({cb, cur_pos, cur_tok});
+                                 const bool is_att = std::strcmp(name, "attend") == 0;
+                                 cur_pos = is_att ? pass_.attend_pos : 0;
+                                 cur_tok = is_att ? pass_.attend_tok : 0;
+                                 cb = [dev_.queue() commandBuffer];
+                                 return enc = [cb computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
+                             },
+                             &pass_.concurrent, true};
+        const uint32_t layers = pass_.layers();
+        for (uint32_t part = 0; part < layers + 2; ++part) {
+            cb = [dev_.queue() commandBuffer];
+            enc = [cb computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
+            cur_pos = 0;
+            cur_tok = 0;
+            if (part == 0)
+                pass_.begin(enc, in);
+            else if (part <= layers)
+                pass_.layer(enc, st, in, part - 1);
+            else
+                pass_.finish(enc, in);
+            [enc endEncoding];
+            [cb commit];
+            cbs.push_back({cb, cur_pos, cur_tok});
+        }
     }
-    pass_.split = nullptr;
-    pass_.concurrent = false;
     for (const TimedCb& c : cbs) {
         [c.cb waitUntilCompleted];
         if (c.cb.error)
@@ -295,12 +298,15 @@ std::vector<float> Runner::prefill_vision(const std::vector<int32_t>& tokens,
     if (tokens.empty()) throw std::invalid_argument("Metal backend (granite_docling): empty prefill_vision sequence");
     std::vector<int32_t> img_slots;
     const std::vector<float> embeds = build_vision_embeds(m_, h_, tokens, vision, img_slots);
+    std::vector<ScopedBuf> ds_owned;
     std::vector<Buf> ds_bufs;
     if (vision && !vision->deepstack.empty()) {
+        ds_owned.reserve(vision->deepstack.size());
         ds_bufs.resize(vision->deepstack.size());
         for (size_t l = 0; l < vision->deepstack.size(); ++l) {
             if (vision->deepstack[l].empty()) continue;
-            ds_bufs[l] = dev_.floats(vision->deepstack[l].size());
+            ds_owned.emplace_back(dev_, dev_.floats(vision->deepstack[l].size()));
+            ds_bufs[l] = ds_owned.back().get();
             std::memcpy(ds_bufs[l].f32(), vision->deepstack[l].data(), vision->deepstack[l].size() * sizeof(float));
         }
         if (!img_slot_buf_.b) img_slot_buf_ = dev_.floats(static_cast<uint64_t>(pass_.cap()));
@@ -328,7 +334,6 @@ std::vector<float> Runner::prefill_vision(const std::vector<int32_t>& tokens,
         s.pos += nb;
         last_nb = nb;
     }
-    for (Buf& b : ds_bufs) dev_.release(b);
     return head_row(last_nb - 1);
 }
 

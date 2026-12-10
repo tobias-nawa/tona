@@ -285,37 +285,33 @@ void Runner::by_layer(SeqState& st, const PassIn& in) {
     const double t_enter = GpuGaps::now();
     double t_first = 0;
     // The long parts of a layer start a command buffer of their own: each attention slice and the routed experts
-    pass_.split = [&](const char* name) {
-        if (std::strcmp(name, "cold") == 0) {  // the arena: wait, read the cold experts, go on as for "experts"
-            cbs.push_back(cb), kinds.push_back(kind);
-            enc = cold_stop(cb, enc, in.nb);
-            kind = 2;
-            return enc;
+    {
+        PassSplitGuard guard{pass_.split, [&](const char* name) {
+                                 if (std::strcmp(name, "cold") == 0) {
+                                     cbs.push_back(cb), kinds.push_back(kind);
+                                     enc = cold_stop(cb, enc, in.nb), kind = 2;
+                                     return enc;
+                                 }
+                                 if (std::strcmp(name, "attend") != 0 && std::strcmp(name, "experts") != 0) return enc;
+                                 [enc endEncoding], [cb commit], cbs.push_back(cb), kinds.push_back(kind);
+                                 kind = name[0] == 'a' ? 1 : 2;
+                                 cb = [dev_.queue() commandBuffer];
+                                 return enc = [cb computeCommandEncoder];
+                             }};
+        for (uint32_t part = 0; part < layers + 2; part++) {
+            cb = [dev_.queue() commandBuffer];
+            enc = [cb computeCommandEncoder];
+            kind = part == 0 || part > layers ? 3 : 0;
+            if (part == 0)
+                pass_.begin(enc, in);
+            else if (part <= layers)
+                pass_.layer(enc, st, in, part - 1);
+            else
+                pass_.finish(enc, st, in);
+            [enc endEncoding], [cb commit], cbs.push_back(cb), kinds.push_back(kind);
+            if (part == 0) t_first = GpuGaps::now();
         }
-        if (std::strcmp(name, "attend") != 0 && std::strcmp(name, "experts") != 0) return enc;
-        [enc endEncoding];
-        [cb commit];
-        cbs.push_back(cb), kinds.push_back(kind);
-        kind = name[0] == 'a' ? 1 : 2;
-        cb = [dev_.queue() commandBuffer];
-        return enc = [cb computeCommandEncoder];
-    };
-    for (uint32_t part = 0; part < layers + 2; part++) {
-        cb = [dev_.queue() commandBuffer];
-        enc = [cb computeCommandEncoder];
-        kind = part == 0 || part > layers ? 3 : 0;
-        if (part == 0)
-            pass_.begin(enc, in);
-        else if (part <= layers)
-            pass_.layer(enc, st, in, part - 1);
-        else
-            pass_.finish(enc, st, in);
-        [enc endEncoding];
-        [cb commit];
-        cbs.push_back(cb), kinds.push_back(kind);
-        if (part == 0) t_first = GpuGaps::now();
     }
-    pass_.split = nullptr;
     wait_chunk(cbs, kinds, in.nb, {t_enter, t_first, GpuGaps::now()});
 }
 

@@ -203,7 +203,7 @@ void Runner::prefill(const int32_t* tok, int n, std::vector<float>* nll) {
     Slot& s = cur_mut();
     if (s.pos + n > max_ctx_) throw std::runtime_error("Metal backend: prefill exceeds max_ctx");
     if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
-    const Buf rows = nll ? dev_.floats((uint64_t)NLL_ROWS * vocab_) : Buf{};
+    ScopedBuf rows{dev_, nll ? dev_.floats((uint64_t)NLL_ROWS * vocab_) : Buf{}};
     for (int done = 0; done < n;) {
         const int nb = std::min(chunk_, n - done);
         @autoreleasepool {
@@ -213,12 +213,12 @@ void Runner::prefill(const int32_t* tok, int n, std::vector<float>* nll) {
                     const int m = std::min(NLL_ROWS, std::min(nb - t, n - 1 - (done + t)));
                     id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
                     id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
-                    pass_.head(enc, t, m, rows);
+                    pass_.head(enc, t, m, rows.get());
                     [enc endEncoding];
                     finish(cb);
                     for (int i = 0; i < m; i++)
-                        (*nll)[done + t + i] =
-                            (float)backend::neg_log_p(rows.f32() + (size_t)i * vocab_, vocab_, tok[done + t + i + 1]);
+                        (*nll)[done + t + i] = (float)backend::neg_log_p(rows.get().f32() + (size_t)i * vocab_, vocab_,
+                                                                         tok[done + t + i + 1]);
                 }
             }
         }
@@ -243,6 +243,9 @@ void Runner::draft(int m, int32_t anchor, const float* emb, int nb, std::vector<
 
 void Runner::reset() {
     Slot& s = cur_mut();
+    for (const Buf& b : ring_buffers(s.st.live)) {
+        if (b.b) std::memset(b.b.contents, 0, b.b.length);
+    }
     s.pos = 0, s.snap_pos = 0, s.snap = false;
     s.tokens.clear(), s.snap_tokens.clear(), s.pass.clear();
 }

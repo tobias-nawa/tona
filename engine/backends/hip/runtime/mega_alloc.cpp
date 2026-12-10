@@ -8,6 +8,7 @@
 #include <fstream>
 #include <regex>
 
+#include "backends/hip/platform/sysfs_vram.h"
 #include "backends/hip/runtime/mega.h"
 #include "backends/hip/runtime/mega_util.h"
 #include "base/env.h"
@@ -26,14 +27,25 @@ VramSysfs vram_info_sysfs() {
     const int64_t free_v = static_cast<int64_t>(free_b);
     return {total, std::max<int64_t>(0, total - free_v), free_v};
 #else
-    auto read = [](int card, const char* name) -> int64_t {
-        std::ifstream in(std::format("/sys/class/drm/card{}/device/{}", card, name));
+    auto read_file = [](const std::filesystem::path& path) -> int64_t {
+        std::ifstream in(path);
         long long v = -1;
         if (!(in >> v)) v = -1;
         return v;
     };
+    int dev = 0;
+    char pci_buf[64] = {};
+    if (hipGetDevice(&dev) == hipSuccess && hipDeviceGetPCIBusId(pci_buf, sizeof(pci_buf), dev) == hipSuccess) {
+        if (const auto card = find_drm_card_by_pci(pci_buf)) {
+            const int64_t total = read_file(*card / "device" / "mem_info_vram_total");
+            const int64_t used = read_file(*card / "device" / "mem_info_vram_used");
+            if (total > 0 && used >= 0) return {total, used, std::max<int64_t>(0, total - used)};
+        }
+    }
     for (int card = 0; card < 8; card++) {
-        const int64_t total = read(card, "mem_info_vram_total"), used = read(card, "mem_info_vram_used");
+        const std::filesystem::path base = std::format("/sys/class/drm/card{}/device", card);
+        const int64_t total = read_file(base / "mem_info_vram_total");
+        const int64_t used = read_file(base / "mem_info_vram_used");
         if (total > (4LL << 30) && used >= 0) return {total, used, std::max<int64_t>(0, total - used)};
     }
     throw std::runtime_error("gpu::Mega: cannot read the VRAM usage from sysfs");
