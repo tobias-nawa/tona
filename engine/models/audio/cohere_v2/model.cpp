@@ -1,0 +1,414 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+#include "models/audio/cohere_v2/model.h"
+
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+#include <utility>
+
+#include "models/audio/cohere_v2/chunker.h"
+#include "models/audio/cohere_v2/decoder_cpu.h"
+#include "models/audio/cohere_v2/encoder_cpu.h"
+#include "models/audio/cohere_v2/timestamps.h"
+#include "models/audio/dsp/mel.h"
+
+namespace tona::models::audio::cohere_v2 {
+
+namespace {
+
+int get_int_or(const Gguf& g, const std::string& key, int fallback) {
+    auto it = g.kv().find(key);
+    if (it == g.kv().end()) return fallback;
+    if (const auto* u = std::get_if<uint64_t>(&it->second.v)) return static_cast<int>(*u);
+    if (const auto* i = std::get_if<int64_t>(&it->second.v)) return static_cast<int>(*i);
+    return fallback;
+}
+
+float get_float_or(const Gguf& g, const std::string& key, float fallback) {
+    auto it = g.kv().find(key);
+    if (it == g.kv().end()) return fallback;
+    if (const auto* d = std::get_if<double>(&it->second.v)) return static_cast<float>(*d);
+    if (const auto* u = std::get_if<uint64_t>(&it->second.v)) return static_cast<float>(*u);
+    if (const auto* i = std::get_if<int64_t>(&it->second.v)) return static_cast<float>(*i);
+    return fallback;
+}
+
+std::string get_str_or(const Gguf& g, const std::string& key, const std::string& fallback) {
+    auto it = g.kv().find(key);
+    if (it == g.kv().end()) return fallback;
+    if (const auto* s = std::get_if<std::string>(&it->second.v)) return *s;
+    return fallback;
+}
+
+std::vector<std::string> get_str_array_or(const Gguf& g, const std::string& key) {
+    std::vector<std::string> out;
+    auto it = g.kv().find(key);
+    if (it == g.kv().end()) return out;
+    const auto* arr = std::get_if<GgufArray>(&it->second.v);
+    if (!arr) return out;
+    out.reserve(arr->size());
+    for (const auto& item : *arr) {
+        if (const auto* s = std::get_if<std::string>(&item.v)) out.push_back(*s);
+    }
+    return out;
+}
+
+std::vector<int32_t> get_i32_array_or(const Gguf& g, const std::string& key) {
+    std::vector<int32_t> out;
+    if (!g.has(key)) return out;
+    const auto raw = g.get_int_array(key);
+    out.reserve(raw.size());
+    for (int64_t v : raw) out.push_back(static_cast<int32_t>(v));
+    return out;
+}
+
+const TensorInfo* req_tensor(const Gguf& g, const std::string& name) {
+    const TensorInfo* t = g.find(name);
+    if (!t) throw std::runtime_error("cohere_v2: missing tensor '" + name + "'");
+    return t;
+}
+
+const float* req_f32(const Gguf& g, const std::string& name) {
+    const TensorInfo* t = req_tensor(g, name);
+    if (t->type != 0) throw std::runtime_error("cohere_v2: expected F32 tensor '" + name + "'");
+    return reinterpret_cast<const float*>(t->data);
+}
+
+void parse_prompt_tables(const Gguf& g, CohereHparams& hp) {
+    if (const auto pref = get_i32_array_or(g, "stt.cohere_v2.prompt.prefix_token_ids"); !pref.empty()) {
+        hp.prefix_token_ids = pref;
+    }
+    const auto langs = get_str_array_or(g, "stt.cohere_v2.prompt.languages");
+    const auto lang_ids = get_i32_array_or(g, "stt.cohere_v2.prompt.language_token_ids");
+    const size_t n_lang = std::min(langs.size(), lang_ids.size());
+    for (size_t i = 0; i < n_lang; ++i) {
+        hp.language_to_id[langs[i]] = lang_ids[i];
+        hp.id_to_language[lang_ids[i]] = langs[i];
+    }
+    hp.auto_language_token_id = get_int_or(g, "stt.cohere_v2.prompt.auto_language_token_id", 21);
+
+    const std::string def_style = get_str_or(g, "stt.cohere_v2.prompt.default_transcript_style", "verbatim");
+    const auto styles = get_str_array_or(g, "stt.cohere_v2.prompt.transcript_styles");
+    const auto style_ids = get_i32_array_or(g, "stt.cohere_v2.prompt.transcript_style_token_ids");
+    for (size_t i = 0; i < std::min(styles.size(), style_ids.size()); ++i) {
+        if (styles[i] == def_style) hp.default_style_token_id = style_ids[i];
+    }
+    if (const auto no_sp = get_str_array_or(g, "stt.cohere_v2.no_space_languages"); !no_sp.empty()) {
+        hp.no_space_languages.clear();
+        for (const auto& l : no_sp) hp.no_space_languages.insert(l);
+    }
+}
+
+CohereHparams parse_hparams(const Gguf& g) {
+    if (g.get_string("general.architecture") != "cohere_v2") {
+        throw std::runtime_error("cohere_v2: unexpected general.architecture");
+    }
+    CohereHparams hp;
+    hp.sample_rate = get_int_or(g, "stt.frontend.sample_rate", 16000);
+    hp.n_fft = get_int_or(g, "stt.frontend.n_fft", 512);
+    hp.win_length = get_int_or(g, "stt.frontend.win_length", 400);
+    hp.hop_length = get_int_or(g, "stt.frontend.hop_length", 160);
+    hp.n_mels = get_int_or(g, "stt.frontend.num_mels", 128);
+    hp.pre_emphasis = get_float_or(g, "stt.frontend.pre_emphasis", 0.97f);
+    hp.f_min = get_float_or(g, "stt.frontend.f_min", 0.0f);
+    hp.f_max = get_float_or(g, "stt.frontend.f_max", 8000.0f);
+    hp.log_zero_guard = get_float_or(g, "stt.cohere_v2.frontend.log_zero_guard", 5.960464477539063e-08f);
+    hp.normalize_eps = get_float_or(g, "stt.cohere_v2.frontend.normalize_eps", 1e-5f);
+
+    hp.enc_n_layers = get_int_or(g, "stt.cohere_v2.encoder.n_layers", 48);
+    hp.enc_d_model = get_int_or(g, "stt.cohere_v2.encoder.d_model", 1280);
+    hp.enc_n_heads = get_int_or(g, "stt.cohere_v2.encoder.n_heads", 8);
+    hp.enc_head_dim = get_int_or(g, "stt.cohere_v2.encoder.head_dim", hp.enc_d_model / std::max(1, hp.enc_n_heads));
+    hp.enc_d_ff = get_int_or(g, "stt.cohere_v2.encoder.d_ff", 3840);
+    hp.ffn_residual_scale = get_float_or(g, "stt.cohere_v2.encoder.ffn_residual_scale", 0.5f);
+    hp.enc_rms_eps = get_float_or(g, "stt.cohere_v2.encoder.rms_norm_eps", 2.44140625e-10f);
+    hp.enc_rope_theta = get_float_or(g, "stt.cohere_v2.encoder.rope_theta", 10000.0f);
+    hp.conv_kernel = get_int_or(g, "stt.cohere_v2.encoder.conv_kernel", 9);
+    hp.conv_bn_eps = get_float_or(g, "stt.cohere_v2.encoder.conv_bn_eps", 1e-5f);
+    hp.subsampling_factor = get_int_or(g, "stt.cohere_v2.encoder.subsampling_factor", 8);
+    hp.subsampling_channels = get_int_or(g, "stt.cohere_v2.encoder.subsampling_channels", 256);
+
+    hp.dec_n_layers = get_int_or(g, "stt.cohere_v2.decoder.n_layers", 8);
+    hp.dec_d_model = get_int_or(g, "stt.cohere_v2.decoder.d_model", 1024);
+    hp.dec_n_heads = get_int_or(g, "stt.cohere_v2.decoder.n_heads", 8);
+    hp.dec_n_kv_heads = get_int_or(g, "stt.cohere_v2.decoder.n_kv_heads", 4);
+    hp.dec_head_dim = get_int_or(g, "stt.cohere_v2.decoder.head_dim", hp.dec_d_model / std::max(1, hp.dec_n_heads));
+    hp.dec_cross_n_heads = get_int_or(g, "stt.cohere_v2.decoder.cross_n_heads", hp.dec_n_heads);
+    hp.dec_d_ff = get_int_or(g, "stt.cohere_v2.decoder.d_ff", 3072);
+    hp.dec_rms_eps = get_float_or(g, "stt.cohere_v2.decoder.rms_norm_eps", 2.44140625e-10f);
+    hp.dec_rope_theta = get_float_or(g, "stt.cohere_v2.decoder.rope_theta", 10000.0f);
+    hp.vocab_size = get_int_or(g, "stt.cohere_v2.decoder.vocab_size", 16384);
+    hp.eos_token_id = get_int_or(g, "tokenizer.ggml.eos_token_id", 3);
+    hp.unk_token_id = get_int_or(g, "tokenizer.ggml.unknown_token_id", 0);
+    hp.max_length = get_int_or(g, "stt.cohere_v2.generation.max_length", 512);
+
+    parse_prompt_tables(g, hp);
+
+    hp.max_audio_clip_s = get_float_or(g, "stt.cohere_v2.chunk.max_audio_clip_s", 35.0f);
+    hp.overlap_s = get_float_or(g, "stt.cohere_v2.chunk.overlap_s", 5.0f);
+    hp.energy_window_samples = get_int_or(g, "stt.cohere_v2.chunk.energy_window_samples", 1600);
+
+    hp.has_ctc = (g.find("ts.ctc.weight") != nullptr);
+    hp.ts_ctc_layer = get_int_or(g, "stt.cohere_v2.ts.ctc.layer", 8);
+    hp.ts_ctc_n_classes = get_int_or(g, "stt.cohere_v2.ts.ctc.n_classes", 14965);
+    hp.ts_ctc_blank_id = get_int_or(g, "stt.cohere_v2.ctc.blank_id", hp.ts_ctc_n_classes - 1);
+
+    hp.has_boundary = (g.find("ts.boundary.enc_proj.weight") != nullptr);
+    hp.ts_boundary_layer = get_int_or(g, "stt.cohere_v2.ts.boundary.layer", 24);
+    hp.ts_boundary_hidden = get_int_or(g, "stt.cohere_v2.ts.boundary.hidden_size", 256);
+    hp.ts_boundary_kernel = get_int_or(g, "stt.cohere_v2.ts.boundary.kernel_size", 5);
+    if (const auto dils = get_i32_array_or(g, "stt.cohere_v2.ts.boundary.dilations"); !dils.empty()) {
+        hp.ts_boundary_dilations.assign(dils.begin(), dils.end());
+    }
+    hp.ts_boundary_mel_kernel = get_int_or(g, "stt.cohere_v2.ts.boundary.mel_proj_kernel", 5);
+    hp.ts_boundary_gn_groups = get_int_or(g, "stt.cohere_v2.ts.boundary.group_norm_groups", 1);
+    hp.ts_boundary_gn_eps = get_float_or(g, "stt.cohere_v2.ts.boundary.group_norm_eps", 1e-5f);
+    hp.ts_subsampling_factor = get_int_or(g, "stt.cohere_v2.ts.subsampling_factor", 8);
+    hp.ts_window_frames = get_int_or(g, "stt.cohere_v2.ts.window_frames", 48);
+    hp.ts_penalty = get_float_or(g, "stt.cohere_v2.ts.penalty", 0.05f);
+    hp.ts_min_duration_frames = get_int_or(g, "stt.cohere_v2.ts.min_duration_frames", 6);
+    return hp;
+}
+
+CohereEncBlockWeights load_enc_block(const Gguf& g, int idx, const CohereHparams& hp) {
+    const std::string p = "enc.blocks." + std::to_string(idx) + ".";
+    CohereEncBlockWeights b;
+    b.norm_ff1_w = req_f32(g, p + "norm_ff1.weight");
+    b.ff1_gate_w = req_tensor(g, p + "ff1.gate_proj.weight");
+    b.ff1_gate_b = req_f32(g, p + "ff1.gate_proj.bias");
+    b.ff1_up_w = req_tensor(g, p + "ff1.up_proj.weight");
+    b.ff1_up_b = req_f32(g, p + "ff1.up_proj.bias");
+    b.ff1_down_w = req_tensor(g, p + "ff1.down_proj.weight");
+    b.ff1_down_b = req_f32(g, p + "ff1.down_proj.bias");
+
+    b.norm_attn_w = req_f32(g, p + "norm_attn.weight");
+    b.attn_q = req_tensor(g, p + "attn.linear_q.weight");
+    b.attn_k = req_tensor(g, p + "attn.linear_k.weight");
+    b.attn_v = req_tensor(g, p + "attn.linear_v.weight");
+    b.attn_out = req_tensor(g, p + "attn.linear_out.weight");
+    b.attn_out_b = req_f32(g, p + "attn.linear_out.bias");
+    b.attn_q_norm = req_f32(g, p + "attn.q_norm.weight");
+    b.attn_k_norm = req_f32(g, p + "attn.k_norm.weight");
+
+    b.norm_conv_w = req_f32(g, p + "norm_conv.weight");
+    b.conv_pw1 = req_tensor(g, p + "conv.pointwise1.weight");
+    b.conv_pw1_b = req_f32(g, p + "conv.pointwise1.bias");
+    b.conv_dw_w = req_f32(g, p + "conv.depthwise.weight");
+    b.conv_dw_b = req_f32(g, p + "conv.depthwise.bias");
+    b.conv_bn = ops::fold_batch_norm_1d(req_f32(g, p + "conv.bn.weight"), req_f32(g, p + "conv.bn.bias"),
+                                        req_f32(g, p + "conv.bn.running_mean"), req_f32(g, p + "conv.bn.running_var"),
+                                        hp.enc_d_model, hp.conv_bn_eps);
+    b.conv_pw2 = req_tensor(g, p + "conv.pointwise2.weight");
+    b.conv_pw2_b = req_f32(g, p + "conv.pointwise2.bias");
+
+    b.norm_ff2_w = req_f32(g, p + "norm_ff2.weight");
+    b.ff2_gate_w = req_tensor(g, p + "ff2.gate_proj.weight");
+    b.ff2_gate_b = req_f32(g, p + "ff2.gate_proj.bias");
+    b.ff2_up_w = req_tensor(g, p + "ff2.up_proj.weight");
+    b.ff2_up_b = req_f32(g, p + "ff2.up_proj.bias");
+    b.ff2_down_w = req_tensor(g, p + "ff2.down_proj.weight");
+    b.ff2_down_b = req_f32(g, p + "ff2.down_proj.bias");
+    return b;
+}
+
+CohereDecBlockWeights load_dec_block(const Gguf& g, int idx) {
+    const std::string p = "dec.blocks." + std::to_string(idx) + ".";
+    CohereDecBlockWeights b;
+    b.norm_self_w = req_f32(g, p + "norm_self.weight");
+    b.self_q = req_tensor(g, p + "self_attn.q.weight");
+    b.self_k = req_tensor(g, p + "self_attn.k.weight");
+    b.self_v = req_tensor(g, p + "self_attn.v.weight");
+    b.self_out = req_tensor(g, p + "self_attn.out.weight");
+    b.self_q_norm = req_f32(g, p + "self_attn.q_norm.weight");
+    b.self_k_norm = req_f32(g, p + "self_attn.k_norm.weight");
+
+    b.norm_cross_w = req_f32(g, p + "norm_cross.weight");
+    b.cross_q = req_tensor(g, p + "cross_attn.q.weight");
+    b.cross_k = req_tensor(g, p + "cross_attn.k.weight");
+    b.cross_v = req_tensor(g, p + "cross_attn.v.weight");
+    b.cross_out = req_tensor(g, p + "cross_attn.out.weight");
+    b.cross_q_norm = req_f32(g, p + "cross_attn.q_norm.weight");
+    b.cross_k_norm = req_f32(g, p + "cross_attn.k_norm.weight");
+
+    b.norm_ff_w = req_f32(g, p + "norm_ff.weight");
+    b.ff_gate = req_tensor(g, p + "ffn.gate_proj.weight");
+    b.ff_up = req_tensor(g, p + "ffn.up_proj.weight");
+    b.ff_down = req_tensor(g, p + "ffn.down_proj.weight");
+    return b;
+}
+
+void load_timestamp_weights(const Gguf& g, const CohereHparams& hp, CohereWeights& w) {
+    if (hp.has_ctc) {
+        w.ctc_w = req_f32(g, "ts.ctc.weight");
+        w.ctc_b = req_f32(g, "ts.ctc.bias");
+        w.ctc_token_to_label = get_i32_array_or(g, "stt.cohere_v2.ctc.token_to_label");
+    }
+    if (hp.has_boundary) {
+        w.bnd_enc_proj_w = req_f32(g, "ts.boundary.enc_proj.weight");
+        w.bnd_enc_proj_b = req_f32(g, "ts.boundary.enc_proj.bias");
+        w.bnd_subframe_emb = req_f32(g, "ts.boundary.subframe_emb");
+        w.bnd_mel_proj_w = req_f32(g, "ts.boundary.mel_proj.weight");
+        w.bnd_mel_proj_b = req_f32(g, "ts.boundary.mel_proj.bias");
+        w.bnd_blocks.reserve(hp.ts_boundary_dilations.size());
+        for (size_t i = 0; i < hp.ts_boundary_dilations.size(); ++i) {
+            const std::string p = "ts.boundary.blocks." + std::to_string(i) + ".";
+            w.bnd_blocks.push_back(CohereBoundaryBlockWeights{
+                req_f32(g, p + "norm.weight"), req_f32(g, p + "norm.bias"), req_f32(g, p + "conv.weight"),
+                req_f32(g, p + "conv.bias"), req_f32(g, p + "pw.weight"), req_f32(g, p + "pw.bias")});
+        }
+        w.bnd_cls_w = req_f32(g, "ts.boundary.classifier.weight");
+        w.bnd_cls_b = req_f32(g, "ts.boundary.classifier.bias");
+    }
+}
+
+CohereWeights load_weights(const Gguf& g, const CohereHparams& hp) {
+    CohereWeights w;
+    w.sub_conv0_w = req_f32(g, "enc.pre_encode.conv.0.weight");
+    w.sub_conv0_b = req_f32(g, "enc.pre_encode.conv.0.bias");
+    w.sub_conv2_w = req_f32(g, "enc.pre_encode.conv.2.weight");
+    w.sub_conv2_b = req_f32(g, "enc.pre_encode.conv.2.bias");
+    w.sub_conv3_w = req_f32(g, "enc.pre_encode.conv.3.weight");
+    w.sub_conv3_b = req_f32(g, "enc.pre_encode.conv.3.bias");
+    w.sub_conv5_w = req_f32(g, "enc.pre_encode.conv.5.weight");
+    w.sub_conv5_b = req_f32(g, "enc.pre_encode.conv.5.bias");
+    w.sub_conv6_w = req_f32(g, "enc.pre_encode.conv.6.weight");
+    w.sub_conv6_b = req_f32(g, "enc.pre_encode.conv.6.bias");
+    w.sub_out_w = req_tensor(g, "enc.pre_encode.out.weight");
+    w.sub_out_b = req_f32(g, "enc.pre_encode.out.bias");
+
+    w.enc_blocks.reserve(static_cast<size_t>(hp.enc_n_layers));
+    for (int i = 0; i < hp.enc_n_layers; ++i) {
+        w.enc_blocks.push_back(load_enc_block(g, i, hp));
+    }
+    w.enc_final_norm_w = req_f32(g, "enc.final_norm.weight");
+    w.enc_dec_proj_w = req_tensor(g, "enc_dec_proj.weight");
+
+    w.dec_embed_w = req_tensor(g, "dec.embed.token.weight");
+    w.dec_blocks.reserve(static_cast<size_t>(hp.dec_n_layers));
+    for (int i = 0; i < hp.dec_n_layers; ++i) {
+        w.dec_blocks.push_back(load_dec_block(g, i));
+    }
+    w.dec_final_norm_w = req_f32(g, "dec.final_norm.weight");
+
+    load_timestamp_weights(g, hp, w);
+
+    if (const TensorInfo* win = g.find("frontend.window"); win && win->type == 0) {
+        const auto* p = reinterpret_cast<const float*>(win->data);
+        w.frontend_window.assign(p, p + win->elements());
+    }
+    if (const TensorInfo* fb = g.find("frontend.mel_filterbank"); fb && fb->type == 0) {
+        const auto* p = reinterpret_cast<const float*>(fb->data);
+        w.frontend_mel_fb.assign(p, p + fb->elements());
+    }
+
+    w.vocab = get_str_array_or(g, "tokenizer.ggml.tokens");
+    if (w.vocab.empty()) throw std::runtime_error("cohere_v2: missing tokenizer.ggml.tokens");
+    return w;
+}
+
+dsp::MelConfig make_mel_config(const CohereHparams& hp, const CohereWeights& w) {
+    dsp::MelConfig cfg;
+    cfg.sample_rate = hp.sample_rate;
+    cfg.n_fft = hp.n_fft;
+    cfg.win_length = hp.win_length;
+    cfg.hop_length = hp.hop_length;
+    cfg.n_mels = hp.n_mels;
+    cfg.f_min = hp.f_min;
+    cfg.f_max = hp.f_max;
+    cfg.pre_emphasis = hp.pre_emphasis;
+    cfg.log_zero_guard = hp.log_zero_guard;
+    cfg.norm_eps = hp.normalize_eps;
+    cfg.drop_last_frame = false;
+    cfg.pad_mode = dsp::PadMode::Constant;
+    cfg.window_kind = dsp::WindowKind::HannSymmetric;
+    cfg.normalize = dsp::NormalizeMode::PerFeature;
+    cfg.custom_window = w.frontend_window;
+    cfg.custom_mel_fb = w.frontend_mel_fb;
+    return cfg;
+}
+
+struct TranscribeCtx {
+    const CohereHparams* hp = nullptr;
+    const CohereWeights* w = nullptr;
+    const dsp::MelConfig* mel_cfg = nullptr;
+    const AudioRunOptions* opts = nullptr;
+    bool need_ts = false;
+    int n_threads = 1;
+};
+
+int64_t sample_to_ms(size_t sample, int sample_rate) {
+    return static_cast<int64_t>(std::llround(static_cast<double>(sample) * 1000.0 / sample_rate));
+}
+
+bool transcribe_one_chunk(const TranscribeCtx& ctx, const float* pcm16k, const ChunkSpan& span,
+                          std::string& detected_lang, ChunkResult& out) {
+    if (span.end <= span.start) return false;
+    const dsp::MelSpectrogram mel =
+        dsp::compute_mel_spectrogram(pcm16k + span.start, span.end - span.start, *ctx.mel_cfg);
+    if (mel.n_frames <= 0) return false;
+
+    const EncoderOutput enc = run_encoder_cpu(*ctx.hp, *ctx.w, mel, ctx.need_ts, ctx.n_threads);
+    if (enc.t_enc <= 0) return false;
+
+    const DecodeResult dec =
+        run_decoder_cpu(*ctx.hp, *ctx.w, enc.enc_proj.data(), enc.t_enc, ctx.opts->language, ctx.n_threads);
+    if (detected_lang.empty() && !dec.detected_language.empty()) detected_lang = dec.detected_language;
+    if (dec.token_ids.empty()) return false;
+
+    out.start_ms = sample_to_ms(span.start, ctx.hp->sample_rate);
+    out.end_ms = sample_to_ms(span.end, ctx.hp->sample_rate);
+    out.cut_ms = (span.cut_sample > 0) ? sample_to_ms(span.cut_sample, ctx.hp->sample_rate) : 0;
+    out.text = detokenize_cohere_tokens(*ctx.hp, *ctx.w, dec.token_ids, detected_lang);
+    if (ctx.need_ts) {
+        out.words = align_word_timestamps(
+            *ctx.hp, *ctx.w, TimestampInput{&dec.token_ids, &enc, &mel, &detected_lang, out.start_ms, ctx.n_threads});
+    }
+    return !out.text.empty() || !out.words.empty();
+}
+
+}  // namespace
+
+CohereV2Model::CohereV2Model(std::unique_ptr<Gguf> gguf)
+    : gguf_(std::move(gguf)), hp_(parse_hparams(*gguf_)), w_(load_weights(*gguf_, hp_)) {}
+
+AudioTranscript CohereV2Model::transcribe(const float* pcm16k, size_t n_samples, const AudioRunOptions& opts) {
+    AudioTranscript res;
+    res.duration_s = static_cast<double>(n_samples) / static_cast<double>(hp_.sample_rate);
+    if (!pcm16k || n_samples == 0) return res;
+
+    const int n_threads = resolve_audio_threads(opts.n_threads);
+    const dsp::MelConfig mel_cfg = make_mel_config(hp_, w_);
+    const ChunkerConfig chunk_cfg{hp_.sample_rate, hp_.max_audio_clip_s, hp_.overlap_s, hp_.energy_window_samples};
+    const std::vector<ChunkSpan> spans = plan_energy_chunks(pcm16k, n_samples, chunk_cfg);
+    const TranscribeCtx ctx{&hp_, &w_, &mel_cfg, &opts, opts.word_timestamps || spans.size() > 1, n_threads};
+
+    std::vector<ChunkResult> chunk_results;
+    chunk_results.reserve(spans.size());
+    std::string detected_lang;
+    for (const ChunkSpan& span : spans) {
+        ChunkResult cr;
+        if (transcribe_one_chunk(ctx, pcm16k, span, detected_lang, cr)) chunk_results.push_back(std::move(cr));
+    }
+
+    res.language = detected_lang;
+    const bool no_space = !detected_lang.empty() && hp_.no_space_languages.contains(detected_lang);
+    stitch_chunk_results(chunk_results, no_space, res.text, res.words);
+
+    if (!res.text.empty()) {
+        AudioSegment seg;
+        seg.text = res.text;
+        seg.start_ms = 0;
+        seg.end_ms = static_cast<int64_t>(std::llround(res.duration_s * 1000.0));
+        if (opts.word_timestamps) seg.words = res.words;
+        res.segments.push_back(std::move(seg));
+    }
+    if (!opts.word_timestamps) res.words.clear();
+    return res;
+}
+
+std::unique_ptr<AudioModel> load_cohere_v2_cpu(std::unique_ptr<Gguf> gguf) {
+    return std::make_unique<CohereV2Model>(std::move(gguf));
+}
+
+}  // namespace tona::models::audio::cohere_v2
