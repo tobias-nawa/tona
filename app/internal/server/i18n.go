@@ -73,6 +73,13 @@ func (s *settingsStore) load() {
 	s.state = disk
 }
 
+func (s *settingsStore) reload() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.state = AppSettings{}
+	s.load()
+}
+
 func (s *settingsStore) get() AppSettings {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -124,6 +131,10 @@ func writeSettingsFile(path string, st AppSettings) error {
 		return err
 	}
 	if _, err := tmp.Write(raw); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
 		_ = tmp.Close()
 		return err
 	}

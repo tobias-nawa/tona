@@ -58,8 +58,19 @@ func isValidTrashID(id string) bool {
 }
 
 func (s *Store) loadJournal() error {
+	st, err := s.statStamp(journalFile)
+	if err != nil {
+		return err
+	}
+	if !st.exists {
+		s.journal = nil
+		s.journalStat = st
+		return nil
+	}
 	data, err := s.readFileMax(journalFile, 8<<20)
 	if errors.Is(err, os.ErrNotExist) {
+		s.journal = nil
+		s.journalStat = fileStamp{}
 		return nil
 	}
 	if err != nil {
@@ -75,7 +86,19 @@ func (s *Store) loadJournal() error {
 		}
 	}
 	s.journal = entries
+	s.journalStat = st
 	return nil
+}
+
+func (s *Store) reloadJournalIfChangedLocked() error {
+	st, err := s.statStamp(journalFile)
+	if err != nil {
+		return err
+	}
+	if st == s.journalStat {
+		return nil
+	}
+	return s.loadJournal()
 }
 
 // record appends an entry, saves the journal and drops what fell out of its size limit.
@@ -95,6 +118,9 @@ func (s *Store) record(a Actor, e Entry) (Entry, error) {
 func (s *Store) add(e Entry) error {
 	if e.Trash != "" && !isValidTrashID(e.Trash) {
 		return ErrInvalid
+	}
+	if err := s.reloadJournalIfChangedLocked(); err != nil {
+		return err
 	}
 	next := make([]Entry, len(s.journal)+1)
 	copy(next, s.journal)
@@ -122,7 +148,13 @@ func (s *Store) writeJournal(entries []Entry) error {
 	if err != nil {
 		return err
 	}
-	return s.writeFile(journalFile, data)
+	if err := s.writeFile(journalFile, data); err != nil {
+		return err
+	}
+	if st, err := s.statStamp(journalFile); err == nil {
+		s.journalStat = st
+	}
+	return nil
 }
 
 func (s *Store) saveJournal() error {
@@ -137,6 +169,7 @@ func (s *Store) saveJournal() error {
 func (s *Store) Journal() []Entry {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	_ = s.reloadJournalIfChangedLocked()
 	out := make([]Entry, len(s.journal))
 	for i, e := range s.journal {
 		out[len(out)-1-i] = e

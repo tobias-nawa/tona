@@ -110,44 +110,88 @@ func (s *Store) SyncCursor() (int64, error) {
 }
 
 // SyncTodosSince returns either the full non-deleted snapshot (when since == 0)
-// or all shared todos with sync_rev > since including soft-delete tombstones.
+// or all shared todos (persisted plus reconciled virtual note/document todos) with sync_rev > since including tombstones.
 func (s *Store) SyncTodosSince(since int64) ([]Todo, int64, error) {
+	if err := s.reconcileVirtualTodos(); err != nil {
+		return nil, 0, err
+	}
 	if since <= 0 {
 		all, _, err := s.collectAllShared()
 		if err != nil {
 			return nil, 0, err
 		}
-		sortTodos(all)
-		cur, err := s.SyncCursor()
-		if err != nil {
-			return nil, 0, err
+		s.mu.Lock()
+		vRevs, revErr := s.liveVirtualTodoRevsLocked()
+		cur, curErr := s.readSyncCursorLocked()
+		s.mu.Unlock()
+		if revErr != nil {
+			return nil, 0, revErr
 		}
+		if curErr != nil {
+			return nil, 0, curErr
+		}
+		for i := range all {
+			if rev, ok := vRevs[all[i].ID]; ok && rev > all[i].SyncRev {
+				all[i].SyncRev = rev
+			}
+		}
+		sortTodos(all)
 		return all, cur, nil
 	}
+	return s.syncTodosDelta(since)
+}
+
+func (s *Store) syncTodosDelta(since int64) ([]Todo, int64, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	now := s.now()
 	rows, err := s.db.Query(
 		`SELECT `+selectTodoCols+` FROM todos WHERE scope != ? AND sync_rev > ? ORDER BY sync_rev ASC, id ASC`,
 		ScopeLocal, since,
 	)
 	if err != nil {
+		s.mu.Unlock()
 		return nil, 0, err
 	}
-	defer rows.Close()
-	out := []Todo{}
+	outMap := map[string]Todo{}
 	for rows.Next() {
 		r, err := scanStoredRow(rows, now)
 		if err != nil {
+			_ = rows.Close()
+			s.mu.Unlock()
 			return nil, 0, err
 		}
-		out = append(out, r.todo)
+		outMap[r.todo.ID] = r.todo
 	}
-	if err := rows.Err(); err != nil {
-		return nil, 0, err
+	rowsErr := rows.Err()
+	_ = rows.Close()
+	if rowsErr != nil {
+		s.mu.Unlock()
+		return nil, 0, rowsErr
 	}
-	cur, err := s.readSyncCursorLocked()
-	return out, cur, err
+	liveRevs, gone, vErr := s.virtualTodoDeltasLocked(since)
+	cur, curErr := s.readSyncCursorLocked()
+	s.mu.Unlock()
+	if vErr != nil {
+		return nil, 0, vErr
+	}
+	if curErr != nil {
+		return nil, 0, curErr
+	}
+	s.mergeVirtualDeltas(outMap, liveRevs, gone, now)
+	out := make([]Todo, 0, len(outMap))
+	for _, t := range outMap {
+		out = append(out, t)
+	}
+	slices.SortFunc(out, func(a, b Todo) int {
+		if a.SyncRev != b.SyncRev {
+			if a.SyncRev < b.SyncRev {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	return out, cur, nil
 }
 
 // LookupIdempotency returns a cached operation result JSON if opID was already applied.
@@ -241,51 +285,48 @@ func upsertEntityExec(q sqlExecer, kind, id string, r entityRow) error {
 	return err
 }
 
-// ReconcileNotes synchronizes live shared notes into sync_entities inside a single SQLite transaction,
+// ReconcileNotes synchronizes live shared notes into sync_entities inside a single BEGIN IMMEDIATE transaction,
 // bumping note rev and workspace cursor on changes and deletions.
 func (s *Store) ReconcileNotes(live []NoteLiveState) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	prev, err := loadEntitiesExec(tx, "note")
-	if err != nil {
-		return err
-	}
 	nowStr := s.now().UTC().Format(time.RFC3339)
-	seen := make(map[string]bool, len(live))
-	for _, n := range live {
-		seen[n.Path] = true
-		old, exists := prev[n.Path]
-		if err := reconcileOneNoteExec(tx, n, old, exists); err != nil {
-			return err
-		}
-	}
-	var gone []string
-	for path, old := range prev {
-		if !seen[path] && !old.deleted {
-			gone = append(gone, path)
-		}
-	}
-	slices.Sort(gone)
-	for _, path := range gone {
-		old := prev[path]
-		syncRev, err := nextSyncRevExec(tx)
+	return s.withImmediateTxLocked(func(q sqlExecer) error {
+		prev, err := loadEntitiesExec(q, "note")
 		if err != nil {
 			return err
 		}
-		old.deleted = true
-		old.rev++
-		old.updatedAt = nowStr
-		old.syncRev = syncRev
-		if err := upsertEntityExec(tx, "note", path, old); err != nil {
-			return err
+		seen := make(map[string]bool, len(live))
+		for _, n := range live {
+			seen[n.Path] = true
+			old, exists := prev[n.Path]
+			if err := reconcileOneNoteExec(q, n, old, exists); err != nil {
+				return err
+			}
 		}
-	}
-	return tx.Commit()
+		var gone []string
+		for path, old := range prev {
+			if !seen[path] && !old.deleted {
+				gone = append(gone, path)
+			}
+		}
+		slices.Sort(gone)
+		for _, path := range gone {
+			old := prev[path]
+			syncRev, err := nextSyncRevExec(q)
+			if err != nil {
+				return err
+			}
+			old.deleted = true
+			old.rev++
+			old.updatedAt = nowStr
+			old.syncRev = syncRev
+			if err := upsertEntityExec(q, "note", path, old); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func reconcileOneNoteExec(q sqlExecer, n NoteLiveState, old entityRow, exists bool) error {
@@ -313,34 +354,38 @@ func reconcileOneNoteExec(q sqlExecer, n NoteLiveState, old entityRow, exists bo
 func (s *Store) SyncNoteRev(n NoteLiveState) (int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var old entityRow
-	var delInt int
-	err := s.db.QueryRow(
-		`SELECT fingerprint, rev, updated_at, deleted, sync_rev FROM sync_entities WHERE kind = 'note' AND entity_id = ?`,
-		n.Path,
-	).Scan(&old.fingerprint, &old.rev, &old.updatedAt, &delInt, &old.syncRev)
-	exists := err == nil
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return 0, err
-	}
-	old.deleted = delInt != 0
-	if exists && !old.deleted && old.fingerprint == n.ContentHash {
-		return old.rev, nil
-	}
-	rev := int64(max(1, n.VersionCount))
-	if exists {
-		rev = max(old.rev+1, rev)
-	}
-	syncRev, err := s.nextSyncRevLocked()
-	if err != nil {
-		return 0, err
-	}
-	err = upsertEntityExec(s.db, "note", n.Path, entityRow{
-		fingerprint: n.ContentHash,
-		rev:         rev,
-		updatedAt:   n.UpdatedAt,
-		deleted:     false,
-		syncRev:     syncRev,
+	var rev int64
+	err := s.withImmediateTxLocked(func(q sqlExecer) error {
+		var old entityRow
+		var delInt int
+		err := q.QueryRow(
+			`SELECT fingerprint, rev, updated_at, deleted, sync_rev FROM sync_entities WHERE kind = 'note' AND entity_id = ?`,
+			n.Path,
+		).Scan(&old.fingerprint, &old.rev, &old.updatedAt, &delInt, &old.syncRev)
+		exists := err == nil
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		old.deleted = delInt != 0
+		if exists && !old.deleted && old.fingerprint == n.ContentHash {
+			rev = old.rev
+			return nil
+		}
+		rev = int64(max(1, n.VersionCount))
+		if exists {
+			rev = max(old.rev+1, rev)
+		}
+		syncRev, err := nextSyncRevExec(q)
+		if err != nil {
+			return err
+		}
+		return upsertEntityExec(q, "note", n.Path, entityRow{
+			fingerprint: n.ContentHash,
+			rev:         rev,
+			updatedAt:   n.UpdatedAt,
+			deleted:     false,
+			syncRev:     syncRev,
+		})
 	})
 	return rev, err
 }
@@ -376,112 +421,4 @@ func (s *Store) NotesSince(since int64) ([]syncpkg.NoteSyncItem, error) {
 		out = append(out, item)
 	}
 	return out, rows.Err()
-}
-
-// ReconcileEntitySet tracks fingerprints for non-todo entity kinds (documents, chats) in a single SQLite transaction,
-// emits deleted = 1 tombstones for removed entities, and returns live entity_id -> sync_rev.
-func (s *Store) ReconcileEntitySet(kind string, live map[string]string) (map[string]int64, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	tx, err := s.db.Begin()
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-	prev, err := loadEntitiesExec(tx, kind)
-	if err != nil {
-		return nil, err
-	}
-	ids := make([]string, 0, len(live))
-	for id := range live {
-		ids = append(ids, id)
-	}
-	slices.Sort(ids)
-	nowStr := s.now().UTC().Format(time.RFC3339)
-	revs := make(map[string]int64, len(live))
-	for _, id := range ids {
-		fp := live[id]
-		old, exists := prev[id]
-		if exists && !old.deleted && old.fingerprint == fp {
-			revs[id] = old.syncRev
-			continue
-		}
-		syncRev, err := nextSyncRevExec(tx)
-		if err != nil {
-			return nil, err
-		}
-		err = upsertEntityExec(tx, kind, id, entityRow{
-			fingerprint: fp,
-			rev:         old.rev + 1,
-			updatedAt:   nowStr,
-			deleted:     false,
-			syncRev:     syncRev,
-		})
-		if err != nil {
-			return nil, err
-		}
-		revs[id] = syncRev
-	}
-	if err := markDeletedEntitiesExec(tx, kind, prev, live, nowStr); err != nil {
-		return nil, err
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-	return revs, nil
-}
-
-func markDeletedEntitiesExec(tx *sql.Tx, kind string, prev map[string]entityRow, live map[string]string, nowStr string) error {
-	var gone []string
-	for id, old := range prev {
-		if _, ok := live[id]; !ok && !old.deleted {
-			gone = append(gone, id)
-		}
-	}
-	slices.Sort(gone)
-	for _, id := range gone {
-		old := prev[id]
-		syncRev, err := nextSyncRevExec(tx)
-		if err != nil {
-			return err
-		}
-		old.deleted = true
-		old.rev++
-		old.updatedAt = nowStr
-		old.syncRev = syncRev
-		if err := upsertEntityExec(tx, kind, id, old); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// EntitiesSince returns live entity_id -> sync_rev and deleted entity IDs with sync_rev > since.
-func (s *Store) EntitiesSince(kind string, since int64) (map[string]int64, []string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	rows, err := s.db.Query(
-		`SELECT entity_id, deleted, sync_rev FROM sync_entities WHERE kind = ? AND sync_rev > ? ORDER BY sync_rev ASC, entity_id ASC`,
-		kind, since,
-	)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer rows.Close()
-	liveRevs := map[string]int64{}
-	var deletedIDs []string
-	for rows.Next() {
-		var id string
-		var delInt int
-		var rev int64
-		if err := rows.Scan(&id, &delInt, &rev); err != nil {
-			return nil, nil, err
-		}
-		if delInt != 0 {
-			deletedIDs = append(deletedIDs, id)
-		} else {
-			liveRevs[id] = rev
-		}
-	}
-	return liveRevs, deletedIDs, rows.Err()
 }

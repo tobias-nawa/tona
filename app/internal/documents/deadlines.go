@@ -11,6 +11,11 @@ import (
 	"time"
 )
 
+func applyRetention(d *Document, policies []RetentionPolicy, now time.Time) {
+	d.RetainUntil = RetainUntil(d.DocType, d.DocDate, policies)
+	d.PastRetention = IsPastRetention(d.RetainUntil, now)
+}
+
 // Deadline status buckets for the Deadlines view (#280).
 const (
 	DeadlineOverdue  = "overdue"
@@ -247,22 +252,32 @@ func gregorianEaster(year int) time.Time {
 	return time.Date(year, time.Month(month), day, 0, 0, 0, 0, time.UTC)
 }
 
-// Deadlines returns all document deadlines sorted ascending by date with overdue/soon status (#280).
+// Deadlines returns all shared document deadlines sorted ascending by date with overdue/soon status (#280),
+// queried directly via idx_documents_deadline without scanning full document lists.
 func (s *Store) Deadlines(now time.Time) ([]DeadlineItem, error) {
 	if now.IsZero() {
 		now = time.Now().UTC()
 	}
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
-	docs, _, err := s.List(Filter{View: "deadlines", Now: now})
+	rows, err := s.db.Query(`SELECT id, title, sender, doc_type, rel_path, deadline, deadline_calc, amount, currency, state, created_at, updated_at
+		FROM documents
+		WHERE deadline != '' AND scope != 'local'
+		ORDER BY deadline ASC, id ASC`)
 	if err != nil {
 		return nil, err
 	}
-	items := make([]DeadlineItem, 0, len(docs))
-	for _, d := range docs {
-		if d.IsLocal() {
-			continue
+	defer rows.Close()
+	items := []DeadlineItem{}
+	for rows.Next() {
+		var it DeadlineItem
+		if err := rows.Scan(
+			&it.DocID, &it.Title, &it.Sender, &it.DocType, &it.RelPath,
+			&it.Date, &it.Calculation, &it.Amount, &it.Currency, &it.State,
+			&it.CreatedAt, &it.UpdatedAt,
+		); err != nil {
+			return nil, err
 		}
-		due, err := time.Parse("2006-01-02", d.Deadline)
+		due, err := time.Parse("2006-01-02", it.Date)
 		if err != nil {
 			continue
 		}
@@ -273,22 +288,12 @@ func (s *Store) Deadlines(now time.Time) ([]DeadlineItem, error) {
 		} else if days <= soonWindowDays {
 			status = DeadlineSoon
 		}
-		items = append(items, DeadlineItem{
-			DocID:       d.ID,
-			Title:       d.Title,
-			Sender:      d.Sender,
-			DocType:     d.DocType,
-			RelPath:     d.RelPath,
-			Date:        d.Deadline,
-			Calculation: d.DeadlineCalc,
-			Status:      status,
-			DaysLeft:    days,
-			Amount:      d.Amount,
-			Currency:    d.Currency,
-			State:       d.State,
-			CreatedAt:   d.CreatedAt,
-			UpdatedAt:   d.UpdatedAt,
-		})
+		it.Status = status
+		it.DaysLeft = days
+		items = append(items, it)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	sort.Slice(items, func(i, j int) bool {
 		if items[i].Date != items[j].Date {

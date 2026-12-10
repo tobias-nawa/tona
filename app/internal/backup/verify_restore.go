@@ -17,6 +17,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/tobias-nawa/tona/app/internal/notes"
 )
 
 // Verify decrypts (when needed), checks all manifest SHA-256 digests, enforces Zip-Slip and zip-bomb limits,
@@ -60,6 +62,9 @@ func Restore(archivePath, dataDir, passphrase string) (*RestoreResult, error) {
 	}
 	if err := preserveMachineLocalFiles(absData, extractDir); err != nil {
 		return nil, fmt.Errorf("preserve machine-local files: %w", err)
+	}
+	if err := rotateWorkspaceEpochIfPresent(filepath.Join(extractDir, "todos.db")); err != nil {
+		return nil, fmt.Errorf("rotate sync epoch: %w", err)
 	}
 	safetyPath, err := swapWorkspaceDir(absData, extractDir, time.Now())
 	if err != nil {
@@ -110,22 +115,23 @@ func RollbackRestore(dataDir, safetyPath string) error {
 	if failedPath != "" {
 		_ = os.RemoveAll(failedPath)
 	}
+	if err := rotateWorkspaceEpochIfPresent(filepath.Join(absData, "todos.db")); err != nil {
+		return fmt.Errorf("rotate sync epoch on rollback: %w", err)
+	}
 	return nil
 }
 
 func preserveMachineLocalFiles(absData, extractDir string) error {
-	hasDevices, err := copyLocalFileIfRegular(filepath.Join(absData, "devices.db"), filepath.Join(extractDir, "devices.db"))
-	if err != nil {
+	srcDevices := filepath.Join(absData, "devices.db")
+	dstDevices := filepath.Join(extractDir, "devices.db")
+	if isSQLiteFile(srcDevices) {
+		if err := SnapshotSQLite(srcDevices, dstDevices); err != nil {
+			return err
+		}
+	} else if _, err := copyLocalFileIfRegular(srcDevices, dstDevices); err != nil {
 		return err
 	}
-	if hasDevices {
-		for _, name := range []string{"devices.db-wal", "devices.db-shm"} {
-			if _, err := copyLocalFileIfRegular(filepath.Join(absData, name), filepath.Join(extractDir, name)); err != nil {
-				return err
-			}
-		}
-	}
-	for _, name := range []string{PassphraseFilename, RemoteSecretsFilename} {
+	for _, name := range []string{ConfigFilename, PassphraseFilename, RemoteSecretsFilename} {
 		if _, err := copyLocalFileIfRegular(filepath.Join(absData, name), filepath.Join(extractDir, name)); err != nil {
 			return err
 		}
@@ -192,7 +198,7 @@ func wrapWorkspaceRenameError(op string, err error) error {
 
 func wrapWorkspaceRenameErrorForOS(goos, op string, err error) error {
 	if isWindowsLockError(goos, err) {
-		return fmt.Errorf("%s: %w (stop the running tona-app server before restoring from the command line)", op, err)
+		return fmt.Errorf("%s: %w (stop the running tona-app server and tona-agent before restoring from the command line)", op, err)
 	}
 	return fmt.Errorf("%s: %w", op, err)
 }
@@ -280,7 +286,9 @@ func findManifestFile(files []*zip.File) (*zip.File, error) {
 func isForbiddenArchiveEntry(name string) bool {
 	lower := strings.ToLower(name)
 	base := path.Base(lower)
-	if lower == PassphraseFilename || base == PassphraseFilename || lower == RemoteSecretsFilename || base == RemoteSecretsFilename {
+	if lower == ConfigFilename || base == ConfigFilename ||
+		lower == PassphraseFilename || base == PassphraseFilename ||
+		lower == RemoteSecretsFilename || base == RemoteSecretsFilename {
 		return true
 	}
 	// Reject paired device token databases so an archive cannot inject or revive device credentials (#710).
@@ -311,7 +319,7 @@ func indexManifestEntries(entries []ManifestEntry) (map[string]ManifestEntry, er
 		if _, dup := expected[entry.Path]; dup {
 			return nil, fmt.Errorf("%w: duplicate manifest entry %q", ErrCorruptArchive, entry.Path)
 		}
-		folded := strings.ToLower(entry.Path)
+		folded := strings.ToLower(notes.NormalizeNFC(entry.Path))
 		if prev, clash := seenLower[folded]; clash {
 			return nil, fmt.Errorf("%w: case-colliding manifest entries %q and %q", ErrCorruptArchive, prev, entry.Path)
 		}

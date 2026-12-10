@@ -80,6 +80,7 @@ func (s *Store) addVersion(segs []string, text string) (string, error) {
 		_ = s.root.Remove(vpage(segs) + "/" + ids[0] + ".md")
 		ids = ids[1:]
 	}
+	delete(s.syncCache, dirOf(segs))
 	return id, nil
 }
 

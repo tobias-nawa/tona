@@ -59,28 +59,25 @@ func (s *Store) ApplySyncUpsert(entityID string, p SyncTodoPayload, clientTS str
 		return Todo{}, ErrInvalid
 	}
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	now := s.now()
 	row, exists, err := s.loadStoredByIDLocked(id, now)
-	s.mu.Unlock()
 	if err != nil {
 		return Todo{}, err
 	}
 	if exists {
-		return s.mergeExistingSyncTodo(row, p, clientTS, true)
+		return s.mergeExistingSyncTodoLocked(row, p, clientTS, true, now)
 	}
 	if !ValidClientID(id) {
 		return Todo{}, ErrInvalid
 	}
-	return s.createFromSyncPayload(id, p, clientTS)
+	return s.createFromSyncPayloadLocked(id, p, clientTS, now)
 }
 
-func (s *Store) createFromSyncPayload(id string, p SyncTodoPayload, clientTS string) (Todo, error) {
+func (s *Store) createFromSyncPayloadLocked(id string, p SyncTodoPayload, clientTS string, now time.Time) (Todo, error) {
 	if p.Title == nil {
 		return Todo{}, ErrInvalid
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	now := s.now()
 	existingLists, err := s.listNamesLocked()
 	if err != nil {
 		return Todo{}, err
@@ -101,16 +98,8 @@ func (s *Store) createFromSyncPayload(id string, p SyncTodoPayload, clientTS str
 	}
 	t.SortKey = sk
 	t.FieldClocks = initialFieldClocks(clientTS)
-	rev, err := s.nextSyncRevLocked()
-	if err != nil {
+	if err := s.persistTodoTxLocked(&t, false, now); err != nil {
 		return Todo{}, err
-	}
-	t.SyncRev = rev
-	if err := s.upsertRowLocked(t, false); err != nil {
-		return Todo{}, err
-	}
-	if t.ListName != "" {
-		_ = s.ensureListLocked(t.ListName, now)
 	}
 	return t, nil
 }
@@ -157,40 +146,35 @@ func (s *Store) ApplySyncPatch(entityID string, p SyncTodoPayload, clientTS stri
 	if id == "" {
 		return Todo{}, ErrInvalid
 	}
-	row, err := s.resolveSyncTarget(id)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	row, err := s.resolveSyncTargetLocked(id, now)
 	if err != nil {
 		return Todo{}, err
 	}
-	return s.mergeExistingSyncTodo(row, p, clientTS, false)
+	return s.mergeExistingSyncTodoLocked(row, p, clientTS, false, now)
 }
 
-func (s *Store) resolveSyncTarget(id string) (storedRow, error) {
-	s.mu.Lock()
-	now := s.now()
+func (s *Store) resolveSyncTargetLocked(id string, now time.Time) (storedRow, error) {
 	row, exists, err := s.loadStoredByIDLocked(id, now)
-	s.mu.Unlock()
 	if err != nil {
 		return storedRow{}, err
 	}
 	if exists {
 		return row, nil
 	}
-	virt, err := s.Get(id)
+	virt, err := s.getByIDLocked(id, now)
 	if err != nil {
 		return storedRow{}, err
 	}
 	return storedRow{todo: virt}, nil
 }
 
-func (s *Store) mergeExistingSyncTodo(row storedRow, p SyncTodoPayload, clientTS string, allowRevive bool) (Todo, error) {
+func (s *Store) mergeExistingSyncTodoLocked(row storedRow, p SyncTodoPayload, clientTS string, allowRevive bool, now time.Time) (Todo, error) {
 	if row.todo.Scope == ScopeLocal {
 		return Todo{}, ErrLocalHidden
 	}
-	s.mu.Lock()
-	ns := s.notes
-	now := s.now()
-	s.mu.Unlock()
-
 	merged, titleChanged, err := applyLWWPayload(row.todo, p, clientTS, now)
 	if err != nil {
 		return Todo{}, err
@@ -206,16 +190,14 @@ func (s *Store) mergeExistingSyncTodo(row storedRow, p SyncTodoPayload, clientTS
 		if titleChanged {
 			newTitle = &merged.Title
 		}
-		if err := syncNoteCheckbox(ns, row.todo.SourceRef, row.todo.Title, merged.Done, newTitle); err != nil {
+		if err := syncNoteCheckbox(s.notes, row.todo.SourceRef, row.todo.Title, merged.Done, newTitle); err != nil {
 			return Todo{}, err
 		}
 	}
-	return s.persistSyncMerged(merged, p.SortKey, clientTS, dismissed, now)
+	return s.persistSyncMergedLocked(merged, p.SortKey, clientTS, dismissed, now)
 }
 
-func (s *Store) persistSyncMerged(merged Todo, reqSortKey *string, clientTS string, dismissed bool, now time.Time) (Todo, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+func (s *Store) persistSyncMergedLocked(merged Todo, reqSortKey *string, clientTS string, dismissed bool, now time.Time) (Todo, error) {
 	if reqSortKey != nil && syncpkg.CompareTS(clientTS, merged.FieldClocks["sort_key"]) >= 0 {
 		sk, err := s.resolveCreateSortKeyLocked(merged.ID, *reqSortKey)
 		if err != nil {
@@ -230,17 +212,9 @@ func (s *Store) persistSyncMerged(merged Todo, reqSortKey *string, clientTS stri
 		}
 		merged.SortKey = sk
 	}
-	rev, err := s.nextSyncRevLocked()
-	if err != nil {
-		return Todo{}, err
-	}
-	merged.SyncRev = rev
 	merged.UpdatedAt = now
-	if err := s.upsertRowLocked(merged, dismissed); err != nil {
+	if err := s.persistTodoTxLocked(&merged, dismissed, now); err != nil {
 		return Todo{}, err
-	}
-	if merged.ListName != "" {
-		_ = s.ensureListLocked(merged.ListName, now)
 	}
 	return merged, nil
 }
@@ -344,32 +318,30 @@ func (s *Store) ApplySyncDelete(entityID, clientTS string) (Todo, error) {
 	if id == "" {
 		return Todo{}, ErrInvalid
 	}
-	row, err := s.resolveSyncTarget(id)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	row, err := s.resolveSyncTargetLocked(id, now)
 	if err != nil {
 		return Todo{}, err
 	}
 	if row.todo.Scope == ScopeLocal {
 		return Todo{}, ErrLocalHidden
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	cur := row.todo
 	cur.FieldClocks = cloneClocks(cur.FieldClocks)
 	if syncpkg.CompareTS(clientTS, cur.FieldClocks["deleted_at"]) < 0 {
 		return cur, nil
 	}
-	now := s.now()
 	cur.DeletedAt = clientTS
 	cur.FieldClocks["deleted_at"] = clientTS
 	cur.UpdatedAt = now
-	rev, err := s.nextSyncRevLocked()
-	if err != nil {
+	dismissed := cur.SourceKind != SourceManual && cur.SourceKind != SourceAI
+	if err := s.persistTodoTxLocked(&cur, dismissed, now); err != nil {
 		return Todo{}, err
 	}
-	cur.SyncRev = rev
-	dismissed := cur.SourceKind != SourceManual && cur.SourceKind != SourceAI
-	if err := s.upsertRowLocked(cur, dismissed); err != nil {
-		return Todo{}, err
+	if dismissed {
+		s.invalidateVirtSyncLocked()
 	}
 	return cur, nil
 }

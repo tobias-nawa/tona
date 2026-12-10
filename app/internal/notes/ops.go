@@ -7,15 +7,15 @@ import (
 	"strings"
 )
 
-// freeName refuses a name that a sibling already has; names compare without case, so the pages also work on a
-// file system that ignores case. except is the page that is being renamed.
+// freeName refuses a name that a sibling already has; names compare after Unicode NFC normalization and without case,
+// so pages never collide across Linux, macOS, and Windows filesystems. except is the page that is being renamed.
 func (s *Store) freeName(parent []string, name, except string) error {
 	kids, err := s.children(parent)
 	if err != nil {
 		return err
 	}
 	for _, c := range kids {
-		if c.name != except && strings.EqualFold(c.name, name) {
+		if c.name != except && equalFoldNFC(c.name, name) {
 			return ErrExists
 		}
 	}
@@ -43,9 +43,11 @@ func (s *Store) Create(parent, name, text string) (Page, error) {
 
 // CreateAs is Create made by an actor.
 func (s *Store) CreateAs(a Actor, parent, name, text string) (Page, error) {
-	if _, err := CleanName(name); err != nil {
+	cleanName, err := CleanName(name)
+	if err != nil {
 		return Page{}, err
 	}
+	name = cleanName
 	if err := CleanText(text); err != nil {
 		return Page{}, err
 	}
@@ -72,7 +74,7 @@ func (s *Store) CreateAs(a Actor, parent, name, text string) (Page, error) {
 			return Page{}, err
 		}
 	}
-	if err := s.writeFile(fileOf(segs), []byte(text)); err != nil {
+	if err := s.writeFileNew(fileOf(segs), []byte(text)); err != nil {
 		return Page{}, err
 	}
 	id, err := s.addVersion(segs, text)
@@ -101,6 +103,9 @@ func (s *Store) CreatePathAs(a Actor, pagePath, text string) (Page, error) {
 	if err := s.checkRoom(len(segs)); err != nil {
 		return Page{}, err
 	}
+	if err := s.checkParentDirsFree(ps); err != nil {
+		return Page{}, err
+	}
 	if err := s.freeName(ps, name, ""); err != nil {
 		return Page{}, err
 	}
@@ -109,7 +114,7 @@ func (s *Store) CreatePathAs(a Actor, pagePath, text string) (Page, error) {
 			return Page{}, err
 		}
 	}
-	if err := s.writeFile(fileOf(segs), []byte(text)); err != nil {
+	if err := s.writeFileNew(fileOf(segs), []byte(text)); err != nil {
 		return Page{}, err
 	}
 	id, err := s.addVersion(segs, text)
@@ -120,6 +125,22 @@ func (s *Store) CreatePathAs(a Actor, pagePath, text string) (Page, error) {
 		return Page{}, err
 	}
 	return s.page(segs)
+}
+
+func (s *Store) checkParentDirsFree(ps []string) error {
+	for i := range ps {
+		file, dir, err := s.state(ps[:i+1])
+		if err != nil {
+			return err
+		}
+		if file || dir {
+			continue
+		}
+		if err := s.freeName(ps[:i], ps[i], ""); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Save replaces the text of a page. rev is the Rev the caller read; another value means the page changed meanwhile.
@@ -211,10 +232,11 @@ func (s *Store) RenameAs(a Actor, p, name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if _, err := CleanName(name); err != nil {
+	cleanName, err := CleanName(name)
+	if err != nil {
 		return "", err
 	}
-	to := append(slices.Clone(segs[:len(segs)-1]), name)
+	to := append(slices.Clone(segs[:len(segs)-1]), cleanName)
 	return s.moveTo(a, "rename", segs, to)
 }
 

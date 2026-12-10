@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"time"
 
 	"github.com/tobias-nawa/tona/app/internal/notes"
 	"github.com/tobias-nawa/tona/app/internal/sources"
+	"github.com/tobias-nawa/tona/app/internal/todos"
 )
 
 // maxNoteBody: a page of notes.MaxNoteBytes can grow six-fold in JSON (\u00XX), plus the envelope. The text is
@@ -47,6 +49,9 @@ func (s *api) noteTree(w http.ResponseWriter, _ *http.Request) {
 
 func (s *api) noteGet(w http.ResponseWriter, r *http.Request) {
 	pg, err := s.cfg.Notes.Page(r.URL.Query().Get("path"))
+	if err == nil {
+		s.attachNoteSyncRev(&pg)
+	}
 	reply(w, http.StatusOK, pg, err)
 }
 
@@ -56,6 +61,9 @@ func (s *api) noteCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pg, err := s.cfg.Notes.Create(b.Parent, b.Name, b.Text)
+	if err == nil {
+		s.attachNoteSyncRev(&pg)
+	}
 	reply(w, http.StatusCreated, pg, err)
 }
 
@@ -65,10 +73,32 @@ func (s *api) noteSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pg, err := s.cfg.Notes.Save(b.Path, b.Text, b.Rev)
-	if err == nil && pg.Scope == notes.ScopeLocal && s.cfg.Knowledge != nil {
-		_ = s.cfg.Knowledge.PurgeNote(pg.Path)
+	if err == nil {
+		if pg.Scope == notes.ScopeLocal && s.cfg.Knowledge != nil {
+			_ = s.cfg.Knowledge.PurgeNote(pg.Path)
+		}
+		s.attachNoteSyncRev(&pg)
 	}
 	reply(w, http.StatusOK, pg, err)
+}
+
+func (s *api) attachNoteSyncRev(pg *notes.Page) {
+	if s.cfg.Todos == nil || s.cfg.Notes == nil || pg.Virtual || pg.Scope == notes.ScopeLocal {
+		return
+	}
+	info, isLocal, err := s.cfg.Notes.PageSyncInfo(pg.Path)
+	if err != nil || isLocal {
+		return
+	}
+	rev, err := s.cfg.Todos.SyncNoteRev(todos.NoteLiveState{
+		Path:         info.Path,
+		ContentHash:  info.ContentRev,
+		VersionCount: info.VersionCount,
+		UpdatedAt:    info.ModTime.UTC().Format(time.RFC3339),
+	})
+	if err == nil && rev > 0 {
+		pg.SyncRev = rev
+	}
 }
 
 func (s *api) noteRename(w http.ResponseWriter, r *http.Request) {

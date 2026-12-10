@@ -7,6 +7,7 @@ package notes
 
 // editOf returns the model's task when the newest change that touched the page was made by the chat.
 func (s *Store) editOf(path string) *Edit {
+	_ = s.reloadJournalIfChangedLocked()
 	for i := len(s.journal) - 1; i >= 0; i-- {
 		e := s.journal[i]
 		if e.Undone || (e.Path != path && e.To != path) {
@@ -28,6 +29,9 @@ func (s *Store) UndoTask(task string) (int, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.reloadJournalIfChangedLocked(); err != nil {
+		return 0, err
+	}
 	n, total := 0, 0
 	for _, e := range s.journal {
 		if e.Task == task && !e.Undone {
@@ -58,6 +62,7 @@ func (s *Store) UndoTask(task string) (int, error) {
 func (s *Store) TaskEntries(task string) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	_ = s.reloadJournalIfChangedLocked()
 	n := 0
 	for _, e := range s.journal {
 		if e.Task == task && !e.Undone {

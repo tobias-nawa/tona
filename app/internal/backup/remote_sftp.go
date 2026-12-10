@@ -53,24 +53,28 @@ type idleDeadlineConn struct {
 	idle time.Duration
 }
 
-func (c *idleDeadlineConn) refreshDeadline() {
+func (c *idleDeadlineConn) nextDeadline() (time.Time, bool) {
 	if c.idle <= 0 {
-		return
+		return time.Time{}, false
 	}
 	dl := time.Now().Add(c.idle)
 	if ctxDL, ok := c.ctx.Deadline(); ok && ctxDL.Before(dl) {
 		dl = ctxDL
 	}
-	_ = c.Conn.SetDeadline(dl)
+	return dl, true
 }
 
 func (c *idleDeadlineConn) Read(p []byte) (int, error) {
-	c.refreshDeadline()
+	if dl, ok := c.nextDeadline(); ok {
+		_ = c.Conn.SetReadDeadline(dl)
+	}
 	return c.Conn.Read(p)
 }
 
 func (c *idleDeadlineConn) Write(p []byte) (int, error) {
-	c.refreshDeadline()
+	if dl, ok := c.nextDeadline(); ok {
+		_ = c.Conn.SetWriteDeadline(dl)
+	}
 	return c.Conn.Write(p)
 }
 

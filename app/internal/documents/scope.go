@@ -129,8 +129,11 @@ func (s *Store) filterVisibleHits(hits []TextHit, owner string, includeLocal boo
 
 // searchOwnedLocalPages searches only local documents owned by owner so owner chats can still search their own files.
 func (s *Store) searchOwnedLocalPages(owner, query string, limit int) []TextHit {
-	rows, err := s.db.Query(`SELECT id, orig_name, title, pages_json, structured_json FROM documents
-		WHERE scope = 'local' AND scope_owner = ? ORDER BY updated_at DESC`, owner)
+	rows, err := s.db.Query(`SELECT d.id, d.orig_name, d.title,
+		COALESCE(NULLIF(dp.pages_json, ''), d.pages_json, '[]'),
+		COALESCE(NULLIF(dp.structured_json, ''), d.structured_json, '{}')
+		FROM documents d LEFT JOIN document_pages dp ON dp.doc_id = d.id
+		WHERE d.scope = 'local' AND d.scope_owner = ? ORDER BY d.updated_at DESC`, owner)
 	if err != nil {
 		return nil
 	}
@@ -229,8 +232,11 @@ func (s *Store) OwnedLocalTexts(owner string, limit int) ([]TextHit, error) {
 	if limit <= 0 {
 		limit = 50
 	}
-	rows, err := s.db.Query(`SELECT id, orig_name, title, pages_json, structured_json FROM documents
-		WHERE scope = 'local' AND scope_owner = ? ORDER BY updated_at DESC LIMIT ?`, owner, limit)
+	rows, err := s.db.Query(`SELECT d.id, d.orig_name, d.title,
+		COALESCE(NULLIF(dp.pages_json, ''), d.pages_json, '[]'),
+		COALESCE(NULLIF(dp.structured_json, ''), d.structured_json, '{}')
+		FROM documents d LEFT JOIN document_pages dp ON dp.doc_id = d.id
+		WHERE d.scope = 'local' AND d.scope_owner = ? ORDER BY d.updated_at DESC LIMIT ?`, owner, limit)
 	if err != nil {
 		return nil, err
 	}

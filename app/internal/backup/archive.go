@@ -179,7 +179,7 @@ func shouldSkipDir(relPosix, name string) bool {
 
 func shouldSkipFile(relPosix, name string) bool {
 	lower := strings.ToLower(name)
-	if relPosix == ManifestName || relPosix == PassphraseFilename || relPosix == RemoteSecretsFilename {
+	if relPosix == ManifestName || relPosix == ConfigFilename || relPosix == PassphraseFilename || relPosix == RemoteSecretsFilename {
 		return true
 	}
 	if lower == "index.db" || strings.HasPrefix(lower, "index.db-") {
@@ -189,6 +189,11 @@ func shouldSkipFile(relPosix, name string) bool {
 	// so restoring a backup on another machine cannot carry over or re-enable old device tokens (#710).
 	if lower == "devices.db" || strings.HasPrefix(lower, "devices.db-") {
 		return true
+	}
+	for _, prefix := range []string{".tmp-", ".canvas-", ".meta-", ".tona-tmp-", ".notify-policy-", ".web-search-", ".settings-"} {
+		if strings.HasPrefix(lower, prefix) {
+			return true
+		}
 	}
 	for _, suffix := range []string{"-wal", "-shm", "-journal", ".tmp", ".part", ".lock", ".gguf", ".safetensors"} {
 		if strings.HasSuffix(lower, suffix) {

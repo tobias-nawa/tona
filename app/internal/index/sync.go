@@ -72,11 +72,15 @@ func (s *Syncer) SetDocuments(d DocSource) {
 	s.Docs = d
 }
 
-// Run does the first pass, then one every interval, until ctx ends.
+const externalEditResyncEvery = 5 * time.Minute
+
+// Run does the first pass, then refreshes on interval only when a store's Gen() advanced
+// (with a slower periodic fallback to pick up external edits on disk).
 func (s *Syncer) Run(ctx context.Context, interval time.Duration) {
 	if err := s.Sync(); err != nil {
 		log.Printf("search index: %v", err)
 	}
+	lastSync := time.Now()
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	for {
@@ -84,8 +88,13 @@ func (s *Syncer) Run(ctx context.Context, interval time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+			if !s.stale() && time.Since(lastSync) < externalEditResyncEvery {
+				continue
+			}
 			if err := s.Sync(); err != nil {
 				log.Printf("search index: %v", err)
+			} else {
+				lastSync = time.Now()
 			}
 		}
 	}

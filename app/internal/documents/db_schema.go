@@ -181,7 +181,36 @@ func schemaSteps() []migrate.Step {
 				return ensureDocumentColumns(tx)
 			},
 		},
+		{
+			Version: 2,
+			Name:    "document_pages_side_table_and_indexes",
+			Up:      migrateV2SideTableAndIndexes,
+		},
 	}
+}
+
+const ddlV2SideTableAndIndexes = `
+CREATE TABLE IF NOT EXISTS document_pages (
+	doc_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+	pages_json TEXT NOT NULL DEFAULT '[]',
+	structured_json TEXT NOT NULL DEFAULT '{}'
+);
+INSERT INTO document_pages(doc_id, pages_json, structured_json)
+SELECT id, pages_json, structured_json FROM documents
+WHERE pages_json != '[]' OR structured_json != '{}'
+ON CONFLICT(doc_id) DO UPDATE SET
+	pages_json = CASE WHEN excluded.pages_json != '[]' THEN excluded.pages_json ELSE document_pages.pages_json END,
+	structured_json = CASE WHEN excluded.structured_json != '{}' THEN excluded.structured_json ELSE document_pages.structured_json END;
+UPDATE documents SET pages_json = '[]', structured_json = '{}'
+WHERE pages_json != '[]' OR structured_json != '{}';
+CREATE INDEX IF NOT EXISTS idx_documents_deadline ON documents(deadline, id) WHERE deadline != '' AND scope != 'local';
+CREATE INDEX IF NOT EXISTS idx_documents_near_dup ON documents(created_at, id) WHERE text_simhash != '' AND scope != 'local';
+CREATE INDEX IF NOT EXISTS idx_documents_owned_local ON documents(scope_owner, updated_at DESC) WHERE scope = 'local';
+`
+
+func migrateV2SideTableAndIndexes(tx *sql.Tx) error {
+	_, err := tx.Exec(ddlV2SideTableAndIndexes)
+	return err
 }
 
 // ensureDocumentColumns safely upgrades existing documents.db files created before newer releases.
@@ -224,7 +253,12 @@ func (s *Store) insertDoc(d Document) error {
 	structJSON := structuredJSONForDB(d.StructuredJSON)
 	scope := d.EffectiveScope()
 	verCount := max(d.VersionCount, 1)
-	_, err := s.db.Exec(`INSERT INTO documents(
+	tx, err := s.db.BeginTx(context.Background(), nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	_, err = tx.Exec(`INSERT INTO documents(
 		id, state, error_reason, orig_name, rel_path, sha256, size_bytes, mime,
 		title, sender, doc_type, folder, summary, doc_date, amount, currency, deadline, deadline_calc,
 		line_sum_error, ocr_status, paired_file,
@@ -237,14 +271,28 @@ func (s *Store) insertDoc(d Document) error {
 		d.Title, d.Sender, d.DocType, d.Folder, d.Summary, d.DocDate, d.Amount, d.Currency, d.Deadline, d.DeadlineCalc,
 		d.LineSumError, d.OCRStatus, d.PairedFile,
 		d.DuplicateOf, d.DuplicateKind, d.DuplicateScore, d.textSimHash,
-		tags, uncert, pages, d.PageCount, structJSON, scope, d.ScopeOwner, d.Version,
+		tags, uncert, "[]", d.PageCount, "{}", scope, d.ScopeOwner, d.Version,
 		verCount, d.VersionNote, d.VersionOf, d.VersionScore, d.VersionReason, d.AutoAttachedVersion,
 		d.CreatedAt, d.UpdatedAt)
-	return err
+	if err != nil {
+		return err
+	}
+	if err := upsertDocPagesExec(tx, d.ID, pages, structJSON); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 type dbExecer interface {
 	Exec(query string, args ...any) (sql.Result, error)
+}
+
+func upsertDocPagesExec(ex dbExecer, docID, pagesJSON, structJSON string) error {
+	_, err := ex.Exec(`INSERT INTO document_pages(doc_id, pages_json, structured_json)
+		VALUES(?, ?, ?)
+		ON CONFLICT(doc_id) DO UPDATE SET pages_json=excluded.pages_json, structured_json=excluded.structured_json`,
+		docID, pagesJSON, structJSON)
+	return err
 }
 
 func saveDocExec(ex dbExecer, d Document) error {
@@ -258,7 +306,7 @@ func saveDocExec(ex dbExecer, d Document) error {
 		amount=?, currency=?, deadline=?, deadline_calc=?,
 		line_sum_error=?, ocr_status=?, paired_file=?,
 		duplicate_of=?, duplicate_kind=?, duplicate_score=?, text_simhash=?,
-		tags_json=?, uncertain_json=?, pages_json=?, page_count=?, structured_json=?, scope=?, scope_owner=?, version=?,
+		tags_json=?, uncertain_json=?, pages_json='[]', page_count=?, structured_json='{}', scope=?, scope_owner=?, version=?,
 		version_count=?, version_note=?, version_of=?, version_score=?, version_reason=?, auto_attached_version=?,
 		updated_at=? WHERE id=?`,
 		d.State, d.ErrorReason, d.OrigName, d.RelPath, d.SHA256, d.SizeBytes, d.Mime,
@@ -266,7 +314,7 @@ func saveDocExec(ex dbExecer, d Document) error {
 		d.Amount, d.Currency, d.Deadline, d.DeadlineCalc,
 		d.LineSumError, d.OCRStatus, d.PairedFile,
 		d.DuplicateOf, d.DuplicateKind, d.DuplicateScore, d.textSimHash,
-		tags, uncert, pages, d.PageCount, structJSON, scope, d.ScopeOwner, d.Version,
+		tags, uncert, d.PageCount, scope, d.ScopeOwner, d.Version,
 		verCount, d.VersionNote, d.VersionOf, d.VersionScore, d.VersionReason, d.AutoAttachedVersion,
 		d.UpdatedAt, d.ID)
 	if err != nil {
@@ -275,11 +323,19 @@ func saveDocExec(ex dbExecer, d Document) error {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return sql.ErrNoRows
 	}
-	return nil
+	return upsertDocPagesExec(ex, d.ID, pages, structJSON)
 }
 
 func (s *Store) saveDoc(d Document) error {
-	return saveDocExec(s.db, d)
+	tx, err := s.db.BeginTx(context.Background(), nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := saveDocExec(tx, d); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func recordVersionExec(ex dbExecer, d Document, actor, summary string) error {
@@ -349,7 +405,14 @@ func buildSQLiteDSN(dbPath string) string {
 		p = "/" + p
 	}
 	q := url.Values{}
-	for _, pragma := range []string{"journal_mode(WAL)", "synchronous(NORMAL)", "busy_timeout(5000)", "foreign_keys(ON)"} {
+	for _, pragma := range []string{
+		"journal_mode(WAL)",
+		"synchronous(NORMAL)",
+		"busy_timeout(5000)",
+		"foreign_keys(ON)",
+		"cache_size(-16000)",
+		"temp_store(MEMORY)",
+	} {
 		q.Add("_pragma", pragma)
 	}
 	return (&url.URL{Scheme: "file", Path: p, RawQuery: q.Encode()}).String()

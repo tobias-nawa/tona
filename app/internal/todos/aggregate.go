@@ -39,69 +39,22 @@ func parseNoteRef(ref string) (string, int, bool) {
 	return ref[:idx], lineNo, true
 }
 
-// scanNoteTodos scans all non-local Markdown notes for "- [ ]" and "- [x]" checkbox items.
-func scanNoteTodos(ns *notes.Store, now time.Time) []Todo {
+// scanNoteTodos returns all shared note checkboxes using the incremental per-(path, rev) cache.
+func (s *Store) scanNoteTodos(ns *notes.Store, now time.Time) []Todo {
 	if ns == nil {
 		return nil
 	}
-	stamps, err := ns.Stamps()
-	if err != nil {
-		return nil
+	if s.noteCache != nil {
+		return s.noteCache.scan(ns, now)
 	}
-	var out []Todo
-	for _, st := range stamps {
-		pg, err := ns.Page(st.Path)
-		if err != nil || pg.Virtual || pg.Scope == notes.ScopeLocal {
-			continue
-		}
-		out = append(out, extractNoteCheckboxes(pg, now)...)
-	}
-	return out
+	return newNoteTodoCache().scan(ns, now)
 }
 
 func extractNoteCheckboxes(pg notes.Page, now time.Time) []Todo {
-	lines := strings.Split(strings.ReplaceAll(pg.Text, "\r\n", "\n"), "\n")
-	inFence := false
-	start := skipFrontmatter(lines)
-	defaultList := topFolderOf(pg.Path)
-	var out []Todo
-	for i := start; i < len(lines); i++ {
-		trimmed := strings.TrimSpace(lines[i])
-		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
-			inFence = !inFence
-			continue
-		}
-		if inFence {
-			continue
-		}
-		m := reCheckboxLine.FindStringSubmatch(lines[i])
-		if len(m) != 5 {
-			continue
-		}
-		title := cleanSpaces(m[4])
-		if title == "" {
-			continue
-		}
-		lineNo := i + 1
-		dueDate := inlineISODate(title)
-		bucket, label := BucketForDate(dueDate, now)
-		out = append(out, Todo{
-			ID:          noteTodoID(pg.Path, lineNo),
-			Title:       truncateRunes(title, MaxTitle),
-			DueDate:     dueDate,
-			DueBucket:   bucket,
-			DueLabel:    label,
-			ListName:    defaultList,
-			Done:        m[2] == "x" || m[2] == "X",
-			Subtasks:    []Subtask{},
-			SourceKind:  SourceNote,
-			SourceRef:   fmt.Sprintf("%s#%d", pg.Path, lineNo),
-			SourceLabel: "Note · " + pg.Name,
-			Excerpt:     noteExcerpt(lines, i, pg.Path),
-			Scope:       ScopeShared,
-			CreatedAt:   now,
-			UpdatedAt:   now,
-		})
+	parsed := parseNoteCheckboxes(pg.Path, pg.Name, pg.Text)
+	out := make([]Todo, 0, len(parsed))
+	for _, p := range parsed {
+		out = append(out, p.toTodo(now))
 	}
 	return out
 }
@@ -307,20 +260,20 @@ func findDocumentTodoByID(ds *documents.Store, docID string, now time.Time) (Tod
 	}, now), true
 }
 
-func findNoteTodoByID(ns *notes.Store, id, sourceRefHint string, now time.Time) (Todo, bool) {
+func (s *Store) findNoteTodoByID(ns *notes.Store, id, sourceRefHint string, now time.Time) (Todo, bool) {
 	if ns == nil {
 		return Todo{}, false
 	}
 	if pagePath, _, ok := parseNoteRef(sourceRefHint); ok {
-		if pg, err := ns.Page(pagePath); err == nil && !pg.Virtual && pg.Scope != notes.ScopeLocal {
-			for _, nt := range extractNoteCheckboxes(pg, now) {
-				if nt.ID == id {
-					return nt, true
+		if text, err := ns.ReadSharedText(pagePath); err == nil {
+			for _, p := range parseNoteCheckboxes(pagePath, pageBaseName(pagePath), text) {
+				if p.id == id {
+					return p.toTodo(now), true
 				}
 			}
 		}
 	}
-	for _, nt := range scanNoteTodos(ns, now) {
+	for _, nt := range s.scanNoteTodos(ns, now) {
 		if nt.ID == id {
 			return nt, true
 		}
@@ -406,9 +359,12 @@ func isRowHidden(ov storedRow) bool {
 
 func (s *Store) getByID(id string) (Todo, error) {
 	s.mu.Lock()
-	ns, ds, now := s.notes, s.docs, s.now()
+	defer s.mu.Unlock()
+	return s.getByIDLocked(id, s.now())
+}
+
+func (s *Store) getByIDLocked(id string, now time.Time) (Todo, error) {
 	ov, hasOv, err := s.loadStoredByIDLocked(id, now)
-	s.mu.Unlock()
 	if err != nil {
 		return Todo{}, err
 	}
@@ -416,10 +372,10 @@ func (s *Store) getByID(id string) (Todo, error) {
 		return Todo{}, ErrNotFound
 	}
 	if strings.HasPrefix(id, "doc:") {
-		return getDocTodoByID(ds, strings.TrimPrefix(id, "doc:"), ov, now)
+		return getDocTodoByID(s.docs, strings.TrimPrefix(id, "doc:"), ov, now)
 	}
 	if strings.HasPrefix(id, "note:") {
-		return getNoteTodoByID(ns, id, ov, now)
+		return s.getNoteTodoByID(s.notes, id, ov, now)
 	}
 	if !hasOv || ov.todo.SourceKind == SourceNote || ov.todo.SourceKind == SourceDoc {
 		return Todo{}, ErrNotFound
@@ -438,8 +394,8 @@ func getDocTodoByID(ds *documents.Store, docID string, ov storedRow, now time.Ti
 	return Todo{}, ErrNotFound
 }
 
-func getNoteTodoByID(ns *notes.Store, id string, ov storedRow, now time.Time) (Todo, error) {
-	nt, ok := findNoteTodoByID(ns, id, ov.todo.SourceRef, now)
+func (s *Store) getNoteTodoByID(ns *notes.Store, id string, ov storedRow, now time.Time) (Todo, error) {
+	nt, ok := s.findNoteTodoByID(ns, id, ov.todo.SourceRef, now)
 	if !ok {
 		return Todo{}, ErrNotFound
 	}

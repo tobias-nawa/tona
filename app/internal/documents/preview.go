@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/tobias-nawa/tona/app/internal/parseclient"
 )
@@ -24,6 +25,8 @@ const (
 	MaxViewerPage = 200_000
 	// maxConcurrentPDFRenders caps simultaneous tona-parse PDF page render subprocesses.
 	maxConcurrentPDFRenders = 4
+	// pdfRenderTimeout bounds a single background PDF page render so goroutines never hang indefinitely.
+	pdfRenderTimeout = 60 * time.Second
 )
 
 type pdfRenderKey struct {
@@ -39,51 +42,88 @@ type pdfRenderCall struct {
 }
 
 type pdfRenderPool struct {
-	mu       sync.Mutex
-	inFlight map[pdfRenderKey]*pdfRenderCall
-	sem      chan struct{}
+	mu          sync.Mutex
+	inFlight    map[pdfRenderKey]*pdfRenderCall
+	sem         chan struct{}
+	closeCtx    context.Context
+	closeCancel context.CancelFunc
+	closed      bool
+	wg          sync.WaitGroup
 }
 
-func (p *pdfRenderPool) do(ctx context.Context, key pdfRenderKey, fn func(context.Context) (*PreviewData, error)) (*PreviewData, error) {
-	p.mu.Lock()
+func (p *pdfRenderPool) ensureInitLocked() {
 	if p.inFlight == nil {
 		p.inFlight = map[pdfRenderKey]*pdfRenderCall{}
 	}
 	if p.sem == nil {
 		p.sem = make(chan struct{}, maxConcurrentPDFRenders)
 	}
-	sem := p.sem
+	if p.closeCtx == nil {
+		p.closeCtx, p.closeCancel = context.WithCancel(context.Background())
+	}
+}
+
+// Close cancels all active or waiting PDF render goroutines and waits for them to exit cleanly.
+func (p *pdfRenderPool) Close() {
+	p.mu.Lock()
+	p.closed = true
+	cancel := p.closeCancel
+	p.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	p.wg.Wait()
+}
+
+func (p *pdfRenderPool) do(ctx context.Context, key pdfRenderKey, fn func(context.Context) (*PreviewData, error)) (*PreviewData, error) {
+	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return nil, ErrPreviewUnavailable
+	}
+	p.ensureInitLocked()
+	sem, closeCtx := p.sem, p.closeCtx
 	if call, ok := p.inFlight[key]; ok {
 		p.mu.Unlock()
-		select {
-		case <-call.done:
-			return clonePreviewData(call.data), call.err
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
+		return waitRenderCall(ctx, closeCtx, call)
 	}
 	call := &pdfRenderCall{done: make(chan struct{})}
 	p.inFlight[key] = call
+	p.wg.Add(1)
 	p.mu.Unlock()
 
-	runCtx := context.WithoutCancel(ctx)
-	go func() {
-		sem <- struct{}{}
-		defer func() {
-			<-sem
-			p.mu.Lock()
-			delete(p.inFlight, key)
-			p.mu.Unlock()
-			close(call.done)
-		}()
-		call.data, call.err = fn(runCtx)
-	}()
+	go p.runRender(closeCtx, sem, key, call, fn)
+	return waitRenderCall(ctx, closeCtx, call)
+}
 
+func (p *pdfRenderPool) runRender(closeCtx context.Context, sem chan struct{}, key pdfRenderKey, call *pdfRenderCall, fn func(context.Context) (*PreviewData, error)) {
+	defer func() {
+		p.mu.Lock()
+		delete(p.inFlight, key)
+		p.mu.Unlock()
+		close(call.done)
+		p.wg.Done()
+	}()
+	select {
+	case sem <- struct{}{}:
+		defer func() { <-sem }()
+	case <-closeCtx.Done():
+		call.err = ErrPreviewUnavailable
+		return
+	}
+	runCtx, cancel := context.WithTimeout(closeCtx, pdfRenderTimeout)
+	defer cancel()
+	call.data, call.err = fn(runCtx)
+}
+
+func waitRenderCall(ctx, closeCtx context.Context, call *pdfRenderCall) (*PreviewData, error) {
 	select {
 	case <-call.done:
 		return clonePreviewData(call.data), call.err
 	case <-ctx.Done():
 		return nil, ctx.Err()
+	case <-closeCtx.Done():
+		return nil, ErrPreviewUnavailable
 	}
 }
 

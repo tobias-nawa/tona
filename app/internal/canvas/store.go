@@ -58,22 +58,35 @@ type file struct {
 // SourceCheck says whether a source id names a source of the kind ("image" or "audio").
 type SourceCheck func(id, kind string) bool
 
+type clockKey struct {
+	chat   string
+	widget string
+}
+
 // Store is the folder of all canvases, one file per chat.
 type Store struct {
 	mu    sync.Mutex
 	dir   string
 	check SourceCheck
 	// Used, when set, is told about every image or audio source a widget names, so Sources can show where it is used.
-	Used func(chat, source string)
-	now  func() time.Time
+	Used        func(chat, source string)
+	now         func() time.Time
+	armedClocks map[clockKey]int64 // running, non-fired clock widgets mapped to target_at ms
 }
 
-// Open creates the folder (mode 0700).
+// Open creates the folder (mode 0700) and indexes any currently armed canvas clocks in memory.
 func Open(dir string, check SourceCheck) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	return &Store{dir: dir, check: check, now: func() time.Time { return time.Now().UTC() }}, nil
+	s := &Store{
+		dir:         dir,
+		check:       check,
+		now:         func() time.Time { return time.Now().UTC() },
+		armedClocks: map[clockKey]int64{},
+	}
+	s.indexArmedClocksLocked()
+	return s, nil
 }
 
 func (s *Store) path(chat string) (string, error) {
@@ -126,13 +139,20 @@ func (s *Store) save(chat string, f file) error {
 	}
 	defer os.Remove(tmp.Name())
 	_, werr := tmp.Write(data)
+	if werr == nil {
+		werr = tmp.Sync()
+	}
 	if cerr := tmp.Close(); werr == nil {
 		werr = cerr
 	}
 	if werr != nil {
 		return werr
 	}
-	return os.Rename(tmp.Name(), p)
+	if err := os.Rename(tmp.Name(), p); err != nil {
+		return err
+	}
+	s.syncArmedClocksLocked(chat, f)
+	return nil
 }
 
 func newID() string {
@@ -394,5 +414,6 @@ func (s *Store) DeleteChat(chat string) error {
 	if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
+	s.clearArmedClocksForChatLocked(chat)
 	return nil
 }

@@ -5,10 +5,15 @@
 package migrate
 
 import (
+	"context"
+	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -25,7 +30,8 @@ type Step struct {
 }
 
 // Run validates steps (numbered 1..N with no gaps or duplicates), rejects downgrade opens with ErrSchemaTooNew,
-// creates an atomic VACUUM INTO backup before upgrading an existing versioned database, and applies pending steps.
+// creates an atomic VACUUM INTO backup before upgrading an existing versioned database, and applies pending steps
+// inside BEGIN IMMEDIATE transactions on a dedicated connection with in-tx user_version re-checks.
 func Run(db *sql.DB, dbPath string, steps []Step) error {
 	if db == nil {
 		return errors.New("migrate: nil database")
@@ -33,31 +39,96 @@ func Run(db *sql.DB, dbPath string, steps []Step) error {
 	if err := validateSteps(steps); err != nil {
 		return err
 	}
-	current, err := readUserVersion(db)
+	ctx := context.Background()
+	migDB, closeMig, err := openMigrationDB(ctx, db, dbPath)
+	if err != nil {
+		return err
+	}
+	defer closeMig()
+
+	conn, err := migDB.Conn(ctx)
+	if err != nil {
+		return fmt.Errorf("migrate: acquire connection: %w", err)
+	}
+	defer func() { _ = conn.Close() }()
+
+	current, err := readUserVersionConn(ctx, conn)
 	if err != nil {
 		return err
 	}
 	target := len(steps)
+	if err := checkVersionBounds(current, target); err != nil {
+		return err
+	}
+	if current == target {
+		return nil
+	}
+	return runPendingSteps(ctx, conn, dbPath, steps, current)
+}
+
+func runPendingSteps(ctx context.Context, conn *sql.Conn, dbPath string, steps []Step, current int) error {
+	var backupPath string
+	var err error
+	if current > 0 && strings.TrimSpace(dbPath) != "" {
+		backupPath, err = createPreMigrateBackupConn(ctx, conn, dbPath, current)
+		if err != nil {
+			return err
+		}
+	}
+	appliedAny := false
+	for _, step := range steps[current:] {
+		applied, err := applyStepConn(ctx, conn, step, len(steps))
+		if err != nil {
+			return err
+		}
+		if applied {
+			appliedAny = true
+		}
+	}
+	if !appliedAny && backupPath != "" {
+		_ = os.Remove(backupPath)
+	}
+	return nil
+}
+
+func checkVersionBounds(current, target int) error {
 	if current < 0 {
 		return fmt.Errorf("migrate: invalid negative schema version %d", current)
 	}
 	if current > target {
 		return fmt.Errorf("%w (schema version %d, supported %d); refusing to open", ErrSchemaTooNew, current, target)
 	}
-	if current == target {
-		return nil
-	}
-	if current > 0 && strings.TrimSpace(dbPath) != "" {
-		if err := createPreMigrateBackup(db, dbPath, current); err != nil {
-			return err
-		}
-	}
-	for _, step := range steps[current:] {
-		if err := applyStep(db, step); err != nil {
-			return err
-		}
-	}
 	return nil
+}
+
+func openMigrationDB(ctx context.Context, db *sql.DB, dbPath string) (*sql.DB, func(), error) {
+	trimmed := strings.TrimSpace(dbPath)
+	if trimmed == "" || trimmed == ":memory:" {
+		return db, func() {}, nil
+	}
+	if err := db.PingContext(ctx); err != nil {
+		return nil, nil, fmt.Errorf("migrate: ping database: %w", err)
+	}
+	if _, err := os.Stat(trimmed); err != nil {
+		return db, func() {}, nil
+	}
+	migDB, err := sql.Open("sqlite", immediateMigrationDSN(trimmed))
+	if err != nil {
+		return nil, nil, fmt.Errorf("migrate: open immediate connection: %w", err)
+	}
+	migDB.SetMaxOpenConns(1)
+	return migDB, func() { _ = migDB.Close() }, nil
+}
+
+func immediateMigrationDSN(dbPath string) string {
+	p := filepath.ToSlash(dbPath)
+	if runtime.GOOS == "windows" && len(p) >= 2 && p[1] == ':' {
+		p = "/" + p
+	}
+	q := url.Values{}
+	q.Set("_txlock", "immediate")
+	q.Add("_pragma", "busy_timeout(5000)")
+	return (&url.URL{Scheme: "file", Path: p, RawQuery: q.Encode()}).String()
 }
 
 // EnsureColumns idempotently adds any missing columns to table inside tx.
@@ -114,44 +185,68 @@ func validateSteps(steps []Step) error {
 	return nil
 }
 
-func readUserVersion(db *sql.DB) (int, error) {
+func readUserVersionConn(ctx context.Context, conn *sql.Conn) (int, error) {
 	var v int
-	if err := db.QueryRow("PRAGMA user_version").Scan(&v); err != nil {
+	if err := conn.QueryRowContext(ctx, "PRAGMA user_version").Scan(&v); err != nil {
 		return 0, fmt.Errorf("migrate: read PRAGMA user_version: %w", err)
 	}
 	return v, nil
 }
 
-func createPreMigrateBackup(db *sql.DB, dbPath string, current int) error {
+func readUserVersionTx(tx *sql.Tx) (int, error) {
+	var v int
+	if err := tx.QueryRow("PRAGMA user_version").Scan(&v); err != nil {
+		return 0, fmt.Errorf("migrate: read PRAGMA user_version: %w", err)
+	}
+	return v, nil
+}
+
+func randomSuffix4() string {
+	var b [4]byte
+	_, _ = rand.Read(b[:])
+	return hex.EncodeToString(b[:])
+}
+
+func createPreMigrateBackupConn(ctx context.Context, conn *sql.Conn, dbPath string, current int) (string, error) {
 	// Timestamp uses no colons so the filename is valid on Windows and POSIX.
 	ts := time.Now().UTC().Format("20060102-150405.000000000Z")
-	backupPath := fmt.Sprintf("%s.pre-migrate-v%d-%s.bak", dbPath, current, ts)
-	if _, err := db.Exec("VACUUM INTO ?", backupPath); err != nil {
+	backupPath := fmt.Sprintf("%s.pre-migrate-v%d-%s-%s.bak", dbPath, current, ts, randomSuffix4())
+	if _, err := conn.ExecContext(ctx, "VACUUM INTO ?", backupPath); err != nil {
 		_ = os.Remove(backupPath)
-		return fmt.Errorf("migrate: pre-migration backup failed: %w", err)
+		return "", fmt.Errorf("migrate: pre-migration backup failed: %w", err)
 	}
 	if runtime.GOOS != "windows" {
 		if err := os.Chmod(backupPath, 0o600); err != nil {
-			return fmt.Errorf("migrate: set backup permissions: %w", err)
+			return "", fmt.Errorf("migrate: set backup permissions: %w", err)
 		}
 	}
-	return nil
+	return backupPath, nil
 }
 
-func applyStep(db *sql.DB, step Step) error {
-	tx, err := db.Begin()
+func applyStepConn(ctx context.Context, conn *sql.Conn, step Step, target int) (bool, error) {
+	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("migrate: begin step %d (%s): %w", step.Version, step.Name, err)
+		return false, fmt.Errorf("migrate: begin step %d (%s): %w", step.Version, step.Name, err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	liveVer, err := readUserVersionTx(tx)
+	if err != nil {
+		return false, err
+	}
+	if err := checkVersionBounds(liveVer, target); err != nil {
+		return false, err
+	}
+	if liveVer >= step.Version {
+		return false, nil
+	}
 	if err := step.Up(tx); err != nil {
-		return fmt.Errorf("migrate: step %d (%s): %w", step.Version, step.Name, err)
+		return false, fmt.Errorf("migrate: step %d (%s): %w", step.Version, step.Name, err)
 	}
 	if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", step.Version)); err != nil {
-		return fmt.Errorf("migrate: set user_version=%d (%s): %w", step.Version, step.Name, err)
+		return false, fmt.Errorf("migrate: set user_version=%d (%s): %w", step.Version, step.Name, err)
 	}
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("migrate: commit step %d (%s): %w", step.Version, step.Name, err)
+		return false, fmt.Errorf("migrate: commit step %d (%s): %w", step.Version, step.Name, err)
 	}
-	return nil
+	return true, nil
 }

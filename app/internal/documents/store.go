@@ -218,7 +218,7 @@ func Open(root string) (*Store, error) {
 		_ = rootFS.Close()
 		return nil, err
 	}
-	db.SetMaxOpenConns(1)
+	db.SetMaxOpenConns(4)
 	if err := migrate.Run(db, dbPath, schemaSteps()); err != nil {
 		_ = db.Close()
 		_ = rootFS.Close()
@@ -246,10 +246,12 @@ func (s *Store) Root() string { return s.root }
 // Gen returns a monotonically increasing revision counter bumped on every document write or delete.
 func (s *Store) Gen() uint64 { return s.gen.Load() }
 
-// Close closes the underlying SQLite database and root directory handle.
+// Close drains in-flight PDF renders, checkpoints WAL, and closes the SQLite database and root handle.
 func (s *Store) Close() error {
+	s.renders.Close()
 	var err error
 	if s.db != nil {
+		_, _ = s.db.Exec("PRAGMA wal_checkpoint(TRUNCATE)")
 		err = errors.Join(err, s.db.Close())
 	}
 	if s.rootFS != nil {
@@ -318,13 +320,17 @@ func (s *Store) UpdateSettings(st Settings) (Settings, error) {
 
 // Get loads one document by id, including its per-page text, word boxes, grounded fields, line items, and retention.
 func (s *Store) Get(id string) (Document, error) {
-	row := s.db.QueryRow(`SELECT id, state, error_reason, orig_name, rel_path, sha256, size_bytes, mime,
-		title, sender, doc_type, folder, summary, doc_date, amount, currency, deadline, deadline_calc,
-		line_sum_error, ocr_status, paired_file,
-		duplicate_of, duplicate_kind, duplicate_score, text_simhash,
-		tags_json, uncertain_json, pages_json, page_count, structured_json, scope, scope_owner, version,
-		version_count, version_note, version_of, version_score, version_reason, auto_attached_version,
-		created_at, updated_at FROM documents WHERE id = ?`, id)
+	row := s.db.QueryRow(`SELECT d.id, d.state, d.error_reason, d.orig_name, d.rel_path, d.sha256, d.size_bytes, d.mime,
+		d.title, d.sender, d.doc_type, d.folder, d.summary, d.doc_date, d.amount, d.currency, d.deadline, d.deadline_calc,
+		d.line_sum_error, d.ocr_status, d.paired_file,
+		d.duplicate_of, d.duplicate_kind, d.duplicate_score, d.text_simhash,
+		d.tags_json, d.uncertain_json,
+		COALESCE(NULLIF(dp.pages_json, ''), d.pages_json, '[]'), d.page_count,
+		COALESCE(NULLIF(dp.structured_json, ''), d.structured_json, '{}'),
+		d.scope, d.scope_owner, d.version,
+		d.version_count, d.version_note, d.version_of, d.version_score, d.version_reason, d.auto_attached_version,
+		d.created_at, d.updated_at
+		FROM documents d LEFT JOIN document_pages dp ON dp.doc_id = d.id WHERE d.id = ?`, id)
 	d, err := scanDoc(row, true)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Document{}, ErrNotFound
@@ -452,11 +458,6 @@ func (s *Store) FileBytes(id string) ([]byte, Document, error) {
 	}
 	data, err := s.readFileRel(d.RelPath)
 	return data, d, err
-}
-
-func applyRetention(d *Document, policies []RetentionPolicy, now time.Time) {
-	d.RetainUntil = RetainUntil(d.DocType, d.DocDate, policies)
-	d.PastRetention = IsPastRetention(d.RetainUntil, now)
 }
 
 type scanner interface{ Scan(dest ...any) error }

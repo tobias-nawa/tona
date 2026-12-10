@@ -145,7 +145,7 @@ func buildDaemon(o options) (*agentd.Daemon, func(), error) {
 		if ctl != nil {
 			ctl.Close()
 		}
-		_ = sched.Close()
+		_ = d.Close()
 	}
 	return d, cleanup, nil
 }

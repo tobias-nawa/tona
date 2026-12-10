@@ -58,16 +58,8 @@ func (s *Store) Create(in CreateInput) (Todo, error) {
 	}
 	t.SortKey = sortKey
 	t.FieldClocks = initialFieldClocks(now.UTC().Format(syncpkg.FixedNanoLayout))
-	rev, err := s.nextSyncRevLocked()
-	if err != nil {
+	if err := s.persistTodoTxLocked(&t, false, now); err != nil {
 		return Todo{}, err
-	}
-	t.SyncRev = rev
-	if err := s.upsertRowLocked(t, false); err != nil {
-		return Todo{}, err
-	}
-	if t.ListName != "" {
-		_ = s.ensureListLocked(t.ListName, now)
 	}
 	return t, nil
 }
@@ -176,19 +168,17 @@ func clampPriority(p int) int {
 
 // Update edits a manual, note-backed, or document-deadline todo. Changes to note-backed todos sync 2-way to Markdown.
 func (s *Store) Update(id string, in UpdateInput) (Todo, error) {
-	cur, err := s.Get(id)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	cur, err := s.getByIDLocked(id, now)
 	if err != nil {
 		return Todo{}, err
 	}
-	return s.updateLoaded(cur, in)
+	return s.updateLoadedLocked(cur, in, now)
 }
 
-func (s *Store) updateLoaded(cur Todo, in UpdateInput) (Todo, error) {
-	s.mu.Lock()
-	ns := s.notes
-	now := s.now()
-	s.mu.Unlock()
-
+func (s *Store) updateLoadedLocked(cur Todo, in UpdateInput, now time.Time) (Todo, error) {
 	updated, titleChanged, err := applyUpdate(cur, in, now)
 	if err != nil {
 		return Todo{}, err
@@ -198,12 +188,10 @@ func (s *Store) updateLoaded(cur Todo, in UpdateInput) (Todo, error) {
 		if titleChanged {
 			newTitle = &updated.Title
 		}
-		if err := syncNoteCheckbox(ns, cur.SourceRef, cur.Title, updated.Done, newTitle); err != nil {
+		if err := syncNoteCheckbox(s.notes, cur.SourceRef, cur.Title, updated.Done, newTitle); err != nil {
 			return Todo{}, err
 		}
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if updated.SortKey == "" {
 		sk, err := s.resolveCreateSortKeyLocked(updated.ID, "")
 		if err != nil {
@@ -211,51 +199,47 @@ func (s *Store) updateLoaded(cur Todo, in UpdateInput) (Todo, error) {
 		}
 		updated.SortKey = sk
 	}
-	rev, err := s.nextSyncRevLocked()
-	if err != nil {
+	if err := s.persistTodoTxLocked(&updated, false, now); err != nil {
 		return Todo{}, err
-	}
-	updated.SyncRev = rev
-	if err := s.upsertRowLocked(updated, false); err != nil {
-		return Todo{}, err
-	}
-	if updated.ListName != "" {
-		_ = s.ensureListLocked(updated.ListName, now)
 	}
 	return updated, nil
 }
 
 // Toggle flips the done state of a todo (including 2-way note Markdown sync).
 func (s *Store) Toggle(id string) (Todo, error) {
-	cur, err := s.Get(id)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	cur, err := s.getByIDLocked(id, now)
 	if err != nil {
 		return Todo{}, err
 	}
 	next := !cur.Done
-	return s.updateLoaded(cur, UpdateInput{Done: &next})
+	return s.updateLoadedLocked(cur, UpdateInput{Done: &next}, now)
 }
 
 // Delete soft-deletes a manual/AI todo with a sync tombstone or dismisses a virtual note/document todo.
 func (s *Store) Delete(id string) error {
-	cur, err := s.Get(id)
-	if err != nil {
-		return err
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
+	cur, err := s.getByIDLocked(id, now)
+	if err != nil {
+		return err
+	}
 	ts := now.UTC().Format(syncpkg.FixedNanoLayout)
 	cur.DeletedAt = ts
 	cur.UpdatedAt = now
 	cur.FieldClocks = cloneClocks(cur.FieldClocks)
 	cur.FieldClocks["deleted_at"] = ts
-	rev, err := s.nextSyncRevLocked()
-	if err != nil {
+	dismissed := cur.SourceKind != SourceManual && cur.SourceKind != SourceAI
+	if err := s.persistTodoTxLocked(&cur, dismissed, now); err != nil {
 		return err
 	}
-	cur.SyncRev = rev
-	dismissed := cur.SourceKind != SourceManual && cur.SourceKind != SourceAI
-	return s.upsertRowLocked(cur, dismissed)
+	if dismissed {
+		s.invalidateVirtSyncLocked()
+	}
+	return nil
 }
 
 // Restore restores a previously deleted manual todo or undismisses a virtual todo.
@@ -285,16 +269,11 @@ func (s *Store) Restore(t Todo) (Todo, error) {
 	t.FieldClocks = cloneClocks(t.FieldClocks)
 	t.FieldClocks["deleted_at"] = ts
 	t.DueBucket, t.DueLabel = BucketForDate(t.DueDate, now)
-	rev, err := s.nextSyncRevLocked()
-	if err != nil {
+	if err := s.persistTodoTxLocked(&t, false, now); err != nil {
 		return Todo{}, err
 	}
-	t.SyncRev = rev
-	if err := s.upsertRowLocked(t, false); err != nil {
-		return Todo{}, err
-	}
-	if t.ListName != "" {
-		_ = s.ensureListLocked(t.ListName, now)
+	if t.SourceKind == SourceNote || t.SourceKind == SourceDoc {
+		s.invalidateVirtSyncLocked()
 	}
 	return t, nil
 }
@@ -429,7 +408,7 @@ func (s *Store) collectAllShared() ([]Todo, []ListEntry, error) {
 		}
 		out = append(out, r.todo)
 	}
-	for _, nt := range scanNoteTodos(ns, now) {
+	for _, nt := range s.scanNoteTodos(ns, now) {
 		if merged, ok := mergeVirtual(nt, byID[nt.ID], true, now); ok {
 			out = append(out, merged)
 		}

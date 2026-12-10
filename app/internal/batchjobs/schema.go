@@ -176,7 +176,7 @@ func Open(dbPath string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	db.SetMaxOpenConns(1)
+	db.SetMaxOpenConns(4)
 	if err := migrate.Run(db, absPath, schemaSteps()); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("batch_jobs schema: %w", err)
@@ -191,7 +191,14 @@ func buildSQLiteDSN(dbPath string) string {
 		p = "/" + p
 	}
 	q := url.Values{}
-	for _, pragma := range []string{"journal_mode(WAL)", "busy_timeout(5000)", "foreign_keys(ON)"} {
+	for _, pragma := range []string{
+		"journal_mode(WAL)",
+		"synchronous(NORMAL)",
+		"busy_timeout(5000)",
+		"foreign_keys(ON)",
+		"cache_size(-16000)",
+		"temp_store(MEMORY)",
+	} {
 		q.Add("_pragma", pragma)
 	}
 	return (&url.URL{Scheme: "file", Path: p, RawQuery: q.Encode()}).String()
@@ -221,8 +228,14 @@ func chmodOwnerOnlyDB(dbPath string) {
 	}
 }
 
-// Close closes the underlying SQLite connection.
-func (s *Store) Close() error { return s.db.Close() }
+// Close checkpoints WAL and closes the underlying SQLite connection.
+func (s *Store) Close() error {
+	if s.db == nil {
+		return nil
+	}
+	_, _ = s.db.Exec("PRAGMA wal_checkpoint(TRUNCATE)")
+	return s.db.Close()
+}
 
 // ResumeOnStartup resets any in-flight items interrupted by a crash or restart back to queued
 // so background jobs continue cleanly from where they left off.

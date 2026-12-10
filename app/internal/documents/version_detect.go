@@ -318,9 +318,11 @@ type newUploadSignals struct {
 }
 
 func (s *Store) loadSharedVersionCandidates() []versionCandidateRow {
-	rows, err := s.db.Query(`SELECT id, orig_name, sha256, title, sender, doc_type, pages_json
-		FROM documents WHERE scope != 'local' AND state != ? AND duplicate_of = '' AND version_of = ''
-		ORDER BY updated_at DESC LIMIT 250`, StateFailed)
+	rows, err := s.db.Query(`SELECT d.id, d.orig_name, d.sha256, d.title, d.sender, d.doc_type,
+		COALESCE(NULLIF(dp.pages_json, ''), d.pages_json, '[]')
+		FROM documents d LEFT JOIN document_pages dp ON dp.doc_id = d.id
+		WHERE d.scope != 'local' AND d.state != ? AND d.duplicate_of = '' AND d.version_of = ''
+		ORDER BY d.updated_at DESC LIMIT 250`, StateFailed)
 	if err != nil {
 		return nil
 	}

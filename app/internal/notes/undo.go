@@ -73,6 +73,9 @@ func trashMoves(segs []string, base string) [][2]string {
 func (s *Store) RestoreDeleted(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.reloadJournalIfChangedLocked(); err != nil {
+		return err
+	}
 	i := slices.IndexFunc(s.journal, func(e Entry) bool { return e.ID == id })
 	if i < 0 {
 		return ErrNotFound
@@ -121,6 +124,9 @@ func (s *Store) Undo() (Entry, error) {
 }
 
 func (s *Store) undoLocked() (Entry, error) {
+	if err := s.reloadJournalIfChangedLocked(); err != nil {
+		return Entry{}, err
+	}
 	i := len(s.journal) - 1
 	for i >= 0 && s.journal[i].Undone {
 		i--

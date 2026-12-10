@@ -3,12 +3,17 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strings"
+	"time"
 
+	"github.com/tobias-nawa/tona/app/internal/agentd"
 	"github.com/tobias-nawa/tona/app/internal/backup"
 )
 
@@ -309,4 +314,30 @@ func (s *api) backupRemoteRestore(w http.ResponseWriter, r *http.Request) {
 		"encrypted":           res.Encrypted,
 		"restart_recommended": true,
 	})
+}
+
+func (s *api) pauseAgentForRestore() (bool, error) {
+	if s.cfg.AgentDaemon == nil {
+		return false, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := s.cfg.AgentDaemon.PauseStores(ctx); err != nil {
+		if errors.Is(err, agentd.ErrDaemonUnavailable) {
+			return false, nil
+		}
+		return false, fmt.Errorf("pause tona-agent before restore: %w", err)
+	}
+	return true, nil
+}
+
+func (s *api) resumeAgentAfterRestore() {
+	if s.cfg.AgentDaemon == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := s.cfg.AgentDaemon.ResumeStores(ctx); err != nil && !errors.Is(err, agentd.ErrDaemonUnavailable) {
+		log.Printf("backup: could not resume tona-agent stores: %v", err)
+	}
 }
