@@ -19,6 +19,7 @@
 #   py         anything that is not documentation and not a backend: a Python test or a gate can read it
 #   ci         workflows and gates: all jobs run
 #   app        app/ and the Go toolchain (ui-app)
+#   mobile     mobile/ (owned by mobile.yml; no engine build reads it)
 #   windows    a source or build file the Windows jobs compile differently: a name with win32, windows, msvc or .ps1,
 #              and the CMake files outside the backends (an MSVC build breaks on a CMake change more often than on code)
 #   macos      the same for engine-macos: a name with macos, darwin or apple, Objective-C++ (.mm), the CMake files
@@ -32,7 +33,7 @@ event=$1
 base=$2
 head=$3
 
-areas=(shared hip cuda metal installer parsers py ci app windows macos)
+areas=(shared hip cuda metal installer parsers py ci app mobile windows macos)
 declare -A on
 for a in "${areas[@]}"; do on[$a]=false; done
 
@@ -70,8 +71,10 @@ classify() {
         engine/update/*) on[installer]=true on[parsers]=true on[py]=true; return ;;
         installer/*) on[installer]=true on[py]=true; return ;;
     esac
-    # Not C++ and read by nothing the engine jobs build. A Python test or a gate can still read them, except documentation
+    # Not C++ and read by nothing the engine jobs build. Mobile companion apps run their own workflow (mobile.yml).
+    # Other non-doc paths can still be read by a Python test or gate.
     case "$f" in
+        mobile/*) on[mobile]=true; return ;;
         docs/* | research/* | communication/* | *.md | LICENSE | release/licenses/*) return ;;
         tools/* | bench/* | app/* | .github/* | .agents/* | .claude/* | .gitattributes | .gitignore | .aider.conf.yml | .clangd | pyproject.toml | ruff.toml)
             on[py]=true; return ;;

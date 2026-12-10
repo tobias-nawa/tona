@@ -63,6 +63,7 @@ def test_job_name_parser():
         "e2e-cpu",
         "ubuntu-no-gpu",
         "coverage",
+        "coverage-py",
         "engine-macos",
         "engine-windows",
         "engine-windows-cuda",
