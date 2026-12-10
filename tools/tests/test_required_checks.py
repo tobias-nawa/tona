@@ -68,6 +68,7 @@ def test_job_name_parser():
         "engine-windows",
         "engine-windows-cuda",
         "ui-app",
+        "backup-remote-integration",
         "release-build-windows",
         "tests-ok",
         "main-health",

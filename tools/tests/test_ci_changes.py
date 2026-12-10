@@ -199,6 +199,7 @@ EXPECTED = {
     "ubuntu-no-gpu": {"shared", "hip", "installer"},
     "coverage": {"shared", "hip", "cuda", "installer"},
     "ui-app": {"app"},
+    "backup-remote-integration": {"app"},
     "engine-sanitizers": {"parsers"},
     "engine-openssl4": {"installer"},
     "hardening": set(),
