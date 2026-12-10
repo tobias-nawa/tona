@@ -9,6 +9,8 @@ import Network
 /// Offline-first delta sync actor coordinating `OfflineWorkspaceStore`, reachability, outbox push,
 /// pending upload flush, and delta pull against `tona-app`.
 public actor SyncEngine {
+    public static let maxPushBatchSize = 100
+
     public let store: OfflineWorkspaceStore
 
     private var transport: SyncTransportProtocol?
@@ -103,6 +105,7 @@ public actor SyncEngine {
     public func snapshot() async -> SyncSnapshot {
         let outboxCount = await store.outbox().count
         let uploadCount = await store.pendingUploads().count
+        let rejected = await store.rejectedOps()
         let totalPending = outboxCount + uploadCount
         let lastSync = await store.lastSyncDate()
         let conflicts = await store.conflictNotices()
@@ -124,6 +127,8 @@ public actor SyncEngine {
             pendingCount: totalPending,
             pendingOpsCount: outboxCount,
             pendingUploadsCount: uploadCount,
+            rejectedOpsCount: rejected.count,
+            lastRejectedMessage: rejected.first?.reason,
             lastSyncDate: lastSync,
             syncState: status,
             conflictNotices: conflicts,
@@ -193,14 +198,20 @@ public actor SyncEngine {
     }
 
     private func performSyncPass(using activeTransport: SyncTransportProtocol) async throws {
-        // 1. Push pending outbox operations idempotently.
-        let ops = await store.outbox()
-        if !ops.isEmpty {
-            let clientID = await store.clientID()
+        // 1. Push pending outbox operations idempotently in batches of at most 100 ops.
+        let clientID = await store.clientID()
+        while true {
+            let ops = await store.outbox()
+            guard !ops.isEmpty else { break }
+            let batch = Array(ops.prefix(Self.maxPushBatchSize))
             let pushResp = try await activeTransport.pushSyncOps(
-                SyncPushRequest(clientID: clientID, ops: ops)
+                SyncPushRequest(clientID: clientID, ops: batch)
             )
             _ = try await store.recordPushResults(pushResp)
+            let remainingIDs = Set(await store.outbox().map(\.opID))
+            if !batch.contains(where: { !remainingIDs.contains($0.opID) }) {
+                break
+            }
         }
 
         // 2. Flush queued camera scans and Share Sheet uploads (sole upload flush path).
@@ -220,9 +231,24 @@ public actor SyncEngine {
             }
         }
 
-        // 3. Pull delta changes since last cursor.
+        // 3. Pull delta changes since last cursor and workspace epoch, handling 410 cursor resets.
         let cursor = await store.syncCursor()
-        let delta = try await activeTransport.pullSyncDelta(since: cursor)
+        let epoch = await store.syncEpoch()
+        let delta: SyncPullResponse
+        do {
+            delta = try await activeTransport.pullSyncDelta(since: cursor, epoch: epoch)
+        } catch let apiError as TonaAPIError where apiError.statusCode == 410 {
+            let full = try await activeTransport.pullSyncDelta(since: 0, epoch: nil)
+            delta = SyncPullResponse(
+                cursor: full.cursor,
+                epoch: full.epoch,
+                reset: true,
+                todos: full.todos,
+                notes: full.notes,
+                documents: full.documents,
+                chats: full.chats
+            )
+        }
         try await store.applyPullDelta(delta)
     }
 
@@ -291,12 +317,19 @@ public actor SyncEngine {
         return item
     }
 
-    public func saveNote(path: String, name: String, text: String, baseRev: String) async throws -> NotePage {
+    public func saveNote(
+        path: String,
+        name: String,
+        text: String,
+        baseRev: String,
+        syncRev: Int64? = nil
+    ) async throws -> NotePage {
         let (page, _) = try await store.saveNoteOffline(
             path: path,
             name: name,
             text: text,
-            baseRev: baseRev
+            baseRev: baseRev,
+            syncRev: syncRev
         )
         await broadcastSnapshot()
         if isOnline {
@@ -322,6 +355,11 @@ public actor SyncEngine {
 
     public func dismissConflictNotice(id: String) async {
         try? await store.dismissConflictNotice(id: id)
+        await broadcastSnapshot()
+    }
+
+    public func clearRejectedOps() async {
+        try? await store.clearRejectedOps()
         await broadcastSnapshot()
     }
 

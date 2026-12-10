@@ -61,9 +61,10 @@ public struct TonaDocument: Codable, Equatable, Hashable, Identifiable, Sendable
     public var hasPreview: Bool?
     public var fileExt: String?
     public var lineItems: [DocumentLineItem]?
+    public var deleted: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case id, state, title, sender, folder, summary, amount, currency, deadline
+        case id, state, title, sender, folder, summary, amount, currency, deadline, deleted
         case origName = "orig_name"
         case docType = "doc_type"
         case docDate = "doc_date"
@@ -95,6 +96,7 @@ public struct TonaDocument: Codable, Equatable, Hashable, Identifiable, Sendable
         self.hasPreview = try container.decodeIfPresent(Bool.self, forKey: .hasPreview)
         self.fileExt = try container.decodeIfPresent(String.self, forKey: .fileExt)
         self.lineItems = try container.decodeIfPresent([DocumentLineItem].self, forKey: .lineItems)
+        self.deleted = try container.decodeIfPresent(Bool.self, forKey: .deleted)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -115,6 +117,7 @@ public struct TonaDocument: Codable, Equatable, Hashable, Identifiable, Sendable
         try container.encodeIfPresent(hasPreview, forKey: .hasPreview)
         try container.encodeIfPresent(fileExt, forKey: .fileExt)
         try container.encodeIfPresent(lineItems, forKey: .lineItems)
+        try container.encodeIfPresent(deleted, forKey: .deleted)
     }
 
     public init(
@@ -123,7 +126,8 @@ public struct TonaDocument: Codable, Equatable, Hashable, Identifiable, Sendable
         title: String,
         folder: String,
         docDate: String,
-        amount: String
+        amount: String,
+        deleted: Bool? = nil
     ) {
         self.id = id
         self.state = "filed"
@@ -141,6 +145,11 @@ public struct TonaDocument: Codable, Equatable, Hashable, Identifiable, Sendable
         self.hasPreview = true
         self.fileExt = "pdf"
         self.lineItems = nil
+        self.deleted = deleted
+    }
+
+    public var isDeleted: Bool {
+        deleted == true
     }
 
     public func withDetails(

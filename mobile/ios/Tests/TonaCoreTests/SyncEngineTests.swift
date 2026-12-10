@@ -481,8 +481,8 @@ private actor DelayedSyncTransport: SyncTransportProtocol {
         return SyncPushResponse(cursor: cursor, results: results)
     }
 
-    func pullSyncDelta(since cursor: Int64) async throws -> SyncPullResponse {
-        SyncPullResponse(cursor: self.cursor)
+    func pullSyncDelta(since cursor: Int64, epoch: String?) async throws -> SyncPullResponse {
+        SyncPullResponse(cursor: self.cursor, epoch: epoch)
     }
 
     func uploadPendingDocument(filename: String, data: Data) async throws -> TonaDocument {

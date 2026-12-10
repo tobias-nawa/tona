@@ -14,28 +14,46 @@ public enum SyncMerge: Sendable {
 
         var merged = local
         var clocks = localClocks
+        // Drop legacy non-canonical clock keys so due fields always converge under "due_date".
+        clocks.removeValue(forKey: "due_bucket")
+        clocks.removeValue(forKey: "due_label")
 
-        func pick<T>(_ field: String, localVal: T, remoteVal: T) -> T {
+        func useRemote(for field: String) -> Bool {
             let lts = localClocks[field] ?? ""
             let rts = remoteClocks[field] ?? ""
             // Server wins equal timestamps so concurrent writes converge identically.
             if rts >= lts && (!rts.isEmpty || lts.isEmpty) {
                 if !rts.isEmpty { clocks[field] = rts }
-                return remoteVal
+                return true
             }
             if !lts.isEmpty { clocks[field] = lts }
-            return localVal
+            return false
+        }
+
+        func pick<T>(_ field: String, localVal: T, remoteVal: T) -> T {
+            useRemote(for: field) ? remoteVal : localVal
         }
 
         merged.title = pick("title", localVal: local.title, remoteVal: remote.title)
-        merged.dueDate = pick("due_date", localVal: local.dueDate, remoteVal: remote.dueDate)
-        merged.dueBucket = pick("due_bucket", localVal: local.dueBucket, remoteVal: remote.dueBucket)
-        merged.dueLabel = pick("due_label", localVal: local.dueLabel, remoteVal: remote.dueLabel)
+        if useRemote(for: "due_date") {
+            merged.dueDate = remote.dueDate
+            merged.dueBucket = remote.dueBucket
+            merged.dueLabel = remote.dueLabel
+        } else {
+            merged.dueDate = local.dueDate
+            merged.dueBucket = local.dueBucket
+            merged.dueLabel = local.dueLabel
+        }
         merged.listName = pick("list_name", localVal: local.listName, remoteVal: remote.listName)
         merged.done = pick("done", localVal: local.done, remoteVal: remote.done)
         merged.subtasks = pick("subtasks", localVal: local.subtasks, remoteVal: remote.subtasks)
         merged.sortKey = pick("sort_key", localVal: local.sortKey, remoteVal: remote.sortKey)
         merged.deletedAt = pick("deleted_at", localVal: local.deletedAt, remoteVal: remote.deletedAt)
+        if localClocks["excerpt"] != nil || remoteClocks["excerpt"] != nil {
+            merged.excerpt = pick("excerpt", localVal: local.excerpt, remoteVal: remote.excerpt)
+        } else if merged.excerpt == nil {
+            merged.excerpt = remote.excerpt
+        }
 
         if let rRev = remote.syncRev {
             merged.syncRev = max(local.syncRev ?? 0, rRev)
@@ -44,9 +62,6 @@ public enum SyncMerge: Sendable {
             merged.sourceKind = remote.sourceKind
             merged.sourceRef = remote.sourceRef
             merged.sourceLabel = remote.sourceLabel
-        }
-        if merged.excerpt == nil {
-            merged.excerpt = remote.excerpt
         }
         merged.fieldClocks = clocks.isEmpty ? nil : clocks
         return merged

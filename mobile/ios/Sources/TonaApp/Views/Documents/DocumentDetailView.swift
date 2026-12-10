@@ -36,10 +36,10 @@ public struct DocumentDetailView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(document.displayTitle)
-                            .font(.system(size: 18, weight: .semibold))
+                            .font(TonaFont.title3())
                             .foregroundStyle(palette.ink)
                         Text("\(document.origName) \u{00B7} \(document.folder) \u{00B7} \(document.docDate)")
-                            .font(.system(size: 12, design: .monospaced))
+                            .font(TonaFont.mono(.caption))
                             .foregroundStyle(palette.muted)
                     }
 
@@ -69,7 +69,7 @@ public struct DocumentDetailView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Text(document.displayAmount)
-                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                    .font(TonaFont.mono(.footnote, weight: .semibold))
                     .foregroundStyle(palette.muted)
             }
         }
@@ -109,19 +109,19 @@ public struct DocumentDetailView: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(appState.t("docs.previewTitle"))
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(TonaFont.subheadline(weight: .semibold))
                         .foregroundStyle(palette.ink)
                     Text(appState.t("docs.previewSub"))
-                        .font(.system(size: 12.5))
+                        .font(TonaFont.footnote())
                         .foregroundStyle(palette.muted)
                     Text("\(document.pageCount ?? 1) pp \u{00B7} \((document.fileExt ?? "pdf").uppercased())")
-                        .font(.system(size: 12, weight: .medium, design: .monospaced))
+                        .font(TonaFont.mono(.caption, weight: .medium))
                         .foregroundStyle(palette.accent)
                         .padding(.top, 4)
                 }
                 Spacer()
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(TonaFont.caption(weight: .semibold))
                     .foregroundStyle(palette.faint)
             }
             .padding(14)
@@ -138,7 +138,8 @@ public struct DocumentDetailView: View {
     private var paperPlaceholderThumb: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(String(document.displayTitle.prefix(14)))
-                .font(.system(size: 7.5, weight: .bold))
+                .font(TonaFont.caption2(weight: .bold))
+                .minimumScaleFactor(0.6)
                 .foregroundStyle(Color(hex: 0x102A43))
                 .lineLimit(1)
             RoundedRectangle(cornerRadius: 1.5).fill(Color(hex: 0xD5DCE6)).frame(height: 3)
@@ -147,7 +148,9 @@ public struct DocumentDetailView: View {
             RoundedRectangle(cornerRadius: 1.5).fill(Color(hex: 0xD5DCE6)).frame(height: 3)
             Spacer()
             Text(document.displayAmount)
-                .font(.system(size: 8, weight: .bold, design: .monospaced))
+                .font(TonaFont.mono(.caption2, weight: .bold))
+                .minimumScaleFactor(0.6)
+                .lineLimit(1)
                 .foregroundStyle(Color(hex: 0x0F1722))
         }
         .padding(7)
@@ -161,10 +164,10 @@ public struct DocumentDetailView: View {
     private func summaryBlock(palette: TonaPalette) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(appState.t("docs.summary"))
-                .font(.system(size: 11.5, weight: .semibold))
+                .font(TonaFont.caption2(weight: .semibold))
                 .foregroundStyle(palette.muted)
             Text(document.summary ?? appState.t("docs.noSummary"))
-                .font(.system(size: 14))
+                .font(TonaFont.subheadline())
                 .lineSpacing(4)
                 .foregroundStyle(palette.inkBody)
         }
@@ -179,11 +182,11 @@ public struct DocumentDetailView: View {
             ForEach(document.lineItems ?? []) { row in
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text(row.service)
-                        .font(.system(size: 13.5))
+                        .font(TonaFont.subheadline())
                         .foregroundStyle(palette.inkBody)
                     Spacer()
                     Text(row.formattedAmount)
-                        .font(.system(size: 13.5, weight: .medium, design: .monospaced))
+                        .font(TonaFont.mono(.subheadline, weight: .medium))
                         .foregroundStyle(palette.ink)
                 }
                 .padding(.vertical, 10)
@@ -203,20 +206,25 @@ public struct DocumentDetailView: View {
             }
             HStack(spacing: 8) {
                 TextField(appState.t("docs.askPlaceholder"), text: $askText)
-                    .font(.system(size: 16))
+                    .font(TonaFont.body())
                     .foregroundStyle(palette.ink)
                     .focused($askFocused)
                     .disabled(!online)
                     .onSubmit { sendAsk() }
                 Button(action: sendAsk) {
                     Image(systemName: "arrow.up")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(TonaFont.subheadline(weight: .semibold))
                         .foregroundStyle(palette.ctaInk)
                         .frame(width: 34, height: 34)
                         .background(online ? palette.cta : palette.muted.opacity(0.45))
                         .clipShape(RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous))
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .disabled(!online || askText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .accessibilityLabel(appState.t("common.send"))
+                .accessibilityIdentifier("doc.detail.sendButton")
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)

@@ -223,19 +223,19 @@ private struct ShareSheetView: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Text(L10n.t("share.title", language: language))
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(.headline).weight(.semibold))
                 Spacer()
                 Button(L10n.t("common.cancel", language: language), action: onCancel)
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.system(.subheadline).weight(.medium))
             }
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(headline)
-                    .font(.system(size: 13.5, weight: .semibold, design: .monospaced))
+                    .font(.system(.subheadline, design: .monospaced).weight(.semibold))
                     .lineLimit(1)
                 if attachments.count > 1 {
                     Text(attachments.map(\.filename).joined(separator: ", "))
-                        .font(.system(size: 12))
+                        .font(.system(.caption))
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                 }
@@ -244,11 +244,11 @@ private struct ShareSheetView: View {
                         "name": session.serverName,
                         "host": session.baseURL.host ?? "",
                     ]))
-                    .font(.system(size: 12.5))
+                    .font(.system(.footnote))
                     .foregroundStyle(.secondary)
                 } else {
                     Text(L10n.t("share.pairFirst", language: language))
-                        .font(.system(size: 12.5))
+                        .font(.system(.footnote))
                         .foregroundStyle(.red)
                 }
             }
@@ -259,7 +259,7 @@ private struct ShareSheetView: View {
 
             if let statusMessage {
                 Text(statusMessage)
-                    .font(.system(size: 13))
+                    .font(.system(.footnote))
                     .foregroundStyle(.secondary)
             }
 
@@ -271,7 +271,7 @@ private struct ShareSheetView: View {
                 HStack {
                     if isUploading { ProgressView().tint(.white) }
                     Text(L10n.t(isUploading ? "share.uploading" : "share.title", language: language))
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(.callout).weight(.semibold))
                 }
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .foregroundStyle(.white)

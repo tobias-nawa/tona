@@ -176,7 +176,7 @@
 "settings.footer" = "tona Mobil \U00b7 v0.9.0 \U00b7 Offline-First";
 "settings.footerVersion" = "tona Mobil \U00b7 v{version} \U00b7 Offline-First";
 
-"qr.hint" = "Auf den QR-Code in tona Desktop -> Einstellungen -> Mobil richten";
+"qr.hint" = "Auf den QR-Code in tona Desktop -> Einstellungen -> Ger\U00e4te richten";
 "qr.permissionDenied" = "Kamerazugriff ist deaktiviert. Aktiviere die Kamera in den iOS-Einstellungen oder gib die Host-URL manuell ein.";
 "qr.openSettings" = "Einstellungen \U00f6ffnen";
 "lock.title" = "tona gesperrt";
@@ -219,6 +219,8 @@
 "common.send" = "Senden";
 "common.close" = "Schlie\U00dfen";
 "common.done" = "Fertig";
+"common.open" = "Offen";
+"common.clear" = "Leeren";
 "common.copy" = "Kopieren";
 "common.copied" = "Ergebnis kopiert";
 "common.save" = "Speichern";

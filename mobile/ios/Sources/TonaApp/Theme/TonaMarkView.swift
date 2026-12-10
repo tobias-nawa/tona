@@ -28,11 +28,21 @@ public struct TonaMarkView: View {
                 )
             if showWordmark {
                 Text("tona")
-                    .font(.system(size: height * 0.92, weight: .bold, design: .monospaced))
+                    .font(wordmarkFont)
                     .foregroundStyle(colorScheme == .dark ? Color(hex: 0xF1F5F9) : Color(hex: 0x102A43))
             }
         }
         .accessibilityLabel("tona")
+    }
+
+    private var wordmarkFont: Font {
+        if height >= 26 {
+            return TonaFont.mono(.title2, weight: .bold)
+        }
+        if height >= 22 {
+            return TonaFont.mono(.title3, weight: .bold)
+        }
+        return TonaFont.mono(.headline, weight: .bold)
     }
 }
 

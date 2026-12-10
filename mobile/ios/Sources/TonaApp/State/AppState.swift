@@ -297,6 +297,9 @@ public final class AppState: ObservableObject {
         pairingError = nil
         defer { isPairing = false }
 
+        let wasDemoMode = isDemoMode
+        let previousBaseURL = (client as? TonaHTTPClient)?.currentSession.baseURL ?? sessionStore.load()?.baseURL
+
         do {
             #if canImport(UIKit)
             let deviceName = UIDevice.current.name
@@ -309,6 +312,13 @@ public final class AppState: ObservableObject {
                 deviceName: deviceName,
                 sessionStore: sessionStore
             )
+            if PairingPolicy.shouldResetOfflineStore(
+                wasDemoMode: wasDemoMode,
+                previousBaseURL: previousBaseURL,
+                newBaseURL: session.baseURL
+            ) {
+                try? await offlineStore.reset()
+            }
             let httpClient = TonaHTTPClient(pairedSession: session, sessionStore: sessionStore)
             switchClient(to: httpClient, isDemo: false)
             await syncEngine.setTransport(httpClient)

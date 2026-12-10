@@ -17,7 +17,7 @@ extension OfflineWorkspaceStore {
         let id = UUIDv7.generate()
         let clocks: [String: String] = [
             "title": timestamp,
-            "due_bucket": timestamp,
+            "due_date": timestamp,
             "list_name": timestamp,
             "done": timestamp,
             "sort_key": timestamp,
@@ -99,14 +99,12 @@ extension OfflineWorkspaceStore {
             state.todos[idx].dueDate = due
             state.todos[idx].dueLabel = due
             clocks["due_date"] = timestamp
-            clocks["due_label"] = timestamp
             changedClocks["due_date"] = timestamp
-            changedClocks["due_label"] = timestamp
         }
         if let bucket = request.dueBucket {
             state.todos[idx].dueBucket = bucket
-            clocks["due_bucket"] = timestamp
-            changedClocks["due_bucket"] = timestamp
+            clocks["due_date"] = timestamp
+            changedClocks["due_date"] = timestamp
         }
         if let list = request.listName {
             state.todos[idx].listName = list
@@ -215,26 +213,48 @@ extension OfflineWorkspaceStore {
         name: String,
         text: String,
         baseRev: String,
+        syncRev: Int64? = nil,
         timestamp: String = SyncClock.nowTimestamp()
     ) throws -> (NotePage, SyncOperation) {
         ensureLoaded()
         let now = Date()
+        let existing = state.notes[path]
+        let resolvedSyncRev: Int64
+        if let syncRev, syncRev > 0 {
+            resolvedSyncRev = syncRev
+        } else if let existingSync = existing?.syncRev, existingSync > 0 {
+            resolvedSyncRev = existingSync
+        } else if let parsed = Int64(baseRev), parsed > 0 {
+            resolvedSyncRev = parsed
+        } else {
+            resolvedSyncRev = 0
+        }
+        let resolvedContentRev = !baseRev.isEmpty ? baseRev : (existing?.contentRev ?? "")
         let cached = CachedNote(
             path: path,
             name: name,
             text: text,
-            rev: baseRev,
+            rev: resolvedContentRev,
+            syncRev: resolvedSyncRev,
+            contentRev: resolvedContentRev,
             updatedAt: now,
-            updatedLabel: state.notes[path]?.updatedLabel
+            updatedLabel: existing?.updatedLabel,
+            snippet: existing?.snippet
         )
         state.notes[path] = cached
-        let numericBaseRev = Int64(baseRev) ?? 0
+        let contentRevPayload = resolvedContentRev.isEmpty ? nil : resolvedContentRev
         let op = SyncOperation(
             kind: .noteSave,
             entityID: path,
             clientTS: timestamp,
-            baseRev: numericBaseRev,
-            payload: SyncOpPayload(path: path, name: name, text: text, rev: baseRev)
+            baseRev: resolvedSyncRev,
+            payload: SyncOpPayload(
+                path: path,
+                name: name,
+                text: text,
+                rev: contentRevPayload,
+                contentRev: contentRevPayload
+            )
         )
         appendOutbox(op)
         try persist()

@@ -29,23 +29,23 @@ public struct MarkdownBodyView: View {
         switch block {
         case let .heading(level, text):
             Text(inlineAttributed(text))
-                .font(.system(size: headingSize(level), weight: .semibold))
+                .font(headingFont(level))
                 .foregroundStyle(palette.ink)
                 .padding(.top, level == 1 ? 4 : 6)
 
         case let .paragraph(text):
             Text(inlineAttributed(text))
-                .font(.system(size: 14.5))
+                .font(TonaFont.callout())
                 .lineSpacing(5)
                 .foregroundStyle(palette.inkBody)
 
         case let .bullet(text):
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("\u{2022}")
-                    .font(.system(size: 14.5, weight: .semibold))
+                    .font(TonaFont.callout(weight: .semibold))
                     .foregroundStyle(palette.muted)
                 Text(inlineAttributed(text))
-                    .font(.system(size: 14.5))
+                    .font(TonaFont.callout())
                     .lineSpacing(4)
                     .foregroundStyle(palette.inkBody)
             }
@@ -54,10 +54,10 @@ public struct MarkdownBodyView: View {
         case let .numbered(prefix, text):
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(prefix)
-                    .font(.system(size: 13.5, weight: .medium, design: .monospaced))
+                    .font(TonaFont.mono(.subheadline, weight: .medium))
                     .foregroundStyle(palette.muted)
                 Text(inlineAttributed(text))
-                    .font(.system(size: 14.5))
+                    .font(TonaFont.callout())
                     .lineSpacing(4)
                     .foregroundStyle(palette.inkBody)
             }
@@ -66,10 +66,10 @@ public struct MarkdownBodyView: View {
         case let .checklist(checked, text):
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: checked ? "checkmark.square.fill" : "square")
-                    .font(.system(size: 14))
+                    .font(TonaFont.subheadline())
                     .foregroundStyle(checked ? palette.accent : palette.muted)
                 Text(inlineAttributed(text))
-                    .font(.system(size: 14.5))
+                    .font(TonaFont.callout())
                     .lineSpacing(4)
                     .strikethrough(checked, color: palette.muted)
                     .foregroundStyle(checked ? palette.muted : palette.inkBody)
@@ -82,7 +82,7 @@ public struct MarkdownBodyView: View {
                     .fill(palette.lineStrong)
                     .frame(width: 2.5)
                 Text(inlineAttributed(text))
-                    .font(.system(size: 14))
+                    .font(TonaFont.subheadline())
                     .italic()
                     .lineSpacing(4)
                     .foregroundStyle(palette.inkSoft)
@@ -94,12 +94,12 @@ public struct MarkdownBodyView: View {
             VStack(alignment: .leading, spacing: 4) {
                 if !language.isEmpty {
                     Text(language)
-                        .font(.system(size: 11, weight: .medium, design: .monospaced))
+                        .font(TonaFont.mono(.caption2, weight: .medium))
                         .foregroundStyle(palette.muted)
                 }
                 ScrollView(.horizontal, showsIndicators: false) {
                     Text(content)
-                        .font(.system(size: 12.5, design: .monospaced))
+                        .font(TonaFont.mono(.footnote))
                         .foregroundStyle(palette.ink)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -120,12 +120,12 @@ public struct MarkdownBodyView: View {
         }
     }
 
-    private func headingSize(_ level: Int) -> CGFloat {
+    private func headingFont(_ level: Int) -> Font {
         switch level {
-        case 1: return 19
-        case 2: return 16.5
-        case 3: return 15
-        default: return 14.5
+        case 1: return TonaFont.title3()
+        case 2: return TonaFont.headline()
+        case 3: return TonaFont.callout(weight: .semibold)
+        default: return TonaFont.subheadline(weight: .semibold)
         }
     }
 

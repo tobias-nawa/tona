@@ -22,14 +22,14 @@ public struct ChatsDrawerView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack {
                         Text(appState.t("chat.title"))
-                            .font(.system(size: 18, weight: .semibold))
+                            .font(TonaFont.title3())
                             .foregroundStyle(palette.ink)
                         Spacer()
                         Button {
                             chatVM.isDrawerOpen = false
                         } label: {
                             Image(systemName: "xmark")
-                                .font(.system(size: 15, weight: .medium))
+                                .font(TonaFont.callout(weight: .medium))
                                 .foregroundStyle(palette.inkSoft)
                                 .frame(width: 44, height: 44)
                         }
@@ -41,14 +41,14 @@ public struct ChatsDrawerView: View {
 
                     HStack(spacing: 8) {
                         Image(systemName: "magnifyingglass")
-                            .font(.system(size: 14))
+                            .font(TonaFont.subheadline())
                             .foregroundStyle(palette.muted)
                         TextField(appState.t("chat.searchPlaceholder"), text: $chatVM.drawerSearch)
-                            .font(.system(size: 15))
+                            .font(TonaFont.callout())
                             .foregroundStyle(palette.ink)
                     }
                     .padding(.horizontal, 12)
-                    .frame(height: 40)
+                    .frame(minHeight: 40)
                     .background(palette.surface)
                     .clipShape(RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous))
                     .padding(.horizontal, 12)
@@ -60,10 +60,10 @@ public struct ChatsDrawerView: View {
                     } label: {
                         HStack(spacing: 10) {
                             Image(systemName: "plus")
-                                .font(.system(size: 14, weight: .semibold))
+                                .font(TonaFont.subheadline(weight: .semibold))
                                 .foregroundStyle(palette.accent)
                             Text(appState.t("chat.newChat"))
-                                .font(.system(size: 14, weight: .medium))
+                                .font(TonaFont.subheadline(weight: .medium))
                                 .foregroundStyle(palette.ink)
                             Spacer()
                         }
@@ -101,7 +101,7 @@ public struct ChatsDrawerView: View {
                             }
                             if todayChats.isEmpty && earlierChats.isEmpty {
                                 Text(appState.t("notes.noMatches"))
-                                    .font(.system(size: 13))
+                                    .font(TonaFont.footnote())
                                     .foregroundStyle(palette.muted)
                                     .frame(maxWidth: .infinity)
                                     .padding(.top, 24)
@@ -123,7 +123,7 @@ public struct ChatsDrawerView: View {
 
     private func groupHeader(_ title: String, palette: TonaPalette) -> some View {
         Text(title)
-            .font(.system(size: 12, weight: .semibold))
+            .font(TonaFont.caption(weight: .semibold))
             .foregroundStyle(palette.muted)
             .padding(.horizontal, 8)
             .padding(.top, 10)
@@ -137,11 +137,11 @@ public struct ChatsDrawerView: View {
         } label: {
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title)
-                    .font(.system(size: 14, weight: isActive ? .semibold : .medium))
+                    .font(TonaFont.subheadline(weight: isActive ? .semibold : .medium))
                     .foregroundStyle(isActive ? palette.accent : palette.ink)
                     .lineLimit(1)
                 Text(item.updated.formatted(date: .abbreviated, time: .shortened))
-                    .font(.system(size: 12))
+                    .font(TonaFont.caption())
                     .foregroundStyle(palette.muted)
             }
             .padding(.horizontal, 10)

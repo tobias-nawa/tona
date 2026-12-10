@@ -25,7 +25,7 @@ public struct DocumentZoomViewer: View {
         VStack(spacing: 0) {
             HStack {
                 Button(appState.t("common.done")) { dismiss() }
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(TonaFont.subheadline(weight: .semibold))
                     .foregroundStyle(palette.accent)
                 Spacer()
                 if totalPages > 1 {
@@ -38,7 +38,7 @@ public struct DocumentZoomViewer: View {
                         .disabled(currentPage <= 1)
 
                         Text("\(currentPage) / \(totalPages)")
-                            .font(.system(size: 12.5, design: .monospaced))
+                            .font(TonaFont.mono(.footnote))
                             .foregroundStyle(palette.inkSoft)
 
                         Button {
@@ -57,7 +57,7 @@ public struct DocumentZoomViewer: View {
                         .background(palette.sheet)
                         .clipShape(RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous))
                     Text("\(Int(zoomScale * 100))%")
-                        .font(.system(size: 12, design: .monospaced))
+                        .font(TonaFont.mono(.caption))
                         .foregroundStyle(palette.inkSoft)
                         .frame(minWidth: 42)
                     Button("+") { zoomScale = min(2.5, zoomScale + 0.2) }
@@ -105,30 +105,30 @@ public struct DocumentZoomViewer: View {
     private var fallbackPaperPage: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(document.displayTitle)
-                .font(.system(size: 16, weight: .bold))
+                .font(TonaFont.headline(weight: .bold))
                 .foregroundStyle(Color(hex: 0x102A43))
             Text("\(document.origName) \u{00B7} \(document.docDate)")
-                .font(.system(size: 11.5, design: .monospaced))
+                .font(TonaFont.mono(.caption2))
                 .foregroundStyle(Color(hex: 0x505D6D))
             Divider()
             Text(document.summary ?? "")
-                .font(.system(size: 13.5))
+                .font(TonaFont.subheadline())
                 .foregroundStyle(Color(hex: 0x1B2431))
             ForEach(document.lineItems ?? []) { row in
                 HStack {
                     Text(row.service).foregroundStyle(Color(hex: 0x1B2431))
                     Spacer()
                     Text(row.formattedAmount)
-                        .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                        .font(TonaFont.mono(.footnote, weight: .semibold))
                         .foregroundStyle(Color(hex: 0x0F1722))
                 }
-                .font(.system(size: 13))
+                .font(TonaFont.footnote())
                 Divider()
             }
             HStack {
                 Text(appState.t("docs.total")).fontWeight(.bold)
                 Spacer()
-                Text(document.displayAmount).font(.system(size: 14, weight: .bold, design: .monospaced))
+                Text(document.displayAmount).font(TonaFont.mono(.subheadline, weight: .bold))
             }
             .foregroundStyle(Color(hex: 0x0F1722))
             .padding(.top, 6)

@@ -3,6 +3,7 @@
 
 import AVFoundation
 import Foundation
+import TonaCore
 
 private struct UncheckedRecorderBox: @unchecked Sendable {
     let recorder: AVAudioRecorder
@@ -20,22 +21,27 @@ public final class AudioRecorderService: NSObject, ObservableObject {
     @Published public private(set) var permissionDenied: Bool = false
     @Published public private(set) var errorMessage: String?
 
+    private var sessionGate = RecordingSessionGate()
     private var recorder: AVAudioRecorder?
     private var recordingURL: URL?
     private var timer: Timer?
     private var meterTicks: Int = 0
 
     public func startRecording() async -> Bool {
+        let generation = sessionGate.beginSession()
         permissionDenied = false
         errorMessage = nil
         let granted = await requestPermission()
+        guard sessionGate.isCurrent(generation) else {
+            return false
+        }
         guard granted else {
             permissionDenied = true
             return false
         }
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("tona-dictation-\(UUID().uuidString).wav")
         do {
-            let tempURL = FileManager.default.temporaryDirectory
-                .appendingPathComponent("tona-dictation-\(UUID().uuidString).wav")
             let startedBox = try await Task.detached(priority: .userInitiated) {
                 let audioSession = AVAudioSession.sharedInstance()
                 try audioSession.setCategory(.playAndRecord, mode: .spokenAudio, options: [.defaultToSpeaker])
@@ -58,6 +64,11 @@ public final class AudioRecorderService: NSObject, ObservableObject {
                 return UncheckedRecorderBox(recorder: newRecorder)
             }.value
 
+            guard sessionGate.isCurrent(generation) else {
+                cleanupRecorderOffMainActor(startedBox, url: tempURL)
+                return false
+            }
+
             recorder = startedBox.recorder
             recordingURL = tempURL
             elapsedSeconds = 0
@@ -66,8 +77,8 @@ public final class AudioRecorderService: NSObject, ObservableObject {
             startMeterTimer()
             return true
         } catch {
-            deactivateAudioSessionOffMainActor()
-            if !(error is AudioRecorderStartError) {
+            cleanupRecorderOffMainActor(nil, url: tempURL)
+            if sessionGate.isCurrent(generation), !(error is AudioRecorderStartError) {
                 errorMessage = error.localizedDescription
             }
             return false
@@ -75,6 +86,7 @@ public final class AudioRecorderService: NSObject, ObservableObject {
     }
 
     public func stopAndReadWAV() async -> Data? {
+        _ = sessionGate.invalidate()
         timer?.invalidate()
         timer = nil
         let activeBox = recorder.map(UncheckedRecorderBox.init)
@@ -94,6 +106,7 @@ public final class AudioRecorderService: NSObject, ObservableObject {
 
     /// Stops recording and deletes the temp WAV file off `@MainActor` without reading it into RAM.
     public func cancel() {
+        _ = sessionGate.invalidate()
         timer?.invalidate()
         timer = nil
         let activeBox = recorder.map(UncheckedRecorderBox.init)
@@ -101,19 +114,16 @@ public final class AudioRecorderService: NSObject, ObservableObject {
         isRecording = false
         let url = recordingURL
         recordingURL = nil
+        cleanupRecorderOffMainActor(activeBox, url: url)
+    }
 
+    private func cleanupRecorderOffMainActor(_ box: UncheckedRecorderBox?, url: URL?) {
         Task.detached(priority: .utility) {
-            activeBox?.recorder.stop()
+            box?.recorder.stop()
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
             if let url {
                 try? FileManager.default.removeItem(at: url)
             }
-        }
-    }
-
-    private func deactivateAudioSessionOffMainActor() {
-        Task.detached(priority: .utility) {
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         }
     }
 

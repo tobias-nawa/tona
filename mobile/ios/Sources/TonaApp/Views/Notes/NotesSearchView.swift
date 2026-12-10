@@ -21,10 +21,10 @@ public struct NotesSearchView: View {
             VStack(spacing: 0) {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass")
-                        .font(.system(size: 14))
+                        .font(TonaFont.subheadline())
                         .foregroundStyle(palette.muted)
                     TextField(appState.t("notes.searchPlaceholder"), text: $query)
-                        .font(.system(size: 16))
+                        .font(TonaFont.body())
                         .foregroundStyle(palette.ink)
                         .focused($searchFocused)
                         .textInputAutocapitalization(.never)
@@ -36,12 +36,17 @@ public struct NotesSearchView: View {
                         } label: {
                             Image(systemName: "xmark.circle.fill")
                                 .foregroundStyle(palette.muted)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel(appState.t("common.clear"))
+                        .accessibilityIdentifier("notes.searchClearButton")
                     }
                 }
-                .padding(.horizontal, 12)
-                .frame(height: 44)
+                .padding(.leading, 12)
+                .padding(.trailing, query.isEmpty ? 12 : 0)
+                .frame(minHeight: 44)
                 .background(palette.surface)
                 .clipShape(RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous))
                 .padding(.horizontal, 16)
@@ -50,7 +55,7 @@ public struct NotesSearchView: View {
 
                 if !appState.isHostReachable && !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Text(appState.t("hostOnly.searchHint"))
-                        .font(.system(size: 12))
+                        .font(TonaFont.caption())
                         .foregroundStyle(palette.muted)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 16)
@@ -106,70 +111,68 @@ public struct NotesSearchView: View {
         }
     }
 
+    @ViewBuilder
     private func recentNotesSection(palette: TonaPalette) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            groupHeader(appState.t("notes.recent"), count: workspaceVM.notePages.count, palette: palette)
-            ForEach(workspaceVM.notePages) { node in
-                let isPending = appState.syncSnapshot.pendingNotePaths.contains(node.path)
-                NavigationLink(value: node.path) {
-                    noteRow(
-                        title: node.name,
-                        snippet: node.snippet,
-                        date: node.updatedLabel,
-                        isPendingSync: isPending,
-                        palette: palette
-                    )
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("note.row.\(node.path)")
+        groupHeader(appState.t("notes.recent"), count: workspaceVM.notePages.count, palette: palette)
+        ForEach(workspaceVM.notePages) { node in
+            let isPending = appState.syncSnapshot.pendingNotePaths.contains(node.path)
+            NavigationLink(value: node.path) {
+                noteRow(
+                    title: node.name,
+                    snippet: node.snippet,
+                    date: node.updatedLabel,
+                    isPendingSync: isPending,
+                    palette: palette
+                )
             }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("note.row.\(node.path)")
         }
     }
 
+    @ViewBuilder
     private func searchResultsSection(palette: TonaPalette) -> some View {
         let noteHits = workspaceVM.searchHits.filter { $0.kind == "note" }
         let docHits = workspaceVM.searchHits.filter { $0.kind == "document" }
         let chatHits = workspaceVM.searchHits.filter { $0.kind == "chat" }
 
-        return VStack(alignment: .leading, spacing: 0) {
-            if !noteHits.isEmpty {
-                groupHeader(appState.t("notes.heading"), count: noteHits.count, palette: palette)
-                ForEach(noteHits) { hit in
-                    NavigationLink(value: hit.src) {
-                        noteRow(title: hit.title, snippet: hit.snippet, date: nil, isPendingSync: false, palette: palette)
-                    }
-                    .buttonStyle(.plain)
+        if !noteHits.isEmpty {
+            groupHeader(appState.t("notes.heading"), count: noteHits.count, palette: palette)
+            ForEach(noteHits) { hit in
+                NavigationLink(value: hit.src) {
+                    noteRow(title: hit.title, snippet: hit.snippet, date: nil, isPendingSync: false, palette: palette)
                 }
+                .buttonStyle(.plain)
             }
-            if !docHits.isEmpty {
-                groupHeader(appState.t("docs.heading"), count: docHits.count, palette: palette)
-                ForEach(docHits) { hit in
-                    Button {
-                        appState.openDocument(id: hit.src)
-                    } label: {
-                        noteRow(title: hit.title, snippet: hit.snippet, date: nil, isPendingSync: false, palette: palette)
-                    }
-                    .buttonStyle(.plain)
+        }
+        if !docHits.isEmpty {
+            groupHeader(appState.t("docs.heading"), count: docHits.count, palette: palette)
+            ForEach(docHits) { hit in
+                Button {
+                    appState.openDocument(id: hit.src)
+                } label: {
+                    noteRow(title: hit.title, snippet: hit.snippet, date: nil, isPendingSync: false, palette: palette)
                 }
+                .buttonStyle(.plain)
             }
-            if !chatHits.isEmpty {
-                groupHeader(appState.t("chat.title"), count: chatHits.count, palette: palette)
-                ForEach(chatHits) { hit in
-                    Button {
-                        appState.openChat(id: hit.src)
-                    } label: {
-                        noteRow(title: hit.title, snippet: hit.snippet, date: nil, isPendingSync: false, palette: palette)
-                    }
-                    .buttonStyle(.plain)
+        }
+        if !chatHits.isEmpty {
+            groupHeader(appState.t("chat.title"), count: chatHits.count, palette: palette)
+            ForEach(chatHits) { hit in
+                Button {
+                    appState.openChat(id: hit.src)
+                } label: {
+                    noteRow(title: hit.title, snippet: hit.snippet, date: nil, isPendingSync: false, palette: palette)
                 }
+                .buttonStyle(.plain)
             }
-            if noteHits.isEmpty && docHits.isEmpty && chatHits.isEmpty {
-                Text(appState.t("notes.noMatches"))
-                    .font(.system(size: 13.5))
-                    .foregroundStyle(palette.muted)
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 32)
-            }
+        }
+        if noteHits.isEmpty && docHits.isEmpty && chatHits.isEmpty {
+            Text(appState.t("notes.noMatches"))
+                .font(TonaFont.subheadline())
+                .foregroundStyle(palette.muted)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 32)
         }
     }
 
@@ -177,9 +180,9 @@ public struct NotesSearchView: View {
         HStack {
             Text(title)
             Spacer()
-            Text("\(count)").font(.system(size: 12, design: .monospaced))
+            Text("\(count)").font(TonaFont.mono(.caption))
         }
-        .font(.system(size: 12, weight: .semibold))
+        .font(TonaFont.caption(weight: .semibold))
         .foregroundStyle(palette.muted)
         .padding(.top, 14)
         .padding(.bottom, 6)
@@ -197,11 +200,11 @@ public struct NotesSearchView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text(title)
-                            .font(.system(size: 14.5, weight: .medium))
+                            .font(TonaFont.callout(weight: .medium))
                             .foregroundStyle(palette.ink)
                         if isPendingSync {
                             Text(appState.t("sync.pendingBadge"))
-                                .font(.system(size: 11, weight: .semibold))
+                                .font(TonaFont.caption2(weight: .semibold))
                                 .foregroundStyle(palette.accent)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
@@ -211,7 +214,7 @@ public struct NotesSearchView: View {
                     }
                     if let snippet, !snippet.isEmpty {
                         Text(cleanSnippet(snippet))
-                            .font(.system(size: 12.5))
+                            .font(TonaFont.footnote())
                             .foregroundStyle(palette.muted)
                             .lineLimit(1)
                     }
@@ -219,11 +222,11 @@ public struct NotesSearchView: View {
                 Spacer(minLength: 8)
                 if let date, !date.isEmpty {
                     Text(date)
-                        .font(.system(size: 12))
+                        .font(TonaFont.caption())
                         .foregroundStyle(palette.faint)
                 }
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(TonaFont.caption(weight: .semibold))
                     .foregroundStyle(palette.faint)
                     .padding(.top, 3)
             }

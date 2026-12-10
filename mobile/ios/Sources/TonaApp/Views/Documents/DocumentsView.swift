@@ -109,24 +109,24 @@ public struct DocumentsView: View {
     private func pendingUploadsSection(palette: TonaPalette) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(appState.t("docs.pendingUploadsTitle"))
-                .font(.system(size: 12, weight: .semibold))
+                .font(TonaFont.caption(weight: .semibold))
                 .foregroundStyle(palette.muted)
                 .padding(.top, 12)
             ForEach(workspaceVM.pendingUploads) { item in
                 HStack(spacing: 10) {
                     Image(systemName: "arrow.up.doc")
-                        .font(.system(size: 15))
+                        .font(TonaFont.callout())
                         .foregroundStyle(palette.accent)
                         .frame(width: 34, height: 34)
                         .background(palette.activeSoft)
                         .clipShape(RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(item.filename)
-                            .font(.system(size: 13.5, weight: .medium))
+                            .font(TonaFont.subheadline(weight: .medium))
                             .foregroundStyle(palette.ink)
                             .lineLimit(1)
                         Text(appState.t("docs.queuedBadge"))
-                            .font(.system(size: 11.5))
+                            .font(TonaFont.caption2())
                             .foregroundStyle(palette.accent)
                             .accessibilityIdentifier("docs.queuedBadge")
                     }
@@ -162,10 +162,10 @@ public struct DocumentsView: View {
                         }
                     } label: {
                         Text(folder == "all" ? appState.t("docs.all") : folder)
-                            .font(.system(size: 12.5, weight: active ? .semibold : .medium))
+                            .font(TonaFont.footnote(weight: active ? .semibold : .medium))
                             .foregroundStyle(active ? palette.accent : palette.inkSoft)
                             .padding(.horizontal, 12)
-                            .frame(height: 30)
+                            .frame(minHeight: 30)
                             .background(active ? palette.activeSoft : palette.surface)
                             .overlay(
                                 Capsule().stroke(active ? palette.accent : Color.clear, lineWidth: 1)
@@ -184,7 +184,7 @@ public struct DocumentsView: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 Image(systemName: "doc.text")
-                    .font(.system(size: 15))
+                    .font(TonaFont.callout())
                     .foregroundStyle(palette.inkSoft)
                     .frame(width: 36, height: 36)
                     .background(palette.surface)
@@ -192,11 +192,11 @@ public struct DocumentsView: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(doc.displayTitle)
-                        .font(.system(size: 14, weight: .medium))
+                        .font(TonaFont.subheadline(weight: .medium))
                         .foregroundStyle(palette.ink)
                         .lineLimit(1)
                     Text(doc.folder)
-                        .font(.system(size: 12))
+                        .font(TonaFont.caption())
                         .foregroundStyle(palette.muted)
                 }
 
@@ -204,15 +204,15 @@ public struct DocumentsView: View {
 
                 VStack(alignment: .trailing, spacing: 2) {
                     Text(doc.displayAmount)
-                        .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                        .font(TonaFont.mono(.footnote, weight: .semibold))
                         .foregroundStyle(palette.ink)
                     Text(doc.docDate)
-                        .font(.system(size: 11.5))
+                        .font(TonaFont.caption2())
                         .foregroundStyle(palette.muted)
                 }
 
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(TonaFont.caption(weight: .semibold))
                     .foregroundStyle(palette.faint)
             }
             .frame(minHeight: 60)

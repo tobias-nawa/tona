@@ -24,11 +24,11 @@ public struct VoiceDictationSheet: View {
         VStack(spacing: 16) {
             HStack {
                 Text(isTranscribing ? appState.t("voice.transcribing") : appState.t("voice.listening"))
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(TonaFont.headline())
                     .foregroundStyle(palette.ink)
                 Spacer()
                 Text(formattedTime(recorder.elapsedSeconds))
-                    .font(.system(size: 15, weight: .semibold, design: .monospaced))
+                    .font(TonaFont.mono(.callout, weight: .semibold))
                     .foregroundStyle(palette.accent)
             }
 
@@ -36,15 +36,15 @@ public struct VoiceDictationSheet: View {
 
             HStack(spacing: 6) {
                 Image(systemName: "checkmark.circle")
-                    .font(.system(size: 12))
+                    .font(TonaFont.caption())
                 Text(appState.t("voice.caption"))
-                    .font(.system(size: 12))
+                    .font(TonaFont.caption())
             }
             .foregroundStyle(palette.muted)
 
             if let error = activeErrorMessage {
                 Text(error)
-                    .font(.system(size: 12.5))
+                    .font(TonaFont.footnote())
                     .foregroundStyle(palette.danger)
                     .multilineTextAlignment(.center)
             }
@@ -81,14 +81,12 @@ public struct VoiceDictationSheet: View {
             _ = await recorder.startRecording()
         }
         .onChange(of: scenePhase) { _, newPhase in
-            if newPhase == .background && recorder.isRecording {
+            if newPhase == .background {
                 recorder.cancel()
             }
         }
         .onDisappear {
-            if recorder.isRecording {
-                recorder.cancel()
-            }
+            recorder.cancel()
         }
     }
 

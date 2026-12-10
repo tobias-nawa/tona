@@ -43,7 +43,7 @@ public struct QRScannerView: View {
             VStack {
                 HStack {
                     Text("QR")
-                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                        .font(TonaFont.mono(.caption, weight: .semibold))
                         .foregroundStyle(Color(hex: 0xE5E8EE))
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
@@ -51,10 +51,10 @@ public struct QRScannerView: View {
                         .clipShape(Capsule())
                     Spacer()
                     Button(cancelLabel, action: onCancel)
-                        .font(.system(size: 13, weight: .medium))
+                        .font(TonaFont.footnote(weight: .medium))
                         .foregroundStyle(Color(hex: 0xE5E8EE))
                         .padding(.horizontal, 14)
-                        .frame(height: 36)
+                        .frame(minHeight: 36)
                         .background(Color(hex: 0x1D222C))
                         .clipShape(RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous))
                 }
@@ -70,7 +70,7 @@ public struct QRScannerView: View {
                         .frame(width: 224, height: 224)
 
                     Text(hint)
-                        .font(.system(size: 13))
+                        .font(TonaFont.footnote())
                         .foregroundStyle(Color(hex: 0xE5E8EE))
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 36)
@@ -83,10 +83,10 @@ public struct QRScannerView: View {
                 case .denied, .restricted:
                     VStack(spacing: 16) {
                         Image(systemName: "camera.fill")
-                            .font(.system(size: 28))
+                            .font(TonaFont.title(weight: .regular))
                             .foregroundStyle(Color(hex: 0x64A8D8))
                         Text(deniedMessage)
-                            .font(.system(size: 14))
+                            .font(TonaFont.subheadline())
                             .foregroundStyle(Color(hex: 0xC4CBD6))
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 32)
@@ -95,7 +95,7 @@ public struct QRScannerView: View {
                                 UIApplication.shared.open(settingsURL)
                             }
                         }
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(TonaFont.subheadline(weight: .semibold))
                         .foregroundStyle(Color(hex: 0xF3F7FA))
                         .padding(.horizontal, 18)
                         .frame(height: 42)

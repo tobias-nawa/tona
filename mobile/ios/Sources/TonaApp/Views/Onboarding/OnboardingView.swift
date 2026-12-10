@@ -67,10 +67,10 @@ public struct OnboardingView: View {
         VStack(spacing: 12) {
             TonaAppIconTile(size: 56)
             Text(appState.t("onboarding.welcome"))
-                .font(.system(size: 22, weight: .semibold))
+                .font(TonaFont.title2())
                 .foregroundStyle(palette.ink)
             Text(appState.t("onboarding.subtitle"))
-                .font(.system(size: 13.5))
+                .font(TonaFont.subheadline())
                 .foregroundStyle(palette.muted)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 280)
@@ -111,7 +111,7 @@ public struct OnboardingView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
-                    .font(.system(size: 14, design: .monospaced))
+                    .font(TonaFont.mono(.subheadline))
                     .foregroundStyle(palette.ink)
                     .padding(.horizontal, 12)
                     .frame(height: 44)
@@ -143,7 +143,7 @@ public struct OnboardingView: View {
         HStack(spacing: 8) {
             Rectangle().fill(palette.danger).frame(width: 3)
             Text(message)
-                .font(.system(size: 12.5))
+                .font(TonaFont.footnote())
                 .foregroundStyle(palette.inkBody)
             Spacer()
         }
@@ -161,17 +161,17 @@ public struct OnboardingView: View {
                     showManualEntry.toggle()
                 }
             }
-            .font(.system(size: 13.5, weight: .medium))
+            .font(TonaFont.subheadline(weight: .medium))
             .foregroundStyle(palette.accent)
-            .frame(minHeight: 38)
+            .frame(minHeight: 44)
             .accessibilityIdentifier("onboarding.manualButton")
 
             Button(appState.t("onboarding.tryDemo")) {
                 Task { await appState.enterOfflineDemo() }
             }
-            .font(.system(size: 13.5, weight: .medium))
+            .font(TonaFont.subheadline(weight: .medium))
             .foregroundStyle(palette.muted)
-            .frame(minHeight: 38)
+            .frame(minHeight: 44)
             .accessibilityIdentifier("onboarding.tryDemoButton")
 
             if let repoURL = URL(string: "https://github.com/tobias-nawa/tona/blob/main/docs/desktop-server.md") {
@@ -179,11 +179,11 @@ public struct OnboardingView: View {
                     HStack(spacing: 4) {
                         Text(appState.t("onboarding.getServer"))
                         Image(systemName: "arrow.up.right")
-                            .font(.system(size: 10.5, weight: .semibold))
+                            .font(TonaFont.caption2(weight: .semibold))
                     }
-                    .font(.system(size: 12.5))
+                    .font(TonaFont.footnote())
                     .foregroundStyle(palette.muted)
-                    .frame(minHeight: 34)
+                    .frame(minHeight: 44)
                 }
                 .padding(.top, 6)
                 .accessibilityIdentifier("onboarding.getServerLink")
@@ -203,14 +203,14 @@ private struct BonjourDiscoverySection: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(appState.t("onboarding.discovered"))
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(TonaFont.caption(weight: .semibold))
                     .foregroundStyle(palette.muted)
                 Spacer()
                 if !bonjour.isSearching {
                     Button(appState.t("onboarding.rescan")) {
                         bonjour.start()
                     }
-                    .font(.system(size: 12, weight: .medium))
+                    .font(TonaFont.caption(weight: .medium))
                     .foregroundStyle(palette.accent)
                     .buttonStyle(.plain)
                 }
@@ -224,14 +224,14 @@ private struct BonjourDiscoverySection: View {
                     if bonjour.isSearching {
                         ProgressView().scaleEffect(0.8)
                         Text(appState.t("onboarding.scanning"))
-                            .font(.system(size: 13))
+                            .font(TonaFont.footnote())
                             .foregroundStyle(palette.muted)
                     } else {
                         Image(systemName: "wifi")
-                            .font(.system(size: 13))
+                            .font(TonaFont.footnote())
                             .foregroundStyle(palette.muted)
                         Text(appState.t("onboarding.noServers"))
-                            .font(.system(size: 13))
+                            .font(TonaFont.footnote())
                             .foregroundStyle(palette.muted)
                     }
                 }
@@ -251,22 +251,22 @@ private struct BonjourDiscoverySection: View {
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: server.transport == .https ? "server.rack" : "desktopcomputer")
-                    .font(.system(size: 16))
+                    .font(TonaFont.body())
                     .foregroundStyle(palette.inkSoft)
                     .frame(width: 36, height: 36)
                     .background(palette.surface)
                     .clipShape(RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(server.name)
-                        .font(.system(size: 14, weight: .medium))
+                        .font(TonaFont.subheadline(weight: .medium))
                         .foregroundStyle(palette.ink)
                     Text("\(server.hostDisplay) \u{00B7} \(server.transport.rawValue)")
-                        .font(.system(size: 12, design: .monospaced))
+                        .font(TonaFont.mono(.caption))
                         .foregroundStyle(palette.muted)
                 }
                 Spacer()
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(TonaFont.caption(weight: .semibold))
                     .foregroundStyle(palette.faint)
             }
             .frame(minHeight: 56)

@@ -160,24 +160,28 @@ extension OfflineWorkspaceStore {
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
 
         var ingested: [PendingUpload] = []
+        var consumedMetaURLs: [URL] = []
+        var orphanMetaURLs: [URL] = []
         for metaURL in metadataFiles {
             guard let raw = try? Data(contentsOf: metaURL),
                   let meta = try? decoder.decode(ShareInboxItemMetadata.self, from: raw) else {
                 continue
             }
-            let payloadURL = inboxDir.appendingPathComponent(meta.payloadFileName)
-            guard fm.fileExists(atPath: payloadURL.path) else {
-                try? fm.removeItem(at: metaURL)
-                continue
-            }
             let safeExt = URL(fileURLWithPath: meta.filename).pathExtension
             let localName = safeExt.isEmpty ? "\(meta.id).bin" : "\(meta.id).\(safeExt)"
             let destinationURL = uploadsDirectoryURL.appendingPathComponent(localName)
-            if fm.fileExists(atPath: destinationURL.path) {
-                try? fm.removeItem(at: destinationURL)
+            let payloadURL = inboxDir.appendingPathComponent(meta.payloadFileName)
+
+            if fm.fileExists(atPath: payloadURL.path) {
+                if fm.fileExists(atPath: destinationURL.path) {
+                    try? fm.removeItem(at: destinationURL)
+                }
+                try fm.moveItem(at: payloadURL, to: destinationURL)
+            } else if !fm.fileExists(atPath: destinationURL.path) {
+                // Neither inbox payload nor moved upload exists; drop orphan metadata.
+                orphanMetaURLs.append(metaURL)
+                continue
             }
-            try fm.moveItem(at: payloadURL, to: destinationURL)
-            try? fm.removeItem(at: metaURL)
 
             if !state.pendingUploads.contains(where: { $0.id == meta.id }) {
                 let upload = PendingUpload(
@@ -191,10 +195,17 @@ extension OfflineWorkspaceStore {
                 state.pendingUploads.append(upload)
                 ingested.append(upload)
             }
+            consumedMetaURLs.append(metaURL)
         }
 
         if !ingested.isEmpty {
             try persist()
+        }
+        for url in consumedMetaURLs {
+            try? fm.removeItem(at: url)
+        }
+        for url in orphanMetaURLs {
+            try? fm.removeItem(at: url)
         }
         return ingested
     }
