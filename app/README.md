@@ -82,7 +82,7 @@ Documents are stored under `<data-dir>/documents/` with metadata, extracted page
 | Part | Rule |
 |---|---|
 | Inbox and filing | uploaded PDF, Office/LibreOffice, e-book, email, structured data/e-invoice (XRechnung/ZUGFeRD/UBL XML), image/scan, and audio files enter the Inbox with proposed title, type, date, sender, amount, tags, flexible `structured_json` details (indexed in full-text search and passed to chat queries), and a source snippet; password-protected files and unsafe archives report a clear error; File moves an item into your archive |
-| Scanned pages and OCR | pages without extractable text and uploaded scans (`.png`, `.jpg`, `.webp`, `.gif` with animated contact-sheet sampling, `.bmp`, multi-page `.tiff`, and `.heic`/`.avif` via OS `sips` or `heif-convert`) run through the local Granite Docling V2 vision model via `/v1/chat/completions`, parsing DocLang XML, OTSL tables, and bounding boxes into searchable text and grounded fields; `.svg` extracts XML text directly without OCR; without a loaded vision model, items stay in Inbox with `Scanned page (OCR model not loaded)` |
+| Scanned pages and OCR | pages without extractable text and uploaded scans (`.png`, `.jpg`, `.webp`, `.gif` with animated contact-sheet sampling, `.bmp`, multi-page `.tiff`, pure-Go `.avif` on all platforms, and `.heic`/`.heif` via Windows WIC, macOS `sips`, or optional Linux `heif-convert`) run through the local Granite Docling V2 vision model via `/v1/chat/completions`, parsing DocLang XML, OTSL tables, and bounding boxes into searchable text and grounded fields; `.svg` extracts XML text directly without OCR; without a loaded vision model, items stay in Inbox with `Scanned page (OCR model not loaded)` |
 | Audio ingestion | uploaded `.wav`, `.mp3`, `.m4a`, `.flac`, `.ogg`, `.opus`, and `.webm` files route through `/v1/audio/transcriptions` so transcripts become indexed, searchable documents; when the transcription engine is offline, items stay in Inbox with a retryable error |
 | Field highlight | focusing a proposed field highlights the matching text on the extracted page preview |
 | Auto-file | off by default; when enabled, items with high-confidence extracted fields file automatically while uncertain items stay in Inbox for review |
@@ -243,7 +243,7 @@ Technical controls:
 | `internal/enginectl` | runs `tona start` and `tona stop` in the background, one job at a time |
 | `internal/modelctl` | runs `tona models --json` and `tona models get` in the background, one job at a time; two steps (license, then download) |
 | `internal/chats` | the chat files |
-| `internal/extract` | pure-Go ZIP-bomb-hardened extractors for Office/ODF/RTF/EPUB/EML, HTML/XML/XRechnung/JSON/YAML/ICS/VCF/code, SVG text, animated GIF contact sheets, BMP, multi-page TIFF, and HEIC/AVIF conversion |
+| `internal/extract` | pure-Go ZIP-bomb-hardened extractors for Office/ODF/RTF/EPUB/EML, HTML/XML/XRechnung/JSON/YAML/ICS/VCF/code, SVG text, animated GIF contact sheets, BMP, multi-page TIFF, pure-Go AVIF, and native Windows WIC / macOS `sips` / optional `heif-convert` HEIC conversion |
 | `internal/charts` | pure-Go `.xlsx`/`.ods`/`.csv`/`.tsv` reader, exact `big.Rat` aggregation and filtering, and SVG/PNG renderers |
 | `internal/notes` | the note files: name and path checks, link scanner and rewriter, versions, journal |
 | `internal/websearch` | approved web search provider, SSRF-checked page fetcher, local notes and documents privacy guard, approval broker, and settings |

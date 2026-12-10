@@ -64,6 +64,15 @@ func makeFakeExec(t *testing.T, dir, name string) string {
 	return p
 }
 
+func sameResolvedPath(a, b string) bool {
+	if a == b {
+		return true
+	}
+	ra, errA := filepath.EvalSymlinks(a)
+	rb, errB := filepath.EvalSymlinks(b)
+	return errA == nil && errB == nil && ra == rb
+}
+
 func TestOpenParserDiscovery(t *testing.T) {
 	emptyDir := t.TempDir()
 	t.Setenv("PATH", emptyDir)
@@ -80,14 +89,14 @@ func TestOpenParserDiscovery(t *testing.T) {
 
 	got := openParserFor(filepath.Join(sibDir, "tona-app"), "")
 	cl, ok := got.(*parseclient.Client)
-	if !ok || cl.Binary != sibBin {
+	if !ok || !sameResolvedPath(cl.Binary, sibBin) {
 		t.Fatalf("sibling parser = %#v, want %q", got, sibBin)
 	}
 
 	// PATH fallback when no sibling exists.
 	got = openParserFor(filepath.Join(emptyDir, "tona-app"), "")
 	cl, ok = got.(*parseclient.Client)
-	if !ok || cl.Binary != pathBin {
+	if !ok || !sameResolvedPath(cl.Binary, pathBin) {
 		t.Fatalf("PATH parser = %#v, want %q", got, pathBin)
 	}
 
@@ -96,7 +105,7 @@ func TestOpenParserDiscovery(t *testing.T) {
 	envBin := makeFakeExec(t, envDir, "custom-parse")
 	got = openParserFor(filepath.Join(sibDir, "tona-app"), envBin)
 	cl, ok = got.(*parseclient.Client)
-	if !ok || cl.Binary != envBin {
+	if !ok || !sameResolvedPath(cl.Binary, envBin) {
 		t.Fatalf("env parser = %#v, want %q", got, envBin)
 	}
 
@@ -106,6 +115,7 @@ func TestOpenParserDiscovery(t *testing.T) {
 	}
 
 	// Symlinked tona-app still finds tona-parse next to the real binary (macOS/Linux installs).
+	// EvalSymlinks canonicalizes APFS /var -> /private/var on macOS.
 	if runtime.GOOS != "windows" {
 		linkDir := t.TempDir()
 		realApp := makeFakeExec(t, sibDir, "tona-app")
@@ -115,7 +125,7 @@ func TestOpenParserDiscovery(t *testing.T) {
 		}
 		got = openParserFor(linkApp, "")
 		cl, ok = got.(*parseclient.Client)
-		if !ok || cl.Binary != sibBin {
+		if !ok || !sameResolvedPath(cl.Binary, sibBin) {
 			t.Fatalf("symlink sibling parser = %#v, want %q", got, sibBin)
 		}
 	}

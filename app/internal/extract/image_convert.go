@@ -16,11 +16,16 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/gen2brain/gav1d/avif"
 )
 
 const maxConvertedPNGBytes = 32 << 20
 
-var lookupImageConverter = findImageConverter
+var (
+	lookupImageConverter = findImageConverter
+	nativeImageDecoder   = decodeOSImage
+)
 
 type svgCollector struct {
 	lines []string
@@ -88,15 +93,45 @@ func isSVGTextTag(local string) bool {
 	}
 }
 
-// extractConvertibleImage converts HEIC/HEIF/AVIF to PNG using macOS sips or PATH heif-convert when available.
+// extractConvertibleImage decodes AVIF natively in pure Go on all platforms, and decodes
+// HEIC/HEIF (or unsupported AVIF variants) via the native OS decoder (Windows WIC) first,
+// then macOS sips or PATH heif-convert when available.
 func extractConvertibleImage(ctx context.Context, ext string, data []byte) (*Result, error) {
+	if ext == ".avif" {
+		pngBytes, err := decodeNativeAVIF(data)
+		if err == nil {
+			return singlePNGOCRResult(pngBytes, ""), nil
+		}
+		if !errors.Is(err, avif.ErrUnsupported) {
+			return nil, fmt.Errorf("decode %s: %w", ext, err)
+		}
+	}
+
+	pngBytes, nativeErr := nativeImageDecoder(ctx, ext, data)
+	if nativeErr == nil {
+		if err := validateConvertedPNGBytes(pngBytes, ext); err != nil {
+			return nil, err
+		}
+		return singlePNGOCRResult(pngBytes, ""), nil
+	}
+	if !shouldFallbackFromNative(nativeErr) {
+		return nil, nativeErr
+	}
+
 	tool, argsFn := lookupImageConverter()
 	if tool == "" {
-		return nil, fmt.Errorf(
-			"%s images require sips (macOS) or heif-convert on PATH; convert to PNG or JPEG, or install libheif-examples",
-			strings.ToUpper(strings.TrimPrefix(ext, ".")),
-		)
+		return nil, missingConverterError(runtime.GOOS, ext, nativeErr)
 	}
+	return convertViaExternalTool(ctx, tool, argsFn, ext, data)
+}
+
+func convertViaExternalTool(
+	ctx context.Context,
+	tool string,
+	argsFn func(in, out string) []string,
+	ext string,
+	data []byte,
+) (*Result, error) {
 	inPath, outPath, cleanup, err := stageImageConversionFiles(ext, data)
 	if err != nil {
 		return nil, err
@@ -165,17 +200,24 @@ func readValidatedConvertedPNG(outPath, ext string) ([]byte, error) {
 	if err != nil || len(pngBytes) == 0 {
 		return nil, fmt.Errorf("convert %s produced no PNG output", ext)
 	}
-	if len(pngBytes) > maxConvertedPNGBytes {
-		return nil, fmt.Errorf("converted %s PNG exceeds %d MiB limit", ext, maxConvertedPNGBytes>>20)
-	}
-	cfg, err := png.DecodeConfig(bytes.NewReader(pngBytes))
-	if err != nil {
-		return nil, fmt.Errorf("converted %s is not a valid PNG: %w", ext, err)
-	}
-	if err := checkImageBounds(cfg.Width, cfg.Height); err != nil {
+	if err := validateConvertedPNGBytes(pngBytes, ext); err != nil {
 		return nil, err
 	}
 	return pngBytes, nil
+}
+
+func validateConvertedPNGBytes(pngBytes []byte, ext string) error {
+	if len(pngBytes) == 0 {
+		return fmt.Errorf("convert %s produced no PNG output", ext)
+	}
+	if len(pngBytes) > maxConvertedPNGBytes {
+		return fmt.Errorf("converted %s PNG exceeds %d MiB limit", ext, maxConvertedPNGBytes>>20)
+	}
+	cfg, err := png.DecodeConfig(bytes.NewReader(pngBytes))
+	if err != nil {
+		return fmt.Errorf("converted %s is not a valid PNG: %w", ext, err)
+	}
+	return checkImageBounds(cfg.Width, cfg.Height)
 }
 
 func findImageConverter() (string, func(in, out string) []string) {
