@@ -14,6 +14,7 @@
 "onboarding.scanning" = "Searching local network\U2026";
 "onboarding.enterManual" = "Enter host URL manually";
 "onboarding.tryDemo" = "Try offline demo";
+"onboarding.getServer" = "Need the desktop server? Get tona on GitHub";
 "onboarding.connect" = "Connect";
 "onboarding.urlPlaceholder" = "http://192.168.1.50:8667/#token=example";
 
