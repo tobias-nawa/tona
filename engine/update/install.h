@@ -9,6 +9,7 @@
 #include <string>
 
 #include "update/release.h"
+#include "update/state.h"
 
 namespace tona::update {
 
@@ -20,9 +21,15 @@ struct InstallHooks {
 
 struct InstallOutcome {
     bool ok = false;
-    std::string error;
-    bool already_installed = false;  // versions/<v> existed; only the links were switched
+    std::string error = {};
+    bool already_installed = false;   // versions/<v> existed; only the links were switched
+    bool activation_changed = false;  // true if `current` remains on the new version after a failed rollback
 };
+
+// Activates `version`, writes `next` state via `writer` (defaulting to save_state), and rolls back the activation if
+// writing state fails. Exposed for unit tests covering post-activation state-write and rollback failures.
+InstallOutcome commit_activation_and_state(const Layout& layout, const std::string& version, const State& next,
+                                           const std::function<std::string(const Layout&, const State&)>& writer = {});
 
 // Re-verifies the release, downloads and checks every file, installs it as versions/<v>, makes it `current` (the
 // old current becomes `previous`), records its seq and prunes old versions. Never runs as root. Does not restart the

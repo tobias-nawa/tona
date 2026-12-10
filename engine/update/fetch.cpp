@@ -18,6 +18,7 @@ struct Hop {
     int status = 0;
     std::string location;
     std::string error;  // set by us when we stop the transfer on purpose
+    bool range_rejected = false;
 };
 
 struct Transfer {
@@ -69,10 +70,12 @@ bool on_response(const httplib::Response& res, Transfer& t, Hop& hop) {
     }
     const bool resumed = t.req.offset != 0;
     if (res.status != (resumed ? 206 : 200)) {
+        hop.range_rejected = resumed && (res.status == 200 || res.status == 416);
         hop.error = "server answered HTTP " + std::to_string(res.status);
         return false;
     }
     if (resumed && !range_starts_at(res.get_header_value("Content-Range"), t.req.offset)) {
+        hop.range_rejected = true;
         hop.error = "server did not resume at the requested position";
         return false;
     }
@@ -147,6 +150,7 @@ FetchResult fetch(const FetchConfig& cfg, const FetchRequest& req, const Sink& s
         if (std::string err = one_hop(t, *url, hop); !err.empty()) {
             out.error = std::move(err);
             out.status = hop.status;
+            out.range_rejected = hop.range_rejected;
             return out;
         }
         if (hop.status == (req.offset != 0 ? 206 : 200)) {

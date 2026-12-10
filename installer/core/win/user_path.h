@@ -20,6 +20,33 @@ std::string path_value_with(const std::string& value, const std::string& dir);
 // `value` without every entry that names `dir` (same comparison); unchanged when there is none
 std::string path_value_without(const std::string& value, const std::string& dir);
 
+// Registry value type of HKCU\Environment\Path.
+enum class PathRegType { None, Sz, ExpandSz, Other };
+
+// Explicit outcome of reading HKCU\Environment\Path: only `ok && missing` represents an absent Path value.
+struct PathReadStatus {
+    bool ok = false;
+    bool missing = false;
+    PathRegType type = PathRegType::None;
+    std::string value = {};
+    std::string error = {};
+};
+
+// Pure decision for a user PATH update: never authorizes a write unless the read succeeded with a valid string type.
+struct PathUpdatePlan {
+    bool ok = false;
+    bool changed = false;
+    PathRegType write_type = PathRegType::Sz;
+    std::string next = {};
+    std::string error = {};
+};
+
+// Preserves REG_EXPAND_SZ when the existing value had that type or the new value references `%` variables; else REG_SZ.
+PathRegType choose_path_reg_type(PathRegType existing, const std::string& next);
+
+// Validates `current` and plans the updated PATH string and registry type without touching the registry.
+PathUpdatePlan plan_user_path_update(const PathReadStatus& current, bool add, const std::string& dir);
+
 // Adds or removes `dir` in the user PATH. With the environment variable TONA_USER_PATH_FILE set (tests only) the value
 // lives in that file instead of the registry. Returns an error text, empty on success (also when nothing had to
 // change); `changed` says whether the value was written. Off Windows: an error.

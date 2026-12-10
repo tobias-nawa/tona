@@ -19,6 +19,7 @@ struct AppRuntime {
     window::DisplayEnv display = window::current_display_env();
     std::function<window::Result(const window::Spec&, std::string&)> open_window = window::open_native;
     std::function<bool(const std::string&)> open_browser{};
+    int stop_timeout_ms = 5000;
 };
 
 // Locate the `tona-app` binary: sibling of `self_exe`, else `<root>/current/bin/tona-app` (release) or

@@ -423,6 +423,40 @@ void test_state_fail_closed() {
     EXPECT(!big.ok && big.error.contains("too large"));
 }
 
+// If save_state() fails after activate_version(), activation rolls back cleanly; if rollback also fails, the outcome
+// sets activation_changed so the caller never claims "nothing changed".
+void test_save_state_failure_rolls_back() {
+    Setup s("install-state-rollback");
+    EXPECT(s.install(make_release("0.3.0", 3)).ok);
+    const FakeRelease next = make_release("0.4.0", 4);
+    s.server.serve_latest(next);
+    const auto check = up::check_for_update(s.env);
+    EXPECT(check.kind == up::CheckOutcome::Kind::Available);
+    bool sabotaged = false;
+    up::InstallHooks hooks;
+    hooks.progress = [&](uint64_t, uint64_t) {
+        if (sabotaged) return;
+        sabotaged = true;
+        fs::remove(s.env.layout.state());
+        fs::create_directory(s.env.layout.state());
+    };
+    const auto rolled = up::install_release(s.env, check.release, hooks);
+    EXPECT(!rolled.ok && !rolled.activation_changed && rolled.error.contains("activation rolled back"));
+    EXPECT(s.current() == "0.3.0" && s.previous().empty());
+    fs::remove_all(s.env.layout.state());
+#ifndef _WIN32
+    const auto stuck = up::commit_activation_and_state(s.env.layout, "0.4.0", {.seq = 4},
+                                                       [&](const up::Layout& layout, const up::State&) {
+                                                           ::chmod(layout.root.c_str(), 0500);
+                                                           return std::string("disk full");
+                                                       });
+    ::chmod(s.env.layout.root.c_str(), 0700);
+    EXPECT(!stuck.ok && stuck.activation_changed);
+    EXPECT(stuck.error.contains("rollback failed") && stuck.error.contains("0.4.0"));
+    EXPECT(s.current() == "0.4.0");
+#endif
+}
+
 // As root/Administrator the refusal is the behavior: nothing is installed and the error names the reason
 void test_root_is_refused() {
     Setup s("install-root");
@@ -450,6 +484,7 @@ int main() {
         test_install_verifies_again();
         test_root_permissions_and_state();
         test_state_fail_closed();
+        test_save_state_failure_rolls_back();
         test_already_installed_only_switches();
         test_lock_and_progress();
         test_fs_primitives();

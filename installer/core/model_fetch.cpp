@@ -97,11 +97,22 @@ bool verify_and_mark(const fs::path& file, const fs::path& marked, const ModelFi
     return true;
 }
 
+uint64_t part_file_size(const fs::path& part) {
+    std::error_code ec;
+    if (!fs::exists(part, ec) || ec) return 0;
+    const uint64_t sz = fs::file_size(part, ec);
+    return ec ? 0 : sz;
+}
+
+bool should_discard_part(uint64_t have, const update::FetchResult& r) {
+    return !r.ok && have > 0 && (r.range_rejected || r.status == 200 || r.status == 416);
+}
+
 // Reads from `have` on into the .part file; returns an error text, empty when the file is complete
 std::string download_rest(const ModelSource& src, const std::string& url, const fs::path& part, const ModelFile& f,
                           const LineFn& out, const Totals& tot) {
     std::error_code ec;
-    uint64_t have = fs::exists(part) ? fs::file_size(part, ec) : 0;
+    uint64_t have = part_file_size(part);
     if (have > f.size) fs::remove(part, ec), have = 0;
     if (have == f.size) return "";
     std::ofstream file(part, std::ios::binary | std::ios::app);
@@ -122,6 +133,12 @@ std::string download_rest(const ModelSource& src, const std::string& url, const 
     file.flush();
     const bool write_ok = static_cast<bool>(file);
     file.close();
+    if (should_discard_part(have, r)) {
+        // Server rejected Range (200 full body, 416 Range Not Satisfiable, or mismatched Content-Range): drop the stale
+        // .part file so the next attempt restarts cleanly from byte 0.
+        std::error_code rm_ec;
+        fs::remove(part, rm_ec);
+    }
     if (!r.ok && is_gate_status(r.status)) return kGatedMark + std::to_string(r.status);
     if (!r.ok) return r.error;
     return write_ok && !file.fail() ? "" : "cannot write " + part.string();
@@ -135,8 +152,9 @@ std::string fetch_file(const CatalogEntry& e, const ModelFile& f, const fs::path
     const std::string url = model_url(src, e, f);
     std::string err;
     for (int attempt = 1; attempt <= src.attempts; attempt++) {
+        const bool has_part = part_file_size(part) > 0;
         out(std::format("fetching {} ({}){}", f.name(), size_text(static_cast<double>(f.size)),
-                        attempt > 1 ? ", resuming" : ""));
+                        attempt > 1 ? (has_part ? ", resuming" : ", retrying from start") : ""));
         err = download_rest(src, url, part, f, out, tot);
         if (err.empty()) break;
         if (err.starts_with(kGatedMark))
@@ -179,12 +197,11 @@ std::string link_file(const ModelFile& f, const fs::path& src, const fs::path& d
 
 uint64_t missing_bytes(const CatalogEntry& e, const fs::path& dir) {
     uint64_t need = 0;
-    std::error_code ec;
     for (const ModelFile& f : e.files) {
         if (file_marked_verified(dir / f.name(), f)) continue;
         fs::path part = dir / f.name();
         part += ".part";
-        const uint64_t have = fs::exists(part) ? fs::file_size(part, ec) : 0;
+        const uint64_t have = part_file_size(part);
         need += f.size - std::min(have, f.size);
     }
     return need;
@@ -193,11 +210,13 @@ uint64_t missing_bytes(const CatalogEntry& e, const fs::path& dir) {
 // Every file not yet marked is hashed once; one not on disk (and not in `from_dir`) is downloaded first
 Totals totals_of(const CatalogEntry& e, const fs::path& dir, const std::string& from_dir) {
     Totals t;
+    std::error_code ec;
     for (const ModelFile& f : e.files) {
         if (file_marked_verified(dir / f.name(), f)) continue;
         t.vf_total += f.size;
         const fs::path a = fs::path(from_dir) / f.name(), b = fs::path(from_dir) / f.source_name();
-        const bool local = fs::exists(dir / f.name()) || (!from_dir.empty() && (fs::exists(a) || fs::exists(b)));
+        const bool local =
+            fs::exists(dir / f.name(), ec) || (!from_dir.empty() && (fs::exists(a, ec) || fs::exists(b, ec)));
         if (!local) t.dl_total += f.size;
     }
     return t;
@@ -271,15 +290,16 @@ std::string fetch_model(const CatalogEntry& e, const std::string& models_dir, co
     Totals tot = totals_of(e, dir, from_dir);
     for (const ModelFile& f : e.files) {
         const fs::path dest = dir / f.name();
-        if (file_marked_verified(dest, f) || (fs::exists(dest) && verify_and_mark(dest, dest, f, out, tot))) {
+        if (file_marked_verified(dest, f) ||
+            (fs::exists(dest, ec) && !ec && verify_and_mark(dest, dest, f, out, tot))) {
             out("ok      " + f.name());
             continue;
         }
         // an existing download may carry the name on disk or the name in its repository
         fs::path from = fs::path(from_dir) / f.name();
-        if (!fs::exists(from)) from = fs::path(from_dir) / f.source_name();
-        const std::string err = !from_dir.empty() && fs::exists(from) ? link_file(f, from, dest, out, tot)
-                                                                      : fetch_file(e, f, dir, src, out, tot);
+        if (!fs::exists(from, ec)) from = fs::path(from_dir) / f.source_name();
+        const std::string err = !from_dir.empty() && fs::exists(from, ec) ? link_file(f, from, dest, out, tot)
+                                                                          : fetch_file(e, f, dir, src, out, tot);
         if (!err.empty()) return err;
     }
     return "";

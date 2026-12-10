@@ -6,7 +6,6 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
-#include <map>
 #include <string>
 #include <thread>
 #include <vector>
@@ -97,27 +96,46 @@ bool address_free(const ScriptService& s) {
     return true;
 }
 
-// Copies the current environment block and sets `key=value`
+// Copies the current environment block and sets `key=value` with MSDN case-insensitive ordering and deduplication.
 std::vector<char> env_with(const std::string& key, const std::string& value) {
-    std::map<std::string, std::string> entries;
+    std::vector<std::string> existing;
     if (LPCH raw = GetEnvironmentStringsA()) {
         for (const char* p = raw; *p;) {
-            const std::string entry(p);
-            p += entry.size() + 1;
-            const size_t eq = entry.find('=');
-            if (eq != std::string::npos && eq > 0) entries[entry.substr(0, eq)] = entry.substr(eq + 1);
+            existing.emplace_back(p);
+            p += existing.back().size() + 1;
         }
         FreeEnvironmentStringsA(raw);
     }
-    entries[key] = value;
-    std::vector<char> block;
-    for (const auto& [k, v] : entries) {
-        const std::string line = k + "=" + v;
-        block.insert(block.end(), line.begin(), line.end());
-        block.push_back('\0');
+    return build_win_env_block(existing, key, value);
+}
+
+// Spawns the detached service with PROC_THREAD_ATTRIBUTE_HANDLE_LIST so only the explicit stdio handles are inherited.
+bool create_service_process(const std::string& program, std::string& cmd, std::vector<char>& env, HANDLE in, HANDLE log,
+                            PROCESS_INFORMATION& pi) {
+    HANDLE handles[2] = {in, log};
+    SIZE_T size = 0;
+    InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
+    if (size == 0) return false;
+    std::vector<char> storage(size);
+    auto* list = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(storage.data());
+    if (!InitializeProcThreadAttributeList(list, 1, 0, &size)) return false;
+    if (!UpdateProcThreadAttribute(list, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, handles, sizeof handles, nullptr,
+                                   nullptr)) {
+        DeleteProcThreadAttributeList(list);
+        return false;
     }
-    block.push_back('\0');
-    return block;
+    STARTUPINFOEXA si{};
+    si.StartupInfo.cb = sizeof si;
+    si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    si.StartupInfo.hStdInput = in;
+    si.StartupInfo.hStdOutput = log;
+    si.StartupInfo.hStdError = log;
+    si.lpAttributeList = list;
+    const DWORD flags = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | EXTENDED_STARTUPINFO_PRESENT;
+    const bool ok = CreateProcessA(program.c_str(), cmd.data(), nullptr, nullptr, TRUE, flags, env.data(), nullptr,
+                                   &si.StartupInfo, &pi) != 0;
+    DeleteProcThreadAttributeList(list);
+    return ok;
 }
 
 }  // namespace
@@ -186,19 +204,18 @@ bool restart_script_service(const ScriptService& s, std::string& why) {
                                OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     HANDLE nul_h = CreateFileA("NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING,
                                FILE_ATTRIBUTE_NORMAL, nullptr);
-    STARTUPINFOA si{};
-    si.cb = sizeof si;
-    si.dwFlags = STARTF_USESTDHANDLES;
-    si.hStdInput = nul_h;
-    si.hStdOutput = log_h;
-    si.hStdError = log_h;
+    if (log_h == INVALID_HANDLE_VALUE || nul_h == INVALID_HANDLE_VALUE) {
+        if (log_h != INVALID_HANDLE_VALUE) CloseHandle(log_h);
+        if (nul_h != INVALID_HANDLE_VALUE) CloseHandle(nul_h);
+        why = "cannot open log or NUL handle for " + s.program;
+        return false;
+    }
     std::string cmd = build_cmdline({s.program, "start", "--foreground"});
     std::vector<char> env = env_with("TONA_INSTALL_DIR", s.install_dir);
     PROCESS_INFORMATION pi{};
-    const bool ok = CreateProcessA(s.program.c_str(), cmd.data(), nullptr, nullptr, TRUE,
-                                   CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP, env.data(), nullptr, &si, &pi) != 0;
-    if (log_h != INVALID_HANDLE_VALUE) CloseHandle(log_h);
-    if (nul_h != INVALID_HANDLE_VALUE) CloseHandle(nul_h);
+    const bool ok = create_service_process(s.program, cmd, env, nul_h, log_h, pi);
+    CloseHandle(log_h);
+    CloseHandle(nul_h);
     if (!ok) {
         why = "cannot start " + s.program;
         return false;

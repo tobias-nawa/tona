@@ -209,7 +209,7 @@ void Updater::run_install() {
         update_view([&](UpdateView& v) {
             v.phase = Phase::Idle;
             v.failed = true;
-            v.message = "install failed, nothing changed: " + in.error;
+            v.message = install_failure_message(in);
         });
         return;
     }
@@ -237,6 +237,11 @@ void Updater::run_roll_back() {
         v.failed = sw.kind != SwitchOutcome::Kind::Switched;
         v.message = sw.message;
     });
+}
+
+std::string install_failure_message(const InstallOutcome& in) {
+    if (in.activation_changed) return "install failed: " + in.error;
+    return "install failed, nothing changed: " + in.error;
 }
 
 std::unique_ptr<Updater> make_default_updater(const std::string& status_url, std::string& note) {

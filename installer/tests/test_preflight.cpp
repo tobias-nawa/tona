@@ -112,6 +112,31 @@ void test_support_levels() {
     EXPECT(!has_tier_jargon(s_nosup.label) && !has_tier_jargon(s_nosup.detail));
 }
 
+void test_windows_hip_support() {
+    in::Hardware win_amd = linux_amd_pc(32.0, 16);
+    win_amd.os = "windows", win_amd.kfd_access = false;
+    const in::SupportNotice s_win =
+        in::hardware_support(win_amd, in::find_module(win_amd), in::match_hw_class(win_amd));
+    EXPECT(s_win.level == in::SupportLevel::Supported);
+    EXPECT(s_win.label == "supported");
+    EXPECT(s_win.detail.contains("Windows"));
+    EXPECT(!has_tier_jargon(s_win.detail));
+
+    in::Hardware win_amd_1201 = win_amd;
+    win_amd_1201.gpus[0].arch = "gfx1201";
+    const in::SupportNotice s_1201 =
+        in::hardware_support(win_amd_1201, in::find_module(win_amd_1201), in::match_hw_class(win_amd_1201));
+    EXPECT(s_1201.level == in::SupportLevel::Supported);
+    EXPECT(s_1201.label == "supported");
+
+    in::Hardware win_amd_tiny = linux_amd_pc(8.0, 4);
+    win_amd_tiny.os = "windows", win_amd_tiny.kfd_access = false;
+    const in::SupportNotice s_tiny =
+        in::hardware_support(win_amd_tiny, in::find_module(win_amd_tiny), in::match_hw_class(win_amd_tiny));
+    EXPECT(s_tiny.level == in::SupportLevel::Untested);
+    EXPECT(s_tiny.detail.contains("below 8 GB VRAM"));
+}
+
 void test_preflight_checklist() {
     // Healthy Linux AMD machine: all 5 checks pass
     const in::Hardware amd = linux_amd_pc(62.2, 16);
@@ -271,6 +296,7 @@ void test_audit_3a_cases() {
 int main() {
     return run("preflight", [] {
         test_support_levels();
+        test_windows_hip_support();
         test_preflight_checklist();
         test_plan_carries_support();
         test_8gb_gpu_and_win_amd();

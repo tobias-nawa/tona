@@ -273,6 +273,17 @@ void test_unreadable_state_blocks_switching_on() {
     EXPECT(u->view().message.contains("state.json"));
 }
 
+void test_install_failure_message() {
+    const up::InstallOutcome reverted{.ok = false, .error = "cannot write (activation rolled back)"};
+    const std::string m_rev = up::install_failure_message(reverted);
+    EXPECT(m_rev.contains("nothing changed") && m_rev.contains("activation rolled back"));
+
+    const up::InstallOutcome stuck{
+        .ok = false, .error = "disk full (rollback failed; current remains on 0.4.0)", .activation_changed = true};
+    const std::string m_stuck = up::install_failure_message(stuck);
+    EXPECT(!m_stuck.contains("nothing changed") && m_stuck.contains("current remains on 0.4.0"));
+}
+
 }  // namespace
 
 int main() {
@@ -289,5 +300,6 @@ int main() {
         test_environment();
         test_default_updater_from_environment();
         test_unreadable_state_blocks_switching_on();
+        test_install_failure_message();
     });
 }

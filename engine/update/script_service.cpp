@@ -2,11 +2,14 @@
 // SPDX-License-Identifier: MIT
 #include "update/script_service.h"
 
+#include <algorithm>
 #include <cerrno>
 #include <chrono>
 #include <csignal>
 #include <filesystem>
 #include <fstream>
+#include <map>
+#include <string_view>
 #include <thread>
 
 #include "update/config.h"
@@ -118,6 +121,52 @@ ScriptService release_script_service(const Layout& layout, const std::string& st
 }
 
 bool script_service_alive(const ScriptService& s) { return process_running(read_pid(s.pid_file)); }
+
+namespace {
+
+unsigned char ascii_lower(unsigned char c) {
+    return (c >= 'A' && c <= 'Z') ? static_cast<unsigned char>(c + ('a' - 'A')) : c;
+}
+
+struct AsciiCaseInsensitiveLess {
+    bool operator()(std::string_view a, std::string_view b) const {
+        const size_t n = std::min(a.size(), b.size());
+        for (size_t i = 0; i < n; i++) {
+            const unsigned char ca = ascii_lower(static_cast<unsigned char>(a[i]));
+            const unsigned char cb = ascii_lower(static_cast<unsigned char>(b[i]));
+            if (ca != cb) return ca < cb;
+        }
+        return a.size() < b.size();
+    }
+};
+
+}  // namespace
+
+std::vector<char> build_win_env_block(const std::vector<std::string>& existing, const std::string& key,
+                                      const std::string& value) {
+    std::map<std::string, std::string, AsciiCaseInsensitiveLess> entries;
+    for (const std::string& entry : existing) {
+        const size_t eq = entry.find('=');
+        if (eq == std::string::npos || eq == 0) continue;
+        const std::string k = entry.substr(0, eq);
+        entries.erase(k);
+        entries.emplace(k, entry.substr(eq + 1));
+    }
+    if (!key.empty()) {
+        entries.erase(key);
+        entries.emplace(key, value);
+    }
+    std::vector<char> block;
+    for (const auto& [k, v] : entries) {
+        block.insert(block.end(), k.begin(), k.end());
+        block.push_back('=');
+        block.insert(block.end(), v.begin(), v.end());
+        block.push_back('\0');
+    }
+    if (block.empty()) block.push_back('\0');
+    block.push_back('\0');
+    return block;
+}
 
 #ifndef _WIN32
 bool restart_script_service(const ScriptService& s, std::string& why) {

@@ -76,6 +76,74 @@ void test_the_file_seam() {
     unset_env("TONA_USER_PATH_FILE");
 }
 
+void test_plan_user_path_reg_types() {
+    // Missing PATH (ERROR_FILE_NOT_FOUND): writes REG_SZ for plain paths, REG_EXPAND_SZ when `%` is present
+    const in::PathReadStatus missing{.ok = true, .missing = true, .type = in::PathRegType::None};
+    const in::PathUpdatePlan plain = in::plan_user_path_update(missing, true, dir());
+    EXPECT(plain.ok);
+    EXPECT(plain.changed);
+    EXPECT(plain.next == dir());
+    EXPECT(plain.write_type == in::PathRegType::Sz);
+
+    const std::string expanded_dir = R"(%LOCALAPPDATA%\tona\current\bin)";
+    const in::PathUpdatePlan exp = in::plan_user_path_update(missing, true, expanded_dir);
+    EXPECT(exp.ok);
+    EXPECT(exp.changed);
+    EXPECT(exp.next == expanded_dir);
+    EXPECT(exp.write_type == in::PathRegType::ExpandSz);
+
+    // Existing REG_SZ stays REG_SZ unless `%` is introduced; existing REG_EXPAND_SZ is always preserved
+    const in::PathReadStatus existing_sz{.ok = true, .type = in::PathRegType::Sz, .value = R"(C:\Tools)"};
+    const in::PathUpdatePlan add_sz = in::plan_user_path_update(existing_sz, true, dir());
+    EXPECT(add_sz.ok);
+    EXPECT(add_sz.changed);
+    EXPECT(add_sz.write_type == in::PathRegType::Sz);
+    EXPECT(add_sz.next == R"(C:\Tools;)" + dir());
+
+    const in::PathUpdatePlan upgrade = in::plan_user_path_update(existing_sz, true, expanded_dir);
+    EXPECT(upgrade.ok);
+    EXPECT(upgrade.changed);
+    EXPECT(upgrade.write_type == in::PathRegType::ExpandSz);
+
+    const in::PathReadStatus existing_exp{.ok = true, .type = in::PathRegType::ExpandSz, .value = R"(C:\Tools)"};
+    const in::PathUpdatePlan keep_exp = in::plan_user_path_update(existing_exp, true, dir());
+    EXPECT(keep_exp.ok);
+    EXPECT(keep_exp.changed);
+    EXPECT(keep_exp.write_type == in::PathRegType::ExpandSz);
+}
+
+void test_plan_user_path_aborts_on_error() {
+    // Already present / absent on remove: no write needed
+    const in::PathReadStatus present{.ok = true, .type = in::PathRegType::Sz, .value = dir()};
+    const in::PathUpdatePlan noop_add = in::plan_user_path_update(present, true, dir());
+    EXPECT(noop_add.ok);
+    EXPECT(!noop_add.changed);
+
+    const in::PathReadStatus missing{.ok = true, .missing = true, .type = in::PathRegType::None};
+    const in::PathUpdatePlan noop_rm = in::plan_user_path_update(missing, false, dir());
+    EXPECT(noop_rm.ok);
+    EXPECT(!noop_rm.changed);
+
+    // Any registry read error aborts without authorizing a write (never wipes existing PATH)
+    const in::PathReadStatus read_err{.ok = false, .error = "cannot read the user PATH (error 5)"};
+    const in::PathUpdatePlan aborted = in::plan_user_path_update(read_err, true, dir());
+    EXPECT(!aborted.ok);
+    EXPECT(!aborted.changed);
+    EXPECT(aborted.error.contains("error 5"));
+
+    // Unexpected registry type (e.g. REG_DWORD / REG_MULTI_SZ) aborts without writing
+    const in::PathReadStatus bad_type{.ok = true, .missing = false, .type = in::PathRegType::Other, .value = "x"};
+    const in::PathUpdatePlan refused = in::plan_user_path_update(bad_type, true, dir());
+    EXPECT(!refused.ok);
+    EXPECT(!refused.changed);
+    EXPECT(refused.error.contains("unexpected registry type"));
+
+    const in::PathReadStatus none_present{.ok = true, .missing = false, .type = in::PathRegType::None};
+    const in::PathUpdatePlan refused_none = in::plan_user_path_update(none_present, false, dir());
+    EXPECT(!refused_none.ok);
+    EXPECT(!refused_none.changed);
+}
+
 }  // namespace
 
 int main() {
@@ -87,6 +155,8 @@ int main() {
             test_the_step();
             test_the_labels_name_the_folder_and_the_user_path();
             test_the_file_seam();
+            test_plan_user_path_reg_types();
+            test_plan_user_path_aborts_on_error();
         });
     });
 }

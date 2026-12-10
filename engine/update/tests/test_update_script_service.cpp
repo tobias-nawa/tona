@@ -330,6 +330,30 @@ void test_a_copy_in_versions_counts_as_release(const std::string& self) {
     EXPECT(got2 == "not a release\n" || got2 == "not a release\r\n");  // the build directory is not
 }
 
+void test_build_win_env_block() {
+    const std::vector<std::string> existing = {
+        "zeta=1",           "tona_install_dir=C:\\old",
+        "Path=C:\\Windows", "PATH=C:\\Tools",
+        "Alpha=2",          "a_var=3",
+        "=C:=C:\\drive",    "MALFORMED",
+    };
+    const std::vector<char> block = up::build_win_env_block(existing, "TONA_INSTALL_DIR", "C:\\new");
+    EXPECT(block.size() >= 2 && block[block.size() - 1] == '\0' && block[block.size() - 2] == '\0');
+    std::vector<std::string> entries;
+    for (size_t i = 0; i < block.size() && block[i] != '\0';) {
+        const std::string entry(&block[i]);
+        i += entry.size() + 1;
+        entries.push_back(entry);
+    }
+    const std::vector<std::string> expected = {
+        "a_var=3", "Alpha=2", "PATH=C:\\Tools", "TONA_INSTALL_DIR=C:\\new", "zeta=1",
+    };
+    EXPECT(entries == expected);
+    // Empty input still produces a valid double-NUL-terminated block
+    const std::vector<char> empty = up::build_win_env_block({}, "", "");
+    EXPECT(empty.size() == 2 && empty[0] == '\0' && empty[1] == '\0');
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -343,6 +367,7 @@ int main(int argc, char** argv) {
     return run("update_script_service", [argc, argv] {
         g_fake_server = argc > 1 ? argv[1] : "";
         EXPECT(!g_fake_server.empty() && fs::exists(g_fake_server));
+        test_build_win_env_block();
         test_restart_starts_and_replaces_the_server();
         test_stale_pid_file_is_not_killed();
         test_foreign_server_blocks_the_restart();
