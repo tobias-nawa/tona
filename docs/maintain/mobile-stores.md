@@ -109,10 +109,14 @@ Never commit `.p12`, `.jks`, or keystore passwords to git. Export the public cer
 
 ```sh
 cd mobile/android
-./gradlew clean testDebugUnitTest bundleRelease
+TONA_ANDROID_KEYSTORE_PATH=~/secure/tona-android-upload.p12 \
+TONA_ANDROID_KEYSTORE_PASSWORD=... \
+TONA_ANDROID_KEY_ALIAS=tona-upload \
+TONA_ANDROID_KEY_PASSWORD=... \
+./gradlew clean testDebugUnitTest bundleRelease --no-daemon
 ```
 
-The bundle is written to `mobile/android/app/build/outputs/bundle/release/app-release.aab`. Sign it via Gradle release signing config (supplied through environment variables, never committed) or `jarsigner` with your upload keystore, then verify:
+The signed bundle is written to `mobile/android/app/build/outputs/bundle/release/app-release.aab` (when the four `TONA_ANDROID_KEYSTORE_*` / `TONA_ANDROID_KEY_*` environment variables are unset, Gradle produces an unsigned bundle and never falls back to the debug keystore). Verify the signature:
 
 ```sh
 jarsigner -verify -verbose -certs app/build/outputs/bundle/release/app-release.aab
@@ -163,11 +167,19 @@ Add `changelogs/<versionCode>.txt` (under 500 characters per locale) whenever `v
 
 ### Building a sideload APK for GitHub Releases
 
+Tagged releases build the Android APK automatically in `.github/workflows/release.yml` (`build-android`) using the optional `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` secrets in the protected `release` environment, shipping `tona-android-<version>.apk` (or `tona-android-<version>-unsigned.apk` when unset) with `SHA256SUMS`, the SPDX 2.3 SBOM, and GitHub build attestations.
+
+For a local release APK build:
+
 ```sh
 cd mobile/android
-./gradlew clean testDebugUnitTest assembleRelease
+TONA_ANDROID_KEYSTORE_PATH=~/secure/tona-android-release.p12 \
+TONA_ANDROID_KEYSTORE_PASSWORD=... \
+TONA_ANDROID_KEY_ALIAS=tona-release \
+TONA_ANDROID_KEY_PASSWORD=... \
+./gradlew clean testDebugUnitTest assembleRelease --no-daemon
 ```
 
-1. Sign `app/build/outputs/apk/release/app-release-unsigned.apk` using `apksigner sign` (APK Signature Scheme v2/v3) with the maintainer release keystore and verify with `apksigner verify --print-certs`.
+1. With the four environment variables set, Gradle signs `app/build/outputs/apk/release/app-release.apk` using APK Signature Scheme v2/v3; verify with `apksigner verify --print-certs`. Without them, Gradle writes `app/build/outputs/apk/release/app-release-unsigned.apk` (`signingConfig = null`).
 2. Verify the APK is free of non-free dependency blocks (`unzip -l` and `apksigner verify`).
-3. Include the signed `tona-android-<version>.apk` in the GitHub Release assets, record its SHA-256 in `SHA256SUMS`, and sign `manifest.json` offline per [docs/maintain/release.md](release.md).
+3. Tagged release assets include `tona-android-<version>.apk` in `SHA256SUMS`, `tona-sbom.spdx.json`, and GitHub build attestations per [docs/maintain/release.md](release.md).

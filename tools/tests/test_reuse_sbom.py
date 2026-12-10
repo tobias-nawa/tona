@@ -87,9 +87,47 @@ def test_release_sbom_generates_deterministic_spdx23(tmp_path):
         "go-stdlib",
         "modernc.org/sqlite",
         "modernc.org/libc",
+        "com.squareup.okhttp3:okhttp",
+        "com.google.zxing:core",
+        "androidx.compose:compose-bom",
     ):
         assert required in names, f"missing SBOM package {required!r}"
+    assert "junit:junit" not in names
+    assert "org.robolectric:robolectric" not in names
     ids = {p["SPDXID"] for p in doc["packages"]}
     assert len(ids) == len(doc["packages"])
     for rel in doc["relationships"]:
         assert rel["relatedSpdxElement"] in ids
+
+
+def test_release_sbom_records_standalone_android_apk_checksum(tmp_path):
+    manifest_file = tmp_path / "manifest.json"
+    manifest_file.write_text(json.dumps(SAMPLE_MANIFEST), encoding="utf-8")
+    assets_dir = tmp_path / "assets"
+    assets_dir.mkdir()
+    apk_path = assets_dir / "tona-android-1.0.0.apk"
+    apk_path.write_bytes(b"PK\x03\x04android-apk-bytes")
+    out = tmp_path / "sbom.spdx.json"
+    assert (
+        sbom_mod.main(
+            [
+                "--manifest",
+                str(manifest_file),
+                "--repo-root",
+                str(ROOT),
+                "--assets-dir",
+                str(assets_dir),
+                "--output",
+                str(out),
+            ]
+        )
+        == 0
+    )
+    doc = json.loads(out.read_text(encoding="utf-8"))
+    apk_pkg = next(p for p in doc["packages"] if p["name"] == "tona-android-1.0.0.apk")
+    assert apk_pkg["checksums"] == [{"algorithm": "SHA256", "checksumValue": sbom_mod.sha256_of(apk_path)}]
+    assert {
+        "spdxElementId": "SPDXRef-Tona-Release",
+        "relationshipType": "CONTAINS",
+        "relatedSpdxElement": apk_pkg["SPDXID"],
+    } in doc["relationships"]

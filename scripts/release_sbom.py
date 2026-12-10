@@ -11,6 +11,7 @@ installer/setup.cmake, and engine/third_party/README.md.
 """
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -20,6 +21,16 @@ from pathlib import Path
 GO_REQ_RE = re.compile(r"^\s*(?:require\s+)?([a-z0-9][\w.\-]*\.[a-z]{2,}/\S+)\s+(v\S+)", re.MULTILINE)
 ROCM_PKG_RE = re.compile(r"^([A-Za-z0-9._-]+)==([A-Za-z0-9._+-]+)")
 NOASSERTION = "NOASSERTION"
+ANDROID_TEST_LIBS = frozenset(
+    {
+        "junit",
+        "robolectric",
+        "kotlinx-coroutines-test",
+        "androidx-compose-ui-tooling",
+        "androidx-compose-ui-test-junit4",
+        "androidx-compose-ui-test-manifest",
+    }
+)
 
 # Compiled Go modules of ./cmd/tona-app (matches release/licenses/go-app-LICENSES.txt)
 GO_MODULE_LICENCES: dict[str, str] = {
@@ -215,7 +226,75 @@ def parse_cpp_and_runtime_packages(repo_root: Path) -> list[dict]:
     return pkgs
 
 
-def build_sbom(manifest: dict, repo_root: Path, repo: str = "tobias-nawa/tona") -> dict:
+def sha256_of(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def parse_android_packages(repo_root: Path) -> list[dict]:
+    catalog_path = repo_root / "mobile/android/gradle/libs.versions.toml"
+    if not catalog_path.is_file():
+        return []
+    catalog = tomllib.loads(catalog_path.read_text(encoding="utf-8"))
+    versions = catalog.get("versions", {})
+    compose_bom = str(versions.get("composeBom", ""))
+    pkgs: list[dict] = []
+    for key, spec in sorted(catalog.get("libraries", {}).items()):
+        if key in ANDROID_TEST_LIBS or not isinstance(spec, dict):
+            continue
+        group = str(spec.get("group", ""))
+        name = str(spec.get("name", ""))
+        ver_ref = spec.get("version", {}).get("ref") if isinstance(spec.get("version"), dict) else None
+        ver = (
+            str(versions.get(ver_ref, "")) if ver_ref else (compose_bom if group.startswith("androidx.compose") else "")
+        )
+        if not group or not name or not ver:
+            continue
+        coord = f"{group}:{name}"
+        pkgs.append(
+            {
+                "SPDXID": spdx_id("android", f"{group}-{name}-{ver}"),
+                "name": coord,
+                "versionInfo": ver,
+                "downloadLocation": NOASSERTION,
+                "filesAnalyzed": False,
+                "licenseConcluded": "Apache-2.0",
+                "licenseDeclared": "Apache-2.0",
+                "externalRefs": purl_ref(f"pkg:maven/{group}/{name}@{ver}"),
+            }
+        )
+    return pkgs
+
+
+def standalone_asset_packages(
+    assets_dir: Path | None, manifest_assets: set[str], version: str, repo: str
+) -> list[dict]:
+    if assets_dir is None or not assets_dir.is_dir():
+        return []
+    pkgs: list[dict] = []
+    for path in sorted(assets_dir.iterdir()):
+        if not path.is_file() or path.is_symlink() or path.suffix != ".apk" or path.name in manifest_assets:
+            continue
+        pkgs.append(
+            {
+                "SPDXID": spdx_id("asset", f"android-{path.name}"),
+                "name": path.name,
+                "versionInfo": version,
+                "downloadLocation": f"https://github.com/{repo}/releases/download/v{version}/{path.name}",
+                "filesAnalyzed": False,
+                "licenseConcluded": "MIT",
+                "licenseDeclared": "MIT",
+                "checksums": [{"algorithm": "SHA256", "checksumValue": sha256_of(path)}],
+                "comment": "platform=android standalone release APK",
+            }
+        )
+    return pkgs
+
+
+def build_sbom(manifest: dict, repo_root: Path, repo: str = "tobias-nawa/tona", assets_dir: Path | None = None) -> dict:
     version = str(manifest["version"])
     commit = str(manifest["commit"])
     created = str(manifest["released"])
@@ -238,7 +317,9 @@ def build_sbom(manifest: dict, repo_root: Path, repo: str = "tobias-nawa/tona") 
     relationships: list[dict] = [
         {"spdxElementId": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBES", "relatedSpdxElement": root_id}
     ]
+    manifest_assets: set[str] = set()
     for entry in sorted(manifest.get("files", []), key=lambda x: (x["platform"], x["asset"])):
+        manifest_assets.add(entry["asset"])
         aid = spdx_id("asset", f"{entry['platform']}-{entry['asset']}")
         artifacts.append(
             {
@@ -255,7 +336,13 @@ def build_sbom(manifest: dict, repo_root: Path, repo: str = "tobias-nawa/tona") 
         )
         relationships.append({"spdxElementId": root_id, "relationshipType": "CONTAINS", "relatedSpdxElement": aid})
 
-    deps = parse_cpp_and_runtime_packages(repo_root) + parse_go_packages(repo_root)
+    for extra in standalone_asset_packages(assets_dir, manifest_assets, version, repo):
+        artifacts.append(extra)
+        relationships.append(
+            {"spdxElementId": root_id, "relationshipType": "CONTAINS", "relatedSpdxElement": extra["SPDXID"]}
+        )
+
+    deps = parse_cpp_and_runtime_packages(repo_root) + parse_go_packages(repo_root) + parse_android_packages(repo_root)
     for dep in deps:
         relationships.append(
             {"spdxElementId": root_id, "relationshipType": "DEPENDS_ON", "relatedSpdxElement": dep["SPDXID"]}
@@ -280,11 +367,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--manifest", required=True, type=Path, help="Path to merged manifest.json")
     parser.add_argument("--repo-root", default=Path(__file__).resolve().parent.parent, type=Path)
+    parser.add_argument("--assets-dir", default=None, type=Path, help="Optional merged assets dir for standalone APKs")
     parser.add_argument("--output", required=True, type=Path, help="Output SPDX 2.3 JSON path")
     parser.add_argument("--repo", default="tobias-nawa/tona")
     args = parser.parse_args(argv)
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
-    sbom = build_sbom(manifest, args.repo_root, args.repo)
+    sbom = build_sbom(manifest, args.repo_root, args.repo, args.assets_dir)
     args.output.write_text(json.dumps(sbom, indent=2, sort_keys=False) + "\n", encoding="utf-8")
     print(f"sbom: wrote {len(sbom['packages'])} packages to {args.output}")
     return 0

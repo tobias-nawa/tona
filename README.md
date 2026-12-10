@@ -13,25 +13,26 @@
 
 Local AI assistant and coding engine for PC, Mac, iOS, and Android.
 
-Runs 30B-70B models starting from 8 GB GPUs and 16 GB Macs (up to 494 tok/s decode on RTX 5090), combining a private desktop and mobile workspace for chat, notes, documents, tasks, speech-to-text, and background jobs with direct support for coding agents like Claude Code, OpenCode, Junie, and Pi.
+Runs 30B-70B models starting from 8 GB GPUs and 16 GB Macs (up to 494 tok/s decode on RTX 5090). Includes a local desktop and mobile workspace for chat, notes, documents, tasks, speech-to-text, encrypted backups, and background jobs, plus direct launch for Claude Code, OpenCode, Junie, and Pi.
 
 ![tona coding engine, desktop app, and mobile app](docs/images/tona-hero-triptych.png)
 
 | Coding engine | Desktop app | iOS and Android |
 |---|---|---|
-| Drop-in OpenAI and Anthropic local API | Local chat, Canvas widgets, and Markdown notes | Native apps for phone and tablet via QR pairing |
-| Direct launch for Claude Code, OpenCode, Junie, and Pi | Document management, built-in viewer, todos, and knowledge graph | Voice dictation, camera document scan, and reminders |
-| Shared prompt caches, zero-wait compaction, desktop protection | Offline speech-to-text (57x real-time on CPU) and background jobs | Same chats, Canvas, notes, documents, and todos over LAN or VPN |
+| Drop-in OpenAI and Anthropic local API | Local chat, Canvas widgets, Markdown notes, and EN/DE UI | Native iOS/iPadOS and Android apps with persistent QR device pairing |
+| Direct launch for Claude Code, OpenCode, Junie, and Pi | Document management, local OCR, todos, and knowledge graph | Offline-first sync for notes and todos, voice dictation, and camera scan |
+| Shared prompt caches, zero-wait compaction, desktop protection | Offline speech-to-text (57x real-time on CPU), encrypted backup, and background jobs | Same chats, Canvas, documents, and reminders over LAN or HTTPS |
 
 ## App
 
-One local workspace for chat, Markdown notes, documents, todos, and audio transcripts. Launch with `tona app` (native window or `tona app --browser`, light and dark themes; [details](app/README.md)).
+One local workspace for chat, Markdown notes, documents, todos, and audio transcripts. Launch with `tona app` (native desktop window or `tona app --browser`, light and dark themes, English and German UI; [desktop app details](app/README.md)).
 
 - Chat and Canvas: local answers with 4-level thinking effort, model switching, inline citations, charts, and calculators.
-- Notes and documents: plain Markdown notes with version history, AI document management (auto-filing into folders, key field extraction, file versioning, built-in viewer), and local search.
+- Notes and documents: plain Markdown notes with version history, AI document management (auto-filing into folders, key field extraction, local OCR, file versioning, built-in viewer), and local search.
 - Todos, knowledge graph, and background jobs: unified workspace tasks, local entity graph across notes and files, recurring reminders, and unattended folder jobs (`tona-agent`, ~15 MB idle RAM with no GPU loaded).
-- Offline audio: dictation and transcription (`tona transcribe`, down to 2.56% WER on CPU).
-- iOS and Android apps (preview): native apps for phone and tablet that connect to your PC or Mac via QR code for chat, voice, camera document scanning, notes, and tasks.
+- Workspace backup: consistent workspace snapshots as `.zip` or AES-256-GCM encrypted `.tona-backup` archives with verification and one-step restore.
+- Offline audio: dictation, transcription, and speaker diarization (`tona transcribe`, down to 2.56% WER on CPU).
+- Mobile companion apps (iOS/iPadOS and Android): native phone and tablet apps with persistent QR device pairing, per-device revocation, offline-first delta sync for notes and todos, voice dictation, and camera document scanning ([mobile guide](mobile/README.md)).
 
 ## Install
 
@@ -41,19 +42,21 @@ Linux (AMD Radeon or NVIDIA GeForce) and macOS (Apple Silicon):
 curl -fsSL https://github.com/tobias-nawa/tona/releases/latest/download/install.sh | sh
 ```
 
-Windows (NVIDIA RTX 30 / 40 / 50 series, PowerShell):
+Windows (NVIDIA RTX 30 / 40 / 50 series or AMD Radeon RX 7700/7800 XT / 9060 XT / 9070 / R9700, PowerShell):
 
 ```powershell
 irm https://github.com/tobias-nawa/tona/releases/latest/download/install.ps1 | iex
 ```
 
-### Windows Subsystem for Linux (WSL2, experimental)
+Android companion app: download `tona-android-<version>.apk` from [GitHub Releases](https://github.com/tobias-nawa/tona/releases/latest) ([mobile guide](mobile/README.md)).
+
+### WSL2 (Experimental)
 
 ```sh
 curl -fsSL https://github.com/tobias-nawa/tona/releases/latest/download/install.sh | sh -s -- --wsl
 ```
 
-See [WSL2 guide](docs/use/wsl.md) for prerequisites (`/dev/dxg`, Windows GPU driver) and limitations.
+See [install guide](docs/install.md#windows-subsystem-for-linux-wsl2-experimental) and [WSL2 guide](docs/use/wsl.md) for prerequisites (`/dev/dxg`, Windows GPU driver) and limits.
 
 [Install and build from source](docs/install.md) · [Setup guide](docs/use/installer.md)
 
@@ -68,7 +71,7 @@ See [WSL2 guide](docs/use/wsl.md) for prerequisites (`/dev/dxg`, Windows GPU dri
 
 | Platform | GPU backend | Minimum memory | Notes |
 |---|---|---|---|
-| Linux (AMD Radeon RX 7700/7800 XT / 9060 XT / 9070 / R9700) | AMD ROCm/HIP | 8–16 GB VRAM + 16 GB+ RAM | [Linux guide](docs/install.md#linux-amd) |
+| Linux & Windows (AMD Radeon RX 7700/7800 XT / 9060 XT / 9070 / R9700) | AMD ROCm/HIP | 8–16 GB VRAM + 16 GB+ RAM | [Linux](docs/install.md#linux-amd), [Windows](docs/use/windows.md) |
 | Linux & Windows (NVIDIA RTX 30 / 40 / 50 series) | NVIDIA CUDA | 8–32 GB VRAM + 16 GB+ RAM | [Linux](docs/install.md#linux-nvidia), [Windows](docs/use/windows.md) |
 | macOS (Apple Silicon M1–M5) | Apple Metal | 16 GB+ unified memory | [macOS guide](docs/use/macos.md) |
 
@@ -109,8 +112,10 @@ Other hardware: tell your coding agent "optimize Tona for my hardware" ([docs/co
 | Kolibri 1.1 (`IQ2_XS`) | 21.3 GB | Apache-2.0 German and English assistant (84.2% DE/EN/FR/ES/IT, 99.0% web search); runs from 8 GB VRAM + 64 GB RAM (12–32 GB GPUs + 32 GB RAM, 32 GB Macs) |
 | Parakeet Ultra (`Q8_0`) | 0.7 GB | Default fast speech-to-text across 25 European languages (3.99% DE / 4.50% EN WER, 57x real-time on CPU, CC-BY-4.0) |
 | Cohere Transcribe 2.0 (`Q8_0`) | 2.4 GB | High-accuracy multilingual speech-to-text across 14 languages (2.56% DE / 3.54% EN WER, 18x real-time on CPU, Apache-2.0) |
+| Nemotron-3-Diarization (`Q8_0`) | 109 MB | Speaker diarization for audio transcripts (`tona transcribe --diarize`, 174.2x real-time on CPU, 0.22 GB peak RSS, OpenMDW-1.1) |
+| Granite Docling V2 (500M / 2B) | - | Local document OCR and layout extraction (`tona ocr` and desktop app scanned-page OCR, DocLang XML and OTSL tables, Apache-2.0) |
 
-*Models download from Hugging Face under their own licenses.*
+*Models download from Hugging Face under their own licenses. `-`: size depends on the chosen GGUF variant.*
 
 ## Benchmarks
 
@@ -168,7 +173,7 @@ Other hardware: tell your coding agent "optimize Tona for my hardware" ([docs/co
 
 ### Speech-to-text (CPU)
 
-| Model | Size | DE WER | EN WER | CPU speed (8 threads) | Peak RSS |
+| Model | Size | DE WER | EN WER | CPU speed DE / EN (8 threads) | Peak RSS |
 |---|---:|---:|---:|---:|---:|
 | Parakeet Ultra (`Q8_0`) | 740 MB | 3.99% | 4.50% | 57.0x / 57.8x RT | 1.41 GB |
 | Cohere Transcribe 2.0 (`Q8_0`) | 2.35 GB | 2.56% | 3.54% | 17.7x / 18.8x RT | 2.69 GB |
@@ -179,9 +184,9 @@ Other hardware: tell your coding agent "optimize Tona for my hardware" ([docs/co
 ## Documentation
 
 - [How it works](docs/how-it-works.md) and [all features](docs/use/features.md)
-- [Control center](docs/use/client.md), [browser app](app/README.md), and [settings](docs/use/environment.md)
+- [Control center](docs/use/client.md), [desktop app](app/README.md), [mobile apps](mobile/README.md), and [settings](docs/use/environment.md)
 - [Install and build from source](docs/install.md), [development setup](docs/contribute/development.md)
-- [Contributing](CONTRIBUTING.md), [governance](GOVERNANCE.md), [roadmap](docs/roadmap.md), [security](SECURITY.md), [privacy](PRIVACY.md), [code signing policy](CODE_SIGNING_POLICY.md)
+- [Contributing](CONTRIBUTING.md), [governance](GOVERNANCE.md), [roadmap](docs/roadmap.md), [security](SECURITY.md), [security audits](docs/security/audits/README.md), [privacy](PRIVACY.md), [code signing policy](CODE_SIGNING_POLICY.md)
 - [Full index](docs/README.md)
 
 Tona never sends prompts to external servers. It downloads only the models you choose and checks for updates only if enabled ([PRIVACY.md](PRIVACY.md), [docs/use/update.md](docs/use/update.md)).

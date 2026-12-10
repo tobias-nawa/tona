@@ -11,20 +11,55 @@ android {
     namespace = "dev.tona.mobile"
     compileSdk = 35
 
+    val releaseKeystorePath = System.getenv("TONA_ANDROID_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+    val releaseKeystorePassword = System.getenv("TONA_ANDROID_KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
+    val releaseKeyAlias = System.getenv("TONA_ANDROID_KEY_ALIAS")?.takeIf { it.isNotBlank() }
+    val releaseKeyPassword = System.getenv("TONA_ANDROID_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+    val releaseSigningVars = listOf(releaseKeystorePath, releaseKeystorePassword, releaseKeyAlias, releaseKeyPassword)
+    val hasAnyReleaseSigningVar = releaseSigningVars.any { it != null }
+    val hasAllReleaseSigningVars = releaseSigningVars.all { it != null }
+    if (hasAnyReleaseSigningVar && !hasAllReleaseSigningVars) {
+        error(
+            "Incomplete Android release signing configuration: set all of " +
+                "TONA_ANDROID_KEYSTORE_PATH, TONA_ANDROID_KEYSTORE_PASSWORD, " +
+                "TONA_ANDROID_KEY_ALIAS, and TONA_ANDROID_KEY_PASSWORD, or unset all for an unsigned build.",
+        )
+    }
+
     defaultConfig {
         applicationId = "com.tobiasnawa.tona.mobile"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
-        versionName = "0.9.0"
+        versionName = System.getenv("TONA_ANDROID_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "0.9.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        if (hasAllReleaseSigningVars) {
+            create("release") {
+                val keystoreFile = file(requireNotNull(releaseKeystorePath))
+                require(keystoreFile.isFile) {
+                    "TONA_ANDROID_KEYSTORE_PATH does not point to an existing file: $releaseKeystorePath"
+                }
+                storeFile = keystoreFile
+                storePassword = requireNotNull(releaseKeystorePassword)
+                keyAlias = requireNotNull(releaseKeyAlias)
+                keyPassword = requireNotNull(releaseKeyPassword)
+                enableV1Signing = false
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            // Never fall back to the debug keystore for release artifacts; produce an honest unsigned APK/AAB when unset.
+            signingConfig = if (hasAllReleaseSigningVars) signingConfigs.getByName("release") else null
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
