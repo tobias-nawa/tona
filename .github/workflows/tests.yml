@@ -1107,13 +1107,22 @@ jobs:
       - name: The assets are what the release promises
         run: |
           cd "$RUNNER_TEMP/assets"
-          for f in windows-x86_64-tona-server.exe windows-x86_64-tona.exe windows-x86_64-tona-app.exe windows-x86_64-tona-agent.exe windows-x86_64-tona-parse.exe windows-x86_64-pdfium.dll windows-x86_64-tona-LICENSES.txt windows-x86_64-cuda-tona-server.exe windows-x86_64-cuda-tona.exe windows-x86_64-cuda-tona-app.exe windows-x86_64-cuda-tona-agent.exe windows-x86_64-cuda-tona-parse.exe windows-x86_64-cuda-pdfium.dll windows-x86_64-cuda-tona-LICENSES.txt manifest.json SHA256SUMS; do
+          for f in windows-x86_64-tona-server.exe windows-x86_64-tona.exe windows-x86_64-tona-app.exe windows-x86_64-tona-agent.exe windows-x86_64-tona-parse.exe windows-x86_64-pdfium.dll windows-x86_64-transcribe.dll windows-x86_64-ggml.dll windows-x86_64-ggml-base.dll windows-x86_64-tona-LICENSES.txt windows-x86_64-cuda-tona-server.exe windows-x86_64-cuda-tona.exe windows-x86_64-cuda-tona-app.exe windows-x86_64-cuda-tona-agent.exe windows-x86_64-cuda-tona-parse.exe windows-x86_64-cuda-pdfium.dll windows-x86_64-cuda-transcribe.dll windows-x86_64-cuda-ggml.dll windows-x86_64-cuda-ggml-base.dll windows-x86_64-cuda-tona-LICENSES.txt manifest.json SHA256SUMS; do
             [ -s "$f" ] || { echo "missing: $f" >&2; exit 1; }
+          done
+          for p in windows-x86_64 windows-x86_64-cuda; do
+            for cpu in alderlake cannonlake cascadelake haswell icelake sandybridge skylakex sse42 x64; do
+              [ -s "$p-ggml-cpu-$cpu.dll" ] || { echo "missing: $p-ggml-cpu-$cpu.dll" >&2; exit 1; }
+            done
           done
           for f in *.dll *.DLL; do
             [ -e "$f" ] || continue
             case "$f" in
-              windows-x86_64-pdfium.dll | windows-x86_64-cuda-pdfium.dll) ;;
+              windows-x86_64-pdfium.dll | windows-x86_64-cuda-pdfium.dll | \
+              windows-x86_64-transcribe.dll | windows-x86_64-cuda-transcribe.dll | \
+              windows-x86_64-ggml.dll | windows-x86_64-cuda-ggml.dll | \
+              windows-x86_64-ggml-base.dll | windows-x86_64-cuda-ggml-base.dll | \
+              windows-x86_64-ggml-cpu-*.dll | windows-x86_64-cuda-ggml-cpu-*.dll) ;;
               *) echo "unexpected DLL among the assets: $f" >&2; exit 1 ;;
             esac
           done

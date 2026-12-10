@@ -83,6 +83,7 @@ def test_release_sbom_generates_deterministic_spdx23(tmp_path):
         "IBM Plex Sans",
         "NVIDIA CUDA Runtime (cudart_static)",
         "LLVM OpenMP Runtime (libomp)",
+        "transcribe.cpp",
         "go-stdlib",
         "modernc.org/sqlite",
         "modernc.org/libc",

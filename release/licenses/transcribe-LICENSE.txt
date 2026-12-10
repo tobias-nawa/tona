@@ -1,4 +1,4 @@
-Licenses and third-party notices for transcribe.cpp (libtranscribe, optional speech-to-text runtime).
+Licenses and third-party notices for transcribe.cpp (libtranscribe, bundled speech-to-text runtime).
 Pinned archive: handy-computer/transcribe.cpp release v0.6.0
 Commit: fcdf11ce393741db1bf7a84c9d3b6d74c6684866 (toolchain/transcribe.toml).
 

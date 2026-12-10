@@ -30,7 +30,8 @@ public:
     TranscribeLibrary(const TranscribeLibrary&) = delete;
     TranscribeLibrary& operator=(const TranscribeLibrary&) = delete;
 
-    // Loads libtranscribe from explicit path or default search locations (TONA_TRANSCRIBE_LIB, work/transcribe/).
+    // Loads libtranscribe from explicit path or default search locations
+    // (TONA_TRANSCRIBE_LIB, binary-adjacent, then work/transcribe/).
     AudioError load(const std::string& explicit_path = {});
     bool loaded() const { return handle_ != nullptr; }
     bool has_diarize_api() const { return has_diarize_api_; }
@@ -84,8 +85,13 @@ int select_transcribe_backend(size_t n_samples_16k);
 // foreground builds or desktop apps.
 int select_asr_threads(int physical_cores);
 
-// Searches for the libtranscribe shared library path in standard Tona locations.
+// Searches for the libtranscribe shared library path in standard Tona locations
+// (explicit path, TONA_TRANSCRIBE_LIB, binary-adjacent, then work/transcribe/).
 std::string discover_transcribe_library(const std::string& explicit_path = {});
+
+// Same discovery order as discover_transcribe_library(), with caller-supplied executable and working directories.
+std::string discover_transcribe_library_in(const std::string& explicit_path, const std::string& exe_dir,
+                                           const std::string& cwd);
 
 // Creates a live AudioBackend backed by a loaded TranscribeLibrary and GGUF model files.
 std::shared_ptr<AudioBackend> make_transcribe_backend(std::shared_ptr<TranscribeLibrary> lib,

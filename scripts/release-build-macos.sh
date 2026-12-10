@@ -21,11 +21,11 @@
 #   tona-agent                   always-on schedule and notification daemon (Go static PIE)
 #   tona-parse                   sandboxed document parser (Go PIE with cgo and pinned PDFium)
 #   libpdfium.dylib              pinned native PDFium library placed next to tona-parse (install name @loader_path)
+#   libtranscribe.dylib          pinned speech-to-text runtime and companion libggml{,-base,-cpu,-metal}.dylib next to tona-server
 #   Assets.car                   compiled macOS asset catalog (Light/Dark AppIcon appearances for ~/Applications/tona.app)
 #   libomp.dylib                 Homebrew's OpenMP runtime, its install name changed to @loader_path: Apple clang ships
 #                                none and a user without Homebrew would not start the server
 #   LICENSES.txt                 Tona, vendored code, PDFium, transcribe.cpp, libomp (LLVM) and OpenSSL
-# libtranscribe is optional and fetched on demand via scripts/transcribe.sh.
 # The updater inside `tona` runs on macOS as on Linux (docs/use/update.md). Not reproducible bit for bit: the Homebrew packages are not
 # pinned (docs/maintain/release.md), so the attestation of the CI build is the proof for these assets, not a local rebuild.
 set -euo pipefail
@@ -160,6 +160,10 @@ xcrun actool "$xcassets" \
     --output-partial-info-plist "$work/assetcatalog_generated_info.plist"
 [ -s "$compiled_assets/Assets.car" ] || die "actool did not produce Assets.car"
 
+echo "== Speech-to-text runtime (pinned libtranscribe and ggml dylibs)"
+transcribe_lib=$(TONA_TRANSCRIBE_DIR="$work/transcribe" "$src/scripts/transcribe.sh")
+transcribe_dir=$(dirname "$transcribe_lib")
+
 echo "== Assets into $out"
 p=macos-arm64
 declare -a specs=()
@@ -174,39 +178,50 @@ add_file "$app_bin" $p-tona-app bin/tona-app 0755
 add_file "$agent_bin" $p-tona-agent bin/tona-agent 0755
 add_file "$parse_bin" $p-tona-parse bin/tona-parse 0755
 add_file "$pdfium_dir/lib/libpdfium.dylib" $p-libpdfium.dylib bin/libpdfium.dylib 0644
+add_file "$transcribe_dir/libtranscribe.dylib" $p-libtranscribe.dylib bin/libtranscribe.dylib 0644
+add_file "$transcribe_dir/libggml.dylib" $p-libggml.dylib bin/libggml.dylib 0644
+add_file "$transcribe_dir/libggml-base.dylib" $p-libggml-base.dylib bin/libggml-base.dylib 0644
+add_file "$transcribe_dir/libggml-cpu.dylib" $p-libggml-cpu.dylib bin/libggml-cpu.dylib 0644
+add_file "$transcribe_dir/libggml-metal.dylib" $p-libggml-metal.dylib bin/libggml-metal.dylib 0644
 add_file "$compiled_assets/Assets.car" $p-Assets.car bin/Assets.car 0644
 add_file "$libomp" $p-libomp.dylib bin/libomp.dylib 0644
 
-# The server finds libomp and tona-parse finds libpdfium next to themselves. The install names are rewritten, then all
-# Mach-O files are signed again: an arm64 program without a valid signature is killed by the kernel, and
-# install_name_tool invalidates it.
+# The server finds libomp and libtranscribe (plus companion libggml*.dylib), and tona-parse finds libpdfium next to
+# themselves. The install names are rewritten, then all Mach-O files are signed again: an arm64 program without a valid
+# signature is killed by the kernel, and install_name_tool invalidates it.
 omp_ref=$(otool -L "$out/$p-tona-server" | awk '/libomp\.dylib/ {print $1}')
 [ -n "$omp_ref" ] || die "tona-server does not link libomp.dylib; the OpenMP flags of macos_openmp.cmake changed?"
 pdfium_ref=$(otool -L "$out/$p-tona-parse" | awk '/libpdfium\.dylib/ {print $1}')
 [ -n "$pdfium_ref" ] || die "tona-parse does not link libpdfium.dylib"
+transcribe_dylibs=(libtranscribe.dylib libggml.dylib libggml-base.dylib libggml-cpu.dylib libggml-metal.dylib)
 chmod u+w "$out/$p-tona-server" "$out/$p-libomp.dylib" "$out/$p-tona-parse" "$out/$p-libpdfium.dylib"
 install_name_tool -id @loader_path/libomp.dylib "$out/$p-libomp.dylib"
 install_name_tool -change "$omp_ref" @loader_path/libomp.dylib "$out/$p-tona-server"
 install_name_tool -id @loader_path/libpdfium.dylib "$out/$p-libpdfium.dylib"
 install_name_tool -change "$pdfium_ref" @loader_path/libpdfium.dylib "$out/$p-tona-parse"
+for tlib in "${transcribe_dylibs[@]}"; do
+    chmod u+w "$out/$p-$tlib"
+    install_name_tool -id "@loader_path/$tlib" "$out/$p-$tlib"
+    chmod 0644 "$out/$p-$tlib"
+done
 chmod 0755 "$out/$p-tona-server" "$out/$p-tona-parse"
 chmod 0644 "$out/$p-libomp.dylib" "$out/$p-libpdfium.dylib"
 if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
     codesign --force --timestamp --options runtime --sign "$APPLE_SIGNING_IDENTITY" \
-        "$out/$p-libomp.dylib" "$out/$p-libpdfium.dylib" "$out/$p-tona-server" "$out/$p-tona" "$out/$p-tona-app" "$out/$p-tona-agent" "$out/$p-tona-parse"
+        "$out/$p-libomp.dylib" "$out/$p-libpdfium.dylib" "$out/$p-libtranscribe.dylib" "$out/$p-libggml.dylib" "$out/$p-libggml-base.dylib" "$out/$p-libggml-cpu.dylib" "$out/$p-libggml-metal.dylib" "$out/$p-tona-server" "$out/$p-tona" "$out/$p-tona-app" "$out/$p-tona-agent" "$out/$p-tona-parse"
 elif [ "${TONA_REQUIRE_SIGNING:-0}" = 1 ]; then
     die "TONA_REQUIRE_SIGNING=1 requires APPLE_SIGNING_IDENTITY (refusing ad-hoc fallback)"
 else
-    codesign --force --sign - "$out/$p-libomp.dylib" "$out/$p-libpdfium.dylib" "$out/$p-tona-server" "$out/$p-tona-app" "$out/$p-tona-agent" "$out/$p-tona-parse"
+    codesign --force --sign - "$out/$p-libomp.dylib" "$out/$p-libpdfium.dylib" "$out/$p-libtranscribe.dylib" "$out/$p-libggml.dylib" "$out/$p-libggml-base.dylib" "$out/$p-libggml-cpu.dylib" "$out/$p-libggml-metal.dylib" "$out/$p-tona-server" "$out/$p-tona-app" "$out/$p-tona-agent" "$out/$p-tona-parse"
 fi
 
 # A program may depend on the system only: /usr/lib, /System, and what this release ships next to it. A Homebrew path
 # would start on this Mac and fail on every other (the equivalent of scripts/release_needed.py)
-for f in tona-server tona tona-app tona-agent tona-parse libomp.dylib libpdfium.dylib; do
+for f in tona-server tona tona-app tona-agent tona-parse libomp.dylib libpdfium.dylib "${transcribe_dylibs[@]}"; do
     refs=$(otool -L "$out/$p-$f" | tail -n +2 | awk '{print $1}' | grep -v -e '^/usr/lib/' -e '^/System/' -e '^@loader_path/' || true)
     [ -z "$refs" ] || die "$f depends on files outside the system: $refs"
 done
-codesign --verify "$out/$p-tona-server" "$out/$p-libomp.dylib" "$out/$p-libpdfium.dylib" "$out/$p-tona" "$out/$p-tona-app" "$out/$p-tona-agent" "$out/$p-tona-parse"
+codesign --verify "$out/$p-tona-server" "$out/$p-libomp.dylib" "$out/$p-libpdfium.dylib" "$out/$p-libtranscribe.dylib" "$out/$p-libggml.dylib" "$out/$p-libggml-base.dylib" "$out/$p-libggml-cpu.dylib" "$out/$p-libggml-metal.dylib" "$out/$p-tona" "$out/$p-tona-app" "$out/$p-tona-agent" "$out/$p-tona-parse"
 
 own=$p-tona-LICENSES.txt
 {
