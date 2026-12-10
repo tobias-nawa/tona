@@ -46,6 +46,9 @@ type ChatRunner struct {
 // Run asks the engine with the history and runs the calls it makes. It returns an error only before anything was
 // sent to the browser (the engine did not answer); later failures are "error" events and a Stopped answer.
 func (r *ChatRunner) Run(ctx context.Context, chat string, history []engine.Message, emit Emit) (chats.Message, error) {
+	if strings.TrimSpace(chat) != "" {
+		ctx = engine.WithSessionID(ctx, "tona-chat-"+strings.TrimSpace(chat))
+	}
 	tools := &Canvas{
 		Store: r.Canvas, Sources: r.Sources, Notes: r.Notes, NoteSearch: r.NoteSearch, Documents: r.Documents, DocSearch: r.DocSearch,
 		Web: r.Web, Schedule: r.Schedule, ScheduleApprovals: r.ScheduleApprovals, Todos: r.Todos, Chat: chat,

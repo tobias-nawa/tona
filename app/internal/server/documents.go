@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/tobias-nawa/tona/app/internal/documents"
+	"github.com/tobias-nawa/tona/app/internal/engine"
 )
 
 // maxDocBody caps base64-encoded document uploads (~20 MiB raw file).
@@ -108,7 +109,7 @@ func (s *api) uploadDocument(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	doc, err := s.cfg.Documents.Ingest(r.Context(), filename, data, s.cfg.Parser)
+	doc, err := s.cfg.Documents.Ingest(engine.WithSessionID(r.Context(), "tona-doc-ingest"), filename, data, s.cfg.Parser)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
@@ -254,7 +255,8 @@ func (s *api) retryDocument(w http.ResponseWriter, r *http.Request) {
 	if !s.requireDocuments(w) {
 		return
 	}
-	doc, err := s.cfg.Documents.Retry(r.Context(), r.PathValue("id"), s.cfg.Parser)
+	docID := r.PathValue("id")
+	doc, err := s.cfg.Documents.Retry(engine.WithSessionID(r.Context(), "tona-doc-"+docID), docID, s.cfg.Parser)
 	if err != nil {
 		writeDocError(w, err)
 		return

@@ -212,8 +212,18 @@ bool PersistStore::ensure_dir() const {
 #endif
 }
 
-bool PersistStore::load(uint64_t session_fp, std::unordered_map<uint64_t, SectionSummary>& summaries,
-                        Ledger& ledger) const {
+namespace {
+
+bool parse_tenant_hash(const json& doc, uint64_t& out) {
+    out = 0;
+    if (!doc.contains("tenant_hash")) return true;
+    return doc["tenant_hash"].is_string() && parse_hex64(doc["tenant_hash"].get<std::string>(), out);
+}
+
+}  // namespace
+
+bool PersistStore::load(uint64_t session_fp, std::unordered_map<uint64_t, SectionSummary>& summaries, Ledger& ledger,
+                        std::optional<uint64_t> expected_tenant, uint64_t* out_tenant) const {
     if (!active()) return false;
     const fs::path path = file_for(session_fp);
     std::ifstream in(path, std::ios::binary);
@@ -222,6 +232,10 @@ bool PersistStore::load(uint64_t session_fp, std::unordered_map<uint64_t, Sectio
     const json doc = json::parse(raw, nullptr, false);
     if (doc.is_discarded() || !doc.is_object() || doc.value("version", 0) != kSchemaVersion) return false;
 
+    uint64_t stored_tenant = 0;
+    if (!parse_tenant_hash(doc, stored_tenant)) return false;
+    if (expected_tenant.has_value() && stored_tenant != *expected_tenant) return false;
+
     const int64_t updated = doc.value("updated_epoch_s", int64_t{0});
     if (cfg_.max_age_s > 0 && updated > 0 && unix_now_s() - updated > cfg_.max_age_s) {
         std::error_code ec;
@@ -229,6 +243,7 @@ bool PersistStore::load(uint64_t session_fp, std::unordered_map<uint64_t, Sectio
         return false;
     }
 
+    if (out_tenant) *out_tenant = stored_tenant;
     summaries = parse_persisted_summaries(doc);
     ledger = (doc.contains("ledger") && doc["ledger"].is_object()) ? Ledger::from_json(doc["ledger"]) : Ledger{};
     return true;
@@ -273,7 +288,7 @@ std::vector<PersistedLedgerSession> PersistStore::load_all_ledgers() const {
 }
 
 bool PersistStore::save(uint64_t session_fp, const std::unordered_map<uint64_t, SectionSummary>& summaries,
-                        const Ledger& ledger, int64_t now_epoch_s) const {
+                        const Ledger& ledger, int64_t now_epoch_s, uint64_t tenant_hash) const {
     if (!ensure_dir()) return false;
     const int64_t ts = now_epoch_s > 0 ? now_epoch_s : unix_now_s();
     json sum_obj = json::object();
@@ -284,6 +299,7 @@ bool PersistStore::save(uint64_t session_fp, const std::unordered_map<uint64_t, 
     }
     const json doc = {{"version", kSchemaVersion},
                       {"updated_epoch_s", ts},
+                      {"tenant_hash", hex64(tenant_hash)},
                       {"summaries", std::move(sum_obj)},
                       {"ledger", ledger.to_json()}};
     const std::string payload = doc.dump(-1, ' ', false, json::error_handler_t::replace);

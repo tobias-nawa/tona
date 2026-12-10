@@ -354,3 +354,52 @@ func TestStatusReadsRealServerStatusShape(t *testing.T) {
 		t.Fatalf("StatusInfo = %+v, want running ready mini-ornith-random-weights n_ctx=4096", st)
 	}
 }
+
+func TestWithSessionIDSendsHeader(t *testing.T) {
+	var seen []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r.Header.Get("X-Tona-Session"))
+		b, _ := io.ReadAll(r.Body)
+		if strings.Contains(string(b), `"stream":false`) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"ok"}}]}`)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: [DONE]\n\n")
+	}))
+	defer srv.Close()
+
+	c, err := New(srv.URL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chatCtx := WithSessionID(context.Background(), " tona-chat-abc123\r\n ")
+	st, err := c.Chat(chatCtx, []Message{{Role: "user", Content: "hello"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+
+	compCtx := WithSessionID(context.Background(), "tona-doc-42")
+	if _, err := c.Complete(compCtx, []Message{{Role: "user", Content: "extract"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	blankCtx := WithSessionID(context.Background(), "   ")
+	st2, err := c.Chat(blankCtx, []Message{{Role: "user", Content: "no header"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st2.Close()
+
+	want := []string{"tona-chat-abc123", "tona-doc-42", ""}
+	if len(seen) != len(want) {
+		t.Fatalf("seen %v, want %v", seen, want)
+	}
+	for i := range want {
+		if seen[i] != want[i] {
+			t.Errorf("call %d X-Tona-Session = %q, want %q", i, seen[i], want[i])
+		}
+	}
+}

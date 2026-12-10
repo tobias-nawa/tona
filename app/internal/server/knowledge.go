@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/knowledge"
 )
 
@@ -102,7 +103,11 @@ func (s *api) askKnowledge(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.Engine != nil {
 		comp = s.cfg.Engine
 	}
-	ans, err := s.cfg.Knowledge.Store.Ask(r.Context(), comp, req.Query, req.EntityID)
+	sid := "tona-knowledge"
+	if req.EntityID != "" {
+		sid = "tona-knowledge-" + req.EntityID
+	}
+	ans, err := s.cfg.Knowledge.Store.Ask(engine.WithSessionID(r.Context(), sid), comp, req.Query, req.EntityID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "store_error", "Could not query the workspace knowledge graph.")
 		return

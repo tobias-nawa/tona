@@ -61,9 +61,17 @@ std::string first_header(const httplib::Request& req, const char* primary, const
     return !v.empty() ? v : req.get_header_value(fallback);
 }
 
+std::string extract_session_header(const httplib::Request& req) {
+    return first_header(req, "x-tona-session", "x-claude-code-session-id");
+}
+
+std::string extract_agent_header(const httplib::Request& req) {
+    return first_header(req, "x-tona-agent", "x-claude-code-agent-id");
+}
+
 void tag_origin(Job& j, const httplib::Request& req, const json& body) {
-    j.session = first_header(req, "x-tona-session", "x-claude-code-session-id");
-    j.agent = first_header(req, "x-tona-agent", "x-claude-code-agent-id");
+    j.session = extract_session_header(req);
+    j.agent = extract_agent_header(req);
     const std::string cls = first_header(req, "x-tona-role", "x-claude-code-request-class");
     j.role = cls == "main" || cls == "auxiliary" || cls == "subagent" ? cls : !j.agent.empty() ? "subagent" : "main";
     j.project = req.get_header_value("x-tona-project");

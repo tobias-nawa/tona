@@ -228,6 +228,23 @@ func forceFromContext(ctx context.Context) bool {
 	return v
 }
 
+type sessionCtxKey struct{}
+
+// WithSessionID attaches an explicit Lookback session ID (X-Tona-Session) to /v1/chat/completions requests so
+// separate chats, notes, todos, documents, and agent jobs stay isolated on tona-server (#767).
+func WithSessionID(ctx context.Context, sessionID string) context.Context {
+	clean := strings.TrimSpace(strings.NewReplacer("\r", "", "\n", "").Replace(sessionID))
+	if clean == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, sessionCtxKey{}, clean)
+}
+
+func sessionIDFromContext(ctx context.Context) string {
+	v, _ := ctx.Value(sessionCtxKey{}).(string)
+	return v
+}
+
 // Chat starts a streamed completion. It returns once the engine sent its headers, so a stopped or loading engine is
 // an error here and never a half-written answer.
 func (c *Client) Chat(ctx context.Context, msgs []Message) (*Stream, error) {
@@ -323,6 +340,28 @@ func (c *Client) completeReq(ctx context.Context, req map[string]any) (string, e
 	return out.Choices[0].Message.Content, nil
 }
 
+func (c *Client) applyHeaders(ctx context.Context, req *http.Request, method, path string, hasBody bool) {
+	if hasBody {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	if method == http.MethodPost && path == "/v1/chat/completions" {
+		req.Header.Set("X-Tona-Client", "app")
+		if forceFromContext(ctx) {
+			req.Header.Set("X-Tona-Force", "1")
+		}
+		if sid := sessionIDFromContext(ctx); sid != "" {
+			req.Header.Set("X-Tona-Session", sid)
+		}
+	}
+	if backgroundFromContext(ctx) {
+		req.Header.Set("X-Tona-Priority", "background")
+	}
+	if c.key != "" {
+		req.Header.Set("Authorization", "Bearer "+c.key)
+	}
+}
+
 // do sends one request and turns a refused connection and a status other than 200 into errors.
 func (c *Client) do(ctx context.Context, method, path string, body []byte) (*http.Response, error) {
 	p, rawQuery, _ := strings.Cut(path, "?")
@@ -332,22 +371,7 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte) (*htt
 	if err != nil {
 		return nil, err
 	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	req.Header.Set("Accept", "application/json, text/event-stream")
-	if method == http.MethodPost && path == "/v1/chat/completions" {
-		req.Header.Set("X-Tona-Client", "app")
-		if forceFromContext(ctx) {
-			req.Header.Set("X-Tona-Force", "1")
-		}
-	}
-	if backgroundFromContext(ctx) {
-		req.Header.Set("X-Tona-Priority", "background")
-	}
-	if c.key != "" {
-		req.Header.Set("Authorization", "Bearer "+c.key)
-	}
+	c.applyHeaders(ctx, req, method, path, body != nil)
 	resp, err := c.http.Do(req)
 	if err != nil {
 		var op *net.OpError

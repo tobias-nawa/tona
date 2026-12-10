@@ -95,6 +95,7 @@ func (s *api) sendMessage(w http.ResponseWriter, r *http.Request) {
 	msgs := composeEngineHistory(c, req.att, s.cfg.Sources)
 	reqCtx := engine.WithForceContext(r.Context(), req.force)
 	reqCtx = engine.WithReasoningEffortContext(reqCtx, req.effort)
+	reqCtx = engine.WithSessionID(reqCtx, "tona-chat-"+c.ID)
 	var answer chats.Message
 	if s.cfg.ChatAgent != nil {
 		answer, err = s.cfg.ChatAgent.Run(reqCtx, c.ID, msgs, emit)

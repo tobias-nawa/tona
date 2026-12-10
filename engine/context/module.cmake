@@ -11,6 +11,7 @@ add_library(tona_context
     ${CMAKE_CURRENT_LIST_DIR}/features.cpp
     ${CMAKE_CURRENT_LIST_DIR}/rank.cpp
     ${CMAKE_CURRENT_LIST_DIR}/persist.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/session_budget.cpp
     ${CMAKE_CURRENT_LIST_DIR}/session.cpp
     ${CMAKE_CURRENT_LIST_DIR}/tool_digest.cpp
     ${CMAKE_CURRENT_LIST_DIR}/compactor.cpp)
@@ -26,6 +27,10 @@ tona_unit_test(context_prod
 
 tona_unit_test(lookback_v25
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_lookback_v25.cpp
+               LIBS tona_context ${TONA_THREAD_LIB})
+
+tona_unit_test(session_isolation
+               SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_session_isolation.cpp
                LIBS tona_context ${TONA_THREAD_LIB})
 
 tona_unit_test(replay_v2

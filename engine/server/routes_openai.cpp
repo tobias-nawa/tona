@@ -56,7 +56,7 @@ bool parse_request(const ServerContext& ctx, const ModelSlot& slot, const Parsed
         q = from_openai(in.body, ctx.opt.think_default);
         tag_origin(job, in.req, in.body);
         q.effort = role_effort(job.role, q.effort);
-        if (ctx.context) ctx.context->rewrite(slot, q);
+        if (ctx.context) ctx.context->rewrite(slot, q, session_scope_from_request(in.req, in.body, true));
         fill_prompt(slot, q, job);
         return true;
     } catch (const ImageEncoderMissing& e) {

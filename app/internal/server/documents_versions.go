@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/tobias-nawa/tona/app/internal/documents"
+	"github.com/tobias-nawa/tona/app/internal/engine"
 )
 
 const maxMultipartVersionBody = documents.MaxFileBytes + (1 << 20)
@@ -47,7 +48,8 @@ func (s *api) uploadDocumentVersion(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "Document not found.")
 		return
 	}
-	updated, err := s.cfg.Documents.AddFileVersion(r.Context(), doc.ID, up.filename, up.data, up.note, s.cfg.Parser)
+	docCtx := engine.WithSessionID(r.Context(), "tona-doc-"+doc.ID)
+	updated, err := s.cfg.Documents.AddFileVersion(docCtx, doc.ID, up.filename, up.data, up.note, s.cfg.Parser)
 	if err != nil {
 		writeDocError(w, err)
 		return
@@ -160,7 +162,8 @@ func (s *api) splitDocumentVersion(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_version", err.Error())
 		return
 	}
-	res, err := s.cfg.Documents.SplitFileVersion(r.Context(), doc.ID, num, s.cfg.Parser)
+	docCtx := engine.WithSessionID(r.Context(), "tona-doc-"+doc.ID)
+	res, err := s.cfg.Documents.SplitFileVersion(docCtx, doc.ID, num, s.cfg.Parser)
 	if err != nil {
 		writeDocError(w, err)
 		return
@@ -184,7 +187,8 @@ func (s *api) resolveDocumentVersion(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &body) {
 		return
 	}
-	res, err := s.cfg.Documents.ResolveVersionCandidate(r.Context(), doc.ID, body.Action, s.cfg.Parser)
+	docCtx := engine.WithSessionID(r.Context(), "tona-doc-"+doc.ID)
+	res, err := s.cfg.Documents.ResolveVersionCandidate(docCtx, doc.ID, body.Action, s.cfg.Parser)
 	if err != nil {
 		writeDocError(w, err)
 		return

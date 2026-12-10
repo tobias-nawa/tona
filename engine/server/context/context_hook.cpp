@@ -9,6 +9,7 @@
 #include "context/ledger.h"
 #include "context/persist.h"
 #include "context/summary.h"
+#include "media/image/sha256.h"
 #include "server/http_util.h"
 #include "server/request_options.h"
 #include "server/schema/json_schema.h"
@@ -23,6 +24,59 @@ std::string lower_str(const char* raw) {
     std::string s(raw);
     std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return s;
+}
+
+std::string trim_ascii(std::string_view s) {
+    size_t first = 0;
+    while (first < s.size() && std::isspace(static_cast<unsigned char>(s[first])) != 0) first++;
+    size_t last = s.size();
+    while (last > first && std::isspace(static_cast<unsigned char>(s[last - 1])) != 0) last--;
+    return std::string(s.substr(first, last - first));
+}
+
+std::string extract_auth_credential(const httplib::Request& req) {
+    std::string tok = trim_ascii(req.get_header_value("x-api-key"));
+    if (!tok.empty()) return tok;
+    const std::string auth = trim_ascii(req.get_header_value("Authorization"));
+    constexpr std::string_view kBearer = "bearer ";
+    if (auth.size() <= kBearer.size()) return {};
+    for (size_t i = 0; i < kBearer.size(); i++) {
+        if (std::tolower(static_cast<unsigned char>(auth[i])) != kBearer[i]) return {};
+    }
+    return trim_ascii(std::string_view(auth).substr(kBearer.size()));
+}
+
+std::string extract_user_id(const json& body, bool openai_format) {
+    if (!body.is_object()) return {};
+    if (openai_format) {
+        if (body.contains("user") && body["user"].is_string()) return trim_ascii(body["user"].get<std::string>());
+        return {};
+    }
+    if (body.contains("metadata") && body["metadata"].is_object()) {
+        const json& meta = body["metadata"];
+        if (meta.contains("user_id") && meta["user_id"].is_string()) {
+            return trim_ascii(meta["user_id"].get<std::string>());
+        }
+    }
+    return {};
+}
+
+// Non-reversible domain-separated SHA-256 tenant hash (returns 0 only when both auth credential and user ID are empty).
+uint64_t hash_tenant_identity(std::string_view api_token, std::string_view user_id) {
+    if (api_token.empty() && user_id.empty()) return 0;
+    tona::vision::Sha256 sha;
+    constexpr std::string_view kDomain = "tona-lookback-tenant-v1";
+    sha.update(kDomain.data(), kDomain.size());
+    const uint64_t tok_len = api_token.size();
+    sha.update(&tok_len, sizeof(tok_len));
+    if (!api_token.empty()) sha.update(api_token.data(), api_token.size());
+    const uint64_t uid_len = user_id.size();
+    sha.update(&uid_len, sizeof(uid_len));
+    if (!user_id.empty()) sha.update(user_id.data(), user_id.size());
+    const tona::vision::Digest d = sha.finish();
+    uint64_t out = 0;
+    for (size_t i = 0; i < 8; i++) out |= static_cast<uint64_t>(d[i]) << (i * 8);
+    return out != 0 ? out : 1;
 }
 
 std::shared_ptr<context::PersistStore> make_persist_store(const ContextSettings& s) {
@@ -74,6 +128,11 @@ ContextSettings ContextSettings::from_env(int64_t n_ctx) {
     p.recall = tona::env::integer("TONA_LOOKBACK_RECALL", 1) != 0;
     p.recall_cover = tona::env::number("TONA_LOOKBACK_RECALL_COVER", p.recall_cover);
     p.mask_tools = tona::env::integer("TONA_LOOKBACK_MASK_TOOLS", 1) != 0;
+    s.max_sessions = context::default_max_sessions();
+    if (tona::env::text("TONA_LOOKBACK_MAX_SESSIONS") != nullptr) {
+        s.max_sessions = static_cast<size_t>(std::max<int64_t>(
+            1, tona::env::integer("TONA_LOOKBACK_MAX_SESSIONS", static_cast<int64_t>(s.max_sessions))));
+    }
     s.step_tokens = static_cast<size_t>(std::max<int64_t>(512, tona::env::integer("TONA_LOOKBACK_STEP_TOKENS", 6000)));
     s.idle_s = std::max(0.0, tona::env::number("TONA_LOOKBACK_IDLE_S", s.idle_s));
     s.summaries = tona::env::integer("TONA_LOOKBACK_SUMMARIES", 1) != 0;
@@ -84,6 +143,28 @@ ContextSettings ContextSettings::from_env(int64_t n_ctx) {
     }
     if (const char* dir = tona::env::text("TONA_LOOKBACK_CACHE_DIR")) s.cache_dir = dir;
     return s;
+}
+
+context::SessionScope session_scope_from_request(const httplib::Request& req, const json& body, bool openai_format) {
+    context::SessionScope scope;
+    const std::string api_token = extract_auth_credential(req);
+    const std::string user_id = extract_user_id(body, openai_format);
+    scope.tenant_hash = hash_tenant_identity(api_token, user_id);
+
+    std::string session = trim_ascii(extract_session_header(req));
+    if (session.empty() && openai_format && body.is_object() && body.contains("prompt_cache_key") &&
+        body["prompt_cache_key"].is_string()) {
+        session = trim_ascii(body["prompt_cache_key"].get<std::string>());
+    }
+    const std::string agent = trim_ascii(extract_agent_header(req));
+    if (!session.empty() && !agent.empty()) {
+        scope.session_key = session + ":agent=" + agent;
+    } else if (!session.empty()) {
+        scope.session_key = std::move(session);
+    } else if (!agent.empty()) {
+        scope.session_key = "agent=" + agent;
+    }
+    return scope;
 }
 
 ContextHook::ForegroundGuard::ForegroundGuard(ContextHook* owner) : owner_(owner) {
@@ -116,7 +197,7 @@ ContextHook::ForegroundGuard::~ForegroundGuard() {
 ContextHook::ContextHook(ServerContext& ctx, ContextSettings s)
     : ctx_(ctx),
       set_(std::move(s)),
-      store_(8, set_.step_tokens, context::default_archive_cap(), make_persist_store(set_)),
+      store_(set_.max_sessions, set_.step_tokens, context::default_archive_cap(), make_persist_store(set_)),
       th_([this] { loop(); }) {}
 
 ContextHook::~ContextHook() {
@@ -185,7 +266,7 @@ context::TokenCounter ContextHook::counter_of(const ModelSlot& slot) {
     return [tok](const std::string& text) { return tok->encode(text, Tokenizer::Special::none).size(); };
 }
 
-void ContextHook::rewrite(const ModelSlot& slot, Request& q) {
+void ContextHook::rewrite(const ModelSlot& slot, Request& q, const context::SessionScope& scope) {
     if (!set_.enabled() || q.warm) return;
     const auto count = counter_of(slot);
     context::CompactParams params = set_.params;
@@ -197,7 +278,7 @@ void ContextHook::rewrite(const ModelSlot& slot, Request& q) {
             : context::reserved_output_budget(q.thinking, q.think_budget, q.effort, q.max_tokens, params.n_ctx);
 
     const size_t overhead = count(q.tools.dump()) + 64;
-    const context::Snapshot snap = store_.observe(q.msgs, count);
+    const context::Snapshot snap = store_.observe(q.msgs, count, scope);
     context::Compacted c = context::compact(snap, q.msgs, overhead, params, count);
     if (c.recall_changed && !c.fresh) {
         store_.set_recalled(snap.id, c.recalled);
@@ -221,7 +302,9 @@ json ContextHook::status() const {
             {"enabled", set_.enabled()},
             {"persist", set_.persist},
             {"mask_tools", set_.params.mask_tools},
+            {"max_sessions", store_.max_sessions()},
             {"archive_cap_bytes", store_.archive_cap()},
+            {"total_archive_cap_bytes", store_.total_archive_cap()},
             {"sessions", store_.sessions()},
             {"pending_sections", store_.pending_sections()},
             {"compactions", compactions_.load()},
