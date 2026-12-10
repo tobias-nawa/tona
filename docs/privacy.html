@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>tona Privacy Policy</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #ffffff;
+      --surface: #f8f9fb;
+      --ink: #0f1722;
+      --body: #1b2431;
+      --muted: #505d6d;
+      --line: #e4e8ef;
+      --accent: #1270a8;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #141518;
+        --surface: #1c1d21;
+        --ink: #e5e8ee;
+        --body: #d6dbe3;
+        --muted: #a1abb9;
+        --line: #2a2d35;
+        --accent: #64a8d8;
+      }
+    }
+    body {
+      margin: 0;
+      padding: 2rem 1.25rem 3.5rem;
+      background: var(--bg);
+      color: var(--body);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.6;
+    }
+    main {
+      max-width: 46rem;
+      margin: 0 auto;
+    }
+    h1, h2 {
+      color: var(--ink);
+      line-height: 1.25;
+    }
+    h1 {
+      font-size: 1.85rem;
+      margin-top: 0;
+      margin-bottom: 0.75rem;
+    }
+    h2 {
+      font-size: 1.25rem;
+      margin-top: 2rem;
+      padding-top: 1rem;
+      border-top: 1px solid var(--line);
+    }
+    a {
+      color: var(--accent);
+    }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.9em;
+      background: var(--surface);
+      padding: 0.1em 0.35em;
+      border-radius: 4px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 1rem 0;
+      font-size: 0.94rem;
+    }
+    th, td {
+      text-align: left;
+      vertical-align: top;
+      padding: 0.6rem 0.75rem;
+      border: 1px solid var(--line);
+    }
+    th {
+      background: var(--surface);
+      color: var(--ink);
+    }
+    ul {
+      padding-left: 1.35rem;
+    }
+    li {
+      margin-bottom: 0.5rem;
+    }
+    .meta {
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>tona Privacy Policy</h1>
+    <p>tona runs locally on your machine. It collects no telemetry, analytics, usage statistics, or crash reports.</p>
+
+    <h2>What stays on your machine</h2>
+    <ul>
+      <li><strong>Inference and prompts:</strong> Models run on your own GPU and CPU. Prompts, responses, and prompt caches stay on your machine (<code>tona-server</code> listens on <code>127.0.0.1:8662</code> by default).</li>
+      <li><strong>Chats, notes, and search index:</strong> Everything in <code>tona-app</code> (chats, Markdown notes, and the local search index) is stored locally (<code>tona-app</code> listens on <code>127.0.0.1:8667</code> only).</li>
+      <li><strong>No accounts or background tracking:</strong> tona requires no account, creates no user ID, and never contacts external servers in the background.</li>
+    </ul>
+
+    <h2>Optional network requests (desktop)</h2>
+    <p>The desktop server makes network requests only when you trigger or enable them:</p>
+    <table>
+      <thead>
+        <tr>
+          <th>Action</th>
+          <th>Host</th>
+          <th>What is sent</th>
+          <th>Control</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Model downloads (<code>tona setup</code>, <code>tona models get</code>)</td>
+          <td><code>huggingface.co</code> (HTTPS)</td>
+          <td>Standard HTTPS file download; files are checked against pinned commits and SHA-256 hashes (Hugging Face sees your IP)</td>
+          <td>Explicit user action only</td>
+        </tr>
+        <tr>
+          <td>Update checks (<code>tona update</code> or daily check)</td>
+          <td><code>github.com</code> / GitHub Releases (HTTPS)</td>
+          <td>Downloads only <code>manifest.json</code> and <code>manifest.json.minisig</code> with no user identifier (GitHub sees your IP)</td>
+          <td>Off by default; opt-in during setup or via <code>tona update</code></td>
+        </tr>
+        <tr>
+          <td>Visual C++ Redistributable (Windows only, if <code>vcomp140.dll</code> is missing)</td>
+          <td>Microsoft download servers (HTTPS)</td>
+          <td>Standard HTTPS installer download; Microsoft Authenticode signature is verified before running</td>
+          <td>Only after user confirmation</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>Mobile apps (iOS, iPadOS, and Android)</h2>
+    <p>The official tona companion apps collect no telemetry, analytics, crash reports, advertising identifiers, or usage statistics, include zero third-party tracking SDKs, and never contact developer-operated or third-party cloud servers.</p>
+    <ul>
+      <li><strong>Direct connection to your own server:</strong> Chats, notes, documents, todos, and voice recordings are sent only to the self-hosted <code>tona-app</code> instance you pair over your local Wi-Fi network (LAN) or your own VPN/HTTPS endpoint. Public hosts require HTTPS.</li>
+      <li><strong>On-device credentials and offline cache:</strong> Session cookies and server URLs are stored locally in the iOS Keychain (<code>kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly</code>) or Android Keystore (AES-256-GCM), with Android cloud Auto Backup and device-to-device data extraction disabled (<code>android:allowBackup="false"</code>).</li>
+      <li><strong>Camera, microphone, biometrics, and local network:</strong> Camera access (QR pairing and document scanning), microphone access (16 kHz WAV voice dictation), Face ID / Touch ID / BiometricPrompt lock, and local network / Bonjour / NSD discovery (<code>_tona._tcp</code>) stay strictly on-device and run only when you trigger them. Temporary voice recordings are deleted after upload or cancellation.</li>
+      <li><strong>Offline demo mode:</strong> Selecting "Try offline demo" loads bundled sample data locally on your device and makes zero network requests.</li>
+      <li><strong>Deleting mobile data:</strong> Use <code>Settings -&gt; Sign out &amp; disconnect</code> (or <code>Sign out all devices</code>) inside the app to clear local credentials, or uninstall the app to remove all local caches.</li>
+    </ul>
+
+    <h2>Removing local desktop data</h2>
+    <p>Run <code>tona uninstall</code> to remove tona (you can choose whether to keep or delete downloaded models), or remove <code>~/.config/tona</code> and <code>~/.local/share/tona</code> directly.</p>
+
+    <h2>Contact</h2>
+    <p>Privacy questions: <a href="mailto:tobias@tobiasnawa.com">tobias@tobiasnawa.com</a>.</p>
+    <p class="meta">Source copy: <a href="https://github.com/tobias-nawa/tona/blob/main/PRIVACY.md">PRIVACY.md</a> · <a href="https://github.com/tobias-nawa/tona/blob/main/SECURITY.md">SECURITY.md</a></p>
+  </main>
+</body>
+</html>

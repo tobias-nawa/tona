@@ -36,10 +36,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.tona.mobile.R
 import dev.tona.mobile.data.CompatibilityState
+import dev.tona.mobile.sync.CachedNote
 import dev.tona.mobile.sync.SyncPhase
 import dev.tona.mobile.sync.SyncStatus
 import dev.tona.mobile.ui.TestTags
 import dev.tona.mobile.ui.theme.TonaTheme
+
+@Composable
+fun localizedTimestampLabel(raw: String): String = when (raw) {
+    "", CachedNote.LABEL_JUST_NOW -> stringResource(R.string.just_now)
+    CachedNote.LABEL_RECENT -> stringResource(R.string.recent_label)
+    CachedNote.LABEL_CURRENT -> stringResource(R.string.version_current)
+    else -> raw
+}
 
 @Composable
 fun <T> TonaSegmentedControl(
@@ -149,7 +158,10 @@ fun SyncStatusBanner(
     }
     val message = when (val phase = status.phase) {
         is SyncPhase.Syncing -> stringResource(R.string.sync_status_syncing)
-        is SyncPhase.Error -> stringResource(R.string.sync_error_prefix, phase.message)
+        is SyncPhase.Error -> {
+            val detail = phase.message.ifBlank { stringResource(R.string.sync_failed_default) }
+            stringResource(R.string.sync_error_prefix, detail)
+        }
         is SyncPhase.Offline -> if (status.totalPending > 0) {
             stringResource(R.string.sync_status_offline_pending, status.totalPending)
         } else {

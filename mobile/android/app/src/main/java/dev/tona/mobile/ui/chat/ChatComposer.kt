@@ -136,6 +136,8 @@ internal fun ChatComposer(
 @Composable
 internal fun AttachBottomSheetContent(
     onScanDoc: () -> Unit,
+    onPickFile: () -> Unit,
+    onPickPhoto: () -> Unit,
     onBrowseFiles: () -> Unit,
 ) {
     val colors = TonaTheme.colors
@@ -154,6 +156,10 @@ internal fun AttachBottomSheetContent(
         )
         HorizontalDivider(color = colors.lineSubtle)
         AttachSheetRow(label = stringResource(R.string.attach_scan), onClick = onScanDoc)
+        HorizontalDivider(color = colors.lineSubtle)
+        AttachSheetRow(label = stringResource(R.string.attach_pick_file), onClick = onPickFile)
+        HorizontalDivider(color = colors.lineSubtle)
+        AttachSheetRow(label = stringResource(R.string.attach_pick_photo), onClick = onPickPhoto)
         HorizontalDivider(color = colors.lineSubtle)
         AttachSheetRow(label = stringResource(R.string.attach_browse), onClick = onBrowseFiles)
         Spacer(Modifier.height(20.dp))

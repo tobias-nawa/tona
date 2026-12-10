@@ -1,25 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Copyright the Tona contributors. -->
 <!-- SPDX-License-Identifier: MIT -->
-<!-- Canonical 20x10 Ocean-Blue Tuna pixel mark centered inside adaptive safe zone -->
+<!-- Canonical 20x10 Ocean-Blue Tuna pixel mark centered inside the 66dp circular adaptive safe zone. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
-    android:viewportWidth="50"
-    android:viewportHeight="50">
-    <path
-        android:fillColor="#38BDF8"
-        android:pathData="M22,15h4v2h-4z M6,17h2v2h-2z M20,17h4v2h-4z M8,19h4v2h-4z M16,19h2v2h-2z M20,19h10v2h-10z M10,21h4v2h-4z M16,21h20v2h-20z M12,23h26v2h-26z" />
-    <path
-        android:fillColor="#22A6B3"
-        android:pathData="M24,17h2v2h-2z M30,19h2v2h-2z M38,23h2v2h-2z M12,25h26v2h-26z M40,25h2v2h-2z M10,27h4v2h-4z M42,27h2v2h-2z M8,29h4v2h-4z M6,31h2v2h-2z M22,31h4v2h-4z M24,33h2v2h-2z" />
-    <path
-        android:fillColor="#177B88"
-        android:pathData="M16,27h8v2h-8z M18,29h6v2h-6z" />
-    <path
-        android:fillColor="#F4FBFF"
-        android:pathData="M24,27h18v2h-18z M24,29h16v2h-16z M28,31h8v2h-8z" />
-    <path
-        android:fillColor="#0C1829"
-        android:pathData="M38,25h2v2h-2z" />
+    android:viewportWidth="70"
+    android:viewportHeight="70">
+    <group
+        android:translateX="10"
+        android:translateY="10">
+        <path
+            android:fillColor="#38BDF8"
+            android:pathData="M22,15h4v2h-4z M6,17h2v2h-2z M20,17h4v2h-4z M8,19h4v2h-4z M16,19h2v2h-2z M20,19h10v2h-10z M10,21h4v2h-4z M16,21h20v2h-20z M12,23h26v2h-26z" />
+        <path
+            android:fillColor="#22A6B3"
+            android:pathData="M24,17h2v2h-2z M30,19h2v2h-2z M38,23h2v2h-2z M12,25h26v2h-26z M40,25h2v2h-2z M10,27h4v2h-4z M42,27h2v2h-2z M8,29h4v2h-4z M6,31h2v2h-2z M22,31h4v2h-4z M24,33h2v2h-2z" />
+        <path
+            android:fillColor="#177B88"
+            android:pathData="M16,27h8v2h-8z M18,29h6v2h-6z" />
+        <path
+            android:fillColor="#F4FBFF"
+            android:pathData="M24,27h18v2h-18z M24,29h16v2h-16z M28,31h8v2h-8z" />
+        <path
+            android:fillColor="#0C1829"
+            android:pathData="M38,25h2v2h-2z" />
+    </group>
 </vector>

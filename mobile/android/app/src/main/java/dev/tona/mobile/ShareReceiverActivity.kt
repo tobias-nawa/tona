@@ -60,7 +60,10 @@ import dev.tona.mobile.sync.UuidV7
 import dev.tona.mobile.ui.components.TonaAppIconTile
 import dev.tona.mobile.ui.theme.TonaAppTheme
 import dev.tona.mobile.ui.theme.TonaTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class ShareReceiverActivity : AppCompatActivity() {
     private val unlockedState = mutableStateOf(true)
@@ -72,11 +75,17 @@ class ShareReceiverActivity : AppCompatActivity() {
         val store = SessionStore(this)
         val offlineStore = OfflineWorkspaceStore(this)
         val session = store.loadSession()
-        val items = extractSharedItems(intent)
         val requireBiometric = store.isBiometricEnabled()
-        unlockedState.value = !requireBiometric
+        unlockedState.value = savedInstanceState?.getBoolean(KEY_UNLOCKED, !requireBiometric) ?: !requireBiometric
 
         setContent {
+            var loadingItems by remember { mutableStateOf(true) }
+            var items by remember { mutableStateOf<List<PendingShareItem>>(emptyList()) }
+            LaunchedEffect(intent) {
+                loadingItems = true
+                items = withContext(Dispatchers.IO) { extractSharedItems(intent) }
+                loadingItems = false
+            }
             TonaAppTheme(themeMode = store.loadTheme(), language = store.loadLanguage()) {
                 if (!unlockedState.value) {
                     ShareBiometricGate(
@@ -86,14 +95,22 @@ class ShareReceiverActivity : AppCompatActivity() {
                     )
                 } else {
                     ShareUploadScreen(
+                        loadingItems = loadingItems,
                         items = items,
                         session = session,
-                        onQueueOffline = { pending -> queueItemsOffline(offlineStore, pending) },
+                        onQueueOffline = { pending ->
+                            withContext(Dispatchers.IO) { queueItemsOffline(offlineStore, pending) }
+                        },
                         onClose = ::finish,
                     )
                 }
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(KEY_UNLOCKED, unlockedState.value)
     }
 
     private fun promptBiometricUnlock() {
@@ -208,6 +225,10 @@ class ShareReceiverActivity : AppCompatActivity() {
                 if (c.moveToFirst()) c.getString(0) else null
             }
         }.getOrNull()
+
+    companion object {
+        private const val KEY_UNLOCKED = "share_biometric_unlocked"
+    }
 }
 
 @Composable
@@ -219,7 +240,12 @@ private fun ShareBiometricGate(
     val colors = TonaTheme.colors
     LaunchedEffect(Unit) { onUnlock() }
     Column(
-        modifier = Modifier.fillMaxSize().background(colors.sheet).padding(24.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.sheet)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -248,14 +274,16 @@ private fun ShareBiometricGate(
 
 @Composable
 private fun ShareUploadScreen(
+    loadingItems: Boolean,
     items: List<PendingShareItem>,
     session: StoredSession?,
-    onQueueOffline: (List<PendingShareItem>) -> Unit,
+    onQueueOffline: suspend (List<PendingShareItem>) -> Unit,
     onClose: () -> Unit,
 ) {
     val colors = TonaTheme.colors
     val scope = rememberCoroutineScope()
     var uploading by remember { mutableStateOf(false) }
+    var closing by remember { mutableStateOf(false) }
     var statusText by remember { mutableStateOf<String?>(null) }
     val queuedMsg = stringResource(R.string.share_queued_offline)
 
@@ -271,26 +299,32 @@ private fun ShareUploadScreen(
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            ShareHeaderRow(items)
+            ShareHeaderRow(loadingItems = loadingItems, items = items)
             ShareDestinationCard(
                 serverName = session?.serverName ?: stringResource(R.string.connected_demo),
                 serverUrl = session?.baseUrl,
             )
+            if (!loadingItems && items.isEmpty()) {
+                Text(stringResource(R.string.share_no_supported_files), color = colors.danger, fontSize = 13.sp)
+            }
             statusText?.let { Text(it, color = colors.accent, fontSize = 13.sp) }
             ShareActionButtons(
-                uploading = uploading,
-                enabled = items.isNotEmpty(),
+                uploading = uploading || loadingItems,
+                enabled = !loadingItems && !closing && items.isNotEmpty(),
                 onCancel = onClose,
                 onSave = {
                     val baseUrl = session?.baseUrl
-                    if (baseUrl.isNullOrBlank()) {
-                        onQueueOffline(items)
-                        statusText = queuedMsg
-                        onClose()
-                    } else {
-                        uploading = true
-                        statusText = null
-                        scope.launch {
+                    uploading = true
+                    statusText = null
+                    scope.launch {
+                        if (baseUrl.isNullOrBlank()) {
+                            onQueueOffline(items)
+                            uploading = false
+                            closing = true
+                            statusText = queuedMsg
+                            delay(1_200L)
+                            onClose()
+                        } else {
                             val client = TonaClient(
                                 baseUrl = baseUrl,
                                 cookieHeader = session.cookieHeader,
@@ -299,9 +333,13 @@ private fun ShareUploadScreen(
                             )
                             val res = runCatching { items.forEach { client.uploadDocument(it.filename, it.bytes) } }
                             uploading = false
-                            res.onSuccess { onClose() }.onFailure {
+                            res.onSuccess {
+                                onClose()
+                            }.onFailure {
                                 onQueueOffline(items)
+                                closing = true
                                 statusText = queuedMsg
+                                delay(1_200L)
                                 onClose()
                             }
                         }
@@ -314,16 +352,16 @@ private fun ShareUploadScreen(
 }
 
 @Composable
-private fun ShareHeaderRow(items: List<PendingShareItem>) {
+private fun ShareHeaderRow(loadingItems: Boolean, items: List<PendingShareItem>) {
     val colors = TonaTheme.colors
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         TonaAppIconTile(tileSize = 44.dp)
         Column(modifier = Modifier.weight(1f)) {
             Text(stringResource(R.string.share_filing_title), color = colors.ink, fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold)
-            val summary = if (items.size == 1) {
-                stringResource(R.string.share_single_file_summary, items.first().filename, (items.first().sizeBytes / 1024).coerceAtLeast(1))
-            } else {
-                stringResource(R.string.share_files_count, items.size)
+            val summary = when {
+                loadingItems -> stringResource(R.string.share_loading_items)
+                items.size == 1 -> stringResource(R.string.share_single_file_summary, items.first().filename, (items.first().sizeBytes / 1024).coerceAtLeast(1))
+                else -> stringResource(R.string.share_files_count, items.size)
             }
             Text(summary, color = colors.muted, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
         }

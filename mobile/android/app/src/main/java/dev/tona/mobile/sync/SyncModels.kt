@@ -125,13 +125,13 @@ data class CachedNote(
 ) {
     fun toNoteItem(pendingSync: Boolean = false): NoteItem {
         val resolvedVersions = versions.ifEmpty {
-            listOf(CachedNoteVersion(id = "current", label = "Current", body = content))
+            listOf(CachedNoteVersion(id = "current", label = LABEL_CURRENT, body = content))
         }.map { NoteVersion(it.id, it.label, it.body) }
         return NoteItem(
             id = id,
             path = path,
             title = title,
-            updated = updatedLabel.ifBlank { "Recent" },
+            updated = updatedLabel.ifBlank { LABEL_RECENT },
             rev = rev,
             versions = resolvedVersions,
             pendingSync = pendingSync,
@@ -139,6 +139,10 @@ data class CachedNote(
     }
 
     companion object {
+        const val LABEL_JUST_NOW = "@just_now"
+        const val LABEL_RECENT = "@recent"
+        const val LABEL_CURRENT = "@current"
+
         fun fromNoteItem(item: NoteItem, updatedAt: Long = System.currentTimeMillis()): CachedNote = CachedNote(
             id = item.id,
             path = item.path,

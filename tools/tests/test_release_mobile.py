@@ -78,6 +78,9 @@ def test_mobile_ios_job_uses_cloud_signing_and_cleans_up_key() -> None:
     ios_job = _extract_job("release-ios")
     assert "runs-on: macos-15" in ios_job
     assert "    environment: mobile-release\n" in ios_job
+    assert "xcode-select" in ios_job
+    assert "-ge 26" in ios_job
+    assert "-lt 26" in ios_job
     assert "swift test" in ios_job
     for secret in IOS_SECRETS:
         assert f"secrets.{secret}" in ios_job
@@ -105,6 +108,10 @@ def test_mobile_android_job_builds_signs_attests_and_uploads_via_oidc() -> None:
     assert "./gradlew testDebugUnitTest --no-daemon" in android_job
     assert "./gradlew bundleRelease --no-daemon" in android_job
     assert "./gradlew assembleRelease --no-daemon" in android_job
+    assert "platforms;android-36" in android_job
+    assert "build-tools;36.0.0" in android_job
+    assert 'zipalign" -c -P 16 -v 4' in android_job
+    assert "MIN_ALIGN = 16384" in android_job
     for secret in ANDROID_KEYSTORE_SECRETS + PLAY_OIDC_SECRETS:
         assert f"secrets.{secret}" in android_job
     assert "jarsigner -verify" in android_job

@@ -44,6 +44,7 @@ import dev.tona.mobile.data.SearchHitItem
 import dev.tona.mobile.data.TonaAppViewModel
 import dev.tona.mobile.data.TonaUiState
 import dev.tona.mobile.ui.TestTags
+import dev.tona.mobile.ui.components.localizedTimestampLabel
 import dev.tona.mobile.ui.theme.TonaTheme
 
 @Composable
@@ -149,7 +150,7 @@ private fun RecentNotesList(
                         Text(snippet, color = colors.muted, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                Text(note.updated, color = colors.faint, fontSize = 12.sp)
+                Text(localizedTimestampLabel(note.updated), color = colors.faint, fontSize = 12.sp)
             }
             HorizontalDivider(color = colors.lineSubtle)
         }

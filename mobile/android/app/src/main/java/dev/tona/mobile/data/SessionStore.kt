@@ -173,7 +173,7 @@ class SessionStore internal constructor(
             val deviceToken = obj.optionalString(KEY_DEVICE_TOKEN)?.takeIf { it.isNotBlank() }
             if (cookie.isBlank() && deviceToken == null) return null
             val deviceId = obj.optionalString(KEY_DEVICE_ID)?.takeIf { it.isNotBlank() }
-            val name = obj.optionalString(KEY_SERVER_NAME).orEmpty().ifBlank { "Local Server" }
+            val name = obj.optionalString(KEY_SERVER_NAME).orEmpty().ifBlank { "tona" }
             val transport = obj.optionalString(KEY_TRANSPORT).orEmpty().ifBlank {
                 if (baseUrl.startsWith("https://")) "HTTPS" else "LAN"
             }

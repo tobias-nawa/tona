@@ -2,8 +2,5 @@
 <!-- Copyright the Tona contributors. -->
 <!-- SPDX-License-Identifier: MIT -->
 <resources>
-    <style name="Theme.Tona" parent="Theme.AppCompat.DayNight.NoActionBar">
-        <item name="android:statusBarColor">@android:color/transparent</item>
-        <item name="android:navigationBarColor">@android:color/transparent</item>
-    </style>
+    <style name="Theme.Tona" parent="Theme.AppCompat.DayNight.NoActionBar" />
 </resources>

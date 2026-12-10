@@ -41,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,10 +64,12 @@ import dev.tona.mobile.data.TonaAppViewModel
 import dev.tona.mobile.ui.TestTags
 import dev.tona.mobile.ui.components.HostOnlyDisabledNotice
 import dev.tona.mobile.ui.theme.TonaTheme
+import java.time.LocalDate
 
 @Composable
 fun TodoDetailScreen(
     item: TodoItem,
+    availableLists: List<String> = emptyList(),
     showBack: Boolean,
     hostOnlyDisabled: Boolean,
     viewModel: TonaAppViewModel,
@@ -74,7 +77,7 @@ fun TodoDetailScreen(
     modifier: Modifier = Modifier,
 ) {
     val colors = TonaTheme.colors
-    var askText by remember { mutableStateOf("") }
+    var askText by rememberSaveable(item.id) { mutableStateOf("") }
 
     Column(modifier = modifier.fillMaxSize().background(colors.sheet)) {
         TodoDetailTopBar(
@@ -97,7 +100,7 @@ fun TodoDetailScreen(
                 cursorBrush = SolidColor(colors.accent),
                 modifier = Modifier.fillMaxWidth(),
             )
-            TodoPropertyStrip(item = item, onUpdate = viewModel::updateTodo)
+            TodoPropertyStrip(item = item, availableLists = availableLists, onUpdate = viewModel::updateTodo)
             HorizontalDivider(color = colors.lineSubtle)
             TodoSourceCard(item = item, onJumpSource = onJumpSource)
             TodoStepsSection(item = item, onUpdate = viewModel::updateTodo)
@@ -155,19 +158,46 @@ private fun TodoDetailTopBar(
 }
 
 @Composable
-private fun TodoPropertyStrip(item: TodoItem, onUpdate: (TodoItem) -> Unit) {
-    val dueOptions = listOf("Today", "Apr 14", "Apr 16", "Apr 21")
-    val listOptions = listOf("Finance / Tax", "Workshop", "Cloud / AWS", "Cloud / Ops")
+private fun TodoPropertyStrip(
+    item: TodoItem,
+    availableLists: List<String>,
+    onUpdate: (TodoItem) -> Unit,
+) {
+    val today = remember { LocalDate.now() }
+    val todayIso = today.toString()
+    val tomorrowIso = today.plusDays(1).toString()
+    val inThreeDaysIso = today.plusDays(3).toString()
+    val nextWeekIso = today.plusDays(7).toString()
+    val todayLabel = stringResource(R.string.today)
+    val tomorrowLabel = stringResource(R.string.tomorrow)
+    val inThreeLabel = stringResource(R.string.in_three_days)
+    val nextWeekLabel = stringResource(R.string.next_week)
+    val noDueLabel = stringResource(R.string.no_due_date)
+    val dueOptions = listOf(
+        "$todayLabel ($todayIso)" to (todayIso to "today"),
+        "$tomorrowLabel ($tomorrowIso)" to (tomorrowIso to "upcoming"),
+        "$inThreeLabel ($inThreeDaysIso)" to (inThreeDaysIso to "upcoming"),
+        "$nextWeekLabel ($nextWeekIso)" to (nextWeekIso to "upcoming"),
+        noDueLabel to ("" to "upcoming"),
+    )
+    val defaultList = stringResource(R.string.todo_list_general)
+    val listOptions = remember(availableLists, item.listName, defaultList) {
+        (listOf(defaultList, item.listName) + availableLists).filter { it.isNotBlank() }.distinct()
+    }
+    val dueDisplay = item.due.ifBlank { noDueLabel }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         PropertyChipMenu(
             icon = Icons.Outlined.CalendarToday,
-            label = "${stringResource(R.string.due)}: ${item.due}",
-            options = dueOptions,
-            onSelect = { onUpdate(item.copy(due = it)) },
+            label = "${stringResource(R.string.due)}: $dueDisplay",
+            options = dueOptions.map { it.first },
+            onSelect = { selected ->
+                val target = dueOptions.firstOrNull { it.first == selected }?.second ?: return@PropertyChipMenu
+                onUpdate(item.copy(due = target.first, bucket = target.second))
+            },
         )
         PropertyChipMenu(
             icon = Icons.Outlined.Folder,
-            label = item.listName,
+            label = item.listName.ifBlank { defaultList },
             options = listOptions,
             onSelect = { onUpdate(item.copy(listName = it)) },
         )
@@ -232,7 +262,7 @@ private fun TodoSourceCard(item: TodoItem, onJumpSource: (String, String) -> Uni
 @Composable
 private fun TodoStepsSection(item: TodoItem, onUpdate: (TodoItem) -> Unit) {
     val colors = TonaTheme.colors
-    var newStep by remember { mutableStateOf("") }
+    var newStep by rememberSaveable(item.id) { mutableStateOf("") }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(stringResource(R.string.steps_label), color = colors.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)

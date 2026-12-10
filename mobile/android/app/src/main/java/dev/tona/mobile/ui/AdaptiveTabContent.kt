@@ -70,6 +70,8 @@ private fun ChatTabPane(
         onOpenDocument = viewModel::openDocument,
         onOpenVoiceSheet = callbacks.onOpenVoiceSheet,
         onOpenDocScanner = callbacks.onOpenDocScanner,
+        onAttachFile = viewModel::uploadCapturedDocument,
+        onAttachError = viewModel::showBanner,
         onBrowseFiles = { viewModel.selectTab(MainTab.DOCS) },
     )
     Row(modifier = modifier.fillMaxSize()) {
@@ -95,6 +97,7 @@ private fun TodosTabPane(
 ) {
     val colors = TonaTheme.colors
     val detail = state.activeTodo
+    val availableLists = state.todos.map { it.listName }.filter { it.isNotBlank() }.distinct()
     val onJumpSource: (String, String) -> Unit = { type, id ->
         if (type == "doc") viewModel.openDocument(id) else viewModel.openNote(id)
     }
@@ -105,6 +108,7 @@ private fun TodosTabPane(
                 VerticalDivider(color = colors.line)
                 TodoDetailScreen(
                     item = detail,
+                    availableLists = availableLists,
                     showBack = false,
                     hostOnlyDisabled = state.hostOnlyActionsDisabled,
                     viewModel = viewModel,
@@ -116,6 +120,7 @@ private fun TodosTabPane(
     } else if (detail != null) {
         TodoDetailScreen(
             item = detail,
+            availableLists = availableLists,
             showBack = true,
             hostOnlyDisabled = state.hostOnlyActionsDisabled,
             viewModel = viewModel,

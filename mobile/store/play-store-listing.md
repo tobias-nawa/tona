@@ -8,12 +8,12 @@ Release procedure: [docs/maintain/mobile-stores.md](../../docs/maintain/mobile-s
 
 | Field | Limit | Value |
 |---|---|---|
-| App name / Title | 30 chars | `tona - Local AI Companion` (25 chars; F-Droid `title.txt` uses `tona`) |
+| App name / Title | 30 chars | `tona - Local AI Companion` (25 chars; synced with `fastlane/metadata/android/en-US/title.txt`) |
 | Category | - | Productivity |
 | Free or paid | - | Free (no in-app purchases, no ads) |
 | Website / Source | - | `https://github.com/tobias-nawa/tona` |
 | Support URL | - | `https://github.com/tobias-nawa/tona/issues` |
-| Privacy Policy URL | - | `https://github.com/tobias-nawa/tona/blob/main/PRIVACY.md` |
+| Privacy Policy URL | - | `https://github.com/tobias-nawa/tona/blob/main/PRIVACY.md` (optional GitHub Pages mirror: `https://tobias-nawa.github.io/tona/privacy.html` from [docs/privacy.html](../../docs/privacy.html)) |
 | Developer contact email | - | Use the maintainer contact address published in [PRIVACY.md](../../PRIVACY.md) |
 
 ### Short description (77 / 80 chars)
@@ -49,7 +49,7 @@ Built with open-source libraries only: zero Google Play Services, zero Firebase,
 
 ### German localization (`de-DE`)
 
-German store metadata is tracked directly in `mobile/android/fastlane/metadata/android/de-DE/` (`title.txt`, `short_description.txt`, `full_description.txt`) for both F-Droid and Google Play Console upload.
+German store metadata is tracked in `mobile/android/fastlane/metadata/android/de-DE/` (`title.txt`, `short_description.txt`, `full_description.txt`, `changelogs/1.txt`) alongside `en-US/` for both F-Droid and Google Play Console upload.
 
 ## Google Play Data Safety answers
 

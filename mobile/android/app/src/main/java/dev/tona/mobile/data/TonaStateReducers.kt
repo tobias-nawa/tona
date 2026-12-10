@@ -3,6 +3,8 @@
 
 package dev.tona.mobile.data
 
+import dev.tona.mobile.sync.CachedNote
+
 internal object TonaStateReducers {
     fun appendDemoReply(state: TonaUiState, prompt: String, idStamp: String): TonaUiState {
         val userMsg = ChatMessage(id = "u-$idStamp", role = "user", text = prompt)
@@ -13,7 +15,7 @@ internal object TonaStateReducers {
                 id = "c-$idStamp",
                 title = prompt.take(36),
                 group = "today",
-                updated = "Just now",
+                updated = CachedNote.LABEL_JUST_NOW,
                 messages = listOf(userMsg, replyMsg),
                 widgets = emptyList(),
             )
@@ -108,7 +110,7 @@ internal object TonaStateReducers {
                 val versions = note.versions.mapIndexed { idx, v ->
                     if (idx == versionIndex) v.copy(body = body) else v
                 }
-                note.copy(versions = versions, updated = "Just now")
+                note.copy(versions = versions, updated = CachedNote.LABEL_JUST_NOW)
             }
         },
     )

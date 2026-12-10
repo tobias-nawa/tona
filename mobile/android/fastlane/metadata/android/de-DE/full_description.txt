@@ -1,5 +1,18 @@
 tona ist der quelloffene Android-Begleiter für deinen lokalen tona-Server.
 
-Verbinde dich per kurzlebigem QR-Code über dein Heimnetz oder einen privaten HTTPS-Tunnel. Chatte mit deinen lokalen Modellen, nutze Diagramme und den Rechner im Canvas, diktiere Sprachnachrichten direkt per LAN-HTTP, scanne Belege mit CameraX, teile PDFs aus anderen Apps direkt in deine Dokumente, verwalte Aufgaben und durchsuche versionierte Notizen.
+Betreibe KI-Modelle auf deinem eigenen Rechner und greife per WLAN oder privatem HTTPS-Tunnel von Smartphone oder Tablet auf deinen Arbeitsbereich zu. Alle Daten bleiben auf deiner eigenen Hardware, ohne Cloud-Konten, Abos oder Tracking.
 
-Vollständig mit freien Open-Source-Bibliotheken gebaut (keine Google Play Services, kein Firebase, kein Tracking). Enthält einen Offline-Demomodus zum Ausprobieren vor der Serverkopplung.
+Funktionen
+- Lokaler KI-Chat: Antworte im Stream aus deinen lokalen Modellen mit direkten Quellenangaben zu Dokumenten und Notizen.
+- Canvas-Widgets: Zeige Diagramme und einen interaktiven Rechner direkt neben dem Chat.
+- Dokumentenerfassung und Teilen-Menü: Scanne Belege und Dokumente mit CameraX oder teile PDFs und Bilder aus anderen Apps direkt in dein lokales Dokumentenarchiv.
+- Spracheingabe: Nimm 16-kHz-WAV-Audio nativ auf und transkribiere es über LAN-HTTP oder HTTPS auf deinem lokalen Server.
+- Versionierte Markdown-Notizen: Lies, bearbeite und durchsuche frühere Versionen deiner Notizen.
+- Aufgaben mit Offline-Sync: Erstelle, erledige und sortiere Aufgaben offline; ausstehende Änderungen werden bei Verbindung synchronisiert.
+- Adaptive Smartphone- und Tablet-Oberfläche: Material-3-Navigation auf Smartphones und geteilte Ansichten auf Tablets, auf Englisch und Deutsch.
+
+Ohne Server ausprobieren
+Tippe auf dem Startbildschirm auf "Offline-Demo testen", um alle Funktionen mit lokalen Beispieldaten zu prüfen.
+
+100% Open Source
+Ausschließlich mit freien Bibliotheken gebaut: keine Google Play Services, kein Firebase, kein ML Kit und keine Analyse-SDKs.

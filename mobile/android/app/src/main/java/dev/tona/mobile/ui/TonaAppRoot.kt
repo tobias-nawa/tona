@@ -15,7 +15,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Chat
@@ -49,6 +51,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -106,10 +109,10 @@ private fun AppContentRouter(
     viewModel: TonaAppViewModel,
     isTablet: Boolean,
 ) {
-    var showQrScanner by remember { mutableStateOf(false) }
-    var showDocScanner by remember { mutableStateOf(false) }
-    var showVoiceSheet by remember { mutableStateOf(false) }
-    var showDocZoom by remember { mutableStateOf(false) }
+    var showQrScanner by rememberSaveable { mutableStateOf(false) }
+    var showDocScanner by rememberSaveable { mutableStateOf(false) }
+    var showVoiceSheet by rememberSaveable { mutableStateOf(false) }
+    var showDocZoom by rememberSaveable { mutableStateOf(false) }
 
     BackHandler(enabled = showQrScanner || showDocScanner || showDocZoom || showVoiceSheet) {
         when {
@@ -206,6 +209,7 @@ private fun AdaptiveMainShell(
 
     ModalNavigationDrawer(
         drawerState = drawerState,
+        gesturesEnabled = state.activeTab == MainTab.CHAT,
         drawerContent = {
             ChatsDrawerContent(
                 chats = state.chats,
@@ -330,7 +334,12 @@ private fun BiometricLockScreen(errorText: String?, onUnlock: () -> Unit) {
     val colors = TonaTheme.colors
     LaunchedEffect(Unit) { onUnlock() }
     Column(
-        modifier = Modifier.fillMaxSize().background(colors.sheet).padding(24.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.sheet)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {

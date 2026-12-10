@@ -32,7 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +50,7 @@ import dev.tona.mobile.data.NoteItem
 import dev.tona.mobile.data.TonaAppViewModel
 import dev.tona.mobile.ui.TestTags
 import dev.tona.mobile.ui.components.MarkdownBody
+import dev.tona.mobile.ui.components.localizedTimestampLabel
 import dev.tona.mobile.ui.theme.TonaTheme
 import kotlin.math.roundToInt
 
@@ -61,15 +62,15 @@ fun NoteDetailScreen(
     modifier: Modifier = Modifier,
 ) {
     val colors = TonaTheme.colors
-    var showHistory by remember(note.id) { mutableStateOf(false) }
-    var editing by remember(note.id) { mutableStateOf(false) }
+    var showHistory by rememberSaveable(note.id) { mutableStateOf(false) }
+    var editing by rememberSaveable(note.id) { mutableStateOf(false) }
     val maxIdx = (note.versions.size - 1).coerceAtLeast(0)
-    var versionIdx by remember(note.id, note.versions.size) { mutableIntStateOf(maxIdx) }
+    var versionIdx by rememberSaveable(note.id, note.versions.size) { mutableIntStateOf(maxIdx) }
     val currentVersion = note.versions.getOrNull(versionIdx.coerceIn(0, maxIdx))
-    var draftBody by remember(note.id, versionIdx, currentVersion?.body) {
+    var draftBody by rememberSaveable(note.id, versionIdx, currentVersion?.body) {
         mutableStateOf(currentVersion?.body.orEmpty())
     }
-    var editBaselineBody by remember(note.id) { mutableStateOf("") }
+    var editBaselineBody by rememberSaveable(note.id) { mutableStateOf("") }
     LaunchedEffect(currentVersion?.body) {
         if (!editing) draftBody = currentVersion?.body.orEmpty()
     }
@@ -96,7 +97,7 @@ fun NoteDetailScreen(
         HorizontalDivider(color = colors.lineSubtle)
         if (showHistory && note.versions.size > 1) {
             NoteVersionBar(
-                label = currentVersion?.label.orEmpty(),
+                label = localizedTimestampLabel(currentVersion?.label.orEmpty()),
                 versionIdx = versionIdx,
                 maxIdx = maxIdx,
                 onSelect = { versionIdx = it },

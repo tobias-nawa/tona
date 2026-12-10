@@ -4,7 +4,10 @@
 package dev.tona.mobile.ui.chat
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -44,17 +47,25 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.tona.mobile.R
 import dev.tona.mobile.data.VoiceRecorder
+import dev.tona.mobile.ui.TestTags
 import dev.tona.mobile.ui.theme.TonaTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun VoiceDictationSheetContent(
@@ -64,15 +75,62 @@ fun VoiceDictationSheetContent(
     onCancel: () -> Unit,
 ) {
     val colors = TonaTheme.colors
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val recorder = remember { VoiceRecorder() }
     var elapsedSeconds by remember { mutableIntStateOf(0) }
     var transcribing by remember { mutableStateOf(false) }
+    var recorderStarted by remember { mutableStateOf(offlineDemo) }
     var errorText by remember { mutableStateOf<String?>(null) }
     val bars = remember { mutableStateListOf<Float>().apply { repeat(24) { add(0.25f) } } }
+    val micUnavailableMsg = stringResource(R.string.voice_mic_unavailable)
 
-    VoicePermissionAndCapture(offlineDemo, recorder, bars)
+    var hasPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED,
+        )
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        hasPermission = it
+    }
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasPermission = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                    PackageManager.PERMISSION_GRANTED
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     LaunchedEffect(offlineDemo) {
+        if (!offlineDemo && !hasPermission) {
+            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+    LaunchedEffect(hasPermission, offlineDemo) {
+        if (!offlineDemo && hasPermission) {
+            val started = recorder.start { amp ->
+                scope.launch {
+                    if (bars.isNotEmpty()) bars.removeAt(0)
+                    bars.add(amp.coerceIn(0.12f, 1f))
+                }
+            }
+            recorderStarted = started
+            if (!started) {
+                errorText = micUnavailableMsg
+            } else {
+                errorText = null
+            }
+        } else if (!offlineDemo) {
+            recorderStarted = false
+        }
+    }
+    val canCapture = offlineDemo || (hasPermission && recorderStarted)
+    LaunchedEffect(offlineDemo, canCapture, transcribing) {
+        if (!canCapture || transcribing) return@LaunchedEffect
         while (true) {
             delay(1000)
             elapsedSeconds += 1
@@ -89,7 +147,22 @@ fun VoiceDictationSheetContent(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         VoiceSheetHeader(elapsedSeconds)
-        VoiceWaveformBox(bars)
+        if (!offlineDemo && !hasPermission) {
+            VoicePermissionDeniedCard(
+                onGrant = { permissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },
+                onOpenSettings = {
+                    runCatching {
+                        val intent = Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.fromParts("package", context.packageName, null),
+                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        context.startActivity(intent)
+                    }
+                },
+            )
+        } else {
+            VoiceWaveformBox(bars)
+        }
         if (offlineDemo) {
             Text(
                 text = "\"${stringResource(R.string.voice_sample_transcript)}\"",
@@ -104,12 +177,17 @@ fun VoiceDictationSheetContent(
         val failedMsg = stringResource(R.string.voice_failed)
         VoiceActionButtons(
             transcribing = transcribing,
+            sendEnabled = canCapture,
             onCancel = { recorder.cancel(); onCancel() },
             onSend = {
                 transcribing = true
                 errorText = null
                 scope.launch {
-                    val wav = if (offlineDemo) ByteArray(0) else recorder.stopAndBuildWav()
+                    val wav = if (offlineDemo) {
+                        ByteArray(0)
+                    } else {
+                        withContext(Dispatchers.IO) { recorder.stopAndBuildWav() }
+                    }
                     val res = onTranscribe(wav)
                     transcribing = false
                     res.onSuccess { txt ->
@@ -123,31 +201,40 @@ fun VoiceDictationSheetContent(
 }
 
 @Composable
-private fun VoicePermissionAndCapture(
-    offlineDemo: Boolean,
-    recorder: VoiceRecorder,
-    bars: MutableList<Float>,
+private fun VoicePermissionDeniedCard(
+    onGrant: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var hasPermission by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-                PackageManager.PERMISSION_GRANTED,
+    val colors = TonaTheme.colors
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.subpane)
+            .padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.mic_permission_needed),
+            color = colors.inkBody,
+            fontSize = 13.5.sp,
+            textAlign = TextAlign.Center,
         )
-    }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        hasPermission = it
-    }
-    LaunchedEffect(hasPermission, offlineDemo) {
-        if (!offlineDemo && !hasPermission) {
-            launcher.launch(Manifest.permission.RECORD_AUDIO)
-        } else if (!offlineDemo && hasPermission) {
-            recorder.start { amp ->
-                scope.launch {
-                    if (bars.isNotEmpty()) bars.removeAt(0)
-                    bars.add(amp.coerceIn(0.12f, 1f))
-                }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = onGrant,
+                modifier = Modifier.testTag(TestTags.VOICE_GRANT_PERMISSION),
+                shape = RoundedCornerShape(8.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = colors.cta, contentColor = colors.ctaInk),
+            ) {
+                Text(stringResource(R.string.grant_mic_permission), fontSize = 13.sp)
+            }
+            OutlinedButton(
+                onClick = onOpenSettings,
+                shape = RoundedCornerShape(8.dp),
+            ) {
+                Text(stringResource(R.string.open_app_settings), color = colors.ink, fontSize = 13.sp)
             }
         }
     }
@@ -213,6 +300,7 @@ private fun VoiceLanCaption() {
 @Composable
 private fun VoiceActionButtons(
     transcribing: Boolean,
+    sendEnabled: Boolean,
     onCancel: () -> Unit,
     onSend: () -> Unit,
 ) {
@@ -228,10 +316,10 @@ private fun VoiceActionButtons(
         }
         Button(
             onClick = onSend,
-            modifier = Modifier.weight(1f).height(44.dp),
+            modifier = Modifier.weight(1f).height(44.dp).testTag(TestTags.VOICE_SEND_BUTTON),
             shape = RoundedCornerShape(8.dp),
             colors = ButtonDefaults.buttonColors(containerColor = colors.cta, contentColor = colors.ctaInk),
-            enabled = !transcribing,
+            enabled = !transcribing && sendEnabled,
         ) {
             if (transcribing) {
                 CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.ctaInk)

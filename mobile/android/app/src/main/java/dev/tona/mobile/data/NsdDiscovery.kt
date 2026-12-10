@@ -23,10 +23,12 @@ object NsdDiscovery {
             return@callbackFlow
         }
         val executor = Executors.newSingleThreadExecutor()
+        val foundLock = Any()
         val found = LinkedHashMap<String, DiscoveredServer>()
 
         fun emitCurrent() {
-            trySend(found.values.toList())
+            val snapshot = synchronized(foundLock) { found.values.toList() }
+            trySend(snapshot)
         }
 
         val listener = object : NsdManager.DiscoveryListener {
@@ -35,13 +37,17 @@ object NsdDiscovery {
             override fun onServiceFound(serviceInfo: NsdServiceInfo) {
                 if (!serviceInfo.serviceType.contains("_tona")) return
                 resolveService(nsdManager, serviceInfo, executor) { server ->
-                    found[server.hostLabel] = server
+                    synchronized(foundLock) {
+                        found[server.hostLabel] = server
+                    }
                     emitCurrent()
                 }
             }
 
             override fun onServiceLost(serviceInfo: NsdServiceInfo) {
-                found.values.removeAll { it.name == serviceInfo.serviceName }
+                synchronized(foundLock) {
+                    found.values.removeAll { it.name == serviceInfo.serviceName }
+                }
                 emitCurrent()
             }
 

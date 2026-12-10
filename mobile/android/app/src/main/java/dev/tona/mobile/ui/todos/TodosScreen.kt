@@ -39,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -112,7 +113,7 @@ private fun TodosFilterAndQuickAdd(
 ) {
     val colors = TonaTheme.colors
     val focusManager = LocalFocusManager.current
-    var quickAddText by remember { mutableStateOf("") }
+    var quickAddText by rememberSaveable { mutableStateOf("") }
     val submit: () -> Unit = {
         if (quickAddText.isNotBlank()) {
             onQuickAdd(quickAddText)
@@ -296,7 +297,12 @@ private fun TodoListRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                if (item.due.isNotBlank() && !(viewFilter == TodoViewFilter.TODAY && item.due == "Today")) {
+                val todayLabel = stringResource(R.string.today)
+                val todayIso = remember { java.time.LocalDate.now().toString() }
+                val isTodayDue = item.due.equals("Today", ignoreCase = true) ||
+                    item.due == todayLabel ||
+                    item.due == todayIso
+                if (item.due.isNotBlank() && !(viewFilter == TodoViewFilter.TODAY && isTodayDue)) {
                     Text(item.due, color = colors.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (viewFilter != TodoViewFilter.LISTS && item.listName.isNotBlank()) {

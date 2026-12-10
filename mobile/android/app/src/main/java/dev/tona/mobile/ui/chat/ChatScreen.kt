@@ -3,6 +3,12 @@
 
 package dev.tona.mobile.ui.chat
 
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -36,11 +42,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -50,10 +58,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.tona.mobile.R
 import dev.tona.mobile.data.ModelOption
+import dev.tona.mobile.data.ShareUriValidator
 import dev.tona.mobile.data.TonaUiState
 import dev.tona.mobile.ui.TestTags
 import dev.tona.mobile.ui.components.HostOnlyDisabledNotice
 import dev.tona.mobile.ui.theme.TonaTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class ChatCallbacks(
     val onOpenChatsDrawer: () -> Unit,
@@ -63,6 +75,8 @@ data class ChatCallbacks(
     val onOpenDocument: (String) -> Unit,
     val onOpenVoiceSheet: () -> Unit,
     val onOpenDocScanner: () -> Unit,
+    val onAttachFile: (filename: String, bytes: ByteArray, mimeType: String) -> Unit,
+    val onAttachError: (String) -> Unit,
     val onBrowseFiles: () -> Unit,
 )
 
@@ -74,11 +88,33 @@ fun ChatScreen(
     modifier: Modifier = Modifier,
 ) {
     val colors = TonaTheme.colors
-    var inputText by remember { mutableStateOf("") }
-    var attachSheetOpen by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var inputText by rememberSaveable { mutableStateOf("") }
+    var attachSheetOpen by rememberSaveable { mutableStateOf(false) }
     val activeChat = state.activeChat
     val widgetCount = activeChat?.widgets?.size ?: 0
     val listState = rememberLazyListState()
+    val attachErrorMsg = stringResource(R.string.attach_file_too_large)
+
+    val handlePickedUri: (Uri?, String) -> Unit = { uri, fallbackMime ->
+        if (uri != null) {
+            scope.launch {
+                val picked = withContext(Dispatchers.IO) { readPickedUri(context, uri, fallbackMime) }
+                if (picked != null) {
+                    callbacks.onAttachFile(picked.filename, picked.bytes, picked.mimeType)
+                } else {
+                    callbacks.onAttachError(attachErrorMsg)
+                }
+            }
+        }
+    }
+    val openDocumentLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        handlePickedUri(uri, "application/pdf")
+    }
+    val pickPhotoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        handlePickedUri(uri, "image/jpeg")
+    }
 
     LaunchedEffect(activeChat?.messages?.size) {
         val count = activeChat?.messages?.size ?: 0
@@ -142,10 +178,41 @@ fun ChatScreen(
         ModalBottomSheet(onDismissRequest = { attachSheetOpen = false }, containerColor = colors.sheet) {
             AttachBottomSheetContent(
                 onScanDoc = { attachSheetOpen = false; callbacks.onOpenDocScanner() },
+                onPickFile = {
+                    attachSheetOpen = false
+                    runCatching { openDocumentLauncher.launch(arrayOf("application/pdf", "image/*", "text/plain")) }
+                },
+                onPickPhoto = {
+                    attachSheetOpen = false
+                    runCatching {
+                        pickPhotoLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }
+                },
                 onBrowseFiles = { attachSheetOpen = false; callbacks.onBrowseFiles() },
             )
         }
     }
+}
+
+private data class PickedAttachment(
+    val filename: String,
+    val mimeType: String,
+    val bytes: ByteArray,
+)
+
+private fun readPickedUri(context: Context, uri: Uri, fallbackMime: String): PickedAttachment? {
+    if (!ShareUriValidator.isAllowedUri(uri.scheme, uri.authority, context.packageName)) return null
+    val bytes = runCatching {
+        context.contentResolver.openInputStream(uri)?.use { ShareUriValidator.readBoundedBytes(it) }
+    }.getOrNull() ?: return null
+    val displayName = runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+    }.getOrNull()
+    val mime = context.contentResolver.getType(uri) ?: fallbackMime
+    val fallbackName = if (mime.startsWith("image/")) "attached-photo.jpg" else "attached-document.pdf"
+    return PickedAttachment(filename = displayName?.ifBlank { null } ?: fallbackName, mimeType = mime, bytes = bytes)
 }
 
 @Composable
@@ -157,7 +224,7 @@ private fun ChatTopBar(
     onToggleCanvas: () -> Unit,
 ) {
     val colors = TonaTheme.colors
-    var modelMenuOpen by remember { mutableStateOf(false) }
+    var modelMenuOpen by rememberSaveable { mutableStateOf(false) }
 
     Row(
         modifier = Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 8.dp),

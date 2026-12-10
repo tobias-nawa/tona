@@ -1,0 +1,8 @@
+Erste Android-Version von tona:
+- Lokaler KI-Chat mit SSE-Streaming, Quellenangaben und Canvas-Diagrammen/Rechner
+- CameraX-QR-Kopplung, Netzwerksuche und Dokumentenscan
+- Native 16-kHz-WAV-Spracheingabe über LAN-HTTP oder HTTPS
+- Teilen-Menü für direkte Ablage in dein lokales Dokumentenarchiv
+- Offline-fähige Aufgaben und versionierte Markdown-Notizen mit Delta-Sync
+- Adaptive Smartphone- und Tablet-Ansichten auf Englisch und Deutsch
+- Offline-Demomodus zum Ausprobieren ohne Server
