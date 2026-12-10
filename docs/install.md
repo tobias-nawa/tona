@@ -6,7 +6,7 @@ Two paths: **Use Tona** installs a signed release, **Build from source** builds 
 |---|---|
 | run Tona on Linux (AMD or NVIDIA GPU) | [Linux (AMD and NVIDIA)](#linux-amd-and-nvidia) |
 | run Tona on a Mac with Apple silicon | [macOS](#macos-apple-silicon) |
-| run Tona on Windows with an NVIDIA GPU | [Windows, NVIDIA](#windows-nvidia) |
+| run Tona on Windows with an NVIDIA or AMD GPU | [Windows (NVIDIA and AMD)](#windows-nvidia-and-amd) |
 | run Tona in WSL2 on Windows 11 (experimental) | [WSL2 (experimental)](use/wsl.md) |
 | build and test on Linux without a GPU | [Linux, no GPU](#linux-without-a-gpu) |
 | build for AMD Linux (ROCm) | [Linux, AMD](#linux-amd-rocm) |
@@ -25,8 +25,9 @@ Support levels: [backends/README.md](backends/README.md#tiers). Platform status:
 | Linux x86-64, NVIDIA RTX 30 / 40 / 50 series | yes | supported |
 | macOS 15+, Apple silicon (M1–M5, 16 GB+) | yes | supported |
 | Windows 11 x64, NVIDIA RTX 30 / 40 / 50 series | yes | supported |
+| Windows 11 x64, AMD Radeon RX 7700/7800 XT / 9060 XT / 9070 / R9700 | yes | supported |
 | Windows 11 WSL2, NVIDIA CUDA (`/dev/dxg`) | yes (`install.sh --wsl`) | experimental ([wsl.md](use/wsl.md)) |
-| Windows, AMD GPUs | no | experimental / build from source |
+| Android 8.0+ (companion app) | yes (`tona-android-<version>.apk`) | supported ([mobile/README.md](../mobile/README.md)) |
 | CPU only, other GPUs | no | not supported (`tona setup` exits 3; `--backend cpu` is for tests) |
 
 Every release program checks the maintainer's signature and the SHA-256 of every file before it installs
@@ -105,14 +106,14 @@ The setup is the same as on Linux ([installer.md](use/installer.md)). The server
 | Update | `tona update` |
 | Uninstall | `tona uninstall` |
 
-### Windows, NVIDIA
+### Windows (NVIDIA and AMD)
 
-Runs natively on Windows 11 x64 via CUDA ([windows.md](use/windows.md)).
+Runs natively on Windows 11 x64 via CUDA or AMD HIP ([windows.md](use/windows.md)).
 
 | Need | Value |
 |---|---|
-| GPU | NVIDIA RTX 30 / 40 / 50 series (8 GB VRAM or more, 12–16 GB+ recommended), current display driver |
-| System | Windows 11 x64; requires no Git, Visual Studio, or CUDA Toolkit |
+| GPU | NVIDIA RTX 30 / 40 / 50 series or AMD Radeon RX 7700/7800 XT / 9060 XT / 9070 / R9700 (8 GB VRAM or more, 12–16 GB+ recommended), current display driver |
+| System | Windows 11 x64; requires no Git, Visual Studio, CUDA Toolkit, or AMD ROCm SDK |
 | Disk | 8 GB to 58 GB depending on the models chosen |
 
 ```powershell

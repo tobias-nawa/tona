@@ -2,7 +2,10 @@
 # SPDX-License-Identifier: MIT
 """Regression checks keeping release build scripts, workflows, and CMake release flags in sync."""
 
+import hashlib
+import json
 import re
+import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -140,3 +143,111 @@ def test_macos_release_build_enables_tona_release_and_guards_elf_flags() -> None
     elf_block = _cmake_if_block(cmake, "NOT APPLE")
     assert "-Wl,--build-id=sha1" in elf_block
     assert "$ORIGIN/../lib" in elf_block
+
+
+def test_android_release_job_and_merge_wire_apk_into_release() -> None:
+    workflow = ROOT / ".github/workflows/release.yml"
+    android_job = _extract_job_block(workflow, "build-android")
+    assert "    environment: release\n" in android_job
+    assert "assembleRelease" in android_job
+    assert "--no-daemon" in android_job
+    assert "--max-workers=2" in android_job
+    assert '-Dorg.gradle.jvmargs="-Xmx1536m"' in android_job
+    for secret in (
+        "ANDROID_KEYSTORE_B64",
+        "ANDROID_KEYSTORE_PASSWORD",
+        "ANDROID_KEY_ALIAS",
+        "ANDROID_KEY_PASSWORD",
+    ):
+        assert f"secrets.{secret}" in android_job
+    assert "apksigner" in android_job
+    assert "tona-android-${version}.apk" in android_job
+    assert "tona-android-${version}-unsigned.apk" in android_job
+    assert "release-assets-android" in android_job
+
+    manifest_job = _extract_job_block(workflow, "manifest")
+    assert "build-android" in manifest_job
+    assert "release-assets-android" in manifest_job
+    assert "parts/android" in manifest_job
+    assert "--extra-dir parts/android" in manifest_job
+
+    sign_script = (ROOT / "scripts/release-sign.sh").read_text(encoding="utf-8")
+    assert 'f"tona-android-{ver}.apk"' in sign_script
+    assert 'f"tona-android-{ver}-unsigned.apk"' in sign_script
+
+
+def _write_part_manifest(part_dir: Path, file_spec: str) -> None:
+    subprocess.run(
+        [
+            "python3",
+            str(ROOT / "scripts/release_manifest.py"),
+            "create",
+            "--dir",
+            str(part_dir),
+            "--output",
+            str(part_dir / "manifest.json"),
+            "--version",
+            "1.0.0",
+            "--seq",
+            "1",
+            "--expires-days",
+            "180",
+            "--source-date-epoch",
+            "1793836800",
+            "--commit",
+            "a" * 40,
+            "--lock-sha256",
+            "b" * 64,
+            "--changelog",
+            "Release 1.0.0",
+            "--file",
+            file_spec,
+        ],
+        check=True,
+    )
+
+
+def test_release_merge_includes_standalone_android_apk_in_sums_and_sbom(tmp_path: Path) -> None:
+    part_a, part_b, part_android, merged = (
+        tmp_path / "linux",
+        tmp_path / "mac",
+        tmp_path / "android",
+        tmp_path / "merged",
+    )
+    for d in (part_a, part_b, part_android):
+        d.mkdir()
+    (part_a / "tona-server").write_bytes(b"linux server\n")
+    (part_b / "macos-arm64-tona-server").write_bytes(b"mac server\n")
+    apk_bytes = b"PK\x03\x04fake-android-release-apk\n"
+    (part_android / "tona-android-1.0.0.apk").write_bytes(apk_bytes)
+    _write_part_manifest(part_a, "tona-server:bin/tona-server:0755:linux-x86_64-gfx1200")
+    _write_part_manifest(part_b, "macos-arm64-tona-server:bin/tona-server:0755:macos-arm64")
+
+    subprocess.run(
+        [
+            "bash",
+            str(ROOT / "scripts/release-merge.sh"),
+            str(merged),
+            "--extra-dir",
+            str(part_android),
+            str(part_a),
+            str(part_b),
+        ],
+        check=True,
+    )
+
+    apk_sha = hashlib.sha256(apk_bytes).hexdigest()
+    sums = (merged / "SHA256SUMS").read_text(encoding="utf-8")
+    assert f"{apk_sha}  tona-android-1.0.0.apk" in sums
+
+    manifest = json.loads((merged / "manifest.json").read_text(encoding="utf-8"))
+    assert all(entry["asset"] != "tona-android-1.0.0.apk" for entry in manifest["files"])
+
+    sbom = json.loads((merged / "tona-sbom.spdx.json").read_text(encoding="utf-8"))
+    apk_pkg = next(p for p in sbom["packages"] if p["name"] == "tona-android-1.0.0.apk")
+    assert apk_pkg["checksums"] == [{"algorithm": "SHA256", "checksumValue": apk_sha}]
+    assert {
+        "spdxElementId": "SPDXRef-Tona-Release",
+        "relationshipType": "CONTAINS",
+        "relatedSpdxElement": apk_pkg["SPDXID"],
+    } in sbom["relationships"]

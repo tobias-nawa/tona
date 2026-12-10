@@ -100,3 +100,17 @@ def test_release_build_macos_compiles_and_ships_assets_car() -> None:
     block = _build_macos_block()
     assert "xcrun actool --version" in block
     assert "macos-arm64-Assets.car" in block
+
+
+def test_android_gradle_signing_is_env_driven_and_never_uses_debug_keystore() -> None:
+    gradle = (ROOT / "mobile/android/app/build.gradle.kts").read_text(encoding="utf-8")
+    for env_var in (
+        "TONA_ANDROID_KEYSTORE_PATH",
+        "TONA_ANDROID_KEYSTORE_PASSWORD",
+        "TONA_ANDROID_KEY_ALIAS",
+        "TONA_ANDROID_KEY_PASSWORD",
+    ):
+        assert f'System.getenv("{env_var}")' in gradle, f"missing env var {env_var} in build.gradle.kts"
+    assert "hasAnyReleaseSigningVar && !hasAllReleaseSigningVars" in gradle
+    assert 'signingConfig = if (hasAllReleaseSigningVars) signingConfigs.getByName("release") else null' in gradle
+    assert 'signingConfigs.getByName("debug")' not in gradle
