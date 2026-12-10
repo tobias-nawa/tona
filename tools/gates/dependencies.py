@@ -155,24 +155,6 @@ def pdfium_file(name: str, text: str) -> tuple[list[str], list[str]]:
     return ["PDFium"], problems
 
 
-def transcribe_file(name: str, text: str) -> tuple[list[str], list[str]]:
-    data = tomllib.loads(text).get("transcribe", {})
-    problems = []
-    if not TAG.match(str(data.get("release", ""))):
-        problems.append(f"{name}: [transcribe] `release` is not a release tag")
-    if not SHA40.match(str(data.get("commit", ""))):
-        problems.append(f"{name}: [transcribe] `commit` is not a full commit SHA")
-    if not str(data.get("license", "")).strip():
-        problems.append(f"{name}: [transcribe] has no `license`")
-    sums = data.get("sha256", {})
-    if not sums:
-        problems.append(f"{name}: [transcribe.sha256] lists no archive")
-    for archive, digest in sums.items():
-        if not SHA256.match(str(digest)):
-            problems.append(f"{name}: `{archive}` has no 64-digit sha256")
-    return ["transcribe.cpp"], problems
-
-
 def browser_lock_file(name: str, text: str) -> tuple[list[str], list[str]]:
     data = tomllib.loads(text)
     problems = []
@@ -299,8 +281,6 @@ def handler(path: str):
         return go_toolchain_file
     if path == "toolchain/pdfium.toml":
         return pdfium_file
-    if path == "toolchain/transcribe.toml":
-        return transcribe_file
     if path == "app/uitest/browser.lock.toml":
         return browser_lock_file
     if is_containerfile(path):

@@ -56,11 +56,6 @@ std::string default_models_dir(const std::string& configured) {
     return "work/models";
 }
 
-bool use_native_audio_backend() {
-    const char* flag = tona::env::text("TONA_AUDIO_NATIVE");
-    return flag && flag[0] == '1' && flag[1] == '\0';
-}
-
 class NativeAsrBackend final : public AudioBackend {
 public:
     NativeAsrBackend(std::unique_ptr<tona::models::audio::AudioModel> model, std::string diar_path)
@@ -170,26 +165,16 @@ AudioService::AudioService(ServiceConfig cfg) : cfg_(std::move(cfg)) {}
 AudioService::AudioService(std::shared_ptr<AudioBackend> backend, ServiceConfig cfg)
     : cfg_(std::move(cfg)), injected_(std::move(backend)) {}
 
-AudioResult<std::shared_ptr<AudioBackend>> AudioService::create_backend_locked(const std::string& asr_path) {
+AudioResult<std::shared_ptr<AudioBackend>> AudioService::create_backend_locked(const std::string& asr_path) const {
     AudioResult<std::shared_ptr<AudioBackend>> res;
     const std::string diar_path = !cfg_.diarization_model_path.empty()
                                       ? cfg_.diarization_model_path
                                       : resolve_audio_model_path(cfg_.diarization_model, cfg_.models_dir);
-    if (use_native_audio_backend()) {
-        try {
-            res.value = std::make_shared<NativeAsrBackend>(tona::models::audio::load_cpu_model(asr_path), diar_path);
-        } catch (const std::exception& e) {
-            res.error = {AudioErrorKind::InferenceFailed, "native_audio_load_failed", e.what()};
-        }
-        return res;
+    try {
+        res.value = std::make_shared<NativeAsrBackend>(tona::models::audio::load_cpu_model(asr_path), diar_path);
+    } catch (const std::exception& e) {
+        res.error = {AudioErrorKind::InferenceFailed, "native_audio_load_failed", e.what()};
     }
-    if (!lib_) {
-        auto lib = std::make_shared<TranscribeLibrary>();
-        res.error = lib->load(cfg_.library_path);
-        if (!res.ok()) return res;
-        lib_ = std::move(lib);
-    }
-    res.value = make_transcribe_backend(lib_, asr_path, diar_path);
     return res;
 }
 

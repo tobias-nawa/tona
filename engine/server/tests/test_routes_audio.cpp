@@ -246,9 +246,10 @@ void test_error_envelopes() {
     check_bad_model_params(cli, small_wav);
     check_bad_audio_containers(cli);
 
-    // Missing runtime -> 503 audio_runtime_missing
+    // Missing audio model -> 503 audio_runtime_missing
+    const tona::test::TempDir empty_models("routes-audio-empty");
     ServiceConfig missing_cfg;
-    missing_cfg.library_path = "/nonexistent/libtranscribe.so";
+    missing_cfg.models_dir = empty_models.path().string();
     ts.ctx.audio = std::make_shared<AudioService>(missing_cfg);
     const auto r_503 =
         cli.Post("/v1/audio/transcriptions", httplib::UploadFormDataItems{{"file", small_wav, "a.wav", "audio/wav"}});

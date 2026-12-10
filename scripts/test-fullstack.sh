@@ -124,12 +124,13 @@ printf '== build/stage binaries\n'
 server_bin=$(stage_server)
 stage_app_and_parse "$work/bin"
 
-printf '== generate synthetic mini-ornith GGUF\n'
+printf '== generate synthetic mini-ornith and mini-parakeet GGUFs\n'
 model_path=$(python3 -I "$repo/tools/fullstack_e2e.py" --build-model "$work/models/mini-ornith-e2e.gguf")
+python3 -I "$repo/tools/fullstack_e2e.py" --build-audio-model "$work/audio-models/parakeet-ultra/parakeet-mini.gguf" >/dev/null
 
 srv_port=$(free_port 0)
 app_port=$(free_port "$srv_port")
-mkdir -p "$work/home" "$work/data" "$work/empty-audio-models"
+mkdir -p "$work/home" "$work/data"
 
 (
     umask 077
@@ -138,14 +139,14 @@ mkdir -p "$work/home" "$work/data" "$work/empty-audio-models"
 )
 
 printf '== start tona-server (127.0.0.1:%s) and tona-app (127.0.0.1:%s)\n' "$srv_port" "$app_port"
-env -u TONA_AUDIO_MODEL -u TONA_AUDIO_DIARIZE_MODEL -u TONA_TRANSCRIBE_LIB -u TONA_MODELS_DIR \
+env -u TONA_AUDIO_MODEL -u TONA_AUDIO_DIARIZE_MODEL -u TONA_MODELS_DIR \
     HOME="$work/home" \
     XDG_CONFIG_HOME="$work/home/.config" \
     XDG_DATA_HOME="$work/home/.local/share" \
     XDG_STATE_HOME="$work/home/.local/state" \
     TONA_DETERMINISTIC=1 \
     OMP_NUM_THREADS="$omp_threads" \
-    TONA_AUDIO_MODELS_DIR="$work/empty-audio-models" \
+    TONA_AUDIO_MODELS_DIR="$work/audio-models" \
     TONA_ERROR_LINGER_S=0 \
     "$server_bin" "$model_path" \
         --backend cpu \

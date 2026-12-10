@@ -49,14 +49,8 @@ def test_every_macos_macho_asset_is_signed_and_notarized() -> None:
     assert "macos-arm64-tona-agent" in built_macho
     assert "macos-arm64-tona-parse" in built_macho
     assert "macos-arm64-libpdfium.dylib" in built_macho
-    for name in (
-        "macos-arm64-libtranscribe.dylib",
-        "macos-arm64-libggml.dylib",
-        "macos-arm64-libggml-base.dylib",
-        "macos-arm64-libggml-cpu.dylib",
-        "macos-arm64-libggml-metal.dylib",
-    ):
-        assert name in built_macho
+    for forbidden in ("macos-arm64-libtranscribe.dylib", "macos-arm64-libggml.dylib"):
+        assert forbidden not in built_macho
 
     macos_job = _extract_job_block(ROOT / ".github/workflows/release.yml", "build-macos")
     notary_match = re.search(r"^\s*for bin in ([^;]+);\s*do$", macos_job, re.MULTILINE)
@@ -91,18 +85,18 @@ def test_windows_exe_count_and_dry_run_match_release_build_windows() -> None:
     windows_job = _extract_job_block(ROOT / ".github/workflows/release.yml", "build-windows")
     count_match = re.search(r"\$bins\.Count\s+-ne\s+(\d+)", windows_job)
     assert count_match, "Windows binary count assertion not found in build-windows"
-    # 10 .exe binaries + 2 pdfium.dll + 24 transcribe/ggml DLLs (CPU + CUDA)
-    assert int(count_match.group(1)) == len(cpu_cuda_exes) + 2 + 24, (
+    # 10 .exe binaries + 2 pdfium.dll (CPU + CUDA)
+    assert int(count_match.group(1)) == len(cpu_cuda_exes) + 2, (
         f"release.yml build-windows expects {count_match.group(1)} binaries, "
-        f"but release-build-windows.sh builds {len(cpu_cuda_exes)} .exe + 2 pdfium.dll + 24 transcribe/ggml DLLs"
+        f"but release-build-windows.sh builds {len(cpu_cuda_exes)} .exe + 2 pdfium.dll"
     )
     assert "files-folder-filter: exe,dll" in windows_job
 
     hip_job = _extract_job_block(ROOT / ".github/workflows/release.yml", "build-windows-hip")
     hip_count = re.search(r"\$bins\.Count\s+-ne\s+(\d+)", hip_job)
     assert hip_count, "Windows HIP binary count assertion not found in build-windows-hip"
-    # 5 .exe binaries + libomp.dll + pdfium.dll + 12 transcribe/ggml DLLs
-    assert int(hip_count.group(1)) == len(hip_exes) + 2 + 12
+    # 5 .exe binaries + libomp.dll + pdfium.dll
+    assert int(hip_count.group(1)) == len(hip_exes) + 2
     assert "files-folder-filter: exe,dll" in hip_job
 
     manifest_job = _extract_job_block(ROOT / ".github/workflows/release.yml", "manifest")

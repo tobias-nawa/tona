@@ -123,7 +123,7 @@ irm https://github.com/tobias-nawa/tona/releases/latest/download/install.ps1 | i
 Prefer a direct binary download without a script? Download `windows-x86_64-tona.exe` from [GitHub Releases](https://github.com/tobias-nawa/tona/releases/latest) and run it directly.
 
 `tona.exe` runs the guided setup ([installer.md](use/installer.md)): it checks the signed release, installs it into
-`%LOCALAPPDATA%\tona`, installs the Microsoft Visual C++ runtime if it is missing (Windows asks for administrator rights),
+`%LOCALAPPDATA%\tona` with no administrator rights or external runtime installers required,
 downloads the model and, with "At login" in the Options step, starts the server as a background process of your user now and at every login (else `tona start`). Official Windows releases are Authenticode-signed via Microsoft Azure Artifact Signing ([CODE_SIGNING_POLICY.md](../CODE_SIGNING_POLICY.md)). Details: [windows.md](use/windows.md#install).
 
 ### Windows Subsystem for Linux (WSL2, experimental)

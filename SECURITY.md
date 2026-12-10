@@ -64,7 +64,6 @@ How Tona protects source code, builds, releases, updates, and downloads from tam
 
 - **Updates (`tona update`, off by default):** Uses HTTPS only, verifies the offline minisign signature (prehashed BLAKE2b-512) against the Ed25519 public keys compiled into the binary (`engine/update/keys.h`), rejects expired manifests and lower sequence numbers (rollback protection), and verifies asset size and SHA-256 twice (on download and before switching). Even an attacker who controls both DNS and a certificate authority cannot forge a valid update.
 - **Model downloads (`tona setup`, `tools/get_model.py`):** Download over HTTPS from pinned Hugging Face commits and verify the full SHA-256 digest against `toolchain/models.toml` before accepting a file.
-- **Windows VC++ runtime:** Offered only after user confirmation when `vcomp140.dll` is missing, and verified against Microsoft's Authenticode signature before execution.
 - **Local API and browser app:** Both `tona-server` (`127.0.0.1:8662`) and `tona-app` (`127.0.0.1:8667`) bind to loopback by default with `Host`/`Origin` checks. For remote access across a network, use an SSH tunnel (`ssh -N -L 8662:127.0.0.1:8662 user@host`) or a TLS reverse proxy rather than plain HTTP.
 
 ### Verify a release yourself

@@ -85,14 +85,14 @@ void test_wsl_nvidia_fallback() {
     EXPECT(sup.level == in::SupportLevel::Experimental && sup.label == "experimental");
     EXPECT(sup.detail.contains("WSL2"));
 
-    in::PreflightInput ok_in{&h, m, in::match_hw_class(h), 8662, in::PortState::Free, true};
+    in::PreflightInput ok_in{&h, m, in::match_hw_class(h), 8662, in::PortState::Free};
     const auto ok_items = in::preflight_checks(ok_in);
     EXPECT(in::preflight_all_ok(ok_items));
     EXPECT(find_item(ok_items, "GPU access") && find_item(ok_items, "GPU access")->detail.contains("/dev/dxg"));
 
     // Missing /dev/dxg fails both preflight and module check with an actionable hint
     h.dxg_access = false;
-    in::PreflightInput bad_in{&h, m, in::match_hw_class(h), 8662, in::PortState::Free, true};
+    in::PreflightInput bad_in{&h, m, in::match_hw_class(h), 8662, in::PortState::Free};
     const auto bad_items = in::preflight_checks(bad_in);
     EXPECT(find_item(bad_items, "GPU access") && !find_item(bad_items, "GPU access")->ok);
     EXPECT(has_blocking(m->check(h, s)));

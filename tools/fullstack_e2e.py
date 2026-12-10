@@ -389,16 +389,16 @@ def check_encrypted_backup_restore(client: AppClient, chat_id: str, doc_id: str)
 
 
 def check_audio_endpoint(server_url: str, api_key: str, client: AppClient) -> None:
-    """Verifies native WAV decoding on tona-server and proxy wiring through tona-app without ffmpeg."""
-    wav_bytes = make_minimal_wav()
+    """Verifies real native Parakeet transcription on tona-server and proxy wiring through tona-app."""
+    wav_bytes = make_minimal_wav(samples=12800, sample_rate=16000)
     body, ctype = encode_multipart({}, [("file", "clip.wav", "audio/wav", wav_bytes)])
     srv_hdrs = {"Content-Type": ctype}
     if api_key:
         srv_hdrs["Authorization"] = f"Bearer {api_key}"
     status, _, raw = _http_call(server_url, "POST", "/v1/audio/transcriptions", body=body, headers=srv_hdrs)
     parsed = json.loads(raw.decode("utf-8")) if raw else {}
-    err_code = (parsed.get("error") or {}).get("code")
-    _fail_unless(status == 503 and err_code == "audio_runtime_missing", f"valid WAV got {status}: {parsed}")
+    text = str(parsed.get("text") or "")
+    _fail_unless(status == 200 and "hello" in text.lower(), f"native transcription got {status}: {parsed}")
 
     bad_body, bad_ctype = encode_multipart({}, [("file", "broken.wav", "audio/wav", b"NOT_A_VALID_WAV")])
     bad_hdrs = {"Content-Type": bad_ctype}
@@ -409,10 +409,9 @@ def check_audio_endpoint(server_url: str, api_key: str, client: AppClient) -> No
 
     app_status, _, app_raw = client.request("POST", "/api/audio/transcriptions", body=body, content_type=ctype)
     app_json = json.loads(app_raw.decode("utf-8")) if app_raw else {}
-    _fail_unless(
-        app_status == 503 and app_json.get("error") == "audio_unavailable", f"app proxy got {app_status}: {app_json}"
-    )
-    print("   native WAV decoded without ffmpeg (503 audio_runtime_missing), corrupt WAV rejected (400), app proxy ok")
+    app_text = str(app_json.get("text") or "")
+    _fail_unless(app_status == 200 and "hello" in app_text.lower(), f"app audio proxy got {app_status}: {app_json}")
+    print(f"   native Parakeet transcribed {text!r}, corrupt WAV rejected (400), app proxy returned {app_text!r}")
 
 
 def build_e2e_gguf(out_path: Path) -> Path:
@@ -425,6 +424,16 @@ def build_e2e_gguf(out_path: Path) -> Path:
     return e2e_gguf.build_e2e_gguf(out_path)
 
 
+def build_e2e_audio_gguf(out_path: Path) -> Path:
+    """Delegates tiny synthetic Parakeet GGUF generation to tools/mini_model/e2e_parakeet_gguf.py."""
+    tools_dir = str(Path(__file__).resolve().parent)
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    from mini_model import e2e_parakeet_gguf
+
+    return e2e_parakeet_gguf.build_mini_parakeet_gguf(out_path)
+
+
 def _read_secret_file(path: str | None) -> str:
     if not path:
         return ""
@@ -434,6 +443,7 @@ def _read_secret_file(path: str | None) -> str:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--build-model", default="", help="write compact deterministic E2E GGUF to this path and exit")
+    ap.add_argument("--build-audio-model", default="", help="write tiny synthetic Parakeet GGUF to this path and exit")
     ap.add_argument("--server-url", default="", help="tona-server base URL (http://127.0.0.1:PORT)")
     ap.add_argument("--app-url", default="", help="tona-app base URL (http://127.0.0.1:PORT)")
     ap.add_argument("--app-token-file", default="", help="path to tona-app sign-in token file")
@@ -442,6 +452,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.build_model:
         out = build_e2e_gguf(Path(args.build_model))
+        print(out)
+        return 0
+    if args.build_audio_model:
+        out = build_e2e_audio_gguf(Path(args.build_audio_model))
         print(out)
         return 0
 

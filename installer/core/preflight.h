@@ -37,13 +37,12 @@ struct PreflightInput {
     HwMatch match;
     int port = 8662;
     PortState port_state = PortState::Free;
-    bool vc_runtime_ok = true;
 };
 
 // End-user readiness checklist with deterministic inputs (used by tests and the live overload below).
 std::vector<PreflightItem> preflight_checks(const PreflightInput& in);
 
-// Live readiness checklist for `tona setup` (probes local port and Windows VC++ runtime).
+// Live readiness checklist for `tona setup` (probes local port).
 std::vector<PreflightItem> preflight_checks(const Hardware& h, const Module* module, const HwMatch& match, int port);
 
 // True when every preflight item passed (used to auto-skip the Machine stop screen).

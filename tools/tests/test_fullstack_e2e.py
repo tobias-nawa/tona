@@ -68,7 +68,7 @@ class _FakeServerHandler(_BaseFakeHandler):
         body = self._read_body()
         if self.path == "/v1/audio/transcriptions":
             if b"RIFF" in body and b"WAVE" in body:
-                self._send_json(503, {"error": {"code": "audio_runtime_missing", "message": "missing"}})
+                self._send_json(200, {"text": "hello"})
             else:
                 self._send_json(400, {"error": {"code": "invalid_audio", "message": "bad wav"}})
             return
@@ -175,7 +175,7 @@ class _FakeAppHandler(_BaseFakeHandler):
             self.state.notes.pop(path, None)
             self._send_json(200, {"deleted": path})
         elif self.path == "/api/audio/transcriptions":
-            self._send_json(503, {"error": "audio_unavailable", "message": "not installed"})
+            self._send_json(200, {"text": "hello", "language": "en", "duration": 0.8})
         else:
             self._send_json(404, {"error": "not_found"})
 
@@ -233,6 +233,19 @@ def test_build_e2e_gguf_produces_valid_compact_model(tmp_path: Path) -> None:
     assert "tokenizer.ggml.tokens" in kv_keys
     assert any(t.name == "output.weight" and t.dims[0] == 64 for t in tensors)
     assert e2e_gguf.ORNITH_HEADER.is_file()
+
+
+def test_build_e2e_audio_gguf_produces_valid_parakeet_model(tmp_path: Path) -> None:
+    out = tmp_path / "mini-parakeet.gguf"
+    assert fullstack_e2e.main(["--build-audio-model", str(out)]) == 0
+    assert out.is_file()
+    assert out.stat().st_size < 500_000
+    kvs, tensors = gguf_io.read_header(str(out))
+    kv_keys = {kv.key for kv in kvs}
+    assert "general.architecture" in kv_keys
+    assert "stt.parakeet.encoder.n_layers" in kv_keys
+    assert "tokenizer.ggml.tokens" in kv_keys
+    assert any(t.name == "joint.out.bias" for t in tensors)
 
 
 def test_main_runs_full_flow_against_fake_stack(fake_stack, tmp_path: Path, capsys: pytest.CaptureFixture) -> None:

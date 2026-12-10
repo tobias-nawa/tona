@@ -28,7 +28,6 @@
 #include "core/sys.h"
 #include "core/win/owner_only.h"
 #include "core/win/user_path.h"
-#include "core/win/vcredist.h"
 #include "update/config.h"
 #include "update/crypto.h"
 #include "update/fsutil.h"
@@ -477,8 +476,6 @@ std::vector<Step> plan_release_steps(const Hardware& h, const Settings& s, const
     for (const std::string& id : models_of(s)) st.push_back(profile_step(t, id));
     st.push_back(key_step(s));
     st.push_back(conf_step(s));
-    // The server needs vcomp140.dll; without the Visual C++ runtime the step comes before the first start
-    if (t.windows && !vc_runtime_present()) st.push_back(vcredist_step(t));
     if (s.unit) st.push_back(t.windows ? run_key_step(s, t) : t.macos ? login_agent_step(s, t) : unit_step(s, t));
     if (s.shell && !t.windows) st.push_back(links_step(t));
     st.push_back(desktop_launcher_step(t));

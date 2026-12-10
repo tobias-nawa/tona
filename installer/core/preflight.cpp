@@ -8,7 +8,6 @@
 #include "core/report.h"
 #include "core/room.h"
 #include "core/space.h"
-#include "core/win/vcredist.h"
 
 namespace tona::install {
 
@@ -45,12 +44,8 @@ PreflightItem gpu_item(const Hardware& h, const Module* module, const SupportNot
     return {"GPU & driver", short_gpu_name(g) + " (" + sup.label + ")", false};
 }
 
-PreflightItem runtime_item(const Hardware& h, const Module* module, bool vc_runtime_ok) {
-    if (h.os == "windows") {
-        const std::string detail = vc_runtime_ok ? "Visual C++ Redistributable installed"
-                                                 : "Visual C++ Redistributable missing (setup installs it)";
-        return {"VC++ runtime", detail, vc_runtime_ok};
-    }
+PreflightItem runtime_item(const Hardware& h, const Module* module) {
+    if (h.os == "windows") return {"Runtime", "self-contained Windows runtime", true};
     if (h.os == "macos") return {"Runtime", "Metal runtime ready", true};
     if (h.wsl) {
         const std::string detail =
@@ -116,7 +111,7 @@ std::vector<PreflightItem> preflight_checks(const PreflightInput& in) {
          ram_ok},
         {"Free disk", size_text(static_cast<double>(h.disk_free)) + (disk_ok ? " free" : " free (25 GB+ needed)"),
          disk_ok},
-        runtime_item(h, in.module, in.vc_runtime_ok),
+        runtime_item(h, in.module),
         port_item(in.port, in.port_state),
     };
 }
@@ -128,7 +123,6 @@ std::vector<PreflightItem> preflight_checks(const Hardware& h, const Module* mod
     in.match = match;
     in.port = port;
     in.port_state = probe_port(port);
-    in.vc_runtime_ok = vc_runtime_present();
     return preflight_checks(in);
 }
 

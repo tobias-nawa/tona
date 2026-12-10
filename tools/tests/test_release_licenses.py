@@ -131,7 +131,7 @@ def test_all_four_release_scripts_ship_complete_tona_licenses(rel_path):
     assert '"$src"/app/web/fonts/OFL-*.txt' in text
     assert '"$src/release/licenses/go-app-LICENSES.txt"' in text
     assert '"$src/release/licenses/pdfium-LICENSES.txt"' in text
-    assert '"$src/release/licenses/transcribe-LICENSE.txt"' in text
+    assert "transcribe-LICENSE.txt" not in text
     if "macos" in rel_path or "windows" in rel_path:
         assert '"$src/release/licenses/openssl-LICENSE.txt"' in text
     if "macos" in rel_path:
@@ -169,21 +169,6 @@ def test_pdfium_licenses_cover_pdfium_and_bundled_third_party():
         assert marker in text, f"missing PDFium notice marker {marker!r}"
 
 
-def test_transcribe_license_covers_transcribe_and_bundled_deps():
-    """transcribe.cpp (libtranscribe) carries MIT notices for itself, ggml, miniz, and Silero VAD."""
-    text = (LICENSES / "transcribe-LICENSE.txt").read_text(encoding="utf-8")
-    required = [
-        "v0.6.0",
-        "MIT License",
-        "The transcribe.cpp authors",
-        "The ggml authors",
-        "Rich Geldreich",
-        "Silero Team",
-    ]
-    for marker in required:
-        assert marker in text, f"missing transcribe.cpp notice marker {marker!r}"
-
-
 @pytest.mark.parametrize("rel_path", ["scripts/release-build.sh", "scripts/release-build-linux-cuda.sh"])
 def test_linux_release_scripts_ship_tona_parse_and_libpdfium(rel_path):
     """Both Linux release builds ship sandboxed tona-parse with libpdfium.so next to it in bin/."""
@@ -208,35 +193,19 @@ def test_macos_and_windows_release_scripts_ship_tona_parse_and_pdfium():
     assert "pdfium.dll|$pdfium_dir/bin/pdfium.dll" in win
 
 
-@pytest.mark.parametrize("rel_path", ["scripts/release-build.sh", "scripts/release-build-linux-cuda.sh"])
-def test_linux_release_scripts_ship_libtranscribe_and_cpu_ggml(rel_path):
-    """Both Linux release builds ship pinned libtranscribe.so and CPU libggml*.so next to tona-server in bin/."""
+@pytest.mark.parametrize("rel_path", ALL_RELEASE_SCRIPTS)
+def test_release_scripts_do_not_ship_libtranscribe_or_vcredist(rel_path):
+    """Native audio is built into tona-server; release scripts must never bundle libtranscribe, ggml, or VCRedist."""
     text = (ROOT / rel_path).read_text(encoding="utf-8")
-    assert 'TONA_TRANSCRIBE_LANE=cpu-vulkan TONA_TRANSCRIBE_DIR="$work/transcribe" "$src/scripts/transcribe.sh"' in text
-    assert "libtranscribe.so libggml.so libggml-base.so" in text
-    assert "libggml-cpu-*.so" in text
-    assert ":bin/$tlib:0644:" in text
-
-
-def test_macos_and_windows_release_scripts_ship_libtranscribe():
-    """macOS and Windows release builds ship pinned libtranscribe and companion ggml libraries next to tona-server."""
-    mac = (ROOT / "scripts/release-build-macos.sh").read_text(encoding="utf-8")
-    assert 'TONA_TRANSCRIBE_DIR="$work/transcribe" "$src/scripts/transcribe.sh"' in mac
-    for dylib in (
-        "libtranscribe.dylib",
-        "libggml.dylib",
-        "libggml-base.dylib",
-        "libggml-cpu.dylib",
-        "libggml-metal.dylib",
+    for forbidden in (
+        "transcribe.sh",
+        "libtranscribe",
+        "transcribe.dll",
+        "ggml-cpu",
+        "--allow-vcredist-crt",
+        "vcomp140",
     ):
-        assert f"$p-{dylib} bin/{dylib} 0644" in mac
-    assert "@loader_path/$tlib" in mac
-
-    win = (ROOT / "scripts/release-build-windows.sh").read_text(encoding="utf-8")
-    assert 'TONA_TRANSCRIBE_LANE=cpu-vulkan TONA_TRANSCRIBE_DIR="$work/transcribe" "$src/scripts/transcribe.sh"' in win
-    assert "TRANSCRIBE_DLLS=(transcribe.dll ggml.dll ggml-base.dll)" in win
-    assert "ggml-cpu-*.dll" in win
-    assert "--allow-vcredist-crt" in win
+        assert forbidden not in text, f"{rel_path} still references {forbidden!r}"
 
 
 def test_install_local_assembles_complete_licenses():
@@ -248,6 +217,6 @@ def test_install_local_assembles_complete_licenses():
         '"$repo"/app/web/fonts/OFL-*.txt',
         '"$repo/release/licenses/go-app-LICENSES.txt"',
         '"$repo/release/licenses/pdfium-LICENSES.txt"',
-        '"$repo/release/licenses/transcribe-LICENSE.txt"',
     ):
         assert marker in text, f"install-local.sh missing license source {marker!r}"
+    assert "transcribe-LICENSE.txt" not in text

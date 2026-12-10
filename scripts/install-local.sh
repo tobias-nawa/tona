@@ -135,8 +135,7 @@ write_tona_licenses() {
             "$repo"/engine/third_party/LICENSE-* \
             "$repo"/app/web/fonts/OFL-*.txt \
             "$repo/release/licenses/go-app-LICENSES.txt" \
-            "$repo/release/licenses/pdfium-LICENSES.txt" \
-            "$repo/release/licenses/transcribe-LICENSE.txt"; do
+            "$repo/release/licenses/pdfium-LICENSES.txt"; do
             [ -f "$f" ] || continue
             printf '\n==== %s ====\n\n' "${f#"$repo"/}"
             cat "$f"
@@ -190,24 +189,6 @@ for opt_lib in \
         install -m 0644 "$opt_lib" "$stage/bin/$(basename "$opt_lib")"
     fi
 done
-
-if [ -d "$work_dir/transcribe" ]; then
-    transcribe_lib_name="libtranscribe.so"
-    transcribe_ext="so"
-    if [ "$os" = Darwin ]; then
-        transcribe_lib_name="libtranscribe.dylib"
-        transcribe_ext="dylib"
-    fi
-    transcribe_lib=$(find "$work_dir/transcribe" -maxdepth 4 -type f -name "$transcribe_lib_name" 2>/dev/null | sort | tail -n 1 || true)
-    if [ -n "$transcribe_lib" ]; then
-        install -m 0644 "$transcribe_lib" "$stage/bin/$transcribe_lib_name"
-        transcribe_dir=$(dirname "$transcribe_lib")
-        for ggml_lib in "$transcribe_dir"/libggml*."$transcribe_ext"; do
-            [ -f "$ggml_lib" ] || continue
-            install -m 0644 "$ggml_lib" "$stage/bin/$(basename "$ggml_lib")"
-        done
-    fi
-fi
 
 # Wire ROCm runtime symlink when the local ROCm toolchain is installed.
 hipconfig="$work_dir/rocm-10.1/bin/hipconfig"

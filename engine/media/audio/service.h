@@ -10,15 +10,22 @@
 #include <string_view>
 #include <vector>
 
-#include "media/audio/transcribe_dyn.h"
 #include "media/audio/types.h"
 
 namespace tona::audio {
 
 inline constexpr size_t kMaxCachedAudioBackends = 8;
 
+// Abstract speech-to-text and diarization backend so unit tests can inject deterministic mocks.
+class AudioBackend {
+public:
+    virtual ~AudioBackend() = default;
+    virtual AudioResult<TranscriptionResult> transcribe(const std::vector<float>& pcm16k,
+                                                        const TranscribeRequest& req) = 0;
+    virtual AudioResult<std::vector<SpeakerSpan>> diarize(const std::vector<float>& pcm16k, int max_speakers) = 0;
+};
+
 struct ServiceConfig {
-    std::string library_path;
     std::string models_dir;
     std::string default_model = "parakeet-ultra";
     std::string diarization_model = "nemotron-3-diarization";
@@ -36,7 +43,7 @@ std::string resolve_audio_model_path(const std::string& model_id, const std::str
 class AudioService {
 public:
     explicit AudioService(ServiceConfig cfg = {});
-    // Test constructor injecting a deterministic AudioBackend (no libtranscribe or GGUF needed).
+    // Test constructor injecting a deterministic AudioBackend (no GGUF needed).
     explicit AudioService(std::shared_ptr<AudioBackend> backend, ServiceConfig cfg = {});
 
     AudioResult<TranscriptionResult> transcribe_bytes(std::string_view audio_bytes, const std::string& filename,
@@ -47,12 +54,11 @@ public:
 
 private:
     AudioResult<std::shared_ptr<AudioBackend>> get_backend(const std::string& model_id);
-    AudioResult<std::shared_ptr<AudioBackend>> create_backend_locked(const std::string& asr_path);
+    AudioResult<std::shared_ptr<AudioBackend>> create_backend_locked(const std::string& asr_path) const;
 
     ServiceConfig cfg_;
     std::mutex mu_;
     std::shared_ptr<AudioBackend> injected_;
-    std::shared_ptr<TranscribeLibrary> lib_;
     std::map<std::string, std::shared_ptr<AudioBackend>> cache_;
     std::vector<std::string> cache_order_;
 };

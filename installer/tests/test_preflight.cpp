@@ -140,7 +140,7 @@ void test_windows_hip_support() {
 void test_preflight_checklist() {
     // Healthy Linux AMD machine: all 5 checks pass
     const in::Hardware amd = linux_amd_pc(62.2, 16);
-    in::PreflightInput ok_in{&amd, in::find_module(amd), in::match_hw_class(amd), 8662, in::PortState::Free, true};
+    in::PreflightInput ok_in{&amd, in::find_module(amd), in::match_hw_class(amd), 8662, in::PortState::Free};
     const auto ok_items = in::preflight_checks(ok_in);
     EXPECT(ok_items.size() == 5);
     for (const in::PreflightItem& it : ok_items) EXPECT(it.ok);
@@ -148,28 +148,28 @@ void test_preflight_checklist() {
     // Missing /dev/kfd + busy port + low RAM + low disk
     in::Hardware bad = linux_amd_pc(8, 16);
     bad.kfd_access = false, bad.disk_free = static_cast<int64_t>(10e9);
-    in::PreflightInput bad_in{&bad, in::find_module(bad), in::match_hw_class(bad), 8662, in::PortState::Busy, true};
+    in::PreflightInput bad_in{&bad, in::find_module(bad), in::match_hw_class(bad), 8662, in::PortState::Busy};
     const auto bad_items = in::preflight_checks(bad_in);
     EXPECT(!find_item(bad_items, "Memory")->ok);
     EXPECT(!find_item(bad_items, "Free disk")->ok);
     EXPECT(!find_item(bad_items, "GPU access")->ok);
     EXPECT(!find_item(bad_items, "Local port")->ok);
 
-    // Windows VC++ Redistributable missing vs installed
+    // Windows is self-contained with zero Visual C++ Redistributable requirement
     const in::Hardware win = win_nvidia_pc(62.2, 16);
-    in::PreflightInput win_miss{&win, in::find_module(win), in::match_hw_class(win), 8662, in::PortState::Ours, false};
-    const auto win_items = in::preflight_checks(win_miss);
-    EXPECT(!find_item(win_items, "VC++ runtime")->ok);
+    in::PreflightInput win_in{&win, in::find_module(win), in::match_hw_class(win), 8662, in::PortState::Ours};
+    const auto win_items = in::preflight_checks(win_in);
+    EXPECT(find_item(win_items, "Runtime") && find_item(win_items, "Runtime")->ok);
     EXPECT(find_item(win_items, "Local port")->ok);
 
     // macOS Metal runtime ready
     const in::Hardware mac = mac_hw(64);
-    in::PreflightInput mac_in{&mac, in::find_module(mac), in::match_hw_class(mac), 8662, in::PortState::Free, true};
+    in::PreflightInput mac_in{&mac, in::find_module(mac), in::match_hw_class(mac), 8662, in::PortState::Free};
     const auto mac_items = in::preflight_checks(mac_in);
     EXPECT(find_item(mac_items, "Runtime")->ok && find_item(mac_items, "Runtime")->detail.contains("Metal"));
 
     // Unsupported GPU shows not supported and ok == false
-    in::PreflightInput nosup_in{&amd, nullptr, in::match_hw_class(amd), 8662, in::PortState::Free, true};
+    in::PreflightInput nosup_in{&amd, nullptr, in::match_hw_class(amd), 8662, in::PortState::Free};
     const auto nosup_items = in::preflight_checks(nosup_in);
     EXPECT(!find_item(nosup_items, "GPU & driver")->ok);
     EXPECT(find_item(nosup_items, "GPU & driver")->detail.contains("not supported"));
@@ -261,7 +261,7 @@ void test_audit_3a_cases() {
     const in::Module* mod = in::find_module(hybrid);
     EXPECT(mod && mod->name() == "cuda");
     if (!mod) return;
-    in::PreflightInput hyb_in{&hybrid, mod, in::match_hw_class(hybrid), 8662, in::PortState::Free, true};
+    in::PreflightInput hyb_in{&hybrid, mod, in::match_hw_class(hybrid), 8662, in::PortState::Free};
     const auto hyb_items = in::preflight_checks(hyb_in);
     EXPECT(find_item(hyb_items, "Runtime") && find_item(hyb_items, "Runtime")->ok);
     EXPECT(!find_item(hyb_items, "GPU access"));
