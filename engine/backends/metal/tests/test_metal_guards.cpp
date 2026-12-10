@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Host unit tests for Metal RAII PassSplitGuard and ScopedBufT (no Metal SDK required).
+#include <algorithm>
 #include <functional>
 #include <stdexcept>
 #include <vector>
@@ -133,6 +134,8 @@ void test_scoped_fd_move_reset_and_partial_open_unwind() {
     }
     EXPECT(caught);
     EXPECT(closed.size() == 2);
+    // std::vector destruction order is implementation-defined (libstdc++ forward vs libc++ reverse).
+    std::sort(closed.begin(), closed.end());
     EXPECT(closed[0] == 100 && closed[1] == 101);
 }
 
