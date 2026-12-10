@@ -6,7 +6,15 @@ import TonaCore
 import UIKit
 
 public struct TodoDetailView: View {
+    private struct DueOption: Identifiable {
+        let id: String
+        let value: String
+        let displayLabel: String
+        let bucket: String
+    }
+
     @State private var item: TodoItem
+    @State private var lastSavedTitle: String
     @State private var newStepText = ""
     @State private var askText = ""
 
@@ -15,11 +23,39 @@ public struct TodoDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
 
-    private let dueOptions = ["Today", "Apr 14", "Apr 16", "Apr 21"]
-    private let listOptions = ["Finance / Tax", "Workshop", "Cloud / AWS", "Cloud / Ops"]
-
     public init(item: TodoItem) {
         self._item = State(initialValue: item)
+        self._lastSavedTitle = State(initialValue: item.title)
+    }
+
+    private var dueOptions: [DueOption] {
+        let calendar = Calendar.current
+        let today = Date()
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: appState.language == .de ? "de_DE" : "en_US")
+        formatter.setLocalizedDateFormatFromTemplate("MMMd")
+
+        var options = [
+            DueOption(id: "today", value: "Today", displayLabel: appState.t("todos.today"), bucket: "today"),
+        ]
+        for offset in [1, 3, 7] {
+            if let date = calendar.date(byAdding: .day, value: offset, to: today) {
+                let formatted = formatter.string(from: date)
+                options.append(DueOption(id: "day-\(offset)", value: formatted, displayLabel: formatted, bucket: "week"))
+            }
+        }
+        return options
+    }
+
+    private var listOptions: [String] {
+        var names = workspaceVM.todoLists.map(\.name).filter { !$0.isEmpty }
+        if let current = item.listName, !current.isEmpty, !names.contains(current) {
+            names.append(current)
+        }
+        if !names.contains("General") {
+            names.insert("General", at: 0)
+        }
+        return names
     }
 
     public var body: some View {
@@ -73,6 +109,7 @@ public struct TodoDetailView: View {
                     Task {
                         if let updated = await workspaceVM.updateTodo(id: item.id, request: TodoUpdateRequest(done: !item.done)) {
                             item = updated
+                            lastSavedTitle = updated.title
                         }
                     }
                 }
@@ -81,18 +118,28 @@ public struct TodoDetailView: View {
                 .accessibilityIdentifier("todo.detail.doneButton")
             }
         }
+        .onDisappear {
+            saveTitle()
+        }
     }
 
     private func propertyStrip(palette: TonaPalette) -> some View {
         let dueDisplay = item.effectiveDueText == "Today" ? appState.t("todos.today") : item.effectiveDueText
+        let currentListLabel = (item.listName == nil || item.listName == "General")
+            ? appState.t("todos.general")
+            : (item.listName ?? appState.t("todos.general"))
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Menu {
-                    ForEach(dueOptions, id: \.self) { opt in
-                        Button(opt == "Today" ? appState.t("todos.today") : opt) {
-                            item.dueLabel = opt
+                    ForEach(dueOptions) { opt in
+                        Button(opt.displayLabel) {
+                            item.dueLabel = opt.value
+                            item.dueBucket = opt.bucket
                             Task {
-                                _ = await workspaceVM.updateTodo(id: item.id, request: TodoUpdateRequest(dueDate: opt))
+                                _ = await workspaceVM.updateTodo(
+                                    id: item.id,
+                                    request: TodoUpdateRequest(dueDate: opt.value, dueBucket: opt.bucket)
+                                )
                             }
                         }
                     }
@@ -108,7 +155,7 @@ public struct TodoDetailView: View {
 
                 Menu {
                     ForEach(listOptions, id: \.self) { opt in
-                        Button(opt) {
+                        Button(opt == "General" ? appState.t("todos.general") : opt) {
                             item.listName = opt
                             Task {
                                 _ = await workspaceVM.updateTodo(id: item.id, request: TodoUpdateRequest(listName: opt))
@@ -116,7 +163,7 @@ public struct TodoDetailView: View {
                         }
                     }
                 } label: {
-                    Label(item.listName ?? appState.t("todos.general"), systemImage: "folder")
+                    Label(currentListLabel, systemImage: "folder")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(palette.inkSoft)
                         .padding(.horizontal, 10)
@@ -245,8 +292,12 @@ public struct TodoDetailView: View {
     }
 
     private func saveTitle() {
+        let trimmed = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != lastSavedTitle else { return }
+        item.title = trimmed
+        lastSavedTitle = trimmed
         Task {
-            _ = await workspaceVM.updateTodo(id: item.id, request: TodoUpdateRequest(title: item.title))
+            _ = await workspaceVM.updateTodo(id: item.id, request: TodoUpdateRequest(title: trimmed))
         }
     }
 

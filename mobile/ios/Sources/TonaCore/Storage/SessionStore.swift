@@ -45,9 +45,12 @@ public enum KeychainStoreError: Error, LocalizedError, Sendable {
     case osStatus(OSStatus)
 
     public var errorDescription: String? {
+        let lang = L10n.systemDefault()
         switch self {
-        case .encodingFailed: return "Could not encode session for Keychain."
-        case let .osStatus(code): return "Keychain operation failed (\(code))."
+        case .encodingFailed:
+            return L10n.t("error.keychain.encodingFailed", language: lang)
+        case let .osStatus(code):
+            return L10n.t("error.keychain.osStatus", language: lang, args: ["code": String(code)])
         }
     }
 }
@@ -55,10 +58,22 @@ public enum KeychainStoreError: Error, LocalizedError, Sendable {
 public final class KeychainSessionStore: SessionStoreProtocol, Sendable {
     public static let defaultService = "com.tobiasnawa.tona.mobile.session"
     public static let defaultAccount = "paired-server"
+    public static let infoPlistAccessGroupKey = "TonaKeychainAccessGroup"
 
     private let service: String
     private let account: String
     private let accessGroup: String?
+
+    public static func resolvedAccessGroup(from bundle: Bundle = .main) -> String? {
+        guard let raw = bundle.object(forInfoDictionaryKey: infoPlistAccessGroupKey) as? String else {
+            return nil
+        }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.contains("$(") else {
+            return nil
+        }
+        return trimmed
+    }
 
     public init(
         service: String = KeychainSessionStore.defaultService,

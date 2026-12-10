@@ -28,7 +28,10 @@ public struct TonaCompanionApp: App {
                 .onChange(of: scenePhase) { _, newPhase in
                     if newPhase == .background {
                         appState.lockManager.lockIfRequired(
-                            enabled: appState.requireBiometrics && !appState.showOnboarding && !appState.isUITesting
+                            enabled: appState.requireBiometrics
+                                && !appState.showOnboarding
+                                && !appState.isDemoMode
+                                && !appState.isUITesting
                         )
                     }
                 }

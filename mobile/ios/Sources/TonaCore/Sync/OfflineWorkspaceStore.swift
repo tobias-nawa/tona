@@ -71,8 +71,15 @@ public actor OfflineWorkspaceStore {
         }
     }
 
+    public static let appGroupIdentifier = "group.com.tobiasnawa.tona.mobile"
+
     public static func defaultDirectoryURL() -> URL {
         let fm = FileManager.default
+        #if os(iOS)
+        if let groupContainer = fm.containerURL(forSecurityApplicationGroupIdentifier: appGroupIdentifier) {
+            return groupContainer.appendingPathComponent("TonaOffline", isDirectory: true)
+        }
+        #endif
         if let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
             return appSupport.appendingPathComponent("TonaOffline", isDirectory: true)
         }

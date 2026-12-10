@@ -71,7 +71,9 @@ public final class AppState: ObservableObject {
     }
 
     public init(
-        sessionStore: SessionStoreProtocol = KeychainSessionStore(),
+        sessionStore: SessionStoreProtocol = KeychainSessionStore(
+            accessGroup: KeychainSessionStore.resolvedAccessGroup()
+        ),
         launchArguments: [String] = ProcessInfo.processInfo.arguments
     ) {
         self.sessionStore = sessionStore
@@ -253,8 +255,16 @@ public final class AppState: ObservableObject {
         pendingPairingRequest = nil
     }
 
+    public var biometricUnlockLabel: String {
+        switch lockManager.biometryDisplayType() {
+        case .faceID: return t("lock.unlock")
+        case .touchID: return t("lock.unlockTouchId")
+        case .passcode: return t("lock.unlockPasscode")
+        }
+    }
+
     public func unlockBiometrics() async {
-        let unlocked = await lockManager.unlock(reason: t("lock.unlock"))
+        let unlocked = await lockManager.unlock(reason: biometricUnlockLabel)
         guard unlocked else { return }
         if let deferred = deferredDeepLinkURL {
             deferredDeepLinkURL = nil
@@ -305,6 +315,10 @@ public final class AppState: ObservableObject {
             }
         }
         try? sessionStore.clear()
+        try? await offlineStore.reset()
+        compatibilityStatus = .compatible
+        serverDevicesInfo = nil
+        compatibilityBannerDismissed = false
         let demo = OfflineDemoClient()
         switchClient(to: demo, isDemo: true)
         await syncEngine.setTransport(nil)

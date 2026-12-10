@@ -41,17 +41,7 @@ public struct SettingsView: View {
 
                     sectionTitle(appState.t("settings.security"), palette: palette)
 
-                    HStack {
-                        Text(appState.t("settings.faceId"))
-                            .font(.system(size: 14.5, weight: .medium))
-                            .foregroundStyle(palette.ink)
-                        Spacer()
-                        Toggle(appState.t("settings.faceId"), isOn: $appState.requireBiometrics)
-                            .labelsHidden()
-                            .tint(palette.accent)
-                            .accessibilityIdentifier("settings.faceIdToggle")
-                    }
-                    .frame(minHeight: 52)
+                    biometricLockRow(palette: palette)
                     Divider().overlay(palette.lineSubtle)
 
                     Button {
@@ -125,7 +115,25 @@ public struct SettingsView: View {
                     .frame(minHeight: 54)
                     Divider().overlay(palette.lineSubtle)
 
-                    Text(appState.t("settings.footer"))
+                    if let privacyURL = URL(string: "https://github.com/tobias-nawa/tona/blob/main/PRIVACY.md") {
+                        Link(destination: privacyURL) {
+                            HStack {
+                                Text(appState.t("settings.privacyPolicy"))
+                                    .font(.system(size: 14.5, weight: .medium))
+                                    .foregroundStyle(palette.ink)
+                                Spacer()
+                                Image(systemName: "arrow.up.right")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(palette.faint)
+                            }
+                            .frame(minHeight: 52)
+                            .contentShape(Rectangle())
+                        }
+                        .accessibilityIdentifier("settings.privacyPolicyLink")
+                        Divider().overlay(palette.lineSubtle)
+                    }
+
+                    Text(appState.t("settings.footerVersion", args: ["version": appVersionDisplay]))
                         .font(.system(size: 12, design: .monospaced))
                         .foregroundStyle(palette.faint)
                         .frame(maxWidth: .infinity)
@@ -218,6 +226,61 @@ public struct SettingsView: View {
         }
         let formatted = last.formatted(date: .omitted, time: .shortened)
         return appState.t("sync.lastSynced", args: ["time": formatted])
+    }
+
+    private func biometricLockRow(palette: TonaPalette) -> some View {
+        let canAuth = appState.lockManager.canAuthenticate()
+        let lockLabel = biometricSettingLabel
+        return HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(lockLabel)
+                    .font(.system(size: 14.5, weight: .medium))
+                    .foregroundStyle(canAuth ? palette.ink : palette.muted)
+                if !canAuth {
+                    Text(appState.t("settings.biometricsUnavailable"))
+                        .font(.system(size: 12))
+                        .foregroundStyle(palette.muted)
+                }
+            }
+            Spacer()
+            Toggle(
+                lockLabel,
+                isOn: Binding(
+                    get: { canAuth && appState.requireBiometrics },
+                    set: { next in
+                        if next && !appState.lockManager.canAuthenticate() {
+                            appState.requireBiometrics = false
+                            appState.showToast(appState.t("settings.biometricsUnavailable"))
+                        } else {
+                            appState.requireBiometrics = next
+                        }
+                    }
+                )
+            )
+            .labelsHidden()
+            .tint(palette.accent)
+            .disabled(!canAuth)
+            .accessibilityIdentifier("settings.faceIdToggle")
+        }
+        .frame(minHeight: 52)
+    }
+
+    private var biometricSettingLabel: String {
+        switch appState.lockManager.biometryDisplayType() {
+        case .faceID: return appState.t("settings.faceId")
+        case .touchID: return appState.t("settings.touchId")
+        case .passcode: return appState.t("settings.passcodeLock")
+        }
+    }
+
+    private var appVersionDisplay: String {
+        let short = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        let version = (short?.isEmpty == false) ? short! : "0.9.0"
+        if let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
+           !build.isEmpty {
+            return "\(version) (\(build))"
+        }
+        return version
     }
 
     private func sectionTitle(_ title: String, palette: TonaPalette) -> some View {

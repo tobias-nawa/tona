@@ -12,6 +12,8 @@
 "onboarding.scanQR" = "Scan QR code";
 "onboarding.discovered" = "Discovered via Bonjour";
 "onboarding.scanning" = "Searching local network\U2026";
+"onboarding.noServers" = "No local host found on Wi-Fi yet.";
+"onboarding.rescan" = "Scan again";
 "onboarding.enterManual" = "Enter host URL manually";
 "onboarding.tryDemo" = "Try offline demo";
 "onboarding.getServer" = "Need the desktop server? Get tona on GitHub";
@@ -74,6 +76,9 @@
 "chat.transcribedToast" = "Transcribed via native audio";
 "chat.attachedToast" = "Attached {name}";
 "chat.uploadedToast" = "Uploaded {name}";
+"chat.photoLoadFailed" = "Could not load the selected photo.";
+"chat.fileReadFailed" = "Could not read the selected file.";
+"chat.uploadFailedToast" = "Upload failed. Check your host connection.";
 
 "canvas.title" = "Canvas";
 "canvas.empty" = "No widgets in this chat yet. Ask tona for a chart, calculation, or structured summary.";
@@ -88,6 +93,8 @@
 "voice.caption" = "Native audio \U00b7 works on LAN HTTP";
 "voice.sample" = "Summarize the Sonnenberg invoice and add a reminder for Friday.";
 "voice.insert" = "Insert";
+"voice.micPermissionDenied" = "Microphone permission is required for voice dictation.";
+"voice.recordingFailed" = "No audio was recorded. Try again.";
 
 "attach.title" = "Add to chat";
 "attach.scan" = "Scan document with camera";
@@ -151,6 +158,10 @@
 "settings.switchServer" = "Switch / Pair new host";
 "settings.security" = "Security";
 "settings.faceId" = "Require Face ID";
+"settings.touchId" = "Require Touch ID";
+"settings.passcodeLock" = "Require device passcode";
+"settings.biometricsUnavailable" = "Set a device passcode in iOS Settings to enable app lock.";
+"settings.privacyPolicy" = "Privacy Policy";
 "settings.signOut" = "Sign out & disconnect";
 "settings.signedOutToast" = "Signed out";
 "settings.revokeAll" = "Revoke all sessions";
@@ -162,10 +173,15 @@
 "settings.light" = "Light";
 "settings.dark" = "Dark";
 "settings.footer" = "tona mobile \U00b7 v0.9.0 \U00b7 Offline-First";
+"settings.footerVersion" = "tona mobile \U00b7 v{version} \U00b7 Offline-First";
 
 "qr.hint" = "Point at the QR code in tona desktop -> Settings -> Mobile";
+"qr.permissionDenied" = "Camera access is disabled. Enable Camera in iOS Settings or enter the host URL manually.";
+"qr.openSettings" = "Open Settings";
 "lock.title" = "tona is locked";
 "lock.unlock" = "Unlock with Face ID";
+"lock.unlockTouchId" = "Unlock with Touch ID";
+"lock.unlockPasscode" = "Unlock with passcode";
 
 "share.title" = "Save to tona";
 "share.loading" = "Loading\U2026";
@@ -174,7 +190,28 @@
 "share.uploading" = "Uploading\U2026";
 "share.filedStatus" = "Filed into {folder}.";
 "share.queuedStatus" = "Queued for upload when back on LAN/VPN.";
+"share.filesCount" = "{n} files ready to save";
+"share.filedManyStatus" = "Saved {n} files to tona.";
+"share.queuedManyStatus" = "Queued {n} files for upload when back on LAN/VPN.";
 "share.noAttachment" = "No supported PDF or image found.";
+
+"error.api.requestFailed" = "Request failed ({code}).";
+"error.api.httpStatus" = "Server returned HTTP {code}.";
+"error.api.invalidResponse" = "Invalid HTTP response.";
+"error.api.invalidStream" = "Invalid stream response.";
+"error.api.invalidServer" = "Invalid server response.";
+"error.api.redirectBlocked" = "HTTP redirects are blocked to protect session credentials.";
+"error.api.pairingRedirectBlocked" = "HTTP redirects are blocked during pairing.";
+"error.keychain.encodingFailed" = "Could not encode session for Keychain.";
+"error.keychain.osStatus" = "Keychain operation failed ({code}).";
+"error.pairing.emptyInput" = "Enter a server URL or scan a pairing QR code.";
+"error.pairing.invalidURL" = "The server URL is not valid.";
+"error.pairing.unsupportedScheme" = "Only http and https server URLs are supported.";
+"error.pairing.missingHost" = "The server URL must include a host name or IP address.";
+"error.pairing.invalidToken" = "The pairing token format is not valid.";
+"error.pairing.missingToken" = "A valid pairing token is required to pair with a host.";
+"error.pairing.appLocked" = "Unlock tona before reviewing a pairing link.";
+"error.pairing.unverifiedSession" = "Host session could not be verified. Scan a fresh pairing QR code.";
 
 "common.cancel" = "Cancel";
 "common.send" = "Send";

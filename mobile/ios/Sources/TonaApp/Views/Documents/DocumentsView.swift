@@ -89,6 +89,8 @@ public struct DocumentsView: View {
                                 navigationPath = [doc]
                             } else if result.queued {
                                 appState.showToast(appState.t("docs.queuedToast", args: ["name": "scan.pdf"]))
+                            } else {
+                                appState.showToast(workspaceVM.errorMessage ?? appState.t("chat.uploadFailedToast"))
                             }
                         }
                     },

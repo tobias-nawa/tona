@@ -289,4 +289,29 @@ final class SyncEngineTests: XCTestCase {
         let cachedDocs = await store.cachedDocuments().documents
         XCTAssertTrue(cachedDocs.contains(where: { $0.origName == "offline-scan.pdf" }))
     }
+
+    func testOfflineStoreResetClearsAllCachedWorkspaceStateAndUploads() async throws {
+        let dir = makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let store = OfflineWorkspaceStore(directoryURL: dir)
+        _ = try await store.createTodoOffline(title: "Private task")
+        _ = try await store.saveNoteOffline(path: "Secret", name: "Secret", text: "Private body", baseRev: "1")
+        let upload = try await store.queueUpload(filename: "private.pdf", data: Data("SECRET".utf8))
+        let preResetData = await store.readUploadData(id: upload.id)
+        XCTAssertNotNil(preResetData)
+
+        try await store.reset()
+
+        let activeTodos = await store.activeTodos()
+        let notes = await store.cachedNoteNodes()
+        let outbox = await store.outbox()
+        let pendingUploads = await store.pendingUploads()
+        let uploadData = await store.readUploadData(id: upload.id)
+        XCTAssertTrue(activeTodos.isEmpty)
+        XCTAssertTrue(notes.isEmpty)
+        XCTAssertTrue(outbox.isEmpty)
+        XCTAssertTrue(pendingUploads.isEmpty)
+        XCTAssertNil(uploadData)
+    }
 }

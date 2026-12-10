@@ -8,27 +8,34 @@ import UIKit
 public struct QRScannerView: View {
     public let hint: String
     public let cancelLabel: String
+    public let deniedMessage: String
+    public let openSettingsLabel: String
     public let onScanned: (String) -> Void
     public let onCancel: () -> Void
 
-    @State private var permissionDenied = false
+    @State private var authorizationStatus: AVAuthorizationStatus = AVCaptureDevice.authorizationStatus(for: .video)
+
+    public init(
+        hint: String,
+        cancelLabel: String,
+        deniedMessage: String,
+        openSettingsLabel: String,
+        onScanned: @escaping (String) -> Void,
+        onCancel: @escaping () -> Void
+    ) {
+        self.hint = hint
+        self.cancelLabel = cancelLabel
+        self.deniedMessage = deniedMessage
+        self.openSettingsLabel = openSettingsLabel
+        self.onScanned = onScanned
+        self.onCancel = onCancel
+    }
 
     public var body: some View {
         ZStack {
             Color(hex: 0x0C0F15).ignoresSafeArea()
 
-            if permissionDenied {
-                VStack(spacing: 14) {
-                    Image(systemName: "camera.fill")
-                        .font(.system(size: 28))
-                        .foregroundStyle(Color(hex: 0x64A8D8))
-                    Text("Camera access is disabled. Enable Camera in iOS Settings or enter the server URL manually.")
-                        .font(.system(size: 14))
-                        .foregroundStyle(Color(hex: 0xC4CBD6))
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 32)
-                }
-            } else {
+            if authorizationStatus == .authorized {
                 QRCameraPreviewRepresentable(onCodeFound: onScanned)
                     .ignoresSafeArea()
             }
@@ -56,27 +63,59 @@ public struct QRScannerView: View {
 
                 Spacer()
 
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(Color(hex: 0x64A8D8), lineWidth: 2.5)
-                    .frame(width: 224, height: 224)
+                switch authorizationStatus {
+                case .authorized:
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(Color(hex: 0x64A8D8), lineWidth: 2.5)
+                        .frame(width: 224, height: 224)
 
-                Text(hint)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Color(hex: 0xE5E8EE))
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 36)
-                    .padding(.top, 18)
+                    Text(hint)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color(hex: 0xE5E8EE))
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 36)
+                        .padding(.top, 18)
+
+                case .notDetermined:
+                    ProgressView()
+                        .tint(Color(hex: 0x64A8D8))
+
+                case .denied, .restricted:
+                    VStack(spacing: 16) {
+                        Image(systemName: "camera.fill")
+                            .font(.system(size: 28))
+                            .foregroundStyle(Color(hex: 0x64A8D8))
+                        Text(deniedMessage)
+                            .font(.system(size: 14))
+                            .foregroundStyle(Color(hex: 0xC4CBD6))
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 32)
+                        Button(openSettingsLabel) {
+                            if let settingsURL = URL(string: UIApplication.openSettingsURLString) {
+                                UIApplication.shared.open(settingsURL)
+                            }
+                        }
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Color(hex: 0xF3F7FA))
+                        .padding(.horizontal, 18)
+                        .frame(height: 42)
+                        .background(Color(hex: 0x1D557A))
+                        .clipShape(RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous))
+                    }
+
+                @unknown default:
+                    EmptyView()
+                }
 
                 Spacer()
             }
         }
         .task {
             let status = AVCaptureDevice.authorizationStatus(for: .video)
-            if status == .denied || status == .restricted {
-                permissionDenied = true
-            } else if status == .notDetermined {
+            authorizationStatus = status
+            if status == .notDetermined {
                 let granted = await AVCaptureDevice.requestAccess(for: .video)
-                permissionDenied = !granted
+                authorizationStatus = granted ? .authorized : .denied
             }
         }
     }

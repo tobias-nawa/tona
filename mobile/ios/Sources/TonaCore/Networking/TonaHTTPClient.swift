@@ -266,7 +266,11 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
     internal func sendRaw(_ request: URLRequest, allowAuthRetry: Bool = true) async throws -> (Data, HTTPURLResponse) {
         let (data, response) = try await urlSession.data(for: request)
         guard let http = response as? HTTPURLResponse else {
-            throw TonaAPIError(statusCode: 0, code: "network", message: "Invalid HTTP response.")
+            throw TonaAPIError(
+                statusCode: 0,
+                code: "network",
+                message: L10n.t("error.api.invalidResponse", language: L10n.systemDefault())
+            )
         }
         if http.statusCode == 401 && allowAuthRetry,
            let refreshed = await attemptSilentDeviceTokenRefresh() {
@@ -288,7 +292,7 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
             throw TonaAPIError(
                 statusCode: http.statusCode,
                 code: "redirect_blocked",
-                message: "HTTP redirects are blocked to protect session credentials."
+                message: L10n.t("error.api.redirectBlocked", language: L10n.systemDefault())
             )
         }
         guard (200...299).contains(http.statusCode) else {
@@ -364,13 +368,17 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
         #if canImport(Darwin)
         let (bytes, response) = try await urlSession.bytes(for: request)
         guard let http = response as? HTTPURLResponse else {
-            throw TonaAPIError(statusCode: 0, code: "network", message: "Invalid stream response.")
+            throw TonaAPIError(
+                statusCode: 0,
+                code: "network",
+                message: L10n.t("error.api.invalidStream", language: L10n.systemDefault())
+            )
         }
         if (300...399).contains(http.statusCode) {
             throw TonaAPIError(
                 statusCode: http.statusCode,
                 code: "redirect_blocked",
-                message: "HTTP redirects are blocked to protect session credentials."
+                message: L10n.t("error.api.redirectBlocked", language: L10n.systemDefault())
             )
         }
         guard (200...299).contains(http.statusCode) else {
@@ -419,13 +427,17 @@ public final class TonaHTTPClient: TonaClientProtocol, @unchecked Sendable {
 
         let (data, response) = try await urlSession.data(for: request)
         guard let http = response as? HTTPURLResponse else {
-            throw TonaAPIError(statusCode: 0, code: "network", message: "Invalid server response.")
+            throw TonaAPIError(
+                statusCode: 0,
+                code: "network",
+                message: L10n.t("error.api.invalidServer", language: L10n.systemDefault())
+            )
         }
         if (300...399).contains(http.statusCode) {
             throw TonaAPIError(
                 statusCode: http.statusCode,
                 code: "redirect_blocked",
-                message: "HTTP redirects are blocked during pairing."
+                message: L10n.t("error.api.pairingRedirectBlocked", language: L10n.systemDefault())
             )
         }
         return (data, http, endpoint)

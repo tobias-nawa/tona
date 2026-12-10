@@ -91,6 +91,23 @@ final class LocalizationParityTests: XCTestCase {
         )
     }
 
+    func testLocalizedErrorDescriptionsResolveFromCatalog() {
+        let pairingCases: [PairingURLError] = [
+            .emptyInput, .invalidURL, .unsupportedScheme, .missingHost,
+            .invalidToken, .missingToken, .appLocked, .unverifiedSession,
+        ]
+        for err in pairingCases {
+            let desc = err.errorDescription ?? ""
+            XCTAssertFalse(desc.isEmpty, "Expected localized description for \(err)")
+            XCTAssertFalse(desc.hasPrefix("error."), "Unresolved localization key for \(err): \(desc)")
+        }
+
+        let apiErr = TonaAPIError(statusCode: 503, code: "unavailable", message: "")
+        let apiDesc = apiErr.errorDescription ?? ""
+        XCTAssertTrue(apiDesc.contains("503"), "Expected status code in fallback error description: \(apiDesc)")
+        XCTAssertFalse(apiDesc.hasPrefix("error."), "Unresolved localization key for TonaAPIError: \(apiDesc)")
+    }
+
     private func extractPlaceholders(from text: String) -> Set<String> {
         var tokens: Set<String> = []
         var idx = text.startIndex
