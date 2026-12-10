@@ -190,13 +190,14 @@ add_file "$libomp" $p-libomp.dylib bin/libomp.dylib 0644
 # themselves. The install names are rewritten, then all Mach-O files are signed again: an arm64 program without a valid
 # signature is killed by the kernel, and install_name_tool invalidates it.
 omp_ref=$(otool -L "$out/$p-tona-server" | awk '/libomp\.dylib/ {print $1}')
-[ -n "$omp_ref" ] || die "tona-server does not link libomp.dylib; the OpenMP flags of macos_openmp.cmake changed?"
 pdfium_ref=$(otool -L "$out/$p-tona-parse" | awk '/libpdfium\.dylib/ {print $1}')
 [ -n "$pdfium_ref" ] || die "tona-parse does not link libpdfium.dylib"
 transcribe_dylibs=(libtranscribe.dylib libggml.dylib libggml-base.dylib libggml-cpu.dylib libggml-metal.dylib)
 chmod u+w "$out/$p-tona-server" "$out/$p-libomp.dylib" "$out/$p-tona-parse" "$out/$p-libpdfium.dylib"
 install_name_tool -id @loader_path/libomp.dylib "$out/$p-libomp.dylib"
-install_name_tool -change "$omp_ref" @loader_path/libomp.dylib "$out/$p-tona-server"
+if [ -n "$omp_ref" ]; then
+    install_name_tool -change "$omp_ref" @loader_path/libomp.dylib "$out/$p-tona-server"
+fi
 install_name_tool -id @loader_path/libpdfium.dylib "$out/$p-libpdfium.dylib"
 install_name_tool -change "$pdfium_ref" @loader_path/libpdfium.dylib "$out/$p-tona-parse"
 for tlib in "${transcribe_dylibs[@]}"; do

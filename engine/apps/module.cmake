@@ -3,7 +3,7 @@
 # Program mains (apps/): tools without a backend, the programs that create one through the registry (tona-server,
 # tona-check, tona-gen, tona-logits-dump; per platform), and the commit stamp next to tona-server
 add_executable(tona-ple-io ${CMAKE_CURRENT_LIST_DIR}/tona_ple_io.cpp)
-target_link_libraries(tona-ple-io PRIVATE tona_model OpenMP::OpenMP_CXX)
+target_link_libraries(tona-ple-io PRIVATE tona_cpu)
 add_executable(tona-gguf ${CMAKE_CURRENT_LIST_DIR}/tona_gguf.cpp)
 target_link_libraries(tona-gguf PRIVATE tona_model)
 add_executable(tona-model ${CMAKE_CURRENT_LIST_DIR}/tona_model.cpp)

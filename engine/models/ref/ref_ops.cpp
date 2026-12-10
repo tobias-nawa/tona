@@ -8,6 +8,7 @@
 #include <numeric>
 
 #include "base/env.h"
+#include "cpu/team_pool.h"
 #include "gguf/quant.h"
 #include "models/rope_yarn.h"
 
@@ -77,17 +78,17 @@ void matvec(const TensorInfo& w, const float* x, float* y, int64_t expert) {
         xr = q8ggml ? q8_ggml_rounded(x, in, ti->block_elems == 256 ? 256 : 32) : q8_rounded(x, in), x = xr.data();
     const int64_t row_bytes = in / ti->block_elems * ti->block_bytes;
     const uint8_t* base = w.data + expert * out * row_bytes;
-#pragma omp parallel
-    {
-        std::vector<float> row(in);
-#pragma omp for schedule(static)
-        for (int64_t o = 0; o < out; o++) {
+    if (out <= 0) return;
+    const int nt = static_cast<int>(std::min<int64_t>(cpu::default_threads(), out));
+    cpu::TeamPool::instance().run(nt, [&](cpu::Team& team) {
+        std::vector<float> row(static_cast<size_t>(in));
+        team.blocks(out, [&](int64_t o) {
             dequantize_rows(w.type, base, o, 1, in, row.data());
             double acc = 0;
             for (int64_t i = 0; i < in; i++) acc += (double)row[i] * x[i];
             y[o] = (float)acc;
-        }
-    }
+        });
+    });
 }
 
 void rms_norm(float* x, int64_t n, float eps, const float* w) {

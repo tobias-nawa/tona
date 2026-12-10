@@ -181,6 +181,28 @@ void test_hybrid_small_team_with_excluded_worker() {
     EXPECT(pool->excluded_count() == 0);
 }
 
+void test_parallel_helpers() {
+    EXPECT(tona::cpu::default_threads() >= 1);
+    constexpr int64_t kN = 137;
+    std::vector<int> a(static_cast<size_t>(kN), 0), b(static_cast<size_t>(kN), 0);
+    tona::cpu::parallel_for(kN, [&](int64_t i) { a[static_cast<size_t>(i)] = static_cast<int>(i + 1); }, 4);
+    tona::cpu::parallel_for_dynamic(kN, 5, [&](int64_t i) { b[static_cast<size_t>(i)] = static_cast<int>(i + 1); }, 4);
+    for (int64_t i = 0; i < kN; ++i) {
+        EXPECT(a[static_cast<size_t>(i)] == i + 1);
+        EXPECT(b[static_cast<size_t>(i)] == i + 1);
+    }
+    // Single-thread dynamic loop after multi-thread run must reset shared loop counter
+    int64_t sum = 0;
+    TeamPool::instance().run(1, [&](Team& t) { t.dynamic(10, 3, [&](int64_t k) { sum += k; }); });
+    EXPECT(sum == 45);
+    // Edge cases: empty range and single element
+    int hits = 0;
+    tona::cpu::parallel_for(0, [&](int64_t) { hits++; }, 4);
+    tona::cpu::parallel_for_dynamic(0, 4, [&](int64_t) { hits++; }, 4);
+    tona::cpu::parallel_for(1, [&](int64_t) { hits++; }, 4);
+    EXPECT(hits == 1);
+}
+
 }  // namespace
 
 int main() {
@@ -188,6 +210,7 @@ int main() {
         test_force();
         for (int n : {1, 2, 4, 3, 8, 2}) verify_loops(TeamPool::instance(), n);
         test_many_runs();
+        test_parallel_helpers();
         test_non_hybrid_fast_path();
         test_hybrid_straggler_exclusion_and_reprobe();
         test_hybrid_small_team_with_excluded_worker();

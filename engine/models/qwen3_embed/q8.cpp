@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: MIT
 #include "models/qwen3_embed/q8.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <stdexcept>
 
+#include "cpu/team_pool.h"
 #include "gguf/quant.h"
 
 namespace tona::qwen3_embed {
@@ -54,38 +56,44 @@ void matmul_q8(const Q8Rows& a, const TensorInfo& w, float* out, bool accumulate
     if (w.type != 8 || (int64_t)w.dims[0] != k)
         throw std::runtime_error("matmul_q8: weight is not Q8_0 of the width of a");
     const auto* blocks = reinterpret_cast<const BlockQ8*>(w.data);
-#pragma omp parallel for schedule(static)
-    for (int64_t n = 0; n < n_out; n++) {
+    if (n_out <= 0) return;
+    const int nt = static_cast<int>(std::min<int64_t>(cpu::default_threads(), n_out));
+    cpu::TeamPool::instance().run(nt, [&](cpu::Team& team) {
         std::vector<int8_t> qw((size_t)k);
         std::vector<float> dw((size_t)nb);
-        for (int64_t b = 0; b < nb; b++) {
-            const BlockQ8& blk = blocks[n * nb + b];
-            dw[(size_t)b] = fp16_to_fp32(blk.d);
-            std::memcpy(&qw[(size_t)(b * kBlock)], blk.qs, kBlock);
-        }
-        for (int64_t i = 0; i < m; i++) {
-            const float v = dot_blocks(&a.q[(size_t)(i * k)], &a.d[(size_t)(i * nb)], qw.data(), dw.data(), nb);
-            float& o = out[i * n_out + n];
-            o = accumulate ? o + v : v;
-        }
-    }
+        team.blocks(n_out, [&](int64_t n) {
+            for (int64_t b = 0; b < nb; b++) {
+                const BlockQ8& blk = blocks[n * nb + b];
+                dw[(size_t)b] = fp16_to_fp32(blk.d);
+                std::memcpy(&qw[(size_t)(b * kBlock)], blk.qs, kBlock);
+            }
+            for (int64_t i = 0; i < m; i++) {
+                const float v = dot_blocks(&a.q[(size_t)(i * k)], &a.d[(size_t)(i * nb)], qw.data(), dw.data(), nb);
+                float& o = out[i * n_out + n];
+                o = accumulate ? o + v : v;
+            }
+        });
+    });
 }
 
 void matmul_f32_act(const float* a, int64_t m, int64_t k, const TensorInfo& w, float* out, bool accumulate) {
     const int64_t n_out = (int64_t)w.dims[1], row_bytes = type_row_bytes(8, k);
     if (w.type != 8 || (int64_t)w.dims[0] != k)
         throw std::runtime_error("matmul_f32_act: weight is not Q8_0 of the width of a");
-#pragma omp parallel for schedule(static)
-    for (int64_t n = 0; n < n_out; n++) {
+    if (n_out <= 0) return;
+    const int nt = static_cast<int>(std::min<int64_t>(cpu::default_threads(), n_out));
+    cpu::TeamPool::instance().run(nt, [&](cpu::Team& team) {
         std::vector<float> row((size_t)k);
-        dequantize_row(8, w.data + n * row_bytes, row.data(), k);
-        for (int64_t i = 0; i < m; i++) {
-            double s = 0;
-            for (int64_t c = 0; c < k; c++) s += (double)row[(size_t)c] * a[i * k + c];
-            float& o = out[i * n_out + n];
-            o = accumulate ? o + (float)s : (float)s;
-        }
-    }
+        team.blocks(n_out, [&](int64_t n) {
+            dequantize_row(8, w.data + n * row_bytes, row.data(), k);
+            for (int64_t i = 0; i < m; i++) {
+                double s = 0;
+                for (int64_t c = 0; c < k; c++) s += (double)row[(size_t)c] * a[i * k + c];
+                float& o = out[i * n_out + n];
+                o = accumulate ? o + (float)s : (float)s;
+            }
+        });
+    });
 }
 
 }  // namespace tona::qwen3_embed

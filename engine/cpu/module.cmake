@@ -1,7 +1,7 @@
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
 # CPU part (cpu/): the shared expert kernels and the f32 oracles of the models (tona_cpu); included by
-# engine/CMakeLists.txt after OpenMP is found.
+# engine/CMakeLists.txt.
 # CPU experts must round bit-identically to the GPU (cpu/detmath.h): explicit fma only
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
     # experts/experts.cpp / experts/experts_avx2.cpp use x86 SIMD intrinsics; on arm64 every entry point throws
@@ -68,7 +68,7 @@ if(NOT MSVC AND NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
     endif()
 endif()
 find_package(Threads REQUIRED)
-target_link_libraries(tona_cpu PUBLIC tona_model OpenMP::OpenMP_CXX Threads::Threads)
+target_link_libraries(tona_cpu PUBLIC tona_model Threads::Threads)
 tona_unit_test(cpu_experts_avx2 SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_cpu_experts_avx2.cpp LIBS tona_cpu)
 add_executable(test_cpu_experts ${CMAKE_CURRENT_LIST_DIR}/tests/test_cpu_experts.cpp)
 target_link_libraries(test_cpu_experts PRIVATE tona_cpu)
@@ -78,11 +78,13 @@ tona_unit_test(cpu_wait_budget SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_cpu_
 tona_unit_test(cpu_wait_class SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_cpu_wait_class.cpp LIBS tona_cpu)
 if(NOT MSVC AND NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
     tona_unit_test(cpu_team_pool SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_cpu_team_pool.cpp LIBS tona_cpu)
-    add_executable(bench_team_pool ${CMAKE_CURRENT_LIST_DIR}/tests/bench_team_pool.cpp)
-    target_include_directories(bench_team_pool PRIVATE ${PROJECT_SOURCE_DIR})
-    target_link_libraries(bench_team_pool PRIVATE tona_cpu)
-    # A short run as a unit test: the bench instantiates the loops of team_pool.h too, and without a run its instances
-    # count as uncovered lines
-    add_test(NAME cpu_team_pool_bench COMMAND bench_team_pool 0 20 pool)
-    set_tests_properties(cpu_team_pool_bench PROPERTIES LABELS unit)
+    if(TONA_USE_HIP)
+        add_executable(bench_team_pool ${CMAKE_CURRENT_LIST_DIR}/tests/bench_team_pool.cpp)
+        target_include_directories(bench_team_pool PRIVATE ${PROJECT_SOURCE_DIR})
+        target_link_libraries(bench_team_pool PRIVATE tona_cpu OpenMP::OpenMP_CXX)
+        # A short run as a unit test: the bench instantiates the loops of team_pool.h too, and without a run its instances
+        # count as uncovered lines
+        add_test(NAME cpu_team_pool_bench COMMAND bench_team_pool 0 20 pool)
+        set_tests_properties(cpu_team_pool_bench PROPERTIES LABELS unit)
+    endif()
 endif()

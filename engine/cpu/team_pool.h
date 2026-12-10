@@ -5,6 +5,7 @@
 // __ulock). Replaces the OpenMP region of experts_ffn_fix, whose wait policy (passive or spinning) is fixed when the
 // process starts.
 #pragma once
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -161,5 +162,35 @@ private:
     std::atomic<bool> stop_{false};
     std::array<bool, kMaxTeam> excluded_{};
 };
+
+// Thread count for CPU parallel loops: OMP_NUM_THREADS when set to a positive integer, otherwise physical cores.
+int default_threads();
+
+// Static block-partitioned parallel loop over [0, n) using one contiguous slice per worker.
+template <class F>
+void parallel_for(int64_t n, F&& f, int threads = 0) {
+    if (n <= 0) return;
+    const int req = threads > 0 ? threads : default_threads();
+    const int nt = static_cast<int>(std::min<int64_t>(req, n));
+    if (nt <= 1) {
+        for (int64_t i = 0; i < n; ++i) f(i);
+        return;
+    }
+    TeamPool::instance().run(nt, [&](Team& team) { team.blocks(n, f); });
+}
+
+// Dynamic chunked parallel loop over [0, n) taking chunks of size chunk per worker.
+template <class F>
+void parallel_for_dynamic(int64_t n, int64_t chunk, F&& f, int threads = 0) {
+    if (n <= 0) return;
+    const int64_t step = chunk > 0 ? chunk : 1;
+    const int req = threads > 0 ? threads : default_threads();
+    const int nt = static_cast<int>(std::min<int64_t>(req, (n + step - 1) / step));
+    if (nt <= 1) {
+        for (int64_t i = 0; i < n; ++i) f(i);
+        return;
+    }
+    TeamPool::instance().run(nt, [&](Team& team) { team.dynamic(n, step, f); });
+}
 
 }  // namespace tona::cpu

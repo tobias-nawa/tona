@@ -373,7 +373,7 @@ tona_unit_test(pass_cost_model
                ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp
                ${CMAKE_CURRENT_LIST_DIR}/warm_up.cpp ${CMAKE_CURRENT_LIST_DIR}/warm_up_text.cpp
                ${PROJECT_SOURCE_DIR}/base/progress.cpp
-               LIBS tona_cpu tona_chat_lib ${TONA_THREAD_LIB} OpenMP::OpenMP_CXX)
+               LIBS tona_cpu tona_chat_lib ${TONA_THREAD_LIB})
 target_link_options(test_pass_cost_model PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
 tona_unit_test(idle_recal
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_idle_recal.cpp
@@ -389,7 +389,7 @@ tona_unit_test(idle_recal
                ${CMAKE_CURRENT_LIST_DIR}/draft.cpp ${CMAKE_CURRENT_LIST_DIR}/verify.cpp
                ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp
                ${PROJECT_SOURCE_DIR}/base/progress.cpp
-               LIBS tona_cpu tona_chat_lib ${TONA_THREAD_LIB} ${TONA_NET_LIB} OpenMP::OpenMP_CXX)
+               LIBS tona_cpu tona_chat_lib ${TONA_THREAD_LIB} ${TONA_NET_LIB})
 target_link_options(test_idle_recal PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
 tona_unit_test(run_split SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_run_split.cpp)
 tona_unit_test(drafter_options SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_drafter_options.cpp LIBS tona_model)
@@ -400,8 +400,7 @@ tona_unit_test(generator_serial
                ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp ${CMAKE_CURRENT_LIST_DIR}/cache/prefix_store.cpp
                ${CMAKE_CURRENT_LIST_DIR}/draft.cpp ${CMAKE_CURRENT_LIST_DIR}/verify.cpp
                ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp
-               ${PROJECT_SOURCE_DIR}/base/progress.cpp LIBS tona_cpu tona_chat_lib ${TONA_THREAD_LIB}
-               OpenMP::OpenMP_CXX)
+               ${PROJECT_SOURCE_DIR}/base/progress.cpp LIBS tona_cpu tona_chat_lib ${TONA_THREAD_LIB})
 target_link_options(test_generator_serial PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
 tona_unit_test(job SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_job.cpp ${CMAKE_CURRENT_LIST_DIR}/job.cpp LIBS
     ${TONA_THREAD_LIB} ${TONA_NET_LIB})
@@ -423,5 +422,5 @@ tona_unit_test(lilicorr
                        ${CMAKE_CURRENT_LIST_DIR}/verify.cpp ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp
                        ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp
                LIBS tona_cpu tona_chat_lib ${TONA_THREAD_LIB})
-# When ROCm is active, TONA_SERVER_SOURCES (including server/verify.cpp with #pragma omp) are compiled as HIP
+# When ROCm is active, TONA_SERVER_SOURCES are compiled as HIP
 target_link_options(test_lilicorr PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)

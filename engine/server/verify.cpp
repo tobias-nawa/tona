@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Verify pass: accept or reject the drafts against the target model's logits, commit, emit tokens
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -9,6 +10,7 @@
 
 #include "base/env.h"
 #include "core/host_trace.h"
+#include "cpu/team_pool.h"
 #include "server/generator.h"
 #include "server/generator_env.h"
 
@@ -84,10 +86,11 @@ int Generator::accept_sampled(Stream& s, const float* lg, int32_t& next) {
 static void diag_scan(const float* lg, int rows, size_t V) {
     static int cycle = 0;
     const int kind = cycle++ % 3;
-    volatile int sink = 0;
+    std::atomic<int> sink{0};
     if (kind == 0) {
         backend::HostTrace::mark("d_ser_orig_begin");
-        for (int r = 0; r < rows; r++) sink = sink + argmax_scan(lg + (size_t)r * V, V).best;
+        for (int r = 0; r < rows; r++)
+            sink.fetch_add(argmax_scan(lg + (size_t)r * V, V).best, std::memory_order_relaxed);
         backend::HostTrace::mark("d_ser_orig_end");
     } else if (kind == 2) {
         static std::vector<float> copy;
@@ -95,10 +98,12 @@ static void diag_scan(const float* lg, int rows, size_t V) {
         backend::HostTrace::mark("d_cpy_begin");
         std::copy(lg, lg + (size_t)rows * V, copy.data());
         backend::HostTrace::mark("d_cpy_end");
-        for (int r = 0; r < rows; r++) sink = sink + argmax_scan(copy.data() + (size_t)r * V, V).best;
+        for (int r = 0; r < rows; r++)
+            sink.fetch_add(argmax_scan(copy.data() + (size_t)r * V, V).best, std::memory_order_relaxed);
         backend::HostTrace::mark("d_ser_copy_end");
-#pragma omp parallel for schedule(static) if (rows >= 2)
-        for (int r = 0; r < rows; r++) sink = sink + argmax_scan(copy.data() + (size_t)r * V, V).best;
+        cpu::parallel_for(rows, [&](int64_t r) {
+            sink.fetch_add(argmax_scan(copy.data() + (size_t)r * V, V).best, std::memory_order_relaxed);
+        });
         backend::HostTrace::mark("d_par_copy_end");
     }
 }
@@ -238,12 +243,11 @@ int Generator::accept_drafts(Stream& s, const float* lg, int32_t& next) {
     std::vector<ArgmaxRow> am((size_t)rows);
     backend::RegionTrace rt("scan_enter", "scan_worker_start", "scan_first_done", "scan_exit", rows);
     rt.enter();
-#pragma omp parallel for schedule(static) if (rows >= 2)
-    for (int r = 0; r < rows; r++) {
-        rt.row_begin(r);
+    cpu::parallel_for(rows, [&](int64_t r) {
+        rt.row_begin(static_cast<int>(r));
         am[(size_t)r] = argmax_scan(lg + (size_t)r * V, V);
-        rt.row_end(r);
-    }
+        rt.row_end(static_cast<int>(r));
+    });
     rt.leave();
     auto take = [&](int r) {
         if (am[(size_t)r].nan) tona::nan::report("greedy argmax", am[(size_t)r].nan);

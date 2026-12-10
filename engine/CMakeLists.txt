@@ -152,12 +152,10 @@ if(TONA_COVERAGE)
     add_link_options(--coverage)
 endif()
 
-if(APPLE)
-    # Apple clang ships no OpenMP runtime; Homebrew's libomp provides it (docs/use/macos.md)
-    include(macos_openmp.cmake)
+if(TONA_USE_HIP)
+    find_package(OpenMP REQUIRED COMPONENTS CXX)
+    include(openmp_pragmas.cmake)  # tona_openmp_for_pragmas(): -fopenmp for HIP sources that have a pragma
 endif()
-find_package(OpenMP REQUIRED COMPONENTS CXX)
-include(openmp_pragmas.cmake)  # tona_openmp_for_pragmas(): -fopenmp for HIP sources that have a pragma
 
 if(WIN32)
     set(TONA_THREAD_LIB "")

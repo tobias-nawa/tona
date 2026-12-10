@@ -11,6 +11,7 @@
 
 #include "base/core_layout.h"
 #include "base/env.h"
+#include "base/runtime_env.h"
 #include "cpu/wait_class.h"
 
 #if defined(__x86_64__) || defined(_M_X64)
@@ -272,6 +273,7 @@ void TeamPool::update_wait_budget() {
 
 void TeamPool::run_impl(int n, void* ctx, Fn fn) {
     std::lock_guard<std::mutex> lk(mu_);
+    for (auto& l : shared_.loop) l.store(0, std::memory_order_relaxed);
     if (n <= 1) {
         shared_.n = 1;
         Team t(0, shared_);
@@ -293,7 +295,6 @@ void TeamPool::run_impl(int n, void* ctx, Fn fn) {
     }
     ctx_ = ctx;
     fn_ = fn;
-    for (auto& l : shared_.loop) l.store(0, std::memory_order_relaxed);
     shared_.preempted.store(0, std::memory_order_relaxed);
     shared_.wake_us.store(0, std::memory_order_relaxed);
     shared_.t_publish_ns = now_ns();
@@ -306,6 +307,18 @@ void TeamPool::run_impl(int n, void* ctx, Fn fn) {
     barrier_arrive(shared_.join, active_n, shared_);
     if (hybrid_) watch_stragglers(active_n);
     update_wait_budget();
+}
+
+int default_threads() {
+    static const int n = [] {
+        if (const char* s = env::text("OMP_NUM_THREADS")) {
+            char* end = nullptr;
+            const long v = std::strtol(s, &end, 10);
+            if (end != s && v >= 1) return static_cast<int>(std::min<long>(v, kMaxTeam - 1));
+        }
+        return std::max(1, runtime_env::detect_physical_cores());
+    }();
+    return n;
 }
 
 }  // namespace tona::cpu

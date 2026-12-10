@@ -21,7 +21,7 @@ target_include_directories(test_cycle_gate PRIVATE ${PROJECT_SOURCE_DIR})
 add_test(NAME cycle_gate COMMAND test_cycle_gate)
 set_tests_properties(suffix draft_calib cycle_gate PROPERTIES LABELS unit)
 tona_unit_test(mtp_scorer SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_mtp_scorer.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/spec/mtp_scorer.cpp LIBS tona_model OpenMP::OpenMP_CXX)
+    ${CMAKE_CURRENT_LIST_DIR}/spec/mtp_scorer.cpp LIBS tona_cpu)
 tona_unit_test(kv_dynamic SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_kv_dynamic.cpp)
 tona_unit_test(slot_patch SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_slot_patch.cpp)
 tona_unit_test(cpu_cost SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_cpu_cost.cpp)

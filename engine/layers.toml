@@ -17,10 +17,10 @@ models = ["base", "gguf", "cpu", "models/*"]
 "models/chat" = ["base", "gguf", "models", "models/*"]
 # The CPU reference: ref_factory builds each model's oracle
 "models/ref" = ["base", "gguf", "cpu", "models", "models/*"]
-core = ["base", "gguf", "models", "models/*"]
+core = ["base", "gguf", "cpu", "models", "models/*"]
 context = ["base", "models/chat"]
 server = ["base", "gguf", "cpu", "models", "models/*", "core", "context", "media", "watermark"]
-media = ["base", "gguf", "models", "models/audio", "core"]
+media = ["base", "gguf", "cpu", "models", "models/audio", "core"]
 watermark = ["base", "gguf"]
 
 # Backends: never the server, never another backend. The runtime and the shared kernels of a backend do not include

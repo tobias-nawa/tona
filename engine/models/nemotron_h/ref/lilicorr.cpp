@@ -8,6 +8,7 @@
 #include <stdexcept>
 
 #include "base/nan_guard.h"
+#include "cpu/team_pool.h"
 #include "gguf/quant.h"
 #include "models/ref/ref_ops.h"
 
@@ -93,19 +94,19 @@ void LiLiCorr::apply_linear(const Linear& L, const float* x, float* y, int64_t n
     const int64_t in = (int64_t)L.w->dims[0], out = (int64_t)L.w->dims[1];
     const GgmlTypeInfo* ti = ggml_type_info(L.w->type);
     const int64_t row_bytes = in / ti->block_elems * ti->block_bytes;
-#pragma omp parallel
-    {
+    if (out <= 0) return;
+    const int nt = static_cast<int>(std::min<int64_t>(cpu::default_threads(), out));
+    cpu::TeamPool::instance().run(nt, [&](cpu::Team& team) {
         std::vector<float> row((size_t)in);
-#pragma omp for schedule(static)
-        for (int64_t o = 0; o < out; o++) {
+        team.blocks(out, [&](int64_t o) {
             dequantize_row(L.w->type, L.w->data + o * row_bytes, row.data(), in);
             const float bias = L.bias[(size_t)o];
             for (int64_t b = 0; b < nb; b++) {
                 const float v = (float)dot_f32(row.data(), x + b * in, in);
                 y[b * out + o] = (L.has_scale ? v * L.scale : v) + bias;
             }
-        }
-    }
+        });
+    });
 }
 
 LiLiCorr::LiLiCorr(Binder& b, const ModelBase& target, const LiLiCorrParams& p) : target_(target), p_(p) {

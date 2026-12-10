@@ -12,6 +12,7 @@
 #include <fstream>
 #include <system_error>
 
+#include "cpu/team_pool.h"
 #include "gguf/quant.h"
 
 namespace tona::backend {
@@ -30,12 +31,15 @@ constexpr int kIterations = 12;  // as llama.cpp 30380; 12 and 40 gave the same 
 void head_chunk(const Gguf& g, const TensorInfo& head, size_t r0, size_t n, int d, std::vector<float>& out) {
     const size_t rb = head.bytes / head.dims[1];
     out.resize(n * (size_t)d);
-#pragma omp parallel for schedule(static)
-    for (long long i = 0; i < (long long)n; i++) {
+    if (n == 0) return;
+    const int nt = static_cast<int>(std::min<int64_t>(cpu::default_threads(), static_cast<int64_t>(n)));
+    cpu::TeamPool::instance().run(nt, [&](cpu::Team& team) {
         std::vector<uint8_t> src(rb);
-        g.read(head, (uint64_t)(r0 + (size_t)i) * rb, src.data(), rb);
-        dequantize_row(head.type, src.data(), &out[(size_t)i * d], d);
-    }
+        team.blocks(static_cast<int64_t>(n), [&](int64_t i) {
+            g.read(head, (uint64_t)(r0 + (size_t)i) * rb, src.data(), rb);
+            dequantize_row(head.type, src.data(), &out[(size_t)i * d], d);
+        });
+    });
 }
 
 // G += C^T C over every kGramStride-th row of the chunk C [n][d], lower triangle (G is [d][d], double)
@@ -44,19 +48,16 @@ void add_gram(const std::vector<float>& c, size_t n, int d, std::vector<double>&
     std::vector<float> ct((size_t)d * m);
     for (size_t i = 0; i < m; i++)
         for (int k = 0; k < d; k++) ct[(size_t)k * m + i] = c[i * kGramStride * (size_t)d + k];
-#pragma omp parallel for schedule(dynamic, 8)
-    for (int i = 0; i < d; i++) {
+    cpu::parallel_for_dynamic(d, 8, [&](int64_t ii) {
+        const int i = static_cast<int>(ii);
         const float* a = &ct[(size_t)i * m];
         for (int j = 0; j <= i; j++) {
             const float* b = &ct[(size_t)j * m];
             float s = 0;
-#ifndef _MSC_VER
-#pragma omp simd reduction(+ : s)
-#endif
             for (size_t k = 0; k < m; k++) s += a[k] * b[k];
             gram[(size_t)i * d + j] += s;
         }
-    }
+    });
 }
 
 // Orthonormal columns (modified Gram-Schmidt) of q [d][r], column-major in qt [r][d]
@@ -90,18 +91,16 @@ std::vector<double> top_subspace(std::vector<double>& gram, int d, int r) {
     }
     orthonormalize(q, r, d);
     for (int it = 0; it < kIterations; it++) {
-#pragma omp parallel for schedule(static)
-        for (int c = 0; c < r; c++)
+        cpu::parallel_for(r, [&](int64_t cc) {
+            const int c = static_cast<int>(cc);
             for (int i = 0; i < d; i++) {
                 const double* gi = &gram[(size_t)i * d];
                 const double* qc = &q[(size_t)c * d];
                 double s = 0;
-#ifndef _MSC_VER
-#pragma omp simd reduction(+ : s)
-#endif
                 for (int k = 0; k < d; k++) s += gi[k] * qc[k];
                 z[(size_t)c * d + i] = s;
             }
+        });
         q = z;
         orthonormalize(q, r, d);
     }
@@ -111,24 +110,25 @@ std::vector<double> top_subspace(std::vector<double>& gram, int d, int r) {
 // Scorer rows of the chunk: p = C B, int8 with a scale per row
 void score_chunk(const std::vector<float>& c, size_t n, int d, const std::vector<float>& bt, MtpScorer& s, size_t r0) {
     const int r = s.rank;
-#pragma omp parallel for schedule(static)
-    for (long long i = 0; i < (long long)n; i++) {
+    if (n == 0) return;
+    const int nt = static_cast<int>(std::min<int64_t>(cpu::default_threads(), static_cast<int64_t>(n)));
+    cpu::TeamPool::instance().run(nt, [&](cpu::Team& team) {
         std::vector<float> p((size_t)r);
-        float amax = 0;
-        for (int k = 0; k < r; k++) {
-            float acc = 0;
-            const float* w = &c[(size_t)i * d];
-            const float* b = &bt[(size_t)k * d];
-#ifndef _MSC_VER
-#pragma omp simd reduction(+ : acc)
-#endif
-            for (int j = 0; j < d; j++) acc += w[j] * b[j];
-            p[(size_t)k] = acc, amax = std::max(amax, std::fabs(acc));
-        }
-        const float sc = amax > 0 ? amax / 127.0f : 1.0f;
-        s.scale[r0 + (size_t)i] = sc;
-        for (int k = 0; k < r; k++) s.rows[(r0 + (size_t)i) * r + (size_t)k] = (int8_t)std::lrintf(p[(size_t)k] / sc);
-    }
+        team.blocks(static_cast<int64_t>(n), [&](int64_t i) {
+            float amax = 0;
+            for (int k = 0; k < r; k++) {
+                float acc = 0;
+                const float* w = &c[(size_t)i * d];
+                const float* b = &bt[(size_t)k * d];
+                for (int j = 0; j < d; j++) acc += w[j] * b[j];
+                p[(size_t)k] = acc, amax = std::max(amax, std::fabs(acc));
+            }
+            const float sc = amax > 0 ? amax / 127.0f : 1.0f;
+            s.scale[r0 + (size_t)i] = sc;
+            for (int k = 0; k < r; k++)
+                s.rows[(r0 + (size_t)i) * r + (size_t)k] = (int8_t)std::lrintf(p[(size_t)k] / sc);
+        });
+    });
 }
 
 }  // namespace

@@ -7,6 +7,8 @@
 #include <cstring>
 #include <stdexcept>
 
+#include "cpu/team_pool.h"
+
 namespace tona::vision {
 
 namespace {
@@ -53,8 +55,7 @@ void linear(const std::vector<float>& x, int n, const Dense& l, std::vector<floa
     const int in = l.in, out = l.out;
     const std::vector<float>&w = l.w, &b = l.b;
     y.assign(size_t(n) * out, 0.0f);
-#pragma omp parallel for schedule(static)
-    for (int r = 0; r < n; r++) {
+    cpu::parallel_for(n, [&](int64_t r) {
         const float* xr = &x[size_t(r) * in];
         for (int o = 0; o < out; o++) {
             const float* wr = &w[size_t(o) * in];
@@ -66,13 +67,12 @@ void linear(const std::vector<float>& x, int n, const Dense& l, std::vector<floa
             for (; i < in; i++) s += xr[i] * wr[i];
             y[size_t(r) * out + o] = s + b[size_t(o)];
         }
-    }
+    });
 }
 
 void layer_norm(std::vector<float>& x, int n, int d, const std::vector<float>& w, const std::vector<float>& b,
                 float eps) {
-#pragma omp parallel for schedule(static)
-    for (int r = 0; r < n; r++) {
+    cpu::parallel_for(n, [&](int64_t r) {
         float* p = &x[size_t(r) * d];
         double mean = 0;
         for (int i = 0; i < d; i++) mean += p[i];
@@ -81,7 +81,7 @@ void layer_norm(std::vector<float>& x, int n, int d, const std::vector<float>& w
         for (int i = 0; i < d; i++) var += (p[i] - mean) * (p[i] - mean);
         const float inv = 1.0f / std::sqrt(float(var / d) + eps);
         for (int i = 0; i < d; i++) p[i] = (p[i] - float(mean)) * inv * w[size_t(i)] + b[size_t(i)];
-    }
+    });
 }
 
 // ggml_gelu: the tanh approximation
@@ -98,8 +98,7 @@ void rope(std::vector<float>& qk, int n, const RopeView& v, const std::vector<Pa
     const int heads = v.heads, D = v.D, row_stride = v.row_stride, offset = v.offset;
     const int half = D / 2, quarter = D / 4;
     const float scale = std::pow(10000.0f, -2.0f / float(half));
-#pragma omp parallel for schedule(static)
-    for (int r = 0; r < n; r++) {
+    cpu::parallel_for(n, [&](int64_t r) {
         std::vector<float> c(size_t(half), 0.0f);
         std::vector<float> s(size_t(half), 0.0f);
         float ty = float(pos[size_t(r)].y), tx = float(pos[size_t(r)].x);
@@ -117,38 +116,39 @@ void rope(std::vector<float>& qk, int n, const RopeView& v, const std::vector<Pa
                 p[i + half] = x0 * s[size_t(i)] + x1 * c[size_t(i)];
             }
         }
-    }
+    });
 }
 
 void attention(const std::vector<float>& qkv, int n, int E, int heads, std::vector<float>& out) {
     const int D = E / heads;
     const float scale = 1.0f / std::sqrt(float(D));
     out.assign(size_t(n) * E, 0.0f);
-#pragma omp parallel
-    {
+    const int64_t total = static_cast<int64_t>(heads) * n;
+    if (total <= 0) return;
+    const int nt = static_cast<int>(std::min<int64_t>(cpu::default_threads(), total));
+    cpu::TeamPool::instance().run(nt, [&](cpu::Team& team) {
         std::vector<float> sc(static_cast<size_t>(n), 0.0f);
-#pragma omp for schedule(static) collapse(2)
-        for (int h = 0; h < heads; h++)
-            for (int i = 0; i < n; i++) {
-                const float* q = &qkv[size_t(i) * 3 * E + size_t(h) * D];
-                float mx = -INFINITY;
-                for (int j = 0; j < n; j++) {
-                    const float* k = &qkv[size_t(j) * 3 * E + E + size_t(h) * D];
-                    float a = 0;
-                    for (int d = 0; d < D; d++) a += q[d] * k[d];
-                    sc[size_t(j)] = a * scale;
-                    mx = std::max(mx, sc[size_t(j)]);
-                }
-                float sum = 0;
-                for (int j = 0; j < n; j++) sum += (sc[size_t(j)] = std::exp(sc[size_t(j)] - mx));
-                float* o = &out[size_t(i) * E + size_t(h) * D];
-                for (int j = 0; j < n; j++) {
-                    const float w = sc[size_t(j)] / sum;
-                    const float* v = &qkv[size_t(j) * 3 * E + 2 * size_t(E) + size_t(h) * D];
-                    for (int d = 0; d < D; d++) o[d] += w * v[d];
-                }
+        team.blocks(total, [&](int64_t idx) {
+            const int h = static_cast<int>(idx / n), i = static_cast<int>(idx % n);
+            const float* q = &qkv[size_t(i) * 3 * E + size_t(h) * D];
+            float mx = -INFINITY;
+            for (int j = 0; j < n; j++) {
+                const float* k = &qkv[size_t(j) * 3 * E + E + size_t(h) * D];
+                float a = 0;
+                for (int d = 0; d < D; d++) a += q[d] * k[d];
+                sc[size_t(j)] = a * scale;
+                mx = std::max(mx, sc[size_t(j)]);
             }
-    }
+            float sum = 0;
+            for (int j = 0; j < n; j++) sum += (sc[size_t(j)] = std::exp(sc[size_t(j)] - mx));
+            float* o = &out[size_t(i) * E + size_t(h) * D];
+            for (int j = 0; j < n; j++) {
+                const float w = sc[size_t(j)] / sum;
+                const float* v = &qkv[size_t(j) * 3 * E + 2 * size_t(E) + size_t(h) * D];
+                for (int d = 0; d < D; d++) o[d] += w * v[d];
+            }
+        });
+    });
 }
 
 struct LayerWeights {
@@ -177,6 +177,16 @@ void block(std::vector<float>& x, int n, const TowerDims& d, const LayerWeights&
     for (float& v : up) v = gelu(v);
     linear(up, n, {w.down_w, w.down_b, d.n_ff, E}, down);
     for (size_t i = 0; i < x.size(); i++) x[i] += down[i];
+}
+
+float patch_dot(const float* w_e, const std::vector<float>& img, size_t plane, int img_w, int P, PatchPos loc) {
+    float acc = 0;
+    for (int c = 0; c < 3; c++)
+        for (int ky = 0; ky < P; ky++)
+            for (int kx = 0; kx < P; kx++)
+                acc += w_e[(size_t(c) * P + ky) * P + kx] *
+                       img[c * plane + size_t(loc.y * P + ky) * img_w + size_t(loc.x * P + kx)];
+    return acc;
 }
 
 }  // namespace
@@ -229,19 +239,15 @@ std::vector<float> embed_patches(const Mmproj& tower, const Image& resized, cons
     const std::vector<float> bias = tensor_f32(*tower.patch_b), pos = position_rows(tower, plan);
     const auto order = patch_positions(plan);
     const size_t plane = size_t(resized.w) * resized.h;
+    const size_t kernel_elems = size_t(3) * P * P;
     std::vector<float> out(order.size() * E);
-#pragma omp parallel for schedule(static)
-    for (int p = 0; p < int(order.size()); p++)
+    cpu::parallel_for(static_cast<int64_t>(order.size()), [&](int64_t p) {
+        const PatchPos loc = order[size_t(p)];
         for (int e = 0; e < E; e++) {
-            float acc = 0;
-            for (int c = 0; c < 3; c++)
-                for (int ky = 0; ky < P; ky++)
-                    for (int kx = 0; kx < P; kx++)
-                        acc += w[((size_t(e) * 3 + c) * P + ky) * P + kx] *
-                               img[c * plane + size_t(order[size_t(p)].y * P + ky) * resized.w +
-                                   size_t(order[size_t(p)].x * P + kx)];
+            const float acc = patch_dot(&w[size_t(e) * kernel_elems], img, plane, resized.w, P, loc);
             out[size_t(p) * E + e] = acc + bias[size_t(e)] + pos[size_t(p) * E + e];
         }
+    });
     return out;
 }
 

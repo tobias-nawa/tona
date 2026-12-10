@@ -63,7 +63,7 @@ void test_encode(const Mmproj& m) {
     const Image a = gradient(8, 8);
     const auto r1 = encode_ref(m, a, p), r2 = encode_ref(m, a, p);
     EXPECT(r1.size() == size_t(p.tokens()) * m.dims().proj_dim && p.tokens() == 4);
-    EXPECT(r1 == r2);  // bit-identical, also with several OpenMP threads
+    EXPECT(r1 == r2);  // bit-identical, also with several worker threads
     for (const float v : r1) EXPECT(std::isfinite(v));
     Image b = a;
     b.rgb[0] ^= 0x40;

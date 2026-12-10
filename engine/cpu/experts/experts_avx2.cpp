@@ -4,7 +4,6 @@
 // Intel 12th-15th gen). Uses the exact same 8-lane summation order and detmath steps so outputs are bit-identical
 // to the AVX-512 path and the GPU megakernel.
 #include <immintrin.h>
-#include <omp.h>
 
 #include <algorithm>
 #include <stdexcept>

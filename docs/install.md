@@ -317,7 +317,7 @@ CI job `engine-macos` runs these steps on `macos-15` without a model.
 | macOS, Apple silicon | 15 or newer (Metal Shading Language 3.2) |
 | Xcode or Command Line Tools | with the Metal toolchain: `xcodebuild -downloadComponent MetalToolchain` when `xcrun metal --version` fails |
 | CMake, Ninja, just | CMake 3.28 or newer, just 1.40 or newer |
-| Homebrew packages | `brew install libomp openssl@3 ninja` |
+| Homebrew packages | `brew install openssl@3 ninja` |
 
 ```sh
 cmake -S engine -B work/build/mtl -G Ninja -DTONA_BACKEND_METAL=ON -DCMAKE_BUILD_TYPE=Release \
@@ -385,7 +385,6 @@ phone & Devices**. Use `--host 192.168.1.50` to bind one specific interface addr
 | `pip` refuses a system-wide install (PEP 668) | use the venvs `scripts/setup.sh` creates in `work/`; `just` finds them |
 | `toolchain/env.sh: ... is missing` | run `scripts/setup.sh` first |
 | build fails in `httplib.h` on macOS | pass `-DOPENSSL_ROOT_DIR=$(brew --prefix openssl@3)` (OpenSSL 4 is tested on Linux in CI job `engine-openssl4`) |
-| `libomp` not found on macOS | `brew install libomp` |
 | Metal compiler missing | `xcodebuild -downloadComponent MetalToolchain` |
 | `cudafe++` dies with 0xC0000005 | CUDA 13.2 or 13.3 with Visual Studio 2026: use 13.4.3 or 13.5.0 ([table](#windows)) |
 | `tona setup` exits 3 | no backend for this hardware |

@@ -7,6 +7,8 @@
 #include <cstdio>
 #include <stdexcept>
 
+#include "cpu/team_pool.h"
+
 namespace tona::ref {
 
 namespace {
@@ -51,22 +53,20 @@ std::shared_ptr<const Helper> load_helper(const std::string& path, size_t n_laye
 std::vector<float> helper_apply(const Helper& hp, size_t l, const std::vector<float>& x) {
     const size_t d = x.size(), h = (size_t)hp.h;
     std::vector<float> a(h);
-#pragma omp parallel for schedule(static)
-    for (int64_t ri = 0; ri < (int64_t)h; ri++) {
+    cpu::parallel_for(static_cast<int64_t>(h), [&](int64_t ri) {
         const size_t r = (size_t)ri;
         double g = 0, u = 0;
         for (size_t i = 0; i < d; i++)
             g += (double)hp.gate[l][r * d + i] * x[i], u += (double)hp.up[l][r * d + i] * x[i];
         a[r] = (float)(g / (1.0 + std::exp(-g)) * u);
-    }
+    });
     std::vector<float> y(d);
-#pragma omp parallel for schedule(static)
-    for (int64_t ji = 0; ji < (int64_t)d; ji++) {
+    cpu::parallel_for(static_cast<int64_t>(d), [&](int64_t ji) {
         const size_t j = (size_t)ji;
         double acc = 0;
         for (size_t r = 0; r < h; r++) acc += (double)hp.down[l][j * h + r] * a[r];
         y[j] = (float)acc;
-    }
+    });
     return y;
 }
 
