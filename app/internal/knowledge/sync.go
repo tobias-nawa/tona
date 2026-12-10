@@ -41,7 +41,10 @@ func NewSyncer(store *Store, n *notes.Store, d *documents.Store, c *chats.Store,
 	return &Syncer{Store: store, Notes: n, Docs: d, Chats: c, Sources: src}
 }
 
-// Run performs an initial sync pass and then refreshes periodically until ctx is cancelled.
+const externalSyncFallback = 5 * time.Minute
+
+// Run performs an initial sync pass and then refreshes on interval only when workspace stores are stale
+// (with a slower periodic fallback to catch external file edits).
 func (s *Syncer) Run(ctx context.Context, interval time.Duration) {
 	if _, err := s.Sync(ctx); err != nil {
 		log.Printf("knowledge sync: %v", err)
@@ -49,6 +52,7 @@ func (s *Syncer) Run(ctx context.Context, interval time.Duration) {
 	if interval <= 0 {
 		return
 	}
+	lastSync := time.Now()
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	for {
@@ -56,8 +60,13 @@ func (s *Syncer) Run(ctx context.Context, interval time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+			if !s.stale() && time.Since(lastSync) < externalSyncFallback {
+				continue
+			}
 			if _, err := s.Sync(ctx); err != nil {
 				log.Printf("knowledge sync: %v", err)
+			} else {
+				lastSync = time.Now()
 			}
 		}
 	}

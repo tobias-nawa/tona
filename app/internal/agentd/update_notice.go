@@ -246,7 +246,7 @@ func (d *Daemon) checkCachedUpdate(ctx context.Context, now time.Time) {
 	if statePath == "" {
 		statePath = defaultUpdateStatePath()
 	}
-	ver, ok := readCachedUpdateVersion(statePath)
+	ver, ok := d.cachedUpdateVersionByStat(statePath)
 	if !ok {
 		return
 	}
@@ -256,7 +256,7 @@ func (d *Daemon) checkCachedUpdate(ctx context.Context, now time.Time) {
 	if already {
 		return
 	}
-	if suppressed, _ := d.cfg.Policy.Suppressed(now.Local()); suppressed {
+	if suppressed, _ := d.policyCurrent().Suppressed(now.Local()); suppressed {
 		return
 	}
 	n := notify.Notification{
@@ -274,4 +274,37 @@ func (d *Daemon) checkCachedUpdate(ctx context.Context, now time.Time) {
 	d.lastNotifiedVersion = ver
 	d.mu.Unlock()
 	saveLastNotifiedVersion(d.cfg.DataDir, ver)
+}
+
+func (d *Daemon) cachedUpdateVersionByStat(statePath string) (string, bool) {
+	if statePath == "" {
+		return "", false
+	}
+	info, err := os.Stat(statePath)
+	if err != nil {
+		d.mu.Lock()
+		d.stateChecked = false
+		d.stateCachedVer = ""
+		d.stateCachedOK = false
+		d.mu.Unlock()
+		return "", false
+	}
+	modNano, size := info.ModTime().UnixNano(), info.Size()
+	d.mu.Lock()
+	if d.stateChecked && d.stateModNano == modNano && d.stateSize == size {
+		ver, ok := d.stateCachedVer, d.stateCachedOK
+		d.mu.Unlock()
+		return ver, ok
+	}
+	d.mu.Unlock()
+
+	ver, ok := readCachedUpdateVersion(statePath)
+	d.mu.Lock()
+	d.stateChecked = true
+	d.stateModNano = modNano
+	d.stateSize = size
+	d.stateCachedVer = ver
+	d.stateCachedOK = ok
+	d.mu.Unlock()
+	return ver, ok
 }

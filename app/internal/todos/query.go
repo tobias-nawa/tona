@@ -75,6 +75,10 @@ func scanStoredRow(rows rowScanner, now time.Time) (storedRow, error) {
 }
 
 func (s *Store) upsertRowLocked(t Todo, dismissed bool) error {
+	return upsertRowExec(s.db, t, dismissed)
+}
+
+func upsertRowExec(q sqlExecer, t Todo, dismissed bool) error {
 	doneInt, dismInt := 0, 0
 	if t.Done {
 		doneInt = 1
@@ -82,7 +86,7 @@ func (s *Store) upsertRowLocked(t Todo, dismissed bool) error {
 	if dismissed {
 		dismInt = 1
 	}
-	_, err := s.db.Exec(`INSERT INTO todos (
+	_, err := q.Exec(`INSERT INTO todos (
 		id, title, due_date, due_bucket, list_name, priority, notes, done, subtasks_json,
 		source_kind, source_ref, source_label, excerpt, scope, scope_owner, dismissed,
 		sort_key, field_clocks_json, deleted_at, sync_rev, created_at, updated_at
@@ -101,6 +105,23 @@ func (s *Store) upsertRowLocked(t Todo, dismissed bool) error {
 		t.CreatedAt.UTC().Format(time.RFC3339Nano), t.UpdatedAt.UTC().Format(time.RFC3339Nano),
 	)
 	return err
+}
+
+func (s *Store) persistTodoTxLocked(t *Todo, dismissed bool, now time.Time) error {
+	return s.withImmediateTxLocked(func(q sqlExecer) error {
+		rev, err := nextSyncRevExec(q)
+		if err != nil {
+			return err
+		}
+		t.SyncRev = rev
+		if err := upsertRowExec(q, *t, dismissed); err != nil {
+			return err
+		}
+		if !dismissed && t.DeletedAt == "" && t.ListName != "" {
+			_ = ensureListExec(q, t.ListName, now)
+		}
+		return nil
+	})
 }
 
 type sqlExecer interface {
@@ -150,7 +171,11 @@ func nextSyncRevExec(q sqlExecer) (int64, error) {
 }
 
 func (s *Store) ensureListLocked(name string, now time.Time) error {
-	_, err := s.db.Exec(
+	return ensureListExec(s.db, name, now)
+}
+
+func ensureListExec(q sqlExecer, name string, now time.Time) error {
+	_, err := q.Exec(
 		`INSERT OR IGNORE INTO todo_lists (name, created_at) VALUES (?, ?)`,
 		name, now.UTC().Format(time.RFC3339Nano),
 	)

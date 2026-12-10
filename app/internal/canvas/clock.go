@@ -199,16 +199,11 @@ func (s *Store) FireClock(chat, id string, now time.Time) (Widget, bool, error) 
 	return w.View(), true, nil
 }
 
-// FireDueClocks scans all canvas files and atomically marks every due running clock widget as fired.
-func (s *Store) FireDueClocks(now time.Time) ([]DueClock, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+func (s *Store) indexArmedClocksLocked() {
 	entries, err := os.ReadDir(s.dir)
 	if err != nil {
-		return nil, err
+		return
 	}
-	nowMs := now.UnixMilli()
-	var due []DueClock
 	for _, entry := range entries {
 		name := entry.Name()
 		if entry.IsDir() || !strings.HasSuffix(name, ".json") {
@@ -218,6 +213,58 @@ func (s *Store) FireDueClocks(now time.Time) ([]DueClock, error) {
 		if !chatID.MatchString(cid) {
 			continue
 		}
+		if f, err := s.load(cid); err == nil {
+			s.syncArmedClocksLocked(cid, f)
+		}
+	}
+}
+
+func (s *Store) clearArmedClocksForChatLocked(cid string) {
+	for k := range s.armedClocks {
+		if k.chat == cid {
+			delete(s.armedClocks, k)
+		}
+	}
+}
+
+func (s *Store) syncArmedClocksLocked(cid string, f file) {
+	if s.armedClocks == nil {
+		s.armedClocks = map[clockKey]int64{}
+	}
+	s.clearArmedClocksForChatLocked(cid)
+	for _, w := range f.Widgets {
+		if w.Deleted || w.Type != Clock || w.Content.Clock == nil {
+			continue
+		}
+		cl := w.Content.Clock
+		if cl.Running && !cl.Fired && cl.TargetAt > 0 {
+			s.armedClocks[clockKey{chat: cid, widget: w.ID}] = cl.TargetAt
+		}
+	}
+}
+
+// FireDueClocks checks the in-memory armed clock index (zero disk I/O when idle)
+// and atomically marks every due running clock widget as fired.
+func (s *Store) FireDueClocks(now time.Time) ([]DueClock, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.armedClocks) == 0 {
+		return nil, nil
+	}
+	nowMs := now.UnixMilli()
+	var dueChats []string
+	seen := map[string]bool{}
+	for k, targetAt := range s.armedClocks {
+		if nowMs >= targetAt && !seen[k.chat] {
+			seen[k.chat] = true
+			dueChats = append(dueChats, k.chat)
+		}
+	}
+	if len(dueChats) == 0 {
+		return nil, nil
+	}
+	var due []DueClock
+	for _, cid := range dueChats {
 		due = append(due, s.fireDueChatLocked(cid, nowMs)...)
 	}
 	return due, nil

@@ -302,3 +302,27 @@ func TestUpgradeSkipsBackupWhenPathEmpty(t *testing.T) {
 		t.Fatalf("user_version = %d, want 2", got)
 	}
 }
+
+func TestConcurrentRunSerializedWithBeginImmediate(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "concurrent.db")
+	db1 := openTestDB(t, dbPath)
+	db2 := openTestDB(t, dbPath)
+
+	if err := Run(db1, dbPath, []Step{stepCreateItems()}); err != nil {
+		t.Fatalf("v1 Run failed: %v", err)
+	}
+
+	steps := []Step{stepCreateItems(), stepAddNotesColumn()}
+	errCh := make(chan error, 2)
+	go func() { errCh <- Run(db1, dbPath, steps) }()
+	go func() { errCh <- Run(db2, dbPath, steps) }()
+
+	for range 2 {
+		if err := <-errCh; err != nil {
+			t.Fatalf("concurrent Run failed: %v", err)
+		}
+	}
+	if got := userVersion(t, db1); got != 2 {
+		t.Fatalf("user_version = %d, want 2", got)
+	}
+}

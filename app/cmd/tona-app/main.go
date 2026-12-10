@@ -246,6 +246,8 @@ func run(o options) error {
 	if err != nil {
 		return err
 	}
+	stopMDNS := startMDNS(plan, ln)
+	defer stopMDNS()
 	pairStore := server.NewPairStore()
 	cfg := server.Config{
 		Port: o.port, Token: token, Engine: eng, Parser: parser, PDFRenderer: asPDFRenderer(parser),

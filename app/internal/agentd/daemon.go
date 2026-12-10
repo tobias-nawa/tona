@@ -56,6 +56,8 @@ type Config struct {
 	UpdateStatePath    string
 	TickInterval       time.Duration
 	SleepJumpThreshold time.Duration
+	CloseStores        func() error                                    // optional hook for PauseStores (tests)
+	ReopenStores       func() (*schedule.Store, *notify.Policy, error) // optional hook for ResumeStores (tests)
 }
 
 // HealthSnapshot reports daemon status for GET /agent/v1/health.
@@ -92,6 +94,14 @@ type Daemon struct {
 	notifiedDue         map[string]time.Time
 	dispatched          map[string]time.Time
 	lastNotifiedVersion string
+	stateModNano        int64
+	stateSize           int64
+	stateChecked        bool
+	stateCachedVer      string
+	stateCachedOK       bool
+
+	storeMu      sync.RWMutex
+	storesPaused bool
 
 	jobMu      sync.Mutex
 	jobQueue   []queuedAgentJob
@@ -155,13 +165,17 @@ func (d *Daemon) HandleNotificationAction(ev notify.ActionEvent) {
 	now := d.now().UTC()
 	switch ev.Action {
 	case notify.ActionDone:
-		for _, id := range ev.ItemIDs {
-			_, _ = d.cfg.Store.MarkDone(id, now)
+		if store, ok := d.storeForRead(); ok {
+			for _, id := range ev.ItemIDs {
+				_, _ = store.MarkDone(id, now)
+			}
 		}
 	case notify.ActionLater:
-		until := now.Add(time.Hour)
-		for _, id := range ev.ItemIDs {
-			_, _ = d.cfg.Store.Snooze(id, until)
+		if store, ok := d.storeForRead(); ok {
+			until := now.Add(time.Hour)
+			for _, id := range ev.ItemIDs {
+				_, _ = store.Snooze(id, until)
+			}
 		}
 	case notify.ActionOpen:
 		if err := d.cfg.OpenURL(d.cfg.AppURL); err != nil {
@@ -210,12 +224,17 @@ func (d *Daemon) DetectSleepWake(now time.Time) bool {
 
 // CatchUp processes all entries that became due while stopped or asleep, respecting MissedSkip vs MissedCatchUp.
 func (d *Daemon) CatchUp(ctx context.Context) {
+	store, ok := d.storeForRead()
+	if !ok {
+		return
+	}
 	now := d.now().UTC()
-	jobs, err := d.cfg.Store.List()
+	jobs, err := store.List()
 	if err != nil {
 		log.Printf("agentd: catch-up list failed: %v", err)
 		return
 	}
+	d.pruneDedupMaps(jobs)
 	var toNotify []notify.DueItem
 	var toRun []schedule.Job
 	for _, j := range jobs {
@@ -223,16 +242,16 @@ func (d *Daemon) CatchUp(ctx context.Context) {
 			continue
 		}
 		if j.MissedPolicy == schedule.MissedSkip {
-			claimed, err := d.cfg.Store.ClaimJob(j.ID, d.owner, j.DueAt, now, schedule.DefaultLeaseTTL)
+			claimed, err := store.ClaimJob(j.ID, d.owner, j.DueAt, now, schedule.DefaultLeaseTTL)
 			if err != nil || !claimed {
 				continue
 			}
-			if _, err := d.cfg.Store.RecordRun(j.ID, schedule.RunResult{
+			if _, err := store.RecordRun(j.ID, schedule.RunResult{
 				At:      now,
 				Status:  "skipped",
 				Summary: "Skipped while system was asleep or tona-agent was stopped.",
 			}); err != nil {
-				_ = d.cfg.Store.ReleaseJobClaim(j.ID, d.owner)
+				_ = store.ReleaseJobClaim(j.ID, d.owner)
 			}
 			continue
 		}
@@ -251,7 +270,7 @@ func (d *Daemon) CatchUp(ctx context.Context) {
 		}
 	}
 	d.checkCachedUpdate(ctx, now)
-	d.updateTray()
+	d.updateTrayWithJobs(jobs, now)
 }
 
 // Tick checks for sleep/wake jumps and dispatches any newly due reminders, deadlines, or agent jobs.
@@ -262,11 +281,16 @@ func (d *Daemon) Tick(ctx context.Context) {
 		d.CatchUp(ctx)
 		return
 	}
+	store, ok := d.storeForRead()
+	if !ok {
+		return
+	}
 	nowUTC := now.UTC()
-	jobs, err := d.cfg.Store.List()
+	jobs, err := store.List()
 	if err != nil {
 		return
 	}
+	d.pruneDedupMaps(jobs)
 	var toNotify []notify.DueItem
 	var toRun []schedule.Job
 	for _, j := range jobs {
@@ -288,7 +312,7 @@ func (d *Daemon) Tick(ctx context.Context) {
 		}
 	}
 	d.checkCachedUpdate(ctx, nowUTC)
-	d.updateTray()
+	d.updateTrayWithJobs(jobs, nowUTC)
 }
 
 func (d *Daemon) deliverDueItems(ctx context.Context, items []notify.DueItem, now time.Time) {
@@ -357,6 +381,10 @@ func (d *Daemon) defaultEnsureEngine(ctx context.Context) error {
 }
 
 func (d *Daemon) defaultRunJob(ctx context.Context, job schedule.Job) (schedule.Job, schedule.RunRecord, error) {
+	store, ok := d.storeForRead()
+	if !ok {
+		return job, schedule.RunRecord{}, ErrStoresPaused
+	}
 	// Open notes/documents stores on demand for the duration of this agent job so idle RSS stays minimal (#289).
 	var noteStore *notes.Store
 	var docStore *documents.Store
@@ -371,7 +399,7 @@ func (d *Daemon) defaultRunJob(ctx context.Context, job schedule.Job) (schedule.
 		}
 	}
 	exec := &schedule.Executor{
-		Store:     d.cfg.Store,
+		Store:     store,
 		Engine:    d.cfg.Engine,
 		Notes:     noteStore,
 		Documents: docStore,
@@ -383,7 +411,10 @@ func (d *Daemon) defaultRunJob(ctx context.Context, job schedule.Job) (schedule.
 func (d *Daemon) Health() HealthSnapshot {
 	now := d.now()
 	nowUTC := now.UTC()
-	jobs, _ := d.cfg.Store.List()
+	var jobs []schedule.Job
+	if store, ok := d.storeForRead(); ok {
+		jobs, _ = store.List()
+	}
 	activeCount := 0
 	dueCount := 0
 	var nextDue time.Time
@@ -398,8 +429,9 @@ func (d *Daemon) Health() HealthSnapshot {
 			dueCount++
 		}
 	}
-	pol := d.cfg.Policy.Snapshot()
-	sup, why := d.cfg.Policy.Suppressed(now)
+	policy := d.policyCurrent()
+	pol := policy.Snapshot()
+	sup, why := policy.Suppressed(now)
 	d.mu.Lock()
 	wakes := d.wakeEvents
 	d.mu.Unlock()
@@ -431,11 +463,25 @@ func (d *Daemon) Health() HealthSnapshot {
 }
 
 func (d *Daemon) updateTray() {
-	h := d.Health()
+	var jobs []schedule.Job
+	if store, ok := d.storeForRead(); ok {
+		jobs, _ = store.List()
+	}
+	d.updateTrayWithJobs(jobs, d.now().UTC())
+}
+
+func (d *Daemon) updateTrayWithJobs(jobs []schedule.Job, nowUTC time.Time) {
+	dueCount := 0
+	for _, j := range jobs {
+		if j.IsDue(nowUTC) {
+			dueCount++
+		}
+	}
+	sup, _ := d.policyCurrent().Suppressed(nowUTC.Local())
 	d.cfg.Tray.SetStatus(notify.TrayStatus{
 		Running:  true,
-		DueCount: h.DueCount,
-		Paused:   h.Suppressed,
+		DueCount: dueCount,
+		Paused:   sup,
 	})
 }
 

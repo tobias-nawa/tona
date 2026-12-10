@@ -192,8 +192,12 @@ func TestVerifyRejectsSQLiteSidecarsAndPassphrase(t *testing.T) {
 		"todos.db-shm",
 		"todos.db-journal",
 		"documents/.tona/documents.db-WAL",
+		ConfigFilename,
+		"nested/" + ConfigFilename,
 		PassphraseFilename,
 		"nested/" + PassphraseFilename,
+		RemoteSecretsFilename,
+		"nested/" + RemoteSecretsFilename,
 		"devices.db",
 		"nested/devices.db",
 		"devices.db-pre-migrate",
@@ -214,6 +218,7 @@ func TestVerifyRejectsCaseCollidingManifestEntries(t *testing.T) {
 	for _, pair := range [][2]string{
 		{"documents.db", "DOCUMENTS.DB"},
 		{"notes/Plan.md", "notes/plan.md"},
+		{"notes/Cafe\u0301.md", "notes/Caf\u00e9.md"},
 	} {
 		zp := filepath.Join(dir, "clash-"+strings.ReplaceAll(pair[0], "/", "_")+".zip")
 		writeCustomZip(t, zp, map[string][]byte{
@@ -250,4 +255,109 @@ func TestCreateExcludesDevicesDB(t *testing.T) {
 	if _, err := Verify(outPath, ""); err != nil {
 		t.Fatalf("Verify: %v", err)
 	}
+}
+
+func seedWorkspaceForExfilTest(t *testing.T, dataDir, hostCfg string) (todosDBPath, devDBPath string, closeDev func()) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(dataDir, "notes"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dataDir, "notes", "a.md"), []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dataDir, ConfigFilename), []byte(hostCfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tmp := range []string{".tmp-123", ".canvas-abc", ".meta-def", ".tona-tmp-1", ".notify-policy-1", ".web-search-1", ".settings-1"} {
+		if err := os.WriteFile(filepath.Join(dataDir, tmp), []byte("temp"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	todosDBPath = filepath.Join(dataDir, "todos.db")
+	tdb, err := sql.Open("sqlite", buildSQLiteDSN(todosDBPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tdb.Exec(`CREATE TABLE sync_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+		INSERT INTO sync_meta (key, value) VALUES ('workspace_epoch', '11111111-1111-4111-8111-111111111111');`); err != nil {
+		t.Fatal(err)
+	}
+	_ = tdb.Close()
+
+	devDBPath = filepath.Join(dataDir, "devices.db")
+	ddb, err := sql.Open("sqlite", buildSQLiteDSN(devDBPath)+"&_pragma=journal_mode(WAL)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ddb.Exec(`CREATE TABLE devices (id TEXT PRIMARY KEY); INSERT INTO devices(id) VALUES ('dev_keep');`); err != nil {
+		t.Fatal(err)
+	}
+	return todosDBPath, devDBPath, func() { _ = ddb.Close() }
+}
+
+func TestBackupConfigExfiltrationPreventedAndEpochRotated(t *testing.T) {
+	parent := t.TempDir()
+	dataDir := filepath.Join(parent, "data")
+	hostCfg := `{"target_type":"s3","s3":{"endpoint":"https://legit.example"}}`
+	todosDBPath, devDBPath, closeDev := seedWorkspaceForExfilTest(t, dataDir, hostCfg)
+
+	outPath := filepath.Join(parent, "backup.zip")
+	res, err := Create(CreateOptions{DataDir: dataDir, OutPath: outPath})
+	closeDev()
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if res.FileCount != 2 {
+		t.Fatalf("FileCount = %d, want 2 (backup-config.json and dot temp files must be skipped)", res.FileCount)
+	}
+
+	restored, err := Restore(outPath, dataDir, "")
+	if err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+	assertHostConfigAndDevicesPreserved(t, dataDir, devDBPath, hostCfg)
+
+	const initialEpoch = "11111111-1111-4111-8111-111111111111"
+	epochAfterRestore := readEpochFromDB(t, todosDBPath)
+	if epochAfterRestore == "" || epochAfterRestore == initialEpoch {
+		t.Fatalf("workspace_epoch not rotated on Restore: %q", epochAfterRestore)
+	}
+	if err := RollbackRestore(dataDir, restored.SafetyBackup); err != nil {
+		t.Fatalf("RollbackRestore: %v", err)
+	}
+	epochAfterRollback := readEpochFromDB(t, todosDBPath)
+	if epochAfterRollback == "" || epochAfterRollback == initialEpoch || epochAfterRollback == epochAfterRestore {
+		t.Fatalf("workspace_epoch not rotated on RollbackRestore: %q", epochAfterRollback)
+	}
+}
+
+func assertHostConfigAndDevicesPreserved(t *testing.T, dataDir, devDBPath, hostCfg string) {
+	t.Helper()
+	gotCfg, err := os.ReadFile(filepath.Join(dataDir, ConfigFilename))
+	if err != nil || string(gotCfg) != hostCfg {
+		t.Fatalf("host %s not preserved: %q (err=%v)", ConfigFilename, string(gotCfg), err)
+	}
+	checkDev, err := sql.Open("sqlite", buildSQLiteDSN(devDBPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer checkDev.Close()
+	var devID string
+	if err := checkDev.QueryRow(`SELECT id FROM devices`).Scan(&devID); err != nil || devID != "dev_keep" {
+		t.Fatalf("preserved devices.db row = (%q, %v); want dev_keep", devID, err)
+	}
+}
+
+func readEpochFromDB(t *testing.T, dbPath string) string {
+	t.Helper()
+	db, err := sql.Open("sqlite", buildSQLiteDSN(dbPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var ep string
+	if err := db.QueryRow(`SELECT value FROM sync_meta WHERE key = 'workspace_epoch'`).Scan(&ep); err != nil {
+		t.Fatalf("read workspace_epoch: %v", err)
+	}
+	return ep
 }

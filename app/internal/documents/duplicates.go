@@ -174,7 +174,10 @@ func (s *Store) findNearTextDuplicate(excludeID, simHex string, shingles []strin
 	var best DuplicateMatch
 	for _, id := range candidates {
 		var pagesJSON string
-		if s.db.QueryRow(`SELECT pages_json FROM documents WHERE id = ?`, id).Scan(&pagesJSON) != nil {
+		if s.db.QueryRow(
+			`SELECT COALESCE(NULLIF(dp.pages_json, ''), d.pages_json, '[]')
+			 FROM documents d LEFT JOIN document_pages dp ON dp.doc_id = d.id WHERE d.id = ?`, id,
+		).Scan(&pagesJSON) != nil {
 			continue
 		}
 		var pages []parseclient.Page

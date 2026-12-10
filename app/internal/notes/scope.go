@@ -5,6 +5,7 @@ package notes
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 )
@@ -28,8 +29,19 @@ func NormalizeScope(raw string) (string, error) {
 }
 
 func (s *Store) loadScopes() error {
+	st, err := s.statStamp(scopesFile)
+	if err != nil {
+		return err
+	}
+	if !st.exists {
+		s.scopes = map[string]string{}
+		s.scopesStat = st
+		return nil
+	}
 	data, err := s.readFile(scopesFile)
 	if errors.Is(err, os.ErrNotExist) {
+		s.scopes = map[string]string{}
+		s.scopesStat = fileStamp{}
 		return nil
 	}
 	if err != nil {
@@ -37,14 +49,28 @@ func (s *Store) loadScopes() error {
 	}
 	var m map[string]string
 	if err := json.Unmarshal(data, &m); err != nil {
-		return nil // ignore corrupt sidecar rather than blocking notes open
+		return fmt.Errorf("notes scopes: %w", err)
 	}
+	next := make(map[string]string, len(m))
 	for k, v := range m {
 		if v == ScopeLocal {
-			s.scopes[k] = ScopeLocal
+			next[k] = ScopeLocal
 		}
 	}
+	s.scopes = next
+	s.scopesStat = st
 	return nil
+}
+
+func (s *Store) reloadScopesIfChangedLocked() error {
+	st, err := s.statStamp(scopesFile)
+	if err != nil {
+		return err
+	}
+	if st == s.scopesStat {
+		return nil
+	}
+	return s.loadScopes()
 }
 
 func (s *Store) saveScopesLocked() error {
@@ -52,7 +78,13 @@ func (s *Store) saveScopesLocked() error {
 	if err != nil {
 		return err
 	}
-	return s.writeFile(scopesFile, data)
+	if err := s.writeFile(scopesFile, data); err != nil {
+		return err
+	}
+	if st, err := s.statStamp(scopesFile); err == nil {
+		s.scopesStat = st
+	}
+	return nil
 }
 
 // hasLocalFrontmatter reports whether a Markdown page opens with YAML frontmatter declaring `scope: local`.
@@ -82,6 +114,9 @@ func isPrefixFold(path, dir string) bool {
 }
 
 func (s *Store) hasSidecarLocalLocked(p string) bool {
+	if err := s.reloadScopesIfChangedLocked(); err != nil {
+		return true // fail closed if scopes sidecar became unreadable or corrupt
+	}
 	for k, v := range s.scopes {
 		if v == ScopeLocal && isPrefixFold(p, k) {
 			return true
@@ -152,6 +187,9 @@ func (s *Store) isLocalLocked(p string, segs []string, _ bool) bool {
 }
 
 func (s *Store) remapScopesLocked(from, to string) {
+	if err := s.reloadScopesIfChangedLocked(); err != nil {
+		return
+	}
 	changed := false
 	fromSegs := strings.Split(from, "/")
 	next := make(map[string]string, len(s.scopes))
@@ -186,6 +224,9 @@ func (s *Store) SetScope(p, scope string) (Page, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.reloadScopesIfChangedLocked(); err != nil {
+		return Page{}, err
+	}
 	if _, err := s.must(segs); err != nil {
 		return Page{}, err
 	}
@@ -222,6 +263,7 @@ func (s *Store) IsLocal(p string) bool {
 func (s *Store) LocalPaths() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	_ = s.reloadScopesIfChangedLocked()
 	seen := make(map[string]bool, len(s.scopes))
 	out := make([]string, 0, len(s.scopes))
 	for p, v := range s.scopes {

@@ -4,6 +4,7 @@ package backup
 
 import (
 	"bytes"
+	"crypto/rand"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -129,4 +130,56 @@ func CheckSQLiteIntegrity(dbPath string) error {
 		return fmt.Errorf("%w: sqlite %s failed integrity check (%s)", ErrCorruptArchive, filepath.Base(dbPath), strings.Join(results, "; "))
 	}
 	return nil
+}
+
+// rotateWorkspaceEpochIfPresent replaces workspace_epoch in todos.db's sync_meta table with a fresh UUIDv4
+// so mobile sync clients detect backup restores and rollbacks and perform a clean full resync.
+func rotateWorkspaceEpochIfPresent(todosDBPath string) error {
+	info, err := os.Lstat(todosDBPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil || !info.Mode().IsRegular() {
+		return err
+	}
+	absPath, err := filepath.Abs(todosDBPath)
+	if err != nil {
+		return err
+	}
+	db, err := sql.Open("sqlite", buildSQLiteDSN(absPath))
+	if err != nil {
+		return fmt.Errorf("open todos.db for epoch rotation: %w", err)
+	}
+	db.SetMaxOpenConns(1)
+	defer func() { _ = db.Close() }()
+
+	var hasTable int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='sync_meta'`).Scan(&hasTable); err != nil {
+		return fmt.Errorf("check sync_meta table: %w", err)
+	}
+	if hasTable == 0 {
+		return nil
+	}
+	epoch, err := newEpochUUID()
+	if err != nil {
+		return err
+	}
+	if _, err := db.Exec(
+		`INSERT INTO sync_meta (key, value) VALUES ('workspace_epoch', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+		epoch,
+	); err != nil {
+		return fmt.Errorf("rotate workspace_epoch: %w", err)
+	}
+	_, _ = db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
+	return nil
+}
+
+func newEpochUUID() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
 }

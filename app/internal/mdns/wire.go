@@ -1,0 +1,255 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+
+package mdns
+
+import (
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"net"
+	"strings"
+)
+
+// ParseQuery decodes a DNS query packet header and question section (ignoring response packets).
+func ParseQuery(pkt []byte) (PacketHeader, []Question, error) {
+	if len(pkt) < 12 {
+		return PacketHeader{}, nil, errors.New("mdns: short packet")
+	}
+	hdr := PacketHeader{
+		ID:      binary.BigEndian.Uint16(pkt[0:2]),
+		Flags:   binary.BigEndian.Uint16(pkt[2:4]),
+		QDCount: binary.BigEndian.Uint16(pkt[4:6]),
+		ANCount: binary.BigEndian.Uint16(pkt[6:8]),
+		NSCount: binary.BigEndian.Uint16(pkt[8:10]),
+		ARCount: binary.BigEndian.Uint16(pkt[10:12]),
+	}
+	// QR bit must be 0 (query) and opcode must be 0 (standard query).
+	if hdr.Flags&0x8000 != 0 || (hdr.Flags>>11)&0x0f != 0 {
+		return hdr, nil, nil
+	}
+	off := 12
+	questions := make([]Question, 0, min(int(hdr.QDCount), 32))
+	for i := 0; i < int(hdr.QDCount); i++ {
+		name, nextOff, err := decodeName(pkt, off)
+		if err != nil {
+			return hdr, nil, err
+		}
+		if nextOff+4 > len(pkt) {
+			return hdr, nil, errors.New("mdns: truncated question")
+		}
+		qtype := binary.BigEndian.Uint16(pkt[nextOff : nextOff+2])
+		rawClass := binary.BigEndian.Uint16(pkt[nextOff+2 : nextOff+4])
+		questions = append(questions, Question{
+			Name:    name,
+			Type:    qtype,
+			Class:   rawClass & 0x7fff,
+			Unicast: rawClass&ClassUnicastBit != 0,
+		})
+		off = nextOff + 4
+	}
+	return hdr, questions, nil
+}
+
+// BuildResponse encodes an authoritative DNS response packet with the given answers and additionals.
+func BuildResponse(id uint16, answers, additionals []ResourceRecord) []byte {
+	buf := make([]byte, 12, 256)
+	binary.BigEndian.PutUint16(buf[0:2], id)
+	binary.BigEndian.PutUint16(buf[2:4], flagResponseAA)
+	binary.BigEndian.PutUint16(buf[6:8], uint16(len(answers)))
+	binary.BigEndian.PutUint16(buf[10:12], uint16(len(additionals)))
+	for _, rr := range answers {
+		buf = appendRecord(buf, rr)
+	}
+	for _, rr := range additionals {
+		buf = appendRecord(buf, rr)
+	}
+	return buf
+}
+
+func appendRecord(buf []byte, rr ResourceRecord) []byte {
+	buf = append(buf, encodeName(rr.Name)...)
+	var meta [10]byte
+	binary.BigEndian.PutUint16(meta[0:2], rr.Type)
+	binary.BigEndian.PutUint16(meta[2:4], rr.Class)
+	binary.BigEndian.PutUint32(meta[4:8], rr.TTL)
+	binary.BigEndian.PutUint16(meta[8:10], uint16(len(rr.RData)))
+	buf = append(buf, meta[:]...)
+	return append(buf, rr.RData...)
+}
+
+func encodeName(fqdn string) []byte {
+	trimmed := strings.Trim(fqdn, ".")
+	if trimmed == "" {
+		return []byte{0}
+	}
+	labels := strings.Split(trimmed, ".")
+	out := make([]byte, 0, len(trimmed)+2)
+	for _, lbl := range labels {
+		if len(lbl) == 0 {
+			continue
+		}
+		if len(lbl) > maxLabelBytes {
+			lbl = lbl[:maxLabelBytes]
+		}
+		out = append(out, byte(len(lbl)))
+		out = append(out, lbl...)
+	}
+	return append(out, 0)
+}
+
+func decodeName(pkt []byte, start int) (string, int, error) {
+	if start >= len(pkt) {
+		return "", 0, errors.New("mdns: offset out of bounds")
+	}
+	var labels []string
+	off := start
+	nextOff := -1
+	total := 0
+	for jumps := 0; jumps <= maxNameJumps; {
+		if off >= len(pkt) {
+			return "", 0, errors.New("mdns: truncated name")
+		}
+		l := int(pkt[off])
+		if l == 0 {
+			if nextOff < 0 {
+				nextOff = off + 1
+			}
+			if len(labels) == 0 {
+				return ".", nextOff, nil
+			}
+			return strings.Join(labels, ".") + ".", nextOff, nil
+		}
+		if l&0xc0 == 0xc0 {
+			if off+1 >= len(pkt) {
+				return "", 0, errors.New("mdns: truncated pointer")
+			}
+			ptr := int(binary.BigEndian.Uint16(pkt[off:off+2]) & 0x3fff)
+			if ptr >= len(pkt) {
+				return "", 0, errors.New("mdns: invalid pointer")
+			}
+			if nextOff < 0 {
+				nextOff = off + 2
+			}
+			off = ptr
+			jumps++
+			continue
+		}
+		if l&0xc0 != 0 || off+1+l > len(pkt) {
+			return "", 0, errors.New("mdns: invalid label length")
+		}
+		total += l + 1
+		if total > maxNameBytes {
+			return "", 0, errors.New("mdns: name too long")
+		}
+		labels = append(labels, string(pkt[off+1:off+1+l]))
+		off += 1 + l
+	}
+	return "", 0, errors.New("mdns: compression loop")
+}
+
+func dedupRecords(in []ResourceRecord) []ResourceRecord {
+	seen := make(map[string]bool, len(in))
+	out := make([]ResourceRecord, 0, len(in))
+	for _, rr := range in {
+		k := recordKey(rr)
+		if !seen[k] {
+			seen[k] = true
+			out = append(out, rr)
+		}
+	}
+	return out
+}
+
+func dedupAdditionals(answers, additionals []ResourceRecord) []ResourceRecord {
+	seen := make(map[string]bool, len(answers)+len(additionals))
+	for _, rr := range answers {
+		seen[recordKey(rr)] = true
+	}
+	out := make([]ResourceRecord, 0, len(additionals))
+	for _, rr := range additionals {
+		k := recordKey(rr)
+		if !seen[k] {
+			seen[k] = true
+			out = append(out, rr)
+		}
+	}
+	return out
+}
+
+func recordKey(rr ResourceRecord) string {
+	return fmt.Sprintf("%s|%d|%x", strings.ToLower(rr.Name), rr.Type, rr.RData)
+}
+
+func canonicalFQDN(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	if !strings.HasSuffix(s, ".") {
+		s += "."
+	}
+	return s
+}
+
+func sanitizeLabel(raw, fallback string) string {
+	s := strings.TrimSpace(raw)
+	s = strings.ReplaceAll(s, ".", "-")
+	var b strings.Builder
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			continue
+		}
+		if b.Len()+len(string(r)) > maxLabelBytes {
+			break
+		}
+		b.WriteRune(r)
+	}
+	out := strings.TrimSpace(b.String())
+	if out == "" {
+		return fallback
+	}
+	return out
+}
+
+func sanitizeHostLabel(raw string) string {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	s = strings.TrimSuffix(s, ".")
+	s = strings.TrimSuffix(s, ".local")
+	if dot := strings.IndexByte(s, '.'); dot > 0 {
+		s = s[:dot]
+	}
+	var b strings.Builder
+	for i := 0; i < len(s) && b.Len() < maxLabelBytes; i++ {
+		c := s[i]
+		if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' {
+			b.WriteByte(c)
+		}
+	}
+	return strings.Trim(b.String(), "-")
+}
+
+func filterLANIPs(in []net.IP) (v4 []net.IP, v6 []net.IP) {
+	seen := map[string]bool{}
+	for _, ip := range in {
+		if ip == nil || ip.IsLoopback() || ip.IsUnspecified() || ip.IsMulticast() {
+			continue
+		}
+		if ip4 := ip.To4(); ip4 != nil {
+			key := ip4.String()
+			if !seen[key] {
+				seen[key] = true
+				v4 = append(v4, ip4)
+			}
+			continue
+		}
+		if ip16 := ip.To16(); ip16 != nil {
+			key := ip16.String()
+			if !seen[key] {
+				seen[key] = true
+				v6 = append(v6, ip16)
+			}
+		}
+	}
+	return v4, v6
+}

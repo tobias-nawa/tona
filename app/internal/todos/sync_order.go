@@ -177,7 +177,10 @@ func (s *Store) ApplySyncReorder(entityID string, p SyncReorderPayload, clientTS
 	if id == "" {
 		return Todo{}, ErrInvalid
 	}
-	row, err := s.resolveSyncTarget(id)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	row, err := s.resolveSyncTargetLocked(id, now)
 	if err != nil {
 		return Todo{}, err
 	}
@@ -187,8 +190,6 @@ func (s *Store) ApplySyncReorder(entityID string, p SyncReorderPayload, clientTS
 	if row.dismissed || row.todo.DeletedAt != "" {
 		return Todo{}, ErrNotFound
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	cur := row.todo
 	cur.FieldClocks = cloneClocks(cur.FieldClocks)
 	if syncpkg.CompareTS(clientTS, cur.FieldClocks["sort_key"]) < 0 {
@@ -198,16 +199,10 @@ func (s *Store) ApplySyncReorder(entityID string, p SyncReorderPayload, clientTS
 	if err != nil {
 		return Todo{}, err
 	}
-	now := s.now()
 	cur.SortKey = newKey
 	cur.FieldClocks["sort_key"] = clientTS
 	cur.UpdatedAt = now
-	rev, err := s.nextSyncRevLocked()
-	if err != nil {
-		return Todo{}, err
-	}
-	cur.SyncRev = rev
-	if err := s.upsertRowLocked(cur, false); err != nil {
+	if err := s.persistTodoTxLocked(&cur, false, now); err != nil {
 		return Todo{}, err
 	}
 	return cur, nil

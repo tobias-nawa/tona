@@ -106,39 +106,69 @@ type Chat struct {
 
 // Store is safe for concurrent use by one process.
 type Store struct {
-	dir   string
-	mu    sync.Mutex
-	metas map[string]Meta
-	now   func() time.Time
-	gen   atomic.Uint64 // counts the writes and deletes, for the search index
+	dir       string
+	mu        sync.Mutex
+	metas     map[string]Meta
+	metaCache map[string]cachedChatMeta
+	now       func() time.Time
+	gen       atomic.Uint64 // counts the writes and deletes, for the search index
 	// Skipped names the chat files Open could not read.
 	Skipped []string
 }
 
-// Open creates the directory (mode 0700) if needed and reads the list of chats.
+// Open creates the directory (mode 0700) if needed and reads the list of chats,
+// reusing cached metadata from metas.json for unchanged files.
 func Open(dir string) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("chat directory: %w", err)
 	}
-	s := &Store{dir: dir, metas: map[string]Meta{}, now: func() time.Time { return time.Now().UTC() }}
+	s := &Store{
+		dir:       dir,
+		metas:     map[string]Meta{},
+		metaCache: map[string]cachedChatMeta{},
+		now:       func() time.Time { return time.Now().UTC() },
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, fmt.Errorf("chat directory: %w", err)
 	}
+	cached := s.loadMetaIndex()
+	dirty := cached == nil
 	for _, e := range entries {
-		id, ok := strings.CutSuffix(e.Name(), ".json")
-		if !ok || !idPattern.MatchString(id) || !e.Type().IsRegular() {
-			continue
+		if s.loadChatEntry(e, cached) {
+			dirty = true
 		}
-		c, err := s.read(id)
-		if err != nil {
-			// A damaged file stays on disk for the user to inspect; the other chats still open
-			s.Skipped = append(s.Skipped, err.Error())
-			continue
-		}
-		s.metas[id] = c.Meta
+	}
+	if dirty || len(cached) != len(s.metaCache) {
+		s.saveMetaIndexLocked()
 	}
 	return s, nil
+}
+
+func (s *Store) loadChatEntry(e os.DirEntry, cached map[string]cachedChatMeta) bool {
+	id, ok := strings.CutSuffix(e.Name(), ".json")
+	if !ok || !idPattern.MatchString(id) || !e.Type().IsRegular() {
+		return false
+	}
+	info, infoErr := e.Info()
+	if infoErr == nil {
+		if hit, ok := cached[id]; ok && hit.Meta.ID == id && hit.Size == info.Size() && hit.ModNano == info.ModTime().UnixNano() {
+			s.metas[id] = hit.Meta
+			s.metaCache[id] = hit
+			return false
+		}
+	}
+	c, err := s.read(id)
+	if err != nil {
+		// A damaged file stays on disk for the user to inspect; the other chats still open
+		s.Skipped = append(s.Skipped, err.Error())
+		return true
+	}
+	s.metas[id] = c.Meta
+	if infoErr == nil {
+		s.metaCache[id] = cachedChatMeta{Meta: c.Meta, Size: info.Size(), ModNano: info.ModTime().UnixNano()}
+	}
+	return true
 }
 
 // List returns every chat, the most recently updated first.
@@ -179,6 +209,7 @@ func (s *Store) Create(title string) (Chat, error) {
 		return Chat{}, err
 	}
 	s.metas[id] = c.Meta
+	s.recordMetaCacheLocked(c.Meta)
 	return c, nil
 }
 
@@ -245,6 +276,7 @@ func (s *Store) Delete(id string) error {
 		return fmt.Errorf("delete chat: %w", err)
 	}
 	delete(s.metas, id)
+	s.deleteMetaCacheLocked(id)
 	s.gen.Add(1)
 	return nil
 }
@@ -267,6 +299,7 @@ func (s *Store) update(id string, change func(*Chat) error) (Chat, error) {
 		return Chat{}, err
 	}
 	s.metas[id] = c.Meta
+	s.recordMetaCacheLocked(c.Meta)
 	return c, nil
 }
 

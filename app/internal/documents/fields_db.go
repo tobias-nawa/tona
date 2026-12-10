@@ -372,7 +372,10 @@ func (s *Store) Stamps() ([]Stamp, error) {
 // PageTexts returns the ordered page texts of one document (plus filename and flattened structured_json tokens) for unified search indexing (#279).
 func (s *Store) PageTexts(id string) ([]string, error) {
 	var origName, raw, structJSON string
-	err := s.db.QueryRow(`SELECT orig_name, pages_json, structured_json FROM documents WHERE id = ?`, id).Scan(&origName, &raw, &structJSON)
+	err := s.db.QueryRow(
+		`SELECT d.orig_name, COALESCE(NULLIF(dp.pages_json, ''), d.pages_json, '[]'), COALESCE(NULLIF(dp.structured_json, ''), d.structured_json, '{}')
+		 FROM documents d LEFT JOIN document_pages dp ON dp.doc_id = d.id WHERE d.id = ?`, id,
+	).Scan(&origName, &raw, &structJSON)
 	if err != nil {
 		return nil, err
 	}

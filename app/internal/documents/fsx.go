@@ -149,6 +149,9 @@ func (s *Store) writeFileExclRel(rel string, data []byte) error {
 		_ = f.Chmod(0o600)
 	}
 	_, werr := f.Write(data)
+	if werr == nil {
+		werr = f.Sync()
+	}
 	cerr := f.Close()
 	if werr != nil || cerr != nil {
 		_ = s.rootFS.Remove(clean)

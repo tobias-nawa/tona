@@ -235,7 +235,8 @@ func isStreamingRequest(r *http.Request) bool {
 	}
 	p := r.URL.Path
 	switch p {
-	case "/api/notes/chat", "/api/todos/ask", "/api/knowledge/ask", "/api/documents/query", "/api/documents/reorganize/propose":
+	case "/api/notes/chat", "/api/todos/ask", "/api/knowledge/ask", "/api/documents/query",
+		"/api/documents/reorganize/propose", "/api/audio/transcriptions":
 		return true
 	}
 	if strings.HasPrefix(p, "/api/chats/") && (strings.HasSuffix(p, "/messages") || strings.HasSuffix(p, "/compact")) {

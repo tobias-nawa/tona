@@ -268,6 +268,9 @@ func (s *Store) saveMeta(src Source) error {
 	}
 	defer os.Remove(tmp.Name())
 	_, werr := tmp.Write(data)
+	if werr == nil {
+		werr = tmp.Sync()
+	}
 	if cerr := tmp.Close(); werr == nil {
 		werr = cerr
 	}

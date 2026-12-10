@@ -412,10 +412,20 @@ func (s *api) runRestoreLocked(archivePath, passphrase string) (*backup.RestoreR
 	}
 	dataDir := s.cfg.Backup.DataDir()
 	withClosed := s.cfg.WithClosedStores
+	pausedAgent, pauseErr := s.pauseAgentForRestore()
+	if pauseErr != nil {
+		return nil, pauseErr
+	}
+	if pausedAgent {
+		defer s.resumeAgentAfterRestore()
+	}
 	var res *backup.RestoreResult
 	if withClosed == nil {
 		var err error
 		res, err = backup.Restore(archivePath, dataDir, passphrase)
+		if err == nil {
+			s.settings.reload()
+		}
 		return res, err
 	}
 	apply, err := withClosed(func() (func() error, error) {
@@ -433,6 +443,7 @@ func (s *api) runRestoreLocked(archivePath, passphrase string) (*backup.RestoreR
 	if apply != nil {
 		apply(&s.cfg)
 		s.sessions.setDevices(s.cfg.Devices)
+		s.settings.reload()
 	}
 	return res, err
 }

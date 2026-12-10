@@ -65,6 +65,9 @@ func (s *SettingsStore) Set(st Settings) error {
 		}
 		defer os.Remove(tmp.Name())
 		_, werr := tmp.Write(data)
+		if werr == nil {
+			werr = tmp.Sync()
+		}
 		if cerr := tmp.Close(); werr == nil {
 			werr = cerr
 		}

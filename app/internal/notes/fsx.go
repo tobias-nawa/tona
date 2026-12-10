@@ -119,6 +119,38 @@ func (s *Store) writeFile(rel string, data []byte) error {
 	return s.syncDir(dir)
 }
 
+// writeFileNew creates a new file exclusively so Create operations can never overwrite an existing file.
+func (s *Store) writeFileNew(rel string, data []byte) error {
+	dir := path.Dir(rel)
+	if !s.isDir(dir) {
+		return fmt.Errorf("create: folder %q missing", dir)
+	}
+	if ok, err := s.exists(rel); err != nil {
+		return err
+	} else if ok {
+		return ErrExists
+	}
+	f, err := s.root.OpenFile(rel, os.O_WRONLY|os.O_CREATE|os.O_EXCL|openFlags, 0o600)
+	if err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return ErrExists
+		}
+		return err
+	}
+	_, werr := f.Write(data)
+	if werr == nil {
+		werr = f.Sync()
+	}
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr != nil {
+		_ = s.root.Remove(rel)
+		return werr
+	}
+	return s.syncDir(dir)
+}
+
 // syncDir makes a create or rename durable. Windows cannot sync a folder; there the error is ignored.
 func (s *Store) syncDir(rel string) error {
 	d, err := s.root.Open(rel)

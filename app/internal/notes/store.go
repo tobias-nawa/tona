@@ -55,6 +55,7 @@ type Page struct {
 	Name      string     `json:"name"`
 	Text      string     `json:"text"`
 	Rev       string     `json:"rev"`
+	SyncRev   int64      `json:"sync_rev,omitempty"`
 	Virtual   bool       `json:"virtual,omitempty"`
 	Scope     string     `json:"scope,omitempty"`
 	Links     []LinkInfo `json:"links"`
@@ -76,16 +77,32 @@ type idxEntry struct {
 	refs []string
 }
 
+type fileStamp struct {
+	exists  bool
+	size    int64
+	modNano int64
+}
+
+type syncPageCacheEntry struct {
+	size         int64
+	modNano      int64
+	contentRev   string
+	versionCount int
+}
+
 // Store is safe for concurrent use by one process.
 type Store struct {
-	mu      sync.Mutex
-	dir     string
-	root    *os.Root
-	now     func() time.Time
-	idx     map[string]idxEntry
-	scopes  map[string]string
-	journal []Entry
-	gen     atomic.Uint64 // counts the changes that went through the journal, for the search index
+	mu          sync.Mutex
+	dir         string
+	root        *os.Root
+	now         func() time.Time
+	idx         map[string]idxEntry
+	syncCache   map[string]syncPageCacheEntry
+	scopes      map[string]string
+	scopesStat  fileStamp
+	journal     []Entry
+	journalStat fileStamp
+	gen         atomic.Uint64 // counts the changes that went through the journal, for the search index
 	// Skipped names the entries of the folder the store ignores (links, odd names), at most 50.
 	Skipped []string
 }
@@ -109,7 +126,14 @@ func Open(dir string) (*Store, error) {
 			_ = root.Close()
 		}
 	}()
-	s := &Store{dir: dir, root: root, now: func() time.Time { return time.Now().UTC() }, idx: map[string]idxEntry{}, scopes: map[string]string{}}
+	s := &Store{
+		dir:       dir,
+		root:      root,
+		now:       func() time.Time { return time.Now().UTC() },
+		idx:       map[string]idxEntry{},
+		syncCache: map[string]syncPageCacheEntry{},
+		scopes:    map[string]string{},
+	}
 	for _, d := range []string{histVersion, histTrash} {
 		if err := s.mkdirAll(d); err != nil {
 			return nil, fmt.Errorf("notes history: %w", err)
@@ -307,6 +331,40 @@ func (s *Store) Page(p string) (Page, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.page(segs)
+}
+
+// ReadSharedText reads the plain Markdown text of a non-virtual, non-local page directly under the notes root
+// without walking the tree for links or backlinks.
+func (s *Store) ReadSharedText(p string) (string, error) {
+	segs, err := ParsePage(p)
+	if err != nil {
+		return "", err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	file, err := s.must(segs)
+	if err != nil || !file {
+		return "", ErrNotFound
+	}
+	text, err := s.readText(segs)
+	if err != nil {
+		return "", err
+	}
+	if s.effectiveScopeLocked(dirOf(segs), segs, text) == ScopeLocal {
+		return "", ErrNotFound
+	}
+	return text, nil
+}
+
+func (s *Store) statStamp(rel string) (fileStamp, error) {
+	info, err := s.lstat(rel)
+	if errors.Is(err, os.ErrNotExist) {
+		return fileStamp{}, nil
+	}
+	if err != nil {
+		return fileStamp{}, err
+	}
+	return fileStamp{exists: true, size: info.Size(), modNano: info.ModTime().UnixNano()}, nil
 }
 
 func (s *Store) page(segs []string) (Page, error) {

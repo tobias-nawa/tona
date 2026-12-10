@@ -60,6 +60,7 @@ type SyncPageInfo struct {
 }
 
 // SyncPages lists all non-local regular pages with their content revision hash, version count, and modification time.
+// Unchanged files are served from an in-memory (size, mtime_ns) cache to avoid re-hashing every note on each sync.
 func (s *Store) SyncPages() ([]SyncPageInfo, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -67,6 +68,7 @@ func (s *Store) SyncPages() ([]SyncPageInfo, error) {
 	if err != nil {
 		return nil, err
 	}
+	seen := make(map[string]syncPageCacheEntry, len(all))
 	out := make([]SyncPageInfo, 0, len(all))
 	for _, segs := range all {
 		p := dirOf(segs)
@@ -77,17 +79,29 @@ func (s *Store) SyncPages() ([]SyncPageInfo, error) {
 		if err != nil {
 			continue
 		}
-		text, err := s.readText(segs)
-		if err != nil {
-			continue
+		size, modNano := info.Size(), info.ModTime().UnixNano()
+		ce, hit := s.syncCache[p]
+		if !hit || ce.size != size || ce.modNano != modNano {
+			text, err := s.readText(segs)
+			if err != nil {
+				continue
+			}
+			ce = syncPageCacheEntry{
+				size:         size,
+				modNano:      modNano,
+				contentRev:   rev(text),
+				versionCount: len(s.versionIDs(segs)),
+			}
 		}
+		seen[p] = ce
 		out = append(out, SyncPageInfo{
 			Path:         p,
-			ContentRev:   rev(text),
-			VersionCount: len(s.versionIDs(segs)),
+			ContentRev:   ce.contentRev,
+			VersionCount: ce.versionCount,
 			ModTime:      info.ModTime().UTC(),
 		})
 	}
+	s.syncCache = seen
 	return out, nil
 }
 

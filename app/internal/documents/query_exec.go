@@ -242,8 +242,9 @@ func (s *Store) fetchFieldRows(where string, args []any, limit int) ([]QueryResu
 
 func (s *Store) fetchDocRows(where string, args []any, limit int) ([]QueryResultRow, error) {
 	qArgs := append(append([]any{}, args...), limit)
-	rows, err := s.db.Query(`SELECT d.id, d.title, d.doc_type, d.folder, d.summary, d.sender, d.doc_date, d.amount, d.currency, d.structured_json
-		FROM documents d `+where+` ORDER BY d.doc_date ASC, d.id ASC LIMIT ?`, qArgs...)
+	rows, err := s.db.Query(`SELECT d.id, d.title, d.doc_type, d.folder, d.summary, d.sender, d.doc_date, d.amount, d.currency,
+		COALESCE(NULLIF(dp.structured_json, ''), d.structured_json, '{}')
+		FROM documents d LEFT JOIN document_pages dp ON dp.doc_id = d.id `+where+` ORDER BY d.doc_date ASC, d.id ASC LIMIT ?`, qArgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -268,7 +269,10 @@ func (s *Store) fetchDocRows(where string, args []any, limit int) ([]QueryResult
 
 func (s *Store) lookupDocQueryMeta(docID string) (string, string, json.RawMessage) {
 	var folder, summary, sj string
-	if err := s.db.QueryRow(`SELECT folder, summary, structured_json FROM documents WHERE id = ?`, docID).Scan(&folder, &summary, &sj); err != nil {
+	if err := s.db.QueryRow(
+		`SELECT d.folder, d.summary, COALESCE(NULLIF(dp.structured_json, ''), d.structured_json, '{}')
+		 FROM documents d LEFT JOIN document_pages dp ON dp.doc_id = d.id WHERE d.id = ?`, docID,
+	).Scan(&folder, &summary, &sj); err != nil {
 		return "", "", nil
 	}
 	return folder, summary, NormalizeStructuredJSON([]byte(sj))

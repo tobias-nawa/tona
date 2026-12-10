@@ -10,8 +10,10 @@ import (
 	"net"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 
+	"github.com/tobias-nawa/tona/app/internal/mdns"
 	"github.com/tobias-nawa/tona/app/internal/qr"
 	"github.com/tobias-nawa/tona/app/internal/server"
 )
@@ -348,4 +350,72 @@ func printPairingQR(w io.Writer, label, baseURL string, pairs *server.PairStore)
 		fmt.Fprint(w, block)
 		fmt.Fprintln(w, "Single-use pairing link (expires in 5 min). For a new single-use pairing QR code, open Settings -> Devices.")
 	}
+}
+
+func startMDNS(plan netPlan, ln net.Listener) func() {
+	if !plan.lanEnabled || ln == nil {
+		return func() {}
+	}
+	port := boundListenerPort(ln, plan.listenAddr)
+	if port == 0 {
+		return func() {}
+	}
+	ips := collectMDNSIPs(plan)
+	if len(ips) == 0 {
+		return func() {}
+	}
+	host, _ := os.Hostname()
+	instance := "Tona"
+	if short := strings.Split(strings.TrimSpace(host), ".")[0]; short != "" {
+		instance = "Tona (" + short + ")"
+	}
+	txt := []string{"path=/", "version=1"}
+	if plan.tlsEnabled {
+		txt = append(txt, "tls=1")
+	}
+	srv, err := mdns.Start(mdns.Config{
+		Instance: instance,
+		Host:     host,
+		Port:     port,
+		IPs:      ips,
+		TXT:      txt,
+	})
+	if err != nil {
+		log.Printf("mDNS advertisement unavailable: %v", err)
+		return func() {}
+	}
+	return func() { _ = srv.Close() }
+}
+
+func boundListenerPort(ln net.Listener, fallbackAddr string) uint16 {
+	if ta, ok := ln.Addr().(*net.TCPAddr); ok && ta.Port > 0 && ta.Port <= 65535 {
+		return uint16(ta.Port)
+	}
+	_, portStr, err := net.SplitHostPort(fallbackAddr)
+	if err != nil {
+		return 0
+	}
+	n, err := strconv.Atoi(portStr)
+	if err != nil || n < 1 || n > 65535 {
+		return 0
+	}
+	return uint16(n)
+}
+
+func collectMDNSIPs(plan netPlan) []net.IP {
+	var ips []net.IP
+	for _, h := range plan.allowedHosts {
+		if ip := net.ParseIP(strings.TrimSpace(h)); ip != nil && !ip.IsLoopback() && !ip.IsUnspecified() {
+			ips = append(ips, ip)
+		}
+	}
+	if len(ips) > 0 {
+		return ips
+	}
+	for _, s := range detectLANIPs() {
+		if ip := net.ParseIP(s); ip != nil && !ip.IsLoopback() {
+			ips = append(ips, ip)
+		}
+	}
+	return ips
 }

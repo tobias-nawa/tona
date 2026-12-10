@@ -32,6 +32,8 @@ func (d *Daemon) Handler() http.Handler {
 	mux.HandleFunc("POST /agent/v1/jobs/{id}/action", d.handleJobAction)
 	mux.HandleFunc("GET /agent/v1/notifications/policy", d.handleGetPolicy)
 	mux.HandleFunc("POST /agent/v1/notifications/pause", d.handlePauseNotifications)
+	mux.HandleFunc("POST /agent/v1/stores/pause", d.handlePauseStores)
+	mux.HandleFunc("POST /agent/v1/stores/resume", d.handleResumeStores)
 	return d.guardMiddleware(mux)
 }
 
@@ -79,8 +81,38 @@ func (d *Daemon) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	writeAgentJSON(w, http.StatusOK, d.Health())
 }
 
+func (d *Daemon) handlePauseStores(w http.ResponseWriter, _ *http.Request) {
+	if err := d.PauseStores(); err != nil {
+		writeAgentError(w, http.StatusInternalServerError, "store_error", "Could not pause workspace stores.")
+		return
+	}
+	writeAgentJSON(w, http.StatusOK, map[string]bool{"paused": true})
+}
+
+func (d *Daemon) handleResumeStores(w http.ResponseWriter, _ *http.Request) {
+	if err := d.ResumeStores(); err != nil {
+		writeAgentError(w, http.StatusInternalServerError, "store_error", "Could not reopen workspace stores.")
+		return
+	}
+	d.updateTray()
+	writeAgentJSON(w, http.StatusOK, map[string]bool{"paused": false})
+}
+
+func (d *Daemon) requireStore(w http.ResponseWriter) (*schedule.Store, bool) {
+	store, ok := d.storeForRead()
+	if !ok {
+		writeAgentError(w, http.StatusServiceUnavailable, "stores_paused", "Workspace stores are paused during backup restore.")
+		return nil, false
+	}
+	return store, true
+}
+
 func (d *Daemon) handleListJobs(w http.ResponseWriter, _ *http.Request) {
-	jobs, err := d.cfg.Store.List()
+	store, ok := d.requireStore(w)
+	if !ok {
+		return
+	}
+	jobs, err := store.List()
 	if err != nil {
 		writeAgentError(w, http.StatusInternalServerError, "store_error", "Could not read jobs.")
 		return
@@ -125,7 +157,11 @@ func (d *Daemon) handleCreateJob(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	j, err := d.cfg.Store.Create(schedule.CreateInput{
+	store, ok := d.requireStore(w)
+	if !ok {
+		return
+	}
+	j, err := store.Create(schedule.CreateInput{
 		Title:        body.Title,
 		Details:      body.Details,
 		Kind:         body.Kind,
@@ -177,7 +213,11 @@ func (d *Daemon) handleUpdateJob(w http.ResponseWriter, r *http.Request) {
 		in.DTStart = &parsed.DTStart
 		in.RRule = &parsed.RRule
 	}
-	j, err := d.cfg.Store.Update(r.PathValue("id"), in)
+	store, ok := d.requireStore(w)
+	if !ok {
+		return
+	}
+	j, err := store.Update(r.PathValue("id"), in)
 	if err != nil {
 		writeStoreErr(w, err)
 		return
@@ -187,7 +227,11 @@ func (d *Daemon) handleUpdateJob(w http.ResponseWriter, r *http.Request) {
 }
 
 func (d *Daemon) handleDeleteJob(w http.ResponseWriter, r *http.Request) {
-	if err := d.cfg.Store.Delete(r.PathValue("id")); err != nil {
+	store, ok := d.requireStore(w)
+	if !ok {
+		return
+	}
+	if err := store.Delete(r.PathValue("id")); err != nil {
 		writeStoreErr(w, err)
 		return
 	}
@@ -196,7 +240,11 @@ func (d *Daemon) handleDeleteJob(w http.ResponseWriter, r *http.Request) {
 }
 
 func (d *Daemon) handleJobHistory(w http.ResponseWriter, r *http.Request) {
-	runs, err := d.cfg.Store.ListRuns(r.PathValue("id"), 50)
+	store, ok := d.requireStore(w)
+	if !ok {
+		return
+	}
+	runs, err := store.ListRuns(r.PathValue("id"), 50)
 	if err != nil {
 		writeStoreErr(w, err)
 		return
@@ -205,6 +253,10 @@ func (d *Daemon) handleJobHistory(w http.ResponseWriter, r *http.Request) {
 }
 
 func (d *Daemon) handleJobAction(w http.ResponseWriter, r *http.Request) {
+	store, ok := d.requireStore(w)
+	if !ok {
+		return
+	}
 	var body struct {
 		Action  string `json:"action"`
 		Minutes int    `json:"minutes"`
@@ -220,7 +272,7 @@ func (d *Daemon) handleJobAction(w http.ResponseWriter, r *http.Request) {
 	)
 	switch body.Action {
 	case notify.ActionDone:
-		j, err = d.cfg.Store.MarkDone(id, now)
+		j, err = store.MarkDone(id, now)
 	case notify.ActionLater:
 		mins := body.Minutes
 		if mins <= 0 {
@@ -230,13 +282,13 @@ func (d *Daemon) handleJobAction(w http.ResponseWriter, r *http.Request) {
 			writeAgentError(w, http.StatusBadRequest, "bad_request", "Snooze must be between 5 and 1440 minutes.")
 			return
 		}
-		j, err = d.cfg.Store.Snooze(id, now.Add(time.Duration(mins)*time.Minute))
+		j, err = store.Snooze(id, now.Add(time.Duration(mins)*time.Minute))
 	case "pause":
-		j, err = d.cfg.Store.SetPaused(id, true)
+		j, err = store.SetPaused(id, true)
 	case "resume":
-		j, err = d.cfg.Store.SetPaused(id, false)
+		j, err = store.SetPaused(id, false)
 	case notify.ActionOpen:
-		j, err = d.cfg.Store.Get(id)
+		j, err = store.Get(id)
 		if err == nil {
 			_ = d.cfg.OpenURL(d.cfg.AppURL)
 		}
@@ -254,8 +306,9 @@ func (d *Daemon) handleJobAction(w http.ResponseWriter, r *http.Request) {
 
 func (d *Daemon) handleGetPolicy(w http.ResponseWriter, _ *http.Request) {
 	now := d.now()
-	pol := d.cfg.Policy.Snapshot()
-	sup, why := d.cfg.Policy.Suppressed(now)
+	policy := d.policyCurrent()
+	pol := policy.Snapshot()
+	sup, why := policy.Suppressed(now)
 	resp := map[string]any{
 		"quiet_hours":       pol.QuietHours,
 		"suppressed":        sup,
@@ -276,8 +329,9 @@ func (d *Daemon) handlePauseNotifications(w http.ResponseWriter, r *http.Request
 	if !readAgentJSON(w, r, &body) {
 		return
 	}
+	policy := d.policyCurrent()
 	if body.Resume {
-		if err := d.cfg.Policy.Resume(); err != nil {
+		if err := policy.Resume(); err != nil {
 			writeAgentError(w, http.StatusInternalServerError, "policy_error", err.Error())
 			return
 		}
@@ -290,13 +344,13 @@ func (d *Daemon) handlePauseNotifications(w http.ResponseWriter, r *http.Request
 			writeAgentError(w, http.StatusBadRequest, "bad_request", "Pause duration cannot exceed 24 hours.")
 			return
 		}
-		if err := d.cfg.Policy.PauseFor(time.Duration(mins) * time.Minute); err != nil {
+		if err := policy.PauseFor(time.Duration(mins) * time.Minute); err != nil {
 			writeAgentError(w, http.StatusInternalServerError, "policy_error", err.Error())
 			return
 		}
 	}
 	if body.QuietHours != nil {
-		if err := d.cfg.Policy.SetQuietHours(*body.QuietHours); err != nil {
+		if err := policy.SetQuietHours(*body.QuietHours); err != nil {
 			writeAgentError(w, http.StatusBadRequest, "bad_quiet_hours", err.Error())
 			return
 		}

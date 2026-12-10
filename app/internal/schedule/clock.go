@@ -144,8 +144,10 @@ func (c *Clock) Tick(ctx context.Context) {
 		return
 	}
 	var candidates []Job
+	active := make(map[string]struct{}, len(jobs))
 	c.mu.Lock()
 	for _, j := range jobs {
+		active[j.ID] = struct{}{}
 		if j.Kind != KindAgent || !j.IsDue(now) {
 			continue
 		}
@@ -153,6 +155,11 @@ func (c *Clock) Tick(ctx context.Context) {
 			continue
 		}
 		candidates = append(candidates, j)
+	}
+	for id := range c.triggered {
+		if _, ok := active[id]; !ok {
+			delete(c.triggered, id)
+		}
 	}
 	c.mu.Unlock()
 	var dispatch []Job

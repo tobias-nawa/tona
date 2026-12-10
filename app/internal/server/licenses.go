@@ -62,6 +62,7 @@ func licenseCandidatePaths(explicitPath, statePath string) []string {
 		dir := filepath.Dir(exe)
 		paths = append(paths,
 			filepath.Join(dir, "tona-LICENSES.txt"),
+			filepath.Join(dir, "..", "lib", "tona-LICENSES.txt"),
 			filepath.Join(dir, "..", "runtime", "tona-LICENSES.txt"),
 		)
 	}
@@ -70,6 +71,7 @@ func licenseCandidatePaths(explicitPath, statePath string) []string {
 		paths = append(paths,
 			filepath.Join(root, "current", "tona-LICENSES.txt"),
 			filepath.Join(root, "current", "bin", "tona-LICENSES.txt"),
+			filepath.Join(root, "current", "lib", "tona-LICENSES.txt"),
 			filepath.Join(root, "current", "runtime", "tona-LICENSES.txt"),
 		)
 	}
@@ -139,5 +141,6 @@ Document parsing & engine third-party libraries
 - nlohmann/json (MIT)
 - cpp-httplib (MIT)
 - OpenSSL (Apache-2.0)
+- Opus (BSD-3-Clause)
 - FTXUI (MIT)
 `

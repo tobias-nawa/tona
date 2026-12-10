@@ -40,13 +40,21 @@ func (s *Store) QueryContext(query, entityID string, limit int) ([]ContextHit, e
 		score int
 	}
 	var ranked []scored
+	var needSourceScore []Entity
 	for _, e := range all {
 		sc := scoreEntity(e, entityID, terms)
-		if sc == 0 && len(terms) > 0 {
-			sc = s.scoreEntitySourcesLocked(e.ID, terms)
-		}
 		if sc > 0 {
 			ranked = append(ranked, scored{ent: e, score: sc})
+		} else if len(terms) > 0 {
+			needSourceScore = append(needSourceScore, e)
+		}
+	}
+	if len(needSourceScore) > 0 {
+		srcScores := s.scoreEntitySourcesBulkLocked(terms)
+		for _, e := range needSourceScore {
+			if sc := srcScores[e.ID]; sc > 0 {
+				ranked = append(ranked, scored{ent: e, score: sc})
+			}
 		}
 	}
 	sort.Slice(ranked, func(i, j int) bool {
@@ -260,26 +268,44 @@ func scoreEntity(e Entity, entityID string, terms []string) int {
 	return score
 }
 
-func (s *Store) scoreEntitySourcesLocked(entityID string, terms []string) int {
-	rows, err := s.db.Query(`SELECT source_label, excerpt FROM sources WHERE entity_id = ?`, entityID)
+// scoreEntitySourcesBulkLocked fetches all sources matching any query term in a single SQL query
+// instead of executing one SELECT per entity (eliminating N+1 query storms in QueryContext).
+func (s *Store) scoreEntitySourcesBulkLocked(terms []string) map[string]int {
+	if len(terms) == 0 {
+		return nil
+	}
+	conds := make([]string, 0, len(terms))
+	args := make([]any, 0, len(terms)*2)
+	for _, t := range terms {
+		pat := "%" + escapeLike(t) + "%"
+		conds = append(conds, `(LOWER(source_label) LIKE ? ESCAPE '\' OR LOWER(excerpt) LIKE ? ESCAPE '\')`)
+		args = append(args, pat, pat)
+	}
+	q := `SELECT entity_id, source_label, excerpt FROM sources WHERE ` + strings.Join(conds, " OR ")
+	rows, err := s.db.Query(q, args...)
 	if err != nil {
-		return 0
+		return nil
 	}
 	defer rows.Close()
-	score := 0
+	scores := map[string]int{}
 	for rows.Next() {
-		var label, excerpt string
-		if rows.Scan(&label, &excerpt) != nil {
+		var eid, label, excerpt string
+		if rows.Scan(&eid, &label, &excerpt) != nil {
 			continue
 		}
 		low := strings.ToLower(label + " " + excerpt)
 		for _, t := range terms {
 			if strings.Contains(low, t) {
-				score += 4
+				scores[eid] += 4
 			}
 		}
 	}
-	return score
+	return scores
+}
+
+func escapeLike(s string) string {
+	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	return r.Replace(s)
 }
 
 func queryTerms(q string) []string {

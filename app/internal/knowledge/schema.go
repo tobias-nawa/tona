@@ -217,7 +217,7 @@ func Open(dbPath string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open knowledge db: %w", err)
 	}
-	db.SetMaxOpenConns(1)
+	db.SetMaxOpenConns(4)
 	if err := migrate.Run(db, abs, schemaSteps()); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("knowledge schema: %w", err)
@@ -247,6 +247,8 @@ func buildDSN(abs string) string {
 		"busy_timeout(5000)",
 		"foreign_keys(ON)",
 		"secure_delete(1)",
+		"cache_size(-16000)",
+		"temp_store(MEMORY)",
 	} {
 		q.Add("_pragma", p)
 	}

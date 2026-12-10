@@ -79,9 +79,19 @@ func (r *Runner) Step(ctx context.Context) bool {
 	if err != nil {
 		return false
 	}
-	busy, busyReason := r.checkBusy(ctx)
-	now := r.now()
+	ready := r.collectReadyJobs(jobs, r.now())
+	if len(ready) == 0 {
+		return false
+	}
+	if busy, busyReason := r.checkBusy(ctx); busy {
+		r.markJobsBusy(ready, busyReason)
+		return false
+	}
+	return r.runOneItem(ctx, ready[0])
+}
 
+func (r *Runner) collectReadyJobs(jobs []Job, now time.Time) []Job {
+	var ready []Job
 	for _, j := range jobs {
 		if !isRunnableJobState(j.State) {
 			continue
@@ -93,15 +103,17 @@ func (r *Runner) Step(ctx context.Context) bool {
 			}
 			continue
 		}
-		if busy {
-			if j.State != StatePausedBusy || j.PauseReason != busyReason {
-				_ = r.Store.setJobState(j.ID, StatePausedBusy, busyReason)
-			}
-			continue
-		}
-		return r.runOneItem(ctx, j)
+		ready = append(ready, j)
 	}
-	return false
+	return ready
+}
+
+func (r *Runner) markJobsBusy(ready []Job, reason string) {
+	for _, j := range ready {
+		if j.State != StatePausedBusy || j.PauseReason != reason {
+			_ = r.Store.setJobState(j.ID, StatePausedBusy, reason)
+		}
+	}
 }
 
 func (r *Runner) runOneItem(ctx context.Context, j Job) bool {

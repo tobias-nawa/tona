@@ -88,6 +88,16 @@ func (c *Client) UpdateNotifications(ctx context.Context, upd NotificationUpdate
 	return c.doJSON(ctx, http.MethodPost, "/agent/v1/notifications/pause", upd, nil)
 }
 
+// PauseStores asks tona-agent to drain running jobs and close its workspace database handles before a live restore.
+func (c *Client) PauseStores(ctx context.Context) error {
+	return c.doJSON(ctx, http.MethodPost, "/agent/v1/stores/pause", nil, nil)
+}
+
+// ResumeStores asks tona-agent to reopen its workspace database handles after a live restore or rollback.
+func (c *Client) ResumeStores(ctx context.Context) error {
+	return c.doJSON(ctx, http.MethodPost, "/agent/v1/stores/resume", nil, nil)
+}
+
 func (c *Client) doJSON(ctx context.Context, method, path string, body, out any) error {
 	tok, err := c.loadToken()
 	if err != nil {

@@ -194,12 +194,14 @@ CREATE TABLE IF NOT EXISTS todo_lists (
 
 // Store manages persisted todos and live workspace aggregation; it is safe for concurrent use.
 type Store struct {
-	db       *sql.DB
-	mu       sync.Mutex
-	now      func() time.Time
-	notes    *notes.Store
-	docs     *documents.Store
-	maxTodos int
+	db        *sql.DB
+	mu        sync.Mutex
+	now       func() time.Time
+	notes     *notes.Store
+	docs      *documents.Store
+	maxTodos  int
+	noteCache *noteTodoCache
+	virtSync  virtualSyncState
 }
 
 // Open opens or creates the todos SQLite database at path (mode 0600 inside a 0700 directory).
@@ -217,7 +219,14 @@ func Open(path string) (*Store, error) {
 	}
 	_ = f.Close()
 	q := url.Values{}
-	for _, p := range []string{"busy_timeout(5000)", "journal_mode(WAL)", "synchronous(NORMAL)", "secure_delete(1)"} {
+	for _, p := range []string{
+		"busy_timeout(5000)",
+		"journal_mode(WAL)",
+		"synchronous(NORMAL)",
+		"secure_delete(1)",
+		"cache_size(-16000)",
+		"temp_store(MEMORY)",
+	} {
 		q.Add("_pragma", p)
 	}
 	dsn := (&url.URL{Scheme: "file", Path: uriPath(path), RawQuery: q.Encode()}).String()
@@ -231,7 +240,11 @@ func Open(path string) (*Store, error) {
 		return nil, fmt.Errorf("todos schema: %w", err)
 	}
 	chmodOwnerOnlyDB(path)
-	return &Store{db: db, now: func() time.Time { return time.Now().UTC() }}, nil
+	return &Store{
+		db:        db,
+		now:       func() time.Time { return time.Now().UTC() },
+		noteCache: newNoteTodoCache(),
+	}, nil
 }
 
 func schemaSteps() []migrate.Step {
@@ -258,6 +271,10 @@ func (s *Store) SetSources(n *notes.Store, d *documents.Store) {
 	defer s.mu.Unlock()
 	s.notes = n
 	s.docs = d
+	s.virtSync = virtualSyncState{}
+	if s.noteCache != nil {
+		s.noteCache.reset()
+	}
 }
 
 // SetNow overrides the wall clock (for deterministic unit tests).
@@ -271,10 +288,14 @@ func (s *Store) SetNow(fn func() time.Time) {
 	s.now = fn
 }
 
-// Close closes the underlying SQLite database.
+// Close checkpoints WAL and closes the underlying SQLite database.
 func (s *Store) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.db == nil {
+		return nil
+	}
+	_, _ = s.db.Exec("PRAGMA wal_checkpoint(TRUNCATE)")
 	return s.db.Close()
 }
 

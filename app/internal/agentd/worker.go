@@ -46,7 +46,11 @@ func (d *Daemon) drainAgentJobs() {
 			return
 		}
 		item := d.jobQueue[0]
+		d.jobQueue[0] = queuedAgentJob{}
 		d.jobQueue = d.jobQueue[1:]
+		if len(d.jobQueue) == 0 {
+			d.jobQueue = nil
+		}
 		d.jobMu.Unlock()
 
 		d.runAndNotifyAgentJob(item.ctx, item.job)
@@ -60,13 +64,17 @@ func (d *Daemon) WaitJobs() {
 }
 
 func (d *Daemon) claimAgentDispatch(j schedule.Job, now time.Time) bool {
+	store, ok := d.storeForRead()
+	if !ok {
+		return false
+	}
 	d.mu.Lock()
 	if prev, ok := d.dispatched[j.ID]; ok && prev.Equal(j.DueAt) {
 		d.mu.Unlock()
 		return false
 	}
 	d.mu.Unlock()
-	claimed, err := d.cfg.Store.ClaimJob(j.ID, d.owner, j.DueAt, now, schedule.DefaultLeaseTTL)
+	claimed, err := store.ClaimJob(j.ID, d.owner, j.DueAt, now, schedule.DefaultLeaseTTL)
 	if err != nil || !claimed {
 		return false
 	}
@@ -82,32 +90,38 @@ func (d *Daemon) unclaimAgentDispatch(j schedule.Job) {
 		delete(d.dispatched, j.ID)
 	}
 	d.mu.Unlock()
-	_ = d.cfg.Store.ReleaseJobClaim(j.ID, d.owner)
+	if store, ok := d.storeForRead(); ok {
+		_ = store.ReleaseJobClaim(j.ID, d.owner)
+	}
 }
 
 func (d *Daemon) runAndNotifyAgentJob(ctx context.Context, job schedule.Job) {
+	store, ok := d.storeForRead()
+	if !ok {
+		return
+	}
 	if err := d.cfg.EnsureEngine(ctx); err != nil {
 		log.Printf("agentd: engine unavailable for job %s (%q): %v", job.ID, job.Title, err)
-		_, _, _ = d.cfg.Store.RecordRunHistory(job.ID, schedule.RunResult{
+		_, _, _ = store.RecordRunHistory(job.ID, schedule.RunResult{
 			StartedAt: d.now().UTC(),
 			At:        d.now().UTC(),
 			Model:     job.Model,
 			Status:    "error",
 			Summary:   "Could not reach or start Tona engine: " + err.Error(),
 		})
-		_ = d.cfg.Store.ReleaseJobClaim(job.ID, d.owner)
+		_ = store.ReleaseJobClaim(job.ID, d.owner)
 		return
 	}
 	_, rec, err := d.cfg.JobRunner(ctx, job)
 	if err != nil {
 		log.Printf("agentd: job %s (%q) failed: %v", job.ID, job.Title, err)
-		_ = d.cfg.Store.ReleaseJobClaim(job.ID, d.owner)
+		_ = store.ReleaseJobClaim(job.ID, d.owner)
 	}
 	if d.cfg.Notifier == nil {
 		return
 	}
 	now := d.now()
-	if suppressed, _ := d.cfg.Policy.Suppressed(now); suppressed {
+	if suppressed, _ := d.policyCurrent().Suppressed(now); suppressed {
 		return
 	}
 	summary := rec.Summary

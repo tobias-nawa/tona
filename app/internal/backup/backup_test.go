@@ -467,7 +467,7 @@ func TestSchedulerTickAndFailureNotification(t *testing.T) {
 }
 
 func TestWindowsLockRenameErrorHint(t *testing.T) {
-	const wantHint = "stop the running tona-app server before restoring from the command line"
+	const wantHint = "stop the running tona-app server and tona-agent before restoring from the command line"
 	for _, err := range []error{os.ErrPermission, syscall.Errno(5), syscall.Errno(32), syscall.Errno(33)} {
 		wrapped := wrapWorkspaceRenameErrorForOS("windows", "move current workspace", err)
 		if !strings.Contains(wrapped.Error(), wantHint) {

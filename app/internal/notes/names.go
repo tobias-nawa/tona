@@ -48,10 +48,14 @@ func (e *HasChildrenError) Error() string { return "the page has child pages" }
 // reserved are the device names Windows refuses as file names, with or without an extension.
 var reserved = map[string]bool{"CON": true, "PRN": true, "AUX": true, "NUL": true, "CONIN$": true, "CONOUT$": true}
 
-// CleanName checks one page name. It does not trim or change the name: what it accepts is the file name on disk.
+// CleanName checks one page name and normalizes it to Unicode NFC so macOS NFD and Linux/Windows NFC names agree.
 func CleanName(s string) (string, error) {
+	if !utf8.ValidString(s) {
+		return "", ErrInvalid
+	}
+	s = NormalizeNFC(s)
 	n := utf8.RuneCountInString(s)
-	if n == 0 || n > MaxNameRunes || !utf8.ValidString(s) {
+	if n == 0 || n > MaxNameRunes {
 		return "", ErrInvalid
 	}
 	prev := ' '
@@ -104,10 +108,12 @@ func ParsePath(p string) ([]string, error) {
 	if len(segs) > MaxDepth {
 		return nil, ErrInvalid
 	}
-	for _, s := range segs {
-		if _, err := CleanName(s); err != nil {
+	for i, s := range segs {
+		clean, err := CleanName(s)
+		if err != nil {
 			return nil, err
 		}
+		segs[i] = clean
 	}
 	return segs, nil
 }

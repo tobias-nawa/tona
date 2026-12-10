@@ -40,9 +40,11 @@ const MaxOpIDLen = 128
 // FixedNanoLayout is a fixed-width UTC RFC3339Nano format whose lexicographical order matches chronological order.
 const FixedNanoLayout = "2006-01-02T15:04:05.000000000Z"
 
-// PullResponse is the JSON payload returned by GET /api/sync?since=<int64>.
+// PullResponse is the JSON payload returned by GET /api/sync?since=<int64>&epoch=<uuid>.
 type PullResponse struct {
 	Cursor     int64              `json:"cursor"`
+	Epoch      string             `json:"epoch,omitempty"`
+	Reset      bool               `json:"reset,omitempty"`
 	ServerTime string             `json:"server_time"`
 	Todos      any                `json:"todos"`
 	Notes      []NoteSyncItem     `json:"notes"`
@@ -113,9 +115,10 @@ type OpResult struct {
 
 // NoteSavePayload is the payload for a note.save push operation.
 type NoteSavePayload struct {
-	Path    string  `json:"path,omitempty"`
-	Text    *string `json:"text,omitempty"`
-	Content *string `json:"content,omitempty"`
+	Path       string  `json:"path,omitempty"`
+	Text       *string `json:"text,omitempty"`
+	Content    *string `json:"content,omitempty"`
+	ContentRev string  `json:"content_rev,omitempty"`
 }
 
 // ParseTS parses an RFC3339Nano timestamp or an HLC string of the form "<RFC3339Nano>-<suffix>".
