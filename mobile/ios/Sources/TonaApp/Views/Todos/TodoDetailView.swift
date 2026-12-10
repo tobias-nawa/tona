@@ -64,7 +64,7 @@ public struct TodoDetailView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     TextField(appState.t("todos.titlePlaceholder"), text: $item.title, axis: .vertical)
-                        .font(.system(size: 20, weight: .semibold))
+                        .font(TonaFont.title3())
                         .foregroundStyle(palette.ink)
                         .onSubmit { saveTitle() }
                         .accessibilityIdentifier("todo.detail.title")
@@ -84,7 +84,7 @@ public struct TodoDetailView: View {
                         }
                     } label: {
                         Label(appState.t("todos.delete"), systemImage: "trash")
-                            .font(.system(size: 14, weight: .medium))
+                            .font(TonaFont.subheadline(weight: .medium))
                             .foregroundStyle(palette.danger)
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     }
@@ -113,7 +113,7 @@ public struct TodoDetailView: View {
                         }
                     }
                 }
-                .font(.system(size: 14, weight: .medium))
+                .font(TonaFont.subheadline(weight: .medium))
                 .foregroundStyle(palette.accent)
                 .accessibilityIdentifier("todo.detail.doneButton")
             }
@@ -145,10 +145,10 @@ public struct TodoDetailView: View {
                     }
                 } label: {
                     Label("\(appState.t("todos.due")): \(dueDisplay)", systemImage: "calendar")
-                        .font(.system(size: 13, weight: .medium))
+                        .font(TonaFont.footnote(weight: .medium))
                         .foregroundStyle(palette.inkSoft)
                         .padding(.horizontal, 10)
-                        .frame(height: 32)
+                        .frame(minHeight: 32)
                         .background(palette.surface)
                         .clipShape(RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous))
                 }
@@ -164,10 +164,10 @@ public struct TodoDetailView: View {
                     }
                 } label: {
                     Label(currentListLabel, systemImage: "folder")
-                        .font(.system(size: 13, weight: .medium))
+                        .font(TonaFont.footnote(weight: .medium))
                         .foregroundStyle(palette.inkSoft)
                         .padding(.horizontal, 10)
-                        .frame(height: 32)
+                        .frame(minHeight: 32)
                         .background(palette.surface)
                         .clipShape(RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous))
                 }
@@ -179,7 +179,7 @@ public struct TodoDetailView: View {
     private func sourceBlock(label: String, palette: TonaPalette) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(appState.t("todos.source"))
-                .font(.system(size: 11.5, weight: .semibold))
+                .font(TonaFont.caption2(weight: .semibold))
                 .foregroundStyle(palette.muted)
             Button {
                 if item.sourceKind == "note", let ref = item.sourceRef {
@@ -189,7 +189,7 @@ public struct TodoDetailView: View {
                 }
             } label: {
                 Label(label, systemImage: item.sourceKind == "note" ? "doc.text" : "doc")
-                    .font(.system(size: 13.5, weight: .medium))
+                    .font(TonaFont.subheadline(weight: .medium))
                     .foregroundStyle(palette.accent)
             }
             .buttonStyle(.plain)
@@ -205,44 +205,48 @@ public struct TodoDetailView: View {
             HStack {
                 Text(appState.t("todos.steps"))
                 Spacer()
-                Text("\(item.subtasks.count)").font(.system(size: 12, design: .monospaced))
+                Text("\(item.subtasks.count)").font(TonaFont.mono(.caption))
             }
-            .font(.system(size: 12, weight: .semibold))
+            .font(TonaFont.caption(weight: .semibold))
             .foregroundStyle(palette.muted)
 
             ForEach(Array(item.subtasks.enumerated()), id: \.offset) { idx, step in
-                HStack(spacing: 10) {
+                HStack(spacing: 6) {
                     Button {
                         item.subtasks[idx].done.toggle()
                         saveSubtasks()
                     } label: {
                         Image(systemName: step.done ? "checkmark.square.fill" : "square")
-                            .font(.system(size: 18))
+                            .font(TonaFont.title3(weight: .regular))
                             .foregroundStyle(step.done ? palette.inkSoft : palette.lineStrong)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(step.text)
+                    .accessibilityValue(step.done ? appState.t("common.done") : appState.t("common.open"))
 
                     Text(step.text)
-                        .font(.system(size: 14))
+                        .font(TonaFont.subheadline())
                         .foregroundStyle(step.done ? palette.muted : palette.inkBody)
                         .strikethrough(step.done)
                     Spacer()
                 }
-                .padding(.vertical, 6)
+                .padding(.vertical, 2)
                 Divider().overlay(palette.lineSubtle)
             }
 
             HStack(spacing: 8) {
                 Image(systemName: "plus")
-                    .font(.system(size: 13))
+                    .font(TonaFont.footnote())
                     .foregroundStyle(palette.muted)
                 TextField(appState.t("todos.addStep"), text: $newStepText)
-                    .font(.system(size: 15))
+                    .font(TonaFont.callout())
                     .foregroundStyle(palette.ink)
                     .onSubmit { appendStep() }
             }
             .padding(.horizontal, 12)
-            .frame(height: 44)
+            .frame(minHeight: 44)
             .background(palette.subpane)
             .overlay(
                 RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous)
@@ -263,19 +267,24 @@ public struct TodoDetailView: View {
             }
             HStack(spacing: 8) {
                 TextField(appState.t("todos.askPlaceholder"), text: $askText)
-                    .font(.system(size: 16))
+                    .font(TonaFont.body())
                     .foregroundStyle(palette.ink)
                     .disabled(!online)
                     .onSubmit { sendAsk() }
                 Button(action: sendAsk) {
                     Image(systemName: "arrow.up")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(TonaFont.subheadline(weight: .semibold))
                         .foregroundStyle(palette.ctaInk)
                         .frame(width: 34, height: 34)
                         .background(online ? palette.cta : palette.muted.opacity(0.45))
                         .clipShape(RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous))
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .disabled(!online || askText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .accessibilityLabel(appState.t("common.send"))
+                .accessibilityIdentifier("todo.detail.sendButton")
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)

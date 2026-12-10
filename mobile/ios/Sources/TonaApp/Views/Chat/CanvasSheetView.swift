@@ -22,13 +22,13 @@ public struct CanvasSheetView: View {
             HStack(alignment: .firstTextBaseline) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(appState.t("canvas.title"))
-                        .font(.system(size: 18, weight: .semibold))
+                        .font(TonaFont.title3())
                         .foregroundStyle(palette.ink)
                     let countText = chatVM.widgets.count == 1
                         ? appState.t("canvas.widgetOne")
                         : appState.tf("canvas.widgetMany", count: chatVM.widgets.count)
                     Text(countText)
-                        .font(.system(size: 12.5))
+                        .font(TonaFont.footnote())
                         .foregroundStyle(palette.muted)
                 }
                 Spacer()
@@ -36,7 +36,7 @@ public struct CanvasSheetView: View {
                     chatVM.isCanvasOpen = false
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 15, weight: .medium))
+                        .font(TonaFont.callout(weight: .medium))
                         .foregroundStyle(palette.inkSoft)
                         .frame(width: 44, height: 44)
                 }
@@ -50,7 +50,7 @@ public struct CanvasSheetView: View {
             ScrollView {
                 if chatVM.widgets.isEmpty {
                     Text(appState.t("canvas.empty"))
-                        .font(.system(size: 13.5))
+                        .font(TonaFont.subheadline())
                         .foregroundStyle(palette.muted)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 24)
@@ -107,12 +107,12 @@ private struct ChartWidgetCard: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
                 Text(widget.title)
-                    .font(.system(size: 14.5, weight: .semibold))
+                    .font(TonaFont.callout(weight: .semibold))
                     .foregroundStyle(palette.ink)
                 Spacer()
                 if let unit = chart?.spec.unit, !unit.isEmpty {
                     Text(unit)
-                        .font(.system(size: 12, design: .monospaced))
+                        .font(TonaFont.mono(.caption))
                         .foregroundStyle(palette.muted)
                 }
             }
@@ -133,12 +133,12 @@ private struct ChartWidgetCard: View {
                         VStack(spacing: 2) {
                             if idx < values.count {
                                 Text(formatPoint(values[idx]))
-                                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                    .font(TonaFont.mono(.caption2, weight: .medium))
                                     .foregroundStyle(palette.inkSoft)
                                     .lineLimit(1)
                             }
                             Text(label)
-                                .font(.system(size: 11.5))
+                                .font(TonaFont.caption2())
                                 .foregroundStyle(palette.muted)
                                 .lineLimit(1)
                         }
@@ -245,35 +245,35 @@ private struct CalculatorWidgetCard: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(widget.title)
-                    .font(.system(size: 14.5, weight: .semibold))
+                    .font(TonaFont.callout(weight: .semibold))
                     .foregroundStyle(palette.ink)
                 Spacer()
                 Button(appState.t("common.copy")) {
                     onCopy(liveResult)
                 }
-                .font(.system(size: 12, weight: .medium))
+                .font(TonaFont.caption(weight: .medium))
                 .foregroundStyle(palette.inkSoft)
             }
 
             HStack {
                 TextField(appState.t("canvas.calcPlaceholder"), text: $expr)
-                    .font(.system(size: 16, design: .monospaced))
+                    .font(TonaFont.mono(.body))
                     .foregroundStyle(palette.ink)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .onSubmit { onCommit(expr) }
             }
             .padding(.horizontal, 10)
-            .frame(height: 42)
+            .frame(minHeight: 42)
             .background(palette.surface)
             .clipShape(RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous))
 
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("=")
-                    .font(.system(size: 18, design: .monospaced))
+                    .font(TonaFont.mono(.title3))
                     .foregroundStyle(palette.neutralCue)
                 Text(liveResult)
-                    .font(.system(size: 20, weight: .semibold, design: .monospaced))
+                    .font(TonaFont.mono(.title3, weight: .semibold))
                     .foregroundStyle(palette.ink)
             }
 
@@ -286,11 +286,11 @@ private struct CalculatorWidgetCard: View {
                         } label: {
                             HStack {
                                 Text(row.expression)
-                                    .font(.system(size: 12.5, design: .monospaced))
+                                    .font(TonaFont.mono(.footnote))
                                     .foregroundStyle(palette.muted)
                                 Spacer()
                                 Text("= \(row.result)")
-                                    .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
+                                    .font(TonaFont.mono(.footnote, weight: .semibold))
                                     .foregroundStyle(palette.inkSoft)
                             }
                             .frame(minHeight: 32)
@@ -321,12 +321,12 @@ private struct KeyPointsWidgetCard: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
                 Text(widget.title)
-                    .font(.system(size: 14.5, weight: .semibold))
+                    .font(TonaFont.callout(weight: .semibold))
                     .foregroundStyle(palette.ink)
                 Spacer()
                 if let caption = widget.content.caption, !caption.isEmpty {
                     Text(caption)
-                        .font(.system(size: 12, design: .monospaced))
+                        .font(TonaFont.mono(.caption))
                         .foregroundStyle(palette.muted)
                 }
             }
@@ -336,16 +336,16 @@ private struct KeyPointsWidgetCard: View {
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
                         if let label = pt.label, let val = pt.value {
                             Text(label)
-                                .font(.system(size: 13.5))
+                                .font(TonaFont.subheadline())
                                 .foregroundStyle(palette.muted)
                             Spacer()
                             Text(val)
-                                .font(.system(size: 13.5, weight: .medium))
+                                .font(TonaFont.subheadline(weight: .medium))
                                 .foregroundStyle(palette.ink)
                                 .multilineTextAlignment(.trailing)
                         } else {
                             Text(pt.text)
-                                .font(.system(size: 13.5))
+                                .font(TonaFont.subheadline())
                                 .foregroundStyle(palette.inkBody)
                             Spacer()
                         }
@@ -370,11 +370,11 @@ private struct GenericTextWidgetCard: View {
         let palette = TonaPalette.forScheme(scheme)
         VStack(alignment: .leading, spacing: 10) {
             Text(widget.title)
-                .font(.system(size: 14.5, weight: .semibold))
+                .font(TonaFont.callout(weight: .semibold))
                 .foregroundStyle(palette.ink)
             if let text = widget.content.text, !text.isEmpty {
                 Text(text)
-                    .font(.system(size: 14))
+                    .font(TonaFont.subheadline())
                     .foregroundStyle(palette.inkBody)
             }
         }

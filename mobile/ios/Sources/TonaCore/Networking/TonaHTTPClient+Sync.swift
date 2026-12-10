@@ -12,11 +12,15 @@ extension TonaHTTPClient: SyncTransportProtocol {
         return try await sendJSON(req)
     }
 
-    public func pullSyncDelta(since cursor: Int64) async throws -> SyncPullResponse {
+    public func pullSyncDelta(since cursor: Int64, epoch: String?) async throws -> SyncPullResponse {
+        var queryItems = [URLQueryItem(name: "since", value: String(max(0, cursor)))]
+        if let epoch, !epoch.isEmpty {
+            queryItems.append(URLQueryItem(name: "epoch", value: epoch))
+        }
         let req = makeRequest(
             path: "/api/sync",
             method: "GET",
-            queryItems: [URLQueryItem(name: "since", value: String(max(0, cursor)))]
+            queryItems: queryItems
         )
         return try await sendJSON(req)
     }

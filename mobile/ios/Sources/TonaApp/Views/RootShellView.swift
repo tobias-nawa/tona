@@ -142,7 +142,7 @@ public struct RootShellView: View {
                                 let isCurrent = appState.selectedTab == .chat && chatVM.activeChat?.id == chat.id
                                 Text(chat.title)
                                     .lineLimit(1)
-                                    .font(.system(size: 14, weight: isCurrent ? .semibold : .regular))
+                                    .font(TonaFont.subheadline(weight: isCurrent ? .semibold : .regular))
                                     .foregroundStyle(isCurrent ? palette.accent : palette.inkBody)
                             }
                             .accessibilityIdentifier("chat.thread.\(chat.id)")
@@ -209,7 +209,7 @@ public struct RootShellView: View {
         } label: {
             let active = appState.selectedTab == tab
             Label(title, systemImage: icon)
-                .font(.system(size: 14, weight: active ? .semibold : .regular))
+                .font(TonaFont.subheadline(weight: active ? .semibold : .regular))
                 .foregroundStyle(active ? palette.accent : palette.ink)
         }
         .accessibilityIdentifier("tab.\(tab.rawValue)")
@@ -219,7 +219,7 @@ public struct RootShellView: View {
         VStack(spacing: 20) {
             TonaAppIconTile(size: 64)
             Text(appState.t("lock.title"))
-                .font(.system(size: 20, weight: .semibold))
+                .font(TonaFont.title3())
                 .foregroundStyle(palette.ink)
             Button(appState.biometricUnlockLabel) {
                 Task {

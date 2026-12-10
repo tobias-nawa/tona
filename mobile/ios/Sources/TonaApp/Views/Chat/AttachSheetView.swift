@@ -24,7 +24,7 @@ public struct AttachSheetView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(appState.t("attach.title"))
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(TonaFont.headline())
                     .foregroundStyle(palette.ink)
                 Spacer()
                 if isLoadingPhoto {
@@ -33,7 +33,7 @@ public struct AttachSheetView: View {
                         .padding(.trailing, 8)
                 }
                 Button(appState.t("common.close")) { dismiss() }
-                    .font(.system(size: 13.5, weight: .medium))
+                    .font(TonaFont.subheadline(weight: .medium))
                     .foregroundStyle(palette.muted)
                     .disabled(isLoadingPhoto)
             }
@@ -144,11 +144,11 @@ public struct AttachSheetView: View {
     private func rowContent(title: String, icon: String, palette: TonaPalette) -> some View {
         HStack {
             Text(title)
-                .font(.system(size: 14.5))
+                .font(TonaFont.callout())
                 .foregroundStyle(palette.inkBody)
             Spacer()
             Image(systemName: icon)
-                .font(.system(size: 16))
+                .font(TonaFont.body())
                 .foregroundStyle(palette.inkSoft)
         }
         .frame(minHeight: 44)

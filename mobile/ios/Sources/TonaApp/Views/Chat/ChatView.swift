@@ -139,7 +139,7 @@ public struct ChatView: View {
                     chatVM.isDrawerOpen.toggle()
                 } label: {
                     Image(systemName: "line.3.horizontal")
-                        .font(.system(size: 17, weight: .medium))
+                        .font(TonaFont.body(weight: .medium))
                         .foregroundStyle(palette.inkSoft)
                         .frame(width: 44, height: 44)
                 }
@@ -163,15 +163,15 @@ public struct ChatView: View {
             } label: {
                 HStack(spacing: 6) {
                     Text(chatVM.activeModelName)
-                        .font(.system(size: 14.5, weight: .semibold))
+                        .font(TonaFont.callout(weight: .semibold))
                         .foregroundStyle(palette.ink)
                         .lineLimit(1)
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(TonaFont.caption2(weight: .semibold))
                         .foregroundStyle(palette.muted)
                 }
                 .padding(.horizontal, 6)
-                .frame(height: 36)
+                .frame(minHeight: 36)
             }
             .disabled(!appState.isHostReachable)
 
@@ -183,10 +183,10 @@ public struct ChatView: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "square.grid.2x2")
-                        .font(.system(size: 15))
+                        .font(TonaFont.callout())
                     if !chatVM.widgets.isEmpty {
                         Text("\(chatVM.widgets.count)")
-                            .font(.system(size: 12, weight: .medium, design: .monospaced))
+                            .font(TonaFont.mono(.caption, weight: .medium))
                             .foregroundStyle(palette.muted)
                     }
                 }
@@ -267,20 +267,22 @@ public struct ChatView: View {
                 .padding(.top, 8)
             }
 
-            HStack(spacing: 6) {
+            HStack(spacing: 4) {
                 Button {
                     showAttachSheet = true
                 } label: {
                     Image(systemName: "plus")
-                        .font(.system(size: 16, weight: .medium))
+                        .font(TonaFont.body(weight: .medium))
                         .foregroundStyle(palette.inkSoft)
-                        .frame(width: 34, height: 34)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel(appState.t("attach.title"))
 
                 TextField(appState.t("chat.placeholder"), text: $draftText, axis: .vertical)
                     .lineLimit(1...4)
-                    .font(.system(size: 16))
+                    .font(TonaFont.body())
                     .foregroundStyle(palette.ink)
                     .focused($composerFocused)
                     .disabled(!online)
@@ -291,21 +293,26 @@ public struct ChatView: View {
                     showVoiceSheet = true
                 } label: {
                     Image(systemName: "mic")
-                        .font(.system(size: 16, weight: .medium))
+                        .font(TonaFont.body(weight: .medium))
                         .foregroundStyle(online ? palette.inkSoft : palette.faint)
-                        .frame(width: 34, height: 34)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .disabled(!online)
                 .accessibilityLabel(appState.t("voice.listening"))
 
                 Button(action: sendDraft) {
                     Image(systemName: "arrow.up")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(TonaFont.subheadline(weight: .semibold))
                         .foregroundStyle(canSend ? palette.ctaInk : palette.faint)
                         .frame(width: 34, height: 34)
                         .background(canSend ? palette.cta : palette.surface)
                         .clipShape(RoundedRectangle(cornerRadius: TonaRadius.sm, style: .continuous))
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .disabled(!canSend)
                 .accessibilityLabel(appState.t("common.send"))
                 .accessibilityIdentifier("chat.sendButton")

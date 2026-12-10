@@ -38,7 +38,7 @@ public struct OfflineStatusBanner: View {
             statusIcon(palette: palette)
 
             Text(statusText)
-                .font(.system(size: 12.5, weight: .medium))
+                .font(TonaFont.footnote(weight: .medium))
                 .foregroundStyle(palette.inkSoft)
                 .lineLimit(1)
                 .accessibilityIdentifier("offline.banner.status")
@@ -47,7 +47,7 @@ public struct OfflineStatusBanner: View {
 
             if snapshot.isOnline && snapshot.syncState != .syncing {
                 Button(actionTitle, action: onSyncNow)
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(TonaFont.footnote(weight: .semibold))
                     .foregroundStyle(palette.accent)
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("offline.banner.syncNow")
@@ -73,15 +73,15 @@ public struct OfflineStatusBanner: View {
                 .scaleEffect(0.75)
         case .offline:
             Image(systemName: "wifi.slash")
-                .font(.system(size: 12, weight: .semibold))
+                .font(TonaFont.caption(weight: .semibold))
                 .foregroundStyle(palette.inkSoft)
         case .error:
             Image(systemName: "exclamationmark.triangle")
-                .font(.system(size: 12, weight: .semibold))
+                .font(TonaFont.caption(weight: .semibold))
                 .foregroundStyle(palette.danger)
         case .synced:
             Image(systemName: "arrow.triangle.2.circlepath")
-                .font(.system(size: 12, weight: .semibold))
+                .font(TonaFont.caption(weight: .semibold))
                 .foregroundStyle(palette.accent)
         }
     }
@@ -140,10 +140,10 @@ public struct HostOnlyNoticeBanner: View {
         let palette = TonaPalette.forScheme(scheme)
         HStack(spacing: 8) {
             Image(systemName: "wifi.slash")
-                .font(.system(size: 12.5, weight: .medium))
+                .font(TonaFont.footnote(weight: .medium))
                 .foregroundStyle(palette.muted)
             Text(message)
-                .font(.system(size: 12.5))
+                .font(TonaFont.footnote())
                 .foregroundStyle(palette.inkSoft)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
@@ -185,23 +185,23 @@ public struct NoteConflictBanner: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: "doc.on.doc")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(TonaFont.footnote(weight: .semibold))
                     .foregroundStyle(palette.accent)
                 Text(appState.t("notes.conflictTitle"))
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .font(TonaFont.subheadline(weight: .semibold))
                     .foregroundStyle(palette.ink)
                 Spacer()
             }
             Text(appState.t("notes.conflictBody", args: ["path": notice.conflictCopyPath]))
-                .font(.system(size: 12.5))
+                .font(TonaFont.footnote())
                 .foregroundStyle(palette.inkSoft)
             HStack(spacing: 12) {
                 Button(appState.t("notes.openConflictCopy"), action: onOpenCopy)
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(TonaFont.footnote(weight: .semibold))
                     .foregroundStyle(palette.accent)
                     .buttonStyle(.plain)
                 Button(appState.t("common.dismiss"), action: onDismiss)
-                    .font(.system(size: 12.5, weight: .medium))
+                    .font(TonaFont.footnote(weight: .medium))
                     .foregroundStyle(palette.muted)
                     .buttonStyle(.plain)
             }
@@ -236,16 +236,16 @@ public struct CompatibilityStatusBanner: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: iconName)
-                    .font(.system(size: 12.5, weight: .medium))
+                    .font(TonaFont.footnote(weight: .medium))
                     .foregroundStyle(isBlocking ? palette.danger : palette.muted)
                 Text(messageText)
-                    .font(.system(size: 12.5))
+                    .font(TonaFont.footnote())
                     .foregroundStyle(palette.inkSoft)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 6)
                 if !isBlocking, let onDismiss {
                     Button(appState.t("common.dismiss"), action: onDismiss)
-                        .font(.system(size: 12, weight: .medium))
+                        .font(TonaFont.caption(weight: .medium))
                         .foregroundStyle(palette.muted)
                         .buttonStyle(.plain)
                 }

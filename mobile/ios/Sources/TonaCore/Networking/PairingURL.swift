@@ -138,6 +138,24 @@ public enum PairingPolicy: Sendable {
         try sessionStore.save(candidate)
         return candidate
     }
+
+    /// Returns true when pairing must wipe cached offline state and outbox operations.
+    /// Keeps the existing store only when re-authenticating against the same normalized host origin.
+    public static func shouldResetOfflineStore(
+        wasDemoMode: Bool,
+        previousBaseURL: URL?,
+        newBaseURL: URL
+    ) -> Bool {
+        if wasDemoMode {
+            return true
+        }
+        guard let previousBaseURL else {
+            return true
+        }
+        let prevOrigin = PairingURLParser.originString(for: previousBaseURL).lowercased()
+        let nextOrigin = PairingURLParser.originString(for: newBaseURL).lowercased()
+        return prevOrigin != nextOrigin
+    }
 }
 
 public enum PairingURLParser: Sendable {

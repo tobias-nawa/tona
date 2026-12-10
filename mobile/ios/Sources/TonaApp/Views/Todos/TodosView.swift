@@ -34,10 +34,10 @@ public struct TodosView: View {
 
                     HStack(spacing: 8) {
                         Image(systemName: "plus")
-                            .font(.system(size: 14))
+                            .font(TonaFont.subheadline())
                             .foregroundStyle(palette.muted)
                         TextField(appState.t("todos.addPlaceholder"), text: $quickAddText)
-                            .font(.system(size: 16))
+                            .font(TonaFont.body())
                             .foregroundStyle(palette.ink)
                             .focused($quickAddFocused)
                             .onSubmit { submitQuickAdd() }
@@ -46,7 +46,7 @@ public struct TodosView: View {
                             Button(appState.t("todos.addButton")) {
                                 submitQuickAdd()
                             }
-                            .font(.system(size: 13.5, weight: .semibold))
+                            .font(TonaFont.subheadline(weight: .semibold))
                             .foregroundStyle(palette.accent)
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("todos.addButton")
@@ -93,7 +93,7 @@ public struct TodosView: View {
                             isReordering.toggle()
                         }
                     }
-                    .font(.system(size: 13.5, weight: .medium))
+                    .font(TonaFont.subheadline(weight: .medium))
                     .foregroundStyle(palette.accent)
                     .accessibilityIdentifier("todos.reorderToggle")
                 }
@@ -150,9 +150,9 @@ public struct TodosView: View {
             Text(title)
             Spacer()
             Text("\(count)")
-                .font(.system(size: 12, design: .monospaced))
+                .font(TonaFont.mono(.caption))
         }
-        .font(.system(size: 12, weight: .semibold))
+        .font(TonaFont.caption(weight: .semibold))
         .foregroundStyle(palette.muted)
         .padding(.top, 16)
         .padding(.bottom, 6)
@@ -166,7 +166,7 @@ public struct TodosView: View {
         palette: TonaPalette
     ) -> some View {
         VStack(spacing: 0) {
-            HStack(alignment: .top, spacing: 10) {
+            HStack(alignment: .top, spacing: 6) {
                 // Completed checkboxes use calm neutral inkSoft, never cta.
                 Button {
                     Task { await workspaceVM.toggleTodo(item) }
@@ -181,16 +181,17 @@ public struct TodosView: View {
                             .frame(width: 20, height: 20)
                         if item.done {
                             Image(systemName: "checkmark")
-                                .font(.system(size: 11, weight: .bold))
+                                .font(TonaFont.caption2(weight: .bold))
                                 .foregroundStyle(palette.sheet)
                         }
                     }
-                    .frame(width: 32, height: 32)
+                    .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("todo.checkbox.\(item.id)")
-                .accessibilityValue(item.done ? "done" : "open")
+                .accessibilityLabel(item.title)
+                .accessibilityValue(item.done ? appState.t("common.done") : appState.t("common.open"))
 
                 NavigationLink {
                     TodoDetailView(item: item)
@@ -198,7 +199,7 @@ public struct TodosView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(item.title)
-                                .font(.system(size: 14.5, weight: .medium))
+                                .font(TonaFont.callout(weight: .medium))
                                 .foregroundStyle(item.done ? palette.muted : palette.ink)
                                 .strikethrough(item.done)
                                 .multilineTextAlignment(.leading)
@@ -208,11 +209,11 @@ public struct TodosView: View {
                         Spacer(minLength: 8)
                         if !isReordering {
                             Image(systemName: "chevron.right")
-                                .font(.system(size: 12, weight: .semibold))
+                                .font(TonaFont.caption(weight: .semibold))
                                 .foregroundStyle(palette.faint)
                         }
                     }
-                    .padding(.top, 4)
+                    .padding(.vertical, 10)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -221,7 +222,7 @@ public struct TodosView: View {
                     reorderControls(item: item, index: index, siblings: siblings, palette: palette)
                 }
             }
-            .padding(.vertical, 8)
+            .padding(.vertical, 2)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("todo.row.\(item.id)")
             Divider().overlay(palette.lineSubtle)
@@ -234,16 +235,18 @@ public struct TodosView: View {
         siblings: [TodoItem],
         palette: TonaPalette
     ) -> some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 0) {
             Button {
                 Task { await workspaceVM.moveTodo(in: siblings, fromIndex: index, toIndex: index - 1) }
             } label: {
                 Image(systemName: "arrow.up")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(TonaFont.caption(weight: .semibold))
                     .foregroundStyle(index > 0 ? palette.accent : palette.faint)
                     .frame(width: 28, height: 28)
                     .background(palette.surface)
                     .clipShape(RoundedRectangle(cornerRadius: TonaRadius.xs, style: .continuous))
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(index == 0)
@@ -254,11 +257,13 @@ public struct TodosView: View {
                 Task { await workspaceVM.moveTodo(in: siblings, fromIndex: index, toIndex: index + 1) }
             } label: {
                 Image(systemName: "arrow.down")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(TonaFont.caption(weight: .semibold))
                     .foregroundStyle(index + 1 < siblings.count ? palette.accent : palette.faint)
                     .frame(width: 28, height: 28)
                     .background(palette.surface)
                     .clipShape(RoundedRectangle(cornerRadius: TonaRadius.xs, style: .continuous))
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(index + 1 >= siblings.count)
@@ -288,7 +293,7 @@ public struct TodosView: View {
                         .lineLimit(1)
                 }
             }
-            .font(.system(size: 12))
+            .font(TonaFont.caption())
         }
     }
 

@@ -24,11 +24,11 @@ public struct SettingsView: View {
                     } label: {
                         HStack {
                             Text(appState.t("settings.switchServer"))
-                                .font(.system(size: 14.5, weight: .medium))
+                                .font(TonaFont.callout(weight: .medium))
                                 .foregroundStyle(palette.accent)
                             Spacer()
                             Image(systemName: "chevron.right")
-                                .font(.system(size: 12, weight: .semibold))
+                                .font(TonaFont.caption(weight: .semibold))
                                 .foregroundStyle(palette.faint)
                         }
                         .frame(minHeight: 52)
@@ -49,7 +49,7 @@ public struct SettingsView: View {
                     } label: {
                         HStack {
                             Text(appState.t("settings.signOut"))
-                                .font(.system(size: 14.5, weight: .medium))
+                                .font(TonaFont.callout(weight: .medium))
                                 .foregroundStyle(palette.danger)
                             Spacer()
                         }
@@ -65,7 +65,7 @@ public struct SettingsView: View {
                         } label: {
                             HStack {
                                 Text(appState.t("settings.revokeAll"))
-                                    .font(.system(size: 14.5, weight: .medium))
+                                    .font(TonaFont.callout(weight: .medium))
                                     .foregroundStyle(palette.danger)
                                 Spacer()
                             }
@@ -80,7 +80,7 @@ public struct SettingsView: View {
 
                     HStack {
                         Text(appState.t("settings.language"))
-                            .font(.system(size: 14.5, weight: .medium))
+                            .font(TonaFont.callout(weight: .medium))
                             .foregroundStyle(palette.ink)
                         Spacer()
                         TonaSegmentedControl(
@@ -96,7 +96,7 @@ public struct SettingsView: View {
 
                     HStack {
                         Text(appState.t("settings.appearance"))
-                            .font(.system(size: 14.5, weight: .medium))
+                            .font(TonaFont.callout(weight: .medium))
                             .foregroundStyle(palette.ink)
                         Spacer()
                         TonaSegmentedControl(
@@ -119,11 +119,11 @@ public struct SettingsView: View {
                         Link(destination: privacyURL) {
                             HStack {
                                 Text(appState.t("settings.privacyPolicy"))
-                                    .font(.system(size: 14.5, weight: .medium))
+                                    .font(TonaFont.callout(weight: .medium))
                                     .foregroundStyle(palette.ink)
                                 Spacer()
                                 Image(systemName: "arrow.up.right")
-                                    .font(.system(size: 12, weight: .semibold))
+                                    .font(TonaFont.caption(weight: .semibold))
                                     .foregroundStyle(palette.faint)
                             }
                             .frame(minHeight: 52)
@@ -134,7 +134,7 @@ public struct SettingsView: View {
                     }
 
                     Text(appState.t("settings.footerVersion", args: ["version": appVersionDisplay]))
-                        .font(.system(size: 12, design: .monospaced))
+                        .font(TonaFont.mono(.caption))
                         .foregroundStyle(palette.faint)
                         .frame(maxWidth: .infinity)
                         .padding(.top, 28)
@@ -159,10 +159,10 @@ public struct SettingsView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(appState.t("sync.offlineMode"))
-                        .font(.system(size: 14.5, weight: .medium))
+                        .font(TonaFont.callout(weight: .medium))
                         .foregroundStyle(palette.ink)
                     Text(appState.t("sync.offlineModeHint"))
-                        .font(.system(size: 12))
+                        .font(TonaFont.caption())
                         .foregroundStyle(palette.muted)
                 }
                 Spacer()
@@ -183,18 +183,18 @@ public struct SettingsView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(syncStatusSummary)
-                        .font(.system(size: 14, weight: .medium))
+                        .font(TonaFont.subheadline(weight: .medium))
                         .foregroundStyle(palette.ink)
                         .accessibilityIdentifier("settings.syncStatusLabel")
                     Text(lastSyncSummary)
-                        .font(.system(size: 12, design: .monospaced))
+                        .font(TonaFont.mono(.caption))
                         .foregroundStyle(palette.muted)
                 }
                 Spacer()
                 Button(appState.t("sync.syncNow")) {
                     Task { await appState.syncNow() }
                 }
-                .font(.system(size: 13.5, weight: .semibold))
+                .font(TonaFont.subheadline(weight: .semibold))
                 .foregroundStyle(appState.isHostReachable ? palette.accent : palette.faint)
                 .buttonStyle(.plain)
                 .disabled(!appState.isHostReachable || appState.syncSnapshot.syncState == .syncing)
@@ -234,11 +234,11 @@ public struct SettingsView: View {
         return HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(lockLabel)
-                    .font(.system(size: 14.5, weight: .medium))
+                    .font(TonaFont.callout(weight: .medium))
                     .foregroundStyle(canAuth ? palette.ink : palette.muted)
                 if !canAuth {
                     Text(appState.t("settings.biometricsUnavailable"))
-                        .font(.system(size: 12))
+                        .font(TonaFont.caption())
                         .foregroundStyle(palette.muted)
                 }
             }
@@ -285,7 +285,7 @@ public struct SettingsView: View {
 
     private func sectionTitle(_ title: String, palette: TonaPalette) -> some View {
         Text(title)
-            .font(.system(size: 12, weight: .semibold))
+            .font(TonaFont.caption(weight: .semibold))
             .foregroundStyle(palette.muted)
             .padding(.top, 18)
             .padding(.bottom, 6)
@@ -301,10 +301,10 @@ public struct SettingsView: View {
         }
         return VStack(alignment: .leading, spacing: 3) {
             Text(ep.name)
-                .font(.system(size: 14.5, weight: .medium))
+                .font(TonaFont.callout(weight: .medium))
                 .foregroundStyle(palette.ink)
             Text(ep.transport == .demo ? appState.t(statusKey) : "\(ep.hostDisplay) \u{00B7} \(appState.t(statusKey))")
-                .font(.system(size: 12, design: .monospaced))
+                .font(TonaFont.mono(.caption))
                 .foregroundStyle(palette.muted)
             if !appState.isDemoMode {
                 if let info = appState.serverDevicesInfo, info.apiVersion > 0 {
@@ -313,11 +313,11 @@ public struct SettingsView: View {
                         ? " \u{00B7} \(appState.t("compat.persistentDevice"))"
                         : ""
                     Text("\(apiLabel)\(suffix)")
-                        .font(.system(size: 11.5))
+                        .font(TonaFont.caption2())
                         .foregroundStyle(palette.muted)
                 } else if appState.hasPersistentDeviceToken {
                     Text(appState.t("compat.persistentDevice"))
-                        .font(.system(size: 11.5))
+                        .font(TonaFont.caption2())
                         .foregroundStyle(palette.muted)
                 }
             }

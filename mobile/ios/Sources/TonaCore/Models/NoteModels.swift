@@ -53,12 +53,19 @@ public struct NotePage: Codable, Equatable, Hashable, Identifiable, Sendable {
     public let name: String
     public var text: String
     public var rev: String
+    public var syncRev: Int64?
 
-    public init(path: String, name: String, text: String, rev: String = "1") {
+    enum CodingKeys: String, CodingKey {
+        case path, name, text, rev
+        case syncRev = "sync_rev"
+    }
+
+    public init(path: String, name: String, text: String, rev: String = "1", syncRev: Int64? = nil) {
         self.path = path
         self.name = name
         self.text = text
         self.rev = rev
+        self.syncRev = syncRev
     }
 }
 

@@ -223,14 +223,26 @@ public final class WorkspaceViewModel: ObservableObject {
         guard isOnline else { return await offlineStore.cachedNotePage(path: path) }
         if let remote = try? await client.getNotePage(path: path) {
             try? await offlineStore.cacheNotePage(remote)
-            return remote
+            return await offlineStore.cachedNotePage(path: path) ?? remote
         }
         return await offlineStore.cachedNotePage(path: path)
     }
 
-    public func saveNotePage(path: String, name: String, text: String, rev: String) async -> NotePage? {
+    public func saveNotePage(
+        path: String,
+        name: String,
+        text: String,
+        rev: String,
+        syncRev: Int64? = nil
+    ) async -> NotePage? {
         do {
-            let saved = try await syncEngine.saveNote(path: path, name: name, text: text, baseRev: rev)
+            let saved = try await syncEngine.saveNote(
+                path: path,
+                name: name,
+                text: text,
+                baseRev: rev,
+                syncRev: syncRev
+            )
             await loadNotes()
             return saved
         } catch {

@@ -18,10 +18,10 @@ public struct DocumentScannerView: View {
         } else {
             VStack(spacing: 16) {
                 Image(systemName: "doc.viewfinder")
-                    .font(.system(size: 36))
+                    .font(TonaFont.largeTitle(weight: .regular))
                     .foregroundStyle(TonaPalette.dark.accent)
                 Text(appState.t("docs.scannerUnavailable"))
-                    .font(.system(size: 14))
+                    .font(TonaFont.subheadline())
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 32)
                 Button(appState.t("common.close"), action: onCancel)

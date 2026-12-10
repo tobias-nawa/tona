@@ -8,17 +8,19 @@ public struct ChatMeta: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var title: String
     public let created: Date
     public var updated: Date
+    public var deleted: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case id, title, created, updated
+        case id, title, created, updated, deleted
         case updatedAt = "updated_at"
     }
 
-    public init(id: String, title: String, created: Date = Date(), updated: Date = Date()) {
+    public init(id: String, title: String, created: Date = Date(), updated: Date = Date(), deleted: Bool? = nil) {
         self.id = id
         self.title = title
         self.created = created
         self.updated = updated
+        self.deleted = deleted
     }
 
     public init(from decoder: Decoder) throws {
@@ -30,6 +32,7 @@ public struct ChatMeta: Codable, Equatable, Hashable, Identifiable, Sendable {
             ?? Date()
         self.updated = decodedUpdated
         self.created = (try? container.decodeIfPresent(Date.self, forKey: .created)) ?? decodedUpdated
+        self.deleted = try container.decodeIfPresent(Bool.self, forKey: .deleted)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -38,6 +41,11 @@ public struct ChatMeta: Codable, Equatable, Hashable, Identifiable, Sendable {
         try container.encode(title, forKey: .title)
         try container.encode(created, forKey: .created)
         try container.encode(updated, forKey: .updated)
+        try container.encodeIfPresent(deleted, forKey: .deleted)
+    }
+
+    public var isDeleted: Bool {
+        deleted == true
     }
 }
 

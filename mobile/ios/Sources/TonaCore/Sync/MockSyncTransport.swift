@@ -138,16 +138,23 @@ public actor MockSyncTransport: SyncTransportProtocol {
                 let path = op.payload.path ?? op.entityID
                 let text = op.payload.text ?? ""
                 let name = op.payload.name ?? path
-                let serverRevNum = Int64(notes[path]?.rev ?? "0") ?? 0
-                if let serverNote = notes[path],
+                let serverNote = notes[path]
+                let serverSyncRev = serverNote?.syncRev ?? 0
+                let contentMatchesFallback = op.baseRev == 0
+                    && serverNote != nil
+                    && !(op.payload.contentRev ?? "").isEmpty
+                    && op.payload.contentRev == serverNote?.contentRev
+                if let serverNote,
+                   !contentMatchesFallback,
                    op.baseRev > 0,
-                   serverRevNum != op.baseRev {
+                   serverSyncRev != op.baseRev {
                     let conflictPath = "\(path) (Offline conflict)"
                     let conflictNote = CachedNote(
                         path: conflictPath,
                         name: conflictPath,
                         text: text,
                         rev: "1",
+                        syncRev: 1,
                         updatedAt: Date()
                     )
                     notes[conflictPath] = conflictNote
@@ -157,17 +164,20 @@ public actor MockSyncTransport: SyncTransportProtocol {
                             status: "conflict_copy",
                             entityID: path,
                             rev: serverNote.rev,
+                            noteRev: serverSyncRev,
                             syncRev: cursor,
                             conflictCopy: conflictPath
                         )
                     )
                 } else {
-                    let nextRev = String(serverRevNum + 1)
+                    let nextSyncRev = serverSyncRev + 1
+                    let nextRev = String(nextSyncRev)
                     notes[path] = CachedNote(
                         path: path,
                         name: name,
                         text: text,
                         rev: nextRev,
+                        syncRev: nextSyncRev,
                         updatedAt: Date()
                     )
                     results.append(
@@ -176,6 +186,7 @@ public actor MockSyncTransport: SyncTransportProtocol {
                             status: "applied",
                             entityID: path,
                             rev: nextRev,
+                            noteRev: nextSyncRev,
                             syncRev: cursor
                         )
                     )
@@ -185,7 +196,7 @@ public actor MockSyncTransport: SyncTransportProtocol {
         return SyncPushResponse(cursor: cursor, results: results)
     }
 
-    public func pullSyncDelta(since clientCursor: Int64) async throws -> SyncPullResponse {
+    public func pullSyncDelta(since clientCursor: Int64, epoch: String?) async throws -> SyncPullResponse {
         pullCallCount += 1
         if let err = nextFailError {
             nextFailError = nil
@@ -196,6 +207,8 @@ public actor MockSyncTransport: SyncTransportProtocol {
             : todos.values.filter { ($0.syncRev ?? 0) > clientCursor }
         return SyncPullResponse(
             cursor: cursor,
+            epoch: epoch,
+            reset: false,
             todos: SyncMerge.sortTodos(deltaTodos),
             notes: Array(notes.values),
             documents: documents,

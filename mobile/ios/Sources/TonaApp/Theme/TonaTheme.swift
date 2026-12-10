@@ -112,6 +112,57 @@ public enum TonaSpacing {
     public static let xl: CGFloat = 24
 }
 
+/// Dynamic Type semantic typography helpers backed by iOS text styles.
+public enum TonaFont {
+    public static func largeTitle(weight: Font.Weight = .semibold, design: Font.Design = .default) -> Font {
+        .system(.largeTitle, design: design).weight(weight)
+    }
+
+    public static func title(weight: Font.Weight = .semibold, design: Font.Design = .default) -> Font {
+        .system(.title, design: design).weight(weight)
+    }
+
+    public static func title2(weight: Font.Weight = .semibold, design: Font.Design = .default) -> Font {
+        .system(.title2, design: design).weight(weight)
+    }
+
+    public static func title3(weight: Font.Weight = .semibold, design: Font.Design = .default) -> Font {
+        .system(.title3, design: design).weight(weight)
+    }
+
+    public static func headline(weight: Font.Weight = .semibold, design: Font.Design = .default) -> Font {
+        .system(.headline, design: design).weight(weight)
+    }
+
+    public static func body(weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
+        .system(.body, design: design).weight(weight)
+    }
+
+    public static func callout(weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
+        .system(.callout, design: design).weight(weight)
+    }
+
+    public static func subheadline(weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
+        .system(.subheadline, design: design).weight(weight)
+    }
+
+    public static func footnote(weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
+        .system(.footnote, design: design).weight(weight)
+    }
+
+    public static func caption(weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
+        .system(.caption, design: design).weight(weight)
+    }
+
+    public static func caption2(weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
+        .system(.caption2, design: design).weight(weight)
+    }
+
+    public static func mono(_ style: Font.TextStyle = .footnote, weight: Font.Weight = .regular) -> Font {
+        .system(style, design: .monospaced).weight(weight)
+    }
+}
+
 public extension Color {
     init(hex: UInt32, alpha: Double = 1.0) {
         let r = Double((hex >> 16) & 0xFF) / 255.0

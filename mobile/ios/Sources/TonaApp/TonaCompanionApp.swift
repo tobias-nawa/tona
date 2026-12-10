@@ -27,6 +27,7 @@ public struct TonaCompanionApp: App {
                 }
                 .onChange(of: scenePhase) { _, newPhase in
                     if newPhase == .background {
+                        Task { try? await appState.offlineStore.flushPendingPersist() }
                         appState.lockManager.lockIfRequired(
                             enabled: appState.requireBiometrics
                                 && !appState.showOnboarding

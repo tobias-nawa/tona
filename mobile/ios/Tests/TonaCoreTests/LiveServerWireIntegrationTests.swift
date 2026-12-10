@@ -28,8 +28,8 @@ final class LiveServerWireIntegrationTests: XCTestCase {
             return response
         }
 
-        func pullSyncDelta(since cursor: Int64) async throws -> SyncPullResponse {
-            try await delegate.pullSyncDelta(since: cursor)
+        func pullSyncDelta(since cursor: Int64, epoch: String?) async throws -> SyncPullResponse {
+            try await delegate.pullSyncDelta(since: cursor, epoch: epoch)
         }
 
         func uploadPendingDocument(filename: String, data: Data) async throws -> TonaDocument {

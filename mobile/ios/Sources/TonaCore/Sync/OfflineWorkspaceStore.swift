@@ -6,6 +6,7 @@ import Foundation
 public struct OfflineWorkspaceState: Codable, Equatable, Sendable {
     public var clientID: String
     public var syncCursor: Int64
+    public var syncEpoch: String?
     public var lastSyncDate: Date?
     public var todos: [TodoItem]
     public var notes: [String: CachedNote]
@@ -16,10 +17,18 @@ public struct OfflineWorkspaceState: Codable, Equatable, Sendable {
     public var outbox: [SyncOperation]
     public var pendingUploads: [PendingUpload]
     public var conflictNotices: [NoteConflictNotice]
+    public var rejectedOps: [RejectedSyncOp]
+
+    enum CodingKeys: String, CodingKey {
+        case clientID, syncCursor, syncEpoch, lastSyncDate, todos, notes
+        case documents, chats, chatDetails, canvasWidgets, outbox
+        case pendingUploads, conflictNotices, rejectedOps
+    }
 
     public init(
         clientID: String = UUIDv7.generate(),
         syncCursor: Int64 = 0,
+        syncEpoch: String? = nil,
         lastSyncDate: Date? = nil,
         todos: [TodoItem] = [],
         notes: [String: CachedNote] = [:],
@@ -29,10 +38,12 @@ public struct OfflineWorkspaceState: Codable, Equatable, Sendable {
         canvasWidgets: [String: [CanvasWidget]] = [:],
         outbox: [SyncOperation] = [],
         pendingUploads: [PendingUpload] = [],
-        conflictNotices: [NoteConflictNotice] = []
+        conflictNotices: [NoteConflictNotice] = [],
+        rejectedOps: [RejectedSyncOp] = []
     ) {
         self.clientID = clientID
         self.syncCursor = syncCursor
+        self.syncEpoch = syncEpoch
         self.lastSyncDate = lastSyncDate
         self.todos = todos
         self.notes = notes
@@ -43,6 +54,25 @@ public struct OfflineWorkspaceState: Codable, Equatable, Sendable {
         self.outbox = outbox
         self.pendingUploads = pendingUploads
         self.conflictNotices = conflictNotices
+        self.rejectedOps = rejectedOps
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.clientID = try container.decodeIfPresent(String.self, forKey: .clientID) ?? UUIDv7.generate()
+        self.syncCursor = try container.decodeIfPresent(Int64.self, forKey: .syncCursor) ?? 0
+        self.syncEpoch = try container.decodeIfPresent(String.self, forKey: .syncEpoch)
+        self.lastSyncDate = try container.decodeIfPresent(Date.self, forKey: .lastSyncDate)
+        self.todos = try container.decodeIfPresent([TodoItem].self, forKey: .todos) ?? []
+        self.notes = try container.decodeIfPresent([String: CachedNote].self, forKey: .notes) ?? [:]
+        self.documents = try container.decodeIfPresent([TonaDocument].self, forKey: .documents) ?? []
+        self.chats = try container.decodeIfPresent([ChatMeta].self, forKey: .chats) ?? []
+        self.chatDetails = try container.decodeIfPresent([String: ChatDetail].self, forKey: .chatDetails) ?? [:]
+        self.canvasWidgets = try container.decodeIfPresent([String: [CanvasWidget]].self, forKey: .canvasWidgets) ?? [:]
+        self.outbox = try container.decodeIfPresent([SyncOperation].self, forKey: .outbox) ?? []
+        self.pendingUploads = try container.decodeIfPresent([PendingUpload].self, forKey: .pendingUploads) ?? []
+        self.conflictNotices = try container.decodeIfPresent([NoteConflictNotice].self, forKey: .conflictNotices) ?? []
+        self.rejectedOps = try container.decodeIfPresent([RejectedSyncOp].self, forKey: .rejectedOps) ?? []
     }
 }
 
@@ -55,14 +85,22 @@ public actor OfflineWorkspaceStore {
     private var isLoaded: Bool = false
     private let encoder: JSONEncoder
     internal let decoder: JSONDecoder
+    private let cachePersistDebounceNanoseconds: UInt64
+    private var pendingCachePersistTask: Task<Void, Never>?
+    private var hasDirtyCacheWrite: Bool = false
+    public private(set) var diskWriteCount: Int = 0
 
-    public init(directoryURL: URL? = nil) {
+    public init(
+        directoryURL: URL? = nil,
+        cachePersistDebounceNanoseconds: UInt64 = 150_000_000
+    ) {
         let baseDir = directoryURL ?? Self.defaultDirectoryURL()
         self.directoryURL = baseDir
         self.stateFileURL = baseDir.appendingPathComponent("workspace-state.json")
         self.uploadsDirectoryURL = baseDir.appendingPathComponent("uploads", isDirectory: true)
         self.encoder = TonaJSONCoding.makeEncoder()
         self.decoder = TonaJSONCoding.makeDecoder()
+        self.cachePersistDebounceNanoseconds = cachePersistDebounceNanoseconds
         self.state = OfflineWorkspaceState()
     }
 
@@ -99,10 +137,12 @@ public actor OfflineWorkspaceStore {
     public func currentState() -> OfflineWorkspaceState { ensureLoaded(); return state }
     public func clientID() -> String { ensureLoaded(); return state.clientID }
     public func syncCursor() -> Int64 { ensureLoaded(); return state.syncCursor }
+    public func syncEpoch() -> String? { ensureLoaded(); return state.syncEpoch }
     public func lastSyncDate() -> Date? { ensureLoaded(); return state.lastSyncDate }
     public func outbox() -> [SyncOperation] { ensureLoaded(); return state.outbox }
     public func pendingUploads() -> [PendingUpload] { ensureLoaded(); return state.pendingUploads }
     public func conflictNotices() -> [NoteConflictNotice] { ensureLoaded(); return state.conflictNotices }
+    public func rejectedOps() -> [RejectedSyncOp] { ensureLoaded(); return state.rejectedOps }
     public func pendingCount() -> Int { ensureLoaded(); return state.outbox.count + state.pendingUploads.count }
     public func pendingNotePaths() -> Set<String> { ensureLoaded(); return Set(state.outbox.filter { $0.kind == .noteSave }.map(\.entityID)) }
     public func activeTodos() -> [TodoItem] { ensureLoaded(); return SyncMerge.sortTodos(state.todos.filter { !$0.isDeleted }) }
@@ -158,10 +198,14 @@ public actor OfflineWorkspaceStore {
             .map(\.asNoteNode)
     }
 
-    public func cachedNotePage(path: String) -> NotePage? {
+    public func cachedNote(path: String) -> CachedNote? {
         ensureLoaded()
         guard let note = state.notes[path], note.deletedAt == nil else { return nil }
-        return note.asNotePage
+        return note
+    }
+
+    public func cachedNotePage(path: String) -> NotePage? {
+        cachedNote(path: path)?.asNotePage
     }
 
     public func cachedChats() -> [ChatMeta] {
@@ -241,9 +285,9 @@ public actor OfflineWorkspaceStore {
         ensureLoaded()
         if let todos { mergeRemoteTodos(todos) }
         if let notes { mergeRemoteNotes(notes) }
-        if let documents { state.documents = documents }
-        if let chats { state.chats = chats }
-        try persist()
+        if let documents { state.documents = documents.filter { !$0.isDeleted } }
+        if let chats { state.chats = chats.filter { !$0.isDeleted } }
+        scheduleCoalescedPersist()
     }
 
     public func cacheChatDetail(_ detail: ChatDetail, widgets: [CanvasWidget]? = nil) throws {
@@ -257,21 +301,34 @@ public actor OfflineWorkspaceStore {
         if let widgets {
             state.canvasWidgets[detail.id] = widgets
         }
-        try persist()
+        scheduleCoalescedPersist()
     }
 
     public func cacheNotePage(_ page: NotePage) throws {
         ensureLoaded()
         let existing = state.notes[page.path]
+        let resolvedSyncRev: Int64
+        if let remoteSync = page.syncRev, remoteSync > 0 {
+            resolvedSyncRev = remoteSync
+        } else if let existingSync = existing?.syncRev, existingSync > 0 {
+            resolvedSyncRev = existingSync
+        } else if let parsed = Int64(page.rev), parsed > 0 {
+            resolvedSyncRev = parsed
+        } else {
+            resolvedSyncRev = 0
+        }
         state.notes[page.path] = CachedNote(
             path: page.path,
             name: page.name,
             text: page.text,
             rev: page.rev,
+            syncRev: resolvedSyncRev,
+            contentRev: page.rev,
             updatedAt: existing?.updatedAt ?? Date(),
-            updatedLabel: existing?.updatedLabel
+            updatedLabel: existing?.updatedLabel,
+            snippet: existing?.snippet
         )
-        try persist()
+        scheduleCoalescedPersist()
     }
 
     public func queueUpload(filename: String, mimeType: String = "application/pdf", data: Data) throws -> PendingUpload {
@@ -324,84 +381,34 @@ public actor OfflineWorkspaceStore {
         }
     }
 
-    public func recordPushResults(_ response: SyncPushResponse) throws -> [NoteConflictNotice] {
-        ensureLoaded()
-        let byOpID = Dictionary(uniqueKeysWithValues: response.results.map { ($0.opID, $0) })
-        var newConflicts: [NoteConflictNotice] = []
-        var remaining: [SyncOperation] = []
-
-        for op in state.outbox {
-            guard let res = byOpID[op.opID] else {
-                remaining.append(op)
-                continue
-            }
-            if res.isCompleted {
-                if let rev = res.rev, op.kind == .noteSave, var note = state.notes[op.entityID] {
-                    note.rev = rev
-                    state.notes[op.entityID] = note
-                }
-                if let conflictPath = res.conflictCopy, !conflictPath.isEmpty {
-                    let notice = NoteConflictNotice(originalPath: op.entityID, conflictCopyPath: conflictPath)
-                    state.conflictNotices.insert(notice, at: 0)
-                    newConflicts.append(notice)
-                }
-            } else {
-                remaining.append(op)
-            }
-        }
-        state.outbox = remaining
-        if let cursor = response.cursor, cursor > state.syncCursor {
-            state.syncCursor = cursor
-        }
-        try persist()
-        return newConflicts
-    }
-
-    public func markDemoSynced(now: Date = Date()) throws {
-        ensureLoaded()
-        state.outbox = []
-        state.pendingUploads = []
-        state.lastSyncDate = now
-        try persist()
-    }
-
-    public func applyPullDelta(_ delta: SyncPullResponse, now: Date = Date()) throws {
-        ensureLoaded()
-        mergeRemoteTodos(delta.todos)
-        mergeRemoteNotes(delta.notes)
-        if !delta.documents.isEmpty {
-            var docsByID = Dictionary(uniqueKeysWithValues: state.documents.map { ($0.id, $0) })
-            for doc in delta.documents {
-                docsByID[doc.id] = doc
-            }
-            state.documents = Array(docsByID.values).sorted { $0.docDate > $1.docDate }
-        }
-        if !delta.chats.isEmpty {
-            var chatsByID = Dictionary(uniqueKeysWithValues: state.chats.map { ($0.id, $0) })
-            for chat in delta.chats {
-                chatsByID[chat.id] = chat
-            }
-            state.chats = Array(chatsByID.values).sorted { $0.updated > $1.updated }
-        }
-        if delta.cursor > state.syncCursor {
-            state.syncCursor = delta.cursor
-        }
-        state.lastSyncDate = now
-        try persist()
-    }
-
     public func dismissConflictNotice(id: String) throws {
         ensureLoaded()
         state.conflictNotices.removeAll { $0.id == id }
         try persist()
     }
 
+    public func clearRejectedOps() throws {
+        ensureLoaded()
+        state.rejectedOps.removeAll()
+        try persist()
+    }
+
     public func reset() throws {
+        pendingCachePersistTask?.cancel()
+        pendingCachePersistTask = nil
+        hasDirtyCacheWrite = false
         isLoaded = true
         state = OfflineWorkspaceState()
         try? FileManager.default.removeItem(at: uploadsDirectoryURL)
         try? FileManager.default.removeItem(at: shareInboxDirectoryURL)
         Self.ensureDirectories(base: directoryURL, uploads: uploadsDirectoryURL)
+        try persist()
+    }
+
+    public func flushPendingPersist() throws {
+        pendingCachePersistTask?.cancel()
+        pendingCachePersistTask = nil
+        guard hasDirtyCacheWrite else { return }
         try persist()
     }
 
@@ -412,43 +419,33 @@ public actor OfflineWorkspaceStore {
     }
 
     internal func persist() throws {
+        pendingCachePersistTask?.cancel()
+        pendingCachePersistTask = nil
+        hasDirtyCacheWrite = false
         Self.ensureDirectories(base: directoryURL, uploads: uploadsDirectoryURL)
         let data = try encoder.encode(state)
         try Self.writeProtected(data: data, to: stateFileURL)
+        diskWriteCount += 1
     }
 
-    private func mergeRemoteTodos(_ incoming: [TodoItem]) {
-        guard !incoming.isEmpty else { return }
-        var byID = Dictionary(uniqueKeysWithValues: state.todos.map { ($0.id, $0) })
-        for remote in incoming {
-            if let local = byID[remote.id] {
-                byID[remote.id] = SyncMerge.mergeTodo(local: local, remote: remote)
-            } else {
-                byID[remote.id] = remote
-            }
+    internal func scheduleCoalescedPersist() {
+        if cachePersistDebounceNanoseconds == 0 {
+            try? persist()
+            return
         }
-        state.todos = SyncMerge.assignMissingSortKeys(Array(byID.values))
+        hasDirtyCacheWrite = true
+        pendingCachePersistTask?.cancel()
+        let delay = cachePersistDebounceNanoseconds
+        pendingCachePersistTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: delay)
+            guard !Task.isCancelled else { return }
+            await self?.flushCoalescedPersistIfNeeded()
+        }
     }
 
-    private func mergeRemoteNotes(_ incoming: [CachedNote]) {
-        for remote in incoming {
-            if let existing = state.notes[remote.path], remote.text.isEmpty {
-                var merged = existing
-                // Preserve existing.rev when cached text is present or remote stub omits rev,
-                // preventing tree refreshes from downgrading revisions and triggering conflict copies.
-                if existing.text.isEmpty && !remote.rev.isEmpty {
-                    merged.rev = remote.rev
-                }
-                merged.name = remote.name
-                merged.updatedAt = remote.updatedAt
-                merged.updatedLabel = remote.updatedLabel ?? existing.updatedLabel
-                merged.snippet = remote.snippet ?? existing.snippet
-                merged.deletedAt = remote.deletedAt
-                state.notes[remote.path] = merged
-            } else {
-                state.notes[remote.path] = remote
-            }
-        }
+    private func flushCoalescedPersistIfNeeded() {
+        guard hasDirtyCacheWrite else { return }
+        try? persist()
     }
 
     private static func ensureDirectories(base: URL, uploads: URL) {

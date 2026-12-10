@@ -11,7 +11,7 @@ public struct TonaPrimaryButtonStyle: ButtonStyle {
     public func makeBody(configuration: Configuration) -> some View {
         let palette = TonaPalette.forScheme(scheme)
         configuration.label
-            .font(.system(size: 14, weight: .semibold))
+            .font(TonaFont.subheadline(weight: .semibold))
             .foregroundStyle(palette.ctaInk)
             .frame(minHeight: 44)
             .padding(.horizontal, 16)
@@ -28,7 +28,7 @@ public struct TonaSecondaryButtonStyle: ButtonStyle {
     public func makeBody(configuration: Configuration) -> some View {
         let palette = TonaPalette.forScheme(scheme)
         configuration.label
-            .font(.system(size: 14, weight: .medium))
+            .font(TonaFont.subheadline(weight: .medium))
             .foregroundStyle(palette.ink)
             .frame(minHeight: 44)
             .padding(.horizontal, 16)
@@ -72,7 +72,7 @@ public struct TonaSegmentedControl<Item: Hashable & Identifiable>: View {
                     }
                 } label: {
                     Text(label(item))
-                        .font(.system(size: 13, weight: active ? .semibold : .medium))
+                        .font(TonaFont.footnote(weight: active ? .semibold : .medium))
                         .foregroundStyle(active ? palette.ink : palette.muted)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
@@ -109,12 +109,12 @@ public struct DemoModeBanner: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Text(message)
-                    .font(.system(size: 12.5))
+                    .font(TonaFont.footnote())
                     .foregroundStyle(palette.muted)
                     .lineLimit(1)
                 Spacer(minLength: 8)
                 Button(actionTitle, action: onConnect)
-                    .font(.system(size: 12.5, weight: .medium))
+                    .font(TonaFont.footnote(weight: .medium))
                     .foregroundStyle(palette.inkSoft)
                     .buttonStyle(.plain)
             }
@@ -132,7 +132,7 @@ public struct TonaToastView: View {
 
     public var body: some View {
         Text(message)
-            .font(.system(size: 13, weight: .medium))
+            .font(TonaFont.footnote(weight: .medium))
             .foregroundStyle(Color(hex: 0xF8FAFC))
             .padding(.horizontal, 14)
             .padding(.vertical, 10)

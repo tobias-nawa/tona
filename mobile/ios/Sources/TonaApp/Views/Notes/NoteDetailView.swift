@@ -45,12 +45,12 @@ public struct NoteDetailView: View {
 
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(page?.name ?? notePath)
-                            .font(.system(size: 20, weight: .semibold))
+                            .font(TonaFont.title3())
                             .foregroundStyle(palette.ink)
                         Spacer()
                         if isPendingSync {
                             Text(appState.t("sync.pendingBadge"))
-                                .font(.system(size: 11.5, weight: .semibold))
+                                .font(TonaFont.caption2(weight: .semibold))
                                 .foregroundStyle(palette.accent)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 3)
@@ -62,7 +62,7 @@ public struct NoteDetailView: View {
 
                     if isEditing {
                         TextEditor(text: $bodyText)
-                            .font(.system(size: 13.5, design: .monospaced))
+                            .font(TonaFont.mono(.subheadline))
                             .foregroundStyle(palette.ink)
                             .scrollContentBackground(.hidden)
                             .padding(10)
@@ -102,7 +102,7 @@ public struct NoteDetailView: View {
                 Button(isEditing ? appState.t("common.done") : appState.t("notes.edit")) {
                     toggleEditMode()
                 }
-                .font(.system(size: 14, weight: .semibold))
+                .font(TonaFont.subheadline(weight: .semibold))
                 .foregroundStyle(palette.accent)
                 .accessibilityIdentifier("note.editButton")
             }
@@ -118,11 +118,11 @@ public struct NoteDetailView: View {
         return VStack(spacing: 6) {
             HStack {
                 Text(appState.t("notes.versionHistory"))
-                    .font(.system(size: 12))
+                    .font(TonaFont.caption())
                     .foregroundStyle(palette.muted)
                 Spacer()
                 Text(currentVer.displayLabel)
-                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                    .font(TonaFont.mono(.caption, weight: .semibold))
                     .foregroundStyle(palette.accent)
             }
             if versions.count > 1 {
@@ -169,7 +169,8 @@ public struct NoteDetailView: View {
             isEditing = false
             guard bodyText != editBaselineText else { return }
             let currentName = page?.name ?? notePath
-            let currentRev = page?.rev ?? "1"
+            let currentRev = page?.rev ?? ""
+            let currentSyncRev = page?.syncRev
             let pathToSave = page?.path ?? notePath
             let textToSave = bodyText
             Task {
@@ -177,7 +178,8 @@ public struct NoteDetailView: View {
                     path: pathToSave,
                     name: currentName,
                     text: textToSave,
-                    rev: currentRev
+                    rev: currentRev,
+                    syncRev: currentSyncRev
                 ) {
                     page = saved
                     versions = await workspaceVM.fetchNoteVersions(path: notePath, isOnline: appState.isHostReachable)

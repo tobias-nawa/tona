@@ -176,7 +176,7 @@
 "settings.footer" = "tona mobile \U00b7 v0.9.0 \U00b7 Offline-First";
 "settings.footerVersion" = "tona mobile \U00b7 v{version} \U00b7 Offline-First";
 
-"qr.hint" = "Point at the QR code in tona desktop -> Settings -> Mobile";
+"qr.hint" = "Point at the QR code in tona desktop -> Settings -> Devices";
 "qr.permissionDenied" = "Camera access is disabled. Enable Camera in iOS Settings or enter the host URL manually.";
 "qr.openSettings" = "Open Settings";
 "lock.title" = "tona is locked";
@@ -219,6 +219,8 @@
 "common.send" = "Send";
 "common.close" = "Close";
 "common.done" = "Done";
+"common.open" = "Open";
+"common.clear" = "Clear";
 "common.copy" = "Copy";
 "common.copied" = "Copied result";
 "common.save" = "Save";
