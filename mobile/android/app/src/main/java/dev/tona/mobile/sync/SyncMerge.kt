@@ -9,22 +9,41 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 internal object SyncMerge {
-    fun mergeTodos(local: List<CachedTodo>, remote: List<CachedTodo>): List<CachedTodo> {
+    fun mergeTodos(
+        local: List<CachedTodo>,
+        remote: List<CachedTodo>,
+        pendingTodoIds: Set<String> = emptySet(),
+    ): List<CachedTodo> {
         if (remote.isEmpty()) return local
         val byId = local.associateBy { it.id }.toMutableMap()
         for (incoming in remote) {
             val current = byId[incoming.id]
-            byId[incoming.id] = if (current == null) incoming else mergeTodoFields(current, incoming)
+            byId[incoming.id] = if (current == null) {
+                incoming
+            } else {
+                mergeTodoFields(current, incoming, hasPendingLocal = incoming.id in pendingTodoIds)
+            }
         }
         return byId.values.sortedBy { it.sortKey }
     }
 
-    fun mergeTodoFields(local: CachedTodo, remote: CachedTodo): CachedTodo {
+    fun mergeTodoFields(
+        local: CachedTodo,
+        remote: CachedTodo,
+        hasPendingLocal: Boolean = false,
+    ): CachedTodo {
         val mergedClocks = local.fieldClocks.toMutableMap()
         fun remoteWins(field: String): Boolean {
+            if (hasPendingLocal && field in local.fieldClocks && field !in remote.fieldClocks) {
+                return false
+            }
             val rClock = remote.fieldClocks[field] ?: remote.syncRev
             val lClock = local.fieldClocks[field] ?: local.syncRev
-            val win = rClock >= lClock
+            val win = if (hasPendingLocal && field in local.fieldClocks) {
+                rClock > lClock
+            } else {
+                rClock >= lClock
+            }
             mergedClocks[field] = maxOf(lClock, rClock)
             return win
         }
@@ -56,7 +75,7 @@ internal object SyncMerge {
         val byPath = local.associateBy { it.path }.toMutableMap()
         for (incoming in remote) {
             val current = byPath[incoming.path]
-            if (current != null && incoming.path in pendingPaths) {
+            if (current != null && (incoming.path in pendingPaths || current.id in pendingPaths)) {
                 byPath[incoming.path] = current.copy(title = incoming.title.ifBlank { current.title })
             } else {
                 byPath[incoming.path] = if (current != null && incoming.content.isEmpty() && current.content.isNotEmpty()) {

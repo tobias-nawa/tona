@@ -19,18 +19,29 @@ interface ConnectivityObserver {
     fun stop()
 }
 
-class AndroidConnectivityObserver(context: Context) : ConnectivityObserver {
-    private val appContext = context.applicationContext
-    private val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+class AndroidConnectivityObserver internal constructor(
+    private val cm: ConnectivityManager?,
+    registerCallback: Boolean = true,
+) : ConnectivityObserver {
+    constructor(context: Context) : this(
+        cm = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager,
+        registerCallback = true,
+    )
+
+    @Volatile
     private var networkOnline: Boolean = queryCurrentOnline()
+
+    @Volatile
     private var overrideOffline: Boolean? = null
 
     private val _isOnline = MutableStateFlow(networkOnline)
     override val isOnline: StateFlow<Boolean> = _isOnline.asStateFlow()
 
-    private val callback = object : ConnectivityManager.NetworkCallback() {
+    internal val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
-            networkOnline = true
+            networkOnline = runCatching {
+                cm?.getNetworkCapabilities(network)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            }.getOrNull() ?: true
             publish()
         }
 
@@ -46,7 +57,9 @@ class AndroidConnectivityObserver(context: Context) : ConnectivityObserver {
     }
 
     init {
-        runCatching { cm?.registerDefaultNetworkCallback(callback) }
+        if (registerCallback) {
+            runCatching { cm?.registerDefaultNetworkCallback(callback) }
+        }
     }
 
     override fun setOfflineOverride(offline: Boolean?) {
@@ -67,11 +80,14 @@ class AndroidConnectivityObserver(context: Context) : ConnectivityObserver {
         _isOnline.value = effective
     }
 
-    private fun queryCurrentOnline(): Boolean = runCatching {
-        val active = cm?.activeNetwork ?: return true
-        val caps = cm.getNetworkCapabilities(active) ?: return true
-        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-    }.getOrDefault(true)
+    internal fun queryCurrentOnline(): Boolean {
+        val manager = cm ?: return true
+        return runCatching {
+            val active = manager.activeNetwork ?: return false
+            val caps = manager.getNetworkCapabilities(active) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        }.getOrDefault(false)
+    }
 }
 
 class StaticConnectivityObserver(initialOnline: Boolean = true) : ConnectivityObserver {

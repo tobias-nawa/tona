@@ -4,10 +4,12 @@
 package dev.tona.mobile.ui.scanner
 
 import android.content.Context
-import android.graphics.BitmapFactory
+import android.util.Size
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Image
@@ -41,7 +43,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -59,11 +60,14 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.tona.mobile.R
 import dev.tona.mobile.ui.TestTags
+import dev.tona.mobile.ui.components.rememberDecodedBitmap
 import dev.tona.mobile.ui.theme.ForceDarkSystemBars
 import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 private val DOC_BG = Color(0xFF0C0F15)
@@ -73,6 +77,7 @@ private val DOC_MUTED = Color(0xFFC4CBD6)
 private val DOC_STEEL = Color(0xFF68AEE0)
 private val DOC_CTA = Color(0xFF1D557A)
 private val DOC_DANGER = Color(0xFFE87A75)
+private const val MAX_CAPTURE_EDGE_PX = 2048
 
 @Composable
 fun DocumentScannerScreen(
@@ -86,7 +91,24 @@ fun DocumentScannerScreen(
     var cameraUnavailable by remember { mutableStateOf(false) }
     var captureError by remember { mutableStateOf<String?>(null) }
     var capturing by remember { mutableStateOf(false) }
-    val imageCapture = remember { ImageCapture.Builder().build() }
+    val captureExecutor = remember { Executors.newSingleThreadExecutor() }
+    val imageCapture = remember {
+        val resolutionSelector = ResolutionSelector.Builder()
+            .setResolutionStrategy(
+                ResolutionStrategy(
+                    Size(MAX_CAPTURE_EDGE_PX, MAX_CAPTURE_EDGE_PX),
+                    ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER,
+                ),
+            )
+            .build()
+        ImageCapture.Builder()
+            .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+            .setResolutionSelector(resolutionSelector)
+            .build()
+    }
+    DisposableEffect(captureExecutor) {
+        onDispose { captureExecutor.shutdownNow() }
+    }
     val captureFailedMsg = stringResource(R.string.scanner_capture_failed)
 
     Column(
@@ -129,6 +151,7 @@ fun DocumentScannerScreen(
                     capturePhoto(
                         context = context,
                         imageCapture = imageCapture,
+                        captureExecutor = captureExecutor,
                         hasPermission = permission.hasPermission,
                         onBytes = { bytes ->
                             capturing = false
@@ -166,10 +189,10 @@ private fun DocumentViewfinder(
     ) {
         when {
             capturedBytes != null -> {
-                val bmp = remember(capturedBytes) { BitmapFactory.decodeByteArray(capturedBytes, 0, capturedBytes.size) }
+                val bmp = rememberDecodedBitmap(capturedBytes, MAX_CAPTURE_EDGE_PX, MAX_CAPTURE_EDGE_PX)
                 if (bmp != null) {
                     Image(
-                        bitmap = bmp.asImageBitmap(),
+                        bitmap = bmp,
                         contentDescription = stringResource(R.string.scan),
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.fillMaxSize().padding(16.dp).clip(RoundedCornerShape(8.dp)),
@@ -314,6 +337,7 @@ private fun ReviewControlBar(onRetake: () -> Unit, onSave: () -> Unit) {
 private fun capturePhoto(
     context: Context,
     imageCapture: ImageCapture,
+    captureExecutor: Executor,
     hasPermission: Boolean,
     onBytes: (ByteArray) -> Unit,
     onError: () -> Unit,
@@ -322,23 +346,22 @@ private fun capturePhoto(
         onError()
         return
     }
+    val mainExecutor = ContextCompat.getMainExecutor(context)
     val stream = ByteArrayOutputStream()
     val outputOptions = ImageCapture.OutputFileOptions.Builder(stream).build()
     imageCapture.takePicture(
         outputOptions,
-        ContextCompat.getMainExecutor(context),
+        captureExecutor,
         object : ImageCapture.OnImageSavedCallback {
             override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
                 val bytes = stream.toByteArray()
-                if (bytes.size > 4) {
-                    onBytes(bytes)
-                } else {
-                    onError()
+                mainExecutor.execute {
+                    if (bytes.size > 4) onBytes(bytes) else onError()
                 }
             }
 
             override fun onError(exception: ImageCaptureException) {
-                onError()
+                mainExecutor.execute { onError() }
             }
         },
     )

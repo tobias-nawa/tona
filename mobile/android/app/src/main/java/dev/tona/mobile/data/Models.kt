@@ -3,6 +3,9 @@
 
 package dev.tona.mobile.data
 
+import androidx.compose.runtime.Immutable
+import java.io.File
+
 enum class MainTab {
     CHAT,
     TODOS,
@@ -40,6 +43,7 @@ enum class TodoViewFilter {
     LISTS,
 }
 
+@Immutable
 data class ServerProfile(
     val name: String,
     val baseUrl: String,
@@ -47,6 +51,7 @@ data class ServerProfile(
     val transport: String,
 )
 
+@Immutable
 data class DiscoveredServer(
     val name: String,
     val host: String,
@@ -57,17 +62,22 @@ data class DiscoveredServer(
     val hostLabel: String get() = "$host:$port"
 }
 
+@Immutable
 data class ModelOption(
     val id: String,
     val name: String,
     val loaded: Boolean = false,
 )
 
+@Immutable
 sealed interface MessageSegment {
+    @Immutable
     data class Plain(val text: String) : MessageSegment
 
+    @Immutable
     data class Strong(val text: String) : MessageSegment
 
+    @Immutable
     data class Citation(
         val label: String,
         val index: String,
@@ -75,11 +85,13 @@ sealed interface MessageSegment {
     ) : MessageSegment
 }
 
+@Immutable
 data class MessageSource(
     val docId: String,
     val label: String,
 )
 
+@Immutable
 data class ChatMessage(
     val id: String,
     val role: String,
@@ -89,26 +101,31 @@ data class ChatMessage(
     val streaming: Boolean = false,
 )
 
+@Immutable
 data class ChartPoint(
     val label: String,
     val value: Double,
     val display: String,
 )
 
+@Immutable
 data class CalcHistoryEntry(
     val expr: String,
     val result: String,
 )
 
+@Immutable
 data class KeyPointRow(
     val label: String,
     val value: String,
 )
 
+@Immutable
 sealed interface CanvasWidget {
     val id: String
     val title: String
 
+    @Immutable
     data class Chart(
         override val id: String,
         override val title: String,
@@ -118,6 +135,7 @@ sealed interface CanvasWidget {
         val maxValue: Double,
     ) : CanvasWidget
 
+    @Immutable
     data class Calculator(
         override val id: String,
         override val title: String,
@@ -125,6 +143,7 @@ sealed interface CanvasWidget {
         val history: List<CalcHistoryEntry>,
     ) : CanvasWidget
 
+    @Immutable
     data class KeyPoints(
         override val id: String,
         override val title: String,
@@ -133,6 +152,7 @@ sealed interface CanvasWidget {
     ) : CanvasWidget
 }
 
+@Immutable
 data class ChatThread(
     val id: String,
     val title: String,
@@ -142,11 +162,13 @@ data class ChatThread(
     val widgets: List<CanvasWidget>,
 )
 
+@Immutable
 data class TodoStep(
     val text: String,
     val done: Boolean,
 )
 
+@Immutable
 data class TodoItem(
     val id: String,
     val title: String,
@@ -165,11 +187,13 @@ data class TodoItem(
     val pendingSync: Boolean = false,
 )
 
+@Immutable
 data class DocumentLineItem(
     val label: String,
     val amount: String,
 )
 
+@Immutable
 data class DocumentItem(
     val id: String,
     val title: String,
@@ -182,12 +206,14 @@ data class DocumentItem(
     val lineItems: List<DocumentLineItem>,
 )
 
+@Immutable
 data class NoteVersion(
     val id: String,
     val label: String,
     val body: String,
 )
 
+@Immutable
 data class NoteItem(
     val id: String,
     val path: String,
@@ -198,6 +224,7 @@ data class NoteItem(
     val pendingSync: Boolean = false,
 )
 
+@Immutable
 data class SearchHitItem(
     val kind: String,
     val id: String,
@@ -205,28 +232,15 @@ data class SearchHitItem(
     val subtitle: String,
 )
 
+/**
+ * Shared item spooled to a private temp file on disk so multi-file shares never hold
+ * multiple 50 MiB payloads in RAM simultaneously.
+ */
+@Immutable
 data class PendingShareItem(
     val filename: String,
     val mimeType: String,
     val sizeBytes: Long,
-    val bytes: ByteArray,
+    val spooledFile: File,
     val suggestedFolder: String = "Inbox",
-) {
-    override fun equals(other: Any?): Boolean {
-        if (this === other) return true
-        if (other !is PendingShareItem) return false
-        return filename == other.filename &&
-            mimeType == other.mimeType &&
-            sizeBytes == other.sizeBytes &&
-            suggestedFolder == other.suggestedFolder &&
-            bytes.contentEquals(other.bytes)
-    }
-
-    override fun hashCode(): Int {
-        var result = filename.hashCode()
-        result = 31 * result + mimeType.hashCode()
-        result = 31 * result + sizeBytes.hashCode()
-        result = 31 * result + bytes.contentHashCode()
-        return result
-    }
-}
+)

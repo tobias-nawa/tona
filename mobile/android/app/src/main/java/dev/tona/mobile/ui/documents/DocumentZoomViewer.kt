@@ -3,7 +3,6 @@
 
 package dev.tona.mobile.ui.documents
 
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,7 +35,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -47,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.tona.mobile.R
 import dev.tona.mobile.data.DocumentItem
+import dev.tona.mobile.ui.components.rememberDecodedBitmap
 import dev.tona.mobile.ui.theme.TonaTheme
 import kotlin.math.roundToInt
 
@@ -83,13 +82,13 @@ fun DocumentZoomViewer(
                 .padding(20.dp),
             contentAlignment = Alignment.TopCenter,
         ) {
-            val bmp = remember(previewBytes) { previewBytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } }
+            val bmp = rememberDecodedBitmap(previewBytes, maxWidthPx = 2048, maxHeightPx = 2048)
             Box(
                 modifier = Modifier.graphicsLayer(scaleX = scale, scaleY = scale, translationX = offset.x, translationY = offset.y),
             ) {
                 if (bmp != null) {
                     Image(
-                        bitmap = bmp.asImageBitmap(),
+                        bitmap = bmp,
                         contentDescription = doc.title,
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.widthIn(max = 360.dp).clip(RoundedCornerShape(8.dp)),

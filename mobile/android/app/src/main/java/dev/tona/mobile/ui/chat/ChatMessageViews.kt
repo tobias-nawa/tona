@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,12 +43,14 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.tona.mobile.R
 import dev.tona.mobile.data.ChatMessage
 import dev.tona.mobile.data.MessageSegment
 import dev.tona.mobile.data.MessageSource
 import dev.tona.mobile.ui.components.TonaAppIconTile
 import dev.tona.mobile.ui.theme.TonaTheme
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 internal fun EmptyChatView(
@@ -139,21 +142,39 @@ internal fun AssistantMessageBlock(
     widgetCount: Int,
     onOpenDocument: (String) -> Unit,
     onOpenCanvas: () -> Unit,
+    streamingText: StateFlow<String>? = null,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        val blocks = message.paragraphs.ifEmpty {
-            if (message.text.isNotBlank()) listOf(listOf(MessageSegment.Plain(message.text))) else emptyList()
+        if (message.streaming && streamingText != null) {
+            StreamingAssistantText(streamingText = streamingText, fallbackText = message.text)
+        } else {
+            val blocks = message.paragraphs.ifEmpty {
+                if (message.text.isNotBlank()) listOf(listOf(MessageSegment.Plain(message.text))) else emptyList()
+            }
+            blocks.forEach { segments -> CitedParagraph(segments, onOpenDocument) }
         }
-        blocks.forEach { segments -> CitedParagraph(segments, onOpenDocument) }
         if (message.sources.isNotEmpty()) {
             SourcesStrip(message.sources, onOpenDocument)
         }
         if (widgetCount > 0) {
             CanvasInlineCue(widgetCount, onOpenCanvas)
         }
+    }
+}
+
+@Composable
+private fun StreamingAssistantText(
+    streamingText: StateFlow<String>,
+    fallbackText: String,
+) {
+    val colors = TonaTheme.colors
+    val liveText by streamingText.collectAsStateWithLifecycle()
+    val shown = liveText.ifEmpty { fallbackText }
+    if (shown.isNotEmpty()) {
+        Text(text = shown, color = colors.inkBody, fontSize = 15.sp, lineHeight = 24.sp)
     }
 }
 

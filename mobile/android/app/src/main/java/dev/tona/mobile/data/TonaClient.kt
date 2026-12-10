@@ -9,7 +9,10 @@ import dev.tona.mobile.sync.SyncOperation
 import dev.tona.mobile.sync.SyncPushResponse
 import dev.tona.mobile.sync.SyncTransport
 import dev.tona.mobile.sync.SyncWireMappers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -19,42 +22,16 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
-import java.io.IOException
+import java.io.File
 import java.util.concurrent.TimeUnit
-
-class TonaApiException(val code: Int, message: String) : IOException(message)
-
-data class PairingAuthResult(
-    val cookieHeader: String,
-    val deviceToken: String? = null,
-    val deviceId: String? = null,
-)
-
-class PrivateLanCleartextInterceptor(
-    private val expectedOrigin: HttpUrl? = null,
-) : Interceptor {
-    override fun intercept(chain: Interceptor.Chain): Response {
-        val req = chain.request()
-        if (!req.url.isHttps && !PairingUrl.isPrivateLanHost(req.url.host)) {
-            throw IOException("Blocked cleartext HTTP request to non-private host: ${req.url.host}")
-        }
-        val carriesAuth = req.header("Cookie") != null || req.header("Authorization") != null
-        if (expectedOrigin != null && carriesAuth && !sameOrigin(req.url, expectedOrigin)) {
-            throw IOException("Blocked cross-origin auth forwarding to ${req.url.host}")
-        }
-        return chain.proceed(req)
-    }
-
-    private fun sameOrigin(a: HttpUrl, b: HttpUrl): Boolean =
-        a.scheme == b.scheme && a.host.equals(b.host, ignoreCase = true) && a.port == b.port
-}
 
 class TonaClient(
     private val baseUrl: String,
@@ -129,7 +106,7 @@ class TonaClient(
     }
 
     suspend fun checkSession(): Boolean = withContext(Dispatchers.IO) {
-        runCatching {
+        suspendRunCatching {
             executeWithAutoReauth {
                 requestBuilder(apiUrl("api", "session"), mutating = false).get().build()
             }.use { it.isSuccessful }
@@ -138,7 +115,7 @@ class TonaClient(
 
     suspend fun signOut() = withContext(Dispatchers.IO) {
         val req = requestBuilder(apiUrl("api", "session"), mutating = true).delete().build()
-        runCatching { client.newCall(req).execute().close() }
+        suspendRunCatching { client.newCall(req).execute().close() }
         cookieHeader = ""
         deviceToken = null
         deviceId = null
@@ -148,7 +125,7 @@ class TonaClient(
         val req = requestBuilder(apiUrl("api", "sessions", "revoke-all"), mutating = true)
             .post("{}".toRequestBody(jsonMedia))
             .build()
-        val ok = runCatching { client.newCall(req).execute().use { it.isSuccessful } }.getOrDefault(false)
+        val ok = suspendRunCatching { client.newCall(req).execute().use { it.isSuccessful } }.getOrDefault(false)
         cookieHeader = ""
         deviceToken = null
         deviceId = null
@@ -186,7 +163,7 @@ class TonaClient(
 
     suspend fun getChat(chatId: String): ChatThread = withContext(Dispatchers.IO) {
         val chat = TonaJsonMappers.parseChatDetail(getJson(apiUrl("api", "chats", chatId)))
-        val widgets = runCatching { getCanvas(chatId) }.getOrDefault(emptyList())
+        val widgets = suspendRunCatching { getCanvas(chatId) }.getOrDefault(emptyList())
         chat.copy(widgets = widgets)
     }
 
@@ -200,7 +177,7 @@ class TonaClient(
         onDelta: (String) -> Unit,
     ): String = withContext(Dispatchers.IO) {
         val payload = buildJsonObject { put("content", content) }.toString()
-        val fullText = StringBuilder()
+        val accumulator = SseDeltaAccumulator(onDelta = onDelta)
         executeWithAutoReauth(streamClient) {
             requestBuilder(apiUrl("api", "chats", chatId, "messages"), mutating = true)
                 .header("Accept", "text/event-stream")
@@ -212,38 +189,14 @@ class TonaClient(
             val parser = SseParser()
             reader.useLines { lines ->
                 for (line in lines) {
+                    currentCoroutineContext().ensureActive()
                     val ev = parser.feedLine(line) ?: continue
-                    handleSseEvent(ev, fullText, onDelta)
+                    accumulator.accept(ev)
                 }
             }
-            parser.flush()?.let { handleSseEvent(it, fullText, onDelta) }
+            parser.flush()?.let { accumulator.accept(it) }
         }
-        fullText.toString()
-    }
-
-    private fun handleSseEvent(ev: SseEvent, fullText: StringBuilder, onDelta: (String) -> Unit) {
-        val obj = TonaJsonMappers.parseObject(ev.data)
-        when (ev.event) {
-            "delta" -> {
-                val chunk = obj["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                if (chunk.isNotEmpty()) {
-                    fullText.append(chunk)
-                    onDelta(fullText.toString())
-                }
-            }
-            "done" -> {
-                val finalContent = obj["content"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                if (finalContent.isNotEmpty()) {
-                    fullText.clear()
-                    fullText.append(finalContent)
-                    onDelta(finalContent)
-                }
-            }
-            "error", "context_too_long" -> {
-                val msg = obj["message"]?.jsonPrimitive?.contentOrNull ?: "Stream interrupted."
-                throw TonaApiException(500, msg)
-            }
-        }
+        accumulator.finish()
     }
 
     suspend fun listTodos(): List<TodoItem> = withContext(Dispatchers.IO) {
@@ -268,10 +221,16 @@ class TonaClient(
     }
 
     override suspend fun uploadDocument(filename: String, bytes: ByteArray): DocumentItem =
+        uploadDocumentBody(filename, bytes.toRequestBody(octetMedia))
+
+    suspend fun uploadDocumentFile(filename: String, file: File): DocumentItem =
+        uploadDocumentBody(filename, file.asRequestBody(octetMedia))
+
+    private suspend fun uploadDocumentBody(filename: String, body: RequestBody): DocumentItem =
         withContext(Dispatchers.IO) {
             executeWithAutoReauth {
                 requestBuilder(apiUrl("api", "documents", query = mapOf("name" to filename)), mutating = true)
-                    .post(bytes.toRequestBody(octetMedia))
+                    .post(body)
                     .build()
             }.use { resp ->
                 ensureSuccess(resp)
@@ -297,7 +256,7 @@ class TonaClient(
         val page = getJson(apiUrl("api", "notes", "page", query = mapOf("path" to note.path)))
         val text = page["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
         val rev = page["rev"]?.jsonPrimitive?.contentOrNull.orEmpty()
-        val versRoot = runCatching { getJson(apiUrl("api", "notes", "versions", query = mapOf("path" to note.path))) }.getOrNull()
+        val versRoot = suspendRunCatching { getJson(apiUrl("api", "notes", "versions", query = mapOf("path" to note.path))) }.getOrNull()
         val versArr = versRoot?.get("versions") as? JsonArray
         val versions = buildList {
             versArr?.forEachIndexed { idx, el ->
@@ -305,7 +264,7 @@ class TonaClient(
                 val vId = vObj["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
                 val label = "v${idx + 1} · ${vObj["time"]?.jsonPrimitive?.contentOrNull.orEmpty().take(10)}"
                 val vBody = if (vId.isNotBlank()) {
-                    runCatching {
+                    suspendRunCatching {
                         val vUrl = apiUrl("api", "notes", "version", query = mapOf("path" to note.path, "id" to vId))
                         getJson(vUrl)["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
                     }.getOrDefault(text)
@@ -351,6 +310,7 @@ class TonaClient(
         val endpoints = listOf(apiUrl("api", "audio", "transcriptions"), apiUrl("api", "audio", "transcribe"))
         var lastError: Exception? = null
         for (url in endpoints) {
+            currentCoroutineContext().ensureActive()
             try {
                 executeWithAutoReauth { requestBuilder(url, mutating = true).post(body).build() }.use { resp ->
                     if (resp.code == 404) return@use
@@ -358,6 +318,8 @@ class TonaClient(
                     val obj = TonaJsonMappers.parseObject(resp.body?.string().orEmpty())
                     return@withContext obj["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 lastError = e
             }

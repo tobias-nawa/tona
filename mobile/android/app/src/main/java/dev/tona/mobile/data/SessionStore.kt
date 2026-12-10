@@ -5,6 +5,9 @@ package dev.tona.mobile.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -21,50 +24,123 @@ data class StoredSession(
     val deviceId: String? = null,
 )
 
+internal data class SessionBootstrap(
+    val session: StoredSession?,
+    val biometricEnabled: Boolean,
+    val language: AppLanguage,
+    val themeMode: AppThemeMode,
+    val keystoreUnavailable: Boolean,
+)
+
 /**
  * Stores authentication sessions encrypted with Android Keystore AES-256-GCM
  * (`TONA-2026-12-A2-006`). When Android Keystore is unavailable, sessions stay strictly in
- * memory and are NEVER written to unencrypted `SharedPreferences`. Non-sensitive UI
- * preferences live in a separate private preferences file.
+ * memory and are NEVER written to unencrypted `SharedPreferences`. Keystore/TEE opening is
+ * deferred off the constructor so calling `SessionStore(context)` on Main does zero IPC.
  */
-class SessionStore internal constructor(
-    private val securePrefs: SharedPreferences?,
-    private val uiPrefs: SharedPreferences,
-    private val cipher: SessionCipher? = null,
-    val keystoreUnavailable: Boolean = securePrefs == null || cipher == null,
+class SessionStore private constructor(
+    private val appContext: Context?,
+    private val injectedSecurePrefs: SharedPreferences?,
+    private val injectedUiPrefs: SharedPreferences?,
+    private val injectedCipher: SessionCipher?,
+    private val injectedKeystoreUnavailable: Boolean?,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
+    private val storageLock = Any()
+
+    @Volatile
+    private var secureInitialized = appContext == null
+
+    @Volatile
+    private var resolvedSecurePrefs: SharedPreferences? = injectedSecurePrefs
+
+    @Volatile
+    private var resolvedCipher: SessionCipher? = injectedCipher
+
+    @Volatile
+    private var resolvedUiPrefs: SharedPreferences? = injectedUiPrefs
+
     @Volatile
     private var inMemorySession: StoredSession? = null
 
     constructor(context: Context) : this(
         appContext = context.applicationContext,
-        secure = openSecureStorage(context.applicationContext),
+        injectedSecurePrefs = null,
+        injectedUiPrefs = null,
+        injectedCipher = null,
+        injectedKeystoreUnavailable = null,
     )
 
-    private constructor(
-        appContext: Context,
-        secure: Pair<SharedPreferences, SessionCipher>?,
+    internal constructor(
+        securePrefs: SharedPreferences?,
+        uiPrefs: SharedPreferences,
+        cipher: SessionCipher? = null,
+        keystoreUnavailable: Boolean = securePrefs == null || cipher == null,
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     ) : this(
-        securePrefs = secure?.first,
-        uiPrefs = appContext.getSharedPreferences(UI_PREFS_NAME, Context.MODE_PRIVATE),
-        cipher = secure?.second,
-        keystoreUnavailable = secure == null,
+        appContext = null,
+        injectedSecurePrefs = securePrefs,
+        injectedUiPrefs = uiPrefs,
+        injectedCipher = cipher,
+        injectedKeystoreUnavailable = keystoreUnavailable,
+        ioDispatcher = ioDispatcher,
     )
+
+    val keystoreUnavailable: Boolean
+        get() {
+            injectedKeystoreUnavailable?.let { return it }
+            ensureSecureStorage()
+            return resolvedSecurePrefs == null || resolvedCipher == null
+        }
+
+    internal suspend fun loadBootstrapAsync(): SessionBootstrap = withContext(ioDispatcher) {
+        val unavailable = keystoreUnavailable
+        SessionBootstrap(
+            session = loadSession(),
+            biometricEnabled = isBiometricEnabled(),
+            language = loadLanguage(),
+            themeMode = loadTheme(),
+            keystoreUnavailable = unavailable,
+        )
+    }
+
+    suspend fun loadSessionAsync(): StoredSession? = withContext(ioDispatcher) { loadSession() }
+
+    suspend fun saveSessionAsync(session: StoredSession): Boolean = withContext(ioDispatcher) { saveSession(session) }
+
+    suspend fun clearSessionAsync() = withContext(ioDispatcher) { clearSession() }
+
+    suspend fun saveLanguageAsync(language: AppLanguage) = withContext(ioDispatcher) { saveLanguage(language) }
+
+    suspend fun saveThemeAsync(theme: AppThemeMode) = withContext(ioDispatcher) { saveTheme(theme) }
+
+    suspend fun setBiometricEnabledAsync(enabled: Boolean) = withContext(ioDispatcher) { setBiometricEnabled(enabled) }
 
     fun loadSession(): StoredSession? {
         inMemorySession?.let { return it }
-        val prefs = securePrefs ?: return null
-        val activeCipher = cipher ?: return null
+        ensureSecureStorage()
+        val prefs = resolvedSecurePrefs ?: return null
+        val activeCipher = resolvedCipher ?: return null
         val envelope = readEnvelopeOrClear(prefs) ?: return null
-        val payload = activeCipher.decrypt(envelope, SESSION_AAD)
-        val session = payload?.let(::decodeSession)
-        if (session == null) {
-            // Corrupt ciphertext, key reset, or malformed JSON: wipe so the user cleanly re-pairs.
-            prefs.edit().remove(KEY_SESSION_BLOB).apply()
-            return null
+        when (val result = activeCipher.decryptDetailed(envelope, SESSION_AAD)) {
+            is DecryptResult.TransientError -> {
+                // Fail closed without deleting valid ciphertext on transient Keystore/IPC errors.
+                return null
+            }
+            is DecryptResult.Corrupt -> {
+                prefs.edit().remove(KEY_SESSION_BLOB).apply()
+                return null
+            }
+            is DecryptResult.Success -> {
+                val session = decodeSession(result.plaintext)
+                if (session == null) {
+                    prefs.edit().remove(KEY_SESSION_BLOB).apply()
+                    return null
+                }
+                inMemorySession = session
+                return session
+            }
         }
-        inMemorySession = session
-        return session
     }
 
     /**
@@ -73,8 +149,9 @@ class SessionStore internal constructor(
      */
     fun saveSession(session: StoredSession): Boolean {
         inMemorySession = session
-        val prefs = securePrefs ?: return false
-        val activeCipher = cipher ?: return false
+        ensureSecureStorage()
+        val prefs = resolvedSecurePrefs ?: return false
+        val activeCipher = resolvedCipher ?: return false
         val envelope = activeCipher.encrypt(encodeSession(session), SESSION_AAD) ?: return false
         prefs.edit()
             .clear()
@@ -85,17 +162,18 @@ class SessionStore internal constructor(
 
     fun clearSession() {
         inMemorySession = null
-        securePrefs?.edit()?.clear()?.apply()
+        ensureSecureStorage()
+        resolvedSecurePrefs?.edit()?.clear()?.apply()
     }
 
-    fun isBiometricEnabled(): Boolean = uiPrefs.getBoolean(KEY_BIOMETRIC, false)
+    fun isBiometricEnabled(): Boolean = uiPrefs().getBoolean(KEY_BIOMETRIC, false)
 
     fun setBiometricEnabled(enabled: Boolean) {
-        uiPrefs.edit().putBoolean(KEY_BIOMETRIC, enabled).apply()
+        uiPrefs().edit().putBoolean(KEY_BIOMETRIC, enabled).apply()
     }
 
     fun loadLanguage(): AppLanguage {
-        val saved = uiPrefs.getString(KEY_LANGUAGE, null)
+        val saved = uiPrefs().getString(KEY_LANGUAGE, null)
         return if (saved.isNullOrBlank()) {
             AppLanguage.fromTag(Locale.getDefault().language)
         } else {
@@ -104,13 +182,37 @@ class SessionStore internal constructor(
     }
 
     fun saveLanguage(language: AppLanguage) {
-        uiPrefs.edit().putString(KEY_LANGUAGE, language.tag).apply()
+        uiPrefs().edit().putString(KEY_LANGUAGE, language.tag).apply()
     }
 
-    fun loadTheme(): AppThemeMode = AppThemeMode.fromId(uiPrefs.getString(KEY_THEME, "system"))
+    fun loadTheme(): AppThemeMode = AppThemeMode.fromId(uiPrefs().getString(KEY_THEME, "system"))
 
     fun saveTheme(theme: AppThemeMode) {
-        uiPrefs.edit().putString(KEY_THEME, theme.id).apply()
+        uiPrefs().edit().putString(KEY_THEME, theme.id).apply()
+    }
+
+    private fun uiPrefs(): SharedPreferences {
+        resolvedUiPrefs?.let { return it }
+        return synchronized(storageLock) {
+            resolvedUiPrefs ?: requireNotNull(appContext)
+                .getSharedPreferences(UI_PREFS_NAME, Context.MODE_PRIVATE)
+                .also { resolvedUiPrefs = it }
+        }
+    }
+
+    private fun ensureSecureStorage() {
+        if (secureInitialized) return
+        synchronized(storageLock) {
+            if (secureInitialized) return
+            val ctx = appContext ?: run {
+                secureInitialized = true
+                return
+            }
+            val opened = openSecureStorage(ctx)
+            resolvedSecurePrefs = opened?.first
+            resolvedCipher = opened?.second
+            secureInitialized = true
+        }
     }
 
     private fun readEnvelopeOrClear(prefs: SharedPreferences): String? {
@@ -121,7 +223,6 @@ class SessionStore internal constructor(
             return null
         }
         if (envelope == null) {
-            // Clear unreadable legacy EncryptedSharedPreferences entries on upgrade.
             if (prefs.all.isNotEmpty()) {
                 prefs.edit().clear().apply()
             }

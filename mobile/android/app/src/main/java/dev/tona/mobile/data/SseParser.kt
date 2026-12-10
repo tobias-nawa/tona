@@ -3,6 +3,9 @@
 
 package dev.tona.mobile.data
 
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
+
 data class SseEvent(
     val event: String,
     val data: String,
@@ -55,5 +58,65 @@ class SseParser {
             parser.flush()?.let { out.add(it) }
             return out
         }
+    }
+}
+
+/**
+ * Accumulates SSE chat deltas and throttles UI snapshot callbacks to ~30 fps (~33 ms)
+ * so high-throughput streams (100-500 tok/s) avoid O(N^2) string copies and UI churn.
+ */
+internal class SseDeltaAccumulator(
+    private val onDelta: (String) -> Unit,
+    private val throttleNs: Long = DEFAULT_THROTTLE_NS,
+    private val nanoClock: () -> Long = { System.nanoTime() },
+) {
+    private val fullText = StringBuilder()
+    private var lastEmitNs = 0L
+    private var dirty = false
+
+    fun accept(ev: SseEvent) {
+        val obj = TonaJsonMappers.parseObject(ev.data)
+        when (ev.event) {
+            "delta" -> {
+                val chunk = obj["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                if (chunk.isEmpty()) return
+                fullText.append(chunk)
+                val now = nanoClock()
+                if (lastEmitNs == 0L || now - lastEmitNs >= throttleNs) {
+                    lastEmitNs = now
+                    dirty = false
+                    onDelta(fullText.toString())
+                } else {
+                    dirty = true
+                }
+            }
+            "done" -> {
+                val finalContent = obj["content"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                if (finalContent.isNotEmpty()) {
+                    fullText.clear()
+                    fullText.append(finalContent)
+                    lastEmitNs = nanoClock()
+                    dirty = false
+                    onDelta(finalContent)
+                }
+            }
+            "error", "context_too_long" -> {
+                val msg = obj["message"]?.jsonPrimitive?.contentOrNull ?: "Stream interrupted."
+                throw TonaApiException(500, msg)
+            }
+        }
+    }
+
+    fun finish(): String {
+        val result = fullText.toString()
+        if (dirty) {
+            dirty = false
+            onDelta(result)
+        }
+        return result
+    }
+
+    companion object {
+        const val DEFAULT_THROTTLE_NS = 33_000_000L
     }
 }

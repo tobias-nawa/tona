@@ -4,14 +4,25 @@
 package dev.tona.mobile.data
 
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import java.security.GeneralSecurityException
+import java.security.InvalidKeyException
 import java.security.KeyStore
+import java.security.UnrecoverableKeyException
 import java.util.Base64
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+
+sealed interface DecryptResult {
+    data class Success(val plaintext: String) : DecryptResult
+
+    data object Corrupt : DecryptResult
+
+    data object TransientError : DecryptResult
+}
 
 /**
  * Authenticated encryption contract for persisting local credentials at rest.
@@ -22,16 +33,15 @@ interface SessionCipher {
     fun encrypt(plaintext: String, aad: String = ""): String?
 
     fun decrypt(envelope: String, aad: String = ""): String?
+
+    fun decryptDetailed(envelope: String, aad: String = ""): DecryptResult =
+        decrypt(envelope, aad)?.let { DecryptResult.Success(it) } ?: DecryptResult.Corrupt
 }
 
 /**
  * AES-256-GCM authenticated encryption backed by a [SecretKey] (in production, stored inside
  * `AndroidKeyStore`). Ciphertexts use a versioned envelope:
  * `v1:<base64(iv_12_bytes || ciphertext || gcm_tag_16_bytes)>`.
- *
- * Initializing `Cipher.ENCRYPT_MODE` without an explicit IV lets `AndroidKeyStore` (with
- * `setRandomizedEncryptionRequired(true)`) and standard JCA providers generate a fresh
- * 96-bit random IV per write.
  */
 class AesGcmSessionCipher internal constructor(
     private val keySupplier: () -> SecretKey,
@@ -55,21 +65,23 @@ class AesGcmSessionCipher internal constructor(
         } catch (_: GeneralSecurityException) {
             null
         } catch (_: RuntimeException) {
-            // Android Keystore providers can throw ProviderException / KeyStoreConnectException.
             null
         }
     }
 
-    override fun decrypt(envelope: String, aad: String): String? {
-        if (!envelope.startsWith(ENVELOPE_PREFIX)) return null
+    override fun decrypt(envelope: String, aad: String): String? =
+        (decryptDetailed(envelope, aad) as? DecryptResult.Success)?.plaintext
+
+    override fun decryptDetailed(envelope: String, aad: String): DecryptResult {
+        if (!envelope.startsWith(ENVELOPE_PREFIX)) return DecryptResult.Corrupt
         val encoded = envelope.substring(ENVELOPE_PREFIX.length)
-        if (encoded.isEmpty()) return null
+        if (encoded.isEmpty()) return DecryptResult.Corrupt
         val combined = try {
             Base64.getDecoder().decode(encoded)
         } catch (_: IllegalArgumentException) {
-            return null
+            return DecryptResult.Corrupt
         }
-        if (combined.size < GCM_IV_BYTES + GCM_TAG_BYTES) return null
+        if (combined.size < GCM_IV_BYTES + GCM_TAG_BYTES) return DecryptResult.Corrupt
         val iv = combined.copyOfRange(0, GCM_IV_BYTES)
         val ciphertext = combined.copyOfRange(GCM_IV_BYTES, combined.size)
         return try {
@@ -78,11 +90,12 @@ class AesGcmSessionCipher internal constructor(
             if (aad.isNotEmpty()) {
                 cipher.updateAAD(aad.toByteArray(Charsets.UTF_8))
             }
-            String(cipher.doFinal(ciphertext), Charsets.UTF_8)
+            DecryptResult.Success(String(cipher.doFinal(ciphertext), Charsets.UTF_8))
         } catch (_: GeneralSecurityException) {
-            null
+            DecryptResult.Corrupt
         } catch (_: RuntimeException) {
-            null
+            // Transient Keystore/TEE IPC or ProviderException: do not wipe valid stored ciphertext.
+            DecryptResult.TransientError
         }
     }
 
@@ -98,31 +111,54 @@ class AesGcmSessionCipher internal constructor(
 
         /**
          * Opens or generates an AES-256-GCM key inside `AndroidKeyStore`.
-         * If an existing key is corrupted or permanently invalidated, deletes the alias, calls
-         * [onKeyReset] to wipe stale ciphertext, and retries key generation once. Returns `null`
-         * when `AndroidKeyStore` is unavailable so callers fail closed.
+         * Deletes the alias and calls [onKeyReset] ONLY on permanent key invalidation
+         * ([KeyPermanentlyInvalidatedException], [UnrecoverableKeyException], [InvalidKeyException]).
+         * On transient Keystore/IPC/provider errors, fails closed without wiping key or ciphertext.
          */
         fun openAndroidKeystore(
             alias: String = DEFAULT_KEY_ALIAS,
             onKeyReset: () -> Unit = {},
+        ): AesGcmSessionCipher? = openWithOps(
+            loadKey = { loadOrGenerateKey(alias) },
+            probeKey = { key -> Cipher.getInstance(TRANSFORMATION).init(Cipher.ENCRYPT_MODE, key) },
+            deleteKey = { deleteKey(alias) },
+            generateKey = { generateKey(alias) },
+            onKeyReset = onKeyReset,
+        )
+
+        internal fun openWithOps(
+            loadKey: () -> SecretKey,
+            probeKey: (SecretKey) -> Unit,
+            deleteKey: () -> Unit,
+            generateKey: () -> SecretKey,
+            onKeyReset: () -> Unit,
         ): AesGcmSessionCipher? {
             return try {
-                val key = loadOrGenerateKey(alias)
-                // Probe encryption init once on open to detect permanently invalidated keys early.
-                Cipher.getInstance(TRANSFORMATION).init(Cipher.ENCRYPT_MODE, key)
-                AesGcmSessionCipher { loadOrGenerateKey(alias) }
-            } catch (_: Exception) {
-                runCatching { deleteKey(alias) }
+                val key = loadKey()
+                probeKey(key)
+                AesGcmSessionCipher(loadKey)
+            } catch (err: Exception) {
+                if (!isPermanentKeyInvalidation(err)) {
+                    return null
+                }
+                runCatching { deleteKey() }
                 runCatching { onKeyReset() }
                 try {
-                    val key = generateKey(alias)
-                    Cipher.getInstance(TRANSFORMATION).init(Cipher.ENCRYPT_MODE, key)
-                    AesGcmSessionCipher { loadOrGenerateKey(alias) }
+                    val key = generateKey()
+                    probeKey(key)
+                    AesGcmSessionCipher(loadKey)
                 } catch (_: Exception) {
                     null
                 }
             }
         }
+
+        internal fun isPermanentKeyInvalidation(error: Throwable): Boolean =
+            generateSequence(error) { it.cause }.any { cause ->
+                cause is KeyPermanentlyInvalidatedException ||
+                    cause is UnrecoverableKeyException ||
+                    cause is InvalidKeyException
+            }
 
         internal fun forTestKey(secretKey: SecretKey): AesGcmSessionCipher =
             AesGcmSessionCipher { secretKey }

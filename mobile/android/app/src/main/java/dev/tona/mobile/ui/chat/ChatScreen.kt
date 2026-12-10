@@ -64,6 +64,8 @@ import dev.tona.mobile.ui.TestTags
 import dev.tona.mobile.ui.components.HostOnlyDisabledNotice
 import dev.tona.mobile.ui.theme.TonaTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -86,6 +88,7 @@ fun ChatScreen(
     state: TonaUiState,
     callbacks: ChatCallbacks,
     modifier: Modifier = Modifier,
+    streamingText: StateFlow<String> = MutableStateFlow(""),
 ) {
     val colors = TonaTheme.colors
     val context = LocalContext.current
@@ -147,6 +150,7 @@ fun ChatScreen(
                     } else {
                         AssistantMessageBlock(
                             message = msg,
+                            streamingText = if (msg.streaming) streamingText else null,
                             widgetCount = if (idx == lastAsstIdx) widgetCount else 0,
                             onOpenDocument = callbacks.onOpenDocument,
                             onOpenCanvas = callbacks.onToggleCanvas,
@@ -161,12 +165,12 @@ fun ChatScreen(
         }
         ChatComposer(
             value = inputText,
-            enabled = !state.hostOnlyActionsDisabled,
+            enabled = !state.hostOnlyActionsDisabled && !state.isStreaming,
             onValueChange = { inputText = it },
             onAttach = { attachSheetOpen = true },
             onVoice = callbacks.onOpenVoiceSheet,
             onSend = {
-                if (!state.hostOnlyActionsDisabled && inputText.isNotBlank()) {
+                if (!state.hostOnlyActionsDisabled && !state.isStreaming && inputText.isNotBlank()) {
                     callbacks.onSendMessage(inputText)
                     inputText = ""
                 }

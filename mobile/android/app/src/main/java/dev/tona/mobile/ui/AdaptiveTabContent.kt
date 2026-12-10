@@ -8,8 +8,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.tona.mobile.data.MainTab
 import dev.tona.mobile.data.TonaAppViewModel
 import dev.tona.mobile.data.TonaUiState
@@ -75,7 +77,12 @@ private fun ChatTabPane(
         onBrowseFiles = { viewModel.selectTab(MainTab.DOCS) },
     )
     Row(modifier = modifier.fillMaxSize()) {
-        ChatScreen(state = state, callbacks = chatCallbacks, modifier = Modifier.weight(1f))
+        ChatScreen(
+            state = state,
+            streamingText = viewModel.streamingText,
+            callbacks = chatCallbacks,
+            modifier = Modifier.weight(1f),
+        )
         if (isTablet && state.canvasOpen) {
             VerticalDivider(color = colors.line)
             CanvasPaneContent(
@@ -142,6 +149,8 @@ private fun DocsTabPane(
 ) {
     val colors = TonaTheme.colors
     val detail = state.activeDocument
+    val preview by viewModel.docPreview.collectAsStateWithLifecycle()
+    val previewBytes = detail?.let { d -> preview?.takeIf { it.docId == d.id }?.bytes }
     if (isTablet) {
         Row(modifier = modifier.fillMaxSize()) {
             DocumentsScreen(
@@ -154,7 +163,7 @@ private fun DocsTabPane(
                 VerticalDivider(color = colors.line)
                 DocumentDetailScreen(
                     doc = detail,
-                    previewBytes = state.docPreviewBytes,
+                    previewBytes = previewBytes,
                     showBack = false,
                     hostOnlyDisabled = state.hostOnlyActionsDisabled,
                     viewModel = viewModel,
@@ -166,7 +175,7 @@ private fun DocsTabPane(
     } else if (detail != null) {
         DocumentDetailScreen(
             doc = detail,
-            previewBytes = state.docPreviewBytes,
+            previewBytes = previewBytes,
             showBack = true,
             hostOnlyDisabled = state.hostOnlyActionsDisabled,
             viewModel = viewModel,

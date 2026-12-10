@@ -13,7 +13,9 @@ import java.nio.ByteOrder
 import kotlin.math.min
 import kotlin.math.sqrt
 
-class VoiceRecorder {
+class VoiceRecorder(
+    private val maxPcmBytes: Int = MAX_PCM_BYTES,
+) {
     private var audioRecord: AudioRecord? = null
     private var captureThread: Thread? = null
     private val pcmStream = ByteArrayOutputStream()
@@ -22,7 +24,11 @@ class VoiceRecorder {
     private var recording = false
 
     @SuppressLint("MissingPermission")
-    fun start(onAmplitude: (Float) -> Unit): Boolean {
+    fun start(
+        onAmplitude: (Float) -> Unit,
+        onError: (Int) -> Unit = {},
+        onMaxDurationReached: () -> Unit = {},
+    ): Boolean {
         if (recording) return true
         val minBuf = AudioRecord.getMinBufferSize(
             SAMPLE_RATE,
@@ -41,32 +47,68 @@ class VoiceRecorder {
             record.release()
             return false
         }
-        pcmStream.reset()
+        synchronized(pcmStream) { pcmStream.reset() }
         audioRecord = record
         recording = true
         record.startRecording()
-        captureThread = Thread {
-            val buf = ShortArray(minBuf / 2)
-            val byteBuf = ByteArray(buf.size * 2)
-            while (recording) {
-                val read = record.read(buf, 0, buf.size)
-                if (read > 0) {
-                    var sumSq = 0.0
-                    for (i in 0 until read) {
-                        val s = buf[i].toInt()
-                        sumSq += s * s
-                        byteBuf[i * 2] = (s and 0xFF).toByte()
-                        byteBuf[i * 2 + 1] = ((s ushr 8) and 0xFF).toByte()
-                    }
-                    synchronized(pcmStream) {
-                        pcmStream.write(byteBuf, 0, read * 2)
-                    }
-                    val rms = sqrt(sumSq / read) / 32768.0
-                    onAmplitude(min(1f, (rms * 4.0).toFloat()))
-                }
-            }
-        }.apply { start() }
+        val sampleBufSize = (minBuf / 2).coerceAtLeast(256)
+        captureThread = Thread({
+            runCaptureLoop(
+                sampleBufSize = sampleBufSize,
+                readSamples = { buf, off, len -> record.read(buf, off, len) },
+                onAmplitude = onAmplitude,
+                onError = onError,
+                onMaxDurationReached = onMaxDurationReached,
+            )
+        }, "tona-voice-capture").apply { start() }
         return true
+    }
+
+    internal fun runCaptureLoop(
+        sampleBufSize: Int,
+        readSamples: (ShortArray, Int, Int) -> Int,
+        onAmplitude: (Float) -> Unit,
+        onError: (Int) -> Unit = {},
+        onMaxDurationReached: () -> Unit = {},
+    ) {
+        recording = true
+        val buf = ShortArray(sampleBufSize.coerceAtLeast(1))
+        val byteBuf = ByteArray(buf.size * 2)
+        var totalBytes = 0
+        while (recording) {
+            val read = readSamples(buf, 0, buf.size)
+            if (read < 0) {
+                recording = false
+                onError(read)
+                return
+            }
+            if (read == 0) {
+                runCatching { Thread.sleep(10L) }
+                continue
+            }
+            var sumSq = 0.0
+            for (i in 0 until read) {
+                val s = buf[i].toInt()
+                sumSq += s * s
+                byteBuf[i * 2] = (s and 0xFF).toByte()
+                byteBuf[i * 2 + 1] = ((s ushr 8) and 0xFF).toByte()
+            }
+            val remaining = (maxPcmBytes - totalBytes).coerceAtLeast(0)
+            val bytesToWrite = min(read * 2, remaining)
+            if (bytesToWrite > 0) {
+                synchronized(pcmStream) {
+                    pcmStream.write(byteBuf, 0, bytesToWrite)
+                }
+                totalBytes += bytesToWrite
+            }
+            val rms = sqrt(sumSq / read) / 32768.0
+            onAmplitude(min(1f, (rms * 4.0).toFloat()))
+            if (totalBytes >= maxPcmBytes) {
+                recording = false
+                onMaxDurationReached()
+                return
+            }
+        }
     }
 
     fun stopAndBuildWav(): ByteArray {
@@ -76,7 +118,11 @@ class VoiceRecorder {
         runCatching { audioRecord?.release() }
         audioRecord = null
         captureThread = null
-        val pcm = synchronized(pcmStream) { pcmStream.toByteArray() }
+        val pcm = synchronized(pcmStream) {
+            val bytes = pcmStream.toByteArray()
+            pcmStream.reset()
+            bytes
+        }
         return encodeWav(pcm)
     }
 
@@ -94,6 +140,8 @@ class VoiceRecorder {
         const val SAMPLE_RATE = 16_000
         private const val CHANNELS = 1
         private const val BITS_PER_SAMPLE = 16
+        private const val MAX_DURATION_SECONDS = 10 * 60
+        const val MAX_PCM_BYTES = SAMPLE_RATE * CHANNELS * (BITS_PER_SAMPLE / 8) * MAX_DURATION_SECONDS
 
         fun encodeWav(pcmData: ByteArray): ByteArray {
             val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
