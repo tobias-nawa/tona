@@ -28,6 +28,25 @@ pick_runtime() {
 }
 
 RUNTIME="$(pick_runtime)"
+IS_PODMAN=0
+if [ "$RUNTIME" = "podman" ] || "$RUNTIME" --version 2>&1 | grep -qi podman; then
+  IS_PODMAN=1
+fi
+
+MOUNT_OPT="rw"
+KEY_OPT="ro"
+if [ "$IS_PODMAN" -eq 1 ] || [ -e /sys/fs/selinux/enforce ]; then
+  MOUNT_OPT="rw,Z"
+  KEY_OPT="ro,Z"
+fi
+
+# Rootful Docker writes root-owned files into bind mounts unless run as the host UID/GID.
+# Rootless Podman maps container UID 0 to the invoking user automatically.
+USER_ARGS=(-e HOME=/tmp)
+if [ "$IS_PODMAN" -eq 0 ] && [ "$(id -u)" -ne 0 ]; then
+  USER_ARGS+=(--user "$(id -u):$(id -g)")
+fi
+
 WORK_BASE="$ROOT/work/tmp"
 mkdir -p "$WORK_BASE"
 TMPDIR_IT="$(mktemp -d "$WORK_BASE/backup-it-XXXXXX")"
@@ -37,7 +56,12 @@ SFTP_NAME="tona-it-sftp-$$"
 
 cleanup() {
   "$RUNTIME" rm -f "$S3_NAME" "$DAV_NAME" "$SFTP_NAME" >/dev/null 2>&1 || true
-  rm -rf "$TMPDIR_IT"
+  if [ -d "$TMPDIR_IT" ] && ! rm -rf "$TMPDIR_IT" 2>/dev/null; then
+    "$RUNTIME" run --rm -v "${TMPDIR_IT}:/cleanup:${MOUNT_OPT}" \
+      --entrypoint /bin/sh "$RCLONE_IMAGE" \
+      -c 'rm -rf /cleanup/* /cleanup/.[!.]* /cleanup/..?*' >/dev/null 2>&1 || true
+    rm -rf "$TMPDIR_IT" || true
+  fi
 }
 trap cleanup EXIT
 
@@ -85,16 +109,12 @@ if command -v ssh-keygen >/dev/null 2>&1; then
   cp "$SFTP_KEYS/id_ed25519.pub" "$SFTP_KEYS/authorized_keys"
   chmod 644 "$SFTP_KEYS/authorized_keys"
   SFTP_KEY_FILE="$SFTP_KEYS/id_ed25519"
-  KEY_ARGS=(-v "$SFTP_KEYS:/keys:ro,Z")
-fi
-
-MOUNT_OPT="rw"
-if [ "$RUNTIME" = "podman" ] || [ -e /sys/fs/selinux/enforce ]; then
-  MOUNT_OPT="rw,Z"
+  KEY_ARGS=(-v "$SFTP_KEYS:/keys:${KEY_OPT}")
 fi
 
 echo "backup-it: starting VersityGW (S3) on 127.0.0.1:$S3_PORT ..."
 "$RUNTIME" run -d --rm --name "$S3_NAME" \
+  "${USER_ARGS[@]}" \
   -p "127.0.0.1:${S3_PORT}:7070" \
   -v "${S3_DATA}:/data:${MOUNT_OPT}" \
   -v "${S3_META}:/meta:${MOUNT_OPT}" \
@@ -104,17 +124,20 @@ echo "backup-it: starting VersityGW (S3) on 127.0.0.1:$S3_PORT ..."
 
 echo "backup-it: starting rclone (WebDAV) on 127.0.0.1:$DAV_PORT ..."
 "$RUNTIME" run -d --rm --name "$DAV_NAME" \
+  "${USER_ARGS[@]}" \
   -p "127.0.0.1:${DAV_PORT}:8080" \
   -v "${DAV_DATA}:/data:${MOUNT_OPT}" \
   "$RCLONE_IMAGE" \
+  --config /dev/null --cache-dir /tmp \
   serve webdav /data --addr :8080 --user "tona-dav" --pass "${DAV_PASS}" >/dev/null
 
 echo "backup-it: starting rclone (SFTP) on 127.0.0.1:$SFTP_PORT ..."
-SFTP_CMD=(serve sftp /data --addr :2022 --user "tona-sftp" --pass "${SFTP_PASS}")
+SFTP_CMD=(--config /dev/null --cache-dir /tmp serve sftp /data --addr :2022 --user "tona-sftp" --pass "${SFTP_PASS}")
 if [ -n "$SFTP_KEY_FILE" ]; then
   SFTP_CMD+=(--authorized-keys /keys/authorized_keys)
 fi
 "$RUNTIME" run -d --rm --name "$SFTP_NAME" \
+  "${USER_ARGS[@]}" \
   -p "127.0.0.1:${SFTP_PORT}:2022" \
   -v "${SFTP_DATA}:/data:${MOUNT_OPT}" \
   "${KEY_ARGS[@]}" \
