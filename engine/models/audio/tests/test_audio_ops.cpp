@@ -197,6 +197,91 @@ void test_relpos_rope_and_groupnorm() {
     check(std::memcmp(o1.data(), o2.data(), o1.size() * sizeof(float)) == 0, "RelPos SDPA bit-exact 1 vs 2 threads");
 }
 
+void test_conv_variants() {
+    // Multi-channel Conv2D 3x3 s2 (c_in=2), DWConv2D 3x3 s2, PWConv2D 1x1, dilated Conv1D, and multi-thread DWConv1D.
+    constexpr int kH = 16, kW = 8, kC = 4;
+    std::vector<float> img(static_cast<size_t>(kH) * kW * 2, 0.5f);
+    std::vector<float> w_mc(static_cast<size_t>(kC) * 2 * 9, 0.1f);
+    std::vector<float> b_mc(kC, 0.05f);
+    std::vector<float> out_mc1(static_cast<size_t>(8) * 4 * kC);
+    std::vector<float> out_mc2(out_mc1.size());
+    conv2d_3x3_s2_f32(Conv2dArgs{img.data(), w_mc.data(), b_mc.data(), out_mc1.data(), kH, kW, 2, kC, true, 1});
+    conv2d_3x3_s2_f32(Conv2dArgs{img.data(), w_mc.data(), b_mc.data(), out_mc2.data(), kH, kW, 2, kC, true, 2});
+    check(std::memcmp(out_mc1.data(), out_mc2.data(), out_mc1.size() * sizeof(float)) == 0,
+          "Multi-channel Conv2D 1 vs 2 threads bit-exact");
+
+    std::vector<float> dw_w(static_cast<size_t>(kC) * 9, 0.2f);
+    std::vector<float> dw_out(static_cast<size_t>(4) * 2 * kC);
+    dw_conv2d_3x3_s2_f32(Conv2dArgs{out_mc1.data(), dw_w.data(), b_mc.data(), dw_out.data(), 8, 4, kC, kC, true, 2});
+    std::vector<float> pw_w(static_cast<size_t>(kC) * kC, 0.25f);
+    std::vector<float> pw_out(dw_out.size());
+    pw_conv2d_1x1_f32(Conv2dArgs{dw_out.data(), pw_w.data(), b_mc.data(), pw_out.data(), 4, 2, kC, kC, true, 2});
+    for (float v : pw_out) check(v >= 0.0f && std::isfinite(v), "DWConv2D + PWConv2D ReLU finite");
+
+    // Dilated general Conv1D (dilation=2, t_in=20, 1 vs 2 threads) and parallel DWConv1D.
+    constexpr int kT = 20;
+    std::vector<float> seq(static_cast<size_t>(kT) * kC);
+    for (size_t i = 0; i < seq.size(); ++i) seq[i] = det_val(static_cast<int>(i));
+    std::vector<float> c1_w(static_cast<size_t>(kC) * kC * 3, 0.1f);
+    std::vector<float> c1_o1(seq.size()), c1_o2(seq.size());
+    conv1d_f32(Conv1dArgs{seq.data(), c1_w.data(), b_mc.data(), c1_o1.data(), kT, kC, kC, 3, 1, 2, 2, nullptr, 1});
+    conv1d_f32(Conv1dArgs{seq.data(), c1_w.data(), b_mc.data(), c1_o2.data(), kT, kC, kC, 3, 1, 2, 2, nullptr, 2});
+    check(std::memcmp(c1_o1.data(), c1_o2.data(), c1_o1.size() * sizeof(float)) == 0,
+          "Dilated Conv1D 1 vs 2 threads bit-exact");
+
+    std::vector<float> dw1_w(static_cast<size_t>(kC) * 3, 0.3f);
+    std::vector<float> dw1_o1(seq.size()), dw1_o2(seq.size());
+    dw_conv1d_f32(Conv1dArgs{seq.data(), dw1_w.data(), b_mc.data(), dw1_o1.data(), kT, kC, kC, 3, 1, 1, 1, nullptr, 1});
+    dw_conv1d_f32(Conv1dArgs{seq.data(), dw1_w.data(), b_mc.data(), dw1_o2.data(), kT, kC, kC, 3, 1, 1, 1, nullptr, 2});
+    check(std::memcmp(dw1_o1.data(), dw1_o2.data(), dw1_o1.size() * sizeof(float)) == 0,
+          "Parallel DWConv1D 1 vs 2 threads bit-exact");
+}
+
+void test_sdpa_and_norm_variants() {
+    // Bidirectional SDPA, Causal GQA SDPA (4 Q heads, 2 KV heads), and Cross-Attention SDPA.
+    constexpr int kTq = 4, kTkv = 6, kHq = 4, kHkv = 2, kDim = 8;
+    std::vector<float> q(static_cast<size_t>(kTq) * kHq * kDim);
+    std::vector<float> k(static_cast<size_t>(kTkv) * kHkv * kDim);
+    std::vector<float> v(static_cast<size_t>(kTkv) * kHkv * kDim);
+    for (size_t i = 0; i < q.size(); ++i) q[i] = det_val(static_cast<int>(i));
+    for (size_t i = 0; i < k.size(); ++i) k[i] = det_val(static_cast<int>(i) + 11);
+    for (size_t i = 0; i < v.size(); ++i) v[i] = det_val(static_cast<int>(i) + 29);
+
+    std::vector<float> o_bi1(q.size()), o_bi2(q.size());
+    sdpa_bidirectional(SdpaArgs{q.data(), k.data(), v.data(), o_bi1.data(), kTq, kTkv, kHq, kHkv, kDim, 0, 1});
+    sdpa_bidirectional(SdpaArgs{q.data(), k.data(), v.data(), o_bi2.data(), kTq, kTkv, kHq, kHkv, kDim, 0, 2});
+    check(std::memcmp(o_bi1.data(), o_bi2.data(), o_bi1.size() * sizeof(float)) == 0, "Bidirectional SDPA 1 vs 2t");
+
+    std::vector<float> o_c1(q.size()), o_c2(q.size());
+    sdpa_causal_gqa(SdpaArgs{q.data(), k.data(), v.data(), o_c1.data(), kTq, kTkv, kHq, kHkv, kDim, 0, 2});
+    // Mutating future key/value at j=5 must not affect query i=0 under causal masking.
+    std::vector<float> v_mod = v;
+    for (size_t i = static_cast<size_t>(5) * kHkv * kDim; i < v_mod.size(); ++i) v_mod[i] = 99.0f;
+    sdpa_causal_gqa(SdpaArgs{q.data(), k.data(), v_mod.data(), o_c2.data(), kTq, kTkv, kHq, kHkv, kDim, 0, 1});
+    const size_t first_row = static_cast<size_t>(kHq) * kDim;
+    check(std::equal(o_c1.begin(), o_c1.begin() + static_cast<ptrdiff_t>(first_row), o_c2.begin()),
+          "Causal GQA masks future positions");
+
+    std::vector<float> o_x(q.size());
+    sdpa_cross(SdpaArgs{q.data(), k.data(), v.data(), o_x.data(), kTq, kTkv, kHq, kHkv, kDim, 0, 2});
+    check(std::memcmp(o_bi1.data(), o_x.data(), o_x.size() * sizeof(float)) == 0, "Cross-attention matches full SDPA");
+
+    // RMSNorm, GELU, ReLU, SwiGLU, parallel SiLU, parallel GLU.
+    std::vector<float> act(8192);
+    for (size_t i = 0; i < act.size(); ++i) act[i] = det_val(static_cast<int>(i));
+    std::vector<float> rms_out(16), w_rms(8, 1.0f);
+    rms_norm(act.data(), w_rms.data(), rms_out.data(), 2, 8, 1e-5f);
+    check(std::isfinite(rms_out[0]), "RMSNorm finite");
+    silu_inplace(act.data(), act.size(), 2);
+    gelu_erf_inplace(act.data(), 64);
+    relu_inplace(act.data(), 64);
+    std::vector<float> sw(64);
+    swiglu(act.data(), act.data() + 64, sw.data(), 64);
+    std::vector<float> glu_out(static_cast<size_t>(20) * 8);
+    glu(act.data(), glu_out.data(), 20, 8, 2);
+    check(std::isfinite(sw[0]) && std::isfinite(glu_out[0]), "SwiGLU and parallel GLU finite");
+}
+
 }  // namespace
 
 int main() {
@@ -204,6 +289,8 @@ int main() {
     test_gemm_f16();
     test_conv_and_bn_folding();
     test_relpos_rope_and_groupnorm();
+    test_conv_variants();
+    test_sdpa_and_norm_variants();
     if (g_failures > 0) {
         std::fprintf(stderr, "test_audio_ops: %d failure(s)\n", g_failures);
         return EXIT_FAILURE;

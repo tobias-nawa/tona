@@ -1,25 +1,28 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Synthetic tiny Parakeet GGUF end-to-end test: GGUF load, subsampler, FastConformer, VAD, TDT, and 1 vs 4 thread
-// determinism.
+// Synthetic mini Parakeet end-to-end test: GGUF load, subsampler, FastConformer, built-in VAD head and long-form
+// pause-guided segmenter, TDT decode, registry hooks, and 1 vs 4 thread determinism.
 #include <cmath>
-#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 #include <filesystem>
-#include <fstream>
+#include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
-#include "gguf/quant.h"
-#include "models/audio/ops/gemm_q8.h"
+#include "gguf/gguf.h"
+#include "models/audio/parakeet/model.h"
+#include "models/audio/parakeet/vad.h"
 #include "models/audio/registry.h"
+#include "models/audio/tests/mini_parakeet_fixture.h"
 
 namespace {
 
 using namespace tona;
 using namespace tona::models::audio;
+using namespace tona::models::audio::parakeet;
+using namespace tona::models::audio::test;
 
 int g_failures = 0;
 
@@ -30,297 +33,97 @@ void check(bool cond, const char* msg) {
     }
 }
 
-class GgufBuilder {
+class StubAudioModel final : public AudioModel {
 public:
-    void kv_str(const std::string& k, const std::string& v) {
-        append_str(kv_buf_, k);
-        append_u32(kv_buf_, 8);
-        append_str(kv_buf_, v);
-        ++n_kv_;
-    }
-
-    void kv_i32(const std::string& k, int32_t v) {
-        append_str(kv_buf_, k);
-        append_u32(kv_buf_, 5);
-        append_raw(kv_buf_, &v, sizeof(v));
-        ++n_kv_;
-    }
-
-    void kv_f32(const std::string& k, float v) {
-        append_str(kv_buf_, k);
-        append_u32(kv_buf_, 6);
-        append_raw(kv_buf_, &v, sizeof(v));
-        ++n_kv_;
-    }
-
-    void kv_bool(const std::string& k, bool v) {
-        append_str(kv_buf_, k);
-        append_u32(kv_buf_, 7);
-        const uint8_t b = v ? 1 : 0;
-        kv_buf_.push_back(b);
-        ++n_kv_;
-    }
-
-    void kv_i32_arr(const std::string& k, const std::vector<int32_t>& vals) {
-        append_str(kv_buf_, k);
-        append_u32(kv_buf_, 9);
-        append_u32(kv_buf_, 5);
-        append_u64(kv_buf_, vals.size());
-        for (int32_t v : vals) append_raw(kv_buf_, &v, sizeof(v));
-        ++n_kv_;
-    }
-
-    void kv_str_arr(const std::string& k, const std::vector<std::string>& vals) {
-        append_str(kv_buf_, k);
-        append_u32(kv_buf_, 9);
-        append_u32(kv_buf_, 8);
-        append_u64(kv_buf_, vals.size());
-        for (const auto& s : vals) append_str(kv_buf_, s);
-        ++n_kv_;
-    }
-
-    void tensor_f32(const std::string& name, const std::vector<uint64_t>& dims, const std::vector<float>& vals) {
-        std::vector<uint8_t> raw(vals.size() * sizeof(float));
-        std::memcpy(raw.data(), vals.data(), raw.size());
-        add_tensor(name, dims, 0, raw);
-    }
-
-    void tensor_f16(const std::string& name, const std::vector<uint64_t>& dims, const std::vector<float>& vals) {
-        std::vector<uint16_t> h(vals.size());
-        for (size_t i = 0; i < vals.size(); ++i) h[i] = fp32_to_fp16(vals[i]);
-        std::vector<uint8_t> raw(h.size() * sizeof(uint16_t));
-        std::memcpy(raw.data(), h.data(), raw.size());
-        add_tensor(name, dims, 1, raw);
-    }
-
-    void tensor_q8(const std::string& name, uint64_t k, uint64_t n, float fill_val) {
-        const uint64_t nb = k / 32;
-        std::vector<ops::BlockQ8_0> blocks(static_cast<size_t>(n * nb));
-        const float d = std::fabs(fill_val) / 127.0f;
-        const int8_t qv = (fill_val == 0.0f) ? 0 : (fill_val > 0.0f ? 127 : -127);
-        for (auto& blk : blocks) {
-            blk.d = fp32_to_fp16(d);
-            std::memset(blk.qs, qv, sizeof(blk.qs));
-        }
-        std::vector<uint8_t> raw(blocks.size() * sizeof(ops::BlockQ8_0));
-        std::memcpy(raw.data(), blocks.data(), raw.size());
-        add_tensor(name, {k, n}, 8, raw);
-    }
-
-    void write(const std::string& path) const {
-        std::vector<uint8_t> header;
-        header.insert(header.end(), {'G', 'G', 'U', 'F'});
-        append_u32(header, 3);
-        append_u64(header, tensors_.size());
-        append_u64(header, n_kv_);
-        header.insert(header.end(), kv_buf_.begin(), kv_buf_.end());
-        uint64_t offset = 0;
-        for (const auto& t : tensors_) {
-            append_str(header, t.name);
-            append_u32(header, static_cast<uint32_t>(t.dims.size()));
-            for (uint64_t d : t.dims) append_u64(header, d);
-            append_u32(header, t.type);
-            append_u64(header, offset);
-            offset += align32(t.raw.size());
-        }
-        pad_to_32(header);
-        std::ofstream os(path, std::ios::binary);
-        os.write(reinterpret_cast<const char*>(header.data()), static_cast<std::streamsize>(header.size()));
-        for (const auto& t : tensors_) {
-            os.write(reinterpret_cast<const char*>(t.raw.data()), static_cast<std::streamsize>(t.raw.size()));
-            const size_t pad = align32(t.raw.size()) - t.raw.size();
-            if (pad > 0) {
-                const std::vector<char> z(pad, 0);
-                os.write(z.data(), static_cast<std::streamsize>(pad));
-            }
-        }
-    }
-
-private:
-    struct Entry {
-        std::string name;
-        std::vector<uint64_t> dims;
-        uint32_t type;
-        std::vector<uint8_t> raw;
-    };
-
-    static size_t align32(size_t n) { return (n + 31) & ~size_t(31); }
-    static void pad_to_32(std::vector<uint8_t>& b) { b.resize(align32(b.size()), 0); }
-    static void append_raw(std::vector<uint8_t>& b, const void* p, size_t n) {
-        const auto* u = static_cast<const uint8_t*>(p);
-        b.insert(b.end(), u, u + n);
-    }
-    static void append_u32(std::vector<uint8_t>& b, uint32_t v) { append_raw(b, &v, 4); }
-    static void append_u64(std::vector<uint8_t>& b, uint64_t v) { append_raw(b, &v, 8); }
-    static void append_str(std::vector<uint8_t>& b, const std::string& s) {
-        append_u64(b, s.size());
-        append_raw(b, s.data(), s.size());
-    }
-
-    void add_tensor(const std::string& name, const std::vector<uint64_t>& dims, uint32_t type,
-                    std::vector<uint8_t> raw) {
-        tensors_.push_back(Entry{name, dims, type, std::move(raw)});
-    }
-
-    uint64_t n_kv_ = 0;
-    std::vector<uint8_t> kv_buf_;
-    std::vector<Entry> tensors_;
+    std::string architecture() const override { return "stub"; }
+    std::string backend() const override { return "cpu"; }
+    AudioRole role() const override { return AudioRole::Asr; }
 };
 
-struct MiniDims {
-    static constexpr int kMels = 16;  // 16 / 8 = 2 freq bins after subsampling
-    static constexpr int kSubC = 16;  // 16 * 2 = 32 flat_dim (multiple of 32 for Q8_0)
-    static constexpr int kD = 32;     // d_model (multiple of 32)
-    static constexpr int kHeads = 2;  // head_dim = 16
-    static constexpr int kDff = 64;
-    static constexpr int kPredH = 32;
-    static constexpr int kVocab = 5;  // 0:<unk>, 1:▁hello, 2:▁tona, 3:!, 4:<blank>
-    static constexpr int kExtra = 5;  // durations [0, 1, 2, 3, 4]
-    static constexpr int kVadH = 8;
-};
-
-void add_mini_hparams(GgufBuilder& b) {
-    b.kv_str("general.architecture", "parakeet");
-    b.kv_i32("stt.frontend.sample_rate", 16000);
-    b.kv_i32("stt.frontend.n_fft", 512);
-    b.kv_i32("stt.frontend.win_length", 400);
-    b.kv_i32("stt.frontend.hop_length", 160);
-    b.kv_i32("stt.frontend.num_mels", MiniDims::kMels);
-    b.kv_f32("stt.frontend.pre_emphasis", 0.97f);
-    b.kv_f32("stt.frontend.f_min", 0.0f);
-    b.kv_f32("stt.frontend.f_max", 8000.0f);
-    b.kv_i32("stt.parakeet.encoder.n_layers", 1);
-    b.kv_i32("stt.parakeet.encoder.d_model", MiniDims::kD);
-    b.kv_i32("stt.parakeet.encoder.n_heads", MiniDims::kHeads);
-    b.kv_i32("stt.parakeet.encoder.d_ff", MiniDims::kDff);
-    b.kv_i32("stt.parakeet.encoder.conv_kernel", 5);
-    b.kv_i32("stt.parakeet.encoder.subsampling_factor", 8);
-    b.kv_i32("stt.parakeet.encoder.subsampling_channels", MiniDims::kSubC);
-    b.kv_bool("stt.parakeet.encoder.xscaling", false);
-    b.kv_i32("stt.parakeet.predictor.hidden", MiniDims::kPredH);
-    b.kv_i32("stt.parakeet.predictor.n_layers", 2);
-    b.kv_i32("stt.parakeet.predictor.vocab", MiniDims::kVocab);
-    b.kv_i32("tokenizer.ggml.blank_token_id", 4);
-    b.kv_i32("tokenizer.ggml.unknown_token_id", 0);
-    b.kv_i32("stt.parakeet.joint.hidden", MiniDims::kPredH);
-    b.kv_i32("stt.parakeet.joint.num_extra_outputs", MiniDims::kExtra);
-    b.kv_i32_arr("stt.parakeet.tdt.durations", {0, 1, 2, 3, 4});
-    b.kv_i32("stt.parakeet.tdt.max_symbols", 4);
-    b.kv_i32("stt.parakeet.vad.hidden", MiniDims::kVadH);
-    b.kv_i32("stt.parakeet.vad.context_kernel", 3);
-    b.kv_f32("stt.parakeet.segmenter.max_segment_seconds", 30.0f);
-    b.kv_str_arr("tokenizer.ggml.tokens", {"<unk>", "\xE2\x96\x81hello", "\xE2\x96\x81tona", "!", "<blank>"});
-}
-
-void add_mini_encoder_weights(GgufBuilder& b) {
-    constexpr size_t kSubC = MiniDims::kSubC;
-    constexpr size_t kD = MiniDims::kD;
-    constexpr size_t kHeads = MiniDims::kHeads;
-    constexpr size_t kDff = MiniDims::kDff;
-    b.tensor_f32("enc.pre_encode.conv.0.weight", {3, 3, 1, kSubC}, std::vector<float>(9 * kSubC, 0.05f));
-    b.tensor_f32("enc.pre_encode.conv.0.bias", {kSubC}, std::vector<float>(kSubC, 0.01f));
-    b.tensor_f32("enc.pre_encode.conv.2.weight", {3, 3, 1, kSubC}, std::vector<float>(9 * kSubC, 0.05f));
-    b.tensor_f32("enc.pre_encode.conv.2.bias", {kSubC}, std::vector<float>(kSubC, 0.0f));
-    b.tensor_f32("enc.pre_encode.conv.3.weight", {1, 1, kSubC, kSubC}, std::vector<float>(kSubC * kSubC, 0.02f));
-    b.tensor_f32("enc.pre_encode.conv.3.bias", {kSubC}, std::vector<float>(kSubC, 0.0f));
-    b.tensor_f32("enc.pre_encode.conv.5.weight", {3, 3, 1, kSubC}, std::vector<float>(9 * kSubC, 0.05f));
-    b.tensor_f32("enc.pre_encode.conv.5.bias", {kSubC}, std::vector<float>(kSubC, 0.0f));
-    b.tensor_f32("enc.pre_encode.conv.6.weight", {1, 1, kSubC, kSubC}, std::vector<float>(kSubC * kSubC, 0.02f));
-    b.tensor_f32("enc.pre_encode.conv.6.bias", {kSubC}, std::vector<float>(kSubC, 0.0f));
-    b.tensor_q8("enc.pre_encode.out.weight", kSubC * 2, kD, 0.05f);
-    b.tensor_f32("enc.pre_encode.out.bias", {kD}, std::vector<float>(kD, 0.0f));
-
-    const std::string p = "enc.blocks.0.";
-    for (const char* n : {"norm_ff1", "norm_attn", "norm_conv", "norm_ff2", "norm_out"}) {
-        b.tensor_f32(p + n + ".weight", {kD}, std::vector<float>(kD, 1.0f));
-        b.tensor_f32(p + n + ".bias", {kD}, std::vector<float>(kD, 0.0f));
-    }
-    b.tensor_q8(p + "ff1.linear1.weight", kD, kDff, 0.02f);
-    b.tensor_q8(p + "ff1.linear2.weight", kDff, kD, 0.02f);
-    b.tensor_q8(p + "attn.linear_q.weight", kD, kD, 0.02f);
-    b.tensor_q8(p + "attn.linear_k.weight", kD, kD, 0.02f);
-    b.tensor_q8(p + "attn.linear_v.weight", kD, kD, 0.02f);
-    b.tensor_q8(p + "attn.linear_out.weight", kD, kD, 0.02f);
-    b.tensor_q8(p + "attn.linear_pos.weight", kD, kD, 0.02f);
-    b.tensor_f32(p + "attn.pos_bias_u", {kD / kHeads, kHeads}, std::vector<float>(kD, 0.01f));
-    b.tensor_f32(p + "attn.pos_bias_v", {kD / kHeads, kHeads}, std::vector<float>(kD, 0.01f));
-    b.tensor_f16(p + "conv.pointwise1.weight", {1, kD, 2 * kD}, std::vector<float>(2 * kD * kD, 0.02f));
-    b.tensor_f32(p + "conv.depthwise.weight", {5, 1, kD}, std::vector<float>(5 * kD, 0.05f));
-    b.tensor_f16(p + "conv.pointwise2.weight", {1, kD, kD}, std::vector<float>(kD * kD, 0.02f));
-    b.tensor_f32(p + "conv.bn.weight", {kD}, std::vector<float>(kD, 1.0f));
-    b.tensor_f32(p + "conv.bn.bias", {kD}, std::vector<float>(kD, 0.0f));
-    b.tensor_f32(p + "conv.bn.running_mean", {kD}, std::vector<float>(kD, 0.0f));
-    b.tensor_f32(p + "conv.bn.running_var", {kD}, std::vector<float>(kD, 1.0f));
-    b.tensor_q8(p + "ff2.linear1.weight", kD, kDff, 0.02f);
-    b.tensor_q8(p + "ff2.linear2.weight", kDff, kD, 0.02f);
-}
-
-void add_mini_head_weights(GgufBuilder& b) {
-    constexpr size_t kD = MiniDims::kD;
-    constexpr size_t kPredH = MiniDims::kPredH;
-    constexpr size_t kVocab = MiniDims::kVocab;
-    constexpr size_t kExtra = MiniDims::kExtra;
-    constexpr size_t kVadH = MiniDims::kVadH;
-    // Predictor + Joint (bias forces token 1 "▁hello" with duration 2 -> deterministic non-empty transcript)
-    b.tensor_q8("pred.embed.weight", kPredH, kVocab, 0.05f);
-    for (int l = 0; l < 2; ++l) {
-        const std::string lp = "pred.lstm." + std::to_string(l) + ".";
-        b.tensor_q8(lp + "Wx", kPredH, 4 * kPredH, 0.02f);
-        b.tensor_q8(lp + "Wh", kPredH, 4 * kPredH, 0.02f);
-        b.tensor_f32(lp + "bias", {4 * kPredH}, std::vector<float>(4 * kPredH, 0.0f));
-    }
-    b.tensor_q8("joint.enc.weight", kD, kPredH, 0.01f);
-    b.tensor_f32("joint.enc.bias", {kPredH}, std::vector<float>(kPredH, 0.0f));
-    b.tensor_q8("joint.pred.weight", kPredH, kPredH, 0.01f);
-    b.tensor_f32("joint.pred.bias", {kPredH}, std::vector<float>(kPredH, 0.0f));
-    b.tensor_q8("joint.out.weight", kPredH, kVocab + kExtra, 0.001f);
-    std::vector<float> j_bias(kVocab + kExtra, 0.0f);
-    j_bias[1] = 5.0f;           // token 1 ("▁hello")
-    j_bias[kVocab + 2] = 5.0f;  // duration index 2 -> advance 2 frames
-    b.tensor_f32("joint.out.bias", {kVocab + kExtra}, j_bias);
-
-    b.tensor_f32("vad.proj.weight", {1, kD, kVadH}, std::vector<float>(kD * kVadH, 0.02f));
-    b.tensor_f32("vad.proj.bias", {kVadH}, std::vector<float>(kVadH, 0.0f));
-    b.tensor_f32("vad.ctx.weight", {3, kVadH, kVadH}, std::vector<float>(3 * kVadH * kVadH, 0.02f));
-    b.tensor_f32("vad.ctx.bias", {kVadH}, std::vector<float>(kVadH, 0.0f));
-    b.tensor_f32("vad.out.weight", {1, kVadH}, std::vector<float>(kVadH, 0.05f));
-    b.tensor_f32("vad.out.bias", {1}, {0.0f});
-}
-
-void build_mini_parakeet_gguf(const std::string& path) {
-    GgufBuilder b;
-    add_mini_hparams(b);
-    add_mini_encoder_weights(b);
-    add_mini_head_weights(b);
-    b.write(path);
-}
-
-void test_registry_hooks() {
-    register_backend(
-        "test_gpu", [](const std::string&, int) -> std::unique_ptr<AudioModel> { return nullptr; },
-        [] { return true; });
-    check(has_backend("test_gpu") && probe_backend("test_gpu"), "Audio backend registry register/probe");
-    register_backend("test_gpu", {});
-    check(!has_backend("test_gpu"), "Audio backend registry unregister");
-}
-
-}  // namespace
-
-int main() {
-    test_registry_hooks();
-
-    const std::string path = (std::filesystem::temp_directory_path() / "tona_parakeet_mini.gguf").string();
-    build_mini_parakeet_gguf(path);
-
-    auto model = load_cpu_model(path);
-    check(model && model->architecture() == "parakeet" && model->backend() == "cpu", "Loaded synthetic Parakeet GGUF");
-
-    // 0.8 seconds of synthetic audio -> 80 mel frames -> 10 encoder frames.
-    std::vector<float> pcm(12800);
-    for (size_t i = 0; i < pcm.size(); ++i) {
+std::vector<float> make_sine_pcm(size_t n_samples) {
+    std::vector<float> pcm(n_samples);
+    for (size_t i = 0; i < n_samples; ++i) {
         pcm[i] = 0.25f * std::sin(static_cast<float>(i) * 0.1f);
     }
+    return pcm;
+}
 
+void test_registry_and_defaults() {
+    // Base AudioModel defaults throw cleanly when unimplemented.
+    StubAudioModel stub;
+    bool threw_tr = false;
+    try {
+        (void)stub.transcribe(nullptr, 0, {});
+    } catch (const std::runtime_error&) {
+        threw_tr = true;
+    }
+    bool threw_diar = false;
+    try {
+        (void)stub.diarize(nullptr, 0, {});
+    } catch (const std::runtime_error&) {
+        threw_diar = true;
+    }
+    check(threw_tr && threw_diar, "AudioModel default transcribe/diarize throw");
+
+    // Backend registry: register, probe (with and without probe fn), create, missing error, unregister.
+    check(!probe_backend("nonexistent_audio_backend"), "probe_backend false when unregistered");
+    bool threw_missing = false;
+    try {
+        (void)create_backend("nonexistent_audio_backend", "unused.gguf", 0);
+    } catch (const std::runtime_error&) {
+        threw_missing = true;
+    }
+    check(threw_missing, "create_backend throws on missing backend");
+
+    register_backend(
+        "test_gpu",
+        [](const std::string&, int) -> std::unique_ptr<AudioModel> { return std::make_unique<StubAudioModel>(); },
+        [] { return true; });
+    check(has_backend("test_gpu") && probe_backend("test_gpu"), "register/probe with explicit probe");
+    auto created = create_backend("test_gpu", "unused.gguf", 0);
+    check(created && created->architecture() == "stub", "create_backend invokes registered factory");
+
+    register_backend("test_gpu_noprobe", [](const std::string&, int) -> std::unique_ptr<AudioModel> {
+        return std::make_unique<StubAudioModel>();
+    });
+    check(probe_backend("test_gpu_noprobe"), "probe_backend defaults true when probe fn is empty");
+    register_backend("test_gpu", {});
+    register_backend("test_gpu_noprobe", {});
+    check(!has_backend("test_gpu") && !has_backend("test_gpu_noprobe"), "unregister removes backend");
+
+    // Unknown architecture GGUF throws cleanly in load_cpu_model.
+    const std::string bad_path = (std::filesystem::temp_directory_path() / "tona_unknown_arch.gguf").string();
+    MiniGgufBuilder bad;
+    bad.kv_str("general.architecture", "unknown_audio_arch");
+    bad.write(bad_path);
+    bool threw_arch = false;
+    try {
+        (void)load_cpu_model(bad_path);
+    } catch (const std::runtime_error&) {
+        threw_arch = true;
+    }
+    std::error_code ec;
+    std::filesystem::remove(bad_path, ec);
+    check(threw_arch, "load_cpu_model throws on unsupported architecture");
+
+    // Thread resolver and deterministic flag.
+    check(resolve_audio_threads(3) == 3, "resolve_audio_threads explicit override");
+    check(resolve_audio_threads(0) >= 1, "resolve_audio_threads default >= 1");
+    AudioRunOptions det_opts;
+    det_opts.deterministic = true;
+    check(is_deterministic(det_opts), "is_deterministic honors opts.deterministic");
+}
+
+void test_parakeet_end_to_end_and_determinism() {
+    const std::string path = (std::filesystem::temp_directory_path() / "tona_parakeet_mini.gguf").string();
+    write_mini_parakeet_gguf(path);
+
+    auto model = load_cpu_model(path);
+    check(model && model->architecture() == "parakeet" && model->backend() == "cpu" && model->role() == AudioRole::Asr,
+          "Loaded synthetic Parakeet GGUF");
+
+    // 0.8 seconds of synthetic audio -> 80 mel frames -> 10 encoder frames.
+    const std::vector<float> pcm = make_sine_pcm(12800);
     AudioRunOptions o1;
     o1.n_threads = 1;
     o1.deterministic = true;
@@ -332,16 +135,93 @@ int main() {
     const AudioTranscript r4 = model->transcribe(pcm.data(), pcm.size(), o4);
 
     check(!r1.text.empty() && r1.words.size() == 5, "Synthetic Parakeet emits expected 5 words over 10 frames");
-    check(r1.text == r4.text, "Synthetic Parakeet text bit-identical across 1 vs 4 threads");
-    check(r1.words.size() == r4.words.size(), "Synthetic Parakeet word count identical across 1 vs 4 threads");
+    check(r1.text == r4.text && r1.words.size() == r4.words.size(), "Parakeet deterministic across 1 vs 4 threads");
     for (size_t i = 0; i < r1.words.size() && i < r4.words.size(); ++i) {
         check(r1.words[i].text == r4.words[i].text && r1.words[i].start_ms == r4.words[i].start_ms &&
                   r1.words[i].end_ms == r4.words[i].end_ms,
-              "Word span identical across 1 vs 4 threads");
+              "Word spans identical across 1 vs 4 threads");
     }
+
+    // Empty PCM returns empty transcript cleanly.
+    const AudioTranscript empty = model->transcribe(nullptr, 0, o1);
+    check(empty.text.empty() && empty.segments.empty(), "Empty PCM returns empty transcript");
 
     std::error_code ec;
     std::filesystem::remove(path, ec);
+}
+
+void test_vad_and_long_form_segmenter() {
+    const auto tmp = std::filesystem::temp_directory_path();
+    // 1. VAD pause-run split (negative bias -> low speech prob -> contiguous silence run in choose_split_frame).
+    const std::string pause_path = (tmp / "tona_parakeet_vad_pause.gguf").string();
+    MiniParakeetOptions pause_opts;
+    pause_opts.with_vad = true;
+    pause_opts.vad_out_bias = -4.0f;
+    pause_opts.max_segment_s = 1.6f;
+    pause_opts.min_segment_s = 0.4f;
+    pause_opts.min_pause_s = 0.16f;
+    pause_opts.scan_block_s = 3.2f;
+    write_mini_parakeet_gguf(pause_path, pause_opts);
+
+    // 4.8 seconds spans multiple scan blocks and splits into >= 3 segments.
+    const std::vector<float> long_pcm = make_sine_pcm(static_cast<size_t>(16000) * 5 - 3200);
+    {
+        auto m = std::make_unique<ParakeetModel>(std::make_unique<Gguf>(pause_path));
+        const std::vector<float> fake_sub(static_cast<size_t>(10) * MiniDims::kD, 0.1f);
+        const std::vector<float> probs = run_vad_head(m->hparams(), m->weights(), fake_sub.data(), 10, 2);
+        check(probs.size() == 10, "run_vad_head output frame count");
+        for (float p : probs) check(p > 0.0f && p < 0.5f, "Negative VAD bias produces low speech probability");
+
+        const auto spans = segment_long_audio(m->hparams(), m->weights(), long_pcm.data(), long_pcm.size(), 2);
+        check(spans.size() >= 3 && spans.front().start == 0 && spans.back().end == long_pcm.size(),
+              "VAD pause-run segmenter splits long audio across scan blocks");
+
+        // Short audio returns single full span.
+        const auto short_spans = segment_long_audio(m->hparams(), m->weights(), long_pcm.data(), 16000, 1);
+        check(short_spans.size() == 1 && short_spans[0].end == 16000, "Short audio skips VAD segmentation");
+
+        // End-to-end transcribe() takes the long-form segmented path.
+        AudioRunOptions opts;
+        opts.n_threads = 2;
+        const AudioTranscript tr = m->transcribe(long_pcm.data(), long_pcm.size(), opts);
+        check(tr.segments.size() >= 3 && !tr.text.empty(), "ParakeetModel::transcribe long-form multi-segment path");
+    }
+
+    // 2. VAD fallback split (positive bias -> all frames > threshold -> minimum-probability fallback path).
+    const std::string speech_path = (tmp / "tona_parakeet_vad_speech.gguf").string();
+    MiniParakeetOptions speech_opts = pause_opts;
+    speech_opts.vad_out_bias = 6.0f;
+    write_mini_parakeet_gguf(speech_path, speech_opts);
+    {
+        auto m = std::make_unique<ParakeetModel>(std::make_unique<Gguf>(speech_path));
+        const auto spans = segment_long_audio(m->hparams(), m->weights(), long_pcm.data(), long_pcm.size(), 1);
+        check(spans.size() >= 3 && spans.back().end == long_pcm.size(),
+              "VAD fallback split handles continuous speech without pauses");
+    }
+
+    // 3. No-VAD fixed-window fallback path.
+    const std::string novad_path = (tmp / "tona_parakeet_novad.gguf").string();
+    MiniParakeetOptions novad_opts = pause_opts;
+    novad_opts.with_vad = false;
+    write_mini_parakeet_gguf(novad_path, novad_opts);
+    {
+        auto m = std::make_unique<ParakeetModel>(std::make_unique<Gguf>(novad_path));
+        const auto spans = segment_long_audio(m->hparams(), m->weights(), long_pcm.data(), long_pcm.size(), 1);
+        check(spans.size() == 3 && spans.back().end == long_pcm.size(), "Fixed-window fallback when VAD absent");
+    }
+
+    std::error_code ec;
+    std::filesystem::remove(pause_path, ec);
+    std::filesystem::remove(speech_path, ec);
+    std::filesystem::remove(novad_path, ec);
+}
+
+}  // namespace
+
+int main() {
+    test_registry_and_defaults();
+    test_parakeet_end_to_end_and_determinism();
+    test_vad_and_long_form_segmenter();
     if (g_failures > 0) {
         std::fprintf(stderr, "test_parakeet_mini: %d failure(s)\n", g_failures);
         return EXIT_FAILURE;

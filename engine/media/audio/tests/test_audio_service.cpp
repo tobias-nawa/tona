@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "media/audio/service.h"
+#include "models/audio/tests/mini_parakeet_fixture.h"
 #include "testing/test_support.h"
 
 using namespace tona::audio;
@@ -322,6 +323,44 @@ void test_diarize_and_loader_error_paths() {
            "audio_diarization_failed");
 }
 
+void test_native_audio_service_path() {
+#ifndef _WIN32
+    const tona::test::TempDir tmp("audio-native");
+    const fs::path ok_dir = tmp.path() / "parakeet-ultra";
+    const fs::path bad_dir = tmp.path() / "bad-model";
+    fs::create_directories(ok_dir);
+    fs::create_directories(bad_dir);
+    tona::models::audio::test::write_mini_parakeet_gguf((ok_dir / "parakeet-mini.gguf").string());
+    std::ofstream(bad_dir / "corrupt.gguf") << "not-a-gguf";
+
+    setenv("TONA_AUDIO_NATIVE", "1", 1);
+    ServiceConfig cfg;
+    cfg.models_dir = tmp.path().string();
+    AudioService svc(cfg);
+
+    const std::string wav = make_tiny_wav(12800, 16000);
+    TranscribeRequest req;
+    req.word_timestamps = true;
+    const auto ok = svc.transcribe_bytes(wav, "clip.wav", req);
+    EXPECT(ok.ok());
+    EXPECT(!ok.value.text.empty() && !ok.value.words.empty() && !ok.value.segments.empty());
+
+    // Diarization returns clean unimplemented error in Phase 1 native path.
+    TranscribeRequest diar_req;
+    diar_req.diarize = true;
+    const auto d_err = svc.transcribe_bytes(wav, "clip.wav", diar_req);
+    EXPECT(!d_err.ok() && d_err.error.code == "native_diarize_unimplemented");
+
+    // Corrupt GGUF returns clean native_audio_load_failed error.
+    TranscribeRequest bad_req;
+    bad_req.model = "bad-model";
+    const auto bad_res = svc.transcribe_bytes(wav, "clip.wav", bad_req);
+    EXPECT(!bad_res.ok() && bad_res.error.code == "native_audio_load_failed");
+
+    unsetenv("TONA_AUDIO_NATIVE");
+#endif
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -333,5 +372,6 @@ int main(int argc, char** argv) {
         test_dynamic_library_and_model_resolution();
         test_model_id_validation_and_containment();
         test_diarize_and_loader_error_paths();
+        test_native_audio_service_path();
     });
 }
