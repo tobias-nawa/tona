@@ -165,6 +165,17 @@ else()
     set(TONA_NET_LIB "")
 endif()
 
+# Embed the UTF-8 activeCodePage manifest in Windows executables for both MSVC and Clang/HIP builds (WIN32 without MSVC).
+function(tona_embed_win32_manifest target)
+    if(MSVC)
+        target_sources(${target} PRIVATE ${PROJECT_SOURCE_DIR}/base/utf8.manifest)
+    elseif(WIN32)
+        target_link_options(${target} PRIVATE
+            "-Wl,/MANIFEST:EMBED"
+            "-Wl,/MANIFESTINPUT:${PROJECT_SOURCE_DIR}/base/utf8.manifest")
+    endif()
+endfunction()
+
 enable_testing()
 include(cmake/unit_test.cmake)
 

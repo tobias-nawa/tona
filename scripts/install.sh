@@ -170,8 +170,8 @@ fi
 
 if [ "$os" = "Darwin" ]; then
     if [ "$repo" = "tobias-nawa/tona" ]; then
-        # Require an Apple Developer ID Application certificate anchored to Apple's root CA (rejects ad-hoc/self-signed).
-        req='anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13]'
+        # Require Tona's official Apple Developer ID Application certificate anchored to Apple's root CA (rejects ad-hoc/self-signed and third-party signers).
+        req='anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.O] = "Tobias Nawa"'
         if ! codesign --verify --strict -R "$req" "$bin"; then
             printf 'tona: macOS code signature verification failed for %s\n' "$asset" >&2
             exit 1

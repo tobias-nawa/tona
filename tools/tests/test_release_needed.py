@@ -58,3 +58,17 @@ def test_old_style_rpath_is_checked_too():
 
 def test_no_runpath_is_fine():
     assert release_needed.bad_runpath(release_needed.runpath_entries(" 0x1 (NEEDED) Shared library: [libc.so.6]")) == []
+
+
+def test_main_allows_zero_shipped_libraries_and_rejects_dynamic_openssl(monkeypatch):
+    base_only = (
+        " 0x0000000000000001 (NEEDED) Shared library: [libstdc++.so.6]\n"
+        " 0x0000000000000001 (NEEDED) Shared library: [libc.so.6]\n"
+        " 0x000000000000001d (RUNPATH) Library runpath: [$ORIGIN/../lib]\n"
+    )
+    monkeypatch.setattr(release_needed, "readelf_dynamic", lambda _p: base_only)
+    assert release_needed.main(["tona"]) == 0
+
+    with_ssl = base_only + " 0x0000000000000001 (NEEDED) Shared library: [libssl.so.3]\n"
+    monkeypatch.setattr(release_needed, "readelf_dynamic", lambda _p: with_ssl)
+    assert release_needed.main(["tona"]) == 1

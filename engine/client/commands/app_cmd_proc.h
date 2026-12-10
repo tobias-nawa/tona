@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <cwchar>
 #include <ostream>
 #include <string_view>
 #include <thread>
@@ -115,30 +116,56 @@ inline UrlReadState wait_sign_in_url_win32(HANDLE read_end, std::string& url_out
     return UrlReadState::Eof;
 }
 
-inline bool create_piped_process_win32(const fs::path& binary, const std::vector<std::string>& args, HANDLE write_end,
+struct WinPipes {
+    HANDLE stdin_read = nullptr;
+    HANDLE stdout_write = nullptr;
+};
+
+inline std::wstring build_child_env_win32() {
+    std::wstring block;
+    if (LPWCH raw = GetEnvironmentStringsW()) {
+        for (const wchar_t* p = raw; *p != L'\0'; p += std::wcslen(p) + 1) {
+            const std::wstring_view entry(p);
+            if (entry.size() >= 27 && _wcsnicmp(entry.data(), L"TONA_PARENT_STDIN_SHUTDOWN=", 27) == 0) continue;
+            block.append(entry);
+            block.push_back(L'\0');
+        }
+        FreeEnvironmentStringsW(raw);
+    }
+    block.append(L"TONA_PARENT_STDIN_SHUTDOWN=1");
+    block.push_back(L'\0');
+    block.push_back(L'\0');
+    return block;
+}
+
+inline bool create_piped_process_win32(const fs::path& binary, const std::vector<std::string>& args, WinPipes pipes,
                                        PROCESS_INFORMATION& pi, std::ostream& err) {
     std::vector<std::string> argv{binary.string()};
     argv.insert(argv.end(), args.begin(), args.end());
     std::wstring cmdline = utf8_to_wide(install::join_win_cmdline(argv));
     const std::wstring app = binary.wstring();
+    std::wstring env_block = build_child_env_win32();
     STARTUPINFOW si{};
     si.cb = sizeof si;
     si.dwFlags = STARTF_USESTDHANDLES;
-    si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
-    si.hStdOutput = write_end;
+    si.hStdInput = pipes.stdin_read;
+    si.hStdOutput = pipes.stdout_write;
     si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
-    if (!CreateProcessW(app.c_str(), cmdline.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &si, &pi)) {
+    if (!CreateProcessW(app.c_str(), cmdline.data(), nullptr, nullptr, TRUE, CREATE_UNICODE_ENVIRONMENT,
+                        env_block.data(), nullptr, &si, &pi)) {
         err << "tona: cannot start " << binary.string() << ": error " << GetLastError() << "\n";
         return false;
     }
     return true;
 }
 
-// Owns the spawned tona-app child, pipe handle, and drain thread so any exception terminates the child first (closing
-// the pipe write end) and then joins the drain thread cleanly.
+// Owns the spawned tona-app child, pipe handles, and drain thread so closing stdin_write signals graceful shutdown
+// before falling back to TerminateProcess and joining the drain thread.
 struct NativeGuardWin32 {
     PROCESS_INFORMATION pi{};
     HANDLE read_end = nullptr;
+    HANDLE stdin_write = nullptr;
+    int timeout_ms = 5000;
     std::thread drain;
     bool active = false;
 
@@ -158,16 +185,26 @@ struct NativeGuardWin32 {
         });
     }
 
-    void terminate() {
+    void stop(DWORD forced_exit_code) {
         if (!active) return;
-        TerminateProcess(pi.hProcess, 1);
-        WaitForSingleObject(pi.hProcess, 5000);
+        if (stdin_write != nullptr) {
+            CloseHandle(stdin_write);
+            stdin_write = nullptr;
+        }
+        const DWORD wait_ms = timeout_ms > 0 ? static_cast<DWORD>(timeout_ms) : 0;
+        if (WaitForSingleObject(pi.hProcess, wait_ms) != WAIT_OBJECT_0) {
+            TerminateProcess(pi.hProcess, forced_exit_code);
+            WaitForSingleObject(pi.hProcess, 5000);
+        }
         active = false;
     }
+
+    void terminate() { stop(1); }
 
     ~NativeGuardWin32() {
         terminate();
         if (drain.joinable()) drain.join();
+        if (stdin_write != nullptr) CloseHandle(stdin_write);
         if (read_end != nullptr) CloseHandle(read_end);
         if (pi.hThread != nullptr) CloseHandle(pi.hThread);
         if (pi.hProcess != nullptr) CloseHandle(pi.hProcess);
@@ -185,9 +222,7 @@ inline int handle_window_result_win32(NativeGuardWin32& guard, const std::string
         return code;
     }
     if (res == window::Result::Failed) err << "tona: native window failed: " << reason << "\n";
-    TerminateProcess(guard.pi.hProcess, 0);
-    WaitForSingleObject(guard.pi.hProcess, 5000);
-    guard.active = false;
+    guard.stop(0);
     return res == window::Result::Closed ? 0 : 1;
 }
 
@@ -196,15 +231,27 @@ inline int run_native_win32(const fs::path& binary, const std::vector<std::strin
     SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
     HANDLE read_end = nullptr;
     HANDLE write_end = nullptr;
+    HANDLE stdin_read = nullptr;
+    HANDLE stdin_write = nullptr;
     if (!CreatePipe(&read_end, &write_end, &sa, 0)) {
         err << "tona: cannot create pipe: error " << GetLastError() << "\n";
         return 1;
     }
+    if (!CreatePipe(&stdin_read, &stdin_write, &sa, 0)) {
+        err << "tona: cannot create shutdown pipe: error " << GetLastError() << "\n";
+        CloseHandle(read_end);
+        CloseHandle(write_end);
+        return 1;
+    }
     SetHandleInformation(read_end, HANDLE_FLAG_INHERIT, 0);
+    SetHandleInformation(stdin_write, HANDLE_FLAG_INHERIT, 0);
     NativeGuardWin32 guard;
     guard.read_end = read_end;
-    const bool ok = create_piped_process_win32(binary, args, write_end, guard.pi, err);
+    guard.stdin_write = stdin_write;
+    guard.timeout_ms = runtime.stop_timeout_ms;
+    const bool ok = create_piped_process_win32(binary, args, {stdin_read, write_end}, guard.pi, err);
     CloseHandle(write_end);
+    CloseHandle(stdin_read);
     if (!ok) return 1;
     guard.active = true;
     std::string url;

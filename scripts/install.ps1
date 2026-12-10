@@ -5,7 +5,7 @@
 # Authenticode-signed `tona.exe` binary.
 $ErrorActionPreference = 'Stop'
 
-if (-not [Environment]::Is64BitOperatingSystem -or $env:PROCESSOR_ARCHITECTURE -ne 'AMD64') {
+if (-not [Environment]::Is64BitOperatingSystem -or ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64' -and $env:PROCESSOR_ARCHITEW6432 -ne 'AMD64')) {
     throw 'tona: Windows x86-64 is required. See https://github.com/tobias-nawa/tona/blob/main/docs/install.md'
 }
 

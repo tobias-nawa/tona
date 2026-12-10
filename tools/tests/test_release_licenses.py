@@ -131,11 +131,10 @@ def test_all_four_release_scripts_ship_complete_tona_licenses(rel_path):
     assert '"$src"/app/web/fonts/OFL-*.txt' in text
     assert '"$src/release/licenses/go-app-LICENSES.txt"' in text
     assert '"$src/release/licenses/pdfium-LICENSES.txt"' in text
+    assert '"$src/release/licenses/openssl-LICENSE.txt"' in text
     assert "transcribe-LICENSE.txt" not in text
-    if "macos" in rel_path or "windows" in rel_path:
-        assert '"$src/release/licenses/openssl-LICENSE.txt"' in text
     if "macos" in rel_path:
-        assert '"$src/release/licenses/llvm-LICENSE.TXT"' in text
+        assert "libomp.dylib" not in text
     if "cuda" in rel_path or "windows" in rel_path:
         assert "Copyright (c) NVIDIA Corporation." in text
 

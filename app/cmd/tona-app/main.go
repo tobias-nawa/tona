@@ -314,8 +314,10 @@ func openSchedule(dataDir string, eng *engine.Client, pages *notes.Store, docs *
 }
 
 func serve(srv *http.Server, ln net.Listener) error {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	sigCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	ctx, cancelWatch := shutdownContext(sigCtx, os.Stdin, os.Getenv(parentStdinShutdownEnv) == "1")
+	defer cancelWatch()
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(ln) }()
 	select {

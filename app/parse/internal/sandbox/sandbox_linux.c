@@ -55,6 +55,15 @@ static void die(const char *msg) {
 }
 
 static void set_limit(int resource, rlim_t soft, rlim_t hard) {
+    struct rlimit cur;
+    if (getrlimit(resource, &cur) != 0) die("tona-parse: sandbox: getrlimit failed\n");
+    // Never attempt to raise a hard limit above what the parent already enforced (returns EPERM unprivileged).
+    if (cur.rlim_max != RLIM_INFINITY && (hard == RLIM_INFINITY || hard > cur.rlim_max)) {
+        hard = cur.rlim_max;
+    }
+    if (hard != RLIM_INFINITY && (soft == RLIM_INFINITY || soft > hard)) {
+        soft = hard;
+    }
     struct rlimit rl = {soft, hard};
     if (setrlimit(resource, &rl) != 0) die("tona-parse: sandbox: setrlimit failed\n");
 }

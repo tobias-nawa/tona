@@ -14,7 +14,10 @@ be a file the release does not ship, and the program would not start on a clean 
 """
 
 import re
+import struct
 import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
 
 # DLLs the release ships next to the programs (the file names as dumpbin prints them, lower case). Nothing from
 # NVIDIA, AMD, or Microsoft's Visual C++ runtime ships; a name goes here only after the license is cleared
@@ -62,7 +65,108 @@ def refused(dumpbin_output: str, extra: frozenset[str] = frozenset()) -> list[st
     return [name for name in imported_dlls(dumpbin_output) if not is_allowed(name, extra)]
 
 
+def _pe_sections_and_rsrc(data: bytes) -> tuple[list[tuple[int, int, int]], int] | None:
+    if len(data) < 0x40 or data[:2] != b"MZ":
+        return None
+    pe_off = struct.unpack_from("<I", data, 0x3C)[0]
+    if pe_off + 24 > len(data) or data[pe_off : pe_off + 4] != b"PE\0\0":
+        return None
+    num_sec = struct.unpack_from("<H", data, pe_off + 6)[0]
+    opt_size = struct.unpack_from("<H", data, pe_off + 20)[0]
+    opt_off = pe_off + 24
+    if opt_off + opt_size > len(data) or opt_size < 120:
+        return None
+    magic = struct.unpack_from("<H", data, opt_off)[0]
+    dd_off = opt_off + (112 if magic == 0x20B else 96 if magic == 0x10B else -1)
+    if dd_off < opt_off or dd_off + 24 > len(data):
+        return None
+    rsrc_rva, rsrc_size = struct.unpack_from("<II", data, dd_off + 16)
+    if rsrc_rva == 0 or rsrc_size == 0:
+        return None
+    sections: list[tuple[int, int, int]] = []
+    sec_off = opt_off + opt_size
+    for i in range(num_sec):
+        off = sec_off + i * 40
+        if off + 40 > len(data):
+            break
+        vsize, vrva, raw_size, raw_ptr = struct.unpack_from("<IIII", data, off + 8)
+        sections.append((vrva, max(vsize, raw_size), raw_ptr))
+    return sections, rsrc_rva
+
+
+def _rva_to_offset(sections: list[tuple[int, int, int]], rva: int) -> int | None:
+    for vrva, span, raw_ptr in sections:
+        if vrva <= rva < vrva + span:
+            return raw_ptr + (rva - vrva)
+    return None
+
+
+def _rsrc_entries(data: bytes, dir_off: int) -> list[tuple[int, int]]:
+    if dir_off + 16 > len(data):
+        return []
+    n_named, n_id = struct.unpack_from("<HH", data, dir_off + 12)
+    out: list[tuple[int, int]] = []
+    for i in range(n_named + n_id):
+        off = dir_off + 16 + i * 8
+        if off + 8 > len(data):
+            break
+        out.append(struct.unpack_from("<II", data, off))
+    return out
+
+
+def extract_pe_manifest(data: bytes) -> bytes | None:
+    """Return the first RT_MANIFEST (resource type 24) payload embedded in a PE binary, or None."""
+    parsed = _pe_sections_and_rsrc(data)
+    if parsed is None:
+        return None
+    sections, rsrc_rva = parsed
+    rsrc_off = _rva_to_offset(sections, rsrc_rva)
+    if rsrc_off is None:
+        return None
+    for type_id, type_val in _rsrc_entries(data, rsrc_off):
+        if type_id != 24 or not (type_val & 0x80000000):
+            continue
+        name_off = rsrc_off + (type_val & 0x7FFFFFFF)
+        for _name_id, name_val in _rsrc_entries(data, name_off):
+            if not (name_val & 0x80000000):
+                continue
+            lang_off = rsrc_off + (name_val & 0x7FFFFFFF)
+            for _lang_id, leaf_rel in _rsrc_entries(data, lang_off):
+                if leaf_rel & 0x80000000:
+                    continue
+                leaf_off = rsrc_off + leaf_rel
+                if leaf_off + 8 > len(data):
+                    continue
+                data_rva, data_size = struct.unpack_from("<II", data, leaf_off)
+                raw_off = _rva_to_offset(sections, data_rva)
+                if raw_off is not None and raw_off + data_size <= len(data):
+                    return data[raw_off : raw_off + data_size]
+    return None
+
+
+def has_utf8_manifest(data: bytes) -> bool:
+    """Check that the PE embeds an RT_MANIFEST setting activeCodePage to UTF-8."""
+    manifest = extract_pe_manifest(data)
+    if not manifest:
+        return False
+    try:
+        root = ET.fromstring(manifest.decode("utf-8-sig"))
+    except (UnicodeDecodeError, ET.ParseError):
+        return False
+    for elem in root.iter():
+        if elem.tag.endswith("activeCodePage") and (elem.text or "").strip().upper() == "UTF-8":
+            return True
+    return False
+
+
 def main(argv: list[str]) -> int:
+    if len(argv) == 3 and argv[1] == "--check-utf8-manifest":
+        target = Path(argv[2])
+        if not target.is_file() or not has_utf8_manifest(target.read_bytes()):
+            print(f"release_imports: {target} is missing an embedded UTF-8 activeCodePage manifest", file=sys.stderr)
+            return 1
+        print(f"release_imports: {target.name}: embedded UTF-8 activeCodePage manifest verified")
+        return 0
     program = "the program"
     extra: set[str] = set()
     i = 1

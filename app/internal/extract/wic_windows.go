@@ -13,6 +13,8 @@ import (
 	"runtime"
 	"syscall"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
 const (
@@ -47,11 +49,11 @@ var (
 		[8]byte{0xa7, 0xa8, 0xa2, 0x99, 0x35, 0x26, 0x1a, 0xe9},
 	}
 
-	ole32DLL                = syscall.NewLazyDLL("ole32.dll")
+	ole32DLL                = windows.NewLazySystemDLL("ole32.dll")
 	procCoInitializeEx      = ole32DLL.NewProc("CoInitializeEx")
 	procCoUninitialize      = ole32DLL.NewProc("CoUninitialize")
 	procCoCreateInstance    = ole32DLL.NewProc("CoCreateInstance")
-	windowscodecsDLL        = syscall.NewLazyDLL("windowscodecs.dll")
+	windowscodecsDLL        = windows.NewLazySystemDLL("windowscodecs.dll")
 	procWICConvertBitmapSrc = windowscodecsDLL.NewProc("WICConvertBitmapSource")
 )
 
@@ -187,7 +189,7 @@ func decodeOSImage(ctx context.Context, ext string, data []byte) ([]byte, error)
 }
 
 func checkWICProcs() error {
-	for _, p := range []*syscall.LazyProc{
+	for _, p := range []*windows.LazyProc{
 		procCoInitializeEx,
 		procCoUninitialize,
 		procCoCreateInstance,

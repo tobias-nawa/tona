@@ -79,9 +79,9 @@ void detect_memory_win32(Hardware& h) {
     h.ram_avail = static_cast<int64_t>(ms.ullAvailPhys);
 }
 
-// Detect discrete AMD GPUs via DXGI (dynamically loaded so no extra import lib is required).
+// Detect discrete AMD GPUs via DXGI (dynamically loaded from System32 so no extra import lib or DLL hijack risk).
 void detect_amd_win32(Hardware& h) {
-    HMODULE mod = LoadLibraryA("dxgi.dll");
+    HMODULE mod = LoadLibraryExW(L"dxgi.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (!mod) return;
     using CreateFactoryFn = HRESULT(WINAPI*)(REFIID, void**);
     const auto create = reinterpret_cast<CreateFactoryFn>(GetProcAddress(mod, "CreateDXGIFactory1"));

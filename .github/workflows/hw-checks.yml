@@ -113,7 +113,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Packages
-        run: brew install libomp openssl@3 ninja
+        run: brew install openssl@3 ninja
       - name: Metal toolchain
         run: |
           xcrun metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain

@@ -68,8 +68,8 @@ def check_runpath(program: str) -> bool:
 def main(argv: list[str]) -> int:
     if argv[:1] == ["--runpath-only"] and len(argv) >= 2:
         return 0 if all([check_runpath(p) for p in argv[1:]]) else 1
-    if len(argv) < 2:
-        print("usage: release_needed.py PROGRAM SHIPPED_NAME... | --runpath-only PROGRAM...", file=sys.stderr)
+    if len(argv) < 1:
+        print("usage: release_needed.py PROGRAM [SHIPPED_NAME...] | --runpath-only PROGRAM...", file=sys.stderr)
         return 2
     absent = missing(needed_libraries(readelf_dynamic(argv[0])), set(argv[1:]))
     for name in absent:

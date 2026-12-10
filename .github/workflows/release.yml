@@ -93,12 +93,12 @@ jobs:
             *) echo "tag '$TAG' is not vX.Y.Z" >&2; exit 1 ;;
           esac
       - name: Packages
-        # g++-14 + glibc 2.39 in the pinned ubuntu:24.04 container keep broad Linux compatibility and match scripts/release-verify-build.sh; libssl-dev: tona verifies signatures with OpenSSL
+        # g++-14 + glibc 2.39 in the pinned ubuntu:24.04 container keep broad Linux compatibility and match scripts/release-verify-build.sh; perl and make build static OpenSSL 3 from the pinned tarball
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends ca-certificates curl g++-14 gcc-14 cmake ninja-build git python3 python3-venv python3-pip libssl-dev gawk findutils tar diffutils binutils
+          apt-get install -y --no-install-recommends ca-certificates curl g++-14 gcc-14 cmake ninja-build git python3 python3-venv python3-pip perl make gawk findutils tar diffutils binutils
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -108,6 +108,12 @@ jobs:
           df -h /
           free_gb=$(df -BG --output=avail / | tail -1 | tr -dc 0-9)
           [ "$free_gb" -ge 15 ] || { echo "only ${free_gb} GB free, the build needs ~15 GB" >&2; exit 1; }
+      - name: OpenSSL 3 (pinned tarball, static)
+        env:
+          CC: gcc-14
+        run: |
+          scripts/ci-openssl-linux.sh "$RUNNER_TEMP/openssl" "$RUNNER_TEMP/openssl-build"
+          echo "OPENSSL_ROOT_DIR=$RUNNER_TEMP/openssl" >> "$GITHUB_ENV"
       - name: Toolchain (ROCm 10.1, pinned with hashes)
         run: |
           python3 -m venv work/rocm-10.1
@@ -151,10 +157,16 @@ jobs:
         # g++-14 matches CUDA 13.5's supported GCC range and glibc 2.39 keeps broad Linux compatibility
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends g++-14 gcc-14 cmake ninja-build libssl-dev curl xz-utils binutils
+          sudo apt-get install -y --no-install-recommends g++-14 gcc-14 cmake ninja-build perl make curl xz-utils binutils
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: OpenSSL 3 (pinned tarball, static)
+        env:
+          CC: gcc-14
+        run: |
+          scripts/ci-openssl-linux.sh "$RUNNER_TEMP/openssl" "$RUNNER_TEMP/openssl-build"
+          echo "OPENSSL_ROOT_DIR=$RUNNER_TEMP/openssl" >> "$GITHUB_ENV"
       - name: CUDA toolkit 13.5.0 (pinned archives, sha256 checked)
         run: scripts/ci-linux-cuda-toolchain.sh "$RUNNER_TEMP/cuda-13.5.0" "$RUNNER_TEMP/cuda-dl"
       - name: Build the assets
@@ -193,7 +205,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Packages
-        run: brew install libomp openssl@3 ninja
+        run: brew install openssl@3 ninja
       - name: Metal and asset catalog toolchains
         run: |
           xcrun metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
@@ -256,7 +268,7 @@ jobs:
           trap 'rm -rf "$key_file" "$zip_file" "$stage"' EXIT
           printf '%s' "$APPLE_API_KEY_BASE64" | base64 --decode > "$key_file"
           mkdir -p "$stage"
-          for bin in macos-arm64-tona macos-arm64-tona-server macos-arm64-libomp.dylib macos-arm64-tona-app macos-arm64-tona-agent macos-arm64-tona-parse macos-arm64-libpdfium.dylib; do
+          for bin in macos-arm64-tona macos-arm64-tona-server macos-arm64-tona-app macos-arm64-tona-agent macos-arm64-tona-parse macos-arm64-libpdfium.dylib; do
             if [ ! -f "$RUNNER_TEMP/assets/$bin" ]; then
               echo "error: expected macOS release binary missing: $bin" >&2
               exit 1

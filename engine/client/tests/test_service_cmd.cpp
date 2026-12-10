@@ -205,7 +205,8 @@ void test_autostart_on_macos_writes_the_launch_agent() {
 #endif
     EXPECT(autostart(rig, env, "status") == 0 && has(rig.out.str(), "on: "));
     EXPECT(autostart(rig, env, "off") == 0 && !fs::exists(plist));
-    EXPECT(!has(rig.calls(), "bootout") && !has(rig.calls(), "disable"));  // the running server stays
+    EXPECT(has(rig.calls(), "launchctl bootout gui/") && has(rig.calls(), "/com.tobiasnawa.tona"));
+    EXPECT(!has(rig.calls(), "disable"));
     EXPECT(autostart(rig, env, "status") == 0 && has(rig.out.str(), "off: "));
     // tona setup with "At login": written and loaded at once
     EXPECT(tona::install::set_autostart(true, env.root, true, true, [](const std::string&) {}).empty());
@@ -218,10 +219,27 @@ void test_autostart_on_macos_writes_the_launch_agent() {
     EXPECT(tona::install::set_agent_autostart(true, env.root, true, false, [](const std::string&) {}).empty());
     EXPECT(tona::install::agent_autostart_on(true));
     EXPECT(tona::install::set_agent_autostart(true, env.root, false, false, [](const std::string&) {}).empty());
+    EXPECT(has(rig.calls(), "launchctl bootout gui/") && has(rig.calls(), "/com.tobiasnawa.tona.agent"));
     EXPECT(!tona::install::agent_autostart_on(true));
     EXPECT(tona::install::set_agent_autostart(false, env.root, true, false, [](const std::string&) {}).empty());
     EXPECT(has(rig.calls(), "systemctl --user enable tona-agent"));
     EXPECT(tona::install::agent_autostart_on(false));
+}
+
+void test_autostart_macos_bootstrap_retry_and_user_fallback() {
+    Rig rig("autostart-macos-retry");
+    Env env = Env::for_release((rig.dir.path() / "root").string());
+    env.macos = true;
+    // Fail gui/ bootstrap with status 5 (headless SSH), succeed on user/ domain fallback.
+    const fs::path script = rig.bin / "launchctl";
+    std::ofstream(script) << "#!/bin/sh\n"
+                          << "echo \"launchctl $*\" >> " << rig.log << "\n"
+                          << "if [ \"$1\" = bootstrap ]; then\n"
+                          << "  case \"$2\" in gui/*) exit 5 ;; user/*) exit 0 ;; esac\n"
+                          << "fi\nexit 0\n";
+    fs::permissions(script, fs::perms::owner_all);
+    EXPECT(tona::install::set_autostart(true, env.root, true, true, [](const std::string&) {}).empty());
+    EXPECT(has(rig.calls(), "launchctl bootstrap user/"));
 }
 
 void test_checkout_goes_through_just() {
@@ -361,6 +379,7 @@ int main() {
         test_macos_start_without_a_pid_file_says_so();
         test_autostart_on_linux_enables_the_unit();
         test_autostart_on_macos_writes_the_launch_agent();
+        test_autostart_macos_bootstrap_retry_and_user_fallback();
         test_checkout_goes_through_just();
         test_uninstall_removes_tona_and_tona_app_links();
 #endif
