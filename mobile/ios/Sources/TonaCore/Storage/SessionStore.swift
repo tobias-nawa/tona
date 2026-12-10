@@ -89,13 +89,31 @@ public final class KeychainSessionStore: SessionStoreProtocol, Sendable {
         guard let data = try? TonaJSONCoding.makeEncoder().encode(session) else {
             throw KeychainStoreError.encodingFailed
         }
-        try? clear()
-        var query = baseQuery()
-        query[kSecValueData as String] = data
-        query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        let status = SecItemAdd(query as CFDictionary, nil)
-        guard status == errSecSuccess else {
-            throw KeychainStoreError.osStatus(status)
+        let query = baseQuery()
+        let attributesToUpdate: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+        ]
+        let updateStatus = SecItemUpdate(query as CFDictionary, attributesToUpdate as CFDictionary)
+        if updateStatus == errSecSuccess {
+            return
+        }
+        guard updateStatus == errSecItemNotFound else {
+            throw KeychainStoreError.osStatus(updateStatus)
+        }
+        var addQuery = query
+        addQuery[kSecValueData as String] = data
+        addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        let addStatus = SecItemAdd(addQuery as CFDictionary, nil)
+        if addStatus == errSecDuplicateItem {
+            let retryStatus = SecItemUpdate(query as CFDictionary, attributesToUpdate as CFDictionary)
+            guard retryStatus == errSecSuccess else {
+                throw KeychainStoreError.osStatus(retryStatus)
+            }
+            return
+        }
+        guard addStatus == errSecSuccess else {
+            throw KeychainStoreError.osStatus(addStatus)
         }
     }
 

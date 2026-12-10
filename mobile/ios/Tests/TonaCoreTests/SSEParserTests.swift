@@ -56,4 +56,49 @@ final class SSEParserTests: XCTestCase {
         let event = frame.flatMap(SSEParser.decodeChatEvent)
         XCTAssertEqual(event, .contextTooLong(message: "Too long", lookbackEnabled: true))
     }
+
+    func testInstanceDecodeChatEventReusesDecoderAcrossFrames() {
+        var parser = SSEParser()
+        let lines = [
+            "event: delta",
+            "data: {\"text\":\"Alpha\",\"reasoning\":\"\"}",
+            "",
+            "event: delta",
+            "data: {\"text\":\"Beta\",\"reasoning\":\"\"}",
+            "",
+        ]
+        var decoded: [ChatStreamEvent] = []
+        for line in lines {
+            if let frame = parser.feedLine(line), let event = parser.decodeChatEvent(from: frame) {
+                decoded.append(event)
+            }
+        }
+        XCTAssertEqual(decoded, [
+            .delta(text: "Alpha", reasoning: ""),
+            .delta(text: "Beta", reasoning: ""),
+        ])
+    }
+
+    func testChatMessageDeterministicStableIDAndCodablePersistence() throws {
+        let jsonWithoutID = Data(
+            #"{"role":"assistant","content":"Invoice total is 42 EUR","time":"2026-04-11T09:00:02Z"}"#.utf8
+        )
+        let decoder = TonaJSONCoding.makeDecoder()
+        let first = try decoder.decode(ChatMessage.self, from: jsonWithoutID)
+        let second = try decoder.decode(ChatMessage.self, from: jsonWithoutID)
+
+        XCTAssertEqual(first.id, second.id)
+        let expectedID = ChatMessage.stableFallbackID(
+            role: "assistant",
+            time: first.time,
+            content: "Invoice total is 42 EUR"
+        )
+        XCTAssertEqual(first.id, expectedID)
+
+        // Persisting and decoding preserves explicit message IDs.
+        let explicit = ChatMessage(id: "msg-stable-99", role: "user", content: "Check invoice", time: first.time)
+        let encoded = try TonaJSONCoding.makeEncoder().encode(explicit)
+        let roundTripped = try decoder.decode(ChatMessage.self, from: encoded)
+        XCTAssertEqual(roundTripped.id, "msg-stable-99")
+    }
 }

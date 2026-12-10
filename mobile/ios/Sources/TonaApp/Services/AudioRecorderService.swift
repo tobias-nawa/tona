@@ -4,6 +4,14 @@
 import AVFoundation
 import Foundation
 
+private struct UncheckedRecorderBox: @unchecked Sendable {
+    let recorder: AVAudioRecorder
+}
+
+private enum AudioRecorderStartError: Error {
+    case failedToStart
+}
+
 @MainActor
 public final class AudioRecorderService: NSObject, ObservableObject {
     @Published public private(set) var isRecording: Bool = false
@@ -26,28 +34,31 @@ public final class AudioRecorderService: NSObject, ObservableObject {
             return false
         }
         do {
-            let audioSession = AVAudioSession.sharedInstance()
-            try audioSession.setCategory(.playAndRecord, mode: .spokenAudio, options: [.defaultToSpeaker])
-            try audioSession.setActive(true)
-
             let tempURL = FileManager.default.temporaryDirectory
                 .appendingPathComponent("tona-dictation-\(UUID().uuidString).wav")
-            let settings: [String: Any] = [
-                AVFormatIDKey: Int(kAudioFormatLinearPCM),
-                AVSampleRateKey: 16_000.0,
-                AVNumberOfChannelsKey: 1,
-                AVLinearPCMBitDepthKey: 16,
-                AVLinearPCMIsFloatKey: false,
-                AVLinearPCMIsBigEndianKey: false,
-            ]
-            let newRecorder = try AVAudioRecorder(url: tempURL, settings: settings)
-            newRecorder.isMeteringEnabled = true
-            guard newRecorder.record() else {
-                deactivateAudioSession()
-                return false
-            }
+            let startedBox = try await Task.detached(priority: .userInitiated) {
+                let audioSession = AVAudioSession.sharedInstance()
+                try audioSession.setCategory(.playAndRecord, mode: .spokenAudio, options: [.defaultToSpeaker])
+                try audioSession.setActive(true)
 
-            recorder = newRecorder
+                let settings: [String: Any] = [
+                    AVFormatIDKey: Int(kAudioFormatLinearPCM),
+                    AVSampleRateKey: 16_000.0,
+                    AVNumberOfChannelsKey: 1,
+                    AVLinearPCMBitDepthKey: 16,
+                    AVLinearPCMIsFloatKey: false,
+                    AVLinearPCMIsBigEndianKey: false,
+                ]
+                let newRecorder = try AVAudioRecorder(url: tempURL, settings: settings)
+                newRecorder.isMeteringEnabled = true
+                guard newRecorder.record() else {
+                    try? audioSession.setActive(false, options: .notifyOthersOnDeactivation)
+                    throw AudioRecorderStartError.failedToStart
+                }
+                return UncheckedRecorderBox(recorder: newRecorder)
+            }.value
+
+            recorder = startedBox.recorder
             recordingURL = tempURL
             elapsedSeconds = 0
             isRecording = true
@@ -55,32 +66,55 @@ public final class AudioRecorderService: NSObject, ObservableObject {
             startMeterTimer()
             return true
         } catch {
-            deactivateAudioSession()
-            errorMessage = error.localizedDescription
+            deactivateAudioSessionOffMainActor()
+            if !(error is AudioRecorderStartError) {
+                errorMessage = error.localizedDescription
+            }
             return false
         }
     }
 
-    public func stopAndReadWAV() -> Data? {
+    public func stopAndReadWAV() async -> Data? {
         timer?.invalidate()
         timer = nil
-        recorder?.stop()
+        let activeBox = recorder.map(UncheckedRecorderBox.init)
         recorder = nil
         isRecording = false
-        deactivateAudioSession()
-
-        guard let url = recordingURL else { return nil }
+        let url = recordingURL
         recordingURL = nil
-        defer { try? FileManager.default.removeItem(at: url) }
-        return try? Data(contentsOf: url)
+
+        return await Task.detached(priority: .userInitiated) {
+            activeBox?.recorder.stop()
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            guard let url else { return nil }
+            defer { try? FileManager.default.removeItem(at: url) }
+            return try? Data(contentsOf: url)
+        }.value
     }
 
+    /// Stops recording and deletes the temp WAV file off `@MainActor` without reading it into RAM.
     public func cancel() {
-        _ = stopAndReadWAV()
+        timer?.invalidate()
+        timer = nil
+        let activeBox = recorder.map(UncheckedRecorderBox.init)
+        recorder = nil
+        isRecording = false
+        let url = recordingURL
+        recordingURL = nil
+
+        Task.detached(priority: .utility) {
+            activeBox?.recorder.stop()
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            if let url {
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
     }
 
-    private func deactivateAudioSession() {
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    private func deactivateAudioSessionOffMainActor() {
+        Task.detached(priority: .utility) {
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
     }
 
     private func startMeterTimer() {

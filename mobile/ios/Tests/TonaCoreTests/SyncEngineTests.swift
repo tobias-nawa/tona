@@ -314,4 +314,185 @@ final class SyncEngineTests: XCTestCase {
         XCTAssertTrue(pendingUploads.isEmpty)
         XCTAssertNil(uploadData)
     }
+
+    func testShareInboxHandoffDrainsIntoPendingUploadsAndSyncs() async throws {
+        let dir = makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let sourceURL = dir.appendingPathComponent("source-invoice.pdf")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let payload = Data("%PDF-1.7-share-inbox".utf8)
+        try payload.write(to: sourceURL, options: [.atomic])
+
+        let stagedMeta = try ShareInbox.enqueueFile(
+            at: sourceURL,
+            filename: "invoice.pdf",
+            mimeType: "application/pdf",
+            baseDirectory: dir
+        )
+        XCTAssertEqual(stagedMeta.filename, "invoice.pdf")
+        XCTAssertEqual(stagedMeta.byteCount, payload.count)
+
+        let store = OfflineWorkspaceStore(directoryURL: dir)
+        let ingested = try await store.drainShareInbox()
+        XCTAssertEqual(ingested.count, 1)
+        XCTAssertEqual(ingested.first?.id, stagedMeta.id)
+        XCTAssertEqual(ingested.first?.filename, "invoice.pdf")
+
+        let readBack = await store.readUploadData(id: stagedMeta.id)
+        XCTAssertEqual(readBack, payload)
+
+        // Second drain must be a no-op because consumed inbox files were removed.
+        let secondDrain = try await store.drainShareInbox()
+        XCTAssertTrue(secondDrain.isEmpty)
+
+        // SyncEngine flushes the drained upload cleanly.
+        let transport = MockSyncTransport()
+        let engine = SyncEngine(store: store, transport: transport, initialOffline: false)
+        let snap = await engine.syncNow()
+        XCTAssertEqual(snap.pendingUploadsCount, 0)
+        let uploadedNames = await transport.uploadedFilenames
+        XCTAssertEqual(uploadedNames, ["invoice.pdf"])
+    }
+
+    func testMergeRemoteNotesPreservesCachedRevForTreeStubs() async throws {
+        let dir = makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let store = OfflineWorkspaceStore(directoryURL: dir)
+        try await store.cacheNotePage(NotePage(path: "Workshop", name: "Workshop", text: "Full body v5", rev: "5"))
+
+        // Simulate WorkspaceViewModel.loadNotes() caching tree-only stubs with empty body and empty/placeholder rev.
+        let stubWithEmptyRev = CachedNote(path: "Workshop", name: "Workshop", text: "", rev: "", snippet: "Full body")
+        try await store.cacheRemoteSnapshot(notes: [stubWithEmptyRev])
+
+        let afterEmptyStub = await store.cachedNotePage(path: "Workshop")
+        XCTAssertEqual(afterEmptyStub?.rev, "5")
+        XCTAssertEqual(afterEmptyStub?.text, "Full body v5")
+
+        // Even a tree stub carrying placeholder rev "1" must not downgrade cached rev when text is empty.
+        let stubWithOneRev = CachedNote(path: "Workshop", name: "Workshop", text: "", rev: "1", snippet: "Updated snippet")
+        try await store.cacheRemoteSnapshot(notes: [stubWithOneRev])
+
+        let afterOneStub = await store.cachedNotePage(path: "Workshop")
+        XCTAssertEqual(afterOneStub?.rev, "5")
+        XCTAssertEqual(afterOneStub?.text, "Full body v5")
+    }
+
+    func testConcurrentMutationDuringActiveSyncTriggersResyncLoop() async throws {
+        let dir = makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let store = OfflineWorkspaceStore(directoryURL: dir)
+        let delayedTransport = DelayedSyncTransport()
+        let engine = SyncEngine(store: store, transport: delayedTransport, initialOffline: false)
+
+        // Enqueue first item offline so syncNow() starts with real work to push.
+        _ = try await store.createTodoOffline(title: "First batch task")
+
+        let firstSyncTask = Task {
+            await engine.syncNow()
+        }
+
+        // Wait until first push is in-flight, then enqueue a concurrent mutation and trigger syncNow().
+        await delayedTransport.waitUntilFirstPushStarted()
+        _ = try await store.createTodoOffline(title: "Concurrent edit during sync")
+        let concurrentSnap = await engine.syncNow()
+        XCTAssertEqual(concurrentSnap.syncState, .syncing)
+
+        await delayedTransport.releaseFirstPush()
+        let finalSnap = await firstSyncTask.value
+
+        XCTAssertEqual(finalSnap.pendingOpsCount, 0)
+        XCTAssertEqual(finalSnap.syncState, .synced)
+        let remainingOutbox = await store.outbox()
+        XCTAssertTrue(remainingOutbox.isEmpty)
+        let totalPushed = await delayedTransport.pushedTitles
+        XCTAssertEqual(totalPushed.count, 2)
+        XCTAssertTrue(totalPushed.contains("First batch task"))
+        XCTAssertTrue(totalPushed.contains("Concurrent edit during sync"))
+    }
+
+    func testQueueDocumentUploadFlushesExactlyOnceViaSyncNow() async throws {
+        let dir = makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let store = OfflineWorkspaceStore(directoryURL: dir)
+        let transport = MockSyncTransport()
+        let engine = SyncEngine(store: store, transport: transport, initialOffline: false)
+
+        let outcome = try await engine.queueDocumentUpload(
+            filename: "receipt-once.pdf",
+            data: Data("%PDF-once".utf8)
+        )
+        XCTAssertNotNil(outcome.uploadedDocument)
+        XCTAssertEqual(outcome.uploadedDocument?.origName, "receipt-once.pdf")
+
+        let uploadedNames = await transport.uploadedFilenames
+        XCTAssertEqual(uploadedNames, ["receipt-once.pdf"])
+        let remainingUploads = await store.pendingUploads()
+        XCTAssertTrue(remainingUploads.isEmpty)
+    }
+}
+
+private actor DelayedSyncTransport: SyncTransportProtocol {
+    private(set) var pushedTitles: [String] = []
+    private var firstPushStarted = false
+    private var firstPushReleased = false
+    private var firstPushWaiters: [CheckedContinuation<Void, Never>] = []
+    private var firstPushGate: CheckedContinuation<Void, Never>?
+    private var cursor: Int64 = 0
+
+    func waitUntilFirstPushStarted() async {
+        if firstPushStarted { return }
+        await withCheckedContinuation { continuation in
+            firstPushWaiters.append(continuation)
+        }
+    }
+
+    func releaseFirstPush() {
+        firstPushReleased = true
+        firstPushGate?.resume()
+        firstPushGate = nil
+    }
+
+    func pushSyncOps(_ request: SyncPushRequest) async throws -> SyncPushResponse {
+        if !firstPushStarted {
+            firstPushStarted = true
+            let waiters = firstPushWaiters
+            firstPushWaiters = []
+            for waiter in waiters {
+                waiter.resume()
+            }
+            if !firstPushReleased {
+                await withCheckedContinuation { continuation in
+                    firstPushGate = continuation
+                }
+            }
+        }
+        var results: [SyncPushResultItem] = []
+        for op in request.ops {
+            cursor += 1
+            if let title = op.payload.title {
+                pushedTitles.append(title)
+            }
+            results.append(SyncPushResultItem(opID: op.opID, status: "applied", entityID: op.entityID, syncRev: cursor))
+        }
+        return SyncPushResponse(cursor: cursor, results: results)
+    }
+
+    func pullSyncDelta(since cursor: Int64) async throws -> SyncPullResponse {
+        SyncPullResponse(cursor: self.cursor)
+    }
+
+    func uploadPendingDocument(filename: String, data: Data) async throws -> TonaDocument {
+        TonaDocument(
+            id: "doc-\(filename)",
+            origName: filename,
+            title: filename,
+            folder: "Inbox",
+            docDate: "Today",
+            amount: "-"
+        )
+    }
 }

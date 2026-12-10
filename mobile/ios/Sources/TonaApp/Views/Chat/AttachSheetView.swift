@@ -1,9 +1,11 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 
+import ImageIO
 import PhotosUI
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 public struct AttachSheetView: View {
     public let onScanDocument: () -> Void
@@ -82,25 +84,60 @@ public struct AttachSheetView: View {
                     return
                 }
                 let stamp = Int(Date().timeIntervalSince1970)
-                // Re-encode via UIImage so HEIC/HEIF camera photos become standard JPEG/PNG for Linux servers.
-                if let image = UIImage(data: rawData) {
-                    if let jpeg = image.jpegData(compressionQuality: 0.88) {
-                        isLoadingPhoto = false
-                        onPhotoLoaded("photo-\(stamp).jpg", jpeg, "image/jpeg")
-                        return
-                    }
-                    if let png = image.pngData() {
-                        isLoadingPhoto = false
-                        onPhotoLoaded("photo-\(stamp).png", png, "image/png")
-                        return
-                    }
-                }
+                let encoded = await Task.detached(priority: .userInitiated) {
+                    Self.transcodePhotoToStandardFormat(rawData: rawData, stamp: stamp)
+                }.value
                 isLoadingPhoto = false
-                onPhotoError(fallbackError)
+                if let encoded {
+                    onPhotoLoaded(encoded.filename, encoded.data, encoded.mimeType)
+                } else {
+                    onPhotoError(fallbackError)
+                }
             } catch {
                 isLoadingPhoto = false
                 onPhotoError(fallbackError)
             }
+        }
+    }
+
+    private nonisolated static func transcodePhotoToStandardFormat(
+        rawData: Data,
+        stamp: Int
+    ) -> (filename: String, data: Data, mimeType: String)? {
+        autoreleasepool {
+            let sourceOptions: [CFString: Any] = [kCGImageSourceShouldCache: false]
+            if let source = CGImageSourceCreateWithData(rawData as CFData, sourceOptions as CFDictionary) {
+                let thumbOptions: [CFString: Any] = [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceShouldCacheImmediately: true,
+                    kCGImageSourceShouldCache: false,
+                    kCGImageSourceThumbnailMaxPixelSize: 2560,
+                ]
+                let outData = NSMutableData()
+                if let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOptions as CFDictionary),
+                   let dest = CGImageDestinationCreateWithData(
+                       outData as CFMutableData,
+                       UTType.jpeg.identifier as CFString,
+                       1,
+                       nil
+                   ) {
+                    let props: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: 0.88]
+                    CGImageDestinationAddImage(dest, cgImage, props as CFDictionary)
+                    if CGImageDestinationFinalize(dest), outData.length > 0 {
+                        return ("photo-\(stamp).jpg", outData as Data, "image/jpeg")
+                    }
+                }
+            }
+            if let image = UIImage(data: rawData) {
+                if let jpeg = image.jpegData(compressionQuality: 0.88) {
+                    return ("photo-\(stamp).jpg", jpeg, "image/jpeg")
+                }
+                if let png = image.pngData() {
+                    return ("photo-\(stamp).png", png, "image/png")
+                }
+            }
+            return nil
         }
     }
 

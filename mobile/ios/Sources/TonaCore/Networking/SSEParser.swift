@@ -13,9 +13,23 @@ public struct RawSSEFrame: Equatable, Sendable {
     }
 }
 
+private final class LockedSSEDecoder: @unchecked Sendable {
+    private let lock = NSLock()
+    private let decoder = TonaJSONCoding.makeDecoder()
+
+    func decode<T: Decodable>(_ type: T.Type, from data: Data) -> T? {
+        lock.lock()
+        defer { lock.unlock() }
+        return try? decoder.decode(type, from: data)
+    }
+}
+
 public struct SSEParser: Sendable {
+    private static let sharedDecoder = LockedSSEDecoder()
+
     private var currentEvent: String = "message"
     private var dataLines: [String] = []
+    private let decoderBox = LockedSSEDecoder()
 
     public init() {}
 
@@ -44,6 +58,16 @@ public struct SSEParser: Sendable {
         flushFrame()
     }
 
+    /// Decodes a chat stream event reusing this parser's single `JSONDecoder` instance.
+    public func decodeChatEvent(from frame: RawSSEFrame) -> ChatStreamEvent? {
+        Self.decodeChatEvent(from: frame, using: decoderBox)
+    }
+
+    /// Decodes a chat stream event reusing a single shared `JSONDecoder` instance.
+    public static func decodeChatEvent(from frame: RawSSEFrame) -> ChatStreamEvent? {
+        decodeChatEvent(from: frame, using: sharedDecoder)
+    }
+
     private mutating func flushFrame() -> RawSSEFrame? {
         guard !dataLines.isEmpty else {
             currentEvent = "message"
@@ -58,13 +82,15 @@ public struct SSEParser: Sendable {
         return frame
     }
 
-    public static func decodeChatEvent(from frame: RawSSEFrame) -> ChatStreamEvent? {
+    private static func decodeChatEvent(
+        from frame: RawSSEFrame,
+        using decoder: LockedSSEDecoder
+    ) -> ChatStreamEvent? {
         guard let payload = frame.data.data(using: .utf8) else { return nil }
-        let decoder = TonaJSONCoding.makeDecoder()
 
         switch frame.event {
         case "start":
-            if let meta = try? decoder.decode(ChatMeta.self, from: payload) {
+            if let meta = decoder.decode(ChatMeta.self, from: payload) {
                 return .start(meta)
             }
         case "delta":
@@ -72,11 +98,11 @@ public struct SSEParser: Sendable {
                 let text: String?
                 let reasoning: String?
             }
-            if let delta = try? decoder.decode(DeltaPayload.self, from: payload) {
+            if let delta = decoder.decode(DeltaPayload.self, from: payload) {
                 return .delta(text: delta.text ?? "", reasoning: delta.reasoning ?? "")
             }
         case "done":
-            if let msg = try? decoder.decode(ChatMessage.self, from: payload) {
+            if let msg = decoder.decode(ChatMessage.self, from: payload) {
                 return .done(msg)
             }
         case "context_too_long":
@@ -88,7 +114,7 @@ public struct SSEParser: Sendable {
                     case lookbackEnabled = "lookback_enabled"
                 }
             }
-            if let ctx = try? decoder.decode(ContextPayload.self, from: payload) {
+            if let ctx = decoder.decode(ContextPayload.self, from: payload) {
                 return .contextTooLong(
                     message: ctx.message ?? "Context limit reached.",
                     lookbackEnabled: ctx.lookbackEnabled ?? false
@@ -99,7 +125,7 @@ public struct SSEParser: Sendable {
                 let error: String?
                 let message: String?
             }
-            if let err = try? decoder.decode(ErrorPayload.self, from: payload) {
+            if let err = decoder.decode(ErrorPayload.self, from: payload) {
                 return .error(code: err.error ?? "error", message: err.message ?? "Stream failed.")
             }
         default:

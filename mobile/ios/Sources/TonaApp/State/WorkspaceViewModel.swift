@@ -24,6 +24,7 @@ public final class WorkspaceViewModel: ObservableObject {
     private var client: TonaClientProtocol
     private let offlineStore: OfflineWorkspaceStore
     private let syncEngine: SyncEngine
+    private var searchTask: Task<Void, Never>?
 
     public init(
         client: TonaClientProtocol,
@@ -36,6 +37,8 @@ public final class WorkspaceViewModel: ObservableObject {
     }
 
     public func replaceClient(_ newClient: TonaClientProtocol) {
+        searchTask?.cancel()
+        searchTask = nil
         self.client = newClient
         self.todos = []
         self.documents = []
@@ -202,7 +205,7 @@ public final class WorkspaceViewModel: ObservableObject {
                         path: node.path,
                         name: node.name,
                         text: "",
-                        rev: "1",
+                        rev: "",
                         updatedLabel: node.updatedLabel,
                         snippet: node.snippet
                     )
@@ -246,6 +249,33 @@ public final class WorkspaceViewModel: ObservableObject {
         return try? await client.getNoteVersionText(path: path, versionID: versionID)
     }
 
+    public func cancelSearch() {
+        searchTask?.cancel()
+        searchTask = nil
+    }
+
+    public func scheduleSearch(
+        _ query: String,
+        isOnline: Bool,
+        debounceNanoseconds: UInt64 = 200_000_000
+    ) {
+        searchTask?.cancel()
+        searchQuery = query
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            searchTask = nil
+            searchHits = []
+            return
+        }
+        searchTask = Task { [weak self] in
+            if debounceNanoseconds > 0 {
+                try? await Task.sleep(nanoseconds: debounceNanoseconds)
+            }
+            guard let self, !Task.isCancelled else { return }
+            await self.performSearch(query, isOnline: isOnline)
+        }
+    }
+
     public func performSearch(_ query: String, isOnline: Bool) async {
         searchQuery = query
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -253,10 +283,16 @@ public final class WorkspaceViewModel: ObservableObject {
             searchHits = []
             return
         }
-        if isOnline, let remoteHits = try? await client.search(query: trimmed, limit: 6), !remoteHits.isEmpty {
-            searchHits = remoteHits
-            return
+        if isOnline, let remoteHits = try? await client.search(query: trimmed, limit: 6) {
+            guard !Task.isCancelled, searchQuery == query else { return }
+            if !remoteHits.isEmpty {
+                searchHits = remoteHits
+                return
+            }
         }
-        searchHits = await offlineStore.searchOffline(query: trimmed, limit: 6)
+        guard !Task.isCancelled, searchQuery == query else { return }
+        let offlineHits = await offlineStore.searchOffline(query: trimmed, limit: 6)
+        guard !Task.isCancelled, searchQuery == query else { return }
+        searchHits = offlineHits
     }
 }

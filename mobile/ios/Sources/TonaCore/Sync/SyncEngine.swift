@@ -15,7 +15,9 @@ public actor SyncEngine {
     private var networkReachable: Bool = true
     private var manualOffline: Bool = false
     private var isSyncing: Bool = false
+    private var needsResync: Bool = false
     private var lastErrorMessage: String?
+    private var recentUploadedDocuments: [String: TonaDocument] = [:]
     private var subscribers: [UUID: AsyncStream<SyncSnapshot>.Continuation] = [:]
 
     #if canImport(Network)
@@ -141,16 +143,28 @@ public actor SyncEngine {
         return await snapshot()
     }
 
+    @discardableResult
+    public func drainShareInbox() async -> [PendingUpload] {
+        let ingested = (try? await store.drainShareInbox()) ?? []
+        if !ingested.isEmpty {
+            await broadcastSnapshot()
+        }
+        return ingested
+    }
+
     public func syncNow() async -> SyncSnapshot {
         guard isOnline else {
+            _ = try? await store.drainShareInbox()
             await broadcastSnapshot()
             return await snapshot()
         }
-        guard let activeTransport = transport else {
+        guard transport != nil else {
+            _ = try? await store.drainShareInbox()
             await broadcastSnapshot()
             return await snapshot()
         }
-        guard !isSyncing else {
+        if isSyncing {
+            needsResync = true
             return await snapshot()
         }
 
@@ -158,45 +172,65 @@ public actor SyncEngine {
         lastErrorMessage = nil
         await broadcastSnapshot()
 
-        do {
-            // 1. Push pending outbox operations idempotently.
-            let ops = await store.outbox()
-            if !ops.isEmpty {
-                let clientID = await store.clientID()
-                let pushResp = try await activeTransport.pushSyncOps(
-                    SyncPushRequest(clientID: clientID, ops: ops)
-                )
-                _ = try await store.recordPushResults(pushResp)
+        repeat {
+            needsResync = false
+            guard isOnline, let activeTransport = transport else {
+                break
             }
-
-            // 2. Flush queued camera scans and Share Sheet uploads.
-            let uploads = await store.pendingUploads()
-            for upload in uploads {
-                guard let data = await store.readUploadData(id: upload.id) else { continue }
-                do {
-                    let doc = try await activeTransport.uploadPendingDocument(
-                        filename: upload.filename,
-                        data: data
-                    )
-                    try await store.completeUpload(id: upload.id, uploadedDocument: doc)
-                } catch {
-                    try? await store.recordUploadFailure(id: upload.id, message: error.localizedDescription)
-                    throw error
-                }
+            do {
+                _ = try? await store.drainShareInbox()
+                try await performSyncPass(using: activeTransport)
+                lastErrorMessage = nil
+            } catch {
+                lastErrorMessage = error.localizedDescription
+                needsResync = false
             }
-
-            // 3. Pull delta changes since last cursor.
-            let cursor = await store.syncCursor()
-            let delta = try await activeTransport.pullSyncDelta(since: cursor)
-            try await store.applyPullDelta(delta)
-            lastErrorMessage = nil
-        } catch {
-            lastErrorMessage = error.localizedDescription
-        }
+        } while needsResync
 
         isSyncing = false
         await broadcastSnapshot()
         return await snapshot()
+    }
+
+    private func performSyncPass(using activeTransport: SyncTransportProtocol) async throws {
+        // 1. Push pending outbox operations idempotently.
+        let ops = await store.outbox()
+        if !ops.isEmpty {
+            let clientID = await store.clientID()
+            let pushResp = try await activeTransport.pushSyncOps(
+                SyncPushRequest(clientID: clientID, ops: ops)
+            )
+            _ = try await store.recordPushResults(pushResp)
+        }
+
+        // 2. Flush queued camera scans and Share Sheet uploads (sole upload flush path).
+        let uploads = await store.pendingUploads()
+        for upload in uploads {
+            guard let data = await store.readUploadData(id: upload.id) else { continue }
+            do {
+                let doc = try await activeTransport.uploadPendingDocument(
+                    filename: upload.filename,
+                    data: data
+                )
+                try await store.completeUpload(id: upload.id, uploadedDocument: doc)
+                recordRecentUpload(id: upload.id, document: doc)
+            } catch {
+                try? await store.recordUploadFailure(id: upload.id, message: error.localizedDescription)
+                throw error
+            }
+        }
+
+        // 3. Pull delta changes since last cursor.
+        let cursor = await store.syncCursor()
+        let delta = try await activeTransport.pullSyncDelta(since: cursor)
+        try await store.applyPullDelta(delta)
+    }
+
+    private func recordRecentUpload(id: String, document: TonaDocument) {
+        if recentUploadedDocuments.count >= 64 {
+            recentUploadedDocuments.removeAll(keepingCapacity: true)
+        }
+        recentUploadedDocuments[id] = document
     }
 
     public func createTodo(
@@ -278,17 +312,10 @@ public actor SyncEngine {
     ) async throws -> (upload: PendingUpload, uploadedDocument: TonaDocument?) {
         let queued = try await store.queueUpload(filename: filename, mimeType: mimeType, data: data)
         await broadcastSnapshot()
-        if isOnline, let activeTransport = transport {
-            do {
-                let doc = try await activeTransport.uploadPendingDocument(filename: queued.filename, data: data)
-                try await store.completeUpload(id: queued.id, uploadedDocument: doc)
-                await broadcastSnapshot()
-                return (queued, doc)
-            } catch {
-                try? await store.recordUploadFailure(id: queued.id, message: error.localizedDescription)
-                await broadcastSnapshot()
-                return (queued, nil)
-            }
+        if isOnline && transport != nil {
+            _ = await syncNow()
+            let uploaded = recentUploadedDocuments.removeValue(forKey: queued.id)
+            return (queued, uploaded)
         }
         return (queued, nil)
     }
