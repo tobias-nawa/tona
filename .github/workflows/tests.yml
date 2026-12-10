@@ -45,6 +45,8 @@ name: tests
 #   ui-app               app                           app/ only (Go unit/race/cross-compile tests for app/ and
 #                                                      app/parse/, plus headless browser UI tests)
 #   backup-remote-integration app                      app/ only: S3 (VersityGW), WebDAV & SFTP (rclone) containers
+#   fullstack-e2e        shared app                    CPU tona-server + tona-app + tona-parse (PDFium + sandbox)
+#                                                      end-to-end over localhost HTTP/SSE (scripts/test-fullstack.sh)
 #   engine-sanitizers    parsers                       the update parsers take untrusted input; the rest after merge
 #   engine-openssl4      installer                     only the updater, client and installer touch OpenSSL
 #   hardening            (main only)                   release flags of the whole engine; a flag break shows on main
@@ -1162,6 +1164,63 @@ jobs:
       - name: Run remote backup container tests (VersityGW S3, rclone WebDAV and SFTP)
         run: scripts/test-backup-containers.sh
 
+  fullstack-e2e:
+    needs: changes
+    if: (needs.changes.outputs.shared == 'true' || needs.changes.outputs.app == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
+    # Full-stack integration across real tona-server (CPU), tona-app, and tona-parse (PDFium + sandbox) over ephemeral
+    # localhost ports (scripts/test-fullstack.sh, tools/fullstack_e2e.py).
+    name: fullstack-e2e
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CC: gcc-14
+      CXX: g++-14
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      CCACHE_DIR: /home/runner/.cache/ccache
+      CCACHE_COMPILERCHECK: content
+      CCACHE_MAXSIZE: 2G
+      TONA_BUILD_JOBS: "4"
+      TONA_GO_JOBS: "4"
+      OMP_NUM_THREADS: "4"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Packages
+        run: sudo apt-get install -y --no-install-recommends g++-14 gcc-14 cmake ninja-build libssl-dev pkg-config ccache
+      - name: Restore ccache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /home/runner/.cache/ccache
+          key: ccache-fullstack-e2e-${{ github.sha }}
+          restore-keys: ccache-fullstack-e2e-
+      - name: Cache pinned Go, PDFium, and Go modules
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            work/go
+            work/pdfium
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-pdfium-fullstack-${{ hashFiles('toolchain/go.toml', 'toolchain/pdfium.toml', 'app/go.sum', 'app/parse/go.sum') }}
+          restore-keys: go-pdfium-fullstack-
+      - name: Reset ccache statistics
+        run: ccache --zero-stats
+      - name: Full-stack integration test
+        run: scripts/test-fullstack.sh
+      - name: ccache statistics
+        if: ${{ !cancelled() }}
+        run: ccache --show-stats
+      - name: Save ccache
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /home/runner/.cache/ccache
+          key: ccache-fullstack-e2e-${{ github.sha }}
+
   release-build-windows:
     needs: changes
     # Dry run of the Windows release build (scripts/release-build-windows.sh, the script of the job build-windows in
@@ -1271,7 +1330,7 @@ jobs:
     # The one check the ruleset requires for this workflow: skipped jobs count as fine, failed or cancelled ones do not.
     name: tests-ok
     if: always()
-    needs: [changes, engine-cpu-tests, engine-sanitizers, engine-openssl4, clang-tidy, hardening, mini-tokens, e2e-cpu, ubuntu-no-gpu, coverage, coverage-py, engine-macos, engine-windows, engine-windows-cuda, ui-app, backup-remote-integration, release-build-windows]
+    needs: [changes, engine-cpu-tests, engine-sanitizers, engine-openssl4, clang-tidy, hardening, mini-tokens, e2e-cpu, ubuntu-no-gpu, coverage, coverage-py, engine-macos, engine-windows, engine-windows-cuda, ui-app, backup-remote-integration, fullstack-e2e, release-build-windows]
     runs-on: ubuntu-24.04
     permissions: {}
     steps:

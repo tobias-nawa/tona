@@ -335,3 +335,22 @@ func TestStatusReadsLookbackEnabled(t *testing.T) {
 		})
 	}
 }
+
+func TestStatusReadsRealServerStatusShape(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/status" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = io.WriteString(w, `{"ready":true,"model_id":"mini-ornith-random-weights","config":{"model":"mini-ornith.gguf","n_ctx":4096}}`)
+	}))
+	defer srv.Close()
+	c, err := New(srv.URL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := c.StatusInfo(context.Background())
+	if !st.Running || st.Loading || st.Model != "mini-ornith-random-weights" || st.Context != 4096 {
+		t.Fatalf("StatusInfo = %+v, want running ready mini-ornith-random-weights n_ctx=4096", st)
+	}
+}

@@ -213,32 +213,6 @@ func ReadKeyFile(path string) (string, error) {
 	return strings.TrimRight(string(data), "\r\n"), nil
 }
 
-// SchedulerStatus mirrors tona-server's /status "scheduler" object (#67).
-type SchedulerStatus struct {
-	CoResident    bool    `json:"co_resident"`
-	Owner         string  `json:"owner"`
-	OwnerModel    string  `json:"owner_model,omitempty"`
-	CodingActive  bool    `json:"coding_active"`
-	CodingWaiting int     `json:"coding_waiting"`
-	WaitingSinceS float64 `json:"waiting_since_s,omitempty"`
-	WaitingModel  string  `json:"waiting_model,omitempty"`
-	AutoReturnS   int64   `json:"auto_return_s"`
-}
-
-// Status is what the app shows about the engine.
-type Status struct {
-	Running         bool             `json:"running"`
-	Loading         bool             `json:"loading"`
-	Context         int              `json:"n_ctx,omitempty"`
-	Model           string           `json:"model,omitempty"`
-	CodingActive    bool             `json:"coding_active,omitempty"`
-	CodingModel     string           `json:"coding_model,omitempty"`
-	CodingProject   string           `json:"coding_project,omitempty"`
-	LookbackEnabled bool             `json:"lookback_enabled,omitempty"`
-	Scheduler       *SchedulerStatus `json:"scheduler,omitempty"`
-	Error           string           `json:"error,omitempty"`
-}
-
 type forceCtxKey struct{}
 
 // WithForceContext attaches explicit user confirmation (X-Tona-Force: 1) so chat requests can unload a coding model.
@@ -252,89 +226,6 @@ func WithForceContext(ctx context.Context, force bool) context.Context {
 func forceFromContext(ctx context.Context) bool {
 	v, _ := ctx.Value(forceCtxKey{}).(bool)
 	return v
-}
-
-// Health asks /health with a short timeout.
-func (c *Client) Health(ctx context.Context) Status {
-	return c.probe(ctx, "/health")
-}
-
-// StatusInfo asks /status (falling back cleanly to /health on older servers or mocks that only serve /health).
-func (c *Client) StatusInfo(ctx context.Context) Status {
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	resp, err := c.do(ctx, http.MethodGet, "/status", nil)
-	if err == nil {
-		if st, ok := tryDecodeStatus(resp); ok {
-			return st
-		}
-		return c.probe(ctx, "/health")
-	}
-	var he *HTTPError
-	if errors.As(err, &he) && (he.Status == http.StatusNotFound || he.Status == http.StatusMethodNotAllowed) {
-		return c.probe(ctx, "/health")
-	}
-	return statusOf(err)
-}
-
-func (c *Client) probe(ctx context.Context, path string) Status {
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	resp, err := c.do(ctx, http.MethodGet, path, nil)
-	if err != nil {
-		return statusOf(err)
-	}
-	if st, ok := tryDecodeStatus(resp); ok {
-		return st
-	}
-	return Status{Running: true, Error: "unexpected answer from the engine"}
-}
-
-func tryDecodeStatus(resp *http.Response) (Status, bool) {
-	defer resp.Body.Close()
-	var body struct {
-		NCtx          int              `json:"n_ctx"`
-		Model         string           `json:"model"`
-		CodingActive  bool             `json:"coding_active"`
-		CodingModel   string           `json:"coding_model"`
-		CodingProject string           `json:"coding_project"`
-		Project       string           `json:"project"`
-		Scheduler     *SchedulerStatus `json:"scheduler"`
-		Lookback      *struct {
-			Enabled bool `json:"enabled"`
-		} `json:"lookback"`
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&body); err != nil {
-		return Status{}, false
-	}
-	proj := body.CodingProject
-	if proj == "" {
-		proj = body.Project
-	}
-	return Status{
-		Running:         true,
-		Context:         body.NCtx,
-		Model:           body.Model,
-		CodingActive:    body.CodingActive,
-		CodingModel:     body.CodingModel,
-		CodingProject:   proj,
-		LookbackEnabled: body.Lookback != nil && body.Lookback.Enabled,
-		Scheduler:       body.Scheduler,
-	}, true
-}
-
-func statusOf(err error) Status {
-	var he *HTTPError
-	switch {
-	case errors.As(err, &he) && he.Loading():
-		return Status{Running: true, Loading: true}
-	case errors.As(err, &he):
-		return Status{Running: true, Error: he.Error()}
-	case errors.Is(err, ErrNotRunning):
-		return Status{}
-	default:
-		return Status{Error: err.Error()}
-	}
 }
 
 // Chat starts a streamed completion. It returns once the engine sent its headers, so a stopped or loading engine is
