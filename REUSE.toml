@@ -21,10 +21,20 @@ SPDX-FileCopyrightText = "Copyright (c) 2013-2026 Niels Lohmann"
 SPDX-License-Identifier = "MIT"
 
 [[annotations]]
-path = "engine/third_party/stb_image.h"
+path = ["engine/third_party/stb_image.h", "engine/third_party/stb_vorbis.c"]
 precedence = "override"
 SPDX-FileCopyrightText = "Copyright (c) 2017 Sean Barrett"
 SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = [
+    "engine/third_party/dr_mp3.h",
+    "engine/third_party/dr_flac.h",
+    "engine/third_party/LICENSE-dr-libs",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "Copyright 2020-2023 David Reid"
+SPDX-License-Identifier = "MIT-0"
 
 [[annotations]]
 path = ["app/web/fonts/JetBrainsMono.ttf", "app/web/fonts/OFL-JetBrainsMono.txt"]

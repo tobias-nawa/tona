@@ -20,6 +20,8 @@ add_library(tona_fuzz_schema OBJECT EXCLUDE_FROM_ALL ${CMAKE_CURRENT_LIST_DIR}/f
 target_link_libraries(tona_fuzz_schema PRIVATE tona_chat_lib)
 add_library(tona_fuzz_wav OBJECT EXCLUDE_FROM_ALL ${CMAKE_CURRENT_LIST_DIR}/fuzz/fuzz_wav.cpp)
 target_link_libraries(tona_fuzz_wav PRIVATE tona_audio)
+add_library(tona_fuzz_audio OBJECT EXCLUDE_FROM_ALL ${CMAKE_CURRENT_LIST_DIR}/fuzz/fuzz_audio.cpp)
+target_link_libraries(tona_fuzz_audio PRIVATE tona_audio)
 add_library(tona_fuzz_checkpoint OBJECT EXCLUDE_FROM_ALL ${CMAKE_CURRENT_LIST_DIR}/fuzz/fuzz_checkpoint.cpp)
 target_link_libraries(tona_fuzz_checkpoint PRIVATE tona_chat_lib)
 
