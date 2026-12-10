@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <unordered_map>
 
 #include "context/ledger.h"
@@ -35,15 +36,17 @@ public:
     bool active() const { return cfg_.enabled && !dir_.empty(); }
     const std::filesystem::path& dir() const { return dir_; }
 
-    // Loads persisted summaries and ledger for `session_fp`. Returns false on miss, disabled, or corrupt file.
-    bool load(uint64_t session_fp, std::unordered_map<uint64_t, SectionSummary>& summaries, Ledger& ledger) const;
+    // Loads persisted summaries and ledger for `session_fp`. When `expected_tenant` is set, rejects files owned by a
+    // different tenant_hash. Returns false on miss, disabled, tenant mismatch, or corrupt file.
+    bool load(uint64_t session_fp, std::unordered_map<uint64_t, SectionSummary>& summaries, Ledger& ledger,
+              std::optional<uint64_t> expected_tenant = std::nullopt, uint64_t* out_tenant = nullptr) const;
 
     // Loads all non-expired persisted ledgers in dir_ (for read-only inspection via /tona/v1/context/ledger).
     std::vector<PersistedLedgerSession> load_all_ledgers() const;
 
     // Atomically persists compact summaries and ledger for `session_fp` with 0600 permissions and enforces TTL/LRU.
     bool save(uint64_t session_fp, const std::unordered_map<uint64_t, SectionSummary>& summaries, const Ledger& ledger,
-              int64_t now_epoch_s = 0) const;
+              int64_t now_epoch_s = 0, uint64_t tenant_hash = 0) const;
 
     // Removes entries older than max_age_s and oldest entries above max_total_bytes. Returns number of files removed.
     size_t prune(int64_t now_epoch_s = 0) const;

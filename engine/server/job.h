@@ -76,6 +76,10 @@ std::deque<std::shared_ptr<Job>>::iterator next_slice_job(std::deque<std::shared
                                                           int best_act_prio,
                                                           const std::function<bool(const Job&)>& short_enough);
 
+// Header extractors shared between job origin tagging and Lookback session scoping (#767).
+std::string extract_session_header(const httplib::Request& req);
+std::string extract_agent_header(const httplib::Request& req);
+
 // Origin from headers (X-Tona-Session, X-Tona-Agent, X-Tona-Role; or x-claude-code-session-id, -agent-id,
 // -request-class) and project from X-Tona-Project, otherwise from "Primary working directory:" in the system prompt
 void tag_origin(Job& j, const httplib::Request& req, const json& body);

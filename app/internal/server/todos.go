@@ -3,6 +3,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -230,7 +231,8 @@ func (s *api) proposeTodoPlan(w http.ResponseWriter, r *http.Request) {
 	if !readJSONMax(w, r, &body, 32<<10) {
 		return
 	}
-	prop, err := s.cfg.Todos.ProposePlan(r.Context(), s.cfg.Engine, body.Instruction, body.History)
+	planCtx := engine.WithSessionID(r.Context(), "tona-todos-plan")
+	prop, err := s.cfg.Todos.ProposePlan(planCtx, s.cfg.Engine, body.Instruction, body.History)
 	if err != nil {
 		writeTodoError(w, err)
 		return
@@ -295,7 +297,7 @@ func (s *api) askTodoList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	msgs := buildTodoListAskMessages(body.View, body.List, resp.Todos, q, body.History)
-	s.streamTodoAnswer(w, r, msgs)
+	s.streamTodoAnswer(w, engine.WithSessionID(r.Context(), "tona-todos-list"), msgs)
 }
 
 func buildTodoListAskMessages(view, listName string, items []todos.Todo, question string, history []todos.PlanTurn) []engine.Message {
@@ -326,8 +328,8 @@ func buildTodoListAskMessages(view, listName string, items []todos.Todo, questio
 	return append(msgs, engine.Message{Role: "user", Content: question})
 }
 
-func (s *api) streamTodoAnswer(w http.ResponseWriter, r *http.Request, msgs []engine.Message) {
-	stream, err := s.cfg.Engine.Chat(r.Context(), msgs)
+func (s *api) streamTodoAnswer(w http.ResponseWriter, ctx context.Context, msgs []engine.Message) {
+	stream, err := s.cfg.Engine.Chat(ctx, msgs)
 	if err != nil {
 		engineError(w, err)
 		return
@@ -375,7 +377,7 @@ func (s *api) askTodo(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "engine_down", "The Tona engine is not running.")
 		return
 	}
-	s.streamTodoAnswer(w, r, s.buildTodoAskMessages(todo, q, body.History))
+	s.streamTodoAnswer(w, engine.WithSessionID(r.Context(), "tona-todos-"+todo.ID), s.buildTodoAskMessages(todo, q, body.History))
 }
 
 func (s *api) buildTodoAskMessages(t todos.Todo, question string, history []todos.PlanTurn) []engine.Message {

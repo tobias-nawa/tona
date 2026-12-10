@@ -5,6 +5,7 @@ package agent
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -45,6 +46,15 @@ func newID() (string, error) {
 	return hex.EncodeToString(b[:]), nil
 }
 
+func notesSessionID(page string) string {
+	clean := strings.TrimSpace(page)
+	if clean == "" {
+		return "tona-notes-workspace"
+	}
+	sum := sha256.Sum256([]byte(clean))
+	return "tona-notes-" + hex.EncodeToString(sum[:8])
+}
+
 // Run answers one user message. It returns an error only before anything was sent to the browser: the engine did not
 // answer. Later failures are events. page is the open page ("" for none).
 func (r *Runner) Run(ctx context.Context, page, text string, emit Emit) error {
@@ -55,6 +65,7 @@ func (r *Runner) Run(ctx context.Context, page, text string, emit Emit) error {
 	if _, err := notes.ParsePath(page); err != nil {
 		page = ""
 	}
+	ctx = engine.WithSessionID(ctx, notesSessionID(page))
 	task, err := newID()
 	if err != nil {
 		return err

@@ -31,6 +31,7 @@ LookbackMode parse_lookback_mode(const char* raw);
 struct ContextSettings {
     LookbackMode mode = LookbackMode::Auto;
     context::CompactParams params;
+    size_t max_sessions = context::default_max_sessions();
     size_t step_tokens = 6000;
     double idle_s = 5.0;
     bool summaries = true;
@@ -42,9 +43,12 @@ struct ContextSettings {
 
     bool enabled() const { return mode != LookbackMode::Off; }
     // Reads TONA_LOOKBACK (default auto; inactive under TONA_DETERMINISTIC=1 when unset), _AT, _HEAD, _TAIL,
-    // _STEP_TOKENS, _IDLE_S, _RANK, _SUMMARIES, _RECALL, _MASK_TOOLS, _PERSIST, _CACHE_DIR.
+    // _MAX_SESSIONS, _STEP_TOKENS, _IDLE_S, _RANK, _SUMMARIES, _RECALL, _MASK_TOOLS, _PERSIST, _CACHE_DIR.
     static ContextSettings from_env(int64_t n_ctx);
 };
+
+// Derives Lookback tenant/session isolation scope from HTTP auth/session headers and OpenAI/Anthropic body fields.
+context::SessionScope session_scope_from_request(const httplib::Request& req, const json& body, bool openai_format);
 
 class ContextHook {
 public:
@@ -76,7 +80,7 @@ public:
     void cancel_background();
 
     // Rewrites q.msgs when the session has a frozen head or exceeds the trigger threshold. Thread-safe.
-    void rewrite(const ModelSlot& slot, Request& q);
+    void rewrite(const ModelSlot& slot, Request& q, const context::SessionScope& scope = {});
 
     // True only when no foreground request is active, idle pause has elapsed, and the slot is already Loaded without a
     // pending unload. Never triggers an on-demand model load.

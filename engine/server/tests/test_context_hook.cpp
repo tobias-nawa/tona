@@ -295,6 +295,101 @@ void test_effort_switch_and_deterministic_reserve() {
     }
 }
 
+void test_session_scope_and_max_sessions_env() {
+    {
+        const EnvGuard g_ms("TONA_LOOKBACK_MAX_SESSIONS", nullptr);
+        const auto s = ContextSettings::from_env(16384);
+        CHECK(s.max_sessions >= 16 && s.max_sessions <= 32);
+    }
+    {
+        const EnvGuard g_ms("TONA_LOOKBACK_MAX_SESSIONS", "48");
+        CHECK(ContextSettings::from_env(16384).max_sessions == 48);
+    }
+    {
+        const EnvGuard g_ms("TONA_LOOKBACK_MAX_SESSIONS", "0");
+        CHECK(ContextSettings::from_env(16384).max_sessions == 1);
+    }
+
+    httplib::Request anon_req;
+    const auto anon = session_scope_from_request(anon_req, json::object(), true);
+    CHECK(anon.tenant_hash == 0);
+    CHECK(anon.session_key.empty());
+
+    httplib::Request oa_a;
+    oa_a.set_header("Authorization", "Bearer key-alpha");
+    const json oa_body_a = {{"user", "alice"}, {"prompt_cache_key", "cache-1"}};
+    const auto sc_oa_a = session_scope_from_request(oa_a, oa_body_a, true);
+    CHECK(sc_oa_a.tenant_hash != 0 && sc_oa_a.session_key == "cache-1");
+
+    httplib::Request oa_b;
+    oa_b.set_header("Authorization", "Bearer key-beta");
+    const auto sc_oa_b = session_scope_from_request(oa_b, oa_body_a, true);
+    CHECK(sc_oa_b.tenant_hash != 0 && sc_oa_b.tenant_hash != sc_oa_a.tenant_hash);
+
+    httplib::Request oa_bob;
+    oa_bob.set_header("Authorization", "Bearer key-alpha");
+    const auto sc_oa_bob = session_scope_from_request(oa_bob, json{{"user", "bob"}}, true);
+    CHECK(sc_oa_bob.tenant_hash != 0 && sc_oa_bob.tenant_hash != sc_oa_a.tenant_hash);
+
+    oa_a.set_header("X-Tona-Session", "tona-chat-42");
+    oa_a.set_header("X-Tona-Agent", "sub-1");
+    CHECK(session_scope_from_request(oa_a, oa_body_a, true).session_key == "tona-chat-42:agent=sub-1");
+
+    httplib::Request ant_req;
+    ant_req.set_header("x-api-key", "key-alpha");
+    ant_req.set_header("x-claude-code-session-id", "cc-sess-9");
+    ant_req.set_header("x-claude-code-agent-id", "cc-agent-2");
+    const auto sc_ant = session_scope_from_request(ant_req, json{{"metadata", {{"user_id", "alice"}}}}, false);
+    CHECK(sc_ant.tenant_hash == sc_oa_a.tenant_hash);
+    CHECK(sc_ant.session_key == "cc-sess-9:agent=cc-agent-2");
+}
+
+void test_rewrite_tenant_and_session_isolation() {
+    httplib::Request req_a;
+    req_a.set_header("Authorization", "Bearer key-alpha");
+    req_a.set_header("X-Tona-Session", "s-1");
+    req_a.set_header("X-Tona-Agent", "a-1");
+    const auto sc_a = session_scope_from_request(req_a, json::object(), true);
+
+    httplib::Request req_b;
+    req_b.set_header("Authorization", "Bearer key-beta");
+    req_b.set_header("X-Tona-Session", "s-1");
+    req_b.set_header("X-Tona-Agent", "a-1");
+    const auto sc_b = session_scope_from_request(req_b, json::object(), true);
+
+    ServerContext ctx;
+    ContextSettings set;
+    set.mode = LookbackMode::On;
+    set.summaries = false;
+    set.persist = false;
+    set.params.n_ctx = 2000;
+    set.params.trigger = 0.50;
+    set.params.summary_frac = 0.30;
+    set.params.tail_frac = 0.25;
+    ContextHook hook(ctx, set);
+
+    Request q_a;
+    q_a.msgs.push_back({"system", "System prompt.", "", {}});
+    q_a.msgs.push_back({"user", "Hi. Rule: never edit secret_alpha/.", "", {}});
+    q_a.msgs.push_back({"assistant", "Decision: use alpha_rates.json.", "", {}});
+    const std::string pad(1200, 'z');
+    for (int i = 0; i < 6; i++) {
+        q_a.msgs.push_back({"user", "Step " + std::to_string(i), "", {}});
+        q_a.msgs.push_back({"assistant", "Output " + pad, "", {}});
+    }
+    Request q_b = q_a;
+    q_b.msgs[1].content = "Hi. Rule: never edit secret_beta/.";
+    q_b.msgs[2].content = "Decision: use beta_rates.json.";
+
+    hook.rewrite(*ctx.active(), q_a, sc_a);
+    hook.rewrite(*ctx.active(), q_b, sc_b);
+    CHECK(hook.status()["sessions"].get<size_t>() == 2);
+    CHECK(q_a.msgs[1].content.contains("alpha_rates.json"));
+    CHECK(!q_a.msgs[1].content.contains("beta_rates.json"));
+    CHECK(q_b.msgs[1].content.contains("beta_rates.json"));
+    CHECK(!q_b.msgs[1].content.contains("alpha_rates.json"));
+}
+
 }  // namespace
 
 int main() {
@@ -306,6 +401,8 @@ int main() {
         test_rewrite_and_status();
         test_idle_request_json_schema();
         test_effort_switch_and_deterministic_reserve();
+        test_session_scope_and_max_sessions_env();
+        test_rewrite_tenant_and_session_isolation();
         std::puts("test_context_hook: all checks passed");
         return 0;
     } catch (const std::exception& e) {

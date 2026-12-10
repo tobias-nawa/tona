@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/tobias-nawa/tona/app/internal/documents"
+	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/index"
 )
 
@@ -106,7 +107,11 @@ func (s *api) queryDocuments(w http.ResponseWriter, r *http.Request) {
 	} else if strings.TrimSpace(body.Question) != "" {
 		plan := documents.InferQueryPlan(body.Question)
 		if s.cfg.Documents.QueryPlanner != nil {
-			if planned, perr := s.cfg.Documents.QueryPlanner.Plan(r.Context(), body.Question); perr == nil && planned.Mode != "" {
+			sid := "tona-doc-query"
+			if cid := strings.TrimSpace(body.ChatID); cid != "" {
+				sid = "tona-doc-" + cid
+			}
+			if planned, perr := s.cfg.Documents.QueryPlanner.Plan(engine.WithSessionID(r.Context(), sid), body.Question); perr == nil && planned.Mode != "" {
 				plan = planned
 			}
 		}

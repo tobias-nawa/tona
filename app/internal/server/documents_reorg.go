@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/tobias-nawa/tona/app/internal/documents"
+	"github.com/tobias-nawa/tona/app/internal/engine"
 )
 
 func (s *api) createDocumentFolder(w http.ResponseWriter, r *http.Request) {
@@ -63,7 +64,7 @@ func (s *api) proposeDocumentReorganize(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	}
-	prop, err := s.cfg.Documents.ProposeReorganize(r.Context(), body.Instruction, body.History)
+	prop, err := s.cfg.Documents.ProposeReorganize(engine.WithSessionID(r.Context(), "tona-doc-reorg"), body.Instruction, body.History)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "store_error", "Could not propose folder reorganization.")
 		return
