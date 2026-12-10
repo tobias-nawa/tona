@@ -411,13 +411,18 @@ final class LiveServerWireIntegrationTests: XCTestCase {
     private func allocateFreePort() throws -> Int {
         for _ in 0..<20 {
             #if canImport(Darwin)
-            let sockType = SOCK_STREAM
+            let fd = Darwin.socket(AF_INET, SOCK_STREAM, 0)
             #else
-            let sockType = Int32(SOCK_STREAM.rawValue)
+            let fd = Glibc.socket(AF_INET, Int32(SOCK_STREAM.rawValue), 0)
             #endif
-            let fd = socket(AF_INET, sockType, 0)
             guard fd >= 0 else { continue }
-            defer { close(fd) }
+            defer {
+                #if canImport(Darwin)
+                Darwin.close(fd)
+                #else
+                Glibc.close(fd)
+                #endif
+            }
 
             var addr = sockaddr_in()
             #if canImport(Darwin)
@@ -427,18 +432,26 @@ final class LiveServerWireIntegrationTests: XCTestCase {
             addr.sin_port = 0
             addr.sin_addr = in_addr(s_addr: inet_addr("127.0.0.1"))
 
-            let bindOK = withUnsafePointer(to: &addr) { ptr in
+            let bindOK: Int32 = withUnsafePointer(to: &addr) { ptr in
                 ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sockPtr in
-                    bind(fd, sockPtr, socklen_t(MemoryLayout<sockaddr_in>.size))
+                    #if canImport(Darwin)
+                    return Darwin.bind(fd, sockPtr, socklen_t(MemoryLayout<sockaddr_in>.size))
+                    #else
+                    return Glibc.bind(fd, sockPtr, socklen_t(MemoryLayout<sockaddr_in>.size))
+                    #endif
                 }
             }
             guard bindOK == 0 else { continue }
 
             var bound = sockaddr_in()
             var len = socklen_t(MemoryLayout<sockaddr_in>.size)
-            let nameOK = withUnsafeMutablePointer(to: &bound) { ptr in
+            let nameOK: Int32 = withUnsafeMutablePointer(to: &bound) { ptr in
                 ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sockPtr in
-                    getsockname(fd, sockPtr, &len)
+                    #if canImport(Darwin)
+                    return Darwin.getsockname(fd, sockPtr, &len)
+                    #else
+                    return Glibc.getsockname(fd, sockPtr, &len)
+                    #endif
                 }
             }
             guard nameOK == 0 else { continue }
