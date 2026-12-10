@@ -11,6 +11,8 @@
 #include <string>
 #include <utility>
 
+#include "media/audio/opus_decode.h"
+
 namespace tona::audio {
 
 namespace {
@@ -100,12 +102,12 @@ AudioError make_unsupported_error(AudioContainer container) {
 #if defined(__APPLE__) || defined(_WIN32)
     return {AudioErrorKind::UnsupportedFormat, "unsupported_audio_format",
             "Unsupported audio format (" + label +
-                "). Built-in decoding supports WAV, MP3, FLAC, OGG Vorbis, M4A, AAC, and MP4."};
+                "). Built-in decoding supports WAV, MP3, FLAC, OGG Vorbis, OGG Opus, M4A, AAC, and MP4."};
 #else
     return {AudioErrorKind::UnsupportedFormat, "unsupported_audio_format",
             "Unsupported audio format (" + label +
-                "). Built-in decoding on Linux supports WAV, MP3, FLAC, and OGG Vorbis. Convert this file to WAV, "
-                "MP3, FLAC, or OGG Vorbis before transcribing."};
+                "). Built-in decoding on Linux supports WAV, MP3, FLAC, OGG Vorbis, and OGG Opus. Convert this file "
+                "to WAV, MP3, FLAC, OGG Vorbis, or OGG Opus before transcribing."};
 #endif
 }
 
@@ -168,6 +170,8 @@ AudioResult<std::vector<float>> decode_native_audio(std::string_view bytes, cons
             return decode_flac_pcm16k(bytes, max_output_samples);
         case AudioContainer::OggVorbis:
             return decode_vorbis_pcm16k(bytes, max_output_samples);
+        case AudioContainer::OggOpus:
+            return decode_opus_pcm16k(bytes, max_output_samples);
         case AudioContainer::Mp3:
             return decode_mp3_pcm16k(bytes, max_output_samples);
         case AudioContainer::Mp4M4a:
@@ -177,7 +181,6 @@ AudioResult<std::vector<float>> decode_native_audio(std::string_view bytes, cons
         case AudioContainer::Wav:
             res.error = {AudioErrorKind::InvalidInput, "invalid_wav", "Input is not a valid RIFF/WAVE file"};
             return res;
-        case AudioContainer::OggOpus:
         case AudioContainer::WebmMkv:
         case AudioContainer::Unknown:
             res.error = make_unsupported_error(container);

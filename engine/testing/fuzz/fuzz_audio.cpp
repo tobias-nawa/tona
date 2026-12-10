@@ -1,6 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// libFuzzer: unified native audio decoders (WAV, MP3, FLAC, OGG Vorbis, container detection, Lanczos-3 resampler).
+// libFuzzer: unified native audio decoders (WAV, MP3, FLAC, OGG Vorbis, OGG Opus, container detection, resampler).
 // Build and run: scripts/fuzz.sh
 #include <cstdint>
 #include <string>
@@ -19,7 +19,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         (void)tona::audio::decode_audio_to_pcm16k(bytes, {}, kFuzzMaxSamples);
         return 0;
     }
-    static constexpr const char* kExts[] = {"a.wav", "a.mp3", "a.flac", "a.ogg", "a.m4a", "a.aac", "a.webm"};
+    static constexpr const char* kExts[] = {"a.wav", "a.mp3", "a.flac", "a.ogg", "a.opus", "a.m4a", "a.aac", "a.webm"};
     const std::string filename = kExts[data[0] % (sizeof(kExts) / sizeof(kExts[0]))];
     (void)tona::audio::decode_audio_to_pcm16k(bytes, filename, kFuzzMaxSamples);
     return 0;

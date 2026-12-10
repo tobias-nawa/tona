@@ -11,8 +11,9 @@ Vendored headers:
 | `dr_mp3.h` | [dr_libs](https://github.com/mackron/dr_libs) `dr_mp3.h` v0.7.5, commit `dfbebc36e7a17a0f9511798c1bd77d96f0e74413` | MIT-0 or public domain (`LICENSE-dr-libs`) | `bd539c0cafee96a73b6075607aa3caae375ca1eda7eeb8479b87b33b16212570` |
 | `dr_flac.h` | [dr_libs](https://github.com/mackron/dr_libs) `dr_flac.h` v0.13.5, commit `dfbebc36e7a17a0f9511798c1bd77d96f0e74413` | MIT-0 or public domain (`LICENSE-dr-libs`) | `bd569c910a7c465e481fd50af84e2871e81e2154e30ac510d98f953cc0d5a546` |
 
-Built from source, not vendored: [FTXUI](https://github.com/ArthurSonzogni/FTXUI) v7.0.3 (FetchContent in
-`installer/setup.cmake`), linked into `tona`; MIT (`LICENSE-ftxui`).
+Built from source, not vendored:
+- [FTXUI](https://github.com/ArthurSonzogni/FTXUI) v7.0.3 (FetchContent in `installer/setup.cmake`), linked into `tona`; MIT (`LICENSE-ftxui`).
+- [Opus (`libopus`)](https://github.com/xiph/opus) v1.6.1 (FetchContent in `engine/media/audio/module.cmake`, `opus-1.6.1.tar.gz` SHA-256 `6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1`), linked statically into `tona_audio` for in-process OGG Opus decoding; BSD-3-Clause (`LICENSE-opus`).
 
 Taken unchanged; `httplib.h` is the file of the tag `v0.69.0` (tag commit `22a57ffeba9f319d529ae8a1380773eaee591678`, tag tarball sha256 `b3c60c5bc4c86dfa5b84281229d31c5ac975bc1b99707104fa912f9982e342f1`). Check: `sha256sum engine/third_party/httplib.h engine/third_party/nlohmann/json.hpp engine/third_party/stb_image.h engine/third_party/stb_vorbis.c engine/third_party/dr_mp3.h engine/third_party/dr_flac.h`
 

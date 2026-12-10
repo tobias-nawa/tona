@@ -4,7 +4,7 @@
 #   cmake -S engine -B work/build/engine -G Ninja && cmake --build work/build/engine && ctest --test-dir work/build/engine
 # The GPU part needs the toolchain: `source toolchain/env.sh` first.
 cmake_minimum_required(VERSION 3.28)
-project(tona LANGUAGES CXX)
+project(tona LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -40,7 +40,8 @@ endif()
 # Pass -DTONA_PORTABLE_X86=OFF -DTONA_MARCH=native (or znver5) for local tuning on a specific CPU.
 # Apple silicon (docs/use/macos.md): clang takes the CPU through -mcpu.
 if(MSVC)
-    add_compile_options(/W4 /utf-8 /EHsc /bigobj /Zc:preprocessor /D_CRT_SECURE_NO_WARNINGS /D_WIN32_WINNT=0x0A00)
+    add_compile_options(/W4 /utf-8 /bigobj $<$<COMPILE_LANGUAGE:CXX>:/EHsc> $<$<COMPILE_LANGUAGE:CXX>:/Zc:preprocessor>
+                        /D_CRT_SECURE_NO_WARNINGS /D_WIN32_WINNT=0x0A00)
     # Definitions, not options: a directory that clears COMPILE_OPTIONS (backends/cuda, for nvcc) keeps them, so no
     # windows.h min/max macro reaches std::min or std::max in any target, whatever the include order
     add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN)

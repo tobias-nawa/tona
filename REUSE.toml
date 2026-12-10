@@ -37,6 +37,12 @@ SPDX-FileCopyrightText = "Copyright 2020-2023 David Reid"
 SPDX-License-Identifier = "MIT-0"
 
 [[annotations]]
+path = "engine/third_party/LICENSE-opus"
+precedence = "override"
+SPDX-FileCopyrightText = "Copyright 2001-2023 Xiph.Org, Skype Limited, Octasic, Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark Borgerding, Erik de Castro Lopo, Mozilla, Amazon"
+SPDX-License-Identifier = "BSD-3-Clause"
+
+[[annotations]]
 path = ["app/web/fonts/JetBrainsMono.ttf", "app/web/fonts/OFL-JetBrainsMono.txt"]
 precedence = "override"
 SPDX-FileCopyrightText = "Copyright 2020 The JetBrains Mono Project Authors"
