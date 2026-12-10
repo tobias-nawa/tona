@@ -66,6 +66,7 @@ type DocumentSyncItem struct {
 	Folder    string `json:"folder"`
 	UpdatedAt string `json:"updated_at"`
 	State     string `json:"state"`
+	Deleted   bool   `json:"deleted,omitempty"`
 }
 
 // ChatSyncItem describes one chat summary in GET /api/sync.
@@ -73,6 +74,7 @@ type ChatSyncItem struct {
 	ID        string `json:"id"`
 	Title     string `json:"title"`
 	UpdatedAt string `json:"updated_at"`
+	Deleted   bool   `json:"deleted,omitempty"`
 }
 
 // PushRequest is the JSON body accepted by POST /api/sync/push.

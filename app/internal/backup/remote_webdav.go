@@ -80,7 +80,7 @@ func NewWebDAVTarget(cfg WebDAVConfig, secret string) (*WebDAVTarget, error) {
 		username: strings.TrimSpace(cfg.Username),
 		password: secret,
 		authMode: normalizeWebDAVAuthMode(cfg.AuthMode),
-		client:   NewRemoteHTTPClient(defaultRemoteTimeout),
+		client:   NewRemoteHTTPClient(0),
 	}, nil
 }
 
@@ -183,7 +183,7 @@ func (t *WebDAVTarget) ensurePrefixDirs(ctx context.Context) error {
 	return nil
 }
 
-// Upload streams an encrypted .tona-backup archive to WebDAV using recursive MKCOL and PUT.
+// Upload streams an encrypted .tona-backup archive to a temporary WebDAV path and atomically finalizes it via MOVE.
 func (t *WebDAVTarget) Upload(ctx context.Context, filename string, r io.Reader, size int64) error {
 	if err := ValidateEncryptedRemoteFilename(filename); err != nil {
 		return err
@@ -195,7 +195,9 @@ func (t *WebDAVTarget) Upload(ctx context.Context, filename string, r io.Reader,
 	if err := t.ensurePrefixDirs(ctx); err != nil {
 		return err
 	}
-	req, err := t.newRequest(ctx, http.MethodPut, t.fileURL(filename), checked)
+	tmpName := filename + ".tmp-" + randomHex8()
+	tmpURL := t.fileURL(tmpName)
+	req, err := t.newRequest(ctx, http.MethodPut, tmpURL, checked)
 	if err != nil {
 		return err
 	}
@@ -205,11 +207,48 @@ func (t *WebDAVTarget) Upload(ctx context.Context, filename string, r io.Reader,
 	req.Header.Set("Content-Type", "application/octet-stream")
 	resp, err := t.client.Do(req)
 	if err != nil {
+		t.cleanupTempFile(ctx, tmpURL)
 		return fmt.Errorf("WebDAV PUT: %w", err)
 	}
-	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-	return mapWebDAVStatus(resp.StatusCode, "PUT")
+	_ = resp.Body.Close()
+	if err := mapWebDAVStatus(resp.StatusCode, "PUT"); err != nil {
+		t.cleanupTempFile(ctx, tmpURL)
+		return err
+	}
+	moveReq, err := t.newRequest(ctx, "MOVE", tmpURL, nil)
+	if err != nil {
+		t.cleanupTempFile(ctx, tmpURL)
+		return err
+	}
+	moveReq.Header.Set("Destination", t.fileURL(filename))
+	moveReq.Header.Set("Overwrite", "T")
+	moveResp, err := t.client.Do(moveReq)
+	if err != nil {
+		t.cleanupTempFile(ctx, tmpURL)
+		return fmt.Errorf("WebDAV MOVE: %w", err)
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(moveResp.Body, 4096))
+	_ = moveResp.Body.Close()
+	if err := mapWebDAVStatus(moveResp.StatusCode, "MOVE"); err != nil {
+		t.cleanupTempFile(ctx, tmpURL)
+		return err
+	}
+	return nil
+}
+
+func (t *WebDAVTarget) cleanupTempFile(ctx context.Context, tmpURL string) {
+	delCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), remoteAbortTimeout)
+	defer cancel()
+	req, err := t.newRequest(delCtx, http.MethodDelete, tmpURL, nil)
+	if err != nil {
+		return
+	}
+	resp, err := t.client.Do(req)
+	if err == nil && resp != nil {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1024))
+		_ = resp.Body.Close()
+	}
 }
 
 type davMultistatus struct {

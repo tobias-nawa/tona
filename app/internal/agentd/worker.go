@@ -5,7 +5,9 @@ package agentd
 import (
 	"context"
 	"log"
+	"time"
 
+	"github.com/tobias-nawa/tona/app/internal/notify"
 	"github.com/tobias-nawa/tona/app/internal/schedule"
 )
 
@@ -17,13 +19,13 @@ type queuedAgentJob struct {
 }
 
 // enqueueAgentJob dispatches job onto a bounded concurrency-1 background worker so slow or hung
-// agent runs never block Tick or CatchUp reminder delivery.
-func (d *Daemon) enqueueAgentJob(ctx context.Context, job schedule.Job) {
+// agent runs never block Tick or CatchUp reminder delivery. It returns false when the queue is full.
+func (d *Daemon) enqueueAgentJob(ctx context.Context, job schedule.Job) bool {
 	d.jobMu.Lock()
 	if len(d.jobQueue) >= maxQueuedAgentJobs {
 		d.jobMu.Unlock()
 		log.Printf("agentd: agent job queue full; deferring %s (%q)", job.ID, job.Title)
-		return
+		return false
 	}
 	d.jobQueue = append(d.jobQueue, queuedAgentJob{ctx: ctx, job: job})
 	d.jobWG.Add(1)
@@ -32,6 +34,7 @@ func (d *Daemon) enqueueAgentJob(ctx context.Context, job schedule.Job) {
 		go d.drainAgentJobs()
 	}
 	d.jobMu.Unlock()
+	return true
 }
 
 func (d *Daemon) drainAgentJobs() {
@@ -54,4 +57,72 @@ func (d *Daemon) drainAgentJobs() {
 // WaitJobs blocks until all enqueued background agent jobs have finished.
 func (d *Daemon) WaitJobs() {
 	d.jobWG.Wait()
+}
+
+func (d *Daemon) claimAgentDispatch(j schedule.Job, now time.Time) bool {
+	d.mu.Lock()
+	if prev, ok := d.dispatched[j.ID]; ok && prev.Equal(j.DueAt) {
+		d.mu.Unlock()
+		return false
+	}
+	d.mu.Unlock()
+	claimed, err := d.cfg.Store.ClaimJob(j.ID, d.owner, j.DueAt, now, schedule.DefaultLeaseTTL)
+	if err != nil || !claimed {
+		return false
+	}
+	d.mu.Lock()
+	d.dispatched[j.ID] = j.DueAt
+	d.mu.Unlock()
+	return true
+}
+
+func (d *Daemon) unclaimAgentDispatch(j schedule.Job) {
+	d.mu.Lock()
+	if prev, ok := d.dispatched[j.ID]; ok && prev.Equal(j.DueAt) {
+		delete(d.dispatched, j.ID)
+	}
+	d.mu.Unlock()
+	_ = d.cfg.Store.ReleaseJobClaim(j.ID, d.owner)
+}
+
+func (d *Daemon) runAndNotifyAgentJob(ctx context.Context, job schedule.Job) {
+	if err := d.cfg.EnsureEngine(ctx); err != nil {
+		log.Printf("agentd: engine unavailable for job %s (%q): %v", job.ID, job.Title, err)
+		_, _, _ = d.cfg.Store.RecordRunHistory(job.ID, schedule.RunResult{
+			StartedAt: d.now().UTC(),
+			At:        d.now().UTC(),
+			Model:     job.Model,
+			Status:    "error",
+			Summary:   "Could not reach or start Tona engine: " + err.Error(),
+		})
+		_ = d.cfg.Store.ReleaseJobClaim(job.ID, d.owner)
+		return
+	}
+	_, rec, err := d.cfg.JobRunner(ctx, job)
+	if err != nil {
+		log.Printf("agentd: job %s (%q) failed: %v", job.ID, job.Title, err)
+		_ = d.cfg.Store.ReleaseJobClaim(job.ID, d.owner)
+	}
+	if d.cfg.Notifier == nil {
+		return
+	}
+	now := d.now()
+	if suppressed, _ := d.cfg.Policy.Suppressed(now); suppressed {
+		return
+	}
+	summary := rec.Summary
+	if summary == "" && err != nil {
+		summary = err.Error()
+	}
+	if summary == "" {
+		summary = "Completed scheduled job."
+	}
+	n := notify.Notification{
+		Title:   job.Title,
+		Body:    summary,
+		Actions: notify.DefaultActions,
+		ItemIDs: []string{job.ID},
+		Tag:     "tona-job-" + job.ID,
+	}
+	_, _ = d.cfg.Notifier.Send(ctx, n)
 }

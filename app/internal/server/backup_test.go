@@ -331,14 +331,26 @@ func (h *liveBackupHarness) closeCurrent() {
 	}
 }
 
-func (h *liveBackupHarness) withClosedStores(fn func() error) (func(*Config), error) {
+func (h *liveBackupHarness) withClosedStores(fn func() (func() error, error)) (func(*Config), error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.closeCurrent()
 	h.closed++
-	fnErr := fn()
+	rollback, fnErr := fn()
 	p, td, openErr := h.openStores()
 	if openErr != nil {
+		if fnErr == nil && rollback != nil {
+			_ = rollback()
+			if rp, rtd, rErr := h.openStores(); rErr == nil {
+				h.pages = rp
+				h.todos = rtd
+				h.opened++
+				return func(cfg *Config) {
+					cfg.Notes = rp
+					cfg.Todos = rtd
+				}, openErr
+			}
+		}
 		return nil, openErr
 	}
 	h.pages = p

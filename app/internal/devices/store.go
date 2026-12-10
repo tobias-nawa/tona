@@ -233,6 +233,24 @@ func (s *Store) Authenticate(rawToken string, forceTouch bool) (Device, bool, er
 	return dev, true, nil
 }
 
+// IsActive reports whether id identifies a non-revoked paired device.
+func (s *Store) IsActive(id string) (bool, error) {
+	if !IsValidID(id) {
+		return false, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var one int
+	err := s.db.QueryRow(`SELECT 1 FROM devices WHERE id = ? AND revoked_at IS NULL`, id).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("check active device: %w", err)
+	}
+	return true, nil
+}
+
 // TouchThrottled updates last_seen_at for an active device at most once per LastSeenThrottle.
 func (s *Store) TouchThrottled(id string) error {
 	if !IsValidID(id) {

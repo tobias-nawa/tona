@@ -286,6 +286,9 @@ func (s *api) deleteDocument(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.Knowledge != nil {
 		_ = s.cfg.Knowledge.PurgeDocument(id)
 	}
+	if s.cfg.Schedule != nil {
+		_ = s.cfg.Schedule.DeleteDocumentDeadline("doc:" + id)
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

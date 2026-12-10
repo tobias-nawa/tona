@@ -4,6 +4,7 @@
 import { api, send } from "./api.js";
 import { el } from "./documents-meta.js";
 import { t } from "./i18n.js";
+import { createStreamCoalescer } from "./stream-buffer.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -51,7 +52,11 @@ export class DocumentsChat {
     const frag = document.createDocumentFragment();
     frag.append(el("div", "doc-chat-q", turn.q));
     const ans = el("div", "doc-chat-a");
-    ans.append(el("div", "", turn.a || (turn.streaming ? t("common.thinking") : "")));
+    const bodyEl = el("div", "", turn.a || (turn.streaming ? t("common.thinking") : ""));
+    if (turn.streaming) {
+      turn._bodyEl = bodyEl;
+    }
+    ans.append(bodyEl);
     if (!turn.streaming) {
       const foot = el("div", "doc-chat-a-foot");
       foot.append(el("span", "", t("docs.chat_source", { name: doc.orig_name || doc.title || t("docs.document") })));
@@ -86,11 +91,19 @@ export class DocumentsChat {
       entry = { chatId: "", turns: [] };
       this.threads.set(doc.id, entry);
     }
-    const turn = { q: question, a: "", streaming: true };
+    const turn = { q: question, a: "", streaming: true, _bodyEl: null };
     entry.turns.push(turn);
     this.render(doc);
     this.setBusy(true);
     this.controller = new AbortController();
+    const coalescer = createStreamCoalescer(() => {
+      if (this.cb.getDoc()?.id !== doc.id) return;
+      if (turn._bodyEl?.isConnected) {
+        turn._bodyEl.textContent = turn.a || t("common.thinking");
+        const thread = $("doc-chat-thread");
+        if (thread) thread.scrollTop = thread.scrollHeight;
+      }
+    });
     try {
       if (!entry.chatId) {
         const chat = await api.createChat();
@@ -101,11 +114,13 @@ export class DocumentsChat {
       await send(entry.chatId, prompt, this.controller.signal, (name, data) => {
         if (name === "delta" && data?.text) {
           turn.a += data.text;
-          this.render(this.cb.getDoc());
+          coalescer.schedule();
         } else if (name === "error" && data?.message) {
           turn.a = turn.a || data.message;
+          coalescer.schedule();
         }
       });
+      coalescer.flushNow();
       if (!turn.a.trim()) {
         turn.a = this.fallbackAnswer(doc);
       }
@@ -114,6 +129,8 @@ export class DocumentsChat {
         turn.a = turn.a || err.message || this.fallbackAnswer(doc);
       }
     } finally {
+      coalescer.cancel();
+      turn._bodyEl = null;
       turn.streaming = false;
       this.controller = null;
       this.setBusy(false);

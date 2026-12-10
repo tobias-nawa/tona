@@ -32,9 +32,10 @@ var (
 )
 
 type archive struct {
-	files     map[string]*zip.File
-	names     []string
-	totalRead int64
+	files       map[string]*zip.File
+	names       []string
+	archiveSize uint64
+	totalRead   int64
 }
 
 func isEncryptedOLE2(data []byte) bool {
@@ -56,12 +57,17 @@ func openArchive(data []byte) (*archive, error) {
 	if len(zr.File) > maxEntries {
 		return nil, fmt.Errorf("zip has %d entries, limit is %d", len(zr.File), maxEntries)
 	}
-	a := &archive{files: make(map[string]*zip.File, len(zr.File)), names: make([]string, 0, len(zr.File))}
+	a := &archive{
+		files:       make(map[string]*zip.File, len(zr.File)),
+		names:       make([]string, 0, len(zr.File)),
+		archiveSize: uint64(len(data)),
+	}
 	for _, f := range zr.File {
 		if f.Flags&0x1 != 0 {
 			return nil, errPassword
 		}
-		if f.UncompressedSize64 > bombFloor && f.UncompressedSize64 > max(f.CompressedSize64, 1)*bombRatio {
+		comp := min(f.CompressedSize64, a.archiveSize)
+		if f.UncompressedSize64 > bombFloor && f.UncompressedSize64 > max(comp, 1)*bombRatio {
 			return nil, fmt.Errorf("%s: %w", f.Name, errBomb)
 		}
 		k := cleanName(f.Name)
@@ -107,7 +113,8 @@ func (a *archive) read(name string) ([]byte, error) {
 		n, rerr := rc.Read(chunk)
 		if n > 0 {
 			got += int64(n)
-			if got > limit || (got > bombFloor && uint64(got) > max(f.CompressedSize64, 1)*bombRatio) {
+			comp := min(f.CompressedSize64, a.archiveSize)
+			if got > limit || (got > bombFloor && uint64(got) > max(comp, 1)*bombRatio) {
 				return nil, fmt.Errorf("%s: %w", name, errBomb)
 			}
 			buf.Write(chunk[:n])

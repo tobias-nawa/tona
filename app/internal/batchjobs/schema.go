@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -154,31 +155,46 @@ CREATE INDEX IF NOT EXISTS idx_batch_items_job_status ON batch_job_items(job_id,
 
 // Open initializes batch-jobs.db with owner-only permissions (0700 dir, 0600 file).
 func Open(dbPath string) (*Store, error) {
-	dir := filepath.Dir(dbPath)
+	absPath, err := filepath.Abs(dbPath)
+	if err != nil {
+		return nil, err
+	}
+	dir := filepath.Dir(absPath)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
 	if runtime.GOOS != "windows" {
 		_ = os.Chmod(dir, 0o700)
 	}
-	f, err := os.OpenFile(dbPath, os.O_RDWR|os.O_CREATE, 0o600)
+	f, err := os.OpenFile(absPath, os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
 		return nil, err
 	}
 	_ = f.Close()
 
-	dsn := dbPath + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)"
-	db, err := sql.Open("sqlite", dsn)
+	db, err := sql.Open("sqlite", buildSQLiteDSN(absPath))
 	if err != nil {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if err := migrate.Run(db, dbPath, schemaSteps()); err != nil {
+	if err := migrate.Run(db, absPath, schemaSteps()); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("batch_jobs schema: %w", err)
 	}
-	chmodOwnerOnlyDB(dbPath)
+	chmodOwnerOnlyDB(absPath)
 	return &Store{db: db}, nil
+}
+
+func buildSQLiteDSN(dbPath string) string {
+	p := filepath.ToSlash(dbPath)
+	if runtime.GOOS == "windows" && len(p) >= 2 && p[1] == ':' {
+		p = "/" + p
+	}
+	q := url.Values{}
+	for _, pragma := range []string{"journal_mode(WAL)", "busy_timeout(5000)", "foreign_keys(ON)"} {
+		q.Add("_pragma", pragma)
+	}
+	return (&url.URL{Scheme: "file", Path: p, RawQuery: q.Encode()}).String()
 }
 
 func schemaSteps() []migrate.Step {

@@ -3,6 +3,7 @@
 // Right editorial detail pane for Workspace Todos: Due/List popovers, source jump, inline Steps, and task AI dock.
 import { todosApi } from "./api.js";
 import { onLocaleChange, t as tr } from "./i18n.js";
+import { createStreamCoalescer } from "./stream-buffer.js";
 
 const $ = (id) => document.getElementById(id);
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -42,6 +43,7 @@ export class TodoDetail {
     this.lists = [];
     this.chats = new Map();
     this.askAbort = null;
+    this.askCoalescer = null;
     this.wire();
     onLocaleChange(() => {
       if (this.current) this.render(this.current, this.lists);
@@ -264,24 +266,42 @@ export class TodoDetail {
     const list = [...(this.chats.get(todoId) || []), entry];
     this.chats.set(todoId, list);
     this.renderChat(todoId);
-    if (this.askAbort) this.askAbort.abort();
-    this.askAbort = new AbortController();
+    const host = $("todo-chat-thread");
+    const ansEl = host.lastElementChild;
+    this.askAbort?.abort();
+    this.askCoalescer?.cancel();
+    const ac = new AbortController();
+    this.askAbort = ac;
+    const coalescer = createStreamCoalescer(() => {
+      if (this.current?.id !== todoId) return;
+      const target = ansEl?.isConnected ? ansEl : host.lastElementChild;
+      if (target) {
+        target.textContent = entry.a;
+        host.scrollTop = host.scrollHeight;
+      }
+    });
+    this.askCoalescer = coalescer;
     let acc = "";
     try {
-      await todosApi.ask(todoId, { content: q, history }, this.askAbort.signal, (name, data) => {
+      await todosApi.ask(todoId, { content: q, history }, ac.signal, (name, data) => {
         if (name === "delta" && data.text) {
           acc += data.text;
           entry.a = acc;
-          if (this.current?.id === todoId) this.renderChat(todoId);
+          coalescer.schedule();
         } else if (name === "done" && data.content) {
           entry.a = data.content;
-          if (this.current?.id === todoId) this.renderChat(todoId);
+          coalescer.flushNow();
         }
       });
+      coalescer.flushNow();
     } catch (err) {
+      coalescer.cancel();
       if (err.name === "AbortError") return;
       entry.a = err.message || tr("todos.error_engine");
-      if (this.current?.id === todoId) this.renderChat(todoId);
+      if (this.current?.id === todoId) {
+        const target = ansEl?.isConnected ? ansEl : host.lastElementChild;
+        if (target) target.textContent = entry.a;
+      }
     }
   }
 }

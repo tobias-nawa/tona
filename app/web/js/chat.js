@@ -37,6 +37,7 @@ export class ChatView {
     this.lastUserAttachments = [];
     this.chatTitle = "New chat";
     this.activeChatId = null;
+    this.messageCount = 0;
     this.abortedByUser = false;
     this.sendQueuedNow = false;
     this.thinkLabels = new Map();
@@ -228,7 +229,9 @@ export class ChatView {
     $("rename").disabled = !chat;
     $("delete").disabled = !chat;
     $("more").disabled = !chat;
-    const nodes = this.renderHistory(chat, chat?.messages || []);
+    const msgs = chat?.messages || [];
+    this.messageCount = msgs.length;
+    const nodes = this.renderHistory(chat, msgs);
     if (nodes.length === 0) {
       nodes.push(welcomeScreen());
     }
@@ -303,7 +306,8 @@ export class ChatView {
     this.pinner.pin();
     this.list.querySelector(".welcome")?.remove();
     const display = content.trim() !== "" ? content : (attachments[0]?.name || "");
-    const userIdx = this.list.children.length;
+    const userIdx = this.messageCount;
+    this.messageCount += 1;
     const userNode = messageNode({ role: "user", content: display, attachments }, {
       onToggleAttachmentScope: (ai, sc) => api.setAttachmentScope(id, userIdx, ai, sc).then(() => true, (e) => (this.notice(e.message), false)),
     }).li;
@@ -315,6 +319,8 @@ export class ChatView {
     const answer = messageNode({ role: "assistant", content: "" }, { streaming: true });
     answer.li.setAttribute("aria-busy", "true");
     this.list.append(answer.li);
+    const asstIdx = this.messageCount;
+    this.messageCount += 1;
     this.scroll(true);
     const controller = new AbortController();
     this.controller = controller;
@@ -322,14 +328,9 @@ export class ChatView {
     this.sendQueuedNow = false;
     this.busy(true);
     const state = newStreamState({
-      id,
-      controller,
-      idx: this.list.children.length - 1,
-      answer,
-      userNode,
+      id, controller, idx: asstIdx, answer, userNode,
       userDisplay: opts.userDisplay || content,
-      promptContent: content,
-      promptAttachments: attachments,
+      promptContent: content, promptAttachments: attachments,
       autoSummarized: Boolean(opts.autoSummarized),
       onOpenDocument: (docId, page) => this.cb.openDocument?.(docId, page),
       onOpenNote: (path) => this.cb.openNote?.(path),
@@ -344,15 +345,17 @@ export class ChatView {
   }
 
   async finishStream(state, id) {
+    if (this.controller !== state.controller) {
+      state.coalescer.cancel();
+      return;
+    }
     state.coalescer.flushNow();
     clearAnswerPrefill(state);
     finishAnswerThinking(state, this.thinkLabels);
     state.answer.li.removeAttribute("aria-busy");
-    if (this.controller !== state.controller) {
-      return;
-    }
     if (!state.text && !state.reasoning && !state.doneMessage) {
       state.answer.li.remove();
+      this.messageCount = Math.max(0, this.messageCount - 1);
     }
     $("status").textContent = "Answer complete.";
     const sendNow = this.sendQueuedNow;
@@ -401,6 +404,7 @@ export class ChatView {
   }
 
   event(state, name, data) {
+    if (this.controller !== state.controller) return;
     if (name === "start") {
       this.cb.updated(data);
     } else if (name === "delta") {
@@ -446,25 +450,20 @@ export class ChatView {
 
   handleContextTooLong(state, data = null) {
     state.keepCard = true;
-    state.userNode?.remove();
+    if (state.userNode?.isConnected) {
+      state.userNode.remove();
+      this.messageCount = Math.max(0, this.messageCount - 1);
+    }
     if (state.autoSummarized || data?.lookback_enabled) {
       this.recovery.showTooLong(Boolean(data?.lookback_enabled));
       return;
     }
-    state.autoSummarize = {
-      id: state.id,
-      content: state.promptContent,
-      attachments: state.promptAttachments,
-    };
+    state.autoSummarize = { id: state.id, content: state.promptContent, attachments: state.promptAttachments };
   }
 
   showModelCard(state, model, task) {
     state.keepCard = true;
-    const card = buildModelCard({
-      model,
-      task,
-      onInstalled: () => this.cb.engineDown(),
-    });
+    const card = buildModelCard({ model, task, onInstalled: () => this.cb.engineDown() });
     this.list.append(card);
     this.scroll(true);
   }

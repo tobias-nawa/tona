@@ -83,7 +83,7 @@ func NewS3Target(cfg S3Config, secretKey string) (*S3Target, error) {
 		accessKey:          strings.TrimSpace(cfg.AccessKey),
 		secretKey:          secretKey,
 		pathStyle:          shouldUseS3PathStyle(u, cfg.PathStyle),
-		client:             NewRemoteHTTPClient(defaultRemoteTimeout),
+		client:             NewRemoteHTTPClient(0),
 		now:                time.Now,
 		multipartThreshold: defaultS3MultipartThreshold,
 		multipartPartSize:  defaultS3MultipartPartSize,
@@ -177,7 +177,7 @@ func (t *S3Target) Upload(ctx context.Context, filename string, r io.Reader, siz
 		return err
 	}
 	key := t.objectKey(filename)
-	if size > t.multipartThreshold {
+	if size < 0 || size > t.multipartThreshold {
 		return t.uploadMultipart(ctx, key, checked)
 	}
 	return t.putSingleObject(ctx, key, checked, size)
@@ -339,8 +339,10 @@ func (t *S3Target) completeMultipart(ctx context.Context, key, uploadID string, 
 }
 
 func (t *S3Target) abortMultipart(ctx context.Context, key, uploadID string) {
+	abortCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), remoteAbortTimeout)
+	defer cancel()
 	q := url.Values{"uploadId": {uploadID}}
-	resp, err := t.doSigned(ctx, s3Req{method: http.MethodDelete, rawURL: t.buildURL(key, q), payloadHash: emptySHA256Hex})
+	resp, err := t.doSigned(abortCtx, s3Req{method: http.MethodDelete, rawURL: t.buildURL(key, q), payloadHash: emptySHA256Hex})
 	if err == nil && resp != nil {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1024))
 		_ = resp.Body.Close()

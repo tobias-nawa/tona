@@ -33,6 +33,7 @@ type DeadlineItem struct {
 	Title       string `json:"title"`
 	Sender      string `json:"sender"`
 	DocType     string `json:"doc_type"`
+	RelPath     string `json:"rel_path,omitempty"`
 	Date        string `json:"date"`
 	Calculation string `json:"calculation,omitempty"`
 	Status      string `json:"status"`
@@ -40,6 +41,8 @@ type DeadlineItem struct {
 	Amount      string `json:"amount,omitempty"`
 	Currency    string `json:"currency,omitempty"`
 	State       string `json:"state"`
+	CreatedAt   string `json:"created_at,omitempty"`
+	UpdatedAt   string `json:"updated_at,omitempty"`
 }
 
 // DeadlineSink optionally mirrors document deadlines into tona-app's Scheduled reminders (#280, #290).
@@ -275,6 +278,7 @@ func (s *Store) Deadlines(now time.Time) ([]DeadlineItem, error) {
 			Title:       d.Title,
 			Sender:      d.Sender,
 			DocType:     d.DocType,
+			RelPath:     d.RelPath,
 			Date:        d.Deadline,
 			Calculation: d.DeadlineCalc,
 			Status:      status,
@@ -282,6 +286,8 @@ func (s *Store) Deadlines(now time.Time) ([]DeadlineItem, error) {
 			Amount:      d.Amount,
 			Currency:    d.Currency,
 			State:       d.State,
+			CreatedAt:   d.CreatedAt,
+			UpdatedAt:   d.UpdatedAt,
 		})
 	}
 	sort.Slice(items, func(i, j int) bool {

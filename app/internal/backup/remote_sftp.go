@@ -21,7 +21,10 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-const sftpDialTimeout = 30 * time.Second
+const (
+	sftpDialTimeout = 30 * time.Second
+	sftpIdleTimeout = 60 * time.Second
+)
 
 // SFTPTarget implements RemoteTarget over SSH/SFTP using strict SHA-256 host-key pinning.
 type SFTPTarget struct {
@@ -34,6 +37,41 @@ type SFTPTarget struct {
 	password           string
 	privateKey         string
 	keyPassphrase      string
+	idleTimeout        time.Duration
+}
+
+func (t *SFTPTarget) effectiveIdleTimeout() time.Duration {
+	if t.idleTimeout > 0 {
+		return t.idleTimeout
+	}
+	return sftpIdleTimeout
+}
+
+type idleDeadlineConn struct {
+	net.Conn
+	ctx  context.Context
+	idle time.Duration
+}
+
+func (c *idleDeadlineConn) refreshDeadline() {
+	if c.idle <= 0 {
+		return
+	}
+	dl := time.Now().Add(c.idle)
+	if ctxDL, ok := c.ctx.Deadline(); ok && ctxDL.Before(dl) {
+		dl = ctxDL
+	}
+	_ = c.Conn.SetDeadline(dl)
+}
+
+func (c *idleDeadlineConn) Read(p []byte) (int, error) {
+	c.refreshDeadline()
+	return c.Conn.Read(p)
+}
+
+func (c *idleDeadlineConn) Write(p []byte) (int, error) {
+	c.refreshDeadline()
+	return c.Conn.Write(p)
 }
 
 // ValidateSFTPConfig checks non-secret SFTP configuration fields.
@@ -204,11 +242,17 @@ func ProbeSFTPHostKey(ctx context.Context, host string, port int) (string, strin
 		return "", "", fmt.Errorf("connect to SFTP server: %w", err)
 	}
 	defer conn.Close()
-	c, _, _, _ := ssh.NewClientConn(conn, net.JoinHostPort(host, strconv.Itoa(port)), cfg)
+	stopWatch := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stopWatch()
+	wrapped := &idleDeadlineConn{Conn: conn, ctx: ctx, idle: sftpDialTimeout}
+	c, _, _, _ := ssh.NewClientConn(wrapped, net.JoinHostPort(host, strconv.Itoa(port)), cfg)
 	if c != nil {
 		_ = c.Close()
 	}
 	if gotFP == "" {
+		if ctx.Err() != nil {
+			return "", "", ctx.Err()
+		}
 		return "", "", fmt.Errorf("could not read SFTP server host key")
 	}
 	return gotFP, gotType, nil
@@ -219,10 +263,10 @@ func dialContextTCP(ctx context.Context, addr string) (net.Conn, error) {
 	return d.DialContext(ctx, "tcp", addr)
 }
 
-func (t *SFTPTarget) dial(ctx context.Context) (*ssh.Client, *sftp.Client, error) {
+func (t *SFTPTarget) dial(ctx context.Context) (*ssh.Client, *sftp.Client, func(), error) {
 	auths, err := t.buildAuthMethods()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	sshCfg := &ssh.ClientConfig{
 		User:            t.username,
@@ -232,43 +276,57 @@ func (t *SFTPTarget) dial(ctx context.Context) (*ssh.Client, *sftp.Client, error
 	}
 	rawConn, err := dialContextTCP(ctx, t.addr())
 	if err != nil {
-		return nil, nil, fmt.Errorf("connect to SFTP server: %w", err)
+		return nil, nil, nil, fmt.Errorf("connect to SFTP server: %w", err)
 	}
-	if deadline, ok := ctx.Deadline(); ok {
-		_ = rawConn.SetDeadline(deadline)
-	}
-	sshConn, chans, reqs, err := ssh.NewClientConn(rawConn, t.addr(), sshCfg)
+	stopWatch := context.AfterFunc(ctx, func() { _ = rawConn.Close() })
+	wrapped := &idleDeadlineConn{Conn: rawConn, ctx: ctx, idle: t.effectiveIdleTimeout()}
+	sshConn, chans, reqs, err := ssh.NewClientConn(wrapped, t.addr(), sshCfg)
 	if err != nil {
+		stopWatch()
 		_ = rawConn.Close()
 		var hkErr *HostKeyError
 		if errors.As(err, &hkErr) {
-			return nil, nil, hkErr
+			return nil, nil, nil, hkErr
+		}
+		if ctx.Err() != nil {
+			return nil, nil, nil, fmt.Errorf("SSH handshake canceled: %w", ctx.Err())
 		}
 		if strings.Contains(err.Error(), "unable to authenticate") {
-			return nil, nil, fmt.Errorf("%w: %v", ErrRemoteAuth, err)
+			return nil, nil, nil, fmt.Errorf("%w: %v", ErrRemoteAuth, err)
 		}
-		return nil, nil, fmt.Errorf("SSH handshake failed: %w", err)
+		return nil, nil, nil, fmt.Errorf("SSH handshake failed: %w", err)
 	}
-	_ = rawConn.SetDeadline(time.Time{})
 	sshClient := ssh.NewClient(sshConn, chans, reqs)
 	sftpClient, err := sftp.NewClient(sshClient)
 	if err != nil {
+		stopWatch()
 		_ = sshClient.Close()
-		return nil, nil, fmt.Errorf("open SFTP subsystem: %w", err)
+		if ctx.Err() != nil {
+			return nil, nil, nil, fmt.Errorf("open SFTP subsystem canceled: %w", ctx.Err())
+		}
+		return nil, nil, nil, fmt.Errorf("open SFTP subsystem: %w", err)
 	}
-	return sshClient, sftpClient, nil
+	cleanup := func() {
+		stopWatch()
+		_ = sftpClient.Close()
+		_ = sshClient.Close()
+	}
+	return sshClient, sftpClient, cleanup, nil
 }
 
 func (t *SFTPTarget) withClient(ctx context.Context, fn func(*sftp.Client) error) error {
-	sshClient, sftpClient, err := t.dial(ctx)
+	_, sftpClient, cleanup, err := t.dial(ctx)
 	if err != nil {
 		return err
 	}
-	defer func() {
-		_ = sftpClient.Close()
-		_ = sshClient.Close()
-	}()
-	return fn(sftpClient)
+	defer cleanup()
+	if err := fn(sftpClient); err != nil {
+		if ctx.Err() != nil && !errors.Is(err, ctx.Err()) {
+			return fmt.Errorf("%w: %v", ctx.Err(), err)
+		}
+		return err
+	}
+	return nil
 }
 
 // Test verifies SSH host-key pin, authentication, and SFTP subsystem access.

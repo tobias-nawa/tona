@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Calls to tona-app. Every request carries the X-Tona-App header the server demands; the session is an HttpOnly
 // cookie, so no script ever holds a secret.
+import { readSSEStream } from "./sse.js";
 
 export class ApiError extends Error {
   constructor(status, code, message, data = null) {
@@ -270,40 +271,7 @@ export async function send(id, content, signal, onEvent, attachments = [], opts 
 // stream posts a JSON body and calls onEvent(name, data) for each server-sent event of the answer.
 export async function stream(path, body, signal, onEvent) {
   const res = await call("POST", path, body, signal);
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  try {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) {
-        break;
-      }
-      buffer += decoder.decode(value, { stream: true });
-      let end;
-      while ((end = buffer.indexOf("\n\n")) >= 0) {
-        dispatch(buffer.slice(0, end), onEvent);
-        buffer = buffer.slice(end + 2);
-      }
-    }
-  } finally {
-    reader.cancel().catch(() => {});
-  }
-}
-
-function dispatch(block, onEvent) {
-  let name = "message";
-  const data = [];
-  for (const line of block.split("\n")) {
-    if (line.startsWith("event: ")) {
-      name = line.slice(7);
-    } else if (line.startsWith("data: ")) {
-      data.push(line.slice(6));
-    }
-  }
-  if (data.length > 0) {
-    onEvent(name, JSON.parse(data.join("\n")));
-  }
+  await readSSEStream(res.body, onEvent);
 }
 
 // Sources: IDs travel in the URL path (32 hex digits); uploaded files travel as raw binary bodies.

@@ -81,6 +81,7 @@ type HealthSnapshot struct {
 // Daemon owns the always-on schedule clock, sleep/wake detection, notification dispatch, and local API.
 type Daemon struct {
 	cfg     Config
+	owner   string
 	started time.Time
 	now     func() time.Time
 
@@ -131,6 +132,7 @@ func New(cfg Config) (*Daemon, error) {
 	now := time.Now()
 	d := &Daemon{
 		cfg:                 cfg,
+		owner:               schedule.NewLeaseOwner("tona-agent"),
 		started:             now.UTC(),
 		now:                 time.Now,
 		lastWall:            now.UTC().Round(0),
@@ -221,15 +223,21 @@ func (d *Daemon) CatchUp(ctx context.Context) {
 			continue
 		}
 		if j.MissedPolicy == schedule.MissedSkip {
-			_, _ = d.cfg.Store.RecordRun(j.ID, schedule.RunResult{
+			claimed, err := d.cfg.Store.ClaimJob(j.ID, d.owner, j.DueAt, now, schedule.DefaultLeaseTTL)
+			if err != nil || !claimed {
+				continue
+			}
+			if _, err := d.cfg.Store.RecordRun(j.ID, schedule.RunResult{
 				At:      now,
 				Status:  "skipped",
 				Summary: "Skipped while system was asleep or tona-agent was stopped.",
-			})
+			}); err != nil {
+				_ = d.cfg.Store.ReleaseJobClaim(j.ID, d.owner)
+			}
 			continue
 		}
 		if j.Kind == schedule.KindAgent {
-			if d.claimAgentDispatch(j) {
+			if d.claimAgentDispatch(j, now) {
 				toRun = append(toRun, j)
 			}
 		} else {
@@ -238,7 +246,9 @@ func (d *Daemon) CatchUp(ctx context.Context) {
 	}
 	d.deliverDueItems(ctx, toNotify, now)
 	for _, j := range toRun {
-		d.enqueueAgentJob(ctx, j)
+		if !d.enqueueAgentJob(ctx, j) {
+			d.unclaimAgentDispatch(j)
+		}
 	}
 	d.checkCachedUpdate(ctx, now)
 	d.updateTray()
@@ -264,7 +274,7 @@ func (d *Daemon) Tick(ctx context.Context) {
 			continue
 		}
 		if j.Kind == schedule.KindAgent {
-			if d.claimAgentDispatch(j) {
+			if d.claimAgentDispatch(j, nowUTC) {
 				toRun = append(toRun, j)
 			}
 		} else {
@@ -273,20 +283,12 @@ func (d *Daemon) Tick(ctx context.Context) {
 	}
 	d.deliverDueItems(ctx, toNotify, nowUTC)
 	for _, j := range toRun {
-		d.enqueueAgentJob(ctx, j)
+		if !d.enqueueAgentJob(ctx, j) {
+			d.unclaimAgentDispatch(j)
+		}
 	}
 	d.checkCachedUpdate(ctx, nowUTC)
 	d.updateTray()
-}
-
-func (d *Daemon) claimAgentDispatch(j schedule.Job) bool {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if prev, ok := d.dispatched[j.ID]; ok && prev.Equal(j.DueAt) {
-		return false
-	}
-	d.dispatched[j.ID] = j.DueAt
-	return true
 }
 
 func (d *Daemon) deliverDueItems(ctx context.Context, items []notify.DueItem, now time.Time) {
@@ -323,46 +325,6 @@ func (d *Daemon) deliverDueItems(ctx context.Context, items []notify.DueItem, no
 		d.notifiedDue[it.ID] = it.DueAt
 	}
 	d.mu.Unlock()
-}
-
-func (d *Daemon) runAndNotifyAgentJob(ctx context.Context, job schedule.Job) {
-	if err := d.cfg.EnsureEngine(ctx); err != nil {
-		log.Printf("agentd: engine unavailable for job %s (%q): %v", job.ID, job.Title, err)
-		_, _, _ = d.cfg.Store.RecordRunHistory(job.ID, schedule.RunResult{
-			StartedAt: d.now().UTC(),
-			At:        d.now().UTC(),
-			Model:     job.Model,
-			Status:    "error",
-			Summary:   "Could not reach or start Tona engine: " + err.Error(),
-		})
-		return
-	}
-	_, rec, err := d.cfg.JobRunner(ctx, job)
-	if err != nil {
-		log.Printf("agentd: job %s (%q) failed: %v", job.ID, job.Title, err)
-	}
-	if d.cfg.Notifier == nil {
-		return
-	}
-	now := d.now()
-	if suppressed, _ := d.cfg.Policy.Suppressed(now); suppressed {
-		return
-	}
-	summary := rec.Summary
-	if summary == "" && err != nil {
-		summary = err.Error()
-	}
-	if summary == "" {
-		summary = "Completed scheduled job."
-	}
-	n := notify.Notification{
-		Title:   job.Title,
-		Body:    summary,
-		Actions: notify.DefaultActions,
-		ItemIDs: []string{job.ID},
-		Tag:     "tona-job-" + job.ID,
-	}
-	_, _ = d.cfg.Notifier.Send(ctx, n)
 }
 
 func (d *Daemon) defaultEnsureEngine(ctx context.Context) error {

@@ -282,22 +282,106 @@ func ensureStreamEOF(r io.Reader) error {
 	return nil
 }
 
-func encryptZipFile(srcZipPath, dstPath, passphrase string) (int64, error) {
-	info, err := os.Stat(srcZipPath)
-	if err != nil {
-		return 0, fmt.Errorf("stat staged zip: %w", err)
+type chunkedEncryptWriter struct {
+	bw           *bufio.Writer
+	gcm          cipher.AEAD
+	header       [HeaderSize]byte
+	baseNonce    []byte
+	chunkSize    int
+	buf          []byte
+	ctBuf        []byte
+	chunkIdx     uint64
+	totalPlain   int64
+	totalWritten int64
+	closed       bool
+}
+
+func newChunkedEncryptWriter(w io.Writer, passphrase string, chunkSize int) (*chunkedEncryptWriter, error) {
+	if passphrase == "" {
+		return nil, ErrPassphraseRequired
 	}
-	if info.Size() > MaxUncompressedBytes {
+	if chunkSize <= 0 || chunkSize > StreamChunkSize {
+		chunkSize = StreamChunkSize
+	}
+	header, baseNonce, gcm, err := initEncryptHeader(passphrase)
+	if err != nil {
+		return nil, err
+	}
+	bw := bufio.NewWriterSize(w, 64<<10)
+	if _, err := bw.Write(header[:]); err != nil {
+		return nil, fmt.Errorf("write encrypted header: %w", err)
+	}
+	return &chunkedEncryptWriter{
+		bw:           bw,
+		gcm:          gcm,
+		header:       header,
+		baseNonce:    baseNonce,
+		chunkSize:    chunkSize,
+		buf:          make([]byte, 0, chunkSize+1),
+		ctBuf:        make([]byte, 0, chunkSize+gcm.Overhead()),
+		totalWritten: int64(HeaderSize),
+	}, nil
+}
+
+func (ew *chunkedEncryptWriter) Write(p []byte) (int, error) {
+	if ew.closed {
+		return 0, errors.New("write to closed encrypted backup writer")
+	}
+	if ew.totalPlain+int64(len(p)) > MaxUncompressedBytes {
 		return 0, fmt.Errorf("%w: backup archive exceeds maximum size", ErrZipBomb)
 	}
-	src, err := os.Open(srcZipPath)
-	if err != nil {
-		return 0, fmt.Errorf("open staged zip: %w", err)
+	written := 0
+	for len(p) > 0 {
+		space := ew.chunkSize + 1 - len(ew.buf)
+		take := min(space, len(p))
+		ew.buf = append(ew.buf, p[:take]...)
+		p = p[take:]
+		written += take
+		ew.totalPlain += int64(take)
+		if len(ew.buf) > ew.chunkSize {
+			if err := ew.flushChunk(ew.chunkSize, frameFlagMore); err != nil {
+				return written, err
+			}
+			rem := copy(ew.buf, ew.buf[ew.chunkSize:])
+			ew.buf = ew.buf[:rem]
+		}
 	}
-	defer src.Close()
-	return streamToAtomicFile(dstPath, func(w io.Writer) (int64, error) {
-		return encryptStreamChunked(src, w, passphrase, StreamChunkSize)
-	})
+	return written, nil
+}
+
+func (ew *chunkedEncryptWriter) flushChunk(plainLen int, flags byte) error {
+	var frameHdr [frameHeaderSize]byte
+	var nonce [NonceSize]byte
+	var aad [chunkAADSize]byte
+	deriveChunkNonce(nonce[:], ew.baseNonce, ew.chunkIdx)
+	buildChunkAAD(aad[:], ew.header[:], ew.chunkIdx, flags)
+	ct := ew.gcm.Seal(ew.ctBuf[:0], nonce[:], ew.buf[:plainLen], aad[:])
+	binary.BigEndian.PutUint32(frameHdr[0:4], uint32(len(ct)))
+	frameHdr[4] = flags
+	if _, err := ew.bw.Write(frameHdr[:]); err != nil {
+		return fmt.Errorf("write encrypted frame header: %w", err)
+	}
+	if _, err := ew.bw.Write(ct); err != nil {
+		return fmt.Errorf("write encrypted frame body: %w", err)
+	}
+	ew.totalWritten += int64(frameHeaderSize + len(ct))
+	ew.chunkIdx++
+	return nil
+}
+
+func (ew *chunkedEncryptWriter) Close() error {
+	if ew.closed {
+		return nil
+	}
+	ew.closed = true
+	if err := ew.flushChunk(len(ew.buf), frameFlagFinal); err != nil {
+		return err
+	}
+	ew.buf = ew.buf[:0]
+	if err := ew.bw.Flush(); err != nil {
+		return fmt.Errorf("flush encrypted archive: %w", err)
+	}
+	return nil
 }
 
 func decryptFileToZip(srcPath, dstZipPath, passphrase string) error {
@@ -339,9 +423,16 @@ func streamToAtomicFile(dstPath string, writeFn func(io.Writer) (int64, error)) 
 		_ = tmp.Chmod(0o600)
 	}
 	n, writeErr := writeFn(tmp)
+	var syncErr error
+	if writeErr == nil {
+		syncErr = tmp.Sync()
+	}
 	closeErr := tmp.Close()
 	if writeErr != nil {
 		return 0, writeErr
+	}
+	if syncErr != nil {
+		return 0, syncErr
 	}
 	if closeErr != nil {
 		return 0, closeErr

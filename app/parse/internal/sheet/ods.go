@@ -164,17 +164,24 @@ func (o *ods) paragraphs() (string, error) {
 		case xml.StartElement:
 			switch v.Name.Local {
 			case "p":
-				if paras > 0 {
+				if paras > 0 && sb.Len() < doc.MaxCellBytes*2 {
 					sb.WriteByte('\n')
 				}
 				paras++
 			case "s":
-				sb.WriteString(strings.Repeat(" ", min(repeat(v, "c"), 64)))
+				if rem := doc.MaxCellBytes*2 - sb.Len(); rem > 0 {
+					sb.WriteString(strings.Repeat(" ", min(repeat(v, "c"), 64, rem)))
+				}
 			case "tab":
-				sb.WriteByte('\t')
+				if sb.Len() < doc.MaxCellBytes*2 {
+					sb.WriteByte('\t')
+				}
 			}
 		case xml.CharData:
-			if sb.Len() < doc.MaxCellBytes*2 {
+			if rem := doc.MaxCellBytes*2 - sb.Len(); rem > 0 {
+				if len(v) > rem {
+					v = v[:rem]
+				}
 				sb.Write(v)
 			}
 		}

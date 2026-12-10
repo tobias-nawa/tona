@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -21,6 +20,8 @@ import (
 // maxBackupUploadBytes caps multipart backup archive uploads at 256 MiB.
 const maxBackupUploadBytes int64 = 256 << 20
 
+var errRestoreBusy = errors.New("wait for active chats or streams to finish before restoring a backup")
+
 func (s *api) backupRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/backup/config", s.sessions.require(s.backupGetConfig))
 	mux.HandleFunc("PATCH /api/backup/config", s.sessions.require(s.backupUpdateConfig))
@@ -30,9 +31,36 @@ func (s *api) backupRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/backup/archives", s.sessions.require(s.backupListArchives))
 	mux.HandleFunc("POST /api/backup/remote/test", s.sessions.require(s.backupRemoteTest))
 	mux.HandleFunc("POST /api/backup/remote/verify", s.sessions.require(s.backupRemoteVerify))
-	mux.HandleFunc("POST /api/backup/remote/restore", s.sessions.require(s.backupRemoteRestore))
+	mux.HandleFunc("POST /api/backup/remote/restore", s.requireForRestore(s.backupRemoteRestore))
 	mux.HandleFunc("POST /api/backup/verify", s.sessions.require(s.backupVerify))
-	mux.HandleFunc("POST /api/backup/restore", s.sessions.require(s.backupRestore))
+	mux.HandleFunc("POST /api/backup/restore", s.requireForRestore(s.backupRestore))
+}
+
+func (s *api) requireForRestore(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		s.storeMu.RLock()
+		devID, ok := s.sessions.authenticate(r)
+		s.storeMu.RUnlock()
+		if !ok {
+			writeError(w, http.StatusUnauthorized, "signed_out", "Open the link that tona-app prints to sign in.")
+			return
+		}
+		if devID != "" {
+			r = withDeviceID(r, devID)
+		}
+		next(w, r)
+	}
+}
+
+func stageParentForDataDir(dataDir string) string {
+	if strings.TrimSpace(dataDir) == "" {
+		return ""
+	}
+	abs, err := filepath.Abs(dataDir)
+	if err != nil {
+		return ""
+	}
+	return filepath.Dir(abs)
 }
 
 type backupConfigResponse struct {
@@ -177,13 +205,10 @@ func (s *api) backupCreateToFolder(w http.ResponseWriter, r *http.Request, passp
 }
 
 func (s *api) backupCreateDownload(w http.ResponseWriter, passphrase string) {
-	tmpDir, err := os.MkdirTemp("", "tona-dl-backup-*")
+	tmpDir, err := backup.MakeStagingDir(stageParentForDataDir(s.cfg.Backup.DataDir()), ".tona-dl-backup-*")
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "backup_error", "Could not prepare backup download.")
 		return
-	}
-	if runtime.GOOS != "windows" {
-		_ = os.Chmod(tmpDir, 0o700)
 	}
 	defer os.RemoveAll(tmpDir)
 	res, err := backup.Create(backup.CreateOptions{
@@ -225,7 +250,7 @@ type backupArchiveInput struct {
 func (s *api) parseArchiveInput(w http.ResponseWriter, r *http.Request, sched *backup.Scheduler) (*backupArchiveInput, bool) {
 	ct := r.Header.Get("Content-Type")
 	if strings.HasPrefix(ct, "multipart/form-data") {
-		return s.parseMultipartArchive(w, r)
+		return s.parseMultipartArchive(w, r, sched)
 	}
 	var body struct {
 		Filename   string `json:"filename"`
@@ -267,7 +292,7 @@ func (s *api) parseArchiveInput(w http.ResponseWriter, r *http.Request, sched *b
 	}, true
 }
 
-func (s *api) parseMultipartArchive(w http.ResponseWriter, r *http.Request) (*backupArchiveInput, bool) {
+func (s *api) parseMultipartArchive(w http.ResponseWriter, r *http.Request, sched *backup.Scheduler) (*backupArchiveInput, bool) {
 	rc := http.NewResponseController(w)
 	_ = rc.SetReadDeadline(time.Now().Add(2 * time.Minute))
 	defer func() { _ = rc.SetReadDeadline(time.Time{}) }()
@@ -288,13 +313,14 @@ func (s *api) parseMultipartArchive(w http.ResponseWriter, r *http.Request) (*ba
 		return nil, false
 	}
 	defer src.Close()
-	tmpDir, err := os.MkdirTemp("", "tona-up-backup-*")
+	stageParent := ""
+	if sched != nil {
+		stageParent = stageParentForDataDir(sched.DataDir())
+	}
+	tmpDir, err := backup.MakeStagingDir(stageParent, ".tona-up-backup-*")
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "backup_error", "Could not stage uploaded backup.")
 		return nil, false
-	}
-	if runtime.GOOS != "windows" {
-		_ = os.Chmod(tmpDir, 0o700)
 	}
 	dstPath := filepath.Join(tmpDir, "upload.archive")
 	dst, err := os.OpenFile(dstPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
@@ -375,6 +401,10 @@ func (s *api) backupRestore(w http.ResponseWriter, r *http.Request) {
 // runRestoreLocked takes an exclusive lock over all API requests, closes live workspace handles via WithClosedStores,
 // swaps the workspace directory, and applies the reopened stores before unlocking so requests immediately serve restored data.
 func (s *api) runRestoreLocked(archivePath, passphrase string) (*backup.RestoreResult, error) {
+	if !s.beginRestore() {
+		return nil, errRestoreBusy
+	}
+	defer s.endRestore()
 	s.storeMu.Lock()
 	defer s.storeMu.Unlock()
 	if s.cfg.Backup == nil {
@@ -388,10 +418,17 @@ func (s *api) runRestoreLocked(archivePath, passphrase string) (*backup.RestoreR
 		res, err = backup.Restore(archivePath, dataDir, passphrase)
 		return res, err
 	}
-	apply, err := withClosed(func() error {
+	apply, err := withClosed(func() (func() error, error) {
 		var rErr error
 		res, rErr = backup.Restore(archivePath, dataDir, passphrase)
-		return rErr
+		if rErr != nil {
+			return nil, rErr
+		}
+		if res != nil && res.SafetyBackup != "" {
+			safety := res.SafetyBackup
+			return func() error { return backup.RollbackRestore(dataDir, safety) }, nil
+		}
+		return nil, nil
 	})
 	if apply != nil {
 		apply(&s.cfg)
@@ -402,6 +439,8 @@ func (s *api) runRestoreLocked(archivePath, passphrase string) (*backup.RestoreR
 
 func writeBackupError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, errRestoreBusy):
+		writeError(w, http.StatusConflict, "restore_busy", err.Error())
 	case errors.Is(err, backup.ErrPassphraseRequired):
 		writeError(w, http.StatusBadRequest, "passphrase_required", err.Error())
 	case errors.Is(err, backup.ErrBadPassphrase):

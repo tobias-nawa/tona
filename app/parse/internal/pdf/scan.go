@@ -53,6 +53,11 @@ type ExtractedImage struct {
 	Height int
 }
 
+// HasImageXObject performs a cheap header check for embedded PDF image XObjects without decompressing streams.
+func HasImageXObject(pdfData []byte) bool {
+	return bytes.Contains(pdfData, []byte("/Image"))
+}
+
 // NeedsOCRPage reports whether a PDF page has too little extractable text and should be sent to OCR.
 // Pages with zero printable non-space text always trigger OCR; pages with an embedded image XObject
 // also trigger OCR when they have fewer than minTextWithImage printable non-space characters.

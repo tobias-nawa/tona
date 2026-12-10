@@ -225,6 +225,7 @@ func (ws *workspaceState) applyToConfig(cfg *server.Config) {
 type workspaceRuntime struct {
 	mu      sync.Mutex
 	deps    workspaceDeps
+	openFn  func(workspaceDeps) (*workspaceState, error)
 	current *workspaceState
 }
 
@@ -233,7 +234,7 @@ func newWorkspaceRuntime(deps workspaceDeps) (*workspaceRuntime, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &workspaceRuntime{deps: deps, current: ws}, nil
+	return &workspaceRuntime{deps: deps, openFn: openWorkspace, current: ws}, nil
 }
 
 func (rt *workspaceRuntime) applyToConfig(cfg *server.Config) {
@@ -253,21 +254,45 @@ func (rt *workspaceRuntime) close() {
 	}
 }
 
-func (rt *workspaceRuntime) withClosedStores(fn func() error) (func(*server.Config), error) {
+func (rt *workspaceRuntime) openWorkspaceLocked() (*workspaceState, error) {
+	fn := rt.openFn
+	if fn == nil {
+		fn = openWorkspace
+	}
+	return fn(rt.deps)
+}
+
+func (rt *workspaceRuntime) withClosedStores(fn func() (func() error, error)) (func(*server.Config), error) {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	if rt.current != nil {
 		rt.current.close()
 		rt.current = nil
 	}
-	fnErr := fn()
-	next, reopenErr := openWorkspace(rt.deps)
-	if reopenErr != nil {
-		if fnErr != nil {
+	rollback, fnErr := fn()
+	if fnErr != nil {
+		next, reopenErr := rt.openWorkspaceLocked()
+		if reopenErr != nil {
 			return nil, fmt.Errorf("%w (also failed to reopen workspace: %v)", fnErr, reopenErr)
 		}
-		return nil, fmt.Errorf("reopen workspace after restore: %w", reopenErr)
+		rt.current = next
+		return next.applyToConfig, fnErr
 	}
-	rt.current = next
-	return next.applyToConfig, fnErr
+	next, reopenErr := rt.openWorkspaceLocked()
+	if reopenErr == nil {
+		rt.current = next
+		return next.applyToConfig, nil
+	}
+	if rollback != nil {
+		if rbErr := rollback(); rbErr != nil {
+			return nil, fmt.Errorf("reopen workspace after restore: %w (rollback failed: %v)", reopenErr, rbErr)
+		}
+		prev, prevErr := rt.openWorkspaceLocked()
+		if prevErr != nil {
+			return nil, fmt.Errorf("reopen workspace after restore: %w (also failed to reopen previous workspace: %v)", reopenErr, prevErr)
+		}
+		rt.current = prev
+		return prev.applyToConfig, fmt.Errorf("reopen workspace after restore (rolled back): %w", reopenErr)
+	}
+	return nil, fmt.Errorf("reopen workspace after restore: %w", reopenErr)
 }

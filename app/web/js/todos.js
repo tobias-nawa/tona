@@ -3,6 +3,7 @@
 // Unified Workspace Todos controller: 4 core views, user lists, quick-add parser preview, 2-way note sync, and undo.
 import { todosApi } from "./api.js";
 import { onLocaleChange, t as tr } from "./i18n.js";
+import { createStreamCoalescer } from "./stream-buffer.js";
 import { TodoDetail, makeCheckSvg, makeListIconSvg } from "./todos-detail.js";
 import { TodoPlanner } from "./todos-plan.js";
 
@@ -45,18 +46,13 @@ export class Todos {
     this.toastTimer = null;
     this.listChats = [];
     this.listAskAbort = null;
+    this.listAskCoalescer = null;
     this.detail = new TodoDetail({
-      onClose: () => this.closeDetail(),
-      onToggle: (t) => this.toggleTodo(t),
-      onDelete: (t) => this.deleteTodo(t),
-      onPatch: (id, patch) => this.patchTodo(id, patch),
-      onOpenNote: (path) => this.cb.openNote?.(path),
-      onOpenDocument: (id) => this.cb.openDocument?.(id),
+      onClose: () => this.closeDetail(), onToggle: (t) => this.toggleTodo(t),
+      onDelete: (t) => this.deleteTodo(t), onPatch: (id, patch) => this.patchTodo(id, patch),
+      onOpenNote: (path) => this.cb.openNote?.(path), onOpenDocument: (id) => this.cb.openDocument?.(id),
     });
-    this.planner = new TodoPlanner({
-      onCancel: () => this.setView("today"),
-      onApplied: (res) => this.afterPlanApplied(res),
-    });
+    this.planner = new TodoPlanner({ onCancel: () => this.setView("today"), onApplied: (res) => this.afterPlanApplied(res) });
     this.wire();
     onLocaleChange(() => this.loaded && this.render());
   }
@@ -462,31 +458,39 @@ export class Todos {
     const entry = { q, a: tr("common.thinking") };
     this.listChats.push(entry);
     this.renderListChat();
-    if (this.listAskAbort) this.listAskAbort.abort();
-    this.listAskAbort = new AbortController();
+    const host = $("todo-list-chat-thread");
+    const ansEl = host.lastElementChild;
+    this.listAskAbort?.abort();
+    this.listAskCoalescer?.cancel();
+    const ac = new AbortController();
+    this.listAskAbort = ac;
+    const coalescer = createStreamCoalescer(() => {
+      if (ansEl?.isConnected) {
+        ansEl.textContent = entry.a;
+        host.scrollTop = host.scrollHeight;
+      }
+    });
+    this.listAskCoalescer = coalescer;
     const isList = this.view.startsWith("list:");
-    const body = {
-      view: isList ? "list" : this.view,
-      list: isList ? this.view.slice(5) : "",
-      content: q,
-      history,
-    };
+    const body = { view: isList ? "list" : this.view, list: isList ? this.view.slice(5) : "", content: q, history };
     let acc = "";
     try {
-      await todosApi.askList(body, this.listAskAbort.signal, (name, data) => {
+      await todosApi.askList(body, ac.signal, (name, data) => {
         if (name === "delta" && data.text) {
           acc += data.text;
           entry.a = acc;
-          this.renderListChat();
+          coalescer.schedule();
         } else if (name === "done" && data.content) {
           entry.a = data.content;
-          this.renderListChat();
+          coalescer.flushNow();
         }
       });
+      coalescer.flushNow();
     } catch (err) {
+      coalescer.cancel();
       if (err.name === "AbortError") return;
       entry.a = err.message || tr("todos.error_engine");
-      this.renderListChat();
+      if (ansEl?.isConnected) ansEl.textContent = entry.a;
     }
   }
 }

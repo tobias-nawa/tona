@@ -10,6 +10,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/tobias-nawa/tona/app/internal/parseclient"
 )
@@ -21,7 +22,78 @@ const (
 	ViewerMaxDim = parseclient.DefaultRenderDim
 	// MaxViewerPage caps the 1-based page number accepted by page rendering routes.
 	MaxViewerPage = 200_000
+	// maxConcurrentPDFRenders caps simultaneous tona-parse PDF page render subprocesses.
+	maxConcurrentPDFRenders = 4
 )
+
+type pdfRenderKey struct {
+	docID  string
+	page   int
+	maxDim int
+}
+
+type pdfRenderCall struct {
+	done chan struct{}
+	data *PreviewData
+	err  error
+}
+
+type pdfRenderPool struct {
+	mu       sync.Mutex
+	inFlight map[pdfRenderKey]*pdfRenderCall
+	sem      chan struct{}
+}
+
+func (p *pdfRenderPool) do(ctx context.Context, key pdfRenderKey, fn func(context.Context) (*PreviewData, error)) (*PreviewData, error) {
+	p.mu.Lock()
+	if p.inFlight == nil {
+		p.inFlight = map[pdfRenderKey]*pdfRenderCall{}
+	}
+	if p.sem == nil {
+		p.sem = make(chan struct{}, maxConcurrentPDFRenders)
+	}
+	sem := p.sem
+	if call, ok := p.inFlight[key]; ok {
+		p.mu.Unlock()
+		select {
+		case <-call.done:
+			return clonePreviewData(call.data), call.err
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	call := &pdfRenderCall{done: make(chan struct{})}
+	p.inFlight[key] = call
+	p.mu.Unlock()
+
+	runCtx := context.WithoutCancel(ctx)
+	go func() {
+		sem <- struct{}{}
+		defer func() {
+			<-sem
+			p.mu.Lock()
+			delete(p.inFlight, key)
+			p.mu.Unlock()
+			close(call.done)
+		}()
+		call.data, call.err = fn(runCtx)
+	}()
+
+	select {
+	case <-call.done:
+		return clonePreviewData(call.data), call.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func clonePreviewData(in *PreviewData) *PreviewData {
+	if in == nil {
+		return nil
+	}
+	cp := *in
+	return &cp
+}
 
 var (
 	// ErrNoPreview reports that a document format has no raster image preview (e.g. Office, Markdown, EML, text).
@@ -106,31 +178,39 @@ func (s *Store) renderPDFPageForDoc(ctx context.Context, d Document, page, maxDi
 	if renderer == nil {
 		return nil, ErrPreviewUnavailable
 	}
-	raw, _, err := s.FileBytes(d.ID)
-	if err != nil {
-		return nil, err
-	}
-	rendered, err := renderer.RenderPDFPage(ctx, raw, page, dim)
-	if err != nil {
-		return nil, classifyRenderError(err)
-	}
-	if !validRasterBytes(rendered.ImageMime, rendered.ImageData) {
-		return nil, errors.New("rendered PDF page failed image validation")
-	}
-	if rendered.PageCount > 0 && rendered.PageCount != d.PageCount {
-		_, _ = s.db.Exec(`UPDATE documents SET page_count = ? WHERE id = ?`, rendered.PageCount, d.ID)
-	}
-	if !d.IsLocal() && rendered.ImageMime == "image/png" {
-		_ = s.writeThumbCache(d.ID, page, dim, rendered.ImageData)
-	}
-	return &PreviewData{
-		Data:      rendered.ImageData,
-		Mime:      rendered.ImageMime,
-		Page:      rendered.Page,
-		PageCount: rendered.PageCount,
-		Width:     rendered.Width,
-		Height:    rendered.Height,
-	}, nil
+	key := pdfRenderKey{docID: d.ID, page: page, maxDim: dim}
+	return s.renders.do(ctx, key, func(rctx context.Context) (*PreviewData, error) {
+		if !d.IsLocal() {
+			if cached, ok := s.readThumbCache(d.ID, page, dim); ok {
+				return &PreviewData{Data: cached, Mime: "image/png", Page: page, PageCount: d.PageCount}, nil
+			}
+		}
+		raw, _, err := s.FileBytes(d.ID)
+		if err != nil {
+			return nil, err
+		}
+		rendered, err := renderer.RenderPDFPage(rctx, raw, page, dim)
+		if err != nil {
+			return nil, classifyRenderError(err)
+		}
+		if !validRasterBytes(rendered.ImageMime, rendered.ImageData) {
+			return nil, errors.New("rendered PDF page failed image validation")
+		}
+		if rendered.PageCount > 0 && rendered.PageCount != d.PageCount {
+			_, _ = s.db.Exec(`UPDATE documents SET page_count = ? WHERE id = ?`, rendered.PageCount, d.ID)
+		}
+		if !d.IsLocal() && rendered.ImageMime == "image/png" {
+			_ = s.writeThumbCache(d.ID, page, dim, rendered.ImageData)
+		}
+		return &PreviewData{
+			Data:      rendered.ImageData,
+			Mime:      rendered.ImageMime,
+			Page:      rendered.Page,
+			PageCount: rendered.PageCount,
+			Width:     rendered.Width,
+			Height:    rendered.Height,
+		}, nil
+	})
 }
 
 func (s *Store) readValidatedRasterPreview(d Document, expectedMime string) (*PreviewData, error) {

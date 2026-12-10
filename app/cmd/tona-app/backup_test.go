@@ -222,12 +222,12 @@ func TestLiveServerWorkspaceRestore(t *testing.T) {
 	if !strings.Contains(gotTodos, "Keep original task") || strings.Contains(gotTodos, "Mutated extra task") {
 		t.Fatalf("restored todos = %s; want only Keep original task", gotTodos)
 	}
-	// devices.db is excluded from portable workspace backups: restored workspace rejects pre-restore tokens
-	// and accepts fresh pairings on the reopened devices.db.
-	if got := mustHTTPJSON(t, client, http.MethodGet, ts.URL+"/api/devices", "", http.StatusOK); strings.Contains(got, "Pre-restore iPhone") {
-		t.Fatalf("pre-restore device survived restore: %s", got)
+	// Machine-local files (devices.db, backup-passphrase, backup-remote-secrets.json) are excluded from portable
+	// archives, yet preserved across a same-machine live restore so paired devices and backup credentials stay intact (#759).
+	if got := mustHTTPJSON(t, client, http.MethodGet, ts.URL+"/api/devices", "", http.StatusOK); !strings.Contains(got, "Pre-restore iPhone") {
+		t.Fatalf("pre-restore device lost across live restore: %s", got)
 	}
-	mustHTTPJSON(t, client, http.MethodPost, ts.URL+"/api/auth", `{"token":"`+preTok+`"}`, http.StatusUnauthorized)
+	mustHTTPJSON(t, client, http.MethodPost, ts.URL+"/api/auth", `{"token":"`+preTok+`"}`, http.StatusOK)
 	pairTestDevice(t, client, ts.URL, "Post-restore Pixel", "android")
 	if got := mustHTTPJSON(t, client, http.MethodGet, ts.URL+"/api/devices", "", http.StatusOK); !strings.Contains(got, "Post-restore Pixel") {
 		t.Fatalf("post-restore device not persisted on reopened devices.db: %s", got)

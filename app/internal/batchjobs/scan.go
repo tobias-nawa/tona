@@ -63,13 +63,19 @@ func ValidateFolder(folder string) (string, error) {
 	return realPath, nil
 }
 
-// ScanFolder enumerates matching files for task inside folder deterministically without modifying anything.
-// Symlinks, special files, and hidden dot-directories are skipped.
+// ScanFolder enumerates matching files for task inside folder deterministically without modifying anything,
+// computing SHA-256 digests for queued job items. Symlinks, special files, and hidden dot-directories are skipped.
 func ScanFolder(folder, task string) (string, []ScannedFile, error) {
-	return scanFolderLimit(folder, task, MaxFilesPerJob)
+	return scanFolderLimit(folder, task, MaxFilesPerJob, true)
 }
 
-func scanFolderLimit(folder, task string, maxFiles int) (string, []ScannedFile, error) {
+// ScanFolderPreview enumerates matching files for dry-run previews using stat, extension, and size checks only,
+// avoiding full-file SHA-256 reads across potentially large folders.
+func ScanFolderPreview(folder, task string) (string, []ScannedFile, error) {
+	return scanFolderLimit(folder, task, MaxFilesPerJob, false)
+}
+
+func scanFolderLimit(folder, task string, maxFiles int, hashFiles bool) (string, []ScannedFile, error) {
 	if !ValidTask(task) {
 		return "", nil, fmt.Errorf("unsupported task %q", task)
 	}
@@ -107,7 +113,7 @@ func scanFolderLimit(folder, task string, maxFiles int) (string, []ScannedFile, 
 		if !matchesTaskExt(task, d.Name()) {
 			return nil
 		}
-		sf, ok := inspectCandidateFile(root, rel, maxSize)
+		sf, ok := inspectCandidateFile(root, rel, maxSize, hashFiles)
 		if ok {
 			out = append(out, sf)
 			if len(out) >= maxFiles {
@@ -123,7 +129,21 @@ func scanFolderLimit(folder, task string, maxFiles int) (string, []ScannedFile, 
 	return rootReal, out, nil
 }
 
-func inspectCandidateFile(root *os.Root, rel string, maxSize int64) (ScannedFile, bool) {
+func inspectCandidateFile(root *os.Root, rel string, maxSize int64, hashFile bool) (ScannedFile, bool) {
+	if !hashFile {
+		segments, _, err := splitCleanRelPath(rel)
+		if err != nil {
+			return ScannedFile{}, false
+		}
+		info, err := verifyNoSymlinkPath(root, segments)
+		if err != nil || info.Size() <= 0 || info.Size() > maxSize {
+			return ScannedFile{}, false
+		}
+		return ScannedFile{
+			RelPath: filepath.ToSlash(rel),
+			Size:    info.Size(),
+		}, true
+	}
 	f, info, err := openRegularInRoot(root, rel)
 	if err != nil {
 		return ScannedFile{}, false

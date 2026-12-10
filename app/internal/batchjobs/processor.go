@@ -78,7 +78,7 @@ func (p *Processor) Preview(ctx context.Context, req PreviewRequest) (PreviewRes
 	if !ValidTask(req.Task) {
 		return PreviewResult{}, fmt.Errorf("unsupported task %q", req.Task)
 	}
-	rootReal, files, err := ScanFolder(req.Folder, req.Task)
+	rootReal, files, err := ScanFolderPreview(req.Folder, req.Task)
 	if err != nil {
 		return PreviewResult{}, err
 	}

@@ -250,7 +250,7 @@ func (s *api) backupRemoteVerify(w http.ResponseWriter, r *http.Request) {
 		writeBackupError(w, err)
 		return
 	}
-	tmpPath, cleanup, err := backup.DownloadRemoteToTemp(r.Context(), target, filename)
+	tmpPath, cleanup, err := backup.DownloadRemoteToDir(r.Context(), target, filename, stageParentForDataDir(s.cfg.Backup.DataDir()))
 	if err != nil {
 		writeBackupError(w, err)
 		return
@@ -290,7 +290,7 @@ func (s *api) backupRemoteRestore(w http.ResponseWriter, r *http.Request) {
 		writeBackupError(w, err)
 		return
 	}
-	tmpPath, cleanup, err := backup.DownloadRemoteToTemp(r.Context(), target, filename)
+	tmpPath, cleanup, err := backup.DownloadRemoteToDir(r.Context(), target, filename, stageParentForDataDir(sched.DataDir()))
 	if err != nil {
 		writeBackupError(w, err)
 		return

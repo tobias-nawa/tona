@@ -131,6 +131,7 @@ export function finishAnswerThinking(state, thinkLabels) {
 export function queueStreamDelta(state, data) {
   if (data.reasoning) {
     state.reasoning += data.reasoning;
+    state.pendingReasoning += data.reasoning;
     state.dirtyReasoning = true;
   }
   if (data.text) {
@@ -164,15 +165,71 @@ function updateStreamingThinking(state) {
   if (!state.answer.thinking) {
     state.thinkStart = performance.now();
     state.answer.thinking = thinkingBlock("", true, "Thinking...");
+    const body = state.answer.thinking.lastChild;
+    state.reasoningNode = document.createTextNode("");
+    body.replaceChildren(state.reasoningNode);
+    state.reasoningPinned = true;
+    body.addEventListener("scroll", () => {
+      state.reasoningPinned = body.scrollHeight - body.scrollTop - body.clientHeight < 36;
+    }, { passive: true });
     state.answer.li.prepend(state.answer.thinking);
   }
-  const body = state.answer.thinking.lastChild;
-  const atBottom = body.scrollHeight - body.scrollTop - body.clientHeight < 36;
-  body.textContent = state.reasoning;
-  if (atBottom) {
-    body.scrollTop = body.scrollHeight;
+  if (state.pendingReasoning) {
+    state.reasoningNode.appendData(state.pendingReasoning);
+    state.pendingReasoning = "";
+    if (state.reasoningPinned) {
+      const body = state.answer.thinking.lastChild;
+      body.scrollTop = body.scrollHeight;
+    }
   }
   state.dirtyReasoning = false;
+}
+
+// splitCompletedMarkdownPrefix returns the byte offset of the last top-level block break (\n\n)
+// outside fenced code blocks and Markdown tables starting at startIdx, so completed blocks are
+// rendered once while only the active trailing block re-parses during streaming.
+export function splitCompletedMarkdownPrefix(text, startIdx = 0) {
+  let inFence = false;
+  let fenceChar = "";
+  let fenceLen = 0;
+  let lastSafeEnd = startIdx;
+  let pos = 0;
+  while (pos < text.length) {
+    const nl = text.indexOf("\n", pos);
+    const lineEnd = nl === -1 ? text.length : nl;
+    const line = text.slice(pos, lineEnd);
+    const trimmed = line.trimStart();
+    if (!inFence) {
+      const m = trimmed.match(/^(`{3,}|~{3,})/);
+      if (m) {
+        inFence = true;
+        fenceChar = m[1][0];
+        fenceLen = m[1].length;
+      }
+    } else if (trimmed.startsWith(fenceChar.repeat(fenceLen)) && trimmed.slice(fenceLen).trim() === "") {
+      inFence = false;
+    }
+    if (!inFence && nl !== -1 && line === "" && pos > startIdx) {
+      const nextNl = text.indexOf("\n", nl + 1);
+      const nextLine = text.slice(nl + 1, nextNl === -1 ? text.length : nextNl).trimStart();
+      if (!nextLine.startsWith("|")) {
+        lastSafeEnd = nl + 1;
+      }
+    }
+    if (nl === -1) break;
+    pos = nl + 1;
+  }
+  return lastSafeEnd;
+}
+
+function ensureStreamingHosts(state) {
+  if (!state.committedHost) {
+    state.committedHost = document.createElement("div");
+    state.committedHost.className = "md-stream-committed";
+    state.tailHost = document.createElement("div");
+    state.tailHost.className = "md-stream-tail";
+    state.answer.text.replaceChildren(state.committedHost, state.tailHost);
+  }
 }
 
 function updateStreamingMarkdown(state, thinkLabels, force) {
@@ -194,10 +251,20 @@ function updateStreamingMarkdown(state, thinkLabels, force) {
   }
   state.lastMdRender = now;
   state.dirtyText = false;
-  state.answer.text.replaceChildren(renderMarkdown(state.text, EMPTY_LINKS, () => {}, {
-    onOpenDocument: state.onOpenDocument,
-    onOpenNote: state.onOpenNote,
-  }));
+  const opts = { onOpenDocument: state.onOpenDocument, onOpenNote: state.onOpenNote };
+  ensureStreamingHosts(state);
+  const nextCommitted = splitCompletedMarkdownPrefix(state.text, state.committedLen);
+  if (nextCommitted > state.committedLen) {
+    const chunk = state.text.slice(state.committedLen, nextCommitted);
+    state.committedLen = nextCommitted;
+    state.committedHost.append(renderMarkdown(chunk, EMPTY_LINKS, () => {}, opts));
+  }
+  const tail = state.text.slice(state.committedLen);
+  if (tail) {
+    state.tailHost.replaceChildren(renderMarkdown(tail, EMPTY_LINKS, () => {}, opts));
+  } else {
+    state.tailHost.replaceChildren();
+  }
 }
 
 export function newStreamState(fields, thinkLabels, onScroll) {
@@ -207,6 +274,12 @@ export function newStreamState(fields, thinkLabels, onScroll) {
     doneMessage: null,
     text: "",
     reasoning: "",
+    pendingReasoning: "",
+    reasoningNode: null,
+    reasoningPinned: true,
+    committedHost: null,
+    tailHost: null,
+    committedLen: 0,
     dirtyText: false,
     dirtyReasoning: false,
     lastMdRender: 0,

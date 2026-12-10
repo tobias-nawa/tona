@@ -23,6 +23,7 @@ type CatchUpSummary struct {
 // Stage 2 (#292) plugs its agent runner into OnAgentJobDue; Stage 3 (#289) moves the clock to tona-agent.
 type Clock struct {
 	store         *Store
+	owner         string
 	now           func() time.Time
 	onAgentJobDue func(context.Context, Job)
 
@@ -35,6 +36,7 @@ type Clock struct {
 func NewClock(store *Store, onAgentJobDue func(context.Context, Job)) *Clock {
 	return &Clock{
 		store:         store,
+		owner:         NewLeaseOwner("tona-app"),
 		now:           func() time.Time { return time.Now().UTC() },
 		onAgentJobDue: onAgentJobDue,
 		triggered:     map[string]time.Time{},
@@ -52,20 +54,14 @@ func (c *Clock) CatchUp(ctx context.Context) (*CatchUpSummary, error) {
 	var reminders, agentJobs int
 	var toDispatch []Job
 	for _, j := range jobs {
-		if !j.IsDue(now) {
-			continue
+		remInc, jobInc, dispatch, err := c.evalCatchUpJob(j, now)
+		if err != nil {
+			return nil, err
 		}
-		if j.MissedPolicy == MissedSkip {
-			if _, err := c.store.RecordRun(j.ID, RunResult{At: now, Status: "skipped", Summary: "Skipped while tona was closed"}); err != nil {
-				return nil, err
-			}
-			continue
-		}
-		if j.Kind == KindAgent {
-			agentJobs++
+		reminders += remInc
+		agentJobs += jobInc
+		if dispatch {
 			toDispatch = append(toDispatch, j)
-		} else {
-			reminders++
 		}
 	}
 	_ = c.store.setMeta("last_tick_at", fmtTime(now))
@@ -90,6 +86,34 @@ func (c *Clock) CatchUp(ctx context.Context) (*CatchUpSummary, error) {
 		}
 	}
 	return summary, nil
+}
+
+func (c *Clock) evalCatchUpJob(j Job, now time.Time) (reminders, agentJobs int, dispatch bool, err error) {
+	if !j.IsDue(now) {
+		return 0, 0, false, nil
+	}
+	if j.MissedPolicy == MissedSkip {
+		claimed, err := c.store.ClaimJob(j.ID, c.owner, j.DueAt, now, DefaultLeaseTTL)
+		if err != nil || !claimed {
+			return 0, 0, false, err
+		}
+		if _, err := c.store.RecordRun(j.ID, RunResult{At: now, Status: "skipped", Summary: "Skipped while tona was closed"}); err != nil {
+			_ = c.store.ReleaseJobClaim(j.ID, c.owner)
+			return 0, 0, false, err
+		}
+		return 0, 0, false, nil
+	}
+	if j.Kind != KindAgent {
+		return 1, 0, false, nil
+	}
+	if c.onAgentJobDue != nil {
+		claimed, err := c.store.ClaimJob(j.ID, c.owner, j.DueAt, now, DefaultLeaseTTL)
+		if err != nil || !claimed {
+			return 0, 0, false, err
+		}
+		return 0, 1, true, nil
+	}
+	return 0, 1, false, nil
 }
 
 // Run ticks the in-app clock at interval until ctx is cancelled.
@@ -119,7 +143,7 @@ func (c *Clock) Tick(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	var dispatch []Job
+	var candidates []Job
 	c.mu.Lock()
 	for _, j := range jobs {
 		if j.Kind != KindAgent || !j.IsDue(now) {
@@ -128,10 +152,20 @@ func (c *Clock) Tick(ctx context.Context) {
 		if prev, ok := c.triggered[j.ID]; ok && prev.Equal(j.DueAt) {
 			continue
 		}
-		c.triggered[j.ID] = j.DueAt
-		dispatch = append(dispatch, j)
+		candidates = append(candidates, j)
 	}
 	c.mu.Unlock()
+	var dispatch []Job
+	for _, j := range candidates {
+		claimed, err := c.store.ClaimJob(j.ID, c.owner, j.DueAt, now, DefaultLeaseTTL)
+		if err != nil || !claimed {
+			continue
+		}
+		c.mu.Lock()
+		c.triggered[j.ID] = j.DueAt
+		c.mu.Unlock()
+		dispatch = append(dispatch, j)
+	}
 	for _, j := range dispatch {
 		c.onAgentJobDue(ctx, j)
 	}

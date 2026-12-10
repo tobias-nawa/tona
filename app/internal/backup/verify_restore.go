@@ -20,9 +20,9 @@ import (
 )
 
 // Verify decrypts (when needed), checks all manifest SHA-256 digests, enforces Zip-Slip and zip-bomb limits,
-// and runs SQLite PRAGMA integrity_check on every .db inside a private temp directory without touching the workspace.
+// and runs SQLite PRAGMA integrity_check on every .db inside a private staging directory without touching the workspace.
 func Verify(archivePath, passphrase string) (*VerifyResult, error) {
-	stageDir, err := makePrivateTempDir("", "tona-verify-*")
+	stageDir, err := MakeStagingDir(persistentSiblingDir(archivePath), ".tona-verify-*")
 	if err != nil {
 		return nil, fmt.Errorf("create verification temp dir: %w", err)
 	}
@@ -58,6 +58,9 @@ func Restore(archivePath, dataDir, passphrase string) (*RestoreResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := preserveMachineLocalFiles(absData, extractDir); err != nil {
+		return nil, fmt.Errorf("preserve machine-local files: %w", err)
+	}
 	safetyPath, err := swapWorkspaceDir(absData, extractDir, time.Now())
 	if err != nil {
 		return nil, err
@@ -71,6 +74,97 @@ func Restore(archivePath, dataDir, passphrase string) (*RestoreResult, error) {
 		CreatedAt:     summary.CreatedAt,
 		Encrypted:     summary.Encrypted,
 	}, nil
+}
+
+// RollbackRestore moves safetyPath back to dataDir when reopening the restored workspace fails.
+func RollbackRestore(dataDir, safetyPath string) error {
+	if strings.TrimSpace(dataDir) == "" || strings.TrimSpace(safetyPath) == "" {
+		return fmt.Errorf("%w: data directory and safety backup path are required", ErrInvalidConfig)
+	}
+	absData, err := filepath.Abs(dataDir)
+	if err != nil {
+		return err
+	}
+	absSafety, err := filepath.Abs(safetyPath)
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(absSafety); err != nil {
+		return fmt.Errorf("inspect safety backup: %w", err)
+	}
+	var failedPath string
+	if _, err := os.Stat(absData); err == nil {
+		failedPath = fmt.Sprintf("%s.failed-restore-%s", absData, randomHex8())
+		if err := os.Rename(absData, failedPath); err != nil {
+			return wrapWorkspaceRenameError("move failed restored workspace aside", err)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("inspect restored workspace: %w", err)
+	}
+	if err := os.Rename(absSafety, absData); err != nil {
+		if failedPath != "" {
+			_ = os.Rename(failedPath, absData)
+		}
+		return wrapWorkspaceRenameError("restore previous workspace from safety backup", err)
+	}
+	if failedPath != "" {
+		_ = os.RemoveAll(failedPath)
+	}
+	return nil
+}
+
+func preserveMachineLocalFiles(absData, extractDir string) error {
+	hasDevices, err := copyLocalFileIfRegular(filepath.Join(absData, "devices.db"), filepath.Join(extractDir, "devices.db"))
+	if err != nil {
+		return err
+	}
+	if hasDevices {
+		for _, name := range []string{"devices.db-wal", "devices.db-shm"} {
+			if _, err := copyLocalFileIfRegular(filepath.Join(absData, name), filepath.Join(extractDir, name)); err != nil {
+				return err
+			}
+		}
+	}
+	for _, name := range []string{PassphraseFilename, RemoteSecretsFilename} {
+		if _, err := copyLocalFileIfRegular(filepath.Join(absData, name), filepath.Join(extractDir, name)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func copyLocalFileIfRegular(srcPath, dstPath string) (bool, error) {
+	info, err := os.Lstat(srcPath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, err
+	}
+	if !info.Mode().IsRegular() {
+		return false, nil
+	}
+	src, err := os.Open(srcPath)
+	if err != nil {
+		return false, err
+	}
+	defer src.Close()
+	dst, err := os.OpenFile(dstPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return false, err
+	}
+	_, copyErr := io.Copy(dst, src)
+	closeErr := dst.Close()
+	if copyErr != nil {
+		return false, copyErr
+	}
+	if closeErr != nil {
+		return false, closeErr
+	}
+	if runtime.GOOS != "windows" {
+		_ = os.Chmod(dstPath, 0o600)
+	}
+	return true, nil
 }
 
 func swapWorkspaceDir(absData, extractDir string, now time.Time) (string, error) {

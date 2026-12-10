@@ -50,45 +50,45 @@ type Config struct {
 	Engine            *engine.Client
 	Chats             *chats.Store
 	Notes             *notes.Store
-	Sources           *sources.Store                               // nil: sources routes answer unavailable
-	Canvas            *canvas.Store                                // nil: canvas routes answer unavailable
-	Documents         *documents.Store                             // nil: documents routes answer unavailable
-	Parser            documents.Parser                             // nil: documents use plain-text fallback
-	PDFRenderer       parseclient.PDFRenderer                      // nil: falls back to Parser if it implements PDFRenderer
-	Schedule          *schedule.Store                              // nil: scheduled routes answer unavailable
-	Clock             *schedule.Clock                              // nil: no startup catch-up summary
-	ScheduleApprovals *schedule.Approvals                          // nil: schedule approval routes answer not found (#292)
-	JobExecutor       *schedule.Executor                           // nil: on-demand scheduled job runs unavailable (#292)
-	Todos             *todos.Store                                 // nil: todos routes answer unavailable (#637)
-	BatchJobs         *batchjobs.Store                             // nil: folder batch job routes answer unavailable (#61)
-	BatchProcessor    *batchjobs.Processor                         // nil: constructed from Engine + Parser
-	BatchRunner       *batchjobs.Runner                            // nil: batch jobs stay queued until a runner is wired
-	ForegroundBusy    *atomic.Int32                                // optional counter incremented during foreground chat streams
-	Search            Searcher                                     // nil: the search route answers that it is not available
-	Knowledge         *knowledge.Syncer                            // nil: workspace knowledge graph routes answer unavailable (#638)
-	Agent             *agent.Runner                                // the chat about the notes
-	ChatAgent         *agent.ChatRunner                            // the chats, with the functions for their canvas
-	WebSearch         *websearch.Service                           // nil: web search routes answer unavailable (#106)
-	Control           *enginectl.Controller                        // nil: the app cannot start or stop the engine
-	Models            *modelctl.Controller                         // nil: the app cannot install models
-	AgentDaemon       *agentd.Client                               // nil: tona-agent daemon status unavailable
-	NotifyPolicy      *notify.Policy                               // nil: in-app notification pause/quiet-hours fallback unavailable
-	Notifier          notify.Notifier                              // nil: native OS desktop notifications skipped (tests/headless)
-	Backup            *backup.Scheduler                            // nil: workspace backup routes answer unavailable (#680)
-	WithClosedStores  func(fn func() error) (func(*Config), error) // optional: close/reopen workspace stores around live restore (#680)
-	Web               fs.FS                                        // the UI files, index.html at the root
-	Version           string                                       // optional app version for /api/update-status and /api/licenses
-	StatePath         string                                       // optional override for ~/.local/share/tona/state.json
-	SettingsPath      string                                       // optional path for persisted UI settings (locale, onboarded)
-	I18n              *i18n.Catalog                                // optional localization catalog (defaults to embedded app/locales)
-	LicensePath       string                                       // optional override for tona-LICENSES.txt
-	AllowedHosts      []string                                     // optional LAN IPs or hostnames allowed on Port in addition to loopback
-	PublicURL         string                                       // optional reverse-proxy origin (e.g. https://tona.tailnet.ts.net)
-	LANEnabled        bool                                         // true when listening beyond loopback (--lan or non-loopback --host)
-	TLS               bool                                         // true when serving native HTTPS (--tls-cert/--tls-key)
-	BaseURL           string                                       // canonical base URL for QR pairing links
-	PairTokens        *PairStore                                   // optional shared pairing token store (created if nil)
-	Devices           *devices.Store                               // optional persistent paired device store (devices.db, #710)
+	Sources           *sources.Store                                               // nil: sources routes answer unavailable
+	Canvas            *canvas.Store                                                // nil: canvas routes answer unavailable
+	Documents         *documents.Store                                             // nil: documents routes answer unavailable
+	Parser            documents.Parser                                             // nil: documents use plain-text fallback
+	PDFRenderer       parseclient.PDFRenderer                                      // nil: falls back to Parser if it implements PDFRenderer
+	Schedule          *schedule.Store                                              // nil: scheduled routes answer unavailable
+	Clock             *schedule.Clock                                              // nil: no startup catch-up summary
+	ScheduleApprovals *schedule.Approvals                                          // nil: schedule approval routes answer not found (#292)
+	JobExecutor       *schedule.Executor                                           // nil: on-demand scheduled job runs unavailable (#292)
+	Todos             *todos.Store                                                 // nil: todos routes answer unavailable (#637)
+	BatchJobs         *batchjobs.Store                                             // nil: folder batch job routes answer unavailable (#61)
+	BatchProcessor    *batchjobs.Processor                                         // nil: constructed from Engine + Parser
+	BatchRunner       *batchjobs.Runner                                            // nil: batch jobs stay queued until a runner is wired
+	ForegroundBusy    *atomic.Int32                                                // optional counter incremented during foreground chat streams
+	Search            Searcher                                                     // nil: the search route answers that it is not available
+	Knowledge         *knowledge.Syncer                                            // nil: workspace knowledge graph routes answer unavailable (#638)
+	Agent             *agent.Runner                                                // the chat about the notes
+	ChatAgent         *agent.ChatRunner                                            // the chats, with the functions for their canvas
+	WebSearch         *websearch.Service                                           // nil: web search routes answer unavailable (#106)
+	Control           *enginectl.Controller                                        // nil: the app cannot start or stop the engine
+	Models            *modelctl.Controller                                         // nil: the app cannot install models
+	AgentDaemon       *agentd.Client                                               // nil: tona-agent daemon status unavailable
+	NotifyPolicy      *notify.Policy                                               // nil: in-app notification pause/quiet-hours fallback unavailable
+	Notifier          notify.Notifier                                              // nil: native OS desktop notifications skipped (tests/headless)
+	Backup            *backup.Scheduler                                            // nil: workspace backup routes answer unavailable (#680)
+	WithClosedStores  func(fn func() (func() error, error)) (func(*Config), error) // optional: close/reopen workspace stores around live restore (#680)
+	Web               fs.FS                                                        // the UI files, index.html at the root
+	Version           string                                                       // optional app version for /api/update-status and /api/licenses
+	StatePath         string                                                       // optional override for ~/.local/share/tona/state.json
+	SettingsPath      string                                                       // optional path for persisted UI settings (locale, onboarded)
+	I18n              *i18n.Catalog                                                // optional localization catalog (defaults to embedded app/locales)
+	LicensePath       string                                                       // optional override for tona-LICENSES.txt
+	AllowedHosts      []string                                                     // optional LAN IPs or hostnames allowed on Port in addition to loopback
+	PublicURL         string                                                       // optional reverse-proxy origin (e.g. https://tona.tailnet.ts.net)
+	LANEnabled        bool                                                         // true when listening beyond loopback (--lan or non-loopback --host)
+	TLS               bool                                                         // true when serving native HTTPS (--tls-cert/--tls-key)
+	BaseURL           string                                                       // canonical base URL for QR pairing links
+	PairTokens        *PairStore                                                   // optional shared pairing token store (created if nil)
+	Devices           *devices.Store                                               // optional persistent paired device store (devices.db, #710)
 }
 
 // New returns the handler with every check in front of every route.
@@ -107,6 +107,7 @@ func New(cfg Config) http.Handler {
 		sessions: newSessions(cfg.Token, cfg.Port, secure, cfg.PairTokens, cfg.Devices),
 		catalog:  cat,
 		settings: newSettingsStore(cfg.SettingsPath, cat),
+		sync:     newSyncState(),
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/session", s.loginSession)
@@ -195,24 +196,84 @@ func static(web fs.FS) http.Handler {
 }
 
 type api struct {
-	cfg      Config
-	sessions *sessions
-	storeMu  sync.RWMutex
-	catalog  *i18n.Catalog
-	settings *settingsStore
+	cfg           Config
+	sessions      *sessions
+	storeMu       sync.RWMutex
+	streamMu      sync.Mutex
+	activeStreams int
+	restoring     bool
+	catalog       *i18n.Catalog
+	settings      *settingsStore
+	sync          *syncState
 }
 
 // withStoreLock serializes live workspace restore (exclusive Lock) against all other requests (shared RLock).
+// Long-running SSE/LLM requests are tracked separately so restore returns 409 Conflict instead of blocking
+// all subsequent requests behind storeMu.Lock().
 func (s *api) withStoreLock(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost && (r.URL.Path == "/api/backup/restore" || r.URL.Path == "/api/backup/remote/restore") {
 			next.ServeHTTP(w, r)
 			return
 		}
+		if isStreamingRequest(r) {
+			if !s.enterStream() {
+				writeError(w, http.StatusConflict, "restore_in_progress", "A workspace restore is in progress. Try again in a moment.")
+				return
+			}
+			defer s.leaveStream()
+		}
 		s.storeMu.RLock()
 		defer s.storeMu.RUnlock()
 		next.ServeHTTP(w, r)
 	})
+}
+
+func isStreamingRequest(r *http.Request) bool {
+	if r.Method != http.MethodPost {
+		return false
+	}
+	p := r.URL.Path
+	switch p {
+	case "/api/notes/chat", "/api/todos/ask", "/api/knowledge/ask", "/api/documents/query", "/api/documents/reorganize/propose":
+		return true
+	}
+	if strings.HasPrefix(p, "/api/chats/") && (strings.HasSuffix(p, "/messages") || strings.HasSuffix(p, "/compact")) {
+		return true
+	}
+	return strings.HasPrefix(p, "/api/todos/") && strings.HasSuffix(p, "/ask")
+}
+
+func (s *api) enterStream() bool {
+	s.streamMu.Lock()
+	defer s.streamMu.Unlock()
+	if s.restoring {
+		return false
+	}
+	s.activeStreams++
+	return true
+}
+
+func (s *api) leaveStream() {
+	s.streamMu.Lock()
+	s.activeStreams--
+	s.streamMu.Unlock()
+}
+
+func (s *api) beginRestore() bool {
+	s.streamMu.Lock()
+	defer s.streamMu.Unlock()
+	if s.restoring || s.activeStreams > 0 {
+		return false
+	}
+	s.restoring = true
+	return true
+}
+
+func (s *api) endRestore() {
+	s.streamMu.Lock()
+	s.restoring = false
+	s.streamMu.Unlock()
 }
 
 // readJSON decodes a JSON body of at most maxBody bytes, sent as application/json (which a cross-origin form cannot

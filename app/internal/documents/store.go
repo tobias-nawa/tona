@@ -165,6 +165,7 @@ type Store struct {
 	rootFS          *os.Root
 	db              *sql.DB
 	gen             atomic.Uint64
+	renders         pdfRenderPool
 	Extractor       Extractor        // optional LLM field extractor (#278); falls back to heuristics when nil
 	QueryPlanner    QueryPlanner     // optional LLM QueryPlan generator (#281); falls back to InferQueryPlan when nil
 	Reorganizer     Reorganizer      // optional LLM full-tree folder reorganizer (#656); falls back to deterministic planner
@@ -212,7 +213,7 @@ func Open(root string) (*Store, error) {
 		return nil, err
 	}
 	_ = f.Close()
-	db, err := sql.Open("sqlite", dbPath+"?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)")
+	db, err := sql.Open("sqlite", buildSQLiteDSN(dbPath))
 	if err != nil {
 		_ = rootFS.Close()
 		return nil, err
@@ -434,6 +435,9 @@ func (s *Store) deleteLocked(id string) error {
 	s.purgeVersionArchive(id)
 	s.PurgeThumbCache(id)
 	s.gen.Add(1)
+	if rem, ok := s.DeadlinesSink.(DeadlineRemover); ok {
+		_ = rem.RemoveDocumentDeadline(id)
+	}
 	if s.Index != nil {
 		return s.Index.RemoveDocument(id)
 	}
