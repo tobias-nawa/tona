@@ -7,6 +7,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"net/url"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -338,4 +341,16 @@ func (s *Store) syncDeadlineReminder(d Document) {
 		details = d.DeadlineCalc
 	}
 	_ = s.DeadlinesSink.SyncDocumentDeadline(d.ID, strings.TrimSpace(title), details, due.Add(9*time.Hour))
+}
+
+func buildSQLiteDSN(dbPath string) string {
+	p := filepath.ToSlash(dbPath)
+	if runtime.GOOS == "windows" && len(p) >= 2 && p[1] == ':' {
+		p = "/" + p
+	}
+	q := url.Values{}
+	for _, pragma := range []string{"journal_mode(WAL)", "synchronous(NORMAL)", "busy_timeout(5000)", "foreign_keys(ON)"} {
+		q.Add("_pragma", pragma)
+	}
+	return (&url.URL{Scheme: "file", Path: p, RawQuery: q.Encode()}).String()
 }

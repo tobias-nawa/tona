@@ -103,9 +103,19 @@ func (s *Store) upsertRowLocked(t Todo, dismissed bool) error {
 	return err
 }
 
+type sqlExecer interface {
+	Query(query string, args ...any) (*sql.Rows, error)
+	QueryRow(query string, args ...any) *sql.Row
+	Exec(query string, args ...any) (sql.Result, error)
+}
+
 func (s *Store) readSyncCursorLocked() (int64, error) {
+	return readSyncCursorExec(s.db)
+}
+
+func readSyncCursorExec(q sqlExecer) (int64, error) {
 	var raw string
-	err := s.db.QueryRow(`SELECT value FROM sync_meta WHERE key = 'seq'`).Scan(&raw)
+	err := q.QueryRow(`SELECT value FROM sync_meta WHERE key = 'seq'`).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
 	}
@@ -120,12 +130,16 @@ func (s *Store) readSyncCursorLocked() (int64, error) {
 }
 
 func (s *Store) nextSyncRevLocked() (int64, error) {
-	cur, err := s.readSyncCursorLocked()
+	return nextSyncRevExec(s.db)
+}
+
+func nextSyncRevExec(q sqlExecer) (int64, error) {
+	cur, err := readSyncCursorExec(q)
 	if err != nil {
 		return 0, err
 	}
 	next := cur + 1
-	_, err = s.db.Exec(
+	_, err = q.Exec(
 		`INSERT INTO sync_meta (key, value) VALUES ('seq', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
 		strconv.FormatInt(next, 10),
 	)

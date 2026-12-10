@@ -3,7 +3,10 @@
 // Package doc holds what tona-parse writes: the result, its limits and the budget that enforces them.
 package doc
 
-import "errors"
+import (
+	"errors"
+	"strings"
+)
 
 // Limits of one run. They are small on purpose: a document that needs more is cut and says so.
 const (
@@ -141,5 +144,5 @@ func Clip(s string) (string, bool) {
 	for cut > 0 && s[cut]&0xC0 == 0x80 {
 		cut--
 	}
-	return s[:cut], true
+	return strings.Clone(s[:cut]), true
 }

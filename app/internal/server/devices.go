@@ -120,7 +120,12 @@ func (s *api) authDeviceToken(w http.ResponseWriter, rawToken string) {
 		writeError(w, http.StatusUnauthorized, "bad_token", "This device has been revoked or is no longer recognized.")
 		return
 	}
-	if !s.sessions.issueSession(w, dev.ID) {
+	issued, active := s.sessions.issueDeviceSession(w, dev.ID)
+	if !active {
+		writeError(w, http.StatusUnauthorized, "bad_token", "This device has been revoked or is no longer recognized.")
+		return
+	}
+	if !issued {
 		writeError(w, http.StatusInternalServerError, "session_failed", "Could not start a session.")
 		return
 	}
@@ -156,7 +161,12 @@ func (s *api) finishPairRedeem(w http.ResponseWriter, r *http.Request, body auth
 		writeError(w, http.StatusInternalServerError, "device_error", "Could not save paired device.")
 		return
 	}
-	if !s.sessions.issueSession(w, dev.ID) {
+	issued, active := s.sessions.issueDeviceSession(w, dev.ID)
+	if !active {
+		writeError(w, http.StatusUnauthorized, "bad_token", "This device has been revoked or is no longer recognized.")
+		return
+	}
+	if !issued {
 		writeError(w, http.StatusInternalServerError, "session_failed", "Could not start a session.")
 		return
 	}
@@ -250,12 +260,11 @@ func (s *api) revokeDevice(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", "Invalid device ID.")
 		return
 	}
-	devStore := s.sessions.deviceStore()
-	if devStore == nil {
+	if s.sessions.deviceStore() == nil {
 		writeError(w, http.StatusServiceUnavailable, "unavailable", "Paired device storage is not available.")
 		return
 	}
-	found, err := devStore.Revoke(id)
+	found, evicted, err := s.sessions.revokeDeviceWithStore(id)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "device_error", "Could not revoke paired device.")
 		return
@@ -264,7 +273,6 @@ func (s *api) revokeDevice(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "Paired device not found.")
 		return
 	}
-	evicted := s.sessions.revokeDevice(id)
 	if currentDeviceID(r.Context()) == id {
 		s.sessions.clearCookie(w)
 	}

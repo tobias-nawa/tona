@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -21,8 +22,13 @@ import (
 )
 
 const (
-	defaultRemoteTimeout = 2 * time.Minute
-	maxHTTPRedirects     = 5
+	defaultRemoteTimeout        = 2 * time.Minute
+	remoteDialTimeout           = 30 * time.Second
+	remoteTLSHandshakeTimeout   = 15 * time.Second
+	remoteResponseHeaderTimeout = 60 * time.Second
+	remoteIdleConnTimeout       = 90 * time.Second
+	remoteAbortTimeout          = 15 * time.Second
+	maxHTTPRedirects            = 5
 )
 
 // RemoteTarget abstracts remote backup storage backends (S3, WebDAV, SFTP).
@@ -134,14 +140,18 @@ func NormalizeRemotePrefix(prefix string) (string, error) {
 }
 
 // NewRemoteHTTPClient creates an HTTP client that strips auth headers on cross-host redirects and blocks HTTPS downgrades.
+// Pass timeout <= 0 for streaming uploads/downloads so transport dial, TLS, header, and idle timeouts apply without
+// aborting large transfers after a fixed whole-body cap.
 func NewRemoteHTTPClient(timeout time.Duration) *http.Client {
-	if timeout <= 0 {
-		timeout = defaultRemoteTimeout
-	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
+	dialer := &net.Dialer{Timeout: remoteDialTimeout, KeepAlive: 30 * time.Second}
+	transport.DialContext = dialer.DialContext
+	transport.TLSHandshakeTimeout = remoteTLSHandshakeTimeout
+	transport.ResponseHeaderTimeout = remoteResponseHeaderTimeout
+	transport.IdleConnTimeout = remoteIdleConnTimeout
 	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
 	return &http.Client{
-		Timeout:   timeout,
+		Timeout:   max(timeout, 0),
 		Transport: transport,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= maxHTTPRedirects {
@@ -200,10 +210,16 @@ func PruneRemote(ctx context.Context, target RemoteTarget, keepCount int) (int, 
 
 // DownloadRemoteToTemp fetches filename from target into a private 0700 temp directory capped at MaxEncryptedBytes.
 func DownloadRemoteToTemp(ctx context.Context, target RemoteTarget, filename string) (string, func(), error) {
+	return DownloadRemoteToDir(ctx, target, filename, "")
+}
+
+// DownloadRemoteToDir fetches filename from target into a private 0700 staging directory under parentDir
+// (falling back to os.TempDir() only when parentDir is empty or unwritable), capped at MaxEncryptedBytes.
+func DownloadRemoteToDir(ctx context.Context, target RemoteTarget, filename, parentDir string) (string, func(), error) {
 	if err := ValidateRemoteFilename(filename); err != nil {
 		return "", nil, err
 	}
-	tmpDir, err := makePrivateTempDir("", "tona-remote-dl-*")
+	tmpDir, err := MakeStagingDir(parentDir, ".tona-remote-dl-*")
 	if err != nil {
 		return "", nil, fmt.Errorf("create remote download temp dir: %w", err)
 	}

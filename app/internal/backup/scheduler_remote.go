@@ -85,7 +85,7 @@ func (s *Scheduler) runRemoteLocked(ctx context.Context, cfg Config, now time.Ti
 }
 
 func (s *Scheduler) createAndUploadRemote(ctx context.Context, target RemoteTarget, passphrase string, now time.Time) (*CreateResult, error) {
-	stageDir, err := makePrivateTempDir("", "tona-remote-up-*")
+	stageDir, err := MakeStagingDir(persistentSiblingDir(s.dataDir), ".tona-remote-up-*")
 	if err != nil {
 		return nil, fmt.Errorf("create remote staging directory: %w", err)
 	}

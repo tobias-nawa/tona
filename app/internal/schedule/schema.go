@@ -21,7 +21,7 @@ import (
 	_ "modernc.org/sqlite" // registers the sqlite driver
 )
 
-const schemaVersion = 2
+const schemaVersion = 3
 
 // Limits for user-supplied fields and daily safety caps (#287, #292).
 const (
@@ -142,6 +142,8 @@ CREATE TABLE IF NOT EXISTS jobs (
   model TEXT NOT NULL DEFAULT '',
   permissions_json TEXT NOT NULL DEFAULT '{}',
   expected_duration_sec INTEGER NOT NULL DEFAULT 0,
+  claimed_by TEXT NOT NULL DEFAULT '',
+  claimed_until TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -212,6 +214,16 @@ func schemaSteps() []migrate.Step {
 				}
 				_, err := tx.Exec(scheduleRunsDDL)
 				return err
+			},
+		},
+		{
+			Version: 3,
+			Name:    "job_execution_lease",
+			Up: func(tx *sql.Tx) error {
+				return migrate.EnsureColumns(tx, "jobs", [][2]string{
+					{"claimed_by", "TEXT NOT NULL DEFAULT ''"},
+					{"claimed_until", "TEXT NOT NULL DEFAULT ''"},
+				})
 			},
 		},
 	}

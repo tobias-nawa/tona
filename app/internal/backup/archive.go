@@ -50,7 +50,7 @@ func Create(opts CreateOptions) (*CreateResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	stageDir, err := makePrivateTempDir("", "tona-backup-*")
+	stageDir, err := MakeStagingDir(filepath.Dir(finalPath), ".tona-backup-stage-*")
 	if err != nil {
 		return nil, fmt.Errorf("create staging directory: %w", err)
 	}
@@ -60,13 +60,8 @@ func Create(opts CreateOptions) (*CreateResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	stagedZip := filepath.Join(stageDir, "payload.zip")
 	createdAt := now.Format(time.RFC3339)
-	fileCount, err := writeBackupZip(stagedZip, items, createdAt, opts.AppVersion)
-	if err != nil {
-		return nil, err
-	}
-	size, err := finalizeArchive(stagedZip, finalPath, opts.Passphrase)
+	fileCount, size, err := writeFinalArchive(finalPath, items, createdAt, opts.AppVersion, opts.Passphrase)
 	if err != nil {
 		return nil, err
 	}
@@ -203,12 +198,48 @@ func shouldSkipFile(relPosix, name string) bool {
 	return false
 }
 
-func writeBackupZip(zipPath string, items []sourceItem, createdAt, appVersion string) (int, error) {
-	f, err := os.OpenFile(zipPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
-	if err != nil {
-		return 0, fmt.Errorf("create staged zip: %w", err)
-	}
-	zw := zip.NewWriter(f)
+type countingWriter struct {
+	w io.Writer
+	n int64
+}
+
+func (cw *countingWriter) Write(p []byte) (int, error) {
+	n, err := cw.w.Write(p)
+	cw.n += int64(n)
+	return n, err
+}
+
+func writeFinalArchive(finalPath string, items []sourceItem, createdAt, appVersion, passphrase string) (int, int64, error) {
+	var fileCount int
+	size, err := streamToAtomicFile(finalPath, func(w io.Writer) (int64, error) {
+		if passphrase != "" {
+			ew, err := newChunkedEncryptWriter(w, passphrase, StreamChunkSize)
+			if err != nil {
+				return 0, err
+			}
+			nFiles, err := writeBackupZipTo(ew, items, createdAt, appVersion)
+			if err != nil {
+				return 0, err
+			}
+			if err := ew.Close(); err != nil {
+				return 0, err
+			}
+			fileCount = nFiles
+			return ew.totalWritten, nil
+		}
+		cw := &countingWriter{w: w}
+		nFiles, err := writeBackupZipTo(cw, items, createdAt, appVersion)
+		if err != nil {
+			return 0, err
+		}
+		fileCount = nFiles
+		return cw.n, nil
+	})
+	return fileCount, size, err
+}
+
+func writeBackupZipTo(w io.Writer, items []sourceItem, createdAt, appVersion string) (int, error) {
+	zw := zip.NewWriter(w)
 	manifest := Manifest{
 		Version:    FormatVersion,
 		CreatedAt:  createdAt,
@@ -219,22 +250,16 @@ func writeBackupZip(zipPath string, items []sourceItem, createdAt, appVersion st
 		entry, err := addFileToZip(zw, item)
 		if err != nil {
 			_ = zw.Close()
-			_ = f.Close()
 			return 0, err
 		}
 		manifest.Files = append(manifest.Files, entry)
 	}
 	if err := writeManifestToZip(zw, manifest); err != nil {
 		_ = zw.Close()
-		_ = f.Close()
 		return 0, err
 	}
 	if err := zw.Close(); err != nil {
-		_ = f.Close()
 		return 0, fmt.Errorf("close zip archive: %w", err)
-	}
-	if err := f.Close(); err != nil {
-		return 0, fmt.Errorf("flush zip archive: %w", err)
 	}
 	return len(manifest.Files), nil
 }
@@ -286,11 +311,27 @@ func writeManifestToZip(zw *zip.Writer, m Manifest) error {
 	return err
 }
 
-func finalizeArchive(stagedZip, finalPath, passphrase string) (int64, error) {
-	if passphrase != "" {
-		return encryptZipFile(stagedZip, finalPath, passphrase)
+// MakeStagingDir creates a private 0700 temporary staging directory inside preferredParent
+// (keeping large backup/verify/download payloads off small /tmp tmpfs mounts), falling back
+// to os.TempDir() only when preferredParent is empty or unwritable.
+func MakeStagingDir(preferredParent, pattern string) (string, error) {
+	if p := strings.TrimSpace(preferredParent); p != "" {
+		if dir, err := makePrivateTempDir(p, pattern); err == nil {
+			return dir, nil
+		}
 	}
-	return atomicCopyFile(stagedZip, finalPath, 0o600)
+	return makePrivateTempDir("", pattern)
+}
+
+func persistentSiblingDir(path string) string {
+	if strings.TrimSpace(path) == "" {
+		return ""
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return ""
+	}
+	return filepath.Dir(abs)
 }
 
 func makePrivateTempDir(parent, pattern string) (string, error) {
@@ -345,50 +386,4 @@ func atomicWriteBytes(path string, data []byte, perm os.FileMode) error {
 	}
 	ok = true
 	return nil
-}
-
-func atomicCopyFile(srcPath, dstPath string, perm os.FileMode) (int64, error) {
-	src, err := os.Open(srcPath)
-	if err != nil {
-		return 0, err
-	}
-	defer src.Close()
-	dir := filepath.Dir(dstPath)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return 0, err
-	}
-	tmp, err := os.CreateTemp(dir, ".tona-tmp-*")
-	if err != nil {
-		return 0, err
-	}
-	tmpName := tmp.Name()
-	ok := false
-	defer func() {
-		if !ok {
-			_ = os.Remove(tmpName)
-		}
-	}()
-	if runtime.GOOS != "windows" {
-		if err := tmp.Chmod(perm); err != nil {
-			_ = tmp.Close()
-			return 0, err
-		}
-	}
-	n, err := io.Copy(tmp, src)
-	if err != nil {
-		_ = tmp.Close()
-		return 0, err
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return 0, err
-	}
-	if err := tmp.Close(); err != nil {
-		return 0, err
-	}
-	if err := os.Rename(tmpName, dstPath); err != nil {
-		return 0, err
-	}
-	ok = true
-	return n, nil
 }

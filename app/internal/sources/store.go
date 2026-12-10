@@ -336,8 +336,8 @@ type Filter struct {
 // List returns the sources that match, newest first.
 func (s *Store) List(f Filter) ([]Source, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	all, err := s.all()
+	s.mu.Unlock()
 	if err != nil {
 		return nil, err
 	}
@@ -419,8 +419,8 @@ func (s *Store) RecordUse(id string, u Use) error {
 	if err != nil {
 		return err
 	}
-	if len(u.Title) > maxName {
-		u.Title = string([]rune(u.Title)[:maxName])
+	if r := []rune(u.Title); len(r) > maxName {
+		u.Title = string(r[:maxName])
 	}
 	found := false
 	for _, have := range src.UsedIn {

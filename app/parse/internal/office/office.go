@@ -132,7 +132,7 @@ func (c *odpCollector) step(tok xml.Token) bool {
 		}
 	case xml.CharData:
 		if c.inText {
-			c.cur.Write(v)
+			writeBoundedBuilder(&c.cur, v, doc.MaxCellBytes)
 		}
 	case xml.EndElement:
 		return c.onEnd(v.Name.Local)
@@ -193,7 +193,7 @@ func collectXMLText(data []byte, blockTag, textTag string) (string, error) {
 			}
 		case xml.CharData:
 			if inText {
-				cur.Write(v)
+				writeBoundedBuilder(&cur, v, doc.MaxCellBytes)
 			}
 		case xml.EndElement:
 			if v.Name.Local == textTag {
@@ -231,7 +231,7 @@ func collectODFText(data []byte) (string, error) {
 			}
 		case xml.CharData:
 			if inText {
-				cur.Write(v)
+				writeBoundedBuilder(&cur, v, doc.MaxCellBytes)
 			}
 		case xml.EndElement:
 			if v.Name.Local == "p" || v.Name.Local == "h" {
@@ -329,6 +329,17 @@ func singlePageResult(kind, text string) *doc.Result {
 		text = text[len(chunk):]
 	}
 	return res
+}
+
+func writeBoundedBuilder(sb *strings.Builder, data []byte, limit int) {
+	rem := limit - sb.Len()
+	if rem <= 0 {
+		return
+	}
+	if len(data) > rem {
+		data = data[:rem]
+	}
+	sb.Write(data)
 }
 
 func clipUTF8(s string, maxBytes int) string {

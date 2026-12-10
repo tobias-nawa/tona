@@ -3,6 +3,7 @@
 package schedule
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -51,16 +52,22 @@ func (s *Store) CountAgentRunsOnDay(day time.Time) (int, error) {
 	return s.countRunsOnDayLocked(day)
 }
 
-func (s *Store) countRunsOnDayLocked(day time.Time) (int, error) {
+func countRunsOnDayExec(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, day time.Time) (int, error) {
 	u := day.UTC()
 	start := time.Date(u.Year(), u.Month(), u.Day(), 0, 0, 0, 0, time.UTC)
 	end := start.AddDate(0, 0, 1)
 	var n int
-	err := s.db.QueryRow(
+	err := q.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM schedule_runs WHERE started_at >= ? AND started_at < ? AND status NOT IN ('skipped', 'capped')`,
 		fmtTime(start), fmtTime(end),
 	).Scan(&n)
 	return n, err
+}
+
+func (s *Store) countRunsOnDayLocked(day time.Time) (int, error) {
+	return countRunsOnDayExec(context.Background(), s.db, day)
 }
 
 // CanRunAgentJob reports whether another agent job may execute on `now`'s UTC day under the 20/day cap.
@@ -72,7 +79,8 @@ func (s *Store) CanRunAgentJob(now time.Time) (bool, int, error) {
 	return used < MaxAgentRunsPerDay, used, nil
 }
 
-// RecordRunHistory inserts a schedule_runs row, updates the parent job's latest run summary, and advances recurrence.
+// RecordRunHistory inserts a schedule_runs row, updates the parent job's latest run summary,
+// clears any active execution lease, and advances recurrence atomically in one SQLite transaction.
 func (s *Store) RecordRunHistory(jobID string, res RunResult) (Job, RunRecord, error) {
 	if !idPattern.MatchString(jobID) {
 		return Job{}, RunRecord{}, ErrNotFound
@@ -92,51 +100,83 @@ func (s *Store) RecordRunHistory(jobID string, res RunResult) (Job, RunRecord, e
 	status := defaultIfEmpty(res.Status, "ok")
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	j, err := s.getLocked(jobID)
+	var outJob Job
+	var outRec RunRecord
+	err = s.withImmediateTx(func(ctx context.Context, conn *sql.Conn) error {
+		row := conn.QueryRowContext(ctx, `SELECT `+selectCols+` FROM jobs WHERE id = ?`, jobID)
+		j, err := scanJob(row)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if j.Kind == KindAgent && status != "skipped" && status != "capped" {
+			used, err := countRunsOnDayExec(ctx, conn, started)
+			if err != nil {
+				return err
+			}
+			if used >= MaxAgentRunsPerDay {
+				return ErrDailyCap
+			}
+		}
+		rec := RunRecord{
+			RunID:            runID,
+			JobID:            jobID,
+			StartedAt:        started,
+			FinishedAt:       finished,
+			Model:            defaultIfEmpty(res.Model, j.Model),
+			DurationMS:       max(0, res.DurationMS),
+			Status:           status,
+			Summary:          strings.TrimSpace(res.Summary),
+			ResultRef:        strings.TrimSpace(res.ResultRef),
+			TaskID:           strings.TrimSpace(res.TaskID),
+			UndoSnapshotJSON: strings.TrimSpace(res.UndoSnapshotJSON),
+		}
+		rec.CanUndo = rec.hasUndoData()
+		if err := insertRunExec(ctx, conn, rec); err != nil {
+			return err
+		}
+		j.LastRunAt = finished
+		j.LastRunSummary = rec.Summary
+		j.LastRunDurationMS = rec.DurationMS
+		j.LastRunResultRef = rec.ResultRef
+		j.LastRunStatus = rec.Status
+		advanceOrComplete(&j, finished)
+		j.UpdatedAt = s.now()
+		if err := saveJobClearLeaseExec(ctx, conn, j); err != nil {
+			return err
+		}
+		outJob, outRec = j, rec
+		return nil
+	})
 	if err != nil {
 		return Job{}, RunRecord{}, err
 	}
-	if j.Kind == KindAgent && status != "skipped" && status != "capped" {
-		if used, err := s.countRunsOnDayLocked(started); err != nil {
-			return Job{}, RunRecord{}, err
-		} else if used >= MaxAgentRunsPerDay {
-			return Job{}, RunRecord{}, ErrDailyCap
-		}
-	}
-	rec := RunRecord{
-		RunID:            runID,
-		JobID:            jobID,
-		StartedAt:        started,
-		FinishedAt:       finished,
-		Model:            defaultIfEmpty(res.Model, j.Model),
-		DurationMS:       max(0, res.DurationMS),
-		Status:           status,
-		Summary:          strings.TrimSpace(res.Summary),
-		ResultRef:        strings.TrimSpace(res.ResultRef),
-		TaskID:           strings.TrimSpace(res.TaskID),
-		UndoSnapshotJSON: strings.TrimSpace(res.UndoSnapshotJSON),
-	}
-	rec.CanUndo = rec.hasUndoData()
-	if err := s.insertRunLocked(rec); err != nil {
-		return Job{}, RunRecord{}, err
-	}
-	j.LastRunAt = finished
-	j.LastRunSummary = rec.Summary
-	j.LastRunDurationMS = rec.DurationMS
-	j.LastRunResultRef = rec.ResultRef
-	j.LastRunStatus = rec.Status
-	advanceOrComplete(&j, finished)
-	j.UpdatedAt = s.now()
-	if err := s.saveLocked(j); err != nil {
-		return Job{}, RunRecord{}, err
-	}
-	return j, rec, nil
+	return outJob, outRec, nil
 }
 
-func (s *Store) insertRunLocked(r RunRecord) error {
-	_, err := s.db.Exec(`INSERT INTO schedule_runs (`+runSelectCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+func insertRunExec(ctx context.Context, conn *sql.Conn, r RunRecord) error {
+	_, err := conn.ExecContext(ctx, `INSERT INTO schedule_runs (`+runSelectCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
 		r.RunID, r.JobID, fmtTime(r.StartedAt), fmtTime(r.FinishedAt), r.Model, r.DurationMS,
 		r.Status, r.Summary, r.ResultRef, r.TaskID, r.UndoSnapshotJSON, fmtTime(r.UndoneAt))
+	return err
+}
+
+func saveJobClearLeaseExec(ctx context.Context, conn *sql.Conn, j Job) error {
+	_, err := conn.ExecContext(ctx, `UPDATE jobs SET
+		title=?, details=?, kind=?, creator=?, rrule=?, tz=?, dtstart=?, due_at=?, missed_policy=?,
+		paused=?, done=?, snoozed_until=?, last_run_at=?, last_run_summary=?, last_run_duration_ms=?,
+		last_run_result_ref=?, last_run_status=?, source_ref=?, prompt=?, model=?, permissions_json=?,
+		expected_duration_sec=?, claimed_by='', claimed_until='', updated_at=?
+		WHERE id=?`,
+		j.Title, j.Details, j.Kind, j.Creator, j.RRule, j.TZ,
+		fmtTime(j.DTStart), fmtTime(j.DueAt), j.MissedPolicy,
+		boolInt(j.Paused), boolInt(j.Done), fmtTime(j.SnoozedUntil),
+		fmtTime(j.LastRunAt), j.LastRunSummary, j.LastRunDurationMS,
+		j.LastRunResultRef, j.LastRunStatus, j.SourceRef,
+		j.Prompt, j.Model, marshalPermissions(j.Permissions), j.ExpectedDurationSec,
+		fmtTime(j.UpdatedAt), j.ID)
 	return err
 }
 

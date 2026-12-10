@@ -23,18 +23,9 @@ func (s *Store) List(view, listName string) (ListResponse, error) {
 	return ListResponse{Todos: filtered, Counts: counts, Lists: lists}, nil
 }
 
-// Get returns one shared todo by ID (manual, note-backed, or document-deadline).
+// Get returns one shared todo by ID (manual, note-backed, or document-deadline) using direct prefix dispatch.
 func (s *Store) Get(id string) (Todo, error) {
-	all, _, err := s.collectAllShared()
-	if err != nil {
-		return Todo{}, err
-	}
-	for _, t := range all {
-		if t.ID == id {
-			return t, nil
-		}
-	}
-	return Todo{}, ErrNotFound
+	return s.getByID(id)
 }
 
 // Create inserts a manual or AI-captured todo, parsing quick-add syntax when Raw is given.
@@ -189,6 +180,10 @@ func (s *Store) Update(id string, in UpdateInput) (Todo, error) {
 	if err != nil {
 		return Todo{}, err
 	}
+	return s.updateLoaded(cur, in)
+}
+
+func (s *Store) updateLoaded(cur Todo, in UpdateInput) (Todo, error) {
 	s.mu.Lock()
 	ns := s.notes
 	now := s.now()
@@ -237,7 +232,7 @@ func (s *Store) Toggle(id string) (Todo, error) {
 		return Todo{}, err
 	}
 	next := !cur.Done
-	return s.Update(id, UpdateInput{Done: &next})
+	return s.updateLoaded(cur, UpdateInput{Done: &next})
 }
 
 // Delete soft-deletes a manual/AI todo with a sync tombstone or dismisses a virtual note/document todo.

@@ -65,7 +65,7 @@ func Parse(data []byte, deadline time.Time) (*doc.Result, error) {
 	count := int(C.tona_pdf_pages(h))
 	res := &doc.Result{Kind: "pdf", PageCount: count}
 	budget := &doc.Budget{}
-	xobjs := ExtractXObjectImages(data)
+	xobjCache := &lazyXObjects{data: data, hasImage: HasImageXObject(data)}
 	for i := 0; i < count; i++ {
 		if time.Now().After(deadline) {
 			res.Truncated = true
@@ -86,7 +86,7 @@ func Parse(data []byte, deadline time.Time) (*doc.Result, error) {
 			res.Truncated = true
 		}
 		page := doc.Page{N: i + 1, Text: text, Width: w, Height: ht, Words: words}
-		attachScannedImage(h, i, &page, xobjs, budget, res)
+		attachScannedImage(h, i, &page, xobjCache, budget, res)
 		res.Pages = append(res.Pages, page)
 	}
 	if count == 0 {
@@ -116,14 +116,34 @@ func pageSize(h *C.struct_tona_pdf, i int) (float64, float64) {
 	return round2(float64(w)), round2(float64(ht))
 }
 
-func attachScannedImage(h *C.struct_tona_pdf, i int, page *doc.Page, xobjs []ExtractedImage, budget *doc.Budget, res *doc.Result) {
-	if !NeedsOCRPage(page.Text, len(xobjs) > 0) {
+type lazyXObjects struct {
+	data     []byte
+	hasImage bool
+	loaded   bool
+	images   []ExtractedImage
+}
+
+func (l *lazyXObjects) at(i int) (ExtractedImage, bool) {
+	if !l.loaded {
+		l.loaded = true
+		if l.hasImage {
+			l.images = ExtractXObjectImages(l.data)
+		}
+	}
+	if i < 0 || i >= len(l.images) {
+		return ExtractedImage{}, false
+	}
+	return l.images[i], true
+}
+
+func attachScannedImage(h *C.struct_tona_pdf, i int, page *doc.Page, xobjs *lazyXObjects, budget *doc.Budget, res *doc.Result) {
+	if !NeedsOCRPage(page.Text, xobjs.hasImage) {
 		return
 	}
 	page.NeedsOCR = true
 	img, ok := renderPageImage(h, i, page.Width, page.Height)
-	if !ok && i < len(xobjs) {
-		img, ok = xobjs[i], true
+	if !ok {
+		img, ok = xobjs.at(i)
 	}
 	if !ok || len(img.Data) == 0 {
 		return

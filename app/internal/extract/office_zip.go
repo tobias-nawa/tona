@@ -32,9 +32,10 @@ var (
 
 // SafeArchive wraps an in-memory ZIP with strict entry, total-byte, ratio, and encryption guards.
 type SafeArchive struct {
-	files     map[string]*zip.File
-	names     []string
-	totalRead int64
+	files       map[string]*zip.File
+	names       []string
+	archiveSize uint64
+	totalRead   int64
 }
 
 type safeArchive = SafeArchive
@@ -64,8 +65,9 @@ func OpenSafeZip(data []byte) (*SafeArchive, error) {
 		return nil, fmt.Errorf("%w: %d entries exceeds limit %d", ErrZipBomb, len(zr.File), maxZipEntries)
 	}
 	a := &SafeArchive{
-		files: make(map[string]*zip.File, len(zr.File)),
-		names: make([]string, 0, len(zr.File)),
+		files:       make(map[string]*zip.File, len(zr.File)),
+		names:       make([]string, 0, len(zr.File)),
+		archiveSize: uint64(len(data)),
 	}
 	const maxDeclaredTotal = maxTotalUncompressed * 4
 	var declaredTotal uint64
@@ -73,7 +75,8 @@ func OpenSafeZip(data []byte) (*SafeArchive, error) {
 		if f.Flags&0x1 != 0 {
 			return nil, ErrPasswordProtected
 		}
-		if f.UncompressedSize64 > zipBombFloor && f.UncompressedSize64 > max(f.CompressedSize64, 1)*zipBombRatio {
+		comp := min(f.CompressedSize64, a.archiveSize)
+		if f.UncompressedSize64 > zipBombFloor && f.UncompressedSize64 > max(comp, 1)*zipBombRatio {
 			return nil, fmt.Errorf("%w: %s inflates too much", ErrZipBomb, f.Name)
 		}
 		if f.UncompressedSize64 > maxDeclaredTotal || declaredTotal > maxDeclaredTotal-f.UncompressedSize64 {
@@ -142,7 +145,8 @@ func (a *SafeArchive) ReadPart(name string) ([]byte, error) {
 			if readBytes > limit {
 				return nil, fmt.Errorf("%w: %s exceeds %d bytes", ErrZipBomb, name, limit)
 			}
-			if readBytes > zipBombFloor && uint64(readBytes) > max(f.CompressedSize64, 1)*zipBombRatio {
+			comp := min(f.CompressedSize64, a.archiveSize)
+			if readBytes > zipBombFloor && uint64(readBytes) > max(comp, 1)*zipBombRatio {
 				return nil, fmt.Errorf("%w: %s actual inflation exceeds safe ratio", ErrZipBomb, name)
 			}
 			buf.Write(chunk[:n])

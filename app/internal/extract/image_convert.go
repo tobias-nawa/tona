@@ -5,6 +5,7 @@ package extract
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"time"
 
@@ -97,6 +99,9 @@ func isSVGTextTag(local string) bool {
 // HEIC/HEIF (or unsupported AVIF variants) via the native OS decoder (Windows WIC) first,
 // then macOS sips or PATH heif-convert when available.
 func extractConvertibleImage(ctx context.Context, ext string, data []byte) (*Result, error) {
+	if err := checkISOBMFFDimensions(data); err != nil {
+		return nil, err
+	}
 	if ext == ".avif" {
 		pngBytes, err := decodeNativeAVIF(data)
 		if err == nil {
@@ -132,7 +137,7 @@ func convertViaExternalTool(
 	ext string,
 	data []byte,
 ) (*Result, error) {
-	inPath, outPath, cleanup, err := stageImageConversionFiles(ext, data)
+	tmpDir, inPath, outPath, cleanup, err := stageImageConversionDir(ext, data)
 	if err != nil {
 		return nil, err
 	}
@@ -144,50 +149,129 @@ func convertViaExternalTool(
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("convert %s via %s failed: %s", ext, tool, strings.TrimSpace(string(out)))
 	}
-	pngBytes, err := readValidatedConvertedPNG(outPath, ext)
+	picked := pickConvertedPNGPath(tmpDir, outPath)
+	pngBytes, err := readValidatedConvertedPNG(picked, ext)
 	if err != nil {
 		return nil, err
 	}
 	return singlePNGOCRResult(pngBytes, ""), nil
 }
 
-func stageImageConversionFiles(ext string, data []byte) (inPath, outPath string, cleanup func(), err error) {
-	inFile, err := os.CreateTemp("", "tona-img-in-*"+ext)
+func stageImageConversionDir(ext string, data []byte) (tmpDir, inPath, outPath string, cleanup func(), err error) {
+	tmpDir, err = os.MkdirTemp("", "tona-img-*")
 	if err != nil {
-		return "", "", nil, err
+		return "", "", "", nil, err
 	}
-	inPath, err = filepath.Abs(inFile.Name())
+	if runtime.GOOS != "windows" {
+		_ = os.Chmod(tmpDir, 0o700)
+	}
+	absDir, err := filepath.Abs(tmpDir)
 	if err != nil {
-		_ = inFile.Close()
-		_ = os.Remove(inFile.Name())
-		return "", "", nil, err
+		_ = os.RemoveAll(tmpDir)
+		return "", "", "", nil, err
 	}
-	if _, err := inFile.Write(data); err != nil {
-		_ = inFile.Close()
-		_ = os.Remove(inPath)
-		return "", "", nil, err
+	inPath = filepath.Join(absDir, "in"+ext)
+	if err := os.WriteFile(inPath, data, 0o600); err != nil {
+		_ = os.RemoveAll(absDir)
+		return "", "", "", nil, err
 	}
-	if err := inFile.Close(); err != nil {
-		_ = os.Remove(inPath)
-		return "", "", nil, err
+	outPath = filepath.Join(absDir, "out.png")
+	cleanup = func() { _ = os.RemoveAll(absDir) }
+	return absDir, inPath, outPath, cleanup, nil
+}
+
+func isNonEmptyRegularFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular() && info.Size() > 0
+}
+
+// pickConvertedPNGPath selects out.png when non-empty, or the first numbered frame (e.g. out-1.png)
+// produced by multi-frame heif-convert runs inside the private staging directory.
+func pickConvertedPNGPath(tmpDir, outPath string) string {
+	for _, cand := range []string{outPath, filepath.Join(tmpDir, "out-1.png")} {
+		if isNonEmptyRegularFile(cand) {
+			return cand
+		}
 	}
-	outFile, err := os.CreateTemp("", "tona-img-out-*.png")
+	entries, err := os.ReadDir(tmpDir)
 	if err != nil {
-		_ = os.Remove(inPath)
-		return "", "", nil, err
+		return outPath
 	}
-	outPath, err = filepath.Abs(outFile.Name())
-	_ = outFile.Close()
-	if err != nil {
-		_ = os.Remove(inPath)
-		_ = os.Remove(outFile.Name())
-		return "", "", nil, err
+	var names []string
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasPrefix(e.Name(), "out-") && strings.HasSuffix(e.Name(), ".png") {
+			names = append(names, e.Name())
+		}
 	}
-	cleanup = func() {
-		_ = os.Remove(inPath)
-		_ = os.Remove(outPath)
+	sort.Strings(names)
+	for _, name := range names {
+		if cand := filepath.Join(tmpDir, name); isNonEmptyRegularFile(cand) {
+			return cand
+		}
 	}
-	return inPath, outPath, cleanup, nil
+	return outPath
+}
+
+// checkISOBMFFDimensions scans ISO BMFF container boxes (meta -> iprp -> ipco -> ispe) in HEIC/HEIF/AVIF
+// inputs and rejects pixel bombs before invoking OS or external decoders.
+func checkISOBMFFDimensions(data []byte) error {
+	budget := 2048
+	return scanISOBMFFBoxes(data, 0, &budget)
+}
+
+func scanISOBMFFBoxes(buf []byte, depth int, budget *int) error {
+	if depth > 8 {
+		return nil
+	}
+	for off := 0; off+8 <= len(buf) && *budget > 0; {
+		*budget--
+		size := uint64(binary.BigEndian.Uint32(buf[off : off+4]))
+		boxType := string(buf[off+4 : off+8])
+		hdrLen := uint64(8)
+		if size == 1 {
+			if off+16 > len(buf) {
+				return nil
+			}
+			size = binary.BigEndian.Uint64(buf[off+8 : off+16])
+			hdrLen = 16
+		} else if size == 0 {
+			size = uint64(len(buf) - off)
+		}
+		if size < hdrLen || size > uint64(len(buf)-off) {
+			return nil
+		}
+		payload := buf[off+int(hdrLen) : off+int(size)]
+		if err := checkISOBMFFBox(boxType, payload, depth, budget); err != nil {
+			return err
+		}
+		off += int(size)
+	}
+	return nil
+}
+
+func checkISOBMFFBox(boxType string, payload []byte, depth int, budget *int) error {
+	switch boxType {
+	case "ispe":
+		// ISO/IEC 23008-12 ImageSpatialExtentsProperty: 4-byte FullBox version/flags + uint32 width + uint32 height.
+		if len(payload) < 12 {
+			return nil
+		}
+		w := binary.BigEndian.Uint32(payload[4:8])
+		h := binary.BigEndian.Uint32(payload[8:12])
+		if w > uint32(maxImageDim) || h > uint32(maxImageDim) {
+			return checkImageBounds(maxImageDim+1, 1)
+		}
+		return checkImageBounds(int(w), int(h))
+	case "meta":
+		if len(payload) <= 4 {
+			return nil
+		}
+		return scanISOBMFFBoxes(payload[4:], depth+1, budget)
+	case "iprp", "ipco":
+		return scanISOBMFFBoxes(payload, depth+1, budget)
+	default:
+		return nil
+	}
 }
 
 func readValidatedConvertedPNG(outPath, ext string) ([]byte, error) {

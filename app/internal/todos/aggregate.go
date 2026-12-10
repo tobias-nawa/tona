@@ -243,7 +243,7 @@ func findCheckboxLineIndex(lines []string, hintIdx int, prevTitle string) int {
 	return -1
 }
 
-// scanDocumentTodos aggregates deadlines from all non-local documents.
+// scanDocumentTodos aggregates deadlines from all non-local documents without N+1 per-document reads.
 func scanDocumentTodos(ds *documents.Store, now time.Time) []Todo {
 	if ds == nil {
 		return nil
@@ -254,32 +254,78 @@ func scanDocumentTodos(ds *documents.Store, now time.Time) []Todo {
 	}
 	out := make([]Todo, 0, len(items))
 	for _, it := range items {
-		doc, err := ds.Get(it.DocID)
-		if err != nil || doc.IsLocal() {
-			continue
-		}
-		bucket, label := BucketForDate(it.Date, now)
-		createdAt := parseDocTime(doc.CreatedAt, now)
-		updatedAt := parseDocTime(doc.UpdatedAt, now)
-		out = append(out, Todo{
-			ID:          docTodoID(it.DocID),
-			Title:       docTodoTitle(it),
-			DueDate:     it.Date,
-			DueBucket:   bucket,
-			DueLabel:    label,
-			ListName:    docTodoList(doc, it),
-			Done:        false,
-			Subtasks:    []Subtask{},
-			SourceKind:  SourceDoc,
-			SourceRef:   it.DocID,
-			SourceLabel: docTodoSourceLabel(doc, it),
-			Excerpt:     docTodoExcerpt(it),
-			Scope:       ScopeShared,
-			CreatedAt:   createdAt,
-			UpdatedAt:   updatedAt,
-		})
+		out = append(out, documentTodoFromItem(it, now))
 	}
 	return out
+}
+
+func documentTodoFromItem(it documents.DeadlineItem, now time.Time) Todo {
+	bucket, label := BucketForDate(it.Date, now)
+	return Todo{
+		ID:          docTodoID(it.DocID),
+		Title:       docTodoTitle(it),
+		DueDate:     it.Date,
+		DueBucket:   bucket,
+		DueLabel:    label,
+		ListName:    docTodoList(it.RelPath, it.DocType),
+		Done:        false,
+		Subtasks:    []Subtask{},
+		SourceKind:  SourceDoc,
+		SourceRef:   it.DocID,
+		SourceLabel: docTodoSourceLabel(it.RelPath, it.DocType),
+		Excerpt:     docTodoExcerpt(it),
+		Scope:       ScopeShared,
+		CreatedAt:   parseDocTime(it.CreatedAt, now),
+		UpdatedAt:   parseDocTime(it.UpdatedAt, now),
+	}
+}
+
+func findDocumentTodoByID(ds *documents.Store, docID string, now time.Time) (Todo, bool) {
+	if ds == nil || strings.TrimSpace(docID) == "" {
+		return Todo{}, false
+	}
+	d, err := ds.Get(docID)
+	if err != nil || d.IsLocal() || strings.TrimSpace(d.Deadline) == "" {
+		return Todo{}, false
+	}
+	if _, err := time.Parse("2006-01-02", d.Deadline); err != nil {
+		return Todo{}, false
+	}
+	return documentTodoFromItem(documents.DeadlineItem{
+		DocID:       d.ID,
+		Title:       d.Title,
+		Sender:      d.Sender,
+		DocType:     d.DocType,
+		RelPath:     d.RelPath,
+		Date:        d.Deadline,
+		Calculation: d.DeadlineCalc,
+		Amount:      d.Amount,
+		Currency:    d.Currency,
+		State:       d.State,
+		CreatedAt:   d.CreatedAt,
+		UpdatedAt:   d.UpdatedAt,
+	}, now), true
+}
+
+func findNoteTodoByID(ns *notes.Store, id, sourceRefHint string, now time.Time) (Todo, bool) {
+	if ns == nil {
+		return Todo{}, false
+	}
+	if pagePath, _, ok := parseNoteRef(sourceRefHint); ok {
+		if pg, err := ns.Page(pagePath); err == nil && !pg.Virtual && pg.Scope != notes.ScopeLocal {
+			for _, nt := range extractNoteCheckboxes(pg, now) {
+				if nt.ID == id {
+					return nt, true
+				}
+			}
+		}
+	}
+	for _, nt := range scanNoteTodos(ns, now) {
+		if nt.ID == id {
+			return nt, true
+		}
+	}
+	return Todo{}, false
 }
 
 func parseDocTime(raw string, fallback time.Time) time.Time {
@@ -316,23 +362,23 @@ func docTodoTitle(it documents.DeadlineItem) string {
 	return truncateRunes(title, MaxTitle)
 }
 
-func docTodoList(doc documents.Document, it documents.DeadlineItem) string {
-	folder := docFolderOf(doc.RelPath)
+func docTodoList(relPath, docType string) string {
+	folder := docFolderOf(relPath)
 	if seg := topFolderOf(folder); seg != "" {
 		return seg
 	}
 	if folder != "" {
 		return folder
 	}
-	return strings.TrimSpace(it.DocType)
+	return strings.TrimSpace(docType)
 }
 
-func docTodoSourceLabel(doc documents.Document, it documents.DeadlineItem) string {
-	if folder := docFolderOf(doc.RelPath); folder != "" {
+func docTodoSourceLabel(relPath, docType string) string {
+	if folder := docFolderOf(relPath); folder != "" {
 		return strings.ReplaceAll(folder, "/", " / ")
 	}
-	if strings.TrimSpace(it.DocType) != "" {
-		return "Document · " + strings.TrimSpace(it.DocType)
+	if strings.TrimSpace(docType) != "" {
+		return "Document · " + strings.TrimSpace(docType)
 	}
 	return "Document"
 }
@@ -352,6 +398,55 @@ func docTodoExcerpt(it documents.DeadlineItem) string {
 		parts = append(parts, strings.TrimSpace(it.Calculation))
 	}
 	return truncateRunes(strings.Join(parts, " · "), MaxExcerpt)
+}
+
+func isRowHidden(ov storedRow) bool {
+	return ov.dismissed || ov.todo.DeletedAt != "" || ov.todo.Scope == ScopeLocal
+}
+
+func (s *Store) getByID(id string) (Todo, error) {
+	s.mu.Lock()
+	ns, ds, now := s.notes, s.docs, s.now()
+	ov, hasOv, err := s.loadStoredByIDLocked(id, now)
+	s.mu.Unlock()
+	if err != nil {
+		return Todo{}, err
+	}
+	if hasOv && isRowHidden(ov) {
+		return Todo{}, ErrNotFound
+	}
+	if strings.HasPrefix(id, "doc:") {
+		return getDocTodoByID(ds, strings.TrimPrefix(id, "doc:"), ov, now)
+	}
+	if strings.HasPrefix(id, "note:") {
+		return getNoteTodoByID(ns, id, ov, now)
+	}
+	if !hasOv || ov.todo.SourceKind == SourceNote || ov.todo.SourceKind == SourceDoc {
+		return Todo{}, ErrNotFound
+	}
+	return ov.todo, nil
+}
+
+func getDocTodoByID(ds *documents.Store, docID string, ov storedRow, now time.Time) (Todo, error) {
+	dt, ok := findDocumentTodoByID(ds, docID, now)
+	if !ok {
+		return Todo{}, ErrNotFound
+	}
+	if merged, visible := mergeVirtual(dt, ov, false, now); visible {
+		return merged, nil
+	}
+	return Todo{}, ErrNotFound
+}
+
+func getNoteTodoByID(ns *notes.Store, id string, ov storedRow, now time.Time) (Todo, error) {
+	nt, ok := findNoteTodoByID(ns, id, ov.todo.SourceRef, now)
+	if !ok {
+		return Todo{}, ErrNotFound
+	}
+	if merged, visible := mergeVirtual(nt, ov, true, now); visible {
+		return merged, nil
+	}
+	return Todo{}, ErrNotFound
 }
 
 func truncateRunes(s string, limit int) string {

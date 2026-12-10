@@ -6,13 +6,11 @@ package server
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/tobias-nawa/tona/app/internal/documents"
 	"github.com/tobias-nawa/tona/app/internal/notes"
 	syncpkg "github.com/tobias-nawa/tona/app/internal/sync"
 	"github.com/tobias-nawa/tona/app/internal/todos"
@@ -84,88 +82,26 @@ func (s *api) collectSyncNotes(since int64) ([]syncpkg.NoteSyncItem, error) {
 	if s.cfg.Notes == nil {
 		return []syncpkg.NoteSyncItem{}, nil
 	}
-	pages, err := s.cfg.Notes.SyncPages()
-	if err != nil {
-		return nil, err
-	}
-	live := make([]todos.NoteLiveState, 0, len(pages))
-	for _, pg := range pages {
-		live = append(live, todos.NoteLiveState{
-			Path:         pg.Path,
-			ContentHash:  pg.ContentRev,
-			VersionCount: pg.VersionCount,
-			UpdatedAt:    pg.ModTime.UTC().Format(time.RFC3339),
-		})
-	}
-	if err := s.cfg.Todos.ReconcileNotes(live); err != nil {
-		return nil, err
+	if gen, needed := s.sync.needsReconcileNotes(s.cfg.Notes); needed {
+		pages, err := s.cfg.Notes.SyncPages()
+		if err != nil {
+			return nil, err
+		}
+		live := make([]todos.NoteLiveState, 0, len(pages))
+		for _, pg := range pages {
+			live = append(live, todos.NoteLiveState{
+				Path:         pg.Path,
+				ContentHash:  pg.ContentRev,
+				VersionCount: pg.VersionCount,
+				UpdatedAt:    pg.ModTime.UTC().Format(time.RFC3339),
+			})
+		}
+		if err := s.cfg.Todos.ReconcileNotes(live); err != nil {
+			return nil, err
+		}
+		s.sync.markNotesReconciled(s.cfg.Notes, gen)
 	}
 	return s.cfg.Todos.NotesSince(since)
-}
-
-func (s *api) collectSyncDocuments(since int64) ([]syncpkg.DocumentSyncItem, error) {
-	if s.cfg.Documents == nil {
-		return []syncpkg.DocumentSyncItem{}, nil
-	}
-	docs, _, err := s.cfg.Documents.List(documents.Filter{})
-	if err != nil {
-		return nil, err
-	}
-	liveFPs := make(map[string]string, len(docs))
-	shared := make([]documents.Document, 0, len(docs))
-	for _, d := range docs {
-		if d.IsLocal() {
-			continue
-		}
-		shared = append(shared, d)
-		liveFPs[d.ID] = fmt.Sprintf("%s|%s|%s|%s|%s|%d", d.Title, d.DocType, d.Folder, d.State, d.UpdatedAt, d.Version)
-	}
-	revs, err := s.cfg.Todos.ReconcileEntitySet("document", liveFPs)
-	if err != nil {
-		return nil, err
-	}
-	out := []syncpkg.DocumentSyncItem{}
-	for _, d := range shared {
-		if since > 0 && revs[d.ID] <= since {
-			continue
-		}
-		out = append(out, syncpkg.DocumentSyncItem{
-			ID:        d.ID,
-			Title:     d.Title,
-			DocType:   d.DocType,
-			Folder:    d.Folder,
-			UpdatedAt: d.UpdatedAt,
-			State:     d.State,
-		})
-	}
-	return out, nil
-}
-
-func (s *api) collectSyncChats(since int64) ([]syncpkg.ChatSyncItem, error) {
-	if s.cfg.Chats == nil {
-		return []syncpkg.ChatSyncItem{}, nil
-	}
-	metas := s.cfg.Chats.List()
-	liveFPs := make(map[string]string, len(metas))
-	for _, m := range metas {
-		liveFPs[m.ID] = m.Title + "|" + m.Updated.UTC().Format(time.RFC3339Nano)
-	}
-	revs, err := s.cfg.Todos.ReconcileEntitySet("chat", liveFPs)
-	if err != nil {
-		return nil, err
-	}
-	out := []syncpkg.ChatSyncItem{}
-	for _, m := range metas {
-		if since > 0 && revs[m.ID] <= since {
-			continue
-		}
-		out = append(out, syncpkg.ChatSyncItem{
-			ID:        m.ID,
-			Title:     m.Title,
-			UpdatedAt: m.Updated.UTC().Format(time.RFC3339),
-		})
-	}
-	return out, nil
 }
 
 func (s *api) syncPush(w http.ResponseWriter, r *http.Request) {
@@ -207,6 +143,8 @@ func (s *api) processPushOp(op syncpkg.PushOp, now time.Time) syncpkg.OpResult {
 	if opID == "" || len(opID) > syncpkg.MaxOpIDLen {
 		return rejectedResult(opID, op.EntityID, "invalid op_id")
 	}
+	unlock := s.sync.lockOp(opID)
+	defer unlock()
 	if cachedRaw, found, err := s.cfg.Todos.LookupIdempotency(opID); err == nil && found {
 		var cached syncpkg.OpResult
 		if json.Unmarshal(cachedRaw, &cached) == nil {

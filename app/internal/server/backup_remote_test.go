@@ -90,6 +90,27 @@ func startAPIFakeWebDAV(t *testing.T, user, pass string) *httptest.Server {
 			files[clean] = body
 			mu.Unlock()
 			w.WriteHeader(http.StatusCreated)
+		case "MOVE":
+			dst := strings.TrimSpace(r.Header.Get("Destination"))
+			if idx := strings.Index(dst, "://"); idx >= 0 {
+				rest := dst[idx+3:]
+				if slash := strings.IndexByte(rest, '/'); slash >= 0 {
+					dst = rest[slash:]
+				}
+			}
+			dst = path.Clean("/" + strings.TrimPrefix(dst, "/"))
+			mu.Lock()
+			data, ok := files[clean]
+			if ok {
+				files[dst] = data
+				delete(files, clean)
+			}
+			mu.Unlock()
+			if !ok {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			w.WriteHeader(http.StatusCreated)
 		case http.MethodGet:
 			mu.Lock()
 			data, ok := files[clean]

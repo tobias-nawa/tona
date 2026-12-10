@@ -82,7 +82,7 @@ func TestScanFolderHaltsAtMaxFilesPerJob(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(sub, "late.txt"), []byte("a"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, limited, err := scanFolderLimit(root, TaskExtractInvoices, 3)
+	_, limited, err := scanFolderLimit(root, TaskExtractInvoices, 3, true)
 	if err != nil {
 		t.Fatalf("scanFolderLimit: %v", err)
 	}

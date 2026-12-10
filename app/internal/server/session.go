@@ -42,14 +42,15 @@ type sessionEntry struct {
 // visits sees it. Paired mobile devices reconnect seamlessly across restarts using hashed device tokens
 // stored in devices.db (#710).
 type sessions struct {
-	token   [sha256.Size]byte // hash of the app token, so the compare takes the same time for every input
-	cookie  string
-	secure  bool
-	pairs   *PairStore
-	mu      sync.Mutex
-	devices *devices.Store
-	ids     map[string]sessionEntry // session id -> expiry + optional device_id
-	now     func() time.Time
+	token    [sha256.Size]byte // hash of the app token, so the compare takes the same time for every input
+	cookie   string
+	secure   bool
+	pairs    *PairStore
+	revokeMu sync.Mutex // serializes device session issuance against single-device and revoke-all revocation
+	mu       sync.Mutex
+	devices  *devices.Store
+	ids      map[string]sessionEntry // session id -> expiry + optional device_id
+	now      func() time.Time
 }
 
 func newSessions(token, port string, secure bool, pairs *PairStore, devStore *devices.Store) *sessions {
@@ -129,6 +130,35 @@ func (s *sessions) count() int {
 	return len(s.ids)
 }
 
+// issueDeviceSession verifies deviceID is still active under revokeMu before minting a session cookie,
+// closing the TOCTOU window between Authenticate and concurrent device revocation.
+func (s *sessions) issueDeviceSession(w http.ResponseWriter, deviceID string) (issued bool, active bool) {
+	s.revokeMu.Lock()
+	defer s.revokeMu.Unlock()
+	if devStore := s.deviceStore(); devStore != nil && deviceID != "" {
+		ok, err := devStore.IsActive(deviceID)
+		if err != nil || !ok {
+			return false, false
+		}
+	}
+	return s.issueSession(w, deviceID), true
+}
+
+// revokeDeviceWithStore atomically revokes deviceID in devices.db and evicts its sessions under revokeMu.
+func (s *sessions) revokeDeviceWithStore(deviceID string) (found bool, evicted int, err error) {
+	s.revokeMu.Lock()
+	defer s.revokeMu.Unlock()
+	devStore := s.deviceStore()
+	if devStore == nil {
+		return false, 0, nil
+	}
+	found, err = devStore.Revoke(deviceID)
+	if err != nil || !found {
+		return found, 0, err
+	}
+	return true, s.revokeDevice(deviceID), nil
+}
+
 // revokeDevice immediately evicts every in-memory session bound to deviceID.
 func (s *sessions) revokeDevice(deviceID string) int {
 	if deviceID == "" {
@@ -146,20 +176,25 @@ func (s *sessions) revokeDevice(deviceID string) int {
 	return evicted
 }
 
-// revokeAll immediately invalidates every active session, revokes all persistent device tokens,
-// and clears the current cookie.
+// revokeAll immediately revokes all persistent device tokens before clearing in-memory sessions,
+// preventing concurrent device logins from minting a fresh session after clear(s.ids).
 func (s *sessions) revokeAll(w http.ResponseWriter) (int, int, error) {
+	s.revokeMu.Lock()
+	defer s.revokeMu.Unlock()
+	var revDevices int
+	if devStore := s.deviceStore(); devStore != nil {
+		var err error
+		revDevices, err = devStore.RevokeAll()
+		if err != nil {
+			return 0, 0, err
+		}
+	}
 	s.mu.Lock()
 	n := len(s.ids)
 	clear(s.ids)
-	devStore := s.devices
 	s.mu.Unlock()
 	s.clearCookie(w)
-	if devStore == nil {
-		return n, 0, nil
-	}
-	revDevices, err := devStore.RevokeAll()
-	return n, revDevices, err
+	return n, revDevices, nil
 }
 
 // authenticate checks the session cookie first, then an Authorization: Bearer tona_dev_... header.
@@ -186,6 +221,13 @@ func (s *sessions) authenticateCookie(r *http.Request) (string, bool) {
 	devStore := s.devices
 	s.mu.Unlock()
 	if e.deviceID != "" && devStore != nil {
+		active, err := devStore.IsActive(e.deviceID)
+		if err != nil || !active {
+			s.mu.Lock()
+			delete(s.ids, c.Value)
+			s.mu.Unlock()
+			return "", false
+		}
 		_ = devStore.TouchThrottled(e.deviceID)
 	}
 	return e.deviceID, true

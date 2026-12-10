@@ -54,6 +54,8 @@ func (d *fakeWebDAVServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		d.handlePropfind(w, clean, r.Header.Get("Depth"))
 	case http.MethodPut:
 		d.handlePut(w, r, clean)
+	case "MOVE":
+		d.handleMove(w, r, clean)
 	case http.MethodGet:
 		d.handleGet(w, clean)
 	case http.MethodDelete:
@@ -95,6 +97,45 @@ func (d *fakeWebDAVServer) handlePut(w http.ResponseWriter, r *http.Request, cle
 		return
 	}
 	d.files[clean] = body
+	w.WriteHeader(http.StatusCreated)
+}
+
+func (d *fakeWebDAVServer) handleMove(w http.ResponseWriter, r *http.Request, src string) {
+	dstRaw := strings.TrimSpace(r.Header.Get("Destination"))
+	if dstRaw == "" {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	dstPath := dstRaw
+	if idx := strings.Index(dstRaw, "://"); idx >= 0 {
+		rest := dstRaw[idx+3:]
+		if slash := strings.IndexByte(rest, '/'); slash >= 0 {
+			dstPath = rest[slash:]
+		}
+	}
+	dst := path.Clean("/" + strings.TrimPrefix(dstPath, "/"))
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	data, ok := d.files[src]
+	if !ok {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	if !d.dirs[path.Dir(dst)] {
+		w.WriteHeader(http.StatusConflict)
+		return
+	}
+	_, existed := d.files[dst]
+	if existed && strings.EqualFold(r.Header.Get("Overwrite"), "F") {
+		w.WriteHeader(http.StatusPreconditionFailed)
+		return
+	}
+	d.files[dst] = data
+	delete(d.files, src)
+	if existed {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	w.WriteHeader(http.StatusCreated)
 }
 
