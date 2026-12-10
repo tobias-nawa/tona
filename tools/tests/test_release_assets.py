@@ -145,35 +145,19 @@ def test_macos_release_build_enables_tona_release_and_guards_elf_flags() -> None
     assert "$ORIGIN/../lib" in elf_block
 
 
-def test_android_release_job_and_merge_wire_apk_into_release() -> None:
-    workflow = ROOT / ".github/workflows/release.yml"
-    android_job = _extract_job_block(workflow, "build-android")
-    assert "    environment: release\n" in android_job
-    assert "assembleRelease" in android_job
-    assert "--no-daemon" in android_job
-    assert "--max-workers=2" in android_job
-    assert '-Dorg.gradle.jvmargs="-Xmx1536m"' in android_job
-    for secret in (
-        "ANDROID_KEYSTORE_B64",
-        "ANDROID_KEYSTORE_PASSWORD",
-        "ANDROID_KEY_ALIAS",
-        "ANDROID_KEY_PASSWORD",
-    ):
-        assert f"secrets.{secret}" in android_job
-    assert "apksigner" in android_job
-    assert "tona-android-${version}.apk" in android_job
-    assert "tona-android-${version}-unsigned.apk" in android_job
-    assert "release-assets-android" in android_job
+def test_desktop_release_workflow_is_decoupled_from_mobile() -> None:
+    workflow_text = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    assert "\n  build-android:\n" not in workflow_text
+    assert "ANDROID_KEYSTORE" not in workflow_text
 
-    manifest_job = _extract_job_block(workflow, "manifest")
-    assert "build-android" in manifest_job
-    assert "release-assets-android" in manifest_job
-    assert "parts/android" in manifest_job
-    assert "--extra-dir parts/android" in manifest_job
+    manifest_job = _extract_job_block(ROOT / ".github/workflows/release.yml", "manifest")
+    assert "build-android" not in manifest_job
+    assert "release-assets-android" not in manifest_job
+    assert "parts/android" not in manifest_job
+    assert "--extra-dir parts/android" not in manifest_job
 
     sign_script = (ROOT / "scripts/release-sign.sh").read_text(encoding="utf-8")
-    assert 'f"tona-android-{ver}.apk"' in sign_script
-    assert 'f"tona-android-{ver}-unsigned.apk"' in sign_script
+    assert "tona-android-" not in sign_script
 
 
 def _write_part_manifest(part_dir: Path, file_spec: str) -> None:

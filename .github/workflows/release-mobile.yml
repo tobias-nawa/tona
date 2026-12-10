@@ -1,0 +1,555 @@
+name: release-mobile
+
+# Decoupled mobile release workflow triggered by `mobile-vX.Y.Z` (or `mobile-vX.Y.Z-rc.N`) tags and manual
+# `workflow_dispatch` dry-runs. Runs signing and store uploads exclusively inside the protected `mobile-release`
+# environment:
+#   - iOS / iPadOS (macos-15): Apple App Store Connect API automatic cloud signing (zero .p12 or .mobileprovision
+#     files in CI) via scripts/ios-testflight.sh, export compliance check, and upload to TestFlight.
+#   - Android (ubuntu-24.04): signed .aab (Google Play) and signed universal .apk (GitHub Releases sideload),
+#     optional keyless Google Play Internal Testing upload via GCP Workload Identity Federation (OIDC), SPDX 2.3 SBOM,
+#     and GitHub build provenance attestations.
+#   - Draft GitHub Release (mobile-vX.Y.Z, --draft --latest=false): carries the signed APK, SHA256SUMS, and SBOM
+#     for maintainer verification before publishing.
+
+on:
+  push:
+    tags: ['mobile-v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Mobile version (e.g. 1.0.0); leave empty to derive from mobile/android/app/build.gradle.kts"
+        required: false
+        default: ""
+        type: string
+      upload_stores:
+        description: "Upload to Apple TestFlight and Google Play Internal Testing (always true on mobile-v* tags)"
+        required: false
+        default: false
+        type: boolean
+      dry_run:
+        description: "Dry-run verification without store uploads, attestations, or GitHub release creation"
+        required: false
+        default: true
+        type: boolean
+
+permissions: {}
+
+concurrency:
+  group: release-mobile-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    name: preflight
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      tag: ${{ steps.check.outputs.tag }}
+      is_tag: ${{ steps.check.outputs.is_tag }}
+      upload_stores: ${{ steps.check.outputs.upload_stores }}
+      dry_run: ${{ steps.check.outputs.dry_run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: check
+        name: Validate mobile version and project consistency
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_UPLOAD_STORES: ${{ inputs.upload_stores }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          python3 -I - <<'PY'
+          import os, re, sys
+          from pathlib import Path
+
+          SEMVER_RE = re.compile(r"^([0-9]+\.[0-9]+\.[0-9]+)(?:-rc\.[0-9]+)?$")
+          TAG_RE = re.compile(r"^mobile-v(([0-9]+\.[0-9]+\.[0-9]+)(?:-rc\.[0-9]+)?)$")
+
+          project_yml = Path("mobile/ios/project.yml").read_text(encoding="utf-8")
+          ios_match = re.search(r'^\s*MARKETING_VERSION:\s*"?([0-9A-Za-z._-]+)"?\s*$', project_yml, re.MULTILINE)
+          if not ios_match:
+              sys.exit("error: MARKETING_VERSION not found in mobile/ios/project.yml")
+          ios_version = ios_match.group(1)
+
+          gradle_kts = Path("mobile/android/app/build.gradle.kts").read_text(encoding="utf-8")
+          android_match = re.search(r'versionName\s*=.*\?:\s*"([^"]+)"', gradle_kts)
+          if not android_match:
+              android_match = re.search(r'versionName\s*=\s*"([^"]+)"', gradle_kts)
+          if not android_match:
+              sys.exit("error: versionName not found in mobile/android/app/build.gradle.kts")
+          android_version = android_match.group(1)
+
+          event_name = os.environ.get("EVENT_NAME", "")
+          ref_type = os.environ.get("REF_TYPE", "")
+          ref_name = os.environ.get("REF_NAME", "")
+          is_tag = ref_type == "tag" and ref_name.startswith("mobile-v")
+
+          if is_tag:
+              tag_match = TAG_RE.match(ref_name)
+              if not tag_match:
+                  sys.exit(f"error: tag '{ref_name}' must match mobile-vX.Y.Z or mobile-vX.Y.Z-rc.N")
+              version = tag_match.group(1)
+              base_version = tag_match.group(2)
+              tag = ref_name
+              upload_stores = True
+              dry_run = False
+              # iOS CFBundleShortVersionString (MARKETING_VERSION) accepts numeric X.Y.Z only; RC tags match base X.Y.Z.
+              ios_ok = ios_version == base_version
+              android_ok = android_version == version if version == base_version else android_version in (version, base_version)
+              if not ios_ok or not android_ok:
+                  sys.exit(
+                      f"error: version mismatch on tag {tag}: "
+                      f"iOS MARKETING_VERSION={ios_version}, Android versionName={android_version}, tag={version}"
+                  )
+          else:
+              raw_version = os.environ.get("INPUT_VERSION", "").strip()
+              if raw_version.startswith("mobile-v"):
+                  raw_version = raw_version.removeprefix("mobile-v")
+              version = raw_version or android_version
+              ver_match = SEMVER_RE.match(version)
+              if not ver_match:
+                  sys.exit(f"error: version '{version}' must match X.Y.Z or X.Y.Z-rc.N")
+              base_version = ver_match.group(1)
+              if ios_version != android_version and ios_version != android_version.split("-", 1)[0]:
+                  sys.exit(
+                      f"error: iOS MARKETING_VERSION ({ios_version}) differs from "
+                      f"Android versionName ({android_version})"
+                  )
+              tag = f"mobile-v{version}"
+              dry_run = os.environ.get("INPUT_DRY_RUN", "true").lower() == "true"
+              upload_stores = os.environ.get("INPUT_UPLOAD_STORES", "false").lower() == "true"
+              if dry_run and upload_stores:
+                  sys.exit("error: dry_run=true cannot be combined with upload_stores=true")
+
+          print(f"preflight: event={event_name} tag={tag} version={version} upload_stores={upload_stores} dry_run={dry_run}")
+          print(f"preflight: iOS MARKETING_VERSION={ios_version}, Android versionName={android_version}")
+
+          out = Path(os.environ["GITHUB_OUTPUT"])
+          with out.open("a", encoding="utf-8") as fh:
+              fh.write(f"version={version}\n")
+              fh.write(f"tag={tag}\n")
+              fh.write(f"is_tag={'true' if is_tag else 'false'}\n")
+              fh.write(f"upload_stores={'true' if upload_stores else 'false'}\n")
+              fh.write(f"dry_run={'true' if dry_run else 'false'}\n")
+          PY
+
+  release-ios:
+    name: release-ios
+    needs: preflight
+    environment: mobile-release
+    permissions:
+      contents: read
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run SwiftPM unit tests
+        working-directory: mobile/ios
+        run: swift test
+      - name: Install XcodeGen
+        run: |
+          command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+          xcodegen --version
+          xcodebuild -version
+      - id: ios_cfg
+        name: Validate Apple App Store Connect signing configuration
+        env:
+          UPLOAD_STORES: ${{ needs.preflight.outputs.upload_stores }}
+          DRY_RUN: ${{ needs.preflight.outputs.dry_run }}
+          APPLE_DEVELOPMENT_TEAM: ${{ secrets.APPLE_DEVELOPMENT_TEAM }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          set_count=0
+          missing=""
+          for var in APPLE_DEVELOPMENT_TEAM ASC_KEY_ID ASC_ISSUER_ID ASC_PRIVATE_KEY; do
+            if [ -n "${!var:-}" ]; then
+              set_count=$((set_count + 1))
+            else
+              missing="$missing $var"
+            fi
+          done
+
+          if [ "$set_count" -gt 0 ] && [ "$set_count" -lt 4 ]; then
+            echo "error: partial Apple App Store Connect secrets configured; missing:$missing" >&2
+            exit 1
+          fi
+
+          if [ "$UPLOAD_STORES" = "true" ] && [ "$set_count" -lt 4 ]; then
+            echo "error: upload_stores=true requires all four Apple secrets; missing:$missing" >&2
+            exit 1
+          fi
+
+          if [ "$DRY_RUN" != "true" ] && [ "$set_count" -lt 4 ]; then
+            echo "error: non-dry-run iOS release requires all four Apple secrets; missing:$missing" >&2
+            exit 1
+          fi
+
+          if [ "$set_count" -eq 4 ]; then
+            echo "signing_configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "signing_configured=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Archive and upload iOS app to TestFlight
+        env:
+          UPLOAD_STORES: ${{ needs.preflight.outputs.upload_stores }}
+          SIGNING_CONFIGURED: ${{ steps.ios_cfg.outputs.signing_configured }}
+          APPLE_DEVELOPMENT_TEAM: ${{ secrets.APPLE_DEVELOPMENT_TEAM }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          out_dir="$RUNNER_TEMP/ios-release"
+          key_file=""
+          cleanup() {
+            if [ -n "$key_file" ]; then
+              rm -f "$key_file"
+            fi
+          }
+          trap cleanup EXIT
+
+          if [ "$SIGNING_CONFIGURED" = "true" ]; then
+            umask 077
+            key_file="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+            if [[ "$ASC_PRIVATE_KEY" == *"-----BEGIN"* ]]; then
+              printf '%s\n' "$ASC_PRIVATE_KEY" > "$key_file"
+            else
+              printf '%s' "$ASC_PRIVATE_KEY" | base64 --decode > "$key_file"
+            fi
+            chmod 600 "$key_file"
+
+            args=(
+              --team "$APPLE_DEVELOPMENT_TEAM"
+              --out-dir "$out_dir"
+              --api-key-path "$key_file"
+              --api-key-id "$ASC_KEY_ID"
+              --api-issuer-id "$ASC_ISSUER_ID"
+            )
+            if [ "$UPLOAD_STORES" != "true" ]; then
+              args+=(--archive-only)
+            fi
+            scripts/ios-testflight.sh "${args[@]}"
+          else
+            echo "ios-release: dry-run without Apple secrets; running unsigned archive verification"
+            scripts/ios-testflight.sh --unsigned --out-dir "$out_dir"
+          fi
+
+          # Collect non-sensitive archive metadata only (never log or store Team ID or signing identities).
+          archive="$out_dir/TonaApp.xcarchive"
+          summary_dir="$RUNNER_TEMP/ios-summary"
+          mkdir -p "$summary_dir"
+          python3 -I - "$archive" "$summary_dir/ios-archive-summary.json" <<'PY'
+          import json, plistlib, sys
+          from pathlib import Path
+
+          archive = Path(sys.argv[1])
+          out_file = Path(sys.argv[2])
+          info = plistlib.loads((archive / "Info.plist").read_bytes())
+          app_props = info.get("ApplicationProperties", {})
+          app_plist_path = archive / "Products/Applications/TonaApp.app/Info.plist"
+          app_info = plistlib.loads(app_plist_path.read_bytes())
+          export_exempt = app_info.get("ITSAppUsesNonExemptEncryption")
+          if export_exempt is not False:
+              sys.exit(f"error: expected ITSAppUsesNonExemptEncryption=false, got {export_exempt!r}")
+          summary = {
+              "archive_name": info.get("Name", ""),
+              "scheme_name": info.get("SchemeName", ""),
+              "archive_version": info.get("ArchiveVersion"),
+              "bundle_identifier": app_props.get("CFBundleIdentifier", ""),
+              "short_version": app_props.get("CFBundleShortVersionString", ""),
+              "bundle_version": app_props.get("CFBundleVersion", ""),
+              "its_app_uses_non_exempt_encryption": export_exempt,
+          }
+          out_file.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+          print(json.dumps(summary, indent=2))
+          PY
+      - name: Clean up temporary App Store Connect key
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/AuthKey_*.p8 "$RUNNER_TEMP/ios-release/ExportOptions.plist"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-archive-summary
+          path: ${{ runner.temp }}/ios-summary/ios-archive-summary.json
+          if-no-files-found: error
+          retention-days: 7
+
+  release-android:
+    name: release-android
+    needs: preflight
+    environment: mobile-release
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run Android unit tests
+        working-directory: mobile/android
+        run: |
+          set -euo pipefail
+          if [ -n "${JAVA_HOME_21_X64:-}" ] && [ -d "${JAVA_HOME_21_X64}" ]; then
+            export JAVA_HOME="${JAVA_HOME_21_X64}"
+          elif [ -n "${JAVA_HOME_17_X64:-}" ] && [ -d "${JAVA_HOME_17_X64}" ]; then
+            export JAVA_HOME="${JAVA_HOME_17_X64}"
+          fi
+          export PATH="${JAVA_HOME}/bin:${PATH}"
+          java -version
+          chmod +x ./gradlew
+          ./gradlew testDebugUnitTest --no-daemon --max-workers=2 -Dorg.gradle.jvmargs="-Xmx1536m" --stacktrace
+      - id: android_cfg
+        name: Validate Android signing and Google Play OIDC configuration
+        env:
+          IS_TAG: ${{ needs.preflight.outputs.is_tag }}
+          UPLOAD_STORES: ${{ needs.preflight.outputs.upload_stores }}
+          DRY_RUN: ${{ needs.preflight.outputs.dry_run }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          GCP_SERVICE_ACCOUNT: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+        run: |
+          set -euo pipefail
+          ks_count=0
+          ks_missing=""
+          for var in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -n "${!var:-}" ]; then
+              ks_count=$((ks_count + 1))
+            else
+              ks_missing="$ks_missing $var"
+            fi
+          done
+
+          if [ "$ks_count" -gt 0 ] && [ "$ks_count" -lt 4 ]; then
+            echo "error: partial Android keystore secrets configured; missing:$ks_missing" >&2
+            exit 1
+          fi
+
+          if [ "$IS_TAG" = "true" ] || [ "$UPLOAD_STORES" = "true" ] || [ "$DRY_RUN" != "true" ]; then
+            if [ "$ks_count" -lt 4 ]; then
+              echo "error: tagged or non-dry-run Android release requires all four keystore secrets; missing:$ks_missing" >&2
+              exit 1
+            fi
+          fi
+
+          oidc_count=0
+          oidc_missing=""
+          for var in GCP_WORKLOAD_IDENTITY_PROVIDER GCP_SERVICE_ACCOUNT; do
+            if [ -n "${!var:-}" ]; then
+              oidc_count=$((oidc_count + 1))
+            else
+              oidc_missing="$oidc_missing $var"
+            fi
+          done
+
+          if [ "$oidc_count" -eq 1 ]; then
+            echo "error: partial Google Play OIDC secrets configured; missing:$oidc_missing" >&2
+            exit 1
+          fi
+
+          if [ "$ks_count" -eq 4 ]; then
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          if [ "$UPLOAD_STORES" = "true" ] && [ "$DRY_RUN" != "true" ] && [ "$oidc_count" -eq 2 ]; then
+            echo "upload_play=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "upload_play=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build Android release AAB and APK
+        working-directory: mobile/android
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+          SIGNED: ${{ steps.android_cfg.outputs.signed }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "${JAVA_HOME_21_X64:-}" ] && [ -d "${JAVA_HOME_21_X64}" ]; then
+            export JAVA_HOME="${JAVA_HOME_21_X64}"
+          elif [ -n "${JAVA_HOME_17_X64:-}" ] && [ -d "${JAVA_HOME_17_X64}" ]; then
+            export JAVA_HOME="${JAVA_HOME_17_X64}"
+          fi
+          export PATH="${JAVA_HOME}/bin:${PATH}"
+
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          export ANDROID_HOME="${SDK_ROOT}"
+          export ANDROID_SDK_ROOT="${SDK_ROOT}"
+          if [ ! -d "${SDK_ROOT}/platforms/android-35" ] || [ ! -d "${SDK_ROOT}/build-tools/35.0.0" ]; then
+            yes | "${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" >/dev/null || true
+          fi
+
+          keystore_file="$RUNNER_TEMP/android-release.keystore"
+          trap 'rm -f "$keystore_file"' EXIT
+
+          if [ "$SIGNED" = "true" ]; then
+            umask 077
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore_file"
+            export TONA_ANDROID_KEYSTORE_PATH="$keystore_file"
+            export TONA_ANDROID_KEYSTORE_PASSWORD="$ANDROID_KEYSTORE_PASSWORD"
+            export TONA_ANDROID_KEY_ALIAS="$ANDROID_KEY_ALIAS"
+            export TONA_ANDROID_KEY_PASSWORD="$ANDROID_KEY_PASSWORD"
+          fi
+
+          export TONA_ANDROID_VERSION_NAME="$VERSION"
+          chmod +x ./gradlew
+          ./gradlew bundleRelease --no-daemon --max-workers=2 -Dorg.gradle.jvmargs="-Xmx1536m" --stacktrace
+          ./gradlew assembleRelease --no-daemon --max-workers=2 -Dorg.gradle.jvmargs="-Xmx1536m" --stacktrace
+
+          mkdir -p "$RUNNER_TEMP/release-assets" "$RUNNER_TEMP/android-bundle" "$RUNNER_TEMP/attest-subjects"
+          aab="app/build/outputs/bundle/release/app-release.aab"
+          [ -s "$aab" ] || { echo "error: expected AAB missing: $aab" >&2; exit 1; }
+          cp "$aab" "$RUNNER_TEMP/android-bundle/tona-${VERSION}-android.aab"
+
+          if [ "$SIGNED" = "true" ]; then
+            jarsigner -verify -strict "$RUNNER_TEMP/android-bundle/tona-${VERSION}-android.aab"
+            apk="app/build/outputs/apk/release/app-release.apk"
+            [ -s "$apk" ] || { echo "error: expected signed APK missing: $apk" >&2; exit 1; }
+            "${SDK_ROOT}/build-tools/35.0.0/apksigner" verify --print-certs "$apk"
+            cp "$apk" "$RUNNER_TEMP/release-assets/tona-${VERSION}-android-universal.apk"
+            cp "$apk" "$RUNNER_TEMP/attest-subjects/tona-${VERSION}-android-universal.apk"
+            cp "$aab" "$RUNNER_TEMP/attest-subjects/tona-${VERSION}-android.aab"
+          else
+            apk="app/build/outputs/apk/release/app-release-unsigned.apk"
+            [ -s "$apk" ] || { echo "error: expected unsigned APK missing: $apk" >&2; exit 1; }
+            cp "$apk" "$RUNNER_TEMP/release-assets/tona-${VERSION}-android-universal-unsigned.apk"
+          fi
+          ls -lh "$RUNNER_TEMP/release-assets" "$RUNNER_TEMP/android-bundle"
+      - name: Clean up temporary Android keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/android-release.keystore"
+      - id: gcp-auth
+        if: steps.android_cfg.outputs.upload_play == 'true'
+        name: Authenticate to Google Play via Workload Identity Federation (OIDC)
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+          create_credentials_file: false
+          export_environment_variables: false
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+          access_token_lifetime: 600s
+      - name: Upload signed AAB to Google Play Internal Testing
+        if: steps.android_cfg.outputs.upload_play == 'true'
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+          PLAY_ACCESS_TOKEN: ${{ steps.gcp-auth.outputs.access_token }}
+        run: |
+          set -euo pipefail
+          python3 -I scripts/play-upload.py \
+            --package com.tobiasnawa.tona.mobile \
+            --aab "$RUNNER_TEMP/android-bundle/tona-${VERSION}-android.aab" \
+            --track internal \
+            --release-status completed \
+            --release-name "${VERSION}"
+      - name: Generate mobile SPDX 2.3 SBOM
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+          COMMIT_SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          created=$(git show -s --format=%ct HEAD | python3 -I -c 'import datetime, sys; print(datetime.datetime.fromtimestamp(int(sys.stdin.read().strip()), datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))')
+          python3 -I scripts/release_sbom.py \
+            --mobile \
+            --version "$VERSION" \
+            --commit "$COMMIT_SHA" \
+            --created "$created" \
+            --repo-root . \
+            --repo "$REPO" \
+            --assets-dir "$RUNNER_TEMP/release-assets" \
+            --output "$RUNNER_TEMP/release-assets/tona-mobile-v${VERSION}-sbom.spdx.json"
+      - name: Attest Android APK and AAB build provenance
+        if: needs.preflight.outputs.dry_run != 'true'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/attest-subjects/*
+      - name: Attest mobile release SBOM
+        if: needs.preflight.outputs.dry_run != 'true'
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: ${{ runner.temp }}/attest-subjects/*
+          sbom-path: ${{ runner.temp }}/release-assets/tona-mobile-v${{ needs.preflight.outputs.version }}-sbom.spdx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mobile-release-assets
+          path: ${{ runner.temp }}/release-assets/
+          if-no-files-found: error
+          retention-days: 7
+
+  draft-release:
+    name: draft-release
+    needs: [preflight, release-ios, release-android]
+    if: startsWith(github.ref, 'refs/tags/mobile-v')
+    # Only job with contents: write. Handles built artifacts only: no checkout, no repository scripts.
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mobile-release-assets
+          path: assets
+      - name: Generate SHA256SUMS and create draft mobile release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          apk="tona-${VERSION}-android-universal.apk"
+          sbom="tona-mobile-v${VERSION}-sbom.spdx.json"
+          [ -s "assets/$apk" ] || { echo "error: expected signed APK missing: $apk" >&2; exit 1; }
+          [ -s "assets/$sbom" ] || { echo "error: expected SBOM missing: $sbom" >&2; exit 1; }
+          (cd assets && sha256sum "$apk" "$sbom" > SHA256SUMS)
+          cat assets/SHA256SUMS
+
+          cat > draft-notes.md <<EOF
+          Tona Mobile ${VERSION} (iOS/iPadOS and Android companion apps).
+
+          - iOS / iPadOS: uploaded to Apple TestFlight from tag \`${TAG}\`.
+          - Android (Google Play): signed App Bundle built from tag \`${TAG}\`.
+          - Android (sideload): \`${apk}\`, \`SHA256SUMS\`, SPDX 2.3 SBOM (\`${sbom}\`), and GitHub build provenance attestations.
+
+          Verify downloads: \`sha256sum -c SHA256SUMS\` and \`gh attestation verify ${apk} --repo ${REPO} --signer-workflow ${REPO}/.github/workflows/release-mobile.yml\`.
+          EOF
+
+          prerelease_args=()
+          case "$TAG" in
+            *-rc.*) prerelease_args+=(--prerelease) ;;
+          esac
+
+          gh release create "$TAG" \
+            "assets/$apk" \
+            "assets/$sbom" \
+            "assets/SHA256SUMS" \
+            --repo "$REPO" \
+            --verify-tag \
+            --draft \
+            --latest=false \
+            "${prerelease_args[@]}" \
+            --title "Tona Mobile ${VERSION}" \
+            --notes-file draft-notes.md

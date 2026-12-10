@@ -3,8 +3,8 @@
 How a release is built, checked, signed and published, and how the signing keys are kept.
 
 A tag `vX.Y.Z` starts `.github/workflows/release.yml`: it builds Linux ROCm assets in the pinned Ubuntu 24.04 container (`glibc 2.39`, `g++-14`), Linux CUDA assets on Ubuntu 24.04 (`glibc 2.39`), macOS
-assets on a macOS runner, Windows assets on Windows runners, and the Android companion APK on Ubuntu 24.04 (`build`, `build-linux-cuda`, `build-macos`, `build-windows`, `build-windows-hip`, `build-android`), joins the manifests and standalone assets (`manifest`, `scripts/release-merge.sh`), generates the SPDX 2.3 SBOM, attests
-every asset and creates a **draft** release. The workflow requires the six `APPLE_*` secrets for macOS Developer ID signing and notarization (failing closed if any is missing) and holds no minisign or publish secrets; it cannot sign the manifest or publish. The maintainer
+assets on a macOS runner, and Windows assets on Windows runners (`build`, `build-linux-cuda`, `build-macos`, `build-windows`, `build-windows-hip`), joins the manifests (`manifest`, `scripts/release-merge.sh`), generates the SPDX 2.3 SBOM, attests
+every asset and creates a **draft** release. Mobile companion releases (iOS TestFlight, Google Play `.aab`, and Android sideload `.apk`) run separately on `mobile-vX.Y.Z` tags via `.github/workflows/release-mobile.yml` ([mobile-stores.md](mobile-stores.md)). The desktop workflow requires the six `APPLE_*` secrets for macOS Developer ID signing and notarization (failing closed if any is missing) and holds no minisign or publish secrets; it cannot sign the manifest or publish. The maintainer
 checks the draft locally, signs `manifest.json` with minisign and publishes (`scripts/release-sign.sh`); `tona` trusts
 that signature, the attestation is the second proof.
 
@@ -89,12 +89,6 @@ Windows (x86-64, NVIDIA CUDA and AMD HIP): prefixes `windows-x86_64-` (unified e
 | `windows-x86_64-hip-libomp.dll` | `bin/libomp.dll` | upstream LLVM OpenMP runtime built with static `/MT` CRT (Authenticode-signed) |
 | `windows-x86_64-hip-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, PDFium, transcribe.cpp, OpenSSL, LLVM OpenMP (`libomp.dll`), embedded font licenses, AMD HIP runtime note |
 
-Android (standalone companion APK, Android 8.0+, built by `build-android` via `mobile/android/gradlew assembleRelease`):
-
-| Asset | Path in the manifest | Notes |
-|---|---|---|
-| `tona-android-<version>.apk` (or `tona-android-<version>-unsigned.apk`) | (not in the manifest) | standalone companion APK; hashed in `SHA256SUMS`, listed in `tona-sbom.spdx.json` with its FOSS dependencies, and attested by `actions/attest` and `actions/attest-sbom` |
-
 The Mac has no `runtime/`, and neither has Windows. Official macOS release binaries are Developer ID signed and notarized
 (local dry-runs without `TONA_REQUIRE_SIGNING=1` still use ad-hoc signing). Homebrew packages are unpinned, so the attestation is the proof there
 (`release-verify-build.sh` rebuilds Linux only). The same holds for Windows: the Visual Studio of the runner image is not
@@ -122,11 +116,11 @@ if any of the six environment secrets below is missing. Local dry-runs of `scrip
 
 ### Protecting release signing secrets
 
-`build-macos`, `build-windows`, `build-windows-hip`, and `build-android` are bound to the protected GitHub Actions `release` environment (`environment: release`), restricted to `v*` tags. All six `APPLE_*` secrets, the three Azure OIDC identifiers (`AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`), and the four optional Android keystore secrets (`ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) live in that environment rather than as global repository secrets, so no non-tag workflow or pull request can use them. Minisign keys never enter GitHub Actions and stay offline on the maintainer's machine. See [CODE_SIGNING_POLICY.md](../../CODE_SIGNING_POLICY.md).
+`build-macos`, `build-windows`, and `build-windows-hip` are bound to the protected GitHub Actions `release` environment (`environment: release`), restricted to `v*` tags. All six `APPLE_*` secrets and the three Azure OIDC identifiers (`AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`) live in that environment rather than as global repository secrets, so no non-tag workflow or pull request can use them. Mobile signing and store upload secrets (`APPLE_DEVELOPMENT_TEAM`, `ASC_*`, `ANDROID_KEYSTORE_*`, `GCP_*`) live in the separate protected `mobile-release` environment used by `.github/workflows/release-mobile.yml` ([mobile-stores.md](mobile-stores.md)). Minisign keys never enter GitHub Actions and stay offline on the maintainer's machine. See [CODE_SIGNING_POLICY.md](../../CODE_SIGNING_POLICY.md).
 
-### Android APK signing (optional keystore)
+### Mobile releases (`mobile-vX.Y.Z`)
 
-`mobile/android/app/build.gradle.kts` reads `TONA_ANDROID_KEYSTORE_PATH`, `TONA_ANDROID_KEYSTORE_PASSWORD`, `TONA_ANDROID_KEY_ALIAS`, and `TONA_ANDROID_KEY_PASSWORD` for both `assembleRelease` and `bundleRelease` (APK Signature Scheme v2/v3). When all four are unset, Gradle sets `signingConfig = null` and produces an honest unsigned release APK (`app-release-unsigned.apk`); it never falls back to the debug keystore. Setting only a subset fails the build. In `.github/workflows/release.yml`, `build-android` decodes `ANDROID_KEYSTORE_B64` with `umask 077`, verifies signed APKs with `apksigner verify --print-certs`, and ships `tona-android-<version>.apk` (or `tona-android-<version>-unsigned.apk` when the four secrets are unset).
+iOS/iPadOS and Android companion releases use a separate tag namespace (`mobile-vX.Y.Z` or `mobile-vX.Y.Z-rc.N`) and workflow (`.github/workflows/release-mobile.yml`) so mobile releases ship independently from engine releases. See [docs/maintain/mobile-stores.md](mobile-stores.md) for the `mobile-release` environment secrets, automatic Apple TestFlight signing, Google Play OIDC upload, and Android sideload APK verification.
 
 ### Windows Authenticode signing (Azure Artifact Signing)
 

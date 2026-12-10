@@ -387,16 +387,102 @@ def build_sbom(manifest: dict, repo_root: Path, repo: str = "tobias-nawa/tona", 
     }
 
 
+def build_mobile_sbom(
+    version: str,
+    commit: str,
+    created: str,
+    repo_root: Path,
+    repo: str = "tobias-nawa/tona",
+    assets_dir: Path | None = None,
+) -> dict:
+    tag = f"mobile-v{version}"
+    root_id = "SPDXRef-Tona-Mobile-Release"
+    root_pkg = {
+        "SPDXID": root_id,
+        "name": "tona-mobile",
+        "versionInfo": version,
+        "downloadLocation": f"https://github.com/{repo}/releases/tag/{tag}",
+        "filesAnalyzed": False,
+        "licenseConcluded": "MIT",
+        "licenseDeclared": "MIT",
+        "supplier": "Person: Tobias Nawa",
+        "externalRefs": purl_ref(f"pkg:github/{repo}@{tag}"),
+        "comment": f"Built from commit {commit}",
+    }
+
+    artifacts: list[dict] = []
+    relationships: list[dict] = [
+        {"spdxElementId": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBES", "relatedSpdxElement": root_id}
+    ]
+    if assets_dir is not None and assets_dir.is_dir():
+        for path in sorted(assets_dir.iterdir()):
+            if not path.is_file() or path.is_symlink() or path.suffix not in (".apk", ".aab"):
+                continue
+            aid = spdx_id("asset", f"mobile-{path.name}")
+            artifacts.append(
+                {
+                    "SPDXID": aid,
+                    "name": path.name,
+                    "versionInfo": version,
+                    "downloadLocation": f"https://github.com/{repo}/releases/download/{tag}/{path.name}",
+                    "filesAnalyzed": False,
+                    "licenseConcluded": "MIT",
+                    "licenseDeclared": "MIT",
+                    "checksums": [{"algorithm": "SHA256", "checksumValue": sha256_of(path)}],
+                    "comment": f"platform=android mobile release {path.suffix.lstrip('.')}",
+                }
+            )
+            relationships.append({"spdxElementId": root_id, "relationshipType": "CONTAINS", "relatedSpdxElement": aid})
+
+    deps = parse_android_packages(repo_root)
+    for dep in deps:
+        relationships.append(
+            {"spdxElementId": root_id, "relationshipType": "DEPENDS_ON", "relatedSpdxElement": dep["SPDXID"]}
+        )
+
+    return {
+        "spdxVersion": "SPDX-2.3",
+        "dataLicense": "CC0-1.0",
+        "SPDXID": "SPDXRef-DOCUMENT",
+        "name": f"tona-mobile-v{version}",
+        "documentNamespace": f"https://github.com/{repo}/releases/tag/{tag}/tona-mobile-v{version}-sbom.spdx.json",
+        "creationInfo": {
+            "created": created,
+            "creators": ["Tool: tona-release-sbom-1.0", "Organization: Tona"],
+        },
+        "packages": [root_pkg, *artifacts, *deps],
+        "relationships": relationships,
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--manifest", required=True, type=Path, help="Path to merged manifest.json")
+    parser.add_argument("--manifest", default=None, type=Path, help="Path to merged manifest.json (desktop release)")
+    parser.add_argument("--mobile", action="store_true", help="Generate mobile-vX.Y.Z SPDX 2.3 SBOM")
+    parser.add_argument("--version", default="", help="Mobile release version (required with --mobile)")
+    parser.add_argument("--commit", default="", help="Git commit SHA (required with --mobile)")
+    parser.add_argument("--created", default="", help="ISO-8601 UTC timestamp (required with --mobile)")
     parser.add_argument("--repo-root", default=Path(__file__).resolve().parent.parent, type=Path)
-    parser.add_argument("--assets-dir", default=None, type=Path, help="Optional merged assets dir for standalone APKs")
+    parser.add_argument("--assets-dir", default=None, type=Path, help="Optional assets dir for mobile APKs/AABs")
     parser.add_argument("--output", required=True, type=Path, help="Output SPDX 2.3 JSON path")
     parser.add_argument("--repo", default="tobias-nawa/tona")
     args = parser.parse_args(argv)
-    manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
-    sbom = build_sbom(manifest, args.repo_root, args.repo, args.assets_dir)
+    if args.mobile:
+        if not args.version or not args.commit or not args.created:
+            parser.error("--mobile requires --version, --commit, and --created")
+        sbom = build_mobile_sbom(
+            version=args.version,
+            commit=args.commit,
+            created=args.created,
+            repo_root=args.repo_root,
+            repo=args.repo,
+            assets_dir=args.assets_dir,
+        )
+    else:
+        if args.manifest is None:
+            parser.error("--manifest is required unless --mobile is set")
+        manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
+        sbom = build_sbom(manifest, args.repo_root, args.repo, args.assets_dir)
     args.output.write_text(json.dumps(sbom, indent=2, sort_keys=False) + "\n", encoding="utf-8")
     print(f"sbom: wrote {len(sbom['packages'])} packages to {args.output}")
     return 0

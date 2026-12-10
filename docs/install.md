@@ -27,7 +27,7 @@ Support levels: [backends/README.md](backends/README.md#tiers). Platform status:
 | Windows 11 x64, NVIDIA RTX 30 / 40 / 50 series | yes | supported |
 | Windows 11 x64, AMD Radeon RX 7700/7800 XT / 9060 XT / 9070 / R9700 | yes | supported |
 | Windows 11 WSL2, NVIDIA CUDA (`/dev/dxg`) | yes (`install.sh --wsl`) | experimental ([wsl.md](use/wsl.md)) |
-| Android 8.0+ (companion app) | yes (`tona-android-<version>.apk`) | supported ([mobile/README.md](../mobile/README.md)) |
+| Android 8.0+ (companion app) | yes (`tona-<version>-android-universal.apk` on `mobile-v*`) | supported ([mobile/README.md](../mobile/README.md)) |
 | CPU only, other GPUs | no | not supported (`tona setup` exits 3; `--backend cpu` is for tests) |
 
 Every release program checks the maintainer's signature and the SHA-256 of every file before it installs
