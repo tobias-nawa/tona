@@ -19,20 +19,9 @@ Runs 30B-70B models starting from 8 GB GPUs and 16 GB Macs (up to 494 tok/s deco
 
 | Coding engine | Desktop app | iOS and Android |
 |---|---|---|
-| Drop-in OpenAI and Anthropic local API | Local chat, Canvas widgets, Markdown notes, and EN/DE UI | Native iOS/iPadOS and Android apps with persistent QR device pairing |
+| Drop-in OpenAI and Anthropic local API | Local chat, Canvas widgets, and Markdown notes | Native iOS/iPadOS and Android apps with persistent QR device pairing |
 | Direct launch for Claude Code, OpenCode, Junie, and Pi | Document management, local OCR, todos, and knowledge graph | Offline-first sync for notes and todos, voice dictation, and camera scan |
 | Shared prompt caches, zero-wait compaction, desktop protection | Offline speech-to-text (57x real-time on CPU), encrypted backup, and background jobs | Same chats, Canvas, documents, and reminders over LAN or HTTPS |
-
-## App
-
-One local workspace for chat, Markdown notes, documents, todos, and audio transcripts. Launch with `tona app` (native desktop window or `tona app --browser`, light and dark themes, English and German UI; [desktop app details](app/README.md)).
-
-- Chat and Canvas: local answers with 4-level thinking effort, model switching, inline citations, charts, and calculators.
-- Notes and documents: plain Markdown notes with version history, AI document management (auto-filing into folders, key field extraction, local OCR, file versioning, built-in viewer), and local search.
-- Todos, knowledge graph, and background jobs: unified workspace tasks, local entity graph across notes and files, recurring reminders, and unattended folder jobs (`tona-agent`, ~15 MB idle RAM with no GPU loaded).
-- Workspace backup: consistent workspace snapshots as `.zip` or AES-256-GCM encrypted `.tona-backup` archives with verification and one-step restore.
-- Offline audio: dictation, transcription, and speaker diarization (`tona transcribe`, down to 2.56% WER on CPU).
-- Mobile companion apps (iOS/iPadOS and Android): native phone and tablet apps with persistent QR device pairing, per-device revocation, offline-first delta sync for notes and todos, voice dictation, and camera document scanning ([mobile guide](mobile/README.md)).
 
 ## Install
 
@@ -48,8 +37,6 @@ Windows (NVIDIA RTX 30 / 40 / 50 series or AMD Radeon RX 7700/7800 XT / 9060 XT 
 irm https://github.com/tobias-nawa/tona/releases/latest/download/install.ps1 | iex
 ```
 
-Android companion app: download `tona-<version>-android-universal.apk` from `mobile-v*` [GitHub Releases](https://github.com/tobias-nawa/tona/releases) ([mobile guide](mobile/README.md)).
-
 ### WSL2 (Experimental)
 
 ```sh
@@ -59,6 +46,12 @@ curl -fsSL https://github.com/tobias-nawa/tona/releases/latest/download/install.
 See [install guide](docs/install.md#windows-subsystem-for-linux-wsl2-experimental) and [WSL2 guide](docs/use/wsl.md) for prerequisites (`/dev/dxg`, Windows GPU driver) and limits.
 
 [Install and build from source](docs/install.md) · [Setup guide](docs/use/installer.md)
+
+## App
+
+Launch the local workspace with `tona app` (or `tona app --browser`) and pair your phone or tablet via QR code.
+
+[Desktop app guide](app/README.md) · [Mobile apps (iOS and Android)](mobile/README.md)
 
 ## Features
 
