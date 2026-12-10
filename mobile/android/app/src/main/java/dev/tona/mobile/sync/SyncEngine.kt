@@ -250,11 +250,11 @@ class SyncEngine(
                     note
                 } else {
                     val versions = if (note.versions.isEmpty()) {
-                        listOf(CachedNoteVersion("current", "Current", body))
+                        listOf(CachedNoteVersion("current", CachedNote.LABEL_CURRENT, body))
                     } else {
                         note.versions.mapIndexed { idx, v -> if (idx == versionIndex) v.copy(body = body) else v }
                     }
-                    note.copy(content = body, updatedAt = now, updatedLabel = "Just now", versions = versions)
+                    note.copy(content = body, updatedAt = now, updatedLabel = CachedNote.LABEL_JUST_NOW, versions = versions)
                 }
             }
             val finalNotes = if (nextNotes.any { it.id == noteId || it.path == path }) {
@@ -268,8 +268,8 @@ class SyncEngine(
                         content = body,
                         rev = baseRev,
                         updatedAt = now,
-                        updatedLabel = "Just now",
-                        versions = listOf(CachedNoteVersion("current", "Current", body)),
+                        updatedLabel = CachedNote.LABEL_JUST_NOW,
+                        versions = listOf(CachedNoteVersion("current", CachedNote.LABEL_CURRENT, body)),
                     ),
                 ) + nextNotes
             }
@@ -332,7 +332,7 @@ class SyncEngine(
             val phase = if (!connectivity.isOnline.value) {
                 SyncPhase.Offline(snap.outbox.size + snap.pendingUploads.size)
             } else {
-                SyncPhase.Error(err.message ?: "Sync failed.")
+                SyncPhase.Error(err.message.orEmpty())
             }
             val next = SyncStatus(
                 isOnline = connectivity.isOnline.value,

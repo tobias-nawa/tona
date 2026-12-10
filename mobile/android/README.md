@@ -1,6 +1,6 @@
 # Tona for Android
 
-Native Android phone and tablet companion for `tona-app`, written in Kotlin and Jetpack Compose with Material 3 Adaptive layouts (`minSdk 26`, `targetSdk 35`).
+Native Android phone and tablet companion for `tona-app`, written in Kotlin and Jetpack Compose with Material 3 Adaptive layouts (`minSdk 26`, `targetSdk 36`).
 
 ## Features
 
@@ -14,7 +14,7 @@ Native Android phone and tablet companion for `tona-app`, written in Kotlin and 
 
 ### Prerequisites
 
-- Android Studio (Ladybug or newer) or Android SDK command-line tools with Platform 35 and JDK 17+.
+- Android Studio (Ladybug or newer) or Android SDK command-line tools with Platform 36 and JDK 17+.
 - USB debugging enabled on your phone or tablet (`adb devices`).
 
 ### Command line

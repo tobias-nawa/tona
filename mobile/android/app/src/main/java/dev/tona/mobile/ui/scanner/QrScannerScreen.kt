@@ -4,7 +4,11 @@
 package dev.tona.mobile.ui.scanner
 
 import android.Manifest
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
@@ -29,6 +33,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -45,6 +50,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -52,6 +58,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
@@ -60,6 +68,8 @@ import com.google.zxing.MultiFormatReader
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 import dev.tona.mobile.R
+import dev.tona.mobile.ui.TestTags
+import dev.tona.mobile.ui.theme.ForceDarkSystemBars
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -71,13 +81,22 @@ private val SCANNER_MUTED = Color(0xFFC4CBD6)
 private val SCANNER_STEEL = Color(0xFF68AEE0)
 private val SCANNER_CTA = Color(0xFF1D557A)
 
+internal data class CameraPermissionState(
+    val hasPermission: Boolean,
+    val requestPermission: () -> Unit,
+)
+
 @Composable
 fun QrScannerScreen(
     onCodeScanned: (String) -> Unit,
     onSimulateDemo: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    val hasPermission = rememberCameraPermission()
+    ForceDarkSystemBars()
+    val context = LocalContext.current
+    val permission = rememberCameraPermission()
+    var cameraUnavailable by remember { mutableStateOf(false) }
+
     Column(
         modifier = Modifier.fillMaxSize().background(SCANNER_BG).statusBarsPadding().navigationBarsPadding(),
     ) {
@@ -91,26 +110,30 @@ fun QrScannerScreen(
                 .background(SCANNER_PANEL),
             contentAlignment = Alignment.Center,
         ) {
-            if (hasPermission) {
-                CameraXQrPreview(onDecoded = onCodeScanned)
-            } else {
-                Text(
-                    text = stringResource(R.string.camera_permission_needed),
-                    color = SCANNER_MUTED,
-                    fontSize = 14.sp,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(24.dp),
+            when {
+                !permission.hasPermission -> CameraPermissionPrompt(
+                    message = stringResource(R.string.camera_permission_needed),
+                    onGrant = permission.requestPermission,
+                    onOpenSettings = { openAppSettings(context) },
                 )
+                cameraUnavailable -> CameraErrorView(message = stringResource(R.string.camera_unavailable))
+                else -> {
+                    CameraXQrPreview(
+                        onDecoded = onCodeScanned,
+                        onCameraError = { cameraUnavailable = true },
+                    )
+                    ScannerCornerFrame(modifier = Modifier.size(224.dp))
+                }
             }
-            ScannerCornerFrame(modifier = Modifier.size(224.dp))
         }
         QrScannerFooter(onSimulateDemo = onSimulateDemo)
     }
 }
 
 @Composable
-internal fun rememberCameraPermission(): Boolean {
+internal fun rememberCameraPermission(): CameraPermissionState {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     var hasPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
@@ -120,10 +143,87 @@ internal fun rememberCameraPermission(): Boolean {
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         hasPermission = it
     }
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasPermission = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                    PackageManager.PERMISSION_GRANTED
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     LaunchedEffect(Unit) {
         if (!hasPermission) launcher.launch(Manifest.permission.CAMERA)
     }
-    return hasPermission
+    return CameraPermissionState(
+        hasPermission = hasPermission,
+        requestPermission = { launcher.launch(Manifest.permission.CAMERA) },
+    )
+}
+
+internal fun openAppSettings(context: Context) {
+    runCatching {
+        val intent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", context.packageName, null),
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+    }
+}
+
+internal fun resolveCameraSelector(provider: ProcessCameraProvider): CameraSelector? = when {
+    runCatching { provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA) }.getOrDefault(false) ->
+        CameraSelector.DEFAULT_BACK_CAMERA
+    runCatching { provider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA) }.getOrDefault(false) ->
+        CameraSelector.DEFAULT_FRONT_CAMERA
+    else -> null
+}
+
+@Composable
+internal fun CameraPermissionPrompt(
+    message: String,
+    onGrant: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = message,
+            color = SCANNER_MUTED,
+            fontSize = 14.sp,
+            textAlign = TextAlign.Center,
+        )
+        Button(
+            onClick = onGrant,
+            modifier = Modifier.testTag(TestTags.SCANNER_GRANT_PERMISSION),
+            shape = RoundedCornerShape(8.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = SCANNER_CTA, contentColor = Color(0xFFF3F7FA)),
+        ) {
+            Text(stringResource(R.string.grant_camera_permission))
+        }
+        OutlinedButton(
+            onClick = onOpenSettings,
+            modifier = Modifier.testTag(TestTags.SCANNER_OPEN_SETTINGS),
+            shape = RoundedCornerShape(8.dp),
+        ) {
+            Text(stringResource(R.string.open_app_settings), color = SCANNER_INK)
+        }
+    }
+}
+
+@Composable
+internal fun CameraErrorView(message: String) {
+    Text(
+        text = message,
+        color = SCANNER_MUTED,
+        fontSize = 14.sp,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.padding(24.dp),
+    )
 }
 
 @Composable
@@ -166,11 +266,24 @@ private fun QrScannerFooter(onSimulateDemo: () -> Unit) {
 }
 
 @Composable
-private fun CameraXQrPreview(onDecoded: (String) -> Unit) {
+private fun CameraXQrPreview(
+    onDecoded: (String) -> Unit,
+    onCameraError: () -> Unit,
+) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val executor = remember { Executors.newSingleThreadExecutor() }
     val delivered = remember { AtomicBoolean(false) }
-    DisposableEffect(Unit) { onDispose { executor.shutdownNow() } }
+    val disposed = remember { AtomicBoolean(false) }
+    var boundProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            disposed.set(true)
+            runCatching { boundProvider?.unbindAll() }
+            boundProvider = null
+            executor.shutdownNow()
+        }
+    }
 
     AndroidView(
         modifier = Modifier.fillMaxSize(),
@@ -179,7 +292,20 @@ private fun CameraXQrPreview(onDecoded: (String) -> Unit) {
             val future = ProcessCameraProvider.getInstance(ctx)
             future.addListener(
                 {
-                    val provider = future.get()
+                    val provider = runCatching { future.get() }.getOrElse {
+                        onCameraError()
+                        return@addListener
+                    }
+                    if (disposed.get()) {
+                        runCatching { provider.unbindAll() }
+                        return@addListener
+                    }
+                    val selector = resolveCameraSelector(provider)
+                    if (selector == null) {
+                        onCameraError()
+                        return@addListener
+                    }
+                    boundProvider = provider
                     val preview = Preview.Builder().build().also { it.surfaceProvider = previewView.surfaceProvider }
                     val analysis = ImageAnalysis.Builder()
                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
@@ -196,7 +322,9 @@ private fun CameraXQrPreview(onDecoded: (String) -> Unit) {
                         }
                     runCatching {
                         provider.unbindAll()
-                        provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                        provider.bindToLifecycle(lifecycleOwner, selector, preview, analysis)
+                    }.onFailure {
+                        onCameraError()
                     }
                 },
                 ContextCompat.getMainExecutor(ctx),

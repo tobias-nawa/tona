@@ -9,7 +9,7 @@
 -keepclasseswithmembers class dev.tona.mobile.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
-# Compile-only ErrorProne annotations referenced in Tink bytecode (via androidx.security:security-crypto).
+# Compile-only ErrorProne annotations referenced in transitive AndroidX / Guava bytecode.
 -dontwarn com.google.errorprone.annotations.CanIgnoreReturnValue
 -dontwarn com.google.errorprone.annotations.CheckReturnValue
 -dontwarn com.google.errorprone.annotations.Immutable

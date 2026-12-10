@@ -1,0 +1,8 @@
+Initial Android release of tona:
+- Local AI chat with SSE streaming, citations, and Canvas charts/calculator
+- CameraX QR pairing, local network discovery, and document scanning
+- Native 16 kHz WAV voice dictation over LAN HTTP or HTTPS
+- Android Share integration into your local Documents archive
+- Offline-first Todos and versioned Markdown Notes with delta sync
+- Adaptive phone and tablet layouts in English and German
+- Bundled offline demo mode to test without a server

@@ -39,7 +39,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,8 +70,8 @@ fun OnboardingScreen(
     onEnterOfflineDemo: () -> Unit,
 ) {
     val colors = TonaTheme.colors
-    var manualOpen by remember { mutableStateOf(false) }
-    var manualUrl by remember { mutableStateOf("") }
+    var manualOpen by rememberSaveable { mutableStateOf(false) }
+    var manualUrl by rememberSaveable { mutableStateOf("") }
     val servers = state.discoveredServers
 
     Box(
@@ -209,12 +209,14 @@ private fun OnboardingFooter(onToggleManual: () -> Unit, onEnterDemo: () -> Unit
         Text(stringResource(R.string.try_offline_demo), color = colors.muted, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
     }
     Spacer(Modifier.height(4.dp))
-    TextButton(onClick = { runCatching { uriHandler.openUri("https://github.com/tobias-nawa/tona") } }) {
+    TextButton(onClick = { runCatching { uriHandler.openUri(DESKTOP_SERVER_URL) } }) {
         Text(stringResource(R.string.get_server_github), color = colors.muted, fontSize = 12.5.sp)
         Spacer(Modifier.size(4.dp))
         Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, tint = colors.muted, modifier = Modifier.size(13.dp))
     }
 }
+
+private const val DESKTOP_SERVER_URL = "https://github.com/tobias-nawa/tona/blob/main/docs/desktop-server.md"
 
 @Composable
 private fun DiscoveredServerRow(server: DiscoveredServer, onClick: () -> Unit) {

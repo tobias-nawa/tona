@@ -9,7 +9,7 @@ Store copy, privacy answers, review notes, and permission audits live in [mobile
 | Store | Platform | Artifact | Signing | Listing source |
 |---|---|---|---|---|
 | Apple TestFlight and App Store | iOS 17+ / iPadOS 17+ | `.xcarchive` uploaded via `xcodebuild -exportArchive` | Apple App Store Connect API automatic cloud signing (`APPLE_DEVELOPMENT_TEAM`, `ASC_*`) | [app-store-listing.md](../../mobile/store/app-store-listing.md) |
-| Google Play | Android 8.0+ (`minSdk 26`, `targetSdk 35`) | Signed Android App Bundle (`.aab`) | Play App Signing + upload keystore (`ANDROID_KEYSTORE_*`), OIDC upload (`GCP_*`) | [play-store-listing.md](../../mobile/store/play-store-listing.md) |
+| Google Play | Android 8.0+ (`minSdk 26`, `targetSdk 36`) | Signed Android App Bundle (`.aab`) | Play App Signing + upload keystore (`ANDROID_KEYSTORE_*`), OIDC upload (`GCP_*`) | [play-store-listing.md](../../mobile/store/play-store-listing.md) |
 | F-Droid | Android 8.0+ | Reproducible unsigned/rebuilt APK from git tag | F-Droid build server (or maintainer reproducible check) | `mobile/android/fastlane/metadata/android/{en-US,de-DE}/` |
 | GitHub Releases (sideload) | Android 8.0+ | Signed `tona-<version>-android-universal.apk`, `SHA256SUMS`, `tona-mobile-v<version>-sbom.spdx.json` | Upload keystore (`ANDROID_KEYSTORE_*`) + GitHub build and SBOM attestations | `mobile-vX.Y.Z` tag ([release-mobile.yml](../../.github/workflows/release-mobile.yml)) |
 
@@ -71,7 +71,7 @@ Confirm `mobile/ios/project.yml` and both `.entitlements` files match `com.tobia
 
 1. In App Store Connect, create a new iOS app bound to Bundle ID `com.tobiasnawa.tona.mobile`, SKU `tona-mobile`, primary language English (U.S.), and add German (`de-DE`) as a secondary localization.
 2. Fill App Information, App Privacy ("Data Not Collected"), Pricing ("Free"), and App Review Notes from [mobile/store/app-store-listing.md](../../mobile/store/app-store-listing.md).
-3. Set the Privacy Policy URL to `https://github.com/tobias-nawa/tona/blob/main/PRIVACY.md`.
+3. Set the Privacy Policy URL to `https://github.com/tobias-nawa/tona/blob/main/PRIVACY.md` (or `https://tobias-nawa.github.io/tona/privacy.html` if GitHub Pages is enabled from `docs/`, backed by [docs/privacy.html](../privacy.html)).
 4. Generate an App Store Connect API key (`.p8`) with the App Manager role for headless CLI uploads. Keep the `.p8` file outside the repository with `chmod 600`.
 
 ### 3. Export Compliance
@@ -83,7 +83,7 @@ Tona uses only standard Apple operating system encryption (HTTPS/TLS via `URLSes
 
 ### 4. Archive and upload from macOS CLI
 
-Requires macOS with Xcode 15.4+ and XcodeGen (`brew install xcodegen`). Never commit a Team ID, `.p8` key, or signing certificate into the repository.
+Requires macOS with Xcode 26+ (required for App Store and TestFlight submissions) and XcodeGen (`brew install xcodegen`). Never commit a Team ID, `.p8` key, or signing certificate into the repository.
 
 ```sh
 # Dry-run archive only (no upload to App Store Connect)
@@ -129,7 +129,7 @@ Never commit `.p12`, `.jks`, or keystore passwords to git. Export the public cer
 
 1. Create the app in Google Play Console with package name `com.tobiasnawa.tona.mobile`, default language English (United States), free distribution, no ads.
 2. Enable Play App Signing so Google manages the distribution key while you retain the upload key.
-3. Fill Store Listing (`en-US` and `de-DE`), Privacy Policy URL (`https://github.com/tobias-nawa/tona/blob/main/PRIVACY.md`), App Access ("Try offline demo"), and Data Safety ("No data collected, no data shared") from [mobile/store/play-store-listing.md](../../mobile/store/play-store-listing.md).
+3. Fill Store Listing (`en-US` and `de-DE`), Privacy Policy URL (`https://github.com/tobias-nawa/tona/blob/main/PRIVACY.md`, or optional GitHub Pages static URL `https://tobias-nawa.github.io/tona/privacy.html` from [docs/privacy.html](../privacy.html)), App Access ("Try offline demo"), and Data Safety ("No data collected, no data shared") from [mobile/store/play-store-listing.md](../../mobile/store/play-store-listing.md).
 4. Complete the Content Rating (IARC), Target Audience (18+ or 13+, not designed for children), News/Health/Financial declarations ("No"), and Government Apps ("No").
 
 ### 3. Build the signed Android App Bundle (`.aab`)

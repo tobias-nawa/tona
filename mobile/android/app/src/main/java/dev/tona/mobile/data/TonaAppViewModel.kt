@@ -61,13 +61,14 @@ class TonaAppViewModel internal constructor(
             applyCachedSnapshot()
             refreshFromServer()
         }
-        if (enableNsdDiscovery) {
+        if (enableNsdDiscovery && saved == null) {
             startDiscovery()
         }
     }
 
     override fun onCleared() {
         super.onCleared()
+        stopDiscovery()
         connectivity.stop()
     }
 
@@ -125,6 +126,13 @@ class TonaAppViewModel internal constructor(
         }
     }
 
+    fun stopDiscovery() {
+        discoveryJob?.cancel()
+        discoveryJob = null
+    }
+
+    internal fun isDiscoveryActive(): Boolean = discoveryJob?.isActive == true
+
     fun unlockBiometric() = _state.update { it.copy(isLocked = false, biometricError = null) }
 
     fun setBiometricError(message: String) = _state.update { it.copy(biometricError = message) }
@@ -170,15 +178,17 @@ class TonaAppViewModel internal constructor(
     fun dismissConflictNotice() = syncEngine.dismissConflictNotices()
 
     fun enterOfflineDemo() {
+        stopDiscovery()
         client = null
         loadSeededWorkspace(
             offlineDemo = true,
-            server = ServerProfile("Offline Demo", "", "", "Demo"),
+            server = ServerProfile(str(R.string.connected_demo), "", "", "Demo"),
             transport = null,
         )
     }
 
     fun enterPairedWorkspaceForTest(serverName: String, transport: SyncTransport) {
+        stopDiscovery()
         client = null
         loadSeededWorkspace(
             offlineDemo = false,
@@ -213,7 +223,12 @@ class TonaAppViewModel internal constructor(
         }
     }
 
-    fun openOnboarding() = _state.update { it.copy(showOnboarding = true, errorMessage = null) }
+    fun openOnboarding() {
+        _state.update { it.copy(showOnboarding = true, errorMessage = null) }
+        if (enableNsdDiscovery) {
+            startDiscovery()
+        }
+    }
 
     fun pairWithUrl(rawUrl: String, displayName: String? = null) {
         val parsed = PairingUrl.parse(rawUrl, requireToken = false)
@@ -229,6 +244,7 @@ class TonaAppViewModel internal constructor(
         _state.update { it.copy(isBusy = true, errorMessage = null, authRevoked = false) }
         val result = TonaRemoteActions.pairWithHost(info, displayName, str(R.string.qr_hint), store, _state)
         result.onSuccess { (candidate, session) ->
+            stopDiscovery()
             client = candidate
             syncEngine.attachTransport(candidate)
             val persisted = store.saveSession(session)
@@ -249,7 +265,7 @@ class TonaAppViewModel internal constructor(
             }
             refreshFromServer()
         }.onFailure { err ->
-            _state.update { it.copy(isBusy = false, errorMessage = err.message ?: "Connection failed.") }
+            _state.update { it.copy(isBusy = false, errorMessage = err.message ?: str(R.string.connection_failed)) }
         }
     }
 
@@ -319,8 +335,8 @@ class TonaAppViewModel internal constructor(
         val clean = title.trim()
         if (clean.isEmpty()) return
         val bucket = if (_state.value.todoView == TodoViewFilter.UPCOMING) "upcoming" else "today"
-        val due = if (bucket == "upcoming") "Next week" else "Today"
-        syncEngine.upsertTodo(title = clean, bucket = bucket, due = due, listName = "Workshop")
+        val due = if (bucket == "upcoming") str(R.string.next_week) else str(R.string.today)
+        syncEngine.upsertTodo(title = clean, bucket = bucket, due = due, listName = str(R.string.todo_list_general))
         _state.update { it.copy(todos = syncEngine.visibleTodos()) }
         if (syncEngine.isOnline()) syncNow()
     }
@@ -387,7 +403,8 @@ class TonaAppViewModel internal constructor(
             return
         }
         if (_state.value.offlineDemo || activeClient == null) {
-            val added = DemoRepository.demoScannedDocument(System.currentTimeMillis().toString())
+            val base = DemoRepository.demoScannedDocument(System.currentTimeMillis().toString())
+            val added = if (filename.isNotBlank()) base.copy(title = filename, filename = filename) else base
             _state.update {
                 it.copy(documents = listOf(added) + it.documents, activeTab = MainTab.DOCS, selectedDocFolder = added.folder)
             }
@@ -488,8 +505,13 @@ class TonaAppViewModel internal constructor(
                     notes = emptyList(), statusBanner = banner,
                 )
             }
+            if (enableNsdDiscovery) {
+                startDiscovery()
+            }
         }
     }
+
+    fun showBanner(message: String) = _state.update { it.copy(statusBanner = message) }
 
     fun clearBanner() = _state.update { it.copy(statusBanner = null, errorMessage = null) }
 

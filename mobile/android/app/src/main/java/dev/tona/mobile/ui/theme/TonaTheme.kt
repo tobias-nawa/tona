@@ -3,7 +3,12 @@
 
 package dev.tona.mobile.ui.theme
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.res.Configuration
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
@@ -11,16 +16,20 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import dev.tona.mobile.data.AppLanguage
 import dev.tona.mobile.data.AppThemeMode
 import java.util.Locale
@@ -219,15 +228,57 @@ fun TonaAppTheme(
             localizedCtx to updated
         }
     }
-    CompositionLocalProvider(
-        LocalContext provides effectiveContext,
-        LocalConfiguration provides effectiveConfig,
-        LocalTonaColors provides palette,
-    ) {
+    val baseActivityResultOwner = LocalActivityResultRegistryOwner.current
+    val baseBackDispatcherOwner = LocalOnBackPressedDispatcherOwner.current
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = view.context.findActivity()?.window ?: return@SideEffect
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = !dark
+                isAppearanceLightNavigationBars = !dark
+            }
+        }
+    }
+    val provided = buildList {
+        add(LocalContext provides effectiveContext)
+        add(LocalConfiguration provides effectiveConfig)
+        add(LocalTonaColors provides palette)
+        if (baseActivityResultOwner != null) {
+            add(LocalActivityResultRegistryOwner provides baseActivityResultOwner)
+        }
+        if (baseBackDispatcherOwner != null) {
+            add(LocalOnBackPressedDispatcherOwner provides baseBackDispatcherOwner)
+        }
+    }
+    CompositionLocalProvider(*provided.toTypedArray()) {
         MaterialTheme(
             colorScheme = m3Scheme,
             typography = TonaTypography,
             content = content,
         )
     }
+}
+
+@Composable
+fun ForceDarkSystemBars() {
+    val view = LocalView.current
+    val isThemeDark = TonaTheme.colors.isDark
+    if (view.isInEditMode) return
+    DisposableEffect(view, isThemeDark) {
+        val window = view.context.findActivity()?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        controller?.isAppearanceLightStatusBars = false
+        controller?.isAppearanceLightNavigationBars = false
+        onDispose {
+            controller?.isAppearanceLightStatusBars = !isThemeDark
+            controller?.isAppearanceLightNavigationBars = !isThemeDark
+        }
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

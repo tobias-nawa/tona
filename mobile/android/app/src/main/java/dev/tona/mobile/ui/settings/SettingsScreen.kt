@@ -13,16 +13,21 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -67,6 +72,7 @@ fun SettingsScreen(
                 SyncSettingsSection(state, viewModel)
                 SecuritySettingsSection(state, viewModel)
                 PreferencesSettingsSection(state, viewModel)
+                LegalSettingsSection()
                 Spacer(Modifier.height(24.dp))
                 Text(
                     text = stringResource(R.string.settings_version_footer, BuildConfig.VERSION_NAME),
@@ -88,7 +94,13 @@ private fun ServerSettingsSection(state: TonaUiState, onSwitchServer: () -> Unit
     SectionLabel(stringResource(R.string.settings_server))
     Column(modifier = Modifier.padding(vertical = 10.dp)) {
         Text(state.server.name, color = colors.ink, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
-        val mode = stringResource(if (state.offlineDemo) R.string.connected_demo else R.string.connected_lan)
+        val modeRes = when {
+            state.offlineDemo -> R.string.connected_demo
+            state.server.transport.equals("HTTPS", ignoreCase = true) ||
+                state.server.baseUrl.startsWith("https://", ignoreCase = true) -> R.string.connected_https
+            else -> R.string.connected_lan
+        }
+        val mode = stringResource(modeRes)
         val subtitle = if (state.offlineDemo || state.server.hostLabel.isBlank()) mode else "${state.server.hostLabel} · $mode"
         Text(subtitle, color = colors.muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
     }
@@ -239,6 +251,26 @@ private fun PreferencesSettingsSection(state: TonaUiState, viewModel: TonaAppVie
 }
 
 @Composable
+private fun LegalSettingsSection() {
+    val colors = TonaTheme.colors
+    val uriHandler = LocalUriHandler.current
+    SectionLabel(stringResource(R.string.settings_legal))
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(TestTags.SETTINGS_PRIVACY_POLICY)
+            .clickable { runCatching { uriHandler.openUri(PRIVACY_POLICY_URL) } }
+            .padding(vertical = 14.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(stringResource(R.string.privacy_policy), color = colors.accent, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+        Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, tint = colors.muted, modifier = Modifier.size(16.dp))
+    }
+    HorizontalDivider(color = colors.lineSubtle)
+}
+
+@Composable
 private fun SectionLabel(text: String) {
     Text(
         text = text,
@@ -248,3 +280,5 @@ private fun SectionLabel(text: String) {
         modifier = Modifier.padding(top = 18.dp, bottom = 6.dp),
     )
 }
+
+internal const val PRIVACY_POLICY_URL = "https://github.com/tobias-nawa/tona/blob/main/PRIVACY.md"

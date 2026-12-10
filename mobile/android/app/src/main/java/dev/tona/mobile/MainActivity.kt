@@ -36,8 +36,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
-        // Re-lock whenever the app leaves the foreground if biometric lock is enabled (TONA-2026-12-A2-007).
-        viewModel.lockIfBiometricEnabled()
+        // Re-lock when leaving the foreground, but never across configuration changes
+        // such as rotation, foldable resize, or live language switching (TONA-2026-12-A2-007).
+        if (!isChangingConfigurations) {
+            viewModel.lockIfBiometricEnabled()
+        }
     }
 
     private fun promptBiometricUnlock() {

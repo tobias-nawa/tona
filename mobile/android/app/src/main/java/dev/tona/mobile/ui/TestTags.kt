@@ -66,6 +66,14 @@ object TestTags {
 
     const val SETTINGS_OFFLINE_TOGGLE = "settings_offline_toggle"
     const val SETTINGS_SYNC_NOW = "settings_sync_now"
+    const val SETTINGS_PRIVACY_POLICY = "settings_privacy_policy"
+
+    const val SCANNER_SHUTTER_BUTTON = "scanner_shutter_button"
+    const val SCANNER_GRANT_PERMISSION = "scanner_grant_permission"
+    const val SCANNER_OPEN_SETTINGS = "scanner_open_settings"
+
+    const val VOICE_SEND_BUTTON = "voice_send_button"
+    const val VOICE_GRANT_PERMISSION = "voice_grant_permission"
 
     fun settingsLanguage(lang: AppLanguage): String = "settings_lang_${lang.tag}"
 

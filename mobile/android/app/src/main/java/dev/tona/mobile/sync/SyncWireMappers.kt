@@ -112,9 +112,9 @@ internal object SyncWireMappers {
             content = content,
             rev = rev,
             updatedAt = updatedAt,
-            updatedLabel = obj.str("updated").ifBlank { "Recent" },
+            updatedLabel = obj.str("updated").ifBlank { CachedNote.LABEL_RECENT },
             versions = if (content.isNotEmpty()) {
-                listOf(CachedNoteVersion("current", "Current", content))
+                listOf(CachedNoteVersion("current", CachedNote.LABEL_CURRENT, content))
             } else {
                 emptyList()
             },

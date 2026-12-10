@@ -17,7 +17,7 @@
     <string name="discovered_on_lan">Im lokalen Netzwerk gefunden</string>
     <string name="enter_server_manually">Server-URL manuell eingeben</string>
     <string name="try_offline_demo">Offline-Demo testen</string>
-    <string name="get_server_github">Noch keinen Server installiert? tona auf GitHub laden</string>
+    <string name="get_server_github">Noch keinen Desktop-Server? Installationsanleitung</string>
     <string name="connect">Verbinden</string>
     <string name="server_url_placeholder">http://192.168.1.50:8667</string>
 
@@ -48,6 +48,14 @@
     <string name="new_chat">Neuer Chat</string>
     <string name="chat_messages_count">%1$s · %2$d Nachr.</string>
     <string name="today">Heute</string>
+    <string name="tomorrow">Morgen</string>
+    <string name="in_three_days">In 3 Tagen</string>
+    <string name="next_week">Nächste Woche</string>
+    <string name="no_due_date">Kein Fälligkeitsdatum</string>
+    <string name="todo_list_general">Allgemein</string>
+    <string name="just_now">Gerade eben</string>
+    <string name="recent_label">Kürzlich</string>
+    <string name="version_current">Aktuell</string>
     <string name="upcoming">Demnächst</string>
     <string name="lists">Listen</string>
     <string name="earlier">Früher</string>
@@ -63,7 +71,10 @@
     <string name="voice_dictation">Spracheingabe</string>
     <string name="attach_title">Zum Chat hinzufügen</string>
     <string name="attach_scan">Dokument mit Kamera scannen</string>
+    <string name="attach_pick_file">Datei wählen (PDF oder Bild)</string>
+    <string name="attach_pick_photo">Foto wählen</string>
     <string name="attach_browse">Dokumente durchsuchen</string>
+    <string name="attach_file_too_large">Ausgewählte Datei konnte nicht gelesen werden oder ist größer als 50 MB.</string>
 
     <string name="canvas_title">Canvas</string>
     <string name="canvas_empty">Noch keine Widgets in diesem Chat. Frage tona nach einem Diagramm, einer Berechnung oder Zusammenfassung.</string>
@@ -79,6 +90,9 @@
     <string name="voice_sample_transcript">Fasse die Sonnenberg-Rechnung zusammen und erstelle eine Erinnerung für Freitag.</string>
     <string name="voice_no_speech">Keine Sprache erkannt.</string>
     <string name="voice_failed">Transkription fehlgeschlagen.</string>
+    <string name="mic_permission_needed">Mikrofonzugriff wird für die Spracheingabe benötigt.</string>
+    <string name="grant_mic_permission">Mikrofonzugriff erlauben</string>
+    <string name="voice_mic_unavailable">Mikrofon ist auf diesem Gerät nicht verfügbar.</string>
 
     <string name="add_task_placeholder">Aufgabe hinzufügen…</string>
     <string name="add_task_action">Aufgabe anlegen</string>
@@ -116,7 +130,10 @@
     <string name="settings_offline_mode">Offline arbeiten</string>
     <string name="settings_pending_changes">Ausstehende Änderungen: %1$d</string>
     <string name="connected_lan">Verbunden über LAN</string>
+    <string name="connected_https">Verbunden über HTTPS</string>
     <string name="connected_demo">Offline-Demomodus</string>
+    <string name="connection_failed">Verbindung fehlgeschlagen.</string>
+    <string name="sync_failed_default">Synchronisierung fehlgeschlagen.</string>
     <string name="switch_server">Server wechseln / neu koppeln</string>
     <string name="settings_security">Sicherheit</string>
     <string name="biometric_unlock">Biometrische Entsperrung</string>
@@ -138,15 +155,22 @@
     <string name="theme_system">System</string>
     <string name="theme_light">Hell</string>
     <string name="theme_dark">Dunkel</string>
+    <string name="settings_legal">Datenschutz &amp; Rechtliches</string>
+    <string name="privacy_policy">Datenschutzerklärung</string>
     <string name="settings_version_footer">tona mobil · v%1$s · Android</string>
 
     <string name="qr_hint">Auf den QR-Code in tona Desktop -> Einstellungen -> Mobil richten</string>
     <string name="camera_permission_needed">Kamerazugriff wird zum Scannen von QR-Codes und Dokumenten benötigt.</string>
+    <string name="grant_camera_permission">Kamerazugriff erlauben</string>
+    <string name="open_app_settings">Einstellungen öffnen</string>
+    <string name="camera_unavailable">Kamera ist auf diesem Gerät nicht verfügbar.</string>
     <string name="scanner_pill_capture">Kamera · %1$s</string>
     <string name="scanner_pill_review">Kamera · %1$s</string>
-    <string name="scanner_edges_detected">Dokumentränder erkannt</string>
-    <string name="scanner_auto_crop">Zuschnitt: Ein</string>
-    <string name="scanner_cropped">Zugeschnitten</string>
+    <string name="scanner_frame_hint">Dokument im Rahmen ausrichten</string>
+    <string name="scanner_mode_label">Dokumentenscan</string>
+    <string name="scanner_preview">Vorschau</string>
+    <string name="scanner_shutter_description">Dokumentfoto aufnehmen</string>
+    <string name="scanner_capture_failed">Aufnahme fehlgeschlagen. Bitte erneut versuchen.</string>
     <string name="scanner_auto_file">Automatischer Zielordner</string>
     <string name="scanner_default_folder">Automatischer Ordner</string>
     <string name="retake">Neu aufnehmen</string>
@@ -157,6 +181,8 @@
     <string name="share_single_file_summary">%1$s · %2$d KB</string>
     <string name="share_files_count">%1$d Dateien</string>
     <string name="share_queued_offline">Wartet auf Upload bei Verbindung per LAN/VPN</string>
+    <string name="share_loading_items">Geteilte Dateien werden vorbereitet…</string>
+    <string name="share_no_supported_files">Keine unterstützten Dateien konnten gelesen werden.</string>
 
     <string name="back">Zurück</string>
     <string name="cancel">Abbrechen</string>

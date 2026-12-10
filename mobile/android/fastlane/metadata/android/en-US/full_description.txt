@@ -1,5 +1,18 @@
 tona is the open-source Android companion for your local tona server.
 
-Connect over your local network or private HTTPS tunnel with a short-lived QR code. Chat with your local models, view charts and calculator widgets on Canvas, dictate voice notes over LAN HTTP, scan receipts and PDFs with CameraX, share files from other apps directly into your Documents archive, manage Todos, and browse versioned Notes.
+Run AI models on your own computer and reach your workspace from your phone or tablet over Wi-Fi or a private HTTPS tunnel. Everything stays on your own hardware without cloud accounts, subscriptions, or tracking.
 
-Built with 100% open-source libraries (zero Google Play Services, zero Firebase, zero tracking). Includes an offline demo mode to explore the interface before connecting a server.
+Features
+- Local AI chat: Stream answers from your local models with inline citations to your documents and notes.
+- Canvas widgets: View charts and use an interactive calculator alongside your chat.
+- Document capture and Android Share: Scan receipts and PDFs with CameraX, or share files from other apps directly into your local Documents archive.
+- Voice dictation: Record 16 kHz WAV audio natively and transcribe it on your local server over LAN HTTP or HTTPS.
+- Versioned Markdown notes: Read, edit, and browse previous versions of your notes.
+- Todos with offline sync: Add, complete, and reorder tasks offline; queued edits sync once your server is reachable.
+- Adaptive phone and tablet UI: Material 3 navigation bar on phones and split-pane layouts on tablets, in English and German.
+
+Try it without a server
+Tap "Try offline demo" on the first screen to test every feature with bundled sample data.
+
+100% open source
+Built with open-source libraries only: zero Google Play Services, zero Firebase, zero ML Kit, and zero analytics SDKs.

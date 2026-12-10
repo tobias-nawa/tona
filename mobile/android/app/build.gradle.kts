@@ -9,7 +9,7 @@ plugins {
 
 android {
     namespace = "dev.tona.mobile"
-    compileSdk = 35
+    compileSdk = 36
 
     val releaseKeystorePath = System.getenv("TONA_ANDROID_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
     val releaseKeystorePassword = System.getenv("TONA_ANDROID_KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
@@ -29,7 +29,7 @@ android {
     defaultConfig {
         applicationId = "com.tobiasnawa.tona.mobile"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 1
         versionName = System.getenv("TONA_ANDROID_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "0.9.0"
 
@@ -91,7 +91,17 @@ android {
         localeFilters += listOf("en", "de")
     }
 
+    // Keep both EN and DE resources in every Play Store AAB install so live in-app language switching works.
+    bundle {
+        language {
+            enableSplit = false
+        }
+    }
+
     packaging {
+        jniLibs {
+            useLegacyPackaging = false
+        }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }

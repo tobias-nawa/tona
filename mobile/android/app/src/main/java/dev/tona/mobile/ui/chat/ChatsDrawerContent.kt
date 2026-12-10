@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import dev.tona.mobile.R
 import dev.tona.mobile.data.ChatThread
 import dev.tona.mobile.ui.TestTags
+import dev.tona.mobile.ui.components.localizedTimestampLabel
 import dev.tona.mobile.ui.theme.TonaTheme
 
 @Composable
@@ -60,7 +62,7 @@ fun ChatsDrawerContent(
     onClose: () -> Unit,
 ) {
     val colors = TonaTheme.colors
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     val filtered = remember(chats, query) {
         val q = query.trim().lowercase()
         if (q.isEmpty()) chats else chats.filter { it.title.lowercase().contains(q) }
@@ -212,7 +214,7 @@ private fun ChatThreadRow(thread: ChatThread, selected: Boolean, onClick: () -> 
             overflow = TextOverflow.Ellipsis,
         )
         Text(
-            text = stringResource(R.string.chat_messages_count, thread.updated, thread.messages.size),
+            text = stringResource(R.string.chat_messages_count, localizedTimestampLabel(thread.updated), thread.messages.size),
             color = colors.muted,
             fontSize = 12.sp,
             maxLines = 1,

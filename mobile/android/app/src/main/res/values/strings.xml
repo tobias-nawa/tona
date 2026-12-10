@@ -17,7 +17,7 @@
     <string name="discovered_on_lan">Discovered on local network</string>
     <string name="enter_server_manually">Enter server URL manually</string>
     <string name="try_offline_demo">Try offline demo</string>
-    <string name="get_server_github">Need the desktop server? Get tona on GitHub</string>
+    <string name="get_server_github">Need the desktop server? Install guide</string>
     <string name="connect">Connect</string>
     <string name="server_url_placeholder">http://192.168.1.50:8667</string>
 
@@ -48,6 +48,14 @@
     <string name="new_chat">New chat</string>
     <string name="chat_messages_count">%1$s · %2$d msg</string>
     <string name="today">Today</string>
+    <string name="tomorrow">Tomorrow</string>
+    <string name="in_three_days">In 3 days</string>
+    <string name="next_week">Next week</string>
+    <string name="no_due_date">No due date</string>
+    <string name="todo_list_general">General</string>
+    <string name="just_now">Just now</string>
+    <string name="recent_label">Recent</string>
+    <string name="version_current">Current</string>
     <string name="upcoming">Upcoming</string>
     <string name="lists">Lists</string>
     <string name="earlier">Earlier</string>
@@ -63,7 +71,10 @@
     <string name="voice_dictation">Voice dictation</string>
     <string name="attach_title">Add to chat</string>
     <string name="attach_scan">Scan document with camera</string>
+    <string name="attach_pick_file">Choose file (PDF or image)</string>
+    <string name="attach_pick_photo">Choose photo</string>
     <string name="attach_browse">Browse documents</string>
+    <string name="attach_file_too_large">Selected file could not be read or exceeds 50 MB.</string>
 
     <string name="canvas_title">Canvas</string>
     <string name="canvas_empty">No widgets in this chat yet. Ask tona for a chart, calculation, or structured summary.</string>
@@ -79,6 +90,9 @@
     <string name="voice_sample_transcript">Summarize the Sonnenberg invoice and add a reminder for Friday.</string>
     <string name="voice_no_speech">No speech detected.</string>
     <string name="voice_failed">Transcription failed.</string>
+    <string name="mic_permission_needed">Microphone permission is needed for voice dictation.</string>
+    <string name="grant_mic_permission">Grant microphone permission</string>
+    <string name="voice_mic_unavailable">Microphone is unavailable on this device.</string>
 
     <string name="add_task_placeholder">Add a task…</string>
     <string name="add_task_action">Add task</string>
@@ -116,7 +130,10 @@
     <string name="settings_offline_mode">Work offline</string>
     <string name="settings_pending_changes">Pending changes: %1$d</string>
     <string name="connected_lan">Connected via LAN</string>
+    <string name="connected_https">Connected via HTTPS</string>
     <string name="connected_demo">Offline demo mode</string>
+    <string name="connection_failed">Connection failed.</string>
+    <string name="sync_failed_default">Sync failed.</string>
     <string name="switch_server">Switch / Pair new server</string>
     <string name="settings_security">Security</string>
     <string name="biometric_unlock">Biometric unlock</string>
@@ -138,15 +155,22 @@
     <string name="theme_system">System</string>
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
+    <string name="settings_legal">Privacy &amp; Legal</string>
+    <string name="privacy_policy">Privacy Policy</string>
     <string name="settings_version_footer">tona mobile · v%1$s · Android</string>
 
     <string name="qr_hint">Point at the QR code in tona desktop -> Settings -> Mobile</string>
     <string name="camera_permission_needed">Camera permission is needed to scan QR codes and documents.</string>
+    <string name="grant_camera_permission">Grant camera permission</string>
+    <string name="open_app_settings">Open Settings</string>
+    <string name="camera_unavailable">Camera is unavailable on this device.</string>
     <string name="scanner_pill_capture">Camera · %1$s</string>
     <string name="scanner_pill_review">Camera · %1$s</string>
-    <string name="scanner_edges_detected">Document edges detected</string>
-    <string name="scanner_auto_crop">Auto-crop: On</string>
-    <string name="scanner_cropped">Cropped</string>
+    <string name="scanner_frame_hint">Align document inside the frame</string>
+    <string name="scanner_mode_label">Document scan</string>
+    <string name="scanner_preview">Preview</string>
+    <string name="scanner_shutter_description">Capture document photo</string>
+    <string name="scanner_capture_failed">Photo capture failed. Try again.</string>
     <string name="scanner_auto_file">Auto-file destination</string>
     <string name="scanner_default_folder">Automatic folder</string>
     <string name="retake">Retake</string>
@@ -157,6 +181,8 @@
     <string name="share_single_file_summary">%1$s · %2$d KB</string>
     <string name="share_files_count">%1$d files</string>
     <string name="share_queued_offline">Queued for upload when back on LAN/VPN</string>
+    <string name="share_loading_items">Preparing shared files…</string>
+    <string name="share_no_supported_files">No supported files could be read from this share.</string>
 
     <string name="back">Back</string>
     <string name="cancel">Cancel</string>
