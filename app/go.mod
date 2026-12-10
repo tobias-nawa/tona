@@ -2,7 +2,7 @@ module github.com/tobias-nawa/tona/app
 
 go 1.27.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	github.com/gen2brain/gav1d v0.4.1
