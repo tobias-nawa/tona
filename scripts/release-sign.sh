@@ -122,12 +122,6 @@ if os.path.isfile("tona-sbom.spdx.json"):
         sys.exit(f"tona-sbom.spdx.json is not valid JSON: {exc}")
     if not isinstance(sbom, dict) or sbom.get("spdxVersion") != "SPDX-2.3":
         sys.exit("tona-sbom.spdx.json is missing spdxVersion SPDX-2.3")
-# Merged releases may also ship one standalone Android companion APK (hashed in SHA256SUMS, SBOM, and attested).
-ver = manifest["version"]
-apk_candidates = [name for name in (f"tona-android-{ver}.apk", f"tona-android-{ver}-unsigned.apk") if os.path.isfile(name)]
-if len(apk_candidates) > 1:
-    sys.exit(f"both signed and unsigned Android APKs present: {apk_candidates}")
-expected.update(apk_candidates)
 present = set(os.listdir("."))
 extra, missing = present - expected, expected - present
 if extra or missing:

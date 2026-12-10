@@ -8,10 +8,36 @@ Store copy, privacy answers, review notes, and permission audits live in [mobile
 
 | Store | Platform | Artifact | Signing | Listing source |
 |---|---|---|---|---|
-| Apple TestFlight and App Store | iOS 17+ / iPadOS 17+ | `.xcarchive` uploaded via `xcodebuild -exportArchive` | Apple Distribution + automatic provisioning (`DEVELOPMENT_TEAM`) | [app-store-listing.md](../../mobile/store/app-store-listing.md) |
-| Google Play | Android 8.0+ (`minSdk 26`, `targetSdk 35`) | Signed Android App Bundle (`.aab`) | Play App Signing + local upload keystore | [play-store-listing.md](../../mobile/store/play-store-listing.md) |
+| Apple TestFlight and App Store | iOS 17+ / iPadOS 17+ | `.xcarchive` uploaded via `xcodebuild -exportArchive` | Apple App Store Connect API automatic cloud signing (`APPLE_DEVELOPMENT_TEAM`, `ASC_*`) | [app-store-listing.md](../../mobile/store/app-store-listing.md) |
+| Google Play | Android 8.0+ (`minSdk 26`, `targetSdk 35`) | Signed Android App Bundle (`.aab`) | Play App Signing + upload keystore (`ANDROID_KEYSTORE_*`), OIDC upload (`GCP_*`) | [play-store-listing.md](../../mobile/store/play-store-listing.md) |
 | F-Droid | Android 8.0+ | Reproducible unsigned/rebuilt APK from git tag | F-Droid build server (or maintainer reproducible check) | `mobile/android/fastlane/metadata/android/{en-US,de-DE}/` |
-| GitHub Releases (sideload) | Android 8.0+ | Signed release APK + `SHA256SUMS` | Maintainer release keystore + offline minisign manifest | [release.md](release.md) |
+| GitHub Releases (sideload) | Android 8.0+ | Signed `tona-<version>-android-universal.apk`, `SHA256SUMS`, `tona-mobile-v<version>-sbom.spdx.json` | Upload keystore (`ANDROID_KEYSTORE_*`) + GitHub build and SBOM attestations | `mobile-vX.Y.Z` tag ([release-mobile.yml](../../.github/workflows/release-mobile.yml)) |
+
+## Automated mobile release workflow (`mobile-vX.Y.Z`)
+
+Mobile releases run in [.github/workflows/release-mobile.yml](../../.github/workflows/release-mobile.yml), independent of desktop and engine `vX.Y.Z` releases ([release.yml](../../.github/workflows/release.yml)).
+
+- **Triggers:** signed tags matching `mobile-vX.Y.Z` (or `mobile-vX.Y.Z-rc.N`) for full release builds, or manual `workflow_dispatch` (defaults: `dry_run=true`, `upload_stores=false`, optional `version` override).
+- **Protected environment:** `release-ios` and `release-android` run in the protected GitHub Actions `mobile-release` environment (restricted to `mobile-v*` tags and required maintainer approval).
+- **Preflight check:** `preflight` validates the tag format and confirms `MARKETING_VERSION` in `mobile/ios/project.yml` and `versionName` in `mobile/android/app/build.gradle.kts` match the tagged version.
+- **Draft GitHub Release:** on `mobile-v*` tags, `draft-release` generates `SHA256SUMS` and creates a draft release `mobile-vX.Y.Z` (`--draft --latest=false`) containing `tona-<version>-android-universal.apk`, `tona-mobile-v<version>-sbom.spdx.json`, and `SHA256SUMS`. Keep `--latest=false` when publishing so `/releases/latest` stays on the desktop/engine release used by `install.sh` and `install.ps1`.
+
+### Required secrets in the `mobile-release` environment
+
+| Group | Secret | Purpose |
+|---|---|---|
+| Apple TestFlight (automatic cloud signing, no `.p12` or `.mobileprovision` in CI) | `APPLE_DEVELOPMENT_TEAM` | 10-character Apple Developer Team ID |
+| Apple TestFlight | `ASC_KEY_ID` | App Store Connect API key ID |
+| Apple TestFlight | `ASC_ISSUER_ID` | App Store Connect API issuer UUID |
+| Apple TestFlight | `ASC_PRIVATE_KEY` | Contents of the App Store Connect API `.p8` private key (written to `$RUNNER_TEMP` with `chmod 600` and deleted in `if: always()`) |
+| Android signing (required on `mobile-v*` tags) | `ANDROID_KEYSTORE_BASE64` | Base64-encoded PKCS12 upload keystore |
+| Android signing | `ANDROID_KEYSTORE_PASSWORD` | Keystore password |
+| Android signing | `ANDROID_KEY_ALIAS` | Upload key alias inside the keystore |
+| Android signing | `ANDROID_KEY_PASSWORD` | Upload key password |
+| Google Play Internal Testing (optional keyless OIDC) | `GCP_WORKLOAD_IDENTITY_PROVIDER` | Full GCP Workload Identity Provider resource name (`projects/.../providers/...`) |
+| Google Play Internal Testing | `GCP_SERVICE_ACCOUNT` | GCP service account email granted Play Console release permissions |
+
+Partial secret configuration fails closed in both jobs. On `workflow_dispatch` with `dry_run=true` and `upload_stores=false`, leaving a secret group unset runs unsigned archive/build verification (`scripts/ios-testflight.sh --unsigned` and unsigned Gradle `bundleRelease` / `assembleRelease`).
 
 ## Pre-release checklist
 
@@ -20,11 +46,12 @@ Store copy, privacy answers, review notes, and permission audits live in [mobile
    just test-mobile-ios
    just test-mobile-android
    ```
-2. Bump versions consistently across both mobile projects before tagging:
+2. Bump versions consistently across both mobile projects before tagging `mobile-vX.Y.Z`:
    - iOS: `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in `mobile/ios/project.yml` (and matching `CFBundleShortVersionString` / `CFBundleVersion` in `Info.plist`).
    - Android: `versionName` and strictly increasing integer `versionCode` in `mobile/android/app/build.gradle.kts`.
 3. Confirm [PRIVACY.md](../../PRIVACY.md) and [permissions-audit.md](../../mobile/store/permissions-audit.md) match the current `Info.plist` usage descriptions and `AndroidManifest.xml` permissions.
 4. Confirm offline demo mode (`Try offline demo`) works end-to-end without a running server, because both Apple and Google reviewers test through that path.
+5. Tag and push `git tag -s mobile-vX.Y.Z && git push origin mobile-vX.Y.Z`, approve the `mobile-release` environment run, verify the TestFlight build, Google Play Internal Testing track, and GitHub draft assets, then publish the draft with `--latest=false`.
 
 ## Apple App Store and TestFlight
 
@@ -167,7 +194,7 @@ Add `changelogs/<versionCode>.txt` (under 500 characters per locale) whenever `v
 
 ### Building a sideload APK for GitHub Releases
 
-Tagged releases build the Android APK automatically in `.github/workflows/release.yml` (`build-android`) using the optional `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` secrets in the protected `release` environment, shipping `tona-android-<version>.apk` (or `tona-android-<version>-unsigned.apk` when unset) with `SHA256SUMS`, the SPDX 2.3 SBOM, and GitHub build attestations.
+Tagged `mobile-vX.Y.Z` releases build both the signed Play `.aab` and the signed sideload APK automatically in [.github/workflows/release-mobile.yml](../../.github/workflows/release-mobile.yml) (`release-android`) using `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` in the protected `mobile-release` environment. When `GCP_WORKLOAD_IDENTITY_PROVIDER` and `GCP_SERVICE_ACCOUNT` are configured, the job also uploads the signed `.aab` to the Google Play Internal Testing track via OIDC (`scripts/play-upload.py`). `draft-release` attaches `tona-<version>-android-universal.apk`, `SHA256SUMS`, and `tona-mobile-v<version>-sbom.spdx.json` (with GitHub build and SBOM attestations) to a draft release `mobile-v<version>`.
 
 For a local release APK build:
 
@@ -182,4 +209,4 @@ TONA_ANDROID_KEY_PASSWORD=... \
 
 1. With the four environment variables set, Gradle signs `app/build/outputs/apk/release/app-release.apk` using APK Signature Scheme v2/v3; verify with `apksigner verify --print-certs`. Without them, Gradle writes `app/build/outputs/apk/release/app-release-unsigned.apk` (`signingConfig = null`).
 2. Verify the APK is free of non-free dependency blocks (`unzip -l` and `apksigner verify`).
-3. Tagged release assets include `tona-android-<version>.apk` in `SHA256SUMS`, `tona-sbom.spdx.json`, and GitHub build attestations per [docs/maintain/release.md](release.md).
+3. Verify a published sideload APK from a `mobile-vX.Y.Z` release with `sha256sum -c SHA256SUMS` and `gh attestation verify tona-<version>-android-universal.apk --repo tobias-nawa/tona --signer-workflow tobias-nawa/tona/.github/workflows/release-mobile.yml`.

@@ -131,3 +131,47 @@ def test_release_sbom_records_standalone_android_apk_checksum(tmp_path):
         "relationshipType": "CONTAINS",
         "relatedSpdxElement": apk_pkg["SPDXID"],
     } in doc["relationships"]
+
+
+def test_release_sbom_generates_deterministic_mobile_spdx23(tmp_path):
+    assets_dir = tmp_path / "mobile-assets"
+    assets_dir.mkdir()
+    apk_path = assets_dir / "tona-1.0.0-android-universal.apk"
+    apk_path.write_bytes(b"PK\x03\x04signed-universal-apk")
+    out1 = tmp_path / "mobile1.spdx.json"
+    out2 = tmp_path / "mobile2.spdx.json"
+    argv = [
+        "--mobile",
+        "--version",
+        "1.0.0",
+        "--commit",
+        "c" * 40,
+        "--created",
+        "2026-12-10T12:00:00Z",
+        "--repo-root",
+        str(ROOT),
+        "--assets-dir",
+        str(assets_dir),
+    ]
+    assert sbom_mod.main([*argv, "--output", str(out1)]) == 0
+    assert sbom_mod.main([*argv, "--output", str(out2)]) == 0
+    assert out1.read_bytes() == out2.read_bytes()
+
+    doc = json.loads(out1.read_text(encoding="utf-8"))
+    assert doc["spdxVersion"] == "SPDX-2.3"
+    assert doc["name"] == "tona-mobile-v1.0.0"
+    assert doc["documentNamespace"].endswith("/releases/tag/mobile-v1.0.0/tona-mobile-v1.0.0-sbom.spdx.json")
+    names = {p["name"] for p in doc["packages"]}
+    assert "tona-mobile" in names
+    assert "tona-1.0.0-android-universal.apk" in names
+    assert "com.squareup.okhttp3:okhttp" in names
+    assert "com.google.zxing:core" in names
+    assert "cpp-httplib" not in names
+    assert "junit:junit" not in names
+    apk_pkg = next(p for p in doc["packages"] if p["name"] == "tona-1.0.0-android-universal.apk")
+    assert apk_pkg["checksums"] == [{"algorithm": "SHA256", "checksumValue": sbom_mod.sha256_of(apk_path)}]
+    assert {
+        "spdxElementId": "SPDXRef-Tona-Mobile-Release",
+        "relationshipType": "CONTAINS",
+        "relatedSpdxElement": apk_pkg["SPDXID"],
+    } in doc["relationships"]

@@ -48,7 +48,7 @@ Windows (NVIDIA RTX 30 / 40 / 50 series or AMD Radeon RX 7700/7800 XT / 9060 XT 
 irm https://github.com/tobias-nawa/tona/releases/latest/download/install.ps1 | iex
 ```
 
-Android companion app: download `tona-android-<version>.apk` from [GitHub Releases](https://github.com/tobias-nawa/tona/releases/latest) ([mobile guide](mobile/README.md)).
+Android companion app: download `tona-<version>-android-universal.apk` from `mobile-v*` [GitHub Releases](https://github.com/tobias-nawa/tona/releases) ([mobile guide](mobile/README.md)).
 
 ### WSL2 (Experimental)
 
