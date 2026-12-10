@@ -6,6 +6,7 @@
 // tests/tokenizer_vs_llamacpp.py.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -13,6 +14,7 @@
 #include <vector>
 
 #include "gguf/gguf.h"
+#include "gguf/tokenizer_special.h"
 
 namespace tona {
 
@@ -45,12 +47,14 @@ public:
 private:
     void bpe(const std::string& word, std::vector<int32_t>& out) const;
     void encode_text(std::string_view text, std::vector<int32_t>& out) const;
+    std::vector<int32_t> encode_overlapping(std::string_view text, Special sp) const;
 
     std::vector<std::string> tokens_;
     std::vector<int32_t> types_;
     std::unordered_map<std::string, int32_t> to_id_;
     std::unordered_map<std::string, int32_t> ranks_;  // key: left + '\x01' + right
     std::vector<int32_t> special_;                    // by text length, descending
+    detail::SpecialIndex special_idx_;
     SplitFn split_ = nullptr;
     bool ignore_merges_ = false;
     bool add_bos_ = false;

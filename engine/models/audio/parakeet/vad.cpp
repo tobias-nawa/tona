@@ -84,14 +84,16 @@ std::vector<float> run_vad_head(const ParakeetHparams& hp, const ParakeetWeights
                                 int n_threads) {
     if (!hp.has_vad || t_sub <= 0) return {};
     const int h = hp.vad_hidden;
-    std::vector<float> proj(static_cast<size_t>(t_sub * h));
+    std::vector<float> proj(static_cast<size_t>(t_sub) * static_cast<size_t>(h));
     ops::gemm_f32(
         ops::GemmF32Args{sub_out, w.vad_proj_w, w.vad_proj_b, proj.data(), t_sub, hp.d_model, h, n_threads, false});
     ops::silu_inplace(proj.data(), proj.size());
 
-    std::vector<float> ctx(static_cast<size_t>(t_sub) * h);
-    ops::conv1d_f32(ops::Conv1dArgs{proj.data(), w.vad_ctx_w, w.vad_ctx_b, ctx.data(), t_sub, h, h, hp.vad_ctx_kernel,
-                                    1, hp.vad_ctx_kernel / 2, 1, nullptr, n_threads});
+    std::vector<float> ctx(static_cast<size_t>(t_sub) * static_cast<size_t>(h));
+    const bool ctx_pk = !w.vad_ctx_w_packed.empty();
+    ops::conv1d_f32(ops::Conv1dArgs{proj.data(), ctx_pk ? w.vad_ctx_w_packed.data() : w.vad_ctx_w, w.vad_ctx_b,
+                                    ctx.data(), t_sub, h, h, hp.vad_ctx_kernel, 1, hp.vad_ctx_kernel / 2, 1, nullptr,
+                                    n_threads, ctx_pk});
     ops::silu_inplace(ctx.data(), ctx.size());
 
     std::vector<float> probs(static_cast<size_t>(t_sub));
@@ -142,7 +144,13 @@ std::vector<SampleSpan> segment_long_audio(const ParakeetHparams& hp, const Para
                 break;
             }
             if (t_sub - f_start <= max_frames) {
-                cursor = abs_start;
+                if (f_start == 0 || scan_len == remain) {
+                    const size_t abs_end = std::min(abs_start + max_samples, n_samples);
+                    spans.push_back(SampleSpan{abs_start, abs_end});
+                    cursor = abs_end;
+                } else {
+                    cursor = abs_start;
+                }
                 break;
             }
             const int cut = choose_split_frame(probs, f_start, f_start + min_frames, f_start + max_frames, hp);

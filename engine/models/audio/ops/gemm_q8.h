@@ -60,7 +60,18 @@ struct GemmQ8Args {
 
 void gemm_q8_0(const GemmQ8Args& args);
 
-// Convenience helper: quantizes F32 input [m, k] and runs gemm_q8_0.
+struct LinearQ8Args {
+    const float* x = nullptr;
+    int64_t m = 0;
+    const TensorInfo* w = nullptr;
+    const float* bias = nullptr;
+    float* out = nullptr;
+    int n_threads = 1;
+    Q8Matrix* scratch = nullptr;
+};
+
+// Convenience helpers: quantize F32 input [m, k] and run gemm_q8_0. When scratch is provided, reuses it across calls.
+void linear_q8_0(const LinearQ8Args& args);
 void linear_q8_0(const float* x, int64_t m, const TensorInfo& w, const float* bias, float* out, int n_threads = 1);
 
 // Runtime feature queries and internal micro-kernel entry point.

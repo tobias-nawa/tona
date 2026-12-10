@@ -69,7 +69,7 @@ json warm_json(const Job& j) {
 
 void send_error(httplib::Response& res, int status, const json& body) {
     res.status = status;
-    res.set_content(body.dump(), "application/json");
+    res.set_content(body.dump(-1, ' ', false, json::error_handler_t::replace), "application/json");
 }
 
 void send_payload_too_large(httplib::Response& res, bool openai_format) {
@@ -128,15 +128,18 @@ void register_json_post(ServerContext& ctx, const std::string& pattern, bool ope
         });
 }
 
-std::string peek_request_model(const std::string& body) {
-    const json j = json::parse(body, nullptr, false);
+std::string peek_request_model(const json& j) {
     if (j.is_object() && j.contains("model") && j["model"].is_string()) return j["model"].get<std::string>();
     return {};
 }
 
-std::shared_ptr<ModelSlot> resolve_request_slot(ServerContext& ctx, const std::string& req_body, httplib::Response& res,
+std::string peek_request_model(const std::string& body) {
+    return peek_request_model(json::parse(body, nullptr, false));
+}
+
+std::shared_ptr<ModelSlot> resolve_request_slot(ServerContext& ctx, const json& body, httplib::Response& res,
                                                 bool openai_format) {
-    const std::string requested = peek_request_model(req_body);
+    const std::string requested = peek_request_model(body);
     if (auto slot = ctx.pool.resolve(requested)) return slot;
     const std::string msg = "model not found: " + requested;
     if (openai_format)
@@ -144,6 +147,11 @@ std::shared_ptr<ModelSlot> resolve_request_slot(ServerContext& ctx, const std::s
     else
         send_error(res, 404, anthropic_error("not_found_error", msg));
     return nullptr;
+}
+
+std::shared_ptr<ModelSlot> resolve_request_slot(ServerContext& ctx, const std::string& req_body, httplib::Response& res,
+                                                bool openai_format) {
+    return resolve_request_slot(ctx, json::parse(req_body, nullptr, false), res, openai_format);
 }
 
 std::shared_ptr<ModelLifecycle::Lease> acquire_request_lease(ServerContext& ctx, const std::shared_ptr<ModelSlot>& slot,
@@ -239,9 +247,12 @@ bool is_force_request(const httplib::Request& req) {
     return f == "1" || f == "true";
 }
 
-bool peek_request_stream(const std::string& req_body) {
-    const json j = json::parse(req_body, nullptr, false);
+bool peek_request_stream(const json& j) {
     return j.is_object() && j.contains("stream") && j["stream"].is_boolean() && j["stream"].get<bool>();
+}
+
+bool peek_request_stream(const std::string& req_body) {
+    return peek_request_stream(json::parse(req_body, nullptr, false));
 }
 
 bool check_app_scheduler_guard(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {

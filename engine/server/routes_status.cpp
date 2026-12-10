@@ -203,17 +203,16 @@ void handle_models(ServerContext& ctx, httplib::Response& res) {
     res.set_content(json({{"object", "list"}, {"data", list}, {"has_more", false}}).dump(), "application/json");
 }
 
-void handle_admin_load(ServerContext& ctx, httplib::Response& res) {
-    const auto slot_ptr = ctx.active();
-    const ModelSlot& slot = *slot_ptr;
-    if (!slot.lifecycle) return send_error(res, 501, {{"error", "lifecycle disabled"}});
-    if (const std::string err = slot.lifecycle->load_now(); !err.empty())
-        return send_error(res, 503, {{"status", "error"}, {"error", err}});
-    res.set_content(json({{"status", "loaded"}}).dump(), "application/json");
-}
-
 void cancel_lookback(ServerContext& ctx) {
     if (ctx.context) ctx.context->cancel_background();
+}
+
+void handle_admin_load(ServerContext& ctx, httplib::Response& res) {
+    cancel_lookback(ctx);
+    const LoadResult lr = ctx.pool.load_active(!ctx.scheduler.co_resident());
+    if (!lr.has_lifecycle) return send_error(res, 501, {{"error", "lifecycle disabled"}});
+    if (!lr.ok) return send_error(res, 503, {{"status", "error"}, {"error", lr.error}});
+    res.set_content(json({{"status", "loaded"}}).dump(), "application/json");
 }
 
 void handle_admin_unload(ServerContext& ctx, httplib::Response& res) {
@@ -286,7 +285,11 @@ void handle_admin_switch(ServerContext& ctx, const httplib::Request& req, httpli
 
 void handle_admin_refresh(ServerContext& ctx, httplib::Response& res) {
     if (!ctx.refresh_models) return send_error(res, 501, {{"error", "model catalog not configured"}});
-    const size_t added = ctx.refresh_models();
+    size_t added = 0;
+    {
+        std::lock_guard<std::mutex> lk(ctx.refresh_mu);
+        added = ctx.refresh_models();
+    }
     res.set_content(json({{"status", "ok"}, {"added", added}, {"total", ctx.pool.size()}}).dump(), "application/json");
 }
 
@@ -430,7 +433,8 @@ void register_status_routes(ServerContext& ctx) {
         }
         fprintf(stderr, "%s Exception in %s: %s\n", hms().c_str(), req.path.c_str(), what.c_str());
         res.status = 500;
-        res.set_content(anthropic_error("api_error", what).dump(), "application/json");
+        res.set_content(anthropic_error("api_error", what).dump(-1, ' ', false, json::error_handler_t::replace),
+                        "application/json");
     });
     ctx.svr.set_logger([](const httplib::Request& req, const httplib::Response& res) {
         if (req.path != "/health" && req.path != "/status")

@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <mutex>
 #include <string_view>
 #include <thread>
 
@@ -66,16 +67,29 @@ bool expert_type_supported(uint32_t type) {
 
 void quantize_q8(const float* x, int64_t n, int8_t* q, Q8Meta* m) {
     for (int64_t b = 0; b < n / 32; b++) {
-        float amax = 0;
-        for (int k = 0; k < 32; k++) amax = std::max(amax, std::fabs(x[b * 32 + k]));
-        const float d = amax / 127.0f;
+        float amax = 0.0f;
+        bool finite = true;
+        for (int k = 0; k < 32; k++) {
+            const float v = x[b * 32 + k];
+            if (!std::isfinite(v)) {
+                finite = false;
+                break;
+            }
+            amax = std::max(amax, std::fabs(v));
+        }
+        const float d = finite ? (amax / 127.0f) : 0.0f;
+        const bool valid = finite && d > 0.0f && std::isfinite(d);
         int s0 = 0, s1 = 0;
         for (int k = 0; k < 32; k++) {
-            const int qi = d > 0 ? static_cast<int>(std::rint(x[b * 32 + k] / d)) : 0;
+            int qi = 0;
+            if (valid) {
+                const float scaled = x[b * 32 + k] / d;
+                if (std::isfinite(scaled)) qi = static_cast<int>(std::rint(std::clamp(scaled, -127.0f, 127.0f)));
+            }
             q[b * 32 + k] = static_cast<int8_t>(qi);
             (k < 16 ? s0 : s1) += qi;
         }
-        m[b] = {d, static_cast<int16_t>(s0), static_cast<int16_t>(s1)};
+        m[b] = {valid ? d : 0.0f, static_cast<int16_t>(s0), static_cast<int16_t>(s1)};
     }
 }
 
@@ -110,9 +124,12 @@ static Sample take_sample() {
 static void guard_stall(double ms) {
     static const bool off = env::integer("TONA_STALL_GUARD", 1) == 0;
     static const bool debug = env::text("TONA_STALL_DEBUG") != nullptr;
+    static std::mutex win_mu;
     static StallWindow win;
     static const auto t0 = std::chrono::steady_clock::now();
     if (off || g_reduced.load(std::memory_order_relaxed) > 0) return;
+    std::lock_guard<std::mutex> lk(win_mu);
+    if (g_reduced.load(std::memory_order_relaxed) > 0) return;
     const double now = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     const int full = full_expert_threads();
     const int less = runtime_env::vm_threads(full);

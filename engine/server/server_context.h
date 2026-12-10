@@ -101,14 +101,16 @@ bool is_coding_agent_request(const httplib::Request& req);
 bool is_app_request(const httplib::Request& req);
 // True when req carries X-Tona-Force: 1/true (user confirmed unloading coding model).
 bool is_force_request(const httplib::Request& req);
-// True when JSON req_body has "stream": true.
+// True when JSON body has "stream": true.
+bool peek_request_stream(const json& body);
 bool peek_request_stream(const std::string& req_body);
 
 struct ServerContext {
     ServerOptions opt;
     httplib::Server svr;
     std::atomic<bool> ready{false};
-    std::mutex load_mu;  // guards load_error and config
+    std::mutex load_mu;     // guards load_error and config
+    std::mutex refresh_mu;  // serializes POST /admin/models/refresh
     std::string load_error;
     json config;
     ModelPool pool;
@@ -146,7 +148,10 @@ void send_payload_too_large(httplib::Response& res, bool openai_format);
 // JSON requests (including chunked or compressed bodies) return HTTP 413 before buffering or JSON parsing.
 void register_json_post(ServerContext& ctx, const std::string& pattern, bool openai_format,
                         std::function<void(const httplib::Request&, httplib::Response&)> handler);
-// Resolves the requested "model" field from req_body against ctx.pool; sends 404 and returns nullptr if unknown.
+// Resolves the requested "model" field from parsed body (or raw req_body) against ctx.pool; sends 404 and returns
+// nullptr if unknown.
+std::shared_ptr<ModelSlot> resolve_request_slot(ServerContext& ctx, const json& body, httplib::Response& res,
+                                                bool openai_format);
 std::shared_ptr<ModelSlot> resolve_request_slot(ServerContext& ctx, const std::string& req_body, httplib::Response& res,
                                                 bool openai_format);
 // Acquires a lifecycle lease for a /v1/* request, performing an exclusive hot-swap through ctx.pool if needed; on

@@ -47,6 +47,7 @@ struct BlockScratch {
     std::vector<float> glu_out;
     std::vector<float> dw_out;
     ops::Q8Matrix q_act;
+    std::vector<ops::RelPosScratch> relpos_scratch;
 };
 
 struct FfnWeightsRef {
@@ -58,9 +59,11 @@ struct FfnWeightsRef {
 
 void run_ffn_half(const FfnWeightsRef& fw, float* x, BlockScratch& sc) {
     ops::layer_norm(x, fw.norm_w, fw.norm_b, sc.norm.data(), sc.t_len, sc.d_model);
-    ops::linear_q8_0(sc.norm.data(), sc.t_len, *fw.l1, nullptr, sc.ffn_mid.data(), sc.n_threads);
+    ops::linear_q8_0(
+        ops::LinearQ8Args{sc.norm.data(), sc.t_len, fw.l1, nullptr, sc.ffn_mid.data(), sc.n_threads, &sc.q_act});
     ops::silu_inplace(sc.ffn_mid.data(), sc.ffn_mid.size(), sc.n_threads);
-    ops::linear_q8_0(sc.ffn_mid.data(), sc.t_len, *fw.l2, nullptr, sc.delta.data(), sc.n_threads);
+    ops::linear_q8_0(
+        ops::LinearQ8Args{sc.ffn_mid.data(), sc.t_len, fw.l2, nullptr, sc.delta.data(), sc.n_threads, &sc.q_act});
     const size_t total = static_cast<size_t>(sc.t_len) * sc.d_model;
     for (size_t i = 0; i < total; ++i) {
         x[i] += 0.5f * sc.delta[i];
@@ -80,8 +83,9 @@ void run_attn_subblock(const ParakeetHparams& hp, const ParakeetBlockWeights& bl
 
     ops::sdpa_relpos(ops::RelPosSdpaArgs{sc.q.data(), sc.k.data(), sc.v.data(), sc.p.data(), blk.pos_bias_u,
                                          blk.pos_bias_v, sc.attn_out.data(), sc.t_len, hp.n_heads, head_dim,
-                                         sc.n_threads});
-    ops::linear_q8_0(sc.attn_out.data(), sc.t_len, *blk.attn_out, nullptr, sc.delta.data(), sc.n_threads);
+                                         sc.n_threads, &sc.relpos_scratch});
+    ops::linear_q8_0(ops::LinearQ8Args{sc.attn_out.data(), sc.t_len, blk.attn_out, nullptr, sc.delta.data(),
+                                       sc.n_threads, &sc.q_act});
     const size_t total = static_cast<size_t>(sc.t_len) * d;
     for (size_t i = 0; i < total; ++i) x[i] += sc.delta[i];
 }
@@ -91,8 +95,11 @@ void run_conv_subblock(const ParakeetHparams& hp, const ParakeetBlockWeights& bl
     ops::layer_norm(x, blk.norm_conv_w, blk.norm_conv_b, sc.norm.data(), sc.t_len, d);
     pointwise_linear(sc.norm.data(), sc.t_len, *blk.conv_pw1, sc.pw1.data(), sc.n_threads);
     ops::glu(sc.pw1.data(), sc.glu_out.data(), sc.t_len, d, sc.n_threads);
-    ops::dw_conv1d_f32(ops::Conv1dArgs{sc.glu_out.data(), blk.conv_dw_w, nullptr, sc.dw_out.data(), sc.t_len, d, d,
-                                       hp.conv_kernel, 1, hp.conv_kernel / 2, 1, &blk.conv_bn, sc.n_threads});
+    const bool dw_packed = !blk.conv_dw_w_packed.empty();
+    const float* dw_w = dw_packed ? blk.conv_dw_w_packed.data() : blk.conv_dw_w;
+    ops::dw_conv1d_f32(ops::Conv1dArgs{sc.glu_out.data(), dw_w, nullptr, sc.dw_out.data(), sc.t_len, d, d,
+                                       hp.conv_kernel, 1, hp.conv_kernel / 2, 1, &blk.conv_bn, sc.n_threads,
+                                       dw_packed});
     ops::silu_inplace(sc.dw_out.data(), sc.dw_out.size(), sc.n_threads);
     pointwise_linear(sc.dw_out.data(), sc.t_len, *blk.conv_pw2, sc.delta.data(), sc.n_threads);
     const size_t total = static_cast<size_t>(sc.t_len) * d;
@@ -116,12 +123,14 @@ std::vector<float> run_subsampler_cpu(const ParakeetHparams& hp, const ParakeetW
     if (t3 <= 0) return {};
 
     std::vector<float> b0(static_cast<size_t>(t1) * f1 * c);
-    ops::conv2d_3x3_s2_f32(
-        ops::Conv2dArgs{mel.data.data(), w.sub_conv0_w, w.sub_conv0_b, b0.data(), t0, f0, 1, c, true, n_threads});
+    const bool c0_pk = !w.sub_conv0_w_packed.empty();
+    ops::conv2d_3x3_s2_f32(ops::Conv2dArgs{mel.data.data(), c0_pk ? w.sub_conv0_w_packed.data() : w.sub_conv0_w,
+                                           w.sub_conv0_b, b0.data(), t0, f0, 1, c, true, n_threads, c0_pk});
 
     std::vector<float> b1(static_cast<size_t>(t2) * f2 * c);
-    ops::dw_conv2d_3x3_s2_f32(
-        ops::Conv2dArgs{b0.data(), w.sub_conv2_w, w.sub_conv2_b, b1.data(), t1, f1, c, c, false, n_threads});
+    const bool c2_pk = !w.sub_conv2_w_packed.empty();
+    ops::dw_conv2d_3x3_s2_f32(ops::Conv2dArgs{b0.data(), c2_pk ? w.sub_conv2_w_packed.data() : w.sub_conv2_w,
+                                              w.sub_conv2_b, b1.data(), t1, f1, c, c, false, n_threads, c2_pk});
     b0.clear();
 
     std::vector<float> b2(static_cast<size_t>(t2) * f2 * c);
@@ -130,8 +139,9 @@ std::vector<float> run_subsampler_cpu(const ParakeetHparams& hp, const ParakeetW
     b1.clear();
 
     std::vector<float> b3(static_cast<size_t>(t3) * f3 * c);
-    ops::dw_conv2d_3x3_s2_f32(
-        ops::Conv2dArgs{b2.data(), w.sub_conv5_w, w.sub_conv5_b, b3.data(), t2, f2, c, c, false, n_threads});
+    const bool c5_pk = !w.sub_conv5_w_packed.empty();
+    ops::dw_conv2d_3x3_s2_f32(ops::Conv2dArgs{b2.data(), c5_pk ? w.sub_conv5_w_packed.data() : w.sub_conv5_w,
+                                              w.sub_conv5_b, b3.data(), t2, f2, c, c, false, n_threads, c5_pk});
     b2.clear();
 
     std::vector<float> b4(static_cast<size_t>(t3) * f3 * c);

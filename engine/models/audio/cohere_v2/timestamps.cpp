@@ -205,8 +205,9 @@ std::vector<FrameSpan> run_ctc_viterbi(const CohereHparams& hp, const CohereWeig
     if (t_enc < n_lbl) {
         std::vector<FrameSpan> fb(static_cast<size_t>(n_lbl));
         for (int k = 0; k < n_lbl; ++k) {
-            const int s = k * t_enc / n_lbl;
-            fb[static_cast<size_t>(k)] = {s, std::max(s + 1, (k + 1) * t_enc / n_lbl)};
+            const int s = static_cast<int>(static_cast<int64_t>(k) * t_enc / n_lbl);
+            const int e = static_cast<int>(static_cast<int64_t>(k + 1) * t_enc / n_lbl);
+            fb[static_cast<size_t>(k)] = {s, std::max(s + 1, e)};
         }
         return fb;
     }
@@ -293,22 +294,22 @@ BoundaryScores run_boundary_head(const CohereHparams& hp, const CohereWeights& w
     }
 
     std::vector<float> mel_proj(x.size());
-    ops::conv1d_f32(ops::Conv1dArgs{mel.data.data(), w.bnd_mel_proj_w, w.bnd_mel_proj_b, mel_proj.data(), t_mel,
-                                    mel.n_mels, h, hp.ts_boundary_mel_kernel, 1, hp.ts_boundary_mel_kernel / 2, 1,
-                                    nullptr, n_threads});
+    const bool mel_pk = !w.bnd_mel_proj_w_packed.empty();
+    ops::conv1d_f32(ops::Conv1dArgs{mel.data.data(), mel_pk ? w.bnd_mel_proj_w_packed.data() : w.bnd_mel_proj_w,
+                                    w.bnd_mel_proj_b, mel_proj.data(), t_mel, mel.n_mels, h, hp.ts_boundary_mel_kernel,
+                                    1, hp.ts_boundary_mel_kernel / 2, 1, nullptr, n_threads, mel_pk});
     for (size_t i = 0; i < x.size(); ++i) x[i] += mel_proj[i];
-
-    std::vector<float> buf_norm(x.size());
-    std::vector<float> buf_conv(x.size());
-    std::vector<float> buf_pw(x.size());
+    std::vector<float> buf_norm(x.size()), buf_conv(x.size()), buf_pw(x.size());
     for (size_t b = 0; b < w.bnd_blocks.size(); ++b) {
         const auto& blk = w.bnd_blocks[b];
         const int dil = (b < hp.ts_boundary_dilations.size()) ? hp.ts_boundary_dilations[b] : 1;
         const int pad = (hp.ts_boundary_kernel / 2) * dil;
         ops::group_norm(ops::GroupNormArgs{x.data(), blk.norm_w, blk.norm_b, buf_norm.data(), t_mel, h,
                                            hp.ts_boundary_gn_groups, hp.ts_boundary_gn_eps});
-        ops::conv1d_f32(ops::Conv1dArgs{buf_norm.data(), blk.conv_w, blk.conv_b, buf_conv.data(), t_mel, h, h,
-                                        hp.ts_boundary_kernel, 1, pad, dil, nullptr, n_threads});
+        const bool c_pk = !blk.conv_w_packed.empty();
+        ops::conv1d_f32(ops::Conv1dArgs{buf_norm.data(), c_pk ? blk.conv_w_packed.data() : blk.conv_w, blk.conv_b,
+                                        buf_conv.data(), t_mel, h, h, hp.ts_boundary_kernel, 1, pad, dil, nullptr,
+                                        n_threads, c_pk});
         ops::gelu_erf_inplace(buf_conv.data(), buf_conv.size());
         ops::gemm_f32(
             ops::GemmF32Args{buf_conv.data(), blk.pw_w, blk.pw_b, buf_pw.data(), t_mel, h, h, n_threads, false});
@@ -449,8 +450,8 @@ void refine_boundaries_dp(std::vector<FrameSpan>& spans, const BoundaryScores& s
 std::vector<FrameSpan> uniform_spans(size_t nw, int t_mel) {
     std::vector<FrameSpan> spans(nw);
     for (size_t i = 0; i < nw; ++i) {
-        const int s = static_cast<int>(i) * t_mel / static_cast<int>(nw);
-        const int e = std::max(s + 1, static_cast<int>(i + 1) * t_mel / static_cast<int>(nw));
+        const int s = static_cast<int>(static_cast<int64_t>(i) * t_mel / static_cast<int64_t>(nw));
+        const int e = std::max(s + 1, static_cast<int>(static_cast<int64_t>(i + 1) * t_mel / static_cast<int64_t>(nw)));
         spans[i] = {s, std::min(e, std::max(1, t_mel))};
     }
     return spans;
@@ -483,7 +484,7 @@ std::vector<AudioWord> align_word_timestamps(const CohereHparams& hp, const Cohe
     const GroupedTokens grouped = group_tokens_to_words(hp, w, *input.token_ids, no_space);
     if (grouped.words.empty()) return words;
 
-    const std::vector<FrameSpan> spans = compute_word_spans(hp, w, grouped, input);
+    const auto spans = compute_word_spans(hp, w, grouped, input);
     const int mel_frame_ms = (hp.hop_length * 1000) / hp.sample_rate;
     words.reserve(grouped.words.size());
     for (size_t i = 0; i < grouped.words.size(); ++i) {

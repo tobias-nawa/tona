@@ -146,15 +146,26 @@ void quantize_row(const float* src, int64_t k, int8_t* dst_q, float* dst_d) {
     for (int64_t b = 0; b < nb; ++b) {
         const float* v = src + b * kQ8Block;
         float amax = 0.0f;
+        bool finite = true;
         for (int j = 0; j < kQ8Block; ++j) {
+            if (!std::isfinite(v[j])) {
+                finite = false;
+                break;
+            }
             amax = std::max(amax, std::fabs(v[j]));
         }
-        const float d = amax / 127.0f;
-        const float id = (d != 0.0f) ? (1.0f / d) : 0.0f;
-        dst_d[b] = fp16_to_fp32(fp32_to_fp16(d));
+        const float d = finite ? (amax / 127.0f) : 0.0f;
+        const float id = (d > 0.0f && std::isfinite(d)) ? (1.0f / d) : 0.0f;
         int8_t* q = dst_q + b * kQ8Block;
+        if (!finite || !(d > 0.0f) || !std::isfinite(id)) {
+            dst_d[b] = 0.0f;
+            std::memset(q, 0, kQ8Block);
+            continue;
+        }
+        dst_d[b] = fp16_to_fp32(fp32_to_fp16(d));
         for (int j = 0; j < kQ8Block; ++j) {
-            const int qv = static_cast<int>(std::lroundf(v[j] * id));
+            const float scaled = std::clamp(v[j] * id, -127.0f, 127.0f);
+            const int qv = static_cast<int>(std::lroundf(scaled));
             q[j] = static_cast<int8_t>(std::clamp(qv, -127, 127));
         }
     }
@@ -196,7 +207,7 @@ void quantize_f32_to_q8(const float* x, int64_t rows, int64_t k, Q8Matrix& out, 
         }
         return;
     }
-    tona::cpu::TeamPool::instance().run(nt, [&](tona::cpu::Team& team) {
+    tona::cpu::TeamPool::audio_instance().run(nt, [&](tona::cpu::Team& team) {
         team.blocks(rows, [&](int64_t r) { quantize_row(x + r * k, k, out.q.data() + r * k, out.d.data() + r * nb); });
     });
 }
@@ -226,7 +237,7 @@ void gemm_q8_0(const GemmQ8Args& args) {
         }
         return;
     }
-    tona::cpu::TeamPool::instance().run(nt, [&](tona::cpu::Team& team) {
+    tona::cpu::TeamPool::audio_instance().run(nt, [&](tona::cpu::Team& team) {
         team.blocks(n_tiles, [&](int64_t t) {
             const int64_t n0 = t * kTileN;
             run_tile(args, w_blocks, n0, std::min(kTileN, n_out - n0), kind);
@@ -234,12 +245,17 @@ void gemm_q8_0(const GemmQ8Args& args) {
     });
 }
 
+void linear_q8_0(const LinearQ8Args& args) {
+    if (!args.w || args.w->dims.size() < 2) throw std::invalid_argument("linear_q8_0: weight must be 2D");
+    const int64_t k = static_cast<int64_t>(args.w->dims[0]);
+    Q8Matrix local_q;
+    Q8Matrix& q_act = args.scratch ? *args.scratch : local_q;
+    quantize_f32_to_q8(args.x, args.m, k, q_act, args.n_threads);
+    gemm_q8_0(GemmQ8Args{&q_act, args.w, args.bias, args.out, args.n_threads, false, Q8Kernel::Auto});
+}
+
 void linear_q8_0(const float* x, int64_t m, const TensorInfo& w, const float* bias, float* out, int n_threads) {
-    if (w.dims.size() < 2) throw std::invalid_argument("linear_q8_0: weight must be 2D");
-    const int64_t k = static_cast<int64_t>(w.dims[0]);
-    thread_local Q8Matrix q_act;
-    quantize_f32_to_q8(x, m, k, q_act, n_threads);
-    gemm_q8_0(GemmQ8Args{&q_act, &w, bias, out, n_threads, false, Q8Kernel::Auto});
+    linear_q8_0(LinearQ8Args{x, m, &w, bias, out, n_threads, nullptr});
 }
 
 }  // namespace tona::models::audio::ops

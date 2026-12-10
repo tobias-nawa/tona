@@ -100,6 +100,34 @@ void parse_prompt_tables(const Gguf& g, CohereHparams& hp) {
     }
 }
 
+bool all_positive(std::initializer_list<int> vals) {
+    return std::all_of(vals.begin(), vals.end(), [](int v) { return v > 0; });
+}
+
+void validate_hparams(const CohereHparams& hp) {
+    if (!all_positive({hp.sample_rate, hp.hop_length, hp.n_fft, hp.win_length, hp.n_mels}) ||
+        (hp.hop_length * 1000) / hp.sample_rate <= 0) {
+        throw std::runtime_error("cohere_v2: invalid frontend audio hyperparameters");
+    }
+    if (!all_positive({hp.enc_n_layers, hp.enc_d_model, hp.enc_n_heads, hp.enc_head_dim, hp.enc_d_ff, hp.conv_kernel,
+                       hp.subsampling_factor, hp.subsampling_channels})) {
+        throw std::runtime_error("cohere_v2: invalid encoder dimensions");
+    }
+    if (!all_positive({hp.dec_n_layers, hp.dec_d_model, hp.dec_n_heads, hp.dec_n_kv_heads, hp.dec_head_dim, hp.dec_d_ff,
+                       hp.vocab_size, hp.ts_subsampling_factor})) {
+        throw std::runtime_error("cohere_v2: invalid decoder or timestamp dimensions");
+    }
+    if (hp.has_ctc &&
+        (hp.ts_ctc_n_classes <= 0 || hp.ts_ctc_blank_id < 0 || hp.ts_ctc_blank_id >= hp.ts_ctc_n_classes)) {
+        throw std::runtime_error("cohere_v2: invalid CTC timestamp hyperparameters");
+    }
+    if (hp.has_boundary && (!all_positive({hp.ts_boundary_hidden, hp.ts_boundary_kernel, hp.ts_boundary_mel_kernel,
+                                           hp.ts_boundary_gn_groups}) ||
+                            hp.ts_boundary_hidden % hp.ts_boundary_gn_groups != 0)) {
+        throw std::runtime_error("cohere_v2: invalid boundary timestamp hyperparameters");
+    }
+}
+
 CohereHparams parse_hparams(const Gguf& g) {
     if (g.get_string("general.architecture") != "cohere_v2") {
         throw std::runtime_error("cohere_v2: unexpected general.architecture");
@@ -168,6 +196,7 @@ CohereHparams parse_hparams(const Gguf& g) {
     hp.ts_window_frames = get_int_or(g, "stt.cohere_v2.ts.window_frames", 48);
     hp.ts_penalty = get_float_or(g, "stt.cohere_v2.ts.penalty", 0.05f);
     hp.ts_min_duration_frames = get_int_or(g, "stt.cohere_v2.ts.min_duration_frames", 6);
+    validate_hparams(hp);
     return hp;
 }
 
@@ -195,6 +224,7 @@ CohereEncBlockWeights load_enc_block(const Gguf& g, int idx, const CohereHparams
     b.conv_pw1 = req_tensor(g, p + "conv.pointwise1.weight");
     b.conv_pw1_b = req_f32(g, p + "conv.pointwise1.bias");
     b.conv_dw_w = req_f32(g, p + "conv.depthwise.weight");
+    b.conv_dw_w_packed = ops::pack_dw_conv1d_kc(b.conv_dw_w, hp.enc_d_model, hp.conv_kernel);
     b.conv_dw_b = req_f32(g, p + "conv.depthwise.bias");
     b.conv_bn = ops::fold_batch_norm_1d(req_f32(g, p + "conv.bn.weight"), req_f32(g, p + "conv.bn.bias"),
                                         req_f32(g, p + "conv.bn.running_mean"), req_f32(g, p + "conv.bn.running_var"),
@@ -249,12 +279,16 @@ void load_timestamp_weights(const Gguf& g, const CohereHparams& hp, CohereWeight
         w.bnd_enc_proj_b = req_f32(g, "ts.boundary.enc_proj.bias");
         w.bnd_subframe_emb = req_f32(g, "ts.boundary.subframe_emb");
         w.bnd_mel_proj_w = req_f32(g, "ts.boundary.mel_proj.weight");
+        w.bnd_mel_proj_w_packed =
+            ops::pack_conv1d_okc(w.bnd_mel_proj_w, hp.ts_boundary_hidden, hp.n_mels, hp.ts_boundary_mel_kernel);
         w.bnd_mel_proj_b = req_f32(g, "ts.boundary.mel_proj.bias");
         w.bnd_blocks.reserve(hp.ts_boundary_dilations.size());
         for (size_t i = 0; i < hp.ts_boundary_dilations.size(); ++i) {
             const std::string p = "ts.boundary.blocks." + std::to_string(i) + ".";
+            const float* cw = req_f32(g, p + "conv.weight");
             w.bnd_blocks.push_back(CohereBoundaryBlockWeights{
-                req_f32(g, p + "norm.weight"), req_f32(g, p + "norm.bias"), req_f32(g, p + "conv.weight"),
+                req_f32(g, p + "norm.weight"), req_f32(g, p + "norm.bias"), cw,
+                ops::pack_conv1d_okc(cw, hp.ts_boundary_hidden, hp.ts_boundary_hidden, hp.ts_boundary_kernel),
                 req_f32(g, p + "conv.bias"), req_f32(g, p + "pw.weight"), req_f32(g, p + "pw.bias")});
         }
         w.bnd_cls_w = req_f32(g, "ts.boundary.classifier.weight");
@@ -265,12 +299,15 @@ void load_timestamp_weights(const Gguf& g, const CohereHparams& hp, CohereWeight
 CohereWeights load_weights(const Gguf& g, const CohereHparams& hp) {
     CohereWeights w;
     w.sub_conv0_w = req_f32(g, "enc.pre_encode.conv.0.weight");
+    w.sub_conv0_w_packed = ops::pack_conv2d_c1_3x3(w.sub_conv0_w, hp.subsampling_channels);
     w.sub_conv0_b = req_f32(g, "enc.pre_encode.conv.0.bias");
     w.sub_conv2_w = req_f32(g, "enc.pre_encode.conv.2.weight");
+    w.sub_conv2_w_packed = ops::pack_dw_conv2d_3x3(w.sub_conv2_w, hp.subsampling_channels);
     w.sub_conv2_b = req_f32(g, "enc.pre_encode.conv.2.bias");
     w.sub_conv3_w = req_f32(g, "enc.pre_encode.conv.3.weight");
     w.sub_conv3_b = req_f32(g, "enc.pre_encode.conv.3.bias");
     w.sub_conv5_w = req_f32(g, "enc.pre_encode.conv.5.weight");
+    w.sub_conv5_w_packed = ops::pack_dw_conv2d_3x3(w.sub_conv5_w, hp.subsampling_channels);
     w.sub_conv5_b = req_f32(g, "enc.pre_encode.conv.5.bias");
     w.sub_conv6_w = req_f32(g, "enc.pre_encode.conv.6.weight");
     w.sub_conv6_b = req_f32(g, "enc.pre_encode.conv.6.bias");

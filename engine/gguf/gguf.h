@@ -71,6 +71,8 @@ public:
     // Replaces the whole pages of a range with an inaccessible anonymous mapping: the file mapping is gone, a later
     // read faults at once. Only the whole pages inside the range, as in drop().
     void release(const uint8_t* ptr, size_t n) const;
+    // Runtime OS virtual memory page size in bytes (used for page-aligned drop/release ranges).
+    static size_t page_size();
 
 private:
 #ifdef _WIN32

@@ -21,9 +21,10 @@ namespace {
 
 constexpr std::string_view kSpSpace = "\xE2\x96\x81";
 
-void linear_tensor(const float* x, int rows, const TensorInfo& w, float* out, int n_threads) {
+void linear_tensor(const float* x, int rows, const TensorInfo& w, float* out, int n_threads,
+                   ops::Q8Matrix* q_scratch = nullptr) {
     if (w.type == 8) {
-        ops::linear_q8_0(x, rows, w, nullptr, out, n_threads);
+        ops::linear_q8_0(ops::LinearQ8Args{x, rows, &w, nullptr, out, n_threads, q_scratch});
     } else if (w.type == 0) {
         const int64_t k = static_cast<int64_t>(w.dims[0]);
         const int64_t n = static_cast<int64_t>(w.dims[1]);
@@ -95,6 +96,7 @@ struct DecScratch {
     std::vector<float> up;
     std::vector<float> logits;
     ops::Q8Matrix q_act;
+    std::vector<ops::SdpaScratch> sdpa_scratch;
 };
 
 DecKvCache init_kv_cache(const CohereHparams& hp, const CohereWeights& w, const float* enc_proj, int t_enc,
@@ -167,20 +169,20 @@ void run_decoder_block(const DecCtx& ctx, int layer, int n_tok, int pos, DecScra
     std::copy_n(sc.v_tmp.data(), static_cast<size_t>(n_tok) * kv_dim, sv + static_cast<size_t>(pos) * kv_dim);
 
     ops::sdpa_causal_gqa(ops::SdpaArgs{sc.q.data(), sk, sv, sc.attn_out.data(), n_tok, pos + n_tok, hp.dec_n_heads,
-                                       hp.dec_n_kv_heads, hp.dec_head_dim, pos, sc.n_threads});
-    linear_tensor(sc.attn_out.data(), n_tok, *blk.self_out, sc.delta.data(), sc.n_threads);
+                                       hp.dec_n_kv_heads, hp.dec_head_dim, pos, sc.n_threads, &sc.sdpa_scratch});
+    linear_tensor(sc.attn_out.data(), n_tok, *blk.self_out, sc.delta.data(), sc.n_threads, &sc.q_act);
     for (size_t i = 0; i < total; ++i) sc.x[i] += sc.delta[i];
 
     // 2. Cross-attention against cached encoder K/V with QK-Norm.
     ops::rms_norm(sc.x.data(), blk.norm_cross_w, sc.norm.data(), n_tok, d, hp.dec_rms_eps);
-    linear_tensor(sc.norm.data(), n_tok, *blk.cross_q, sc.q.data(), sc.n_threads);
+    linear_tensor(sc.norm.data(), n_tok, *blk.cross_q, sc.q.data(), sc.n_threads, &sc.q_act);
     ops::rms_norm(sc.q.data(), blk.cross_q_norm, sc.q.data(), n_tok * hp.dec_cross_n_heads, hp.dec_head_dim,
                   hp.dec_rms_eps);
     ops::sdpa_cross(ops::SdpaArgs{sc.q.data(), cache.cross_k[static_cast<size_t>(layer)].data(),
                                   cache.cross_v[static_cast<size_t>(layer)].data(), sc.attn_out.data(), n_tok,
                                   ctx.t_enc, hp.dec_cross_n_heads, hp.dec_cross_n_heads, hp.dec_head_dim, 0,
-                                  sc.n_threads});
-    linear_tensor(sc.attn_out.data(), n_tok, *blk.cross_out, sc.delta.data(), sc.n_threads);
+                                  sc.n_threads, &sc.sdpa_scratch});
+    linear_tensor(sc.attn_out.data(), n_tok, *blk.cross_out, sc.delta.data(), sc.n_threads, &sc.q_act);
     for (size_t i = 0; i < total; ++i) sc.x[i] += sc.delta[i];
 
     // 3. SwiGLU FFN (bias-free).
@@ -191,7 +193,7 @@ void run_decoder_block(const DecCtx& ctx, int layer, int n_tok, int pos, DecScra
     linear_prequant(sc.q_act, sc.norm.data(), n_tok, *blk.ff_gate, sc.gate.data(), sc.n_threads);
     linear_prequant(sc.q_act, sc.norm.data(), n_tok, *blk.ff_up, sc.up.data(), sc.n_threads);
     ops::swiglu(sc.gate.data(), sc.up.data(), sc.gate.data(), static_cast<size_t>(n_tok) * hp.dec_d_ff);
-    linear_tensor(sc.gate.data(), n_tok, *blk.ff_down, sc.delta.data(), sc.n_threads);
+    linear_tensor(sc.gate.data(), n_tok, *blk.ff_down, sc.delta.data(), sc.n_threads, &sc.q_act);
     for (size_t i = 0; i < total; ++i) sc.x[i] += sc.delta[i];
 }
 

@@ -92,9 +92,7 @@ void group_norm_one(const GroupNormArgs& args, int c0, int g_size, double inv_n)
 }
 
 void group_norm(const GroupNormArgs& args) {
-    if (args.num_groups <= 0 || args.channels % args.num_groups != 0) {
-        throw std::invalid_argument("group_norm: channels must be divisible by num_groups");
-    }
+    if (args.t_len <= 0 || args.channels <= 0 || args.num_groups <= 0 || args.channels % args.num_groups != 0) return;
     const int g_size = args.channels / args.num_groups;
     const double inv_n = 1.0 / static_cast<double>(static_cast<int64_t>(args.t_len) * g_size);
     for (int g = 0; g < args.num_groups; ++g) {
@@ -109,7 +107,7 @@ void silu_inplace(float* x, size_t n, int n_threads) {
         for (size_t i = 0; i < n; ++i) x[i] = x[i] * sigmoid_f32(x[i]);
         return;
     }
-    tona::cpu::TeamPool::instance().run(nt, [&](tona::cpu::Team& team) {
+    tona::cpu::TeamPool::audio_instance().run(nt, [&](tona::cpu::Team& team) {
         team.blocks(chunks, [&](int64_t c) {
             const size_t lo = static_cast<size_t>(c) * 4096;
             const size_t hi = std::min(n, lo + 4096);
@@ -146,7 +144,7 @@ void glu(const float* in, float* out, int rows, int d, int n_threads) {
         for (int r = 0; r < rows; ++r) run_row(r);
         return;
     }
-    tona::cpu::TeamPool::instance().run(nt, [&](tona::cpu::Team& team) { team.blocks(rows, run_row); });
+    tona::cpu::TeamPool::audio_instance().run(nt, [&](tona::cpu::Team& team) { team.blocks(rows, run_row); });
 }
 
 void swiglu(const float* gate, const float* up, float* out, size_t n) {

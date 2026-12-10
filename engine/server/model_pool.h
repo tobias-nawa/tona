@@ -93,6 +93,12 @@ struct SwitchResult {
     std::shared_ptr<ModelSlot> slot;
 };
 
+struct LoadResult {
+    bool has_lifecycle = false;
+    bool ok = false;
+    std::string error;
+};
+
 struct RemoveResult {
     bool found = false;
     bool ok = false;
@@ -109,6 +115,9 @@ public:
 
     // Adds a new model slot (or returns an existing slot with the same id).
     ModelSlot& add(std::string id, bool make_default = false);
+    // Publishes a fully populated slot atomically under mu_ if no slot with the same id exists; returns true if added.
+    bool add_populated(std::shared_ptr<ModelSlot> slot);
+    std::mutex& catalog_mutex() { return catalog_mu_; }
     void add_alias(ModelSlot& slot, std::string alias);
     // Updates the default slot's identity once GGUF metadata is loaded.
     void set_default_identity(std::string id, std::string display_name);
@@ -143,6 +152,10 @@ public:
     // is true, marks id active, and loads it synchronously.
     SwitchResult switch_to(const std::string& id, bool evict_others = true);
 
+    // Loads the currently active slot synchronously, evicting other loaded slots under swap_mu_ when evict_others is
+    // true.
+    LoadResult load_active(bool evict_others = true);
+
     // Drains, unloads, shuts down, and unregisters slot id when more than one slot exists. Refuses to remove the last
     // remaining slot so active() always stays valid.
     RemoveResult remove(const std::string& id);
@@ -162,7 +175,8 @@ private:
     bool drain_others_locked(const ModelSlot& keep);
 
     mutable std::mutex mu_;
-    std::mutex swap_mu_;  // serializes exclusive unload-then-load transitions across slots
+    std::mutex swap_mu_;     // serializes exclusive unload-then-load transitions across slots
+    std::mutex catalog_mu_;  // serializes catalog registration / refresh
     std::vector<std::shared_ptr<ModelSlot>> slots_;
     size_t default_idx_ = 0;
 };

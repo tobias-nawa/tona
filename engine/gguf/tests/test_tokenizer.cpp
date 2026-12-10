@@ -283,6 +283,27 @@ void test_pixtral_vocabulary(const Fixture& f) {
     EXPECT((Tokenizer(g4).encode("hello world") == Ids_t{f.id.hello, f.id.space_world}));
 }
 
+void test_special_single_pass_and_overlap(const Fixture& f) {
+    // Prefix-sharing special tokens (longest match wins at same position) and repeated adjacent specials.
+    Vocab v = f.vocab;
+    const int32_t short_s = v.add("<|im", CONTROL);
+    const int32_t long_s = v.add("<|im_start|>_extra", CONTROL);
+    v.write(f.dir.path() / "pref.gguf");
+    const tona::Gguf gp((f.dir.path() / "pref.gguf").string());
+    const Tokenizer tp(gp);
+    EXPECT((tp.encode("<|im_start|>_extra<|im_start|><|im") == Ids_t{long_s, f.id.im_start, short_s}));
+
+    // Overlapping special tokens ("ab" vs longer "bcd" on "abcd"): length-descending priority must still match "bcd".
+    Vocab ov = f.vocab;
+    const int32_t tok_ab = ov.add("ab", USER);
+    const int32_t tok_bcd = ov.add("bcd", USER);
+    ov.write(f.dir.path() / "ov.gguf");
+    const tona::Gguf gov((f.dir.path() / "ov.gguf").string());
+    const Tokenizer tov(gov);
+    EXPECT((tov.encode("abcd", Tokenizer::Special::all) == Ids_t{'a', tok_bcd}));
+    EXPECT((tov.encode("abx", Tokenizer::Special::all) == Ids_t{tok_ab, 'x'}));
+}
+
 }  // namespace
 
 int main() {
@@ -298,5 +319,6 @@ int main() {
         test_pixtral_split();
         test_gpt4o_split();
         test_pixtral_vocabulary(f);
+        test_special_single_pass_and_overlap(f);
     });
 }

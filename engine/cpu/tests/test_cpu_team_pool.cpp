@@ -203,6 +203,75 @@ void test_parallel_helpers() {
     EXPECT(hits == 1);
 }
 
+void test_exception_propagation_and_loop_bounds() {
+    auto pool = TeamPool::create_for_test(false);
+    // Worker throws before a barrier: no deadlock, no std::terminate, caller receives the exception.
+    bool caught_worker = false;
+    try {
+        pool->run(4, [](Team& t) {
+            if (t.tid() == 2) throw std::runtime_error("worker boom");
+            t.barrier();
+        });
+    } catch (const std::runtime_error& e) {
+        caught_worker = std::string(e.what()) == "worker boom";
+    }
+    EXPECT(caught_worker);
+    // Pool remains healthy after an exception.
+    verify_loops(*pool, 4);
+
+    // Thread 0 throws before a barrier: workers unwind cleanly to join.
+    bool caught_master = false;
+    try {
+        pool->run(4, [](Team& t) {
+            if (t.tid() == 0) throw std::runtime_error("master boom");
+            t.barrier();
+        });
+    } catch (const std::runtime_error& e) {
+        caught_master = std::string(e.what()) == "master boom";
+    }
+    EXPECT(caught_master);
+    verify_loops(*pool, 4);
+
+    // Exceeding kMaxLoops in Team::dynamic() throws std::out_of_range instead of corrupting adjacent memory.
+    bool caught_oob = false;
+    try {
+        pool->run(3, [](Team& t) {
+            for (int i = 0; i <= tona::cpu::kMaxLoops; ++i) {
+                t.dynamic(8, 2, [](int64_t) {});
+            }
+        });
+    } catch (const std::out_of_range&) {
+        caught_oob = true;
+    }
+    EXPECT(caught_oob);
+    verify_loops(*pool, 3);
+}
+
+void test_excess_worker_parking_and_audio_pool() {
+    // Dedicated audio pool is independent of the main LLM expert pool.
+    EXPECT(&TeamPool::audio_instance() != &TeamPool::instance());
+    int audio_hits = 0;
+    TeamPool::audio_instance().run(2, [&](Team& t) {
+        t.blocks(16, [&](int64_t) {
+            if (t.tid() == 0) audio_hits++;
+        });
+    });
+    EXPECT(audio_hits == 8);
+
+    // Excess workers (tid >= n) park on park_ so go_.waiters reflects only active workers.
+    auto pool = TeamPool::create_for_test(false);
+    pool->force_mode(TeamPool::WaitMode::Passive);
+    pool->run(5, [](Team& t) { t.barrier(); });
+    pool->run(2, [](Team& t) { t.barrier(); });
+    for (int i = 0; i < 200 && pool->parked_waiters() < 3; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    EXPECT(pool->parked_waiters() == 3);
+    EXPECT(pool->go_waiters() <= 1);
+    // Growing n back to 5 wakes all parked workers cleanly.
+    verify_loops(*pool, 5);
+}
+
 }  // namespace
 
 int main() {
@@ -214,5 +283,7 @@ int main() {
         test_non_hybrid_fast_path();
         test_hybrid_straggler_exclusion_and_reprobe();
         test_hybrid_small_team_with_excluded_worker();
+        test_exception_propagation_and_loop_bounds();
+        test_excess_worker_parking_and_audio_pool();
     });
 }

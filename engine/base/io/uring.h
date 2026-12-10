@@ -30,6 +30,9 @@ public:
     uint32_t row_bytes() const { return rb_; }
 
 private:
+    void cleanup() noexcept;
+    void setup_rings(unsigned depth);
+
     int fd_ = -1, ring_ = -1;
     uint64_t base_;
     uint32_t rb_, slot_;

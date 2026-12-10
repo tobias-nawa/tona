@@ -44,6 +44,7 @@ struct MatvecJob {
     uint32_t mask;
     float* y;
     int64_t ys;
+    int64_t y_row_off = 0;  // row index subtracted from r when indexing y (avoids out-of-bounds y - r0 pointer)
 };
 
 // State shared by the three parallel stages of experts_ffn_fix
@@ -76,7 +77,7 @@ inline void build_xmeta(const Q8Meta* m, int64_t subs, XMeta& o) {
 
 // K-quant rows hold whole blocks of 256 values; a row that does not would read past its end
 inline int64_t k_quant_row_bytes(int64_t n, int64_t block_bytes) {
-    if (n % 256) throw std::runtime_error("cpu::experts: a K-quant row is not a multiple of 256 values");
+    if (n < 0 || n % 256 != 0) throw std::runtime_error("cpu::experts: a K-quant row is not a multiple of 256 values");
     return n / 256 * block_bytes;
 }
 
@@ -85,19 +86,19 @@ inline int64_t row_bytes_of(uint32_t type, int64_t n) {
         case 16:
             return k_quant_row_bytes(n, 66);
         case 17:
-            return n / 256 * 74;
+            return k_quant_row_bytes(n, 74);
         case 19:
-            return n / 256 * 50;
+            return k_quant_row_bytes(n, 50);
         case 29:
             return k_quant_row_bytes(n, 56);
         case 22:
-            return n / 256 * 82;
+            return k_quant_row_bytes(n, 82);
         case 18:
-            return n / 256 * 98;
+            return k_quant_row_bytes(n, 98);
         case 21:
-            return n / 256 * 110;
+            return k_quant_row_bytes(n, 110);
         case 23:
-            return n / 256 * 136;
+            return k_quant_row_bytes(n, 136);
         case 20:
             return n / 32 * 18;
         case 42:

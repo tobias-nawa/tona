@@ -45,6 +45,7 @@ struct RowJob {
     uint32_t mask;
     float* y;
     int64_t ys;
+    int64_t y_row_off;
 };
 
 template <int NB>
@@ -183,7 +184,7 @@ inline void rows_r(const RowJob& j, int64_t r) {
             // xor tree like __shfl_xor with 4, 2, 1: lane j + lane j ^ off
             const __m128 h = _mm_add_ps(_mm256_castps256_ps128(acc[i][b]), _mm256_extractf128_ps(acc[i][b], 1));
             const __m128 q = _mm_add_ps(h, _mm_movehl_ps(h, h));
-            j.y[b * j.ys + r + i] = _mm_cvtss_f32(_mm_add_ss(q, _mm_shuffle_ps(q, q, 1)));
+            j.y[b * j.ys + (r - j.y_row_off) + i] = _mm_cvtss_f32(_mm_add_ss(q, _mm_shuffle_ps(q, q, 1)));
         }
 }
 
@@ -227,7 +228,7 @@ void rows_contiguous(const RowJob& j0, const MatvecJob& a, int n, int first) {
 // xm: metadata per token b (build_xmeta); only those with a bit in mask are read
 template <uint32_t T>
 void rows(const MatvecJob& a) {
-    RowJob j{a.w, a.row_bytes, a.in / 32, a.xq, a.xm, a.xs, 1, a.y, a.ys};
+    RowJob j{a.w, a.row_bytes, a.in / 32, a.xq, a.xm, a.xs, 1, a.y, a.ys, a.y_row_off};
     // Used tokens one by one: x and y per token through pointers, so gaps in mask cost nothing
     int used[8], n = 0;
     for (int b = 0; b < a.nb; b++)
@@ -333,8 +334,8 @@ void stage_down(const FfnCtx& c, Team& team) {
         for (int e = 0; e < c.ne; e++) {
             const ExpertW& X = a.E[e];
             matvec_x({X.t_down, X.down, row_bytes_of(X.t_down, a.ff), a.ff, r0, r1,
-                      c.s.aq.data() + (size_t)e * a.nb * a.ff, c.xa + (size_t)e * a.nb, a.ff, a.nb, c.mask[e], t - r0,
-                      kChunk});
+                      c.s.aq.data() + (size_t)e * a.nb * a.ff, c.xa + (size_t)e * a.nb, a.ff, a.nb, c.mask[e], t,
+                      kChunk, r0});
             for (int b = 0; b < a.nb; b++)
                 if (c.mask[e] >> b & 1)
                     add_weighted_fix(c.y + b * a.d + r0, t + b * kChunk, a.w[b * c.ne + e], r1 - r0);

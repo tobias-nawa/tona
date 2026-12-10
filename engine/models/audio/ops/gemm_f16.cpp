@@ -219,7 +219,7 @@ void gemm_f16(const GemmF16Args& args) {
         }
         return;
     }
-    tona::cpu::TeamPool::instance().run(nt, [&](tona::cpu::Team& team) {
+    tona::cpu::TeamPool::audio_instance().run(nt, [&](tona::cpu::Team& team) {
         team.blocks(n_tiles, [&](int64_t t) {
             const int64_t n0 = t * kTileN;
             run_f16_tile(args, n0, std::min(kTileN, args.n - n0));
@@ -242,7 +242,7 @@ void gemm_f32(const GemmF32Args& args) {
         }
         return;
     }
-    tona::cpu::TeamPool::instance().run(nt, [&](tona::cpu::Team& team) {
+    tona::cpu::TeamPool::audio_instance().run(nt, [&](tona::cpu::Team& team) {
         team.blocks(n_tiles, [&](int64_t t) {
             const int64_t n0 = t * kTileN;
             run_f32_tile(args, n0, std::min(kTileN, args.n - n0));

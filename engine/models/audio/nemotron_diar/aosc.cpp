@@ -22,7 +22,8 @@ std::vector<float> pool_10ms_to_80ms(const float* probs_10ms, int t_80ms, int up
     for (int t = 0; t < t_80ms; ++t) {
         float* dst = out.data() + static_cast<size_t>(t) * n_spk;
         for (int u = 0; u < up_factor; ++u) {
-            const float* src = probs_10ms + static_cast<size_t>(t * up_factor + u) * n_spk;
+            const float* src =
+                probs_10ms + (static_cast<size_t>(t) * static_cast<size_t>(up_factor) + static_cast<size_t>(u)) * n_spk;
             for (int s = 0; s < n_spk; ++s) dst[s] += src[s];
         }
         for (int s = 0; s < n_spk; ++s) dst[s] *= inv_u;
@@ -38,7 +39,7 @@ void update_silence_profile(const NemotronDiarHparams& hp, AoscState& state, con
         const float* p = preds + static_cast<size_t>(t) * n_spk;
         float sum_p = 0.0f;
         for (int s = 0; s < n_spk; ++s) sum_p += p[s];
-        if (sum_p >= hp.sil_threshold) continue;
+        if (!(sum_p < hp.sil_threshold)) continue;
         const float* e = emb + static_cast<size_t>(t) * d;
         const int64_t next_n = state.n_sil_frames + 1;
         const float w_old = static_cast<float>(state.n_sil_frames) / static_cast<float>(next_n);
@@ -59,16 +60,22 @@ std::vector<float> compute_log_scores(const NemotronDiarHparams& hp, const float
     for (int t = 0; t < n_frames; ++t) {
         const float* p = preds + static_cast<size_t>(t) * n_spk;
         float log_1mp_sum = 0.0f;
+        bool row_finite = true;
         for (int j = 0; j < n_spk; ++j) {
+            if (!std::isfinite(p[j])) {
+                row_finite = false;
+                break;
+            }
             const float pj = std::clamp(p[j], kProbEps, 1.0f - kProbEps);
             log_1mp_sum += std::log(1.0f - pj);
         }
+        if (!row_finite) continue;
         for (int s = 0; s < n_spk; ++s) {
-            if (p[s] <= hp.pred_score_threshold) continue;
+            if (!(p[s] > hp.pred_score_threshold)) continue;
             const float ps = std::clamp(p[s], kProbEps, 1.0f - kProbEps);
             float sc = std::log(ps) - std::log(1.0f - ps) + log_1mp_sum + neg_log_half;
             if (t >= n_old) sc += hp.scores_boost_latest;
-            scores[static_cast<size_t>(t) * n_spk + s] = sc;
+            if (std::isfinite(sc)) scores[static_cast<size_t>(t) * n_spk + s] = sc;
         }
     }
     return scores;
@@ -375,7 +382,7 @@ std::vector<float> run_streaming_aosc(const NemotronDiarHparams& hp, const float
 std::vector<AudioSpeakerSpan> extract_speaker_spans(const float* probs_10ms, int n_frames_10ms, int n_speakers,
                                                     const HysteresisConfig& cfg) {
     std::vector<AudioSpeakerSpan> spans;
-    if (!probs_10ms || n_frames_10ms <= 0 || n_speakers <= 0) return spans;
+    if (!probs_10ms || n_frames_10ms <= 0 || n_speakers <= 0 || cfg.frame_ms <= 0) return spans;
     for (int s = 0; s < n_speakers; ++s) {
         const std::vector<RawSegment> raw = threshold_speaker_track(probs_10ms, n_frames_10ms, n_speakers, s, cfg);
         const std::vector<RawSegment> kept = apply_pad_merge_filter(raw, n_frames_10ms, cfg);

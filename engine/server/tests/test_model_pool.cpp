@@ -332,6 +332,83 @@ void test_concurrent_remove_switch_lease_stress() {
     pool.shutdown_all();
 }
 
+void test_catalog_publish_atomicity_and_load_active_and_coresident() {
+    // CORE-P0-4: concurrent register_catalog_entries never publishes half-initialized slots or invokes on_new_slot
+    // twice.
+    tona::test::TempDir dir("atomic_cat");
+    std::vector<ModelCatalogEntry> entries;
+    for (int i = 0; i < 6; ++i) {
+        const fs::path p = dir.path() / ("m" + std::to_string(i) + ".gguf");
+        std::ofstream(p) << "x";
+        ModelCatalogEntry e;
+        e.id = "cat-" + std::to_string(i);
+        e.display_name = "Display " + std::to_string(i);
+        e.task = "coding";
+        e.spec.model_path = p.string();
+        entries.push_back(std::move(e));
+    }
+    ModelPool cat_pool;
+    std::atomic<int> init_calls{0};
+    std::atomic<bool> saw_partial{false};
+    std::atomic<bool> stop_read{false};
+    std::thread reader([&] {
+        while (!stop_read.load(std::memory_order_acquire)) {
+            for (const auto& s : cat_pool.all()) {
+                if (s->id.starts_with("cat-") &&
+                    (s->display_name.empty() || s->task.empty() || s->spec.model_path.empty() || !s->lifecycle)) {
+                    saw_partial.store(true, std::memory_order_release);
+                }
+            }
+        }
+    });
+    LifecycleConfig cfg;
+    cfg.lazy_load = true;
+    auto do_reg = [&] {
+        (void)register_catalog_entries(cat_pool, entries, "", [&](ModelSlot& s) {
+            init_calls.fetch_add(1);
+            s.lifecycle = std::make_unique<ModelLifecycle>(cfg, [] {}, [] {});
+        });
+    };
+    std::thread t1(do_reg), t2(do_reg);
+    t1.join();
+    t2.join();
+    stop_read.store(true, std::memory_order_release);
+    reader.join();
+    EXPECT(!saw_partial.load() && init_calls.load() == 6 && cat_pool.size() == 7);
+    cat_pool.shutdown_all();
+
+    // CORE-P0-5: load_active(true) evicts another loaded slot before loading the active slot.
+    ModelPool load_pool;
+    ModelSlot& a = load_pool.add("a", true);
+    ModelSlot& b = load_pool.add("b", false);
+    std::atomic<int> unloads_b{0}, loads_a{0};
+    a.lifecycle = std::make_unique<ModelLifecycle>(cfg, [&] { loads_a++; }, [] {});
+    b.lifecycle = std::make_unique<ModelLifecycle>(cfg, [] {}, [&] { unloads_b++; });
+    EXPECT(b.lifecycle->load_now().empty());
+    EXPECT(b.lifecycle->state() == ModelState::Loaded);
+    const LoadResult lr = load_pool.load_active(true);
+    EXPECT(lr.has_lifecycle && lr.ok && loads_a == 1 && unloads_b == 1);
+    EXPECT(a.lifecycle->state() == ModelState::Loaded && b.lifecycle->state() == ModelState::Unloaded);
+
+    // CORE-P2-5: co-resident mode (evict_others=false) does not hold swap_mu_ across load_now() / acquire_lease().
+    Gate gate_a;
+    ModelPool co_pool;
+    ModelSlot& ca = co_pool.add("ca", true);
+    ModelSlot& cb = co_pool.add("cb", false);
+    ca.lifecycle = std::make_unique<ModelLifecycle>(cfg, [&] { gate_a.enter_and_wait(); }, [] {});
+    cb.lifecycle = std::make_unique<ModelLifecycle>(cfg, [] {}, [] {});
+    std::thread load_a_th([&] { (void)co_pool.acquire_lease(ca, false); });
+    gate_a.wait_entered();
+    // While ca is blocked inside load_now(), cb must acquire a lease immediately without blocking on swap_mu_.
+    auto lb = co_pool.acquire_lease(cb, false);
+    EXPECT(static_cast<bool>(lb));
+    lb.lease.release();
+    gate_a.release();
+    load_a_th.join();
+    load_pool.shutdown_all();
+    co_pool.shutdown_all();
+}
+
 }  // namespace
 
 int main() {
@@ -344,5 +421,6 @@ int main() {
         test_request_model_field();
         test_encoder_registry_hook();
         test_concurrent_remove_switch_lease_stress();
+        test_catalog_publish_atomicity_and_load_active_and_coresident();
     });
 }

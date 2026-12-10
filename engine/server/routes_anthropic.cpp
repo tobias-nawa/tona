@@ -24,13 +24,18 @@ json tool_use_block(const OutputParser::Event& e) {
     return {{"type", "tool_use"}, {"id", rand_id("toolu_")}, {"name", e.call.name}, {"input", e.call.args}};
 }
 
+struct ParsedHttp {
+    const httplib::Request& req;
+    const json& body;
+};
+
 // Parse the body into q and the job's origin and prompt; on an invalid request answers 400 and returns false
-bool parse_request(const ServerContext& ctx, const ModelSlot& slot, const httplib::Request& req, httplib::Response& res,
+bool parse_request(const ServerContext& ctx, const ModelSlot& slot, const ParsedHttp& in, httplib::Response& res,
                    Request& q, Job& job) {
     try {
-        const json body = json::parse(req.body);
-        q = from_anthropic(body, ctx.opt.think_default);
-        tag_origin(job, req, body);
+        if (in.body.is_discarded()) throw std::invalid_argument("invalid JSON request");
+        q = from_anthropic(in.body, ctx.opt.think_default);
+        tag_origin(job, in.req, in.body);
         q.effort = role_effort(job.role, q.effort);
         if (ctx.context) ctx.context->rewrite(slot, q);
         fill_prompt(slot, q, job);
@@ -147,7 +152,9 @@ struct EventStream {
         ok = ok && put("content_block_delta",
                        {{"type", "content_block_delta"},
                         {"index", idx},
-                        {"delta", {{"type", "input_json_delta"}, {"partial_json", e.call.args.dump()}}}});
+                        {"delta",
+                         {{"type", "input_json_delta"},
+                          {"partial_json", e.call.args.dump(-1, ' ', false, json::error_handler_t::replace)}}}});
         block_stop();
     }
     void text_delta(const OutputParser::Event& e) {
@@ -252,8 +259,8 @@ void write_anthropic_sse_error(httplib::DataSink& sink, const std::string& msg) 
     sink.done();
 }
 
-void run_queued_anthropic_stream(ServerContext& ctx, const std::shared_ptr<ModelSlot>& slot,
-                                 const httplib::Request& req, httplib::DataSink& sink) {
+void run_queued_anthropic_stream(ServerContext& ctx, const std::shared_ptr<ModelSlot>& slot, const ParsedHttp& in,
+                                 httplib::DataSink& sink) {
     if (!slot) return write_anthropic_sse_error(sink, "model unavailable");
     const std::string smodel = slot_model_id(ctx, *slot);
     const std::string ping = sse("ping", {{"type", "ping"}});
@@ -271,31 +278,33 @@ void run_queued_anthropic_stream(ServerContext& ctx, const std::shared_ptr<Model
     Request q;
     auto job = std::make_shared<Job>();
     httplib::Response dummy;
-    if (!parse_request(ctx, *slot, req, dummy, q, *job)) return write_anthropic_sse_error(sink, "invalid request");
+    if (!parse_request(ctx, *slot, in, dummy, q, *job)) return write_anthropic_sse_error(sink, "invalid request");
     if ((int64_t)job->prompt.size() + 8 > slot->engine->max_ctx())
         return write_anthropic_sse_error(sink, "prompt exceeds maximum context length");
     configure_job(*job, q, slot->chat);
     slot->engine->submit(job);
     const auto coding =
-        std::make_shared<CodingActivity::Guard>(ctx.coding.enter(smodel, req.get_header_value("X-Tona-Project")));
+        std::make_shared<CodingActivity::Guard>(ctx.coding.enter(smodel, in.req.get_header_value("X-Tona-Project")));
     const ReplyMeta meta{rand_id("msg_"), smodel, coding, nullptr};
     stream_message(*job, q, meta, *slot->chat, sink);
 }
 
 // Handles coding-agent ownership and waiting queue before lease acquisition; returns false when response is handled.
-bool prepare_anthropic_coding_turn(ServerContext& ctx, const std::shared_ptr<ModelSlot>& slot,
-                                   const httplib::Request& req, httplib::Response& res, const std::string& smodel) {
-    if (!is_coding_agent_request(req)) return true;
+bool prepare_anthropic_coding_turn(ServerContext& ctx, const std::shared_ptr<ModelSlot>& slot, const ParsedHttp& in,
+                                   httplib::Response& res, const std::string& smodel) {
+    if (!is_coding_agent_request(in.req)) return true;
     if (ctx.scheduler.should_hold_coding()) {
-        if (peek_request_stream(req.body)) {
+        if (peek_request_stream(in.body)) {
             res.set_header("Cache-Control", "no-cache");
-            res.set_chunked_content_provider("text/event-stream", [&ctx, slot, req](size_t, httplib::DataSink& sink) {
-                run_queued_anthropic_stream(ctx, slot, req, sink);
-                return true;
-            });
+            auto body_ptr = std::make_shared<json>(in.body);
+            res.set_chunked_content_provider(
+                "text/event-stream", [&ctx, slot, req = in.req, body_ptr](size_t, httplib::DataSink& sink) {
+                    run_queued_anthropic_stream(ctx, slot, ParsedHttp{req, *body_ptr}, sink);
+                    return true;
+                });
             return false;
         }
-        if (ctx.scheduler.wait_coding_turn(smodel, [&] { return !req.is_connection_closed(); }) !=
+        if (ctx.scheduler.wait_coding_turn(smodel, [&] { return !in.req.is_connection_closed(); }) !=
             ModelScheduler::WaitResult::Acquired) {
             send_error(res, 503, anthropic_error("overloaded_error", "coding request cancelled"));
             return false;
@@ -311,10 +320,12 @@ void handle_messages(ServerContext& ctx, const httplib::Request& req, httplib::R
     if (!check_app_scheduler_guard(ctx, req, res)) return;
     auto fg = ctx.context ? std::make_shared<ContextHook::ForegroundGuard>(ctx.context->enter_foreground())
                           : std::shared_ptr<ContextHook::ForegroundGuard>{};
-    const auto slot = resolve_request_slot(ctx, req.body, res, false);
+    const json body = json::parse(req.body, nullptr, false);
+    const ParsedHttp in{req, body};
+    const auto slot = resolve_request_slot(ctx, body, res, false);
     if (!slot) return;
     const std::string smodel = slot_model_id(ctx, *slot);
-    if (!prepare_anthropic_coding_turn(ctx, slot, req, res, smodel)) return;
+    if (!prepare_anthropic_coding_turn(ctx, slot, in, res, smodel)) return;
     std::shared_ptr<ModelScheduler::AppGuard> app;
     if (is_app_request(req)) app = std::make_shared<ModelScheduler::AppGuard>(ctx.scheduler.enter_app(smodel));
     const auto lease = acquire_request_lease(ctx, slot, res, false);
@@ -323,7 +334,7 @@ void handle_messages(ServerContext& ctx, const httplib::Request& req, httplib::R
         return send_error(res, 503, anthropic_error("overloaded_error", "model engine not ready"));
     Request q;
     auto job = std::make_shared<Job>();
-    if (!parse_request(ctx, *slot, req, res, q, *job)) return;
+    if (!parse_request(ctx, *slot, in, res, q, *job)) return;
     // The Anthropic API's wording: Claude Code recognizes the overflow by it (auto-compact)
     if ((int64_t)job->prompt.size() + 8 > slot->engine->max_ctx())
         return send_error(
@@ -339,11 +350,13 @@ void handle_messages(ServerContext& ctx, const httplib::Request& req, httplib::R
     const ReplyMeta meta{rand_id("msg_"), smodel, std::move(coding), std::move(app)};
     if (!q.stream) return respond_plain(*job, q, meta, *slot->chat, req, res);
     res.set_header("Cache-Control", "no-cache");
-    res.set_chunked_content_provider("text/event-stream", [slot, job, lease, fg, q = q, meta = meta, fmt = slot->chat](
-                                                              size_t, httplib::DataSink& sink) {
-        stream_message(*job, q, meta, *fmt, sink);
-        return true;
-    });
+    res.set_chunked_content_provider(
+        "text/event-stream",
+        [slot, job, lease, fg, q = q, meta = meta, fmt = slot->chat](size_t, httplib::DataSink& sink) {
+            stream_message(*job, q, meta, *fmt, sink);
+            return true;
+        },
+        [job](bool) { job->cancel.store(true, std::memory_order_relaxed); });
 }
 
 }  // namespace
@@ -351,12 +364,14 @@ void handle_messages(ServerContext& ctx, const httplib::Request& req, httplib::R
 void register_anthropic_routes(ServerContext& ctx) {
     register_json_post(
         ctx, "/v1/messages/count_tokens", false, [&ctx](const httplib::Request& req, httplib::Response& res) {
-            const auto slot = resolve_request_slot(ctx, req.body, res, false);
+            const json body = json::parse(req.body, nullptr, false);
+            const auto slot = resolve_request_slot(ctx, body, res, false);
             if (!slot) return;
             const auto lease = acquire_request_lease(ctx, slot, res, false);
             if (!lease) return;
             try {
-                const Request q = from_anthropic(json::parse(req.body), ctx.opt.think_default);
+                if (body.is_discarded()) throw std::invalid_argument("invalid JSON request");
+                const Request q = from_anthropic(body, ctx.opt.think_default);
                 res.set_content(json({{"input_tokens", prompt_of(*slot, q).size()}}).dump(), "application/json");
             } catch (const std::exception& e) {
                 send_error(res, 400, anthropic_error("invalid_request_error", e.what()));
