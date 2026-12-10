@@ -23,7 +23,7 @@ Setup sizes all seven supported models (**Inkling 2 Mini**, **Ornith 1.5 35B-A3B
 
 The setup verifies the maintainer's signature and every SHA-256 first, then:
 
-- installs `tona-server`, `tona.metallib`, `libomp.dylib`, `tona`, `tona-app`, `Assets.car` (Light and Dark app icons) and the license texts into
+- installs `tona-server`, `tona.metallib`, `libomp.dylib`, `libpdfium.dylib`, `tona`, `tona-app`, `tona-agent`, `tona-parse`, `Assets.car` (Light and Dark app icons), and the license texts into
   `~/.local/share/tona/versions/<version>/bin/` and activates the new version;
 - downloads your chosen models, writes the API key and `~/.config/tona/tona.conf`;
 - links `tona` into `~/.local/bin`, offers to add that folder to `PATH` ([Finish](installer.md#finish)), and installs `~/Applications/tona.app` (available in Spotlight, Applications, and the Dock); launch from Spotlight or with `tona app`.

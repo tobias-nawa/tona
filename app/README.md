@@ -21,12 +21,12 @@ Releases bundle `tona-app` next to `tona` and `tona-server` on Linux, macOS, and
 | Answers | streamed from the engine's `/v1/chat/completions`, 4-level thinking effort selector (`Off`, `Low`, `Medium`, `High`) persisted across reloads, thinking shown folded, Stop keeps the part written |
 | Notes | page tree, links, backlinks, versions, undo, mic dictation in edit mode; works without the engine ([Notes](#notes)) |
 | Search | one field for notes and chats ([Search](#search)) |
-| Documents | upload PDF, Office/LibreOffice (`.docx`, `.pptx`, `.odt`, `.ods`, `.odp`, `.rtf`, `.epub`, `.eml`), structured data/e-invoices/code (`.txt`, `.md`, `.csv`, `.tsv`, `.xlsx`, `.json`, `.jsonl`, `.yaml`, `.toml`, `.ini`, `.html`, `.xml`, `.ics`, `.vcf`, source code), images/scans (`.png`, `.jpg`, `.webp`, `.gif` including animated contact sheets, `.bmp`, multi-page `.tiff`, `.svg`, `.heic`/`.avif`), and audio recordings (`.wav`, `.mp3`, `.m4a`, `.flac`, `.ogg`, `.opus`, `.webm`); Inbox review with extracted fields and source highlight, File, Saved views, automatic filing toggle; works without the engine ([Documents](#documents)) |
+| Documents | upload PDF, Office/LibreOffice (`.docx`, `.pptx`, `.odt`, `.ods`, `.odp`, `.rtf`, `.epub`, `.eml`), structured data/e-invoices/code (`.txt`, `.md`, `.csv`, `.tsv`, `.xlsx`, `.json`, `.jsonl`, `.yaml`, `.toml`, `.ini`, `.html`, `.xml`, `.ics`, `.vcf`, source code), images/scans (`.png`, `.jpg`, `.webp`, `.gif` including animated contact sheets, `.bmp`, multi-page `.tiff`, `.svg`, `.heic`/`.avif`), and audio recordings (`.wav`, `.mp3`, `.m4a`, `.flac`, `.ogg`, `.opus`, `.webm`); folder-first workspace with `All documents`, `Deadlines`, `Needs attention`, `Folders`, `Reorganize`, version history, and per-document chat; works without the engine ([Documents](#documents)) |
 | Sources | upload (button or drop), list with search and filters, detail, extracted Markdown text for Office/ODF/RTF/EPUB/EML, structured data/HTML/XML/SVG, spreadsheets (`.xlsx`/`.xlsm`/`.ods`/`.csv`/`.tsv`), and transcribed audio, delete as purge, forget after 90 days; works without the engine ([Sources](#sources)) |
 | Web search | editable query approval card, automatic privacy guard against local notes and documents, unchanged result-link fetching, arbitrary URL approval, and citable web sources ([Web search](#web-search)) |
 | Canvas | versioned widgets per chat (text, table, chart from spreadsheets, calculator, clock, image, audio, transcript, key points), chat functions, SVG/PNG chart export, insert into note, audio time marks ([Canvas](#canvas)) |
 | Scheduled | one-off and recurring reminders, document deadlines, scheduled agent jobs with chat approval, 20-runs/day cap, run history, 1-click Undo, and persistent folder batch jobs with 3-sample preview ([Scheduled](#scheduled)) |
-| Knowledge | interactive SVG knowledge graph backed by Lookback v2 (`/api/knowledge/graph`): concentric scopes, files, and typed entries with bi-temporal history arrows and click-through inspector ([Knowledge](#knowledge)) |
+| Knowledge | persistent workspace knowledge graph (`knowledge.db`, `/api/knowledge`) across `Organizations`, `People`, `Systems & projects`, and `Decisions`, with `Graph` and `Index` views, topic chat, and `Rebuild`/`Export`/`Reset` ([Knowledge](#knowledge)) |
 | Engine | Start in the chat banner, Start and Stop in Settings; progress while the model loads; the output and the log tail when a start fails ([Engine control](#engine-control)) |
 | Settings | engine address and state, appearance (`System`, `Light`, `Dark`), forgetting of unused sources, sign out |
 
@@ -81,12 +81,12 @@ Documents are stored under `<data-dir>/documents/` with metadata, extracted page
 
 | Part | Rule |
 |---|---|
-| Inbox and filing | uploaded PDF, Office/LibreOffice, e-book, email, structured data/e-invoice (XRechnung/ZUGFeRD/UBL XML), image/scan, and audio files enter the Inbox with proposed title, type, date, sender, amount, tags, flexible `structured_json` details (indexed in full-text search and passed to chat queries), and a source snippet; password-protected files and unsafe archives report a clear error; File moves an item into your archive |
-| Scanned pages and OCR | pages without extractable text and uploaded scans (`.png`, `.jpg`, `.webp`, `.gif` with animated contact-sheet sampling, `.bmp`, multi-page `.tiff`, pure-Go `.avif` on all platforms, and `.heic`/`.heif` via Windows WIC, macOS `sips`, or optional Linux `heif-convert`) run through the local Granite Docling V2 vision model via `/v1/chat/completions`, parsing DocLang XML, OTSL tables, and bounding boxes into searchable text and grounded fields; `.svg` extracts XML text directly without OCR; without a loaded vision model, items stay in Inbox with `Scanned page (OCR model not loaded)` |
-| Audio ingestion | uploaded `.wav`, `.mp3`, `.m4a`, `.flac`, `.ogg`, `.opus`, and `.webm` files route through `/v1/audio/transcriptions` so transcripts become indexed, searchable documents; when the transcription engine is offline, items stay in Inbox with a retryable error |
-| Field highlight | focusing a proposed field highlights the matching text on the extracted page preview |
-| Auto-file | off by default; when enabled, items with high-confidence extracted fields file automatically while uncertain items stay in Inbox for review |
-| Views and filters | browse by Inbox, Needs review, All, document type, or saved views; works without the engine |
+| Upload and extraction | uploaded PDF, Office/LibreOffice, e-book, email, structured data/e-invoice (XRechnung/ZUGFeRD/UBL XML), image/scan, and audio files extract title, type, date, sender, amount, deadline, tags, flexible `structured_json` details (indexed in full-text search and passed to chat queries), and rendered previews; password-protected files and unsafe archives report a clear error; duplicates, version candidates, and retryable errors appear under `Needs attention` |
+| Scanned pages and OCR | pages without extractable text and uploaded scans (`.png`, `.jpg`, `.webp`, `.gif` with animated contact-sheet sampling, `.bmp`, multi-page `.tiff`, pure-Go `.avif` on all platforms, and `.heic`/`.heif` via Windows WIC, macOS `sips`, or optional Linux `heif-convert`) run through the local Granite Docling V2 vision model via `/v1/chat/completions`, parsing DocLang XML, OTSL tables, and bounding boxes into searchable text and grounded fields; `.svg` extracts XML text directly without OCR; without a loaded vision model, items appear under `Needs attention` with `Scanned page (OCR model not loaded)` |
+| Audio ingestion | uploaded `.wav`, `.mp3`, `.m4a`, `.flac`, `.ogg`, `.opus`, and `.webm` files route through `/v1/audio/transcriptions` so transcripts become indexed, searchable documents; when the transcription engine is offline, items appear under `Needs attention` with a retryable error |
+| Preview, versions, and chat | inspect rendered previews, extracted text, editable fields, and version history (`Replace file`, restore earlier versions), or ask questions in the per-document chat dock |
+| Folders and Reorganize | create nested folders, move documents via drag-and-drop or the folder menu, or open `Reorganize` to review, refine, apply, and undo a proposed folder tree |
+| Views and filters | browse by `All documents`, `Deadlines` (with `.ics` export), `Needs attention`, or `Folders`, and filter within the active view; works without the engine |
 | Delete | deletes the document record and removes its text from the search index |
 
 ## Sources
@@ -154,14 +154,15 @@ The `Folder batch jobs` tab inside Scheduled runs a task across a local folder i
 
 ## Knowledge
 
-`Knowledge` in the sidebar renders the engine's Lookback v2 ledger (`GET /tona/v1/context/ledger?include_persisted=1`) through `GET /api/knowledge/graph` (#113).
+`Knowledge` in the sidebar maintains a persistent workspace knowledge graph in `<data-dir>/.tona/knowledge.db` (mode 0600, served by `/api/knowledge`) from shared notes, documents, audio transcripts, chats, and sources. Items marked local stay private and are never indexed.
 
 | Part | Rule |
 |---|---|
-| Concentric layout | Scopes sit at the center, linked files sit on the middle ring, and typed entries (`decision`, `rule`, `goal`, `open_task`, `fact`, `file_state`) sit on the outer ring with deterministic coordinates. |
-| History and filters | `Show history` toggles superseded entries and dashed `superseded_by` arrows; chips filter by `All`, `Decisions`, `Rules`, `Tasks`, or `Files`; search highlights matches and ancestors; controls support wheel zoom, drag pan, and keyboard focus. |
-| Inspector | Clicking a scope, file, or entry opens the detail drawer with full text, status, reason, section and session provenance, linked files, and a clickable `D1 -> D2` replacement chain. |
-| Graceful fallback | When the engine is offline or does not expose the ledger endpoint, the route answers cleanly with `available: false` and shows an empty state instead of an error. |
+| Entity types and filters | Filter by `All topics`, `Organizations`, `People`, `Systems & projects`, or `Decisions`, or search topics by name and summary. |
+| Graph and Index views | Switch between the interactive SVG `Graph` view (with zoom and fit controls) and the structured `Index` view. |
+| Topic inspector and chat | Click any topic to inspect its summary, connections, and grounded source excerpts, pin or unpin it (`POST /api/knowledge/entities/{id}/pin`), or ask questions scoped to that topic or the full graph (`POST /api/knowledge/ask`). |
+| Rebuild, Export, and Reset | Use `Rebuild` (`POST /api/knowledge/rebuild`) to re-index shared workspace items, `Export` (`GET /api/knowledge/export`) to download JSON, or `Reset` (`POST /api/knowledge/reset`) to clear `knowledge.db` without modifying notes, documents, chats, or sources. |
+| Lookback v2 ledger API | Engine Lookback v2 ledger endpoints are exposed separately under `/api/knowledge/graph` and `POST /api/knowledge/ledger/item` (proxying `/tona/v1/context/ledger`). |
 
 ## Engine control
 

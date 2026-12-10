@@ -46,9 +46,10 @@ using namespace tona::client;
 
 constexpr const char* kUsage =
     "Usage: tona [top] [--url http://127.0.0.1:8662] [--tab start|models|agents|settings]\n"
-    "       tona app [--no-open] [url] [app options]\n"
-    "       tona setup | status | api | models | licence | accept | use | config | doctor | detect | transcribe ... "
-    "(tona help)\n"
+    "       tona app [--browser] [--no-open] [--server-only] [--lan] [url] [app options]\n"
+    "       tona backup create|verify|restore [flags]\n"
+    "       tona setup | status | api | models | licence | accept | use | config | doctor | detect | transcribe |\n"
+    "                ocr | cache ... (tona help)\n"
     "       tona claude|opencode|junie|pi [folder] [agent options]\n"
     "       tona start | stop | restart | update | autostart on|off|status | uninstall | completions | --version\n";
 
@@ -185,8 +186,8 @@ int run_app(int argc, char** argv) {
             << "tona: unknown command '" << word
             << "'. Commands: tona | tona app | tona backup | tona setup | tona status | tona api | tona models | tona "
                "licence | tona accept | "
-            << "tona use | tona config | tona doctor | tona detect | tona transcribe | tona claude | tona "
-               "opencode | tona junie | "
+            << "tona use | tona config | tona doctor | tona detect | tona transcribe | tona ocr | tona cache | tona "
+               "claude | tona opencode | tona junie | "
                "tona pi | tona "
             << "start | tona stop | tona restart | tona update | tona autostart | tona uninstall | "
             << "tona completions | tona --version\n";

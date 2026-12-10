@@ -96,7 +96,7 @@ cmake --build work\build\cuda
 ```
 
 The CI job `engine-windows-cuda` does this on `windows-latest` (CUDA 13.5.0) without a GPU (compile and link of `tona_backend_cuda`,
-`tona-server`, `tona-check`, `tona-bolt-bench` and the device tests for sm_89 and sm_120; `ctest -L unit` runs the host planning
+`tona-server`, `tona-check`, `tona-bench` and the device tests for sm_89 and sm_120; `ctest -L unit` runs the host planning
 tests). Whether the backend runs on a Windows GPU is a separate check on a machine with one (WDDM and TDR below).
 
 ### CUDA and Visual Studio

@@ -57,7 +57,7 @@ Launch the local workspace with `tona app` (or `tona app --browser`) and pair yo
 
 - 30B-70B on your GPU or Mac: runs large models starting from 8 GB GPUs and 16 GB Macs, up to 494 tok/s decode on RTX 5090.
 - Zero-wait compaction (Lookback): summarizes long coding sessions in the background with no pause, keeps the prompt cache hot, and remembers decisions and reversals.
-- Desktop protection: automatically gives back GPU memory and RAM under load so your browser, IDE, builds, and desktop stay smooth while models run.
+- Desktop protection: reserves GPU memory and RAM for your desktop, parks idle sessions under VRAM pressure on AMD and NVIDIA, and releases unified-memory cache blocks under pressure on Mac.
 - Multi-agent coding out of the box: run `tona claude`, `opencode`, `junie`, and `pi` in parallel with shared prompt caches so agents never wait on each other.
 
 ## Hardware

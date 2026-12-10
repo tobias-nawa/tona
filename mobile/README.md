@@ -7,7 +7,7 @@ Native iOS/iPadOS and Android companion apps that connect to a local `tona-app` 
 | Path | Platform | Targets and modules |
 |---|---|---|
 | [ios/](ios/README.md) | iOS 17+ / iPadOS 17+ (SwiftUI) | `TonaCore` (SwiftPM library), `TonaApp` (adaptive iPhone 5-tab and iPad split view), `TonaShareExtension` (Share Sheet upload to `POST /api/documents`), `TonaCoreTests` (SwiftPM unit tests), `TonaAppUITests` (XCUITest on macOS Simulator) |
-| [android/](android/README.md) | Android 8.0+ (`minSdk 26`, `targetSdk 35`, Kotlin + Jetpack Compose) | `data` (REST/SSE client, Keystore session store, local cache), `sync` (offline outbox, fractional indexing, delta pull/push), `ui` (Material 3 adaptive phone/tablet screens, QR scanner, document capture), JUnit + Compose/Robolectric UI tests |
+| [android/](android/README.md) | Android 8.0+ (`minSdk 26`, `targetSdk 36`, Kotlin + Jetpack Compose) | `data` (REST/SSE client, Keystore session store, local cache), `sync` (offline outbox, fractional indexing, delta pull/push), `ui` (Material 3 adaptive phone/tablet screens, QR scanner, document capture), JUnit + Compose/Robolectric UI tests |
 
 ## Build and test
 

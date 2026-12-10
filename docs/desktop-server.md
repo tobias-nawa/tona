@@ -32,9 +32,9 @@ irm https://github.com/tobias-nawa/tona/releases/latest/download/install.ps1 | i
 
 ## Pair your mobile device
 
-1. Start the desktop app with `tona app` (or the `tona` launcher in your desktop menu).
-2. Open **Settings -> Mobile** in the desktop app to display a short-lived pairing QR code.
-3. Open the `tona` mobile app on your phone or tablet and tap **Scan QR code** (or select your server under **Discovered on local network**).
+1. Start the desktop app with `tona app --lan` (or `tona app --server-only --lan` on a headless server).
+2. Open **Settings -> Devices** in the desktop app to display a short-lived pairing QR code.
+3. Open the `tona` mobile app on your phone or tablet and tap **Scan QR code**, or select your server under **Discovered on local network** (the server advertises `_tona._tcp` over mDNS when `--lan` is active).
 
 No cloud account is needed. All chats, documents, notes, and todos stay on your own machine.
 
