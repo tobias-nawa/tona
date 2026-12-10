@@ -7,7 +7,7 @@ import XCTest
 
 final class LocalizationParityTests: XCTestCase {
     private static let allowedIdenticalLoanwords: Set<String> = [
-        "Tona", "Chat", "Canvas", "OK", "LAN", "VPN", "QR", "PDF", "URL",
+        "Tona", "Chat", "Canvas", "OK", "LAN", "VPN", "QR", "PDF", "URL", "System",
     ]
 
     func testCatalogsLoadFromModuleBundleAndAreSubstantial() {
