@@ -15,11 +15,12 @@ import {
   stopwatchElapsedMs,
   timerRemainingMs,
 } from "./canvas-clock-fmt.js";
+import { t } from "./i18n.js";
 
 const MODES = [
-  ["timer", "Timer"],
-  ["stopwatch", "Stopwatch"],
-  ["alarm", "Alarm"],
+  ["timer", "clock.mode_timer"],
+  ["stopwatch", "clock.mode_stopwatch"],
+  ["alarm", "clock.mode_alarm"],
 ];
 const PRESETS = [
   ["5m", 300],
@@ -51,9 +52,9 @@ function buildButton(label, cls, onClick, disabled = false) {
 function buildTabs(mode, onSwitch) {
   const bar = el("div", "clk-seg");
   bar.setAttribute("role", "tablist");
-  bar.setAttribute("aria-label", "Clock mode");
-  for (const [id, label] of MODES) {
-    const btn = el("button", "clk-tab", label);
+  bar.setAttribute("aria-label", t("clock.mode_aria"));
+  for (const [id, key] of MODES) {
+    const btn = el("button", "clk-tab", t(key));
     btn.type = "button";
     btn.setAttribute("role", "tab");
     btn.setAttribute("aria-selected", String(mode === id));
@@ -72,12 +73,12 @@ function buildFiredBanner(cl, onDismiss, onRestart) {
   const box = el("div", "clk-fired");
   box.setAttribute("role", "status");
   const head = el("div", "clk-fired-head");
-  head.append(el("span", "clk-fired-chip", cl.mode === "alarm" ? "Alarm triggered" : "Done"));
-  const fallback = cl.mode === "alarm" ? `Alarm at ${cl.alarm_time}` : "Countdown complete";
+  head.append(el("span", "clk-fired-chip", t(cl.mode === "alarm" ? "clock.alarm_triggered" : "common.done")));
+  const fallback = cl.mode === "alarm" ? t("clock.alarm_at", { time: cl.alarm_time }) : t("clock.countdown_complete");
   const btns = el("div", "clk-fired-actions");
-  btns.append(buildButton("Dismiss", "ghost", onDismiss));
+  btns.append(buildButton(t("common.dismiss"), "ghost", onDismiss));
   if (cl.mode === "timer") {
-    btns.append(buildButton("Restart", "primary", onRestart));
+    btns.append(buildButton(t("clock.restart"), "primary", onRestart));
   }
   box.append(head, el("p", "clk-fired-msg", cl.message || fallback), btns);
   return box;
@@ -108,8 +109,8 @@ function buildTimerConfig(draft, onDurationDraft, onPreset) {
     draft.durationSec = Math.max(1, Math.min(MAX_DURATION, m * 60 + s));
     onDurationDraft();
   };
-  const minF = buildNumField("Min", "Minutes", 1440, Math.floor(draft.durationSec / 60), syncDur);
-  const secF = buildNumField("Sec", "Seconds", 59, draft.durationSec % 60, syncDur);
+  const minF = buildNumField(t("clock.min_short"), t("clock.minutes"), 1440, Math.floor(draft.durationSec / 60), syncDur);
+  const secF = buildNumField(t("clock.sec_short"), t("clock.seconds"), 59, draft.durationSec % 60, syncDur);
   minIn = minF.input;
   secIn = secF.input;
 
@@ -134,8 +135,8 @@ function buildTimerConfig(draft, onDurationDraft, onPreset) {
   const msgIn = el("input", "clk-msg-input");
   msgIn.type = "text";
   msgIn.maxLength = 200;
-  msgIn.placeholder = "Notification message...";
-  msgIn.setAttribute("aria-label", "Notification message");
+  msgIn.placeholder = t("clock.notification_placeholder");
+  msgIn.setAttribute("aria-label", t("clock.notification_aria"));
   msgIn.value = draft.message;
   msgIn.addEventListener("input", () => {
     draft.message = msgIn.value;
@@ -148,11 +149,11 @@ function buildAlarmConfig(draft, onTimeDraft) {
   const wrap = el("div", "clk-config");
   const row = el("div", "clk-alarm-row");
   const timeWrap = el("label", "clk-field clk-time-field");
-  timeWrap.append(el("span", "clk-field-lbl", "Time"));
+  timeWrap.append(el("span", "clk-field-lbl", t("clock.time_label")));
   const timeIn = el("input", "clk-time-input");
   timeIn.type = "time";
   timeIn.value = draft.alarmTime;
-  timeIn.setAttribute("aria-label", "Alarm time");
+  timeIn.setAttribute("aria-label", t("clock.alarm_time_aria"));
   timeIn.addEventListener("input", () => {
     draft.alarmTime = timeIn.value;
     onTimeDraft();
@@ -162,8 +163,8 @@ function buildAlarmConfig(draft, onTimeDraft) {
   const msgIn = el("input", "clk-msg-input");
   msgIn.type = "text";
   msgIn.maxLength = 200;
-  msgIn.placeholder = "Reminder message...";
-  msgIn.setAttribute("aria-label", "Reminder message");
+  msgIn.placeholder = t("clock.reminder_placeholder");
+  msgIn.setAttribute("aria-label", t("clock.reminder_aria"));
   msgIn.value = draft.message;
   msgIn.addEventListener("input", () => {
     draft.message = msgIn.value;
@@ -175,7 +176,7 @@ function buildAlarmConfig(draft, onTimeDraft) {
 
 function buildLapList(laps) {
   const list = el("ol", "clk-laps");
-  list.setAttribute("aria-label", "Stopwatch laps");
+  list.setAttribute("aria-label", t("clock.laps_aria"));
   for (let i = laps.length - 1; i >= 0; i -= 1) {
     const total = laps[i];
     const delta = Math.max(0, total - (i > 0 ? laps[i - 1] : 0));
@@ -202,9 +203,9 @@ function updateTimerDisplay(cl, draft, nodes, nowMs, triggerFire) {
   if (cl.fired) {
     nodes.status.textContent = "";
   } else if (cl.running) {
-    nodes.status.textContent = cl.message || "Running";
+    nodes.status.textContent = cl.message || t("clock.running");
   } else if (cl.elapsed_ms > 0) {
-    nodes.status.textContent = cl.message ? `Paused · ${cl.message}` : "Paused";
+    nodes.status.textContent = cl.message ? t("clock.paused_msg", { message: cl.message }) : t("scheduled.paused");
   } else {
     nodes.status.textContent = "";
   }
@@ -224,7 +225,7 @@ function updateClockDisplay(cl, draft, nodes, triggerFire) {
     const parts = formatStopwatchParts(elapsed);
     nodes.main.textContent = parts.main;
     nodes.tenths.textContent = parts.tenths;
-    nodes.status.textContent = cl.running ? "Running" : elapsed > 0 ? "Paused" : "";
+    nodes.status.textContent = cl.running ? t("clock.running") : elapsed > 0 ? t("scheduled.paused") : "";
     return;
   }
   nodes.main.textContent = cl.running || cl.fired ? cl.alarm_time || "--:--" : draft.alarmTime || "--:--";
@@ -320,7 +321,7 @@ function buildReadout(root, mode) {
   if (mode === "timer") {
     progress = el("progress", "clk-progress");
     progress.max = 1000;
-    progress.setAttribute("aria-label", "Timer progress");
+    progress.setAttribute("aria-label", t("clock.progress_aria"));
     root.append(progress);
   }
   const status = el("p", "clk-status");
@@ -382,7 +383,7 @@ function buildModeActions(cl, draft, commit) {
 function buildTimerActions(row, cl, draft, commit) {
   if (cl.running) {
     row.append(
-      buildButton("Pause", "primary", () => {
+      buildButton(t("scheduled.pause"), "primary", () => {
         const totalMs = cl.duration_sec * 1000;
         const rem = timerRemainingMs(cl, Date.now());
         commit({
@@ -397,7 +398,7 @@ function buildTimerActions(row, cl, draft, commit) {
     );
   } else {
     row.append(
-      buildButton(cl.elapsed_ms > 0 ? "Resume" : "Start", "primary", () => {
+      buildButton(t(cl.elapsed_ms > 0 ? "scheduled.resume" : "common.start"), "primary", () => {
         const now = Date.now();
         const dur = cl.elapsed_ms > 0 ? cl.duration_sec : Math.max(1, Math.min(MAX_DURATION, draft.durationSec));
         const rem = cl.elapsed_ms > 0 ? Math.max(1000, dur * 1000 - cl.elapsed_ms) : dur * 1000;
@@ -417,7 +418,7 @@ function buildTimerActions(row, cl, draft, commit) {
   const active = cl.running || cl.elapsed_ms > 0;
   row.append(
     buildButton(
-      "Reset",
+      t("common.reset"),
       "ghost",
       () =>
         commit(
@@ -437,26 +438,26 @@ function buildTimerActions(row, cl, draft, commit) {
 function buildStopwatchActions(row, cl, commit) {
   if (cl.running) {
     row.append(
-      buildButton("Pause", "primary", () => {
+      buildButton(t("scheduled.pause"), "primary", () => {
         commit({ ...cl, running: false, started_at: 0, elapsed_ms: stopwatchElapsedMs(cl, Date.now()) });
       }),
     );
   } else {
     row.append(
-      buildButton(cl.elapsed_ms > 0 ? "Resume" : "Start", "primary", () => {
+      buildButton(t(cl.elapsed_ms > 0 ? "scheduled.resume" : "common.start"), "primary", () => {
         commit({ ...cl, running: true, started_at: Date.now() });
       }),
     );
   }
   row.append(
     buildButton(
-      "Lap",
+      t("clock.lap"),
       "ghost",
       () => commit({ ...cl, laps: [...cl.laps, stopwatchElapsedMs(cl, Date.now())] }),
       !cl.running || cl.laps.length >= MAX_LAPS,
     ),
     buildButton(
-      "Reset",
+      t("common.reset"),
       "ghost",
       () => commit({ mode: "stopwatch", running: false, started_at: 0, elapsed_ms: 0, laps: [] }),
       !cl.running && cl.elapsed_ms === 0 && cl.laps.length === 0,
@@ -467,11 +468,11 @@ function buildStopwatchActions(row, cl, commit) {
 
 function buildAlarmActions(row, cl, draft, commit) {
   if (cl.running) {
-    row.append(buildButton("Cancel alarm", "ghost", () => commit(idleClock("alarm", 0, cl.alarm_time, cl.message))));
+    row.append(buildButton(t("clock.cancel_alarm"), "ghost", () => commit(idleClock("alarm", 0, cl.alarm_time, cl.message))));
     return row;
   }
   row.append(
-    buildButton("Set alarm", "primary", () => {
+    buildButton(t("clock.set_alarm"), "primary", () => {
       const next = computeNextAlarm(draft.alarmTime, Date.now());
       if (!next) {
         return;

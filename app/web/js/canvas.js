@@ -23,7 +23,7 @@ export class Canvas {
     this.editing = null;
     this.chartHelper = new ChartDialogHelper();
     this.wire();
-    onLocaleChange(() => this.chat && this.render());
+    onLocaleChange(() => this.chat && this.draw());
   }
 
   wire() {
@@ -39,6 +39,7 @@ export class Canvas {
     for (const id of ["cv-deleted", "cv-deleted-sheet"]) {
       $(id).addEventListener("click", () => this.openDeleted());
     }
+    $("canvas-sheet")?.addEventListener("close", () => this.draw());
     $("wgt-type").addEventListener("change", () => this.fields());
     $("wgt-cancel").addEventListener("click", () => $("wgt-dialog").close());
     $("wgt-form").addEventListener("submit", (ev) => {
@@ -100,23 +101,31 @@ export class Canvas {
     const n = this.widgets.length;
     const count = n === 0 ? "" : t(n === 1 ? "canvas.widget_count_one" : "canvas.widget_count_other", { count: n });
     this.cb.onCountChange?.(n);
-    for (const suffix of ["", "-sheet"]) {
-      $(`cv-title${suffix}`).textContent = this.title || t("nav.canvas");
-      $(`cv-count${suffix}`).textContent = count;
-      const list = $(`cv-widgets${suffix}`);
+    const sheetOpen = Boolean($("canvas-sheet")?.open);
+    this.drawTarget("", count, !sheetOpen);
+    this.drawTarget("-sheet", count, sheetOpen);
+  }
+
+  drawTarget(suffix, count, renderWidgets) {
+    $(`cv-title${suffix}`).textContent = this.title || t("nav.canvas");
+    $(`cv-count${suffix}`).textContent = count;
+    const list = $(`cv-widgets${suffix}`);
+    if (renderWidgets) {
       list.replaceChildren(...this.widgets.map((w, i) => this.card(w, i)));
-      $(`cv-empty${suffix}`).hidden = n > 0;
-      $(`cv-deleted${suffix}`).hidden = this.deleted.length === 0;
-      const delLabel = t("canvas.deleted_count", { count: this.deleted.length });
-      if (suffix === "" && $("cv-deleted-label")) {
-        $("cv-deleted-label").textContent = delLabel;
-      } else {
-        $(`cv-deleted${suffix}`).textContent = delLabel;
-      }
-      $(`cv-add${suffix}`).disabled = !this.chat;
-      $(`cv-add-calc${suffix}`).disabled = !this.chat;
-      $(`cv-add-clock${suffix}`).disabled = !this.chat;
+    } else {
+      list.replaceChildren();
     }
+    $(`cv-empty${suffix}`).hidden = this.widgets.length > 0;
+    $(`cv-deleted${suffix}`).hidden = this.deleted.length === 0;
+    const delLabel = t("canvas.deleted_count", { count: this.deleted.length });
+    if (suffix === "" && $("cv-deleted-label")) {
+      $("cv-deleted-label").textContent = delLabel;
+    } else {
+      $(`cv-deleted${suffix}`).textContent = delLabel;
+    }
+    $(`cv-add${suffix}`).disabled = !this.chat;
+    $(`cv-add-calc${suffix}`).disabled = !this.chat;
+    $(`cv-add-clock${suffix}`).disabled = !this.chat;
   }
 
   card(w, i) {

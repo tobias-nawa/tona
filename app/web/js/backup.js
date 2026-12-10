@@ -78,9 +78,18 @@ export class BackupPanel {
   wireScheduleSeg() {
     const seg = $("backup-schedule-seg");
     if (!seg) return;
-    for (const btn of seg.querySelectorAll("[data-backup-sched]")) {
+    const buttons = [...seg.querySelectorAll("[data-backup-sched]")];
+    buttons.forEach((btn, i) => {
       btn.addEventListener("click", () => this.setScheduleUI(btn.dataset.backupSched));
-    }
+      btn.addEventListener("keydown", (ev) => {
+        const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[ev.key];
+        if (!step) return;
+        ev.preventDefault();
+        const next = buttons[(i + step + buttons.length) % buttons.length];
+        this.setScheduleUI(next.dataset.backupSched);
+        next.focus();
+      });
+    });
   }
 
   wireRestoreDialog() {

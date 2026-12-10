@@ -55,6 +55,7 @@ export class Scheduled {
     this.drawer = wireScheduledDrawer({
       onOpen: () => {
         this.notifyBar.closePopover();
+        this.drawerError("");
         this.onDrawerOpen?.(this.filter === "batch" ? "batch" : "reminders");
       },
     });
@@ -205,15 +206,22 @@ export class Scheduled {
     n.hidden = !msg;
   }
 
+  drawerError(msg) {
+    const n = $("sched-drawer-error");
+    if (!n) return;
+    n.textContent = msg;
+    n.hidden = !msg;
+  }
+
   async parseInto(text, target, onState) {
     try {
       const res = await scheduledApi.parse(text);
       if (res.ok) {
         const rule = res.rrule ? ` · RRULE:${res.rrule}` : "";
-        this.showPreview(target, `${res.summary} · next: ${res.next_label}${rule}`, true);
+        this.showPreview(target, `${t("scheduled.preview_next", { summary: res.summary, next: res.next_label })}${rule}`, true);
         onState(true);
       } else {
-        this.showPreview(target, res.hint || "Could not understand that schedule.", false);
+        this.showPreview(target, res.hint || t("scheduled.parse_error"), false);
         onState(false);
       }
     } catch {
@@ -230,6 +238,7 @@ export class Scheduled {
   async submitQuickAdd(ev) {
     ev.preventDefault();
     this.notice("");
+    this.drawerError("");
     try {
       await scheduledApi.create({
         title: $("sched-add-title").value.trim(),
@@ -247,7 +256,7 @@ export class Scheduled {
       }
       await this.refresh();
     } catch (err) {
-      this.notice(err.message);
+      this.drawerError(err?.message || t("scheduled.err_create"));
     }
   }
 
@@ -294,7 +303,7 @@ export class Scheduled {
     if (showDue) {
       const first = this.due[0];
       $("due-title").textContent = first.title;
-      const more = this.due.length > 1 ? ` · +${this.due.length - 1} more due` : "";
+      const more = this.due.length > 1 ? t("scheduled.more_due_banner", { count: this.due.length - 1 }) : "";
       $("due-meta").textContent = `${first.when_label}, ${first.when_sub}${more}`;
     }
     $("reminder-banners").hidden = !showCatchUp && !showDue;
@@ -360,9 +369,7 @@ export class Scheduled {
     if (item.last_run_at) {
       col.append(this.buildLastRun(item));
     } else if (item.kind === "agent") {
-      const pol = item.missed_policy === "skip"
-        ? "Missed while the PC was off: skips."
-        : "Missed while the PC was off: runs at next start.";
+      const pol = t(item.missed_policy === "skip" ? "scheduled.missed_skip" : "scheduled.missed_catch_up");
       col.append(el("div", "sched-last", pol));
     }
     return col;
@@ -371,11 +378,11 @@ export class Scheduled {
   buildLastRun(item) {
     const row = el("div", "sched-last");
     const dur = formatDuration(item.last_run_duration_ms);
-    const body = item.last_run_summary || (dur ? `ran in ${dur}` : item.last_run_status);
-    row.append(document.createTextNode(`Last run ${item.last_run_label}: ${body}`));
+    const body = item.last_run_summary || (dur ? t("scheduled.ran_in", { duration: dur }) : item.last_run_status);
+    row.append(document.createTextNode(t("scheduled.last_run", { when: item.last_run_label, body })));
     if (item.last_run_result_ref) {
       row.append(document.createTextNode(" · "));
-      const link = el("button", "textlink", "result");
+      const link = el("button", "textlink", t("scheduled.result_link"));
       link.type = "button";
       link.addEventListener("click", () => this.onOpenNote(item.last_run_result_ref));
       row.append(link);

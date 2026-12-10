@@ -3,6 +3,8 @@
 // Background daemon status, quiet hours, "Pause notifications for 1 hour",
 // and browser Web Notification API fallback when tona-agent is not running (#288, #289).
 import { scheduledApi } from "./api.js";
+import { setModalActive, trapFocusKeydown } from "./dialogs.js";
+import { onLocaleChange, t } from "./i18n.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -13,6 +15,7 @@ export class ScheduledNotifyBar {
     this.status = null;
     this.notifiedKeys = new Set();
     this.wire();
+    onLocaleChange(() => this.status && this.render());
   }
 
   wire() {
@@ -52,17 +55,20 @@ export class ScheduledNotifyBar {
     document.addEventListener("keydown", (ev) => {
       if (ev.key === "Escape" && !pop.hidden) {
         ev.preventDefault();
-        this.closePopover();
+        this.closePopover(true);
       }
     });
   }
 
-  closePopover() {
+  closePopover(restoreFocus = false) {
     const btn = $("btn-sched-notif");
     const pop = $("sched-notif-pop");
     if (pop && !pop.hidden) {
       pop.hidden = true;
       btn?.setAttribute("aria-expanded", "false");
+      if (restoreFocus) {
+        btn?.focus();
+      }
     }
   }
 
@@ -84,14 +90,15 @@ export class ScheduledNotifyBar {
     const st = this.status;
     const state = $("sched-agent-state");
     if (st.running) {
-      const mb = st.rss_bytes > 0 ? ` · ${(st.rss_bytes / (1024 * 1024)).toFixed(0)} MB` : "";
-      state.textContent = `Background agent active${mb}`;
+      state.textContent = st.rss_bytes > 0
+        ? t("scheduled.agent_active_mb", { mb: (st.rss_bytes / (1024 * 1024)).toFixed(0) })
+        : t("scheduled.agent_active");
     } else {
-      state.textContent = "In-app notifications";
+      state.textContent = t("scheduled.in_app_notifications");
     }
     const paused = Boolean(st.paused_until);
     const pauseBtn = $("sched-notify-pause");
-    pauseBtn.textContent = paused ? "Resume notifications" : "Pause 1h";
+    pauseBtn.textContent = t(paused ? "scheduled.resume_notifications" : "scheduled.pause_1h");
     pauseBtn.setAttribute("aria-pressed", String(paused));
 
     const qh = st.quiet_hours || { enabled: false, start: "22:00", end: "07:00" };
@@ -175,10 +182,10 @@ export class ScheduledNotifyBar {
       return;
     }
     const first = fresh[0];
-    const title = fresh.length === 1 ? first.title : `${fresh.length} items due`;
+    const title = fresh.length === 1 ? first.title : t("scheduled.items_due_other", { count: fresh.length });
     const body = fresh.length === 1
-      ? (first.when_label || "Due now")
-      : `${first.title} (+${fresh.length - 1} more)`;
+      ? (first.when_label || t("scheduled.due_now"))
+      : t("scheduled.more_due_summary", { title: first.title, count: fresh.length - 1 });
     const n = new window.Notification(title, { body, tag: "tona-due-fallback" });
     n.onclick = () => {
       window.focus();
@@ -200,6 +207,8 @@ export function wireScheduledDrawer({ onOpen }) {
     if (backdrop) {
       backdrop.hidden = true;
     }
+    setModalActive("sched-drawer", false);
+    $("btn-sched-new")?.focus();
   };
   const open = () => {
     if (!drawer) {
@@ -209,15 +218,23 @@ export function wireScheduledDrawer({ onOpen }) {
     if (backdrop) {
       backdrop.hidden = false;
     }
+    setModalActive("sched-drawer", true);
     onOpen?.();
+    const target = !$("sched-drawer-batch")?.hidden ? $("bj-folder") : $("sched-add-title");
+    (target || $("btn-sched-drawer-close"))?.focus();
   };
   $("btn-sched-new")?.addEventListener("click", open);
   $("btn-sched-drawer-close")?.addEventListener("click", close);
   backdrop?.addEventListener("click", close);
   document.addEventListener("keydown", (ev) => {
-    if (ev.key === "Escape" && drawer && !drawer.hidden && !document.querySelector("dialog[open]")) {
+    if (!drawer || drawer.hidden || document.querySelector("dialog[open]")) {
+      return;
+    }
+    if (ev.key === "Escape") {
       ev.preventDefault();
       close();
+    } else if (ev.key === "Tab") {
+      trapFocusKeydown(ev, drawer);
     }
   });
   return { open, close };

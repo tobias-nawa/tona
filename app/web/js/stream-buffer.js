@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Frame-rate coalescing, incremental streaming Markdown, stream state helpers, and scroll pinning.
 import { thinkingBlock } from "./chat-render.js";
+import { t } from "./i18n.js";
 import { renderMarkdown } from "./markdown.js";
 
 const EMPTY_LINKS = new Map();
@@ -97,10 +98,10 @@ export class ScrollPinner {
 
 // stripPreviousTurnActions removes single-turn Edit and Regenerate controls from earlier messages.
 export function stripPreviousTurnActions(list) {
-  for (const btn of list.querySelectorAll('.msg-acts-user button[aria-label="Reuse prompt"]')) {
+  for (const btn of list.querySelectorAll('.msg-acts-user button[data-action="reuse"], .msg-acts-user button[aria-label="Reuse prompt"]')) {
     btn.remove();
   }
-  for (const btn of list.querySelectorAll('.msg.assistant .msg-acts button[aria-label="Regenerate"]')) {
+  for (const btn of list.querySelectorAll('.msg.assistant .msg-acts button[data-action="regenerate"], .msg.assistant .msg-acts button[aria-label="Regenerate"]')) {
     btn.remove();
   }
 }
@@ -120,7 +121,7 @@ export function finishAnswerThinking(state, thinkLabels) {
   }
   state.thinkDone = true;
   const sec = Math.max(0.1, (performance.now() - state.thinkStart) / 1000).toFixed(1);
-  const label = `Thought for ${sec}s`;
+  const label = t("chat.thought_for", { seconds: sec });
   state.answer.thinking.firstChild.textContent = label;
   state.answer.thinking.open = false;
   if (state.id) {
@@ -164,7 +165,7 @@ export function flushStreamDelta(state, thinkLabels, onScroll, force = false) {
 function updateStreamingThinking(state) {
   if (!state.answer.thinking) {
     state.thinkStart = performance.now();
-    state.answer.thinking = thinkingBlock("", true, "Thinking...");
+    state.answer.thinking = thinkingBlock("", true, t("common.thinking"));
     const body = state.answer.thinking.lastChild;
     state.reasoningNode = document.createTextNode("");
     body.replaceChildren(state.reasoningNode);
@@ -193,7 +194,7 @@ export function splitCompletedMarkdownPrefix(text, startIdx = 0) {
   let fenceChar = "";
   let fenceLen = 0;
   let lastSafeEnd = startIdx;
-  let pos = 0;
+  let pos = startIdx;
   while (pos < text.length) {
     const nl = text.indexOf("\n", pos);
     const lineEnd = nl === -1 ? text.length : nl;
@@ -222,6 +223,67 @@ export function splitCompletedMarkdownPrefix(text, startIdx = 0) {
   return lastSafeEnd;
 }
 
+// parseOpenFenceTail detects an active unclosed fenced code block at the end of a streaming tail.
+export function parseOpenFenceTail(tail) {
+  let inFence = false;
+  let fenceChar = "";
+  let fenceLen = 0;
+  let fenceStart = -1;
+  let fenceLang = "";
+  let codeStart = -1;
+  let pos = 0;
+  while (pos < tail.length) {
+    const nl = tail.indexOf("\n", pos);
+    const lineEnd = nl === -1 ? tail.length : nl;
+    const line = tail.slice(pos, lineEnd);
+    const trimmed = line.trimStart();
+    if (!inFence) {
+      const m = trimmed.match(/^(`{3,}|~{3,})/);
+      if (m) {
+        inFence = true;
+        fenceChar = m[1][0];
+        fenceLen = m[1].length;
+        fenceStart = pos;
+        fenceLang = trimmed.slice(m[0].length).trim().split(/\s+/)[0] || "";
+        codeStart = nl === -1 ? -1 : nl + 1;
+      }
+    } else if (trimmed.startsWith(fenceChar.repeat(fenceLen)) && trimmed.slice(fenceLen).trim() === "") {
+      inFence = false;
+      fenceStart = -1;
+      codeStart = -1;
+    }
+    if (nl === -1) break;
+    pos = nl + 1;
+  }
+  if (!inFence || codeStart === -1) {
+    return null;
+  }
+  return { prefix: tail.slice(0, fenceStart), lang: fenceLang, codeText: tail.slice(codeStart), start: fenceStart };
+}
+
+function createStreamingCodeBlock(lang, initialCode) {
+  const wrap = document.createElement("div");
+  wrap.className = "code-block";
+  const head = document.createElement("div");
+  head.className = "code-head";
+  const langEl = document.createElement("span");
+  langEl.className = "code-lang";
+  langEl.textContent = lang || t("markdown.code_fallback");
+  const copy = document.createElement("button");
+  copy.className = "code-copy";
+  copy.type = "button";
+  copy.textContent = t("common.copy");
+  copy.disabled = true;
+  head.append(langEl, copy);
+  const pre = document.createElement("pre");
+  const code = document.createElement("code");
+  const textNode = document.createTextNode(initialCode);
+  code.append(textNode);
+  pre.append(code);
+  wrap.append(head, pre);
+  return { wrap, textNode };
+}
+
 function ensureStreamingHosts(state) {
   if (!state.committedHost) {
     state.committedHost = document.createElement("div");
@@ -229,6 +291,34 @@ function ensureStreamingHosts(state) {
     state.tailHost = document.createElement("div");
     state.tailHost.className = "md-stream-tail";
     state.answer.text.replaceChildren(state.committedHost, state.tailHost);
+  }
+}
+
+function updateStreamingTail(state, tail, opts, force) {
+  if (!force) {
+    const fence = parseOpenFenceTail(tail);
+    if (fence) {
+      const key = `${state.committedLen}:${fence.start}:${fence.lang}`;
+      if (state.openFence && state.openFence.key === key) {
+        const added = fence.codeText.slice(state.openFence.len);
+        if (added) {
+          state.openFence.textNode.appendData(added);
+          state.openFence.len = fence.codeText.length;
+        }
+        return;
+      }
+      const { wrap, textNode } = createStreamingCodeBlock(fence.lang, fence.codeText);
+      const nodes = fence.prefix ? [renderMarkdown(fence.prefix, EMPTY_LINKS, () => {}, opts), wrap] : [wrap];
+      state.tailHost.replaceChildren(...nodes);
+      state.openFence = { key, textNode, len: fence.codeText.length };
+      return;
+    }
+  }
+  state.openFence = null;
+  if (tail) {
+    state.tailHost.replaceChildren(renderMarkdown(tail, EMPTY_LINKS, () => {}, opts));
+  } else {
+    state.tailHost.replaceChildren();
   }
 }
 
@@ -255,16 +345,12 @@ function updateStreamingMarkdown(state, thinkLabels, force) {
   ensureStreamingHosts(state);
   const nextCommitted = splitCompletedMarkdownPrefix(state.text, state.committedLen);
   if (nextCommitted > state.committedLen) {
+    state.openFence = null;
     const chunk = state.text.slice(state.committedLen, nextCommitted);
     state.committedLen = nextCommitted;
     state.committedHost.append(renderMarkdown(chunk, EMPTY_LINKS, () => {}, opts));
   }
-  const tail = state.text.slice(state.committedLen);
-  if (tail) {
-    state.tailHost.replaceChildren(renderMarkdown(tail, EMPTY_LINKS, () => {}, opts));
-  } else {
-    state.tailHost.replaceChildren();
-  }
+  updateStreamingTail(state, state.text.slice(state.committedLen), opts, force);
 }
 
 export function newStreamState(fields, thinkLabels, onScroll) {
@@ -280,6 +366,7 @@ export function newStreamState(fields, thinkLabels, onScroll) {
     committedHost: null,
     tailHost: null,
     committedLen: 0,
+    openFence: null,
     dirtyText: false,
     dirtyReasoning: false,
     lastMdRender: 0,

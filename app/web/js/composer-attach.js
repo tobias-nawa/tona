@@ -4,6 +4,7 @@
 import { sourcesApi } from "./api.js";
 import { isAudioFile } from "./audio-transcript.js";
 import { attachDropZone } from "./drop-overlay.js";
+import { t } from "./i18n.js";
 import { attachScopeButton } from "./scope.js";
 
 const $ = (id) => document.getElementById(id);
@@ -100,14 +101,14 @@ function readDataURL(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result || ""));
-    reader.onerror = () => reject(new Error(`Could not read ${file.name || "image"}.`));
+    reader.onerror = () => reject(new Error(t("attach.err_read", { name: file.name || t("attach.default_image") })));
     reader.readAsDataURL(file);
   });
 }
 
 async function readImageFile(file, mime) {
   if (file.size === 0 || file.size > MAX_IMAGE_BYTES) {
-    throw new Error(`${file.name || "Image"} exceeds the 8 MB limit.`);
+    throw new Error(t("attach.err_image_size", { name: file.name || t("attach.default_image_cap") }));
   }
   const data_url = await readDataURL(file);
   const ext = mime.split("/")[1] || "png";
@@ -116,18 +117,18 @@ async function readImageFile(file, mime) {
 
 async function readTextFile(file, mime) {
   if (file.size === 0 || file.size > MAX_TEXT_BYTES) {
-    throw new Error(`${file.name || "File"} is empty or exceeds the 64 KB limit.`);
+    throw new Error(t("attach.err_text_size", { name: file.name || t("attach.default_file") }));
   }
   const text = await file.text();
   if (text.includes("\0")) {
-    throw new Error(`${file.name || "File"} is not plain UTF-8 text.`);
+    throw new Error(t("attach.err_not_utf8", { name: file.name || t("attach.default_file") }));
   }
   return { name: file.name || "attachment.txt", kind: "text", mime: mime || "text/plain", size: file.size, text };
 }
 
 async function readSourceFile(file, mime, kind) {
   if (file.size === 0 || file.size > MAX_SOURCE_BYTES) {
-    throw new Error(`${file.name || "File"} is empty or exceeds the 50 MB limit.`);
+    throw new Error(t("attach.err_source_size", { name: file.name || t("attach.default_file") }));
   }
   const src = await sourcesApi.upload(file);
   return {
@@ -165,7 +166,7 @@ async function readAttachment(file) {
     }
     return readTextFile(file, mime);
   }
-  throw new Error(`Unsupported file type: ${name || mime || "unknown"}. Use PDF, Office docs, spreadsheets, images, plain text, audio, or archives.`);
+  throw new Error(t("attach.err_unsupported", { kind: name || mime || t("common.unknown") }));
 }
 
 export function renderSentChips(attachments, onToggleScope = null) {
@@ -180,8 +181,9 @@ export function renderSentChips(attachments, onToggleScope = null) {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "attach-dl-btn";
-      btn.title = `Download ${att.name}`;
-      btn.setAttribute("aria-label", `Download ${att.name}`);
+      const dlLabel = t("attach.download_name", { name: att.name });
+      btn.title = dlLabel;
+      btn.setAttribute("aria-label", dlLabel);
       btn.addEventListener("click", () => sourcesApi.download(att.source_id, att.name).catch(() => null));
       const name = document.createElement("span");
       name.className = "attach-name";
@@ -225,8 +227,8 @@ export class ComposerAttachments {
     $("input").addEventListener("paste", (ev) => this.onPaste(ev));
     const zone = this.compose.closest(".chat") || this.compose;
     attachDropZone(zone, {
-      title: "Drop files to attach to this chat",
-      subtitle: "PDF, Office docs, spreadsheets, images, text, code, or audio",
+      title: () => t("attach.drop_title"),
+      subtitle: () => t("attach.drop_subtitle"),
       onDrop: (files) => this.addFiles(files),
       onActiveChange: (on) => this.compose.classList.toggle("drop-active", on),
     });
@@ -250,7 +252,7 @@ export class ComposerAttachments {
         continue;
       }
       if (this.items.length >= MAX_FILES) {
-        this.onError?.(`You can attach at most ${MAX_FILES} files per message.`);
+        this.onError?.(t("attach.err_max_files", { max: MAX_FILES }));
         break;
       }
       try {
@@ -308,8 +310,9 @@ export class ComposerAttachments {
       const rm = document.createElement("button");
       rm.type = "button";
       rm.className = "attach-remove";
-      rm.setAttribute("aria-label", `Remove ${att.name}`);
-      rm.title = `Remove ${att.name}`;
+      const rmLabel = t("attach.remove_name", { name: att.name });
+      rm.setAttribute("aria-label", rmLabel);
+      rm.title = rmLabel;
       rm.append(closeIcon());
       rm.addEventListener("click", () => {
         this.items.splice(idx, 1);

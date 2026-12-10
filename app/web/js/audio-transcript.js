@@ -4,6 +4,7 @@
 // and Insert into chat / Save as note actions (strict CSP, DOM nodes only).
 import { audioApi, notesApi } from "./api.js";
 import { insertAtCursor } from "./audio-dictate.js";
+import { t } from "./i18n.js";
 
 const $ = (id) => document.getElementById(id);
 const AUDIO_EXTS = /\.(wav|mp3|m4a|ogg|opus|flac|mp4|webm)$/i;
@@ -36,9 +37,10 @@ function formatSize(n) {
 }
 
 function noteTitleFrom(filename) {
-  const base = (filename || "Transcript").replace(/\.[^.]+$/, "").replace(/[^a-zA-Z0-9 _.,()'-]+/g, " ").trim();
-  const clean = base || "Transcript";
-  return `Transcript - ${clean}`.slice(0, 76);
+  const prefix = t("audio.transcript_prefix");
+  const base = (filename || prefix).replace(/\.[^.]+$/, "").replace(/[^a-zA-Z0-9 _.,()'-]+/g, " ").trim();
+  const clean = base || prefix;
+  return `${prefix} - ${clean}`.slice(0, 76);
 }
 
 export function formatTranscriptText(data) {
@@ -98,7 +100,7 @@ export class AudioTranscriptPanel {
 
   openFile(file) {
     if (!file || file.size <= 0 || file.size > MAX_AUDIO_BYTES) {
-      this.onError?.(`${file?.name || "Audio file"} is empty or exceeds the 256 MB limit.`);
+      this.onError?.(t("audio.file_size_error", { name: file?.name || t("audio.default_file_name") }));
       return;
     }
     this.file = file;
@@ -127,7 +129,7 @@ export class AudioTranscriptPanel {
     try {
       this.result = await audioApi.transcribe(this.file, { diarize: this.diarize });
     } catch (err) {
-      this.onError?.(err.message || "Could not transcribe the recording.");
+      this.onError?.(err.message || t("audio.err_transcribe"));
     } finally {
       this.busy = false;
       this.render();
@@ -159,7 +161,7 @@ export class AudioTranscriptPanel {
       const page = await notesApi.create("", title, md);
       this.onSavedNote?.(page.path);
     } catch (err) {
-      this.onError?.(err.message || "Could not save transcript as a note.");
+      this.onError?.(err.message || t("audio.err_save_note"));
     } finally {
       btn.disabled = false;
     }
@@ -185,7 +187,7 @@ export class AudioTranscriptPanel {
     $("audio-progress").hidden = !this.busy;
     $("audio-result").hidden = !this.result;
     if (this.busy) {
-      $("audio-progress-text").textContent = `Transcribing ${this.file.name}...`;
+      $("audio-progress-text").textContent = t("audio.transcribing_file", { name: this.file.name });
     }
     if (this.result) {
       this.renderSegments();

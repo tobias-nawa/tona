@@ -20,11 +20,27 @@ function when(iso) {
   return formatDateTime(iso);
 }
 
+function moreRow(remaining, onMore) {
+  const li = el("li", "tree-more");
+  const btn = el("button", "ghost sm", t("common.show_more_count", { remaining }));
+  btn.type = "button";
+  btn.addEventListener("click", onMore);
+  li.append(btn);
+  return li;
+}
+
 // treeNodes builds the nested list of pages: a triangle for pages with child pages, then the name. ui is
-// {current, collapsed (a Set of paths), open(path), toggle(path)}.
-export function treeNodes(nodes, ui) {
+// {current, collapsed (a Set of paths), open(path), toggle(path), treeLimit?, showMoreTree?}.
+export function treeNodes(nodes, ui, budget = null) {
+  const isRoot = !budget;
+  const state = budget || { shown: 0, limit: ui.treeLimit || Infinity, skipped: 0 };
   const ul = el("ul", "tree");
   for (const n of nodes) {
+    if (state.shown >= state.limit) {
+      state.skipped += 1;
+      continue;
+    }
+    state.shown += 1;
     const li = el("li");
     const row = el("div", n.path === ui.current ? "pg on" : "pg");
     const open = n.children.length > 0 && !ui.collapsed.has(n.path);
@@ -44,9 +60,12 @@ export function treeNodes(nodes, ui) {
     }
     li.append(row);
     if (open) {
-      li.append(treeNodes(n.children, ui));
+      li.append(treeNodes(n.children, ui, state));
     }
     ul.append(li);
+  }
+  if (isRoot && state.skipped > 0 && ui.showMoreTree) {
+    ul.append(moreRow(state.skipped, ui.showMoreTree));
   }
   return ul;
 }
@@ -55,19 +74,21 @@ function triangle(n, open, ui) {
   if (n.children.length === 0) {
     return el("span", "tw");
   }
-  const t = el("button", "tw", open ? "\u25be" : "\u25b8");
-  t.type = "button";
-  t.setAttribute("aria-expanded", String(open));
-  t.setAttribute("aria-label", `${open ? "Collapse" : "Expand"} ${n.name}`);
-  t.addEventListener("click", () => ui.toggle(n.path));
-  return t;
+  const btn = el("button", "tw", open ? "\u25be" : "\u25b8");
+  btn.type = "button";
+  btn.setAttribute("aria-expanded", String(open));
+  btn.setAttribute("aria-label", t(open ? "notes.collapse_page" : "notes.expand_page", { name: n.name }));
+  btn.addEventListener("click", () => ui.toggle(n.path));
+  return btn;
 }
 
 // searchNodes lists the pages whose name or path contains the query, without regard to case.
 export function searchNodes(tree, query, ui) {
   const q = query.toLowerCase();
+  const matches = flatten(tree).filter((p) => p.path.toLowerCase().includes(q));
+  const limit = ui.searchLimit || Infinity;
   const ul = el("ul", "tree");
-  for (const n of flatten(tree).filter((p) => p.path.toLowerCase().includes(q))) {
+  for (const n of matches.slice(0, limit)) {
     const li = el("li");
     const row = el("div", n.path === ui.current ? "pg on" : "pg");
     row.append(el("span", "tw"));
@@ -82,7 +103,10 @@ export function searchNodes(tree, query, ui) {
     li.append(row);
     ul.append(li);
   }
-  return ul.children.length > 0 ? ul : el("p", "coming", "No page matches.");
+  if (matches.length > limit && ui.showMoreSearch) {
+    ul.append(moreRow(matches.length - limit, ui.showMoreSearch));
+  }
+  return ul.children.length > 0 ? ul : el("p", "coming", t("notes.no_matches"));
 }
 
 // flatten lists every page of the tree as {path, name, depth}.
@@ -115,18 +139,20 @@ export function linkRow(box, paths, open, empty) {
 
 // describe says in one line what a journal entry did.
 export function describe(e) {
-  const pages = e.pages > 1 ? ` with ${e.pages - 1} child pages` : "";
+  const children = e.pages > 1
+    ? t(e.pages - 1 === 1 ? "notes.journal_children_one" : "notes.journal_children_other", { count: e.pages - 1 })
+    : "";
   switch (e.op) {
     case "create":
-      return `Created ${e.path}`;
+      return t("notes.journal_created", { path: e.path });
     case "save":
-      return `Saved ${e.path}`;
+      return t("notes.journal_saved", { path: e.path });
     case "rename":
-      return `Renamed ${e.path} to ${e.to}${pages}`;
+      return t("notes.journal_renamed", { path: e.path, to: e.to, children });
     case "move":
-      return `Moved ${e.path} to ${e.to}${pages}`;
+      return t("notes.journal_moved", { path: e.path, to: e.to, children });
     case "delete":
-      return `Deleted ${e.path}${pages}`;
+      return t("notes.journal_deleted", { path: e.path, children });
     default:
       return e.op;
   }
@@ -134,19 +160,19 @@ export function describe(e) {
 
 export function journalNodes(entries, actions) {
   if (entries.length === 0) {
-    return [el("li", "muted", "Nothing yet.")];
+    return [el("li", "muted", t("notes.journal_empty"))];
   }
   const latest = entries.findIndex((e) => !e.undone);
   return entries.map((e, i) => {
     const li = el("li", e.undone ? "vrow undone" : "vrow");
-    li.append(el("span", "", `${when(e.time)}  ${describe(e)}${e.undone ? " (undone)" : ""}`));
+    li.append(el("span", "", `${when(e.time)}  ${describe(e)}${e.undone ? t("notes.journal_undone_suffix") : ""}`));
     if (i === latest) {
-      const undo = el("button", "plain", "Undo");
+      const undo = el("button", "plain", t("common.undo"));
       undo.type = "button";
       undo.addEventListener("click", () => actions.undo());
       li.append(undo);
     } else if (e.op === "delete" && !e.undone) {
-      const back = el("button", "plain", "Restore");
+      const back = el("button", "plain", t("canvas.restore"));
       back.type = "button";
       back.addEventListener("click", () => actions.restore(e));
       li.append(back);
@@ -157,7 +183,7 @@ export function journalNodes(entries, actions) {
 
 // parentOptions fills a select with the pages a page may be put below; skip is a page whose subtree is left out.
 export function parentOptions(select, tree, skip, selected) {
-  const top = el("option", "", "Top level");
+  const top = el("option", "", t("notes.top_level"));
   top.value = "";
   const options = [top];
   for (const n of flatten(tree)) {

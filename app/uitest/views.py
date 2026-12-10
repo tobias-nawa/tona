@@ -6,6 +6,7 @@ a fresh fixture (same seeded chats and pages) and one browser page; `phone` says
 from __future__ import annotations
 
 from audio_views import AUDIO
+from audit_777_views import AUDIT_777
 from backup_views import BACKUP
 from batch_jobs_views import BATCH_JOBS
 from calc_views import CALC
@@ -470,4 +471,5 @@ ALL = [
     *BACKUP,
     *I18N,
     *I18N_AUDIT,
+    *AUDIT_777,
 ]

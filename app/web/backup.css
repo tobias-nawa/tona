@@ -107,6 +107,7 @@
 .backup-restore-done code { overflow-wrap: anywhere; white-space: normal; }
 
 @media (max-width: 760px) {
+  #backup-target-seg { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .backup-inline-grid, .backup-grid-2, .backup-grid-host { grid-template-columns: 1fr; }
   #backup-hour-wrap { max-width: none; }
   .settings-row > .backup-acts { flex-wrap: wrap; }

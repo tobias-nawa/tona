@@ -441,7 +441,7 @@
     </unit>
     <unit id="signin.reprint_prefix">
       <notes>
-        <note category="context">Prefix text before the inline command `tona-app url` on the sign-in screen.</note>
+        <note category="context">Prefix text before the inline command `tona app url` on the sign-in screen.</note>
       </notes>
       <segment>
         <source>To print it again:</source>
@@ -6413,6 +6413,1790 @@
       </notes>
       <segment>
         <source>Could not list remote backups.</source>
+      </segment>
+    </unit>
+    <unit id="common.show_more_count">
+      <notes>
+        <note category="context">Pagination button to reveal more rows in a capped list.</note>
+      </notes>
+      <segment>
+        <source>Show more ({remaining} remaining)</source>
+      </segment>
+    </unit>
+    <unit id="error.load_chats">
+      <notes>
+        <note category="context">Error notice when loading the chat list fails on startup.</note>
+      </notes>
+      <segment>
+        <source>Could not load chats.</source>
+      </segment>
+    </unit>
+    <unit id="docs.ask_label">
+      <notes>
+        <note category="context">Screen-reader label for the document chat input.</note>
+      </notes>
+      <segment>
+        <source>Ask about this document</source>
+      </segment>
+    </unit>
+    <unit id="docs.reorg_input_label">
+      <notes>
+        <note category="context">Screen-reader label for the folder reorganization prompt input.</note>
+      </notes>
+      <segment>
+        <source>Refine folder proposal</source>
+      </segment>
+    </unit>
+    <unit id="chat.queue_message">
+      <notes>
+        <note category="context">Tooltip and ARIA label for the composer submit button while a reply is streaming.</note>
+      </notes>
+      <segment>
+        <source>Queue message</source>
+      </segment>
+    </unit>
+    <unit id="chat.answer_complete">
+      <notes>
+        <note category="context">Screen-reader status announcement when an assistant reply finishes.</note>
+      </notes>
+      <segment>
+        <source>Answer complete.</source>
+      </segment>
+    </unit>
+    <unit id="chat.thought">
+      <notes>
+        <note category="context">Default collapsed summary label on a completed reasoning block.</note>
+      </notes>
+      <segment>
+        <source>Thought</source>
+      </segment>
+    </unit>
+    <unit id="chat.thought_for">
+      <notes>
+        <note category="context">Summary label on a completed reasoning block showing elapsed seconds.</note>
+      </notes>
+      <segment>
+        <source>Thought for {seconds}s</source>
+      </segment>
+    </unit>
+    <unit id="chat.preparing_answer">
+      <notes>
+        <note category="context">ARIA label for the animated prefill indicator before the first token arrives.</note>
+      </notes>
+      <segment>
+        <source>Preparing answer</source>
+      </segment>
+    </unit>
+    <unit id="chat.default_note_name">
+      <notes>
+        <note category="context">Fallback note title when saving an assistant reply with no heading or chat title.</note>
+      </notes>
+      <segment>
+        <source>Chat note</source>
+      </segment>
+    </unit>
+    <unit id="chat.stopped_early">
+      <notes>
+        <note category="context">Status note shown beneath an assistant answer that was stopped mid-stream.</note>
+      </notes>
+      <segment>
+        <source>Stopped before the end.</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.agent_active">
+      <notes>
+        <note category="context">Notification status when the local background agent is active without memory readout.</note>
+      </notes>
+      <segment>
+        <source>Background agent active</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.agent_active_mb">
+      <notes>
+        <note category="context">Notification status when the local background agent is active with memory usage.</note>
+      </notes>
+      <segment>
+        <source>Background agent active · {mb} MB</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.in_app_notifications">
+      <notes>
+        <note category="context">Notification status when only in-app notifications are active.</note>
+      </notes>
+      <segment>
+        <source>In-app notifications</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.resume_notifications">
+      <notes>
+        <note category="context">Button label to resume paused notifications.</note>
+      </notes>
+      <segment>
+        <source>Resume notifications</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.items_due_other">
+      <notes>
+        <note category="context">Browser notification title when multiple scheduled items are due.</note>
+      </notes>
+      <segment>
+        <source>{count} items due</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.more_due_summary">
+      <notes>
+        <note category="context">Browser notification body listing the first due item plus remaining count.</note>
+      </notes>
+      <segment>
+        <source>{title} (+{count} more)</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.preview_next">
+      <notes>
+        <note category="context">Live schedule parser preview showing human summary and next run time.</note>
+      </notes>
+      <segment>
+        <source>{summary} · next: {next}</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.parse_error">
+      <notes>
+        <note category="context">Validation message when the natural-language schedule input cannot be parsed.</note>
+      </notes>
+      <segment>
+        <source>Could not understand that schedule.</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.err_create">
+      <notes>
+        <note category="context">Fallback error shown inside the New scheduled job drawer if creation fails.</note>
+      </notes>
+      <segment>
+        <source>Could not create reminder.</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.more_due_banner">
+      <notes>
+        <note category="context">Suffix on the due reminder banner when more than one item is due.</note>
+      </notes>
+      <segment>
+        <source> · +{count} more due</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.missed_skip">
+      <notes>
+        <note category="context">Missed-run policy note for an agent job that skips missed runs.</note>
+      </notes>
+      <segment>
+        <source>Missed while the PC was off: skips.</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.missed_catch_up">
+      <notes>
+        <note category="context">Missed-run policy note for an agent job that catches up at next start.</note>
+      </notes>
+      <segment>
+        <source>Missed while the PC was off: runs at next start.</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.ran_in">
+      <notes>
+        <note category="context">Fallback run summary showing elapsed duration when no summary text is present.</note>
+      </notes>
+      <segment>
+        <source>ran in {duration}</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.last_run">
+      <notes>
+        <note category="context">Last-run status line on a scheduled job row.</note>
+      </notes>
+      <segment>
+        <source>Last run {when}: {body}</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.result_link">
+      <notes>
+        <note category="context">Inline link button to open the note produced by a scheduled run.</note>
+      </notes>
+      <segment>
+        <source>result</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.default_entry_title">
+      <notes>
+        <note category="context">Fallback title for a proposed scheduled entry.</note>
+      </notes>
+      <segment>
+        <source>Scheduled entry</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.reads">
+      <notes>
+        <note category="context">Fact label listing what local files a scheduled agent job reads.</note>
+      </notes>
+      <segment>
+        <source>Reads</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.no_local_files">
+      <notes>
+        <note category="context">Value shown when a scheduled agent job reads no local files.</note>
+      </notes>
+      <segment>
+        <source>No local files</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.writes">
+      <notes>
+        <note category="context">Fact label listing where a scheduled agent job writes.</note>
+      </notes>
+      <segment>
+        <source>Writes</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.none">
+      <notes>
+        <note category="context">Value shown when a scheduled agent job writes nothing.</note>
+      </notes>
+      <segment>
+        <source>None</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.model">
+      <notes>
+        <note category="context">Fact label for the model used by a scheduled agent job.</note>
+      </notes>
+      <segment>
+        <source>Model</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.active_model">
+      <notes>
+        <note category="context">Default model label for a scheduled agent job.</note>
+      </notes>
+      <segment>
+        <source>Active model</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.duration">
+      <notes>
+        <note category="context">Fact label for expected duration of a scheduled agent job.</note>
+      </notes>
+      <segment>
+        <source>Duration</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.if_closed_short">
+      <notes>
+        <note category="context">Compact fact label for missed-run policy on a schedule approval card.</note>
+      </notes>
+      <segment>
+        <source>If closed</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.policy_catch_up_next">
+      <notes>
+        <note category="context">Missed-run policy label on a schedule approval card.</note>
+      </notes>
+      <segment>
+        <source>Catch up at next start</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.approval_eyebrow">
+      <notes>
+        <note category="context">Eyebrow label above the inline schedule approval card in chat.</note>
+      </notes>
+      <segment>
+        <source>Schedule approval</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.approval_title">
+      <notes>
+        <note category="context">Heading of the inline schedule approval card in chat.</note>
+      </notes>
+      <segment>
+        <source>Schedule these?</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.dont_schedule">
+      <notes>
+        <note category="context">Decline button on the inline schedule approval card.</note>
+      </notes>
+      <segment>
+        <source>Don't schedule</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.schedule_btn">
+      <notes>
+        <note category="context">Confirm button on the inline schedule approval card.</note>
+      </notes>
+      <segment>
+        <source>Schedule</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.not_scheduled">
+      <notes>
+        <note category="context">Resolved card heading after declining a schedule proposal.</note>
+      </notes>
+      <segment>
+        <source>Not scheduled</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.approved_one">
+      <notes>
+        <note category="context">Resolved card detail after approving one scheduled entry.</note>
+      </notes>
+      <segment>
+        <source>Approved 1 entry.</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.approved_other">
+      <notes>
+        <note category="context">Resolved card detail after approving multiple scheduled entries.</note>
+      </notes>
+      <segment>
+        <source>Approved {count} entries.</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.declined_detail">
+      <notes>
+        <note category="context">Resolved card detail after declining a schedule proposal.</note>
+      </notes>
+      <segment>
+        <source>Declined. Nothing was added to Scheduled.</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.open_note">
+      <notes>
+        <note category="context">Button in run history dialog to open a run's output note.</note>
+      </notes>
+      <segment>
+        <source>Open note</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.undone">
+      <notes>
+        <note category="context">Status badge on a scheduled run that was undone.</note>
+      </notes>
+      <segment>
+        <source>Undone</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.run_history_for">
+      <notes>
+        <note category="context">Dialog heading showing run history for a named scheduled job.</note>
+      </notes>
+      <segment>
+        <source>Run history: {title}</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.loading_history">
+      <notes>
+        <note category="context">Loading state text inside the scheduled run history dialog.</note>
+      </notes>
+      <segment>
+        <source>Loading run history...</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.agent_runs_today">
+      <notes>
+        <note category="context">Daily run quota readout inside the scheduled run history dialog.</note>
+      </notes>
+      <segment>
+        <source>Agent runs today: {used} / {limit}</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.status_capped">
+      <notes>
+        <note category="context">Warning badge when a scheduled run hit the daily cap.</note>
+      </notes>
+      <segment>
+        <source>capped</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.status_needs_approval">
+      <notes>
+        <note category="context">Warning badge when a scheduled run requires approval.</note>
+      </notes>
+      <segment>
+        <source>needs approval</source>
+      </segment>
+    </unit>
+    <unit id="scheduled.status_error">
+      <notes>
+        <note category="context">Warning badge when a scheduled run failed with an error.</note>
+      </notes>
+      <segment>
+        <source>error</source>
+      </segment>
+    </unit>
+    <unit id="sources.drop_title">
+      <notes>
+        <note category="context">Drag-and-drop overlay heading on the Sources pane.</note>
+      </notes>
+      <segment>
+        <source>Drop files to add to Sources</source>
+      </segment>
+    </unit>
+    <unit id="sources.drop_subtitle">
+      <notes>
+        <note category="context">Drag-and-drop overlay subtitle listing supported source file types.</note>
+      </notes>
+      <segment>
+        <source>PDFs, Office docs, spreadsheets, images, audio, or archives</source>
+      </segment>
+    </unit>
+    <unit id="sources.empty_filter">
+      <notes>
+        <note category="context">Empty state when a search or filter matches no sources.</note>
+      </notes>
+      <segment>
+        <source>No matching sources.</source>
+      </segment>
+    </unit>
+    <unit id="sources.empty_list">
+      <notes>
+        <note category="context">Empty state when the Sources list has no files yet.</note>
+      </notes>
+      <segment>
+        <source>No sources yet. Add a file or drop it here.</source>
+      </segment>
+    </unit>
+    <unit id="sources.allow_forgetting">
+      <notes>
+        <note category="context">Toggle button label when a source is currently pinned to keep forever.</note>
+      </notes>
+      <segment>
+        <source>Allow forgetting</source>
+      </segment>
+    </unit>
+    <unit id="sources.archive_preview">
+      <notes>
+        <note category="context">Message shown in the source preview area for archive files.</note>
+      </notes>
+      <segment>
+        <source>Cannot open archives directly; stored in your library. Add a short description or tags so you can find it later.</source>
+      </segment>
+    </unit>
+    <unit id="sources.no_text_preview">
+      <notes>
+        <note category="context">Message shown when a stored source has no extracted text preview.</note>
+      </notes>
+      <segment>
+        <source>No text preview for this file type yet. The original is stored; use Open original to download it.</source>
+      </segment>
+    </unit>
+    <unit id="sources.forgotten_soon_banner">
+      <notes>
+        <note category="context">Warning banner explaining when an unused source will be deleted.</note>
+      </notes>
+      <segment>
+        <source>Forgotten soon: permanently deleted on {date} unless opened or kept.</source>
+      </segment>
+    </unit>
+    <unit id="sources.delete_confirm_body">
+      <notes>
+        <note category="context">Confirmation text before permanently deleting a source.</note>
+      </notes>
+      <segment>
+        <source>{name}: the original file, its text version, and search entries will be permanently removed.</source>
+      </segment>
+    </unit>
+    <unit id="sources.adding_file">
+      <notes>
+        <note category="context">Status text while uploading multiple files to Sources.</note>
+      </notes>
+      <segment>
+        <source>Adding {index} of {total}: {name}</source>
+      </segment>
+    </unit>
+    <unit id="sources.added_one">
+      <notes>
+        <note category="context">Status text after uploading one file to Sources.</note>
+      </notes>
+      <segment>
+        <source>Added 1 file.</source>
+      </segment>
+    </unit>
+    <unit id="sources.added_other">
+      <notes>
+        <note category="context">Status text after uploading multiple files to Sources.</note>
+      </notes>
+      <segment>
+        <source>Added {count} files.</source>
+      </segment>
+    </unit>
+    <unit id="web.guard_heading">
+      <notes>
+        <note category="context">Alert heading inside a web search or fetch approval card when privacy guard triggered.</note>
+      </notes>
+      <segment>
+        <source>Privacy check: review before sending</source>
+      </segment>
+    </unit>
+    <unit id="web.query_placeholder">
+      <notes>
+        <note category="context">Placeholder for an editable search query field on the approval card.</note>
+      </notes>
+      <segment>
+        <source>Enter search query</source>
+      </segment>
+    </unit>
+    <unit id="web.query_aria">
+      <notes>
+        <note category="context">ARIA label for an editable search query field on the approval card.</note>
+      </notes>
+      <segment>
+        <source>Search query</source>
+      </segment>
+    </unit>
+    <unit id="web.remove_query">
+      <notes>
+        <note category="context">Tooltip and ARIA label for the button that removes one search query row.</note>
+      </notes>
+      <segment>
+        <source>Remove query</source>
+      </segment>
+    </unit>
+    <unit id="web.add_query">
+      <notes>
+        <note category="context">Button label to append another editable search query row.</note>
+      </notes>
+      <segment>
+        <source>Add query</source>
+      </segment>
+    </unit>
+    <unit id="web.always_skip_paused">
+      <notes>
+        <note category="context">Note shown when auto-approved web search was paused by the privacy guard.</note>
+      </notes>
+      <segment>
+        <source>Always skip is on, paused because a query matched your notes or documents.</source>
+      </segment>
+    </unit>
+    <unit id="web.always_skip_label">
+      <notes>
+        <note category="context">Checkbox label to skip future web search approvals.</note>
+      </notes>
+      <segment>
+        <source>Always skip this step</source>
+      </segment>
+    </unit>
+    <unit id="web.always_skip_hint">
+      <notes>
+        <note category="context">Secondary note under the Always skip checkbox.</note>
+      </notes>
+      <segment>
+        <source>Still asks when a query matches your notes or documents.</source>
+      </segment>
+    </unit>
+    <unit id="web.meta_before_host">
+      <notes>
+        <note category="context">Prefix text before the search engine hostname on the web search approval card.</note>
+      </notes>
+      <segment>
+        <source>Only the queries below will be sent to </source>
+      </segment>
+    </unit>
+    <unit id="web.meta_after_host">
+      <notes>
+        <note category="context">Suffix punctuation after the search engine hostname on the web search approval card.</note>
+      </notes>
+      <segment>
+        <source>.</source>
+      </segment>
+    </unit>
+    <unit id="web.eyebrow_guard_paused">
+      <notes>
+        <note category="context">Eyebrow label when privacy guard paused automatic search.</note>
+      </notes>
+      <segment>
+        <source>Privacy guard paused automatic search</source>
+      </segment>
+    </unit>
+    <unit id="web.eyebrow_privacy">
+      <notes>
+        <note category="context">Eyebrow label when privacy guard flagged a search approval.</note>
+      </notes>
+      <segment>
+        <source>Privacy check</source>
+      </segment>
+    </unit>
+    <unit id="web.eyebrow_search">
+      <notes>
+        <note category="context">Default eyebrow label on a web search approval card.</note>
+      </notes>
+      <segment>
+        <source>Web search approval</source>
+      </segment>
+    </unit>
+    <unit id="web.review_queries">
+      <notes>
+        <note category="context">Heading on a web search approval card.</note>
+      </notes>
+      <segment>
+        <source>Review search queries before sending</source>
+      </segment>
+    </unit>
+    <unit id="web.dont_search">
+      <notes>
+        <note category="context">Decline button on a web search approval card.</note>
+      </notes>
+      <segment>
+        <source>Don't search</source>
+      </segment>
+    </unit>
+    <unit id="web.search_approved">
+      <notes>
+        <note category="context">Resolved heading after approving a web search.</note>
+      </notes>
+      <segment>
+        <source>Search approved</source>
+      </segment>
+    </unit>
+    <unit id="web.sent_queries_one">
+      <notes>
+        <note category="context">Resolved detail after sending one search query.</note>
+      </notes>
+      <segment>
+        <source>Sent 1 query to {host}:</source>
+      </segment>
+    </unit>
+    <unit id="web.sent_queries_other">
+      <notes>
+        <note category="context">Resolved detail after sending multiple search queries.</note>
+      </notes>
+      <segment>
+        <source>Sent {count} queries to {host}:</source>
+      </segment>
+    </unit>
+    <unit id="web.search_declined">
+      <notes>
+        <note category="context">Resolved heading after declining a web search.</note>
+      </notes>
+      <segment>
+        <source>Search declined</source>
+      </segment>
+    </unit>
+    <unit id="web.nothing_sent">
+      <notes>
+        <note category="context">Resolved detail after declining a web search or URL fetch.</note>
+      </notes>
+      <segment>
+        <source>Nothing was sent.</source>
+      </segment>
+    </unit>
+    <unit id="web.eyebrow_fetch">
+      <notes>
+        <note category="context">Eyebrow label on an external URL fetch approval card.</note>
+      </notes>
+      <segment>
+        <source>External link approval</source>
+      </segment>
+    </unit>
+    <unit id="web.external_host">
+      <notes>
+        <note category="context">Fallback host label when URL fetch approval has no hostname.</note>
+      </notes>
+      <segment>
+        <source>external host</source>
+      </segment>
+    </unit>
+    <unit id="web.fetch_page_from">
+      <notes>
+        <note category="context">Heading on an external URL fetch approval card.</note>
+      </notes>
+      <segment>
+        <source>Fetch page from {host}?</source>
+      </segment>
+    </unit>
+    <unit id="web.dont_fetch">
+      <notes>
+        <note category="context">Decline button on an external URL fetch approval card.</note>
+      </notes>
+      <segment>
+        <source>Don't fetch</source>
+      </segment>
+    </unit>
+    <unit id="web.fetch_btn">
+      <notes>
+        <note category="context">Confirm button on an external URL fetch approval card.</note>
+      </notes>
+      <segment>
+        <source>Fetch</source>
+      </segment>
+    </unit>
+    <unit id="web.link_approved">
+      <notes>
+        <note category="context">Resolved heading after approving a URL fetch.</note>
+      </notes>
+      <segment>
+        <source>Link approved</source>
+      </segment>
+    </unit>
+    <unit id="web.fetch_declined">
+      <notes>
+        <note category="context">Resolved heading after declining a URL fetch.</note>
+      </notes>
+      <segment>
+        <source>Fetch declined</source>
+      </segment>
+    </unit>
+    <unit id="web.fetching_host">
+      <notes>
+        <note category="context">Resolved detail while fetching an approved external link.</note>
+      </notes>
+      <segment>
+        <source>Fetching {target}.</source>
+      </segment>
+    </unit>
+    <unit id="web.ask_before_searching">
+      <notes>
+        <note category="context">Action link on an auto-approved search summary to re-enable prompts.</note>
+      </notes>
+      <segment>
+        <source>Ask before searching</source>
+      </segment>
+    </unit>
+    <unit id="web.will_ask_next_time">
+      <notes>
+        <note category="context">Confirmation label after re-enabling web search approval prompts.</note>
+      </notes>
+      <segment>
+        <source>Will ask next time</source>
+      </segment>
+    </unit>
+    <unit id="modelcard.size_unknown">
+      <notes>
+        <note category="context">Fallback model size label when size is not reported.</note>
+      </notes>
+      <segment>
+        <source>Unknown</source>
+      </segment>
+    </unit>
+    <unit id="modelcard.license">
+      <notes>
+        <note category="context">Fact label and fallback link text for a model's license.</note>
+      </notes>
+      <segment>
+        <source>License</source>
+      </segment>
+    </unit>
+    <unit id="modelcard.see_license">
+      <notes>
+        <note category="context">Fallback text when a model license has no URL or name.</note>
+      </notes>
+      <segment>
+        <source>See model license</source>
+      </segment>
+    </unit>
+    <unit id="modelcard.checking_license">
+      <notes>
+        <note category="context">Initial status text while checking a model's license before download.</note>
+      </notes>
+      <segment>
+        <source>Checking license...</source>
+      </segment>
+    </unit>
+    <unit id="modelcard.download_aria">
+      <notes>
+        <note category="context">ARIA region label for an inline model download card.</note>
+      </notes>
+      <segment>
+        <source>Download {name}</source>
+      </segment>
+    </unit>
+    <unit id="modelcard.needed_for">
+      <notes>
+        <note category="context">Eyebrow label on a model download card when required for a specific task.</note>
+      </notes>
+      <segment>
+        <source>Needed for {task}</source>
+      </segment>
+    </unit>
+    <unit id="modelcard.recommended">
+      <notes>
+        <note category="context">Default eyebrow label on a model download card.</note>
+      </notes>
+      <segment>
+        <source>Recommended for this PC</source>
+      </segment>
+    </unit>
+    <unit id="modelcard.size">
+      <notes>
+        <note category="context">Fact label for model download size.</note>
+      </notes>
+      <segment>
+        <source>Size</source>
+      </segment>
+    </unit>
+    <unit id="modelcard.rate">
+      <notes>
+        <note category="context">Fact label for estimated model token rate.</note>
+      </notes>
+      <segment>
+        <source>Rate</source>
+      </segment>
+    </unit>
+    <unit id="modelcard.not_now">
+      <notes>
+        <note category="context">Secondary dismiss button on a model download card.</note>
+      </notes>
+      <segment>
+        <source>Not now</source>
+      </segment>
+    </unit>
+    <unit id="modelcard.dismissed">
+      <notes>
+        <note category="context">Status note shown after dismissing a model download card.</note>
+      </notes>
+      <segment>
+        <source>Not now. You can download it later.</source>
+      </segment>
+    </unit>
+    <unit id="modelcard.downloading">
+      <notes>
+        <note category="context">Button label while a model download is in progress.</note>
+      </notes>
+      <segment>
+        <source>Downloading...</source>
+      </segment>
+    </unit>
+    <unit id="modelcard.installed">
+      <notes>
+        <note category="context">Success status shown after a model finishes downloading.</note>
+      </notes>
+      <segment>
+        <source>Installed. Ready to use.</source>
+      </segment>
+    </unit>
+    <unit id="modelcard.download_failed">
+      <notes>
+        <note category="context">Fallback error message when a model download job fails.</note>
+      </notes>
+      <segment>
+        <source>Download failed.</source>
+      </segment>
+    </unit>
+    <unit id="modelcard.job_lost">
+      <notes>
+        <note category="context">Error message when a polled model download job disappears unexpectedly.</note>
+      </notes>
+      <segment>
+        <source>Download job ended unexpectedly.</source>
+      </segment>
+    </unit>
+    <unit id="audio.mic_unavailable">
+      <notes>
+        <note category="context">Tooltip on disabled microphone button when browser recording is unsupported.</note>
+      </notes>
+      <segment>
+        <source>Microphone dictation is unavailable in this browser</source>
+      </segment>
+    </unit>
+    <unit id="audio.err_start_recording">
+      <notes>
+        <note category="context">Fallback error when microphone recording fails to start.</note>
+      </notes>
+      <segment>
+        <source>Could not start recording.</source>
+      </segment>
+    </unit>
+    <unit id="audio.no_speech">
+      <notes>
+        <note category="context">Error shown when a dictation recording contains no recognized speech.</note>
+      </notes>
+      <segment>
+        <source>No speech was detected in the recording.</source>
+      </segment>
+    </unit>
+    <unit id="audio.err_transcribe">
+      <notes>
+        <note category="context">Fallback error when audio transcription fails.</note>
+      </notes>
+      <segment>
+        <source>Could not transcribe the recording.</source>
+      </segment>
+    </unit>
+    <unit id="audio.recording_clock">
+      <notes>
+        <note category="context">Live elapsed timer label while recording voice dictation.</note>
+      </notes>
+      <segment>
+        <source>Recording {time}</source>
+      </segment>
+    </unit>
+    <unit id="audio.default_file_name">
+      <notes>
+        <note category="context">Fallback name when an invalid audio file has no filename.</note>
+      </notes>
+      <segment>
+        <source>Audio file</source>
+      </segment>
+    </unit>
+    <unit id="audio.file_size_error">
+      <notes>
+        <note category="context">Validation error when an audio file is empty or larger than 256 MB.</note>
+      </notes>
+      <segment>
+        <source>{name} is empty or exceeds the 256 MB limit.</source>
+      </segment>
+    </unit>
+    <unit id="audio.err_save_note">
+      <notes>
+        <note category="context">Fallback error when saving a transcript as a note fails.</note>
+      </notes>
+      <segment>
+        <source>Could not save transcript as a note.</source>
+      </segment>
+    </unit>
+    <unit id="audio.transcribing_file">
+      <notes>
+        <note category="context">Progress text while transcribing a named audio file.</note>
+      </notes>
+      <segment>
+        <source>Transcribing {name}...</source>
+      </segment>
+    </unit>
+    <unit id="audio.transcript_prefix">
+      <notes>
+        <note category="context">Prefix used when generating a note title for a saved audio transcript.</note>
+      </notes>
+      <segment>
+        <source>Transcript</source>
+      </segment>
+    </unit>
+    <unit id="calc.clear_history">
+      <notes>
+        <note category="context">Button label to clear the calculator widget's history list.</note>
+      </notes>
+      <segment>
+        <source>Clear history</source>
+      </segment>
+    </unit>
+    <unit id="calc.history_aria">
+      <notes>
+        <note category="context">ARIA label for the calculator history list.</note>
+      </notes>
+      <segment>
+        <source>Calculation history</source>
+      </segment>
+    </unit>
+    <unit id="calc.reuse_formula">
+      <notes>
+        <note category="context">Tooltip on a calculator history expression button.</note>
+      </notes>
+      <segment>
+        <source>Reuse formula</source>
+      </segment>
+    </unit>
+    <unit id="calc.insert_result">
+      <notes>
+        <note category="context">Tooltip on a calculator history result button.</note>
+      </notes>
+      <segment>
+        <source>Insert result</source>
+      </segment>
+    </unit>
+    <unit id="calc.placeholder">
+      <notes>
+        <note category="context">Example formula placeholder inside the calculator input.</note>
+      </notes>
+      <segment>
+        <source>e.g. 2450 + 19% or sqrt(144) * 3</source>
+      </segment>
+    </unit>
+    <unit id="calc.formula_aria">
+      <notes>
+        <note category="context">ARIA label for the calculator formula input.</note>
+      </notes>
+      <segment>
+        <source>Formula</source>
+      </segment>
+    </unit>
+    <unit id="calc.save_history_title">
+      <notes>
+        <note category="context">Tooltip on the calculator submit button.</note>
+      </notes>
+      <segment>
+        <source>Save to history (Enter)</source>
+      </segment>
+    </unit>
+    <unit id="calc.evaluate_aria">
+      <notes>
+        <note category="context">ARIA label for the calculator submit button.</note>
+      </notes>
+      <segment>
+        <source>Evaluate and save</source>
+      </segment>
+    </unit>
+    <unit id="calc.result_aria">
+      <notes>
+        <note category="context">ARIA label for the live calculator result readout.</note>
+      </notes>
+      <segment>
+        <source>Result</source>
+      </segment>
+    </unit>
+    <unit id="calc.copy_result_aria">
+      <notes>
+        <note category="context">ARIA label for the calculator Copy result button.</note>
+      </notes>
+      <segment>
+        <source>Copy result</source>
+      </segment>
+    </unit>
+    <unit id="clock.mode_timer">
+      <notes>
+        <note category="context">Tab label for Timer mode in the Canvas Clock widget.</note>
+      </notes>
+      <segment>
+        <source>Timer</source>
+      </segment>
+    </unit>
+    <unit id="clock.mode_stopwatch">
+      <notes>
+        <note category="context">Tab label for Stopwatch mode in the Canvas Clock widget.</note>
+      </notes>
+      <segment>
+        <source>Stopwatch</source>
+      </segment>
+    </unit>
+    <unit id="clock.mode_alarm">
+      <notes>
+        <note category="context">Tab label for Alarm mode in the Canvas Clock widget.</note>
+      </notes>
+      <segment>
+        <source>Alarm</source>
+      </segment>
+    </unit>
+    <unit id="clock.mode_aria">
+      <notes>
+        <note category="context">ARIA label for the Clock widget mode tabs.</note>
+      </notes>
+      <segment>
+        <source>Clock mode</source>
+      </segment>
+    </unit>
+    <unit id="clock.alarm_triggered">
+      <notes>
+        <note category="context">Status badge when a Canvas alarm triggers.</note>
+      </notes>
+      <segment>
+        <source>Alarm triggered</source>
+      </segment>
+    </unit>
+    <unit id="clock.alarm_at">
+      <notes>
+        <note category="context">Fallback fired banner message for an alarm.</note>
+      </notes>
+      <segment>
+        <source>Alarm at {time}</source>
+      </segment>
+    </unit>
+    <unit id="clock.countdown_complete">
+      <notes>
+        <note category="context">Fallback fired banner message when a countdown timer finishes.</note>
+      </notes>
+      <segment>
+        <source>Countdown complete</source>
+      </segment>
+    </unit>
+    <unit id="clock.restart">
+      <notes>
+        <note category="context">Button label to restart a finished timer.</note>
+      </notes>
+      <segment>
+        <source>Restart</source>
+      </segment>
+    </unit>
+    <unit id="clock.min_short">
+      <notes>
+        <note category="context">Short field label for timer minutes input.</note>
+      </notes>
+      <segment>
+        <source>Min</source>
+      </segment>
+    </unit>
+    <unit id="clock.minutes">
+      <notes>
+        <note category="context">ARIA label for timer minutes input.</note>
+      </notes>
+      <segment>
+        <source>Minutes</source>
+      </segment>
+    </unit>
+    <unit id="clock.sec_short">
+      <notes>
+        <note category="context">Short field label for timer seconds input.</note>
+      </notes>
+      <segment>
+        <source>Sec</source>
+      </segment>
+    </unit>
+    <unit id="clock.seconds">
+      <notes>
+        <note category="context">ARIA label for timer seconds input.</note>
+      </notes>
+      <segment>
+        <source>Seconds</source>
+      </segment>
+    </unit>
+    <unit id="clock.notification_placeholder">
+      <notes>
+        <note category="context">Placeholder for optional timer notification message.</note>
+      </notes>
+      <segment>
+        <source>Notification message...</source>
+      </segment>
+    </unit>
+    <unit id="clock.notification_aria">
+      <notes>
+        <note category="context">ARIA label for optional timer notification message input.</note>
+      </notes>
+      <segment>
+        <source>Notification message</source>
+      </segment>
+    </unit>
+    <unit id="clock.time_label">
+      <notes>
+        <note category="context">Field label for alarm time input.</note>
+      </notes>
+      <segment>
+        <source>Time</source>
+      </segment>
+    </unit>
+    <unit id="clock.alarm_time_aria">
+      <notes>
+        <note category="context">ARIA label for alarm time input.</note>
+      </notes>
+      <segment>
+        <source>Alarm time</source>
+      </segment>
+    </unit>
+    <unit id="clock.reminder_placeholder">
+      <notes>
+        <note category="context">Placeholder for optional alarm reminder message.</note>
+      </notes>
+      <segment>
+        <source>Reminder message...</source>
+      </segment>
+    </unit>
+    <unit id="clock.reminder_aria">
+      <notes>
+        <note category="context">ARIA label for optional alarm reminder message input.</note>
+      </notes>
+      <segment>
+        <source>Reminder message</source>
+      </segment>
+    </unit>
+    <unit id="clock.laps_aria">
+      <notes>
+        <note category="context">ARIA label for the stopwatch lap list.</note>
+      </notes>
+      <segment>
+        <source>Stopwatch laps</source>
+      </segment>
+    </unit>
+    <unit id="clock.running">
+      <notes>
+        <note category="context">Status label while a timer or stopwatch is running.</note>
+      </notes>
+      <segment>
+        <source>Running</source>
+      </segment>
+    </unit>
+    <unit id="clock.paused_msg">
+      <notes>
+        <note category="context">Status label when a timer with a message is paused.</note>
+      </notes>
+      <segment>
+        <source>Paused · {message}</source>
+      </segment>
+    </unit>
+    <unit id="clock.progress_aria">
+      <notes>
+        <note category="context">ARIA label for the timer progress bar.</note>
+      </notes>
+      <segment>
+        <source>Timer progress</source>
+      </segment>
+    </unit>
+    <unit id="clock.lap">
+      <notes>
+        <note category="context">Button label to record a stopwatch lap.</note>
+      </notes>
+      <segment>
+        <source>Lap</source>
+      </segment>
+    </unit>
+    <unit id="clock.cancel_alarm">
+      <notes>
+        <note category="context">Button label to cancel an active alarm.</note>
+      </notes>
+      <segment>
+        <source>Cancel alarm</source>
+      </segment>
+    </unit>
+    <unit id="clock.set_alarm">
+      <notes>
+        <note category="context">Button label to arm an alarm.</note>
+      </notes>
+      <segment>
+        <source>Set alarm</source>
+      </segment>
+    </unit>
+    <unit id="clock.triggered_at">
+      <notes>
+        <note category="context">Status text showing when an alarm triggered.</note>
+      </notes>
+      <segment>
+        <source>Triggered at {time}</source>
+      </segment>
+    </unit>
+    <unit id="clock.alarm_off">
+      <notes>
+        <note category="context">Status text when an alarm is configured but off.</note>
+      </notes>
+      <segment>
+        <source>Alarm off</source>
+      </segment>
+    </unit>
+    <unit id="clock.choose_alarm_time">
+      <notes>
+        <note category="context">Status text when no alarm time has been chosen yet.</note>
+      </notes>
+      <segment>
+        <source>Choose a time to set an alarm</source>
+      </segment>
+    </unit>
+    <unit id="clock.today">
+      <notes>
+        <note category="context">Day word used in alarm ring status for today.</note>
+      </notes>
+      <segment>
+        <source>today</source>
+      </segment>
+    </unit>
+    <unit id="clock.tomorrow">
+      <notes>
+        <note category="context">Day word used in alarm ring status for tomorrow.</note>
+      </notes>
+      <segment>
+        <source>tomorrow</source>
+      </segment>
+    </unit>
+    <unit id="clock.rings_hm">
+      <notes>
+        <note category="context">Alarm countdown status with hours and minutes remaining.</note>
+      </notes>
+      <segment>
+        <source>Rings {day} at {time} · in {hours}h {minutes}m</source>
+      </segment>
+    </unit>
+    <unit id="clock.rings_m">
+      <notes>
+        <note category="context">Alarm countdown status with minutes remaining.</note>
+      </notes>
+      <segment>
+        <source>Rings {day} at {time} · in {minutes}m</source>
+      </segment>
+    </unit>
+    <unit id="clock.rings_s">
+      <notes>
+        <note category="context">Alarm countdown status with seconds remaining.</note>
+      </notes>
+      <segment>
+        <source>Rings {day} at {time} · in {seconds}s</source>
+      </segment>
+    </unit>
+    <unit id="notes.drop_title">
+      <notes>
+        <note category="context">Drag-and-drop overlay heading on the Notes editor pane.</note>
+      </notes>
+      <segment>
+        <source>Drop files to attach to this note</source>
+      </segment>
+    </unit>
+    <unit id="notes.drop_subtitle_page">
+      <notes>
+        <note category="context">Drag-and-drop overlay subtitle when a note page is open.</note>
+      </notes>
+      <segment>
+        <source>Saves to Sources and links to {name}</source>
+      </segment>
+    </unit>
+    <unit id="notes.drop_subtitle_empty">
+      <notes>
+        <note category="context">Drag-and-drop overlay subtitle when no note page is open.</note>
+      </notes>
+      <segment>
+        <source>Open or create a page first to attach files</source>
+      </segment>
+    </unit>
+    <unit id="notes.skipped_entries">
+      <notes>
+        <note category="context">Info notice when some entries in the notes folder could not be displayed.</note>
+      </notes>
+      <segment>
+        <source>{count} entries in the folder are not shown (links or odd names).</source>
+      </segment>
+    </unit>
+    <unit id="notes.changed_by_tona">
+      <notes>
+        <note category="context">Banner text when tona edited the currently open note.</note>
+      </notes>
+      <segment>
+        <source>Changed by tona: {label}</source>
+      </segment>
+    </unit>
+    <unit id="notes.no_backlinks">
+      <notes>
+        <note category="context">Placeholder shown when no other note links to the open page.</note>
+      </notes>
+      <segment>
+        <source>No page links here yet.</source>
+      </segment>
+    </unit>
+    <unit id="notes.rename_page">
+      <notes>
+        <note category="context">Dialog heading for renaming a note page.</note>
+      </notes>
+      <segment>
+        <source>Rename page</source>
+      </segment>
+    </unit>
+    <unit id="notes.move_page">
+      <notes>
+        <note category="context">Dialog heading for moving a note page.</note>
+      </notes>
+      <segment>
+        <source>Move page</source>
+      </segment>
+    </unit>
+    <unit id="notes.delete_with_children_one">
+      <notes>
+        <note category="context">Delete confirmation text when a note has 1 child page.</note>
+      </notes>
+      <segment>
+        <source>This also deletes 1 child page. History can bring them back.</source>
+      </segment>
+    </unit>
+    <unit id="notes.delete_with_children_other">
+      <notes>
+        <note category="context">Delete confirmation text when a note has multiple child pages.</note>
+      </notes>
+      <segment>
+        <source>This also deletes {count} child pages. History can bring them back.</source>
+      </segment>
+    </unit>
+    <unit id="notes.delete_single">
+      <notes>
+        <note category="context">Delete confirmation text when deleting a note without child pages.</note>
+      </notes>
+      <segment>
+        <source>The page goes to History, which can bring it back.</source>
+      </segment>
+    </unit>
+    <unit id="notes.nothing_to_undo">
+      <notes>
+        <note category="context">Notice when clicking Undo in Notes with no undoable changes.</note>
+      </notes>
+      <segment>
+        <source>Nothing to undo.</source>
+      </segment>
+    </unit>
+    <unit id="notes.collapse_page">
+      <notes>
+        <note category="context">ARIA label for the tree toggle button when a note subtree is expanded.</note>
+      </notes>
+      <segment>
+        <source>Collapse {name}</source>
+      </segment>
+    </unit>
+    <unit id="notes.expand_page">
+      <notes>
+        <note category="context">ARIA label for the tree toggle button when a note subtree is collapsed.</note>
+      </notes>
+      <segment>
+        <source>Expand {name}</source>
+      </segment>
+    </unit>
+    <unit id="notes.no_matches">
+      <notes>
+        <note category="context">Empty state when the note tree filter matches no pages.</note>
+      </notes>
+      <segment>
+        <source>No page matches.</source>
+      </segment>
+    </unit>
+    <unit id="notes.journal_empty">
+      <notes>
+        <note category="context">Empty state inside the Notes change journal dialog.</note>
+      </notes>
+      <segment>
+        <source>Nothing yet.</source>
+      </segment>
+    </unit>
+    <unit id="notes.journal_undone_suffix">
+      <notes>
+        <note category="context">Suffix appended to an undone journal entry in Notes.</note>
+      </notes>
+      <segment>
+        <source> (undone)</source>
+      </segment>
+    </unit>
+    <unit id="notes.journal_children_one">
+      <notes>
+        <note category="context">Child-page count clause appended to a Notes journal action for 1 child.</note>
+      </notes>
+      <segment>
+        <source> with 1 child page</source>
+      </segment>
+    </unit>
+    <unit id="notes.journal_children_other">
+      <notes>
+        <note category="context">Child-page count clause appended to a Notes journal action for multiple children.</note>
+      </notes>
+      <segment>
+        <source> with {count} child pages</source>
+      </segment>
+    </unit>
+    <unit id="notes.journal_created">
+      <notes>
+        <note category="context">Journal line describing a newly created note.</note>
+      </notes>
+      <segment>
+        <source>Created {path}</source>
+      </segment>
+    </unit>
+    <unit id="notes.journal_saved">
+      <notes>
+        <note category="context">Journal line describing a saved note.</note>
+      </notes>
+      <segment>
+        <source>Saved {path}</source>
+      </segment>
+    </unit>
+    <unit id="notes.journal_renamed">
+      <notes>
+        <note category="context">Journal line describing a renamed note.</note>
+      </notes>
+      <segment>
+        <source>Renamed {path} to {to}{children}</source>
+      </segment>
+    </unit>
+    <unit id="notes.journal_moved">
+      <notes>
+        <note category="context">Journal line describing a moved note.</note>
+      </notes>
+      <segment>
+        <source>Moved {path} to {to}{children}</source>
+      </segment>
+    </unit>
+    <unit id="notes.journal_deleted">
+      <notes>
+        <note category="context">Journal line describing a deleted note.</note>
+      </notes>
+      <segment>
+        <source>Deleted {path}{children}</source>
+      </segment>
+    </unit>
+    <unit id="notes.top_level">
+      <notes>
+        <note category="context">Parent select option placing a note at the top level of the tree.</note>
+      </notes>
+      <segment>
+        <source>Top level</source>
+      </segment>
+    </unit>
+    <unit id="markdown.open_link">
+      <notes>
+        <note category="context">Short link label rendered next to an external HTTPS URL in Markdown.</note>
+      </notes>
+      <segment>
+        <source>open</source>
+      </segment>
+    </unit>
+    <unit id="markdown.open_in_new_tab">
+      <notes>
+        <note category="context">Tooltip on an external HTTPS link in rendered Markdown.</note>
+      </notes>
+      <segment>
+        <source>Open {href} in a new tab</source>
+      </segment>
+    </unit>
+    <unit id="markdown.missing_note">
+      <notes>
+        <note category="context">Tooltip on a broken internal note link.</note>
+      </notes>
+      <segment>
+        <source>{path} does not exist</source>
+      </segment>
+    </unit>
+    <unit id="markdown.chart_alt">
+      <notes>
+        <note category="context">Fallback alt text for an embedded chart image in Markdown.</note>
+      </notes>
+      <segment>
+        <source>Chart</source>
+      </segment>
+    </unit>
+    <unit id="markdown.image_fallback">
+      <notes>
+        <note category="context">Text marker shown when an external Markdown image is not loaded.</note>
+      </notes>
+      <segment>
+        <source> (image)</source>
+      </segment>
+    </unit>
+    <unit id="markdown.code_fallback">
+      <notes>
+        <note category="context">Fallback language header label on a fenced code block with no language tag.</note>
+      </notes>
+      <segment>
+        <source>code</source>
+      </segment>
+    </unit>
+    <unit id="citations.open_doc_page">
+      <notes>
+        <note category="context">Tooltip on an inline document deep-link pointing to a specific page.</note>
+      </notes>
+      <segment>
+        <source>Open document at page {page}</source>
+      </segment>
+    </unit>
+    <unit id="citations.open_doc">
+      <notes>
+        <note category="context">Tooltip on an inline document deep-link without a page number.</note>
+      </notes>
+      <segment>
+        <source>Open document</source>
+      </segment>
+    </unit>
+    <unit id="citations.open_note">
+      <notes>
+        <note category="context">Tooltip on an inline note deep-link or citation chip.</note>
+      </notes>
+      <segment>
+        <source>Open note {path}</source>
+      </segment>
+    </unit>
+    <unit id="citations.page_short">
+      <notes>
+        <note category="context">Abbreviated page badge on a document citation chip.</note>
+      </notes>
+      <segment>
+        <source>p. {page}</source>
+      </segment>
+    </unit>
+    <unit id="citations.aria">
+      <notes>
+        <note category="context">ARIA label for the citation chip strip below an assistant message.</note>
+      </notes>
+      <segment>
+        <source>Citations</source>
+      </segment>
+    </unit>
+    <unit id="attach.err_read">
+      <notes>
+        <note category="context">Error when reading an attached image file fails.</note>
+      </notes>
+      <segment>
+        <source>Could not read {name}.</source>
+      </segment>
+    </unit>
+    <unit id="attach.default_image">
+      <notes>
+        <note category="context">Fallback lowercase noun when an unreadable pasted image has no filename.</note>
+      </notes>
+      <segment>
+        <source>image</source>
+      </segment>
+    </unit>
+    <unit id="attach.default_image_cap">
+      <notes>
+        <note category="context">Fallback capitalized noun when an oversized image has no filename.</note>
+      </notes>
+      <segment>
+        <source>Image</source>
+      </segment>
+    </unit>
+    <unit id="attach.default_file">
+      <notes>
+        <note category="context">Fallback noun when an invalid attached file has no filename.</note>
+      </notes>
+      <segment>
+        <source>File</source>
+      </segment>
+    </unit>
+    <unit id="attach.err_image_size">
+      <notes>
+        <note category="context">Validation error when an attached image exceeds 8 MB.</note>
+      </notes>
+      <segment>
+        <source>{name} exceeds the 8 MB limit.</source>
+      </segment>
+    </unit>
+    <unit id="attach.err_text_size">
+      <notes>
+        <note category="context">Validation error when an attached text file is empty or exceeds 64 KB.</note>
+      </notes>
+      <segment>
+        <source>{name} is empty or exceeds the 64 KB limit.</source>
+      </segment>
+    </unit>
+    <unit id="attach.err_not_utf8">
+      <notes>
+        <note category="context">Validation error when an attached text file contains null bytes.</note>
+      </notes>
+      <segment>
+        <source>{name} is not plain UTF-8 text.</source>
+      </segment>
+    </unit>
+    <unit id="attach.err_source_size">
+      <notes>
+        <note category="context">Validation error when an attached document exceeds 50 MB.</note>
+      </notes>
+      <segment>
+        <source>{name} is empty or exceeds the 50 MB limit.</source>
+      </segment>
+    </unit>
+    <unit id="attach.err_unsupported">
+      <notes>
+        <note category="context">Validation error when a dropped or chosen file type is unsupported.</note>
+      </notes>
+      <segment>
+        <source>Unsupported file type: {kind}. Use PDF, Office docs, spreadsheets, images, plain text, audio, or archives.</source>
+      </segment>
+    </unit>
+    <unit id="attach.download_name">
+      <notes>
+        <note category="context">Tooltip and ARIA label for downloading an attached file.</note>
+      </notes>
+      <segment>
+        <source>Download {name}</source>
+      </segment>
+    </unit>
+    <unit id="attach.drop_title">
+      <notes>
+        <note category="context">Drag-and-drop overlay heading on the Chat pane.</note>
+      </notes>
+      <segment>
+        <source>Drop files to attach to this chat</source>
+      </segment>
+    </unit>
+    <unit id="attach.drop_subtitle">
+      <notes>
+        <note category="context">Drag-and-drop overlay subtitle listing supported chat attachment types.</note>
+      </notes>
+      <segment>
+        <source>PDF, Office docs, spreadsheets, images, text, code, or audio</source>
+      </segment>
+    </unit>
+    <unit id="attach.err_max_files">
+      <notes>
+        <note category="context">Validation error when attaching more than the maximum allowed files per message.</note>
+      </notes>
+      <segment>
+        <source>You can attach at most {max} files per message.</source>
+      </segment>
+    </unit>
+    <unit id="attach.remove_name">
+      <notes>
+        <note category="context">Tooltip and ARIA label for removing an attachment chip from the composer.</note>
+      </notes>
+      <segment>
+        <source>Remove {name}</source>
+      </segment>
+    </unit>
+    <unit id="drop.attached_file">
+      <notes>
+        <note category="context">Fallback label for a source attachment chip inside a note.</note>
+      </notes>
+      <segment>
+        <source>Attached file</source>
+      </segment>
+    </unit>
+    <unit id="drop.download_attached_aria">
+      <notes>
+        <note category="context">ARIA label for a clickable source attachment chip inside a note.</note>
+      </notes>
+      <segment>
+        <source>Download attached file {name}</source>
+      </segment>
+    </unit>
+    <unit id="drop.open_page_first">
+      <notes>
+        <note category="context">Notice when dropping files on the Notes pane with no page open.</note>
+      </notes>
+      <segment>
+        <source>Open or create a page first to attach files.</source>
+      </segment>
+    </unit>
+    <unit id="drop.attaching">
+      <notes>
+        <note category="context">Progress status while attaching a dropped file to a note.</note>
+      </notes>
+      <segment>
+        <source>Attaching {name}...</source>
+      </segment>
+    </unit>
+    <unit id="drop.attached_one">
+      <notes>
+        <note category="context">Status text after attaching one file to a note.</note>
+      </notes>
+      <segment>
+        <source>Attached</source>
+      </segment>
+    </unit>
+    <unit id="drop.attached_other">
+      <notes>
+        <note category="context">Status text after attaching multiple files to a note.</note>
+      </notes>
+      <segment>
+        <source>Attached {count}</source>
+      </segment>
+    </unit>
+    <unit id="scheduler.coding_active_aria">
+      <notes>
+        <note category="context">ARIA region label for the coding agent confirmation card in chat.</note>
+      </notes>
+      <segment>
+        <source>Coding agent active</source>
+      </segment>
+    </unit>
+    <unit id="scheduler.coding_active_text">
+      <notes>
+        <note category="context">Confirmation copy explaining that answering in chat unloads the active coding model.</note>
+      </notes>
+      <segment>
+        <source>Coding agent is active. Answering here unloads the coding model.</source>
+      </segment>
+    </unit>
+    <unit id="scheduler.project">
+      <notes>
+        <note category="context">Metadata label showing the active coding project name.</note>
+      </notes>
+      <segment>
+        <source>Project: {name}</source>
+      </segment>
+    </unit>
+    <unit id="scheduler.model">
+      <notes>
+        <note category="context">Metadata label showing the active coding model name.</note>
+      </notes>
+      <segment>
+        <source>Model: {name}</source>
+      </segment>
+    </unit>
+    <unit id="scheduler.answer_here">
+      <notes>
+        <note category="context">Primary confirm button on the coding guard card.</note>
+      </notes>
+      <segment>
+        <source>Answer here</source>
       </segment>
     </unit>
   </file>

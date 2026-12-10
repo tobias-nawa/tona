@@ -2,8 +2,14 @@
 // SPDX-License-Identifier: MIT
 // Inline "Schedule these?" approval card and Run History + 1-click Undo dialog (strict CSP, DOM only).
 import { scheduledApi } from "./api.js";
+import { t } from "./i18n.js";
 
 const $ = (id) => document.getElementById(id);
+const RUN_STATUS_KEYS = {
+  capped: "scheduled.status_capped",
+  needs_approval: "scheduled.status_needs_approval",
+  error: "scheduled.status_error",
+};
 
 function el(tag, cls, text) {
   const node = document.createElement(tag);
@@ -36,17 +42,17 @@ function formatRunDuration(ms) {
 
 function buildProposalItem(item) {
   const box = el("div", "sched-card-item");
-  box.append(el("p", "sched-card-item-name", item.title || "Scheduled entry"));
+  box.append(el("p", "sched-card-item-name", item.title || t("scheduled.default_entry_title")));
   const dl = el("dl", "sched-facts");
-  addFact(dl, "When", item.when_summary || item.rrule);
+  addFact(dl, t("scheduled.when"), item.when_summary || item.rrule);
   if (item.kind === "agent") {
-    addFact(dl, "Reads", item.reads || "No local files");
-    addFact(dl, "Writes", item.writes || "None");
-    addFact(dl, "Model", item.model || "Active model");
-    addFact(dl, "Duration", item.expected_duration || "~45 s");
+    addFact(dl, t("scheduled.reads"), item.reads || t("scheduled.no_local_files"));
+    addFact(dl, t("scheduled.writes"), item.writes || t("scheduled.none"));
+    addFact(dl, t("scheduled.model"), item.model || t("scheduled.active_model"));
+    addFact(dl, t("scheduled.duration"), item.expected_duration || "~45 s");
   }
-  const policyText = item.missed_policy === "skip" ? "Skip if missed" : "Catch up at next start";
-  addFact(dl, "If closed", policyText);
+  const policyText = t(item.missed_policy === "skip" ? "scheduled.policy_skip" : "scheduled.policy_catch_up_next");
+  addFact(dl, t("scheduled.if_closed_short"), policyText);
   box.append(dl);
   if (item.prompt) {
     box.append(el("p", "sched-card-prompt", item.prompt));
@@ -62,8 +68,8 @@ export function buildScheduleApprovalCard(data, opts = {}) {
 
   const head = el("div", "sched-card-head");
   head.append(
-    el("p", "sched-card-eyebrow", "Schedule approval"),
-    el("h4", "sched-card-title", "Schedule these?"),
+    el("p", "sched-card-eyebrow", t("scheduled.approval_eyebrow")),
+    el("h4", "sched-card-title", t("scheduled.approval_title")),
   );
   card.append(head);
 
@@ -73,9 +79,9 @@ export function buildScheduleApprovalCard(data, opts = {}) {
   }
   card.append(list);
 
-  const declineBtn = el("button", "ghost", "Don't schedule");
+  const declineBtn = el("button", "ghost", t("scheduled.dont_schedule"));
   declineBtn.type = "button";
-  const allowBtn = el("button", "send", "Schedule");
+  const allowBtn = el("button", "send", t("scheduled.schedule_btn"));
   allowBtn.type = "button";
   const acts = el("div", "sched-card-acts");
   acts.append(declineBtn, allowBtn);
@@ -86,11 +92,10 @@ export function buildScheduleApprovalCard(data, opts = {}) {
     try {
       await scheduledApi.resolveApproval(data.id, allow);
       card.classList.add("resolved");
-      const noun = items.length === 1 ? "entry" : "entries";
-      const heading = allow ? "Scheduled" : "Not scheduled";
+      const heading = t(allow ? "nav.scheduled" : "scheduled.not_scheduled");
       const detail = allow
-        ? `Approved ${items.length} ${noun}.`
-        : "Declined. Nothing was added to Scheduled.";
+        ? t(items.length === 1 ? "scheduled.approved_one" : "scheduled.approved_other", { count: items.length })
+        : t("scheduled.declined_detail");
       card.replaceChildren(el("h4", "sched-card-title", heading), el("p", "sched-card-status", detail));
       opts.onResolved?.(allow);
     } catch (err) {
@@ -117,7 +122,7 @@ function buildRunRow(jobID, run, callbacks) {
 
   const acts = el("div", "sched-run-acts");
   if (run.result_ref && callbacks.onOpenNote) {
-    const openBtn = el("button", "textlink", "Open note");
+    const openBtn = el("button", "textlink", t("scheduled.open_note"));
     openBtn.type = "button";
     openBtn.addEventListener("click", () => {
       $("sched-history-dialog").close();
@@ -126,14 +131,14 @@ function buildRunRow(jobID, run, callbacks) {
     acts.append(openBtn);
   }
   if (run.can_undo) {
-    const undoBtn = el("button", "ghost sm", "Undo");
+    const undoBtn = el("button", "ghost sm", t("common.undo"));
     undoBtn.type = "button";
     undoBtn.addEventListener("click", () => callbacks.onUndo(jobID, run.run_id, undoBtn));
     acts.append(undoBtn);
   } else if (run.status === "undone") {
-    acts.append(el("span", "sched-run-tag", "Undone"));
-  } else if (run.status === "capped" || run.status === "needs_approval" || run.status === "error") {
-    acts.append(el("span", "sched-run-tag warn", run.status.replaceAll("_", " ")));
+    acts.append(el("span", "sched-run-tag", t("scheduled.undone")));
+  } else if (RUN_STATUS_KEYS[run.status]) {
+    acts.append(el("span", "sched-run-tag warn", t(RUN_STATUS_KEYS[run.status])));
   }
   li.append(main, acts);
   return li;
@@ -147,19 +152,22 @@ export async function openRunHistoryDialog(item, { onChanged, onOpenNote }) {
   const notice = $("sched-history-notice");
   const list = $("sched-history-list");
   const empty = $("sched-history-empty");
-  title.textContent = `Run history: ${item.title}`;
+  title.textContent = t("scheduled.run_history_for", { title: item.title });
   notice.textContent = "";
   notice.hidden = true;
   list.replaceChildren();
   empty.hidden = true;
-  meta.textContent = "Loading run history...";
+  meta.textContent = t("scheduled.loading_history");
   dlg.showModal();
 
   const load = async () => {
     try {
       const data = await scheduledApi.runs(item.id);
       const runs = data.runs || [];
-      meta.textContent = `Agent runs today: ${data.daily_runs_used || 0} / ${data.daily_runs_limit || 20}`;
+      meta.textContent = t("scheduled.agent_runs_today", {
+        used: data.daily_runs_used || 0,
+        limit: data.daily_runs_limit || 20,
+      });
       list.replaceChildren();
       empty.hidden = runs.length > 0;
       for (const run of runs) {

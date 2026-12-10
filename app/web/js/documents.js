@@ -8,6 +8,7 @@ import { DocumentsDetail } from "./documents-detail.js";
 import {
   CHEVRON_ICON,
   FOLDER_ICON,
+  buildDocMoreRow,
   buildFolderTreeData,
   buildRowRightCue,
   docNeedsAttention,
@@ -20,6 +21,7 @@ import { onLocaleChange, t } from "./i18n.js";
 import { attachDropZone } from "./drop-overlay.js";
 
 const $ = (id) => document.getElementById(id);
+const DOC_PAGE_SIZE = 100;
 
 export class Documents {
   constructor(setScreen, openChat = null) {
@@ -29,6 +31,8 @@ export class Documents {
     this.folder = "";
     this.docType = "";
     this.filter = "";
+    this.filterTimer = null;
+    this.visibleLimit = DOC_PAGE_SIZE;
     this.docs = [];
     this.folders = [];
     this.counts = {};
@@ -76,7 +80,8 @@ export class Documents {
     $("doc-export-ics").addEventListener("click", () => docsApi.exportICS().catch((err) => this.notice(err.message)));
     $("doc-filter-input").addEventListener("input", (ev) => {
       this.filter = ev.target.value;
-      this.renderList();
+      clearTimeout(this.filterTimer);
+      this.filterTimer = setTimeout(() => { this.visibleLimit = DOC_PAGE_SIZE; this.renderHeading(); this.renderList(); }, 120);
     });
     $("doc-reorg-btn").addEventListener("click", () => this.openReorganize());
     $("doc-new-folder-btn").addEventListener("click", () => this.toggleNewFolderForm());
@@ -278,12 +283,7 @@ export class Documents {
   }
 
   wireFolderDropTarget(btn, folderPath) {
-    btn.addEventListener("dragover", (ev) => {
-      if (ev.dataTransfer?.types.includes("text/tona-doc-id")) {
-        ev.preventDefault();
-        btn.classList.add("is-drop-target");
-      }
-    });
+    btn.addEventListener("dragover", (ev) => { if (ev.dataTransfer?.types.includes("text/tona-doc-id")) { ev.preventDefault(); btn.classList.add("is-drop-target"); } });
     btn.addEventListener("dragleave", () => btn.classList.remove("is-drop-target"));
     btn.addEventListener("drop", (ev) => {
       ev.preventDefault();
@@ -332,8 +332,9 @@ export class Documents {
       $("doc-list-empty").textContent = t(this.filter ? "docs.list_empty_filter" : "docs.list_empty");
       return;
     }
-    for (const d of visible) {
-      ul.append(this.buildRow(d));
+    for (const d of visible.slice(0, this.visibleLimit)) ul.append(this.buildRow(d));
+    if (visible.length > this.visibleLimit) {
+      ul.append(buildDocMoreRow(visible.length - this.visibleLimit, () => { this.visibleLimit += DOC_PAGE_SIZE; this.renderList(); }));
     }
   }
 

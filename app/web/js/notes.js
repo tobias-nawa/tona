@@ -7,6 +7,7 @@ import { notesApi as api, sourcesApi } from "./api.js";
 import { DictationController } from "./audio-dictate.js";
 import { isAudioFile } from "./audio-transcript.js";
 import { attachDropZone, attachFilesToNote } from "./drop-overlay.js";
+import { t } from "./i18n.js";
 import { renderMarkdown } from "./markdown.js";
 import { NotesChat } from "./notes-chat.js";
 import { askDirty, askName, confirmDelete } from "./notes-dialogs.js";
@@ -27,6 +28,9 @@ export class Notes {
     this.loaded = false;
     this.collapsed = new Set();
     this.links = new Map();
+    this.searchTimer = null;
+    this.treeLimit = 100;
+    this.searchLimit = 100;
     this.chat = new NotesChat({ page: () => (this.page ? this.page.path : ""), changed: () => this.afterModel(), screen });
     this.versionHistory = new NotesHistory({
       settle: () => this.settle(),
@@ -45,7 +49,10 @@ export class Notes {
 
   wire() {
     $("note-new").addEventListener("click", () => this.create());
-    $("note-search").addEventListener("input", () => this.drawTree());
+    $("note-search").addEventListener("input", () => {
+      clearTimeout(this.searchTimer);
+      this.searchTimer = setTimeout(() => { this.searchLimit = 100; this.drawTree(); }, 120);
+    });
     $("note-edit").addEventListener("click", () => this.edit());
     $("note-ask").addEventListener("click", () => this.screen("notechat"));
     $("note-mark-undo").addEventListener("click", () => this.undoMark());
@@ -79,8 +86,8 @@ export class Notes {
       onError: (msg) => this.notice(msg),
     });
     attachDropZone($("note-main"), {
-      title: "Drop files to attach to this note",
-      subtitle: () => (this.page ? `Saves to Sources and links to ${this.page.name}` : "Open or create a page first to attach files"),
+      title: () => t("notes.drop_title"),
+      subtitle: () => (this.page ? t("notes.drop_subtitle_page", { name: this.page.name }) : t("notes.drop_subtitle_empty")),
       onDrop: (files) => this.handleDrop(files),
     });
   }
@@ -148,7 +155,7 @@ export class Notes {
       this.loaded = true;
       const note = $("notes-skipped");
       note.hidden = skipped.length === 0;
-      note.textContent = skipped.length ? `${skipped.length} entries in the folder are not shown (links or odd names).` : "";
+      note.textContent = skipped.length ? t("notes.skipped_entries", { count: skipped.length }) : "";
       this.drawTree();
     } catch (err) {
       this.fail(err);
@@ -160,11 +167,12 @@ export class Notes {
     const ui = {
       current: this.page && this.page.path,
       collapsed: this.collapsed,
+      treeLimit: this.treeLimit,
+      searchLimit: this.searchLimit,
+      showMoreTree: () => { this.treeLimit += 100; this.drawTree(); },
+      showMoreSearch: () => { this.searchLimit += 100; this.drawTree(); },
       open: (p) => this.open(p),
-      toggle: (p) => {
-        this.collapsed.has(p) ? this.collapsed.delete(p) : this.collapsed.add(p);
-        this.drawTree();
-      },
+      toggle: (p) => { this.collapsed.has(p) ? this.collapsed.delete(p) : this.collapsed.add(p); this.drawTree(); },
     };
     const query = $("note-search").value.trim();
     $("note-tree").replaceChildren(query ? searchNodes(this.tree, query, ui) : treeNodes(this.tree, ui));
@@ -245,7 +253,7 @@ export class Notes {
     $("note-path-text").textContent = pathLine(p.path);
     syncScopeButton("note-scope", "note-scope-label", p.scope === "local", "note");
     $("note-mark").hidden = !p.edit;
-    $("note-mark-text").textContent = p.edit ? `Changed by tona: ${p.edit.label}` : "";
+    $("note-mark-text").textContent = p.edit ? t("notes.changed_by_tona", { label: p.edit.label }) : "";
     this.links = new Map(p.links.map((l) => [l.raw, l]));
     $("note-editor").value = p.text;
     this.renderPageView(p.text);
@@ -270,7 +278,7 @@ export class Notes {
     $("note-kids").hidden = kids.length === 0;
     $("note-kids-name").textContent = this.page.name;
     linkRow($("note-kids-list"), kids.map((k) => k.path), open, "");
-    linkRow($("note-backlinks"), this.page.backlinks.map((r) => r.path), open, "No page links here yet.");
+    linkRow($("note-backlinks"), this.page.backlinks.map((r) => r.path), open, t("notes.no_backlinks"));
   }
 
   // mode switches the one column between the rendered page and the editor.
@@ -278,16 +286,10 @@ export class Notes {
     const e = this.editing;
     $("note-view").hidden = e;
     $("note-editor").hidden = !e;
-    for (const id of ["note-save", "note-done", "note-mic-btn"]) {
-      $(id).hidden = !e;
-    }
-    if (!e) {
-      this.dictate?.cancel();
-    }
-    for (const id of ["note-edit", "note-rename", "note-move", "note-delete"]) {
-      $(id).hidden = e;
-    }
-    $("note-status").textContent = e && this.dirty ? "Unsaved changes" : "";
+    for (const id of ["note-save", "note-done", "note-mic-btn"]) $(id).hidden = !e;
+    if (!e) this.dictate?.cancel();
+    for (const id of ["note-edit", "note-rename", "note-move", "note-delete"]) $(id).hidden = e;
+    $("note-status").textContent = e && this.dirty ? t("notes.unsaved_title") : "";
     $("note-save").disabled = !this.dirty;
   }
 
@@ -367,10 +369,8 @@ export class Notes {
       return;
     }
     const sel = this.page ? this.page.path : "";
-    const a = await askName({ title: "New page", button: "Create", name: "", parents: this.tree, selected: sel });
-    if (!a) {
-      return;
-    }
+    const a = await askName({ title: t("notes.new_page"), button: t("common.create"), name: "", parents: this.tree, selected: sel });
+    if (!a) return;
     try {
       const page = await api.create(a.parent, a.name, "");
       await this.loadTree();
@@ -381,25 +381,17 @@ export class Notes {
   }
 
   async rename() {
-    if (!(await this.settle())) {
-      return;
-    }
-    const a = await askName({ title: "Rename page", button: "Rename", name: this.page.name, parents: null });
-    if (a) {
-      await this.relocate(() => api.rename(this.page.path, a.name));
-    }
+    if (!(await this.settle())) return;
+    const a = await askName({ title: t("notes.rename_page"), button: t("common.rename"), name: this.page.name, parents: null });
+    if (a) await this.relocate(() => api.rename(this.page.path, a.name));
   }
 
   async move() {
-    if (!(await this.settle())) {
-      return;
-    }
+    if (!(await this.settle())) return;
     const a = await askName({
-      title: "Move page", button: "Move", name: null, parents: this.tree, skip: this.page.path, selected: this.parentOf(),
+      title: t("notes.move_page"), button: t("common.move"), name: null, parents: this.tree, skip: this.page.path, selected: this.parentOf(),
     });
-    if (a) {
-      await this.relocate(() => api.move(this.page.path, a.parent));
-    }
+    if (a) await this.relocate(() => api.move(this.page.path, a.parent));
   }
 
   async relocate(call) {
@@ -422,8 +414,8 @@ export class Notes {
     }
     const n = this.kids();
     const text = n > 0
-      ? `This also deletes ${n} child page${n === 1 ? "" : "s"}. History can bring them back.`
-      : "The page goes to History, which can bring it back.";
+      ? t(n === 1 ? "notes.delete_with_children_one" : "notes.delete_with_children_other", { count: n })
+      : t("notes.delete_single");
     if (!(await confirmDelete(text))) {
       return;
     }
@@ -457,7 +449,7 @@ export class Notes {
       await api.undo();
       await this.reopen();
     } catch (err) {
-      this.fail(err.status === 404 ? new Error("Nothing to undo.") : err);
+      this.fail(err.status === 404 ? new Error(t("notes.nothing_to_undo")) : err);
     }
   }
 

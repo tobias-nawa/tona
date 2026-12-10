@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Safe inline document/note Markdown deep-links and deterministic chat citation chips (#639; strict CSP, DOM only).
+import { t } from "./i18n.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const DOC_LINK_RE = /^\/api\/documents\/([A-Za-z0-9_-]{1,64})(?:#page=(\d{1,5}))?$/;
@@ -115,7 +116,7 @@ export function buildDocLinkChip(innerNodes, target, onOpenDocument) {
   if (target.page) {
     btn.dataset.docPage = String(target.page);
   }
-  btn.title = target.page ? `Open document at page ${target.page}` : "Open document";
+  btn.title = target.page ? t("citations.open_doc_page", { page: target.page }) : t("citations.open_doc");
   const label = el("span", "inline-cite-text");
   label.append(...innerNodes);
   btn.append(docIcon(), label);
@@ -128,7 +129,7 @@ export function buildNoteLinkChip(innerNodes, notePath, onOpenNote) {
   const btn = el("button", "note-link-chip");
   btn.type = "button";
   btn.dataset.notePath = notePath;
-  btn.title = `Open note ${notePath}`;
+  btn.title = t("citations.open_note", { path: notePath });
   const label = el("span", "inline-cite-text");
   label.append(...innerNodes);
   btn.append(noteIcon(), label);
@@ -149,12 +150,13 @@ function buildDocCitationChip(c, onOpenDocument) {
   if (page) {
     btn.dataset.docPage = String(page);
   }
-  btn.title = page ? `${title} · p. ${page}` : title;
+  const pageText = page ? t("citations.page_short", { page }) : "";
+  btn.title = page ? `${title} · ${pageText}` : title;
   btn.append(docIcon(), el("span", "cite-title", title));
   if (page) {
     const sep = el("span", "cite-sep", "·");
     sep.setAttribute("aria-hidden", "true");
-    btn.append(sep, el("span", "cite-page", `p. ${page}`));
+    btn.append(sep, el("span", "cite-page", pageText));
   }
   btn.addEventListener("click", () => onOpenDocument?.(c.id, page));
   return btn;
@@ -170,7 +172,7 @@ function buildNoteCitationChip(c, onOpenNote) {
   btn.type = "button";
   btn.dataset.citeKind = "note";
   btn.dataset.notePath = path;
-  btn.title = `Open note ${path}`;
+  btn.title = t("citations.open_note", { path });
   btn.append(noteIcon(), el("span", "cite-title", label));
   btn.addEventListener("click", () => onOpenNote?.(path));
   return btn;
@@ -179,7 +181,7 @@ function buildNoteCitationChip(c, onOpenNote) {
 // renderCitations builds a calm horizontal-wrap strip of clickable document and note chips below an assistant message.
 export function renderCitations(citations, { onOpenDocument, onOpenNote } = {}) {
   const wrap = el("div", "chat-citations");
-  wrap.setAttribute("aria-label", "Citations");
+  wrap.setAttribute("aria-label", t("citations.aria"));
   let count = 0;
   for (const c of citations || []) {
     let chip = null;

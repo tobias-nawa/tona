@@ -1,7 +1,56 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Top-level app dialogs and global keyboard shortcuts.
+// Top-level app dialogs, modal focus trapping, and global keyboard shortcuts.
 const $ = (id) => document.getElementById(id);
+const activeModals = new Set();
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+export function setModalActive(key, active) {
+  if (active) {
+    activeModals.add(key);
+  } else {
+    activeModals.delete(key);
+  }
+  const app = $("app");
+  if (app) {
+    app.inert = activeModals.size > 0;
+  }
+}
+
+export function focusablesIn(container) {
+  if (!container) {
+    return [];
+  }
+  return [...container.querySelectorAll(FOCUSABLE)].filter((el) => {
+    if (el.closest("[hidden]")) {
+      return false;
+    }
+    return el.offsetParent !== null || getComputedStyle(el).position === "fixed";
+  });
+}
+
+export function trapFocusKeydown(ev, container) {
+  if (ev.key !== "Tab") {
+    return;
+  }
+  const items = focusablesIn(container);
+  if (items.length === 0) {
+    ev.preventDefault();
+    return;
+  }
+  const first = items[0];
+  const last = items[items.length - 1];
+  const cur = document.activeElement;
+  if (ev.shiftKey) {
+    if (!container.contains(cur) || cur === first) {
+      ev.preventDefault();
+      last.focus();
+    }
+  } else if (!container.contains(cur) || cur === last) {
+    ev.preventDefault();
+    first.focus();
+  }
+}
 
 export function wireDialogs(deps) {
   const { api, view, list, shell, openSettings, getCurrent, newChat, restoreView } = deps;
@@ -43,7 +92,7 @@ export function wireDialogs(deps) {
 
 export function wireGlobalKeys(view, newChat) {
   document.addEventListener("keydown", (ev) => {
-    if (ev.defaultPrevented || document.querySelector("dialog[open]")) {
+    if (ev.defaultPrevented || document.querySelector("dialog[open]") || activeModals.size > 0) {
       return;
     }
     if (ev.key === "Escape") {

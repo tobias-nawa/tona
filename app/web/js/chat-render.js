@@ -5,6 +5,7 @@ import { assistantActions, userActions } from "./chat-actions.js";
 import { linkTimeMarks } from "./chat-marks.js";
 import { renderCitations } from "./citations.js";
 import { renderSentChips } from "./composer-attach.js";
+import { t } from "./i18n.js";
 import { renderMarkdown } from "./markdown.js";
 import { decorateAutoRanLine, renderWebSources } from "./web-approval.js";
 
@@ -21,7 +22,7 @@ export function el(tag, cls, text) {
   return node;
 }
 
-export function thinkingBlock(text, open = false, label = "Thought") {
+export function thinkingBlock(text, open = false, label = t("chat.thought")) {
   const box = el("details", "thinking");
   box.open = open;
   box.append(el("summary", "", label), el("div", "", text));
@@ -30,22 +31,25 @@ export function thinkingBlock(text, open = false, label = "Thought") {
 
 export function prefillDots() {
   const wrap = el("div", "prefill-dots");
-  wrap.setAttribute("aria-label", "Preparing answer");
+  wrap.setAttribute("aria-label", t("chat.preparing_answer"));
   wrap.append(el("span"), el("span"), el("span"));
   return wrap;
 }
 
 export function noteNameFrom(title, content) {
+  const fallbackName = t("chat.default_note_name");
+  const newChatLabel = t("nav.new_chat");
   const heading = /^#{1,6}\s+(.+?)\s*#*$/m.exec(String(content || ""));
   const paras = String(content || "").split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
-  const fallbackLine = (paras.length > 1 ? paras[paras.length - 1] : paras[0] || "").split("\n")[0] || "Chat note";
-  const raw = heading ? heading[1] : (title && title !== "New chat" ? title : fallbackLine);
+  const fallbackLine = (paras.length > 1 ? paras[paras.length - 1] : paras[0] || "").split("\n")[0] || fallbackName;
+  const isDefaultTitle = !title || title === "New chat" || title === newChatLabel;
+  const raw = heading ? heading[1] : (!isDefaultTitle ? title : fallbackLine);
   const base = raw
     .replace(/[/\\:*?"<>|#`]/g, " ")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 60);
-  return base || "Chat note";
+  return base || fallbackName;
 }
 
 // ranLine renders a quiet summary of a tool call above an assistant answer.
@@ -129,7 +133,7 @@ function appendMessageExtras(li, m, streaming, opts) {
     li.append(renderWebSources(m.sources, opts.onOpenSource));
   }
   if (m.stopped) {
-    li.append(el("span", "cut", "Stopped before the end."));
+    li.append(el("span", "cut", t("chat.stopped_early")));
   }
   const actions = messageActionRow(m, opts);
   if (actions) {
@@ -143,7 +147,7 @@ export function messageNode(m, opts = {}) {
   const streaming = Boolean(opts.streaming);
   const parts = { li, thinking: null, prefill: null, text: messageBody(m, streaming, opts) };
   if (m.reasoning) {
-    const label = opts.thinkLabel || (streaming ? "Thinking..." : "Thought");
+    const label = opts.thinkLabel || t(streaming ? "common.thinking" : "chat.thought");
     parts.thinking = thinkingBlock(m.reasoning, streaming, label);
     li.append(parts.thinking);
   }

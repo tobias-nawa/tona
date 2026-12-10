@@ -1,8 +1,9 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Inline chat card to download a missing model: shows size, licence and rate from the offer data,
-// runs the server's two-step licence-first flow, and lets the user choose Download or Not now (#244).
+// Inline chat card to download a missing model: shows size, license and rate from the offer data,
+// runs the server's two-step license-first flow, and lets the user choose Download or Not now (#244).
 import { modelsApi } from "./api.js";
+import { t } from "./i18n.js";
 
 function el(tag, cls, text) {
   const node = document.createElement(tag);
@@ -17,7 +18,7 @@ function el(tag, cls, text) {
 
 function formatSize(gb) {
   if (!gb || gb <= 0) {
-    return "Unknown";
+    return t("modelcard.size_unknown");
   }
   const rounded = gb >= 10 ? Math.round(gb * 10) / 10 : Math.round(gb * 100) / 100;
   return `${rounded} GB`;
@@ -45,20 +46,20 @@ function safeHttpsURL(raw) {
   }
 }
 
-function renderLicence(dd, licence) {
+function renderLicense(dd, license) {
   dd.replaceChildren();
-  const href = safeHttpsURL(licence.url);
+  const href = safeHttpsURL(license.url);
   if (href) {
-    const a = el("a", "mc-link", licence.name || "Licence");
+    const a = el("a", "mc-link", license.name || t("modelcard.license"));
     a.href = href;
     a.target = "_blank";
     a.rel = "noopener noreferrer";
     dd.append(a);
   } else {
-    dd.append(document.createTextNode(licence.name || "See model licence"));
+    dd.append(document.createTextNode(license.name || t("modelcard.see_license")));
   }
-  if (licence.condition) {
-    dd.append(el("span", "mc-cond", ` · ${licence.condition}`));
+  if (license.condition) {
+    dd.append(el("span", "mc-cond", ` · ${license.condition}`));
   }
 }
 
@@ -72,19 +73,19 @@ function addFact(dl, label, value, mono = false) {
 export function buildModelCard({ model, task = "", onInstalled = () => {} }) {
   const li = el("li", "msg model-card");
   li.setAttribute("role", "region");
-  li.setAttribute("aria-label", `Download ${model.name || model.id}`);
+  li.setAttribute("aria-label", t("modelcard.download_aria", { name: model.name || model.id }));
 
-  const eyebrow = task ? `Needed for ${task}` : "Recommended for this PC";
+  const eyebrow = task ? t("modelcard.needed_for", { task }) : t("modelcard.recommended");
   li.append(el("p", "mc-eyebrow", eyebrow));
   li.append(el("h4", "mc-title", model.name || model.id));
 
   const dl = el("dl", "mc-facts");
-  const sizeDD = addFact(dl, "Size", formatSize(model.size_gb), true);
+  const sizeDD = addFact(dl, t("modelcard.size"), formatSize(model.size_gb), true);
   const rate = formatRate(model);
   if (rate) {
-    addFact(dl, "Rate", rate, true);
+    addFact(dl, t("modelcard.rate"), rate, true);
   }
-  const licDD = addFact(dl, "Licence", "Checking licence…");
+  const licDD = addFact(dl, t("modelcard.license"), t("modelcard.checking_license"));
   li.append(dl);
 
   const status = el("p", "mc-status", "");
@@ -94,10 +95,10 @@ export function buildModelCard({ model, task = "", onInstalled = () => {} }) {
   li.append(status, progress);
 
   const btns = el("div", "mc-btns");
-  const dlBtn = el("button", "send", "Download");
+  const dlBtn = el("button", "send", t("common.download"));
   dlBtn.type = "button";
   dlBtn.disabled = true;
-  const skipBtn = el("button", "ghost", "Not now");
+  const skipBtn = el("button", "ghost", t("modelcard.not_now"));
   skipBtn.type = "button";
   btns.append(dlBtn, skipBtn);
   li.append(btns);
@@ -134,7 +135,7 @@ class CardController {
     this.clearPoll();
     this.r.btns.hidden = true;
     this.r.progress.hidden = true;
-    this.setStatus("Not now. You can download it later.", "muted");
+    this.setStatus(t("modelcard.dismissed"), "muted");
   }
 
   async startPreview() {
@@ -151,14 +152,14 @@ class CardController {
   async startDownload() {
     this.r.dlBtn.disabled = true;
     this.r.skipBtn.disabled = true;
-    this.r.dlBtn.textContent = "Downloading…";
+    this.r.dlBtn.textContent = t("modelcard.downloading");
     this.setStatus("");
     try {
       await modelsApi.install(this.r.model.id);
       this.poll("download");
     } catch (err) {
       this.r.skipBtn.disabled = false;
-      this.r.dlBtn.textContent = "Download";
+      this.r.dlBtn.textContent = t("common.download");
       if (err.code === "licence_first" || err.code === "licence_changed") {
         this.setStatus(err.message, "err");
         this.startPreview();
@@ -183,6 +184,7 @@ class CardController {
     try {
       const { job } = await modelsApi.job();
       if (!job || job.id !== this.r.model.id) {
+        this.showError(t("modelcard.job_lost"));
         return;
       }
       this.applyJob(job, phase);
@@ -196,7 +198,7 @@ class CardController {
       this.r.sizeDD.textContent = formatSize(job.size_gb);
     }
     if (job.licence) {
-      renderLicence(this.r.licDD, job.licence);
+      renderLicense(this.r.licDD, job.licence);
     }
     if (job.line) {
       this.r.progress.textContent = job.line;
@@ -205,21 +207,21 @@ class CardController {
     if (job.state === "running") {
       this.poll(phase);
     } else if (job.state === "needs_confirm") {
-      this.r.dlBtn.textContent = "Download";
+      this.r.dlBtn.textContent = t("common.download");
       this.r.dlBtn.disabled = false;
       this.r.skipBtn.disabled = false;
     } else if (job.state === "ok") {
       this.r.btns.hidden = true;
       this.r.progress.hidden = true;
-      this.setStatus("Installed. Ready to use.", "ok");
+      this.setStatus(t("modelcard.installed"), "ok");
       this.r.onInstalled();
     } else if (job.state === "failed") {
-      this.showError(job.message || "Download failed.");
+      this.showError(job.message || t("modelcard.download_failed"));
     }
   }
 
   showError(msg) {
-    this.r.dlBtn.textContent = "Try again";
+    this.r.dlBtn.textContent = t("common.try_again");
     this.r.dlBtn.disabled = false;
     this.r.skipBtn.disabled = false;
     this.setStatus(msg, "err");

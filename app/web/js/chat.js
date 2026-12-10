@@ -35,7 +35,7 @@ export class ChatView {
     this.switchGen = 0;
     this.lastUserPrompt = "";
     this.lastUserAttachments = [];
-    this.chatTitle = "New chat";
+    this.chatTitle = t("nav.new_chat");
     this.activeChatId = null;
     this.messageCount = 0;
     this.abortedByUser = false;
@@ -252,8 +252,9 @@ export class ChatView {
 
   busy(on) {
     $("stop").hidden = !on;
-    $("send").setAttribute("aria-label", on ? "Queue message" : "Send");
-    $("send").title = on ? "Queue message" : "Send";
+    const sendLabel = t(on ? "chat.queue_message" : "common.send");
+    $("send").setAttribute("aria-label", sendLabel);
+    $("send").title = sendLabel;
     this.cb.onStreaming?.(on);
   }
 
@@ -357,7 +358,11 @@ export class ChatView {
       state.answer.li.remove();
       this.messageCount = Math.max(0, this.messageCount - 1);
     }
-    $("status").textContent = "Answer complete.";
+    const statusEl = $("status");
+    if (statusEl) {
+      statusEl.textContent = "";
+      requestAnimationFrame(() => { statusEl.textContent = t("chat.answer_complete"); });
+    }
     const sendNow = this.sendQueuedNow;
     const manualStop = this.abortedByUser && !sendNow;
     this.controller = null;

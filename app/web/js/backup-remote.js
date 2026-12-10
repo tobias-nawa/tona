@@ -41,9 +41,18 @@ export class BackupRemoteForm {
   wireTargetSeg() {
     const seg = $("backup-target-seg");
     if (!seg) return;
-    for (const btn of seg.querySelectorAll("[data-backup-target]")) {
+    const buttons = [...seg.querySelectorAll("[data-backup-target]")];
+    buttons.forEach((btn, i) => {
       btn.addEventListener("click", () => this.setTargetUI(btn.dataset.backupTarget));
-    }
+      btn.addEventListener("keydown", (ev) => {
+        const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[ev.key];
+        if (!step) return;
+        ev.preventDefault();
+        const next = buttons[(i + step + buttons.length) % buttons.length];
+        this.setTargetUI(next.dataset.backupTarget);
+        next.focus();
+      });
+    });
   }
 
   isRemote() {

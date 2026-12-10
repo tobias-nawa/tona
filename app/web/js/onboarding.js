@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Single-screen first-run onboarding overlay: live language preview, theme toggle, and one Continue CTA.
 import { api } from "./api.js";
+import { setModalActive, trapFocusKeydown } from "./dialogs.js";
 import { getLocale, previewLocale, syncLocaleSelects } from "./i18n.js";
 
 const $ = (id) => document.getElementById(id);
@@ -16,10 +17,18 @@ export function showOnboarding(i18nState, onDone) {
   }
   syncLocaleSelects();
   overlay.hidden = false;
+  setModalActive("onboarding", true);
   if (errEl) {
     errEl.hidden = true;
     errEl.textContent = "";
   }
+
+  const onKeydown = (ev) => {
+    if (!overlay.hidden) {
+      trapFocusKeydown(ev, overlay);
+    }
+  };
+  document.addEventListener("keydown", onKeydown);
 
   const onLangChange = () => {
     previewLocale(langSelect.value).catch((err) => {
@@ -42,6 +51,8 @@ export function showOnboarding(i18nState, onDone) {
     try {
       await api.updateSettings({ locale: getLocale(), onboarded: true });
       overlay.hidden = true;
+      setModalActive("onboarding", false);
+      document.removeEventListener("keydown", onKeydown);
       langSelect?.removeEventListener("change", onLangChange);
       cta?.removeEventListener("click", onContinue);
       syncLocaleSelects();

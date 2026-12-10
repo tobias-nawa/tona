@@ -20,7 +20,36 @@ var (
 	htmlTagRe      = regexp.MustCompile(`(?s)<(/?)([a-zA-Z][a-zA-Z0-9-]*)([^>]*)>`)
 	htmlAttrRe     = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9:-]*)(?:="([^"]*)")?`)
 	pureNumericRe  = regexp.MustCompile(`^[0-9v.,:%+\-·/×\s]+$`)
+	// Catches hardcoded English UI strings assigned to textContent, title, placeholder, aria-label, or el()/node() text args.
+	jsHardTextRe = regexp.MustCompile(`(?:\.(?:textContent|title|placeholder)\s*=\s*|setAttribute\(\s*["']aria-label["']\s*,\s*)(?:"([A-Z][a-z]{2,}[^"]*)"|'([A-Z][a-z]{2,}[^']*)'|` + "`([A-Z][a-z]{2,}[^`]*)`" + `)`)
+	jsHardElRe   = regexp.MustCompile(`\b(?:el|node|buildButton)\(\s*["'](?:button|p|h[1-6]|span|b|dt|dd|option|a|li|summary)["']\s*,\s*["'][^"']*["']\s*,\s*(?:"([A-Za-z][a-z]{2,}[^"]*)"|'([A-Za-z][a-z]{2,}[^']*)')`)
+	jsBritishRe  = regexp.MustCompile(`(?:"[^"\n]*\b[Ll]icence\b[^"\n]*"|'[^'\n]*\b[Ll]icence\b[^'\n]*')`)
 )
+
+// Audited JS UI modules that must import i18n.js and keep user-facing copy in app/locales/*.xlf (#777).
+var auditedI18nJSModules = []string{
+	"js/audio-dictate.js",
+	"js/audio-transcript.js",
+	"js/canvas-calc.js",
+	"js/canvas-clock-fmt.js",
+	"js/canvas-clock.js",
+	"js/chat-render.js",
+	"js/chat.js",
+	"js/citations.js",
+	"js/composer-attach.js",
+	"js/drop-overlay.js",
+	"js/markdown.js",
+	"js/model-card.js",
+	"js/notes-view.js",
+	"js/notes.js",
+	"js/scheduled-approval.js",
+	"js/scheduled-notify.js",
+	"js/scheduled.js",
+	"js/scheduler-card.js",
+	"js/sources.js",
+	"js/stream-buffer.js",
+	"js/web-approval.js",
+}
 
 // Void HTML5 elements never push onto the element stack.
 var voidTags = map[string]bool{
@@ -138,6 +167,39 @@ func TestI18nNoHardcodedLocaleStringsInJS(t *testing.T) {
 	for path, src := range readAllJS(t) {
 		if m := hardLocaleRe.FindString(src); m != "" {
 			t.Errorf("%s uses hardcoded locale/formatter %q; use formatDateTime/formatDate/getLocale from i18n.js", path, m)
+		}
+	}
+}
+
+func firstNonEmpty(groups []string) string {
+	for _, g := range groups {
+		if g != "" {
+			return g
+		}
+	}
+	return ""
+}
+
+func TestI18nAuditedJSModulesHaveNoHardcodedEnglishUI(t *testing.T) {
+	jsFiles := readAllJS(t)
+	for _, path := range auditedI18nJSModules {
+		src, ok := jsFiles[path]
+		if !ok {
+			t.Fatalf("audited module %s not found in embedded web FS", path)
+		}
+		if !strings.Contains(src, `from "./i18n.js"`) {
+			t.Errorf("%s does not import from ./i18n.js", path)
+		}
+		for _, m := range jsHardTextRe.FindAllStringSubmatch(src, -1) {
+			t.Errorf("%s assigns hardcoded English UI text %q; move to app/locales/*.xlf and use t()", path, firstNonEmpty(m[1:]))
+		}
+		for _, m := range jsHardElRe.FindAllStringSubmatch(src, -1) {
+			t.Errorf("%s constructs DOM element with hardcoded English UI text %q; move to app/locales/*.xlf and use t()", path, firstNonEmpty(m[1:]))
+		}
+		for _, m := range jsBritishRe.FindAllString(src, -1) {
+			if !strings.Contains(m, "licence_") {
+				t.Errorf("%s contains British spelling %s; use US English via i18n", path, m)
+			}
 		}
 	}
 }

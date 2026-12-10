@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Pure-DOM Calculator canvas widget renderer (strict CSP: zero innerHTML, zero inline styles, zero eval).
 import { MAX_CALC_EXPRESSION, MAX_CALC_HISTORY, evalCalc, parsePrevAnswer } from "./calc-eval.js";
+import { t } from "./i18n.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -62,20 +63,20 @@ function shouldAppendResult(current) {
 function buildHistorySection(history, onLoadExpr, onInsertResult, onClear) {
   const wrap = node("div", "calc-history-wrap");
   const head = node("div", "calc-history-head");
-  head.append(node("span", "calc-history-label", "History"));
-  const clearBtn = node("button", "textlink calc-clear", "Clear history");
+  head.append(node("span", "calc-history-label", t("canvas.history")));
+  const clearBtn = node("button", "textlink calc-clear", t("calc.clear_history"));
   clearBtn.type = "button";
   clearBtn.addEventListener("click", onClear);
   head.append(clearBtn);
 
   const list = node("ul", "calc-history");
-  list.setAttribute("aria-label", "Calculation history");
+  list.setAttribute("aria-label", t("calc.history_aria"));
   for (let i = history.length - 1; i >= 0; i -= 1) {
     const entry = history[i];
     const li = node("li", "calc-row");
     const exprBtn = node("button", "calc-row-expr");
     exprBtn.type = "button";
-    exprBtn.title = "Reuse formula";
+    exprBtn.title = t("calc.reuse_formula");
     exprBtn.append(node("span", "calc-expr-text", entry.expression));
     if (entry.note) {
       exprBtn.append(node("span", "calc-note", entry.note));
@@ -84,7 +85,7 @@ function buildHistorySection(history, onLoadExpr, onInsertResult, onClear) {
 
     const resBtn = node("button", "calc-row-res", entry.result);
     resBtn.type = "button";
-    resBtn.title = "Insert result";
+    resBtn.title = t("calc.insert_result");
     resBtn.addEventListener("click", () => onInsertResult(entry.result));
 
     li.append(exprBtn, resBtn);
@@ -104,14 +105,14 @@ function createFormDom(initialExpr) {
   input.autocomplete = "off";
   input.spellcheck = false;
   input.maxLength = MAX_CALC_EXPRESSION;
-  input.placeholder = "e.g. 2450 + 19% or sqrt(144) * 3";
-  input.setAttribute("aria-label", "Formula");
+  input.placeholder = t("calc.placeholder");
+  input.setAttribute("aria-label", t("calc.formula_aria"));
   input.value = initialExpr || "";
 
   const submit = node("button", "calc-enter");
   submit.type = "submit";
-  submit.title = "Save to history (Enter)";
-  submit.setAttribute("aria-label", "Evaluate and save");
+  submit.title = t("calc.save_history_title");
+  submit.setAttribute("aria-label", t("calc.evaluate_aria"));
   submit.append(enterIcon());
   inputRow.append(input, submit);
 
@@ -121,15 +122,15 @@ function createFormDom(initialExpr) {
   const eq = node("span", "calc-eq", "=");
   eq.setAttribute("aria-hidden", "true");
   const resultEl = node("output", "calc-result");
-  resultEl.setAttribute("aria-label", "Result");
+  resultEl.setAttribute("aria-label", t("calc.result_aria"));
   resWrap.append(eq, resultEl);
 
   const acts = node("div", "calc-preview-acts");
   const hintEl = node("span", "calc-hint");
   hintEl.hidden = true;
-  const copyBtn = node("button", "calc-copy", "Copy");
+  const copyBtn = node("button", "calc-copy", t("common.copy"));
   copyBtn.type = "button";
-  copyBtn.setAttribute("aria-label", "Copy result");
+  copyBtn.setAttribute("aria-label", t("calc.copy_result_aria"));
   acts.append(hintEl, copyBtn);
 
   preview.append(resWrap, acts);
@@ -176,10 +177,10 @@ function wirePreview(dom, prevAns) {
       return;
     }
     await copyText(state.validResult);
-    dom.copyBtn.textContent = "Copied";
+    dom.copyBtn.textContent = t("common.copied");
     clearTimeout(state.copyTimer);
     state.copyTimer = setTimeout(() => {
-      dom.copyBtn.textContent = "Copy";
+      dom.copyBtn.textContent = t("common.copy");
     }, 1400);
   });
   return { state, update };

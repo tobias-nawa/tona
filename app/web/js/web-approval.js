@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Inline web search and URL fetch approval cards plus citable web source strips (strict CSP, DOM only).
 import { webSearchApi } from "./api.js";
+import { t } from "./i18n.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -32,7 +33,7 @@ function icon(paths) {
 function guardBanner(reason) {
   const box = el("div", "web-guard");
   box.setAttribute("role", "alert");
-  box.append(el("b", "", "Privacy check: review before sending"), el("span", "", reason));
+  box.append(el("b", "", t("web.guard_heading")), el("span", "", reason));
   return box;
 }
 
@@ -54,8 +55,8 @@ function createQueryRow(value, onSync, onEnter) {
   inp.type = "text";
   inp.value = value;
   inp.maxLength = 300;
-  inp.placeholder = "Enter search query";
-  inp.setAttribute("aria-label", "Search query");
+  inp.placeholder = t("web.query_placeholder");
+  inp.setAttribute("aria-label", t("web.query_aria"));
   inp.addEventListener("input", onSync);
   inp.addEventListener("keydown", (ev) => {
     if (ev.key === "Enter") {
@@ -65,8 +66,8 @@ function createQueryRow(value, onSync, onEnter) {
   });
   const rm = el("button", "web-q-rm");
   rm.type = "button";
-  rm.title = "Remove query";
-  rm.setAttribute("aria-label", "Remove query");
+  rm.title = t("web.remove_query");
+  rm.setAttribute("aria-label", t("web.remove_query"));
   rm.append(icon(["M18 6 6 18", "M6 6l12 12"]));
   rm.addEventListener("click", () => {
     row.remove();
@@ -91,7 +92,7 @@ function createQueryList(initialQueries, onSync, onEnter) {
   }
   const addBtn = el("button", "web-add-q");
   addBtn.type = "button";
-  addBtn.append(icon(["M12 5v14", "M5 12h14"]), el("span", "", "Add query"));
+  addBtn.append(icon(["M12 5v14", "M5 12h14"]), el("span", "", t("web.add_query")));
   addBtn.addEventListener("click", () => addRow("", true));
   const values = () => [...list.querySelectorAll(".web-q-input")].map((i) => i.value.trim()).filter(Boolean);
   return { list, addBtn, values };
@@ -100,7 +101,7 @@ function createQueryList(initialQueries, onSync, onEnter) {
 function createSkipControl(autoApprove) {
   if (autoApprove) {
     return {
-      node: el("p", "web-status", "Always skip is on, paused because a query matched your notes or documents."),
+      node: el("p", "web-status", t("web.always_skip_paused")),
       checked: () => false,
     };
   }
@@ -109,8 +110,8 @@ function createSkipControl(autoApprove) {
   inp.type = "checkbox";
   const copy = el("span", "web-skip-copy");
   copy.append(
-    el("b", "", "Always skip this step"),
-    el("span", "", "Still asks when a query matches your notes or documents."),
+    el("b", "", t("web.always_skip_label")),
+    el("span", "", t("web.always_skip_hint")),
   );
   skip.append(inp, copy);
   return { node: skip, checked: () => inp.checked };
@@ -123,24 +124,22 @@ function buildSearchApprovalCard(data, opts) {
   const host = data.host || "html.duckduckgo.com";
   const head = el("div", "web-head");
   const meta = el("p", "web-meta");
-  meta.append("Only the queries below will be sent to ", el("code", "", host), ".");
-  const eyebrow = data.guard_triggered
-    ? data.auto_approve
-      ? "Privacy guard paused automatic search"
-      : "Privacy check"
-    : "Web search approval";
+  meta.append(t("web.meta_before_host"), el("code", "", host), t("web.meta_after_host"));
+  const eyebrow = t(data.guard_triggered
+    ? (data.auto_approve ? "web.eyebrow_guard_paused" : "web.eyebrow_privacy")
+    : "web.eyebrow_search");
   head.append(
     el("p", "web-eyebrow", eyebrow),
-    el("h4", "web-title", "Review search queries before sending"),
+    el("h4", "web-title", t("web.review_queries")),
     meta,
   );
   card.append(head);
   if (data.guard_triggered && data.guard_reason) {
     card.append(guardBanner(data.guard_reason));
   }
-  const submitBtn = el("button", "send", "Search");
+  const submitBtn = el("button", "send", t("nav.search"));
   submitBtn.type = "button";
-  const cancelBtn = el("button", "ghost", "Don't search");
+  const cancelBtn = el("button", "ghost", t("web.dont_search"));
   cancelBtn.type = "button";
   let qList;
   const sync = () => {
@@ -159,16 +158,18 @@ function buildSearchApprovalCard(data, opts) {
     try {
       await webSearchApi.resolve(data.id, { allow, queries, always_skip: alwaysSkip });
       if (allow) {
-        const noun = queries.length === 1 ? "query" : "queries";
-        resolveCard(card, "Search approved", `Sent ${queries.length} ${noun} to ${host}:`, queries);
+        const sentText = t(queries.length === 1 ? "web.sent_queries_one" : "web.sent_queries_other", { count: queries.length, host });
+        resolveCard(card, t("web.search_approved"), sentText, queries);
         if (alwaysSkip) {
           opts.onSettingsChanged?.();
         }
       } else {
-        resolveCard(card, "Search declined", "Nothing was sent.");
+        resolveCard(card, t("web.search_declined"), t("web.nothing_sent"));
       }
       opts.onResolved?.();
     } catch (err) {
+      cancelBtn.disabled = qList.addBtn.disabled = false;
+      sync();
       opts.onError?.(err.message);
     }
   };
@@ -183,8 +184,8 @@ function buildFetchApprovalCard(data, opts) {
   card.dataset.approvalId = data.id;
   const head = el("div", "web-head");
   head.append(
-    el("p", "web-eyebrow", "External link approval"),
-    el("h4", "web-title", `Fetch page from ${data.host || "external host"}?`),
+    el("p", "web-eyebrow", t("web.eyebrow_fetch")),
+    el("h4", "web-title", t("web.fetch_page_from", { host: data.host || t("web.external_host") })),
   );
   card.append(head);
   if (data.guard_triggered && data.guard_reason) {
@@ -194,9 +195,9 @@ function buildFetchApprovalCard(data, opts) {
   if (data.reason) {
     card.append(el("p", "web-reason", data.reason));
   }
-  const cancelBtn = el("button", "ghost", "Don't fetch");
+  const cancelBtn = el("button", "ghost", t("web.dont_fetch"));
   cancelBtn.type = "button";
-  const allowBtn = el("button", "send", "Fetch");
+  const allowBtn = el("button", "send", t("web.fetch_btn"));
   allowBtn.type = "button";
   const actions = el("div", "web-actions");
   actions.append(cancelBtn, allowBtn);
@@ -205,9 +206,12 @@ function buildFetchApprovalCard(data, opts) {
     allowBtn.disabled = cancelBtn.disabled = true;
     try {
       await webSearchApi.resolve(data.id, { allow });
-      resolveCard(card, allow ? "Link approved" : "Fetch declined", allow ? `Fetching ${data.host || data.url}.` : "Nothing was sent.");
+      const title = t(allow ? "web.link_approved" : "web.fetch_declined");
+      const detail = allow ? t("web.fetching_host", { target: data.host || data.url }) : t("web.nothing_sent");
+      resolveCard(card, title, detail);
       opts.onResolved?.();
     } catch (err) {
+      allowBtn.disabled = cancelBtn.disabled = false;
       opts.onError?.(err.message);
     }
   };
@@ -222,13 +226,13 @@ export function buildWebApprovalCard(data, opts = {}) {
 
 // decorateAutoRanLine adds a one-click "Ask before searching" control when a search ran automatically.
 export function decorateAutoRanLine(line, onSettingsChanged, onError) {
-  const btn = el("button", "ran-action", "Ask before searching");
+  const btn = el("button", "ran-action", t("web.ask_before_searching"));
   btn.type = "button";
   btn.addEventListener("click", async () => {
     btn.disabled = true;
     try {
       await webSearchApi.setSettings(false);
-      btn.textContent = "Will ask next time";
+      btn.textContent = t("web.will_ask_next_time");
       onSettingsChanged?.();
     } catch (err) {
       btn.disabled = false;
@@ -241,7 +245,7 @@ export function decorateAutoRanLine(line, onSettingsChanged, onError) {
 // renderWebSources builds a compact citable source strip under an assistant turn.
 export function renderWebSources(sources, onOpenSource) {
   const wrap = el("div", "web-sources");
-  wrap.append(el("span", "web-sources-label", "Sources"));
+  wrap.append(el("span", "web-sources-label", t("nav.sources")));
   const list = el("div", "web-sources-list");
   for (const s of sources) {
     if (s.id && onOpenSource) {
