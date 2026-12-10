@@ -62,15 +62,16 @@ public enum PairingURLError: Error, Equatable, LocalizedError, Sendable {
     case unverifiedSession
 
     public var errorDescription: String? {
+        let lang = L10n.systemDefault()
         switch self {
-        case .emptyInput: return "Enter a server URL or scan a pairing QR code."
-        case .invalidURL: return "The server URL is not valid."
-        case .unsupportedScheme: return "Only http and https server URLs are supported."
-        case .missingHost: return "The server URL must include a host name or IP address."
-        case .invalidToken: return "The pairing token format is not valid."
-        case .missingToken: return "A valid pairing token is required to pair with a host."
-        case .appLocked: return "Unlock tona before reviewing a pairing link."
-        case .unverifiedSession: return "Host session could not be verified. Scan a fresh pairing QR code."
+        case .emptyInput: return L10n.t("error.pairing.emptyInput", language: lang)
+        case .invalidURL: return L10n.t("error.pairing.invalidURL", language: lang)
+        case .unsupportedScheme: return L10n.t("error.pairing.unsupportedScheme", language: lang)
+        case .missingHost: return L10n.t("error.pairing.missingHost", language: lang)
+        case .invalidToken: return L10n.t("error.pairing.invalidToken", language: lang)
+        case .missingToken: return L10n.t("error.pairing.missingToken", language: lang)
+        case .appLocked: return L10n.t("error.pairing.appLocked", language: lang)
+        case .unverifiedSession: return L10n.t("error.pairing.unverifiedSession", language: lang)
         }
     }
 }

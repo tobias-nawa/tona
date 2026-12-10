@@ -21,9 +21,7 @@ public struct OnboardingView: View {
                 heroSection(palette: palette)
                 languagePicker
                 scanQRButton
-                if !appState.bonjour.discoveredServers.isEmpty {
-                    bonjourSection(palette: palette)
-                }
+                bonjourSection(palette: palette)
 
                 if showManualEntry {
                     manualURLCard(palette: palette)
@@ -47,6 +45,8 @@ public struct OnboardingView: View {
             QRScannerView(
                 hint: appState.t("qr.hint"),
                 cancelLabel: appState.t("common.cancel"),
+                deniedMessage: appState.t("qr.permissionDenied"),
+                openSettingsLabel: appState.t("qr.openSettings"),
                 onScanned: { code in
                     showQRScanner = false
                     Task { await appState.pair(rawURL: code) }
@@ -104,6 +104,14 @@ public struct OnboardingView: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(palette.muted)
                 Spacer()
+                if !appState.bonjour.isSearching {
+                    Button(appState.t("onboarding.rescan")) {
+                        appState.bonjour.start()
+                    }
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(palette.accent)
+                    .buttonStyle(.plain)
+                }
             }
             .padding(.top, 24)
 
@@ -111,10 +119,19 @@ public struct OnboardingView: View {
 
             if appState.bonjour.discoveredServers.isEmpty {
                 HStack(spacing: 10) {
-                    ProgressView().scaleEffect(0.8)
-                    Text(appState.t("onboarding.scanning"))
-                        .font(.system(size: 13))
-                        .foregroundStyle(palette.muted)
+                    if appState.bonjour.isSearching {
+                        ProgressView().scaleEffect(0.8)
+                        Text(appState.t("onboarding.scanning"))
+                            .font(.system(size: 13))
+                            .foregroundStyle(palette.muted)
+                    } else {
+                        Image(systemName: "wifi")
+                            .font(.system(size: 13))
+                            .foregroundStyle(palette.muted)
+                        Text(appState.t("onboarding.noServers"))
+                            .font(.system(size: 13))
+                            .foregroundStyle(palette.muted)
+                    }
                 }
                 .padding(.vertical, 14)
             } else {
@@ -227,7 +244,7 @@ public struct OnboardingView: View {
             .frame(minHeight: 38)
             .accessibilityIdentifier("onboarding.tryDemoButton")
 
-            if let repoURL = URL(string: "https://github.com/tobias-nawa/tona") {
+            if let repoURL = URL(string: "https://github.com/tobias-nawa/tona/blob/main/docs/desktop-server.md") {
                 Link(destination: repoURL) {
                     HStack(spacing: 4) {
                         Text(appState.t("onboarding.getServer"))

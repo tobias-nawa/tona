@@ -140,6 +140,7 @@ public final class WorkspaceViewModel: ObservableObject {
     public func uploadScannedDocument(
         filename: String,
         pdfData: Data,
+        mimeType: String = "application/pdf",
         isOnline: Bool,
         isDemoMode: Bool
     ) async -> (document: TonaDocument?, queued: Bool) {
@@ -154,7 +155,7 @@ public final class WorkspaceViewModel: ObservableObject {
         do {
             let outcome = try await syncEngine.queueDocumentUpload(
                 filename: filename,
-                mimeType: "application/pdf",
+                mimeType: mimeType,
                 data: pdfData
             )
             if let doc = outcome.uploadedDocument {

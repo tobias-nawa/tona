@@ -1,0 +1,7 @@
+/* Copyright the Tona contributors. */
+/* SPDX-License-Identifier: MIT */
+
+"NSCameraUsageDescription" = "tona uses the camera to scan pairing QR codes and paper documents into your local server.";
+"NSFaceIDUsageDescription" = "Unlock your local tona workspace with Face ID.";
+"NSLocalNetworkUsageDescription" = "tona discovers and connects to your local tona server on your Wi-Fi network.";
+"NSMicrophoneUsageDescription" = "tona records voice dictation and transcribes it on your local server.";

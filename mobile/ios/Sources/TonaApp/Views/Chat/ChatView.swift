@@ -13,11 +13,17 @@ public struct ChatView: View {
     @EnvironmentObject private var workspaceVM: WorkspaceViewModel
     @Environment(\.colorScheme) private var scheme
 
+    private enum PendingAttachAction {
+        case scanDocument
+        case pickFile
+    }
+
     @State private var draftText = ""
     @State private var showVoiceSheet = false
     @State private var showAttachSheet = false
     @State private var showDocScanner = false
     @State private var showFileImporter = false
+    @State private var pendingAttachAction: PendingAttachAction?
     @FocusState private var composerFocused: Bool
 
     public init(isSplitLayout: Bool) {
@@ -26,37 +32,40 @@ public struct ChatView: View {
 
     public var body: some View {
         let palette = TonaPalette.forScheme(scheme)
-        ZStack(alignment: .leading) {
-            HStack(spacing: 0) {
-                VStack(spacing: 0) {
-                    topBar(palette: palette)
-                    Divider().overlay(palette.lineSubtle)
-                    messageStream(palette: palette)
-                    composerDock(palette: palette)
-                }
-                .background(palette.sheet)
+        GeometryReader { proxy in
+            let showCanvasSidePane = isSplitLayout && proxy.size.width >= 740
+            ZStack(alignment: .leading) {
+                HStack(spacing: 0) {
+                    VStack(spacing: 0) {
+                        topBar(palette: palette)
+                        Divider().overlay(palette.lineSubtle)
+                        messageStream(palette: palette)
+                        composerDock(palette: palette)
+                    }
+                    .background(palette.sheet)
 
-                if isSplitLayout && chatVM.isCanvasOpen {
-                    Divider().overlay(palette.line)
-                    CanvasSheetView(isSidePane: true)
-                        .frame(width: 360)
+                    if showCanvasSidePane && chatVM.isCanvasOpen {
+                        Divider().overlay(palette.line)
+                        CanvasSheetView(isSidePane: true)
+                            .frame(width: 360)
+                    }
+                }
+
+                if !isSplitLayout && chatVM.isDrawerOpen {
+                    ChatsDrawerView()
+                        .transition(.move(edge: .leading).combined(with: .opacity))
+                        .zIndex(20)
                 }
             }
-
-            if !isSplitLayout && chatVM.isDrawerOpen {
-                ChatsDrawerView()
-                    .transition(.move(edge: .leading).combined(with: .opacity))
-                    .zIndex(20)
+            .animation(.easeInOut(duration: 0.16), value: chatVM.isDrawerOpen)
+            .sheet(isPresented: Binding(
+                get: { !showCanvasSidePane && chatVM.isCanvasOpen },
+                set: { chatVM.isCanvasOpen = $0 }
+            )) {
+                CanvasSheetView(isSidePane: false)
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
             }
-        }
-        .animation(.easeInOut(duration: 0.16), value: chatVM.isDrawerOpen)
-        .sheet(isPresented: Binding(
-            get: { !isSplitLayout && chatVM.isCanvasOpen },
-            set: { chatVM.isCanvasOpen = $0 }
-        )) {
-            CanvasSheetView(isSidePane: false)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showVoiceSheet) {
             VoiceDictationSheet { transcript in
@@ -69,19 +78,32 @@ public struct ChatView: View {
             }
             .presentationDetents([.medium])
         }
-        .sheet(isPresented: $showAttachSheet) {
+        .sheet(isPresented: $showAttachSheet, onDismiss: {
+            guard let action = pendingAttachAction else { return }
+            pendingAttachAction = nil
+            switch action {
+            case .scanDocument:
+                showDocScanner = true
+            case .pickFile:
+                showFileImporter = true
+            }
+        }) {
             AttachSheetView(
                 onScanDocument: {
+                    pendingAttachAction = .scanDocument
                     showAttachSheet = false
-                    showDocScanner = true
                 },
                 onPickFile: {
+                    pendingAttachAction = .pickFile
                     showAttachSheet = false
-                    showFileImporter = true
                 },
-                onPhotoSelected: { name in
+                onPhotoLoaded: { filename, data, mimeType in
                     showAttachSheet = false
-                    appState.showToast(appState.t("chat.attachedToast", args: ["name": name]))
+                    uploadAttachment(filename: filename, data: data, mimeType: mimeType, openOnSuccess: false)
+                },
+                onPhotoError: { message in
+                    showAttachSheet = false
+                    appState.showToast(message)
                 }
             )
             .presentationDetents([.height(260)])
@@ -90,44 +112,35 @@ public struct ChatView: View {
             DocumentScannerView(
                 onCompletedPDF: { pdfData in
                     showDocScanner = false
-                    Task {
-                        let outcome = await workspaceVM.uploadScannedDocument(
-                            filename: "scan.pdf",
-                            pdfData: pdfData,
-                            isOnline: appState.isHostReachable,
-                            isDemoMode: appState.isDemoMode
-                        )
-                        if let doc = outcome.document {
-                            appState.showToast(appState.t("docs.savedToast", args: ["folder": doc.folder]))
-                            appState.openDocument(id: doc.id)
-                        } else if outcome.queued {
-                            appState.showToast(appState.t("docs.queuedToast", args: ["name": "scan.pdf"]))
-                        }
-                    }
+                    uploadAttachment(
+                        filename: "scan.pdf",
+                        data: pdfData,
+                        mimeType: "application/pdf",
+                        openOnSuccess: true
+                    )
                 },
                 onCancel: { showDocScanner = false }
             )
         }
         .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.pdf, .image, .plainText]) { result in
-            if case let .success(url) = result,
-               url.startAccessingSecurityScopedResource() {
-                defer { url.stopAccessingSecurityScopedResource() }
-                if let data = try? Data(contentsOf: url) {
-                    let filename = url.lastPathComponent
-                    Task {
-                        let outcome = await workspaceVM.uploadScannedDocument(
-                            filename: filename,
-                            pdfData: data,
-                            isOnline: appState.isHostReachable,
-                            isDemoMode: appState.isDemoMode
-                        )
-                        if let doc = outcome.document {
-                            appState.showToast(appState.t("chat.uploadedToast", args: ["name": doc.origName]))
-                        } else if outcome.queued {
-                            appState.showToast(appState.t("docs.queuedToast", args: ["name": filename]))
-                        }
+            switch result {
+            case let .success(url):
+                let accessed = url.startAccessingSecurityScopedResource()
+                defer {
+                    if accessed {
+                        url.stopAccessingSecurityScopedResource()
                     }
                 }
+                do {
+                    let data = try Data(contentsOf: url)
+                    let filename = url.lastPathComponent
+                    let mimeType = Self.mimeType(for: url)
+                    uploadAttachment(filename: filename, data: data, mimeType: mimeType, openOnSuccess: false)
+                } catch {
+                    appState.showToast(appState.t("chat.fileReadFailed"))
+                }
+            case let .failure(error):
+                appState.showToast(error.localizedDescription)
             }
         }
     }
@@ -334,5 +347,42 @@ public struct ChatView: View {
         draftText = ""
         composerFocused = false
         Task { await chatVM.sendMessage(text, isOnline: true) }
+    }
+
+    private func uploadAttachment(
+        filename: String,
+        data: Data,
+        mimeType: String,
+        openOnSuccess: Bool
+    ) {
+        Task {
+            let outcome = await workspaceVM.uploadScannedDocument(
+                filename: filename,
+                pdfData: data,
+                mimeType: mimeType,
+                isOnline: appState.isHostReachable,
+                isDemoMode: appState.isDemoMode
+            )
+            if let doc = outcome.document {
+                if openOnSuccess {
+                    appState.showToast(appState.t("docs.savedToast", args: ["folder": doc.folder]))
+                    appState.openDocument(id: doc.id)
+                } else {
+                    appState.showToast(appState.t("chat.uploadedToast", args: ["name": doc.origName]))
+                }
+            } else if outcome.queued {
+                appState.showToast(appState.t("docs.queuedToast", args: ["name": filename]))
+            } else {
+                appState.showToast(workspaceVM.errorMessage ?? appState.t("chat.uploadFailedToast"))
+            }
+        }
+    }
+
+    private static func mimeType(for url: URL) -> String {
+        if let utType = UTType(filenameExtension: url.pathExtension),
+           let preferred = utType.preferredMIMEType {
+            return preferred
+        }
+        return "application/octet-stream"
     }
 }

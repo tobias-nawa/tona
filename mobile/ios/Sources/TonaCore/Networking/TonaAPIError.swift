@@ -15,7 +15,14 @@ public struct TonaAPIError: Error, Equatable, LocalizedError, Sendable {
     }
 
     public var errorDescription: String? {
-        message.isEmpty ? "Request failed (\(statusCode))." : message
+        if !message.isEmpty {
+            return message
+        }
+        return L10n.t(
+            "error.api.requestFailed",
+            language: L10n.systemDefault(),
+            args: ["code": String(statusCode)]
+        )
     }
 
     public var isUnauthorized: Bool {
@@ -37,10 +44,15 @@ public struct TonaAPIError: Error, Equatable, LocalizedError, Sendable {
         }
         let fallback = String(data: data, encoding: .utf8)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let localizedFallback = L10n.t(
+            "error.api.httpStatus",
+            language: L10n.systemDefault(),
+            args: ["code": String(statusCode)]
+        )
         return TonaAPIError(
             statusCode: statusCode,
             code: "http_\(statusCode)",
-            message: fallback.isEmpty ? "Server returned HTTP \(statusCode)." : fallback
+            message: fallback.isEmpty ? localizedFallback : fallback
         )
     }
 }

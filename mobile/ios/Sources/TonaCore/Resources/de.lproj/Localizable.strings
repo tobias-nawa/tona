@@ -12,6 +12,8 @@
 "onboarding.scanQR" = "QR-Code scannen";
 "onboarding.discovered" = "Per Bonjour gefunden";
 "onboarding.scanning" = "Suche im lokalen Netzwerk\U2026";
+"onboarding.noServers" = "Noch kein lokaler Host im WLAN gefunden.";
+"onboarding.rescan" = "Erneut suchen";
 "onboarding.enterManual" = "Host-URL manuell eingeben";
 "onboarding.tryDemo" = "Offline-Demo testen";
 "onboarding.getServer" = "Noch keinen Server installiert? tona auf GitHub laden";
@@ -74,6 +76,9 @@
 "chat.transcribedToast" = "Per nativem Audio transkribiert";
 "chat.attachedToast" = "{name} angeh\U00e4ngt";
 "chat.uploadedToast" = "{name} hochgeladen";
+"chat.photoLoadFailed" = "Ausgew\U00e4hltes Foto konnte nicht geladen werden.";
+"chat.fileReadFailed" = "Ausgew\U00e4hlte Datei konnte nicht gelesen werden.";
+"chat.uploadFailedToast" = "Upload fehlgeschlagen. Pr\U00fcfe die Host-Verbindung.";
 
 "canvas.title" = "Canvas";
 "canvas.empty" = "Noch ohne Widgets in diesem Chat. Frage tona nach Diagrammen, Rechnungen, Tabellen.";
@@ -88,6 +93,8 @@
 "voice.caption" = "Natives Audio \U00b7 funktioniert per LAN-HTTP";
 "voice.sample" = "Sonnenberg-Rechnung zusammenfassen, Erinnerung f\U00fcr Freitag anlegen.";
 "voice.insert" = "Einf\U00fcgen";
+"voice.micPermissionDenied" = "Mikrofonzugriff wird f\U00fcr die Spracheingabe ben\U00f6tigt.";
+"voice.recordingFailed" = "Keine Audioaufnahme vorhanden. Bitte erneut versuchen.";
 
 "attach.title" = "Zum Chat hinzuf\U00fcgen";
 "attach.scan" = "Dokument mit Kamera scannen";
@@ -151,6 +158,10 @@
 "settings.switchServer" = "Host wechseln / neu koppeln";
 "settings.security" = "Sicherheit";
 "settings.faceId" = "Face ID erfordern";
+"settings.touchId" = "Touch ID erfordern";
+"settings.passcodeLock" = "Ger\U00e4tecode erfordern";
+"settings.biometricsUnavailable" = "Richte einen Ger\U00e4tecode in den iOS-Einstellungen ein, um die App-Sperre zu aktivieren.";
+"settings.privacyPolicy" = "Datenschutzerkl\U00e4rung";
 "settings.signOut" = "Abmelden & trennen";
 "settings.signedOutToast" = "Abgemeldet";
 "settings.revokeAll" = "Alle Sitzungen widerrufen";
@@ -162,10 +173,15 @@
 "settings.light" = "Hell";
 "settings.dark" = "Dunkel";
 "settings.footer" = "tona Mobil \U00b7 v0.9.0 \U00b7 Offline-First";
+"settings.footerVersion" = "tona Mobil \U00b7 v{version} \U00b7 Offline-First";
 
 "qr.hint" = "Auf den QR-Code in tona Desktop -> Einstellungen -> Mobil richten";
+"qr.permissionDenied" = "Kamerazugriff ist deaktiviert. Aktiviere die Kamera in den iOS-Einstellungen oder gib die Host-URL manuell ein.";
+"qr.openSettings" = "Einstellungen \U00f6ffnen";
 "lock.title" = "tona gesperrt";
 "lock.unlock" = "Mit Face ID entsperren";
+"lock.unlockTouchId" = "Mit Touch ID entsperren";
+"lock.unlockPasscode" = "Mit Code entsperren";
 
 "share.title" = "In tona sichern";
 "share.loading" = "Lade\U2026";
@@ -174,7 +190,28 @@
 "share.uploading" = "Lade hoch\U2026";
 "share.filedStatus" = "Einsortiert in {folder}.";
 "share.queuedStatus" = "F\U00fcr Upload bei LAN/VPN-Verbindung vorgemerkt.";
+"share.filesCount" = "{n} Dateien bereit zum Sichern";
+"share.filedManyStatus" = "{n} Dateien in tona gesichert.";
+"share.queuedManyStatus" = "{n} Dateien f\U00fcr Upload bei LAN/VPN-Verbindung vorgemerkt.";
 "share.noAttachment" = "Kein passendes PDF/Bild gefunden.";
+
+"error.api.requestFailed" = "Anfrage fehlgeschlagen ({code}).";
+"error.api.httpStatus" = "Server meldete HTTP {code}.";
+"error.api.invalidResponse" = "Ung\U00fcltige HTTP-Antwort.";
+"error.api.invalidStream" = "Ung\U00fcltige Stream-Antwort.";
+"error.api.invalidServer" = "Ung\U00fcltige Server-Antwort.";
+"error.api.redirectBlocked" = "HTTP-Weiterleitungen werden zum Schutz der Zugangsdaten blockiert.";
+"error.api.pairingRedirectBlocked" = "HTTP-Weiterleitungen sind bei der Kopplung blockiert.";
+"error.keychain.encodingFailed" = "Sitzung konnte nicht f\U00fcr den Schl\U00fcsselbund kodiert werden.";
+"error.keychain.osStatus" = "Schl\U00fcsselbund-Zugriff fehlgeschlagen ({code}).";
+"error.pairing.emptyInput" = "Gib eine Server-URL ein oder scanne einen Kopplungs-QR-Code.";
+"error.pairing.invalidURL" = "Die Server-URL ist ung\U00fcltig.";
+"error.pairing.unsupportedScheme" = "Nur http- und https-Server-URLs werden unterst\U00fctzt.";
+"error.pairing.missingHost" = "Die Server-URL muss einen Hostnamen oder eine IP-Adresse enthalten.";
+"error.pairing.invalidToken" = "Das Format des Kopplungs-Tokens ist ung\U00fcltig.";
+"error.pairing.missingToken" = "F\U00fcr die Kopplung wird ein g\U00fcltiger Kopplungs-Token ben\U00f6tigt.";
+"error.pairing.appLocked" = "Entsperre tona, bevor du einen Kopplungslink pr\U00fcfst.";
+"error.pairing.unverifiedSession" = "Host-Sitzung konnte nicht gepr\U00fcft werden. Scanne einen neuen Kopplungs-QR-Code.";
 
 "common.cancel" = "Abbrechen";
 "common.send" = "Senden";

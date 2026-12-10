@@ -2,7 +2,7 @@
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
 # Archive and optionally upload the iOS/iPadOS companion app (TonaApp + TonaShareExtension) to Apple TestFlight / App
-# Store Connect from macOS. Requires Xcode 15.4+ and xcodegen.
+# Store Connect from macOS. Requires Xcode 26+ (iOS 26 SDK) and xcodegen.
 #
 #   DEVELOPMENT_TEAM=<TEAM_ID> scripts/ios-testflight.sh [--archive-only] [--team <TEAM_ID>]
 #       [--out-dir <DIR>] [--export-options <PLIST>]
@@ -99,6 +99,18 @@ command -v xcodebuild >/dev/null 2>&1 || die "xcodebuild not found (install Xcod
 [ -f "$export_template" ] || die "export options template not found: $export_template"
 [ -f "$ios_dir/project.yml" ] || die "XcodeGen spec not found: $ios_dir/project.yml"
 
+min_xcode_major=26
+xcode_version=$(xcodebuild -version 2>/dev/null | awk 'NR==1 && $1=="Xcode" {print $2}')
+xcode_major=${xcode_version%%.*}
+if [ -n "$xcode_major" ] && [ "$xcode_major" -lt "$min_xcode_major" ] 2>/dev/null; then
+    if [ "$archive_only" -eq 1 ] || [ "$unsigned" -eq 1 ]; then
+        printf 'ios-testflight: warning: Xcode %s detected; App Store Connect requires Xcode %s+ (iOS %s SDK, effective April 28, 2026)\n' \
+            "$xcode_version" "$min_xcode_major" "$min_xcode_major" >&2
+    else
+        die "App Store Connect uploads require Xcode ${min_xcode_major}+ (iOS ${min_xcode_major} SDK, effective April 28, 2026); found Xcode ${xcode_version}"
+    fi
+fi
+
 auth_args=()
 sign_args=()
 if [ "$unsigned" -eq 1 ]; then
@@ -145,10 +157,19 @@ xcodebuild archive \
     -archivePath "$archive_path" \
     "${sign_args[@]}"
 
-app_plist="$archive_path/Products/Applications/TonaApp.app/Info.plist"
+app_bundle="$archive_path/Products/Applications/TonaApp.app"
+app_plist="$app_bundle/Info.plist"
 [ -f "$app_plist" ] || die "archived app Info.plist not found: $app_plist"
+[ -f "$app_bundle/PrivacyInfo.xcprivacy" ] || die "archived app PrivacyInfo.xcprivacy not found in $app_bundle"
 export_exempt=$(/usr/libexec/PlistBuddy -c "Print :ITSAppUsesNonExemptEncryption" "$app_plist" 2>/dev/null || true)
 [ "$export_exempt" = "false" ] || die "expected ITSAppUsesNonExemptEncryption=false in archived app Info.plist (got: ${export_exempt:-unset})"
+
+share_bundle="$app_bundle/PlugIns/TonaShareExtension.appex"
+share_plist="$share_bundle/Info.plist"
+[ -f "$share_plist" ] || die "archived Share Extension Info.plist not found: $share_plist"
+[ -f "$share_bundle/PrivacyInfo.xcprivacy" ] || die "archived Share Extension PrivacyInfo.xcprivacy not found in $share_bundle"
+share_exempt=$(/usr/libexec/PlistBuddy -c "Print :ITSAppUsesNonExemptEncryption" "$share_plist" 2>/dev/null || true)
+[ "$share_exempt" = "false" ] || die "expected ITSAppUsesNonExemptEncryption=false in Share Extension Info.plist (got: ${share_exempt:-unset})"
 
 if [ "$archive_only" -eq 1 ]; then
     printf 'ios-testflight: archive ready at %s (--archive-only; skipping upload)\n' "$archive_path"

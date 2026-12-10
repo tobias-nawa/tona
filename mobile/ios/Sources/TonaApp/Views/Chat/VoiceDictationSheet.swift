@@ -39,7 +39,7 @@ public struct VoiceDictationSheet: View {
             }
             .foregroundStyle(palette.muted)
 
-            if let error = errorMessage ?? recorder.errorMessage {
+            if let error = activeErrorMessage {
                 Text(error)
                     .font(.system(size: 12.5))
                     .foregroundStyle(palette.danger)
@@ -59,7 +59,7 @@ public struct VoiceDictationSheet: View {
                 }
                 .buttonStyle(TonaPrimaryButtonStyle())
                 .frame(maxWidth: .infinity)
-                .disabled(isTranscribing)
+                .disabled(!recorder.isRecording || isTranscribing)
             }
         }
         .padding(20)
@@ -95,10 +95,23 @@ public struct VoiceDictationSheet: View {
         .clipShape(RoundedRectangle(cornerRadius: TonaRadius.md, style: .continuous))
     }
 
+    private var activeErrorMessage: String? {
+        if let errorMessage {
+            return errorMessage
+        }
+        if recorder.permissionDenied {
+            return appState.t("voice.micPermissionDenied")
+        }
+        return recorder.errorMessage
+    }
+
     private func finishAndTranscribe() {
+        guard let wavData = recorder.stopAndReadWAV(), !wavData.isEmpty else {
+            errorMessage = appState.t("voice.recordingFailed")
+            return
+        }
         isTranscribing = true
         errorMessage = nil
-        let wavData = recorder.stopAndReadWAV() ?? Data(repeating: 0, count: 64)
         Task {
             do {
                 let text = try await chatVM.transcribeWAV(wavData, language: appState.language)

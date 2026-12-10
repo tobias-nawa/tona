@@ -45,6 +45,9 @@ GERMAN_OK_PATHS = (
     "tools/coactivation_drive.py",
     "mobile/android/app/src/main/res/values-de/",
     "mobile/android/fastlane/metadata/android/de-DE/",
+    "mobile/ios/Sources/TonaApp/Resources/de.lproj/",
+    "mobile/ios/Sources/TonaCore/Resources/de.lproj/",
+    "mobile/store/app-store-listing.md",
 )
 # This file holds the patterns it searches for.
 SELF_FILES = {"tools/gates/english.py"}

@@ -176,17 +176,17 @@ public struct RootShellView: View {
 
     @ViewBuilder
     private func topStatusBanners(topPadding: CGFloat) -> some View {
-        if OfflineStatusBanner.shouldDisplay(snapshot: appState.syncSnapshot) {
-            OfflineStatusBanner(snapshot: appState.syncSnapshot) {
-                Task { await appState.syncNow() }
-            }
-            .padding(.top, topPadding)
-        } else if appState.isDemoMode {
+        if appState.isDemoMode && !appState.isManualOffline {
             DemoModeBanner(
                 message: appState.t("demo.banner"),
                 actionTitle: appState.t("demo.connectServer"),
                 onConnect: { appState.showOnboarding = true }
             )
+        } else if OfflineStatusBanner.shouldDisplay(snapshot: appState.syncSnapshot) {
+            OfflineStatusBanner(snapshot: appState.syncSnapshot) {
+                Task { await appState.syncNow() }
+            }
+            .padding(.top, topPadding)
         }
 
         if !appState.isDemoMode && !appState.isUITesting && appState.compatibilityStatus != .compatible {
@@ -221,7 +221,7 @@ public struct RootShellView: View {
             Text(appState.t("lock.title"))
                 .font(.system(size: 20, weight: .semibold))
                 .foregroundStyle(palette.ink)
-            Button(appState.t("lock.unlock")) {
+            Button(appState.biometricUnlockLabel) {
                 Task {
                     await appState.unlockBiometrics()
                 }

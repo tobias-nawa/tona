@@ -9,6 +9,7 @@ public final class AudioRecorderService: NSObject, ObservableObject {
     @Published public private(set) var isRecording: Bool = false
     @Published public private(set) var elapsedSeconds: Int = 0
     @Published public private(set) var normalizedLevel: Double = 0.2
+    @Published public private(set) var permissionDenied: Bool = false
     @Published public private(set) var errorMessage: String?
 
     private var recorder: AVAudioRecorder?
@@ -17,9 +18,11 @@ public final class AudioRecorderService: NSObject, ObservableObject {
     private var meterTicks: Int = 0
 
     public func startRecording() async -> Bool {
+        permissionDenied = false
+        errorMessage = nil
         let granted = await requestPermission()
         guard granted else {
-            errorMessage = "Microphone permission is required for voice dictation."
+            permissionDenied = true
             return false
         }
         do {
@@ -39,7 +42,10 @@ public final class AudioRecorderService: NSObject, ObservableObject {
             ]
             let newRecorder = try AVAudioRecorder(url: tempURL, settings: settings)
             newRecorder.isMeteringEnabled = true
-            newRecorder.record()
+            guard newRecorder.record() else {
+                deactivateAudioSession()
+                return false
+            }
 
             recorder = newRecorder
             recordingURL = tempURL
@@ -49,6 +55,7 @@ public final class AudioRecorderService: NSObject, ObservableObject {
             startMeterTimer()
             return true
         } catch {
+            deactivateAudioSession()
             errorMessage = error.localizedDescription
             return false
         }
@@ -60,6 +67,7 @@ public final class AudioRecorderService: NSObject, ObservableObject {
         recorder?.stop()
         recorder = nil
         isRecording = false
+        deactivateAudioSession()
 
         guard let url = recordingURL else { return nil }
         recordingURL = nil
@@ -69,6 +77,10 @@ public final class AudioRecorderService: NSObject, ObservableObject {
 
     public func cancel() {
         _ = stopAndReadWAV()
+    }
+
+    private func deactivateAudioSession() {
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
     private func startMeterTimer() {
