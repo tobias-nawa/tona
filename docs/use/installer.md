@@ -176,7 +176,7 @@ settings to `work/tona.conf` (checkout) or `~/.config/tona/tona.conf` (release).
 
 Installer unit tests run without a GPU, network, or model files; see [testing.md](../contribute/testing.md).
 
-## Licence and gated models
+## License and gated models
 
 The page "Ready to set up" names the license of every model it downloads, with the link to its text, in the same
 page as the size and Enter. A license with a condition (Qwen Community, Gemma, Llama, NVIDIA Open Model, CC-BY-NC) adds

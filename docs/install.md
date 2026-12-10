@@ -43,7 +43,7 @@ curl -fsSL https://github.com/tobias-nawa/tona/releases/latest/download/install.
 
 Prefer a direct binary download without a script? Download `linux-x86_64-tona` from [GitHub Releases](https://github.com/tobias-nawa/tona/releases/latest) (it links neither ROCm nor CUDA and auto-detects AMD or NVIDIA during setup), run `chmod +x linux-x86_64-tona && ./linux-x86_64-tona`, then delete the downloaded file afterward.
 
-The guided setup has four pre-filled steps (Tasks & Languages, Models, Options, Review), so Enter alone gives a working setup. Nothing large downloads unasked.
+The guided setup has two pre-filled steps (Languages & Coding and Recommended, with optional Options via `o`), so pressing Enter twice gives a working setup. Nothing large downloads unasked.
 Details: [installer.md](use/installer.md).
 
 #### Linux, AMD
@@ -218,7 +218,7 @@ Backend rules: [engine/backends/cuda/AGENTS.md](../engine/backends/cuda/AGENTS.m
 
 ```sh
 cmake -S engine -B work/build/cuda -G Ninja -DTONA_BACKEND_CUDA=ON -DTONA_CUDA_ARCHS=120 -DCMAKE_BUILD_TYPE=Release
-ninja -C work/build/cuda tona-check tona-server tona-bolt-bench
+ninja -C work/build/cuda tona-check tona-server tona-cuda-bench
 ctest --test-dir work/build/cuda -L unit --output-on-failure
 ```
 
@@ -370,8 +370,7 @@ Voice dictation in mobile browsers requires HTTPS. Two options provide TLS clean
   tona app --server-only --lan --tls-cert cert.pem --tls-key key.pem
   ```
 
-You can also generate a single-use 5-minute pairing QR code or sign out all devices at once under **Settings -> Connect
-phone & Devices**. Use `--host 192.168.1.50` to bind one specific interface address instead of `0.0.0.0`.
+You can also generate a single-use 5-minute pairing QR code or sign out all devices at once under **Settings -> Devices**. Use `--host 192.168.1.50` to bind one specific interface address instead of `0.0.0.0`.
 
 ### Common errors
 
@@ -390,5 +389,5 @@ phone & Devices**. Use `--host 192.168.1.50` to bind one specific interface addr
 | `tona setup` exits 3 | no backend for this hardware |
 | `tona setup` exits 4 | not enough free space; free it and run again, the download resumes |
 | `tona setup` exits 5 | a download failed; run again |
-| gated model answers 401 or 403 | accept the terms on the model page, set `HF_TOKEN`, start again ([installer.md](use/installer.md#licence-and-gated-models)) |
+| gated model answers 401 or 403 | accept the terms on the model page, set `HF_TOKEN`, start again ([installer.md](use/installer.md#license-and-gated-models)) |
 | `signature check failed` | do not install; [update.md](use/update.md#when-something-fails) |

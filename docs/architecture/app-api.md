@@ -45,6 +45,17 @@ All routes below require a valid session cookie and `X-Tona-App: 1`. JSON reques
 
 Additional workspace and runtime routes: `/api/search`, `/api/sources/*`, `/api/media/{id}`, `/api/scheduled/*`, `/api/batch-jobs/*`, `/api/audio/transcriptions`, `/api/web-search/*`, `/api/engine*`, `/api/status`, `/api/models*`, `/api/agent/*`, `/api/update-status`, and `/api/licenses`.
 
+### Engine session isolation headers (`tona-server`)
+
+When `tona-app` or external clients call `tona-server` (`/v1/chat/completions` or `/v1/messages`), two optional headers scope Lookback v2 compaction state and session summaries so concurrent chats, workspace tools, and subagents never mix state:
+
+| Header | Fallback | Behavior |
+|---|---|---|
+| `X-Tona-Session` | `x-claude-code-session-id`, or OpenAI body `prompt_cache_key` | Scopes Lookback v2 session state, summaries, and ledger entries to that session ID (`tona-app` sends a distinct `X-Tona-Session` per chat, note chat, todo query, document action, and background job). |
+| `X-Tona-Agent` | `x-claude-code-agent-id` | Partitions Lookback state per agent or subagent within a session (`<session>:agent=<agent>`, or `agent=<agent>` when sent alone). |
+
+`tona-server` pairs the session key with a non-reversible SHA-256 tenant hash derived from the request auth credential (`x-api-key` or `Authorization: Bearer`) and caller user ID (`user` on OpenAI requests, `metadata.user_id` on Anthropic requests).
+
 ### Offline sync contract (`/api/sync` and `/api/sync/push`)
 
 - **`GET /api/sync?since=<int64>`:** returns `{"cursor", "server_time", "todos", "notes", "documents", "chats"}`. Passing `since=0` (or omitting `since`) returns the full shared snapshot; passing a positive cursor returns deltas with `sync_rev > since`, including todo soft-delete tombstones and note deletion flags. Local-scoped (`scope=local`) items are excluded.

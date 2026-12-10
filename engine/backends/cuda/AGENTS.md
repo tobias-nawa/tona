@@ -13,7 +13,7 @@ NVIDIA GPUs through CUDA (`sm_80;sm_86;sm_89;sm_120`: Ampere, Ada, Blackwell; Li
 
 ```sh
 cmake -S engine -B work/build/cuda -G Ninja -DTONA_BACKEND_CUDA=ON -DTONA_CUDA_ARCHS=120 -DCMAKE_BUILD_TYPE=Release
-ninja -C work/build/cuda tona-check tona-server tona-bolt-bench
+ninja -C work/build/cuda tona-check tona-server tona-cuda-bench
 ```
 
 - Off by default (`-DTONA_BACKEND_CUDA=OFF`); `TONA_CUDA_ARCHS` defaults to `"80;89;120"` (releases add `86`).
