@@ -36,11 +36,14 @@ name: tests
 #                                                      py = a Python test or gate can read the change
 #   e2e-cpu              shared installer py           builds tona and the installer, installs and chats on the cpu
 #                                                      backend; no GPU backend is built
-#   ubuntu-no-gpu        shared hip installer py       `just lint` and `just test`: gates, installer, Python tests
-#   coverage             shared hip cuda installer py  gcov build of the host code and the 80 % check on the changed
-#                                                      lines, which only a pull request can run (cuda/plan.h counts,
-#                                                      hip is excluded from the report but built with the same flags)
-#   ui-app               app                           app/ only
+#   ubuntu-no-gpu        shared hip installer          `just lint` and `just test`: gates, installer, Python tests
+#   coverage             shared hip cuda installer     gcov build of the host code, Python coverage, and the 80% check
+#                                                      on changed lines (cuda/plan.h counts; hip is excluded from the
+#                                                      report but built with the same flags)
+#   coverage-py          py (when coverage is skipped) Python-only coverage and 80% changed-lines gate (~30 s) without
+#                                                      compiling the C++ engine
+#   ui-app               app                           app/ only (Go unit/race/cross-compile tests for app/ and
+#                                                      app/parse/, plus headless browser UI tests)
 #   engine-sanitizers    parsers                       the update parsers take untrusted input; the rest after merge
 #   engine-openssl4      installer                     only the updater, client and installer touch OpenSSL
 #   hardening            (main only)                   release flags of the whole engine; a flag break shows on main
@@ -52,6 +55,7 @@ name: tests
 #   engine-windows-cuda  cuda windows                  the only job that builds the CUDA backend
 #   release-build-windows cuda installer windows       the Windows release build (scripts/release-build-windows.sh): the
 #                                                      CUDA backend, tona-server and `tona`; no host tests
+# Mobile companion apps (`mobile/*`) run in `.github/workflows/mobile.yml` and skip the engine jobs here.
 # No job compiles HIP device code (no ROCm on the runners): `hip` means the host tests and tools of the HIP backend.
 
 on:
@@ -88,6 +92,7 @@ jobs:
       py: ${{ steps.areas.outputs.py }}
       ci: ${{ steps.areas.outputs.ci }}
       app: ${{ steps.areas.outputs.app }}
+      mobile: ${{ steps.areas.outputs.mobile }}
       windows: ${{ steps.areas.outputs.windows }}
       macos: ${{ steps.areas.outputs.macos }}
     steps:
@@ -123,7 +128,7 @@ jobs:
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
       CCACHE_DIR: /opt/ccache
       CCACHE_COMPILERCHECK: content # the pinned image gets new packages of the day: key on the compiler binary, not its mtime
-      CCACHE_MAXSIZE: 500M
+      CCACHE_MAXSIZE: 2G
     steps:
       - name: Packages
         run: dnf install -y --setopt=install_weak_deps=False ccache tar zstd gcc-c++ cmake ninja-build git openssl-devel shadow-utils util-linux procps-ng
@@ -175,7 +180,7 @@ jobs:
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
       CCACHE_DIR: /opt/ccache
       CCACHE_COMPILERCHECK: content # the pinned image gets new packages of the day: key on the compiler binary, not its mtime
-      CCACHE_MAXSIZE: 500M
+      CCACHE_MAXSIZE: 2G
     steps:
       - name: Packages
         run: dnf install -y --setopt=install_weak_deps=False ccache tar zstd gcc-c++ cmake ninja-build git openssl-devel libasan libubsan shadow-utils util-linux procps-ng
@@ -230,7 +235,7 @@ jobs:
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
       CCACHE_DIR: /opt/ccache
       CCACHE_COMPILERCHECK: content # the pinned image gets new packages of the day: key on the compiler binary, not its mtime
-      CCACHE_MAXSIZE: 500M
+      CCACHE_MAXSIZE: 2G
     steps:
       - name: Packages
         run: dnf install -y --setopt=install_weak_deps=False ccache tar zstd gcc-c++ make cmake ninja-build git perl-core perl-FindBin perl-IPC-Cmd perl-File-Compare perl-File-Copy perl-Time-Piece curl shadow-utils util-linux procps-ng
@@ -326,7 +331,7 @@ jobs:
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
       CCACHE_DIR: /opt/ccache
       CCACHE_COMPILERCHECK: content # the pinned image gets new packages of the day: key on the compiler binary, not its mtime
-      CCACHE_MAXSIZE: 500M
+      CCACHE_MAXSIZE: 2G
     steps:
       - name: Packages
         run: dnf install -y --setopt=install_weak_deps=False ccache tar zstd gcc-c++ cmake ninja-build git openssl-devel binutils python3
@@ -379,7 +384,7 @@ jobs:
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
       CCACHE_DIR: /opt/ccache
       CCACHE_COMPILERCHECK: content # the pinned image gets new packages of the day: key on the compiler binary, not its mtime
-      CCACHE_MAXSIZE: 500M
+      CCACHE_MAXSIZE: 2G
     steps:
       - name: Packages
         run: dnf install -y --setopt=install_weak_deps=False ccache tar zstd gcc-c++ cmake ninja-build git openssl-devel python3
@@ -430,18 +435,41 @@ jobs:
     env:
       CC: gcc-14
       CXX: g++-14
+      # ccache through CMake's launcher variables (see "Compiler cache" in the header)
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      CCACHE_DIR: /home/runner/.cache/ccache
+      CCACHE_COMPILERCHECK: content
+      CCACHE_MAXSIZE: 2G
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Packages
-        run: sudo apt-get install -y --no-install-recommends g++-14 gcc-14 cmake ninja-build libssl-dev pkg-config
+        run: sudo apt-get install -y --no-install-recommends g++-14 gcc-14 cmake ninja-build libssl-dev pkg-config ccache
+      - name: Restore ccache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /home/runner/.cache/ccache
+          key: ccache-e2e-cpu-${{ github.sha }}
+          restore-keys: ccache-e2e-cpu-
+      - name: Reset ccache statistics
+        run: ccache --zero-stats
       - name: End to end
         run: python3 -I tools/e2e_cpu.py --work build/e2e
+      - name: ccache statistics
+        if: ${{ !cancelled() }}
+        run: ccache --show-stats
+      - name: Save ccache
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /home/runner/.cache/ccache
+          key: ccache-e2e-cpu-${{ github.sha }}
 
   ubuntu-no-gpu:
     needs: changes
-    if: (needs.changes.outputs.shared == 'true' || needs.changes.outputs.hip == 'true' || needs.changes.outputs.installer == 'true' || needs.changes.outputs.py == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
+    if: (needs.changes.outputs.shared == 'true' || needs.changes.outputs.hip == 'true' || needs.changes.outputs.installer == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
     # What a contributor on Ubuntu without an AMD GPU does (docs/contribute/development.md): setup.sh --no-gpu, the gates with
     # clang-tidy, the CPU unit tests, the Python tests. The other jobs run on Fedora only; four defects
     # showed only on a fresh Ubuntu: GCC 13 without znver5, ninja before 1.12 in build-fresh.sh, `just` before 1.40,
@@ -463,7 +491,7 @@ jobs:
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
       CCACHE_DIR: /home/runner/.cache/ccache
       CCACHE_COMPILERCHECK: content
-      CCACHE_MAXSIZE: 500M
+      CCACHE_MAXSIZE: 2G
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -489,6 +517,17 @@ jobs:
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache
           df -h /
+      - name: Cache pre-commit environments
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
+      - name: Cache pip wheels
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: pip-ubuntu-no-gpu-${{ hashFiles('toolchain/rocm-10.1.lock', 'tools/gates/requirements.txt', 'tools/tests/requirements.txt') }}
+          restore-keys: pip-ubuntu-no-gpu-
       - name: Toolchain and gate tools (no GPU)
         run: scripts/setup.sh --no-gpu
       - name: Gates with clang-tidy
@@ -507,7 +546,7 @@ jobs:
 
   coverage:
     needs: changes
-    if: (needs.changes.outputs.shared == 'true' || needs.changes.outputs.hip == 'true' || needs.changes.outputs.cuda == 'true' || needs.changes.outputs.installer == 'true' || needs.changes.outputs.py == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
+    if: (needs.changes.outputs.shared == 'true' || needs.changes.outputs.hip == 'true' || needs.changes.outputs.cuda == 'true' || needs.changes.outputs.installer == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
     name: coverage
     permissions:
       contents: read
@@ -519,7 +558,7 @@ jobs:
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
       CCACHE_DIR: /opt/ccache
       CCACHE_COMPILERCHECK: content # the pinned image gets new packages of the day: key on the compiler binary, not its mtime
-      CCACHE_MAXSIZE: 500M
+      CCACHE_MAXSIZE: 2G
     steps:
       - name: Packages
         run: dnf install -y --setopt=install_weak_deps=False ccache tar zstd gcc-c++ cmake ninja-build git openssl-devel python3 python3-pip shadow-utils util-linux procps-ng jq
@@ -582,6 +621,56 @@ jobs:
         with:
           path: /opt/ccache
           key: ccache-coverage-${{ github.sha }}
+
+  coverage-py:
+    needs: changes
+    if: needs.changes.outputs.py == 'true' && needs.changes.outputs.shared != 'true' && needs.changes.outputs.hip != 'true' && needs.changes.outputs.cuda != 'true' && needs.changes.outputs.installer != 'true' && needs.changes.outputs.ci != 'true' && !github.event.pull_request.draft
+    # Python-only coverage gate for pull requests that skip the C++ coverage build (tools/, app/, bench/).
+    # Runs the Python total-floor and 80% changed-lines gates without compiling the C++ engine.
+    name: coverage-py
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the changed lines of a pull request need its base commit
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Cache pip wheels
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: pip-coverage-py-${{ hashFiles('tools/tests/requirements.txt') }}
+          restore-keys: pip-coverage-py-
+      - name: Tools (pinned with hashes)
+        run: |
+          python3 -m venv work/venv-test
+          work/venv-test/bin/pip install --require-hashes -r tools/tests/requirements.txt
+      - name: Python coverage and gates
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          base=()
+          if [ "$EVENT" = pull_request ]; then
+            PR_BASE=$(git show "refs/remotes/origin/${BASE_REF}:scripts/pr-base.sh" | bash -s -- "$EVENT" "$BASE_REF")
+          else
+            PR_BASE=""
+          fi
+          if [ -n "$PR_BASE" ]; then base=(--base "$PR_BASE"); fi
+          PATH="$PWD/work/venv-test/bin:$PATH" work/venv-test/bin/python tools/gates/coverage_gate.py run --python-only --summary "$GITHUB_STEP_SUMMARY" "${base[@]}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: coverage-py
+          path: |
+            work/build/coverage/python.xml
+            work/build/coverage/python/
+          if-no-files-found: warn
 
   engine-macos:
     needs: changes
@@ -1023,6 +1112,22 @@ jobs:
         run: |
           python3 -m venv work/venv-ui
           work/venv-ui/bin/pip install --require-hashes -r app/uitest/requirements.txt
+      - name: Go unit tests and cross-compile (tona-app)
+        run: |
+          scripts/go.sh -C app test -race -count=1 ./...
+          for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
+            GOOS=${t%/*} GOARCH=${t#*/} CGO_ENABLED=0 scripts/go.sh -C app build -trimpath -o /dev/null ./cmd/tona-app ./cmd/tona-agent
+          done
+      - name: Go unit tests and cross-compile (tona-parse)
+        run: |
+          eval "$(scripts/pdfium.sh env)"
+          lib=$(scripts/pdfium.sh)/lib
+          export LD_LIBRARY_PATH="$lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          scripts/go.sh -C app/parse vet ./...
+          scripts/go.sh -C app/parse test -race -count=1 ./...
+          for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
+            GOOS=${t%/*} GOARCH=${t#*/} CGO_ENABLED=0 scripts/go.sh -C app/parse build -trimpath -o /dev/null ./cmd/tona-parse
+          done
       - name: Fixture program (pinned Go)
         run: scripts/go.sh -C app build -o ../work/uifixture ./cmd/uifixture
       - name: Browser (pinned file, SHA-256 checked)
@@ -1150,7 +1255,7 @@ jobs:
     # The one check the ruleset requires for this workflow: skipped jobs count as fine, failed or cancelled ones do not.
     name: tests-ok
     if: always()
-    needs: [changes, engine-cpu-tests, engine-sanitizers, engine-openssl4, clang-tidy, hardening, mini-tokens, e2e-cpu, ubuntu-no-gpu, coverage, engine-macos, engine-windows, engine-windows-cuda, ui-app, release-build-windows]
+    needs: [changes, engine-cpu-tests, engine-sanitizers, engine-openssl4, clang-tidy, hardening, mini-tokens, e2e-cpu, ubuntu-no-gpu, coverage, coverage-py, engine-macos, engine-windows, engine-windows-cuda, ui-app, release-build-windows]
     runs-on: ubuntu-24.04
     permissions: {}
     steps:

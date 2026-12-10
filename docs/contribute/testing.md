@@ -9,7 +9,7 @@ Golden checks, kernels and speed proofs: [verification.md](verification.md).
 | C++ unit tests (ctest label `unit`) | a compiler | `engine-cpu-tests`, `ubuntu-no-gpu`, `engine-macos`, `engine-windows`, `engine-windows-cuda`, `engine-openssl4` | `just test` |
 | mini-model token check (`tona-ref`, `cpu` backend) | a compiler | `mini-tokens`, `e2e-cpu` | `just test` |
 | C++ unit tests with ASan and UBSan | nothing | `engine-sanitizers` | `just sanitize` |
-| Python tests of gates and tools (`tools/tests`) | pinned tools | `coverage` | `just test` |
+| Python tests of gates and tools (`tools/tests`) | pinned tools | `coverage`, `coverage-py` | `just test` |
 | installer tests (`installer/tests`) | nothing | `installer` in `check.yml` | `just test` |
 | `tona-app` Go and browser UI tests | pinned Go / Chromium | `ui-app` | `just test`, `just test-ui` |
 | tests with the model (`model_shapes`, `cpu_experts`, `chat_vs_jinja`, `chat_tokens`, tokenizer and dequantization against llama.cpp) | model, partly llama.cpp | no | `just test-gpu` |
@@ -33,6 +33,9 @@ into `work/diag` (no measurable cost; up to ~45 GB per fault; newest dump kept, 
 | a macOS source (`*macos*`, `*.mm`) or a CMake file | the above plus `engine-macos` | every job |
 | `installer/`, `engine/update/` | Linux jobs, `engine-windows`, `engine-openssl4` (update parsers: also sanitizers, fuzz) | every job |
 | a backend (`backends/cuda`, `metal`) | its build: `engine-windows-cuda`, `engine-macos` | every job |
+| `app/` | `ui-app` (Go unit/race/cross-compile and browser tests), `coverage-py`, `mini-tokens`, `e2e-cpu` | every job |
+| `tools/`, `bench/`, `scripts/*.py` | `coverage-py`, `mini-tokens`, `e2e-cpu` | every job |
+| `mobile/` | `mobile.yml` (`android-tests`, `ios-tests`), `check.yml` gates (skips `tests.yml` C++ jobs) | every job |
 | workflows, gates (`ci`) | every job | every job |
 
 Per area and job: the table at the top of `.github/workflows/tests.yml`. `fuzz.yml` (also for shared code) and CodeQL

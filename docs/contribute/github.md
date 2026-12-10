@@ -74,7 +74,7 @@ the gates only; an edit of the pull request text or title starts only `pr-meta.y
 tier (gates, installer, CPU unit tests, clang-tidy, mini tokens, tona-app); the rest starts when the pull request is
 marked ready, which starts a new run. Push to `main`, nightly and manual runs run everything.
 
-**Compiler cache:** the compile jobs of `tests.yml` build through ccache (one GitHub cache per job, up to 500 MB). Pull
+**Compiler cache:** the compile jobs of `tests.yml` build through ccache (one GitHub cache per job, up to 2 GB on Linux and 500 MB on Windows). Pull
 requests only restore the newest cache of `main`; a push to `main` saves it, so pull requests never evict it from the
 10 GB limit. The step "ccache statistics" in each job log shows the hit rate; `clang-tidy`, fuzzing and nvcc are not cached.
 

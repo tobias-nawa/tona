@@ -11,7 +11,21 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts/ci-changes.sh"
-AREAS = ["cpp", "shared", "hip", "cuda", "metal", "installer", "parsers", "py", "ci", "app", "windows", "macos"]
+AREAS = [
+    "cpp",
+    "shared",
+    "hip",
+    "cuda",
+    "metal",
+    "installer",
+    "parsers",
+    "py",
+    "ci",
+    "app",
+    "mobile",
+    "windows",
+    "macos",
+]
 EVENT_ALL = dict.fromkeys(AREAS, "true")
 
 
@@ -102,6 +116,12 @@ CASES = [
     ("docs/use/macos.md", set()),
     ("app/internal/notes/nofollow_windows.go", {"app", "py"}),
     ("tools/hw_win32.py", {"py"}),
+    # Mobile companion apps run in mobile.yml and never trigger shared/C++/Python engine builds
+    ("mobile/README.md", {"mobile"}),
+    ("mobile/android/app/src/main/java/dev/tona/mobile/MainActivity.kt", {"mobile"}),
+    ("mobile/android/app/build.gradle.kts", {"mobile"}),
+    ("mobile/ios/Sources/TonaCore/Client.swift", {"mobile"}),
+    ("mobile/ios/project.yml", {"mobile"}),
 ]
 
 
@@ -164,15 +184,20 @@ def areas_read(cond: str) -> set[str]:
     return set(re.findall(r"needs\.changes\.outputs\.(\w+) == 'true'", cond))
 
 
+def areas_referenced(cond: str) -> set[str]:
+    return set(re.findall(r"needs\.changes\.outputs\.(\w+) [!=]= 'true'", cond))
+
+
 # What each job builds or tests on a pull request (the table at the top of tests.yml); `ci` starts every job, and a push
-# to main turns every area on, so main runs all of them (#263)
+# to main turns every area on, so main runs all of them (#263). `coverage-py` is the fast PR-only complement of
+# `coverage` when only Python/app areas change (on main, `coverage` already runs Python coverage).
 EXPECTED = {
     "engine-cpu-tests": {"shared", "hip", "cuda", "installer"},
     "clang-tidy": {"shared", "hip", "cuda", "installer"},
     "mini-tokens": {"shared", "py"},
     "e2e-cpu": {"shared", "installer", "py"},
-    "ubuntu-no-gpu": {"shared", "hip", "installer", "py"},
-    "coverage": {"shared", "hip", "cuda", "installer", "py"},
+    "ubuntu-no-gpu": {"shared", "hip", "installer"},
+    "coverage": {"shared", "hip", "cuda", "installer"},
     "ui-app": {"app"},
     "engine-sanitizers": {"parsers"},
     "engine-openssl4": {"installer"},
@@ -189,7 +214,16 @@ def test_tests_jobs_read_the_areas_of_the_table():
     conds = job_conditions("tests")
     for job, areas in EXPECTED.items():
         assert areas_read(conds[job]) == areas | {"ci"}, job
-    assert {j for j in conds if j not in EXPECTED and j not in {"tests-ok", "main-health"}} == set()
+    assert {j for j in conds if j not in EXPECTED and j not in {"coverage-py", "tests-ok", "main-health"}} == set()
+
+
+def test_coverage_py_complements_full_coverage():
+    conds = job_conditions("tests")
+    cov_py = conds["coverage-py"]
+    assert areas_read(cov_py) == {"py"}
+    negated = set(re.findall(r"needs\.changes\.outputs\.(\w+) != 'true'", cov_py))
+    assert negated == EXPECTED["coverage"] | {"ci"}
+    assert "!github.event.pull_request.draft" in cov_py
 
 
 def test_shared_code_starts_only_the_linux_tier_on_a_pull_request():
@@ -198,9 +232,10 @@ def test_shared_code_starts_only_the_linux_tier_on_a_pull_request():
 
 
 def test_every_job_runs_on_main():
-    # A push turns every area on (test_other_events_turn_every_area_on), and every job reads `ci`
-    summary = {"tests-ok", "main-health"}
-    assert all("ci" in areas_read(c) for j, c in job_conditions("tests").items() if j not in summary)
+    # A push turns every area on (test_other_events_turn_every_area_on), and every job except coverage-py reads `ci`
+    # (on main, `coverage` already runs full C++ and Python coverage)
+    skip_on_main = {"coverage-py", "tests-ok", "main-health"}
+    assert all("ci" in areas_read(c) for j, c in job_conditions("tests").items() if j not in skip_on_main)
 
 
 def test_clang_tidy_lints_the_change_on_a_pull_request_and_everything_on_main():
@@ -223,6 +258,7 @@ def test_draft_guards_stay():
     quick = {"engine-cpu-tests", "clang-tidy", "mini-tokens", "ui-app"}
     for job in EXPECTED:
         assert ("!github.event.pull_request.draft" in conds[job]) == (job not in quick), job
+    assert "!github.event.pull_request.draft" in conds["coverage-py"]
     assert "!github.event.pull_request.draft" in job_conditions("fuzz")["fuzz"]
 
 
@@ -235,6 +271,6 @@ def test_every_area_a_job_reads_is_an_output_of_its_changes_job():
     for wf in ("tests", "fuzz", "check"):
         text = (ROOT / f".github/workflows/{wf}.yml").read_text(encoding="utf-8")
         outputs = set(re.findall(r"^      (\w+): \$\{\{ steps\.areas\.outputs\.\1 \}\}$", text, re.MULTILINE))
-        read = set().union(*(areas_read(c) for c in job_conditions(wf).values()))
+        read = set().union(*(areas_referenced(c) for c in job_conditions(wf).values()))
         assert read <= outputs, f"{wf}: {read - outputs}"
         assert outputs <= set(AREAS), wf

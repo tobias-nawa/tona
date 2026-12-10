@@ -3,10 +3,11 @@
 """Coverage gates: measure host C++ and Python, enforce the floor and the patch threshold.
 
 Usage:
-  coverage_gate.py run [--out DIR] [--base REF] [--summary FILE]
+  coverage_gate.py run [--out DIR] [--base REF] [--summary FILE] [--python-only]
       Builds the engine with gcov at -O0, runs the unit tests (ctest label `unit`) and pytest under coverage.py,
       writes cpp.xml and python.xml (Cobertura) and the HTML reports into DIR, then applies the gates.
-  coverage_gate.py check --cpp XML --python XML [--base REF] [--summary FILE]
+      With --python-only, skips the C++ build and gcovr and gates Python coverage only.
+  coverage_gate.py check [--cpp XML] --python XML [--base REF] [--summary FILE]
       Only the gates, on reports that exist already.
 
 Gates (tools/gates/coverage-floor.json holds the floor):
@@ -122,12 +123,14 @@ def judge_total(measured: dict[str, float], floor: dict[str, float], base: dict[
     """Problems (fail the job) and notes (printed) of the total-coverage gate."""
     problems, notes = [], []
     for key in sorted(floor):
+        if base is not None and key in base and floor[key] + 1e-9 < base[key]:
+            problems.append(f"{key}: the floor drops from {base[key]:.1f} % to {floor[key]:.1f} % in {FLOOR_FILE}")
+        if key not in measured:
+            continue
         if measured[key] + 1e-9 < floor[key]:
             problems.append(f"{key}: line coverage {measured[key]:.2f} % is below the floor {floor[key]:.1f} %")
         elif measured[key] >= floor[key] + RAISE_HINT_MARGIN:
             notes.append(f"{key}: {measured[key]:.2f} % is above the floor; set it to {floor_value(measured[key])}")
-        if base is not None and key in base and floor[key] + 1e-9 < base[key]:
-            problems.append(f"{key}: the floor drops from {base[key]:.1f} % to {floor[key]:.1f} % in {FLOOR_FILE}")
     return problems, notes
 
 
@@ -153,14 +156,19 @@ def summary_text(measured, floor, extra_rows, patch_md) -> str:
     return "\n".join(lines) + "\n"
 
 
-def gate(cpp: Path, py: Path, base: str | None, out: Path, summary: str | None) -> int:
-    measured = {"cpp": line_percent(cpp), "python": line_percent(py)}
-    branches = {"cpp": branch_percent(cpp), "python": branch_percent(py)}
+def gate(cpp: Path | None, py: Path, base: str | None, out: Path, summary: str | None) -> int:
+    measured = {"python": line_percent(py)}
+    branches = {"python": branch_percent(py)}
+    reports = [py]
+    if cpp is not None:
+        measured["cpp"] = line_percent(cpp)
+        branches["cpp"] = branch_percent(cpp)
+        reports.insert(0, cpp)
     floor = read_floor((ROOT / FLOOR_FILE).read_text())
     problems, notes = judge_total(measured, floor, floor_on_base(base) if base else None)
     patch_md = ""
     if base:
-        code, patch_md = patch_gate([cpp, py], base, out)
+        code, patch_md = patch_gate(reports, base, out)
         if code:
             problems.append(f"changed lines are below {PATCH_MIN:.0f} % coverage (see the list above)")
     text = summary_text(measured, floor, branches, patch_md)
@@ -188,8 +196,13 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         p.add_argument("--out", type=Path, default=ROOT / "work" / "build" / "coverage")
         if name == "run":
             p.add_argument("--jobs", type=int, default=4)
+            p.add_argument(
+                "--python-only",
+                action="store_true",
+                help="measure and gate Python coverage only (skip the C++ build and gcovr)",
+            )
         else:
-            p.add_argument("--cpp", type=Path, required=True)
+            p.add_argument("--cpp", type=Path)
             p.add_argument("--python", type=Path, required=True)
     return ap.parse_args(argv)
 
@@ -198,7 +211,8 @@ def main(argv: list[str]) -> int:
     args = parse_args(argv)
     args.out.mkdir(parents=True, exist_ok=True)
     if args.cmd == "run":
-        cpp, py = measure_cpp(args.out, args.jobs), measure_python(args.out)
+        cpp = None if args.python_only else measure_cpp(args.out, args.jobs)
+        py = measure_python(args.out)
     else:
         cpp, py = args.cpp, args.python
     return gate(cpp, py, args.base, args.out, args.summary)

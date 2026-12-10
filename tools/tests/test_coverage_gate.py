@@ -151,11 +151,53 @@ def test_patch_gate_runs_diff_cover_and_returns_its_markdown(tmp_path, monkeypat
 
 def test_parse_args():
     run_args = coverage_gate.parse_args(["run", "--base", "origin/main", "--jobs", "2"])
-    assert run_args.cmd == "run" and run_args.base == "origin/main" and run_args.jobs == 2
+    assert run_args.cmd == "run" and run_args.base == "origin/main" and run_args.jobs == 2 and not run_args.python_only
+    py_only = coverage_gate.parse_args(["run", "--python-only"])
+    assert py_only.cmd == "run" and py_only.python_only
     check_args = coverage_gate.parse_args(["check", "--cpp", "a.xml", "--python", "b.xml"])
     assert str(check_args.cpp) == "a.xml" and check_args.base is None
+    check_py_only = coverage_gate.parse_args(["check", "--python", "b.xml"])
+    assert check_py_only.cpp is None and str(check_py_only.python) == "b.xml"
     with pytest.raises(SystemExit):
         coverage_gate.parse_args(["check"])
+
+
+def test_python_only_total_and_gate(gate_env, monkeypatch):
+    problems, notes = coverage_gate.judge_total({"python": 70.0}, {"cpp": 40.0, "python": 70.0}, None)
+    assert problems == [] and notes == []
+    problems, _ = coverage_gate.judge_total(
+        {"python": 70.0}, {"cpp": 35.0, "python": 70.0}, {"cpp": 40.0, "python": 70.0}
+    )
+    assert problems == ["cpp: the floor drops from 40.0 % to 35.0 % in tools/gates/coverage-floor.json"]
+
+    py = cobertura(gate_env / "py.xml", 100, 75)
+    summary = gate_env / "summary.md"
+    seen = {}
+
+    def fake_patch(reports, base, out):
+        seen["args"] = ([r.name for r in reports], base)
+        return 0, "ok"
+
+    monkeypatch.setattr(coverage_gate, "patch_gate", fake_patch)
+    assert coverage_gate.gate(None, py, "origin/main", gate_env, str(summary)) == 0
+    assert seen["args"] == (["py.xml"], "origin/main")
+    text = summary.read_text()
+    assert "| python | 75.00 % | 70.0 % | - |" in text and "| cpp |" not in text
+
+
+def test_main_run_python_only_skips_cpp(gate_env, monkeypatch):
+    py_xml = cobertura(gate_env / "p.xml", 10, 9)
+    seen = {}
+    monkeypatch.setattr(
+        coverage_gate, "measure_cpp", lambda out, jobs: pytest.fail("measure_cpp should not run with --python-only")
+    )
+    monkeypatch.setattr(coverage_gate, "measure_python", lambda out: py_xml)
+    monkeypatch.setattr(
+        coverage_gate, "gate", lambda cpp, py, base, out, summary: seen.update(cpp=cpp, py=py.name) or 0
+    )
+    out = gate_env / "out"
+    assert coverage_gate.main(["run", "--python-only", "--out", str(out)]) == 0
+    assert seen == {"cpp": None, "py": "p.xml"} and out.is_dir()
 
 
 def test_main_check_uses_the_given_reports(gate_env, monkeypatch):
