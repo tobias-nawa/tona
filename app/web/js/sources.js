@@ -3,6 +3,7 @@
 // Sources tab: upload, search, filter, detail view, keep forever, purge delete, and 90-day forgetting setting.
 import { saveBlob, sourcesApi as api, webSearchApi } from "./api.js";
 import { attachDropZone } from "./drop-overlay.js";
+import { t } from "./i18n.js";
 import { renderMarkdown } from "./markdown.js";
 import { syncScopeButton } from "./scope.js";
 import { day, facts, listNodes, pathText, usedNodes } from "./sources-view.js";
@@ -70,8 +71,8 @@ export class Sources {
   // wireDrop attaches unified dropzone overlays to the Sources pane and sidebar panel.
   wireDrop() {
     const opts = {
-      title: "Drop files to add to Sources",
-      subtitle: "PDFs, Office docs, spreadsheets, images, audio, or archives",
+      title: () => t("sources.drop_title"),
+      subtitle: () => t("sources.drop_subtitle"),
       onDrop: (files) => this.upload(files),
     };
     attachDropZone($("src-main"), opts);
@@ -119,7 +120,7 @@ export class Sources {
     $("src-list").replaceChildren(...listNodes(this.list, this.selected, (id) => this.pick(id)));
     const empty = $("src-empty-list");
     empty.hidden = this.list.length > 0;
-    empty.textContent = this.query || this.kind ? "No matching sources." : "No sources yet. Add a file or drop it here.";
+    empty.textContent = t(this.query || this.kind ? "sources.empty_filter" : "sources.empty_list");
   }
 
   search(text) {
@@ -155,15 +156,13 @@ export class Sources {
     $("src-title").textContent = src.name;
     $("src-meta").replaceChildren(...facts(src).map((f) => el("span", "", f)));
     $("src-text").hidden = text === null;
-    $("src-keep").textContent = src.keep ? "Allow forgetting" : "Keep forever";
+    $("src-keep").textContent = t(src.keep ? "sources.allow_forgetting" : "sources.keep_forever");
     this.drawScope(src);
     this.soon(src);
     const view = $("src-view");
     view.classList.toggle("has-text", text !== null);
     if (text === null) {
-      const msg = ARCHIVE_EXT.test(src.name || "")
-        ? "Cannot open archives directly; stored in your library. Add a short description or tags so you can find it later."
-        : "No text preview for this file type yet. The original is stored; use Open original to download it.";
+      const msg = t(ARCHIVE_EXT.test(src.name || "") ? "sources.archive_preview" : "sources.no_text_preview");
       view.replaceChildren(el("p", "muted", msg));
     } else {
       view.replaceChildren(renderMarkdown(text, new Map(), () => null));
@@ -177,7 +176,7 @@ export class Sources {
     if (src.forgotten_soon) {
       const when = new Date(src.last_used);
       when.setDate(when.getDate() + this.forgetDays);
-      $("src-soon-text").textContent = `Forgotten soon: permanently deleted on ${day(when)} unless opened or kept.`;
+      $("src-soon-text").textContent = t("sources.forgotten_soon_banner", { date: day(when) });
     }
   }
 
@@ -209,8 +208,7 @@ export class Sources {
   }
 
   askDelete() {
-    $("src-delete-text").textContent =
-      `${this.src.name}: the original file, its text version, and search entries will be permanently removed.`;
+    $("src-delete-text").textContent = t("sources.delete_confirm_body", { name: this.src.name });
     $("src-delete-dialog").showModal();
   }
 
@@ -230,7 +228,7 @@ export class Sources {
   async upload(files) {
     let last = null;
     for (const [i, file] of files.entries()) {
-      this.status(`Adding ${i + 1} of ${files.length}: ${file.name}`);
+      this.status(t("sources.adding_file", { index: i + 1, total: files.length, name: file.name }));
       try {
         last = await api.upload(file);
       } catch (err) {
@@ -239,7 +237,10 @@ export class Sources {
         return;
       }
     }
-    this.status(files.length > 0 ? `Added ${files.length} ${files.length === 1 ? "file" : "files"}.` : "");
+    const done = files.length > 0
+      ? t(files.length === 1 ? "sources.added_one" : "sources.added_other", { count: files.length })
+      : "";
+    this.status(done);
     await this.load();
     if (last) {
       await this.pick(last.id);

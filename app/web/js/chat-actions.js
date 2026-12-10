@@ -93,9 +93,9 @@ export function assistantActions(text, opts = {}) {
     );
   }
   if (canRegenerate && onRegenerate) {
-    row.append(
-      actionButton(ICONS.retry, t("chat.regenerate", null, "Regenerate"), () => onRegenerate()),
-    );
+    const retryBtn = actionButton(ICONS.retry, t("chat.regenerate", null, "Regenerate"), () => onRegenerate());
+    retryBtn.dataset.action = "regenerate";
+    row.append(retryBtn);
   }
   if (onToggleScope) {
     row.append(scopeActionButton(scope, onToggleScope));
@@ -126,7 +126,9 @@ export function userActions(text, onEdit, opts = {}) {
     row.append(scopeActionButton(opts.scope || "", opts.onToggleScope));
   }
   if (onEdit) {
-    row.append(actionButton(ICONS.edit, t("chat.reuse_prompt", null, "Reuse prompt"), () => onEdit(text)));
+    const editBtn = actionButton(ICONS.edit, t("chat.reuse_prompt", null, "Reuse prompt"), () => onEdit(text));
+    editBtn.dataset.action = "reuse";
+    row.append(editBtn);
   }
   return row;
 }

@@ -1,6 +1,8 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Unified pane-scoped file dropzone overlay (flicker-free dragDepth ref-counting) and Note source chip builder.
+import { t } from "./i18n.js";
+
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 function makeSvg(cls, paths) {
@@ -144,13 +146,13 @@ export function attachDropZone(target, opts) {
 
 // buildSourceChip renders a clickable source attachment chip inside rendered Markdown (strict CSP, DOM only).
 export function buildSourceChip(id, label, onSource) {
-  const cleanLabel = (label || "").trim() || "Attached file";
+  const cleanLabel = (label || "").trim() || t("drop.attached_file");
   const btn = document.createElement("button");
   btn.type = "button";
   btn.className = "source-chip";
   btn.dataset.sourceId = id;
-  btn.title = `Download ${cleanLabel}`;
-  btn.setAttribute("aria-label", `Download attached file ${cleanLabel}`);
+  btn.title = t("attach.download_name", { name: cleanLabel });
+  btn.setAttribute("aria-label", t("drop.download_attached_aria", { name: cleanLabel }));
   btn.append(
     makeSvg("ic", [
       ["path", { d: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" }],
@@ -205,13 +207,13 @@ export async function attachFilesToNote(files, ctx) {
   }
   const page = ctx.getPage();
   if (!page) {
-    ctx.notice("Open or create a page first to attach files.");
+    ctx.notice(t("drop.open_page_first"));
     return;
   }
   try {
     ctx.notice("");
     for (const file of files) {
-      ctx.setStatus(`Attaching ${file.name}...`);
+      ctx.setStatus(t("drop.attaching", { name: file.name }));
       const src = await ctx.uploadSource(file);
       if (ctx.isDirtyEdit()) {
         ctx.appendEditor(appendSourceMarkdown(ctx.getEditor(), src.name || file.name, src.id));
@@ -220,7 +222,7 @@ export async function attachFilesToNote(files, ctx) {
       }
     }
     if (!ctx.isDirtyEdit()) {
-      ctx.setStatus(files.length === 1 ? "Attached" : `Attached ${files.length}`);
+      ctx.setStatus(t(files.length === 1 ? "drop.attached_one" : "drop.attached_other", { count: files.length }));
     }
   } catch (err) {
     ctx.fail(err);

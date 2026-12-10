@@ -12,6 +12,7 @@ import { sourcesApi } from "./api.js";
 import { buildDocLinkChip, buildNoteLinkChip, parseDocLink, parseNoteLink } from "./citations.js";
 import { highlightCode } from "./code-highlight.js";
 import { buildSourceChip } from "./drop-overlay.js";
+import { t } from "./i18n.js";
 
 const SOURCE_ORIGINAL = /^\/api\/sources\/([0-9a-f]{32})\/original$/;
 const MAX_LABEL = 800;
@@ -170,11 +171,11 @@ function linkNode(link, ctx, depth) {
   const href = safeHttps(link.dest);
   if (href) {
     const box = el("span", "extlink");
-    const open = el("a", "ext", "open");
+    const open = el("a", "ext", t("markdown.open_link"));
     open.setAttribute("href", href);
     open.setAttribute("target", "_blank");
     open.setAttribute("rel", "noopener noreferrer");
-    open.title = `Open ${href} in a new tab`;
+    open.title = t("markdown.open_in_new_tab", { href });
     box.append(...inner, " ", open);
     return [box];
   }
@@ -190,7 +191,7 @@ function linkNode(link, ctx, depth) {
   if (target && target.path) {
     const button = el("button", target.exists ? "notelink" : "notelink missing");
     button.type = "button";
-    button.title = target.exists ? target.path : `${target.path} does not exist`;
+    button.title = target.exists ? target.path : t("markdown.missing_note", { path: target.path });
     button.append(...inner);
     button.addEventListener("click", () => ctx.open(target.path));
     return [button];
@@ -230,10 +231,10 @@ function imageNodes(link, ctx, depth) {
   if (/^\/media\/[0-9a-f]{32}$/.test(link.dest)) {
     const img = el("img", "note-img");
     img.src = link.dest;
-    img.alt = link.label || "Chart";
+    img.alt = link.label || t("markdown.chart_alt");
     return [img];
   }
-  return [...inline(link.label, ctx, depth + 1), el("span", "muted", " (image)")];
+  return [...inline(link.label, ctx, depth + 1), el("span", "muted", t("markdown.image_fallback"))];
 }
 
 // inlineAt handles the construct at text[i]: nodes for a construct, or plain text to keep.
@@ -312,18 +313,18 @@ function fenced(lines, i) {
   const text = body.join("\n");
   const wrap = el("div", "code-block");
   const head = el("div", "code-head");
-  head.append(el("span", "code-lang", lang || "code"));
-  const copy = el("button", "code-copy", "Copy");
+  head.append(el("span", "code-lang", lang || t("markdown.code_fallback")));
+  const copy = el("button", "code-copy", t("common.copy"));
   copy.type = "button";
   copy.addEventListener("click", () => {
     if (!navigator.clipboard || !navigator.clipboard.writeText) {
       return;
     }
     navigator.clipboard.writeText(text).then(() => {
-      copy.textContent = "Copied";
+      copy.textContent = t("common.copied");
       clearTimeout(copy._timer);
       copy._timer = setTimeout(() => {
-        copy.textContent = "Copy";
+        copy.textContent = t("common.copy");
       }, 1400);
     }).catch(() => null);
   });

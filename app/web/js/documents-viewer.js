@@ -3,6 +3,7 @@
 // Visual Page-1 Preview card and full-viewport Built-In Document Viewer (PDF pages, images, and formatted reader).
 // Strict CSP: zero inline styles, zero innerHTML; all DOM nodes built with createElement and textContent.
 import { docsApi } from "./api.js";
+import { setModalActive, trapFocusKeydown } from "./dialogs.js";
 import { el, formatFolderLabel } from "./documents-meta.js";
 import { onLocaleChange, t } from "./i18n.js";
 
@@ -101,6 +102,7 @@ export class DocumentsViewer {
     $("doc-vw-folder").textContent = `${formatFolderLabel(doc.folder)} · ${verTag}${viewDoc.orig_name}`;
     $("doc-vw-badge").textContent = docExtLabel(viewDoc);
     $("doc-viewer-modal").hidden = false;
+    setModalActive("doc-viewer", true);
     this.renderViewer();
     $("doc-vw-close")?.focus();
   }
@@ -109,6 +111,7 @@ export class DocumentsViewer {
     const modal = $("doc-viewer-modal");
     if (!modal || modal.hidden) return;
     modal.hidden = true;
+    setModalActive("doc-viewer", false);
     const prev = this.returnFocus;
     this.returnFocus = null;
     if (prev && typeof prev.focus === "function") prev.focus();
@@ -216,6 +219,7 @@ export class DocumentsViewer {
 
   onKeydown(ev) {
     if (!this.isOpen()) return;
+    if (ev.key === "Tab") { trapFocusKeydown(ev, $("doc-viewer-modal")); return; }
     if (ev.key === "Escape") {
       ev.preventDefault();
       this.close();

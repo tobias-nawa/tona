@@ -234,30 +234,71 @@ function placeSinglesGrid(singles, startY, pos) {
   });
 }
 
-// separateOverlaps resolves any remaining card collisions with breathing room for edge labels.
-function separateOverlaps(list, pos) {
-  const padX = 34;
-  const padY = 32;
-  for (let iter = 0; iter < 24; iter++) {
-    let moved = false;
-    for (let i = 0; i < list.length; i++) {
-      const a = pos.get(list[i].id);
-      for (let j = i + 1; j < list.length; j++) {
-        const b = pos.get(list[j].id);
-        const ovX = (a.w + b.w) / 2 + padX - Math.abs(b.x - a.x);
-        const ovY = (a.h + b.h) / 2 + padY - Math.abs(b.y - a.y);
-        if (ovX > 0 && ovY > 0) {
+function resolveCardOverlap(a, b, padX, padY) {
+  const ovX = (a.w + b.w) / 2 + padX - Math.abs(b.x - a.x);
+  const ovY = (a.h + b.h) / 2 + padY - Math.abs(b.y - a.y);
+  if (ovX <= 0 || ovY <= 0) {
+    return false;
+  }
+  if (ovX < ovY) {
+    const shift = (ovX / 2 + 1) * (b.x >= a.x ? 1 : -1);
+    b.x += shift;
+    a.x -= shift;
+  } else {
+    const shift = (ovY / 2 + 1) * (b.y >= a.y ? 1 : -1);
+    b.y += shift;
+    a.y -= shift;
+  }
+  return true;
+}
+
+function buildSpatialGrid(cards, cellW, cellH) {
+  const grid = new Map();
+  for (let i = 0; i < cards.length; i++) {
+    const p = cards[i];
+    const key = `${Math.floor(p.x / cellW)},${Math.floor(p.y / cellH)}`;
+    let bucket = grid.get(key);
+    if (!bucket) {
+      bucket = [];
+      grid.set(key, bucket);
+    }
+    bucket.push(i);
+  }
+  return grid;
+}
+
+function separateCardNeighbors(i, cards, grid, cfg) {
+  const a = cards[i];
+  const cx = Math.floor(a.x / cfg.cellW);
+  const cy = Math.floor(a.y / cfg.cellH);
+  let moved = false;
+  for (let dx = -1; dx <= 1; dx++) {
+    for (let dy = -1; dy <= 1; dy++) {
+      const bucket = grid.get(`${cx + dx},${cy + dy}`);
+      if (!bucket) {
+        continue;
+      }
+      for (const j of bucket) {
+        if (j > i && resolveCardOverlap(a, cards[j], cfg.padX, cfg.padY)) {
           moved = true;
-          if (ovX < ovY) {
-            const shift = (ovX / 2 + 1) * (b.x >= a.x ? 1 : -1);
-            b.x += shift;
-            a.x -= shift;
-          } else {
-            const shift = (ovY / 2 + 1) * (b.y >= a.y ? 1 : -1);
-            b.y += shift;
-            a.y -= shift;
-          }
         }
+      }
+    }
+  }
+  return moved;
+}
+
+// separateOverlaps resolves any remaining card collisions with a spatial grid hash (O(N) average per pass).
+function separateOverlaps(list, pos) {
+  // cellW >= max cardWidth (234) + padX (34); cellH >= CARD_HEIGHT (52) + padY (32)
+  const cfg = { padX: 34, padY: 32, cellW: 280, cellH: 96 };
+  const cards = list.map((item) => pos.get(item.id));
+  for (let iter = 0; iter < 24; iter++) {
+    const grid = buildSpatialGrid(cards, cfg.cellW, cfg.cellH);
+    let moved = false;
+    for (let i = 0; i < cards.length; i++) {
+      if (separateCardNeighbors(i, cards, grid, cfg)) {
+        moved = true;
       }
     }
     if (!moved) {

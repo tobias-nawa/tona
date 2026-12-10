@@ -1,6 +1,7 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Pure formatting, alarm schedule math, state helpers, and shared ticker for the Canvas Clock widget (#634).
+import { t } from "./i18n.js";
 
 export const MAX_DURATION = 86400;
 export const MAX_LAPS = 50;
@@ -63,10 +64,10 @@ export function computeNextAlarm(hhmm, nowMs = Date.now()) {
 
 export function formatAlarmStatus(cl, nowMs) {
   if (cl.fired) {
-    return cl.alarm_time ? `Triggered at ${cl.alarm_time}` : "Alarm triggered";
+    return cl.alarm_time ? t("clock.triggered_at", { time: cl.alarm_time }) : t("clock.alarm_triggered");
   }
   if (!cl.running || !cl.target_at) {
-    return cl.alarm_time ? "Alarm off" : "Choose a time to set an alarm";
+    return t(cl.alarm_time ? "clock.alarm_off" : "clock.choose_alarm_time");
   }
   const target = new Date(cl.target_at);
   const now = new Date(nowMs);
@@ -74,12 +75,17 @@ export function formatAlarmStatus(cl, nowMs) {
     target.getFullYear() === now.getFullYear() &&
     target.getMonth() === now.getMonth() &&
     target.getDate() === now.getDate();
-  const dayLabel = sameDay ? "today" : "tomorrow";
+  const day = t(sameDay ? "clock.today" : "clock.tomorrow");
   const remSec = Math.max(0, Math.ceil((cl.target_at - nowMs) / 1000));
   const remH = Math.floor(remSec / 3600);
   const remM = Math.floor((remSec % 3600) / 60);
-  const delta = remH > 0 ? ` · in ${remH}h ${remM}m` : remM > 0 ? ` · in ${remM}m` : ` · in ${remSec}s`;
-  return `Rings ${dayLabel} at ${cl.alarm_time}${delta}`;
+  if (remH > 0) {
+    return t("clock.rings_hm", { day, time: cl.alarm_time, hours: remH, minutes: remM });
+  }
+  if (remM > 0) {
+    return t("clock.rings_m", { day, time: cl.alarm_time, minutes: remM });
+  }
+  return t("clock.rings_s", { day, time: cl.alarm_time, seconds: remSec });
 }
 
 export function normalizeClockState(raw) {

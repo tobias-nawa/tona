@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Inline chat confirmation card when a coding agent holds the GPU (#67).
 // Text is set with textContent only (strict CSP).
+import { t } from "./i18n.js";
 
 function el(tag, cls, text) {
   const node = document.createElement(tag);
@@ -17,26 +18,26 @@ function el(tag, cls, text) {
 export function buildCodingGuardCard({ info = {}, onAnswer = () => {}, onCancel = () => {} }) {
   const li = el("li", "msg scheduler-card");
   li.setAttribute("role", "region");
-  li.setAttribute("aria-label", "Coding agent active");
+  li.setAttribute("aria-label", t("scheduler.coding_active_aria"));
 
-  const lead = el("p", "sc-text", "Coding agent is active. Answering here unloads the coding model.");
+  const lead = el("p", "sc-text", t("scheduler.coding_active_text"));
   li.append(lead);
 
   const details = [];
   if (info.coding_project) {
-    details.push(`Project: ${info.coding_project}`);
+    details.push(t("scheduler.project", { name: info.coding_project }));
   }
   if (info.coding_model) {
-    details.push(`Model: ${info.coding_model}`);
+    details.push(t("scheduler.model", { name: info.coding_model }));
   }
   if (details.length > 0) {
     li.append(el("p", "sc-meta", details.join(" · ")));
   }
 
   const btns = el("div", "sc-btns");
-  const answerBtn = el("button", "send sm sc-answer", "Answer here");
+  const answerBtn = el("button", "send sm sc-answer", t("scheduler.answer_here"));
   answerBtn.type = "button";
-  const cancelBtn = el("button", "ghost sm sc-cancel", "Cancel");
+  const cancelBtn = el("button", "ghost sm sc-cancel", t("common.cancel"));
   cancelBtn.type = "button";
   btns.append(answerBtn, cancelBtn);
   li.append(btns);

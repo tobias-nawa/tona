@@ -3,6 +3,7 @@
 // Microphone dictation controller for the chat composer and notes editor.
 import { audioApi } from "./api.js";
 import { MicRecorder, canRecordAudio } from "./audio-wav.js";
+import { t } from "./i18n.js";
 
 function formatClock(ms) {
   const sec = Math.max(0, Math.floor(ms / 1000));
@@ -55,7 +56,7 @@ export class DictationController {
     }
     if (!canRecordAudio()) {
       this.button.disabled = true;
-      this.button.title = "Microphone dictation is unavailable in this browser";
+      this.button.title = t("audio.mic_unavailable");
     }
     this.button.addEventListener("click", () => this.toggle());
     this.stopBtn?.addEventListener("click", () => this.finish());
@@ -75,7 +76,7 @@ export class DictationController {
     try {
       await this.recorder.start();
     } catch (err) {
-      this.onError?.(err.message || "Could not start recording.");
+      this.onError?.(err.message || t("audio.err_start_recording"));
       return;
     }
     this.state = "recording";
@@ -97,12 +98,12 @@ export class DictationController {
       const res = await audioApi.transcribe(file, { diarize: false });
       const text = (res && res.text) || "";
       if (!text.trim()) {
-        this.onError?.("No speech was detected in the recording.");
+        this.onError?.(t("audio.no_speech"));
       } else {
         insertAtCursor(this.target, text);
       }
     } catch (err) {
-      this.onError?.(err.message || "Could not transcribe the recording.");
+      this.onError?.(err.message || t("audio.err_transcribe"));
     } finally {
       this.state = "idle";
       this.paint();
@@ -118,7 +119,7 @@ export class DictationController {
 
   paintClock() {
     if (this.state === "recording" && this.statusEl) {
-      this.statusEl.textContent = `Recording ${formatClock(Date.now() - this.startedAt)}`;
+      this.statusEl.textContent = t("audio.recording_clock", { time: formatClock(Date.now() - this.startedAt) });
     }
   }
 
@@ -139,7 +140,7 @@ export class DictationController {
     if (rec) {
       this.paintClock();
     } else if (busy && this.statusEl) {
-      this.statusEl.textContent = "Transcribing...";
+      this.statusEl.textContent = t("chat.transcribing");
     }
   }
 }

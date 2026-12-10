@@ -132,3 +132,12 @@ export function focusCitedPage(box, page) {
   const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
   target.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "nearest" });
 }
+
+export function buildDocMoreRow(remaining, onMore) {
+  const li = el("li", "doc-row-more");
+  const btn = el("button", "ghost sm", t("common.show_more_count", { remaining }));
+  btn.type = "button";
+  btn.addEventListener("click", onMore);
+  li.append(btn);
+  return li;
+}

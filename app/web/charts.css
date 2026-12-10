@@ -66,12 +66,14 @@
 .chart-swatch rect[class*="chart-s"] { fill: var(--sc); stroke: none; }
 .chart-bar { stroke: none; transition: opacity 110ms ease; cursor: pointer; }
 .chart-bar[class*="chart-s"] { fill: var(--sc); }
-.chart-bar:hover, .chart-bar:focus-visible, .chart-bar.is-active { opacity: 0.82; outline: none; }
+.chart-bar:hover, .chart-bar.is-active { opacity: 0.82; }
+.chart-bar:focus-visible { opacity: 0.92; stroke: var(--ink); stroke-width: 1.5; outline: 2px solid var(--teal); outline-offset: 2px; }
 .chart-line { fill: none; stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round; }
 .chart-line[class*="chart-s"] { stroke: var(--sc); }
 .chart-point { stroke: var(--chart-pt-ring); stroke-width: 1.5; cursor: pointer; }
 .chart-point[class*="chart-s"] { fill: var(--sc); }
-.chart-point:hover, .chart-point:focus-visible, .chart-point.is-active { stroke: var(--ink); stroke-width: 2; outline: none; }
+.chart-point:hover, .chart-point.is-active { stroke: var(--ink); stroke-width: 2; }
+.chart-point:focus-visible { stroke: var(--ink); stroke-width: 2; outline: 2px solid var(--teal); outline-offset: 2px; }
 .chart-crosshair { stroke: var(--line-strong); stroke-width: 1; stroke-dasharray: 3 3; pointer-events: none; }
 .chart-tip { pointer-events: none; }
 .chart-tip-bg {
@@ -119,7 +121,7 @@
 }
 
 @media (hover: none), (max-width: 760px) {
-  .chart-acts { opacity: 0.85; gap: 4px; margin-right: 0; }
+  .chart-acts { opacity: 1; gap: 4px; margin-right: 0; }
   .chart-acts button { min-height: 44px; min-width: 44px; }
   .chart-grid-2 { grid-template-columns: minmax(0, 1fr); }
 }

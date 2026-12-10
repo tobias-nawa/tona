@@ -63,7 +63,8 @@
   display: grid; grid-template-columns: 124px minmax(0, 1fr) auto; gap: 10px var(--sp-5); align-items: center;
   padding: var(--sp-4) 0; border-bottom: 1px solid var(--line);
 }
-.sched-job.paused { opacity: 0.62; }
+.sched-job.paused .sched-when,
+.sched-job.paused .sched-what b { color: var(--muted); }
 .sched-job.highlight { background: var(--surface); margin: 0 -10px; padding: var(--sp-4) 10px; border-radius: var(--r-sm); }
 .sched-when { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink); }
 .sched-when.due { color: var(--teal); }

@@ -96,7 +96,9 @@
 .welcome { margin: auto; color: var(--muted); text-align: center; max-width: 30em; font-size: 15px; padding: 24px 0; }
 .welcome-title { margin: 0 0 6px; font-size: 22px; font-weight: 600; letter-spacing: -0.025em; color: var(--ink); }
 .welcome-sub { margin: 0; font-size: 14px; color: var(--muted); }
-.msg.archived { opacity: 0.72; }
+.msg.archived,
+.msg.archived .md { color: var(--muted); }
+.msg.archived .user-bubble { color: var(--ink-soft); }
 .msg.compact { list-style: none; padding: 4px 0; }
 .compact-divider { width: 100%; }
 .compact-summary {

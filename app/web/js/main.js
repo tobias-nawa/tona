@@ -19,7 +19,7 @@ import { Search } from "./search.js";
 import { ShellChrome } from "./shell.js";
 import { Sources } from "./sources.js";
 import { initTheme } from "./theme.js";
-import { initI18n } from "./i18n.js";
+import { initI18n, t } from "./i18n.js";
 import { showOnboarding } from "./onboarding.js";
 import { ThinkingControl } from "./thinking-control.js";
 import { Todos } from "./todos.js";
@@ -86,6 +86,7 @@ const shell = new ShellChrome({
   onOpenScheduled: () => scheduled.openView(""),
   onOpenSettings: () => openSettings(),
   onPhoneMenu: () => screen("list"),
+  onOpenCanvasSheet: () => canvas.draw(),
 });
 const scheduled = new Scheduled({
   onOpenView: () => {
@@ -358,6 +359,19 @@ async function openHit(hit, pick) {
 
 function tabs() {
   const all = ["chats", "todos", "notes", "documents", "sources"];
+  const isTabVisible = (name) => {
+    const el = $(`tab-${name}`);
+    return Boolean(el && getComputedStyle(el).display !== "none");
+  };
+  const syncTabIndexes = (activeName) => {
+    const visible = all.filter(isTabVisible);
+    const focusTarget = visible.includes(activeName) ? activeName : (visible[0] || all[0]);
+    for (const name of all) {
+      const el = $(`tab-${name}`);
+      el.setAttribute("aria-selected", String(name === activeName));
+      el.tabIndex = name === focusTarget ? 0 : -1;
+    }
+  };
   const setTab = (name) => {
     shell.closeChatMenu();
     if (name !== "chats") {
@@ -374,11 +388,7 @@ function tabs() {
     } else if (name === "sources") {
       sources.show();
     }
-    for (const t of all) {
-      const on = t === name;
-      $(`tab-${t}`).setAttribute("aria-selected", String(on));
-      $(`tab-${t}`).tabIndex = on ? 0 : -1;
-    }
+    syncTabIndexes(name);
     shell.syncRail();
   };
   const pick = (name) => {
@@ -387,6 +397,9 @@ function tabs() {
   };
   selectTab = setTab;
   pickSection = pick;
+  window.matchMedia?.("(min-width: 761px)")?.addEventListener?.("change", () => {
+    syncTabIndexes($("app").dataset.section || "chats");
+  });
   new Search((hit) => openHit(hit, pick), {
     onOpenView: () => {
       shell.rememberView();
@@ -398,17 +411,23 @@ function tabs() {
     },
     onCloseView: () => shell.restoreView(selectTab, screen),
   });
-  all.forEach((t, i) => {
+  all.forEach((t) => {
     const tab = $(`tab-${t}`);
     tab.addEventListener("click", () => pick(t));
     tab.addEventListener("keydown", (ev) => {
       const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 1, ArrowUp: -1 }[ev.key];
-      if (step) {
-        ev.preventDefault();
-        const next = all[(i + step + all.length) % all.length];
-        pick(next);
-        $(`tab-${next}`).focus();
+      if (!step) {
+        return;
       }
+      ev.preventDefault();
+      const visible = all.filter(isTabVisible);
+      const idx = visible.indexOf(t);
+      if (idx < 0 || visible.length === 0) {
+        return;
+      }
+      const next = visible[(idx + step + visible.length) % visible.length];
+      pick(next);
+      $(`tab-${next}`).focus();
     });
   });
 }
@@ -447,9 +466,17 @@ async function start() {
   });
   $("new-chat").addEventListener("click", newChat);
   wireGlobalKeys(view, newChat);
-  const { chats } = await api.chats();
-  list.set(chats);
+  let chatsErr = "";
+  try {
+    const { chats } = await api.chats();
+    list.set(chats);
+  } catch (err) {
+    chatsErr = err?.message || t("error.load_chats");
+  }
   newChat();
+  if (chatsErr) {
+    view.notice(chatsErr);
+  }
   showOnboarding(i18nState, () => $("input")?.focus());
   checkEngine().then(() => {
     if (!models.loaded) {

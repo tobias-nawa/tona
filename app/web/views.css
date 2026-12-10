@@ -313,8 +313,8 @@ dialog.wide .plainlist { max-height: 55vh; overflow-y: auto; margin-bottom: 16px
   .chat-head h2 { font-size: 15px; color: var(--ink); font-weight: 600; }
   .msgs { padding: 12px 16px; gap: 16px; overscroll-behavior: contain; }
   .msg, .bot, .you { font-size: 16px; }
-  .msg-acts { opacity: 0.6; }
-  .wact { opacity: 0.85; }
+  .msg-acts { opacity: 1; }
+  .wact { opacity: 1; }
   .compose-wrap { padding: 6px 12px max(10px, env(safe-area-inset-bottom)); }
   .compose textarea { min-height: 44px; padding: 8px 0; font-size: 16px; }
   #note-chat-form:not(.has-text) #note-chat-send { display: none; }

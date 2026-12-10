@@ -83,7 +83,7 @@
   </svg>
   <h1 data-i18n="signin.heading">Sign in to tona</h1>
   <p id="signin-text" data-i18n="signin.prompt">Open the link that tona-app printed when it started.</p>
-  <p class="muted"><span data-i18n="signin.reprint_prefix">To print it again:</span> <code>tona-app url</code></p>
+  <p class="muted"><span data-i18n="signin.reprint_prefix">To print it again:</span> <code>tona app url</code></p>
 </main>
 
 <section id="onboarding" class="onboard-overlay" role="dialog" aria-modal="true" aria-labelledby="onboard-title" data-i18n-aria="onboarding.dialog_aria" hidden>
@@ -346,7 +346,7 @@
           <textarea id="input" rows="1" dir="auto" placeholder="Ask anything..." data-i18n-placeholder="chat.input_placeholder" autocomplete="off"></textarea>
           <div class="compose-foot">
             <div class="compose-tools">
-              <input id="attach-input" class="sr" type="file" multiple accept=".pdf,.docx,.pptx,.odt,.odp,.rtf,.epub,.eml,image/png,image/jpeg,image/gif,image/webp,audio/*,.wav,.mp3,.m4a,.ogg,.opus,.flac,.mp4,.webm,.xlsx,.xlsm,.ods,.csv,.tsv,.txt,.md,.markdown,.json,.jsonl,.yaml,.yml,.toml,.ini,.conf,.xml,.ics,.vcf,.log,.go,.rs,.py,.js,.ts,.tsx,.jsx,.c,.h,.cpp,.hpp,.sh,.sql,.java,.cs,.html,.htm,.css,.zip,.tar,.tgz,.gz,.bz2,.xz,.7z,.rar">
+              <input id="attach-input" class="sr" type="file" tabindex="-1" aria-label="Attach PDF, document, image, spreadsheet, text, or audio file" data-i18n-aria="chat.attach_aria" multiple accept=".pdf,.docx,.pptx,.odt,.odp,.rtf,.epub,.eml,image/png,image/jpeg,image/gif,image/webp,audio/*,.wav,.mp3,.m4a,.ogg,.opus,.flac,.mp4,.webm,.xlsx,.xlsm,.ods,.csv,.tsv,.txt,.md,.markdown,.json,.jsonl,.yaml,.yml,.toml,.ini,.conf,.xml,.ics,.vcf,.log,.go,.rs,.py,.js,.ts,.tsx,.jsx,.c,.h,.cpp,.hpp,.sh,.sql,.java,.cs,.html,.htm,.css,.zip,.tar,.tgz,.gz,.bz2,.xz,.7z,.rar">
               <button id="attach-btn" class="icon-btn icon-btn-sm attach-btn" type="button" title="Attach PDF, document, image, spreadsheet, text, or audio file" aria-label="Attach PDF, document, image, spreadsheet, text, or audio file" data-i18n-title="chat.attach_aria" data-i18n-aria="chat.attach_aria">
                 <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.44 11.05 12.25 20.24a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
               </button>
@@ -750,7 +750,7 @@
           <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>
           <span data-i18n="docs.add_document">Add document</span>
         </button>
-        <input id="doc-file-input" class="sr" type="file" multiple accept=".pdf,.docx,.pptx,.xlsx,.xlsm,.odt,.ods,.odp,.rtf,.epub,.eml,.txt,.md,.markdown,.csv,.tsv,.json,.jsonl,.yaml,.yml,.toml,.ini,.conf,.html,.htm,.xml,.ics,.vcf,.log,.sql,.py,.go,.ts,.tsx,.js,.jsx,.rs,.c,.cpp,.h,.sh,.java,.cs,.rb,.php,.kt,.swift,.vue,.proto,.ps1,.tex,.cmake,.png,.jpg,.jpeg,.webp,.gif,.bmp,.tif,.tiff,.svg,.heic,.heif,.avif,.wav,.mp3,.m4a,.flac,.ogg,.opus,.webm,.zip,.tar,.tgz,.gz,.bz2,.xz,.7z,.rar">
+        <input id="doc-file-input" class="sr" type="file" tabindex="-1" aria-label="Add document" data-i18n-aria="docs.add_document" multiple accept=".pdf,.docx,.pptx,.xlsx,.xlsm,.odt,.ods,.odp,.rtf,.epub,.eml,.txt,.md,.markdown,.csv,.tsv,.json,.jsonl,.yaml,.yml,.toml,.ini,.conf,.html,.htm,.xml,.ics,.vcf,.log,.sql,.py,.go,.ts,.tsx,.js,.jsx,.rs,.c,.cpp,.h,.sh,.java,.cs,.rb,.php,.kt,.swift,.vue,.proto,.ps1,.tex,.cmake,.png,.jpg,.jpeg,.webp,.gif,.bmp,.tif,.tiff,.svg,.heic,.heif,.avif,.wav,.mp3,.m4a,.flac,.ogg,.opus,.webm,.zip,.tar,.tgz,.gz,.bz2,.xz,.7z,.rar">
         <div class="doc-tree-section" aria-label="Document views" data-i18n-aria="docs.views_aria">
           <button class="doc-tree-btn" type="button" data-doc-view="all" aria-current="true">
             <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" rx="2"/><path d="M5.5 6h5M5.5 9h5"/></svg>
@@ -961,6 +961,7 @@
           <div class="doc-chat-dock" aria-label="Ask about this document" data-i18n-aria="docs.ask_aria">
             <div id="doc-chat-thread" class="doc-chat-thread" hidden></div>
             <form id="doc-chat-form" class="doc-composer">
+              <label for="doc-chat-input" class="sr" data-i18n="docs.ask_label">Ask about this document</label>
               <input id="doc-chat-input" type="text" placeholder="Ask about this document…" data-i18n-placeholder="docs.ask_placeholder" autocomplete="off">
               <button id="doc-chat-send" class="doc-send-btn" type="submit" aria-label="Send" title="Send" data-i18n-aria="common.send" data-i18n-title="common.send">
                 <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 12.5V3.5M4.5 7L8 3.5 11.5 7"/></svg>
@@ -991,6 +992,7 @@
         </div>
         <div class="doc-reorg-dock">
           <form id="doc-reorg-form" class="doc-composer doc-reorg-composer">
+            <label for="doc-reorg-input" class="sr" data-i18n="docs.reorg_input_label">Refine folder proposal</label>
             <input id="doc-reorg-input" type="text" placeholder="What should be different? e.g. Keep manuals flat or group cloud under Finance/Cloud…" data-i18n-placeholder="docs.reorg_input_placeholder" autocomplete="off">
             <button id="doc-reorg-send" class="doc-send-btn" type="submit" aria-label="Update proposal" title="Update proposal" data-i18n-aria="docs.reorg_update_aria" data-i18n-title="docs.reorg_update_aria">
               <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 12.5V3.5M4.5 7L8 3.5 11.5 7"/></svg>
@@ -1151,96 +1153,6 @@
           </section>
         </div>
       </div>
-
-      <div id="sched-drawer-backdrop" class="sched-drawer-backdrop" hidden></div>
-      <aside id="sched-drawer" class="sched-drawer" role="dialog" aria-label="New scheduled job" data-i18n-aria="scheduled.new_scheduled_job" hidden>
-        <div class="sched-drawer-head">
-          <h3 data-i18n="scheduled.new_scheduled_job">New scheduled job</h3>
-          <button id="btn-sched-drawer-close" class="icon-btn icon-btn-sm" type="button" aria-label="Close drawer" data-i18n-aria="scheduled.close_drawer_aria">
-            <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
-          </button>
-        </div>
-        <div class="sched-drawer-body">
-          <div id="sched-mode-tabs" class="bj-mode-tabs" role="tablist" aria-label="New job type" data-i18n-aria="scheduled.new_job_type_aria">
-            <button id="sched-mode-reminders" class="bj-mode-tab" type="button" role="tab" aria-selected="true" aria-controls="sched-drawer-reminder" data-i18n="scheduled.reminder">Reminder</button>
-            <button id="sched-mode-batch" class="bj-mode-tab" type="button" role="tab" aria-selected="false" aria-controls="sched-drawer-batch" data-i18n="scheduled.folder_batch">Folder batch</button>
-          </div>
-
-          <div id="sched-drawer-reminder" role="tabpanel" aria-labelledby="sched-mode-reminders">
-            <form id="sched-add-form" class="sched-add">
-              <div class="sched-add-grid">
-                <div class="bj-field">
-                  <label for="sched-add-title" data-i18n="common.title">Title</label>
-                  <input id="sched-add-title" class="sched-input" type="text" placeholder="Pay quarterly tax" data-i18n-placeholder="scheduled.title_placeholder" maxlength="120" autocomplete="off">
-                </div>
-                <div class="bj-field">
-                  <label for="sched-add-when" data-i18n="scheduled.when">When</label>
-                  <input id="sched-add-when" class="sched-input" type="text" placeholder="e.g. every first Monday 9:00" data-i18n-placeholder="scheduled.when_placeholder" maxlength="120" autocomplete="off">
-                </div>
-                <div class="bj-field">
-                  <label for="sched-add-policy" data-i18n="scheduled.if_closed">If tona was closed</label>
-                  <select id="sched-add-policy" class="sched-select">
-                    <option value="catch_up" data-i18n="scheduled.policy_catch_up">Catch up at start</option>
-                    <option value="skip" data-i18n="scheduled.policy_skip">Skip if missed</option>
-                  </select>
-                </div>
-              </div>
-              <p id="sched-add-preview" class="sched-preview muted small" aria-live="polite" hidden></p>
-              <div class="bj-form-acts">
-                <button id="sched-add-submit" class="send sm" type="submit" data-i18n="scheduled.add_reminder" disabled>Add reminder</button>
-              </div>
-            </form>
-          </div>
-
-          <div id="sched-drawer-batch" class="bj-pane" role="tabpanel" aria-labelledby="sched-mode-batch" hidden>
-            <form id="bj-form" class="bj-card">
-              <p class="bj-note" data-i18n="scheduled.batch_note">Run a task across a local folder in the background. Originals stay read-only and are never modified or deleted.</p>
-              <div class="bj-grid">
-                <div class="bj-field full">
-                  <label for="bj-folder" data-i18n="scheduled.local_folder_path">Local folder path</label>
-                  <input id="bj-folder" class="bj-input mono" type="text" placeholder="/path/to/invoices-or-scans" data-i18n-placeholder="scheduled.folder_placeholder" autocomplete="off">
-                </div>
-                <div class="bj-field">
-                  <label for="bj-task" data-i18n="scheduled.task">Task</label>
-                  <select id="bj-task" class="bj-select">
-                    <option value="extract_invoices" data-i18n="scheduled.task_invoices">Extract invoices</option>
-                    <option value="ocr_scans" data-i18n="scheduled.task_ocr">OCR scans</option>
-                    <option value="transcribe_audio" data-i18n="scheduled.task_audio">Transcribe audio</option>
-                    <option value="tag_summarize" data-i18n="scheduled.task_tag">Tag &amp; summarize</option>
-                  </select>
-                </div>
-                <div class="bj-field">
-                  <label for="bj-schedule" data-i18n="scheduled.schedule">Schedule</label>
-                  <select id="bj-schedule" class="bj-select">
-                    <option value="when_idle" data-i18n="scheduled.sched_idle">When idle (pauses while you work)</option>
-                    <option value="now" data-i18n="scheduled.sched_now">Run now (background priority)</option>
-                    <option value="overnight" data-i18n="scheduled.sched_overnight">Overnight (22:00-07:00)</option>
-                  </select>
-                </div>
-                <div class="bj-field full">
-                  <label for="bj-title" data-i18n="scheduled.label_optional">Label (optional)</label>
-                  <input id="bj-title" class="bj-input" type="text" placeholder="Auto-filled from folder and task" data-i18n-placeholder="scheduled.label_placeholder" maxlength="120" autocomplete="off">
-                </div>
-              </div>
-              <div class="bj-form-acts">
-                <button id="bj-preview-btn" class="ghost sm" type="button" data-i18n="scheduled.test_samples">Test on 3 samples</button>
-                <button id="bj-start-btn" class="send sm" type="submit" data-i18n="scheduled.start_job">Start job</button>
-              </div>
-            </form>
-            <section id="bj-preview" class="bj-card" aria-label="Sample preview" data-i18n-aria="scheduled.sample_preview" hidden>
-              <div class="bj-section-divider"></div>
-              <div class="bj-head">
-                <div>
-                  <h3 data-i18n="scheduled.sample_preview">3-sample preview</h3>
-                  <span id="bj-preview-summary" class="bj-meta"></span>
-                </div>
-                <button id="bj-preview-close" class="plain" type="button" data-i18n="common.dismiss">Dismiss</button>
-              </div>
-              <ul id="bj-preview-list" class="bj-items"></ul>
-            </section>
-          </div>
-        </div>
-      </aside>
     </section>
 
     <section id="knowledge-main" class="kg-main" aria-labelledby="kg-heading">
@@ -2056,6 +1968,96 @@
     <button class="send" type="button" id="sched-history-close" data-close data-i18n="common.close">Close</button>
   </div>
 </dialog>
+<div id="sched-drawer-backdrop" class="sched-drawer-backdrop" hidden></div>
+<aside id="sched-drawer" class="sched-drawer" role="dialog" aria-modal="true" aria-label="New scheduled job" data-i18n-aria="scheduled.new_scheduled_job" hidden>
+  <div class="sched-drawer-head">
+    <h3 data-i18n="scheduled.new_scheduled_job">New scheduled job</h3>
+    <button id="btn-sched-drawer-close" class="icon-btn icon-btn-sm" type="button" aria-label="Close drawer" data-i18n-aria="scheduled.close_drawer_aria">
+      <svg class="ic ic-sm" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+    </button>
+  </div>
+  <div class="sched-drawer-body">
+    <div id="sched-mode-tabs" class="bj-mode-tabs" role="tablist" aria-label="New job type" data-i18n-aria="scheduled.new_job_type_aria">
+      <button id="sched-mode-reminders" class="bj-mode-tab" type="button" role="tab" aria-selected="true" aria-controls="sched-drawer-reminder" data-i18n="scheduled.reminder">Reminder</button>
+      <button id="sched-mode-batch" class="bj-mode-tab" type="button" role="tab" aria-selected="false" aria-controls="sched-drawer-batch" data-i18n="scheduled.folder_batch">Folder batch</button>
+    </div>
+    <p id="sched-drawer-error" class="notice sched-notice" role="alert" hidden></p>
+
+    <div id="sched-drawer-reminder" role="tabpanel" aria-labelledby="sched-mode-reminders">
+      <form id="sched-add-form" class="sched-add">
+        <div class="sched-add-grid">
+          <div class="bj-field">
+            <label for="sched-add-title" data-i18n="common.title">Title</label>
+            <input id="sched-add-title" class="sched-input" type="text" placeholder="Pay quarterly tax" data-i18n-placeholder="scheduled.title_placeholder" maxlength="120" autocomplete="off">
+          </div>
+          <div class="bj-field">
+            <label for="sched-add-when" data-i18n="scheduled.when">When</label>
+            <input id="sched-add-when" class="sched-input" type="text" placeholder="e.g. every first Monday 9:00" data-i18n-placeholder="scheduled.when_placeholder" maxlength="120" autocomplete="off">
+          </div>
+          <div class="bj-field">
+            <label for="sched-add-policy" data-i18n="scheduled.if_closed">If tona was closed</label>
+            <select id="sched-add-policy" class="sched-select">
+              <option value="catch_up" data-i18n="scheduled.policy_catch_up">Catch up at start</option>
+              <option value="skip" data-i18n="scheduled.policy_skip">Skip if missed</option>
+            </select>
+          </div>
+        </div>
+        <p id="sched-add-preview" class="sched-preview muted small" aria-live="polite" hidden></p>
+        <div class="bj-form-acts">
+          <button id="sched-add-submit" class="send sm" type="submit" data-i18n="scheduled.add_reminder" disabled>Add reminder</button>
+        </div>
+      </form>
+    </div>
+
+    <div id="sched-drawer-batch" class="bj-pane" role="tabpanel" aria-labelledby="sched-mode-batch" hidden>
+      <form id="bj-form" class="bj-card">
+        <p class="bj-note" data-i18n="scheduled.batch_note">Run a task across a local folder in the background. Originals stay read-only and are never modified or deleted.</p>
+        <div class="bj-grid">
+          <div class="bj-field full">
+            <label for="bj-folder" data-i18n="scheduled.local_folder_path">Local folder path</label>
+            <input id="bj-folder" class="bj-input mono" type="text" placeholder="/path/to/invoices-or-scans" data-i18n-placeholder="scheduled.folder_placeholder" autocomplete="off">
+          </div>
+          <div class="bj-field">
+            <label for="bj-task" data-i18n="scheduled.task">Task</label>
+            <select id="bj-task" class="bj-select">
+              <option value="extract_invoices" data-i18n="scheduled.task_invoices">Extract invoices</option>
+              <option value="ocr_scans" data-i18n="scheduled.task_ocr">OCR scans</option>
+              <option value="transcribe_audio" data-i18n="scheduled.task_audio">Transcribe audio</option>
+              <option value="tag_summarize" data-i18n="scheduled.task_tag">Tag &amp; summarize</option>
+            </select>
+          </div>
+          <div class="bj-field">
+            <label for="bj-schedule" data-i18n="scheduled.schedule">Schedule</label>
+            <select id="bj-schedule" class="bj-select">
+              <option value="when_idle" data-i18n="scheduled.sched_idle">When idle (pauses while you work)</option>
+              <option value="now" data-i18n="scheduled.sched_now">Run now (background priority)</option>
+              <option value="overnight" data-i18n="scheduled.sched_overnight">Overnight (22:00-07:00)</option>
+            </select>
+          </div>
+          <div class="bj-field full">
+            <label for="bj-title" data-i18n="scheduled.label_optional">Label (optional)</label>
+            <input id="bj-title" class="bj-input" type="text" placeholder="Auto-filled from folder and task" data-i18n-placeholder="scheduled.label_placeholder" maxlength="120" autocomplete="off">
+          </div>
+        </div>
+        <div class="bj-form-acts">
+          <button id="bj-preview-btn" class="ghost sm" type="button" data-i18n="scheduled.test_samples">Test on 3 samples</button>
+          <button id="bj-start-btn" class="send sm" type="submit" data-i18n="scheduled.start_job">Start job</button>
+        </div>
+      </form>
+      <section id="bj-preview" class="bj-card" aria-label="Sample preview" data-i18n-aria="scheduled.sample_preview" hidden>
+        <div class="bj-section-divider"></div>
+        <div class="bj-head">
+          <div>
+            <h3 data-i18n="scheduled.sample_preview">3-sample preview</h3>
+            <span id="bj-preview-summary" class="bj-meta"></span>
+          </div>
+          <button id="bj-preview-close" class="plain" type="button" data-i18n="common.dismiss">Dismiss</button>
+        </div>
+        <ul id="bj-preview-list" class="bj-items"></ul>
+      </section>
+    </div>
+  </div>
+</aside>
 <div id="doc-viewer-modal" class="doc-viewer-backdrop" hidden>
   <div class="doc-viewer-dialog" role="dialog" aria-modal="true" aria-labelledby="doc-vw-title">
     <div class="doc-viewer-bar">

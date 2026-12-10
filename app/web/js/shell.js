@@ -5,10 +5,11 @@
 const $ = (id) => document.getElementById(id);
 
 export class ShellChrome {
-  constructor({ onOpenScheduled, onOpenSettings, onPhoneMenu }) {
+  constructor({ onOpenScheduled, onOpenSettings, onPhoneMenu, onOpenCanvasSheet }) {
     this.onOpenScheduled = onOpenScheduled;
     this.onOpenSettings = onOpenSettings;
     this.onPhoneMenu = onPhoneMenu;
+    this.onOpenCanvasSheet = onOpenCanvasSheet;
     this.railManual = null;
     this.prevView = { section: "chats", screen: "chat" };
   }
@@ -112,7 +113,10 @@ export class ShellChrome {
     for (const id of ["settings-open-phone", "settings-open-notes", "settings-open-documents", "settings-open-sources"]) {
       $(id)?.addEventListener("click", () => this.onOpenSettings());
     }
-    $("canvas-open").addEventListener("click", () => $("canvas-sheet").showModal());
+    $("canvas-open").addEventListener("click", () => {
+      $("canvas-sheet").showModal();
+      this.onOpenCanvasSheet?.();
+    });
     $("more").addEventListener("click", () => $("chat-sheet").showModal());
     $("sheet-rename").addEventListener("click", () => {
       $("chat-sheet").close();
