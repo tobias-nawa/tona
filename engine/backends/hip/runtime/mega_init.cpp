@@ -112,6 +112,7 @@ Mega::Mega(const ModelBase& m, MegaOptions opt)
       feat_layers_(std::move(opt.feat_layers)) {
     drafter_ = opt.drafter;
     mtp_ = opt.mtp;
+    profile_path_ = std::move(opt.profile_path);
     mtp_on_ = (opt.mtp != nullptr || m.mtp_source() == MtpSource::EmbeddedInModel) && !env::flag("TONA_NO_MTP");
     if (h_.ple_ngram) ple_table_ = m.ngram_input()->table();
     kernels_ = &kernels_of(m);

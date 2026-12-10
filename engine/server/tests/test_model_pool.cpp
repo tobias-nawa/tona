@@ -53,48 +53,48 @@ struct Gate {
 void test_single_slot_pool() {
     ModelPool pool;
     EXPECT(pool.size() == 1);
-    EXPECT(&pool.active() == pool.resolve(""));
-    EXPECT(&pool.active() == pool.resolve("default"));
+    EXPECT(pool.active() == pool.resolve(""));
+    EXPECT(pool.active() == pool.resolve("default"));
     // Single-model server falls back to default for arbitrary client model names (e.g. Claude Code)
-    EXPECT(&pool.active() == pool.resolve("claude-sonnet-4"));
+    EXPECT(pool.active() == pool.resolve("claude-sonnet-4"));
 
     pool.set_default_identity("tona-coder", "Tona Coder");
-    EXPECT(pool.active().id == "tona-coder");
-    EXPECT(pool.active().display_name == "Tona Coder");
-    EXPECT(&pool.active() == pool.resolve("tona-coder"));
+    EXPECT(pool.active()->id == "tona-coder");
+    EXPECT(pool.active()->display_name == "Tona Coder");
+    EXPECT(pool.active() == pool.resolve("tona-coder"));
 }
 
 void test_multi_slot_routing_and_claude_alias() {
     ModelPool pool;
     pool.set_default_identity("coder-iq1_m", "Coder");
-    pool.add_alias(pool.active(), "qwen3.8-flash-next-coder");
+    pool.add_alias(*pool.active(), "qwen3.8-flash-next-coder");
     ModelSlot& second = pool.add("ornith-1.5-35b-a3b");
     pool.set_slot_identity(second, "ornith-1.5-35b", "Ornith 1.5");
     EXPECT(pool.size() == 2);
-    EXPECT(pool.resolve("") == &pool.active());
-    EXPECT(pool.resolve("default") == &pool.active());
-    EXPECT(pool.resolve("coder-iq1_m") == &pool.active());
-    EXPECT(pool.resolve("qwen3.8-flash-next-coder") == &pool.active());
-    EXPECT(pool.resolve("ornith-1.5-35b-a3b") == &second);
-    EXPECT(pool.resolve("ornith-1.5-35b") == &second);
+    EXPECT(pool.resolve("") == pool.active());
+    EXPECT(pool.resolve("default") == pool.active());
+    EXPECT(pool.resolve("coder-iq1_m") == pool.active());
+    EXPECT(pool.resolve("qwen3.8-flash-next-coder") == pool.active());
+    EXPECT(pool.resolve("ornith-1.5-35b-a3b").get() == &second);
+    EXPECT(pool.resolve("ornith-1.5-35b").get() == &second);
     // Claude Code subagent aliases fall back cleanly to the active slot even in multi-slot mode
-    EXPECT(pool.resolve("claude-sonnet-4-5") == &pool.active());
-    EXPECT(pool.resolve("claude-haiku-4-5") == &pool.active());
+    EXPECT(pool.resolve("claude-sonnet-4-5") == pool.active());
+    EXPECT(pool.resolve("claude-haiku-4-5") == pool.active());
     EXPECT(pool.find("claude-sonnet-4-5") == nullptr);
     // Unknown non-claude model IDs still return nullptr (404)
     EXPECT(pool.resolve("nonexistent") == nullptr);
     // Adding an existing ID returns the same slot and can promote it to default
     EXPECT(&pool.add("ornith-1.5-35b-a3b", true) == &second);
-    EXPECT(&pool.active() == &second);
+    EXPECT(pool.active().get() == &second);
     EXPECT(pool.is_active(second));
-    EXPECT(pool.resolve("claude-sonnet-4-5") == &second);
+    EXPECT(pool.resolve("claude-sonnet-4-5").get() == &second);
     EXPECT(pool.all().size() == 2);
 
     const ModelPool& cpool = pool;
-    EXPECT(&cpool.active() == &second);
-    EXPECT(cpool.resolve("ornith-1.5-35b-a3b") == &second);
+    EXPECT(cpool.active().get() == &second);
+    EXPECT(cpool.resolve("ornith-1.5-35b-a3b").get() == &second);
     EXPECT(cpool.resolve("nonexistent") == nullptr);
-    EXPECT(cpool.find("ornith-1.5-35b-a3b") == &second);
+    EXPECT(cpool.find("ornith-1.5-35b-a3b").get() == &second);
     EXPECT(cpool.find("nonexistent") == nullptr);
     const SlotIdentity id = cpool.identity_of(second);
     EXPECT(id.id == "ornith-1.5-35b-a3b" && id.display_name == "Ornith 1.5");
@@ -107,7 +107,7 @@ void test_multi_slot_routing_and_claude_alias() {
 void test_exclusive_swap_drains_before_loading() {
     ModelPool pool;
     pool.set_default_identity("model-a", "Model A");
-    ModelSlot& a = pool.active();
+    ModelSlot& a = *pool.active();
     ModelSlot& b = pool.add("model-b");
 
     std::mutex ev_mu;
@@ -155,14 +155,14 @@ void test_exclusive_swap_drains_before_loading() {
     req_b.join();
 
     EXPECT(b_got && a.lifecycle->state() == ModelState::Unloaded && b.lifecycle->state() == ModelState::Loaded);
-    EXPECT(&pool.active() == &b);
+    EXPECT(pool.active().get() == &b);
     EXPECT(max_loaded.load() == 1);  // never two models in VRAM simultaneously
     EXPECT(exits.load() == 0);       // swap eviction never triggers idle-exit
     EXPECT((events == std::vector<std::string>{"load:a", "unload:a", "load:b"}));
 
     // switch_to back to A drains B and loads A cleanly
     const SwitchResult sw = pool.switch_to("model-a");
-    EXPECT(sw.found && sw.ok && sw.slot == &a && &pool.active() == &a);
+    EXPECT(sw.found && sw.ok && sw.slot.get() == &a && pool.active().get() == &a);
     EXPECT(a.lifecycle->state() == ModelState::Loaded && b.lifecycle->state() == ModelState::Unloaded);
     EXPECT(max_loaded.load() == 1);
     EXPECT(!pool.switch_to("missing").found);
@@ -172,7 +172,7 @@ void test_exclusive_swap_drains_before_loading() {
 void test_concurrent_requests_serialize_swap() {
     ModelPool pool;
     pool.set_default_identity("model-a", "Model A");
-    ModelSlot& a = pool.active();
+    ModelSlot& a = *pool.active();
     ModelSlot& b = pool.add("model-b");
 
     Gate load_b_gate;
@@ -268,7 +268,7 @@ void test_model_catalog_file_and_dir_scan() {
     int new_slots = 0;
     const size_t added = register_catalog_entries(pool, loaded, coder1.string(), [&](ModelSlot&) { new_slots++; });
     EXPECT(added == 1 && new_slots == 1 && pool.size() == 2);
-    EXPECT(pool.active().id == "coder-iq1_m" && pool.active().display_name == "Coder IQ1_M");
+    EXPECT(pool.active()->id == "coder-iq1_m" && pool.active()->display_name == "Coder IQ1_M");
     EXPECT(pool.find("ornith-1.5-35b-a3b") != nullptr);
     // Re-running refresh is idempotent
     EXPECT(register_catalog_entries(pool, loaded, coder1.string(), [&](ModelSlot&) { new_slots++; }) == 0);
@@ -291,6 +291,47 @@ void test_encoder_registry_hook() {
     EXPECT(!tona::vision::has_registered_encoder());
 }
 
+void run_stress_worker(ModelPool& pool, const std::atomic<bool>& stop, int tid) {
+    int step = 0;
+    while (!stop.load(std::memory_order_acquire)) {
+        const std::string name = (step++ % 3 == 0) ? "anchor" : ("dyn-" + std::to_string((tid + step) % 4));
+        if (auto slot = pool.resolve(name)) {
+            auto lease = pool.acquire_lease(slot, true);
+            (void)pool.identity_of(*slot);
+            if (lease) std::this_thread::yield();
+        }
+        for (const auto& s : pool.all()) (void)pool.identity_of(*s);
+        (void)pool.switch_to(name, true);
+    }
+}
+
+void run_stress_round(ModelPool& pool, const LifecycleConfig& cfg) {
+    for (int k = 0; k < 4; ++k)
+        pool.add("dyn-" + std::to_string(k)).lifecycle = std::make_unique<ModelLifecycle>(cfg, [] {}, [] {});
+    std::atomic<bool> stop{false};
+    std::vector<std::thread> workers;
+    workers.emplace_back([&] {
+        for (int k = 0; k < 4; ++k) {
+            std::this_thread::yield();
+            (void)pool.remove("dyn-" + std::to_string(k));
+        }
+        stop.store(true, std::memory_order_release);
+    });
+    for (int t = 0; t < 4; ++t) workers.emplace_back([&, t] { run_stress_worker(pool, stop, t); });
+    for (auto& th : workers) th.join();
+}
+
+void test_concurrent_remove_switch_lease_stress() {
+    ModelPool pool;
+    pool.set_default_identity("anchor", "Anchor");
+    LifecycleConfig cfg;
+    cfg.lazy_load = true;
+    pool.active()->lifecycle = std::make_unique<ModelLifecycle>(cfg, [] {}, [] {});
+    for (int round = 0; round < 12; ++round) run_stress_round(pool, cfg);
+    EXPECT(pool.size() == 1 && pool.active() != nullptr);
+    pool.shutdown_all();
+}
+
 }  // namespace
 
 int main() {
@@ -302,5 +343,6 @@ int main() {
         test_model_catalog_file_and_dir_scan();
         test_request_model_field();
         test_encoder_registry_hook();
+        test_concurrent_remove_switch_lease_stress();
     });
 }

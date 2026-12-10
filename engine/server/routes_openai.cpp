@@ -206,45 +206,46 @@ void write_sse_error(httplib::DataSink& sink, const std::string& msg) {
     sink.done();
 }
 
-void run_queued_openai_stream(ServerContext& ctx, ModelSlot& slot, const httplib::Request& req,
+void run_queued_openai_stream(ServerContext& ctx, const std::shared_ptr<ModelSlot>& slot, const httplib::Request& req,
                               httplib::DataSink& sink) {
-    const std::string smodel = slot_model_id(ctx, slot);
+    if (!slot) return write_sse_error(sink, "model unavailable");
+    const std::string smodel = slot_model_id(ctx, *slot);
     const auto wait_res = ctx.scheduler.wait_coding_turn(
         smodel, [&] { return sink.is_writable() && sink.write(kParkedSse.data(), kParkedSse.size()); });
     if (wait_res != ModelScheduler::WaitResult::Acquired) {
         sink.done();
         return;
     }
-    auto lease_res = slot.lifecycle ? ctx.pool.acquire_lease(slot, !ctx.scheduler.co_resident())
-                                    : ModelLifecycle::LeaseResult{ModelLifecycle::Lease{}, ModelState::Loaded, {}};
-    if (slot.lifecycle && !lease_res)
+    auto lease_res = slot->lifecycle ? ctx.pool.acquire_lease(slot, !ctx.scheduler.co_resident())
+                                     : ModelLifecycle::LeaseResult{ModelLifecycle::Lease{}, ModelState::Loaded, {}};
+    if (slot->lifecycle && !lease_res)
         return write_sse_error(sink, lease_res.error.empty() ? "model unavailable" : lease_res.error);
-    if (!slot.engine || !slot.chat) return write_sse_error(sink, "model engine not ready");
+    if (!slot->engine || !slot->chat) return write_sse_error(sink, "model engine not ready");
     Request q;
     auto job = std::make_shared<Job>();
     httplib::Response dummy;
-    if (!parse_request(ctx, slot, req, dummy, q, *job)) return write_sse_error(sink, "invalid request");
-    if ((int64_t)job->prompt.size() + 8 > slot.engine->max_ctx())
+    if (!parse_request(ctx, *slot, req, dummy, q, *job)) return write_sse_error(sink, "invalid request");
+    if ((int64_t)job->prompt.size() + 8 > slot->engine->max_ctx())
         return write_sse_error(sink, "prompt exceeds maximum context length");
-    configure_job(*job, q, slot.chat);
-    slot.engine->submit(job);
+    configure_job(*job, q, slot->chat);
+    slot->engine->submit(job);
     const auto coding =
         std::make_shared<CodingActivity::Guard>(ctx.coding.enter(smodel, req.get_header_value("X-Tona-Project")));
     const Identity who{
         rand_id("chatcmpl-"),
         std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count(),
         smodel, coding, nullptr};
-    stream_completion(*job, q, who, *slot.chat, sink);
+    stream_completion(*job, q, who, *slot->chat, sink);
 }
 
 // Handles coding-agent ownership and waiting queue before lease acquisition; returns false when response is handled.
-bool prepare_openai_coding_turn(ServerContext& ctx, ModelSlot& slot, const httplib::Request& req,
+bool prepare_openai_coding_turn(ServerContext& ctx, const std::shared_ptr<ModelSlot>& slot, const httplib::Request& req,
                                 httplib::Response& res, const std::string& smodel) {
     if (!is_coding_agent_request(req)) return true;
     if (ctx.scheduler.should_hold_coding()) {
         if (peek_request_stream(req.body)) {
             res.set_header("Cache-Control", "no-cache");
-            res.set_chunked_content_provider("text/event-stream", [&ctx, &slot, req](size_t, httplib::DataSink& sink) {
+            res.set_chunked_content_provider("text/event-stream", [&ctx, slot, req](size_t, httplib::DataSink& sink) {
                 run_queued_openai_stream(ctx, slot, req, sink);
                 return true;
             });
@@ -266,13 +267,13 @@ void handle_completions(ServerContext& ctx, const httplib::Request& req, httplib
     if (!check_app_scheduler_guard(ctx, req, res)) return;
     auto fg = ctx.context ? std::make_shared<ContextHook::ForegroundGuard>(ctx.context->enter_foreground())
                           : std::shared_ptr<ContextHook::ForegroundGuard>{};
-    ModelSlot* slot = resolve_request_slot(ctx, req.body, res, true);
+    const auto slot = resolve_request_slot(ctx, req.body, res, true);
     if (!slot) return;
     const std::string smodel = slot_model_id(ctx, *slot);
-    if (!prepare_openai_coding_turn(ctx, *slot, req, res, smodel)) return;
+    if (!prepare_openai_coding_turn(ctx, slot, req, res, smodel)) return;
     std::shared_ptr<ModelScheduler::AppGuard> app;
     if (is_app_request(req)) app = std::make_shared<ModelScheduler::AppGuard>(ctx.scheduler.enter_app(smodel));
-    const auto lease = acquire_request_lease(ctx, *slot, res, true);
+    const auto lease = acquire_request_lease(ctx, slot, res, true);
     if (!lease) return;
     if (!slot->engine || !slot->tok || !slot->chat)
         return send_error(res, 503, {{"error", {{"message", "model engine not ready"}, {"type", "server_error"}}}});
@@ -297,11 +298,11 @@ void handle_completions(ServerContext& ctx, const httplib::Request& req, httplib
         smodel, std::move(coding), std::move(app)};
     if (!q.stream) return respond_plain(*job, q, who, *slot->chat, req, res);
     res.set_header("Cache-Control", "no-cache");
-    res.set_chunked_content_provider(
-        "text/event-stream", [job, lease, fg, q = q, who = who, fmt = slot->chat](size_t, httplib::DataSink& sink) {
-            stream_completion(*job, q, who, *fmt, sink);
-            return true;
-        });
+    res.set_chunked_content_provider("text/event-stream", [slot, job, lease, fg, q = q, who = who, fmt = slot->chat](
+                                                              size_t, httplib::DataSink& sink) {
+        stream_completion(*job, q, who, *fmt, sink);
+        return true;
+    });
 }
 
 }  // namespace

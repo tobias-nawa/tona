@@ -65,7 +65,7 @@ void test_embeddings_happy_path_and_errors() {
 
     EmbedServer srv;
     srv.ctx.opt.api_key = "test-embed-secret-key";
-    srv.ctx.active().embed = std::make_unique<tona::qwen3_embed::EmbeddingService>(path, "cpu");
+    srv.ctx.active()->embed = std::make_unique<tona::qwen3_embed::EmbeddingService>(path, "cpu");
     srv.ctx.pool.set_default_identity("qwen3-embed-tiny", "Qwen3 Embedding Tiny");
     srv.ctx.ready = true;
     srv.start();
@@ -143,16 +143,16 @@ void test_embeddings_lifecycle_and_pool() {
     srv.ctx.opt.lazy_load = true;
     LifecycleConfig cfg;
     cfg.lazy_load = true;
-    srv.ctx.active().lifecycle = std::make_unique<ModelLifecycle>(
+    srv.ctx.active()->lifecycle = std::make_unique<ModelLifecycle>(
         cfg,
         [&] {
             loads++;
-            srv.ctx.active().embed = std::make_unique<tona::qwen3_embed::EmbeddingService>(path, "cpu");
+            srv.ctx.active()->embed = std::make_unique<tona::qwen3_embed::EmbeddingService>(path, "cpu");
             srv.ctx.ready = true;
         },
         [&] {
             srv.ctx.ready = false;
-            srv.ctx.active().reset_runtime();
+            srv.ctx.active()->reset_runtime();
         });
     srv.start();
 

@@ -4,6 +4,7 @@
 // backend maps it to its own options; fields it cannot serve (e.g. no DFlash drafter) make its constructor throw.
 #pragma once
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace tona {
@@ -18,6 +19,7 @@ struct CreateOptions {
     std::vector<int64_t> feat_layers;  // inputs of these layers are kept per token, for the DFlash drafter
     const Gguf* drafter = nullptr;     // DFlash drafter, or null
     const MtpHead* mtp = nullptr;      // MTP head, or null
+    std::string profile_path;          // optional expert profile path; falls back to TONA_EXPERT_PROFILE when empty
 };
 
 }  // namespace tona::backend

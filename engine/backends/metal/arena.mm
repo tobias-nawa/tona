@@ -68,10 +68,10 @@ int64_t arena_request(Device& dev, const Qwen4ExpModel& m) {
 
 }  // namespace
 
-std::unique_ptr<Arena> Arena::create(Device& dev, const Qwen4ExpModel& m) {
+std::unique_ptr<Arena> Arena::create(Device& dev, const Qwen4ExpModel& m, const std::string& profile_path) {
     const int64_t budget = arena_request(dev, m);
     if (budget == 0) return nullptr;
-    const char* path = env::text("TONA_EXPERT_PROFILE");
+    const char* path = !profile_path.empty() ? profile_path.c_str() : env::text("TONA_EXPERT_PROFILE");
     const auto layout = backend::ExpertLayout::uniform(m.hp().n_layer, m.hp().n_expert);
     std::vector<uint32_t> profile =
         path ? backend::read_expert_profile(path, layout, "Metal arena") : std::vector<uint32_t>{};

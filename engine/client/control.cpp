@@ -8,7 +8,9 @@
 
 #include "base/env.h"
 #include "base/io/httplib_include.h"
+#include "base/json_safe.h"
 #include "client/settings.h"
+#include "client/views/term.h"
 #include "core/catalog.h"
 #include "core/config.h"
 #include "core/flow.h"
@@ -27,7 +29,7 @@ namespace {
 std::string last_line(const std::string& text) {
     std::string t = install::trim(text);
     const size_t nl = t.rfind('\n');
-    return nl == std::string::npos ? t : t.substr(nl + 1);
+    return top::sanitize_terminal_text(nl == std::string::npos ? t : t.substr(nl + 1));
 }
 
 // Free bytes where the models go: the folder itself, else its nearest existing parent (it is created by the download)
@@ -142,11 +144,11 @@ std::string read_switch_api_key(const Env& env) {
 }
 
 std::string extract_switch_error(const std::string& body, int status) {
-    const nlohmann::json j = nlohmann::json::parse(body, nullptr, false);
+    const nlohmann::json j = tona::safe_json_parse(body);
     if (j.is_object() && j.contains("error")) {
-        if (j["error"].is_string()) return j["error"].get<std::string>();
+        if (j["error"].is_string()) return top::sanitize_terminal_text(j["error"].get<std::string>());
         if (j["error"].is_object() && j["error"].contains("message") && j["error"]["message"].is_string())
-            return j["error"]["message"].get<std::string>();
+            return top::sanitize_terminal_text(j["error"]["message"].get<std::string>());
     }
     return "server answered " + std::to_string(status);
 }

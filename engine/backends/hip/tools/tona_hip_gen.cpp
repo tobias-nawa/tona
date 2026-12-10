@@ -100,9 +100,17 @@ Session::Session(const Options& o) : model(o.model_path), tok(model.gguf()) {
     if (o.mega) {
         const bool gpu_drafter = drafter && !env::flag("TONA_DFLASH_CPU");
         mg = std::make_unique<tona::gpu::Mega>(
-            model, tona::gpu::MegaOptions{o.slots, o.ctx, o.blocks, !env::flag("TONA_MEGA_F32"),
-                                          drafter ? drafter->target_layers() : std::vector<int64_t>{},
-                                          gpu_drafter ? drafter_file.get() : nullptr, nullptr});
+            model, tona::gpu::MegaOptions{
+                       .expert_slots = o.slots,
+                       .max_ctx = o.ctx,
+                       .blocks = o.blocks,
+                       .int8 = !env::flag("TONA_MEGA_F32"),
+                       .feat_layers = drafter ? drafter->target_layers() : std::vector<int64_t>{},
+                       .drafter = gpu_drafter ? drafter_file.get() : nullptr,
+                       .mtp = nullptr,
+                       .release_maps = false,
+                       .profile_path = {},
+                   });
     } else {
         fw = std::make_unique<tona::gpu::Forward>(model, o.slots > 0 ? o.slots : 64, o.ctx);
     }

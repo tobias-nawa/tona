@@ -16,12 +16,27 @@ namespace tona::server::schema {
 namespace {
 
 using detail::FirstBytes;
+using detail::NodeBitset;
 
 void collect_branch_first(const CompiledSchema& s, const Branch& br, FirstBytes& fb);
 
-void collect_val_start_first(const CompiledSchema& s, const Branch& br, FirstBytes& fb);
+void collect_val_start_first(const CompiledSchema& s, const Branch& br, FirstBytes& fb, NodeBitset* visited = nullptr);
 
-void collect_val_start_complex(const CompiledSchema& s, const Branch& br, const SchemaNode& node, FirstBytes& fb) {
+void collect_val_start_anyof(const CompiledSchema& s, const Branch& br, const SchemaNode& node, FirstBytes& fb,
+                             NodeBitset* visited) {
+    NodeBitset local_vis(visited ? 0 : s.nodes.size());
+    NodeBitset* vis = visited ? visited : &local_vis;
+    if (!vis->mark(br.frames[br.depth - 1].node)) return;
+    for (const uint16_t alt : node.alts) {
+        if (alt >= s.nodes.size()) continue;
+        Branch sub = br;
+        sub.frames[sub.depth - 1] = Frame{alt, 0, 0, 0, detail::kValStart, kMaxWs};
+        collect_val_start_first(s, sub, fb, vis);
+    }
+}
+
+void collect_val_start_complex(const CompiledSchema& s, const Branch& br, const SchemaNode& node, FirstBytes& fb,
+                               NodeBitset* visited) {
     if (node.kind == NodeKind::Enum) {
         for (const std::string& lit : node.literals)
             if (!lit.empty()) fb.set(static_cast<uint8_t>(lit[0]));
@@ -30,26 +45,23 @@ void collect_val_start_complex(const CompiledSchema& s, const Branch& br, const 
     } else if (node.kind == NodeKind::Object) {
         if (br.nesting + node.min_depth <= kMaxDepth) fb.set('{');
     } else if (node.kind == NodeKind::AnyOf) {
-        for (const uint16_t alt : node.alts) {
-            Branch sub = br;
-            sub.frames[sub.depth - 1] = Frame{alt, 0, 0, 0, detail::kValStart, kMaxWs};
-            collect_val_start_first(s, sub, fb);
-        }
+        collect_val_start_anyof(s, br, node, fb, visited);
     } else {
         fb.set('n'), fb.set('t'), fb.set('f'), fb.set('"'), fb.set('-'), fb.set_range('0', '9');
         if (br.nesting + 1 <= kMaxDepth) fb.set('['), fb.set('{');
     }
 }
 
-void collect_val_start_first(const CompiledSchema& s, const Branch& br, FirstBytes& fb) {
+void collect_val_start_first(const CompiledSchema& s, const Branch& br, FirstBytes& fb, NodeBitset* visited) {
     const Frame& f = br.frames[br.depth - 1];
+    if (f.node >= s.nodes.size()) return;
     if (f.sub < kMaxWs) fb.set_ws();
     const SchemaNode& node = s.nodes[f.node];
     if (node.kind == NodeKind::Null) return fb.set('n');
     if (node.kind == NodeKind::Bool) return fb.set('t'), fb.set('f');
     if (node.kind == NodeKind::Integer || node.kind == NodeKind::Number) return fb.set('-'), fb.set_range('0', '9');
     if (node.kind == NodeKind::String) return fb.set('"');
-    collect_val_start_complex(s, br, node, fb);
+    collect_val_start_complex(s, br, node, fb, visited);
 }
 
 void collect_string_first(const Frame& f, FirstBytes& fb) {
@@ -94,7 +106,7 @@ void collect_array_first(const CompiledSchema& s, const Branch& br, const Schema
     const Frame& f = br.frames[br.depth - 1];
     if (f.phase == detail::kArrAfterItem) return fb.set(','), fb.set(']');
     if (f.phase == detail::kArrAfterOpen) fb.set(']');
-    if (br.depth < kMaxStack) {
+    if (br.depth < kMaxStack && node.item_node < s.nodes.size()) {
         Branch sub = br;
         sub.frames[sub.depth++] = Frame{node.item_node, 0, 0, 0, detail::kValStart, kMaxWs};
         collect_val_start_first(s, sub, fb);
@@ -115,8 +127,13 @@ void collect_object_first(const Frame& f, const SchemaNode& node, FirstBytes& fb
 
 void collect_container_first(const CompiledSchema& s, const Branch& br, FirstBytes& fb) {
     const Frame& f = br.frames[br.depth - 1];
+    if (f.node >= s.nodes.size()) return;
     const SchemaNode& node = s.nodes[f.node];
-    if (f.phase == detail::kObjKey) return fb.set(static_cast<uint8_t>(node.props[f.a].key_lit[f.pos]));
+    if (f.phase == detail::kObjKey) {
+        if (f.a < node.props.size() && f.pos < node.props[f.a].key_lit.size())
+            fb.set(static_cast<uint8_t>(node.props[f.a].key_lit[f.pos]));
+        return;
+    }
     if (f.sub < kMaxWs) fb.set_ws();
     if (f.phase <= detail::kArrAfterComma) return collect_array_first(s, br, node, fb);
     collect_object_first(f, node, fb);
@@ -125,6 +142,7 @@ void collect_container_first(const CompiledSchema& s, const Branch& br, FirstByt
 void collect_branch_first(const CompiledSchema& s, const Branch& br, FirstBytes& fb) {
     if (br.depth == 0) return;
     const Frame& f = br.frames[br.depth - 1];
+    if (f.node >= s.nodes.size()) return;
     if (detail::can_pop(s, f)) {
         Branch popped = br;
         popped.depth--;
@@ -136,7 +154,8 @@ void collect_branch_first(const CompiledSchema& s, const Branch& br, FirstBytes&
     if (f.phase >= detail::kStrBody && f.phase <= detail::kStrHex) return collect_string_first(f, fb);
     if (f.phase == detail::kEnumMatch) {
         const auto& lits = s.nodes[f.node].literals;
-        for (uint16_t i = f.a; i < f.b; i++)
+        const size_t hi = std::min<size_t>(f.b, lits.size());
+        for (size_t i = f.a; i < hi; i++)
             if (lits[i].size() > f.pos) fb.set(static_cast<uint8_t>(lits[i][f.pos]));
         return;
     }

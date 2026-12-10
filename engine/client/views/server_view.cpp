@@ -3,6 +3,7 @@
 #include "client/views/server_view.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include "client/views/term.h"
 
@@ -12,11 +13,26 @@ namespace {
 
 using top::jnum;
 using top::jstr;
+using top::sanitize_terminal_text;
+
+std::string jclean(const json& j, const char* key, const std::string& fallback = "") {
+    return sanitize_terminal_text(jstr(j, key, fallback));
+}
+
+bool jbool(const json& j, const char* key) {
+    return j.is_object() && j.contains(key) && j[key].is_boolean() && j[key].get<bool>();
+}
+
+int64_t safe_i64(double v) {
+    constexpr double kLo = -9e18, kHi = 9e18;
+    if (!std::isfinite(v) || v < kLo || v > kHi) return -1;
+    return static_cast<int64_t>(v);
+}
 
 Conversation parse_conversation(const json& a, const std::string& state) {
     Conversation c;
-    const json origin = a.contains("origin") ? a["origin"] : json::object();
-    c.agent = jstr(origin, "agent"), c.project = jstr(origin, "project"), c.role = jstr(origin, "role");
+    const json origin = a.is_object() && a.contains("origin") ? a["origin"] : json::object();
+    c.agent = jclean(origin, "agent"), c.project = jclean(origin, "project"), c.role = jclean(origin, "role");
     c.state = state;
     c.tok_s = jnum(a, "tok_s");
     const double done = jnum(a, "prefill_done"), total = jnum(a, "prefill_total"), elapsed = jnum(a, "elapsed");
@@ -42,19 +58,20 @@ void parse_requests(const json& engine, ServerView& v) {
     if (engine.contains("waiting") && engine["waiting"].is_array())
         for (const json& w : engine["waiting"]) {
             Conversation c;
-            c.agent = jstr(w, "agent"), c.project = jstr(w, "project"), c.role = jstr(w, "role"), c.state = "waiting";
+            c.agent = jclean(w, "agent"), c.project = jclean(w, "project"), c.role = jclean(w, "role"),
+            c.state = "waiting";
             v.running.push_back(c);
         }
 }
 
 void parse_memory(const json& status, ServerView& v) {
-    const json sys = status.contains("system") ? status["system"] : json::object();
-    const json gpu = sys.contains("gpu") ? sys["gpu"] : json::object();
-    const json ram = sys.contains("ram") ? sys["ram"] : json::object();
+    const json sys = status.contains("system") && status["system"].is_object() ? status["system"] : json::object();
+    const json gpu = sys.contains("gpu") && sys["gpu"].is_object() ? sys["gpu"] : json::object();
+    const json ram = sys.contains("ram") && sys["ram"].is_object() ? sys["ram"] : json::object();
     v.mem.vram_used = jnum(gpu, "vram_used"), v.mem.vram_total = jnum(gpu, "vram_total");
-    v.mem.unified = gpu.value("unified", false);
+    v.mem.unified = jbool(gpu, "unified");
     v.mem.ram_total = jnum(ram, "total"), v.mem.ram_available = jnum(ram, "available");
-    const json cfg = status.contains("config") ? status["config"] : json::object();
+    const json cfg = status.contains("config") && status["config"].is_object() ? status["config"] : json::object();
     // Pinned experts, plus the KV cache when it lives in RAM (apps/tona_server.cpp: config.kv_in)
     double tona = jnum(cfg, "pinned_gb");
     if (jstr(cfg, "kv_in") == "RAM") tona += jnum(cfg, "kv_gb");
@@ -65,8 +82,9 @@ void parse_memory(const json& status, ServerView& v) {
 void parse_phases(const json& status, ServerView& v) {
     if (!status.contains("phases") || !status["phases"].is_array()) return;
     for (const json& p : status["phases"]) {
+        if (!p.is_object()) continue;
         LoadPhase ph;
-        ph.name = jstr(p, "name");
+        ph.name = jclean(p, "name");
         ph.done = p.contains("t1") && !p["t1"].is_null();
         const double total = jnum(p, "total");
         ph.fraction = ph.done ? 1.0 : total > 0 ? std::min(1.0, jnum(p, "done") / total) : 0;
@@ -84,14 +102,14 @@ void parse_kv_pool(const json& status, ServerView& v) {
         v.kv_pool.slots_active = (int)jnum(kp, "slots_active");
         v.kv_pool.slots_cold = (int)jnum(kp, "slots_cold");
         v.kv_pool.slots_parked = (int)jnum(kp, "slots_parked");
-        v.kv_pool.priority = jstr(kp, "priority");
+        v.kv_pool.priority = jclean(kp, "priority");
     }
     if (status.contains("vram_reserve") && status["vram_reserve"].is_object()) {
         const json& vr = status["vram_reserve"];
         v.kv_pool.reserve_floor_bytes = jnum(vr, "floor_bytes");
         v.kv_pool.observed_other_vram_bytes = jnum(vr, "observed_other_bytes");
         v.kv_pool.effective_reserve_bytes = jnum(vr, "effective_reserve_bytes");
-        v.kv_pool.reserve_adaptive = vr.value("adaptive", false);
+        v.kv_pool.reserve_adaptive = jbool(vr, "adaptive");
     }
 }
 
@@ -126,13 +144,13 @@ std::string model_stem(const std::string& file) {
 
 ServerView parse_status(const json& status, bool up, const std::string& error) {
     ServerView v;
-    v.up = up, v.error = error;
+    v.up = up, v.error = sanitize_terminal_text(error);
     if (!up || !status.is_object()) return v;
-    v.ready = status.value("ready", false);
+    v.ready = jbool(status, "ready");
     v.uptime = jnum(status, "uptime");
-    if (status.contains("error")) v.error = jstr(status, "error");
-    const json cfg = status.contains("config") ? status["config"] : json::object();
-    v.model_file = jstr(cfg, "model"), v.drafter = jstr(cfg, "drafter"), v.n_ctx = jnum(cfg, "n_ctx");
+    if (status.contains("error")) v.error = jclean(status, "error");
+    const json cfg = status.contains("config") && status["config"].is_object() ? status["config"] : json::object();
+    v.model_file = jclean(cfg, "model"), v.drafter = jclean(cfg, "drafter"), v.n_ctx = jnum(cfg, "n_ctx");
     parse_phases(status, v);
     parse_memory(status, v);
     parse_kv_pool(status, v);
@@ -140,7 +158,7 @@ ServerView parse_status(const json& status, bool up, const std::string& error) {
     if (status.contains("recent") && status["recent"].is_array())
         for (const json& r : status["recent"]) {
             RecentRequest x;
-            x.time = (int64_t)jnum(r, "time"), x.agent = jstr(r, "agent"), x.project = jstr(r, "project");
+            x.time = safe_i64(jnum(r, "time")), x.agent = jclean(r, "agent"), x.project = jclean(r, "project");
             x.out_tokens = jnum(r, "out"), x.tok_s = jnum(r, "tok_s");
             v.recent.push_back(x);
         }

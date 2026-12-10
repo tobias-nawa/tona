@@ -81,7 +81,8 @@ json status_body(ServerContext& ctx) {
                       {"total", p.total},
                       {"t0", p.t0},
                       {"t1", p.t1 < 0 ? json(nullptr) : json(p.t1)}});
-    ModelSlot& slot = ctx.active();
+    const auto slot_ptr = ctx.active();
+    const ModelSlot& slot = *slot_ptr;
     const auto lease = slot.lifecycle ? slot.lifecycle->try_lease() : ModelLifecycle::Lease{};
     const bool loaded = slot.lifecycle ? static_cast<bool>(lease) : ctx.ready.load();
     json out = {{"ready", loaded},
@@ -131,7 +132,8 @@ int64_t slot_n_ctx(const ServerContext& ctx, const ModelSlot& slot, bool loaded)
 }
 
 void handle_health(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
-    ModelSlot& slot = ctx.active();
+    const auto slot_ptr = ctx.active();
+    const ModelSlot& slot = *slot_ptr;
     const std::string active_id = slot_model_id(ctx, slot);
     const auto lease = slot.lifecycle ? slot.lifecycle->try_lease() : ModelLifecycle::Lease{};
     if (slot.lifecycle && !lease) {
@@ -184,9 +186,9 @@ json model_entry_json(const ServerContext& ctx, const ModelSlot& slot, bool load
 }
 
 void handle_models(ServerContext& ctx, httplib::Response& res) {
-    const std::vector<ModelSlot*> slots = ctx.pool.all();
+    const std::vector<std::shared_ptr<ModelSlot>> slots = ctx.pool.all();
     json list = json::array();
-    for (ModelSlot* slot : slots) {
+    for (const auto& slot : slots) {
         const auto lease = slot->lifecycle ? slot->lifecycle->try_lease() : ModelLifecycle::Lease{};
         const ModelState st = slot->lifecycle ? slot->lifecycle->state() : ModelState::Loaded;
         if (slots.size() == 1 && slot->lifecycle && !lease && st != ModelState::Unloaded) {
@@ -202,7 +204,8 @@ void handle_models(ServerContext& ctx, httplib::Response& res) {
 }
 
 void handle_admin_load(ServerContext& ctx, httplib::Response& res) {
-    ModelSlot& slot = ctx.active();
+    const auto slot_ptr = ctx.active();
+    const ModelSlot& slot = *slot_ptr;
     if (!slot.lifecycle) return send_error(res, 501, {{"error", "lifecycle disabled"}});
     if (const std::string err = slot.lifecycle->load_now(); !err.empty())
         return send_error(res, 503, {{"status", "error"}, {"error", err}});
@@ -215,7 +218,8 @@ void cancel_lookback(ServerContext& ctx) {
 
 void handle_admin_unload(ServerContext& ctx, httplib::Response& res) {
     cancel_lookback(ctx);
-    ModelSlot& slot = ctx.active();
+    const auto slot_ptr = ctx.active();
+    const ModelSlot& slot = *slot_ptr;
     if (!slot.lifecycle) return send_error(res, 501, {{"error", "lifecycle disabled"}});
     const bool done = slot.lifecycle->request_unload();
     res.status = done ? 200 : 202;
@@ -227,7 +231,7 @@ void handle_admin_yield(ServerContext& ctx, httplib::Response& res) {
     if (woken == 0 && !ctx.scheduler.co_resident()) {
         const std::string cm = ctx.scheduler.last_coding_model();
         if (!cm.empty()) {
-            const ModelSlot* target = ctx.pool.find(cm);
+            const auto target = ctx.pool.find(cm);
             if (target && !ctx.pool.is_active(*target)) {
                 cancel_lookback(ctx);
                 ctx.pool.switch_to(cm, true);
@@ -245,7 +249,8 @@ bool refuse_if_coding_active(ServerContext& ctx, const json& body, httplib::Resp
     if (!json_bool(body, "if_idle") || !ctx.scheduler.should_block_app(ctx.coding.active(), json_bool(body, "force")))
         return false;
     const std::string cm = ctx.coding.model();
-    const std::string active_id = cm.empty() ? slot_model_id(ctx, ctx.active()) : cm;
+    const auto active_slot = ctx.active();
+    const std::string active_id = cm.empty() ? slot_model_id(ctx, *active_slot) : cm;
     const std::string proj = ctx.coding.project();
     json err = {{"error", "coding_active"}, {"coding_active", true}, {"model", active_id}, {"coding_model", active_id}};
     if (!proj.empty()) err["coding_project"] = proj;
@@ -326,7 +331,8 @@ void register_gate(ServerContext& ctx) {
             send_payload_too_large(res, is_openai_json_path(req.path));
             return httplib::Server::HandlerResponse::Handled;
         }
-        ModelSlot& slot = ctx.active();
+        const auto slot_ptr = ctx.active();
+        const ModelSlot& slot = *slot_ptr;
         const bool bypass = req.path == "/status" || req.path.starts_with("/admin/") ||
                             req.path.starts_with("/tona/v1/") || req.path == "/v1/audio/transcriptions" ||
                             (slot.lifecycle && (req.path == "/health" || req.path.starts_with("/v1/")));
@@ -362,10 +368,11 @@ void detect_route(ServerContext& ctx, const httplib::Request& req, httplib::Resp
         res.set_content(anthropic_error("invalid_request_error", "text over 1 MB").dump(), "application/json");
         return;
     }
-    ModelSlot& slot = ctx.active();
+    const auto slot_ptr = ctx.active();
+    const ModelSlot& slot = *slot_ptr;
     std::shared_ptr<ModelLifecycle::Lease> lease;
     if (slot.lifecycle) {
-        lease = acquire_request_lease(ctx, slot, res, false);
+        lease = acquire_request_lease(ctx, slot_ptr, res, false);
         if (!lease) return;
     }
     if (!ctx.ready || !slot.tok) {

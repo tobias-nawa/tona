@@ -10,6 +10,7 @@
 #include <thread>
 
 #include "base/io/httplib_include.h"
+#include "base/json_safe.h"
 #include "client/views/term.h"
 
 namespace tona::top {
@@ -21,6 +22,7 @@ using Parts = std::vector<std::pair<int, float>>;
 
 constexpr int kHistoryPolls = 600;  // 2.5 min at four polls per second
 constexpr double kRateWindowSeconds = 1.0;
+constexpr size_t kMaxStatusBytes = size_t(2) << 20;  // 2 MiB cap on /status JSON body
 
 class StatusPoller {
 public:
@@ -56,7 +58,7 @@ private:
         store_status(res);
         sh_.rate.push_back(sample_rates(t));
         // Know the projects from the recent requests too, so the view selection offers them
-        if (sh_.up && sh_.status.contains("recent") && sh_.status["recent"].is_array())
+        if (sh_.up && sh_.status.is_object() && sh_.status.contains("recent") && sh_.status["recent"].is_array())
             for (const json& x : sh_.status["recent"]) sh_.project(jstr(x, "project"));
         if (sh_.rate.size() > kHistoryPolls) sh_.rate.pop_front();
         return sh_.up;
@@ -66,13 +68,29 @@ private:
         sh_.up = res && res->status == 200;
         if (sh_.up) {
             sh_.error.clear();  // the reason of an earlier failure is not the state of this answer
+            if (res->body.size() > kMaxStatusBytes) {
+                sh_.up = false;
+                sh_.status = json::object();
+                sh_.error = "status response exceeds size limit";
+                return;
+            }
             try {
-                sh_.status = json::parse(res->body);
+                json parsed = tona::safe_json_parse_or_throw(res->body);
+                if (!parsed.is_object()) {
+                    sh_.up = false;
+                    sh_.status = json::object();
+                    sh_.error = "invalid status payload";
+                    return;
+                }
+                sh_.status = std::move(parsed);
             } catch (const std::exception& e) {
-                sh_.up = false, sh_.error = e.what();
+                sh_.up = false;
+                sh_.status = json::object();
+                sh_.error = sanitize_terminal_text(e.what());
             }
         } else {
-            sh_.error = res ? std::format("HTTP {}", res->status) : httplib::to_string(res.error());
+            sh_.error =
+                sanitize_terminal_text(res ? std::format("HTTP {}", res->status) : httplib::to_string(res.error()));
         }
     }
 
@@ -106,11 +124,12 @@ private:
     Parts sample_rates(double t) {
         Parts sample;
         std::set<int64_t> seen;
-        if (sh_.up) {
+        if (sh_.up && sh_.status.is_object() && sh_.status.contains("engine") && sh_.status["engine"].is_object()) {
             for (const json& a : running_requests(sh_.status["engine"])) {
                 if (jstr(a, "state") != "decode") continue;
                 const int64_t id = (int64_t)jnum(a, "id");
-                const int project = sh_.project(a.contains("origin") ? jstr(a["origin"], "project") : "");
+                const int project =
+                    sh_.project(a.is_object() && a.contains("origin") ? jstr(a["origin"], "project") : "");
                 seen.insert(id);
                 const double rate = decode_rate(id, t, jnum(a, "out_tokens"));
                 if (rate > 0) add_rate(sample, project, rate);
@@ -129,7 +148,7 @@ private:
         for (size_t a = 0, b; a < all.size(); a = b + 1) {
             b = all.find('\n', a);
             if (b == std::string::npos) b = all.size();
-            if (b > a) lines.push_back(all.substr(a, b - a));
+            if (b > a) lines.push_back(sanitize_terminal_text(std::string_view(all).substr(a, b - a)));
         }
         std::lock_guard lk(sh_.mu);
         sh_.log = std::move(lines);

@@ -81,7 +81,7 @@ void test_pool_co_resident_vs_exclusive() {
     std::atomic<int> loads_a{0}, unloads_a{0}, loads_b{0}, unloads_b{0};
     LifecycleConfig lcfg;
     lcfg.lazy_load = true;
-    ModelSlot& a = pool.active();
+    ModelSlot& a = *pool.active();
     pool.set_default_identity("coder", "Coder");
     a.lifecycle = std::make_unique<ModelLifecycle>(lcfg, [&] { loads_a++; }, [&] { unloads_a++; }, [] {});
     ModelSlot& b = pool.add("chat");
@@ -217,7 +217,7 @@ struct TestServer {
         ctx.scheduler.configure(scfg);
         LifecycleConfig lcfg;
         lcfg.lazy_load = true;
-        ModelSlot& coder = ctx.active();
+        ModelSlot& coder = *ctx.active();
         ctx.pool.set_default_identity("coder-iq1_m", "Coder");
         coder.lifecycle =
             std::make_unique<ModelLifecycle>(lcfg, [this] { loads_coder++; }, [this] { unloads_coder++; }, [] {});

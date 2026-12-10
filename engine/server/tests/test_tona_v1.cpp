@@ -110,6 +110,14 @@ void test_job_store_lifecycle_and_bounds() {
     EXPECT(store.get(j3).has_value() && store.get(j4).has_value() && store.get(active_job).has_value());
     EXPECT(store.list("failed", "").size() == 1);
     EXPECT(store.list("", "vision").size() == 1);
+    // Cap active/queued jobs and clamp oversized label/message fields.
+    JobStore capped(4, 2);
+    const std::string c1 = capped.create("custom", std::string(400, 'a'), std::string(5000, 'b'));
+    const auto c1_snap = capped.get(c1);
+    EXPECT(!c1.empty() && c1_snap.has_value() && c1_snap->label.size() == JobStore::kMaxLabelBytes &&
+           c1_snap->message.size() == JobStore::kMaxMessageBytes);
+    EXPECT(!capped.create("custom", "second").empty());
+    EXPECT(capped.create("custom", "third").empty());
     store.clear();
     EXPECT(store.list().empty());
 }
@@ -140,7 +148,7 @@ void test_status_capabilities_and_auth() {
 
     LifecycleConfig lcfg;
     lcfg.lazy_load = true;
-    ModelSlot& coder = srv.ctx.pool.active();
+    ModelSlot& coder = *srv.ctx.pool.active();
     srv.ctx.pool.set_default_identity("inkling-2-mini", "Inkling 2 Mini");
     coder.lifecycle = std::make_unique<ModelLifecycle>(lcfg, [] {}, [] {}, [] {});
     (void)coder.lifecycle->load_now();
@@ -216,7 +224,7 @@ void test_control_and_admin_confirm_guard() {
     std::atomic<int> unloads_b{0};
     LifecycleConfig lcfg;
     lcfg.lazy_load = true;
-    ModelSlot& a = srv.ctx.pool.active();
+    ModelSlot& a = *srv.ctx.pool.active();
     srv.ctx.pool.set_default_identity("inkling-2-mini", "Inkling 2 Mini");
     a.lifecycle = std::make_unique<ModelLifecycle>(lcfg, [] {}, [] {}, [] {});
     (void)a.lifecycle->load_now();
@@ -307,6 +315,12 @@ void test_jobs_http_routes() {
 
     (void)expect_status(cli.Get("/tona/v1/jobs/job-9999"), 404);
     (void)expect_status(cli.Delete("/tona/v1/jobs/job-9999"), 404);
+    (void)expect_status(cli.Post("/tona/v1/jobs", json({{"label", std::string(300, 'x')}}).dump(), "application/json"),
+                        400);
+    (void)expect_status(
+        cli.Post("/tona/v1/jobs", json({{"message", std::string(5000, 'y')}}).dump(), "application/json"), 400);
+    for (size_t i = 0; i < JobStore::kDefaultMaxActive; ++i) EXPECT(!srv.ctx.jobs.create("custom", "fill").empty());
+    (void)expect_status(cli.Post("/tona/v1/jobs", R"({"kind":"custom"})", "application/json"), 429);
 }
 
 std::vector<Message> make_two_section_history() {

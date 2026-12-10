@@ -115,6 +115,15 @@ void test_constants() {
         [] { (void)tona::server::render_chat(fmt(), {{"bot", "x", "", {}}}, json::array(), true); }));
 }
 
+void test_deeply_nested_tool_json_safe() {
+    const std::string deep = std::string(100000, '[') + std::string(100000, ']');
+    const Result r1 = run("<|message_model|>f<|content_invoke_tool_json|>" + deep + "<|end_message|>", 65536);
+    EXPECT(r1.calls.empty());
+    const Result r2 = run(
+        R"(<|message_model|>f<|content_invoke_tool_json|>{"name":"f","args":")" + deep + R"("}<|end_message|>)", 65536);
+    EXPECT(r2.calls.size() == 1 && r2.calls[0].args.is_object() && r2.calls[0].args.empty());
+}
+
 }  // namespace
 
 int main() {
@@ -123,5 +132,6 @@ int main() {
         test_edges();
         test_truncated();
         test_constants();
+        test_deeply_nested_tool_json_safe();
     });
 }

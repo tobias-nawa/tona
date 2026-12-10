@@ -59,6 +59,22 @@ struct FirstBytes {
     bool test(uint8_t b) const { return (bits[b >> 6] & (uint64_t{1} << (b & 63))) != 0; }
 };
 
+struct NodeBitset {
+    std::vector<uint64_t> words;
+
+    explicit NodeBitset(size_t n_nodes) : words((n_nodes + 63) / 64, 0) {}
+
+    // Returns true if node was newly marked, false if already visited or out of bounds.
+    bool mark(uint16_t node) {
+        const size_t idx = node >> 6;
+        if (idx >= words.size()) return false;
+        const uint64_t bit = uint64_t{1} << (node & 63);
+        if ((words[idx] & bit) != 0) return false;
+        words[idx] |= bit;
+        return true;
+    }
+};
+
 inline std::string_view keyword_text(uint8_t sub) { return sub == 0 ? "null" : (sub == 1 ? "true" : "false"); }
 
 inline bool obj_can_close(const SchemaNode& node, uint16_t from) {
@@ -70,7 +86,11 @@ inline bool obj_can_close(const SchemaNode& node, uint16_t from) {
 inline bool can_pop(const CompiledSchema& s, const Frame& f) {
     if (f.phase == kNumZero || f.phase == kNumIntDigits || f.phase == kNumFracDigits || f.phase == kNumExpDigits)
         return true;
-    if (f.phase == kEnumMatch) return s.nodes[f.node].literals[f.a].size() == f.pos;
+    if (f.phase == kEnumMatch) {
+        if (f.node >= s.nodes.size()) return false;
+        const auto& lits = s.nodes[f.node].literals;
+        return f.a < lits.size() && lits[f.a].size() == f.pos;
+    }
     return false;
 }
 

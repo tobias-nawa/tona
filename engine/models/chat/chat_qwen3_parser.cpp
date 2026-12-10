@@ -5,6 +5,7 @@
 #include <string_view>
 #include <utility>
 
+#include "base/json_safe.h"
 #include "models/chat/chat_qwen3.h"
 #include "models/chat/chat_util.h"
 
@@ -36,10 +37,12 @@ std::string param_type(const json* props, const std::string& name) {
 ToolCall parse_json_call(const std::string& b) {
     ToolCall c;
     try {
-        const json j = json::parse(b);
+        const json j = tona::safe_json_parse_or_throw<json>(b);
         c.name = j.value("name", "");
         if (j.contains("arguments"))
-            c.args = j["arguments"].is_string() ? json::parse(j["arguments"].get<std::string>()) : j["arguments"];
+            c.args = j["arguments"].is_string()
+                         ? tona::safe_json_parse_or_throw<json>(j["arguments"].get<std::string>())
+                         : j["arguments"];
     } catch (const std::exception&) {
         c.args = json::object();  // unparsable arguments stay empty
     }
@@ -107,10 +110,10 @@ std::string py_literals_to_json(const std::string& v) {
 // safe_literal_eval, vllm/tool_parsers/hy_v3_tool_parser.py).
 json parse_value(const std::string& v) {
     try {
-        return json::parse(v);
+        return tona::safe_json_parse_or_throw<json>(v);
     } catch (const std::exception&) {
         try {
-            return json::parse(py_literals_to_json(trim(v)));
+            return tona::safe_json_parse_or_throw<json>(py_literals_to_json(trim(v)));
         } catch (const std::exception&) {
             return v;
         }

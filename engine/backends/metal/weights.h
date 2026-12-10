@@ -26,7 +26,7 @@ struct Mat {
 
 class Weights {
 public:
-    Weights(Device& dev, const Qwen4ExpModel& m);
+    Weights(Device& dev, const Qwen4ExpModel& m, const std::string& profile_path = {});
     // A model whose weights fit the working set: every tensor of the file mapped, no arena, nothing on the host
     Weights(Device& dev, const Gguf& g);
     // The tensors of a second file (the MTP head's GGUF), mapped the same way, without the ones named in skip

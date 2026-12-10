@@ -9,6 +9,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -55,11 +56,14 @@ public:
 
         explicit operator bool() const { return owner_ != nullptr; }
         void release();
+        // Keeps the owning object (such as ModelSlot) alive until after release_lease() completes.
+        void pin(std::shared_ptr<const void> owner_pin) { pin_ = std::move(owner_pin); }
 
     private:
         friend class ModelLifecycle;
         explicit Lease(ModelLifecycle* owner) : owner_(owner) {}
         ModelLifecycle* owner_ = nullptr;
+        std::shared_ptr<const void> pin_;
     };
 
     struct LeaseResult {

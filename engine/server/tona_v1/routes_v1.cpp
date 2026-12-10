@@ -45,10 +45,10 @@ bool has_sub(std::string_view s, std::string_view sub) { return s.contains(sub);
 bool has_sub(std::string_view s, std::string_view sub) { return s.find(sub) != std::string_view::npos; }
 #endif
 
-std::string infer_slot_task(const ServerContext& ctx, const ModelSlot& slot, const std::string& id) {
+std::string infer_slot_task(const ServerContext& ctx, const ModelSlot& slot, const std::string& id, bool loaded) {
     if (!slot.task.empty()) return slot.task;
     const std::string low = lower_copy(id);
-    if (ctx.embedding || slot.embed != nullptr || has_sub(low, "embed")) return "embeddings";
+    if (ctx.embedding || (loaded && slot.embed != nullptr) || has_sub(low, "embed")) return "embeddings";
     if (has_sub(low, "docling") || has_sub(low, "ocr")) return "documents";
     if (has_sub(low, "coder") || has_sub(low, "inkling")) return "coding";
     if (has_sub(low, "ornith") || has_sub(low, "qwen4") || has_sub(low, "kolibri") || has_sub(low, "nemotron") ||
@@ -75,7 +75,7 @@ json v1_model_json(const ServerContext& ctx, const ModelSlot& slot, bool loaded,
     const std::string display = ident.display_name.empty() ? id : ident.display_name;
     return {{"id", id},
             {"display_name", display},
-            {"task", infer_slot_task(ctx, slot, id)},
+            {"task", infer_slot_task(ctx, slot, id, loaded)},
             {"loaded", loaded},
             {"active", ctx.pool.is_active(slot)},
             {"state", state_name},
@@ -85,7 +85,7 @@ json v1_model_json(const ServerContext& ctx, const ModelSlot& slot, bool loaded,
 
 json build_models_array(ServerContext& ctx, bool& any_chat, bool& any_docs, bool& any_vision, bool& any_embed) {
     json list = json::array();
-    for (ModelSlot* slot : ctx.pool.all()) {
+    for (const auto& slot : ctx.pool.all()) {
         const auto lease = slot->lifecycle ? slot->lifecycle->try_lease() : ModelLifecycle::Lease{};
         const ModelState st = slot->lifecycle ? slot->lifecycle->state() : ModelState::Loaded;
         const bool loaded = !slot->lifecycle || static_cast<bool>(lease);
@@ -134,9 +134,11 @@ void probe_audio_skills(const ServerContext& ctx, json& skills) {
 }
 
 std::string active_backend_name(ServerContext& ctx) {
-    const ModelSlot& slot = ctx.active();
-    if (slot.backend) return slot.backend->info().name;
-    if (slot.embed) return slot.embed->backend();
+    const auto slot = ctx.active();
+    const auto lease = slot->lifecycle ? slot->lifecycle->try_lease() : ModelLifecycle::Lease{};
+    const bool loaded = !slot->lifecycle || static_cast<bool>(lease);
+    if (loaded && slot->backend) return slot->backend->info().name;
+    if (loaded && slot->embed) return slot->embed->backend();
     std::lock_guard lk(ctx.load_mu);
     if (ctx.config.is_object() && ctx.config.contains("backend") && ctx.config["backend"].is_string()) {
         return ctx.config["backend"].get<std::string>();
@@ -173,7 +175,8 @@ void attach_api_version(httplib::Response& res) {
 }
 
 void handle_v1_status(ServerContext& ctx, httplib::Response& res) {
-    ModelSlot& slot = ctx.active();
+    const auto slot_ptr = ctx.active();
+    const ModelSlot& slot = *slot_ptr;
     const auto lease = slot.lifecycle ? slot.lifecycle->try_lease() : ModelLifecycle::Lease{};
     const bool loaded = slot.lifecycle ? static_cast<bool>(lease) : ctx.ready.load();
     const char* state_name = "loaded";
@@ -235,8 +238,9 @@ void handle_v1_capabilities(ServerContext& ctx, httplib::Response& res) {
 void handle_v1_models_list(ServerContext& ctx, httplib::Response& res) {
     bool any_chat = false, any_docs = false, any_vision = false, any_embed = false;
     json models = build_models_array(ctx, any_chat, any_docs, any_vision, any_embed);
+    const auto active_slot = ctx.active();
     const json out = {{"api_version", kApiVersion},
-                      {"active_model", slot_model_id(ctx, ctx.active())},
+                      {"active_model", slot_model_id(ctx, *active_slot)},
                       {"models", std::move(models)}};
     res.set_content(out.dump(-1, ' ', false, json::error_handler_t::replace), "application/json");
 }
@@ -274,7 +278,18 @@ void handle_v1_job_create(ServerContext& ctx, const httplib::Request& req, httpl
         body.contains("label") && body["label"].is_string() ? body["label"].get<std::string>() : std::string{};
     const std::string msg =
         body.contains("message") && body["message"].is_string() ? body["message"].get<std::string>() : std::string{};
+    if (label.size() > JobStore::kMaxLabelBytes || msg.size() > JobStore::kMaxMessageBytes) {
+        return send_error(res, 400,
+                          {{"api_version", kApiVersion},
+                           {"error", "field_too_large"},
+                           {"message", "label must be at most 256 bytes and message at most 4096 bytes"}});
+    }
     const std::string id = ctx.jobs.create(kind, label, msg);
+    if (id.empty()) {
+        return send_error(
+            res, 429,
+            {{"api_version", kApiVersion}, {"error", "too_many_jobs"}, {"message", "active job limit reached"}});
+    }
     const auto snap = ctx.jobs.get(id);
     if (!snap) return send_error(res, 500, {{"api_version", kApiVersion}, {"error", "job_create_failed"}});
     res.status = 201;

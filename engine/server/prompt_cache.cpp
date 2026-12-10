@@ -119,7 +119,9 @@ void Generator::disk_write(backend::HostSnap snap, std::vector<float> logits) {
 
 // Checks the head and all sizes before anything is allocated (broken or foreign file: false, the caller deletes it)
 bool Generator::disk_read(const OnDisk& d, backend::HostSnap& snap, std::vector<float>& logits) const {
-    if (!read_checkpoint(d.path, {fingerprint_, d.tokens, m_.dims().vocab, backend_.state_bytes()}, logits, snap) ||
+    const backend::SnapLayout layout = backend_.snap_layout();
+    if (!read_checkpoint(d.path, {fingerprint_, d.tokens, m_.dims().vocab, backend_.state_bytes(), &layout}, logits,
+                         snap) ||
         !backend_.snap_fits(snap))
         return false;
     std::error_code ec;
@@ -411,7 +413,8 @@ bool Generator::resume_stream(Stream& s, ParkedSnap& in, const std::vector<int>&
     const backend::HostSnap* src = &in.snap;
     if (in.on_disk()) {
         std::vector<float> unused_logits;
-        if (!read_checkpoint(in.disk_path, {fingerprint_, in.tokens, m_.dims().vocab, backend_.state_bytes()},
+        const backend::SnapLayout layout = backend_.snap_layout();
+        if (!read_checkpoint(in.disk_path, {fingerprint_, in.tokens, m_.dims().vocab, backend_.state_bytes(), &layout},
                              unused_logits, disk_snap) ||
             !backend_.snap_fits(disk_snap)) {
             in.release();

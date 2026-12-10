@@ -7,6 +7,7 @@
 #include <array>
 #include <string_view>
 
+#include "base/json_safe.h"
 #include "models/inkling/chat/chat_inkling.h"
 
 namespace tona::server {
@@ -146,14 +147,14 @@ private:
 
     // {"name": ..., "args": {...}}; the name in the JSON wins over the one in the header
     bool emit_call_up_to(std::vector<Event>& ev, size_t n) {
-        const json j = json::parse(buf_.substr(0, n), nullptr, false);
+        const json j = tona::safe_json_parse<json>(std::string_view(buf_).substr(0, n));
         if (!j.is_object()) return false;
         ToolCall c;
         c.name = j.contains("name") && j["name"].is_string() ? j["name"].get<std::string>() : name_;
         if (c.name.empty()) return false;
         if (j.contains("args")) {
             const json& a = j["args"];
-            c.args = a.is_string() ? json::parse(a.get<std::string>(), nullptr, false) : a;
+            c.args = a.is_string() ? tona::safe_json_parse<json>(a.get<std::string>()) : a;
             if (!c.args.is_object()) c.args = json::object();
         }
         ev.push_back({Event::tool_call, {}, std::move(c)});

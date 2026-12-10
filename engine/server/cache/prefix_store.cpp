@@ -144,46 +144,81 @@ void promote_peer_range(SharedSnap& peer, size_t target_tok, const backend::Snap
     peer.prefix_tokens = target_tok;
 }
 
+bool add_sz(size_t a, size_t b, size_t& out) {
+    if (b > std::numeric_limits<size_t>::max() - a) return false;
+    out = a + b;
+    return true;
+}
+
+bool mul_sz(size_t a, size_t b, size_t& out) { return !mul_overflow(a, b, out); }
+
+bool checked_kv_per_token(const backend::SnapLayout& layout, size_t& out) {
+    out = 0;
+    for (const size_t w : layout.kv_plane_bytes)
+        if (!add_sz(out, w, out)) return false;
+    return true;
+}
+
+bool copy_checked(backend::Bytes& dst, size_t& dst_off, const backend::Bytes& src, size_t src_off, size_t nb) {
+    size_t dst_end = 0, src_end = 0;
+    if (!add_sz(dst_off, nb, dst_end) || !add_sz(src_off, nb, src_end)) return false;
+    if (dst_end > dst.size() || src_end > src.size()) return false;
+    if (nb > 0) std::memcpy(dst.data() + dst_off, src.data() + src_off, nb);
+    dst_off = dst_end;
+    return true;
+}
+
 void reassemble_kv(const SharedSnap& snap, const backend::SnapLayout& layout, backend::Bytes& out) {
+    out.clear();
     const size_t total_tok = snap.local.tokens.size();
-    out.resize(total_tok * layout.kv_bytes_per_token());
-    size_t dst_plane_off = 0;
+    size_t kv_per_tok = 0, total_bytes = 0;
+    if (snap.prefix_tokens > total_tok || !checked_kv_per_token(layout, kv_per_tok) ||
+        !mul_sz(total_tok, kv_per_tok, total_bytes))
+        return;
+    out.resize(total_bytes);
+    size_t dst_plane_off = 0, suf_off = 0;
     const size_t suf_tok = total_tok - snap.prefix_tokens;
     std::vector<size_t> seg_off(snap.segments.size(), 0);
-    size_t suf_off = 0;
     for (const size_t w : layout.kv_plane_bytes) {
-        size_t pos_off = dst_plane_off;
+        size_t pos_off = dst_plane_off, plane_bytes = 0;
         for (size_t j = 0; j < snap.segments.size(); ++j) {
-            const size_t nb = snap.segments[j]->tokens() * w;
-            if (nb > 0) std::memcpy(out.data() + pos_off, snap.segments[j]->kv.data() + seg_off[j], nb);
-            pos_off += nb;
+            size_t nb = 0;
+            if (!mul_sz(snap.segments[j]->tokens(), w, nb) ||
+                !copy_checked(out, pos_off, snap.segments[j]->kv, seg_off[j], nb))
+                return out.clear();
             seg_off[j] += nb;
         }
-        const size_t nb = suf_tok * w;
-        if (nb > 0) std::memcpy(out.data() + pos_off, snap.local.kv.data() + suf_off, nb);
+        size_t nb = 0;
+        if (!mul_sz(suf_tok, w, nb) || !copy_checked(out, pos_off, snap.local.kv, suf_off, nb) ||
+            !mul_sz(total_tok, w, plane_bytes) || !add_sz(dst_plane_off, plane_bytes, dst_plane_off))
+            return out.clear();
         suf_off += nb;
-        dst_plane_off += total_tok * w;
     }
 }
 
 void reassemble_pool(const SharedSnap& snap, const backend::SnapLayout& layout, backend::Bytes& out) {
-    if (layout.pool_planes == 0 || snap.total_pool_rows == 0) {
-        out.clear();
-        return;
-    }
+    out.clear();
+    if (layout.pool_planes == 0 || snap.total_pool_rows == 0) return;
     const size_t w = layout.pool_row_bytes;
     const size_t total_rows = snap.total_pool_rows;
+    size_t plane_bytes = 0, total_bytes = 0;
+    if (snap.pool_prefix_rows > total_rows || !mul_sz(total_rows, w, plane_bytes) ||
+        !mul_sz(layout.pool_planes, plane_bytes, total_bytes))
+        return;
     const size_t suf_rows = total_rows - snap.pool_prefix_rows;
-    out.resize(layout.pool_planes * total_rows * w);
+    out.resize(total_bytes);
     for (size_t i = 0; i < layout.pool_planes; ++i) {
-        size_t pos_off = i * total_rows * w;
+        size_t pos_off = i * plane_bytes;
         for (const auto& seg : snap.segments) {
-            const size_t nb = seg->pool_rows() * w;
-            if (nb > 0) std::memcpy(out.data() + pos_off, seg->pool.data() + i * nb, nb);
-            pos_off += nb;
+            size_t nb = 0, src_off = 0;
+            if (!mul_sz(seg->pool_rows(), w, nb) || !mul_sz(i, nb, src_off) ||
+                !copy_checked(out, pos_off, seg->pool, src_off, nb))
+                return out.clear();
         }
-        const size_t nb = suf_rows * w;
-        if (nb > 0) std::memcpy(out.data() + pos_off, snap.local.pool.data() + i * nb, nb);
+        size_t nb = 0, src_off = 0;
+        if (!mul_sz(suf_rows, w, nb) || !mul_sz(i, nb, src_off) ||
+            !copy_checked(out, pos_off, snap.local.pool, src_off, nb))
+            return out.clear();
     }
 }
 

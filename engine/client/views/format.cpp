@@ -59,15 +59,27 @@ std::string sparkline(const std::vector<double>& values, int w, double top_value
 }
 
 std::string age(double seconds) {
+    if (!std::isfinite(seconds) || seconds < 0) return "0 s";
     if (seconds < 90) return std::format("{:.0f} s", seconds);
     if (seconds < 3600 * 1.5) return std::format("{:.0f} min", seconds / 60);
-    return std::format("{}:{:02d} h", (int)seconds / 3600, (int)seconds / 60 % 60);
+    constexpr double kMaxAge = 999999.0 * 3600.0;
+    const auto secs = static_cast<long long>(std::min(seconds, kMaxAge));
+    return std::format("{}:{:02d} h", secs / 3600, secs / 60 % 60);
 }
 
 std::string clock_hm(long long epoch_seconds) {
-    const std::time_t t = epoch_seconds;
-    char b[8];
-    std::strftime(b, sizeof b, "%H:%M", std::localtime(&t));
+    // Bound to 1970..9999 so localtime_r/localtime_s never fails on extreme epoch values.
+    constexpr long long kMaxEpoch = 253402300799LL;
+    if (epoch_seconds < 0 || epoch_seconds > kMaxEpoch) return "--:--";
+    const auto t = static_cast<std::time_t>(epoch_seconds);
+    std::tm tm_val{};
+#ifdef _WIN32
+    if (localtime_s(&tm_val, &t) != 0) return "--:--";
+#else
+    if (localtime_r(&t, &tm_val) == nullptr) return "--:--";
+#endif
+    char b[16];
+    if (std::strftime(b, sizeof b, "%H:%M", &tm_val) == 0) return "--:--";
     return b;
 }
 

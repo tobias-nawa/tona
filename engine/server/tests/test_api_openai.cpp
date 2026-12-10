@@ -207,6 +207,20 @@ void test_malformed_requests_throw() {
     EXPECT(throws([] { with(R"("chat_template_kwargs": {"enable_thinking": "no"})"); }));
 }
 
+void test_deeply_nested_tool_call_arguments_safe() {
+    const std::string deep = std::string(100000, '[') + std::string(100000, ']');
+    const json req = {
+        {"messages",
+         {{{"role", "user"}, {"content", "go"}},
+          {{"role", "assistant"},
+           {"content", nullptr},
+           {"tool_calls",
+            {{{"id", "c1"}, {"type", "function"}, {"function", {{"name", "run"}, {"arguments", deep}}}}}}}}}};
+    const Request q = from_openai(req, false);
+    EXPECT(q.msgs.size() == 2 && q.msgs[1].calls.size() == 1);
+    EXPECT(q.msgs[1].calls[0].args.is_object() && q.msgs[1].calls[0].args.empty());
+}
+
 }  // namespace
 
 int main() {
@@ -224,5 +238,6 @@ int main() {
         test_prefill_from_last_assistant_message();
         test_response_format();
         test_malformed_requests_throw();
+        test_deeply_nested_tool_call_arguments_safe();
     });
 }

@@ -110,7 +110,7 @@ bool has_tiles(const Qwen4ExpModel& m) {
 class MetalBackend final : public backend::Backend {
 public:
     MetalBackend(const Qwen4ExpModel& m, const backend::CreateOptions& o)
-        : w_(weights(dev_, m, o.mtp)),
+        : w_(weights(dev_, m, o.mtp, o.profile_path)),
           run_(dev_, w_, m,
                RunnerOptions{o.max_ctx, seqs_from_env(), chunk_from_env(dev_.dev().recommendedMaxWorkingSetSize),
                              o.mtp}),
@@ -215,8 +215,8 @@ public:
     int32_t mtp_token(size_t r) const override { return run_.has_mtp() ? run_.mtp_vocab().token(r) : -1; }
 
 private:
-    static Weights weights(Device& dev, const Qwen4ExpModel& m, const MtpHead* mtp) {
-        Weights w(dev, m);
+    static Weights weights(Device& dev, const Qwen4ExpModel& m, const MtpHead* mtp, const std::string& profile_path) {
+        Weights w(dev, m, profile_path);
         // Embedding and LM head of the head's file are the target's (MtpHead): 1.35 GB of the Q8_0 file left unmapped
         if (mtp) w.add(mtp->gguf, {"token_embd.weight", "output.weight"});
         const char* pin = std::getenv("TONA_METAL_PIN");

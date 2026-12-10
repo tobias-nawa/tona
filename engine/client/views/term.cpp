@@ -44,6 +44,91 @@ std::string paint(const char* color, const std::string& text) { return color + t
 
 namespace {
 
+bool is_st_introducer(uint8_t b) { return b == 0x9D || b == 0x90 || b == 0x98 || b == 0x9E || b == 0x9F; }
+
+bool is_esc_st_introducer(uint8_t b) { return b == ']' || b == 'P' || b == 'X' || b == '^' || b == '_'; }
+
+size_t skip_csi(std::string_view s, size_t i) {
+    while (i < s.size()) {
+        const auto b = static_cast<uint8_t>(s[i]);
+        if (b >= 0x30 && b <= 0x3F) {
+            i++;
+            continue;
+        }
+        break;
+    }
+    while (i < s.size()) {
+        const auto b = static_cast<uint8_t>(s[i]);
+        if (b >= 0x20 && b <= 0x2F) {
+            i++;
+            continue;
+        }
+        break;
+    }
+    if (i < s.size()) {
+        const auto b = static_cast<uint8_t>(s[i]);
+        if (b >= 0x40 && b <= 0x7E) i++;
+    }
+    return i;
+}
+
+size_t skip_st_string(std::string_view s, size_t i) {
+    while (i < s.size()) {
+        const auto b = static_cast<uint8_t>(s[i]);
+        if (b == 0x07 || b == 0x9C) return i + 1;
+        if (b == 0x1B && i + 1 < s.size() && s[i + 1] == '\\') return i + 2;
+        if (b == 0xC2 && i + 1 < s.size() && static_cast<uint8_t>(s[i + 1]) == 0x9C) return i + 2;
+        i++;
+    }
+    return s.size();
+}
+
+size_t skip_esc(std::string_view s, size_t i) {
+    if (i + 1 >= s.size()) return s.size();
+    const auto next = static_cast<uint8_t>(s[i + 1]);
+    if (next == '[') return skip_csi(s, i + 2);
+    if (is_esc_st_introducer(next)) return skip_st_string(s, i + 2);
+    size_t j = i + 1;
+    while (j < s.size() && static_cast<uint8_t>(s[j]) >= 0x20 && static_cast<uint8_t>(s[j]) <= 0x2F) j++;
+    if (j < s.size() && static_cast<uint8_t>(s[j]) >= 0x30 && static_cast<uint8_t>(s[j]) <= 0x7E) j++;
+    return j;
+}
+
+bool is_utf8_cont(uint8_t b) { return (b & 0xC0) == 0x80; }
+
+bool valid_utf8_3(uint8_t b0, uint8_t b1, uint8_t b2) {
+    if (!is_utf8_cont(b2)) return false;
+    if (b0 == 0xE0) return b1 >= 0xA0 && b1 <= 0xBF;
+    if (b0 == 0xED) return b1 >= 0x80 && b1 <= 0x9F;
+    return is_utf8_cont(b1);
+}
+
+bool valid_utf8_4(uint8_t b0, uint8_t b1, uint8_t b2, uint8_t b3) {
+    if (!is_utf8_cont(b2) || !is_utf8_cont(b3)) return false;
+    if (b0 == 0xF0) return b1 >= 0x90 && b1 <= 0xBF;
+    if (b0 == 0xF4) return b1 >= 0x80 && b1 <= 0x8F;
+    return is_utf8_cont(b1);
+}
+
+size_t utf8_seq_len(std::string_view s, size_t i) {
+    const auto b0 = static_cast<uint8_t>(s[i]);
+    if (b0 >= 0xC2 && b0 <= 0xDF && i + 1 < s.size()) return is_utf8_cont(static_cast<uint8_t>(s[i + 1])) ? 2 : 0;
+    if (b0 >= 0xE0 && b0 <= 0xEF && i + 2 < s.size())
+        return valid_utf8_3(b0, static_cast<uint8_t>(s[i + 1]), static_cast<uint8_t>(s[i + 2])) ? 3 : 0;
+    if (b0 >= 0xF0 && b0 <= 0xF4 && i + 3 < s.size())
+        return valid_utf8_4(b0, static_cast<uint8_t>(s[i + 1]), static_cast<uint8_t>(s[i + 2]),
+                            static_cast<uint8_t>(s[i + 3]))
+                   ? 4
+                   : 0;
+    return 0;
+}
+
+size_t skip_c1(std::string_view s, uint8_t code, size_t after) {
+    if (code == 0x9B) return skip_csi(s, after);
+    if (is_st_introducer(code)) return skip_st_string(s, after);
+    return after;
+}
+
 // Index of the final byte of the escape sequence that starts at s[i]
 size_t escape_end(const std::string& s, size_t i) {
     while (i < s.size() && (s[i] < '@' || s[i] > '~' || s[i] == '[')) i++;
@@ -53,6 +138,42 @@ size_t escape_end(const std::string& s, size_t i) {
 bool starts_character(char c) { return ((unsigned char)c & 0xc0) != 0x80; }
 
 }  // namespace
+
+std::string sanitize_terminal_text(std::string_view text) {
+    std::string out;
+    out.reserve(text.size());
+    size_t i = 0;
+    while (i < text.size()) {
+        const auto b = static_cast<uint8_t>(text[i]);
+        if (b == 0x1B) {
+            i = skip_esc(text, i);
+            continue;
+        }
+        if (b < 0x20 || b == 0x7F) {
+            i++;
+            continue;
+        }
+        if (b < 0x80) {
+            out += static_cast<char>(b);
+            i++;
+            continue;
+        }
+        if (b == 0xC2 && i + 1 < text.size()) {
+            const auto b1 = static_cast<uint8_t>(text[i + 1]);
+            if (b1 >= 0x80 && b1 <= 0x9F) {
+                i = skip_c1(text, b1, i + 2);
+                continue;
+            }
+        }
+        if (const size_t len = utf8_seq_len(text, i); len > 0) {
+            out.append(text.data() + i, len);
+            i += len;
+            continue;
+        }
+        i = (b <= 0x9F) ? skip_c1(text, b, i + 1) : (i + 1);
+    }
+    return out;
+}
 
 int width(const std::string& s) {
     int w = 0;
@@ -188,7 +309,8 @@ std::string run(const std::string& cmd, std::string* all) {
 }
 
 int Shared::project(const std::string& name) {
-    const std::string n = name.empty() ? "–" : name;
+    const std::string clean = sanitize_terminal_text(name);
+    const std::string n = clean.empty() ? "–" : clean;
     for (size_t i = 0; i < projects.size(); i++)
         if (projects[i] == n) return (int)i;
     projects.push_back(n);

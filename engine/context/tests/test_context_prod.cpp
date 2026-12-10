@@ -19,6 +19,7 @@
 #include "context/extractor.h"
 #include "context/persist.h"
 #include "context/session.h"
+#include "context/tool_digest.h"
 
 namespace {
 
@@ -339,6 +340,13 @@ void test_multilingual_german_and_eu_cues() {
     CHECK(eu_rendered.contains("file_it_v2.pdf"));
 }
 
+void test_deeply_nested_tool_digest_safe() {
+    const std::string deep = std::string(100000, '[') + std::string(100000, ']');
+    const std::string out = compress_tool_output("tool", deep);
+    CHECK(out.starts_with("[output omitted:"));
+    CHECK(!out.contains("JSON array"));
+}
+
 }  // namespace
 
 int main() {
@@ -349,6 +357,7 @@ int main() {
         test_persist_ttl_lru_and_corrupt();
         test_stage1_observation_masking();
         test_multilingual_german_and_eu_cues();
+        test_deeply_nested_tool_digest_safe();
         std::puts("test_context_prod: all checks passed");
         return 0;
     } catch (const std::exception& e) {

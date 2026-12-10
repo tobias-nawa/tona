@@ -27,11 +27,11 @@ std::string kernel_type(uint32_t t) {
     return it == kernel_types().end() ? "" : it->second;
 }
 
-Weights::Weights(Device& dev, const Qwen4ExpModel& m) : dev_(dev) {
+Weights::Weights(Device& dev, const Qwen4ExpModel& m, const std::string& profile_path) : dev_(dev) {
     // The n-gram table stays out of the GPU's buffers: 28.8 GB in the Coder (more than the M1 Max's working set), of
     // which a token reads 16 rows of 90 bytes; Pass copies those rows from the mapping (Mat::host)
     host_ = m.ple_embd();
-    arena_ = Arena::create(dev, m);
+    arena_ = Arena::create(dev, m, profile_path);
     add(m.gguf(), arena_ ? arena_->tensor_names() : std::vector<std::string>{});
 }
 

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #include <string_view>
 
+#include "base/json_safe.h"
 #include "models/ministral3/chat/chat_ministral3.h"
 
 namespace tona::server {
@@ -36,7 +37,7 @@ void parse_tool_segment(std::string_view seg, std::vector<OutputParser::Event>& 
     std::string_view arg_sv = seg.substr(ap + kArgsTag.size());
     while (!arg_sv.empty() && (arg_sv.back() == ' ' || arg_sv.back() == '\n' || arg_sv.back() == '\r'))
         arg_sv.remove_suffix(1);
-    json parsed = json::parse(arg_sv.begin(), arg_sv.end(), nullptr, false);
+    json parsed = tona::safe_json_parse<json>(arg_sv);
     if (parsed.is_discarded() || !parsed.is_object()) {
         truncated = true;
         return;

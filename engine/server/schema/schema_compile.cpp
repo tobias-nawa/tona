@@ -107,6 +107,7 @@ public:
         load_defs("definitions");
         out_->root = compile_node(root_, true);
         check_anyof_cycles();
+        flatten_anyofs();
         compute_min_depths();
         return out_;
     }
@@ -120,12 +121,18 @@ public:
 
 private:
     uint16_t alloc_node(NodeKind kind) {
-        if (out_->nodes.size() >= kNoNode) throw std::invalid_argument("json_schema: schema too large");
+        if (out_->nodes.size() >= kMaxSchemaNodes) throw std::invalid_argument("json_schema: schema too large");
         const auto id = static_cast<uint16_t>(out_->nodes.size());
         SchemaNode n;
         n.kind = kind;
         out_->nodes.push_back(std::move(n));
         return id;
+    }
+
+    void add_string_bytes(size_t n) {
+        if (n > kMaxLiteralBytes || n > kMaxSchemaStringBytes - total_string_bytes_)
+            throw std::invalid_argument("json_schema: literal or property key exceeds size limit");
+        total_string_bytes_ += n;
     }
 
     void init_any_helpers() {
@@ -179,12 +186,16 @@ private:
     uint16_t compile_enum(const json& vals, const std::vector<std::string>& types) {
         if (!vals.is_array() || vals.empty())
             throw std::invalid_argument("json_schema: enum must be a non-empty array");
+        if (vals.size() > kMaxEnumLiterals) throw std::invalid_argument("json_schema: too many enum values");
         std::vector<std::string> lits;
+        lits.reserve(vals.size());
         for (const auto& v : vals) {
             if (!types.empty() && std::none_of(types.begin(), types.end(),
                                                [&](const std::string& t) { return value_matches_type(v, t); }))
                 throw std::invalid_argument("json_schema: enum value does not match declared type");
-            lits.push_back(v.dump());
+            std::string lit = v.dump();
+            add_string_bytes(lit.size());
+            lits.push_back(std::move(lit));
         }
         std::sort(lits.begin(), lits.end());
         lits.erase(std::unique(lits.begin(), lits.end()), lits.end());
@@ -212,11 +223,20 @@ private:
         throw std::invalid_argument("json_schema: additionalProperties must be a boolean or schema object");
     }
 
+    void add_object_prop(std::vector<PropSpec>& props, const std::string& key, uint16_t val_node, bool required) {
+        if (props.size() >= kMaxPropsPerObject) throw std::invalid_argument("json_schema: too many object properties");
+        std::string key_lit = json(key).dump();
+        add_string_bytes(key_lit.size());
+        props.push_back({std::move(key_lit), val_node, required});
+    }
+
     uint16_t compile_object(const json& s) {
         const uint16_t add_node = compile_additional(s);
         std::set<std::string> req;
         if (s.contains("required")) {
             if (!s["required"].is_array()) throw std::invalid_argument("json_schema: required must be an array");
+            if (s["required"].size() > kMaxPropsPerObject)
+                throw std::invalid_argument("json_schema: too many required properties");
             for (const auto& r : s["required"]) {
                 if (!r.is_string()) throw std::invalid_argument("json_schema: required entries must be strings");
                 req.insert(r.get<std::string>());
@@ -226,11 +246,13 @@ private:
         std::set<std::string> declared;
         if (s.contains("properties")) {
             if (!s["properties"].is_object()) throw std::invalid_argument("json_schema: properties must be an object");
+            if (s["properties"].size() > kMaxPropsPerObject)
+                throw std::invalid_argument("json_schema: too many object properties");
             for (auto it = s["properties"].begin(); it != s["properties"].end(); ++it) {
                 if (!it.value().is_object())
                     throw std::invalid_argument("json_schema: property '" + it.key() + "' must be a schema object");
                 declared.insert(it.key());
-                props.push_back({json(it.key()).dump(), compile_node(it.value(), false), req.contains(it.key())});
+                add_object_prop(props, it.key(), compile_node(it.value(), false), req.contains(it.key()));
             }
         }
         for (const std::string& k : req) {
@@ -238,7 +260,7 @@ private:
             if (add_node == kNoNode)
                 throw std::invalid_argument("json_schema: required property '" + k +
                                             "' missing from properties with additionalProperties: false");
-            props.push_back({json(k).dump(), add_node, true});
+            add_object_prop(props, k, add_node, true);
         }
         const uint16_t id = alloc_node(NodeKind::Object);
         out_->nodes[id].props = std::move(props);
@@ -260,6 +282,7 @@ private:
         const json& alts = s["anyOf"];
         if (!alts.is_array() || alts.empty())
             throw std::invalid_argument("json_schema: anyOf must be a non-empty array");
+        if (alts.size() > kMaxAnyOfAlts) throw std::invalid_argument("json_schema: too many anyOf alternatives");
         for (auto it = s.begin(); it != s.end(); ++it)
             if (it.key() != "anyOf" && !is_annotation_key(it.key()) && it.key() != "$defs" && it.key() != "definitions")
                 throw std::invalid_argument("json_schema: anyOf cannot be combined with '" + it.key() + "'");
@@ -346,6 +369,47 @@ private:
         }
     }
 
+    std::vector<uint16_t> collect_anyof_leaves(uint16_t start, const std::vector<std::vector<uint16_t>>& flat,
+                                               const std::vector<uint8_t>& done, std::vector<uint8_t>& seen) const {
+        std::vector<uint16_t> stack = {start};
+        std::vector<uint16_t> touched;
+        std::vector<uint16_t> leaves;
+        while (!stack.empty()) {
+            const uint16_t u = stack.back();
+            stack.pop_back();
+            if (seen[u]) continue;
+            seen[u] = 1;
+            touched.push_back(u);
+            const SchemaNode& node = out_->nodes[u];
+            if (node.kind != NodeKind::AnyOf) {
+                leaves.push_back(u);
+                continue;
+            }
+            const auto& src = done[u] ? flat[u] : node.alts;
+            for (const uint16_t a : src)
+                if (!seen[a]) stack.push_back(a);
+        }
+        for (const uint16_t u : touched) seen[u] = 0;
+        std::sort(leaves.begin(), leaves.end());
+        if (leaves.size() > kMaxAnyOfAlts)
+            throw std::invalid_argument("json_schema: too many flattened anyOf alternatives");
+        return leaves;
+    }
+
+    void flatten_anyofs() {
+        const size_t n = out_->nodes.size();
+        std::vector<std::vector<uint16_t>> flat(n);
+        std::vector<uint8_t> done(n, 0);
+        std::vector<uint8_t> seen(n, 0);
+        for (size_t i = 0; i < n; i++) {
+            if (out_->nodes[i].kind != NodeKind::AnyOf) continue;
+            flat[i] = collect_anyof_leaves(static_cast<uint16_t>(i), flat, done, seen);
+            done[i] = 1;
+        }
+        for (size_t i = 0; i < n; i++)
+            if (done[i]) out_->nodes[i].alts = std::move(flat[i]);
+    }
+
     uint8_t next_min_depth(const SchemaNode& n, const std::vector<uint8_t>& d) const {
         if (n.kind == NodeKind::Array) return 1;
         if (n.kind == NodeKind::Object) {
@@ -399,36 +463,13 @@ private:
     const json& root_;
     std::shared_ptr<CompiledSchema> out_ = std::make_shared<CompiledSchema>();
     std::unordered_map<std::string, DefEntry> defs_;
+    size_t total_string_bytes_ = 0;
     int depth_ = 0;
 };
 
 }  // namespace
 
-bool check_json_depth(std::string_view text, int max_depth) {
-    int depth = 0;
-    bool in_string = false;
-    bool escaped = false;
-    for (const char c : text) {
-        if (in_string) {
-            if (escaped) {
-                escaped = false;
-            } else if (c == '\\') {
-                escaped = true;
-            } else if (c == '"') {
-                in_string = false;
-            }
-            continue;
-        }
-        if (c == '"') {
-            in_string = true;
-        } else if (c == '{' || c == '[') {
-            if (++depth > max_depth) return false;
-        } else if (c == '}' || c == ']') {
-            depth = std::max(0, depth - 1);
-        }
-    }
-    return true;
-}
+bool check_json_depth(std::string_view text, int max_depth) { return tona::check_json_depth(text, max_depth); }
 
 std::shared_ptr<const CompiledSchema> compile_json_schema(const json& schema) { return Compiler(schema).run(); }
 

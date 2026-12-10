@@ -46,10 +46,14 @@ enum class CancelJobResult { Cancelled, AlreadyFinished, NotFound };
 class JobStore {
 public:
     static constexpr size_t kDefaultMaxFinished = 128;
+    static constexpr size_t kDefaultMaxActive = 256;
+    static constexpr size_t kMaxLabelBytes = 256;
+    static constexpr size_t kMaxMessageBytes = 4096;
 
-    explicit JobStore(size_t max_finished = kDefaultMaxFinished);
+    explicit JobStore(size_t max_finished = kDefaultMaxFinished, size_t max_active = kDefaultMaxActive);
 
-    // Creates a queued job and returns its id. If cancel_flag is non-null, writes the shared cooperative cancel flag.
+    // Creates a queued job and returns its id, or empty string when max_active is reached. If cancel_flag is non-null,
+    // writes the shared cooperative cancel flag.
     std::string create(std::string kind, std::string label, std::string message = {},
                        std::shared_ptr<std::atomic<bool>>* cancel_flag = nullptr);
 
@@ -72,9 +76,11 @@ private:
 
     Record* find_locked(const std::string& id);
     const Record* find_locked(const std::string& id) const;
+    size_t active_count_locked() const;
     void prune_finished_locked();
 
     size_t max_finished_ = kDefaultMaxFinished;
+    size_t max_active_ = kDefaultMaxActive;
     mutable std::mutex mu_;
     uint64_t next_seq_ = 1;
     std::vector<Record> jobs_;
