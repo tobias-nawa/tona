@@ -1,21 +1,16 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Unit tests for WAV/RIFF parsing, 16 kHz Lanczos-3 resampling, and optional ffmpeg fallback.
+// Unit tests for native in-process audio decoding (WAV, MP3, FLAC, OGG Vorbis, platform M4A) and Lanczos-3 resampling.
 #include <cmath>
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <numbers>
-#include <sstream>
 #include <string>
 #include <vector>
 
-#ifndef _WIN32
-#include <unistd.h>
-#endif
-
+#include "media/audio/native_decode.h"
 #include "media/audio/wav.h"
 #include "testing/test_support.h"
 
@@ -70,6 +65,35 @@ std::string make_wav(uint16_t tag, uint16_t channels, uint32_t rate, uint16_t bi
     return out;
 }
 
+std::string read_fixture(const std::filesystem::path& dir, const char* name) {
+    std::ifstream in(dir / name, std::ios::binary);
+    EXPECT(in.good());
+    return std::string((std::istreambuf_iterator<char>(in)), {});
+}
+
+// Single-frequency DFT magnitude normalized to [0, 1] for verifying decoded 440 Hz test tones.
+double tone_magnitude(const std::vector<float>& pcm, double freq_hz, int sample_rate) {
+    if (pcm.empty()) return 0.0;
+    double re = 0.0;
+    double im = 0.0;
+    const double step = 2.0 * std::numbers::pi * freq_hz / static_cast<double>(sample_rate);
+    for (size_t i = 0; i < pcm.size(); i++) {
+        const double angle = step * static_cast<double>(i);
+        re += static_cast<double>(pcm[i]) * std::cos(angle);
+        im += static_cast<double>(pcm[i]) * std::sin(angle);
+    }
+    return 2.0 * std::hypot(re, im) / static_cast<double>(pcm.size());
+}
+
+void check_finite_and_440hz(const std::vector<float>& pcm) {
+    EXPECT(pcm.size() >= 2000 && pcm.size() <= 3600);
+    for (float s : pcm) EXPECT(std::isfinite(s) && s >= -1.0f && s <= 1.0f);
+    const double mag_440 = tone_magnitude(pcm, 440.0, kTargetSampleRate);
+    const double mag_1000 = tone_magnitude(pcm, 1000.0, kTargetSampleRate);
+    EXPECT(mag_440 > 0.25);
+    EXPECT(mag_440 > mag_1000 * 4.0);
+}
+
 void test_pcm16_mono_and_stereo() {
     std::string mono_bytes;
     for (int16_t s : {int16_t{0}, int16_t{16384}, int16_t{-16384}, int16_t{32767}})
@@ -85,28 +109,23 @@ void test_pcm16_mono_and_stereo() {
     EXPECT(std::abs(decoded.value.samples[1] - 0.5f) < 1e-4f);
     EXPECT(std::abs(decoded.value.samples[2] + 0.5f) < 1e-4f);
 
-    // Stereo downmix averages L and R (+0.5 and -0.5 -> 0.0; +0.5 and +0.5 -> +0.5)
     std::string stereo_bytes;
     for (int16_t s : {int16_t{16384}, int16_t{-16384}, int16_t{16384}, int16_t{16384}})
         push_u16(stereo_bytes, static_cast<uint16_t>(s));
     const auto stereo = decode_wav_mono(make_wav(1, 2, 48000, 16, stereo_bytes));
-    EXPECT(stereo.ok());
-    EXPECT(stereo.value.samples.size() == 2);
+    EXPECT(stereo.ok() && stereo.value.samples.size() == 2);
     EXPECT(std::abs(stereo.value.samples[0] - 0.0f) < 1e-4f);
     EXPECT(std::abs(stereo.value.samples[1] - 0.5f) < 1e-4f);
 }
 
 void test_other_bit_depths_and_extensible() {
-    // 8-bit unsigned PCM
     std::string pcm8;
     pcm8.push_back(static_cast<char>(128));
     pcm8.push_back(static_cast<char>(192));
     const auto d8 = decode_wav_mono(make_wav(1, 1, 16000, 8, pcm8));
     EXPECT(d8.ok() && d8.value.samples.size() == 2);
-    EXPECT(std::abs(d8.value.samples[0] - 0.0f) < 1e-4f);
-    EXPECT(std::abs(d8.value.samples[1] - 0.5f) < 1e-4f);
+    EXPECT(std::abs(d8.value.samples[0] - 0.0f) < 1e-4f && std::abs(d8.value.samples[1] - 0.5f) < 1e-4f);
 
-    // 24-bit signed PCM (+4194304 = +0.5, -4194304 = -0.5)
     std::string pcm24;
     for (int32_t v : {4194304, -4194304}) {
         const auto u = static_cast<uint32_t>(v);
@@ -116,57 +135,168 @@ void test_other_bit_depths_and_extensible() {
     }
     const auto d24 = decode_wav_mono(make_wav(1, 1, 16000, 24, pcm24));
     EXPECT(d24.ok() && d24.value.samples.size() == 2);
-    EXPECT(std::abs(d24.value.samples[0] - 0.5f) < 1e-4f);
-    EXPECT(std::abs(d24.value.samples[1] + 0.5f) < 1e-4f);
+    EXPECT(std::abs(d24.value.samples[0] - 0.5f) < 1e-4f && std::abs(d24.value.samples[1] + 0.5f) < 1e-4f);
 
-    // 32-bit signed PCM
     std::string pcm32;
     push_u32(pcm32, static_cast<uint32_t>(1073741824));
     const auto d32 = decode_wav_mono(make_wav(1, 1, 16000, 32, pcm32));
     EXPECT(d32.ok() && std::abs(d32.value.samples[0] - 0.5f) < 1e-4f);
 
-    // 32-bit IEEE float (clamped if > 1.0)
     std::string flt(8, '\0');
     const float vals[2] = {0.25f, 2.5f};
     std::memcpy(flt.data(), vals, sizeof(vals));
     const auto df = decode_wav_mono(make_wav(3, 1, 16000, 32, flt));
-    EXPECT(df.ok() && std::abs(df.value.samples[0] - 0.25f) < 1e-5f);
-    EXPECT(std::abs(df.value.samples[1] - 1.0f) < 1e-5f);
+    EXPECT(df.ok() && std::abs(df.value.samples[0] - 0.25f) < 1e-5f && std::abs(df.value.samples[1] - 1.0f) < 1e-5f);
 
-    // WAVE_FORMAT_EXTENSIBLE (0xFFFE)
     std::string ext_pcm;
     push_u16(ext_pcm, static_cast<uint16_t>(16384));
     const auto de = decode_wav_mono(make_wav(0xFFFE, 1, 16000, 16, ext_pcm));
     EXPECT(de.ok() && std::abs(de.value.samples[0] - 0.5f) < 1e-4f);
 }
 
-void test_resample_sine_48k_to_16k() {
+void test_resample_quality_and_streaming_equivalence() {
     constexpr int kSrcRate = 48000;
     constexpr int kDstRate = 16000;
-    constexpr double kFreq = 440.0;
-    std::vector<float> in(kSrcRate / 4);  // 250 ms
+    std::vector<float> in(kSrcRate / 4);  // 250 ms 440 Hz tone
     for (size_t i = 0; i < in.size(); i++) {
-        in[i] = static_cast<float>(std::sin(2.0 * std::numbers::pi * kFreq * static_cast<double>(i) / kSrcRate));
+        in[i] = static_cast<float>(std::sin(2.0 * std::numbers::pi * 440.0 * static_cast<double>(i) / kSrcRate));
     }
     const auto out = resample_mono(in, kSrcRate, kDstRate);
     EXPECT(out.size() == kDstRate / 4);
-    // Interior samples should match the analytical 440 Hz sine closely.
     double max_err = 0.0;
     for (size_t i = 32; i + 32 < out.size(); i++) {
         const double t = (static_cast<double>(i) + 0.5) / kDstRate - 0.5 / kSrcRate;
-        const double expected = std::sin(2.0 * std::numbers::pi * kFreq * t);
+        const double expected = std::sin(2.0 * std::numbers::pi * 440.0 * t);
         max_err = std::max(max_err, std::abs(static_cast<double>(out[i]) - expected));
     }
     EXPECT(max_err < 0.02);
 
-    // Identity and upsample paths
+    // Chunked StreamingResampler matches single-shot resample_mono bit-for-bit across arbitrary chunk sizes.
+    StreamingResampler stream(kSrcRate, kDstRate, kMaxDecodedSamples);
+    size_t off = 0;
+    for (size_t step : {size_t{17}, size_t{503}, size_t{2048}, size_t{1999}, in.size()}) {
+        const size_t n = std::min(step, in.size() - off);
+        EXPECT(stream.push(in.data() + off, n));
+        off += n;
+        if (off >= in.size()) break;
+    }
+    EXPECT(stream.finish() && stream.output() == out);
+
+    // Anti-aliasing check: 12 kHz tone at 48 kHz (above 8 kHz target Nyquist) is attenuated after downsampling.
+    std::vector<float> hi_tone(kSrcRate / 5);
+    for (size_t i = 0; i < hi_tone.size(); i++) {
+        hi_tone[i] = static_cast<float>(std::sin(2.0 * std::numbers::pi * 12000.0 * static_cast<double>(i) / kSrcRate));
+    }
+    const auto aliased = resample_mono(hi_tone, kSrcRate, kDstRate);
+    double rms = 0.0;
+    for (size_t i = 32; i + 32 < aliased.size(); i++) rms += static_cast<double>(aliased[i]) * aliased[i];
+    rms = std::sqrt(rms / static_cast<double>(aliased.size() - 64));
+    EXPECT(rms < 0.05);
+
+    // Identity, 44.1 kHz -> 16 kHz, upsample, and overflow cap checks.
     EXPECT(resample_mono(out, kDstRate, kDstRate) == out);
     EXPECT(resample_mono(out, 8000, 16000).size() == out.size() * 2);
+    EXPECT(resample_mono(std::vector<float>(4410, 0.5f), 44100, 16000).size() == 1600);
     EXPECT(resample_mono({}, 16000, 16000).empty());
+
+    StreamingResampler capped(48000, 16000, 100);
+    EXPECT(!capped.push(in.data(), in.size()) && capped.overflowed());
 }
 
-void test_errors_and_ffmpeg_fallback() {
-    EXPECT(!is_wav_container("ID3\x04\x00\x00\x00\x00\x00\x00\x00\x00"));
+void test_container_detection() {
+    EXPECT(detect_audio_container("RIFF1234WAVE") == AudioContainer::Wav);
+    EXPECT(detect_audio_container("fLaC\x00\x00\x00\x22") == AudioContainer::Flac);
+    EXPECT(detect_audio_container("ID3\x04\x00\x00\x00") == AudioContainer::Mp3);
+    EXPECT(detect_audio_container(std::string_view("\xFF\xFB\x90\x00", 4)) == AudioContainer::Mp3);
+    EXPECT(detect_audio_container(std::string_view("\xFF\xF1\x50\x80", 4)) == AudioContainer::AacAdts);
+    EXPECT(detect_audio_container(std::string_view("\x00\x00\x00\x18"
+                                                   "ftypM4A ",
+                                                   12)) == AudioContainer::Mp4M4a);
+    EXPECT(detect_audio_container(std::string_view("\x1A\x45\xDF\xA3\x93\x42", 6)) == AudioContainer::WebmMkv);
+    EXPECT(detect_audio_container("FORM1234AIFF") == AudioContainer::AiffCaf);
+    EXPECT(detect_audio_container("caff\x00\x01\x00\x00") == AudioContainer::AiffCaf);
+
+    std::string ogg_opus(28, '\0');
+    ogg_opus.replace(0, 4, "OggS");
+    ogg_opus[26] = 1;
+    ogg_opus[27] = 19;
+    ogg_opus += "OpusHead\x01\x01";
+    EXPECT(detect_audio_container(ogg_opus) == AudioContainer::OggOpus);
+
+    std::string ogg_vorbis(28, '\0');
+    ogg_vorbis.replace(0, 4, "OggS");
+    ogg_vorbis[26] = 1;
+    ogg_vorbis[27] = 30;
+    ogg_vorbis.push_back('\x01');
+    ogg_vorbis += "vorbis";
+    EXPECT(detect_audio_container(ogg_vorbis) == AudioContainer::OggVorbis);
+
+    EXPECT(detect_audio_container("arbitrary", "recording.mp3") == AudioContainer::Mp3);
+    EXPECT(detect_audio_container("arbitrary", "recording.FLAC") == AudioContainer::Flac);
+    EXPECT(detect_audio_container("arbitrary", "recording.ogg") == AudioContainer::OggVorbis);
+    EXPECT(detect_audio_container("arbitrary", "recording.m4a") == AudioContainer::Mp4M4a);
+    EXPECT(detect_audio_container("arbitrary", "recording.xyz") == AudioContainer::Unknown);
+}
+
+void test_native_codec_fixtures(const std::filesystem::path& fixture_dir) {
+    const std::string wav = read_fixture(fixture_dir, "sine_440hz.wav");
+    const auto r_wav = decode_audio_to_pcm16k(wav, "sine_440hz.wav");
+    EXPECT(r_wav.ok());
+    check_finite_and_440hz(r_wav.value);
+
+    const std::string mp3 = read_fixture(fixture_dir, "sine_440hz.mp3");
+    const auto r_mp3 = decode_audio_to_pcm16k(mp3, "sine_440hz.mp3");
+    EXPECT(r_mp3.ok());
+    check_finite_and_440hz(r_mp3.value);
+    // Magic-only detection without filename extension works identically.
+    const auto r_mp3_noext = decode_audio_to_pcm16k(mp3);
+    EXPECT(r_mp3_noext.ok() && r_mp3_noext.value == r_mp3.value);
+
+    // Strip ID3v2 header to verify raw MPEG frame-sync detection too.
+    const size_t sync = mp3.find("\xFF\xFB");
+    EXPECT(sync != std::string::npos);
+    const auto r_mp3_raw = decode_audio_to_pcm16k(std::string_view(mp3).substr(sync));
+    EXPECT(r_mp3_raw.ok());
+    check_finite_and_440hz(r_mp3_raw.value);
+
+    const std::string flac = read_fixture(fixture_dir, "sine_440hz.flac");
+    const auto r_flac = decode_audio_to_pcm16k(flac, "sine_440hz.flac");
+    EXPECT(r_flac.ok());
+    check_finite_and_440hz(r_flac.value);
+
+    const std::string ogg = read_fixture(fixture_dir, "sine_440hz.ogg");
+    const auto r_ogg = decode_audio_to_pcm16k(ogg, "sine_440hz.ogg");
+    EXPECT(r_ogg.ok());
+    check_finite_and_440hz(r_ogg.value);
+
+    // Cap enforcement aborts streaming decode before unbounded allocation for every codec.
+    EXPECT(!decode_audio_to_pcm16k(mp3, "a.mp3", 200).ok() &&
+           decode_audio_to_pcm16k(mp3, "a.mp3", 200).error.kind == AudioErrorKind::PayloadTooLarge);
+    EXPECT(!decode_audio_to_pcm16k(flac, "a.flac", 200).ok() &&
+           decode_audio_to_pcm16k(flac, "a.flac", 200).error.kind == AudioErrorKind::PayloadTooLarge);
+    EXPECT(!decode_audio_to_pcm16k(ogg, "a.ogg", 200).ok() &&
+           decode_audio_to_pcm16k(ogg, "a.ogg", 200).error.kind == AudioErrorKind::PayloadTooLarge);
+
+    const std::string m4a = read_fixture(fixture_dir, "sine_440hz.m4a");
+    const auto r_m4a = decode_audio_to_pcm16k(m4a, "sine_440hz.m4a");
+#if defined(__APPLE__)
+    EXPECT(r_m4a.ok());
+    check_finite_and_440hz(r_m4a.value);
+#elif defined(_WIN32)
+    if (r_m4a.ok()) {
+        check_finite_and_440hz(r_m4a.value);
+    } else {
+        // Windows Server Core / N editions without Media Foundation report a clear UnsupportedFormat error.
+        EXPECT(r_m4a.error.kind == AudioErrorKind::UnsupportedFormat);
+    }
+#else
+    EXPECT(!r_m4a.ok() && r_m4a.error.kind == AudioErrorKind::UnsupportedFormat);
+    EXPECT(r_m4a.error.code == "unsupported_audio_format");
+    EXPECT(!r_m4a.error.message.contains("ffmpeg"));
+#endif
+}
+
+void test_malformed_and_unsupported_inputs() {
     EXPECT(!decode_wav_mono("not-a-wav").ok());
     EXPECT(!decode_wav_mono(make_wav(1, 0, 16000, 16, "xx")).ok());
     EXPECT(!decode_wav_mono(make_wav(1, 1, 500, 16, "xx")).ok());
@@ -174,146 +304,47 @@ void test_errors_and_ffmpeg_fallback() {
     EXPECT(!decode_wav_mono(make_wav(1, 1, 16000, 16, "")).ok());
     EXPECT(!decode_audio_to_pcm16k("").ok());
 
-    // End-to-end WAV decode + resample
-    std::string payload;
-    for (int i = 0; i < 480; i++) push_u16(payload, static_cast<uint16_t>(1000));
-    const auto ok_wav = decode_audio_to_pcm16k(make_wav(1, 1, 48000, 16, payload), "clip.wav");
-    EXPECT(ok_wav.ok() && ok_wav.value.size() == 160);
+    const auto bad_mp3 = decode_audio_to_pcm16k("ID3dummy-mp3-bytes", "clip.mp3");
+    EXPECT(!bad_mp3.ok() && bad_mp3.error.kind == AudioErrorKind::InvalidInput);
+    const auto bad_flac = decode_audio_to_pcm16k("fLaCtruncated-garbage", "clip.flac");
+    EXPECT(!bad_flac.ok() && bad_flac.error.kind == AudioErrorKind::InvalidInput);
+    const auto bad_ogg = decode_audio_to_pcm16k("OggS\x00\x02truncated", "clip.ogg");
+    EXPECT(!bad_ogg.ok() && bad_ogg.error.kind == AudioErrorKind::InvalidInput);
 
-#ifndef _WIN32
-    setenv("TONA_FFMPEG_BIN", "none", 1);
-    const auto no_ff = decode_audio_to_pcm16k("ID3dummy-mp3-bytes", "clip.mp3");
-    EXPECT(!no_ff.ok() && no_ff.error.kind == AudioErrorKind::UnsupportedFormat);
-    EXPECT(no_ff.error.message.contains("ffmpeg"));
+    // Unsupported containers and non-audio playlists return UnsupportedFormat cleanly (zero subprocesses).
+    const auto webm = decode_audio_to_pcm16k(std::string_view("\x1A\x45\xDF\xA3\x93\x42", 6), "clip.webm");
+    EXPECT(!webm.ok() && webm.error.kind == AudioErrorKind::UnsupportedFormat);
+    EXPECT(!webm.error.message.contains("ffmpeg"));
 
-    setenv("TONA_FFMPEG_BIN", "tona-nonexistent-ffmpeg-binary-xyz", 1);
-    const auto missing_ff = decode_audio_to_pcm16k("ID3dummy-mp3-bytes", "clip.mp3");
-    EXPECT(!missing_ff.ok() && missing_ff.error.kind == AudioErrorKind::UnsupportedFormat);
+    const std::string hls =
+        "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:10\n#EXTINF:10.0,\nfile:///etc/passwd\n#EXT-X-ENDLIST\n";
+    const auto r_hls = decode_audio_to_pcm16k(hls, "list.m3u8");
+    EXPECT(!r_hls.ok() && r_hls.error.kind == AudioErrorKind::UnsupportedFormat);
+    const std::string sdp =
+        "v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=x\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\nm=audio 5004 RTP/AVP 0\r\n";
+    const auto r_sdp = decode_audio_to_pcm16k(sdp, "stream.sdp");
+    EXPECT(!r_sdp.ok() && r_sdp.error.kind == AudioErrorKind::UnsupportedFormat);
 
-    // Fake ffmpeg emitting 4 float32 samples (16 bytes) exercises POSIX fork/exec/pipe path
-    const tona::test::TempDir tmp("audio-ff");
-    const auto ok_script = tmp.path() / "fake_ffmpeg_ok.sh";
-    {
-        std::ofstream f(ok_script);
-        f << "#!/bin/sh\nprintf '\\000\\000\\000\\000\\000\\000\\000\\077\\000\\000\\000\\000\\000\\000\\000\\077'\n";
-    }
-    std::filesystem::permissions(ok_script, std::filesystem::perms::owner_all);
-    setenv("TONA_FFMPEG_BIN", ok_script.c_str(), 1);
-    const auto ff_ok = decode_audio_to_pcm16k("ID3dummy-mp3-bytes", "clip.mp3");
-    EXPECT(ff_ok.ok() && ff_ok.value.size() == 4);
-
-    // Failing ffmpeg returns InvalidInput
-    const auto fail_script = tmp.path() / "fake_ffmpeg_fail.sh";
-    {
-        std::ofstream f(fail_script);
-        f << "#!/bin/sh\nexit 1\n";
-    }
-    std::filesystem::permissions(fail_script, std::filesystem::perms::owner_all);
-    setenv("TONA_FFMPEG_BIN", fail_script.c_str(), 1);
-    const auto ff_fail = decode_audio_to_pcm16k("ID3dummy-mp3-bytes", "clip.mp3");
-    EXPECT(!ff_fail.ok() && ff_fail.error.kind == AudioErrorKind::InvalidInput);
-    unsetenv("TONA_FFMPEG_BIN");
-#endif
-}
-
-#ifndef _WIN32
-bool has_ffmpeg_in_path() {
-    const char* path = std::getenv("PATH");
-    if (!path) return false;
-    std::istringstream dirs(path);
-    for (std::string d; std::getline(dirs, d, ':');) {
-        if (d.empty()) continue;
-        if (::access((d + "/ffmpeg").c_str(), X_OK) == 0) return true;
-    }
-    return false;
-}
-#endif
-
-void test_ffmpeg_hardening_and_sample_caps() {
-    // Low-sample-rate 8-bit WAV whose resampled 16 kHz output exceeds kMaxDecodedSamples (115,200,000) is rejected
-    // before allocation: 7,500,000 samples at 1000 Hz -> 120,000,000 samples at 16 kHz (> kMaxDecodedSamples).
+    // Low-sample-rate 8-bit WAV whose resampled 16 kHz output exceeds kMaxDecodedSamples is rejected before allocation.
     const std::string low_rate_payload(7500000, static_cast<char>(128));
     const std::string low_rate_wav = make_wav(1, 1, 1000, 8, low_rate_payload);
     const auto capped = decode_audio_to_pcm16k(low_rate_wav, "long.wav");
     EXPECT(!capped.ok() && capped.error.kind == AudioErrorKind::PayloadTooLarge);
     const std::vector<float> big_in(7500000, 0.0f);
     EXPECT(resample_mono(big_in, 1000, 16000).empty());
-
-#ifndef _WIN32
-    // Verify ffmpeg invocation passes -protocol_whitelist, -format_whitelist, strips non-allowlisted extension
-    // (.sdp -> .bin), and creates temp file with mode 0600.
-    const tona::test::TempDir tmp("audio-sec");
-    const auto inspect_script = tmp.path() / "inspect_ffmpeg.sh";
-    const auto args_log = tmp.path() / "args.txt";
-    const auto mode_log = tmp.path() / "mode.txt";
-    const auto path_log = tmp.path() / "path.txt";
-    {
-        std::ofstream f(inspect_script);
-        f << "#!/bin/sh\n"
-             "printf '%s\\n' \"$@\" > \""
-          << args_log.string()
-          << "\"\n"
-             "prev=''\n"
-             "for a in \"$@\"; do\n"
-             "  if [ \"$prev\" = '-i' ]; then\n"
-             "    printf '%s' \"$a\" > \""
-          << path_log.string()
-          << "\"\n"
-             "    stat -c '%a' \"$a\" > \""
-          << mode_log.string() << R"(" 2>/dev/null || stat -f '%Lp' "$a" > ")" << mode_log.string()
-          << "\"\n"
-             "  fi\n"
-             "  prev=$a\n"
-             "done\n"
-             "printf '\\000\\000\\000\\000'\n";
-    }
-    std::filesystem::permissions(inspect_script, std::filesystem::perms::owner_all);
-    setenv("TONA_FFMPEG_BIN", inspect_script.c_str(), 1);
-    const auto inspected = decode_audio_to_pcm16k("v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\n", "attack.sdp");
-    EXPECT(inspected.ok() && inspected.value.size() == 1);
-    {
-        std::ifstream a(args_log);
-        const std::string args((std::istreambuf_iterator<char>(a)), {});
-        EXPECT(args.contains("-protocol_whitelist\nfile,pipe\n"));
-        EXPECT(args.contains("-format_whitelist\nmp3,mov,m4a,ogg,flac,matroska,webm,aac,wav,aiff,caf\n"));
-    }
-    {
-        std::ifstream m(mode_log);
-        std::string mode;
-        m >> mode;
-        EXPECT(mode == "600");
-    }
-    {
-        std::ifstream p(path_log);
-        std::string tmp_path;
-        p >> tmp_path;
-        EXPECT(tmp_path.ends_with(".bin"));
-    }
-    unsetenv("TONA_FFMPEG_BIN");
-
-    // If real ffmpeg is installed, verify HLS #EXTM3U playlist referencing file:///etc/passwd and .sdp are rejected.
-    if (has_ffmpeg_in_path()) {
-        const std::string hls =
-            "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:10\n#EXTINF:10.0,\nfile:///etc/passwd\n#EXT-X-ENDLIST\n";
-        const auto r_hls = decode_audio_to_pcm16k(hls, "list.m3u8");
-        EXPECT(!r_hls.ok() && r_hls.error.kind == AudioErrorKind::InvalidInput);
-        const std::string sdp =
-            "v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=x\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\n"
-            "m=audio 5004 RTP/AVP 0\r\n";
-        const auto r_sdp = decode_audio_to_pcm16k(sdp, "stream.sdp");
-        EXPECT(!r_sdp.ok() && r_sdp.error.kind == AudioErrorKind::InvalidInput);
-    }
-#endif
 }
 
 }  // namespace
 
-int main() {
-    return tona::test::run("test_audio_wav", [] {
+int main(int argc, char** argv) {
+    const std::filesystem::path fixture_dir =
+        (argc > 1 && argv[1][0] != '\0') ? std::filesystem::path(argv[1]) : std::filesystem::path();
+    return tona::test::run("test_audio_wav", [&] {
         test_pcm16_mono_and_stereo();
         test_other_bit_depths_and_extensible();
-        test_resample_sine_48k_to_16k();
-        test_errors_and_ffmpeg_fallback();
-        test_ffmpeg_hardening_and_sample_caps();
+        test_resample_quality_and_streaming_equivalence();
+        test_container_detection();
+        if (!fixture_dir.empty()) test_native_codec_fixtures(fixture_dir);
+        test_malformed_and_unsupported_inputs();
     });
 }

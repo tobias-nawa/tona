@@ -2,7 +2,7 @@
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
 # Fuzzing of the server inputs (API parsing, chat rendering, output parser, JSON schema, WAV audio, checkpoints, image decoding), the GGUF loader and the update signature and manifest parsers with libFuzzer, ASan and UBSan; and of the Go parsers in app/ and app/parse/ with Go's fuzzer.
-# Usage: scripts/fuzz.sh [seconds per target, default 300] [target...]   (targets: api gguf minisig image schema wav checkpoint parse app; default all)
+# Usage: scripts/fuzz.sh [seconds per target, default 300] [target...]   (targets: api gguf minisig image schema wav audio checkpoint parse app; default all)
 # Every target has its own folder $FUZZ_OUT/<target>/ (default work/fuzz) with the fuzzer, its corpus and its findings,
 # so two runs of different targets never share a file. The compiler is the ROCm toolchain's clang++, or FUZZ_CXX
 # (CI: the clang of the distribution). All targets run; the exit code is 1 when any of them found a crash, a leak, a
@@ -16,7 +16,7 @@ secs=${1:-300}
 out=${FUZZ_OUT:-work/fuzz}
 wanted=("$@")
 # The C++ targets need clang++; Go targets (`parse`, `app`) need only the pinned Go
-if [ ${#wanted[@]} -eq 0 ] || [[ " ${wanted[*]} " =~ \ (api|gguf|minisig|image|schema|wav|checkpoint)\  ]]; then
+if [ ${#wanted[@]} -eq 0 ] || [[ " ${wanted[*]} " =~ \ (api|gguf|minisig|image|schema|wav|audio|checkpoint)\  ]]; then
     CXX=${FUZZ_CXX:-$(find work/rocm-10.1/lib -path '*/site-packages/_rocm_sdk_core/lib/llvm/bin/clang++' 2>/dev/null | sort | head -1)}
     [ -n "$CXX" ] || { echo "fuzz: no clang++ (set FUZZ_CXX, or run scripts/setup.sh)" >&2; exit 2; }
 fi
@@ -49,7 +49,8 @@ fuzz() {
 [ -z "${CXX:-}" ] || fuzz image engine/media/image/{image_decode,sha256}.cpp
 [ -z "${CXX:-}" ] || fuzz schema engine/server/schema/{schema_compile,schema_automaton,schema_mask}.cpp \
     engine/gguf/{tokenizer,pretok_pixtral,gguf,quant,quant_iq1,quant_tile}.cpp
-[ -z "${CXX:-}" ] || fuzz wav engine/media/audio/{wav,ffmpeg_decode}.cpp
+[ -z "${CXX:-}" ] || fuzz wav engine/media/audio/{wav,native_decode,codecs_impl,platform_decode}.cpp
+[ -z "${CXX:-}" ] || fuzz audio engine/media/audio/{wav,native_decode,codecs_impl,platform_decode}.cpp
 [ -z "${CXX:-}" ] || fuzz checkpoint engine/server/checkpoint_file.cpp engine/server/cache/prefix_store.cpp
 # fuzz_parse: Go fuzz functions of app/parse (own module, needs the pinned Go and, for PDF, the pinned native PDFium)
 fuzz_parse() {

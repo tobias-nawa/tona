@@ -186,6 +186,18 @@ void check_bad_model_params(httplib::Client& cli, const std::string& small_wav) 
     }
 }
 
+void check_bad_audio_containers(httplib::Client& cli) {
+    // Corrupted MP3 -> 400 audio_decode_failed; unsupported container -> 400 unsupported_audio_format
+    const auto bad_mp3 = cli.Post("/v1/audio/transcriptions",
+                                  httplib::UploadFormDataItems{{"file", "ID3fake-mp3-bytes", "a.mp3", "audio/mpeg"}});
+    EXPECT(bad_mp3 && bad_mp3->status == 400 && json::parse(bad_mp3->body)["error"]["code"] == "audio_decode_failed");
+    const std::string fake_webm("\x1A\x45\xDF\xA3\x93\x42", 6);
+    const auto bad_webm =
+        cli.Post("/v1/audio/transcriptions", httplib::UploadFormDataItems{{"file", fake_webm, "a.webm", "audio/webm"}});
+    EXPECT(bad_webm && bad_webm->status == 400 &&
+           json::parse(bad_webm->body)["error"]["code"] == "unsupported_audio_format");
+}
+
 void test_error_envelopes() {
     auto stub = std::make_shared<StubAudioBackend>();
     AudioTestServer ts;
@@ -232,16 +244,7 @@ void test_error_envelopes() {
                                                                 {"timestamp_granularities[]", "char", "", ""}});
     EXPECT(bad_gran && bad_gran->status == 400);
     check_bad_model_params(cli, small_wav);
-
-#ifndef _WIN32
-    // Unsupported container without ffmpeg -> 400
-    setenv("TONA_FFMPEG_BIN", "none", 1);
-    const auto bad_mp3 = cli.Post("/v1/audio/transcriptions",
-                                  httplib::UploadFormDataItems{{"file", "ID3fake-mp3-bytes", "a.mp3", "audio/mpeg"}});
-    EXPECT(bad_mp3 && bad_mp3->status == 400 &&
-           json::parse(bad_mp3->body)["error"]["code"] == "unsupported_audio_format");
-    unsetenv("TONA_FFMPEG_BIN");
-#endif
+    check_bad_audio_containers(cli);
 
     // Missing runtime -> 503 audio_runtime_missing
     ServiceConfig missing_cfg;
