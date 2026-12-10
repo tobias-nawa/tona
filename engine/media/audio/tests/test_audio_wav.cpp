@@ -1,6 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// Unit tests for native in-process audio decoding (WAV, MP3, FLAC, OGG Vorbis, platform M4A) and Lanczos-3 resampling.
+// Unit tests for native in-process audio decoding (WAV, MP3, FLAC, OGG Vorbis, OGG Opus, platform M4A) and resampling.
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -269,6 +269,13 @@ void test_native_codec_fixtures(const std::filesystem::path& fixture_dir) {
     EXPECT(r_ogg.ok());
     check_finite_and_440hz(r_ogg.value);
 
+    const std::string opus = read_fixture(fixture_dir, "sine_440hz.opus");
+    const auto r_opus = decode_audio_to_pcm16k(opus, "sine_440hz.opus");
+    EXPECT(r_opus.ok());
+    check_finite_and_440hz(r_opus.value);
+    const auto r_opus_as_ogg = decode_audio_to_pcm16k(opus, "voice.ogg");
+    EXPECT(r_opus_as_ogg.ok() && r_opus_as_ogg.value == r_opus.value);
+
     // Cap enforcement aborts streaming decode before unbounded allocation for every codec.
     EXPECT(!decode_audio_to_pcm16k(mp3, "a.mp3", 200).ok() &&
            decode_audio_to_pcm16k(mp3, "a.mp3", 200).error.kind == AudioErrorKind::PayloadTooLarge);
@@ -276,6 +283,8 @@ void test_native_codec_fixtures(const std::filesystem::path& fixture_dir) {
            decode_audio_to_pcm16k(flac, "a.flac", 200).error.kind == AudioErrorKind::PayloadTooLarge);
     EXPECT(!decode_audio_to_pcm16k(ogg, "a.ogg", 200).ok() &&
            decode_audio_to_pcm16k(ogg, "a.ogg", 200).error.kind == AudioErrorKind::PayloadTooLarge);
+    EXPECT(!decode_audio_to_pcm16k(opus, "a.opus", 200).ok() &&
+           decode_audio_to_pcm16k(opus, "a.opus", 200).error.kind == AudioErrorKind::PayloadTooLarge);
 
     const std::string m4a = read_fixture(fixture_dir, "sine_440hz.m4a");
     const auto r_m4a = decode_audio_to_pcm16k(m4a, "sine_440hz.m4a");

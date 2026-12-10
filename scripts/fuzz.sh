@@ -36,6 +36,49 @@ fuzz() {
         -artifact_prefix="$dir/findings/" -print_final_stats=1 "$dir/corpus" || status=1
 }
 
+# Build pinned libopus 1.6.1 with fuzzer+ASan+UBSan instrumentation once under $out/opus/ for wav/audio targets.
+ensure_fuzz_opus() {
+    local opus_dir=$out/opus
+    local src=$opus_dir/opus-1.6.1
+    local obj=$opus_dir/obj
+    local stamp=$obj/.built
+    if [ -f "$stamp" ]; then return 0; fi
+    mkdir -p "$opus_dir" "$obj"
+    if [ ! -f "$src/include/opus_multistream.h" ]; then
+        local tar=$opus_dir/opus-1.6.1.tar.gz
+        local want=6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1
+        if [ ! -f "$tar" ]; then
+            curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 --proto '=https' --tlsv1.2 \
+                -o "$tar" "https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz"
+        fi
+        printf '%s  %s\n' "$want" "$tar" | sha256sum -c - >/dev/null
+        tar -xzf "$tar" -C "$opus_dir"
+    fi
+    local cc=${CXX/clang++/clang}
+    local -a srcs=()
+    local f
+    while IFS= read -r f; do
+        [ -n "$f" ] && srcs+=("$src/$f")
+    done < <(awk '
+        /^(OPUS_SOURCES|OPUS_SOURCES_FLOAT|CELT_SOURCES|SILK_SOURCES|SILK_SOURCES_FLOAT)[[:space:]]*=/ { on = 1; next }
+        /^[A-Z0-9_]+[[:space:]]*=/ { on = 0; next }
+        on {
+            gsub(/\\/, "")
+            for (i = 1; i <= NF; i++) if ($i ~ /\.c$/) print $i
+        }
+    ' "$src/opus_sources.mk" "$src/celt_sources.mk" "$src/silk_sources.mk")
+    local idx=0
+    for f in "${srcs[@]}"; do
+        "$cc" -O1 -g -fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=undefined \
+            -DOPUS_BUILD -DVAR_ARRAYS -DHAVE_LRINTF -DHAVE_LRINT -DHAVE_STDINT_H -DHAVE_STDLIB_H \
+            -DHAVE_STRING_H -DENABLE_HARDENING -DPACKAGE_VERSION=\"1.6.1\" \
+            -I"$src/include" -I"$src/celt" -I"$src/silk" -I"$src/silk/float" -I"$src" \
+            -c "$f" -o "$obj/$(printf '%03d' "$idx").o"
+        idx=$((idx + 1))
+    done
+    touch "$stamp"
+}
+
 [ -z "${CXX:-}" ] || fuzz api engine/server/{api,api_anthropic,api_openai,api_image}.cpp \
     engine/server/schema/{schema_compile,schema_automaton}.cpp \
     engine/models/inkling/chat/{chat_inkling_render,chat_inkling_parser}.cpp \
@@ -49,8 +92,14 @@ fuzz() {
 [ -z "${CXX:-}" ] || fuzz image engine/media/image/{image_decode,sha256}.cpp
 [ -z "${CXX:-}" ] || fuzz schema engine/server/schema/{schema_compile,schema_automaton,schema_mask}.cpp \
     engine/gguf/{tokenizer,pretok_pixtral,gguf,quant,quant_iq1,quant_tile}.cpp
-[ -z "${CXX:-}" ] || fuzz wav engine/media/audio/{wav,native_decode,platform_decode}.cpp engine/third_party/audio_codecs_impl.cpp
-[ -z "${CXX:-}" ] || fuzz audio engine/media/audio/{wav,native_decode,platform_decode}.cpp engine/third_party/audio_codecs_impl.cpp
+if [ -n "${CXX:-}" ] && { [ ${#wanted[@]} -eq 0 ] || [[ " ${wanted[*]} " =~ \ (wav|audio)\  ]]; }; then
+    ensure_fuzz_opus
+    opus_inc="-I$out/opus/opus-1.6.1/include"
+    fuzz wav "$opus_inc" engine/media/audio/{wav,native_decode,opus_decode,platform_decode}.cpp \
+        engine/third_party/audio_codecs_impl.cpp "$out/opus/obj/"*.o
+    fuzz audio "$opus_inc" engine/media/audio/{wav,native_decode,opus_decode,platform_decode}.cpp \
+        engine/third_party/audio_codecs_impl.cpp "$out/opus/obj/"*.o
+fi
 [ -z "${CXX:-}" ] || fuzz checkpoint engine/server/checkpoint_file.cpp engine/server/cache/prefix_store.cpp
 # fuzz_parse: Go fuzz functions of app/parse (own module, needs the pinned Go and, for PDF, the pinned native PDFium)
 fuzz_parse() {

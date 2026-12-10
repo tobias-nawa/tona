@@ -81,6 +81,7 @@ def test_release_sbom_generates_deterministic_spdx23(tmp_path):
         "dr_mp3",
         "dr_flac",
         "FTXUI",
+        "libopus",
         "OpenSSL",
         "JetBrains Mono",
         "IBM Plex Sans",

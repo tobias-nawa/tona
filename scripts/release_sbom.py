@@ -152,6 +152,14 @@ STATIC_DEPS: tuple[tuple[str, str, str, str, str, str], ...] = (
         "pkg:github/ArthurSonzogni/FTXUI@f921fad208912747c17d129a8ef75ec7624b6eec",
     ),
     (
+        "libopus",
+        "libopus",
+        "1.6.1",
+        "https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz",
+        "BSD-3-Clause",
+        "pkg:github/xiph/opus@v1.6.1",
+    ),
+    (
         "ggml-ports",
         "llama.cpp-ggml-ports",
         "b11822",

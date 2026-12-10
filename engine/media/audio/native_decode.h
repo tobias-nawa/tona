@@ -1,6 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
-// In-process container detection and codec dispatch for non-WAV audio (MP3, FLAC, OGG Vorbis, OS-native M4A/AAC/MP4).
+// In-process container detection and codec dispatch for non-WAV audio (MP3, FLAC, OGG Vorbis, OGG Opus, OS-native M4A).
 #pragma once
 
 #include <cstddef>

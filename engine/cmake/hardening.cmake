@@ -34,7 +34,8 @@ if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
 endif()
 
 foreach(flag IN LISTS TONA_HARDEN_COMPILE)
-    add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:${flag}>" "$<$<COMPILE_LANGUAGE:HIP>:SHELL:-Xarch_host ${flag}>")
+    add_compile_options("$<$<COMPILE_LANGUAGE:C>:${flag}>" "$<$<COMPILE_LANGUAGE:CXX>:${flag}>"
+                        "$<$<COMPILE_LANGUAGE:HIP>:SHELL:-Xarch_host ${flag}>")
 endforeach()
 # -pie applies only to executables; shared libraries are already PIC and passing -pie after -shared makes GCC link Scrt1.o
 add_link_options("$<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:-pie>" LINKER:-z,relro LINKER:-z,now

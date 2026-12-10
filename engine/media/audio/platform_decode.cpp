@@ -347,7 +347,7 @@ AudioResult<std::vector<float>> decode_platform_pcm16k(std::string_view bytes, c
     if (!com.ok || !mf.load()) {
         res.error = {AudioErrorKind::UnsupportedFormat, "unsupported_audio_format",
                      "Windows Media Foundation is unavailable on this system. Convert this file to WAV, MP3, FLAC, "
-                     "or OGG Vorbis before transcribing."};
+                     "OGG Vorbis, or OGG Opus before transcribing."};
         return res;
     }
     ComPtr<IMFByteStream> bs;
@@ -389,8 +389,8 @@ AudioResult<std::vector<float>> decode_platform_pcm16k(std::string_view /*bytes*
     AudioResult<std::vector<float>> res;
     res.error = {AudioErrorKind::UnsupportedFormat, "unsupported_audio_format",
                  std::string("Unsupported audio format (") + container_name(container) +
-                     "). Built-in decoding on Linux supports WAV, MP3, FLAC, and OGG Vorbis. Convert this file to "
-                     "WAV, MP3, FLAC, or OGG Vorbis before transcribing."};
+                     "). Built-in decoding on Linux supports WAV, MP3, FLAC, OGG Vorbis, and OGG Opus. Convert this "
+                     "file to WAV, MP3, FLAC, OGG Vorbis, or OGG Opus before transcribing."};
     return res;
 }
 
