@@ -9,10 +9,15 @@
 #include <exception>
 #include <thread>
 
+#include "models/chat/chat_format.h"
+#include "models/model_registry.h"
 #include "server/context/context_hook.h"
 #include "server/request_options.h"
 #include "server/schema/json_schema.h"
 #include "server/server_context.h"
+#include "server/tests/preempt_fixture.h"
+#include "testing/lilicorr_fixture.h"
+#include "testing/test_support.h"
 
 namespace {
 
@@ -390,6 +395,80 @@ void test_rewrite_tenant_and_session_isolation() {
     CHECK(!q_b.msgs[1].content.contains("alpha_rates.json"));
 }
 
+void test_queued_coding_sse_keeps_foreground_guard_and_checks_tok() {
+    ServerContext ctx;
+    ctx.ready = true;
+    ctx.scheduler.set_co_resident(false);
+    ContextSettings set;
+    set.mode = LookbackMode::On;
+    set.summaries = false;
+    set.persist = false;
+    set.params.n_ctx = 4096;
+    ctx.context = std::make_unique<ContextHook>(ctx, set);
+
+    // Populate engine and chat but leave tok == nullptr to verify the !slot->tok guard in queued streams.
+    tona::test::TempDir dir("ctx_hook_queued");
+    ModelSlot& slot = *ctx.active();
+    slot.model = tona::load_model(tona::test::lc::write_tiny_bolt(dir, "tiny.gguf"));
+    slot.chat = &tona::server::chat_format(slot.model->chat_family());
+    const tona::Tokenizer local_tok(slot.model->gguf());
+    slot.backend = std::make_unique<tona::test::preempt::PreemptBackend>(1, tona::test::lc::VOCAB, 128, false);
+    slot.gen = std::make_unique<Generator>(*slot.model, *slot.backend, nullptr, local_tok, *slot.chat);
+    slot.engine = std::make_unique<Engine>(*slot.gen, local_tok);
+    slot.tok.reset();
+
+    const int port = ctx.svr.bind_to_any_port("127.0.0.1");
+    ctx.opt.port = port;
+    register_gate(ctx);
+    register_openai_routes(ctx);
+    register_anthropic_routes(ctx);
+    std::thread srv([&] { ctx.svr.listen_after_bind(); });
+    ctx.svr.wait_until_ready();
+
+    auto run_case = [&](const char* path, const char* body_json) {
+        auto app = std::make_unique<ModelScheduler::AppGuard>(ctx.scheduler.enter_app("app-model"));
+        CHECK(ctx.scheduler.should_hold_coding());
+        std::string resp_body;
+        int status = 0;
+        std::thread client([&] {
+            httplib::Client cli("127.0.0.1", port);
+            const httplib::Headers hdrs = {{"X-Tona-Project", "proj-a"}};
+            if (auto r = cli.Post(path, hdrs, body_json, "application/json")) {
+                status = r->status;
+                resp_body = r->body;
+            }
+        });
+        // Wait until queued coding SSE enters wait_coding_turn; ForegroundGuard must remain active while queued.
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (ctx.scheduler.snapshot(false).coding_waiting == 0 && std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        CHECK(ctx.scheduler.snapshot(false).coding_waiting == 1);
+        CHECK(ctx.context->foreground_idle_ms() == -1);
+
+        // Release app owner and yield to coding so queued stream wakes up, hits !slot->tok guard, and releases fg.
+        app.reset();
+        ctx.scheduler.yield_to_coding();
+        client.join();
+        CHECK(status == 200);
+        CHECK(resp_body.contains("model engine not ready"));
+        const auto rel_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (ctx.context->foreground_idle_ms() < 0 && std::chrono::steady_clock::now() < rel_deadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        CHECK(ctx.context->foreground_idle_ms() >= 0);
+    };
+
+    run_case("/v1/chat/completions",
+             R"({"model":"default","stream":true,"messages":[{"role":"user","content":"hi"}]})");
+    run_case("/v1/messages",
+             R"({"model":"default","stream":true,"max_tokens":16,"messages":[{"role":"user","content":"hi"}]})");
+
+    ctx.svr.stop();
+    if (srv.joinable()) srv.join();
+    slot.reset_runtime();
+}
+
 }  // namespace
 
 int main() {
@@ -403,6 +482,7 @@ int main() {
         test_effort_switch_and_deterministic_reserve();
         test_session_scope_and_max_sessions_env();
         test_rewrite_tenant_and_session_isolation();
+        test_queued_coding_sse_keeps_foreground_guard_and_checks_tok();
         std::puts("test_context_hook: all checks passed");
         return 0;
     } catch (const std::exception& e) {

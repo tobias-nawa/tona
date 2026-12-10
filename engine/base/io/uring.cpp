@@ -87,7 +87,14 @@ void DirectRows::cleanup() noexcept {
 
 DirectRows::~DirectRows() { cleanup(); }
 
-void DirectRows::evict() const { posix_fadvise(fd_, 0, 0, POSIX_FADV_DONTNEED); }
+void DirectRows::evict() const {
+    if (fd_ >= 0) posix_fadvise(fd_, 0, 0, POSIX_FADV_DONTNEED);
+}
+
+long DirectRows::enter_ring(unsigned to_submit, unsigned min_complete, unsigned flags) const {
+    if (enter_fn_) return enter_fn_(ring_, to_submit, min_complete, flags);
+    return syscall(__NR_io_uring_enter, ring_, to_submit, min_complete, flags, nullptr, 0);
+}
 
 namespace {
 
@@ -113,50 +120,63 @@ void finish_cqe(const io_uring_cqe& c, const uint8_t* src, uint32_t skip, size_t
     }
 }
 
+struct ReadBatch {
+    std::vector<unsigned> free_slots;
+    std::vector<uint32_t> skip;
+    std::vector<size_t> which;
+    size_t next = 0;
+    size_t done = 0;
+    unsigned inflight = 0;
+    std::string err;
+
+    explicit ReadBatch(unsigned depth) : free_slots(depth), skip(depth), which(depth) {
+        for (unsigned i = 0; i < depth; i++) free_slots[i] = depth - 1 - i;
+    }
+};
+
 }  // namespace
 
 void DirectRows::read(const int64_t* rows, size_t n, uint8_t* out) {
     std::lock_guard lk(mu_);
-    // Slot per request: reuse freed slots through a list
-    std::vector<unsigned> free_slots(depth_);
-    for (unsigned i = 0; i < depth_; i++) free_slots[i] = depth_ - 1 - i;
-    std::vector<uint32_t> skip(depth_);  // offset of the row from the aligned start, per slot
-    std::vector<size_t> which(depth_);   // row per slot
-    size_t next = 0, done = 0;
-    unsigned inflight = 0;
-    std::string err;
-    while (err.empty() ? (done < n) : (inflight > 0)) {
-        unsigned tail = *sq_tail_, queued = 0;
+    if (ring_ < 0) throw std::runtime_error("DirectRows: io_uring closed after previous enter failure");
+    if (n == 0) return;
+    ReadBatch b(depth_);
+    while (b.err.empty() ? (b.done < n) : (b.inflight > 0)) {
+        unsigned tail = *sq_tail_;
         const unsigned mask = *sq_mask_;
-        while (err.empty() && next < n && inflight < depth_) {
-            const uint64_t off = base_ + static_cast<uint64_t>(rows[next]) * rb_;
+        while (b.err.empty() && b.next < n && b.inflight < depth_) {
+            const uint64_t off = base_ + static_cast<uint64_t>(rows[b.next]) * rb_;
             const uint64_t a = off / align_ * align_, e = (off + rb_ + align_ - 1) / align_ * align_;
-            const unsigned s = free_slots.back();
-            free_slots.pop_back();
-            skip[s] = static_cast<uint32_t>(off - a), which[s] = next;
+            const unsigned s = b.free_slots.back();
+            b.free_slots.pop_back();
+            b.skip[s] = static_cast<uint32_t>(off - a), b.which[s] = b.next;
             prep_read_sqe(sqes_[tail & mask], fd_, buf_ + static_cast<size_t>(s) * slot_, a,
                           static_cast<uint32_t>(e - a), s);
             sq_array_[tail & mask] = tail & mask;
-            tail++, queued++, inflight++, next++;
+            tail++, b.inflight++, b.next++;
         }
         store_rel(sq_tail_, tail);
-        const int r =
-            static_cast<int>(syscall(__NR_io_uring_enter, ring_, queued, 1, IORING_ENTER_GETEVENTS, nullptr, 0));
+        // Submit every unconsumed SQE in the ring so EINTR or short submissions never stall with to_submit == 0.
+        const unsigned to_submit = tail - load_acq<unsigned>(sq_head_);
+        const long r = enter_ring(to_submit, 1, IORING_ENTER_GETEVENTS);
         const bool enter_failed = r < 0 && errno != EINTR;
-        if (enter_failed && err.empty()) err = std::format("io_uring_enter: {}", std::strerror(errno));
+        if (enter_failed && b.err.empty()) b.err = std::format("io_uring_enter: {}", std::strerror(errno));
         unsigned head = *cq_head_;
         const unsigned ctail = load_acq<unsigned>(cq_tail_), cmask = *cq_mask_;
         for (; head != ctail; head++) {
             const io_uring_cqe& c = cqes_[head & cmask];
             const unsigned s = static_cast<unsigned>(c.user_data);
-            finish_cqe(c, buf_ + static_cast<size_t>(s) * slot_, skip[s], rb_, out + which[s] * rb_, err);
-            free_slots.push_back(s);
-            inflight--, done++;
+            finish_cqe(c, buf_ + static_cast<size_t>(s) * slot_, b.skip[s], rb_, out + b.which[s] * rb_, b.err);
+            b.free_slots.push_back(s);
+            b.inflight--, b.done++;
         }
         store_rel(cq_head_, head);
-        if (enter_failed) break;
+        if (enter_failed) {
+            if (b.inflight > 0) cleanup();
+            break;
+        }
     }
-    if (!err.empty()) throw std::runtime_error(err);
+    if (!b.err.empty()) throw std::runtime_error(b.err);
 }
 
 }  // namespace tona

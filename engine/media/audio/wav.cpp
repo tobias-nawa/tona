@@ -3,6 +3,7 @@
 #include "media/audio/wav.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -19,6 +20,7 @@ constexpr uint16_t kWavFmtPcm = 1;
 constexpr uint16_t kWavFmtFloat = 3;
 constexpr uint16_t kWavFmtExtensible = 0xFFFE;
 constexpr int kLanczosLobes = 3;
+constexpr size_t kWavStreamBlockFrames = 4096;
 
 static_assert(kMaxDecodedSamples <= static_cast<size_t>(std::numeric_limits<int>::max()),
               "kMaxDecodedSamples must fit in int32 for C ABI");
@@ -29,6 +31,13 @@ struct WavFormat {
     uint32_t sample_rate = 0;
     uint16_t bits_per_sample = 0;
     bool valid = false;
+};
+
+struct ParsedWav {
+    WavFormat fmt;
+    const uint8_t* pcm_ptr = nullptr;
+    size_t pcm_size = 0;
+    size_t frame_bytes = 0;
 };
 
 uint16_t read_u16_le(const uint8_t* p) { return static_cast<uint16_t>(p[0] | (static_cast<uint16_t>(p[1]) << 8)); }
@@ -96,12 +105,18 @@ float decode_sample(const uint8_t* p, const WavFormat& fmt) {
     return static_cast<float>(static_cast<double>(s) / 2147483648.0);
 }
 
-std::vector<float> decode_frames(const uint8_t* data, size_t size, const WavFormat& fmt) {
+// Overflow-safe projected 16 kHz frame count: floor(src_frames * kTargetSampleRate / sample_rate).
+uint64_t projected_16k_frames(size_t src_frames, uint32_t sample_rate) {
+    constexpr uint64_t kTarget = static_cast<uint64_t>(kTargetSampleRate);
+    const uint64_t q = static_cast<uint64_t>(src_frames) / sample_rate;
+    const uint64_t r = static_cast<uint64_t>(src_frames) % sample_rate;
+    if (q > std::numeric_limits<uint64_t>::max() / kTarget) return std::numeric_limits<uint64_t>::max();
+    return q * kTarget + (r * kTarget) / sample_rate;
+}
+
+void decode_frame_block(const uint8_t* data, size_t n_frames, const WavFormat& fmt, float* out) {
     const size_t bps = fmt.bits_per_sample / 8;
     const size_t frame_bytes = bps * fmt.channels;
-    const size_t n_frames = size / frame_bytes;
-    if (n_frames == 0 || n_frames > kMaxDecodedSamples) return {};
-    std::vector<float> out(n_frames);
     const float inv_ch = 1.0f / static_cast<float>(fmt.channels);
     for (size_t i = 0; i < n_frames; i++) {
         float sum = 0.0f;
@@ -109,6 +124,51 @@ std::vector<float> decode_frames(const uint8_t* data, size_t size, const WavForm
         for (size_t c = 0; c < fmt.channels; c++) sum += decode_sample(frame + c * bps, fmt);
         out[i] = sum * inv_ch;
     }
+}
+
+bool parse_wav_chunks(std::string_view bytes, ParsedWav& out, AudioError& err) {
+    if (!is_wav_container(bytes)) {
+        err = {AudioErrorKind::InvalidInput, "invalid_wav", "Input is not a valid RIFF/WAVE file"};
+        return false;
+    }
+    const auto* raw = reinterpret_cast<const uint8_t*>(bytes.data());
+    size_t pos = 12;
+    while (pos + 8 <= bytes.size()) {
+        const std::string_view id(bytes.data() + pos, 4);
+        const uint32_t chunk_size = read_u32_le(raw + pos + 4);
+        pos += 8;
+        const size_t avail = std::min<size_t>(chunk_size, bytes.size() - pos);
+        if (id == "fmt ") {
+            std::string fmt_err;
+            if (!parse_fmt_chunk(raw + pos, avail, out.fmt, fmt_err)) {
+                err = {AudioErrorKind::InvalidInput, "invalid_wav", fmt_err};
+                return false;
+            }
+        } else if (id == "data") {
+            out.pcm_ptr = raw + pos;
+            out.pcm_size = avail;
+            break;
+        }
+        pos += avail + (chunk_size & 1U);  // RIFF chunks are word-aligned
+    }
+    if (!out.fmt.valid || !out.pcm_ptr) {
+        err = {AudioErrorKind::InvalidInput, "invalid_wav", "WAV file is missing fmt or data chunk"};
+        return false;
+    }
+    out.frame_bytes = static_cast<size_t>(out.fmt.bits_per_sample / 8) * static_cast<size_t>(out.fmt.channels);
+    if (out.pcm_size < out.frame_bytes) {
+        err = {AudioErrorKind::InvalidInput, "empty_audio", "WAV data chunk contains no audio frames"};
+        return false;
+    }
+    return true;
+}
+
+std::vector<float> decode_frames(const uint8_t* data, size_t size, const WavFormat& fmt) {
+    const size_t frame_bytes = static_cast<size_t>(fmt.bits_per_sample / 8) * static_cast<size_t>(fmt.channels);
+    const size_t n_frames = size / frame_bytes;
+    if (n_frames == 0 || projected_16k_frames(n_frames, fmt.sample_rate) > kMaxDecodedSamples) return {};
+    std::vector<float> out(n_frames);
+    decode_frame_block(data, n_frames, fmt, out.data());
     return out;
 }
 
@@ -132,7 +192,13 @@ StreamingResampler::StreamingResampler(int src_rate, int target_rate, size_t max
 void StreamingResampler::fail_overflow() {
     overflow_ = true;
     out_.clear();
+    out_.shrink_to_fit();
     buf_.clear();
+    buf_.shrink_to_fit();
+}
+
+void StreamingResampler::reserve_output(size_t count) {
+    if (!overflow_ && count > out_.capacity()) out_.reserve(std::min(count, max_out_));
 }
 
 float StreamingResampler::sample_at(int64_t out_index, int64_t limit_in) const {
@@ -216,6 +282,7 @@ bool StreamingResampler::finish() {
         next_out_++;
     }
     buf_.clear();
+    buf_.shrink_to_fit();
     return true;
 }
 
@@ -225,50 +292,57 @@ bool is_wav_container(std::string_view bytes) {
 
 AudioResult<PcmAudio> decode_wav_mono(std::string_view bytes) {
     AudioResult<PcmAudio> res;
-    if (!is_wav_container(bytes)) {
-        res.error = {AudioErrorKind::InvalidInput, "invalid_wav", "Input is not a valid RIFF/WAVE file"};
-        return res;
-    }
-    const auto* raw = reinterpret_cast<const uint8_t*>(bytes.data());
-    WavFormat fmt;
-    const uint8_t* pcm_ptr = nullptr;
-    size_t pcm_size = 0;
-    size_t pos = 12;
-    while (pos + 8 <= bytes.size()) {
-        const std::string_view id(bytes.data() + pos, 4);
-        const uint32_t chunk_size = read_u32_le(raw + pos + 4);
-        pos += 8;
-        const size_t avail = std::min<size_t>(chunk_size, bytes.size() - pos);
-        if (id == "fmt ") {
-            std::string err;
-            if (!parse_fmt_chunk(raw + pos, avail, fmt, err)) {
-                res.error = {AudioErrorKind::InvalidInput, "invalid_wav", err};
-                return res;
-            }
-        } else if (id == "data") {
-            pcm_ptr = raw + pos;
-            pcm_size = avail;
-            break;
-        }
-        pos += avail + (chunk_size & 1U);  // RIFF chunks are word-aligned
-    }
-    if (!fmt.valid || !pcm_ptr) {
-        res.error = {AudioErrorKind::InvalidInput, "invalid_wav", "WAV file is missing fmt or data chunk"};
-        return res;
-    }
-    const size_t frame_bytes = static_cast<size_t>(fmt.bits_per_sample / 8) * static_cast<size_t>(fmt.channels);
-    if (pcm_size < frame_bytes) {
-        res.error = {AudioErrorKind::InvalidInput, "empty_audio", "WAV data chunk contains no audio frames"};
-        return res;
-    }
-    if (pcm_size / frame_bytes > kMaxDecodedSamples) {
+    ParsedWav wav;
+    if (!parse_wav_chunks(bytes, wav, res.error)) return res;
+    const size_t src_frames = wav.pcm_size / wav.frame_bytes;
+    if (projected_16k_frames(src_frames, wav.fmt.sample_rate) > kMaxDecodedSamples) {
         res.error = {AudioErrorKind::PayloadTooLarge, "audio_too_long", "WAV audio exceeds maximum supported duration"};
         return res;
     }
-    res.value.sample_rate = static_cast<int>(fmt.sample_rate);
-    res.value.samples = decode_frames(pcm_ptr, pcm_size, fmt);
+    res.value.sample_rate = static_cast<int>(wav.fmt.sample_rate);
+    res.value.samples = decode_frames(wav.pcm_ptr, wav.pcm_size, wav.fmt);
     return res;
 }
+
+namespace {
+
+AudioResult<std::vector<float>> decode_wav_streaming_16k(std::string_view bytes, size_t limit) {
+    AudioResult<std::vector<float>> res;
+    ParsedWav wav;
+    if (!parse_wav_chunks(bytes, wav, res.error)) return res;
+    const size_t src_frames = wav.pcm_size / wav.frame_bytes;
+    if (projected_16k_frames(src_frames, wav.fmt.sample_rate) > limit) {
+        res.error = {AudioErrorKind::PayloadTooLarge, "audio_too_long", "WAV audio exceeds maximum supported duration"};
+        return res;
+    }
+    StreamingResampler resampler(static_cast<int>(wav.fmt.sample_rate), kTargetSampleRate, limit);
+    const double est_out = static_cast<double>(src_frames) * static_cast<double>(kTargetSampleRate) /
+                           static_cast<double>(wav.fmt.sample_rate);
+    if (std::isfinite(est_out) && est_out > 0.0) {
+        resampler.reserve_output(std::min<size_t>(limit, static_cast<size_t>(std::llround(est_out)) + 1));
+    }
+    std::array<float, kWavStreamBlockFrames> block{};
+    size_t offset = 0;
+    while (offset < src_frames) {
+        const size_t n = std::min(kWavStreamBlockFrames, src_frames - offset);
+        decode_frame_block(wav.pcm_ptr + offset * wav.frame_bytes, n, wav.fmt, block.data());
+        if (!resampler.push(block.data(), n)) {
+            res.error = {AudioErrorKind::PayloadTooLarge, "audio_too_long",
+                         "Decoded audio exceeds maximum supported duration"};
+            return res;
+        }
+        offset += n;
+    }
+    if (!resampler.finish() || resampler.output().empty()) {
+        res.error = {AudioErrorKind::PayloadTooLarge, "audio_too_long",
+                     "Decoded audio exceeds maximum supported duration"};
+        return res;
+    }
+    res.value = std::move(resampler.output());
+    return res;
+}
+
+}  // namespace
 
 std::vector<float> resample_mono(const std::vector<float>& input, int src_rate, int target_rate) {
     if (input.empty() || src_rate <= 0 || target_rate <= 0) return {};
@@ -287,22 +361,7 @@ AudioResult<std::vector<float>> decode_audio_to_pcm16k(std::string_view bytes, c
         return res;
     }
     const size_t limit = std::min(max_output_samples, kMaxDecodedSamples);
-    if (is_wav_container(bytes)) {
-        auto wav = decode_wav_mono(bytes);
-        if (!wav.ok()) {
-            res.error = std::move(wav.error);
-            return res;
-        }
-        StreamingResampler resampler(wav.value.sample_rate, kTargetSampleRate, limit);
-        if (!resampler.push(wav.value.samples.data(), wav.value.samples.size()) || !resampler.finish() ||
-            resampler.output().empty()) {
-            res.error = {AudioErrorKind::PayloadTooLarge, "audio_too_long",
-                         "Decoded audio exceeds maximum supported duration"};
-            return res;
-        }
-        res.value = std::move(resampler.output());
-        return res;
-    }
+    if (is_wav_container(bytes)) return decode_wav_streaming_16k(bytes, limit);
     return decode_native_audio(bytes, filename, limit);
 }
 

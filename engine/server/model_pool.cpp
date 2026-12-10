@@ -189,7 +189,8 @@ ModelLifecycle::LeaseResult ModelPool::acquire_lease(ModelSlot& target, bool evi
 SwitchResult ModelPool::switch_to(const std::string& id, bool evict_others) {
     if (!evict_others) {
         std::shared_ptr<ModelSlot> target = find(id);
-        if (!target) return {false, false, "model not found: " + id, nullptr};
+        if (!target || target->removed.load(std::memory_order_acquire))
+            return {false, false, "model not found: " + id, nullptr};
         set_active(*target);
         if (!target->lifecycle) return {true, true, {}, std::move(target)};
         std::string err = target->lifecycle->load_now();
@@ -242,10 +243,7 @@ RemoveResult ModelPool::remove(const std::string& id) {
         }
         if (!target) return {false, false, false, "model not found: " + id};
     }
-    if (target->lifecycle) {
-        (void)target->lifecycle->drain_and_unload();
-        target->lifecycle->shutdown();
-    }
+    if (target->lifecycle) target->lifecycle->drain_unload_and_shutdown();
     return {true, true, false, {}};
 }
 

@@ -324,7 +324,8 @@ void test_ledger_pin_and_forget() {
     const Snapshot snap = store.observe(msgs, rough_tokens);
     Frozen dummy;
     dummy.cut = 2;
-    store.set_frozen(snap.id, dummy);
+    dummy.prefix = prefix_hash(snap.hashes, dummy.cut);
+    CHECK(store.set_frozen(snap.id, dummy));
     const auto sessions = store.ledger_sessions();
     CHECK(sessions.size() == 1 && !sessions[0].ledger.items().empty());
     const std::string sid = hex_fp(sessions[0].fingerprint);

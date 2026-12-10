@@ -203,6 +203,35 @@ void test_resample_quality_and_streaming_equivalence() {
     EXPECT(!capped.push(in.data(), in.size()) && capped.overflowed());
 }
 
+void test_wav_streaming_parity_and_48k_duration_cap() {
+    // 12,000 source frames at 48 kHz (250 ms, spans 3 x 4,096-frame blocks) -> 4,000 frames at 16 kHz.
+    constexpr size_t kSrcFrames = 12000;
+    std::string payload;
+    payload.reserve(kSrcFrames * 4);  // stereo 16-bit PCM
+    for (size_t i = 0; i < kSrcFrames; i++) {
+        const double l = 0.6 * std::sin(2.0 * std::numbers::pi * 440.0 * static_cast<double>(i) / 48000.0);
+        const double r = 0.4 * std::cos(2.0 * std::numbers::pi * 880.0 * static_cast<double>(i) / 48000.0);
+        push_u16(payload, static_cast<uint16_t>(static_cast<int16_t>(l * 32767.0)));
+        push_u16(payload, static_cast<uint16_t>(static_cast<int16_t>(r * 32767.0)));
+    }
+    const std::string wav48k = make_wav(1, 2, 48000, 16, payload);
+
+    // Source frames (12,000) exceed max_output_samples (5,000), while projected 16 kHz frames (4,000) fit.
+    // Must NOT return a false 413 PayloadTooLarge (regression for >40-min 48 kHz WAV).
+    const auto streamed = decode_audio_to_pcm16k(wav48k, "long48k.wav", 5000);
+    EXPECT(streamed.ok() && streamed.value.size() == 4000);
+
+    // Must match decode_wav_mono + resample_mono bit-for-bit.
+    const auto full = decode_wav_mono(wav48k);
+    EXPECT(full.ok() && full.value.samples.size() == kSrcFrames);
+    const auto ref = resample_mono(full.value.samples, 48000, 16000);
+    EXPECT(streamed.value == ref);
+
+    // When projected 16 kHz frames (4,000) exceed the cap (3,000), must fail with PayloadTooLarge before decode.
+    const auto over = decode_audio_to_pcm16k(wav48k, "over48k.wav", 3000);
+    EXPECT(!over.ok() && over.error.kind == AudioErrorKind::PayloadTooLarge);
+}
+
 void test_container_detection() {
     EXPECT(detect_audio_container("RIFF1234WAVE") == AudioContainer::Wav);
     EXPECT(detect_audio_container("fLaC\x00\x00\x00\x22") == AudioContainer::Flac);
@@ -352,6 +381,7 @@ int main(int argc, char** argv) {
         test_pcm16_mono_and_stereo();
         test_other_bit_depths_and_extensible();
         test_resample_quality_and_streaming_equivalence();
+        test_wav_streaming_parity_and_48k_duration_cap();
         test_container_detection();
         if (!fixture_dir.empty()) test_native_codec_fixtures(fixture_dir);
         test_malformed_and_unsupported_inputs();

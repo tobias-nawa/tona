@@ -102,6 +102,10 @@ public:
     // triggered by this eviction so swapping models never exits the server. Returns true when Unloaded.
     bool drain_and_unload();
 
+    // Atomically block new loads/leases, drain active leases (or wait out an in-flight load), unload VRAM, and enter
+    // Exiting so concurrent co-resident callers cannot reload a removed slot between unload and shutdown.
+    void drain_unload_and_shutdown();
+
     // Stop the background timer and block new loads without calling exit_fn.
     void shutdown();
 

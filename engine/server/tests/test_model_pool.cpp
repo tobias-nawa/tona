@@ -409,6 +409,60 @@ void test_catalog_publish_atomicity_and_load_active_and_coresident() {
     co_pool.shutdown_all();
 }
 
+void test_coresident_remove_blocks_reload_vram_leak() {
+    Gate unload_gate;
+    ModelPool pool;
+    pool.set_default_identity("anchor", "Anchor");
+    ModelSlot& doomed = pool.add("doomed", false);
+
+    std::atomic<int> loaded_now{0}, loads{0}, unloads{0};
+    LifecycleConfig cfg;
+    cfg.lazy_load = true;
+    doomed.lifecycle = std::make_unique<ModelLifecycle>(
+        cfg,
+        [&] {
+            loads++;
+            loaded_now++;
+        },
+        [&] {
+            unload_gate.enter_and_wait();
+            unloads++;
+            loaded_now--;
+        });
+
+    const auto slot_ref = pool.find("doomed");
+    EXPECT(slot_ref != nullptr && doomed.lifecycle->load_now().empty() && loaded_now.load() == 1);
+
+    std::thread remover([&] {
+        const RemoveResult rr = pool.remove("doomed");
+        EXPECT(rr.found && rr.ok);
+    });
+    unload_gate.wait_entered();
+
+    // Concurrent co-resident callers (evict_others=false) racing during remove() must never reload the removed slot.
+    std::atomic<int> acquired{0};
+    std::thread t1([&] {
+        if (pool.acquire_lease(slot_ref, false)) acquired++;
+    });
+    std::thread t2([&] {
+        if (slot_ref->lifecycle->load_now().empty()) acquired++;
+    });
+    std::thread t3([&] {
+        if (pool.switch_to("doomed", false).ok) acquired++;
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(15));
+    unload_gate.release();
+    remover.join();
+    t1.join();
+    t2.join();
+    t3.join();
+
+    EXPECT(acquired.load() == 0);
+    EXPECT(loads.load() == 1 && unloads.load() == 1 && loaded_now.load() == 0);
+    EXPECT(slot_ref->lifecycle->state() == ModelState::Exiting);
+    pool.shutdown_all();
+}
+
 }  // namespace
 
 int main() {
@@ -422,5 +476,6 @@ int main() {
         test_encoder_registry_hook();
         test_concurrent_remove_switch_lease_stress();
         test_catalog_publish_atomicity_and_load_active_and_coresident();
+        test_coresident_remove_blocks_reload_vram_leak();
     });
 }

@@ -128,7 +128,8 @@ public:
 
     // Registers or continues a session within `scope` and runs deterministic extraction on newly closed sections.
     Snapshot observe(const std::vector<Message>& msgs, const TokenCounter& count, const SessionScope& scope = {});
-    void set_frozen(uint64_t id, Frozen f);
+    // Installs a compacted frozen head if its cut and prefix hash still match the live session.
+    bool set_frozen(uint64_t id, Frozen f);
     void set_recalled(uint64_t id, Recalled r);
 
     // Returns the oldest closed section without a model/extractive summary in the most recent session.
@@ -199,6 +200,7 @@ private:
     void archive_dropped(Session& s, size_t keep);
     void enforce_total_archive_cap(uint64_t active_id);
     void index_terms(Session& s);
+    void prune_stale_terms(Session& s);
     void extract_closed(Session& s);
 
     size_t max_sessions_ = 16;

@@ -1,11 +1,13 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
 // Unit tests for AudioService, model discovery, containment, and native CPU speech-to-text/diarization.
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "media/audio/service.h"
@@ -220,20 +222,62 @@ void test_native_diarization_and_cache_eviction() {
     fs::create_directories(diar_dir);
     tona::models::audio::test::write_mini_nemotron_diar_gguf((diar_dir / "nemotron-diar-mini.gguf").string());
     EXPECT(!resolve_audio_model_path("nemotron-3-diarization", tmp.path().string()).empty());
-    AudioService diar_svc(cfg);
+    ServiceConfig shared_cfg = cfg;
+    shared_cfg.max_cached_backends = 2;
+    AudioService diar_svc(shared_cfg);
     const auto d_ok = diar_svc.transcribe_bytes(wav, "clip.wav", diar_req);
     EXPECT(d_ok.ok() && !d_ok.value.segments.empty());
     EXPECT(d_ok.value.segments.front().speaker == "SPEAKER_00");
+    EXPECT(diar_svc.has_diar_model() && diar_svc.diar_load_count() == 1);
 
-    // Loading more than kMaxCachedAudioBackends distinct valid models evicts old entries cleanly.
-    for (size_t i = 0; i < kMaxCachedAudioBackends + 2; i++) {
+    // A second distinct ASR model reuses the single shared diar_model_ without reloading it.
+    fs::create_directories(tmp.path() / "parakeet-alt");
+    fs::copy_file(parakeet_path, tmp.path() / "parakeet-alt" / "m.gguf");
+    TranscribeRequest alt_diar_req = diar_req;
+    alt_diar_req.model = "parakeet-alt";
+    EXPECT(diar_svc.transcribe_bytes(wav, "clip.wav", alt_diar_req).ok());
+    EXPECT(diar_svc.cached_backend_count() == 2 && diar_svc.diar_load_count() == 1);
+
+    // Idle eviction releases cached ASR models and the shared diarizer cleanly.
+    std::this_thread::sleep_for(std::chrono::milliseconds(15));
+    EXPECT(diar_svc.evict_idle(std::chrono::milliseconds(5)) == 3);
+    EXPECT(diar_svc.cached_backend_count() == 0 && !diar_svc.has_diar_model());
+}
+
+void test_cache_cap_and_unload_all() {
+    // RAM-scaled cache cap formula (Rule 9): 1 on <= 16 GB, scaling up to 4 on 64+ GB.
+    constexpr uint64_t kGiB = 1ULL << 30;
+    EXPECT(max_cached_audio_backends_for_ram(0) == 1);
+    EXPECT(max_cached_audio_backends_for_ram(8 * kGiB) == 1);
+    EXPECT(max_cached_audio_backends_for_ram(16 * kGiB) == 1);
+    EXPECT(max_cached_audio_backends_for_ram(32 * kGiB) == 2);
+    EXPECT(max_cached_audio_backends_for_ram(48 * kGiB) == 3);
+    EXPECT(max_cached_audio_backends_for_ram(64 * kGiB) == 4);
+    EXPECT(max_cached_audio_backends_for_ram(128 * kGiB) == 4);
+    EXPECT(default_max_cached_audio_backends() >= 1 && default_max_cached_audio_backends() <= 4);
+
+    const tona::test::TempDir tmp("audio-cache-evict");
+    const fs::path parakeet_path = tmp.path() / "base.gguf";
+    tona::models::audio::test::write_mini_parakeet_gguf(parakeet_path.string());
+    ServiceConfig cfg;
+    cfg.models_dir = tmp.path().string();
+    AudioService svc(cfg);
+    const std::string wav = make_tiny_wav(12800, 16000);
+
+    // Loading more than max_cached_backends distinct valid models evicts old entries cleanly.
+    const size_t cap = svc.max_cached_backends();
+    for (size_t i = 0; i < cap + 3; i++) {
         const std::string mid = "model-" + std::to_string(i);
         fs::create_directories(tmp.path() / mid);
         fs::copy_file(parakeet_path, tmp.path() / mid / "m.gguf");
         TranscribeRequest mreq;
         mreq.model = mid;
         EXPECT(svc.transcribe_bytes(wav, "clip.wav", mreq).ok());
+        EXPECT(svc.cached_backend_count() <= cap);
     }
+    EXPECT(svc.cached_backend_count() > 0);
+    svc.unload_all();
+    EXPECT(svc.cached_backend_count() == 0);
 }
 
 }  // namespace
@@ -244,5 +288,6 @@ int main() {
         test_model_id_validation_and_containment();
         test_native_audio_service_path();
         test_native_diarization_and_cache_eviction();
+        test_cache_cap_and_unload_all();
     });
 }

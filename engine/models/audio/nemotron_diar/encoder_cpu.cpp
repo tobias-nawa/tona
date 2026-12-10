@@ -246,25 +246,35 @@ std::vector<float> pre_encode_cpu(const NemotronDiarHparams& hp, const NemotronD
     const int n_mels = hp.feat_in;
     const int stacked_dim = s * n_mels;
     const int t_80ms = (mel.n_frames + s - 1) / s;
-    std::vector<float> stacked(static_cast<size_t>(t_80ms) * stacked_dim, 0.0f);
-    for (int t = 0; t < t_80ms; ++t) {
-        float* dst = stacked.data() + static_cast<size_t>(t) * stacked_dim;
-        for (int k = 0; k < s; ++k) {
-            const int mf = t * s + k;
-            if (mf >= mel.n_frames) break;
-            std::copy_n(mel.data.data() + static_cast<size_t>(mf) * n_mels, n_mels,
-                        dst + static_cast<size_t>(k) * n_mels);
-        }
-    }
+    // Stack, project, and layer-norm in bounded chunks (all operations are strictly frame-independent) so transient
+    // buffers stay ~3.7 MB instead of ~418 MB on 60-minute audio.
+    constexpr int kPreEncodeChunk = 512;
+    const int chunk_cap = std::min(t_80ms, kPreEncodeChunk);
 
+    std::vector<float> normed(static_cast<size_t>(t_80ms) * hp.d_model);
+    std::vector<float> stacked(static_cast<size_t>(chunk_cap) * stacked_dim);
+    std::vector<float> proj(static_cast<size_t>(chunk_cap) * hp.d_model);
     ops::Q8Matrix q8;
-    std::vector<float> proj(static_cast<size_t>(t_80ms) * hp.d_model);
-    detail::quantize_f32_to_q8_fast(stacked.data(), t_80ms, stacked_dim, q8, n_threads);
-    ops::gemm_q8_0({&q8, w.pre_encode_proj, nullptr, proj.data(), n_threads, false});
 
-    std::vector<float> normed(proj.size());
-    detail::layer_norm_parallel(
-        {proj.data(), w.embed_norm_w, w.embed_norm_b, normed.data(), t_80ms, hp.d_model, hp.layer_norm_eps, n_threads});
+    for (int t0 = 0; t0 < t_80ms; t0 += kPreEncodeChunk) {
+        const int count = std::min(kPreEncodeChunk, t_80ms - t0);
+        std::fill_n(stacked.data(), static_cast<size_t>(count) * stacked_dim, 0.0f);
+        for (int i = 0; i < count; ++i) {
+            const int t = t0 + i;
+            float* dst = stacked.data() + static_cast<size_t>(i) * stacked_dim;
+            for (int k = 0; k < s; ++k) {
+                const int mf = t * s + k;
+                if (mf >= mel.n_frames) break;
+                std::copy_n(mel.data.data() + static_cast<size_t>(mf) * n_mels, n_mels,
+                            dst + static_cast<size_t>(k) * n_mels);
+            }
+        }
+        detail::quantize_f32_to_q8_fast(stacked.data(), count, stacked_dim, q8, n_threads);
+        ops::gemm_q8_0({&q8, w.pre_encode_proj, nullptr, proj.data(), n_threads, false});
+        detail::layer_norm_parallel({proj.data(), w.embed_norm_w, w.embed_norm_b,
+                                     normed.data() + static_cast<size_t>(t0) * hp.d_model, count, hp.d_model,
+                                     hp.layer_norm_eps, n_threads});
+    }
     out_frames_80ms = t_80ms;
     return normed;
 }

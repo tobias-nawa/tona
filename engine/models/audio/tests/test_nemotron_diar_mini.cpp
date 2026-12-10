@@ -183,6 +183,42 @@ void test_synthetic_end_to_end_and_determinism() {
     std::filesystem::remove(tmp_path, ec);
 }
 
+void test_pre_encode_chunked_parity() {
+    const std::filesystem::path tmp_path =
+        std::filesystem::temp_directory_path() / "tona_test_nemotron_diar_chunked.gguf";
+    test::write_mini_nemotron_diar_gguf(tmp_path.string());
+    auto model = load_cpu_model(tmp_path.string());
+    const auto* diar = dynamic_cast<const NemotronDiarModel*>(model.get());
+    check(diar != nullptr, "loaded model for chunked pre_encode test");
+    if (!diar) return;
+
+    // Multi-chunk pre_encode_cpu (> 512 80ms frames) matches standalone tail slice bit-identically.
+    const int s = diar->hparams().subsampling_factor;
+    const int n_mels = diar->hparams().feat_in;
+    dsp::MelSpectrogram big_mel;
+    big_mel.n_mels = n_mels;
+    big_mel.n_frames = 600 * s;
+    big_mel.data.resize(static_cast<size_t>(big_mel.n_frames) * n_mels);
+    for (size_t i = 0; i < big_mel.data.size(); ++i) big_mel.data[i] = std::sin(0.01f * static_cast<float>(i));
+    int big_t = 0;
+    const auto big_emb = pre_encode_cpu(diar->hparams(), diar->weights(), big_mel, big_t, 2);
+    dsp::MelSpectrogram tail_mel;
+    tail_mel.n_mels = n_mels;
+    tail_mel.n_frames = 88 * s;
+    tail_mel.data.assign(big_mel.data.begin() + static_cast<ptrdiff_t>(512) * s * n_mels, big_mel.data.end());
+    int tail_t = 0;
+    const auto tail_emb = pre_encode_cpu(diar->hparams(), diar->weights(), tail_mel, tail_t, 2);
+    check(big_t == 600 && tail_t == 88, "chunked pre_encode_cpu frame counts match");
+    bool chunk_exact = true;
+    const size_t tail_off = static_cast<size_t>(512) * diar->hparams().d_model;
+    for (size_t i = 0; i < tail_emb.size(); ++i) {
+        if (std::bit_cast<uint32_t>(big_emb[tail_off + i]) != std::bit_cast<uint32_t>(tail_emb[i])) chunk_exact = false;
+    }
+    check(chunk_exact, "chunked pre_encode_cpu tail matches standalone slice bit-identically");
+    std::error_code ec;
+    std::filesystem::remove(tmp_path, ec);
+}
+
 void test_invalid_gguf_rejected() {
     const std::filesystem::path bad_path = std::filesystem::temp_directory_path() / "tona_test_nemotron_diar_bad.gguf";
     test::MiniGgufBuilder b;
@@ -250,6 +286,7 @@ int main() {
     test_aosc_compression_and_rollover();
     test_hysteresis_span_extraction();
     test_synthetic_end_to_end_and_determinism();
+    test_pre_encode_chunked_parity();
     test_invalid_gguf_rejected();
     test_aosc_rejects_nan_predictions();
     if (g_failures > 0) {

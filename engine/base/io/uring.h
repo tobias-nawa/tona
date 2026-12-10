@@ -28,10 +28,18 @@ public:
     // Reads rows[0..n), row_bytes each, back to back into out
     void read(const int64_t* rows, size_t n, uint8_t* out);
     uint32_t row_bytes() const { return rb_; }
+#ifdef __linux__
+    using EnterFn = long (*)(int ring_fd, unsigned to_submit, unsigned min_complete, unsigned flags);
+    void set_enter_fn_for_test(EnterFn fn) noexcept { enter_fn_ = fn; }
+#endif
 
 private:
     void cleanup() noexcept;
     void setup_rings(unsigned depth);
+#ifdef __linux__
+    long enter_ring(unsigned to_submit, unsigned min_complete, unsigned flags) const;
+    EnterFn enter_fn_ = nullptr;
+#endif
 
     int fd_ = -1, ring_ = -1;
     uint64_t base_;
