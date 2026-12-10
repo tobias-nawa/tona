@@ -12,26 +12,43 @@ import java.io.OutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.PosixFilePermission
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Atomic persistent local workspace store in app-private internal storage (`filesDir/tona_offline/`).
  *
  * Enforces owner-only (`0700` dir / `0600` file) permissions and atomic unique temp-file + fsync + rename writes.
  */
-class OfflineWorkspaceStore(private val baseDir: File) {
+class OfflineWorkspaceStore(
+    private val baseDir: File,
+    private val coalesceDelayMs: Long = DEFAULT_COALESCE_DELAY_MS,
+) {
     constructor(context: Context) : this(File(context.applicationContext.filesDir, STORE_DIR_NAME))
 
     private val lock = Any()
+    private val flushLock = Any()
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
         prettyPrint = false
     }
+    private val writeCount = AtomicInteger(0)
+    private var pendingSnapshot: WorkspaceSnapshot? = null
+    private var pendingFlushTask: ScheduledFuture<*>? = null
+    private var flushExecutor: ScheduledExecutorService? = null
 
     private val snapshotFile: File get() = File(baseDir, SNAPSHOT_FILE)
     private val uploadsDir: File get() = File(baseDir, UPLOADS_DIR)
 
+    internal fun diskWriteCount(): Int = writeCount.get()
+
     fun load(): WorkspaceSnapshot = synchronized(lock) {
+        val pending = synchronized(flushLock) { pendingSnapshot }
+        if (pending != null) return pending
         ensureDirectories()
         if (!snapshotFile.isFile) {
             return WorkspaceSnapshot()
@@ -42,12 +59,52 @@ class OfflineWorkspaceStore(private val baseDir: File) {
         }.getOrElse { WorkspaceSnapshot() }
     }
 
-    fun save(snapshot: WorkspaceSnapshot) = synchronized(lock) {
+    fun save(snapshot: WorkspaceSnapshot) {
+        cancelPendingFlush()
+        saveDirect(snapshot)
+    }
+
+    fun scheduleSave(snapshot: WorkspaceSnapshot) {
+        if (coalesceDelayMs <= 0L) {
+            save(snapshot)
+            return
+        }
+        synchronized(flushLock) {
+            pendingSnapshot = snapshot
+            pendingFlushTask?.cancel(false)
+            val exec = flushExecutor ?: Executors.newSingleThreadScheduledExecutor { r ->
+                Thread(r, "tona-store-flush").apply { isDaemon = true }
+            }.also { flushExecutor = it }
+            pendingFlushTask = exec.schedule({ flushPending() }, coalesceDelayMs, TimeUnit.MILLISECONDS)
+        }
+    }
+
+    fun flushPending() {
+        val toWrite = synchronized(flushLock) {
+            pendingFlushTask?.cancel(false)
+            pendingFlushTask = null
+            val snap = pendingSnapshot
+            pendingSnapshot = null
+            snap
+        } ?: return
+        saveDirect(toWrite)
+    }
+
+    private fun cancelPendingFlush() {
+        synchronized(flushLock) {
+            pendingFlushTask?.cancel(false)
+            pendingFlushTask = null
+            pendingSnapshot = null
+        }
+    }
+
+    private fun saveDirect(snapshot: WorkspaceSnapshot) = synchronized(lock) {
         ensureDirectories()
         val encoded = json.encodeToString(WorkspaceSnapshot.serializer(), snapshot)
         writeAtomically(snapshotFile) { out ->
             out.write(encoded.toByteArray(Charsets.UTF_8))
         }
+        writeCount.incrementAndGet()
     }
 
     fun saveUploadBlob(id: String, bytes: ByteArray): String = synchronized(lock) {
@@ -96,11 +153,14 @@ class OfflineWorkspaceStore(private val baseDir: File) {
         }
     }
 
-    fun clear() = synchronized(lock) {
-        if (baseDir.exists()) {
-            baseDir.deleteRecursively()
+    fun clear() {
+        cancelPendingFlush()
+        synchronized(lock) {
+            if (baseDir.exists()) {
+                baseDir.deleteRecursively()
+            }
+            ensureDirectories()
         }
-        ensureDirectories()
     }
 
     private fun prepareUploadTarget(id: String): Pair<String, File> {
@@ -203,6 +263,7 @@ class OfflineWorkspaceStore(private val baseDir: File) {
         private const val SNAPSHOT_FILE = "workspace.json"
         private const val UPLOADS_DIR = "uploads"
         private const val COPY_BUFFER_BYTES = 16 * 1024
+        private const val DEFAULT_COALESCE_DELAY_MS = 250L
         const val MAX_UPLOAD_BLOB_BYTES = 50L * 1024L * 1024L
     }
 }

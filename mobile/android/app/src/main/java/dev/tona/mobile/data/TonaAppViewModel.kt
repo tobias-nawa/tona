@@ -99,17 +99,7 @@ class TonaAppViewModel internal constructor(
         viewModelScope.launch {
             syncEngine.snapshot.collect { snap ->
                 if (!_state.value.showOnboarding && !_state.value.isInitializing) {
-                    _state.update { cur ->
-                        val todos = syncEngine.visibleTodos()
-                        val notes = syncEngine.visibleNotes()
-                        val docs = syncEngine.visibleDocuments()
-                        cur.copy(
-                            todos = if (todos.isNotEmpty() || snap.todos.isNotEmpty()) todos else cur.todos,
-                            notes = if (notes.isNotEmpty() || snap.notes.isNotEmpty()) notes else cur.notes,
-                            documents = if (docs.isNotEmpty() || snap.documents.isNotEmpty()) docs else cur.documents,
-                            pendingUploads = snap.pendingUploads,
-                        )
-                    }
+                    _state.update { cur -> TonaRemoteActions.mergeSnapshotIntoUiState(cur, snap, syncEngine) }
                 }
             }
         }
@@ -204,6 +194,13 @@ class TonaAppViewModel internal constructor(
 
     fun dismissConflictNotice() = syncEngine.dismissConflictNotices()
 
+    fun dismissRejectedNotices() = syncEngine.dismissRejectedNotices()
+
+    internal fun attachClientForTest(testClient: TonaClient?) {
+        client = testClient
+        syncEngine.attachTransport(testClient)
+    }
+
     fun enterOfflineDemo() {
         bootstrapJob?.cancel()
         stopDiscovery()
@@ -221,7 +218,7 @@ class TonaAppViewModel internal constructor(
     private fun loadSeededWorkspace(offlineDemo: Boolean, server: ServerProfile, transport: SyncTransport?) {
         if (transport != null) syncEngine.attachTransport(transport)
         val (todos, notes, docs, chats) = TonaRemoteActions.applySeededWorkspace(_state, syncEngine, offlineDemo, server)
-        viewModelScope.launch { syncEngine.seedWorkspace(todos, notes, docs, chats) }
+        launchSession { syncEngine.seedWorkspace(todos, notes, docs, chats) }
     }
 
     fun openOnboarding() {
@@ -265,7 +262,7 @@ class TonaAppViewModel internal constructor(
         _state.update { it.copy(activeModel = option.name) }
         val activeClient = client ?: return
         if (!syncEngine.isOnline()) return
-        viewModelScope.launch { suspendRunCatching { activeClient.selectModel(option.id) } }
+        launchSession { suspendRunCatching { activeClient.selectModel(option.id) } }
     }
 
     fun startNewChat() = _state.update { it.copy(activeChatId = null, canvasOpen = false, activeTab = MainTab.CHAT) }
@@ -314,8 +311,8 @@ class TonaAppViewModel internal constructor(
     fun addTodo(title: String) {
         val clean = title.trim()
         if (clean.isEmpty()) return
-        val bucket = if (_state.value.todoView == TodoViewFilter.UPCOMING) "upcoming" else "today"
-        val due = if (bucket == "upcoming") str(R.string.next_week) else str(R.string.today)
+        val bucket = if (_state.value.todoView == TodoViewFilter.UPCOMING) "week" else "today"
+        val due = if (bucket == "week") str(R.string.next_week) else str(R.string.today)
         val defaultList = str(R.string.todo_list_general)
         launchTodoMutation { syncEngine.upsertTodo(clean, bucket, due, defaultList) }
     }
@@ -323,7 +320,7 @@ class TonaAppViewModel internal constructor(
     fun updateTodo(updated: TodoItem) = launchTodoMutation { syncEngine.patchTodo(updated) }
 
     fun deleteTodo(id: String) {
-        viewModelScope.launch {
+        launchSession {
             syncEngine.deleteTodo(id)
             _state.update { cur ->
                 cur.copy(todos = syncEngine.visibleTodos(), activeTodoId = if (cur.activeTodoId == id) null else cur.activeTodoId)
@@ -344,7 +341,7 @@ class TonaAppViewModel internal constructor(
     }
 
     private fun launchTodoMutation(action: suspend () -> Unit) {
-        viewModelScope.launch {
+        launchSession {
             action()
             _state.update { it.copy(todos = syncEngine.visibleTodos()) }
             if (syncEngine.isOnline()) syncNow()
@@ -376,7 +373,7 @@ class TonaAppViewModel internal constructor(
     fun uploadCapturedDocument(filename: String, bytes: ByteArray, mimeType: String = "image/jpeg") {
         val activeClient = client
         if (!syncEngine.isOnline()) {
-            viewModelScope.launch {
+            launchSession {
                 syncEngine.queueUpload(filename, mimeType, bytes, suggestedFolder = "Inbox")
                 _state.update {
                     it.copy(
@@ -393,7 +390,7 @@ class TonaAppViewModel internal constructor(
             _state.update { it.copy(documents = listOf(added) + it.documents, activeTab = MainTab.DOCS, selectedDocFolder = added.folder) }
             return
         }
-        viewModelScope.launch {
+        launchSession {
             TonaRemoteActions.uploadOrQueueDocument(
                 activeClient, syncEngine, _state, filename, mimeType, bytes, str(R.string.upload_queued_badge),
             )
@@ -412,17 +409,22 @@ class TonaAppViewModel internal constructor(
         if (!syncEngine.isOnline()) return
         val note = _state.value.notes.firstOrNull { it.id == id } ?: return
         detailJob?.cancel()
-        detailJob = launchSession {
-            suspendRunCatching { activeClient.loadNoteDetail(note) }.onSuccess { loaded ->
-                _state.update { cur -> cur.copy(notes = cur.notes.map { if (it.id == loaded.id) loaded else it }) }
-            }
-        }
+        detailJob = launchSession { TonaRemoteActions.loadNoteDetailAndCache(activeClient, syncEngine, note, _state) }
+    }
+
+    fun loadNoteVersion(noteId: String, versionId: String) {
+        val activeClient = client ?: return
+        if (!syncEngine.isOnline()) return
+        val note = _state.value.notes.firstOrNull { it.id == noteId } ?: return
+        if (note.versions.firstOrNull { it.id == versionId }?.loaded != false) return
+        detailJob?.cancel()
+        detailJob = launchSession { TonaRemoteActions.loadNoteVersionBody(activeClient, note, versionId, _state) }
     }
 
     fun saveNoteBody(noteId: String, versionIndex: Int, body: String) {
         val target = _state.value.notes.firstOrNull { it.id == noteId } ?: return
-        viewModelScope.launch {
-            syncEngine.saveNote(target.id, target.path, target.title, body, target.rev, versionIndex)
+        launchSession {
+            syncEngine.saveNote(target, body, versionIndex)
             _state.update { it.copy(notes = syncEngine.visibleNotes()) }
             if (syncEngine.isOnline()) syncNow()
         }

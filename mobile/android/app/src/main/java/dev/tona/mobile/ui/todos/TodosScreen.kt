@@ -19,8 +19,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -48,6 +50,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -266,25 +271,7 @@ private fun TodoListRow(
         verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .size(28.dp)
-                .testTag(TestTags.todoCheckbox(item.id))
-                .clip(RoundedCornerShape(6.dp))
-                .clickable(onClick = onToggle),
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(20.dp)
-                    .clip(RoundedCornerShape(5.dp))
-                    .background(if (item.done) colors.inkSoft else colors.sheet)
-                    .border(1.5.dp, if (item.done) colors.inkSoft else colors.lineStrong, RoundedCornerShape(5.dp)),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (item.done) Icon(Icons.Outlined.Check, null, tint = colors.sheet, modifier = Modifier.size(14.dp))
-            }
-        }
+        TodoCheckbox(item = item, onToggle = onToggle)
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 text = item.title,
@@ -330,6 +317,39 @@ private fun TodoListRow(
             IconButton(onClick = onDelete, modifier = Modifier.size(28.dp).testTag(TestTags.todoDelete(item.id))) {
                 Icon(Icons.Outlined.DeleteOutline, stringResource(R.string.todo_delete), tint = colors.muted, modifier = Modifier.size(15.dp))
             }
+        }
+    }
+}
+
+@Composable
+private fun TodoCheckbox(item: TodoItem, onToggle: () -> Unit) {
+    val colors = TonaTheme.colors
+    val toggleDescription = stringResource(
+        if (item.done) R.string.todo_mark_incomplete else R.string.todo_mark_complete,
+        item.title,
+    )
+    Box(
+        modifier = Modifier
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .testTag(TestTags.todoCheckbox(item.id))
+            .clip(RoundedCornerShape(8.dp))
+            .semantics { contentDescription = toggleDescription }
+            .toggleable(
+                value = item.done,
+                role = Role.Checkbox,
+                onValueChange = { onToggle() },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(20.dp)
+                .clip(RoundedCornerShape(5.dp))
+                .background(if (item.done) colors.inkSoft else colors.sheet)
+                .border(1.5.dp, if (item.done) colors.inkSoft else colors.lineStrong, RoundedCornerShape(5.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (item.done) Icon(Icons.Outlined.Check, null, tint = colors.sheet, modifier = Modifier.size(14.dp))
         }
     }
 }

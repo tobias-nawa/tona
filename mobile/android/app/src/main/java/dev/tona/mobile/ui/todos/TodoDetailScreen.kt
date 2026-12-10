@@ -222,10 +222,10 @@ private fun TodoPropertyStrip(
     val noDueLabel = stringResource(R.string.no_due_date)
     val dueOptions = listOf(
         "$todayLabel ($todayIso)" to (todayIso to "today"),
-        "$tomorrowLabel ($tomorrowIso)" to (tomorrowIso to "upcoming"),
-        "$inThreeLabel ($inThreeDaysIso)" to (inThreeDaysIso to "upcoming"),
-        "$nextWeekLabel ($nextWeekIso)" to (nextWeekIso to "upcoming"),
-        noDueLabel to ("" to "upcoming"),
+        "$tomorrowLabel ($tomorrowIso)" to (tomorrowIso to "tomorrow"),
+        "$inThreeLabel ($inThreeDaysIso)" to (inThreeDaysIso to "week"),
+        "$nextWeekLabel ($nextWeekIso)" to (nextWeekIso to "week"),
+        noDueLabel to ("" to "none"),
     )
     val defaultList = stringResource(R.string.todo_list_general)
     val listOptions = remember(availableLists, item.listName, defaultList) {

@@ -116,7 +116,11 @@ class AuditReliabilityTest {
         // Queue offline edits: toggle t1, delete t2, edit n1 body.
         engine.toggleTodo("t1")
         engine.deleteTodo("t2")
-        engine.saveNote("n1", "ops/plan.md", "Plan", "Local unsynced note edit", "1", 0)
+        engine.saveNote(
+            NoteItem("n1", "ops/plan.md", "Plan", "Today", rev = "1", syncRev = 1L, versions = emptyList()),
+            "Local unsynced note edit",
+            0,
+        )
 
         // Remote refresh arrives with stale t1 (done=false), un-deleted t2, a new t3, and stale n1.
         engine.mergeRemoteRefresh(
@@ -167,7 +171,7 @@ class AuditReliabilityTest {
                     throw CancellationException("job cancelled")
                 }
 
-                override suspend fun pullSync(since: Long): SyncDeltaResponse = SyncDeltaResponse(cursor = since)
+                override suspend fun pullSync(since: Long, epoch: String): SyncDeltaResponse = SyncDeltaResponse(cursor = since)
 
                 override suspend fun uploadDocument(filename: String, bytes: ByteArray): DocumentItem =
                     error("unreachable")
@@ -394,7 +398,7 @@ class AuditReliabilityTest {
                     return SyncPushResponse(results = emptyList(), serverCursor = 1L)
                 }
 
-                override suspend fun pullSync(since: Long): SyncDeltaResponse = SyncDeltaResponse(cursor = since)
+                override suspend fun pullSync(since: Long, epoch: String): SyncDeltaResponse = SyncDeltaResponse(cursor = since)
 
                 override suspend fun uploadDocument(filename: String, bytes: ByteArray): DocumentItem =
                     error("unreachable")

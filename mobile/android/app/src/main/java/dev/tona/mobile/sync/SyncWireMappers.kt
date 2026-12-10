@@ -60,11 +60,21 @@ internal object SyncWireMappers {
 
     fun parseDeltaResponse(root: JsonObject): SyncDeltaResponse {
         val cursor = root.long("cursor", root.long("server_cursor", 0L))
+        val epoch = root.str("epoch").ifBlank { root.str("workspace_epoch") }
+        val reset = root.bool("reset")
         val todos = (root["todos"] as? JsonArray).orEmpty().mapNotNull { parseCachedTodo(it as? JsonObject) }
         val notes = (root["notes"] as? JsonArray).orEmpty().mapNotNull { parseCachedNote(it as? JsonObject) }
-        val docs = TonaJsonMappers.parseDocuments(root).map { CachedDocument.fromDocumentItem(it) }
-        val chats = TonaJsonMappers.parseChatList(root).map { CachedChat.fromChatThread(it) }
-        return SyncDeltaResponse(cursor = cursor, todos = todos, notes = notes, documents = docs, chats = chats)
+        val docs = (root["documents"] as? JsonArray).orEmpty().mapNotNull { parseCachedDocument(it as? JsonObject) }
+        val chats = (root["chats"] as? JsonArray).orEmpty().mapNotNull { parseCachedChat(it as? JsonObject) }
+        return SyncDeltaResponse(
+            cursor = cursor,
+            epoch = epoch,
+            reset = reset,
+            todos = todos,
+            notes = notes,
+            documents = docs,
+            chats = chats,
+        )
     }
 
     private fun parseCachedTodo(obj: JsonObject?): CachedTodo? {
@@ -101,16 +111,20 @@ internal object SyncWireMappers {
     private fun parseCachedNote(obj: JsonObject?): CachedNote? {
         if (obj == null) return null
         val path = obj.str("path").ifBlank { return null }
+        val deleted = obj.bool("deleted")
         val title = obj.str("title").ifBlank { obj.str("name").ifBlank { path.substringAfterLast('/') } }
         val content = obj.str("content").ifBlank { obj.str("text") }
-        val rev = obj.str("rev")
+        val syncRev = obj.long("sync_rev", obj.long("rev", 0L))
+        val rawRev = obj.str("rev")
+        val contentRev = obj.str("content_rev").ifBlank { if (rawRev.toLongOrNull() == null) rawRev else "" }
         val updatedAt = obj.long("updated_at_ms", obj.long("updated_at", 0L))
         return CachedNote(
             id = obj.str("id").ifBlank { path },
             path = path,
             title = title,
             content = content,
-            rev = rev,
+            syncRev = syncRev,
+            contentRev = contentRev,
             updatedAt = updatedAt,
             updatedLabel = obj.str("updated").ifBlank { CachedNote.LABEL_RECENT },
             versions = if (content.isNotEmpty()) {
@@ -118,7 +132,26 @@ internal object SyncWireMappers {
             } else {
                 emptyList()
             },
+            deleted = deleted,
         )
+    }
+
+    private fun parseCachedDocument(obj: JsonObject?): CachedDocument? {
+        if (obj == null) return null
+        val id = obj.str("id").ifBlank { return null }
+        if (obj.bool("deleted")) {
+            return CachedDocument(id = id, title = "", filename = "", folder = "", date = "", amount = "", deleted = true)
+        }
+        return TonaJsonMappers.parseDocumentObject(obj)?.let { CachedDocument.fromDocumentItem(it) }
+    }
+
+    private fun parseCachedChat(obj: JsonObject?): CachedChat? {
+        if (obj == null) return null
+        val id = obj.str("id").ifBlank { return null }
+        if (obj.bool("deleted")) {
+            return CachedChat(id = id, title = "", deleted = true)
+        }
+        return TonaJsonMappers.parseChatObject(obj)?.let { CachedChat.fromChatThread(it) }
     }
 
     private fun JsonObject.str(key: String): String =

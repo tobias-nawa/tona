@@ -19,6 +19,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -138,8 +139,12 @@ class TonaClient(
             SyncWireMappers.parsePushResponse(postJson(apiUrl("api", "sync", "push"), payload))
         }
 
-    override suspend fun pullSync(since: Long): SyncDeltaResponse = withContext(Dispatchers.IO) {
-        val url = apiUrl("api", "sync", query = mapOf("since" to since.toString()))
+    override suspend fun pullSync(since: Long, epoch: String): SyncDeltaResponse = withContext(Dispatchers.IO) {
+        val query = buildMap {
+            put("since", since.toString())
+            if (epoch.isNotBlank()) put("epoch", epoch)
+        }
+        val url = apiUrl("api", "sync", query = query)
         SyncWireMappers.parseDeltaResponse(getJson(url))
     }
 
@@ -255,7 +260,8 @@ class TonaClient(
     suspend fun loadNoteDetail(note: NoteItem): NoteItem = withContext(Dispatchers.IO) {
         val page = getJson(apiUrl("api", "notes", "page", query = mapOf("path" to note.path)))
         val text = page["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
-        val rev = page["rev"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val contentRev = page["rev"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val syncRev = page["sync_rev"]?.jsonPrimitive?.longOrNull ?: note.syncRev
         val versRoot = suspendRunCatching { getJson(apiUrl("api", "notes", "versions", query = mapOf("path" to note.path))) }.getOrNull()
         val versArr = versRoot?.get("versions") as? JsonArray
         val versions = buildList {
@@ -263,19 +269,16 @@ class TonaClient(
                 val vObj = el as? JsonObject ?: return@forEachIndexed
                 val vId = vObj["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
                 val label = "v${idx + 1} · ${vObj["time"]?.jsonPrimitive?.contentOrNull.orEmpty().take(10)}"
-                val vBody = if (vId.isNotBlank()) {
-                    suspendRunCatching {
-                        val vUrl = apiUrl("api", "notes", "version", query = mapOf("path" to note.path, "id" to vId))
-                        getJson(vUrl)["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                    }.getOrDefault(text)
-                } else {
-                    text
-                }
-                add(NoteVersion(id = vId.ifBlank { "v$idx" }, label = label, body = vBody))
+                add(NoteVersion(id = vId.ifBlank { "v$idx" }, label = label, body = "", loaded = false))
             }
-            add(NoteVersion(id = "current", label = "Current", body = text))
+            add(NoteVersion(id = "current", label = "Current", body = text, loaded = true))
         }
-        note.copy(rev = rev, versions = versions)
+        note.copy(rev = contentRev, syncRev = syncRev, versions = versions)
+    }
+
+    suspend fun loadNoteVersion(path: String, versionId: String): String = withContext(Dispatchers.IO) {
+        val vUrl = apiUrl("api", "notes", "version", query = mapOf("path" to path, "id" to versionId))
+        getJson(vUrl)["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
     }
 
     suspend fun saveNote(path: String, text: String, rev: String): String = withContext(Dispatchers.IO) {
@@ -357,20 +360,28 @@ class TonaClient(
         httpClient: OkHttpClient = client,
         buildRequest: () -> Request,
     ): Response {
+        val attemptedCookie = cookieHeader
+        val attemptedToken = deviceToken
         val first = httpClient.newCall(buildRequest()).execute()
-        if (first.code != 401 || deviceToken.isNullOrBlank()) {
+        if (first.code != 401 || (attemptedToken.isNullOrBlank() && deviceToken.isNullOrBlank())) {
             return first
         }
         first.close()
-        val refreshed = attemptSilentDeviceReauth()
+        val refreshed = attemptSilentDeviceReauth(attemptedCookie, attemptedToken)
         if (!refreshed) {
             throw TonaApiException(401, "Device access was revoked. Pair this device again.")
         }
         return httpClient.newCall(buildRequest()).execute()
     }
 
-    private fun attemptSilentDeviceReauth(): Boolean = synchronized(reauthLock) {
+    private fun attemptSilentDeviceReauth(
+        attemptedCookie: String,
+        attemptedToken: String?,
+    ): Boolean = synchronized(reauthLock) {
         val tok = deviceToken?.takeIf { it.isNotBlank() } ?: return false
+        if (cookieHeader != attemptedCookie || tok != attemptedToken) {
+            return true
+        }
         val payload = buildJsonObject {
             put("token", tok)
             put("device_name", defaultDeviceName())

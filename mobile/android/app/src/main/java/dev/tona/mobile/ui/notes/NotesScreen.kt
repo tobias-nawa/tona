@@ -26,6 +26,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -117,13 +118,16 @@ private fun RecentNotesList(
             }
         }
         items(notes, key = { it.id }) { note ->
-            val snippet = note.versions.lastOrNull()?.body
-                ?.lines()
-                ?.dropWhile { it.startsWith('#') || it.isBlank() }
-                ?.joinToString(" ") { it.trim().removePrefix("- ").removePrefix("* ") }
-                ?.replace("`", "")
-                ?.replace("**", "")
-                .orEmpty()
+            val latestBody = note.versions.lastOrNull()?.body
+            val snippet = remember(note.id, note.updated, latestBody) {
+                latestBody
+                    ?.lines()
+                    ?.dropWhile { it.startsWith('#') || it.isBlank() }
+                    ?.joinToString(" ") { it.trim().removePrefix("- ").removePrefix("* ") }
+                    ?.replace("`", "")
+                    ?.replace("**", "")
+                    .orEmpty()
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

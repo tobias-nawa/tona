@@ -260,7 +260,7 @@ class TonaUiFlowTest {
             return SyncPushResponse(results = results, serverCursor = 100L)
         }
 
-        override suspend fun pullSync(since: Long): SyncDeltaResponse =
+        override suspend fun pullSync(since: Long, epoch: String): SyncDeltaResponse =
             SyncDeltaResponse(cursor = maxOf(since, 100L))
 
         override suspend fun uploadDocument(filename: String, bytes: ByteArray): DocumentItem {

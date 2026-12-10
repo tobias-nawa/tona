@@ -126,7 +126,11 @@ class SyncEngineTest {
         val newKey = engine.reorderTodo("t2", prevId = null, nextId = created.id)
         assertNotNull(newKey)
         assertTrue(newKey!! < created.sortKey)
-        engine.saveNote("n1", "ops/log", "Ops Log", "Edited offline body", "r1", 0)
+        engine.saveNote(
+            NoteItem("n1", "ops/log", "Ops Log", "Today", rev = "r1", syncRev = 1L, versions = emptyList()),
+            "Edited offline body",
+            0,
+        )
         engine.queueUpload("receipt.jpg", "image/jpeg", byteArrayOf(1, 2, 3, 4), "Finance")
 
         assertEquals(4, engine.status.value.pendingCount)
@@ -153,7 +157,7 @@ class SyncEngineTest {
                 return SyncPushResponse(results = results, serverCursor = 10L)
             }
 
-            override suspend fun pullSync(since: Long): SyncDeltaResponse {
+            override suspend fun pullSync(since: Long, epoch: String): SyncDeltaResponse {
                 // Remote updates t1 title with a newer clock, while local done=true has a newer clock than remote done=false!
                 val remoteT1 = CachedTodo(
                     id = "t1",
