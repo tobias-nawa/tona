@@ -22,9 +22,10 @@ var ErrSwitchUnsupported = errors.New("live model switching is not supported by 
 
 // CodingActiveError carries the active coding model/project hint from a 409 coding_active response.
 type CodingActiveError struct {
-	Message string
-	Model   string
-	Project string
+	Message      string
+	Model        string
+	Project      string
+	RetryAfterMS int64
 }
 
 func (e *CodingActiveError) Error() string {
@@ -79,7 +80,7 @@ func (c *Client) SwitchModel(ctx context.Context, model string, force bool) erro
 	}
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<10))
 	if resp.StatusCode == http.StatusConflict {
-		if ce := parseCodingActive(raw); ce != nil {
+		if ce := parseCodingActive(raw, resp.Header.Get("X-Tona-Error-Code")); ce != nil {
 			return ce
 		}
 	}
@@ -117,7 +118,47 @@ func (c *Client) YieldGPU(ctx context.Context) error {
 	return &HTTPError{Status: resp.StatusCode, Message: errorMessage(bytes.NewReader(raw))}
 }
 
-func parseCodingActive(raw []byte) *CodingActiveError {
+type codingConflictDetails struct {
+	active       bool
+	model        string
+	project      string
+	retryAfterMS int64
+}
+
+func readConflictDetailsMap(m map[string]any, d *codingConflictDetails) {
+	if b, ok := m["coding_active"].(bool); ok && b {
+		d.active = true
+	}
+	if s, ok := m["coding_model"].(string); ok && s != "" && d.model == "" {
+		d.model = s
+	}
+	if s, ok := m["coding_project"].(string); ok && s != "" && d.project == "" {
+		d.project = s
+	}
+	if s, ok := m["project"].(string); ok && s != "" && d.project == "" {
+		d.project = s
+	}
+	if f, ok := m["retry_after_ms"].(float64); ok && f > 0 && d.retryAfterMS == 0 {
+		d.retryAfterMS = int64(f)
+	}
+}
+
+func readNestedErrorObject(v map[string]any, code, msg *string, d *codingConflictDetails) {
+	if s, ok := v["code"].(string); ok && *code == "" {
+		*code = s
+	}
+	if s, ok := v["type"].(string); ok && *code == "" {
+		*code = s
+	}
+	if s, ok := v["message"].(string); ok && *msg == "" {
+		*msg = s
+	}
+	if dm, ok := v["details"].(map[string]any); ok {
+		readConflictDetailsMap(dm, d)
+	}
+}
+
+func parseCodingActive(raw []byte, headerCode string) *CodingActiveError {
 	var flat struct {
 		Error         any    `json:"error"`
 		Code          string `json:"code"`
@@ -126,36 +167,40 @@ func parseCodingActive(raw []byte) *CodingActiveError {
 		CodingModel   string `json:"coding_model"`
 		CodingProject string `json:"coding_project"`
 		Project       string `json:"project"`
+		RetryAfterMS  int64  `json:"retry_after_ms"`
 	}
-	if json.Unmarshal(raw, &flat) != nil {
-		return nil
+	_ = json.Unmarshal(raw, &flat)
+	code, msg := strings.TrimSpace(headerCode), flat.Message
+	if code == "" {
+		code = flat.Code
 	}
-	code, msg := flat.Code, flat.Message
+	details := codingConflictDetails{
+		active:       flat.CodingActive,
+		model:        flat.CodingModel,
+		project:      flat.CodingProject,
+		retryAfterMS: flat.RetryAfterMS,
+	}
+	if details.project == "" {
+		details.project = flat.Project
+	}
 	switch v := flat.Error.(type) {
 	case string:
 		if code == "" {
 			code = v
 		}
 	case map[string]any:
-		if s, ok := v["code"].(string); ok && code == "" {
-			code = s
-		}
-		if s, ok := v["type"].(string); ok && code == "" {
-			code = s
-		}
-		if s, ok := v["message"].(string); ok && msg == "" {
-			msg = s
-		}
+		readNestedErrorObject(v, &code, &msg, &details)
 	}
 	low := strings.ToLower(code + " " + msg)
-	if !flat.CodingActive && !strings.Contains(low, "coding_active") && !strings.Contains(low, "coding agent") {
+	if !details.active && !strings.Contains(low, "coding_active") && !strings.Contains(low, "coding agent") {
 		return nil
 	}
-	proj := flat.CodingProject
-	if proj == "" {
-		proj = flat.Project
+	return &CodingActiveError{
+		Message:      msg,
+		Model:        details.model,
+		Project:      details.project,
+		RetryAfterMS: details.retryAfterMS,
 	}
-	return &CodingActiveError{Message: msg, Model: flat.CodingModel, Project: proj}
 }
 
 // ListedModel is one entry from tona-server's GET /v1/models endpoint.

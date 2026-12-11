@@ -76,9 +76,15 @@ void ModelPool::set_slot_identity(ModelSlot& slot, std::string id, std::string d
     if (!display_name.empty() && slot.display_name.empty()) slot.display_name = std::move(display_name);
 }
 
+void ModelPool::set_slot_task(ModelSlot& slot, std::string task) {
+    if (task.empty()) return;
+    std::lock_guard<std::mutex> lock(mu_);
+    if (slot.task.empty()) slot.task = std::move(task);
+}
+
 SlotIdentity ModelPool::identity_of(const ModelSlot& slot) const {
     std::lock_guard<std::mutex> lock(mu_);
-    return {slot.id, slot.display_name};
+    return {slot.id, slot.display_name, slot.task};
 }
 
 void ModelPool::set_active(const ModelSlot& slot) {
@@ -325,6 +331,10 @@ bool parse_catalog_entry(const json& item, ModelCatalogEntry& out) {
     if (!fs::is_regular_file(out.spec.model_path, ec)) return false;
     out.display_name = str_field(item, "display_name");
     out.task = str_field(item, "task");
+    if (out.task.empty() && item.contains("tasks") && item["tasks"].is_array() && !item["tasks"].empty() &&
+        item["tasks"][0].is_string()) {
+        out.task = item["tasks"][0].get<std::string>();
+    }
     out.spec.drafter_flag = str_field(item, "drafter_flag");
     out.spec.drafter_path = str_field(item, "drafter_path");
     out.spec.mmproj_path = str_field(item, "mmproj_path");
@@ -421,11 +431,18 @@ size_t register_catalog_entries(ModelPool& pool, const std::vector<ModelCatalogE
         const auto active_slot = pool.active();
         if (is_primary && pool.identity_of(*active_slot).id == "default") {
             pool.set_default_identity(e.id, e.display_name);
-            if (active_slot->task.empty() && !e.task.empty()) active_slot->task = e.task;
+            pool.set_slot_task(*active_slot, e.task);
             fill_primary_spec(*active_slot, e);
             continue;
         }
-        if (pool.find(e.id) != nullptr) continue;
+        if (auto existing = pool.find(e.id)) {
+            pool.set_slot_task(*existing, e.task);
+            continue;
+        }
+        if (is_primary) {
+            pool.set_slot_task(*active_slot, e.task);
+            continue;
+        }
         // Populate all metadata and attach lifecycle before publishing into slots_ under mu_.
         auto slot = std::make_shared<ModelSlot>();
         slot->id = e.id;

@@ -220,6 +220,7 @@ void load_embedder(ServerContext& ctx, ModelSlot& slot) {
     const auto ident = tona::server::identity_of(slot.embed->model().name());
     tona::server::set_model_identity(ident);
     ctx.pool.set_slot_identity(slot, ident.id, ident.display_name);
+    ctx.pool.set_slot_task(slot, "embeddings");
     tona::progress::finish();
     const double load_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     {
@@ -284,6 +285,10 @@ void load_all(ServerContext& ctx, ModelSlot& c) {
         c.model->gguf().has("general.name") ? c.model->gguf().get_string("general.name") : std::string());
     tona::server::set_model_identity(ident);
     ctx.pool.set_slot_identity(c, ident.id, ident.display_name);
+    if (c.model->gguf().has("tona.task"))
+        ctx.pool.set_slot_task(c, c.model->gguf().get_string("tona.task"));
+    else if (c.model->arch() == tona::ArchId::GraniteDocling)
+        ctx.pool.set_slot_task(c, "documents");
     c.chat = &tona::server::chat_format(c.model->chat_family());
     c.tok = std::make_unique<tona::Tokenizer>(c.model->gguf());
     c.wm_gates = tona::watermark::gate_tables(*c.tok);

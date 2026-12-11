@@ -1,6 +1,9 @@
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
-# Tests of the environment, platform and IO utilities (base/; the sources are part of tona_model)
+# Shared base libraries and tests of the environment, platform and IO utilities (base/; other sources are part of tona_model)
+add_library(tona_base_sha256 STATIC ${CMAKE_CURRENT_LIST_DIR}/sha256.cpp)
+target_include_directories(tona_base_sha256 PUBLIC ${PROJECT_SOURCE_DIR})
+tona_unit_test(sha256 SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_sha256.cpp LIBS tona_base_sha256)
 tona_unit_test(runtime_env SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_runtime_env.cpp
     ${CMAKE_CURRENT_LIST_DIR}/core_layout.cpp LIBS ${TONA_THREAD_LIB})
 tona_unit_test(core_layout SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_core_layout.cpp

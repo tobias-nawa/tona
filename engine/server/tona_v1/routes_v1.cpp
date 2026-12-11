@@ -44,16 +44,30 @@ bool has_sub(std::string_view s, std::string_view sub) { return s.contains(sub);
 bool has_sub(std::string_view s, std::string_view sub) { return s.find(sub) != std::string_view::npos; }
 #endif
 
-std::string infer_slot_task(const ServerContext& ctx, const ModelSlot& slot, const std::string& id, bool loaded) {
-    if (!slot.task.empty()) return slot.task;
+// Fallback task inference used only for raw --model paths without explicit catalog or model metadata.
+std::string infer_fallback_task_from_id(const std::string& id) {
     const std::string low = lower_copy(id);
-    if (ctx.embedding || (loaded && slot.embed != nullptr) || has_sub(low, "embed")) return "embeddings";
+    if (has_sub(low, "embed")) return "embeddings";
     if (has_sub(low, "docling") || has_sub(low, "ocr")) return "documents";
     if (has_sub(low, "coder") || has_sub(low, "inkling")) return "coding";
     if (has_sub(low, "ornith") || has_sub(low, "qwen4") || has_sub(low, "kolibri") || has_sub(low, "nemotron") ||
         has_sub(low, "ministral"))
         return "knowledge";
     return "chat";
+}
+
+std::string resolve_slot_task(const ServerContext& ctx, const ModelSlot& slot, const SlotIdentity& ident,
+                              const std::string& id, bool loaded) {
+    if (!ident.task.empty()) return ident.task;
+    if (ctx.embedding || (loaded && slot.embed != nullptr)) return "embeddings";
+    if (loaded && slot.model) {
+        if (slot.model->gguf().has("tona.task")) {
+            const std::string meta_task = slot.model->gguf().get_string("tona.task");
+            if (!meta_task.empty()) return meta_task;
+        }
+        if (slot.model->arch() == tona::ArchId::GraniteDocling) return "documents";
+    }
+    return infer_fallback_task_from_id(id);
 }
 
 int64_t effective_n_ctx(const ServerContext& ctx, const ModelSlot& slot, bool loaded) {
@@ -74,7 +88,7 @@ json v1_model_json(const ServerContext& ctx, const ModelSlot& slot, bool loaded,
     const std::string display = ident.display_name.empty() ? id : ident.display_name;
     return {{"id", id},
             {"display_name", display},
-            {"task", infer_slot_task(ctx, slot, id, loaded)},
+            {"task", resolve_slot_task(ctx, slot, ident, id, loaded)},
             {"loaded", loaded},
             {"active", ctx.pool.is_active(slot)},
             {"state", state_name},
@@ -164,13 +178,6 @@ json hardware_json(const json& sys) {
             {"unified", hw.unified}};
 }
 
-void attach_api_version(httplib::Response& res) {
-    json parsed = json::parse(res.body, nullptr, false);
-    if (!parsed.is_object()) return;
-    parsed["api_version"] = kApiVersion;
-    res.set_content(parsed.dump(-1, ' ', false, json::error_handler_t::replace), "application/json");
-}
-
 void handle_v1_status(ServerContext& ctx, httplib::Response& res) {
     const auto slot_ptr = ctx.active();
     const ModelSlot& slot = *slot_ptr;
@@ -186,24 +193,16 @@ void handle_v1_status(ServerContext& ctx, httplib::Response& res) {
         state_name = "loading";
     }
     const std::string active_id = slot_model_id(ctx, slot);
-    const bool coding = ctx.coding.active();
     json out = {{"api_version", kApiVersion},
                 {"version", ctx.opt.server_version},
                 {"state", state_name},
                 {"ready", loaded},
                 {"model", v1_model_json(ctx, slot, loaded, state_name)},
-                {"coding_active", coding},
-                {"scheduler", scheduler_json(ctx.scheduler.snapshot(coding))},
                 {"lookback", ctx.context ? ctx.context->status() : json{{"mode", "off"}, {"enabled", false}}},
                 {"lifecycle", std::move(lifecycle)},
                 {"jobs_active", ctx.jobs.active_count()},
                 {"uptime", tona::progress::now()}};
-    if (coding) {
-        const std::string cm = ctx.coding.model();
-        out["coding_model"] = cm.empty() ? active_id : cm;
-        const std::string proj = ctx.coding.project();
-        if (!proj.empty()) out["coding_project"] = proj;
-    }
+    add_coding_status_fields(ctx, active_id, out);
     {
         std::lock_guard lk(ctx.load_mu);
         if (!ctx.load_error.empty()) out["error"] = ctx.load_error;
@@ -405,21 +404,24 @@ void register_tona_v1_routes(ServerContext& ctx) {
                 [&ctx](const httplib::Request&, httplib::Response& res) { handle_v1_capabilities(ctx, res); });
     ctx.svr.Get("/tona/v1/models",
                 [&ctx](const httplib::Request&, httplib::Response& res) { handle_v1_models_list(ctx, res); });
-    register_json_post(ctx, "/tona/v1/models/switch", false,
-                       [&ctx](const httplib::Request& req, httplib::Response& res) {
-                           handle_admin_switch_request(ctx, req, res);
-                           attach_api_version(res);
-                       });
+    register_json_post(ctx, "/tona/v1/models/load", false, [&ctx](const httplib::Request&, httplib::Response& res) {
+        send_control_response(res, exec_model_load(ctx), kApiVersion);
+    });
+    register_json_post(
+        ctx, "/tona/v1/models/switch", false, [&ctx](const httplib::Request& req, httplib::Response& res) {
+            send_control_response(res, exec_model_switch(ctx, json::parse(req.body, nullptr, false)), kApiVersion);
+        });
     register_json_post(ctx, "/tona/v1/models/unload", false, [&ctx](const httplib::Request&, httplib::Response& res) {
-        handle_admin_unload_request(ctx, res);
-        attach_api_version(res);
+        send_control_response(res, exec_model_unload(ctx), kApiVersion);
+    });
+    register_json_post(ctx, "/tona/v1/models/refresh", false, [&ctx](const httplib::Request&, httplib::Response& res) {
+        send_control_response(res, exec_models_refresh(ctx), kApiVersion);
     });
     ctx.svr.Delete(R"(/tona/v1/models/([^/]+))", [&ctx](const httplib::Request& req, httplib::Response& res) {
         handle_v1_model_delete(ctx, req, res);
     });
     register_json_post(ctx, "/tona/v1/scheduler/yield", false, [&ctx](const httplib::Request&, httplib::Response& res) {
-        handle_admin_yield_request(ctx, res);
-        attach_api_version(res);
+        send_control_response(res, exec_scheduler_yield(ctx), kApiVersion);
     });
     register_json_post(ctx, "/tona/v1/jobs", false, [&ctx](const httplib::Request& req, httplib::Response& res) {
         handle_v1_job_create(ctx, req, res);

@@ -318,7 +318,7 @@ bool prepare_anthropic_coding_turn(ServerContext& ctx, const std::shared_ptr<Mod
 
 void handle_messages(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
     dump_request(req);
-    if (!check_app_scheduler_guard(ctx, req, res)) return;
+    if (!check_app_scheduler_guard(ctx, req, res, false)) return;
     auto fg = ctx.context ? std::make_shared<ContextHook::ForegroundGuard>(ctx.context->enter_foreground())
                           : std::shared_ptr<ContextHook::ForegroundGuard>{};
     const json body = json::parse(req.body, nullptr, false);
@@ -365,6 +365,7 @@ void handle_messages(ServerContext& ctx, const httplib::Request& req, httplib::R
 void register_anthropic_routes(ServerContext& ctx) {
     register_json_post(
         ctx, "/v1/messages/count_tokens", false, [&ctx](const httplib::Request& req, httplib::Response& res) {
+            if (!check_app_scheduler_guard(ctx, req, res, false)) return;
             const json body = json::parse(req.body, nullptr, false);
             const auto slot = resolve_request_slot(ctx, body, res, false);
             if (!slot) return;

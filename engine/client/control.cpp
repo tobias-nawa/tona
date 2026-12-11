@@ -147,8 +147,12 @@ std::string extract_switch_error(const std::string& body, int status) {
     const nlohmann::json j = tona::safe_json_parse(body);
     if (j.is_object() && j.contains("error")) {
         if (j["error"].is_string()) return top::sanitize_terminal_text(j["error"].get<std::string>());
-        if (j["error"].is_object() && j["error"].contains("message") && j["error"]["message"].is_string())
-            return top::sanitize_terminal_text(j["error"]["message"].get<std::string>());
+        if (j["error"].is_object()) {
+            if (j["error"].contains("message") && j["error"]["message"].is_string())
+                return top::sanitize_terminal_text(j["error"]["message"].get<std::string>());
+            if (j["error"].contains("code") && j["error"]["code"].is_string())
+                return top::sanitize_terminal_text(j["error"]["code"].get<std::string>());
+        }
     }
     return "server answered " + std::to_string(status);
 }

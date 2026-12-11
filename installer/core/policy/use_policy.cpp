@@ -8,10 +8,10 @@
 #include <fstream>
 #include <sstream>
 
+#include "base/sha256.h"
 #include "core/licence.h"
 #include "nlohmann/json.hpp"
 #include "offer/offer.h"
-#include "update/crypto.h"
 #include "update/fetch.h"
 
 namespace fs = std::filesystem;
@@ -171,13 +171,7 @@ std::string normalize_policy(const std::string& raw) {
     return out;
 }
 
-std::string policy_hash(const std::string& text) {
-    const std::string n = normalize_policy(text);
-    update::Sha256 h;
-    h.update(n.data(), n.size());
-    const auto d = h.finish();
-    return update::to_hex(d.data(), d.size());
-}
+std::string policy_hash(const std::string& text) { return tona::sha256_hex(normalize_policy(text)); }
 
 namespace {
 PolicySource& policy_source() {

@@ -82,6 +82,7 @@ public:
     bool active() const;
     std::string model() const;
     std::string project() const;
+    int64_t retry_after_ms() const;
     void set_cooldown(std::chrono::milliseconds cooldown);
 
 private:
@@ -165,9 +166,10 @@ std::shared_ptr<ModelLifecycle::Lease> acquire_request_lease(ModelSlot& slot, ht
 // whether a real request interrupted it
 json warm_json(const Job& j);
 
-// Sends 409 coding_active and returns false when a tona-app request arrives while a coding agent holds the GPU
-// exclusively without user confirmation (X-Tona-Force: 1).
-bool check_app_scheduler_guard(ServerContext& ctx, const httplib::Request& req, httplib::Response& res);
+// Sends 409 coding_active (OpenAI or Anthropic nested envelope + X-Tona-Error-Code header) and returns false when a
+// tona-app request arrives while a coding agent holds the GPU exclusively without user confirmation (X-Tona-Force: 1).
+bool check_app_scheduler_guard(ServerContext& ctx, const httplib::Request& req, httplib::Response& res,
+                               bool openai_format);
 // Estimates VRAM/RAM footprint of slot from its loaded backend or on-disk GGUF shard sizes.
 ModelFootprint estimate_slot_footprint(const ModelSlot& slot, bool unified);
 // Re-evaluates ctx.scheduler co-residency from hardware totals and registered model footprints.
@@ -178,11 +180,22 @@ void refresh_scheduler_co_residency(ServerContext& ctx);
 void setup_server_pool(ServerContext& ctx, const std::string& model_path,
                        const std::function<void(ModelSlot&, bool)>& attach_fn);
 
-// Shared helpers exposed by routes_status.cpp for Tona API v1 delegation (routes_v1.cpp)
+// Typed JSON response returned by shared control handlers so /tona/v1/* and /admin/* serialize JSON once.
+struct ControlResponse {
+    int status = 200;
+    json body = json::object();
+    std::vector<std::pair<std::string, std::string>> headers;
+};
+
+// Shared helpers exposed by routes_status.cpp for /tona/v1/* and /admin/* control endpoints.
 json build_lifecycle_json(const ServerContext& ctx, const LifecycleSnapshot& snap);
-void handle_admin_unload_request(ServerContext& ctx, httplib::Response& res);
-void handle_admin_switch_request(ServerContext& ctx, const httplib::Request& req, httplib::Response& res);
-void handle_admin_yield_request(ServerContext& ctx, httplib::Response& res);
+void add_coding_status_fields(const ServerContext& ctx, const std::string& fallback_model, json& out);
+ControlResponse exec_model_load(ServerContext& ctx);
+ControlResponse exec_model_unload(ServerContext& ctx);
+ControlResponse exec_model_switch(ServerContext& ctx, const json& req_body);
+ControlResponse exec_scheduler_yield(ServerContext& ctx);
+ControlResponse exec_models_refresh(ServerContext& ctx);
+void send_control_response(httplib::Response& res, ControlResponse r, const char* api_version = nullptr);
 
 // /v1/* needs the API key (if set); until the model is loaded only /status answers
 void register_gate(ServerContext& ctx);
