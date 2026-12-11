@@ -90,6 +90,12 @@ def test_a_file_in_no_module_is_reported(tree, monkeypatch, capsys):
     assert "in no module of engine/layers.toml" in capsys.readouterr().err
 
 
+def test_angle_bracket_internal_include_is_checked_and_system_headers_ignored(tree, monkeypatch, capsys):
+    assert check(tree, monkeypatch, "engine/gguf/gguf.cpp", "#include <vector>\n#include <base/env.h>\n") == 0
+    assert check(tree, monkeypatch, "engine/gguf/gguf.cpp", "#include <server/api.h>\n") == 1
+    assert "engine/gguf/gguf.cpp:1: gguf includes server/api.h (server)" in capsys.readouterr().err
+
+
 def test_without_arguments_checks_tracked_files(tree, monkeypatch):
     write(tree, "engine/base/x.cpp", '#include "gguf/gguf.h"\n')
     assert run(monkeypatch) == 1

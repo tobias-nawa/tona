@@ -52,6 +52,7 @@ Plain text without a terminal, `--json` for data. `tona` without a terminal prin
 | Command | What it does |
 |---|---|
 | `tona app [--browser] [--no-open] [url] [options]` | open the local chat and notes app (`tona-app`) in a native OS WebView window by default, falling back to the browser when no graphical WebView runtime is available (`--browser` opens in the web browser; `--no-open` starts headless; `url` prints the sign-in link; [app/README.md](../../app/README.md)) |
+| `tona backup create\|verify\|restore [options]` | create, verify, or restore an encrypted or zip workspace backup (`tona-app backup`) |
 | `tona status [--json]` | server state, model, conversations, decode rate, memory |
 | `tona api [--show-key] [--json]` | OpenAI and Anthropic endpoints, active model, API key file, masked API key (`--show-key` reveals it), and agent quick-start |
 | `tona models get <model> [--yes] [--json]` | download one model (and its drafter) without a screen: shows size and license, asks (`--yes` skips the question; without a terminal and without `--yes` nothing is fetched, exit 4) |
@@ -62,13 +63,15 @@ Plain text without a terminal, `--json` for data. `tona` without a terminal prin
 | `tona config get <key>`, `set <key> <value>`, `list` | the settings table; values are checked |
 | `tona config set agents <1-4>`, `set context <auto\|64K\|128K\|256K>` | restart the server like `use` (`--yes`, `--no-restart`) |
 | `tona doctor [--json]` | one line per check, `ok` or `warn` with the fix: programs, toolchain, model files, expert profile, key, port, service, RAM and VRAM limits |
+| `tona detect [--model FILE] [--first N] [--json] <file\|->...` | check whether a text carries the Tona mark and print score, token count, false-positive rate, and verdict ([text-mark.md](text-mark.md)) |
 | `tona transcribe <file\|-> [--model ID] [--language CODE] [--format text\|json\|verbose_json\|srt\|vtt] [--diarize] [--max-speakers N] [--out FILE]` | send an audio file to `POST /v1/audio/transcriptions` on the local server and print or save the transcript (built-in WAV, MP3, FLAC, OGG Vorbis, and OGG Opus on all platforms, plus native M4A/AAC/MP4 on macOS and Windows; `--diarize` adds speaker labels) |
 | `tona ocr <file> [--format markdown\|text\|json\|doclang] [--out FILE] [--model ID]` | run local OCR on an image (`.png`, `.jpg`, `.jpeg`, `.webp`, `.bmp`, `.tif`, `.tiff`) or PDF (rendered via bundled PDFium in `tona-parse`) against the local server's vision endpoint and convert DocLang/OTSL output to Markdown, plain text, JSON, or raw DocLang |
+| `tona cache clear\|status [--json]` | inspect or clear Lookback's local session summary cache |
 | `tona claude\|opencode\|junie\|pi [dir] [options]` | an agent in `dir`; the exit code is the agent's |
 | `tona start`, `tona stop`, `tona restart` | the server in the background (checkout: `just`; release: unit `tona-server`, on macOS a background process) |
 | `tona autostart on\|off\|status` | release: start the server at every login or not (Linux: unit enabled; macOS: LaunchAgent); off by default, `on` starts nothing before the next login, `off` leaves a running server alone |
 | `tona setup [options]` | the guided setup again; every option of [installer.md](installer.md#commands-without-a-screen) works here (`--yes`, `--models`, `--print`, `--json`, `--dry-run`) |
-| `tona update [--yes] [--rollback]` | the update of key `u` without the screen: check, show version and size, ask, install, restart; goes back by itself when the new version does not start ([update.md](update.md)) |
+| `tona update [--check] [--yes] [--rollback]` | the update of key `u` without the screen: check (`--check` reports an available release without installing), show version and size, ask, install, restart; goes back by itself when the new version does not start ([update.md](update.md)) |
 | `tona uninstall [--yes] [--models]` | stop the server, turn autostart off, remove the unit or LaunchAgent, the `tona` link, the settings and the install directory after one question; the models directory after a second one |
 | `tona completions bash\|zsh\|fish\|powershell` | print shell tab-completion script to stdout |
 | `tona --version` | version, platform, backend |

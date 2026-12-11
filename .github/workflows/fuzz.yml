@@ -2,7 +2,7 @@ name: fuzz
 
 # libFuzzer with AddressSanitizer and UndefinedBehaviorSanitizer on the parsers that read data from outside: the
 # API request parsers and chat renderer (api), the GGUF loader (gguf) and the signature and manifest parsers of the
-# updater (minisig). Short run (60 s per target) on every pull request, long run (30 min per target) every night.
+# updater (minisig). Short run (60 s per target) on every pull request, long run (8 min per target) every night.
 # Each target has its own folder (scripts/fuzz.sh), a crash fails the job and uploads the inputs as an artifact.
 # Same pinned Fedora 44 image as tests.yml; the clang of the distribution builds the fuzzers.
 
@@ -67,8 +67,9 @@ jobs:
     container:
       image: registry.fedoraproject.org/fedora:44@sha256:a329903517f5dbd709721cba0cb1b6d0cc05f01b9e5feb59c2b6bbe9eb083ade
     env:
-      # 60 s per pull request, 30 min per night; a manual run takes the short time
-      FUZZ_SECONDS: ${{ github.event_name == 'schedule' && '1800' || '60' }}
+      # 60 s per pull request, 480 s (8 min) per night (10 targets x 8 min = 80 min + ~15 min setup <= 120 min timeout);
+      # a manual run takes the short time
+      FUZZ_SECONDS: ${{ github.event_name == 'schedule' && '480' || '60' }}
     steps:
       - name: Packages
         run: dnf install -y --setopt=install_weak_deps=False clang compiler-rt openssl-devel findutils

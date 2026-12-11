@@ -1,6 +1,6 @@
 # Copyright the Tona contributors.
 # SPDX-License-Identifier: MIT
-"""Layer gate: every `#include "..."` of the engine follows the module table engine/layers.toml.
+"""Layer gate: every `#include "..."` and `#include <...>` of the engine follows the module table engine/layers.toml.
 
 Usage: layers.py [FILE...]  (no arguments: all tracked files)
 
@@ -20,7 +20,7 @@ from common import fail_if_empty, gate_files, repo_root, report
 SUFFIXES = (".cpp", ".h", ".hpp", ".hip", ".cu", ".mm", ".metal", ".inc")
 TABLE = "engine/layers.toml"
 COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.S)
-INCLUDE = re.compile(r'^\s*#\s*include\s*"([^"]+)"', re.M)
+INCLUDE = re.compile(r'^\s*#\s*include\s*(?:"([^"]+)"|<([^>]+)>)', re.M)
 
 
 def strip_comments(text: str) -> str:
@@ -57,9 +57,10 @@ def allowed(own: str, target: str, entries: list[str], test: bool) -> bool:
     return any(len(e.split("/")) == len(parts) and key_matches(e, parts) for e in entries)
 
 
-def resolve(root: Path, path: str, name: str) -> str | None:
+def resolve(root: Path, path: str, name: str, *, relative: bool = True) -> str | None:
     """The file below engine/ that an include names, or None."""
-    for base in (Path(path).parent, Path("engine")):
+    bases = (Path(path).parent, Path("engine")) if relative else (Path("engine"),)
+    for base in bases:
         cand = (base / name).as_posix()
         if (root / cand).is_file():
             parts = []
@@ -83,14 +84,15 @@ def file_problems(root: Path, path: str, text: str, table: dict[str, list[str]])
     problems = []
     code = strip_comments(text)
     for m in INCLUDE.finditer(code):
-        target = resolve(root, path, m.group(1))
+        inc = m.group(1) or m.group(2)
+        target = resolve(root, path, inc, relative=m.group(1) is not None)
         if target is None or target.startswith("engine/third_party/"):
             continue
         found = module_of(target.removeprefix("engine/"), list(table))
         other = found[1] if found else "?"
         if found is None or not allowed(module, other, table[key], test):
             line = code.count("\n", 0, m.start()) + 1
-            problems.append(f"{path}:{line}: {module} includes {m.group(1)} ({other}), not in its row of {TABLE}")
+            problems.append(f"{path}:{line}: {module} includes {inc} ({other}), not in its row of {TABLE}")
     return problems
 
 

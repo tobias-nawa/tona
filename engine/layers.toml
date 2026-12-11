@@ -1,5 +1,5 @@
 # Which module may include which (docs/contribute/development.md, "Layers"). Checked by tools/gates/layers.py on every
-# `#include "..."` that names a file under engine/.
+# `#include "..."` and `#include <...>` that names a file under engine/.
 #
 # A file belongs to the longest key that matches its directory; `*` stands for one directory name, and each name is a
 # module of its own (models/qwen4exp, models/nemotron_h). A file may include its own module, engine/third_party/ and the
@@ -37,6 +37,8 @@ watermark = ["base", "gguf"]
 ]
 "backends/cpu" = ["base", "gguf", "cpu", "models", "models/*", "core"]
 "backends/metal" = ["base", "gguf", "cpu", "models", "models/*", "core"]
+"backends/metal/models/*" = ["base", "gguf", "cpu", "models", "models/*", "core", "backends/metal"]
+"backends/metal/tests" = ["base", "gguf", "cpu", "models", "models/*", "core", "backends/metal", "backends/metal/models/*"]
 "backends/cuda" = ["base", "gguf", "cpu", "models", "models/*", "core"]
 "backends/cuda/models/*" = ["base", "gguf", "cpu", "models", "models/*", "core", "backends/cuda"]
 "backends/cuda/tests" = ["base", "gguf", "cpu", "models", "models/*", "core", "backends/cuda", "backends/cuda/models/*"]

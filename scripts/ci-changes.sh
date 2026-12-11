@@ -18,7 +18,7 @@
 #   cpp        any of the C++ areas above (kept for readers of the old output)
 #   py         anything that is not documentation and not a backend: a Python test or a gate can read it
 #   ci         workflows and gates: all jobs run
-#   app        app/ and the Go toolchain (ui-app)
+#   app        app/, data/contracts/, and the Go/PDFium toolchains (ui-app)
 #   mobile     mobile/ (owned by mobile.yml; no engine build reads it)
 #   windows    a source or build file the Windows jobs compile differently: a name with win32, windows, msvc or .ps1,
 #              and the CMake files outside the backends (an MSVC build breaks on a CMake change more often than on code)
@@ -60,7 +60,8 @@ classify() {
             on[ci]=true ;;
     esac
     case "$f" in
-        app/* | toolchain/go.toml | scripts/go.sh) on[app]=true ;;
+        app/* | data/contracts/* | toolchain/go.toml | toolchain/pdfium.toml | scripts/go.sh | scripts/pdfium.sh)
+            on[app]=true ;;
     esac
     platform "$f"
     # Backends first: their CMake files and markdown belong to the backend, not to the build or to the documentation
@@ -76,7 +77,7 @@ classify() {
     case "$f" in
         mobile/*) on[mobile]=true; return ;;
         docs/* | research/* | communication/* | *.md | LICENSE | release/licenses/*) return ;;
-        tools/* | bench/* | app/* | .github/* | .agents/* | .claude/* | .gitattributes | .gitignore | .aider.conf.yml | .clangd | pyproject.toml | ruff.toml)
+        tools/* | bench/* | app/* | data/contracts/* | .github/* | .agents/* | .claude/* | .gitattributes | .gitignore | .aider.conf.yml | .clangd | pyproject.toml | ruff.toml)
             on[py]=true; return ;;
         scripts/*.sh) ;;
         scripts/*) on[py]=true; return ;;

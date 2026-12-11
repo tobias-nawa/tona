@@ -92,6 +92,9 @@ def test_multiple_backends_combine_without_counter_candidate(patched_graph):
         "engine/gguf/quant.cpp",
         "engine/base/stall.h",
         "engine/server/engine.cpp",
+        "engine/context/compact.cpp",
+        "engine/media/image.cpp",
+        "engine/watermark/mark.cpp",
         "engine/backends/auto_order.txt",
         "engine/apps/tona_server.cpp",
     ],
@@ -125,6 +128,7 @@ def test_shared_code_paired_with_metal_picks_hip_as_counter_candidate(patched_gr
         "installer/core/hw.cpp",
         "scripts/ab.py",
         "tools/select_checks.py",
+        "engine/layers.toml",
         "data/modeldb/offer.json",
         "engine/backends/hip/tests/test_x.cpp",
         "engine/models/tests/test_rope.cpp",
@@ -173,6 +177,11 @@ def test_profile_plan_works_without_a_build_graph():
     assert prof.profiles == ["cuda-sm89", "cuda-sm120"]
     assert prof.hw_statuses == ["hw/cuda-sm89", "hw/cuda-sm120"]
     assert prof.counter_candidate is None
+
+    for path in ("engine/context/compact.cpp", "engine/media/image.cpp", "engine/watermark/mark.cpp"):
+        shared = rules.profile_plan([path])
+        assert shared.shared_code is True
+        assert shared.profiles == ALL_PROFILES
 
 
 @pytest.fixture

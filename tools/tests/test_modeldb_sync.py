@@ -181,3 +181,34 @@ def test_detects_mismatched_modeldb_citation_in_toml(synth_repo: Path):
     (synth_repo / "toolchain/models.toml").write_text(broken, encoding="utf-8")
     problems = modeldb_sync.check(synth_repo)
     assert any("cites modeldb 'other-model', but offer.json points to 'demo-model'" in p for p in problems)
+
+
+def test_handles_non_string_file_path_without_crashing(synth_repo: Path):
+    broken = base_toml().replace('path = "demo-Q4.gguf"', "path = 123", 1)
+    (synth_repo / "toolchain/models.toml").write_text(broken, encoding="utf-8")
+    problems = modeldb_sync.check(synth_repo)
+    assert any("files[0]: path must be a non-empty string" in p for p in problems)
+
+
+def test_handles_non_dict_catalog_entry_and_variant_without_crashing(synth_repo: Path):
+    (synth_repo / "toolchain/models.toml").write_text('demo-q4 = "not-a-table"\n', encoding="utf-8")
+    problems = modeldb_sync.check(synth_repo)
+    assert any("models.toml/demo-q4: entry must be a table" in p for p in problems)
+    assert any("is missing from toolchain/models.toml" in p for p in problems)
+
+    (synth_repo / "toolchain/models.toml").write_text(base_toml(), encoding="utf-8")
+    rec = base_record(variants=["not-an-object"])
+    write_json(synth_repo / "data/modeldb/models/demo-model.json", rec)
+    problems = modeldb_sync.check(synth_repo)
+    assert any("variant entry in modeldb 'demo-model' must be an object" in p for p in problems)
+
+
+def test_detects_per_file_unpublished_repo_override_on_listed_model(synth_repo: Path):
+    broken = base_toml().replace(
+        f'{{ path = "demo-Q4.gguf", size = 1024, sha256 = "{SHA_A}" }}',
+        f'{{ path = "demo-Q4.gguf", size = 1024, sha256 = "{SHA_A}", repo = "UNPUBLISHED" }}',
+        1,
+    )
+    (synth_repo / "toolchain/models.toml").write_text(broken, encoding="utf-8")
+    problems = modeldb_sync.check(synth_repo)
+    assert any("files[0].repo = UNPUBLISHED" in p for p in problems)

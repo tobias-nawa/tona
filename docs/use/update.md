@@ -1,8 +1,8 @@
 # Updates
 
 `tona` checks for a release, installs it, restarts the server and goes back if it does not start. Release installation
-only (`$XDG_DATA_HOME/tona`, default `~/.local/share/tona`), and only if you switch it on. A checkout updates with `git pull`
-and `just build`.
+only (`$XDG_DATA_HOME/tona`, default `~/.local/share/tona`). Update checks are on by default during setup and can be
+turned off via the Finish screen or `--updates off`. A checkout updates with `git pull` and `just build`.
 
 ## Turning it on
 

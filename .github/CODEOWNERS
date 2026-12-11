@@ -6,7 +6,7 @@
 # Instructions that agents load as their own: only the maintainer changes them, and reads the raw bytes
 AGENTS.md                                  @tobias-nawa
 CLAUDE.md                                  @tobias-nawa
-/GEMINI.md                                 @tobias-nawa
+GEMINI.md                                  @tobias-nawa
 SKILL.md                                   @tobias-nawa
 /.claude/                                  @tobias-nawa
 /.agents/                                  @tobias-nawa
@@ -19,7 +19,7 @@ SKILL.md                                   @tobias-nawa
 # CI, gates and everything that runs on the machine of whoever checks the change out
 /.github/                                  @tobias-nawa
 /tools/gates/                              @tobias-nawa
-/tools/tests/test_gates_*.py               @tobias-nawa
+/tools/tests/test_*.py                     @tobias-nawa
 /tools/pr_bot.py                           @tobias-nawa
 /tools/issue_bot.py                        @tobias-nawa
 /tools/author_verified.py                  @tobias-nawa

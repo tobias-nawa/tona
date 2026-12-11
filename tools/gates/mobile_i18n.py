@@ -5,7 +5,8 @@
 Usage: mobile_i18n.py
 
 Checks every tracked localization bundle under mobile/:
-- iOS: `*.strings` under `mobile/ios/**/<locale>.lproj/` compared against `en.lproj/`.
+- iOS: `*.strings` under `mobile/ios/**/<locale>.lproj/` compared against `en.lproj/`, plus key and placeholder
+  parity for `Localizable.strings` between `TonaApp` and `TonaCore`.
 - Android: `strings.xml` under `mobile/android/**/res/values-*/` compared against `res/values/` (respecting
   `translatable="false"` on base entries).
 
@@ -26,6 +27,11 @@ PRINTF_SPEC_RE = re.compile(
     r"%%|%(?:(?P<pos>[1-9]\d*)\$)?[-+#0 ]*(?:\d+)?(?:\.\d+)?(?:hh|h|ll|l|j|z|t|L)?[@diuoxXfFeEgGaAcsp]"
 )
 BRACE_SPEC_RE = re.compile(r"(?<!\{)\{[a-zA-Z_][a-zA-Z0-9_]*\}(?!\})")
+IOS_MIRRORED_BUNDLES = (
+    Path("mobile/ios/Sources/TonaApp/Resources"),
+    Path("mobile/ios/Sources/TonaCore/Resources"),
+)
+IOS_MIRRORED_FILE = "Localizable.strings"
 
 
 @dataclass
@@ -188,9 +194,10 @@ def _check_ios_locale(
     base_files: dict[str, str],
     parsed_base: dict[str, dict[str, Entry]],
     loc_files: dict[str, str],
-) -> tuple[list[str], int]:
+) -> tuple[list[str], int, dict[str, tuple[str, dict[str, Entry]]]]:
     """Check one non-English iOS .lproj directory against en.lproj."""
     problems: list[str] = []
+    parsed_loc: dict[str, tuple[str, dict[str, Entry]]] = {}
     checked = 0
     for fname in sorted(set(base_files) - set(loc_files)):
         problems.append(f"{(bundle_dir / f'{locale}.lproj' / fname).as_posix()}: missing localization file")
@@ -202,8 +209,42 @@ def _check_ios_locale(
         entries, errs = parse_ios_strings(rel, (root / rel).read_text(encoding="utf-8", errors="replace"))
         problems += errs
         if not errs:
+            parsed_loc[fname] = (rel, entries)
             problems += _compare_catalogs(base_files[fname], parsed_base[fname], rel, entries)
-    return problems, checked
+    return problems, checked, parsed_loc
+
+
+def _check_ios_mirrored_bundles(
+    bundles: dict[Path, dict[str, dict[str, str]]],
+    parsed_all: dict[Path, dict[str, dict[str, tuple[str, dict[str, Entry]]]]],
+) -> list[str]:
+    """Enforce key and format-specifier parity for Localizable.strings between TonaApp and TonaCore."""
+    app_dir, core_dir = IOS_MIRRORED_BUNDLES
+    if app_dir not in bundles and core_dir not in bundles:
+        return []
+    if app_dir not in bundles:
+        return [f"{app_dir.as_posix()}: missing mirrored localization bundle (present in {core_dir.as_posix()})"]
+    if core_dir not in bundles:
+        return [f"{core_dir.as_posix()}: missing mirrored localization bundle (present in {app_dir.as_posix()})"]
+
+    problems: list[str] = []
+    app_locales, core_locales = bundles[app_dir], bundles[core_dir]
+    for locale in sorted(set(app_locales) | set(core_locales)):
+        app_has = IOS_MIRRORED_FILE in app_locales.get(locale, {})
+        core_has = IOS_MIRRORED_FILE in core_locales.get(locale, {})
+        if app_has and not core_has:
+            missing = (core_dir / f"{locale}.lproj" / IOS_MIRRORED_FILE).as_posix()
+            problems.append(f"{missing}: missing mirrored localization file (present in {app_dir.as_posix()})")
+            continue
+        if core_has and not app_has:
+            missing = (app_dir / f"{locale}.lproj" / IOS_MIRRORED_FILE).as_posix()
+            problems.append(f"{missing}: missing mirrored localization file (present in {core_dir.as_posix()})")
+            continue
+        app_entry = parsed_all.get(app_dir, {}).get(locale, {}).get(IOS_MIRRORED_FILE)
+        core_entry = parsed_all.get(core_dir, {}).get(locale, {}).get(IOS_MIRRORED_FILE)
+        if app_entry and core_entry:
+            problems += _compare_catalogs(app_entry[0], app_entry[1], core_entry[0], core_entry[1])
+    return problems
 
 
 def _check_ios_bundles(root: Path, paths: list[str]) -> tuple[list[str], int]:
@@ -218,6 +259,7 @@ def _check_ios_bundles(root: Path, paths: list[str]) -> tuple[list[str], int]:
         bundles.setdefault(bundle_dir, {}).setdefault(locale, {})[p.name] = rel
 
     problems: list[str] = []
+    parsed_all: dict[Path, dict[str, dict[str, tuple[str, dict[str, Entry]]]]] = {}
     checked = 0
     for bundle_dir, locales in sorted(bundles.items()):
         if "en" not in locales:
@@ -230,12 +272,18 @@ def _check_ios_bundles(root: Path, paths: list[str]) -> tuple[list[str], int]:
             entries, errs = parse_ios_strings(rel, (root / rel).read_text(encoding="utf-8", errors="replace"))
             problems += errs
             parsed_base[fname] = entries
+            if not errs:
+                parsed_all.setdefault(bundle_dir, {}).setdefault("en", {})[fname] = (rel, entries)
         for locale, loc_files in sorted(locales.items()):
             if locale == "en":
                 continue
-            loc_probs, loc_checked = _check_ios_locale(root, bundle_dir, locale, base_files, parsed_base, loc_files)
+            loc_probs, loc_checked, parsed_loc = _check_ios_locale(
+                root, bundle_dir, locale, base_files, parsed_base, loc_files
+            )
             problems += loc_probs
             checked += loc_checked
+            parsed_all.setdefault(bundle_dir, {})[locale] = parsed_loc
+    problems += _check_ios_mirrored_bundles(bundles, parsed_all)
     return problems, checked
 
 
