@@ -481,3 +481,14 @@ def test_the_status_script_checks_a_pull_request_head_with_the_scripts_of_the_ba
     assert f"Status maintainer-verify on {head}" in done.stdout
     assert len(ran.read_text().splitlines()) == 5
     assert run_status(status_repo, ran, "missing", "--head", "nonexistent").returncode == 2
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["mobile/ios/Sources/TonaCore/Client.swift", "mobile/android/app/src/main/res/values/strings.xml",
+     "data/contracts/schemas/sync_pull.schema.json", "data/contracts/vectors/formula_eval_vectors.json"],
+)  # fmt: skip
+def test_mobile_and_contracts_classify_as_c1_without_goldens_or_profiles(fake_graph, path):
+    data = plan(path)
+    assert (data["class"], data["goldens"], data["profiles"]) == ("C1", [], [])
+    assert data["python_tests"] is True and not data["everything"] and not data["bit_exact"]

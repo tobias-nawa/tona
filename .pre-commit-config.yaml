@@ -183,6 +183,25 @@ repos:
         entry: python tools/gates/arch_isolation.py
         files: ^engine/.*\.(cpp|h|hpp|hip|cu)$
 
+      - id: list-iter-move-only
+        name: types storing std::list iterators are non-copyable
+        language: python
+        entry: python tools/gates/list_iter_move_only.py
+        files: ^(engine|installer)/.*\.(cpp|h|hpp|hip|cu|mm)$
+
+      - id: mobile-i18n
+        name: mobile localization parity (iOS .strings and Android strings.xml)
+        language: python
+        entry: python tools/gates/mobile_i18n.py
+        pass_filenames: false
+        files: ^mobile/(ios/.*\.strings|android/.*/values(-[^/]+)?/strings\.xml)$
+
+      - id: sqlite-open
+        name: "SQLite opens and file: URIs stay in app/internal/migrate/"
+        language: python
+        entry: python tools/gates/sqlite_open.py
+        files: ^app/.*\.go$
+
       # The whole tree each time: a moved file or a changed table changes the verdict for files nobody touched
       - id: layers
         name: includes follow the module table (engine/layers.toml)
