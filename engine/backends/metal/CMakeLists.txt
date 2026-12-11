@@ -4,15 +4,18 @@
 # default). One static library; tona-server and tona-check link it. The kernels are compiled at build time into
 # tona.metallib next to the programs (xcrun metal; needs `xcodebuild -downloadComponent MetalToolchain`).
 enable_language(OBJCXX)
-add_library(tona_backend_metal STATIC arena.mm arena_cold.mm arena_govern.mm arena_purge.mm backend.mm device.mm keepalive.mm matmul.mm mtp_vocab.mm pass.mm pass_layers.mm pass_mtp.mm profile.mm register.mm runner_cold.mm
-    runner.mm runner_mtp.mm seq.mm weights.mm
-    arch/qwen35moe/backend.mm arch/qwen35moe/pass.mm arch/qwen35moe/pass_mtp.mm arch/qwen35moe/runner.mm
-    arch/qwen35moe/runner_mtp.mm
-    arch/nemotron_h/backend.mm arch/nemotron_h/pass.mm arch/nemotron_h/pass_blocks.mm arch/nemotron_h/runner.mm
-    arch/nemotron_h/dflash.mm arch/nemotron_h/lilicorr.mm
-    arch/kolibri1/backend.mm arch/kolibri1/pass.mm arch/kolibri1/runner.mm
-    arch/inkling2/backend.mm arch/inkling2/dspark.mm arch/inkling2/pass.mm arch/inkling2/runner.mm
-    arch/ministral3/backend.mm arch/ministral3/pass.mm arch/ministral3/runner.mm
+add_library(tona_backend_metal STATIC
+    arena.mm arena_cold.mm arena_govern.mm arena_purge.mm backend.mm device.mm keepalive.mm matmul.mm mtp_vocab.mm
+    profile.mm register.mm weights.mm
+    models/qwen4exp/backend.mm models/qwen4exp/pass.mm models/qwen4exp/pass_layers.mm models/qwen4exp/pass_mtp.mm
+    models/qwen4exp/runner.mm models/qwen4exp/runner_cold.mm models/qwen4exp/runner_mtp.mm models/qwen4exp/seq.mm
+    models/qwen35moe/backend.mm models/qwen35moe/pass.mm models/qwen35moe/pass_mtp.mm models/qwen35moe/runner.mm
+    models/qwen35moe/runner_mtp.mm
+    models/nemotron_h/backend.mm models/nemotron_h/pass.mm models/nemotron_h/pass_blocks.mm models/nemotron_h/runner.mm
+    models/nemotron_h/dflash.mm models/nemotron_h/lilicorr.mm
+    models/kolibri1/backend.mm models/kolibri1/pass.mm models/kolibri1/runner.mm
+    models/inkling2/backend.mm models/inkling2/dspark.mm models/inkling2/pass.mm models/inkling2/runner.mm
+    models/ministral3/backend.mm models/ministral3/pass.mm models/ministral3/runner.mm
     models/granite_docling/backend.mm models/granite_docling/pass.mm models/granite_docling/runner.mm
     models/granite_docling/vision_metal.mm)
 target_include_directories(tona_backend_metal PUBLIC ${PROJECT_SOURCE_DIR})

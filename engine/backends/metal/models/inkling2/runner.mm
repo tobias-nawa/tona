@@ -1,0 +1,335 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+#include "backends/metal/models/inkling2/runner.h"
+
+#include <algorithm>
+#include <cstring>
+#include <stdexcept>
+#include <string>
+
+#include "base/nan_guard.h"
+#include "core/host_logits.h"
+
+namespace tona::metal::ink {
+
+namespace {
+
+constexpr int NLL_ROWS = 64;
+
+void finish(id<MTLCommandBuffer> cb) {
+    [cb commit];
+    [cb waitUntilCompleted];
+    if (cb.error) throw std::runtime_error(std::string("Metal: pass failed: ") + cb.error.description.UTF8String);
+}
+
+std::vector<Buf> ring_buffers(const RingState& r) {
+    std::vector<Buf> all(r.local_kv);
+    all.insert(all.end(), r.hist_k.begin(), r.hist_k.end());
+    all.insert(all.end(), r.hist_v.begin(), r.hist_v.end());
+    all.insert(all.end(), r.hist_o.begin(), r.hist_o.end());
+    all.insert(all.end(), r.hist_f.begin(), r.hist_f.end());
+    return all;
+}
+
+void blit_rings(id<MTLCommandBuffer> cb, const RingState& from, RingState& to) {
+    id<MTLBlitCommandEncoder> blit = [cb blitCommandEncoder];
+    const std::vector<Buf> a = ring_buffers(from), b = ring_buffers(to);
+    for (size_t i = 0; i < a.size(); i++)
+        [blit copyFromBuffer:a[i].b sourceOffset:0 toBuffer:b[i].b destinationOffset:0 size:a[i].b.length];
+    [blit endEncoding];
+}
+
+Layout layout_of(const Inkling2Hparams& h, const Pass& pass) {
+    Layout l;
+    const uint64_t kv_dim = (uint64_t)h.n_head_kv * h.head_dim;
+    l.kv_stride = kv_dim * 4;
+    const uint64_t loc_b = (uint64_t)pass.rcap() * kv_dim * 4;
+    const uint64_t conv_b = (uint64_t)pass.hcap() * (2 * kv_dim + 2 * (uint64_t)h.d) * 4;
+    for (const Inkling2Visit& v : h.schedule()) {
+        l.ring_bytes += conv_b;
+        if (h.is_local(v.layer))
+            l.ring_bytes += loc_b;
+        else
+            l.n_global++;
+    }
+    return l;
+}
+
+}  // namespace
+
+Runner::Runner(Device& dev, Weights& w, const Inkling2LoopModel& m, const RunnerCfg& cfg)
+    : dev_(dev),
+      pass_(dev, w, m, cfg.max_ctx, cfg.chunk),
+      layout_(layout_of(m.hp(), pass_)),
+      max_ctx_(cfg.max_ctx),
+      vocab_(m.hp().vocab_real),
+      chunk_(cfg.chunk) {
+    logits_ = dev.floats((uint64_t)BMAX * backend::SMAX * vocab_);
+    for (int i = 0; i < cfg.seqs; i++) {
+        slots_.push_back(std::make_unique<Slot>());
+        slots_.back()->st = pass_.make_state();
+    }
+    if (cfg.drafter) {
+        dspark_ = std::make_unique<DSpark>(dev_, *cfg.drafter, max_ctx_, (int64_t)m.hp().vocab_real,
+                                           (int64_t)m.hp().vocab, chunk_);
+        pass_.set_feat_targets(dspark_->target_layers());
+    }
+}
+
+const Slot& Runner::at(int s) const {
+    if (s < 0 || s >= seqs()) throw std::out_of_range("Metal backend: no slot " + std::to_string(s));
+    return *slots_[s];
+}
+
+void Runner::check_idle(const char* what) const {
+    if (!cur().pass.empty()) throw std::logic_error(std::string("Metal backend: ") + what + " before commit");
+}
+
+void Runner::use(int s) {
+    if (s < 0 || s >= seqs()) throw std::out_of_range("Metal backend: no slot " + std::to_string(s));
+    cur_ = s;
+}
+
+void Runner::run(Slot& s, const int32_t* tok, int nb, const Buf& logits) {
+    @autoreleasepool {
+        id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
+        id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
+        pass_.concurrent = true;
+        const PassIn in{tok, nb, s.pos, logits, false, nullptr, 0};
+        pass_.begin(enc, in);
+        for (uint32_t vi = 0; vi < pass_.visits(); vi++) pass_.visit(enc, s.st, in, vi);
+        pass_.finish(enc, in);
+        pass_.concurrent = false;
+        [enc endEncoding];
+        finish(cb);
+    }
+    const uint32_t n = pass_.router_nans();
+    nans_ += n;
+    nan::report("router logits", n, "position " + std::to_string(s.pos));
+    last_feat_stride_ = nb;
+}
+
+void Runner::run_batch(const int* slots, const int* n, int k, const int32_t* tok) {
+    BatchSlot batch[backend::SMAX];
+    int total = 0;
+    for (int i = 0; i < k; i++) {
+        Slot& s = *slots_[slots[i]];
+        batch[i] = {&s.st, s.pos, total, n[i]};
+        total += n[i];
+    }
+    @autoreleasepool {
+        id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
+        id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
+        pass_.concurrent = true;
+        const PassIn in{tok, total, 0, logits_, false, batch, k};
+        pass_.begin(enc, in);
+        for (uint32_t vi = 0; vi < pass_.visits(); vi++) pass_.visit(enc, *batch[0].st, in, vi);
+        pass_.finish(enc, in);
+        pass_.concurrent = false;
+        [enc endEncoding];
+        finish(cb);
+    }
+    for (int i = 0; i < k; i++) slots_[slots[i]]->pass.assign(tok + batch[i].row0, tok + batch[i].row0 + n[i]);
+    const uint32_t nr = pass_.router_nans();
+    nans_ += nr;
+    nan::report("router logits", nr, "position " + std::to_string(batch[0].pos));
+}
+
+const float* Runner::forward(const int* slots, const int* n, int k, const int32_t* tok) {
+    dev_.touch();
+    if (k < 1 || k > seqs()) throw std::logic_error("Metal backend: forward over no or too many slots");
+    int total = 0;
+    for (int i = 0; i < k; i++) {
+        if (!at(slots[i]).pass.empty()) throw std::logic_error("Metal backend: forward without commit");
+        if (n[i] < 1 || n[i] > BMAX) throw std::logic_error("Metal backend: pass width outside 1..8");
+        total += n[i];
+    }
+    if (batch_multi_ && k > 1 && total <= BMAX) {
+        run_batch(slots, n, k, tok);
+        return logits_.f32();
+    }
+    uint64_t row = 0;
+    for (int i = 0; i < k; i++) {
+        Slot& s = *slots_[slots[i]];
+        run(s, tok, n[i], logits_.at(row * vocab_ * 4));
+        s.pass.assign(tok, tok + n[i]);
+        tok += n[i], row += n[i];
+    }
+    return logits_.f32();
+}
+
+void Runner::commit(int m) {
+    Slot& s = cur_mut();
+    const int nb = (int)s.pass.size();
+    if (m < 1 || m > nb) throw std::logic_error("Metal backend: commit outside 1..nb of the pass");
+    s.tokens.insert(s.tokens.end(), s.pass.begin(), s.pass.begin() + m);
+    s.pos += m;
+    s.pass.clear();
+}
+
+void Runner::by_visit(State& st, const PassIn& in) {
+    std::vector<id<MTLCommandBuffer>> cbs;
+    id<MTLCommandBuffer> cb = nil;
+    id<MTLComputeCommandEncoder> enc = nil;
+    auto open = [&] {
+        cb = [dev_.queue() commandBuffer];
+        enc = [cb computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
+        pass_.concurrent = true;
+    };
+    auto close = [&] {
+        pass_.concurrent = false;
+        [enc endEncoding], [cb commit], cbs.push_back(cb), enc = nil, cb = nil;
+    };
+    open();
+    pass_.begin(enc, in);
+    const uint32_t nv = pass_.visits();
+    for (uint32_t vi = 0; vi < nv; vi++) {
+        pass_.visit(enc, st, in, vi);
+        if ((vi + 1) % 6 == 0 || vi + 1 == nv) {
+            if (vi + 1 == nv) pass_.finish(enc, in);
+            close();
+            if (vi + 1 < nv) open();
+        }
+    }
+    for (id<MTLCommandBuffer> c : cbs) {
+        [c waitUntilCompleted];
+        if (c.error) throw std::runtime_error(std::string("Metal: prefill failed: ") + c.error.description.UTF8String);
+    }
+}
+
+void Runner::prefill(const int32_t* tok, int n, std::vector<float>* nll) {
+    dev_.touch();
+    check_idle("prefill");
+    Slot& s = cur_mut();
+    if (s.pos + n > max_ctx_) throw std::runtime_error("Metal backend: prefill exceeds max_ctx");
+    if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
+    ScopedBuf rows{dev_, nll ? dev_.floats((uint64_t)NLL_ROWS * vocab_) : Buf{}};
+    for (int done = 0; done < n;) {
+        const int nb = std::min(chunk_, n - done);
+        @autoreleasepool {
+            by_visit(s.st, {tok + done, nb, s.pos, {}, true, nullptr, 0});
+            if (nll) {
+                for (int t = 0; t < nb && done + t + 1 < n; t += NLL_ROWS) {
+                    const int m = std::min(NLL_ROWS, std::min(nb - t, n - 1 - (done + t)));
+                    id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
+                    id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+                    pass_.head(enc, t, m, rows.get());
+                    [enc endEncoding];
+                    finish(cb);
+                    for (int i = 0; i < m; i++)
+                        (*nll)[done + t + i] = (float)backend::neg_log_p(rows.get().f32() + (size_t)i * vocab_, vocab_,
+                                                                         tok[done + t + i + 1]);
+                }
+            }
+        }
+        const uint32_t nr = pass_.router_nans();
+        nans_ += nr;
+        nan::report("router logits", nr, "position " + std::to_string(s.pos));
+        if (dspark_) dspark_->inject(pass_.feat_buf(), nb, nb, s.pos);
+        last_feat_stride_ = nb;
+        s.tokens.insert(s.tokens.end(), tok + done, tok + done + nb);
+        s.pos += nb, done += nb;
+    }
+}
+
+void Runner::draft(int m, int32_t anchor, const float* emb, int nb, std::vector<int32_t>& toks,
+                   std::vector<float>& probs) {
+    if (!dspark_) throw std::runtime_error("Metal backend (inkling2_loop): draft without DSpark drafter");
+    dev_.touch();
+    const Slot& s = cur();
+    if (m > 0) dspark_->inject(pass_.feat_buf(), m, last_feat_stride_, s.pos - m);
+    dspark_->draft({anchor, emb, s.pos, nb, pass_.lm_head()}, toks, probs);
+}
+
+void Runner::reset() {
+    Slot& s = cur_mut();
+    for (const Buf& b : ring_buffers(s.st.live)) {
+        if (b.b) std::memset(b.b.contents, 0, b.b.length);
+    }
+    s.pos = 0, s.snap_pos = 0, s.snap = false;
+    s.tokens.clear(), s.snap_tokens.clear(), s.pass.clear();
+}
+
+void Runner::save_state() {
+    check_idle("save_state");
+    Slot& s = cur_mut();
+    @autoreleasepool {
+        id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
+        blit_rings(cb, s.st.live, s.st.saved);
+        finish(cb);
+    }
+    s.snap_pos = s.pos, s.snap_tokens = s.tokens, s.snap = true;
+}
+
+void Runner::load_state() {
+    Slot& s = cur_mut();
+    if (!s.snap) throw std::logic_error("Metal backend: load_state without save_state");
+    @autoreleasepool {
+        id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
+        blit_rings(cb, s.st.saved, s.st.live);
+        finish(cb);
+    }
+    s.pos = s.snap_pos, s.tokens = s.snap_tokens, s.pass.clear();
+}
+
+size_t Runner::stash_bytes() const {
+    const Slot& s = cur();
+    if (!s.snap) return 0;
+    return layout_.ring_bytes + (size_t)s.snap_pos * layout_.kv_row();
+}
+
+bool Runner::snap_fits(const backend::HostSnap& in) const {
+    if (in.pos < 0 || in.pos > max_ctx_) return false;
+    if (in.pos == 0) return in.state.empty() && in.kv.empty() && in.pool.empty();
+    return in.state.size() == layout_.ring_bytes && in.kv.size() == (size_t)in.pos * layout_.kv_row() &&
+           in.pool.empty();
+}
+
+void Runner::stash(backend::HostSnap& out) const {
+    check_idle("stash");
+    const Slot& s = cur();
+    if (!s.snap || s.snap_pos == 0) {
+        out = {};
+        return;
+    }
+    out.pos = s.snap_pos, out.tokens = s.snap_tokens;
+    out.state.resize(layout_.ring_bytes);
+    uint8_t* dst = out.state.data();
+    for (const Buf& b : ring_buffers(s.st.saved)) {
+        std::memcpy(dst, b.b.contents, b.b.length);
+        dst += b.b.length;
+    }
+    const size_t kv_each = (size_t)s.snap_pos * layout_.kv_stride;
+    out.kv.resize(kv_each * layout_.n_global);
+    uint8_t* kdst = out.kv.data();
+    for (const Buf& b : s.st.global_kv) {
+        std::memcpy(kdst, b.b.contents, kv_each);
+        kdst += kv_each;
+    }
+    out.pool.clear();
+}
+
+void Runner::unstash(const backend::HostSnap& in) {
+    check_idle("unstash");
+    Slot& s = cur_mut();
+    if (!snap_fits(in)) throw std::logic_error("Metal backend: snapshot size mismatch");
+    if (in.pos == 0) {
+        reset();
+        return;
+    }
+    const uint8_t* src = in.state.data();
+    for (Buf& b : ring_buffers(s.st.saved)) {
+        std::memcpy(b.b.contents, src, b.b.length);
+        src += b.b.length;
+    }
+    const size_t kv_each = (size_t)in.pos * layout_.kv_stride;
+    const uint8_t* ksrc = in.kv.data();
+    for (Buf& b : s.st.global_kv) {
+        std::memcpy(b.b.contents, ksrc, kv_each);
+        ksrc += kv_each;
+    }
+    s.snap_pos = in.pos, s.snap_tokens = in.tokens, s.snap = true;
+    load_state();
+}
+
+}  // namespace tona::metal::ink

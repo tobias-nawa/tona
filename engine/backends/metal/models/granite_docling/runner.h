@@ -10,7 +10,7 @@
 
 #include "backends/metal/models/granite_docling/pass.h"
 #include "backends/metal/models/granite_docling/vision_metal.h"
-#include "backends/metal/pass.h"
+#include "backends/metal/switches.h"
 #include "core/backend.h"
 #include "core/image_rows.h"
 

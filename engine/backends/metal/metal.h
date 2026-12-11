@@ -25,16 +25,17 @@ namespace tona::metal {
 
 bool probe(std::string& why);       // a Metal device is present
 std::set<uint32_t> weight_types();  // the ggml types with a kernel (weights.h)
+// models/qwen4exp/backend.mm
 std::unique_ptr<backend::Backend> create(const Qwen4ExpModel& m, const backend::CreateOptions& o);
-// arch/qwen35moe/backend.mm
+// models/qwen35moe/backend.mm
 std::unique_ptr<backend::Backend> create(const Qwen35MoeModel& m, const backend::CreateOptions& o);
-// arch/nemotron_h/backend.mm
+// models/nemotron_h/backend.mm
 std::unique_ptr<backend::Backend> create(const NemotronHMoeModel& m, const backend::CreateOptions& o);
-// arch/kolibri1/backend.mm
+// models/kolibri1/backend.mm
 std::unique_ptr<backend::Backend> create(const Kolibri1Model& m, const backend::CreateOptions& o);
-// arch/inkling2/backend.mm
+// models/inkling2/backend.mm
 std::unique_ptr<backend::Backend> create(const Inkling2LoopModel& m, const backend::CreateOptions& o);
-// arch/ministral3/backend.mm
+// models/ministral3/backend.mm
 std::unique_ptr<backend::Backend> create(const Mistral3Model& m, const backend::CreateOptions& o);
 // models/granite_docling/backend.mm
 std::unique_ptr<backend::Backend> create(const GraniteDoclingModel& m, const backend::CreateOptions& o);

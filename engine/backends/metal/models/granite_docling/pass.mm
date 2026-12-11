@@ -8,7 +8,7 @@
 #include <string>
 
 #include "backends/metal/kernels/params.h"
-#include "backends/metal/pass.h"
+#include "backends/metal/switches.h"
 #include "base/env.h"
 #include "gguf/quant.h"
 
