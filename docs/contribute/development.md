@@ -119,19 +119,19 @@ applies ([prompt-cache.md](../use/prompt-cache.md)).
 | [bench/](../../bench/) | harness `ibench`: `bench/run run --target llamacpp-hip` |
 | [toolchain/](../../toolchain/), [scripts/](../../scripts/) | pinned ROCm and models, setup, baselines, release scripts |
 | [tools/](../../tools/) | `gguf_info.py`, `get_model.py`, `hw_report.py`, `quiet_check.py`, the code gates |
-| [data/modeldb/](../../data/modeldb/) | model database and offer data |
+| [data/](../../data/) | model catalog (`data/modeldb/`), mini-model fixtures (`data/mini-models/`), cross-platform contract schemas and golden vectors (`data/contracts/`) |
 
 | `engine/` | Content |
 |---|---|
-| `base/` | environment, platform and IO utilities |
+| `base/` | environment, platform, IO utilities, and shared `sha256.h` |
 | `gguf/` | file format, quantization, tokenizer |
-| `models/` | one directory per architecture (hparams, binding, `ref/` oracle, `chat/` format); `models/chat/`: the chat layer |
+| `models/` | self-registering per-architecture modules (`<arch>/module.cmake` + `register.cpp`, `hparams`, binder, `ref/` oracle, `chat/` format) |
 | `cpu/` | CPU expert kernels per ISA (`experts/`) |
-| `core/` | backend interface and registry, `memory/`, `experts/`, `spec/` |
-| `media/` | image input: decoding, the vision tower's host reference (the HIP encoder is `backends/hip/vision/`) |
-| `backends/<name>/` | one backend each (`hip/`, `metal/`, `cuda/`, `cpu/`): `runtime/`, `kernels/`, `platform/`, `models/<arch>/`, `tools/`, `tests/` |
-| `server/`, `apps/` | API and generator; program mains |
-| `client/`, `update/`, `offer/` | the program `tona`, its updater and offer data |
+| `core/` | split backend headers (`backend_{types,stats,facets}.h`, `backend.h`), unified Text/Embed/Vision/Audio `registry.h`, `memory/` (`kv_pool.h`, `vram_monitor.h`), `experts/`, `spec/` |
+| `media/` | image input and audio services (the HIP vision encoder lives in `backends/hip/vision/`) |
+| `backends/<name>/` | one backend each (`hip/`, `metal/`, `cuda/`, `cpu/`) with unified `CMakeLists.txt`, `runtime/`, `kernels/`, `platform/`, `models/<arch>/`, `tools/`, `tests/` |
+| `server/`, `apps/` | API (`/v1/*`, `/tona/v1/*`), strict CLI (`server/cli/`), generator, and program mains (`tona_backend_bench.cpp` shared by `tona-hip-bench` and `tona-cuda-bench`) |
+| `client/`, `update/`, `offer/` | the program `tona`, forward-compatible signed updater (`linux-x86_64-hip`, `runtime_locks`), and offer data |
 | `testing/` | helpers and fixtures shared by the tests (`data/`, `fuzz/`) |
 
 ## Formulas over hardware magic numbers and backend layout
@@ -154,9 +154,9 @@ Tona runs across diverse AMD, NVIDIA, and Apple Silicon machines (from 8 GB VRAM
 ### Shared vs. backend code placement
 
 - **Shared (`engine/core/`, `engine/models/<arch>/`):** Pure math, VRAM/RAM planners (such as expert placement planners), GGUF metadata, model hparams, and scheduling formulas live in shared code so they are tested once and reused by every backend.
-- **Backend-specific (`engine/backends/<name>/`):** ISA kernels, device memory transfers, and runtime launches stay isolated inside each backend.
-- **Per-model folders from day one:** Place model-specific backend files under `engine/backends/<name>/models/<arch>/`, never flat in the backend root. This keeps every directory well below the 60-file gate and lets `engine/layers.toml` enforce cross-model isolation.
-- **Default stubs on `Backend`:** Optional methods in `engine/core/backend.h` should provide default no-op implementations rather than requiring copy-pasted empty overrides in every backend or model class.
+- **Backend-specific (`engine/backends/<name>/`):** ISA kernels, device memory transfers, and runtime launches stay isolated inside each backend under its own `CMakeLists.txt` (including `engine/backends/hip/CMakeLists.txt`).
+- **Per-model folders from day one:** Place model-specific backend files under `engine/backends/<name>/models/<arch>/` (across HIP, CUDA, and Metal), never flat in the backend root. This keeps every directory well below the 60-file gate and lets `engine/layers.toml` enforce cross-model isolation.
+- **Split backend headers and default stubs:** Keep lightweight value types, counters, and optional capability facets in `engine/core/backend_{types,stats,facets}.h` (`StashableBackend` and `SpeculativeBackend`, queried via `as_stashable()` and `as_speculative()`), and provide default no-op implementations on `Backend` rather than copy-pasted empty overrides.
 
 ## Code gates
 

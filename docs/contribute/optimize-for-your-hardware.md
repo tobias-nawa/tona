@@ -19,8 +19,8 @@ hw_report -> which GPU/ISA, how much RAM and VRAM?
 ```
 
 Path A is a change inside an existing backend; AGENTS.md rule 1 decides what lands.
-A new backend is a directory `engine/backends/<b>/` with `register.cpp` (one `register_backend()`), `profiles/`,
-`models/<arch>/`, its own CMake module file and AGENTS.md.
+A new backend is a directory `engine/backends/<b>/` with `register.cpp` (one `register_backend()`), `models/<arch>/`,
+`CMakeLists.txt`, and `AGENTS.md` (MoE expert profiles live in `toolchain/profiles/`).
 
 ### Where the agent asks the human (and only there)
 

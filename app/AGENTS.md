@@ -19,6 +19,25 @@ python3 tools/gates/go.py vet                                         # cross-OS
 just test-ui                                                          # Playwright browser suite (app/uitest/)
 ```
 
+## Architecture
+
+- **HTTP transport and routing (`app/internal/httpx/`, `app/internal/server/router.go`):** Shared JSON, SSE, and header
+  helpers live in `app/internal/httpx/`. Register every endpoint through a domain `RouteModule` on `RouteRegistrar` with
+  declarative `RouteOpts` (`Streaming: true` attaches `streamGuard` so live restore waits for active streams; never
+  hardcode URL switches).
+- **Lifecycle and adapters (`app/cmd/tona-app/`):** Workspace stores and background workers open and close in reverse
+  LIFO order through `ComponentRegistry` (`lifecycle.go`), with cross-package wiring in `adapters.go`.
+- **Storage, sync, and paths:** Open every SQLite database through `migrate.OpenSQLite` inside `app/internal/migrate/`
+  (`sqlite_open.py`). Cross-device sync state lives in `sync.db` via `app/internal/syncstore/` (`SyncDomain` and
+  `SyncCoordinator`), decoupled from `todos.db`. Shared data and config path helpers live in `app/internal/paths/` for
+  both `tona-app` and `tona-agent`. Persisted JSON configs (`settings.json`, `backup-config.json`,
+  `backup-remote-secrets.json`, `notify-policy.json`) write `"version": 1` and validate version bounds on load.
+- **Package layers (`app/internal/layers_test.go`):** Classify every new package under `app/internal/` in
+  `packageLayers` (Foundation -> Domain stores -> Agent -> Server; downward imports only).
+- **WebUI modules (`app/web/js/`):** Route cross-panel navigation and domain refresh events through `router.js` and
+  group HTTP calls in `api.js` (`api-http.js` plus domain helpers). `app/web/i18n_audit_test.go` auto-discovers every
+  `app/web/js/*.js` file to verify locale key parity.
+
 ## Security and UI invariants
 
 - **Strict CSP (`app/web/`):** Zero inline `<script>`, zero inline `style="..."`, zero `innerHTML`/`outerHTML`/
@@ -29,7 +48,8 @@ just test-ui                                                          # Playwrig
 - **Sandboxed parsing (`app/parse/`):** Untrusted PDF, Office, and archive parsing runs isolated inside `tona-parse`
   with OS sandboxing (`app/parse/internal/sandbox/`), size/ratio caps, and read-only access to user originals. Never
   interpolate untrusted filenames or text into shells, AppleScript, or PowerShell.
-- **Tool schemas & prompts (`app/internal/agent/`):** Keep schemas flat, typed, and free of host-internal approval prose;
-  verify changes symmetrically with `bench/agent/app_tools_eval.py`.
+- **Tool registry & schemas (`app/internal/agent/`):** Register tools declaratively in `ToolRegistry` (`ToolHandler`,
+  reporting `Result.ChangedDomains`). Keep schemas flat, typed, and free of host-internal approval prose; verify changes
+  symmetrically with `bench/agent/app_tools_eval.py`.
 - **Visual verification:** Any visual change to `app/web/` requires inspecting desktop (`1280x800`), split/canvas,
   compact (`900x720`), and phone (`400x820`) screenshots and updating `docs/images/tona-app-chat.png` when UI changes.
