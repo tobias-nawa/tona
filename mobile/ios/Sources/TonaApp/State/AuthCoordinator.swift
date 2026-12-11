@@ -1,0 +1,205 @@
+// Copyright the Tona contributors.
+// SPDX-License-Identifier: MIT
+
+import Combine
+import Foundation
+import TonaCore
+#if canImport(UIKit)
+import UIKit
+#endif
+
+public struct PairingOutcome {
+    public let client: TonaHTTPClient
+    public let session: PairedSession
+
+    public init(client: TonaHTTPClient, session: PairedSession) {
+        self.client = client
+        self.session = session
+    }
+}
+
+@MainActor
+public final class AuthCoordinator: ObservableObject {
+    @Published public var showOnboarding: Bool
+    @Published public var isDemoMode: Bool
+    @Published public var pairingError: String?
+    @Published public var isPairing: Bool = false
+    @Published public var pendingPairingRequest: PendingPairingRequest?
+
+    public private(set) var client: TonaClientProtocol
+    public let lockManager: BiometricLockManager
+    public let bonjour: BonjourBrowser
+
+    private let sessionStore: SessionStoreProtocol
+    private var deferredDeepLinkURL: URL?
+    private var cancellables: Set<AnyCancellable> = []
+
+    public init(
+        sessionStore: SessionStoreProtocol,
+        initialClient: TonaClientProtocol,
+        showOnboarding: Bool,
+        isDemoMode: Bool,
+        lockManager: BiometricLockManager? = nil,
+        bonjour: BonjourBrowser? = nil
+    ) {
+        let resolvedLock = lockManager ?? BiometricLockManager()
+        let resolvedBonjour = bonjour ?? BonjourBrowser()
+        self.sessionStore = sessionStore
+        self.client = initialClient
+        self.showOnboarding = showOnboarding
+        self.isDemoMode = isDemoMode
+        self.lockManager = resolvedLock
+        self.bonjour = resolvedBonjour
+
+        resolvedBonjour.objectWillChange
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+        resolvedLock.objectWillChange
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+    }
+
+    public var serverEndpoint: ServerEndpoint { client.serverEndpoint }
+
+    public var hasPersistentDeviceToken: Bool {
+        guard let http = client as? TonaHTTPClient else { return false }
+        return !(http.currentSession.deviceToken ?? "").isEmpty
+    }
+
+    public func replaceClient(with newClient: TonaClientProtocol, isDemo: Bool) {
+        client = newClient
+        isDemoMode = isDemo
+    }
+
+    public func applyColdLaunchLockIfNeeded(requireBiometrics: Bool, isUITesting: Bool) {
+        if AppLockPolicy.shouldLockOnColdLaunch(
+            hasExistingSession: !showOnboarding && !isDemoMode,
+            requireBiometrics: requireBiometrics,
+            isUITesting: isUITesting
+        ) {
+            lockManager.lockIfRequired(enabled: true)
+        }
+    }
+
+    public func verifySessionIfNeeded(isHostReachable: Bool) async -> Bool {
+        guard !isDemoMode && isHostReachable else { return true }
+        if let ok = try? await client.verifySession(), !ok {
+            showOnboarding = true
+            return false
+        }
+        return true
+    }
+
+    /// Stages incoming `tona://` deep links for explicit user confirmation instead of auto-pairing.
+    public func handleIncomingPairingURL(
+        _ url: URL,
+        lockedNotice: String,
+        showToast: @MainActor (String) -> Void
+    ) {
+        if lockManager.isLocked {
+            deferredDeepLinkURL = url
+            showToast(lockedNotice)
+            return
+        }
+        let existing = sessionStore.load()
+        do {
+            let staged = try PairingPolicy.stageDeepLink(
+                url.absoluteString,
+                isLocked: lockManager.isLocked,
+                existingSession: existing
+            )
+            pendingPairingRequest = staged
+        } catch {
+            pairingError = error.localizedDescription
+            showToast(error.localizedDescription)
+        }
+    }
+
+    public func consumePendingPairingRequest() -> PendingPairingRequest? {
+        guard let request = pendingPairingRequest else { return nil }
+        pendingPairingRequest = nil
+        return request
+    }
+
+    public func cancelPendingPairing() {
+        pendingPairingRequest = nil
+    }
+
+    public func biometricUnlockLabel(translate: @MainActor (String) -> String) -> String {
+        switch lockManager.biometryDisplayType() {
+        case .faceID: return translate("lock.unlock")
+        case .touchID: return translate("lock.unlockTouchId")
+        case .passcode: return translate("lock.unlockPasscode")
+        }
+    }
+
+    public func unlockBiometrics(
+        reason: String,
+        lockedNotice: String,
+        showToast: @MainActor (String) -> Void
+    ) async -> Bool {
+        let unlocked = await lockManager.unlock(reason: reason)
+        guard unlocked else { return false }
+        if let deferred = deferredDeepLinkURL {
+            deferredDeepLinkURL = nil
+            handleIncomingPairingURL(deferred, lockedNotice: lockedNotice, showToast: showToast)
+        }
+        return true
+    }
+
+    public func pair(
+        rawURL: String,
+        serverName: String? = nil,
+        offlineStore: OfflineWorkspaceStore
+    ) async -> PairingOutcome? {
+        isPairing = true
+        pairingError = nil
+        defer { isPairing = false }
+
+        let wasDemoMode = isDemoMode
+        let previousBaseURL = (client as? TonaHTTPClient)?.currentSession.baseURL ?? sessionStore.load()?.baseURL
+
+        do {
+            #if canImport(UIKit)
+            let deviceName = UIDevice.current.name
+            #else
+            let deviceName = "Tona iOS"
+            #endif
+            let session = try await PairingPolicy.pairVerified(
+                rawURL: rawURL,
+                serverName: serverName,
+                deviceName: deviceName,
+                sessionStore: sessionStore
+            )
+            if PairingPolicy.shouldResetOfflineStore(
+                wasDemoMode: wasDemoMode,
+                previousBaseURL: previousBaseURL,
+                newBaseURL: session.baseURL
+            ) {
+                try? await offlineStore.reset()
+            }
+            let httpClient = TonaHTTPClient(pairedSession: session, sessionStore: sessionStore)
+            return PairingOutcome(client: httpClient, session: session)
+        } catch {
+            pairingError = error.localizedDescription
+            return nil
+        }
+    }
+
+    public func signOut(
+        revokeAll: Bool,
+        isHostReachable: Bool,
+        offlineStore: OfflineWorkspaceStore
+    ) async -> OfflineDemoClient {
+        if !isDemoMode && isHostReachable {
+            if revokeAll {
+                _ = try? await client.revokeAllSessions()
+            } else {
+                try? await client.signOut()
+            }
+        }
+        try? sessionStore.clear()
+        try? await offlineStore.reset()
+        return OfflineDemoClient()
+    }
+}
