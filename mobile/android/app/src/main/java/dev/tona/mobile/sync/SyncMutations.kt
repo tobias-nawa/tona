@@ -107,24 +107,35 @@ internal object SyncMutations {
     fun patchTodo(cur: WorkspaceSnapshot, item: TodoItem, now: Long): Pair<WorkspaceSnapshot, TodoItem> {
         val existing = cur.todos.firstOrNull { it.id == item.id }
         val normalizedBucket = SyncMerge.normalizeDueBucket(item.bucket)
+        val existingNormalizedBucket = existing?.let { SyncMerge.normalizeDueBucket(it.bucket) }
         val clocks = (existing?.fieldClocks ?: item.fieldClocks).toMutableMap()
-        if (existing == null || existing.title != item.title) clocks["title"] = now
-        if (existing == null || existing.done != item.done) clocks["done"] = now
-        if (existing == null || existing.due != item.due || existing.bucket != normalizedBucket) clocks["due_date"] = now
-        if (existing == null || existing.listName != item.listName) clocks["list_name"] = now
-        if (existing == null || existing.steps.map { it.text to it.done } != item.steps.map { it.text to it.done }) {
-            clocks["subtasks"] = now
-        }
-        val cached = CachedTodo.fromTodoItem(item.copy(bucket = normalizedBucket)).copy(
+        val titleChanged = existing == null || existing.title != item.title
+        val doneChanged = existing == null || existing.done != item.done
+        val resolvedDue = if (normalizedBucket == "none") "" else item.due
+        val dueChanged = existing == null || existing.due != resolvedDue || existingNormalizedBucket != normalizedBucket
+        val listChanged = existing == null || existing.listName != item.listName
+        val stepsChanged = existing == null || existing.steps.map { it.text to it.done } != item.steps.map { it.text to it.done }
+        if (titleChanged) clocks["title"] = now
+        if (doneChanged) clocks["done"] = now
+        if (dueChanged) clocks["due_date"] = now
+        if (listChanged) clocks["list_name"] = now
+        if (stepsChanged) clocks["subtasks"] = now
+        val effectiveBucket = if (existing == null || dueChanged) normalizedBucket else existing.bucket
+        val cached = CachedTodo.fromTodoItem(item.copy(bucket = effectiveBucket, due = resolvedDue)).copy(
             sortKey = existing?.sortKey ?: item.sortKey,
             fieldClocks = clocks,
         )
+        val payload = SyncMerge.todoPatchPayload(existing, cached)
+        if (existing != null && payload.isEmpty()) {
+            val isPending = cur.outbox.any { it.entityId == existing.id && it.kind.startsWith("todo.") }
+            return cur to existing.toTodoItem(pendingSync = isPending)
+        }
         val op = SyncOperation(
             opId = UuidV7.generate(now),
             kind = SyncOpKind.TODO_PATCH,
             entityId = item.id,
             timestampMs = now,
-            payload = SyncMerge.todoPayload(cached),
+            payload = payload,
         )
         val next = cur.copy(
             todos = cur.todos.map { if (it.id == item.id) cached else it },
@@ -246,9 +257,50 @@ internal object SyncMutations {
             notes = updatedNotes,
             outbox = cur.outbox.filterNot { it.opId in settledIds },
             quarantinedOps = quarantined,
-            syncCursor = maxOf(cur.syncCursor, resp.serverCursor),
         )
         return PushBatchOutcome(next, settledIds, conflicts, notices)
+    }
+
+    fun quarantineOp(
+        cur: WorkspaceSnapshot,
+        op: SyncOperation,
+        reason: String,
+        now: Long,
+    ): Pair<WorkspaceSnapshot, String> {
+        val cleanReason = reason.ifBlank { "rejected" }
+        val entry = QuarantinedSyncOp(
+            opId = op.opId,
+            kind = op.kind,
+            entityId = op.entityId,
+            error = cleanReason,
+            quarantinedAtMs = now,
+        )
+        val next = cur.copy(
+            outbox = cur.outbox.filterNot { it.opId == op.opId },
+            quarantinedOps = (cur.quarantinedOps + entry).takeLast(MAX_QUARANTINED_OPS),
+        )
+        return next to "${op.kind} (${op.entityId}): $cleanReason"
+    }
+
+    fun quarantineUpload(
+        cur: WorkspaceSnapshot,
+        upload: PendingUpload,
+        reason: String,
+        now: Long,
+    ): Pair<WorkspaceSnapshot, String> {
+        val cleanReason = reason.ifBlank { "rejected" }
+        val entry = QuarantinedSyncOp(
+            opId = upload.id,
+            kind = UPLOAD_KIND,
+            entityId = upload.filename,
+            error = cleanReason,
+            quarantinedAtMs = now,
+        )
+        val next = cur.copy(
+            pendingUploads = cur.pendingUploads.filterNot { it.id == upload.id },
+            quarantinedOps = (cur.quarantinedOps + entry).takeLast(MAX_QUARANTINED_OPS),
+        )
+        return next to "$UPLOAD_KIND (${upload.filename}): $cleanReason"
     }
 
     fun applyDelta(cur: WorkspaceSnapshot, delta: SyncDeltaResponse): WorkspaceSnapshot {
@@ -277,6 +329,7 @@ internal object SyncMutations {
     }
 
     private const val STATUS_REJECTED = "rejected"
+    private const val UPLOAD_KIND = "document.upload"
     private val ACCEPTED_STATUSES = setOf("applied", "duplicate", "ok")
     private val SETTLED_STATUSES = setOf("applied", "duplicate", "ok", "conflict_copy", STATUS_REJECTED)
     private const val MAX_QUARANTINED_OPS = 50

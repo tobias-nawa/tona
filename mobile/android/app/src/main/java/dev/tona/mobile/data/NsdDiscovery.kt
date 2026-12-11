@@ -10,6 +10,9 @@ import android.os.Build
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetAddress
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 
@@ -158,7 +161,7 @@ object NsdDiscovery {
                 }
 
                 override fun onServiceUpdated(info: NsdServiceInfo) {
-                    val host = info.hostAddresses.firstOrNull()?.hostAddress ?: return
+                    val host = selectBestHost(info.hostAddresses) ?: return
                     val port = info.port.takeIf { it > 0 } ?: 8667
                     onResolved(
                         DiscoveredServer(
@@ -192,7 +195,7 @@ object NsdDiscovery {
                 override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) = Unit
 
                 override fun onServiceResolved(info: NsdServiceInfo) {
-                    val host = info.host?.hostAddress ?: return
+                    val host = selectBestHost(listOfNotNull(info.host)) ?: return
                     val port = info.port.takeIf { it > 0 } ?: 8667
                     onResolved(
                         DiscoveredServer(
@@ -206,4 +209,15 @@ object NsdDiscovery {
             },
         )
     }
+
+    internal fun selectBestHost(addresses: List<InetAddress>): String? {
+        val chosen = addresses.firstOrNull { it is Inet4Address && !it.hostAddress.isNullOrBlank() }
+            ?: addresses.firstOrNull { it is Inet6Address && !it.isLinkLocalAddress && !it.hostAddress.isNullOrBlank() }
+            ?: addresses.firstOrNull { !it.hostAddress.isNullOrBlank() }
+            ?: return null
+        return stripScopeZone(chosen.hostAddress.orEmpty()).ifBlank { null }
+    }
+
+    internal fun stripScopeZone(rawHost: String): String =
+        rawHost.trim().trim('[', ']').substringBefore('%')
 }

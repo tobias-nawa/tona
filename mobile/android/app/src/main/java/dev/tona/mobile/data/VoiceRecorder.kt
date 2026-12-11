@@ -30,6 +30,9 @@ class VoiceRecorder(
         onMaxDurationReached: () -> Unit = {},
     ): Boolean = synchronized(lifecycleLock) {
         if (activeStopFlag?.get() == false) return true
+        if (audioRecord != null) {
+            stopCaptureLocked(joinTimeoutMs = 300L)
+        }
         val minBuf = AudioRecord.getMinBufferSize(
             SAMPLE_RATE,
             AudioFormat.CHANNEL_IN_MONO,

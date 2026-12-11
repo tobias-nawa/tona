@@ -58,8 +58,14 @@ data class DiscoveredServer(
     val port: Int,
     val transport: String = "LAN",
 ) {
-    val baseUrl: String get() = "http://$host:$port"
-    val hostLabel: String get() = "$host:$port"
+    private val formattedHost: String
+        get() {
+            val clean = host.trim().trim('[', ']').substringBefore('%')
+            return if (':' in clean) "[$clean]" else clean
+        }
+
+    val baseUrl: String get() = "http://$formattedHost:$port"
+    val hostLabel: String get() = "$formattedHost:$port"
 }
 
 @Immutable

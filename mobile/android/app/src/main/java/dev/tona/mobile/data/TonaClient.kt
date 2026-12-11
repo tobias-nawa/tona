@@ -356,6 +356,14 @@ class TonaClient(
         return PairingAuthResult(cookieHeader = cookieHeader, deviceToken = deviceToken, deviceId = deviceId)
     }
 
+    private sealed interface ReauthOutcome {
+        data object Refreshed : ReauthOutcome
+
+        data object Revoked : ReauthOutcome
+
+        data class TransientFailure(val code: Int, val message: String) : ReauthOutcome
+    }
+
     private fun executeWithAutoReauth(
         httpClient: OkHttpClient = client,
         buildRequest: () -> Request,
@@ -367,20 +375,20 @@ class TonaClient(
             return first
         }
         first.close()
-        val refreshed = attemptSilentDeviceReauth(attemptedCookie, attemptedToken)
-        if (!refreshed) {
-            throw TonaApiException(401, "Device access was revoked. Pair this device again.")
+        return when (val outcome = attemptSilentDeviceReauth(attemptedCookie, attemptedToken)) {
+            ReauthOutcome.Refreshed -> httpClient.newCall(buildRequest()).execute()
+            ReauthOutcome.Revoked -> throw TonaApiException(401, "Device access was revoked. Pair this device again.")
+            is ReauthOutcome.TransientFailure -> throw TonaApiException(outcome.code, outcome.message)
         }
-        return httpClient.newCall(buildRequest()).execute()
     }
 
     private fun attemptSilentDeviceReauth(
         attemptedCookie: String,
         attemptedToken: String?,
-    ): Boolean = synchronized(reauthLock) {
-        val tok = deviceToken?.takeIf { it.isNotBlank() } ?: return false
+    ): ReauthOutcome = synchronized(reauthLock) {
+        val tok = deviceToken?.takeIf { it.isNotBlank() } ?: return ReauthOutcome.Revoked
         if (cookieHeader != attemptedCookie || tok != attemptedToken) {
-            return true
+            return ReauthOutcome.Refreshed
         }
         val payload = buildJsonObject {
             put("token", tok)
@@ -400,15 +408,18 @@ class TonaClient(
                 if (rotatedToken != null) deviceToken = rotatedToken
                 if (returnedId != null) deviceId = returnedId
                 onSessionRefreshed?.invoke(PairingAuthResult(cookieHeader, deviceToken, deviceId))
-                true
+                ReauthOutcome.Refreshed
+            } else if (resp.code == 401 || resp.code == 403) {
+                cookieHeader = ""
+                deviceToken = null
+                deviceId = null
+                onAuthRevoked?.invoke()
+                ReauthOutcome.Revoked
             } else {
-                if (resp.code == 401 || resp.code == 403) {
-                    cookieHeader = ""
-                    deviceToken = null
-                    deviceId = null
-                    onAuthRevoked?.invoke()
-                }
-                false
+                val obj = TonaJsonMappers.parseObject(resp.body?.string().orEmpty())
+                val msg = obj["message"]?.jsonPrimitive?.contentOrNull
+                    ?: "Server returned HTTP ${resp.code} during session refresh."
+                ReauthOutcome.TransientFailure(resp.code, msg)
             }
         }
     }

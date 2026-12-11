@@ -31,7 +31,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = 1
-        versionName = System.getenv("TONA_ANDROID_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "0.9.0"
+        versionName = System.getenv("TONA_ANDROID_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
