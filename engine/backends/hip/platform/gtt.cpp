@@ -27,11 +27,10 @@
 
 #include "base/env.h"
 
-#if __cplusplus >= 202302L
-static inline bool has_sub(std::string_view s, std::string_view sub) { return s.contains(sub); }
-#else
-static inline bool has_sub(std::string_view s, std::string_view sub) { return s.find(sub) != std::string_view::npos; }
-#endif
+static inline bool has_sub(std::string_view s, std::string_view sub) {
+    // NOLINTNEXTLINE(readability-container-contains): HIP compiles as C++20 on WIN32
+    return s.find(sub) != std::string_view::npos;
+}
 
 namespace tona::gpu {
 

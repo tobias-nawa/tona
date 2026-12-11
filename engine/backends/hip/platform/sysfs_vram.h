@@ -57,7 +57,8 @@ inline std::optional<std::filesystem::path> find_drm_card_by_pci(
     std::vector<std::filesystem::path> cards;
     for (const auto& entry : std::filesystem::directory_iterator(drm_root, ec)) {
         const std::string name = entry.path().filename().string();
-        if (name.starts_with("card") && !name.contains('-')) cards.push_back(entry.path());
+        // NOLINTNEXTLINE(readability-container-contains): HIP compiles as C++20 on WIN32
+        if (name.starts_with("card") && name.find('-') == std::string::npos) cards.push_back(entry.path());
     }
     std::sort(cards.begin(), cards.end());
     for (const auto& card : cards) {

@@ -55,7 +55,9 @@ void test_build_targets(const tona::test::TempDir& dir) {
     EXPECT(has_gfx_target(nodes.string(), {"gfx1200"}, why));
     EXPECT(has_gfx_target(nodes.string(), {"gfx1201", "gfx1200"}, why));
     EXPECT(!has_gfx_target(nodes.string(), {"gfx1201"}, why));
-    EXPECT(why.contains("gfx1036") && why.contains("gfx1200") && why.contains("built for gfx1201"));
+    // NOLINTNEXTLINE(readability-container-contains): keep HIP backend C++20-clean for WIN32
+    EXPECT(why.find("gfx1036") != std::string::npos && why.find("gfx1200") != std::string::npos &&
+           why.find("built for gfx1201") != std::string::npos);
     EXPECT(!has_gfx_target((dir.path() / "missing").string(), {"gfx1200"}, why));
     EXPECT(why == "no GPU in the KFD topology");
 }
