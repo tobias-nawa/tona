@@ -6,6 +6,8 @@ package sync
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -207,4 +209,211 @@ func truncateClean(s string, maxRunes int) string {
 		r = r[:maxRunes]
 	}
 	return strings.TrimRight(string(r), " .")
+}
+
+// Canonical client API compatibility status values shared with iOS and Android.
+const (
+	CompatCompatible           = "compatible"
+	CompatDegraded             = "degraded"
+	CompatServerUpdateRequired = "server_update_required"
+	CompatAppUpdateRequired    = "app_update_required"
+)
+
+// Default client API compatibility bounds shared with mobile clients.
+const (
+	DefaultClientAPIVersion    = 1
+	DefaultMinServerAPIVersion = 1
+)
+
+// ServerCompatibilityInfo is the version and capability subset of GET /api/devices/info.
+type ServerCompatibilityInfo struct {
+	APIVersion    int      `json:"api_version"`
+	MinClientAPI  int      `json:"min_client_api"`
+	Capabilities  []string `json:"capabilities"`
+	ServerVersion string   `json:"version,omitempty"`
+}
+
+// CompatibilityResult is the deterministic outcome of EvaluateCompatibility.
+type CompatibilityResult struct {
+	Status              string
+	MissingCapabilities []string
+	MinClientAPI        int
+	ServerAPI           int
+	ServerVersion       string
+}
+
+// EvaluateCompatibility evaluates client/server API compatibility using the exact rule order shared by iOS and Android.
+func EvaluateCompatibility(
+	server ServerCompatibilityInfo,
+	clientVersion, minServerVersion int,
+	expectedCapabilities []string,
+) CompatibilityResult {
+	if server.MinClientAPI > clientVersion {
+		return CompatibilityResult{
+			Status:        CompatAppUpdateRequired,
+			MinClientAPI:  server.MinClientAPI,
+			ServerVersion: server.ServerVersion,
+		}
+	}
+	if server.APIVersion < minServerVersion {
+		return CompatibilityResult{
+			Status:        CompatServerUpdateRequired,
+			ServerAPI:     server.APIVersion,
+			ServerVersion: server.ServerVersion,
+		}
+	}
+	have := make(map[string]struct{}, len(server.Capabilities))
+	for _, capName := range server.Capabilities {
+		if trimmed := strings.TrimSpace(capName); trimmed != "" {
+			have[trimmed] = struct{}{}
+		}
+	}
+	var missing []string
+	for _, capName := range expectedCapabilities {
+		if _, ok := have[capName]; !ok {
+			missing = append(missing, capName)
+		}
+	}
+	slices.Sort(missing)
+	if len(missing) > 0 {
+		return CompatibilityResult{
+			Status:              CompatDegraded,
+			MissingCapabilities: missing,
+			ServerVersion:       server.ServerVersion,
+		}
+	}
+	return CompatibilityResult{Status: CompatCompatible, ServerVersion: server.ServerVersion}
+}
+
+// TodoSubtask represents one checklist item in cross-platform todo merge state.
+type TodoSubtask struct {
+	Text string `json:"text"`
+	Done bool   `json:"done"`
+}
+
+// TodoMergeState holds the canonical syncable todo fields shared by Go, iOS, and Android.
+type TodoMergeState struct {
+	ID          string            `json:"id"`
+	Title       string            `json:"title"`
+	Done        bool              `json:"done"`
+	DueDate     string            `json:"due_date,omitempty"`
+	DueBucket   string            `json:"due_bucket,omitempty"`
+	DueLabel    string            `json:"due_label,omitempty"`
+	ListName    string            `json:"list_name,omitempty"`
+	SortKey     string            `json:"sort_key,omitempty"`
+	Subtasks    []TodoSubtask     `json:"subtasks,omitempty"`
+	DeletedAt   string            `json:"deleted_at,omitempty"`
+	SyncRev     int64             `json:"sync_rev,omitempty"`
+	FieldClocks map[string]string `json:"field_clocks,omitempty"`
+}
+
+// CompareSortKeys compares fractional sort keys with empty keys sorted last.
+func CompareSortKeys(a, b string) int {
+	switch {
+	case a == "" && b == "":
+		return 0
+	case a == "":
+		return 1
+	case b == "":
+		return -1
+	default:
+		return strings.Compare(a, b)
+	}
+}
+
+// SortTodoStates orders todos by non-empty sort_key ascending (empty last) and id ascending as tie-breaker.
+func SortTodoStates(items []TodoMergeState) {
+	slices.SortFunc(items, func(a, b TodoMergeState) int {
+		if c := CompareSortKeys(a.SortKey, b.SortKey); c != 0 {
+			return c
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+}
+
+func cleanFieldClocks(in map[string]string) map[string]string {
+	out := make(map[string]string, len(in))
+	maps.Copy(out, in)
+	delete(out, "due_bucket")
+	delete(out, "due_label")
+	return out
+}
+
+type todoMergeCtx struct {
+	localClocks     map[string]string
+	remoteClocks    map[string]string
+	mergedClocks    map[string]string
+	localRev        int64
+	remoteRev       int64
+	hasPendingLocal bool
+}
+
+func (c *todoMergeCtx) remoteWins(field string) bool {
+	lts := strings.TrimSpace(c.localClocks[field])
+	rts := strings.TrimSpace(c.remoteClocks[field])
+	if rts != "" && lts != "" {
+		cmp := CompareTS(rts, lts)
+		win := cmp >= 0
+		if c.hasPendingLocal {
+			win = cmp > 0
+		}
+		if win {
+			c.mergedClocks[field] = rts
+		} else {
+			c.mergedClocks[field] = lts
+		}
+		return win
+	}
+	if rts != "" {
+		c.mergedClocks[field] = rts
+		return true
+	}
+	if lts != "" {
+		c.mergedClocks[field] = lts
+	}
+	return !c.hasPendingLocal && c.remoteRev >= c.localRev
+}
+
+// MergeTodo merges local and remote todo states per field using chronological LWW clocks.
+func MergeTodo(local, remote TodoMergeState, hasPendingLocal bool) TodoMergeState {
+	localClocks := cleanFieldClocks(local.FieldClocks)
+	remoteClocks := cleanFieldClocks(remote.FieldClocks)
+	ctx := &todoMergeCtx{
+		localClocks:     localClocks,
+		remoteClocks:    remoteClocks,
+		mergedClocks:    cleanFieldClocks(localClocks),
+		localRev:        local.SyncRev,
+		remoteRev:       remote.SyncRev,
+		hasPendingLocal: hasPendingLocal,
+	}
+
+	merged := local
+	if ctx.remoteWins("title") {
+		merged.Title = remote.Title
+	}
+	if ctx.remoteWins("done") {
+		merged.Done = remote.Done
+	}
+	if ctx.remoteWins("due_date") {
+		merged.DueDate = remote.DueDate
+		merged.DueBucket = remote.DueBucket
+		merged.DueLabel = remote.DueLabel
+	}
+	if ctx.remoteWins("list_name") {
+		merged.ListName = remote.ListName
+	}
+	if ctx.remoteWins("sort_key") {
+		merged.SortKey = remote.SortKey
+	}
+	if ctx.remoteWins("subtasks") {
+		merged.Subtasks = slices.Clone(remote.Subtasks)
+	}
+	if ctx.remoteWins("deleted_at") {
+		merged.DeletedAt = remote.DeletedAt
+	}
+	if remote.SyncRev > merged.SyncRev {
+		merged.SyncRev = remote.SyncRev
+	}
+	merged.FieldClocks = ctx.mergedClocks
+	return merged
 }

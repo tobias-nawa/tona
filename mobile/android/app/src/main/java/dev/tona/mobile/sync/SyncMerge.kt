@@ -3,18 +3,79 @@
 
 package dev.tona.mobile.sync
 
+import java.time.Instant
+import java.time.OffsetDateTime
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 internal object SyncMerge {
+    private data class ParsedTS(val instant: Instant, val suffix: String)
+
+    /**
+     * Compares two RFC3339Nano or HLC (`<RFC3339Nano>-<suffix>`) timestamps chronologically.
+     * Returns -1 if `a < b`, 0 if `a == b`, +1 if `a > b`. Empty timestamps sort before non-empty ones.
+     */
+    fun compareTS(a: String, b: String): Int {
+        val sa = a.trim()
+        val sb = b.trim()
+        if (sa == sb) return 0
+        if (sa.isEmpty()) return -1
+        if (sb.isEmpty()) return 1
+        val pa = parseTS(sa)
+        val pb = parseTS(sb)
+        if (pa != null && pb != null) {
+            val instantCmp = pa.instant.compareTo(pb.instant)
+            if (instantCmp != 0) return if (instantCmp < 0) -1 else 1
+            val suffixCmp = pa.suffix.compareTo(pb.suffix)
+            return when {
+                suffixCmp < 0 -> -1
+                suffixCmp > 0 -> 1
+                else -> 0
+            }
+        }
+        val lexCmp = sa.compareTo(sb)
+        return when {
+            lexCmp < 0 -> -1
+            lexCmp > 0 -> 1
+            else -> 0
+        }
+    }
+
+    private fun parseTS(raw: String): ParsedTS? {
+        runCatching { OffsetDateTime.parse(raw).toInstant() }.getOrNull()?.let {
+            return ParsedTS(it, "")
+        }
+        val zIdx = raw.indexOf('Z')
+        if (zIdx > 0 && zIdx + 1 < raw.length && raw[zIdx + 1] == '-') {
+            val iso = raw.substring(0, zIdx + 1)
+            val suffix = raw.substring(zIdx + 2)
+            runCatching { OffsetDateTime.parse(iso).toInstant() }.getOrNull()?.let {
+                return ParsedTS(it, suffix)
+            }
+        }
+        return null
+    }
+
+    fun compareSortKeys(a: String, b: String): Int = when {
+        a.isEmpty() && b.isEmpty() -> 0
+        a.isEmpty() -> 1
+        b.isEmpty() -> -1
+        else -> a.compareTo(b)
+    }
+
+    fun sortTodos(items: List<CachedTodo>): List<CachedTodo> = items.sortedWith { lhs, rhs ->
+        val keyCmp = compareSortKeys(lhs.sortKey, rhs.sortKey)
+        if (keyCmp != 0) keyCmp else lhs.id.compareTo(rhs.id)
+    }
+
     fun mergeTodos(
         local: List<CachedTodo>,
         remote: List<CachedTodo>,
         pendingTodoIds: Set<String> = emptySet(),
     ): List<CachedTodo> {
-        if (remote.isEmpty()) return local
+        if (remote.isEmpty()) return sortTodos(local)
         val byId = local.associateBy { it.id }.toMutableMap()
         for (incoming in remote) {
             val current = byId[incoming.id]
@@ -24,7 +85,7 @@ internal object SyncMerge {
                 mergeTodoFields(current, incoming, hasPendingLocal = incoming.id in pendingTodoIds)
             }
         }
-        return byId.values.sortedBy { it.sortKey }
+        return sortTodos(byId.values.toList())
     }
 
     fun mergeTodoFields(
@@ -32,13 +93,15 @@ internal object SyncMerge {
         remote: CachedTodo,
         hasPendingLocal: Boolean = false,
     ): CachedTodo {
-        val mergedClocks = local.fieldClocks.toMutableMap()
+        val localClocks = cleanClocks(local.fieldClocks)
+        val remoteClocks = cleanClocks(remote.fieldClocks)
+        val mergedClocks = localClocks.toMutableMap()
         fun remoteWins(field: String): Boolean {
-            val rClock = remote.fieldClocks[field]
-            val lClock = local.fieldClocks[field]
+            val rClock = remoteClocks[field]
+            val lClock = localClocks[field]
             if (rClock != null && lClock != null) {
                 val win = if (hasPendingLocal) rClock > lClock else rClock >= lClock
-                mergedClocks[field] = maxOf(lClock, rClock)
+                mergedClocks[field] = if (win) rClock else lClock
                 return win
             }
             if (rClock != null) {
@@ -70,6 +133,9 @@ internal object SyncMerge {
             steps = if (remoteWins("subtasks")) remote.steps else local.steps,
         )
     }
+
+    private fun cleanClocks(clocks: Map<String, Long>): Map<String, Long> =
+        clocks.filterKeys { it != "due_bucket" && it != "due_label" }
 
     fun mergeNotes(
         local: List<CachedNote>,
@@ -169,7 +235,7 @@ internal object SyncMerge {
         prevId: String?,
         nextId: String?,
     ): String {
-        val ordered = active.filterNot { it.id == targetId }.sortedBy { it.sortKey }
+        val ordered = sortTodos(active.filterNot { it.id == targetId })
         val keys = FractionalIndex.initial(ordered.size)
         val rebalanced = ordered.mapIndexed { idx, item -> item.copy(sortKey = keys[idx]) }
         val prevKey = prevId?.let { pid -> rebalanced.firstOrNull { it.id == pid }?.sortKey }

@@ -41,13 +41,12 @@ class ApiCompatibilityTest {
     }
 
     @Test
-    fun olderServerMissingCapabilitiesDegradesGracefully() {
+    fun legacyServerRequiresUpdateAndMissingCapabilitiesDegrade() {
         val legacyInfo = ServerInfo.fromJson(TonaJsonMappers.parseObject("""{"version":"0.8.0"}"""))
         val legacyState = ApiCompatibility.evaluateServerCompatibility(legacyInfo)
-        assertTrue("Expected Degraded, got $legacyState", legacyState is CompatibilityState.Degraded)
         assertEquals(
-            setOf(ApiCompatibility.CAP_SYNC_V1, ApiCompatibility.CAP_DEVICE_TOKENS_V1),
-            (legacyState as CompatibilityState.Degraded).missingCapabilities,
+            CompatibilityState.ServerUpdateRequired(serverVersion = "0.8.0", serverApi = 0),
+            legacyState,
         )
 
         val partialInfo = ServerInfo(
@@ -254,8 +253,10 @@ class ApiCompatibilityTest {
             assertNull(pair.deviceToken)
 
             val compat = ApiCompatibility.evaluateServerCompatibility(client.fetchServerInfo())
-            assertTrue(compat is CompatibilityState.Degraded)
-            assertFalse(compat is CompatibilityState.ServerUpdateRequired)
+            assertEquals(
+                CompatibilityState.ServerUpdateRequired(serverVersion = "", serverApi = 0),
+                compat,
+            )
         } finally {
             server.stop(0)
         }

@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tona.dev/contracts/schemas/notes.schema.json",
+  "title": "NotesContract",
+  "description": "Wire schema for /api/notes/page responses and save requests.",
+  "type": "object",
+  "required": ["path", "name", "text", "rev"],
+  "properties": {
+    "path": { "type": "string", "minLength": 1 },
+    "name": { "type": "string" },
+    "text": { "type": "string" },
+    "rev": { "type": "string" },
+    "sync_rev": { "type": "integer", "minimum": 0 },
+    "scope": { "type": "string", "enum": ["shared", "local"] },
+    "virtual": { "type": "boolean" },
+    "updated_at": { "type": "string", "format": "date-time" }
+  },
+  "additionalProperties": true
+}

@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "description": "Golden base-62 fractional indexing vectors shared across Go, iOS, and Android.",
+  "alphabet": "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
+  "validity": [
+    { "key": "V", "valid": true },
+    { "key": "0V", "valid": true },
+    { "key": "azV", "valid": true },
+    { "key": "1", "valid": true },
+    { "key": "z", "valid": true },
+    { "key": "", "valid": false },
+    { "key": "0", "valid": false },
+    { "key": "a0", "valid": false },
+    { "key": "a-b", "valid": false },
+    { "key": "a b", "valid": false }
+  ],
+  "between": [
+    { "name": "empty_bounds", "prev": "", "next": "", "expected": "V" },
+    { "name": "before_mid", "prev": "", "next": "V", "expected": "F" },
+    { "name": "after_mid", "prev": "V", "next": "", "expected": "k" },
+    { "name": "gap_between_letters", "prev": "A", "next": "C", "expected": "B" },
+    { "name": "adjacent_letters", "prev": "a", "next": "b", "expected": "aV" },
+    { "name": "adjacent_with_max_tail", "prev": "az", "next": "b", "expected": "azV" },
+    { "name": "before_lowest_nonzero", "prev": "", "next": "1", "expected": "0V" },
+    { "name": "after_max_digit", "prev": "z", "next": "", "expected": "zV" },
+    { "name": "subdivide_prefixed", "prev": "a0V", "next": "a1", "expected": "a0k" }
+  ],
+  "initial_counts": [0, 1, 5, 25, 62, 80],
+  "bisections": [
+    { "name": "push_lower_bound", "prev": "01", "next": "02", "steps": 50, "move": "prev" },
+    { "name": "push_upper_bound", "prev": "a", "next": "b", "steps": 50, "move": "next" }
+  ]
+}

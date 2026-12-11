@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tona.dev/contracts/schemas/chats.schema.json",
+  "title": "ChatContract",
+  "description": "Wire schema for /api/chats/* chat metadata and message lists.",
+  "type": "object",
+  "required": ["id", "title", "created", "updated"],
+  "properties": {
+    "id": { "type": "string", "minLength": 1 },
+    "title": { "type": "string" },
+    "created": { "type": "string", "format": "date-time" },
+    "updated": { "type": "string", "format": "date-time" },
+    "messages": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/Message" }
+    }
+  },
+  "$defs": {
+    "Attachment": {
+      "type": "object",
+      "required": ["name", "kind", "mime"],
+      "properties": {
+        "name": { "type": "string" },
+        "kind": { "type": "string", "enum": ["image", "text", "spreadsheet", "document"] },
+        "mime": { "type": "string" },
+        "size": { "type": "integer", "minimum": 0 },
+        "source_id": { "type": "string" },
+        "scope": { "type": "string", "enum": ["shared", "local"] }
+      }
+    },
+    "Citation": {
+      "type": "object",
+      "required": ["kind", "id", "title"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["document", "note"] },
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "page": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "Message": {
+      "type": "object",
+      "required": ["role", "content", "time"],
+      "properties": {
+        "role": { "type": "string", "enum": ["user", "assistant", "compact"] },
+        "content": { "type": "string" },
+        "reasoning": { "type": "string" },
+        "attachments": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Attachment" }
+        },
+        "citations": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Citation" }
+        },
+        "scope": { "type": "string", "enum": ["shared", "local"] },
+        "time": { "type": "string", "format": "date-time" },
+        "stopped": { "type": "boolean" }
+      }
+    }
+  }
+}

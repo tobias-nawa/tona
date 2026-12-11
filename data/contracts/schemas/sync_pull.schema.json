@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tona.dev/contracts/schemas/sync_pull.schema.json",
+  "title": "SyncPullResponse",
+  "description": "Response payload returned by GET /api/sync?since=<cursor>&epoch=<epoch>.",
+  "type": "object",
+  "required": [
+    "cursor",
+    "server_time",
+    "todos",
+    "notes",
+    "documents",
+    "chats"
+  ],
+  "properties": {
+    "cursor": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "epoch": {
+      "type": "string"
+    },
+    "reset": {
+      "type": "boolean"
+    },
+    "server_time": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "todos": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/TodoSyncItem"
+      }
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/NoteSyncItem"
+      }
+    },
+    "documents": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/DocumentSyncItem"
+      }
+    },
+    "chats": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ChatSyncItem"
+      }
+    }
+  },
+  "$defs": {
+    "Subtask": {
+      "type": "object",
+      "required": ["text", "done"],
+      "properties": {
+        "text": { "type": "string" },
+        "done": { "type": "boolean" }
+      }
+    },
+    "TodoSyncItem": {
+      "type": "object",
+      "required": ["id", "title", "done"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "title": { "type": "string" },
+        "due_date": { "type": "string" },
+        "due_bucket": { "type": "string" },
+        "due_label": { "type": "string" },
+        "list_name": { "type": "string" },
+        "priority": { "type": "integer" },
+        "notes": { "type": "string" },
+        "done": { "type": "boolean" },
+        "subtasks": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Subtask" }
+        },
+        "source_kind": { "type": "string" },
+        "source_ref": { "type": "string" },
+        "source_label": { "type": "string" },
+        "excerpt": { "type": "string" },
+        "scope": { "type": "string", "enum": ["shared", "local"] },
+        "sort_key": { "type": "string" },
+        "field_clocks": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "deleted_at": { "type": "string" },
+        "sync_rev": { "type": "integer", "minimum": 0 },
+        "created_at": { "type": "string" },
+        "updated_at": { "type": "string" }
+      }
+    },
+    "NoteSyncItem": {
+      "type": "object",
+      "required": ["path", "rev", "updated_at", "deleted"],
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "rev": { "type": "integer", "minimum": 0 },
+        "updated_at": { "type": "string" },
+        "deleted": { "type": "boolean" }
+      }
+    },
+    "DocumentSyncItem": {
+      "type": "object",
+      "required": ["id", "title", "doc_type", "folder", "updated_at", "state"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "title": { "type": "string" },
+        "doc_type": { "type": "string" },
+        "folder": { "type": "string" },
+        "updated_at": { "type": "string" },
+        "state": { "type": "string" },
+        "deleted": { "type": "boolean" }
+      }
+    },
+    "ChatSyncItem": {
+      "type": "object",
+      "required": ["id", "title", "updated_at"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "title": { "type": "string" },
+        "updated_at": { "type": "string" },
+        "deleted": { "type": "boolean" }
+      }
+    }
+  }
+}
