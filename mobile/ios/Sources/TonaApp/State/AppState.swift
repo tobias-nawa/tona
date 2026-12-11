@@ -263,7 +263,7 @@ public final class AppState: ObservableObject {
     }
 
     public func openNote(path: String) {
-        navigation.openNote(path: path)
+        navigation.openNote(path: NotePage.stripLineFragment(path))
     }
 
     public func openChat(id: String) {

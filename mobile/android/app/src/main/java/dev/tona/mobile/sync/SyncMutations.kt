@@ -58,8 +58,12 @@ internal object SyncMutations {
         return cur.copy(
             todos = SyncMerge.mergeTodos(cur.todos, remoteTodos, pendingTodoIds),
             notes = SyncMerge.mergeNotes(cur.notes, notes.map { CachedNote.fromNoteItem(it, now) }, pendingNotePaths),
-            documents = SyncMerge.mergeById(cur.documents, documents.map { CachedDocument.fromDocumentItem(it) }, { it.id }, { it.deleted }),
-            chats = SyncMerge.mergeById(cur.chats, chats.map { CachedChat.fromChatThread(it) }, { it.id }, { it.deleted }),
+            documents = SyncMerge.mergeDocuments(
+                cur.documents,
+                documents.map { CachedDocument.fromDocumentItem(it) },
+                sparse = false,
+            ),
+            chats = SyncMerge.mergeChats(cur.chats, chats.map { CachedChat.fromChatThread(it) }),
         )
     }
 
@@ -171,9 +175,9 @@ internal object SyncMutations {
                 cached
             } else {
                 val versions = if (cached.versions.isEmpty()) {
-                    listOf(CachedNoteVersion("current", CachedNote.LABEL_CURRENT, body))
+                    listOf(CachedNoteVersion("current", CachedNote.LABEL_CURRENT, body, loaded = true))
                 } else {
-                    cached.versions.mapIndexed { idx, v -> if (idx == versionIndex) v.copy(body = body) else v }
+                    cached.versions.mapIndexed { idx, v -> if (idx == versionIndex) v.copy(body = body, loaded = true) else v }
                 }
                 cached.copy(
                     content = body,
@@ -199,7 +203,7 @@ internal object SyncMutations {
                     contentRev = resolvedContentRev,
                     updatedAt = now,
                     updatedLabel = CachedNote.LABEL_JUST_NOW,
-                    versions = listOf(CachedNoteVersion("current", CachedNote.LABEL_CURRENT, body)),
+                    versions = listOf(CachedNoteVersion("current", CachedNote.LABEL_CURRENT, body, loaded = true)),
                 ),
             ) + nextNotes
         }
@@ -356,7 +360,7 @@ internal object SyncMutations {
                 syncEpoch = delta.epoch,
                 todos = SyncMerge.mergeTodos(pendingTodos, delta.todos, pendingTodoIds),
                 notes = SyncMerge.mergeNotes(pendingNotes, delta.notes, pendingNotePaths),
-                documents = delta.documents.filterNot { it.deleted },
+                documents = delta.documents.filterNot { it.deleted }.map { SyncMerge.normalizeNewDocument(it) },
                 chats = delta.chats.filterNot { it.deleted },
             )
         }
@@ -365,8 +369,8 @@ internal object SyncMutations {
             syncEpoch = delta.epoch.ifBlank { cur.syncEpoch },
             todos = SyncMerge.mergeTodos(cur.todos, delta.todos, pendingTodoIds),
             notes = SyncMerge.mergeNotes(cur.notes, delta.notes, pendingNotePaths),
-            documents = SyncMerge.mergeById(cur.documents, delta.documents, { it.id }, { it.deleted }),
-            chats = SyncMerge.mergeById(cur.chats, delta.chats, { it.id }, { it.deleted }),
+            documents = SyncMerge.mergeDocuments(cur.documents, delta.documents, sparse = true),
+            chats = SyncMerge.mergeChats(cur.chats, delta.chats),
         )
     }
 

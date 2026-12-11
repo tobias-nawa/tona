@@ -175,15 +175,23 @@ public final class WorkspaceViewModel: ObservableObject {
     }
 
     public func fetchDocument(id: String, isOnline: Bool = false) async -> TonaDocument? {
-        if let cached = documents.first(where: { $0.id == id }) {
-            return cached
+        if let local = documents.first(where: { $0.id == id }), !isOnline || local.lineItems != nil {
+            return local
         }
-        let storeDocs = await offlineStore.cachedDocuments().documents
-        if let cached = storeDocs.first(where: { $0.id == id }) {
-            return cached
+        let fetched = await DocumentDetailHydrator.fetchDocument(
+            id: id,
+            isOnline: isOnline,
+            store: offlineStore,
+            client: client
+        )
+        if let fetched {
+            if let idx = documents.firstIndex(where: { $0.id == fetched.id }) {
+                documents[idx] = fetched
+            } else {
+                documents.insert(fetched, at: 0)
+            }
         }
-        guard isOnline else { return nil }
-        return try? await client.getDocument(id: id)
+        return fetched ?? documents.first(where: { $0.id == id })
     }
 
     public func fetchPreviewData(documentID: String, isOnline: Bool) async -> Data? {
@@ -217,15 +225,16 @@ public final class WorkspaceViewModel: ObservableObject {
     }
 
     public func fetchNotePage(path: String, isOnline: Bool) async -> NotePage? {
-        if let cached = await offlineStore.cachedNotePage(path: path), !cached.text.isEmpty || !isOnline {
+        let cleanPath = NotePage.stripLineFragment(path)
+        if let cached = await offlineStore.cachedNotePage(path: cleanPath), !cached.text.isEmpty || !isOnline {
             return cached
         }
-        guard isOnline else { return await offlineStore.cachedNotePage(path: path) }
-        if let remote = try? await client.getNotePage(path: path) {
+        guard isOnline else { return await offlineStore.cachedNotePage(path: cleanPath) }
+        if let remote = try? await client.getNotePage(path: cleanPath) {
             try? await offlineStore.cacheNotePage(remote)
-            return await offlineStore.cachedNotePage(path: path) ?? remote
+            return await offlineStore.cachedNotePage(path: cleanPath) ?? remote
         }
-        return await offlineStore.cachedNotePage(path: path)
+        return await offlineStore.cachedNotePage(path: cleanPath)
     }
 
     public func saveNotePage(

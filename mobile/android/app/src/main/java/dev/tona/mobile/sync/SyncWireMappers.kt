@@ -163,7 +163,15 @@ internal object SyncWireMappers {
         if (obj.bool("deleted")) {
             return CachedDocument(id = id, title = "", filename = "", folder = "", date = "", amount = "", deleted = true)
         }
-        return TonaJsonMappers.parseDocumentObject(obj)?.let { CachedDocument.fromDocumentItem(it) }
+        val parsed = TonaJsonMappers.parseDocumentObject(obj) ?: return null
+        val rawFolder = obj.str("folder")
+        val hasAmount = obj.str("amount").isNotBlank()
+        val hasPages = obj["page_count"] != null || obj["pages"] != null
+        return CachedDocument.fromDocumentItem(parsed).copy(
+            folder = rawFolder,
+            amount = if (hasAmount || hasPages) parsed.amount else "",
+            pages = if (hasPages) parsed.pages else 0,
+        )
     }
 
     private fun parseCachedChat(obj: JsonObject?): CachedChat? {

@@ -144,6 +144,18 @@ internal fun ChatMessage.hasInlineCitations(): Boolean =
 internal fun ChatMessage.shouldRenderMarkdownBody(): Boolean =
     !streaming && text.isNotBlank() && !hasInlineCitations()
 
+internal fun routeMessageSource(
+    src: MessageSource,
+    onOpenDocument: (String) -> Unit,
+    onOpenNote: (String) -> Unit,
+) {
+    if (src.kind == "note") {
+        onOpenNote(src.docId.substringBefore("#"))
+    } else {
+        onOpenDocument(src.docId)
+    }
+}
+
 @Composable
 internal fun AssistantMessageBlock(
     message: ChatMessage,
@@ -151,6 +163,7 @@ internal fun AssistantMessageBlock(
     onOpenDocument: (String) -> Unit,
     onOpenCanvas: () -> Unit,
     streamingText: StateFlow<String>? = null,
+    onOpenNote: (String) -> Unit = {},
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -167,7 +180,7 @@ internal fun AssistantMessageBlock(
             blocks.forEach { segments -> CitedParagraph(segments, onOpenDocument) }
         }
         if (message.sources.isNotEmpty()) {
-            SourcesStrip(message.sources, onOpenDocument)
+            SourcesStrip(message.sources, onOpenDocument, onOpenNote)
         }
         if (widgetCount > 0) {
             CanvasInlineCue(widgetCount, onOpenCanvas)
@@ -235,6 +248,7 @@ private fun CitedParagraph(
 private fun SourcesStrip(
     sources: List<MessageSource>,
     onOpenDocument: (String) -> Unit,
+    onOpenNote: (String) -> Unit,
 ) {
     val colors = TonaTheme.colors
     FlowRow(
@@ -253,7 +267,7 @@ private fun SourcesStrip(
                 modifier = Modifier
                     .clip(RoundedCornerShape(6.dp))
                     .border(1.dp, colors.lineSubtle, RoundedCornerShape(6.dp))
-                    .clickable { onOpenDocument(src.docId) }
+                    .clickable { routeMessageSource(src, onOpenDocument, onOpenNote) }
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),

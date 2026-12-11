@@ -5,7 +5,9 @@ package dev.tona.mobile.data
 
 import dev.tona.mobile.sync.SyncEngine
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 /**
  * Coordinates tab selection, active detail selection, remote detail hydration (chat, document
@@ -72,26 +74,34 @@ internal class NavigationCoordinator(
         if (!syncEngine.isOnline()) return
         detailJob?.cancel()
         detailJob = host.launchSession {
-            val bytes = suspendRunCatching { activeClient.fetchDocumentPreview(id) }.getOrNull()
-            if (bytes != null && host.state.value.activeDocId == id) {
-                host.docPreview.value = DocumentPreviewData(docId = id, page = 1, bytes = bytes)
+            coroutineScope {
+                launch {
+                    TonaRemoteActions.loadDocumentDetailAndCache(activeClient, syncEngine, id, host.state)
+                }
+                launch {
+                    val bytes = suspendRunCatching { activeClient.fetchDocumentPreview(id) }.getOrNull()
+                    if (bytes != null && host.state.value.activeDocId == id) {
+                        host.docPreview.value = DocumentPreviewData(docId = id, page = 1, bytes = bytes)
+                    }
+                }
             }
         }
     }
 
     fun openNote(noteId: String?) {
+        val normalizedId = noteId?.substringBefore("#")
         host.state.update {
             it.copy(
-                activeNoteId = noteId,
-                activeTab = if (noteId != null) MainTab.NOTES else it.activeTab,
+                activeNoteId = normalizedId,
+                activeTab = if (normalizedId != null) MainTab.NOTES else it.activeTab,
                 activeTodoId = null,
                 activeDocId = null,
             )
         }
-        val id = noteId ?: return
+        val id = normalizedId ?: return
         val activeClient = host.client ?: return
         if (!syncEngine.isOnline()) return
-        val note = host.state.value.notes.firstOrNull { it.id == id } ?: return
+        val note = host.state.value.notes.firstOrNull { it.id == id || it.path == id } ?: return
         detailJob?.cancel()
         detailJob = host.launchSession {
             TonaRemoteActions.loadNoteDetailAndCache(activeClient, syncEngine, note, host.state)
@@ -102,10 +112,11 @@ internal class NavigationCoordinator(
         val activeClient = host.client ?: return
         if (!syncEngine.isOnline()) return
         val note = host.state.value.notes.firstOrNull { it.id == noteId } ?: return
-        if (note.versions.firstOrNull { it.id == versionId }?.loaded != false) return
+        val version = note.versions.firstOrNull { it.id == versionId } ?: return
+        if (version.loaded && version.body.isNotEmpty()) return
         detailJob?.cancel()
         detailJob = host.launchSession {
-            TonaRemoteActions.loadNoteVersionBody(activeClient, note, versionId, host.state)
+            TonaRemoteActions.loadNoteVersionBody(activeClient, syncEngine, note, versionId, host.state)
         }
     }
 

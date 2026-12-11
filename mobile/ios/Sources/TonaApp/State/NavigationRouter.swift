@@ -3,6 +3,7 @@
 
 import Combine
 import Foundation
+import TonaCore
 
 public enum AppTab: String, CaseIterable, Identifiable, Hashable, Sendable {
     case chat
@@ -35,7 +36,7 @@ public final class NavigationRouter: ObservableObject {
     }
 
     public func openNote(path: String) {
-        pendingNotePath = path
+        pendingNotePath = NotePage.stripLineFragment(path)
         selectedTab = .notes
     }
 

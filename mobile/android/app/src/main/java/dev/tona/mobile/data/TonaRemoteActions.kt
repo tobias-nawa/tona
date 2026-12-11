@@ -168,7 +168,11 @@ internal object TonaRemoteActions {
                 it.copy(
                     models = models.ifEmpty { it.models },
                     activeModel = modelName,
-                    chats = mergedChats.ifEmpty { it.chats },
+                    chats = if (mergedChats.isEmpty()) {
+                        it.chats
+                    } else {
+                        mergeChatsPreservingDetails(it.chats, mergedChats, it.isStreaming, it.activeChatId)
+                    },
                     activeChatId = firstChat?.id ?: it.activeChatId,
                     todos = syncEngine.visibleTodos(),
                     documents = syncEngine.visibleDocuments(),
@@ -246,9 +250,10 @@ internal object TonaRemoteActions {
         state.update { it.copy(isBusy = true) }
         try {
             suspendRunCatching { activeClient.uploadDocument(filename, bytes) }.onSuccess { doc ->
+                syncEngine.updateCachedDocument(doc)
                 state.update {
                     it.copy(
-                        documents = listOf(doc) + it.documents,
+                        documents = listOf(doc) + it.documents.filterNot { existing -> existing.id == doc.id },
                         activeTab = MainTab.DOCS,
                         selectedDocFolder = doc.folder,
                     )
@@ -302,6 +307,36 @@ internal object TonaRemoteActions {
         }
     }
 
+    suspend fun loadDocumentDetailAndCache(
+        activeClient: TonaClient,
+        syncEngine: SyncEngine,
+        docId: String,
+        state: MutableStateFlow<TonaUiState>,
+    ) {
+        val detailed = suspendRunCatching { activeClient.getDocument(docId) }.getOrNull() ?: return
+        syncEngine.updateCachedDocument(detailed)
+        state.update { cur ->
+            val exists = cur.documents.any { it.id == detailed.id }
+            val nextDocs = if (exists) {
+                cur.documents.map { if (it.id == detailed.id) mergeDocumentDetail(it, detailed) else it }
+            } else {
+                listOf(detailed) + cur.documents
+            }
+            cur.copy(documents = nextDocs)
+        }
+    }
+
+    private fun mergeDocumentDetail(existing: DocumentItem, detailed: DocumentItem): DocumentItem = existing.copy(
+        title = detailed.title.ifBlank { existing.title },
+        filename = detailed.filename.ifBlank { existing.filename },
+        folder = detailed.folder.ifBlank { existing.folder },
+        date = detailed.date.ifBlank { existing.date },
+        amount = detailed.amount.ifBlank { existing.amount },
+        pages = if (detailed.pages > 0) detailed.pages else existing.pages,
+        summary = detailed.summary.ifBlank { existing.summary },
+        lineItems = detailed.lineItems.ifEmpty { existing.lineItems },
+    )
+
     suspend fun loadNoteDetailAndCache(
         activeClient: TonaClient,
         syncEngine: SyncEngine,
@@ -316,20 +351,21 @@ internal object TonaRemoteActions {
 
     suspend fun loadNoteVersionBody(
         activeClient: TonaClient,
+        syncEngine: SyncEngine,
         note: NoteItem,
         versionId: String,
         state: MutableStateFlow<TonaUiState>,
     ) {
         suspendRunCatching { activeClient.loadNoteVersion(note.path, versionId) }.onSuccess { body ->
+            val current = state.value.notes.firstOrNull { it.id == note.id } ?: note
+            val updatedNote = current.copy(
+                versions = current.versions.map { v ->
+                    if (v.id == versionId) v.copy(body = body, loaded = true) else v
+                },
+            )
+            syncEngine.updateCachedNote(updatedNote)
             state.update { cur ->
-                val updated = cur.notes.map { n ->
-                    if (n.id != note.id) n else n.copy(
-                        versions = n.versions.map { v ->
-                            if (v.id == versionId) v.copy(body = body, loaded = true) else v
-                        },
-                    )
-                }
-                cur.copy(notes = updated)
+                cur.copy(notes = cur.notes.map { n -> if (n.id == updatedNote.id) updatedNote else n })
             }
         }
     }
@@ -348,9 +384,39 @@ internal object TonaRemoteActions {
             todos = if (authoritative || todos.isNotEmpty() || snap.todos.isNotEmpty()) todos else cur.todos,
             notes = if (authoritative || notes.isNotEmpty() || snap.notes.isNotEmpty()) notes else cur.notes,
             documents = if (authoritative || docs.isNotEmpty() || snap.documents.isNotEmpty()) docs else cur.documents,
-            chats = if (authoritative) chats else cur.chats,
+            chats = if (authoritative) {
+                mergeChatsPreservingDetails(cur.chats, chats, cur.isStreaming, cur.activeChatId)
+            } else {
+                cur.chats
+            },
             pendingUploads = snap.pendingUploads,
         )
+    }
+
+    internal fun mergeChatsPreservingDetails(
+        existing: List<ChatThread>,
+        incoming: List<ChatThread>,
+        isStreaming: Boolean = false,
+        activeChatId: String? = null,
+    ): List<ChatThread> {
+        val existingById = existing.associateBy { it.id }
+        val merged = incoming.map { snapChat ->
+            val prev = existingById[snapChat.id] ?: return@map snapChat
+            val keepPrevMessages = prev.messages.any { it.streaming } ||
+                (prev.messages.isNotEmpty() && (snapChat.messages.isEmpty() || prev.messages.size >= snapChat.messages.size))
+            snapChat.copy(
+                title = snapChat.title.ifBlank { prev.title },
+                group = snapChat.group.ifBlank { prev.group },
+                updated = snapChat.updated.ifBlank { prev.updated },
+                messages = if (keepPrevMessages) prev.messages else snapChat.messages,
+                widgets = snapChat.widgets.ifEmpty { prev.widgets },
+            )
+        }
+        if (isStreaming && activeChatId != null && merged.none { it.id == activeChatId }) {
+            val active = existingById[activeChatId]
+            if (active != null) return listOf(active) + merged
+        }
+        return merged
     }
 
     fun applySeededWorkspace(

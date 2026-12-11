@@ -112,7 +112,21 @@ data class CachedNoteVersion(
     val id: String,
     val label: String,
     val body: String,
-)
+    val loaded: Boolean = body.isNotEmpty(),
+) {
+    fun toNoteVersion(): NoteVersion = NoteVersion(id = id, label = label, body = body, loaded = loaded)
+
+    companion object {
+        fun fromNoteVersion(version: NoteVersion): CachedNoteVersion = CachedNoteVersion(
+            id = version.id,
+            label = version.label,
+            body = version.body,
+            loaded = version.loaded,
+        )
+    }
+}
+
+internal fun NoteVersion.toCached(): CachedNoteVersion = CachedNoteVersion.fromNoteVersion(this)
 
 @Serializable
 data class CachedNote(
@@ -129,8 +143,8 @@ data class CachedNote(
 ) {
     fun toNoteItem(pendingSync: Boolean = false): NoteItem {
         val resolvedVersions = versions.ifEmpty {
-            listOf(CachedNoteVersion(id = "current", label = LABEL_CURRENT, body = content))
-        }.map { NoteVersion(it.id, it.label, it.body) }
+            listOf(CachedNoteVersion(id = "current", label = LABEL_CURRENT, body = content, loaded = true))
+        }.map { it.toNoteVersion() }
         return NoteItem(
             id = id,
             path = path,
@@ -157,7 +171,7 @@ data class CachedNote(
             contentRev = item.rev,
             updatedAt = updatedAt,
             updatedLabel = item.updated,
-            versions = item.versions.map { CachedNoteVersion(it.id, it.label, it.body) },
+            versions = item.versions.map { it.toCached() },
         )
     }
 }

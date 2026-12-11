@@ -176,7 +176,7 @@ public struct TodoDetailView: View {
                 .foregroundStyle(palette.muted)
             Button {
                 if item.sourceKind == "note", let ref = item.sourceRef {
-                    appState.openNote(path: ref)
+                    appState.openNote(path: NotePage.stripLineFragment(ref))
                 } else if let ref = item.sourceRef {
                     appState.openDocument(id: ref)
                 }

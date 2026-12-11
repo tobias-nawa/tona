@@ -114,6 +114,11 @@ class SyncEngine(
         cur.copy(notes = updated) to Unit
     }
 
+    suspend fun updateCachedDocument(doc: DocumentItem) = mutateSnapshot(durable = false) { cur ->
+        val updated = SyncMerge.upsertDocument(cur.documents, CachedDocument.fromDocumentItem(doc))
+        cur.copy(documents = updated) to Unit
+    }
+
     suspend fun upsertTodo(title: String, bucket: String, due: String, listName: String): TodoItem =
         mutateSnapshot { cur -> SyncMutations.upsertTodo(cur, title, bucket, due, listName, clockMs()) }
 
