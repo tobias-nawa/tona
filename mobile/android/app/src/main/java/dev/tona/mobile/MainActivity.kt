@@ -36,6 +36,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        viewModel.flushPendingWrites()
         // Re-lock when leaving the foreground, but never across configuration changes
         // such as rotation, foldable resize, or live language switching (TONA-2026-12-A2-007).
         if (!isChangingConfigurations) {

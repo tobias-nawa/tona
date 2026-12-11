@@ -90,7 +90,7 @@ class AndroidConnectivityObserver internal constructor(
     }
 }
 
-class StaticConnectivityObserver(initialOnline: Boolean = true) : ConnectivityObserver {
+class StaticConnectivityObserver(private val initialOnline: Boolean = true) : ConnectivityObserver {
     private val _isOnline = MutableStateFlow(initialOnline)
     override val isOnline: StateFlow<Boolean> = _isOnline.asStateFlow()
 
@@ -98,7 +98,7 @@ class StaticConnectivityObserver(initialOnline: Boolean = true) : ConnectivityOb
         _isOnline.value = when (offline) {
             true -> false
             false -> true
-            null -> true
+            null -> initialOnline
         }
     }
 

@@ -219,6 +219,9 @@ public final class AppState: ObservableObject {
             "name": outcome.session.serverName,
             "host": serverEndpoint.hostDisplay,
         ]))
+        if !isUITesting {
+            await sync.prepareLiveBootstrap()
+        }
         await checkServerCompatibility()
         await refreshAll()
     }

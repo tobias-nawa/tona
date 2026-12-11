@@ -205,7 +205,7 @@ class TonaClient(
     }
 
     suspend fun listTodos(): List<TodoItem> = withContext(Dispatchers.IO) {
-        TonaJsonMappers.parseTodos(getJson(apiUrl("api", "todos")))
+        TonaJsonMappers.parseTodos(getJson(apiUrl("api", "todos", query = mapOf("view" to "all"))))
     }
 
     suspend fun createTodo(rawTitle: String, bucket: String): TodoItem = withContext(Dispatchers.IO) {
@@ -341,9 +341,16 @@ class TonaClient(
         return builder.build()
     }
 
+    private fun extractSessionCookie(resp: Response): String {
+        val pairs = resp.headers("Set-Cookie")
+            .map { it.substringBefore(';').trim() }
+            .filter { it.isNotEmpty() }
+        return pairs.firstOrNull { it.startsWith("tona_app_") } ?: pairs.firstOrNull().orEmpty()
+    }
+
     private fun parseAuthExchangeResponse(resp: Response): PairingAuthResult {
         ensureSuccess(resp)
-        val cookiePair = resp.headers("Set-Cookie").firstOrNull()?.substringBefore(';')?.trim().orEmpty()
+        val cookiePair = extractSessionCookie(resp)
         val obj = TonaJsonMappers.parseObject(resp.body?.string().orEmpty())
         val devToken = obj["device_token"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
         val devId = obj["device_id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
@@ -400,7 +407,7 @@ class TonaClient(
             .build()
         return client.newCall(req).execute().use { resp ->
             if (resp.isSuccessful) {
-                val cookiePair = resp.headers("Set-Cookie").firstOrNull()?.substringBefore(';')?.trim().orEmpty()
+                val cookiePair = extractSessionCookie(resp)
                 val obj = TonaJsonMappers.parseObject(resp.body?.string().orEmpty())
                 val rotatedToken = obj["device_token"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
                 val returnedId = obj["device_id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
