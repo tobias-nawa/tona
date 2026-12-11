@@ -175,7 +175,7 @@ inline FakeRelease make_release(const std::string& version, uint64_t seq,
                          {"mode", info.second}});
     }
     // A file of the other platform: a client must neither download nor count it
-    const std::string other = up::kPlatform == up::kPlatformLinux ? "macos-arm64" : "linux-x86_64-gfx1200";
+    const std::string other = up::kPlatform == up::kPlatformLinux ? "macos-arm64" : "linux-x86_64-hip";
     files.push_back({{"asset", "other-platform-tona-server"},
                      {"path", up::server_path_for(other)},
                      {"platform", other},
@@ -189,7 +189,7 @@ inline FakeRelease make_release(const std::string& version, uint64_t seq,
                   {"released", "2026-11-02T10:00:00Z"},
                   {"expires", "2027-05-02T00:00:00Z"},
                   {"commit", std::string(40, 'c')},
-                  {"rocm_lock_sha256", lock},
+                  {"runtime_locks", {{std::string(up::kPlatform), lock}}},
                   {"severity", "normal"},
                   {"changelog", "Test release " + version},
                   {"files", files}};

@@ -93,12 +93,13 @@ cmake --build "$engine_build" -j"$jobs" --target tona-server tona
 
 app_bin=$work/tona-app
 agent_bin=$work/tona-agent
+go_ldflags="-s -w -X main.version=$version -X main.commit=${commit:0:12}"
 echo "== tona-app and tona-agent (Go static PIE, CGO_ENABLED=0)"
 CGO_ENABLED=0 GOCACHE="$work/gocache" GOMODCACHE="$work/gomodcache" \
-    "$src/scripts/go.sh" -C "$src/app" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="-s -w" \
+    "$src/scripts/go.sh" -C "$src/app" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="$go_ldflags" \
     -o "$app_bin" ./cmd/tona-app
 CGO_ENABLED=0 GOCACHE="$work/gocache" GOMODCACHE="$work/gomodcache" \
-    "$src/scripts/go.sh" -C "$src/app" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="-s -w" \
+    "$src/scripts/go.sh" -C "$src/app" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="$go_ldflags" \
     -o "$agent_bin" ./cmd/tona-agent
 
 parse_bin=$work/tona-parse
@@ -108,7 +109,7 @@ echo "== tona-parse (Go PIE with cgo and pinned PDFium)"
     eval "$("$src/scripts/pdfium.sh" env)"
     export CGO_CFLAGS="$CGO_CFLAGS -ffile-prefix-map=$src=. -ffile-prefix-map=$work=build"
     GOCACHE="$work/gocache" GOMODCACHE="$work/gomodcache" \
-        "$src/scripts/go.sh" -C "$src/app/parse" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="-s -w" \
+        "$src/scripts/go.sh" -C "$src/app/parse" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="$go_ldflags" \
         -o "$parse_bin" ./cmd/tona-parse
 )
 
@@ -186,10 +187,9 @@ chmod 0644 "$out/$own"
 specs+=("--file" "$own:bin/tona-LICENSES.txt:0644:$p")
 
 echo "== Manifest part and SHA256SUMS"
-lock_sha=$(sha256sum "$src/toolchain/rocm-10.1.lock" | cut -d' ' -f1)
 python3 -I "$repo/scripts/release_manifest.py" create --dir "$out" --output "$out/manifest.json" \
     --version "$version" --seq "$seq" --expires-days "$expires_days" --source-date-epoch "$SOURCE_DATE_EPOCH" \
-    --commit "$commit" --lock-sha256 "$lock_sha" --changelog "$notes" "${specs[@]}"
+    --commit "$commit" --changelog "$notes" "${specs[@]}"
 sums=$(cd "$out" && find . -maxdepth 1 -type f ! -name manifest.json -printf '%f\n' | sort | xargs sha256sum)
 printf '%s\n' "$sums" >"$out/SHA256SUMS"
 echo "done: $(find "$out" -maxdepth 1 -type f | wc -l) files, version $version, commit $commit"

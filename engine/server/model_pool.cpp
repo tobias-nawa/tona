@@ -3,6 +3,7 @@
 #include "server/model_pool.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -343,10 +344,29 @@ void fill_primary_spec(ModelSlot& slot, const ModelCatalogEntry& entry) {
     if (slot.spec.n_ctx == 0) slot.spec.n_ctx = entry.spec.n_ctx;
 }
 
+bool check_catalog_version(const json& doc, std::string* error) {
+    if (!doc.contains("version")) return true;
+    const json& v = doc["version"];
+    std::string msg;
+    if (!v.is_number_integer() || v.is_boolean()) {
+        msg = "models-catalog.json: \"version\" must be an integer";
+    } else if (const int64_t ver = v.get<int64_t>(); ver < 1 || ver > kModelCatalogVersion) {
+        msg = "models-catalog.json: unsupported version " + std::to_string(ver) +
+              " (supported: " + std::to_string(kModelCatalogVersion) + ")";
+    }
+    if (msg.empty()) return true;
+    if (error)
+        *error = std::move(msg);
+    else
+        std::fprintf(stderr, "tona-server: %s\n", msg.c_str());
+    return false;
+}
+
 }  // namespace
 
-std::vector<ModelCatalogEntry> load_model_catalog_file(const std::string& path) {
+std::vector<ModelCatalogEntry> load_model_catalog_file(const std::string& path, std::string* error) {
     std::vector<ModelCatalogEntry> out;
+    if (error) error->clear();
     if (path.empty()) return out;
     std::ifstream f(path);
     if (!f) return out;
@@ -354,10 +374,12 @@ std::vector<ModelCatalogEntry> load_model_catalog_file(const std::string& path) 
     ss << f.rdbuf();
     const json doc = tona::safe_json_parse<json>(ss.str());
     const json* arr = nullptr;
-    if (doc.is_array())
+    if (doc.is_array()) {
         arr = &doc;
-    else if (doc.is_object() && doc.contains("models") && doc["models"].is_array())
-        arr = &doc["models"];
+    } else if (doc.is_object()) {
+        if (!check_catalog_version(doc, error)) return out;
+        if (doc.contains("models") && doc["models"].is_array()) arr = &doc["models"];
+    }
     if (!arr) return out;
     for (const json& item : *arr) {
         ModelCatalogEntry e;

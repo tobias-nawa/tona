@@ -238,29 +238,29 @@ void test_linux_release_platform_selection() {
     amd_dgpu.vendor = "AMD", amd_dgpu.arch = "gfx1200", amd_dgpu.vram_total = static_cast<int64_t>(16 * kGiB);
     in::Hardware amd_box = nv_box;
     amd_box.gpus = {amd_dgpu};
-    EXPECT(in::release_platform(amd_box, s) == "linux-x86_64-gfx1200");
+    EXPECT(in::release_platform(amd_box, s) == "linux-x86_64-hip");
     in::Hardware dual = nv_box;
     dual.gpus.push_back(amd_dgpu);
-    EXPECT(in::release_platform(dual, s) == "linux-x86_64-gfx1200");
+    EXPECT(in::release_platform(dual, s) == "linux-x86_64-hip");
 
     // Explicit --backend overrides take precedence over auto-detection
     s.backend = "cuda";
     EXPECT(in::release_platform(amd_box, s) == "linux-x86_64-cuda");
     s.backend = "hip";
-    EXPECT(in::release_platform(nv_box, s) == "linux-x86_64-gfx1200");
+    EXPECT(in::release_platform(nv_box, s) == "linux-x86_64-hip");
     s.backend = "hip-gfx1200";
-    EXPECT(in::release_platform(nv_box, s) == "linux-x86_64-gfx1200");
+    EXPECT(in::release_platform(nv_box, s) == "linux-x86_64-hip");
     s.backend = "cpu";
-    EXPECT(in::release_platform(nv_box, s) == "linux-x86_64-gfx1200");
+    EXPECT(in::release_platform(nv_box, s) == "linux-x86_64-hip");
 
     // Unsupported NVIDIA arch or no GPU falls back to the default Linux platform
     s.backend.clear();
     in::Hardware old_nv = nv_box;
     old_nv.gpus[0].arch = "sm75";
-    EXPECT(in::release_platform(old_nv, s) == "linux-x86_64-gfx1200");
+    EXPECT(in::release_platform(old_nv, s) == "linux-x86_64-hip");
     in::Hardware cpu_only = nv_box;
     cpu_only.gpus.clear();
-    EXPECT(in::release_platform(cpu_only, s) == "linux-x86_64-gfx1200");
+    EXPECT(in::release_platform(cpu_only, s) == "linux-x86_64-hip");
 }
 
 void test_platform_helpers() {

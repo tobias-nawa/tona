@@ -18,7 +18,7 @@ SAMPLE_MANIFEST = {
     "commit": "a" * 40,
     "released": "2026-12-06T12:00:00Z",
     "expires": "2027-06-06T12:00:00Z",
-    "rocm_lock_sha256": "b" * 64,
+    "runtime_locks": {"linux-x86_64-hip": "b" * 64},
     "severity": "normal",
     "changelog": "### Added\n\n- v1.0.0",
     "files": [

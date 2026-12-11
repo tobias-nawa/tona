@@ -6,14 +6,16 @@
   "released": "2026-11-05T00:00:00Z",
   "expires": "2027-05-04T00:00:00Z",
   "commit": "cccccccccccccccccccccccccccccccccccccccc",
-  "rocm_lock_sha256": "8888888888888888888888888888888888888888888888888888888888888888",
+  "runtime_locks": {
+    "linux-x86_64-hip": "8888888888888888888888888888888888888888888888888888888888888888"
+  },
   "severity": "normal",
   "changelog": "Test release.",
   "files": [
     {
       "asset": "tona",
       "path": "bin/tona",
-      "platform": "linux-x86_64-gfx1200",
+      "platform": "linux-x86_64-hip",
       "size": 14,
       "sha256": "0adf426a19102ed9a50bc7a3afef1a3b5328cf7d4fd0e06ef0dcce215c8e4f2d",
       "mode": "0755"
@@ -21,7 +23,7 @@
     {
       "asset": "tona-server",
       "path": "bin/tona-server",
-      "platform": "linux-x86_64-gfx1200",
+      "platform": "linux-x86_64-hip",
       "size": 14,
       "sha256": "57d5d086940bfb4230aab0908fa994a6aaa3617bcb7b43671d03c4c38d207bb5",
       "mode": "0755"
@@ -29,7 +31,7 @@
     {
       "asset": "rocm-888888888888-libhip.so.7",
       "path": "runtime/libhip.so.7",
-      "platform": "linux-x86_64-gfx1200",
+      "platform": "linux-x86_64-hip",
       "size": 16,
       "sha256": "f57a666babd8988acc0adc862d8f157577131d23c4f6f8faa362df59d82e26df",
       "mode": "0644"

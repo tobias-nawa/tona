@@ -43,7 +43,7 @@ import minisign_py
 ROOT = Path(__file__).resolve().parent.parent
 WINDOWS = sys.platform == "win32"
 EXE = ".exe" if WINDOWS else ""
-PLATFORM = {"win32": "windows-x86_64", "darwin": "macos-arm64"}.get(sys.platform, "linux-x86_64-gfx1200")
+PLATFORM = {"win32": "windows-x86_64", "darwin": "macos-arm64"}.get(sys.platform, "linux-x86_64-hip")
 VERSION = "0.0.1"
 MODEL_ID = "mini-ornith"
 MODEL_FILE = "mini-ornith.gguf"
@@ -137,7 +137,7 @@ def make_release(web: Path, build_dir: Path, key: minisign_py.Key) -> None:
     subprocess.run(
         [sys.executable, "-I", str(ROOT / "scripts" / "release_manifest.py"), "create", "--dir", str(assets),
          "--output", str(manifest), "--version", VERSION, "--seq", "1", "--expires-days", "1",
-         "--source-date-epoch", str(int(time.time()) - 60), "--commit", REVISION, "--lock-sha256", "ab" * 32,
+         "--source-date-epoch", str(int(time.time()) - 60), "--commit", REVISION,
          "--changelog", "end-to-end test", *[a for f in files for a in ("--file", f)]],
         check=True,
     )  # fmt: skip

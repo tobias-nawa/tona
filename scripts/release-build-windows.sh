@@ -141,12 +141,13 @@ git archive --format=tar HEAD | tar -x -C "$src"
 # Build tona-app.exe and tona-agent.exe once; all Windows variants ship the same static Go PIE binaries.
 app_bin=$work/tona-app.exe
 agent_bin=$work/tona-agent.exe
+go_ldflags="-s -w -X main.version=$version -X main.commit=${commit:0:12}"
 echo "== tona-app.exe and tona-agent.exe (Go static PIE, CGO_ENABLED=0)"
 CGO_ENABLED=0 GOCACHE="$(cygpath -m "$work/gocache")" GOMODCACHE="$(cygpath -m "$work/gomodcache")" \
-    "$src/scripts/go.sh" -C "$(cygpath -m "$src/app")" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="-s -w" \
+    "$src/scripts/go.sh" -C "$(cygpath -m "$src/app")" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="$go_ldflags" \
     -o "$(cygpath -m "$app_bin")" ./cmd/tona-app
 CGO_ENABLED=0 GOCACHE="$(cygpath -m "$work/gocache")" GOMODCACHE="$(cygpath -m "$work/gomodcache")" \
-    "$src/scripts/go.sh" -C "$(cygpath -m "$src/app")" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="-s -w" \
+    "$src/scripts/go.sh" -C "$(cygpath -m "$src/app")" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="$go_ldflags" \
     -o "$(cygpath -m "$agent_bin")" ./cmd/tona-agent
 
 parse_bin=$work/tona-parse.exe
@@ -166,7 +167,7 @@ echo "== tona-parse.exe (Go PIE with cgo, MinGW $mingw_gcc, and pinned PDFium)"
     export CC="$cc_win"
     export CGO_CFLAGS="$CGO_CFLAGS -ffile-prefix-map=$src_win=. -ffile-prefix-map=$work_win=build"
     GOCACHE="$(cygpath -m "$work/gocache")" GOMODCACHE="$(cygpath -m "$work/gomodcache")" \
-        "$src/scripts/go.sh" -C "$(cygpath -m "$src/app/parse")" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="-s -w" \
+        "$src/scripts/go.sh" -C "$(cygpath -m "$src/app/parse")" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="$go_ldflags" \
         -o "$(cygpath -m "$parse_bin")" ./cmd/tona-parse
 )
 
@@ -292,11 +293,9 @@ if [ "$variant" = hip ]; then
 fi
 
 echo "== Manifest part and SHA256SUMS"
-# The ROCm lock hash is a header field of every manifest; the Windows build has no ROCm but reads the same file
-lock_sha=$(sha256sum "$src/toolchain/rocm-10.1.lock" | cut -d' ' -f1)
 python3 -I "$repo/scripts/release_manifest.py" create --dir "$out" --output "$out/manifest.json" \
     --version "$version" --seq "$seq" --expires-days "$expires_days" --source-date-epoch "$SOURCE_DATE_EPOCH" \
-    --commit "$commit" --lock-sha256 "$lock_sha" --changelog "$notes" "${specs[@]}"
+    --commit "$commit" --changelog "$notes" "${specs[@]}"
 # computed before the file exists, so that it does not list itself (as release-merge.sh does)
 sums=$(cd "$out" && find . -maxdepth 1 -type f ! -name manifest.json | sed 's|^\./||' | sort | xargs sha256sum)
 printf '%s\n' "$sums" >"$out/SHA256SUMS"

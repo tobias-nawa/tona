@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/tobias-nawa/tona/app/internal/agentd"
+	"github.com/tobias-nawa/tona/app/internal/paths"
 )
 
 func TestParseFlagsDefaultsAndValidation(t *testing.T) {
@@ -58,5 +59,45 @@ func TestParseFlagsEngineFromEnv(t *testing.T) {
 	oExplicit, err := parseFlags([]string{"--engine", "http://127.0.0.1:9002"})
 	if err != nil || oExplicit.engineURL != "http://127.0.0.1:9002" {
 		t.Fatalf("explicit --engine override: %+v, %v", oExplicit, err)
+	}
+}
+
+func TestParseFlagsUsesSharedPaths(t *testing.T) {
+	isolated := t.TempDir()
+	t.Setenv("HOME", isolated)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(isolated, "cfg"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(isolated, "data"))
+	t.Setenv("LocalAppData", filepath.Join(isolated, "local"))
+	t.Setenv("TONA_API_KEY_FILE", filepath.Join(isolated, "custom-key"))
+	o, err := parseFlags(nil)
+	if err != nil {
+		t.Fatalf("parseFlags: %v", err)
+	}
+	if want := paths.DefaultDataDir(); o.dataDir != want {
+		t.Fatalf("dataDir = %q, want %q", o.dataDir, want)
+	}
+	if want := paths.DefaultKeyFile(); o.keyFile != want {
+		t.Fatalf("keyFile = %q, want %q", o.keyFile, want)
+	}
+	if want := paths.ConfigPath("agent-token"); o.tokenFile != want {
+		t.Fatalf("tokenFile = %q, want %q", o.tokenFile, want)
+	}
+}
+
+func TestVersionFlagAndFormatting(t *testing.T) {
+	for _, flagArg := range []string{"--version", "-version"} {
+		o, err := parseFlags([]string{flagArg})
+		if err != nil || !o.showVersion {
+			t.Fatalf("parseFlags(%q) = (%+v, %v), want showVersion=true", flagArg, o, err)
+		}
+	}
+	origVer, origCommit := version, commit
+	t.Cleanup(func() { version, commit = origVer, origCommit })
+	if got := versionLine(); got != "tona-agent dev (unknown)\n" {
+		t.Fatalf("default versionLine() = %q", got)
+	}
+	version, commit = "1.2.3", "abcdef012345"
+	if got := versionLine(); got != "tona-agent 1.2.3 (abcdef012345)\n" {
+		t.Fatalf("custom versionLine() = %q", got)
 	}
 }

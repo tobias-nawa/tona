@@ -126,7 +126,7 @@ if [ "$is_wsl" = 1 ]; then
             export PATH
         fi
     elif has_wsl_rocm; then
-        printf 'tona: detected AMD ROCm runtime in WSL2 (setup will select linux-x86_64-gfx1200)\n' >&2
+        printf 'tona: detected AMD ROCm runtime in WSL2 (setup will select linux-x86_64-hip)\n' >&2
     else
         printf 'tona: no NVIDIA CUDA (nvidia-smi / libcuda.so.1) or AMD ROCm (/opt/rocm / rocminfo) runtime found in WSL2; install the latest Windows GPU driver\n' >&2
     fi

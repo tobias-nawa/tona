@@ -92,12 +92,13 @@ cmake --build "$engine_build" -j"$jobs" --target tona-server tona
 
 app_bin=$work/tona-app
 agent_bin=$work/tona-agent
+go_ldflags="-s -w -X main.version=$version -X main.commit=${commit:0:12}"
 echo "== tona-app and tona-agent (Go static PIE, CGO_ENABLED=0)"
 CGO_ENABLED=0 GOCACHE="$work/gocache" GOMODCACHE="$work/gomodcache" \
-    "$src/scripts/go.sh" -C "$src/app" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="-s -w" \
+    "$src/scripts/go.sh" -C "$src/app" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="$go_ldflags" \
     -o "$app_bin" ./cmd/tona-app
 CGO_ENABLED=0 GOCACHE="$work/gocache" GOMODCACHE="$work/gomodcache" \
-    "$src/scripts/go.sh" -C "$src/app" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="-s -w" \
+    "$src/scripts/go.sh" -C "$src/app" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="$go_ldflags" \
     -o "$agent_bin" ./cmd/tona-agent
 
 parse_bin=$work/tona-parse
@@ -107,44 +108,45 @@ echo "== tona-parse (Go PIE with cgo and pinned PDFium)"
     eval "$("$src/scripts/pdfium.sh" env)"
     export CGO_CFLAGS="$CGO_CFLAGS -ffile-prefix-map=$src=. -ffile-prefix-map=$work=build"
     GOCACHE="$work/gocache" GOMODCACHE="$work/gomodcache" \
-        "$src/scripts/go.sh" -C "$src/app/parse" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="-s -w" \
+        "$src/scripts/go.sh" -C "$src/app/parse" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="$go_ldflags" \
         -o "$parse_bin" ./cmd/tona-parse
 )
 
 echo "== Assets into $out"
+p=linux-x86_64-hip
 declare -a specs=()
 declare -a binaries=()
 add_program() { # SOURCE ASSET PATH
     install -m 0755 "$1" "$out/$2"
-    specs+=("--file" "$2:${3:-bin/$2}:0755:linux-x86_64-gfx1200")
+    specs+=("--file" "$2:${3:-bin/$2}:0755:$p")
     # Every compiled program of the release is checked below, whatever it is called; scripts are not ELF files
     if [ "$(head -c4 "$1" | tail -c3)" = ELF ]; then binaries+=("$out/$2"); fi
 }
 add_program "$engine_build/tona-server" tona-server
 # The one program of the user: setup, control centre, commands, coding agents and updater. Its asset carries the platform
 # in the name because it is the file a user downloads first (docs/use/install.md); inside the release it is bin/tona.
-add_program "$engine_build/tona" linux-x86_64-gfx1200-tona bin/tona
+add_program "$engine_build/tona" "$p-tona" bin/tona
 # Static Go PIE (no glibc, so checked for PIE and RUNPATH rather than C++ glibc FORTIFY/CET symbols below)
 for pair in "$app_bin:tona-app" "$agent_bin:tona-agent"; do
     bin_path=${pair%%:*}
     bin_name=${pair#*:}
-    install -m 0755 "$bin_path" "$out/linux-x86_64-gfx1200-$bin_name"
-    specs+=("--file" "linux-x86_64-gfx1200-$bin_name:bin/$bin_name:0755:linux-x86_64-gfx1200")
-    readelf -h "$out/linux-x86_64-gfx1200-$bin_name" | grep -q 'Type:[[:space:]]*DYN' ||
+    install -m 0755 "$bin_path" "$out/$p-$bin_name"
+    specs+=("--file" "$p-$bin_name:bin/$bin_name:0755:$p")
+    readelf -h "$out/$p-$bin_name" | grep -q 'Type:[[:space:]]*DYN' ||
         die "$bin_name is not a PIE"
-    python3 "$src/scripts/release_needed.py" --runpath-only "$out/linux-x86_64-gfx1200-$bin_name" ||
+    python3 "$src/scripts/release_needed.py" --runpath-only "$out/$p-$bin_name" ||
         die "$bin_name has a RUNPATH entry that is not relative to \$ORIGIN (see above)"
 done
 # Sandboxed PDF/document parser (Go PIE + cgo) and pinned PDFium shared library next to it in bin/
-install -m 0755 "$parse_bin" "$out/linux-x86_64-gfx1200-tona-parse"
-specs+=("--file" "linux-x86_64-gfx1200-tona-parse:bin/tona-parse:0755:linux-x86_64-gfx1200")
-readelf -h "$out/linux-x86_64-gfx1200-tona-parse" | grep -q 'Type:[[:space:]]*DYN' ||
+install -m 0755 "$parse_bin" "$out/$p-tona-parse"
+specs+=("--file" "$p-tona-parse:bin/tona-parse:0755:$p")
+readelf -h "$out/$p-tona-parse" | grep -q 'Type:[[:space:]]*DYN' ||
     die "tona-parse is not a PIE"
-python3 "$src/scripts/release_needed.py" "$out/linux-x86_64-gfx1200-tona-parse" libpdfium.so ||
+python3 "$src/scripts/release_needed.py" "$out/$p-tona-parse" libpdfium.so ||
     die "tona-parse needs an unshipped library or has a non-\$ORIGIN RUNPATH (see above)"
-install -m 0644 "$pdfium_dir/lib/libpdfium.so" "$out/linux-x86_64-gfx1200-libpdfium.so"
-specs+=("--file" "linux-x86_64-gfx1200-libpdfium.so:bin/libpdfium.so:0644:linux-x86_64-gfx1200")
-python3 "$src/scripts/release_needed.py" "$out/linux-x86_64-gfx1200-libpdfium.so" libpdfium.so ||
+install -m 0644 "$pdfium_dir/lib/libpdfium.so" "$out/$p-libpdfium.so"
+specs+=("--file" "$p-libpdfium.so:bin/libpdfium.so:0644:$p")
+python3 "$src/scripts/release_needed.py" "$out/$p-libpdfium.so" libpdfium.so ||
     die "libpdfium.so needs an unshipped library or has a non-\$ORIGIN RUNPATH (see above)"
 
 # The hardening of engine/cmake/hardening.cmake is in every compiled program of the release (PIE, full RELRO, canary,
@@ -163,7 +165,7 @@ declare -a shipped=()
 ship_runtime() {
     local name=$1 path=$2 asset=rocm-$lock12-$1
     install -m 0644 "$(readlink -f "$path")" "$out/$asset"
-    specs+=("--file" "$asset:runtime/$name:0644:linux-x86_64-gfx1200")
+    specs+=("--file" "$asset:runtime/$name:0644:$p")
     shipped+=("$name")
 }
 while read -r name path; do
@@ -206,7 +208,7 @@ license=rocm-$lock12-LICENSES.txt
     done
 } >"$out/$license"
 chmod 0644 "$out/$license"
-specs+=("--file" "$license:runtime/LICENSES.txt:0644:linux-x86_64-gfx1200")
+specs+=("--file" "$license:runtime/LICENSES.txt:0644:$p")
 
 # Licence of Tona and of the code compiled into its programs (cpp-httplib, nlohmann/json, FTXUI, the
 # parts ported from llama.cpp/ggml): MIT asks for the notice in every copy, binaries included (engine/third_party/README.md).
@@ -226,12 +228,12 @@ own=tona-LICENSES.txt
     cat "$src/release/licenses/openssl-LICENSE.txt"
 } >"$out/$own"
 chmod 0644 "$out/$own"
-specs+=("--file" "$own:runtime/tona-LICENSES.txt:0644:linux-x86_64-gfx1200")
+specs+=("--file" "$own:runtime/tona-LICENSES.txt:0644:$p")
 
 echo "== Manifest and SHA256SUMS"
 python3 -I "$repo/scripts/release_manifest.py" create --dir "$out" --output "$out/manifest.json" \
     --version "$version" --seq "$seq" --expires-days "$expires_days" --source-date-epoch "$SOURCE_DATE_EPOCH" \
-    --commit "$commit" --lock-sha256 "$lock_sha" --changelog "$notes" "${specs[@]}"
+    --commit "$commit" --runtime-lock "$p=$lock_sha" --changelog "$notes" "${specs[@]}"
 sums=$(cd "$out" && find . -maxdepth 1 -type f ! -name manifest.json -printf '%f\n' | sort | xargs sha256sum)
 printf '%s\n' "$sums" >"$out/SHA256SUMS"
 echo "done: $(find "$out" -maxdepth 1 -type f | wc -l) files, version $version, commit $commit"

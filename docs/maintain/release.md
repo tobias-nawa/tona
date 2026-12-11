@@ -10,18 +10,18 @@ that signature, the attestation is the second proof.
 
 ## Assets and install layout
 
-Every file is its own asset; `manifest.json` maps each to its path and platform (`linux-x86_64-gfx1200`, `linux-x86_64-cuda`, `macos-arm64`,
+Every file is its own asset; `manifest.json` maps each to its path and platform (`linux-x86_64-hip`, `linux-x86_64-cuda`, `macos-arm64`,
 `windows-x86_64`, `windows-x86_64-cuda`, `windows-x86_64-hip`, `any`).
 
-Linux ROCm (`linux-x86_64-gfx1200`, built by `scripts/release-build.sh`):
+Linux ROCm (`linux-x86_64-hip`, built by `scripts/release-build.sh`):
 
 | Asset | Path in the manifest | Notes |
 |---|---|---|
 | `tona-server` | `bin/tona-server` | the ROCm server |
-| `linux-x86_64-gfx1200-tona` | `bin/tona` | installed `tona` binary for AMD ROCm (`tona update` stays on `linux-x86_64-gfx1200`); OpenSSL 3 linked statically |
-| `linux-x86_64-gfx1200-tona-app` | `bin/tona-app` | local browser chat and notes app (Go static PIE) |
-| `linux-x86_64-gfx1200-tona-agent` | `bin/tona-agent` | always-on schedule and notification daemon (Go static PIE) |
-| `linux-x86_64-gfx1200-tona-parse`, `linux-x86_64-gfx1200-libpdfium.so` | `bin/tona-parse`, `bin/libpdfium.so` | sandboxed document parser (Go PIE with cgo) and pinned PDFium (`chromium/8152`) |
+| `linux-x86_64-hip-tona` | `bin/tona` | installed `tona` binary for AMD ROCm (`tona update` stays on `linux-x86_64-hip`); OpenSSL 3 linked statically |
+| `linux-x86_64-hip-tona-app` | `bin/tona-app` | local browser chat and notes app (Go static PIE) |
+| `linux-x86_64-hip-tona-agent` | `bin/tona-agent` | always-on schedule and notification daemon (Go static PIE) |
+| `linux-x86_64-hip-tona-parse`, `linux-x86_64-hip-libpdfium.so` | `bin/tona-parse`, `bin/libpdfium.so` | sandboxed document parser (Go PIE with cgo) and pinned PDFium (`chromium/8152`) |
 | `rocm-<lockhash12>-<lib>` | `runtime/<lib>` | ROCm libraries from the wheels of `toolchain/rocm-10.1.lock` (`<lockhash12>` = first 12 hex of its SHA-256) |
 | `rocm-<lockhash12>-LICENSES.txt` | `runtime/LICENSES.txt` | license texts of the shipped ROCm parts |
 | `tona-LICENSES.txt` | `runtime/tona-LICENSES.txt` | MIT license of Tona and compiled-in code (cpp-httplib, nlohmann/json, ports from llama.cpp/ggml) |

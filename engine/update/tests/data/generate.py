@@ -41,11 +41,11 @@ MANIFEST = """{
   "released": "2026-11-02T10:00:00Z",
   "expires": "2027-05-02T00:00:00Z",
   "commit": "0123456789abcdef0123456789abcdef01234567",
-  "rocm_lock_sha256": "89abcdef0123456789abcdef0123456789abcdef0123456789abcdef01234567",
+  "runtime_locks": {"linux-x86_64-hip": "89abcdef0123456789abcdef0123456789abcdef0123456789abcdef01234567"},
   "severity": "normal",
   "changelog": "Test release.",
   "files": [
-    {"asset": "tona-server", "path": "bin/tona-server", "platform": "linux-x86_64-gfx1200",
+    {"asset": "tona-server", "path": "bin/tona-server", "platform": "linux-x86_64-hip",
      "size": 1234, "sha256": "%s", "mode": "0755"}
   ]
 }

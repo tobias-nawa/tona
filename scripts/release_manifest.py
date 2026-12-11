@@ -7,8 +7,9 @@ create   build the unsigned manifest of a freshly built asset directory (scripts
 reseal   check every file of a downloaded draft against its manifest, then set seq, release time and expiry
          (scripts/release-sign.sh; the result is what gets signed)
 
-The manifest is read by tona with a strict parser: no other keys, no other types. Limits are checked here too, so
-that a manifest which the updater would reject is never signed.
+The manifest is read by tona with strict validation on known fields, duplicate-key rejection, and bounded forward
+compatibility for optional keys and future platform slugs within schema 1. Limits are checked here too, so that a
+manifest which the updater would reject is never signed.
 """
 
 import argparse
@@ -23,7 +24,7 @@ PRODUCT = "tona"
 # One manifest lists the files of every platform; each file names its platform, "any" for the files that are the same
 # on all of them (the `tona` script). A client installs the files of its own platform and of "any" and ignores the rest.
 PLATFORMS = (
-    "linux-x86_64-gfx1200",
+    "linux-x86_64-hip",
     "linux-x86_64-cuda",
     "macos-arm64",
     "windows-x86_64",
@@ -40,7 +41,6 @@ HEADER_FIELDS = (
     "released",
     "expires",
     "commit",
-    "rocm_lock_sha256",
     "severity",
     "changelog",
 )
@@ -48,12 +48,29 @@ MAX_FILES = 256
 MAX_TOTAL = 4 << 30
 MAX_MANIFEST = 1 << 20
 SEGMENT = re.compile(r"[A-Za-z0-9._+-]+")
+PLATFORM_SLUG = re.compile(r"[a-z0-9](?:[a-z0-9_-]{0,46}[a-z0-9])?")
+SHA256_RE = re.compile(r"[0-9a-f]{64}")
 VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[1-9][0-9]*)?")
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 
 
 class ManifestError(Exception):
     pass
+
+
+def load_json_no_duplicates(text: str) -> dict:
+    def no_dups(pairs: list[tuple[str, object]]) -> dict:
+        out: dict = {}
+        for key, value in pairs:
+            if key in out:
+                raise ManifestError(f"duplicate key {key!r}")
+            out[key] = value
+        return out
+
+    data = json.loads(text, object_pairs_hook=no_dups)
+    if not isinstance(data, dict):
+        raise ManifestError("manifest must be a JSON object")
+    return data
 
 
 def sha256_of(path: Path) -> str:
@@ -69,13 +86,30 @@ def check_name(name: str, what: str) -> None:
         raise ManifestError(f"{what} {name!r} contains characters outside [A-Za-z0-9._+-]")
 
 
+def check_platform(platform: str, *, allow_any: bool = True) -> None:
+    if not isinstance(platform, str) or not PLATFORM_SLUG.fullmatch(platform):
+        raise ManifestError(f"invalid platform slug {platform!r}")
+    if not allow_any and platform == "any":
+        raise ManifestError("platform 'any' is not allowed here")
+
+
+def parse_runtime_lock(spec: str) -> tuple[str, str]:
+    parts = spec.split("=", 1)
+    if len(parts) != 2:
+        raise ManifestError(f"--runtime-lock needs PLATFORM=SHA256, got {spec!r}")
+    platform, digest = parts
+    check_platform(platform, allow_any=False)
+    if not SHA256_RE.fullmatch(digest):
+        raise ManifestError(f"runtime lock for {platform!r} is not 64 lowercase hex digits")
+    return platform, digest
+
+
 def parse_file_spec(spec: str) -> tuple[str, str, str, str]:
     parts = spec.split(":")
     if len(parts) != 4:
         raise ManifestError(f"--file needs ASSET:PATH:MODE:PLATFORM, got {spec!r}")
     asset, path, mode, platform = parts
-    if platform not in PLATFORMS:
-        raise ManifestError(f"platform {platform!r} must be one of {', '.join(PLATFORMS)}")
+    check_platform(platform, allow_any=True)
     check_name(asset, "asset name")
     segments = path.split("/")
     if len(segments) != 2 or segments[0] not in ("bin", "runtime"):
@@ -103,15 +137,42 @@ def file_entry(directory: Path, asset: str, path: str, mode: str, platform: str)
 def check_paths(files: list[dict]) -> None:
     """A path is unique per platform; a file for "any" takes the path on every platform."""
     for entry in files:
-        if entry["platform"] not in PLATFORMS:
-            raise ManifestError(f"platform {entry['platform']!r} of {entry['asset']} is unknown")
-    for platform in PLATFORMS[:-1]:
+        check_platform(entry["platform"], allow_any=True)
+        if not isinstance(entry.get("sha256"), str) or not SHA256_RE.fullmatch(entry["sha256"]):
+            raise ManifestError(f"sha256 of {entry.get('asset')!r} is not 64 lowercase hex digits")
+    any_paths = [entry["path"] for entry in files if entry["platform"] == "any"]
+    if len(set(any_paths)) != len(any_paths):
+        raise ManifestError("duplicate path for any")
+    platforms = sorted({entry["platform"] for entry in files if entry["platform"] != "any"})
+    for platform in platforms:
         paths = [entry["path"] for entry in files if entry["platform"] in (platform, "any")]
         if len(set(paths)) != len(paths):
             raise ManifestError(f"duplicate path for {platform}")
         server = "bin/tona-server.exe" if platform.startswith("windows-") else "bin/tona-server"
-        if server not in paths and any(entry["platform"] == platform for entry in files):
+        if server not in paths:
             raise ManifestError(f"{platform} has no {server}")
+
+
+def extract_runtime_locks(manifest: dict) -> dict[str, str]:
+    locks: dict[str, str] = {}
+    if "runtime_locks" in manifest:
+        raw = manifest["runtime_locks"]
+        if not isinstance(raw, dict):
+            raise ManifestError("runtime_locks must be an object")
+        for platform, digest in raw.items():
+            check_platform(platform, allow_any=False)
+            if not isinstance(digest, str) or not SHA256_RE.fullmatch(digest):
+                raise ManifestError(f"runtime_locks[{platform!r}] is not 64 lowercase hex digits")
+            locks[platform] = digest
+    if "rocm_lock_sha256" in manifest:
+        legacy = manifest["rocm_lock_sha256"]
+        if not isinstance(legacy, str) or (legacy and not SHA256_RE.fullmatch(legacy)):
+            raise ManifestError("rocm_lock_sha256 is not 64 lowercase hex digits")
+        if legacy:
+            if "linux-x86_64-hip" in locks and locks["linux-x86_64-hip"] != legacy:
+                raise ManifestError("rocm_lock_sha256 conflicts with runtime_locks")
+            locks.setdefault("linux-x86_64-hip", legacy)
+    return dict(sorted(locks.items()))
 
 
 def validate(manifest: dict) -> None:
@@ -124,6 +185,10 @@ def validate(manifest: dict) -> None:
     if len(set(assets)) != len(assets):
         raise ManifestError("duplicate asset")
     check_paths(files)
+    locks = extract_runtime_locks(manifest)
+    for platform in sorted({entry["platform"] for entry in files if entry["path"].startswith("runtime/")}):
+        if platform not in locks:
+            raise ManifestError(f"runtime_locks[{platform!r}] is required when runtime files are present")
     if not VERSION.fullmatch(manifest["version"]):
         raise ManifestError(f"version {manifest['version']!r} is not X.Y.Z")
     if manifest["seq"] < 1:
@@ -147,6 +212,18 @@ def create(args: argparse.Namespace) -> None:
     directory = Path(args.dir)
     released = dt.datetime.fromtimestamp(int(args.source_date_epoch), dt.UTC)
     entries = [file_entry(directory, *parse_file_spec(spec)) for spec in args.file]
+    runtime_locks: dict[str, str] = {}
+    for spec in args.runtime_lock:
+        platform, digest = parse_runtime_lock(spec)
+        if platform in runtime_locks and runtime_locks[platform] != digest:
+            raise ManifestError(f"conflicting --runtime-lock for {platform!r}")
+        runtime_locks[platform] = digest
+    if args.lock_sha256:
+        if not SHA256_RE.fullmatch(args.lock_sha256):
+            raise ManifestError("--lock-sha256 is not 64 lowercase hex digits")
+        if "linux-x86_64-hip" in runtime_locks and runtime_locks["linux-x86_64-hip"] != args.lock_sha256:
+            raise ManifestError("--lock-sha256 conflicts with --runtime-lock for linux-x86_64-hip")
+        runtime_locks.setdefault("linux-x86_64-hip", args.lock_sha256)
     manifest = {
         "schema": 1,
         "product": PRODUCT,
@@ -155,7 +232,7 @@ def create(args: argparse.Namespace) -> None:
         "released": stamp(released),
         "expires": stamp(released + dt.timedelta(days=args.expires_days)),
         "commit": args.commit,
-        "rocm_lock_sha256": args.lock_sha256,
+        "runtime_locks": dict(sorted(runtime_locks.items())),
         "severity": args.severity,
         "changelog": args.changelog,
         "files": sorted(entries, key=lambda entry: (entry["platform"], entry["path"])),
@@ -165,7 +242,7 @@ def create(args: argparse.Namespace) -> None:
 
 def reseal(args: argparse.Namespace) -> None:
     directory = Path(args.dir)
-    manifest = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
+    manifest = load_json_no_duplicates(Path(args.manifest).read_text(encoding="utf-8"))
     for entry in manifest["files"]:
         current = file_entry(directory, entry["asset"], entry["path"], entry["mode"], entry["platform"])
         if current != entry:
@@ -182,7 +259,7 @@ def reseal(args: argparse.Namespace) -> None:
 def refresh(args: argparse.Namespace) -> None:
     """Recompute size and sha256 of existing manifest entries after in-place code signing."""
     directory = Path(args.dir)
-    manifest = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
+    manifest = load_json_no_duplicates(Path(args.manifest).read_text(encoding="utf-8"))
     manifest["files"] = [
         file_entry(directory, entry["asset"], entry["path"], entry["mode"], entry["platform"])
         for entry in manifest["files"]
@@ -190,21 +267,40 @@ def refresh(args: argparse.Namespace) -> None:
     write(manifest, Path(args.output))
 
 
+def merge_runtime_locks(parts: list[dict]) -> dict[str, str]:
+    merged_locks: dict[str, str] = {}
+    for part in parts:
+        for platform, digest in extract_runtime_locks(part).items():
+            if platform in merged_locks and merged_locks[platform] != digest:
+                raise ManifestError(
+                    f"the builds disagree on runtime_locks[{platform!r}]: {merged_locks[platform]!r} and {digest!r}"
+                )
+            merged_locks[platform] = digest
+    return dict(sorted(merged_locks.items()))
+
+
 def merge(args: argparse.Namespace) -> None:
     """One manifest from the manifests of the per-platform builds of the same tag (the release workflow)."""
-    parts = [json.loads(Path(name).read_text(encoding="utf-8")) for name in args.manifest]
-    merged = {key: parts[0][key] for key in parts[0] if key != "files"}
+    parts = [load_json_no_duplicates(Path(name).read_text(encoding="utf-8")) for name in args.manifest]
+    merged = {key: parts[0][key] for key in parts[0] if key not in ("files", "runtime_locks", "rocm_lock_sha256")}
     for part in parts[1:]:
         for key in HEADER_FIELDS:
             if part[key] != merged[key]:
                 raise ManifestError(f"the builds disagree on {key!r}: {merged[key]!r} and {part[key]!r}")
+    ordered: dict = {}
+    for key in HEADER_FIELDS:
+        ordered[key] = merged[key]
+        if key == "commit":
+            ordered["runtime_locks"] = merge_runtime_locks(parts)
+    for key, value in merged.items():
+        ordered.setdefault(key, value)
     files = [entry for part in parts for entry in part["files"]]
-    merged["files"] = sorted(files, key=lambda entry: (entry["platform"], entry["path"]))
-    write(merged, Path(args.output))
+    ordered["files"] = sorted(files, key=lambda entry: (entry["platform"], entry["path"]))
+    write(ordered, Path(args.output))
 
 
 def field(manifest_path: str, name: str) -> None:
-    value = json.loads(Path(manifest_path).read_text(encoding="utf-8"))[name]
+    value = load_json_no_duplicates(Path(manifest_path).read_text(encoding="utf-8"))[name]
     print(value)
 
 
@@ -220,7 +316,8 @@ def build_parser() -> argparse.ArgumentParser:
     make.add_argument("--expires-days", type=int, required=True)
     make.add_argument("--source-date-epoch", required=True)
     make.add_argument("--commit", required=True)
-    make.add_argument("--lock-sha256", required=True)
+    make.add_argument("--runtime-lock", action="append", default=[], help="PLATFORM=SHA256, repeatable")
+    make.add_argument("--lock-sha256", default="", help="deprecated alias for --runtime-lock linux-x86_64-hip=SHA256")
     make.add_argument("--severity", default="normal")
     make.add_argument("--changelog", default="")
     make.add_argument("--file", action="append", default=[], help="ASSET:PATH:MODE:PLATFORM, repeatable")

@@ -1,5 +1,6 @@
 // Copyright the Tona contributors.
 // SPDX-License-Identifier: MIT
+#include <cstdio>
 #include <filesystem>
 #include <utility>
 
@@ -329,10 +330,13 @@ namespace {
 size_t load_and_register_catalog(ServerContext& ctx, const std::string& primary_path,
                                  const std::function<void(ModelSlot&, bool)>& attach_fn) {
     std::vector<ModelCatalogEntry> entries;
-    if (!ctx.opt.models_catalog_path.empty())
-        entries = load_model_catalog_file(ctx.opt.models_catalog_path);
-    else if (!ctx.opt.models_dir.empty())
+    if (!ctx.opt.models_catalog_path.empty()) {
+        std::string err;
+        entries = load_model_catalog_file(ctx.opt.models_catalog_path, &err);
+        if (!err.empty()) std::fprintf(stderr, "tona-server: %s\n", err.c_str());
+    } else if (!ctx.opt.models_dir.empty()) {
         entries = scan_models_dir(ctx.opt.models_dir);
+    }
     return register_catalog_entries(ctx.pool, entries, primary_path, [&](ModelSlot& s) { attach_fn(s, true); });
 }
 

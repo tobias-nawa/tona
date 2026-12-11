@@ -188,9 +188,12 @@ struct ModelCatalogEntry {
     ModelSlotSpec spec;
 };
 
-// Reads a JSON catalog file written by tona (either {"models": [...]} or a top-level array).
+constexpr int kModelCatalogVersion = 1;
+
+// Reads a JSON catalog file written by tona (either {"version": 1, "models": [...]} or a top-level array).
+// Omitted "version" defaults to 1; unsupported versions (< 1 or > kModelCatalogVersion) are rejected with an error.
 // Entries whose model_path does not exist on disk are skipped.
-std::vector<ModelCatalogEntry> load_model_catalog_file(const std::string& path);
+std::vector<ModelCatalogEntry> load_model_catalog_file(const std::string& path, std::string* error = nullptr);
 
 // Scans immediate subdirectories of dir (<dir>/<model_id>/*.gguf), skipping drafter/mmproj-only directories and
 // preferring shard 1 (-00001-of-) for split GGUF models.
